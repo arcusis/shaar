@@ -453,7 +453,9 @@ final class BrowserEngine {
       self.events.resolvePrint(id, windowID: self.windowID, accepted: accepted)
     }
     store.onJavaScriptDialogDecision = { [weak self] id, accepted, input in
-      self?.events.resolveJavaScriptDialog(id, accepted: accepted, input: input)
+      guard let self else { return }
+      self.events.resolveJavaScriptDialog(
+        id, windowID: self.windowID, accepted: accepted, input: input)
     }
     callbacks.onDesktopCaptureRequest = { [weak self] payload in
       guard let self, let id = payload["id"] as? String else { return }
@@ -500,12 +502,14 @@ final class BrowserEngine {
         let request = JavaScriptDialogRequest(payload: payload), let store = self.store
       else {
         if let id = payload["id"] as? String {
-          self?.runtime.resolveJavaScriptDialogRequestID(id, accepted: false, input: nil)
+          self?.events.resolveJavaScriptDialog(
+            id, windowID: self?.windowID ?? "", accepted: false, input: nil)
         }
         return
       }
       guard store.requestJavaScriptDialog(request) else {
-        self.runtime.resolveJavaScriptDialogRequestID(id, accepted: false, input: nil)
+        self.events.resolveJavaScriptDialog(
+          id, windowID: self.windowID, accepted: false, input: nil)
         return
       }
     }
@@ -724,7 +728,7 @@ final class BrowserEngine {
       guard let self, self.runtime.windowID(forTabID: identity) == self.windowID,
         let id = UUID(uuidString: identity), let profile = UUID(uuidString: owner)
       else { return }
-      if !self.tabsRestartingRenderer.isEmpty { return }
+      if self.tabsRestartingRenderer.contains(id) { return }
       if self.reconciling || self.receivingNativeSelection {
         guard !self.isClosed, self.liveTabs.contains(id),
           self.store?.session.profileID(forTabID: id) == profile
@@ -979,6 +983,7 @@ final class BrowserEngine {
       sleepingTabs.forget(removed)
       store.noteTabAwake(removed)
       runtime.discardTabID(removed.uuidString)
+      events.router.forgetTab(removed.uuidString, windowID: windowID)
       liveTabs.remove(removed)
       pages[removed] = nil
       if let inspector = inspectors.removeValue(forKey: removed), inspector.isOpen {

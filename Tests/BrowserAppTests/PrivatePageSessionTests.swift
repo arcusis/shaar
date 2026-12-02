@@ -59,6 +59,24 @@ struct PrivatePageSessionTests {
     #expect(!page.ownsLiveTab(tabID, profileID: profileID))
   }
 
+  @Test func retiredSessionRejectsReconcileAndTabSelection() throws {
+    let tabID = UUID()
+    let store = BrowserStore(
+      privateSession: try BrowserSession.privateWindow(
+        sourceProfileID: UUID(), firstTabID: tabID))
+    let page = PrivatePageSession(
+      runtime: ARCChromiumRuntime(), contextID: UUID().uuidString,
+      windowID: UUID().uuidString, firstTabID: tabID, store: store)
+    defer { page.stopSleepingTabWatch() }
+
+    page.retireInspectors()
+    page.reconcile()
+    page.tabSelected(tabID)
+
+    #expect(page.isClosed)
+    #expect(!page.ownsLiveTab(tabID, profileID: store.session.selectedSpace.profileID))
+  }
+
   @Test func failureRemainsVisibleUntilANonBlankURLArrives() throws {
     let tabID = UUID()
     let store = BrowserStore(

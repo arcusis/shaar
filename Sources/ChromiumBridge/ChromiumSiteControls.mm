@@ -213,10 +213,7 @@ static NSMutableDictionary<NSString *, NSNumber *> *ShaarManagedCookiePolicyCach
                        failureText:@"The cache was not cleared."
                           fallback:^(ARCSiteCompletion done) {
     NSArray<NSString *> *tabIDs = [self shaarTabIDsForProfileID:profileID];
-    // Leave caching disabled. The caller's next fetch has to miss, including
-    // an immutable response the remover did not answer for. Turning it back
-    // on before this completion returns would serve the old entry.
-    [self shaarSetCacheDisabled:YES forTabIDs:tabIDs index:0 applied:0 completion:done];
+    [self shaarClearBrowserCacheForTabIDs:tabIDs index:0 applied:0 completion:done];
   } completion:completion];
 }
 
@@ -376,6 +373,31 @@ static NSMutableDictionary<NSString *, NSNumber *> *ShaarManagedCookiePolicyCach
     }
     [self shaarSetCacheDisabled:disabled forTabIDs:tabIDs index:index + 1
                         applied:applied + (error ? 0 : 1) completion:completion];
+  }];
+}
+
+- (void)shaarClearBrowserCacheForTabIDs:(NSArray<NSString *> *)tabIDs
+                                  index:(NSUInteger)index
+                                applied:(NSUInteger)applied
+                             completion:(ARCSiteCompletion)completion {
+  if (index >= tabIDs.count) {
+    completion(applied ? nil : ARCBridgeError(@"The cache was not cleared."));
+    return;
+  }
+  NSString *tabID = tabIDs[index];
+  NSString *profileID = [self profileIDForTabID:tabID];
+  NSString *windowID = [self windowIDForTabID:tabID];
+  if (!profileID.length || !windowID.length) {
+    [self shaarClearBrowserCacheForTabIDs:tabIDs index:index + 1 applied:applied completion:completion];
+    return;
+  }
+  [self shaarDevToolsCall:@"Network.clearBrowserCache" params:@{}
+              capability:SHAAR_DEVTOOLS_CAPABILITY_DEVELOPER tabID:tabID
+               profileID:profileID windowID:windowID
+              completion:^(NSDictionary *result, NSError *error) {
+    (void)result;
+    [self shaarClearBrowserCacheForTabIDs:tabIDs index:index + 1
+                                  applied:applied + (error ? 0 : 1) completion:completion];
   }];
 }
 

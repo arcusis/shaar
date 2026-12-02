@@ -21,6 +21,7 @@
 @end
 
 NSMutableDictionary *ARCPrivateShaarState(ARCShaarRuntime *runtime);
+void ARCClearPrivateShaarState(ARCShaarRuntime *runtime);
 shaar_bytes ARCPrivateShaarBytes(NSString *value);
 shaar_error ARCPrivateShaarEmptyError(void);
 BOOL ARCPrivateShaarSubmit(ARCShaarRuntime *runtime, shaar_scope scope,

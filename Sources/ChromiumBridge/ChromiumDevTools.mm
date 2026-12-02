@@ -10,6 +10,7 @@
 #include <dlfcn.h>
 #include <cstring>
 #include "../../ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/public/shaar_engine.h"
+#import "ChromiumShaarReplyRegistry.h"
 
 namespace {
 char kShaarFrontendViews;
@@ -179,37 +180,28 @@ BOOL SubmitShaarDevTools(ARCShaarRuntime *runtime, shaar_scope scope,
     if (completion) completion(nil, ShaarDevToolsError(@"Shaar DevTools request ID is unavailable."));
     return NO;
   }
-  void (^reply)(NSDictionary *, NSError *) = [completion copy];
-  if (!reply) reply = ^(NSDictionary *, NSError *) {};
-  void *context = (__bridge_retained void *)reply;
+  if (!completion) return YES;
+  uintptr_t token = ARCShaarRepliesInternal::ShaarReplies().Insert(^(const shaar_result *result) {
+        if (!result) { completion(nil, ShaarDevToolsError(@"DevTools returned no reply.")); return; }
+        if (result->size < sizeof(*result) || result->error.size < sizeof(result->error)) {
+          completion(nil, ShaarDevToolsError(@"DevTools returned an invalid result.")); return;
+        }
+        if (result->error.code != SHAAR_OK) { completion(nil, ShaarDevToolsEngineError(result->error.code, result->error.message)); return; }
+        NSData *data = [NSData dataWithBytes:result->payload_json.data ?: "" length:result->payload_json.size];
+        NSDictionary *envelope = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        if (![envelope isKindOfClass:NSDictionary.class] || ![envelope[@"schemaVersion"] isEqual:@1]) {
+          completion(nil, ShaarDevToolsError(@"DevTools returned an invalid reply.")); return;
+        }
+        completion([envelope[@"result"] isKindOfClass:NSDictionary.class] ? envelope[@"result"] : envelope, nil);
+      });
+  void *context = reinterpret_cast<void *>(token);
   shaar_error error = {};
   error.size = sizeof(error);
   shaar_error_code status = submit([runtime privateEngineHandle], scope, window, tab,
       static_cast<shaar_operation>(operation), {(const char *)json.bytes, json.length},
-      requestID, [](void *context, const shaar_result *result) {
-        void (^finish)(NSDictionary *, NSError *) = (__bridge_transfer id)context;
-        if (!result) { finish(nil, ShaarDevToolsError(@"DevTools returned no reply.")); return; }
-        if (result->size < sizeof(*result) ||
-            result->error.size < sizeof(result->error)) {
-          finish(nil, ShaarDevToolsError(@"DevTools returned an invalid result."));
-          return;
-        }
-        if (result->error.code != SHAAR_OK) {
-          finish(nil, ShaarDevToolsEngineError(result->error.code, result->error.message));
-          return;
-        }
-        NSData *data = [NSData dataWithBytes:result->payload_json.data ?: ""
-                                     length:result->payload_json.size];
-        NSDictionary *envelope = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-        if (![envelope isKindOfClass:NSDictionary.class] ||
-            ![envelope[@"schemaVersion"] isEqual:@1]) {
-          finish(nil, ShaarDevToolsError(@"DevTools returned an invalid reply."));
-          return;
-        }
-        finish([envelope[@"result"] isKindOfClass:NSDictionary.class] ? envelope[@"result"] : envelope, nil);
-      }, context, &error);
+      requestID, ARCShaarRepliesInternal::ShaarReplyCallback, context, &error);
   if (status != SHAAR_OK) {
-    CFBridgingRelease(context);
+    ARCShaarRepliesInternal::ShaarReplies().Take(token);
     if (completion) completion(nil, ShaarDevToolsEngineError(status, error.message));
     return NO;
   }

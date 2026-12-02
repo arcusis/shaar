@@ -399,9 +399,11 @@ static void ShaarPublishPictureInPicture(ARCShaarRuntime *runtime, NSString *tab
       NSDictionary *state = ARCShaarMediaPublicState(result);
       ShaarPublishPictureInPicture(self, tabID, state[@"pictureInPicture"] != nil);
       ShaarPublishMediaState(self, tabID, state);
+      __weak typeof(self) weakSelf = self;
       dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-        if (![self shaarHasTabID:tabID profileID:profileID selected:YES]) return;
-        [self mediaSessionStateForTabID:tabID];
+        typeof(self) strongSelf = weakSelf;
+        if (![strongSelf shaarHasTabID:tabID profileID:profileID selected:YES]) return;
+        [strongSelf mediaSessionStateForTabID:tabID];
       });
     }];
   }

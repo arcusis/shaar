@@ -111,16 +111,18 @@ public struct ShaarStorageKeychainABITransport: ShaarStorageKeychainTransport,
       var immediateError = shaar_error(
         size: UInt32(MemoryLayout<shaar_error>.size), code: shaar_error_code(rawValue: 0),
         platform_code: 0, message: shaar_bytes(data: nil, size: 0))
-      let status = arguments.withUnsafeBytes { rawBuffer -> UInt32 in
-        let bytes = rawBuffer.bindMemory(to: CChar.self)
-        var nativeScope = scope
-        return shaar_storage_keychain_submit_invoke(
-          submitSymbol, native.engine, &nativeScope, operation,
-          shaar_bytes(data: bytes.baseAddress, size: bytes.count), requestID,
-          storageKeychainReply, replyContext, &immediateError)
+      let status = shaarOnMainThreadSynchronously {
+        arguments.withUnsafeBytes { rawBuffer -> UInt32 in
+          let bytes = rawBuffer.bindMemory(to: CChar.self)
+          var nativeScope = scope
+          return shaar_storage_keychain_submit_invoke(
+            submitSymbol, native.engine, &nativeScope, operation,
+            shaar_bytes(data: bytes.baseAddress, size: bytes.count), requestID,
+            storageKeychainReply, replyContext, &immediateError)
+        }
       }
       if status != 0 {
-        ShaarABIReplyRegistry.shared.discard(context: replyContext)
+        guard ShaarABIReplyRegistry.shared.discard(context: replyContext) else { return }
         guard immediateError.size >= UInt32(MemoryLayout<shaar_error>.size) else {
           continuation.resume(
             throwing: ShaarEngineError.invalidEvent("short storage-keychain error"))

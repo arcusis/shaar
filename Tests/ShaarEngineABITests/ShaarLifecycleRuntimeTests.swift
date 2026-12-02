@@ -161,7 +161,7 @@ private struct FakeLifecycleResolver: ShaarSymbolResolving {
   }
 }
 
-@Suite("Shaar lifecycle adapter")
+@Suite("Shaar lifecycle adapter", .serialized)
 struct ShaarLifecycleRuntimeTests {
   @Test @MainActor func fakeEngineCreatesRunsCopiesReadyEventAndReleases() async throws {
     fakeEngineReleased = false
@@ -216,5 +216,14 @@ struct ShaarLifecycleRuntimeTests {
         resolver: FakeLifecycleResolver(shortErrorStruct: true),
         dataRoot: URL(fileURLWithPath: "/tmp/shaar-test"), locale: "en-US", onEvent: { _ in })
     }
+  }
+
+  @Test @MainActor func runtimeDeinitReleasesAnOpenEngine() throws {
+    fakeEngineReleased = false
+    var runtime: ShaarLifecycleRuntime? = try ShaarLifecycleRuntime(
+      resolver: FakeLifecycleResolver(), dataRoot: URL(fileURLWithPath: "/tmp/shaar-test"),
+      locale: "en-US", onEvent: { _ in })
+    runtime = nil
+    #expect(fakeEngineReleased)
   }
 }

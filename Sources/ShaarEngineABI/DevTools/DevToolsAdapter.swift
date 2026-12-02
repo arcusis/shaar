@@ -230,14 +230,16 @@ public struct ShaarDevToolsABITransport: ShaarDevToolsSubmitting, @unchecked Sen
       size: UInt32(MemoryLayout<shaar_error>.size), code: shaar_error_code(rawValue: 0),
       platform_code: 0,
       message: shaar_bytes(data: nil, size: 0))
-    let status = request.payload.withUnsafeBytes { raw -> UInt32 in
-      let bytes = raw.bindMemory(to: CChar.self)
-      var scope = handles.scope
-      return shaar_navigation_submit_invoke(
-        submitSymbol, handles.engine, &scope, handles.window, handles.tab,
-        request.operation.rawValue,
-        shaar_bytes(data: bytes.baseAddress, size: bytes.count), requestID,
-        shaarDevToolsABICallback, context, &immediateError)
+    let status = shaarOnMainThreadSynchronously {
+      request.payload.withUnsafeBytes { raw -> UInt32 in
+        let bytes = raw.bindMemory(to: CChar.self)
+        var scope = handles.scope
+        return shaar_navigation_submit_invoke(
+          submitSymbol, handles.engine, &scope, handles.window, handles.tab,
+          request.operation.rawValue,
+          shaar_bytes(data: bytes.baseAddress, size: bytes.count), requestID,
+          shaarDevToolsABICallback, context, &immediateError)
+      }
     }
     guard status == 0 else {
       ShaarABIReplyRegistry.shared.discard(context: context)

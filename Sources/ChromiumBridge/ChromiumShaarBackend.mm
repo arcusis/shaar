@@ -12,6 +12,7 @@
 #import "ChromiumShaarFeatureTransport.h"
 #import "ChromiumMediaSession.h"
 #import "ChromiumShaarActivation.h"
+#import "ChromiumShaarRuntimeInternal.h"
 
 
 #import <Security/Security.h>
@@ -122,7 +123,8 @@ NSInteger HistoryQueryVisitsPerURL(NSInteger limit) {
 // Patch 0069 on #290. The shipping header stays at minor 8. This decision is
 // submitted only when the loaded engine reports minor 13 or newer.
 static const uint32_t kShaarDeviceChooserABIMinor = 13;
-static const shaar_operation kShaarDeviceChooserDecision = (shaar_operation)1600;
+// Patch 0069's device chooser operation, added after the pinned public enum.
+static constexpr shaar_operation kShaarDeviceChooserDecision = static_cast<shaar_operation>(1600);
 static const shaar_operation kShaarHTTPCredentialsReply = SHAAR_OP_HTTP_AUTH_CREDENTIALS_REPLY;
 
 static BOOL ShaarDeviceChooserKind(NSString *kind, BOOL *dismissed, BOOL *updated) {
@@ -317,10 +319,10 @@ struct Symbols {
 
 #include "ChromiumShaarFeatureTransport.inc"
 
-static const shaar_operation kShaarOpTabDiscard = (shaar_operation)208;
-static const shaar_operation kShaarOpTabFreeze = (shaar_operation)209;
-static const shaar_operation kShaarOpTabWake = (shaar_operation)210;
-static const shaar_operation kShaarOpTabLifecycleGet = (shaar_operation)211;
+static const shaar_operation kShaarOpTabDiscard = SHAAR_OP_TAB_DISCARD;
+static const shaar_operation kShaarOpTabFreeze = SHAAR_OP_TAB_FREEZE;
+static const shaar_operation kShaarOpTabWake = SHAAR_OP_TAB_WAKE;
+static const shaar_operation kShaarOpTabLifecycleGet = SHAAR_OP_TAB_LIFECYCLE_GET;
 
 static void ShaarFinishOnMain(void (^completion)(BOOL), BOOL accepted) {
   if (!completion) return;
@@ -1122,10 +1124,12 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
 }
 
 - (void)loadProfileID:(NSString *)profileID completion:(void (^)(NSError *))completion {
-  if ([self isPrivateIdentity:profileID]) {
+  NSString *canonicalID = ARCCanonicalProfileID(profileID);
+  if (!canonicalID || [self isPrivateIdentity:profileID]) {
     completion(ShaarError(@"Invalid profile identity or engine not ready."));
     return;
   }
+  profileID = canonicalID;
   if (_shaarProfiles[profileID]) {
     NSMutableArray *waiters = _shaarProfileWaiters[profileID];
     if (waiters) [waiters addObject:[completion copy]];
@@ -1134,7 +1138,6 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   }
   [self seedHttpsOnlyForProfileID:profileID];
   _shaarProfileWaiters[profileID] = [NSMutableArray arrayWithObject:[completion copy]];
-  NSString *canonicalID = profileID.lowercaseString;
   NSString *directory = [@"Profile " stringByAppendingString:canonicalID];
   NSArray<NSString *> *entries = nil;
   if (_shaarUserDataDirectory) {
@@ -1204,6 +1207,17 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
 }
 
 - (shaar_engine *)privateEngineHandle { return _shaarEngine; }
+- (shaar_engine *)shaarEngineHandle { return _shaarEngine; }
+- (uint64_t)nextRequestID { return _nextRequestID++; }
+- (shaar_profile *)shaarProfileHandleForID:(NSString *)profileID {
+  return (shaar_profile *)_shaarProfiles[profileID].pointerValue;
+}
+- (shaar_window *)shaarWindowHandleForID:(NSString *)windowID {
+  return (shaar_window *)_shaarWindows[windowID].pointerValue;
+}
+- (shaar_tab *)shaarTabHandleForID:(NSString *)tabID {
+  return (shaar_tab *)_shaarTabs[tabID].pointerValue;
+}
 - (uint64_t)nextPrivateDevToolsRequestID { return _nextRequestID++; }
 - (shaar_profile *)privateProfileHandleForID:(NSString *)profileID {
   return _shaarEngine ? (shaar_profile *)_shaarProfiles[profileID].pointerValue : nullptr;
@@ -1511,10 +1525,11 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   [self activateProfileID:profileID windowID:_shaarPrimaryWindowID];
 }
 - (void)activateProfileID:(NSString *)profileID windowID:(NSString *)windowID {
+  NSString *canonicalID = ARCCanonicalProfileID(profileID);
+  if (!canonicalID) return;
   [self submitWindowID:windowID profileID:profileID
              operation:SHAAR_OP_WINDOW_SET_ACTIVE_PROFILE
-               payload:@{@"schemaVersion": @1,
-                         @"profileID": profileID.lowercaseString}];
+               payload:@{@"schemaVersion": @1, @"profileID": canonicalID}];
 }
 
 - (BOOL)placeTabIDs:(NSArray<NSString *> *)tabIDs pinnedIDs:(NSArray<NSString *> *)pinnedIDs

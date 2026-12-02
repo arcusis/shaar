@@ -27,28 +27,33 @@ using PrivacyStatus = shaar_error_code (*)(shaar_private_session *, char *, size
                                            shaar_error *);
 
 CookieSetting PrivateCookieSymbol() {
-  return reinterpret_cast<CookieSetting>(dlsym(RTLD_DEFAULT,
+  static auto function = reinterpret_cast<CookieSetting>(dlsym(RTLD_DEFAULT,
       "shaar_private_session_cookie_setting"));
+  return function;
 }
 
 TrackerRules PrivateTrackerRulesSymbol() {
-  return reinterpret_cast<TrackerRules>(dlsym(RTLD_DEFAULT,
+  static auto function = reinterpret_cast<TrackerRules>(dlsym(RTLD_DEFAULT,
       "shaar_private_session_tracker_rules"));
+  return function;
 }
 
 TrackerStatus PrivateTrackerStatusSymbol() {
-  return reinterpret_cast<TrackerStatus>(dlsym(RTLD_DEFAULT,
+  static auto function = reinterpret_cast<TrackerStatus>(dlsym(RTLD_DEFAULT,
       "shaar_private_session_tracker_status"));
+  return function;
 }
 
 TrackerAllowance PrivateTrackerAllowanceSymbol() {
-  return reinterpret_cast<TrackerAllowance>(dlsym(RTLD_DEFAULT,
+  static auto function = reinterpret_cast<TrackerAllowance>(dlsym(RTLD_DEFAULT,
       "shaar_private_session_tracker_allowance"));
+  return function;
 }
 
 PrivacyStatus PrivatePrivacyStatusSymbol() {
-  return reinterpret_cast<PrivacyStatus>(dlsym(RTLD_DEFAULT,
+  static auto function = reinterpret_cast<PrivacyStatus>(dlsym(RTLD_DEFAULT,
       "shaar_private_session_privacy_status"));
+  return function;
 }
 
 shaar_private_session *Session(NSDictionary *context) {

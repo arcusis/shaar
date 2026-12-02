@@ -31,6 +31,7 @@ typedef void (^ARCSiteCompletion)(NSError *error);
                        tabID:(NSString *)tabID profileID:(NSString *)profileID
                     windowID:(NSString *)windowID completion:(ARCSiteCompletion)completion;
 @end
+// Site-cookie operations are bridge extensions to the pinned engine enum.
 static constexpr shaar_operation ARCSiteCookieItems = static_cast<shaar_operation>(709);
 static constexpr shaar_operation ARCSiteCookieSet = static_cast<shaar_operation>(710);
 static constexpr shaar_operation ARCSiteCookieDelete = static_cast<shaar_operation>(711);

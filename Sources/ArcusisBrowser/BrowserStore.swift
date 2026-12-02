@@ -41,14 +41,23 @@ struct SpaceRemovalImpact {
 
 @MainActor @Observable
 final class BrowserStore {
+  private struct PermissionFrameContext {
+    let origin: URL?
+  }
+
   var session: BrowserSession {
-    didSet { dismissSavePromptIfSelectionLeft(oldValue) }
+    didSet {
+      if managedSave != nil {
+        pendingManagedSelectionChange = pendingManagedSelectionChange ?? oldValue
+      } else {
+        dismissSavePromptIfSelectionLeft(oldValue)
+      }
+    }
   }
   private(set) var isPrivate = false
-  private var permissionFrames: [UUID: String] = [:]
+  private var permissionFrames: [UUID: [String: PermissionFrameContext]] = [:]
   /// Tabs Chromium has discarded or frozen. Not saved with the session.
   private(set) var sleepingTabIDs: Set<UUID> = []
-  private var permissionFrameOrigins: [UUID: URL] = [:]
   var privatePage: PrivatePageSession?
   var splitTabRecency: [UUID] = []
   var pendingSplitPlacement: SplitPlacement?
@@ -143,6 +152,7 @@ final class BrowserStore {
   @ObservationIgnored private let sessionFile: SessionFile?
   @ObservationIgnored var preferences = BrowserPreferencesStore()
   @ObservationIgnored private var managedSave: ((BrowserSession, Bool) -> ManagedSessionSaveResult)?
+  @ObservationIgnored private var pendingManagedSelectionChange: BrowserSession?
   @ObservationIgnored private let snapshotScheduler = SnapshotSaveScheduler()
   @ObservationIgnored private let switchLog = OSLog(
     subsystem: "com.arcusis.browser", category: "SpaceSwitch")
@@ -694,7 +704,6 @@ final class BrowserStore {
     sleepingTabIDs.remove(id)
     let requested = requestedTabCloses.remove(id) != nil
     permissionFrames[id] = nil
-    permissionFrameOrigins[id] = nil
     cancelDesktopCaptures(for: id)
     let page = session.page(forTabID: id)
     // WebContents destruction also reports "closed". Losing a native document
@@ -866,7 +875,6 @@ final class BrowserStore {
     guard session.profileID(forTabID: id) == profileID else { return }
     requestedTabCloses.remove(id)
     permissionFrames[id] = nil
-    permissionFrameOrigins[id] = nil
     cancelWebSharesInvalidatedByFrame(for: id)
     cancelPrintsInvalidatedByFrame(for: id)
     guard rendererFailures[id]?.profileID == profileID else { return }
@@ -945,7 +953,6 @@ final class BrowserStore {
   func nativeTabChanged(_ id: UUID, url: URL, title: String) {
     if session.page(forTabID: id)?.tab.url != url {
       permissionFrames[id] = nil
-      permissionFrameOrigins[id] = nil
     }
     if session.favoritePages.contains(where: { $0.tab.id == id }),
       let profileID = session.profileID(forTabID: id)
@@ -1109,9 +1116,6 @@ final class BrowserStore {
   @discardableResult
   func requestDesktopCapture(_ request: DesktopCaptureRequest) -> Bool {
     guard request.matches(session),
-      permissionFrames[request.tabID] == nil || permissionFrames[request.tabID] == request.frameID,
-      permissionFrameOrigins[request.tabID] == nil
-        || permissionFrameOrigins[request.tabID] == request.requestingOrigin,
       rendererFailures[request.tabID] == nil
     else { return false }
     guard enqueueConsent(.desktopCapture(request)) else { return false }
@@ -1127,9 +1131,8 @@ final class BrowserStore {
   }
 
   private func webShareRequestIsCurrent(_ request: WebShareRequest) -> Bool {
-    guard let frameID = permissionFrames[request.tabID],
-      let origin = permissionFrameOrigins[request.tabID],
-      request.matches(session, frameID: frameID, origin: origin)
+    guard let frame = permissionFrames[request.tabID]?[request.frameID],
+      request.matches(session, frameID: request.frameID, origin: frame.origin)
     else { return false }
     return true
   }
@@ -1188,10 +1191,9 @@ final class BrowserStore {
   }
 
   private func printRequestIsCurrent(_ request: PrintRequest) -> Bool {
-    guard let frameID = permissionFrames[request.tabID],
-      let origin = permissionFrameOrigins[request.tabID]
+    guard let frame = permissionFrames[request.tabID]?[request.frameID]
     else { return false }
-    return request.matches(session, frameID: frameID, origin: origin)
+    return request.matches(session, frameID: request.frameID, origin: frame.origin)
   }
 
   private func cancelPrintsInvalidatedByFrame(for tabID: UUID) {
@@ -1261,11 +1263,7 @@ final class BrowserStore {
     }
     let valid =
       presented
-      && permissionFrames[capture.tabID] != nil
-      && permissionFrameOrigins[capture.tabID] != nil
-      && capture.matches(
-        session, frameID: permissionFrames[capture.tabID],
-        origin: permissionFrameOrigins[capture.tabID])
+      && desktopCaptureRequestIsCurrent(capture)
       && rendererFailures[capture.tabID] == nil
     onDesktopCaptureDecision?(id, valid ? validSource : nil)
     desktopCaptureSources[id] = nil
@@ -1302,15 +1300,14 @@ final class BrowserStore {
   }
 
   func rememberPermissionFrame(_ tabID: UUID, frameID: String, origin: URL? = nil) {
-    permissionFrames[tabID] = frameID
-    permissionFrameOrigins[tabID] = origin
+    permissionFrames[tabID, default: [:]][frameID] = PermissionFrameContext(origin: origin)
     cancelWebSharesInvalidatedByFrame(for: tabID)
     cancelDesktopCapturesInvalidatedByFrame(for: tabID)
     cancelPrintsInvalidatedByFrame(for: tabID)
   }
 
   func forgetPermissionFrame(_ tabID: UUID, matching frameID: String?) {
-    guard permissionFrames[tabID] == frameID else { return }
+    guard let frameID, permissionFrames[tabID]?[frameID] != nil else { return }
     let usedByAcceptedShare = consentRequests.contains { request in
       guard case .webShare(let share) = request else { return false }
       return share.tabID == tabID && share.frameID == frameID
@@ -1319,9 +1316,19 @@ final class BrowserStore {
       guard case .print(let print) = request else { return false }
       return print.tabID == tabID && print.frameID == frameID
     }
-    guard !usedByAcceptedShare, !usedByPendingPrint else { return }
-    permissionFrames[tabID] = nil
-    permissionFrameOrigins[tabID] = nil
+    let usedByPendingPermission = consentRequests.contains { request in
+      guard case .websitePermission(let permission) = request else { return false }
+      return permission.tabID == tabID && permission.frameID == frameID
+    }
+    let usedByPendingCapture = consentRequests.contains { request in
+      guard case .desktopCapture(let capture) = request else { return false }
+      return capture.tabID == tabID && capture.frameID == frameID
+    }
+    guard !usedByAcceptedShare, !usedByPendingPrint, !usedByPendingPermission,
+      !usedByPendingCapture
+    else { return }
+    permissionFrames[tabID]?[frameID] = nil
+    if permissionFrames[tabID]?.isEmpty == true { permissionFrames[tabID] = nil }
     cancelWebSharesInvalidatedByFrame(for: tabID)
     cancelDesktopCapturesInvalidatedByFrame(for: tabID)
   }
@@ -1342,12 +1349,7 @@ final class BrowserStore {
   private func cancelDesktopCapturesInvalidatedByFrame(for tabID: UUID) {
     let staleIDs = consentRequests.compactMap { request -> String? in
       guard case .desktopCapture(let capture) = request, capture.tabID == tabID else { return nil }
-      let matchesCurrentFrame: Bool
-      if let frameID = permissionFrames[tabID], let origin = permissionFrameOrigins[tabID] {
-        matchesCurrentFrame = capture.matches(session, frameID: frameID, origin: origin)
-      } else {
-        matchesCurrentFrame = false
-      }
+      let matchesCurrentFrame = desktopCaptureRequestIsCurrent(capture)
       guard !matchesCurrentFrame else { return nil }
       return capture.id
     }
@@ -1359,7 +1361,13 @@ final class BrowserStore {
   func websitePermissionIsCurrent(_ request: WebsitePermissionRequest) -> Bool {
     guard request.matches(session), rendererFailures[request.tabID] == nil else { return false }
     guard let frameID = request.frameID else { return true }
-    return permissionFrames[request.tabID] == frameID
+    guard let frame = permissionFrames[request.tabID]?[frameID] else { return false }
+    return frame.origin == nil || frame.origin == request.requestingOrigin
+  }
+
+  private func desktopCaptureRequestIsCurrent(_ request: DesktopCaptureRequest) -> Bool {
+    guard let frame = permissionFrames[request.tabID]?[request.frameID] else { return false }
+    return request.matches(session, frameID: request.frameID, origin: frame.origin)
   }
 
   func resolveWebsitePermission(_ id: String, accepted: Bool) {
@@ -1578,6 +1586,7 @@ final class BrowserStore {
     case .httpAuth(let request): onHTTPAuthDecision?(request, nil, nil)
     case .space, .downloads, .folder, .recentlyClosed, .library, .bookmarkEditor: break
     }
+    presentNextConsent()
   }
 
   var onJavaScriptDialogDecision: ((String, Bool, String?) -> Void)?
@@ -1997,8 +2006,14 @@ final class BrowserStore {
     reconcileTransientState()
     defer { onSessionChanged?() }
     if let managedSave {
-      let result = managedSave(session, deferred)
+      let submittedSession = session
+      let previousSession = pendingManagedSelectionChange
+      let result = managedSave(submittedSession, deferred)
       session = result.session
+      if let previousSession {
+        dismissSavePromptIfSelectionLeft(previousSession)
+      }
+      pendingManagedSelectionChange = nil
       storageNotice = result.notice
       reconcileTransientState()
       return
@@ -2040,7 +2055,6 @@ final class BrowserStore {
       dismissCommand()
     }
     permissionFrames = permissionFrames.filter { liveTabIDs.contains($0.key) }
-    permissionFrameOrigins = permissionFrameOrigins.filter { liveTabIDs.contains($0.key) }
     rendererFailures = rendererFailures.filter { $0.value.belongs(to: session) }
     if !canUseLibraryDrawer {
       closeLibraryDrawer()

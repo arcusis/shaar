@@ -371,6 +371,10 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       sharedExtensions: sharedExtensions,
       downloadDirectoryApplier: downloadDirectoryApplier,
       presentation: presentation == .visible ? .visible : .hiddenProbe)
+    settingsController?.setClosePrivateWindowsHandler { [weak self] profileID in
+      guard let self else { throw CocoaError(.userCancelled) }
+      try await self.privateHost?.closeWindows(sourceProfileID: profileID.uuidString)
+    }
     settingsController?.setOpenSpaceHandler { [weak self] in self?.openSpaceFromSettings($0) }
     settingsController?.setAccountHandlers(
       connect: { [weak self] profile, option in

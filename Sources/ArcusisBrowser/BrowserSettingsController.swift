@@ -32,6 +32,7 @@ final class BrowserSettingsState {
   var onConnectAccount: (UUID, AccountSignInOption) -> Void = { _, _ in }
   var onDisconnectAccount: (UUID, AccountProvider) -> Void = { _, _ in }
   var onAddProfile: () -> Void = {}
+  var onClosePrivateWindowsForProfile: (UUID) async throws -> Void = { _ in }
   var onRestart: (() -> String?)?
 
   init(
@@ -339,13 +340,17 @@ final class BrowserSettingsState {
     draft = workspace.workspace
     try draft.deleteProfile(id, movingSpacesTo: destinationID)
     try workspace.validateWritableSnapshot()
-    try await profileBackend.deleteProfile(id)
+    try await onClosePrivateWindowsForProfile(id)
     try workspace.deleteProfile(id, movingSpacesTo: destinationID)
     if selectedProfileID == id {
       _ = selectProfile(destinationID ?? workspace.workspace.catalog.profiles.first?.id)
     }
-    try preferences.removeProfile(id)
     try workspace.flushSaves()
+    try preferences.removeProfile(id)
+    // Engine deletion is last because it cannot be rolled back. If a prior
+    // persistence step fails, the engine profile is still available to every
+    // workspace or preference record that may still reference it.
+    try await profileBackend.deleteProfile(id)
     do {
       try await removeProfileDirectory(profileDirectory)
     } catch {
@@ -533,6 +538,10 @@ final class BrowserSettingsController: NSObject {
 
   func setRestartHandler(_ handler: @escaping () -> String?) {
     state.onRestart = handler
+  }
+
+  func setClosePrivateWindowsHandler(_ handler: @escaping (UUID) async throws -> Void) {
+    state.onClosePrivateWindowsForProfile = handler
   }
 
   @discardableResult

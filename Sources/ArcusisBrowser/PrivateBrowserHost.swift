@@ -65,6 +65,26 @@ final class PrivateBrowserHost {
   var ownedWindows: [Owner] { Array(owners.values) }
   var windowCount: Int { owners.count }
 
+  func closeWindows(sourceProfileID: String) async throws {
+    let matchingOwners = owners.values.filter { $0.sourceProfileID == sourceProfileID }
+    for owner in matchingOwners {
+      try await withCheckedThrowingContinuation { continuation in
+        runtime.closePrivateWindowID(owner.windowID, contextID: owner.contextID) { success in
+          if success {
+            continuation.resume()
+          } else {
+            continuation.resume(
+              throwing: CocoaError(
+                .fileWriteUnknown,
+                userInfo: [
+                  NSLocalizedDescriptionKey: "A private window could not be closed."
+                ]))
+          }
+        }
+      }
+    }
+  }
+
   func installCallbacks() {
     runtime.onPrivateNavigationFailed = { [weak self] context, window, tab, message in
       guard let owner = self?.owner(context: context, window: window),

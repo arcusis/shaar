@@ -80,6 +80,7 @@ final class BrowserEngine {
   /// Session selection stays, and the exiting renderer is not a page failure.
   @ObservationIgnored private var tabsRestartingRenderer: Set<UUID> = []
   @ObservationIgnored private var reconciling = false
+  @ObservationIgnored private var reconciliationGeneration: UInt64 = 0
   @ObservationIgnored private var receivingNativeSelection = false
   /// Latest engine activation that arrived while reconcile held the callback.
   /// A rapid tabs.update burst overlaps that window; the final target must still land.
@@ -963,6 +964,8 @@ final class BrowserEngine {
   func reconcile() {
     guard !isClosed, !runtime.isQuitting, !reconciling, !receivingNativeSelection, let store
     else { return }
+    reconciliationGeneration &+= 1
+    let generation = reconciliationGeneration
     guard ensureLiveWindow() else { return }
     reconciling = true
     defer {
@@ -1107,10 +1110,10 @@ final class BrowserEngine {
     handOffPictureInPicture()
     let waitingToHidePlayingVideo = pictureInPictureEnterGate.deferActivationIfRequested {
       [weak self] in
-      self?.activateReconciledSelection()
+      self?.activateReconciledSelection(generation: generation)
     }
     if waitingToHidePlayingVideo { return }
-    activateReconciledSelection()
+    activateReconciledSelection(generation: generation)
   }
 
   static func orderedTabs(_ tabs: [BrowserTab], favorites: [BrowserTab]) -> [BrowserTab] {
@@ -1154,8 +1157,10 @@ final class BrowserEngine {
 
   /// Selects the current page. Picture-in-picture may defer this until the page
   /// has been asked to enter, so a second switch cannot run inside the first one.
-  private func activateReconciledSelection() {
-    guard !isClosed, !runtime.isQuitting, let session = store?.session else { return }
+  private func activateReconciledSelection(generation: UInt64) {
+    guard generation == reconciliationGeneration,
+      !isClosed, !runtime.isQuitting, let session = store?.session
+    else { return }
     let alreadyReconciling = reconciling
     reconciling = true
     defer {

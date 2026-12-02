@@ -465,6 +465,34 @@ private func importOperationSignatures(_ operations: [[String: Any]]) -> [String
   }
 }
 
+@Test func sqliteSnapshotRejectsSymlinkedWALSidecar() throws {
+  let profile = try profileDirectory(name: "SQLiteWALSymlink")
+  defer { try? FileManager.default.removeItem(at: profile.deletingLastPathComponent()) }
+  let database = profile.appending(path: "History")
+  try createDatabase(sqlFixture: "ChromiumHistory.sql", at: database)
+  let outside = profile.appending(path: "outside-wal")
+  try Data().write(to: outside)
+  try FileManager.default.createSymbolicLink(
+    at: URL(filePath: database.path + "-wal"), withDestinationURL: outside)
+  #expect(throws: BrowserImport.ImportError.self) {
+    try BrowserImportSQLite.rows(at: database, query: "SELECT 1")
+  }
+}
+
+@Test func sqliteSnapshotRejectsOversizedWALSidecar() throws {
+  let profile = try profileDirectory(name: "SQLiteWALSize")
+  defer { try? FileManager.default.removeItem(at: profile.deletingLastPathComponent()) }
+  let database = profile.appending(path: "History")
+  try createDatabase(sqlFixture: "ChromiumHistory.sql", at: database)
+  let sourceSize = try FileManager.default.attributesOfItem(atPath: database.path)[.size] as! Int
+  let sidecar = URL(filePath: database.path + "-wal")
+  try Data(repeating: 0, count: sourceSize + 1).write(to: sidecar)
+  #expect(throws: BrowserImport.ImportError.self) {
+    try BrowserImportSQLite.rows(
+      at: database, query: "SELECT 1", maximumSourceSize: Int64(sourceSize))
+  }
+}
+
 @Test func sqliteSnapshotRejectsDatabaseConfigurationFailure() throws {
   var database: OpaquePointer?
   #expect(sqlite3_open(":memory:", &database) == SQLITE_OK)
@@ -702,6 +730,34 @@ private func importOperationSignatures(_ operations: [[String: Any]]) -> [String
   #expect(throws: BrowserImport.ImportError.self) {
     try BrowserImportFileReader.read(export, maximumSize: 4)
   }
+}
+
+@Test func bookmarkFileReaderRejectsSymlinksAndEnforcesTheDefaultLimit() throws {
+  let directory = try profileDirectory(name: "FileReaderSecurity")
+  defer { try? FileManager.default.removeItem(at: directory.deletingLastPathComponent()) }
+  let target = directory.appending(path: "target.json")
+  try Data("{}".utf8).write(to: target)
+  let link = directory.appending(path: "link.json")
+  try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+  #expect(throws: BrowserImport.ImportError.self) { try BrowserImportFileReader.read(link) }
+
+  let large = directory.appending(path: "large.json")
+  let descriptor = open(large.path, O_WRONLY | O_CREAT | O_TRUNC, S_IRUSR | S_IWUSR)
+  #expect(descriptor >= 0)
+  guard descriptor >= 0 else { return }
+  defer { close(descriptor) }
+  #expect(ftruncate(descriptor, off_t(64 * 1024 * 1024 + 1)) == 0)
+  #expect(throws: BrowserImport.ImportError.self) { try BrowserImportFileReader.read(large) }
+}
+
+@Test func htmlBookmarkScannerHandlesLargeAdversarialUnclosedInput() throws {
+  let url = FileManager.default.temporaryDirectory.appending(path: "Adversarial-\(UUID()).html")
+  defer { try? FileManager.default.removeItem(at: url) }
+  let payload = String(repeating: "<DL><H3>nested &amp; folder", count: 180_000)
+  try payload.write(to: url, atomically: false, encoding: .utf8)
+  let start = ContinuousClock.now
+  #expect(try BrowserImport.read(url).isEmpty)
+  #expect(ContinuousClock.now - start < .seconds(10))
 }
 
 @Test func firefoxProfileDoesNotApplyExportCapToPlacesDatabase() throws {

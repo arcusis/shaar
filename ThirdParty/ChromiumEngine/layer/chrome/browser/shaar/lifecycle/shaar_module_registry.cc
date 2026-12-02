@@ -7,13 +7,14 @@
 #include <pthread.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <iterator>
 #include <memory>
-#include <optional>
 #include <string_view>
+#include <unordered_map>
+#include <vector>
 
-#include "base/json/json_reader.h"
 #include "base/no_destructor.h"
 #include "chrome/browser/shaar/lifecycle/shaar_lifecycle.h"
 
@@ -75,6 +76,156 @@ bool ValidScope(shaar_scope scope) {
          ((scope.profile != nullptr) != (scope.private_session != nullptr));
 }
 
+enum class ArgsEnvelopeStatus {
+  kValid,
+  kNotObject,
+  kUnsupportedSchema,
+};
+
+void SkipJsonWhitespace(std::string_view json, size_t& index) {
+  while (index < json.size()) {
+    const char c = json[index];
+    if (c != ' ' && c != '\t' && c != '\r' && c != '\n')
+      break;
+    ++index;
+  }
+}
+
+bool SkipJsonString(std::string_view json,
+                    size_t& index,
+                    std::string_view* unescaped_key) {
+  if (index >= json.size() || json[index] != '"')
+    return false;
+  ++index;
+  const size_t start = index;
+  bool has_escape = false;
+  while (index < json.size()) {
+    const unsigned char c = static_cast<unsigned char>(json[index]);
+    if (c < 0x20)
+      return false;
+    if (c == '"') {
+      if (unescaped_key) {
+        *unescaped_key =
+            has_escape ? std::string_view() : json.substr(start, index - start);
+      }
+      ++index;
+      return true;
+    }
+    if (c == '\\') {
+      has_escape = true;
+      ++index;
+      if (index >= json.size())
+        return false;
+      if (json[index] == 'u') {
+        if (index + 4 >= json.size())
+          return false;
+        index += 5;
+      } else {
+        ++index;
+      }
+      continue;
+    }
+    ++index;
+  }
+  return false;
+}
+
+bool SkipJsonValue(std::string_view json, size_t& index) {
+  SkipJsonWhitespace(json, index);
+  if (index >= json.size())
+    return false;
+  if (json[index] == '"')
+    return SkipJsonString(json, index, nullptr);
+  if (json[index] == '{' || json[index] == '[') {
+    size_t depth = 0;
+    while (index < json.size()) {
+      const char c = json[index];
+      if (c == '"') {
+        if (!SkipJsonString(json, index, nullptr))
+          return false;
+        continue;
+      }
+      if (c == '{' || c == '[') {
+        ++depth;
+        ++index;
+      } else if (c == '}' || c == ']') {
+        --depth;
+        ++index;
+        if (depth == 0)
+          return true;
+      } else {
+        ++index;
+      }
+    }
+    return false;
+  }
+  const size_t start = index;
+  while (index < json.size()) {
+    const char c = json[index];
+    if (c == ',' || c == '}' || c == ']' || c == ' ' || c == '\t' ||
+        c == '\r' || c == '\n') {
+      break;
+    }
+    ++index;
+  }
+  return index > start;
+}
+
+// Lightweight zero-allocation envelope validator so shaar_submit() verifies the
+// top-level JSON object and schemaVersion == 1 without building a full
+// base::Value DOM before the module handler parses args_json itself.
+ArgsEnvelopeStatus ValidateArgsEnvelope(std::string_view json) {
+  size_t index = 0;
+  SkipJsonWhitespace(json, index);
+  if (index >= json.size() || json[index] != '{')
+    return ArgsEnvelopeStatus::kNotObject;
+  ++index;
+  SkipJsonWhitespace(json, index);
+  if (index < json.size() && json[index] == '}') {
+    ++index;
+    SkipJsonWhitespace(json, index);
+    return index == json.size() ? ArgsEnvelopeStatus::kUnsupportedSchema
+                                : ArgsEnvelopeStatus::kNotObject;
+  }
+  bool has_schema_v1 = false;
+  while (index < json.size()) {
+    std::string_view key;
+    if (!SkipJsonString(json, index, &key))
+      return ArgsEnvelopeStatus::kNotObject;
+    SkipJsonWhitespace(json, index);
+    if (index >= json.size() || json[index] != ':')
+      return ArgsEnvelopeStatus::kNotObject;
+    ++index;
+    SkipJsonWhitespace(json, index);
+    const size_t value_start = index;
+    if (!SkipJsonValue(json, index))
+      return ArgsEnvelopeStatus::kNotObject;
+    if (key == "schemaVersion") {
+      const std::string_view value =
+          json.substr(value_start, index - value_start);
+      has_schema_v1 = (value == "1");
+    }
+    SkipJsonWhitespace(json, index);
+    if (index >= json.size())
+      return ArgsEnvelopeStatus::kNotObject;
+    if (json[index] == ',') {
+      ++index;
+      SkipJsonWhitespace(json, index);
+      continue;
+    }
+    if (json[index] == '}') {
+      ++index;
+      break;
+    }
+    return ArgsEnvelopeStatus::kNotObject;
+  }
+  SkipJsonWhitespace(json, index);
+  if (index != json.size())
+    return ArgsEnvelopeStatus::kNotObject;
+  return has_schema_v1 ? ArgsEnvelopeStatus::kValid
+                       : ArgsEnvelopeStatus::kUnsupportedSchema;
+}
+
 struct ReplyRelay {
   ShaarModuleRegistry* registry;
   shaar_engine* engine;
@@ -83,9 +234,40 @@ struct ReplyRelay {
   void* context;
 };
 
+using RelayMap = std::unordered_map<void*, std::unique_ptr<ReplyRelay>>;
+
+RelayMap& ActiveRelays() {
+  static base::NoDestructor<RelayMap> relays;
+  return *relays;
+}
+
+uintptr_t g_next_relay_token = 0;
+
+void* RegisterRelay(std::unique_ptr<ReplyRelay> relay) {
+  void* token = reinterpret_cast<void*>(++g_next_relay_token);
+  ActiveRelays().emplace(token, std::move(relay));
+  return token;
+}
+
+std::unique_ptr<ReplyRelay> TakeRelay(void* token) {
+  auto& relays = ActiveRelays();
+  auto found = relays.find(token);
+  if (found == relays.end())
+    return nullptr;
+  std::unique_ptr<ReplyRelay> relay = std::move(found->second);
+  relays.erase(found);
+  return relay;
+}
+
 void ForwardReply(void* context, const shaar_result* result) {
-  std::unique_ptr<ReplyRelay> relay(static_cast<ReplyRelay*>(context));
-  if (!result || !relay->registry->BeginCompletion(relay->request_id))
+  std::unique_ptr<ReplyRelay> relay = TakeRelay(context);
+  if (!relay)
+    return;
+  if (!result) {
+    relay->registry->FinishCompletion(relay->request_id);
+    return;
+  }
+  if (!relay->registry->BeginCompletion(relay->request_id))
     return;
   relay->callback(relay->context, result);
   relay->registry->FinishCompletion(relay->request_id);
@@ -244,6 +426,23 @@ ShaarModuleRegistry& ModuleRegistry() {
   return *registry;
 }
 
+void DrainPendingRequests(shaar_engine* engine) {
+  auto& relays = ActiveRelays();
+  std::vector<std::unique_ptr<ReplyRelay>> drained;
+  for (auto it = relays.begin(); it != relays.end();) {
+    if (!engine || it->second->engine == engine) {
+      drained.push_back(std::move(it->second));
+      it = relays.erase(it);
+    } else {
+      ++it;
+    }
+  }
+  for (const auto& relay : drained) {
+    if (relay && relay->registry)
+      relay->registry->FinishCompletion(relay->request_id);
+  }
+}
+
 }  // namespace shaar::lifecycle
 
 extern "C" SHAAR_EXPORT shaar_error_code shaar_submit(
@@ -262,24 +461,28 @@ extern "C" SHAAR_EXPORT shaar_error_code shaar_submit(
     return Fail(SHAAR_INVALID_ARGUMENT, "invalid submit arguments",
                 immediate_error);
   }
-  if (!shaar::lifecycle::EngineIsRunning(engine))
+  if (!shaar::lifecycle::EngineIsRunning(engine)) {
+    shaar::lifecycle::DrainPendingRequests(engine);
     return Fail(SHAAR_NOT_READY, "engine is not running", immediate_error);
+  }
   if (!shaar::lifecycle::EngineIsReady(engine)) {
-    return Fail(shaar::lifecycle::EngineIsShuttingDown(engine)
-                    ? SHAAR_SHUTTING_DOWN
-                    : SHAAR_NOT_READY,
+    const bool shutting_down = shaar::lifecycle::EngineIsShuttingDown(engine);
+    if (shutting_down)
+      shaar::lifecycle::DrainPendingRequests(engine);
+    return Fail(shutting_down ? SHAAR_SHUTTING_DOWN : SHAAR_NOT_READY,
                 "engine is not accepting operations", immediate_error);
   }
 
   const std::string_view json(args_json.data, args_json.size);
-  std::optional<base::Value> parsed = base::JSONReader::Read(json, base::JSON_PARSE_RFC);
-  if (!parsed || !parsed->is_dict())
+  const ArgsEnvelopeStatus envelope_status = ValidateArgsEnvelope(json);
+  if (envelope_status == ArgsEnvelopeStatus::kNotObject) {
     return Fail(SHAAR_INVALID_ARGUMENT, "args_json must be a JSON object",
                 immediate_error);
-  const base::Value* schema = parsed->GetDict().Find("schemaVersion");
-  if (!schema || !schema->is_int() || schema->GetInt() != 1)
+  }
+  if (envelope_status == ArgsEnvelopeStatus::kUnsupportedSchema) {
     return Fail(SHAAR_INVALID_ARGUMENT, "unsupported args_json schema",
                 immediate_error);
+  }
 
   ShaarModuleRegistry::Handler handler =
       shaar::lifecycle::ModuleRegistry().Find(operation);
@@ -291,15 +494,16 @@ extern "C" SHAAR_EXPORT shaar_error_code shaar_submit(
   if (!registry.Reserve(engine, request_id, cancel_handler))
     return Fail(SHAAR_CONFLICT, "request ID is already outstanding",
                 immediate_error);
-  auto* relay = new ReplyRelay{&registry, engine, request_id, reply,
-                               reply_context};
+  void* relay_token = RegisterRelay(std::make_unique<ReplyRelay>(
+      ReplyRelay{&registry, engine, request_id, reply, reply_context}));
   const shaar_error_code status = handler(
       &shaar::EngineContext(), engine, scope, window, tab, operation,
-      args_json, request_id, &ForwardReply, relay, immediate_error);
+      args_json, request_id, &ForwardReply, relay_token, immediate_error);
   if (status != SHAAR_OK) {
+    // Reclaim the relay only if the handler did not already consume it via a
+    // synchronous ForwardReply() call, preventing double-delete and UAF.
+    TakeRelay(relay_token);
     registry.FinishCompletion(request_id);
-    // A handler returning an immediate error must not retain or call its reply.
-    delete relay;
   }
   return status;
 }
@@ -310,6 +514,10 @@ extern "C" SHAAR_EXPORT shaar_error_code shaar_cancel_request(
     shaar_error* error) {
   if (!engine || !request_id || !pthread_main_np())
     return Fail(SHAAR_INVALID_ARGUMENT, "invalid cancel arguments", error);
+  if (shaar::lifecycle::EngineIsShuttingDown(engine)) {
+    shaar::lifecycle::DrainPendingRequests(engine);
+    return Fail(SHAAR_NOT_FOUND, "request is not outstanding", error);
+  }
   ShaarModuleRegistry& registry = shaar::lifecycle::ModuleRegistry();
   if (!registry.IsPending(engine, request_id))
     return Fail(SHAAR_NOT_FOUND, "request is not outstanding", error);

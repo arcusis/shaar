@@ -553,57 +553,87 @@ void AdoptEngineCreatedTab(Browser* browser, content::WebContents* contents) {
         [browser](const auto& entry) { return entry.second == browser; });
     if (browser_profile == state->browsers_by_profile.end())
       continue;
-    for (const auto& [opener, opener_handle] : TabHandles()) {
-      if (opener->engine != handle->engine ||
-          opener->profile_id != browser_profile->first ||
-          !opener->profile || !LiveTab(opener) ||
-          services->ResolveProfile(opener->engine, opener->profile) !=
-              browser->GetProfile())
+    auto matches_profile = [&](shaar_tab* candidate) {
+      return candidate && candidate->engine == handle->engine &&
+             candidate->profile_id == browser_profile->first &&
+             candidate->profile && LiveTab(candidate) &&
+             services->ResolveProfile(candidate->engine, candidate->profile) ==
+                 browser->GetProfile();
+    };
+    content::WebContents* opener_contents =
+        content::WebContents::FromRenderFrameHost(contents->GetOpener());
+    content::WebContents* active_contents =
+        browser->GetTabStripModel()->GetActiveWebContents();
+    shaar_tab* opener = nullptr;
+    shaar_tab* active_opener = nullptr;
+    shaar_tab* same_window_opener = nullptr;
+    shaar_tab* profile_fallback = nullptr;
+    for (const auto& [candidate, candidate_handle] : TabHandles()) {
+      if (!matches_profile(candidate))
         continue;
-      const std::string tab_id = base::ToUpperASCII(
-          base::Uuid::GenerateRandomV4().AsLowercaseString());
-      auto adopted = std::make_unique<shaar_tab>(contents, ++next_tab_serial);
-      adopted->engine = handle->engine;
-      adopted->window = window;
-      adopted->browser = browser;
-      adopted->profile = opener->profile;
-      adopted->private_session = nullptr;
-      adopted->profile_id = opener->profile_id;
-      adopted->window_id = window->id;
-      adopted->tab_id = tab_id;
-      adopted->navigation = std::make_unique<shaar::navigation::NavigationObserver>(
-          adopted->engine, contents, adopted->profile_id, "", adopted->window_id,
-          adopted->tab_id);
-      adopted->media = shaar::media::CreateMediaTracker(
-          adopted->engine, contents, adopted->profile_id, "", adopted->window_id,
-          adopted->tab_id);
-      if (auto* driver = favicon::ContentFaviconDriver::FromWebContents(contents))
-        adopted->favicon_observation.Observe(driver);
-      shaar_tab* raw = adopted.get();
-      if (!registry.ReserveTab(raw->engine, window, raw, tab_id))
-        return;
-      registry.BindTab(raw->engine, window, raw, tab_id, browser, contents);
-      TabHandles().emplace(raw, std::move(adopted));
-      if (window->profile_id.empty())
-        window->profile_id = opener->profile_id;
-
-      base::DictValue payload;
-      payload.Set("kind", "opened");
-      payload.Set("schemaVersion", 1);
-      payload.Set("openerTabID", opener->tab_id);
-      payload.Set("url", contents->GetVisibleURL().spec());
-      payload.Set("foreground",
-                  browser->GetTabStripModel()->GetActiveWebContents() == contents);
-      std::string json;
-      if (!base::JSONWriter::Write(base::Value(std::move(payload)), &json))
-        return;
-      shaar::EmitEvent(raw->engine, SHAAR_EVENT_TAB,
-                       {raw->profile_id.data(), raw->profile_id.size()}, {},
-                       {raw->window_id.data(), raw->window_id.size()},
-                       {raw->tab_id.data(), raw->tab_id.size()},
-                       {json.data(), json.size()});
-      return;
+      if (opener_contents && opener_contents != contents &&
+          candidate->web_contents() == opener_contents) {
+        opener = candidate;
+        break;
+      }
+      if (!active_opener && active_contents && active_contents != contents &&
+          candidate->web_contents() == active_contents) {
+        active_opener = candidate;
+      }
+      if (!same_window_opener && candidate->window == window)
+        same_window_opener = candidate;
+      if (!profile_fallback)
+        profile_fallback = candidate;
     }
+    if (!opener)
+      opener = active_opener ? active_opener
+                             : (same_window_opener ? same_window_opener
+                                                   : profile_fallback);
+    if (!opener)
+      continue;
+    const std::string tab_id = base::ToUpperASCII(
+        base::Uuid::GenerateRandomV4().AsLowercaseString());
+    auto adopted = std::make_unique<shaar_tab>(contents, ++next_tab_serial);
+    adopted->engine = handle->engine;
+    adopted->window = window;
+    adopted->browser = browser;
+    adopted->profile = opener->profile;
+    adopted->private_session = nullptr;
+    adopted->profile_id = opener->profile_id;
+    adopted->window_id = window->id;
+    adopted->tab_id = tab_id;
+    adopted->navigation = std::make_unique<shaar::navigation::NavigationObserver>(
+        adopted->engine, contents, adopted->profile_id, "", adopted->window_id,
+        adopted->tab_id);
+    adopted->media = shaar::media::CreateMediaTracker(
+        adopted->engine, contents, adopted->profile_id, "", adopted->window_id,
+        adopted->tab_id);
+    if (auto* driver = favicon::ContentFaviconDriver::FromWebContents(contents))
+      adopted->favicon_observation.Observe(driver);
+    shaar_tab* raw = adopted.get();
+    if (!registry.ReserveTab(raw->engine, window, raw, tab_id))
+      return;
+    registry.BindTab(raw->engine, window, raw, tab_id, browser, contents);
+    TabHandles().emplace(raw, std::move(adopted));
+    if (window->profile_id.empty())
+      window->profile_id = opener->profile_id;
+
+    base::DictValue payload;
+    payload.Set("kind", "opened");
+    payload.Set("schemaVersion", 1);
+    payload.Set("openerTabID", opener->tab_id);
+    payload.Set("url", contents->GetVisibleURL().spec());
+    payload.Set("foreground",
+                browser->GetTabStripModel()->GetActiveWebContents() == contents);
+    std::string json;
+    if (!base::JSONWriter::Write(base::Value(std::move(payload)), &json))
+      return;
+    shaar::EmitEvent(raw->engine, SHAAR_EVENT_TAB,
+                     {raw->profile_id.data(), raw->profile_id.size()}, {},
+                     {raw->window_id.data(), raw->window_id.size()},
+                     {raw->tab_id.data(), raw->tab_id.size()},
+                     {json.data(), json.size()});
+    return;
   }
 }
 
@@ -629,7 +659,9 @@ bool AdoptPageWebContents(content::WebContents* source,
   shaar_tab* opener = nullptr;
   for (const auto& [candidate, handle] : TabHandles()) {
     if (LiveTab(candidate) && candidate->web_contents() == source &&
-        candidate->window && candidate->window->kind == SHAAR_WINDOW_REGULAR) {
+        candidate->window &&
+        (candidate->window->kind == SHAAR_WINDOW_REGULAR ||
+         candidate->window->kind == SHAAR_WINDOW_PRIVATE)) {
       opener = candidate;
       break;
     }
@@ -637,11 +669,31 @@ bool AdoptPageWebContents(content::WebContents* source,
   if (!opener)
     return false;
 
+  const bool is_private = opener->window->kind == SHAAR_WINDOW_PRIVATE;
   shaar_window* destination = opener->window;
   Browser* browser = opener->browser;
-  if (disposition == WindowOpenDisposition::NEW_WINDOW ||
-      disposition == WindowOpenDisposition::NEW_POPUP ||
-      disposition == WindowOpenDisposition::SINGLETON_TAB) {
+  if (is_private) {
+    if (!opener->private_session ||
+        !shaar::EngineContext().private_sessions) {
+      contents->reset();
+      return true;
+    }
+    Profile* parent = nullptr;
+    Profile* otr = nullptr;
+    std::string_view profile_id;
+    std::string_view session_id;
+    if (!shaar::EngineContext().private_sessions->Resolve(
+            opener->engine, opener->private_session, &parent, &otr,
+            &profile_id, &session_id) ||
+        !otr || (*contents)->GetBrowserContext() != otr) {
+      contents->reset();
+      return true;
+    }
+    shaar_scope scope = {sizeof(shaar_scope), nullptr, opener->private_session};
+    browser = BrowserForScope(opener->engine, destination, scope, otr);
+  } else if (disposition == WindowOpenDisposition::NEW_WINDOW ||
+             disposition == WindowOpenDisposition::NEW_POPUP ||
+             disposition == WindowOpenDisposition::SINGLETON_TAB) {
     std::string request_type =
         disposition == WindowOpenDisposition::NEW_WINDOW ? "normal" : "popup";
     std::string native_id;
@@ -681,16 +733,17 @@ bool AdoptPageWebContents(content::WebContents* source,
   handle->window = destination;
   handle->browser = browser;
   handle->profile = opener->profile;
-  handle->private_session = nullptr;
+  handle->private_session = opener->private_session;
   handle->profile_id = opener->profile_id;
+  handle->session_id = opener->session_id;
   handle->window_id = destination->id;
   handle->tab_id = tab_id;
   handle->navigation = std::make_unique<shaar::navigation::NavigationObserver>(
-      handle->engine, raw_contents, handle->profile_id, "", handle->window_id,
-      handle->tab_id);
+      handle->engine, raw_contents, handle->profile_id, handle->session_id,
+      handle->window_id, handle->tab_id);
   handle->media = shaar::media::CreateMediaTracker(
-      handle->engine, raw_contents, handle->profile_id, "", handle->window_id,
-      handle->tab_id);
+      handle->engine, raw_contents, handle->profile_id, handle->session_id,
+      handle->window_id, handle->tab_id);
   if (auto* driver = favicon::ContentFaviconDriver::FromWebContents(raw_contents))
     handle->favicon_observation.Observe(driver);
   shaar_tab* adopted = handle.get();
@@ -719,7 +772,8 @@ bool AdoptPageWebContents(content::WebContents* source,
   std::string json;
   base::JSONWriter::Write(base::Value(std::move(payload)), &json);
   shaar::EmitEvent(adopted->engine, SHAAR_EVENT_TAB,
-                   {adopted->profile_id.data(), adopted->profile_id.size()}, {},
+                   {adopted->profile_id.data(), adopted->profile_id.size()},
+                   {adopted->session_id.data(), adopted->session_id.size()},
                    {adopted->window_id.data(), adopted->window_id.size()},
                    {adopted->tab_id.data(), adopted->tab_id.size()},
                    {json.data(), json.size()});
@@ -728,8 +782,14 @@ bool AdoptPageWebContents(content::WebContents* source,
 
 }  // namespace shaar::windows_tabs
 
+namespace shaar::lifecycle {
+void DrainPendingRequests(shaar_engine* engine) __attribute__((weak_import));
+}  // namespace shaar::lifecycle
+
 namespace shaar::windows_tabs {
 void StopObservingLifecycle() {
+  if (shaar::lifecycle::DrainPendingRequests)
+    shaar::lifecycle::DrainPendingRequests(nullptr);
   Observer().StopObserving();
   for (const auto& [tab, handle] : TabHandles()) {
     handle->favicon_observation.Reset();

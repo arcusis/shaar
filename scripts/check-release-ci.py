@@ -16,7 +16,7 @@ import re
 import subprocess
 
 
-SWIFT_SECURITY_EVENTS = ("schedule", "workflow_dispatch")
+SWIFT_SECURITY_EVENTS = ("schedule", "workflow_dispatch", "push")
 API_TIMEOUT_SECONDS = 60
 
 

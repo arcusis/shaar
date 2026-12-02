@@ -253,7 +253,7 @@ for helper in helpers:
     contents = helper / "Contents"
     info_path = contents / "Info.plist"
     info = plistlib.loads(info_path.read_bytes())
-    if info.get("CFBundleIdentifier") != "com.arcusis.shaar.framework.AlertNotificationService":
+    if not info.get("CFBundleIdentifier", "").endswith(".alerts"):
         raise SystemExit(f"Unexpected Alerts helper identifier: {helper}")
     info["CFBundleName"] = product_name
     info["CFBundleDisplayName"] = product_name
@@ -262,6 +262,7 @@ for helper in helpers:
     info_path.write_bytes(plistlib.dumps(info))
     resources = contents / "Resources"
     resources.mkdir(exist_ok=True)
+    (resources / "Shaar.icns").unlink(missing_ok=True)
     icon_path = resources / "app.icns"
     icon_path.unlink(missing_ok=True)
     shutil.copyfile(app_icon, icon_path)

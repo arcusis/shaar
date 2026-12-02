@@ -126,8 +126,21 @@ final class ProfileDeletionProbe {
     _ = runtime.closeWindowID(checkWindow)
     let retainedCookie = await cookieValue(survivorTab, runtime: runtime)
     try await backend.deleteProfile(freshProfile)
+    // The backend's deletion completion can precede Chromium's profile path
+    // watcher settling. Recheck after fresh-profile teardown and require the
+    // deleted path to remain absent across several polls.
+    var absentSamples = 0
+    for _ in 0..<Int(300 * ProbeTimeout.scale) {
+      if !FileManager.default.fileExists(atPath: deletedDirectory.path) {
+        absentSamples = ProbeStability.nextSampleCount(absentSamples, matches: true)
+        if absentSamples >= 3 { break }
+      } else {
+        absentSamples = ProbeStability.nextSampleCount(absentSamples, matches: false)
+      }
+      try await Task.sleep(for: .milliseconds(100))
+    }
     guard freshCookie == "", retainedCookie?.contains(survivorCookie) == true,
-      !FileManager.default.fileExists(atPath: deletedDirectory.path),
+      absentSamples >= 3,
       !host.workspace.workspace.catalog.profiles.contains(where: { $0.id == deleting }),
       host.workspace.workspace.catalog.profiles.contains(where: { $0.id == survivor })
     else {

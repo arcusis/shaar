@@ -119,7 +119,7 @@ final class DevToolsProbe {
     }
     engine.toggleChromiumDeveloperTools()
     do {
-      try await wait("reopening restores the engine's remembered dock layout") {
+      try await waitForSettled("reopening restores the engine's remembered dock layout") {
         self.isDocked(identity, page: page, container: card)
           && Self.rememberedDockFrameMatches(initial, page.frame)
       }
@@ -138,8 +138,10 @@ final class DevToolsProbe {
     }
     try expect(
       runtime.inspectProbeElement(inTabID: identity), "right click reaches the authored page")
-    try await wait("engine Inspect command opens its docked frontend") {
-      runtime.probeInspectFound && self.isDocked(identity, page: page, container: card)
+    try await waitForSettled("engine Inspect command opens its docked frontend") {
+      runtime.probeInspectFound
+        && runtime.devToolsView(forTabID: identity)?.window == page.window
+        && self.isDocked(identity, page: page, container: card)
     }
     checks.append("the enabled native Inspect context-menu command opens the built-in inspector")
     try expect(
@@ -238,6 +240,29 @@ final class DevToolsProbe {
       if condition() {
         checks.append(message)
         return
+      }
+      try await Task.sleep(for: .milliseconds(100))
+    }
+    throw Failure("Timed out: \(message)")
+  }
+
+  /// Native layout callbacks can briefly expose the previous dock frame after a
+  /// frontend has been reopened. Require repeated matching samples before
+  /// treating the asynchronous splitter/layout update as complete.
+  private func waitForSettled(
+    _ message: String, consecutiveSamples requiredSamples: Int = 3,
+    _ condition: () -> Bool
+  ) async throws {
+    var settledSamples = 0
+    for _ in 0..<Int(150 * ProbeTimeout.scale) {
+      if condition() {
+        settledSamples = ProbeStability.nextSampleCount(settledSamples, matches: true)
+        if settledSamples >= requiredSamples {
+          checks.append(message)
+          return
+        }
+      } else {
+        settledSamples = ProbeStability.nextSampleCount(settledSamples, matches: false)
       }
       try await Task.sleep(for: .milliseconds(100))
     }

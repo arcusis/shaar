@@ -781,6 +781,12 @@ MediaTrackerPtr CreateMediaTracker(shaar_engine* engine,
       [](MediaTracker* tracker) { delete tracker; });
 }
 
+void RetargetMediaTracker(MediaTracker* tracker,
+                          content::WebContents* new_contents) {
+  if (tracker)
+    tracker->AboutToBeDiscarded(new_contents);
+}
+
 void BindRuntimeServices() {
   shaar::SetMediaRuntimeServices(&g_runtime_services);
 }

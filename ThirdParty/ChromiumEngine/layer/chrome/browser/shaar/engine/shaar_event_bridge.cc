@@ -4,13 +4,25 @@
 
 #include "chrome/browser/shaar/engine/shaar_event_bridge.h"
 
+#include <cstddef>
 #include <limits>
 #include <pthread.h>
+#include <utility>
 
 namespace {
 
+constexpr size_t kMaxPendingEvents = 256;
+
 bool ValidBytes(shaar_bytes bytes) {
   return bytes.size == 0 || bytes.data != nullptr;
+}
+
+std::string CopyBytes(shaar_bytes bytes) {
+  return bytes.size ? std::string(bytes.data, bytes.size) : std::string();
+}
+
+shaar_bytes Slice(const std::string& value) {
+  return {value.empty() ? nullptr : value.data(), value.size()};
 }
 
 }  // namespace
@@ -58,9 +70,17 @@ shaar_error_code EmitEvent(shaar_engine* engine,
       !ValidBytes(window_id) || !ValidBytes(tab_id) ||
       !ValidBytes(payload_json))
     return SHAAR_INVALID_ARGUMENT;
-  if (engine->emitting ||
-      engine->next_sequence == std::numeric_limits<uint64_t>::max())
+  if (engine->next_sequence == std::numeric_limits<uint64_t>::max())
     return SHAAR_CONFLICT;
+  if (engine->emitting) {
+    if (engine->release_requested ||
+        engine->pending_events.size() >= kMaxPendingEvents)
+      return SHAAR_CONFLICT;
+    engine->pending_events.push_back(shaar_engine::QueuedEvent{
+        kind, CopyBytes(profile_id), CopyBytes(session_id),
+        CopyBytes(window_id), CopyBytes(tab_id), CopyBytes(payload_json)});
+    return SHAAR_OK;
+  }
 
   shaar_event event = {};
   event.size = sizeof(event);
@@ -73,6 +93,29 @@ shaar_error_code EmitEvent(shaar_engine* engine,
   event.payload_json = payload_json;
   engine->emitting = true;
   engine->on_event(engine->event_context, &event);
+
+  size_t drained = 0;
+  while (!engine->pending_events.empty() && !engine->release_requested &&
+         engine->on_event &&
+         engine->next_sequence < std::numeric_limits<uint64_t>::max() &&
+         drained < kMaxPendingEvents) {
+    shaar_engine::QueuedEvent next = std::move(engine->pending_events.front());
+    engine->pending_events.pop_front();
+    ++drained;
+
+    shaar_event queued = {};
+    queued.size = sizeof(queued);
+    queued.sequence = ++engine->next_sequence;
+    queued.kind = next.kind;
+    queued.profile_id = Slice(next.profile_id);
+    queued.session_id = Slice(next.session_id);
+    queued.window_id = Slice(next.window_id);
+    queued.tab_id = Slice(next.tab_id);
+    queued.payload_json = Slice(next.payload_json);
+    engine->on_event(engine->event_context, &queued);
+  }
+  if (engine->release_requested)
+    engine->pending_events.clear();
   const bool release_requested = engine->release_requested;
   engine->emitting = false;
   if (release_requested)

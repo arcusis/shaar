@@ -1,7 +1,7 @@
 diff --git a/third_party/blink/renderer/core/dom/document.cc b/third_party/blink/renderer/core/dom/document.cc
 --- a/third_party/blink/renderer/core/dom/document.cc
 +++ b/third_party/blink/renderer/core/dom/document.cc
-@@ -6760,14 +6760,49 @@
+@@ -6760,14 +6760,56 @@
  }
  
  void Document::EnqueueResizeEvent() {
@@ -15,17 +15,21 @@ diff --git a/third_party/blink/renderer/core/dom/document.cc b/third_party/blink
 +    return;
 +  }
 +  scripted_animation_controller_->EnqueueHiddenResizeEvent(event);
-+  if (hidden_resize_event_task_pending_)
++  if (hidden_resize_event_task_pending_ ||
++      GetExecutionContext()->IsContextPaused())
 +    return;
 +  hidden_resize_event_task_pending_ = true;
 +  GetExecutionContext()->GetTaskRunner(TaskType::kDOMManipulation)->PostTask(
 +      FROM_HERE,
-+      BindOnce(&Document::DispatchHiddenResizeEventTask, WrapPersistent(this)));
++      BindOnce(&Document::DispatchHiddenResizeEventTask,
++               WrapWeakPersistent(this)));
 +}
 +
 +void Document::DispatchHiddenResizeEventTask() {
 +  hidden_resize_event_task_pending_ = false;
 +  if (!GetExecutionContext())
++    return;
++  if (GetExecutionContext()->IsContextPaused())
 +    return;
 +  scripted_animation_controller_->DispatchHiddenResizeEvents();
  }
@@ -35,18 +39,21 @@ diff --git a/third_party/blink/renderer/core/dom/document.cc b/third_party/blink
 +  if (!GetExecutionContext())
 +    return;
    scripted_animation_controller_->EnqueueMediaQueryChangeListeners(listeners);
-+  if (!hidden() || hidden_media_query_change_task_pending_)
++  if (!hidden() || hidden_media_query_change_task_pending_ ||
++      GetExecutionContext()->IsContextPaused())
 +    return;
 +  hidden_media_query_change_task_pending_ = true;
 +  GetExecutionContext()->GetTaskRunner(TaskType::kDOMManipulation)->PostTask(
 +      FROM_HERE,
 +      BindOnce(&Document::DispatchHiddenMediaQueryChangeTask,
-+               WrapPersistent(this)));
++               WrapWeakPersistent(this)));
 +}
 +
 +void Document::DispatchHiddenMediaQueryChangeTask() {
 +  hidden_media_query_change_task_pending_ = false;
 +  if (!GetExecutionContext())
++    return;
++  if (GetExecutionContext()->IsContextPaused())
 +    return;
 +  scripted_animation_controller_->DispatchMediaQueryListEventsAndCallbacks();
  }

@@ -11,6 +11,11 @@ declare_args() {
   # framework: the shaar_test_* quit symbols are neither linked nor exported.
   # Unit tests still compile the glue. Set true only for a probe framework.
   shaar_enable_quit_probe_hooks = false
+
+  # General test/probe ABI exports (_shaar_test_*, _shaar_tab_get_probe_state,
+  # _shaar_external_app_probe_launches_json). Leave false for a release
+  # framework; set true only for verification/probe builds.
+  shaar_enable_probe_exports = false
 }
 
 source_set("engine") {
@@ -453,6 +458,11 @@ config("exports") {
     "-Wl,--thinlto-jobs=4",
     "-Wl,--read-workers=2",
   ]
+  if (shaar_enable_probe_exports) {
+    inputs += [ "shaar_engine_probe.exports" ]
+    ldflags += [ "-Wl,-exported_symbols_list," + rebase_path(
+                     "shaar_engine_probe.exports", root_build_dir) ]
+  }
   if (shaar_enable_quit_probe_hooks) {
     inputs += [ "shaar_engine_quit_probe.exports" ]
     ldflags += [ "-Wl,-exported_symbols_list," + rebase_path(

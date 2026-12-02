@@ -123,7 +123,7 @@ void CaptureEvent(void* context, const shaar_event* event) {
                                  event->payload_json.size)});
 }
 
-TEST_F(PrivateSessionRegistryTest, SameParentAndIDShareOnePrimaryOTRLease) {
+TEST_F(PrivateSessionRegistryTest, SameParentAndIDShareOneIsolatedOTRLease) {
   TestingProfile profile;
   PrivateSessionRegistry registry;
   PrivateSessionRegistry::Session* first = nullptr;
@@ -134,6 +134,7 @@ TEST_F(PrivateSessionRegistryTest, SameParentAndIDShareOnePrimaryOTRLease) {
                   .in_memory());
   EXPECT_FALSE(content::StoragePartitionConfig::CreateDefault(&profile)
                    .in_memory());
+  const Profile::OTRProfileID first_otr_id = first->otr_profile_id;
   PrivateSessionRegistry::Session* second = nullptr;
   EXPECT_EQ(registry.Open(&profile, "profile-a", "session-a", &second), SHAAR_OK);
   EXPECT_EQ(first, second);
@@ -141,17 +142,27 @@ TEST_F(PrivateSessionRegistryTest, SameParentAndIDShareOnePrimaryOTRLease) {
   EXPECT_EQ(registry.Open(&profile, "profile-a", "session-b", &other),
             SHAAR_OK);
   ASSERT_NE(other, nullptr);
+  const Profile::OTRProfileID other_otr_id = other->otr_profile_id;
   EXPECT_NE(first, other);
-  EXPECT_EQ(first->otr, other->otr);
-  EXPECT_EQ(first->otr, profile.GetPrimaryOTRProfile(/*create_if_needed=*/false));
+  EXPECT_NE(first->otr, other->otr);
+  EXPECT_NE(first_otr_id, other_otr_id);
+  EXPECT_EQ(first->otr,
+            profile.GetOffTheRecordProfile(first_otr_id, /*create_if_needed=*/false));
+  EXPECT_EQ(other->otr,
+            profile.GetOffTheRecordProfile(other_otr_id, /*create_if_needed=*/false));
   EXPECT_EQ(first->open_handles, 2u);
   EXPECT_TRUE(registry.Close(first));
   EXPECT_NE(registry.Find(&profile, "session-a"), nullptr);
   EXPECT_TRUE(registry.Close(second));
   EXPECT_EQ(registry.Find(&profile, "session-a"), nullptr);
-  EXPECT_EQ(profile.GetPrimaryOTRProfile(/*create_if_needed=*/false), other->otr);
+  EXPECT_EQ(profile.GetOffTheRecordProfile(first_otr_id, /*create_if_needed=*/false),
+            nullptr);
+  EXPECT_EQ(profile.GetOffTheRecordProfile(other_otr_id, /*create_if_needed=*/false),
+            other->otr);
   EXPECT_TRUE(registry.Close(other));
-  EXPECT_EQ(profile.GetPrimaryOTRProfile(/*create_if_needed=*/false), nullptr);
+  EXPECT_EQ(profile.GetOffTheRecordProfile(other_otr_id, /*create_if_needed=*/false),
+            nullptr);
+  EXPECT_FALSE(profile.HasAnyOffTheRecordProfile());
 }
 
 TEST_F(PrivateSessionRegistryTest, RejectsWrongParentAndRetiredSessionIDs) {
@@ -196,13 +207,14 @@ TEST_F(PrivateSessionRegistryTest,
   ASSERT_EQ(registry.Open(&profile, "profile-a", "session-a", &session),
             SHAAR_OK);
   ASSERT_NE(session, nullptr);
-  Profile* otr = profile.GetPrimaryOTRProfile(false);
+  const Profile::OTRProfileID otr_id = session->otr_profile_id;
+  Profile* otr = profile.GetOffTheRecordProfile(otr_id, false);
   ASSERT_NE(otr, nullptr);
 
   profile.DestroyOffTheRecordProfile(otr);
-  ASSERT_EQ(profile.GetPrimaryOTRProfile(false), nullptr);
+  ASSERT_EQ(profile.GetOffTheRecordProfile(otr_id, false), nullptr);
   EXPECT_TRUE(registry.Close(session));
-  EXPECT_EQ(profile.GetPrimaryOTRProfile(false), nullptr);
+  EXPECT_EQ(profile.GetOffTheRecordProfile(otr_id, false), nullptr);
 }
 
 TEST_F(PrivateSessionRegistryTest, ResolvesLiveSessionAndRetainsWindowLease) {
@@ -215,19 +227,20 @@ TEST_F(PrivateSessionRegistryTest, ResolvesLiveSessionAndRetainsWindowLease) {
   Profile *otr = nullptr;
   std::string_view profile_id;
   std::string_view session_id;
+  const Profile::OTRProfileID otr_id = session->otr_profile_id;
   ASSERT_TRUE(
       registry.Resolve(session, &parent, &otr, &profile_id, &session_id));
   EXPECT_EQ(parent, &profile);
-  EXPECT_EQ(otr, profile.GetPrimaryOTRProfile(false));
+  EXPECT_EQ(otr, profile.GetOffTheRecordProfile(otr_id, false));
   EXPECT_EQ(profile_id, "profile-a");
   EXPECT_EQ(session_id, "session-a");
   ASSERT_TRUE(registry.RetainChild(session));
   ASSERT_TRUE(registry.Close(session));
   EXPECT_FALSE(
       registry.Resolve(session, &parent, &otr, &profile_id, &session_id));
-  EXPECT_NE(profile.GetPrimaryOTRProfile(false), nullptr);
+  EXPECT_NE(profile.GetOffTheRecordProfile(otr_id, false), nullptr);
   ASSERT_TRUE(registry.ReleaseChild(session));
-  EXPECT_EQ(profile.GetPrimaryOTRProfile(false), nullptr);
+  EXPECT_EQ(profile.GetOffTheRecordProfile(otr_id, false), nullptr);
 }
 
 TEST_F(PrivateSessionRegistryTest, CookieSettingsStayOnPrivateProfile) {
@@ -447,13 +460,13 @@ TEST_F(PrivateSessionRegistryTest,
   profile.DestroyOffTheRecordProfile(otr);
 }
 
-TEST_F(PrivateSessionRegistryTest, TrackerRulesRejectMalformedAndFailClosed) {
+TEST_F(PrivateSessionRegistryTest, TrackerRulesRejectMalformedAndAllowWhenUnloaded) {
   TestingProfile profile;
   Profile *otr = profile.GetPrimaryOTRProfile(true);
   ASSERT_NE(otr, nullptr);
   PrivateTrackerProtection protection;
   const url::Origin top = url::Origin::Create(GURL("https://site.example/"));
-  EXPECT_TRUE(protection.ShouldBlock(otr, GURL("https://site.example/a"), top));
+  EXPECT_FALSE(protection.ShouldBlock(otr, GURL("https://site.example/a"), top));
   EXPECT_EQ(protection.SetRules(&profile, "revision-1", {"bad..domain"}),
             SHAAR_INVALID_ARGUMENT);
   EXPECT_EQ(protection.SetRules(&profile, "revision-1", {"tracker.example"}),

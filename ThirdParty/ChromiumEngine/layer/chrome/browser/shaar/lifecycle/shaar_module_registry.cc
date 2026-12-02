@@ -14,6 +14,7 @@
 #include <string_view>
 
 #include "base/json/json_reader.h"
+#include "base/no_destructor.h"
 #include "chrome/browser/shaar/lifecycle/shaar_lifecycle.h"
 
 #define SHAAR_DECLARE_OPTIONAL_MODULE(name)                 \
@@ -234,13 +235,13 @@ void RegisterLinkedModules(ShaarModuleRegistry* registry) {
 }
 
 ShaarModuleRegistry& ModuleRegistry() {
-  static ShaarModuleRegistry registry;
-  static const bool registered = [] {
-    RegisterLinkedModules(&registry);
+  static base::NoDestructor<ShaarModuleRegistry> registry;
+  static const bool registered = [&] {
+    RegisterLinkedModules(registry.get());
     return true;
   }();
   (void)registered;
-  return registry;
+  return *registry;
 }
 
 }  // namespace shaar::lifecycle

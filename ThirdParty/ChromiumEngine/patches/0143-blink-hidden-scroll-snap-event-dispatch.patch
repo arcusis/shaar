@@ -13,7 +13,7 @@ diff --git a/third_party/blink/renderer/core/dom/scripted_animation_controller.c
 +  GetExecutionContext()->GetTaskRunner(TaskType::kDOMManipulation)->PostTask(
 +      FROM_HERE,
 +      BindOnce(&ScriptedAnimationController::DispatchHiddenScrollSnapEvents,
-+               WrapPersistent(this)));
++               WrapWeakPersistent(this)));
 +}
 +
 +void ScriptedAnimationController::DispatchHiddenScrollSnapEvents() {

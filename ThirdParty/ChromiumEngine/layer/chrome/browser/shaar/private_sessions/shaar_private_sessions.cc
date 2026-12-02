@@ -17,6 +17,7 @@
 #include "base/check.h"
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
+#include "base/no_destructor.h"
 #include "base/strings/string_util.h"
 #include "base/supports_user_data.h"
 #include "chrome/common/pref_names.h"
@@ -128,16 +129,19 @@ shaar_error_code PrivateSessionRegistry::Open(
   if (retired_ids_.contains(session_id))
     return SHAAR_CONFLICT;
 
-  const bool already_has_otr =
-      parent->GetPrimaryOTRProfile(/*create_if_needed=*/false) != nullptr;
-  Profile* otr = parent->GetPrimaryOTRProfile(/*create_if_needed=*/true);
+  const Profile::OTRProfileID otr_profile_id =
+      Profile::OTRProfileID::CreateUnique("shaar::private");
+  Profile* otr = parent->GetOffTheRecordProfile(otr_profile_id,
+                                                /*create_if_needed=*/true);
   if (!otr || !otr->IsOffTheRecord() || otr->GetOriginalProfile() != parent)
     return SHAAR_CHROMIUM_ERROR;
 
   const shaar_error_code privacy = ConfigurePrivateProfile(otr);
   if (privacy != SHAAR_OK) {
-    if (!already_has_otr)
+    if (parent->GetOffTheRecordProfile(otr_profile_id,
+                                       /*create_if_needed=*/false) == otr) {
       parent->DestroyOffTheRecordProfile(otr);
+    }
     return privacy;
   }
 
@@ -146,6 +150,7 @@ shaar_error_code PrivateSessionRegistry::Open(
   session->profile_id = profile_id;
   session->parent = parent;
   session->otr = otr;
+  session->otr_profile_id = otr_profile_id;
   session->open_handles = 1;
   auto [parent_entry, new_parent] = parent_sessions_.try_emplace(parent);
   if (new_parent)
@@ -213,6 +218,27 @@ void PrivateSessionRegistry::OnProfileWillBeDestroyed(Profile* profile) {
     sessions_.erase(session);
   }
   parent_sessions_.erase(parent);
+}
+
+void PrivateSessionRegistry::Shutdown() {
+  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+  for (const auto& [parent, session_ids] : parent_sessions_) {
+    if (parent) {
+      parent->RemoveObserver(this);
+      TrackerProtection().RemoveProfile(parent);
+    }
+  }
+  for (const auto& [id, session] : sessions_) {
+    retired_ids_.insert(id);
+    if (session->otr)
+      TrackerProtection().RemoveProfile(session->otr);
+    session->closing = true;
+    session->open_handles = 0;
+    session->parent = nullptr;
+    session->otr = nullptr;
+  }
+  sessions_.clear();
+  parent_sessions_.clear();
 }
 
 PrivateSessionRegistry::Session* PrivateSessionRegistry::Find(
@@ -321,19 +347,22 @@ void PrivateSessionRegistry::MaybeRetire(Session* session) {
   retired_ids_.insert(session->id);
   Profile* parent = session->parent;
   Profile* otr = session->otr;
+  const Profile::OTRProfileID otr_profile_id = session->otr_profile_id;
   auto parent_sessions = parent_sessions_.find(parent);
   CHECK(parent_sessions != parent_sessions_.end());
   parent_sessions->second.erase(session->id);
   sessions_.erase(session->id);
+  TrackerProtection().RemoveProfile(otr);
+  // Closing the last Chromium private Browser may already have retired this
+  // OTR profile. Do not pass its stale pointer back to ProfileImpl.
+  if (parent->GetOffTheRecordProfile(otr_profile_id,
+                                     /*create_if_needed=*/false) == otr) {
+    parent->DestroyOffTheRecordProfile(otr);
+  }
   if (parent_sessions->second.empty()) {
     parent_sessions_.erase(parent_sessions);
     parent->RemoveObserver(this);
-    TrackerProtection().RemoveProfile(otr);
     TrackerProtection().RemoveProfile(parent);
-    // Closing the last Chromium private Browser may already have retired the
-    // primary OTR profile. Do not pass its stale pointer back to ProfileImpl.
-    if (parent->GetPrimaryOTRProfile(/*create_if_needed=*/false) == otr)
-      parent->DestroyOffTheRecordProfile(otr);
   }
   session->parent = nullptr;
   session->otr = nullptr;
@@ -516,9 +545,18 @@ shaar_error_code ClosePrivateSessionHandler(
 namespace {
 
 using Session = shaar::PrivateSessionRegistry::Session;
-std::map<shaar_engine *, std::unique_ptr<shaar::PrivateSessionRegistry>>
-    g_registries;
-std::map<shaar_private_session *, shaar_engine *> g_handles;
+auto &Registries() {
+  static base::NoDestructor<
+      std::map<shaar_engine *, std::unique_ptr<shaar::PrivateSessionRegistry>>>
+      registries;
+  return *registries;
+}
+
+auto &Handles() {
+  static base::NoDestructor<std::map<shaar_private_session *, shaar_engine *>>
+      handles;
+  return *handles;
+}
 
 shaar_error_code Result(shaar_error_code code, shaar_error *error) {
   if (error && error->size >= offsetof(shaar_error, code) + sizeof(error->code))
@@ -527,8 +565,9 @@ shaar_error_code Result(shaar_error_code code, shaar_error *error) {
 }
 
 shaar::PrivateSessionRegistry *RegistryFor(shaar_engine *engine) {
-  auto found = g_registries.find(engine);
-  return found == g_registries.end() ? nullptr : found->second.get();
+  auto &registries = Registries();
+  auto found = registries.find(engine);
+  return found == registries.end() ? nullptr : found->second.get();
 }
 
 class PrivateSessionServicesImpl final : public shaar::PrivateSessionServices {
@@ -536,33 +575,62 @@ public:
   bool Resolve(shaar_engine *engine, shaar_private_session *handle,
                Profile **parent, Profile **otr, std::string_view *profile_id,
                std::string_view *session_id) override {
-    auto found = g_handles.find(handle);
+    auto &handles = Handles();
+    auto found = handles.find(handle);
     auto *registry = RegistryFor(engine);
-    return found != g_handles.end() && found->second == engine && registry &&
+    return found != handles.end() && found->second == engine && registry &&
            registry->Resolve(reinterpret_cast<Session *>(handle), parent, otr,
                              profile_id, session_id);
   }
 
   bool RetainChild(shaar_engine *engine,
                    shaar_private_session *handle) override {
-    auto found = g_handles.find(handle);
+    auto &handles = Handles();
+    auto found = handles.find(handle);
     auto *registry = RegistryFor(engine);
-    return found != g_handles.end() && found->second == engine && registry &&
+    return found != handles.end() && found->second == engine && registry &&
            registry->RetainChild(reinterpret_cast<Session *>(handle));
   }
 
   bool ReleaseChild(shaar_engine *engine,
                     shaar_private_session *handle) override {
-    auto found = g_handles.find(handle);
+    auto &handles = Handles();
+    auto found = handles.find(handle);
     auto *registry = RegistryFor(engine);
-    return found != g_handles.end() && found->second == engine && registry &&
+    return found != handles.end() && found->second == engine && registry &&
            registry->ReleaseChild(reinterpret_cast<Session *>(handle));
   }
 };
 
-PrivateSessionServicesImpl g_services;
+PrivateSessionServicesImpl &Services() {
+  static base::NoDestructor<PrivateSessionServicesImpl> services;
+  return *services;
+}
 
 } // namespace
+
+namespace shaar {
+
+void ShutdownPrivateSessions(shaar_engine *engine) {
+  if (!engine)
+    return;
+  auto &registries = Registries();
+  auto found = registries.find(engine);
+  if (found != registries.end()) {
+    if (found->second)
+      found->second->Shutdown();
+    registries.erase(found);
+  }
+  auto &handles = Handles();
+  for (auto it = handles.begin(); it != handles.end();) {
+    if (it->second == engine)
+      it = handles.erase(it);
+    else
+      ++it;
+  }
+}
+
+} // namespace shaar
 
 extern "C" SHAAR_EXPORT shaar_error_code
 shaar_private_session_open(shaar_profile *profile, shaar_bytes session_id,
@@ -583,7 +651,7 @@ shaar_private_session_open(shaar_profile *profile, shaar_bytes session_id,
   const std::string_view profile_id = profiles->ProfileID(engine, profile);
   if (!parent || profile_id.empty())
     return Result(SHAAR_WRONG_PROFILE, error);
-  auto &registry = g_registries[engine];
+  auto &registry = Registries()[engine];
   if (!registry)
     registry = shaar::CreatePrivateSessionRegistry(engine);
   Session *session = nullptr;
@@ -593,7 +661,7 @@ shaar_private_session_open(shaar_profile *profile, shaar_bytes session_id,
   if (code != SHAAR_OK)
     return Result(code, error);
   auto *handle = reinterpret_cast<shaar_private_session *>(session);
-  g_handles[handle] = engine;
+  Handles()[handle] = engine;
   *out = handle;
   return Result(SHAAR_OK, error);
 }
@@ -602,8 +670,9 @@ extern "C" SHAAR_EXPORT shaar_error_code
 shaar_private_session_close(shaar_private_session *handle, shaar_error *error) {
   if (!pthread_main_np() || !handle)
     return Result(SHAAR_INVALID_ARGUMENT, error);
-  auto found = g_handles.find(handle);
-  if (found == g_handles.end())
+  auto &handles = Handles();
+  auto found = handles.find(handle);
+  if (found == handles.end())
     return Result(SHAAR_NOT_FOUND, error);
   auto *registry = RegistryFor(found->second);
   if (!registry || !registry->Close(reinterpret_cast<Session *>(handle)))
@@ -617,12 +686,13 @@ extern "C" SHAAR_EXPORT shaar_error_code shaar_private_session_cookie_setting(
   if (!pthread_main_np() || !handle || !origin.data || !origin.size ||
       !allowed || (set != 0 && set != 1) || (allow != 0 && allow != 1))
     return Result(SHAAR_INVALID_ARGUMENT, error);
-  auto found = g_handles.find(handle);
-  if (found == g_handles.end())
+  auto &handles = Handles();
+  auto found = handles.find(handle);
+  if (found == handles.end())
     return Result(SHAAR_NOT_FOUND, error);
   Profile *parent = nullptr;
   Profile *otr = nullptr;
-  if (!g_services.Resolve(found->second, handle, &parent, &otr, nullptr,
+  if (!Services().Resolve(found->second, handle, &parent, &otr, nullptr,
                           nullptr))
     return Result(SHAAR_NOT_FOUND, error);
   bool value = false;
@@ -639,11 +709,12 @@ extern "C" SHAAR_EXPORT shaar_error_code shaar_private_session_privacy_status(
     shaar_error *error) {
   if (!pthread_main_np() || !handle || !json || capacity == 0)
     return Result(SHAAR_INVALID_ARGUMENT, error);
-  auto found = g_handles.find(handle);
-  if (found == g_handles.end())
+  auto &handles = Handles();
+  auto found = handles.find(handle);
+  if (found == handles.end())
     return Result(SHAAR_NOT_FOUND, error);
   Profile *otr = nullptr;
-  if (!g_services.Resolve(found->second, handle, nullptr, &otr, nullptr,
+  if (!Services().Resolve(found->second, handle, nullptr, &otr, nullptr,
                           nullptr))
     return Result(SHAAR_NOT_FOUND, error);
   const std::string status = shaar::PrivateProfilePrivacyStatus(otr);
@@ -662,11 +733,12 @@ extern "C" SHAAR_EXPORT shaar_error_code shaar_private_session_tracker_rules(
       !domains_json.data || !domains_json.size ||
       domains_json.size > 4 * 1024 * 1024)
     return Result(SHAAR_INVALID_ARGUMENT, error);
-  auto found = g_handles.find(handle);
-  if (found == g_handles.end())
+  auto &handles = Handles();
+  auto found = handles.find(handle);
+  if (found == handles.end())
     return Result(SHAAR_NOT_FOUND, error);
   Profile *parent = nullptr;
-  if (!g_services.Resolve(found->second, handle, &parent, nullptr, nullptr,
+  if (!Services().Resolve(found->second, handle, &parent, nullptr, nullptr,
                           nullptr))
     return Result(SHAAR_NOT_FOUND, error);
   auto value = base::JSONReader::Read(
@@ -691,11 +763,12 @@ extern "C" SHAAR_EXPORT shaar_error_code shaar_private_session_tracker_status(
   if (!pthread_main_np() || !handle || !revision || revision_capacity < 201 ||
       !domain_count || !blocked_requests)
     return Result(SHAAR_INVALID_ARGUMENT, error);
-  auto found = g_handles.find(handle);
-  if (found == g_handles.end())
+  auto &handles = Handles();
+  auto found = handles.find(handle);
+  if (found == handles.end())
     return Result(SHAAR_NOT_FOUND, error);
   Profile *otr = nullptr;
-  if (!g_services.Resolve(found->second, handle, nullptr, &otr, nullptr,
+  if (!Services().Resolve(found->second, handle, nullptr, &otr, nullptr,
                           nullptr))
     return Result(SHAAR_NOT_FOUND, error);
   const auto status = shaar::TrackerProtection().Status(otr);
@@ -714,11 +787,12 @@ shaar_private_session_tracker_allowance(shaar_private_session *handle,
   if (!pthread_main_np() || !handle || !origin.data || !origin.size ||
       !allowed || (set != 0 && set != 1) || (allow != 0 && allow != 1))
     return Result(SHAAR_INVALID_ARGUMENT, error);
-  auto found = g_handles.find(handle);
-  if (found == g_handles.end())
+  auto &handles = Handles();
+  auto found = handles.find(handle);
+  if (found == handles.end())
     return Result(SHAAR_NOT_FOUND, error);
   Profile *otr = nullptr;
-  if (!g_services.Resolve(found->second, handle, nullptr, &otr, nullptr,
+  if (!Services().Resolve(found->second, handle, nullptr, &otr, nullptr,
                           nullptr))
     return Result(SHAAR_NOT_FOUND, error);
   std::string site(origin.data, origin.size);
@@ -742,5 +816,5 @@ extern "C" void shaar_private_sessions_register(
       .close = &shaar::ClosePrivateSessionHandler,
       .scope_policy = &shaar::PrivateSessionScopePolicy};
   registry->RegisterModule(SHAAR_MODULE_PRIVATE_SESSIONS, &handlers);
-  shaar::SetPrivateSessionServices(&g_services);
+  shaar::SetPrivateSessionServices(&Services());
 }

@@ -10,6 +10,7 @@
 
 #include "base/functional/bind.h"
 #include "base/memory/self_deleting.h"
+#include "base/no_destructor.h"
 #include "base/strings/string_util.h"
 #include "chrome/browser/profiles/profile.h"
 #include "content/public/browser/browser_context.h"
@@ -316,7 +317,7 @@ bool PrivateTrackerProtection::ShouldBlock(
     return false;
   auto rules = rules_.find(profile->GetOriginalProfile());
   if (rules == rules_.end())
-    return true;
+    return false;
   if (!Matches(rules->second.domains, url.host()))
     return false;
   if (top_origin && !top_origin->opaque()) {
@@ -340,8 +341,8 @@ void PrivateTrackerProtection::RemoveProfile(Profile *profile) {
 }
 
 PrivateTrackerProtection &TrackerProtection() {
-  static PrivateTrackerProtection protection;
-  return protection;
+  static base::NoDestructor<PrivateTrackerProtection> protection;
+  return *protection;
 }
 
 void InstallPrivateTrackerFactory(content::BrowserContext *context,

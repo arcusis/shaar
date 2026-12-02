@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <unordered_map>
+#include "base/no_destructor.h"
 #include "chrome/browser/devtools/devtools_contents_resizing_strategy.h"
 #include "chrome/browser/devtools/devtools_window.h"
 
@@ -32,8 +33,8 @@ namespace shaar::windows_tabs {
 
 namespace {
 std::unordered_map<void*, PageViewHost*>& SelectedOwners() {
-  static std::unordered_map<void*, PageViewHost*> owners;
-  return owners;
+  static base::NoDestructor<std::unordered_map<void*, PageViewHost*>> owners;
+  return *owners;
 }
 
 bool IsChromeWebStoreOrigin(const GURL& url) {

@@ -45,6 +45,7 @@ class PrivateSessionRegistry : public ProfileObserver {
     std::string profile_id;
     raw_ptr<Profile> parent = nullptr;
     raw_ptr<Profile> otr = nullptr;
+    Profile::OTRProfileID otr_profile_id = Profile::OTRProfileID::PrimaryID();
     size_t open_handles = 0;
     size_t children = 0;
     bool closing = false;
@@ -70,6 +71,7 @@ class PrivateSessionRegistry : public ProfileObserver {
                std::string_view *profile_id,
                std::string_view *session_id) const;
   void OnProfileWillBeDestroyed(Profile* profile) override;
+  void Shutdown();
 
  private:
   void MaybeRetire(Session* session);
@@ -85,6 +87,8 @@ class PrivateSessionRegistry : public ProfileObserver {
   std::unordered_set<std::string> retired_ids_;
   EventSink event_sink_;
 };
+
+void ShutdownPrivateSessions(shaar_engine* engine);
 
 }  // namespace shaar
 

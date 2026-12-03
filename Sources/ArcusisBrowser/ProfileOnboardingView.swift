@@ -36,7 +36,7 @@ struct ProfileOnboardingView: View {
     VStack(alignment: .leading, spacing: 0) {
       OnboardingStepHeader(step: model.step, accent: Self.brandEmerald)
         .padding(.horizontal, 28)
-        .padding(.top, 42)
+        .padding(.top, 36)
       stepContent
         .id(model.step)
         .transition(
@@ -47,14 +47,14 @@ struct ProfileOnboardingView: View {
               removal: .opacity)
         )
         .padding(.horizontal, 28)
-        .padding(.vertical, 18)
+        .padding(.vertical, 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
       Rectangle()
         .fill(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.08))
         .frame(height: 1)
       OnboardingFooter(model: model)
         .padding(.horizontal, 24)
-        .padding(.vertical, 16)
+        .padding(.vertical, 14)
     }
     .frame(minWidth: ProfileOnboardingView.size.width, minHeight: ProfileOnboardingView.size.height)
     .background(.regularMaterial)
@@ -63,7 +63,7 @@ struct ProfileOnboardingView: View {
       reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.88), value: model.step)
   }
 
-  static let size = NSSize(width: 500, height: 560)
+  static let size = NSSize(width: 500, height: 620)
 
   @ViewBuilder private var stepContent: some View {
     switch model.step {

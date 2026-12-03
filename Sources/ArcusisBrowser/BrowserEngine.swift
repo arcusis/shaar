@@ -174,8 +174,11 @@ final class BrowserEngine {
       let view = runtime.view(forTabID: tabID.uuidString), let window = view.window,
       window.isKeyWindow
     else { return }
+    let responderView = window.firstResponder as? NSView
+    if responderView?.isDescendant(of: view) != true {
+      window.makeFirstResponder(view)
+    }
     runtime.focusTabID(tabID.uuidString)
-    window.makeFirstResponder(view)
   }
 
   func navigateCurrentPage(to url: URL) -> Bool {

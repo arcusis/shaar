@@ -390,18 +390,25 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     }
     installMenus()
     if presentation == .visible {
-      for context in contexts.values where context.id != focused { context.window.orderFront(nil) }
-      (focused.flatMap { contexts[$0] } ?? contexts.values.first)?.window.makeKeyAndOrderFront(nil)
-      if let firstRunMarker,
-        let context = focused.flatMap({ contexts[$0] }) ?? contexts.values.first
-      {
-        let setup = FirstRunSetupWindow(
-          store: context.store, marker: firstRunMarker,
-          location: FirstRunLocation(application: Bundle.main.bundleURL))
-        setup.onClose = { [weak self] in self?.firstRunSetup = nil }
-        firstRunSetup = setup
-        setup.show()
+      let revealWorkspace = { [weak self] in
+        guard let self else { return }
+        for context in self.contexts.values where context.id != focused {
+          context.window.orderFront(nil)
+        }
+        (focused.flatMap { self.contexts[$0] } ?? self.contexts.values.first)?.window
+          .makeKeyAndOrderFront(nil)
+        if let firstRunMarker = self.firstRunMarker,
+          let context = focused.flatMap({ self.contexts[$0] }) ?? self.contexts.values.first
+        {
+          let setup = FirstRunSetupWindow(
+            store: context.store, marker: firstRunMarker,
+            location: FirstRunLocation(application: Bundle.main.bundleURL))
+          setup.onClose = { [weak self] in self?.firstRunSetup = nil }
+          self.firstRunSetup = setup
+          setup.show()
+        }
       }
+      LaunchExperience.shared.deferReveal(revealWorkspace)
     }
     for url in pendingURLs { openExternalURL(url) }
     pendingURLs.removeAll()

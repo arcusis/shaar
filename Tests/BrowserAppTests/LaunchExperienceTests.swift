@@ -50,7 +50,15 @@ struct LaunchExperienceTests {
     #expect(!LaunchExperience.isSoundEnabled)
 
     LaunchExperience.shared.present()
+    var revealed = false
+    LaunchExperience.shared.deferReveal { revealed = true }
+    #expect(!revealed)
     LaunchExperience.shared.dismissImmediately()
+    #expect(revealed)
+
+    var immediate = false
+    LaunchExperience.shared.deferReveal { immediate = true }
+    #expect(immediate)
   }
 
   @Test func inlineSymbolPickerRendersOffscreen() {

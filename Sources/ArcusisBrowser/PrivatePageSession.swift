@@ -152,8 +152,11 @@ final class PrivatePageSession {
         forPrivateTabID: id.uuidString, windowID: windowID, contextID: contextID),
       let window = view.window, window.isKeyWindow
     else { return }
+    let responderView = window.firstResponder as? NSView
+    if responderView?.isDescendant(of: view) != true {
+      window.makeFirstResponder(view)
+    }
     _ = runtime.focusPrivateTabID(id.uuidString, windowID: windowID, contextID: contextID)
-    window.makeFirstResponder(view)
   }
 
   func navigate(_ id: UUID, to url: URL) -> Bool {

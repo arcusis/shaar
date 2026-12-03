@@ -139,7 +139,7 @@ final class LaunchExperience {
 }
 
 /// Architectural portal arch echoing the doorway silhouette inside Shaar's icon.
-private struct GatewayArchShape: Shape {
+struct GatewayArchShape: Shape {
   func path(in rect: CGRect) -> Path {
     let radius = rect.width * 0.5
     let archCenterY = rect.minY + radius
@@ -157,7 +157,7 @@ private struct GatewayArchShape: Shape {
   }
 }
 
-private struct GatewayLaunchStageView: View {
+struct GatewayLaunchStageView: View {
   let reduceMotion: Bool
   let onSkip: () -> Void
 

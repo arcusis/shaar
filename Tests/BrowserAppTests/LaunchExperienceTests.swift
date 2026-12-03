@@ -1,0 +1,68 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import AppKit
+import SwiftUI
+import Testing
+
+@testable import ArcusisBrowser
+
+@Suite @MainActor
+struct LaunchExperienceTests {
+  @Test func gatewayArchShapeProducesNonEmptyPath() {
+    let path = GatewayArchShape().path(in: CGRect(x: 0, y: 0, width: 216, height: 278))
+    #expect(!path.isEmpty)
+    #expect(path.boundingRect.width > 200)
+    #expect(path.boundingRect.height > 260)
+  }
+
+  @Test func gatewayLaunchStageViewRendersOffscreenInNormalAndReduceMotion() {
+    for reduceMotion in [false, true] {
+      let host = NSHostingView(
+        rootView: GatewayLaunchStageView(reduceMotion: reduceMotion, onSkip: {}))
+      host.frame = NSRect(x: 0, y: 0, width: 880, height: 580)
+      host.layoutSubtreeIfNeeded()
+      let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)
+      #expect(rep != nil)
+      if let rep {
+        host.cacheDisplay(in: host.bounds, to: rep)
+      }
+    }
+  }
+
+  @Test func launchExperiencePresentAndDismissRespectSoundPreference() {
+    let defaults = UserDefaults.standard
+    let previous = defaults.object(forKey: "launchSoundEnabled")
+    defer {
+      if let previous {
+        defaults.set(previous, forKey: "launchSoundEnabled")
+      } else {
+        defaults.removeObject(forKey: "launchSoundEnabled")
+      }
+      LaunchExperience.shared.dismissImmediately()
+    }
+
+    defaults.removeObject(forKey: "launchSoundEnabled")
+    #expect(LaunchExperience.isSoundEnabled)
+
+    defaults.set(false, forKey: "launchSoundEnabled")
+    #expect(!LaunchExperience.isSoundEnabled)
+
+    LaunchExperience.shared.present()
+    LaunchExperience.shared.dismissImmediately()
+  }
+
+  @Test func inlineSymbolPickerRendersOffscreen() {
+    var selected = "person.fill"
+    let binding = Binding(get: { selected }, set: { selected = $0 })
+    let host = NSHostingView(rootView: SymbolPicker(symbol: binding, inline: true))
+    host.frame = NSRect(x: 0, y: 0, width: 420, height: 260)
+    host.layoutSubtreeIfNeeded()
+    let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)
+    #expect(rep != nil)
+    if let rep {
+      host.cacheDisplay(in: host.bounds, to: rep)
+    }
+  }
+}

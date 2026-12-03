@@ -390,22 +390,30 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     }
     installMenus()
     if presentation == .visible {
-      let revealWorkspace = { [weak self] in
+      let showBrowserWindows = { [weak self] in
         guard let self else { return }
         for context in self.contexts.values where context.id != focused {
           context.window.orderFront(nil)
         }
         (focused.flatMap { self.contexts[$0] } ?? self.contexts.values.first)?.window
           .makeKeyAndOrderFront(nil)
+      }
+      let revealWorkspace = { [weak self] in
+        guard let self else { return }
         if let firstRunMarker = self.firstRunMarker,
           let context = focused.flatMap({ self.contexts[$0] }) ?? self.contexts.values.first
         {
           let setup = FirstRunSetupWindow(
             store: context.store, marker: firstRunMarker,
             location: FirstRunLocation(application: Bundle.main.bundleURL))
-          setup.onClose = { [weak self] in self?.firstRunSetup = nil }
+          setup.onClose = { [weak self] in
+            self?.firstRunSetup = nil
+            showBrowserWindows()
+          }
           self.firstRunSetup = setup
           setup.show()
+        } else {
+          showBrowserWindows()
         }
       }
       LaunchExperience.shared.deferReveal(revealWorkspace)

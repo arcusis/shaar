@@ -57,6 +57,18 @@ final class ChromiumPageContainerView: NSView {
   private var shownTabID: UUID?
   private var selectionOrder: UInt64 = 0
 
+  override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    // SwiftUI's NSHostingView probes performKeyEquivalent for plain typing keys whenever
+    // any control in the window registers .keyboardShortcut(...). RenderWidgetHostViewCocoa
+    // forwards every performKeyEquivalent straight to keyEvent:, which would duplicate the
+    // subsequent keyDown. Only forward modifier shortcuts (Cmd/Ctrl/Opt) or Escape.
+    let modifiers = event.modifierFlags.intersection([.command, .control, .option])
+    if event.type == .keyDown, modifiers.isEmpty, event.keyCode != 53 {
+      return false
+    }
+    return super.performKeyEquivalent(with: event)
+  }
+
   /// Tears down a private representable while allowing another live container to reclaim its page.
   static func dismantlePrivatePage(_ container: ChromiumPageContainerView) {
     container.dismantle()

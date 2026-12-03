@@ -58,7 +58,6 @@ struct ProfileOnboardingView: View {
     }
     .frame(minWidth: ProfileOnboardingView.size.width, minHeight: ProfileOnboardingView.size.height)
     .background(.regularMaterial)
-    .tint(Self.brandEmerald)
     .animation(
       reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.88), value: model.step)
   }
@@ -232,19 +231,38 @@ private struct AccountConnectStep: View {
 private struct ProviderConnectButton: View {
   let option: AccountSignInOption
   let action: () -> Void
+  @Environment(\.colorScheme) private var colorScheme
 
   var body: some View {
     Button(action: action) {
-      HStack(spacing: 10) {
+      HStack(spacing: 12) {
         if let logo = option.provider.logo {
-          Image(nsImage: logo).resizable().frame(width: 18, height: 18)
+          Image(nsImage: logo).resizable().frame(width: 20, height: 20)
         }
         Text(SettingsL10n.format("Connect %@", .string(option.title)))
+          .font(.system(size: 14, weight: .medium))
+          .foregroundStyle(.primary)
+        Spacer(minLength: 0)
+        Image(systemName: "chevron.right")
+          .font(.system(size: 11, weight: .semibold))
+          .foregroundStyle(.tertiary)
       }
-      .padding(.horizontal, 6)
-      .padding(.vertical, 2)
+      .padding(.horizontal, 14)
+      .padding(.vertical, 10)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .background(
+        colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.05),
+        in: RoundedRectangle(cornerRadius: 11, style: .continuous)
+      )
+      .overlay(
+        RoundedRectangle(cornerRadius: 11, style: .continuous)
+          .strokeBorder(
+            colorScheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.10),
+            lineWidth: 1)
+      )
+      .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
     }
-    .controlSize(.large)
+    .buttonStyle(.plain)
     .accessibilityIdentifier("onboarding.connect.\(option.rawValue)")
   }
 }
@@ -301,6 +319,7 @@ private struct OnboardingFooter: View {
       }
       Button(primaryTitle) { model.continueToNext() }
         .buttonStyle(.borderedProminent)
+        .tint(Color(red: 0.16, green: 0.72, blue: 0.45))
         .controlSize(.large)
         .keyboardShortcut(.defaultAction)
         .disabled(!model.canContinue)

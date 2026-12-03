@@ -88,8 +88,16 @@ final class LaunchExperience {
     }
   }
 
-  private func duckAudioForWorkspace() {
-    audioPlayer?.setVolume(0.32, fadeDuration: 2.0)
+  private func fadeOutAudio(duration: TimeInterval) {
+    guard let player = audioPlayer else { return }
+    player.setVolume(0, fadeDuration: duration)
+    let delay = Int((duration + 0.08) * 1000)
+    Task { @MainActor [weak self, weak player] in
+      try? await Task.sleep(for: .milliseconds(delay))
+      guard let player, self?.audioPlayer === player else { return }
+      player.stop()
+      self?.audioPlayer = nil
+    }
   }
 
   private static func audioURL(named name: String) -> URL? {
@@ -135,14 +143,13 @@ final class LaunchExperience {
     }
 
     dismissTask = Task { @MainActor [weak self] in
-      // Hold the full cinematic 5-beat Gateway reveal before revealing the workspace.
-      try? await Task.sleep(for: .milliseconds(reduceMotion ? 1500 : 4650))
+      // Hold the full cinematic 5-beat Gateway reveal before revealing onboarding/workspace.
+      try? await Task.sleep(for: .milliseconds(reduceMotion ? 1600 : 5400))
       guard let self, !Task.isCancelled else { return }
       self.flushPendingReveal()
-      self.duckAudioForWorkspace()
       try? await Task.sleep(for: .milliseconds(reduceMotion ? 120 : 280))
       guard !Task.isCancelled else { return }
-      self.fadeOutSplash(duration: reduceMotion ? 0.24 : 0.78)
+      self.fadeOutSplash(duration: reduceMotion ? 0.24 : 0.85)
     }
   }
 
@@ -155,7 +162,7 @@ final class LaunchExperience {
     dismissTask?.cancel()
     dismissTask = nil
     guard let current = splashWindow else { return }
-    duckAudioForWorkspace()
+    fadeOutAudio(duration: max(0.35, duration))
     NSAnimationContext.runAnimationGroup(
       { context in
         context.duration = duration
@@ -488,8 +495,8 @@ struct GatewayLaunchStageView: View {
         wordmarkVisible = true
       }
       // Beat 5: Linger serenely at the open Gateway, then fly through into Shaar.
-      try? await Task.sleep(for: .milliseconds(2750))
-      withAnimation(.timingCurve(0.40, 0.0, 0.82, 0.16, duration: 0.92)) {
+      try? await Task.sleep(for: .milliseconds(3450))
+      withAnimation(.timingCurve(0.40, 0.0, 0.82, 0.16, duration: 0.96)) {
         steppingThrough = true
       }
     }

@@ -214,7 +214,17 @@ static NSMutableDictionary<NSString *, NSNumber *> *ShaarManagedCookiePolicyCach
                        failureText:@"The cache was not cleared."
                           fallback:^(ARCSiteCompletion done) {
     NSArray<NSString *> *tabIDs = [self shaarTabIDsForProfileID:profileID];
-    [self shaarClearBrowserCacheForTabIDs:tabIDs index:0 applied:0 completion:done];
+    __weak ARCShaarRuntime *weakSelf = self;
+    [self shaarSetCacheDisabled:YES forTabIDs:tabIDs index:0 applied:0 completion:^(NSError *err) {
+      if (!err) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC),
+                       dispatch_get_main_queue(), ^{
+          [weakSelf shaarSetCacheDisabled:NO forTabIDs:tabIDs index:0 applied:0
+                               completion:^(NSError *ignored) { (void)ignored; }];
+        });
+      }
+      done(err);
+    }];
   } completion:completion];
 }
 
@@ -374,31 +384,6 @@ static NSMutableDictionary<NSString *, NSNumber *> *ShaarManagedCookiePolicyCach
     }
     [self shaarSetCacheDisabled:disabled forTabIDs:tabIDs index:index + 1
                         applied:applied + (error ? 0 : 1) completion:completion];
-  }];
-}
-
-- (void)shaarClearBrowserCacheForTabIDs:(NSArray<NSString *> *)tabIDs
-                                  index:(NSUInteger)index
-                                applied:(NSUInteger)applied
-                             completion:(ARCSiteCompletion)completion {
-  if (index >= tabIDs.count) {
-    completion(applied ? nil : ARCBridgeError(@"The cache was not cleared."));
-    return;
-  }
-  NSString *tabID = tabIDs[index];
-  NSString *profileID = [self profileIDForTabID:tabID];
-  NSString *windowID = [self windowIDForTabID:tabID];
-  if (!profileID.length || !windowID.length) {
-    [self shaarClearBrowserCacheForTabIDs:tabIDs index:index + 1 applied:applied completion:completion];
-    return;
-  }
-  [self shaarDevToolsCall:@"Network.clearBrowserCache" params:@{}
-              capability:SHAAR_DEVTOOLS_CAPABILITY_DEVELOPER tabID:tabID
-               profileID:profileID windowID:windowID
-              completion:^(NSDictionary *result, NSError *error) {
-    (void)result;
-    [self shaarClearBrowserCacheForTabIDs:tabIDs index:index + 1
-                                  applied:applied + (error ? 0 : 1) completion:completion];
   }];
 }
 

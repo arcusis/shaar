@@ -53,6 +53,27 @@ struct DownloadsModelTests {
     }
   }
 
+  @Test func normalizesChromiumMillisecondStartTimesToSeconds() throws {
+    let profileID = UUID()
+    let model = DownloadsModel()
+    let record: [String: Any] = [
+      "id": "8ce51349-a188-4bad-bd1c-011b48e48ca6",
+      "filename": "archive.zip",
+      "path": "/tmp/archive.zip",
+      "url": "https://example.test/archive.zip",
+      "state": "downloading",
+      "paused": false,
+      "dangerous": false,
+      "offTheRecord": false,
+      "received": 10.0,
+      "total": 20.0,
+      "startTime": 1_764_800_000_000.0,
+    ]
+    model.changed(record, profileID: profileID)
+    let item = try #require(model.items(in: profileID).first)
+    #expect(item.startTime == 1_764_800_000.0)
+  }
+
   private func json(_ value: [String: Any]) throws -> [String: Any] {
     let data = try JSONSerialization.data(withJSONObject: value)
     return try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])

@@ -9,8 +9,17 @@
 
 @implementation ARCShaarRuntime (FeatureTransport)
 
+- (NSString *)shaarResolvedProfileKeyForID:(NSString *)profileID {
+  if (!_shaarEngine || !profileID.length) return nil;
+  if (_shaarProfiles[profileID]) return profileID;
+  for (NSString *key in _shaarProfiles) {
+    if ([key caseInsensitiveCompare:profileID] == NSOrderedSame) return key;
+  }
+  return nil;
+}
+
 - (BOOL)shaarHasProfileID:(NSString *)profileID {
-  return _shaarEngine && _shaarProfiles[profileID] != nil;
+  return [self shaarResolvedProfileKeyForID:profileID] != nil;
 }
 
 - (NSString *)shaarProfileIDForTabID:(NSString *)tabID {
@@ -18,29 +27,29 @@
 }
 
 - (NSString *)shaarProfileIDForNativeID:(NSString *)nativeID {
-  if (!_shaarEngine) return nil;
-  for (NSString *profileID in _shaarProfiles)
-    if ([profileID caseInsensitiveCompare:nativeID] == NSOrderedSame) return profileID;
-  return nil;
+  return [self shaarResolvedProfileKeyForID:nativeID];
 }
 
 - (BOOL)shaarHasTabID:(NSString *)tabID profileID:(NSString *)profileID selected:(BOOL)selected {
+  NSString *resolvedProfileID = [self shaarResolvedProfileKeyForID:profileID];
   NSString *windowID = _shaarTabWindows[tabID];
-  if (!_shaarEngine || !_shaarTabs[tabID] || !_shaarWindows[windowID] ||
-      ![_shaarTabProfiles[tabID] isEqualToString:profileID]) return NO;
+  if (!resolvedProfileID || !_shaarTabs[tabID] || !_shaarWindows[windowID] ||
+      ![_shaarTabProfiles[tabID] isEqualToString:resolvedProfileID]) return NO;
   return !selected || [_shaarSelectedTabs[windowID] isEqualToString:tabID];
 }
 
 - (BOOL)shaarSubmit:(shaar_operation)operation profileID:(NSString *)profileID
               tabID:(NSString *)tabID payload:(NSDictionary *)payload
          completion:(void (^)(NSDictionary *, NSError *))completion {
-  shaar_profile *profile = (shaar_profile *)_shaarProfiles[profileID].pointerValue;
+  NSString *resolvedProfileID = [self shaarResolvedProfileKeyForID:profileID];
+  shaar_profile *profile = resolvedProfileID
+      ? (shaar_profile *)_shaarProfiles[resolvedProfileID].pointerValue : nullptr;
   NSString *windowID = tabID ? _shaarTabWindows[tabID] : nil;
   shaar_window *window = (shaar_window *)_shaarWindows[windowID].pointerValue;
   shaar_tab *tab = (shaar_tab *)_shaarTabs[tabID].pointerValue;
   NSData *json = [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
   if (!_shaarEngine || !profile || (tabID && (!window || !tab ||
-      ![_shaarTabProfiles[tabID] isEqualToString:profileID])) || !json) {
+      ![_shaarTabProfiles[tabID] isEqualToString:resolvedProfileID])) || !json) {
     if (completion) completion(nil, ShaarError(@"Shaar feature scope is unavailable."));
     return NO;
   }
@@ -82,28 +91,31 @@
 }
 
 - (BOOL)shaarDeleteProfileID:(NSString *)profileID completion:(void (^)(NSError *))completion {
-  shaar_profile *profile = (shaar_profile *)_shaarProfiles[profileID].pointerValue;
+  NSString *resolvedProfileID = [self shaarResolvedProfileKeyForID:profileID];
+  shaar_profile *profile = resolvedProfileID
+      ? (shaar_profile *)_shaarProfiles[resolvedProfileID].pointerValue : nullptr;
   if (!profile || !_shaarEngine) return NO;
   for (NSString *owner in _shaarTabProfiles.allValues)
-    if ([owner isEqualToString:profileID]) return NO;
+    if ([owner isEqualToString:resolvedProfileID]) return NO;
   auto remove = _shaarLibrary ? (decltype(&shaar_profile_delete))dlsym(_shaarLibrary, "shaar_profile_delete") : nullptr;
   shaar_error error = EmptyError();
-  if (completion) _shaarProfileDeleteWaiters[profileID] = [completion copy];
+  if (completion) _shaarProfileDeleteWaiters[resolvedProfileID] = [completion copy];
   const shaar_error_code status = remove ? remove(profile, &error) : SHAAR_NOT_READY;
   if (status != SHAAR_OK) {
-    [_shaarProfileDeleteWaiters removeObjectForKey:profileID];
+    [_shaarProfileDeleteWaiters removeObjectForKey:resolvedProfileID];
     return NO;
   }
-  [_shaarProfiles removeObjectForKey:profileID];
+  [_shaarProfiles removeObjectForKey:resolvedProfileID];
   return YES;
 }
 
 - (NSDictionary *)shaarSecurityInfoForTabID:(NSString *)tabID profileID:(NSString *)profileID {
-  if (![self shaarHasTabID:tabID profileID:profileID selected:YES]) return nil;
+  NSString *resolvedProfileID = [self shaarResolvedProfileKeyForID:profileID];
+  if (!resolvedProfileID || ![self shaarHasTabID:tabID profileID:resolvedProfileID selected:YES]) return nil;
   NSString *windowID = _shaarTabWindows[tabID];
   shaar_window *window = (shaar_window *)_shaarWindows[windowID].pointerValue;
   shaar_tab *tab = (shaar_tab *)_shaarTabs[tabID].pointerValue;
-  shaar_profile *profile = (shaar_profile *)_shaarProfiles[profileID].pointerValue;
+  shaar_profile *profile = (shaar_profile *)_shaarProfiles[resolvedProfileID].pointerValue;
   auto inspect = _shaarLibrary ? (decltype(&shaar_site_security_info))dlsym(_shaarLibrary, "shaar_site_security_info") : nullptr;
   if (!inspect || !window || !tab || !profile) return nil;
   shaar_scope scope = {};

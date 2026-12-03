@@ -11,7 +11,7 @@
 --- a/chrome/browser/shaar/downloads/shaar_downloads.cc
 +++ b/chrome/browser/shaar/downloads/shaar_downloads.cc
 @@ -85,6 +85,11 @@
-   return ready_ && manager_;
+   return manager_ && (ready_ || manager_->IsManagerInitialized());
  }
  
 +bool Downloads::HasReadyDownloadHistory(
@@ -32,15 +32,15 @@
  
  namespace {
  
-@@ -104,6 +105,10 @@
-       context->profile_services->ProfileID(engine, scope.profile);
+@@ -105,6 +106,11 @@
    if (!profile || profile_id.empty())
      return SHAAR_NOT_FOUND;
-+  if (!shaar::Downloads::HasReadyDownloadHistory(
+   auto* downloads = GetDownloadsData(profile)->Get(profile, engine, profile_id);
++  if (operation != SHAAR_OP_DOWNLOAD_DIRECTORY &&
++      !shaar::Downloads::HasReadyDownloadHistory(
 +          profile->GetDownloadManager())) {
 +    return SHAAR_NOT_READY;
 +  }
-   auto* downloads = GetDownloadsData(profile)->Get(profile, engine, profile_id);
    std::string payload;
    std::string diagnostic;
 --- a/chrome/browser/shaar/downloads/shaar_downloads_unittest.cc

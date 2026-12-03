@@ -49,7 +49,7 @@
   },
   "layer": {
     "path": "ThirdParty/ChromiumEngine/layer",
-    "sha256": "d316711465b3b13a2bb4291ea04c1d23bed456ffb028bf6968baa5c256a1c227",
+    "sha256": "901bf32cc0821b75607a03139d32fc0893baa15109bdbb1affc176492dd24eb6",
     "files": {
       "chrome/browser/shaar/BUILD.gn": "8f2873ca966a3251c2cb25985e6817852a1b75322976868ce2651884bccbe078",
       "chrome/browser/shaar/bookmarks/shaar_bookmarks.cc": "da94500fa2d7b3106d58dcf3afc2f46072c6cc57a6e1868d1cdd132cafa714fd",
@@ -66,7 +66,7 @@
       "chrome/browser/shaar/devtools/shaar_devtools_unittest.cc": "30fcf8edcefd2c86ef5e6949f5b2341e394258090ca2447d416141995585512f",
       "chrome/browser/shaar/devtools/shaar_devtools_viewports.cc": "962917acc421f701cf23590454637ee5a6a97c8a7927c9afaf38b36fd5003341",
       "chrome/browser/shaar/devtools/shaar_devtools_viewports.h": "cf85d27c8520d63b230bdce4ca850bc28250743d624d1aa19d64969f5d1a2e4c",
-      "chrome/browser/shaar/downloads/shaar_downloads.cc": "cd79207b4e768b8af221caee99ebd638a1a5fc3fbd734c97614dcd268f18896d",
+      "chrome/browser/shaar/downloads/shaar_downloads.cc": "103c239eacdf553cb9d67285aa1a9963300903dca1f989c5bb526d9aa860d11a",
       "chrome/browser/shaar/downloads/shaar_downloads.h": "1ad4fc465f8d270ce8d7e15c943c55ef18a28f72bbe4bc2ca36bb07485e33185",
       "chrome/browser/shaar/downloads/shaar_downloads_lifecycle_adapter.cc": "7454e60730ba1bf4ba34212a33c8fd289237ae0e47412b1732d1de5cbf245e76",
       "chrome/browser/shaar/downloads/shaar_downloads_unittest.cc": "ae6bdfa309e490db8ff2c062db2227ce4e4275e145b8b6007fb4bbbf519d421f",
@@ -108,7 +108,7 @@
       "chrome/browser/shaar/login/shaar_login_unittest.cc": "5f51087b45d2cf3a56b6ea895a39a615c7feb2235ebcd24405f88f30201795a9",
       "chrome/browser/shaar/media/shaar_desktop_capture.cc": "5d3b34a9d3b578794a18126f260a705840425d58f56599be0ed66c650bad6e00",
       "chrome/browser/shaar/media/shaar_desktop_capture.h": "1d2bb06aa5312c8911678ab157498b92c6d33c43d6e80b1b603cedaa92f8dd16",
-      "chrome/browser/shaar/media/shaar_media.cc": "460201b62cc8ac38e7bfdbd20a7de9ff48772cfb28afd7ff22db7733c5063cff",
+      "chrome/browser/shaar/media/shaar_media.cc": "8a054cc5b6483d81f54ee8f2880c229bad18b4f3b437171050a0a16b3b9b79b7",
       "chrome/browser/shaar/media/shaar_media.h": "fce0e26df72141b8346d0a2d7d626b64ab5ab25977a7ade5f878e88b76db8e7d",
       "chrome/browser/shaar/media/shaar_media_lifecycle_adapter.cc": "513458886e0cdc77926384a152875790908c91ce225156a11d0d4e52d769e5a5",
       "chrome/browser/shaar/media/shaar_media_permission.cc": "35873fd4f5d320ccdaa695470b7c04e988bd50212f68164972861131f4f1405d",
@@ -502,7 +502,7 @@
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0063-shaar-icloud-passkey-window.patch",
-      "sha256": "52a8ac2dfecd135078052a1ca678900f0fec81859f148e093f91e2b0c9f0fc16"
+      "sha256": "bac893b74191ead20cc1463907c532e629ff7b3af360e870d1ed71404149b051"
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0064-shaar-devtools-theme-157.patch",
@@ -550,7 +550,7 @@
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0080-shaar-download-readiness.patch",
-      "sha256": "396dcf3f820b3a1507d634dab811117b7a52f8d71ea4f8b739fc7211f6a5803d"
+      "sha256": "d555ac63f71a0663321d9781e1a2c5ef0666067dc50371c3254c04d395cf4e42"
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0083-shaar-managed-window-requests.patch",

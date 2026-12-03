@@ -293,18 +293,22 @@ final class BrowserPreferencesStore {
       }
       let temporaryURL = parentURL.appending(path: ".preferences-\(UUID().uuidString).tmp")
       defer { try? FileManager.default.removeItem(at: temporaryURL) }
-      FileManager.default.createFile(
-        atPath: temporaryURL.path, contents: nil, attributes: [.posixPermissions: 0o600])
-      let handle = try FileHandle(forWritingTo: temporaryURL)
-      defer { try? handle.close() }
-      try handle.write(contentsOf: data)
-      try handle.synchronize()
+      guard
+        FileManager.default.createFile(
+          atPath: temporaryURL.path, contents: nil, attributes: [.posixPermissions: 0o600])
+      else {
+        throw CocoaError(.fileWriteUnknown)
+      }
+      do {
+        let handle = try FileHandle(forWritingTo: temporaryURL)
+        defer { try? handle.close() }
+        try handle.write(contentsOf: data)
+        try handle.synchronize()
+      }
       try FileManager.default.setAttributes(
         [.posixPermissions: 0o600], ofItemAtPath: temporaryURL.path)
-      if FileManager.default.fileExists(atPath: fileURL.path) {
-        _ = try FileManager.default.replaceItemAt(fileURL, withItemAt: temporaryURL)
-      } else {
-        try FileManager.default.moveItem(at: temporaryURL, to: fileURL)
+      guard rename(temporaryURL.path, fileURL.path) == 0 else {
+        throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
       }
       storageNotice = nil
     } catch {

@@ -341,16 +341,13 @@ final class BrowserSettingsState {
     try draft.deleteProfile(id, movingSpacesTo: destinationID)
     try workspace.validateWritableSnapshot()
     try await onClosePrivateWindowsForProfile(id)
+    try await profileBackend.deleteProfile(id)
     try workspace.deleteProfile(id, movingSpacesTo: destinationID)
     if selectedProfileID == id {
       _ = selectProfile(destinationID ?? workspace.workspace.catalog.profiles.first?.id)
     }
-    try workspace.flushSaves()
     try preferences.removeProfile(id)
-    // Engine deletion is last because it cannot be rolled back. If a prior
-    // persistence step fails, the engine profile is still available to every
-    // workspace or preference record that may still reference it.
-    try await profileBackend.deleteProfile(id)
+    try workspace.flushSaves()
     do {
       try await removeProfileDirectory(profileDirectory)
     } catch {

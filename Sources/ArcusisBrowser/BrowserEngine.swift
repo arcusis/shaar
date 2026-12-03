@@ -986,7 +986,6 @@ final class BrowserEngine {
       sleepingTabs.forget(removed)
       store.noteTabAwake(removed)
       runtime.discardTabID(removed.uuidString)
-      events.router.forgetTab(removed.uuidString, windowID: windowID)
       liveTabs.remove(removed)
       pages[removed] = nil
       if let inspector = inspectors.removeValue(forKey: removed), inspector.isOpen {

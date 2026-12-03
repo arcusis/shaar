@@ -145,13 +145,14 @@ shaar_error_code PrivateSessionRegistry::Open(
     return privacy;
   }
 
-  auto session = std::make_unique<Session>();
-  session->id = session_id;
-  session->profile_id = profile_id;
-  session->parent = parent;
-  session->otr = otr;
-  session->otr_profile_id = otr_profile_id;
-  session->open_handles = 1;
+  auto session = std::make_unique<Session>(Session{
+      .id = session_id,
+      .profile_id = profile_id,
+      .parent = parent,
+      .otr = otr,
+      .otr_profile_id = otr_profile_id,
+      .open_handles = 1,
+  });
   auto [parent_entry, new_parent] = parent_sessions_.try_emplace(parent);
   if (new_parent)
     parent->AddObserver(this);

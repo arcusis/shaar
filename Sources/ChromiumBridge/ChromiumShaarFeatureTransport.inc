@@ -48,24 +48,27 @@
   scope.size = sizeof(scope);
   scope.profile = profile;
   shaar_error error = EmptyError();
-  if (!completion) return YES;
-  uintptr_t token = ARCShaarRepliesInternal::ShaarReplies().Insert(^(const shaar_result *result) {
-        if (!result) { completion(nil, ShaarError(@"Shaar feature operation failed.")); return; }
+  uintptr_t token = 0;
+  if (completion) {
+    void (^reply)(NSDictionary *, NSError *) = [completion copy];
+    token = ARCShaarRepliesInternal::ShaarReplies().Insert(^(const shaar_result *result) {
+        if (!result) { reply(nil, ShaarError(@"Shaar feature operation failed.")); return; }
         if (result->size < sizeof(*result) || result->error.size < sizeof(result->error)) {
-          completion(nil, ShaarError(@"Shaar feature operation returned an invalid result.")); return;
+          reply(nil, ShaarError(@"Shaar feature operation returned an invalid result.")); return;
         }
-        if (result->error.code != SHAAR_OK) { completion(nil, ShaarError(@"Shaar feature operation failed.")); return; }
+        if (result->error.code != SHAAR_OK) { reply(nil, ShaarError(@"Shaar feature operation failed.")); return; }
         NSData *data = [NSData dataWithBytes:result->payload_json.data ?: "" length:result->payload_json.size];
         id value = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-        completion([value isKindOfClass:NSDictionary.class] ? value : @{}, nil);
+        reply([value isKindOfClass:NSDictionary.class] ? value : @{}, nil);
       });
+  }
   void *context = reinterpret_cast<void *>(token);
   shaar_error_code status = _symbols.submit(
       _shaarEngine, scope, window, tab, operation,
       {(const char *)json.bytes, json.length}, _nextRequestID++,
       ARCShaarRepliesInternal::ShaarReplyCallback, context, &error);
   if (status == SHAAR_OK) return YES;
-  ARCShaarRepliesInternal::ShaarReplies().Take(token);
+  if (token) ARCShaarRepliesInternal::ShaarReplies().Take(token);
   if (_shaarTesting) {
     fprintf(stderr, "Shaar feature submit rejected: operation=%d status=%d native=%d\n",
             (int)operation, (int)status, (int)error.code);

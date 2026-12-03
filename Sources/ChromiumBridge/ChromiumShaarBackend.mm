@@ -1211,7 +1211,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
 - (shaar_engine *)shaarEngineHandle { return _shaarEngine; }
 - (uint64_t)nextRequestID { return _nextRequestID++; }
 - (shaar_profile *)shaarProfileHandleForID:(NSString *)profileID {
-  return (shaar_profile *)[self profileValueForID:profileID].pointerValue;
+  return (shaar_profile *)[self loadedProfileValueForID:profileID].pointerValue;
 }
 - (shaar_window *)shaarWindowHandleForID:(NSString *)windowID {
   return (shaar_window *)_shaarWindows[windowID].pointerValue;

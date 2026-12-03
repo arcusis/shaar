@@ -1125,11 +1125,12 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
 
 - (void)loadProfileID:(NSString *)profileID completion:(void (^)(NSError *))completion {
   NSString *canonicalID = ARCCanonicalProfileID(profileID);
-  if (!canonicalID || [self isPrivateIdentity:profileID]) {
+  NSString *validatedID = ARCValidatedProfileID(profileID);
+  if (!canonicalID || !validatedID || [self isPrivateIdentity:validatedID]) {
     completion(ShaarError(@"Invalid profile identity or engine not ready."));
     return;
   }
-  profileID = canonicalID;
+  profileID = validatedID;
   if (_shaarProfiles[profileID]) {
     NSMutableArray *waiters = _shaarProfileWaiters[profileID];
     if (waiters) [waiters addObject:[completion copy]];
@@ -1210,7 +1211,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
 - (shaar_engine *)shaarEngineHandle { return _shaarEngine; }
 - (uint64_t)nextRequestID { return _nextRequestID++; }
 - (shaar_profile *)shaarProfileHandleForID:(NSString *)profileID {
-  return (shaar_profile *)_shaarProfiles[profileID].pointerValue;
+  return (shaar_profile *)[self profileValueForID:profileID].pointerValue;
 }
 - (shaar_window *)shaarWindowHandleForID:(NSString *)windowID {
   return (shaar_window *)_shaarWindows[windowID].pointerValue;

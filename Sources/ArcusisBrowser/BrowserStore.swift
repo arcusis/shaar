@@ -56,6 +56,7 @@ final class BrowserStore {
   }
   private(set) var isPrivate = false
   private var permissionFrames: [UUID: [String: PermissionFrameContext]] = [:]
+  private var latestPermissionFrame: [UUID: String] = [:]
   /// Tabs Chromium has discarded or frozen. Not saved with the session.
   private(set) var sleepingTabIDs: Set<UUID> = []
   var privatePage: PrivatePageSession?
@@ -704,6 +705,7 @@ final class BrowserStore {
     sleepingTabIDs.remove(id)
     let requested = requestedTabCloses.remove(id) != nil
     permissionFrames[id] = nil
+    latestPermissionFrame[id] = nil
     cancelDesktopCaptures(for: id)
     let page = session.page(forTabID: id)
     // WebContents destruction also reports "closed". Losing a native document
@@ -875,6 +877,7 @@ final class BrowserStore {
     guard session.profileID(forTabID: id) == profileID else { return }
     requestedTabCloses.remove(id)
     permissionFrames[id] = nil
+    latestPermissionFrame[id] = nil
     cancelWebSharesInvalidatedByFrame(for: id)
     cancelPrintsInvalidatedByFrame(for: id)
     guard rendererFailures[id]?.profileID == profileID else { return }
@@ -953,6 +956,7 @@ final class BrowserStore {
   func nativeTabChanged(_ id: UUID, url: URL, title: String) {
     if session.page(forTabID: id)?.tab.url != url {
       permissionFrames[id] = nil
+      latestPermissionFrame[id] = nil
     }
     if session.favoritePages.contains(where: { $0.tab.id == id }),
       let profileID = session.profileID(forTabID: id)
@@ -1115,7 +1119,21 @@ final class BrowserStore {
 
   @discardableResult
   func requestDesktopCapture(_ request: DesktopCaptureRequest) -> Bool {
+    let activeFrameID = latestPermissionFrame[request.tabID]
+    let frameAllowed: Bool
+    if let activeFrameID {
+      if activeFrameID != request.frameID {
+        frameAllowed = false
+      } else if let context = permissionFrames[request.tabID]?[activeFrameID] {
+        frameAllowed = context.origin == nil || context.origin == request.requestingOrigin
+      } else {
+        frameAllowed = false
+      }
+    } else {
+      frameAllowed = true
+    }
     guard request.matches(session),
+      frameAllowed,
       rendererFailures[request.tabID] == nil
     else { return false }
     guard enqueueConsent(.desktopCapture(request)) else { return false }
@@ -1301,6 +1319,7 @@ final class BrowserStore {
 
   func rememberPermissionFrame(_ tabID: UUID, frameID: String, origin: URL? = nil) {
     permissionFrames[tabID, default: [:]][frameID] = PermissionFrameContext(origin: origin)
+    latestPermissionFrame[tabID] = frameID
     cancelWebSharesInvalidatedByFrame(for: tabID)
     cancelDesktopCapturesInvalidatedByFrame(for: tabID)
     cancelPrintsInvalidatedByFrame(for: tabID)
@@ -1320,15 +1339,10 @@ final class BrowserStore {
       guard case .websitePermission(let permission) = request else { return false }
       return permission.tabID == tabID && permission.frameID == frameID
     }
-    let usedByPendingCapture = consentRequests.contains { request in
-      guard case .desktopCapture(let capture) = request else { return false }
-      return capture.tabID == tabID && capture.frameID == frameID
-    }
-    guard !usedByAcceptedShare, !usedByPendingPrint, !usedByPendingPermission,
-      !usedByPendingCapture
-    else { return }
+    guard !usedByAcceptedShare, !usedByPendingPrint, !usedByPendingPermission else { return }
     permissionFrames[tabID]?[frameID] = nil
     if permissionFrames[tabID]?.isEmpty == true { permissionFrames[tabID] = nil }
+    if latestPermissionFrame[tabID] == frameID { latestPermissionFrame[tabID] = nil }
     cancelWebSharesInvalidatedByFrame(for: tabID)
     cancelDesktopCapturesInvalidatedByFrame(for: tabID)
   }
@@ -1366,7 +1380,9 @@ final class BrowserStore {
   }
 
   private func desktopCaptureRequestIsCurrent(_ request: DesktopCaptureRequest) -> Bool {
-    guard let frame = permissionFrames[request.tabID]?[request.frameID] else { return false }
+    guard latestPermissionFrame[request.tabID] == request.frameID,
+      let frame = permissionFrames[request.tabID]?[request.frameID]
+    else { return false }
     return request.matches(session, frameID: request.frameID, origin: frame.origin)
   }
 

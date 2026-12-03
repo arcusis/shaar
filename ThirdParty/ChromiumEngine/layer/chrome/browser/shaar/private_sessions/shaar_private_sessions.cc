@@ -129,19 +129,16 @@ shaar_error_code PrivateSessionRegistry::Open(
   if (retired_ids_.contains(session_id))
     return SHAAR_CONFLICT;
 
-  const Profile::OTRProfileID otr_profile_id =
-      Profile::OTRProfileID::CreateUnique("shaar::private");
-  Profile* otr = parent->GetOffTheRecordProfile(otr_profile_id,
-                                                /*create_if_needed=*/true);
+  const bool already_has_otr =
+      parent->GetPrimaryOTRProfile(/*create_if_needed=*/false) != nullptr;
+  Profile* otr = parent->GetPrimaryOTRProfile(/*create_if_needed=*/true);
   if (!otr || !otr->IsOffTheRecord() || otr->GetOriginalProfile() != parent)
     return SHAAR_CHROMIUM_ERROR;
 
   const shaar_error_code privacy = ConfigurePrivateProfile(otr);
   if (privacy != SHAAR_OK) {
-    if (parent->GetOffTheRecordProfile(otr_profile_id,
-                                       /*create_if_needed=*/false) == otr) {
+    if (!already_has_otr)
       parent->DestroyOffTheRecordProfile(otr);
-    }
     return privacy;
   }
 
@@ -150,7 +147,6 @@ shaar_error_code PrivateSessionRegistry::Open(
       .profile_id = profile_id,
       .parent = parent,
       .otr = otr,
-      .otr_profile_id = otr_profile_id,
       .open_handles = 1,
   });
   auto [parent_entry, new_parent] = parent_sessions_.try_emplace(parent);
@@ -348,22 +344,19 @@ void PrivateSessionRegistry::MaybeRetire(Session* session) {
   retired_ids_.insert(session->id);
   Profile* parent = session->parent;
   Profile* otr = session->otr;
-  const Profile::OTRProfileID otr_profile_id = session->otr_profile_id;
   auto parent_sessions = parent_sessions_.find(parent);
   CHECK(parent_sessions != parent_sessions_.end());
   parent_sessions->second.erase(session->id);
   sessions_.erase(session->id);
-  TrackerProtection().RemoveProfile(otr);
-  // Closing the last Chromium private Browser may already have retired this
-  // OTR profile. Do not pass its stale pointer back to ProfileImpl.
-  if (parent->GetOffTheRecordProfile(otr_profile_id,
-                                     /*create_if_needed=*/false) == otr) {
-    parent->DestroyOffTheRecordProfile(otr);
-  }
   if (parent_sessions->second.empty()) {
     parent_sessions_.erase(parent_sessions);
     parent->RemoveObserver(this);
+    TrackerProtection().RemoveProfile(otr);
     TrackerProtection().RemoveProfile(parent);
+    // Closing the last Chromium private Browser may already have retired the
+    // primary OTR profile. Do not pass its stale pointer back to ProfileImpl.
+    if (parent->GetPrimaryOTRProfile(/*create_if_needed=*/false) == otr)
+      parent->DestroyOffTheRecordProfile(otr);
   }
   session->parent = nullptr;
   session->otr = nullptr;

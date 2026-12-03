@@ -45,7 +45,6 @@ class PrivateSessionRegistry : public ProfileObserver {
     std::string profile_id;
     raw_ptr<Profile> parent = nullptr;
     raw_ptr<Profile> otr = nullptr;
-    Profile::OTRProfileID otr_profile_id = Profile::OTRProfileID::PrimaryID();
     size_t open_handles = 0;
     size_t children = 0;
     bool closing = false;

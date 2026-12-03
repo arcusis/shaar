@@ -2474,21 +2474,8 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     [NSNotificationCenter.defaultCenter removeObserver:observer];
   for (id observer in _hostCloseObservers.allValues)
     [NSNotificationCenter.defaultCenter removeObserver:observer];
-  [_shaarCaptureRequests removeAllObjects];
-  [_shaarHTTPAuthRequests removeAllObjects];
-  [_shaarPrintRequests removeAllObjects];
-  [_shaarMediaRequests removeAllObjects];
-  [_shaarDeviceChooserRequests removeAllObjects];
-  [_shaarShareRequests removeAllObjects];
-  [_shaarExternalAppRequests removeAllObjects];
-  [_shaarInstallRequests removeAllObjects];
-  [_shaarJavaScriptDialogRequests removeAllObjects];
-  [_shaarSavePrompts removeAllObjects];
-  [_shaarFindTokens removeAllObjects];
-  [_shaarFindRequests removeAllObjects];
   for (void (^waiter)(NSError *) in _shaarProfileDeleteWaiters.allValues)
     waiter(ShaarError(@"Shaar engine is shutting down."));
-  [_shaarProfileDeleteWaiters removeAllObjects];
   ARCShaarRepliesInternal::ShaarReplies().Drain();
   ARCClearPrivateShaarState(self);
   if (_shaarLibrary) dlclose(_shaarLibrary);

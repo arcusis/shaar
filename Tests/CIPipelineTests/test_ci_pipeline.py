@@ -49,6 +49,13 @@ SCANNING_ISSUES = load_script("sync-code-scanning-issues")
 
 
 class PipelineGateTests(unittest.TestCase):
+    def test_engine_helpers_have_unique_bundle_identifiers(self):
+        rebrand = (ROOT / "scripts/rebrand-engine-framework.py").read_text()
+        helper_map = rebrand.split("HELPER_IDS = {", 1)[1].split("\n}", 1)[0]
+        identifiers = re.findall(r': "([^"]+)"', helper_map)
+        self.assertEqual(len(identifiers), 8)
+        self.assertEqual(len(set(identifiers)), 8)
+
     def test_legacy_coverage_base_compile_repair_keeps_abi_assertions(self):
         paths = (
             "Sources/BrowserCore/BrowserProfileImporters.swift",
@@ -390,10 +397,10 @@ class PipelineGateTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 RELEASE_CI.require_release_ci("arcusis/shaar", revision)
         swift_events = RELEASE_CI.SWIFT_SECURITY_EVENTS
-        for event in ("schedule", "workflow_dispatch"):
+        for event in ("schedule", "workflow_dispatch", "push"):
             run = dict(valid, event=event)
             self.assertEqual(RELEASE_CI.production_runs({"workflow_runs": [run]}, revision, swift_events), [run])
-        for event in ("push", "pull_request", "merge_group"):
+        for event in ("pull_request", "merge_group"):
             run = dict(valid, event=event)
             self.assertEqual(RELEASE_CI.production_runs({"workflow_runs": [run]}, revision, swift_events), [])
 

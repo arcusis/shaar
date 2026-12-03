@@ -56,18 +56,9 @@ elif [[ ! -f "$archive" ]] || ! verify "$archive"; then
   fi
   mv "$archive.partial" "$archive"
 fi
-case ${SHAAR_V02_PROOF_DRY_RUN:-0} in
-  0) python3 scripts/engine_patches.py --verify-archive "$archive" || {
-       echo 'Engine archive has an incomplete patch receipt; refusing extraction.' >&2; exit 1;
-     } ;;
-  1)
-    [[ $tag == engine-157.0.8103.51-shaar.37 ]] || {
-      echo 'Receipt bypass is allowed only for the .37 proof dry run.' >&2; exit 1;
-    }
-    echo 'WARNING: .37 proof dry run bypasses only the patch receipt check.' >&2
-    ;;
-  *) echo 'SHAAR_V02_PROOF_DRY_RUN must be 0 or 1.' >&2; exit 2 ;;
-esac
+python3 scripts/engine_patches.py --verify-archive "$archive" || {
+  echo 'Engine archive has an incomplete patch receipt; refusing extraction.' >&2; exit 1;
+}
 destination="$cache/${checksum:0:16}"
 if [[ -L "$destination" || ( -e "$destination" && ! -d "$destination" ) ]]; then
   echo 'Engine cache destination must be a regular directory.' >&2

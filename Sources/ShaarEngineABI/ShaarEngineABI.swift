@@ -155,6 +155,7 @@ public final class ShaarEngineLoader: ShaarSymbolResolving, @unchecked Sendable 
   private let abiMajorFunction: @convention(c) () -> UInt32
   public let createSymbol: UnsafeRawPointer
   private let symbolResolver: any ShaarSymbolResolving
+  private let frameworkLock = NSLock()
   private var frameworkHandle: UnsafeMutableRawPointer?
 
   public init(resolver: ShaarSymbolResolving, implementation: ShaarEngineImplementation = .shaar)
@@ -184,8 +185,10 @@ public final class ShaarEngineLoader: ShaarSymbolResolving, @unchecked Sendable 
   {
     let binary = frameworkURL.appending(path: "Versions/Current/Chromium Framework")
     guard let handle = dlopen(binary.path, RTLD_NOW | RTLD_LOCAL) else {
+      let error = dlerror()
       throw ShaarEngineError.frameworkLoadFailed(
-        path: binary.path, reason: String(cString: dlerror()))
+        path: binary.path,
+        reason: error == nil ? "unknown dlopen error" : String(cString: error!))
     }
     do {
       let loader = try Self(
@@ -199,18 +202,28 @@ public final class ShaarEngineLoader: ShaarSymbolResolving, @unchecked Sendable 
   }
 
   public func symbol(named: String) -> UnsafeRawPointer? {
-    symbolResolver.symbol(named: named)
+    frameworkLock.lock()
+    defer { frameworkLock.unlock() }
+    return symbolResolver.symbol(named: named)
   }
 
   /// Called by the single transport owner after engine release and after every
   /// module has stopped submitting requests.
   func closeFramework() {
+    frameworkLock.lock()
+    defer { frameworkLock.unlock() }
     guard let frameworkHandle else { return }
     self.frameworkHandle = nil
     dlclose(frameworkHandle)
   }
 
-  deinit { closeFramework() }
+  deinit {
+    frameworkLock.lock()
+    let handle = frameworkHandle
+    frameworkHandle = nil
+    frameworkLock.unlock()
+    if let handle { dlclose(handle) }
+  }
 }
 
 extension ShaarStatusCode {

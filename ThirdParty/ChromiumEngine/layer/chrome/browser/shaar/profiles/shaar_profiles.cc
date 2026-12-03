@@ -24,8 +24,10 @@
 #include "base/task/sequenced_task_runner.h"
 #include "base/task/thread_pool.h"
 #include "base/task/task_traits.h"
-#include "base/threading/platform_thread.h"
+#include "base/json/json_writer.h"
+#include "base/no_destructor.h"
 #include "base/time/time.h"
+#include "base/values.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/delete_profile_helper.h"
 #include "chrome/browser/profiles/keep_alive/profile_keep_alive_types.h"
@@ -69,10 +71,23 @@ struct shaar_profile {
 namespace {
 
 constexpr char kThirdPartyCookiesKey[] = "profile.v1.thirdPartyCookiesBlocked";
+constexpr int kMaxProfileDeleteAttempts = 50;
+constexpr base::TimeDelta kProfileDeleteRetryDelay = base::Milliseconds(100);
 
-std::map<std::pair<shaar_engine*, std::string>, std::unique_ptr<shaar_profile>>
-    g_profiles;
-std::vector<std::unique_ptr<shaar_profile>> g_retired_profiles;
+auto& Profiles() {
+  static base::NoDestructor<
+      std::map<std::pair<shaar_engine*, std::string>,
+               std::unique_ptr<shaar_profile>>>
+      profiles;
+  return *profiles;
+}
+
+auto& RetiredProfiles() {
+  static base::NoDestructor<std::vector<std::unique_ptr<shaar_profile>>>
+      retired;
+  return *retired;
+}
+
 thread_local std::string g_path_result;
 thread_local std::string g_state_result;
 
@@ -81,8 +96,9 @@ bool IsRegisteredProfile(const shaar_profile* profile);
 void CompleteProfileDeletion(shaar_engine* engine,
                              const std::string& id,
                              bool success) {
-  auto found = g_profiles.find({engine, id});
-  if (found == g_profiles.end() || !found->second->deleting)
+  auto& profiles = Profiles();
+  auto found = profiles.find({engine, id});
+  if (found == profiles.end() || !found->second->deleting)
     return;
   const std::string payload = success
                                   ? "{\"kind\":\"deleted\",\"schemaVersion\":1}"
@@ -90,8 +106,8 @@ void CompleteProfileDeletion(shaar_engine* engine,
   shaar::EmitEvent(engine, SHAAR_EVENT_PROFILE, {id.data(), id.size()}, {}, {}, {},
                    {payload.data(), payload.size()});
   if (success) {
-    g_retired_profiles.push_back(std::move(found->second));
-    g_profiles.erase(found);
+    RetiredProfiles().push_back(std::move(found->second));
+    profiles.erase(found);
   } else {
     found->second->native_observer.SetWillBeDestroyedCallback({});
     found->second->deleting = false;
@@ -99,30 +115,62 @@ void CompleteProfileDeletion(shaar_engine* engine,
   }
 }
 
-bool DeleteProfileDirectory(const base::FilePath& path) {
-  for (int attempt = 0; attempt < 50; ++attempt) {
-    if (!base::PathExists(path) || base::DeletePathRecursively(path)) {
-      return true;
-    }
-    base::PlatformThread::Sleep(base::Milliseconds(100));
+bool TryDeleteProfileDirectoryOnce(const base::FilePath& path) {
+  return !base::PathExists(path) || base::DeletePathRecursively(path);
+}
+
+void AttemptDeleteProfileDirectory(shaar_engine* engine,
+                                   const std::string& id,
+                                   const base::FilePath& path,
+                                   int attempt);
+
+void OnDeleteProfileDirectoryAttempt(shaar_engine* engine,
+                                     const std::string& id,
+                                     const base::FilePath& path,
+                                     int attempt,
+                                     bool deleted) {
+  auto& profiles = Profiles();
+  auto found = profiles.find({engine, id});
+  if (found == profiles.end() || !found->second->deleting)
+    return;
+  if (deleted || attempt + 1 >= kMaxProfileDeleteAttempts) {
+    CompleteProfileDeletion(engine, id, deleted);
+    return;
   }
-  return !base::PathExists(path);
+  base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
+      FROM_HERE,
+      base::BindOnce(&AttemptDeleteProfileDirectory, engine, id, path,
+                     attempt + 1),
+      kProfileDeleteRetryDelay);
+}
+
+void AttemptDeleteProfileDirectory(shaar_engine* engine,
+                                   const std::string& id,
+                                   const base::FilePath& path,
+                                   int attempt) {
+  auto& profiles = Profiles();
+  auto found = profiles.find({engine, id});
+  if (found == profiles.end() || !found->second->deleting)
+    return;
+  base::ThreadPool::PostTaskAndReplyWithResult(
+      FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
+      base::BindOnce(&TryDeleteProfileDirectoryOnce, path),
+      base::BindOnce(&OnDeleteProfileDirectoryAttempt, engine, id, path,
+                     attempt));
 }
 
 void DeleteProfileDirectoryAfterRelease(shaar_engine* engine,
                                         const std::string& id) {
-  auto found = g_profiles.find({engine, id});
-  if (found == g_profiles.end() || !found->second->deleting)
+  auto& profiles = Profiles();
+  auto found = profiles.find({engine, id});
+  if (found == profiles.end() || !found->second->deleting)
     return;
   const base::FilePath path = found->second->deletion_path;
   if (path.empty()) {
     CompleteProfileDeletion(engine, id, false);
     return;
   }
-  base::ThreadPool::PostTaskAndReplyWithResult(
-      FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
-      base::BindOnce(&DeleteProfileDirectory, path),
-      base::BindOnce(&CompleteProfileDeletion, engine, id));
+  AttemptDeleteProfileDirectory(engine, id, path, 0);
 }
 
 class ProfileServicesImpl final : public shaar::ProfileServices {
@@ -150,7 +198,10 @@ class ProfileServicesImpl final : public shaar::ProfileServices {
   }
 };
 
-ProfileServicesImpl g_profile_services;
+ProfileServicesImpl& ProfileServicesInstance() {
+  static base::NoDestructor<ProfileServicesImpl> services;
+  return *services;
+}
 
 bool ValidBytes(shaar_bytes bytes) {
   return bytes.size == 0 || bytes.data != nullptr;
@@ -178,7 +229,7 @@ std::string BytesToString(shaar_bytes bytes) {
 bool IsRegisteredProfile(const shaar_profile* profile) {
   if (!profile)
     return false;
-  for (const auto& entry : g_profiles) {
+  for (const auto& entry : Profiles()) {
     if (entry.second.get() == profile)
       return true;
   }
@@ -214,9 +265,13 @@ void Reply(shaar_reply_fn callback,
   if (!callback)
     return;
   std::string payload;
-  if (code == SHAAR_OK)
-    payload = "{\"kind\":\"profile\",\"schemaVersion\":1,\"profile_id\":\"" +
-              profile_id + "\"}";
+  if (code == SHAAR_OK) {
+    base::DictValue dict;
+    dict.Set("kind", "profile");
+    dict.Set("schemaVersion", 1);
+    dict.Set("profile_id", profile_id);
+    payload = base::WriteJson(dict).value_or("");
+  }
   shaar_result result = {};
   result.size = sizeof(result);
   result.request_id = request_id;
@@ -253,10 +308,11 @@ void OnProfileReady(shaar_profile* handle,
     for (const auto& waiter : handle->waiters)
       Reply(waiter.callback, waiter.context, waiter.request_id,
             SHAAR_CHROMIUM_ERROR, handle->id);
-    auto found = g_profiles.find({handle->engine, handle->id});
-    if (found != g_profiles.end()) {
-      g_retired_profiles.push_back(std::move(found->second));
-      g_profiles.erase(found);
+    auto& profiles = Profiles();
+    auto found = profiles.find({handle->engine, handle->id});
+    if (found != profiles.end()) {
+      RetiredProfiles().push_back(std::move(found->second));
+      profiles.erase(found);
     }
     return;
   }
@@ -275,10 +331,11 @@ void OnProfileReady(shaar_profile* handle,
     for (const auto& waiter : handle->waiters)
       Reply(waiter.callback, waiter.context, waiter.request_id,
             SHAAR_NOT_READY, handle->id);
-    auto found = g_profiles.find({handle->engine, handle->id});
-    if (found != g_profiles.end()) {
-      g_retired_profiles.push_back(std::move(found->second));
-      g_profiles.erase(found);
+    auto& profiles = Profiles();
+    auto found = profiles.find({handle->engine, handle->id});
+    if (found != profiles.end()) {
+      RetiredProfiles().push_back(std::move(found->second));
+      profiles.erase(found);
     }
     return;
   }
@@ -332,16 +389,19 @@ shaar_error_code ReserveAndLoad(shaar_engine* engine,
                  (display_name.size &&
                   !base::IsStringUTF8(BytesToString(display_name)))))
     return Fail(SHAAR_INVALID_ARGUMENT, "invalid profile display name", error);
-  auto existing = g_profiles.find({engine, id});
-  if (existing != g_profiles.end()) {
+  auto& profiles = Profiles();
+  auto existing = profiles.find({engine, id});
+  if (existing != profiles.end()) {
     if (!idempotent_open || existing->second->deleting)
       return Fail(SHAAR_CONFLICT, "profile is already open or deleting", error);
     *out = existing->second.get();
     if (existing->second->ready) {
-      const std::string result =
-          "{\"kind\":\"profile\",\"schemaVersion\":1,\"profile_id\":\"" +
-          id + "\"}";
-      PostResult(callback, context, request_id, SHAAR_OK, result);
+      base::DictValue dict;
+      dict.Set("kind", "profile");
+      dict.Set("schemaVersion", 1);
+      dict.Set("profile_id", id);
+      PostResult(callback, context, request_id, SHAAR_OK,
+                 base::WriteJson(dict).value_or(""));
     } else {
       existing->second->waiters.push_back({callback, context, request_id});
     }
@@ -370,7 +430,7 @@ shaar_error_code ReserveAndLoad(shaar_engine* engine,
   handle->id = id;
   handle->directory = canonical;
   shaar_profile* raw_handle = handle.get();
-  g_profiles.emplace(std::make_pair(engine, id), std::move(handle));
+  profiles.emplace(std::make_pair(engine, id), std::move(handle));
   *out = raw_handle;
 
   auto loaded = base::BindOnce(&OnProfileReady, raw_handle, callback, context,
@@ -400,7 +460,7 @@ shaar_error_code ReserveAndLoad(shaar_engine* engine,
             },
             path, name, raw_handle));
   } else if (!manager->LoadProfileByPath(path, false, std::move(loaded))) {
-    g_profiles.erase({engine, id});
+    profiles.erase({engine, id});
     *out = nullptr;
     return Fail(SHAAR_NOT_FOUND, "profile directory does not exist", error);
   }
@@ -465,6 +525,26 @@ void ApplyApplicationLocale(Profile* profile,
     }
   }
   language_prefs.SetUserSelectedLanguagesList(ordered_languages);
+}
+
+void ShutdownForEngine(shaar_engine* engine) {
+  if (!engine)
+    return;
+  auto& profiles = Profiles();
+  for (auto it = profiles.begin(); it != profiles.end();) {
+    if (it->first.first == engine) {
+      it->second->native_observer.StopObserving();
+      it->second->native = nullptr;
+      it->second->keep_alive.reset();
+      it->second->ready = false;
+      it->second->deleting = false;
+      it->second->waiters.clear();
+      RetiredProfiles().push_back(std::move(it->second));
+      it = profiles.erase(it);
+    } else {
+      ++it;
+    }
+  }
 }
 
 }  // namespace shaar::profiles
@@ -533,10 +613,16 @@ shaar_error_code HandleProfileOperation(
         shaar_profile_get_state(scope.profile, key_bytes, &value, error);
     if (status != SHAAR_OK)
       return status;
-    std::string payload = "{\"schemaVersion\":1,\"value\":";
-    payload.append(value.data, value.size);
-    payload.push_back('}');
-    PostResult(callback, context, request_id, SHAAR_OK, std::move(payload));
+    base::DictValue dict;
+    dict.Set("schemaVersion", 1);
+    auto parsed_value = base::JSONReader::Read(
+        std::string_view(value.data, value.size), base::JSON_PARSE_RFC);
+    if (parsed_value)
+      dict.Set("value", std::move(*parsed_value));
+    else
+      dict.Set("value", std::string(value.data, value.size));
+    PostResult(callback, context, request_id, SHAAR_OK,
+               base::WriteJson(dict).value_or(""));
     return SHAAR_OK;
   }
 
@@ -573,7 +659,7 @@ shaar_error_code HandleProfileOperation(
 extern "C" void shaar_profiles_register(ShaarModuleRegistry* registry) {
   if (!registry)
     return;
-  shaar::SetProfileServices(&g_profile_services);
+  shaar::SetProfileServices(&ProfileServicesInstance());
   registry->Register(SHAAR_OP_PROFILE_DELETE, SHAAR_OP_PROFILE_DELETE,
                     &HandleProfileOperation);
   registry->Register(SHAAR_OP_PROFILE_GET_STATE, SHAAR_OP_PROFILE_GET_STATE,
@@ -649,8 +735,9 @@ extern "C" SHAAR_EXPORT shaar_error_code shaar_profile_close(
     return Fail(SHAAR_CONFLICT, "profile load is pending", error);
   if (profile->deleting)
     return Fail(SHAAR_CONFLICT, "profile deletion is pending", error);
-  auto found = g_profiles.find({profile->engine, profile->id});
-  if (found != g_profiles.end()) {
+  auto& profiles = Profiles();
+  auto found = profiles.find({profile->engine, profile->id});
+  if (found != profiles.end()) {
     const std::string payload = "{\"kind\":\"closed\",\"schemaVersion\":1}";
     shaar::EmitEvent(profile->engine, SHAAR_EVENT_PROFILE,
                      {profile->id.data(), profile->id.size()}, {}, {},
@@ -658,8 +745,8 @@ extern "C" SHAAR_EXPORT shaar_error_code shaar_profile_close(
     found->second->native_observer.StopObserving();
     found->second->native = nullptr;
     found->second->keep_alive.reset();
-    g_retired_profiles.push_back(std::move(found->second));
-    g_profiles.erase(found);
+    RetiredProfiles().push_back(std::move(found->second));
+    profiles.erase(found);
   }
   return Fail(SHAAR_OK, "", error);
 }
@@ -729,9 +816,11 @@ extern "C" SHAAR_EXPORT shaar_error_code shaar_profile_set_state(
                       : content_settings::CookieControlsMode::kIncognitoOnly);
   if (prefs->GetInteger(prefs::kCookieControlsMode) != next) {
     prefs->SetInteger(prefs::kCookieControlsMode, next);
-    const std::string payload =
-        "{\"kind\":\"state_changed\",\"schemaVersion\":1,\"key\":\"" +
-        std::string(kThirdPartyCookiesKey) + "\"}";
+    base::DictValue dict;
+    dict.Set("kind", "state_changed");
+    dict.Set("schemaVersion", 1);
+    dict.Set("key", kThirdPartyCookiesKey);
+    const std::string payload = base::WriteJson(dict).value_or("");
     shaar::EmitEvent(profile->engine, SHAAR_EVENT_PROFILE,
                      {profile->id.data(), profile->id.size()}, {}, {},
                      {}, {payload.data(), payload.size()});
@@ -775,7 +864,7 @@ extern "C" SHAAR_EXPORT shaar_error_code shaar_profile_delete(
   if (!g_browser_process || !g_browser_process->profile_manager())
     return Fail(SHAAR_SHUTTING_DOWN, "profile manager is shutting down", error);
   ProfileManager* manager = g_browser_process->profile_manager();
-  if (profile->native->GetPrimaryOTRProfile(/*create_if_needed=*/false))
+  if (profile->native->HasAnyOffTheRecordProfile())
     return Fail(SHAAR_CONFLICT, "profile has an active private context", error);
   ProfileBrowserCollection* browsers =
       ProfileBrowserCollection::GetForProfile(profile->native);

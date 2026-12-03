@@ -121,6 +121,9 @@ final class BrowserRuntimeEvents {
       guard let client = self.router.claim(.installation, id: id, payload: payload),
         let receive = client.onInstallRequest
       else {
+        if let owner = self.router.client(for: .installation, id: id) {
+          _ = self.router.consume(.installation, id: id, windowID: owner.windowID)
+        }
         self.runtime.resolveInstallRequestID(id, accepted: false)
         return
       }
@@ -131,6 +134,9 @@ final class BrowserRuntimeEvents {
       guard let client = self.router.claim(.media, id: id, payload: payload),
         let receive = client.onWebsiteMediaRequest
       else {
+        if let owner = self.router.client(for: .media, id: id) {
+          _ = self.router.consume(.media, id: id, windowID: owner.windowID)
+        }
         self.runtime.resolveWebsiteMediaRequestID(id, accepted: false)
         return
       }
@@ -190,6 +196,9 @@ final class BrowserRuntimeEvents {
         let receive = client.onJavaScriptDialogRequest
       else {
         if let id = payload["id"] as? String {
+          if let owner = self?.router.client(for: .javascriptDialog, id: id) {
+            _ = self?.router.consume(.javascriptDialog, id: id, windowID: owner.windowID)
+          }
           self?.runtime.resolveJavaScriptDialogRequestID(id, accepted: false, input: nil)
         }
         return
@@ -225,6 +234,9 @@ final class BrowserRuntimeEvents {
         guard let client = self.router.claim(.deviceChooser, id: id, payload: payload),
           let receive = client.onDeviceChooserEvent
         else {
+          if let owner = self.router.client(for: .deviceChooser, id: id) {
+            _ = self.router.consume(.deviceChooser, id: id, windowID: owner.windowID)
+          }
           self.runtime.resolveDeviceChooserRequestID(id, optionID: nil)
           return
         }
@@ -240,6 +252,9 @@ final class BrowserRuntimeEvents {
       guard let client = self.router.client(for: .deviceChooser, id: id),
         let receive = client.onDeviceChooserEvent
       else {
+        if let owner = self.router.client(for: .savePrompt, id: id) {
+          _ = self.router.consume(.savePrompt, id: id, windowID: owner.windowID)
+        }
         if let owner = self.router.client(for: .deviceChooser, id: id)?.windowID {
           _ = self.router.consume(.deviceChooser, id: id, windowID: owner)
         }
@@ -354,8 +369,10 @@ final class BrowserRuntimeEvents {
     runtime.resolvePrintRequestID(id, accepted: accepted)
   }
 
-  func resolveJavaScriptDialog(_ id: String, accepted: Bool, input: String?) {
-    guard router.client(for: .javascriptDialog, id: id, removing: true) != nil else { return }
+  func resolveJavaScriptDialog(
+    _ id: String, windowID: String, accepted: Bool, input: String?
+  ) {
+    guard router.consume(.javascriptDialog, id: id, windowID: windowID) else { return }
     runtime.resolveJavaScriptDialogRequestID(id, accepted: accepted, input: input)
   }
 

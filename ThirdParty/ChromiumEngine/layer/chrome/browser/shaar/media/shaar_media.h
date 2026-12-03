@@ -24,6 +24,8 @@ MediaTrackerPtr CreateMediaTracker(
     shaar_engine* engine, content::WebContents* contents,
     std::string profile_id, std::string session_id,
     std::string window_id, std::string tab_id);
+void RetargetMediaTracker(MediaTracker* tracker,
+                          content::WebContents* new_contents);
 
 void BindRuntimeServices();
 std::u16string VolumeScriptForTesting(double value);

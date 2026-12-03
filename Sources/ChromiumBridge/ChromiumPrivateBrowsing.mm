@@ -7,11 +7,24 @@
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <dlfcn.h>
+#include <unordered_map>
+#include <string>
 
 namespace {
 template <typename Function>
 Function PrivateSymbol(const char *name) {
-  return reinterpret_cast<Function>(dlsym(RTLD_DEFAULT, name));
+  static const std::unordered_map<std::string, void *> symbols = [] {
+    std::unordered_map<std::string, void *> result;
+    for (const char *symbol : {
+        "shaar_private_session_open", "shaar_private_session_close", "shaar_tab_open",
+        "shaar_window_open", "shaar_window_close", "shaar_tab_view_attach",
+        "shaar_tab_view_focus", "shaar_tab_close", "shaar_window_native_window",
+        "shaar_window_host_view", "shaar_window_host_resize", "shaar_tab_host_view"})
+      result.emplace(symbol, dlsym(RTLD_DEFAULT, symbol));
+    return result;
+  }();
+  auto found = symbols.find(name);
+  return found == symbols.end() ? nullptr : reinterpret_cast<Function>(found->second);
 }
 
 NSString *PrivateString(shaar_bytes bytes) {
@@ -57,9 +70,9 @@ BOOL PrivateIsJSONBoolean(id value) {
       CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID();
 }
 
-const shaar_operation kShaarOpPrivateTabDiscard = (shaar_operation)208;
-const shaar_operation kShaarOpPrivateTabWake = (shaar_operation)210;
-const shaar_operation kShaarOpPrivateTabLifecycleGet = (shaar_operation)211;
+const shaar_operation kShaarOpPrivateTabDiscard = SHAAR_OP_TAB_DISCARD;
+const shaar_operation kShaarOpPrivateTabWake = SHAAR_OP_TAB_WAKE;
+const shaar_operation kShaarOpPrivateTabLifecycleGet = SHAAR_OP_TAB_LIFECYCLE_GET;
 
 void PrivateLifecycleFinish(void (^completion)(BOOL), BOOL accepted) {
   if (!completion) return;

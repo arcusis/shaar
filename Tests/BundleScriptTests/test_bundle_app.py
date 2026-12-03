@@ -360,17 +360,21 @@ class BundleAppTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 helpers = (self.root / app_path / "Contents/Frameworks/Chromium Framework.framework"
                            / "Versions/Current/Helpers")
+                expected_alert_ids = {
+                    "Chromium Helper (Alerts).app": "com.arcusis.shaar.helper.alerts",
+                    "Chromium Helper (Aperitif Alerts).app": "com.arcusis.shaar.helper.aperitif.alerts",
+                }
                 for name in ALERT_HELPERS:
                     with self.subTest(helper=name):
                         contents = helpers / name / "Contents"
                         info = plistlib.loads((contents / "Info.plist").read_bytes())
-                        self.assertEqual(info["CFBundleIdentifier"],
-                                         "com.arcusis.shaar.framework.AlertNotificationService")
+                        self.assertEqual(info["CFBundleIdentifier"], expected_alert_ids[name])
                         self.assertEqual(info.get("CFBundleName"), product_name)
                         self.assertEqual(info.get("CFBundleDisplayName"), product_name)
                         self.assertEqual(info.get("CFBundleIconFile"), "app.icns")
                         self.assertNotIn("CFBundleIconName", info)
                         self.assertEqual((contents / "Resources/app.icns").read_bytes(), ICON.read_bytes())
+                        self.assertFalse((contents / "Resources/Shaar.icns").exists())
                         self.assertFalse((contents / "Resources/Assets.car").exists())
 
     def test_preview_shaar_requires_engine_and_excludes_updates(self):

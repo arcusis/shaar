@@ -160,17 +160,22 @@ public struct ShaarNavigationABITransport: ShaarNavigationSubmitting, @unchecked
       size: UInt32(MemoryLayout<shaar_error>.size), code: shaar_error_code(rawValue: 0),
       platform_code: 0,
       message: shaar_bytes(data: nil, size: 0))
-    let status = request.payload.withUnsafeBytes { rawBuffer -> UInt32 in
-      let buffer = rawBuffer.bindMemory(to: CChar.self)
-      var scope = handles.scope
-      return shaar_navigation_submit_invoke(
-        submitSymbol, handles.engine, &scope, handles.window, handles.tab,
-        request.operation.rawValue,
-        shaar_bytes(data: buffer.baseAddress, size: buffer.count), requestID,
-        shaarNavigationReply, replyContext, &immediateError)
+    let status = shaarOnMainThreadSynchronously {
+      request.payload.withUnsafeBytes { rawBuffer -> UInt32 in
+        let buffer = rawBuffer.bindMemory(to: CChar.self)
+        var scope = handles.scope
+        return shaar_navigation_submit_invoke(
+          submitSymbol, handles.engine, &scope, handles.window, handles.tab,
+          request.operation.rawValue,
+          shaar_bytes(data: buffer.baseAddress, size: buffer.count), requestID,
+          shaarNavigationReply, replyContext, &immediateError)
+      }
     }
     guard status == ShaarStatusCode.ok.rawValue else {
       ShaarABIReplyRegistry.shared.discard(context: replyContext)
+      guard immediateError.size >= UInt32(MemoryLayout<shaar_error>.size) else {
+        throw ShaarEngineError.invalidEvent("short navigation error")
+      }
       let message =
         (try? String(decoding: copyABISlice(immediateError.message), as: UTF8.self)) ?? ""
       try ShaarStatusCode.decode(

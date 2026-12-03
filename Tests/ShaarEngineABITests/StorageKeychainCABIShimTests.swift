@@ -5,6 +5,7 @@
 import Foundation
 import ShaarEngineC
 import ShaarStorageKeychainABIC
+import Synchronization
 import Testing
 
 @testable import ShaarEngineABI
@@ -108,4 +109,20 @@ private let fakeStorageKeychainSubmitSuccess:
       == .failure(
         .status(
           .shuttingDown, platformCode: 0, message: "engine is shutting down")))
+}
+
+@Test func replyRegistryShutdownAndDiscardHaveSingleWinnerConcurrently() async {
+  let registry = ShaarABIReplyRegistry()
+  let completionCount = Mutex(0)
+  let box = registry.make { _ in completionCount.withLock { $0 += 1 } }
+  let requestID = box.requestID
+  let context = registry.context(for: box)
+  await withTaskGroup(of: Void.self) { group in
+    group.addTask { registry.shutdown() }
+    group.addTask {
+      _ = registry.discard(context: UnsafeMutableRawPointer(bitPattern: UInt(requestID)))
+    }
+  }
+  registry.resolve(context: context, .success(Data()))
+  #expect(completionCount.withLock { $0 } <= 1)
 }

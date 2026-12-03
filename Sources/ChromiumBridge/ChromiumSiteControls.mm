@@ -31,6 +31,7 @@ typedef void (^ARCSiteCompletion)(NSError *error);
                        tabID:(NSString *)tabID profileID:(NSString *)profileID
                     windowID:(NSString *)windowID completion:(ARCSiteCompletion)completion;
 @end
+// Site-cookie operations are bridge extensions to the pinned engine enum.
 static constexpr shaar_operation ARCSiteCookieItems = static_cast<shaar_operation>(709);
 static constexpr shaar_operation ARCSiteCookieSet = static_cast<shaar_operation>(710);
 static constexpr shaar_operation ARCSiteCookieDelete = static_cast<shaar_operation>(711);
@@ -213,10 +214,17 @@ static NSMutableDictionary<NSString *, NSNumber *> *ShaarManagedCookiePolicyCach
                        failureText:@"The cache was not cleared."
                           fallback:^(ARCSiteCompletion done) {
     NSArray<NSString *> *tabIDs = [self shaarTabIDsForProfileID:profileID];
-    // Leave caching disabled. The caller's next fetch has to miss, including
-    // an immutable response the remover did not answer for. Turning it back
-    // on before this completion returns would serve the old entry.
-    [self shaarSetCacheDisabled:YES forTabIDs:tabIDs index:0 applied:0 completion:done];
+    __weak ARCShaarRuntime *weakSelf = self;
+    [self shaarSetCacheDisabled:YES forTabIDs:tabIDs index:0 applied:0 completion:^(NSError *err) {
+      if (!err) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC),
+                       dispatch_get_main_queue(), ^{
+          [weakSelf shaarSetCacheDisabled:NO forTabIDs:tabIDs index:0 applied:0
+                               completion:^(NSError *ignored) { (void)ignored; }];
+        });
+      }
+      done(err);
+    }];
   } completion:completion];
 }
 

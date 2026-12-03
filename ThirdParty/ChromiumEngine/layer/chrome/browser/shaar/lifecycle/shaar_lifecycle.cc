@@ -24,12 +24,16 @@
 #include "chrome/browser/lifetime/application_lifetime.h"
 #include "chrome/browser/lifetime/application_lifetime_desktop.h"
 #include "chrome/browser/lifetime/browser_shutdown.h"
+#include "base/no_destructor.h"
 #include "chrome/browser/shaar/engine/shaar_event_bridge.h"
 #include "chrome/browser/shaar/engine/shaar_module_registry.h"
 #include "chrome/browser/shaar/devtools/shaar_agent_bridge.h"
+#include "chrome/browser/shaar/extensions/shaar_extensions.h"
 #include "chrome/browser/shaar/history/shaar_history.h"
 #include "chrome/browser/shaar/media/shaar_media_permission.h"
+#include "chrome/browser/shaar/private_sessions/shaar_private_sessions.h"
 #include "chrome/browser/shaar/private_sessions/shaar_private_trackers.h"
+#include "chrome/browser/shaar/profiles/shaar_profiles.h"
 #include "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.h"
 #include "content/public/browser/browser_context.h"
 #include "content/public/browser/browser_main_parts.h"
@@ -67,7 +71,10 @@ struct State {
   std::unique_ptr<ScopedKeepAlive> host_keep_alive;
 };
 
-State g_state;
+State& LifecycleState() {
+  static base::NoDestructor<State> state;
+  return *state;
+}
 bool g_run_was_started = false;
 thread_local std::string g_probe_keep_alive_state;
 
@@ -258,7 +265,7 @@ std::vector<std::string> ChromeMainArguments(
 }
 
 std::unique_ptr<ChromeContentBrowserClient> CreateContentBrowserClient() {
-  return std::make_unique<ShaarContentBrowserClient>(g_state.engine);
+  return std::make_unique<ShaarContentBrowserClient>(LifecycleState().engine);
 }
 
 std::unique_ptr<ScopedKeepAlive> CreateHostKeepAlive() {
@@ -267,60 +274,69 @@ std::unique_ptr<ScopedKeepAlive> CreateHostKeepAlive() {
 }
 
 void EngineReady(shaar_engine* engine) {
-  if (g_state.engine != engine || g_state.ready || g_state.closing)
+  auto& state = LifecycleState();
+  if (state.engine != engine || state.ready || state.closing)
     return;
-  g_state.host_keep_alive = CreateHostKeepAlive();
-  g_state.ready = true;
+  state.host_keep_alive = CreateHostKeepAlive();
+  state.ready = true;
   shaar::media::StartCaptureObserving(engine);
   Emit(engine, kReady);
-  if (g_state.safe_storage_unavailable)
+  if (state.safe_storage_unavailable)
     SafeStorageUnavailable();
 }
 
 void SafeStorageUnavailable() {
-  g_state.safe_storage_unavailable = true;
-  if (g_state.engine && g_state.ready && !g_state.shutting_down) {
-    Emit(g_state.engine,
+  auto& state = LifecycleState();
+  state.safe_storage_unavailable = true;
+  if (state.engine && state.ready && !state.shutting_down) {
+    Emit(state.engine,
          R"({"kind":"storage.keychainUnavailable","schemaVersion":1,"restartRequired":true,"persistentCookiesAvailable":false})");
   }
 }
 
 void EngineQuitCancelled() {
-  if (!g_state.engine || !g_state.closing || g_state.shutting_down)
+  auto& state = LifecycleState();
+  if (!state.engine || !state.closing || state.shutting_down)
     return;
-  shaar::windows_tabs::Registry().CancelEngineQuit(g_state.engine);
-  g_state.host_keep_alive = CreateHostKeepAlive();
-  g_state.closing = false;
-  Emit(g_state.engine, kQuitCancelled);
+  shaar::windows_tabs::Registry().CancelEngineQuit(state.engine);
+  state.host_keep_alive = CreateHostKeepAlive();
+  state.closing = false;
+  Emit(state.engine, kQuitCancelled);
 }
 
 void EngineWillShutDown(shaar_engine* engine) {
-  if (g_state.engine != engine || g_state.shutting_down)
+  auto& state = LifecycleState();
+  if (state.engine != engine || state.shutting_down)
     return;
-  g_state.shutting_down = true;
+  state.shutting_down = true;
   shaar::agent_bridge::RevokeForEngine(engine);
-  g_state.host_keep_alive.reset();
+  state.host_keep_alive.reset();
   shaar::windows_tabs::Registry().BeginEngineQuit(engine);
+  shaar::extensions_host::ClosePopupsForEngine(engine);
   shaar_history::StopObservingLifecycle(engine);
   shaar::media::StopCaptureObserving();
   shaar::windows_tabs::StopObservingLifecycle();
+  shaar::ShutdownPrivateSessions(engine);
+  shaar::profiles::ShutdownForEngine(engine);
   Emit(engine, kWillShutDown);
 }
 
 shaar_engine* ActiveEngine() {
-  return g_state.engine;
+  return LifecycleState().engine;
 }
 
 bool EngineIsRunning(shaar_engine* engine) {
-  return g_state.engine == engine && engine->run_active;
+  return LifecycleState().engine == engine && engine->run_active;
 }
 
 bool EngineIsReady(shaar_engine* engine) {
-  return g_state.engine == engine && g_state.ready && !g_state.shutting_down;
+  auto& state = LifecycleState();
+  return state.engine == engine && state.ready && !state.shutting_down;
 }
 
 bool EngineIsShuttingDown(shaar_engine* engine) {
-  return g_state.engine == engine && g_state.shutting_down;
+  auto& state = LifecycleState();
+  return state.engine == engine && state.shutting_down;
 }
 
 bool HasOwnedProbeRoot(const shaar_engine* engine) {
@@ -336,7 +352,8 @@ extern "C" SHAAR_EXPORT shaar_error_code shaar_test_keep_alive_state(
     return Fail(SHAAR_INVALID_ARGUMENT, "missing probe input", 0, error);
   if (!pthread_main_np())
     return Fail(SHAAR_INVALID_ARGUMENT, "main thread required", 0, error);
-  if (g_state.engine != engine || !g_state.ready || !engine->run_active)
+  if (LifecycleState().engine != engine || !LifecycleState().ready ||
+      !engine->run_active)
     return Fail(SHAAR_NOT_READY, "engine is not running", 0, error);
   const char* testing = std::getenv("SHAAR_ENGINE_TESTING");
   if (!testing || std::strcmp(testing, "1") != 0)
@@ -367,10 +384,11 @@ extern "C" SHAAR_EXPORT shaar_error_code shaar_engine_run(
   }
 
   g_run_was_started = true;
-  g_state = State{.engine = engine};
+  auto& state = LifecycleState();
+  state = State{.engine = engine};
   std::string executable_path;
   if (!MakeExecutablePath(&executable_path)) {
-    g_state.engine = nullptr;
+    state.engine = nullptr;
     return Fail(SHAAR_IO_ERROR, "could not resolve app executable path", 0,
                 error);
   }
@@ -390,12 +408,12 @@ extern "C" SHAAR_EXPORT shaar_error_code shaar_engine_run(
   engine->run_active = true;
   const int result = ChromeMain(static_cast<int>(argv.size() - 1), argv.data());
 
-  if (!g_state.ready)
+  if (!state.ready)
     Emit(engine, kStartupFailed);
-  if (!g_state.shutting_down)
+  if (!state.shutting_down)
     shaar::lifecycle::EngineWillShutDown(engine);
   engine->run_active = false;
-  g_state = {};
+  state = {};
   Emit(engine, kStopped);
   shaar::windows_tabs::Registry().CancelEngineQuit(engine);
   return result == 0 ? Fail(SHAAR_OK, "", 0, error)
@@ -410,19 +428,20 @@ extern "C" SHAAR_EXPORT shaar_error_code shaar_engine_request_quit(
     return Fail(SHAAR_INVALID_ARGUMENT, "missing engine", 0, error);
   if (!pthread_main_np())
     return Fail(SHAAR_INVALID_ARGUMENT, "main thread required", 0, error);
-  if (g_state.engine != engine || !g_state.ready)
+  auto& state = LifecycleState();
+  if (state.engine != engine || !state.ready)
     return Fail(SHAAR_NOT_READY, "engine is not ready", 0, error);
-  if (g_state.closing)
+  if (state.closing)
     return Fail(SHAAR_SHUTTING_DOWN, "shutdown is already requested", 0,
                 error);
 
-  g_state.closing = true;
+  state.closing = true;
   shaar::windows_tabs::Registry().BeginEngineQuit(engine);
   Emit(engine, kQuitRequested);
   // The Mac application delegate's termination route can wait on native
   // prompts while Shaar still owns hidden browser windows. Close Chromium's
   // browsers directly so their normal unload and shutdown callbacks run.
-  g_state.host_keep_alive.reset();
+  state.host_keep_alive.reset();
   chrome::CloseAllBrowsersAndQuit();
   return Fail(SHAAR_OK, "", 0, error);
 }

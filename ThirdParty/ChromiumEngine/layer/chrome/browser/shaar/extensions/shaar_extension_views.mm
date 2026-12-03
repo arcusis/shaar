@@ -17,6 +17,7 @@
 #include "base/files/file_path.h"
 #include "base/files/file_util.h"
 #include "base/json/json_reader.h"
+#include "base/no_destructor.h"
 #include "base/uuid.h"
 #include "chrome/browser/extensions/component_loader.h"
 #include "chrome/browser/extensions/extension_view.h"
@@ -95,8 +96,8 @@ struct PopupHost {
 };
 
 std::unordered_map<std::string, PopupHost>& Popups() {
-  static std::unordered_map<std::string, PopupHost> popups;
-  return popups;
+  static base::NoDestructor<std::unordered_map<std::string, PopupHost>> popups;
+  return *popups;
 }
 
 bool OwnedWindow(shaar_engine* engine, shaar_window* window) {
@@ -334,6 +335,15 @@ void ClosePopupsForTab(shaar_engine* engine, shaar_tab* tab) {
 void ClosePopupsForBrowser(shaar_engine* engine, Browser* browser) {
   for (auto it = Popups().begin(); it != Popups().end();) {
     if (it->second.engine == engine && it->second.browser == browser)
+      it = Popups().erase(it);
+    else
+      ++it;
+  }
+}
+
+void ClosePopupsForEngine(shaar_engine* engine) {
+  for (auto it = Popups().begin(); it != Popups().end();) {
+    if (it->second.engine == engine)
       it = Popups().erase(it);
     else
       ++it;

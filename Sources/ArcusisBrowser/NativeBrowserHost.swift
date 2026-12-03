@@ -371,6 +371,10 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       sharedExtensions: sharedExtensions,
       downloadDirectoryApplier: downloadDirectoryApplier,
       presentation: presentation == .visible ? .visible : .hiddenProbe)
+    settingsController?.setClosePrivateWindowsHandler { [weak self] profileID in
+      guard let self else { throw CocoaError(.userCancelled) }
+      try await self.privateHost?.closeWindows(sourceProfileID: profileID.uuidString)
+    }
     settingsController?.setOpenSpaceHandler { [weak self] in self?.openSpaceFromSettings($0) }
     settingsController?.setAccountHandlers(
       connect: { [weak self] profile, option in
@@ -1879,7 +1883,12 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
         forEventClass: AEEventClass(kCoreEventClass), andEventID: AEEventID(kAEOpenDocuments))
       host.fileOpenHandlerInstalled = true
       runtime.onReady = { [weak host] in
-        host?.updater = AppUpdater.forMainBundle()
+        LaunchExperience.shared.present()
+        host?.updater = AppUpdater.forMainBundle { [weak host] in
+          host?.detach()
+          try? host?.workspace.flushSaves()
+          lock.release()
+        }
         do {
           try host?.restore()
           host?.installReopenHandler()

@@ -1,6 +1,6 @@
 # Shaar architecture and operating state
 
-Shaar is a native macOS browser with a SwiftUI/AppKit shell and an embedded, pinned Chromium framework. The app package targets macOS 26 and Swift 6.2; the Chromium pin is `157.0.8103.51-shaar.50`. Normal engine bundles use the prebuilt, hash-pinned framework. See [[Product_Identity]], [[Build_And_Run]], [[Chromium_157_Release_Notes]] and [[Source_And_Native_Verification]].
+Shaar is a native macOS browser with a SwiftUI/AppKit shell and an embedded, pinned Chromium framework. The app package targets macOS 26 and Swift 6.2; the Chromium pin is `157.0.8103.51-shaar.51`. Normal engine bundles use the prebuilt, hash-pinned framework. See [[Product_Identity]], [[Build_And_Run]], [[Chromium_157_Release_Notes]] and [[Source_And_Native_Verification]].
 
 ## Modules
 

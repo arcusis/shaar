@@ -14,6 +14,7 @@ final class BrowserPreferencesStore {
   private var profileSearchEngines: [UUID: BrowserSearchEngine] = [:]
   private var profileDownloadDirectories: [UUID: String] = [:]
   private var profileDownloadBookmarks: [UUID: Data] = [:]
+  @ObservationIgnored private var scopedDownloadURLs: [UUID: URL] = [:]
   private var connectedAccounts: [UUID: [ConnectedAccount]] = [:]
   private var pinnedExtensions: [UUID: [String]] = [:]
   private var extensionDeveloperMode: [UUID: Bool] = [:]
@@ -47,6 +48,18 @@ final class BrowserPreferencesStore {
         resolvingBookmarkData: bookmark, options: [.withSecurityScope], relativeTo: nil,
         bookmarkDataIsStale: &isStale)
       {
+        if scopedDownloadURLs[profileID] != url {
+          scopedDownloadURLs[profileID]?.stopAccessingSecurityScopedResource()
+          guard url.startAccessingSecurityScopedResource() else { return nil }
+          scopedDownloadURLs[profileID] = url
+        }
+        if isStale,
+          let refreshed = try? url.bookmarkData(
+            options: [.withSecurityScope], includingResourceValuesForKeys: nil, relativeTo: nil)
+        {
+          profileDownloadBookmarks[profileID] = refreshed
+          save()
+        }
         return url.standardizedFileURL
       }
     }
@@ -55,6 +68,7 @@ final class BrowserPreferencesStore {
   }
 
   func setDownloadDirectory(_ url: URL?, for profileID: UUID) {
+    scopedDownloadURLs.removeValue(forKey: profileID)?.stopAccessingSecurityScopedResource()
     guard let url, url.isFileURL else {
       profileDownloadDirectories[profileID] = nil
       profileDownloadBookmarks[profileID] = nil
@@ -172,6 +186,8 @@ final class BrowserPreferencesStore {
     save()
   }
 
+  func flushSaves() { save() }
+
   /// Verifies preferences can be persisted before engine deletion becomes irreversible.
   func validateProfileRemoval() throws {
     guard !preservesExistingFile else { throw CocoaError(.fileWriteNoPermission) }
@@ -275,9 +291,25 @@ final class BrowserPreferencesStore {
           "Preferences changed in memory but exceed the supported storage size.")
         return
       }
-      try data.write(to: fileURL, options: .atomic)
+      let temporaryURL = parentURL.appending(path: ".preferences-\(UUID().uuidString).tmp")
+      defer { try? FileManager.default.removeItem(at: temporaryURL) }
+      guard
+        FileManager.default.createFile(
+          atPath: temporaryURL.path, contents: nil, attributes: [.posixPermissions: 0o600])
+      else {
+        throw CocoaError(.fileWriteUnknown)
+      }
+      do {
+        let handle = try FileHandle(forWritingTo: temporaryURL)
+        defer { try? handle.close() }
+        try handle.write(contentsOf: data)
+        try handle.synchronize()
+      }
       try FileManager.default.setAttributes(
-        [.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
+        [.posixPermissions: 0o600], ofItemAtPath: temporaryURL.path)
+      guard rename(temporaryURL.path, fileURL.path) == 0 else {
+        throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+      }
       storageNotice = nil
     } catch {
       storageNotice = SettingsL10n.string(

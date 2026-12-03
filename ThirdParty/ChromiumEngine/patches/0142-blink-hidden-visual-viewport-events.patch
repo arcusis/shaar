@@ -9,7 +9,7 @@ diff --git a/third_party/blink/renderer/core/dom/document.cc b/third_party/blink
  
  #include <algorithm>
  #include <memory>
-@@ -6754,21 +6755,56 @@
+@@ -6754,21 +6755,59 @@
 +  if (!GetExecutionContext() || !domWindow())
 +    return;
    VisualViewportScrollEvent* event =
@@ -42,19 +42,22 @@ diff --git a/third_party/blink/renderer/core/dom/document.cc b/third_party/blink
 +  if (!GetExecutionContext())
 +    return;
    scripted_animation_controller_->EnqueuePerFrameEvent(event);
-+  if (!hidden() || hidden_visual_viewport_event_task_pending_) {
++  if (!hidden() || hidden_visual_viewport_event_task_pending_ ||
++      GetExecutionContext()->IsContextPaused()) {
 +    return;
 +  }
 +  hidden_visual_viewport_event_task_pending_ = true;
 +  GetExecutionContext()->GetTaskRunner(TaskType::kDOMManipulation)->PostTask(
 +      FROM_HERE,
 +      BindOnce(&Document::DispatchHiddenVisualViewportEvents,
-+               WrapPersistent(this)));
++               WrapWeakPersistent(this)));
 +}
 +
 +void Document::DispatchHiddenVisualViewportEvents() {
 +  hidden_visual_viewport_event_task_pending_ = false;
 +  if (!GetExecutionContext() || !domWindow())
++    return;
++  if (GetExecutionContext()->IsContextPaused())
 +    return;
 +  EventTarget* visual_viewport = domWindow()->visualViewport();
 +  scripted_animation_controller_->DispatchEvents(blink::BindRepeating(

@@ -5,6 +5,7 @@
 // Included by ChromiumShaarBackend.mm so feature operations use its owned ABI
 // handles and symbol table without duplicating engine state.
 #import "ChromiumShaarFeatureTransport.h"
+#import "ChromiumShaarReplyRegistry.h"
 
 @implementation ARCShaarRuntime (FeatureTransport)
 
@@ -47,34 +48,27 @@
   scope.size = sizeof(scope);
   scope.profile = profile;
   shaar_error error = EmptyError();
-  void (^reply)(NSDictionary *, NSError *) = [completion copy];
-  void *context = reply ? (__bridge_retained void *)reply : nullptr;
+  uintptr_t token = 0;
+  if (completion) {
+    void (^reply)(NSDictionary *, NSError *) = [completion copy];
+    token = ARCShaarRepliesInternal::ShaarReplies().Insert(^(const shaar_result *result) {
+        if (!result) { reply(nil, ShaarError(@"Shaar feature operation failed.")); return; }
+        if (result->size < sizeof(*result) || result->error.size < sizeof(result->error)) {
+          reply(nil, ShaarError(@"Shaar feature operation returned an invalid result.")); return;
+        }
+        if (result->error.code != SHAAR_OK) { reply(nil, ShaarError(@"Shaar feature operation failed.")); return; }
+        NSData *data = [NSData dataWithBytes:result->payload_json.data ?: "" length:result->payload_json.size];
+        id value = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        reply([value isKindOfClass:NSDictionary.class] ? value : @{}, nil);
+      });
+  }
+  void *context = reinterpret_cast<void *>(token);
   shaar_error_code status = _symbols.submit(
       _shaarEngine, scope, window, tab, operation,
       {(const char *)json.bytes, json.length}, _nextRequestID++,
-      [](void *context, const shaar_result *result) {
-        if (!context) return;
-        void (^finish)(NSDictionary *, NSError *) = (__bridge_transfer id)context;
-        if (!result) {
-          finish(nil, ShaarError(@"Shaar feature operation failed."));
-          return;
-        }
-        if (result->size < sizeof(*result) ||
-            result->error.size < sizeof(result->error)) {
-          finish(nil, ShaarError(@"Shaar feature operation returned an invalid result."));
-          return;
-        }
-        if (result->error.code != SHAAR_OK) {
-          finish(nil, ShaarError(@"Shaar feature operation failed."));
-          return;
-        }
-        NSData *data = [NSData dataWithBytes:result->payload_json.data ?: ""
-                                      length:result->payload_json.size];
-        id value = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-        finish([value isKindOfClass:NSDictionary.class] ? value : @{}, nil);
-      }, context, &error);
+      ARCShaarRepliesInternal::ShaarReplyCallback, context, &error);
   if (status == SHAAR_OK) return YES;
-  if (context) CFBridgingRelease(context);
+  if (token) ARCShaarRepliesInternal::ShaarReplies().Take(token);
   if (_shaarTesting) {
     fprintf(stderr, "Shaar feature submit rejected: operation=%d status=%d native=%d\n",
             (int)operation, (int)status, (int)error.code);
@@ -92,7 +86,7 @@
   if (!profile || !_shaarEngine) return NO;
   for (NSString *owner in _shaarTabProfiles.allValues)
     if ([owner isEqualToString:profileID]) return NO;
-  auto remove = (decltype(&shaar_profile_delete))dlsym(_shaarLibrary, "shaar_profile_delete");
+  auto remove = _shaarLibrary ? (decltype(&shaar_profile_delete))dlsym(_shaarLibrary, "shaar_profile_delete") : nullptr;
   shaar_error error = EmptyError();
   if (completion) _shaarProfileDeleteWaiters[profileID] = [completion copy];
   const shaar_error_code status = remove ? remove(profile, &error) : SHAAR_NOT_READY;
@@ -110,7 +104,7 @@
   shaar_window *window = (shaar_window *)_shaarWindows[windowID].pointerValue;
   shaar_tab *tab = (shaar_tab *)_shaarTabs[tabID].pointerValue;
   shaar_profile *profile = (shaar_profile *)_shaarProfiles[profileID].pointerValue;
-  auto inspect = (decltype(&shaar_site_security_info))dlsym(_shaarLibrary, "shaar_site_security_info");
+  auto inspect = _shaarLibrary ? (decltype(&shaar_site_security_info))dlsym(_shaarLibrary, "shaar_site_security_info") : nullptr;
   if (!inspect || !window || !tab || !profile) return nil;
   shaar_scope scope = {};
   scope.size = sizeof(scope);

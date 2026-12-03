@@ -38,6 +38,7 @@ final class PrivatePageSession {
   @ObservationIgnored var suspensionTask: Task<Void, Never>?
   @ObservationIgnored var memoryPressureSource: DispatchSourceMemoryPressure?
   @ObservationIgnored private var reconciling = false
+  @ObservationIgnored private var receivingNativeSelection = false
   @ObservationIgnored private var selectedTabID: UUID?
   @ObservationIgnored var onEmpty: (() -> Void)?
   @ObservationIgnored let profileIsDownloading: (UUID) -> Bool
@@ -107,7 +108,7 @@ final class PrivatePageSession {
   }
 
   func reconcile() {
-    guard !reconciling, let store else { return }
+    guard !isClosed, !reconciling, !receivingNativeSelection, let store else { return }
     reconciling = true
     defer { reconciling = false }
     let tabs = store.session.spaces.flatMap(\.tabs) + store.session.favoritePages.map(\.tab)
@@ -208,11 +209,15 @@ final class PrivatePageSession {
   }
 
   func tabSelected(_ id: UUID) {
-    guard let store, store.session.page(forTabID: id) != nil else { return }
+    guard !isClosed, !receivingNativeSelection, let store,
+      store.session.page(forTabID: id) != nil
+    else { return }
     if pendingHTTPTabID != id { cancelHTTP() }
     selectedTabID = id
     wakeIfSleeping(id)
+    receivingNativeSelection = true
     _ = store.nativeTabActivated(id, profileID: store.session.selectedSpace.profileID)
+    receivingNativeSelection = false
     restoreSelectedPageAfterActivation(id)
   }
 
@@ -242,6 +247,7 @@ final class PrivatePageSession {
     mediaAccess[id] = nil
     privateDeveloperTools.remove(id)
     guard liveTabs.remove(id) != nil else { return }
+    if selectedTabID == id { selectedTabID = nil }
     if let inspector = inspectors.removeValue(forKey: id), inspector.isOpen { inspector.close() }
     pages[id] = nil
     if store?.pageFind?.tabID == id { store?.dismissPageFind() }

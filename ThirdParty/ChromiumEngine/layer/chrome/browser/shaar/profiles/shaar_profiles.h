@@ -44,6 +44,10 @@ void ApplyApplicationLocale(Profile* profile,
                             PrefService* local_state,
                             const std::string& locale);
 
+// Detaches profile observers and releases ScopedProfileKeepAlive leases for
+// `engine` before Chromium tears down BrowserProcessImpl.
+void ShutdownForEngine(shaar_engine* engine);
+
 }  // namespace shaar::profiles
 
 struct ShaarModuleRegistry;

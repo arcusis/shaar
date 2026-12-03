@@ -58,7 +58,7 @@ class PrintMenuCommandTests(unittest.TestCase):
         self.assertIn("profileID: store.session.selectedSpace.profileID.uuidString", host)
         self.assertIn("decltype(&shaar_tab_print) tab_print = nullptr", bridge)
         self.assertIn("SHAAR_LOAD(tab_print, tab_print)", bridge)
-        required_symbols = bridge.split("return abi_minor &&", 1)[1].split(";", 1)[0]
+        required_symbols = bridge.split("abi_minor &&", 1)[1].split(";", 1)[0]
         self.assertNotIn("tab_print", required_symbols)
         self.assertIn("[_shaarSelectedTabs[windowID] isEqualToString:tabID]", bridge)
         self.assertIn("[_shaarTabWindows[tabID] isEqualToString:windowID]", bridge)

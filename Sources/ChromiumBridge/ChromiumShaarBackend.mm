@@ -12,6 +12,7 @@
 #import "ChromiumShaarFeatureTransport.h"
 #import "ChromiumMediaSession.h"
 #import "ChromiumShaarActivation.h"
+#import "ChromiumShaarRuntimeInternal.h"
 
 
 #import <Security/Security.h>
@@ -24,6 +25,7 @@
 #include <cstring>
 
 #include "../../ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/public/shaar_engine.h"
+#import "ChromiumShaarReplyRegistry.h"
 
 // Optional for older engine builds that do not emit tab "opened" events.
 extern "C" shaar_error_code shaar_tab_find(
@@ -121,7 +123,8 @@ NSInteger HistoryQueryVisitsPerURL(NSInteger limit) {
 // Patch 0069 on #290. The shipping header stays at minor 8. This decision is
 // submitted only when the loaded engine reports minor 13 or newer.
 static const uint32_t kShaarDeviceChooserABIMinor = 13;
-static const shaar_operation kShaarDeviceChooserDecision = (shaar_operation)1600;
+// Patch 0069's device chooser operation, added after the pinned public enum.
+static constexpr shaar_operation kShaarDeviceChooserDecision = static_cast<shaar_operation>(1600);
 static const shaar_operation kShaarHTTPCredentialsReply = SHAAR_OP_HTTP_AUTH_CREDENTIALS_REPLY;
 
 static BOOL ShaarDeviceChooserKind(NSString *kind, BOOL *dismissed, BOOL *updated) {
@@ -154,6 +157,7 @@ struct Symbols {
   using WindowChromeIDFunction = shaar_error_code (*)(
       shaar_engine *, shaar_profile *, shaar_window *, int32_t *, shaar_error *);
   decltype(&shaar_abi_minor) abi_minor = nullptr;
+  decltype(&shaar_abi_major) abi_major = nullptr;
   decltype(&shaar_engine_create) create = nullptr;
   decltype(&shaar_engine_run) run = nullptr;
   decltype(&shaar_engine_request_quit) request_quit = nullptr;
@@ -180,6 +184,7 @@ struct Symbols {
 #define SHAAR_LOAD(field, symbol) \
   field = reinterpret_cast<decltype(field)>(dlsym(library, "shaar_" #symbol))
     SHAAR_LOAD(abi_minor, abi_minor);
+    SHAAR_LOAD(abi_major, abi_major);
     SHAAR_LOAD(create, engine_create);
     SHAAR_LOAD(run, engine_run);
     SHAAR_LOAD(request_quit, engine_request_quit);
@@ -202,7 +207,7 @@ struct Symbols {
     SHAAR_LOAD(tab_view_focus, tab_view_focus);
     SHAAR_LOAD(submit, submit);
 #undef SHAAR_LOAD
-    return abi_minor && create && run && request_quit && release && profile_open &&
+    return library && abi_major && abi_minor && create && run && request_quit && release && profile_open &&
            window_open && window_close && window_host_view && window_host_resize &&
            window_native_window && tab_open && tab_close && tab_favicon_png && tab_host_view &&
            tab_view_attach && tab_view_detach && tab_view_focus && submit;
@@ -314,10 +319,10 @@ struct Symbols {
 
 #include "ChromiumShaarFeatureTransport.inc"
 
-static const shaar_operation kShaarOpTabDiscard = (shaar_operation)208;
-static const shaar_operation kShaarOpTabFreeze = (shaar_operation)209;
-static const shaar_operation kShaarOpTabWake = (shaar_operation)210;
-static const shaar_operation kShaarOpTabLifecycleGet = (shaar_operation)211;
+static const shaar_operation kShaarOpTabDiscard = SHAAR_OP_TAB_DISCARD;
+static const shaar_operation kShaarOpTabFreeze = SHAAR_OP_TAB_FREEZE;
+static const shaar_operation kShaarOpTabWake = SHAAR_OP_TAB_WAKE;
+static const shaar_operation kShaarOpTabLifecycleGet = SHAAR_OP_TAB_LIFECYCLE_GET;
 
 static void ShaarFinishOnMain(void (^completion)(BOOL), BOOL accepted) {
   if (!completion) return;
@@ -523,7 +528,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   _nextRequestID = 1;
   NSURL *binary = [url URLByAppendingPathComponent:@"Versions/Current/Chromium Framework"];
   _shaarLibrary = dlopen(binary.fileSystemRepresentation, RTLD_NOW | RTLD_GLOBAL);
-  if (!_shaarLibrary || !_symbols.Load(_shaarLibrary)) {
+  if (!_shaarLibrary || !_symbols.Load(_shaarLibrary) || _symbols.abi_major() != 1) {
     if (error) {
       NSString *format = ARCBridgeLocalizedString(@"Cannot load Chromium: %@");
       NSString *message = [NSString stringWithFormat:format, binary.path];
@@ -538,15 +543,11 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   // Desktop capture requests arrive with patch 0071. Minor 14 is that bump.
   _shaarDesktopCaptureAvailable = _symbols.abi_minor() >= 14;
   _shaarDeviceChooserAvailable = _symbols.abi_minor() >= kShaarDeviceChooserABIMinor;
-  _symbols.tab_find = reinterpret_cast<decltype(_symbols.tab_find)>(
-      dlsym(_shaarLibrary, "shaar_tab_find"));
-  _shaarShareReply = reinterpret_cast<ShaarShareReplyFunction>(
-      dlsym(_shaarLibrary, "shaar_share_reply"));
+  _symbols.tab_find = _shaarLibrary ? reinterpret_cast<decltype(_symbols.tab_find)>(dlsym(_shaarLibrary, "shaar_tab_find")) : nullptr;
+  _shaarShareReply = _shaarLibrary ? reinterpret_cast<ShaarShareReplyFunction>(dlsym(_shaarLibrary, "shaar_share_reply")) : nullptr;
   _shaarWebShareAvailable = _symbols.abi_minor() >= 15 && _shaarShareReply != nullptr;
-  _shaarExternalAppReply = reinterpret_cast<ShaarExternalAppReplyFunction>(
-      dlsym(_shaarLibrary, "shaar_external_app_reply"));
-  _shaarPrintReply = reinterpret_cast<ShaarPrintReplyFunction>(
-      dlsym(_shaarLibrary, "shaar_print_reply"));
+  _shaarExternalAppReply = _shaarLibrary ? reinterpret_cast<ShaarExternalAppReplyFunction>(dlsym(_shaarLibrary, "shaar_external_app_reply")) : nullptr;
+  _shaarPrintReply = _shaarLibrary ? reinterpret_cast<ShaarPrintReplyFunction>(dlsym(_shaarLibrary, "shaar_print_reply")) : nullptr;
   _shaarPrintAvailable = _symbols.abi_minor() >= 16 && _shaarPrintReply != nullptr;
   _shaarJavaScriptDialogsAvailable = _symbols.abi_minor() >= 17;
   _shaarSavePromptsAvailable = _symbols.abi_minor() >= kShaarSavePromptABIMinor;
@@ -617,12 +618,20 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   [_shaarFindTokens removeAllObjects];
   [_shaarFindRequests removeAllObjects];
   [_shaarMediaRequests removeAllObjects];
+  [_shaarCaptureRequests removeAllObjects];
+  [_shaarHTTPAuthRequests removeAllObjects];
+  [_shaarPrintRequests removeAllObjects];
   [_shaarDeviceChooserRequests removeAllObjects];
   [_shaarShareRequests removeAllObjects];
   [_shaarExternalAppRequests removeAllObjects];
   [_shaarInstallRequests removeAllObjects];
   [_shaarJavaScriptDialogRequests removeAllObjects];
   [_shaarSavePrompts removeAllObjects];
+  for (void (^waiter)(NSError *) in _shaarProfileDeleteWaiters.allValues)
+    waiter(ShaarError(@"Shaar engine is shutting down."));
+  [_shaarProfileDeleteWaiters removeAllObjects];
+  ARCShaarRepliesInternal::ShaarReplies().Drain();
+  ARCClearPrivateShaarState(self);
   _symbols.release(_shaarEngine);
   _shaarEngine = nullptr;
   return result == SHAAR_OK ? 0 : 1;
@@ -1080,8 +1089,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
 - (BOOL)applyLiveHttpsOnly:(BOOL)enabled profileID:(NSString *)profileID {
   NSValue *value = [self loadedProfileValueForID:profileID];
   if (!_shaarEngine || !_shaarLibrary || !value) return NO;
-  auto setter = reinterpret_cast<shaar_error_code (*)(shaar_profile *, int, shaar_error *)>(
-      dlsym(_shaarLibrary, "shaar_profile_set_https_only"));
+  auto setter = _shaarLibrary ? reinterpret_cast<shaar_error_code (*)(shaar_profile *, int, shaar_error *)>(dlsym(_shaarLibrary, "shaar_profile_set_https_only")) : nullptr;
   shaar_profile *profile = static_cast<shaar_profile *>(value.pointerValue);
   if (!setter || !profile) return NO;
   shaar_error error = EmptyError();
@@ -1116,10 +1124,13 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
 }
 
 - (void)loadProfileID:(NSString *)profileID completion:(void (^)(NSError *))completion {
-  if ([self isPrivateIdentity:profileID]) {
+  NSString *canonicalID = ARCCanonicalProfileID(profileID);
+  NSString *validatedID = ARCValidatedProfileID(profileID);
+  if (!canonicalID || !validatedID || [self isPrivateIdentity:validatedID]) {
     completion(ShaarError(@"Invalid profile identity or engine not ready."));
     return;
   }
+  profileID = validatedID;
   if (_shaarProfiles[profileID]) {
     NSMutableArray *waiters = _shaarProfileWaiters[profileID];
     if (waiters) [waiters addObject:[completion copy]];
@@ -1128,7 +1139,6 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   }
   [self seedHttpsOnlyForProfileID:profileID];
   _shaarProfileWaiters[profileID] = [NSMutableArray arrayWithObject:[completion copy]];
-  NSString *canonicalID = profileID.lowercaseString;
   NSString *directory = [@"Profile " stringByAppendingString:canonicalID];
   NSArray<NSString *> *entries = nil;
   if (_shaarUserDataDirectory) {
@@ -1154,18 +1164,19 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
       }];
     }];
   };
-  void *context = (__bridge_retained void *)reply;
+  uintptr_t token = ARCShaarRepliesInternal::ShaarReplies().Insert(^(const shaar_result *result) {
+    reply(result && result->size >= sizeof(*result) &&
+          result->error.size >= sizeof(result->error) && result->error.code == SHAAR_OK
+        ? nil : ShaarError(@"Shaar could not load the profile."));
+  });
+  void *context = reinterpret_cast<void *>(token);
   shaar_profile *profile = nullptr;
   shaar_error error = EmptyError();
   shaar_error_code status = _symbols.profile_open(
       _shaarEngine, Bytes(canonicalID), Bytes(directory), 1, _nextRequestID++,
-      [](void *context, const shaar_result *result) {
-        void (^finish)(NSError *) = (__bridge_transfer id)context;
-        finish(result && result->error.code == SHAAR_OK ? nil :
-               ShaarError(@"Shaar could not load the profile."));
-      }, context, &profile, &error);
+      ARCShaarRepliesInternal::ShaarReplyCallback, context, &profile, &error);
   if (status != SHAAR_OK) {
-    CFBridgingRelease(context);
+    ARCShaarRepliesInternal::ShaarReplies().Take(token);
     [self finishProfileLoadID:profileID error:ShaarError(@"Shaar could not open the profile.")];
     return;
   }
@@ -1197,6 +1208,17 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
 }
 
 - (shaar_engine *)privateEngineHandle { return _shaarEngine; }
+- (shaar_engine *)shaarEngineHandle { return _shaarEngine; }
+- (uint64_t)nextRequestID { return _nextRequestID++; }
+- (shaar_profile *)shaarProfileHandleForID:(NSString *)profileID {
+  return (shaar_profile *)[self loadedProfileValueForID:profileID].pointerValue;
+}
+- (shaar_window *)shaarWindowHandleForID:(NSString *)windowID {
+  return (shaar_window *)_shaarWindows[windowID].pointerValue;
+}
+- (shaar_tab *)shaarTabHandleForID:(NSString *)tabID {
+  return (shaar_tab *)_shaarTabs[tabID].pointerValue;
+}
 - (uint64_t)nextPrivateDevToolsRequestID { return _nextRequestID++; }
 - (shaar_profile *)privateProfileHandleForID:(NSString *)profileID {
   return _shaarEngine ? (shaar_profile *)_shaarProfiles[profileID].pointerValue : nullptr;
@@ -1282,6 +1304,16 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   }
   for (NSString *tabID in [_shaarTabWindows.allKeys copy]) {
     if (![_shaarTabWindows[tabID] isEqualToString:windowID]) continue;
+    for (NSString *requestID in [_shaarMediaRequests allKeysForObject:tabID]) [self resolveWebsiteMediaRequestID:requestID accepted:NO];
+    for (NSString *requestID in [_shaarCaptureRequests allKeysForObject:tabID]) [self resolveDesktopCaptureRequestID:requestID sourceID:nil];
+    for (NSString *requestID in [_shaarDeviceChooserRequests allKeysForObject:tabID]) [self resolveDeviceChooserRequestID:requestID optionID:nil];
+    [self cancelExtensionInstallRequestsForTabID:tabID];
+    for (NSString *requestID in [_shaarPrintRequests allKeysForObject:tabID]) [self resolvePrintRequestID:requestID accepted:NO];
+    for (NSString *requestID in [_shaarHTTPAuthRequests allKeysForObject:tabID]) [self resolveHTTPAuthRequestID:requestID tabID:tabID username:nil password:nil];
+    for (NSString *requestID in [_shaarJavaScriptDialogRequests allKeysForObject:tabID]) [self resolveJavaScriptDialogRequestID:requestID accepted:NO input:nil];
+    for (NSString *requestID in [_shaarSavePrompts allKeysForObject:tabID]) [self resolveSavePromptRequestID:requestID decision:@"dismiss"];
+    NSString *findID = _shaarFindRequests[tabID];
+    if (findID) { [_shaarFindTokens removeObjectForKey:findID]; [_shaarFindRequests removeObjectForKey:tabID]; }
     [_shaarClearedActiveTabs removeObject:tabID];
     [_shaarTabs removeObjectForKey:tabID];
     [_shaarTabWindows removeObjectForKey:tabID];
@@ -1494,10 +1526,11 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   [self activateProfileID:profileID windowID:_shaarPrimaryWindowID];
 }
 - (void)activateProfileID:(NSString *)profileID windowID:(NSString *)windowID {
+  NSString *canonicalID = ARCCanonicalProfileID(profileID);
+  if (!canonicalID) return;
   [self submitWindowID:windowID profileID:profileID
              operation:SHAAR_OP_WINDOW_SET_ACTIVE_PROFILE
-               payload:@{@"schemaVersion": @1,
-                         @"profileID": profileID.lowercaseString}];
+               payload:@{@"schemaVersion": @1, @"profileID": canonicalID}];
 }
 
 - (BOOL)placeTabIDs:(NSArray<NSString *> *)tabIDs pinnedIDs:(NSArray<NSString *> *)pinnedIDs
@@ -1614,42 +1647,33 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   shaar_profile *profile = (shaar_profile *)_shaarProfiles[_shaarTabProfiles[tabID]].pointerValue;
   NSData *json = [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
   if (!window || !tab || !profile || !json || !_shaarEngine) {
-    completion(nil, ShaarError(@"Shaar tab operation is unavailable."));
+    if (completion) completion(nil, ShaarError(@"Shaar tab operation is unavailable."));
     return;
   }
+  if (!completion) return;
   shaar_scope scope = {};
   scope.size = sizeof(scope);
   scope.profile = profile;
-  void (^reply)(NSDictionary *, NSError *) = [completion copy];
-  void *context = (__bridge_retained void *)reply;
+  uintptr_t token = ARCShaarRepliesInternal::ShaarReplies().Insert(^(const shaar_result *result) {
+    if (!result || result->size < sizeof(*result) || result->error.size < sizeof(result->error) || result->error.code != SHAAR_OK) {
+      NSError *failure = !result || result->size < sizeof(*result) || result->error.size < sizeof(result->error)
+          ? ShaarError(@"Shaar tab operation failed.")
+          : ShaarStatusError(String(result->error.message).length ? String(result->error.message) : @"Shaar tab operation failed.", result->error.code);
+      completion(nil, failure); return;
+    }
+    NSData *bytes = [NSData dataWithBytes:result->payload_json.data ?: "" length:result->payload_json.size];
+    NSDictionary *value = bytes.length ? [NSJSONSerialization JSONObjectWithData:bytes options:0 error:nil] : @{};
+    completion([value isKindOfClass:NSDictionary.class] ? value : nil,
+               [value isKindOfClass:NSDictionary.class] ? nil : ShaarError(@"Shaar returned an invalid tab response."));
+  });
+  void *context = reinterpret_cast<void *>(token);
   shaar_error error = EmptyError();
   shaar_error_code status = _symbols.submit(
       _shaarEngine, scope, window, tab, operation,
       {(const char *)json.bytes, json.length}, _nextRequestID++,
-      [](void *context, const shaar_result *result) {
-        void (^finish)(NSDictionary *, NSError *) = (__bridge_transfer id)context;
-        if (!result || result->error.code != SHAAR_OK) {
-          if (!result) {
-            finish(nil, ShaarError(@"Shaar tab operation failed."));
-            return;
-          }
-          NSString *message = String(result->error.message);
-          if (message.length == 0) message = @"Shaar tab operation failed.";
-          finish(nil, ShaarStatusError(message, result->error.code));
-          return;
-        }
-        NSData *bytes = [NSData dataWithBytes:result->payload_json.data ?: ""
-                                      length:result->payload_json.size];
-        NSDictionary *value = bytes.length
-            ? [NSJSONSerialization JSONObjectWithData:bytes options:0 error:nil] : @{};
-        if (![value isKindOfClass:NSDictionary.class]) {
-          finish(nil, ShaarError(@"Shaar returned an invalid tab response."));
-          return;
-        }
-        finish(value, nil);
-      }, context, &error);
+      ARCShaarRepliesInternal::ShaarReplyCallback, context, &error);
   if (status != SHAAR_OK) {
-    CFBridgingRelease(context);
+    ARCShaarRepliesInternal::ShaarReplies().Take(token);
     completion(nil, ShaarError(@"Shaar rejected the tab operation."));
   }
 }
@@ -1660,36 +1684,30 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   shaar_profile *profile = (shaar_profile *)_shaarProfiles[profileID].pointerValue;
   NSData *json = [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
   if (!profile || !json || !_shaarEngine) {
-    completion(nil, ShaarError(@"Shaar profile operation is unavailable."));
+    if (completion) completion(nil, ShaarError(@"Shaar profile operation is unavailable."));
     return;
   }
+  if (!completion) return;
   shaar_scope scope = {};
   scope.size = sizeof(scope);
   scope.profile = profile;
-  void (^reply)(NSDictionary *, NSError *) = [completion copy];
-  void *context = (__bridge_retained void *)reply;
+  uintptr_t token = ARCShaarRepliesInternal::ShaarReplies().Insert(^(const shaar_result *result) {
+    if (!result || result->size < sizeof(*result) || result->error.size < sizeof(result->error) || result->error.code != SHAAR_OK) {
+      completion(nil, ShaarError(@"Shaar profile operation failed.")); return;
+    }
+    NSData *bytes = [NSData dataWithBytes:result->payload_json.data ?: "" length:result->payload_json.size];
+    NSDictionary *value = bytes.length ? [NSJSONSerialization JSONObjectWithData:bytes options:0 error:nil] : @{};
+    completion([value isKindOfClass:NSDictionary.class] ? value : nil,
+               [value isKindOfClass:NSDictionary.class] ? nil : ShaarError(@"Shaar returned an invalid profile response."));
+  });
+  void *context = reinterpret_cast<void *>(token);
   shaar_error error = EmptyError();
   shaar_error_code status = _symbols.submit(
       _shaarEngine, scope, nullptr, nullptr, operation,
       {(const char *)json.bytes, json.length}, _nextRequestID++,
-      [](void *context, const shaar_result *result) {
-        void (^finish)(NSDictionary *, NSError *) = (__bridge_transfer id)context;
-        if (!result || result->error.code != SHAAR_OK) {
-          finish(nil, ShaarError(@"Shaar profile operation failed."));
-          return;
-        }
-        NSData *bytes = [NSData dataWithBytes:result->payload_json.data ?: ""
-                                      length:result->payload_json.size];
-        NSDictionary *value = bytes.length
-            ? [NSJSONSerialization JSONObjectWithData:bytes options:0 error:nil] : @{};
-        if (![value isKindOfClass:NSDictionary.class]) {
-          finish(nil, ShaarError(@"Shaar returned an invalid profile response."));
-          return;
-        }
-        finish(value, nil);
-      }, context, &error);
+      ARCShaarRepliesInternal::ShaarReplyCallback, context, &error);
   if (status != SHAAR_OK) {
-    CFBridgingRelease(context);
+    ARCShaarRepliesInternal::ShaarReplies().Take(token);
     completion(nil, ShaarError(@"Shaar rejected the profile operation."));
   }
 }
@@ -2023,22 +2041,24 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     if (syncCode) *syncCode = SHAAR_INVALID_ARGUMENT;
     return NO;
   }
+  if (!completion) return YES;
   shaar_scope scope = {};
   scope.size = sizeof(scope);
   scope.profile = profile;
-  void *context = (__bridge_retained void *)[completion copy];
+  uintptr_t token = ARCShaarRepliesInternal::ShaarReplies().Insert(^(const shaar_result *result) {
+    BOOL valid = result && result->size >= sizeof(*result) && result->error.size >= sizeof(result->error);
+    completion(valid ? String(result->payload_json) : nil,
+               valid ? result->error.code : SHAAR_CHROMIUM_ERROR);
+  });
+  void *context = reinterpret_cast<void *>(token);
   shaar_error error = EmptyError();
   shaar_error_code status = _symbols.submit(
       _shaarEngine, scope, window, tab, operation,
       {(const char *)json.bytes, json.length}, _nextRequestID++,
-      [](void *context, const shaar_result *result) {
-        void (^reply)(NSString *, shaar_error_code) = (__bridge_transfer id)context;
-        NSString *json = result ? String(result->payload_json) : nil;
-        reply(json, result ? result->error.code : SHAAR_CHROMIUM_ERROR);
-      }, context, &error);
+      ARCShaarRepliesInternal::ShaarReplyCallback, context, &error);
   if (status != SHAAR_OK) {
     if (syncCode) *syncCode = error.code == SHAAR_OK ? SHAAR_CHROMIUM_ERROR : error.code;
-    CFBridgingRelease(context);
+    ARCShaarRepliesInternal::ShaarReplies().Take(token);
     return NO;
   }
   return YES;
@@ -2075,8 +2095,8 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
                                  windowID:(NSString *)windowID {
   shaar_window *window = (shaar_window *)_shaarWindows[windowID].pointerValue;
   if (!_shaarEngine || !window || !popupID.length) return nil;
-  auto popupView = reinterpret_cast<decltype(&shaar_extension_popup_view)>(
-      dlsym(_shaarLibrary, "shaar_extension_popup_view"));
+  auto popupView = _shaarLibrary ? reinterpret_cast<decltype(&shaar_extension_popup_view)>(
+      dlsym(_shaarLibrary, "shaar_extension_popup_view")) : nullptr;
   return popupView ? (__bridge NSView *)popupView(_shaarEngine, window, Bytes(popupID)) : nil;
 }
 
@@ -2452,6 +2472,12 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
 - (void)dealloc {
   for (id observer in _hostResizeObservers.allValues)
     [NSNotificationCenter.defaultCenter removeObserver:observer];
+  for (id observer in _hostCloseObservers.allValues)
+    [NSNotificationCenter.defaultCenter removeObserver:observer];
+  for (void (^waiter)(NSError *) in _shaarProfileDeleteWaiters.allValues)
+    waiter(ShaarError(@"Shaar engine is shutting down."));
+  ARCShaarRepliesInternal::ShaarReplies().Drain();
+  ARCClearPrivateShaarState(self);
   if (_shaarLibrary) dlclose(_shaarLibrary);
 }
 

@@ -7,12 +7,22 @@
 
 #include <stdint.h>
 
+#include <deque>
 #include <string>
 #include <string_view>
 
 #include "chrome/browser/shaar/public/shaar_engine.h"
 
 struct shaar_engine {
+  struct QueuedEvent {
+    shaar_event_kind kind = SHAAR_EVENT_ENGINE;
+    std::string profile_id;
+    std::string session_id;
+    std::string window_id;
+    std::string tab_id;
+    std::string payload_json;
+  };
+
   shaar_event_fn on_event = nullptr;
   void* event_context = nullptr;
   shaar_window_request_fn on_window_request = nullptr;
@@ -23,6 +33,7 @@ struct shaar_engine {
   bool emitting = false;
   bool release_requested = false;
   bool run_active = false;
+  std::deque<QueuedEvent> pending_events;
 };
 
 namespace shaar {

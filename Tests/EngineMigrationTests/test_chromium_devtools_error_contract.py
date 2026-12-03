@@ -12,8 +12,8 @@ ROOT = Path(__file__).resolve().parents[2]
 class ChromiumDevToolsErrorContractTests(unittest.TestCase):
     def test_reply_validates_result_and_error_sizes_before_decoding(self):
         source = (ROOT / "Sources/ChromiumBridge/ChromiumDevTools.mm").read_text()
-        start = source.index("[](void *context, const shaar_result *result) {")
-        end = source.index("}, context, &error);", start)
+        start = source.index("ARCShaarRepliesInternal::ShaarReplies().Insert(^(const shaar_result *result) {")
+        end = source.index("});", start)
         callback = source[start:end]
 
         result_size_check = "result->size < sizeof(*result)"

@@ -32,11 +32,27 @@ enum BrowserImportSQLite {
     consume: (Int, [[String: Value]]) throws -> Void
   ) throws {
     guard !queries.isEmpty else { return }
+    let sourceDescriptor = open(source.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+    guard sourceDescriptor >= 0 else {
+      throw BrowserImport.ImportError.databaseUnavailable("invalid source file")
+    }
+    defer { _ = close(sourceDescriptor) }
     var sourceInfo = stat()
-    guard lstat(source.path, &sourceInfo) == 0,
+    guard fstat(sourceDescriptor, &sourceInfo) == 0,
       (sourceInfo.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG),
       sourceInfo.st_size >= 0, sourceInfo.st_size <= maximumSourceSize
     else { throw BrowserImport.ImportError.databaseUnavailable("invalid source file") }
+    for suffix in ["-wal", "-shm"] {
+      var sidecar = stat()
+      let sidecarPath = source.path + suffix
+      if lstat(sidecarPath, &sidecar) == 0 {
+        guard (sidecar.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG), sidecar.st_size >= 0,
+          sidecar.st_size <= maximumSourceSize
+        else { throw BrowserImport.ImportError.databaseUnavailable("invalid source sidecar") }
+      } else if errno != ENOENT {
+        throw BrowserImport.ImportError.databaseUnavailable("invalid source sidecar")
+      }
+    }
     let sourceParent = source.deletingLastPathComponent().path.withCString {
       shaar_realpath_or_original($0)
     }
@@ -45,7 +61,15 @@ enum BrowserImportSQLite {
     let sourcePath = URL(fileURLWithPath: parentPath, isDirectory: true)
       .appending(path: source.lastPathComponent).path
     free(sourceParent)
-    let temporary = snapshotDirectory.appending(path: "shaar-import-\(UUID().uuidString).sqlite")
+    let resolvedSnapshotDirectory = snapshotDirectory.path.withCString { realpath($0, nil) }
+    guard let resolvedSnapshotDirectory else {
+      throw BrowserImport.ImportError.databaseUnavailable("create snapshot")
+    }
+    let temporary = URL(
+      fileURLWithPath: String(cString: resolvedSnapshotDirectory), isDirectory: true
+    )
+    .appending(path: "shaar-import-\(UUID().uuidString).sqlite")
+    free(resolvedSnapshotDirectory)
     defer {
       try? FileManager.default.removeItem(at: temporary)
       try? FileManager.default.removeItem(at: URL(filePath: temporary.path + "-wal"))
@@ -66,9 +90,11 @@ enum BrowserImportSQLite {
     var copy: OpaquePointer?
     guard
       sqlite3_open_v2(
-        temporary.path, &copy, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX,
+        temporary.path, &copy,
+        SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX | SQLITE_OPEN_NOFOLLOW,
         nil) == SQLITE_OK, let destinationDatabase = copy
     else { throw BrowserImport.ImportError.databaseUnavailable("create snapshot") }
+    try verifySnapshotFile(temporary)
     defer {
       if let copy { sqlite3_close(copy) }
     }
@@ -87,11 +113,14 @@ enum BrowserImportSQLite {
 
     var snapshot: OpaquePointer?
     guard
-      sqlite3_open_v2(temporary.path, &snapshot, SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX, nil)
+      sqlite3_open_v2(
+        temporary.path, &snapshot,
+        SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX | SQLITE_OPEN_NOFOLLOW, nil)
         == SQLITE_OK,
       let snapshot
     else { throw BrowserImport.ImportError.databaseUnavailable("open copied snapshot") }
     defer { sqlite3_close(snapshot) }
+    try verifySnapshotFile(temporary)
     try configure(snapshot)
 
     for (queryIndex, query) in queries.enumerated() {
@@ -139,6 +168,18 @@ enum BrowserImportSQLite {
       }
       try consume(queryIndex, result)
     }
+  }
+
+  private static func verifySnapshotFile(_ url: URL) throws {
+    let descriptor = open(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+    guard descriptor >= 0 else {
+      throw BrowserImport.ImportError.databaseUnavailable("invalid snapshot file")
+    }
+    defer { _ = close(descriptor) }
+    var info = stat()
+    guard fstat(descriptor, &info) == 0, (info.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG),
+      info.st_uid == geteuid()
+    else { throw BrowserImport.ImportError.databaseUnavailable("invalid snapshot file") }
   }
 
   static func configure(

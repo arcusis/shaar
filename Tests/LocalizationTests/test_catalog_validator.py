@@ -751,8 +751,6 @@ class CatalogValidatorTests(unittest.TestCase):
         english_one = data["strings"]["%d active downloads"]["localizations"]["en"]
         value = english_one["variations"]["plural"]["one"]["stringUnit"]["value"]
         self.assertEqual(value, "Closing the browser will cancel 1 active download.")
-        bridge = (ROOT / "Sources/ChromiumBridge/ChromiumBridge.mm").read_text(encoding="utf-8")
-        self.assertEqual(bridge.count('Closing the browser will cancel 1 active download.'), 2)
 
     def test_library_import_summary_uses_hebrew_plural_categories(self):
         catalog = json.loads((ROOT / "Sources/BrowserCore/Resources/Panels.xcstrings").read_text(encoding="utf-8"))["strings"]

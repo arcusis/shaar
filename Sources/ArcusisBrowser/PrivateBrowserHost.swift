@@ -33,6 +33,7 @@ final class PrivateBrowserHost {
   private var windowsByContext: [String: Set<String>] = [:]
   private var pendingWindowRequests: [String: [(String, String)]] = [:]
   private var contextsAwaitingRelease: Set<String> = []
+  private var contextReleaseAttempts: [String: Int] = [:]
   private var contextReleaseRetryTask: Task<Void, Never>?
   private var isDetached = false
 
@@ -63,6 +64,26 @@ final class PrivateBrowserHost {
   var hasActiveWindow: Bool { activeOwner != nil }
   var ownedWindows: [Owner] { Array(owners.values) }
   var windowCount: Int { owners.count }
+
+  func closeWindows(sourceProfileID: String) async throws {
+    let matchingOwners = owners.values.filter { $0.sourceProfileID == sourceProfileID }
+    for owner in matchingOwners {
+      try await withCheckedThrowingContinuation { continuation in
+        runtime.closePrivateWindowID(owner.windowID, contextID: owner.contextID) { success in
+          if success {
+            continuation.resume()
+          } else {
+            continuation.resume(
+              throwing: CocoaError(
+                .fileWriteUnknown,
+                userInfo: [
+                  NSLocalizedDescriptionKey: "A private window could not be closed."
+                ]))
+          }
+        }
+      }
+    }
+  }
 
   func installCallbacks() {
     runtime.onPrivateNavigationFailed = { [weak self] context, window, tab, message in
@@ -215,7 +236,9 @@ final class PrivateBrowserHost {
     runtime.createPrivateContextID(contextID, sourceProfileID: source) {
       [weak self, runtime] success, error in
       guard let self else {
-        if success { Self.retryContextRelease(contextID, runtime: runtime) }
+        if success {
+          Self.retryContextRelease(contextID, runtime: runtime, attemptsRemaining: 15)
+        }
         return
       }
       if self.isDetached {
@@ -501,7 +524,9 @@ final class PrivateBrowserHost {
     windowsByContext[context]?.remove(window)
     if windowsByContext[context]?.isEmpty == true {
       windowsByContext.removeValue(forKey: context)
-      contextsBySource.removeValue(forKey: owner.sourceProfileID)
+      if contextsBySource[owner.sourceProfileID] == context {
+        contextsBySource.removeValue(forKey: owner.sourceProfileID)
+      }
       releaseContext(context)
     }
   }
@@ -510,25 +535,30 @@ final class PrivateBrowserHost {
     for context in Array(contextsAwaitingRelease) { releaseContext(context) }
   }
 
-  private static func retryContextRelease(_ context: String, runtime: ARCChromiumRuntime) {
-    guard !runtime.isQuitting else { return }
+  private static func retryContextRelease(
+    _ context: String, runtime: ARCChromiumRuntime, attemptsRemaining: Int
+  ) {
+    guard !runtime.isQuitting, attemptsRemaining > 0 else { return }
     guard !runtime.releasePrivateContextID(context) else { return }
     Task { @MainActor in
       do { try await Task.sleep(for: .seconds(1)) } catch { return }
-      retryContextRelease(context, runtime: runtime)
+      retryContextRelease(context, runtime: runtime, attemptsRemaining: attemptsRemaining - 1)
     }
   }
 
   private func releaseContext(_ context: String) {
     if runtime.releasePrivateContextID(context) {
       contextsAwaitingRelease.remove(context)
+      contextReleaseAttempts[context] = nil
       if contextsAwaitingRelease.isEmpty {
         contextReleaseRetryTask?.cancel()
         contextReleaseRetryTask = nil
       }
     } else {
       contextsAwaitingRelease.insert(context)
-      scheduleContextReleaseRetry()
+      let attempts = contextReleaseAttempts[context, default: 0] + 1
+      contextReleaseAttempts[context] = attempts
+      if attempts <= 15 { scheduleContextReleaseRetry() }
     }
   }
 

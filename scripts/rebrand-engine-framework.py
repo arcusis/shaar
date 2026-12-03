@@ -16,13 +16,13 @@ SHAAR_ICON = Path(__file__).resolve().parents[1] / "Resources/Branding/Shaar.icn
 COCOA_NOTICES = Path(__file__).resolve().parents[1] / "ThirdParty/ChromiumEngine/notices"
 HELPER_IDS = {
     "Chromium Helper.app": "com.arcusis.shaar.helper",
-    "Chromium Helper (GPU).app": "com.arcusis.shaar.helper",
+    "Chromium Helper (GPU).app": "com.arcusis.shaar.helper.gpu",
     "Chromium Helper (Renderer).app": "com.arcusis.shaar.helper.renderer",
-    "Chromium Helper (Alerts).app": "com.arcusis.shaar.framework.AlertNotificationService",
-    "Chromium Helper (Aperitif).app": "com.arcusis.shaar.helper",
-    "Chromium Helper (Aperitif GPU).app": "com.arcusis.shaar.helper",
-    "Chromium Helper (Aperitif Renderer).app": "com.arcusis.shaar.helper.renderer",
-    "Chromium Helper (Aperitif Alerts).app": "com.arcusis.shaar.framework.AlertNotificationService",
+    "Chromium Helper (Alerts).app": "com.arcusis.shaar.helper.alerts",
+    "Chromium Helper (Aperitif).app": "com.arcusis.shaar.helper.aperitif",
+    "Chromium Helper (Aperitif GPU).app": "com.arcusis.shaar.helper.aperitif.gpu",
+    "Chromium Helper (Aperitif Renderer).app": "com.arcusis.shaar.helper.aperitif.renderer",
+    "Chromium Helper (Aperitif Alerts).app": "com.arcusis.shaar.helper.aperitif.alerts",
 }
 
 

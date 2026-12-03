@@ -17,7 +17,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 usage() {
-  echo 'Usage: release.sh --notes <notes.html> [--notarize] [--upload] [--allow-unsigned-update] [--with-widevine-cdm]' >&2
+  echo 'Usage: release.sh --notes <notes.html> [--notarize] [--upload] [--allow-unsigned-update] [--allow-no-passkeys] [--with-widevine-cdm]' >&2
   exit 2
 }
 notes=''
@@ -25,6 +25,7 @@ notarize=false
 upload=false
 allow_unsigned=false
 widevine=false
+allow_no_passkeys=false
 while (($#)); do
   case "$1" in
     --notes)
@@ -50,6 +51,11 @@ while (($#)); do
     --allow-unsigned-update)
       if $allow_unsigned; then usage; fi
       allow_unsigned=true
+      shift
+      ;;
+    --allow-no-passkeys)
+      if $allow_no_passkeys; then usage; fi
+      allow_no_passkeys=true
       shift
       ;;
     *) usage ;;
@@ -102,11 +108,15 @@ if [[ "$identities" != *"\"$sign_identity\""* ]]; then
   echo "error: signing identity not found in the keychain: $sign_identity" >&2
   exit 1
 fi
-# A Developer ID profile is optional. When one is present it must authorize iCloud
-# Keychain passkeys before the long build starts. A missing profile keeps the
-# current camera, microphone and location signature.
+# A Developer ID profile must authorize iCloud Keychain passkeys before the long
+# build starts. Building without one requires the explicit --allow-no-passkeys opt-out.
 provision_profile="${SHAAR_PROVISIONING_PROFILE:-Resources/Signing/Shaar.provisionprofile}"
-if [[ -f "$provision_profile" ]]; then
+if [[ ! -f "$provision_profile" ]]; then
+  if ! $allow_no_passkeys; then
+    echo "error: provisioning profile is missing: $provision_profile (pass --allow-no-passkeys to build without passkeys)." >&2
+    exit 1
+  fi
+else
   echo '==> Checking the Developer ID provisioning profile for iCloud Keychain passkeys'
   "$python" scripts/passkey_signing.py check --profile "$provision_profile"
 fi

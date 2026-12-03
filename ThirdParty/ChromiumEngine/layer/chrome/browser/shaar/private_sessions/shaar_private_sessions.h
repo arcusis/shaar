@@ -70,6 +70,7 @@ class PrivateSessionRegistry : public ProfileObserver {
                std::string_view *profile_id,
                std::string_view *session_id) const;
   void OnProfileWillBeDestroyed(Profile* profile) override;
+  void Shutdown();
 
  private:
   void MaybeRetire(Session* session);
@@ -85,6 +86,8 @@ class PrivateSessionRegistry : public ProfileObserver {
   std::unordered_set<std::string> retired_ids_;
   EventSink event_sink_;
 };
+
+void ShutdownPrivateSessions(shaar_engine* engine);
 
 }  // namespace shaar
 

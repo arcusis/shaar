@@ -8,25 +8,34 @@ import Sparkle
 
 /// Wraps Sparkle so only bundles built with an update feed check for updates.
 @MainActor
-final class AppUpdater {
-  private let controller: SPUStandardUpdaterController?
+final class AppUpdater: NSObject, SPUUpdaterDelegate {
+  private var controller: SPUStandardUpdaterController?
+  private let willRelaunch: () -> Void
 
-  init(enabled: Bool) {
-    controller =
-      enabled
-      ? SPUStandardUpdaterController(
-        startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
-      : nil
+  init(enabled: Bool, willRelaunch: @escaping () -> Void = {}) {
+    self.willRelaunch = willRelaunch
+    controller = nil
+    super.init()
+    if enabled {
+      controller = SPUStandardUpdaterController(
+        startingUpdater: true, updaterDelegate: self, userDriverDelegate: nil)
+    }
   }
 
   /// Create after the engine's application object exists; Sparkle touches `NSApp`.
-  static func forMainBundle() -> AppUpdater {
-    AppUpdater(enabled: UpdateFeed.isConfigured(in: Bundle.main.infoDictionary ?? [:]))
+  static func forMainBundle(willRelaunch: @escaping () -> Void = {}) -> AppUpdater {
+    AppUpdater(
+      enabled: UpdateFeed.isConfigured(in: Bundle.main.infoDictionary ?? [:]),
+      willRelaunch: willRelaunch)
   }
 
   var canCheckForUpdates: Bool { controller?.updater.canCheckForUpdates ?? false }
 
   func checkForUpdates() {
     controller?.checkForUpdates(nil)
+  }
+
+  func updaterWillRelaunchApplication(_ updater: SPUUpdater) {
+    willRelaunch()
   }
 }

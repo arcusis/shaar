@@ -1,25 +1,62 @@
 --- a/chrome/browser/chrome_browser_application_mac.mm
 +++ b/chrome/browser/chrome_browser_application_mac.mm
-@@ -16,6 +16,7 @@
+@@ -16,6 +16,9 @@
  #include "base/strings/sys_string_conversions.h"
  #include "base/trace_event/trace_event.h"
  #import "chrome/browser/app_controller_mac.h"
++#include <dispatch/dispatch.h>
 +#include "chrome/browser/shaar/lifecycle/shaar_lifecycle.h"
++static bool g_shaar_pending_terminate = false;
  #import "chrome/browser/mac/exception_processor.h"
  #include "chrome/browser/ui/cocoa/l10n_util.h"
  #include "chrome/common/chrome_switches.h"
-@@ -316,11 +317,24 @@
+@@ -316,11 +319,61 @@
  // NSApplication event loop, so final post- MessageLoop::Run() work is done
  // before exiting.
++- (void)flushPendingShaarTerminate {
++  if (!g_shaar_pending_terminate) {
++    return;
++  }
++  shaar_engine* engine = shaar::lifecycle::ActiveEngine();
++  if (engine && shaar::lifecycle::EngineIsShuttingDown(engine)) {
++    g_shaar_pending_terminate = false;
++    return;
++  }
++  if (engine && shaar::lifecycle::EngineIsReady(engine)) {
++    g_shaar_pending_terminate = false;
++    shaar_error error{};
++    error.size = sizeof(error);
++    shaar_engine_request_quit(engine, &error);
++    return;
++  }
++  // Engine is still starting up; re-check on the main queue until ready or
++  // shutdown begins.
++  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 50 * NSEC_PER_MSEC),
++                 dispatch_get_main_queue(), ^{
++                   [self flushPendingShaarTerminate];
++                 });
++}
++
  - (void)terminate:(id)sender {
 +  if (base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder")) {
 +    // AppController is intentionally absent in embedder mode. Route Dock,
 +    // AppleEvent, and system Quit through the same host-aware ABI as the menu.
 +    shaar_engine* engine = shaar::lifecycle::ActiveEngine();
 +    if (engine && shaar::lifecycle::EngineIsReady(engine)) {
++      g_shaar_pending_terminate = false;
 +      shaar_error error{};
 +      error.size = sizeof(error);
 +      shaar_engine_request_quit(engine, &error);
++    } else if (!engine || !shaar::lifecycle::EngineIsShuttingDown(engine)) {
++      // Record Cmd+Q / Dock quit requested before EngineIsReady instead of
++      // dropping it silently, and flush once startup completes.
++      if (!g_shaar_pending_terminate) {
++        g_shaar_pending_terminate = true;
++        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 50 * NSEC_PER_MSEC),
++                       dispatch_get_main_queue(), ^{
++                         [self flushPendingShaarTerminate];
++                       });
++      }
 +    }
 +    return;
 +  }
@@ -28,8 +65,10 @@
  }
  
  - (void)cancelTerminate:(id)sender {
-+  if (base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder"))
++  if (base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder")) {
++    g_shaar_pending_terminate = false;
 +    return;
++  }
    [AppController.sharedController stopTryingToTerminateApplication];
  }
  

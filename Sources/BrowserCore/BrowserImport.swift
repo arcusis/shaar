@@ -9,11 +9,24 @@ enum BrowserImportFileReader {
   static let maximumSize = 64 * 1024 * 1024
 
   static func read(_ url: URL, maximumSize: Int = maximumSize) throws -> Data {
+    let descriptor = open(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+    guard descriptor >= 0 else { throw BrowserImport.ImportError.unsupported }
+    defer { _ = close(descriptor) }
     var info = stat()
-    guard lstat(url.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG,
+    guard fstat(descriptor, &info) == 0, (info.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG),
       info.st_size >= 0, info.st_size <= maximumSize
     else { throw BrowserImport.ImportError.unsupported }
-    return try Data(contentsOf: url, options: .mappedIfSafe)
+    var data = Data()
+    data.reserveCapacity(min(Int(info.st_size), maximumSize))
+    var buffer = [UInt8](repeating: 0, count: 64 * 1024)
+    while true {
+      let count = Darwin.read(descriptor, &buffer, min(buffer.count, maximumSize - data.count + 1))
+      guard count >= 0 else { throw BrowserImport.ImportError.unsupported }
+      if count == 0 { break }
+      guard data.count + count <= maximumSize else { throw BrowserImport.ImportError.unsupported }
+      data.append(contentsOf: buffer[..<count])
+    }
+    return data
   }
 }
 
@@ -270,73 +283,148 @@ public enum BrowserImport {
 
   /// Firefox's exported bookmarks.html uses the standard Netscape bookmark format.
   private static func htmlBookmarks(_ html: String) -> [BrowserImportItem] {
-    let html = html.replacingOccurrences(
-      of: #"(?s)<!--.*?(?:-->|$)"#, with: "", options: .regularExpression)
-    guard
-      let expression = try? NSRegularExpression(
-        pattern:
-          #"(?is)<H3\b[^>]*>(.*?)</H3>|<A\b[^>]*\bHREF\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))[^>]*>(.*?)</A>|</?DL\b[^>]*>"#
-      )
-    else { return [] }
-    let range = NSRange(html.startIndex..., in: html)
+    let bytes = Array(html.utf8)
     var result: [BrowserImportItem] = []
     var folderStack: [String] = []
     var pendingFolder: String?
-
-    for match in expression.matches(in: html, range: range) {
-      if let headingRange = Range(match.range(at: 1), in: html) {
-        pendingFolder = importTitle(
-          htmlText(String(html[headingRange])), fallback: "Untitled folder")
+    var capture: (tag: String, start: Int, href: String?)?
+    var index = 0
+    while index < bytes.count {
+      guard bytes[index] == 60 else {
+        index += 1
         continue
       }
-      let addressRange =
-        Range(match.range(at: 2), in: html)
-        ?? Range(match.range(at: 3), in: html)
-        ?? Range(match.range(at: 4), in: html)
-      if let addressRange, let titleRange = Range(match.range(at: 5), in: html) {
-        let address = htmlText(String(html[addressRange]))
-        guard valid(address) else { continue }
-        let title = importTitle(
-          htmlText(String(html[titleRange])), fallback: "Untitled bookmark")
-        let folder = folderStack.isEmpty ? nil : folderStack.joined(separator: " / ")
-        result.append(
-          BrowserImportItem(
-            id: UUID(), kind: .bookmark, title: title, address: address, folder: folder,
-            folderComponents: folderStack))
+      if index + 3 < bytes.count, bytes[index...].starts(with: [60, 33, 45, 45]) {
+        index += 4
+        while index + 2 < bytes.count, !bytes[index...].starts(with: [45, 45, 62]) { index += 1 }
+        index = min(bytes.count, index + 3)
         continue
       }
-
-      guard let tokenRange = Range(match.range, in: html) else { continue }
-      let token = html[tokenRange].lowercased()
-      if token.hasPrefix("</dl") {
+      let tokenStart = index
+      index += 1
+      let closing = index < bytes.count && bytes[index] == 47
+      if closing { index += 1 }
+      let nameStart = index
+      while index < bytes.count && isNameByte(bytes[index]) { index += 1 }
+      guard index > nameStart else { continue }
+      let name = String(decoding: bytes[nameStart..<index], as: UTF8.self).lowercased()
+      var quote: UInt8 = 0
+      while index < bytes.count {
+        let byte = bytes[index]
+        index += 1
+        if quote != 0 {
+          if byte == quote { quote = 0 }
+          continue
+        }
+        if byte == 34 || byte == 39 { quote = byte } else if byte == 62 { break }
+      }
+      let tokenEnd = index
+      if let active = capture, closing, name == active.tag {
+        let content = String(decoding: bytes[active.start..<tokenStart], as: UTF8.self)
+        if active.tag == "h3" {
+          pendingFolder = importTitle(htmlText(content), fallback: "Untitled folder")
+        } else if let href = active.href {
+          let address = htmlText(href)
+          if valid(address) {
+            let title = importTitle(htmlText(content), fallback: "Untitled bookmark")
+            let folder = folderStack.isEmpty ? nil : folderStack.joined(separator: " / ")
+            result.append(
+              BrowserImportItem(
+                title: title, address: address, folder: folder, folderComponents: folderStack))
+          }
+        }
+        capture = nil
+      }
+      if closing && name == "dl" {
         if !folderStack.isEmpty { folderStack.removeLast() }
-      } else if token.hasPrefix("<dl"), let folder = pendingFolder {
+      } else if !closing && name == "dl", let folder = pendingFolder {
         folderStack.append(folder)
         pendingFolder = nil
+      } else if !closing && (name == "h3" || name == "a") {
+        capture = (
+          name, tokenEnd,
+          name == "a" ? htmlAttribute(bytes[tokenStart..<tokenEnd], named: "href") : nil
+        )
       }
     }
     return result
   }
 
+  private static func isNameByte(_ byte: UInt8) -> Bool {
+    (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122) || (byte >= 48 && byte <= 57)
+  }
+
+  private static func htmlAttribute(_ tag: ArraySlice<UInt8>, named target: String) -> String? {
+    let bytes = Array(tag)
+    var index = 1
+    while index < bytes.count && bytes[index] != 32 && bytes[index] != 9 && bytes[index] != 10 {
+      index += 1
+    }
+    while index < bytes.count {
+      while index < bytes.count
+        && (bytes[index] == 32 || bytes[index] == 9 || bytes[index] == 10 || bytes[index] == 13
+          || bytes[index] == 47 || bytes[index] == 62)
+      { index += 1 }
+      let start = index
+      while index < bytes.count && isNameByte(bytes[index]) { index += 1 }
+      if index == start {
+        index += 1
+        continue
+      }
+      let name = String(decoding: bytes[start..<index], as: UTF8.self).lowercased()
+      while index < bytes.count && (bytes[index] == 32 || bytes[index] == 9 || bytes[index] == 10) {
+        index += 1
+      }
+      guard index < bytes.count && bytes[index] == 61 else { continue }
+      index += 1
+      while index < bytes.count && (bytes[index] == 32 || bytes[index] == 9 || bytes[index] == 10) {
+        index += 1
+      }
+      guard index < bytes.count else { break }
+      let quote = bytes[index] == 34 || bytes[index] == 39 ? bytes[index] : 0
+      if quote != 0 { index += 1 }
+      let valueStart = index
+      while index < bytes.count
+        && (quote != 0 ? bytes[index] != quote : bytes[index] != 32 && bytes[index] != 62)
+      { index += 1 }
+      let value = String(decoding: bytes[valueStart..<index], as: UTF8.self)
+      if quote != 0 && index < bytes.count { index += 1 }
+      if name == target { return value }
+    }
+    return nil
+  }
+
   private static func htmlText(_ value: String) -> String {
-    let text = value.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
-    var result = ""
-    var index = text.startIndex
-    while index < text.endIndex {
-      if text[index] == "&", let end = text[index...].firstIndex(of: ";"),
-        text.distance(from: index, to: end) <= 12
-      {
-        let entity = String(text[text.index(after: index)..<end])
-        if let decoded = decodeHTMLEntity(entity) {
-          result.unicodeScalars.append(contentsOf: decoded.unicodeScalars)
-          index = text.index(after: end)
+    let bytes = Array(value.utf8)
+    var output: [UInt8] = []
+    var index = 0
+    var inTag = false
+    while index < bytes.count {
+      if bytes[index] == 60 {
+        inTag = true
+        index += 1
+        continue
+      }
+      if inTag {
+        if bytes[index] == 62 { inTag = false }
+        index += 1
+        continue
+      }
+      if bytes[index] == 38 {
+        var end = index + 1
+        while end < bytes.count && end - index <= 12 && bytes[end] != 59 { end += 1 }
+        if end < bytes.count && bytes[end] == 59,
+          let decoded = decodeHTMLEntity(String(decoding: bytes[(index + 1)..<end], as: UTF8.self))
+        {
+          output.append(contentsOf: decoded.utf8)
+          index = end + 1
           continue
         }
       }
-      result.append(text[index])
-      index = text.index(after: index)
+      output.append(bytes[index])
+      index += 1
     }
-    return result
+    return String(decoding: output, as: UTF8.self)
   }
 
   private static func decodeHTMLEntity(_ entity: String) -> String? {
@@ -349,11 +437,9 @@ public enum BrowserImport {
     case "nbsp": return "\u{00a0}"
     default: break
     }
-
     guard entity.first == "#" else { return nil }
     let isHex = entity.dropFirst().first == "x" || entity.dropFirst().first == "X"
-    let digits = entity.dropFirst(isHex ? 2 : 1)
-    guard let value = UInt32(digits, radix: isHex ? 16 : 10),
+    guard let value = UInt32(entity.dropFirst(isHex ? 2 : 1), radix: isHex ? 16 : 10),
       let scalar = UnicodeScalar(value)
     else { return nil }
     return String(scalar)

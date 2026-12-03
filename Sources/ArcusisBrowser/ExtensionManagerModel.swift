@@ -39,9 +39,19 @@ final class ExtensionManagerModel {
   private var statusRequestID = UUID()
   private var iconVersions: [String: String] = [:]
 
+  private static func pruneDeadModels() {
+    models = models.filter { $0.value.value != nil }
+  }
+
+  static var modelEntryCountForTesting: Int {
+    pruneDeadModels()
+    return models.count
+  }
+
   static func shared(
     runtime: ARCChromiumRuntime, preferences: BrowserPreferencesStore, profileID: UUID
   ) -> ExtensionManagerModel {
+    pruneDeadModels()
     let key = ExtensionManagerKey(runtime: ObjectIdentifier(runtime), profileID: profileID)
     if let model = models[key]?.value {
       return model
@@ -55,9 +65,8 @@ final class ExtensionManagerModel {
   }
 
   static func refreshInstalled() {
-    for entry in models.values {
-      entry.value?.refresh()
-    }
+    pruneDeadModels()
+    for model in models.values.compactMap(\.value) { model.refresh() }
   }
 
   private init(

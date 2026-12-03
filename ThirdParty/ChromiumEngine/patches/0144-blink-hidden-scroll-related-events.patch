@@ -35,7 +35,7 @@ diff --git a/third_party/blink/renderer/core/dom/document.cc b/third_party/blink
 diff --git a/third_party/blink/renderer/core/dom/scripted_animation_controller.cc b/third_party/blink/renderer/core/dom/scripted_animation_controller.cc
 --- a/third_party/blink/renderer/core/dom/scripted_animation_controller.cc
 +++ b/third_party/blink/renderer/core/dom/scripted_animation_controller.cc
-@@ -298,26 +298,29 @@
+@@ -298,26 +298,32 @@
    return To<LocalDOMWindow>(GetExecutionContext());
  }
  
@@ -49,14 +49,15 @@ diff --git a/third_party/blink/renderer/core/dom/scripted_animation_controller.c
 -  if (hidden_scroll_snap_dispatch_task_pending_)
 -    return;
 -  hidden_scroll_snap_dispatch_task_pending_ = true;
-+  if (hidden_scroll_related_dispatch_task_pending_)
++  if (hidden_scroll_related_dispatch_task_pending_ ||
++      GetExecutionContext()->IsContextPaused())
 +    return;
 +  hidden_scroll_related_dispatch_task_pending_ = true;
    GetExecutionContext()->GetTaskRunner(TaskType::kDOMManipulation)->PostTask(
        FROM_HERE,
 -      BindOnce(&ScriptedAnimationController::DispatchHiddenScrollSnapEvents,
 +      BindOnce(&ScriptedAnimationController::DispatchHiddenScrollRelatedEvents,
-                WrapPersistent(this)));
+                WrapWeakPersistent(this)));
  }
  
 -void ScriptedAnimationController::DispatchHiddenScrollSnapEvents() {
@@ -65,6 +66,8 @@ diff --git a/third_party/blink/renderer/core/dom/scripted_animation_controller.c
 +  hidden_scroll_related_dispatch_task_pending_ = false;
    if (!GetExecutionContext())
      return;
++  if (GetExecutionContext()->IsContextPaused())
++    return;
    DispatchEvents(base::BindRepeating([](Event* event) {
      return event->type() == AtomicString("scrollsnapchange") ||
 -           event->type() == AtomicString("scrollsnapchanging");

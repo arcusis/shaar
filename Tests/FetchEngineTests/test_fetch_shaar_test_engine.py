@@ -62,8 +62,8 @@ class FetchShaarTestEngineTests(unittest.TestCase):
             shutil.copy2(REPO / "scripts/fetch-shaar-test-engine.sh", scripts)
             pin_path = root / "ThirdParty/ChromiumEngine/ci-test-pin.json"
             pin_path.parent.mkdir(parents=True)
-            tag = "engine-155.0.8059.84-shaar.1"
-            asset = "ShaarEngine-155.0.8059.84-shaar.1.tar.xz"
+            tag = "engine-157.0.8103.51-shaar.1"
+            asset = "ShaarEngine-157.0.8103.51-shaar.1.tar.xz"
             pin_path.write_text(json.dumps({
                 "schemaVersion": 1, "sourceKind": "shaar", "releaseTag": tag,
                 "asset": asset, "sha256": "0" * 64,
@@ -98,8 +98,8 @@ class FetchShaarTestEngineTests(unittest.TestCase):
             shutil.copy2(REPO / "scripts/fetch-shaar-test-engine.sh", scripts)
             pin_path = root / "ThirdParty/ChromiumEngine/ci-test-pin.json"
             pin_path.parent.mkdir(parents=True)
-            tag = "engine-155.0.8059.84-shaar.1"
-            asset = "ShaarEngine-155.0.8059.84-shaar.1.tar.xz"
+            tag = "engine-157.0.8103.51-shaar.1"
+            asset = "ShaarEngine-157.0.8103.51-shaar.1.tar.xz"
             pin_path.write_text(json.dumps({
                 "schemaVersion": 1, "sourceKind": "shaar", "releaseTag": tag,
                 "asset": asset, "sha256": "0" * 64,
@@ -133,8 +133,8 @@ class FetchShaarTestEngineTests(unittest.TestCase):
             shutil.copy2(REPO / "scripts/fetch-shaar-test-engine.sh", scripts)
             cache = root / "build/ShaarEngineTestCache"
             cache.mkdir(parents=True)
-            tag = "engine-155.0.8059.84-shaar.1"
-            asset = "ShaarEngine-155.0.8059.84-shaar.1.tar.xz"
+            tag = "engine-157.0.8103.51-shaar.1"
+            asset = "ShaarEngine-157.0.8103.51-shaar.1.tar.xz"
             payload = b"pinned archive"
             sentinel = Path(outside) / "preserve.txt"
             sentinel.write_text("preserve")
@@ -179,12 +179,13 @@ printf 'called\\n' >> "$FETCH_TEST_GH_LOG"
         scripts.mkdir()
         shutil.copy2(REPO / "scripts/fetch-shaar-test-engine.sh", scripts)
         shutil.copy2(REPO / "scripts/engine_payload.py", scripts)
+        shutil.copy2(REPO / "scripts/engine_patches.py", scripts)
         pin_path = root / "ThirdParty/ChromiumEngine/ci-test-pin.json"
         pin_path.parent.mkdir(parents=True)
         cache = root / "build/ShaarEngineTestCache"
         cache.mkdir(parents=True)
-        tag = "engine-155.0.8059.84-shaar.1"
-        asset = "ShaarEngine-155.0.8059.84-shaar.1.tar.xz"
+        tag = "engine-157.0.8103.51-shaar.1"
+        asset = "ShaarEngine-157.0.8103.51-shaar.1.tar.xz"
         archive_path = cache / asset
         with tarfile.open(archive_path, "w:xz", format=tarfile.PAX_FORMAT) as archive:
             info = tarfile.TarInfo("unrelated.txt")
@@ -215,7 +216,7 @@ printf 'called\\n' >> "$FETCH_TEST_GH_LOG"
             )
 
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn("Shaar test framework missing", result.stderr)
+            self.assertIn("patch receipt", result.stderr)
             self.assertEqual(list(cache.glob("stage.*")), [])
 
     def test_symlinked_cache_root_is_rejected_before_extraction(self):

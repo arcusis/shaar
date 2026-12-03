@@ -32,6 +32,7 @@ final class BrowserSettingsState {
   var onConnectAccount: (UUID, AccountSignInOption) -> Void = { _, _ in }
   var onDisconnectAccount: (UUID, AccountProvider) -> Void = { _, _ in }
   var onAddProfile: () -> Void = {}
+  var onClosePrivateWindowsForProfile: (UUID) async throws -> Void = { _ in }
   var onRestart: (() -> String?)?
 
   init(
@@ -339,6 +340,7 @@ final class BrowserSettingsState {
     draft = workspace.workspace
     try draft.deleteProfile(id, movingSpacesTo: destinationID)
     try workspace.validateWritableSnapshot()
+    try await onClosePrivateWindowsForProfile(id)
     try await profileBackend.deleteProfile(id)
     try workspace.deleteProfile(id, movingSpacesTo: destinationID)
     if selectedProfileID == id {
@@ -533,6 +535,10 @@ final class BrowserSettingsController: NSObject {
 
   func setRestartHandler(_ handler: @escaping () -> String?) {
     state.onRestart = handler
+  }
+
+  func setClosePrivateWindowsHandler(_ handler: @escaping (UUID) async throws -> Void) {
+    state.onClosePrivateWindowsForProfile = handler
   }
 
   @discardableResult

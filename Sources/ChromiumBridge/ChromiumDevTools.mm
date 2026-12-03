@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #import "ChromiumRuntimeInternal.h"
+#import "ChromiumShaarRuntimeInternal.h"
 #import "ChromiumShaarPrivateSupport.h"
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
@@ -10,6 +11,7 @@
 #include <dlfcn.h>
 #include <cstring>
 #include "../../ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/public/shaar_engine.h"
+#import "ChromiumShaarReplyRegistry.h"
 
 namespace {
 char kShaarFrontendViews;
@@ -32,27 +34,7 @@ NSMutableSet<NSString *> *ShaarDockTabs(ARCShaarRuntime *runtime) {
   }
   return tabs;
 }
-NSDictionary *ShaarTable(id runtime, const char *name) {
-  Ivar field = class_getInstanceVariable([runtime class], name);
-  return field ? object_getIvar(runtime, field) : nil;
-}
-
-shaar_engine *ShaarEngineHandle(id runtime) {
-  Ivar field = class_getInstanceVariable([runtime class], "_shaarEngine");
-  if (!field) return nullptr;
-  void *handle = nullptr;
-  std::memcpy(&handle, reinterpret_cast<char *>((__bridge void *)runtime) + ivar_getOffset(field),
-              sizeof(handle));
-  return static_cast<shaar_engine *>(handle);
-}
-
-uint64_t ShaarRequestID(id runtime) {
-  Ivar field = class_getInstanceVariable([runtime class], "_nextRequestID");
-  if (!field) return 0;
-  auto *next = reinterpret_cast<uint64_t *>(reinterpret_cast<char *>((__bridge void *)runtime) +
-                                            ivar_getOffset(field));
-  return (*next)++;
-}
+constexpr NSUInteger kShaarOpDevToolsPanelNetworkRules = 1080;
 
 NSError *ShaarDevToolsError(NSString *message) {
   return [NSError errorWithDomain:@"org.arcusis.shaar.engine.devtools" code:1
@@ -168,48 +150,39 @@ BOOL SubmitShaarDevTools(ARCShaarRuntime *runtime, shaar_scope scope,
                          shaar_window *window, shaar_tab *tab,
                          NSUInteger operation, NSDictionary *payload,
                          void (^completion)(NSDictionary *, NSError *)) {
-  auto submit = reinterpret_cast<decltype(&shaar_submit)>(dlsym(RTLD_DEFAULT, "shaar_submit"));
+  static auto submit = reinterpret_cast<decltype(&shaar_submit)>(dlsym(RTLD_DEFAULT, "shaar_submit"));
   NSData *json = [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
   if (!submit || !json || ![runtime privateEngineHandle]) {
     if (completion) completion(nil, ShaarDevToolsError(@"Shaar DevTools is unavailable."));
     return NO;
   }
-  uint64_t requestID = ShaarRequestID(runtime);
+  uint64_t requestID = [runtime nextRequestID];
   if (!requestID || requestID > INT_MAX) {
     if (completion) completion(nil, ShaarDevToolsError(@"Shaar DevTools request ID is unavailable."));
     return NO;
   }
-  void (^reply)(NSDictionary *, NSError *) = [completion copy];
-  if (!reply) reply = ^(NSDictionary *, NSError *) {};
-  void *context = (__bridge_retained void *)reply;
+  if (!completion) return YES;
+  uintptr_t token = ARCShaarRepliesInternal::ShaarReplies().Insert(^(const shaar_result *result) {
+        if (!result) { completion(nil, ShaarDevToolsError(@"DevTools returned no reply.")); return; }
+        if (result->size < sizeof(*result) || result->error.size < sizeof(result->error)) {
+          completion(nil, ShaarDevToolsError(@"DevTools returned an invalid result.")); return;
+        }
+        if (result->error.code != SHAAR_OK) { completion(nil, ShaarDevToolsEngineError(result->error.code, result->error.message)); return; }
+        NSData *data = [NSData dataWithBytes:result->payload_json.data ?: "" length:result->payload_json.size];
+        NSDictionary *envelope = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        if (![envelope isKindOfClass:NSDictionary.class] || ![envelope[@"schemaVersion"] isEqual:@1]) {
+          completion(nil, ShaarDevToolsError(@"DevTools returned an invalid reply.")); return;
+        }
+        completion([envelope[@"result"] isKindOfClass:NSDictionary.class] ? envelope[@"result"] : envelope, nil);
+      });
+  void *context = reinterpret_cast<void *>(token);
   shaar_error error = {};
   error.size = sizeof(error);
   shaar_error_code status = submit([runtime privateEngineHandle], scope, window, tab,
       static_cast<shaar_operation>(operation), {(const char *)json.bytes, json.length},
-      requestID, [](void *context, const shaar_result *result) {
-        void (^finish)(NSDictionary *, NSError *) = (__bridge_transfer id)context;
-        if (!result) { finish(nil, ShaarDevToolsError(@"DevTools returned no reply.")); return; }
-        if (result->size < sizeof(*result) ||
-            result->error.size < sizeof(result->error)) {
-          finish(nil, ShaarDevToolsError(@"DevTools returned an invalid result."));
-          return;
-        }
-        if (result->error.code != SHAAR_OK) {
-          finish(nil, ShaarDevToolsEngineError(result->error.code, result->error.message));
-          return;
-        }
-        NSData *data = [NSData dataWithBytes:result->payload_json.data ?: ""
-                                     length:result->payload_json.size];
-        NSDictionary *envelope = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-        if (![envelope isKindOfClass:NSDictionary.class] ||
-            ![envelope[@"schemaVersion"] isEqual:@1]) {
-          finish(nil, ShaarDevToolsError(@"DevTools returned an invalid reply."));
-          return;
-        }
-        finish([envelope[@"result"] isKindOfClass:NSDictionary.class] ? envelope[@"result"] : envelope, nil);
-      }, context, &error);
+      requestID, ARCShaarRepliesInternal::ShaarReplyCallback, context, &error);
   if (status != SHAAR_OK) {
-    CFBridgingRelease(context);
+    ARCShaarRepliesInternal::ShaarReplies().Take(token);
     if (completion) completion(nil, ShaarDevToolsEngineError(status, error.message));
     return NO;
   }
@@ -234,7 +207,7 @@ BOOL SubmitShaarDevTools(ARCShaarRuntime *runtime, shaar_scope scope,
       operation != SHAAR_OP_DEVTOOLS_PANEL_PHASE2_COMMAND &&
       operation != SHAAR_OP_DEVTOOLS_PANEL_SCREENCAST &&
       operation != SHAAR_OP_DEVTOOLS_PANEL_GET_RESPONSE_BODY &&
-      operation != 1080 /* SHAAR_OP_DEVTOOLS_PANEL_NETWORK_RULES in patch 0024 */) {
+      operation != kShaarOpDevToolsPanelNetworkRules) {
     completion(nil, ShaarDevToolsError(@"This panel operation is unavailable."));
     return;
   }
@@ -274,8 +247,8 @@ BOOL SubmitShaarDevTools(ARCShaarRuntime *runtime, shaar_scope scope,
 }
 
 - (NSString *)shaarDevToolsProfileIDForTabID:(NSString *)tabID {
-  NSString *profileID = ShaarTable(self, "_shaarTabProfiles")[tabID];
-  NSString *windowID = ShaarTable(self, "_shaarTabWindows")[tabID];
+  NSString *profileID = [self shaarProfileIDForTabID:tabID];
+  NSString *windowID = [self shaarWindowIDForTabID:tabID];
   return [self shaarDevToolsOwnsTabID:tabID profileID:profileID windowID:windowID]
     ? profileID : nil;
 }
@@ -283,10 +256,10 @@ BOOL SubmitShaarDevTools(ARCShaarRuntime *runtime, shaar_scope scope,
 - (BOOL)shaarDevToolsOwnsTabID:(NSString *)tabID profileID:(NSString *)profileID
                     windowID:(NSString *)windowID {
   if (!tabID.length || !profileID.length || !windowID.length) return NO;
-  return ShaarEngineHandle(self) && [ShaarTable(self, "_shaarTabProfiles")[tabID] isEqual:profileID] &&
-         [ShaarTable(self, "_shaarTabWindows")[tabID] isEqual:windowID] &&
-         ShaarTable(self, "_shaarTabs")[tabID] && ShaarTable(self, "_shaarWindows")[windowID] &&
-         ShaarTable(self, "_shaarProfiles")[profileID];
+  return [self shaarEngineHandle] && [[self shaarProfileIDForTabID:tabID] isEqual:profileID] &&
+         [[self shaarWindowIDForTabID:tabID] isEqual:windowID] &&
+         [self shaarTabHandleForID:tabID] && [self shaarWindowHandleForID:windowID] &&
+         [self shaarProfileHandleForID:profileID];
 }
 
 - (BOOL)shaarDevToolsSubmit:(NSUInteger)operation tabID:(NSString *)tabID
@@ -300,11 +273,9 @@ BOOL SubmitShaarDevTools(ARCShaarRuntime *runtime, shaar_scope scope,
   }
   shaar_scope scope = {};
   scope.size = sizeof(scope);
-  scope.profile = static_cast<shaar_profile *>(
-      [ShaarTable(self, "_shaarProfiles")[profileID] pointerValue]);
-  auto *window = static_cast<shaar_window *>(
-      [ShaarTable(self, "_shaarWindows")[windowID] pointerValue]);
-  auto *tab = static_cast<shaar_tab *>([ShaarTable(self, "_shaarTabs")[tabID] pointerValue]);
+  scope.profile = [self shaarProfileHandleForID:profileID];
+  auto *window = [self shaarWindowHandleForID:windowID];
+  auto *tab = [self shaarTabHandleForID:tabID];
   return SubmitShaarDevTools(self, scope, window, tab, operation, payload, completion);
 }
 
@@ -384,8 +355,8 @@ BOOL SubmitShaarDevTools(ARCShaarRuntime *runtime, shaar_scope scope,
 
 - (NSView *)devToolsViewForTabID:(NSString *)tabID {
   if (!tabID.length) return nil;
-  NSString *profileID = ShaarTable(self, "_shaarTabProfiles")[tabID];
-  NSString *windowID = ShaarTable(self, "_shaarTabWindows")[tabID];
+  NSString *profileID = [self shaarProfileIDForTabID:tabID];
+  NSString *windowID = [self shaarWindowIDForTabID:tabID];
   if (![self shaarDevToolsOwnsTabID:tabID profileID:profileID windowID:windowID]) {
     [ShaarFrontendViews(self) removeObjectForKey:tabID];
     [ShaarDockTabs(self) removeObject:tabID];
@@ -401,21 +372,21 @@ BOOL SubmitShaarDevTools(ARCShaarRuntime *runtime, shaar_scope scope,
 
 - (NSView *)shaarNativeFrontendViewForTabID:(NSString *)tabID
                                  profileID:(NSString *)profileID windowID:(NSString *)windowID {
-  auto frontend = reinterpret_cast<decltype(&shaar_devtools_frontend_view)>(
+  static auto frontend = reinterpret_cast<decltype(&shaar_devtools_frontend_view)>(
       dlsym(RTLD_DEFAULT, "shaar_devtools_frontend_view"));
   if (!frontend) return nil;
   shaar_scope scope = {};
   scope.size = sizeof(scope);
-  scope.profile = (shaar_profile *)[ShaarTable(self, "_shaarProfiles")[profileID] pointerValue];
-  auto *window = (shaar_window *)[ShaarTable(self, "_shaarWindows")[windowID] pointerValue];
-  auto *tab = (shaar_tab *)[ShaarTable(self, "_shaarTabs")[tabID] pointerValue];
+  scope.profile = [self shaarProfileHandleForID:profileID];
+  auto *window = [self shaarWindowHandleForID:windowID];
+  auto *tab = [self shaarTabHandleForID:tabID];
   if (!scope.profile || !window || !tab) return nil;
-  return (__bridge NSView *)frontend(ShaarEngineHandle(self), scope, window, tab);
+  return (__bridge NSView *)frontend([self shaarEngineHandle], scope, window, tab);
 }
 
 - (BOOL)showDevToolsForTabID:(NSString *)tabID {
-  NSString *profileID = ShaarTable(self, "_shaarTabProfiles")[tabID];
-  NSString *windowID = ShaarTable(self, "_shaarTabWindows")[tabID];
+  NSString *profileID = [self shaarProfileIDForTabID:tabID];
+  NSString *windowID = [self shaarWindowIDForTabID:tabID];
   BOOL accepted = [self shaarDevToolsSubmit:SHAAR_OP_DEVTOOLS_UI_SHOW tabID:tabID
                                  profileID:profileID windowID:windowID
                                    payload:@{@"schemaVersion": @1}
@@ -435,8 +406,8 @@ BOOL SubmitShaarDevTools(ARCShaarRuntime *runtime, shaar_scope scope,
 
 - (void)toggleDevToolsForTabID:(NSString *)tabID
                    completion:(void (NS_SWIFT_UI_ACTOR ^)(NSError *))completion {
-  NSString *profileID = ShaarTable(self, "_shaarTabProfiles")[tabID];
-  NSString *windowID = ShaarTable(self, "_shaarTabWindows")[tabID];
+  NSString *profileID = [self shaarProfileIDForTabID:tabID];
+  NSString *windowID = [self shaarWindowIDForTabID:tabID];
   NSDictionary *payload = @{@"schemaVersion": @1};
   [self shaarDevToolsSubmit:SHAAR_OP_DEVTOOLS_UI_STATE tabID:tabID profileID:profileID
                    windowID:windowID payload:payload
@@ -468,8 +439,8 @@ BOOL SubmitShaarDevTools(ARCShaarRuntime *runtime, shaar_scope scope,
 }
 
 - (BOOL)closeDevToolsForTabID:(NSString *)tabID {
-  NSString *profileID = ShaarTable(self, "_shaarTabProfiles")[tabID];
-  NSString *windowID = ShaarTable(self, "_shaarTabWindows")[tabID];
+  NSString *profileID = [self shaarProfileIDForTabID:tabID];
+  NSString *windowID = [self shaarWindowIDForTabID:tabID];
   NSView *marker = ShaarFrontendViews(self)[tabID];
   BOOL accepted = [self shaarDevToolsSubmit:SHAAR_OP_DEVTOOLS_UI_CLOSE tabID:tabID
                                  profileID:profileID windowID:windowID

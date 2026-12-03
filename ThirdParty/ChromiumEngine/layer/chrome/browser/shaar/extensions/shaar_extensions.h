@@ -77,6 +77,7 @@ bool RegisterBundledFrameworkDevTools(Profile*, std::string* failure);
 void ClosePopupsForWindow(shaar_engine*, shaar_window*);
 void ClosePopupsForTab(shaar_engine*, shaar_tab*);
 void ClosePopupsForBrowser(shaar_engine*, Browser*);
+void ClosePopupsForEngine(shaar_engine*);
 }  // namespace shaar::extensions_host
 
 extern "C" void shaar_extensions_register(ShaarModuleRegistry* registry);

@@ -1523,18 +1523,36 @@ final class EngineProbe {
       store.perform(.tab(space: space, tab: UUID(uuidString: tab)!))
       _ = try await snapshot(tab)
       try await waitForDisplayedNativeTab(tab, "normal smoke tab owns live displayed WebContents")
-      let data: Data? = await withCheckedContinuation { continuation in
-        runtime.captureProbeTabID(tab) { continuation.resume(returning: $0) }
+      var rendered = false
+      var darkCapture = false
+      for _ in 0..<Int(100 * ProbeTimeout.scale) {
+        if runtime.windowID(forTabID: tab) == runtime.primaryWindowID,
+          let data: Data = await withCheckedContinuation({ continuation in
+            runtime.captureProbeTabID(tab) { continuation.resume(returning: $0) }
+          }), data.count > 4096,
+          let bitmap = NSBitmapImageRep(data: data), bitmap.pixelsWide > 100,
+          bitmap.pixelsHigh > 100
+        {
+          let center = bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2)?
+            .usingColorSpace(.deviceRGB)
+          if let center {
+            let luminance =
+              (center.redComponent + center.greenComponent + center.blueComponent) / 3
+            if luminance > 0.5 {
+              rendered = true
+              break
+            }
+            darkCapture = true
+          }
+        }
+        try await Task.sleep(for: .milliseconds(100))
       }
-      guard let data, data.count > 4096, let bitmap = NSBitmapImageRep(data: data),
-        bitmap.pixelsWide > 100, bitmap.pixelsHigh > 100,
-        runtime.windowID(forTabID: tab) == runtime.primaryWindowID
-      else { throw ProbeFailure("Normal smoke tab did not render in its hidden window.") }
-      let center = bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2)?
-        .usingColorSpace(.deviceRGB)
-      guard let center,
-        (center.redComponent + center.greenComponent + center.blueComponent) / 3 > 0.5
-      else { throw ProbeFailure("Normal smoke tab rendered a dark page.") }
+      guard rendered else {
+        throw ProbeFailure(
+          darkCapture
+            ? "Normal smoke tab rendered a dark page."
+            : "Normal smoke tab did not render in its hidden window.")
+      }
     }
     checks.append("three normal tabs navigate and render in one hidden window")
     store.showCommand()
@@ -1877,5 +1895,11 @@ enum ProbeTimeout {
   static func scale(from value: String?) -> Double {
     guard let scale = value.flatMap(Double.init), scale.isFinite else { return 1 }
     return max(1, scale)
+  }
+}
+
+enum ProbeStability {
+  static func nextSampleCount(_ count: Int, matches: Bool) -> Int {
+    matches ? count + 1 : 0
   }
 }

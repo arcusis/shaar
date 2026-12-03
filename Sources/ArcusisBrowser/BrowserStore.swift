@@ -42,7 +42,13 @@ struct SpaceRemovalImpact {
 @MainActor @Observable
 final class BrowserStore {
   var session: BrowserSession {
-    didSet { dismissSavePromptIfSelectionLeft(oldValue) }
+    didSet {
+      if managedSave != nil {
+        pendingManagedSelectionChange = pendingManagedSelectionChange ?? oldValue
+      } else {
+        dismissSavePromptIfSelectionLeft(oldValue)
+      }
+    }
   }
   private(set) var isPrivate = false
   private var permissionFrames: [UUID: String] = [:]
@@ -143,6 +149,7 @@ final class BrowserStore {
   @ObservationIgnored private let sessionFile: SessionFile?
   @ObservationIgnored var preferences = BrowserPreferencesStore()
   @ObservationIgnored private var managedSave: ((BrowserSession, Bool) -> ManagedSessionSaveResult)?
+  @ObservationIgnored private var pendingManagedSelectionChange: BrowserSession?
   @ObservationIgnored private let snapshotScheduler = SnapshotSaveScheduler()
   @ObservationIgnored private let switchLog = OSLog(
     subsystem: "com.arcusis.browser", category: "SpaceSwitch")
@@ -1261,11 +1268,7 @@ final class BrowserStore {
     }
     let valid =
       presented
-      && permissionFrames[capture.tabID] != nil
-      && permissionFrameOrigins[capture.tabID] != nil
-      && capture.matches(
-        session, frameID: permissionFrames[capture.tabID],
-        origin: permissionFrameOrigins[capture.tabID])
+      && desktopCaptureRequestIsCurrent(capture)
       && rendererFailures[capture.tabID] == nil
     onDesktopCaptureDecision?(id, valid ? validSource : nil)
     desktopCaptureSources[id] = nil
@@ -1342,12 +1345,7 @@ final class BrowserStore {
   private func cancelDesktopCapturesInvalidatedByFrame(for tabID: UUID) {
     let staleIDs = consentRequests.compactMap { request -> String? in
       guard case .desktopCapture(let capture) = request, capture.tabID == tabID else { return nil }
-      let matchesCurrentFrame: Bool
-      if let frameID = permissionFrames[tabID], let origin = permissionFrameOrigins[tabID] {
-        matchesCurrentFrame = capture.matches(session, frameID: frameID, origin: origin)
-      } else {
-        matchesCurrentFrame = false
-      }
+      let matchesCurrentFrame = desktopCaptureRequestIsCurrent(capture)
       guard !matchesCurrentFrame else { return nil }
       return capture.id
     }
@@ -1360,6 +1358,13 @@ final class BrowserStore {
     guard request.matches(session), rendererFailures[request.tabID] == nil else { return false }
     guard let frameID = request.frameID else { return true }
     return permissionFrames[request.tabID] == frameID
+  }
+
+  private func desktopCaptureRequestIsCurrent(_ request: DesktopCaptureRequest) -> Bool {
+    guard let frameID = permissionFrames[request.tabID],
+      let origin = permissionFrameOrigins[request.tabID]
+    else { return false }
+    return request.matches(session, frameID: frameID, origin: origin)
   }
 
   func resolveWebsitePermission(_ id: String, accepted: Bool) {
@@ -1578,6 +1583,7 @@ final class BrowserStore {
     case .httpAuth(let request): onHTTPAuthDecision?(request, nil, nil)
     case .space, .downloads, .folder, .recentlyClosed, .library, .bookmarkEditor: break
     }
+    presentNextConsent()
   }
 
   var onJavaScriptDialogDecision: ((String, Bool, String?) -> Void)?
@@ -1997,8 +2003,14 @@ final class BrowserStore {
     reconcileTransientState()
     defer { onSessionChanged?() }
     if let managedSave {
-      let result = managedSave(session, deferred)
+      let submittedSession = session
+      let previousSession = pendingManagedSelectionChange
+      let result = managedSave(submittedSession, deferred)
       session = result.session
+      if let previousSession {
+        dismissSavePromptIfSelectionLeft(previousSession)
+      }
+      pendingManagedSelectionChange = nil
       storageNotice = result.notice
       reconcileTransientState()
       return

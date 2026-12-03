@@ -11,7 +11,8 @@ Usage:
 The script creates Chromium, ungoogled-chromium, and ungoogled-macos checkouts
 under the supplied root, applies the pinned upstream stack and Shaar overlay,
 records an application receipt, generates Release_GN_arm64, builds the
-framework and layer tests through shaar-heavy, and runs the layer tests.
+framework and layer tests (using optional SHAAR_BUILD_WRAPPER or direct
+autoninja), and runs the layer tests.
 """
 
 from __future__ import annotations
@@ -42,7 +43,7 @@ enable_remoting = false
 enable_reporting = false
 enable_service_discovery = false
 enable_widevine = true
-exclude_unwind_tables = true
+exclude_unwind_tables = false
 google_api_key = \"\"
 google_default_client_id = \"\"
 google_default_client_secret = \"\"
@@ -60,10 +61,10 @@ use_sysroot = false
 enable_rust = true
 fatal_linker_warnings = false
 enable_updater = false
-symbol_level = 0
+symbol_level = 1
 blink_symbol_level = 0
 concurrent_links = 1
-use_thin_lto = false
+use_thin_lto = true
 target_cpu = \"arm64\"
 use_remoteexec = false
 
@@ -401,11 +402,28 @@ def apply_domain_substitutions(source: Path, root: Path, receipt: dict[str, Any]
     write_receipt(root, receipt)
 
 
-def shaar_heavy() -> Path:
-    executable = Path.home() / "bin/shaar-heavy"
+def build_wrapper() -> list[str]:
+    configured = os.environ.get("SHAAR_BUILD_WRAPPER", "").strip()
+    if not configured:
+        return []
+    executable = Path(configured).expanduser().resolve()
     if not executable.is_file():
-        raise RuntimeError(f"Missing shared build-slot wrapper: {executable}")
-    return executable
+        raise RuntimeError(f"Configured SHAAR_BUILD_WRAPPER does not exist: {executable}")
+    return [str(executable)]
+
+
+def ninja_command(source: Path, root: Path, output: Path, targets: list[str]) -> list[str]:
+    autoninja = root / "depot_tools/autoninja"
+    if autoninja.is_file():
+        return [str(autoninja), "-C", str(output), *targets]
+    system_autoninja = shutil.which("autoninja")
+    if system_autoninja:
+        return [system_autoninja, "-C", str(output), *targets]
+    ninja = source / "third_party/ninja/ninja"
+    if ninja.is_file():
+        jobs = str(SPEC.get("build", {}).get("buildJobs", 8))
+        return [str(ninja), "-C", str(output), "-j", jobs, *targets]
+    raise RuntimeError("autoninja and ninja are missing after gclient sync")
 
 
 def build_and_test(source: Path, root: Path) -> None:
@@ -414,14 +432,14 @@ def build_and_test(source: Path, root: Path) -> None:
     output.mkdir(parents=True, exist_ok=True)
     (output / "args.gn").write_text(GN_ARGS)
     gn = source / "buildtools/mac/gn"
-    ninja = source / "third_party/ninja/ninja"
-    if not gn.exists() or not ninja.exists():
-        raise RuntimeError("GN or Ninja missing after gclient sync")
-    wrapper = str(shaar_heavy())
-    run([wrapper, str(gn), "gen", str(output)], cwd=source)
-    run([wrapper, str(ninja), "-C", str(output), "-j", "10",
-         "chrome_framework", "shaar_layer_unittests"], cwd=source)
-    run([wrapper, str(output / "shaar_layer_unittests")], cwd=source)
+    if not gn.exists():
+        raise RuntimeError("GN missing after gclient sync")
+    wrapper = build_wrapper()
+    run([*wrapper, str(gn), "gen", str(output)], cwd=source)
+    run([*wrapper, *ninja_command(source, root, output,
+                                  ["chrome_framework", "shaar_layer_unittests"])],
+        cwd=source)
+    run([*wrapper, str(output / "shaar_layer_unittests")], cwd=source)
 
 
 def resume_after_sync(root: Path, build: bool, reference_source: Path | None) -> None:
@@ -468,7 +486,7 @@ def resume_after_sync(root: Path, build: bool, reference_source: Path | None) ->
         build_and_test(source, root)
 
 
-def resume_after_core(root: Path, reference_source: Path) -> None:
+def resume_after_core(root: Path, reference_source: Path | None) -> None:
     chromium = SPEC["chromium"]
     source = root / "chromium_git/chromium/src"
     receipt_path = root / "applied-patches.json"
@@ -489,7 +507,7 @@ def resume_after_core(root: Path, reference_source: Path) -> None:
                 or entry.get("file") != patch_path.relative_to(core_directory).as_posix()
                 or entry.get("sha256") != sha256(patch_path)):
             raise RuntimeError(f"Core patch receipt mismatch at {patch_path.name}")
-    receipt["referenceSourceTree"] = str(reference_source)
+    receipt["referenceSourceTree"] = str(reference_source) if reference_source else None
     apply_macos_series(source, root, receipt, reference_source)
     apply_domain_substitutions(source, root, receipt)
     copy_layer(source)
@@ -501,7 +519,7 @@ def resume_after_core(root: Path, reference_source: Path) -> None:
     build_and_test(source, root)
 
 
-def resume_after_upstream(root: Path, reference_source: Path) -> None:
+def resume_after_upstream(root: Path, reference_source: Path | None) -> None:
     source = root / "chromium_git/chromium/src"
     receipt_path = root / "applied-patches.json"
     receipt = json.loads(receipt_path.read_text())
@@ -517,11 +535,16 @@ def resume_after_upstream(root: Path, reference_source: Path) -> None:
         for file_entry in entry.get("files", []):
             if file_entry.get("status") != "copied-reference":
                 continue
+            if reference_source is None:
+                raise RuntimeError(
+                    f"Receipt for {patch_path.name} has copied-reference entries; "
+                    "pass --reference-tree explicitly to normalize them"
+                )
             relative = file_entry["path"]
             normalized = port_reference_baseline(reference_source, relative,
                                                   source / relative, source.parent)
             file_entry.update(normalized)
-    receipt["referenceSourceTree"] = str(reference_source)
+    receipt["referenceSourceTree"] = str(reference_source) if reference_source else None
     write_receipt(root, receipt)
     apply_domain_substitutions(source, root, receipt)
 
@@ -607,11 +630,16 @@ def main() -> int:
     parser.add_argument("--resume-after-upstream", action="store_true",
                         help="resume after upstream patches, normalize reference ports, and apply Shaar")
     parser.add_argument("--reference-tree", type=Path,
-                        default=Path("/Users/david/shaar-engine/chromium_git/chromium/src"),
-                        help="source tree whose touched-file state resolves upstream patch mismatches")
+                        default=None,
+                        help="optional operator-supplied source tree to resolve upstream patch mismatches; "
+                             "if omitted, upstream patch failures abort explicitly")
     args = parser.parse_args()
     try:
-        reference_source = args.reference_tree.expanduser().resolve()
+        reference_source: Path | None = None
+        if args.reference_tree is not None:
+            reference_source = args.reference_tree.expanduser().resolve()
+            if not reference_source.is_dir():
+                raise RuntimeError(f"Explicit --reference-tree does not exist: {reference_source}")
         if args.resume_after_core:
             if args.chromium_reference or args.prepare_only or args.resume_after_sync or args.resume_after_upstream:
                 raise RuntimeError("--resume-after-core cannot be combined with other mode options")

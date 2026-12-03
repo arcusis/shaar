@@ -38,6 +38,11 @@ static NSString *ARCJSONLiteral(id value) {
 @end
 
 @implementation ARCShaarExtensionState
+- (void)dealloc {
+  for (id observer in _popupObservers.allValues)
+    [NSNotificationCenter.defaultCenter removeObserver:observer];
+}
+
 - (instancetype)init {
   if (!(self = [super init])) return nil;
   _lists = [NSMutableDictionary dictionary];
@@ -290,12 +295,14 @@ NSArray<NSDictionary<NSString *, id> *> *ARCVisibleShaarExtensionRows(NSString *
                               @"profileID": profileID, @"extensionID": extensionID};
   view.postsFrameChangedNotifications = YES;
   __weak ARCShaarRuntime *weakSelf = self;
+  __weak NSView *weakView = view;
   state.popupObservers[popupID] = [NSNotificationCenter.defaultCenter
       addObserverForName:NSViewFrameDidChangeNotification object:view
       queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *notification) {
         ARCShaarRuntime *owner = weakSelf;
-        if (owner && ShaarExtensionState(owner).popupInfo[popupID])
-          [owner shaarReportPopupSizeForID:popupID view:view];
+        NSView *observedView = weakView;
+        if (owner && observedView && ShaarExtensionState(owner).popupInfo[popupID])
+          [owner shaarReportPopupSizeForID:popupID view:observedView];
       }];
   if (self.onExtensionPopup) self.onExtensionPopup(@{
     @"id": popupID, @"windowID": windowID, @"tabID": tabID,

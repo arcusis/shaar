@@ -159,7 +159,10 @@ private func receiveShaarEvent(
   ) throws {
     let binary = frameworkURL.appending(path: "Versions/Current/Chromium Framework")
     guard let handle = dlopen(binary.path, RTLD_NOW | RTLD_LOCAL) else {
-      throw ShaarEngineError.missingSymbol(String(cString: dlerror()))
+      let error = dlerror()
+      throw ShaarEngineError.frameworkLoadFailed(
+        path: binary.path,
+        reason: error == nil ? "unknown dlopen error" : String(cString: error!))
     }
     do {
       try self.init(
@@ -211,6 +214,11 @@ private func receiveShaarEvent(
       dlclose(frameworkHandle)
       self.frameworkHandle = nil
     }
+  }
+
+  isolated deinit {
+    if let engine { releaseFunction(engine) }
+    if let frameworkHandle { dlclose(frameworkHandle) }
   }
 
   private static func emptyError() -> ShaarLifecycleError {

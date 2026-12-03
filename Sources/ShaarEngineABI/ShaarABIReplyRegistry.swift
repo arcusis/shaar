@@ -4,6 +4,11 @@
 
 import Foundation
 
+func shaarOnMainThreadSynchronously<T>(_ body: () throws -> T) rethrows -> T {
+  if Thread.isMainThread { return try body() }
+  return try DispatchQueue.main.sync(execute: body)
+}
+
 /// Tracks accepted C ABI requests until their single reply or engine shutdown.
 /// The opaque C context is the globally unique request ID, so duplicate and
 /// late callbacks can safely be ignored without dereferencing freed memory.
@@ -64,14 +69,16 @@ final class ShaarABIReplyRegistry: @unchecked Sendable {
     box?.resolve(result)
   }
 
-  func discard(context: UnsafeMutableRawPointer?) {
-    guard let context else { return }
+  @discardableResult
+  func discard(context: UnsafeMutableRawPointer?) -> Bool {
+    guard let context else { return false }
     let id = UInt64(UInt(bitPattern: context))
     lock.lock()
     let box = pending.removeValue(forKey: id)
     lock.unlock()
     // Drop the completion without calling it; submit itself reports rejection.
     box?.cancel()
+    return box != nil
   }
 
   func resolve(

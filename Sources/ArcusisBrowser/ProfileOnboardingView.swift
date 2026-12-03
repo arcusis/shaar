@@ -27,22 +27,40 @@ enum ProfileOnboardingAccessibility {
 /// One choice per step, followed by an optional account and a summary.
 struct ProfileOnboardingView: View {
   let model: ProfileOnboardingModel
+  @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  private static let brandEmerald = Color(red: 0.16, green: 0.72, blue: 0.45)
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      OnboardingStepHeader(step: model.step)
-        .padding([.horizontal, .top], 24)
+      OnboardingStepHeader(step: model.step, accent: Self.brandEmerald)
+        .padding(.horizontal, 28)
+        .padding(.top, 42)
       stepContent
-        .padding(.horizontal, 24)
+        .id(model.step)
+        .transition(
+          reduceMotion
+            ? .opacity
+            : .asymmetric(
+              insertion: .opacity.combined(with: .offset(y: 5)),
+              removal: .opacity)
+        )
+        .padding(.horizontal, 28)
         .padding(.vertical, 18)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-      Divider()
+      Rectangle()
+        .fill(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.08))
+        .frame(height: 1)
       OnboardingFooter(model: model)
         .padding(.horizontal, 24)
-        .padding(.vertical, 14)
+        .padding(.vertical, 16)
     }
     .frame(minWidth: ProfileOnboardingView.size.width, minHeight: ProfileOnboardingView.size.height)
-    .background(Color(nsColor: .windowBackgroundColor))
+    .background(.regularMaterial)
+    .tint(Self.brandEmerald)
+    .animation(
+      reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.88), value: model.step)
   }
 
   static let size = NSSize(width: 500, height: 560)
@@ -62,13 +80,25 @@ struct ProfileOnboardingView: View {
 struct OnboardingStepHeader: View {
   static let headingTraits: AccessibilityTraits = .isHeader
   let step: ProfileOnboardingStep
+  var accent: Color = .accentColor
 
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
       HStack(spacing: 6) {
         ForEach(ProfileOnboardingStep.allCases, id: \.self) { item in
-          Capsule().fill(progressColor(reached: item.rawValue <= step.rawValue)).frame(height: 4)
+          let isCurrent = item == step
+          let isCompleted = item.rawValue < step.rawValue
+          Capsule()
+            .fill(
+              isCurrent
+                ? accent
+                : isCompleted
+                  ? accent.opacity(0.45)
+                  : Color.secondary.opacity(0.22)
+            )
+            .frame(width: isCurrent ? 28 : 10, height: 4)
         }
+        Spacer()
       }
       .accessibilityRepresentation {
         ProgressView(
@@ -82,46 +112,69 @@ struct OnboardingStepHeader: View {
         ProfileOnboardingAccessibility.stepLabel(
           stepIndex: step.rawValue + 1, stepCount: ProfileOnboardingStep.allCases.count)
       )
-      .font(.caption)
+      .font(.caption.weight(.medium))
       .foregroundStyle(.secondary)
       .accessibilityHidden(true)
-      Text(step.title).font(.title2.weight(.semibold))
+      Text(step.title)
+        .font(.system(size: 24, weight: .semibold))
+        .tracking(-0.3)
         .accessibilityAddTraits(Self.headingTraits)
     }
-  }
-
-  private func progressColor(reached: Bool) -> Color {
-    reached ? .accentColor : .secondary.opacity(0.25)
   }
 }
 
 private struct ProfileDetailsStep: View {
   @Bindable var model: ProfileOnboardingModel
   @FocusState private var nameFocused: Bool
-  @State private var symbolPickerIsPresented = false
+  @Environment(\.colorScheme) private var colorScheme
 
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
       Text(
         SettingsL10n.string("A profile keeps its own sign-ins, cookies, history and extensions.")
       )
+      .font(.body)
       .foregroundStyle(.secondary)
-      HStack(spacing: 12) {
+      HStack(spacing: 14) {
         ProfileBadge(color: model.color.rgb, symbol: model.symbol, size: 48)
-        Text(model.trimmedName).font(.headline).lineLimit(1)
+        Text(model.trimmedName)
+          .font(.headline)
+          .lineLimit(1)
+        Spacer(minLength: 0)
       }
+      .padding(12)
+      .background(
+        colorScheme == .dark ? Color.white.opacity(0.05) : Color.black.opacity(0.035),
+        in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+      )
+      .overlay(
+        RoundedRectangle(cornerRadius: 14, style: .continuous)
+          .strokeBorder(
+            colorScheme == .dark ? Color.white.opacity(0.09) : Color.black.opacity(0.07),
+            lineWidth: 1)
+      )
       switch model.step {
       case .name:
         TextField(SettingsL10n.string("Profile name"), text: $model.name)
-          .textFieldStyle(.roundedBorder)
+          .textFieldStyle(.plain)
+          .font(.system(size: 15))
+          .padding(.horizontal, 14)
+          .padding(.vertical, 11)
+          .background(
+            colorScheme == .dark ? Color.white.opacity(0.06) : Color.black.opacity(0.04),
+            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+          )
+          .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+              .strokeBorder(Color.accentColor.opacity(0.55), lineWidth: 1.25)
+          )
           .accessibilityLabel(SettingsL10n.string("Profile name"))
           .focused($nameFocused)
           .onSubmit { model.continueToNext() }
           .accessibilityIdentifier("onboarding.name")
       case .icon:
-        SymbolPickerButton(
-          symbol: $model.symbol, isPresented: $symbolPickerIsPresented,
-          accessibilityLabel: SettingsL10n.string("Change Profile Icon"))
+        SymbolPicker(symbol: $model.symbol, inline: true)
+          .accessibilityLabel(SettingsL10n.string("Change Profile Icon"))
       case .color:
         ProfileColorPicker(color: $model.color)
       case .account, .done:
@@ -228,17 +281,27 @@ private struct OnboardingFooter: View {
   let model: ProfileOnboardingModel
 
   var body: some View {
-    HStack {
+    HStack(spacing: 10) {
       Button(SettingsL10n.string("Cancel"), role: .cancel) { model.cancel() }
+        .buttonStyle(.plain)
+        .font(.callout)
+        .foregroundStyle(.secondary)
         .keyboardShortcut(.cancelAction)
       Spacer()
-      Button(SettingsL10n.string("Back")) { model.back() }
-        .disabled(!model.canGoBack)
+      if model.canGoBack {
+        Button(SettingsL10n.string("Back")) { model.back() }
+          .buttonStyle(.bordered)
+          .controlSize(.large)
+      }
       if model.step == .account {
         Button(SettingsL10n.string("Skip")) { model.skip() }
+          .buttonStyle(.bordered)
+          .controlSize(.large)
           .disabled(!model.canSkip)
       }
       Button(primaryTitle) { model.continueToNext() }
+        .buttonStyle(.borderedProminent)
+        .controlSize(.large)
         .keyboardShortcut(.defaultAction)
         .disabled(!model.canContinue)
     }
@@ -272,9 +335,13 @@ final class ProfileOnboardingWindow: NSObject, NSWindowDelegate {
     self.model = model
     window = NSWindow(
       contentRect: NSRect(origin: .zero, size: ProfileOnboardingView.size),
-      styleMask: [.titled, .closable], backing: .buffered, defer: false)
+      styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
     super.init()
     window.title = SettingsL10n.string("New Profile")
+    window.titleVisibility = .hidden
+    window.titlebarAppearsTransparent = true
+    window.isMovableByWindowBackground = true
+    window.backgroundColor = .clear
     window.isReleasedWhenClosed = false
     window.contentView = NSHostingView(
       rootView: ProfileOnboardingView(model: model).settingsLocalization())

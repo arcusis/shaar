@@ -1883,6 +1883,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
         forEventClass: AEEventClass(kCoreEventClass), andEventID: AEEventID(kAEOpenDocuments))
       host.fileOpenHandlerInstalled = true
       runtime.onReady = { [weak host] in
+        LaunchExperience.shared.present()
         host?.updater = AppUpdater.forMainBundle { [weak host] in
           host?.detach()
           try? host?.workspace.flushSaves()

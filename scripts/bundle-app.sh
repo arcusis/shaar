@@ -207,6 +207,10 @@ fi
 "${PYTHON:-python3}" scripts/stage-browser-resources.py \
   "$binary_dir" "$app/Contents/Resources"
 cp Resources/Branding/Shaar.icns "$app/Contents/Resources/Shaar.icns"
+if [[ -d Resources/Audio ]]; then
+  mkdir -p "$app/Contents/Resources/Audio"
+  cp Resources/Audio/*.m4a "$app/Contents/Resources/Audio/" 2>/dev/null || true
+fi
 cp -R Resources/ExtensionManager "$app/Contents/Resources/ExtensionManager"
 "${PYTHON:-python3}" scripts/fetch-framework-devtools.py \
   --output "$app/Contents/Resources/FrameworkDevTools"

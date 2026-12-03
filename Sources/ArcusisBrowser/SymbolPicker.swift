@@ -29,6 +29,7 @@ struct SymbolPickerButton: View {
 struct SymbolPicker: View {
   static let sectionHeaderTraits: AccessibilityTraits = .isHeader
   @Binding var symbol: String
+  var inline = false
   @Environment(\.dismiss) private var dismiss
   @State private var query = ""
 
@@ -43,15 +44,16 @@ struct SymbolPicker: View {
           .accessibilityLabel(SettingsL10n.string("Search icons"))
       }
       .padding(.horizontal, 10)
-      .frame(height: 30)
-      .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+      .frame(height: 32)
+      .background(
+        Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 12) {
           ForEach(SymbolCatalog.sections(matching: query), id: \.name) { section in
             Text(SettingsL10n.string(section.name)).font(.caption.weight(.semibold))
               .foregroundStyle(.secondary)
               .accessibilityAddTraits(Self.sectionHeaderTraits)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 34), spacing: 4)], spacing: 4) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 36), spacing: 6)], spacing: 6) {
               ForEach(section.symbols, id: \.self) { value in iconButton(value) }
             }
           }
@@ -61,24 +63,45 @@ struct SymbolPicker: View {
         .padding(.trailing, 12)
       }
     }
-    .padding(14)
-    .frame(width: 330, height: 380)
-    .background(Color(nsColor: .windowBackgroundColor))
+    .padding(inline ? 12 : 14)
+    .frame(
+      maxWidth: inline ? .infinity : 330,
+      minHeight: inline ? 220 : 380,
+      maxHeight: inline ? .infinity : 380
+    )
+    .background(
+      inline
+        ? AnyShapeStyle(Color.primary.opacity(0.03))
+        : AnyShapeStyle(Color(nsColor: .windowBackgroundColor)),
+      in: RoundedRectangle(cornerRadius: inline ? 12 : 0, style: .continuous)
+    )
+    .overlay {
+      if inline {
+        RoundedRectangle(cornerRadius: 12, style: .continuous)
+          .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+      }
+    }
   }
 
   private func iconButton(_ value: String) -> some View {
-    Button {
+    let selected = symbol == value
+    return Button {
       symbol = value
-      dismiss()
+      if !inline { dismiss() }
     } label: {
       Image(systemName: value)
-        .font(.system(size: 15))
-        .frame(width: 34, height: 34)
+        .font(.system(size: 16, weight: selected ? .semibold : .regular))
+        .foregroundStyle(selected ? Color.accentColor : Color.primary)
+        .frame(width: 36, height: 36)
         .background(
-          symbol == value ? Color.accentColor.opacity(0.25) : Color.primary.opacity(0.04),
-          in: RoundedRectangle(cornerRadius: 8)
+          selected ? Color.accentColor.opacity(0.22) : Color.primary.opacity(0.04),
+          in: RoundedRectangle(cornerRadius: 9, style: .continuous)
         )
-        .contentShape(RoundedRectangle(cornerRadius: 8))
+        .overlay(
+          RoundedRectangle(cornerRadius: 9, style: .continuous)
+            .strokeBorder(selected ? Color.accentColor.opacity(0.5) : .clear, lineWidth: 1.25)
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
     }
     .buttonStyle(.plain)
     .help(value)

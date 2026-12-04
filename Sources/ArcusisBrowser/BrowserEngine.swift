@@ -56,6 +56,7 @@ final class BrowserEngine {
   private(set) var extensions: [BrowserExtension] = []
   private(set) var extensionPopupSize = CGSize(width: 480, height: 560)
   var presentsNativePanels: Bool
+  let allowsSavePrompts: Bool
   let lazyPinnedTabs: Bool
   var extensionPanel: ExtensionPanelRoute? {
     didSet {
@@ -206,6 +207,7 @@ final class BrowserEngine {
   init(
     events: BrowserRuntimeEvents, windowID: String? = nil, store: BrowserStore,
     presentsNativePanels: Bool = true, lazyPinnedTabs: Bool = false,
+    allowsSavePrompts: Bool = true,
     downloadDirectoryApplier: ProfileDownloadDirectoryApplier? = nil
   ) throws {
     let runtime = events.runtime
@@ -225,6 +227,7 @@ final class BrowserEngine {
         ?? runtime?.downloadsDirectory(forProfileID: profileID.uuidString)
     })
     self.presentsNativePanels = presentsNativePanels
+    self.allowsSavePrompts = allowsSavePrompts
     self.lazyPinnedTabs = lazyPinnedTabs
     try events.router.register(callbacks)
     store.engine = self
@@ -1426,7 +1429,7 @@ final class BrowserEngine {
 
   private func requestSavePrompt(_ payload: [String: Any]) {
     guard let id = payload["id"] as? String else { return }
-    guard payload["windowID"] as? String == windowID else {
+    guard allowsSavePrompts, payload["windowID"] as? String == windowID else {
       events.resolveSavePrompt(id, windowID: windowID, decision: "dismiss")
       return
     }

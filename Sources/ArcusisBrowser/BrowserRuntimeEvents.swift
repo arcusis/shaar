@@ -285,6 +285,9 @@ final class BrowserRuntimeEvents {
       guard let client = self.router.claim(.savePrompt, id: id, payload: payload),
         let receive = client.onSavePromptRequest
       else {
+        if let owner = self.router.client(for: .savePrompt, id: id) {
+          _ = self.router.consume(.savePrompt, id: id, windowID: owner.windowID)
+        }
         self.runtime.resolveSavePromptRequestID(id, decision: "dismiss")
         return
       }

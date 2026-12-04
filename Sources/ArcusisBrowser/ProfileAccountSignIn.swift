@@ -62,7 +62,8 @@ final class ProfileAccountSignIn {
     else { throw WorkspaceError.invalidState }
     self.window = window
     configureSignInWindowForFullScreenHost(window)
-    engine = try BrowserEngine(events: events, windowID: id, store: store)
+    engine = try BrowserEngine(
+      events: events, windowID: id, store: store, allowsSavePrompts: false)
     let title = SettingsL10n.format(
       "Sign in to %@ for %@", .string(provider.title), .string(profile.name))
     let hostView = SignInWindowHostView(
@@ -313,7 +314,8 @@ private final class SignInPopup {
     else { throw WorkspaceError.invalidState }
     self.window = window
     configureSignInWindowForFullScreenHost(window)
-    engine = try BrowserEngine(events: events, windowID: id, store: store)
+    engine = try BrowserEngine(
+      events: events, windowID: id, store: store, allowsSavePrompts: false)
     let hostView = SignInWindowHostView(
       frame: content.bounds, store: store, engine: engine, presentation: presentation,
       title: profile.name, cancel: cancel)

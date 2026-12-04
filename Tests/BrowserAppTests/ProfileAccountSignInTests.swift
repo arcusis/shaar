@@ -73,6 +73,129 @@ struct ProfileAccountSignInTests {
     #expect(!flow.ownsWindow(popupWindowID))
     #expect(runtime.closedIDs == [popupWindowID, primaryWindowID])
   }
+
+  @Test func signInWindowSuppressesAndDismissesSavePasswordPrompt() async throws {
+    let runtime = SignInWindowTestRuntime()
+    let events = BrowserRuntimeEvents(runtime: runtime)
+    let profile = BrowserProfile(id: UUID(), name: "Work")
+    let flow = try ProfileAccountSignIn(
+      events: events, profile: profile, provider: .google, purpose: .signIn, visible: false)
+    flow.store.library.onLoad = nil
+    defer { flow.cancel() }
+
+    let tab = try #require(flow.store.session.selectedSpace.selectedTab)
+    await waitForTabOwner(events.router, tabID: tab.id, windowID: flow.engine.windowID)
+    #expect(!flow.engine.allowsSavePrompts)
+    #expect(events.router.tabOwnerWindowID(for: tab.id.uuidString) == flow.engine.windowID)
+
+    let payload = savePromptPayload(
+      id: "101", profileID: profile.id, tabID: tab.id, windowID: flow.engine.windowID,
+      origin: "https://accounts.google.com", pageURL: tab.url.absoluteString)
+    runtime.onSavePromptRequest?(payload)
+
+    #expect(flow.store.savePrompt == nil)
+    #expect(runtime.resolvedSavePrompts == ["101:dismiss"])
+    #expect(!events.router.owns(.savePrompt, id: "101"))
+    #expect(NSApp.windows.compactMap { $0 as? ShaarSavePromptPanel }.allSatisfy { !$0.isVisible })
+  }
+
+  @Test func signInPopupSuppressesAndDismissesSavePasswordPrompt() throws {
+    let runtime = SignInWindowTestRuntime()
+    let events = BrowserRuntimeEvents(runtime: runtime)
+    let profile = BrowserProfile(id: UUID(), name: "Work")
+    let flow = try ProfileAccountSignIn(
+      events: events, profile: profile, provider: .google, purpose: .signIn, visible: false)
+    flow.store.library.onLoad = nil
+    defer { flow.cancel() }
+
+    let mainTab = try #require(flow.store.session.selectedSpace.selectedTab)
+    let popupWindowID = try #require(flow.requestedWindow(type: "popup"))
+    let popupTabID = UUID()
+    let popupURL = "https://accounts.google.com/v3/signin/challenge"
+    runtime.tabWindows[popupTabID.uuidString] = popupWindowID
+    runtime.onNewTab?(
+      popupTabID.uuidString, profile.id.uuidString, popupURL, mainTab.id.uuidString, true)
+
+    #expect(events.router.tabOwnerWindowID(for: popupTabID.uuidString) == popupWindowID)
+
+    let payload = savePromptPayload(
+      id: "102", profileID: profile.id, tabID: popupTabID, windowID: popupWindowID,
+      origin: "https://accounts.google.com", pageURL: popupURL)
+    runtime.onSavePromptRequest?(payload)
+
+    #expect(runtime.resolvedSavePrompts == ["102:dismiss"])
+    #expect(!events.router.owns(.savePrompt, id: "102"))
+    #expect(NSApp.windows.compactMap { $0 as? ShaarSavePromptPanel }.allSatisfy { !$0.isVisible })
+  }
+
+  @Test func normalBrowserWindowStillPresentsSavePasswordPrompt() async throws {
+    let runtime = SignInWindowTestRuntime()
+    let events = BrowserRuntimeEvents(runtime: runtime)
+    let profile = BrowserProfile(id: UUID(), name: "Personal")
+    let tab = BrowserTab(url: URL(string: "https://accounts.example.com/login")!)
+    let space = BrowserSpace(
+      profileID: profile.id, name: "Main", symbol: "globe", tint: .ocean,
+      tabs: [tab], selectedTabID: tab.id)
+    let store = BrowserStore(
+      session: try BrowserSession(
+        profiles: [profile], spaces: [space], selectedSpaceID: space.id))
+    let windowID = "normal-window"
+    try runtime.createWindowID(windowID)
+    let engine = try BrowserEngine(
+      events: events, windowID: windowID, store: store, presentsNativePanels: false)
+    defer {
+      engine.savePromptPresenter.close()
+      engine.suspensionTask?.cancel()
+      _ = runtime.closeWindowID(windowID)
+    }
+    store.library.onLoad = nil
+    engine.reconcile()
+
+    await waitForTabOwner(events.router, tabID: tab.id, windowID: windowID)
+    #expect(engine.allowsSavePrompts)
+    #expect(events.router.tabOwnerWindowID(for: tab.id.uuidString) == windowID)
+
+    let payload = savePromptPayload(
+      id: "103", profileID: profile.id, tabID: tab.id, windowID: windowID,
+      origin: "https://accounts.example.com", pageURL: tab.url.absoluteString)
+    runtime.onSavePromptRequest?(payload)
+
+    #expect(store.savePrompt?.id == "103")
+    #expect(store.savePrompt?.kind == .password)
+    #expect(runtime.resolvedSavePrompts.isEmpty)
+    #expect(events.router.owns(.savePrompt, id: "103"))
+
+    store.resolveSavePrompt("103", decision: .save)
+    #expect(store.savePrompt == nil)
+    #expect(runtime.resolvedSavePrompts == ["103:save"])
+    #expect(!events.router.owns(.savePrompt, id: "103"))
+  }
+
+  private func waitForTabOwner(
+    _ router: BrowserRuntimeRouter, tabID: UUID, windowID: String
+  ) async {
+    for _ in 0..<40 where router.tabOwnerWindowID(for: tabID.uuidString) != windowID {
+      try? await Task.sleep(for: .milliseconds(10))
+    }
+  }
+
+  private func savePromptPayload(
+    id: String, profileID: UUID, tabID: UUID, windowID: String, origin: String, pageURL: String
+  ) -> [String: Any] {
+    [
+      "schemaVersion": 1,
+      "kind": "savePromptRequested",
+      "id": id,
+      "prompt": "password",
+      "origin": origin,
+      "pageURL": pageURL,
+      "detail": "user@example.com",
+      "update": false,
+      "profileID": profileID.uuidString,
+      "tabID": tabID.uuidString,
+      "windowID": windowID,
+    ]
+  }
   @Test @MainActor
   func shaarHostWindowDropsChromiumRedispatchedKeyEvent() throws {
     let hostWindow = NSWindow(
@@ -142,6 +265,41 @@ private final class MockCommandDispatchingWindow: NSWindow {
 private final class SignInWindowTestRuntime: ARCChromiumRuntime, @unchecked Sendable {
   var windows: [String: NSWindow] = [:]
   var closedIDs: [String] = []
+  var tabWindows: [String: String] = [:]
+  var resolvedSavePrompts: [String] = []
+
+  override func isWindowOpenID(_ windowID: String) -> Bool {
+    MainActor.assumeIsolated { windows[windowID] != nil }
+  }
+
+  override func loadProfileID(_ profileID: String, completion: @escaping (Error?) -> Void) {
+    completion(nil)
+  }
+
+  override func openTabID(_ tabID: String, profileID: String, windowID: String, url: String) throws
+  {
+    MainActor.assumeIsolated {
+      tabWindows[tabID] = windowID
+    }
+  }
+
+  override func windowID(forTabID tabID: String) -> String? {
+    MainActor.assumeIsolated { tabWindows[tabID] }
+  }
+
+  override func resolveSavePromptRequestID(_ requestID: String, decision: String) {
+    MainActor.assumeIsolated {
+      resolvedSavePrompts.append("\(requestID):\(decision)")
+    }
+  }
+
+  override func placeTabIDs(
+    _ tabIDs: [String], pinnedIDs: [String], profileID: String, windowID: String
+  ) -> Bool { true }
+
+  override func extensions(forProfileID profileID: String) -> [[String: Any]] { [] }
+
+  override func refreshDownloads(forProfileID profileID: String) {}
 
   override func createWindowID(_ windowID: String) throws {
     MainActor.assumeIsolated {

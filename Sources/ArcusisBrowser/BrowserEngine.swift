@@ -1237,12 +1237,16 @@ final class BrowserEngine {
       return
     }
     receivingNativeSelection = true
+    let accepted: Bool
     if store?.session.favoritePages.contains(where: { $0.tab.id == id }) == true {
-      _ = store?.nativeFavoriteActivated(id, profileID: profile)
+      accepted = store?.nativeFavoriteActivated(id, profileID: profile) ?? false
     } else {
-      _ = store?.nativeTabActivated(id, profileID: profile)
+      accepted = store?.nativeTabActivated(id, profileID: profile) ?? false
     }
     receivingNativeSelection = false
+    if !accepted {
+      lastActivatedTabID = nil
+    }
     drainQueuedNativeActivation()
     // Chromium is still notifying its tab strip. The model is current before
     // other saves can run, but opening/reordering tabs must wait until it unwinds.
@@ -1270,6 +1274,15 @@ final class BrowserEngine {
       if !alreadyReconciling { drainQueuedNativeActivation() }
     }
     let profileID = session.selectedSpace.profileID
+    if deletingProfiles.contains(profileID) {
+      if lastActivatedTabID != nil {
+        runtime.clearActiveTab(inWindowID: windowID)
+        lastActivatedTabID = nil
+      }
+      lastActivatedProfileID = nil
+      lastExtensionsProfileID = nil
+      return
+    }
     let profileLoaded = loadedProfiles.contains(profileID)
     let profileChanged = !profileLoaded || lastActivatedProfileID != profileID
     if profileChanged {
@@ -1402,6 +1415,7 @@ final class BrowserEngine {
 
   func refreshExtensions() {
     guard !isClosed, let profile = store?.session.selectedSpace.profileID,
+      !deletingProfiles.contains(profile),
       ExtensionManagementOperation.isValidProfileID(profile.uuidString),
       loadedProfiles.contains(profile)
     else {

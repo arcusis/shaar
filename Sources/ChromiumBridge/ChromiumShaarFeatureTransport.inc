@@ -121,14 +121,19 @@ static BOOL ShaarProfileDeleteErrorIsTransientConflict(shaar_error_code status,
       scope, window, Bytes(transientTabID), Bytes(@"about:blank"), 0, &tab, &openError);
   if (openStatus != SHAAR_OK || !tab) return NO;
   shaar_error closeError = EmptyError();
-  _symbols.tab_close(tab, &closeError);
-  return YES;
+  return _symbols.tab_close(tab, &closeError) == SHAAR_OK;
 }
 
 - (void)shaarRetryDeleteProfileID:(NSString *)resolvedProfileID
                         waiterKey:(NSString *)waiterKey
                      attemptsLeft:(NSInteger)attemptsLeft {
-  if (!_shaarEngine || _shaarQuitting || !_shaarProfileDeleteWaiters[waiterKey]) return;
+  if (!_shaarProfileDeleteWaiters[waiterKey]) return;
+  if (!_shaarEngine || _shaarQuitting) {
+    void (^waiter)(NSError *) = _shaarProfileDeleteWaiters[waiterKey];
+    [_shaarProfileDeleteWaiters removeObjectForKey:waiterKey];
+    if (waiter) waiter(ARCBridgeError(@"Shaar engine is shutting down."));
+    return;
+  }
   shaar_profile *profile = (shaar_profile *)_shaarProfiles[resolvedProfileID].pointerValue;
   auto remove = _shaarLibrary ? (decltype(&shaar_profile_delete))dlsym(_shaarLibrary, "shaar_profile_delete") : nullptr;
   if (!profile || !remove) {
@@ -180,6 +185,7 @@ static BOOL ShaarProfileDeleteErrorIsTransientConflict(shaar_error_code status,
   auto remove = _shaarLibrary ? (decltype(&shaar_profile_delete))dlsym(_shaarLibrary, "shaar_profile_delete") : nullptr;
   shaar_error error = EmptyError();
   NSString *waiterKey = resolvedProfileID.uppercaseString;
+  if (_shaarProfileDeleteWaiters[waiterKey]) return NO;
   if (completion) _shaarProfileDeleteWaiters[waiterKey] = [completion copy];
   const shaar_error_code status = remove ? remove(profile, &error) : SHAAR_NOT_READY;
   if (status == SHAAR_OK) {

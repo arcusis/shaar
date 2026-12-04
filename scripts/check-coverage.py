@@ -29,6 +29,8 @@ UNIT_COVERAGE_EXCLUDES = {
     ("ShaarVerification", "DevToolsRouteProbe.swift"),
     # Idle discard needs a hidden engine window. Its pass and fail paths run there.
     ("ShaarVerification", "SleepingTabsProbe.swift"),
+    # Profile onboarding and sign-in typing verification requires a staged Chromium engine.
+    ("ShaarVerification", "ProfileOnboardingProbe.swift"),
     # The deleted private window and its native-session replacement are covered by the hosted
     # private-window and private-multitab engine shards. Shared BrowserWindow UI stays measured.
     ("ArcusisBrowser", "PrivateBrowserWindow.swift"),

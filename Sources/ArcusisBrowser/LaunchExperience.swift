@@ -173,6 +173,7 @@ final class LaunchExperience {
         Task { @MainActor in
           self?.splashWindow?.orderOut(nil)
           self?.splashWindow = nil
+          self?.flushPendingReveal()
         }
       })
   }

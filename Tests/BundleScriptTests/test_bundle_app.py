@@ -6,6 +6,7 @@ import importlib.util
 import json
 import os
 import plistlib
+import re
 import shutil
 import subprocess
 import sys
@@ -406,7 +407,14 @@ class BundleAppTests(unittest.TestCase):
 
     def test_unsafe_release_config_is_rejected_before_bash_sources_it(self):
         config = self.root / "scripts" / "release-config.sh"
-        config.write_text(config.read_text().replace("SHAAR_BUILD_VERSION=3", "SHAAR_BUILD_VERSION=3;touch pwned"))
+        updated = re.sub(
+            r"SHAAR_BUILD_VERSION=\d+",
+            r"\g<0>;touch pwned",
+            config.read_text(),
+            count=1,
+        )
+        self.assertIn(";touch pwned", updated)
+        config.write_text(updated)
 
         result = self._run("--with-engine")
 

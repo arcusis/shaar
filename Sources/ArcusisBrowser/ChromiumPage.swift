@@ -81,7 +81,7 @@ final class ChromiumPageContainerView: NSView {
     Self.nextSelectionOrder &+= 1
     selectionOrder = Self.nextSelectionOrder
     wantsLayer = true
-    layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+    applyAppearanceBackground()
     for id in retainedPages.keys.filter({ !liveTabs.contains($0) }) {
       if let view = retainedPages.removeValue(forKey: id), view.superview === self {
         view.removeFromSuperview()
@@ -149,6 +149,17 @@ final class ChromiumPageContainerView: NSView {
       layoutSubtreeIfNeeded()
     }
     return true
+  }
+
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    applyAppearanceBackground()
+  }
+
+  private func applyAppearanceBackground() {
+    effectiveAppearance.performAsCurrentDrawingAppearance {
+      layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+    }
   }
 
   override func layout() {

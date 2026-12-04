@@ -227,13 +227,20 @@ struct BrowserEngineTabSwitchPerfTests {
     #expect(historyLoadCount == 1)
     store.dismissCommand()
 
-    // Another history change while closed marks dirty; opening Library drawer refreshes it.
+    // Once history has already been loaded for a profile, change events stay live (needed by LibraryProbe).
     runtime.onLibraryChanged?(profileID.uuidString, "history")
+    #expect(!store.library.isDirty(profileID, section: .history))
+
+    // For a fresh profile whose history has not been loaded yet, opening Library drawer refreshes dirty history.
+    let secondSpace = try #require(store.session.spaces.first { $0.profileID != profileID })
+    let secondProfileID = secondSpace.profileID
+    store.perform(.space(secondSpace.id))
+    runtime.onLibraryChanged?(secondProfileID.uuidString, "history")
     #expect(historyLoadCount == 1)
-    #expect(store.library.isDirty(profileID, section: .history))
+    #expect(store.library.isDirty(secondProfileID, section: .history))
     #expect(store.showLibraryDrawer(.downloads))
     #expect(historyLoadCount == 2)
-    #expect(!store.library.isDirty(profileID, section: .history))
+    #expect(!store.library.isDirty(secondProfileID, section: .history))
   }
 }
 

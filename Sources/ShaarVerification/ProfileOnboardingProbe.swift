@@ -150,25 +150,29 @@ final class ProfileOnboardingProbe {
     let keystrokes: [(String, UInt16)] = [
       ("d", 2), ("a", 0), ("v", 9), ("i", 34), ("d", 2),
     ]
-    for (characters, keyCode) in keystrokes {
-      let timestamp = ProcessInfo.processInfo.systemUptime
-      if let down = NSEvent.keyEvent(
-        with: .keyDown, location: .zero, modifierFlags: [], timestamp: timestamp,
-        windowNumber: flow.window.windowNumber, context: nil, characters: characters,
-        charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode)
-      {
-        flow.window.sendEvent(down)
+    try await Self.withSimulatedKeyWindow(flow.window) {
+      for (characters, keyCode) in keystrokes {
+        let timestamp = ProcessInfo.processInfo.systemUptime
+        if let down = NSEvent.keyEvent(
+          with: .keyDown, location: .zero, modifierFlags: [], timestamp: timestamp,
+          windowNumber: flow.window.windowNumber, context: nil, characters: characters,
+          charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode)
+        {
+          NSApp.sendEvent(down)
+        }
+        if let up = NSEvent.keyEvent(
+          with: .keyUp, location: .zero, modifierFlags: [], timestamp: timestamp + 0.01,
+          windowNumber: flow.window.windowNumber, context: nil, characters: characters,
+          charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode)
+        {
+          NSApp.sendEvent(up)
+        }
+        try await Task.sleep(for: .milliseconds(30))
       }
-      if let up = NSEvent.keyEvent(
-        with: .keyUp, location: .zero, modifierFlags: [], timestamp: timestamp + 0.01,
-        windowNumber: flow.window.windowNumber, context: nil, characters: characters,
-        charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode)
-      {
-        flow.window.sendEvent(up)
-      }
-      try await Task.sleep(for: .milliseconds(30))
+      // Keep the simulated keyWindow active while Blink's async OnKeyboardEventAck
+      // invokes CommandDispatcher::redispatchKeyEvent: -> [NSApp sendEvent:event2].
+      try await Task.sleep(for: .milliseconds(300))
     }
-    try await Task.sleep(for: .milliseconds(300))
     let finalResult = await value(
       tab,
       "({value:(document.getElementById('shaar-typing-test')||{}).value||'',focused:document.activeElement&&document.activeElement.id||''})"
@@ -179,6 +183,50 @@ final class ProfileOnboardingProbe {
         "Sign-in input mismatch: got '\(typed)' expected 'david' (responder=\(type(of: responderView)), active=\(finalResult?["focused"] ?? "nil"))"
       )
     }
+  }
+
+  /// Simulates `window` being `[NSApp keyWindow]` in hidden probe mode without showing
+  /// any window or stealing OS focus, so Chromium's `CommandDispatcher::redispatchKeyEvent:`
+  /// takes the exact same path as real user typing (where AppKit routes `NSEventTypeKeyDown`
+  /// to `[NSApp keyWindow]` even when `event.window` was rewritten to the hidden browser window).
+  private static func withSimulatedKeyWindow(
+    _ target: NSWindow, body: () async throws -> Void
+  ) async rethrows {
+    nonisolated(unsafe) var activeTarget: NSWindow? = target
+    guard
+      let appSendMethod = class_getInstanceMethod(
+        NSApplication.self, #selector(NSApplication.sendEvent(_:))),
+      let winIsKeyMethod = class_getInstanceMethod(
+        NSWindow.self, #selector(getter: NSWindow.isKeyWindow))
+    else {
+      try await body()
+      return
+    }
+    let origAppSend = method_getImplementation(appSendMethod)
+    let origWinIsKey = method_getImplementation(winIsKeyMethod)
+    typealias AppSendFn = @convention(c) (AnyObject, Selector, NSEvent) -> Void
+    typealias WinIsKeyFn = @convention(c) (AnyObject, Selector) -> Bool
+    let appSendBlock: @convention(block) (AnyObject, NSEvent) -> Void = { obj, event in
+      if let target = activeTarget, event.type == .keyDown || event.type == .keyUp {
+        target.sendEvent(event)
+        return
+      }
+      unsafeBitCast(origAppSend, to: AppSendFn.self)(
+        obj, #selector(NSApplication.sendEvent(_:)), event)
+    }
+    let winIsKeyBlock: @convention(block) (AnyObject) -> Bool = { obj in
+      if let target = activeTarget, obj === target { return true }
+      return unsafeBitCast(origWinIsKey, to: WinIsKeyFn.self)(
+        obj, #selector(getter: NSWindow.isKeyWindow))
+    }
+    method_setImplementation(appSendMethod, imp_implementationWithBlock(appSendBlock))
+    method_setImplementation(winIsKeyMethod, imp_implementationWithBlock(winIsKeyBlock))
+    defer {
+      activeTarget = nil
+      method_setImplementation(appSendMethod, origAppSend)
+      method_setImplementation(winIsKeyMethod, origWinIsKey)
+    }
+    try await body()
   }
 
   private static func findRenderWidgetView(in root: NSView) -> NSView? {

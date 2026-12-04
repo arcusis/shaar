@@ -73,6 +73,70 @@ struct ProfileAccountSignInTests {
     #expect(!flow.ownsWindow(popupWindowID))
     #expect(runtime.closedIDs == [popupWindowID, primaryWindowID])
   }
+  @Test @MainActor
+  func shaarHostWindowDropsChromiumRedispatchedKeyEvent() throws {
+    let hostWindow = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 520, height: 680),
+      styleMask: [.titled, .closable], backing: .buffered, defer: false)
+    hostWindow.isReleasedWhenClosed = false
+    let dispatcher = MockChromiumCommandDispatcher()
+    let hiddenBrowserWindow = MockCommandDispatchingWindow(dispatcher: dispatcher)
+    hiddenBrowserWindow.isReleasedWhenClosed = false
+    defer {
+      hostWindow.close()
+      hiddenBrowserWindow.close()
+    }
+
+    let ownKey = try #require(
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: [], timestamp: 1,
+        windowNumber: hostWindow.windowNumber, context: nil, characters: "d",
+        charactersIgnoringModifiers: "d", isARepeat: false, keyCode: 2))
+    #expect(!ARCShaarShouldDropRedispatchedKeyEvent(hostWindow, ownKey))
+    #expect(dispatcher.preSendCount == 0)
+
+    let redispatchedKey = try #require(
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: [], timestamp: 2,
+        windowNumber: hiddenBrowserWindow.windowNumber, context: nil, characters: "d",
+        charactersIgnoringModifiers: "d", isARepeat: false, keyCode: 2))
+    dispatcher.redispatching = false
+    #expect(!ARCShaarShouldDropRedispatchedKeyEvent(hostWindow, redispatchedKey))
+    #expect(dispatcher.preSendCount == 0)
+
+    dispatcher.redispatching = true
+    #expect(ARCShaarShouldDropRedispatchedKeyEvent(hostWindow, redispatchedKey))
+    #expect(dispatcher.preSendCount == 1)
+  }
+}
+
+private final class MockChromiumCommandDispatcher: NSObject {
+  var redispatching = false
+  var preSendCount = 0
+
+  @objc(isEventBeingRedispatched:)
+  func isEventBeingRedispatched(_ event: NSEvent) -> Bool {
+    redispatching
+  }
+
+  @objc(preSendEvent:)
+  func preSendEvent(_ event: NSEvent) -> Bool {
+    preSendCount += 1
+    return redispatching
+  }
+}
+
+private final class MockCommandDispatchingWindow: NSWindow {
+  private let mockDispatcher: MockChromiumCommandDispatcher
+
+  init(dispatcher: MockChromiumCommandDispatcher) {
+    self.mockDispatcher = dispatcher
+    super.init(
+      contentRect: NSRect(x: 0, y: 0, width: 200, height: 200),
+      styleMask: [.titled], backing: .buffered, defer: false)
+  }
+
+  @objc var commandDispatcher: AnyObject { mockDispatcher }
 }
 
 private final class SignInWindowTestRuntime: ARCChromiumRuntime, @unchecked Sendable {

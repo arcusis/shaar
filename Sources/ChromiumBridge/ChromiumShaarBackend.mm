@@ -17,6 +17,8 @@
 
 #import <Security/Security.h>
 #import <CoreFoundation/CoreFoundation.h>
+#import <objc/message.h>
+#import <objc/runtime.h>
 
 #include <dlfcn.h>
 #include <climits>
@@ -39,6 +41,41 @@ typedef shaar_error_code (*ShaarPrintReplyFunction)(const char *request_id, int 
 typedef shaar_error_code (*ShaarExternalAppReplyFunction)(const char *request_id, int accepted);
 
 namespace {
+
+using ShaarSendEventIMP = void (*)(id, SEL, NSEvent *);
+ShaarSendEventIMP gOriginalShaarPageHostSendEvent = nullptr;
+
+void ShaarPageHostWindowSendEvent(id self, SEL _cmd, NSEvent *event) {
+  if ([self isKindOfClass:NSWindow.class] &&
+      ARCShaarShouldDropRedispatchedKeyEvent((NSWindow *)self, event)) {
+    return;
+  }
+  if (gOriginalShaarPageHostSendEvent) {
+    gOriginalShaarPageHostSendEvent(self, _cmd, event);
+  }
+}
+
+void InstallShaarPageHostWindowRedispatchGuard(NSWindow *window) {
+  if (!window) return;
+  Class hostClass = object_getClass(window);
+  if (!hostClass ||
+      ![NSStringFromClass(hostClass) isEqualToString:@"ShaarPageHostWindow"]) {
+    return;
+  }
+  static dispatch_once_t onceToken;
+  dispatch_once(&onceToken, ^{
+    SEL sel = @selector(sendEvent:);
+    Method method = class_getInstanceMethod(hostClass, sel);
+    if (!method) return;
+    gOriginalShaarPageHostSendEvent =
+        reinterpret_cast<ShaarSendEventIMP>(method_getImplementation(method));
+    const char *types = method_getTypeEncoding(method);
+    if (!class_addMethod(hostClass, sel,
+                         reinterpret_cast<IMP>(ShaarPageHostWindowSendEvent), types)) {
+      method_setImplementation(method, reinterpret_cast<IMP>(ShaarPageHostWindowSendEvent));
+    }
+  });
+}
 
 NSError *ShaarError(NSString *message) {
   return [NSError errorWithDomain:@"org.arcusis.shaar.engine" code:1
@@ -1249,6 +1286,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   _shaarWindows[windowID] = [NSValue valueWithPointer:window];
   NSWindow *nativeWindow = (__bridge NSWindow *)_symbols.window_native_window(window);
   if (nativeWindow) {
+    InstallShaarPageHostWindowRedispatchGuard(nativeWindow);
     __weak ARCShaarRuntime *weakSelf = self;
     _hostCloseObservers[windowID] = [NSNotificationCenter.defaultCenter
         addObserverForName:NSWindowWillCloseNotification object:nativeWindow
@@ -2482,3 +2520,29 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
 }
 
 @end
+
+BOOL ARCShaarShouldDropRedispatchedKeyEvent(NSWindow *receiver, NSEvent *event) {
+  if (!event) return NO;
+  const NSEventType type = event.type;
+  if (type != NSEventTypeKeyDown && type != NSEventTypeKeyUp &&
+      type != NSEventTypeFlagsChanged) {
+    return NO;
+  }
+  NSWindow *eventWindow = event.window;
+  if (!eventWindow || eventWindow == receiver) return NO;
+  SEL dispatcherSel = @selector(commandDispatcher);
+  if (![eventWindow respondsToSelector:dispatcherSel]) return NO;
+  id dispatcher = ((id (*)(id, SEL))objc_msgSend)(eventWindow, dispatcherSel);
+  if (!dispatcher) return NO;
+  SEL isRedispatchedSel = @selector(isEventBeingRedispatched:);
+  SEL preSendSel = @selector(preSendEvent:);
+  if (![dispatcher respondsToSelector:isRedispatchedSel] ||
+      ![dispatcher respondsToSelector:preSendSel]) {
+    return NO;
+  }
+  BOOL isRedispatched = ((BOOL (*)(id, SEL, NSEvent *))objc_msgSend)(
+      dispatcher, isRedispatchedSel, event);
+  if (!isRedispatched) return NO;
+  return ((BOOL (*)(id, SEL, NSEvent *))objc_msgSend)(
+      dispatcher, preSendSel, event);
+}

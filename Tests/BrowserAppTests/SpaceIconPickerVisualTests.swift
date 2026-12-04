@@ -22,7 +22,7 @@ final class SpaceIconPickerVisualTests: XCTestCase {
     for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
       let picker = SymbolPicker(symbol: .constant("house"))
       let mounted = try MountedChromeSidebar(
-        view: picker, size: NSSize(width: 330, height: 380), appearance: appearance)
+        view: picker, size: SymbolPicker.popoverSize, appearance: appearance)
       defer { mounted.close() }
       _ = try await mounted.capture(
         to: root.appendingPathComponent("space-icon-picker-\(name).png"),

@@ -1377,7 +1377,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   __weak ARCShaarRuntime *weakSelf = self;
   _hostResizeObservers[windowID] = [NSNotificationCenter.defaultCenter
       addObserverForName:NSViewFrameDidChangeNotification object:view
-                   queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *notification) {
+                   queue:nil usingBlock:^(NSNotification *notification) {
     ARCShaarRuntime *owner = weakSelf;
     if (!owner) return;
     shaar_window *current = (shaar_window *)owner->_shaarWindows[windowID].pointerValue;

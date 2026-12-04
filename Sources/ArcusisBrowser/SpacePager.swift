@@ -9,11 +9,11 @@ import SwiftUI
 @Observable
 final class SpacePagerState {
   var offset: CGFloat = 0
-  var width: CGFloat = 0
-  var reduceMotion = false
-  private var rawOffset: CGFloat = 0
-  private var velocity: CGFloat = 0
-  private var lastTimestamp: TimeInterval = 0
+  @ObservationIgnored var width: CGFloat = 0
+  @ObservationIgnored var reduceMotion = false
+  @ObservationIgnored private var rawOffset: CGFloat = 0
+  @ObservationIgnored private var velocity: CGFloat = 0
+  @ObservationIgnored private var lastTimestamp: TimeInterval = 0
 
   func begin() {
     rawOffset = 0
@@ -119,7 +119,7 @@ struct SpacePager<Content: View>: View {
   }
 
   private func update(_ width: CGFloat) {
-    state.width = width
-    state.reduceMotion = reduceMotion
+    if state.width != width { state.width = width }
+    if state.reduceMotion != reduceMotion { state.reduceMotion = reduceMotion }
   }
 }

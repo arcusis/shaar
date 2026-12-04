@@ -76,6 +76,17 @@ final class ChromiumPageContainerView: NSView {
 
   @discardableResult
   func select(_ page: NSView?, tabID: UUID, liveTabs: Set<UUID>) -> Bool {
+    if let page,
+      pageView === page,
+      page.superview === self,
+      shownTabID == tabID,
+      liveTabs.contains(tabID),
+      !page.isHidden,
+      retainedPages[tabID] === page,
+      retainedPages.keys.allSatisfy(liveTabs.contains)
+    {
+      return false
+    }
     Self.live.add(self)
     shownTabID = liveTabs.contains(tabID) ? tabID : nil
     Self.nextSelectionOrder &+= 1

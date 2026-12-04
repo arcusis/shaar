@@ -79,6 +79,24 @@ final class WindowDragRegionTests: XCTestCase {
     XCTAssertFalse(frame.intersects(trafficLights))
   }
 
+  func testUpdateTitlebarDragViewSkipsRedundantFrameAssignment() {
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
+      styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+      backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    let contentView = window.contentView!
+    let view = FrameCountingView(frame: .zero)
+    contentView.addSubview(view)
+
+    WindowDragRegion.updateTitlebarDragView(view, window: window, contentView: contentView)
+    let assignmentsAfterFirstUpdate = view.frameSetCount
+
+    WindowDragRegion.updateTitlebarDragView(view, window: window, contentView: contentView)
+    XCTAssertEqual(view.frameSetCount, assignmentsAfterFirstUpdate)
+  }
+
   private func capture(bounds: NSRect, trafficLights: NSRect, dragFrame: NSRect) throws {
     let view = DragGeometryCaptureView(
       frame: bounds, trafficLights: trafficLights, dragFrame: dragFrame)
@@ -99,6 +117,15 @@ final class WindowDragRegionTests: XCTestCase {
     let data = try XCTUnwrap(image.representation(using: .png, properties: [:]))
     try data.write(
       to: URL(fileURLWithPath: "/tmp/browser-titlebar-drag-region.png"), options: .atomic)
+  }
+}
+
+@MainActor
+private final class FrameCountingView: NSView {
+  var frameSetCount = 0
+
+  override var frame: NSRect {
+    didSet { frameSetCount += 1 }
   }
 }
 

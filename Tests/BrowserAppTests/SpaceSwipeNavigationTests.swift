@@ -223,6 +223,46 @@ struct SpaceSwipeNavigationTests {
   }
 
   @MainActor
+  @Test func scrollOutsideSidebarRejectsWithoutStartingPagerOrConsumingEvent() throws {
+    let store = BrowserStore()
+    let initialSpaceID = store.session.selectedSpaceID
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 800, height: 600),
+      styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    let sidebarView = SpaceSwipeMonitorView(frame: NSRect(x: 0, y: 0, width: 240, height: 600))
+    let pager = SpacePagerState()
+    pager.width = 240
+    sidebarView.store = store
+    sidebarView.pager = pager
+    window.contentView?.addSubview(sidebarView)
+    defer { sidebarView.detachFromWindow() }
+
+    let monitor = SpaceSwipeWindowMonitor.owner(for: window)
+
+    // Pre-seed pager with non-zero movement so we can verify rejected .began does not reset it.
+    pager.move(delta: 40, timestamp: 1.0, index: 0, count: 2)
+    let offsetBefore = pager.offset
+
+    let beganOutside = SyntheticScrollEvent(
+      targetWindow: window, location: NSPoint(x: 500, y: 300),
+      phase: .began, hasPrecise: true, deltaX: 0, deltaY: 0, timestamp: 2.0)
+    let changedOutside = SyntheticScrollEvent(
+      targetWindow: window, location: NSPoint(x: 500, y: 300),
+      phase: .changed, hasPrecise: true, deltaX: -50, deltaY: 0, timestamp: 2.016)
+    let endedOutside = SyntheticScrollEvent(
+      targetWindow: window, location: NSPoint(x: 500, y: 300),
+      phase: .ended, hasPrecise: true, deltaX: 0, deltaY: 0, timestamp: 2.032)
+
+    #expect(monitor.route(beganOutside) === beganOutside)
+    #expect(pager.offset == offsetBefore)
+    #expect(monitor.route(changedOutside) === changedOutside)
+    #expect(monitor.route(endedOutside) === endedOutside)
+    #expect(store.session.selectedSpaceID == initialSpaceID)
+  }
+
+  @MainActor
   private func makeWindowEvent(for window: NSWindow) -> NSEvent? {
     NSEvent.mouseEvent(
       with: .leftMouseDragged, location: NSPoint(x: 2, y: 0), modifierFlags: [],
@@ -230,4 +270,44 @@ struct SpaceSwipeNavigationTests {
       eventNumber: 1, clickCount: 1,
       pressure: 1)
   }
+}
+
+private final class SyntheticScrollEvent: NSEvent {
+  private let _window: NSWindow?
+  private let _location: NSPoint
+  private let _phase: NSEvent.Phase
+  private let _momentumPhase: NSEvent.Phase
+  private let _hasPrecise: Bool
+  private let _deltaX: CGFloat
+  private let _deltaY: CGFloat
+  private let _timestamp: TimeInterval
+
+  init(
+    targetWindow: NSWindow?, location: NSPoint, phase: NSEvent.Phase,
+    momentumPhase: NSEvent.Phase = [], hasPrecise: Bool, deltaX: CGFloat, deltaY: CGFloat,
+    timestamp: TimeInterval
+  ) {
+    self._window = targetWindow
+    self._location = location
+    self._phase = phase
+    self._momentumPhase = momentumPhase
+    self._hasPrecise = hasPrecise
+    self._deltaX = deltaX
+    self._deltaY = deltaY
+    self._timestamp = timestamp
+    super.init()
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+  override var window: NSWindow? { _window }
+  override var locationInWindow: NSPoint { _location }
+  override var phase: NSEvent.Phase { _phase }
+  override var momentumPhase: NSEvent.Phase { _momentumPhase }
+  override var hasPreciseScrollingDeltas: Bool { _hasPrecise }
+  override var scrollingDeltaX: CGFloat { _deltaX }
+  override var scrollingDeltaY: CGFloat { _deltaY }
+  override var modifierFlags: NSEvent.ModifierFlags { [] }
+  override var timestamp: TimeInterval { _timestamp }
 }

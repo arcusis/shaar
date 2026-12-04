@@ -375,6 +375,19 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       guard let self else { throw CocoaError(.userCancelled) }
       try await self.privateHost?.closeWindows(sourceProfileID: profileID.uuidString)
     }
+    settingsController?.setProfileDeletionLifecycleHandlers(
+      prepare: { [weak self] profileID in
+        guard let self else { throw CocoaError(.userCancelled) }
+        for context in Array(self.contexts.values) {
+          await context.engine.prepareForProfileDeletion(profileID)
+        }
+      },
+      finish: { [weak self] profileID, deleted in
+        guard let self else { return }
+        for context in Array(self.contexts.values) {
+          context.engine.finishProfileDeletion(profileID, deleted: deleted)
+        }
+      })
     settingsController?.setOpenSpaceHandler { [weak self] in self?.openSpaceFromSettings($0) }
     settingsController?.setAccountHandlers(
       connect: { [weak self] profile, option in

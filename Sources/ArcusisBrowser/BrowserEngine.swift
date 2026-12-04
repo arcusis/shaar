@@ -67,6 +67,8 @@ final class BrowserEngine {
   @ObservationIgnored private var loadedProfiles: Set<UUID> = []
   @ObservationIgnored private var loadingProfiles: Set<UUID> = []
   @ObservationIgnored private var failedProfiles: Set<UUID> = []
+  /// Profiles being deleted must stay quiescent while Chromium tears down their data.
+  @ObservationIgnored private var deletingProfiles: Set<UUID> = []
   @ObservationIgnored var liveTabs: Set<UUID> = []
   /// Tabs whose close call is on the stack.
   @ObservationIgnored private var closesInFlight: Set<UUID> = []
@@ -780,6 +782,72 @@ final class BrowserEngine {
     startSleepingTabWatch()
   }
 
+  /// Close all live tabs owned by a profile before Chromium deletes the profile.
+  func prepareForProfileDeletion(_ profileID: UUID) async {
+    deletingProfiles.insert(profileID)
+    var profileTabs = Set<UUID>()
+    if let session = store?.session {
+      for space in session.spaces where space.profileID == profileID {
+        profileTabs.formUnion(space.tabs.map(\.id))
+      }
+      let ownedFavorites = Set(session.favorites.filter { $0.profileID == profileID }.map(\.id))
+      for page in session.favoritePages where ownedFavorites.contains(page.favoriteID) {
+        profileTabs.insert(page.tab.id)
+      }
+    }
+    for tabID in liveTabs
+    where runtime.profileID(forTabID: tabID.uuidString)?.caseInsensitiveCompare(
+      profileID.uuidString) == .orderedSame
+    {
+      profileTabs.insert(tabID)
+    }
+    var awaitingClose: [UUID] = []
+    for id in profileTabs {
+      failedTabs.remove(id)
+      tabsAwaitingProfileReassignment.remove(id)
+      sleepingTabs.forget(id)
+      store?.noteTabAwake(id)
+      let wasLive = liveTabs.remove(id) != nil
+      let hasNativeTab = runtime.windowID(forTabID: id.uuidString) != nil
+      guard wasLive || hasNativeTab else { continue }
+      pages[id] = nil
+      if let inspector = inspectors.removeValue(forKey: id), inspector.isOpen { inspector.close() }
+      developerModels.removeValue(forKey: id)?.close()
+      developmentPages[id] = nil
+      developmentPageURLs[id] = nil
+      developmentProbedURLs[id] = nil
+      developmentProbeRequests[id] = nil
+      cancelDevelopmentProbe(tabID: id)
+      mediaAccess[id] = nil
+      forgetMedia(id)
+      clearFavicon(id)
+      runtime.discardTabID(id.uuidString)
+      awaitingClose.append(id)
+    }
+    guard !awaitingClose.isEmpty else { return }
+    for _ in 0..<80 {
+      guard !isClosed else { return }
+      let allReleased = awaitingClose.allSatisfy { id in
+        runtime.windowID(forTabID: id.uuidString) == nil
+          && events.router.tabOwnerWindowID(for: id.uuidString) == nil
+      }
+      if allReleased { return }
+      do { try await Task.sleep(for: .milliseconds(25)) } catch { return }
+    }
+  }
+
+  /// Resume reconciliation after profile deletion completes or rolls back.
+  func finishProfileDeletion(_ profileID: UUID, deleted: Bool) {
+    deletingProfiles.remove(profileID)
+    if deleted {
+      loadedProfiles.remove(profileID)
+      loadingProfiles.remove(profileID)
+      failedProfiles.remove(profileID)
+      lastTabOrders.removeValue(forKey: profileID)
+    }
+    reconcile()
+  }
+
   /// Drop documents before their saved tabs acquire a different engine profile.
   func discardReassignedTabs(_ ids: Set<UUID>) {
     for id in ids {
@@ -1007,7 +1075,7 @@ final class BrowserEngine {
       forgetMedia(removed)
       clearFavicon(removed)
     }
-    for profile in Set(session.spaces.map(\.profileID)) {
+    for profile in Set(session.spaces.map(\.profileID)) where !deletingProfiles.contains(profile) {
       guard !loadedProfiles.contains(profile), !loadingProfiles.contains(profile),
         !failedProfiles.contains(profile)
       else { continue }
@@ -1020,7 +1088,8 @@ final class BrowserEngine {
         }
       }
     }
-    for space in session.spaces where loadedProfiles.contains(space.profileID) {
+    for space in session.spaces
+    where loadedProfiles.contains(space.profileID) && !deletingProfiles.contains(space.profileID) {
       for tab in space.tabs where !failedTabs.contains(tab.id) {
         guard !tabsAwaitingProfileReassignment.contains(tab.id) else { continue }
         let nativeOwner = runtime.windowID(forTabID: tab.id.uuidString)
@@ -1060,7 +1129,10 @@ final class BrowserEngine {
     }
     let favoritePages = Dictionary(
       uniqueKeysWithValues: session.favoritePages.map { ($0.favoriteID, $0) })
-    for favorite in session.favorites where loadedProfiles.contains(favorite.profileID) {
+    for favorite in session.favorites
+    where loadedProfiles.contains(favorite.profileID)
+      && !deletingProfiles.contains(favorite.profileID)
+    {
       guard let page = favoritePages[favorite.id], !failedTabs.contains(page.tab.id) else {
         continue
       }
@@ -1088,7 +1160,7 @@ final class BrowserEngine {
         notice = ShellL10n.string("This tab could not be opened. Try reloading it.")
       }
     }
-    for profile in loadedProfiles {
+    for profile in loadedProfiles where !deletingProfiles.contains(profile) {
       let tabs = session.spaces.filter { $0.profileID == profile }.flatMap(\.orderedTabs)
         .filter { liveTabs.contains($0.id) }
       let favoriteTabs = session.favorites.compactMap { favorite -> BrowserTab? in

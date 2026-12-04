@@ -86,6 +86,86 @@
   return NO;
 }
 
+static BOOL ShaarProfileDeleteErrorHasMessage(shaar_error_code status, const shaar_error &error,
+                                              NSString *expected) {
+  if (status != SHAAR_CONFLICT || !error.message.data || !error.message.size) return NO;
+  NSString *message = [[NSString alloc] initWithBytes:error.message.data
+                                               length:error.message.size
+                                             encoding:NSUTF8StringEncoding];
+  return [message isEqualToString:expected];
+}
+
+static BOOL ShaarProfileDeleteErrorIsTransientConflict(shaar_error_code status,
+                                                       const shaar_error &error) {
+  return ShaarProfileDeleteErrorHasMessage(status, error, @"profile still has a keep-alive") ||
+         ShaarProfileDeleteErrorHasMessage(status, error, @"profile still owns browser windows");
+}
+
+- (BOOL)shaarReleaseInitialProfileKeepAliveForProfile:(shaar_profile *)profile {
+  if (!_shaarEngine || !profile || !_symbols.tab_open || !_symbols.tab_close) return NO;
+  shaar_window *window = (shaar_window *)_shaarWindows[_shaarPrimaryWindowID].pointerValue;
+  if (!window) {
+    for (NSValue *value in _shaarWindows.allValues) {
+      window = (shaar_window *)value.pointerValue;
+      if (window) break;
+    }
+  }
+  if (!window) return NO;
+  shaar_scope scope = {};
+  scope.size = sizeof(scope);
+  scope.profile = profile;
+  NSString *transientTabID = NSUUID.UUID.UUIDString;
+  shaar_tab *tab = nullptr;
+  shaar_error openError = EmptyError();
+  const shaar_error_code openStatus = _symbols.tab_open(
+      scope, window, Bytes(transientTabID), Bytes(@"about:blank"), 0, &tab, &openError);
+  if (openStatus != SHAAR_OK || !tab) return NO;
+  shaar_error closeError = EmptyError();
+  _symbols.tab_close(tab, &closeError);
+  return YES;
+}
+
+- (void)shaarRetryDeleteProfileID:(NSString *)resolvedProfileID
+                        waiterKey:(NSString *)waiterKey
+                     attemptsLeft:(NSInteger)attemptsLeft {
+  if (!_shaarEngine || _shaarQuitting || !_shaarProfileDeleteWaiters[waiterKey]) return;
+  shaar_profile *profile = (shaar_profile *)_shaarProfiles[resolvedProfileID].pointerValue;
+  auto remove = _shaarLibrary ? (decltype(&shaar_profile_delete))dlsym(_shaarLibrary, "shaar_profile_delete") : nullptr;
+  if (!profile || !remove) {
+    void (^waiter)(NSError *) = _shaarProfileDeleteWaiters[waiterKey];
+    [_shaarProfileDeleteWaiters removeObjectForKey:waiterKey];
+    if (waiter) waiter(ARCBridgeError(@"Close private windows before deleting this profile."));
+    return;
+  }
+  for (NSString *owner in _shaarTabProfiles.allValues) {
+    if ([owner caseInsensitiveCompare:resolvedProfileID] == NSOrderedSame) {
+      void (^waiter)(NSError *) = _shaarProfileDeleteWaiters[waiterKey];
+      [_shaarProfileDeleteWaiters removeObjectForKey:waiterKey];
+      if (waiter) waiter(ARCBridgeError(@"Close private windows before deleting this profile."));
+      return;
+    }
+  }
+  shaar_error error = EmptyError();
+  const shaar_error_code status = remove(profile, &error);
+  if (status == SHAAR_OK) {
+    [_shaarProfiles removeObjectForKey:resolvedProfileID];
+    return;
+  }
+  if (attemptsLeft > 0 && ShaarProfileDeleteErrorIsTransientConflict(status, error)) {
+    __weak ARCShaarRuntime *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(50 * NSEC_PER_MSEC)),
+                   dispatch_get_main_queue(), ^{
+      [weakSelf shaarRetryDeleteProfileID:resolvedProfileID
+                                waiterKey:waiterKey
+                             attemptsLeft:attemptsLeft - 1];
+    });
+    return;
+  }
+  void (^waiter)(NSError *) = _shaarProfileDeleteWaiters[waiterKey];
+  [_shaarProfileDeleteWaiters removeObjectForKey:waiterKey];
+  if (waiter) waiter(ARCBridgeError(@"Close private windows before deleting this profile."));
+}
+
 - (BOOL)shaarDeleteProfileID:(NSString *)profileID {
   return [self shaarDeleteProfileID:profileID completion:nil];
 }
@@ -96,17 +176,33 @@
       ? (shaar_profile *)_shaarProfiles[resolvedProfileID].pointerValue : nullptr;
   if (!profile || !_shaarEngine) return NO;
   for (NSString *owner in _shaarTabProfiles.allValues)
-    if ([owner isEqualToString:resolvedProfileID]) return NO;
+    if ([owner caseInsensitiveCompare:resolvedProfileID] == NSOrderedSame) return NO;
   auto remove = _shaarLibrary ? (decltype(&shaar_profile_delete))dlsym(_shaarLibrary, "shaar_profile_delete") : nullptr;
   shaar_error error = EmptyError();
-  if (completion) _shaarProfileDeleteWaiters[resolvedProfileID] = [completion copy];
+  NSString *waiterKey = resolvedProfileID.uppercaseString;
+  if (completion) _shaarProfileDeleteWaiters[waiterKey] = [completion copy];
   const shaar_error_code status = remove ? remove(profile, &error) : SHAAR_NOT_READY;
-  if (status != SHAAR_OK) {
-    [_shaarProfileDeleteWaiters removeObjectForKey:resolvedProfileID];
-    return NO;
+  if (status == SHAAR_OK) {
+    [_shaarProfiles removeObjectForKey:resolvedProfileID];
+    return YES;
   }
-  [_shaarProfiles removeObjectForKey:resolvedProfileID];
-  return YES;
+  if (completion && ShaarProfileDeleteErrorIsTransientConflict(status, error)) {
+    if (ShaarProfileDeleteErrorHasMessage(status, error, @"profile still has a keep-alive") &&
+        ![self shaarReleaseInitialProfileKeepAliveForProfile:profile]) {
+      [_shaarProfileDeleteWaiters removeObjectForKey:waiterKey];
+      return NO;
+    }
+    __weak ARCShaarRuntime *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(50 * NSEC_PER_MSEC)),
+                   dispatch_get_main_queue(), ^{
+      [weakSelf shaarRetryDeleteProfileID:resolvedProfileID
+                                waiterKey:waiterKey
+                             attemptsLeft:40];
+    });
+    return YES;
+  }
+  [_shaarProfileDeleteWaiters removeObjectForKey:waiterKey];
+  return NO;
 }
 
 - (NSDictionary *)shaarSecurityInfoForTabID:(NSString *)tabID profileID:(NSString *)profileID {

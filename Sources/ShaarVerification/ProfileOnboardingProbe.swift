@@ -61,6 +61,10 @@ final class ProfileOnboardingProbe {
           return value?["ready"] as? Bool == true
             && value?["url"] as? String == self.fixture.absoluteString
         }
+        try await verifySignInTyping(flow: flow, tab: tab)
+        checks.append(
+          "\(option.title): sign-in window types single characters into page input without duplication"
+        )
         if provider != .google {
           try await verifyMetadata(provider: provider, tab: tab)
           checks.append(
@@ -97,6 +101,94 @@ final class ProfileOnboardingProbe {
       && after.catalog.spaces.allSatisfy { owners[$0.id] == $0.profileID }
       && after.windows.map(\.id) == before.windows.map(\.id)
       && after.focusedWindowID == before.focusedWindowID
+  }
+
+  private func verifySignInTyping(flow: ProfileAccountSignIn, tab: UUID) async throws {
+    _ = await value(
+      tab,
+      """
+      (()=>{
+        const existing=document.getElementById('shaar-typing-test');
+        if (existing) existing.remove();
+        const input=document.createElement('input');
+        input.id='shaar-typing-test';
+        input.type='text';
+        input.style.cssText='position:fixed;left:20px;top:20px;width:240px;height:36px;z-index:99999';
+        document.body.append(input);
+        input.focus();
+        return {focused:document.activeElement===input};
+      })()
+      """)
+    runtime.probeSetRendererMetricsVisible(true, forTabID: tab.uuidString)
+    defer { runtime.probeSetRendererMetricsVisible(false, forTabID: tab.uuidString) }
+    flow.engine.focusPage(tab)
+    if let pageView = runtime.view(forTabID: tab.uuidString) {
+      let target = Self.findRenderWidgetView(in: pageView) ?? pageView
+      _ = flow.window.makeFirstResponder(target)
+      runtime.focusTabID(tab.uuidString)
+    }
+    guard let responderView = flow.window.firstResponder as? NSView else {
+      throw Failure(
+        "Sign-in window did not focus Chromium page view (firstResponder=\(String(describing: flow.window.firstResponder)))"
+      )
+    }
+    var ancestor: NSView? = responderView
+    var insidePageContainer = false
+    var insideHostingView = false
+    while let current = ancestor {
+      if current is ChromiumPageContainerView { insidePageContainer = true }
+      if NSStringFromClass(type(of: current)).contains("NSHostingView") {
+        insideHostingView = true
+      }
+      ancestor = current.superview
+    }
+    guard insidePageContainer, !insideHostingView else {
+      throw Failure(
+        "Sign-in responder hierarchy invalid (container=\(insidePageContainer), hosting=\(insideHostingView), responder=\(type(of: responderView)))"
+      )
+    }
+    let keystrokes: [(String, UInt16)] = [
+      ("d", 2), ("a", 0), ("v", 9), ("i", 34), ("d", 2),
+    ]
+    for (characters, keyCode) in keystrokes {
+      let timestamp = ProcessInfo.processInfo.systemUptime
+      if let down = NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: [], timestamp: timestamp,
+        windowNumber: flow.window.windowNumber, context: nil, characters: characters,
+        charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode)
+      {
+        flow.window.sendEvent(down)
+      }
+      if let up = NSEvent.keyEvent(
+        with: .keyUp, location: .zero, modifierFlags: [], timestamp: timestamp + 0.01,
+        windowNumber: flow.window.windowNumber, context: nil, characters: characters,
+        charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode)
+      {
+        flow.window.sendEvent(up)
+      }
+      try await Task.sleep(for: .milliseconds(30))
+    }
+    try await Task.sleep(for: .milliseconds(300))
+    let finalResult = await value(
+      tab,
+      "({value:(document.getElementById('shaar-typing-test')||{}).value||'',focused:document.activeElement&&document.activeElement.id||''})"
+    )
+    let typed = finalResult?["value"] as? String ?? ""
+    guard typed == "david" else {
+      throw Failure(
+        "Sign-in input mismatch: got '\(typed)' expected 'david' (responder=\(type(of: responderView)), active=\(finalResult?["focused"] ?? "nil"))"
+      )
+    }
+  }
+
+  private static func findRenderWidgetView(in root: NSView) -> NSView? {
+    if NSStringFromClass(type(of: root)).contains("RenderWidgetHostViewCocoa") {
+      return root
+    }
+    for child in root.subviews {
+      if let found = findRenderWidgetView(in: child) { return found }
+    }
+    return nil
   }
 
   private func verifyMetadata(provider: AccountProvider, tab: UUID) async throws {

@@ -375,6 +375,19 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       guard let self else { throw CocoaError(.userCancelled) }
       try await self.privateHost?.closeWindows(sourceProfileID: profileID.uuidString)
     }
+    settingsController?.setProfileDeletionLifecycleHandlers(
+      prepare: { [weak self] profileID in
+        guard let self else { throw CocoaError(.userCancelled) }
+        for context in Array(self.contexts.values) {
+          await context.engine.prepareForProfileDeletion(profileID)
+        }
+      },
+      finish: { [weak self] profileID, deleted in
+        guard let self else { return }
+        for context in Array(self.contexts.values) {
+          context.engine.finishProfileDeletion(profileID, deleted: deleted)
+        }
+      })
     settingsController?.setOpenSpaceHandler { [weak self] in self?.openSpaceFromSettings($0) }
     settingsController?.setAccountHandlers(
       connect: { [weak self] profile, option in
@@ -390,18 +403,33 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     }
     installMenus()
     if presentation == .visible {
-      for context in contexts.values where context.id != focused { context.window.orderFront(nil) }
-      (focused.flatMap { contexts[$0] } ?? contexts.values.first)?.window.makeKeyAndOrderFront(nil)
-      if let firstRunMarker,
-        let context = focused.flatMap({ contexts[$0] }) ?? contexts.values.first
-      {
-        let setup = FirstRunSetupWindow(
-          store: context.store, marker: firstRunMarker,
-          location: FirstRunLocation(application: Bundle.main.bundleURL))
-        setup.onClose = { [weak self] in self?.firstRunSetup = nil }
-        firstRunSetup = setup
-        setup.show()
+      let showBrowserWindows = { [weak self] in
+        guard let self else { return }
+        for context in self.contexts.values where context.id != focused {
+          context.window.orderFront(nil)
+        }
+        (focused.flatMap { self.contexts[$0] } ?? self.contexts.values.first)?.window
+          .makeKeyAndOrderFront(nil)
       }
+      let revealWorkspace = { [weak self] in
+        guard let self else { return }
+        if let firstRunMarker = self.firstRunMarker,
+          let context = focused.flatMap({ self.contexts[$0] }) ?? self.contexts.values.first
+        {
+          let setup = FirstRunSetupWindow(
+            store: context.store, marker: firstRunMarker,
+            location: FirstRunLocation(application: Bundle.main.bundleURL))
+          setup.onClose = { [weak self] in
+            self?.firstRunSetup = nil
+            showBrowserWindows()
+          }
+          self.firstRunSetup = setup
+          setup.show()
+        } else {
+          showBrowserWindows()
+        }
+      }
+      LaunchExperience.shared.deferReveal(revealWorkspace)
     }
     for url in pendingURLs { openExternalURL(url) }
     pendingURLs.removeAll()
@@ -1883,6 +1911,8 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
         forEventClass: AEEventClass(kCoreEventClass), andEventID: AEEventID(kAEOpenDocuments))
       host.fileOpenHandlerInstalled = true
       runtime.onReady = { [weak host] in
+        BrowserSettingsAppearance.apply(
+          UserDefaults.standard.string(forKey: "settingsAppearance") ?? "system")
         LaunchExperience.shared.present()
         host?.updater = AppUpdater.forMainBundle { [weak host] in
           host?.detach()

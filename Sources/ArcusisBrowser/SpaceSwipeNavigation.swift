@@ -20,8 +20,8 @@ struct SpaceSwipeNavigation: NSViewRepresentable {
   }
 
   func updateNSView(_ view: SpaceSwipeMonitorView, context: Context) {
-    view.store = store
-    view.pager = pager
+    if view.store !== store { view.store = store }
+    if view.pager !== pager { view.pager = pager }
     view.isRightToLeft = layoutDirection == .rightToLeft
   }
 
@@ -34,7 +34,7 @@ struct SpaceSwipeNavigation: NSViewRepresentable {
 final class SpaceSwipeMonitorView: NSView {
   weak var store: BrowserStore? {
     didSet {
-      if let store { owner?.attach(self, store: store) }
+      if oldValue !== store, let store { owner?.attach(self, store: store) }
     }
   }
   weak var pager: SpacePagerState?
@@ -181,14 +181,16 @@ final class SpaceSwipeWindowMonitor {
     closeObserver = nil
   }
 
-  func route(_ event: NSEvent) -> NSEvent? {
-    guard let store, let window, let view = clientView, let pager = view.pager else { return event }
-    let modalOwnsInput =
-      store.commandIsOpen || store.sheet != nil || !store.installationRequests.isEmpty
+  private func modalOwnsInput(store: BrowserStore, window: NSWindow) -> Bool {
+    store.commandIsOpen || store.sheet != nil || !store.installationRequests.isEmpty
       || !store.websitePermissionRequests.isEmpty || store.savePrompt != nil
       || store.libraryDrawerSection != nil
       || window.attachedSheet != nil || NSApp.modalWindow != nil
-    guard event.window === window, !modalOwnsInput, !event.modifierFlags.contains(.command) else {
+  }
+
+  func route(_ event: NSEvent) -> NSEvent? {
+    guard let store, let window, let view = clientView, let pager = view.pager else { return event }
+    guard event.window === window, !event.modifierFlags.contains(.command) else {
       if tracking { pager.finish(store: store, cancelled: true) }
       tracking = false
       gestureActive = false
@@ -196,20 +198,40 @@ final class SpaceSwipeWindowMonitor {
       return event
     }
     if event.phase.contains(.began) {
+      let inSidebar =
+        event.hasPreciseScrollingDeltas
+        && view.bounds.contains(view.convert(event.locationInWindow, from: nil))
+      if !inSidebar {
+        if tracking { pager.finish(store: store, cancelled: true) }
+        tracking = false
+        gestureActive = true
+        consumeMomentum = false
+        rejected = true
+        return event
+      }
+      if modalOwnsInput(store: store, window: window) {
+        if tracking { pager.finish(store: store, cancelled: true) }
+        tracking = false
+        gestureActive = false
+        rejected = true
+        return event
+      }
       tracking = false
       gestureActive = true
       consumeMomentum = false
-      rejected =
-        !event.hasPreciseScrollingDeltas
-        || !view.bounds.contains(view.convert(event.locationInWindow, from: nil))
+      rejected = false
       pager.begin()
     }
     if !event.momentumPhase.isEmpty {
-      let consumed = consumeMomentum
+      guard consumeMomentum else { return event }
+      if modalOwnsInput(store: store, window: window) {
+        consumeMomentum = false
+        return event
+      }
       if event.momentumPhase.contains(.ended) || event.momentumPhase.contains(.cancelled) {
         consumeMomentum = false
       }
-      return consumed ? nil : event
+      return nil
     }
     if event.phase.contains(.cancelled) || event.phase.contains(.ended) {
       gestureActive = false
@@ -217,13 +239,22 @@ final class SpaceSwipeWindowMonitor {
         rejected = false
         return event
       }
-      pager.finish(store: store, cancelled: event.phase.contains(.cancelled))
+      let cancelled =
+        event.phase.contains(.cancelled) || modalOwnsInput(store: store, window: window)
+      pager.finish(store: store, cancelled: cancelled)
       tracking = false
-      consumeMomentum = true
+      consumeMomentum = !cancelled
       rejected = false
-      return nil
+      return cancelled && !event.phase.contains(.cancelled) ? event : nil
     }
     guard gestureActive, !rejected, !event.phase.isEmpty else { return event }
+    if modalOwnsInput(store: store, window: window) {
+      if tracking { pager.finish(store: store, cancelled: true) }
+      tracking = false
+      gestureActive = false
+      rejected = true
+      return event
+    }
     if !tracking {
       guard abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY), event.scrollingDeltaX != 0
       else {
@@ -246,18 +277,15 @@ final class SpaceSwipeWindowMonitor {
     _ event: NSEvent, deltaX: CGFloat, deltaY: CGFloat, eventWindow: NSWindow? = nil
   ) -> NSEvent? {
     guard let store, let window else { return event }
-    let modalOwnsInput =
-      store.commandIsOpen || store.sheet != nil || !store.installationRequests.isEmpty
-      || !store.websitePermissionRequests.isEmpty || store.savePrompt != nil
-      || store.libraryDrawerSection != nil
-      || window.attachedSheet != nil
-      || NSApp.modalWindow != nil
+    guard (eventWindow ?? event.window) === window, !event.modifierFlags.contains(.command) else {
+      return event
+    }
     let result = SpaceSwipeNavigationDecision.route(
       deltaX: deltaX,
       deltaY: deltaY,
-      eventBelongsToWindow: (eventWindow ?? event.window) === window,
-      commandPressed: event.modifierFlags.contains(.command),
-      modalOwnsInput: modalOwnsInput,
+      eventBelongsToWindow: true,
+      commandPressed: false,
+      modalOwnsInput: modalOwnsInput(store: store, window: window),
       isRightToLeft: clientView?.isRightToLeft ?? false
     ) { offset in
       store.cycleSpace(by: offset)

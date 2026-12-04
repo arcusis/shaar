@@ -103,7 +103,12 @@ struct BrowserWindow: View {
     .background { SavePromptAnchor(store: store) }
     .environment(\.browserWindowIsFullScreen, isFullScreen)
     .coordinateSpace(name: "browser-window")
-    .onPreferenceChange(WebContentFramePreferenceKey.self) { webContentFrame = $0 }
+    .onPreferenceChange(WebContentFramePreferenceKey.self) { frame in
+      guard store.commandIsOpen else { return }
+      if webContentFrame != frame {
+        webContentFrame = frame
+      }
+    }
     .animation(
       spaceReduceMotion ? nil : .spring(duration: 0.18, bounce: 0.15), value: store.commandIsOpen
     )
@@ -179,6 +184,8 @@ struct BrowserWindow: View {
       if isOpen {
         store.engine?.extensionPanel = nil
         pageIsFocused = false
+      } else if webContentFrame != .zero {
+        webContentFrame = .zero
       }
       if !isOpen && store.pageFind == nil {
         if let privatePage = store.privatePage, let id = store.session.selectedPage?.tab.id {
@@ -282,11 +289,13 @@ struct BrowserWindow: View {
       .focusEffectDisabled()
       .focused($pageIsFocused)
       .background {
-        GeometryReader { geometry in
-          Color.clear.preference(
-            key: WebContentFramePreferenceKey.self,
-            value: geometry.frame(in: .named("browser-window"))
-          )
+        if store.commandIsOpen {
+          GeometryReader { geometry in
+            Color.clear.preference(
+              key: WebContentFramePreferenceKey.self,
+              value: geometry.frame(in: .named("browser-window"))
+            )
+          }
         }
       }
       if let notice = store.storageNotice {
@@ -309,6 +318,11 @@ struct BrowserWindow: View {
     )
     .background(Color(nsColor: .textBackgroundColor))
     .clipShape(RoundedRectangle(cornerRadius: BrowserChromeLayout.pageCardRadius))
+    .background {
+      RoundedRectangle(cornerRadius: BrowserChromeLayout.pageCardRadius)
+        .fill(Color(nsColor: .textBackgroundColor))
+        .shadow(color: .black.opacity(0.08), radius: 8, y: 3)
+    }
     .onDrop(
       of: BrowserExternalDrop.typeIdentifiers, isTargeted: nil,
       perform: { providers in
@@ -319,7 +333,6 @@ struct BrowserWindow: View {
       RoundedRectangle(cornerRadius: BrowserChromeLayout.pageCardRadius)
         .strokeBorder(.black.opacity(0.07))
     )
-    .shadow(color: .black.opacity(0.08), radius: 8, y: 3)
   }
 
   /// An overlay, so it never affects window layout, that takes no clicks while the launcher is
@@ -358,14 +371,13 @@ struct BrowserWindow: View {
     )
   }
 
+  @ViewBuilder
   private var commandPanelLayer: some View {
-    GeometryReader { geometry in
-      if store.commandIsOpen {
+    if store.commandIsOpen {
+      GeometryReader { geometry in
         commandPanel(in: geometry.size)
       }
     }
-    .allowsHitTesting(store.commandIsOpen)
-    .accessibilityHidden(!store.commandIsOpen)
   }
 
   private func commandPanel(in size: CGSize) -> some View {

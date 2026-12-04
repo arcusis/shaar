@@ -33,6 +33,8 @@ final class BrowserSettingsState {
   var onDisconnectAccount: (UUID, AccountProvider) -> Void = { _, _ in }
   var onAddProfile: () -> Void = {}
   var onClosePrivateWindowsForProfile: (UUID) async throws -> Void = { _ in }
+  var onPrepareProfileDeletion: (UUID) async throws -> Void = { _ in }
+  var onFinishProfileDeletion: (UUID, Bool) -> Void = { _, _ in }
   var onRestart: (() -> String?)?
 
   init(
@@ -341,8 +343,17 @@ final class BrowserSettingsState {
     try draft.deleteProfile(id, movingSpacesTo: destinationID)
     try workspace.validateWritableSnapshot()
     try await onClosePrivateWindowsForProfile(id)
+    try await onPrepareProfileDeletion(id)
+    var engineDeleted = false
+    var finished = false
+    defer {
+      if !finished { onFinishProfileDeletion(id, engineDeleted) }
+    }
     try await profileBackend.deleteProfile(id)
+    engineDeleted = true
     try workspace.deleteProfile(id, movingSpacesTo: destinationID)
+    finished = true
+    onFinishProfileDeletion(id, true)
     if selectedProfileID == id {
       _ = selectProfile(destinationID ?? workspace.workspace.catalog.profiles.first?.id)
     }
@@ -539,6 +550,14 @@ final class BrowserSettingsController: NSObject {
 
   func setClosePrivateWindowsHandler(_ handler: @escaping (UUID) async throws -> Void) {
     state.onClosePrivateWindowsForProfile = handler
+  }
+
+  func setProfileDeletionLifecycleHandlers(
+    prepare: @escaping (UUID) async throws -> Void,
+    finish: @escaping (UUID, Bool) -> Void
+  ) {
+    state.onPrepareProfileDeletion = prepare
+    state.onFinishProfileDeletion = finish
   }
 
   @discardableResult

@@ -5,6 +5,7 @@
 import BrowserCore
 import ChromiumBridge
 import Foundation
+import Testing
 import XCTest
 
 @testable import ArcusisBrowser
@@ -138,6 +139,172 @@ final class ProfileDeletionPersistenceTests: XCTestCase {
     try original.write(to: file.url)
     XCTAssertEqual(try file.load(), before)
   }
+
+  func testDeletingIdleWorkProfileWithEmptySpaceRemovesProfileAndSpace() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let workspace = try BrowserWorkspaceStore(
+      file: WorkspaceFile(
+        url: root.appending(path: "workspace.json"),
+        legacySessionURL: root.appending(path: "legacy.json")))
+    let workProfile = try XCTUnwrap(
+      workspace.workspace.catalog.profiles.first(where: { $0.name == "Work" }))
+    let personalProfile = try XCTUnwrap(
+      workspace.workspace.catalog.profiles.first(where: { $0.id != workProfile.id }))
+    XCTAssertEqual(
+      workspace.workspace.catalog.spaces.filter { $0.profileID == workProfile.id }.count, 1)
+    let profileDirectory = root.appending(path: "Profile \(workProfile.id.uuidString.lowercased())")
+    try FileManager.default.createDirectory(at: profileDirectory, withIntermediateDirectories: true)
+    let runtime = ProfileDirectoryRuntime(directory: profileDirectory)
+    let backend = ProfileSettingsStub()
+    let state = BrowserSettingsState(
+      workspace: workspace, preferences: BrowserPreferencesStore(), runtime: runtime,
+      profileBackend: backend)
+    var events: [String] = []
+    state.onPrepareProfileDeletion = { id in
+      XCTAssertEqual(id, workProfile.id)
+      events.append("prepare")
+    }
+    state.onFinishProfileDeletion = { id, deleted in
+      XCTAssertEqual(id, workProfile.id)
+      events.append("finish:\(deleted)")
+    }
+
+    try await state.deleteProfile(workProfile.id, movingSpacesTo: nil)
+
+    XCTAssertEqual(events, ["prepare", "finish:true"])
+    XCTAssertEqual(backend.calls.map(\.0), ["load", "delete"])
+    XCTAssertFalse(workspace.workspace.catalog.profiles.contains { $0.id == workProfile.id })
+    XCTAssertTrue(workspace.workspace.catalog.profiles.contains { $0.id == personalProfile.id })
+    XCTAssertTrue(
+      workspace.workspace.catalog.spaces.filter { $0.profileID == workProfile.id }.isEmpty)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: profileDirectory.path))
+  }
+
+  func testDeleteEngineProfileNormalizesUUIDCasingAndRejectsMalformedIDs() async throws {
+    let runtime = ProfileDeletionCasingRuntime()
+    let id = UUID()
+
+    try await runtime.deleteEngineProfileID(id.uuidString.lowercased())
+    XCTAssertEqual(runtime.deletedProfileIDs, [id.uuidString])
+
+    do {
+      try await runtime.deleteEngineProfileID("not-a-uuid")
+      XCTFail("Expected malformed profile ID to fail")
+    } catch {}
+    XCTAssertEqual(runtime.deletedProfileIDs, [id.uuidString])
+  }
+}
+
+@Suite @MainActor
+struct ProfileDeletionEngineTests {
+  @Test func deletingProfileClosesLiveRegularTabsBeforeEngineDelete() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let workspace = try BrowserWorkspaceStore(
+      file: WorkspaceFile(
+        url: root.appending(path: "workspace.json"),
+        legacySessionURL: root.appending(path: "legacy.json")))
+    let windowID = try #require(workspace.workspace.windows.first?.id)
+    let workProfile = try #require(
+      workspace.workspace.catalog.profiles.first(where: { $0.name == "Work" }))
+    let workSpace = try #require(
+      workspace.workspace.catalog.spaces.first(where: { $0.profileID == workProfile.id }))
+    let store = try #require(workspace.stores[windowID])
+    store.perform(.space(workSpace.id))
+    store.perform(.open(URL(string: "https://example.test/work")!))
+    let workTab = try #require(store.session.selectedPage?.tab.id)
+
+    let profileDirectory = root.appending(path: "Profile \(workProfile.id.uuidString.lowercased())")
+    try FileManager.default.createDirectory(at: profileDirectory, withIntermediateDirectories: true)
+    let runtime = ProfileDeletionTabRuntime()
+    runtime.directory = profileDirectory
+    let engine = try BrowserEngine(
+      events: BrowserRuntimeEvents(runtime: runtime), windowID: windowID.uuidString, store: store,
+      presentsNativePanels: false)
+    defer { engine.suspensionTask?.cancel() }
+    store.library.onLoad = nil
+    engine.reconcile()
+    for _ in 0..<40 where !engine.liveTabs.contains(workTab) {
+      try await Task.sleep(for: .milliseconds(25))
+    }
+    #expect(engine.liveTabs.contains(workTab))
+    #expect(runtime.liveTabIDs(forProfileID: workProfile.id) == [workTab.uuidString])
+
+    let backend = ProfileDeletionCheckingBackend { id in
+      #expect(runtime.liveTabIDs(forProfileID: id).isEmpty)
+    }
+    let state = BrowserSettingsState(
+      workspace: workspace, preferences: BrowserPreferencesStore(), runtime: runtime,
+      profileBackend: backend)
+    state.onPrepareProfileDeletion = { id in
+      await engine.prepareForProfileDeletion(id)
+    }
+    state.onFinishProfileDeletion = { id, deleted in
+      engine.finishProfileDeletion(id, deleted: deleted)
+    }
+
+    try await state.deleteProfile(workProfile.id, movingSpacesTo: nil)
+
+    #expect(backend.deletedIDs == [workProfile.id])
+    #expect(!engine.liveTabs.contains(workTab))
+    #expect(runtime.liveTabIDs(forProfileID: workProfile.id).isEmpty)
+    #expect(!workspace.workspace.catalog.profiles.contains { $0.id == workProfile.id })
+  }
+
+  @Test func failedEngineDeleteResumesReconciliationAndRestoresProfileTabs() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let workspace = try BrowserWorkspaceStore(
+      file: WorkspaceFile(
+        url: root.appending(path: "workspace.json"),
+        legacySessionURL: root.appending(path: "legacy.json")))
+    let windowID = try #require(workspace.workspace.windows.first?.id)
+    let workProfile = try #require(
+      workspace.workspace.catalog.profiles.first(where: { $0.name == "Work" }))
+    let workSpace = try #require(
+      workspace.workspace.catalog.spaces.first(where: { $0.profileID == workProfile.id }))
+    let store = try #require(workspace.stores[windowID])
+    store.perform(.space(workSpace.id))
+    store.perform(.open(URL(string: "https://example.test/work")!))
+    let workTab = try #require(store.session.selectedPage?.tab.id)
+
+    let profileDirectory = root.appending(path: "Profile \(workProfile.id.uuidString.lowercased())")
+    try FileManager.default.createDirectory(at: profileDirectory, withIntermediateDirectories: true)
+    let runtime = ProfileDeletionTabRuntime()
+    runtime.directory = profileDirectory
+    let engine = try BrowserEngine(
+      events: BrowserRuntimeEvents(runtime: runtime), windowID: windowID.uuidString, store: store,
+      presentsNativePanels: false)
+    defer { engine.suspensionTask?.cancel() }
+    store.library.onLoad = nil
+    engine.reconcile()
+    for _ in 0..<40 where !engine.liveTabs.contains(workTab) {
+      try await Task.sleep(for: .milliseconds(25))
+    }
+    #expect(engine.liveTabs.contains(workTab))
+
+    let backend = ProfileDeletionCheckingBackend { _ in
+      throw CocoaError(.fileWriteUnknown)
+    }
+    let state = BrowserSettingsState(
+      workspace: workspace, preferences: BrowserPreferencesStore(), runtime: runtime,
+      profileBackend: backend)
+    state.onPrepareProfileDeletion = { id in
+      await engine.prepareForProfileDeletion(id)
+    }
+    state.onFinishProfileDeletion = { id, deleted in
+      engine.finishProfileDeletion(id, deleted: deleted)
+    }
+
+    await #expect(throws: (any Error).self) {
+      try await state.deleteProfile(workProfile.id, movingSpacesTo: nil)
+    }
+
+    #expect(workspace.workspace.catalog.profiles.contains { $0.id == workProfile.id })
+    #expect(engine.liveTabs.contains(workTab))
+    #expect(runtime.liveTabIDs(forProfileID: workProfile.id) == [workTab.uuidString])
+  }
 }
 
 @MainActor
@@ -151,5 +318,98 @@ private final class ProfileDirectoryRuntime: ARCShaarRuntime {
 
   override func profileDataDirectory(forProfileID profileID: String) -> URL? {
     directory
+  }
+}
+
+private final class ProfileDeletionTabRuntime: ARCChromiumRuntime, @unchecked Sendable {
+  nonisolated(unsafe) var directory: URL?
+  nonisolated(unsafe) var tabWindows: [String: String] = [:]
+  nonisolated(unsafe) var tabProfiles: [String: String] = [:]
+
+  override func profileDataDirectory(forProfileID profileID: String) -> URL? {
+    directory
+  }
+
+  override func isWindowOpenID(_ windowID: String) -> Bool {
+    true
+  }
+
+  override func loadProfileID(_ profileID: String, completion: @escaping (Error?) -> Void) {
+    completion(nil)
+  }
+
+  override func openTabID(
+    _ tabID: String, profileID: String, windowID: String, url: String
+  ) throws {
+    tabWindows[tabID] = windowID
+    tabProfiles[tabID] = profileID
+  }
+
+  override func windowID(forTabID tabID: String) -> String? {
+    tabWindows[tabID]
+  }
+
+  override func profileID(forTabID tabID: String) -> String? {
+    tabProfiles[tabID]
+  }
+
+  override func placeTabIDs(
+    _ tabIDs: [String], pinnedIDs: [String], profileID: String, windowID: String
+  ) -> Bool {
+    true
+  }
+
+  override func discardTabID(_ tabID: String) {
+    let windowID = tabWindows.removeValue(forKey: tabID)
+    tabProfiles.removeValue(forKey: tabID)
+    if let windowID {
+      onTabClosed?(tabID, windowID)
+    }
+  }
+
+  override func extensions(forProfileID profileID: String) -> [[String: Any]] { [] }
+
+  override func refreshDownloads(forProfileID profileID: String) {}
+
+  func liveTabIDs(forProfileID profileID: UUID) -> [String] {
+    tabProfiles.compactMap { tabID, owner in
+      owner.caseInsensitiveCompare(profileID.uuidString) == .orderedSame ? tabID : nil
+    }
+  }
+}
+
+@MainActor
+private final class ProfileDeletionCheckingBackend: ProfileSettingsBackend {
+  let onDelete: (UUID) throws -> Void
+  private(set) var deletedIDs: [UUID] = []
+
+  init(onDelete: @escaping (UUID) throws -> Void) {
+    self.onDelete = onDelete
+  }
+
+  func loadProfile(_ id: UUID) async throws {}
+  func clearSiteData(_ id: UUID) async throws {}
+  func clearCache(_ id: UUID) async throws {}
+  func permissionOrigins(_ id: UUID) async throws -> [String] { [] }
+  func permissions(_ id: UUID, origin: String) async throws -> [String: NSDictionary] { [:] }
+  func resetPermissions(_ id: UUID, origin: String) async throws {}
+  func thirdPartyCookiesBlocked(_ id: UUID) -> Bool? { false }
+  func setThirdPartyCookiesBlocked(_ blocked: Bool, profileID: UUID) async throws {}
+  func deleteProfile(_ id: UUID) async throws {
+    try onDelete(id)
+    deletedIDs.append(id)
+  }
+}
+
+private final class ProfileDeletionCasingRuntime: ARCShaarRuntime {
+  private(set) var deletedProfileIDs: [String] = []
+
+  @objc(shaarDeleteProfileID:completion:)
+  func interceptShaarDeleteProfileID(
+    _ profileID: String, completion: ((Error?) -> Void)?
+  ) -> Bool {
+    deletedProfileIDs.append(profileID)
+    completion?(nil)
+    return true
   }
 }

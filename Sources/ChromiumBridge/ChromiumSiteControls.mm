@@ -160,16 +160,21 @@ static NSMutableDictionary<NSString *, NSNumber *> *ShaarManagedCookiePolicyCach
 }
 
 - (void)deleteEngineProfileID:(NSString *)profileID completion:(void (^)(NSError *))completion {
-  if (!ARCIsCanonicalID(profileID)) {
+  NSString *validated = ARCValidatedProfileID(profileID);
+  if (!validated) {
     completion(ARCBridgeError(@"Close private windows before deleting this profile."));
     return;
   }
-  if (![self shaarDeleteProfileID:profileID completion:completion]) {
+  if (![self shaarDeleteProfileID:validated completion:completion]) {
     completion(ARCBridgeError(@"Close private windows before deleting this profile."));
     return;
   }
-  [ShaarCookiePolicyCache(self) removeObjectForKey:profileID];
-  [ShaarManagedCookiePolicyCache(self) removeObjectForKey:profileID];
+  [ShaarCookiePolicyCache(self) removeObjectForKey:validated];
+  [ShaarManagedCookiePolicyCache(self) removeObjectForKey:validated];
+  if (![validated isEqualToString:profileID]) {
+    [ShaarCookiePolicyCache(self) removeObjectForKey:profileID];
+    [ShaarManagedCookiePolicyCache(self) removeObjectForKey:profileID];
+  }
 }
 
 - (NSDictionary<NSString *, id> *)securityInfoForTabID:(NSString *)tabID profileID:(NSString *)profileID {

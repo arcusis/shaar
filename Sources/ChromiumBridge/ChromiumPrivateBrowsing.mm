@@ -546,21 +546,25 @@ void PrivateLifecycleFinish(void (^completion)(BOOL), BOOL accepted) {
   NSMutableDictionary *window = ARCPrivateShaarState(self)[@"windows"][windowID];
   NSView *view = (__bridge NSView *)host(PrivateWindow(window));
   if (!view || window[@"resizeObserver"]) return view;
+  static const auto resize = PrivateSymbol<decltype(&shaar_window_host_resize)>(
+      "shaar_window_host_resize");
+  if (!resize) return view;
   view.postsFrameChangedNotifications = YES;
   __weak ARCShaarRuntime *weakSelf = self;
   window[@"resizeObserver"] = [NSNotificationCenter.defaultCenter
       addObserverForName:NSViewFrameDidChangeNotification object:view
-                   queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *notification) {
+                   queue:nil usingBlock:^(NSNotification *notification) {
     ARCShaarRuntime *owner = weakSelf;
     if (!owner) return;
-    NSDictionary *current = ARCPrivateShaarState(owner)[@"windows"][windowID];
-    auto resize = PrivateSymbol<decltype(&shaar_window_host_resize)>(
-        "shaar_window_host_resize");
-    if (!current || !resize) return;
+    NSMutableDictionary *current = ARCPrivateShaarState(owner)[@"windows"][windowID];
+    shaar_engine *engine = [owner privateEngineHandle];
+    if (!current || !engine) return;
     NSSize size = [(NSView *)notification.object bounds].size;
+    NSValue *last = current[@"hostSize"];
+    if (last && NSEqualSizes(last.sizeValue, size)) return;
+    current[@"hostSize"] = [NSValue valueWithSize:size];
     shaar_error error = ARCPrivateShaarEmptyError();
-    resize([owner privateEngineHandle], PrivateWindow(current),
-           size.width, size.height, &error);
+    resize(engine, PrivateWindow(current), size.width, size.height, &error);
   }];
   return view;
 }

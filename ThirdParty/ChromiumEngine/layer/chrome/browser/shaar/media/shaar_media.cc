@@ -79,6 +79,13 @@ base::DictValue OverlayElementState(content::WebContents* contents,
   const auto found = element_states.find(contents);
   if (found == element_states.end())
     return state;
+  // Preserve active content::MediaSession state when no DOM <audio>/<video>
+  // element was found (e.g. detached Audio(), Shadow DOM, or Web Audio API).
+  if (found->second.FindBool("elementPlayable") == false) {
+    const std::string* session_playback = state.FindString("playbackState");
+    if (session_playback && *session_playback != "none")
+      return state;
+  }
   for (auto item : found->second)
     state.Set(item.first, item.second.Clone());
   if (const auto playable = found->second.FindBool("elementPlayable")) {

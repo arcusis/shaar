@@ -29,6 +29,33 @@ final class ChromiumPageLayoutTests: XCTestCase {
     XCTAssertNil(second.superview)
   }
 
+  func testSelectingAlreadyActivePageWithUnchangedLiveTabsEarlyOutsWithoutLayout() {
+    let container = ChromiumPageContainerView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+    let firstID = UUID()
+    let secondID = UUID()
+    let first = NSView(frame: .zero)
+    let second = NSView(frame: .zero)
+    let both: Set<UUID> = [firstID, secondID]
+
+    XCTAssertTrue(container.select(first, tabID: firstID, liveTabs: both))
+    XCTAssertTrue(container.select(second, tabID: secondID, liveTabs: both))
+    XCTAssertTrue(container.select(first, tabID: firstID, liveTabs: both))
+
+    // Mark dirty and re-select the exact same page and live tabs; early-out should skip layout.
+    container.needsLayout = true
+    XCTAssertFalse(container.select(first, tabID: firstID, liveTabs: both))
+    XCTAssertTrue(container.needsLayout)
+    XCTAssertTrue(first.superview === container)
+    XCTAssertFalse(first.isHidden)
+    XCTAssertTrue(second.superview === container)
+    XCTAssertTrue(second.isHidden)
+
+    // Removing a dead tab from liveTabs bypasses the early-out and prunes it.
+    XCTAssertFalse(container.select(first, tabID: firstID, liveTabs: [firstID]))
+    XCTAssertNil(second.superview)
+    XCTAssertFalse(container.needsLayout)
+  }
+
   func testAttachedPageTracksInitialBoundsAndSubsequentResizes() throws {
     let container = ChromiumPageContainerView(frame: NSRect(x: 0, y: 0, width: 720, height: 480))
     let page = LayoutColorView(frame: .zero, color: .systemBlue)

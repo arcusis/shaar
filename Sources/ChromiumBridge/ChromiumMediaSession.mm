@@ -341,6 +341,18 @@ static void ShaarPublishPictureInPicture(ARCShaarRuntime *runtime, NSString *tab
     runtime.onPictureInPictureChanged(tabID, active);
 }
 
+static void (^ShaarMediaRefreshAfterControl(ARCShaarRuntime *runtime,
+                                            NSString *tabID))(NSDictionary *, NSError *) {
+  __weak ARCShaarRuntime *weakRuntime = runtime;
+  return ^(NSDictionary *result, NSError *error) {
+    ARCShaarRuntime *strongRuntime = weakRuntime;
+    if (!error && strongRuntime) {
+      [ShaarMediaCache(strongRuntime, ShaarMediaRefreshKey) removeObjectForKey:tabID];
+      [strongRuntime mediaSessionStateForTabID:tabID];
+    }
+  };
+}
+
 @implementation ARCShaarRuntime (MediaSession)
 
 - (void)receiveShaarMediaEventForTabID:(NSString *)tabID payload:(NSDictionary *)payload {
@@ -393,17 +405,18 @@ static void ShaarPublishPictureInPicture(ARCShaarRuntime *runtime, NSString *tab
   NSDate *last = refreshes[tabID];
   if (!last || [last timeIntervalSinceNow] < -1) {
     refreshes[tabID] = NSDate.date;
+    __weak typeof(self) weakSelf = self;
     [self shaarSubmit:SHAAR_OP_MEDIA_GET_STATE profileID:profileID tabID:tabID
              payload:@{@"schemaVersion": @1} completion:^(NSDictionary *result, NSError *error) {
-      if (error || ![self shaarProfileIDForTabID:tabID]) return;
+      typeof(self) strongSelf = weakSelf;
+      if (error || !strongSelf || ![strongSelf shaarProfileIDForTabID:tabID]) return;
       NSDictionary *state = ARCShaarMediaPublicState(result);
-      ShaarPublishPictureInPicture(self, tabID, state[@"pictureInPicture"] != nil);
-      ShaarPublishMediaState(self, tabID, state);
-      __weak typeof(self) weakSelf = self;
+      ShaarPublishPictureInPicture(strongSelf, tabID, state[@"pictureInPicture"] != nil);
+      ShaarPublishMediaState(strongSelf, tabID, state);
       dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-        typeof(self) strongSelf = weakSelf;
-        if (![strongSelf shaarHasTabID:tabID profileID:profileID selected:YES]) return;
-        [strongSelf mediaSessionStateForTabID:tabID];
+        typeof(self) pollSelf = weakSelf;
+        if (![pollSelf shaarHasTabID:tabID profileID:profileID selected:YES]) return;
+        [pollSelf mediaSessionStateForTabID:tabID];
       });
     }];
   }
@@ -426,7 +439,7 @@ static void ShaarPublishPictureInPicture(ARCShaarRuntime *runtime, NSString *tab
     if (seconds > 0) payload[@"value"] = @(seconds);
   }
   return [self shaarSubmit:SHAAR_OP_MEDIA_CONTROL profileID:profileID tabID:tabID
-                  payload:payload completion:nil];
+                  payload:payload completion:ShaarMediaRefreshAfterControl(self, tabID)];
 }
 
 - (BOOL)setMuted:(BOOL)muted tabID:(NSString *)tabID {
@@ -434,12 +447,7 @@ static void ShaarPublishPictureInPicture(ARCShaarRuntime *runtime, NSString *tab
   if (!profileID) return NO;
   return [self shaarSubmit:SHAAR_OP_MEDIA_CONTROL profileID:profileID tabID:tabID
                   payload:@{@"schemaVersion": @1, @"command": @(SHAAR_MEDIA_SET_TAB_MUTED), @"value": @(muted)}
-               completion:^(NSDictionary *result, NSError *error) {
-    if (!error) {
-      [ShaarMediaCache(self, ShaarMediaRefreshKey) removeObjectForKey:tabID];
-      [self mediaSessionStateForTabID:tabID];
-    }
-  }];
+               completion:ShaarMediaRefreshAfterControl(self, tabID)];
 }
 
 - (BOOL)setMediaVolume:(double)volume tabID:(NSString *)tabID {
@@ -448,7 +456,7 @@ static void ShaarPublishPictureInPicture(ARCShaarRuntime *runtime, NSString *tab
   if (!profileID) return NO;
   return [self shaarSubmit:SHAAR_OP_MEDIA_CONTROL profileID:profileID tabID:tabID
                   payload:@{@"schemaVersion": @1, @"command": @(SHAAR_MEDIA_SET_ELEMENT_VOLUME), @"value": @(volume)}
-               completion:nil];
+               completion:ShaarMediaRefreshAfterControl(self, tabID)];
 }
 
 @end

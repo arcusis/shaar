@@ -28,6 +28,7 @@ struct SymbolPickerButton: View {
 /// Searchable grid of SF Symbols shared by the Space and profile editors.
 struct SymbolPicker: View {
   static let sectionHeaderTraits: AccessibilityTraits = .isHeader
+  static let popoverSize = CGSize(width: 300, height: 340)
   @Binding var symbol: String
   var inline = false
   @Environment(\.dismiss) private var dismiss
@@ -65,9 +66,12 @@ struct SymbolPicker: View {
     }
     .padding(inline ? 12 : 14)
     .frame(
-      maxWidth: inline ? .infinity : 330,
-      minHeight: inline ? 220 : 380,
-      maxHeight: inline ? .infinity : 380
+      minWidth: inline ? nil : Self.popoverSize.width,
+      idealWidth: inline ? nil : Self.popoverSize.width,
+      maxWidth: inline ? .infinity : Self.popoverSize.width,
+      minHeight: inline ? 220 : Self.popoverSize.height,
+      idealHeight: inline ? nil : Self.popoverSize.height,
+      maxHeight: inline ? .infinity : Self.popoverSize.height
     )
     .background(
       inline

@@ -68,7 +68,13 @@ final class BrowserStore {
   let dragSessionID = UUID()
   let library = BrowserLibraryModel()
   private(set) var sidebarNotice: String?
-  var commandIsOpen = false
+  var commandIsOpen = false {
+    didSet {
+      if commandIsOpen && !oldValue && !isPrivate {
+        library.refreshIfDirty(session.selectedSpace.profileID, section: .history)
+      }
+    }
+  }
 
   var commandQuery = "" {
     didSet {
@@ -251,11 +257,15 @@ final class BrowserStore {
   func applyManagedSession(_ value: BrowserSession, notice: String?) {
     guard managedSave != nil else { return }
     let changed = session != value
-    discardReassignedSpacePages(from: session, to: value)
-    session = value
-    storageNotice = notice
-    reconcileTransientState()
-    if changed { onSessionChanged?() }
+    if changed {
+      discardReassignedSpacePages(from: session, to: value)
+      session = value
+    }
+    if storageNotice != notice { storageNotice = notice }
+    if changed {
+      reconcileTransientState()
+      onSessionChanged?()
+    }
   }
 
   /// Computed once per change of query, filter, session or library, not on every read.
@@ -318,6 +328,12 @@ final class BrowserStore {
     pendingSplitPlacement = nil
   }
 
+  var isHistorySurfaceOpen: Bool {
+    if commandIsOpen || libraryDrawerSection != nil { return true }
+    if case .library(_, .history) = sheet { return true }
+    return false
+  }
+
   var canUseLibraryDrawer: Bool {
     sheet == nil && !commandIsOpen && consentRequests.isEmpty
   }
@@ -340,6 +356,9 @@ final class BrowserStore {
     engine?.extensionPanel = nil
     libraryDrawerSection = section
     libraryDrawerProfileID = section == .spaces ? nil : session.selectedSpace.profileID
+    if section != .spaces {
+      library.refreshIfDirty(session.selectedSpace.profileID, section: .history)
+    }
     return true
   }
 
@@ -350,6 +369,7 @@ final class BrowserStore {
     libraryDrawerSection = section
     libraryDrawerProfileID = section == .spaces ? nil : session.selectedSpace.profileID
     if section != .spaces {
+      library.refreshIfDirty(session.selectedSpace.profileID, section: .history)
       engine?.runtime.refreshDownloads(forProfileID: session.selectedSpace.profileID.uuidString)
     }
     return true
@@ -384,7 +404,7 @@ final class BrowserStore {
     else { return false }
     closeLibraryDrawer()
     session.selectTab(tabID, in: spaceID)
-    save()
+    save(deferred: true)
     return true
   }
 
@@ -573,6 +593,9 @@ final class BrowserStore {
       {
         // Favorite page identity stays window-local; selection only changes this Space.
       }
+      dismissCommand()
+      save(deferred: true)
+      return
     case .reopen(let space, let tab):
       reopenClosedTab(tab, in: space)
       return
@@ -766,7 +789,7 @@ final class BrowserStore {
     else { return false }
     dismissPageFind()
     engine?.extensionPanel = nil
-    save()
+    save(deferred: true)
     return true
   }
 
@@ -825,7 +848,7 @@ final class BrowserStore {
     guard session.selectFavorite(id, in: session.selectedSpaceID) else { return false }
     dismissPageFind()
     engine?.extensionPanel = nil
-    if !pageExisted || !wasSelected { save() }
+    if !pageExisted || !wasSelected { save(deferred: true) }
     guard let page = session.favoritePages.first(where: { $0.favoriteID == id }) else {
       return false
     }
@@ -852,7 +875,7 @@ final class BrowserStore {
       session.profileID(forTabID: id) == profileID,
       session.selectFavorite(page.favoriteID, in: session.selectedSpaceID)
     else { return false }
-    save()
+    save(deferred: true)
     return true
   }
 
@@ -959,7 +982,7 @@ final class BrowserStore {
     {
       nativeFavoritePageChanged(id, profileID: profileID, url: url, title: title)
     } else if session.updateTab(id, url: url, title: title) {
-      save()
+      save(deferred: true)
     }
     dismissSavePromptIfPageChanged(id)
   }
@@ -969,7 +992,7 @@ final class BrowserStore {
       session.profileID(forTabID: id) == profileID,
       session.updateFavoritePage(page.favoriteID, url: url, title: title)
     else { return }
-    save()
+    save(deferred: true)
   }
 
   /// Engine activation can reveal another Space using this profile, never another account.
@@ -985,7 +1008,7 @@ final class BrowserStore {
         || owner.selectedFavoriteID != nil
     else { return true }
     session.selectTab(id, in: owner.id)
-    save()
+    save(deferred: true)
     return true
   }
 
@@ -995,7 +1018,7 @@ final class BrowserStore {
     guard tabs.indices.contains(index) else { return false }
     closeLibraryDrawer()
     session.selectTab(tabs[index].id, in: session.selectedSpaceID)
-    save()
+    save(deferred: true)
     return true
   }
 
@@ -1024,7 +1047,7 @@ final class BrowserStore {
     closeLibraryDrawer()
     dismissPageFind()
     engine?.extensionPanel = nil
-    save()
+    save(deferred: true)
     return true
   }
 
@@ -1051,7 +1074,7 @@ final class BrowserStore {
     closeLibraryDrawer()
     dismissPageFind()
     engine?.extensionPanel = nil
-    save()
+    save(deferred: true)
     return true
   }
 
@@ -2006,13 +2029,20 @@ final class BrowserStore {
       let submittedSession = session
       let previousSession = pendingManagedSelectionChange
       let result = managedSave(submittedSession, deferred)
-      session = result.session
+      let sessionAdjusted = result.session != session
+      if sessionAdjusted {
+        session = result.session
+      }
       if let previousSession {
         dismissSavePromptIfSelectionLeft(previousSession)
       }
       pendingManagedSelectionChange = nil
-      storageNotice = result.notice
-      reconcileTransientState()
+      if storageNotice != result.notice {
+        storageNotice = result.notice
+      }
+      if sessionAdjusted {
+        reconcileTransientState()
+      }
       return
     }
     guard maySave, let sessionFile else { return }

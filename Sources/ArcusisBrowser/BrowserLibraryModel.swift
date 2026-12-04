@@ -57,6 +57,7 @@ final class BrowserLibraryModel {
   @ObservationIgnored private var generations: [LibraryKey: UUID] = [:]
   @ObservationIgnored private var pendingRefresh: [LibraryKey: Task<Void, Never>] = [:]
   @ObservationIgnored private var dirty: Set<LibraryKey> = []
+  @ObservationIgnored private var deferredDirty: Set<LibraryKey> = []
 
   static func loadFailure(
     _ error: Error, language: BrowserLanguage = .currentLaunchLanguage
@@ -87,6 +88,7 @@ final class BrowserLibraryModel {
     }
     pendingRefresh.removeValue(forKey: key)?.cancel()
     dirty.remove(key)
+    deferredDirty.remove(key)
     let token = UUID()
     generations[key] = token
     loading.insert(key)
@@ -121,6 +123,7 @@ final class BrowserLibraryModel {
 
   func invalidate(_ profile: UUID, section: LibrarySection) {
     let key = LibraryKey(profileID: profile, section: section)
+    deferredDirty.remove(key)
     if loading.contains(key) || mutating.contains(key) {
       dirty.insert(key)
       return
@@ -132,6 +135,23 @@ final class BrowserLibraryModel {
       self.pendingRefresh[key] = nil
       self.refresh(profile, section: section)
     }
+  }
+
+  /// Marks a section stale without fetching until a surface that displays it opens.
+  func markDirty(_ profile: UUID, section: LibrarySection) {
+    let key = LibraryKey(profileID: profile, section: section)
+    pendingRefresh.removeValue(forKey: key)?.cancel()
+    deferredDirty.insert(key)
+  }
+
+  func isDirty(_ profile: UUID, section: LibrarySection) -> Bool {
+    deferredDirty.contains(LibraryKey(profileID: profile, section: section))
+  }
+
+  func refreshIfDirty(_ profile: UUID, section: LibrarySection) {
+    let key = LibraryKey(profileID: profile, section: section)
+    guard deferredDirty.contains(key) else { return }
+    refresh(profile, section: section)
   }
 
   func serviceFailed(_ profile: UUID, section: LibrarySection, message: String) {
@@ -204,6 +224,7 @@ final class BrowserLibraryModel {
     mutating.insert(key)
     pendingRefresh.removeValue(forKey: key)?.cancel()
     dirty.remove(key)
+    deferredDirty.remove(key)
     let token = UUID()
     generations[key] = token
     loading.remove(key)

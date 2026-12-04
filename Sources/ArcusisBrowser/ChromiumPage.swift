@@ -57,6 +57,18 @@ final class ChromiumPageContainerView: NSView {
   private var shownTabID: UUID?
   private var selectionOrder: UInt64 = 0
 
+  override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    // SwiftUI's NSHostingView probes performKeyEquivalent for plain typing keys whenever
+    // any control in the window registers .keyboardShortcut(...). RenderWidgetHostViewCocoa
+    // forwards every performKeyEquivalent straight to keyEvent:, which would duplicate the
+    // subsequent keyDown. Only forward modifier shortcuts (Cmd/Ctrl/Opt) or Escape.
+    let modifiers = event.modifierFlags.intersection([.command, .control, .option])
+    if event.type == .keyDown, modifiers.isEmpty, event.keyCode != 53 {
+      return false
+    }
+    return super.performKeyEquivalent(with: event)
+  }
+
   /// Tears down a private representable while allowing another live container to reclaim its page.
   static func dismantlePrivatePage(_ container: ChromiumPageContainerView) {
     container.dismantle()
@@ -64,12 +76,23 @@ final class ChromiumPageContainerView: NSView {
 
   @discardableResult
   func select(_ page: NSView?, tabID: UUID, liveTabs: Set<UUID>) -> Bool {
+    if let page,
+      pageView === page,
+      page.superview === self,
+      shownTabID == tabID,
+      liveTabs.contains(tabID),
+      !page.isHidden,
+      retainedPages[tabID] === page,
+      retainedPages.keys.allSatisfy(liveTabs.contains)
+    {
+      return false
+    }
     Self.live.add(self)
     shownTabID = liveTabs.contains(tabID) ? tabID : nil
     Self.nextSelectionOrder &+= 1
     selectionOrder = Self.nextSelectionOrder
     wantsLayer = true
-    layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+    applyAppearanceBackground()
     for id in retainedPages.keys.filter({ !liveTabs.contains($0) }) {
       if let view = retainedPages.removeValue(forKey: id), view.superview === self {
         view.removeFromSuperview()
@@ -137,6 +160,17 @@ final class ChromiumPageContainerView: NSView {
       layoutSubtreeIfNeeded()
     }
     return true
+  }
+
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    applyAppearanceBackground()
+  }
+
+  private func applyAppearanceBackground() {
+    effectiveAppearance.performAsCurrentDrawingAppearance {
+      layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+    }
   }
 
   override func layout() {

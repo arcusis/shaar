@@ -73,7 +73,8 @@ Downloads::Downloads(content::BrowserContext* browser_context,
       session_id_(std::move(session_id)),
       event_callback_(event_callback),
       event_context_(event_context),
-      manager_(browser_context ? browser_context->GetDownloadManager() : nullptr) {
+      manager_(browser_context ? browser_context->GetDownloadManager() : nullptr),
+      ready_(manager_ && manager_->IsManagerInitialized()) {
   if (manager_)
     notifier_ = std::make_unique<download::AllDownloadItemNotifier>(
         manager_, static_cast<download::AllDownloadItemNotifier::Observer*>(this));
@@ -82,7 +83,7 @@ Downloads::Downloads(content::BrowserContext* browser_context,
 Downloads::~Downloads() = default;
 
 bool Downloads::IsReady() const {
-  return ready_ && manager_;
+  return manager_ && (ready_ || manager_->IsManagerInitialized());
 }
 
 base::DictValue Downloads::Record(const download::DownloadItem &item,

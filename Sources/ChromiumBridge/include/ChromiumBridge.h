@@ -494,4 +494,10 @@ FOUNDATION_EXPORT BOOL ARCBundleIsAdHocSigned(NSBundle *bundle);
 - (BOOL)releasePrivateContextID:(NSString *)contextID;
 @end
 
+/// Returns YES when `event` is a Chromium CommandDispatcher redispatched key event
+/// targeting a hidden browser window that AppKit routed to `receiver` as keyWindow.
+/// Forwards `preSendEvent:` to that dispatcher so `_eventHandled` is updated and the
+/// host window stops `-sendEvent:` before RenderWidgetHostViewCocoa inserts a duplicate.
+FOUNDATION_EXPORT BOOL ARCShaarShouldDropRedispatchedKeyEvent(NSWindow *receiver, NSEvent *event);
+
 NS_ASSUME_NONNULL_END

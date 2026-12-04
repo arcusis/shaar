@@ -64,8 +64,8 @@ struct WindowDragRegion: NSViewRepresentable {
     let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton]
       .compactMap { window.standardWindowButton($0) }
     guard buttons.count == 3 else {
-      view.frame = .zero
-      view.isHidden = true
+      if view.frame != .zero { view.frame = .zero }
+      if !view.isHidden { view.isHidden = true }
       return
     }
     let trafficLights = buttons.compactMap { button -> NSRect? in
@@ -82,11 +82,11 @@ struct WindowDragRegion: NSViewRepresentable {
       trafficLightsFrame: trafficLightsFrame, isFlipped: contentView.isFlipped,
       isRightToLeft: isRightToLeft, trailingAccessoryWidth: trailingAccessoryWidth)
     {
-      view.frame = frame
-      view.isHidden = false
+      if view.frame != frame { view.frame = frame }
+      if view.isHidden { view.isHidden = false }
     } else {
-      view.frame = .zero
-      view.isHidden = true
+      if view.frame != .zero { view.frame = .zero }
+      if !view.isHidden { view.isHidden = true }
     }
   }
 }

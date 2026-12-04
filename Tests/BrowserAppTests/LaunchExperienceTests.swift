@@ -50,7 +50,15 @@ struct LaunchExperienceTests {
     #expect(!LaunchExperience.isSoundEnabled)
 
     LaunchExperience.shared.present()
+    var revealed = false
+    LaunchExperience.shared.deferReveal { revealed = true }
+    #expect(!revealed)
     LaunchExperience.shared.dismissImmediately()
+    #expect(revealed)
+
+    var immediate = false
+    LaunchExperience.shared.deferReveal { immediate = true }
+    #expect(immediate)
   }
 
   @Test func inlineSymbolPickerRendersOffscreen() {
@@ -64,5 +72,35 @@ struct LaunchExperienceTests {
     if let rep {
       host.cacheDisplay(in: host.bounds, to: rep)
     }
+  }
+
+  @Test func chromiumPageContainerDoesNotForwardPlainTypingToPerformKeyEquivalent() throws {
+    final class RecordingChildView: NSView {
+      var equivalentCount = 0
+      override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        equivalentCount += 1
+        return true
+      }
+    }
+
+    let container = ChromiumPageContainerView()
+    let child = RecordingChildView()
+    container.addSubview(child)
+
+    let plainKey = try #require(
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+        context: nil, characters: "d", charactersIgnoringModifiers: "d", isARepeat: false,
+        keyCode: 2))
+    #expect(!container.performKeyEquivalent(with: plainKey))
+    #expect(child.equivalentCount == 0)
+
+    let commandKey = try #require(
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: [.command], timestamp: 0, windowNumber: 0,
+        context: nil, characters: "c", charactersIgnoringModifiers: "c", isARepeat: false,
+        keyCode: 8))
+    #expect(container.performKeyEquivalent(with: commandKey))
+    #expect(child.equivalentCount == 1)
   }
 }

@@ -117,10 +117,11 @@ final class BrowserWorkspaceStore {
     saveAndBroadcast()
   }
 
-  func setGeometry(_ geometry: WorkspaceWindowGeometry, for id: UUID) throws {
+  func setGeometry(_ geometry: WorkspaceWindowGeometry, for id: UUID, deferred: Bool = true) throws
+  {
     guard workspace.window(id)?.geometry != geometry else { return }
     try workspace.setGeometry(geometry, for: id)
-    saveAndBroadcast()
+    scheduleSnapshot(deferred: deferred)
   }
 
   /// Writes synchronously at lifecycle checkpoints: launch, native restoration and quit.

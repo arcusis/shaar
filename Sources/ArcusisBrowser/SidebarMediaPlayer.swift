@@ -43,7 +43,7 @@ struct SidebarMediaPlayer: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 4) {
       pageButton
-      HStack(spacing: 2) {
+      HStack(spacing: 0) {
         if state.supports(.previousTrack) {
           control("backward.end.fill", label: PanelsL10n.string("Previous track"), id: "previous") {
             onCommand(.perform(.previousTrack))
@@ -98,6 +98,7 @@ struct SidebarMediaPlayer: View {
     }
     .padding(.horizontal, 8)
     .padding(.vertical, 6)
+    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
     .background(cardFill, in: RoundedRectangle(cornerRadius: 10))
     .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.primary.opacity(0.06)))
     .accessibilityElement(children: .contain)
@@ -203,9 +204,11 @@ struct SidebarMediaPlayer: View {
       Image(systemName: symbol)
         .font(.system(size: 12))
         .foregroundStyle(Color.primary.opacity(0.7))
-        .frame(width: 28, height: 24)
+        .frame(minWidth: 0, idealWidth: 26, maxWidth: 26)
+        .frame(height: 24)
         .contentShape(Rectangle())
     }
+    .layoutPriority(1)
     .buttonStyle(.plain)
     .help(label)
     .accessibilityLabel(label)

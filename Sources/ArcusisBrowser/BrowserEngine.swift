@@ -56,6 +56,7 @@ final class BrowserEngine {
   private(set) var extensions: [BrowserExtension] = []
   private(set) var extensionPopupSize = CGSize(width: 480, height: 560)
   var presentsNativePanels: Bool
+  let allowsSavePrompts: Bool
   let lazyPinnedTabs: Bool
   var extensionPanel: ExtensionPanelRoute? {
     didSet {
@@ -66,6 +67,8 @@ final class BrowserEngine {
   @ObservationIgnored private var loadedProfiles: Set<UUID> = []
   @ObservationIgnored private var loadingProfiles: Set<UUID> = []
   @ObservationIgnored private var failedProfiles: Set<UUID> = []
+  /// Profiles being deleted must stay quiescent while Chromium tears down their data.
+  @ObservationIgnored private var deletingProfiles: Set<UUID> = []
   @ObservationIgnored var liveTabs: Set<UUID> = []
   /// Tabs whose close call is on the stack.
   @ObservationIgnored private var closesInFlight: Set<UUID> = []
@@ -92,6 +95,9 @@ final class BrowserEngine {
   @ObservationIgnored private var reconcileAfterAdoption = false
   @ObservationIgnored private var lastSpaceID: UUID?
   @ObservationIgnored private var lastTabID: UUID?
+  @ObservationIgnored private var lastActivatedProfileID: UUID?
+  @ObservationIgnored private var lastActivatedTabID: UUID?
+  @ObservationIgnored private var lastExtensionsProfileID: UUID?
   @ObservationIgnored private var lastTabOrders: [UUID: [NativeTabPlacement]] = [:]
   @ObservationIgnored let sleepingTabs = SleepingTabScheduler()
   @ObservationIgnored var memoryPressureSource: DispatchSourceMemoryPressure?
@@ -174,8 +180,11 @@ final class BrowserEngine {
       let view = runtime.view(forTabID: tabID.uuidString), let window = view.window,
       window.isKeyWindow
     else { return }
+    let responderView = window.firstResponder as? NSView
+    if responderView?.isDescendant(of: view) != true {
+      window.makeFirstResponder(view)
+    }
     runtime.focusTabID(tabID.uuidString)
-    window.makeFirstResponder(view)
   }
 
   func navigateCurrentPage(to url: URL) -> Bool {
@@ -203,6 +212,7 @@ final class BrowserEngine {
   init(
     events: BrowserRuntimeEvents, windowID: String? = nil, store: BrowserStore,
     presentsNativePanels: Bool = true, lazyPinnedTabs: Bool = false,
+    allowsSavePrompts: Bool = true,
     downloadDirectoryApplier: ProfileDownloadDirectoryApplier? = nil
   ) throws {
     let runtime = events.runtime
@@ -222,6 +232,7 @@ final class BrowserEngine {
         ?? runtime?.downloadsDirectory(forProfileID: profileID.uuidString)
     })
     self.presentsNativePanels = presentsNativePanels
+    self.allowsSavePrompts = allowsSavePrompts
     self.lazyPinnedTabs = lazyPinnedTabs
     try events.router.register(callbacks)
     store.engine = self
@@ -271,6 +282,9 @@ final class BrowserEngine {
       self.extensionPanel = nil
       self.store?.dismissPageFind()
       self.liveTabs.removeAll()
+      self.lastActivatedProfileID = nil
+      self.lastActivatedTabID = nil
+      self.lastExtensionsProfileID = nil
       self.pages.removeAll()
       self.mediaAccess.removeAll()
       self.store?.media.removeAll()
@@ -380,7 +394,12 @@ final class BrowserEngine {
         let section = LibrarySection(rawValue: value),
         store.session.profiles.contains(where: { $0.id == profile })
       else { return }
-      store.library.invalidate(profile, section: section)
+      if section == .history && !store.isHistorySurfaceOpen && store.library.history[profile] == nil
+      {
+        store.library.markDirty(profile, section: .history)
+      } else {
+        store.library.invalidate(profile, section: section)
+      }
     }
     callbacks.onLibraryError = { [weak store] owner, value, message in
       guard let store, let profile = UUID(uuidString: owner),
@@ -648,7 +667,10 @@ final class BrowserEngine {
       if startedLoading && self.store?.pageFind?.tabID == id {
         self.store?.dismissPageFind()
       }
-      self.pages[id] = PageState(loading: loading, canGoBack: back, canGoForward: forward)
+      let nextPage = PageState(loading: loading, canGoBack: back, canGoForward: forward)
+      if self.pages[id] != nextPage {
+        self.pages[id] = nextPage
+      }
       self.store?.nativePageLoading(id, loading: loading)
       if let url = document {
         self.inspectors[id]?.documentChanged(url: url)
@@ -663,12 +685,14 @@ final class BrowserEngine {
         }
         self.withholdAutomaticPictureInPictureIfOff(id, url: url)
       }
-      var icon: NSImage?
-      if let profile = self.store?.session.profileID(forTabID: id) {
-        icon = self.runtime.favicon(
-          forTabID: identity, profileID: profile.uuidString, windowID: self.windowID)
+      if !loading || self.favicons[id] == nil {
+        var icon: NSImage?
+        if let profile = self.store?.session.profileID(forTabID: id) {
+          icon = self.runtime.favicon(
+            forTabID: identity, profileID: profile.uuidString, windowID: self.windowID)
+        }
+        self.noteDocumentFavicon(icon, for: id, host: documentHost, loading: loading)
       }
-      self.noteDocumentFavicon(icon, for: id, host: documentHost, loading: loading)
     }
     callbacks.onTabLifecycle = { [weak self] identity, state, audible, capturing in
       guard let self, let id = UUID(uuidString: identity), let store = self.store else { return }
@@ -682,6 +706,7 @@ final class BrowserEngine {
         let id = UUID(uuidString: identity)
       else { return }
       self.store?.dismissHTTPAuth(forTabID: id)
+      if self.lastActivatedTabID == id { self.lastActivatedTabID = nil }
       if self.tabsAwaitingProfileReassignment.remove(id) != nil {
         self.pages[id] = nil
         self.cancelDevelopmentProbe(tabID: id)
@@ -774,9 +799,81 @@ final class BrowserEngine {
     startSleepingTabWatch()
   }
 
+  /// Close all live tabs owned by a profile before Chromium deletes the profile.
+  func prepareForProfileDeletion(_ profileID: UUID) async {
+    deletingProfiles.insert(profileID)
+    if lastActivatedProfileID == profileID { lastActivatedProfileID = nil }
+    if lastExtensionsProfileID == profileID { lastExtensionsProfileID = nil }
+    var profileTabs = Set<UUID>()
+    if let session = store?.session {
+      for space in session.spaces where space.profileID == profileID {
+        profileTabs.formUnion(space.tabs.map(\.id))
+      }
+      let ownedFavorites = Set(session.favorites.filter { $0.profileID == profileID }.map(\.id))
+      for page in session.favoritePages where ownedFavorites.contains(page.favoriteID) {
+        profileTabs.insert(page.tab.id)
+      }
+    }
+    for tabID in liveTabs
+    where runtime.profileID(forTabID: tabID.uuidString)?.caseInsensitiveCompare(
+      profileID.uuidString) == .orderedSame
+    {
+      profileTabs.insert(tabID)
+    }
+    var awaitingClose: [UUID] = []
+    for id in profileTabs {
+      if lastActivatedTabID == id { lastActivatedTabID = nil }
+      failedTabs.remove(id)
+      tabsAwaitingProfileReassignment.remove(id)
+      sleepingTabs.forget(id)
+      store?.noteTabAwake(id)
+      let wasLive = liveTabs.remove(id) != nil
+      let hasNativeTab = runtime.windowID(forTabID: id.uuidString) != nil
+      guard wasLive || hasNativeTab else { continue }
+      pages[id] = nil
+      if let inspector = inspectors.removeValue(forKey: id), inspector.isOpen { inspector.close() }
+      developerModels.removeValue(forKey: id)?.close()
+      developmentPages[id] = nil
+      developmentPageURLs[id] = nil
+      developmentProbedURLs[id] = nil
+      developmentProbeRequests[id] = nil
+      cancelDevelopmentProbe(tabID: id)
+      mediaAccess[id] = nil
+      forgetMedia(id)
+      clearFavicon(id)
+      runtime.discardTabID(id.uuidString)
+      awaitingClose.append(id)
+    }
+    guard !awaitingClose.isEmpty else { return }
+    for _ in 0..<80 {
+      guard !isClosed else { return }
+      let allReleased = awaitingClose.allSatisfy { id in
+        runtime.windowID(forTabID: id.uuidString) == nil
+          && events.router.tabOwnerWindowID(for: id.uuidString) == nil
+      }
+      if allReleased { return }
+      do { try await Task.sleep(for: .milliseconds(25)) } catch { return }
+    }
+  }
+
+  /// Resume reconciliation after profile deletion completes or rolls back.
+  func finishProfileDeletion(_ profileID: UUID, deleted: Bool) {
+    deletingProfiles.remove(profileID)
+    if deleted {
+      loadedProfiles.remove(profileID)
+      loadingProfiles.remove(profileID)
+      failedProfiles.remove(profileID)
+      lastTabOrders.removeValue(forKey: profileID)
+      if lastActivatedProfileID == profileID { lastActivatedProfileID = nil }
+      if lastExtensionsProfileID == profileID { lastExtensionsProfileID = nil }
+    }
+    reconcile()
+  }
+
   /// Drop documents before their saved tabs acquire a different engine profile.
   func discardReassignedTabs(_ ids: Set<UUID>) {
     for id in ids {
+      if lastActivatedTabID == id { lastActivatedTabID = nil }
       failedTabs.remove(id)
       sleepingTabs.forget(id)
       store?.noteTabAwake(id)
@@ -885,6 +982,7 @@ final class BrowserEngine {
         // Engine reload only accepts normal and bypass-cache. Closing the
         // native document and opening this same tab releases the renderer
         // without dropping the session entry or its site data.
+        if lastActivatedTabID == tab { lastActivatedTabID = nil }
         tabsRestartingRenderer.insert(tab)
         tabsAwaitingReload.insert(tab)
         runtime.closeTabID(tab.uuidString)
@@ -910,6 +1008,7 @@ final class BrowserEngine {
   }
 
   private func recreateAfterRejectedReload(_ tab: UUID) -> Bool {
+    if lastActivatedTabID == tab { lastActivatedTabID = nil }
     tabsAwaitingReload.insert(tab)
     runtime.closeTabID(tab.uuidString)
     return true
@@ -987,6 +1086,7 @@ final class BrowserEngine {
       store.noteTabAwake(removed)
       runtime.discardTabID(removed.uuidString)
       liveTabs.remove(removed)
+      if lastActivatedTabID == removed { lastActivatedTabID = nil }
       pages[removed] = nil
       if let inspector = inspectors.removeValue(forKey: removed), inspector.isOpen {
         inspector.close()
@@ -1001,7 +1101,7 @@ final class BrowserEngine {
       forgetMedia(removed)
       clearFavicon(removed)
     }
-    for profile in Set(session.spaces.map(\.profileID)) {
+    for profile in Set(session.spaces.map(\.profileID)) where !deletingProfiles.contains(profile) {
       guard !loadedProfiles.contains(profile), !loadingProfiles.contains(profile),
         !failedProfiles.contains(profile)
       else { continue }
@@ -1014,7 +1114,8 @@ final class BrowserEngine {
         }
       }
     }
-    for space in session.spaces where loadedProfiles.contains(space.profileID) {
+    for space in session.spaces
+    where loadedProfiles.contains(space.profileID) && !deletingProfiles.contains(space.profileID) {
       for tab in space.tabs where !failedTabs.contains(tab.id) {
         guard !tabsAwaitingProfileReassignment.contains(tab.id) else { continue }
         let nativeOwner = runtime.windowID(forTabID: tab.id.uuidString)
@@ -1054,7 +1155,10 @@ final class BrowserEngine {
     }
     let favoritePages = Dictionary(
       uniqueKeysWithValues: session.favoritePages.map { ($0.favoriteID, $0) })
-    for favorite in session.favorites where loadedProfiles.contains(favorite.profileID) {
+    for favorite in session.favorites
+    where loadedProfiles.contains(favorite.profileID)
+      && !deletingProfiles.contains(favorite.profileID)
+    {
       guard let page = favoritePages[favorite.id], !failedTabs.contains(page.tab.id) else {
         continue
       }
@@ -1082,7 +1186,7 @@ final class BrowserEngine {
         notice = ShellL10n.string("This tab could not be opened. Try reloading it.")
       }
     }
-    for profile in loadedProfiles {
+    for profile in loadedProfiles where !deletingProfiles.contains(profile) {
       let tabs = session.spaces.filter { $0.profileID == profile }.flatMap(\.orderedTabs)
         .filter { liveTabs.contains($0.id) }
       let favoriteTabs = session.favorites.compactMap { favorite -> BrowserTab? in
@@ -1134,12 +1238,16 @@ final class BrowserEngine {
       return
     }
     receivingNativeSelection = true
+    let accepted: Bool
     if store?.session.favoritePages.contains(where: { $0.tab.id == id }) == true {
-      _ = store?.nativeFavoriteActivated(id, profileID: profile)
+      accepted = store?.nativeFavoriteActivated(id, profileID: profile) ?? false
     } else {
-      _ = store?.nativeTabActivated(id, profileID: profile)
+      accepted = store?.nativeTabActivated(id, profileID: profile) ?? false
     }
     receivingNativeSelection = false
+    if !accepted {
+      lastActivatedTabID = nil
+    }
     drainQueuedNativeActivation()
     // Chromium is still notifying its tab strip. The model is current before
     // other saves can run, but opening/reordering tabs must wait until it unwinds.
@@ -1166,17 +1274,39 @@ final class BrowserEngine {
       reconciling = alreadyReconciling
       if !alreadyReconciling { drainQueuedNativeActivation() }
     }
-    runtime.activateProfileID(session.selectedSpace.profileID.uuidString, windowID: windowID)
-    if let selected = session.selectedPage?.tab.id {
-      wakeIfSleeping(selected)
-      runtime.activateTabID(selected.uuidString)
-      // Chromium can move the active WebContents to its own BrowserView while
-      // processing native activation. Restore the page after that queued call.
-      restoreSelectedPageAfterActivation(selected)
-    } else {
-      runtime.clearActiveTab(inWindowID: windowID)
+    let profileID = session.selectedSpace.profileID
+    if deletingProfiles.contains(profileID) {
+      if lastActivatedTabID != nil {
+        runtime.clearActiveTab(inWindowID: windowID)
+        lastActivatedTabID = nil
+      }
+      lastActivatedProfileID = nil
+      lastExtensionsProfileID = nil
+      return
     }
-    refreshExtensions()
+    let profileLoaded = loadedProfiles.contains(profileID)
+    let profileChanged = !profileLoaded || lastActivatedProfileID != profileID
+    if profileChanged {
+      runtime.activateProfileID(profileID.uuidString, windowID: windowID)
+      lastActivatedProfileID = profileLoaded ? profileID : nil
+    }
+    if let selected = session.selectedPage?.tab.id {
+      let isLive = liveTabs.contains(selected)
+      if !isLive || lastActivatedTabID != selected {
+        wakeIfSleeping(selected)
+        runtime.activateTabID(selected.uuidString)
+        // Chromium can move the active WebContents to its own BrowserView while
+        // processing native activation. Restore the page after that queued call.
+        restoreSelectedPageAfterActivation(selected)
+        lastActivatedTabID = isLive ? selected : nil
+      }
+    } else if lastActivatedTabID != nil || profileChanged {
+      runtime.clearActiveTab(inWindowID: windowID)
+      lastActivatedTabID = nil
+    }
+    if profileChanged || (profileLoaded && lastExtensionsProfileID != profileID) {
+      refreshExtensions()
+    }
   }
 
   private func ensureLiveWindow() -> Bool {
@@ -1194,6 +1324,9 @@ final class BrowserEngine {
   }
 
   private func nativeWindowLost() {
+    lastActivatedProfileID = nil
+    lastActivatedTabID = nil
+    lastExtensionsProfileID = nil
     if let onNativeWindowLost {
       onNativeWindowLost()
     } else {
@@ -1283,18 +1416,23 @@ final class BrowserEngine {
 
   func refreshExtensions() {
     guard !isClosed, let profile = store?.session.selectedSpace.profileID,
+      !deletingProfiles.contains(profile),
       ExtensionManagementOperation.isValidProfileID(profile.uuidString),
       loadedProfiles.contains(profile)
     else {
-      extensions = []
+      lastExtensionsProfileID = nil
+      if !extensions.isEmpty { extensions = [] }
       return
     }
-    extensions = runtime.extensions(forProfileID: profile.uuidString).compactMap { record in
+    lastExtensionsProfileID = profile
+    let next: [BrowserExtension] = runtime.extensions(forProfileID: profile.uuidString).compactMap {
+      record in
       guard let id = record["id"] as? String, let name = record["name"] as? String,
         let version = record["version"] as? String
       else { return nil }
       return BrowserExtension(id: id, name: name, version: version)
     }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    if extensions != next { extensions = next }
   }
 
   /// Matches the exhausted download-list notice from ChromiumEngineServices.
@@ -1423,7 +1561,7 @@ final class BrowserEngine {
 
   private func requestSavePrompt(_ payload: [String: Any]) {
     guard let id = payload["id"] as? String else { return }
-    guard payload["windowID"] as? String == windowID else {
+    guard allowsSavePrompts, payload["windowID"] as? String == windowID else {
       events.resolveSavePrompt(id, windowID: windowID, decision: "dismiss")
       return
     }

@@ -62,16 +62,15 @@ final class ProfileAccountSignIn {
     else { throw WorkspaceError.invalidState }
     self.window = window
     configureSignInWindowForFullScreenHost(window)
-    engine = try BrowserEngine(events: events, windowID: id, store: store)
-    let hosting = NSHostingView(
-      rootView: ProfileAccountSignInView(
-        store: store, engine: engine, presentation: presentation,
-        title: SettingsL10n.format(
-          "Sign in to %@ for %@", .string(provider.title), .string(profile.name))
-      ) { [weak self] in self?.cancel() }.settingsLocalization())
-    hosting.frame = content.bounds
-    hosting.autoresizingMask = [.width, .height]
-    content.addSubview(hosting)
+    engine = try BrowserEngine(
+      events: events, windowID: id, store: store, allowsSavePrompts: false)
+    let title = SettingsL10n.format(
+      "Sign in to %@ for %@", .string(provider.title), .string(profile.name))
+    let hostView = SignInWindowHostView(
+      frame: content.bounds, store: store, engine: engine, presentation: presentation,
+      title: title, cancel: { [weak self] in self?.cancel() })
+    hostView.autoresizingMask = [.width, .height]
+    content.addSubview(hostView)
     window.title = SettingsL10n.format("%@ sign-in", .string(provider.title))
     window.setContentSize(NSSize(width: 520, height: 680))
     window.minSize = NSSize(width: 420, height: 520)
@@ -315,15 +314,13 @@ private final class SignInPopup {
     else { throw WorkspaceError.invalidState }
     self.window = window
     configureSignInWindowForFullScreenHost(window)
-    engine = try BrowserEngine(events: events, windowID: id, store: store)
-    let hosting = NSHostingView(
-      rootView: ProfileAccountSignInView(
-        store: store, engine: engine, presentation: presentation, title: profile.name,
-        cancel: cancel
-      ).settingsLocalization())
-    hosting.frame = content.bounds
-    hosting.autoresizingMask = [.width, .height]
-    content.addSubview(hosting)
+    engine = try BrowserEngine(
+      events: events, windowID: id, store: store, allowsSavePrompts: false)
+    let hostView = SignInWindowHostView(
+      frame: content.bounds, store: store, engine: engine, presentation: presentation,
+      title: profile.name, cancel: cancel)
+    hostView.autoresizingMask = [.width, .height]
+    content.addSubview(hostView)
     window.setContentSize(NSSize(width: 520, height: 680))
     creationGuard.transferToOwner()
   }
@@ -342,10 +339,96 @@ private final class ProfileAccountSignInPresentation {
   var readsAccountList = false
 }
 
-private struct ProfileAccountSignInView: View {
+/// Hosts the sign-in header bar and Chromium page as AppKit siblings so Chromium's
+/// RenderWidgetHostViewCocoa never sits inside a SwiftUI NSHostingView responder chain.
+@MainActor
+private final class SignInWindowHostView: NSView {
+  private static let headerHeight: CGFloat = 45
+
+  private let store: BrowserStore
+  private let engine: BrowserEngine
+  private let presentation: ProfileAccountSignInPresentation
+  private let headerHosting: NSView
+  private let pageContainer = ChromiumPageContainerView()
+  private let overlayHosting: NSView
+  private var observationActive = true
+
+  init(
+    frame: NSRect, store: BrowserStore, engine: BrowserEngine,
+    presentation: ProfileAccountSignInPresentation, title: String, cancel: @escaping () -> Void
+  ) {
+    self.store = store
+    self.engine = engine
+    self.presentation = presentation
+    headerHosting = NSHostingView(
+      rootView: ProfileAccountSignInHeaderView(store: store, title: title, cancel: cancel)
+        .settingsLocalization())
+    overlayHosting = NSHostingView(
+      rootView: ProfileAccountSignInOverlayView(presentation: presentation)
+        .settingsLocalization())
+    super.init(frame: frame)
+    addSubview(pageContainer)
+    addSubview(overlayHosting)
+    addSubview(headerHosting)
+    layoutRegions()
+    observeState()
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
+
+  override func viewWillMove(toWindow newWindow: NSWindow?) {
+    super.viewWillMove(toWindow: newWindow)
+    if newWindow == nil {
+      observationActive = false
+      pageContainer.dismantle()
+    }
+  }
+
+  override func layout() {
+    super.layout()
+    layoutRegions()
+  }
+
+  private func layoutRegions() {
+    let headerY = max(0, bounds.height - Self.headerHeight)
+    headerHosting.frame = NSRect(
+      x: 0, y: headerY, width: bounds.width, height: min(Self.headerHeight, bounds.height))
+    let bodyFrame = NSRect(x: 0, y: 0, width: bounds.width, height: headerY)
+    pageContainer.frame = bodyFrame
+    overlayHosting.frame = bodyFrame
+  }
+
+  private func observeState() {
+    guard observationActive else { return }
+    withObservationTracking {
+      let tabID = store.session.selectedSpace.selectedTabID
+      let hasPage = tabID.map { engine.pages[$0] != nil } ?? false
+      let liveTabs = engine.liveTabs
+      let cover = presentation.readsAccountList
+      if !cover, let tabID, hasPage {
+        overlayHosting.isHidden = true
+        pageContainer.isHidden = false
+        if pageContainer.select(
+          engine.runtime.view(forTabID: tabID.uuidString), tabID: tabID, liveTabs: liveTabs),
+          window?.isKeyWindow == true
+        {
+          engine.focusPage(tabID)
+        }
+      } else {
+        pageContainer.isHidden = true
+        overlayHosting.isHidden = false
+      }
+    } onChange: { [weak self] in
+      Task { @MainActor [weak self] in
+        self?.observeState()
+      }
+    }
+  }
+}
+
+private struct ProfileAccountSignInHeaderView: View {
   let store: BrowserStore
-  let engine: BrowserEngine
-  let presentation: ProfileAccountSignInPresentation
   let title: String
   let cancel: () -> Void
 
@@ -356,22 +439,26 @@ private struct ProfileAccountSignInView: View {
         Text(store.session.selectedPage?.tab.url.host() ?? "").lineLimit(1)
         Spacer()
         Text(title).font(.callout).foregroundStyle(.secondary).lineLimit(1)
-        Button(SettingsL10n.string("Cancel"), role: .cancel, action: cancel)
-          .keyboardShortcut(.cancelAction)
+        Button(SettingsL10n.string("Cancel"), action: cancel)
       }
       .padding(10)
       .background(Color(nsColor: .windowBackgroundColor))
       Divider()
-      ZStack {
-        Color(nsColor: .textBackgroundColor)
-        if presentation.readsAccountList {
-          ProgressView(SettingsL10n.string("Finishing sign-in…"))
-        } else if let id = store.session.selectedSpace.selectedTabID, engine.pages[id] != nil {
-          ChromiumPage(engine: engine, tabID: id)
-        } else {
-          ProgressView()
-            .accessibilityLabel(ProfileAccountSignInAccessibility.loadingPageLabel())
-        }
+    }
+  }
+}
+
+private struct ProfileAccountSignInOverlayView: View {
+  let presentation: ProfileAccountSignInPresentation
+
+  var body: some View {
+    ZStack {
+      Color(nsColor: .textBackgroundColor)
+      if presentation.readsAccountList {
+        ProgressView(SettingsL10n.string("Finishing sign-in…"))
+      } else {
+        ProgressView()
+          .accessibilityLabel(ProfileAccountSignInAccessibility.loadingPageLabel())
       }
     }
   }

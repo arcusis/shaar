@@ -192,10 +192,11 @@ final class DownloadsModel {
       let total = numericValue(record["total"]),
       let start = numericValue(record["startTime"])
     else { return nil }
+    let normalizedStartTime = start >= 100_000_000_000 ? start / 1_000 : start
     return BrowserDownload(
       id: id, profileID: profileID, filename: filename, path: path, sourceURL: address,
       state: state, paused: paused, dangerous: dangerous, offTheRecord: privateItem,
-      received: received, total: total, startTime: start)
+      received: received, total: total, startTime: normalizedStartTime)
   }
 
   private func numericValue(_ value: Any?) -> Double? {

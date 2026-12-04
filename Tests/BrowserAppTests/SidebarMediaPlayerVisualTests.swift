@@ -118,6 +118,40 @@ final class SidebarMediaPlayerVisualTests: XCTestCase {
       [.perform(.seekBackward, seconds: 10), .perform(.seekForward, seconds: 10)])
   }
 
+  func testSidebarFooterWithAllSixControlsFitsSymmetrically() throws {
+    let support = FileManager.default.temporaryDirectory.appending(
+      path: "media-player-six-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: support) }
+    var session = BrowserSession.fresh()
+    let music = try XCTUnwrap(session.open(URL(string: "https://music.example")!))
+    session.togglePin(music)
+    _ = try XCTUnwrap(session.open(URL(string: "https://reading.example")!))
+    let manager = try BrowserWorkspaceStore(
+      file: WorkspaceFile(
+        url: support.appending(path: "workspace.json"),
+        legacySessionURL: support.appending(path: "session.json")),
+      initialSession: session,
+      faviconCache: FaviconCache(directory: support.appending(path: "icons")))
+    let store = try XCTUnwrap(manager.stores[manager.workspace.windows[0].id])
+    store.rememberFavicon(FaviconFixture.icon(siteColor), forTab: music)
+    store.media.update(
+      music,
+      state: MediaSessionState(
+        playbackState: .playing, title: "Lost in the View", artist: "Elderbrook",
+        actions: [.play, .pause, .previousTrack, .nextTrack, .seekBackward, .seekForward],
+        canSeek: true, volume: 0.5))
+
+    let size = NSSize(width: BrowserChromeLayout.sidebarWidth, height: 520)
+    let output = root.appending(path: "sidebar-footer-six-controls-dark.png")
+    let bitmap = try VisualCapture.renderOffscreen(
+      BrowserSidebar(store: store).frame(width: size.width, height: size.height)
+        .background(Color(nsColor: .windowBackgroundColor)),
+      size: size, appearance: .darkAqua, to: output)
+    XCTAssertEqual(bitmap.pixelsWide, Int(size.width))
+    XCTAssertGreaterThan(
+      sitePixels(in: bitmap, fromBottom: 140), 150, "site icon missing from the player")
+  }
+
   private func player(actions: Set<MediaSessionAction>, muted: Bool) -> SidebarMediaPlayer {
     SidebarMediaPlayer(
       item: MiniPlayerItem(

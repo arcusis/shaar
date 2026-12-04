@@ -207,17 +207,24 @@ final class ProfileOnboardingProbe {
     typealias AppSendFn = @convention(c) (AnyObject, Selector, NSEvent) -> Void
     typealias WinIsKeyFn = @convention(c) (AnyObject, Selector) -> Bool
     let appSendBlock: @convention(block) (AnyObject, NSEvent) -> Void = { obj, event in
-      if let target = activeTarget, event.type == .keyDown || event.type == .keyUp {
-        target.sendEvent(event)
-        return
+      nonisolated(unsafe) let unsafeObj = obj
+      nonisolated(unsafe) let unsafeEvent = event
+      MainActor.assumeIsolated {
+        if let target = activeTarget, unsafeEvent.type == .keyDown || unsafeEvent.type == .keyUp {
+          target.sendEvent(unsafeEvent)
+          return
+        }
+        unsafeBitCast(origAppSend, to: AppSendFn.self)(
+          unsafeObj, #selector(NSApplication.sendEvent(_:)), unsafeEvent)
       }
-      unsafeBitCast(origAppSend, to: AppSendFn.self)(
-        obj, #selector(NSApplication.sendEvent(_:)), event)
     }
     let winIsKeyBlock: @convention(block) (AnyObject) -> Bool = { obj in
-      if let target = activeTarget, obj === target { return true }
-      return unsafeBitCast(origWinIsKey, to: WinIsKeyFn.self)(
-        obj, #selector(getter: NSWindow.isKeyWindow))
+      nonisolated(unsafe) let unsafeObj = obj
+      return MainActor.assumeIsolated {
+        if let target = activeTarget, unsafeObj === target { return true }
+        return unsafeBitCast(origWinIsKey, to: WinIsKeyFn.self)(
+          unsafeObj, #selector(getter: NSWindow.isKeyWindow))
+      }
     }
     method_setImplementation(appSendMethod, imp_implementationWithBlock(appSendBlock))
     method_setImplementation(winIsKeyMethod, imp_implementationWithBlock(winIsKeyBlock))

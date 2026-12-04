@@ -264,7 +264,6 @@ static NSDictionary<NSString *, id> *ARCMediaSessionStateFromJSON(NSString *json
 static const void *ShaarMediaCacheKey = &ShaarMediaCacheKey;
 static const void *ShaarMediaRefreshKey = &ShaarMediaRefreshKey;
 static const void *ShaarMediaPipKey = &ShaarMediaPipKey;
-static const void *ShaarMediaPollKey = &ShaarMediaPollKey;
 static NSString *ARCMediaSessionActionName(ARCMediaSessionAction action);
 
 static NSMutableDictionary *ShaarMediaCache(ARCShaarRuntime *runtime, const void *key) {
@@ -342,44 +341,6 @@ static void ShaarPublishPictureInPicture(ARCShaarRuntime *runtime, NSString *tab
     runtime.onPictureInPictureChanged(tabID, active);
 }
 
-static BOOL ShaarMediaShouldPollState(NSDictionary *state) {
-  if (!state) return NO;
-  return [state[@"playbackState"] isEqualToString:@"playing"] || state[@"pictureInPicture"] != nil;
-}
-
-static void ShaarCancelMediaPoll(ARCShaarRuntime *runtime, NSString *tabID) {
-  if (!runtime || !tabID.length) return;
-  NSMutableDictionary *polls = objc_getAssociatedObject(runtime, ShaarMediaPollKey);
-  dispatch_block_t pending = polls[tabID];
-  if (pending) {
-    dispatch_block_cancel(pending);
-    [polls removeObjectForKey:tabID];
-  }
-}
-
-static void ShaarScheduleMediaPoll(ARCShaarRuntime *runtime, NSString *tabID,
-                                   NSString *profileID, NSDictionary *state) {
-  ShaarCancelMediaPoll(runtime, tabID);
-  if (!ShaarMediaShouldPollState(state) ||
-      ![runtime shaarHasTabID:tabID profileID:profileID selected:YES]) {
-    return;
-  }
-  NSMutableDictionary *polls = ShaarMediaCache(runtime, ShaarMediaPollKey);
-  __weak ARCShaarRuntime *weakRuntime = runtime;
-  dispatch_block_t block = dispatch_block_create(DISPATCH_BLOCK_INHERIT_QOS_CLASS, ^{
-    ARCShaarRuntime *pollSelf = weakRuntime;
-    if (!pollSelf) return;
-    NSMutableDictionary *activePolls = objc_getAssociatedObject(pollSelf, ShaarMediaPollKey);
-    [activePolls removeObjectForKey:tabID];
-    if (![pollSelf shaarHasTabID:tabID profileID:profileID selected:YES]) return;
-    if (!ShaarMediaShouldPollState(ShaarMediaCache(pollSelf, ShaarMediaCacheKey)[tabID])) return;
-    [pollSelf mediaSessionStateForTabID:tabID];
-  });
-  polls[tabID] = block;
-  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC),
-                 dispatch_get_main_queue(), block);
-}
-
 static void (^ShaarMediaRefreshAfterControl(ARCShaarRuntime *runtime,
                                             NSString *tabID))(NSDictionary *, NSError *) {
   __weak ARCShaarRuntime *weakRuntime = runtime;
@@ -416,7 +377,6 @@ static void (^ShaarMediaRefreshAfterControl(ARCShaarRuntime *runtime,
     if (!state) return;
     ShaarPublishPictureInPicture(self, tabID, state[@"pictureInPicture"] != nil);
     ShaarPublishMediaState(self, tabID, state);
-    if (!ShaarMediaShouldPollState(state)) ShaarCancelMediaPoll(self, tabID);
     return;
   }
   if ([kind isEqualToString:@"pip_changed"]) {
@@ -430,7 +390,6 @@ static void (^ShaarMediaRefreshAfterControl(ARCShaarRuntime *runtime,
 }
 
 - (void)forgetShaarMediaForTabID:(NSString *)tabID {
-  ShaarCancelMediaPoll(self, tabID);
   if (self.onMediaAccess) {
     self.onMediaAccess(tabID, @{@"camera": @NO, @"microphone": @NO, @"screen": @NO});
   }
@@ -450,14 +409,15 @@ static void (^ShaarMediaRefreshAfterControl(ARCShaarRuntime *runtime,
     [self shaarSubmit:SHAAR_OP_MEDIA_GET_STATE profileID:profileID tabID:tabID
              payload:@{@"schemaVersion": @1} completion:^(NSDictionary *result, NSError *error) {
       typeof(self) strongSelf = weakSelf;
-      if (error || !strongSelf || ![strongSelf shaarProfileIDForTabID:tabID]) {
-        if (strongSelf) ShaarCancelMediaPoll(strongSelf, tabID);
-        return;
-      }
+      if (error || !strongSelf || ![strongSelf shaarProfileIDForTabID:tabID]) return;
       NSDictionary *state = ARCShaarMediaPublicState(result);
       ShaarPublishPictureInPicture(strongSelf, tabID, state[@"pictureInPicture"] != nil);
       ShaarPublishMediaState(strongSelf, tabID, state);
-      ShaarScheduleMediaPoll(strongSelf, tabID, profileID, state);
+      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        typeof(self) pollSelf = weakSelf;
+        if (![pollSelf shaarHasTabID:tabID profileID:profileID selected:YES]) return;
+        [pollSelf mediaSessionStateForTabID:tabID];
+      });
     }];
   }
   return ShaarMediaCache(self, ShaarMediaCacheKey)[tabID];

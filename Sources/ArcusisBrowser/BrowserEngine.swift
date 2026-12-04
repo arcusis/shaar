@@ -394,7 +394,8 @@ final class BrowserEngine {
         let section = LibrarySection(rawValue: value),
         store.session.profiles.contains(where: { $0.id == profile })
       else { return }
-      if section == .history && !store.isHistorySurfaceOpen {
+      if section == .history && !store.isHistorySurfaceOpen && store.library.history[profile] == nil
+      {
         store.library.markDirty(profile, section: .history)
       } else {
         store.library.invalidate(profile, section: section)

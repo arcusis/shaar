@@ -208,15 +208,15 @@ final class LaunchExperience {
         return
       }
       // Linger serenely on the full-screen silk canvas + staggered headline before lifting the veil.
-      try? await Task.sleep(for: .milliseconds(6400))
+      try? await Task.sleep(for: .milliseconds(8000))
       guard let self, !Task.isCancelled else { return }
-      self.liftBackdrop(duration: 0.90)
-      try? await Task.sleep(for: .milliseconds(720))
+      self.liftBackdrop(duration: 1.0)
+      try? await Task.sleep(for: .milliseconds(820))
       guard !Task.isCancelled else { return }
       self.flushPendingReveal()
-      try? await Task.sleep(for: .milliseconds(280))
+      try? await Task.sleep(for: .milliseconds(320))
       guard !Task.isCancelled else { return }
-      self.fadeOutSplash(duration: 0.78)
+      self.fadeOutSplash(duration: 0.85)
     }
   }
 
@@ -593,27 +593,27 @@ struct GatewayLaunchStageView: View {
       return
     }
     // Beat 1: Living orb materializes over the dimmed desktop.
-    withAnimation(.spring(response: 0.78, dampingFraction: 0.80)) {
+    withAnimation(.spring(response: 0.88, dampingFraction: 0.82)) {
       orbVisible = true
     }
     Task { @MainActor in
-      // Beat 2: Orb breathes and swells smoothly across ~2.4 seconds.
-      try? await Task.sleep(for: .milliseconds(550))
-      withAnimation(.easeInOut(duration: 2.35)) {
+      // Beat 2: Orb breathes and swells smoothly across ~2.8 seconds.
+      try? await Task.sleep(for: .milliseconds(650))
+      withAnimation(.easeInOut(duration: 2.75)) {
         orbSwollen = true
       }
       // Beat 3: Orb expands past the full-screen bounds to flood the display.
-      try? await Task.sleep(for: .milliseconds(2350))
-      withAnimation(.timingCurve(0.20, 0.86, 0.24, 1.0, duration: 0.92)) {
+      try? await Task.sleep(for: .milliseconds(2750))
+      withAnimation(.timingCurve(0.20, 0.86, 0.24, 1.0, duration: 1.05)) {
         orbExpanded = true
       }
-      try? await Task.sleep(for: .milliseconds(340))
+      try? await Task.sleep(for: .milliseconds(380))
       onWindowRevealed?()
-      withAnimation(.easeOut(duration: 0.62)) {
+      withAnimation(.easeOut(duration: 0.72)) {
         surfaceRevealed = true
       }
       // Beat 4: Staggered per-character spring typography sweeps across the full canvas.
-      try? await Task.sleep(for: .milliseconds(360))
+      try? await Task.sleep(for: .milliseconds(420))
       textRevealed = true
     }
   }

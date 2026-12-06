@@ -1533,7 +1533,10 @@ final class BrowserEngine {
       events.resolveInstall(id, windowID: windowID, accepted: false)
       return
     }
-    extensionPanel = nil
+    let kind = (payload["type"] as? String).flatMap(ExtensionInstallKind.init(rawValue:))
+    if kind != .permissions {
+      extensionPanel = nil
+    }
     guard let store,
       let profile = (payload["profileID"] as? String).flatMap(UUID.init(uuidString:)),
       let tab = (payload["tabID"] as? String).flatMap(UUID.init(uuidString:)),
@@ -1541,7 +1544,7 @@ final class BrowserEngine {
       let extensionID = payload["id"] as? String, let name = payload["name"] as? String,
       let version = payload["version"] as? String,
       permissions?.allSatisfy({ $0.utf8.count <= 8192 }) != false,
-      let kind = (payload["type"] as? String).flatMap(ExtensionInstallKind.init(rawValue:)),
+      let kind,
       hostPermissions?.allSatisfy({ $0.utf8.count <= 8192 }) != false,
       let browserExtension = BrowserExtension(id: extensionID, name: name, version: version),
       let request = ExtensionInstallRequest(

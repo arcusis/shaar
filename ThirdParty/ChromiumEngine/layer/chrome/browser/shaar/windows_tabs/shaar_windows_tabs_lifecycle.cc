@@ -503,7 +503,13 @@ Browser* CreateEngineRequestedBrowser(Profile* profile,
                                       BrowserWindowInterface::Type type,
                                       bool user_gesture) {
   auto* services = shaar::EngineContext().profile_services;
-  if (!profile || !services || !user_gesture)
+  const bool is_popup = type == BrowserWindowInterface::TYPE_POPUP ||
+                        type == BrowserWindowInterface::TYPE_APP_POPUP;
+  // Extension MV3 service workers (for example Bitwarden's FIDO2 passkey
+  // confirmation dialog) call chrome.windows.create({type: 'popup'}) without a
+  // Blink user gesture; allow managed popup windows while keeping normal/app
+  // window creation gesture-gated.
+  if (!profile || !services || (!user_gesture && !is_popup))
     return nullptr;
 
   for (const auto& [source, handle] : TabHandles()) {

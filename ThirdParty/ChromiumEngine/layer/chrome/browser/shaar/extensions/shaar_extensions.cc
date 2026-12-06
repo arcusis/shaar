@@ -654,13 +654,15 @@ shaar_error_code HandleExtensionsOperation(shaar::ShaarEngineContext* context,
       if (!shaar::extensions_host::ValidPopupOrigin(*id, url))
         return Fail(SHAAR_POLICY_BLOCKED, "extension popup origin mismatch",
                     error);
+      // Grant activeTab before the popup renderer starts so password managers
+      // and extensions immediately have access to the active tab.
+      runner->RunAction(extension, true);
       auto popup_id =
           shaar::extensions_host::OpenPopup(engine, scope.profile, window, tab,
                                             browser, profile, *extension, url);
       if (!popup_id)
         return Fail(SHAAR_CHROMIUM_ERROR, "extension popup could not open",
                     error);
-      runner->RunAction(extension, true);
       base::DictValue result;
       result.Set("schemaVersion", 1);
       result.Set("route", "popup");

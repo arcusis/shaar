@@ -1325,7 +1325,9 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
   }
 
   private func requestedWindow(profile: String, type: String, userGesture: Bool) -> String? {
-    guard userGesture else { return nil }
+    // Allow managed popup windows (for example extension passkey confirmation popups
+    // opened by an MV3 service worker) even without a Blink user gesture.
+    guard userGesture || type == "popup" else { return nil }
     if let requestedProfileID = UUID(uuidString: profile),
       let flow = accountSignIns.values.first(where: { $0.profileID == requestedProfileID })
     {

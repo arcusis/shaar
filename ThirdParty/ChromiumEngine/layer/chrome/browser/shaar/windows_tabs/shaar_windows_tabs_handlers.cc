@@ -17,6 +17,7 @@
 #include "base/json/json_reader.h"
 #include "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.h"
 #include "chrome/browser/shaar/windows_tabs/shaar_page_view_binding.h"
+#include "chrome/browser/ui/browser_list.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "content/public/browser/web_contents.h"
 #include "ui/base/base_window.h"
@@ -169,6 +170,8 @@ shaar_error_code HandleWindowSetActiveProfile(const ModuleCall* call,
     return Fail(SHAAR_WRONG_PROFILE, error);
   *call->active_browser = it->second;
   *call->active_profile_id = *profile_id;
+  if (it->second)
+    BrowserList::SetLastActive(it->second);
   return Succeed(error);
 }
 
@@ -198,6 +201,8 @@ shaar_error_code HandleWindowActivateTab(const ModuleCall* call,
     shaar::windows_tabs::ScopedHostActivation host_activation;
     call->tab_strip_model->ActivateTabAt(index);
   }
+  if (call->scoped_browser)
+    BrowserList::SetLastActive(call->scoped_browser);
   shaar::windows_tabs::ActivatePageHost(call->window, call->scoped_browser,
                                          previous, it->second);
   return Succeed(error);

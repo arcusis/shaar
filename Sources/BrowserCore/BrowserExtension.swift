@@ -85,6 +85,8 @@ public struct ExtensionInstallRequest: Identifiable, Equatable, Sendable {
       }),
       displayPermissions.reduce(0, { $0 + $1.utf8.count }) <= 65536,
       NavigationInput.isWebURL(sourceURL)
+        || (kind != .install && sourceURL.scheme?.lowercased() == "chrome-extension"
+          && sourceURL.host?.lowercased() == browserExtension.id)
     else { return nil }
     self.id = id
     self.profileID = profileID

@@ -70,16 +70,26 @@ class EmbeddedExtensionView final : public extensions::ExtensionView {
     return host_->host_contents()->GetNativeView();
   }
   void ResizeDueToAutoResize(content::WebContents*,
-                             const gfx::Size& size) override {
-    NSView* view = GetNativeView().GetNativeNSView();
-    [view setFrameSize:NSMakeSize(size.width(), size.height())];
+                             const gfx::Size&) override {
+    // Shaar hosts extension popups inside a docked side drawer that owns the
+    // NSView frame; mutating the NSView size here shrinks WebContentsViewCocoa
+    // away from its container and breaks hit-testing.
   }
-  void RenderFrameCreated(content::RenderFrameHost*) override {}
+  void RenderFrameCreated(content::RenderFrameHost*) override {
+    if (content::WebContents* contents = host_->host_contents()) {
+      contents->UpdateWebContentsVisibility(content::Visibility::VISIBLE);
+    }
+  }
   bool HandleKeyboardEvent(content::WebContents*,
                            const input::NativeWebKeyboardEvent&) override {
     return false;
   }
-  void OnLoaded() override {}
+  void OnLoaded() override {
+    if (content::WebContents* contents = host_->host_contents()) {
+      contents->UpdateWebContentsVisibility(content::Visibility::VISIBLE);
+      contents->Focus();
+    }
+  }
 
  private:
   extensions::ExtensionViewHost* host_;
@@ -184,6 +194,21 @@ content::WebContents* ProbePopupContents(shaar_engine* engine,
   if (!view || !view.window || view.window.isVisible)
     return nullptr;
   return contents;
+}
+
+content::WebContents* OwnerTabContentsForPopup(
+    shaar_engine* engine,
+    content::WebContents* popup_contents) {
+  if (!engine || !popup_contents)
+    return nullptr;
+  for (const auto& [id, host] : Popups()) {
+    if (host.engine != engine || !host.host ||
+        host.host->host_contents() != popup_contents)
+      continue;
+    return shaar::windows_tabs::Registry().FindWebContents(
+        engine, host.window, host.owner_tab);
+  }
+  return nullptr;
 }
 
 bool ClosePopup(shaar_engine* engine,

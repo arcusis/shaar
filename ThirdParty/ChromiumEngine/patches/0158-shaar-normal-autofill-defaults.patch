@@ -19,14 +19,3 @@ diff --git a/components/autofill/core/common/autofill_prefs.cc b/components/auto
        user_prefs::PrefRegistrySyncable::SYNCABLE_PREF);
    registry->RegisterBooleanPref(
        kAutofillPaymentCvcStorage, true,
-diff --git a/components/password_manager/core/browser/password_manager.cc b/components/password_manager/core/browser/password_manager.cc
---- a/components/password_manager/core/browser/password_manager.cc
-+++ b/components/password_manager/core/browser/password_manager.cc
-@@ -548,5 +548,5 @@ void PasswordManager::RegisterProfilePrefs(
-     user_prefs::PrefRegistrySyncable* registry) {
-   registry->RegisterBooleanPref(
--      prefs::kCredentialsEnableService, false,
-+      prefs::kCredentialsEnableService, true,
-       user_prefs::PrefRegistrySyncable::SYNCABLE_PRIORITY_PREF);
-   registry->RegisterBooleanPref(
-       prefs::kCredentialsEnableAutosignin, false,

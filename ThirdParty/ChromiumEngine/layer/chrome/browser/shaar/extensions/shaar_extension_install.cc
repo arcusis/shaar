@@ -749,11 +749,21 @@ void ShaarShowInstallPrompt(
   auto identity = contents ? windows_tabs::Registry().FindSelectedRegularTab(
                                  engine, contents)
                            : std::nullopt;
+  if (!identity && contents && type && *type != "install") {
+    if (content::WebContents* owner =
+            OwnerTabContentsForPopup(engine, contents)) {
+      identity = windows_tabs::Registry().FindSelectedRegularTab(engine, owner);
+    }
+  }
   const GURL page = contents ? contents->GetLastCommittedURL() : GURL();
+  const bool allowed_page =
+      PageCanHostInstall(page) ||
+      (extension && type && *type != "install" &&
+       ValidPopupOrigin(extension->id(), page));
   const bool named = extension && ExtensionIdIsAcceptable(extension->id()) &&
                      type && TextFits(extension->name(), 1024) &&
                      TextFits(extension->version().GetString(), 128);
-  if (!named || !identity || !PageCanHostInstall(page) ||
+  if (!named || !identity || !allowed_page ||
       !lifecycle::EngineIsReady(engine) ||
       Pending().size() >= kMaxPendingInstalls) {
     Decline(std::move(done_callback));

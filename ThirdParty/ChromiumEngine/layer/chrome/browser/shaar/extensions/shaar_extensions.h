@@ -68,6 +68,10 @@ bool ClosePopup(shaar_engine*, shaar_profile*, std::string_view);
 content::WebContents* ProbePopupContents(shaar_engine*, shaar_profile*,
                                          shaar_window*, shaar_tab*,
                                          std::string_view popup_id);
+// Resolves the owning regular tab's WebContents when a prompt originates from
+// an embedded extension popup (for example chrome.permissions.request).
+content::WebContents* OwnerTabContentsForPopup(shaar_engine*,
+                                               content::WebContents* popup_contents);
 bool RegisterBundledManager(Profile*);
 std::string_view FrameworkDevToolsID(std::string_view name);
 bool FrameworkDevToolsManifestIsLocal(std::string_view manifest);

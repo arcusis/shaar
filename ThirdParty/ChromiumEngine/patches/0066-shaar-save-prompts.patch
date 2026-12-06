@@ -35,16 +35,18 @@ diff --git a/chrome/browser/ui/passwords/manage_passwords_ui_controller.cc b/chr
  namespace {
  
  using Logger = autofill::SavePasswordProgressLogger;
-@@ -1570,6 +1587,58 @@
+@@ -1570,6 +1587,62 @@
  }
  
  void ManagePasswordsUIController::ShowBubble() {
-+  const auto state = GetState();
-+  const bool is_save = state == password_manager::ui::PENDING_PASSWORD_STATE;
-+  const bool is_update =
-+      state == password_manager::ui::PENDING_PASSWORD_UPDATE_STATE;
-+  if ((is_save || is_update) &&
-+      base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder")) {
++  if (base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder")) {
++    const auto state = GetState();
++    const bool is_save = state == password_manager::ui::PENDING_PASSWORD_STATE;
++    const bool is_update =
++        state == password_manager::ui::PENDING_PASSWORD_UPDATE_STATE;
++    if (!is_save && !is_update) {
++      return;
++    }
 +    if (shaar_save_prompt_diagnostic)
 +      shaar_save_prompt_diagnostic("hook:password");
 +    auto decision = base::BindOnce(

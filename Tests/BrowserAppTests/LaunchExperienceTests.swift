@@ -17,16 +17,29 @@ struct LaunchExperienceTests {
     #expect(path.boundingRect.height > 260)
   }
 
-  @Test func gatewayLaunchStageViewRendersOffscreenInNormalAndReduceMotion() {
-    for reduceMotion in [false, true] {
+  @Test func gatewayLaunchStageViewRendersOffscreenInNormalAndReduceMotion() throws {
+    let dumpDir = ProcessInfo.processInfo.environment["SHAAR_DUMP_LAUNCH_FRAMES"]
+    let samples: [(String, Bool, Double?)] = [
+      ("normal-orb", false, 1.8),
+      ("normal-expand", false, 3.55),
+      ("normal-cascade", false, 4.55),
+      ("normal-settled", false, 6.2),
+      ("reduce-motion", true, nil),
+    ]
+    for (name, reduceMotion, elapsed) in samples {
       let host = NSHostingView(
-        rootView: GatewayLaunchStageView(reduceMotion: reduceMotion, onSkip: {}))
-      host.frame = NSRect(x: 0, y: 0, width: 880, height: 580)
+        rootView: GatewayLaunchStageView(
+          reduceMotion: reduceMotion, previewElapsed: elapsed, onSkip: {}))
+      host.sizingOptions = []
+      host.frame = NSRect(x: 0, y: 0, width: 1280, height: 800)
       host.layoutSubtreeIfNeeded()
       let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)
       #expect(rep != nil)
       if let rep {
         host.cacheDisplay(in: host.bounds, to: rep)
+        if let dumpDir, let png = rep.representation(using: .png, properties: [:]) {
+          try png.write(to: URL(fileURLWithPath: dumpDir).appending(path: "\(name).png"))
+        }
       }
     }
   }

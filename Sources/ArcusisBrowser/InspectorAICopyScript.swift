@@ -16,9 +16,9 @@ enum InspectorAICopyScript {
       const url=raw=>{try{const u=new URL(raw,location.href);u.search='';u.hash='';u.username='';u.password='';return u.href;}catch{return '';}};
       const secrets=()=>{
         const values=new Set(),visit=(win,depth=0)=>{if(depth>8)return;try{
-          for(const el of win.document.querySelectorAll('input,textarea,select')){if(values.size>=2048)break;if(el.value)values.add(el.value);if(el.localName==='select')for(const option of el.selectedOptions)if(option.textContent)values.add(option.textContent);}
+          for(const el of win.document.querySelectorAll('input:not([type="hidden"]),textarea,select')){if(values.size>=2048)break;if(el.value&&el.value.length<=2048)values.add(el.value);if(el.localName==='select')for(const option of el.selectedOptions)if(option.textContent&&option.textContent.length<=2048)values.add(option.textContent);}
           for(let i=0;i<Math.min(win.frames.length,128);i++)visit(win.frames[i],depth+1);
-        }catch{}};visit(window);const entries=[...values].sort((a,b)=>b.length-a.length);if(entries.reduce((n,v)=>n+v.length,0)>65536)throw Error('Form context exceeds the private copy limit.');return entries.length?new RegExp(entries.map(v=>{const escaped=v.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');return v.length<3?'(?<![A-Za-z0-9_])(?:'+escaped+')(?![A-Za-z0-9_])':escaped;}).join('|'),'g'):null;
+        }catch{}};visit(window);const entries=[];let total=0;for(const v of [...values].sort((a,b)=>b.length-a.length)){if(total+v.length>32768)break;entries.push(v);total+=v.length;}return entries.length?new RegExp(entries.map(v=>{const escaped=v.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');return v.length<3?'(?<![A-Za-z0-9_])(?:'+escaped+')(?![A-Za-z0-9_])':escaped;}).join('|'),'g'):null;
       };
       const scrub=(value,values)=>values?String(value||'').replace(values,'[form value omitted]'):String(value||'');
       const safeText=(root,values,limit=1200,includeHidden=false)=>{
@@ -51,7 +51,7 @@ enum InspectorAICopyScript {
           html:html(node,values),ancestors:ancestry,domPath:[...selection.frames,fullPath(node)].join(' :: '),protected:!!node.closest(omitted)};
       };
       const sanitize=value=>{const values=secrets(),structural=new Set(['selector','domPath','tag','role','classes','ancestors','name']);let count=0;const walk=(v,depth=0,key='')=>{
-        if(++count>100000||depth>24)return '[Limit]';if(typeof v==='string')return structural.has(key)?v:scrub(v,values);if(Array.isArray(v))return v.slice(0,1024).map(x=>walk(x,depth+1,key));if(v&&typeof v==='object')return Object.fromEntries(Object.entries(v).map(([k,v])=>[k,walk(v,depth+1,k)]));return v;
+        if(typeof v==='string')return structural.has(key)?v:scrub(v,values);if(++count>100000||depth>24)return Array.isArray(v)?[]:v;if(Array.isArray(v))return v.slice(0,1024).map(x=>walk(x,depth+1,key));if(v&&typeof v==='object')return Object.fromEntries(Object.entries(v).map(([k,v])=>[k,walk(v,depth+1,k)]));return v;
       };return walk(value);};
       const addedControl=node=>node.nodeType===1&&(node.matches('input,textarea,select,iframe,object,embed,[contenteditable]')||node.localName.includes('-')||node.querySelector('input,textarea,select,iframe,object,embed,[contenteditable]')||[...node.querySelectorAll('*')].some(el=>el.localName.includes('-')));
       const changed=records=>records.some(record=>[...record.addedNodes].some(addedControl));

@@ -134,7 +134,12 @@ final class InspectorAICopyModel {
     // Enrichments use existing Inspector data, then pass through the page's current form-value scrubber.
     let full = try JSONSerialization.jsonObject(
       with: JSONEncoder().encode(Envelope(context: context, details: context.details)))
-    let literal = String(data: try JSONSerialization.data(withJSONObject: full), encoding: .utf8)!
+    let rawLiteral = String(
+      data: try JSONSerialization.data(withJSONObject: full), encoding: .utf8)!
+    let literal =
+      rawLiteral
+      .replacingOccurrences(of: "\u{2028}", with: "\\u2028")
+      .replacingOccurrences(of: "\u{2029}", with: "\\u2029")
     guard literal.utf8.count <= 2_097_152,
       let safe = try await inspector.evaluate(
         "globalThis.__shaarInspectorCopy.sanitize(\(literal))")

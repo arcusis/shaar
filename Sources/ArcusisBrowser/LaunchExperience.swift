@@ -154,7 +154,11 @@ final class LaunchExperience {
       onSkip: { [weak self] in
         self?.revealAndFadeOut(duration: 0.42)
       })
-    window.contentView = NSHostingView(rootView: view)
+    let hosting = NSHostingView(rootView: view)
+    hosting.sizingOptions = []
+    hosting.frame = NSRect(origin: .zero, size: stageFrame.size)
+    hosting.autoresizingMask = [.width, .height]
+    window.contentView = hosting
     window.setFrame(stageFrame, display: false)
     window.makeKeyAndOrderFront(nil)
     splashWindow = window
@@ -345,23 +349,20 @@ struct OrganicOrbShape: Shape {
 
 struct GatewayLaunchStageView: View {
   let reduceMotion: Bool
+  var previewElapsed: Double?
   var onWindowRevealed: (() -> Void)?
   let onSkip: () -> Void
 
   @State private var startedAt = Date()
-  @State private var orbVisible = false
-  @State private var orbSwollen = false
-  @State private var orbExpanded = false
-  @State private var surfaceRevealed = false
-  @State private var textRevealed = false
+  @State private var didNotifyWindowRevealed = false
 
-  private static let cornerRadius: CGFloat = 18
+  private static let cornerRadius: CGFloat = 20
   private static let emerald = Color(red: 0.14, green: 0.78, blue: 0.52)
   private static let mint = Color(red: 0.56, green: 0.98, blue: 0.78)
   private static let seafoam = Color(red: 0.34, green: 0.89, blue: 0.74)
-  private static let pearl = Color(red: 0.92, green: 0.99, blue: 0.95)
-  private static let deepJade = Color(red: 0.05, green: 0.34, blue: 0.27)
-  private static let tealMist = Color(red: 0.12, green: 0.58, blue: 0.56)
+  private static let pearl = Color(red: 0.94, green: 0.99, blue: 0.96)
+  private static let deepJade = Color(red: 0.04, green: 0.30, blue: 0.24)
+  private static let tealMist = Color(red: 0.10, green: 0.56, blue: 0.54)
 
   private static var icon: NSImage {
     let bundled = Bundle.main.url(forResource: "Shaar", withExtension: "icns")
@@ -371,281 +372,327 @@ struct GatewayLaunchStageView: View {
 
   var body: some View {
     GeometryReader { geometry in
-      let maxDimension = max(geometry.size.width, geometry.size.height)
-      TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: reduceMotion)) { timeline in
-        let elapsed = max(0, timeline.date.timeIntervalSince(startedAt))
-        ZStack {
-          // Living silk-gradient full-screen canvas revealed as the orb floods the display.
-          silkGradientCanvas(elapsed: elapsed, size: geometry.size)
-            .opacity(surfaceRevealed ? 1.0 : 0.0)
-
-          // Translucent organic 3D-like orb that floats over the dimmed desktop, then
-          // expands seamlessly across the entire screen.
-          if !reduceMotion {
-            livingOrb(elapsed: elapsed, expandSize: maxDimension * 1.9)
-              .opacity(surfaceRevealed ? 0.0 : (orbVisible ? 1.0 : 0.0))
-          }
-
-          // Crisp Shaar lockup + staggered character-by-character spring headline.
-          headlineLockup
-        }
-        .frame(width: geometry.size.width, height: geometry.size.height)
-        .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
-        .overlay(
-          RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
-            .strokeBorder(
-              LinearGradient(
-                colors: [
-                  Color.white.opacity(surfaceRevealed ? 0.42 : 0.0),
-                  Self.mint.opacity(surfaceRevealed ? 0.22 : 0.0),
-                  Color.white.opacity(surfaceRevealed ? 0.08 : 0.0),
-                ],
-                startPoint: .topLeading, endPoint: .bottomTrailing),
-              lineWidth: 1)
-        )
-        .contentShape(Rectangle())
-        .onTapGesture { onSkip() }
+      let paused = reduceMotion || previewElapsed != nil
+      TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: paused)) { timeline in
+        let elapsed =
+          previewElapsed
+          ?? (reduceMotion ? 6.0 : max(0, timeline.date.timeIntervalSince(startedAt)))
+        stageContent(elapsed: elapsed, size: geometry.size)
       }
     }
-    .onAppear { runChoreography() }
+    .onAppear {
+      startedAt = Date()
+      if reduceMotion {
+        notifyWindowRevealedOnce()
+      } else if previewElapsed == nil {
+        Task { @MainActor in
+          try? await Task.sleep(for: .milliseconds(3450))
+          notifyWindowRevealedOnce()
+        }
+      }
+    }
+  }
+
+  private func notifyWindowRevealedOnce() {
+    guard !didNotifyWindowRevealed else { return }
+    didNotifyWindowRevealed = true
+    onWindowRevealed?()
+  }
+
+  private static func clamp01(_ value: Double) -> Double {
+    min(1.0, max(0.0, value))
+  }
+
+  private static func easeOutCubic(_ t: Double) -> Double {
+    let u = 1.0 - clamp01(t)
+    return 1.0 - u * u * u
+  }
+
+  private static func easeInOutCubic(_ t: Double) -> Double {
+    let x = clamp01(t)
+    return x < 0.5 ? 4.0 * x * x * x : 1.0 - pow(-2.0 * x + 2.0, 3.0) / 2.0
+  }
+
+  private static func easeOutBack(_ t: Double) -> Double {
+    let x = clamp01(t)
+    let c1 = 1.45
+    let c3 = c1 + 1.0
+    return 1.0 + c3 * pow(x - 1.0, 3.0) + c1 * pow(x - 1.0, 2.0)
   }
 
   @ViewBuilder
-  private func livingOrb(elapsed: Double, expandSize: CGFloat) -> some View {
-    let orbSize: CGFloat = orbExpanded ? expandSize : (orbSwollen ? 290 : (orbVisible ? 124 : 44))
-    let wobble: CGFloat = orbExpanded ? 0.22 : 1.0
+  private func stageContent(elapsed: Double, size: CGSize) -> some View {
+    let maxDimension = max(size.width, size.height)
+    let expandScale = max(6.0, (maxDimension * 1.65) / 220.0)
+
+    // Deterministic smooth timeline:
+    // 0.0 -> 0.8s:  Orb materializes over dimmed desktop (scale 0.16 -> 0.62)
+    // 0.8 -> 3.0s:  Orb breathes and swells organically (scale 0.62 -> 1.38)
+    // 3.0 -> 4.05s: Orb surges outward to flood the full display (scale 1.38 -> expandScale)
+    // 3.4 -> 4.25s: Living silk gradient cross-fades cleanly in as the orb fills the frame
+    // 4.15 -> 8.0s: Shaar lockup + staggered per-character headline cascade and linger
+    let appearT = Self.easeOutCubic(elapsed / 0.80)
+    let swellT = Self.easeInOutCubic((elapsed - 0.80) / 2.20)
+    let expandT = Self.easeInOutCubic((elapsed - 3.00) / 1.05)
+    let surfaceOpacity = reduceMotion ? 1.0 : Self.easeOutCubic((elapsed - 3.35) / 0.85)
+    let orbOpacity =
+      reduceMotion
+      ? 0.0
+      : appearT * (1.0 - Self.easeOutCubic((elapsed - 3.70) / 0.55))
+    let orbScale: CGFloat =
+      CGFloat(0.16 + 0.46 * appearT + 0.76 * swellT) + CGFloat(expandT) * (expandScale - 1.38)
+    let orbWobble: CGFloat = CGFloat(1.0 - 0.72 * expandT)
 
     ZStack {
-      // Soft ambient halo around the floating orb.
-      OrganicOrbShape(phase: elapsed, wobble: wobble)
-        .fill(
-          RadialGradient(
-            colors: [
-              Self.mint.opacity(0.45),
-              Self.emerald.opacity(0.20),
-              .clear,
-            ],
-            center: .center, startRadius: 10, endRadius: orbSize * 0.58)
-        )
-        .frame(width: orbSize * 1.25, height: orbSize * 1.25)
-        .blur(radius: orbExpanded ? 44 : 26)
+      // Full-screen flowing silk-gradient canvas (pure GPU radial fills, locked 60fps).
+      if surfaceOpacity > 0.001 {
+        silkGradientCanvas(elapsed: elapsed)
+          .opacity(surfaceOpacity)
+      }
 
-      // Outer translucent liquid-glass volume.
-      OrganicOrbShape(phase: elapsed, wobble: wobble)
-        .fill(
+      // Living translucent organic orb drawn as crisp native vectors (zero pixelation at any scale).
+      if orbOpacity > 0.001 {
+        livingOrbCanvas(elapsed: elapsed, radius: 102 * orbScale, wobble: orbWobble)
+          .opacity(orbOpacity)
+      }
+
+      // Shaar emblem + staggered character-by-character headline.
+      headlineLockup(elapsed: elapsed)
+    }
+    .frame(width: size.width, height: size.height)
+    .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
+    .overlay(
+      RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
+        .strokeBorder(
           LinearGradient(
             colors: [
-              Self.pearl.opacity(0.92),
-              Self.mint.opacity(0.88),
-              Self.emerald.opacity(0.90),
-              Self.tealMist.opacity(0.92),
-            ],
-            startPoint: UnitPoint(
-              x: 0.22 + 0.12 * sin(elapsed * 0.9),
-              y: 0.14 + 0.10 * cos(elapsed * 0.7)),
-            endPoint: UnitPoint(
-              x: 0.82 - 0.10 * cos(elapsed * 0.8),
-              y: 0.90 - 0.08 * sin(elapsed * 0.6)))
-        )
-        .frame(width: orbSize, height: orbSize)
-
-      // Inner subsurface caustic layer for dimensional depth.
-      OrganicOrbShape(phase: elapsed * 1.25 + 1.4, wobble: wobble * 1.15)
-        .fill(
-          RadialGradient(
-            colors: [
-              Self.pearl.opacity(0.75),
-              Self.seafoam.opacity(0.42),
-              Self.deepJade.opacity(0.28),
-            ],
-            center: UnitPoint(
-              x: 0.36 + 0.10 * cos(elapsed * 1.1),
-              y: 0.30 + 0.10 * sin(elapsed * 0.9)),
-            startRadius: 4,
-            endRadius: orbSize * 0.42)
-        )
-        .frame(width: orbSize * 0.82, height: orbSize * 0.82)
-        .blur(radius: orbExpanded ? 24 : 10)
-        .blendMode(.plusLighter)
-
-      // Specular glass highlight & luminous rim stroke.
-      OrganicOrbShape(phase: elapsed, wobble: wobble)
-        .stroke(
-          LinearGradient(
-            colors: [
-              Color.white.opacity(0.88),
-              Self.mint.opacity(0.50),
-              Color.white.opacity(0.18),
-              Self.pearl.opacity(0.65),
+              Color.white.opacity(0.42 * surfaceOpacity),
+              Self.mint.opacity(0.24 * surfaceOpacity),
+              Color.white.opacity(0.08 * surfaceOpacity),
             ],
             startPoint: .topLeading, endPoint: .bottomTrailing),
-          lineWidth: orbExpanded ? 4 : 2.2
-        )
-        .frame(width: orbSize, height: orbSize)
+          lineWidth: 1)
+    )
+    .contentShape(Rectangle())
+    .onTapGesture { onSkip() }
+  }
+
+  private func livingOrbCanvas(elapsed: Double, radius: CGFloat, wobble: CGFloat) -> some View {
+    Canvas { context, size in
+      let center = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
+      let diameter = radius * 2.0
+      let outerRect = CGRect(
+        x: center.x - radius, y: center.y - radius, width: diameter, height: diameter)
+
+      // Soft ambient emerald halo.
+      let haloRadius = radius * 1.42
+      context.fill(
+        Path(
+          ellipseIn: CGRect(
+            x: center.x - haloRadius, y: center.y - haloRadius,
+            width: haloRadius * 2.0, height: haloRadius * 2.0)),
+        with: .radialGradient(
+          Gradient(colors: [Self.mint.opacity(0.46), Self.emerald.opacity(0.16), .clear]),
+          center: center,
+          startRadius: radius * 0.18,
+          endRadius: haloRadius))
+
+      // Outer translucent liquid-glass volume (crisp vector at every scale).
+      let outerPath = OrganicOrbShape(phase: elapsed, wobble: wobble).path(in: outerRect)
+      context.fill(
+        outerPath,
+        with: .linearGradient(
+          Gradient(colors: [
+            Self.pearl.opacity(0.95),
+            Self.mint.opacity(0.90),
+            Self.emerald.opacity(0.92),
+            Self.tealMist.opacity(0.94),
+          ]),
+          startPoint: CGPoint(
+            x: outerRect.minX + diameter * (0.22 + 0.14 * sin(elapsed * 0.9)),
+            y: outerRect.minY + diameter * (0.14 + 0.12 * cos(elapsed * 0.7))),
+          endPoint: CGPoint(
+            x: outerRect.minX + diameter * (0.82 - 0.12 * cos(elapsed * 0.8)),
+            y: outerRect.minY + diameter * (0.90 - 0.10 * sin(elapsed * 0.6)))))
+
+      // Inner subsurface caustic layer for dimensional 3D depth.
+      let innerRadius = radius * 0.84
+      let innerRect = CGRect(
+        x: center.x - innerRadius, y: center.y - innerRadius,
+        width: innerRadius * 2.0, height: innerRadius * 2.0)
+      let innerPath = OrganicOrbShape(phase: elapsed * 1.25 + 1.4, wobble: wobble * 1.12)
+        .path(in: innerRect)
+      let causticCenter = CGPoint(
+        x: innerRect.minX + innerRect.width * (0.34 + 0.10 * cos(elapsed * 1.1)),
+        y: innerRect.minY + innerRect.height * (0.28 + 0.10 * sin(elapsed * 0.9)))
+      context.drawLayer { layer in
+        layer.blendMode = .plusLighter
+        layer.fill(
+          innerPath,
+          with: .radialGradient(
+            Gradient(colors: [
+              Self.pearl.opacity(0.80),
+              Self.seafoam.opacity(0.40),
+              Self.deepJade.opacity(0.14),
+            ]),
+            center: causticCenter,
+            startRadius: innerRadius * 0.06,
+            endRadius: innerRadius * 0.96))
+      }
+
+      // Crisp specular glass rim.
+      context.stroke(
+        outerPath,
+        with: .linearGradient(
+          Gradient(colors: [
+            Color.white.opacity(0.90),
+            Self.mint.opacity(0.55),
+            Color.white.opacity(0.16),
+            Self.pearl.opacity(0.70),
+          ]),
+          startPoint: CGPoint(x: outerRect.minX, y: outerRect.minY),
+          endPoint: CGPoint(x: outerRect.maxX, y: outerRect.maxY)),
+        lineWidth: min(4.0, max(1.8, radius * 0.02)))
     }
-    .shadow(color: Self.emerald.opacity(0.38), radius: orbExpanded ? 0 : 28)
+  }
+
+  private func silkGradientCanvas(elapsed: Double) -> some View {
+    let t = reduceMotion ? 0.0 : elapsed
+    return Canvas { context, size in
+      let rect = CGRect(origin: .zero, size: size)
+      let baseGradient = Gradient(colors: [Self.deepJade, Self.tealMist, Self.emerald])
+      context.fill(
+        Path(rect),
+        with: .linearGradient(
+          baseGradient,
+          startPoint: CGPoint(x: size.width * (0.15 + 0.10 * sin(t * 0.42)), y: 0),
+          endPoint: CGPoint(x: size.width * (0.85 - 0.10 * cos(t * 0.36)), y: size.height)))
+
+      // Flowing luminous silk pools (pure radial gradients — silky 60fps without blur stalls).
+      let pools: [(cx: Double, cy: Double, r: Double, colors: [Color])] = [
+        (
+          0.32 + 0.14 * sin(t * 0.52),
+          0.28 + 0.10 * cos(t * 0.44),
+          0.58,
+          [Self.pearl.opacity(0.78), Self.mint.opacity(0.46), .clear]
+        ),
+        (
+          0.74 + 0.12 * cos(t * 0.40),
+          0.70 + 0.12 * sin(t * 0.48),
+          0.64,
+          [Self.seafoam.opacity(0.82), Self.emerald.opacity(0.40), .clear]
+        ),
+        (
+          0.52 + 0.18 * sin(t * 0.60 + 1.2),
+          0.50 + 0.14 * cos(t * 0.46 + 0.8),
+          0.46,
+          [Self.pearl.opacity(0.48), Self.mint.opacity(0.20), .clear]
+        ),
+        (
+          0.18 + 0.08 * cos(t * 0.35),
+          0.78 + 0.08 * sin(t * 0.38),
+          0.48,
+          [Self.deepJade.opacity(0.65), Self.tealMist.opacity(0.25), .clear]
+        ),
+      ]
+      let maxDim = max(size.width, size.height)
+      for pool in pools {
+        let center = CGPoint(x: size.width * pool.cx, y: size.height * pool.cy)
+        let radius = maxDim * pool.r
+        let ellipseRect = CGRect(
+          x: center.x - radius, y: center.y - radius,
+          width: radius * 2, height: radius * 2)
+        context.fill(
+          Path(ellipseIn: ellipseRect),
+          with: .radialGradient(
+            Gradient(colors: pool.colors),
+            center: center,
+            startRadius: 0,
+            endRadius: radius))
+      }
+
+      // Soft center contrast scrim so white typography stays effortlessly crisp.
+      let center = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
+      let scrimRadius = maxDim * 0.42
+      context.fill(
+        Path(
+          ellipseIn: CGRect(
+            x: center.x - scrimRadius, y: center.y - scrimRadius,
+            width: scrimRadius * 2, height: scrimRadius * 2)),
+        with: .radialGradient(
+          Gradient(colors: [Self.deepJade.opacity(0.32), Self.deepJade.opacity(0.08), .clear]),
+          center: center, startRadius: 0, endRadius: scrimRadius))
+    }
   }
 
   @ViewBuilder
-  private func silkGradientCanvas(elapsed: Double, size: CGSize) -> some View {
-    let t = reduceMotion ? 0.0 : elapsed
-    let scale = max(1.0, max(size.width / 960.0, size.height / 620.0))
-    ZStack {
-      LinearGradient(
-        colors: [
-          Self.deepJade,
-          Self.tealMist,
-          Self.emerald,
-        ],
-        startPoint: UnitPoint(x: 0.15 + 0.12 * sin(t * 0.45), y: 0.0),
-        endPoint: UnitPoint(x: 0.85 - 0.12 * cos(t * 0.38), y: 1.0))
+  private func headlineLockup(elapsed: Double) -> some View {
+    let markT = reduceMotion ? 1.0 : Self.easeOutBack((elapsed - 3.95) / 0.65)
+    let markOpacity = reduceMotion ? 1.0 : Self.easeOutCubic((elapsed - 3.95) / 0.50)
 
-      // Flowing luminous silk ribbons scaled to fill the entire display smoothly.
-      Ellipse()
-        .fill(
-          RadialGradient(
-            colors: [Self.pearl.opacity(0.85), Self.mint.opacity(0.55), .clear],
-            center: .center, startRadius: 20 * scale, endRadius: 360 * scale)
-        )
-        .frame(width: 780 * scale, height: 460 * scale)
-        .rotationEffect(.degrees(-14 + 8 * sin(t * 0.42)))
-        .offset(
-          x: (-150 + CGFloat(sin(t * 0.55)) * 140) * scale,
-          y: (-110 + CGFloat(cos(t * 0.48)) * 85) * scale
-        )
-        .blur(radius: 64)
-
-      Ellipse()
-        .fill(
-          RadialGradient(
-            colors: [Self.seafoam.opacity(0.88), Self.emerald.opacity(0.45), .clear],
-            center: .center, startRadius: 24 * scale, endRadius: 400 * scale)
-        )
-        .frame(width: 820 * scale, height: 520 * scale)
-        .rotationEffect(.degrees(18 + 10 * cos(t * 0.36)))
-        .offset(
-          x: (200 + CGFloat(cos(t * 0.44)) * 120) * scale,
-          y: (125 + CGFloat(sin(t * 0.52)) * 90) * scale
-        )
-        .blur(radius: 72)
-
-      Ellipse()
-        .fill(
-          RadialGradient(
-            colors: [Self.pearl.opacity(0.58), .clear],
-            center: .center, startRadius: 10 * scale, endRadius: 280 * scale)
-        )
-        .frame(width: 560 * scale, height: 350 * scale)
-        .offset(
-          x: CGFloat(sin(t * 0.62 + 1.1)) * 200 * scale,
-          y: (40 + CGFloat(cos(t * 0.50 + 0.7)) * 100) * scale
-        )
-        .blur(radius: 56)
-        .blendMode(.plusLighter)
-
-      // Subtle center scrim to keep white typography effortlessly legible.
-      RadialGradient(
-        colors: [
-          Self.deepJade.opacity(0.30),
-          Self.deepJade.opacity(0.08),
-          .clear,
-        ],
-        center: .center, startRadius: 50 * scale, endRadius: 460 * scale)
-    }
-  }
-
-  private var headlineLockup: some View {
-    VStack(spacing: 16) {
-      HStack(spacing: 12) {
+    VStack(spacing: 18) {
+      HStack(spacing: 14) {
         Image(nsImage: Self.icon)
           .resizable()
           .interpolation(.high)
-          .frame(width: 44, height: 44)
-          .shadow(color: Color.black.opacity(0.25), radius: 12, y: 6)
+          .frame(width: 52, height: 52)
+          .shadow(color: Color.black.opacity(0.24), radius: 12, y: 6)
         Text(verbatim: "שער")
-          .font(.system(size: 32, weight: .semibold, design: .rounded))
-          .foregroundStyle(.white.opacity(0.95))
+          .font(.system(size: 38, weight: .semibold, design: .rounded))
+          .foregroundStyle(.white.opacity(0.96))
       }
-      .opacity(textRevealed ? 1.0 : 0.0)
-      .scaleEffect(textRevealed ? 1.0 : 0.88)
-      .blur(radius: textRevealed ? 0 : 8)
-      .animation(
-        reduceMotion ? nil : .spring(response: 0.65, dampingFraction: 0.82),
-        value: textRevealed)
+      .opacity(markOpacity)
+      .scaleEffect(0.86 + 0.14 * markT)
+      .offset(y: (1.0 - markT) * 14)
 
       StaggeredLaunchText(
         text: SettingsL10n.string("A gateway to your web."),
-        revealed: textRevealed,
+        elapsed: elapsed,
+        startTime: 4.15,
         reduceMotion: reduceMotion)
     }
-    .shadow(color: Self.deepJade.opacity(0.32), radius: 18, y: 6)
-  }
-
-  private func runChoreography() {
-    startedAt = Date()
-    if reduceMotion {
-      orbVisible = true
-      orbSwollen = true
-      orbExpanded = true
-      surfaceRevealed = true
-      textRevealed = true
-      onWindowRevealed?()
-      return
-    }
-    // Beat 1: Living orb materializes over the dimmed desktop.
-    withAnimation(.spring(response: 0.88, dampingFraction: 0.82)) {
-      orbVisible = true
-    }
-    Task { @MainActor in
-      // Beat 2: Orb breathes and swells smoothly across ~2.8 seconds.
-      try? await Task.sleep(for: .milliseconds(650))
-      withAnimation(.easeInOut(duration: 2.75)) {
-        orbSwollen = true
-      }
-      // Beat 3: Orb expands past the full-screen bounds to flood the display.
-      try? await Task.sleep(for: .milliseconds(2750))
-      withAnimation(.timingCurve(0.20, 0.86, 0.24, 1.0, duration: 1.05)) {
-        orbExpanded = true
-      }
-      try? await Task.sleep(for: .milliseconds(380))
-      onWindowRevealed?()
-      withAnimation(.easeOut(duration: 0.72)) {
-        surfaceRevealed = true
-      }
-      // Beat 4: Staggered per-character spring typography sweeps across the full canvas.
-      try? await Task.sleep(for: .milliseconds(420))
-      textRevealed = true
-    }
+    .shadow(color: Self.deepJade.opacity(0.34), radius: 18, y: 6)
   }
 }
 
-/// Cascading character-by-character spring typography inspired by Arc/Dia's onboarding intro.
+/// Cascading character-by-character spring typography driven deterministically by elapsed time.
 private struct StaggeredLaunchText: View {
   let text: String
-  let revealed: Bool
+  let elapsed: Double
+  let startTime: Double
   let reduceMotion: Bool
 
   private var characters: [(offset: Int, value: String)] {
     Array(text.enumerated()).map { ($0.offset, String($0.element)) }
   }
 
+  private static func easeOutBack(_ t: Double) -> Double {
+    let x = min(1.0, max(0.0, t))
+    let c1 = 1.45
+    let c3 = c1 + 1.0
+    return 1.0 + c3 * pow(x - 1.0, 3.0) + c1 * pow(x - 1.0, 2.0)
+  }
+
+  private static func easeOutCubic(_ t: Double) -> Double {
+    let u = 1.0 - min(1.0, max(0.0, t))
+    return 1.0 - u * u * u
+  }
+
   var body: some View {
     HStack(spacing: 0) {
       ForEach(characters, id: \.offset) { item in
+        let localT =
+          reduceMotion
+          ? 1.0 : (elapsed - (startTime + Double(item.offset) * 0.032)) / 0.55
+        let progress = reduceMotion ? 1.0 : Self.easeOutBack(localT)
+        let alpha = reduceMotion ? 1.0 : Self.easeOutCubic(localT * 1.2)
         Text(verbatim: item.value)
-          .font(.system(size: 42, weight: .bold, design: .rounded))
+          .font(.system(size: 46, weight: .bold, design: .rounded))
           .foregroundStyle(.white)
-          .opacity(revealed ? 1.0 : 0.0)
-          .blur(radius: revealed || reduceMotion ? 0 : 10)
-          .offset(y: revealed || reduceMotion ? 0 : 16)
-          .rotationEffect(.degrees(revealed || reduceMotion ? 0 : -6))
-          .scaleEffect(revealed || reduceMotion ? 1.0 : 0.86)
-          .animation(
-            reduceMotion
-              ? nil
-              : .spring(response: 0.56, dampingFraction: 0.78)
-                .delay(Double(item.offset) * 0.024),
-            value: revealed)
+          .opacity(alpha)
+          .offset(y: (1.0 - progress) * 20)
+          .rotationEffect(.degrees((1.0 - progress) * -7))
+          .scaleEffect(0.84 + 0.16 * progress)
       }
     }
     .accessibilityElement(children: .ignore)

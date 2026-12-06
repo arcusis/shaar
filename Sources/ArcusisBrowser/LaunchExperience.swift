@@ -22,7 +22,7 @@ final class LaunchExperience {
   private static let soundIndexKey = "launchSoundRotationIndex"
 
   private var audioPlayer: AVAudioPlayer?
-  private var backdropWindow: NSWindow?
+  private var backdropWindows: [NSWindow] = []
   private var splashWindow: NSWindow?
   private var dismissTask: Task<Void, Never>?
   private var pendingReveal: (() -> Void)?
@@ -62,8 +62,10 @@ final class LaunchExperience {
     flushPendingReveal()
     splashWindow?.orderOut(nil)
     splashWindow = nil
-    backdropWindow?.orderOut(nil)
-    backdropWindow = nil
+    for backdrop in backdropWindows {
+      backdrop.orderOut(nil)
+    }
+    backdropWindows.removeAll()
     audioPlayer?.setVolume(0, fadeDuration: 0.35)
   }
 
@@ -115,22 +117,22 @@ final class LaunchExperience {
 
   private func showGatewaySplash() {
     let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-    let screenRect = NSScreen.main?.frame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-    let visibleRect = NSScreen.main?.visibleFrame ?? screenRect
-    let topMenuBarHeight = max(0, screenRect.maxY - visibleRect.maxY)
-    let backdropRect = NSRect(
-      x: screenRect.origin.x,
-      y: screenRect.origin.y,
-      width: screenRect.width,
-      height: max(0, screenRect.height - topMenuBarHeight))
-    let stageSize = NSSize(width: 960, height: 620)
+    let mouseLocation = NSEvent.mouseLocation
+    let targetScreen =
+      NSScreen.screens.first(where: { NSMouseInRect(mouseLocation, $0.frame, false) })
+      ?? NSScreen.main
+      ?? NSScreen.screens.first
+    let visibleFrame =
+      targetScreen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+    let stageInset: CGFloat = 18
+    let stageFrame = visibleFrame.insetBy(dx: stageInset, dy: stageInset)
 
     if NSApp.activationPolicy() == .regular {
       NSApp.activate(ignoringOtherApps: true)
     }
 
     let window = NSWindow(
-      contentRect: NSRect(origin: .zero, size: stageSize),
+      contentRect: stageFrame,
       styleMask: [.borderless],
       backing: .buffered,
       defer: false)
@@ -150,73 +152,92 @@ final class LaunchExperience {
         window.invalidateShadow()
       },
       onSkip: { [weak self] in
-        self?.revealAndFadeOut(duration: 0.36)
+        self?.revealAndFadeOut(duration: 0.42)
       })
     window.contentView = NSHostingView(rootView: view)
-    window.center()
+    window.setFrame(stageFrame, display: false)
     window.makeKeyAndOrderFront(nil)
     splashWindow = window
 
     if !reduceMotion {
-      let backdrop = NSWindow(
-        contentRect: backdropRect,
-        styleMask: [.borderless],
-        backing: .buffered,
-        defer: false)
-      backdrop.isOpaque = false
-      backdrop.backgroundColor = NSColor.black
-      backdrop.hasShadow = false
-      backdrop.ignoresMouseEvents = true
-      backdrop.level = .floating
-      backdrop.collectionBehavior = [.transient]
-      backdrop.isReleasedWhenClosed = false
-      backdrop.alphaValue = 0
-      backdrop.order(.below, relativeTo: window.windowNumber)
-      backdropWindow = backdrop
+      let screens = NSScreen.screens.isEmpty ? [targetScreen].compactMap { $0 } : NSScreen.screens
+      var backdrops: [NSWindow] = []
+      for screen in screens {
+        let screenRect = screen.frame
+        let topMenuBarHeight = max(0, screenRect.maxY - screen.visibleFrame.maxY)
+        let backdropRect = NSRect(
+          x: screenRect.origin.x,
+          y: screenRect.origin.y,
+          width: screenRect.width,
+          height: max(0, screenRect.height - topMenuBarHeight))
+        let backdrop = NSWindow(
+          contentRect: backdropRect,
+          styleMask: [.borderless],
+          backing: .buffered,
+          defer: false)
+        backdrop.isOpaque = false
+        backdrop.backgroundColor = NSColor.black
+        backdrop.hasShadow = false
+        backdrop.ignoresMouseEvents = true
+        backdrop.level = .floating
+        backdrop.collectionBehavior = [.transient]
+        backdrop.isReleasedWhenClosed = false
+        backdrop.alphaValue = 0
+        backdrop.order(.below, relativeTo: window.windowNumber)
+        backdrops.append(backdrop)
+      }
+      backdropWindows = backdrops
 
       NSAnimationContext.runAnimationGroup { context in
-        context.duration = 0.85
+        context.duration = 0.95
         context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        backdrop.animator().alphaValue = 0.86
+        for backdrop in backdrops {
+          backdrop.animator().alphaValue = 0.88
+        }
       }
     }
 
     dismissTask = Task { @MainActor [weak self] in
       if reduceMotion {
-        try? await Task.sleep(for: .milliseconds(1600))
+        try? await Task.sleep(for: .milliseconds(2000))
         guard let self, !Task.isCancelled else { return }
         self.flushPendingReveal()
-        try? await Task.sleep(for: .milliseconds(120))
+        try? await Task.sleep(for: .milliseconds(160))
         guard !Task.isCancelled else { return }
-        self.fadeOutSplash(duration: 0.24)
+        self.fadeOutSplash(duration: 0.30)
         return
       }
-      // Lift the desktop veil once the window & staggered typography have settled.
-      try? await Task.sleep(for: .milliseconds(4350))
+      // Linger serenely on the full-screen silk canvas + staggered headline before lifting the veil.
+      try? await Task.sleep(for: .milliseconds(6400))
       guard let self, !Task.isCancelled else { return }
-      self.liftBackdrop(duration: 0.75)
-      try? await Task.sleep(for: .milliseconds(650))
+      self.liftBackdrop(duration: 0.90)
+      try? await Task.sleep(for: .milliseconds(720))
       guard !Task.isCancelled else { return }
       self.flushPendingReveal()
-      try? await Task.sleep(for: .milliseconds(240))
+      try? await Task.sleep(for: .milliseconds(280))
       guard !Task.isCancelled else { return }
-      self.fadeOutSplash(duration: 0.65)
+      self.fadeOutSplash(duration: 0.78)
     }
   }
 
   private func liftBackdrop(duration: TimeInterval) {
-    guard let backdrop = backdropWindow else { return }
+    let backdrops = backdropWindows
+    guard !backdrops.isEmpty else { return }
     NSAnimationContext.runAnimationGroup(
       { context in
         context.duration = duration
         context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        backdrop.animator().alphaValue = 0
+        for backdrop in backdrops {
+          backdrop.animator().alphaValue = 0
+        }
       },
-      completionHandler: { [weak self, weak backdrop] in
+      completionHandler: { [weak self] in
         Task { @MainActor in
-          backdrop?.orderOut(nil)
-          if self?.backdropWindow === backdrop {
-            self?.backdropWindow = nil
+          for backdrop in backdrops {
+            backdrop.orderOut(nil)
+          }
+          self?.backdropWindows.removeAll { candidate in
+            backdrops.contains { $0 === candidate }
           }
         }
       })
@@ -349,47 +370,50 @@ struct GatewayLaunchStageView: View {
   }
 
   var body: some View {
-    TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: reduceMotion)) { timeline in
-      let elapsed = max(0, timeline.date.timeIntervalSince(startedAt))
-      ZStack {
-        // Living silk-gradient window surface revealed as the orb floods the frame.
-        silkGradientCanvas(elapsed: elapsed)
-          .opacity(surfaceRevealed ? 1.0 : 0.0)
+    GeometryReader { geometry in
+      let maxDimension = max(geometry.size.width, geometry.size.height)
+      TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: reduceMotion)) { timeline in
+        let elapsed = max(0, timeline.date.timeIntervalSince(startedAt))
+        ZStack {
+          // Living silk-gradient full-screen canvas revealed as the orb floods the display.
+          silkGradientCanvas(elapsed: elapsed, size: geometry.size)
+            .opacity(surfaceRevealed ? 1.0 : 0.0)
 
-        // Translucent organic 3D-like orb that floats over the dimmed desktop, then
-        // expands cleanly past the rounded-rect bounds to birth the window.
-        if !reduceMotion {
-          livingOrb(elapsed: elapsed)
-            .opacity(surfaceRevealed ? 0.0 : (orbVisible ? 1.0 : 0.0))
+          // Translucent organic 3D-like orb that floats over the dimmed desktop, then
+          // expands seamlessly across the entire screen.
+          if !reduceMotion {
+            livingOrb(elapsed: elapsed, expandSize: maxDimension * 1.9)
+              .opacity(surfaceRevealed ? 0.0 : (orbVisible ? 1.0 : 0.0))
+          }
+
+          // Crisp Shaar lockup + staggered character-by-character spring headline.
+          headlineLockup
         }
-
-        // Crisp Shaar lockup + staggered character-by-character spring headline.
-        headlineLockup
+        .frame(width: geometry.size.width, height: geometry.size.height)
+        .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
+        .overlay(
+          RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
+            .strokeBorder(
+              LinearGradient(
+                colors: [
+                  Color.white.opacity(surfaceRevealed ? 0.42 : 0.0),
+                  Self.mint.opacity(surfaceRevealed ? 0.22 : 0.0),
+                  Color.white.opacity(surfaceRevealed ? 0.08 : 0.0),
+                ],
+                startPoint: .topLeading, endPoint: .bottomTrailing),
+              lineWidth: 1)
+        )
+        .contentShape(Rectangle())
+        .onTapGesture { onSkip() }
       }
-      .frame(width: 960, height: 620)
-      .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
-      .overlay(
-        RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
-          .strokeBorder(
-            LinearGradient(
-              colors: [
-                Color.white.opacity(surfaceRevealed ? 0.42 : 0.0),
-                Self.mint.opacity(surfaceRevealed ? 0.22 : 0.0),
-                Color.white.opacity(surfaceRevealed ? 0.08 : 0.0),
-              ],
-              startPoint: .topLeading, endPoint: .bottomTrailing),
-            lineWidth: 1)
-      )
-      .contentShape(Rectangle())
-      .onTapGesture { onSkip() }
     }
     .onAppear { runChoreography() }
   }
 
   @ViewBuilder
-  private func livingOrb(elapsed: Double) -> some View {
-    let orbSize: CGFloat = orbExpanded ? 1480 : (orbSwollen ? 236 : (orbVisible ? 112 : 44))
-    let wobble: CGFloat = orbExpanded ? 0.25 : 1.0
+  private func livingOrb(elapsed: Double, expandSize: CGFloat) -> some View {
+    let orbSize: CGFloat = orbExpanded ? expandSize : (orbSwollen ? 290 : (orbVisible ? 124 : 44))
+    let wobble: CGFloat = orbExpanded ? 0.22 : 1.0
 
     ZStack {
       // Soft ambient halo around the floating orb.
@@ -463,8 +487,9 @@ struct GatewayLaunchStageView: View {
   }
 
   @ViewBuilder
-  private func silkGradientCanvas(elapsed: Double) -> some View {
+  private func silkGradientCanvas(elapsed: Double, size: CGSize) -> some View {
     let t = reduceMotion ? 0.0 : elapsed
+    let scale = max(1.0, max(size.width / 960.0, size.height / 620.0))
     ZStack {
       LinearGradient(
         colors: [
@@ -475,57 +500,57 @@ struct GatewayLaunchStageView: View {
         startPoint: UnitPoint(x: 0.15 + 0.12 * sin(t * 0.45), y: 0.0),
         endPoint: UnitPoint(x: 0.85 - 0.12 * cos(t * 0.38), y: 1.0))
 
-      // Flowing luminous silk ribbons inspired by Arc/Dia's moving gradient backdrop.
+      // Flowing luminous silk ribbons scaled to fill the entire display smoothly.
       Ellipse()
         .fill(
           RadialGradient(
             colors: [Self.pearl.opacity(0.85), Self.mint.opacity(0.55), .clear],
-            center: .center, startRadius: 20, endRadius: 340)
+            center: .center, startRadius: 20 * scale, endRadius: 360 * scale)
         )
-        .frame(width: 720, height: 420)
+        .frame(width: 780 * scale, height: 460 * scale)
         .rotationEffect(.degrees(-14 + 8 * sin(t * 0.42)))
         .offset(
-          x: -140 + CGFloat(sin(t * 0.55)) * 120,
-          y: -110 + CGFloat(cos(t * 0.48)) * 75
-        )
-        .blur(radius: 56)
-
-      Ellipse()
-        .fill(
-          RadialGradient(
-            colors: [Self.seafoam.opacity(0.88), Self.emerald.opacity(0.45), .clear],
-            center: .center, startRadius: 24, endRadius: 380)
-        )
-        .frame(width: 760, height: 480)
-        .rotationEffect(.degrees(18 + 10 * cos(t * 0.36)))
-        .offset(
-          x: 190 + CGFloat(cos(t * 0.44)) * 110,
-          y: 120 + CGFloat(sin(t * 0.52)) * 80
+          x: (-150 + CGFloat(sin(t * 0.55)) * 140) * scale,
+          y: (-110 + CGFloat(cos(t * 0.48)) * 85) * scale
         )
         .blur(radius: 64)
 
       Ellipse()
         .fill(
           RadialGradient(
-            colors: [Self.pearl.opacity(0.58), .clear],
-            center: .center, startRadius: 10, endRadius: 260)
+            colors: [Self.seafoam.opacity(0.88), Self.emerald.opacity(0.45), .clear],
+            center: .center, startRadius: 24 * scale, endRadius: 400 * scale)
         )
-        .frame(width: 520, height: 320)
+        .frame(width: 820 * scale, height: 520 * scale)
+        .rotationEffect(.degrees(18 + 10 * cos(t * 0.36)))
         .offset(
-          x: CGFloat(sin(t * 0.62 + 1.1)) * 180,
-          y: 40 + CGFloat(cos(t * 0.50 + 0.7)) * 90
+          x: (200 + CGFloat(cos(t * 0.44)) * 120) * scale,
+          y: (125 + CGFloat(sin(t * 0.52)) * 90) * scale
         )
-        .blur(radius: 48)
+        .blur(radius: 72)
+
+      Ellipse()
+        .fill(
+          RadialGradient(
+            colors: [Self.pearl.opacity(0.58), .clear],
+            center: .center, startRadius: 10 * scale, endRadius: 280 * scale)
+        )
+        .frame(width: 560 * scale, height: 350 * scale)
+        .offset(
+          x: CGFloat(sin(t * 0.62 + 1.1)) * 200 * scale,
+          y: (40 + CGFloat(cos(t * 0.50 + 0.7)) * 100) * scale
+        )
+        .blur(radius: 56)
         .blendMode(.plusLighter)
 
       // Subtle center scrim to keep white typography effortlessly legible.
       RadialGradient(
         colors: [
-          Self.deepJade.opacity(0.28),
+          Self.deepJade.opacity(0.30),
           Self.deepJade.opacity(0.08),
           .clear,
         ],
-        center: .center, startRadius: 40, endRadius: 420)
+        center: .center, startRadius: 50 * scale, endRadius: 460 * scale)
     }
   }
 
@@ -568,27 +593,27 @@ struct GatewayLaunchStageView: View {
       return
     }
     // Beat 1: Living orb materializes over the dimmed desktop.
-    withAnimation(.spring(response: 0.62, dampingFraction: 0.78)) {
+    withAnimation(.spring(response: 0.78, dampingFraction: 0.80)) {
       orbVisible = true
     }
     Task { @MainActor in
-      // Beat 2: Orb breathes and swells smoothly.
-      try? await Task.sleep(for: .milliseconds(380))
-      withAnimation(.easeInOut(duration: 1.65)) {
+      // Beat 2: Orb breathes and swells smoothly across ~2.4 seconds.
+      try? await Task.sleep(for: .milliseconds(550))
+      withAnimation(.easeInOut(duration: 2.35)) {
         orbSwollen = true
       }
-      // Beat 3: Orb expands past the rounded window bounds to birth the window.
-      try? await Task.sleep(for: .milliseconds(1620))
-      withAnimation(.timingCurve(0.22, 0.88, 0.28, 1.0, duration: 0.68)) {
+      // Beat 3: Orb expands past the full-screen bounds to flood the display.
+      try? await Task.sleep(for: .milliseconds(2350))
+      withAnimation(.timingCurve(0.20, 0.86, 0.24, 1.0, duration: 0.92)) {
         orbExpanded = true
       }
-      try? await Task.sleep(for: .milliseconds(260))
+      try? await Task.sleep(for: .milliseconds(340))
       onWindowRevealed?()
-      withAnimation(.easeOut(duration: 0.48)) {
+      withAnimation(.easeOut(duration: 0.62)) {
         surfaceRevealed = true
       }
-      // Beat 4: Staggered per-character spring typography sweeps across the window.
-      try? await Task.sleep(for: .milliseconds(260))
+      // Beat 4: Staggered per-character spring typography sweeps across the full canvas.
+      try? await Task.sleep(for: .milliseconds(360))
       textRevealed = true
     }
   }

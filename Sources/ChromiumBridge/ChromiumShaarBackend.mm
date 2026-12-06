@@ -2193,11 +2193,28 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   if (!_shaarEngine) return;
   _shaarQuitting = YES;
   if (self.onQuitRequested) self.onQuitRequested();
+  for (NSString *windowID in _shaarWindows.allKeys) {
+    [self closeExtensionPopupForWindowID:windowID];
+  }
   shaar_error error = EmptyError();
   shaar_error_code status = _symbols.request_quit(_shaarEngine, &error);
   if (status != SHAAR_OK && status != SHAAR_SHUTTING_DOWN) {
     _shaarQuitting = NO;
     if (self.onQuitCancelled) self.onQuitCancelled();
+    return;
+  }
+  if (!_shaarTesting) {
+    __weak ARCShaarRuntime *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.5 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+                     ARCShaarRuntime *strongSelf = weakSelf;
+                     if (!strongSelf || !strongSelf->_shaarQuitting || !strongSelf->_shaarEngine) {
+                       return;
+                     }
+                     // Failsafe: if Chromium's shutdown stalls on an invisible modal or extension
+                     // keep-alive, terminate cleanly so relaunching Shaar is never blocked.
+                     _exit(0);
+                   });
   }
 }
 

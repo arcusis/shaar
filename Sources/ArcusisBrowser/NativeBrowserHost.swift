@@ -211,6 +211,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     events.onQuitRequested = { [weak self] in
       self?.flushGeometry()
       self?.workspace.persistSnapshot()
+      try? self?.workspace.flushSaves()
     }
     events.onQuitCancelled = { [weak self] in self?.restartRequested = false }
   }

@@ -22,7 +22,6 @@ final class LaunchExperience {
   private static let soundIndexKey = "launchSoundRotationIndex"
 
   private var audioPlayer: AVAudioPlayer?
-  private var backdropWindows: [NSWindow] = []
   private var splashWindow: NSWindow?
   private var dismissTask: Task<Void, Never>?
   private var pendingReveal: (() -> Void)?
@@ -62,10 +61,6 @@ final class LaunchExperience {
     flushPendingReveal()
     splashWindow?.orderOut(nil)
     splashWindow = nil
-    for backdrop in backdropWindows {
-      backdrop.orderOut(nil)
-    }
-    backdropWindows.removeAll()
     audioPlayer?.setVolume(0, fadeDuration: 0.35)
   }
 
@@ -117,28 +112,28 @@ final class LaunchExperience {
 
   private func showGatewaySplash() {
     let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-    let mouseLocation = NSEvent.mouseLocation
-    let targetScreen =
-      NSScreen.screens.first(where: { NSMouseInRect(mouseLocation, $0.frame, false) })
-      ?? NSScreen.main
-      ?? NSScreen.screens.first
-    let visibleFrame =
-      targetScreen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-    let stageInset: CGFloat = 18
-    let stageFrame = visibleFrame.insetBy(dx: stageInset, dy: stageInset)
+    let targetScreen = NSScreen.main ?? NSScreen.screens.first
+    let screenRect = targetScreen?.frame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+    let visibleRect = targetScreen?.visibleFrame ?? screenRect
+    let topMenuBarHeight = max(0, screenRect.maxY - visibleRect.maxY)
+    let fullFrame = NSRect(
+      x: screenRect.origin.x,
+      y: screenRect.origin.y,
+      width: screenRect.width,
+      height: max(0, screenRect.height - topMenuBarHeight))
 
     if NSApp.activationPolicy() == .regular {
       NSApp.activate(ignoringOtherApps: true)
     }
 
     let window = NSWindow(
-      contentRect: stageFrame,
+      contentRect: fullFrame,
       styleMask: [.borderless],
       backing: .buffered,
       defer: false)
     window.isOpaque = false
     window.backgroundColor = .clear
-    window.hasShadow = reduceMotion
+    window.hasShadow = false
     window.level = .floating
     window.collectionBehavior = [.transient]
     window.isReleasedWhenClosed = false
@@ -146,60 +141,17 @@ final class LaunchExperience {
 
     let view = GatewayLaunchStageView(
       reduceMotion: reduceMotion,
-      onWindowRevealed: { [weak window] in
-        guard let window else { return }
-        window.hasShadow = true
-        window.invalidateShadow()
-      },
       onSkip: { [weak self] in
         self?.revealAndFadeOut(duration: 0.42)
       })
     let hosting = NSHostingView(rootView: view)
     hosting.sizingOptions = []
-    hosting.frame = NSRect(origin: .zero, size: stageFrame.size)
+    hosting.frame = NSRect(origin: .zero, size: fullFrame.size)
     hosting.autoresizingMask = [.width, .height]
     window.contentView = hosting
-    window.setFrame(stageFrame, display: false)
+    window.setFrame(fullFrame, display: true)
     window.makeKeyAndOrderFront(nil)
     splashWindow = window
-
-    if !reduceMotion {
-      let screens = NSScreen.screens.isEmpty ? [targetScreen].compactMap { $0 } : NSScreen.screens
-      var backdrops: [NSWindow] = []
-      for screen in screens {
-        let screenRect = screen.frame
-        let topMenuBarHeight = max(0, screenRect.maxY - screen.visibleFrame.maxY)
-        let backdropRect = NSRect(
-          x: screenRect.origin.x,
-          y: screenRect.origin.y,
-          width: screenRect.width,
-          height: max(0, screenRect.height - topMenuBarHeight))
-        let backdrop = NSWindow(
-          contentRect: backdropRect,
-          styleMask: [.borderless],
-          backing: .buffered,
-          defer: false)
-        backdrop.isOpaque = false
-        backdrop.backgroundColor = NSColor.black
-        backdrop.hasShadow = false
-        backdrop.ignoresMouseEvents = true
-        backdrop.level = .floating
-        backdrop.collectionBehavior = [.transient]
-        backdrop.isReleasedWhenClosed = false
-        backdrop.alphaValue = 0
-        backdrop.order(.below, relativeTo: window.windowNumber)
-        backdrops.append(backdrop)
-      }
-      backdropWindows = backdrops
-
-      NSAnimationContext.runAnimationGroup { context in
-        context.duration = 0.95
-        context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        for backdrop in backdrops {
-          backdrop.animator().alphaValue = 0.88
-        }
-      }
-    }
 
     dismissTask = Task { @MainActor [weak self] in
       if reduceMotion {
@@ -211,40 +163,14 @@ final class LaunchExperience {
         self.fadeOutSplash(duration: 0.30)
         return
       }
-      // Linger serenely on the full-screen silk canvas + staggered headline before lifting the veil.
-      try? await Task.sleep(for: .milliseconds(8000))
+      // Reveal the browser workspace right as the desktop veil lifts at ~8.6s.
+      try? await Task.sleep(for: .milliseconds(8600))
       guard let self, !Task.isCancelled else { return }
-      self.liftBackdrop(duration: 1.0)
-      try? await Task.sleep(for: .milliseconds(820))
-      guard !Task.isCancelled else { return }
       self.flushPendingReveal()
       try? await Task.sleep(for: .milliseconds(320))
       guard !Task.isCancelled else { return }
       self.fadeOutSplash(duration: 0.85)
     }
-  }
-
-  private func liftBackdrop(duration: TimeInterval) {
-    let backdrops = backdropWindows
-    guard !backdrops.isEmpty else { return }
-    NSAnimationContext.runAnimationGroup(
-      { context in
-        context.duration = duration
-        context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        for backdrop in backdrops {
-          backdrop.animator().alphaValue = 0
-        }
-      },
-      completionHandler: { [weak self] in
-        Task { @MainActor in
-          for backdrop in backdrops {
-            backdrop.orderOut(nil)
-          }
-          self?.backdropWindows.removeAll { candidate in
-            backdrops.contains { $0 === candidate }
-          }
-        }
-      })
   }
 
   private func revealAndFadeOut(duration: TimeInterval) {
@@ -255,7 +181,6 @@ final class LaunchExperience {
   private func fadeOutSplash(duration: TimeInterval) {
     dismissTask?.cancel()
     dismissTask = nil
-    liftBackdrop(duration: min(0.4, duration))
     guard let current = splashWindow else { return }
     fadeOutAudio(duration: max(0.35, duration))
     NSAnimationContext.runAnimationGroup(
@@ -443,36 +368,51 @@ struct GatewayLaunchStageView: View {
       CGFloat(0.16 + 0.46 * appearT + 0.76 * swellT) + CGFloat(expandT) * (expandScale - 1.38)
     let orbWobble: CGFloat = CGFloat(1.0 - 0.72 * expandT)
 
+    let backdropIn = reduceMotion ? 0.0 : Self.easeOutCubic(elapsed / 0.90)
+    let backdropOut = reduceMotion ? 1.0 : Self.easeInOutCubic((elapsed - 7.60) / 1.00)
+    let backdropOpacity = 0.86 * backdropIn * (1.0 - backdropOut)
+    let stageInset: CGFloat = 22
+    let cardSize = CGSize(
+      width: max(320, size.width - stageInset * 2),
+      height: max(240, size.height - stageInset * 2))
+
     ZStack {
-      // Full-screen flowing silk-gradient canvas (pure GPU radial fills, locked 60fps).
-      if surfaceOpacity > 0.001 {
-        silkGradientCanvas(elapsed: elapsed)
-          .opacity(surfaceOpacity)
-      }
+      // Integrated desktop dimming veil inside the same window (never out-orders the stage).
+      Color.black.opacity(backdropOpacity)
 
-      // Living translucent organic orb drawn as crisp native vectors (zero pixelation at any scale).
-      if orbOpacity > 0.001 {
-        livingOrbCanvas(elapsed: elapsed, radius: 102 * orbScale, wobble: orbWobble)
-          .opacity(orbOpacity)
-      }
+      ZStack {
+        // Full-screen flowing silk-gradient canvas (pure GPU radial fills, locked 60fps).
+        if surfaceOpacity > 0.001 {
+          silkGradientCanvas(elapsed: elapsed)
+            .opacity(surfaceOpacity)
+        }
 
-      // Shaar emblem + staggered character-by-character headline.
-      headlineLockup(elapsed: elapsed)
+        // Living translucent organic orb drawn as crisp native vectors (zero pixelation at any scale).
+        if orbOpacity > 0.001 {
+          livingOrbCanvas(elapsed: elapsed, radius: 102 * orbScale, wobble: orbWobble)
+            .opacity(orbOpacity)
+        }
+
+        // Shaar emblem + staggered character-by-character headline.
+        headlineLockup(elapsed: elapsed)
+      }
+      .frame(width: cardSize.width, height: cardSize.height)
+      .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
+      .overlay(
+        RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
+          .strokeBorder(
+            LinearGradient(
+              colors: [
+                Color.white.opacity(0.42 * surfaceOpacity),
+                Self.mint.opacity(0.24 * surfaceOpacity),
+                Color.white.opacity(0.08 * surfaceOpacity),
+              ],
+              startPoint: .topLeading, endPoint: .bottomTrailing),
+            lineWidth: 1)
+      )
+      .shadow(color: Color.black.opacity(0.45 * surfaceOpacity), radius: 36, y: 14)
     }
     .frame(width: size.width, height: size.height)
-    .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
-    .overlay(
-      RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
-        .strokeBorder(
-          LinearGradient(
-            colors: [
-              Color.white.opacity(0.42 * surfaceOpacity),
-              Self.mint.opacity(0.24 * surfaceOpacity),
-              Color.white.opacity(0.08 * surfaceOpacity),
-            ],
-            startPoint: .topLeading, endPoint: .bottomTrailing),
-          lineWidth: 1)
-    )
     .contentShape(Rectangle())
     .onTapGesture { onSkip() }
   }

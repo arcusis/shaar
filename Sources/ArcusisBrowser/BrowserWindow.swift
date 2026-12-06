@@ -94,7 +94,6 @@ struct BrowserWindow: View {
               .padding(.bottom, BrowserChromeLayout.pageCardInset)
               .padding(.trailing, BrowserChromeLayout.pageCardInset)
               .frame(width: extensionDrawerWidth)
-              .transition(.move(edge: .trailing).combined(with: .opacity))
           }
         }
         .frame(width: geometry.size.width, height: geometry.size.height, alignment: .leading)

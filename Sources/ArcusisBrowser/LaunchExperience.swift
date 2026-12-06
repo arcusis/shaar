@@ -122,7 +122,8 @@ final class LaunchExperience {
     window.backgroundColor = .clear
     window.hasShadow = true
     window.level = .floating
-    window.collectionBehavior = [.canJoinAllSpaces, .transient]
+    window.hidesOnDeactivate = true
+    window.collectionBehavior = [.transient]
     window.isReleasedWhenClosed = false
     window.alphaValue = 0
 

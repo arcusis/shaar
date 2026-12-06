@@ -104,7 +104,7 @@ final class ShaarSavePromptPanel: NSPanel {
     isMovable = false
     hasShadow = true
     level = .floating
-    collectionBehavior = [.canJoinAllSpaces, .transient, .fullScreenAuxiliary]
+    collectionBehavior = [.transient, .fullScreenAuxiliary]
     backgroundColor = .windowBackgroundColor
     isOpaque = true
   }
@@ -224,6 +224,7 @@ enum SavePromptContent {
 @MainActor
 final class SavePromptPresenter {
   private var panel: ShaarSavePromptPanel?
+  private weak var attachedParent: NSWindow?
 
   func sync(
     request: SavePromptRequest?, browserWindow: NSWindow?,
@@ -239,13 +240,36 @@ final class SavePromptPresenter {
     if panel.shownRequestID != request.id {
       panel.show(request) { decision in onDecision(request.id, decision) }
     }
+    if forceOffscreen {
+      detachFromParent(panel)
+    } else if attachedParent !== browserWindow {
+      detachFromParent(panel)
+      if let browserWindow {
+        browserWindow.addChildWindow(panel, ordered: .above)
+        attachedParent = browserWindow
+      }
+    }
     SavePromptPlacement.place(panel, relativeTo: browserWindow, forceOffscreen: forceOffscreen)
-    if !panel.isVisible { panel.orderFront(nil) }
+    let shouldOrderFront =
+      forceOffscreen || (NSApp.isActive && browserWindow?.isVisible == true)
+    if shouldOrderFront, !panel.isVisible {
+      panel.orderFront(nil)
+    }
   }
 
   func close() {
-    panel?.orderOut(nil)
+    if let panel {
+      detachFromParent(panel)
+      panel.orderOut(nil)
+    }
     panel = nil
+  }
+
+  private func detachFromParent(_ panel: NSWindow) {
+    if let parent = attachedParent {
+      parent.removeChildWindow(panel)
+      attachedParent = nil
+    }
   }
 }
 

@@ -69,16 +69,17 @@ struct BrowserChromeSurface: View {
         SplitLayoutControls(store: store, split: split)
       }
       WindowDragRegion()
-        .frame(maxWidth: .infinity)
+        .frame(minWidth: 8, maxWidth: .infinity)
         .frame(height: 24)
-      pageActions
-    }
-    .overlay {
       if store.selectedSplit == nil {
         PageAddressField(store: store)
           .frame(maxWidth: 520)
-          .padding(.horizontal, 120)
+          .layoutPriority(1)
+        WindowDragRegion()
+          .frame(minWidth: 8, maxWidth: .infinity)
+          .frame(height: 24)
       }
+      pageActions
     }
     .padding(.horizontal, 6)
     .frame(height: 34)

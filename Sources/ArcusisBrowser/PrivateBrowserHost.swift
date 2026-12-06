@@ -18,6 +18,7 @@ final class PrivateBrowserHost {
     let window: NSWindow
     let hosting: NSHostingView<BrowserWindow?>
     let titlebarDragView: NSView
+    let windowObservers: [NSObjectProtocol]
   }
 
   private let runtime: ARCChromiumRuntime
@@ -202,6 +203,9 @@ final class PrivateBrowserHost {
     owner.window.endEditing(for: nil)
     _ = owner.window.makeFirstResponder(nil)
     Self.retireHostingContent(owner.hosting)
+    for observer in owner.windowObservers {
+      NotificationCenter.default.removeObserver(observer)
+    }
     owner.titlebarDragView.removeFromSuperview()
     owner.store.onSessionChanged = nil
     owner.store.onCloseTab = nil
@@ -468,14 +472,38 @@ final class PrivateBrowserHost {
     hosting.autoresizingMask = [.width, .height]
     container.addSubview(hosting)
     let titlebarHost = nativeWindow.contentView?.superview ?? container
+    let isRightToLeft = BrowserLanguage.currentLaunchLanguage.isRightToLeft
+    let trailingAccessoryWidth: CGFloat =
+      isRightToLeft ? BrowserChromeLayout.titlebarToggleLeading + 28 : 0
     let titlebarDragView = WindowDragRegion.makeTitlebarDragView(
       window: nativeWindow, contentView: titlebarHost,
-      isRightToLeft: BrowserLanguage.currentLaunchLanguage.isRightToLeft)
+      isRightToLeft: isRightToLeft,
+      trailingAccessoryWidth: trailingAccessoryWidth)
     titlebarHost.addSubview(titlebarDragView, positioned: .above, relativeTo: nil)
+    let dragUpdateNames: [NSNotification.Name] = [
+      NSWindow.didResizeNotification,
+      NSWindow.didEnterFullScreenNotification,
+      NSWindow.didExitFullScreenNotification,
+    ]
+    let windowObservers = dragUpdateNames.map { name in
+      NotificationCenter.default.addObserver(
+        forName: name, object: nativeWindow, queue: nil
+      ) { [weak nativeWindow, weak titlebarDragView, weak container] _ in
+        MainActor.assumeIsolated {
+          guard let nativeWindow, let titlebarDragView, let container else { return }
+          WindowDragRegion.updateTitlebarDragView(
+            titlebarDragView, window: nativeWindow,
+            contentView: titlebarDragView.superview ?? container,
+            isRightToLeft: isRightToLeft,
+            trailingAccessoryWidth: trailingAccessoryWidth)
+        }
+      }
+    }
     let owner = Owner(
       contextID: context, sourceProfileID: source, windowID: window,
       store: store, page: page, window: nativeWindow,
-      hosting: hosting, titlebarDragView: titlebarDragView)
+      hosting: hosting, titlebarDragView: titlebarDragView,
+      windowObservers: windowObservers)
     owners[window] = owner
     windowsByContext[context, default: []].insert(window)
     page.onEmpty = { [weak self] in

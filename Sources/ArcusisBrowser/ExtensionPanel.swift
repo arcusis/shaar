@@ -324,6 +324,8 @@ struct ExtensionPopupPage: NSViewRepresentable {
 
 final class ExtensionPopupContainerView: NSView {
   private weak var pageView: NSView?
+  private var frameObserver: NSObjectProtocol?
+  private var isSyncingFrame = false
 
   override init(frame frameRect: NSRect) {
     super.init(frame: frameRect)
@@ -334,6 +336,12 @@ final class ExtensionPopupContainerView: NSView {
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
 
+  isolated deinit {
+    if let frameObserver {
+      NotificationCenter.default.removeObserver(frameObserver)
+    }
+  }
+
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
   override func viewDidChangeEffectiveAppearance() {
@@ -341,31 +349,86 @@ final class ExtensionPopupContainerView: NSView {
     applyOpaqueBackground()
   }
 
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    syncPageFrame()
+    focusPageIfNeeded()
+  }
+
   func attach(_ page: NSView?) {
     applyOpaqueBackground()
     guard let page else {
+      clearFrameObserver()
       for child in subviews { child.removeFromSuperview() }
       pageView = nil
       return
     }
+    let isNewPage = page.superview !== self || pageView !== page
     if page.superview !== self {
+      clearFrameObserver()
       for child in subviews { child.removeFromSuperview() }
       page.removeFromSuperview()
       page.translatesAutoresizingMaskIntoConstraints = true
-      page.frame = bounds
       page.autoresizingMask = [.width, .height]
       addSubview(page)
-    } else if page.frame != bounds {
-      page.frame = bounds
     }
     pageView = page
+    page.isHidden = false
+    installFrameObserver(for: page)
+    syncPageFrame()
+    if isNewPage {
+      focusPageIfNeeded()
+    }
   }
 
   override func layout() {
     super.layout()
-    if let pageView, pageView.superview === self, pageView.frame != bounds {
-      pageView.frame = bounds
+    syncPageFrame()
+  }
+
+  private func installFrameObserver(for page: NSView) {
+    clearFrameObserver()
+    page.postsFrameChangedNotifications = true
+    frameObserver = NotificationCenter.default.addObserver(
+      forName: NSView.frameDidChangeNotification, object: page, queue: nil
+    ) { [weak self] _ in
+      MainActor.assumeIsolated {
+        self?.syncPageFrame()
+      }
     }
+  }
+
+  private func clearFrameObserver() {
+    if let frameObserver {
+      NotificationCenter.default.removeObserver(frameObserver)
+      self.frameObserver = nil
+    }
+  }
+
+  private func syncPageFrame() {
+    guard !isSyncingFrame, let pageView, pageView.superview === self else { return }
+    guard bounds.width > 0, bounds.height > 0, pageView.frame != bounds else { return }
+    isSyncingFrame = true
+    pageView.frame = bounds
+    isSyncingFrame = false
+  }
+
+  private func focusPageIfNeeded() {
+    guard let window, let pageView, pageView.superview === self else { return }
+    if let firstResponder = window.firstResponder as? NSView,
+      firstResponder === pageView || firstResponder.isDescendant(of: pageView)
+    {
+      return
+    }
+    let target = preferredResponder(in: pageView) ?? pageView
+    window.makeFirstResponder(target)
+  }
+
+  private func preferredResponder(in root: NSView) -> NSView? {
+    for subview in root.subviews {
+      if let nested = preferredResponder(in: subview) { return nested }
+    }
+    return root.acceptsFirstResponder ? root : nil
   }
 
   private func applyOpaqueBackground() {

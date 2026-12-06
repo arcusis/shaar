@@ -683,6 +683,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     return 1;
   }
   _shaarTesting = testing;
+  InstallHiddenBrowserWindowSuppressionGuard();
   const shaar_error_code result = _symbols.run(_shaarEngine, &error);
 #if defined(SHAAR_VERIFICATION)
   unsetenv("SHAAR_ENGINE_TESTING");

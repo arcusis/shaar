@@ -293,17 +293,6 @@ NSArray<NSDictionary<NSString *, id> *> *ARCVisibleShaarExtensionRows(NSString *
   state.popupIDs[windowID] = popupID;
   state.popupInfo[popupID] = @{@"windowID": windowID, @"tabID": tabID,
                               @"profileID": profileID, @"extensionID": extensionID};
-  view.postsFrameChangedNotifications = YES;
-  __weak ARCShaarRuntime *weakSelf = self;
-  __weak NSView *weakView = view;
-  state.popupObservers[popupID] = [NSNotificationCenter.defaultCenter
-      addObserverForName:NSViewFrameDidChangeNotification object:view
-      queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *notification) {
-        ARCShaarRuntime *owner = weakSelf;
-        NSView *observedView = weakView;
-        if (owner && observedView && ShaarExtensionState(owner).popupInfo[popupID])
-          [owner shaarReportPopupSizeForID:popupID view:observedView];
-      }];
   if (self.onExtensionPopup) self.onExtensionPopup(@{
     @"id": popupID, @"windowID": windowID, @"tabID": tabID,
     @"profileID": profileID, @"extensionID": extensionID});

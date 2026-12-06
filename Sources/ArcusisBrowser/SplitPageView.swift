@@ -357,10 +357,21 @@ private final class SplitPaneFocusView: NSView {
       self.monitor = nil
     }
     guard window != nil else { return }
-    monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
-      guard let self, event.window === self.window,
+    monitor = NSEvent.addLocalMonitorForEvents(
+      matching: [.leftMouseDown, .rightMouseDown]
+    ) { [weak self] event in
+      guard let self, !self.isHiddenOrHasHiddenAncestor,
+        let window = self.window, event.window === window,
         self.bounds.contains(self.convert(event.locationInWindow, from: nil))
       else { return event }
+      if let contentView = window.contentView {
+        let contentPoint = contentView.convert(event.locationInWindow, from: nil)
+        if let hit = contentView.hitTest(contentPoint),
+          hit !== self && !hit.isDescendant(of: self) && !self.isDescendant(of: hit)
+        {
+          return event
+        }
+      }
       self.onFocus?()
       return event
     }

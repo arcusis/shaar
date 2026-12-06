@@ -51,8 +51,22 @@ struct BrowserWindow: View {
           ? BrowserChromeLayout.libraryWidth(
             windowWidth: geometry.size.width, spaces: store.libraryDrawerSection == .spaces)
           : (store.sidebarIsVisible ? BrowserChromeLayout.sidebarWidth : 0)
-        let pageWidth = BrowserChromeLayout.pageWidth(
-          windowWidth: geometry.size.width, leadingWidth: leadingWidth)
+        let extensionPopup: ExtensionPopupContext? = {
+          guard let engine = store.engine, engine.presentsNativePanels,
+            case .popup(let context) = engine.extensionPanel
+          else { return nil }
+          return context
+        }()
+        let extensionDrawerWidth: CGFloat =
+          extensionPopup != nil
+          ? BrowserChromeLayout.extensionDrawerWidth(
+            windowWidth: geometry.size.width, leadingWidth: leadingWidth,
+            preferredWidth: store.engine?.extensionPopupSize.width ?? 380)
+          : 0
+        let pageWidth = max(
+          0,
+          BrowserChromeLayout.pageWidth(
+            windowWidth: geometry.size.width, leadingWidth: leadingWidth) - extensionDrawerWidth)
         HStack(spacing: 0) {
           ZStack(alignment: .leading) {
             if libraryIsOpen {
@@ -74,6 +88,14 @@ struct BrowserWindow: View {
             .padding(BrowserChromeLayout.pageCardInset)
             .frame(width: pageWidth)
             .offset(x: spaceReduceMotion ? 0 : spacePagerState.offset)
+          if let extensionPopup, let engine = store.engine, extensionDrawerWidth > 0 {
+            ExtensionSideDrawer(engine: engine, context: extensionPopup)
+              .padding(.top, BrowserChromeLayout.pageCardInset)
+              .padding(.bottom, BrowserChromeLayout.pageCardInset)
+              .padding(.trailing, BrowserChromeLayout.pageCardInset)
+              .frame(width: extensionDrawerWidth)
+              .transition(.move(edge: .trailing).combined(with: .opacity))
+          }
         }
         .frame(width: geometry.size.width, height: geometry.size.height, alignment: .leading)
         .clipped()
@@ -82,7 +104,11 @@ struct BrowserWindow: View {
           value: store.session.selectedSpaceID
         )
         .animation(
-          spaceReduceMotion ? nil : .spring(duration: 0.3), value: store.libraryDrawerSection)
+          spaceReduceMotion ? nil : .spring(duration: 0.3), value: store.libraryDrawerSection
+        )
+        .animation(
+          spaceReduceMotion ? nil : .spring(duration: 0.25, bounce: 0.1),
+          value: extensionPopup?.id)
       }
       sidebarLayer
       if store.commandIsOpen {

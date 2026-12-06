@@ -76,37 +76,72 @@ struct ExtensionToolbar: View {
       .accessibilityLabel(PanelsL10n.format("Extensions for %@", .string(store.profileName)))
     }
     .popover(
-      item: engine.presentsNativePanels ? $engine.extensionPanel : .constant(nil),
-      arrowEdge: .top
-    ) { route in
-      switch route {
-      case .list:
-        ExtensionManagerPanel(engine: engine, store: store)
-      case .popup(let context):
-        VStack(spacing: 0) {
-          HStack {
-            Text(context.name)
-              .font(.headline)
-              .lineLimit(1)
-              .accessibilityAddTraits(Self.popupTitleTraits)
-            Spacer()
-            Button {
-              engine.extensionPanel = nil
-            } label: {
-              Image(systemName: "xmark")
-            }
-            .buttonStyle(.plain).help(PanelsL10n.string("Close extension"))
-            .accessibilityLabel(context.closeAccessibilityLabel())
+      isPresented: Binding(
+        get: {
+          guard engine.presentsNativePanels, case .list = engine.extensionPanel else {
+            return false
           }
-          .padding(12)
-          Divider()
-          ExtensionPopupPage(engine: engine, popupID: context.id)
-            .frame(width: engine.extensionPopupSize.width, height: engine.extensionPopupSize.height)
+          return true
+        },
+        set: { shown in
+          if !shown, case .list = engine.extensionPanel {
+            engine.extensionPanel = nil
+          }
         }
-        .background(Color(nsColor: .windowBackgroundColor))
-      }
+      ),
+      arrowEdge: .top
+    ) {
+      ExtensionManagerPanel(engine: engine, store: store)
     }
     .task(id: store.session.selectedSpace.profileID) { extensionModel.refresh() }
+  }
+}
+
+/// Docked side panel that hosts an extension's view beside the active page so switching apps
+/// (for example to Apple Passwords) never dismisses the extension and Chromium receives native
+/// clicks and keyboard input inside the main browser window.
+struct ExtensionSideDrawer: View {
+  let engine: BrowserEngine
+  let context: ExtensionPopupContext
+
+  var body: some View {
+    VStack(spacing: 0) {
+      HStack(spacing: 8) {
+        Text(context.name)
+          .font(.headline)
+          .lineLimit(1)
+          .accessibilityAddTraits(ExtensionToolbar.popupTitleTraits)
+        Spacer()
+        Button {
+          engine.extensionPanel = nil
+        } label: {
+          Image(systemName: "xmark")
+            .font(.system(size: 12, weight: .medium))
+            .frame(width: 24, height: 24)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(PanelsL10n.string("Close extension"))
+        .accessibilityLabel(context.closeAccessibilityLabel())
+      }
+      .padding(.horizontal, 12)
+      .frame(height: 44)
+      Divider()
+      ExtensionPopupPage(engine: engine, popupID: context.id)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+    .background(Color(nsColor: .windowBackgroundColor))
+    .clipShape(RoundedRectangle(cornerRadius: BrowserChromeLayout.pageCardRadius))
+    .background {
+      RoundedRectangle(cornerRadius: BrowserChromeLayout.pageCardRadius)
+        .fill(Color(nsColor: .windowBackgroundColor))
+        .shadow(color: .black.opacity(0.08), radius: 8, y: 3)
+    }
+    .overlay(
+      RoundedRectangle(cornerRadius: BrowserChromeLayout.pageCardRadius)
+        .strokeBorder(.black.opacity(0.07))
+        .allowsHitTesting(false)
+    )
   }
 }
 

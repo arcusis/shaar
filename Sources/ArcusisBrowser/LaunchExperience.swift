@@ -125,29 +125,8 @@ final class LaunchExperience {
       height: max(0, screenRect.height - topMenuBarHeight))
     let stageSize = NSSize(width: 960, height: 620)
 
-    if !reduceMotion {
-      let backdrop = NSWindow(
-        contentRect: backdropRect,
-        styleMask: [.borderless],
-        backing: .buffered,
-        defer: false)
-      backdrop.isOpaque = false
-      backdrop.backgroundColor = NSColor.black
-      backdrop.hasShadow = false
-      backdrop.ignoresMouseEvents = true
-      backdrop.level = .floating
-      backdrop.hidesOnDeactivate = true
-      backdrop.collectionBehavior = [.transient]
-      backdrop.isReleasedWhenClosed = false
-      backdrop.alphaValue = 0
-      backdrop.orderFront(nil)
-      backdropWindow = backdrop
-
-      NSAnimationContext.runAnimationGroup { context in
-        context.duration = 0.85
-        context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        backdrop.animator().alphaValue = 0.86
-      }
+    if NSApp.activationPolicy() == .regular {
+      NSApp.activate(ignoringOtherApps: true)
     }
 
     let window = NSWindow(
@@ -159,10 +138,9 @@ final class LaunchExperience {
     window.backgroundColor = .clear
     window.hasShadow = reduceMotion
     window.level = .floating
-    window.hidesOnDeactivate = true
     window.collectionBehavior = [.transient]
     window.isReleasedWhenClosed = false
-    window.alphaValue = 0
+    window.alphaValue = 1
 
     let view = GatewayLaunchStageView(
       reduceMotion: reduceMotion,
@@ -179,10 +157,28 @@ final class LaunchExperience {
     window.makeKeyAndOrderFront(nil)
     splashWindow = window
 
-    NSAnimationContext.runAnimationGroup { context in
-      context.duration = reduceMotion ? 0.18 : 0.32
-      context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-      window.animator().alphaValue = 1
+    if !reduceMotion {
+      let backdrop = NSWindow(
+        contentRect: backdropRect,
+        styleMask: [.borderless],
+        backing: .buffered,
+        defer: false)
+      backdrop.isOpaque = false
+      backdrop.backgroundColor = NSColor.black
+      backdrop.hasShadow = false
+      backdrop.ignoresMouseEvents = true
+      backdrop.level = .floating
+      backdrop.collectionBehavior = [.transient]
+      backdrop.isReleasedWhenClosed = false
+      backdrop.alphaValue = 0
+      backdrop.order(.below, relativeTo: window.windowNumber)
+      backdropWindow = backdrop
+
+      NSAnimationContext.runAnimationGroup { context in
+        context.duration = 0.85
+        context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        backdrop.animator().alphaValue = 0.86
+      }
     }
 
     dismissTask = Task { @MainActor [weak self] in

@@ -1284,7 +1284,8 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     let engine = try BrowserEngine(
       events: events, windowID: nativeID, store: store,
       presentsNativePanels: presentation == .visible,
-      lazyPinnedTabs: true, downloadDirectoryApplier: downloadDirectoryApplier)
+      lazyPinnedTabs: true, allowsSavePrompts: false,
+      downloadDirectoryApplier: downloadDirectoryApplier)
     let hosting = NSHostingView(rootView: BrowserWindow(store: store))
     window.title = ProductIdentity.name
     window.titleVisibility = .hidden

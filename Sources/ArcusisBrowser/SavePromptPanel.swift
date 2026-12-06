@@ -100,7 +100,7 @@ final class ShaarSavePromptPanel: NSPanel {
     isFloatingPanel = true
     becomesKeyOnlyIfNeeded = true
     isReleasedWhenClosed = false
-    hidesOnDeactivate = false
+    hidesOnDeactivate = true
     isMovable = false
     hasShadow = true
     level = .floating

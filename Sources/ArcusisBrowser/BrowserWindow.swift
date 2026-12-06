@@ -332,6 +332,7 @@ struct BrowserWindow: View {
     .overlay(
       RoundedRectangle(cornerRadius: BrowserChromeLayout.pageCardRadius)
         .strokeBorder(.black.opacity(0.07))
+        .allowsHitTesting(false)
     )
   }
 

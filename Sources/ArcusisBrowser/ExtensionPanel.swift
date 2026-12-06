@@ -103,6 +103,7 @@ struct ExtensionToolbar: View {
           ExtensionPopupPage(engine: engine, popupID: context.id)
             .frame(width: engine.extensionPopupSize.width, height: engine.extensionPopupSize.height)
         }
+        .background(Color(nsColor: .windowBackgroundColor))
       }
     }
     .task(id: store.session.selectedSpace.profileID) { extensionModel.refresh() }
@@ -273,20 +274,68 @@ struct ExtensionPopupPage: NSViewRepresentable {
   let engine: BrowserEngine
   let popupID: String
 
-  func makeNSView(context: Context) -> NSView { NSView() }
+  func makeNSView(context: Context) -> ExtensionPopupContainerView {
+    ExtensionPopupContainerView()
+  }
 
-  func updateNSView(_ container: NSView, context: Context) {
-    guard let page = engine.runtime.view(forExtensionPopupID: popupID) else { return }
-    if page.superview !== container {
-      for child in container.subviews { child.removeFromSuperview() }
+  func updateNSView(_ container: ExtensionPopupContainerView, context: Context) {
+    container.attach(engine.runtime.view(forExtensionPopupID: popupID))
+  }
+
+  static func dismantleNSView(_ view: ExtensionPopupContainerView, coordinator: ()) {
+    view.attach(nil)
+  }
+}
+
+final class ExtensionPopupContainerView: NSView {
+  private weak var pageView: NSView?
+
+  override init(frame frameRect: NSRect) {
+    super.init(frame: frameRect)
+    wantsLayer = true
+    applyOpaqueBackground()
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
+
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    applyOpaqueBackground()
+  }
+
+  func attach(_ page: NSView?) {
+    applyOpaqueBackground()
+    guard let page else {
+      for child in subviews { child.removeFromSuperview() }
+      pageView = nil
+      return
+    }
+    if page.superview !== self {
+      for child in subviews { child.removeFromSuperview() }
       page.removeFromSuperview()
-      page.frame = container.bounds
+      page.translatesAutoresizingMaskIntoConstraints = true
+      page.frame = bounds
       page.autoresizingMask = [.width, .height]
-      container.addSubview(page)
+      addSubview(page)
+    } else if page.frame != bounds {
+      page.frame = bounds
+    }
+    pageView = page
+  }
+
+  override func layout() {
+    super.layout()
+    if let pageView, pageView.superview === self, pageView.frame != bounds {
+      pageView.frame = bounds
     }
   }
 
-  static func dismantleNSView(_ view: NSView, coordinator: ()) {
-    for child in view.subviews { child.removeFromSuperview() }
+  private func applyOpaqueBackground() {
+    effectiveAppearance.performAsCurrentDrawingAppearance {
+      layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+    }
   }
 }

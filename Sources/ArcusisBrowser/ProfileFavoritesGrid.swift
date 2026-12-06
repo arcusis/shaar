@@ -269,7 +269,7 @@ struct ProfileFavoritesGrid: View {
         onSelect(favorite.id)
       } label: {
         favoriteIcon(favorite, reduceTransparency: reduceTransparency)
-          .frame(width: 22, height: 22)
+          .frame(width: 20, height: 20)
           .frame(maxWidth: .infinity, maxHeight: .infinity)
           .background(
             tileBackground(
@@ -325,10 +325,12 @@ struct ProfileFavoritesGrid: View {
   private func favoriteIcon(_ favorite: FavoriteTile, reduceTransparency: Bool) -> some View {
     Group {
       if let image = favorite.image {
+        let iconSide = Self.crispFavoriteIconSize(for: image)
         Image(nsImage: image)
+          .interpolation(.high)
           .resizable()
           .scaledToFit()
-          .frame(width: 22, height: 22)
+          .frame(width: iconSide, height: iconSide)
       } else {
         Text(initial(for: favorite.title))
           .font(.system(size: 12, weight: .medium))
@@ -340,6 +342,13 @@ struct ProfileFavoritesGrid: View {
               : Color.primary.opacity(0.055))
       }
     }
+  }
+
+  private static func crispFavoriteIconSize(for image: NSImage) -> CGFloat {
+    let maxPixelDimension = image.representations.reduce(0) { best, rep in
+      max(best, max(rep.pixelsWide, rep.pixelsHigh))
+    }
+    return maxPixelDimension > 0 && maxPixelDimension <= 16 ? 16 : 18
   }
 
   private func initial(for title: String) -> String {

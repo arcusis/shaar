@@ -500,4 +500,9 @@ FOUNDATION_EXPORT BOOL ARCBundleIsAdHocSigned(NSBundle *bundle);
 /// host window stops `-sendEvent:` before RenderWidgetHostViewCocoa inserts a duplicate.
 FOUNDATION_EXPORT BOOL ARCShaarShouldDropRedispatchedKeyEvent(NSWindow *receiver, NSEvent *event);
 
+/// Returns YES when Chromium's hidden BrowserNativeWidgetWindow attempts to order
+/// onscreen (anything other than NSWindowOut). Shaar hosts all tabs in ShaarPageHostWindow
+/// and must never surface Chromium's chrome-framed browser window.
+FOUNDATION_EXPORT BOOL ARCShaarShouldSuppressHiddenBrowserOrder(NSWindowOrderingMode place);
+
 NS_ASSUME_NONNULL_END

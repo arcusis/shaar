@@ -45,6 +45,55 @@ namespace {
 using ShaarSendEventIMP = void (*)(id, SEL, NSEvent *);
 ShaarSendEventIMP gOriginalShaarPageHostSendEvent = nullptr;
 
+using ShaarOrderWindowIMP = void (*)(id, SEL, NSWindowOrderingMode, NSInteger);
+ShaarOrderWindowIMP gOriginalHiddenBrowserOrderWindow = nullptr;
+
+void ShaarHiddenBrowserOrderWindow(id self, SEL _cmd, NSWindowOrderingMode place,
+                                   NSInteger otherWin) {
+  if (ARCShaarShouldSuppressHiddenBrowserOrder(place)) {
+    return;
+  }
+  if (gOriginalHiddenBrowserOrderWindow) {
+    gOriginalHiddenBrowserOrderWindow(self, _cmd, place, otherWin);
+  }
+}
+
+BOOL ShaarHiddenBrowserCannotBecomeKeyOrMain(id self, SEL _cmd) {
+  return NO;
+}
+
+void InstallHiddenBrowserWindowSuppressionGuard(void) {
+  Class hiddenBrowserClass = NSClassFromString(@"BrowserNativeWidgetWindow");
+  if (!hiddenBrowserClass) return;
+  static dispatch_once_t onceToken;
+  dispatch_once(&onceToken, ^{
+    SEL orderSel = @selector(orderWindow:relativeTo:);
+    Method orderMethod = class_getInstanceMethod(hiddenBrowserClass, orderSel);
+    if (orderMethod) {
+      gOriginalHiddenBrowserOrderWindow =
+          reinterpret_cast<ShaarOrderWindowIMP>(method_getImplementation(orderMethod));
+      const char *types = method_getTypeEncoding(orderMethod);
+      if (!class_addMethod(hiddenBrowserClass, orderSel,
+                           reinterpret_cast<IMP>(ShaarHiddenBrowserOrderWindow), types)) {
+        method_setImplementation(orderMethod,
+                                 reinterpret_cast<IMP>(ShaarHiddenBrowserOrderWindow));
+      }
+    }
+    const SEL keySels[] = { @selector(canBecomeKeyWindow), @selector(canBecomeMainWindow) };
+    for (SEL keySel : keySels) {
+      Method m = class_getInstanceMethod(hiddenBrowserClass, keySel);
+      if (!m) continue;
+      const char *types = method_getTypeEncoding(m);
+      if (!class_addMethod(hiddenBrowserClass, keySel,
+                           reinterpret_cast<IMP>(ShaarHiddenBrowserCannotBecomeKeyOrMain),
+                           types)) {
+        method_setImplementation(
+            m, reinterpret_cast<IMP>(ShaarHiddenBrowserCannotBecomeKeyOrMain));
+      }
+    }
+  });
+}
+
 void ShaarPageHostWindowSendEvent(id self, SEL _cmd, NSEvent *event) {
   if ([self isKindOfClass:NSWindow.class] &&
       ARCShaarShouldDropRedispatchedKeyEvent((NSWindow *)self, event)) {
@@ -1287,6 +1336,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   NSWindow *nativeWindow = (__bridge NSWindow *)_symbols.window_native_window(window);
   if (nativeWindow) {
     InstallShaarPageHostWindowRedispatchGuard(nativeWindow);
+    InstallHiddenBrowserWindowSuppressionGuard();
     __weak ARCShaarRuntime *weakSelf = self;
     _hostCloseObservers[windowID] = [NSNotificationCenter.defaultCenter
         addObserverForName:NSWindowWillCloseNotification object:nativeWindow
@@ -2545,4 +2595,8 @@ BOOL ARCShaarShouldDropRedispatchedKeyEvent(NSWindow *receiver, NSEvent *event) 
   if (!isRedispatched) return NO;
   return ((BOOL (*)(id, SEL, NSEvent *))objc_msgSend)(
       dispatcher, preSendSel, event);
+}
+
+BOOL ARCShaarShouldSuppressHiddenBrowserOrder(NSWindowOrderingMode place) {
+  return place != NSWindowOut;
 }

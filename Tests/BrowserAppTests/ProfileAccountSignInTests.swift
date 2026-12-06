@@ -230,6 +230,10 @@ struct ProfileAccountSignInTests {
     dispatcher.redispatching = true
     #expect(ARCShaarShouldDropRedispatchedKeyEvent(hostWindow, redispatchedKey))
     #expect(dispatcher.preSendCount == 1)
+
+    #expect(ARCShaarShouldSuppressHiddenBrowserOrder(.above))
+    #expect(ARCShaarShouldSuppressHiddenBrowserOrder(.below))
+    #expect(!ARCShaarShouldSuppressHiddenBrowserOrder(.out))
   }
 }
 

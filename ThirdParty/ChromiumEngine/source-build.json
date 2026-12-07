@@ -514,7 +514,7 @@
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0066-shaar-save-prompts.patch",
-      "sha256": "f526b6f70edd8ec83f3c40bfbff6fb0eaccecbf5071d1f30d53adb6e5d622f80"
+      "sha256": "1423409a65c0cd39675a86c041cef3d5d58caa8eac512d178fa2c579e45d2262"
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0068-shaar-bluetooth-gate.patch",
@@ -530,7 +530,7 @@
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0116-shaar-password-save-prompt-snapshot.patch",
-      "sha256": "7ed5bd179b7086adf48f7cfd03f5281f265edb51bc506830445e91b3fe548260"
+      "sha256": "1bf6a188b8133f56c3428198f0540f77405a985caa593b6397378aa7c070cdd2"
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0070-shaar-website-permission-prompt.patch",

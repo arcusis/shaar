@@ -514,7 +514,7 @@
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0066-shaar-save-prompts.patch",
-      "sha256": "c3ca1b6cebf3e93198c3f5900e0e0ea7ec0a09d0cbc501f48b33a72758825417"
+      "sha256": "5a6bf709fd5e05498a92dc4008c776744c0bc25dd374a729a52866dfa55a4fd6"
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0068-shaar-bluetooth-gate.patch",

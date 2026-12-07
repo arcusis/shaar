@@ -35,7 +35,7 @@ diff --git a/chrome/browser/ui/passwords/manage_passwords_ui_controller.cc b/chr
  namespace {
  
  using Logger = autofill::SavePasswordProgressLogger;
-@@ -1570,6 +1587,62 @@
+@@ -1570,6 +1587,60 @@
  }
  
  void ManagePasswordsUIController::ShowBubble() {

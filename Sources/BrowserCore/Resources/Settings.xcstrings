@@ -2010,6 +2010,16 @@
         }
       }
     },
+    "Stop Loading": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "עצירת הטעינה"
+          }
+        }
+      }
+    },
     "New Space": {
       "localizations": {
         "he": {

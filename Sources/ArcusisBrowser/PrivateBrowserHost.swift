@@ -339,6 +339,7 @@ final class PrivateBrowserHost {
     case .addFavorite: store.canFavoriteCurrentPage
     case .nextSpace, .previousSpace: store.canCycleSpace
     case .reload, .hardReload: store.canReloadCurrentPage
+    case .stopLoading: store.canStopCurrentPage
     case .zoomIn, .zoomOut, .actualSize: store.session.selectedPage != nil
     case .find: store.canFindCurrentPage
     case .findNext, .findPrevious: store.pageFind?.canMove == true
@@ -396,6 +397,7 @@ final class PrivateBrowserHost {
     case .previousSpace: store.cycleSpace(by: -1)
     case .reload: _ = store.reloadCurrentPage()
     case .hardReload: _ = store.reloadCurrentPage(.bypassingCache)
+    case .stopLoading: _ = store.stopCurrentPage()
     case .zoomIn, .zoomOut, .actualSize:
       _ = PageZoomMenuRouter.route(command, focusedTabID: store.session.selectedPage?.tab.id) {
         action, tab in

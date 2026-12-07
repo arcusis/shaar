@@ -344,6 +344,17 @@ final class ExtensionPopupContainerView: NSView {
 
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+  override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    // Match ChromiumPageContainerView: SwiftUI's NSHostingView probes performKeyEquivalent
+    // for plain typing keys whenever any control registers .keyboardShortcut(...). Only
+    // forward modifier shortcuts (Cmd/Ctrl/Opt) or Escape to prevent double-typing.
+    let modifiers = event.modifierFlags.intersection([.command, .control, .option])
+    if event.type == .keyDown, modifiers.isEmpty, event.keyCode != 53 {
+      return false
+    }
+    return super.performKeyEquivalent(with: event)
+  }
+
   override func viewDidChangeEffectiveAppearance() {
     super.viewDidChangeEffectiveAppearance()
     applyOpaqueBackground()

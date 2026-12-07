@@ -35,18 +35,17 @@ diff --git a/chrome/browser/ui/passwords/manage_passwords_ui_controller.cc b/chr
  namespace {
  
  using Logger = autofill::SavePasswordProgressLogger;
-@@ -1570,6 +1587,60 @@
+@@ -1570,6 +1587,62 @@
  }
  
  void ManagePasswordsUIController::ShowBubble() {
-+  if (base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder")) {
-+    const auto state = GetState();
-+    const bool is_save = state == password_manager::ui::PENDING_PASSWORD_STATE;
-+    const bool is_update =
-+        state == password_manager::ui::PENDING_PASSWORD_UPDATE_STATE;
-+    if (!is_save && !is_update) {
-+      return;
-+    }
++  const bool shaar_embedder =
++      base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder");
++  const auto state = GetState();
++  const bool is_save = state == password_manager::ui::PENDING_PASSWORD_STATE;
++  const bool is_update =
++      state == password_manager::ui::PENDING_PASSWORD_UPDATE_STATE;
++  if ((is_save || is_update) && shaar_embedder) {
 +    if (shaar_save_prompt_diagnostic)
 +      shaar_save_prompt_diagnostic("hook:password");
 +    auto decision = base::BindOnce(
@@ -91,6 +90,9 @@ diff --git a/chrome/browser/ui/passwords/manage_passwords_ui_controller.cc b/chr
 +    } else {
 +      std::move(decision).Run(2);
 +    }
++    return;
++  }
++  if (shaar_embedder) {
 +    return;
 +  }
    if (TabDialogs* tab_dialogs = TabDialogs::FromWebContents(web_contents())) {

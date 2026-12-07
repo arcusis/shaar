@@ -24,7 +24,7 @@
    base::DictValue record;
 --- a/chrome/browser/shaar/downloads/shaar_downloads_lifecycle_adapter.cc
 +++ b/chrome/browser/shaar/downloads/shaar_downloads_lifecycle_adapter.cc
-@@ -16,5 +16,6 @@
+@@ -16,6 +16,7 @@
  #include "chrome/browser/profiles/profile.h"
  #include "chrome/browser/shaar/engine/shaar_engine_context.h"
  #include "chrome/browser/shaar/engine/shaar_event_bridge.h"

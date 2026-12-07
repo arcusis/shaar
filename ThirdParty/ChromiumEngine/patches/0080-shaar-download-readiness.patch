@@ -24,7 +24,7 @@
    base::DictValue record;
 --- a/chrome/browser/shaar/downloads/shaar_downloads_lifecycle_adapter.cc
 +++ b/chrome/browser/shaar/downloads/shaar_downloads_lifecycle_adapter.cc
-@@ -16,6 +16,7 @@
+@@ -16,5 +16,6 @@
  #include "chrome/browser/profiles/profile.h"
  #include "chrome/browser/shaar/engine/shaar_engine_context.h"
  #include "chrome/browser/shaar/engine/shaar_event_bridge.h"
@@ -32,7 +32,7 @@
  
  namespace {
  
-@@ -105,6 +106,11 @@
+@@ -105,5 +106,10 @@
    if (!profile || profile_id.empty())
      return SHAAR_NOT_FOUND;
    auto* downloads = GetDownloadsData(profile)->Get(profile, engine, profile_id);

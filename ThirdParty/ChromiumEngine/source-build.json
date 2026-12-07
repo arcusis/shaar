@@ -550,7 +550,7 @@
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0080-shaar-download-readiness.patch",
-      "sha256": "d555ac63f71a0663321d9781e1a2c5ef0666067dc50371c3254c04d395cf4e42"
+      "sha256": "12c2c6354b641e4c5c9b36d6d961bc59887f13d9b251f49115316a948adbeae8"
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0083-shaar-managed-window-requests.patch",

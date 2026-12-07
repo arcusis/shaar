@@ -502,7 +502,7 @@
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0063-shaar-icloud-passkey-window.patch",
-      "sha256": "bac893b74191ead20cc1463907c532e629ff7b3af360e870d1ed71404149b051"
+      "sha256": "26e1615349ae0868cd208490feb5fcae9566142dc7a751596777a05d34642099"
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0064-shaar-devtools-theme-157.patch",

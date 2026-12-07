@@ -49,7 +49,7 @@
   },
   "layer": {
     "path": "ThirdParty/ChromiumEngine/layer",
-    "sha256": "901bf32cc0821b75607a03139d32fc0893baa15109bdbb1affc176492dd24eb6",
+    "sha256": "84642ee75d0e7e017f9f8c300eb2e0d08f52017e35dd0956c527b7e8f77bed32",
     "files": {
       "chrome/browser/shaar/BUILD.gn": "8f2873ca966a3251c2cb25985e6817852a1b75322976868ce2651884bccbe078",
       "chrome/browser/shaar/bookmarks/shaar_bookmarks.cc": "da94500fa2d7b3106d58dcf3afc2f46072c6cc57a6e1868d1cdd132cafa714fd",
@@ -76,11 +76,11 @@
       "chrome/browser/shaar/engine/shaar_event_bridge.cc": "d14cccf22371e7410683a9df9a39572d239e9d85ea4810e6ee328afa763b6bcb",
       "chrome/browser/shaar/engine/shaar_event_bridge.h": "9e6f170230d6c594d27e51ee160bbdfd44a228d559d8529a476e3082451a0d3c",
       "chrome/browser/shaar/engine/shaar_module_registry.h": "4dcd0671137d4a4fdea9db5df13deadf69cd04bd6a5cbb2ab62dce127597d5c5",
-      "chrome/browser/shaar/extensions/shaar_extension_install.cc": "48ce7795637d65ea15352d999437ed49ac10f7bc16b0f4a5b27c275e6c93ec92",
+      "chrome/browser/shaar/extensions/shaar_extension_install.cc": "272b4ca391ebdaa3803be167b7c8d3ac4e8d5939b3e442f744098934fd3e3f6d",
       "chrome/browser/shaar/extensions/shaar_extension_install.h": "3cdeb8b11ff5384617fce6b0e0a03832ed8f104ad41b042ef119c1bd3e0551e1",
-      "chrome/browser/shaar/extensions/shaar_extension_views.mm": "c1ce67f00f0ad7c6dda9c0d67d856c2afefc08080f2d29b7e9e212165173d0c4",
-      "chrome/browser/shaar/extensions/shaar_extensions.cc": "6276aca4498c66490c21b615d7f531ec1c55fe9aa63b747de4ec76a33cde79f9",
-      "chrome/browser/shaar/extensions/shaar_extensions.h": "81e643a47e6a67e3221e680d09013d900f5165631d920dd4aba82887fe6186a3",
+      "chrome/browser/shaar/extensions/shaar_extension_views.mm": "a82bd8d2b53867434f8b2fecf94dbccd46347062ea494e2f34b83d2f1434000e",
+      "chrome/browser/shaar/extensions/shaar_extensions.cc": "4e35a492580f8e991017c155a9d9b722c98e6418a16df21be5e81c4fa26b7275",
+      "chrome/browser/shaar/extensions/shaar_extensions.h": "e8c39803e5aca889134949099abb44693f369aa2fffbcba475822aa870cacd05",
       "chrome/browser/shaar/extensions/shaar_extensions_lifecycle_adapter.cc": "f3a79d2f26d0ed3dfaef9e10d0832f6660812bbae4185683a20408433b78287e",
       "chrome/browser/shaar/extensions/shaar_extensions_unittest.cc": "6eda1d05bc6982ee1639cd6d4abefcf7008e14cac24e0f3060238d3c00835d80",
       "chrome/browser/shaar/external_app/shaar_external_app.cc": "92670d5b96f19539388fc0c5967927ddf494a3411f6d965b643844d47bbc5e7e",
@@ -168,10 +168,10 @@
       "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.cc": "5f4cd1404848890776e38be57bc174dea38379a93fca260eccfeccdb035fb6fe",
       "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.h": "925a6dc2a81d5a783a852ed82b3cab59815a83c21a23db612163ca99dadef122",
       "chrome/browser/shaar/windows_tabs/shaar_windows_tabs_context.h": "c45a963d74382c2ba51708ed6a23ea75aa336153db50d7d93957e27e3ac9df37",
-      "chrome/browser/shaar/windows_tabs/shaar_windows_tabs_handlers.cc": "ca5fcc610fbda69cc1a3f020b786d805afe5a0a3ebca26c4f50af4a3b72dc539",
+      "chrome/browser/shaar/windows_tabs/shaar_windows_tabs_handlers.cc": "6c1bc83e576dc9a634b5cb5a3cf35443ff91f373fb232ddb31f71b4154393a99",
       "chrome/browser/shaar/windows_tabs/shaar_windows_tabs_handlers.h": "45f8a0713f1603f5c9d216e1db0a264964ac5dcc21b1f4869597772c3d1af35a",
       "chrome/browser/shaar/windows_tabs/shaar_windows_tabs_handlers_unittest.cc": "f376dd7a337cd17402dad49b1aed63570907c2bd48f6c6f781bc972509a62e1d",
-      "chrome/browser/shaar/windows_tabs/shaar_windows_tabs_lifecycle.cc": "49afdd5813ed6ebe5db5284a602b1d7e6b7f65d4efb19f8e470218ed0b1abe7e",
+      "chrome/browser/shaar/windows_tabs/shaar_windows_tabs_lifecycle.cc": "1ebb91282961d06fc87fc1c505275d5ac1f30da25b7618ce618b00af1c7657b8",
       "chrome/browser/shaar/windows_tabs/shaar_windows_tabs_lifecycle_adapter.cc": "56570467d64b2b1856e3db592f0279799763f6474e868bb7a171519c63c1be58"
     },
     "moduleGroups": {
@@ -514,7 +514,7 @@
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0066-shaar-save-prompts.patch",
-      "sha256": "1423409a65c0cd39675a86c041cef3d5d58caa8eac512d178fa2c579e45d2262"
+      "sha256": "c3ca1b6cebf3e93198c3f5900e0e0ea7ec0a09d0cbc501f48b33a72758825417"
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0068-shaar-bluetooth-gate.patch",
@@ -630,7 +630,7 @@
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0155-shaar-web-store-install.patch",
-      "sha256": "7da46a3b4005e9f6a7087e676cd5cfe495510e291e0fc0b76d1cac4e33fcc08b"
+      "sha256": "c8fc4b924056fe7a4b433bfc6751e2ca965a99128fac56292c9b6b91ac3de0fd"
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0156-shaar-external-app-consent.patch",
@@ -642,7 +642,7 @@
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0158-shaar-normal-autofill-defaults.patch",
-      "sha256": "a4c6a2a4f6bf4c3e9446cfe67e97adc3f4d31ab3861c83a11d0a43f1df4f07db"
+      "sha256": "f2788539b17489bb89701292f99845d69e971f0fa654e4abdc9b59fbb45d424e"
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0159-shaar-download-without-default-save-prompt.patch",

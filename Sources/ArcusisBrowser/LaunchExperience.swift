@@ -25,6 +25,7 @@ final class LaunchExperience {
   private var splashWindow: NSWindow?
   private var dismissTask: Task<Void, Never>?
   private var pendingReveal: (() -> Void)?
+  private var isFadingOut = false
 
   private init() {}
 
@@ -58,13 +59,16 @@ final class LaunchExperience {
   func dismissImmediately() {
     dismissTask?.cancel()
     dismissTask = nil
+    isFadingOut = false
     flushPendingReveal()
+    splashWindow?.ignoresMouseEvents = true
     splashWindow?.orderOut(nil)
     splashWindow = nil
     audioPlayer?.setVolume(0, fadeDuration: 0.35)
   }
 
   private func flushPendingReveal() {
+    splashWindow?.ignoresMouseEvents = true
     guard let reveal = pendingReveal else { return }
     pendingReveal = nil
     reveal()
@@ -181,7 +185,9 @@ final class LaunchExperience {
   private func fadeOutSplash(duration: TimeInterval) {
     dismissTask?.cancel()
     dismissTask = nil
-    guard let current = splashWindow else { return }
+    guard !isFadingOut, let current = splashWindow else { return }
+    isFadingOut = true
+    current.ignoresMouseEvents = true
     fadeOutAudio(duration: max(0.35, duration))
     NSAnimationContext.runAnimationGroup(
       { context in
@@ -191,6 +197,7 @@ final class LaunchExperience {
       },
       completionHandler: { [weak self] in
         Task { @MainActor in
+          self?.isFadingOut = false
           self?.splashWindow?.orderOut(nil)
           self?.splashWindow = nil
           self?.flushPendingReveal()

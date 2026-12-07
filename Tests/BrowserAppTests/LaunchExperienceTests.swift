@@ -97,6 +97,7 @@ struct LaunchExperienceTests {
     }
 
     let container = ChromiumPageContainerView()
+    #expect(container.acceptsFirstMouse(for: nil))
     let child = RecordingChildView()
     container.addSubview(child)
 

@@ -42,8 +42,6 @@ struct SplitPageView<Pane: View, Header: View>: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
     .background { SplitPaneFocusObserver(onFocus: { onFocus(id) }) }
-    .contentShape(Rectangle())
-    .simultaneousGesture(TapGesture().onEnded { onFocus(id) })
     .clipShape(RoundedRectangle(cornerRadius: 8))
     .overlay {
       RoundedRectangle(cornerRadius: 8)

@@ -164,8 +164,10 @@ void MarkBrowserLastActive(Browser* browser) {
     }
     return true;
   });
-  if (registered)
-    collection->GetPlatformDelegate()->OnBrowserActivated(browser);
+  if (registered) {
+    static_cast<BrowserCollectionObserver*>(collection->GetPlatformDelegate())
+        ->OnBrowserActivated(browser);
+  }
 }
 
 shaar_error_code HandleWindowSetActiveProfile(const ModuleCall* call,

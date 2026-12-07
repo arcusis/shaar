@@ -16,8 +16,11 @@
 
 #include "base/files/file_path.h"
 #include "base/files/file_util.h"
+#include "base/functional/bind.h"
 #include "base/json/json_reader.h"
+#include "base/location.h"
 #include "base/no_destructor.h"
+#include "base/task/single_thread_task_runner.h"
 #include "base/uuid.h"
 #include "chrome/browser/extensions/component_loader.h"
 #include "chrome/browser/extensions/extension_view.h"
@@ -167,6 +170,22 @@ std::optional<std::string> OpenPopup(shaar_engine* engine,
                           std::move(view), std::move(host)});
   if (!inserted)
     return std::nullopt;
+  // ExtensionHost::Close() (triggered when an extension popup calls
+  // window.close(), e.g. Bitwarden after autofill/popout) invokes its
+  // close_handler_ with a CHECK; always bind a deferred close handler so it
+  // never traps with SIGTRAP.
+  entry->second.host->SetCloseHandler(base::BindOnce(
+      [](shaar_engine* target_engine, shaar_profile* target_profile,
+         std::string target_popup_id, extensions::ExtensionHost*) {
+        base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+            FROM_HERE,
+            base::BindOnce(
+                [](shaar_engine* eng, shaar_profile* prof, std::string id) {
+                  ClosePopup(eng, prof, id);
+                },
+                target_engine, target_profile, std::move(target_popup_id)));
+      },
+      engine, profile_handle, popup_id));
   entry->second.host->CreateRendererSoon();
   return popup_id;
 }

@@ -766,6 +766,7 @@
     "Not installed": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "לא מותקן"}}}},
     "Retry": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "ניסיון חוזר"}}}},
     "Retry installing %@ for %@": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "ניסיון חוזר להתקנת התוסף %@ בפרופיל %@"}}}},
+    "All websites": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "כל האתרים"}}}},
     "Add Extensions…": {
       "localizations": {
         "he": {

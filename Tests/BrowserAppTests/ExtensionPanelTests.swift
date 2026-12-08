@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import AppKit
 import Foundation
 import Testing
 
@@ -38,5 +39,22 @@ struct ExtensionPanelTests {
       extensionID: "example.extension", name: "Example")
 
     #expect(ExtensionPanelRoute.popup(context).id == popupID)
+  }
+
+  @Test @MainActor func extensionPopupContainerSyncsFrameAndAcceptsFirstMouse() {
+    let container = ExtensionPopupContainerView(frame: NSRect(x: 0, y: 0, width: 380, height: 556))
+    #expect(container.acceptsFirstMouse(for: nil))
+    let page = NSView(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+    page.isHidden = true
+    container.attach(page)
+    container.layout()
+    #expect(page.superview === container)
+    #expect(!page.isHidden)
+    #expect(page.frame == container.bounds)
+    page.frame = NSRect(x: 0, y: 0, width: 200, height: 200)
+    container.layout()
+    #expect(page.frame == container.bounds)
+    container.attach(nil)
+    #expect(page.superview == nil)
   }
 }

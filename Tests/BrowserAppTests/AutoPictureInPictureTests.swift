@@ -117,6 +117,37 @@ final class AutoPictureInPictureTests: XCTestCase {
       BrowserEngine.visiblePagesForAutomaticPictureInPicture(
         [page], windowVisible: false, key: false, miniaturized: false), [page],
       "hidden verification windows keep tab-switch semantics without ordering on screen")
+    XCTAssertEqual(
+      BrowserEngine.visiblePagesForAutomaticPictureInPicture(
+        [page], windowVisible: true, key: false, miniaturized: false,
+        occlusionVisible: true, isOnActiveSpace: true, multiScreen: true), [page],
+      "multi-screen visible window stays on screen when switching to another app on another display"
+    )
+    XCTAssertEqual(
+      BrowserEngine.visiblePagesForAutomaticPictureInPicture(
+        [page], windowVisible: true, key: false, miniaturized: false,
+        occlusionVisible: false, isOnActiveSpace: true, multiScreen: true), [],
+      "multi-screen occluded window still triggers automatic PiP")
+    XCTAssertEqual(
+      BrowserEngine.visiblePagesForAutomaticPictureInPicture(
+        [page], windowVisible: true, key: false, miniaturized: false,
+        occlusionVisible: true, isOnActiveSpace: false, multiScreen: true), [],
+      "window on another macOS Space still triggers automatic PiP")
+  }
+
+  func testActiveMeetingCaptureEntersPictureInPictureWhenLeavingTab() {
+    let pip = controller()
+    let meeting = UUID()
+    let other = UUID()
+    pip.visiblePagesChanged(
+      to: [meeting], sessions: [:], capturingPages: [meeting], allowed: { _ in true })
+    pip.visiblePagesChanged(
+      to: [other], sessions: [:], capturingPages: [meeting], allowed: { _ in true })
+    XCTAssertEqual(entered, [meeting])
+    pip.pictureInPictureChanged(meeting, active: true)
+    pip.visiblePagesChanged(
+      to: [meeting], sessions: [:], capturingPages: [meeting], allowed: { _ in true })
+    XCTAssertEqual(exited, [meeting])
   }
 
   func testStoreSettingIsPerSiteAndProfile() throws {

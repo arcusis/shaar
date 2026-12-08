@@ -213,7 +213,7 @@ struct BrowserSidebar: View {
     .environment(\.sidebarMotionNamespace, sidebarMotionNamespace)
     .animation(sidebarMotion, value: sidebarLayoutKey)
     .buttonStyle(.plain)
-    .padding(.horizontal, 14)
+    .padding(.horizontal, 10)
     .padding(.top, isFullScreen ? BrowserChromeLayout.fullScreenToggleRowHeight : 4)
     .padding(.bottom, 10)
     .background { SpaceSwipeNavigation(store: store, pager: pagerState) }

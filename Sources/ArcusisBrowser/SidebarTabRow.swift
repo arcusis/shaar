@@ -69,9 +69,20 @@ struct SidebarTabRow: View {
   let onClose: () -> Void
   let onHoverChanged: (Bool) -> Void
   @FocusState private var focusedControl: Control?
+  @Environment(\.colorScheme) private var colorScheme
 
   private var showsClose: Bool {
     closeIsVisible || focusedControl != nil
+  }
+
+  private var rowBackground: Color {
+    if isSelected {
+      return colorScheme == .dark ? .white.opacity(0.20) : .primary.opacity(0.13)
+    }
+    if closeIsVisible {
+      return colorScheme == .dark ? .white.opacity(0.08) : .primary.opacity(0.06)
+    }
+    return .clear
   }
 
   var body: some View {
@@ -79,21 +90,32 @@ struct SidebarTabRow: View {
       selectButton
       closeButton
     }
-    .padding(.horizontal, 10)
+    .padding(.horizontal, 8)
     .frame(height: 34)
     .background(
-      .white.opacity(isSelected ? 0.12 : 0),
-      in: RoundedRectangle(cornerRadius: 8)
+      rowBackground,
+      in: RoundedRectangle(cornerRadius: 9, style: .continuous)
     )
+    .overlay {
+      if isSelected {
+        RoundedRectangle(cornerRadius: 9, style: .continuous)
+          .strokeBorder(
+            colorScheme == .dark ? .white.opacity(0.14) : .primary.opacity(0.10),
+            lineWidth: 0.5
+          )
+          .allowsHitTesting(false)
+      }
+    }
     .onHover(perform: onHoverChanged)
   }
 
   private var selectButton: some View {
     Button(action: onSelect) {
-      HStack(spacing: 9) {
+      HStack(spacing: 8) {
         tabIcon
         Text(title)
-          .font(.system(size: SidebarTabTitle.fontSize))
+          .font(.system(size: SidebarTabTitle.fontSize, weight: isSelected ? .medium : .regular))
+          .foregroundStyle(isSelected ? Color.primary : Color.primary.opacity(0.84))
           .lineLimit(1)
           .minimumScaleFactor(SidebarTabTitle.minimumScale)
           .truncationMode(.tail)

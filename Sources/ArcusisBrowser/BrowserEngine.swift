@@ -106,6 +106,15 @@ final class BrowserEngine {
   @ObservationIgnored var onExtensionInstallApproved: ((String, String) -> Void)?
   @ObservationIgnored private var pendingInstallMetadata:
     [String: (extensionID: String, version: String, isInstall: Bool)] = [:]
+  private struct ApprovedPermissionKey: Hashable {
+    let profileID: UUID
+    let origin: String
+    let kind: WebsitePermissionKind
+    let privateTabID: UUID?
+  }
+  @ObservationIgnored private var approvedSessionPermissions: Set<ApprovedPermissionKey> = []
+  @ObservationIgnored private var pendingPermissionRequests: [String: WebsitePermissionRequest] =
+    [:]
   private(set) var favicons: [UUID: NSImage] = [:]
   /// Site host last associated with each tab's icon. An empty query for that host
   /// leaves the icon in place. A different host drops the live icon and the saved file.
@@ -456,7 +465,10 @@ final class BrowserEngine {
     }
     store.onWebsitePermissionDecision = { [weak self] id, accepted in
       guard let self else { return }
+      let request = self.pendingPermissionRequests.removeValue(forKey: id)
       self.events.resolveMedia(id, windowID: self.windowID, accepted: accepted)
+      guard accepted, let request, let store = self.store else { return }
+      self.recordApprovedWebsitePermission(request, in: store)
     }
     store.onSavePromptDecision = { [weak self] id, decision in
       guard let self else { return }
@@ -592,6 +604,7 @@ final class BrowserEngine {
         camera: state["camera"]?.boolValue ?? false,
         microphone: state["microphone"]?.boolValue ?? false,
         screen: state["screen"]?.boolValue ?? false)
+      self.handOffPictureInPicture()
     }
     callbacks.onMediaSessionChanged = { [weak self] identity, payload in
       self?.receiveMediaSession(identity, payload: payload)
@@ -1615,16 +1628,62 @@ final class BrowserEngine {
     case .show(let shown):
       request = shown
     }
+    if isAlreadyApprovedInSession(request, isPrivate: store.isPrivate) {
+      events.resolveMedia(id, windowID: windowID, accepted: true)
+      return
+    }
     if let frameID = request.frameID {
       store.rememberPermissionFrame(
         request.tabID, frameID: frameID, origin: request.requestingOrigin)
     }
+    pendingPermissionRequests[id] = request
     guard store.requestWebsitePermission(request) else {
+      pendingPermissionRequests.removeValue(forKey: id)
       store.forgetPermissionFrame(request.tabID, matching: request.frameID)
       events.resolveMedia(id, windowID: windowID, accepted: false)
       notice = ShellL10n.string(
         "This permission request is unavailable for the current page and profile.")
       return
+    }
+  }
+
+  private func permissionKey(
+    _ request: WebsitePermissionRequest, kind: WebsitePermissionKind, isPrivate: Bool
+  ) -> ApprovedPermissionKey {
+    ApprovedPermissionKey(
+      profileID: request.profileID,
+      origin: request.requestingOrigin.absoluteString,
+      kind: kind,
+      privateTabID: isPrivate ? request.tabID : nil)
+  }
+
+  private func isAlreadyApprovedInSession(
+    _ request: WebsitePermissionRequest, isPrivate: Bool
+  ) -> Bool {
+    guard !request.kinds.isEmpty else { return false }
+    return request.kinds.allSatisfy { kind in
+      approvedSessionPermissions.contains(permissionKey(request, kind: kind, isPrivate: isPrivate))
+    }
+  }
+
+  private func recordApprovedWebsitePermission(
+    _ request: WebsitePermissionRequest, in store: BrowserStore
+  ) {
+    let origin = request.requestingOrigin.absoluteString
+    for kind in request.kinds {
+      approvedSessionPermissions.insert(
+        permissionKey(request, kind: kind, isPrivate: store.isPrivate))
+      if !store.isPrivate && (kind == .camera || kind == .microphone) {
+        runtime.setSiteSetting(
+          kind.rawValue, value: "allow", origin: origin, profileID: request.profileID.uuidString
+        ) { _ in }
+      }
+    }
+    let matchingQueued = store.websitePermissionRequests.filter { queued in
+      queued.id != request.id && isAlreadyApprovedInSession(queued, isPrivate: store.isPrivate)
+    }
+    for queued in matchingQueued {
+      store.resolveWebsitePermission(queued.id, accepted: true)
     }
   }
 

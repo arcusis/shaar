@@ -1503,7 +1503,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       })
     for name in [
       NSWindow.didResignKeyNotification, NSWindow.didMiniaturizeNotification,
-      NSWindow.didDeminiaturizeNotification,
+      NSWindow.didDeminiaturizeNotification, NSWindow.didChangeOcclusionStateNotification,
     ] {
       context.observers.append(
         center.addObserver(forName: name, object: context.window, queue: .main) {

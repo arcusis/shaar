@@ -52,7 +52,9 @@ struct ProfileAccountParsingTests {
 
   @Test func microsoftLandingPagesCountOnlyAfterSignIn() {
     for address in [
-      "https://m365.cloud.microsoft/", "https://www.office.com/", "https://outlook.live.com/mail/",
+      "https://m365.cloud.microsoft/", "https://copilot.cloud.microsoft/",
+      "https://myaccount.microsoft.com/", "https://www.office.com/",
+      "https://outlook.live.com/mail/",
       "https://outlook.office.com/mail/",
     ] {
       #expect(AccountProvider.microsoft.isSignedInPage(URL(string: address)!))

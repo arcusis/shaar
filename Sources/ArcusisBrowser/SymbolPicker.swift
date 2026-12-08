@@ -93,7 +93,7 @@ struct SymbolPicker: View {
       symbol = value
       if !inline { dismiss() }
     } label: {
-      Image(systemName: value)
+      SymbolImage(symbol: value)
         .font(.system(size: 16, weight: selected ? .semibold : .regular))
         .foregroundStyle(selected ? Color.accentColor : Color.primary)
         .frame(width: 36, height: 36)
@@ -108,7 +108,7 @@ struct SymbolPicker: View {
         .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
     }
     .buttonStyle(.plain)
-    .help(value)
+    .help(SymbolCatalog.accessibilityLabel(for: value))
     .accessibilityLabel(SymbolCatalog.accessibilityLabel(for: value))
   }
 }
@@ -246,6 +246,17 @@ enum SymbolCatalog {
           "door.left.hand.open", "lamp.floor", "stairs",
         ]),
       Section(
+        name: "Faith",
+        symbols: [
+          "✡️", "🕍", "🕎", "⛪", "✝️", "☦️", "🕌", "☪️", "🛕", "🕉️", "☸️", "⛩️", "🙏", "🕊️", "☮️",
+        ]),
+      Section(
+        name: "Flags",
+        symbols: [
+          "🇮🇱", "🇺🇸", "🇬🇧", "🇨🇦", "🇦🇺", "🇫🇷", "🇩🇪", "🇮🇹", "🇪🇸", "🇳🇱", "🇨🇭", "🇬🇷", "🇯🇵", "🇮🇳",
+          "🇧🇷", "🇺🇦", "🇪🇺",
+        ]),
+      Section(
         name: "Symbols",
         symbols: [
           "circle", "circle.fill", "square", "square.fill", "triangle", "triangle.fill", "diamond",
@@ -262,8 +273,22 @@ enum SymbolCatalog {
   }()
 
   static func accessibilityLabel(for symbol: String) -> String {
-    symbol.replacingOccurrences(of: ".", with: " ").capitalized
+    if let label = emojiLabels[symbol] { return label }
+    return symbol.replacingOccurrences(of: ".", with: " ").capitalized
   }
+
+  private static let emojiLabels: [String: String] = [
+    "✡️": "Star of David", "🕍": "Synagogue", "🕎": "Menorah", "⛪": "Church",
+    "✝️": "Cross", "☦️": "Orthodox Cross", "🕌": "Mosque", "☪️": "Star and Crescent",
+    "🛕": "Hindu Temple", "🕉️": "Om", "☸️": "Wheel of Dharma", "⛩️": "Shinto Shrine",
+    "🙏": "Prayer", "🕊️": "Dove", "☮️": "Peace",
+    "🇮🇱": "Flag of Israel", "🇺🇸": "Flag of United States", "🇬🇧": "Flag of United Kingdom",
+    "🇨🇦": "Flag of Canada", "🇦🇺": "Flag of Australia", "🇫🇷": "Flag of France",
+    "🇩🇪": "Flag of Germany", "🇮🇹": "Flag of Italy", "🇪🇸": "Flag of Spain",
+    "🇳🇱": "Flag of Netherlands", "🇨🇭": "Flag of Switzerland", "🇬🇷": "Flag of Greece",
+    "🇯🇵": "Flag of Japan", "🇮🇳": "Flag of India", "🇧🇷": "Flag of Brazil",
+    "🇺🇦": "Flag of Ukraine", "🇪🇺": "Flag of European Union",
+  ]
 
   private static let keywords: [String: String] = [
     "airplane": "plane flight travel", "airplane.departure": "plane flight takeoff",
@@ -276,6 +301,38 @@ enum SymbolCatalog {
     "fork.knife": "food meal restaurant", "cup.and.saucer": "food coffee tea",
     "figure.run": "sports exercise fitness", "heart.text.square": "health medical",
     "paperplane": "send message flight", "car": "travel vehicle drive",
+    "✡️": "star of david magen david judaism jewish israel religion",
+    "🕍": "synagogue shul temple judaism jewish religion",
+    "🕎": "menorah hanukkah chanukah judaism jewish religion",
+    "⛪": "church christian christianity chapel cathedral religion",
+    "✝️": "cross christian christianity religion",
+    "☦️": "orthodox cross christian christianity religion",
+    "🕌": "mosque islam muslim religion",
+    "☪️": "crescent islam muslim religion",
+    "🛕": "temple hindu hinduism religion",
+    "🕉️": "om hindu hinduism religion",
+    "☸️": "dharma buddhism buddhist religion",
+    "⛩️": "shrine shinto religion",
+    "🙏": "pray prayer religion",
+    "🕊️": "dove peace religion",
+    "☮️": "peace symbol religion",
+    "🇮🇱": "israel israeli flag jerusalem tel aviv hasbara",
+    "🇺🇸": "usa us america united states flag",
+    "🇬🇧": "uk britain england united kingdom flag",
+    "🇨🇦": "canada canadian flag",
+    "🇦🇺": "australia australian flag",
+    "🇫🇷": "france french flag",
+    "🇩🇪": "germany german flag",
+    "🇮🇹": "italy italian flag",
+    "🇪🇸": "spain spanish flag",
+    "🇳🇱": "netherlands dutch holland flag",
+    "🇨🇭": "switzerland swiss flag",
+    "🇬🇷": "greece greek flag",
+    "🇯🇵": "japan japanese flag",
+    "🇮🇳": "india indian flag",
+    "🇧🇷": "brazil brazilian flag",
+    "🇺🇦": "ukraine ukrainian flag",
+    "🇪🇺": "eu europe european union flag",
   ]
 
   static func sections(matching query: String) -> [Section] {
@@ -296,8 +353,9 @@ enum SymbolCatalog {
     "\(symbol) \(keywords[symbol, default: ""])".lowercased()
   }
 
-  private static func isAvailable(_ symbol: String) -> Bool {
-    NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil
+  static func isAvailable(_ symbol: String) -> Bool {
+    if !symbol.allSatisfy(\.isASCII) { return !symbol.isEmpty }
+    return NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil
   }
 }
 

@@ -275,7 +275,7 @@ struct BrowserWindow: View {
           }
         } else {
           VStack(spacing: 18) {
-            Image(systemName: store.session.selectedSpace.symbol)
+            SymbolImage(symbol: store.session.selectedSpace.symbol)
               .font(.system(size: 32, weight: .light))
               .foregroundStyle(.secondary)
             Text(store.session.selectedSpace.name)

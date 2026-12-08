@@ -372,7 +372,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       sharedExtensions: sharedExtensions,
       downloadDirectoryApplier: downloadDirectoryApplier,
       presentation: presentation == .visible ? .visible : .hiddenProbe)
-    if let sharedExtensions {
+    if presentation == .visible, let sharedExtensions {
       Task { @MainActor in
         try? await Task.sleep(for: .seconds(2))
         await sharedExtensions.reconcileAllProfiles()
@@ -1356,7 +1356,8 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       }
     }
     engine.onProfileLoaded = { [weak self] profileID in
-      guard let sharedExtensions = self?.sharedExtensions else { return }
+      guard let self, self.presentation == .visible, let sharedExtensions = self.sharedExtensions
+      else { return }
       Task { @MainActor in
         await sharedExtensions.reconcile(profileID: profileID)
       }
@@ -1388,7 +1389,9 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       let previousFocus = workspace.workspace.focusedWindowID
       let id = try workspace.newWindow(from: source?.id)
       created = id
-      if type != "popup", let previousFocus { try workspace.focusWindow(previousFocus) }
+      if !userGesture || type != "popup", let previousFocus {
+        try workspace.focusWindow(previousFocus)
+      }
       let spaceID = source?.store.session.selectedSpaceID ?? destination.id
       workspace.stores[id]?.perform(.space(spaceID))
       // Do not prepare/open any profile here: Chromium attaches its new Browser

@@ -26,15 +26,21 @@ struct ShaarRuntimeExtensionsTransport: ShaarExtensionsTransport {
     try await withCheckedThrowingContinuation { continuation in
       let runtime = box.runtime
       DispatchQueue.main.async {
-        runtime.submitExtensionsOperation(
-          operation.rawValue, profileID: profileID.uuidString, argumentsJSON: arguments
-        ) { data, code in
-          if code == 0, let data {
-            continuation.resume(returning: data)
-          } else {
-            continuation.resume(
-              throwing: ShaarExtensionsAdapterError.invalidResponse(
-                "engine extension operation \(operation.rawValue) failed with code \(code)"))
+        runtime.loadProfileID(profileID.uuidString) { loadError in
+          if let loadError {
+            continuation.resume(throwing: loadError)
+            return
+          }
+          runtime.submitExtensionsOperation(
+            operation.rawValue, profileID: profileID.uuidString, argumentsJSON: arguments
+          ) { data, code in
+            if code == 0, let data {
+              continuation.resume(returning: data)
+            } else {
+              continuation.resume(
+                throwing: ShaarExtensionsAdapterError.invalidResponse(
+                  "engine extension operation \(operation.rawValue) failed with code \(code)"))
+            }
           }
         }
       }

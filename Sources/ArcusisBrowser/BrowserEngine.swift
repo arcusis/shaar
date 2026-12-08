@@ -104,6 +104,7 @@ final class BrowserEngine {
   @ObservationIgnored var suspensionTask: Task<Void, Never>?
   @ObservationIgnored private var delayedRefreshTasks: [UUID: Task<Void, Never>] = [:]
   @ObservationIgnored var onExtensionInstallApproved: ((String, String) -> Void)?
+  @ObservationIgnored var onProfileLoaded: ((UUID) -> Void)?
   @ObservationIgnored private var pendingInstallMetadata:
     [String: (extensionID: String, version: String, isInstall: Bool)] = [:]
   private struct ApprovedPermissionKey: Hashable {
@@ -1390,6 +1391,7 @@ final class BrowserEngine {
           }
         }
         loadedProfiles.insert(profile)
+        onProfileLoaded?(profile)
         store?.library.refresh(profile, section: .bookmarks)
         store?.library.refresh(profile, section: .history)
         // Download history initializes asynchronously and can return an empty early list.

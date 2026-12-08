@@ -1355,6 +1355,12 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
         _ = try? await sharedExtensions.recordApprovedInstall(id: extensionID, version: version)
       }
     }
+    engine.onProfileLoaded = { [weak self] profileID in
+      guard let sharedExtensions = self?.sharedExtensions else { return }
+      Task { @MainActor in
+        await sharedExtensions.reconcile(profileID: profileID)
+      }
+    }
     observe(context)
     if reconcile { engine.reconcile() }
   }

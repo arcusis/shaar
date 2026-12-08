@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import AppKit
 import SwiftUI
 
 struct JavaScriptDialogSheet: View {
@@ -9,6 +10,7 @@ struct JavaScriptDialogSheet: View {
   let request: JavaScriptDialogRequest
   let store: BrowserStore
   @State private var input: String
+  @FocusState private var promptFocused: Bool
 
   init(request: JavaScriptDialogRequest, store: BrowserStore) {
     self.request = request
@@ -17,33 +19,135 @@ struct JavaScriptDialogSheet: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 14) {
-      Text(title).font(.title2.weight(.semibold))
-        .accessibilityAddTraits(Self.titleAccessibilityTraits)
-      Text(request.origin).font(.callout).foregroundStyle(.secondary)
+    VStack(alignment: .leading, spacing: 16) {
+      HStack(alignment: .center, spacing: 12) {
+        siteBadge
+        VStack(alignment: .leading, spacing: 2) {
+          Text(title).font(.title2.weight(.semibold))
+            .accessibilityAddTraits(Self.titleAccessibilityTraits)
+          Text(displayOrigin)
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .truncationMode(.middle)
+        }
+        Spacer(minLength: 0)
+      }
+
       if request.kind != .beforeUnload && !request.message.isEmpty {
-        Text(request.message).textSelection(.enabled)
+        ScrollView {
+          Text(request.message)
+            .font(.system(size: 13.5))
+            .lineSpacing(3)
+            .foregroundStyle(.primary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
+        }
+        .frame(maxHeight: 220)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(
+          Color.primary.opacity(0.05),
+          in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+        )
+        .overlay(
+          RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.5)
+        )
       }
+
       if request.kind == .prompt {
-        TextField("", text: $input).textFieldStyle(.roundedBorder)
+        TextField("", text: $input)
+          .textFieldStyle(.roundedBorder)
+          .controlSize(.large)
+          .focused($promptFocused)
+          .onSubmit { resolve(accepted: true) }
       }
-      HStack {
+
+      Divider()
+        .opacity(0.5)
+
+      HStack(spacing: 10) {
         Spacer()
         if request.kind == .alert {
           Button(ShellL10n.string("OK")) { resolve(accepted: true) }
             .keyboardShortcut(.defaultAction)
             .buttonStyle(.borderedProminent)
+            .controlSize(.large)
         } else {
           Button(ShellL10n.string("Cancel"), role: .cancel) { resolve(accepted: false) }
             .keyboardShortcut(.cancelAction)
+            .controlSize(.large)
           Button(affirmativeTitle) { resolve(accepted: true) }
             .keyboardShortcut(.defaultAction)
             .buttonStyle(.borderedProminent)
+            .controlSize(.large)
         }
       }
     }
-    .padding(24)
-    .frame(width: 420)
+    .padding(20)
+    .frame(width: 400)
+    .onAppear {
+      if request.kind == .prompt {
+        promptFocused = true
+      }
+    }
+  }
+
+  @ViewBuilder
+  private var siteBadge: some View {
+    ZStack {
+      RoundedRectangle(cornerRadius: 10, style: .continuous)
+        .fill(badgeTint.opacity(0.14))
+      if request.kind != .beforeUnload, let favicon = store.favicon(forPage: request.tabID) {
+        Image(nsImage: favicon)
+          .resizable()
+          .interpolation(.high)
+          .aspectRatio(contentMode: .fit)
+          .frame(width: 20, height: 20)
+          .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+      } else {
+        Image(systemName: badgeSymbol)
+          .font(.system(size: 16, weight: .semibold))
+          .foregroundStyle(badgeTint)
+      }
+    }
+    .frame(width: 38, height: 38)
+    .overlay(
+      RoundedRectangle(cornerRadius: 10, style: .continuous)
+        .strokeBorder(badgeTint.opacity(0.22), lineWidth: 0.5)
+    )
+    .accessibilityHidden(true)
+  }
+
+  private var badgeSymbol: String {
+    switch request.kind {
+    case .beforeUnload: "exclamationmark.triangle.fill"
+    case .alert: "bell.badge.fill"
+    case .confirm: "questionmark.circle.fill"
+    case .prompt: "text.cursor"
+    }
+  }
+
+  private var badgeTint: Color {
+    request.kind == .beforeUnload ? .orange : .accentColor
+  }
+
+  private var displayOrigin: String {
+    Self.formattedOrigin(request.origin)
+  }
+
+  static func formattedOrigin(_ origin: String) -> String {
+    guard let url = URL(string: origin), let host = url.host, !host.isEmpty else {
+      return origin
+    }
+    let scheme = url.scheme?.lowercased()
+    if let port = url.port {
+      return scheme == "https" ? "\(host):\(port)" : "\(origin)"
+    }
+    return scheme == "https" ? host : origin
   }
 
   private var title: String {

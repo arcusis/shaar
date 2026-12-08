@@ -372,6 +372,12 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       sharedExtensions: sharedExtensions,
       downloadDirectoryApplier: downloadDirectoryApplier,
       presentation: presentation == .visible ? .visible : .hiddenProbe)
+    if let sharedExtensions {
+      Task { @MainActor in
+        try? await Task.sleep(for: .seconds(2))
+        await sharedExtensions.reconcileAllProfiles()
+      }
+    }
     settingsController?.setClosePrivateWindowsHandler { [weak self] profileID in
       guard let self else { throw CocoaError(.userCancelled) }
       try await self.privateHost?.closeWindows(sourceProfileID: profileID.uuidString)
@@ -1101,7 +1107,14 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
   private func profileOnboardingClosed(_ outcome: ProfileOnboardingModel.Outcome) {
     profileOnboarding?.close()
     profileOnboarding = nil
-    if case .created(let id) = outcome { settingsController?.selectProfile(id) }
+    if case .created(let id) = outcome {
+      settingsController?.selectProfile(id)
+      if let sharedExtensions {
+        Task { @MainActor in
+          await sharedExtensions.reconcile(profileID: id)
+        }
+      }
+    }
   }
 
   /// Install after Chromium starts so Dock reopen cannot create an unmanaged blank window.
@@ -1323,6 +1336,12 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     store.onNewProfile = { [weak self] spaceID in self?.presentNewProfile(assigningSpace: spaceID) }
     engine.onClosed = { [weak self] quitting in self?.closed(id, quitting: quitting) }
     engine.onNativeWindowLost = { [weak self] in self?.recoverLostWindow(id) }
+    engine.onExtensionInstallApproved = { [weak self] extensionID, version in
+      guard let sharedExtensions = self?.sharedExtensions else { return }
+      Task { @MainActor in
+        _ = try? await sharedExtensions.recordApprovedInstall(id: extensionID, version: version)
+      }
+    }
     observe(context)
     if reconcile { engine.reconcile() }
   }
@@ -1908,9 +1927,12 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       runtime.languageIdentifier = launchLanguage.localeIdentifier
       BrowserSettingsAppearance.apply(
         UserDefaults.standard.string(forKey: "settingsAppearance") ?? "system")
+      let sharedExtensions = SharedExtensionSettingsModel.make(
+        runtime: runtime, dataDirectory: directory, workspace: workspace)
       let host = NativeBrowserHost(
         events: BrowserRuntimeEvents(runtime: runtime), workspace: workspace,
-        preferences: preferences, firstRunMarker: firstRunMarker)
+        preferences: preferences, sharedExtensions: sharedExtensions,
+        firstRunMarker: firstRunMarker)
       NSAppleEventManager.shared().setEventHandler(
         host, andSelector: #selector(handleURL(_:reply:)),
         forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))

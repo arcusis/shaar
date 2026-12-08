@@ -362,4 +362,23 @@ struct SharedExtensionSettingsTests {
     #expect(host.fittingSize.width > 0)
     #expect(host.fittingSize.height > 0)
   }
+
+  @Test @MainActor func adoptInstalledWebStoreExtensionsPromotesAndFansOut() async throws {
+    let first = UUID()
+    let second = UUID()
+    let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).json")
+    defer { try? FileManager.default.removeItem(at: file) }
+    let transport = SettingsExtensionsTransport(
+      profiles: [first: true, second: true], missing: [second])
+    let adapter = ShaarExtensionsAdapter(shaar: transport)
+    let home = try ShaarExtensionHome(fileURL: file, adapter: adapter)
+    let model = SharedExtensionSettingsModel(
+      home: home, adapter: adapter, profiles: { [first: "Personal", second: "Work"] })
+
+    await model.adoptInstalledWebStoreExtensions()
+    #expect(await home.extensionIDs == ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"])
+    #expect(model.rows.count == 1)
+    #expect(model.rows[0].profiles[first]?.enabled == true)
+    #expect(model.rows[0].profiles[second]?.failed == true)
+  }
 }

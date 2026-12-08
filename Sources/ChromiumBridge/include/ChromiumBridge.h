@@ -324,6 +324,11 @@ FOUNDATION_EXPORT BOOL ARCBundleIsAdHocSigned(NSBundle *bundle);
                                     tabID:(nullable NSString *)tabID
                                   payload:(NSDictionary<NSString *, id> *)payload
                                completion:(void (^)(NSString * _Nullable json, NSInteger code))completion;
+/// Submits a profile-scoped Shaar ABI extensions operation (list or manage) with raw JSON arguments.
+- (void)submitExtensionsOperation:(uint32_t)operation
+                        profileID:(NSString *)profileID
+                    argumentsJSON:(NSData *)argumentsJSON
+                       completion:(void (^)(NSData * _Nullable responseJSON, NSInteger code))completion;
 /// The profile's installed-extensions folder, for reading extension manifests and icons.
 - (nullable NSURL *)extensionsDirectoryForProfileID:(NSString *)profileID;
 - (nullable NSView *)viewForExtensionPopupID:(NSString *)popupID;

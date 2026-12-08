@@ -7,6 +7,7 @@ import { escapeHtml } from "../html";
 
 const primaryLinks = [
   ["/#spaces", "Features"],
+  ["/handbook/", "Handbook"],
   ["/changelog/", "Changelog"],
   ["/building/", "Build"],
   [repository, "GitHub"],
@@ -59,6 +60,7 @@ export function Footer(): string {
     [
       "Learn",
       [
+        ["/handbook/", "Handbook"],
         ["/privacy/", "Privacy"],
         ["/verification/", "Security"],
         ["/license/", "License & credits"],

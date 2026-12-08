@@ -4,9 +4,11 @@
 
 import { parseHTML } from "linkedom";
 import { HomePage } from "../src/components/home";
+import { Pages } from "../src/pages";
 
 export function websiteScreenAssets(): string[] {
-  const document = parseHTML(HomePage()).document;
+  const html = [HomePage(), ...Pages("", "", "").map((page) => page.body)].join("\n");
+  const document = parseHTML(html).document;
   const prefix = "/assets/screens/";
   return [
     ...new Set(

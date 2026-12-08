@@ -216,6 +216,14 @@ bool ShouldListLocation(extensions::mojom::ManifestLocation location) {
 }
 }  // namespace shaar::extensions_host
 
+bool SharedHomeVersionSatisfied(std::string_view installed,
+                                std::string_view approved) {
+  base::Version installed_version{std::string(installed)};
+  base::Version approved_version{std::string(approved)};
+  return installed_version.IsValid() && approved_version.IsValid() &&
+         installed_version.CompareTo(approved_version) >= 0;
+}
+
 void TriggerImmediateSharedExtensionUpdate(
     Profile* profile,
     extensions::ExtensionService* service,
@@ -232,14 +240,6 @@ void TriggerImmediateSharedExtensionUpdate(
   }
   if (service)
     service->CheckForUpdatesSoon();
-}
-
-bool SharedHomeVersionSatisfied(std::string_view installed,
-                                std::string_view approved) {
-  base::Version installed_version{std::string(installed)};
-  base::Version approved_version{std::string(approved)};
-  return installed_version.IsValid() && approved_version.IsValid() &&
-         installed_version.CompareTo(approved_version) >= 0;
 }
 
 shaar_error_code HandleExtensionsOperation(shaar::ShaarEngineContext* context,

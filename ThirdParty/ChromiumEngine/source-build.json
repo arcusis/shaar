@@ -79,7 +79,7 @@
       "chrome/browser/shaar/extensions/shaar_extension_install.cc": "1eda7c102d94b5e7f2d5b3c0fc8603103195e9fc12672edc4b1071766a1ce54d",
       "chrome/browser/shaar/extensions/shaar_extension_install.h": "3cdeb8b11ff5384617fce6b0e0a03832ed8f104ad41b042ef119c1bd3e0551e1",
       "chrome/browser/shaar/extensions/shaar_extension_views.mm": "a82bd8d2b53867434f8b2fecf94dbccd46347062ea494e2f34b83d2f1434000e",
-      "chrome/browser/shaar/extensions/shaar_extensions.cc": "734476d32092074ee77a2174c3c72efef9032bf919e3b5572446942e1733e320",
+      "chrome/browser/shaar/extensions/shaar_extensions.cc": "1470a3491f430f23aa5ffc673823e2bca0bf8fda369fd07d2b1112ad92adf972",
       "chrome/browser/shaar/extensions/shaar_extensions.h": "e8c39803e5aca889134949099abb44693f369aa2fffbcba475822aa870cacd05",
       "chrome/browser/shaar/extensions/shaar_extensions_lifecycle_adapter.cc": "f3a79d2f26d0ed3dfaef9e10d0832f6660812bbae4185683a20408433b78287e",
       "chrome/browser/shaar/extensions/shaar_extensions_unittest.cc": "6eda1d05bc6982ee1639cd6d4abefcf7008e14cac24e0f3060238d3c00835d80",

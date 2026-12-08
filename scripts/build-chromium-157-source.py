@@ -63,8 +63,8 @@ fatal_linker_warnings = false
 enable_updater = false
 symbol_level = 1
 blink_symbol_level = 0
-concurrent_links = 1
 use_thin_lto = true
+shaar_enable_probe_exports = true
 target_cpu = \"arm64\"
 use_remoteexec = false
 

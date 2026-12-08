@@ -35,6 +35,7 @@ final class BrowserRuntimeClient {
   var onDevToolsPanelEvent: ((String, String, Data, UInt64) -> Void)?
   var onMediaSessionChanged: ((String, [String: Any]?) -> Void)?
   var onPictureInPictureChanged: ((String, Bool) -> Void)?
+  var onTabFullscreenChanged: ((String, Bool) -> Void)?
   var onTabActivationRequest: ((String, String) -> Void)?
   var onFindResult: ((String, String, Int32, Int32, Bool) -> Void)?
   var onDownloadChanged: ((String, [String: Any]) -> Void)?

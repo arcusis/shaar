@@ -96,6 +96,7 @@ final class BrowserStore {
     }
   }
   var sidebarIsVisible = true
+  var isHTMLFullscreen = false
   private(set) var pageFind: PageFindState?
   private(set) var rendererFailures: [UUID: RendererFailure] = [:]
   @ObservationIgnored private var requestedTabCloses: Set<UUID> = []

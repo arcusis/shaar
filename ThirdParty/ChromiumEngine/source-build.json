@@ -79,7 +79,7 @@
       "chrome/browser/shaar/extensions/shaar_extension_install.cc": "1eda7c102d94b5e7f2d5b3c0fc8603103195e9fc12672edc4b1071766a1ce54d",
       "chrome/browser/shaar/extensions/shaar_extension_install.h": "3cdeb8b11ff5384617fce6b0e0a03832ed8f104ad41b042ef119c1bd3e0551e1",
       "chrome/browser/shaar/extensions/shaar_extension_views.mm": "a82bd8d2b53867434f8b2fecf94dbccd46347062ea494e2f34b83d2f1434000e",
-      "chrome/browser/shaar/extensions/shaar_extensions.cc": "4e35a492580f8e991017c155a9d9b722c98e6418a16df21be5e81c4fa26b7275",
+      "chrome/browser/shaar/extensions/shaar_extensions.cc": "734476d32092074ee77a2174c3c72efef9032bf919e3b5572446942e1733e320",
       "chrome/browser/shaar/extensions/shaar_extensions.h": "e8c39803e5aca889134949099abb44693f369aa2fffbcba475822aa870cacd05",
       "chrome/browser/shaar/extensions/shaar_extensions_lifecycle_adapter.cc": "f3a79d2f26d0ed3dfaef9e10d0832f6660812bbae4185683a20408433b78287e",
       "chrome/browser/shaar/extensions/shaar_extensions_unittest.cc": "6eda1d05bc6982ee1639cd6d4abefcf7008e14cac24e0f3060238d3c00835d80",
@@ -171,7 +171,7 @@
       "chrome/browser/shaar/windows_tabs/shaar_windows_tabs_handlers.cc": "9c422c3e76bb33b1356c1475dc2a0b35090545afaf0f879de6e818cbc75488c8",
       "chrome/browser/shaar/windows_tabs/shaar_windows_tabs_handlers.h": "45f8a0713f1603f5c9d216e1db0a264964ac5dcc21b1f4869597772c3d1af35a",
       "chrome/browser/shaar/windows_tabs/shaar_windows_tabs_handlers_unittest.cc": "f376dd7a337cd17402dad49b1aed63570907c2bd48f6c6f781bc972509a62e1d",
-      "chrome/browser/shaar/windows_tabs/shaar_windows_tabs_lifecycle.cc": "1ebb91282961d06fc87fc1c505275d5ac1f30da25b7618ce618b00af1c7657b8",
+      "chrome/browser/shaar/windows_tabs/shaar_windows_tabs_lifecycle.cc": "43c804c0e666fc865c709b82e7c910d05a75298aaa1a22961f483e133d899a80",
       "chrome/browser/shaar/windows_tabs/shaar_windows_tabs_lifecycle_adapter.cc": "56570467d64b2b1856e3db592f0279799763f6474e868bb7a171519c63c1be58"
     },
     "moduleGroups": {

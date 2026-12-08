@@ -39,30 +39,38 @@ struct SymbolCatalogTests {
   @Test func symbolAccessibilityLabelsUseReadableWords() {
     #expect(SymbolCatalog.accessibilityLabel(for: "star.fill") == "Star Fill")
     #expect(SymbolCatalog.accessibilityLabel(for: "arrow.up.right") == "Arrow Up Right")
-    #expect(SymbolCatalog.accessibilityLabel(for: "✡️") == "Star of David")
-    #expect(SymbolCatalog.accessibilityLabel(for: "🇮🇱") == "Flag of Israel")
+    #expect(
+      SymbolCatalog.accessibilityLabel(for: CustomSymbolIcon.starOfDavid.rawValue)
+        == "Star of David")
+    #expect(
+      SymbolCatalog.accessibilityLabel(for: CustomSymbolIcon.israelFlag.rawValue) == "Israeli Flag")
   }
 
-  @Test func faithAndFlagsSearchReturnsRequestedIcons() {
+  @Test func faithAndFlagsSearchReturnsVectorIcons() {
     #expect(
       SymbolCatalog.sections(matching: "david").contains {
-        $0.name == "Faith" && $0.symbols.contains("✡️")
+        $0.name == "Faith" && $0.symbols.contains(CustomSymbolIcon.starOfDavid.rawValue)
       })
     #expect(
       SymbolCatalog.sections(matching: "synagogue").contains {
-        $0.name == "Faith" && $0.symbols.contains("🕍")
+        $0.name == "Faith" && $0.symbols.contains(CustomSymbolIcon.synagogue.rawValue)
       })
     #expect(
       SymbolCatalog.sections(matching: "church").contains {
-        $0.name == "Faith" && $0.symbols.contains("⛪")
+        $0.name == "Faith" && $0.symbols.contains(CustomSymbolIcon.church.rawValue)
       })
     #expect(
       SymbolCatalog.sections(matching: "cross").contains {
-        $0.name == "Faith" && $0.symbols.contains("✝️")
+        $0.name == "Faith" && $0.symbols.contains(CustomSymbolIcon.cross.rawValue)
       })
     #expect(
       SymbolCatalog.sections(matching: "israel").contains {
-        $0.name == "Flags" && $0.symbols.contains("🇮🇱")
+        $0.name == "Flags" && $0.symbols.contains(CustomSymbolIcon.israelFlag.rawValue)
       })
+    for icon in CustomSymbolIcon.allCases {
+      let rendered = icon.templateNSImage(pointSize: 16)
+      #expect(rendered.isTemplate)
+      #expect(rendered.size == NSSize(width: 16, height: 16))
+    }
   }
 }

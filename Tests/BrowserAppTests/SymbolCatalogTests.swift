@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import AppKit
+import SwiftUI
 import Testing
 
 @testable import ArcusisBrowser
@@ -17,9 +18,7 @@ struct SymbolCatalogTests {
     #expect(symbols.count >= 350)
     #expect(Set(symbols).count == symbols.count)
     for symbol in symbols {
-      #expect(
-        NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil,
-        "Missing symbol: \(symbol)")
+      #expect(SymbolCatalog.isAvailable(symbol), "Missing symbol: \(symbol)")
     }
   }
 
@@ -41,5 +40,57 @@ struct SymbolCatalogTests {
   @Test func symbolAccessibilityLabelsUseReadableWords() {
     #expect(SymbolCatalog.accessibilityLabel(for: "star.fill") == "Star Fill")
     #expect(SymbolCatalog.accessibilityLabel(for: "arrow.up.right") == "Arrow Up Right")
+    #expect(
+      SymbolCatalog.accessibilityLabel(for: CustomSymbolIcon.starOfDavid.rawValue)
+        == "Star of David")
+    #expect(
+      SymbolCatalog.accessibilityLabel(for: CustomSymbolIcon.israelFlag.rawValue) == "Israeli Flag")
+  }
+
+  @Test func faithAndFlagsSearchReturnsVectorIcons() {
+    #expect(
+      SymbolCatalog.sections(matching: "david").contains {
+        $0.name == "Faith" && $0.symbols.contains(CustomSymbolIcon.starOfDavid.rawValue)
+      })
+    #expect(
+      SymbolCatalog.sections(matching: "synagogue").contains {
+        $0.name == "Faith" && $0.symbols.contains(CustomSymbolIcon.synagogue.rawValue)
+      })
+    #expect(
+      SymbolCatalog.sections(matching: "church").contains {
+        $0.name == "Faith" && $0.symbols.contains(CustomSymbolIcon.church.rawValue)
+      })
+    #expect(
+      SymbolCatalog.sections(matching: "cross").contains {
+        $0.name == "Faith" && $0.symbols.contains(CustomSymbolIcon.cross.rawValue)
+      })
+    #expect(
+      SymbolCatalog.sections(matching: "israel").contains {
+        $0.name == "Flags" && $0.symbols.contains(CustomSymbolIcon.israelFlag.rawValue)
+      })
+    for icon in CustomSymbolIcon.allCases {
+      let rendered = icon.templateNSImage(pointSize: 16)
+      #expect(rendered.isTemplate)
+      #expect(rendered.size == NSSize(width: 16, height: 16))
+      let rect = CGRect(x: 0, y: 0, width: 24, height: 24)
+      #expect(!icon.path(in: rect).isEmpty)
+      #expect(icon.fillPath(in: rect) == nil)
+      #expect(icon.strokeWidth(for: rect) > 0)
+      #expect(!icon.accessibilityLabel.isEmpty)
+      #expect(!icon.searchKeywords.isEmpty)
+    }
+  }
+
+  @MainActor @Test func customSymbolViewsRenderAllIcons() {
+    for icon in CustomSymbolIcon.allCases {
+      let host = NSHostingView(
+        rootView: SymbolImage(symbol: icon.rawValue).frame(width: 24, height: 24))
+      host.layoutSubtreeIfNeeded()
+      #expect(host.fittingSize.width >= 24)
+    }
+    let fallbackHost = NSHostingView(
+      rootView: SymbolImage(symbol: "★").frame(width: 24, height: 24))
+    fallbackHost.layoutSubtreeIfNeeded()
+    #expect(fallbackHost.fittingSize.width >= 24)
   }
 }

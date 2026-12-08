@@ -182,19 +182,23 @@ private struct LibrarySpaceCardHeader: View {
         onSelectSpace(space.id)
       } label: {
         HStack(spacing: 8) {
-          Image(systemName: space.symbol)
+          SymbolImage(symbol: space.symbol)
             .frame(width: 16)
             .accessibilityHidden(true)
           Text(space.name)
             .font(.system(size: 14, weight: .semibold))
             .lineLimit(1)
           Spacer(minLength: 0)
-          Label(profileName, systemImage: profileSymbol)
-            .font(.system(size: 10, weight: .medium))
-            .lineLimit(1)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 4)
-            .background(profileTint.opacity(0.28), in: Capsule())
+          Label {
+            Text(profileName)
+          } icon: {
+            SymbolImage(symbol: profileSymbol)
+          }
+          .font(.system(size: 10, weight: .medium))
+          .lineLimit(1)
+          .padding(.horizontal, 6)
+          .padding(.vertical, 4)
+          .background(profileTint.opacity(0.28), in: Capsule())
         }
         .contentShape(Rectangle())
       }

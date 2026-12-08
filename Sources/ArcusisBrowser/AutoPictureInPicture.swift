@@ -30,7 +30,8 @@ final class AutoPictureInPicture {
 
   /// Called with the pages on screen after every selection change.
   func visiblePagesChanged(
-    to visible: Set<UUID>, sessions: [UUID: MediaSessionState], allowed: (UUID) -> Bool
+    to visible: Set<UUID>, sessions: [UUID: MediaSessionState],
+    capturingPages: Set<UUID> = [], allowed: (UUID) -> Bool
   ) {
     let updated = Set(sessions.keys.filter { mediaSessions[$0] != sessions[$0] })
     let hidden = visiblePages.subtracting(visible)
@@ -43,13 +44,19 @@ final class AutoPictureInPicture {
     }
     for page in hidden {
       automaticPages.remove(page)
-      guard shouldOpen(page, state: sessions[page], allowed: allowed) else { continue }
+      guard
+        shouldOpen(
+          page, state: sessions[page], capturing: capturingPages.contains(page), allowed: allowed)
+      else { continue }
       automaticPages.insert(page)
       if !engine.handlesAutomatically(page) { engine.enter(page) }
     }
-    let updatedHidden = updated.subtracting(visible).subtracting(hidden)
+    let updatedHidden = updated.union(capturingPages).subtracting(visible).subtracting(hidden)
     for page in updatedHidden where !automaticPages.contains(page) {
-      guard shouldOpen(page, state: sessions[page], allowed: allowed) else { continue }
+      guard
+        shouldOpen(
+          page, state: sessions[page], capturing: capturingPages.contains(page), allowed: allowed)
+      else { continue }
       automaticPages.insert(page)
       if !engine.handlesAutomatically(page) { engine.enter(page) }
     }
@@ -85,11 +92,11 @@ final class AutoPictureInPicture {
   }
 
   private func shouldOpen(
-    _ page: UUID, state: MediaSessionState?, allowed: (UUID) -> Bool
+    _ page: UUID, state: MediaSessionState?, capturing: Bool, allowed: (UUID) -> Bool
   ) -> Bool {
-    guard let state, state.isPlaying, state.hasVideo, !state.silent,
-      !openPages.contains(page)
-    else { return false }
+    guard !openPages.contains(page) else { return false }
+    let playingVideo = state.map { $0.isPlaying && $0.hasVideo && !$0.silent } ?? false
+    guard playingVideo || capturing else { return false }
     return allowed(page)
   }
 }

@@ -51,11 +51,15 @@ enum AccountProvider: String, Codable, CaseIterable, Identifiable, Sendable {
       return (host == "google.com" || host.hasSuffix(".google.com"))
         && host != "accounts.google.com"
     case .microsoft:
-      return [
-        "www.microsoft365.com", "m365.cloud.microsoft", "www.office.com", "outlook.live.com",
-        "outlook.office.com", "account.microsoft.com", "account.live.com", "www.microsoft.com",
-        "www.msn.com",
-      ].contains(host) && !url.path().hasPrefix("/login")
+      let isMicrosoftAppHost =
+        host.hasSuffix(".cloud.microsoft")
+        || [
+          "www.microsoft365.com", "www.office.com", "portal.office.com", "outlook.live.com",
+          "outlook.office.com", "outlook.office365.com", "account.microsoft.com",
+          "myaccount.microsoft.com", "myapps.microsoft.com", "account.live.com",
+          "www.microsoft.com", "www.msn.com",
+        ].contains(host)
+      return isMicrosoftAppHost && !url.path().hasPrefix("/login")
     case .apple:
       return ["www.icloud.com", "icloud.com", "account.apple.com", "appleid.apple.com"].contains(
         host)

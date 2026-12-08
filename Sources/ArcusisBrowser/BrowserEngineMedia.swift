@@ -46,17 +46,23 @@ extension BrowserEngine {
       store.visiblePageIDs.intersection(liveTabs),
       windowVisible: window?.isVisible ?? false,
       key: window?.isKeyWindow ?? false,
-      miniaturized: window?.isMiniaturized ?? false)
+      miniaturized: window?.isMiniaturized ?? false,
+      occlusionVisible: window?.occlusionState.contains(.visible) ?? true,
+      isOnActiveSpace: window?.isOnActiveSpace ?? true,
+      multiScreen: NSScreen.screens.count > 1)
+    let capturing = Set(mediaAccess.compactMap { $0.value.isCapturing ? $0.key : nil })
     autoPictureInPicture.visiblePagesChanged(
-      to: visible, sessions: store.media.sessions,
+      to: visible, sessions: store.media.sessions, capturingPages: capturing,
       allowed: { store.automaticPictureInPictureAllowed(forTab: $0) })
   }
 
   static func visiblePagesForAutomaticPictureInPicture(
-    _ selected: Set<UUID>, windowVisible: Bool, key: Bool, miniaturized: Bool
+    _ selected: Set<UUID>, windowVisible: Bool, key: Bool, miniaturized: Bool,
+    occlusionVisible: Bool = true, isOnActiveSpace: Bool = true, multiScreen: Bool = false
   ) -> Set<UUID> {
     if miniaturized { return [] }
-    if windowVisible && !key { return [] }
+    if windowVisible && (!isOnActiveSpace || !occlusionVisible) { return [] }
+    if windowVisible && !key && !multiScreen { return [] }
     return selected
   }
 

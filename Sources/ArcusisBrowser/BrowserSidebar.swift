@@ -140,11 +140,15 @@ struct BrowserSidebar: View {
         .transition(.opacity)
       VStack(alignment: .leading, spacing: 4) {
         HStack(spacing: 7) {
-          Label(store.session.selectedSpace.name, systemImage: store.session.selectedSpace.symbol)
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(Color.primary.opacity(0.55))
-            .lineLimit(1)
-            .truncationMode(.tail)
+          Label {
+            Text(store.session.selectedSpace.name)
+          } icon: {
+            SymbolImage(symbol: store.session.selectedSpace.symbol)
+          }
+          .font(.system(size: 13, weight: .semibold))
+          .foregroundStyle(Color.primary.opacity(0.55))
+          .lineLimit(1)
+          .truncationMode(.tail)
           Spacer(minLength: 0)
         }
         .frame(height: 34)
@@ -213,7 +217,7 @@ struct BrowserSidebar: View {
     .environment(\.sidebarMotionNamespace, sidebarMotionNamespace)
     .animation(sidebarMotion, value: sidebarLayoutKey)
     .buttonStyle(.plain)
-    .padding(.horizontal, 14)
+    .padding(.horizontal, 10)
     .padding(.top, isFullScreen ? BrowserChromeLayout.fullScreenToggleRowHeight : 4)
     .padding(.bottom, 10)
     .background { SpaceSwipeNavigation(store: store, pager: pagerState) }
@@ -467,7 +471,15 @@ struct BrowserSidebar: View {
               Button {
                 store.perform(.space(space.id))
               } label: {
-                Label(space.name, systemImage: space.symbol)
+                if let custom = CustomSymbolIcon(rawValue: space.symbol) {
+                  Label {
+                    Text(space.name)
+                  } icon: {
+                    Image(nsImage: custom.templateNSImage(pointSize: 14))
+                  }
+                } else {
+                  Label(space.name, systemImage: space.symbol)
+                }
               }
             }
           } label: {
@@ -502,7 +514,7 @@ struct BrowserSidebar: View {
     } label: {
       Group {
         if space.id == store.session.selectedSpaceID {
-          Image(systemName: space.symbol)
+          SymbolImage(symbol: space.symbol)
             .font(.system(size: 14))
             .foregroundStyle(Color.primary)
         } else {

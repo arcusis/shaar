@@ -85,7 +85,7 @@ struct SidebarMediaPlayerTests {
 
     #expect(sidebarHost.fittingSize.width <= BrowserChromeLayout.sidebarWidth)
     let footer = try #require(measuredFooterFrame)
-    #expect(abs(footer.minX - 14) <= 1)
-    #expect(abs(footer.maxX - (BrowserChromeLayout.sidebarWidth - 14)) <= 1)
+    #expect(abs(footer.minX - 10) <= 1)
+    #expect(abs(footer.maxX - (BrowserChromeLayout.sidebarWidth - 10)) <= 1)
   }
 }

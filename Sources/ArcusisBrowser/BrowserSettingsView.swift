@@ -704,7 +704,11 @@ struct BrowserSettingsView: View {
         } else {
           ForEach(profile.spaces) { space in
             HStack {
-              Label(space.name, systemImage: space.symbol)
+              Label {
+                Text(space.name)
+              } icon: {
+                SymbolImage(symbol: space.symbol)
+              }
               Spacer()
               Button(SettingsL10n.string("Open")) { onOpenSpace(space.id) }
                 .accessibilityLabel(BrowserSettingsAccessibility.openSpaceLabel(name: space.name))

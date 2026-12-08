@@ -1811,6 +1811,26 @@
         }
       }
     },
+    "Faith": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "דת ואמונה"
+          }
+        }
+      }
+    },
+    "Flags": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "דגלים"
+          }
+        }
+      }
+    },
     "Symbols": {
       "localizations": {
         "he": {

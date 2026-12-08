@@ -93,7 +93,7 @@ struct SymbolPicker: View {
       symbol = value
       if !inline { dismiss() }
     } label: {
-      Image(systemName: value)
+      SymbolImage(symbol: value)
         .font(.system(size: 16, weight: selected ? .semibold : .regular))
         .foregroundStyle(selected ? Color.accentColor : Color.primary)
         .frame(width: 36, height: 36)
@@ -108,7 +108,7 @@ struct SymbolPicker: View {
         .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
     }
     .buttonStyle(.plain)
-    .help(value)
+    .help(SymbolCatalog.accessibilityLabel(for: value))
     .accessibilityLabel(SymbolCatalog.accessibilityLabel(for: value))
   }
 }
@@ -246,6 +246,27 @@ enum SymbolCatalog {
           "door.left.hand.open", "lamp.floor", "stairs",
         ]),
       Section(
+        name: "Faith",
+        symbols: [
+          CustomSymbolIcon.starOfDavid.rawValue,
+          CustomSymbolIcon.synagogue.rawValue,
+          CustomSymbolIcon.menorah.rawValue,
+          CustomSymbolIcon.torah.rawValue,
+          CustomSymbolIcon.church.rawValue,
+          CustomSymbolIcon.cross.rawValue,
+          CustomSymbolIcon.orthodoxCross.rawValue,
+          CustomSymbolIcon.mosque.rawValue,
+          CustomSymbolIcon.crescent.rawValue,
+          CustomSymbolIcon.dove.rawValue,
+        ]),
+      Section(
+        name: "Flags",
+        symbols: [
+          CustomSymbolIcon.israelFlag.rawValue,
+          "flag.2.crossed", "flag.2.crossed.fill", "flag.checkered",
+          "flag.checkered.2.crossed",
+        ]),
+      Section(
         name: "Symbols",
         symbols: [
           "circle", "circle.fill", "square", "square.fill", "triangle", "triangle.fill", "diamond",
@@ -262,7 +283,8 @@ enum SymbolCatalog {
   }()
 
   static func accessibilityLabel(for symbol: String) -> String {
-    symbol.replacingOccurrences(of: ".", with: " ").capitalized
+    if let custom = CustomSymbolIcon(rawValue: symbol) { return custom.accessibilityLabel }
+    return symbol.replacingOccurrences(of: ".", with: " ").capitalized
   }
 
   private static let keywords: [String: String] = [
@@ -293,18 +315,24 @@ enum SymbolCatalog {
   }
 
   private static func searchText(for symbol: String) -> String {
-    "\(symbol) \(keywords[symbol, default: ""])".lowercased()
+    if let custom = CustomSymbolIcon(rawValue: symbol) {
+      return "\(symbol) \(custom.accessibilityLabel) \(custom.searchKeywords)".lowercased()
+    }
+    return "\(symbol) \(keywords[symbol, default: ""])".lowercased()
   }
 
-  private static func isAvailable(_ symbol: String) -> Bool {
-    NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil
+  static func isAvailable(_ symbol: String) -> Bool {
+    if CustomSymbolIcon(rawValue: symbol) != nil { return true }
+    return NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil
   }
 }
 
 struct SymbolImage: View {
   let symbol: String
   var body: some View {
-    if NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil {
+    if let custom = CustomSymbolIcon(rawValue: symbol) {
+      CustomSymbolIconView(icon: custom)
+    } else if NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil {
       Image(systemName: symbol)
     } else {
       Text(symbol)

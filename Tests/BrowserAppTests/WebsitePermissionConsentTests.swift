@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import BrowserCore
+import ChromiumBridge
 import Foundation
 import SwiftUI
 import Testing
@@ -206,5 +207,64 @@ struct WebsitePermissionConsentTests {
     store.nativeTabChanged(
       tab.id, url: URL(string: "https://meet.google.com/moved")!, title: "Moved")
     #expect(!store.websitePermissionIsCurrent(request))
+  }
+
+  @Test func approvingMediaPermissionOnceAutoApprovesFollowUpRequestsAndPersistsSiteSetting() throws
+  {
+    final class RecordingMediaRuntime: ARCChromiumRuntime {
+      var resolved: [(String, Bool)] = []
+      var persistedSettings: [(String, String, String)] = []
+
+      override func resolveWebsiteMediaRequestID(_ requestID: String, accepted: Bool) {
+        resolved.append((requestID, accepted))
+      }
+
+      override func setSiteSetting(
+        _ type: String, value: String, origin: String, profileID: String,
+        completion: @escaping @MainActor (Error?) -> Void
+      ) {
+        persistedSettings.append((type, value, origin))
+        completion(nil)
+      }
+    }
+
+    let store = store()
+    let tab = try #require(store.session.selectedSpace.selectedTab)
+    let profileID = store.session.selectedSpace.profileID
+    let runtime = RecordingMediaRuntime()
+    let events = BrowserRuntimeEvents(runtime: runtime)
+    let engine = try BrowserEngine(events: events, store: store)
+    defer { engine.suspensionTask?.cancel() }
+    engine.memoryPressureSource?.cancel()
+    engine.memoryPressureSource = nil
+    engine.reconcile()
+    _ = events.router.bindTab(tab.id.uuidString, windowID: engine.windowID)
+
+    let makePayload: (String, [String]) -> [String: Any] = { id, kinds in
+      [
+        "schemaVersion": 1,
+        "kind": "websiteMediaRequested",
+        "id": id,
+        "windowID": engine.windowID,
+        "profileID": profileID.uuidString,
+        "tabID": tab.id.uuidString,
+        "pageURL": tab.url.absoluteString,
+        "origin": "https://meet.google.com",
+        "permissions": kinds,
+      ]
+    }
+
+    runtime.onWebsiteMediaRequest?(makePayload("meet-1", ["microphone", "camera"]))
+    #expect(store.sheet?.id == "permission-meet-1")
+    store.resolveWebsitePermission("meet-1", accepted: true)
+
+    #expect(runtime.resolved.contains { $0.0 == "meet-1" && $0.1 == true })
+    #expect(runtime.persistedSettings.contains { $0.0 == "microphone" && $0.1 == "allow" })
+    #expect(runtime.persistedSettings.contains { $0.0 == "camera" && $0.1 == "allow" })
+
+    // Second request from the same Meet origin must auto-approve without showing another sheet.
+    runtime.onWebsiteMediaRequest?(makePayload("meet-2", ["microphone"]))
+    #expect(store.sheet == nil)
+    #expect(runtime.resolved.contains { $0.0 == "meet-2" && $0.1 == true })
   }
 }

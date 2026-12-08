@@ -12,9 +12,9 @@ enum SessionAccountPage {
     switch provider {
     case .microsoft:
       selectors = (
-        "#mectrl_currentAccount_secondary, #O365_MainLink_Me, [data-bind*=userPrincipalName]",
+        "#mectrl_currentAccount_secondary, #O365_MainLink_Me, [data-bind*=userPrincipalName], [aria-label*=\"@\"]",
         "#mectrl_currentAccount_primary, #mectrl_currentAccount_name, #O365_MainLink_Me",
-        "#mectrl_currentAccount_picture, #O365_MainLink_MePhoto, .mectrl_profilepic img"
+        "#mectrl_currentAccount_picture, #O365_MainLink_MePhoto, .mectrl_profilepic img, button[aria-label*=\"Account\" i] img, [data-testid*=\"avatar\" i] img, [class*=\"avatar\" i] img"
       )
     case .apple:
       selectors = (
@@ -48,9 +48,31 @@ enum SessionAccountPage {
           openMenu(document.querySelector('.profile-photo')?.closest('button'));
         }
         if (\(provider == .microsoft ? "true" : "false") && !text(\(encoded[0])).includes('@')) {
-          openMenu(document.querySelector('#mectrl_main_trigger, #O365_MainLink_Me'));
+          openMenu(document.querySelector('#mectrl_main_trigger, #O365_MainLink_Me, button[aria-label*="Account manager" i], button[aria-label*="Account" i]'));
         }
-        const email = text(\(encoded[0])).match(/[^\\s<>(),:;]+@[^\\s<>(),:;]+\\.[^\\s<>(),:;]+/u)?.[0] || '';
+        const emailRegex = /[^\\s<>(),:;]+@[^\\s<>(),:;]+\\.[^\\s<>(),:;]+/u;
+        let email = text(\(encoded[0])).match(emailRegex)?.[0] || '';
+        let name = text(\(encoded[1]));
+        if (\(provider == .microsoft ? "true" : "false") && !email) {
+          for (const storage of [window.localStorage, window.sessionStorage]) {
+            try {
+              for (let i = 0; i < storage.length; i++) {
+                const raw = storage.getItem(storage.key(i));
+                if (!raw || !raw.includes('@') || !raw.startsWith('{')) continue;
+                const parsed = JSON.parse(raw);
+                if (parsed && typeof parsed.username === 'string' && typeof parsed.homeAccountId === 'string') {
+                  const match = parsed.username.match(emailRegex)?.[0];
+                  if (match) {
+                    email = match;
+                    if (!name && typeof parsed.name === 'string') name = parsed.name.trim();
+                    break;
+                  }
+                }
+              }
+            } catch {}
+            if (email) break;
+          }
+        }
         const element = document.querySelector(\(encoded[2]) || 'img[data-no-account-photo]');
         const background = element ? getComputedStyle(element).backgroundImage : '';
         const photo = element?.currentSrc || element?.src || background.match(/^url\\(["']?(.*?)["']?\\)$/)?.[1] || '';
@@ -63,7 +85,7 @@ enum SessionAccountPage {
             photoData = canvas.toDataURL('image/png');
           } catch {}
         }
-        return JSON.stringify({url:location.href, email, name:text(\(encoded[1])), photo, photoData});
+        return JSON.stringify({url:location.href, email, name, photo, photoData});
       })()
       """
   }

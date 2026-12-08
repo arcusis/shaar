@@ -1385,6 +1385,9 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
           return
         }
         context.engine.reconcile()
+        if self.presentation == .visible {
+          context.window.makeKeyAndOrderFront(nil)
+        }
       }
       return context.nativeID
     } catch {

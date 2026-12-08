@@ -188,8 +188,9 @@ final class ProfileAccountSignIn {
       popups[id] = popup
       popup.engine.onClosed = { [weak self] _ in self?.popups[id] = nil }
       DispatchQueue.main.async { [weak self, weak popup] in
-        guard self?.popups[id] === popup else { return }
-        popup?.engine.reconcile()
+        guard let self, let popup, self.popups[id] === popup else { return }
+        popup.engine.reconcile()
+        if self.visible { popup.window.makeKeyAndOrderFront(nil) }
       }
       return id
     } catch { return nil }

@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import AppKit
+import SwiftUI
 import Testing
 
 @testable import ArcusisBrowser
@@ -71,6 +72,25 @@ struct SymbolCatalogTests {
       let rendered = icon.templateNSImage(pointSize: 16)
       #expect(rendered.isTemplate)
       #expect(rendered.size == NSSize(width: 16, height: 16))
+      let rect = CGRect(x: 0, y: 0, width: 24, height: 24)
+      #expect(!icon.path(in: rect).isEmpty)
+      #expect(icon.fillPath(in: rect) == nil)
+      #expect(icon.strokeWidth(for: rect) > 0)
+      #expect(!icon.accessibilityLabel.isEmpty)
+      #expect(!icon.searchKeywords.isEmpty)
     }
+  }
+
+  @MainActor @Test func customSymbolViewsRenderAllIcons() {
+    for icon in CustomSymbolIcon.allCases {
+      let host = NSHostingView(
+        rootView: SymbolImage(symbol: icon.rawValue).frame(width: 24, height: 24))
+      host.layoutSubtreeIfNeeded()
+      #expect(host.fittingSize.width >= 24)
+    }
+    let fallbackHost = NSHostingView(
+      rootView: SymbolImage(symbol: "★").frame(width: 24, height: 24))
+    fallbackHost.layoutSubtreeIfNeeded()
+    #expect(fallbackHost.fittingSize.width >= 24)
   }
 }

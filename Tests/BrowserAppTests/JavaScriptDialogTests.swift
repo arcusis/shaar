@@ -153,4 +153,21 @@ struct JavaScriptDialogTests {
     #expect(store.sheet == nil)
     #expect(replies == 0)
   }
+
+  @Test func formatsOriginsAndRendersAllDialogKinds() throws {
+    #expect(
+      JavaScriptDialogSheet.formattedOrigin("https://calendar.google.com") == "calendar.google.com")
+    #expect(JavaScriptDialogSheet.formattedOrigin("https://example.com:8443") == "example.com:8443")
+    #expect(
+      JavaScriptDialogSheet.formattedOrigin("http://localhost:3000") == "http://localhost:3000")
+    #expect(JavaScriptDialogSheet.formattedOrigin("not-a-url") == "not-a-url")
+
+    let store = openedStore()
+    for kind in [JavaScriptDialogKind.alert, .confirm, .prompt, .beforeUnload] {
+      let req = try request(store, kind: kind)
+      let host = NSHostingView(rootView: JavaScriptDialogSheet(request: req, store: store))
+      host.layoutSubtreeIfNeeded()
+      #expect(host.fittingSize.width > 0)
+    }
+  }
 }

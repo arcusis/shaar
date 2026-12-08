@@ -21,6 +21,7 @@ final class BrowserPreferencesStore {
   private var autoPictureInPictureOffSites: [UUID: [String]] = [:]
   private var profileHttpsOnlyMode: [UUID: Bool] = [:]
   private var developerSimulations: [UUID: [String: DeveloperSimulation]] = [:]
+  private var miniLinkRoutes: [String: UUID] = [:]
   private var preservesExistingFile = false
 
   private(set) var sidebarInitiallyVisible = true
@@ -33,6 +34,17 @@ final class BrowserPreferencesStore {
 
   func searchEngine(for profileID: UUID) -> BrowserSearchEngine {
     profileSearchEngines[profileID] ?? .google
+  }
+
+  func rememberedMiniLinkRoutes() -> [String: UUID] {
+    miniLinkRoutes
+  }
+
+  func setMiniLinkSpaceID(_ spaceID: UUID, forHost host: String) {
+    let normalized = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    guard !normalized.isEmpty else { return }
+    miniLinkRoutes[normalized] = spaceID
+    save()
   }
 
   func setSearchEngine(_ value: BrowserSearchEngine, for profileID: UUID) {
@@ -250,6 +262,7 @@ final class BrowserPreferencesStore {
       autoPictureInPictureOffSites = document.autoPictureInPictureOffSites
       profileHttpsOnlyMode = document.profileHttpsOnlyMode
       developerSimulations = document.developerSimulations
+      miniLinkRoutes = document.miniLinkRoutes
     } catch {
       preserveWithNotice(
         SettingsL10n.string("Saved preferences are invalid or unreadable; original file preserved.")
@@ -282,7 +295,8 @@ final class BrowserPreferencesStore {
         connectedAccounts: connectedAccounts,
         autoPictureInPictureOffSites: autoPictureInPictureOffSites,
         profileHttpsOnlyMode: profileHttpsOnlyMode,
-        developerSimulations: developerSimulations)
+        developerSimulations: developerSimulations,
+        miniLinkRoutes: miniLinkRoutes)
       let encoder = JSONEncoder()
       encoder.outputFormatting = [.sortedKeys]
       let data = try encoder.encode(document)
@@ -331,6 +345,7 @@ private struct PreferencesDocument: Codable {
   let autoPictureInPictureOffSites: [UUID: [String]]
   let profileHttpsOnlyMode: [UUID: Bool]
   let developerSimulations: [UUID: [String: DeveloperSimulation]]
+  let miniLinkRoutes: [String: UUID]
 
   private enum CodingKeys: String, CodingKey {
     case version
@@ -344,6 +359,7 @@ private struct PreferencesDocument: Codable {
     case autoPictureInPictureOffSites
     case profileHttpsOnlyMode
     case developerSimulations
+    case miniLinkRoutes
   }
 
   init(
@@ -356,7 +372,8 @@ private struct PreferencesDocument: Codable {
     connectedAccounts: [UUID: [ConnectedAccount]] = [:],
     autoPictureInPictureOffSites: [UUID: [String]] = [:],
     profileHttpsOnlyMode: [UUID: Bool] = [:],
-    developerSimulations: [UUID: [String: DeveloperSimulation]] = [:]
+    developerSimulations: [UUID: [String: DeveloperSimulation]] = [:],
+    miniLinkRoutes: [String: UUID] = [:]
   ) {
     self.version = version
     self.sidebarInitiallyVisible = sidebarInitiallyVisible
@@ -369,6 +386,7 @@ private struct PreferencesDocument: Codable {
     self.autoPictureInPictureOffSites = autoPictureInPictureOffSites
     self.profileHttpsOnlyMode = profileHttpsOnlyMode
     self.developerSimulations = developerSimulations
+    self.miniLinkRoutes = miniLinkRoutes
   }
 
   init(from decoder: Decoder) throws {
@@ -386,6 +404,8 @@ private struct PreferencesDocument: Codable {
     developerSimulations =
       try values.decodeIfPresent(
         [UUID: [String: DeveloperSimulation]].self, forKey: .developerSimulations) ?? [:]
+    miniLinkRoutes =
+      try values.decodeIfPresent([String: UUID].self, forKey: .miniLinkRoutes) ?? [:]
     autoPictureInPictureOffSites =
       try values.decodeIfPresent([UUID: [String]].self, forKey: .autoPictureInPictureOffSites)
       ?? [:]

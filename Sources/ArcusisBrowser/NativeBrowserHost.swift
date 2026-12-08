@@ -1241,12 +1241,21 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
         return
       }
     }
+    let accountsByProfile = Dictionary(
+      uniqueKeysWithValues: context.store.session.profiles.map {
+        ($0.id, preferences.accounts(for: $0.id))
+      })
+    let destination = MiniLinkRouter.resolveDestination(
+      for: url, session: context.store.session,
+      accountsByProfile: accountsByProfile,
+      rememberedHosts: preferences.rememberedMiniLinkRoutes())
     switch route {
     case .main(let url):
+      if let destination { context.store.perform(.space(destination)) }
       context.store.perform(.open(url))
       if presentation == .visible { context.window.makeKeyAndOrderFront(nil) }
     case .mini(let url):
-      openMiniWindow(url: url, context: context)
+      openMiniWindow(url: url, context: context, destination: destination)
     }
   }
 
@@ -1255,6 +1264,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     url: URL?, context: NativeBrowserContext? = nil, destination: UUID? = nil
   ) -> Bool {
     guard let target = context ?? miniWindowTarget else { return false }
+    let initialHost = url.flatMap { MiniLinkRouter.routingHost(for: $0) }
     do {
       let mini = try MiniBrowserController(
         events: events, target: target.store, targetWindow: target.window, url: url,
@@ -1262,9 +1272,12 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       let id = mini.engine.windowID
       miniWindows[id] = mini
       mini.onClosed = { [weak self] in self?.miniWindows[id] = nil }
-      mini.onProfileChange = { [weak self, weak target] destination, url in
+      mini.onProfileChange = { [weak self, weak target] destination, currentURL in
         guard let self, let target else { return false }
-        return self.openMiniWindow(url: url, context: target, destination: destination)
+        if let host = currentURL.flatMap({ MiniLinkRouter.routingHost(for: $0) }) ?? initialHost {
+          self.preferences.setMiniLinkSpaceID(destination, forHost: host)
+        }
+        return self.openMiniWindow(url: currentURL, context: target, destination: destination)
       }
       return true
     } catch {

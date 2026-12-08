@@ -113,12 +113,17 @@ def clone_at(repository: str, commit: str, destination: Path,
     if destination.exists():
         raise RuntimeError(f"Refusing to reuse existing checkout: {destination}")
     destination.parent.mkdir(parents=True, exist_ok=True)
-    command = ["git", "clone", "--no-checkout"]
     if reference:
-        command.extend(["--reference-if-able", str(reference)])
-    command.extend([repository, str(destination)])
-    run(command, cwd=destination.parent)
-    run(["git", "checkout", "--detach", commit], cwd=destination)
+        command = ["git", "clone", "--no-checkout", "--reference-if-able", str(reference),
+                   repository, str(destination)]
+        run(command, cwd=destination.parent)
+        run(["git", "checkout", "--detach", commit], cwd=destination)
+    else:
+        destination.mkdir(parents=True, exist_ok=True)
+        run(["git", "init"], cwd=destination)
+        run(["git", "remote", "add", "origin", repository], cwd=destination)
+        run(["git", "fetch", "--depth", "1", "origin", commit], cwd=destination)
+        run(["git", "checkout", "--detach", "FETCH_HEAD"], cwd=destination)
     actual = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=destination, text=True).strip()
     if actual != commit:
         raise RuntimeError(f"Checkout mismatch at {destination}: {actual} != {commit}")

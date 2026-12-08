@@ -230,6 +230,27 @@ struct ProfileAccountSignInTests {
     dispatcher.redispatching = true
     #expect(ARCShaarShouldDropRedispatchedKeyEvent(hostWindow, redispatchedKey))
     #expect(dispatcher.preSendCount == 1)
+
+    #expect(ARCShaarShouldSuppressHiddenBrowserOrder(.above))
+    #expect(ARCShaarShouldSuppressHiddenBrowserOrder(.below))
+    #expect(!ARCShaarShouldSuppressHiddenBrowserOrder(.out))
+  }
+
+  @Test func extensionPopupContainerResistsAutoResizeAndUnhidesPage() {
+    let container = ExtensionPopupContainerView(frame: NSRect(x: 0, y: 0, width: 380, height: 640))
+    let page = NSView(frame: NSRect(x: 0, y: 0, width: 120, height: 120))
+    page.isHidden = true
+
+    container.attach(page)
+    #expect(!page.isHidden)
+    #expect(page.frame == container.bounds)
+
+    // Simulate Chromium's EmbeddedExtensionView::ResizeDueToAutoResize shrinking the NSView.
+    page.setFrameSize(NSSize(width: 200, height: 300))
+    #expect(page.frame == container.bounds)
+
+    container.attach(nil)
+    #expect(page.superview == nil)
   }
 }
 

@@ -28,6 +28,7 @@
 #include "chrome/browser/extensions/extension_util.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/shaar/engine/shaar_event_bridge.h"
+#include "chrome/browser/shaar/extensions/shaar_extensions.h"
 #include "chrome/browser/shaar/lifecycle/shaar_lifecycle.h"
 #include "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.h"
 #include "chrome/browser/ui/browser.h"
@@ -749,11 +750,21 @@ void ShaarShowInstallPrompt(
   auto identity = contents ? windows_tabs::Registry().FindSelectedRegularTab(
                                  engine, contents)
                            : std::nullopt;
+  if (!identity && contents && type && *type != "install") {
+    if (content::WebContents* owner =
+            shaar::extensions_host::OwnerTabContentsForPopup(engine, contents)) {
+      identity = windows_tabs::Registry().FindSelectedRegularTab(engine, owner);
+    }
+  }
   const GURL page = contents ? contents->GetLastCommittedURL() : GURL();
+  const bool allowed_page =
+      PageCanHostInstall(page) ||
+      (extension && type && *type != "install" &&
+       shaar::extensions_host::ValidPopupOrigin(extension->id(), page));
   const bool named = extension && ExtensionIdIsAcceptable(extension->id()) &&
                      type && TextFits(extension->name(), 1024) &&
                      TextFits(extension->version().GetString(), 128);
-  if (!named || !identity || !PageCanHostInstall(page) ||
+  if (!named || !identity || !allowed_page ||
       !lifecycle::EngineIsReady(engine) ||
       Pending().size() >= kMaxPendingInstalls) {
     Decline(std::move(done_callback));

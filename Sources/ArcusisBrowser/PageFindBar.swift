@@ -78,7 +78,7 @@ struct PageFindBar: View {
       if let privatePage = store.privatePage {
         privatePage.focusPage(state.tabID)
       } else {
-        store.engine?.runtime.focusTabID(state.tabID.uuidString)
+        store.engine?.focusPage(state.tabID)
       }
     }
   }

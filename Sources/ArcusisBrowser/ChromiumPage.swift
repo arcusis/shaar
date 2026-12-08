@@ -57,6 +57,8 @@ final class ChromiumPageContainerView: NSView {
   private var shownTabID: UUID?
   private var selectionOrder: UInt64 = 0
 
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
     // SwiftUI's NSHostingView probes performKeyEquivalent for plain typing keys whenever
     // any control in the window registers .keyboardShortcut(...). RenderWidgetHostViewCocoa

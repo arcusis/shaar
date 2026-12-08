@@ -256,6 +256,33 @@ NSArray<NSDictionary<NSString *, id> *> *ARCVisibleShaarExtensionRows(NSString *
   if (!accepted) completion(nil, syncCode == SHAAR_OK ? SHAAR_CHROMIUM_ERROR : syncCode);
 }
 
+- (void)submitExtensionsOperation:(uint32_t)operation
+                        profileID:(NSString *)profileID
+                    argumentsJSON:(NSData *)argumentsJSON
+                       completion:(void (^)(NSData * _Nullable, NSInteger))completion {
+  NSString *validated = ARCValidatedProfileID(profileID);
+  if (!validated || ![argumentsJSON isKindOfClass:NSData.class] ||
+      (operation != SHAAR_OP_EXTENSION_LIST && operation != SHAAR_OP_EXTENSION_MANAGE)) {
+    completion(nil, SHAAR_INVALID_ARGUMENT);
+    return;
+  }
+  id parsed = [NSJSONSerialization JSONObjectWithData:argumentsJSON options:0 error:nil];
+  if (![parsed isKindOfClass:NSDictionary.class]) {
+    completion(nil, SHAAR_INVALID_ARGUMENT);
+    return;
+  }
+  BOOL accepted = [self shaarSubmitExtensionOperation:(shaar_operation)operation
+      profileID:validated tabID:nil allowsProfileOnly:YES payload:parsed
+      completion:^(NSString *json, shaar_error_code code) {
+        if (code == SHAAR_OK && operation == SHAAR_OP_EXTENSION_MANAGE) {
+          [ShaarExtensionState(self).lists removeObjectForKey:validated];
+        }
+        NSData *data = (code == SHAAR_OK && json) ? [json dataUsingEncoding:NSUTF8StringEncoding] : nil;
+        completion(data, (NSInteger)code);
+      }];
+  if (!accepted) completion(nil, SHAAR_CHROMIUM_ERROR);
+}
+
 - (void)shaarForgetExtensionListForProfileID:(NSString *)profileID {
   NSString *validated = ARCValidatedProfileID(profileID);
   if (validated) [ShaarExtensionState(self).lists removeObjectForKey:validated];
@@ -293,17 +320,6 @@ NSArray<NSDictionary<NSString *, id> *> *ARCVisibleShaarExtensionRows(NSString *
   state.popupIDs[windowID] = popupID;
   state.popupInfo[popupID] = @{@"windowID": windowID, @"tabID": tabID,
                               @"profileID": profileID, @"extensionID": extensionID};
-  view.postsFrameChangedNotifications = YES;
-  __weak ARCShaarRuntime *weakSelf = self;
-  __weak NSView *weakView = view;
-  state.popupObservers[popupID] = [NSNotificationCenter.defaultCenter
-      addObserverForName:NSViewFrameDidChangeNotification object:view
-      queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *notification) {
-        ARCShaarRuntime *owner = weakSelf;
-        NSView *observedView = weakView;
-        if (owner && observedView && ShaarExtensionState(owner).popupInfo[popupID])
-          [owner shaarReportPopupSizeForID:popupID view:observedView];
-      }];
   if (self.onExtensionPopup) self.onExtensionPopup(@{
     @"id": popupID, @"windowID": windowID, @"tabID": tabID,
     @"profileID": profileID, @"extensionID": extensionID});

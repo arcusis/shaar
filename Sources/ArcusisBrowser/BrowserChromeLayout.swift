@@ -16,6 +16,20 @@ enum BrowserChromeLayout {
   }
   static let pageCardInset: CGFloat = 8
   static let pageCardRadius: CGFloat = 10
+  static let extensionDrawerMinWidth: CGFloat = 340
+  static let extensionDrawerMaxWidth: CGFloat = 420
+  static let extensionDrawerMinPageWidth: CGFloat = 320
+
+  static func extensionDrawerWidth(
+    windowWidth: CGFloat, leadingWidth: CGFloat, preferredWidth: CGFloat = 380
+  ) -> CGFloat {
+    let available = max(0, windowWidth - leadingWidth)
+    guard available > extensionDrawerMinPageWidth else { return 0 }
+    let maxDrawer = max(0, available - extensionDrawerMinPageWidth)
+    let clampedPreferred = min(
+      extensionDrawerMaxWidth, max(extensionDrawerMinWidth, preferredWidth))
+    return min(clampedPreferred, maxDrawer)
+  }
   /// Titlebar space after the traffic lights kept clickable for the sidebar toggle.
   static let titlebarAccessoryWidth: CGFloat = 36
   static let titlebarToggleLeading: CGFloat = 84

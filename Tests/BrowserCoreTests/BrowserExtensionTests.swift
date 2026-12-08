@@ -66,3 +66,25 @@ import Testing
       id: String(repeating: "a", count: 32), name: "Example",
       version: String(repeating: "1", count: 129)) == nil)
 }
+
+@Test func permissionRequestsAcceptOwnExtensionOriginButInstallRequiresWebURL() throws {
+  let id = "abcdefghijklmnopabcdefghijklmnop"
+  let ext = try #require(BrowserExtension(id: id, name: "Bitwarden", version: "2026.1.0"))
+  let ownPopup = try #require(URL(string: "chrome-extension://\(id)/popup/index.html"))
+  let otherPopup = try #require(
+    URL(string: "chrome-extension://bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/popup/index.html"))
+
+  #expect(
+    ExtensionInstallRequest(
+      id: "req-1", profileID: UUID(), tabID: UUID(), sourceURL: ownPopup,
+      browserExtension: ext, kind: .permissions, permissions: ["Read your browsing history"])
+      != nil)
+  #expect(
+    ExtensionInstallRequest(
+      id: "req-2", profileID: UUID(), tabID: UUID(), sourceURL: ownPopup,
+      browserExtension: ext, kind: .install, permissions: []) == nil)
+  #expect(
+    ExtensionInstallRequest(
+      id: "req-3", profileID: UUID(), tabID: UUID(), sourceURL: otherPopup,
+      browserExtension: ext, kind: .permissions, permissions: []) == nil)
+}

@@ -16,8 +16,11 @@
 
 #include "base/files/file_path.h"
 #include "base/files/file_util.h"
+#include "base/functional/bind.h"
 #include "base/json/json_reader.h"
+#include "base/location.h"
 #include "base/no_destructor.h"
+#include "base/task/single_thread_task_runner.h"
 #include "base/uuid.h"
 #include "chrome/browser/extensions/component_loader.h"
 #include "chrome/browser/extensions/extension_view.h"
@@ -70,16 +73,26 @@ class EmbeddedExtensionView final : public extensions::ExtensionView {
     return host_->host_contents()->GetNativeView();
   }
   void ResizeDueToAutoResize(content::WebContents*,
-                             const gfx::Size& size) override {
-    NSView* view = GetNativeView().GetNativeNSView();
-    [view setFrameSize:NSMakeSize(size.width(), size.height())];
+                             const gfx::Size&) override {
+    // Shaar hosts extension popups inside a docked side drawer that owns the
+    // NSView frame; mutating the NSView size here shrinks WebContentsViewCocoa
+    // away from its container and breaks hit-testing.
   }
-  void RenderFrameCreated(content::RenderFrameHost*) override {}
+  void RenderFrameCreated(content::RenderFrameHost*) override {
+    if (content::WebContents* contents = host_->host_contents()) {
+      contents->UpdateWebContentsVisibility(content::Visibility::VISIBLE);
+    }
+  }
   bool HandleKeyboardEvent(content::WebContents*,
                            const input::NativeWebKeyboardEvent&) override {
     return false;
   }
-  void OnLoaded() override {}
+  void OnLoaded() override {
+    if (content::WebContents* contents = host_->host_contents()) {
+      contents->UpdateWebContentsVisibility(content::Visibility::VISIBLE);
+      contents->Focus();
+    }
+  }
 
  private:
   extensions::ExtensionViewHost* host_;
@@ -157,6 +170,22 @@ std::optional<std::string> OpenPopup(shaar_engine* engine,
                           std::move(view), std::move(host)});
   if (!inserted)
     return std::nullopt;
+  // ExtensionHost::Close() (triggered when an extension popup calls
+  // window.close(), e.g. Bitwarden after autofill/popout) invokes its
+  // close_handler_ with a CHECK; always bind a deferred close handler so it
+  // never traps with SIGTRAP.
+  entry->second.host->SetCloseHandler(base::BindOnce(
+      [](shaar_engine* target_engine, shaar_profile* target_profile,
+         std::string target_popup_id, extensions::ExtensionHost*) {
+        base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+            FROM_HERE,
+            base::BindOnce(
+                [](shaar_engine* eng, shaar_profile* prof, std::string id) {
+                  ClosePopup(eng, prof, id);
+                },
+                target_engine, target_profile, std::move(target_popup_id)));
+      },
+      engine, profile_handle, popup_id));
   entry->second.host->CreateRendererSoon();
   return popup_id;
 }
@@ -184,6 +213,21 @@ content::WebContents* ProbePopupContents(shaar_engine* engine,
   if (!view || !view.window || view.window.isVisible)
     return nullptr;
   return contents;
+}
+
+content::WebContents* OwnerTabContentsForPopup(
+    shaar_engine* engine,
+    content::WebContents* popup_contents) {
+  if (!engine || !popup_contents)
+    return nullptr;
+  for (const auto& [id, host] : Popups()) {
+    if (host.engine != engine || !host.host ||
+        host.host->host_contents() != popup_contents)
+      continue;
+    return shaar::windows_tabs::Registry().FindWebContents(
+        engine, host.window, host.owner_tab);
+  }
+  return nullptr;
 }
 
 bool ClosePopup(shaar_engine* engine,

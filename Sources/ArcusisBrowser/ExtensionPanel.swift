@@ -76,36 +76,72 @@ struct ExtensionToolbar: View {
       .accessibilityLabel(PanelsL10n.format("Extensions for %@", .string(store.profileName)))
     }
     .popover(
-      item: engine.presentsNativePanels ? $engine.extensionPanel : .constant(nil),
-      arrowEdge: .top
-    ) { route in
-      switch route {
-      case .list:
-        ExtensionManagerPanel(engine: engine, store: store)
-      case .popup(let context):
-        VStack(spacing: 0) {
-          HStack {
-            Text(context.name)
-              .font(.headline)
-              .lineLimit(1)
-              .accessibilityAddTraits(Self.popupTitleTraits)
-            Spacer()
-            Button {
-              engine.extensionPanel = nil
-            } label: {
-              Image(systemName: "xmark")
-            }
-            .buttonStyle(.plain).help(PanelsL10n.string("Close extension"))
-            .accessibilityLabel(context.closeAccessibilityLabel())
+      isPresented: Binding(
+        get: {
+          guard engine.presentsNativePanels, case .list = engine.extensionPanel else {
+            return false
           }
-          .padding(12)
-          Divider()
-          ExtensionPopupPage(engine: engine, popupID: context.id)
-            .frame(width: engine.extensionPopupSize.width, height: engine.extensionPopupSize.height)
+          return true
+        },
+        set: { shown in
+          if !shown, case .list = engine.extensionPanel {
+            engine.extensionPanel = nil
+          }
         }
-      }
+      ),
+      arrowEdge: .top
+    ) {
+      ExtensionManagerPanel(engine: engine, store: store)
     }
     .task(id: store.session.selectedSpace.profileID) { extensionModel.refresh() }
+  }
+}
+
+/// Docked side panel that hosts an extension's view beside the active page so switching apps
+/// (for example to Apple Passwords) never dismisses the extension and Chromium receives native
+/// clicks and keyboard input inside the main browser window.
+struct ExtensionSideDrawer: View {
+  let engine: BrowserEngine
+  let context: ExtensionPopupContext
+
+  var body: some View {
+    VStack(spacing: 0) {
+      HStack(spacing: 8) {
+        Text(context.name)
+          .font(.headline)
+          .lineLimit(1)
+          .accessibilityAddTraits(ExtensionToolbar.popupTitleTraits)
+        Spacer()
+        Button {
+          engine.extensionPanel = nil
+        } label: {
+          Image(systemName: "xmark")
+            .font(.system(size: 12, weight: .medium))
+            .frame(width: 24, height: 24)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(PanelsL10n.string("Close extension"))
+        .accessibilityLabel(context.closeAccessibilityLabel())
+      }
+      .padding(.horizontal, 12)
+      .frame(height: 44)
+      Divider()
+      ExtensionPopupPage(engine: engine, popupID: context.id)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+    .background(Color(nsColor: .windowBackgroundColor))
+    .clipShape(RoundedRectangle(cornerRadius: BrowserChromeLayout.pageCardRadius))
+    .background {
+      RoundedRectangle(cornerRadius: BrowserChromeLayout.pageCardRadius)
+        .fill(Color(nsColor: .windowBackgroundColor))
+        .shadow(color: .black.opacity(0.08), radius: 8, y: 3)
+    }
+    .overlay(
+      RoundedRectangle(cornerRadius: BrowserChromeLayout.pageCardRadius)
+        .strokeBorder(.black.opacity(0.07))
+        .allowsHitTesting(false)
+    )
   }
 }
 
@@ -273,20 +309,142 @@ struct ExtensionPopupPage: NSViewRepresentable {
   let engine: BrowserEngine
   let popupID: String
 
-  func makeNSView(context: Context) -> NSView { NSView() }
+  func makeNSView(context: Context) -> ExtensionPopupContainerView {
+    ExtensionPopupContainerView()
+  }
 
-  func updateNSView(_ container: NSView, context: Context) {
-    guard let page = engine.runtime.view(forExtensionPopupID: popupID) else { return }
-    if page.superview !== container {
-      for child in container.subviews { child.removeFromSuperview() }
-      page.removeFromSuperview()
-      page.frame = container.bounds
-      page.autoresizingMask = [.width, .height]
-      container.addSubview(page)
+  func updateNSView(_ container: ExtensionPopupContainerView, context: Context) {
+    container.attach(engine.runtime.view(forExtensionPopupID: popupID))
+  }
+
+  static func dismantleNSView(_ view: ExtensionPopupContainerView, coordinator: ()) {
+    view.attach(nil)
+  }
+}
+
+final class ExtensionPopupContainerView: NSView {
+  private weak var pageView: NSView?
+  private var frameObserver: NSObjectProtocol?
+  private var isSyncingFrame = false
+
+  override init(frame frameRect: NSRect) {
+    super.init(frame: frameRect)
+    wantsLayer = true
+    applyOpaqueBackground()
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
+
+  isolated deinit {
+    if let frameObserver {
+      NotificationCenter.default.removeObserver(frameObserver)
     }
   }
 
-  static func dismantleNSView(_ view: NSView, coordinator: ()) {
-    for child in view.subviews { child.removeFromSuperview() }
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+  override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    // Match ChromiumPageContainerView: SwiftUI's NSHostingView probes performKeyEquivalent
+    // for plain typing keys whenever any control registers .keyboardShortcut(...). Only
+    // forward modifier shortcuts (Cmd/Ctrl/Opt) or Escape to prevent double-typing.
+    let modifiers = event.modifierFlags.intersection([.command, .control, .option])
+    if event.type == .keyDown, modifiers.isEmpty, event.keyCode != 53 {
+      return false
+    }
+    return super.performKeyEquivalent(with: event)
+  }
+
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    applyOpaqueBackground()
+  }
+
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    syncPageFrame()
+    focusPageIfNeeded()
+  }
+
+  func attach(_ page: NSView?) {
+    applyOpaqueBackground()
+    guard let page else {
+      clearFrameObserver()
+      for child in subviews { child.removeFromSuperview() }
+      pageView = nil
+      return
+    }
+    let isNewPage = page.superview !== self || pageView !== page
+    if page.superview !== self {
+      clearFrameObserver()
+      for child in subviews { child.removeFromSuperview() }
+      page.removeFromSuperview()
+      page.translatesAutoresizingMaskIntoConstraints = true
+      page.autoresizingMask = [.width, .height]
+      addSubview(page)
+    }
+    pageView = page
+    page.isHidden = false
+    installFrameObserver(for: page)
+    syncPageFrame()
+    if isNewPage {
+      focusPageIfNeeded()
+    }
+  }
+
+  override func layout() {
+    super.layout()
+    syncPageFrame()
+  }
+
+  private func installFrameObserver(for page: NSView) {
+    clearFrameObserver()
+    page.postsFrameChangedNotifications = true
+    frameObserver = NotificationCenter.default.addObserver(
+      forName: NSView.frameDidChangeNotification, object: page, queue: nil
+    ) { [weak self] _ in
+      MainActor.assumeIsolated {
+        self?.syncPageFrame()
+      }
+    }
+  }
+
+  private func clearFrameObserver() {
+    if let frameObserver {
+      NotificationCenter.default.removeObserver(frameObserver)
+      self.frameObserver = nil
+    }
+  }
+
+  private func syncPageFrame() {
+    guard !isSyncingFrame, let pageView, pageView.superview === self else { return }
+    guard bounds.width > 0, bounds.height > 0, pageView.frame != bounds else { return }
+    isSyncingFrame = true
+    pageView.frame = bounds
+    isSyncingFrame = false
+  }
+
+  private func focusPageIfNeeded() {
+    guard let window, let pageView, pageView.superview === self else { return }
+    if let firstResponder = window.firstResponder as? NSView,
+      firstResponder === pageView || firstResponder.isDescendant(of: pageView)
+    {
+      return
+    }
+    let target = preferredResponder(in: pageView) ?? pageView
+    window.makeFirstResponder(target)
+  }
+
+  private func preferredResponder(in root: NSView) -> NSView? {
+    for subview in root.subviews {
+      if let nested = preferredResponder(in: subview) { return nested }
+    }
+    return root.acceptsFirstResponder ? root : nil
+  }
+
+  private func applyOpaqueBackground() {
+    effectiveAppearance.performAsCurrentDrawingAppearance {
+      layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+    }
   }
 }

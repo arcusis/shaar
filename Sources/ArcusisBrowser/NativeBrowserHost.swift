@@ -11,7 +11,7 @@ import SwiftUI
 final class NativeBrowserMenu: NSMenu {
   @preconcurrency override func performKeyEquivalent(with event: NSEvent) -> Bool {
     let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
-    if event.type == .keyDown, event.charactersIgnoringModifiers?.lowercased() == "n",
+    if event.type == .keyDown, KeyboardLayoutKey.candidateKeys(for: event).contains("n"),
       modifiers == .command || modifiers == [.command, .shift]
         || modifiers == [.command, .option]
     {
@@ -83,7 +83,7 @@ enum BrowserMenuCommand: String, CaseIterable {
   case reopenClosed, reopenClosedWindow, recentlyClosed, bookmarkPage, bookmarks, history,
     clearHistory, downloads, pasteAndGo
   case back, forward, find, findNext, findPrevious, sidebar, nextSpace, previousSpace, reload,
-    hardReload, developerTools, chromiumDeveloperTools, zoomIn, zoomOut, actualSize
+    hardReload, stopLoading, developerTools, chromiumDeveloperTools, zoomIn, zoomOut, actualSize
   case nextWindow, previousWindow
   case splitView
   case extensions, help, minimizeWindow, zoomWindow, bringAllToFront, fullScreen, settings, quit,
@@ -211,6 +211,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     events.onQuitRequested = { [weak self] in
       self?.flushGeometry()
       self?.workspace.persistSnapshot()
+      try? self?.workspace.flushSaves()
     }
     events.onQuitCancelled = { [weak self] in self?.restartRequested = false }
   }
@@ -371,6 +372,12 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       sharedExtensions: sharedExtensions,
       downloadDirectoryApplier: downloadDirectoryApplier,
       presentation: presentation == .visible ? .visible : .hiddenProbe)
+    if let sharedExtensions {
+      Task { @MainActor in
+        try? await Task.sleep(for: .seconds(2))
+        await sharedExtensions.reconcileAllProfiles()
+      }
+    }
     settingsController?.setClosePrivateWindowsHandler { [weak self] profileID in
       guard let self else { throw CocoaError(.userCancelled) }
       try await self.privateHost?.closeWindows(sourceProfileID: profileID.uuidString)
@@ -586,6 +593,8 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     case .findNext, .findPrevious: return store.pageFind?.canMove == true
     case .reload, .hardReload:
       return afterLauncher ? store.currentPageAllowsReload : store.canReloadCurrentPage
+    case .stopLoading:
+      return store.canStopCurrentPage
     case .zoomIn, .zoomOut, .actualSize:
       return store.session.selectedPage != nil
     case .developerTools, .chromiumDeveloperTools:
@@ -908,6 +917,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     case .previousSpace: store.cycleSpace(by: -1)
     case .reload: store.reloadCurrentPage()
     case .hardReload: store.reloadCurrentPage(.bypassingCache)
+    case .stopLoading: store.stopCurrentPage()
     case .zoomIn, .zoomOut, .actualSize:
       _ = PageZoomMenuRouter.route(command, focusedTabID: store.session.selectedPage?.tab.id) {
         action, tabID in context.engine.performPageZoomAction(action, tabID: tabID)
@@ -1097,7 +1107,14 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
   private func profileOnboardingClosed(_ outcome: ProfileOnboardingModel.Outcome) {
     profileOnboarding?.close()
     profileOnboarding = nil
-    if case .created(let id) = outcome { settingsController?.selectProfile(id) }
+    if case .created(let id) = outcome {
+      settingsController?.selectProfile(id)
+      if let sharedExtensions {
+        Task { @MainActor in
+          await sharedExtensions.reconcile(profileID: id)
+        }
+      }
+    }
   }
 
   /// Install after Chromium starts so Dock reopen cannot create an unmanaged blank window.
@@ -1284,7 +1301,8 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     let engine = try BrowserEngine(
       events: events, windowID: nativeID, store: store,
       presentsNativePanels: presentation == .visible,
-      lazyPinnedTabs: true, downloadDirectoryApplier: downloadDirectoryApplier)
+      lazyPinnedTabs: true, allowsSavePrompts: false,
+      downloadDirectoryApplier: downloadDirectoryApplier)
     let hosting = NSHostingView(rootView: BrowserWindow(store: store))
     window.title = ProductIdentity.name
     window.titleVisibility = .hidden
@@ -1318,12 +1336,20 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     store.onNewProfile = { [weak self] spaceID in self?.presentNewProfile(assigningSpace: spaceID) }
     engine.onClosed = { [weak self] quitting in self?.closed(id, quitting: quitting) }
     engine.onNativeWindowLost = { [weak self] in self?.recoverLostWindow(id) }
+    engine.onExtensionInstallApproved = { [weak self] extensionID, version in
+      guard let sharedExtensions = self?.sharedExtensions else { return }
+      Task { @MainActor in
+        _ = try? await sharedExtensions.recordApprovedInstall(id: extensionID, version: version)
+      }
+    }
     observe(context)
     if reconcile { engine.reconcile() }
   }
 
   private func requestedWindow(profile: String, type: String, userGesture: Bool) -> String? {
-    guard userGesture else { return nil }
+    // Allow managed popup windows (for example extension passkey confirmation popups
+    // opened by an MV3 service worker) even without a Blink user gesture.
+    guard userGesture || type == "popup" else { return nil }
     if let requestedProfileID = UUID(uuidString: profile),
       let flow = accountSignIns.values.first(where: { $0.profileID == requestedProfileID })
     {
@@ -1343,7 +1369,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       let previousFocus = workspace.workspace.focusedWindowID
       let id = try workspace.newWindow(from: source?.id)
       created = id
-      if let previousFocus { try workspace.focusWindow(previousFocus) }
+      if type != "popup", let previousFocus { try workspace.focusWindow(previousFocus) }
       let spaceID = source?.store.session.selectedSpaceID ?? destination.id
       workspace.stores[id]?.perform(.space(spaceID))
       // Do not prepare/open any profile here: Chromium attaches its new Browser
@@ -1718,6 +1744,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     add(.sidebar, "Toggle sidebar", to: view)
     add(.reload, "Reload", to: view)
     add(.hardReload, "Hard Reload", to: view)
+    add(.stopLoading, "Stop Loading", to: view)
     add(.zoomIn, "Zoom In", to: view)
     add(.zoomOut, "Zoom Out", to: view)
     add(.actualSize, "Actual Size", to: view)
@@ -1900,9 +1927,12 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       runtime.languageIdentifier = launchLanguage.localeIdentifier
       BrowserSettingsAppearance.apply(
         UserDefaults.standard.string(forKey: "settingsAppearance") ?? "system")
+      let sharedExtensions = SharedExtensionSettingsModel.make(
+        runtime: runtime, dataDirectory: directory, workspace: workspace)
       let host = NativeBrowserHost(
         events: BrowserRuntimeEvents(runtime: runtime), workspace: workspace,
-        preferences: preferences, firstRunMarker: firstRunMarker)
+        preferences: preferences, sharedExtensions: sharedExtensions,
+        firstRunMarker: firstRunMarker)
       NSAppleEventManager.shared().setEventHandler(
         host, andSelector: #selector(handleURL(_:reply:)),
         forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))

@@ -275,6 +275,7 @@ struct ExtensionDetails: View {
   let selectedTabID: () -> UUID?
   let back: () -> Void
   @State private var confirmsRemoval = false
+  @State private var showsTechnicalPermissions = false
 
   init(
     model: ExtensionManagerModel, item: ManagedExtension,
@@ -289,64 +290,144 @@ struct ExtensionDetails: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      Button(action: back) {
-        Label(SettingsL10n.string("Extensions"), systemImage: "chevron.backward")
-      }
-      .buttonStyle(.plain)
-      .foregroundStyle(.secondary)
-      HStack(spacing: 12) {
-        ExtensionIcon(image: model.icons[item.id], size: 40)
-        VStack(alignment: .leading, spacing: 2) {
-          Text(item.name).font(.headline).lineLimit(2)
-          Text(SettingsL10n.format("Version %@", .string(item.version))).font(.caption)
-            .foregroundStyle(.secondary)
+    ScrollView {
+      VStack(alignment: .leading, spacing: 14) {
+        Button(action: back) {
+          Label(SettingsL10n.string("Extensions"), systemImage: "chevron.backward")
+            .font(.callout.weight(.medium))
         }
-      }
-      if !item.description.isEmpty {
-        Text(item.description).font(.callout).foregroundStyle(.secondary)
-          .fixedSize(horizontal: false, vertical: true)
-      }
-      detailSection(SettingsL10n.string("Permissions"), values: item.permissions)
-      detailSection(SettingsL10n.string("Site access"), values: item.hostPermissions)
-      Menu {
-        if let origin = pageOrigin() {
-          Text(origin)
-        }
-        ForEach(ExtensionSiteAccess.allCases) { access in
-          Button(access.title) {
-            guard let origin = pageOrigin() else {
-              model.setSiteAccess(
-                access, extensionID: item.id, origin: "", tabID: selectedTabID())
-              return
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+
+        VStack(alignment: .leading, spacing: 10) {
+          HStack(spacing: 12) {
+            ExtensionIcon(image: model.icons[item.id], size: 44)
+            VStack(alignment: .leading, spacing: 3) {
+              Text(item.name).font(.headline).lineLimit(2)
+              Text(SettingsL10n.format("Version %@", .string(item.version)))
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
-            model.setSiteAccess(
-              access, extensionID: item.id, origin: origin, tabID: selectedTabID())
+          }
+          if !item.description.isEmpty {
+            Text(item.description)
+              .font(.callout)
+              .foregroundStyle(.secondary)
+              .fixedSize(horizontal: false, vertical: true)
           }
         }
-      } label: {
-        Text(
-          ExtensionSiteAccess.recognized(item.siteAccess)?.title
-            ?? SettingsL10n.string("Site access"))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(
+          RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .fill(Color.primary.opacity(0.05))
+        )
+
+        VStack(alignment: .leading, spacing: 10) {
+          HStack(alignment: .center, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+              Text(SettingsL10n.string("Site access"))
+                .font(.callout.weight(.medium))
+                .accessibilityAddTraits(Self.detailsHeadingTraits)
+              if !item.hostPermissions.isEmpty {
+                Text(Self.readableHostSummary(item.hostPermissions))
+                  .font(.caption)
+                  .foregroundStyle(.secondary)
+                  .lineLimit(2)
+              }
+            }
+            Spacer(minLength: 8)
+            Menu {
+              if let origin = pageOrigin() {
+                Text(origin)
+              }
+              ForEach(ExtensionSiteAccess.allCases) { access in
+                Button(access.title) {
+                  guard let origin = pageOrigin() else {
+                    model.setSiteAccess(
+                      access, extensionID: item.id, origin: "", tabID: selectedTabID())
+                    return
+                  }
+                  model.setSiteAccess(
+                    access, extensionID: item.id, origin: origin, tabID: selectedTabID())
+                }
+              }
+            } label: {
+              Text(
+                ExtensionSiteAccess.recognized(item.siteAccess)?.title
+                  ?? SettingsL10n.string("Site access"))
+            }
+            .accessibilityIdentifier("settings.extensions.siteAccess")
+          }
+
+          Divider()
+
+          Toggle(
+            SettingsL10n.string("Allow in private windows"),
+            isOn: Binding(
+              get: { item.incognitoEnabled == true },
+              set: { model.setIncognitoEnabled(item.id, enabled: $0) })
+          )
+          .toggleStyle(.checkbox)
+          .disabled(!item.mayDisable)
+          .accessibilityIdentifier("settings.extensions.privateWindows")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(
+          RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .fill(Color.primary.opacity(0.05))
+        )
+
+        if !item.permissions.isEmpty {
+          VStack(alignment: .leading, spacing: 8) {
+            Button {
+              showsTechnicalPermissions.toggle()
+            } label: {
+              HStack {
+                Text(SettingsL10n.string("Permissions"))
+                  .font(.callout.weight(.medium))
+                  .accessibilityAddTraits(Self.detailsHeadingTraits)
+                Spacer()
+                Text("\(item.permissions.count)")
+                  .font(.caption.monospacedDigit())
+                  .foregroundStyle(.secondary)
+                Image(systemName: showsTechnicalPermissions ? "chevron.up" : "chevron.down")
+                  .font(.caption.weight(.semibold))
+                  .foregroundStyle(.secondary)
+              }
+            }
+            .buttonStyle(.plain)
+
+            if showsTechnicalPermissions {
+              Divider()
+              detailSection(SettingsL10n.string("Permissions"), values: item.permissions)
+              if !item.hostPermissions.isEmpty {
+                detailSection(SettingsL10n.string("Site access"), values: item.hostPermissions)
+              }
+            }
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(12)
+          .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+              .fill(Color.primary.opacity(0.05))
+          )
+        }
+
+        ExtensionInstallStatus(model: model)
+
+        HStack {
+          Button(SettingsL10n.string("Remove Extension…"), role: .destructive) {
+            confirmsRemoval = true
+          }
+          .disabled(!item.mayDisable)
+          Spacer()
+        }
+        .padding(.top, 2)
       }
-      .accessibilityIdentifier("settings.extensions.siteAccess")
-      Toggle(
-        SettingsL10n.string("Allow in private windows"),
-        isOn: Binding(
-          get: { item.incognitoEnabled == true },
-          set: { model.setIncognitoEnabled(item.id, enabled: $0) })
-      )
-      .toggleStyle(.checkbox)
-      .disabled(!item.mayDisable)
-      .accessibilityIdentifier("settings.extensions.privateWindows")
-      ExtensionInstallStatus(model: model)
-      Divider()
-      Button(SettingsL10n.string("Remove Extension…"), role: .destructive) {
-        confirmsRemoval = true
-      }
-      .disabled(!item.mayDisable)
+      .padding(16)
     }
-    .padding(16)
     .confirmationDialog(
       SettingsL10n.format("Remove %@?", .string(item.name)), isPresented: $confirmsRemoval,
       titleVisibility: .visible
@@ -362,6 +443,17 @@ struct ExtensionDetails: View {
     }
   }
 
+  private static func readableHostSummary(_ hosts: [String]) -> String {
+    let lower = Set(hosts.map { $0.lowercased() })
+    if lower.contains("<all_urls>") || lower.contains("*://*/*")
+      || (lower.contains("http://*/*") && lower.contains("https://*/*"))
+    {
+      return SettingsL10n.string("All websites")
+    }
+    return hosts.prefix(2).joined(separator: ", ")
+      + (hosts.count > 2 ? " +\(hosts.count - 2)" : "")
+  }
+
   @ViewBuilder
   private func detailSection(_ title: String, values: [String]) -> some View {
     if !values.isEmpty {
@@ -369,7 +461,11 @@ struct ExtensionDetails: View {
         Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
           .accessibilityAddTraits(Self.detailsHeadingTraits)
         ForEach(values, id: \.self) { value in
-          Text(value).font(.caption).lineLimit(1).truncationMode(.middle)
+          Text(value)
+            .font(.caption.monospaced())
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .truncationMode(.middle)
         }
       }
     }

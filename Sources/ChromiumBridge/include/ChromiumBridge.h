@@ -324,6 +324,11 @@ FOUNDATION_EXPORT BOOL ARCBundleIsAdHocSigned(NSBundle *bundle);
                                     tabID:(nullable NSString *)tabID
                                   payload:(NSDictionary<NSString *, id> *)payload
                                completion:(void (^)(NSString * _Nullable json, NSInteger code))completion;
+/// Submits a profile-scoped Shaar ABI extensions operation (list or manage) with raw JSON arguments.
+- (void)submitExtensionsOperation:(uint32_t)operation
+                        profileID:(NSString *)profileID
+                    argumentsJSON:(NSData *)argumentsJSON
+                       completion:(void (^)(NSData * _Nullable responseJSON, NSInteger code))completion;
 /// The profile's installed-extensions folder, for reading extension manifests and icons.
 - (nullable NSURL *)extensionsDirectoryForProfileID:(NSString *)profileID;
 - (nullable NSView *)viewForExtensionPopupID:(NSString *)popupID;
@@ -499,5 +504,10 @@ FOUNDATION_EXPORT BOOL ARCBundleIsAdHocSigned(NSBundle *bundle);
 /// Forwards `preSendEvent:` to that dispatcher so `_eventHandled` is updated and the
 /// host window stops `-sendEvent:` before RenderWidgetHostViewCocoa inserts a duplicate.
 FOUNDATION_EXPORT BOOL ARCShaarShouldDropRedispatchedKeyEvent(NSWindow *receiver, NSEvent *event);
+
+/// Returns YES when Chromium's hidden BrowserNativeWidgetWindow attempts to order
+/// onscreen (anything other than NSWindowOut). Shaar hosts all tabs in ShaarPageHostWindow
+/// and must never surface Chromium's chrome-framed browser window.
+FOUNDATION_EXPORT BOOL ARCShaarShouldSuppressHiddenBrowserOrder(NSWindowOrderingMode place);
 
 NS_ASSUME_NONNULL_END

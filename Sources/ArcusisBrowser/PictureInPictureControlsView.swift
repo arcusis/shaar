@@ -288,6 +288,11 @@ private final class FilledView: NSView {
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+  override func hitTest(_ point: NSPoint) -> NSView? {
+    guard alphaValue > 0.01 else { return nil }
+    return super.hitTest(point)
+  }
+
   override func draw(_ dirtyRect: NSRect) {
     fill.setFill()
     bounds.fill()

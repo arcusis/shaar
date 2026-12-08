@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import Carbon.HIToolbox
 
 struct ShortcutCatalog {
   static func isEditMenu(identifier: String?, title: String) -> Bool {
@@ -108,10 +109,11 @@ struct ShortcutCatalog {
     case .findPrevious: ("g", [.command, .shift])
     case .sidebar: ("s", .command)
     case .reload: ("r", .command)
+    case .hardReload: ("r", [.command, .shift])
+    case .stopLoading: (".", .command)
     case .zoomIn: ("=", .command)
     case .zoomOut: ("-", .command)
     case .actualSize: ("0", .command)
-    case .hardReload: ("r", [.command, .shift])
     case .developerTools: ("i", [.command, .option])
     // The View menu has one Developer Tools item. This chord stays on the key
     // monitor so Option-Shift-Command-I still opens the Chromium dock.
@@ -126,9 +128,9 @@ struct ShortcutCatalog {
     // Command-Control-N avoids Command-Shift-N (Private Window) and Command-Option-N (Mini Window).
     case .createFolder: ("n", [.command, .control])
     case .nextSpace:
-      (String(Character(UnicodeScalar(NSRightArrowFunctionKey)!)), [.command, .option])
+      ("]", [.control, .option])
     case .previousSpace:
-      (String(Character(UnicodeScalar(NSLeftArrowFunctionKey)!)), [.command, .option])
+      ("[", [.control, .option])
     case .nextWindow: ("`", .command)
     case .previousWindow: ("`", [.command, .shift])
     case .fullScreen: ("f", [.command, .control])
@@ -234,28 +236,86 @@ enum ShaarDevToolsShortcut {
 
 }
 
+enum KeyboardLayoutKey {
+  /// Physical ANSI US keyCode -> lowercase ASCII character, used as fallback when
+  /// `charactersIgnoringModifiers` is non-ASCII (e.g. Hebrew, Arabic, Russian layouts).
+  static let ansiKeyMap: [UInt16: String] = [
+    0: "a", 1: "s", 2: "d", 3: "f", 4: "h", 5: "g", 6: "z", 7: "x", 8: "c", 9: "v",
+    11: "b", 12: "q", 13: "w", 14: "e", 15: "r", 16: "y", 17: "t",
+    18: "1", 19: "2", 20: "3", 21: "4", 22: "6", 23: "5", 24: "=", 25: "9",
+    26: "7", 27: "-", 28: "8", 29: "0", 30: "]", 31: "o", 32: "u", 33: "[",
+    34: "i", 35: "p", 37: "l", 38: "j", 39: "'", 40: "k", 41: ";", 42: "\\",
+    43: ",", 44: "/", 45: "n", 46: "m", 47: ".", 50: "`", 51: "\u{8}",
+  ]
+
+  static func isASCII(_ text: String) -> Bool {
+    !text.isEmpty && text.unicodeScalars.allSatisfy(\.isASCII)
+  }
+
+  /// Translates `keyCode` using the current ASCII-capable macOS keyboard layout,
+  /// falling back to the ANSI US key map.
+  static func asciiCharacter(forKeyCode keyCode: UInt16) -> String? {
+    if let source = TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue(),
+      let rawData = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData)
+    {
+      let layoutData = Unmanaged<CFData>.fromOpaque(rawData).takeUnretainedValue() as Data
+      let translated: String? = layoutData.withUnsafeBytes { buffer in
+        guard let layout = buffer.baseAddress?.assumingMemoryBound(to: UCKeyboardLayout.self)
+        else { return nil }
+        var deadKeyState: UInt32 = 0
+        var chars = [UniChar](repeating: 0, count: 4)
+        var length = 0
+        let status = UCKeyTranslate(
+          layout, keyCode, UInt16(kUCKeyActionDown), 0, UInt32(LMGetKbdType()),
+          OptionBits(kUCKeyTranslateNoDeadKeysMask), &deadKeyState, chars.count, &length, &chars)
+        guard status == noErr, length > 0 else { return nil }
+        return String(utf16CodeUnits: chars, count: length).lowercased()
+      }
+      if let translated, isASCII(translated) {
+        return translated
+      }
+    }
+    return ansiKeyMap[keyCode]
+  }
+
+  /// Candidate lowercase keys for matching an NSEvent against ASCII menu key equivalents.
+  /// Preserves active Latin layouts (e.g. QWERTZ/Dvorak) while supporting non-Latin layouts
+  /// (e.g. Hebrew where `Cmd+C` yields `ב` or `Cmd+W` yields `'` in
+  /// `charactersIgnoringModifiers`, and `characters` holds the Command-table ASCII key).
+  static func candidateKeys(for event: NSEvent) -> [String] {
+    var keys: [String] = []
+    let base = (event.charactersIgnoringModifiers ?? "").lowercased()
+    if !base.isEmpty { keys.append(base) }
+    let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+    if flags.contains(.command),
+      let typed = event.characters?.lowercased(),
+      isASCII(typed),
+      !keys.contains(typed)
+    {
+      keys.append(typed)
+    }
+    if !isASCII(base), let ascii = asciiCharacter(forKeyCode: event.keyCode), !keys.contains(ascii)
+    {
+      keys.append(ascii)
+    }
+    return keys
+  }
+}
+
 @MainActor
 enum ShortcutPageRouting {
   static func route(_ event: NSEvent, menu: NSMenu, responder: NSResponder?) -> Bool {
     guard event.type == .keyDown else { return false }
-    var ancestor = (responder as? NSView)
-    while let current = ancestor, !(current is ChromiumPageContainerView) {
-      ancestor = current.superview
-    }
-    let pageHasFocus = ancestor != nil
     let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
       .intersection([.command, .option, .control, .shift])
     // Typing (no command, control or option) always belongs to the focused field. AppKit's
     // Edit > Emoji & Symbols is fn-E; once fn is masked off it would match a plain E keystroke.
     guard !flags.isDisjoint(with: [.command, .control, .option]) else { return false }
-    let key = (event.charactersIgnoringModifiers ?? "").lowercased()
+    let baseKey = (event.charactersIgnoringModifiers ?? "").lowercased()
     let typedKey = (event.characters ?? "").lowercased()
+    let candidateKeys = KeyboardLayoutKey.candidateKeys(for: event)
     for section in menu.items.compactMap(\.submenu) {
       for item in section.items {
-        let standardEditItem =
-          !(item.representedObject is String)
-          && ShortcutCatalog.isEditMenu(
-            identifier: section.identifier?.rawValue, title: section.title)
         var itemFlags = item.keyEquivalentModifierMask.intersection([
           .command, .option, .control, .shift,
         ])
@@ -263,24 +323,55 @@ enum ShortcutPageRouting {
         let itemKey = item.keyEquivalent.lowercased()
         // Punctuation such as ? is produced by Shift-/ on many keyboards. AppKit stores the
         // resulting symbol as the menu key equivalent, while this event's base key is /.
-        let shiftedSymbol = flags.contains(.shift) && itemKey != key && itemKey == typedKey
+        let shiftedSymbol = flags.contains(.shift) && itemKey != baseKey && itemKey == typedKey
         if shiftedSymbol { itemFlags.insert(.shift) }
+        let command = item.representedObject as? String
         let searchAlias =
-          item.representedObject as? String == BrowserMenuCommand.search.rawValue
-          && key == "f" && flags == [.command, .option]
+          command == BrowserMenuCommand.search.rawValue
+          && candidateKeys.contains("f") && flags == [.command, .option]
+        // Support both Cmd+= and Cmd+Shift+= (Cmd++) for Zoom In.
+        let zoomInAlias =
+          command == BrowserMenuCommand.zoomIn.rawValue
+          && (candidateKeys.contains("=") || typedKey == "+") && flags == [.command, .shift]
+        let keyMatches = candidateKeys.contains(itemKey) || shiftedSymbol
         guard
           item.isEnabled && !itemKey.isEmpty
-            && (((itemKey == key || shiftedSymbol) && itemFlags == flags) || searchAlias)
+            && ((keyMatches && itemFlags == flags) || searchAlias || zoomInAlias)
         else { continue }
-        if pageHasFocus && standardEditItem { return false }
         if let validator = item.target as? NSMenuItemValidation,
           !validator.validateMenuItem(item)
         {
           return false
         }
         guard let action = item.action else { return false }
-        return NSApp.sendAction(action, to: item.target, from: item)
+        if let target = item.target {
+          return NSApp.sendAction(action, to: target, from: item)
+        }
+        if dispatchResponderAction(action, responder: responder, from: item) {
+          return true
+        }
+        if action == NSSelectorFromString("pasteAsPlainText:") {
+          return dispatchResponderAction(
+            NSSelectorFromString("pasteAndMatchStyle:"), responder: responder, from: item)
+        }
+        return false
       }
+    }
+    return false
+  }
+
+  private static func dispatchResponderAction(
+    _ action: Selector, responder: NSResponder?, from sender: Any?
+  ) -> Bool {
+    if NSApp.sendAction(action, to: nil, from: sender) {
+      return true
+    }
+    var current = responder
+    while let candidate = current {
+      if candidate.responds(to: action) {
+        return NSApp.sendAction(action, to: candidate, from: sender)
+      }
+      current = candidate.nextResponder
     }
     return false
   }
@@ -290,9 +381,12 @@ enum ShortcutPageRouting {
 enum TabNumberShortcutRouting {
   static func route(_ event: NSEvent, store: BrowserStore) -> Bool {
     guard event.type == .keyDown,
-      event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command,
-      let character = event.charactersIgnoringModifiers,
-      let number = Int(character), (1...9).contains(number)
+      event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command
+    else { return false }
+    let candidates =
+      KeyboardLayoutKey.candidateKeys(for: event)
+      + (KeyboardLayoutKey.ansiKeyMap[event.keyCode].map { [$0] } ?? [])
+    guard let number = candidates.compactMap(Int.init).first(where: { (1...9).contains($0) })
     else { return false }
     return store.selectNumberedPage(number)
   }

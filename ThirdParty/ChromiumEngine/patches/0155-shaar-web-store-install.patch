@@ -136,7 +136,7 @@ diff --git a/chrome/browser/ui/views/extensions/extension_install_dialog_view.cc
 +#include "url/origin.h"
  
  using content::OpenURLParams;
-@@ -756,8 +759,38 @@
+@@ -756,8 +759,20 @@
  BEGIN_METADATA(ExtensionInstallDialogView)
  END_METADATA
  
@@ -153,25 +153,7 @@ diff --git a/chrome/browser/ui/views/extensions/extension_install_dialog_view.cc
  ExtensionInstallPrompt::GetDefaultShowDialogCallback() {
 +  if (base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder") &&
 +      shaar::extensions_host::ShaarShowInstallPrompt) {
-+    return base::BindRepeating(
-+        [](std::unique_ptr<ExtensionInstallPromptShowParams> show_params,
-+           ExtensionInstallPrompt::DoneCallback done_callback,
-+           std::unique_ptr<extensions::InstallPromptData> prompt) {
-+          content::WebContents* contents =
-+              show_params ? show_params->GetParentWebContents() : nullptr;
-+          if (contents &&
-+              url::Origin::Create(contents->GetLastCommittedURL()) ==
-+                  url::Origin::Create(
-+                      GURL("https://chromewebstore.google.com/"))) {
-+            shaar::extensions_host::ShaarShowInstallPrompt(
-+                std::move(show_params), std::move(done_callback),
-+                std::move(prompt));
-+            return;
-+          }
-+          ShowExtensionInstallDialogImpl(
-+              std::move(show_params), std::move(done_callback),
-+              std::move(prompt));
-+        });
++    return base::BindRepeating(&shaar::extensions_host::ShaarShowInstallPrompt);
 +  }
    return base::BindRepeating(&ShowExtensionInstallDialogImpl);
  }

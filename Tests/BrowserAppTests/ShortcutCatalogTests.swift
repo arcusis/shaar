@@ -56,7 +56,29 @@ private final class ShortcutFocusableView: NSView {
   override var acceptsFirstResponder: Bool { true }
 }
 
-@Test @MainActor func pageResponderRoutesMenuEquivalentAndLeavesEditingToPage() {
+@MainActor private final class ShortcutEditablePageView: NSView {
+  var invokedActions: [String] = []
+  var supportsPasteAsPlainText = false
+  override var acceptsFirstResponder: Bool { true }
+
+  override func responds(to aSelector: Selector!) -> Bool {
+    if aSelector == NSSelectorFromString("pasteAsPlainText:") {
+      return supportsPasteAsPlainText
+    }
+    return super.responds(to: aSelector)
+  }
+
+  @objc func undo(_ sender: Any?) { invokedActions.append("undo:") }
+  @objc func redo(_ sender: Any?) { invokedActions.append("redo:") }
+  @objc func cut(_ sender: Any?) { invokedActions.append("cut:") }
+  @objc func copy(_ sender: Any?) { invokedActions.append("copy:") }
+  @objc func paste(_ sender: Any?) { invokedActions.append("paste:") }
+  @objc override func selectAll(_ sender: Any?) { invokedActions.append("selectAll:") }
+  @objc func pasteAsPlainText(_ sender: Any?) { invokedActions.append("pasteAsPlainText:") }
+  @objc func pasteAndMatchStyle(_ sender: Any?) { invokedActions.append("pasteAndMatchStyle:") }
+}
+
+@Test @MainActor func pageResponderRoutesMenuEquivalentAndStandardEditActions() {
   _ = NSApplication.shared
   let target = ShortcutTestTarget()
   let menu = NSMenu()
@@ -70,7 +92,7 @@ private final class ShortcutFocusableView: NSView {
   group.submenu = section
   menu.addItem(group)
   let container = ChromiumPageContainerView()
-  let page = ShortcutFocusableView()
+  let page = ShortcutEditablePageView()
   container.attach(page)
   let window = NSWindow(
     contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
@@ -94,7 +116,8 @@ private final class ShortcutFocusableView: NSView {
     with: .keyDown, location: .zero, modifierFlags: .command,
     timestamp: 0, windowNumber: 0, context: nil, characters: "c", charactersIgnoringModifiers: "c",
     isARepeat: false, keyCode: 8)!
-  #expect(!ShortcutPageRouting.route(copy, menu: menu, responder: window.firstResponder))
+  #expect(ShortcutPageRouting.route(copy, menu: menu, responder: window.firstResponder))
+  #expect(page.invokedActions == ["copy:"])
   #expect(ShortcutPageRouting.route(event, menu: menu, responder: NSView()))
 }
 
@@ -181,29 +204,21 @@ private final class ShortcutFocusableView: NSView {
   var routed: [String] = []
   for item in shortcuts {
     let event = shortcutEvent(for: item)
-    let section = menuSection(for: item, in: menu)
-    let isPageEditingShortcut =
-      ShortcutCatalog.isEditMenu(
-        identifier: section.identifier?.rawValue, title: section.title)
-      && !(item.representedObject is String)
-    let handled = ShortcutPageRouting.route(event, menu: menu, responder: window.firstResponder)
-    if isPageEditingShortcut {
-      #expect(!handled, "Edit shortcut should remain available to page editing: \(item.title)")
+    if item.keyEquivalentModifierMask.contains(.function) || item.title == "Emoji & Symbols" {
+      #expect(!ShortcutPageRouting.route(event, menu: menu, responder: window.firstResponder))
       #expect(target.invoked.isEmpty)
-    } else {
-      #expect(handled, "Page focus did not route \(item.title)")
-      #expect(target.invoked == [item.title])
-      routed.append(item.title)
+      continue
     }
+    let handled = ShortcutPageRouting.route(event, menu: menu, responder: window.firstResponder)
+    #expect(handled, "Page focus did not route \(item.title)")
+    #expect(target.invoked == [item.title])
+    routed.append(item.title)
     target.invoked.removeAll()
   }
   #expect(
     routed.count
       == shortcuts.filter {
-        let section = menuSection(for: $0, in: menu)
-        return !ShortcutCatalog.isEditMenu(
-          identifier: section.identifier?.rawValue, title: section.title)
-          || $0.representedObject is String
+        !$0.keyEquivalentModifierMask.contains(.function) && $0.title != "Emoji & Symbols"
       }.count)
 }
 
@@ -348,4 +363,172 @@ private func shortcutEvent(for item: NSMenuItem) -> NSEvent {
   @objc func menuAction(_ sender: NSMenuItem) {
     invoked.append(sender.representedObject as? String ?? sender.title)
   }
+}
+
+@Test @MainActor func standardEditShortcutsDispatchToFocusedPageResponder() {
+  _ = NSApplication.shared
+  let menu = NativeBrowserHost.makeMenu(target: NSApplication.shared)
+  let container = ChromiumPageContainerView()
+  let page = ShortcutEditablePageView()
+  container.attach(page)
+  let window = NSWindow(
+    contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
+    styleMask: [.titled], backing: .buffered, defer: false)
+  window.isReleasedWhenClosed = false
+  window.contentView = container
+  #expect(window.makeFirstResponder(page))
+
+  let chords: [(String, NSEvent.ModifierFlags, UInt16, String)] = [
+    ("z", .command, 6, "undo:"),
+    ("Z", [.command, .shift], 6, "redo:"),
+    ("x", .command, 7, "cut:"),
+    ("c", .command, 8, "copy:"),
+    ("v", .command, 9, "paste:"),
+    ("a", .command, 0, "selectAll:"),
+    ("V", [.command, .option, .shift], 9, "pasteAndMatchStyle:"),
+  ]
+  for (key, modifiers, keyCode, expectedAction) in chords {
+    page.invokedActions.removeAll()
+    let event = NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: modifiers,
+      timestamp: 0, windowNumber: 0, context: nil,
+      characters: key, charactersIgnoringModifiers: key.lowercased(),
+      isARepeat: false, keyCode: keyCode)!
+    #expect(
+      ShortcutPageRouting.route(event, menu: menu, responder: window.firstResponder),
+      "Failed to dispatch \(expectedAction)")
+    #expect(page.invokedActions == [expectedAction])
+  }
+}
+
+@Test @MainActor func hebrewKeyboardLayoutShortcutsRouteEditAndBrowserCommands() {
+  _ = NSApplication.shared
+  let target = NewWindowMenuTarget()
+  let menu = NativeBrowserHost.makeMenu(target: target)
+  let container = ChromiumPageContainerView()
+  let page = ShortcutEditablePageView()
+  container.attach(page)
+  let window = NSWindow(
+    contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
+    styleMask: [.titled], backing: .buffered, defer: false)
+  window.isReleasedWhenClosed = false
+  window.contentView = container
+  #expect(window.makeFirstResponder(page))
+
+  // Hebrew Edit shortcuts (charactersIgnoringModifiers is Hebrew, keyCode is ANSI).
+  let hebrewEditChords: [(String, String, NSEvent.ModifierFlags, UInt16, String)] = [
+    ("ב", "ב", .command, 8, "copy:"),
+    ("ה", "ה", .command, 9, "paste:"),
+    ("ס", "ס", .command, 7, "cut:"),
+    ("ש", "ש", .command, 0, "selectAll:"),
+    ("ז", "ז", .command, 6, "undo:"),
+    ("ז", "ז", [.command, .shift], 6, "redo:"),
+  ]
+  for (chars, base, modifiers, keyCode, expectedAction) in hebrewEditChords {
+    page.invokedActions.removeAll()
+    let event = NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: modifiers,
+      timestamp: 0, windowNumber: 0, context: nil,
+      characters: chars, charactersIgnoringModifiers: base,
+      isARepeat: false, keyCode: keyCode)!
+    #expect(
+      ShortcutPageRouting.route(event, menu: menu, responder: window.firstResponder),
+      "Hebrew shortcut failed for \(expectedAction)")
+    #expect(page.invokedActions == [expectedAction])
+  }
+
+  // Hebrew browser commands including Cmd+W (where base is ASCII apostrophe "'", characters is "w").
+  let hebrewBrowserChords: [(String, String, NSEvent.ModifierFlags, UInt16, String)] = [
+    ("א", "א", .command, 17, "newTab"),
+    ("w", "'", .command, 13, "closeTab"),
+    ("ך", "ך", .command, 37, "search"),
+    ("ר", "ר", .command, 15, "reload"),
+    ("כ", "כ", .command, 3, "find"),
+    ("ן", "ן", [.command, .option], 34, "developerTools"),
+  ]
+  for (chars, base, modifiers, keyCode, expectedCommand) in hebrewBrowserChords {
+    target.invoked.removeAll()
+    let event = NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: modifiers,
+      timestamp: 0, windowNumber: 0, context: nil,
+      characters: chars, charactersIgnoringModifiers: base,
+      isARepeat: false, keyCode: keyCode)!
+    #expect(
+      ShortcutPageRouting.route(event, menu: menu, responder: window.firstResponder),
+      "Hebrew browser shortcut failed for \(expectedCommand)")
+    #expect(target.invoked == [expectedCommand])
+  }
+
+  // Hebrew Cmd+Shift+N in NativeBrowserMenu.performKeyEquivalent.
+  target.invoked.removeAll()
+  let hebrewPrivateWindow = NSEvent.keyEvent(
+    with: .keyDown, location: .zero, modifierFlags: [.command, .shift],
+    timestamp: 0, windowNumber: 0, context: nil,
+    characters: "מ", charactersIgnoringModifiers: "מ",
+    isARepeat: false, keyCode: 45)!
+  #expect(menu.performKeyEquivalent(with: hebrewPrivateWindow))
+  #expect(target.invoked == ["newPrivateWindow"])
+}
+
+@Test @MainActor func zoomInAcceptsBothCommandEqualsAndCommandShiftEquals() {
+  _ = NSApplication.shared
+  let target = NewWindowMenuTarget()
+  let menu = NativeBrowserHost.makeMenu(target: target)
+  let plainEquals = NSEvent.keyEvent(
+    with: .keyDown, location: .zero, modifierFlags: .command,
+    timestamp: 0, windowNumber: 0, context: nil,
+    characters: "=", charactersIgnoringModifiers: "=",
+    isARepeat: false, keyCode: 24)!
+  #expect(ShortcutPageRouting.route(plainEquals, menu: menu, responder: NSView()))
+  #expect(target.invoked == ["zoomIn"])
+
+  target.invoked.removeAll()
+  let shiftedPlus = NSEvent.keyEvent(
+    with: .keyDown, location: .zero, modifierFlags: [.command, .shift],
+    timestamp: 0, windowNumber: 0, context: nil,
+    characters: "+", charactersIgnoringModifiers: "=",
+    isARepeat: false, keyCode: 24)!
+  #expect(ShortcutPageRouting.route(shiftedPlus, menu: menu, responder: NSView()))
+  #expect(target.invoked == ["zoomIn"])
+}
+
+@Test @MainActor func stopLoadingShortcutRoutesCommandPeriod() {
+  _ = NSApplication.shared
+  let target = NewWindowMenuTarget()
+  let menu = NativeBrowserHost.makeMenu(target: target)
+  let stopEvent = NSEvent.keyEvent(
+    with: .keyDown, location: .zero, modifierFlags: .command,
+    timestamp: 0, windowNumber: 0, context: nil,
+    characters: ".", charactersIgnoringModifiers: ".",
+    isARepeat: false, keyCode: 47)!
+  #expect(ShortcutPageRouting.route(stopEvent, menu: menu, responder: NSView()))
+  #expect(target.invoked == ["stopLoading"])
+}
+
+@Test @MainActor func extensionPopupContainerBlocksPlainTypingPerformKeyEquivalent() {
+  final class RecordingChildView: NSView {
+    var receivedKeyEquivalents: [UInt16] = []
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+      receivedKeyEquivalents.append(event.keyCode)
+      return true
+    }
+  }
+  let container = ExtensionPopupContainerView(frame: NSRect(x: 0, y: 0, width: 320, height: 480))
+  let child = RecordingChildView(frame: container.bounds)
+  container.attach(child)
+  let plainKey = NSEvent.keyEvent(
+    with: .keyDown, location: .zero, modifierFlags: [],
+    timestamp: 0, windowNumber: 0, context: nil,
+    characters: "a", charactersIgnoringModifiers: "a",
+    isARepeat: false, keyCode: 0)!
+  #expect(!container.performKeyEquivalent(with: plainKey))
+  #expect(child.receivedKeyEquivalents.isEmpty)
+
+  let commandKey = NSEvent.keyEvent(
+    with: .keyDown, location: .zero, modifierFlags: .command,
+    timestamp: 0, windowNumber: 0, context: nil,
+    characters: "c", charactersIgnoringModifiers: "c",
+    isARepeat: false, keyCode: 8)!
+  #expect(container.performKeyEquivalent(with: commandKey))
+  #expect(child.receivedKeyEquivalents == [8])
 }

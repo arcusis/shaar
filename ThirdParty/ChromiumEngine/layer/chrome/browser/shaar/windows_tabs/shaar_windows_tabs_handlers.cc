@@ -15,8 +15,12 @@
 #include <vector>
 
 #include "base/json/json_reader.h"
+#include "chrome/browser/browser_process.h"
+#include "chrome/browser/global_features.h"
 #include "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.h"
 #include "chrome/browser/shaar/windows_tabs/shaar_page_view_binding.h"
+#include "chrome/browser/ui/browser.h"
+#include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "content/public/browser/web_contents.h"
 #include "ui/base/base_window.h"
@@ -146,6 +150,26 @@ shaar_error_code HandleWindowBindProfile(const ModuleCall* call,
              : Fail(SHAAR_CONFLICT, error);
 }
 
+void MarkBrowserLastActive(Browser* browser) {
+  if (!browser || !g_browser_process || !g_browser_process->GetFeatures())
+    return;
+  auto* collection = GlobalBrowserCollection::GetInstance();
+  if (!collection || !collection->GetPlatformDelegate())
+    return;
+  bool registered = false;
+  collection->ForEach([&](BrowserWindowInterface* candidate) {
+    if (candidate == browser) {
+      registered = true;
+      return false;
+    }
+    return true;
+  });
+  if (registered) {
+    static_cast<BrowserCollectionObserver*>(collection->GetPlatformDelegate())
+        ->OnBrowserActivated(browser);
+  }
+}
+
 shaar_error_code HandleWindowSetActiveProfile(const ModuleCall* call,
                                               shaar_error* error) {
   if (call && call->scope.private_session && !call->scope.profile)
@@ -169,6 +193,8 @@ shaar_error_code HandleWindowSetActiveProfile(const ModuleCall* call,
     return Fail(SHAAR_WRONG_PROFILE, error);
   *call->active_browser = it->second;
   *call->active_profile_id = *profile_id;
+  if (it->second)
+    MarkBrowserLastActive(it->second);
   return Succeed(error);
 }
 
@@ -198,6 +224,8 @@ shaar_error_code HandleWindowActivateTab(const ModuleCall* call,
     shaar::windows_tabs::ScopedHostActivation host_activation;
     call->tab_strip_model->ActivateTabAt(index);
   }
+  if (call->scoped_browser)
+    MarkBrowserLastActive(call->scoped_browser);
   shaar::windows_tabs::ActivatePageHost(call->window, call->scoped_browser,
                                          previous, it->second);
   return Succeed(error);

@@ -32,7 +32,7 @@
  
  namespace {
  
-@@ -105,6 +106,11 @@
+@@ -105,5 +106,10 @@
    if (!profile || profile_id.empty())
      return SHAAR_NOT_FOUND;
    auto* downloads = GetDownloadsData(profile)->Get(profile, engine, profile_id);

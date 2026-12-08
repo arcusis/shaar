@@ -3,9 +3,44 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import BrowserCore
+import ChromiumBridge
 import Foundation
 import Observation
 import ShaarEngineABI
+
+struct ShaarRuntimeExtensionsTransport: ShaarExtensionsTransport {
+  private final class RuntimeBox: @unchecked Sendable {
+    let runtime: ARCChromiumRuntime
+    init(_ runtime: ARCChromiumRuntime) { self.runtime = runtime }
+  }
+
+  private let box: RuntimeBox
+
+  init(runtime: ARCChromiumRuntime) {
+    self.box = RuntimeBox(runtime)
+  }
+
+  func submitExtensions(
+    profileID: UUID, operation: ShaarExtensionsOperation, arguments: Data
+  ) async throws -> Data {
+    try await withCheckedThrowingContinuation { continuation in
+      let runtime = box.runtime
+      DispatchQueue.main.async {
+        runtime.submitExtensionsOperation(
+          operation.rawValue, profileID: profileID.uuidString, argumentsJSON: arguments
+        ) { data, code in
+          if code == 0, let data {
+            continuation.resume(returning: data)
+          } else {
+            continuation.resume(
+              throwing: ShaarExtensionsAdapterError.invalidResponse(
+                "engine extension operation \(operation.rawValue) failed with code \(code)"))
+          }
+        }
+      }
+    }
+  }
+}
 
 struct SharedExtensionProfileState: Equatable {
   let name: String
@@ -41,6 +76,22 @@ final class SharedExtensionSettingsModel {
     self.home = home
     self.adapter = adapter
     self.profileNames = profiles
+  }
+
+  static func make(
+    runtime: ARCChromiumRuntime, dataDirectory: URL, workspace: BrowserWorkspaceStore
+  ) -> SharedExtensionSettingsModel? {
+    guard runtime is ARCShaarRuntime else { return nil }
+    let adapter = ShaarExtensionsAdapter(shaar: ShaarRuntimeExtensionsTransport(runtime: runtime))
+    let fileURL = dataDirectory.appending(path: "shared-extensions.json")
+    guard let home = try? ShaarExtensionHome(fileURL: fileURL, adapter: adapter) else { return nil }
+    return SharedExtensionSettingsModel(
+      home: home, adapter: adapter,
+      profiles: { [weak workspace] in
+        guard let workspace else { return [:] }
+        return Dictionary(
+          uniqueKeysWithValues: workspace.workspace.catalog.profiles.map { ($0.id, $0.name) })
+      })
   }
 
   static func sortedRows(
@@ -121,6 +172,30 @@ final class SharedExtensionSettingsModel {
       failed[id, default: []].formUnion(result.failed)
     }
     await reload()
+  }
+
+  func adoptInstalledWebStoreExtensions() async {
+    guard !Task.isCancelled else { return }
+    let names = profileNames()
+    var known = Set(await home.extensionIDs)
+    for profileID in names.keys.sorted(by: { $0.uuidString < $1.uuidString }) {
+      guard !Task.isCancelled else { return }
+      guard let list = try? await adapter.list(profileID: profileID) else { continue }
+      for item in list where item.fromWebStore && !known.contains(item.id) {
+        if (try? await recordApprovedInstall(id: item.id, version: item.version)) != nil {
+          known.insert(item.id)
+        }
+      }
+    }
+  }
+
+  func reconcileAllProfiles() async {
+    await adoptInstalledWebStoreExtensions()
+    let profileIDs = profileNames().keys.sorted(by: { $0.uuidString < $1.uuidString })
+    for profileID in profileIDs {
+      guard !Task.isCancelled else { return }
+      await reconcile(profileID: profileID)
+    }
   }
 
   func setEnabled(_ enabled: Bool, extensionID: String, profileID: UUID) async {

@@ -157,6 +157,35 @@ final class ProfileExtensionsSectionTests: XCTestCase {
     }
   }
 
+  func testExtensionDetailsRendersOffscreenWithHostSummaryAndPermissions() {
+    let profileID = UUID()
+    let allSitesItem = ManagedExtension(
+      id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", name: "Bitwarden", version: "2026.1.0",
+      description: "Password manager", enabled: true, mayDisable: true,
+      permissions: ["tabs", "storage"], hostPermissions: ["<all_urls>"],
+      incognitoEnabled: true)
+    let scopedItem = ManagedExtension(
+      id: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", name: "Scoped", version: "1.0",
+      description: "", enabled: false, mayDisable: true,
+      permissions: [], hostPermissions: ["https://example.com/*", "https://arcusis.com/*"],
+      incognitoEnabled: false)
+    let model = ExtensionManagerModel(profileID: profileID, extensions: [allSitesItem, scopedItem])
+
+    for item in [allSitesItem, scopedItem] {
+      let host = NSHostingView(
+        rootView: ExtensionDetails(
+          model: model, item: item,
+          pageOrigin: { "https://example.com" },
+          selectedTabID: { UUID() },
+          back: {}))
+      host.frame = NSRect(x: 0, y: 0, width: 440, height: 640)
+      host.layoutSubtreeIfNeeded()
+      let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)
+      XCTAssertNotNil(rep)
+      if let rep { host.cacheDisplay(in: host.bounds, to: rep) }
+    }
+  }
+
   private func sample(_ name: String, enabled: Bool) -> ManagedExtension {
     ManagedExtension(
       id: UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()

@@ -375,7 +375,7 @@ struct SharedExtensionSettingsTests {
     let model = SharedExtensionSettingsModel(
       home: home, adapter: adapter, profiles: { [first: "Personal", second: "Work"] })
 
-    await model.adoptInstalledWebStoreExtensions()
+    await model.reconcileAllProfiles()
     #expect(await home.extensionIDs == ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"])
     #expect(model.rows.count == 1)
     #expect(model.rows[0].profiles[first]?.enabled == true)

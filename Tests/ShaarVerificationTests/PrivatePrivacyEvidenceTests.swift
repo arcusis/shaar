@@ -27,12 +27,14 @@ import Testing
   }
 
   @Test func nativePreferencesPreserveBothControlsAndWildcardRejection() {
-    let keys = [
-      "credentials_enable_service", "autofill.profile_enabled", "autofill.credit_card_enabled",
+    let normalDefaults: [String: Bool] = [
+      "credentials_enable_service": false,
+      "autofill.profile_enabled": true,
+      "autofill.credit_card_enabled": true,
     ]
     var status: [String: Any] = [:]
-    for key in keys {
-      status[key + "Normal"] = true
+    for (key, expectedNormal) in normalDefaults {
+      status[key + "Normal"] = expectedNormal
       status[key + "Private"] = false
     }
     let rejected = Int(SHAAR_INVALID_ARGUMENT.rawValue)
@@ -93,15 +95,19 @@ import Testing
   }
 
   @Test func preferencesRequireBothPrivateDenialAndNormalPositiveControl() {
-    let keys = [
-      "credentials_enable_service", "autofill.profile_enabled", "autofill.credit_card_enabled",
+    let normalDefaults: [String: Bool] = [
+      "credentials_enable_service": false,
+      "autofill.profile_enabled": true,
+      "autofill.credit_card_enabled": true,
     ]
     var observations: [String: Any] = Dictionary(
-      uniqueKeysWithValues: keys.map { ($0, ["private": false, "normal": true]) })
+      uniqueKeysWithValues: normalDefaults.map { ($0.key, ["private": false, "normal": $0.value]) })
     observations["wildcardCookieSetting"] = ["error": "origin must be an http(s) origin"]
     #expect(PrivatePrivacyEvidence.preferences(observations).values.allSatisfy { $0 })
-    for key in keys {
-      for invalid: Any in ["false", ["normal": true], ["private": true, "normal": false]] {
+    for (key, expectedNormal) in normalDefaults {
+      for invalid: Any in [
+        "false", ["normal": expectedNormal], ["private": true, "normal": !expectedNormal],
+      ] {
         var changed = observations
         changed[key] = invalid
         #expect(

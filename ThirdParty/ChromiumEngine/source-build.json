@@ -49,7 +49,7 @@
   },
   "layer": {
     "path": "ThirdParty/ChromiumEngine/layer",
-    "sha256": "c39d77db092280ce81defa50d63db804d26fb922769c3aed15b02035a3dc2486",
+    "sha256": "52c3f3ee7e7aae8b7d1c40ab5951280b1871ad99c7bda2ed82d4f80f594d0e14",
     "files": {
       "chrome/browser/shaar/BUILD.gn": "8f2873ca966a3251c2cb25985e6817852a1b75322976868ce2651884bccbe078",
       "chrome/browser/shaar/bookmarks/shaar_bookmarks.cc": "da94500fa2d7b3106d58dcf3afc2f46072c6cc57a6e1868d1cdd132cafa714fd",

@@ -4867,6 +4867,23 @@
           }
         }
       }
+    },
+    "Load Unpacked…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Load Unpacked…"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "טען תוסף לא ארוז…"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -134,20 +134,28 @@ struct ProfileAccountsTests {
     #expect(store.accounts(for: profile).map(\.email) == ["new@example.com"])
     store.setAccount(
       ConnectedAccount(provider: .microsoft, email: "work@example.com"), for: profile)
+    store.setAccount(
+      ConnectedAccount(provider: .google, email: "work@example.com"), for: profile)
 
     let reloaded = BrowserPreferencesStore(fileURL: file)
-    #expect(reloaded.accounts(for: profile).map(\.email) == ["work@example.com"])
+    #expect(reloaded.accounts(for: profile).map(\.provider) == [.google, .microsoft])
+    #expect(
+      reloaded.accounts(for: profile).map(\.email) == ["work@example.com", "work@example.com"])
     #expect(reloaded.accounts(for: UUID()).isEmpty)
     reloaded.removeAccount(.microsoft, for: profile)
+    #expect(reloaded.accounts(for: profile).map(\.provider) == [.google])
+    reloaded.removeAccount(.google, for: profile)
     #expect(reloaded.accounts(for: profile).isEmpty)
   }
 
-  @Test func connectButtonsHideOnceAnyProviderIsConnected() {
+  @Test func connectButtonsShowOnlyRemainingProvidersPerProfile() {
     let google = ConnectedAccount(provider: .google, email: "alex@example.com")
-    let microsoft = ConnectedAccount(provider: .microsoft, email: "alex@example.org")
+    let microsoft = ConnectedAccount(provider: .microsoft, email: "alex@example.com")
+    let apple = ConnectedAccount(provider: .apple, email: "alex@example.com")
     #expect(AccountProvider.connectable(alongside: []) == [.google, .microsoft, .apple])
-    #expect(AccountProvider.connectable(alongside: [google]).isEmpty)
-    #expect(AccountProvider.connectable(alongside: [microsoft]).isEmpty)
+    #expect(AccountProvider.connectable(alongside: [google]) == [.microsoft, .apple])
+    #expect(AccountProvider.connectable(alongside: [google, microsoft]) == [.apple])
+    #expect(AccountProvider.connectable(alongside: [google, microsoft, apple]).isEmpty)
   }
 }
 

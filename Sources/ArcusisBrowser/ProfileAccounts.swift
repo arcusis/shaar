@@ -66,9 +66,11 @@ enum AccountProvider: String, Codable, CaseIterable, Identifiable, Sendable {
     }
   }
 
-  /// A profile connects one account at a time; both providers return once it disconnects.
+  /// A profile can connect up to one account per provider (for example Google Workspace,
+  /// Microsoft 365, and Apple Business for the same work identity).
   static func connectable(alongside accounts: [ConnectedAccount]) -> [AccountProvider] {
-    accounts.isEmpty ? allCases : []
+    let connected = Set(accounts.map(\.provider))
+    return allCases.filter { !connected.contains($0) }
   }
 
   var logo: NSImage? {

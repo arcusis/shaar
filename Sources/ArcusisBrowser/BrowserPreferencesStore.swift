@@ -122,21 +122,33 @@ final class BrowserPreferencesStore {
     connectedAccounts[profileID] ?? []
   }
 
-  /// Replaces any account the profile was connected to, whichever provider it came from.
+  /// Upserts one connected account per provider while preserving accounts on other providers.
   func setAccount(_ account: ConnectedAccount, for profileID: UUID) {
-    connectedAccounts[profileID] = [account]
+    connectedAccounts[profileID] = upsertedAccounts(account, in: accounts(for: profileID))
     save()
   }
 
   /// Onboarding must not report success until the connected account is on disk.
   func persistAccount(_ account: ConnectedAccount, for profileID: UUID) throws {
     let previous = connectedAccounts[profileID]
-    connectedAccounts[profileID] = [account]
+    connectedAccounts[profileID] = upsertedAccounts(account, in: accounts(for: profileID))
     save()
     guard storageNotice == nil else {
       connectedAccounts[profileID] = previous
       throw CocoaError(.fileWriteUnknown)
     }
+  }
+
+  private func upsertedAccounts(
+    _ account: ConnectedAccount, in existing: [ConnectedAccount]
+  ) -> [ConnectedAccount] {
+    var updated = existing
+    if let index = updated.firstIndex(where: { $0.provider == account.provider }) {
+      updated[index] = account
+    } else {
+      updated.append(account)
+    }
+    return updated
   }
 
   func removeAccount(_ provider: AccountProvider, for profileID: UUID) {

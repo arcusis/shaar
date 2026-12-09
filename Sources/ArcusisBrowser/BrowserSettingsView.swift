@@ -722,25 +722,40 @@ struct BrowserSettingsView: View {
             onDisconnectAccount(profile.id, account.provider)
           }
         }
-        ForEach(
-          AccountSignInOption.allCases.filter {
-            AccountProvider.connectable(alongside: profile.accounts).contains($0.provider)
-          }
-        ) { option in
-          Button {
-            onConnectAccount(profile.id, option)
-          } label: {
-            HStack(spacing: 10) {
-              if let logo = option.provider.logo {
-                Image(nsImage: logo).resizable().frame(width: 18, height: 18)
+        let remainingOptions = AccountSignInOption.allCases.filter {
+          AccountProvider.connectable(alongside: profile.accounts).contains($0.provider)
+        }
+        if profile.accounts.isEmpty {
+          ForEach(remainingOptions) { option in
+            Button {
+              onConnectAccount(profile.id, option)
+            } label: {
+              HStack(spacing: 10) {
+                if let logo = option.provider.logo {
+                  Image(nsImage: logo).resizable().frame(width: 18, height: 18)
+                }
+                Text(SettingsL10n.format("Connect %@", .string(option.title)))
+                Spacer(minLength: 0)
               }
-              Text(SettingsL10n.format("Connect %@", .string(option.title)))
-              Spacer(minLength: 0)
+              .contentShape(Rectangle())
             }
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("settings.connect.\(option.rawValue)")
           }
-          .buttonStyle(.plain)
-          .accessibilityIdentifier("settings.connect.\(option.rawValue)")
+        } else if !remainingOptions.isEmpty {
+          Menu {
+            ForEach(remainingOptions) { option in
+              Button {
+                onConnectAccount(profile.id, option)
+              } label: {
+                Text(SettingsL10n.format("Connect %@", .string(option.title)))
+              }
+              .accessibilityIdentifier("settings.connect.\(option.rawValue)")
+            }
+          } label: {
+            Label(SettingsL10n.string("Add Account"), systemImage: "plus")
+          }
+          .accessibilityIdentifier("settings.addAccount")
         }
       } header: {
         Text(SettingsL10n.string("Accounts"))

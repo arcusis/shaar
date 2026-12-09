@@ -195,8 +195,38 @@ private struct AccountConnectStep: View {
           "One primary account per profile. For another account, create another profile.")
       )
       .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-      if let account = model.stepAccount {
-        ConnectedAccountRow(account: account, color: model.color.rgb)
+      if !model.connectedAccounts.isEmpty {
+        ForEach(model.connectedAccounts, id: \.provider) { account in
+          ConnectedAccountRow(account: account, color: model.color.rgb)
+        }
+        if let provider = model.connecting {
+          HStack(spacing: 10) {
+            ProgressView().controlSize(.small)
+              .accessibilityLabel(
+                ProfileOnboardingAccessibility.signInProgressLabel(provider: provider.title))
+            Text(
+              ProfileOnboardingAccessibility.signInProgressLabel(provider: provider.title)
+            )
+            .foregroundStyle(.secondary)
+          }
+        } else {
+          let remainingOptions = AccountSignInOption.allCases.filter {
+            AccountProvider.connectable(alongside: model.connectedAccounts).contains($0.provider)
+          }
+          if !remainingOptions.isEmpty {
+            Menu {
+              ForEach(remainingOptions) { option in
+                Button {
+                  model.connect(option: option)
+                } label: {
+                  Text(SettingsL10n.format("Connect %@", .string(option.title)))
+                }
+              }
+            } label: {
+              Label(SettingsL10n.string("Add Account"), systemImage: "plus")
+            }
+          }
+        }
       } else if let provider = model.connecting {
         HStack(spacing: 10) {
           ProgressView().controlSize(.small)

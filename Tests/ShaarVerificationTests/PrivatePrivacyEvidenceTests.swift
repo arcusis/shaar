@@ -105,7 +105,9 @@ import Testing
     observations["wildcardCookieSetting"] = ["error": "origin must be an http(s) origin"]
     #expect(PrivatePrivacyEvidence.preferences(observations).values.allSatisfy { $0 })
     for (key, expectedNormal) in normalDefaults {
-      for invalid: Any in ["false", ["normal": expectedNormal], ["private": true, "normal": !expectedNormal]] {
+      for invalid: Any in [
+        "false", ["normal": expectedNormal], ["private": true, "normal": !expectedNormal],
+      ] {
         var changed = observations
         changed[key] = invalid
         #expect(

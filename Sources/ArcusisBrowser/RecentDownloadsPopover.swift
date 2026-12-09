@@ -133,7 +133,7 @@ struct RecentDownloadsPopover: View {
       guard selectedProfileID() == profileID, let url = dragURL(item) else {
         return NSItemProvider()
       }
-      return NSItemProvider(contentsOf: url) ?? NSItemProvider()
+      return DownloadDragItemProvider.make(for: url)
     }
   }
 
@@ -259,4 +259,17 @@ private final class RecentDownloadThumbnailRequest: @unchecked Sendable {
   init(_ request: QLThumbnailGenerator.Request) { self.request = request }
 
   func cancel() { QLThumbnailGenerator.shared.cancel(request) }
+}
+
+/// Builds a drag item provider that exports the real on-disk `file://` URL directly
+/// (`public.file-url`) instead of `NSItemProvider(contentsOf:)`, which causes Foundation
+/// to materialize a temporary `.com.apple.Foundation.NSItemProvider.<random>.<ext>` copy
+/// that breaks previews and filenames in apps like WhatsApp, Slack, and Finder.
+enum DownloadDragItemProvider {
+  static func make(for fileURL: URL) -> NSItemProvider {
+    let standardized = fileURL.standardizedFileURL
+    let provider = NSItemProvider(object: standardized as NSURL)
+    provider.suggestedName = standardized.lastPathComponent
+    return provider
+  }
 }

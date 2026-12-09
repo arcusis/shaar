@@ -1402,7 +1402,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       let previousFocus = workspace.workspace.focusedWindowID
       let id = try workspace.newWindow(from: source?.id)
       created = id
-      if !userGesture || type != "popup", let previousFocus {
+      if presentation != .visible || !userGesture || type != "popup", let previousFocus {
         try workspace.focusWindow(previousFocus)
       }
       let spaceID = source?.store.session.selectedSpaceID ?? destination.id

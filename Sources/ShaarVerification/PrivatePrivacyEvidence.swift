@@ -36,15 +36,23 @@ enum PrivatePrivacyEvidence {
   }
 
   static func preferences(_ observations: [AnyHashable: Any]) -> [String: Bool] {
-    let keys = [
+    let privateOffKeys = [
       "credentials_enable_service", "autofill.profile_enabled", "autofill.credit_card_enabled",
     ]
+    // Shaar disables Chromium's built-in password manager by default so external
+    // password managers (Bitwarden, 1Password) aren't interrupted; address and
+    // payment autofill remain enabled in normal profiles.
+    let normalDefaults: [String: Bool] = [
+      "credentials_enable_service": false,
+      "autofill.profile_enabled": true,
+      "autofill.credit_card_enabled": true,
+    ]
     return [
-      "privateAutofillAndPasswordSavingOff": keys.allSatisfy {
+      "privateAutofillAndPasswordSavingOff": privateOffKeys.allSatisfy {
         (observations[$0] as? [String: Any])?["private"] as? Bool == false
       },
-      "normalAutofillPreferencesUnchanged": keys.allSatisfy {
-        (observations[$0] as? [String: Any])?["normal"] as? Bool == true
+      "normalAutofillPreferencesUnchanged": normalDefaults.allSatisfy { key, expected in
+        (observations[key] as? [String: Any])?["normal"] as? Bool == expected
       },
       "wildcardCookieDefaultUnavailable":
         (observations["wildcardCookieSetting"] as? [String: Any])?["error"] as? String

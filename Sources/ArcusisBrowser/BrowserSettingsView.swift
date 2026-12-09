@@ -89,6 +89,7 @@ enum BrowserSettingsSection: String, CaseIterable, Identifiable {
   case appearance
   case privacy
   case profiles
+  case extensions
   case shortcuts
   case about
 
@@ -100,6 +101,7 @@ enum BrowserSettingsSection: String, CaseIterable, Identifiable {
     case .appearance: SettingsL10n.string("Appearance")
     case .privacy: SettingsL10n.string("Privacy & Security")
     case .profiles: SettingsL10n.string("Profiles")
+    case .extensions: SettingsL10n.string("Extensions")
     case .shortcuts: SettingsL10n.string("Shortcuts")
     case .about: SettingsL10n.string("About")
     }
@@ -111,6 +113,7 @@ enum BrowserSettingsSection: String, CaseIterable, Identifiable {
     case .appearance: "paintbrush"
     case .privacy: "hand.raised"
     case .profiles: "person.crop.circle"
+    case .extensions: "puzzlepiece.extension"
     case .shortcuts: "command"
     case .about: "info.circle"
     }
@@ -265,6 +268,8 @@ struct BrowserSettingsView: View {
           privacyContent
         case .profiles:
           profilesContent
+        case .extensions:
+          extensionsContent
         case .shortcuts:
           SettingsShortcutsPane()
         case .about:
@@ -331,6 +336,7 @@ struct BrowserSettingsView: View {
     case .appearance: .blue
     case .privacy: .blue
     case .profiles: .purple
+    case .extensions: .teal
     case .shortcuts: .indigo
     case .about: .gray
     }
@@ -765,6 +771,140 @@ struct BrowserSettingsView: View {
         }
         .disabled(profiles.count < 2 || profileBackend == nil)
         .accessibilityIdentifier("settings.deleteProfile")
+      }
+    }
+    .formStyle(.grouped)
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+  }
+
+  private var extensionsContent: some View {
+    let activeProfile = profiles.first(where: { $0.id == selectedProfileID }) ?? profiles.first
+    let targetProfileID = activeProfile?.id
+    return Form {
+      Section {
+        if let sharedExtensions {
+          VStack(alignment: .leading, spacing: 12) {
+            if sharedExtensions.rows.isEmpty {
+              ContentUnavailableView(
+                SettingsL10n.string("No Extensions"),
+                systemImage: "puzzlepiece.extension",
+                description: Text(
+                  SettingsL10n.string(
+                    "Extensions you install from the Chrome Web Store appear here and sync across every profile."
+                  ))
+              )
+              .padding(.vertical, 12)
+            } else {
+              ForEach(sharedExtensions.rows) { row in
+                VStack(alignment: .leading, spacing: 6) {
+                  Text(row.name).font(.headline)
+                    .accessibilityAddTraits(ProfileExtensionsSection.extensionRowHeadingTraits)
+                  ForEach(ProfileExtensionsSection.sortedProfileIDs(for: row), id: \.self) {
+                    profileID in
+                    if let state = row.profiles[profileID] {
+                      if let enabled = state.enabled {
+                        Toggle(
+                          state.name,
+                          isOn: Binding(
+                            get: { enabled },
+                            set: { value in
+                              Task {
+                                await sharedExtensions.setEnabled(
+                                  value, extensionID: row.id, profileID: profileID)
+                              }
+                            })
+                        )
+                        .accessibilityLabel(
+                          ProfileExtensionsSection.toggleAccessibilityLabel(
+                            extensionName: row.name, profileName: state.name))
+                      } else if state.failed {
+                        HStack {
+                          Text(state.name)
+                          Spacer()
+                          Text(SettingsL10n.string("Install failed"))
+                            .foregroundStyle(.secondary)
+                          Button(SettingsL10n.string("Retry")) {
+                            Task { await sharedExtensions.reconcile(profileID: profileID) }
+                          }
+                          .accessibilityLabel(
+                            ProfileExtensionsSection.installRetryLabel(
+                              extensionName: row.name, profileName: state.name))
+                        }
+                      } else {
+                        LabeledContent(
+                          state.name,
+                          value: state.pending
+                            ? SettingsL10n.string("Installing…")
+                            : SettingsL10n.string("Not installed"))
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            if let error = sharedExtensions.error {
+              HStack {
+                Text(error).foregroundStyle(.red)
+                Button(SettingsL10n.string("Retry")) {
+                  Task { await sharedExtensions.reload() }
+                }
+              }
+            }
+            HStack(spacing: 10) {
+              if let targetProfileID {
+                Button(SettingsL10n.string("Add Extensions…")) {
+                  onAddExtensions(targetProfileID)
+                }
+                .accessibilityIdentifier("settings.globalExtensions.add")
+              }
+              Button(SettingsL10n.string("Sync All Profiles")) {
+                Task { await sharedExtensions.reconcileAllProfiles() }
+              }
+              .accessibilityIdentifier("settings.globalExtensions.sync")
+              if let targetProfileID {
+                Button(SettingsL10n.string("Load Unpacked…")) {
+                  onLoadUnpacked(targetProfileID)
+                }
+                .accessibilityIdentifier("settings.globalExtensions.loadUnpacked")
+              }
+            }
+          }
+          .task {
+            await sharedExtensions.reconcileAllProfiles()
+          }
+        }
+      } header: {
+        Text(SettingsL10n.string("Global Extensions"))
+      } footer: {
+        Text(
+          SettingsL10n.string(
+            "Extensions added here install across all profiles automatically. You can turn any extension on or off per profile."
+          ))
+      }
+      if let profile = activeProfile {
+        Section {
+          if profiles.count > 1 {
+            Picker(
+              SettingsL10n.string("Profile"),
+              selection: Binding(
+                get: { selectedProfileID ?? profile.id },
+                set: { selectedProfileID = $0 })
+            ) {
+              ForEach(profiles) { item in
+                Text(item.name).tag(item.id)
+              }
+            }
+          }
+          ProfileExtensionsSection(
+            model: extensionManager(profile.id),
+            sharedModel: nil,
+            pageOrigin: { pageOrigin(profile.id) },
+            selectedTabID: { selectedTabID(profile.id) },
+            onAddExtensions: { onAddExtensions(profile.id) },
+            onLoadUnpacked: { onLoadUnpacked(profile.id) })
+        } header: {
+          Text(SettingsL10n.string("Installed in Profile"))
+        }
       }
     }
     .formStyle(.grouped)

@@ -34,6 +34,8 @@ final class SleepingTabScheduler {
   var policy: @MainActor () -> SleepingTabsPolicy = { SleepingTabPreferences.policy() }
 
   private var inactiveSince: [UUID: Date] = [:]
+  private var freezeInactiveSince: [UUID: Date] = [:]
+  private var frozen: Set<UUID> = []
   private var pending: Set<UUID> = []
   private var audible: [UUID: Bool] = [:]
   private var capturing: [UUID: Bool] = [:]
@@ -43,6 +45,8 @@ final class SleepingTabScheduler {
 
   func forget(_ id: UUID) {
     inactiveSince[id] = nil
+    freezeInactiveSince[id] = nil
+    frozen.remove(id)
     pending.remove(id)
     audible[id] = nil
     capturing[id] = nil
@@ -65,6 +69,8 @@ final class SleepingTabScheduler {
     noteSignal(id, audible: isAudible, capturing: isCapturing)
     if state == "active" || isAudible || isCapturing {
       inactiveSince[id] = nil
+      freezeInactiveSince[id] = nil
+      frozen.remove(id)
       store.noteTabAwake(id)
       return
     }
@@ -231,6 +237,38 @@ final class SleepingTabScheduler {
           isLive: liveTabs.contains(tab.id)))
     }
     return candidates
+  }
+
+  func freezableCandidates(
+    _ candidates: [Candidate], now: Date, sleeping: Set<UUID>
+  ) -> [UUID] {
+    let rules = policy()
+    if !rules.enabled {
+      freezeInactiveSince.removeAll()
+      frozen.removeAll()
+      return []
+    }
+    var facts: [SleepingTabFacts] = []
+    for candidate in candidates where !candidate.isLive {
+      freezeInactiveSince[candidate.id] = nil
+      frozen.remove(candidate.id)
+    }
+    for candidate in candidates where candidate.isLive {
+      let stamp = freezeInactiveSince[candidate.id] ?? now
+      let item = makeFacts(candidate, lastActive: stamp)
+      if rules.isFreezeExempt(item) {
+        freezeInactiveSince[candidate.id] = nil
+        frozen.remove(candidate.id)
+      } else {
+        freezeInactiveSince[candidate.id] = stamp
+        facts.append(item)
+      }
+    }
+    let ready = rules.freezableTabs(facts, now: now).filter {
+      !sleeping.contains($0) && !pending.contains($0) && !frozen.contains($0)
+    }
+    for id in ready { frozen.insert(id) }
+    return ready
   }
 
   private func stamped(

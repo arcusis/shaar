@@ -104,6 +104,23 @@ struct shaar_tab : content::WebContentsObserver,
     base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
         FROM_HERE, base::BindOnce(&CleanupTab, serial));
   }
+  void DidToggleFullscreenModeForTab(bool entered_fullscreen,
+                                     bool will_cause_resize) override {
+    if (!engine || tab_id.empty())
+      return;
+    base::DictValue payload;
+    payload.Set("kind", "fullscreen");
+    payload.Set("schemaVersion", 1);
+    payload.Set("active", entered_fullscreen);
+    std::string json;
+    base::JSONWriter::Write(base::Value(std::move(payload)), &json);
+    shaar::EmitEvent(engine, SHAAR_EVENT_TAB,
+                     {profile_id.data(), profile_id.size()},
+                     {session_id.data(), session_id.size()},
+                     {window_id.data(), window_id.size()},
+                     {tab_id.data(), tab_id.size()},
+                     {json.data(), json.size()});
+  }
   void OnFaviconUpdated(favicon::FaviconDriver* driver,
                         NotificationIconType icon_type,
                         const GURL& icon_url,
@@ -731,8 +748,11 @@ bool AdoptPageWebContents(content::WebContents* source,
   const std::string tab_id = base::ToUpperASCII(
       base::Uuid::GenerateRandomV4().AsLowercaseString());
   content::WebContents* raw_contents = contents->get();
+  const bool foreground =
+      disposition != WindowOpenDisposition::NEW_BACKGROUND_TAB;
   PendingNativeTabInsertions().insert(raw_contents);
-  browser->GetTabStripModel()->AppendWebContents(std::move(*contents), true);
+  browser->GetTabStripModel()->AppendWebContents(std::move(*contents),
+                                                 foreground);
   PendingNativeTabInsertions().erase(raw_contents);
   auto handle = std::make_unique<shaar_tab>(raw_contents, ++next_tab_serial);
   handle->engine = opener->engine;
@@ -774,7 +794,7 @@ bool AdoptPageWebContents(content::WebContents* source,
   payload.Set("schemaVersion", 1);
   payload.Set("openerTabID", opener->tab_id);
   payload.Set("url", target_url.spec());
-  payload.Set("foreground", true);
+  payload.Set("foreground", foreground);
   std::string json;
   base::JSONWriter::Write(base::Value(std::move(payload)), &json);
   shaar::EmitEvent(adopted->engine, SHAAR_EVENT_TAB,

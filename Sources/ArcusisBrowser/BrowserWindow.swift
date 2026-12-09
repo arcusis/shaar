@@ -45,14 +45,17 @@ struct BrowserWindow: View {
     ZStack(alignment: .top) {
       SpaceChromeTint(space: store.session.selectedSpace).color(for: colorScheme)
       GeometryReader { geometry in
-        let libraryIsOpen = store.libraryDrawerSection != nil && store.canUseLibraryDrawer
-        let leadingWidth =
-          libraryIsOpen
-          ? BrowserChromeLayout.libraryWidth(
-            windowWidth: geometry.size.width, spaces: store.libraryDrawerSection == .spaces)
-          : (store.sidebarIsVisible ? BrowserChromeLayout.sidebarWidth : 0)
+        let libraryIsOpen =
+          !store.isHTMLFullscreen && store.libraryDrawerSection != nil && store.canUseLibraryDrawer
+        let leadingWidth: CGFloat =
+          store.isHTMLFullscreen
+          ? 0
+          : (libraryIsOpen
+            ? BrowserChromeLayout.libraryWidth(
+              windowWidth: geometry.size.width, spaces: store.libraryDrawerSection == .spaces)
+            : (store.sidebarIsVisible ? BrowserChromeLayout.sidebarWidth : 0))
         let extensionPopup: ExtensionPopupContext? = {
-          guard let engine = store.engine, engine.presentsNativePanels,
+          guard !store.isHTMLFullscreen, let engine = store.engine, engine.presentsNativePanels,
             case .popup(let context) = engine.extensionPanel
           else { return nil }
           return context
@@ -85,7 +88,7 @@ struct BrowserWindow: View {
           }
           .frame(width: leadingWidth)
           page
-            .padding(BrowserChromeLayout.pageCardInset)
+            .padding(store.isHTMLFullscreen ? 0 : BrowserChromeLayout.pageCardInset)
             .frame(width: pageWidth)
             .offset(x: spaceReduceMotion ? 0 : spacePagerState.offset)
           if let extensionPopup, let engine = store.engine, extensionDrawerWidth > 0 {
@@ -109,7 +112,9 @@ struct BrowserWindow: View {
           spaceReduceMotion ? nil : .spring(duration: 0.25, bounce: 0.1),
           value: extensionPopup?.id)
       }
-      sidebarLayer
+      if !store.isHTMLFullscreen {
+        sidebarLayer
+      }
       if store.commandIsOpen {
         Color.black.opacity(0.16)
           .ignoresSafeArea()
@@ -237,8 +242,10 @@ struct BrowserWindow: View {
 
   private var page: some View {
     VStack(spacing: 0) {
-      BrowserChromeSurface(store: store, engine: store.engine)
-      Divider().opacity(0.4)
+      if !store.isHTMLFullscreen {
+        BrowserChromeSurface(store: store, engine: store.engine)
+        Divider().opacity(0.4)
+      }
       if let find = store.pageFind {
         PageFindBar(store: store, state: find)
         Divider().opacity(0.4)

@@ -29,11 +29,11 @@
 #include "chrome/browser/extensions/extension_action_runner.h"
 #include "chrome/browser/extensions/extension_service.h"
 #include "chrome/browser/extensions/extension_tab_util.h"
+#include "chrome/browser/extensions/updater/extension_updater.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/shaar/engine/shaar_engine_context.h"
 #include "chrome/browser/shaar/extensions/shaar_extension_install.h"
 #include "chrome/browser/shaar/lifecycle/shaar_lifecycle.h"
-#include "chrome/browser/shaar/extensions/shaar_extension_install.h"
 #include "chrome/browser/ui/browser.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "content/public/browser/host_zoom_map.h"
@@ -47,6 +47,7 @@
 #include "extensions/browser/extension_util.h"
 #include "extensions/browser/pending_extension_manager.h"
 #include "extensions/browser/uninstall_reason.h"
+#include "extensions/browser/updater/extension_downloader_types.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/extension_urls.h"
 #include "extensions/common/manifest.h"
@@ -221,6 +222,24 @@ bool SharedHomeVersionSatisfied(std::string_view installed,
   base::Version approved_version{std::string(approved)};
   return installed_version.IsValid() && approved_version.IsValid() &&
          installed_version.CompareTo(approved_version) >= 0;
+}
+
+void TriggerImmediateSharedExtensionUpdate(
+    Profile* profile,
+    extensions::ExtensionService* service,
+    const std::string& extension_id) {
+  if (auto* updater = extensions::ExtensionUpdater::Get(profile)) {
+    if (!updater->enabled())
+      updater->Start();
+    extensions::ExtensionUpdater::CheckParams params;
+    params.ids = {extension_id};
+    params.install_immediately = true;
+    params.fetch_priority = extensions::DownloadFetchPriority::kForeground;
+    updater->CheckNow(std::move(params));
+    return;
+  }
+  if (service)
+    service->CheckForUpdatesSoon();
 }
 
 shaar_error_code HandleExtensionsOperation(shaar::ShaarEngineContext* context,
@@ -569,7 +588,7 @@ shaar_error_code HandleExtensionsOperation(shaar::ShaarEngineContext* context,
           if (!service)
             return Fail(SHAAR_NOT_READY, "extension updater is unavailable",
                         error);
-          service->CheckForUpdatesSoon();
+          TriggerImmediateSharedExtensionUpdate(profile, service, *id);
           ReplyLater({reply, reply_context, request_id}, SHAAR_OK,
                      "{\"schemaVersion\":1,\"queued\":true}");
           return SHAAR_OK;
@@ -593,8 +612,8 @@ shaar_error_code HandleExtensionsOperation(shaar::ShaarEngineContext* context,
                                     false))
             return Fail(SHAAR_POLICY_BLOCKED, "extension install was blocked",
                         error);
-          service->CheckForUpdatesSoon();
         }
+        TriggerImmediateSharedExtensionUpdate(profile, service, *id);
         ReplyLater({reply, reply_context, request_id}, SHAAR_OK,
                    "{\"schemaVersion\":1,\"queued\":true}");
         return SHAAR_OK;

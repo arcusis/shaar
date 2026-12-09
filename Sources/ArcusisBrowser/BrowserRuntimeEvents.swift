@@ -94,6 +94,9 @@ final class BrowserRuntimeEvents {
     runtime.onPictureInPictureChanged = { [weak self] id, active in
       self?.tabClient(id)?.onPictureInPictureChanged?(id, active)
     }
+    runtime.onTabFullscreenChanged = { [weak self] id, active in
+      self?.tabClient(id)?.onTabFullscreenChanged?(id, active)
+    }
     runtime.onTabActivationRequest = { [weak self] id, reason in
       self?.tabClient(id)?.onTabActivationRequest?(id, reason)
     }

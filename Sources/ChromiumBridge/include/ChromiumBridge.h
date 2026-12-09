@@ -159,6 +159,7 @@ FOUNDATION_EXPORT BOOL ARCBundleIsAdHocSigned(NSBundle *bundle);
     NSDictionary<NSString *, id> * _Nullable state);
 /// Chromium's picture-in-picture window opened or closed for a tab's page.
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onPictureInPictureChanged)(NSString *tabID, BOOL active);
+@property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onTabFullscreenChanged)(NSString *tabID, BOOL active);
 /// The engine asks to show a tab, for example from the picture-in-picture window's Back to Tab
 /// button (`reason` is "pictureInPicture") or a page focusing itself ("page" or "window").
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onTabActivationRequest)(NSString *tabID, NSString *reason);

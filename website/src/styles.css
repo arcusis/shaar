@@ -1943,3 +1943,67 @@ kbd {
     transform: none;
   }
 }
+
+.handbook-toc {
+  margin: 0 0 2.2rem;
+  padding: 1.25rem 1.5rem;
+  border-radius: 14px;
+  border: 1px solid var(--border, rgba(16, 24, 20, 0.12));
+  background: rgba(16, 24, 20, 0.03);
+}
+
+.handbook-toc-title {
+  margin: 0 0 0.6rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.68;
+}
+
+.handbook-toc ol {
+  margin: 0;
+  padding-left: 1.25rem;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.handbook-figure {
+  margin: 1.5rem 0 2rem;
+}
+
+.handbook-figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+  border: 1px solid var(--border, rgba(16, 24, 20, 0.12));
+  box-shadow: 0 12px 32px rgba(10, 18, 14, 0.08);
+}
+
+.handbook-figure figcaption {
+  margin-top: 0.65rem;
+  font-size: 0.88rem;
+  opacity: 0.72;
+}
+
+.handbook-shortcuts {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1.4rem 0 2rem;
+  font-size: 0.94rem;
+}
+
+.handbook-shortcuts th,
+.handbook-shortcuts td {
+  padding: 0.65rem 0.85rem;
+  text-align: left;
+  border-bottom: 1px solid var(--border, rgba(16, 24, 20, 0.12));
+}
+
+.handbook-shortcuts th {
+  font-size: 0.8rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  opacity: 0.68;
+}

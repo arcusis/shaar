@@ -22,6 +22,7 @@
 [![Open issues](https://img.shields.io/github/issues/arcusis/shaar?color=71E122)](https://github.com/arcusis/shaar/issues)
 
 [**Download**](https://github.com/arcusis/shaar/releases) ·
+[**Handbook**](https://shaar.arcusis.com/handbook/) ·
 [Features](#features) ·
 [Build from source](#build-from-source) ·
 [Architecture](#architecture) ·
@@ -66,21 +67,30 @@ Search open tabs, favorites, history, bookmarks and browser actions. Four round 
 
 **Command-Shift-C** copies the current page's link without tracking parameters: `utm_*`, `fbclid`, `gclid`, Instagram `igsh`, X share codes, Amazon referral segments and more. Parameters a page needs, such as a YouTube timestamp, stay.
 
-### Extensions
+### Extensions & Global Extensions
 
-Install extensions from the Chrome Web Store and manage them per profile, from the toolbar or from Settings → Profiles. Shaar asks before installing and shows exactly which sites an extension can access.
+Install extensions from the Chrome Web Store through Shaar's native consent sheet. Extension popups dock in a right-hand **side drawer** that stays open when you switch apps. Approved Chrome Web Store extensions automatically sync across your regular profiles with per-profile on/off toggles in **Settings → Profiles** and isolated storage per profile. Built-in Chromium password bubbles are disabled so password managers like Bitwarden and passkeys work cleanly without interference.
 
 <p align="center">
   <img src=".github/assets/profile-extensions.png" alt="Extensions section in profile settings" width="420">
 </p>
 
+### Smart Mini windows
+
+Links opened from CLI tools, MCP servers, or other Mac apps open in a lightweight **Mini window** routed automatically to the matching Space and profile using OAuth hints (`login_hint`, `hd`, `domain_hint`), unique site ownership, and remembered profile switches.
+
 ### And more
 
+- **Media, meetings & smart PiP:** Authenticated Widevine DRM, native edge-to-edge HTML5 fullscreen video, smart multi-screen automatic Picture-in-Picture (for playing videos and active Google Meet / Microsoft Teams calls), and sticky one-click mic/camera permissions.
+- **Hebrew & right-to-left:** Full Hebrew UI and RTL layout support, with ASCII-aware letter shortcuts so `⌘C`/`⌘V`/`⌘T`/`⌘L`/`⌘W` work on any keyboard layout.
 - **Search engines per profile:** Google, DuckDuckGo, Brave Search, Kagi, Startpage, Ecosia, Bing or Perplexity.
-- **Library:** downloads and media in a Library drawer, recently closed tabs and find in page.
+- **Library & sleeping tabs:** Downloads, media, and Spaces in a Library drawer, Split View, inactive tab sleeping, recently closed tabs, and find in page.
+- **Developer tools:** Press `F12` or `⌥⌘I` for Chromium Developer Tools with Shaar panels, plus Shaar Inspector with **Copy for AI**.
 - **Private windows** that leave nothing behind.
 - **Automatic updates** through [Sparkle](https://sparkle-project.org), signed with EdDSA and served from this repository's releases.
-- **Website permissions** that follow macOS privacy settings for the camera, microphone and location.
+- **Website permissions** that follow macOS privacy settings for the camera, microphone, location, notifications, and MIDI.
+
+Read the full [**Shaar Handbook**](https://shaar.arcusis.com/handbook/) for walkthroughs, shortcuts, and screenshots.
 
 ## Requirements
 
@@ -165,11 +175,10 @@ Every pull request runs the same checks on GitHub-hosted macOS runners, includin
 
 Planned work is tracked in [GitHub Issues](https://github.com/arcusis/shaar/issues). Highlights:
 
-- Install an extension once for every profile
-- Split View with two tabs in one page card
 - Passkeys from iCloud Keychain in release builds
-- Per-profile download folders and site-data controls
-- Content blocking, tab suspension and importing from other browsers
+- Built-in content blocking and tracker protection
+- Additional macOS navigation polish (two-finger swipe back/forward, rich tab context menus)
+- Expanded developer and AI inspection workflows
 
 ## Contributing
 

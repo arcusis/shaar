@@ -1090,6 +1090,11 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     if (self.onTabClosed && windowID.length) self.onTabClosed(tabID, windowID);
     return;
   }
+  if (event->kind == SHAAR_EVENT_TAB && [kind isEqualToString:@"fullscreen"]) {
+    if (self.onTabFullscreenChanged)
+      self.onTabFullscreenChanged(tabID, [payload[@"active"] boolValue]);
+    return;
+  }
   if (event->kind == SHAAR_EVENT_TAB && [kind isEqualToString:@"lifecycle"]) {
     if (_shaarTabs[tabID] && self.onTabLifecycle) {
       NSString *state = [payload[@"state"] isKindOfClass:NSString.class] ? payload[@"state"] : @"";

@@ -180,6 +180,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
   private var previousHelpMenu: NSMenu?
   private var engineRequestedWindows: Set<String> = []
   private var authoredPopupWindows: Set<String> = []
+  private var htmlFullscreenEnteredNative: Set<UUID> = []
   /// Set only by the production entry point; probes and tests never check for updates.
   var updater: AppUpdater?
   var onClosed: ((UUID, Bool) -> Void)?
@@ -1360,6 +1361,18 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       else { return }
       Task { @MainActor in
         await sharedExtensions.reconcile(profileID: profileID)
+      }
+    }
+    engine.onHTMLFullscreenChanged = { [weak self] active in
+      guard let self, self.presentation == .visible, let context = self.contexts[id] else { return }
+      let isNativeFullScreen = context.window.styleMask.contains(.fullScreen)
+      if active {
+        if !isNativeFullScreen {
+          self.htmlFullscreenEnteredNative.insert(id)
+          context.window.toggleFullScreen(nil)
+        }
+      } else if self.htmlFullscreenEnteredNative.remove(id) != nil, isNativeFullScreen {
+        context.window.toggleFullScreen(nil)
       }
     }
     observe(context)

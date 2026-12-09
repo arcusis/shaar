@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { appcast, release, repository, type SitePage, upcomingRelease } from "./content";
+import { handbookPage } from "./handbook";
 import { escapeHtml } from "./html";
 
 const source = `${repository}/blob/production`;
@@ -20,14 +21,15 @@ export function Pages(license: string, notice: string, thirdPartyNotices: string
         <h2>Install</h2><ol class="install-steps"><li><strong>Open the disk image.</strong> Download the DMG above on an Apple silicon Mac running macOS 26 or later.</li><li><strong>Drag Shaar to Applications.</strong> The published app is Developer ID signed and notarized by Apple.</li><li><strong>Open Shaar from Applications.</strong> Create a profile and a Space, then start browsing.</li></ol>
         <p>Prefer an archive? <a href="${release.zip}">Download the ZIP</a>. Intel Macs, Windows and Linux are not currently supported.</p>
         <h2>Updates</h2><p>Release builds use Sparkle for automatic updates. The update feed remains at <a href="${appcast}">${appcast}</a>.</p>
-        <div class="related-links"><a href="/changelog/">Read release notes ↗</a><a href="/#spaces">Explore Shaar ${release.version} ↗</a><a href="/verification/">Security & verification ↗</a><a href="/building/">Build from source ↗</a><a href="${repository}/releases">All published releases ↗</a></div>`,
+        <div class="related-links"><a href="/handbook/">Read the Shaar Handbook ↗</a><a href="/changelog/">Read release notes ↗</a><a href="/#spaces">Explore Shaar ${release.version} ↗</a><a href="/verification/">Security & verification ↗</a><a href="/building/">Build from source ↗</a><a href="${repository}/releases">All published releases ↗</a></div>`,
     },
+    handbookPage(),
     {
       path: "/changelog/",
       title: "Changelog",
       heading: "Changelog",
       description: `Release notes for Shaar ${release.version}.`,
-      body: `<article class="release-notes"><div class="release-heading"><h2>${release.version} <span class="tag">Current release</span></h2></div><p>Public beta for macOS 26 or later on Apple silicon. <a href="/#spaces">See it on the homepage</a>. Feedback belongs in <a href="${repository}/issues">GitHub Issues</a>.</p>${upcomingRelease.tour.map((group) => `<h3>${escapeHtml(group.heading)}</h3><ul>${group.items.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>`).join("")}<h3>Further improvements</h3><ul>${upcomingRelease.highlights.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul><p>DRM support in the public build awaits CDM licensing.</p><a class="text-link" href="${repository}/issues/3572">0.2.0 release checklist ↗</a></article><p class="source-note"><a href="/download/">Download Shaar ${release.version}</a>. <a href="${release.url}">Release ${release.version} notes and assets</a>.</p>`,
+      body: `<article class="release-notes"><div class="release-heading"><h2>${release.version} <span class="tag">Current release</span></h2></div><p>Public beta for macOS 26 or later on Apple silicon. <a href="/handbook/">Read the Shaar Handbook</a> or <a href="/#spaces">see it on the homepage</a>. Feedback belongs in <a href="${repository}/issues">GitHub Issues</a>.</p>${upcomingRelease.tour.map((group) => `<h3>${escapeHtml(group.heading)}</h3><ul>${group.items.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>`).join("")}<h3>Highlights in ${release.version}</h3><ul>${upcomingRelease.highlights.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul></article><p class="source-note"><a href="/download/">Download Shaar ${release.version}</a>. <a href="${release.url}">Release ${release.version} notes and assets</a>.</p>`,
     },
     {
       path: "/building/",

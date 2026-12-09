@@ -105,6 +105,8 @@ final class BrowserEngine {
   @ObservationIgnored private var delayedRefreshTasks: [UUID: Task<Void, Never>] = [:]
   @ObservationIgnored var onExtensionInstallApproved: ((String, String) -> Void)?
   @ObservationIgnored var onProfileLoaded: ((UUID) -> Void)?
+  @ObservationIgnored var onHTMLFullscreenChanged: ((Bool) -> Void)?
+  private var htmlFullscreenTabs: Set<UUID> = []
   @ObservationIgnored private var pendingInstallMetadata:
     [String: (extensionID: String, version: String, isInstall: Bool)] = [:]
   private struct ApprovedPermissionKey: Hashable {
@@ -616,6 +618,9 @@ final class BrowserEngine {
     callbacks.onPictureInPictureChanged = { [weak self] identity, active in
       self?.receivePictureInPicture(identity, active: active)
     }
+    callbacks.onTabFullscreenChanged = { [weak self] identity, active in
+      self?.receiveTabFullscreen(identity, active: active)
+    }
     pictureInPictureControls.onCommand = { [weak self] tab, command in
       self?.performPictureInPicture(command, tabID: tab)
     }
@@ -1120,6 +1125,7 @@ final class BrowserEngine {
       cancelDevelopmentProbe(tabID: removed)
       mediaAccess[removed] = nil
       forgetMedia(removed)
+      htmlFullscreenTabs.remove(removed)
       clearFavicon(removed)
     }
     for profile in Set(session.spaces.map(\.profileID)) where !deletingProfiles.contains(profile) {
@@ -1232,6 +1238,7 @@ final class BrowserEngine {
     // activates the next tab. A switch that is not leaving a playing video does not wait.
     pictureInPictureEnterGate.startSwitch()
     handOffPictureInPicture()
+    syncHTMLFullscreen()
     let waitingToHidePlayingVideo = pictureInPictureEnterGate.deferActivationIfRequested {
       [weak self] in
       self?.activateReconciledSelection(generation: generation)
@@ -1408,6 +1415,25 @@ final class BrowserEngine {
   }
 
   var pendingDelayedRefreshTaskCount: Int { delayedRefreshTasks.count }
+
+  func receiveTabFullscreen(_ identity: String, active: Bool) {
+    guard let id = UUID(uuidString: identity) else { return }
+    if active {
+      htmlFullscreenTabs.insert(id)
+    } else {
+      htmlFullscreenTabs.remove(id)
+    }
+    syncHTMLFullscreen()
+  }
+
+  private func syncHTMLFullscreen() {
+    guard let store else { return }
+    let active =
+      store.session.selectedPage.map { htmlFullscreenTabs.contains($0.tab.id) } ?? false
+    guard store.isHTMLFullscreen != active else { return }
+    store.isHTMLFullscreen = active
+    onHTMLFullscreenChanged?(active)
+  }
 
   func scheduleDelayedRefreshes(
     after delays: [Int], action: @escaping @MainActor () -> Void

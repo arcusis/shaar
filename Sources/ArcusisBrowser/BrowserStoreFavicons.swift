@@ -11,8 +11,12 @@ extension BrowserStore {
   func favicon(for tab: BrowserTab, profileID: UUID) -> NSImage? {
     if let live = engine?.favicons[tab.id] { return live }
     if isPrivate { return nil }
-    guard let itemID = faviconItemID(forTab: tab.id) else { return nil }
-    return faviconCache?.icon(for: itemID, profileID: profileID)
+    if let itemID = faviconItemID(forTab: tab.id),
+      let cached = faviconCache?.icon(for: itemID, profileID: profileID)
+    {
+      return cached
+    }
+    return faviconCache?.icon(forHost: tab.url.host, profileID: profileID)
   }
 
   /// The live page icon, or the last icon saved for the Favorite.
@@ -43,8 +47,8 @@ extension BrowserStore {
     }
   }
 
-  /// Saves a page icon for a pinned tab or Favorite.
-  /// Ordinary tabs and private windows show the live icon and do not write a file.
+  /// Saves a page icon for any non-private tab or Favorite so sleeping and unloaded tabs
+  /// keep their real icons in the sidebar. Private windows never write to disk.
   func rememberFavicon(_ image: NSImage, forTab tabID: UUID, host: String? = nil) {
     guard !isPrivate, remembersFavicon(forTab: tabID) else { return }
     guard let itemID = faviconItemID(forTab: tabID),
@@ -73,8 +77,7 @@ extension BrowserStore {
 
   func remembersFavicon(forTab tabID: UUID) -> Bool {
     switch session.page(forTabID: tabID) {
-    case .favorite: true
-    case .tab(let tab): tab.isPinned
+    case .favorite, .tab: true
     default: false
     }
   }

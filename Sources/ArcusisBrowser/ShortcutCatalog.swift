@@ -87,7 +87,7 @@ struct ShortcutCatalog {
   /// These menu actions intentionally have no shortcut; web pages keep those keys.
   static let unassignedTitles: Set<String> = [
     "About \(ProductIdentity.name)", "Check for Updates…", "Show All", "Bring All to Front",
-    "Share Page…", "Paste and Go", "Reopen Last Closed Window",
+    "Share Page…", "Paste and Go", "Reopen Last Closed Window", "Restore Previous Session",
   ]
 
   static func shortcut(for command: BrowserMenuCommand) -> (
@@ -146,7 +146,9 @@ struct ShortcutCatalog {
     case .downloads: ("j", [.command, .shift])
     case .extensions: ("e", [.command, .shift])
     case .zoomWindow: ("m", [.command, .control])
-    case .bringAllToFront, .checkForUpdates, .sharePage, .reopenClosedWindow, .pasteAndGo: nil
+    case .bringAllToFront, .checkForUpdates, .sharePage, .reopenClosedWindow,
+      .restorePreviousSession, .pasteAndGo:
+      nil
     case .help: ("?", .command)
     case .minimizeWindow: ("m", .command)
     case .settings: (",", .command)

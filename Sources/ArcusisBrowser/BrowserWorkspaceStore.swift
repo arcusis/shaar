@@ -11,11 +11,14 @@ import Observation
 final class BrowserWorkspaceStore {
   private(set) var workspace: BrowserWorkspace
   private(set) var storageNotice: String?
+  private(set) var previousExitWasUnclean = false
+  private(set) var recoverableSessionBackup: WorkspaceFile.SessionBackup?
   @ObservationIgnored private(set) var stores: [UUID: BrowserStore] = [:]
   @ObservationIgnored private let file: WorkspaceFile?
   @ObservationIgnored private var maySave = true
   @ObservationIgnored private let snapshotScheduler = SnapshotSaveScheduler()
   @ObservationIgnored private let faviconCache: FaviconCache?
+  @ObservationIgnored var onRestoreSessionBackup: ((WorkspaceFile.SessionBackup) -> Void)?
 
   init(
     file: WorkspaceFile? = nil, initialSession: BrowserSession = .fresh(),
@@ -36,6 +39,12 @@ final class BrowserWorkspaceStore {
         ShellL10n.string(
           "Saved windows could not be restored. The original files are preserved; changes in these temporary windows will not be saved."
         )
+    }
+    previousExitWasUnclean = file?.markSessionActive() ?? false
+    if maySave, let candidate = file?.bestRecoverableBackup(comparedTo: workspace),
+      previousExitWasUnclean || workspace.totalTabCount == 0
+    {
+      recoverableSessionBackup = candidate
     }
     for window in workspace.windows { attach(window) }
     if isNew && maySave { persistSnapshot() }
@@ -58,9 +67,50 @@ final class BrowserWorkspaceStore {
   }
 
   func removeWindow(_ id: UUID) throws {
+    if maySave { file?.saveRollingBackupNow(workspace) }
     try workspace.removeWindow(id)
     stores[id] = nil
     saveAndBroadcast()
+  }
+
+  /// Records a rolling backup immediately before a destructive window close or shutdown.
+  func capturePreCloseBackup() {
+    guard maySave else { return }
+    file?.saveRollingBackupNow(workspace)
+  }
+
+  func markCleanShutdown() {
+    file?.markCleanShutdown()
+  }
+
+  func saveLastClosedWindow(_ window: WorkspaceWindow?) {
+    guard maySave else { return }
+    file?.saveLastClosedWindow(window)
+  }
+
+  func loadLastClosedWindow() -> WorkspaceWindow? {
+    file?.loadLastClosedWindow()
+  }
+
+  func latestRecoverableBackup() -> WorkspaceFile.SessionBackup? {
+    file?.bestRecoverableBackup(comparedTo: workspace)
+  }
+
+  func loadSessionBackup(_ backup: WorkspaceFile.SessionBackup) throws -> BrowserWorkspace {
+    guard let file else { throw WorkspaceError.invalidState }
+    return try file.loadBackup(at: backup.url)
+  }
+
+  func dismissSessionRecovery() {
+    recoverableSessionBackup = nil
+    syncRecoveryBannerToStores()
+  }
+
+  func syncRecoveryBannerToStores() {
+    let banner = recoverableSessionBackup
+    for store in stores.values {
+      store.sessionRecoveryBackup = banner
+    }
   }
 
   func focusWindow(_ id: UUID) throws {
@@ -159,6 +209,13 @@ final class BrowserWorkspaceStore {
       return self.changed(window.id, session: session, deferred: deferred)
     }
     stores[window.id]?.faviconCache = faviconCache
+    stores[window.id]?.sessionRecoveryBackup = recoverableSessionBackup
+    stores[window.id]?.onRestoreSessionBackup = { [weak self] backup in
+      self?.onRestoreSessionBackup?(backup)
+    }
+    stores[window.id]?.onDismissSessionRecovery = { [weak self] in
+      self?.dismissSessionRecovery()
+    }
     stores[window.id]?.sharedPinID = { [weak self] tabID in
       self?.workspace.window(window.id)?.pins.first { $0.tabID == tabID }?.pinID
     }

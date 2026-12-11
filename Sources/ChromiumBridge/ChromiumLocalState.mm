@@ -108,3 +108,73 @@ BOOL ARCDisableHttpsFirstDialog(NSURL *userDataDirectory) {
       ![json writeToURL:url options:NSDataWritingAtomic error:nil]) return NO;
   return [files setAttributes:@{NSFilePosixPermissions: @0600} ofItemAtPath:url.path error:nil];
 }
+
+// Chromium 157's FedCmAccountSelectionView dereferences views::Widget::GetWidgetForNativeWindow
+// which is null for Shaar's native AppKit window. Blocking the webid-api default content setting
+// (CONTENT_SETTING_BLOCK = 2) prevents passive FedCM prompts on pre-engine-58 binaries; engine-58
+// also disables the FedCm feature flag and null-guards FedCmAccountSelectionView::CreateDialogWidget.
+static NSString *const ARCFedCmContentSettingKey = @"webid-api";
+static const NSInteger ARCContentSettingBlock = 2;
+
+static BOOL ARCDisableFedCmInProfileDirectory(NSURL *profileDirectory) {
+  NSURL *url = [profileDirectory URLByAppendingPathComponent:@"Preferences"];
+  BOOL readable = NO;
+  NSMutableDictionary *prefs = ARCReadLocalState(url, &readable);
+  if (!readable) return NO;
+  id profileValue = prefs[@"profile"];
+  NSMutableDictionary *profile = nil;
+  if (!profileValue) {
+    profile = [NSMutableDictionary dictionary];
+  } else if ([profileValue isKindOfClass:NSMutableDictionary.class]) {
+    profile = profileValue;
+  } else if ([profileValue isKindOfClass:NSDictionary.class]) {
+    profile = [profileValue mutableCopy];
+  } else {
+    return NO;
+  }
+  id defaultsValue = profile[@"default_content_setting_values"];
+  NSMutableDictionary *defaults = nil;
+  if (!defaultsValue) {
+    defaults = [NSMutableDictionary dictionary];
+  } else if ([defaultsValue isKindOfClass:NSMutableDictionary.class]) {
+    defaults = defaultsValue;
+  } else if ([defaultsValue isKindOfClass:NSDictionary.class]) {
+    defaults = [defaultsValue mutableCopy];
+  } else {
+    return NO;
+  }
+  if ([defaults[ARCFedCmContentSettingKey] isEqual:@(ARCContentSettingBlock)]) return YES;
+  defaults[ARCFedCmContentSettingKey] = @(ARCContentSettingBlock);
+  profile[@"default_content_setting_values"] = defaults;
+  prefs[@"profile"] = profile;
+  NSData *json = [NSJSONSerialization dataWithJSONObject:prefs options:0 error:nil];
+  NSFileManager *files = NSFileManager.defaultManager;
+  NSDictionary *owner = @{NSFilePosixPermissions: @0700};
+  if (!json || ![files createDirectoryAtURL:profileDirectory withIntermediateDirectories:YES
+                                 attributes:owner error:nil] ||
+      ![json writeToURL:url options:NSDataWritingAtomic error:nil]) return NO;
+  return [files setAttributes:@{NSFilePosixPermissions: @0600} ofItemAtPath:url.path error:nil];
+}
+
+BOOL ARCDisableFedCm(NSURL *userDataDirectory) {
+  NSFileManager *files = NSFileManager.defaultManager;
+  NSMutableArray<NSURL *> *profileDirectories = [NSMutableArray array];
+  NSURL *defaultProfile = [userDataDirectory URLByAppendingPathComponent:@"Default"];
+  [profileDirectories addObject:defaultProfile];
+  NSArray<NSURL *> *children = [files contentsOfDirectoryAtURL:userDataDirectory
+                                    includingPropertiesForKeys:@[NSURLIsDirectoryKey]
+                                                       options:NSDirectoryEnumerationSkipsHiddenFiles
+                                                         error:nil];
+  for (NSURL *child in children) {
+    NSNumber *isDirectory = nil;
+    if (![child getResourceValue:&isDirectory forKey:NSURLIsDirectoryKey error:nil] ||
+        !isDirectory.boolValue) continue;
+    NSString *name = child.lastPathComponent;
+    if ([name hasPrefix:@"Profile "]) [profileDirectories addObject:child];
+  }
+  BOOL allSucceeded = YES;
+  for (NSURL *profileDir in profileDirectories) {
+    if (!ARCDisableFedCmInProfileDirectory(profileDir)) allSucceeded = NO;
+  }
+  return allSucceeded;
+}

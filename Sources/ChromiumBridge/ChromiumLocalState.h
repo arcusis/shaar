@@ -13,6 +13,10 @@ FOUNDATION_EXPORT BOOL ARCDisableBackgroundMode(NSURL *userDataDirectory);
 /// Keeps the full-page HTTPS-only interstitial. Merges the labs flag; leaves an unreadable file in place.
 FOUNDATION_EXPORT BOOL ARCDisableHttpsFirstDialog(NSURL *userDataDirectory);
 
+/// Blocks passive FedCM prompts across Chromium profiles so detached windows without a Chrome views::Widget
+/// host do not invoke FedCmAccountSelectionView. Leaves unreadable preference files in place.
+FOUNDATION_EXPORT BOOL ARCDisableFedCm(NSURL *userDataDirectory);
+
 #ifdef __cplusplus
 }
 #endif

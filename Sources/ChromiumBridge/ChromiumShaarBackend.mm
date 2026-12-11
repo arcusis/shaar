@@ -647,6 +647,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   _shaarUserDataDirectory = directory;
   ARCDisableBackgroundMode(directory);
   ARCDisableHttpsFirstDialog(directory);
+  ARCDisableFedCm(directory);
   char *resolved = realpath(directory.fileSystemRepresentation, nullptr);
   if (!resolved) return 1;
   NSString *path = [NSString stringWithUTF8String:resolved];

@@ -196,3 +196,11 @@ import Testing
   let original = URL(string: "https://www.google.com/url?q=https:/missing-host")!
   #expect(CleanLink.clean(original) == original)
 }
+
+@Test func cleanLinkRemovesAdditionalCommonTrackingParameters() {
+  let input = URL(
+    string:
+      "https://example.com/post?ttclid=1&twclid=2&yclid=3&li_fat_id=4&_hsenc=5&_hsmi=6&mkt_tok=7&ref_src=tw&ref_url=https%3A%2F%2Fx.com&page=3"
+  )!
+  #expect(CleanLink.clean(input).absoluteString == "https://example.com/post?page=3")
+}

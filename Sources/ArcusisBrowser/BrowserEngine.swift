@@ -1161,22 +1161,11 @@ final class BrowserEngine {
           lazy: lazyPinnedTabs,
           keepAlive: tab.keepAlive)
         guard decision == .materialize else { continue }
-        guard events.router.bindTab(tab.id.uuidString, windowID: windowID) else {
-          failedTabs.insert(tab.id)
-          notice = ShellL10n.string("A saved tab already belongs to another window.")
-          continue
-        }
-        liveTabs.insert(tab.id)
-        do {
-          try runtime.openTabID(
-            tab.id.uuidString, profileID: space.profileID.uuidString, windowID: windowID,
-            url: tab.url.absoluteString)
-        } catch {
-          if recoverMissingWindow() { return }
-          events.router.forgetTab(tab.id.uuidString, windowID: windowID)
-          liveTabs.remove(tab.id)
-          failedTabs.insert(tab.id)
-          notice = ShellL10n.string("This tab could not be opened. Try reloading it.")
+        if !openAndBindTab(
+          tab, profileID: space.profileID,
+          duplicateWindowNotice: ShellL10n.string("A saved tab already belongs to another window."))
+        {
+          return
         }
       }
     }
@@ -1195,22 +1184,12 @@ final class BrowserEngine {
         lazy: lazyPinnedTabs,
         keepAlive: page.tab.keepAlive)
       guard decision == .materialize else { continue }
-      guard events.router.bindTab(page.tab.id.uuidString, windowID: windowID) else {
-        failedTabs.insert(page.tab.id)
-        notice = ShellL10n.string("A saved Favorite page already belongs to another window.")
-        continue
-      }
-      liveTabs.insert(page.tab.id)
-      do {
-        try runtime.openTabID(
-          page.tab.id.uuidString, profileID: favorite.profileID.uuidString, windowID: windowID,
-          url: page.tab.url.absoluteString)
-      } catch {
-        if recoverMissingWindow() { return }
-        events.router.forgetTab(page.tab.id.uuidString, windowID: windowID)
-        liveTabs.remove(page.tab.id)
-        failedTabs.insert(page.tab.id)
-        notice = ShellL10n.string("This tab could not be opened. Try reloading it.")
+      if !openAndBindTab(
+        page.tab, profileID: favorite.profileID,
+        duplicateWindowNotice: ShellL10n.string(
+          "A saved Favorite page already belongs to another window."))
+      {
+        return
       }
     }
     for profile in loadedProfiles where !deletingProfiles.contains(profile) {
@@ -1252,6 +1231,31 @@ final class BrowserEngine {
       if $1.isPinned { $0.pinned.append($1) } else { $0.unpinned.append($1) }
     }
     return partition.pinned + partition.unpinned + favorites
+  }
+
+  /// Binds and opens a tab in the native runtime. Returns `false` if the window was missing
+  /// and recovery was triggered (caller should abort `reconcile()`).
+  private func openAndBindTab(
+    _ tab: BrowserTab, profileID: UUID, duplicateWindowNotice: String
+  ) -> Bool {
+    guard events.router.bindTab(tab.id.uuidString, windowID: windowID) else {
+      failedTabs.insert(tab.id)
+      notice = duplicateWindowNotice
+      return true
+    }
+    liveTabs.insert(tab.id)
+    do {
+      try runtime.openTabID(
+        tab.id.uuidString, profileID: profileID.uuidString, windowID: windowID,
+        url: tab.url.absoluteString)
+    } catch {
+      if recoverMissingWindow() { return false }
+      events.router.forgetTab(tab.id.uuidString, windowID: windowID)
+      liveTabs.remove(tab.id)
+      failedTabs.insert(tab.id)
+      notice = ShellL10n.string("This tab could not be opened. Try reloading it.")
+    }
+    return true
   }
 
   /// Applies an engine activation, or remembers it when reconcile is already on the stack.

@@ -10,12 +10,16 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+from probe_runner import crash_names
 
-CRASHES = Path.home() / "Library/Logs/DiagnosticReports"
+
 MARKER = b"plain-http-loaded"
 
 
@@ -33,19 +37,6 @@ class Fixture(BaseHTTPRequestHandler):
 
     def log_message(self, *_args: object) -> None:
         pass
-
-
-def crash_names() -> set[str]:
-    names = set()
-    for directory in (CRASHES, CRASHES / "Retired"):
-        if not directory.is_dir():
-            continue
-        names.update(
-            path.name for path in directory.iterdir()
-            if path.suffix in {".ips", ".crash"}
-            and path.name.startswith(("Shaar", "ArcusisBrowser", "Chromium"))
-        )
-    return names
 
 
 def launch(app: Path, root: Path, url: str, *, upgrade: bool) -> dict:

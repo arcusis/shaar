@@ -132,6 +132,7 @@ struct MiniBrowserWindow: View {
   let onNavigate: (String) -> Void
   let onDestination: (UUID) -> Bool
   let onOpen: () -> Void
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var address: String
   @State private var destination: MiniDestinationSelection
 
@@ -194,6 +195,7 @@ struct MiniBrowserWindow: View {
         }
       }
     }
+    .overlay { BrowserToastOverlay(message: store.toast, reduceMotion: reduceMotion) }
     .onChange(of: store.session.selectedSpace.selectedTab?.url) { _, url in
       if let url { address = url.absoluteString }
     }

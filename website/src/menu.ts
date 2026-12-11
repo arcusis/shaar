@@ -3,32 +3,64 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 export function initializeMenu(document: Document): void {
-  const button = document.querySelector<HTMLButtonElement>(".menu-control");
-  const navigation = document.querySelector<HTMLElement>(".mobile-nav");
-  if (!button || !navigation) return;
-  button.hidden = false;
-  const close = () => {
+  const buttons = [...document.querySelectorAll<HTMLButtonElement>(".menu-control")];
+  if (!buttons.length) return;
+
+  const pairs = buttons
+    .map((button) => {
+      const targetId = button.getAttribute("aria-controls");
+      const navigation =
+        (targetId ? document.getElementById(targetId) : null) ??
+        button.closest("header, section")?.querySelector<HTMLElement>(".mobile-nav") ??
+        document.querySelector<HTMLElement>(".mobile-nav");
+      return navigation ? { button, navigation } : null;
+    })
+    .filter((entry): entry is { button: HTMLButtonElement; navigation: HTMLElement } =>
+      Boolean(entry),
+    );
+
+  if (!pairs.length) return;
+
+  const closePair = ({
+    button,
+    navigation,
+  }: {
+    button: HTMLButtonElement;
+    navigation: HTMLElement;
+  }) => {
     delete navigation.dataset.open;
     button.setAttribute("aria-expanded", "false");
     button.textContent = "Menu";
   };
-  button.addEventListener("click", () => {
-    if (navigation.dataset.open) {
-      close();
-      return;
-    }
-    navigation.dataset.open = "true";
-    button.setAttribute("aria-expanded", "true");
-    button.textContent = "Close";
-  });
-  navigation.addEventListener("click", (event) => {
-    const target = event.target as Element | null;
-    if (target && typeof target.closest === "function" && target.closest("a")) close();
-  });
+
+  for (const pair of pairs) {
+    const { button, navigation } = pair;
+    button.hidden = false;
+    button.addEventListener("click", () => {
+      if (navigation.dataset.open) {
+        closePair(pair);
+        return;
+      }
+      for (const other of pairs) {
+        if (other !== pair && other.navigation.dataset.open) closePair(other);
+      }
+      navigation.dataset.open = "true";
+      button.setAttribute("aria-expanded", "true");
+      button.textContent = "Close";
+    });
+    navigation.addEventListener("click", (event) => {
+      const target = event.target as Element | null;
+      if (target && typeof target.closest === "function" && target.closest("a")) closePair(pair);
+    });
+  }
+
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && navigation.dataset.open) {
-      close();
-      button.focus();
+    if (event.key !== "Escape") return;
+    for (const pair of pairs) {
+      if (pair.navigation.dataset.open) {
+        closePair(pair);
+        pair.button.focus();
+      }
     }
   });
 }

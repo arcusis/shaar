@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { parseHTML } from "linkedom";
+import { HomePage } from "../src/components/home";
 import { Navigation } from "../src/components/navigation";
 import { initializeMenu } from "../src/menu";
 
@@ -41,4 +42,23 @@ test("mobile navigation opens and Escape closes it with focus restored", () => {
   navigation.querySelector<HTMLAnchorElement>('a[aria-current="page"]')?.click();
   assert.equal(navigation.dataset.open, undefined);
   assert.equal(button.getAttribute("aria-expanded"), "false");
+});
+
+test("home hero exposes a working mobile navigation menu control", () => {
+  const document = parseHTML(HomePage()).document;
+  const heroButton = document.querySelector<HTMLButtonElement>(
+    '.hero-nav .menu-control[aria-controls="hero-mobile-navigation"]',
+  );
+  const heroNav = document.getElementById("hero-mobile-navigation");
+  assert.ok(heroButton);
+  assert.ok(heroNav);
+
+  initializeMenu(document);
+  assert.equal(heroButton.hidden, false);
+  heroButton.click();
+  assert.equal(heroNav.dataset.open, "true");
+  assert.equal(heroButton.getAttribute("aria-expanded"), "true");
+  heroNav.querySelector("a")?.click();
+  assert.equal(heroNav.dataset.open, undefined);
+  assert.equal(heroButton.getAttribute("aria-expanded"), "false");
 });

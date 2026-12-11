@@ -8,6 +8,7 @@ const origin = process.env.SITE_CHECK_ORIGIN ?? "http://localhost:8787";
 const paths = [
   "/",
   "/download/",
+  "/handbook/",
   "/changelog/",
   "/building/",
   "/privacy/",
@@ -63,5 +64,5 @@ for (const path of [
   assert.equal(response.status, 200, path);
 }
 console.log(
-  "Wrangler HTTP checks passed: 8 pages, headers, assets, directory redirect, 404, and appcast boundary.",
+  "Wrangler HTTP checks passed: 9 pages, headers, assets, directory redirect, 404, and appcast boundary.",
 );

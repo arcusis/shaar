@@ -49,6 +49,7 @@ test("homepage tour keeps a short list of distinct screenshots and a thumbnail g
   assert.equal(text.includes("parity-user"), false);
   assert.equal(text.includes("127.0.0.1"), false);
   assert.equal(text.includes("0.1.0"), false);
+  assert.equal(text.includes("0.2.0"), false);
   assert.match(text, /v0\.3\.0 beta available/);
   assert.match(text, /Current release 0\.3\.0/);
   assert.match(text, /Shaar 0\.3\.0 · MPL-2\.0/);
@@ -56,7 +57,8 @@ test("homepage tour keeps a short list of distinct screenshots and a thumbnail g
   assert.equal(text.includes("Preview 0.2.0"), false);
   assert.equal(text.includes("Unknown access"), false);
   assert.equal(text.includes("did not provide a complete site access list"), false);
-  assert.ok(document.querySelector("#extensions .tour-shot img"));
+  assert.ok(document.querySelector("#extensions .tour-image img"));
+  assert.ok(document.querySelector("#extension-consent .tour-shot img"));
   assert.ok(document.querySelector("#stop-loading .tour-shot img"));
 });
 
@@ -73,6 +75,12 @@ test("download, handbook, and changelog treat 0.3.0 as the current release", () 
   assert.match(download.body, /Shaar 0\.3\.0/);
   assert.match(handbook.body, /\/assets\/screens\/spaces\.webp/);
   assert.match(handbook.body, /\/assets\/screens\/command-t\.webp/);
+  assert.match(handbook.body, /⌥⇧⌘C/);
+  const handbookDoc = parseHTML(handbook.body).document;
+  for (const image of handbookDoc.querySelectorAll("img")) {
+    assert.ok(image.getAttribute("width"), image.getAttribute("src") ?? "handbook img");
+    assert.ok(image.getAttribute("height"), image.getAttribute("src") ?? "handbook img");
+  }
   assert.equal(download.body.includes("0.1.0"), false);
   assert.equal(download.body.includes("Coming in"), false);
   assert.equal(changelog.body.includes("Coming soon"), false);
@@ -104,6 +112,5 @@ test("tour stays readable without JavaScript and honors reduced motion", () => {
   const styles = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
   assert.match(styles, /@media \(prefers-reduced-motion: reduce\)/);
   assert.equal(styles.includes(".tour-preview"), false);
-  assert.match(styles, /\.tour-shot\s*\{[^}]*aspect-ratio:\s*4\s*\/\s*3/);
   assert.match(styles, /\.tour-card \.tour-shot img\s*\{[^}]*object-fit:\s*contain/);
 });

@@ -19,7 +19,7 @@ struct InspectorActionsView: View {
               .font(.system(size: 11, weight: .medium))
           }.padding(.horizontal, 8).frame(height: 27)
         }.buttonStyle(.plain).disabled(!model.aiCopy.canCopy)
-          .help(InspectorL10n.string("Copy context and screenshot (Command-Shift-C)"))
+          .help(actionHelp("Copy context and screenshot", command: .inspectorCopy))
         Rectangle().fill(.primary.opacity(0.12)).frame(width: 0.5, height: 15)
         Button {
           model.presentation.copyMenuOpen.toggle()

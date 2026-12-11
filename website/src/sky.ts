@@ -90,6 +90,7 @@ export interface SkyState {
   stars: number;
   day: number;
   night: boolean;
+  twilight: boolean;
   sun: Point;
   moon: Point;
 }
@@ -122,6 +123,7 @@ export function skyState(mode: SkyMode, now: Date): SkyState {
     stars,
     day: Math.max(0, Math.min(1, (sun.elevation + 4) / 16)),
     night: sun.elevation < -3,
+    twilight: sun.elevation >= -7 && sun.elevation <= 2,
     sun: placement(sun.hourAngle, sun.elevation),
     moon: placement(moonAngle, Math.max(-20, -sun.elevation)),
   };
@@ -145,6 +147,8 @@ function render(landscape: HTMLElement, state: SkyState): void {
   if (frame) {
     if (state.night) frame.dataset.night = "true";
     else delete frame.dataset.night;
+    if (state.twilight) frame.dataset.twilight = "true";
+    else delete frame.dataset.twilight;
   }
 }
 

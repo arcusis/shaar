@@ -31,7 +31,7 @@ function downloadButton(): string {
 
 // Nav that sits inside the home hero frame.
 export function HeroNavigation(): string {
-  return `<nav class="hero-nav" aria-label="Main navigation">${Wordmark()}<div class="hero-nav-links">${links("/")}</div>${downloadButton()}</nav>`;
+  return `<div class="hero-nav-bar"><nav class="hero-nav" aria-label="Main navigation">${Wordmark()}<div class="hero-nav-links">${links("/")}</div><div class="nav-actions">${downloadButton()}<button class="menu-control" type="button" aria-expanded="false" aria-controls="hero-mobile-navigation" hidden>Menu</button></div></nav><nav class="mobile-nav hero-mobile-nav" id="hero-mobile-navigation" aria-label="Hero mobile navigation">${links("/")}${navigationLink("/privacy/", "Privacy", "/")}</nav></div>`;
 }
 
 // Sticky bar. On the home page it slides in once the hero frame scrolls away.

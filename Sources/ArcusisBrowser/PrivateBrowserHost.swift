@@ -57,6 +57,11 @@ final class PrivateBrowserHost {
     self.sourceProfileID = sourceProfileID
   }
 
+  isolated deinit {
+    guard !isDetached else { return }
+    detach(allowingSelfRetry: false)
+  }
+
   var activeOwner: Owner? {
     var window = keyWindow()
     while let parent = window?.sheetParent { window = parent }
@@ -171,8 +176,12 @@ final class PrivateBrowserHost {
   }
 
   func detach() {
+    detach(allowingSelfRetry: true)
+  }
+
+  private func detach(allowingSelfRetry: Bool) {
     guard !isDetached else {
-      retryPendingContextReleases()
+      if allowingSelfRetry { retryPendingContextReleases() }
       return
     }
     isDetached = true
@@ -189,7 +198,16 @@ final class PrivateBrowserHost {
     runtime.onPrivateWindowClosed = nil
     for owner in owners.values { retire(owner) }
     owners.removeAll()
-    retryPendingContextReleases()
+    if allowingSelfRetry {
+      retryPendingContextReleases()
+    } else {
+      for context in Array(contextsAwaitingRelease) {
+        let remaining = max(1, 15 - contextReleaseAttempts[context, default: 0])
+        Self.retryContextRelease(context, runtime: runtime, attemptsRemaining: remaining)
+      }
+      contextsAwaitingRelease.removeAll()
+      contextReleaseAttempts.removeAll()
+    }
   }
 
   static func retireHostingContent<Content: View>(_ hosting: NSHostingView<Content?>) {

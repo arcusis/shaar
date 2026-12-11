@@ -8,7 +8,8 @@ import Foundation
 public enum CleanLink {
   private static let trackingKeys: Set<String> = [
     "fbclid", "gclid", "dclid", "gbraid", "wbraid", "msclkid", "mc_cid", "mc_eid", "igsh",
-    "igshid",
+    "igshid", "ttclid", "twclid", "yclid", "li_fat_id", "_hsenc", "_hsmi", "mkt_tok", "ref_src",
+    "ref_url",
   ]
   private static let amazonTrackingKeys: Set<String> = ["ref", "tag", "psc", "content-id"]
   private static let amazonTrackingPrefixes = ["ref_", "pd_rd_", "pf_rd_"]

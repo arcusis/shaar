@@ -11,10 +11,15 @@ import os
 from pathlib import Path
 import struct
 import subprocess
+import sys
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import zlib
+
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+from probe_runner import verification_app_path
 
 
 def png() -> bytes:
@@ -76,15 +81,6 @@ def run_probe(app: Path, root: Path, data: Path, report: Path, page: str,
             f"favicon probe exit={process.returncode}: {process.stderr[-2500:]} "
             f"report={report.read_text() if report.exists() else 'missing'}")
     return process, json.loads(report.read_text())
-
-
-def verification_app_path(value: str) -> Path:
-    app = Path(value)
-    executable = app / "Contents/MacOS/ShaarVerification"
-    if not app.is_dir() or not executable.is_file():
-        raise argparse.ArgumentTypeError(
-            f"verification app is missing or incomplete: {app}")
-    return app
 
 
 def main() -> None:

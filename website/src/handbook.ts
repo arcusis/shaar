@@ -4,8 +4,25 @@
 
 import { commandInterfaceName, release, repository, type SitePage } from "./content";
 
+const figureDimensions: Record<string, [width: number, height: number]> = {
+  "spaces.webp": [1440, 960],
+  "profiles.webp": [900, 732],
+  "command-t.webp": [1440, 960],
+  "hebrew-window.webp": [1440, 960],
+  "web-store-bitwarden-consent.webp": [436, 335],
+  "extensions.webp": [1440, 960],
+  "picture-in-picture.webp": [356, 200],
+  "permission-camera-mic-location.webp": [416, 342],
+  "site-controls.webp": [1440, 960],
+  "https-first-warning.webp": [1440, 960],
+  "sleeping-tabs-settings.webp": [900, 732],
+  "private-window-light.webp": [1100, 720],
+};
+
 function figure(file: string, alt: string, caption: string): string {
-  return `<figure class="handbook-figure"><img src="/assets/screens/${file}" alt="${alt}" loading="lazy"><figcaption>${caption}</figcaption></figure>`;
+  const dimensions = figureDimensions[file];
+  const size = dimensions ? ` width="${dimensions[0]}" height="${dimensions[1]}"` : "";
+  return `<figure class="handbook-figure"><img src="/assets/screens/${file}"${size} alt="${alt}" loading="lazy" decoding="async"><figcaption>${caption}</figcaption></figure>`;
 }
 
 export function handbookPage(): SitePage {
@@ -33,7 +50,7 @@ export function handbookPage(): SitePage {
       ${figure("profiles.webp", "Profile settings showing theme color, search engine, Spaces, and connected accounts", "Settings → Profiles lets you assign Spaces, search engines, download folders, and connected accounts per profile.")}
 
       <h2 id="keyboard-and-nativ">2. Keyboard shortcuts &amp; ${commandInterfaceName}</h2>
-      <p>Press <code>⌘T</code> anywhere to open <strong>${commandInterfaceName}</strong>, Shaar's keyboard-first launcher. Search open tabs, favorites, history, bookmarks, and browser commands from one bar. Use <code>⇧⌘C</code> to copy a clean link stripped of tracking parameters (<code>utm_*</code>, <code>fbclid</code>, <code>gclid</code>, X share codes) while preserving useful parameters like YouTube timestamps.</p>
+      <p>Press <code>⌘T</code> anywhere to open <strong>${commandInterfaceName}</strong>, Shaar's keyboard-first launcher. Search open tabs, favorites, history, bookmarks, and browser commands from one bar. Use <code>⇧⌘C</code> to copy a clean link stripped of tracking parameters (<code>utm_*</code>, <code>fbclid</code>, <code>gclid</code>, X share codes) while preserving useful parameters like YouTube timestamps, or <code>⌥⇧⌘C</code> to copy structured page context for AI tools.</p>
       <p>All letter shortcuts resolve against your ASCII-capable layout, so <code>⌘C</code>, <code>⌘V</code>, <code>⌘T</code>, <code>⌘L</code>, and <code>⌘W</code> continue working seamlessly when typing in Hebrew or other non-Latin layouts.</p>
       ${figure("command-t.webp", "Nativ command bar open over a Shaar browsing Space", "Nativ (⌘T) searches tabs, history, bookmarks, and browser actions without leaving the keyboard.")}
       <table class="handbook-shortcuts">
@@ -42,6 +59,7 @@ export function handbookPage(): SitePage {
           <tr><td>Open ${commandInterfaceName} launcher / new tab</td><td><code>⌘T</code></td></tr>
           <tr><td>Focus address bar</td><td><code>⌘L</code></td></tr>
           <tr><td>Copy clean page URL</td><td><code>⇧⌘C</code></td></tr>
+          <tr><td>Copy for AI</td><td><code>⌥⇧⌘C</code></td></tr>
           <tr><td>Open link in background tab</td><td><code>⌘</code> + Click</td></tr>
           <tr><td>Switch Space left / right</td><td><code>⌃⌥[</code> / <code>⌃⌥]</code></td></tr>
           <tr><td>Toggle sidebar</td><td><code>⌘S</code></td></tr>

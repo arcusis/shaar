@@ -731,9 +731,63 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   NSDictionary *payload = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
   if (![payload isKindOfClass:NSDictionary.class]) return;
   [self shaarExtensionEvent:event payload:payload];
+  if (event->session_id.size) {
+    [self receivePrivateEvent:event payload:payload];
+    return;
+  }
   NSString *kind = payload[@"kind"];
-  if (event->kind == SHAAR_EVENT_ENGINE && !event->session_id.size &&
-      [kind isEqualToString:@"storage.keychainUnavailable"] &&
+  NSString *tabID = String(event->tab_id);
+  NSString *profileID = String(event->profile_id).uppercaseString;
+  switch (event->kind) {
+    case SHAAR_EVENT_ENGINE:
+      [self handleEngineEvent:kind payload:payload];
+      break;
+    case SHAAR_EVENT_PROFILE:
+      [self handleProfileEvent:kind profileID:profileID];
+      break;
+    case SHAAR_EVENT_PERMISSION:
+      [self handlePermissionEvent:event kind:kind payload:payload tabID:tabID profileID:profileID];
+      break;
+    case SHAAR_EVENT_JAVASCRIPT_DIALOG:
+    case SHAAR_EVENT_SAVE_PROMPT:
+      [self handlePromptEvent:event kind:kind payload:payload tabID:tabID profileID:profileID];
+      break;
+    case SHAAR_EVENT_EXTENSION:
+      if ([kind isEqualToString:@"installRequested"])
+        [self receiveExtensionInstallEvent:event payload:payload profileID:profileID tabID:tabID];
+      break;
+    case SHAAR_EVENT_DEVTOOLS:
+      [self handleDevToolsEvent:event kind:kind payload:payload data:data tabID:tabID
+                      profileID:profileID];
+      break;
+    case SHAAR_EVENT_FIND:
+      [self handleFindEvent:payload tabID:tabID];
+      break;
+    case SHAAR_EVENT_BOOKMARK:
+    case SHAAR_EVENT_HISTORY:
+      if (_shaarProfiles[profileID] && self.onLibraryChanged) {
+        self.onLibraryChanged(profileID,
+                              event->kind == SHAAR_EVENT_BOOKMARK ? @"bookmarks" : @"history");
+      }
+      break;
+    case SHAAR_EVENT_WINDOW:
+    case SHAAR_EVENT_TAB:
+      [self handleWindowAndTabEvent:event kind:kind payload:payload tabID:tabID profileID:profileID];
+      break;
+    case SHAAR_EVENT_DOWNLOAD:
+    case SHAAR_EVENT_MEDIA:
+      [self handleDownloadAndMediaEvent:event payload:payload tabID:tabID profileID:profileID];
+      break;
+    case SHAAR_EVENT_NAVIGATION:
+      [self handleNavigationEvent:payload tabID:tabID];
+      break;
+    default:
+      break;
+  }
+}
+
+- (void)handleEngineEvent:(NSString *)kind payload:(NSDictionary *)payload {
+  if ([kind isEqualToString:@"storage.keychainUnavailable"] &&
       [payload[@"schemaVersion"] isEqual:@1] &&
       [payload[@"restartRequired"] isEqual:@YES] &&
       [payload[@"persistentCookiesAvailable"] isEqual:@NO]) {
@@ -741,23 +795,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     if (self.onNotice) self.onNotice(_shaarStartupNotice);
     return;
   }
-  if (event->session_id.size) {
-    [self receivePrivateEvent:event payload:payload];
-    return;
-  }
-  if (event->kind == SHAAR_EVENT_PROFILE &&
-      ([kind isEqualToString:@"deleted"] || [kind isEqualToString:@"delete_failed"])) {
-    NSString *profileID = String(event->profile_id).uppercaseString;
-    void (^completion)(NSError *) = _shaarProfileDeleteWaiters[profileID];
-    [_shaarProfileDeleteWaiters removeObjectForKey:profileID];
-    if (completion) {
-      completion([kind isEqualToString:@"deleted"]
-                     ? nil
-                     : ShaarError(@"Chromium could not finish deleting the profile."));
-    }
-    return;
-  }
-  if (event->kind == SHAAR_EVENT_ENGINE && [kind isEqualToString:@"engine.ready"]) {
+  if ([kind isEqualToString:@"engine.ready"]) {
     if (_shaarTesting) [NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
     NSError *error = nil;
     if (![self createWindowID:_shaarPrimaryWindowID error:&error]) {
@@ -768,23 +806,33 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     if (self.onReady) self.onReady();
     return;
   }
-  if (event->kind == SHAAR_EVENT_ENGINE &&
-      ([kind isEqualToString:@"engine.quitRequested"] ||
-       [kind isEqualToString:@"engine.willShutDown"])) {
+  if ([kind isEqualToString:@"engine.quitRequested"] ||
+      [kind isEqualToString:@"engine.willShutDown"]) {
     _shaarQuitting = YES;
     if (self.onQuitRequested) self.onQuitRequested();
     return;
   }
-  if (event->kind == SHAAR_EVENT_ENGINE && [kind isEqualToString:@"engine.quitCancelled"]) {
+  if ([kind isEqualToString:@"engine.quitCancelled"]) {
     _shaarQuitting = NO;
     if (self.onQuitCancelled) self.onQuitCancelled();
-    return;
   }
-  NSString *tabID = String(event->tab_id);
-  NSString *profileID = String(event->profile_id).uppercaseString;
-  BOOL websitePermissionDismissed = NO;
-  if (event->kind == SHAAR_EVENT_PERMISSION && !event->session_id.size &&
-      [kind isEqualToString:@"httpAuthRequested"]) {
+}
+
+- (void)handleProfileEvent:(NSString *)kind profileID:(NSString *)profileID {
+  if (![kind isEqualToString:@"deleted"] && ![kind isEqualToString:@"delete_failed"]) return;
+  void (^completion)(NSError *) = _shaarProfileDeleteWaiters[profileID];
+  [_shaarProfileDeleteWaiters removeObjectForKey:profileID];
+  if (completion) {
+    completion([kind isEqualToString:@"deleted"]
+                   ? nil
+                   : ShaarError(@"Chromium could not finish deleting the profile."));
+  }
+}
+
+- (void)handlePermissionEvent:(const shaar_event *)event kind:(NSString *)kind
+                      payload:(NSDictionary *)payload tabID:(NSString *)tabID
+                    profileID:(NSString *)profileID {
+  if ([kind isEqualToString:@"httpAuthRequested"]) {
     NSString *requestID = payload[@"id"];
     NSString *windowID = String(event->window_id);
     NSString *realm = payload[@"realm"];
@@ -803,25 +851,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     else [self resolveHTTPAuthRequestID:requestID tabID:tabID username:nil password:nil];
     return;
   }
-  if (event->kind == SHAAR_EVENT_JAVASCRIPT_DIALOG &&
-      _shaarJavaScriptDialogsAvailable && !event->session_id.size &&
-      [kind isEqualToString:@"javascriptDialogRequested"]) {
-    NSString *requestID = payload[@"id"];
-    NSString *windowID = String(event->window_id);
-    if (![payload[@"schemaVersion"] isEqual:@1] ||
-        ![requestID isKindOfClass:NSString.class] || !requestID.length ||
-        requestID.length > 64 || _shaarJavaScriptDialogRequests[requestID] ||
-        !_shaarTabs[tabID] || ![profileID isEqualToString:_shaarTabProfiles[tabID]] ||
-        ![windowID isEqualToString:_shaarTabWindows[tabID]]) return;
-    _shaarJavaScriptDialogRequests[requestID] = tabID;
-    NSMutableDictionary *request = [payload mutableCopy];
-    request[@"profileID"] = profileID; request[@"tabID"] = tabID; request[@"windowID"] = windowID;
-    if (self.onJavaScriptDialogRequest) self.onJavaScriptDialogRequest(request);
-    else [self resolveJavaScriptDialogRequestID:requestID accepted:NO input:nil];
-    return;
-  }
-  if (event->kind == SHAAR_EVENT_PERMISSION && !event->session_id.size &&
-      [kind isEqualToString:@"httpAuthDismissed"]) {
+  if ([kind isEqualToString:@"httpAuthDismissed"]) {
     NSString *requestID = payload[@"id"];
     if (![payload[@"schemaVersion"] isEqual:@1] || ![requestID isKindOfClass:NSString.class] ||
         ![_shaarHTTPAuthRequests[requestID] isEqualToString:tabID]) return;
@@ -829,17 +859,8 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     if (self.onHTTPAuthDismissed) self.onHTTPAuthDismissed(requestID);
     return;
   }
-  if (event->kind == SHAAR_EVENT_JAVASCRIPT_DIALOG && _shaarJavaScriptDialogsAvailable &&
-      !event->session_id.size && [kind isEqualToString:@"javascriptDialogDismissed"]) {
-    NSString *requestID = payload[@"id"];
-    if (![payload[@"schemaVersion"] isEqual:@1] || ![requestID isKindOfClass:NSString.class] ||
-        ![_shaarJavaScriptDialogRequests[requestID] isEqualToString:tabID]) return;
-    [_shaarJavaScriptDialogRequests removeObjectForKey:requestID];
-    if (self.onJavaScriptDialogDismissed) self.onJavaScriptDialogDismissed(requestID);
-    return;
-  }
-  if (event->kind == SHAAR_EVENT_PERMISSION &&
-      ShaarWebsitePermissionEvent(kind, &websitePermissionDismissed)) {
+  BOOL websitePermissionDismissed = NO;
+  if (ShaarWebsitePermissionEvent(kind, &websitePermissionDismissed)) {
     if (websitePermissionDismissed) {
       NSString *requestID = payload[@"id"];
       if (![payload[@"schemaVersion"] isEqual:@1] ||
@@ -851,7 +872,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     }
     NSString *windowID = String(event->window_id);
     NSString *requestID = payload[@"id"];
-    if (!_shaarMediaConsentAvailable || event->session_id.size ||
+    if (!_shaarMediaConsentAvailable ||
         ![payload[@"schemaVersion"] isEqual:@1] ||
         ![requestID isKindOfClass:NSString.class] || !requestID.length ||
         requestID.length > 128 || _shaarMediaRequests[requestID] ||
@@ -870,19 +891,17 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     }
     return;
   }
-  if (event->kind == SHAAR_EVENT_PERMISSION &&
-      [kind isEqualToString:@"desktopCaptureDismissed"]) {
+  if ([kind isEqualToString:@"desktopCaptureDismissed"]) {
     [self receiveDesktopCaptureDismissal:payload tabID:tabID];
     return;
   }
-  if (event->kind == SHAAR_EVENT_PERMISSION &&
-      [kind isEqualToString:@"desktopCaptureRequested"]) {
+  if ([kind isEqualToString:@"desktopCaptureRequested"]) {
     [self receiveDesktopCaptureRequest:event payload:payload tabID:tabID profileID:profileID];
     return;
   }
   BOOL chooserDismissed = NO;
   BOOL chooserUpdated = NO;
-  if (_shaarDeviceChooserAvailable && event->kind == SHAAR_EVENT_PERMISSION &&
+  if (_shaarDeviceChooserAvailable &&
       ShaarDeviceChooserKind(kind, &chooserDismissed, &chooserUpdated)) {
     NSString *requestID = payload[@"id"];
     NSString *windowID = String(event->window_id);
@@ -897,7 +916,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
       if (self.onDeviceChooserEvent) self.onDeviceChooserEvent(chooserEvent);
       return;
     }
-    if (event->session_id.size || _shaarDeviceChooserRequests[requestID] ||
+    if (_shaarDeviceChooserRequests[requestID] ||
         !_shaarTabs[tabID] ||
         ![profileID isEqualToString:_shaarTabProfiles[tabID]] ||
         ![windowID isEqualToString:_shaarTabWindows[tabID]]) return;
@@ -911,14 +930,13 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     } else {
       [self resolveDeviceChooserRequestID:requestID optionID:nil];
     }
+    return;
   }
-  if (event->kind == SHAAR_EVENT_PERMISSION &&
-      [kind isEqualToString:@"webShareRequested"] && _shaarWebShareAvailable) {
+  if ([kind isEqualToString:@"webShareRequested"] && _shaarWebShareAvailable) {
     [self receiveWebShareRequest:event payload:payload tabID:tabID profileID:profileID];
     return;
   }
-  if (event->kind == SHAAR_EVENT_PERMISSION && !event->session_id.size &&
-      [kind isEqualToString:@"externalAppRequested"] && _shaarExternalAppReply) {
+  if ([kind isEqualToString:@"externalAppRequested"] && _shaarExternalAppReply) {
     NSString *requestID = payload[@"id"];
     NSString *windowID = String(event->window_id);
     NSString *pageURL = payload[@"pageURL"];
@@ -949,8 +967,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     else [self resolveExternalAppRequestID:requestID accepted:NO];
     return;
   }
-  if (event->kind == SHAAR_EVENT_PERMISSION && !event->session_id.size &&
-      [kind isEqualToString:@"externalAppDismissed"] && _shaarExternalAppReply) {
+  if ([kind isEqualToString:@"externalAppDismissed"] && _shaarExternalAppReply) {
     NSString *requestID = payload[@"id"];
     if (![payload[@"schemaVersion"] isEqual:@1] ||
         ![requestID isKindOfClass:NSString.class] ||
@@ -959,18 +976,68 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     if (self.onExternalAppDismissed) self.onExternalAppDismissed(requestID);
     return;
   }
-  if (event->kind == SHAAR_EVENT_EXTENSION &&
-      [kind isEqualToString:@"installRequested"] && !event->session_id.size) {
-    [self receiveExtensionInstallEvent:event payload:payload profileID:profileID tabID:tabID];
-    return;
-  }
-  if (event->kind == SHAAR_EVENT_PERMISSION &&
-      [kind isEqualToString:@"printRequested"] && _shaarPrintAvailable) {
+  if ([kind isEqualToString:@"printRequested"] && _shaarPrintAvailable) {
     [self receivePrintRequest:event payload:payload tabID:tabID profileID:profileID];
+  }
+}
+
+- (void)handlePromptEvent:(const shaar_event *)event kind:(NSString *)kind
+                  payload:(NSDictionary *)payload tabID:(NSString *)tabID
+                profileID:(NSString *)profileID {
+  if (event->kind == SHAAR_EVENT_JAVASCRIPT_DIALOG) {
+    if (!_shaarJavaScriptDialogsAvailable) return;
+    if ([kind isEqualToString:@"javascriptDialogRequested"]) {
+      NSString *requestID = payload[@"id"];
+      NSString *windowID = String(event->window_id);
+      if (![payload[@"schemaVersion"] isEqual:@1] ||
+          ![requestID isKindOfClass:NSString.class] || !requestID.length ||
+          requestID.length > 64 || _shaarJavaScriptDialogRequests[requestID] ||
+          !_shaarTabs[tabID] || ![profileID isEqualToString:_shaarTabProfiles[tabID]] ||
+          ![windowID isEqualToString:_shaarTabWindows[tabID]]) return;
+      _shaarJavaScriptDialogRequests[requestID] = tabID;
+      NSMutableDictionary *request = [payload mutableCopy];
+      request[@"profileID"] = profileID; request[@"tabID"] = tabID; request[@"windowID"] = windowID;
+      if (self.onJavaScriptDialogRequest) self.onJavaScriptDialogRequest(request);
+      else [self resolveJavaScriptDialogRequestID:requestID accepted:NO input:nil];
+      return;
+    }
+    if ([kind isEqualToString:@"javascriptDialogDismissed"]) {
+      NSString *requestID = payload[@"id"];
+      if (![payload[@"schemaVersion"] isEqual:@1] || ![requestID isKindOfClass:NSString.class] ||
+          ![_shaarJavaScriptDialogRequests[requestID] isEqualToString:tabID]) return;
+      [_shaarJavaScriptDialogRequests removeObjectForKey:requestID];
+      if (self.onJavaScriptDialogDismissed) self.onJavaScriptDialogDismissed(requestID);
+    }
     return;
   }
-  if (event->kind == SHAAR_EVENT_DEVTOOLS && [kind isEqualToString:@"panelEvent"] &&
-      !event->session_id.size && [payload[@"schemaVersion"] isEqual:@1] &&
+  if (!_shaarSavePromptsAvailable) return;
+  NSString *requestID = payload[@"id"];
+  if ([kind isEqualToString:@"savePromptDismissed"]) {
+    if (!ShaarSavePromptDismissIsValid(payload) ||
+        ![_shaarSavePrompts[requestID] isEqualToString:tabID]) return;
+    [_shaarSavePrompts removeObjectForKey:requestID];
+    if (self.onSavePromptDismissed) self.onSavePromptDismissed(requestID);
+    return;
+  }
+  NSString *windowID = String(event->window_id);
+  if (!ShaarSavePromptRequestIsValid(payload) || _shaarSavePrompts[requestID] ||
+      !_shaarTabs[tabID] ||
+      ![profileID isEqualToString:_shaarTabProfiles[tabID]] ||
+      ![windowID isEqualToString:_shaarTabWindows[tabID]]) return;
+  _shaarSavePrompts[requestID] = tabID;
+  NSMutableDictionary *request = [payload mutableCopy];
+  request[@"profileID"] = profileID;
+  request[@"tabID"] = tabID;
+  request[@"windowID"] = windowID;
+  if (self.onSavePromptRequest) self.onSavePromptRequest(request);
+  else [self resolveSavePromptRequestID:requestID decision:@"dismiss"];
+}
+
+- (void)handleDevToolsEvent:(const shaar_event *)event kind:(NSString *)kind
+                    payload:(NSDictionary *)payload data:(NSData *)data
+                      tabID:(NSString *)tabID profileID:(NSString *)profileID {
+  if ([kind isEqualToString:@"panelEvent"] &&
+      [payload[@"schemaVersion"] isEqual:@1] &&
       _shaarTabs[tabID] && [profileID isEqualToString:_shaarTabProfiles[tabID]] &&
       [String(event->window_id) isEqualToString:_shaarTabWindows[tabID]] &&
       self.onDevToolsPanelEvent) {
@@ -978,8 +1045,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
                               event->sequence);
     return;
   }
-  if (event->kind == SHAAR_EVENT_DEVTOOLS &&
-      [kind isEqualToString:@"openURLRequested"]) {
+  if ([kind isEqualToString:@"openURLRequested"]) {
     NSString *windowID = String(event->window_id);
     NSString *requestedProfile = payload[@"profileID"];
     if ([payload[@"schemaVersion"] intValue] != 1 ||
@@ -994,8 +1060,8 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     if (self.onDevToolsOpenURLRequest) self.onDevToolsOpenURLRequest(request);
     return;
   }
-  if (event->kind == SHAAR_EVENT_DEVTOOLS && [kind isEqualToString:@"controlStatus"] &&
-      [payload[@"schemaVersion"] isEqual:@1] && !event->session_id.size &&
+  if ([kind isEqualToString:@"controlStatus"] &&
+      [payload[@"schemaVersion"] isEqual:@1] &&
       [[NSSet setWithArray:payload.allKeys] isSubsetOfSet:
           [NSSet setWithArray:@[@"schemaVersion", @"kind", @"enabled", @"connectionCount"]]] &&
       _shaarTabs[tabID] && [profileID isEqualToString:_shaarTabProfiles[tabID]] &&
@@ -1004,44 +1070,39 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
       [payload[@"connectionCount"] isKindOfClass:NSNumber.class] &&
       self.onAgentBridgeStatus) {
     self.onAgentBridgeStatus(tabID, profileID, payload);
+  }
+}
+
+- (void)handleFindEvent:(NSDictionary *)payload tabID:(NSString *)tabID {
+  id nativeRequestID = payload[@"requestID"];
+  NSString *token = [nativeRequestID isKindOfClass:NSString.class]
+      ? _shaarFindTokens[nativeRequestID] : nil;
+  int schemaVersion = 0, matchCount = 0, activeMatch = 0;
+  id finalValue = payload[@"final"];
+  if ([payload[@"kind"] isEqual:@"result"] &&
+      ARCReadJSONInteger(payload[@"schemaVersion"], &schemaVersion) && schemaVersion == 1 &&
+      ARCReadJSONInteger(payload[@"matchCount"], &matchCount) && matchCount >= 0 &&
+      ARCReadJSONInteger(payload[@"activeMatch"], &activeMatch) && activeMatch >= -1 &&
+      [finalValue isKindOfClass:NSNumber.class] &&
+      CFGetTypeID((__bridge CFTypeRef)finalValue) == CFBooleanGetTypeID() &&
+      token && [_shaarFindRequests[tabID] isEqualToString:nativeRequestID] &&
+      _shaarTabs[tabID] && self.onFindResult)
+    self.onFindResult(tabID, token, matchCount, activeMatch, [finalValue boolValue]);
+}
+
+- (void)handleWindowAndTabEvent:(const shaar_event *)event kind:(NSString *)kind
+                        payload:(NSDictionary *)payload tabID:(NSString *)tabID
+                      profileID:(NSString *)profileID {
+  if (event->kind == SHAAR_EVENT_WINDOW) {
+    if ([kind isEqualToString:@"closed"])
+      [self finishWindowID:String(event->window_id)];
     return;
   }
-  if (event->kind == SHAAR_EVENT_FIND) {
-    id nativeRequestID = payload[@"requestID"];
-    NSString *token = [nativeRequestID isKindOfClass:NSString.class]
-        ? _shaarFindTokens[nativeRequestID] : nil;
-    int schemaVersion = 0, matchCount = 0, activeMatch = 0;
-    id finalValue = payload[@"final"];
-    if ([payload[@"kind"] isEqual:@"result"] &&
-        ARCReadJSONInteger(payload[@"schemaVersion"], &schemaVersion) && schemaVersion == 1 &&
-        ARCReadJSONInteger(payload[@"matchCount"], &matchCount) && matchCount >= 0 &&
-        ARCReadJSONInteger(payload[@"activeMatch"], &activeMatch) && activeMatch >= -1 &&
-        [finalValue isKindOfClass:NSNumber.class] &&
-        CFGetTypeID((__bridge CFTypeRef)finalValue) == CFBooleanGetTypeID() &&
-        token && [_shaarFindRequests[tabID] isEqualToString:nativeRequestID] &&
-        _shaarTabs[tabID] && self.onFindResult)
-      self.onFindResult(tabID, token, matchCount, activeMatch, [finalValue boolValue]);
-    return;
-  }
-  if (event->kind == SHAAR_EVENT_BOOKMARK && !event->session_id.size &&
-      _shaarProfiles[profileID]) {
-    if (self.onLibraryChanged) self.onLibraryChanged(profileID, @"bookmarks");
-    return;
-  }
-  if (event->kind == SHAAR_EVENT_HISTORY && !event->session_id.size &&
-      _shaarProfiles[profileID]) {
-    if (self.onLibraryChanged) self.onLibraryChanged(profileID, @"history");
-    return;
-  }
-  if (event->kind == SHAAR_EVENT_WINDOW && [kind isEqualToString:@"closed"]) {
-    [self finishWindowID:String(event->window_id)];
-    return;
-  }
-  if (event->kind == SHAAR_EVENT_TAB && [kind isEqualToString:@"opened"]) {
+  if ([kind isEqualToString:@"opened"]) {
     [self adoptOpenedTabFromEvent:event payload:payload profileID:profileID];
     return;
   }
-  if (event->kind == SHAAR_EVENT_TAB && [kind isEqualToString:@"activated"]) {
+  if ([kind isEqualToString:@"activated"]) {
     NSString *windowID = String(event->window_id);
     if (!_shaarTabs[tabID] ||
         ![profileID isEqualToString:_shaarTabProfiles[tabID]] ||
@@ -1056,7 +1117,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
       self.onTabActivated(tabID, profileID);
     return;
   }
-  if (event->kind == SHAAR_EVENT_TAB && [kind isEqualToString:@"closed"]) {
+  if ([kind isEqualToString:@"closed"]) {
     for (NSString *requestID in [_shaarMediaRequests allKeysForObject:tabID])
       [self resolveWebsiteMediaRequestID:requestID accepted:NO];
     for (NSString *requestID in [_shaarCaptureRequests allKeysForObject:tabID])
@@ -1090,55 +1151,34 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     if (self.onTabClosed && windowID.length) self.onTabClosed(tabID, windowID);
     return;
   }
-  if (event->kind == SHAAR_EVENT_TAB && [kind isEqualToString:@"fullscreen"]) {
+  if ([kind isEqualToString:@"fullscreen"]) {
     if (self.onTabFullscreenChanged)
       self.onTabFullscreenChanged(tabID, [payload[@"active"] boolValue]);
     return;
   }
-  if (event->kind == SHAAR_EVENT_TAB && [kind isEqualToString:@"lifecycle"]) {
+  if ([kind isEqualToString:@"lifecycle"]) {
     if (_shaarTabs[tabID] && self.onTabLifecycle) {
       NSString *state = [payload[@"state"] isKindOfClass:NSString.class] ? payload[@"state"] : @"";
       self.onTabLifecycle(tabID, state, [payload[@"audible"] boolValue],
                           [payload[@"capturing"] boolValue]);
     }
-    return;
   }
-  if (event->kind == SHAAR_EVENT_SAVE_PROMPT) {
-    if (!_shaarSavePromptsAvailable) return;
-    NSString *requestID = payload[@"id"];
-    if ([payload[@"kind"] isEqualToString:@"savePromptDismissed"]) {
-      if (!ShaarSavePromptDismissIsValid(payload) ||
-          ![_shaarSavePrompts[requestID] isEqualToString:tabID]) return;
-      [_shaarSavePrompts removeObjectForKey:requestID];
-      if (self.onSavePromptDismissed) self.onSavePromptDismissed(requestID);
-      return;
-    }
-    NSString *windowID = String(event->window_id);
-    if (!ShaarSavePromptRequestIsValid(payload) || _shaarSavePrompts[requestID] ||
-        !_shaarTabs[tabID] ||
-        ![profileID isEqualToString:_shaarTabProfiles[tabID]] ||
-        ![windowID isEqualToString:_shaarTabWindows[tabID]]) return;
-    _shaarSavePrompts[requestID] = tabID;
-    NSMutableDictionary *request = [payload mutableCopy];
-    request[@"profileID"] = profileID;
-    request[@"tabID"] = tabID;
-    request[@"windowID"] = windowID;
-    if (self.onSavePromptRequest) self.onSavePromptRequest(request);
-    else [self resolveSavePromptRequestID:requestID decision:@"dismiss"];
-    return;
-  }
+}
+
+- (void)handleDownloadAndMediaEvent:(const shaar_event *)event payload:(NSDictionary *)payload
+                              tabID:(NSString *)tabID profileID:(NSString *)profileID {
   if (event->kind == SHAAR_EVENT_DOWNLOAD) {
     [self shaarReceiveDownloadEventForProfileID:
         [self shaarProfileIDForNativeID:String(event->profile_id)] payload:payload];
     return;
   }
-  if (event->kind == SHAAR_EVENT_MEDIA) {
-    if (_shaarTabs[tabID] && [profileID isEqualToString:_shaarTabProfiles[tabID]] &&
-        [String(event->window_id) isEqualToString:_shaarTabWindows[tabID]])
-      [self receiveShaarMediaEventForTabID:tabID payload:payload];
-    return;
-  }
-  if (event->kind != SHAAR_EVENT_NAVIGATION || !_shaarTabs[tabID]) return;
+  if (_shaarTabs[tabID] && [profileID isEqualToString:_shaarTabProfiles[tabID]] &&
+      [String(event->window_id) isEqualToString:_shaarTabWindows[tabID]])
+    [self receiveShaarMediaEventForTabID:tabID payload:payload];
+}
+
+- (void)handleNavigationEvent:(NSDictionary *)payload tabID:(NSString *)tabID {
+  if (!_shaarTabs[tabID]) return;
   NSString *url = [payload[@"url"] isKindOfClass:NSString.class] ? payload[@"url"] : @"";
   NSString *title = [payload[@"title"] isKindOfClass:NSString.class] ? payload[@"title"] : @"";
   if (self.onTabChanged) {

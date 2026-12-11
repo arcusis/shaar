@@ -20,13 +20,18 @@ from pathlib import Path
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import threading
 import time
 
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+from probe_runner import DEFAULT_CRASHES_DIR, crash_names as _crash_names, read_report
+
 
 ROOT = Path(__file__).resolve().parents[1]
-CRASHES = Path.home() / "Library/Logs/DiagnosticReports"
+CRASHES = DEFAULT_CRASHES_DIR
 SLOW_BYTES = 256 * 1024
 HUGE_NODES = 15000
 
@@ -301,16 +306,7 @@ class Fixture(BaseHTTPRequestHandler):
 
 
 def crash_names():
-    names = set()
-    for directory in (CRASHES, CRASHES / "Retired"):
-        if not directory.is_dir():
-            continue
-        for path in directory.iterdir():
-            if path.suffix in {".ips", ".crash"} and path.name.startswith(
-                ("Shaar", "ArcusisBrowser", "Chromium")
-            ):
-                names.add(path.name)
-    return names
+    return _crash_names(CRASHES)
 
 
 def crash_process(name):
@@ -448,13 +444,6 @@ def write_receipt(path, receipt, app=None):
     validate_receipt_path(path, app)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(receipt, indent=2) + "\n")
-
-
-def read_report(path):
-    try:
-        return json.loads(path.read_text())
-    except (OSError, json.JSONDecodeError):
-        return {}
 
 
 def collect_output(process, report_path, timeout=660, quit_grace=15):

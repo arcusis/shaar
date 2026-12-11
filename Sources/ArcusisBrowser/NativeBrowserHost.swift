@@ -32,49 +32,6 @@ final class NativeBrowserMenu: NSMenu {
   }
 }
 
-private final class DownloadDirectoryContinuation: @unchecked Sendable {
-  private enum State {
-    case waiting
-    case installed(CheckedContinuation<URL?, any Error>)
-    case finished(Result<URL?, any Error>)
-  }
-
-  private let lock = NSLock()
-  private var state = State.waiting
-
-  func install(_ continuation: CheckedContinuation<URL?, any Error>) {
-    lock.lock()
-    switch state {
-    case .waiting:
-      state = .installed(continuation)
-      lock.unlock()
-    case .installed:
-      lock.unlock()
-      preconditionFailure("A download directory continuation can only be installed once.")
-    case .finished(let result):
-      lock.unlock()
-      continuation.resume(with: result)
-    }
-  }
-
-  func resume(_ result: Result<URL?, any Error>) {
-    lock.lock()
-    let continuation: CheckedContinuation<URL?, any Error>?
-    switch state {
-    case .waiting:
-      state = .finished(result)
-      continuation = nil
-    case .installed(let installed):
-      state = .finished(result)
-      continuation = installed
-    case .finished:
-      continuation = nil
-    }
-    lock.unlock()
-    continuation?.resume(with: result)
-  }
-}
-
 enum BrowserMenuCommand: String, CaseIterable {
   case newWindow, newPrivateWindow, newMiniWindow, newTab, search, newSpace, editSpace, closeTab,
     sharePage,
@@ -217,31 +174,35 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     events.onQuitCancelled = { [weak self] in self?.restartRequested = false }
   }
 
+  isolated deinit {
+    detach()
+  }
+
   static func makeDownloadDirectoryApplier(runtime: ARCShaarRuntime)
     -> ProfileDownloadDirectoryApplier
   {
     { profileID, directory in
-      let gate = DownloadDirectoryContinuation()
+      let gate = CancellableContinuation<URL?, any Error>()
       let acknowledged = try await withTaskCancellationHandler {
         try await withCheckedThrowingContinuation { continuation in
           gate.install(continuation)
           guard !Task.isCancelled else {
-            gate.resume(.failure(CancellationError()))
+            gate.resume(throwing: CancellationError())
             return
           }
           runtime.configureDownloadDirectory(directory, profileID: profileID.uuidString) {
             acknowledged, error in
             if let error {
-              gate.resume(.failure(error))
+              gate.resume(throwing: error)
             } else if let acknowledged {
-              gate.resume(.success(acknowledged))
+              gate.resume(returning: acknowledged)
             } else {
-              gate.resume(.failure(CocoaError(.fileWriteUnknown)))
+              gate.resume(throwing: CocoaError(.fileWriteUnknown))
             }
           }
         }
       } onCancel: {
-        gate.resume(.failure(CancellationError()))
+        gate.resume(throwing: CancellationError())
       }
       return acknowledged
     }
@@ -271,12 +232,41 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     }
   }
 
+  private var activeMiniWindow: MiniBrowserController? {
+    var window = keyWindow()
+    while let parent = window?.sheetParent { window = parent }
+    return miniWindows.values.first { !$0.engine.isClosed && $0.window === window }
+  }
+
   private var activeBrowserStore: BrowserStore? {
     privateHost?.activeOwner?.store ?? activeContext?.store
   }
 
+  private var copyURLTarget: (store: BrowserStore?, menusEnabled: Bool) {
+    if let mini = activeMiniWindow {
+      return (mini.store, !events.runtime.isQuitting && mini.window.attachedSheet == nil)
+    }
+    return (activeBrowserStore, canPerform(.editSpace))
+  }
+
   static func copyURLMenuAvailable(in store: BrowserStore?, menusEnabled: Bool) -> Bool {
     menusEnabled && store?.session.selectedPage != nil
+  }
+
+  @discardableResult
+  static func copyCurrentURL(
+    in store: BrowserStore?, menusEnabled: Bool, to pasteboard: NSPasteboard = .general
+  ) -> Bool {
+    guard copyURLMenuAvailable(in: store, menusEnabled: menusEnabled),
+      let store,
+      let url = store.session.selectedPage?.tab.url
+    else {
+      return false
+    }
+    pasteboard.clearContents()
+    pasteboard.setString(CleanLink.clean(url).absoluteString, forType: .string)
+    store.showToast(ShellL10n.string("Copied URL"))
+    return true
   }
 
   static func routeBack(tabID: UUID?, canGoBack: Bool, goBack: (String) -> Void) -> Bool {
@@ -1663,8 +1653,8 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       return store.session.spaces.contains { $0.id == id }
     }
     if item.action == #selector(copyCurrentURL(_:)) {
-      return Self.copyURLMenuAvailable(
-        in: activeBrowserStore, menusEnabled: canPerform(.editSpace))
+      let target = copyURLTarget
+      return Self.copyURLMenuAvailable(in: target.store, menusEnabled: target.menusEnabled)
     }
     guard let raw = item.representedObject as? String,
       let command = BrowserMenuCommand(rawValue: raw)
@@ -1850,12 +1840,8 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
   }
 
   @objc private func copyCurrentURL(_ sender: NSMenuItem) {
-    guard canPerform(.editSpace), let url = activeBrowserStore?.session.selectedPage?.tab.url
-    else {
-      return
-    }
-    NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(CleanLink.clean(url).absoluteString, forType: .string)
+    let target = copyURLTarget
+    Self.copyCurrentURL(in: target.store, menusEnabled: target.menusEnabled)
   }
 
   @objc private func selectMenuSpace(_ sender: NSMenuItem) {

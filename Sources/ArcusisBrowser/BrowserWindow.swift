@@ -125,6 +125,7 @@ struct BrowserWindow: View {
     }
     .overlay { commandPanelLayer }
     .overlay { TabSwitcherPanel(store: store) }
+    .overlay { BrowserToastOverlay(message: store.toast, reduceMotion: spaceReduceMotion) }
     .background { WindowFullScreenObserver(isFullScreen: $isFullScreen) }
     .background {
       PrintDocumentTitleWindowBridge(pageTitle: store.session.selectedPage?.tab.title)
@@ -471,5 +472,32 @@ private struct WebContentFramePreferenceKey: PreferenceKey {
 
   static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
     value = nextValue()
+  }
+}
+
+struct BrowserToastOverlay: View {
+  let message: String?
+  let reduceMotion: Bool
+
+  var body: some View {
+    ZStack(alignment: .top) {
+      if let message {
+        Label(message, systemImage: "checkmark.circle.fill")
+          .font(.system(size: 12, weight: .medium))
+          .padding(.horizontal, 12)
+          .padding(.vertical, 7)
+          .background(.regularMaterial, in: Capsule())
+          .overlay(Capsule().strokeBorder(.primary.opacity(0.12)))
+          .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+          .padding(.top, 14)
+          .transition(
+            reduceMotion
+              ? .identity
+              : .opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
+      }
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: message)
+    .allowsHitTesting(false)
   }
 }

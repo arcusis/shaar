@@ -17,12 +17,16 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+from probe_runner import crash_names
+
 
 ROOT = Path(__file__).resolve().parents[1]
-CRASHES = Path.home() / "Library/Logs/DiagnosticReports"
 BROWSER_ENTITLEMENT = "com.apple.developer.web-browser.public-key-credential"
 KEYCHAIN_GROUPS = "keychain-access-groups"
 EMPTY_TEAM_GROUP = ".com.arcusis.shaar.engine.webauthn"
@@ -54,18 +58,6 @@ def adhoc_without_passkey_entitlements(details: str, entitlements: str) -> str |
     if KEYCHAIN_GROUPS in entitlements:
         return "keychain-access-groups is present"
     return None
-
-
-def crash_names():
-    names = set()
-    for directory in (CRASHES, CRASHES / "Retired"):
-        if directory.is_dir():
-            names.update(
-                path.name for path in directory.iterdir()
-                if path.suffix in {".ips", ".crash"}
-                and path.name.startswith(("Shaar", "ArcusisBrowser", "Chromium"))
-            )
-    return names
 
 
 def signature_text(path: Path) -> tuple[str, str]:

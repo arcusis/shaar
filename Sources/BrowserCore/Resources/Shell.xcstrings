@@ -1050,6 +1050,22 @@
         }
       }
     },
+    "Copied URL": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copied URL"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הכתובת הועתקה"
+          }
+        }
+      }
+    },
     "Copy URL": {
       "localizations": {
         "en": {

@@ -24,15 +24,20 @@ import signal
 import ssl
 import struct
 import subprocess
+import sys
 import tempfile
 import threading
 import time
 import urllib.parse
 import zlib
 
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+from probe_runner import DEFAULT_CRASHES_DIR, crash_names, receipt_output_path
+
 
 ROOT = Path(__file__).resolve().parents[1]
-CRASHES = Path.home() / "Library/Logs/DiagnosticReports"
+CRASHES = DEFAULT_CRASHES_DIR
 
 BUTTON = (
     '<button id="parity-action" style="position:fixed;left:8px;top:8px;'
@@ -596,18 +601,6 @@ def crashes_for_pids(before, pids):
         time.sleep(0.5)
 
 
-def crash_names():
-    names = set()
-    for directory in (CRASHES, CRASHES / "Retired"):
-        if directory.is_dir():
-            names.update(
-                path.name for path in directory.iterdir()
-                if path.suffix in {".ips", ".crash"}
-                and path.name.startswith(("Shaar", "ArcusisBrowser", "Chromium"))
-            )
-    return names
-
-
 def serve(address):
     server = ThreadingHTTPServer(address, Handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -888,15 +881,6 @@ def check_fixtures(http_base, https_base):
     if b"127.0.0.1" not in loopback:
         raise SystemExit("loopback fixture missing peer")
     print(f"fixtures ok {http_base} {https_base}")
-
-
-def receipt_output_path(value: str) -> Path:
-    path = Path(value)
-    if path.is_symlink():
-        raise argparse.ArgumentTypeError(f"receipt output must not be a symlink: {path}")
-    if path.parent.is_symlink():
-        raise argparse.ArgumentTypeError(f"receipt output parent must not be a symlink: {path.parent}")
-    return path
 
 
 def argument_parser() -> argparse.ArgumentParser:

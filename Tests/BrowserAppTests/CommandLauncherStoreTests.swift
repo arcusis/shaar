@@ -71,6 +71,8 @@ struct CommandLauncherStoreTests {
     }
     #expect(microsoftRows.map(\.subtitle) == ["Outlook"])
 
+    store.preferences.removeAccount(.google, for: profileID)
+    store.preferences.removeAccount(.microsoft, for: profileID)
     store.preferences.setAccount(
       ConnectedAccount(provider: .apple, email: "work@example.test"), for: profileID)
     #expect(!store.results.contains { if case .providerSearch = $0.action { true } else { false } })

@@ -285,7 +285,11 @@ final class BrowserStore {
       bookmarks: library.bookmarks[profile]?.items ?? [], history: library.history[profile] ?? [],
       commands: launcherActions?.available() ?? [],
       searchEngine: preferences.searchEngine(for: profile),
-      providerSearch: commandProviderKeyword == nil ? nil : commandSearchProvider)
+      providerSearch: commandProviderKeyword.flatMap { keyword in
+        commandSearchProviders.first {
+          CommandProviderSearch.supports(keyword: keyword, provider: $0)
+        }
+      })
     return CommandSectionsKey(
       query: commandQuery, filter: commandFilter, session: session, sources: sources)
   }
@@ -525,22 +529,24 @@ final class BrowserStore {
     commandFilter = CommandFilter.cycled(from: commandFilter, by: offset)
   }
 
-  private var commandSearchProvider: CommandSearchProvider? {
-    guard !isPrivate,
-      let account = preferences.accounts(for: session.selectedSpace.profileID).first
-    else { return nil }
-    switch account.provider {
-    case .google: return .google
-    case .microsoft: return .microsoft
-    case .apple: return nil
+  private var commandSearchProviders: [CommandSearchProvider] {
+    guard !isPrivate else { return [] }
+    return preferences.accounts(for: session.selectedSpace.profileID).compactMap { account in
+      switch account.provider {
+      case .google: .google
+      case .microsoft: .microsoft
+      case .apple: nil
+      }
     }
   }
 
   @discardableResult
   func activateCommandProviderKeyword() -> Bool {
     let keyword = commandQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    guard let provider = commandSearchProvider,
-      CommandProviderSearch.supports(keyword: keyword, provider: provider)
+    guard
+      commandSearchProviders.contains(where: {
+        CommandProviderSearch.supports(keyword: keyword, provider: $0)
+      })
     else { return false }
     commandProviderKeyword = keyword
     commandFilter = .actions

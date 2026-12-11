@@ -127,12 +127,85 @@ final class ChromiumPageContainerView: NSView {
   private var retainedPages: [UUID: NSView] = [:]
   private var shownTabID: UUID?
   private var selectionOrder: UInt64 = 0
+  private var rightClickMonitor: Any?
+  private var pendingFallbackContextMenuTask: Task<Void, Never>?
   var contextMenuActions: ChromiumPageContextMenuActions?
+
+  isolated deinit {
+    teardownRightClickMonitor()
+  }
 
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    teardownRightClickMonitor()
+    guard window != nil else { return }
+    rightClickMonitor = NSEvent.addLocalMonitorForEvents(
+      matching: [.rightMouseDown, .leftMouseDown]
+    ) { [weak self] event in
+      self?.handlePotentialContextMenuClick(event)
+      return event
+    }
+  }
+
+  private func teardownRightClickMonitor() {
+    pendingFallbackContextMenuTask?.cancel()
+    pendingFallbackContextMenuTask = nil
+    if let monitor = rightClickMonitor {
+      NSEvent.removeMonitor(monitor)
+      rightClickMonitor = nil
+    }
+  }
+
+  private func handlePotentialContextMenuClick(_ event: NSEvent) {
+    let isContextClick =
+      event.type == .rightMouseDown
+      || (event.type == .leftMouseDown
+        && event.modifierFlags.intersection(.deviceIndependentFlagsMask).contains(.control))
+    guard isContextClick else {
+      pendingFallbackContextMenuTask?.cancel()
+      pendingFallbackContextMenuTask = nil
+      return
+    }
+    guard
+      let hostWindow = window,
+      event.window === hostWindow,
+      hostWindow.isVisible,
+      hostWindow.attachedSheet == nil,
+      !isHiddenOrHasHiddenAncestor,
+      pageView != nil,
+      contextMenuActions != nil
+    else { return }
+
+    let point = convert(event.locationInWindow, from: nil)
+    guard bounds.contains(point) else { return }
+    if let hit = hostWindow.contentView?.hitTest(event.locationInWindow),
+      hit !== self, !hit.isDescendant(of: self)
+    {
+      return
+    }
+
+    pendingFallbackContextMenuTask?.cancel()
+    pendingFallbackContextMenuTask = Task { @MainActor [weak self] in
+      try? await Task.sleep(for: .milliseconds(70))
+      guard !Task.isCancelled,
+        let self,
+        let currentWindow = self.window,
+        currentWindow === hostWindow,
+        currentWindow.isVisible,
+        currentWindow.attachedSheet == nil,
+        !self.isHiddenOrHasHiddenAncestor,
+        RunLoop.main.currentMode != .eventTracking,
+        let menu = self.makeContextMenu()
+      else { return }
+      NSMenu.popUpContextMenu(menu, with: event, for: self)
+    }
+  }
+
   /// AppKit fallback context menu for unattached or exposed container views.
-  /// Live webpage right-clicks are handled directly by Chromium's `RenderWidgetHostViewCocoa`.
+  /// Live webpage right-clicks also fall back to this menu when Chromium's
+  /// `RenderViewContextMenuMacCocoa` does not present a menu (e.g. pre-engine-58).
   override func menu(for event: NSEvent) -> NSMenu? {
     makeContextMenu()
   }
@@ -172,7 +245,9 @@ final class ChromiumPageContainerView: NSView {
     menu.addItem(copyURLItem)
 
     let hasResponderTarget: (Selector) -> Bool = { action in
-      self.pageView != nil && NSApp?.target(forAction: action, to: nil, from: self) != nil
+      guard self.pageView != nil else { return false }
+      let sender: Any = self.window?.firstResponder ?? self
+      return NSApp?.target(forAction: action, to: nil, from: sender) != nil
     }
 
     let copyItem = NSMenuItem(

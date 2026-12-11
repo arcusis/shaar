@@ -2658,6 +2658,22 @@
         }
       }
     },
+    "Restore Previous Session": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore Previous Session"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שחזור ההפעלה הקודמת"
+          }
+        }
+      }
+    },
     "Restart Page": {
       "localizations": {
         "en": {

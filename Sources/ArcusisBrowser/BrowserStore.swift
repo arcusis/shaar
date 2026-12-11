@@ -152,6 +152,9 @@ final class BrowserStore {
     }
   }
   private(set) var storageNotice: String?
+  var sessionRecoveryBackup: WorkspaceFile.SessionBackup?
+  @ObservationIgnored var onRestoreSessionBackup: ((WorkspaceFile.SessionBackup) -> Void)?
+  @ObservationIgnored var onDismissSessionRecovery: (() -> Void)?
 
   @ObservationIgnored private let sessionFile: SessionFile?
   @ObservationIgnored var preferences = BrowserPreferencesStore()

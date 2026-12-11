@@ -330,6 +330,34 @@ struct BrowserWindow: View {
           }
         }
       }
+      if let backup = store.sessionRecoveryBackup {
+        HStack(spacing: 10) {
+          Image(systemName: "clock.arrow.circlepath")
+            .foregroundStyle(.secondary)
+          Text(
+            "Previous session available (\(backup.tabCount) \(backup.tabCount == 1 ? "tab" : "tabs"))"
+          )
+          .font(.callout)
+          .lineLimit(1)
+          Spacer(minLength: 8)
+          Button("Restore Session") {
+            store.onRestoreSessionBackup?(backup)
+          }
+          .buttonStyle(.borderedProminent)
+          .controlSize(.small)
+          Button("Dismiss") {
+            store.onDismissSessionRecovery?()
+          }
+          .buttonStyle(.bordered)
+          .controlSize(.small)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .background(.regularMaterial)
+        .overlay(alignment: .bottom) {
+          Divider().opacity(0.4)
+        }
+      }
       if let notice = store.storageNotice {
         Text(notice)
           .font(.caption)

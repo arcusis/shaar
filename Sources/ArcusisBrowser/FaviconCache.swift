@@ -106,9 +106,8 @@ final class FaviconCache {
     _ site: String?, replacing previous: String?, for itemID: UUID, profileID: UUID
   ) {
     guard let site, site != previous else { return }
-    entries[profileID]?[itemID] = entries[profileID]?[itemID].map {
-      Entry(image: $0.image, data: $0.data, host: site)
-    }
+    guard let existing = entries[profileID]?[itemID] else { return }
+    entries[profileID]?[itemID] = Entry(image: existing.image, data: existing.data, host: site)
     writeHost(site, for: itemID, profileID: profileID)
   }
 

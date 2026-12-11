@@ -174,6 +174,21 @@ struct FaviconCacheTests {
     #expect(cache.host(for: hostID, profileID: profileID) == nil)
   }
 
+  @Test func updatingHostForSameCachedIconDoesNotTriggerExclusivityCrash() throws {
+    let directory = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let cache = FaviconCache(directory: directory)
+    let icon = FaviconFixture.icon(.red)
+    cache.store(icon, for: itemID, profileID: profileID, host: "first.example")
+    #expect(cache.host(for: itemID, profileID: profileID) == "first.example")
+
+    // Storing the same icon with a new host exercises recordHost(_:replacing:for:profileID:).
+    cache.store(icon, for: itemID, profileID: profileID, host: "second.example")
+    #expect(cache.host(for: itemID, profileID: profileID) == "second.example")
+    let reloaded = FaviconCache(directory: directory)
+    #expect(reloaded.host(for: itemID, profileID: profileID) == "second.example")
+  }
+
   @Test func workspaceKeepsPinnedAndFavoriteIconsOnly() throws {
     let directory = temporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }

@@ -30,7 +30,7 @@ ${fontFiles.map((file) => `<link rel="preload" href="/assets/fonts/${escapeHtml(
 export function DocumentPage(page: SitePage, fontFiles?: string[]): string {
   return Layout(
     page,
-    `<header class="document-heading"><h1>${escapeHtml(page.heading)}</h1><p class="document-intro">${escapeHtml(page.description)}</p></header><div class="prose">${page.body}</div>`,
+    `<header class="document-heading"><p class="mono document-kicker">SHAAR · ${escapeHtml(page.title)}</p><h1>${escapeHtml(page.heading)}</h1><p class="document-intro">${escapeHtml(page.description)}</p></header><div class="prose">${page.body}</div>`,
     fontFiles,
   );
 }

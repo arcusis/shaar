@@ -49,10 +49,19 @@ function OpenSource(): string {
 }
 
 function Finale(): string {
-  return `<section class="finale" aria-labelledby="finale-title"><img src="/assets/shaar-icon.png" width="88" height="88" alt="" loading="lazy">
-    <p class="mono finale-kicker">APPLE SILICON · MACOS 26+</p>
-    <h2 id="finale-title">Download Shaar for Mac</h2>${DownloadButton()}
-    <p class="finale-meta mono">Current release ${release.version} · macOS 26 or later · Apple silicon · <a href="/changelog/">Release notes</a></p></section>`;
+  return `<section class="finale-band" aria-labelledby="finale-title">
+    <div class="finale">
+      <div class="finale-lead">
+        <img src="/assets/shaar-icon.png" width="72" height="72" alt="" loading="lazy" decoding="async">
+        <div>
+          <p class="mono finale-kicker">APPLE SILICON · MACOS 26+</p>
+          <h2 id="finale-title">Download Shaar for Mac</h2>
+          <p class="finale-meta mono">Current release ${release.version} · Free and open source · <a href="/changelog/">Release notes</a></p>
+        </div>
+      </div>
+      <div class="finale-actions">${DownloadButton()}<a class="finale-verify" href="/verification/">Verify signature &amp; notarization →</a></div>
+    </div>
+  </section>`;
 }
 
 export function HomePage(fontFiles?: string[]): string {

@@ -692,44 +692,44 @@ kbd {
   }
 }
 
-/* Hero copy over a night sky */
+/* Hero copy over a night sky — use :where() so component rules below keep clean specificity. */
 
-.hero-frame h1,
+:where(.hero-frame) h1,
 .hero-lede,
 .hero-meta,
-.hero-nav .wordmark,
-.hero-nav-links a {
+:where(.hero-nav) .wordmark,
+:where(.hero-nav-links) a {
   transition: color 1.2s;
 }
 
-.hero-frame[data-night] .hero-copy h1,
-.hero-frame[data-night] .hero-nav .wordmark {
+:where(.hero-frame[data-night]) .hero-copy h1,
+:where(.hero-frame[data-night]) .hero-nav .wordmark {
   color: #f7f6f2;
 }
 
-.hero-frame[data-night] .hero-lede,
-.hero-frame[data-night] .hero-meta,
-.hero-frame[data-night] .hero-nav-links a {
+:where(.hero-frame[data-night]) .hero-lede,
+:where(.hero-frame[data-night]) .hero-meta,
+:where(.hero-frame[data-night]) .hero-nav-links a {
   color: rgb(247 246 242 / 0.84);
 }
 
-.hero-frame[data-night] .hero-nav-links a:hover {
+:where(.hero-frame[data-night]) .hero-nav-links a:hover {
   color: #fff;
   background: rgb(255 255 255 / 0.12);
 }
 
-.hero-frame[data-night] .ghost-button {
+:where(.hero-frame[data-night]) .ghost-button {
   color: #f7f6f2;
   background: rgb(255 255 255 / 0.12);
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.3);
 }
 
-.hero-frame[data-night] .menu-control {
+:where(.hero-frame[data-night]) .menu-control {
   background: rgb(255 255 255 / 0.16);
   color: #f7f6f2;
 }
 
-.hero-frame[data-night] .hero-mobile-nav {
+:where(.hero-frame[data-night]) .hero-mobile-nav {
   background: rgb(7 26 18 / 0.94);
   border-color: rgb(131 240 180 / 0.2);
   color: #f7f6f2;
@@ -1386,7 +1386,7 @@ kbd {
   max-width: none;
 }
 
-.tour-diptych .tour-feature h3 {
+:where(.tour-diptych .tour-feature) h3 {
   font-size: clamp(26px, 2.5vw, 38px);
 }
 
@@ -1679,19 +1679,31 @@ kbd {
   color: var(--mint);
 }
 
-/* Finale */
+/* Finale — Asymmetric Architectural Download Monolith */
+
+.finale-band {
+  background: var(--canvas);
+}
 
 .finale {
   display: grid;
-  justify-items: center;
-  gap: 16px;
-  padding: clamp(88px, 10vw, 136px) 24px clamp(96px, 11vw, 144px);
-  text-align: center;
+  grid-template-columns: minmax(280px, 1fr) auto;
+  align-items: center;
+  gap: 28px 48px;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: clamp(64px, 7.5vw, 96px) 32px;
 }
 
-.finale img {
-  margin-bottom: 6px;
-  filter: drop-shadow(0 18px 30px rgb(2 103 72 / 0.24));
+.finale-lead {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+}
+
+.finale-lead img {
+  flex: none;
+  filter: drop-shadow(0 14px 24px rgb(7 26 18 / 0.22));
 }
 
 .finale-kicker {
@@ -1701,17 +1713,37 @@ kbd {
 }
 
 .finale h2 {
-  font-size: clamp(40px, 5.8vw, 80px);
-  line-height: 1;
-  letter-spacing: -0.02em;
+  margin-top: 6px;
+  font-size: clamp(30px, 3.8vw, 52px);
+  line-height: 1.04;
+  letter-spacing: -0.024em;
 }
 
 .finale-meta {
+  margin-top: 8px;
   color: var(--ink-3);
 }
 
 .finale-meta a {
   color: var(--forest);
+  text-underline-offset: 3px;
+}
+
+.finale-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.finale-verify {
+  font: 500 14px / 1.2 var(--text);
+  color: var(--forest);
+  text-decoration: none;
+}
+
+.finale-verify:hover {
+  text-decoration: underline;
   text-underline-offset: 3px;
 }
 
@@ -1785,14 +1817,23 @@ kbd {
 }
 
 .document-heading {
-  margin-bottom: 48px;
+  margin-bottom: 44px;
+  padding-bottom: 28px;
+  border-bottom: 1px solid var(--line-strong);
+}
+
+.document-kicker {
+  color: var(--forest);
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
 }
 
 .document-heading h1 {
-  margin-top: 14px;
-  font-size: clamp(40px, 6vw, 64px);
-  line-height: 1;
-  letter-spacing: -0.02em;
+  margin-top: 12px;
+  font-size: clamp(38px, 5.6vw, 60px);
+  line-height: 1.02;
+  letter-spacing: -0.024em;
 }
 
 .document-intro {
@@ -1866,32 +1907,45 @@ kbd {
   display: flex;
   align-items: center;
   gap: 28px;
-  padding: 28px;
-  border: 1px solid var(--line);
-  border-radius: 20px;
-  background: var(--surface);
-  box-shadow: 0 18px 40px -24px rgb(7 26 18 / 0.22);
+  padding: 28px 30px;
+  border: 1px solid rgb(131 240 180 / 0.18);
+  border-radius: 16px;
+  background: linear-gradient(180deg, var(--tile-top) 0%, var(--tile-dark) 100%);
+  color: #f7f6f2;
+  box-shadow: 0 22px 48px -24px rgb(7 26 18 / 0.45);
 }
 
 .download-panel h2 {
   margin: 0 0 4px;
+  color: #f7f6f2;
+}
+
+.download-panel p {
+  color: rgb(247 246 242 / 0.78);
 }
 
 .download-panel .button {
   margin-top: 16px;
+  background: #f7f6f2;
+  color: var(--tile-dark);
+  font-weight: 600;
+}
+
+.download-panel .button:hover {
+  background: var(--mint);
 }
 
 .callout {
   margin: 28px 0;
-  padding: 18px 20px;
-  border-radius: 14px;
-  background: #e9f3ec;
-  box-shadow: inset 0 0 0 1px rgb(2 103 72 / 0.18);
+  padding: 16px 20px;
+  border-left: 3px solid var(--forest);
+  border-radius: 0 10px 10px 0;
+  background: var(--canvas-subtle);
 }
 
 .callout h2 {
   margin: 0 0 6px;
-  font-size: 17px;
+  font-size: 16px;
 }
 
 .install-steps li strong {
@@ -1899,24 +1953,27 @@ kbd {
 }
 
 .related-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 36px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 24px;
+  margin-top: 40px;
+  border-top: 1px solid var(--line-strong);
 }
 
 .prose .related-links a {
-  padding: 9px 15px;
-  border-radius: 999px;
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--line-strong);
-  font-size: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 4px;
+  border-bottom: 1px solid var(--line);
+  font-size: 15px;
+  font-weight: 500;
   color: var(--ink);
   text-decoration: none;
 }
 
 .prose .related-links a:hover {
-  background: var(--canvas-subtle);
+  color: var(--forest);
 }
 
 .release-heading {
@@ -2115,8 +2172,13 @@ kbd {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .open-source-grid {
+  .open-source-grid,
+  .finale {
     grid-template-columns: 1fr;
+  }
+
+  .finale-actions {
+    align-items: flex-start;
   }
 
   .footer-grid {
@@ -2208,7 +2270,8 @@ kbd {
 
   .tour-grid,
   .tour-strip-grid,
-  .trust-grid {
+  .trust-grid,
+  .related-links {
     grid-template-columns: 1fr;
   }
 
@@ -2230,30 +2293,25 @@ kbd {
     display: none;
   }
 
-  .hero-frame {
-    margin: 8px;
-    border-radius: 18px;
-  }
-
   .tour {
-    padding: 64px 18px 52px;
+    padding: 48px 18px 48px;
   }
 
   .tour-intro {
-    padding-bottom: 40px;
+    padding-bottom: 32px;
   }
 
   .tour-feature {
-    padding: 48px 0;
-  }
-
-  .tour-image {
-    padding: 12px;
-    border-radius: 16px;
+    padding: 36px 0;
   }
 
   .tour-image img {
     border-radius: 8px;
+  }
+
+  .finale-lead {
+    flex-direction: column;
+    align-items: flex-start;
   }
 
   .download-panel {

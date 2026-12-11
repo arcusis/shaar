@@ -1,0 +1,67 @@
+diff --git a/chrome/browser/ui/cocoa/renderer_context_menu/render_view_context_menu_mac_cocoa.mm b/chrome/browser/ui/cocoa/renderer_context_menu/render_view_context_menu_mac_cocoa.mm
+index 10829d1..60c08c9 100644
+--- a/chrome/browser/ui/cocoa/renderer_context_menu/render_view_context_menu_mac_cocoa.mm
++++ b/chrome/browser/ui/cocoa/renderer_context_menu/render_view_context_menu_mac_cocoa.mm
+@@ -14,8 +14,10 @@
+ #include "base/strings/sys_string_conversions.h"
+ #include "base/task/current_thread.h"
+ #include "chrome/browser/headless/headless_mode_util.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #import "components/remote_cocoa/app_shim/menu_controller_cocoa_delegate_impl.h"
+ #include "content/public/browser/web_contents.h"
++#include "ui/base/base_window.h"
+ #include "ui/base/cocoa/menu_utils.h"
+ #include "ui/base/interaction/element_tracker_mac.h"
+ #include "ui/color/color_provider.h"
+@@ -75,15 +77,33 @@
+ }
+ 
+ void RenderViewContextMenuMacCocoa::Show() {
++  if (headless::IsHeadlessMode()) {
++    return;
++  }
++
+   views::Widget* widget = views::Widget::GetTopLevelWidgetForNativeView(
+       source_web_contents_->GetNativeView());
++  if (!widget) {
++    // When an embedder detaches a WebContents from ContentsWebView and
++    // reparents its NSView into a non-Widget NSWindow, resolve the owning
++    // BrowserWindow's Widget for menu styling/element tracking, or fall back
++    // to showing directly against parent_view_'s NSWindow.
++    if (BrowserWindowInterface* browser = GetBrowser()) {
++      if (ui::BaseWindow* window = browser->GetWindow()) {
++        widget =
++            views::Widget::GetWidgetForNativeWindow(window->GetNativeWindow());
++      }
++    }
++  }
+ 
+-  if (!widget || headless::IsHeadlessMode()) {
++  if (!widget && (!parent_view_ || ![parent_view_ window])) {
+     return;
+   }
+ 
+-  menu_controller_delegate_ = [[MenuControllerCocoaDelegateImpl alloc]
+-      initWithParams:MenuControllerParamsForWidget(widget)];
++  menu_controller_delegate_ = widget
++      ? [[MenuControllerCocoaDelegateImpl alloc]
++            initWithParams:MenuControllerParamsForWidget(widget)]
++      : nil;
+   menu_controller_ =
+       [[MenuControllerCocoa alloc] initWithModel:&menu_model_
+                                    isContextMenu:YES
+@@ -95,9 +115,11 @@
+   NSEvent* clickEvent = ui::EventForPositioningContextMenuRelativeToWindow(
+       position, [parent_view_ window]);
+ 
+-  ui::ShowContextMenu(menu_controller_.menu, clickEvent, parent_view_,
+-                      /*allow_nested_tasks=*/true,
+-                      views::ElementTrackerViews::GetContextForWidget(widget));
++  ui::ShowContextMenu(
++      menu_controller_.menu, clickEvent, parent_view_,
++      /*allow_nested_tasks=*/true,
++      widget ? views::ElementTrackerViews::GetContextForWidget(widget)
++             : ui::ElementContext());
+ }
+ 
+ void RenderViewContextMenuMacCocoa::CancelToolkitMenu() {

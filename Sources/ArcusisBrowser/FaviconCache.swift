@@ -34,6 +34,15 @@ final class FaviconCache {
     entries[profileID]?[itemID]?.image
   }
 
+  /// Fallback lookup by host within the same profile so unloaded or sleeping tabs on a
+  /// previously visited site can show its icon immediately before their page wakes.
+  func icon(forHost host: String?, profileID: UUID) -> NSImage? {
+    guard let site = Self.siteHost(host), let profileEntries = entries[profileID] else {
+      return nil
+    }
+    return profileEntries.values.first(where: { $0.host == site })?.image
+  }
+
   func host(for itemID: UUID, profileID: UUID) -> String? {
     entries[profileID]?[itemID]?.host
   }

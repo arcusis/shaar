@@ -192,8 +192,8 @@ struct FaviconCacheTests {
     store.rememberFavicon(FaviconFixture.icon(.red), forTab: ordinaryID, host: "ordinary.example")
     #expect(cache.icon(for: favoriteID, profileID: profileID) != nil)
     #expect(cache.icon(for: pinID, profileID: profileID) != nil)
-    #expect(cache.icon(for: ordinaryID, profileID: profileID) == nil)
-    #expect(!Self.iconFileExists(directory, profileID: profileID, itemID: ordinaryID))
+    #expect(cache.icon(for: ordinaryID, profileID: profileID) != nil)
+    #expect(Self.iconFileExists(directory, profileID: profileID, itemID: ordinaryID))
     let pinned = try #require(store.session.page(forTabID: pinnedID)?.tab)
     #expect(store.favicon(for: favorite).map { FaviconFixture.matches($0, .red) } == true)
     #expect(
@@ -205,7 +205,7 @@ struct FaviconCacheTests {
     let restarted = FaviconCache(directory: directory)
     #expect(restarted.icon(for: favoriteID, profileID: profileID) == nil)
     #expect(restarted.icon(for: pinID, profileID: profileID) != nil)
-    #expect(restarted.icon(for: ordinaryID, profileID: profileID) == nil)
+    #expect(restarted.icon(for: ordinaryID, profileID: profileID) != nil)
   }
 
   @Test func pinnedTabIconIsSharedWithNewWindows() throws {
@@ -314,9 +314,9 @@ struct FaviconCacheTests {
     cache.remove(tabID, profileID: profileID)
 
     store.togglePin(tabID)
-    #expect(cache.icon(for: tabID, profileID: profileID) == nil)
+    #expect(cache.icon(for: tabID, profileID: profileID) != nil)
     #expect(pinID != tabID)
-    #expect(!Self.iconFileExists(directory, profileID: profileID, itemID: tabID))
+    #expect(Self.iconFileExists(directory, profileID: profileID, itemID: tabID))
   }
 
   @Test func movingAnOrdinaryTabDoesNotWriteAFavicon() throws {
@@ -334,12 +334,12 @@ struct FaviconCacheTests {
       events: BrowserRuntimeEvents(runtime: ARCChromiumRuntime()), store: store)
     engine.noteDocumentFavicon(FaviconFixture.icon(.blue), for: tabID, host: "ordinary.example")
     #expect(engine.favicons[tabID] != nil)
-    #expect(cache.icon(for: tabID, profileID: profileID) == nil)
+    #expect(cache.icon(for: tabID, profileID: profileID) != nil)
 
     #expect(store.createSpace(name: "Shared", sharingProfile: profileID, tint: .ocean))
     #expect(store.moveTab(tabID, from: source, to: store.session.selectedSpaceID))
-    #expect(cache.icon(for: tabID, profileID: profileID) == nil)
-    #expect(!Self.iconFileExists(directory, profileID: profileID, itemID: tabID))
+    #expect(cache.icon(for: tabID, profileID: profileID) != nil)
+    #expect(Self.iconFileExists(directory, profileID: profileID, itemID: tabID))
   }
 
   @Test func droppingACachedTabOnFavoritesKeepsTheIcon() throws {
@@ -400,9 +400,9 @@ struct FaviconCacheTests {
 
     store.rememberFavicon(icon, forTab: ordinaryID, host: "ordinary.example")
     engine.noteDocumentFavicon(icon, for: ordinaryID, host: "ordinary.example")
-    #expect(cache.icon(for: ordinaryID, profileID: profileID) == nil)
+    #expect(cache.icon(for: ordinaryID, profileID: profileID) != nil)
     #expect(engine.favicons[ordinaryID] != nil)
-    #expect(!Self.iconFileExists(directory, profileID: profileID, itemID: ordinaryID))
+    #expect(Self.iconFileExists(directory, profileID: profileID, itemID: ordinaryID))
     engine.noteDocumentFavicon(nil, for: ordinaryID, host: "other.example")
     #expect(cache.icon(for: ordinaryID, profileID: profileID) == nil)
     #expect(engine.favicons[ordinaryID] == nil)

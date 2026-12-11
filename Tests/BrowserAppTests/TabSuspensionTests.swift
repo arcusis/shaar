@@ -369,8 +369,9 @@ struct TabSuspensionTests {
   }
 
   @Test func memoryPressureDiscardsTheOldestEligibleTabs() throws {
+    let limit = SleepingTabsPolicy.memoryPressureLimit
     let active = BrowserTab(url: URL(string: "https://active.example")!)
-    let background = (0..<6).map { index in
+    let background = (0..<(limit + 2)).map { index in
       BrowserTab(url: URL(string: "https://tab-\(index).example")!)
     }
     let (store, engine, runtime) = try makeEngine(tabs: [active] + background)
@@ -379,10 +380,10 @@ struct TabSuspensionTests {
     let start = Date(timeIntervalSince1970: 1_800_000_000)
     engine.suspendInactiveTabs(now: start)
     engine.sleepForMemoryPressure(now: start.addingTimeInterval(1))
-    #expect(runtime.slept.map(\.0) == background.prefix(4).map(\.id.uuidString))
+    #expect(runtime.slept.map(\.0) == background.prefix(limit).map(\.id.uuidString))
     #expect(runtime.slept.allSatisfy { $0.1 == "urgent" })
     #expect(runtime.discardedTabIDs.isEmpty)
-    #expect(store.sleepingTabIDs == Set(background.prefix(4).map(\.id)))
+    #expect(store.sleepingTabIDs == Set(background.prefix(limit).map(\.id)))
     #expect(engine.liveTabs.isSuperset(of: store.sleepingTabIDs))
   }
 

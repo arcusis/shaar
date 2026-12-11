@@ -8,7 +8,18 @@ import Foundation
 
 extension BrowserEngine {
   func suspendInactiveTabs(now: Date = Date()) {
+    freezeInactiveTabs(now: now)
     considerSleepingTabs(now: now, urgent: false)
+  }
+
+  func freezeInactiveTabs(now: Date = Date()) {
+    guard !isClosed, let store else { return }
+    let candidates = sleepingCandidates(in: store)
+    for id in sleepingTabs.freezableCandidates(
+      candidates, now: now, sleeping: store.sleepingTabIDs)
+    {
+      runtime.freezeTabID(id.uuidString) { _ in }
+    }
   }
 
   func sleepForMemoryPressure(now: Date = Date()) {

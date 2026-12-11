@@ -129,6 +129,25 @@ import Testing
     #expect(!SleepingFormSignal.script.contains("scrollTo"))
   }
 
+  @Test func freezableTabsIncludeBackgroundPinnedTabsAfterFiveMinutes() {
+    let policy = SleepingTabsPolicy()
+    let now = Date(timeIntervalSince1970: 1_700_000_000)
+    let stale = now.addingTimeInterval(-SleepingTabsPolicy.defaultFreezeTimeout - 1)
+    let fresh = now.addingTimeInterval(-60)
+
+    let pinnedStale = facts(isPinned: true, lastActive: stale)
+    let regularStale = facts(lastActive: stale)
+    let visibleStale = facts(isVisible: true, lastActive: stale)
+    let playingStale = facts(isPlaying: true, lastActive: stale)
+    let keepAliveStale = facts(keepAlive: true, lastActive: stale)
+    let regularFresh = facts(lastActive: fresh)
+
+    let chosen = policy.freezableTabs(
+      [pinnedStale, regularStale, visibleStale, playingStale, keepAliveStale, regularFresh],
+      now: now)
+    #expect(chosen == [pinnedStale.id, regularStale.id])
+  }
+
   private func facts(
     host: String = "example.test", isPinned: Bool = false, keepAlive: Bool = false,
     isVisible: Bool = false, isPrivateActive: Bool = false, isPlaying: Bool = false,

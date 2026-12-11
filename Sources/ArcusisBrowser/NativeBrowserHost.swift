@@ -374,9 +374,12 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       downloadDirectoryApplier: downloadDirectoryApplier,
       presentation: presentation == .visible ? .visible : .hiddenProbe)
     if presentation == .visible, let sharedExtensions {
-      Task { @MainActor in
+      Task { @MainActor [weak self] in
         try? await Task.sleep(for: .seconds(2))
-        await sharedExtensions.reconcileAllProfiles()
+        guard let self else { return }
+        let activeProfileIDs = Set(
+          self.contexts.values.map(\.store.session.selectedSpace.profileID))
+        await sharedExtensions.reconcileLoadedProfiles(activeProfileIDs)
       }
     }
     settingsController?.setClosePrivateWindowsHandler { [weak self] profileID in

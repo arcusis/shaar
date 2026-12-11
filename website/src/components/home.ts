@@ -17,14 +17,14 @@ function Hero(): string {
   return `<section class="hero-frame" aria-labelledby="hero-title">${Landscape()}${HeroNavigation()}
     <div class="hero-copy">
       <h1 id="hero-title">Your gateway<br>to the web</h1>
-      <p class="hero-lede">A native Mac browser that keeps work, personal life, and side projects in separate Spaces, each with its own tabs and theme. Pair them with isolated profiles to keep accounts apart—powered by Chromium so your sites and extensions just work.</p>
-      <div class="hero-actions">${DownloadButton()}<a class="ghost-button" href="#spaces">Explore ${release.version}</a></div>
+      <p class="hero-lede">A native Mac browser powered by Chromium. Separate work, personal life, and projects into Spaces with isolated profiles.</p>
+      <div class="hero-actions">${DownloadButton()}<a class="hero-secondary-link" href="/handbook/">Read the Handbook →</a></div>
       <p class="hero-meta mono">macOS 26 or later · Free and open source · v${release.version} beta available</p>
     </div>
     <div class="hero-bottom"><p>Shaar (<span lang="he" dir="rtl">שער</span>) means gateway in Hebrew</p>${SkyControl()}</div>
   </section>
   <div class="hero-window">${ShaarDemo()}</div>
-  <div class="beta-strip"><p><span class="beta-dot" aria-hidden="true"></span>Shaar is in public beta. Expect rough edges, and report issues on GitHub.</p><div class="beta-links"><a href="/handbook/">Read the Handbook</a><a href="/changelog/">What's in ${release.version}</a></div></div>`;
+  <div class="beta-bar"><p>Public beta — expect rough edges, and report issues on GitHub.</p><div class="beta-links"><a href="/changelog/">What's in ${release.version}</a><a href="/handbook/">Handbook</a><a href="${repository}">GitHub ↗</a></div></div>`;
 }
 
 function OpenSource(): string {

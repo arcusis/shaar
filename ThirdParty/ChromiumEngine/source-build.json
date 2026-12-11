@@ -49,7 +49,7 @@
   },
   "layer": {
     "path": "ThirdParty/ChromiumEngine/layer",
-    "sha256": "3b8914281ce2f32c807a3ebc8978e2f71e213ef90ebab2533a151484532dc05e",
+    "sha256": "d4face10b3d579e6f5ffcf47cc744fcba6efb1fcb3202a3deff7a79ee8549191",
     "files": {
       "chrome/browser/shaar/BUILD.gn": "8f2873ca966a3251c2cb25985e6817852a1b75322976868ce2651884bccbe078",
       "chrome/browser/shaar/bookmarks/shaar_bookmarks.cc": "da94500fa2d7b3106d58dcf3afc2f46072c6cc57a6e1868d1cdd132cafa714fd",
@@ -99,10 +99,10 @@
       "chrome/browser/shaar/javascript_dialogs/shaar_javascript_dialogs.cc": "2ba119e85bdfb751b9985f003ed35b17ba2b6bf3844e9d0414775c649ab03a72",
       "chrome/browser/shaar/javascript_dialogs/shaar_javascript_dialogs.h": "f565b7f8c99ae3a02b101cee9ff9c8ba4c26b3ff6776b8d09f6d5b734cca1119",
       "chrome/browser/shaar/javascript_dialogs/shaar_javascript_dialogs_unittest.cc": "5597d2c1d6e0806283e6c6ae6f23a89bfd1cc2e54ad6c9edd83919a275a1f520",
-      "chrome/browser/shaar/lifecycle/shaar_lifecycle.cc": "0f3da8b9681eec70c538cc4d042e815f59fd4004424ec27d41b584d46cbe9d02",
+      "chrome/browser/shaar/lifecycle/shaar_lifecycle.cc": "79381136cb8af40313093f3773db7fea0eac1bbc533bc1d0384d01e1b0e86632",
       "chrome/browser/shaar/lifecycle/shaar_lifecycle.h": "32d26f2b2dcca774991835ca11a392a873b7a448063042eae612b31d84f0f22d",
       "chrome/browser/shaar/lifecycle/shaar_module_registry.cc": "1ea015d4fed69f8cc07fcb7265eeade0c0defad71a54e730a30b486c9bc65fb8",
-      "chrome/browser/shaar/lifecycle/shaar_module_registry_unittest.cc": "a9a15dc97eb07f031fd70bd49ddec36f1b26185730c5bcea5bdea0b8d4ada9c0",
+      "chrome/browser/shaar/lifecycle/shaar_module_registry_unittest.cc": "499247f55e7bf717d028c996bae6954d0102245f3ad66769a1b55660dd08f728",
       "chrome/browser/shaar/login/shaar_login.cc": "8ba8e74d6057021ccc157119ffd217906f078dc986853ddb228fdb981bcaab93",
       "chrome/browser/shaar/login/shaar_login.h": "f345720f80053af0e25d7c334bf688d44bb56ef0719a44237a108647faa3fb6f",
       "chrome/browser/shaar/login/shaar_login_unittest.cc": "5f51087b45d2cf3a56b6ea895a39a615c7feb2235ebcd24405f88f30201795a9",
@@ -667,6 +667,10 @@
     {
       "file": "ThirdParty/ChromiumEngine/patches/0164-shaar-detached-context-menu.patch",
       "sha256": "c4c5773181468558e278d4cfd88282fd455faa978400b10a519824caabee8333"
+    },
+    {
+      "file": "ThirdParty/ChromiumEngine/patches/0165-shaar-fedcm-detached-widget.patch",
+      "sha256": "1b99d5db5202e95f7261fbdf439ba12b3cc80d8927107ffc7a8335ce3533c54f"
     }
   ],
   "devtoolsFrontend157": {

@@ -1,0 +1,267 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import ChromiumBridge
+import ObjectiveC
+import XCTest
+
+@testable import ArcusisBrowser
+
+final class ShaarRuntimeOverridesTests: XCTestCase {
+  func testExplicitShaarSelectionDoesNotFallBackWhenABIMissing() {
+    XCTAssertThrowsError(
+      try ARCShaarRuntime(frameworkURL: URL(fileURLWithPath: "/nonexistent-shaar-framework")))
+  }
+
+  func testShaarOverridesProfileLoading() {
+    assertShaarOverrides("loadProfileID:completion:")
+  }
+
+  func testSynchronousProfileOpenFailureDoesNotStoreHandle() {
+    let runtime = ARCShaarRuntime()
+    let profileID = UUID().uuidString
+    let waiters = NSMutableDictionary()
+    waiters[profileID] = NSMutableArray()
+    runtime.setValue(waiters, forKey: "_shaarProfileWaiters")
+
+    runtime.perform(
+      NSSelectorFromString("finishProfileLoadID:error:"),
+      with: profileID, with: NSError(domain: "test", code: 1))
+    runtime.perform(
+      NSSelectorFromString("storeProfileValue:forID:"),
+      with: NSValue(pointer: UnsafeMutableRawPointer(bitPattern: 1)), with: profileID)
+
+    let profiles = runtime.value(forKey: "_shaarProfiles") as? NSDictionary
+    XCTAssertNil(profiles?[profileID])
+  }
+
+  func testTeardownClearsProfileHandleAndTabMaps() {
+    let runtime = ARCShaarRuntime()
+    let profileID = UUID().uuidString
+    let tabID = UUID().uuidString
+    var callbackCount = 0
+    let waiter: @convention(block) (NSError?) -> Void = { error in
+      callbackCount += 1
+      XCTAssertNotNil(error)
+    }
+    let profiles = NSMutableDictionary()
+    profiles[profileID] = NSValue(pointer: UnsafeMutableRawPointer(bitPattern: 1))
+    let waiters = NSMutableDictionary()
+    waiters[profileID] = NSMutableArray(object: waiter)
+    let tabProfiles = NSMutableDictionary()
+    tabProfiles[tabID] = profileID
+    runtime.setValue(profiles, forKey: "_shaarProfiles")
+    runtime.setValue(waiters, forKey: "_shaarProfileWaiters")
+    runtime.setValue(tabProfiles, forKey: "_shaarTabProfiles")
+
+    runtime.perform(NSSelectorFromString("clearProfileHandlesForTeardown"))
+
+    XCTAssertEqual(profiles.count, 0)
+    XCTAssertEqual(waiters.count, 0)
+    XCTAssertEqual(tabProfiles.count, 0)
+    XCTAssertEqual(callbackCount, 1)
+  }
+
+  func testShaarOverridesWindowAndTabHosting() {
+    for selector in [
+      "createWindowID:error:", "closeWindowID:",
+      "openTabID:profileID:windowID:url:error:", "closeTabID:",
+      "hostViewForWindowID:", "viewForTabID:", "activateTabID:",
+    ] {
+      assertShaarOverrides(selector)
+    }
+  }
+
+  func testShaarOverridesNavigation() {
+    for selector in [
+      "navigateTabID:profileID:windowID:url:",
+      "goBackInTabID:", "goForwardInTabID:",
+      "reloadTabID:profileID:mode:",
+    ] {
+      assertShaarOverrides(selector)
+    }
+  }
+
+  func testShaarOverridesPrivateBrowsingAndPrivacy() {
+    for selector in [
+      "privatePrivacyAvailable", "privateContextEnabled", "isPrivateIdentity:",
+      "privateIdentityOccupied:",
+      "createPrivateContextID:sourceProfileID:completion:",
+      "createPrivateWindowID:contextID:tabID:url:error:",
+      "openPrivateTabID:windowID:contextID:url:error:",
+      "selectPrivateTabID:windowID:contextID:",
+      "focusPrivateTabID:windowID:contextID:",
+      "closePrivateTabID:windowID:contextID:completion:",
+      "navigatePrivateTabID:windowID:contextID:url:",
+      "reloadPrivateTabID:windowID:contextID:",
+      "reloadPrivateTabID:windowID:contextID:mode:",
+      "goBackPrivateTabID:windowID:contextID:",
+      "goForwardPrivateTabID:windowID:contextID:",
+      "probePrivateTabLifecycleForTabID:windowID:contextID:completion:",
+      "sleepPrivateTabID:windowID:contextID:reason:completion:",
+      "wakePrivateTabID:windowID:contextID:completion:",
+      "evaluateInPrivateTabID:windowID:contextID:script:completion:",
+      "windowForPrivateWindowID:contextID:",
+      "hostViewForPrivateWindowID:contextID:",
+      "viewForPrivateTabID:windowID:contextID:",
+      "closePrivateWindowID:contextID:completion:",
+      "releasePrivateContextID:",
+      "privatePrivacyStatusForContextID:completion:",
+      "setPrivateCookieSettingForContextID:origin:value:completion:",
+      "setPrivateTrackerAllowanceForContextID:origin:allow:completion:",
+      "privateCookiesForTabID:windowID:contextID:origin:completion:",
+      "setPrivateCookiesAllowed:tabID:windowID:contextID:origin:completion:",
+    ] {
+      assertShaarOverrides(selector)
+    }
+  }
+
+  func testShaarOverridesExtensionOperations() {
+    for selector in [
+      "extensionsForProfileID:", "extensionActionTitleForID:tabID:",
+      "showPopupForExtension:tabID:error:",
+      "executeExtensionID:tabID:error:",
+      "manageExtensionsForProfileID:operation:extensionID:enabled:completion:",
+      "extensionsDirectoryForProfileID:", "viewForExtensionPopupID:",
+      "closeExtensionPopup", "closeExtensionPopupForWindowID:",
+    ] {
+      assertShaarOverrides(selector)
+    }
+  }
+
+  func testShaarOverridesRemainingCoreRoutes() {
+    for selector in [
+      "faviconForTabID:profileID:windowID:",
+      "chromeWindowIDForProfileID:windowID:",
+      "findInTabID:profileID:requestID:text:forward:",
+      "stopFindingInTabID:",
+      "evaluateInTabID:script:completion:",
+      "probeTabLifecycleForTabID:completion:",
+      "sleepTabID:reason:completion:",
+      "wakeTabID:completion:",
+      "freezeTabID:completion:",
+      "bookmarksForProfileID:completion:",
+      "applyBookmarkOperation:profileID:completion:",
+      "historyForProfileID:limit:completion:",
+      "deleteHistoryURL:profileID:completion:",
+      "importHistoryRows:source:profileID:completion:",
+      "nativeTabIDForID:",
+      "resolveExternalAppRequestID:accepted:",
+      "resolveDesktopCaptureRequestID:sourceID:",
+      "resolveWebShareRequestID:outcome:",
+    ] {
+      assertShaarOverrides(selector)
+    }
+  }
+
+  func testShaarOverridesDevToolsAndInspector() {
+    for selector in [
+      "devToolsViewForTabID:", "showDevToolsForTabID:", "closeDevToolsForTabID:",
+      "toggleDevToolsForTabID:completion:",
+      "toggleDevToolsForPrivateTabID:windowID:contextID:completion:",
+      "beginInspectorForPrivateTabID:windowID:contextID:",
+      "privateInspectorCall:params:tabID:windowID:contextID:completion:",
+      "beginInspectorForTabID:profileID:windowID:", "endInspectorForTabID:",
+      "inspectorCall:params:tabID:profileID:windowID:completion:",
+      "beginDeveloperSessionForTabID:profileID:windowID:",
+      "endDeveloperSessionForTabID:profileID:windowID:",
+      "developerCall:params:tabID:profileID:windowID:completion:",
+      "privateDeveloperCall:params:tabID:windowID:contextID:completion:",
+    ] {
+      assertShaarOverrides(selector)
+    }
+    for field in [
+      "_shaarEngine", "_nextRequestID", "_shaarProfiles", "_shaarWindows",
+      "_shaarTabs", "_shaarTabProfiles", "_shaarTabWindows",
+    ] {
+      XCTAssertNotNil(class_getInstanceVariable(ARCShaarRuntime.self, field), field)
+    }
+  }
+
+  func testShaarOverridesSiteControls() {
+    for selector in [
+      "clearProfileSiteDataForProfileID:completion:",
+      "sitePermissionOriginsForProfileID:completion:",
+      "resetSitePermissionsForOrigin:profileID:completion:",
+      "thirdPartyCookiesBlockedForProfileID:",
+      "setThirdPartyCookiesBlocked:profileID:completion:",
+      "deleteEngineProfileID:completion:",
+      "securityInfoForTabID:profileID:",
+      "siteSettingsForOrigin:profileID:completion:",
+      "setSiteSetting:value:origin:profileID:completion:",
+      "clearSiteDataForOrigin:profileID:completion:",
+      "clearCacheForProfileID:completion:",
+      "clearCookiesForTabID:profileID:completion:",
+    ] { assertShaarOverrides(selector) }
+  }
+
+  func testShaarOverridesMediaAndPictureInPicture() {
+    for selector in [
+      "mediaSessionStateForTabID:", "sendMediaSessionAction:seconds:tabID:",
+      "setMuted:tabID:", "setMediaVolume:tabID:",
+      "enterPictureInPictureInTabID:completion:", "exitPictureInPictureInTabID:",
+      "engineHandlesAutoPictureInPictureForTabID:",
+      "setAutoPictureInPictureAllowed:tabID:",
+      "pictureInPictureVideoWindowForTabID:",
+      "sendPictureInPictureCommand:seconds:tabID:",
+    ] { assertShaarOverrides(selector) }
+  }
+
+  func testShaarOverridesDownloadServices() {
+    for selector in [
+      "downloadCommand:downloadID:profileID:completion:",
+      "refreshDownloadsForProfileID:",
+      "downloadsDirectoryForProfileID:",
+    ] { assertShaarOverrides(selector) }
+  }
+
+  @MainActor func testShaarFeatureCallsRejectWithoutEngineHandles() {
+    let runtime = ARCShaarRuntime()
+    let profile = UUID().uuidString
+    let tab = UUID().uuidString
+    XCTAssertNil(runtime.mediaSessionState(forTabID: tab))
+    XCTAssertFalse(runtime.setMuted(true, tabID: tab))
+    XCTAssertNil(runtime.securityInfo(forTabID: tab, profileID: profile))
+    let site = expectation(description: "site operation rejects absent profile")
+    runtime.clearCache(forProfileID: profile) { error in
+      XCTAssertNotNil(error)
+      site.fulfill()
+    }
+    let picture = expectation(description: "picture in picture rejects absent tab")
+    runtime.enterPictureInPicture(inTabID: tab) { requested in
+      XCTAssertFalse(requested)
+      picture.fulfill()
+    }
+    wait(for: [site, picture], timeout: 1)
+  }
+
+  func testSleepingTabOperationsOverrideTheBaseRuntime() {
+    let names = [
+      "probeTabLifecycleForTabID:completion:",
+      "sleepTabID:reason:completion:",
+      "wakeTabID:completion:",
+      "freezeTabID:completion:",
+      "probePrivateTabLifecycleForTabID:windowID:contextID:completion:",
+      "sleepPrivateTabID:windowID:contextID:reason:completion:",
+      "wakePrivateTabID:windowID:contextID:completion:",
+      "evaluateInPrivateTabID:windowID:contextID:script:completion:",
+    ]
+    for name in names {
+      let selector = NSSelectorFromString(name)
+      let shaar = class_getInstanceMethod(ARCShaarRuntime.self, selector)
+      let base = class_getInstanceMethod(ARCChromiumRuntime.self, selector)
+      XCTAssertNotNil(shaar, name)
+      XCTAssertNotNil(base, name)
+      guard let shaar, let base else { continue }
+      XCTAssertNotEqual(method_getImplementation(shaar), method_getImplementation(base), name)
+    }
+  }
+
+  private func assertShaarOverrides(_ name: String) {
+    let selector = NSSelectorFromString(name)
+    let shaar = class_getInstanceMethod(ARCShaarRuntime.self, selector)
+    XCTAssertNotNil(shaar)
+    XCTAssertTrue(ARCShaarRuntime.instancesRespond(to: selector), "Shaar must implement \(name)")
+  }
+}

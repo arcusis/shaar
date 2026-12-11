@@ -297,6 +297,25 @@ final class PrivatePageSession {
     toggleChromiumDeveloperTools()
   }
 
+  @discardableResult
+  func openChromiumDeveloperTools(for tabID: UUID) -> Bool {
+    guard !isClosed, liveTabs.contains(tabID) else { return false }
+    guard !privateDeveloperTools.contains(tabID) else { return true }
+    runtime.toggleDevTools(
+      forPrivateTabID: tabID.uuidString,
+      windowID: windowID, contextID: contextID
+    ) { [weak self] error in
+      guard let self else { return }
+      if error != nil {
+        self.failure = ShellL10n.string(
+          "Could not open developer tools in this private window. Try again.")
+      } else {
+        self.privateDeveloperTools.insert(tabID)
+      }
+    }
+    return true
+  }
+
   func toggleChromiumDeveloperTools() {
     guard let target = inspectorTarget else { return }
     runtime.toggleDevTools(
@@ -386,8 +405,11 @@ struct PrivateBrowserPage: NSViewRepresentable {
       reload: { [weak session] in _ = session?.reload(tabID) },
       currentURL: { [weak session] in session?.store?.session.page(forTabID: tabID)?.tab.url },
       copyURL: { [weak session] url in _ = session?.store?.copyURL(url) },
-      canInspect: { [weak session] in session?.liveTabs.contains(tabID) == true },
-      inspect: { [weak session] in session?.toggleChromiumDeveloperTools() },
+      canInspect: { [weak session] in
+        guard let session else { return false }
+        return !session.isClosed && session.liveTabs.contains(tabID)
+      },
+      inspect: { [weak session] in _ = session?.openChromiumDeveloperTools(for: tabID) },
       canPrint: { false },
       printPage: {}
     )

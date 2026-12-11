@@ -204,3 +204,33 @@ import Testing
   )!
   #expect(CleanLink.clean(input).absoluteString == "https://example.com/post?page=3")
 }
+
+@Test func cleanLinkStripsDanglingEmptyQuery() {
+  #expect(
+    CleanLink.clean(URL(string: "https://example.com/page?")!).absoluteString
+      == "https://example.com/page")
+  #expect(
+    CleanLink.clean(URL(string: "https://example.com/page?#section")!).absoluteString
+      == "https://example.com/page#section")
+}
+
+@Test func cleanLinkUnwrapsGoogleURLParameterRedirectAndCapsDepth() {
+  let classic = URL(
+    string:
+      "https://www.google.com/url?url=https%3A%2F%2Fexample.com%2Farticle%3Futm_source%3Dgoogle%26id%3D9&sa=t"
+  )!
+  #expect(CleanLink.clean(classic).absoluteString == "https://example.com/article?id=9")
+
+  var nested = "https://example.com/final"
+  for _ in 0..<5 {
+    let encoded = nested.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)!
+      .replacingOccurrences(of: "&", with: "%26")
+      .replacingOccurrences(of: "=", with: "%3D")
+      .replacingOccurrences(of: "?", with: "%3F")
+      .replacingOccurrences(of: ":", with: "%3A")
+      .replacingOccurrences(of: "/", with: "%2F")
+    nested = "https://www.google.com/url?url=\(encoded)"
+  }
+  let capped = CleanLink.clean(URL(string: nested)!)
+  #expect(capped.host() == "www.google.com")
+}

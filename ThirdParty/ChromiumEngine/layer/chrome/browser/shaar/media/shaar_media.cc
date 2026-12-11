@@ -427,18 +427,19 @@ constexpr char16_t kElementStateScript[] = uR"JS((()=>{
   for(const element of document.querySelectorAll('audio,video')) {
     if(element.ended || (!element.currentSrc && !element.srcObject)) continue;
     const playing=!element.paused;
+    const silent=element.muted || element.volume===0;
     const video=element instanceof HTMLVideoElement;
     const decoded=video && element.readyState>=HTMLMediaElement.HAVE_CURRENT_DATA &&
         element.videoWidth>0 && element.videoHeight>0;
     const area=decoded ? element.videoWidth*element.videoHeight : 0;
     const candidate=(document.pictureInPictureElement===element?2e12:0)+
-        (playing?1e12:0)+area;
+        (playing?1e12+(!silent?1e11:0):0)+area;
     if(candidate<=score) continue;
     score=candidate;
     const duration=element.duration;
     const seekable=Number.isFinite(duration) && duration>0 && element.seekable.length>0;
     best={elementPlayable:true,playbackState:playing?'playing':'paused',
-      pageVolume:element.volume,silent:element.muted || element.volume===0,
+      pageVolume:element.volume,silent,
       hasVideo:decoded,canSeek:seekable,
       pipVideoState:document.pictureInPictureElement===element?'inPictureInPicture':'none',
       pipVideoIsLive:document.pictureInPictureElement===element && !seekable,
@@ -546,16 +547,21 @@ std::u16string ElementActionScript(uint32_t command, double value) {
   const std::string body = R"JS(
     let best=null, score=-1;
     const pip=document.pictureInPictureElement;
+    if(command===13){
+      if(!pip) return 0;
+      document.exitPictureInPicture().catch(()=>{});
+      return 1;
+    }
     for(const element of document.querySelectorAll('audio,video')) {
       if(element.ended || (!element.currentSrc && !element.srcObject)) continue;
       if((command===9 || command===10 || command===11) && element!==pip) continue;
       if(command===12 && (!(element instanceof HTMLVideoElement) ||
           element.paused || element.disablePictureInPicture)) continue;
-      if(command===13 && element!==pip) continue;
       const playing=!element.paused;
+      const silent=element.muted || element.volume===0;
       const area=element instanceof HTMLVideoElement ?
           element.videoWidth*element.videoHeight : 0;
-      const candidate=(playing?1e12:0)+area;
+      const candidate=(playing?1e12+(!silent?1e11:0):0)+area;
       if(candidate>score){score=candidate;best=element;}
     }
     if(!best) return 0;
@@ -582,7 +588,6 @@ std::u16string ElementActionScript(uint32_t command, double value) {
         return 0;
       }
     }
-    if(command===13){document.exitPictureInPicture().catch(()=>{});return 1;}
     return 0;
   })())JS";
   return base::UTF8ToUTF16(prefix + body);

@@ -286,13 +286,140 @@ final class AutoPictureInPictureTests: XCTestCase {
       gate.updatePendingSwitch(for: target) { activations.append("gen2") })
     XCTAssertEqual(activations, [], "re-entrant reconcile must not activate prematurely")
 
-    // Different target does not match.
+    // Returning to the pending page does not preserve the wait (caller must disarm).
     XCTAssertFalse(
-      gate.updatePendingSwitch(for: [UUID()]) { activations.append("other") })
+      gate.updatePendingSwitch(for: [playing]) { activations.append("backToPlaying") })
 
     // Confirming PiP opened releases the gate and runs the latest closure once.
     gate.pictureInPictureOpened(for: playing)
     XCTAssertEqual(activations, ["gen2"])
+  }
+
+  func testRapidDoubleSwitchKeepsPiPGateHeldAndActivatesFinalTarget() async throws {
+    let profile = BrowserProfile(name: "Default")
+    let tabA = BrowserTab(url: URL(string: "https://www.youtube.com/watch?v=double")!)
+    let tabB = BrowserTab(url: URL(string: "https://example.com/b")!)
+    let tabC = BrowserTab(url: URL(string: "https://example.com/c")!)
+    let space = BrowserSpace(
+      profileID: profile.id, name: "Main", symbol: "house", tint: .ocean,
+      tabs: [tabA, tabB, tabC], selectedTabID: tabA.id)
+    let session = try BrowserSession(
+      profiles: [profile], spaces: [space], selectedSpaceID: space.id)
+    let store = BrowserStore(session: session)
+    let runtime = AutoPiPTestRuntime()
+    let engine = try BrowserEngine(
+      events: BrowserRuntimeEvents(runtime: runtime), windowID: "pip-double-switch", store: store,
+      presentsNativePanels: false)
+    defer {
+      engine.suspensionTask?.cancel()
+      engine.memoryPressureSource?.cancel()
+      engine.memoryPressureSource = nil
+    }
+    store.library.onLoad = nil
+
+    engine.reconcile()
+    for _ in 0..<50 where !engine.liveTabs.contains(tabA.id) {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    engine.receiveMediaSession(
+      tabA.id.uuidString,
+      payload: [
+        "playbackState": "playing", "hasVideo": true, "silent": false,
+        "actions": ["play", "pause"],
+      ])
+
+    runtime.enterPiPResult = true
+    runtime.activatedTabs.removeAll()
+
+    // First switch: tabA (playing) -> tabB arms the PiP gate.
+    store.selectPage(tabB.id)
+    XCTAssertEqual(runtime.enteredPiPTabs, [tabA.id.uuidString])
+    XCTAssertEqual(runtime.activatedTabs, [], "tabB must wait until tabA enters PiP")
+
+    // Rapid second switch: tabB -> tabC while tabA's PiP enter is still pending.
+    store.selectPage(tabC.id)
+    XCTAssertEqual(
+      runtime.activatedTabs, [],
+      "rapid double-switch must keep the PiP gate held instead of hiding tabA prematurely")
+    XCTAssertEqual(runtime.enteredPiPTabs, [tabA.id.uuidString])
+
+    // Once tabA enters PiP, the gate releases and activates tabC directly.
+    engine.receivePictureInPicture(tabA.id.uuidString, active: true)
+    XCTAssertEqual(runtime.activatedTabs, [tabC.id.uuidString])
+
+    // Returning to tabA closes the automatic PiP window.
+    store.selectPage(tabA.id)
+    XCTAssertEqual(runtime.exitedPiPTabs, [tabA.id.uuidString])
+  }
+
+  func testUnloadedProfileSwitchSyncsVisiblePagesAfterGateFires() async throws {
+    let profileA = BrowserProfile(name: "A")
+    let profileB = BrowserProfile(name: "B")
+    let tabA = BrowserTab(url: URL(string: "https://www.youtube.com/watch?v=unloaded")!)
+    let tabB = BrowserTab(url: URL(string: "https://www.youtube.com/watch?v=profile-b")!)
+    let tabC = BrowserTab(url: URL(string: "https://example.com/profile-b-other")!)
+    let spaceA = BrowserSpace(
+      profileID: profileA.id, name: "Space A", symbol: "house", tint: .ocean,
+      tabs: [tabA], selectedTabID: tabA.id)
+    let spaceB = BrowserSpace(
+      profileID: profileB.id, name: "Space B", symbol: "folder", tint: .forest,
+      tabs: [tabB, tabC], selectedTabID: tabB.id)
+    let session = try BrowserSession(
+      profiles: [profileA, profileB], spaces: [spaceA, spaceB], selectedSpaceID: spaceA.id)
+    let store = BrowserStore(session: session)
+    let runtime = AutoPiPTestRuntime()
+    runtime.deferredProfileIDs = [profileB.id.uuidString]
+    let engine = try BrowserEngine(
+      events: BrowserRuntimeEvents(runtime: runtime), windowID: "pip-unloaded-profile",
+      store: store, presentsNativePanels: false)
+    defer {
+      engine.suspensionTask?.cancel()
+      engine.memoryPressureSource?.cancel()
+      engine.memoryPressureSource = nil
+    }
+    store.library.onLoad = nil
+
+    engine.reconcile()
+    for _ in 0..<50 where !engine.liveTabs.contains(tabA.id) {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    XCTAssertFalse(engine.liveTabs.contains(tabB.id), "Profile B must still be loading")
+    engine.receiveMediaSession(
+      tabA.id.uuidString,
+      payload: [
+        "playbackState": "playing", "hasVideo": true, "silent": false,
+        "actions": ["play", "pause"],
+      ])
+
+    runtime.enterPiPResult = true
+    runtime.activatedTabs.removeAll()
+
+    // Switch to Space B while Profile B is unloaded -> visiblePages becomes [] while gate holds.
+    store.perform(.space(spaceB.id))
+    XCTAssertEqual(runtime.enteredPiPTabs, [tabA.id.uuidString])
+    XCTAssertEqual(runtime.activatedTabs, [])
+
+    // Profile B finishes loading during the gate wait; reconcile materializes tabB but keeps gate.
+    runtime.finishDeferredProfileLoad(profileB.id.uuidString)
+    for _ in 0..<50 where !engine.liveTabs.contains(tabB.id) {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    XCTAssertEqual(runtime.activatedTabs, [], "gate must still wait for tabA PiP")
+
+    // Confirming tabA PiP activates tabB and syncs autoPictureInPicture.visiblePages to {tabB}.
+    engine.receivePictureInPicture(tabA.id.uuidString, active: true)
+    XCTAssertEqual(runtime.activatedTabs, [tabB.id.uuidString])
+
+    // If tabB starts playing video and we switch to tabC, tabB must enter PiP (proving
+    // visiblePages was synced to {tabB} rather than staying []).
+    engine.receiveMediaSession(
+      tabB.id.uuidString,
+      payload: [
+        "playbackState": "playing", "hasVideo": true, "silent": false,
+        "actions": ["play", "pause"],
+      ])
+    store.selectPage(tabC.id)
+    XCTAssertEqual(runtime.enteredPiPTabs, [tabA.id.uuidString, tabB.id.uuidString])
   }
 
   func testSyncEnterTrueHoldsGateUntilPiPOpensWhileFalseReleasesImmediately() async throws {
@@ -422,11 +549,22 @@ private final class AutoPiPTestRuntime: ARCChromiumRuntime, @unchecked Sendable 
   nonisolated(unsafe) var exitedPiPTabs: [String] = []
   nonisolated(unsafe) var activatedTabs: [String] = []
   nonisolated(unsafe) var tabOwners: [String: (windowID: String, profileID: String)] = [:]
+  nonisolated(unsafe) var deferredProfileIDs: Set<String> = []
+  nonisolated(unsafe) var deferredProfileCompletions: [String: (Error?) -> Void] = [:]
 
   override func isWindowOpenID(_ windowID: String) -> Bool { true }
 
   override func loadProfileID(_ profileID: String, completion: @escaping (Error?) -> Void) {
+    if deferredProfileIDs.contains(profileID) {
+      deferredProfileCompletions[profileID] = completion
+      return
+    }
     completion(nil)
+  }
+
+  func finishDeferredProfileLoad(_ profileID: String) {
+    deferredProfileIDs.remove(profileID)
+    deferredProfileCompletions.removeValue(forKey: profileID)?(nil)
   }
 
   override func openTabID(

@@ -532,3 +532,34 @@ private func shortcutEvent(for item: NSMenuItem) -> NSEvent {
   #expect(container.performKeyEquivalent(with: commandKey))
   #expect(child.receivedKeyEquivalents == [8])
 }
+
+@Test @MainActor func hebrewCommandShiftCRoutesToCopyURL() {
+  @MainActor final class CopyURLMenuTarget: NSObject {
+    var invoked: [String] = []
+    @objc func copyCurrentURL(_ sender: NSMenuItem) {
+      invoked.append(sender.identifier?.rawValue ?? sender.title)
+    }
+  }
+
+  _ = NSApplication.shared
+  let target = CopyURLMenuTarget()
+  let menu = NativeBrowserHost.makeMenu(target: target)
+  let container = ChromiumPageContainerView()
+  let page = ShortcutEditablePageView()
+  container.attach(page)
+  let window = NSWindow(
+    contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
+    styleMask: [.titled], backing: .buffered, defer: false)
+  window.isReleasedWhenClosed = false
+  window.contentView = container
+  #expect(window.makeFirstResponder(page))
+
+  let event = NSEvent.keyEvent(
+    with: .keyDown, location: .zero, modifierFlags: [.command, .shift],
+    timestamp: 0, windowNumber: 0, context: nil,
+    characters: "ב", charactersIgnoringModifiers: "ב",
+    isARepeat: false, keyCode: 8)!
+  #expect(ShortcutPageRouting.route(event, menu: menu, responder: window.firstResponder))
+  #expect(target.invoked == ["Copy URL"])
+  #expect(page.invokedActions.isEmpty)
+}

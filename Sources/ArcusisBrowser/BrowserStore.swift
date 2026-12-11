@@ -208,6 +208,7 @@ final class BrowserStore {
   isolated deinit {
     sidebarDragCleanupTask?.cancel()
     tabDragCleanupTask?.cancel()
+    toastTask?.cancel()
   }
 
   init(sessionFile: SessionFile? = nil, session: BrowserSession = .fresh()) {
@@ -658,7 +659,8 @@ final class BrowserStore {
   @discardableResult
   func duplicateTab(_ id: UUID, in spaceID: UUID) -> UUID? {
     guard let space = session.spaces.first(where: { $0.id == spaceID }),
-      let tab = space.tabs.first(where: { $0.id == id })
+      let tab = space.tabs.first(where: { $0.id == id }),
+      NavigationInput.isWebURL(tab.url)
     else { return nil }
     if session.selectedSpaceID != spaceID {
       session.selectSpace(spaceID)
@@ -669,13 +671,17 @@ final class BrowserStore {
   }
 
   func canCloseOtherTabs(keeping tabID: UUID, in spaceID: UUID) -> Bool {
-    guard let space = session.spaces.first(where: { $0.id == spaceID }) else { return false }
+    guard let space = session.spaces.first(where: { $0.id == spaceID }),
+      space.tabs.contains(where: { $0.id == tabID })
+    else { return false }
     return space.tabs.contains { !$0.isPinned && $0.id != tabID }
   }
 
   @discardableResult
   func closeOtherTabs(keeping tabID: UUID, in spaceID: UUID) -> Int {
-    guard let space = session.spaces.first(where: { $0.id == spaceID }) else { return 0 }
+    guard let space = session.spaces.first(where: { $0.id == spaceID }),
+      space.tabs.contains(where: { $0.id == tabID })
+    else { return 0 }
     let targets = space.tabs.filter { !$0.isPinned && $0.id != tabID }
     for tab in targets { closeTab(tab.id) }
     return targets.count
@@ -994,6 +1000,10 @@ final class BrowserStore {
   @discardableResult
   func reloadTab(_ id: UUID, mode: PageReloadMode = .normal) -> Bool {
     guard canReloadPage(id), let profileID = session.profileID(forTabID: id) else { return false }
+    if sleepingTabIDs.contains(id) {
+      engine?.wakeIfSleeping(id)
+      privatePage?.wakeIfSleeping(id)
+    }
     if session.selectedPage?.tab.id == id {
       return reloadCurrentPage(mode)
     }

@@ -66,6 +66,7 @@ struct ChromiumPage: NSViewRepresentable {
         engine?.store?.session.page(forTabID: tabID)?.tab.url
       },
       copyURL: { [weak engine] url in
+        guard BrowserStore.canCopyURL(url) else { return }
         if let store = engine?.store {
           _ = store.copyURL(url, to: pasteboard)
         } else {
@@ -130,6 +131,8 @@ final class ChromiumPageContainerView: NSView {
 
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+  /// AppKit fallback context menu for unattached or exposed container views.
+  /// Live webpage right-clicks are handled directly by Chromium's `RenderWidgetHostViewCocoa`.
   override func menu(for event: NSEvent) -> NSMenu? {
     makeContextMenu()
   }
@@ -165,23 +168,27 @@ final class ChromiumPageContainerView: NSView {
       title: ShellL10n.string("Copy URL"), action: #selector(contextMenuCopyURL(_:)),
       keyEquivalent: "")
     copyURLItem.target = self
-    copyURLItem.isEnabled = actions.currentURL() != nil
+    copyURLItem.isEnabled = BrowserStore.canCopyURL(actions.currentURL())
     menu.addItem(copyURLItem)
+
+    let hasResponderTarget: (Selector) -> Bool = { action in
+      self.pageView != nil && NSApp?.target(forAction: action, to: nil, from: self) != nil
+    }
 
     let copyItem = NSMenuItem(
       title: ShellL10n.string("Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "")
-    copyItem.isEnabled = true
+    copyItem.isEnabled = hasResponderTarget(#selector(NSText.copy(_:)))
     menu.addItem(copyItem)
 
     let pasteItem = NSMenuItem(
       title: ShellL10n.string("Paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "")
-    pasteItem.isEnabled = true
+    pasteItem.isEnabled = hasResponderTarget(#selector(NSText.paste(_:)))
     menu.addItem(pasteItem)
 
     let selectAllItem = NSMenuItem(
       title: ShellL10n.string("Select All"), action: #selector(NSResponder.selectAll(_:)),
       keyEquivalent: "")
-    selectAllItem.isEnabled = true
+    selectAllItem.isEnabled = hasResponderTarget(#selector(NSResponder.selectAll(_:)))
     menu.addItem(selectAllItem)
 
     menu.addItem(.separator())

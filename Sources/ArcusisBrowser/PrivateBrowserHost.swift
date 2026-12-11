@@ -328,7 +328,8 @@ final class PrivateBrowserHost {
 
   func canPerform(_ command: BrowserMenuCommand) -> Bool {
     guard let owner = activeOwner, !runtime.isQuitting,
-      Self.supportsPrivateCommand(command), owner.store.sheet == nil
+      Self.supportsPrivateCommand(command), owner.store.sheet == nil,
+      owner.window.attachedSheet == nil
     else { return false }
     return Self.windowCanPerform(
       command, store: owner.store, pasteboard: NSPasteboard.general,

@@ -14,26 +14,35 @@ public enum CleanLink {
   private static let amazonTrackingKeys: Set<String> = ["ref", "tag", "psc", "content-id"]
   private static let amazonTrackingPrefixes = ["ref_", "pd_rd_", "pf_rd_"]
 
+  private static let maxRedirectDepth = 3
+
   public static func clean(_ url: URL) -> URL {
+    clean(url, depth: 0)
+  }
+
+  private static func clean(_ url: URL, depth: Int) -> URL {
     guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
       return url
     }
-    if let destination = googleRedirectDestination(components) {
-      return clean(destination)
+    if depth < maxRedirectDepth, let destination = googleRedirectDestination(components) {
+      return clean(destination, depth: depth + 1)
     }
     let hasCredentials = components.user != nil || components.password != nil
+    let hasEmptyQuery = components.query == ""
     let host = components.host?.lowercased() ?? ""
     let kept = components.queryItems?.filter { !isTracking($0.name.lowercased(), host: host) }
     let cleanedPath =
       isAmazonDomain(host) ? pathWithoutAmazonReferral(components.path) : components.path
     if kept?.count == components.queryItems?.count && cleanedPath == components.path
-      && !hasCredentials
+      && !hasCredentials && !hasEmptyQuery
     {
       return url
     }
     components.user = nil
     components.password = nil
-    if kept?.count != components.queryItems?.count {
+    if hasEmptyQuery {
+      components.queryItems = nil
+    } else if kept?.count != components.queryItems?.count {
       components.queryItems = kept?.isEmpty == true ? nil : kept
     }
     if cleanedPath != components.path { components.path = cleanedPath }
@@ -63,7 +72,9 @@ public enum CleanLink {
   private static func googleRedirectDestination(_ components: URLComponents) -> URL? {
     guard isGoogleDomain(components.host?.lowercased() ?? ""),
       components.path == "/url",
-      let value = components.queryItems?.first(where: { $0.name == "q" })?.value,
+      let value = components.queryItems?.first(where: {
+        ["q", "url"].contains($0.name.lowercased())
+      })?.value,
       let destination = URL(string: value),
       NavigationInput.isWebURL(destination)
     else { return nil }
@@ -77,11 +88,6 @@ public enum CleanLink {
     if previous == "google" { return last == "com" || last.count == 2 }
     return labels.count >= 3 && labels[labels.count - 3] == "google"
       && (previous == "co" || previous == "com") && last.count == 2
-  }
-
-  /// True when any dot-separated label of the host is one of `names`, as in `www.amazon.co.uk`.
-  private static func isHost(_ host: String, in names: Set<String>) -> Bool {
-    host.split(separator: ".").contains { names.contains(String($0)) }
   }
 
   private static func isAmazonDomain(_ host: String) -> Bool {

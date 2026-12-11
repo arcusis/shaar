@@ -194,8 +194,8 @@ struct MiniBrowserWindow: View {
           Text(PanelsL10n.string("Enter an address to get started")).foregroundStyle(.secondary)
         }
       }
+      .overlay { BrowserToastOverlay(message: store.toast, reduceMotion: reduceMotion) }
     }
-    .overlay { BrowserToastOverlay(message: store.toast, reduceMotion: reduceMotion) }
     .onChange(of: store.session.selectedSpace.selectedTab?.url) { _, url in
       if let url { address = url.absoluteString }
     }

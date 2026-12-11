@@ -114,9 +114,10 @@ final class PictureInPictureEnterGate: @unchecked Sendable {
   private var pendingAnonymousBySwitch: [Int: Int] = [:]
   private var armed: ArmedSwitch?
 
-  /// If a PiP-enter wait is already armed for the same target selection, updates its deferred
-  /// activation closure (e.g. to the latest reconciliation generation) and returns true so the
-  /// caller does not disarm the gate or hide the leaving tab prematurely.
+  /// If a PiP-enter wait is already armed for the same target selection, or for a different
+  /// target that does not bring any pending PiP page back on screen, updates the armed target and
+  /// deferred activation closure (e.g. to the latest reconciliation generation) and returns true
+  /// so the caller does not disarm the gate or hide the leaving tab prematurely.
   @MainActor
   func updatePendingSwitch(
     for target: Set<UUID>,
@@ -124,7 +125,13 @@ final class PictureInPictureEnterGate: @unchecked Sendable {
   ) -> Bool {
     let action = MainActorOnce(perform)
     return lock.withLock {
-      guard var current = armed, current.target == target else { return false }
+      guard var current = armed else { return false }
+      let pendingPages = pendingPagesBySwitch[current.switchID] ?? []
+      let preservesPendingWait =
+        current.target == target
+        || (!pendingPages.isEmpty && pendingPages.isDisjoint(with: target))
+      guard preservesPendingWait else { return false }
+      current.target = target
       current.perform = { action.run() }
       armed = current
       return true
@@ -285,7 +292,7 @@ final class PictureInPictureEnterGate: @unchecked Sendable {
 
 private struct ArmedSwitch {
   let switchID: Int
-  let target: Set<UUID>
+  var target: Set<UUID>
   let timeout: DispatchWorkItem
   var perform: @Sendable () -> Void
 }

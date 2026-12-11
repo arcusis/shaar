@@ -1350,6 +1350,11 @@ final class BrowserEngine {
     if profileChanged || (profileLoaded && lastExtensionsProfileID != profileID) {
       refreshExtensions()
     }
+    // Sync Auto-PiP visible pages when activation runs asynchronously after the PiP gate fires
+    // (e.g. a profile finished loading or the user double-switched during the gate wait).
+    if !alreadyReconciling {
+      handOffPictureInPicture()
+    }
   }
 
   private func ensureLiveWindow() -> Bool {

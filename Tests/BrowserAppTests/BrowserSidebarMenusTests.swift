@@ -30,6 +30,7 @@ private final class MenuTestPasteboard: PasteAndGoPasteboard {
 
   @Test func spaceHeaderLeftClickMenuRendersAndExposesSpaceActions() throws {
     let store = BrowserStore(sessionFile: nil)
+    #expect(BrowserSidebar.showsSpaceHeaderMenu(for: store))
     let host = NSHostingView(rootView: BrowserSidebar(store: store))
     let window = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 240, height: 600),
@@ -57,6 +58,39 @@ private final class MenuTestPasteboard: PasteAndGoPasteboard {
       })
     menuHost.layoutSubtreeIfNeeded()
     #expect(menuHost.fittingSize.width > 0)
+  }
+
+  @Test func privateWindowSpaceHeaderDoesNotExposeSpaceMenu() throws {
+    let privateStore = BrowserStore(privateSession: .fresh())
+    #expect(!BrowserSidebar.showsSpaceHeaderMenu(for: privateStore))
+    let host = NSHostingView(rootView: BrowserSidebar(store: privateStore))
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 240, height: 600),
+      styleMask: .borderless, backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    defer {
+      window.contentView = nil
+      window.close()
+    }
+    host.layoutSubtreeIfNeeded()
+
+    let normalStore = BrowserStore(sessionFile: nil)
+    #expect(BrowserSidebar.showsSpaceHeaderMenu(for: normalStore))
+    let normalHost = NSHostingView(rootView: BrowserSidebar(store: normalStore))
+    let normalWindow = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 240, height: 600),
+      styleMask: .borderless, backing: .buffered, defer: false)
+    normalWindow.isReleasedWhenClosed = false
+    normalWindow.contentView = normalHost
+    defer {
+      normalWindow.contentView = nil
+      normalWindow.close()
+    }
+    normalHost.layoutSubtreeIfNeeded()
+
+    // Private window omits the Space header Menu control present in normal windows.
+    #expect(collectMenuControls(in: host).count < collectMenuControls(in: normalHost).count)
   }
 
   @Test func tabContextMenuDuplicateCopyURLReloadAndCloseOtherTabs() throws {
@@ -114,6 +148,55 @@ private final class MenuTestPasteboard: PasteAndGoPasteboard {
     #expect(remainingIDs == Set([firstTabID, pinnedTabID]))
     #expect(!remainingIDs.contains(secondTabID))
     #expect(!store.canCloseOtherTabs(keeping: firstTabID, in: spaceID))
+  }
+
+  @Test func duplicateTabOnAboutBlankDoesNotMutateSelectedSpace() throws {
+    let base = BrowserSession.fresh()
+    let profile = BrowserProfile(name: "Main")
+    let blankTab = BrowserTab(url: URL(string: "about:blank")!)
+    let otherSpace = BrowserSpace(
+      profileID: profile.id, name: "Other", symbol: base.selectedSpace.symbol,
+      tint: base.selectedSpace.tint, tabs: [blankTab])
+    let activeSpace = BrowserSpace(
+      profileID: profile.id, name: "Active", symbol: base.selectedSpace.symbol,
+      tint: base.selectedSpace.tint)
+    let session = try BrowserSession(
+      profiles: [profile], spaces: [activeSpace, otherSpace], selectedSpaceID: activeSpace.id)
+    let store = BrowserStore(session: session)
+
+    let duplicatedID = store.duplicateTab(blankTab.id, in: otherSpace.id)
+    #expect(duplicatedID == nil)
+    #expect(store.session.selectedSpaceID == activeSpace.id)
+    let otherTabCount = store.session.spaces.first { $0.id == otherSpace.id }?.tabs.count
+    #expect(otherTabCount == 1)
+  }
+
+  @Test func closeOtherTabsIgnoresUnknownTabID() throws {
+    let store = BrowserStore(sessionFile: nil)
+    let spaceID = store.session.selectedSpaceID
+    let openedFirst = store.session.open(URL(string: "https://example.com/1")!)
+    let openedSecond = store.session.open(URL(string: "https://example.com/2")!)
+    let firstID = try #require(openedFirst)
+    let secondID = try #require(openedSecond)
+    let unknownID = UUID()
+
+    #expect(!store.canCloseOtherTabs(keeping: unknownID, in: spaceID))
+    #expect(store.closeOtherTabs(keeping: unknownID, in: spaceID) == 0)
+    #expect(Set(store.session.selectedSpace.tabs.map(\.id)) == Set([firstID, secondID]))
+  }
+
+  @Test func copyURLRejectsAboutBlank() throws {
+    let store = BrowserStore(sessionFile: nil)
+    let pasteboard = NSPasteboard.withUniqueName()
+    pasteboard.clearContents()
+    pasteboard.setString("existing", forType: .string)
+
+    let blankURL = URL(string: "about:blank")!
+    #expect(!BrowserStore.canCopyURL(nil))
+    #expect(!BrowserStore.canCopyURL(blankURL))
+    #expect(!store.copyURL(blankURL, to: pasteboard))
+    #expect(pasteboard.string(forType: .string) == "existing")
+    #expect(store.toast == nil)
   }
 
   @Test func pageAddressFieldContextMenuCopyURLAndPasteAndGo() throws {
@@ -212,6 +295,9 @@ private final class MenuTestPasteboard: PasteAndGoPasteboard {
     #expect(copyItem.target == nil && copyItem.action == #selector(NSText.copy(_:)))
     #expect(pasteItem.target == nil && pasteItem.action == #selector(NSText.paste(_:)))
     #expect(selectAllItem.target == nil && selectAllItem.action == #selector(NSResponder.selectAll(_:)))
+    #expect(!copyItem.isEnabled)
+    #expect(!pasteItem.isEnabled)
+    #expect(!selectAllItem.isEnabled)
     #expect(inspectItem.isEnabled)
     #expect(printItem.isEnabled)
 

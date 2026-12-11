@@ -35,7 +35,7 @@ struct PageAddressField: View {
 
   var body: some View {
     let url =
-      tabID.flatMap { id in store.session.selectedSpace.tabs.first { $0.id == id }?.url }
+      tabID.flatMap { id in store.session.page(forTabID: id)?.tab.url }
       ?? store.session.selectedPage?.tab.url
     Button {
       if let tabID { store.focusSplitTab(tabID) }
@@ -60,7 +60,7 @@ struct PageAddressField: View {
       Button(ShellL10n.string("Copy URL")) {
         if let url { _ = store.copyURL(url) }
       }
-      .disabled(url == nil)
+      .disabled(!BrowserStore.canCopyURL(url))
       Button(ShellL10n.string("Paste and Go")) {
         _ = Self.pasteAndGo(in: store, tabID: tabID)
       }

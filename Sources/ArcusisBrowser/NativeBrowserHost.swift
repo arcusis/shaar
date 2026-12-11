@@ -80,6 +80,7 @@ final class NativeBrowserContext {
   var observers: [NSObjectProtocol] = []
   var workspaceObservers: [NSObjectProtocol] = []
   var geometryTask: Task<Void, Never>?
+  var spaceChangePiPTask: Task<Void, Never>?
 
   init(
     id: UUID, nativeID: String, window: NSWindow, store: BrowserStore, engine: BrowserEngine,
@@ -251,7 +252,8 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
   }
 
   static func copyURLMenuAvailable(in store: BrowserStore?, menusEnabled: Bool) -> Bool {
-    menusEnabled && store?.session.selectedPage != nil
+    guard menusEnabled, let url = store?.session.selectedPage?.tab.url else { return false }
+    return url.absoluteString.lowercased() != "about:blank"
   }
 
   @discardableResult
@@ -264,10 +266,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     else {
       return false
     }
-    pasteboard.clearContents()
-    pasteboard.setString(CleanLink.clean(url).absoluteString, forType: .string)
-    store.showToast(ShellL10n.string("Copied URL"))
-    return true
+    return store.copyURL(url, to: pasteboard)
   }
 
   static func routeBack(tabID: UUID?, canGoBack: Bool, goBack: (String) -> Void) -> Bool {
@@ -1544,7 +1543,17 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       NSWorkspace.shared.notificationCenter.addObserver(
         forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
       ) { [weak context] _ in
-        MainActor.assumeIsolated { context?.engine.handOffPictureInPicture() }
+        MainActor.assumeIsolated {
+          guard let context else { return }
+          context.engine.handOffPictureInPicture()
+          context.spaceChangePiPTask?.cancel()
+          context.spaceChangePiPTask = Task { @MainActor [weak context] in
+            do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+            guard let context else { return }
+            context.spaceChangePiPTask = nil
+            context.engine.handOffPictureInPicture()
+          }
+        }
       })
     for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
       context.observers.append(
@@ -1571,6 +1580,8 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
   private func saveGeometry(_ context: NativeBrowserContext) {
     context.geometryTask?.cancel()
     context.geometryTask = nil
+    context.spaceChangePiPTask?.cancel()
+    context.spaceChangePiPTask = nil
     guard !context.window.isMiniaturized, !context.window.styleMask.contains(.fullScreen),
       workspace.workspace.window(context.id) != nil
     else { return }
@@ -1639,6 +1650,8 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     context.titlebarDragView.removeFromSuperview()
     context.geometryTask?.cancel()
     context.geometryTask = nil
+    context.spaceChangePiPTask?.cancel()
+    context.spaceChangePiPTask = nil
     for observer in context.observers { NotificationCenter.default.removeObserver(observer) }
     context.observers.removeAll()
     let workspaceCenter = NSWorkspace.shared.notificationCenter
@@ -1801,6 +1814,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     let copyURL = NSMenuItem(
       title: ShellL10n.string("Copy URL"), action: #selector(copyCurrentURL(_:)),
       keyEquivalent: copyURLShortcut?.key ?? "")
+    copyURL.identifier = NSUserInterfaceItemIdentifier("Copy URL")
     copyURL.target = target
     copyURL.keyEquivalentModifierMask = copyURLShortcut?.modifiers ?? []
     spaces.addItem(copyURL)

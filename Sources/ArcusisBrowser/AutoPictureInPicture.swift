@@ -101,28 +101,50 @@ final class AutoPictureInPicture {
   }
 }
 
-/// Holds tab activation until picture-in-picture enter replies, without pumping the run loop.
-/// The reply or a 300 millisecond fallback runs activation once. A newer switch drops that work.
+/// Holds tab activation until picture-in-picture opens (or enter fails), without pumping the run
+/// loop. Confirmation, failure, or a 400 millisecond fallback runs activation once. A switch to a
+/// different target drops that work; a re-entrant reconcile for the same target preserves the wait.
 /// The engine may answer off the main thread; the lock covers the reply.
 final class PictureInPictureEnterGate: @unchecked Sendable {
   private let lock = NSLock()
   private var nextSwitch = 0
   private var openSwitch: Int?
-  private var pendingBySwitch: [Int: Int] = [:]
+  private var openTarget: Set<UUID> = []
+  private var pendingPagesBySwitch: [Int: Set<UUID>] = [:]
+  private var pendingAnonymousBySwitch: [Int: Int] = [:]
   private var armed: ArmedSwitch?
+
+  /// If a PiP-enter wait is already armed for the same target selection, updates its deferred
+  /// activation closure (e.g. to the latest reconciliation generation) and returns true so the
+  /// caller does not disarm the gate or hide the leaving tab prematurely.
+  @MainActor
+  func updatePendingSwitch(
+    for target: Set<UUID>,
+    perform: @escaping @MainActor () -> Void
+  ) -> Bool {
+    let action = MainActorOnce(perform)
+    return lock.withLock {
+      guard var current = armed, current.target == target else { return false }
+      current.perform = { action.run() }
+      armed = current
+      return true
+    }
+  }
 
   /// Enters requested after this belong to the switch being reconciled.
   /// An activation still waiting from the previous switch is dropped.
-  func startSwitch() {
+  func startSwitch(target: Set<UUID> = []) {
     lock.lock()
     openSwitch = nil
-    pendingBySwitch.removeAll()
+    openTarget = target
+    pendingPagesBySwitch.removeAll()
+    pendingAnonymousBySwitch.removeAll()
     disarmLocked()
     lock.unlock()
   }
 
   /// One picture-in-picture enter posted for the current switch.
-  func begin() -> Int {
+  func begin(for page: UUID? = nil) -> Int {
     lock.lock()
     defer { lock.unlock() }
     let switchID: Int
@@ -133,29 +155,67 @@ final class PictureInPictureEnterGate: @unchecked Sendable {
       nextSwitch += 1
       openSwitch = switchID
     }
-    pendingBySwitch[switchID, default: 0] += 1
+    if let page {
+      pendingPagesBySwitch[switchID, default: []].insert(page)
+    } else {
+      pendingAnonymousBySwitch[switchID, default: 0] += 1
+    }
     return switchID
   }
 
-  func end(generation started: Int) {
+  func end(generation started: Int, page: UUID? = nil) {
     let ready = lock.withLock { () -> Bool in
-      guard let count = pendingBySwitch[started], count > 0 else { return false }
-      let remaining = count - 1
-      if remaining == 0 {
-        pendingBySwitch[started] = nil
+      if let page {
+        guard pendingPagesBySwitch[started]?.remove(page) != nil else { return false }
+      } else {
+        guard let count = pendingAnonymousBySwitch[started], count > 0 else { return false }
+        let remaining = count - 1
+        pendingAnonymousBySwitch[started] = remaining > 0 ? remaining : nil
+      }
+      if !hasPendingLocked(started) {
+        clearPendingLocked(started)
         return armed?.switchID == started
       }
-      pendingBySwitch[started] = remaining
       return false
     }
     if ready { fireIfCurrent(started) }
   }
 
-  /// Runs `perform` from the enter reply or the timeout, whichever comes first.
+  /// Resolves a pending enter for `page` once Chromium confirms PiP actually opened.
+  /// Releases the armed gate immediately when all pending pages finish.
+  func pictureInPictureOpened(for page: UUID) {
+    completePending(for: page)
+  }
+
+  /// Drops a pending enter for `page` when the tab is closed or forgotten.
+  func cancelPending(for page: UUID) {
+    completePending(for: page)
+  }
+
+  private func completePending(for page: UUID) {
+    let readySwitchID: Int? = lock.withLock {
+      if let openSwitch, pendingPagesBySwitch[openSwitch]?.remove(page) != nil {
+        if !hasPendingLocked(openSwitch) {
+          clearPendingLocked(openSwitch)
+        }
+      }
+      guard let armedSwitchID = armed?.switchID,
+        pendingPagesBySwitch[armedSwitchID]?.remove(page) != nil
+      else { return nil }
+      if !hasPendingLocked(armedSwitchID) {
+        clearPendingLocked(armedSwitchID)
+        return armedSwitchID
+      }
+      return nil
+    }
+    if let readySwitchID { fireIfCurrent(readySwitchID) }
+  }
+
+  /// Runs `perform` from the enter confirmation/failure or the timeout, whichever comes first.
   /// Returns false when this switch requested nothing, so the caller activates immediately.
   @MainActor
   func deferActivationIfRequested(
-    timeout: TimeInterval = 0.3,
+    timeout: TimeInterval = 0.4,
     perform: @escaping @MainActor () -> Void
   ) -> Bool {
     let action = MainActorOnce(perform)
@@ -165,8 +225,9 @@ final class PictureInPictureEnterGate: @unchecked Sendable {
   private func arm(timeout: TimeInterval, perform: @escaping @Sendable () -> Void) -> Bool {
     lock.lock()
     let requested = openSwitch
+    let target = openTarget
     openSwitch = nil
-    guard let switchID = requested, (pendingBySwitch[switchID] ?? 0) > 0 else {
+    guard let switchID = requested, hasPendingLocked(switchID) else {
       disarmLocked()
       lock.unlock()
       return false
@@ -175,10 +236,20 @@ final class PictureInPictureEnterGate: @unchecked Sendable {
     let item = DispatchWorkItem { [weak self] in
       self?.fireIfCurrent(switchID)
     }
-    armed = ArmedSwitch(switchID: switchID, timeout: item, perform: perform)
+    armed = ArmedSwitch(switchID: switchID, target: target, timeout: item, perform: perform)
     lock.unlock()
     DispatchQueue.main.asyncAfter(deadline: .now() + timeout, execute: item)
     return true
+  }
+
+  private func hasPendingLocked(_ switchID: Int) -> Bool {
+    !(pendingPagesBySwitch[switchID]?.isEmpty ?? true)
+      || (pendingAnonymousBySwitch[switchID] ?? 0) > 0
+  }
+
+  private func clearPendingLocked(_ switchID: Int) {
+    pendingPagesBySwitch[switchID] = nil
+    pendingAnonymousBySwitch[switchID] = nil
   }
 
   private func fireIfCurrent(_ switchID: Int) {
@@ -207,15 +278,16 @@ final class PictureInPictureEnterGate: @unchecked Sendable {
   private func disarmLocked() {
     guard let armed else { return }
     armed.timeout.cancel()
-    pendingBySwitch[armed.switchID] = nil
+    clearPendingLocked(armed.switchID)
     self.armed = nil
   }
 }
 
 private struct ArmedSwitch {
   let switchID: Int
+  let target: Set<UUID>
   let timeout: DispatchWorkItem
-  let perform: @Sendable () -> Void
+  var perform: @Sendable () -> Void
 }
 
 /// Runs a main-actor activation once. The enter reply may arrive off the main thread.

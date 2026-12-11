@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import AppKit
 import BrowserCore
 import SwiftUI
 
@@ -55,5 +56,45 @@ struct PageAddressField: View {
     .accessibilityLabel(Self.accessibilityLabel(for: url))
     .browserChromeControl("browser.chrome.address")
     .help(url?.absoluteString ?? CommandPanel.searchPrompt)
+    .contextMenu {
+      Button(ShellL10n.string("Copy URL")) {
+        if let url { _ = store.copyURL(url) }
+      }
+      .disabled(url == nil)
+      Button(ShellL10n.string("Paste and Go")) {
+        _ = Self.pasteAndGo(in: store, tabID: tabID)
+      }
+      .disabled(!Self.canPasteAndGo(in: store))
+    }
+  }
+
+  static func canPasteAndGo(
+    in store: BrowserStore, pasteboard: any PasteAndGoPasteboard = NSPasteboard.general
+  ) -> Bool {
+    let searchEngine = store.preferences.searchEngine(for: store.session.selectedSpace.profileID)
+    return PasteAndGoCommand.destination(in: pasteboard, searchEngine: searchEngine) != nil
+  }
+
+  @discardableResult
+  static func pasteAndGo(
+    in store: BrowserStore, tabID: UUID? = nil,
+    pasteboard: any PasteAndGoPasteboard = NSPasteboard.general,
+    navigate: ((URL) -> Bool)? = nil
+  ) -> Bool {
+    if let tabID { store.focusSplitTab(tabID) }
+    let searchEngine = store.preferences.searchEngine(for: store.session.selectedSpace.profileID)
+    let performNavigate: (URL) -> Bool =
+      navigate ?? { url in
+        if let privatePage = store.privatePage {
+          return privatePage.navigateCurrentPage(to: url)
+        }
+        if let engine = store.engine {
+          return engine.navigateCurrentPage(to: url)
+        }
+        store.perform(.open(url))
+        return true
+      }
+    return PasteAndGoCommand.route(
+      in: pasteboard, store: store, searchEngine: searchEngine, navigate: performNavigate)
   }
 }

@@ -139,20 +139,30 @@ struct BrowserSidebar: View {
         )
         .transition(.opacity)
       VStack(alignment: .leading, spacing: 4) {
-        HStack(spacing: 7) {
-          Label {
-            Text(store.session.selectedSpace.name)
-          } icon: {
-            SymbolImage(symbol: store.session.selectedSpace.symbol)
+        Menu {
+          SpaceMenuContent(store: store, space: store.session.selectedSpace)
+        } label: {
+          HStack(spacing: 7) {
+            Label {
+              Text(store.session.selectedSpace.name)
+            } icon: {
+              SymbolImage(symbol: store.session.selectedSpace.symbol)
+            }
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(Color.primary.opacity(0.55))
+            .lineLimit(1)
+            .truncationMode(.tail)
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.down")
+              .font(.system(size: 10, weight: .semibold))
+              .foregroundStyle(Color.primary.opacity(0.35))
           }
-          .font(.system(size: 13, weight: .semibold))
-          .foregroundStyle(Color.primary.opacity(0.55))
-          .lineLimit(1)
-          .truncationMode(.tail)
-          Spacer(minLength: 0)
+          .frame(height: 34)
+          .contentShape(Rectangle())
         }
-        .frame(height: 34)
-        .contentShape(Rectangle())
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .accessibilityIdentifier("sidebar-space-header-menu")
         .contextMenu {
           SpaceMenuContent(store: store, space: store.session.selectedSpace)
         }
@@ -834,6 +844,17 @@ struct BrowserSidebar: View {
         memberMenu: { id in
           AnyView(
             Group {
+              Button(ShellL10n.string("Reload")) {
+                _ = store.reloadTab(id)
+              }
+              .disabled(!store.canReloadPage(id))
+              Button(ShellL10n.string("Duplicate Tab")) {
+                _ = store.duplicateTab(id, in: space.id)
+              }
+              Button(ShellL10n.string("Copy URL")) {
+                _ = store.copyTabURL(id, in: space.id)
+              }
+              Divider()
               Button(ShellL10n.string("Add to Favorites")) {
                 _ = store.acceptFavoritesDrop(
                   .tab(
@@ -856,7 +877,12 @@ struct BrowserSidebar: View {
                     member.keepAlive ? "Stop keeping tab alive" : "Keep tab alive")
                 ) { store.setKeepAlive(!member.keepAlive, for: id) }
               }
+              Divider()
               Button(ShellL10n.string("Close tab")) { store.closeTab(id) }
+              Button(ShellL10n.string("Close Other Tabs")) {
+                _ = store.closeOtherTabs(keeping: id, in: space.id)
+              }
+              .disabled(!store.canCloseOtherTabs(keeping: id, in: space.id))
             })
         },
         onStackDrag: {
@@ -1016,6 +1042,17 @@ struct BrowserSidebar: View {
       .animation(sidebarMotion, value: targetedTab)
       .animation(sidebarMotion, value: folderDropReady)
       .contextMenu {
+        Button(ShellL10n.string("Reload")) {
+          _ = store.reloadTab(tab.id)
+        }
+        .disabled(!store.canReloadPage(tab.id))
+        Button(ShellL10n.string("Duplicate Tab")) {
+          _ = store.duplicateTab(tab.id, in: space.id)
+        }
+        Button(ShellL10n.string("Copy URL")) {
+          _ = store.copyTabURL(tab.id, in: space.id)
+        }
+        Divider()
         splitMenu(for: tab, in: space)
         Button(ShellL10n.string("Add to Favorites")) {
           addToFavorites(tabID: tab.id, spaceID: space.id, profileID: space.profileID)
@@ -1055,6 +1092,10 @@ struct BrowserSidebar: View {
         }
         Divider()
         Button(ShellL10n.string("Close tab")) { store.closeTab(tab.id) }
+        Button(ShellL10n.string("Close Other Tabs")) {
+          _ = store.closeOtherTabs(keeping: tab.id, in: space.id)
+        }
+        .disabled(!store.canCloseOtherTabs(keeping: tab.id, in: space.id))
       }
   }
 

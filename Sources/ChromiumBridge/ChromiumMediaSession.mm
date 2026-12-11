@@ -310,8 +310,7 @@ NSDictionary<NSString *, id> *ARCShaarMediaPublicState(NSDictionary<NSString *, 
     @"actions": actions, @"hasVideo": @(ARCMediaFlag(native[@"hasVideo"])),
     @"canSeek": @(ARCMediaFlag(native[@"canSeek"])),
     @"muted": @(ARCMediaFlag(native[@"tabMuted"])),
-    @"silent": @(![native[@"silent"] isKindOfClass:NSNumber.class] ||
-                  ARCMediaFlag(native[@"silent"]) || ARCMediaFlag(native[@"tabMuted"])),
+    @"silent": @(ARCMediaFlag(native[@"silent"]) || ARCMediaFlag(native[@"tabMuted"])),
     @"volume": ARCMediaVolume(native[@"pageVolume"]),
   } mutableCopy];
   if ([native[@"pipVideoState"] isEqual:@"inPictureInPicture"])

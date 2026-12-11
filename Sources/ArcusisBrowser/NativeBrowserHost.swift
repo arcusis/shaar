@@ -78,6 +78,7 @@ final class NativeBrowserContext {
   let contentView: NSView
   let titlebarDragView: NSView
   var observers: [NSObjectProtocol] = []
+  var workspaceObservers: [NSObjectProtocol] = []
   var geometryTask: Task<Void, Never>?
 
   init(
@@ -1539,6 +1540,12 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
           MainActor.assumeIsolated { context?.engine.handOffPictureInPicture() }
         })
     }
+    context.workspaceObservers.append(
+      NSWorkspace.shared.notificationCenter.addObserver(
+        forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
+      ) { [weak context] _ in
+        MainActor.assumeIsolated { context?.engine.handOffPictureInPicture() }
+      })
     for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
       context.observers.append(
         center.addObserver(forName: name, object: context.window, queue: .main) {
@@ -1634,6 +1641,9 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     context.geometryTask = nil
     for observer in context.observers { NotificationCenter.default.removeObserver(observer) }
     context.observers.removeAll()
+    let workspaceCenter = NSWorkspace.shared.notificationCenter
+    for observer in context.workspaceObservers { workspaceCenter.removeObserver(observer) }
+    context.workspaceObservers.removeAll()
   }
 
   private func report(_ error: Error) {

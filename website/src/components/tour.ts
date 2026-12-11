@@ -19,8 +19,8 @@ interface TourShortcut {
 
 interface TourFeature {
   id: string;
+  tabLabel: string;
   eyebrow: string;
-  layout: "dark-stage" | "split" | "split-reverse" | "diptych";
   title: string;
   description: string;
   shortcuts?: TourShortcut[];
@@ -40,8 +40,8 @@ interface TourCard {
 export const tourFeatures: TourFeature[] = [
   {
     id: "spaces",
+    tabLabel: "Spaces & routing",
     eyebrow: "Spaces & routing",
-    layout: "dark-stage",
     title: "A Space for every part of your day",
     description:
       "Keep tabs, pinned pages, and folders inside a colored Space with its own monochrome vector icon. External CLI, MCP, and OAuth links route into a lightweight Mini window matched to the right Space and profile.",
@@ -54,8 +54,8 @@ export const tourFeatures: TourFeature[] = [
   },
   {
     id: "profiles",
+    tabLabel: "Isolated profiles",
     eyebrow: "Isolated profiles",
-    layout: "split",
     title: "Profiles keep accounts apart",
     description:
       "Cookies, website sign-ins, history, downloads, and extension storage stay isolated per profile. Connect Google, Microsoft (personal or Business / Entra ID), or Apple accounts during setup so Spaces stay signed in where they belong.",
@@ -68,8 +68,8 @@ export const tourFeatures: TourFeature[] = [
   },
   {
     id: "launcher",
+    tabLabel: `${commandInterfaceName} & clean links`,
     eyebrow: `${commandInterfaceName} & clean links`,
-    layout: "split-reverse",
     title: `${commandInterfaceName} is one shortcut away`,
     description:
       "Search open tabs, history, bookmarks, and browser actions from one bar. Copy tracking-free URLs with one chord, or capture structured element context for AI.",
@@ -87,8 +87,8 @@ export const tourFeatures: TourFeature[] = [
   },
   {
     id: "extensions",
+    tabLabel: "Extensions & passkeys",
     eyebrow: "Global Extensions & passkeys",
-    layout: "diptych",
     title: "Install once, dock beside your work",
     description:
       "Chrome Web Store extensions sync across regular profiles with isolated per-profile storage. Popups open in a docked right-hand side drawer, while Bitwarden and Apple Passkeys run free of Chromium password bubbles.",
@@ -101,8 +101,8 @@ export const tourFeatures: TourFeature[] = [
   },
   {
     id: "hebrew",
+    tabLabel: "Hebrew & RTL",
     eyebrow: "Hebrew & RTL",
-    layout: "diptych",
     title: "At home in Hebrew",
     description:
       "The window, sidebar, settings, and native sheets mirror cleanly for right-to-left layouts. Letter shortcuts resolve against your ASCII-capable layout so ⌘C, ⌘V, ⌘T, and ⌘L keep working while typing in Hebrew.",
@@ -115,8 +115,8 @@ export const tourFeatures: TourFeature[] = [
   },
   {
     id: "private",
+    tabLabel: "Private sessions",
     eyebrow: "Private sessions",
-    layout: "diptych",
     title: "A private window has its own session",
     description:
       "Private windows isolate cookies, history, cache, and site permissions from normal browsing. Close the window to end that session cleanly.",
@@ -129,8 +129,8 @@ export const tourFeatures: TourFeature[] = [
   },
   {
     id: "https-first",
+    tabLabel: "HTTPS-first",
     eyebrow: "HTTPS-first",
-    layout: "diptych",
     title: "A safer route comes first",
     description:
       "Shaar tries HTTPS before loading an unencrypted public page and pauses with a clear warning before continuing over plain HTTP.",
@@ -143,8 +143,8 @@ export const tourFeatures: TourFeature[] = [
   },
   {
     id: "sleeping-tabs",
+    tabLabel: "Sleeping tabs & media",
     eyebrow: "Media, meetings & performance",
-    layout: "split",
     title: "Quiet tabs sleep. Calls stay smooth.",
     description:
       "Configure per-profile sleep timers and always-awake site lists while active, pinned, and playing tabs stay live. Widevine DRM, native edge-to-edge fullscreen video, and multi-screen Auto-PiP keep streaming and Meet or Teams calls effortless.",
@@ -294,70 +294,87 @@ function shotImage(shot: TourShot): string {
   return `<img src="/assets/screens/${shot.file}" width="${width}" height="${height}" loading="lazy" decoding="async" alt="${escapeHtml(shot.alt)}">`;
 }
 
-function feature(item: TourFeature): string {
+function workbenchTab(item: TourFeature, index: number): string {
+  const selected = index === 0;
+  const num = String(index + 1).padStart(2, "0");
+  return `<button type="button" class="workbench-tab" role="tab" id="tab-${item.id}" aria-controls="${item.id}" aria-selected="${selected ? "true" : "false"}" tabindex="${selected ? "0" : "-1"}" data-workbench-tab="${item.id}"><span class="workbench-index mono" aria-hidden="true">${num}</span><span class="workbench-label">${escapeHtml(item.tabLabel)}</span></button>`;
+}
+
+function workbenchPanel(item: TourFeature): string {
   const shortcuts = item.shortcuts?.length
-    ? `<dl class="tour-shortcuts">${item.shortcuts
+    ? `<dl class="workbench-shortcuts">${item.shortcuts
         .map(
           (entry) =>
-            `<div class="tour-shortcut-row"><dt><kbd>${escapeHtml(entry.keys)}</kbd></dt><dd>${escapeHtml(entry.label)}</dd></div>`,
+            `<div class="workbench-shortcut-row"><dt><kbd>${escapeHtml(entry.keys)}</kbd></dt><dd>${escapeHtml(entry.label)}</dd></div>`,
         )
         .join("")}</dl>`
     : "";
-  return `<article class="tour-feature tour-feature--${item.layout}" id="${item.id}" aria-labelledby="${item.id}-title" data-tour-feature>
-    <div class="tour-copy">
-      <p class="tour-eyebrow mono">${escapeHtml(item.eyebrow)}</p>
-      <h3 id="${item.id}-title">${escapeHtml(item.title)}</h3>
-      <p class="tour-description">${escapeHtml(item.description)}</p>
+  return `<article class="workbench-panel" role="tabpanel" id="${item.id}" aria-labelledby="${item.id}-title" tabindex="0" data-workbench-panel="${item.id}">
+    <figure class="workbench-shot">${shotImage(item.shot)}</figure>
+    <div class="workbench-copy">
+      <div class="workbench-copy-main">
+        <p class="workbench-eyebrow mono">${escapeHtml(item.eyebrow)}</p>
+        <h3 id="${item.id}-title">${escapeHtml(item.title)}</h3>
+        <p class="workbench-description">${escapeHtml(item.description)}</p>
+      </div>
       ${shortcuts}
     </div>
-    <figure class="tour-image">${shotImage(item.shot)}</figure>
   </article>`;
 }
 
-function card(item: TourCard): string {
-  return `<article class="tour-card tour-card--${item.shape}" id="${item.id}" aria-labelledby="${item.id}-title">
-    <figure><div class="tour-shot tour-shot--${item.shape}">${shotImage(item.shot)}</div></figure>
-    <div class="tour-card-copy"><h3 id="${item.id}-title">${escapeHtml(item.title)}</h3><p>${escapeHtml(item.description)}</p></div>
-  </article>`;
+function craftTab(item: TourCard, index: number): string {
+  const selected = index === 0;
+  const kind = item.shape === "strip" ? "Toolbar" : "Sheet";
+  return `<button type="button" class="craft-tab" role="tab" id="craft-tab-${item.id}" aria-controls="${item.id}" aria-selected="${selected ? "true" : "false"}" tabindex="${selected ? "0" : "-1"}" data-craft-tab="${item.id}"><span class="craft-tab-title">${escapeHtml(item.title)}</span><span class="craft-tab-kind mono">${kind}</span></button>`;
 }
 
-function byId(id: string): TourFeature {
-  const found = tourFeatures.find((item) => item.id === id);
-  if (!found) {
-    throw new Error(`Missing tour feature: ${id}`);
-  }
-  return found;
+function craftPanel(item: TourCard): string {
+  return `<article class="craft-panel craft-panel--${item.shape}" role="tabpanel" id="${item.id}" aria-labelledby="${item.id}-title" tabindex="0" data-craft-panel="${item.id}">
+    <figure class="craft-figure"><div class="craft-shot craft-shot--${item.shape}">${shotImage(item.shot)}</div></figure>
+    <div class="craft-copy">
+      <h3 id="${item.id}-title">${escapeHtml(item.title)}</h3>
+      <p>${escapeHtml(item.description)}</p>
+    </div>
+  </article>`;
 }
 
 export function FeatureTour(): string {
-  const sheets = tourCards.filter((item) => item.shape === "sheet");
-  const strips = tourCards.filter((item) => item.shape === "strip");
-  return `<section class="tour-band tour-band--dark" aria-labelledby="spaces-title">
-    <div class="tour-band-inner">
-      <div class="tour-stage-kicker mono">SHAAR ${release.version} · NATIVE MAC BROWSER</div>
-      ${feature(byId("spaces"))}
+  return `<section class="workbench-band" aria-labelledby="workbench-title">
+    <div class="workbench-inner">
+      <div class="workbench-head">
+        <div>
+          <p class="mono workbench-kicker">SHAAR ${release.version} · ARCHITECTURE</p>
+          <h2 id="workbench-title">Chromium underneath. Native Mac everywhere you look.</h2>
+        </div>
+        <p class="workbench-hint mono">Select a chapter · ← → keys</p>
+      </div>
+      <div class="workbench" data-workbench>
+        <div class="workbench-tabs" role="tablist" aria-label="Shaar capabilities">
+          ${tourFeatures.map(workbenchTab).join("")}
+        </div>
+        <div class="workbench-stage">
+          ${tourFeatures.map(workbenchPanel).join("")}
+        </div>
+      </div>
     </div>
   </section>
-  <section class="tour" aria-labelledby="tour-title">
-    <div class="tour-intro">
-      <p class="mono tour-kicker">ARCHITECTURE</p>
-      <h2 id="tour-title">Chromium underneath.\nNative Mac everywhere you look.</h2>
-    </div>
-    <div class="tour-list">
-      ${feature(byId("profiles"))}
-      ${feature(byId("launcher"))}
-      <div class="tour-diptych">${feature(byId("extensions"))}${feature(byId("hebrew"))}</div>
-      <div class="tour-diptych">${feature(byId("private"))}${feature(byId("https-first"))}</div>
-      ${feature(byId("sleeping-tabs"))}
-    </div>
-    <section class="tour-more" aria-labelledby="tour-more-title">
-      <div class="tour-more-head">
-        <p class="mono tour-kicker">NATIVE MACOS CRAFT</p>
-        <h3 id="tour-more-title">Every sheet, prompt, and toolbar detail</h3>
+  <section class="craft-band" aria-labelledby="craft-title">
+    <div class="craft-inner">
+      <div class="craft-head">
+        <div>
+          <p class="mono craft-kicker">NATIVE MACOS CRAFT</p>
+          <h2 id="craft-title">Every sheet, prompt, and toolbar detail</h2>
+        </div>
         <p>AppKit and SwiftUI handle the consent sheets, downloads, permissions, and dialogs around Chromium.</p>
       </div>
-      <div class="tour-grid">${sheets.map(card).join("")}</div>
-      <div class="tour-strip-grid">${strips.map(card).join("")}</div>
-    </section>
+      <div class="craft-inspector" data-craft-inspector>
+        <div class="craft-tabs" role="tablist" aria-label="Native macOS details">
+          ${tourCards.map(craftTab).join("")}
+        </div>
+        <div class="craft-stage">
+          ${tourCards.map(craftPanel).join("")}
+        </div>
+      </div>
+    </div>
   </section>`;
 }

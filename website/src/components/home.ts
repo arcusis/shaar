@@ -9,8 +9,9 @@ import { Layout } from "./layout";
 import { HeroNavigation } from "./navigation";
 import { FeatureTour } from "./tour";
 
-function DownloadButton(): string {
-  return `<a class="split-button" href="/download/"><span class="split-main"><span aria-hidden="true">↓</span> Download for Mac</span><span class="split-meta">Apple silicon</span></a>`;
+function DownloadButton(variant: "dark" | "light" = "dark"): string {
+  const cls = variant === "light" ? "split-button split-button--light" : "split-button";
+  return `<a class="${cls}" href="/download/"><span class="split-main"><span aria-hidden="true">↓</span> Download for Mac</span><span class="split-meta">Apple silicon</span></a>`;
 }
 
 function Hero(): string {
@@ -27,15 +28,22 @@ function Hero(): string {
   <div class="beta-bar"><p>Public beta — expect rough edges, and report issues on GitHub.</p><div class="beta-links"><a href="/changelog/">What's in ${release.version}</a><a href="/handbook/">Handbook</a><a href="${repository}">GitHub ↗</a></div></div>`;
 }
 
-function OpenSource(): string {
-  return `<section class="open-source-band" aria-labelledby="open-title">
-    <div class="open-source">
-      <div class="open-source-grid">
-        <div class="open-source-copy">
-          <p class="mono open-kicker">OPEN SOURCE · MPL-2.0</p>
-          <h2 id="open-title">Independent, inspectable, and built in the open.</h2>
-          <p>Shaar is developed in public by Arcusis. Read the full source on GitHub, verify the signed release bundle locally, or build the Mac app from source.</p>
-          <p class="open-links"><a class="dark-link" href="${repository}">Source on GitHub ↗</a><a class="dark-link" href="/verification/">Security &amp; verification</a><a class="dark-link" href="/privacy/">Privacy details</a><a class="dark-link" href="/building/">Build from source</a></p>
+function Closing(): string {
+  return `<section class="closing-band" aria-labelledby="closing-title">
+    <div class="closing-inner">
+      <div class="closing-grid">
+        <div class="closing-copy">
+          <div class="closing-lead">
+            <img src="/assets/shaar-icon.png" width="56" height="56" alt="" loading="lazy" decoding="async">
+            <p class="mono closing-kicker">OPEN SOURCE · MPL-2.0 · APPLE SILICON</p>
+          </div>
+          <h2 id="closing-title">Built in the open.<br>Ready for your Mac.</h2>
+          <p class="closing-desc">Shaar is developed in public by Arcusis. Download the signed beta, inspect the source on GitHub, or build it locally with Xcode 26.</p>
+          <div class="closing-actions">
+            ${DownloadButton("light")}
+            <p class="closing-meta mono">Current release ${release.version} · macOS 26 or later · <a href="/changelog/">Release notes</a></p>
+          </div>
+          <p class="closing-links"><a class="dark-link" href="${repository}">Source on GitHub ↗</a><a class="dark-link" href="/verification/">Verify signature</a><a class="dark-link" href="/privacy/">Privacy details</a><a class="dark-link" href="/building/">Build from source</a></p>
         </div>
         <dl class="trust-grid">
           <div class="trust-cell"><dt class="mono">License</dt><dd><strong>MPL-2.0</strong><span>Full repository public on GitHub, buildable with Xcode 26 and Swift 6.2.</span></dd></div>
@@ -48,22 +56,6 @@ function OpenSource(): string {
   </section>`;
 }
 
-function Finale(): string {
-  return `<section class="finale-band" aria-labelledby="finale-title">
-    <div class="finale">
-      <div class="finale-lead">
-        <img src="/assets/shaar-icon.png" width="72" height="72" alt="" loading="lazy" decoding="async">
-        <div>
-          <p class="mono finale-kicker">APPLE SILICON · MACOS 26+</p>
-          <h2 id="finale-title">Download Shaar for Mac</h2>
-          <p class="finale-meta mono">Current release ${release.version} · Free and open source · <a href="/changelog/">Release notes</a></p>
-        </div>
-      </div>
-      <div class="finale-actions">${DownloadButton()}<a class="finale-verify" href="/verification/">Verify signature &amp; notarization →</a></div>
-    </div>
-  </section>`;
-}
-
 export function HomePage(fontFiles?: string[]): string {
   const page: SitePage = {
     path: "/",
@@ -72,5 +64,5 @@ export function HomePage(fontFiles?: string[]): string {
     heading: "",
     body: "",
   };
-  return Layout(page, `${Hero()}${FeatureTour()}${OpenSource()}${Finale()}`, fontFiles);
+  return Layout(page, `${Hero()}${FeatureTour()}${Closing()}`, fontFiles);
 }

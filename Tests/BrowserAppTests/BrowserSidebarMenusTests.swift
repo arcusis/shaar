@@ -1,0 +1,252 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import AppKit
+import BrowserCore
+import SwiftUI
+import Testing
+
+@testable import ArcusisBrowser
+
+@MainActor
+private final class MenuTestPasteboard: PasteAndGoPasteboard {
+  var value: String?
+
+  func string(forType type: NSPasteboard.PasteboardType) -> String? { value }
+}
+
+@Suite @MainActor struct BrowserSidebarMenusTests {
+  private func collectMenuControls(in view: NSView) -> [NSControl] {
+    var controls: [NSControl] = []
+    if let control = view as? NSControl {
+      controls.append(control)
+    }
+    for subview in view.subviews {
+      controls.append(contentsOf: collectMenuControls(in: subview))
+    }
+    return controls
+  }
+
+  @Test func spaceHeaderLeftClickMenuRendersAndExposesSpaceActions() throws {
+    let store = BrowserStore(sessionFile: nil)
+    let host = NSHostingView(rootView: BrowserSidebar(store: store))
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 240, height: 600),
+      styleMask: .borderless, backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    defer {
+      window.contentView = nil
+      window.close()
+    }
+    host.layoutSubtreeIfNeeded()
+
+    // SwiftUI Menu in the Space header renders an interactive menu control alongside the footer Menu.
+    let controls = collectMenuControls(in: host)
+    #expect(controls.count >= 1)
+
+    let expectedCanDelete = store.session.spaces.count > 1
+    #expect(SpaceMenuContent.canDeleteSpace(spaceCount: store.session.spaces.count) == expectedCanDelete)
+    #expect(SpaceMenuContent.canDeleteSpace(spaceCount: 1) == false)
+
+    // Verify SpaceMenuContent renders cleanly for the selected Space.
+    let menuHost = NSHostingView(
+      rootView: Menu("Space") {
+        SpaceMenuContent(store: store, space: store.session.selectedSpace)
+      })
+    menuHost.layoutSubtreeIfNeeded()
+    #expect(menuHost.fittingSize.width > 0)
+  }
+
+  @Test func tabContextMenuDuplicateCopyURLReloadAndCloseOtherTabs() throws {
+    let store = BrowserStore(sessionFile: nil)
+    let spaceID = store.session.selectedSpaceID
+    let trackedURL = URL(string: "https://example.com/article?utm_source=newsletter&id=42&fbclid=abc")!
+    let secondURL = URL(string: "https://example.org/docs")!
+    let pinnedURL = URL(string: "https://pinned.example.com/")!
+
+    guard let firstTabID = store.session.open(trackedURL) else {
+      Issue.record("Failed to open first tab")
+      return
+    }
+    #expect(!store.canCloseOtherTabs(keeping: firstTabID, in: spaceID))
+
+    // Reload action
+    #expect(!store.canReloadPage(firstTabID))
+    var reloadedTabs: [UUID] = []
+    store.onReloadPage = { id, _, _ in
+      reloadedTabs.append(id)
+      return true
+    }
+    #expect(store.canReloadPage(firstTabID))
+    #expect(store.reloadTab(firstTabID))
+    #expect(reloadedTabs == [firstTabID])
+
+    // Copy URL strips trackers and shows toast
+    let pasteboard = NSPasteboard.withUniqueName()
+    #expect(store.copyTabURL(firstTabID, in: spaceID, to: pasteboard))
+    #expect(pasteboard.string(forType: .string) == "https://example.com/article?id=42")
+    #expect(store.toast == ShellL10n.string("Copied URL"))
+
+    // Duplicate Tab opens a second tab with the same URL in the current space
+    let duplicatedID = store.duplicateTab(firstTabID, in: spaceID)
+    #expect(duplicatedID != nil)
+    #expect(duplicatedID != firstTabID)
+    #expect(store.session.selectedSpace.tabs.count == 2)
+    #expect(store.session.selectedSpace.tabs.last?.url == trackedURL)
+    #expect(store.session.selectedSpace.selectedTabID == duplicatedID)
+
+    // Add another unpinned tab and a pinned tab
+    guard let secondTabID = store.session.open(secondURL),
+      let pinnedTabID = store.session.open(pinnedURL)
+    else {
+      Issue.record("Failed to open additional tabs")
+      return
+    }
+    store.togglePin(pinnedTabID)
+    #expect(store.canCloseOtherTabs(keeping: firstTabID, in: spaceID))
+
+    // Close Other Tabs closes other unpinned tabs, preserving kept tab and pinned tabs
+    let closedCount = store.closeOtherTabs(keeping: firstTabID, in: spaceID)
+    #expect(closedCount == 2)
+    let remainingIDs = Set(store.session.selectedSpace.tabs.map(\.id))
+    #expect(remainingIDs == Set([firstTabID, pinnedTabID]))
+    #expect(!remainingIDs.contains(secondTabID))
+    #expect(!store.canCloseOtherTabs(keeping: firstTabID, in: spaceID))
+  }
+
+  @Test func pageAddressFieldContextMenuCopyURLAndPasteAndGo() throws {
+    let store = BrowserStore(sessionFile: nil)
+    let pasteboard = MenuTestPasteboard()
+
+    #expect(!PageAddressField.canPasteAndGo(in: store, pasteboard: pasteboard))
+
+    pasteboard.value = "https://shaar.example/welcome"
+    #expect(PageAddressField.canPasteAndGo(in: store, pasteboard: pasteboard))
+
+    var navigatedURL: URL?
+    let opened = PageAddressField.pasteAndGo(in: store, pasteboard: pasteboard) { url in
+      navigatedURL = url
+      return true
+    }
+    #expect(opened)
+    // With no selected page, PasteAndGoCommand opens a new tab in the store.
+    #expect(navigatedURL == nil)
+    #expect(store.session.selectedPage?.tab.url == URL(string: "https://shaar.example/welcome"))
+
+    // With a selected page, PasteAndGoCommand routes through navigate.
+    pasteboard.value = "https://shaar.example/next"
+    let navigated = PageAddressField.pasteAndGo(in: store, pasteboard: pasteboard) { url in
+      navigatedURL = url
+      return true
+    }
+    #expect(navigated)
+    #expect(navigatedURL == URL(string: "https://shaar.example/next"))
+  }
+
+  @Test func chromiumPageContainerViewContextMenuConstructionAndActions() throws {
+    let container = ChromiumPageContainerView(frame: NSRect(x: 0, y: 0, width: 640, height: 480))
+    #expect(container.makeContextMenu() == nil)
+
+    let store = BrowserStore(sessionFile: nil)
+    let pasteboard = NSPasteboard.withUniqueName()
+    let trackedURL = URL(string: "https://example.com/page?utm_medium=email&ref=1&gclid=xyz")!
+
+    var backCount = 0
+    var forwardCount = 0
+    var reloadCount = 0
+    var inspectCount = 0
+    var printCount = 0
+
+    container.contextMenuActions = ChromiumPageContextMenuActions(
+      canGoBack: { true },
+      goBack: { backCount += 1 },
+      canGoForward: { false },
+      goForward: { forwardCount += 1 },
+      canReload: { true },
+      reload: { reloadCount += 1 },
+      currentURL: { trackedURL },
+      copyURL: { url in _ = store.copyURL(url, to: pasteboard) },
+      canInspect: { true },
+      inspect: { inspectCount += 1 },
+      canPrint: { true },
+      printPage: { printCount += 1 }
+    )
+
+    let menu = try #require(container.makeContextMenu())
+    let titles = menu.items.map { $0.isSeparatorItem ? "---" : $0.title }
+    #expect(
+      titles == [
+        ShellL10n.string("Back"),
+        ShellL10n.string("Forward"),
+        ShellL10n.string("Reload"),
+        "---",
+        ShellL10n.string("Copy URL"),
+        ShellL10n.string("Copy"),
+        ShellL10n.string("Paste"),
+        ShellL10n.string("Select All"),
+        "---",
+        ShellL10n.string("Inspect"),
+        ShellL10n.string("Print…"),
+      ])
+
+    func item(titled key: String) throws -> NSMenuItem {
+      try #require(menu.items.first { $0.title == ShellL10n.string(key) })
+    }
+
+    let backItem = try item(titled: "Back")
+    let forwardItem = try item(titled: "Forward")
+    let reloadItem = try item(titled: "Reload")
+    let copyURLItem = try item(titled: "Copy URL")
+    let copyItem = try item(titled: "Copy")
+    let pasteItem = try item(titled: "Paste")
+    let selectAllItem = try item(titled: "Select All")
+    let inspectItem = try item(titled: "Inspect")
+    let printItem = try item(titled: "Print…")
+
+    #expect(backItem.isEnabled)
+    #expect(!forwardItem.isEnabled)
+    #expect(reloadItem.isEnabled)
+    #expect(copyURLItem.isEnabled)
+    #expect(copyItem.target == nil && copyItem.action == #selector(NSText.copy(_:)))
+    #expect(pasteItem.target == nil && pasteItem.action == #selector(NSText.paste(_:)))
+    #expect(selectAllItem.target == nil && selectAllItem.action == #selector(NSResponder.selectAll(_:)))
+    #expect(inspectItem.isEnabled)
+    #expect(printItem.isEnabled)
+
+    // Trigger each custom action and verify it executes
+    _ = (backItem.target as? NSObject)?.perform(backItem.action, with: backItem)
+    _ = (reloadItem.target as? NSObject)?.perform(reloadItem.action, with: reloadItem)
+    _ = (copyURLItem.target as? NSObject)?.perform(copyURLItem.action, with: copyURLItem)
+    _ = (inspectItem.target as? NSObject)?.perform(inspectItem.action, with: inspectItem)
+    _ = (printItem.target as? NSObject)?.perform(printItem.action, with: printItem)
+
+    #expect(backCount == 1)
+    #expect(forwardCount == 0)
+    #expect(reloadCount == 1)
+    #expect(pasteboard.string(forType: .string) == "https://example.com/page?ref=1")
+    #expect(store.toast == ShellL10n.string("Copied URL"))
+    #expect(inspectCount == 1)
+    #expect(printCount == 1)
+  }
+
+  @Test func newTabAndContextMenuStringsHaveHebrewTranslations() {
+    #expect(
+      BrowserLocalization.string("Duplicate Tab", table: "Shell", language: .english)
+        == "Duplicate Tab")
+    #expect(
+      BrowserLocalization.string("Duplicate Tab", table: "Shell", language: .hebrew)
+        == "שכפול לשונית")
+    #expect(
+      BrowserLocalization.string("Close Other Tabs", table: "Shell", language: .english)
+        == "Close Other Tabs")
+    #expect(
+      BrowserLocalization.string("Close Other Tabs", table: "Shell", language: .hebrew)
+        == "סגירת לשוניות אחרות")
+    #expect(
+      BrowserLocalization.string("Inspect", table: "Shell", language: .english) == "Inspect")
+    #expect(
+      BrowserLocalization.string("Inspect", table: "Shell", language: .hebrew) == "בדיקה")
+  }
+}

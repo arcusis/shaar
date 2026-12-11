@@ -104,6 +104,21 @@ import Testing
   #expect(pip["live"] as? Bool == false)
 }
 
+@Test func shaarMediaStateDoesNotForceSilentWhenSilentIsMissing() throws {
+  let payload = try #require(
+    ARCProbeShaarMediaPublicState([
+      "schemaVersion": 1, "playbackState": "playing", "supportedActions": [0, 1],
+      "hasVideo": true, "tabMuted": false, "silent": NSNull(),
+    ]) as? [String: Any])
+  #expect(payload["silent"] as? Bool == false)
+  let mutedPayload = try #require(
+    ARCProbeShaarMediaPublicState([
+      "schemaVersion": 1, "playbackState": "playing", "supportedActions": [0, 1],
+      "hasVideo": true, "tabMuted": true, "silent": NSNull(),
+    ]) as? [String: Any])
+  #expect(mutedPayload["silent"] as? Bool == true)
+}
+
 @Test func shaarMediaEventsReachOnlyTheirOwnedTab() throws {
   let event: [String: Any] = [
     "schemaVersion": 1, "kind": "state_changed",

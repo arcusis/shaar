@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import BrowserCore
+import ChromiumBridge
 import XCTest
 
 @testable import ArcusisBrowser
@@ -267,5 +268,203 @@ final class AutoPictureInPictureTests: XCTestCase {
     XCTAssertFalse(reloaded.allowsAutomaticPictureInPicture(on: "www.youtube.com", for: profile))
     XCTAssertTrue(reloaded.allowsAutomaticPictureInPicture(on: "vimeo.com", for: profile))
     XCTAssertNil(reloaded.storageNotice)
+  }
+
+  func testReentrantReconcileForSameTargetPreservesGateAndRunsLatestClosure() {
+    let gate = PictureInPictureEnterGate()
+    let playing = UUID()
+    let target = Set([UUID()])
+    var activations: [String] = []
+
+    gate.startSwitch(target: target)
+    _ = gate.begin(for: playing)
+    XCTAssertTrue(
+      gate.deferActivationIfRequested(timeout: 0.4) { activations.append("gen1") })
+
+    // Re-entrant reconcile for the same target preserves the wait and updates the closure.
+    XCTAssertTrue(
+      gate.updatePendingSwitch(for: target) { activations.append("gen2") })
+    XCTAssertEqual(activations, [], "re-entrant reconcile must not activate prematurely")
+
+    // Different target does not match.
+    XCTAssertFalse(
+      gate.updatePendingSwitch(for: [UUID()]) { activations.append("other") })
+
+    // Confirming PiP opened releases the gate and runs the latest closure once.
+    gate.pictureInPictureOpened(for: playing)
+    XCTAssertEqual(activations, ["gen2"])
+  }
+
+  func testSyncEnterTrueHoldsGateUntilPiPOpensWhileFalseReleasesImmediately() async throws {
+    let profile = BrowserProfile(name: "Default")
+    let videoTab = BrowserTab(url: URL(string: "https://www.youtube.com/watch?v=1")!)
+    let otherTab = BrowserTab(url: URL(string: "https://example.com/other")!)
+    let space = BrowserSpace(
+      profileID: profile.id, name: "Main", symbol: "house", tint: .ocean,
+      tabs: [videoTab, otherTab], selectedTabID: videoTab.id)
+    let session = try BrowserSession(
+      profiles: [profile], spaces: [space], selectedSpaceID: space.id)
+    let store = BrowserStore(session: session)
+    let runtime = AutoPiPTestRuntime()
+    let engine = try BrowserEngine(
+      events: BrowserRuntimeEvents(runtime: runtime), windowID: "pip-window", store: store,
+      presentsNativePanels: false)
+    defer {
+      engine.suspensionTask?.cancel()
+      engine.memoryPressureSource?.cancel()
+      engine.memoryPressureSource = nil
+    }
+    store.library.onLoad = nil
+
+    engine.reconcile()
+    for _ in 0..<50 where !engine.liveTabs.contains(videoTab.id) {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    engine.receiveMediaSession(
+      videoTab.id.uuidString,
+      payload: [
+        "playbackState": "playing", "hasVideo": true, "silent": false,
+        "actions": ["play", "pause"],
+      ])
+
+    // 1. enterPictureInPicture synchronously returns true -> gate stays held until PiP opens.
+    runtime.enterPiPResult = true
+    runtime.activatedTabs.removeAll()
+    store.selectPage(otherTab.id)
+    XCTAssertEqual(runtime.enteredPiPTabs, [videoTab.id.uuidString])
+    XCTAssertEqual(
+      runtime.activatedTabs, [],
+      "sync completion(true) must hold tab activation until PiP actually opens")
+
+    engine.receivePictureInPicture(videoTab.id.uuidString, active: true)
+    XCTAssertEqual(
+      runtime.activatedTabs, [otherTab.id.uuidString],
+      "confirming PiP active releases the gate immediately")
+
+    // Return to video tab and close PiP.
+    store.selectPage(videoTab.id)
+    XCTAssertEqual(runtime.exitedPiPTabs, [videoTab.id.uuidString])
+    engine.receivePictureInPicture(videoTab.id.uuidString, active: false)
+
+    // 2. enterPictureInPicture returns false -> gate releases immediately without waiting.
+    runtime.enterPiPResult = false
+    runtime.activatedTabs.removeAll()
+    store.selectPage(otherTab.id)
+    XCTAssertEqual(
+      runtime.activatedTabs, [otherTab.id.uuidString],
+      "completion(false) must release the gate immediately")
+  }
+
+  func testSpaceSwitchAutoPiPAndReentrantReconcileDoNotHidePlayingTabPrematurely() async throws {
+    let profileA = BrowserProfile(name: "A")
+    let profileB = BrowserProfile(name: "B")
+    let videoTab = BrowserTab(url: URL(string: "https://www.youtube.com/watch?v=2")!)
+    let spaceBTab = BrowserTab(url: URL(string: "https://example.com/space-b")!)
+    let spaceA = BrowserSpace(
+      profileID: profileA.id, name: "Space A", symbol: "house", tint: .ocean,
+      tabs: [videoTab], selectedTabID: videoTab.id)
+    let spaceB = BrowserSpace(
+      profileID: profileB.id, name: "Space B", symbol: "folder", tint: .forest,
+      tabs: [spaceBTab], selectedTabID: spaceBTab.id)
+    let session = try BrowserSession(
+      profiles: [profileA, profileB], spaces: [spaceA, spaceB], selectedSpaceID: spaceA.id)
+    let store = BrowserStore(session: session)
+    let runtime = AutoPiPTestRuntime()
+    let engine = try BrowserEngine(
+      events: BrowserRuntimeEvents(runtime: runtime), windowID: "pip-space-window", store: store,
+      presentsNativePanels: false)
+    defer {
+      engine.suspensionTask?.cancel()
+      engine.memoryPressureSource?.cancel()
+      engine.memoryPressureSource = nil
+    }
+    store.library.onLoad = nil
+
+    engine.reconcile()
+    for _ in 0..<50
+    where !engine.liveTabs.contains(videoTab.id) || !engine.liveTabs.contains(spaceBTab.id) {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    engine.receiveMediaSession(
+      videoTab.id.uuidString,
+      payload: [
+        "playbackState": "playing", "hasVideo": true, "silent": false,
+        "actions": ["play", "pause"],
+      ])
+
+    runtime.enterPiPResult = true
+    runtime.activatedTabs.removeAll()
+
+    // Switch to Space B.
+    store.perform(.space(spaceB.id))
+    XCTAssertEqual(runtime.enteredPiPTabs, [videoTab.id.uuidString])
+    XCTAssertEqual(runtime.activatedTabs, [], "Space B must wait until PiP opens")
+
+    // Re-entrant reconcile (e.g. from onTabChanged or profile load) must NOT disarm the gate.
+    engine.reconcile()
+    XCTAssertEqual(
+      runtime.activatedTabs, [],
+      "re-entrant reconcile for the same Space must not hide the playing tab prematurely")
+
+    // Once PiP actually opens, Space B activates with the latest reconciliation generation.
+    engine.receivePictureInPicture(videoTab.id.uuidString, active: true)
+    XCTAssertEqual(runtime.activatedTabs, [spaceBTab.id.uuidString])
+
+    // Switching back to Space A closes the automatic PiP window.
+    store.perform(.space(spaceA.id))
+    XCTAssertEqual(runtime.exitedPiPTabs, [videoTab.id.uuidString])
+  }
+}
+
+private final class AutoPiPTestRuntime: ARCChromiumRuntime, @unchecked Sendable {
+  nonisolated(unsafe) var enterPiPResult = true
+  nonisolated(unsafe) var enteredPiPTabs: [String] = []
+  nonisolated(unsafe) var exitedPiPTabs: [String] = []
+  nonisolated(unsafe) var activatedTabs: [String] = []
+  nonisolated(unsafe) var tabOwners: [String: (windowID: String, profileID: String)] = [:]
+
+  override func isWindowOpenID(_ windowID: String) -> Bool { true }
+
+  override func loadProfileID(_ profileID: String, completion: @escaping (Error?) -> Void) {
+    completion(nil)
+  }
+
+  override func openTabID(
+    _ tabID: String, profileID: String, windowID: String, url: String
+  ) throws {
+    tabOwners[tabID] = (windowID, profileID)
+  }
+
+  override func windowID(forTabID tabID: String) -> String? { tabOwners[tabID]?.windowID }
+
+  override func profileID(forTabID tabID: String) -> String? { tabOwners[tabID]?.profileID }
+
+  override func activateProfileID(_ profileID: String, windowID: String) {}
+
+  override func activateTabID(_ tabID: String) {
+    activatedTabs.append(tabID)
+  }
+
+  override func extensions(forProfileID profileID: String) -> [[String: Any]] { [] }
+
+  override func placeTabIDs(
+    _ tabIDs: [String], pinnedIDs: [String], profileID: String, windowID: String
+  ) -> Bool {
+    true
+  }
+
+  override func refreshDownloads(forProfileID profileID: String) {}
+
+  override func engineHandlesAutoPictureInPicture(forTabID tabID: String) -> Bool { false }
+
+  override func enterPictureInPicture(
+    inTabID tabID: String, completion: @escaping (Bool) -> Void
+  ) {
+    enteredPiPTabs.append(tabID)
+    completion(enterPiPResult)
+  }
+
+  override func exitPictureInPicture(inTabID tabID: String) {
+    exitedPiPTabs.append(tabID)
   }
 }

@@ -377,6 +377,20 @@ struct PrivateBrowserPage: NSViewRepresentable {
   }
 
   func updateNSView(_ view: ChromiumPageContainerView, context: Context) {
+    view.contextMenuActions = ChromiumPageContextMenuActions(
+      canGoBack: { [weak session] in session?.pages[tabID]?.canGoBack == true },
+      goBack: { [weak session] in session?.goBack(tabID) },
+      canGoForward: { [weak session] in session?.pages[tabID]?.canGoForward == true },
+      goForward: { [weak session] in session?.goForward(tabID) },
+      canReload: { [weak session] in session?.liveTabs.contains(tabID) == true },
+      reload: { [weak session] in _ = session?.reload(tabID) },
+      currentURL: { [weak session] in session?.store?.session.page(forTabID: tabID)?.tab.url },
+      copyURL: { [weak session] url in _ = session?.store?.copyURL(url) },
+      canInspect: { [weak session] in session?.liveTabs.contains(tabID) == true },
+      inspect: { [weak session] in session?.toggleChromiumDeveloperTools() },
+      canPrint: { false },
+      printPage: {}
+    )
     let native = session.runtime.view(
       forPrivateTabID: tabID.uuidString, windowID: session.windowID,
       contextID: session.contextID)

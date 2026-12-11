@@ -1213,9 +1213,20 @@ final class BrowserEngine {
       }
     }
     // Ask for picture-in-picture before the leaving tab is hidden. YouTube pauses
-    // on hide, and a paused video is skipped. The enter reply, or a short fallback,
-    // activates the next tab. A switch that is not leaving a playing video does not wait.
-    pictureInPictureEnterGate.startSwitch()
+    // on hide, and a paused video is skipped. PiP confirmation, enter failure, or
+    // a short fallback activates the next tab. A switch that is not leaving a playing
+    // video does not wait. Re-entrant reconciles for the same target preserve the wait.
+    let targetVisiblePageIDs = store.visiblePageIDs
+    if pictureInPictureEnterGate.updatePendingSwitch(
+      for: targetVisiblePageIDs,
+      perform: { [weak self] in
+        self?.activateReconciledSelection(generation: generation)
+      })
+    {
+      syncHTMLFullscreen()
+      return
+    }
+    pictureInPictureEnterGate.startSwitch(target: targetVisiblePageIDs)
     handOffPictureInPicture()
     syncHTMLFullscreen()
     let waitingToHidePlayingVideo = pictureInPictureEnterGate.deferActivationIfRequested {

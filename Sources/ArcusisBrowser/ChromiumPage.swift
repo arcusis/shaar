@@ -3,7 +3,25 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import AppKit
+import BrowserCore
+import ChromiumBridge
 import SwiftUI
+
+@MainActor
+struct ChromiumPageContextMenuActions {
+  var canGoBack: () -> Bool = { false }
+  var goBack: () -> Void = {}
+  var canGoForward: () -> Bool = { false }
+  var goForward: () -> Void = {}
+  var canReload: () -> Bool = { false }
+  var reload: () -> Void = {}
+  var currentURL: () -> URL? = { nil }
+  var copyURL: (URL) -> Void = { _ in }
+  var canInspect: () -> Bool = { false }
+  var inspect: () -> Void = {}
+  var canPrint: () -> Bool = { false }
+  var printPage: () -> Void = {}
+}
 
 struct ChromiumPage: NSViewRepresentable {
   let engine: BrowserEngine
@@ -15,6 +33,7 @@ struct ChromiumPage: NSViewRepresentable {
   }
 
   func updateNSView(_ container: ChromiumPageContainerView, context: Context) {
+    container.contextMenuActions = Self.contextMenuActions(engine: engine, tabID: tabID)
     if container.select(
       engine.runtime.view(forTabID: tabID.uuidString), tabID: tabID, liveTabs: engine.liveTabs),
       container.window?.isKeyWindow == true, autofocus
@@ -25,6 +44,57 @@ struct ChromiumPage: NSViewRepresentable {
 
   static func dismantleNSView(_ view: ChromiumPageContainerView, coordinator: ()) {
     view.dismantle()
+  }
+
+  static func contextMenuActions(
+    engine: BrowserEngine, tabID: UUID, pasteboard: NSPasteboard = .general
+  ) -> ChromiumPageContextMenuActions {
+    ChromiumPageContextMenuActions(
+      canGoBack: { [weak engine] in engine?.pages[tabID]?.canGoBack == true },
+      goBack: { [weak engine] in engine?.runtime.goBack(inTabID: tabID.uuidString) },
+      canGoForward: { [weak engine] in engine?.pages[tabID]?.canGoForward == true },
+      goForward: { [weak engine] in engine?.runtime.goForward(inTabID: tabID.uuidString) },
+      canReload: { [weak engine] in
+        guard let engine else { return false }
+        return engine.store?.canReloadPage(tabID) ?? engine.liveTabs.contains(tabID)
+      },
+      reload: { [weak engine] in
+        guard let engine else { return }
+        _ = engine.store?.reloadTab(tabID)
+      },
+      currentURL: { [weak engine] in
+        engine?.store?.session.page(forTabID: tabID)?.tab.url
+      },
+      copyURL: { [weak engine] url in
+        if let store = engine?.store {
+          _ = store.copyURL(url, to: pasteboard)
+        } else {
+          pasteboard.clearContents()
+          pasteboard.setString(CleanLink.clean(url).absoluteString, forType: .string)
+        }
+      },
+      canInspect: { [weak engine] in
+        guard let engine else { return false }
+        return !engine.isClosed && engine.liveTabs.contains(tabID)
+      },
+      inspect: { [weak engine] in
+        _ = engine?.openChromiumDeveloperTools(for: tabID)
+      },
+      canPrint: { [weak engine] in
+        guard let engine else { return false }
+        return !engine.isClosed && engine.liveTabs.contains(tabID)
+          && engine.runtime is ARCShaarRuntime
+          && engine.store?.session.profileID(forTabID: tabID) != nil
+      },
+      printPage: { [weak engine] in
+        guard let engine,
+          let runtime = engine.runtime as? ARCShaarRuntime,
+          let profileID = engine.store?.session.profileID(forTabID: tabID)
+        else { return }
+        _ = runtime.printTabID(
+          tabID.uuidString, windowID: engine.windowID, profileID: profileID.uuidString)
+      }
+    )
   }
 }
 
@@ -56,8 +126,106 @@ final class ChromiumPageContainerView: NSView {
   private var retainedPages: [UUID: NSView] = [:]
   private var shownTabID: UUID?
   private var selectionOrder: UInt64 = 0
+  var contextMenuActions: ChromiumPageContextMenuActions?
 
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+  override func menu(for event: NSEvent) -> NSMenu? {
+    makeContextMenu()
+  }
+
+  func makeContextMenu() -> NSMenu? {
+    guard let actions = contextMenuActions else { return nil }
+    let menu = NSMenu()
+    menu.autoenablesItems = false
+
+    let backItem = NSMenuItem(
+      title: ShellL10n.string("Back"), action: #selector(contextMenuGoBack(_:)), keyEquivalent: "")
+    backItem.target = self
+    backItem.isEnabled = actions.canGoBack()
+    menu.addItem(backItem)
+
+    let forwardItem = NSMenuItem(
+      title: ShellL10n.string("Forward"), action: #selector(contextMenuGoForward(_:)),
+      keyEquivalent: "")
+    forwardItem.target = self
+    forwardItem.isEnabled = actions.canGoForward()
+    menu.addItem(forwardItem)
+
+    let reloadItem = NSMenuItem(
+      title: ShellL10n.string("Reload"), action: #selector(contextMenuReload(_:)),
+      keyEquivalent: "")
+    reloadItem.target = self
+    reloadItem.isEnabled = actions.canReload()
+    menu.addItem(reloadItem)
+
+    menu.addItem(.separator())
+
+    let copyURLItem = NSMenuItem(
+      title: ShellL10n.string("Copy URL"), action: #selector(contextMenuCopyURL(_:)),
+      keyEquivalent: "")
+    copyURLItem.target = self
+    copyURLItem.isEnabled = actions.currentURL() != nil
+    menu.addItem(copyURLItem)
+
+    let copyItem = NSMenuItem(
+      title: ShellL10n.string("Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "")
+    copyItem.isEnabled = true
+    menu.addItem(copyItem)
+
+    let pasteItem = NSMenuItem(
+      title: ShellL10n.string("Paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "")
+    pasteItem.isEnabled = true
+    menu.addItem(pasteItem)
+
+    let selectAllItem = NSMenuItem(
+      title: ShellL10n.string("Select All"), action: #selector(NSResponder.selectAll(_:)),
+      keyEquivalent: "")
+    selectAllItem.isEnabled = true
+    menu.addItem(selectAllItem)
+
+    menu.addItem(.separator())
+
+    let inspectItem = NSMenuItem(
+      title: ShellL10n.string("Inspect"), action: #selector(contextMenuInspect(_:)),
+      keyEquivalent: "")
+    inspectItem.target = self
+    inspectItem.isEnabled = actions.canInspect()
+    menu.addItem(inspectItem)
+
+    let printItem = NSMenuItem(
+      title: ShellL10n.string("Print…"), action: #selector(contextMenuPrint(_:)), keyEquivalent: "")
+    printItem.target = self
+    printItem.isEnabled = actions.canPrint()
+    menu.addItem(printItem)
+
+    return menu
+  }
+
+  @objc private func contextMenuGoBack(_ sender: Any?) {
+    contextMenuActions?.goBack()
+  }
+
+  @objc private func contextMenuGoForward(_ sender: Any?) {
+    contextMenuActions?.goForward()
+  }
+
+  @objc private func contextMenuReload(_ sender: Any?) {
+    contextMenuActions?.reload()
+  }
+
+  @objc private func contextMenuCopyURL(_ sender: Any?) {
+    guard let actions = contextMenuActions, let url = actions.currentURL() else { return }
+    actions.copyURL(url)
+  }
+
+  @objc private func contextMenuInspect(_ sender: Any?) {
+    contextMenuActions?.inspect()
+  }
+
+  @objc private func contextMenuPrint(_ sender: Any?) {
+    contextMenuActions?.printPage()
+  }
 
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
     // SwiftUI's NSHostingView probes performKeyEquivalent for plain typing keys whenever

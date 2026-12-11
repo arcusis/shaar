@@ -655,6 +655,32 @@ final class BrowserStore {
     for tab in space.tabs where !tab.isPinned { closeTab(tab.id) }
   }
 
+  @discardableResult
+  func duplicateTab(_ id: UUID, in spaceID: UUID) -> UUID? {
+    guard let space = session.spaces.first(where: { $0.id == spaceID }),
+      let tab = space.tabs.first(where: { $0.id == id })
+    else { return nil }
+    if session.selectedSpaceID != spaceID {
+      session.selectSpace(spaceID)
+    }
+    guard let duplicatedID = session.open(tab.url) else { return nil }
+    save()
+    return duplicatedID
+  }
+
+  func canCloseOtherTabs(keeping tabID: UUID, in spaceID: UUID) -> Bool {
+    guard let space = session.spaces.first(where: { $0.id == spaceID }) else { return false }
+    return space.tabs.contains { !$0.isPinned && $0.id != tabID }
+  }
+
+  @discardableResult
+  func closeOtherTabs(keeping tabID: UUID, in spaceID: UUID) -> Int {
+    guard let space = session.spaces.first(where: { $0.id == spaceID }) else { return 0 }
+    let targets = space.tabs.filter { !$0.isPinned && $0.id != tabID }
+    for tab in targets { closeTab(tab.id) }
+    return targets.count
+  }
+
   func applyTidyGroups(_ groups: [SidebarTidyGroup], in spaceID: UUID) {
     guard session.selectedSpaceID == spaceID, sheet == nil,
       let space = session.spaces.first(where: { $0.id == spaceID })
@@ -960,6 +986,25 @@ final class BrowserStore {
     }
     guard onReloadPage?(tab.id, session.selectedSpace.profileID, mode) == true else {
       if rendererFailures[tab.id]?.id == previous?.id { rendererFailures[tab.id] = previous }
+      return false
+    }
+    return true
+  }
+
+  @discardableResult
+  func reloadTab(_ id: UUID, mode: PageReloadMode = .normal) -> Bool {
+    guard canReloadPage(id), let profileID = session.profileID(forTabID: id) else { return false }
+    if session.selectedPage?.tab.id == id {
+      return reloadCurrentPage(mode)
+    }
+    let previous = rendererFailures[id]
+    if var failure = previous {
+      failure.reloading = true
+      failure.loadingStarted = false
+      rendererFailures[id] = failure
+    }
+    guard onReloadPage?(id, profileID, mode) == true else {
+      if rendererFailures[id]?.id == previous?.id { rendererFailures[id] = previous }
       return false
     }
     return true

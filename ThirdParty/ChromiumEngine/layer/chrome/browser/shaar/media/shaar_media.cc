@@ -59,6 +59,7 @@ base::DictValue NoElementState() {
   base::DictValue state;
   state.Set("playbackState", "none");
   state.Set("supportedActions", base::ListValue());
+  state.Set("elementPlayable", false);
   state.Set("canSeek", false);
   state.Set("hasVideo", false);
   state.Set("pageVolume", base::Value());
@@ -642,6 +643,10 @@ class MediaTracker final : public content::WebContentsObserver {
       return;
     element_states[contents_] = NoElementState();
     EmitChangedState();
+    if (refresh_queued_) {
+      refresh_queued_ = false;
+      Refresh();
+    }
   }
 
   void AboutToBeDiscarded(content::WebContents* new_contents) override {
@@ -658,6 +663,7 @@ class MediaTracker final : public content::WebContentsObserver {
 
   void WebContentsDestroyed() override {
     timer_.Stop();
+    refresh_queued_ = false;
     element_states.erase(contents_);
     contents_ = nullptr;
     weak_factory_.InvalidateWeakPtrs();
@@ -665,8 +671,13 @@ class MediaTracker final : public content::WebContentsObserver {
 
  private:
   void Refresh() {
-    if (!contents_ || pending_)
+    if (!contents_)
       return;
+    if (pending_) {
+      refresh_queued_ = true;
+      return;
+    }
+    refresh_queued_ = false;
     content::RenderFrameHost* primary = contents_->GetPrimaryMainFrame();
     if (!primary || !primary->IsRenderFrameLive()) {
       EmitChangedState();
@@ -729,6 +740,10 @@ class MediaTracker final : public content::WebContentsObserver {
                    this, &MediaTracker::Refresh);
     }
     EmitChangedState();
+    if (refresh_queued_) {
+      refresh_queued_ = false;
+      Refresh();
+    }
   }
 
   void EmitChangedState() {
@@ -769,6 +784,7 @@ class MediaTracker final : public content::WebContentsObserver {
   std::string profile_id_, session_id_, window_id_, tab_id_;
   base::OneShotTimer timer_;
   int pending_ = 0;
+  bool refresh_queued_ = false;
   double best_score_ = -1;
   base::DictValue best_state_;
   std::string previous_state_, previous_pip_ = "none";

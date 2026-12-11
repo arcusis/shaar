@@ -14,6 +14,7 @@
 #include <initializer_list>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 
@@ -22,6 +23,9 @@
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
 #include "base/location.h"
+#include "base/memory/raw_ptr.h"
+#include "base/memory/scoped_refptr.h"
+#include "base/no_destructor.h"
 #include "base/task/single_thread_task_runner.h"
 #include "base/values.h"
 #include "base/version.h"
@@ -36,13 +40,20 @@
 #include "chrome/browser/shaar/lifecycle/shaar_lifecycle.h"
 #include "chrome/browser/ui/browser.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
+#include "components/version_info/version_info.h"
+#include "content/public/browser/browser_thread.h"
 #include "content/public/browser/host_zoom_map.h"
+#include "content/public/browser/storage_partition.h"
 #include "content/public/browser/web_contents.h"
+#include "extensions/browser/crx_installer.h"
 #include "extensions/browser/disable_reason.h"
 #include "extensions/browser/extension_action.h"
 #include "extensions/browser/extension_action_manager.h"
 #include "extensions/browser/extension_registrar.h"
 #include "extensions/browser/extension_registry.h"
+#include "net/traffic_annotation/network_traffic_annotation.h"
+#include "services/network/public/cpp/resource_request.h"
+#include "services/network/public/cpp/simple_url_loader.h"
 #include "extensions/browser/extension_system.h"
 #include "extensions/browser/extension_util.h"
 #include "extensions/browser/pending_extension_manager.h"
@@ -224,20 +235,115 @@ bool SharedHomeVersionSatisfied(std::string_view installed,
          installed_version.CompareTo(approved_version) >= 0;
 }
 
+class SharedHomeCrxInstallSession {
+ public:
+  static void Start(Profile* profile, const std::string& extension_id) {
+    if (!profile || extension_id.empty())
+      return;
+    auto* partition = profile->GetDefaultStoragePartition();
+    if (!partition)
+      return;
+    auto factory = partition->GetURLLoaderFactoryForBrowserProcess();
+    if (!factory)
+      return;
+    const std::string key =
+        profile->GetPath().AsUTF8Unsafe() + ":" + extension_id;
+    if (!ActiveKeys().insert(key).second)
+      return;
+    auto* session =
+        new SharedHomeCrxInstallSession(profile, extension_id, key);
+    session->Begin(std::move(factory));
+  }
+
+ private:
+  static std::set<std::string>& ActiveKeys() {
+    static base::NoDestructor<std::set<std::string>> keys;
+    return *keys;
+  }
+
+  SharedHomeCrxInstallSession(Profile* profile,
+                              std::string extension_id,
+                              std::string key)
+      : profile_(profile),
+        extension_id_(std::move(extension_id)),
+        key_(std::move(key)) {}
+
+  void Begin(
+      scoped_refptr<network::SharedURLLoaderFactory> url_loader_factory) {
+    auto request = std::make_unique<network::ResourceRequest>();
+    const std::string url_str =
+        extension_urls::GetWebstoreUpdateUrl().spec() +
+        "?response=redirect&prodversion=" +
+        std::string(version_info::GetVersionNumber()) +
+        "&acceptformat=crx2,crx3&x=id%3D" + extension_id_ +
+        "%26installsource%3Dondemand%26uc";
+    request->url = GURL(url_str);
+    request->credentials_mode = network::mojom::CredentialsMode::kOmit;
+
+    constexpr net::NetworkTrafficAnnotationTag kTrafficAnnotation =
+        net::DefineNetworkTrafficAnnotation("shaar_shared_extension_install", R"(
+          semantics {
+            sender: "Shaar Global Extensions"
+            description: "Downloads a user-approved Chrome Web Store CRX package to install into another Shaar profile."
+            trigger: "User enabled or installed an extension in Shaar's Global Extensions catalog."
+            data: "Extension ID and Chromium version."
+            destination: GOOGLE_OWNED_SERVICE
+          }
+          policy {
+            cookies_allowed: NO
+            setting: "Users manage global extensions in Shaar Settings > Extensions."
+          })");
+
+    loader_ = network::SimpleURLLoader::Create(std::move(request),
+                                               kTrafficAnnotation);
+    loader_->SetAllowHttpErrorResults(false);
+    loader_->DownloadToTempFile(
+        url_loader_factory.get(),
+        base::BindOnce(&SharedHomeCrxInstallSession::OnDownloaded,
+                       base::Unretained(this)));
+  }
+
+  void OnDownloaded(base::FilePath crx_path) {
+    loader_.reset();
+    if (crx_path.empty()) {
+      Finish();
+      return;
+    }
+    installer_ = extensions::CrxInstaller::CreateSilent(profile_);
+    installer_->set_expected_id(extension_id_);
+    installer_->set_is_gallery_install(true);
+    installer_->set_allow_silent_install(true);
+    installer_->set_delete_source(true);
+    installer_->AddInstallerCallback(base::BindOnce(
+        &SharedHomeCrxInstallSession::OnInstalled, base::Unretained(this)));
+    installer_->InstallCrx(crx_path);
+  }
+
+  void OnInstalled(const std::optional<extensions::CrxInstallError>&) {
+    Finish();
+  }
+
+  void Finish() {
+    ActiveKeys().erase(key_);
+    content::GetUIThreadTaskRunner({})->DeleteSoon(FROM_HERE, this);
+  }
+
+  raw_ptr<Profile> profile_;
+  std::string extension_id_;
+  std::string key_;
+  std::unique_ptr<network::SimpleURLLoader> loader_;
+  scoped_refptr<extensions::CrxInstaller> installer_;
+};
+
 void TriggerImmediateSharedExtensionUpdate(
     Profile* profile,
     extensions::ExtensionService* service,
     const std::string& extension_id) {
-  if (auto* updater = extensions::ExtensionUpdater::Get(profile)) {
-    if (!updater->enabled())
-      updater->Start();
-    extensions::ExtensionUpdater::CheckParams params;
-    params.ids = {extension_id};
-    params.install_immediately = true;
-    params.fetch_priority = extensions::DownloadFetchPriority::kForeground;
-    updater->CheckNow(std::move(params));
-    return;
-  }
+  // Ungoogled Chromium disables ExtensionUpdater's background downloader.
+  // Download the approved Web Store CRX directly via SimpleURLLoader and
+  // install it silently with CrxInstaller so global extensions land in every
+  // profile immediately.
+  SharedHomeCrxInstallSession::Start(profile, extension_id);
   if (service)
     service->CheckForUpdatesSoon();
 }

@@ -51,6 +51,52 @@ import Testing
     }
   }
 
+  @Test func reopenedDockPreservesItsWidthAcrossDifferentCardSizes() {
+    let original = NSRect(x: 0, y: 0, width: 808, height: 591)
+    let initial = NSRect(x: 0, y: 0, width: 253, height: 591)
+    let restored = NSRect(x: 0, y: 0, width: 984, height: 729)
+    func matches(_ page: NSRect) -> Bool {
+      DevToolsProbe.restoredDockFrameMatches(
+        initial: initial, original: original, restored: restored, page: page)
+    }
+
+    // Both cards leave 555 points for the right dock.
+    for width: CGFloat in [428, 429, 430] {
+      #expect(matches(NSRect(x: 0, y: 0, width: width, height: 729)))
+    }
+    #expect(!matches(initial))
+    #expect(!matches(NSRect(x: 0, y: 0, width: 253, height: 729)))
+    #expect(!matches(NSRect(x: 0, y: 0, width: 431, height: 729)))
+    #expect(!matches(NSRect(x: 2, y: 0, width: 429, height: 729)))
+    #expect(!matches(NSRect(x: 0, y: 40, width: 429, height: 689)))
+  }
+
+  @Test func reopenedDockRejectsInvalidInitialFramesAndTemporaryCrops() {
+    let card = NSRect(x: 0, y: 0, width: 900, height: 700)
+    let page = NSRect(x: 0, y: 0, width: 500, height: 700)
+    func matches(_ initial: NSRect, _ reopened: NSRect) -> Bool {
+      DevToolsProbe.restoredDockFrameMatches(
+        initial: initial, original: card, restored: card, page: reopened)
+    }
+
+    #expect(matches(page, page))
+    #expect(!matches(card, card))
+    let empty = NSRect(x: 0, y: 0, width: 0, height: 700)
+    #expect(!matches(empty, empty))
+    #expect(!matches(page.offsetBy(dx: 2, dy: 0), page))
+    #expect(!matches(page.offsetBy(dx: 0, dy: 2), page))
+    #expect(!matches(NSRect(x: 0, y: 0, width: 500, height: 698), page))
+    // Same 400-point dock width, but one sample is Chromium's temporary 60% crop.
+    let wider = NSRect(x: 0, y: 0, width: 1000, height: 700)
+    let placeholder = NSRect(x: 0, y: 0, width: 600, height: 700)
+    #expect(
+      !DevToolsProbe.restoredDockFrameMatches(
+        initial: placeholder, original: wider, restored: card, page: page))
+    #expect(
+      !DevToolsProbe.restoredDockFrameMatches(
+        initial: page, original: card, restored: wider, page: placeholder))
+  }
+
   @Test func emptyBoundsPlaceholderIsTheSixtyPercentCrop() {
     let container = NSRect(x: 0, y: 0, width: 984, height: 729)
     #expect(

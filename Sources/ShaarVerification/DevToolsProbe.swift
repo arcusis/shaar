@@ -19,6 +19,7 @@ final class DevToolsProbe {
   let fixture: URL
   let phase: String
   private var checks: [String] = []
+  private var dockGeometry: [String: [String: String]] = [:]
 
   init(engine: BrowserEngine, store: BrowserStore, root: URL, fixture: URL, phase: String) {
     self.engine = engine
@@ -61,7 +62,7 @@ final class DevToolsProbe {
     try expect(
       engine.openChromiumDeveloperTools(for: target), "site-control action opens built-in DevTools")
     do {
-      try await wait("DevTools docks inside the selected page card") {
+      try await waitForSettled("DevTools docks inside the selected page card") {
         self.isDocked(identity, page: inspected, container: card)
       }
     } catch {
@@ -80,6 +81,8 @@ final class DevToolsProbe {
       "opening DevTools never orders the probe window onscreen")
     let page = inspected
     try expect(!page.isHidden && !tools.isHidden, "selected native page and inspector are unhidden")
+    let unparked = card.bounds
+    recordDock("unparked", card: card, page: page)
     let initial = try await verifyDockResize(identity, page: page, card: card)
     try expect(
       NSApp.windows.allSatisfy { !$0.isVisible }, "dock resize leaves all probe windows hidden")
@@ -113,8 +116,11 @@ final class DevToolsProbe {
     engine.toggleChromiumDeveloperTools()
     do {
       try await waitForSettled("reopening restores the engine's remembered dock layout") {
-        self.isDocked(identity, page: page, container: card)
-          && Self.rememberedDockFrameMatches(initial, page.frame)
+        self.recordDock("reopened", card: card, page: page)
+        return self.isDocked(identity, page: page, container: card)
+          && Self.rememberedDockFrameMatches(unparked, card.bounds)
+          && Self.restoredDockFrameMatches(
+            initial: initial.page, original: initial.card, restored: card.bounds, page: page.frame)
       }
     } catch {
       let reopened = runtime.devToolsView(forTabID: identity)
@@ -176,7 +182,7 @@ final class DevToolsProbe {
   }
 
   private func verifyDockResize(_ identity: String, page: NSView, card: NSView)
-    async throws -> NSRect
+    async throws -> (card: NSRect, page: NSRect)
   {
     // SwiftUI owns the card's frame. Resize its window so the native host,
     // page and dock receive the same resize notifications as during real use.
@@ -192,8 +198,9 @@ final class DevToolsProbe {
       throw Failure("DevTools resize requires a transparent, non-key probe window")
     }
     try await waitForSettled("DevTools applies the engine's dock bounds") {
-      self.isDocked(identity, page: page, container: card)
-        && !Self.isEmptyBoundsPlaceholder(page.frame, in: card.bounds)
+      self.recordDock("parked", card: card, page: page)
+      return self.isDocked(identity, page: page, container: card)
+        && Self.rightDockWidth(card: card.bounds, page: page.frame) != nil
     }
     let initial = page.frame
     let frame = window.frame
@@ -217,7 +224,7 @@ final class DevToolsProbe {
           && Self.rememberedDockFrameMatches(bounds, card.bounds)
           && Self.rememberedDockFrameMatches(initial, page.frame)
       }
-      return initial
+      return (bounds, initial)
     } catch {
       let dock = Self.dockDescription(engine.runtime, identity, page, card)
       throw Failure("\(error.localizedDescription): original=\(bounds) initial=\(initial) \(dock)")
@@ -232,9 +239,40 @@ final class DevToolsProbe {
     guard resized.width < original.width - 10, resized.height < original.height - 10 else {
       return false
     }
-    var expected = resized
-    expected.size.width -= original.width - initial.width
-    return rememberedDockFrameMatches(expected, page)
+    return restoredDockFrameMatches(
+      initial: initial, original: original, restored: resized, page: page)
+  }
+
+  /// Parking can constrain the window to the runner's display. The right-hand
+  /// dock keeps its width when the original hidden window frame is restored.
+  static func restoredDockFrameMatches(
+    initial: NSRect, original: NSRect, restored: NSRect, page: NSRect
+  ) -> Bool {
+    guard let before = rightDockWidth(card: original, page: initial),
+      let after = rightDockWidth(card: restored, page: page)
+    else { return false }
+    // An origin offset must not conceal a width change beyond the rounding allowance.
+    let expectedPageWidth = restored.width - (original.width - initial.width)
+    return abs(before - after) <= 1 && abs(page.width - expectedPageWidth) <= 1
+  }
+
+  private static func rightDockWidth(card: NSRect, page: NSRect) -> CGFloat? {
+    for rect in [card, page] {
+      guard rect.size.width > 0, rect.size.height > 0, !rect.isInfinite,
+        rect.minX.isFinite, rect.minY.isFinite, rect.maxX.isFinite, rect.maxY.isFinite
+      else { return nil }
+    }
+    guard abs(page.minX - card.minX) <= 1, abs(page.minY - card.minY) <= 1,
+      abs(page.maxY - card.maxY) <= 1, abs(page.height - card.height) <= 1,
+      card.maxX - page.maxX > 1, !isEmptyBoundsPlaceholder(page, in: card)
+    else { return nil }
+    return card.maxX - page.maxX
+  }
+
+  private func recordDock(_ stage: String, card: NSView, page: NSView) {
+    dockGeometry[stage] = [
+      "card": NSStringFromRect(card.bounds), "page": NSStringFromRect(page.frame),
+    ]
   }
 
   /// A background tab is not showing when its view is hidden or detached.
@@ -310,6 +348,7 @@ final class DevToolsProbe {
   private func report(error: Error?) throws {
     let value: [String: Any] = [
       "phase": phase, "passed": error == nil, "checks": checks,
+      "dockGeometry": dockGeometry,
       "inspect": engine.runtime.probeInspectAudit ?? [:],
       "error": error?.localizedDescription as Any? ?? NSNull(),
       "scope": "Offscreen built-in DevTools layout and engine Inspect command; no physical input.",

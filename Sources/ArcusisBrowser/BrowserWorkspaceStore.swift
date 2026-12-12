@@ -295,7 +295,8 @@ final class BrowserWorkspaceStore {
     }
     scheduleSnapshot(deferred: deferred)
     if !deferred { broadcast(excluding: id) }
-    return ManagedSessionSaveResult(session: workspace.window(id)!.session, notice: storageNotice)
+    return ManagedSessionSaveResult(
+      session: workspace.window(id)?.session ?? session, notice: storageNotice)
   }
 
   private func saveAndBroadcast() {

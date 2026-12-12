@@ -116,7 +116,7 @@ BOOL ARCDisableHttpsFirstDialog(NSURL *userDataDirectory) {
 static NSString *const ARCFedCmContentSettingKey = @"webid-api";
 static const NSInteger ARCContentSettingBlock = 2;
 
-static BOOL ARCDisableFedCmInProfileDirectory(NSURL *profileDirectory) {
+BOOL ARCDisableFedCmInProfileDirectory(NSURL *profileDirectory) {
   NSURL *url = [profileDirectory URLByAppendingPathComponent:@"Preferences"];
   BOOL readable = NO;
   NSMutableDictionary *prefs = ARCReadLocalState(url, &readable);

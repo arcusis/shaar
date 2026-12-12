@@ -1282,6 +1282,11 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   }
   _shaarProfileFilesBeforeOpen[profileID] =
       [entries sortedArrayUsingSelector:@selector(compare:)] ?: @[];
+  if (_shaarUserDataDirectory) {
+    NSURL *profileDirectory = [_shaarUserDataDirectory URLByAppendingPathComponent:directory
+                                                                       isDirectory:YES];
+    ARCDisableFedCmInProfileDirectory(profileDirectory);
+  }
   __weak ARCShaarRuntime *weakSelf = self;
   void (^reply)(NSError *) = ^(NSError *failure) {
     if (failure) {

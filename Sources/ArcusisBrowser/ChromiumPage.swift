@@ -82,9 +82,12 @@ struct ChromiumPage: NSViewRepresentable {
         _ = engine?.openChromiumDeveloperTools(for: tabID)
       },
       canPrint: { [weak engine] in
-        guard let engine else { return false }
+        guard let engine,
+          let runtime = engine.runtime as? ARCShaarRuntime
+        else { return false }
         return !engine.isClosed && engine.liveTabs.contains(tabID)
-          && engine.runtime is ARCShaarRuntime
+          && runtime.supportsNativePrint()
+          && engine.store?.session.selectedPage?.tab.id == tabID
           && engine.store?.session.profileID(forTabID: tabID) != nil
       },
       printPage: { [weak engine] in
@@ -199,6 +202,12 @@ final class ChromiumPageContainerView: NSView {
         RunLoop.main.currentMode != .eventTracking,
         let menu = self.makeContextMenu()
       else { return }
+      if let pageView = self.pageView,
+        let responder = currentWindow.firstResponder as? NSView,
+        !responder.isDescendant(of: self)
+      {
+        currentWindow.makeFirstResponder(pageView)
+      }
       NSMenu.popUpContextMenu(menu, with: event, for: self)
     }
   }
@@ -245,8 +254,10 @@ final class ChromiumPageContainerView: NSView {
     menu.addItem(copyURLItem)
 
     let hasResponderTarget: (Selector) -> Bool = { action in
-      guard self.pageView != nil else { return false }
-      let sender: Any = self.window?.firstResponder ?? self
+      guard let pageView = self.pageView else { return false }
+      let sender: Any =
+        (self.window?.firstResponder as? NSView).flatMap({ $0.isDescendant(of: self) ? $0 : nil })
+        ?? pageView
       return NSApp?.target(forAction: action, to: nil, from: sender) != nil
     }
 
@@ -380,6 +391,7 @@ final class ChromiumPageContainerView: NSView {
   }
 
   func dismantle() {
+    teardownRightClickMonitor()
     let owned = retainedPages.filter { $0.value.superview === self }
     Self.live.remove(self)
     shownTabID = nil

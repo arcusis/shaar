@@ -335,4 +335,32 @@ private final class MenuTestPasteboard: PasteAndGoPasteboard {
     #expect(
       BrowserLocalization.string("Inspect", table: "Shell", language: .hebrew) == "בדיקה")
   }
+
+  @Test func copyURLMenuRejectsAboutSchemesAndOpenCommandPanel() throws {
+    let store = BrowserStore(sessionFile: nil)
+    store.perform(.open(URL(string: "https://example.com/?utm_source=x")!))
+    #expect(NativeBrowserHost.copyURLMenuAvailable(in: store, menusEnabled: true))
+
+    store.showAddressEditor()
+    #expect(!NativeBrowserHost.copyURLMenuAvailable(in: store, menusEnabled: true))
+    store.dismissCommand()
+    #expect(NativeBrowserHost.copyURLMenuAvailable(in: store, menusEnabled: true))
+
+    let base = BrowserSession.fresh()
+    let profile = BrowserProfile(name: "Main")
+    let blankTab = BrowserTab(url: URL(string: "about:blank")!)
+    let space = BrowserSpace(
+      profileID: profile.id, name: "Main", symbol: base.selectedSpace.symbol,
+      tint: base.selectedSpace.tint, tabs: [blankTab], selectedTabID: blankTab.id)
+    let blankSession = try BrowserSession(
+      profiles: [profile], spaces: [space], selectedSpaceID: space.id)
+    let blankStore = BrowserStore(session: blankSession)
+    #expect(!NativeBrowserHost.copyURLMenuAvailable(in: blankStore, menusEnabled: true))
+    #expect(!BrowserStore.canCopyURL(URL(string: "about:srcdoc")))
+  }
+
+  @Test func privateWindowDisablesSpaceManagementCommands() {
+    #expect(!PrivateBrowserHost.supportsPrivateCommand(.newSpace))
+    #expect(!PrivateBrowserHost.supportsPrivateCommand(.editSpace))
+  }
 }

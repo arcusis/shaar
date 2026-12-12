@@ -72,4 +72,19 @@ struct FedCmLocalStateTests {
     #expect(!ARCDisableFedCm(root))
     #expect(try Data(contentsOf: prefsURL) == original)
   }
+
+  @Test func blocksWebIdApiInNewlyCreatedProfileDirectoryMidSession() throws {
+    let root = try directory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let newProfile = root.appending(path: "Profile new-session-1", directoryHint: .isDirectory)
+
+    #expect(ARCDisableFedCmInProfileDirectory(newProfile))
+
+    let prefsURL = newProfile.appending(path: "Preferences")
+    let state = try #require(
+      JSONSerialization.jsonObject(with: Data(contentsOf: prefsURL)) as? [String: Any])
+    let profile = try #require(state["profile"] as? [String: Any])
+    let defaults = try #require(profile["default_content_setting_values"] as? [String: Any])
+    #expect(defaults["webid-api"] as? Int == 2)
+  }
 }

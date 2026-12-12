@@ -17,6 +17,9 @@ FOUNDATION_EXPORT BOOL ARCDisableHttpsFirstDialog(NSURL *userDataDirectory);
 /// host do not invoke FedCmAccountSelectionView. Leaves unreadable preference files in place.
 FOUNDATION_EXPORT BOOL ARCDisableFedCm(NSURL *userDataDirectory);
 
+/// Blocks passive FedCM prompts in a single profile directory before Chromium opens it mid-session.
+FOUNDATION_EXPORT BOOL ARCDisableFedCmInProfileDirectory(NSURL *profileDirectory);
+
 #ifdef __cplusplus
 }
 #endif

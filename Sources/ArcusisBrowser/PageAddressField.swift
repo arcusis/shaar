@@ -11,6 +11,7 @@ struct PageAddressField: View {
   @Bindable var store: BrowserStore
   var tabID: UUID? = nil
   @AppStorage(DevelopmentModePreference.key) private var developmentModeEnabled = true
+  @State private var pasteboardChangeCount = NSPasteboard.general.changeCount
 
   static func displayAddress(for url: URL?) -> String? {
     guard let url, let host = url.host(), !host.isEmpty else { return nil }
@@ -56,7 +57,15 @@ struct PageAddressField: View {
     .accessibilityLabel(Self.accessibilityLabel(for: url))
     .browserChromeControl("browser.chrome.address")
     .help(url?.absoluteString ?? CommandPanel.searchPrompt)
+    .onHover { hovering in
+      if hovering { pasteboardChangeCount = NSPasteboard.general.changeCount }
+    }
+    .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) {
+      _ in
+      pasteboardChangeCount = NSPasteboard.general.changeCount
+    }
     .contextMenu {
+      let _ = pasteboardChangeCount
       Button(ShellL10n.string("Copy URL")) {
         if let url { _ = store.copyURL(url) }
       }

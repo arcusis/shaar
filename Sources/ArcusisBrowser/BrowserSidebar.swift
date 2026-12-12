@@ -963,14 +963,16 @@ struct BrowserSidebar: View {
       .disabled(store.selectedSplitIsFull)
     }
     let candidateRanges = SidebarSplitMenuCandidateRanges(tabs: space.tabs, excluding: tab.id)
-    Menu(ShellL10n.string("Split View with…")) {
-      ForEach(candidateRanges.before, id: \.self) { index in
-        let candidate = space.tabs[index]
-        Button(candidate.title) { store.splitTabs(tab.id, candidate.id) }
-      }
-      ForEach(candidateRanges.after, id: \.self) { index in
-        let candidate = space.tabs[index]
-        Button(candidate.title) { store.splitTabs(tab.id, candidate.id) }
+    if !candidateRanges.before.isEmpty || !candidateRanges.after.isEmpty {
+      Menu(ShellL10n.string("Split View with…")) {
+        ForEach(candidateRanges.before, id: \.self) { index in
+          let candidate = space.tabs[index]
+          Button(candidate.title) { store.splitTabs(tab.id, candidate.id) }
+        }
+        ForEach(candidateRanges.after, id: \.self) { index in
+          let candidate = space.tabs[index]
+          Button(candidate.title) { store.splitTabs(tab.id, candidate.id) }
+        }
       }
     }
     if space.splits.contains(where: { $0.tabIDs.contains(tab.id) }) {

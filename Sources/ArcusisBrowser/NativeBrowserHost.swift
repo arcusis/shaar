@@ -252,8 +252,10 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
   }
 
   static func copyURLMenuAvailable(in store: BrowserStore?, menusEnabled: Bool) -> Bool {
-    guard menusEnabled, let url = store?.session.selectedPage?.tab.url else { return false }
-    return url.absoluteString.lowercased() != "about:blank"
+    guard menusEnabled, let store, !store.commandIsOpen,
+      let url = store.session.selectedPage?.tab.url
+    else { return false }
+    return BrowserStore.canCopyURL(url)
   }
 
   @discardableResult

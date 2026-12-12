@@ -19,7 +19,7 @@ import stat
 import struct
 import sys
 import tarfile
-from typing import BinaryIO
+from typing import BinaryIO, Iterator
 
 
 CHUNK_SIZE = 1024 * 1024
@@ -330,51 +330,70 @@ def _framework_inventory(root: Path) -> dict[str, dict]:
             raise PayloadError("selected framework changed during inventory")
     except OSError as error:
         raise PayloadError("selected framework inventory is unreadable") from error
-    stack = [(root_fd, "")]
+    def _scan_sorted_children(directory_fd: int) -> list[str]:
+        with os.scandir(directory_fd) as scan:
+            children = []
+            for child in scan:
+                children.append(child.name)
+                if len(children) > MAX_FRAMEWORK_MEMBERS - count:
+                    raise PayloadError("framework member count exceeds cap")
+        return sorted(children)
+
+    stack: list[tuple[int, str, Iterator[str]]] = []
     try:
+        stack.append((root_fd, "", iter(_scan_sorted_children(root_fd))))
         while stack:
-            directory_fd, prefix = stack.pop()
-            try:
-                with os.scandir(directory_fd) as scan:
-                    children = []
-                    for child in scan:
-                        children.append(child.name)
-                        if len(children) > MAX_FRAMEWORK_MEMBERS - count:
-                            raise PayloadError("framework member count exceeds cap")
-                for name in sorted(children):
-                    count += 1
-                    relative = f"{prefix}/{name}" if prefix else name
-                    _safe_archive_path(relative)
-                    info = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
-                    if stat.S_ISDIR(info.st_mode):
-                        entries[relative] = {"kind": "directory"}
-                        child_fd = os.open(name, directory_flags, dir_fd=directory_fd)
-                        opened = os.fstat(child_fd)
-                        if (opened.st_dev, opened.st_ino) != (info.st_dev, info.st_ino):
-                            os.close(child_fd)
-                            raise PayloadError("framework directory changed during inventory")
-                        stack.append((child_fd, relative))
-                    elif stat.S_ISREG(info.st_mode):
-                        if info.st_size > MAX_MEMBER_SIZE:
-                            raise PayloadError("framework member exceeds size cap")
-                        total += info.st_size
-                        if total > MAX_FRAMEWORK_TOTAL_SIZE:
-                            raise PayloadError("framework total size exceeds cap")
-                        entries[relative] = {"kind": "file", "size": info.st_size}
-                    elif stat.S_ISLNK(info.st_mode):
-                        target = os.readlink(name, dir_fd=directory_fd)
-                        entries[relative] = {"kind": "symlink", "link": _safe_link(relative, target)}
-                    else:
-                        raise PayloadError("framework contains unsupported file type")
-            finally:
+            directory_fd, prefix, child_iter = stack[-1]
+            name = next(child_iter, None)
+            if name is None:
+                stack.pop()
                 os.close(directory_fd)
+                continue
+            count += 1
+            relative = f"{prefix}/{name}" if prefix else name
+            _safe_archive_path(relative)
+            info = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+            if stat.S_ISDIR(info.st_mode):
+                entries[relative] = {"kind": "directory"}
+                child_fd = os.open(name, directory_flags, dir_fd=directory_fd)
+                try:
+                    opened = os.fstat(child_fd)
+                    if (opened.st_dev, opened.st_ino) != (info.st_dev, info.st_ino):
+                        raise PayloadError("framework directory changed during inventory")
+                    child_names = _scan_sorted_children(child_fd)
+                except Exception:
+                    os.close(child_fd)
+                    raise
+                stack.append((child_fd, relative, iter(child_names)))
+            elif stat.S_ISREG(info.st_mode):
+                if info.st_size > MAX_MEMBER_SIZE:
+                    raise PayloadError("framework member exceeds size cap")
+                total += info.st_size
+                if total > MAX_FRAMEWORK_TOTAL_SIZE:
+                    raise PayloadError("framework total size exceeds cap")
+                entries[relative] = {"kind": "file", "size": info.st_size}
+            elif stat.S_ISLNK(info.st_mode):
+                target = os.readlink(name, dir_fd=directory_fd)
+                entries[relative] = {"kind": "symlink", "link": _safe_link(relative, target)}
+            else:
+                raise PayloadError("framework contains unsupported file type")
     except OSError as error:
-        for descriptor, _ in stack:
+        for descriptor, _, _ in stack:
             os.close(descriptor)
+        if not stack:
+            try:
+                os.close(root_fd)
+            except OSError:
+                pass
         raise PayloadError("selected framework inventory is unreadable") from error
     except PayloadError:
-        for descriptor, _ in stack:
+        for descriptor, _, _ in stack:
             os.close(descriptor)
+        if not stack:
+            try:
+                os.close(root_fd)
+            except OSError:
+                pass
         raise
     _validate_inventory(entries)
     return entries

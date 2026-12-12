@@ -505,10 +505,10 @@ final class ShaarFirstTabProbe {
     return Self.iconPixelCount(in: bitmap, matching: images)
   }
 
-  /// The 16-point pin and 22-point Favorite are 256 and 484 pixels. The band rejects
-  /// a handful of accent pixels and a large tinted region.
-  private static let minimumIconPixels = 640
-  private static let maximumIconPixels = 960
+  /// The 16-point pin (256 px) and 16–18-point crisp Favorite (256–324 px) total 512–580 pixels.
+  /// The band rejects a single icon (<=324 px) and a large tinted region (>700 px).
+  private static let minimumIconPixels = 440
+  private static let maximumIconPixels = 700
   private static let iconColorDistance = 0.05
 
   private static func iconPixelCount(

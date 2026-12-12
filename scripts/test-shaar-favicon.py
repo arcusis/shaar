@@ -91,7 +91,8 @@ def main() -> None:
     with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
-        with tempfile.TemporaryDirectory(prefix="shaar-favicon-") as temporary:
+        temporary = tempfile.mkdtemp(prefix="shaar-favicon-")
+        try:
             root = Path(temporary)
             data = root / "arcusis-engine-probe-favicon"
             data.mkdir(mode=0o700)
@@ -114,7 +115,7 @@ def main() -> None:
                     and restored["restoredFavoriteIcon"]
                     and restored["restoredPinFromCache"]
                     and restored["restoredFavoriteDormant"]
-                    and 640 <= restored["sidebarIconPixels"] <= 960
+                    and 440 <= restored["sidebarIconPixels"] <= 700
                     and restored["allWindowsHidden"]), restored
             evidence = Path("build/favicon-1045-evidence")
             evidence.mkdir(parents=True, exist_ok=True)
@@ -134,6 +135,8 @@ def main() -> None:
                 "sidebarIconPixels": restored["sidebarIconPixels"],
                 "allWindowsHidden": True,
             }, indent=2))
+        finally:
+            shutil.rmtree(temporary, ignore_errors=True)
         server.shutdown()
 
 

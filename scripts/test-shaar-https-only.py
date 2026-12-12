@@ -9,6 +9,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -81,10 +82,13 @@ def main() -> None:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         url = f"http://trackertest.org:{server.server_port}/plain"
-        with tempfile.TemporaryDirectory(prefix="shaar-https-only-") as temporary:
+        temporary = tempfile.mkdtemp(prefix="shaar-https-only-")
+        try:
             root = Path(temporary)
             upgraded = launch(app, root, url, upgrade=True)
             allowed = launch(app, root, url, upgrade=False)
+        finally:
+            shutil.rmtree(temporary, ignore_errors=True)
         server.shutdown()
     new_crashes = sorted(crash_names() - before)
     first_open = ["Preferences"]

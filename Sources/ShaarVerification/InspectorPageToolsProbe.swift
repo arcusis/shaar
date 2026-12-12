@@ -99,12 +99,12 @@ import SwiftUI
     normalNetwork.network = .normal
     model.set(normalNetwork)
     try await settled(model)
-    // Each bounded lease expires after 35 seconds. Two waits keep this fixture responsive.
+    // Verify that the native target session keeps the override across an idle interval.
     try await Task.sleep(for: .seconds(18))
     try await Task.sleep(for: .seconds(18))
     try expect(
       try await model.evaluate("navigator.language") as? String == "fr-FR",
-      "developer lease renews beyond its first timeout")
+      "developer language override persists after 36 seconds")
     try await dockedDeveloperTools(model)
     tools.tool = .simulations
     try await capture(inspector, feature: "simulations")
@@ -212,53 +212,103 @@ import SwiftUI
   private func dockedDeveloperTools(_ model: DeveloperPageModel) async throws {
     let identity = model.target.tabID.uuidString
     let runtime = engine.runtime
-    try expect(
-      engine.openChromiumDeveloperTools(for: model.target),
-      "built-in DevTools opens while simulations are active")
-    for _ in 0..<100 {
-      if devToolsDocked(beside: identity) { break }
-      try await Task.sleep(for: .milliseconds(100))
+    let receipt = root.appending(path: "\(phase)-docked-simulation.json")
+    var samples: [String: [String: Bool]] = [:]
+    var check = "built-in DevTools opens while simulations are active"
+
+    func record(failed: Bool) throws {
+      var evidence: [String: Any] = [
+        "samples": samples, "modelFailure": model.failure != nil, "applying": model.applying,
+      ]
+      if failed { evidence["failedCheck"] = check }
+      try JSONSerialization.data(withJSONObject: evidence, options: [.prettyPrinted, .sortedKeys])
+        .write(to: receipt, options: .atomic)
     }
-    try expect(
-      devToolsDocked(beside: identity),
-      "built-in DevTools stays docked beside the simulated page")
-    try await settled(model)
-    let retained =
-      "navigator.language==='fr-FR' && matchMedia('(prefers-reduced-motion: reduce)').matches"
-    for _ in 0..<100 {
-      if try await model.evaluate(retained) as? Bool == true { break }
-      try await Task.sleep(for: .milliseconds(100))
+
+    // ClosePage accepts a request before the engine has released its DevTools window.
+    func closed(_ stage: String) async -> Bool {
+      let open: Bool? = await withCheckedContinuation { continuation in
+        runtime.probeDevToolsUIOpen(forTabID: identity) { value in
+          continuation.resume(returning: value?.boolValue)
+        }
+      }
+      let detached = runtime.devToolsView(forTabID: identity) == nil
+      samples[stage] = [
+        "nativeDetached": detached, "engineStateAvailable": open != nil,
+        "engineClosed": open == false,
+      ]
+      return detached && open == false
     }
-    let state = try await model.evaluate(
-      "({language:navigator.language,motion:matchMedia('(prefers-reduced-motion: reduce)').matches,dark:matchMedia('(prefers-color-scheme: dark)').matches,zone:Intl.DateTimeFormat().resolvedOptions().timeZone})"
-    )
-    try JSONSerialization.data(
-      withJSONObject: state ?? [:], options: [.prettyPrinted, .sortedKeys]
-    )
-    .write(to: root.appending(path: "\(phase)-docked-simulation.json"), options: .atomic)
-    try expect(
-      try await model.evaluate(retained) as? Bool == true,
-      "simulation protocol remains usable with docked DevTools open")
-    try await Task.sleep(for: .seconds(1))
-    try expect(
-      try await model.evaluate(retained) as? Bool == true,
-      "active simulations survive built-in DevTools initialization")
-    try expect(
-      runtime.window(forID: engine.windowID)?.isVisible == false,
-      "coexisting developer tools keep the probe window offscreen")
-    try expect(runtime.closeDevTools(forTabID: identity), "built-in DevTools closes independently")
-    for _ in 0..<100 {
-      if runtime.devToolsView(forTabID: identity) == nil { break }
-      try await Task.sleep(for: .milliseconds(100))
+
+    func retained(_ stage: String) async throws -> Bool {
+      let state =
+        try await model.evaluate(
+          """
+          ({french:navigator.language==='fr-FR',
+            reducedMotion:matchMedia('(prefers-reduced-motion: reduce)').matches,
+            dark:matchMedia('(prefers-color-scheme: dark)').matches,
+            newYork:Intl.DateTimeFormat().resolvedOptions().timeZone==='America/New_York'})
+          """
+        ) as? [String: Bool]
+      let sample = [
+        "french": state?["french"] == true, "reducedMotion": state?["reducedMotion"] == true,
+        "dark": state?["dark"] == true, "newYork": state?["newYork"] == true,
+        "modelFailure": model.failure != nil, "applying": model.applying,
+      ]
+      samples[stage, default: [:]].merge(sample) { _, value in value }
+      return sample["french"] == true && sample["reducedMotion"] == true
     }
-    try await wait("closing DevTools reapplies active media overrides") {
-      try await model.evaluate(retained) as? Bool == true
+
+    func verifyAfterClose(_ stage: String) async throws {
+      try await settled(model)
+      let stillClosed = await closed(stage)
+      let preserved = try await retained(stage)
+      try expect(stillClosed && preserved && !model.applying && model.failure == nil, check)
     }
-    try await settled(model)
-    let retainedAfterClose = try await model.evaluate(retained) as? Bool == true
-    try expect(
-      runtime.devToolsView(forTabID: identity) == nil && retainedAfterClose,
-      "closing built-in DevTools preserves active simulations")
+
+    do {
+      try expect(engine.openChromiumDeveloperTools(for: model.target), check)
+      check = "built-in DevTools stays docked beside the simulated page"
+      for _ in 0..<100 {
+        if devToolsDocked(beside: identity) { break }
+        try await Task.sleep(for: .milliseconds(100))
+      }
+      try expect(devToolsDocked(beside: identity), check)
+      check = "simulation protocol remains usable with docked DevTools open"
+      try await settled(model)
+      for _ in 0..<100 {
+        if try await retained("opening") { break }
+        try await Task.sleep(for: .milliseconds(100))
+      }
+      try expect(try await retained("docked"), check)
+      check = "active simulations survive built-in DevTools initialization"
+      try await Task.sleep(for: .seconds(1))
+      try expect(try await retained("initialized"), check)
+      check = "coexisting developer tools keep the probe window offscreen"
+      try expect(runtime.window(forID: engine.windowID)?.isVisible == false, check)
+      check = "built-in DevTools closes independently"
+      try expect(runtime.closeDevTools(forTabID: identity), check)
+      check = "native dock detaches and Chromium reports DevTools closed"
+      var didClose = false
+      for _ in 0..<100 {
+        didClose = await closed("closing")
+        if didClose { break }
+        try await Task.sleep(for: .milliseconds(100))
+      }
+      try expect(didClose, check)
+      check = "closing DevTools reapplies active media overrides"
+      try await wait(check) { try await retained("restoring") }
+      check = "closing built-in DevTools preserves active simulations"
+      try await verifyAfterClose("settled")
+      check = "active simulations survive delayed DevTools cleanup"
+      try await Task.sleep(for: .seconds(1))
+      try await verifyAfterClose("delayed")
+    } catch {
+      try? record(failed: true)
+      if error is CancellationError { throw error }
+      throw InspectorFailure("Failed to verify that \(check)")
+    }
+    try record(failed: false)
   }
 
   private func cpuSimulations(

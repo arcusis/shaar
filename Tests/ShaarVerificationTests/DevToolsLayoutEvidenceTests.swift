@@ -19,6 +19,48 @@ import Testing
     #expect(!DevToolsProbe.rememberedDockFrameMatches(initial, nil))
   }
 
+  @Test func parkingWaitsForTheOriginalSplitterBeforeResizing() {
+    let unparked = (
+      card: NSRect(x: 0, y: 0, width: 984, height: 729),
+      page: NSRect(x: 0, y: 0, width: 429, height: 729)
+    )
+    let card = NSRect(x: 0, y: 0, width: 808, height: 591)
+    func parked(_ width: CGFloat) -> DevToolsProbe.DockFrame {
+      (card, NSRect(x: 0, y: 0, width: width, height: 591))
+    }
+    #expect(DevToolsProbe.dockSampleMatches(unparked, unparked: nil))
+    // AppKit clipped the height first. Only the 253-point page preserves the 555-point dock.
+    #expect(!DevToolsProbe.dockSampleMatches(parked(429), unparked: unparked))
+    for width: CGFloat in [252, 253, 254] {
+      #expect(DevToolsProbe.dockSampleMatches(parked(width), unparked: unparked))
+    }
+    #expect(!DevToolsProbe.dockSampleMatches(parked(255), unparked: unparked))
+    let resized = NSRect(x: 0, y: 0, width: 748, height: 551)
+    let page = NSRect(x: 0, y: 0, width: 193, height: 551)
+    #expect(
+      DevToolsProbe.resizedDockFrameMatches(
+        initial: parked(253).page, original: card, resized: resized, page: page))
+    #expect(
+      !DevToolsProbe.resizedDockFrameMatches(
+        initial: parked(429).page, original: card, resized: resized, page: page))
+  }
+
+  @Test func suspendedFrontendMayParkButCannotUseEitherFallbackAsItsSplitter() {
+    let unparked = (
+      card: NSRect(x: 0, y: 0, width: 984, height: 729),
+      page: NSRect(x: 0, y: 0, width: 590.4, height: 729)
+    )
+    #expect(DevToolsProbe.dockSampleMatches(unparked, unparked: nil))
+    let card = NSRect(x: 0, y: 0, width: 808, height: 591)
+    func matches(_ width: CGFloat) -> Bool {
+      let page = NSRect(x: 0, y: 0, width: width, height: 591)
+      return DevToolsProbe.dockSampleMatches((card, page), unparked: unparked)
+    }
+    #expect(!matches(590))
+    #expect(!matches(808 * 0.6))
+    #expect(matches(253))
+  }
+
   @Test func resizedDockWaitsForTheSplitterInsteadOfJustClippingThePage() {
     let original = NSRect(x: 0, y: 0, width: 984, height: 729)
     let initial = NSRect(x: 0, y: 0, width: 429, height: 729)

@@ -17,6 +17,7 @@
 #include "chrome/test/base/testing_profile.h"
 #include "components/prefs/pref_registry_simple.h"
 #include "components/prefs/testing_pref_service.h"
+#include "content/public/test/browser_task_environment.h"
 
 namespace shaar {
 namespace {
@@ -139,6 +140,7 @@ void RegisterPromptPref(TestingPrefServiceSimple* prefs, bool prompt_by_default)
 }
 
 TEST(ShaarDownloadsDirectoryTest, FreshProfileDownloadsWithoutSavePanel) {
+  content::BrowserTaskEnvironment task_environment;
   TestingProfile profile;
   EXPECT_FALSE(profile.GetPrefs()->GetBoolean(prefs::kPromptForDownload));
 }

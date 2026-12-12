@@ -1,0 +1,144 @@
+diff --git a/chrome/browser/ui/cocoa/renderer_context_menu/render_view_context_menu_mac_cocoa.mm b/chrome/browser/ui/cocoa/renderer_context_menu/render_view_context_menu_mac_cocoa.mm
+index 10829d1..9a9673b 100644
+--- a/chrome/browser/ui/cocoa/renderer_context_menu/render_view_context_menu_mac_cocoa.mm
++++ b/chrome/browser/ui/cocoa/renderer_context_menu/render_view_context_menu_mac_cocoa.mm
+@@ -14,8 +14,11 @@
+ #include "base/strings/sys_string_conversions.h"
+ #include "base/task/current_thread.h"
+ #include "chrome/browser/headless/headless_mode_util.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #import "components/remote_cocoa/app_shim/menu_controller_cocoa_delegate_impl.h"
++#include "content/public/browser/context_menu_params.h"
+ #include "content/public/browser/web_contents.h"
++#include "ui/base/base_window.h"
+ #include "ui/base/cocoa/menu_utils.h"
+ #include "ui/base/interaction/element_tracker_mac.h"
+ #include "ui/color/color_provider.h"
+@@ -24,7 +27,66 @@
+ #include "ui/views/interaction/element_tracker_views.h"
+ #include "ui/views/widget/widget.h"
+ 
++// Optional, synchronous extension on the embedding page view only. Never post
++// selected text or page addresses to a process-wide notification center.
++@protocol ShaarPageMenuExtension <NSObject>
++- (void)shaarExtendPageMenu:(NSMenu*)menu
++                  fromView:(NSView*)source
++               withContext:(NSDictionary<NSString*, id>*)context;
++@end
++
+ namespace {
++
++NSString* ShaarMenuURL(const GURL& url) {
++  if (!url.is_valid() || !url.SchemeIsHTTPOrHTTPS() || url.has_username() ||
++      url.has_password() || url.spec().size() > 8192) {
++    return @"";
++  }
++  return base::SysUTF8ToNSString(url.spec());
++}
++
++void ExtendShaarPageMenu(NSMenu* menu,
++                         NSView* parent,
++                         const content::ContextMenuParams& params) {
++  // Emit protocol metadata so the shell can detect native menu support at
++  // framework load, before scheduling a fallback for the first click.
++  (void)@protocol(ShaarPageMenuExtension);
++  if (params.is_editable || params.is_subframe) {
++    return;
++  }
++  for (NSView* view = parent; view; view = view.superview) {
++    if (![view respondsToSelector:
++                   @selector(shaarExtendPageMenu:fromView:withContext:)]) {
++      continue;
++    }
++    NSString* page = ShaarMenuURL(params.page_url);
++    if (!page.length) {
++      return;
++    }
++    NSString* selection = params.selection_text.size() <= 256 * 1024
++                              ? base::SysUTF16ToNSString(params.selection_text)
++                              : @"";
++    NSString* label = params.link_text.size() <= 512
++                          ? base::SysUTF16ToNSString(params.link_text)
++                          : @"";
++    NSString* image = params.has_image_contents &&
++                              !params.is_image_media_plugin_document
++                          ? ShaarMenuURL(params.src_url)
++                          : @"";
++    id<ShaarPageMenuExtension> host = (id<ShaarPageMenuExtension>)view;
++    [host shaarExtendPageMenu:menu
++                     fromView:parent
++                  withContext:@{
++                    @"page" : page,
++                    @"editable" : @(params.is_editable),
++                    @"selection" : selection,
++                    @"link" : ShaarMenuURL(params.link_url),
++                    @"label" : label,
++                    @"image" : image,
++                  }];
++    return;
++  }
++}
+ 
+ // Retrieves an NSMenuItem which has the specified command_id. This function
+ // traverses the given |model| in the depth-first order. When this function
+@@ -75,15 +137,34 @@
+ }
+ 
+ void RenderViewContextMenuMacCocoa::Show() {
++  if (headless::IsHeadlessMode()) {
++    return;
++  }
++
+   views::Widget* widget = views::Widget::GetTopLevelWidgetForNativeView(
+       source_web_contents_->GetNativeView());
+-
+-  if (!widget || headless::IsHeadlessMode()) {
+-    return;
+-  }
+-
+-  menu_controller_delegate_ = [[MenuControllerCocoaDelegateImpl alloc]
+-      initWithParams:MenuControllerParamsForWidget(widget)];
++  const bool detached = !widget;
++  if (detached) {
++    // When an embedder detaches a WebContents from ContentsWebView and
++    // reparents its NSView into a non-Widget NSWindow, resolve the owning
++    // BrowserWindow's Widget for menu styling/element tracking, or fall back
++    // to showing directly against parent_view_'s NSWindow.
++    if (BrowserWindowInterface* browser = GetBrowser()) {
++      if (ui::BaseWindow* window = browser->GetWindow()) {
++        widget =
++            views::Widget::GetWidgetForNativeWindow(window->GetNativeWindow());
++      }
++    }
++  }
++
++  if (!widget && (!parent_view_ || ![parent_view_ window])) {
++    return;
++  }
++
++  menu_controller_delegate_ = widget
++      ? [[MenuControllerCocoaDelegateImpl alloc]
++            initWithParams:MenuControllerParamsForWidget(widget)]
++      : nil;
+   menu_controller_ =
+       [[MenuControllerCocoa alloc] initWithModel:&menu_model_
+                                    isContextMenu:YES
+@@ -95,9 +176,15 @@
+   NSEvent* clickEvent = ui::EventForPositioningContextMenuRelativeToWindow(
+       position, [parent_view_ window]);
+ 
+-  ui::ShowContextMenu(menu_controller_.menu, clickEvent, parent_view_,
+-                      /*allow_nested_tasks=*/true,
+-                      views::ElementTrackerViews::GetContextForWidget(widget));
++  // Append after Chromium builds its menu so model indices stay unchanged.
++  if (detached) {
++    ExtendShaarPageMenu(menu_controller_.menu, parent_view_, params_);
++  }
++  ui::ShowContextMenu(
++      menu_controller_.menu, clickEvent, parent_view_,
++      /*allow_nested_tasks=*/true,
++      widget ? views::ElementTrackerViews::GetContextForWidget(widget)
++             : ui::ElementContext());
+ }
+ 
+ void RenderViewContextMenuMacCocoa::CancelToolkitMenu() {

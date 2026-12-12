@@ -1,0 +1,282 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""Run the Chromium isolated-world media script against deterministic players."""
+
+from pathlib import Path
+import json
+import subprocess
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[2]
+SOURCE = ROOT / "ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/media/shaar_media.cc"
+FIXTURE = """
+const assert = require('node:assert/strict');
+const navigator = {};
+class HTMLMediaElement {
+  static HAVE_CURRENT_DATA = 2;
+  currentSrc = 'fixture';
+  readyState = 4;
+  currentTime = 40;
+  paused = false;
+  ended = false;
+  muted = false;
+  volume = 1;
+  duration = 100;
+  played = {length: 0};
+  seekable = {length: 1};
+  pause() { this.paused = true; }
+  play() { this.paused = false; return Promise.resolve(); }
+}
+class HTMLAudioElement extends HTMLMediaElement {}
+class HTMLVideoElement extends HTMLMediaElement {
+  constructor(width) {
+    super();
+    this.videoWidth = this.videoHeight = width;
+  }
+  requestPictureInPicture() {
+    if (this.denied) return Promise.reject(new Error('denied'));
+    document.pictureInPictureElement = this;
+    return Promise.resolve();
+  }
+}
+const song = new HTMLAudioElement();
+const clip = new HTMLVideoElement(640);
+const preview = new HTMLVideoElement(1920);
+preview.muted = true;
+const document = {
+  elements: [preview, song],
+  querySelectorAll() { return this.elements; },
+  pictureInPictureEnabled: true,
+  pictureInPictureElement: null,
+  exitPictureInPicture() {
+    this.pictureInPictureElement = null;
+    return Promise.resolve();
+  }
+};
+const setTimeout = () => {};
+const run = new Function('document', 'HTMLMediaElement', 'HTMLAudioElement', 'HTMLVideoElement',
+  'navigator', 'setTimeout', 'command', 'value', 'ticket', 'probe', 'probePiP', 'debug', 'ownerID',
+  'videoOnly', 'audioStart', 'return (()=>{' + BODY);
+let ticket = 0, ownerID = 0, videoOnly = false, audioStart = 0;
+function command(id, value = 0) {
+  const result = run(document, HTMLMediaElement, HTMLAudioElement, HTMLVideoElement, navigator,
+                     setTimeout, id, value, ++ticket, false, false, false, ownerID, videoOnly,
+                     audioStart);
+  if (id < 0) ownerID = result?.elementID ?? 0;
+  return result;
+}
+async function outcome(id) {
+  const pending = command(id);
+  const key = '__shaarMedia' + ticket;
+  assert.equal(pending, 2);
+  assert.equal(globalThis[key], 2);
+  await Promise.resolve();
+  return globalThis[key];
+}
+"""
+
+
+class MediaScriptTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        source = SOURCE.read_text()
+        cls.body = source.split('const std::string body = R"JS(', 1)[1].split(')JS";', 1)[0]
+
+    def check(self, code):
+        script = "const BODY=" + json.dumps(self.body) + ";\n" + FIXTURE
+        script += "(async () => {\n" + code + "\n})().catch(e => {console.error(e); process.exitCode=1;});"
+        subprocess.run(["node", "-"], input=script, text=True, check=True, timeout=10)
+
+    def test_preloads_in_new_document_do_not_resurrect_a_paused_player(self):
+        self.check("""
+          document.elements = [song, clip];
+          song.paused = clip.paused = true;
+          assert.equal(command(-1), null);
+          song.paused = false;
+          assert.equal(command(-1).hasVideo, false);
+          song.paused = true;
+          assert.equal(command(-1).playbackState, 'paused');
+          document.elements = [clip];
+          assert.equal(command(-1), null);
+          clip.played.length = 1;
+          assert.equal(command(-1).playbackState, 'paused');
+        """)
+
+    def test_music_retains_seek_volume_and_pause_over_larger_muted_preview(self):
+        self.check("""
+          assert.equal(command(-1).hasVideo, false);
+          assert.equal(command(5, 10), 1);
+          assert.equal(song.currentTime, 50);
+          assert.equal(preview.currentTime, 40);
+          assert.equal(command(8, 0.4), 1);
+          assert.equal(song.volume, 0.4);
+          assert.equal(preview.volume, 1);
+          assert.equal(preview.muted, true);
+          assert.equal(command(1), 1);
+          assert.equal(song.paused, true);
+          assert.equal(preview.paused, false);
+          document.elements = [];
+          assert.equal(command(-1), null);
+          assert.equal(command(8, 1), 0);
+        """)
+
+    def test_audible_video_wins_and_existing_pip_is_never_replaced(self):
+        self.check("""
+          document.elements = [preview, clip];
+          assert.equal(command(-1).videoWidth, 640);
+          assert.equal(await outcome(12), 1);
+          assert.equal(document.pictureInPictureElement, clip);
+          assert.equal(command(12), 0);
+          document.elements = [song];
+          assert.equal(command(-1).pipVideoState, 'inPictureInPicture');
+          assert.equal(command(11, -10), 1);
+          assert.equal(clip.currentTime, 30);
+          assert.equal(song.currentTime, 40);
+          assert.equal(await outcome(13), 1);
+          assert.equal(document.pictureInPictureElement, null);
+        """)
+
+    def test_video_only_loop_without_muting_yields_to_music_but_keeps_pip(self):
+        self.check("""
+          preview.muted = false;
+          videoOnly = true;
+          const track = command(-1);
+          assert.equal(track.hasVideo, false);
+          assert.equal(command(8, 0), 1);
+          assert.equal(command(-1).elementID, track.elementID);
+          assert.equal(command(1), 1);
+          const paused = command(-1);
+          assert.equal(paused.elementID, track.elementID);
+          assert.equal(command(5, 10), 1);
+          assert.equal(song.currentTime, 50);
+          assert.equal(preview.currentTime, 40);
+          assert.equal(preview.volume, 1);
+          document.elements = [preview];
+          const loop = command(-1);
+          assert.ok(loop.score < paused.score);
+          assert.equal(loop.hasVideo, true);
+          assert.equal(loop.videoOnlyClip, true);
+          assert.equal(loop.silent, false);
+          assert.equal(await outcome(12), 1);
+          document.elements = [preview, song];
+          song.paused = false;
+          assert.equal(command(-1).pipVideoState, 'inPictureInPicture');
+        """)
+
+    def test_live_stream_and_canvas_remain_eligible_for_pip(self):
+        self.check("""
+          document.elements = [clip];
+          videoOnly = true;
+          clip.duration = Infinity;
+          assert.equal(command(-1).videoOnlyClip, false);
+          clip.duration = 30;
+          clip.srcObject = {};
+          assert.equal(command(-1).videoOnlyClip, false);
+          assert.equal(await outcome(12), 1);
+        """)
+
+    def test_detached_audio_retires_old_paused_element_until_it_resumes(self):
+        self.check("""
+          document.elements = [song];
+          song.played.length = 1;
+          audioStart = 1;
+          const original = command(-1);
+          song.pause();
+          assert.equal(command(-1).elementID, original.elementID);
+          audioStart = 2;
+          assert.equal(command(-1), null);
+          audioStart = 0;
+          assert.equal(command(-1), null);
+          assert.equal(command(8, 0.25), 0);
+          assert.equal(command(6, 42), 0);
+          assert.equal(song.volume, 1);
+          assert.equal(song.currentTime, 40);
+          await song.play();
+          assert.equal(command(-1).playbackState, 'playing');
+        """)
+
+    def test_music_remains_owner_through_silence_pause_and_resumption(self):
+        self.check("""
+          const track = command(-1);
+          assert.equal(command(8, 0), 1);
+          const silent = command(-1);
+          assert.equal(silent.elementID, track.elementID);
+          assert.equal(silent.pageVolume, 0);
+          assert.equal(silent.silent, true);
+          assert.equal(command(8, 0.45), 1);
+          assert.equal(song.volume, 0.45);
+          assert.equal(command(1), 1);
+          const paused = command(-1);
+          assert.equal(paused.playbackState, 'paused');
+          assert.equal(paused.elementID, track.elementID);
+          assert.equal(command(5, 10), 1);
+          assert.equal(song.currentTime, 50);
+          assert.equal(preview.currentTime, 40);
+          assert.equal(await outcome(0), 1);
+          assert.equal(song.paused, false);
+          assert.equal(preview.muted, true);
+          assert.equal(preview.volume, 1);
+          document.elements = [preview];
+          assert.equal(command(8, 0.9), 0);
+          assert.equal(preview.muted, true);
+          assert.ok(command(-1).score < paused.score);
+        """)
+
+    def test_pip_never_switches_to_a_preview_or_replacement(self):
+        self.check("""
+          document.elements = [preview, clip];
+          clip.disablePictureInPicture = true;
+          const original = command(-1);
+          assert.equal(command(12), 0);
+          clip.disablePictureInPicture = false;
+          clip.muted = true;
+          assert.equal(command(12), 0);
+          preview.muted = false;
+          document.elements = [preview];
+          assert.equal(command(12), 0);
+          const replacement = command(-1);
+          assert.notEqual(original.elementID, replacement.elementID);
+          ownerID = original.elementID;
+          assert.equal(command(12), 0);
+          assert.equal(command(8, 0.1), 0);
+          assert.equal(preview.volume, 1);
+          assert.equal(document.pictureInPictureElement, null);
+        """)
+
+    def test_blocked_or_rejected_pip_does_not_report_success(self):
+        self.check("""
+          document.elements = [new HTMLVideoElement(0)];
+          command(-1);
+          assert.equal(command(12), 0);
+          document.elements = [clip];
+          command(-1);
+          clip.disablePictureInPicture = true;
+          assert.equal(command(12), 0);
+          clip.disablePictureInPicture = false;
+          clip.denied = true;
+          assert.equal(await outcome(12), 0);
+          clip.play = () => Promise.reject(new Error('blocked'));
+          assert.equal(await outcome(0), 0);
+          assert.equal(document.pictureInPictureElement, null);
+        """)
+
+    def test_paused_and_live_controls_are_scoped_to_the_pip_video(self):
+        self.check("""
+          document.pictureInPictureElement = clip;
+          clip.paused = true;
+          clip.duration = Infinity;
+          assert.equal(command(-1).pipVideoIsLive, true);
+          assert.equal(command(11, 10), 0);
+          assert.equal(await outcome(9), 1);
+          assert.equal(clip.paused, false);
+          assert.equal(command(10), 1);
+          assert.equal(clip.paused, true);
+          assert.equal(song.paused, false);
+        """)
+
+
+if __name__ == "__main__":
+    unittest.main()

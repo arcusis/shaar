@@ -32,8 +32,8 @@ TEST(ShaarMediaTest, ElementControlsSeekTenSecondsAndRequestNativePiP) {
             std::u16string::npos);
   const std::u16string pip = shaar::media::ElementActionScriptForTesting(
       SHAAR_MEDIA_PIP_ENTER, 0);
-  EXPECT_NE(pip.find(u"requestPictureInPicture()"), std::u16string::npos);
-  EXPECT_NE(pip.find(u"element.disablePictureInPicture"),
+  EXPECT_NE(pip.find(u"best.requestPictureInPicture()"), std::u16string::npos);
+  EXPECT_NE(pip.find(u"best.disablePictureInPicture"),
             std::u16string::npos);
   EXPECT_TRUE(pip.ends_with(u"})()"));
 }
@@ -48,13 +48,13 @@ TEST(ShaarMediaTest, MapsOnlySupportedChromiumSessionActions) {
   EXPECT_FALSE(shaar::media::MapSessionAction(SHAAR_MEDIA_PIP_SKIP, &action));
 }
 
-TEST(ShaarMediaTest, ElementVolumeScriptTargetsOnlyPlayingPageMedia) {
+TEST(ShaarMediaTest, VolumeUsesTheSameSingleElementSelectionAsPlayback) {
   const std::u16string script = shaar::media::VolumeScriptForTesting(0.625);
-  EXPECT_NE(script.find(u"document.querySelectorAll('audio,video')"),
-            std::u16string::npos);
-  EXPECT_NE(script.find(u"!element.paused&&!element.ended"),
-            std::u16string::npos);
-  EXPECT_NE(script.find(u"element.volume=0.625"), std::u16string::npos);
+  EXPECT_EQ(script, shaar::media::ElementActionScriptForTesting(
+                        SHAAR_MEDIA_SET_ELEMENT_VOLUME, 0.625));
+  EXPECT_NE(script.find(u"command=8,value=0.625"), std::u16string::npos);
+  EXPECT_NE(script.find(u"best.volume=value"), std::u16string::npos);
+  EXPECT_EQ(script.find(u"element.volume=value"), std::u16string::npos);
 }
 
 TEST(ShaarMediaTest, RegistersItsModuleAndOperationHandler) {

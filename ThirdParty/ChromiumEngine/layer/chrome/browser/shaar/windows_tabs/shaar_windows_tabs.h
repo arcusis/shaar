@@ -160,6 +160,11 @@ class BrowserTabRegistryImpl final : public shaar::BrowserTabRegistry {
 };
 
 BrowserTabRegistryImpl& Registry();
+shaar_error_code ValidateSelectedTabScope(shaar_engine* engine,
+                                         shaar_scope scope,
+                                         shaar_window* window,
+                                         shaar_tab* tab,
+                                         content::WebContents* contents);
 void StopObservingLifecycle();
 
 // Validates a complete caller order against the IDs currently bound to this

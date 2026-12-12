@@ -25,7 +25,23 @@ diff --git a/chrome/browser/shaar/devtools/shaar_devtools.cc b/chrome/browser/sh
 diff --git a/chrome/browser/shaar/devtools/shaar_devtools_panel.cc b/chrome/browser/shaar/devtools/shaar_devtools_panel.cc
 --- a/chrome/browser/shaar/devtools/shaar_devtools_panel.cc
 +++ b/chrome/browser/shaar/devtools/shaar_devtools_panel.cc
-@@ -699,9 +699,6 @@
+@@ -661,12 +661,15 @@
+   } else if (method == "Network.requestWillBeSent") {
+     result->id = SHAAR_DEVTOOLS_PANEL_REQUEST_WILL_BE_SENT;
+     const auto* request = params.FindDict("request");
+     PutString(&data, "requestID", params.FindString("requestId"),
+               &result->truncated);
+     PutString(&data, "url", request ? request->FindString("url") : nullptr,
+               &result->truncated);
+     PutString(&data, "method", request ? request->FindString("method") : nullptr,
+               &result->truncated);
++    CopyHeaders(&data, "requestHeaders",
++                request ? request->FindDict("headers") : nullptr,
++                &result->truncated);
+   } else if (method == "Network.webSocketCreated") {
+     result->id = SHAAR_DEVTOOLS_PANEL_WEB_SOCKET_CREATED;
+     PutString(&data, "requestID", params.FindString("requestId"),
+@@ -699,9 +702,6 @@
      result->id = SHAAR_DEVTOOLS_PANEL_WEB_SOCKET_CLOSED;
      PutString(&data, "requestID", params.FindString("requestId"),
                &result->truncated);
@@ -35,7 +51,7 @@ diff --git a/chrome/browser/shaar/devtools/shaar_devtools_panel.cc b/chrome/brow
    } else if (method == "Network.requestWillBeSentExtraInfo") {
      result->id = SHAAR_DEVTOOLS_PANEL_REQUEST_WILL_BE_SENT;
      PutString(&data, "requestID", params.FindString("requestId"),
-@@ -2158,6 +2155,7 @@
+@@ -2158,6 +2158,7 @@
      }
    }
  

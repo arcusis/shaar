@@ -80,16 +80,9 @@ final class DevToolsProbe {
       "opening DevTools never orders the probe window onscreen")
     let page = inspected
     try expect(!page.isHidden && !tools.isHidden, "selected native page and inspector are unhidden")
-    let size = card.frame.size
-    card.setFrameSize(NSSize(width: size.width - 60, height: size.height - 40))
-    card.layoutSubtreeIfNeeded()
-    let resizedCorrectly = isDocked(identity, page: page, container: card)
-    card.setFrameSize(size)
-    card.layoutSubtreeIfNeeded()
-    try expect(resizedCorrectly, "engine layout keeps page and inspector bounded during resize")
-    // Empty bounds crop the page to 60% until the frontend reports the splitter.
-    // Remember the frame after that report, or the crop if it never arrives.
-    let initial = try await rememberSettledDockFrame(identity, page: page, container: card)
+    let initial = try await verifyDockResize(identity, page: page, card: card)
+    try expect(
+      NSApp.windows.allSatisfy { !$0.isVisible }, "dock resize leaves all probe windows hidden")
 
     store.perform(.open(fixture.appending(path: "developer-tools-other")))
     guard let other = store.session.selectedPage?.tab.id else { throw Failure("No second tab") }
@@ -182,6 +175,68 @@ final class DevToolsProbe {
       && container.subviews.last === page
   }
 
+  private func verifyDockResize(_ identity: String, page: NSView, card: NSView)
+    async throws -> NSRect
+  {
+    // SwiftUI owns the card's frame. Resize its window so the native host,
+    // page and dock receive the same resize notifications as during real use.
+    guard let window = card.window, !window.isVisible else {
+      throw Failure("No hidden dock window")
+    }
+    // Chromium suspends the DevTools frontend in a hidden host. Keep it drawing
+    // offscreen until both splitter updates arrive. The hold parks the window,
+    // so capture and restore its parked frame before releasing the hold.
+    engine.runtime.probeSetRendererMetricsVisible(true, forTabID: identity)
+    defer { engine.runtime.probeSetRendererMetricsVisible(false, forTabID: identity) }
+    guard window.alphaValue == 0, !window.isKeyWindow else {
+      throw Failure("DevTools resize requires a transparent, non-key probe window")
+    }
+    try await waitForSettled("DevTools applies the engine's dock bounds") {
+      self.isDocked(identity, page: page, container: card)
+        && !Self.isEmptyBoundsPlaceholder(page.frame, in: card.bounds)
+    }
+    let initial = page.frame
+    let frame = window.frame
+    let bounds = card.bounds
+    defer { if window.frame != frame { window.setFrame(frame, display: false) } }
+    do {
+      var smaller = frame
+      smaller.size.width -= 60
+      smaller.size.height -= 40
+      window.setFrame(smaller, display: false)
+      window.contentView?.layoutSubtreeIfNeeded()
+      try await waitForSettled("engine layout keeps page and inspector bounded during resize") {
+        self.isDocked(identity, page: page, container: card)
+          && Self.resizedDockFrameMatches(
+            initial: initial, original: bounds, resized: card.bounds, page: page.frame)
+      }
+      window.setFrame(frame, display: false)
+      window.contentView?.layoutSubtreeIfNeeded()
+      try await waitForSettled("resizing back restores the original dock layout") {
+        self.isDocked(identity, page: page, container: card)
+          && Self.rememberedDockFrameMatches(bounds, card.bounds)
+          && Self.rememberedDockFrameMatches(initial, page.frame)
+      }
+      return initial
+    } catch {
+      let dock = Self.dockDescription(engine.runtime, identity, page, card)
+      throw Failure("\(error.localizedDescription): original=\(bounds) initial=\(initial) \(dock)")
+    }
+  }
+
+  /// AppKit can clamp the old page height to fit before Chromium updates the
+  /// splitter. A right-hand dock keeps its width when the window gets smaller.
+  static func resizedDockFrameMatches(
+    initial: NSRect, original: NSRect, resized: NSRect, page: NSRect
+  ) -> Bool {
+    guard resized.width < original.width - 10, resized.height < original.height - 10 else {
+      return false
+    }
+    var expected = resized
+    expected.size.width -= original.width - initial.width
+    return rememberedDockFrameMatches(expected, page)
+  }
+
   /// A background tab is not showing when its view is hidden or detached.
   private static func notShown(_ view: NSView) -> Bool {
     view.window == nil || view.isHiddenOrHasHiddenAncestor
@@ -211,28 +266,6 @@ final class DevToolsProbe {
       && abs(page.minY - container.minY) <= 1
       && abs(page.height - container.height) <= 1
       && abs(page.width - container.width * 0.6) <= 1
-  }
-
-  private func rememberSettledDockFrame(
-    _ identity: String, page: NSView, container: NSView
-  ) async throws -> NSRect {
-    let budget = Int(150 * ProbeTimeout.scale)
-    var latest: NSRect?
-    for _ in 0..<budget {
-      if isDocked(identity, page: page, container: container) {
-        latest = page.frame
-        if !Self.isEmptyBoundsPlaceholder(page.frame, in: container.bounds) {
-          checks.append("DevTools applies the engine's dock bounds")
-          return page.frame
-        }
-      }
-      try await Task.sleep(for: .milliseconds(100))
-    }
-    if let latest {
-      checks.append("DevTools keeps the initial dock crop")
-      return latest
-    }
-    throw Failure("Timed out: DevTools applies the engine's dock bounds")
   }
 
   private func wait(_ message: String, _ condition: () -> Bool) async throws {

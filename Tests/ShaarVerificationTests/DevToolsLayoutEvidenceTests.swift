@@ -19,6 +19,38 @@ import Testing
     #expect(!DevToolsProbe.rememberedDockFrameMatches(initial, nil))
   }
 
+  @Test func resizedDockWaitsForTheSplitterInsteadOfJustClippingThePage() {
+    let original = NSRect(x: 0, y: 0, width: 984, height: 729)
+    let initial = NSRect(x: 0, y: 0, width: 429, height: 729)
+    let resized = NSRect(x: 0, y: 0, width: 924, height: 689)
+    func matches(_ page: NSRect) -> Bool {
+      DevToolsProbe.resizedDockFrameMatches(
+        initial: initial, original: original, resized: resized, page: page)
+    }
+
+    // The native host can clamp the height before Chromium updates the splitter.
+    #expect(!matches(NSRect(x: 0, y: 0, width: 429, height: 689)))
+    #expect(matches(NSRect(x: 0, y: 0, width: 369, height: 689)))
+    #expect(matches(NSRect(x: 0, y: 0, width: 368, height: 689)))
+    #expect(matches(NSRect(x: 0, y: 0, width: 370, height: 689)))
+    #expect(!matches(NSRect(x: 0, y: 0, width: 371, height: 689)))
+    #expect(!matches(NSRect(x: 2, y: 0, width: 369, height: 689)))
+    #expect(!matches(NSRect(x: 0, y: 2, width: 369, height: 689)))
+    #expect(!matches(NSRect(x: 0, y: 0, width: 369, height: 687)))
+  }
+
+  @Test func resizedDockRequiresMoreThanTenPointsOfShrinkOnBothAxes() {
+    let original = NSRect(x: 0, y: 0, width: 984, height: 729)
+    let initial = NSRect(x: 0, y: 0, width: 429, height: 729)
+    for (dx, dy): (CGFloat, CGFloat) in [(0, 0), (10, 40), (60, 10), (-60, -40)] {
+      let resized = NSRect(x: 0, y: 0, width: original.width - dx, height: original.height - dy)
+      let page = NSRect(x: 0, y: 0, width: initial.width - dx, height: initial.height - dy)
+      #expect(
+        !DevToolsProbe.resizedDockFrameMatches(
+          initial: initial, original: original, resized: resized, page: page))
+    }
+  }
+
   @Test func emptyBoundsPlaceholderIsTheSixtyPercentCrop() {
     let container = NSRect(x: 0, y: 0, width: 984, height: 729)
     #expect(

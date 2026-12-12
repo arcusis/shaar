@@ -520,11 +520,13 @@ import Testing
     }
   }
 
+  _ = NSApplication.shared
   let store = BrowserStore()
-  store.toastDuration = .milliseconds(40)
+  store.toastDuration = .zero
   store.perform(
     .open(URL(string: "https://example.com/article?utm_source=x&fbclid=y&ttclid=z&id=42")!))
   let pasteboard = NSPasteboard.withUniqueName()
+  defer { pasteboard.releaseGlobally() }
   let target = CopyURLTarget(store: store, pasteboard: pasteboard)
   let menu = NativeBrowserHost.makeMenu(target: target)
   let page = ChromiumPageContainerView()
@@ -539,13 +541,24 @@ import Testing
   #expect(pasteboard.string(forType: .string) == "https://example.com/article?id=42")
   #expect(store.toast == ShellL10n.string("Copied URL"))
 
-  // Rapid second press resets generation and keeps toast alive past first timeout.
-  store.toastDuration = .milliseconds(80)
-  store.showToast(ShellL10n.string("Copied URL"))
-  try await Task.sleep(for: .milliseconds(45))
+  // Both presses run on the main actor before the first dismissal can run.
+  // Await that exact task instead of racing a short timer on a busy runner.
+  let firstDismissal = try #require(store.toastTask)
+  store.toastDuration = .seconds(60)
+  #expect(ShortcutPageRouting.route(event, menu: menu, responder: page))
+  let replacement = try #require(store.toastTask)
+  await firstDismissal.value
+  #expect(firstDismissal.isCancelled)
+  #expect(!replacement.isCancelled)
   #expect(store.toast == ShellL10n.string("Copied URL"))
-  for _ in 0..<25 where store.toast != nil {
-    try await Task.sleep(for: .milliseconds(20))
-  }
+
+  store.toastDuration = .zero
+  #expect(ShortcutPageRouting.route(event, menu: menu, responder: page))
+  let finalDismissal = try #require(store.toastTask)
+  await finalDismissal.value
+  #expect(replacement.isCancelled)
+  #expect(target.copyURLCalls == 3)
+  #expect(target.inspectorCopyCalls == 0)
   #expect(store.toast == nil)
+  #expect(store.toastTask == nil)
 }

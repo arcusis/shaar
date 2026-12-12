@@ -71,7 +71,7 @@ final class BrowserStore {
   private(set) var sidebarNotice: String?
   private(set) var toast: String?
   @ObservationIgnored private var toastGeneration = 0
-  @ObservationIgnored private var toastTask: Task<Void, Never>?
+  @ObservationIgnored private(set) var toastTask: Task<Void, Never>?
   /// Auto-dismiss delay for transient window toasts; tests may shorten this.
   @ObservationIgnored var toastDuration: Duration = .milliseconds(1800)
 

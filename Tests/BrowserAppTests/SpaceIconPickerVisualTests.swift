@@ -24,9 +24,11 @@ final class SpaceIconPickerVisualTests: XCTestCase {
       let mounted = try MountedChromeSidebar(
         view: picker, size: SymbolPicker.popoverSize, appearance: appearance)
       defer { mounted.close() }
+      // At 1x the search field and General header sit above five rows of symbols.
+      // Read Work below the grid, keeping the full capture for layout checks.
       _ = try await mounted.capture(
         to: root.appendingPathComponent("space-icon-picker-\(name).png"),
-        requiredText: ["Search icons", "General", "Work"])
+        requiredText: ["Search icons", "General", "Work"], textBands: [0..<80, 286..<326])
     }
   }
 }

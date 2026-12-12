@@ -743,6 +743,13 @@ document.addEventListener('wheel',function(){document.getElementById('marker').s
         if path == '/inspector':
             self.html(b"""<!doctype html><html data-inspector-fixture="v2"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Inspector fixture</title>
+<script>
+window.addEventListener('keydown', event => {
+  if (event.isTrusted && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) {
+    window.__shaarProbeArrow = event.key;
+  }
+}, true);
+</script>
 <style>body{font:16px Arial,sans-serif;margin:0;padding:32px;background:white;color:#111827}
 main{padding:20px;background:#f3f4f6;border:1px solid #e5e7eb}
 button{font:600 16px/24px Arial,sans-serif;letter-spacing:.25px;margin:12px 16px;padding:10px 20px;

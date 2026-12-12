@@ -71,6 +71,40 @@ final class InspectorProbe {
     }
     try await proveLayoutOverlays(model)
     try await proveAccessibleName(model)
+    try await provePickerNavigation(model)
+    try expect(
+      NSApp.keyWindow === keyWindow
+        && engine.runtime.window(forID: engine.windowID)?.isVisible == false,
+      "Inspector never orders a window or changes desktop focus")
+    try await componentDetails()
+    checks += try await InspectorAICopyProbe(
+      engine: engine, store: store, root: root, fixture: fixture, phase: phase
+    ).run()
+    if phase == "initial"
+      && ProcessInfo.processInfo.environment["SHAAR_INSPECTOR_PUBLIC_CAPTURE"] == "1"
+    {
+      try await publicCaptures()
+    }
+    try expect(
+      NSApp.keyWindow === keyWindow
+        && engine.runtime.window(forID: engine.windowID)?.isVisible == false,
+      "all Inspector feature captures preserve desktop focus and remain offscreen")
+    store.perform(.space(returning))
+    try expect(store.removeSpace(space), "Inspector fixture tabs close")
+    try await wait("closing tab releases its Inspector") {
+      self.engine.inspectors[target.tabID] == nil
+    }
+  }
+
+  private func provePickerNavigation(_ model: InspectorModel) async throws {
+    // Keep the same offscreen renderer active from the first animation-frame hover
+    // through the last key. Ordering the window out between events can lose focus.
+    let tabID = model.target.tabID.uuidString
+    engine.runtime.probeSetRendererMetricsVisible(true, forTabID: tabID)
+    defer { engine.runtime.probeSetRendererMetricsVisible(false, forTabID: tabID) }
+    guard let window = engine.runtime.view(forTabID: tabID)?.window,
+      window.alphaValue == 0, !window.isKeyWindow
+    else { throw InspectorFailure("Inspector input requires a transparent, non-key window.") }
     try expect(
       await pointer(model, selector: "#save", click: false),
       "trusted pointer hovers the authored element")
@@ -87,14 +121,19 @@ final class InspectorProbe {
       "hover badge names the element and its border box")
     try await proveNamedOverlay(model)
     try expect(
-      await pointer(model, selector: "#save", click: true),
+      await pointer(model, selector: "#label", click: true),
       "trusted click locks the hovered element")
-    try await wait("click locks selection") { model.mode == .locked }
+    try await wait("click locks the selected button label") {
+      model.mode == .locked && model.selection?.identifier == "label"
+        && model.selection?.locked == true
+    }
     try expect(
       try await model.evaluate("window.clicked||0") as? Int == 0,
       "locking does not activate the page button")
     try await key(model, "ArrowUp")
-    try await wait("arrow up selects parent") { model.selection?.tag == "button" }
+    try await wait("arrow up selects the parent button") {
+      model.selection?.tag == "button" && model.selection?.identifier == "save"
+    }
     let button = try require(model.selection, "button details are available")
     try expect(
       button.box.padding == ["10px", "20px", "10px", "20px"]
@@ -160,28 +199,6 @@ final class InspectorProbe {
     try expect(
       try await model.evaluate("document.querySelector('[data-shaar-inspector]')===null") as? Bool
         == true, "exit leaves no overlay behind")
-    try expect(
-      NSApp.keyWindow === keyWindow
-        && engine.runtime.window(forID: engine.windowID)?.isVisible == false,
-      "Inspector never orders a window or changes desktop focus")
-    try await componentDetails()
-    checks += try await InspectorAICopyProbe(
-      engine: engine, store: store, root: root, fixture: fixture, phase: phase
-    ).run()
-    if phase == "initial"
-      && ProcessInfo.processInfo.environment["SHAAR_INSPECTOR_PUBLIC_CAPTURE"] == "1"
-    {
-      try await publicCaptures()
-    }
-    try expect(
-      NSApp.keyWindow === keyWindow
-        && engine.runtime.window(forID: engine.windowID)?.isVisible == false,
-      "all Inspector feature captures preserve desktop focus and remain offscreen")
-    store.perform(.space(returning))
-    try expect(store.removeSpace(space), "Inspector fixture tabs close")
-    try await wait("closing tab releases its Inspector") {
-      self.engine.inspectors[target.tabID] == nil
-    }
   }
 
   private func publicCaptures() async throws {
@@ -465,6 +482,9 @@ final class InspectorProbe {
     try expect(
       await pointer(model, selector: "#save", click: false),
       "pointer leaves the named fixture before the dark sample")
+    try await wait("hover returns to the button before sampling the dark background") {
+      try await model.evaluate("globalThis.__shaarInspectorV2.element()?.id") as? String == "label"
+    }
     try expect(
       await pointer(model, selector: "#overlay-name", click: false),
       "trusted pointer hovers the named fixture on a dark page")
@@ -755,8 +775,10 @@ final class InspectorProbe {
     }
     await model.pick()?.value
     try expect(
-      await pointer(model, selector: "#save", click: true), "selection returns to button child")
-    try await wait("button child selected again") { model.selection?.tag == "span" }
+      await pointer(model, selector: "#label", click: true), "selection returns to button child")
+    try await wait("button child selected again") {
+      model.selection?.identifier == "label" && model.selection?.locked == true
+    }
     try await key(model, "ArrowUp")
     try await wait("button restored after CSS probe") { model.selection?.css == "#save" }
     model.tab = .design
@@ -855,12 +877,19 @@ final class InspectorProbe {
     }
   }
   private func key(_ model: InspectorModel, _ key: String) async throws {
+    let arrow = key.hasPrefix("Arrow")
+    if arrow { _ = try await model.evaluate("window.__shaarProbeArrow = null") }
     let accepted: Bool = await withCheckedContinuation { continuation in
       engine.runtime.inspectorProbeKey(inTabID: model.target.tabID.uuidString, key: key) {
         continuation.resume(returning: $0)
       }
     }
-    try expect(accepted, "trusted \(key) reaches the inspected page")
+    try expect(accepted, "native \(key) event is posted to the inspected view")
+    if arrow {
+      try await wait("trusted \(key) reaches the inspected page") {
+        try await model.evaluate("window.__shaarProbeArrow") as? String == key
+      }
+    }
   }
   private func capture(_ model: InspectorModel, stem: String) async throws {
     for (name, scheme) in [("light", ColorScheme.light), ("dark", .dark)] {

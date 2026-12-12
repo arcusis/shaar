@@ -297,7 +297,7 @@ jobs:
         if: always()
         with:
           stage: visual-${{ matrix.shard }}
-          extra-path: ${{ matrix.shard == '1' && 'build/Verification/sidebar-chrome-ci' || '' }}
+          extra-path: build/Verification/sidebar-chrome-ci
 
   localization-captures:
     name: English and Hebrew offscreen localization captures

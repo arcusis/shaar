@@ -1378,6 +1378,49 @@ class SupplyChainTests(unittest.TestCase):
                 EVIDENCE.collect(log, Path(output) / "evidence")
 
 
+class SwiftCoverageTests(unittest.TestCase):
+    def test_split_products_cover_every_package_test_target(self):
+        targets = re.findall(r'\.testTarget\(\s*name:\s*"([^"]+)"', (ROOT / "Package.swift").read_text())
+        self.assertCountEqual(STAGES.SPLIT_TEST_TARGETS, targets)
+
+    def test_coverage_merges_both_profiles_and_exports_each_product_once(self):
+        for targets in (("ArcusisBrowserPackageTests",), STAGES.SPLIT_TEST_TARGETS):
+            with self.subTest(targets=targets), tempfile.TemporaryDirectory() as temporary:
+                products = Path(temporary)
+                coverage = products / "codecov"
+                coverage.mkdir()
+                executables = []
+                for name in targets:
+                    executable = products / f"{name}.xctest/Contents/MacOS" / name
+                    executable.parent.mkdir(parents=True)
+                    executable.touch()
+                    executables.append(str(executable))
+                first = products / "other-tests.profdata"
+                merged = coverage / "combined.profdata"
+                with patch.object(STAGES.subprocess, "run") as run:
+                    STAGES.merge_test_coverage(coverage / "ArcusisBrowser.json", first)
+                merge, export = run.call_args_list
+                self.assertEqual(merge.args[0], ["xcrun", "llvm-profdata", "merge", "-sparse", str(first),
+                                                str(coverage / "default.profdata"), "-o", str(merged)])
+                expected = ["xcrun", "llvm-cov", "export", "-instr-profile", str(merged), executables[0]]
+                for executable in executables[1:]:
+                    expected.extend(["-object", executable])
+                self.assertEqual(export.args[0], expected)
+                self.assertTrue(merge.kwargs["check"] and export.kwargs["check"])
+
+    def test_missing_bundles_and_partial_split_products_fail_before_export(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            products = Path(temporary)
+            with self.assertRaisesRegex(RuntimeError, "ArcusisBrowserPackageTests"):
+                STAGES.coverage_executables(products)
+            for name in ("ArcusisBrowserPackageTests", "BrowserAppTests"):
+                executable = products / f"{name}.xctest/Contents/MacOS" / name
+                executable.parent.mkdir(parents=True)
+                executable.touch()
+            with self.assertRaisesRegex(RuntimeError, "Missing test executable"):
+                STAGES.coverage_executables(products)
+
+
 class SwiftReportTests(unittest.TestCase):
     def transcript(self, state="passed"):
         return ("Test Suite 'All tests' started at now.\n"
@@ -1460,6 +1503,38 @@ class SwiftReportTests(unittest.TestCase):
             native.write_text('<testsuite tests="0"/>')
             with self.assertRaisesRegex(ValueError, "no XCTest or Swift Testing cases"):
                 SWIFT_REPORTS.write_reports(log, directory)
+
+    def test_swift_only_filter_without_xctest_still_requires_matching_native_report(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            log = directory / "isolated-focus.log"
+            log.write_text("◇ Test run started.\n✔ Test run with 1 test in 1 suite passed after 0.841 seconds.\n")
+            with self.assertRaisesRegex(ValueError, "native JUnit"):
+                SWIFT_REPORTS.write_reports(log, directory)
+            native = directory / "swift-swift-testing.xml"
+            native.write_text('<testsuites><testsuite tests="0"/><testsuite tests="1">'
+                              '<testcase name="focus()"/></testsuite></testsuites>')
+            SWIFT_REPORTS.write_reports(log, directory)
+            self.assertEqual(ET.parse(directory / "xctest.xml").getroot().get("tests"), "0")
+            STAGES.require_isolated_focus_result(directory, "Example.focus")
+            native.write_text('<testsuite><testcase name="focus()"/><testcase name="other()"/></testsuite>')
+            with self.assertRaisesRegex(ValueError, "native XML contains 2 cases"):
+                SWIFT_REPORTS.write_reports(log, directory)
+
+    def test_native_case_cannot_mask_truncated_xctest_or_swift_log(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            log = directory / "tests.log"
+            (directory / "swift-swift-testing.xml").write_text('<testsuite><testcase name="one"/></testsuite>')
+            summary = "✔ Test run with 1 test in 1 suite passed after 0.123 seconds.\n"
+            for text in ("", "Test run with 1 test", "Test run with 0 tests passed\n",
+                         "Test Suite 'Selected tests' started at now.\n" + summary,
+                         "Test Case '-[Fixture.Cases sample]' started.\n" + summary,
+                         " Executed 1 test, with 0 failures\n" + summary,
+                         self.transcript().replace("Executed 1 test", "Executed 2 tests") + summary):
+                with self.subTest(text=text), self.assertRaises(ValueError):
+                    log.write_text(text)
+                    SWIFT_REPORTS.write_reports(log, directory)
 
     def test_non_finite_xctest_duration_fails(self):
         text = self.transcript().replace("0.125 seconds", "9" * 400 + " seconds")

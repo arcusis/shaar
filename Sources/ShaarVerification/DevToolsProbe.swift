@@ -80,16 +80,10 @@ final class DevToolsProbe {
       "opening DevTools never orders the probe window onscreen")
     let page = inspected
     try expect(!page.isHidden && !tools.isHidden, "selected native page and inspector are unhidden")
-    let size = card.frame.size
-    card.setFrameSize(NSSize(width: size.width - 60, height: size.height - 40))
-    card.layoutSubtreeIfNeeded()
-    let resizedCorrectly = isDocked(identity, page: page, container: card)
-    card.setFrameSize(size)
-    card.layoutSubtreeIfNeeded()
-    try expect(resizedCorrectly, "engine layout keeps page and inspector bounded during resize")
-    // Empty bounds crop the page to 60% until the frontend reports the splitter.
-    // Remember the frame after that report, or the crop if it never arrives.
+    // Capture the splitter before resizing. Chromium sends the smaller viewport's
+    // bounds asynchronously, sometimes after AppKit has restored the original size.
     let initial = try await rememberSettledDockFrame(identity, page: page, container: card)
+    try await verifyDockResize(identity, page: page, card: card, initial: initial)
 
     store.perform(.open(fixture.appending(path: "developer-tools-other")))
     guard let other = store.session.selectedPage?.tab.id else { throw Failure("No second tab") }
@@ -180,6 +174,41 @@ final class DevToolsProbe {
     return tolerance.contains(tools.frame) && tolerance.contains(page.frame)
       && toolsCoverContainer && page.frame.width + 1 < bounds.width
       && container.subviews.last === page
+  }
+
+  private func verifyDockResize(_ identity: String, page: NSView, card: NSView, initial: NSRect)
+    async throws
+  {
+    // SwiftUI owns the card's frame. Resize its window so the native host,
+    // page and dock receive the same resize notifications as during real use.
+    guard let window = card.window, !window.isVisible else {
+      throw Failure("No hidden dock window")
+    }
+    let frame = window.frame
+    let bounds = card.bounds
+    defer { if window.frame != frame { window.setFrame(frame, display: false) } }
+    do {
+      var smaller = frame
+      smaller.size.width -= 60
+      smaller.size.height -= 40
+      window.setFrame(smaller, display: false)
+      window.contentView?.layoutSubtreeIfNeeded()
+      try await waitForSettled("engine layout keeps page and inspector bounded during resize") {
+        card.bounds.width < bounds.width - 10 && card.bounds.height < bounds.height - 10
+          && self.isDocked(identity, page: page, container: card)
+          && abs(page.frame.height - card.bounds.height) <= 1
+      }
+      window.setFrame(frame, display: false)
+      window.contentView?.layoutSubtreeIfNeeded()
+      try await waitForSettled("resizing back restores the original dock layout") {
+        self.isDocked(identity, page: page, container: card)
+          && Self.rememberedDockFrameMatches(bounds, card.bounds)
+          && Self.rememberedDockFrameMatches(initial, page.frame)
+      }
+    } catch {
+      let dock = Self.dockDescription(engine.runtime, identity, page, card)
+      throw Failure("\(error.localizedDescription): original=\(bounds) initial=\(initial) \(dock)")
+    }
   }
 
   /// A background tab is not showing when its view is hidden or detached.

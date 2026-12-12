@@ -422,6 +422,11 @@ final class InspectorProbe {
   }
 
   private func proveNamedOverlay(_ model: InspectorModel) async throws {
+    // The picker paints on requestAnimationFrame. Keep the disposable renderer drawing
+    // offscreen until each hover has been observed, including the move between samples.
+    let tabID = model.target.tabID.uuidString
+    engine.runtime.probeSetRendererMetricsVisible(true, forTabID: tabID)
+    defer { engine.runtime.probeSetRendererMetricsVisible(false, forTabID: tabID) }
     let install = """
       (()=>{
         document.getElementById('overlay-proof')?.remove();
@@ -465,6 +470,9 @@ final class InspectorProbe {
     try expect(
       await pointer(model, selector: "#save", click: false),
       "pointer leaves the named fixture before the dark sample")
+    try await wait("hover returns to the button before sampling the dark background") {
+      try await model.evaluate("globalThis.__shaarInspectorV2.element()?.id") as? String == "label"
+    }
     try expect(
       await pointer(model, selector: "#overlay-name", click: false),
       "trusted pointer hovers the named fixture on a dark page")

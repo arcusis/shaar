@@ -10,22 +10,37 @@ import Vision
 /// Vision OCR for component captures. CI windows render at 1x, where macOS 27 misreads
 /// small text, so captures are upscaled before recognition. Bounding boxes stay normalized.
 enum VisualTextRecognition {
-  static func observations(in url: URL) throws -> [VNRecognizedTextObservation] {
+  static func observations(in url: URL, rows: Range<Int>? = nil) throws
+    -> [VNRecognizedTextObservation]
+  {
     let request = VNRecognizeTextRequest()
     request.recognitionLevel = .accurate
     request.recognitionLanguages = ["en-US"]
-    try VNImageRequestHandler(cgImage: try upscaledImage(at: url)).perform([request])
+    try VNImageRequestHandler(cgImage: try upscaledImage(at: url, rows: rows)).perform([request])
     return request.results ?? []
   }
 
-  static func lines(in url: URL) throws -> [String] {
-    try observations(in: url).compactMap { $0.topCandidates(1).first?.string }
+  static func lines(in url: URL, rows: Range<Int>? = nil) throws -> [String] {
+    try observations(in: url, rows: rows).compactMap { $0.topCandidates(1).first?.string }
   }
 
-  private static func upscaledImage(at url: URL) throws -> CGImage {
-    let scale = 2
+  private static func upscaledImage(at url: URL, rows: Range<Int>?) throws -> CGImage {
     guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-      let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+      let capture = CGImageSourceCreateImageAtIndex(source, 0, nil)
+    else { throw VisualTextRecognitionError.unreadableImage }
+    let image: CGImage
+    if let rows {
+      // CGImage crops use source pixels measured from the top of the saved PNG.
+      guard !rows.isEmpty, rows.lowerBound >= 0, rows.upperBound <= capture.height,
+        let band = capture.cropping(
+          to: CGRect(x: 0, y: rows.lowerBound, width: capture.width, height: rows.count))
+      else { throw VisualTextRecognitionError.invalidTextBand }
+      image = band
+    } else {
+      image = capture
+    }
+    let scale = rows == nil ? 2 : 4
+    guard
       let context = CGContext(
         data: nil, width: image.width * scale, height: image.height * scale,
         bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
@@ -42,5 +57,5 @@ enum VisualTextRecognition {
 }
 
 enum VisualTextRecognitionError: Error {
-  case unreadableImage
+  case unreadableImage, invalidTextBand
 }

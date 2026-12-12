@@ -446,6 +446,13 @@ final class EngineProbe {
         measurementTabCount: measurementTabCount, measurementEager: measurementEager,
         measurementSleeping: measurementSleeping,
         measurementInspector: measurementInspector)
+      let dataRoot = root.appending(path: "Chromium")
+      if privateWindowMode && phase == "initial" {
+        // Require a fresh profile tree. Restart must observe what the initial run left behind.
+        try FileManager.default.createDirectory(at: dataRoot, withIntermediateDirectories: false)
+        _ = try ShaarSavePromptProbe.seedNormalProfileSavePreferences(
+          profileIDs: probe.store.session.profiles.map(\.id), dataRoot: dataRoot)
+      }
       probe.runtime.onReady = { [weak probe] in
         guard let probe else { return }
         Task {
@@ -461,8 +468,7 @@ final class EngineProbe {
       DispatchQueue.main.asyncAfter(deadline: .now() + probe.timeoutSeconds) { [weak probe] in
         probe?.finish(error: ProbeFailure("Engine probe timed out."))
       }
-      let code = probe.runtime.run(
-        withDataDirectory: root.appending(path: "Chromium"), testing: true)
+      let code = probe.runtime.run(withDataDirectory: dataRoot, testing: true)
       probe.auditNativeHostShutdown()
       return probe.passed ? code : 1
     } catch {

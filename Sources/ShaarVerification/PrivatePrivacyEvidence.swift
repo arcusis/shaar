@@ -2,6 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import CoreFoundation
+import Foundation
+
 /// Interprets observations collected by the engine probe; missing evidence never passes.
 enum PrivatePrivacyEvidence {
   static func permissionPresentation(_ observations: [String: Any]) -> [String: Bool] {
@@ -36,24 +39,21 @@ enum PrivatePrivacyEvidence {
   }
 
   static func preferences(_ observations: [AnyHashable: Any]) -> [String: Bool] {
-    let privateOffKeys = [
+    // EngineProbe explicitly enables these in the disposable normal profiles before launch.
+    let keys = [
       "credentials_enable_service", "autofill.profile_enabled", "autofill.credit_card_enabled",
     ]
-    // Shaar disables Chromium's built-in password manager by default so external
-    // password managers (Bitwarden, 1Password) aren't interrupted; address and
-    // payment autofill remain enabled in normal profiles.
-    let normalDefaults: [String: Bool] = [
-      "credentials_enable_service": false,
-      "autofill.profile_enabled": true,
-      "autofill.credit_card_enabled": true,
-    ]
+    func allMatch(_ profile: String, expected: Bool) -> Bool {
+      keys.allSatisfy { key in
+        guard let value = (observations[key] as? [String: Any])?[profile] as? NSNumber,
+          CFGetTypeID(value) == CFBooleanGetTypeID()
+        else { return false }
+        return value.boolValue == expected
+      }
+    }
     return [
-      "privateAutofillAndPasswordSavingOff": privateOffKeys.allSatisfy {
-        (observations[$0] as? [String: Any])?["private"] as? Bool == false
-      },
-      "normalAutofillPreferencesUnchanged": normalDefaults.allSatisfy { key, expected in
-        (observations[key] as? [String: Any])?["normal"] as? Bool == expected
-      },
+      "privateAutofillAndPasswordSavingOff": allMatch("private", expected: false),
+      "normalAutofillPreferencesUnchanged": allMatch("normal", expected: true),
       "wildcardCookieDefaultUnavailable":
         (observations["wildcardCookieSetting"] as? [String: Any])?["error"] as? String
         == "origin must be an http(s) origin",

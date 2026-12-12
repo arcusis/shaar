@@ -25,8 +25,8 @@ struct MusicSessionProbe {
       let pin = try JSONSerialization.jsonObject(
         with: Data(contentsOf: resources.appending(path: "ChromiumEngine/pin.json"))
       ) as? [String: Any],
-      pin["releaseTag"] as? String == "engine-157.0.8103.51-shaar.58"
-    else { throw Failure("Expected the engine-58 verification candidate.") }
+      pin["releaseTag"] as? String == "engine-157.0.8103.51-shaar.59"
+    else { throw Failure("Expected the engine-59 verification candidate.") }
     return try HiddenWindowOrderGuard.install()
   }
 

@@ -56,25 +56,36 @@ const document = {
     return Promise.resolve();
   }
 };
-const setTimeout = () => {};
+let now = 0;
+const timers = new Map();
+function setTimeout(callback, delay) {
+  timers.set(callback, now + delay);
+}
+function advance(ms) {
+  now += ms;
+  for (const [callback, deadline] of timers) {
+    if (deadline > now) continue;
+    timers.delete(callback);
+    callback();
+  }
+}
 const run = new Function('document', 'HTMLMediaElement', 'HTMLAudioElement', 'HTMLVideoElement',
   'navigator', 'setTimeout', 'command', 'value', 'ticket', 'probe', 'probePiP', 'debug', 'ownerID',
   'videoOnly', 'audioStart', 'return (()=>{' + BODY);
 let ticket = 0, ownerID = 0, videoOnly = false, audioStart = 0;
-function command(id, value = 0) {
+function command(id, value = 0, probe = false, probePiP = false) {
   const result = run(document, HTMLMediaElement, HTMLAudioElement, HTMLVideoElement, navigator,
-                     setTimeout, id, value, ++ticket, false, false, false, ownerID, videoOnly,
+                     setTimeout, id, value, ++ticket, probe, probePiP, false, ownerID, videoOnly,
                      audioStart);
   if (id < 0) ownerID = result?.elementID ?? 0;
   return result;
 }
 async function outcome(id) {
-  const pending = command(id);
-  const key = '__shaarMedia' + ticket;
-  assert.equal(pending, 2);
-  assert.equal(globalThis[key], 2);
+  assert.equal(command(id), 2);
+  const request = ticket;
+  assert.equal(poll(request), 2);
   await Promise.resolve();
-  return globalThis[key];
+  return poll(request);
 }
 """
 
@@ -84,9 +95,15 @@ class MediaScriptTests(unittest.TestCase):
     def setUpClass(cls):
         source = SOURCE.read_text()
         cls.body = source.split('const std::string body = R"JS(', 1)[1].split(')JS";', 1)[0]
+        # Run the actual isolated-world reader too. Its C++ string concatenation
+        # is valid JS once the ticket interpolation is supplied by the fixture.
+        reader = source.split("void CheckOutcome()", 1)[1].split("const std::string script =", 1)[1]
+        expression = reader.split("frame->ExecuteJavaScriptInIsolatedWorld", 1)[0]
+        cls.reader = expression.strip().removesuffix(";").replace("std::to_string(ticket)", "ticket")
 
     def check(self, code):
-        script = "const BODY=" + json.dumps(self.body) + ";\n" + FIXTURE
+        script = "const BODY=" + json.dumps(self.body) + ";\n"
+        script += f"const poll = ticket => require('node:vm').runInThisContext({self.reader});\n" + FIXTURE
         script += "(async () => {\n" + code + "\n})().catch(e => {console.error(e); process.exitCode=1;});"
         subprocess.run(["node", "-"], input=script, text=True, check=True, timeout=10)
 
@@ -137,6 +154,90 @@ class MediaScriptTests(unittest.TestCase):
           assert.equal(song.currentTime, 40);
           assert.equal(await outcome(13), 1);
           assert.equal(document.pictureInPictureElement, null);
+        """)
+
+    def test_pip_entry_and_exit_survive_a_stalled_first_read_without_replay(self):
+        self.check("""
+          document.elements = [clip];
+          command(-1);
+          for (const action of [12, 13]) {
+            assert.equal(command(action), 2);
+            await Promise.resolve();
+            advance(7900);
+            assert.equal(poll(ticket), 1);
+            assert.equal(poll(ticket), undefined);
+            assert.equal(document.pictureInPictureElement, action === 12 ? clip : null);
+          }
+        """)
+
+    def test_delayed_entry_and_rejected_retry_keep_independent_tickets(self):
+        self.check("""
+          document.elements = [clip];
+          command(-1);
+          let accept;
+          clip.requestPictureInPicture = () => new Promise(resolve => { accept = resolve; });
+          assert.equal(command(12), 2);
+          const first = ticket;
+          clip.requestPictureInPicture = () => Promise.reject(new Error('denied'));
+          assert.equal(command(12), 2);
+          const retry = ticket;
+          await Promise.resolve();
+          advance(3200);
+          assert.equal(poll(first), 2);
+          document.pictureInPictureElement = clip;
+          accept();
+          await Promise.resolve();
+          assert.equal(poll(retry), 0);
+          assert.equal(poll(first), 1);
+          assert.equal(poll(retry), undefined);
+          assert.equal(poll(first), undefined);
+        """)
+
+    def test_rejected_entry_stays_rejected_when_same_video_opens_manually(self):
+        self.check("""
+          document.elements = [clip];
+          command(-1);
+          clip.denied = true;
+          assert.equal(command(12), 2);
+          const denied = ticket;
+          await Promise.resolve();
+          clip.denied = false;
+          await clip.requestPictureInPicture();
+          advance(3200);
+          assert.equal(poll(denied), 0);
+          assert.equal(command(12), 0);
+          assert.equal(poll(ticket), undefined);
+          assert.equal(document.pictureInPictureElement, clip);
+        """)
+
+    def test_expired_entry_cannot_revive_on_late_success(self):
+        self.check("""
+          document.elements = [clip];
+          command(-1);
+          let accept;
+          clip.requestPictureInPicture = () => new Promise(resolve => { accept = resolve; });
+          assert.equal(command(12), 2);
+          const expired = ticket;
+          advance(10001);
+          assert.equal(poll(expired), undefined);
+          accept();
+          await Promise.resolve();
+          assert.equal(poll(expired), undefined);
+        """)
+
+    def test_authored_probe_retains_outcome_without_extending_regular_play(self):
+        self.check("""
+          document.elements = [clip];
+          document.getElementById = id => id === 'clip' ? clip : null;
+          command(-1);
+          assert.equal(command(0), 2);
+          const play = ticket;
+          assert.equal(command(0, 0, true, true), 2);
+          await new Promise(setImmediate);
+          advance(3200);
+          assert.equal(poll(play), undefined);
+          assert.equal(poll(ticket), 1);
+          assert.equal(document.pictureInPictureElement, clip);
         """)
 
     def test_video_only_loop_without_muting_yields_to_music_but_keeps_pip(self):

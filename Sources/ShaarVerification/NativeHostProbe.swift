@@ -153,6 +153,24 @@ enum NativeHostViewportValidation {
   static func deliveredResizeEvent(from previousCount: Int, to currentCount: Int) -> Bool {
     currentCount > previousCount
   }
+
+  /// A trusted popup click can leave a never-shown document rendering. Ask its
+  /// host to reread the real window state once, then verify the renderer saw it.
+  @MainActor
+  static func prepareHiddenPage(
+    attempts: Int = 20, ownsHiddenPage: () -> Bool, pageIsHidden: @MainActor () async -> Bool,
+    refresh: () -> Void
+  ) async throws -> Bool {
+    for attempt in 0..<attempts {
+      if attempt > 0 { try await Task.sleep(for: .milliseconds(100)) }
+      guard ownsHiddenPage() else { return false }
+      let hidden = await pageIsHidden()
+      guard ownsHiddenPage() else { return false }
+      if hidden { return true }
+      if attempt == 0 { refresh() }
+    }
+    return false
+  }
 }
 
 struct HostViewportDocumentFields: Equatable {
@@ -890,11 +908,30 @@ final class NativeHostProbe {
       try recordViewportCheck(
         "windowsRemainHidden", !first.window.isVisible && !second.window.isVisible,
         "Viewport probe windows stay hidden.", checks: &viewportChecks)
+      let prepared = try await NativeHostViewportValidation.prepareHiddenPage(
+        ownsHiddenPage: {
+          !first.window.isVisible && !first.window.isKeyWindow
+            && first.store.session.selectedSpace.selectedTabID == firstTab
+            && self.primary.runtime.windowID(forTabID: firstTab.uuidString) == first.nativeID
+            && self.primary.runtime.view(forTabID: firstTab.uuidString)?.window === first.window
+        },
+        pageIsHidden: { await self.pageIsHidden(tabID: firstTab) },
+        refresh: {
+          NotificationCenter.default.post(
+            name: NSWindow.didChangeOcclusionStateNotification, object: first.window)
+        })
+      try recordViewportCheck(
+        "hiddenViewportPrepared", prepared,
+        "Viewport setup requires the selected document to be hidden in its owning offscreen window.",
+        checks: &viewportChecks)
       let firstOriginal = try await viewportSample(
         "first-original", context: first, tabID: firstTab)
       let secondOriginal = try await viewportSample(
         "second-original", context: second, tabID: secondTab)
       samples += [firstOriginal, secondOriginal]
+      try recordViewportCheck(
+        "hiddenViewportBaseline", firstOriginal.pageVisibilityState == "hidden",
+        "The resize target remains hidden at the initial viewport sample.", checks: &viewportChecks)
       try recordViewportCheck(
         "firstAndSecondPagesHaveDifferentAccounts",
         firstOriginal.accountID != secondOriginal.accountID,
@@ -1466,9 +1503,12 @@ final class NativeHostProbe {
   ) throws {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+    let setupFailed =
+      checks["hiddenViewportPrepared"] == false || checks["hiddenViewportBaseline"] == false
     let proof = HostViewportProof(
       schema: 1, phase: phase, passed: passed,
-      failureCode: passed ? nil : "viewport_acceptance_failed",
+      failureCode: passed
+        ? nil : (setupFailed ? "hidden_viewport_setup_failed" : "viewport_acceptance_failed"),
       cssUnits: "CSS pixels from window.innerWidth and window.innerHeight",
       nativeUnits: "logical AppKit points from NSView and NSWindow bounds",
       scaleNote:

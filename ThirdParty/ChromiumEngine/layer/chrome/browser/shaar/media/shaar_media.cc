@@ -58,6 +58,8 @@
 namespace {
 
 constexpr size_t kMaximumArgumentsBytes = 64 * 1024;
+constexpr base::TimeDelta kOutcomePollInterval = base::Milliseconds(25);
+constexpr int kMaxOutcomePolls = 80;
 
 struct ElementSample {
   base::DictValue state;
@@ -124,10 +126,14 @@ shaar_bytes Bytes(const std::string& value) {
 base::DictValue OverlayElementState(content::WebContents* contents,
                                     base::DictValue state) {
   const ElementSample* sample = SelectedElement(contents);
+  if (sample) {
+    for (auto item : sample->state)
+      state.Set(item.first, item.second.Clone());
+  }
+  shaar::media::ApplyPictureInPictureState(
+      state, contents->HasPictureInPictureVideo());
   if (!sample)
     return state;
-  for (auto item : sample->state)
-    state.Set(item.first, item.second.Clone());
   if (const auto playable = sample->state.FindBool("elementPlayable")) {
     base::ListValue actions;
     const bool can_seek = sample->state.FindBool("canSeek") == true;
@@ -298,8 +304,6 @@ base::DictValue StateFor(content::WebContents* contents) {
                  player == MediaAudioVideoState::kVideoOnly;
         });
     state.Set("hasVideo", has_video);
-    state.Set("pipVideoState", contents->HasPictureInPictureVideo()
-                                   ? "inPictureInPicture" : "none");
   }
   const auto& metadata = session->GetMediaSessionMetadata();
   state.Set("title", base::UTF16ToUTF8(metadata.title));
@@ -491,7 +495,10 @@ std::u16string ElementActionScript(int command, double value,
     const observe=promise=>{
       const key='__shaarMedia'+ticket;
       globalThis[key]=2;
-      setTimeout(()=>{delete globalThis[key];},3000);
+      // Retain this ticket past the browser-side deadline even if the UI
+      // thread stalls before receiving the first renderer reply.
+      const lifetime=probe || command===12 || command===13 ? 10000 : 3000;
+      setTimeout(()=>{delete globalThis[key];},lifetime);
       const settle=result=>{if(globalThis[key]===2) globalThis[key]=result;};
       promise.then(()=>settle(1),error=>{
         settle(0);
@@ -641,11 +648,12 @@ struct ElementActionRequest : std::enable_shared_from_this<ElementActionRequest>
   void OnResult(base::Value value) {
     if (finished)
       return;
-    if (value.is_int() && value.GetInt() == 2) {
+    if (value.is_int() && value.GetInt() == 2 && polls < kMaxOutcomePolls) {
+      ++polls;
       base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
           FROM_HERE, base::BindOnce(&ElementActionRequest::CheckOutcome,
                                     shared_from_this()),
-          base::Milliseconds(25));
+          kOutcomePollInterval);
       return;
     }
     Finish(value.is_int() && value.GetInt() == 1);
@@ -675,6 +683,7 @@ struct ElementActionRequest : std::enable_shared_from_this<ElementActionRequest>
   const bool probe_pip;
   const bool unmute;
   bool finished = false;
+  int polls = 0;
   uint64_t ticket = 0;
   base::OneShotTimer timer;
 };
@@ -682,6 +691,18 @@ struct ElementActionRequest : std::enable_shared_from_this<ElementActionRequest>
 }  // namespace
 
 namespace shaar::media {
+
+void ApplyPictureInPictureState(base::DictValue& state, bool active) {
+  // A stale element sample or an unrelated frame winning the sample must
+  // never create or close a WebContents' video window. Only the PiP element
+  // can tell us whether that window supports seeking.
+  const auto* sampled = state.FindString("pipVideoState");
+  if (!active || !sampled || *sampled != "inPictureInPicture")
+    state.Set("pipVideoIsLive", base::Value());
+  if (active)
+    state.Set("hasVideo", true);
+  state.Set("pipVideoState", active ? "inPictureInPicture" : "none");
+}
 
 class MediaTracker final : public content::WebContentsObserver {
  public:
@@ -725,7 +746,10 @@ class MediaTracker final : public content::WebContentsObserver {
     players_.erase(id);
   }
 
-  void MediaPictureInPictureChanged(bool) override { Refresh(); }
+  void MediaPictureInPictureChanged(bool) override {
+    EmitChangedState();
+    Refresh();
+  }
   void OnAudioStateChanged(bool) override { Refresh(); }
   void DidUpdateAudioMutingState(bool) override { Refresh(); }
   void MediaMutedStatusChanged(const content::MediaPlayerId&, bool) override {
@@ -890,12 +914,14 @@ class MediaTracker final : public content::WebContentsObserver {
     const auto* pip = best_state_.FindString("pipVideoState");
     const auto* playback = best_state_.FindString("playbackState");
     const bool playing = playback && *playback == "playing";
+    const bool sampled_pip = valid && pip && *pip == "inPictureInPicture";
     const bool takes_over =
-        valid && ((pip && *pip == "inPictureInPicture") ||
-                  (playing && !video_only && best_state_.FindBool("silent") == false));
+        sampled_pip || (valid && playing && !video_only &&
+                        best_state_.FindBool("silent") == false);
     // Missing the owner's reply is different from observing it stop. Keep
     // its element ID for the retry unless real playback or PiP took over.
-    if (timed_out && owner_pending_ && SelectedElement(contents_) && !takes_over) {
+    if ((timed_out && owner_pending_ && SelectedElement(contents_) && !takes_over) ||
+        (contents_->HasPictureInPictureVideo() && !sampled_pip)) {
       timer_.Start(FROM_HERE, base::Seconds(2), this, &MediaTracker::Refresh);
     } else if (!valid) {
       ElementStates().erase(contents_);
@@ -1031,8 +1057,13 @@ shaar_error_code ApplyElementAction(content::WebContents* contents,
       command == SHAAR_MEDIA_SET_ELEMENT_VOLUME && value > 0);
   static uint64_t next_ticket = 0;
   request->ticket = ++next_ticket;
+  // PiP creation can block the browser UI thread while the renderer settles
+  // its promise. Bound normal polling by actual reads (80 x 25 ms), with a
+  // separate backstop for stalled IPC. Never repeat the original gesture.
+  const bool wait_for_gesture = probe || command == SHAAR_MEDIA_PIP_ENTER ||
+                                command == SHAAR_MEDIA_PIP_EXIT;
   request->timer.Start(
-      FROM_HERE, base::Seconds(2),
+      FROM_HERE, wait_for_gesture ? base::Seconds(8) : base::Seconds(2),
       base::BindOnce(&ElementActionRequest::Finish, request, false));
   if (command == SHAAR_MEDIA_PIP_ENTER || probe) {
     frame->NotifyUserActivation(

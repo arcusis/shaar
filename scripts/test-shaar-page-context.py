@@ -55,8 +55,9 @@ def main() -> None:
     executable = options.app.resolve() / "Contents/MacOS/ShaarVerification"
     pin = read_report(options.app / "Contents/Resources/ChromiumEngine/pin.json")
     tag = pin.get("releaseTag")
-    if tag not in ("engine-157.0.8103.51-shaar.56", "engine-157.0.8103.51-shaar.58"):
-        parser.error("Page menu verification requires the .56 or .58 engine")
+    native_tag = "engine-157.0.8103.51-shaar.59"
+    if tag not in ("engine-157.0.8103.51-shaar.56", native_tag):
+        parser.error("Page menu verification requires the .56 or .59 engine")
     options.receipt.parent.mkdir(parents=True, exist_ok=True)
     with ThreadingHTTPServer(("127.0.0.1", 0), PageFixture) as server, probe_directory(
         prefix="arcusis-engine-probe-"
@@ -94,7 +95,7 @@ def main() -> None:
                   and evidence.get("probeMode") == "page-context-only"
                   and evidence.get("localFixturesPassed") is True
                   and evidence.get("allWindowsHidden") is True
-                  and native == tag.endswith(".58")
+                  and native == (tag == native_tag)
                   and copied == native and selected == native
                   and len(server.image_requests) == 1 and matches)
         receipt = {"passed": passed, "exitCode": result.returncode,

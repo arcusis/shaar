@@ -9,6 +9,35 @@
 #include "services/media_session/public/mojom/media_session.mojom.h"
 #include "testing/gtest/include/gtest/gtest.h"
 
+TEST(ShaarMediaTest, NativePiPOverridesStaleElementSamplesInBothDirections) {
+  base::DictValue state;
+  state.Set("pipVideoState", "none");
+  state.Set("pipVideoIsLive", false);
+  shaar::media::ApplyPictureInPictureState(state, true);
+  ASSERT_TRUE(state.FindString("pipVideoState"));
+  EXPECT_EQ(*state.FindString("pipVideoState"), "inPictureInPicture");
+  EXPECT_EQ(state.FindBool("hasVideo"), true);
+  EXPECT_FALSE(state.FindBool("pipVideoIsLive").has_value());
+
+  state.Set("pipVideoIsLive", false);
+  shaar::media::ApplyPictureInPictureState(state, true);
+  EXPECT_EQ(state.FindBool("pipVideoIsLive"), false);
+  shaar::media::ApplyPictureInPictureState(state, false);
+  ASSERT_TRUE(state.FindString("pipVideoState"));
+  EXPECT_EQ(*state.FindString("pipVideoState"), "none");
+  EXPECT_FALSE(state.FindBool("pipVideoIsLive").has_value());
+}
+
+TEST(ShaarMediaTest, NativePiPDoesNotRequireAnElementOrMediaSession) {
+  base::DictValue state;
+  shaar::media::ApplyPictureInPictureState(state, true);
+  ASSERT_TRUE(state.FindString("pipVideoState"));
+  EXPECT_EQ(*state.FindString("pipVideoState"), "inPictureInPicture");
+  EXPECT_EQ(state.FindBool("hasVideo"), true);
+  EXPECT_FALSE(state.FindBool("pipVideoIsLive").has_value());
+  EXPECT_FALSE(state.contains("supportedActions"));
+}
+
 TEST(ShaarMediaTest, ValidatesValueBoundsAndPresenceByCommand) {
   EXPECT_TRUE(shaar::media::IsValidControl(SHAAR_MEDIA_SET_ELEMENT_VOLUME, 0.5, true));
   EXPECT_FALSE(shaar::media::IsValidControl(SHAAR_MEDIA_SET_ELEMENT_VOLUME, 1.1, true));

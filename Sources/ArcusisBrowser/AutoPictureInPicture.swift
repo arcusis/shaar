@@ -111,9 +111,10 @@ final class AutoPictureInPicture {
         automaticRequests[page] = .confirmed
         closeAutomaticWindowIfVisible(page)
       } else {
-        // Allow the media tracker's two-second retry and its sample deadline.
-        // A much later manual window must not inherit an unconfirmed enter.
-        automaticRequests[page] = .awaitingWindow(until: .now.advanced(by: .seconds(3)))
+        // If the opening event is delayed, a paused player can take ten
+        // seconds plus a 250 ms sample to report its window. Bound this
+        // fallback so a later manual opening cannot inherit the request.
+        automaticRequests[page] = .awaitingWindow(until: .now.advanced(by: .seconds(11)))
       }
     }
   }

@@ -8,6 +8,60 @@ import Testing
 @testable import ShaarVerification
 
 @Suite struct NativeHostViewportValidationTests {
+  @Test @MainActor func hiddenViewportSetupLeavesAnAlreadyHiddenPageAlone() async throws {
+    let prepared = try await NativeHostViewportValidation.prepareHiddenPage(
+      ownsHiddenPage: { true }, pageIsHidden: { true },
+      refresh: { Issue.record("Already hidden document should not need an occlusion refresh") })
+    #expect(prepared)
+  }
+
+  @Test @MainActor func hiddenViewportRequiresRendererConfirmationAfterOneRefresh() async throws {
+    var states = ["visible", "visible", "hidden"]
+    var refreshes = 0
+    let prepared = try await NativeHostViewportValidation.prepareHiddenPage(
+      attempts: 3, ownsHiddenPage: { true },
+      pageIsHidden: { states.removeFirst() == "hidden" },
+      refresh: { refreshes += 1 })
+    #expect(prepared)
+    #expect(states.isEmpty)
+    #expect(refreshes == 1)
+  }
+
+  @Test @MainActor func hiddenViewportRefreshCannotSubstituteForHiddenDOM() async throws {
+    var refreshes = 0
+    let prepared = try await NativeHostViewportValidation.prepareHiddenPage(
+      attempts: 2, ownsHiddenPage: { true }, pageIsHidden: { false },
+      refresh: { refreshes += 1 })
+    #expect(!prepared)
+    #expect(refreshes == 1)
+  }
+
+  @Test @MainActor func hiddenViewportRejectsAChangedOwnerAcrossRendererReply() async throws {
+    for hidden in [true, false] {
+      var owned = true
+      let prepared = try await NativeHostViewportValidation.prepareHiddenPage(
+        ownsHiddenPage: { owned },
+        pageIsHidden: {
+          owned = false
+          return hidden
+        },
+        refresh: { Issue.record("Never refresh a window that lost the selected tab") })
+      #expect(!prepared)
+    }
+  }
+
+  @Test @MainActor func hiddenViewportRejectsUnownedOrVisibleWindowsBeforeReadingPage() async throws
+  {
+    let prepared = try await NativeHostViewportValidation.prepareHiddenPage(
+      ownsHiddenPage: { false },
+      pageIsHidden: {
+        Issue.record("Unexpected evaluation outside the hidden host")
+        return true
+      },
+      refresh: { Issue.record("Unexpected occlusion refresh outside the hidden host") })
+    #expect(!prepared)
+  }
+
   @Test func cookieAccountParserRequiresExactCookieNameAndValue() {
     #expect(
       NativeHostViewportValidation.accountID(

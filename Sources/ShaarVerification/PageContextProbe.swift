@@ -154,7 +154,7 @@ struct PageContextProbe {
     let native = try checkMenuProtocol()
     var checks = [
       native
-        ? "Engine .58 registered the page menu protocol and synchronous extension selector"
+        ? "Engine .59 registered the page menu protocol and synchronous extension selector"
         : "Engine .56 has no native page menu protocol and retains the fallback"
     ]
     let url = fixture.appending(path: "page-context")
@@ -302,7 +302,7 @@ struct PageContextProbe {
     else { throw Failure("Missing verification engine pin") }
     switch tag {
     case "engine-157.0.8103.51-shaar.56": return false
-    case "engine-157.0.8103.51-shaar.58": return true
+    case "engine-157.0.8103.51-shaar.59": return true
     default: throw Failure("Unexpected page menu verification engine: \(tag)")
     }
   }
@@ -314,7 +314,7 @@ struct PageContextProbe {
       guard let marker,
         protocol_getMethodDescription(marker, selector, true, true).name == selector,
         ProbePasteboard.verifiedBoard != nil
-      else { throw Failure("Missing native page menu extension on .58") }
+      else { throw Failure("Missing native page menu extension on .59") }
       return true
     }
     guard marker == nil else { throw Failure("Unexpected native menu protocol on .56") }

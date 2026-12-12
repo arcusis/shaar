@@ -54,8 +54,17 @@ final class MediaSessionProbe {
       "supported actions are the page's handlers; a live stream offers no seeking")
     try expect(state.hasVideo && !state.canSeek, "video without a seekable duration")
     try expect(store.miniPlayerItem == nil, "no player while the playing tab is on screen")
+    try expect(
+      state.pictureInPicture == nil && !engine.autoPictureInPicture.openPages.contains(media),
+      "the fixture starts in its tab without a picture-in-picture window")
 
+    let expectsWindow =
+      state.prefersPlaybackControls && store.automaticPictureInPictureAllowed(forTab: media)
     store.perform(.space(home.id))
+    if expectsWindow {
+      try await waitForPictureInPicture(media, .video, open: true, after: "mini player departure")
+      checks.append("leaving the video for the mini player opens its automatic window")
+    }
     try await waitUntil("player for a hidden playing tab") {
       self.store.miniPlayerItem?.tabID == media
     }
@@ -159,9 +168,8 @@ final class MediaSessionProbe {
       let tab = space.tabs.first(where: { $0.url.path == "/media" })
     else { throw MediaSessionProbeFailure("The media Space has no media tab.") }
     store.perform(.tab(space: space.id, tab: tab.id))
-    try await waitUntil("media fixture loads") {
-      await self.evaluate(tab.id, "({ready:document.documentElement.dataset.arcusisFixture})")?[
-        "ready"] as? String == "media"
+    try await waitUntil("media fixture DOM, handlers and live canvas stream") {
+      await self.fixturePlayback(tab.id).readyForGesture
     }
     return (space.id, tab.id)
   }
@@ -396,14 +404,15 @@ final class MediaSessionProbe {
   }
 
   enum FixtureVideo: String { case video, clip }
+  enum FixtureControls { case attached, detached, pending }
 
   nonisolated static func pictureInPictureMatches(
     _ page: [String: Any]?, element: FixtureVideo, open: Bool, reported: Bool,
-    controlsDetached: Bool
+    controls: FixtureControls
   ) -> Bool {
     page?["open"] as? Bool == open
       && page?["active"] as? String == (open ? element.rawValue : "none")
-      && reported == open && (open || controlsDetached)
+      && reported == open && controls == (open ? .attached : .detached)
   }
 
   private func waitForPictureInPicture(
@@ -434,25 +443,42 @@ final class MediaSessionProbe {
         if(document.documentElement.dataset.arcusisFixture!=='media'||!video||!clip)return null;
         const target=\(element.rawValue),pip=document.pictureInPictureElement;
         return {open:pip!==null,active:pip===null?'none':pip===video?'video':pip===clip?'clip':'other',
-          visibility:document.visibilityState,enabled:document.pictureInPictureEnabled,
-          paused:target.paused,muted:target.muted,ready:target.readyState,source:!!target.srcObject,
-          disabled:target.disablePictureInPicture,
+          visibility:document.visibilityState,paused:target.paused,ready:target.readyState,
+          enabled:document.pictureInPictureEnabled && !target.disablePictureInPicture,
           pipError:document.documentElement.hasAttribute('data-shaar-pip-error')};
       })()
       """)
     let reported = engine.autoPictureInPicture.openPages.contains(tab)
     let controls = engine.pictureInPictureControls
-    let detached = !controls.isAttached && controls.tabID == nil && controls.videoWindow == nil
+    let attachment: FixtureControls
+    if controls.tabID == tab, let window = controls.videoWindow, window.isVisible,
+      controls.panel?.parent === window
+    {
+      attachment = .attached
+    } else if !controls.isAttached && controls.tabID == nil && controls.videoWindow == nil {
+      attachment = .detached
+    } else {
+      attachment = .pending
+    }
     let matches = Self.pictureInPictureMatches(
-      page, element: element, open: open, reported: reported, controlsDetached: detached)
+      page, element: element, open: open, reported: reported, controls: attachment)
     if matches { return (true, "") }
     let window = runtime.window(forID: engine.windowID)
     let detail =
-      "expected=#\(element.rawValue), page=\(String(describing: page)), reported=\(reported), "
+      "expected=#\(element.rawValue), \(Self.pictureInPictureDetail(page)), reported=\(reported), "
       + "selected=\(store.session.selectedPage?.tab.id == tab), visible=\(store.visiblePageIDs.contains(tab)), "
       + "windowVisible=\(window?.isVisible == true), key=\(window?.isKeyWindow == true), "
-      + "attached=\(controls.isAttached), controlsForTab=\(controls.tabID == tab), detached=\(detached)"
+      + "controls=\(attachment), controlsForTab=\(controls.tabID == tab)"
     return (false, detail)
+  }
+
+  nonisolated static func pictureInPictureDetail(_ page: [String: Any]?) -> String {
+    guard let page else { return "page unavailable" }
+    let active = page["active"] as? String ?? ""
+    let target = ["video", "clip", "none"].contains(active) ? active : "other"
+    return "active=\(target), ready=\(page["ready"] as? Int ?? -1), "
+      + "paused=\(page["paused"] as? Bool == true), hidden=\(page["visibility"] as? String == "hidden"), "
+      + "enabled=\(page["enabled"] as? Bool == true), pipError=\(page["pipError"] as? Bool == true)"
   }
 
   private var mediaURL: URL {
@@ -461,20 +487,58 @@ final class MediaSessionProbe {
     return components.url!
   }
 
+  struct FixturePlayback {
+    let domReady: Bool
+    let handlersReady: Bool
+    let liveCanvas: Bool
+    let playing: Bool
+    let decoded: Bool
+
+    init(_ sample: [String: Any]?) {
+      domReady = sample?["domReady"] as? Bool == true
+      handlersReady = sample?["handlersReady"] as? Bool == true
+      liveCanvas = sample?["liveCanvas"] as? Bool == true
+      playing = sample?["playing"] as? Bool == true
+      decoded = sample?["decoded"] as? Bool == true
+    }
+
+    var readyForGesture: Bool { domReady && handlersReady && liveCanvas }
+    var started: Bool { readyForGesture && playing && decoded }
+    var detail: String {
+      "dom=\(domReady), handlers=\(handlersReady), liveCanvas=\(liveCanvas), playing=\(playing), decoded=\(decoded)"
+    }
+  }
+
+  private func fixturePlayback(_ tab: UUID) async -> FixturePlayback {
+    let sample = await evaluate(
+      tab,
+      """
+      (()=>{
+        const video=document.getElementById('video'),canvas=document.getElementById('canvas');
+        if(document.documentElement.dataset.arcusisFixture!=='media'||!video||!canvas)return null;
+        const source=video.srcObject,track=source?.getVideoTracks?.()[0];
+        return {domReady:document.readyState!=='loading',handlersReady:window.arcusisMediaReady===true,
+          liveCanvas:source instanceof MediaStream && source.active && track?.canvas===canvas && track.readyState==='live',
+          playing:!video.paused && !video.ended,
+          decoded:video.readyState>=2 && video.videoWidth>0 && video.videoHeight>0};
+      })()
+      """)
+    return FixturePlayback(sample)
+  }
+
   private func startPlayback(_ tab: UUID) async throws {
-    let started = await evaluate(
+    let reply = await evaluate(
       tab,
       "(()=>{document.getElementById('video').play();return {started:true};})()",
       userGesture: true)
-    try expect(started?["started"] as? Bool == true, "fixture video starts on a user gesture")
-    try await waitUntil("fixture video produces a decoded frame") {
-      let frame = await self.evaluate(
-        tab,
-        "({readyState:document.getElementById('video').readyState,videoWidth:document.getElementById('video').videoWidth})"
-      )
-      return (frame?["readyState"] as? Int ?? 0) >= 2
-        && (frame?["videoWidth"] as? Int ?? 0) > 0
+    guard reply?["started"] as? Bool == true else {
+      let sample = await fixturePlayback(tab)
+      throw MediaSessionProbeFailure("Fixture play gesture was not acknowledged: \(sample.detail)")
     }
+    try await waitUntil("fixture video plays a decoded frame after gesture acknowledgement") {
+      await self.fixturePlayback(tab).started
+    }
+    checks.append("fixture video starts on a user gesture")
   }
 
   private func expectHandled(_ action: MediaSessionAction, _ name: String, in media: UUID)

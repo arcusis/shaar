@@ -176,29 +176,42 @@ final class MediaSessionProbe {
         .first(where: { $0.url.path != "/media" })?.id
     else { throw MediaSessionProbeFailure("The media Space has no second tab.") }
     // The mini player steps hid this tab; that window must close before measuring.
-    try await waitForPictureInPicture(media, open: false)
+    try await waitForPictureInPicture(media, .video, open: false, after: "mini player return")
     store.perform(.tab(space: space, tab: other))
-    try await waitForPictureInPicture(media, open: true)
+    try await waitForPictureInPicture(media, .video, open: true, after: "switching tabs")
     checks.append("switching tabs away from a playing video opens Chromium's video window")
     try await checkLiveVideoControls(media)
     try await press(.backToTab)
-    try await waitForPictureInPicture(media, open: false)
+    try await waitForPictureInPicture(media, .video, open: false, after: "Back to Tab")
     try expect(
       store.session.selectedPage?.tab.id == media && !engine.pictureInPictureControls.isAttached,
       "Back to Tab returns to the tab and closes the window")
 
     store.perform(.space(home.id))
-    try await waitForPictureInPicture(media, open: true)
+    try await waitForPictureInPicture(media, .video, open: true, after: "leaving the Space")
     checks.append("switching Space away from a playing video opens the window")
     store.perform(.tab(space: space, tab: media))
-    try await waitForPictureInPicture(media, open: false)
+    try await waitForPictureInPicture(media, .video, open: false, after: "returning to the Space")
     checks.append("returning to the Space closes the window")
+
+    // Do not yield between selections. The first enter can still be in flight on departure two.
+    store.perform(.tab(space: space, tab: other))
+    store.perform(.tab(space: space, tab: media))
+    store.perform(.tab(space: space, tab: other))
+    try await waitForPictureInPicture(media, .video, open: true, after: "rapid tab switches")
+    try expect(store.session.selectedPage?.tab.id == other, "rapid switches leave the video tab")
+    store.perform(.tab(space: space, tab: media))
+    try await waitForPictureInPicture(media, .video, open: false, after: "rapid switch return")
+    try expect(
+      store.session.selectedPage?.tab.id == media,
+      "returning after rapid switches closes the automatic video window")
 
     store.setAutomaticPictureInPicture(false, for: mediaURL, profileID: home.profileID)
     store.perform(.tab(space: space, tab: other))
     try await Task.sleep(for: .milliseconds(1500))
+    let disabled = await pictureInPictureObservation(media, .video, open: false)
     try expect(
-      !(await pictureInPictureOpen(media)), "a site turned off stays in its tab when left")
+      disabled.matches, "a site turned off stays in its tab when left", detail: disabled.detail)
     store.perform(.tab(space: space, tab: media))
     store.setAutomaticPictureInPicture(true, for: mediaURL, profileID: home.profileID)
     _ = try await waitForSession(media) { $0.isPlaying }
@@ -305,7 +318,7 @@ final class MediaSessionProbe {
         + "c.play().then(()=>c.requestPictureInPicture());return {opened:true};})()",
       userGesture: true)
     try expect(opened?["opened"] as? Bool == true, "the clip opens picture-in-picture")
-    try await waitForPictureInPicture(media, open: true)
+    try await waitForPictureInPicture(media, .clip, open: true, after: "opening the clip")
     try await waitUntil("controls for the clip") {
       controls.tabID == media && !controls.view.presentation.isLive
     }
@@ -327,7 +340,7 @@ final class MediaSessionProbe {
     try await waitUntil("the clip resumes") { await self.videoPaused("clip", in: media) == false }
 
     try await press(.close)
-    try await waitForPictureInPicture(media, open: false)
+    try await waitForPictureInPicture(media, .clip, open: false, after: "clip Close button")
     try await Task.sleep(for: .milliseconds(300))
     let clipPaused = await videoPaused("clip", in: media)
     try expect(
@@ -382,27 +395,64 @@ final class MediaSessionProbe {
     return time
   }
 
-  private func waitForPictureInPicture(_ tab: UUID, open: Bool) async throws {
+  enum FixtureVideo: String { case video, clip }
+
+  nonisolated static func pictureInPictureMatches(
+    _ page: [String: Any]?, element: FixtureVideo, open: Bool, reported: Bool,
+    controlsDetached: Bool
+  ) -> Bool {
+    page?["open"] as? Bool == open
+      && page?["active"] as? String == (open ? element.rawValue : "none")
+      && reported == open && (open || controlsDetached)
+  }
+
+  private func waitForPictureInPicture(
+    _ tab: UUID, _ element: FixtureVideo, open: Bool, after transition: String
+  ) async throws {
+    var detail = ""
     do {
       try await waitUntil("picture-in-picture \(open ? "opens" : "closes")") {
-        await self.pictureInPictureOpen(tab) == open
-          && self.engine.autoPictureInPicture.openPages.contains(tab) == open
+        let observation = await self.pictureInPictureObservation(tab, element, open: open)
+        detail = observation.detail
+        return observation.matches
       }
-    } catch {
-      let page =
-        await evaluate(
-          tab,
-          "({enabled:document.pictureInPictureEnabled,visibility:document.visibilityState,open:document.pictureInPictureElement!==null,videoReady:document.getElementById('video')?.readyState,videoPaused:document.getElementById('video')?.paused,videoSource:!!document.getElementById('video')?.srcObject,videoCurrentSrc:document.getElementById('video')?.currentSrc,videoPipDisabled:document.getElementById('video')?.disablePictureInPicture,pipError:document.documentElement.getAttribute('data-shaar-pip-error')})"
-        ) ?? [:]
+    } catch is MediaSessionProbeFailure {
       throw MediaSessionProbeFailure(
-        "Picture-in-picture \(open ? "open" : "close") timed out: page=\(page), reported=\(engine.autoPictureInPicture.openPages.contains(tab))"
+        "Picture-in-picture \(open ? "open" : "close") timed out after \(transition): \(detail)"
       )
     }
   }
 
-  private func pictureInPictureOpen(_ tab: UUID) async -> Bool {
-    await evaluate(tab, "({open:document.pictureInPictureElement!==null})")?["open"] as? Bool
-      == true
+  private func pictureInPictureObservation(
+    _ tab: UUID, _ element: FixtureVideo, open: Bool
+  ) async -> (matches: Bool, detail: String) {
+    let page = await evaluate(
+      tab,
+      """
+      (()=>{
+        const video=document.getElementById('video'),clip=document.getElementById('clip');
+        if(document.documentElement.dataset.arcusisFixture!=='media'||!video||!clip)return null;
+        const target=\(element.rawValue),pip=document.pictureInPictureElement;
+        return {open:pip!==null,active:pip===null?'none':pip===video?'video':pip===clip?'clip':'other',
+          visibility:document.visibilityState,enabled:document.pictureInPictureEnabled,
+          paused:target.paused,muted:target.muted,ready:target.readyState,source:!!target.srcObject,
+          disabled:target.disablePictureInPicture,
+          pipError:document.documentElement.hasAttribute('data-shaar-pip-error')};
+      })()
+      """)
+    let reported = engine.autoPictureInPicture.openPages.contains(tab)
+    let controls = engine.pictureInPictureControls
+    let detached = !controls.isAttached && controls.tabID == nil && controls.videoWindow == nil
+    let matches = Self.pictureInPictureMatches(
+      page, element: element, open: open, reported: reported, controlsDetached: detached)
+    if matches { return (true, "") }
+    let window = runtime.window(forID: engine.windowID)
+    let detail =
+      "expected=#\(element.rawValue), page=\(String(describing: page)), reported=\(reported), "
+      + "selected=\(store.session.selectedPage?.tab.id == tab), visible=\(store.visiblePageIDs.contains(tab)), "
+      + "windowVisible=\(window?.isVisible == true), key=\(window?.isKeyWindow == true), "
+      + "attached=\(controls.isAttached), controlsForTab=\(controls.tabID == tab), detached=\(detached)"
+    return (false, detail)
   }
 
   private var mediaURL: URL {

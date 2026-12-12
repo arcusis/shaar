@@ -269,6 +269,108 @@ final class AutoPictureInPictureTests: XCTestCase {
     XCTAssertEqual(exited, [page])
   }
 
+  private func departTwice(_ pip: AutoPictureInPicture, page: UUID) {
+    for _ in 0..<2 {
+      pip.visiblePagesChanged(to: [page], sessions: [page: video], allowed: { _ in true })
+      pip.visiblePagesChanged(to: [], sessions: [page: video], allowed: { _ in true })
+    }
+  }
+
+  func testEarlierSuccessSurvivesLaterRejectionInEitherReplyOrder() throws {
+    for successFirst in [true, false] {
+      let pip = controller(deferred: true)
+      let page = UUID()
+      completions.removeAll()
+      departTwice(pip, page: page)
+      XCTAssertEqual(completions.count, 2)
+      let earlier = try XCTUnwrap(completions.first)
+      let later = try XCTUnwrap(completions.last)
+      pip.visiblePagesChanged(to: [page], sessions: [page: video], allowed: { _ in true })
+      if successFirst {
+        earlier(true)
+        later(false)
+        XCTAssertFalse(exited.contains(page))
+        pip.pictureInPictureChanged(page, active: true)
+      } else {
+        later(false)
+        pip.pictureInPictureChanged(page, active: true)
+        XCTAssertFalse(exited.contains(page))
+        earlier(true)
+      }
+      XCTAssertEqual(exited.filter { $0 == page }, [page])
+    }
+  }
+
+  func testRejectedOverlappingEntriesLeaveManualWindowAlone() {
+    let pip = controller(deferred: true)
+    let page = UUID()
+    departTwice(pip, page: page)
+    pip.pictureInPictureChanged(page, active: true)
+    for completion in completions.reversed() { completion(false) }
+    pip.visiblePagesChanged(to: [page], sessions: [page: video], allowed: { _ in true })
+    XCTAssertTrue(exited.isEmpty)
+  }
+
+  func testClosingWindowInvalidatesOutstandingEntriesBeforeManualReopen() {
+    let pip = controller(deferred: true)
+    let page = UUID()
+    departTwice(pip, page: page)
+    pip.pictureInPictureChanged(page, active: true)
+    pip.pictureInPictureChanged(page, active: false)
+    pip.pictureInPictureChanged(page, active: true)
+    for completion in completions { completion(true) }
+    pip.visiblePagesChanged(to: [page], sessions: [page: video], allowed: { _ in true })
+    XCTAssertEqual(entered, [page, page])
+    XCTAssertTrue(exited.isEmpty)
+  }
+
+  func testLateSuccessCannotOwnWindowAfterCommitOrForget() {
+    let pip = controller(deferred: true)
+    let page = UUID()
+    let invalidations: [@MainActor (UUID) -> Void] = [
+      pip.documentCommitted, pip.forget, { _ in pip.forgetAll() },
+    ]
+    for invalidate in invalidations {
+      departTwice(pip, page: page)
+      invalidate(page)
+      pip.visiblePagesChanged(to: [page], sessions: [page: video], allowed: { _ in true })
+      pip.visiblePagesChanged(to: [], sessions: [page: video], allowed: { _ in true })
+      completions.first?(true)
+      completions.last?(false)
+      pip.pictureInPictureChanged(page, active: true)
+      pip.visiblePagesChanged(to: [page], sessions: [page: video], allowed: { _ in true })
+      XCTAssertTrue(exited.isEmpty)
+      pip.pictureInPictureChanged(page, active: false)
+      completions.removeAll()
+    }
+  }
+
+  func testAcceptedEntryIsNotReplayedAndCannotClaimMuchLaterManualWindow() {
+    let pip = controller()
+    let page = UUID()
+    departTwice(pip, page: page)
+    XCTAssertEqual(entered, [page])
+    pip.pictureInPictureChanged(page, active: true, now: .now.advanced(by: .seconds(30)))
+    pip.visiblePagesChanged(to: [page], sessions: [page: video], allowed: { _ in true })
+    XCTAssertTrue(exited.isEmpty)
+  }
+
+  func testConfirmedWindowRemainsAutomaticUntilReturnOrDocumentChange() {
+    for commit in [false, true] {
+      let pip = controller()
+      let page = UUID()
+      let start = ContinuousClock.Instant.now
+      pip.visiblePagesChanged(to: [page], sessions: [page: video], allowed: { _ in true })
+      pip.visiblePagesChanged(to: [], sessions: [page: video], allowed: { _ in true })
+      pip.pictureInPictureChanged(page, active: true, now: start.advanced(by: .seconds(2)))
+      if commit { pip.documentCommitted(page) }
+      pip.visiblePagesChanged(
+        to: [page], sessions: [page: video], now: start.advanced(by: .seconds(30)),
+        allowed: { _ in true })
+      XCTAssertEqual(exited.contains(page), !commit)
+    }
+  }
+
   func testBackgroundWindowMakesItsSelectedPageEligibleForAutomaticPiP() {
     let page = UUID()
     XCTAssertEqual(

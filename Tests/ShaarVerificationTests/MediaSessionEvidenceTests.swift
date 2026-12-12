@@ -36,4 +36,41 @@ import Testing
     #expect(message.contains("muted=true, silent=true, pip=true"))
     #expect(!message.contains("Fixture"))
   }
+
+  @Test func pictureInPictureRequiresTheExpectedFixtureElementAndHostReport() {
+    let video: [String: Any] = ["open": true, "active": "video"]
+    let clip: [String: Any] = ["open": true, "active": "clip"]
+    func opened(
+      _ page: [String: Any]?, _ element: MediaSessionProbe.FixtureVideo,
+      reported: Bool = true
+    ) -> Bool {
+      MediaSessionProbe.pictureInPictureMatches(
+        page, element: element, open: true, reported: reported, controlsDetached: true)
+    }
+
+    #expect(opened(video, .video))
+    #expect(opened(clip, .clip))
+    #expect(!opened(video, .clip))
+    #expect(!opened(clip, .video))
+    #expect(!opened(video, .video, reported: false))
+    #expect(!opened(nil, .video))
+    #expect(!opened(["open": true, "active": "other"], .video))
+  }
+
+  @Test func pictureInPictureCloseRequiresValidPageAndDetachedControls() {
+    let closed: [String: Any] = ["open": false, "active": "none"]
+    func didClose(_ page: [String: Any]?, reported: Bool = false, detached: Bool = true) -> Bool {
+      MediaSessionProbe.pictureInPictureMatches(
+        page, element: .video, open: false, reported: reported, controlsDetached: detached)
+    }
+
+    #expect(didClose(closed))
+    #expect(!didClose(nil))
+    #expect(!didClose(["active": "none"]))
+    #expect(!didClose(["open": false]))
+    #expect(!didClose(["open": true, "active": "none"]))
+    #expect(!didClose(["open": false, "active": "clip"]))
+    #expect(!didClose(closed, reported: true))
+    #expect(!didClose(closed, detached: false))
+  }
 }

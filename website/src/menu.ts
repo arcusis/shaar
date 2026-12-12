@@ -33,6 +33,11 @@ export function initializeMenu(document: Document): void {
     button.textContent = "Menu";
   };
 
+  const isInsidePair = (pair: (typeof pairs)[number], target: EventTarget | null): boolean => {
+    const node = target as Node | null;
+    return Boolean(node && (pair.button.contains(node) || pair.navigation.contains(node)));
+  };
+
   for (const pair of pairs) {
     const { button, navigation } = pair;
     button.hidden = false;
@@ -48,11 +53,35 @@ export function initializeMenu(document: Document): void {
       button.setAttribute("aria-expanded", "true");
       button.textContent = "Close";
     });
+    for (const element of [button, navigation]) {
+      element.addEventListener("focusout", (event) => {
+        if (navigation.dataset.open && !isInsidePair(pair, event.relatedTarget)) {
+          closePair(pair);
+        }
+      });
+    }
     navigation.addEventListener("click", (event) => {
       const target = event.target as Element | null;
       if (target && typeof target.closest === "function" && target.closest("a")) closePair(pair);
     });
   }
+
+  document.addEventListener("pointerdown", (event) => {
+    for (const pair of pairs) {
+      if (pair.navigation.dataset.open && !isInsidePair(pair, event.target)) closePair(pair);
+    }
+  });
+
+  document.defaultView?.addEventListener("resize", () => {
+    for (const pair of pairs) {
+      if (
+        pair.navigation.dataset.open &&
+        document.defaultView?.getComputedStyle(pair.button).display === "none"
+      ) {
+        closePair(pair);
+      }
+    }
+  });
 
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;

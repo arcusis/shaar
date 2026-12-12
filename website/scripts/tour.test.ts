@@ -111,6 +111,7 @@ test("workbench and craft inspector support keyboard arrow navigation and hash d
     document: dom.document,
     window: {
       location: fakeLocation,
+      getComputedStyle: () => ({ flexDirection: "column" }),
       matchMedia: () => ({ matches: true, addEventListener: () => {} }),
       addEventListener: (type: string, listener: () => void) => {
         if (type === "hashchange") hashListeners.push(listener);
@@ -152,11 +153,72 @@ test("workbench and craft inspector support keyboard arrow navigation and hash d
   dispatchKey(spacesTab, "End");
   assert.equal(dom.document.querySelector<HTMLElement>("#sleeping-tabs")?.hidden, false);
 
+  // The explicit "next" action works without a swipe and wraps at the last tab.
+  const nextButton = dom.document.querySelector<HTMLButtonElement>("[data-workbench] .tour-next");
+  assert.ok(nextButton);
+  nextButton.click();
+  assert.equal(spacesTab?.getAttribute("aria-selected"), "true");
+  assert.equal(spacesPanel?.hidden, false);
+
   // Hash change selects a craft inspector panel
   fakeLocation.hash = "#stop-loading";
   for (const listener of hashListeners) listener();
   assert.equal(dom.document.querySelector<HTMLElement>("#stop-loading")?.hidden, false);
   assert.equal(dom.document.querySelector<HTMLElement>("#extension-consent")?.hidden, true);
+});
+
+test("same-hash Features links reselect workbench tab and reveal it inside horizontal rail", () => {
+  const dom = parseHTML(HomePage());
+  const fakeLocation = new URL("https://shaar.test/#spaces");
+  const hashListeners: Array<() => void> = [];
+  const resizeListeners: Array<() => void> = [];
+  let flexDirection = "row";
+  Object.assign(globalThis, {
+    document: dom.document,
+    window: {
+      location: fakeLocation,
+      getComputedStyle: () => ({ flexDirection }),
+      matchMedia: () => ({ matches: true }),
+      addEventListener: (type: string, listener: () => void) => {
+        if (type === "hashchange") hashListeners.push(listener);
+        if (type === "resize") resizeListeners.push(listener);
+      },
+    },
+  });
+
+  const rail = dom.document.querySelector<HTMLElement>(".workbench-tabs");
+  const spacesTab = dom.document.querySelector<HTMLButtonElement>("#tab-spaces");
+  const launcherTab = dom.document.querySelector<HTMLButtonElement>("#tab-launcher");
+  const root = dom.document.querySelector<HTMLElement>("[data-workbench]");
+  let rootScrolls = 0;
+  if (root) root.scrollIntoView = () => (rootScrolls += 1);
+  Object.defineProperties(rail, {
+    clientWidth: { value: 120, configurable: true },
+    scrollLeft: { value: 0, writable: true, configurable: true },
+  });
+  Object.defineProperties(spacesTab, {
+    offsetLeft: { value: 240, configurable: true },
+    offsetWidth: { value: 80, configurable: true },
+  });
+
+  initializeTour();
+  assert.equal(spacesTab?.getAttribute("aria-selected"), "true");
+  assert.equal(rail?.getAttribute("aria-orientation"), "horizontal");
+  assert.equal(rail?.scrollLeft, 200, "startup reveals active tab within rail");
+  assert.equal(rootScrolls, 0, "startup must not scroll page");
+
+  flexDirection = "column";
+  for (const listener of resizeListeners) listener();
+  assert.equal(rail?.getAttribute("aria-orientation"), "vertical");
+
+  launcherTab?.click();
+  assert.equal(launcherTab?.getAttribute("aria-selected"), "true");
+  const link = dom.document.querySelector<HTMLAnchorElement>('a[href="/#spaces"]');
+  assert.ok(link, "expected rendered Features navigation link");
+  link.click();
+  assert.equal(spacesTab?.getAttribute("aria-selected"), "true");
+  assert.equal(dom.document.querySelector<HTMLElement>("#spaces")?.hidden, false);
+  assert.equal(rootScrolls, 0, "same-hash link must not jump page");
 });
 
 test("workbench and craft inspector stay readable without JavaScript and preserve aspect ratios", () => {

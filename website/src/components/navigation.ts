@@ -22,7 +22,7 @@ function links(currentPath: string): string {
 }
 
 export function Wordmark(): string {
-  return `<a class="wordmark" href="/" aria-label="Shaar home"><img src="/assets/shaar-logo.svg" width="26" height="26" alt="">Shaar</a>`;
+  return `<a class="wordmark" href="/" aria-label="Shaar home"><img src="/assets/shaar-logo.svg" width="36" height="36" alt="">Shaar</a>`;
 }
 
 function downloadButton(): string {
@@ -31,15 +31,15 @@ function downloadButton(): string {
 
 // Nav that sits inside the home hero frame.
 export function HeroNavigation(): string {
-  return `<div class="hero-nav-bar"><nav class="hero-nav" aria-label="Main navigation">${Wordmark()}<div class="hero-nav-links">${links("/")}</div><div class="nav-actions">${downloadButton()}<button class="menu-control" type="button" aria-expanded="false" aria-controls="hero-mobile-navigation" hidden>Menu</button></div></nav><nav class="mobile-nav hero-mobile-nav" id="hero-mobile-navigation" aria-label="Hero mobile navigation">${links("/")}${navigationLink("/privacy/", "Privacy", "/")}</nav></div>`;
+  return `<div class="hero-nav-bar"><nav class="hero-nav wrap" aria-label="Main navigation">${Wordmark()}<div class="hero-nav-links">${links("/")}</div><div class="nav-actions">${downloadButton()}<button class="menu-control" type="button" aria-expanded="false" aria-controls="hero-mobile-navigation" hidden>Menu</button></div></nav><nav class="mobile-nav hero-mobile-nav" id="hero-mobile-navigation" aria-label="Hero mobile navigation">${links("/")}${navigationLink("/privacy/", "Privacy", "/")}</nav></div>`;
 }
 
 // Sticky bar. On the home page it slides in once the hero frame scrolls away.
 export function Navigation(currentPath: string): string {
   const home = currentPath === "/";
-  return `<a class="skip-link" href="#main">Skip to content</a>
+  return `<a class="skip-link" href="${home ? "#hero-title" : "#main"}">Skip to content</a>
     <header class="site-header"${home ? " data-home" : ""}>
-      <div class="site-header-inner">${Wordmark()}
+      <div class="site-header-inner wrap">${Wordmark()}
         <nav class="desktop-nav" aria-label="${home ? "Sticky navigation" : "Main navigation"}">${links(currentPath)}</nav>
         <div class="nav-actions">${downloadButton()}<button class="menu-control" type="button" aria-expanded="false" aria-controls="mobile-navigation" hidden>Menu</button></div>
       </div>
@@ -76,9 +76,9 @@ export function Footer(): string {
       ],
     ],
   ] as const;
-  return `<footer class="site-footer"><div class="footer-grid">
-      <div class="footer-brand">${Wordmark()}<p>Your gateway to the web</p></div>
+  return `<footer class="site-footer"><div class="footer-grid wrap">
+      <div class="footer-brand">${Wordmark()}<p>A native Mac browser built on Chromium.</p></div>
       ${groups.map(([title, items]) => `<div class="footer-group"><h2>${title}</h2>${items.map(([href, label]) => `<a href="${href}">${label}</a>`).join("")}</div>`).join("")}
     </div>
-    <div class="footer-bottom"><small>© 2026 Arcusis. All rights reserved.</small><span class="mono">Shaar ${release.version} · MPL-2.0</span><a class="mono" href="#top">Back to top ↑</a></div></footer>`;
+    <div class="footer-bottom wrap"><small>© 2026 Arcusis. All rights reserved.</small><span class="mono">Shaar ${release.version} · MPL-2.0</span><a class="mono" href="#top">Back to top ↑</a></div></footer>`;
 }

@@ -9,49 +9,59 @@ import { Layout } from "./layout";
 import { HeroNavigation } from "./navigation";
 import { FeatureTour } from "./tour";
 
-function DownloadButton(variant: "dark" | "light" = "dark"): string {
-  const cls = variant === "light" ? "split-button split-button--light" : "split-button";
-  return `<a class="${cls}" href="/download/"><span class="split-main"><span aria-hidden="true">↓</span> Download for Mac</span><span class="split-meta">Apple silicon</span></a>`;
+function DownloadButton(): string {
+  return `<a class="button download-button" href="/download/">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg>
+    Download for Mac
+  </a>`;
 }
 
 function Hero(): string {
-  return `<section class="hero-frame" aria-labelledby="hero-title">${Landscape()}${HeroNavigation()}
-    <div class="hero-copy">
-      <h1 id="hero-title">Your gateway<br>to the web</h1>
-      <p class="hero-lede">A native Mac browser powered by Chromium. Separate work, personal life, and projects into Spaces with isolated profiles.</p>
-      <div class="hero-actions">${DownloadButton()}<a class="hero-secondary-link" href="/handbook/">Read the Handbook →</a></div>
-      <p class="hero-meta mono">macOS 26 or later · Free and open source · v${release.version} beta available</p>
+  return `<section class="hero-frame" aria-labelledby="hero-title">
+    ${Landscape()}
+    ${HeroNavigation()}
+    <div class="hero-copy wrap">
+      <h1 id="hero-title" tabindex="-1">Your gateway<br>to the web.</h1>
+      <p class="hero-lede">Shaar is a free, open-source Mac browser built on Chromium. Group tabs in Spaces and keep accounts separate with profiles.</p>
+      <div class="hero-actions">
+        ${DownloadButton()}
+        <a class="hero-secondary-link" href="#preview">View demo <span aria-hidden="true">↓</span></a>
+      </div>
+      <p class="hero-meta">Apple silicon · macOS 26 or later <span>·</span> <a href="/changelog/">v${release.version} beta available</a></p>
     </div>
-    <div class="hero-bottom"><p>Shaar (<span lang="he" dir="rtl">שער</span>) means gateway in Hebrew</p>${SkyControl()}</div>
-  </section>
-  <div class="hero-window">${ShaarDemo()}</div>
-  <div class="beta-bar"><p>Public beta — expect rough edges, and report issues on GitHub.</p><div class="beta-links"><a href="/changelog/">What's in ${release.version}</a><a href="/handbook/">Handbook</a><a href="${repository}">GitHub ↗</a></div></div>`;
+    <div class="hero-bottom">
+      <div class="wrap"><p>Shaar (<span lang="he" dir="rtl">שער</span>) means “gateway” in Hebrew.</p>${SkyControl()}</div>
+    </div>
+  </section>`;
+}
+
+function Preview(): string {
+  return `<section class="preview wrap" id="preview" aria-labelledby="preview-title">
+    <div class="preview-copy">
+      <h2 id="preview-title">Switch Spaces.</h2>
+      <p><span class="preview-instruction">Choose a Space below the tabs. </span>Work and Freight share sign-ins through one profile. Hasbara uses a separate profile.</p>
+      <a class="text-link" href="/handbook/#spaces-and-profiles">Spaces in the Handbook <span aria-hidden="true">→</span></a>
+    </div>
+    ${ShaarDemo()}
+  </section>`;
 }
 
 function Closing(): string {
   return `<section class="closing-band" aria-labelledby="closing-title">
-    <div class="closing-inner">
-      <div class="closing-grid">
-        <div class="closing-copy">
-          <div class="closing-lead">
-            <img src="/assets/shaar-icon.png" width="56" height="56" alt="" loading="lazy" decoding="async">
-            <p class="mono closing-kicker">OPEN SOURCE · MPL-2.0 · APPLE SILICON</p>
-          </div>
-          <h2 id="closing-title">Built in the open.<br>Ready for your Mac.</h2>
-          <p class="closing-desc">Shaar is developed in public by Arcusis. Download the signed beta, inspect the source on GitHub, or build it locally with Xcode 26.</p>
-          <div class="closing-actions">
-            ${DownloadButton("light")}
-            <p class="closing-meta mono">Current release ${release.version} · macOS 26 or later · <a href="/changelog/">Release notes</a></p>
-          </div>
-          <p class="closing-links"><a class="dark-link" href="${repository}">Source on GitHub ↗</a><a class="dark-link" href="/verification/">Verify signature</a><a class="dark-link" href="/privacy/">Privacy details</a><a class="dark-link" href="/building/">Build from source</a></p>
-        </div>
-        <dl class="trust-grid">
-          <div class="trust-cell"><dt class="mono">License</dt><dd><strong>MPL-2.0</strong><span>Full repository public on GitHub, buildable with Xcode 26 and Swift 6.2.</span></dd></div>
-          <div class="trust-cell"><dt class="mono">Release signing</dt><dd><strong>Apple Notarized</strong><span>Developer ID signed and stapled; inspect locally with <code>codesign</code> and <code>spctl</code>.</span></dd></div>
-          <div class="trust-cell"><dt class="mono">Updates</dt><dd><strong>Sparkle Ed25519</strong><span>Signed release archives verified against the public GitHub Pages appcast.</span></dd></div>
-          <div class="trust-cell"><dt class="mono">This website</dt><dd><strong>Zero tracking</strong><span>No analytics, third-party scripts, cookies, or external font requests.</span></dd></div>
-        </dl>
+    <div class="closing-inner wrap">
+      <div class="closing-copy">
+        <img src="/assets/shaar-icon.png" width="88" height="88" alt="" loading="lazy" decoding="async">
+        <h2 id="closing-title">Get Shaar for Mac.</h2>
+        <p>Shaar is in public beta. Expect rough edges and <a href="${repository}/issues">report issues on GitHub</a>.</p>
+        ${DownloadButton()}
+        <p class="closing-meta">Current release <a href="/changelog/">${release.version}</a> · Apple silicon · macOS 26 or later</p>
       </div>
+      <dl class="trust">
+        <div><dt>Source</dt><dd>Licensed under MPL-2.0. <a href="${repository}">View on GitHub</a> or <a href="/building/">build with Xcode 26 and Swift 6.2</a>.</dd></div>
+        <div><dt>Signing</dt><dd>Signed with Developer ID and notarized by Apple. <a href="/verification/">Verify your download</a>.</dd></div>
+        <div><dt>Updates</dt><dd>Sparkle checks for updates and verifies signed release archives.</dd></div>
+        <div><dt>Website</dt><dd>No third-party trackers, analytics scripts or external font requests. <a href="/privacy/">Read about privacy</a>.</dd></div>
+      </dl>
     </div>
   </section>`;
 }
@@ -64,5 +74,5 @@ export function HomePage(fontFiles?: string[]): string {
     heading: "",
     body: "",
   };
-  return Layout(page, `${Hero()}${FeatureTour()}${Closing()}`, fontFiles);
+  return Layout(page, `${Hero()}${Preview()}${FeatureTour()}${Closing()}`, fontFiles);
 }

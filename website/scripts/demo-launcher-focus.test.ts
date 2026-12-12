@@ -48,4 +48,100 @@ test("Escape from the search launcher restores focus to its trigger", () => {
 
   assert.equal(launcher.hidden, true);
   assert.equal(focusCalls, 1);
+
+  trigger.click();
+  launcher.querySelector<HTMLButtonElement>(".demo-close")?.click();
+  assert.equal(launcher.hidden, true);
+  assert.equal(focusCalls, 2);
+});
+
+test("choosing cross-Space result restores focus to original launcher trigger", () => {
+  const dom = parseHTML(ShaarDemo());
+  Object.assign(globalThis, {
+    document: dom.document,
+    Element: dom.Element,
+    HTMLElement: dom.HTMLElement,
+    HTMLButtonElement: dom.HTMLButtonElement,
+    HTMLImageElement: dom.HTMLImageElement,
+    HTMLInputElement: dom.HTMLInputElement,
+  });
+  const trigger = dom.document.querySelector<HTMLButtonElement>(".demo-address");
+  const launcher = dom.document.querySelector<HTMLElement>(".demo-launcher");
+  const input = dom.document.querySelector<HTMLInputElement>(".demo-launcher input");
+  assert.ok(trigger && launcher && input);
+  let focusCalls = 0;
+  trigger.focus = () => {
+    focusCalls += 1;
+  };
+
+  initializeDemo();
+  trigger.click();
+  const crossSpaceResult = launcher.querySelector<HTMLElement>('[data-space="1"]');
+  assert.ok(crossSpaceResult);
+  crossSpaceResult.click();
+
+  assert.equal(launcher.hidden, true);
+  assert.equal(
+    dom.document.querySelector<HTMLElement>('.demo-space[data-space="1"]')?.hidden,
+    false,
+  );
+  assert.equal(focusCalls, 1);
+});
+
+test("cross-Space result falls back to visible address when new-tab trigger gets hidden", () => {
+  const dom = parseHTML(ShaarDemo());
+  Object.assign(globalThis, {
+    document: dom.document,
+    Element: dom.Element,
+    HTMLElement: dom.HTMLElement,
+    HTMLButtonElement: dom.HTMLButtonElement,
+    HTMLImageElement: dom.HTMLImageElement,
+    HTMLInputElement: dom.HTMLInputElement,
+  });
+  const trigger = dom.document.querySelector<HTMLButtonElement>(".demo-new-tab");
+  const address = dom.document.querySelector<HTMLButtonElement>(".demo-address");
+  const launcher = dom.document.querySelector<HTMLElement>(".demo-launcher");
+  assert.ok(trigger && address && launcher);
+  let addressFocusCalls = 0;
+  address.focus = () => {
+    addressFocusCalls += 1;
+  };
+
+  initializeDemo();
+  trigger.click();
+  const crossSpaceResult = launcher.querySelector<HTMLElement>('[data-space="1"]');
+  assert.ok(crossSpaceResult);
+  crossSpaceResult.click();
+
+  assert.equal(trigger.closest("[hidden]") !== null, true);
+  assert.equal(addressFocusCalls, 1);
+});
+
+test("Tab dismisses launcher and returns focus to its trigger", () => {
+  const dom = parseHTML(ShaarDemo());
+  Object.assign(globalThis, {
+    document: dom.document,
+    Element: dom.Element,
+    HTMLElement: dom.HTMLElement,
+    HTMLButtonElement: dom.HTMLButtonElement,
+    HTMLImageElement: dom.HTMLImageElement,
+    HTMLInputElement: dom.HTMLInputElement,
+  });
+  const trigger = dom.document.querySelector<HTMLButtonElement>("[data-launcher]");
+  const launcher = dom.document.querySelector<HTMLElement>(".demo-launcher");
+  const input = dom.document.querySelector<HTMLInputElement>(".demo-launcher input");
+  assert.ok(trigger && launcher && input);
+  let focusCalls = 0;
+  trigger.focus = () => {
+    focusCalls += 1;
+  };
+
+  initializeDemo();
+  trigger.click();
+  const tab = new dom.Event("keydown", { bubbles: true });
+  Object.defineProperty(tab, "key", { value: "Tab" });
+  input.dispatchEvent(tab);
+
+  assert.equal(launcher.hidden, true);
+  assert.equal(focusCalls, 1);
 });

@@ -4,8 +4,6 @@
 
 interface TabGroup {
   root: HTMLElement;
-  tabs: HTMLButtonElement[];
-  panels: HTMLElement[];
   select: (id: string, focusTab?: boolean) => boolean;
 }
 
@@ -14,25 +12,56 @@ function setupTabGroup(
   tabSelector: string,
   panelSelector: string,
 ): TabGroup | null {
+  const tablist = root.querySelector<HTMLElement>('[role="tablist"]');
   const tabs = [...root.querySelectorAll<HTMLButtonElement>(tabSelector)];
   const panels = [...root.querySelectorAll<HTMLElement>(panelSelector)];
-  if (!tabs.length || !panels.length) return null;
+  if (!tablist || !tabs.length || !panels.length) return null;
 
-  const panelIds = new Set(panels.map((panel) => panel.id));
+  const nextButton = root.querySelector<HTMLButtonElement>(".tour-next");
+  let selected = tabs.findIndex((tab) => tab.getAttribute("aria-selected") === "true");
+  const revealSelection = () => {
+    const horizontal = window.getComputedStyle(tablist).flexDirection.startsWith("row");
+    tablist.setAttribute("aria-orientation", horizontal ? "horizontal" : "vertical");
+    const rail = tablist.parentElement;
+    if (nextButton && rail) {
+      nextButton.hidden = !horizontal || tablist.scrollWidth <= rail.clientWidth + 1;
+    }
+    const tab = tabs[selected];
+    if (!horizontal || !tab) return;
+    const end = tab.offsetLeft + tab.offsetWidth;
+    if (tab.offsetLeft < tablist.scrollLeft) tablist.scrollLeft = tab.offsetLeft;
+    else if (end > tablist.scrollLeft + tablist.clientWidth)
+      tablist.scrollLeft = end - tablist.clientWidth;
+  };
 
   const select = (id: string, focusTab = false): boolean => {
-    if (!panelIds.has(id)) return false;
+    const index = tabs.findIndex((tab) => tab.getAttribute("aria-controls") === id);
+    if (index < 0 || !panels.some((panel) => panel.id === id)) return false;
+    selected = index;
     for (const tab of tabs) {
-      const active = tab.getAttribute("aria-controls") === id;
-      tab.setAttribute("aria-selected", active ? "true" : "false");
+      const active = tab === tabs[index];
+      tab.setAttribute("aria-selected", String(active));
       tab.tabIndex = active ? 0 : -1;
-      if (active && focusTab) tab.focus();
     }
-    for (const panel of panels) {
-      panel.hidden = panel.id !== id;
+    for (const panel of panels) panel.hidden = panel.id !== id;
+    revealSelection();
+    if (focusTab) {
+      // A partially visible tab may be covered by the sticky header.
+      tabs[index].focus({ preventScroll: true });
+      tabs[index].scrollIntoView?.({ block: "nearest", inline: "nearest", behavior: "instant" });
     }
     return true;
   };
+
+  if (typeof ResizeObserver === "function") {
+    new ResizeObserver(revealSelection).observe(tablist);
+  } else {
+    window.addEventListener?.("resize", revealSelection);
+  }
+  nextButton?.addEventListener("click", () => {
+    const id = tabs[(selected + 1) % tabs.length].getAttribute("aria-controls");
+    if (id) select(id, true);
+  });
 
   for (const [index, tab] of tabs.entries()) {
     tab.addEventListener("click", () => {
@@ -57,13 +86,9 @@ function setupTabGroup(
     });
   }
 
-  const initialId =
-    tabs
-      .find((tab) => tab.getAttribute("aria-selected") === "true")
-      ?.getAttribute("aria-controls") ?? panels[0].id;
-  select(initialId, false);
+  select(tabs[selected]?.getAttribute("aria-controls") ?? panels[0].id);
 
-  return { root, tabs, panels, select };
+  return { root, select };
 }
 
 export function initializeTour(): void {
@@ -90,7 +115,7 @@ export function initializeTour(): void {
       if (group.select(hash, false)) {
         if (scrollIntoView && typeof group.root.scrollIntoView === "function") {
           const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-          group.root.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "nearest" });
+          group.root.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
         }
         return;
       }
@@ -99,4 +124,18 @@ export function initializeTour(): void {
 
   syncFromHash(false);
   window.addEventListener?.("hashchange", () => syncFromHash(true));
+  document.addEventListener?.("click", (event) => {
+    const link = (event.target as Element | null)?.closest<HTMLAnchorElement>('a[href*="#"]');
+    if (!link) return;
+    const target = new URL(link.href, window.location.href);
+    const current = new URL(window.location.href);
+    if (
+      target.pathname === current.pathname &&
+      target.search === current.search &&
+      target.hash &&
+      target.hash === current.hash
+    ) {
+      syncFromHash(false);
+    }
+  });
 }

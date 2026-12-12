@@ -22,8 +22,9 @@ final class AutoPictureInPicture {
   }
 
   private enum AutomaticRequest: Equatable {
-    case pending(UUID)
-    case accepted
+    case pending(group: UUID, count: Int)
+    case awaitingWindow(until: ContinuousClock.Instant)
+    case confirmed
     case chromium
   }
 
@@ -32,7 +33,7 @@ final class AutoPictureInPicture {
   private(set) var openPages: Set<UUID> = []
   /// One opportunity per departure, including a late media or capture report.
   private var awaitingMedia: [UUID: Departure] = [:]
-  /// Identifies the request that owns each automatic window, including pending opens.
+  /// Overlapping enters for one document compete for the same PiP window.
   private var automaticRequests: [UUID: AutomaticRequest] = [:]
   private var visiblePages: Set<UUID> = []
 
@@ -78,24 +79,54 @@ final class AutoPictureInPicture {
       }
       // Closing PiP itself changes the media report. Do not let that report reopen it.
       awaitingMedia[page] = nil
+      if case .awaitingWindow(let deadline) = automaticRequests[page], now < deadline {
+        continue
+      }
       if engine.handlesAutomatically(page) {
         automaticRequests[page] = .chromium
         continue
       }
-      let request = UUID()
-      automaticRequests[page] = .pending(request)
-      engine.enter(page) { [weak self] accepted in
-        guard let self, automaticRequests[page] == .pending(request) else { return }
-        automaticRequests[page] = accepted ? .accepted : nil
+      requestAutomaticWindow(page)
+    }
+  }
+
+  private func requestAutomaticWindow(_ page: UUID) {
+    // A second departure can race the reply to the first. One success owns the
+    // window, but a rejection only settles its own attempt.
+    let group: UUID
+    if case .pending(let current, let count) = automaticRequests[page] {
+      group = current
+      automaticRequests[page] = .pending(group: group, count: count + 1)
+    } else {
+      group = UUID()
+      automaticRequests[page] = .pending(group: group, count: 1)
+    }
+    engine.enter(page) { [weak self] accepted in
+      guard let self, case .pending(let current, let count) = automaticRequests[page],
+        current == group
+      else { return }
+      if !accepted {
+        automaticRequests[page] = count > 1 ? .pending(group: group, count: count - 1) : nil
+      } else if openPages.contains(page) {
+        automaticRequests[page] = .confirmed
         closeAutomaticWindowIfVisible(page)
+      } else {
+        // Allow the media tracker's two-second retry and its sample deadline.
+        // A much later manual window must not inherit an unconfirmed enter.
+        automaticRequests[page] = .awaitingWindow(until: .now.advanced(by: .seconds(3)))
       }
     }
   }
 
-  func pictureInPictureChanged(_ page: UUID, active: Bool) {
+  func pictureInPictureChanged(
+    _ page: UUID, active: Bool, now: ContinuousClock.Instant = .now
+  ) {
     awaitingMedia[page] = nil
     if active {
       openPages.insert(page)
+      if case .awaitingWindow(let deadline) = automaticRequests[page] {
+        automaticRequests[page] = now < deadline ? .confirmed : nil
+      }
       closeAutomaticWindowIfVisible(page)
     } else {
       openPages.remove(page)
@@ -106,7 +137,7 @@ final class AutoPictureInPicture {
   private func closeAutomaticWindowIfVisible(_ page: UUID) {
     // A manual window can race an automatic request that ultimately fails.
     guard visiblePages.contains(page), openPages.contains(page),
-      automaticRequests[page] == .accepted || automaticRequests[page] == .chromium
+      automaticRequests[page] == .confirmed || automaticRequests[page] == .chromium
     else { return }
     automaticRequests[page] = nil
     engine.exit(page)
@@ -114,13 +145,9 @@ final class AutoPictureInPicture {
 
   func documentCommitted(_ page: UUID) {
     awaitingMedia[page] = nil
-    // Same-document history changes also commit. Keep an already confirmed
-    // window until Chromium reports it closed, but drop pending ownership.
-    if !openPages.contains(page)
-      || (automaticRequests[page] != .accepted && automaticRequests[page] != .chromium)
-    {
-      automaticRequests[page] = nil
-    }
+    // BrowserEngine calls this only when the document changes. The bridge
+    // remains authoritative for whether a window is still open.
+    automaticRequests[page] = nil
   }
 
   func forget(_ page: UUID) {

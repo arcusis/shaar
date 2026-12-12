@@ -62,9 +62,8 @@ final class DevToolsProbe {
     try expect(
       engine.openChromiumDeveloperTools(for: target), "site-control action opens built-in DevTools")
     do {
-      try await waitForSettled("DevTools docks inside the selected page card") {
-        self.isDocked(identity, page: inspected, container: card)
-      }
+      try await waitForDock(
+        "DevTools docks inside the selected page card", identity, page: inspected, card: card)
     } catch {
       throw Failure(
         "\(error.localizedDescription): \(Self.dockDescription(runtime, identity, inspected, card))"
@@ -81,9 +80,8 @@ final class DevToolsProbe {
       "opening DevTools never orders the probe window onscreen")
     let page = inspected
     try expect(!page.isHidden && !tools.isHidden, "selected native page and inspector are unhidden")
-    let unparked = card.bounds
-    recordDock("unparked", card: card, page: page)
-    let initial = try await verifyDockResize(identity, page: page, card: card)
+    let unparked = (card: card.bounds, page: page.frame)
+    let initial = try await verifyDockResize(identity, page: page, card: card, unparked: unparked)
     try expect(
       NSApp.windows.allSatisfy { !$0.isVisible }, "dock resize leaves all probe windows hidden")
 
@@ -118,7 +116,7 @@ final class DevToolsProbe {
       try await waitForSettled("reopening restores the engine's remembered dock layout") {
         self.recordDock("reopened", card: card, page: page)
         return self.isDocked(identity, page: page, container: card)
-          && Self.rememberedDockFrameMatches(unparked, card.bounds)
+          && Self.rememberedDockFrameMatches(unparked.card, card.bounds)
           && Self.restoredDockFrameMatches(
             initial: initial.page, original: initial.card, restored: card.bounds, page: page.frame)
       }
@@ -181,9 +179,54 @@ final class DevToolsProbe {
       && container.subviews.last === page
   }
 
-  private func verifyDockResize(_ identity: String, page: NSView, card: NSView)
-    async throws -> (card: NSRect, page: NSRect)
-  {
+  typealias DockFrame = (card: NSRect, page: NSRect)
+
+  private func waitForDock(
+    _ message: String, _ identity: String, page: NSView, card: NSView, unparked: DockFrame? = nil
+  ) async throws {
+    var anchor: DockFrame?
+    try await waitForSettled(message) {
+      self.recordDock(unparked == nil ? "unparked" : "parked", card: card, page: page)
+      let sample = (card: card.bounds, page: page.frame)
+      guard self.isDocked(identity, page: page, container: card),
+        Self.dockSampleMatches(sample, unparked: unparked)
+      else {
+        anchor = nil
+        return false
+      }
+      guard let first = anchor else {
+        anchor = sample
+        return true
+      }
+      guard Self.rememberedDockFrameMatches(first.card, sample.card),
+        Self.rememberedDockFrameMatches(first.page, sample.page)
+      else {
+        anchor = nil
+        return false
+      }
+      return true
+    }
+  }
+
+  static func dockSampleMatches(_ sample: DockFrame, unparked: DockFrame?) -> Bool {
+    guard let unparked else {
+      // A hidden frontend can stay suspended at the fallback crop until parked.
+      return rightDockWidth(card: sample.card, page: sample.page) != nil
+        || isEmptyBoundsPlaceholder(sample.page, in: sample.card)
+    }
+    if isEmptyBoundsPlaceholder(unparked.page, in: unparked.card) {
+      // No measured splitter yet. Reject both the parked fallback and the
+      // original crop with only its height clipped by AppKit.
+      return rightDockWidth(card: sample.card, page: sample.page) != nil
+        && abs(sample.page.width - unparked.page.width) > 1
+    }
+    return restoredDockFrameMatches(
+      initial: unparked.page, original: unparked.card, restored: sample.card, page: sample.page)
+  }
+
+  private func verifyDockResize(
+    _ identity: String, page: NSView, card: NSView, unparked: DockFrame
+  ) async throws -> DockFrame {
     // SwiftUI owns the card's frame. Resize its window so the native host,
     // page and dock receive the same resize notifications as during real use.
     guard let window = card.window, !window.isVisible else {
@@ -197,11 +240,9 @@ final class DevToolsProbe {
     guard window.alphaValue == 0, !window.isKeyWindow else {
       throw Failure("DevTools resize requires a transparent, non-key probe window")
     }
-    try await waitForSettled("DevTools applies the engine's dock bounds") {
-      self.recordDock("parked", card: card, page: page)
-      return self.isDocked(identity, page: page, container: card)
-        && Self.rightDockWidth(card: card.bounds, page: page.frame) != nil
-    }
+    try await waitForDock(
+      "DevTools applies the engine's dock bounds", identity, page: page, card: card,
+      unparked: unparked)
     let initial = page.frame
     let frame = window.frame
     let bounds = card.bounds

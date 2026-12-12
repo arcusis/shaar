@@ -47,7 +47,7 @@ final class BrowserRuntimeClient {
   var onTabClosed: ((String, String) -> Void)?
   var onTabActivated: ((String, String) -> Void)?
   var onRendererGone: ((String, String, String, Int32) -> Void)?
-  var onDocumentCommitted: ((String, String) -> Void)?
+  var onDocumentCommitted: ((String, String, Bool) -> Void)?
   var onTabLifecycle: ((String, String, Bool, Bool) -> Void)?
   var onNewTab: ((String, String, String, String?, Bool) -> Void)?
 

@@ -10,19 +10,31 @@ import Foundation
 final class AutoPictureInPicture {
   struct Engine {
     /// Asks the page to open picture-in-picture for its playing video.
-    var enter: (UUID) -> Void
+    var enter: (UUID, @escaping @MainActor @Sendable (Bool) -> Void) -> Void
     var exit: (UUID) -> Void
     /// Chromium opens its own automatic picture-in-picture for this page.
     var handlesAutomatically: (UUID) -> Bool
   }
 
+  private struct Departure {
+    let deadline: ContinuousClock.Instant
+    var awaitingPlayback = true
+  }
+
+  private enum AutomaticRequest: Equatable {
+    case pending(UUID)
+    case accepted
+    case chromium
+  }
+
   private let engine: Engine
   /// Pages with an open picture-in-picture window, as reported by the engine.
   private(set) var openPages: Set<UUID> = []
-  /// Pages whose window opened, or is opening, because they left the screen.
-  private var automaticPages: Set<UUID> = []
+  /// One opportunity per departure, including a late media or capture report.
+  private var awaitingMedia: [UUID: Departure] = [:]
+  /// Identifies the request that owns each automatic window, including pending opens.
+  private var automaticRequests: [UUID: AutomaticRequest] = [:]
   private var visiblePages: Set<UUID> = []
-  private var mediaSessions: [UUID: MediaSessionState] = [:]
 
   init(engine: Engine) {
     self.engine = engine
@@ -31,73 +43,103 @@ final class AutoPictureInPicture {
   /// Called with the pages on screen after every selection change.
   func visiblePagesChanged(
     to visible: Set<UUID>, sessions: [UUID: MediaSessionState],
-    capturingPages: Set<UUID> = [], allowed: (UUID) -> Bool
+    capturingPages: Set<UUID> = [], now: ContinuousClock.Instant = .now,
+    allowed: (UUID) -> Bool
   ) {
-    let updated = Set(sessions.keys.filter { mediaSessions[$0] != sessions[$0] })
     let hidden = visiblePages.subtracting(visible)
     let shown = visible.subtracting(visiblePages)
     visiblePages = visible
-    // A window still opening stays tracked so it closes when it arrives.
-    for page in shown where automaticPages.contains(page) && openPages.contains(page) {
-      automaticPages.remove(page)
-      engine.exit(page)
+    // Reports can trail a switch. Only accept them during that switch's
+    // activation budget, without keeping a timer alive for every hidden tab.
+    if !hidden.isEmpty || !shown.isEmpty { awaitingMedia.removeAll() }
+    for page in hidden.subtracting(openPages) {
+      awaitingMedia[page] = Departure(
+        deadline: now.advanced(by: .seconds(PictureInPictureEnterGate.activationTimeout)))
     }
-    for page in hidden {
-      automaticPages.remove(page)
+    for page in shown {
+      if automaticRequests[page] == .chromium && !openPages.contains(page) {
+        automaticRequests[page] = nil
+      }
+      closeAutomaticWindowIfVisible(page)
+    }
+    for (page, departure) in awaitingMedia {
+      guard now < departure.deadline, allowed(page) else {
+        awaitingMedia[page] = nil
+        continue
+      }
       guard
-        shouldOpen(
-          page, state: sessions[page], capturing: capturingPages.contains(page), allowed: allowed)
-      else { continue }
-      automaticPages.insert(page)
-      if !engine.handlesAutomatically(page) { engine.enter(page) }
+        capturingPages.contains(page)
+          || (departure.awaitingPlayback && canAutomaticallyPopOut(sessions[page]))
+      else {
+        // A known paused, muted or audio-only session cannot become eligible
+        // through a later background start. Capture reports arrive separately.
+        if sessions[page] != nil { awaitingMedia[page]?.awaitingPlayback = false }
+        continue
+      }
+      // Closing PiP itself changes the media report. Do not let that report reopen it.
+      awaitingMedia[page] = nil
+      if engine.handlesAutomatically(page) {
+        automaticRequests[page] = .chromium
+        continue
+      }
+      let request = UUID()
+      automaticRequests[page] = .pending(request)
+      engine.enter(page) { [weak self] accepted in
+        guard let self, automaticRequests[page] == .pending(request) else { return }
+        automaticRequests[page] = accepted ? .accepted : nil
+        closeAutomaticWindowIfVisible(page)
+      }
     }
-    let updatedHidden = updated.union(capturingPages).subtracting(visible).subtracting(hidden)
-    for page in updatedHidden where !automaticPages.contains(page) {
-      guard
-        shouldOpen(
-          page, state: sessions[page], capturing: capturingPages.contains(page), allowed: allowed)
-      else { continue }
-      automaticPages.insert(page)
-      if !engine.handlesAutomatically(page) { engine.enter(page) }
-    }
-    mediaSessions = sessions
   }
 
   func pictureInPictureChanged(_ page: UUID, active: Bool) {
+    awaitingMedia[page] = nil
     if active {
       openPages.insert(page)
-      // The window opened after the page came back on screen.
-      if automaticPages.contains(page) && visiblePages.contains(page) {
-        automaticPages.remove(page)
-        engine.exit(page)
-      }
+      closeAutomaticWindowIfVisible(page)
     } else {
       openPages.remove(page)
-      automaticPages.remove(page)
+      automaticRequests[page] = nil
+    }
+  }
+
+  private func closeAutomaticWindowIfVisible(_ page: UUID) {
+    // A manual window can race an automatic request that ultimately fails.
+    guard visiblePages.contains(page), openPages.contains(page),
+      automaticRequests[page] == .accepted || automaticRequests[page] == .chromium
+    else { return }
+    automaticRequests[page] = nil
+    engine.exit(page)
+  }
+
+  func documentCommitted(_ page: UUID) {
+    awaitingMedia[page] = nil
+    // Same-document history changes also commit. Keep an already confirmed
+    // window until Chromium reports it closed, but drop pending ownership.
+    if !openPages.contains(page)
+      || (automaticRequests[page] != .accepted && automaticRequests[page] != .chromium)
+    {
+      automaticRequests[page] = nil
     }
   }
 
   func forget(_ page: UUID) {
     openPages.remove(page)
-    automaticPages.remove(page)
+    automaticRequests[page] = nil
+    awaitingMedia[page] = nil
     visiblePages.remove(page)
-    mediaSessions[page] = nil
   }
 
   func forgetAll() {
     openPages.removeAll()
-    automaticPages.removeAll()
+    automaticRequests.removeAll()
+    awaitingMedia.removeAll()
     visiblePages.removeAll()
-    mediaSessions.removeAll()
   }
 
-  private func shouldOpen(
-    _ page: UUID, state: MediaSessionState?, capturing: Bool, allowed: (UUID) -> Bool
-  ) -> Bool {
-    guard !openPages.contains(page) else { return false }
-    let playingVideo = state.map { $0.isPlaying && $0.hasVideo && !$0.silent } ?? false
-    guard playingVideo || capturing else { return false }
-    return allowed(page)
+  private func canAutomaticallyPopOut(_ state: MediaSessionState?) -> Bool {
+    guard let state, state.pictureInPicture == nil else { return false }
+    return state.prefersPlaybackControls && state.hasVideo
   }
 }
 
@@ -106,6 +148,7 @@ final class AutoPictureInPicture {
 /// different target drops that work; a re-entrant reconcile for the same target preserves the wait.
 /// The engine may answer off the main thread; the lock covers the reply.
 final class PictureInPictureEnterGate: @unchecked Sendable {
+  static let activationTimeout: TimeInterval = 0.4
   private let lock = NSLock()
   private var nextSwitch = 0
   private var openSwitch: Int?
@@ -222,7 +265,7 @@ final class PictureInPictureEnterGate: @unchecked Sendable {
   /// Returns false when this switch requested nothing, so the caller activates immediately.
   @MainActor
   func deferActivationIfRequested(
-    timeout: TimeInterval = 0.4,
+    timeout: TimeInterval = PictureInPictureEnterGate.activationTimeout,
     perform: @escaping @MainActor () -> Void
   ) -> Bool {
     let action = MainActorOnce(perform)

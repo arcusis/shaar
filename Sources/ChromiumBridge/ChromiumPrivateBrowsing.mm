@@ -4,6 +4,7 @@
 
 #import "ChromiumRuntimeInternal.h"
 #import "ChromiumShaarPrivateSupport.h"
+#import "ChromiumShaarRuntimeInternal.h"
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <dlfcn.h>
@@ -327,6 +328,20 @@ void PrivateLifecycleFinish(void (^completion)(BOOL), BOOL accepted) {
   return ARCPrivateShaarSubmit(self, PrivateScope(state[@"contexts"][contextID]),
       PrivateWindow(state[@"windows"][windowID]), PrivateTab(state[@"tabs"][tabID]),
       operation, payload, ^(NSDictionary *reply) {}, nullptr);
+}
+
+- (BOOL)exitFullscreenForPrivateTabID:(NSString *)tabID windowID:(NSString *)windowID
+                           contextID:(NSString *)contextID {
+  if (!NSThread.isMainThread ||
+      ![self privateTabOwned:tabID windowID:windowID contextID:contextID]) return NO;
+  NSString *selected = ARCPrivateShaarState(self)[@"windows"][windowID][@"selectedTabID"];
+  if (![selected isEqualToString:tabID]) return NO;
+  if ([self nativeFullscreenExitSupported])
+    return [self privateTabOperation:kShaarOpTabExitFullscreen tabID:tabID
+                          windowID:windowID contextID:contextID payload:@{@"schemaVersion": @1}];
+  [self evaluateInPrivateTabID:tabID windowID:windowID contextID:contextID
+                        script:kShaarLegacyFullscreenExit completion:^(NSString *) {}];
+  return YES;
 }
 
 - (BOOL)performPrivatePageZoomAction:(NSString *)action tabID:(NSString *)tabID
@@ -718,6 +733,14 @@ void PrivateLifecycleFinish(void (^completion)(BOOL), BOOL accepted) {
     }
     return;
   }
+  if (event->kind == SHAAR_EVENT_TAB && [payload[@"kind"] isEqual:@"fullscreen"]) {
+    if ([self privateTabOwned:tabID windowID:windowID contextID:contextID] &&
+        [payload[@"schemaVersion"] isEqual:@1] && PrivateIsJSONBoolean(payload[@"active"]) &&
+        self.onPrivateTabFullscreenChanged) {
+      self.onPrivateTabFullscreenChanged(contextID, windowID, tabID, [payload[@"active"] boolValue]);
+    }
+    return;
+  }
   if (event->kind == SHAAR_EVENT_TAB && [payload[@"kind"] isEqual:@"lifecycle"]) {
     if ([self privateTabOwned:tabID windowID:windowID contextID:contextID] &&
         self.onPrivateTabLifecycle) {
@@ -757,6 +780,8 @@ void PrivateLifecycleFinish(void (^completion)(BOOL), BOOL accepted) {
       ![self privateTabOwned:tabID windowID:windowID contextID:contextID]) return;
   NSDictionary *failure = [payload[@"failure"] isKindOfClass:NSDictionary.class]
       ? payload[@"failure"] : nil;
+  if ([failure[@"descriptionCode"] isEqual:@"renderer_gone"] && self.onPrivateTabFullscreenChanged)
+    self.onPrivateTabFullscreenChanged(contextID, windowID, tabID, NO);
   if ([payload[@"phase"] isEqual:@"stopped"] &&
       [failure[@"descriptionCode"] isEqual:@"cancelled"]) return;
   NSMutableDictionary *tab = state[@"tabs"][tabID];
@@ -772,6 +797,9 @@ void PrivateLifecycleFinish(void (^completion)(BOOL), BOOL accepted) {
       [payload[@"title"] isKindOfClass:NSString.class] ? payload[@"title"] : @"",
       [payload[@"loading"] boolValue], [payload[@"canGoBack"] boolValue],
       [payload[@"canGoForward"] boolValue]);
+  if ([payload[@"phase"] isEqual:@"committed"] && self.onPrivateDocumentCommitted)
+    self.onPrivateDocumentCommitted(contextID, windowID, tabID,
+                                    payload[@"sameDocument"] == (__bridge id)kCFBooleanTrue);
   if (payload[@"failure"] && self.onPrivateNavigationFailed)
     self.onPrivateNavigationFailed(contextID, windowID, tabID,
       @"Private navigation failed.");

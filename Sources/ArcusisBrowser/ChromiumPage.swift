@@ -21,6 +21,8 @@ struct ChromiumPageContextMenuActions {
   var inspect: () -> Void = {}
   var canPrint: () -> Bool = { false }
   var printPage: () -> Void = {}
+  var focusPage: () -> Void = {}
+  var pageContext: (NSView) -> PageContextActions? = { _ in nil }
 }
 
 struct ChromiumPage: NSViewRepresentable {
@@ -97,6 +99,12 @@ struct ChromiumPage: NSViewRepresentable {
         else { return }
         _ = runtime.printTabID(
           tabID.uuidString, windowID: engine.windowID, profileID: profileID.uuidString)
+      },
+      focusPage: { [weak engine] in engine?.focusPage(tabID) },
+      pageContext: { [weak engine] source in
+        guard let engine else { return nil }
+        return PageContextActions(
+          engine: engine, tabID: tabID, source: source, pasteboard: pasteboard)
       }
     )
   }
@@ -131,6 +139,9 @@ final class ChromiumPageContainerView: NSView {
   private var shownTabID: UUID?
   private var selectionOrder: UInt64 = 0
   private var rightClickMonitor: Any?
+  private var menuTrackingObserver: NSObjectProtocol?
+  // Remember a callback even on builds that omit Objective-C protocol metadata.
+  private weak var nativeMenuPage: NSView?
   private var pendingFallbackContextMenuTask: Task<Void, Never>?
   var contextMenuActions: ChromiumPageContextMenuActions?
 
@@ -144,6 +155,12 @@ final class ChromiumPageContainerView: NSView {
     super.viewDidMoveToWindow()
     teardownRightClickMonitor()
     guard window != nil else { return }
+    // Chromium may present and dismiss its native menu before the fallback timer fires.
+    menuTrackingObserver = NotificationCenter.default.addObserver(
+      forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated { self?.pendingFallbackContextMenuTask?.cancel() }
+    }
     rightClickMonitor = NSEvent.addLocalMonitorForEvents(
       matching: [.rightMouseDown, .leftMouseDown]
     ) { [weak self] event in
@@ -155,10 +172,22 @@ final class ChromiumPageContainerView: NSView {
   private func teardownRightClickMonitor() {
     pendingFallbackContextMenuTask?.cancel()
     pendingFallbackContextMenuTask = nil
+    if let observer = menuTrackingObserver {
+      NotificationCenter.default.removeObserver(observer)
+      menuTrackingObserver = nil
+    }
     if let monitor = rightClickMonitor {
       NSEvent.removeMonitor(monitor)
       rightClickMonitor = nil
     }
+  }
+
+  /// The patched engine registers this protocol at load time, before even an editable
+  /// or subframe click, where Chromium intentionally skips the extension callback.
+  func usesFallbackMenu(
+    for page: NSView, lookup: (String) -> Protocol? = NSProtocolFromString
+  ) -> Bool {
+    nativeMenuPage !== page && lookup("ShaarPageMenuExtension") == nil
   }
 
   private func handlePotentialContextMenuClick(_ event: NSEvent) {
@@ -166,49 +195,79 @@ final class ChromiumPageContainerView: NSView {
       event.type == .rightMouseDown
       || (event.type == .leftMouseDown
         && event.modifierFlags.intersection(.deviceIndependentFlagsMask).contains(.control))
-    guard isContextClick else {
-      pendingFallbackContextMenuTask?.cancel()
-      pendingFallbackContextMenuTask = nil
-      return
-    }
-    guard
-      let hostWindow = window,
-      event.window === hostWindow,
-      hostWindow.isVisible,
-      hostWindow.attachedSheet == nil,
-      !isHiddenOrHasHiddenAncestor,
-      pageView != nil,
-      contextMenuActions != nil
+    pendingFallbackContextMenuTask?.cancel()
+    pendingFallbackContextMenuTask = nil
+    guard isContextClick, let hostWindow = window,
+      event.window === hostWindow, hostWindow.isVisible, hostWindow.attachedSheet == nil,
+      let pageView, !pageView.isHiddenOrHasHiddenAncestor, pageView.superview === self,
+      let hit = hostWindow.contentView?.hitTest(event.locationInWindow),
+      hit === pageView || hit.isDescendant(of: pageView),
+      let actions = contextMenuActions
     else { return }
 
-    let point = convert(event.locationInWindow, from: nil)
-    guard bounds.contains(point) else { return }
-    if let hit = hostWindow.contentView?.hitTest(event.locationInWindow),
-      hit !== self, !hit.isDescendant(of: self)
-    {
-      return
-    }
-
-    pendingFallbackContextMenuTask?.cancel()
-    pendingFallbackContextMenuTask = Task { @MainActor [weak self] in
+    let point = pageView.convert(event.locationInWindow, from: nil)
+    let bounds = pageView.bounds
+    guard bounds.contains(point), bounds.width > 0, bounds.height > 0 else { return }
+    let x = (point.x - bounds.minX) / bounds.width
+    let y = (pageView.isFlipped ? point.y - bounds.minY : bounds.maxY - point.y) / bounds.height
+    let tab = shownTabID
+    let document = actions.currentURL()
+    // Resolve split focus before handing the click to either menu implementation.
+    let context = actions.pageContext(pageView)
+    guard usesFallbackMenu(for: pageView) else { return }
+    context?.watchClick()
+    pendingFallbackContextMenuTask = Task { @MainActor [weak self, weak pageView] in
       try? await Task.sleep(for: .milliseconds(70))
-      guard !Task.isCancelled,
-        let self,
-        let currentWindow = self.window,
-        currentWindow === hostWindow,
-        currentWindow.isVisible,
-        currentWindow.attachedSheet == nil,
-        !self.isHiddenOrHasHiddenAncestor,
-        RunLoop.main.currentMode != .eventTracking,
-        let menu = self.makeContextMenu()
+      guard !Task.isCancelled, let self, let pageView,
+        self.pageView === pageView, self.shownTabID == tab,
+        actions.currentURL() == document, RunLoop.main.currentMode != .eventTracking
       else { return }
-      if let pageView = self.pageView,
-        let responder = currentWindow.firstResponder as? NSView,
-        !responder.isDescendant(of: self)
-      {
-        currentWindow.makeFirstResponder(pageView)
+      let menu = NSMenu()
+      menu.autoenablesItems = false
+      if let context, !(await context.populate(menu, x: x, y: y)) {
+        return
       }
+      guard !Task.isCancelled, self.window === hostWindow, hostWindow.isKeyWindow,
+        hostWindow.isVisible, hostWindow.attachedSheet == nil, self.pageView === pageView,
+        self.shownTabID == tab, actions.currentURL() == document,
+        pageView.superview === self, !pageView.isHiddenOrHasHiddenAncestor,
+        RunLoop.main.currentMode != .eventTracking
+      else { return }
+      self.focusForMenu(pageView)
+      guard self.makeContextMenu(menu) != nil else { return }
+      self.pendingFallbackContextMenuTask = nil
       NSMenu.popUpContextMenu(menu, with: event, for: self)
+    }
+  }
+
+  private func focusForMenu(_ page: NSView) {
+    guard let window, window.isKeyWindow, window.attachedSheet == nil,
+      (window.firstResponder as? NSView)?.isDescendant(of: page) != true
+    else { return }
+    contextMenuActions?.focusPage()
+  }
+
+  /// Called synchronously by the detached Chromium menu before tracking begins.
+  /// Only the owning page can supply commands. The native model retains all original indices.
+  @objc(shaarExtendPageMenu:fromView:withContext:)
+  func extendPageMenu(_ menu: NSMenu, from source: NSView, context value: [String: Any]) {
+    guard let pageView, let tab = shownTabID, pageView.superview === self,
+      source === pageView || source.isDescendant(of: pageView),
+      !source.isHiddenOrHasHiddenAncestor
+    else { return }
+    pendingFallbackContextMenuTask?.cancel()
+    pendingFallbackContextMenuTask = nil
+    guard let actions = contextMenuActions, let page = actions.currentURL(),
+      value["editable"] as? Bool == false, let hit = PageContextHit(value: value, page: page),
+      let context = actions.pageContext(pageView), context.isCurrent
+    else { return }
+    nativeMenuPage = pageView
+    focusForMenu(pageView)
+    context.append(hit, to: menu) { [weak self, weak pageView, weak source] in
+      guard let self, let pageView, let source else { return false }
+      return self.shownTabID == tab && self.pageView === pageView && pageView.superview === self
+        && (source === pageView || source.isDescendant(of: pageView))
+        && !source.isHiddenOrHasHiddenAncestor
     }
   }
 
@@ -219,9 +278,8 @@ final class ChromiumPageContainerView: NSView {
     makeContextMenu()
   }
 
-  func makeContextMenu() -> NSMenu? {
+  func makeContextMenu(_ menu: NSMenu = NSMenu()) -> NSMenu? {
     guard let actions = contextMenuActions else { return nil }
-    let menu = NSMenu()
     menu.autoenablesItems = false
 
     let backItem = NSMenuItem(
@@ -254,10 +312,9 @@ final class ChromiumPageContainerView: NSView {
     menu.addItem(copyURLItem)
 
     let hasResponderTarget: (Selector) -> Bool = { action in
-      guard let pageView = self.pageView else { return false }
-      let sender: Any =
-        (self.window?.firstResponder as? NSView).flatMap({ $0.isDescendant(of: self) ? $0 : nil })
-        ?? pageView
+      guard let pageView = self.pageView, let sender = self.window?.firstResponder as? NSView,
+        sender.isDescendant(of: pageView)
+      else { return false }
       return NSApp?.target(forAction: action, to: nil, from: sender) != nil
     }
 
@@ -378,13 +435,7 @@ final class ChromiumPageContainerView: NSView {
       previous.removeFromSuperview()
     }
     pageView = page
-    if page.superview !== self {
-      page.removeFromSuperview()
-      page.translatesAutoresizingMaskIntoConstraints = true
-      page.frame = bounds
-      page.autoresizingMask = [.width, .height]
-      addSubview(page)
-    }
+    mountIfNeeded(page)
     page.isHidden = false
     layoutSubtreeIfNeeded()
     return changed
@@ -414,16 +465,20 @@ final class ChromiumPageContainerView: NSView {
     }
     pageView = page
     if let page {
-      if page.superview !== self {
-        page.removeFromSuperview()
-        page.translatesAutoresizingMaskIntoConstraints = true
-        page.frame = bounds
-        page.autoresizingMask = [.width, .height]
-        addSubview(page)
-      }
+      mountIfNeeded(page)
       layoutSubtreeIfNeeded()
     }
     return true
+  }
+
+  private func mountIfNeeded(_ page: NSView) {
+    guard page.superview !== self else { return }
+    page.removeFromSuperview()
+    page.translatesAutoresizingMaskIntoConstraints = true
+    page.autoresizingMask = [.width, .height]
+    // Chromium docks DevTools in the page's superview synchronously on frame changes.
+    addSubview(page)
+    page.frame = bounds
   }
 
   override func viewDidChangeEffectiveAppearance() {

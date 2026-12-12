@@ -77,6 +77,7 @@ final class NativeBrowserContext {
   let hosting: NSHostingView<BrowserWindow>
   let contentView: NSView
   let titlebarDragView: NSView
+  let htmlFullscreen = HTMLFullscreenPresentation()
   var observers: [NSObjectProtocol] = []
   var workspaceObservers: [NSObjectProtocol] = []
   var geometryTask: Task<Void, Never>?
@@ -139,7 +140,6 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
   private var previousHelpMenu: NSMenu?
   private var engineRequestedWindows: Set<String> = []
   private var authoredPopupWindows: Set<String> = []
-  private var htmlFullscreenEnteredNative: Set<UUID> = []
   /// Set only by the production entry point; probes and tests never check for updates.
   var updater: AppUpdater?
   var onClosed: ((UUID, Bool) -> Void)?
@@ -234,7 +234,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     }
   }
 
-  private var activeMiniWindow: MiniBrowserController? {
+  var activeMiniWindow: MiniBrowserController? {
     var window = keyWindow()
     while let parent = window?.sheetParent { window = parent }
     return miniWindows.values.first { !$0.engine.isClosed && $0.window === window }
@@ -245,14 +245,19 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
   }
 
   private var copyURLTarget: (store: BrowserStore?, menusEnabled: Bool) {
+    guard !events.runtime.isQuitting else { return (nil, false) }
     if let mini = activeMiniWindow {
-      return (mini.store, !events.runtime.isQuitting && mini.window.attachedSheet == nil)
+      return (mini.store, mini.window.attachedSheet == nil)
     }
-    return (activeBrowserStore, canPerform(.editSpace))
+    if let owner = privateHost?.activeOwner {
+      return (owner.store, owner.window.attachedSheet == nil)
+    }
+    guard let context = activeContext else { return (nil, false) }
+    return (context.store, context.window.attachedSheet == nil)
   }
 
   static func copyURLMenuAvailable(in store: BrowserStore?, menusEnabled: Bool) -> Bool {
-    guard menusEnabled, let store, !store.commandIsOpen,
+    guard menusEnabled, let store, store.sheet == nil, !store.commandIsOpen,
       let url = store.session.selectedPage?.tab.url
     else { return false }
     return BrowserStore.canCopyURL(url)
@@ -509,6 +514,10 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     if command == .newMiniWindow {
       return privateHost?.hasActiveWindow != true && miniWindowTarget != nil
     }
+    if command == .fullScreen, let mini = activeMiniWindow {
+      return MiniBrowserWindow.fullscreenExit(
+        in: mini.store, hasAttachedSheet: mini.window.attachedSheet != nil) != nil
+    }
     if command == .nextWindow || command == .previousWindow {
       return Self.cycledWindow(
         from: keyWindow(), among: NSApp.windows.filter(\.isVisible),
@@ -633,6 +642,11 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       return
     }
     if performAppCommand(command) { return }
+    if command == .fullScreen, let mini = activeMiniWindow {
+      MiniBrowserWindow.fullscreenExit(
+        in: mini.store, hasAttachedSheet: mini.window.attachedSheet != nil)?()
+      return
+    }
     if privateHost?.hasActiveWindow == true {
       privateHost?.perform(command)
       return
@@ -949,7 +963,12 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       .previousWindow,
       .openFile, .settings, .quit, .checkForUpdates:
       break
-    case .fullScreen: context.window.toggleFullScreen(nil)
+    case .fullScreen:
+      if context.store.isHTMLFullscreen {
+        context.store.exitHTMLFullscreen()
+      } else {
+        context.window.toggleFullScreen(nil)
+      }
     }
   }
 
@@ -1261,7 +1280,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     do {
       let mini = try MiniBrowserController(
         events: events, target: target.store, targetWindow: target.window, url: url,
-        destination: destination)
+        destination: destination, presentsWindow: presentation == .visible)
       let id = mini.engine.windowID
       miniWindows[id] = mini
       mini.onClosed = { [weak self] in self?.miniWindows[id] = nil }
@@ -1355,17 +1374,9 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
         await sharedExtensions.reconcile(profileID: profileID)
       }
     }
-    engine.onHTMLFullscreenChanged = { [weak self] active in
-      guard let self, self.presentation == .visible, let context = self.contexts[id] else { return }
-      let isNativeFullScreen = context.window.styleMask.contains(.fullScreen)
-      if active {
-        if !isNativeFullScreen {
-          self.htmlFullscreenEnteredNative.insert(id)
-          context.window.toggleFullScreen(nil)
-        }
-      } else if self.htmlFullscreenEnteredNative.remove(id) != nil, isNativeFullScreen {
-        context.window.toggleFullScreen(nil)
-      }
+    if presentation == .visible {
+      context.htmlFullscreen.attach(to: window)
+      store.bindHTMLFullscreen(context.htmlFullscreen)
     }
     observe(context)
     if reconcile { engine.reconcile() }
@@ -1585,9 +1596,10 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     context.spaceChangePiPTask?.cancel()
     context.spaceChangePiPTask = nil
     guard !context.window.isMiniaturized, !context.window.styleMask.contains(.fullScreen),
+      !context.htmlFullscreen.transitioning,
       workspace.workspace.window(context.id) != nil
     else { return }
-    let frame = context.window.frame
+    let frame = context.htmlFullscreen.restoreFrame ?? context.window.frame
     do {
       try workspace.setGeometry(
         WorkspaceWindowGeometry(
@@ -1633,7 +1645,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
 
   private func recoverLostWindow(_ id: UUID) {
     guard let context = contexts[id], !events.runtime.isQuitting else { return }
-    let frame = context.window.frame
+    let frame = context.htmlFullscreen.restoreFrame ?? context.window.frame
     context.engine.onClosed = nil
     stopObserving(context)
     context.window.orderOut(nil)
@@ -1649,6 +1661,8 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
   }
 
   private func stopObserving(_ context: NativeBrowserContext) {
+    context.htmlFullscreen.detach()
+    context.engine.onHTMLFullscreenChanged = nil
     context.titlebarDragView.removeFromSuperview()
     context.geometryTask?.cancel()
     context.geometryTask = nil
@@ -1689,11 +1703,14 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
         activeBrowserStore.map(Self.closeTabTitle(for:))
         ?? ShellL10n.string("Close window")
     }
-    if command == .fullScreen,
-      let window = privateHost?.activeOwner?.window ?? activeContext?.window
-    {
-      item.title = ShellL10n.string(
-        Self.fullScreenTitle(isFullScreen: window.styleMask.contains(.fullScreen)))
+    if command == .fullScreen {
+      let mini = activeMiniWindow
+      if let window = mini?.window ?? privateHost?.activeOwner?.window ?? activeContext?.window {
+        item.title = ShellL10n.string(
+          Self.fullScreenTitle(
+            isFullScreen: (mini?.store ?? activeBrowserStore)?.isHTMLFullscreen == true
+              || window.styleMask.contains(.fullScreen)))
+      }
     }
     return canPerform(command)
   }

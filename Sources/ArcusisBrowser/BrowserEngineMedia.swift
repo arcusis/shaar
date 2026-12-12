@@ -158,12 +158,15 @@ extension MediaSessionAction {
 extension AutoPictureInPicture.Engine {
   static func chromium(_ runtime: ARCChromiumRuntime, gate: PictureInPictureEnterGate) -> Self {
     Self(
-      enter: { page in
+      enter: { page, completed in
         let started = gate.begin(for: page)
         runtime.enterPictureInPicture(inTabID: page.uuidString) { requested in
-          if !requested {
-            gate.end(generation: started, page: page)
+          if Thread.isMainThread {
+            MainActor.assumeIsolated { completed(requested) }
+          } else {
+            DispatchQueue.main.async { completed(requested) }
           }
+          if !requested { gate.end(generation: started, page: page) }
         }
       },
       exit: { runtime.exitPictureInPicture(inTabID: $0.uuidString) },

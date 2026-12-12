@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import BrowserCore
+import ChromiumBridge
 import Foundation
 import Observation
 import os
@@ -122,7 +123,65 @@ final class BrowserStore {
     }
   }
   var sidebarIsVisible = true
-  var isHTMLFullscreen = false
+  @ObservationIgnored private var htmlFullscreenTabs: Set<UUID> = []
+  @ObservationIgnored var onHTMLFullscreenChanged: ((Bool) -> Void)?
+  private(set) var htmlFullscreenTabID: UUID?
+  private(set) var htmlFullscreenPresented = false
+  var isHTMLFullscreen: Bool { htmlFullscreenTabID != nil }
+
+  func bindHTMLFullscreen(_ presentation: HTMLFullscreenPresentation) {
+    onHTMLFullscreenChanged = { [weak presentation] in presentation?.request($0) }
+    presentation.onDismiss = { [weak self] in self?.exitHTMLFullscreen() }
+    presentation.onPresented = { [weak self] in self?.htmlFullscreenPresented = true }
+  }
+
+  func receiveHTMLFullscreen(_ id: UUID, active: Bool) {
+    if active {
+      guard session.selectedPage?.tab.id == id else { return }
+      htmlFullscreenTabs.insert(id)
+    } else {
+      guard htmlFullscreenTabs.remove(id) != nil else { return }
+    }
+    syncHTMLFullscreen()
+  }
+
+  func syncHTMLFullscreen() {
+    let selected = session.selectedPage?.tab.id
+    let current = selected.flatMap { htmlFullscreenTabs.contains($0) ? $0 : nil }
+    guard current != htmlFullscreenTabID else { return }
+    htmlFullscreenTabID = current
+    htmlFullscreenPresented = false
+    onHTMLFullscreenChanged?(current != nil)
+  }
+
+  /// Restore trusted chrome immediately, even if the document ignores the exit request.
+  func exitHTMLFullscreen() {
+    guard let id = htmlFullscreenTabID else { return }
+    let wasSelected = session.selectedPage?.tab.id == id
+    let profileID = session.profileID(forTabID: id)
+    let page = privatePage
+    let owner = engine
+    receiveHTMLFullscreen(id, active: false)
+    // Restoring chrome can synchronously change selection or tear down the owner.
+    guard wasSelected, session.selectedPage?.tab.id == id, !isHTMLFullscreen, let profileID,
+      session.profileID(forTabID: id) == profileID
+    else { return }
+    if isPrivate {
+      guard let page, privatePage === page, page.store === self,
+        page.ownsLiveTab(id, profileID: profileID)
+      else { return }
+      _ = page.runtime.exitFullscreen(
+        forPrivateTabID: id.uuidString, windowID: page.windowID, contextID: page.contextID)
+    } else if let owner, engine === owner, owner.store === self, !owner.isClosed,
+      owner.liveTabs.contains(id), !owner.events.router.isWindowClosing(owner.windowID),
+      owner.runtime.windowID(forTabID: id.uuidString) == owner.windowID,
+      owner.runtime.profileID(forTabID: id.uuidString).flatMap(UUID.init(uuidString:)) == profileID
+    {
+      _ = owner.runtime.exitFullscreen(
+        forTabID: id.uuidString, windowID: owner.windowID, profileID: profileID.uuidString)
+    }
+  }
+
   private(set) var pageFind: PageFindState?
   private(set) var rendererFailures: [UUID: RendererFailure] = [:]
   @ObservationIgnored var requestedTabCloses: Set<UUID> = []

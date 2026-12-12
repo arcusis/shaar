@@ -28,24 +28,26 @@ public enum CleanLink {
       return clean(destination, depth: depth + 1)
     }
     let hasCredentials = components.user != nil || components.password != nil
-    let hasEmptyQuery = components.query == ""
+    let hasEmptyQuery = components.percentEncodedQuery == ""
     let host = components.host?.lowercased() ?? ""
-    let kept = components.queryItems?.filter { !isTracking($0.name.lowercased(), host: host) }
-    let cleanedPath =
-      isAmazonDomain(host) ? pathWithoutAmazonReferral(components.path) : components.path
-    if kept?.count == components.queryItems?.count && cleanedPath == components.path
+    // Decode only the key for matching. Re-encoding values can turn %2B into a literal +.
+    let items = components.percentEncodedQueryItems
+    let kept = items?.filter {
+      !isTracking(($0.name.removingPercentEncoding ?? $0.name).lowercased(), host: host)
+    }
+    let path = components.percentEncodedPath
+    let cleanedPath = isAmazonDomain(host) ? pathWithoutAmazonReferral(path) : path
+    if kept?.count == items?.count && cleanedPath == path
       && !hasCredentials && !hasEmptyQuery
     {
       return url
     }
     components.user = nil
     components.password = nil
-    if hasEmptyQuery {
-      components.queryItems = nil
-    } else if kept?.count != components.queryItems?.count {
-      components.queryItems = kept?.isEmpty == true ? nil : kept
+    if hasEmptyQuery || kept?.count != items?.count {
+      components.percentEncodedQueryItems = kept?.isEmpty == true ? nil : kept
     }
-    if cleanedPath != components.path { components.path = cleanedPath }
+    if cleanedPath != path { components.percentEncodedPath = cleanedPath }
     return components.url ?? url
   }
 
@@ -65,7 +67,7 @@ public enum CleanLink {
   /// Amazon appends `/ref=…` segments that only identify the click source.
   private static func pathWithoutAmazonReferral(_ path: String) -> String {
     let segments = path.split(separator: "/", omittingEmptySubsequences: false)
-      .filter { !$0.lowercased().hasPrefix("ref=") }
+      .filter { String($0).removingPercentEncoding?.lowercased().hasPrefix("ref=") != true }
     return segments.joined(separator: "/")
   }
 

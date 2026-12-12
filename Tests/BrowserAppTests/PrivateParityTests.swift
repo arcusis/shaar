@@ -15,12 +15,16 @@ import Testing
 private final class PrivateParityRuntime: ARCChromiumRuntime {
   var status: [AnyHashable: Any] = [:]
   var statusRequests: [String] = []
+  var onStatusRequest: (() -> Void)?
+  nonisolated(unsafe) var quittingForTest = false
+  override var isQuitting: Bool { quittingForTest }
 
   override func privatePrivacyStatus(
     forContextID contextID: String,
     completion: @escaping @MainActor @Sendable ([AnyHashable: Any]) -> Void
   ) {
     statusRequests.append(contextID)
+    onStatusRequest?()
     completion(status)
   }
 }
@@ -250,6 +254,24 @@ struct PrivateParityTests {
     }
     #expect(containers(in: hosting) == 2)
     withExtendedLifetime(page) {}
+  }
+
+  @Test func privateStatusCannotOutliveWindowOrQueryDuringQuit() async throws {
+    let store = try makeStore()
+    let first = try #require(store.session.selectedPage?.tab.id)
+    let runtime = PrivateParityRuntime()
+    let page = PrivatePageSession(
+      runtime: runtime, contextID: UUID().uuidString,
+      windowID: UUID().uuidString, firstTabID: first, store: store)
+    runtime.quittingForTest = true
+    #expect(await PrivateStartPage.readStatus(in: store) == nil)
+    #expect(runtime.statusRequests.isEmpty)
+    runtime.quittingForTest = false
+    runtime.onStatusRequest = { [weak page] in page?.retireInspectors() }
+    #expect(await PrivateStartPage.readStatus(in: store) == nil)
+    #expect(page.isClosed)
+    #expect(await PrivateStartPage.readStatus(in: store) == nil)
+    #expect(runtime.statusRequests == [page.contextID])
   }
 
   @Test func privateStartPageShowsEngineControlsOnlyAfterStatusReadback() async throws {

@@ -51,7 +51,7 @@ struct SpaceCommands: Commands {
         NativeBrowserHost.copyCurrentURL(in: store, menusEnabled: true)
       }
       .keyboardShortcut(Self.copyURLShortcut)
-      .disabled(store.session.selectedPage == nil)
+      .disabled(!NativeBrowserHost.copyURLMenuAvailable(in: store, menusEnabled: true))
     }
   }
 

@@ -180,6 +180,86 @@ private func workspaceFixture() throws -> BrowserSession {
   try workspace.validate()
 }
 
+@Test func restoringClosedWindowDropsLocalPagesAndHistoryAfterProfileChange() throws {
+  var initial = try workspaceFixture()
+  let originalSpace = initial.selectedSpaceID
+  let previousTab = try #require(initial.selectedSpace.selectedTabID)
+  let other = try #require(initial.spaces.first { $0.id != originalSpace })
+  initial.selectSpace(other.id)
+  let retainedTab = initial.open(URL(string: "https://example.com/retained")!)!
+  let retainedClosed = initial.open(URL(string: "https://example.com/recoverable")!)!
+  initial.closeTab(retainedClosed)
+  var workspace = try BrowserWorkspace(session: initial)
+  let closed = try #require(workspace.windows.first)
+  let survivor = try workspace.addWindow(from: closed.id)
+  try workspace.removeWindow(closed.id)
+  try workspace.setSpaceProfile(originalSpace, to: other.profileID)
+
+  let restoredID = try workspace.restoreWindow(closed, from: survivor)
+  let session = try #require(workspace.window(restoredID)?.session)
+  let reassigned = try #require(session.spaces.first { $0.id == originalSpace })
+  #expect(reassigned.profileID == other.profileID)
+  #expect(!reassigned.tabs.contains { $0.id == previousTab })
+  #expect(reassigned.tabs.count == 1 && reassigned.tabs.allSatisfy(\.isPinned))
+  #expect(session.selectedSpace.selectedTabID == retainedTab)
+  #expect(session.closedTabs.map(\.id) == [retainedClosed])
+  try workspace.validate()
+}
+
+@Test func restoringClosedWindowNeverTransfersFavoriteNavigationToAnotherProfile() throws {
+  var initial = BrowserSession.fresh()
+  let owner = initial.selectedSpace.profileID
+  let other = try #require(initial.profiles.first { $0.id != owner })
+  let favorite = initial.addFavorite(
+    profileID: owner, originalURL: URL(string: "https://example.com/original")!)!
+  let savedPage = initial.openFavorite(favorite)
+  #expect(savedPage != nil)
+  var workspace = try BrowserWorkspace(session: initial)
+  let closed = try #require(workspace.windows.first)
+  let survivor = try workspace.addWindow(from: closed.id)
+  try workspace.removeWindow(closed.id)
+  try workspace.removeFavorite(windowID: survivor, favoriteID: favorite, disposition: .closePage)
+  let replacement = URL(string: "https://example.com/replacement")!
+  try workspace.addFavorite(
+    windowID: survivor, profileID: other.id, originalURL: replacement, id: favorite)
+
+  let restoredID = try workspace.restoreWindow(closed, from: survivor)
+  let session = try #require(workspace.window(restoredID)?.session)
+  let page = try #require(session.favoritePages.first { $0.favoriteID == favorite })
+  #expect(session.selectedSpace.selectedFavoriteID == nil)
+  #expect(page.tab.url == replacement && page.tab.id != savedPage)
+  try workspace.validate()
+}
+
+@Test func restoringClosedWindowRepairsRemovedTodayFolderMembership() throws {
+  var initial = BrowserSession.fresh()
+  let space = initial.selectedSpaceID
+  let parent = initial.addFolder(name: "Parent", in: space, section: .today)!
+  let child = initial.addFolder(name: "Child", in: space, section: .today, parentID: parent)!
+  let openTab = initial.open(URL(string: "https://example.com/open")!)!
+  let closedTab = initial.open(URL(string: "https://example.com/closed")!)!
+  for tab in [openTab, closedTab] {
+    let grouped = initial.moveTab(tab, from: space, to: space, folderID: child)
+    #expect(grouped)
+  }
+  initial.closeTab(closedTab)
+  var workspace = try BrowserWorkspace(session: initial)
+  let closed = try #require(workspace.windows.first)
+  let survivor = try workspace.addWindow(from: closed.id)
+  try workspace.removeWindow(closed.id)
+  var peer = try #require(workspace.window(survivor)?.session)
+  let removed = peer.removeFolder(child, in: space)
+  #expect(removed)
+  try workspace.updateWindow(survivor, session: peer)
+
+  let restoredID = try workspace.restoreWindow(closed, from: survivor)
+  let session = try #require(workspace.window(restoredID)?.session)
+  let restored = try #require(session.selectedSpace.tabs.first { $0.id == openTab })
+  #expect(!restored.isPinned && restored.folderID == nil)
+  #expect(session.closedTabs.first { $0.id == closedTab }?.tab.folderID == parent)
+  try workspace.validate()
+}
+
 @Test func keepAlivePinnedDefinitionReachesNewWindows() throws {
   var session = try workspaceFixture()
   let firstPin = session.selectedSpace.tabs.first { $0.isPinned }

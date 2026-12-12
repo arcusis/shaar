@@ -13,12 +13,13 @@ FOUNDATION_EXPORT BOOL ARCDisableBackgroundMode(NSURL *userDataDirectory);
 /// Keeps the full-page HTTPS-only interstitial. Merges the labs flag; leaves an unreadable file in place.
 FOUNDATION_EXPORT BOOL ARCDisableHttpsFirstDialog(NSURL *userDataDirectory);
 
-/// Blocks passive FedCM prompts across Chromium profiles so detached windows without a Chrome views::Widget
-/// host do not invoke FedCmAccountSelectionView. Leaves unreadable preference files in place.
-FOUNDATION_EXPORT BOOL ARCDisableFedCm(NSURL *userDataDirectory);
+/// Seeds the passive FedCM block in existing profiles only on older engines.
+/// Call only before Chromium starts, while holding the workspace lock.
+FOUNDATION_EXPORT BOOL ARCDisableFedCm(NSURL *userDataDirectory, uint32_t engineABIMinor);
 
-/// Blocks passive FedCM prompts in a single profile directory before Chromium opens it mid-session.
-FOUNDATION_EXPORT BOOL ARCDisableFedCmInProfileDirectory(NSURL *profileDirectory);
+/// Reject linked paths on all engines. Seed missing Preferences only on older engines.
+FOUNDATION_EXPORT BOOL ARCPrepareFedCmForProfile(NSURL *userDataDirectory, NSString *profileID,
+                                                uint32_t engineABIMinor);
 
 #ifdef __cplusplus
 }

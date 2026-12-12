@@ -13,6 +13,7 @@ final class MiniBrowserController {
   let window: NSWindow
   let target: BrowserStore
   let targetWindow: NSWindow
+  private let htmlFullscreen = HTMLFullscreenPresentation()
   let profileID: UUID
   var destinationID: UUID
   private var moved = false
@@ -21,7 +22,7 @@ final class MiniBrowserController {
 
   init(
     events: BrowserRuntimeEvents, target: BrowserStore, targetWindow: NSWindow, url: URL?,
-    destination: UUID? = nil
+    destination: UUID? = nil, presentsWindow: Bool = true
   ) throws {
     self.target = target
     self.targetWindow = targetWindow
@@ -47,7 +48,8 @@ final class MiniBrowserController {
       let content = events.runtime.hostView(forWindowID: id)
     else { throw WorkspaceError.invalidState }
     self.window = window
-    engine = try BrowserEngine(events: events, windowID: id, store: store)
+    engine = try BrowserEngine(
+      events: events, windowID: id, store: store, presentsNativePanels: presentsWindow)
     let hosting = NSHostingView(rootView: MiniBrowserWindow(controller: self).shellLocalization())
     hosting.frame = content.bounds
     hosting.autoresizingMask = [.width, .height]
@@ -55,8 +57,14 @@ final class MiniBrowserController {
     window.title = PanelsL10n.string("Mini window")
     window.setContentSize(NSSize(width: 680, height: 520))
     window.minSize = NSSize(width: 440, height: 320)
+    if presentsWindow {
+      htmlFullscreen.attach(to: window)
+      store.bindHTMLFullscreen(htmlFullscreen)
+    }
     engine.onClosed = { [weak self] _ in
       guard let self else { return }
+      self.htmlFullscreen.detach()
+      self.store.onHTMLFullscreenChanged = nil
       if !self.moved,
         let tab = self.store.session.selectedSpace.selectedTab
           ?? self.store.session.closedTabs.last?.tab
@@ -67,8 +75,10 @@ final class MiniBrowserController {
       self.onClosed?()
     }
     engine.reconcile()
-    window.center()
-    window.makeKeyAndOrderFront(nil)
+    if presentsWindow {
+      window.center()
+      window.makeKeyAndOrderFront(nil)
+    }
     initialized = true
   }
 
@@ -140,8 +150,9 @@ struct MiniBrowserWindow: View {
     self.init(
       store: controller.store, engine: controller.engine,
       destinations: controller.destinations, destination: controller.destinationID,
-      onNavigate: controller.navigate, onDestination: controller.chooseDestination,
-      onOpen: controller.openInSpace)
+      onNavigate: { [weak controller] in controller?.navigate($0) },
+      onDestination: { [weak controller] in controller?.chooseDestination($0) ?? false },
+      onOpen: { [weak controller] in controller?.openInSpace() })
   }
 
   init(
@@ -160,32 +171,48 @@ struct MiniBrowserWindow: View {
       initialValue: store.session.selectedSpace.selectedTab?.url.absoluteString ?? "")
   }
 
+  var sheets: BrowserWindowSheets {
+    BrowserWindowSheets(store: store, consentOnly: true)
+  }
+
+  static func fullscreenExit(in store: BrowserStore, hasAttachedSheet: Bool) -> (() -> Void)? {
+    guard let tab = store.htmlFullscreenTabID, store.sheet == nil, !hasAttachedSheet else {
+      return nil
+    }
+    return {
+      guard store.htmlFullscreenTabID == tab, store.sheet == nil else { return }
+      store.exitHTMLFullscreen()
+    }
+  }
+
   var body: some View {
     VStack(spacing: 0) {
-      HStack {
-        TextField(PanelsL10n.string("Enter address"), text: $address)
-          .textFieldStyle(.roundedBorder)
-          .environment(\.layoutDirection, .leftToRight)
-          .accessibilityLabel(PanelsL10n.string("Enter address"))
-          .onSubmit { onNavigate(address) }
-        Picker(
-          PanelsL10n.string("Space"),
-          selection: Binding(
-            get: { destination.id },
-            set: { destination.select($0, route: onDestination) })
-        ) {
-          ForEach(destinations) { space in
-            Text("\(space.name)").tag(space.id)
+      if !store.isHTMLFullscreen {
+        HStack {
+          TextField(PanelsL10n.string("Enter address"), text: $address)
+            .textFieldStyle(.roundedBorder)
+            .environment(\.layoutDirection, .leftToRight)
+            .accessibilityLabel(PanelsL10n.string("Enter address"))
+            .onSubmit { onNavigate(address) }
+          Picker(
+            PanelsL10n.string("Space"),
+            selection: Binding(
+              get: { destination.id },
+              set: { destination.select($0, route: onDestination) })
+          ) {
+            ForEach(destinations) { space in
+              Text("\(space.name)").tag(space.id)
+            }
           }
+          .labelsHidden()
+          .frame(width: 130)
+          Button(PanelsL10n.string("Open in Space"), action: onOpen)
+            .disabled(store.session.selectedSpace.selectedTab == nil)
         }
-        .labelsHidden()
-        .frame(width: 130)
-        Button(PanelsL10n.string("Open in Space"), action: onOpen)
-          .disabled(store.session.selectedSpace.selectedTab == nil)
+        .padding(10)
+        .background(Color(nsColor: .windowBackgroundColor))
+        Divider()
       }
-      .padding(10)
-      .background(Color(nsColor: .windowBackgroundColor))
-      Divider()
       ZStack {
         Color(nsColor: .textBackgroundColor)
         if let engine, let id = store.session.selectedSpace.selectedTabID, engine.pages[id] != nil {
@@ -196,6 +223,14 @@ struct MiniBrowserWindow: View {
       }
       .overlay { BrowserToastOverlay(message: store.toast, reduceMotion: reduceMotion) }
     }
+    .overlay(alignment: .top) {
+      if let tab = store.htmlFullscreenTabID {
+        HTMLFullscreenHint(presented: store.htmlFullscreenPresented, exit: store.exitHTMLFullscreen)
+          .id(tab)
+      }
+    }
+    .onExitCommand(perform: Self.fullscreenExit(in: store, hasAttachedSheet: false))
+    .modifier(sheets)
     .onChange(of: store.session.selectedSpace.selectedTab?.url) { _, url in
       if let url { address = url.absoluteString }
     }

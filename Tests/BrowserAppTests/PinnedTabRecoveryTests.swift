@@ -268,7 +268,7 @@ struct PinnedTabRecoveryTests {
     #expect(runtime.opened == [tab.id.uuidString, tab.id.uuidString])
     #expect(engine.liveTabs.contains(tab.id))
     runtime.onDocumentCommitted?(
-      tab.id.uuidString, store.session.selectedSpace.profileID.uuidString)
+      tab.id.uuidString, store.session.selectedSpace.profileID.uuidString, false)
     #expect(store.rendererFailures[tab.id] == nil)
     store.closeTab(tab.id)
     #expect(store.session.closedTabs.map(\.id) == [tab.id])

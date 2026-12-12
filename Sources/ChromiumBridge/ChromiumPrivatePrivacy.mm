@@ -136,6 +136,10 @@ BOOL ARCPrivateShaarInstallTrackerRules(shaar_private_session *session) {
 
 - (void)privatePrivacyStatusForContextID:(NSString *)contextID
                               completion:(void (^)(NSDictionary *))completion {
+  if (self.isQuitting) {
+    completion(@{@"error": @"Private context is unavailable."});
+    return;
+  }
   NSDictionary *context = ARCPrivateShaarState(self)[@"contexts"][contextID];
   if (!context) { completion(@{@"error": @"Private context is unavailable."}); return; }
   auto status = PrivateTrackerStatusSymbol();

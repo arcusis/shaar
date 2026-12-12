@@ -156,6 +156,17 @@ import Testing
   #expect(CleanLink.clean(input).absoluteString == input.absoluteString)
 }
 
+@Test func cleanLinkPreservesEncodedValuesWhileRemovingTracking() {
+  let retained = "sig=a%2Bb%2f%3D&url=https%3A%2F%2Fexample.org&flag&id=1&id=2"
+  let input = URL(string: "https://example.com/?%75tm_source=x&\(retained)&ttclid=y#section")!
+  #expect(CleanLink.clean(input).absoluteString == "https://example.com/?\(retained)#section")
+}
+
+@Test func cleanLinkTreatsEncodedSlashesAsPartOfAmazonPathSegments() {
+  let input = URL(string: "https://amazon.com/a%2Fb%2Fref=book/ref%3Dshare?tag=store&id=1")!
+  #expect(CleanLink.clean(input).absoluteString == "https://amazon.com/a%2Fb%2Fref=book?id=1")
+}
+
 @Test func cleanLinkRemovesEveryAdvertisingClickIdentifier() {
   let input = URL(
     string:

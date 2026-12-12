@@ -36,8 +36,11 @@ struct PageAddressField: View {
 
   var body: some View {
     let url =
-      tabID.flatMap { id in store.session.page(forTabID: id)?.tab.url }
-      ?? store.session.selectedPage?.tab.url
+      if let tabID {
+        store.session.page(forTabID: tabID)?.tab.url
+      } else {
+        store.session.selectedPage?.tab.url
+      }
     Button {
       if let tabID { store.focusSplitTab(tabID) }
       store.showAddressEditor(tabID: tabID)
@@ -60,7 +63,8 @@ struct PageAddressField: View {
     .onHover { hovering in
       if hovering { pasteboardChangeCount = NSPasteboard.general.changeCount }
     }
-    .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) {
+    .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification))
+    {
       _ in
       pasteboardChangeCount = NSPasteboard.general.changeCount
     }
@@ -73,13 +77,21 @@ struct PageAddressField: View {
       Button(ShellL10n.string("Paste and Go")) {
         _ = Self.pasteAndGo(in: store, tabID: tabID)
       }
-      .disabled(!Self.canPasteAndGo(in: store))
+      .disabled(!Self.canPasteAndGo(in: store, tabID: tabID))
     }
   }
 
+  private static func allowsPaste(in store: BrowserStore, tabID: UUID?) -> Bool {
+    guard store.sheet == nil, !store.commandIsOpen else { return false }
+    guard let tabID else { return true }
+    return store.selectedSplit?.tabIDs.contains(tabID) == true
+  }
+
   static func canPasteAndGo(
-    in store: BrowserStore, pasteboard: any PasteAndGoPasteboard = NSPasteboard.general
+    in store: BrowserStore, tabID: UUID? = nil,
+    pasteboard: any PasteAndGoPasteboard = NSPasteboard.general
   ) -> Bool {
+    guard allowsPaste(in: store, tabID: tabID) else { return false }
     let searchEngine = store.preferences.searchEngine(for: store.session.selectedSpace.profileID)
     return PasteAndGoCommand.destination(in: pasteboard, searchEngine: searchEngine) != nil
   }
@@ -90,20 +102,23 @@ struct PageAddressField: View {
     pasteboard: any PasteAndGoPasteboard = NSPasteboard.general,
     navigate: ((URL) -> Bool)? = nil
   ) -> Bool {
-    if let tabID { store.focusSplitTab(tabID) }
+    guard allowsPaste(in: store, tabID: tabID) else { return false }
     let searchEngine = store.preferences.searchEngine(for: store.session.selectedSpace.profileID)
-    let performNavigate: (URL) -> Bool =
-      navigate ?? { url in
-        if let privatePage = store.privatePage {
-          return privatePage.navigateCurrentPage(to: url)
-        }
-        if let engine = store.engine {
-          return engine.navigateCurrentPage(to: url)
-        }
-        store.perform(.open(url))
-        return true
+    return PasteAndGoCommand.route(in: pasteboard, store: store, searchEngine: searchEngine) {
+      url in
+      if let tabID {
+        store.focusSplitTab(tabID)
+        guard store.session.selectedPage?.tab.id == tabID else { return false }
       }
-    return PasteAndGoCommand.route(
-      in: pasteboard, store: store, searchEngine: searchEngine, navigate: performNavigate)
+      if let navigate { return navigate(url) }
+      if let privatePage = store.privatePage {
+        return privatePage.navigateCurrentPage(to: url)
+      }
+      if let engine = store.engine {
+        return engine.navigateCurrentPage(to: url)
+      }
+      store.perform(.open(url))
+      return true
+    }
   }
 }

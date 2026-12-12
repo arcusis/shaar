@@ -647,7 +647,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   _shaarUserDataDirectory = directory;
   ARCDisableBackgroundMode(directory);
   ARCDisableHttpsFirstDialog(directory);
-  ARCDisableFedCm(directory);
+  ARCDisableFedCm(directory, _symbols.abi_minor());
   char *resolved = realpath(directory.fileSystemRepresentation, nullptr);
   if (!resolved) return 1;
   NSString *path = [NSString stringWithUTF8String:resolved];
@@ -726,11 +726,15 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
 }
 
 - (void)receiveEvent:(const shaar_event *)event {
-  if (!event) return;
-  NSData *data = [NSData dataWithBytes:event->payload_json.data ?: ""
+  if (!event || event->size < sizeof(*event) || !event->payload_json.data ||
+      !event->payload_json.size) return;
+  NSData *data = [NSData dataWithBytes:event->payload_json.data
                                 length:event->payload_json.size];
   NSDictionary *payload = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-  if (![payload isKindOfClass:NSDictionary.class]) return;
+  if (![payload isKindOfClass:NSDictionary.class] ||
+      (payload[@"kind"] && ![payload[@"kind"] isKindOfClass:NSString.class]) ||
+      (event->kind == SHAAR_EVENT_NAVIGATION && payload[@"phase"] &&
+       ![payload[@"phase"] isKindOfClass:NSString.class])) return;
   [self shaarExtensionEvent:event payload:payload];
   if (event->session_id.size) {
     [self receivePrivateEvent:event payload:payload];
@@ -1153,8 +1157,14 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     return;
   }
   if ([kind isEqualToString:@"fullscreen"]) {
-    if (self.onTabFullscreenChanged)
-      self.onTabFullscreenChanged(tabID, [payload[@"active"] boolValue]);
+    id active = payload[@"active"];
+    if ([payload[@"schemaVersion"] isEqual:@1] && _shaarTabs[tabID] &&
+        [profileID isEqualToString:_shaarTabProfiles[tabID]] &&
+        [String(event->window_id) isEqualToString:_shaarTabWindows[tabID]] &&
+        [active isKindOfClass:NSNumber.class] &&
+        CFGetTypeID((__bridge CFTypeRef)active) == CFBooleanGetTypeID() &&
+        self.onTabFullscreenChanged)
+      self.onTabFullscreenChanged(tabID, [active boolValue]);
     return;
   }
   if ([kind isEqualToString:@"lifecycle"]) {
@@ -1187,7 +1197,8 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
                       [payload[@"canGoBack"] boolValue], [payload[@"canGoForward"] boolValue]);
   }
   if ([payload[@"phase"] isEqualToString:@"committed"] && self.onDocumentCommitted)
-    self.onDocumentCommitted(tabID, _shaarTabProfiles[tabID] ?: @"");
+    self.onDocumentCommitted(tabID, _shaarTabProfiles[tabID] ?: @"",
+                             payload[@"sameDocument"] == (__bridge id)kCFBooleanTrue);
   if ([payload[@"phase"] isEqualToString:@"committed"] && self.onLibraryChanged)
     self.onLibraryChanged(_shaarTabProfiles[tabID] ?: @"", @"history");
   NSDictionary *failure = [payload[@"failure"] isKindOfClass:NSDictionary.class]
@@ -1244,8 +1255,11 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   return ARCCommitHttpsOnlyModeChange(
       _shaarHttpsOnly, _shaarHttpsOnlyDirtyProfiles, canonical, enabled, loaded,
       ^BOOL(BOOL value) {
-        return !_shaarUserDataDirectory ||
-            ARCWriteHttpsOnlyPreference(_shaarUserDataDirectory, canonical, value);
+        // Loaded profiles persist through the engine's PrefService below. A stored
+        // choice can also arrive before loadProfileID creates a new profile.
+        if (loaded || !_shaarUserDataDirectory) return YES;
+        return ARCPrepareFedCmForProfile(_shaarUserDataDirectory, canonical, _symbols.abi_minor()) &&
+               ARCWriteHttpsOnlyPreference(_shaarUserDataDirectory, canonical, value);
       },
       ^BOOL(BOOL value) {
         return [self applyLiveHttpsOnly:value profileID:profileID];
@@ -1270,6 +1284,11 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     else completion(nil);
     return;
   }
+  if (_shaarUserDataDirectory &&
+      !ARCPrepareFedCmForProfile(_shaarUserDataDirectory, canonicalID, _symbols.abi_minor())) {
+    completion(ShaarError(@"Shaar could not open the profile."));
+    return;
+  }
   [self seedHttpsOnlyForProfileID:profileID];
   _shaarProfileWaiters[profileID] = [NSMutableArray arrayWithObject:[completion copy]];
   NSString *directory = [@"Profile " stringByAppendingString:canonicalID];
@@ -1282,11 +1301,6 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   }
   _shaarProfileFilesBeforeOpen[profileID] =
       [entries sortedArrayUsingSelector:@selector(compare:)] ?: @[];
-  if (_shaarUserDataDirectory) {
-    NSURL *profileDirectory = [_shaarUserDataDirectory URLByAppendingPathComponent:directory
-                                                                       isDirectory:YES];
-    ARCDisableFedCmInProfileDirectory(profileDirectory);
-  }
   __weak ARCShaarRuntime *weakSelf = self;
   void (^reply)(NSError *) = ^(NSError *failure) {
     if (failure) {
@@ -1647,6 +1661,22 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   if (!window || !tab) return NO;
   shaar_error error = EmptyError();
   return _symbols.tab_print(tab, &error) == SHAAR_OK;
+}
+
+- (BOOL)nativeFullscreenExitSupported {
+  return _symbols.abi_minor() >= 19;
+}
+
+- (BOOL)exitFullscreenForTabID:(NSString *)tabID windowID:(NSString *)windowID
+                    profileID:(NSString *)profileID {
+  if (!NSThread.isMainThread || !_shaarEngine || _shaarQuitting ||
+      ![_shaarTabWindows[tabID] isEqualToString:windowID] ||
+      ![self shaarHasTabID:tabID profileID:profileID selected:YES]) return NO;
+  if ([self nativeFullscreenExitSupported])
+    return [self submitTabID:tabID operation:kShaarOpTabExitFullscreen
+                    payload:@{@"schemaVersion": @1}];
+  [self evaluateInTabID:tabID script:kShaarLegacyFullscreenExit completion:^(NSString *) {}];
+  return YES;
 }
 
 - (void)clearActiveTabInWindowID:(NSString *)windowID {

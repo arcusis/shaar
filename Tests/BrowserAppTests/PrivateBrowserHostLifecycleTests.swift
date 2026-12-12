@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import AppKit
+import BrowserCore
 import ChromiumBridge
 import Foundation
 import Testing
@@ -20,6 +21,33 @@ private final class PrivateHostLifecycleRuntime: ARCChromiumRuntime {
   nonisolated(unsafe) var failedWindowCreations = 0
   nonisolated(unsafe) var failedContextReleases = 0
   nonisolated(unsafe) var missingPrivateWindow = false
+  nonisolated(unsafe) var fullscreenExits: [[String]] = []
+  nonisolated(unsafe) var scriptedExits = 0
+
+  override func exitFullscreen(
+    forPrivateTabID tabID: String, windowID: String, contextID: String
+  ) -> Bool {
+    fullscreenExits.append([contextID, windowID, tabID])
+    return false
+  }
+
+  override func evaluate(
+    inPrivateTabID tabID: String, windowID: String, contextID: String, script: String,
+    completion: @escaping @MainActor @Sendable (String?) -> Void
+  ) {
+    if script.contains("document.exitFullscreen()") { scriptedExits += 1 }
+    MainActor.assumeIsolated { completion(nil) }
+  }
+
+  override func loadProfileID(_ profileID: String, completion: @escaping (Error?) -> Void) {}
+
+  override func createWindowID(_ windowID: String) throws {
+    try createPrivateWindowID(windowID, contextID: "", tabID: "", url: "about:blank")
+  }
+
+  override func isWindowOpenID(_ windowID: String) -> Bool { windows[windowID] != nil }
+  override func window(forID windowID: String) -> NSWindow? { windows[windowID] }
+  override func hostView(forWindowID windowID: String) -> NSView? { containers[windowID] }
 
   override func createPrivateContextID(
     _ contextID: String, sourceProfileID: String,
@@ -81,6 +109,103 @@ private final class PrivateHostLifecycleRuntime: ARCChromiumRuntime {
 
 @Suite @MainActor
 struct PrivateBrowserHostLifecycleTests {
+  @Test func privateDocumentCommitsStayBoundToTheirWindowContextAndTab() throws {
+    let runtime = PrivateHostLifecycleRuntime()
+    let profile = UUID().uuidString
+    let host = PrivateBrowserHost(
+      runtime: runtime, presentsWindows: false, sourceProfileID: { profile })
+    host.installCallbacks()
+    defer { host.detach() }
+    try host.openWindow()
+    let owner = try #require(host.ownedWindows.first)
+    let tab = try #require(owner.store.session.selectedPage?.tab.id)
+    let commit = try #require(runtime.onPrivateDocumentCommitted)
+    owner.page.tabChanged(
+      tab, url: "https://example.org", title: "Page", loading: false, back: false, forward: false)
+    commit(owner.contextID, owner.windowID, tab.uuidString, false)
+    let document = try #require(owner.page.pages[tab]?.documentID)
+    commit(UUID().uuidString, owner.windowID, tab.uuidString, false)
+    commit(owner.contextID, UUID().uuidString, tab.uuidString, false)
+    commit(owner.contextID, owner.windowID, UUID().uuidString, false)
+    commit(owner.contextID, owner.windowID, tab.uuidString, true)
+    #expect(owner.page.pages[tab]?.documentID == document)
+    commit(owner.contextID, owner.windowID, tab.uuidString, false)
+    #expect(owner.page.pages[tab]?.documentID != document)
+    host.detach()
+    #expect(runtime.onPrivateDocumentCommitted == nil)
+  }
+
+  @Test func privateFullscreenChecksOwnershipAndDismissesOnlyItsOwnTab() throws {
+    let runtime = PrivateHostLifecycleRuntime()
+    let profile = UUID().uuidString
+    var keyWindow: NSWindow?
+    let host = PrivateBrowserHost(
+      runtime: runtime, presentsWindows: false, keyWindow: { keyWindow },
+      sourceProfileID: { profile })
+    host.installCallbacks()
+    try host.openWindow()
+    try host.openWindow()
+    let first = try #require(host.ownedWindows.first)
+    let other = try #require(host.ownedWindows.first { $0.windowID != first.windowID })
+    let tab = try #require(first.store.session.selectedPage?.tab.id.uuidString)
+    let callback = try #require(runtime.onPrivateTabFullscreenChanged)
+    callback(UUID().uuidString, first.windowID, tab, true)
+    callback(first.contextID, other.windowID, tab, true)
+    #expect(!first.store.isHTMLFullscreen)
+    #expect(!other.store.isHTMLFullscreen)
+    callback(first.contextID, first.windowID, tab, true)
+    #expect(first.store.isHTMLFullscreen)
+    #expect(!other.store.isHTMLFullscreen)
+    keyWindow = first.window
+    host.perform(.fullScreen)
+    #expect(!first.store.isHTMLFullscreen)
+    #expect(runtime.fullscreenExits == [[first.contextID, first.windowID, tab]])
+    first.store.bindHTMLFullscreen(first.htmlFullscreen)
+    callback(first.contextID, first.windowID, tab, true)
+    first.htmlFullscreen.windowDidFailToEnterFullScreen(first.window)
+    #expect(!first.store.isHTMLFullscreen)
+    #expect(runtime.fullscreenExits.count == 2)
+    callback(first.contextID, first.windowID, tab, true)
+    runtime.onPrivateTabClosed?(first.contextID, first.windowID, tab)
+    #expect(!first.store.isHTMLFullscreen)
+    first.store.exitHTMLFullscreen()
+    #expect(runtime.fullscreenExits.count == 2)
+    #expect(runtime.scriptedExits == 0)
+    host.detach()
+    #expect(runtime.onPrivateTabFullscreenChanged == nil)
+  }
+
+  @Test func nativeCopyURLValidationUsesPrivatePageIndependentlyOfEditSpace() throws {
+    let runtime = PrivateHostLifecycleRuntime()
+    var keyWindow: NSWindow?
+    let host = NativeBrowserHost(
+      events: BrowserRuntimeEvents(runtime: runtime), workspace: try BrowserWorkspaceStore(),
+      presentation: .hiddenProbe, usesPrimaryWindow: false, keyWindow: { keyWindow })
+    defer { host.detach() }
+    try host.restore()
+    host.perform(.newPrivateWindow)
+    let owner = try #require(host.privateWindowOwners.first)
+    keyWindow = owner.window
+    let menu = NativeBrowserHost.makeMenu(target: host)
+    let item = try #require(
+      menu.items.compactMap(\.submenu).flatMap(\.items).first {
+        $0.identifier?.rawValue == "Copy URL"
+      })
+    #expect(!host.validateMenuItem(item))
+    let tab = try #require(owner.store.session.selectedPage?.tab.id)
+    owner.page.tabChanged(
+      tab, url: "https://private.example/path", title: "Private", loading: false,
+      back: false, forward: false)
+    #expect(!host.canPerform(.editSpace))
+    #expect(host.validateMenuItem(item))
+    owner.store.showAddressEditor()
+    #expect(!host.validateMenuItem(item))
+    owner.store.dismissCommand()
+    #expect(host.validateMenuItem(item))
+    keyWindow = try #require(host.contexts.values.first?.window)
+    #expect(!host.validateMenuItem(item))
+  }
+
   @Test func failedContextCreationReportsErrorAndDropsQueuedWindows() throws {
     let runtime = PrivateHostLifecycleRuntime()
     runtime.holdsContextCreation = true

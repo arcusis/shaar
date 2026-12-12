@@ -11,7 +11,7 @@ struct InspectorPage: View {
   var autofocus = true
   var body: some View {
     InspectorPageLayout(
-      model: engine.inspectors[tabID],
+      model: engine.store?.isHTMLFullscreen == true ? nil : engine.inspectors[tabID],
       page: {
         VStack(spacing: 0) {
           if let bridge = engine.developerModels[tabID]?.agentBridge, bridge.needsBanner {
@@ -30,7 +30,7 @@ struct PrivateInspectorPage: View {
   var inSplit = false
   var body: some View {
     InspectorPageLayout(
-      model: session.inspectors[tabID],
+      model: session.store?.isHTMLFullscreen == true ? nil : session.inspectors[tabID],
       page: { PrivateBrowserPage(session: session, tabID: tabID, inSplit: inSplit) }
     )
   }

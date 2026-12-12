@@ -125,6 +125,7 @@ final class PrivatePageSession {
       }
     }
     for id in liveTabs.subtracting(expected) { close(id) }
+    store.syncHTMLFullscreen()
     if let selected = store.session.selectedPage?.tab.id {
       wakeIfSleeping(selected)
       if selected != selectedTabID, liveTabs.contains(selected),
@@ -168,11 +169,11 @@ final class PrivatePageSession {
   }
 
   func canReloadTab(_ id: UUID) -> Bool {
-    !isClosed && liveTabs.contains(id)
+    !isClosed && !runtime.isQuitting && liveTabs.contains(id)
   }
 
   func reload(_ id: UUID, mode: PageReloadMode = .normal) -> Bool {
-    guard liveTabs.contains(id) else { return false }
+    guard canReloadTab(id) else { return false }
     return runtime.reloadPrivateTabID(
       id.uuidString, windowID: windowID, contextID: contextID, mode: mode.engineMode)
   }
@@ -208,11 +209,17 @@ final class PrivatePageSession {
         url: parsed, committed: loading && pages[id]?.loading == false)
     }
     if loading, store?.pageFind?.tabID == id { store?.dismissPageFind() }
-    pages[id] = PageState(loading: loading, canGoBack: back, canGoForward: forward)
+    pages[id] = PageState(
+      loading: loading, canGoBack: back, canGoForward: forward, documentID: pages[id]?.documentID)
     if let parsed = URL(string: url) {
       if parsed.absoluteString != "about:blank" { failure = nil }
       store?.nativeTabChanged(id, url: parsed, title: title)
     }
+  }
+
+  func documentCommitted(_ id: UUID, sameDocument: Bool) {
+    guard !isClosed, !sameDocument, liveTabs.contains(id) else { return }
+    pages[id]?.documentID = UUID()
   }
 
   func tabSelected(_ id: UUID) {
@@ -225,6 +232,7 @@ final class PrivatePageSession {
     receivingNativeSelection = true
     _ = store.nativeTabActivated(id, profileID: store.session.selectedSpace.profileID)
     receivingNativeSelection = false
+    store.syncHTMLFullscreen()
     restoreSelectedPageAfterActivation(id)
   }
 
@@ -254,6 +262,7 @@ final class PrivatePageSession {
     mediaAccess[id] = nil
     privateDeveloperTools.remove(id)
     guard liveTabs.remove(id) != nil else { return }
+    store?.receiveHTMLFullscreen(id, active: false)
     if selectedTabID == id { selectedTabID = nil }
     if let inspector = inspectors.removeValue(forKey: id), inspector.isOpen { inspector.close() }
     pages[id] = nil
@@ -405,7 +414,7 @@ struct PrivateBrowserPage: NSViewRepresentable {
       goBack: { [weak session] in session?.goBack(tabID) },
       canGoForward: { [weak session] in session?.pages[tabID]?.canGoForward == true },
       goForward: { [weak session] in session?.goForward(tabID) },
-      canReload: { [weak session] in session?.liveTabs.contains(tabID) == true },
+      canReload: { [weak session] in session?.canReloadTab(tabID) == true },
       reload: { [weak session] in _ = session?.reload(tabID) },
       currentURL: { [weak session] in session?.store?.session.page(forTabID: tabID)?.tab.url },
       copyURL: { [weak session] url in _ = session?.store?.copyURL(url) },
@@ -415,7 +424,12 @@ struct PrivateBrowserPage: NSViewRepresentable {
       },
       inspect: { [weak session] in _ = session?.openChromiumDeveloperTools(for: tabID) },
       canPrint: { false },
-      printPage: {}
+      printPage: {},
+      focusPage: { [weak session] in session?.focusPage(tabID) },
+      pageContext: { [weak session] source in
+        guard let session else { return nil }
+        return PageContextActions(session: session, tabID: tabID, source: source)
+      }
     )
     let native = session.runtime.view(
       forPrivateTabID: tabID.uuidString, windowID: session.windowID,

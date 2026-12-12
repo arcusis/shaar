@@ -126,6 +126,16 @@ struct BrowserWindow: View {
     .overlay { commandPanelLayer }
     .overlay { TabSwitcherPanel(store: store) }
     .overlay { BrowserToastOverlay(message: store.toast, reduceMotion: spaceReduceMotion) }
+    .overlay(alignment: .top) {
+      if let tab = store.htmlFullscreenTabID {
+        HTMLFullscreenHint(presented: store.htmlFullscreenPresented, exit: store.exitHTMLFullscreen)
+          .id(tab)
+      }
+    }
+    .transaction(value: store.isHTMLFullscreen) {
+      $0.animation = nil
+      $0.disablesAnimations = true
+    }
     .background { WindowFullScreenObserver(isFullScreen: $isFullScreen) }
     .background {
       PrintDocumentTitleWindowBridge(pageTitle: store.session.selectedPage?.tab.title)
@@ -185,32 +195,7 @@ struct BrowserWindow: View {
         store.privatePage?.cancelHTTP()
       }
     }
-    .sheet(
-      item: store.engine?.presentsNativePanels == false ? .constant(nil) : $store.sheet,
-      onDismiss: { store.sheetDidDismiss() }
-    ) { sheet in
-      switch sheet {
-      case .space(let route): SpaceEditor(store: store, route: route)
-      case .folder(let route): FolderEditor(store: store, route: route)
-      case .recentlyClosed(let space): RecentlyClosedPanel(store: store, spaceID: space)
-      case .library(let profile, let section):
-        LibraryPanel(store: store, profileID: profile, section: section)
-      case .bookmarkEditor(let route): BookmarkEditor(store: store, route: route)
-      case .extensionInstall(let request): ExtensionConsent(store: store, request: request)
-      case .websitePermission(let request): WebsitePermissionConsent(store: store, request: request)
-      case .desktopCapture(let request): DesktopCapturePicker(request: request, store: store)
-      case .webShare(let request): WebShareSheet(request: request, store: store)
-      case .print(let request): PrintConsentSheet(request: request, store: store)
-      case .javascriptDialog(let request): JavaScriptDialogSheet(request: request, store: store)
-      case .externalApp(let request): ExternalAppConsent(store: store, request: request)
-      case .deviceChooser(let request): DeviceChooserConsent(store: store, request: request)
-      case .httpAuth(let request): HTTPAuthSheet(store: store, request: request)
-      case .downloads(let profile):
-        if let engine = store.engine {
-          DownloadsPanel(store: store, engine: engine, profileID: profile)
-        }
-      }
-    }
+    .modifier(BrowserWindowSheets(store: store))
     .onChange(of: store.commandIsOpen) { _, isOpen in
       if isOpen {
         store.engine?.extensionPanel = nil
@@ -234,7 +219,9 @@ struct BrowserWindow: View {
       }
     }
     .onExitCommand {
-      if store.libraryDrawerSection != nil {
+      if store.isHTMLFullscreen {
+        store.exitHTMLFullscreen()
+      } else if store.libraryDrawerSection != nil {
         dismissLibraryDrawerAndFocusPage()
       }
     }
@@ -242,19 +229,20 @@ struct BrowserWindow: View {
   }
 
   private var page: some View {
-    VStack(spacing: 0) {
+    let radius: CGFloat = store.isHTMLFullscreen ? 0 : BrowserChromeLayout.pageCardRadius
+    return VStack(spacing: 0) {
       if !store.isHTMLFullscreen {
         BrowserChromeSurface(store: store, engine: store.engine)
         Divider().opacity(0.4)
       }
-      if let find = store.pageFind {
+      if !store.isHTMLFullscreen, let find = store.pageFind {
         PageFindBar(store: store, state: find)
         Divider().opacity(0.4)
       }
       ZStack {
         Color(nsColor: .textBackgroundColor)
         if let privatePage = store.privatePage, let id = store.session.selectedPage?.tab.id {
-          if let split = store.selectedSplit {
+          if !store.isHTMLFullscreen, let split = store.selectedSplit {
             PrivateSplitPageView(store: store, session: privatePage, split: split)
           } else {
             PrivateInspectorPage(session: privatePage, tabID: id)
@@ -271,7 +259,7 @@ struct BrowserWindow: View {
               .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
           }
         } else if let engine = store.engine, let id = store.session.selectedPage?.tab.id {
-          if let split = store.selectedSplit {
+          if !store.isHTMLFullscreen, let split = store.selectedSplit {
             BrowserSplitPageView(store: store, engine: engine, split: split)
           } else if let failure = store.rendererFailures[id] {
             FailedPageView(store: store, failure: failure)
@@ -350,9 +338,9 @@ struct BrowserWindow: View {
       )
     )
     .background(Color(nsColor: .textBackgroundColor))
-    .clipShape(RoundedRectangle(cornerRadius: BrowserChromeLayout.pageCardRadius))
+    .clipShape(RoundedRectangle(cornerRadius: radius))
     .background {
-      RoundedRectangle(cornerRadius: BrowserChromeLayout.pageCardRadius)
+      RoundedRectangle(cornerRadius: radius)
         .fill(Color(nsColor: .textBackgroundColor))
         .shadow(color: .black.opacity(0.08), radius: 8, y: 3)
     }
@@ -363,8 +351,8 @@ struct BrowserWindow: View {
       }
     )
     .overlay(
-      RoundedRectangle(cornerRadius: BrowserChromeLayout.pageCardRadius)
-        .strokeBorder(.black.opacity(0.07))
+      RoundedRectangle(cornerRadius: radius)
+        .strokeBorder(.black.opacity(store.isHTMLFullscreen ? 0 : 0.07))
         .allowsHitTesting(false)
     )
   }
@@ -472,6 +460,76 @@ private struct WebContentFramePreferenceKey: PreferenceKey {
 
   static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
     value = nextValue()
+  }
+}
+
+/// Keep the same consent views and dismissal callbacks in every page host.
+struct BrowserWindowSheets: ViewModifier {
+  @Bindable var store: BrowserStore
+  var consentOnly = false
+
+  var selection: Binding<BrowserSheet?> {
+    guard store.engine?.presentsNativePanels != false,
+      !consentOnly || store.sheet?.isConsent == true
+    else { return .constant(nil) }
+    return $store.sheet
+  }
+
+  func body(content: Content) -> some View {
+    content.sheet(item: selection, onDismiss: store.sheetDidDismiss) { sheet in
+      switch sheet {
+      case .space(let route): SpaceEditor(store: store, route: route)
+      case .folder(let route): FolderEditor(store: store, route: route)
+      case .recentlyClosed(let space): RecentlyClosedPanel(store: store, spaceID: space)
+      case .library(let profile, let section):
+        LibraryPanel(store: store, profileID: profile, section: section)
+      case .bookmarkEditor(let route): BookmarkEditor(store: store, route: route)
+      case .extensionInstall(let request): ExtensionConsent(store: store, request: request)
+      case .websitePermission(let request): WebsitePermissionConsent(store: store, request: request)
+      case .desktopCapture(let request): DesktopCapturePicker(request: request, store: store)
+      case .webShare(let request): WebShareSheet(request: request, store: store)
+      case .print(let request): PrintConsentSheet(request: request, store: store)
+      case .javascriptDialog(let request): JavaScriptDialogSheet(request: request, store: store)
+      case .externalApp(let request): ExternalAppConsent(store: store, request: request)
+      case .deviceChooser(let request): DeviceChooserConsent(store: store, request: request)
+      case .httpAuth(let request): HTTPAuthSheet(store: store, request: request)
+      case .downloads(let profile):
+        if let engine = store.engine {
+          DownloadsPanel(store: store, engine: engine, profileID: profile)
+        }
+      }
+    }
+  }
+}
+
+/// The event identifies a tab, not the requesting frame. An embedded player
+/// may have a different origin than its containing page.
+struct HTMLFullscreenHint: View {
+  let presented: Bool
+  let exit: () -> Void
+  @Environment(\.appearsActive) private var active
+  @State private var visible = true
+
+  var body: some View {
+    ZStack {
+      if visible {
+        Button(action: exit) {
+          Label(ShellL10n.string("Press Esc to exit full screen"), systemImage: "escape")
+            .font(.callout.weight(.medium))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(.regularMaterial, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 14)
+      }
+    }
+    .task(id: presented && active) {
+      visible = true
+      guard presented && active else { return }
+      do { try await Task.sleep(for: .seconds(4)) } catch { return }
+      visible = false
+    }
   }
 }
 

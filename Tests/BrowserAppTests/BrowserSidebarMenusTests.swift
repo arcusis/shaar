@@ -49,7 +49,8 @@ private final class MenuTestPasteboard: PasteAndGoPasteboard {
     #expect(controls.count >= 1)
 
     let expectedCanDelete = store.session.spaces.count > 1
-    #expect(SpaceMenuContent.canDeleteSpace(spaceCount: store.session.spaces.count) == expectedCanDelete)
+    #expect(
+      SpaceMenuContent.canDeleteSpace(spaceCount: store.session.spaces.count) == expectedCanDelete)
     #expect(SpaceMenuContent.canDeleteSpace(spaceCount: 1) == false)
 
     // Verify SpaceMenuContent renders cleanly for the selected Space.
@@ -97,7 +98,8 @@ private final class MenuTestPasteboard: PasteAndGoPasteboard {
   @Test func tabContextMenuDuplicateCopyURLReloadAndCloseOtherTabs() throws {
     let store = BrowserStore(sessionFile: nil)
     let spaceID = store.session.selectedSpaceID
-    let trackedURL = URL(string: "https://example.com/article?utm_source=newsletter&id=42&fbclid=abc")!
+    let trackedURL = URL(
+      string: "https://example.com/article?utm_source=newsletter&id=42&fbclid=abc")!
     let secondURL = URL(string: "https://example.org/docs")!
     let pinnedURL = URL(string: "https://pinned.example.com/")!
 
@@ -229,6 +231,40 @@ private final class MenuTestPasteboard: PasteAndGoPasteboard {
     #expect(navigatedURL == URL(string: "https://shaar.example/next"))
   }
 
+  @Test func pasteAndGoValidatesClipboardAndSplitTargetBeforeChangingFocus() throws {
+    let store = BrowserStore(sessionFile: nil)
+    let openedFirst = store.session.open(URL(string: "https://example.com/1")!)
+    let openedSecond = store.session.open(URL(string: "https://example.com/2")!)
+    let first = try #require(openedFirst)
+    let second = try #require(openedSecond)
+    store.splitTabs(first, second)
+    store.focusSplitTab(first)
+    let pasteboard = MenuTestPasteboard()
+    var navigatedTabs: [UUID] = []
+    func paste() -> Bool {
+      PageAddressField.pasteAndGo(in: store, tabID: second, pasteboard: pasteboard) { _ in
+        guard let tab = store.session.selectedPage?.tab.id else { return false }
+        navigatedTabs.append(tab)
+        return true
+      }
+    }
+
+    pasteboard.value = "javascript:alert(1)"
+    #expect(!paste())
+    #expect(store.session.selectedPage?.tab.id == first)
+    pasteboard.value = "https://example.com/destination"
+    #expect(PageAddressField.canPasteAndGo(in: store, tabID: second, pasteboard: pasteboard))
+    #expect(paste())
+    #expect(navigatedTabs == [second])
+
+    store.focusSplitTab(first)
+    store.closeTab(second)
+    #expect(!PageAddressField.canPasteAndGo(in: store, tabID: second, pasteboard: pasteboard))
+    #expect(!paste())
+    #expect(navigatedTabs == [second])
+    #expect(store.session.selectedPage?.tab.id == first)
+  }
+
   @Test func chromiumPageContainerViewContextMenuConstructionAndActions() throws {
     let container = ChromiumPageContainerView(frame: NSRect(x: 0, y: 0, width: 640, height: 480))
     #expect(container.makeContextMenu() == nil)
@@ -295,7 +331,8 @@ private final class MenuTestPasteboard: PasteAndGoPasteboard {
     #expect(copyURLItem.isEnabled)
     #expect(copyItem.target == nil && copyItem.action == #selector(NSText.copy(_:)))
     #expect(pasteItem.target == nil && pasteItem.action == #selector(NSText.paste(_:)))
-    #expect(selectAllItem.target == nil && selectAllItem.action == #selector(NSResponder.selectAll(_:)))
+    #expect(
+      selectAllItem.target == nil && selectAllItem.action == #selector(NSResponder.selectAll(_:)))
     #expect(!copyItem.isEnabled)
     #expect(!pasteItem.isEnabled)
     #expect(!selectAllItem.isEnabled)
@@ -413,8 +450,20 @@ private final class MenuTestPasteboard: PasteAndGoPasteboard {
     #expect(store.canReloadTab(firstID))
   }
 
-  @Test func spaceEditorDefersIconPopoverPresentationAfterSheetAppears() {
-    #expect(SpaceEditor.iconPopoverPresentationDelay > .zero)
+  @Test func spaceEditorRequestsIconPopoverOnlyOnFirstAnchorAppearance() {
+    let controller = SpaceIconPopoverAnchor.Controller()
+    var presentations = 0
+    controller.onFirstAppearance = { presentations += 1 }
+    _ = controller.view
+    #expect(presentations == 0)
+    controller.viewDidAppear()
+    #expect(presentations == 1)
+    controller.viewDidDisappear()
+    controller.viewDidAppear()
+    #expect(presentations == 1)
+  }
+
+  @Test func spaceEditorChecksCurrentFocusAndPresentationBeforeOpeningPicker() {
     #expect(
       SpaceEditor.shouldPresentIconPopover(focus: .icon, isPresented: false, isFinished: false))
     #expect(

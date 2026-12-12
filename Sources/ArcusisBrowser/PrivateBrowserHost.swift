@@ -16,6 +16,7 @@ final class PrivateBrowserHost {
     let store: BrowserStore
     let page: PrivatePageSession
     let window: NSWindow
+    let htmlFullscreen: HTMLFullscreenPresentation
     let hosting: NSHostingView<BrowserWindow?>
     let titlebarDragView: NSView
     let windowObservers: [NSObjectProtocol]
@@ -107,6 +108,12 @@ final class PrivateBrowserHost {
         id, url: url, title: title, loading: loading,
         back: back, forward: forward)
     }
+    runtime.onPrivateDocumentCommitted = { [weak self] context, window, tab, sameDocument in
+      guard let owner = self?.owner(context: context, window: window),
+        let id = UUID(uuidString: tab)
+      else { return }
+      owner.page.documentCommitted(id, sameDocument: sameDocument)
+    }
     runtime.onPrivateTabSelected = { [weak self] context, window, tab in
       guard let owner = self?.owner(context: context, window: window),
         let id = UUID(uuidString: tab)
@@ -126,6 +133,13 @@ final class PrivateBrowserHost {
         let id = UUID(uuidString: tab)
       else { return }
       owner.page.tabClosed(id)
+    }
+    runtime.onPrivateTabFullscreenChanged = { [weak self] context, window, tab, active in
+      guard let owner = self?.owner(context: context, window: window),
+        let id = UUID(uuidString: tab), let profile = UUID(uuidString: owner.sourceProfileID),
+        owner.page.ownsLiveTab(id, profileID: profile)
+      else { return }
+      owner.store.receiveHTMLFullscreen(id, active: active)
     }
     runtime.onPrivateTabLifecycle = {
       [weak self] context, window, tab, state, audible, capturing in
@@ -189,9 +203,11 @@ final class PrivateBrowserHost {
     contextReleaseRetryTask = nil
     runtime.onPrivateNavigationFailed = nil
     runtime.onPrivateTabChanged = nil
+    runtime.onPrivateDocumentCommitted = nil
     runtime.onPrivateTabSelected = nil
     runtime.onPrivateFindResult = nil
     runtime.onPrivateTabClosed = nil
+    runtime.onPrivateTabFullscreenChanged = nil
     runtime.onPrivateTabLifecycle = nil
     runtime.onPrivateMediaAccess = nil
     runtime.onPrivatePrintRequest = nil
@@ -217,6 +233,8 @@ final class PrivateBrowserHost {
   }
 
   private func retire(_ owner: Owner) {
+    owner.htmlFullscreen.detach()
+    owner.store.onHTMLFullscreenChanged = nil
     owner.page.retireInspectors()
     owner.window.endEditing(for: nil)
     _ = owner.window.makeFirstResponder(nil)
@@ -440,7 +458,12 @@ final class PrivateBrowserHost {
       if let url = URL(string: "https://github.com/arcusis/shaar") { store.perform(.open(url)) }
     case .minimizeWindow: owner.window.performMiniaturize(nil)
     case .zoomWindow: owner.window.zoom(nil)
-    case .fullScreen: toggleFullScreen(owner.window)
+    case .fullScreen:
+      if owner.store.isHTMLFullscreen {
+        owner.store.exitHTMLFullscreen()
+      } else {
+        toggleFullScreen(owner.window)
+      }
     case .bringAllToFront:
       for item in owners.values { item.window.orderFront(nil) }
       owner.window.makeKeyAndOrderFront(nil)
@@ -523,6 +546,7 @@ final class PrivateBrowserHost {
     let owner = Owner(
       contextID: context, sourceProfileID: source, windowID: window,
       store: store, page: page, window: nativeWindow,
+      htmlFullscreen: HTMLFullscreenPresentation(),
       hosting: hosting, titlebarDragView: titlebarDragView,
       windowObservers: windowObservers)
     owners[window] = owner
@@ -534,7 +558,11 @@ final class PrivateBrowserHost {
     store.launcherActions = LauncherActions(
       available: { [weak self] in self?.launcherCommands(window: window) ?? [] },
       run: { [weak self] name in self?.performLauncherCommand(name, window: window) })
-    if presentsWindows { nativeWindow.makeKeyAndOrderFront(nil) }
+    if presentsWindows {
+      owner.htmlFullscreen.attach(to: nativeWindow)
+      store.bindHTMLFullscreen(owner.htmlFullscreen)
+      nativeWindow.makeKeyAndOrderFront(nil)
+    }
   }
 
   private func launcherCommands(window: String) -> [LauncherCommand] {

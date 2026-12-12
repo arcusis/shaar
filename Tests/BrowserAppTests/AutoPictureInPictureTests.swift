@@ -11,15 +11,19 @@ import XCTest
 @MainActor
 final class AutoPictureInPictureTests: XCTestCase {
   private var entered: [UUID] = []
+  private var completions: [@MainActor @Sendable (Bool) -> Void] = []
   private var exited: [UUID] = []
   private var chromiumPages: Set<UUID> = []
   private let video = MediaSessionState(
     playbackState: .playing, actions: [.play, .pause], hasVideo: true)
 
-  private func controller() -> AutoPictureInPicture {
+  private func controller(deferred: Bool = false) -> AutoPictureInPicture {
     AutoPictureInPicture(
       engine: .init(
-        enter: { [unowned self] in entered.append($0) },
+        enter: { [unowned self] page, completed in
+          entered.append(page)
+          if deferred { completions.append(completed) } else { completed(true) }
+        },
         exit: { [unowned self] in exited.append($0) },
         handlesAutomatically: { [unowned self] in chromiumPages.contains($0) }))
   }
@@ -43,13 +47,30 @@ final class AutoPictureInPictureTests: XCTestCase {
     audio.hasVideo = false
     var silent = video
     silent.silent = true
-    for state in [paused, audio, silent] {
+    var muted = video
+    muted.muted = true
+    var zeroVolume = video
+    zeroVolume.volume = 0
+    for state in [paused, audio, silent, muted, zeroVolume] {
       let pip = controller()
       let page = UUID()
       pip.visiblePagesChanged(to: [page], sessions: [page: state], allowed: { _ in true })
       pip.visiblePagesChanged(to: [], sessions: [page: state], allowed: { _ in true })
     }
     XCTAssertEqual(entered, [])
+  }
+
+  func testVideoOnlyClipSkipsAutomaticEntryButLeavesManualPiPAlone() {
+    let pip = controller()
+    let page = UUID()
+    var clip = video
+    clip.videoOnlyClip = true
+    pip.visiblePagesChanged(to: [page], sessions: [page: clip], allowed: { _ in true })
+    pip.visiblePagesChanged(to: [], sessions: [page: clip], allowed: { _ in true })
+    XCTAssertTrue(entered.isEmpty)
+    pip.pictureInPictureChanged(page, active: true)
+    pip.visiblePagesChanged(to: [page], sessions: [page: clip], allowed: { _ in true })
+    XCTAssertTrue(exited.isEmpty)
   }
 
   func testSiteSettingOffKeepsPageInTab() {
@@ -101,6 +122,151 @@ final class AutoPictureInPictureTests: XCTestCase {
     pip.visiblePagesChanged(to: [], sessions: [:], allowed: { _ in true })
     pip.visiblePagesChanged(to: [], sessions: [page: video], allowed: { _ in true })
     XCTAssertEqual(entered, [page])
+  }
+
+  func testOldDepartureCannotPopOutUnrelatedPlaybackOrCapture() {
+    let pip = controller()
+    let page = UUID()
+    let start = ContinuousClock.Instant.now
+    pip.visiblePagesChanged(to: [page], sessions: [:], now: start, allowed: { _ in true })
+    pip.visiblePagesChanged(to: [], sessions: [:], now: start, allowed: { _ in true })
+    pip.visiblePagesChanged(
+      to: [], sessions: [page: video], capturingPages: [page],
+      now: start.advanced(by: .seconds(1)), allowed: { _ in true })
+    XCTAssertTrue(entered.isEmpty)
+  }
+
+  func testIneligiblePlaybackConsumesDepartureButAllowsLateCapture() {
+    let pip = controller()
+    let page = UUID()
+    let paused = MediaSessionState(playbackState: .paused, hasVideo: true)
+    pip.visiblePagesChanged(to: [page], sessions: [page: paused], allowed: { _ in true })
+    pip.visiblePagesChanged(to: [], sessions: [page: paused], allowed: { _ in true })
+    pip.visiblePagesChanged(to: [], sessions: [page: video], allowed: { _ in true })
+    XCTAssertTrue(entered.isEmpty)
+    pip.visiblePagesChanged(to: [], sessions: [:], capturingPages: [page], allowed: { _ in true })
+    XCTAssertEqual(entered, [page])
+  }
+
+  func testCommitCancelsLateReportAndPendingOwnershipWithoutClosingManualWindow() {
+    let pip = controller(deferred: true)
+    let page = UUID()
+    pip.visiblePagesChanged(to: [page], sessions: [:], allowed: { _ in true })
+    pip.visiblePagesChanged(to: [], sessions: [:], allowed: { _ in true })
+    pip.documentCommitted(page)
+    pip.visiblePagesChanged(to: [], sessions: [page: video], allowed: { _ in true })
+    XCTAssertTrue(entered.isEmpty)
+
+    pip.visiblePagesChanged(to: [page], sessions: [page: video], allowed: { _ in true })
+    pip.visiblePagesChanged(to: [], sessions: [page: video], allowed: { _ in true })
+    XCTAssertEqual(entered, [page])
+    pip.documentCommitted(page)
+    completions.first?(true)
+    pip.pictureInPictureChanged(page, active: true)
+    pip.visiblePagesChanged(to: [page], sessions: [page: video], allowed: { _ in true })
+    XCTAssertTrue(exited.isEmpty)
+  }
+
+  func testManualWindowArrivingBeforeFailedEntryIsNeverClosed() {
+    let pip = controller(deferred: true)
+    let page = UUID()
+    pip.visiblePagesChanged(to: [page], sessions: [page: video], allowed: { _ in true })
+    pip.visiblePagesChanged(to: [], sessions: [page: video], allowed: { _ in true })
+    pip.pictureInPictureChanged(page, active: true)
+    pip.visiblePagesChanged(to: [page], sessions: [page: video], allowed: { _ in true })
+    XCTAssertTrue(exited.isEmpty)
+    completions.first?(false)
+    XCTAssertTrue(exited.isEmpty)
+  }
+
+  func testAutomaticWindowReportedBeforeSuccessClosesOnceAfterReturn() {
+    let pip = controller(deferred: true)
+    let page = UUID()
+    pip.visiblePagesChanged(to: [page], sessions: [page: video], allowed: { _ in true })
+    pip.visiblePagesChanged(to: [], sessions: [page: video], allowed: { _ in true })
+    pip.pictureInPictureChanged(page, active: true)
+    pip.visiblePagesChanged(to: [page], sessions: [page: video], allowed: { _ in true })
+    XCTAssertTrue(exited.isEmpty)
+    completions.first?(true)
+    XCTAssertEqual(exited, [page])
+    pip.pictureInPictureChanged(page, active: false)
+    pip.pictureInPictureChanged(page, active: true)
+    XCTAssertEqual(exited, [page])
+  }
+
+  func testClosingHiddenVideoStaysClosedUntilNextDeparture() {
+    let pip = controller()
+    let page = UUID()
+    var playing = video
+    pip.visiblePagesChanged(to: [page], sessions: [page: playing], allowed: { _ in true })
+    pip.visiblePagesChanged(to: [], sessions: [page: playing], allowed: { _ in true })
+    pip.pictureInPictureChanged(page, active: true)
+    playing.pictureInPicture = PictureInPictureVideo(isPlaying: true, isLive: false)
+    pip.visiblePagesChanged(to: [], sessions: [page: playing], allowed: { _ in true })
+
+    // The bridge reports closure before publishing the updated playback snapshot.
+    pip.pictureInPictureChanged(page, active: false)
+    playing.pictureInPicture = nil
+    pip.visiblePagesChanged(to: [], sessions: [page: playing], allowed: { _ in true })
+    playing.title = "Next track"
+    pip.visiblePagesChanged(to: [], sessions: [page: playing], allowed: { _ in true })
+    XCTAssertEqual(entered, [page])
+
+    pip.visiblePagesChanged(to: [page], sessions: [page: playing], allowed: { _ in true })
+    pip.visiblePagesChanged(to: [], sessions: [page: playing], allowed: { _ in true })
+    XCTAssertEqual(entered, [page, page])
+  }
+
+  func testBackgroundPlaybackWithoutDepartureDoesNotPopOut() {
+    let pip = controller()
+    let page = UUID()
+    let other = UUID()
+    pip.visiblePagesChanged(to: [other], sessions: [page: video], allowed: { _ in true })
+    XCTAssertTrue(entered.isEmpty)
+    pip.visiblePagesChanged(to: [page], sessions: [:], allowed: { _ in true })
+    pip.visiblePagesChanged(to: [other], sessions: [:], allowed: { _ in true })
+    pip.forget(page)
+    pip.visiblePagesChanged(to: [other], sessions: [page: video], allowed: { _ in true })
+    XCTAssertTrue(entered.isEmpty)
+  }
+
+  func testClosingCaptureStaysClosedWhileCaptureContinues() {
+    let pip = controller()
+    let page = UUID()
+    pip.visiblePagesChanged(to: [page], sessions: [:], allowed: { _ in true })
+    pip.visiblePagesChanged(to: [], sessions: [:], allowed: { _ in true })
+    pip.visiblePagesChanged(to: [], sessions: [:], capturingPages: [page], allowed: { _ in true })
+    pip.pictureInPictureChanged(page, active: true)
+    pip.pictureInPictureChanged(page, active: false)
+    pip.visiblePagesChanged(to: [], sessions: [:], capturingPages: [page], allowed: { _ in true })
+    XCTAssertEqual(entered, [page])
+  }
+
+  func testFailedRequestDoesNotOwnLaterManualWindow() {
+    let pip = controller(deferred: true)
+    let page = UUID()
+    pip.visiblePagesChanged(to: [page], sessions: [page: video], allowed: { _ in true })
+    pip.visiblePagesChanged(to: [], sessions: [page: video], allowed: { _ in true })
+    completions.first?(false)
+    pip.visiblePagesChanged(to: [page], sessions: [page: video], allowed: { _ in true })
+    pip.pictureInPictureChanged(page, active: true)
+    XCTAssertEqual(entered, [page])
+    XCTAssertTrue(exited.isEmpty)
+  }
+
+  func testStaleFailureCannotDisownNewerRequest() {
+    let pip = controller(deferred: true)
+    let page = UUID()
+    for _ in 0..<2 {
+      pip.visiblePagesChanged(to: [page], sessions: [page: video], allowed: { _ in true })
+      pip.visiblePagesChanged(to: [], sessions: [page: video], allowed: { _ in true })
+    }
+    XCTAssertEqual(entered, [page, page])
+    completions.first?(false)
+    completions.last?(true)
+    pip.pictureInPictureChanged(page, active: true)
+    pip.visiblePagesChanged(to: [page], sessions: [page: video], allowed: { _ in true })
+    XCTAssertEqual(exited, [page])
   }
 
   func testBackgroundWindowMakesItsSelectedPageEligibleForAutomaticPiP() {
@@ -480,6 +646,13 @@ final class AutoPictureInPictureTests: XCTestCase {
     XCTAssertEqual(
       runtime.activatedTabs, [otherTab.id.uuidString],
       "completion(false) must release the gate immediately")
+
+    store.selectPage(videoTab.id)
+    engine.receivePictureInPicture(videoTab.id.uuidString, active: true)
+    XCTAssertEqual(
+      runtime.exitedPiPTabs, [videoTab.id.uuidString],
+      "failed automatic entry must not close a subsequent manual window")
+    engine.receivePictureInPicture(videoTab.id.uuidString, active: false)
   }
 
   func testSpaceSwitchAutoPiPAndReentrantReconcileDoNotHidePlayingTabPrematurely() async throws {

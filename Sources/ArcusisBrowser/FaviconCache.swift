@@ -55,8 +55,14 @@ final class FaviconCache {
       let entry = Self.entry(decoding: data, host: keptHost)
     else { return }
     entries[profileID, default: [:]][itemID] = entry
-    write(data, for: itemID, profileID: profileID)
-    if let keptHost { writeHost(keptHost, for: itemID, profileID: profileID) }
+    guard let keptHost else { return }
+    if writeHost(keptHost, for: itemID, profileID: profileID) {
+      if !write(data, for: itemID, profileID: profileID),
+        !FileManager.default.fileExists(atPath: fileURL(for: itemID, profileID: profileID).path)
+      {
+        try? FileManager.default.removeItem(at: hostURL(for: itemID, profileID: profileID))
+      }
+    }
   }
 
   func remove(_ itemID: UUID, profileID: UUID) {
@@ -82,12 +88,18 @@ final class FaviconCache {
     }
   }
 
-  private func write(_ data: Data, for itemID: UUID, profileID: UUID) {
+  @discardableResult
+  private func write(_ data: Data, for itemID: UUID, profileID: UUID) -> Bool {
     // A failed write only means the placeholder shows until the page loads after a restart.
     try? FileManager.default.createDirectory(
       at: profileDirectory(profileID), withIntermediateDirectories: true)
-    guard Self.isSafeDirectory(profileDirectory(profileID)) else { return }
-    try? data.write(to: fileURL(for: itemID, profileID: profileID), options: .atomic)
+    guard Self.isSafeDirectory(profileDirectory(profileID)) else { return false }
+    do {
+      try data.write(to: fileURL(for: itemID, profileID: profileID), options: .atomic)
+      return true
+    } catch {
+      return false
+    }
   }
 
   private func profileDirectory(_ profileID: UUID) -> URL {
@@ -111,11 +123,17 @@ final class FaviconCache {
     writeHost(site, for: itemID, profileID: profileID)
   }
 
-  private func writeHost(_ site: String, for itemID: UUID, profileID: UUID) {
+  @discardableResult
+  private func writeHost(_ site: String, for itemID: UUID, profileID: UUID) -> Bool {
     try? FileManager.default.createDirectory(
       at: profileDirectory(profileID), withIntermediateDirectories: true)
-    guard Self.isSafeDirectory(profileDirectory(profileID)) else { return }
-    try? Data(site.utf8).write(to: hostURL(for: itemID, profileID: profileID), options: .atomic)
+    guard Self.isSafeDirectory(profileDirectory(profileID)) else { return false }
+    do {
+      try Data(site.utf8).write(to: hostURL(for: itemID, profileID: profileID), options: .atomic)
+      return true
+    } catch {
+      return false
+    }
   }
 
   private static func isSafeDirectory(_ url: URL) -> Bool {
@@ -130,11 +148,27 @@ final class FaviconCache {
       guard let profileID = UUID(uuidString: profileURL.lastPathComponent),
         isSafeDirectory(profileURL)
       else { continue }
-      // A PNG saved before the host file existed has no site to compare. Leave it
-      // on disk and skip it here so a later nil tick cannot keep the stale icon.
-      // The next page load writes the icon again. Host-less files do not use a slot.
-      let icons = contents(of: profileURL).filter {
-        $0.pathExtension == "png" && loadHost(beside: $0) != nil
+      // A PNG without a valid host sidecar (legacy or partial write) has no site to compare.
+      // Remove safe regular orphans so they do not accumulate permanently on disk, and remove
+      // orphaned .host sidecars that have no matching .png.
+      var icons: [URL] = []
+      for fileURL in contents(of: profileURL) {
+        if fileURL.pathExtension == "png" {
+          if loadHost(beside: fileURL) != nil {
+            icons.append(fileURL)
+          } else if isSafeRegularFile(fileURL) {
+            try? FileManager.default.removeItem(at: fileURL)
+            let sidecar = fileURL.deletingPathExtension().appendingPathExtension("host")
+            if isSafeRegularFile(sidecar) {
+              try? FileManager.default.removeItem(at: sidecar)
+            }
+          }
+        } else if fileURL.pathExtension == "host" {
+          let pngURL = fileURL.deletingPathExtension().appendingPathExtension("png")
+          if !FileManager.default.fileExists(atPath: pngURL.path), isSafeRegularFile(fileURL) {
+            try? FileManager.default.removeItem(at: fileURL)
+          }
+        }
       }
       for fileURL in icons.prefix(maximumIconsPerProfile) {
         guard let itemID = itemID(of: fileURL), let entry = loadEntry(at: fileURL) else {

@@ -56,7 +56,7 @@ struct ChromiumPage: NSViewRepresentable {
       goForward: { [weak engine] in engine?.runtime.goForward(inTabID: tabID.uuidString) },
       canReload: { [weak engine] in
         guard let engine else { return false }
-        return engine.store?.canReloadPage(tabID) ?? engine.liveTabs.contains(tabID)
+        return engine.store?.canReloadTab(tabID) ?? engine.liveTabs.contains(tabID)
       },
       reload: { [weak engine] in
         guard let engine else { return }

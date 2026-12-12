@@ -167,6 +167,10 @@ final class PrivatePageSession {
       contextID: contextID, url: url.absoluteString)
   }
 
+  func canReloadTab(_ id: UUID) -> Bool {
+    !isClosed && liveTabs.contains(id)
+  }
+
   func reload(_ id: UUID, mode: PageReloadMode = .normal) -> Bool {
     guard liveTabs.contains(id) else { return false }
     return runtime.reloadPrivateTabID(

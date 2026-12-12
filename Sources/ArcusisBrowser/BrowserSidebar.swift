@@ -881,7 +881,7 @@ struct BrowserSidebar: View {
               Button(ShellL10n.string("Reload")) {
                 _ = store.reloadTab(id)
               }
-              .disabled(!store.canReloadPage(id))
+              .disabled(!store.canReloadTab(id))
               Button(ShellL10n.string("Duplicate Tab")) {
                 _ = store.duplicateTab(id, in: space.id)
               }
@@ -1083,7 +1083,7 @@ struct BrowserSidebar: View {
         Button(ShellL10n.string("Reload")) {
           _ = store.reloadTab(tab.id)
         }
-        .disabled(!store.canReloadPage(tab.id))
+        .disabled(!store.canReloadTab(tab.id))
         Button(ShellL10n.string("Duplicate Tab")) {
           _ = store.duplicateTab(tab.id, in: space.id)
         }

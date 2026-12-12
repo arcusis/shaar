@@ -100,11 +100,68 @@ struct FaviconCacheTests {
     let directory = temporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let cache = FaviconCache(directory: directory)
-    cache.store(FaviconFixture.icon(.red, side: 1024), for: itemID, profileID: profileID)
+    cache.store(
+      FaviconFixture.icon(.red, side: 1024), for: itemID, profileID: profileID,
+      host: "example.test")
     let file = directory.appending(path: "\(profileID.uuidString)/\(itemID.uuidString).png")
     let bitmap = try #require(NSBitmapImageRep(data: try Data(contentsOf: file)))
     #expect(bitmap.pixelsWide == FaviconCache.pixelSide)
     #expect(bitmap.pixelsHigh == FaviconCache.pixelSide)
+  }
+
+  @Test func storeWithoutHostDoesNotWriteOrphanedPNGToDisk() throws {
+    let directory = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let cache = FaviconCache(directory: directory)
+    cache.store(FaviconFixture.icon(.red), for: itemID, profileID: profileID, host: nil)
+    #expect(cache.icon(for: itemID, profileID: profileID) != nil)
+    #expect(!Self.iconFileExists(directory, profileID: profileID, itemID: itemID))
+  }
+
+  @Test func loadCleansUpOrphanedPNGAndOrphanedHostFiles() throws {
+    let directory = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let profileDirectory = directory.appending(path: profileID.uuidString, directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: profileDirectory, withIntermediateDirectories: true)
+
+    let validID = UUID()
+    let orphanPNGID = UUID()
+    let invalidHostID = UUID()
+    let orphanHostID = UUID()
+
+    try png(.systemGreen).write(to: profileDirectory.appending(path: "\(validID.uuidString).png"))
+    try Data("valid.example".utf8).write(
+      to: profileDirectory.appending(path: "\(validID.uuidString).host"))
+
+    // Orphaned .png with no .host sidecar.
+    try png(.systemRed).write(to: profileDirectory.appending(path: "\(orphanPNGID.uuidString).png"))
+
+    // Orphaned .png with an invalid empty .host sidecar.
+    try png(.systemBlue).write(
+      to: profileDirectory.appending(path: "\(invalidHostID.uuidString).png"))
+    try Data("   ".utf8).write(
+      to: profileDirectory.appending(path: "\(invalidHostID.uuidString).host"))
+
+    // Orphaned .host with no matching .png (e.g. crash between writing .host and .png).
+    try Data("orphan.example".utf8).write(
+      to: profileDirectory.appending(path: "\(orphanHostID.uuidString).host"))
+
+    let cache = FaviconCache(directory: directory)
+    #expect(cache.icon(for: validID, profileID: profileID) != nil)
+    #expect(cache.host(for: validID, profileID: profileID) == "valid.example")
+    #expect(cache.icon(for: orphanPNGID, profileID: profileID) == nil)
+    #expect(cache.icon(for: invalidHostID, profileID: profileID) == nil)
+    #expect(cache.icon(for: orphanHostID, profileID: profileID) == nil)
+
+    #expect(Self.iconFileExists(directory, profileID: profileID, itemID: validID))
+    #expect(!Self.iconFileExists(directory, profileID: profileID, itemID: orphanPNGID))
+    #expect(!Self.iconFileExists(directory, profileID: profileID, itemID: invalidHostID))
+    #expect(
+      !FileManager.default.fileExists(
+        atPath: profileDirectory.appending(path: "\(invalidHostID.uuidString).host").path))
+    #expect(
+      !FileManager.default.fileExists(
+        atPath: profileDirectory.appending(path: "\(orphanHostID.uuidString).host").path))
   }
 
   @Test func oversizedFileOnDiskIsIgnored() throws {
@@ -535,8 +592,8 @@ struct FaviconCacheTests {
     fresh.noteDocumentFavicon(nil, for: freshFavoriteTab, host: "b.example")
     #expect(reloaded.icon(for: pinID, profileID: profileID) == nil)
     #expect(reloaded.icon(for: favoriteID, profileID: profileID) == nil)
-    #expect(Self.iconFileExists(directory, profileID: profileID, itemID: pinID))
-    #expect(Self.iconFileExists(directory, profileID: profileID, itemID: favoriteID))
+    #expect(!Self.iconFileExists(directory, profileID: profileID, itemID: pinID))
+    #expect(!Self.iconFileExists(directory, profileID: profileID, itemID: favoriteID))
   }
 
   private static func iconFile(_ directory: URL, profileID: UUID, itemID: UUID) -> URL {

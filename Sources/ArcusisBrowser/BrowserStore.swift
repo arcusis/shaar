@@ -962,7 +962,14 @@ final class BrowserStore {
 
   func canReloadPage(_ id: UUID) -> Bool {
     guard sheet == nil, session.profileID(forTabID: id) != nil else { return false }
-    return rendererFailures[id]?.reloading != true && onReloadPage != nil
+    guard rendererFailures[id]?.reloading != true, onReloadPage != nil else { return false }
+    if let engine { return engine.canReloadTab(id) }
+    if let privatePage { return privatePage.canReloadTab(id) }
+    return true
+  }
+
+  func canReloadTab(_ id: UUID) -> Bool {
+    !commandIsOpen && canReloadPage(id)
   }
 
   func canReloadFailure(_ id: UUID) -> Bool {
@@ -999,7 +1006,7 @@ final class BrowserStore {
 
   @discardableResult
   func reloadTab(_ id: UUID, mode: PageReloadMode = .normal) -> Bool {
-    guard canReloadPage(id), let profileID = session.profileID(forTabID: id) else { return false }
+    guard canReloadTab(id), let profileID = session.profileID(forTabID: id) else { return false }
     if sleepingTabIDs.contains(id) {
       engine?.wakeIfSleeping(id)
       privatePage?.wakeIfSleeping(id)

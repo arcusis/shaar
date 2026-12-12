@@ -47,7 +47,7 @@ struct PageNavigationButtons: View {
       }
       .disabled(
         state?.loading == true
-          ? false : (tabID.map { !store.canReloadPage($0) } ?? !store.canReloadCurrentPage)
+          ? false : (tabID.map { !store.canReloadTab($0) } ?? !store.canReloadCurrentPage)
       )
       .browserChromeControl(
         state?.loading == true ? "browser.chrome.stop" : "browser.chrome.reload")

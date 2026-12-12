@@ -986,6 +986,34 @@ final class BrowserEngine {
     }
   }
 
+  func canReloadTab(_ id: UUID) -> Bool {
+    guard !isClosed, !runtime.isQuitting else { return false }
+    if liveTabs.contains(id) { return true }
+    guard let store else { return false }
+    if let space = store.session.spaces.first(where: { $0.tabs.contains(where: { $0.id == id }) }),
+      let tab = space.tabs.first(where: { $0.id == id })
+    {
+      let isSelected =
+        space.id == store.session.selectedSpaceID
+        && (store.session.selectedPage?.tab.id == id
+          || store.selectedSplit?.tabIDs.contains(id) == true)
+      return TabMaterializationPolicy.decision(
+        isSelected: isSelected,
+        isLive: false,
+        lazy: lazyPinnedTabs,
+        keepAlive: tab.keepAlive) == .materialize
+    }
+    if let favoritePage = store.session.favoritePages.first(where: { $0.tab.id == id }) {
+      let isSelected = store.session.selectedSpace.selectedFavoriteID == favoritePage.favoriteID
+      return TabMaterializationPolicy.decision(
+        isSelected: isSelected,
+        isLive: false,
+        lazy: lazyPinnedTabs,
+        keepAlive: favoritePage.tab.keepAlive) == .materialize
+    }
+    return false
+  }
+
   private func reloadPage(_ tab: UUID, profile: UUID, mode: PageReloadMode) -> Bool {
     guard !isClosed, !runtime.isQuitting, store?.session.profileID(forTabID: tab) == profile
     else { return false }

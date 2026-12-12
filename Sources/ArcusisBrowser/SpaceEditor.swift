@@ -23,6 +23,16 @@ enum SpaceEditorFocus: Hashable {
 }
 
 struct SpaceEditor: View {
+  /// Defers auto-opening the icon popover until after the sheet presentation animation settles
+  /// so macOS does not drop the popover attached to a still-animating sheet.
+  static let iconPopoverPresentationDelay: Duration = .milliseconds(250)
+
+  static func shouldPresentIconPopover(
+    focus: SpaceEditorFocus, isPresented: Bool, isFinished: Bool
+  ) -> Bool {
+    focus == .icon && !isPresented && !isFinished
+  }
+
   let store: BrowserStore
   let route: SpaceEditorRoute
   @Environment(\.dismiss) private var dismiss
@@ -84,7 +94,15 @@ struct SpaceEditor: View {
     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
     .onAppear {
       nameIsFocused = store.spaceEditorFocus == .name
-      iconIsPresented = store.spaceEditorFocus == .icon
+    }
+    .task(id: store.spaceEditorFocus) {
+      guard store.spaceEditorFocus == .icon else { return }
+      try? await Task.sleep(for: Self.iconPopoverPresentationDelay)
+      guard !Task.isCancelled,
+        Self.shouldPresentIconPopover(
+          focus: store.spaceEditorFocus, isPresented: iconIsPresented, isFinished: finished)
+      else { return }
+      iconIsPresented = true
     }
     .onChange(of: name) { _, _ in applyLive() }
     .onChange(of: appearance) { _, _ in applyLive() }

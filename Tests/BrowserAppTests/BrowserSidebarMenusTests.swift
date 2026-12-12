@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import ChromiumBridge
 import SwiftUI
 import Testing
 
@@ -362,5 +363,67 @@ private final class MenuTestPasteboard: PasteAndGoPasteboard {
   @Test func privateWindowDisablesSpaceManagementCommands() {
     #expect(!PrivateBrowserHost.supportsPrivateCommand(.newSpace))
     #expect(!PrivateBrowserHost.supportsPrivateCommand(.editSpace))
+  }
+
+  @Test func tabContextMenuReloadRespectsCommandPaletteAndMaterialization() throws {
+    let store = BrowserStore(sessionFile: nil)
+    let openedFirst = store.session.open(URL(string: "https://example.com/1")!)
+    let openedSecond = store.session.open(URL(string: "https://example.com/2")!)
+    let firstID = try #require(openedFirst)
+    let secondID = try #require(openedSecond)
+
+    var reloaded: [UUID] = []
+    store.onReloadPage = { id, _, _ in
+      reloaded.append(id)
+      return true
+    }
+
+    // Selected and unselected tabs can reload when command launcher is closed.
+    #expect(store.canReloadTab(firstID))
+    #expect(store.canReloadTab(secondID))
+
+    // Opening the command palette disables tab reload so context menu cannot silently fail.
+    store.showAddressEditor()
+    #expect(store.commandIsOpen)
+    #expect(!store.canReloadTab(firstID))
+    #expect(!store.canReloadTab(secondID))
+    #expect(!store.reloadTab(secondID))
+    #expect(!store.reloadTab(firstID))
+    #expect(reloaded.isEmpty)
+    // currentPageAllowsReload still ignores commandIsOpen for afterLauncher command routing.
+    #expect(store.currentPageAllowsReload)
+
+    store.dismissCommand()
+    #expect(store.canReloadTab(secondID))
+    #expect(store.reloadTab(secondID))
+    #expect(reloaded == [secondID])
+
+    // With a lazy engine attached, an unmaterialized unselected tab cannot be reloaded,
+    // while a materialized tab or selected tab can.
+    let engine = try BrowserEngine(
+      events: BrowserRuntimeEvents(runtime: ARCChromiumRuntime()), store: store,
+      presentsNativePanels: false, lazyPinnedTabs: true)
+    defer { engine.suspensionTask?.cancel() }
+    #expect(!engine.liveTabs.contains(firstID))
+    #expect(!store.canReloadTab(firstID))
+    #expect(!store.reloadTab(firstID))
+    #expect(store.canReloadTab(secondID))
+
+    engine.liveTabs.insert(firstID)
+    #expect(store.canReloadTab(firstID))
+  }
+
+  @Test func spaceEditorDefersIconPopoverPresentationAfterSheetAppears() {
+    #expect(SpaceEditor.iconPopoverPresentationDelay > .zero)
+    #expect(
+      SpaceEditor.shouldPresentIconPopover(focus: .icon, isPresented: false, isFinished: false))
+    #expect(
+      !SpaceEditor.shouldPresentIconPopover(focus: .name, isPresented: false, isFinished: false))
+    #expect(
+      !SpaceEditor.shouldPresentIconPopover(focus: .theme, isPresented: false, isFinished: false))
+    #expect(
+      !SpaceEditor.shouldPresentIconPopover(focus: .icon, isPresented: true, isFinished: false))
+    #expect(
+      !SpaceEditor.shouldPresentIconPopover(focus: .icon, isPresented: false, isFinished: true))
   }
 }

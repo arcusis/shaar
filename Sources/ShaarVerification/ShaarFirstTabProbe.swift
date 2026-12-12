@@ -166,8 +166,8 @@ final class ShaarFirstTabProbe {
 
   private func run() -> Int32 {
     let previousCommitted = runtime.onDocumentCommitted
-    runtime.onDocumentCommitted = { [weak self] id, profile in
-      previousCommitted?(id, profile)
+    runtime.onDocumentCommitted = { [weak self] id, profile, sameDocument in
+      previousCommitted?(id, profile, sameDocument)
       guard let self, id == self.tabID.uuidString else { return }
       self.navigationCommitted = true
       DispatchQueue.main.async { [weak self] in self?.checkTab() }

@@ -9,16 +9,14 @@ import argparse
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-from probe_runner import crash_names
+from probe_runner import crash_names, probe_directory
 
 
 MARKER = b"plain-http-loaded"
@@ -82,13 +80,9 @@ def main() -> None:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         url = f"http://trackertest.org:{server.server_port}/plain"
-        temporary = tempfile.mkdtemp(prefix="shaar-https-only-")
-        try:
-            root = Path(temporary)
+        with probe_directory(prefix="shaar-https-only-") as root:
             upgraded = launch(app, root, url, upgrade=True)
             allowed = launch(app, root, url, upgrade=False)
-        finally:
-            shutil.rmtree(temporary, ignore_errors=True)
         server.shutdown()
     new_crashes = sorted(crash_names() - before)
     first_open = ["Preferences"]

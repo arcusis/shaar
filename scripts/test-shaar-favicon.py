@@ -9,18 +9,16 @@ import argparse
 import json
 import os
 from pathlib import Path
-import shutil
 import struct
 import subprocess
 import sys
-import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import zlib
 
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-from probe_runner import verification_app_path
+from probe_runner import probe_directory, verification_app_path
 
 
 def png() -> bytes:
@@ -92,9 +90,7 @@ def main() -> None:
     with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
-        temporary = tempfile.mkdtemp(prefix="shaar-favicon-")
-        try:
-            root = Path(temporary)
+        with probe_directory(prefix="shaar-favicon-") as root:
             data = root / "arcusis-engine-probe-favicon"
             data.mkdir(mode=0o700)
             marker = data / ".arcusis-probe"
@@ -123,22 +119,20 @@ def main() -> None:
             sidebar = root / "favicon-sidebar.png"
             if sidebar.exists():
                 copy_evidence(sidebar, evidence / "favicon-sidebar-after-relaunch.png")
-            print(json.dumps({
-                "exitCode": 0,
-                "faviconObserved": True,
-                "faviconCacheRestored": True,
-                "inactiveFaviconObserved": True,
-                "favoriteFaviconCached": True,
-                "restoredPinIcon": True,
-                "restoredFavoriteIcon": True,
-                "restoredPinFromCache": True,
-                "restoredFavoriteDormant": True,
-                "sidebarIconPixels": restored["sidebarIconPixels"],
-                "allWindowsHidden": True,
-            }, indent=2))
-        finally:
-            shutil.rmtree(temporary, ignore_errors=True)
         server.shutdown()
+    print(json.dumps({
+        "exitCode": 0,
+        "faviconObserved": True,
+        "faviconCacheRestored": True,
+        "inactiveFaviconObserved": True,
+        "favoriteFaviconCached": True,
+        "restoredPinIcon": True,
+        "restoredFavoriteIcon": True,
+        "restoredPinFromCache": True,
+        "restoredFavoriteDormant": True,
+        "sidebarIconPixels": restored["sidebarIconPixels"],
+        "allWindowsHidden": True,
+    }, indent=2))
 
 
 if __name__ == "__main__":

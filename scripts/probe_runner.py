@@ -7,12 +7,51 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
+import errno
 import json
 from pathlib import Path
+import shutil
+import sys
+import tempfile
+import time
+from typing import Iterator
 
 
 DEFAULT_CRASHES_DIR = Path.home() / "Library/Logs/DiagnosticReports"
 DEFAULT_CRASH_PREFIXES = ("Shaar", "ArcusisBrowser", "Chromium")
+
+
+def _remove_probe_directory(root: Path) -> None:
+    # Chromium helpers can briefly write into a directory as it is being removed.
+    attempts = 40
+    for attempt in range(attempts):
+        try:
+            shutil.rmtree(root)
+            return
+        except FileNotFoundError:
+            if root.exists():
+                raise
+            return
+        except OSError as error:
+            if error.errno not in {errno.ENOTEMPTY, errno.EEXIST, errno.EBUSY} or attempt + 1 == attempts:
+                raise
+            time.sleep(0.05)
+
+
+@contextmanager
+def probe_directory(*, prefix: str) -> Iterator[Path]:
+    root = Path(tempfile.mkdtemp(prefix=prefix))
+    try:
+        yield root
+    except BaseException:
+        try:
+            _remove_probe_directory(root)
+        except OSError as error:
+            print(f"Failed to remove probe directory {root}: {error}", file=sys.stderr)
+        raise
+    else:
+        _remove_probe_directory(root)
 
 
 def crash_names(

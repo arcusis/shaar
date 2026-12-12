@@ -10,19 +10,31 @@ import Foundation
 final class AutoPictureInPicture {
   struct Engine {
     /// Asks the page to open picture-in-picture for its playing video.
-    var enter: (UUID) -> Void
+    var enter: (UUID, @escaping @MainActor @Sendable (Bool) -> Void) -> Void
     var exit: (UUID) -> Void
     /// Chromium opens its own automatic picture-in-picture for this page.
     var handlesAutomatically: (UUID) -> Bool
   }
 
+  private struct Departure {
+    let deadline: ContinuousClock.Instant
+    var awaitingPlayback = true
+  }
+
+  private enum AutomaticRequest: Equatable {
+    case pending(UUID)
+    case accepted
+    case chromium
+  }
+
   private let engine: Engine
   /// Pages with an open picture-in-picture window, as reported by the engine.
   private(set) var openPages: Set<UUID> = []
-  /// Pages whose window opened, or is opening, because they left the screen.
-  private var automaticPages: Set<UUID> = []
+  /// One opportunity per departure, including a late media or capture report.
+  private var awaitingMedia: [UUID: Departure] = [:]
+  /// Identifies the request that owns each automatic window, including pending opens.
+  private var automaticRequests: [UUID: AutomaticRequest] = [:]
   private var visiblePages: Set<UUID> = []
-  private var mediaSessions: [UUID: MediaSessionState] = [:]
 
   init(engine: Engine) {
     self.engine = engine
@@ -31,98 +43,158 @@ final class AutoPictureInPicture {
   /// Called with the pages on screen after every selection change.
   func visiblePagesChanged(
     to visible: Set<UUID>, sessions: [UUID: MediaSessionState],
-    capturingPages: Set<UUID> = [], allowed: (UUID) -> Bool
+    capturingPages: Set<UUID> = [], now: ContinuousClock.Instant = .now,
+    allowed: (UUID) -> Bool
   ) {
-    let updated = Set(sessions.keys.filter { mediaSessions[$0] != sessions[$0] })
     let hidden = visiblePages.subtracting(visible)
     let shown = visible.subtracting(visiblePages)
     visiblePages = visible
-    // A window still opening stays tracked so it closes when it arrives.
-    for page in shown where automaticPages.contains(page) && openPages.contains(page) {
-      automaticPages.remove(page)
-      engine.exit(page)
+    // Reports can trail a switch. Only accept them during that switch's
+    // activation budget, without keeping a timer alive for every hidden tab.
+    if !hidden.isEmpty || !shown.isEmpty { awaitingMedia.removeAll() }
+    for page in hidden.subtracting(openPages) {
+      awaitingMedia[page] = Departure(
+        deadline: now.advanced(by: .seconds(PictureInPictureEnterGate.activationTimeout)))
     }
-    for page in hidden {
-      automaticPages.remove(page)
+    for page in shown {
+      if automaticRequests[page] == .chromium && !openPages.contains(page) {
+        automaticRequests[page] = nil
+      }
+      closeAutomaticWindowIfVisible(page)
+    }
+    for (page, departure) in awaitingMedia {
+      guard now < departure.deadline, allowed(page) else {
+        awaitingMedia[page] = nil
+        continue
+      }
       guard
-        shouldOpen(
-          page, state: sessions[page], capturing: capturingPages.contains(page), allowed: allowed)
-      else { continue }
-      automaticPages.insert(page)
-      if !engine.handlesAutomatically(page) { engine.enter(page) }
+        capturingPages.contains(page)
+          || (departure.awaitingPlayback && canAutomaticallyPopOut(sessions[page]))
+      else {
+        // A known paused, muted or audio-only session cannot become eligible
+        // through a later background start. Capture reports arrive separately.
+        if sessions[page] != nil { awaitingMedia[page]?.awaitingPlayback = false }
+        continue
+      }
+      // Closing PiP itself changes the media report. Do not let that report reopen it.
+      awaitingMedia[page] = nil
+      if engine.handlesAutomatically(page) {
+        automaticRequests[page] = .chromium
+        continue
+      }
+      let request = UUID()
+      automaticRequests[page] = .pending(request)
+      engine.enter(page) { [weak self] accepted in
+        guard let self, automaticRequests[page] == .pending(request) else { return }
+        automaticRequests[page] = accepted ? .accepted : nil
+        closeAutomaticWindowIfVisible(page)
+      }
     }
-    let updatedHidden = updated.union(capturingPages).subtracting(visible).subtracting(hidden)
-    for page in updatedHidden where !automaticPages.contains(page) {
-      guard
-        shouldOpen(
-          page, state: sessions[page], capturing: capturingPages.contains(page), allowed: allowed)
-      else { continue }
-      automaticPages.insert(page)
-      if !engine.handlesAutomatically(page) { engine.enter(page) }
-    }
-    mediaSessions = sessions
   }
 
   func pictureInPictureChanged(_ page: UUID, active: Bool) {
+    awaitingMedia[page] = nil
     if active {
       openPages.insert(page)
-      // The window opened after the page came back on screen.
-      if automaticPages.contains(page) && visiblePages.contains(page) {
-        automaticPages.remove(page)
-        engine.exit(page)
-      }
+      closeAutomaticWindowIfVisible(page)
     } else {
       openPages.remove(page)
-      automaticPages.remove(page)
+      automaticRequests[page] = nil
+    }
+  }
+
+  private func closeAutomaticWindowIfVisible(_ page: UUID) {
+    // A manual window can race an automatic request that ultimately fails.
+    guard visiblePages.contains(page), openPages.contains(page),
+      automaticRequests[page] == .accepted || automaticRequests[page] == .chromium
+    else { return }
+    automaticRequests[page] = nil
+    engine.exit(page)
+  }
+
+  func documentCommitted(_ page: UUID) {
+    awaitingMedia[page] = nil
+    // Same-document history changes also commit. Keep an already confirmed
+    // window until Chromium reports it closed, but drop pending ownership.
+    if !openPages.contains(page)
+      || (automaticRequests[page] != .accepted && automaticRequests[page] != .chromium)
+    {
+      automaticRequests[page] = nil
     }
   }
 
   func forget(_ page: UUID) {
     openPages.remove(page)
-    automaticPages.remove(page)
+    automaticRequests[page] = nil
+    awaitingMedia[page] = nil
     visiblePages.remove(page)
-    mediaSessions[page] = nil
   }
 
   func forgetAll() {
     openPages.removeAll()
-    automaticPages.removeAll()
+    automaticRequests.removeAll()
+    awaitingMedia.removeAll()
     visiblePages.removeAll()
-    mediaSessions.removeAll()
   }
 
-  private func shouldOpen(
-    _ page: UUID, state: MediaSessionState?, capturing: Bool, allowed: (UUID) -> Bool
-  ) -> Bool {
-    guard !openPages.contains(page) else { return false }
-    let playingVideo = state.map { $0.isPlaying && $0.hasVideo && !$0.silent } ?? false
-    guard playingVideo || capturing else { return false }
-    return allowed(page)
+  private func canAutomaticallyPopOut(_ state: MediaSessionState?) -> Bool {
+    guard let state, state.pictureInPicture == nil else { return false }
+    return state.prefersPlaybackControls && state.hasVideo
   }
 }
 
-/// Holds tab activation until picture-in-picture enter replies, without pumping the run loop.
-/// The reply or a 300 millisecond fallback runs activation once. A newer switch drops that work.
+/// Holds tab activation until picture-in-picture opens (or enter fails), without pumping the run
+/// loop. Confirmation, failure, or a 400 millisecond fallback runs activation once. A switch to a
+/// different target drops that work; a re-entrant reconcile for the same target preserves the wait.
 /// The engine may answer off the main thread; the lock covers the reply.
 final class PictureInPictureEnterGate: @unchecked Sendable {
+  static let activationTimeout: TimeInterval = 0.4
   private let lock = NSLock()
   private var nextSwitch = 0
   private var openSwitch: Int?
-  private var pendingBySwitch: [Int: Int] = [:]
+  private var openTarget: Set<UUID> = []
+  private var pendingPagesBySwitch: [Int: Set<UUID>] = [:]
+  private var pendingAnonymousBySwitch: [Int: Int] = [:]
   private var armed: ArmedSwitch?
+
+  /// If a PiP-enter wait is already armed for the same target selection, or for a different
+  /// target that does not bring any pending PiP page back on screen, updates the armed target and
+  /// deferred activation closure (e.g. to the latest reconciliation generation) and returns true
+  /// so the caller does not disarm the gate or hide the leaving tab prematurely.
+  @MainActor
+  func updatePendingSwitch(
+    for target: Set<UUID>,
+    perform: @escaping @MainActor () -> Void
+  ) -> Bool {
+    let action = MainActorOnce(perform)
+    return lock.withLock {
+      guard var current = armed else { return false }
+      let pendingPages = pendingPagesBySwitch[current.switchID] ?? []
+      let preservesPendingWait =
+        current.target == target
+        || (!pendingPages.isEmpty && pendingPages.isDisjoint(with: target))
+      guard preservesPendingWait else { return false }
+      current.target = target
+      current.perform = { action.run() }
+      armed = current
+      return true
+    }
+  }
 
   /// Enters requested after this belong to the switch being reconciled.
   /// An activation still waiting from the previous switch is dropped.
-  func startSwitch() {
+  func startSwitch(target: Set<UUID> = []) {
     lock.lock()
     openSwitch = nil
-    pendingBySwitch.removeAll()
+    openTarget = target
+    pendingPagesBySwitch.removeAll()
+    pendingAnonymousBySwitch.removeAll()
     disarmLocked()
     lock.unlock()
   }
 
   /// One picture-in-picture enter posted for the current switch.
-  func begin() -> Int {
+  func begin(for page: UUID? = nil) -> Int {
     lock.lock()
     defer { lock.unlock() }
     let switchID: Int
@@ -133,29 +205,67 @@ final class PictureInPictureEnterGate: @unchecked Sendable {
       nextSwitch += 1
       openSwitch = switchID
     }
-    pendingBySwitch[switchID, default: 0] += 1
+    if let page {
+      pendingPagesBySwitch[switchID, default: []].insert(page)
+    } else {
+      pendingAnonymousBySwitch[switchID, default: 0] += 1
+    }
     return switchID
   }
 
-  func end(generation started: Int) {
+  func end(generation started: Int, page: UUID? = nil) {
     let ready = lock.withLock { () -> Bool in
-      guard let count = pendingBySwitch[started], count > 0 else { return false }
-      let remaining = count - 1
-      if remaining == 0 {
-        pendingBySwitch[started] = nil
+      if let page {
+        guard pendingPagesBySwitch[started]?.remove(page) != nil else { return false }
+      } else {
+        guard let count = pendingAnonymousBySwitch[started], count > 0 else { return false }
+        let remaining = count - 1
+        pendingAnonymousBySwitch[started] = remaining > 0 ? remaining : nil
+      }
+      if !hasPendingLocked(started) {
+        clearPendingLocked(started)
         return armed?.switchID == started
       }
-      pendingBySwitch[started] = remaining
       return false
     }
     if ready { fireIfCurrent(started) }
   }
 
-  /// Runs `perform` from the enter reply or the timeout, whichever comes first.
+  /// Resolves a pending enter for `page` once Chromium confirms PiP actually opened.
+  /// Releases the armed gate immediately when all pending pages finish.
+  func pictureInPictureOpened(for page: UUID) {
+    completePending(for: page)
+  }
+
+  /// Drops a pending enter for `page` when the tab is closed or forgotten.
+  func cancelPending(for page: UUID) {
+    completePending(for: page)
+  }
+
+  private func completePending(for page: UUID) {
+    let readySwitchID: Int? = lock.withLock {
+      if let openSwitch, pendingPagesBySwitch[openSwitch]?.remove(page) != nil {
+        if !hasPendingLocked(openSwitch) {
+          clearPendingLocked(openSwitch)
+        }
+      }
+      guard let armedSwitchID = armed?.switchID,
+        pendingPagesBySwitch[armedSwitchID]?.remove(page) != nil
+      else { return nil }
+      if !hasPendingLocked(armedSwitchID) {
+        clearPendingLocked(armedSwitchID)
+        return armedSwitchID
+      }
+      return nil
+    }
+    if let readySwitchID { fireIfCurrent(readySwitchID) }
+  }
+
+  /// Runs `perform` from the enter confirmation/failure or the timeout, whichever comes first.
   /// Returns false when this switch requested nothing, so the caller activates immediately.
   @MainActor
   func deferActivationIfRequested(
-    timeout: TimeInterval = 0.3,
+    timeout: TimeInterval = PictureInPictureEnterGate.activationTimeout,
     perform: @escaping @MainActor () -> Void
   ) -> Bool {
     let action = MainActorOnce(perform)
@@ -165,8 +275,9 @@ final class PictureInPictureEnterGate: @unchecked Sendable {
   private func arm(timeout: TimeInterval, perform: @escaping @Sendable () -> Void) -> Bool {
     lock.lock()
     let requested = openSwitch
+    let target = openTarget
     openSwitch = nil
-    guard let switchID = requested, (pendingBySwitch[switchID] ?? 0) > 0 else {
+    guard let switchID = requested, hasPendingLocked(switchID) else {
       disarmLocked()
       lock.unlock()
       return false
@@ -175,10 +286,20 @@ final class PictureInPictureEnterGate: @unchecked Sendable {
     let item = DispatchWorkItem { [weak self] in
       self?.fireIfCurrent(switchID)
     }
-    armed = ArmedSwitch(switchID: switchID, timeout: item, perform: perform)
+    armed = ArmedSwitch(switchID: switchID, target: target, timeout: item, perform: perform)
     lock.unlock()
     DispatchQueue.main.asyncAfter(deadline: .now() + timeout, execute: item)
     return true
+  }
+
+  private func hasPendingLocked(_ switchID: Int) -> Bool {
+    !(pendingPagesBySwitch[switchID]?.isEmpty ?? true)
+      || (pendingAnonymousBySwitch[switchID] ?? 0) > 0
+  }
+
+  private func clearPendingLocked(_ switchID: Int) {
+    pendingPagesBySwitch[switchID] = nil
+    pendingAnonymousBySwitch[switchID] = nil
   }
 
   private func fireIfCurrent(_ switchID: Int) {
@@ -207,15 +328,16 @@ final class PictureInPictureEnterGate: @unchecked Sendable {
   private func disarmLocked() {
     guard let armed else { return }
     armed.timeout.cancel()
-    pendingBySwitch[armed.switchID] = nil
+    clearPendingLocked(armed.switchID)
     self.armed = nil
   }
 }
 
 private struct ArmedSwitch {
   let switchID: Int
+  var target: Set<UUID>
   let timeout: DispatchWorkItem
-  let perform: @Sendable () -> Void
+  var perform: @Sendable () -> Void
 }
 
 /// Runs a main-actor activation once. The enter reply may arrive off the main thread.

@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import AppKit
 import BrowserCore
 import SwiftUI
 
@@ -10,6 +11,7 @@ struct PageAddressField: View {
   @Bindable var store: BrowserStore
   var tabID: UUID? = nil
   @AppStorage(DevelopmentModePreference.key) private var developmentModeEnabled = true
+  @State private var pasteboardChangeCount = NSPasteboard.general.changeCount
 
   static func displayAddress(for url: URL?) -> String? {
     guard let url, let host = url.host(), !host.isEmpty else { return nil }
@@ -34,8 +36,11 @@ struct PageAddressField: View {
 
   var body: some View {
     let url =
-      tabID.flatMap { id in store.session.selectedSpace.tabs.first { $0.id == id }?.url }
-      ?? store.session.selectedPage?.tab.url
+      if let tabID {
+        store.session.page(forTabID: tabID)?.tab.url
+      } else {
+        store.session.selectedPage?.tab.url
+      }
     Button {
       if let tabID { store.focusSplitTab(tabID) }
       store.showAddressEditor(tabID: tabID)
@@ -55,5 +60,65 @@ struct PageAddressField: View {
     .accessibilityLabel(Self.accessibilityLabel(for: url))
     .browserChromeControl("browser.chrome.address")
     .help(url?.absoluteString ?? CommandPanel.searchPrompt)
+    .onHover { hovering in
+      if hovering { pasteboardChangeCount = NSPasteboard.general.changeCount }
+    }
+    .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification))
+    {
+      _ in
+      pasteboardChangeCount = NSPasteboard.general.changeCount
+    }
+    .contextMenu {
+      let _ = pasteboardChangeCount
+      Button(ShellL10n.string("Copy URL")) {
+        if let url { _ = store.copyURL(url) }
+      }
+      .disabled(!BrowserStore.canCopyURL(url))
+      Button(ShellL10n.string("Paste and Go")) {
+        _ = Self.pasteAndGo(in: store, tabID: tabID)
+      }
+      .disabled(!Self.canPasteAndGo(in: store, tabID: tabID))
+    }
+  }
+
+  private static func allowsPaste(in store: BrowserStore, tabID: UUID?) -> Bool {
+    guard store.sheet == nil, !store.commandIsOpen else { return false }
+    guard let tabID else { return true }
+    return store.selectedSplit?.tabIDs.contains(tabID) == true
+  }
+
+  static func canPasteAndGo(
+    in store: BrowserStore, tabID: UUID? = nil,
+    pasteboard: any PasteAndGoPasteboard = NSPasteboard.general
+  ) -> Bool {
+    guard allowsPaste(in: store, tabID: tabID) else { return false }
+    let searchEngine = store.preferences.searchEngine(for: store.session.selectedSpace.profileID)
+    return PasteAndGoCommand.destination(in: pasteboard, searchEngine: searchEngine) != nil
+  }
+
+  @discardableResult
+  static func pasteAndGo(
+    in store: BrowserStore, tabID: UUID? = nil,
+    pasteboard: any PasteAndGoPasteboard = NSPasteboard.general,
+    navigate: ((URL) -> Bool)? = nil
+  ) -> Bool {
+    guard allowsPaste(in: store, tabID: tabID) else { return false }
+    let searchEngine = store.preferences.searchEngine(for: store.session.selectedSpace.profileID)
+    return PasteAndGoCommand.route(in: pasteboard, store: store, searchEngine: searchEngine) {
+      url in
+      if let tabID {
+        store.focusSplitTab(tabID)
+        guard store.session.selectedPage?.tab.id == tabID else { return false }
+      }
+      if let navigate { return navigate(url) }
+      if let privatePage = store.privatePage {
+        return privatePage.navigateCurrentPage(to: url)
+      }
+      if let engine = store.engine {
+        return engine.navigateCurrentPage(to: url)
+      }
+      store.perform(.open(url))
+      return true
+    }
   }
 }

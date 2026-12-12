@@ -243,12 +243,12 @@ final class DeveloperPageModel {
     }
     let destination = target
     let generation = documentGeneration
-    let call = DeveloperCallContinuation()
+    let call = CancellableContinuation<DeveloperCallValue, any Error>()
     let result = try await withTaskCancellationHandler {
       try await withCheckedThrowingContinuation { continuation in
         call.install(continuation)
         guard !Task.isCancelled else {
-          call.resume(.failure(CancellationError()))
+          call.resume(throwing: CancellationError())
           return
         }
         engine.runtime.developerCall(
@@ -256,19 +256,19 @@ final class DeveloperPageModel {
           profileID: destination.profileID.uuidString, windowID: engine.windowID
         ) { result, error in
           if let error {
-            call.resume(.failure(error))
+            call.resume(throwing: error)
           } else if let result {
-            call.resume(.success(DeveloperCallValue(result)))
+            call.resume(returning: DeveloperCallValue(result))
           } else {
             call.resume(
-              .failure(
+              throwing:
                 DeveloperModeFailure(
-                  InspectorToolsL10n.string("The developer tools returned no result."))))
+                  InspectorToolsL10n.string("The developer tools returned no result.")))
           }
         }
       }
     } onCancel: {
-      call.resume(.failure(CancellationError()))
+      call.resume(throwing: CancellationError())
     }
     .value
     guard !closed, destination == target && generation == documentGeneration else {
@@ -305,49 +305,6 @@ private struct DeveloperCallValue: @unchecked Sendable {
   let value: [String: Any]
 
   init(_ value: [String: Any]) { self.value = value }
-}
-
-private final class DeveloperCallContinuation: @unchecked Sendable {
-  private enum State {
-    case waiting
-    case installed(CheckedContinuation<DeveloperCallValue, any Error>)
-    case finished(Result<DeveloperCallValue, any Error>)
-  }
-
-  private let lock = NSLock()
-  private var state = State.waiting
-
-  func install(_ continuation: CheckedContinuation<DeveloperCallValue, any Error>) {
-    lock.lock()
-    switch state {
-    case .waiting:
-      state = .installed(continuation)
-      lock.unlock()
-    case .installed:
-      lock.unlock()
-      preconditionFailure("A developer call continuation can only be installed once.")
-    case .finished(let result):
-      lock.unlock()
-      continuation.resume(with: result)
-    }
-  }
-
-  func resume(_ result: Result<DeveloperCallValue, any Error>) {
-    lock.lock()
-    let continuation: CheckedContinuation<DeveloperCallValue, any Error>?
-    switch state {
-    case .waiting:
-      state = .finished(result)
-      continuation = nil
-    case .installed(let installed):
-      state = .finished(result)
-      continuation = installed
-    case .finished:
-      continuation = nil
-    }
-    lock.unlock()
-    continuation?.resume(with: result)
-  }
 }
 
 extension BrowserEngine {

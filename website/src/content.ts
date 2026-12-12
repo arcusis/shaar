@@ -23,7 +23,7 @@ export const upcomingRelease = {
     "Extensions now open in a docked right-hand side drawer that stays open when you switch apps, with reliable clicks in Bitwarden and other extensions, proper permission popups, and no crash when an extension closes its own popup.",
     "Bitwarden passkey prompts open directly without being blocked, Chromium's built-in password bubbles are turned off so they stop competing with your password manager, and Apple Passkeys stay responsive when choosing 'Try another way.'",
     "Keyboard shortcuts fixed across web pages, DevTools, extension drawers, and sign-in sheets (Cmd+C/V/X/A/Z, Cmd+Shift+= Zoom In, Cmd+. Stop Loading), plus full support for letter shortcuts under Hebrew keyboard layouts and no post-launch dead-click window.",
-    "Smart Mini window routing automatically opens external CLI, MCP, and OAuth login links in the matching Space and profile using account/domain hints, unique site ownership, and remembered profile switches.",
+    "Smart Mini window routing can use account/domain hints, unique site ownership, and remembered profile switches to choose a Space for external CLI, MCP, and OAuth login links. Without a unique match, Shaar uses the last active Space.",
     "HTML5 fullscreen video now hides the sidebar and top chrome cleanly and enters/exits macOS native fullscreen on X.com, YouTube, and other video players.",
     "Automatic Picture-in-Picture now supports active Google Meet and Microsoft Teams calls when you leave the tab, and stays out of your way on multi-monitor setups when Shaar is still visible on another screen.",
     "Cmd+Click opens links in background tabs without stealing focus from your current page.",
@@ -38,7 +38,7 @@ export const upcomingRelease = {
       items: [
         "Spaces and isolated profiles keep tabs, themes, and accounts cleanly separated.",
         "Command-T (Nativ) searches tabs, history, bookmarks, and browser actions; Cmd+Click opens background tabs.",
-        "Smart Mini windows route external CLI, MCP, and OAuth links straight to the right profile.",
+        "Smart Mini windows can use account hints, site ownership, and remembered switches to choose a Space for external CLI, MCP, and OAuth links.",
         "Full Hebrew and right-to-left layouts plus ASCII-aware keyboard shortcuts.",
       ],
     },
@@ -57,7 +57,7 @@ export const upcomingRelease = {
         "Authenticated Widevine DRM and native edge-to-edge HTML5 fullscreen video.",
         "Smart multi-screen Picture-in-Picture for playing videos and active Meet/Teams calls.",
         "One-click sticky camera and microphone permissions for Google Meet and Microsoft Teams.",
-        "Inactive tab sleeping with per-profile timers and always-awake site lists.",
+        "Inactive tab sleeping with a configurable timeout and sites that stay awake.",
       ],
     },
     {

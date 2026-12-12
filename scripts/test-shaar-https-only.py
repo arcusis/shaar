@@ -10,12 +10,15 @@ import json
 import os
 from pathlib import Path
 import subprocess
-import tempfile
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+from probe_runner import crash_names, probe_directory
 
-CRASHES = Path.home() / "Library/Logs/DiagnosticReports"
+
 MARKER = b"plain-http-loaded"
 
 
@@ -33,19 +36,6 @@ class Fixture(BaseHTTPRequestHandler):
 
     def log_message(self, *_args: object) -> None:
         pass
-
-
-def crash_names() -> set[str]:
-    names = set()
-    for directory in (CRASHES, CRASHES / "Retired"):
-        if not directory.is_dir():
-            continue
-        names.update(
-            path.name for path in directory.iterdir()
-            if path.suffix in {".ips", ".crash"}
-            and path.name.startswith(("Shaar", "ArcusisBrowser", "Chromium"))
-        )
-    return names
 
 
 def launch(app: Path, root: Path, url: str, *, upgrade: bool) -> dict:
@@ -90,8 +80,7 @@ def main() -> None:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         url = f"http://trackertest.org:{server.server_port}/plain"
-        with tempfile.TemporaryDirectory(prefix="shaar-https-only-") as temporary:
-            root = Path(temporary)
+        with probe_directory(prefix="shaar-https-only-") as root:
             upgraded = launch(app, root, url, upgrade=True)
             allowed = launch(app, root, url, upgrade=False)
         server.shutdown()

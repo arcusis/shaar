@@ -27,7 +27,7 @@ Wrangler's build hook generates `dist/` before serving at `http://localhost:8787
 - `src/pages.ts`: supporting page content. License and notices are embedded verbatim from the repository during builds.
 - `src/content.ts`: the published release snapshot, download assets and immutable Sparkle feed URL. Update the snapshot after a release is published; verify filenames and release notes against GitHub Releases. An unreleased app version bump does not update the public download.
 - `Branding/shaar-logo.svg` and `.github/assets/`: existing repository artwork and screenshots. Build copies them without changing their visual content.
-- The hero landscape is original inline SVG. No reference-site assets or code are used.
+- The hero uses an inline SVG sky and two transparent Blender renders in `art/`. Keep both renders in the same 16∶9 frame. `src/terrain.ts` maps the animated grass to the hillside and keeps the path clear in a 1600 × 900 coordinate system.
 
 Design decisions and accessibility behavior: [Public Website Design](../Notebook/Public_Website_Design.md).
 

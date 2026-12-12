@@ -34,6 +34,7 @@ extension BrowserEngine {
   func forgetMedia(_ tabID: UUID) {
     store?.media.remove(tabID)
     autoPictureInPicture.forget(tabID)
+    pictureInPictureEnterGate.cancelPending(for: tabID)
     pictureInPictureControls.detach(from: tabID)
   }
 
@@ -70,6 +71,7 @@ extension BrowserEngine {
     guard let id = ownedLiveTab(identity) else { return }
     autoPictureInPicture.pictureInPictureChanged(id, active: active)
     if active {
+      pictureInPictureEnterGate.pictureInPictureOpened(for: id)
       let identity = id.uuidString
       pictureInPictureControls.attach(
         tabID: id,
@@ -156,10 +158,15 @@ extension MediaSessionAction {
 extension AutoPictureInPicture.Engine {
   static func chromium(_ runtime: ARCChromiumRuntime, gate: PictureInPictureEnterGate) -> Self {
     Self(
-      enter: { page in
-        let started = gate.begin()
-        runtime.enterPictureInPicture(inTabID: page.uuidString) { _ in
-          gate.end(generation: started)
+      enter: { page, completed in
+        let started = gate.begin(for: page)
+        runtime.enterPictureInPicture(inTabID: page.uuidString) { requested in
+          if Thread.isMainThread {
+            MainActor.assumeIsolated { completed(requested) }
+          } else {
+            DispatchQueue.main.async { completed(requested) }
+          }
+          if !requested { gate.end(generation: started, page: page) }
         }
       },
       exit: { runtime.exitPictureInPicture(inTabID: $0.uuidString) },

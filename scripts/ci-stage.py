@@ -38,6 +38,7 @@ VISUAL_SHARDS = {
 ENGINE_MODES = ("baseline", "dev-mode", "private-multitab", "private-window", "quit-exit", "session-recovery")
 MINIMUM_REPETITIONS = {"private-window": 3, "quit-exit": 3}
 SWIFT_TEST_CRASH_PROCESSES = ("swiftpm-testing-helper", "ArcusisBrowserPackageTests")
+SPLIT_TEST_TARGETS = ("BrowserAppTests", "ShaarVerificationTests", "BrowserCoreTests", "ShaarEngineABITests")
 
 
 def require_hosted_mac() -> None:
@@ -140,16 +141,28 @@ def require_isolated_focus_result(directory: Path, name: str) -> None:
         raise RuntimeError("Isolated offscreen focus test did not run exactly once")
 
 
+def coverage_executables(products: Path) -> list[Path]:
+    # Swift Build produces one bundle per target, classic SwiftPM one per package.
+    # Never silently export a subset of the targets or combine both layouts.
+    split = any((products / f"{name}.xctest").exists() for name in SPLIT_TEST_TARGETS)
+    targets = SPLIT_TEST_TARGETS if split else ("ArcusisBrowserPackageTests",)
+    executables = [products / f"{name}.xctest" / "Contents/MacOS" / name for name in targets]
+    for executable in executables:
+        if not executable.is_file():
+            raise RuntimeError(f"Missing test executable for coverage: {executable}")
+    return executables
+
+
 def merge_test_coverage(coverage_path: Path, first_profile: Path) -> None:
     second_profile = coverage_path.parent / "default.profdata"
     merged_profile = coverage_path.parent / "combined.profdata"
-    executable = (coverage_path.parent.parent / "ArcusisBrowserPackageTests.xctest" /
-                  "Contents" / "MacOS" / "ArcusisBrowserPackageTests")
+    executable, *additional = coverage_executables(coverage_path.parent.parent)
+    objects = [argument for path in additional for argument in ("-object", str(path))]
     subprocess.run(["xcrun", "llvm-profdata", "merge", "-sparse", str(first_profile),
                     str(second_profile), "-o", str(merged_profile)], check=True)
     with coverage_path.open("w") as output:
         subprocess.run(["xcrun", "llvm-cov", "export", "-instr-profile", str(merged_profile),
-                        str(executable)], stdout=output, check=True)
+                        str(executable), *objects], stdout=output, check=True)
 
 
 def build_base_coverage(checks: Commands) -> None:

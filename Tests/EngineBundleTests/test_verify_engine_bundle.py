@@ -6,10 +6,12 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+from itertools import combinations
 import json
 import os
 from pathlib import Path
 import plistlib
+import runpy
 import shutil
 import subprocess
 import sys
@@ -33,6 +35,35 @@ FEED_SPEC.loader.exec_module(release_feed)
 class EngineBundleVerifierTests(unittest.TestCase):
     def test_framework_identity_is_shaar(self):
         self.assertEqual(verifier.FRAMEWORK_ID, "com.arcusis.shaar.framework")
+
+    def test_helper_identifiers_match_packaging(self):
+        packaging = runpy.run_path(str(REPO / "scripts/rebrand-engine-framework.py"))
+        self.assertEqual(self.helper_map, packaging["HELPER_IDS"])
+        self.assertEqual(len(set(self.helper_map.values())), len(self.helper_map))
+        self.assertEqual(verifier.ALERT_SERVICE_HELPERS, {
+            name: identifier for name, identifier in self.helper_map.items() if identifier.endswith(".alerts")
+        })
+
+    def test_swapped_helper_identifiers_are_rejected(self):
+        for first, second in combinations(self.helper_map, 2):
+            with self.subTest(first=first, second=second):
+                paths = [self.helpers / name / "Contents/Info.plist" for name in (first, second)]
+                originals = [path.read_bytes() for path in paths]
+                try:
+                    for path, original, other in zip(paths, originals, (second, first)):
+                        info = plistlib.loads(original)
+                        info["CFBundleIdentifier"] = self.helper_map[other]
+                        path.write_bytes(plistlib.dumps(info))
+                    self.assertEqual(self.verify()["reason"], "helper_identity_mismatch")
+                finally:
+                    for path, original in zip(paths, originals):
+                        path.write_bytes(original)
+
+    def test_swapped_helper_signatures_are_rejected(self):
+        first = "Chromium Helper (GPU).app"
+        second = "Chromium Helper (Aperitif GPU).app"
+        self.helper_map[first], self.helper_map[second] = self.helper_map[second], self.helper_map[first]
+        self.assertEqual(self.verify()["reason"], "signature_identifier_mismatch")
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -62,6 +93,7 @@ class EngineBundleVerifierTests(unittest.TestCase):
         self.engine_plist = plistlib.dumps({
             "CFBundleIdentifier": verifier.FRAMEWORK_ID,
             "CFBundleDisplayName": "Shaar Engine",
+            "CFBundleName": "Shaar Engine",
         })
         (self.versioned / "Resources/data.bin").write_bytes(self.payload)
         (self.versioned / "Resources/Info.plist").write_bytes(self.engine_plist)
@@ -83,6 +115,8 @@ class EngineBundleVerifierTests(unittest.TestCase):
         }))
         (contents / "MacOS/ArcusisBrowser").write_bytes(b"fixture executable")
         self.helper_map = {}
+        for name in verifier.STANDALONE_HELPERS:
+            (self.helpers / name).write_bytes(b"standalone helper")
         for name, (identifier, executable) in verifier.HELPERS.items():
             helper = self.helpers / name
             (helper / "Contents/MacOS").mkdir(parents=True)
@@ -96,8 +130,7 @@ class EngineBundleVerifierTests(unittest.TestCase):
                     else name.removesuffix(".app").replace("Chromium", "Shaar", 1)),
                 "CFBundleIconFile": icon_name,
             }
-            if alert_service:
-                info["CFBundleName"] = "Shaar"
+            info["CFBundleName"] = info["CFBundleDisplayName"]
             (helper / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
             (helper / "Contents/Resources").mkdir()
             shutil.copy2(verifier.SHAAR_ICON, helper / "Contents/Resources" / icon_name)
@@ -108,6 +141,11 @@ class EngineBundleVerifierTests(unittest.TestCase):
                 else b"helper fixture"
             )
             self.helper_map[name] = identifier
+        notices = self.versioned / "Resources/ThirdPartyNotices"
+        notices.mkdir()
+        for name in verifier.COCOA_NOTICES:
+            shutil.copy2(REPO / "ThirdParty/ChromiumEngine/notices" / name, notices / name)
+        self._seal_fixture()
         pin = {
             "schemaVersion": 1, "sourceKind": "shaar",
             "releaseTag": "engine-157.0.8103.51-shaar.4",
@@ -125,6 +163,31 @@ class EngineBundleVerifierTests(unittest.TestCase):
 
     def tearDown(self):
         self.temp.cleanup()
+
+    def _seal_fixture(self, developer=False):
+        nested = {}
+        for name in (*self.helper_map, *verifier.STANDALONE_HELPERS):
+            digest = b"\xbb" * 20 if developer else hashlib.sha1(name.encode()).digest()
+            requirement = f'identifier "{self.helper_map.get(name, name)}"' if developer else f'cdhash H"{digest.hex()}"'
+            nested[f"Helpers/{name}"] = {"cdhash": digest, "requirement": requirement}
+        for root in [self.versioned, *(self.helpers / name / "Contents" for name in self.helper_map)]:
+            files, files2 = {}, dict(nested) if root == self.versioned else {}
+            for path in (root / "Resources").rglob("*"):
+                if not path.is_file():
+                    continue
+                name = path.relative_to(root).as_posix()
+                files[name] = hashlib.sha1(path.read_bytes()).digest()
+                files2[name] = {"hash2": hashlib.sha256(path.read_bytes()).digest()}
+                if ".lproj/" in name:
+                    files[name] = {"hash": files[name], "optional": True}
+                    files2[name]["optional"] = True
+            for path in (root / "Libraries").rglob("*"):
+                if path.is_file():
+                    files2[path.relative_to(root).as_posix()] = {"hash2": hashlib.sha256(path.read_bytes()).digest()}
+            seal = root / "_CodeSignature/CodeResources"
+            seal.parent.mkdir(exist_ok=True)
+            seal.write_bytes(plistlib.dumps({"files": files, "files2": files2,
+                "rules": verifier.SEAL_RULES, "rules2": verifier.SEAL_RULES2}))
 
     def _write_archive(self, pin):
         with tarfile.open(self.archive, "w:xz") as tar:
@@ -150,6 +213,8 @@ class EngineBundleVerifierTests(unittest.TestCase):
         pin["sha256"] = hashlib.sha256(self.archive.read_bytes()).hexdigest()
 
     def _codesign_result(self, argv):
+        if argv[-1].endswith(verifier.WIDEVINE_LIBRARY):
+            return (self.google_verify_status, b"") if "--verify" in argv else (0, self.google_identity)
         if "--verify" in argv:
             self.assertEqual(argv[:5], ["/usr/bin/codesign", "--verify", "--strict", "--deep", "--verbose=2"])
             return 0, b""
@@ -159,7 +224,7 @@ class EngineBundleVerifierTests(unittest.TestCase):
         elif path == self.framework:
             identifier = verifier.FRAMEWORK_ID
         else:
-            identifier = self.helper_map[path.name]
+            identifier = self.helper_map.get(path.name, path.name)
         digest = hashlib.sha1(path.name.encode()).hexdigest()
         output = (f"Identifier={identifier}\nSignature=adhoc\nTeamIdentifier=not set\nCDHash={digest}\n").encode()
         return 0, output
@@ -195,6 +260,135 @@ class EngineBundleVerifierTests(unittest.TestCase):
                 self.assertEqual(self.verify()["reason"], "helper_icon_mismatch")
                 shutil.copy2(verifier.SHAAR_ICON, icon)
 
+    def test_only_signed_packaging_can_rebrand_pinned_archive(self):
+        contents = self.helpers / "Chromium Helper (Alerts).app/Contents"
+        resources = contents / "Resources"
+        localized = resources / "base.lproj/InfoPlist.strings"
+        localized.parent.mkdir()
+        localized.write_bytes(plistlib.dumps({"CFBundleDisplayName": "Shaar Helper (Alerts)", "keep": "value"}))
+        self._seal_fixture()
+        signed = self.root / "signed"
+        shutil.copytree(self.versioned, signed)
+        for signature in list(self.versioned.rglob("_CodeSignature")):
+            shutil.rmtree(signature)
+        shutil.rmtree(self.versioned / "Resources/ThirdPartyNotices")
+        shutil.rmtree(self.helpers / "Chromium Helper.app/Contents/Resources")
+        info = plistlib.loads((contents / "Info.plist").read_bytes())
+        info.update(CFBundleIdentifier="org.chromium.alerts", CFBundleName="Chromium",
+                    CFBundleIconName="Chromium", CFBundleIconFile="Shaar.icns")
+        (contents / "Info.plist").write_bytes(plistlib.dumps(info))
+        localized.write_bytes(plistlib.dumps({"CFBundleDisplayName": "Chromium", "keep": "value"}))
+        for name in ("Assets.car", "app.icns", "Shaar.icns"):
+            (resources / name).write_bytes(b"upstream")
+        pin = json.loads(self.pin_path.read_text())
+        self._write_archive(pin)
+        self.pin_path.write_text(json.dumps(pin))
+        (self.packaged / "pin.json").write_bytes(self.pin_path.read_bytes())
+        shutil.rmtree(self.versioned)
+        signed.rename(self.versioned)
+        payload = verifier._load_payload_module(REPO)
+        raw = payload.compare_payload(self.archive, self.framework, pin)
+        self.assertTrue(raw["archive_metadata_verified"])
+        self.assertFalse(raw["payload_match"])
+        self.assertEqual(self.verify()["verification"], "passed")
+        # Re-seal each altered fixture. Valid signatures alone cannot justify a change.
+        for path, data in (
+            (resources / "Shaar.icns", verifier.SHAAR_ICON.read_bytes()),
+            (resources / "Assets.car", b"upstream"),
+            (resources / "extra.icns", b"other"),
+            (localized, plistlib.dumps({"CFBundleDisplayName": "Shaar Helper (Alerts)", "keep": "changed"})),
+            (self.versioned / "Resources/ThirdPartyNotices/cocoa-display-LICENSE", b"wrong"),
+            (self.versioned / "Resources/ThirdPartyNotices/cocoa-display-NOTICE", b"wrong"),
+            (self.versioned / "_CodeSignature/extra", b"not part of signing"),
+        ):
+            with self.subTest(path=path):
+                original = path.read_bytes() if path.exists() else None
+                path.write_bytes(data)
+                self._seal_fixture()
+                self.assertEqual(self.verify()["reason"], "payload_mismatch")
+                if original is None:
+                    path.unlink()
+                else:
+                    path.write_bytes(original)
+
+    def test_signed_resource_seals_bind_every_hash_requirement_and_rule(self):
+        seal = self.versioned / "_CodeSignature/CodeResources"
+        original = seal.read_bytes()
+        for section, path, key, changed in (
+            ("rules2", "^Resources/", "weight", 1.0),
+            ("files2", "Helpers/Chromium Helper.app", "cdhash", b"x" * 20),
+            ("files2", "Helpers/Chromium Helper (Alerts).app", "requirement", "always"),
+            ("files2", "Helpers/app_mode_loader", "requirement", "always"),
+            ("files2", "Resources/data.bin", "hash2", b"x" * 32),
+        ):
+            with self.subTest(path=path, key=key):
+                value = plistlib.loads(original)
+                value[section][path][key] = changed
+                seal.write_bytes(plistlib.dumps(value))
+                self.assertEqual(self.verify()["reason"], "payload_mismatch")
+
+    def _widevine_fixture(self):
+        root = self.versioned / "Libraries/WidevineCdm"
+        hashes = {}
+        for name in verifier.WIDEVINE_HASHES:
+            path = root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(name.encode())
+            hashes[name] = hashlib.sha256(name.encode()).hexdigest()
+        self.enterContext(patch.object(verifier, "WIDEVINE_HASHES", hashes))
+        self.google_verify_status = 0
+        self.google_identity = (
+            b"Identifier=libwidevinecdm\nTeamIdentifier=EQHXZ8M8AV\n"
+            b"Authority=Developer ID Application: Google LLC (EQHXZ8M8AV)\n"
+            b"Authority=Developer ID Certification Authority\nAuthority=Apple Root CA\nCDHash=" + b"c" * 40
+        )
+        self._seal_fixture()
+        return root
+
+    def test_widevine_requires_exact_files_and_never_overrides_raw_engine(self):
+        root = self._widevine_fixture()
+        result = self.verify()
+        self.assertEqual(result["verification"], "passed", result)
+        self.assertEqual(result["widevineVersion"], "4.10.3112.0")
+        raw = verifier._load_payload_module(REPO).compare_payload(
+            self.archive, self.framework, json.loads(self.pin_path.read_text()))
+        self.assertFalse(raw["payload_match"])
+        for name in verifier.WIDEVINE_HASHES:
+            with self.subTest(name=name):
+                path = root / name
+                path.write_bytes(b"replacement")
+                self._seal_fixture()
+                self.assertEqual(self.verify()["reason"], "widevine_hash_mismatch")
+                path.write_bytes(name.encode())
+        extra = root / "extra"
+        extra.write_bytes(b"unexpected")
+        self.assertEqual(self.verify()["reason"], "widevine_inventory_mismatch")
+        extra.unlink()
+        manifest = root / "manifest.json"
+        manifest.unlink()
+        self.assertEqual(self.verify()["reason"], "widevine_inventory_mismatch")
+        manifest.symlink_to("LICENSE")
+        self.assertEqual(self.verify()["reason"], "widevine_inventory_mismatch")
+        manifest.unlink()
+        manifest.write_bytes(b"manifest.json")
+        self._seal_fixture()
+        pin = json.loads(self.pin_path.read_text())
+        self._write_archive(pin)
+        self.pin_path.write_text(json.dumps(pin))
+        (self.packaged / "pin.json").write_bytes(self.pin_path.read_bytes())
+        self.assertEqual(self.verify()["reason"], "payload_mismatch")
+
+    def test_widevine_requires_google_developer_id_and_valid_signature(self):
+        self._widevine_fixture()
+        original = self.google_identity
+        for before, after in ((b"Google LLC", b"Other Corp"), (b"EQHXZ8M8AV", b"OTHER12345")):
+            with self.subTest(field=before):
+                self.google_identity = original.replace(before, after)
+                self.assertEqual(self.verify()["reason"], "widevine_signature_mismatch")
+        self.google_identity = original
+        self.google_verify_status = 1
+        self.assertEqual(self.verify()["reason"], "codesign_verification_failed")
+
     def test_real_parser_payload_and_report_are_deterministic_and_bounded(self):
         first = self.verify()
         second = self.verify()
@@ -203,7 +397,7 @@ class EngineBundleVerifierTests(unittest.TestCase):
         self.assertTrue(first["bundleIdentityVerified"])
         self.assertTrue(first["payloadMatch"])
         self.assertEqual(first["signatureKind"], "adhoc")
-        self.assertEqual(len(first["signatureIdentitiesSha256"]), 10)
+        self.assertEqual(len(first["signatureIdentitiesSha256"]), 13)
         self.assertFalse(first["sourceProvenanceVerified"])
         self.assertFalse(first["notarizationVerified"])
         self.assertFalse(first["releaseReady"])
@@ -302,6 +496,7 @@ class EngineBundleVerifierTests(unittest.TestCase):
             self.assertEqual(verifier.verify(self.repo, self.app, self.archive)["reason"], "signature_data_unrecognized")
 
     def test_developer_id_chain_must_be_exact_and_match_team(self):
+        self._seal_fixture(developer=True)
         valid = (b"Identifier=com.arcusis.browser\nTeamIdentifier=ABCDE12345\n"
                  b"Authority=Developer ID Application: Example Corp (ABCDE12345)\n"
                  b"Authority=Developer ID Certification Authority\nAuthority=Apple Root CA\nCDHash=" + b"b" * 40)
@@ -310,8 +505,9 @@ class EngineBundleVerifierTests(unittest.TestCase):
                 return 0, b""
             path = Path(argv[-1])
             expected = (verifier.APP_ID if path == self.app else
-                        verifier.FRAMEWORK_ID if path == self.framework else self.helper_map[path.name])
-            return 0, valid.replace(b"Identifier=com.arcusis.browser", f"Identifier={expected}".encode())
+                        verifier.FRAMEWORK_ID if path == self.framework else self.helper_map.get(path.name, path.name))
+            details = valid.replace(b"Identifier=com.arcusis.browser", f"Identifier={expected}".encode())
+            return 0, details + f'\ndesignated => identifier "{expected}"\n'.encode()
         with patch.object(verifier, "_bounded_run", side_effect=result):
             passed = verifier.verify(self.repo, self.app, self.archive)
         self.assertEqual(passed["verification"], "passed", passed)

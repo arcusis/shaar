@@ -229,65 +229,19 @@ enum AccountSignInEvaluation {
 
   @MainActor
   static func evaluate(start: Start) async -> String? {
-    let completion = AccountSignInContinuation()
+    let completion = CancellableContinuation<String?, Never>()
     return await withTaskCancellationHandler {
       await withCheckedContinuation { continuation in
         completion.install(continuation)
         guard !Task.isCancelled else {
-          completion.resume(nil)
+          completion.resume(returning: nil)
           return
         }
-        start { completion.resume($0) }
+        start { completion.resume(returning: $0) }
       }
     } onCancel: {
-      completion.resume(nil)
+      completion.resume(returning: nil)
     }
-  }
-}
-
-private final class AccountSignInContinuation: @unchecked Sendable {
-  private enum State {
-    case waiting
-    case installed(CheckedContinuation<String?, Never>)
-    case finished(String?)
-  }
-
-  private let lock = NSLock()
-  private var state = State.waiting
-
-  func install(_ continuation: CheckedContinuation<String?, Never>) {
-    lock.lock()
-    let result: State
-    switch state {
-    case .waiting:
-      state = .installed(continuation)
-      lock.unlock()
-      return
-    case .installed:
-      lock.unlock()
-      preconditionFailure("An account sign-in continuation can only be installed once.")
-    case .finished(let value):
-      result = .finished(value)
-    }
-    lock.unlock()
-    if case .finished(let value) = result { continuation.resume(returning: value) }
-  }
-
-  func resume(_ value: String?) {
-    lock.lock()
-    let continuation: CheckedContinuation<String?, Never>?
-    switch state {
-    case .waiting:
-      state = .finished(value)
-      continuation = nil
-    case .installed(let installed):
-      state = .finished(value)
-      continuation = installed
-    case .finished:
-      continuation = nil
-    }
-    lock.unlock()
-    continuation?.resume(returning: value)
   }
 }
 

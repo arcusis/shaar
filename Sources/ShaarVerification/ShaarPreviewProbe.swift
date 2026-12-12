@@ -132,8 +132,8 @@ final class ShaarPreviewProbe {
       self?.loading[tab] = loading
     }
     let previousCommitted = runtime.onDocumentCommitted
-    runtime.onDocumentCommitted = { [weak self] tab, profile in
-      previousCommitted?(tab, profile)
+    runtime.onDocumentCommitted = { [weak self] tab, profile, sameDocument in
+      previousCommitted?(tab, profile, sameDocument)
       guard let self else { return }
       self.committed[tab] = self.latest[tab]
     }

@@ -266,6 +266,16 @@ static const void *ShaarMediaRefreshKey = &ShaarMediaRefreshKey;
 static const void *ShaarMediaPipKey = &ShaarMediaPipKey;
 static NSString *ARCMediaSessionActionName(ARCMediaSessionAction action);
 
+// GET_STATE captures its snapshot before posting its reply. A synchronous
+// state event can overtake that reply, even in a tab with no further polls.
+@interface ARCShaarMediaRefresh : NSObject
+@property(nonatomic, strong) NSDate *started;
+@property(nonatomic) BOOL superseded;
+@end
+
+@implementation ARCShaarMediaRefresh
+@end
+
 static NSMutableDictionary *ShaarMediaCache(ARCShaarRuntime *runtime, const void *key) {
   NSMutableDictionary *cache = objc_getAssociatedObject(runtime, key);
   if (!cache) {
@@ -308,10 +318,10 @@ NSDictionary<NSString *, id> *ARCShaarMediaPublicState(NSDictionary<NSString *, 
     @"album": ARCMediaText(native[@"album"]),
     @"artwork": ARCMediaArtwork(native[@"artwork"]),
     @"actions": actions, @"hasVideo": @(ARCMediaFlag(native[@"hasVideo"])),
+    @"videoOnlyClip": @(ARCMediaFlag(native[@"videoOnlyClip"])),
     @"canSeek": @(ARCMediaFlag(native[@"canSeek"])),
     @"muted": @(ARCMediaFlag(native[@"tabMuted"])),
-    @"silent": @(![native[@"silent"] isKindOfClass:NSNumber.class] ||
-                  ARCMediaFlag(native[@"silent"]) || ARCMediaFlag(native[@"tabMuted"])),
+    @"silent": @(ARCMediaFlag(native[@"silent"]) || ARCMediaFlag(native[@"tabMuted"])),
     @"volume": ARCMediaVolume(native[@"pageVolume"]),
   } mutableCopy];
   if ([native[@"pipVideoState"] isEqual:@"inPictureInPicture"])
@@ -375,6 +385,8 @@ static void (^ShaarMediaRefreshAfterControl(ARCShaarRuntime *runtime,
     if (![native isKindOfClass:NSDictionary.class]) return;
     NSDictionary *state = ARCShaarMediaPublicState(native);
     if (!state) return;
+    ARCShaarMediaRefresh *refresh = ShaarMediaCache(self, ShaarMediaRefreshKey)[tabID];
+    refresh.superseded = YES;
     ShaarPublishPictureInPicture(self, tabID, state[@"pictureInPicture"] != nil);
     ShaarPublishMediaState(self, tabID, state);
     return;
@@ -402,17 +414,22 @@ static void (^ShaarMediaRefreshAfterControl(ARCShaarRuntime *runtime,
   NSString *profileID = [self shaarProfileIDForTabID:tabID];
   if (!profileID) return nil;
   NSMutableDictionary *refreshes = ShaarMediaCache(self, ShaarMediaRefreshKey);
-  NSDate *last = refreshes[tabID];
-  if (!last || [last timeIntervalSinceNow] < -1) {
-    refreshes[tabID] = NSDate.date;
+  ARCShaarMediaRefresh *last = refreshes[tabID];
+  if (!last || [last.started timeIntervalSinceNow] < -1) {
+    ARCShaarMediaRefresh *refresh = [ARCShaarMediaRefresh new];
+    refresh.started = NSDate.date;
+    refreshes[tabID] = refresh;
     __weak typeof(self) weakSelf = self;
     [self shaarSubmit:SHAAR_OP_MEDIA_GET_STATE profileID:profileID tabID:tabID
              payload:@{@"schemaVersion": @1} completion:^(NSDictionary *result, NSError *error) {
       typeof(self) strongSelf = weakSelf;
-      if (error || !strongSelf || ![strongSelf shaarProfileIDForTabID:tabID]) return;
-      NSDictionary *state = ARCShaarMediaPublicState(result);
-      ShaarPublishPictureInPicture(strongSelf, tabID, state[@"pictureInPicture"] != nil);
-      ShaarPublishMediaState(strongSelf, tabID, state);
+      if (error || !strongSelf || refreshes[tabID] != refresh ||
+          ![[strongSelf shaarProfileIDForTabID:tabID] isEqualToString:profileID]) return;
+      if (!refresh.superseded) {
+        NSDictionary *state = ARCShaarMediaPublicState(result);
+        ShaarPublishPictureInPicture(strongSelf, tabID, state[@"pictureInPicture"] != nil);
+        ShaarPublishMediaState(strongSelf, tabID, state);
+      }
       dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
         typeof(self) pollSelf = weakSelf;
         if (![pollSelf shaarHasTabID:tabID profileID:profileID selected:YES]) return;

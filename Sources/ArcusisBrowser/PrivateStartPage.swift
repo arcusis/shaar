@@ -105,10 +105,21 @@ struct PrivateStartPage: View {
       .frame(maxWidth: .infinity, minHeight: 540)
     }
     .task(id: store.privatePage?.contextID) {
-      guard let page = store.privatePage else { return }
-      let result = await page.runtime.privatePrivacyStatus(forContextID: page.contextID)
-      status = PrivateProtectionStatus(result)
+      if let current = await Self.readStatus(in: store) { status = current }
     }
+  }
+
+  // SwiftUI can schedule this task again while the last private window is
+  // being removed. Neither start a query nor display its reply after teardown.
+  static func readStatus(in store: BrowserStore) async -> PrivateProtectionStatus? {
+    guard let page = store.privatePage, !Task.isCancelled, !page.isClosed,
+      !page.runtime.isQuitting
+    else { return nil }
+    let result = await page.runtime.privatePrivacyStatus(forContextID: page.contextID)
+    guard store.privatePage === page, !Task.isCancelled, !page.isClosed,
+      !page.runtime.isQuitting
+    else { return nil }
+    return PrivateProtectionStatus(result)
   }
 
   private func protection(_ title: String, active: Bool?) -> some View {

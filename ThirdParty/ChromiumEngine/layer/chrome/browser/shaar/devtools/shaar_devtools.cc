@@ -53,6 +53,7 @@
 #include "components/prefs/pref_service.h"
 #include "base/values.h"
 #include "content/browser/renderer_host/render_widget_host_impl.h"
+#include "content/browser/renderer_host/render_widget_host_view_base.h"
 #include "content/public/browser/devtools_agent_host.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/render_frame_host.h"
@@ -385,17 +386,23 @@ void DispatchTrustedMove(content::RenderWidgetHost* widget, int x, int y) {
       blink::WebInputEvent::kNoModifiers, now));
 }
 
-void DispatchTrustedClick(content::RenderWidgetHost* widget, int x, int y) {
+void DispatchTrustedClick(content::RenderWidgetHost* widget,
+                          int x,
+                          int y,
+                          bool context_menu = false) {
   const gfx::PointF point(x, y);
   const base::TimeTicks now = base::TimeTicks::Now();
+  const auto button = context_menu
+                          ? blink::WebPointerProperties::Button::kRight
+                          : blink::WebPointerProperties::Button::kLeft;
+  const auto modifier = context_menu ? blink::WebInputEvent::kRightButtonDown
+                                     : blink::WebInputEvent::kLeftButtonDown;
   DispatchTrustedMove(widget, x, y);
   widget->ForwardMouseEvent(blink::WebMouseEvent(
-      blink::WebInputEvent::Type::kMouseDown, point, point,
-      blink::WebPointerProperties::Button::kLeft, 1,
-      blink::WebInputEvent::kLeftButtonDown, now));
+      blink::WebInputEvent::Type::kMouseDown, point, point, button, 1, modifier,
+      now));
   widget->ForwardMouseEvent(blink::WebMouseEvent(
-      blink::WebInputEvent::Type::kMouseUp, point, point,
-      blink::WebPointerProperties::Button::kLeft, 1,
+      blink::WebInputEvent::Type::kMouseUp, point, point, button, 1,
       blink::WebInputEvent::kNoModifiers, now));
 }
 
@@ -635,10 +642,37 @@ class ProbeTrustedInput final
       Fail("target unavailable before dispatch");
       return;
     }
-    if (scroll_)
+    // Hidden verification windows never become key. Scope Chromium's test
+    // focus to this view and click lease. Leave activation, permissions and
+    // exclusive access checks intact for the real fullscreen request.
+    if (!scroll_ && text_.empty() && element_id_ == "parity-action" &&
+        std::getenv("SHAAR_FULLSCREEN_FRAMEWORK_SHA256") && contents_ &&
+        contents_->GetLastCommittedURL().SchemeIs("http") &&
+        contents_->GetLastCommittedURL().host() == "127.0.0.1" &&
+        contents_->GetLastCommittedURL().path() == "/account/fullscreen" &&
+        shaar::windows_tabs::HasHiddenNativeWindow(contents_.get())) {
+      if (auto* view = widget->GetView()) {
+        view->SetHasFocusForTesting(true);
+        reset_focus_ = base::ScopedClosureRunner(base::BindOnce(
+            &content::RenderWidgetHostViewBase::SetHasFocusForTesting,
+            view->GetWeakPtr(), std::optional<bool>()));
+      }
+    }
+    if (scroll_) {
       DispatchTrustedScroll(widget, x, y);
-    else
-      DispatchTrustedClick(widget, x, y);
+    } else {
+      // The verification process intercepts NSMenu presentation. Only this
+      // loopback fixture may send a context click, never a normal site.
+      const char* probe = std::getenv("SHAAR_PAGE_MENU_PROBE");
+      const bool context_menu =
+          probe && std::strcmp(probe, "1") == 0 && text_.empty() &&
+          element_id_ == "parity-action" && contents_ &&
+          contents_->GetLastCommittedURL().SchemeIs("http") &&
+          contents_->GetLastCommittedURL().host() == "127.0.0.1" &&
+          contents_->GetLastCommittedURL().path() == "/account/page-context" &&
+          shaar::windows_tabs::HasHiddenNativeWindow(contents_.get());
+      DispatchTrustedClick(widget, x, y, context_menu);
+    }
     if (!text_.empty()) {
       base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
           FROM_HERE,
@@ -705,7 +739,12 @@ class ProbeTrustedInput final
           std::string("trusted input failed at ") + stage);
   }
 
-  void ReleaseLease() { capturer_.RunAndReset(); }
+  void ReleaseLease() {
+    reset_focus_.RunAndReset();
+    capturer_.RunAndReset();
+  }
+
+  base::ScopedClosureRunner reset_focus_;
 
   ReplyContext reply_;
   int x_;

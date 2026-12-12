@@ -47,6 +47,9 @@ await copyFile(
   resolve(repositoryRoot, ".github/assets/shaar-icon.png"),
   resolve(output, "assets/shaar-icon.png"),
 );
+for (const file of ["gateway-small.webp", "gateway.webp"]) {
+  await copyFile(resolve(root, "art", file), resolve(output, "assets", file));
+}
 await mkdir(resolve(output, "assets/screens"), { recursive: true });
 for (const file of websiteScreenAssets()) {
   const fresh = resolve(root, "screens", file);

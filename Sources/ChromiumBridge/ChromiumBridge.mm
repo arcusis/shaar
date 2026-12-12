@@ -154,6 +154,10 @@ BOOL ARCReservedBrowserShortcut(NSString *key, NSEventModifierFlags modifiers) {
 - (NSView *)viewForTabID:(NSString *)tabID { return nil; }
 - (void)activateTabID:(NSString *)tabID {}
 - (void)focusTabID:(NSString *)tabID {}
+- (BOOL)exitFullscreenForTabID:(NSString *)tabID windowID:(NSString *)windowID
+                    profileID:(NSString *)profileID { return NO; }
+- (BOOL)exitFullscreenForPrivateTabID:(NSString *)tabID windowID:(NSString *)windowID
+                           contextID:(NSString *)contextID { return NO; }
 - (void)activateProfileID:(NSString *)profileID {}
 - (void)clearActiveTab {}
 - (void)closeTabID:(NSString *)tabID {}

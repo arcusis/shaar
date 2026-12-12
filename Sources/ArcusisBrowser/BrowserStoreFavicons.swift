@@ -57,7 +57,7 @@ extension BrowserStore {
     faviconCache?.store(image, for: itemID, profileID: profileID, host: host)
   }
 
-  /// The site host stored beside a pinned tab or Favorite icon.
+  /// The site host stored beside a tab or Favorite icon.
   func faviconHost(forTab tabID: UUID) -> String? {
     guard !isPrivate else { return nil }
     guard let itemID = faviconItemID(forTab: tabID),
@@ -83,7 +83,7 @@ extension BrowserStore {
   }
 
   /// Writes an icon captured before a pin or Favorite change onto the new cache key.
-  /// Ordinary tabs are not persisted. The copy happens after the save that drops the old key.
+  /// The copy happens after the save that drops the old key.
   func carryFavicon(_ image: NSImage?, toTab tabID: UUID) {
     guard let image, remembersFavicon(forTab: tabID) else { return }
     rememberFavicon(image, forTab: tabID, host: faviconHost(forTab: tabID) ?? pageHost(for: tabID))

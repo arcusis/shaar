@@ -14,7 +14,9 @@ private final class OffscreenKeyEligibleWindow: NSWindow {
   override var canBecomeMain: Bool { true }
 }
 
-@Suite @MainActor struct BrowserWindowSidebarTests {
+// VisualCapture spins the main run loop. Keep its render pass out of the command
+// field's first-responder transition, even when the suite runs in parallel.
+@Suite(.serialized) @MainActor struct BrowserWindowSidebarTests {
   @Test func pinnedSidebarGroupIsAHeading() {
     #expect(BrowserSidebar.pinnedSectionHeadingTraits == .isHeader)
   }
@@ -148,7 +150,10 @@ private final class OffscreenKeyEligibleWindow: NSWindow {
     }
 
     #expect(store.commandIsOpen)
-    #expect(window.firstResponder is NSTextView)
+    let editor = try #require(window.firstResponder as? NSTextView)
+    let field = try #require(editor.delegate as? NSTextField)
+    #expect(field.placeholderString == CommandPanel.searchPrompt)
+    #expect(field.currentEditor() === editor)
     #expect(!window.isVisible && !window.isKeyWindow && !window.isMainWindow)
   }
 }

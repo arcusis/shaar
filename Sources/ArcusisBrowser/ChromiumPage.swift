@@ -3,7 +3,27 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import AppKit
+import BrowserCore
+import ChromiumBridge
 import SwiftUI
+
+@MainActor
+struct ChromiumPageContextMenuActions {
+  var canGoBack: () -> Bool = { false }
+  var goBack: () -> Void = {}
+  var canGoForward: () -> Bool = { false }
+  var goForward: () -> Void = {}
+  var canReload: () -> Bool = { false }
+  var reload: () -> Void = {}
+  var currentURL: () -> URL? = { nil }
+  var copyURL: (URL) -> Void = { _ in }
+  var canInspect: () -> Bool = { false }
+  var inspect: () -> Void = {}
+  var canPrint: () -> Bool = { false }
+  var printPage: () -> Void = {}
+  var focusPage: () -> Void = {}
+  var pageContext: (NSView) -> PageContextActions? = { _ in nil }
+}
 
 struct ChromiumPage: NSViewRepresentable {
   let engine: BrowserEngine
@@ -15,6 +35,7 @@ struct ChromiumPage: NSViewRepresentable {
   }
 
   func updateNSView(_ container: ChromiumPageContainerView, context: Context) {
+    container.contextMenuActions = Self.contextMenuActions(engine: engine, tabID: tabID)
     if container.select(
       engine.runtime.view(forTabID: tabID.uuidString), tabID: tabID, liveTabs: engine.liveTabs),
       container.window?.isKeyWindow == true, autofocus
@@ -25,6 +46,67 @@ struct ChromiumPage: NSViewRepresentable {
 
   static func dismantleNSView(_ view: ChromiumPageContainerView, coordinator: ()) {
     view.dismantle()
+  }
+
+  static func contextMenuActions(
+    engine: BrowserEngine, tabID: UUID, pasteboard: NSPasteboard = .general
+  ) -> ChromiumPageContextMenuActions {
+    ChromiumPageContextMenuActions(
+      canGoBack: { [weak engine] in engine?.pages[tabID]?.canGoBack == true },
+      goBack: { [weak engine] in engine?.runtime.goBack(inTabID: tabID.uuidString) },
+      canGoForward: { [weak engine] in engine?.pages[tabID]?.canGoForward == true },
+      goForward: { [weak engine] in engine?.runtime.goForward(inTabID: tabID.uuidString) },
+      canReload: { [weak engine] in
+        guard let engine else { return false }
+        return engine.store?.canReloadTab(tabID) ?? engine.liveTabs.contains(tabID)
+      },
+      reload: { [weak engine] in
+        guard let engine else { return }
+        _ = engine.store?.reloadTab(tabID)
+      },
+      currentURL: { [weak engine] in
+        engine?.store?.session.page(forTabID: tabID)?.tab.url
+      },
+      copyURL: { [weak engine] url in
+        guard BrowserStore.canCopyURL(url) else { return }
+        if let store = engine?.store {
+          _ = store.copyURL(url, to: pasteboard)
+        } else {
+          pasteboard.clearContents()
+          pasteboard.setString(CleanLink.clean(url).absoluteString, forType: .string)
+        }
+      },
+      canInspect: { [weak engine] in
+        guard let engine else { return false }
+        return !engine.isClosed && engine.liveTabs.contains(tabID)
+      },
+      inspect: { [weak engine] in
+        _ = engine?.openChromiumDeveloperTools(for: tabID)
+      },
+      canPrint: { [weak engine] in
+        guard let engine,
+          let runtime = engine.runtime as? ARCShaarRuntime
+        else { return false }
+        return !engine.isClosed && engine.liveTabs.contains(tabID)
+          && runtime.supportsNativePrint()
+          && engine.store?.session.selectedPage?.tab.id == tabID
+          && engine.store?.session.profileID(forTabID: tabID) != nil
+      },
+      printPage: { [weak engine] in
+        guard let engine,
+          let runtime = engine.runtime as? ARCShaarRuntime,
+          let profileID = engine.store?.session.profileID(forTabID: tabID)
+        else { return }
+        _ = runtime.printTabID(
+          tabID.uuidString, windowID: engine.windowID, profileID: profileID.uuidString)
+      },
+      focusPage: { [weak engine] in engine?.focusPage(tabID) },
+      pageContext: { [weak engine] source in
+        guard let engine else { return nil }
+        return PageContextActions(
+          engine: engine, tabID: tabID, source: source, pasteboard: pasteboard)
+      }
+    )
   }
 }
 
@@ -56,8 +138,244 @@ final class ChromiumPageContainerView: NSView {
   private var retainedPages: [UUID: NSView] = [:]
   private var shownTabID: UUID?
   private var selectionOrder: UInt64 = 0
+  private var rightClickMonitor: Any?
+  private var menuTrackingObserver: NSObjectProtocol?
+  // Remember a callback even on builds that omit Objective-C protocol metadata.
+  private weak var nativeMenuPage: NSView?
+  private var pendingFallbackContextMenuTask: Task<Void, Never>?
+  var contextMenuActions: ChromiumPageContextMenuActions?
+
+  isolated deinit {
+    teardownRightClickMonitor()
+  }
 
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    teardownRightClickMonitor()
+    guard window != nil else { return }
+    // Chromium may present and dismiss its native menu before the fallback timer fires.
+    menuTrackingObserver = NotificationCenter.default.addObserver(
+      forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated { self?.pendingFallbackContextMenuTask?.cancel() }
+    }
+    rightClickMonitor = NSEvent.addLocalMonitorForEvents(
+      matching: [.rightMouseDown, .leftMouseDown]
+    ) { [weak self] event in
+      self?.handlePotentialContextMenuClick(event)
+      return event
+    }
+  }
+
+  private func teardownRightClickMonitor() {
+    pendingFallbackContextMenuTask?.cancel()
+    pendingFallbackContextMenuTask = nil
+    if let observer = menuTrackingObserver {
+      NotificationCenter.default.removeObserver(observer)
+      menuTrackingObserver = nil
+    }
+    if let monitor = rightClickMonitor {
+      NSEvent.removeMonitor(monitor)
+      rightClickMonitor = nil
+    }
+  }
+
+  /// The patched engine registers this protocol at load time, before even an editable
+  /// or subframe click, where Chromium intentionally skips the extension callback.
+  func usesFallbackMenu(
+    for page: NSView, lookup: (String) -> Protocol? = NSProtocolFromString
+  ) -> Bool {
+    nativeMenuPage !== page && lookup("ShaarPageMenuExtension") == nil
+  }
+
+  private func handlePotentialContextMenuClick(_ event: NSEvent) {
+    let isContextClick =
+      event.type == .rightMouseDown
+      || (event.type == .leftMouseDown
+        && event.modifierFlags.intersection(.deviceIndependentFlagsMask).contains(.control))
+    pendingFallbackContextMenuTask?.cancel()
+    pendingFallbackContextMenuTask = nil
+    guard isContextClick, let hostWindow = window,
+      event.window === hostWindow, hostWindow.isVisible, hostWindow.attachedSheet == nil,
+      let pageView, !pageView.isHiddenOrHasHiddenAncestor, pageView.superview === self,
+      let hit = hostWindow.contentView?.hitTest(event.locationInWindow),
+      hit === pageView || hit.isDescendant(of: pageView),
+      let actions = contextMenuActions
+    else { return }
+
+    let point = pageView.convert(event.locationInWindow, from: nil)
+    let bounds = pageView.bounds
+    guard bounds.contains(point), bounds.width > 0, bounds.height > 0 else { return }
+    let x = (point.x - bounds.minX) / bounds.width
+    let y = (pageView.isFlipped ? point.y - bounds.minY : bounds.maxY - point.y) / bounds.height
+    let tab = shownTabID
+    let document = actions.currentURL()
+    // Resolve split focus before handing the click to either menu implementation.
+    let context = actions.pageContext(pageView)
+    guard usesFallbackMenu(for: pageView) else { return }
+    context?.watchClick()
+    pendingFallbackContextMenuTask = Task { @MainActor [weak self, weak pageView] in
+      try? await Task.sleep(for: .milliseconds(70))
+      guard !Task.isCancelled, let self, let pageView,
+        self.pageView === pageView, self.shownTabID == tab,
+        actions.currentURL() == document, RunLoop.main.currentMode != .eventTracking
+      else { return }
+      let menu = NSMenu()
+      menu.autoenablesItems = false
+      if let context, !(await context.populate(menu, x: x, y: y)) {
+        return
+      }
+      guard !Task.isCancelled, self.window === hostWindow, hostWindow.isKeyWindow,
+        hostWindow.isVisible, hostWindow.attachedSheet == nil, self.pageView === pageView,
+        self.shownTabID == tab, actions.currentURL() == document,
+        pageView.superview === self, !pageView.isHiddenOrHasHiddenAncestor,
+        RunLoop.main.currentMode != .eventTracking
+      else { return }
+      self.focusForMenu(pageView)
+      guard self.makeContextMenu(menu) != nil else { return }
+      self.pendingFallbackContextMenuTask = nil
+      NSMenu.popUpContextMenu(menu, with: event, for: self)
+    }
+  }
+
+  private func focusForMenu(_ page: NSView) {
+    guard let window, window.isKeyWindow, window.attachedSheet == nil,
+      (window.firstResponder as? NSView)?.isDescendant(of: page) != true
+    else { return }
+    contextMenuActions?.focusPage()
+  }
+
+  /// Called synchronously by the detached Chromium menu before tracking begins.
+  /// Only the owning page can supply commands. The native model retains all original indices.
+  @objc(shaarExtendPageMenu:fromView:withContext:)
+  func extendPageMenu(_ menu: NSMenu, from source: NSView, context value: [String: Any]) {
+    guard let pageView, let tab = shownTabID, pageView.superview === self,
+      source === pageView || source.isDescendant(of: pageView),
+      !source.isHiddenOrHasHiddenAncestor
+    else { return }
+    pendingFallbackContextMenuTask?.cancel()
+    pendingFallbackContextMenuTask = nil
+    guard let actions = contextMenuActions, let page = actions.currentURL(),
+      value["editable"] as? Bool == false, let hit = PageContextHit(value: value, page: page),
+      let context = actions.pageContext(pageView), context.isCurrent
+    else { return }
+    nativeMenuPage = pageView
+    focusForMenu(pageView)
+    context.append(hit, to: menu) { [weak self, weak pageView, weak source] in
+      guard let self, let pageView, let source else { return false }
+      return self.shownTabID == tab && self.pageView === pageView && pageView.superview === self
+        && (source === pageView || source.isDescendant(of: pageView))
+        && !source.isHiddenOrHasHiddenAncestor
+    }
+  }
+
+  /// AppKit fallback context menu for unattached or exposed container views.
+  /// Live webpage right-clicks also fall back to this menu when Chromium's
+  /// `RenderViewContextMenuMacCocoa` does not present a menu (e.g. pre-engine-58).
+  override func menu(for event: NSEvent) -> NSMenu? {
+    makeContextMenu()
+  }
+
+  func makeContextMenu(_ menu: NSMenu = NSMenu()) -> NSMenu? {
+    guard let actions = contextMenuActions else { return nil }
+    menu.autoenablesItems = false
+
+    let backItem = NSMenuItem(
+      title: ShellL10n.string("Back"), action: #selector(contextMenuGoBack(_:)), keyEquivalent: "")
+    backItem.target = self
+    backItem.isEnabled = actions.canGoBack()
+    menu.addItem(backItem)
+
+    let forwardItem = NSMenuItem(
+      title: ShellL10n.string("Forward"), action: #selector(contextMenuGoForward(_:)),
+      keyEquivalent: "")
+    forwardItem.target = self
+    forwardItem.isEnabled = actions.canGoForward()
+    menu.addItem(forwardItem)
+
+    let reloadItem = NSMenuItem(
+      title: ShellL10n.string("Reload"), action: #selector(contextMenuReload(_:)),
+      keyEquivalent: "")
+    reloadItem.target = self
+    reloadItem.isEnabled = actions.canReload()
+    menu.addItem(reloadItem)
+
+    menu.addItem(.separator())
+
+    let copyURLItem = NSMenuItem(
+      title: ShellL10n.string("Copy URL"), action: #selector(contextMenuCopyURL(_:)),
+      keyEquivalent: "")
+    copyURLItem.target = self
+    copyURLItem.isEnabled = BrowserStore.canCopyURL(actions.currentURL())
+    menu.addItem(copyURLItem)
+
+    let hasResponderTarget: (Selector) -> Bool = { action in
+      guard let pageView = self.pageView, let sender = self.window?.firstResponder as? NSView,
+        sender.isDescendant(of: pageView)
+      else { return false }
+      return NSApp?.target(forAction: action, to: nil, from: sender) != nil
+    }
+
+    let copyItem = NSMenuItem(
+      title: ShellL10n.string("Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "")
+    copyItem.isEnabled = hasResponderTarget(#selector(NSText.copy(_:)))
+    menu.addItem(copyItem)
+
+    let pasteItem = NSMenuItem(
+      title: ShellL10n.string("Paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "")
+    pasteItem.isEnabled = hasResponderTarget(#selector(NSText.paste(_:)))
+    menu.addItem(pasteItem)
+
+    let selectAllItem = NSMenuItem(
+      title: ShellL10n.string("Select All"), action: #selector(NSResponder.selectAll(_:)),
+      keyEquivalent: "")
+    selectAllItem.isEnabled = hasResponderTarget(#selector(NSResponder.selectAll(_:)))
+    menu.addItem(selectAllItem)
+
+    menu.addItem(.separator())
+
+    let inspectItem = NSMenuItem(
+      title: ShellL10n.string("Inspect"), action: #selector(contextMenuInspect(_:)),
+      keyEquivalent: "")
+    inspectItem.target = self
+    inspectItem.isEnabled = actions.canInspect()
+    menu.addItem(inspectItem)
+
+    let printItem = NSMenuItem(
+      title: ShellL10n.string("Print…"), action: #selector(contextMenuPrint(_:)), keyEquivalent: "")
+    printItem.target = self
+    printItem.isEnabled = actions.canPrint()
+    menu.addItem(printItem)
+
+    return menu
+  }
+
+  @objc private func contextMenuGoBack(_ sender: Any?) {
+    contextMenuActions?.goBack()
+  }
+
+  @objc private func contextMenuGoForward(_ sender: Any?) {
+    contextMenuActions?.goForward()
+  }
+
+  @objc private func contextMenuReload(_ sender: Any?) {
+    contextMenuActions?.reload()
+  }
+
+  @objc private func contextMenuCopyURL(_ sender: Any?) {
+    guard let actions = contextMenuActions, let url = actions.currentURL() else { return }
+    actions.copyURL(url)
+  }
+
+  @objc private func contextMenuInspect(_ sender: Any?) {
+    contextMenuActions?.inspect()
+  }
+
+  @objc private func contextMenuPrint(_ sender: Any?) {
+    contextMenuActions?.printPage()
+  }
 
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
     // SwiftUI's NSHostingView probes performKeyEquivalent for plain typing keys whenever
@@ -117,19 +435,14 @@ final class ChromiumPageContainerView: NSView {
       previous.removeFromSuperview()
     }
     pageView = page
-    if page.superview !== self {
-      page.removeFromSuperview()
-      page.translatesAutoresizingMaskIntoConstraints = true
-      page.frame = bounds
-      page.autoresizingMask = [.width, .height]
-      addSubview(page)
-    }
+    mountIfNeeded(page)
     page.isHidden = false
     layoutSubtreeIfNeeded()
     return changed
   }
 
   func dismantle() {
+    teardownRightClickMonitor()
     let owned = retainedPages.filter { $0.value.superview === self }
     Self.live.remove(self)
     shownTabID = nil
@@ -152,16 +465,20 @@ final class ChromiumPageContainerView: NSView {
     }
     pageView = page
     if let page {
-      if page.superview !== self {
-        page.removeFromSuperview()
-        page.translatesAutoresizingMaskIntoConstraints = true
-        page.frame = bounds
-        page.autoresizingMask = [.width, .height]
-        addSubview(page)
-      }
+      mountIfNeeded(page)
       layoutSubtreeIfNeeded()
     }
     return true
+  }
+
+  private func mountIfNeeded(_ page: NSView) {
+    guard page.superview !== self else { return }
+    page.removeFromSuperview()
+    page.translatesAutoresizingMaskIntoConstraints = true
+    page.autoresizingMask = [.width, .height]
+    // Chromium docks DevTools in the page's superview synchronously on frame changes.
+    addSubview(page)
+    page.frame = bounds
   }
 
   override func viewDidChangeEffectiveAppearance() {

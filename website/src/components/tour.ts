@@ -12,28 +12,38 @@ interface TourShot {
   alt: string;
 }
 
+interface TourShortcut {
+  keys: string;
+  label: string;
+}
+
 interface TourFeature {
   id: string;
+  tabLabel: string;
   title: string;
   description: string;
+  shortcuts?: TourShortcut[];
   shot: TourShot;
 }
 
 interface TourCard {
   id: string;
+  tabLabel: string;
+  shape: "sheet" | "strip";
   title: string;
   description: string;
   shot: TourShot;
 }
 
 // Bitmap width and height are the 2x capture. The page renders them at half
-// that size so the pixels stay sharp. Each file is a distinct shaar.48 frame.
+// that size so the pixels stay sharp. Each file is a distinct capture.
 export const tourFeatures: TourFeature[] = [
   {
     id: "spaces",
-    title: "A Space for every part of your day",
+    tabLabel: "Spaces & routing",
+    title: "Keep each project in its own sidebar",
     description:
-      "Keep tabs, pinned pages and folders in a colored Space. Switch without losing your place.",
+      "Give each Space a color and icon, then pin tabs and organize folders inside it. When you open a link from another app, a Mini window can use account and site hints to choose a Space.",
     shot: {
       file: "spaces.webp",
       width: 2880,
@@ -43,9 +53,10 @@ export const tourFeatures: TourFeature[] = [
   },
   {
     id: "profiles",
+    tabLabel: "Isolated profiles",
     title: "Profiles keep accounts apart",
     description:
-      "Cookies, sign-ins, history and extensions belong to a profile. Spaces can share one profile or use separate ones.",
+      "Each profile keeps its own cookies, sign-ins, history and extension data. Connect a Google, Microsoft or Apple account to share its sign-in across the Spaces that use that profile.",
     shot: {
       file: "profiles.webp",
       width: 1800,
@@ -55,9 +66,15 @@ export const tourFeatures: TourFeature[] = [
   },
   {
     id: "launcher",
+    tabLabel: `${commandInterfaceName} & clean links`,
     title: `${commandInterfaceName} is one shortcut away`,
     description:
-      "Command-T searches open tabs, history, bookmarks and browser actions. Use arrows and Return to jump in.",
+      "Search open tabs, history, bookmarks and browser commands from one bar. Copy a link without known tracking tags while keeping details like YouTube timestamps.",
+    shortcuts: [
+      { keys: "⌘T", label: `Open ${commandInterfaceName} launcher` },
+      { keys: "⇧⌘C", label: "Copy a clean link" },
+      { keys: "⌥⇧⌘C", label: "Copy element context for AI" },
+    ],
     shot: {
       file: "command-t.webp",
       width: 2880,
@@ -66,22 +83,24 @@ export const tourFeatures: TourFeature[] = [
     },
   },
   {
-    id: "private",
-    title: "A private window has its own session",
+    id: "extensions",
+    tabLabel: "Extensions & passkeys",
+    title: "Keep extensions beside the page",
     description:
-      "Private windows isolate cookies, history and cache from normal browsing. Close them to end that session.",
+      "Chrome Web Store extensions open in a side drawer that stays put when you switch apps. Install once across regular profiles, then turn each extension on or off per profile. Chromium password prompts stay out of the way of Bitwarden and Apple Passkeys.",
     shot: {
-      file: "private-window-light.webp",
-      width: 2200,
-      height: 1440,
-      alt: "Shaar private window on its start page, with private protections listed",
+      file: "extensions.webp",
+      width: 2880,
+      height: 1920,
+      alt: "Shaar window with Chrome Web Store extensions including Dark Reader and Bitwarden in the Work profile",
     },
   },
   {
     id: "hebrew",
+    tabLabel: "Hebrew & RTL",
     title: "At home in Hebrew",
     description:
-      "Shaar supports Hebrew and right-to-left layouts, including the sidebar and sheets.",
+      "The window, sidebar, settings, and native sheets mirror cleanly for right-to-left layouts. Letter shortcuts resolve against your ASCII-capable layout so ⌘C, ⌘V, ⌘T, and ⌘L keep working while typing in Hebrew.",
     shot: {
       file: "hebrew-window.webp",
       width: 2880,
@@ -90,10 +109,24 @@ export const tourFeatures: TourFeature[] = [
     },
   },
   {
+    id: "private",
+    tabLabel: "Private sessions",
+    title: "Private windows share a temporary session",
+    description:
+      "Private windows for the same profile share temporary site data, separate from regular browsing. Closing the last one ends that session. Files you download stay on your Mac.",
+    shot: {
+      file: "private-window-light.webp",
+      width: 2200,
+      height: 1440,
+      alt: "Shaar private window on its start page, with private protections listed",
+    },
+  },
+  {
     id: "https-first",
+    tabLabel: "HTTPS-first",
     title: "A safer route comes first",
     description:
-      "Shaar tries HTTPS before an insecure public page and warns before continuing over HTTP.",
+      "Shaar tries HTTPS before loading an unencrypted public page and pauses with a clear warning before continuing over plain HTTP.",
     shot: {
       file: "https-first-warning.webp",
       width: 2880,
@@ -103,9 +136,10 @@ export const tourFeatures: TourFeature[] = [
   },
   {
     id: "sleeping-tabs",
-    title: "Quiet tabs can sleep",
+    tabLabel: "Sleeping tabs & media",
+    title: "Let idle tabs sleep",
     description:
-      "Choose when inactive tabs sleep and which sites stay awake. Active, pinned and playing tabs remain awake. On startup, Shaar can restore your windows and tabs.",
+      "Set a timeout in General settings and choose sites to keep awake. Shaar skips pinned tabs, playing media and calls. For video, it supports Widevine, native fullscreen and automatic Picture-in-Picture.",
     shot: {
       file: "sleeping-tabs-settings.webp",
       width: 1800,
@@ -117,65 +151,12 @@ export const tourFeatures: TourFeature[] = [
 
 export const tourCards: TourCard[] = [
   {
-    id: "stop-loading",
-    title: "Stop a page when you need to",
-    description: "The toolbar can stop a loading page without closing its tab. Reload when ready.",
-    shot: {
-      file: "stop-loading.webp",
-      width: 680,
-      height: 115,
-      alt: "Shaar toolbar with Back, Forward and Stop while arcusis.com is loading in the Work Space",
-    },
-  },
-  {
-    id: "extensions",
-    title: "Bring your extensions",
-    description: "Chrome Web Store installs ask for consent before they join a profile.",
-    shot: {
-      file: "web-store-bitwarden-consent.webp",
-      width: 872,
-      height: 670,
-      alt: "Shaar consent sheet for adding Bitwarden Password Manager from the Chrome Web Store to the Work profile",
-    },
-  },
-  {
-    id: "downloads",
-    title: "Downloads stay in reach",
-    description:
-      "The Downloads drawer shows progress, then lets you open a file or reveal it in Finder.",
-    shot: {
-      file: "downloads-light.webp",
-      width: 427,
-      height: 130,
-      alt: "Shaar Downloads row for Shaar-0.2.0.dmg while it is downloading",
-    },
-  },
-  {
-    id: "dialogs",
-    title: "Web dialogs feel at home",
-    description: "JavaScript alert, confirm and prompt requests appear as native Shaar sheets.",
-    shot: {
-      file: "javascript-dialog.webp",
-      width: 808,
-      height: 295,
-      alt: "Shaar JavaScript alert sheet from arcusis.com saying Welcome to Shaar 0.2.0",
-    },
-  },
-  {
-    id: "basic-auth",
-    title: "Protected sites can ask you to sign in",
-    description: "HTTP Basic authentication opens a username and password sheet.",
-    shot: {
-      file: "basic-auth.webp",
-      width: 812,
-      height: 489,
-      alt: "Shaar sign-in sheet asking for a username and password for arcusis.com, realm Members",
-    },
-  },
-  {
     id: "permissions",
-    title: "Site access stays your choice",
-    description: "Camera, microphone and location requests get one clear permission sheet.",
+    tabLabel: "Permissions",
+    shape: "sheet",
+    title: "Choose what a site can access",
+    description:
+      "Review camera, microphone and location requests together. Shaar remembers your choices for each profile.",
     shot: {
       file: "permission-camera-mic-location.webp",
       width: 832,
@@ -184,9 +165,66 @@ export const tourCards: TourCard[] = [
     },
   },
   {
+    id: "extension-consent",
+    tabLabel: "Extensions",
+    shape: "sheet",
+    title: "Review extension access",
+    description:
+      "Review the permissions an extension requests before installing it from the Chrome Web Store.",
+    shot: {
+      file: "web-store-bitwarden-consent.webp",
+      width: 872,
+      height: 670,
+      alt: "Shaar consent sheet for adding Bitwarden Password Manager from the Chrome Web Store to the Work profile",
+    },
+  },
+  {
+    id: "site-controls",
+    tabLabel: "Site controls",
+    shape: "sheet",
+    title: "Change settings for one site",
+    description:
+      "Check a site’s connection, change its permissions or clear its data without affecting other sites.",
+    shot: {
+      file: "site-controls.webp",
+      width: 2880,
+      height: 1920,
+      alt: "Shaar site controls popover on https://arcusis.com showing connection security and site permissions",
+    },
+  },
+  {
+    id: "video",
+    tabLabel: "Picture-in-Picture",
+    shape: "sheet",
+    title: "Keep a video in view",
+    description:
+      "When you leave a tab, a video or an active Google Meet or Microsoft Teams call can move into a floating window.",
+    shot: {
+      file: "picture-in-picture.webp",
+      width: 712,
+      height: 400,
+      alt: "Shaar picture-in-picture controls, with pause, ten-second skip and close",
+    },
+  },
+  {
+    id: "basic-auth",
+    tabLabel: "Sign-in",
+    shape: "sheet",
+    title: "HTTP Basic sign-in",
+    description: "The sign-in sheet shows which site is asking for your username and password.",
+    shot: {
+      file: "basic-auth.webp",
+      width: 812,
+      height: 489,
+      alt: "Shaar sign-in sheet asking for a username and password for arcusis.com, realm Members",
+    },
+  },
+  {
     id: "protocols",
-    title: "Web links can open apps with consent",
-    description: "A site asking to handle a protocol gets an explicit confirmation first.",
+    tabLabel: "App links",
+    shape: "sheet",
+    title: "Confirm before opening an app",
+    description: "When a link opens Mail or another app, Shaar asks before handing it over.",
     shot: {
       file: "protocol-handler.webp",
       width: 832,
@@ -196,9 +234,11 @@ export const tourCards: TourCard[] = [
   },
   {
     id: "devices",
-    title: "Pick the device you mean",
+    tabLabel: "Bluetooth",
+    shape: "sheet",
+    title: "Choose a Bluetooth device",
     description:
-      "A Bluetooth request shows the device sheet, including when macOS has not allowed access yet.",
+      "Bluetooth requests open a native chooser and explain when macOS has not granted access yet.",
     shot: {
       file: "device-chooser-bluetooth.webp",
       width: 832,
@@ -207,14 +247,42 @@ export const tourCards: TourCard[] = [
     },
   },
   {
-    id: "video",
-    title: "Picture in picture",
-    description: "Move a video out of the page and keep it visible while you browse.",
+    id: "stop-loading",
+    tabLabel: "Stop",
+    shape: "strip",
+    title: "Stop loading anytime",
+    description: "Click Stop or press Command–period to stop loading a page and keep the tab open.",
     shot: {
-      file: "picture-in-picture.webp",
-      width: 712,
-      height: 400,
-      alt: "Shaar picture-in-picture controls, with pause, ten-second skip and close",
+      file: "stop-loading.webp",
+      width: 680,
+      height: 115,
+      alt: "Shaar toolbar showing the Back, Forward and Stop buttons",
+    },
+  },
+  {
+    id: "downloads",
+    tabLabel: "Downloads",
+    shape: "strip",
+    title: "Downloads drawer",
+    description: "Track download progress in place, then open the file or reveal it in Finder.",
+    shot: {
+      file: "downloads-light.webp",
+      width: 427,
+      height: 130,
+      alt: "An earlier Shaar disk image downloading in the Downloads drawer",
+    },
+  },
+  {
+    id: "dialogs",
+    tabLabel: "Dialogs",
+    shape: "strip",
+    title: "Native web dialogs",
+    description: "Alerts and prompts show the site that sent them in a native Mac sheet.",
+    shot: {
+      file: "javascript-dialog.webp",
+      width: 808,
+      height: 295,
+      alt: "A welcome alert from arcusis.com for an earlier release of Shaar",
     },
   },
 ];
@@ -225,23 +293,85 @@ function shotImage(shot: TourShot): string {
   return `<img src="/assets/screens/${shot.file}" width="${width}" height="${height}" loading="lazy" decoding="async" alt="${escapeHtml(shot.alt)}">`;
 }
 
-function feature(item: TourFeature, index: number): string {
-  const count = String(index + 1).padStart(2, "0");
-  const total = String(tourFeatures.length).padStart(2, "0");
-  return `<article class="tour-feature" id="${item.id}" aria-labelledby="${item.id}-title" data-tour-feature>
-    <div class="tour-copy"><span class="tour-count mono">${count} <span aria-hidden="true">/</span> ${total}</span>
-      <h3 id="${item.id}-title">${escapeHtml(item.title)}</h3><p class="tour-description">${escapeHtml(item.description)}</p>
-    </div><figure class="tour-image">${shotImage(item.shot)}<figcaption class="mono">Shaar 0.2.0</figcaption></figure>
+function workbenchTab(item: TourFeature, index: number): string {
+  const selected = index === 0;
+  const num = String(index + 1).padStart(2, "0");
+  return `<button type="button" class="workbench-tab" role="tab" id="tab-${item.id}" aria-controls="${item.id}" aria-selected="${selected ? "true" : "false"}" tabindex="${selected ? "0" : "-1"}" data-workbench-tab="${item.id}"><span class="workbench-index mono" aria-hidden="true">${num}</span><span class="workbench-label">${escapeHtml(item.tabLabel)}</span></button>`;
+}
+
+function workbenchPanel(item: TourFeature): string {
+  const shortcuts = item.shortcuts?.length
+    ? `<dl class="workbench-shortcuts">${item.shortcuts
+        .map(
+          (entry) =>
+            `<div class="workbench-shortcut-row"><dt><kbd>${escapeHtml(entry.keys)}</kbd></dt><dd>${escapeHtml(entry.label)}</dd></div>`,
+        )
+        .join("")}</dl>`
+    : "";
+  return `<article class="workbench-panel" role="tabpanel" id="${item.id}" aria-labelledby="${item.id}-title" tabindex="0" data-workbench-panel="${item.id}">
+    <figure class="workbench-shot"><a href="/assets/screens/${item.shot.file}" aria-label="View full size. ${escapeHtml(item.shot.alt)}">${shotImage(item.shot)}</a></figure>
+    <div class="workbench-copy">
+      <div class="workbench-copy-main">
+        <h3 id="${item.id}-title">${escapeHtml(item.title)}</h3>
+        <p class="workbench-description">${escapeHtml(item.description)}</p>
+      </div>
+      ${shortcuts}
+    </div>
   </article>`;
 }
 
-function card(item: TourCard): string {
-  return `<article class="tour-card" id="${item.id}" aria-labelledby="${item.id}-title">
-    <figure><div class="tour-shot">${shotImage(item.shot)}</div><figcaption class="mono">Shaar 0.2.0</figcaption></figure>
-    <h3 id="${item.id}-title">${escapeHtml(item.title)}</h3><p>${escapeHtml(item.description)}</p>
+function craftTab(item: TourCard, index: number): string {
+  const selected = index === 0;
+  return `<button type="button" class="craft-tab" role="tab" id="craft-tab-${item.id}" aria-controls="${item.id}" aria-selected="${selected ? "true" : "false"}" tabindex="${selected ? "0" : "-1"}" data-craft-tab="${item.id}"><span class="craft-tab-title">${escapeHtml(item.tabLabel)}</span></button>`;
+}
+
+function craftPanel(item: TourCard): string {
+  return `<article class="craft-panel craft-panel--${item.shape}" role="tabpanel" id="${item.id}" aria-labelledby="${item.id}-title" tabindex="0" data-craft-panel="${item.id}">
+    <figure class="craft-figure"><div class="craft-shot craft-shot--${item.shape}"><a href="/assets/screens/${item.shot.file}" aria-label="View full size. ${escapeHtml(item.shot.alt)}">${shotImage(item.shot)}</a></div></figure>
+    <div class="craft-copy">
+      <h3 id="${item.id}-title">${escapeHtml(item.title)}</h3>
+      <p>${escapeHtml(item.description)}</p>${item.id === "downloads" || item.id === "dialogs" ? "<small>Screenshot from an earlier release.</small>" : ""}
+    </div>
   </article>`;
+}
+
+function tabSelector(kind: "workbench" | "craft", tabs: string): string {
+  const features = kind === "workbench";
+  return `<div class="tour-selector">
+    <div class="${kind}-tabs" role="tablist" aria-label="${features ? "Shaar capabilities" : "Native macOS details"}">${tabs}</div>
+    <button class="tour-next" type="button" hidden aria-label="${features ? "Next feature" : "Next Mac control"}">
+      <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="m7 4 6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+  </div>`;
 }
 
 export function FeatureTour(): string {
-  return `<section class="tour" aria-labelledby="tour-title"><div class="tour-intro"><p class="mono">SHAAR 0.2.0</p><h2 id="tour-title">Everything you need.\nNothing in your way.</h2><p>Seven parts of the Mac app, then the sheets and controls that sit beside them. Every picture is a real Shaar window.</p></div><div class="tour-list">${tourFeatures.map(feature).join("")}</div><div class="tour-more"><h3 id="tour-more-title">Also in this release</h3><div class="tour-grid">${tourCards.map(card).join("")}</div></div></section>`;
+  return `<section class="workbench-band" aria-labelledby="workbench-title">
+    <div class="workbench-inner wrap">
+      <div class="workbench-head">
+        <h2 id="workbench-title">Inside Shaar.</h2>
+        <p class="workbench-hint">Choose a feature or use the arrow keys.</p>
+      </div>
+      <div class="workbench" data-workbench>
+        ${tabSelector("workbench", tourFeatures.map(workbenchTab).join(""))}
+        <div class="workbench-stage">
+          ${tourFeatures.map(workbenchPanel).join("")}
+        </div>
+      </div>
+    </div>
+  </section>
+  <section class="craft-band" aria-labelledby="craft-title">
+    <div class="craft-inner wrap">
+      <div class="craft-head">
+        <h2 id="craft-title">Native Mac controls.</h2>
+        <p>See how Shaar handles permissions, downloads and dialogs with AppKit and SwiftUI.</p>
+      </div>
+      <div class="craft-inspector" data-craft-inspector>
+        ${tabSelector("craft", tourCards.map(craftTab).join(""))}
+        <div class="craft-stage">
+          ${tourCards.map(craftPanel).join("")}
+        </div>
+      </div>
+    </div>
+  </section>`;
 }

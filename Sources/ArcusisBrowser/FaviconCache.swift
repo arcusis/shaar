@@ -5,14 +5,14 @@
 import AppKit
 import Observation
 
-/// Last known site icons of Favorites and pinned tabs, stored per profile so the sidebar can
+/// Last known site icons of Favorites and tabs, stored per profile so the sidebar can
 /// show them at launch before any page loads.
 @MainActor @Observable
 final class FaviconCache {
   /// Files above this size were not written by the cache and are skipped at launch.
   static let maximumIconBytes = 64 * 1024
   static let maximumIconsPerProfile = 512
-  /// Four times the 16-point favicon size keeps 22-point Favorite tiles sharp on Retina displays.
+  /// Four times the 16-point favicon size keeps Favorite tiles sharp on Retina displays.
   static let pixelSide = 64
   static let pointSide: CGFloat = 16
 
@@ -20,6 +20,7 @@ final class FaviconCache {
     let image: NSImage
     let data: Data
     let host: String?
+    var persisted = true
   }
 
   @ObservationIgnored private let directory: URL
@@ -48,40 +49,40 @@ final class FaviconCache {
   }
 
   func store(_ image: NSImage, for itemID: UUID, profileID: UUID, host: String? = nil) {
-    let site = Self.siteHost(host)
-    if let existing = entries[profileID]?[itemID], Self.sameImage(existing.image, image) {
-      recordHost(site, replacing: existing.host, for: itemID, profileID: profileID)
+    let existing = entries[profileID]?[itemID]
+    guard existing != nil || (entries[profileID]?.count ?? 0) < Self.maximumIconsPerProfile else {
       return
     }
-    guard let data = Self.pngData(for: image) else { return }
-    let profileEntries = entries[profileID, default: [:]]
-    let keptHost = site ?? profileEntries[itemID]?.host
-    guard profileEntries[itemID]?.data != data else {
-      recordHost(site, replacing: profileEntries[itemID]?.host, for: itemID, profileID: profileID)
+    let site = Self.siteHost(host) ?? existing?.host
+    let data: Data
+    if let existing, Self.sameImage(existing.image, image) {
+      data = existing.data
+    } else {
+      guard let png = Self.pngData(for: image) else { return }
+      data = png
+    }
+    if let existing, existing.data == data, existing.host == site,
+      existing.persisted || site == nil
+    {
       return
     }
-    guard profileEntries[itemID] != nil || profileEntries.count < Self.maximumIconsPerProfile,
-      let entry = Self.entry(decoding: data, host: keptHost)
-    else { return }
+    guard var entry = Self.entry(decoding: data, host: site) else { return }
+    entry.persisted = persist(entry, for: itemID, profileID: profileID)
     entries[profileID, default: [:]][itemID] = entry
-    write(data, for: itemID, profileID: profileID)
-    if let keptHost { writeHost(keptHost, for: itemID, profileID: profileID) }
   }
 
   func remove(_ itemID: UUID, profileID: UUID) {
     guard entries[profileID]?.removeValue(forKey: itemID) != nil else { return }
-    if entries[profileID]?.isEmpty == true {
-      entries[profileID] = nil
-      if Self.isSafeDirectory(profileDirectory(profileID)) {
-        try? FileManager.default.removeItem(at: profileDirectory(profileID))
-      }
-    } else if Self.isSafeDirectory(profileDirectory(profileID)) {
-      try? FileManager.default.removeItem(at: fileURL(for: itemID, profileID: profileID))
-      try? FileManager.default.removeItem(at: hostURL(for: itemID, profileID: profileID))
-    }
+    if entries[profileID]?.isEmpty == true { entries[profileID] = nil }
+    let profile = profileDirectory(profileID)
+    guard Self.isSafeDirectory(directory), Self.isSafeDirectory(profile) else { return }
+    unlink(hostURL(for: itemID, profileID: profileID).path)
+    unlink(fileURL(for: itemID, profileID: profileID).path)
+    // Never recursively delete unrelated files or directories inside a profile.
+    if entries[profileID] == nil { rmdir(profile.path) }
   }
 
-  /// Drops icons whose Favorite or pinned tab no longer exists, including deleted profiles.
+  /// Drops icons whose Favorite or tab no longer exists, including deleted profiles.
   func retain(_ itemIDs: [UUID: Set<UUID>]) {
     for (profileID, profileEntries) in entries {
       let kept = itemIDs[profileID] ?? []
@@ -91,12 +92,26 @@ final class FaviconCache {
     }
   }
 
-  private func write(_ data: Data, for itemID: UUID, profileID: UUID) {
-    // A failed write only means the placeholder shows until the page loads after a restart.
-    try? FileManager.default.createDirectory(
-      at: profileDirectory(profileID), withIntermediateDirectories: true)
-    guard Self.isSafeDirectory(profileDirectory(profileID)) else { return }
-    try? data.write(to: fileURL(for: itemID, profileID: profileID), options: .atomic)
+  private func persist(_ entry: Entry, for itemID: UUID, profileID: UUID) -> Bool {
+    guard let site = entry.host else { return false }
+    let profile = profileDirectory(profileID)
+    let sidecar = hostURL(for: itemID, profileID: profileID)
+    let png = fileURL(for: itemID, profileID: profileID)
+    do {
+      try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+      guard Self.isSafeDirectory(directory) else { return false }
+      try FileManager.default.createDirectory(at: profile, withIntermediateDirectories: true)
+      guard Self.isSafeDirectory(profile) else { return false }
+      // The sidecar marks a complete pair. An interrupted replacement must never
+      // associate the old icon with a new host, or the new icon with the old host.
+      guard unlink(sidecar.path) == 0 || errno == ENOENT else { return false }
+      try entry.data.write(to: png, options: .atomic)
+      try Data(site.utf8).write(to: sidecar, options: .atomic)
+      return true
+    } catch {
+      // Keep the live icon and retry on the next store, even for identical pixels.
+      return false
+    }
   }
 
   private func profileDirectory(_ profileID: UUID) -> URL {
@@ -111,23 +126,6 @@ final class FaviconCache {
     profileDirectory(profileID).appending(path: "\(itemID.uuidString).host")
   }
 
-  private func recordHost(
-    _ site: String?, replacing previous: String?, for itemID: UUID, profileID: UUID
-  ) {
-    guard let site, site != previous else { return }
-    entries[profileID]?[itemID] = entries[profileID]?[itemID].map {
-      Entry(image: $0.image, data: $0.data, host: site)
-    }
-    writeHost(site, for: itemID, profileID: profileID)
-  }
-
-  private func writeHost(_ site: String, for itemID: UUID, profileID: UUID) {
-    try? FileManager.default.createDirectory(
-      at: profileDirectory(profileID), withIntermediateDirectories: true)
-    guard Self.isSafeDirectory(profileDirectory(profileID)) else { return }
-    try? Data(site.utf8).write(to: hostURL(for: itemID, profileID: profileID), options: .atomic)
-  }
-
   private static func isSafeDirectory(_ url: URL) -> Bool {
     guard let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
     else { return false }
@@ -136,21 +134,35 @@ final class FaviconCache {
 
   private static func load(from directory: URL) -> [UUID: [UUID: Entry]] {
     var entries: [UUID: [UUID: Entry]] = [:]
+    guard isSafeDirectory(directory) else { return [:] }
     for profileURL in contents(of: directory) {
       guard let profileID = UUID(uuidString: profileURL.lastPathComponent),
         isSafeDirectory(profileURL)
       else { continue }
-      // A PNG saved before the host file existed has no site to compare. Leave it
-      // on disk and skip it here so a later nil tick cannot keep the stale icon.
-      // The next page load writes the icon again. Host-less files do not use a slot.
-      let icons = contents(of: profileURL).filter {
-        $0.pathExtension == "png" && loadHost(beside: $0) != nil
-      }
-      for fileURL in icons.prefix(maximumIconsPerProfile) {
-        guard let itemID = itemID(of: fileURL), let entry = loadEntry(at: fileURL) else {
+      for fileURL in contents(of: profileURL) {
+        let base = fileURL.deletingPathExtension()
+        guard let itemID = UUID(uuidString: base.lastPathComponent),
+          isSafeRegularFile(fileURL)
+        else { continue }
+        switch fileURL.pathExtension {
+        case "png":
+          guard let site = loadHost(beside: fileURL) else {
+            unlink(fileURL.path)
+            let sidecar = base.appendingPathExtension("host")
+            if isSafeRegularFile(sidecar) { unlink(sidecar.path) }
+            continue
+          }
+          guard (entries[profileID]?.count ?? 0) < maximumIconsPerProfile,
+            let entry = loadEntry(at: fileURL, host: site)
+          else { continue }
+          entries[profileID, default: [:]][itemID] = entry
+        case "host":
+          if !FileManager.default.fileExists(atPath: base.appendingPathExtension("png").path) {
+            unlink(fileURL.path)
+          }
+        default:
           continue
         }
-        entries[profileID, default: [:]][itemID] = entry
       }
     }
     return entries
@@ -162,18 +174,12 @@ final class FaviconCache {
     return urls ?? []
   }
 
-  private static func itemID(of fileURL: URL) -> UUID? {
-    guard fileURL.pathExtension == "png" else { return nil }
-    return UUID(uuidString: fileURL.deletingPathExtension().lastPathComponent)
-  }
-
-  private static func loadEntry(at fileURL: URL) -> Entry? {
-    guard isSafeRegularFile(fileURL),
-      let size = try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+  private static func loadEntry(at fileURL: URL, host: String) -> Entry? {
+    guard let size = try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize,
       size <= maximumIconBytes,
       let data = try? Data(contentsOf: fileURL)
     else { return nil }
-    return entry(decoding: data, host: loadHost(beside: fileURL))
+    return entry(decoding: data, host: host)
   }
 
   private static func isSafeRegularFile(_ url: URL) -> Bool {
@@ -184,7 +190,10 @@ final class FaviconCache {
 
   private static func loadHost(beside fileURL: URL) -> String? {
     let hostURL = fileURL.deletingPathExtension().appendingPathExtension("host")
-    guard isSafeRegularFile(hostURL) else { return nil }
+    guard isSafeRegularFile(hostURL),
+      let size = try? hostURL.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+      size <= 1024
+    else { return nil }
     guard let text = try? String(contentsOf: hostURL, encoding: .utf8) else { return nil }
     return siteHost(text)
   }

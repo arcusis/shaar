@@ -100,11 +100,139 @@ struct FaviconCacheTests {
     let directory = temporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let cache = FaviconCache(directory: directory)
-    cache.store(FaviconFixture.icon(.red, side: 1024), for: itemID, profileID: profileID)
+    cache.store(
+      FaviconFixture.icon(.red, side: 1024), for: itemID, profileID: profileID,
+      host: "example.test")
     let file = directory.appending(path: "\(profileID.uuidString)/\(itemID.uuidString).png")
     let bitmap = try #require(NSBitmapImageRep(data: try Data(contentsOf: file)))
     #expect(bitmap.pixelsWide == FaviconCache.pixelSide)
     #expect(bitmap.pixelsHigh == FaviconCache.pixelSide)
+  }
+
+  @Test func storeWithoutHostDoesNotWriteOrphanedPNGToDisk() throws {
+    let directory = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let cache = FaviconCache(directory: directory)
+    cache.store(FaviconFixture.icon(.red), for: itemID, profileID: profileID, host: nil)
+    #expect(cache.icon(for: itemID, profileID: profileID) != nil)
+    #expect(!Self.iconFileExists(directory, profileID: profileID, itemID: itemID))
+  }
+
+  @Test func lateHostPersistsTheSameIconAndRestoresItByHostOnlyWithinProfile() throws {
+    let directory = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let cache = FaviconCache(directory: directory)
+    let icon = FaviconFixture.icon(.red)
+    cache.store(icon, for: itemID, profileID: profileID)
+    cache.store(icon, for: itemID, profileID: profileID, host: "Example.test")
+
+    let restored = FaviconCache(directory: directory)
+    let saved = try #require(restored.icon(forHost: "example.test", profileID: profileID))
+    #expect(FaviconFixture.matches(saved, .red))
+    #expect(restored.icon(forHost: "example.test", profileID: UUID()) == nil)
+  }
+
+  @Test func failedPNGReplacementCannotPublishANewHostAndCanRetry() throws {
+    let directory = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let cache = FaviconCache(directory: directory)
+    let file = Self.iconFile(directory, profileID: profileID, itemID: itemID)
+    let backup = file.appendingPathExtension("saved")
+    cache.store(FaviconFixture.icon(.red), for: itemID, profileID: profileID, host: "old.test")
+    try FileManager.default.moveItem(at: file, to: backup)
+    try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+
+    let replacement = FaviconFixture.icon(.blue)
+    cache.store(replacement, for: itemID, profileID: profileID, host: "new.test")
+    try FileManager.default.removeItem(at: file)
+    try FileManager.default.moveItem(at: backup, to: file)
+    let interrupted = FaviconCache(directory: directory)
+    #expect(interrupted.icon(forHost: "new.test", profileID: profileID) == nil)
+
+    cache.store(replacement, for: itemID, profileID: profileID, host: "new.test")
+    let restored = FaviconCache(directory: directory)
+    let saved = try #require(restored.icon(forHost: "new.test", profileID: profileID))
+    #expect(FaviconFixture.matches(saved, .blue))
+  }
+
+  @Test func cleanupOnlyRemovesCacheFiles() throws {
+    let directory = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let cache = FaviconCache(directory: directory)
+    cache.store(FaviconFixture.icon(.red), for: itemID, profileID: profileID, host: "example.test")
+    let profile = directory.appending(path: profileID.uuidString)
+    let unrelated = ["custom.png", "custom.host", "other"].map { profile.appending(path: $0) }
+    for file in unrelated { try Data("keep".utf8).write(to: file) }
+    let restored = FaviconCache(directory: directory)
+    restored.remove(itemID, profileID: profileID)
+    #expect(!Self.iconFileExists(directory, profileID: profileID, itemID: itemID))
+    for file in unrelated { #expect(try Data(contentsOf: file) == Data("keep".utf8)) }
+  }
+
+  @Test func symlinkedCacheRootDoesNotReadWriteOrCleanOutsideFiles() throws {
+    let root = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let outside = root.appending(path: "outside")
+    let link = root.appending(path: "favicons")
+    let cache = FaviconCache(directory: outside)
+    cache.store(FaviconFixture.icon(.red), for: itemID, profileID: profileID, host: "example.test")
+    let orphan = Self.iconFile(outside, profileID: profileID, itemID: UUID())
+    try Data("keep".utf8).write(to: orphan)
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: outside)
+
+    let redirected = FaviconCache(directory: link)
+    #expect(redirected.icon(for: itemID, profileID: profileID) == nil)
+    let otherID = UUID()
+    redirected.store(FaviconFixture.icon(.red), for: otherID, profileID: profileID, host: "test")
+    #expect(!Self.iconFileExists(outside, profileID: profileID, itemID: otherID))
+    #expect(try Data(contentsOf: orphan) == Data("keep".utf8))
+  }
+
+  @Test func loadCleansUpOrphanedPNGAndOrphanedHostFiles() throws {
+    let directory = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let profileDirectory = directory.appending(
+      path: profileID.uuidString, directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: profileDirectory, withIntermediateDirectories: true)
+
+    let validID = UUID()
+    let orphanPNGID = UUID()
+    let invalidHostID = UUID()
+    let orphanHostID = UUID()
+
+    try png(.systemGreen).write(to: profileDirectory.appending(path: "\(validID.uuidString).png"))
+    try Data("valid.example".utf8).write(
+      to: profileDirectory.appending(path: "\(validID.uuidString).host"))
+
+    // Orphaned .png with no .host sidecar.
+    try png(.systemRed).write(to: profileDirectory.appending(path: "\(orphanPNGID.uuidString).png"))
+
+    // Orphaned .png with an invalid empty .host sidecar.
+    try png(.systemBlue).write(
+      to: profileDirectory.appending(path: "\(invalidHostID.uuidString).png"))
+    try Data("   ".utf8).write(
+      to: profileDirectory.appending(path: "\(invalidHostID.uuidString).host"))
+
+    // Orphaned .host with no matching .png (e.g. crash between writing .host and .png).
+    try Data("orphan.example".utf8).write(
+      to: profileDirectory.appending(path: "\(orphanHostID.uuidString).host"))
+
+    let cache = FaviconCache(directory: directory)
+    #expect(cache.icon(for: validID, profileID: profileID) != nil)
+    #expect(cache.host(for: validID, profileID: profileID) == "valid.example")
+    #expect(cache.icon(for: orphanPNGID, profileID: profileID) == nil)
+    #expect(cache.icon(for: invalidHostID, profileID: profileID) == nil)
+    #expect(cache.icon(for: orphanHostID, profileID: profileID) == nil)
+
+    #expect(Self.iconFileExists(directory, profileID: profileID, itemID: validID))
+    #expect(!Self.iconFileExists(directory, profileID: profileID, itemID: orphanPNGID))
+    #expect(!Self.iconFileExists(directory, profileID: profileID, itemID: invalidHostID))
+    #expect(
+      !FileManager.default.fileExists(
+        atPath: profileDirectory.appending(path: "\(invalidHostID.uuidString).host").path))
+    #expect(
+      !FileManager.default.fileExists(
+        atPath: profileDirectory.appending(path: "\(orphanHostID.uuidString).host").path))
   }
 
   @Test func oversizedFileOnDiskIsIgnored() throws {
@@ -174,7 +302,21 @@ struct FaviconCacheTests {
     #expect(cache.host(for: hostID, profileID: profileID) == nil)
   }
 
-  @Test func workspaceKeepsPinnedAndFavoriteIconsOnly() throws {
+  @Test func updatingHostForSameCachedIconDoesNotTriggerExclusivityCrash() throws {
+    let directory = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let cache = FaviconCache(directory: directory)
+    let icon = FaviconFixture.icon(.red)
+    cache.store(icon, for: itemID, profileID: profileID, host: "first.example")
+    #expect(cache.host(for: itemID, profileID: profileID) == "first.example")
+
+    cache.store(icon, for: itemID, profileID: profileID, host: "second.example")
+    #expect(cache.host(for: itemID, profileID: profileID) == "second.example")
+    let reloaded = FaviconCache(directory: directory)
+    #expect(reloaded.host(for: itemID, profileID: profileID) == "second.example")
+  }
+
+  @Test func workspaceKeepsOrdinaryPinnedAndFavoriteIcons() throws {
     let directory = temporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let (session, favoriteID, pinnedID, ordinaryID) = sidebarSession()
@@ -298,7 +440,7 @@ struct FaviconCacheTests {
         == true)
   }
 
-  @Test func unpinningDoesNotPersistTheIconOnTheOrdinaryTab() throws {
+  @Test func unpinningPersistsTheIconOnTheOrdinaryTab() throws {
     let directory = temporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     var session = BrowserSession.fresh()
@@ -319,7 +461,7 @@ struct FaviconCacheTests {
     #expect(Self.iconFileExists(directory, profileID: profileID, itemID: tabID))
   }
 
-  @Test func movingAnOrdinaryTabDoesNotWriteAFavicon() throws {
+  @Test func movingAnOrdinaryTabPreservesItsFavicon() throws {
     let directory = temporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     var session = BrowserSession.fresh()
@@ -520,8 +662,8 @@ struct FaviconCacheTests {
     fresh.noteDocumentFavicon(nil, for: freshFavoriteTab, host: "b.example")
     #expect(reloaded.icon(for: pinID, profileID: profileID) == nil)
     #expect(reloaded.icon(for: favoriteID, profileID: profileID) == nil)
-    #expect(Self.iconFileExists(directory, profileID: profileID, itemID: pinID))
-    #expect(Self.iconFileExists(directory, profileID: profileID, itemID: favoriteID))
+    #expect(!Self.iconFileExists(directory, profileID: profileID, itemID: pinID))
+    #expect(!Self.iconFileExists(directory, profileID: profileID, itemID: favoriteID))
   }
 
   private static func iconFile(_ directory: URL, profileID: UUID, itemID: UUID) -> URL {
@@ -563,7 +705,7 @@ struct FaviconCacheTests {
   }
 }
 
-/// Solid-color icons for cache and capture tests. Cached icons are sRGB, so raw components compare.
+/// Solid-color icons for cache and capture tests.
 @MainActor
 enum FaviconFixture {
   static func icon(_ color: NSColor, side: CGFloat = 16) -> NSImage {
@@ -575,7 +717,15 @@ enum FaviconFixture {
   }
 
   static func matches(_ image: NSImage, _ expected: NSColor) -> Bool {
-    guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
+    // Live icons draw lazily. A nil context rasterizes them in the display color space,
+    // while the cached PNG and the expected components are in sRGB.
+    guard
+      let bitmap = NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: 16, pixelsHigh: 16, bitsPerSample: 8,
+        samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .calibratedRGB,
+        bytesPerRow: 0, bitsPerPixel: 0)?.retagging(with: .sRGB),
+      let context = NSGraphicsContext(bitmapImageRep: bitmap),
+      let cgImage = image.cgImage(forProposedRect: nil, context: context, hints: nil),
       let actual = NSBitmapImageRep(cgImage: cgImage).colorAt(
         x: cgImage.width / 2, y: cgImage.height / 2),
       let wanted = expected.usingColorSpace(.sRGB)

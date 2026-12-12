@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 #define SHAAR_ENGINE_ABI_MAJOR 1u
-#define SHAAR_ENGINE_ABI_MINOR 18u
+#define SHAAR_ENGINE_ABI_MINOR 19u
 #define SHAAR_EXPORT __attribute__((visibility("default")))
 
 typedef struct shaar_engine shaar_engine;
@@ -164,6 +164,8 @@ typedef enum {
   SHAAR_OP_TAB_RELOAD = 302,
   SHAAR_OP_TAB_STOP = 303,
   SHAAR_OP_TAB_EVALUATE = 304,
+  /* ABI minor 19: exit content fullscreen on the selected owned tab. */
+  SHAAR_OP_TAB_EXIT_FULLSCREEN = 305,
 
   SHAAR_OP_DOWNLOAD_LIST = 400,
   SHAAR_OP_DOWNLOAD_CONTROL = 401,

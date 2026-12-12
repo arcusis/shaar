@@ -43,16 +43,22 @@ final class BrowserWorkspaceStore {
 
   @discardableResult
   func newWindow(from sourceID: UUID? = nil) throws -> UUID {
-    let id = try workspace.addWindow(from: sourceID)
-    attach(workspace.window(id)!)
+    var updated = workspace
+    let id = try updated.addWindow(from: sourceID)
+    guard let window = updated.window(id) else { throw WorkspaceError.unknownWindow }
+    workspace = updated
+    attach(window)
     saveAndBroadcast()
     return id
   }
 
   @discardableResult
   func restoreWindow(_ closedWindow: WorkspaceWindow, from sourceID: UUID? = nil) throws -> UUID {
-    let id = try workspace.restoreWindow(closedWindow, from: sourceID)
-    attach(workspace.window(id)!)
+    var updated = workspace
+    let id = try updated.restoreWindow(closedWindow, from: sourceID)
+    guard let window = updated.window(id) else { throw WorkspaceError.unknownWindow }
+    workspace = updated
+    attach(window)
     saveAndBroadcast()
     return id
   }
@@ -295,7 +301,8 @@ final class BrowserWorkspaceStore {
     }
     scheduleSnapshot(deferred: deferred)
     if !deferred { broadcast(excluding: id) }
-    return ManagedSessionSaveResult(session: workspace.window(id)!.session, notice: storageNotice)
+    return ManagedSessionSaveResult(
+      session: workspace.window(id)?.session ?? session, notice: storageNotice)
   }
 
   private func saveAndBroadcast() {

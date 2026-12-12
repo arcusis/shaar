@@ -12,12 +12,16 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+from probe_runner import crash_names
+
 
 ROOT = Path(__file__).resolve().parents[1]
-CRASHES = Path.home() / "Library/Logs/DiagnosticReports"
 
 
 def write_receipt(path: Path, receipt: dict) -> None:
@@ -50,18 +54,6 @@ class Fixture(BaseHTTPRequestHandler):
 
     def log_message(self, format, *args):
         pass
-
-
-def crash_names():
-    names = set()
-    for directory in (CRASHES, CRASHES / "Retired"):
-        if directory.is_dir():
-            names.update(
-                path.name for path in directory.iterdir()
-                if path.suffix in {".ips", ".crash"}
-                and path.name.startswith(("Shaar", "ArcusisBrowser", "Chromium"))
-            )
-    return names
 
 
 def main():

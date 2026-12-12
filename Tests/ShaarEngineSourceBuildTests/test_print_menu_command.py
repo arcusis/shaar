@@ -48,7 +48,8 @@ class PrintMenuCommandTests(unittest.TestCase):
         strings = json.loads((ROOT / "Sources/BrowserCore/Resources/Shell.xcstrings").read_text())
 
         self.assertIn('add(.print, "Print…", to: file)', host)
-        self.assertIn(".newMiniWindow, .checkForUpdates, .print:", private_host)
+        private_commands = private_host.split("func supportsPrivateCommand(", 1)[1].split("\n  }", 1)[0]
+        self.assertRegex(private_commands, r"\bcase\b[^:]*\.print\b[^:]*:\s*(?:return\s+)?false\b")
         self.assertIn('ShellL10n.string("Could not open print panel")', host)
         error_localizations = strings["strings"]["Could not open print panel"]["localizations"]
         self.assertEqual(error_localizations["en"]["stringUnit"]["value"], "Could not open print panel")

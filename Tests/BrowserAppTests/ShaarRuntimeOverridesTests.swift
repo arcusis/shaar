@@ -8,11 +8,7 @@ import XCTest
 
 @testable import ArcusisBrowser
 
-final class BrowserBackendSelectionTests: XCTestCase {
-  func testShaarIsAlwaysDefault() {
-    XCTAssertEqual(BrowserBackendSelection.choose(), .shaar)
-  }
-
+final class ShaarRuntimeOverridesTests: XCTestCase {
   func testExplicitShaarSelectionDoesNotFallBackWhenABIMissing() {
     XCTAssertThrowsError(
       try ARCShaarRuntime(frameworkURL: URL(fileURLWithPath: "/nonexistent-shaar-framework")))

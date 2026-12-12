@@ -71,6 +71,7 @@ class Backend {
   virtual shaar_error_code Go(bool forward) = 0;
   virtual shaar_error_code Reload(bool bypass_cache) = 0;
   virtual shaar_error_code Stop() = 0;
+  virtual shaar_error_code ExitFullscreen() = 0;
 };
 
 shaar_error_code HandleCommand(Backend* backend, shaar_operation operation,
@@ -86,6 +87,7 @@ class WebContentsBackend final : public Backend {
   shaar_error_code Go(bool forward) override;
   shaar_error_code Reload(bool bypass_cache) override;
   shaar_error_code Stop() override;
+  shaar_error_code ExitFullscreen() override;
 
  private:
   content::WebContents* contents_;

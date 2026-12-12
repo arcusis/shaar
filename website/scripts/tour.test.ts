@@ -12,7 +12,7 @@ import { release } from "../src/content";
 import { Pages } from "../src/pages";
 import { initializeTour } from "../src/tour";
 
-test("homepage tour keeps a short list of distinct screenshots and a thumbnail grid", () => {
+test("homepage workbench and craft inspector render distinct screenshots with ARIA tabs", () => {
   const document = parseHTML(HomePage()).document;
   assert.ok(tourFeatures.length >= 7 && tourFeatures.length <= 10);
   assert.equal(
@@ -20,17 +20,33 @@ test("homepage tour keeps a short list of distinct screenshots and a thumbnail g
     false,
   );
   assert.ok(tourCards.some((card) => card.id === "stop-loading"));
-  const articles = [...document.querySelectorAll<HTMLElement>("[data-tour-feature]")];
-  const cards = [...document.querySelectorAll<HTMLElement>(".tour-card")];
-  assert.equal(articles.length, tourFeatures.length);
-  assert.equal(cards.length, tourCards.length);
-  assert.equal(document.querySelector("[data-tour-preview], .tour-preview"), null);
-  assert.equal(document.querySelector(".tour-capture-gap"), null);
+
+  const tablists = [...document.querySelectorAll<HTMLElement>('[role="tablist"]')];
+  assert.ok(tablists.length >= 2, "expected workbench and craft inspector tablists");
+
+  const workbenchTabs = [...document.querySelectorAll<HTMLElement>("[data-workbench-tab]")];
+  const workbenchPanels = [...document.querySelectorAll<HTMLElement>("[data-workbench-panel]")];
+  const craftTabs = [...document.querySelectorAll<HTMLElement>("[data-craft-tab]")];
+  const craftPanels = [...document.querySelectorAll<HTMLElement>("[data-craft-panel]")];
+
+  assert.equal(workbenchTabs.length, tourFeatures.length);
+  assert.equal(workbenchPanels.length, tourFeatures.length);
+  assert.equal(craftTabs.length, tourCards.length);
+  assert.equal(craftPanels.length, tourCards.length);
+
+  for (const tab of [...workbenchTabs, ...craftTabs]) {
+    assert.equal(tab.getAttribute("role"), "tab");
+    assert.ok(tab.getAttribute("aria-controls"));
+  }
+  for (const panel of [...workbenchPanels, ...craftPanels]) {
+    assert.equal(panel.getAttribute("role"), "tabpanel");
+    assert.equal(panel.hasAttribute("hidden"), false, "no-JS panels must stay visible");
+  }
 
   const files: string[] = [];
   for (const [nodes, items] of [
-    [articles, tourFeatures],
-    [cards, tourCards],
+    [workbenchPanels, tourFeatures],
+    [craftPanels, tourCards],
   ] as const) {
     for (const node of nodes) {
       const item = items.find((entry) => entry.id === node.id);
@@ -38,26 +54,27 @@ test("homepage tour keeps a short list of distinct screenshots and a thumbnail g
       const shot = node.querySelector("img");
       assert.equal(shot?.getAttribute("src"), `/assets/screens/${item.shot.file}`, node.id);
       assert.equal(shot?.getAttribute("width"), String(Math.round(item.shot.width / 2)), node.id);
+      assert.equal(shot?.getAttribute("height"), String(Math.round(item.shot.height / 2)), node.id);
       assert.ok(shot?.getAttribute("alt"));
       files.push(item.shot.file);
     }
   }
-  assert.equal(new Set(files).size, files.length, "each section needs its own screenshot");
+  assert.equal(new Set(files).size, files.length, "each panel needs its own screenshot");
+
   const text = document.documentElement.textContent ?? "";
   assert.equal(text.includes("REFERENCE CAPTURE"), false);
   assert.equal(text.includes("45 bytes"), false);
   assert.equal(text.includes("parity-user"), false);
   assert.equal(text.includes("127.0.0.1"), false);
   assert.equal(text.includes("0.1.0"), false);
+  assert.equal(text.includes("0.2.0"), false);
   assert.match(text, /v0\.3\.0 beta available/);
   assert.match(text, /Current release 0\.3\.0/);
   assert.match(text, /Shaar 0\.3\.0 · MPL-2\.0/);
-  assert.equal(text.includes("Preview what's coming"), false);
-  assert.equal(text.includes("Preview 0.2.0"), false);
-  assert.equal(text.includes("Unknown access"), false);
-  assert.equal(text.includes("did not provide a complete site access list"), false);
-  assert.ok(document.querySelector("#extensions .tour-shot img"));
-  assert.ok(document.querySelector("#stop-loading .tour-shot img"));
+  assert.ok(document.querySelector("#extensions .workbench-shot img"));
+  assert.ok(document.querySelector("#launcher .workbench-shortcuts kbd"));
+  assert.ok(document.querySelector("#extension-consent .craft-shot img"));
+  assert.ok(document.querySelector("#stop-loading .craft-shot img"));
 });
 
 test("download, handbook, and changelog treat 0.3.0 as the current release", () => {
@@ -73,6 +90,12 @@ test("download, handbook, and changelog treat 0.3.0 as the current release", () 
   assert.match(download.body, /Shaar 0\.3\.0/);
   assert.match(handbook.body, /\/assets\/screens\/spaces\.webp/);
   assert.match(handbook.body, /\/assets\/screens\/command-t\.webp/);
+  assert.match(handbook.body, /⌥⇧⌘C/);
+  const handbookDoc = parseHTML(handbook.body).document;
+  for (const image of handbookDoc.querySelectorAll("img")) {
+    assert.ok(image.getAttribute("width"), image.getAttribute("src") ?? "handbook img");
+    assert.ok(image.getAttribute("height"), image.getAttribute("src") ?? "handbook img");
+  }
   assert.equal(download.body.includes("0.1.0"), false);
   assert.equal(download.body.includes("Coming in"), false);
   assert.equal(changelog.body.includes("Coming soon"), false);
@@ -80,30 +103,131 @@ test("download, handbook, and changelog treat 0.3.0 as the current release", () 
   assert.match(changelog.body, /Current release/);
 });
 
-test("tour reveal stays inert when motion is reduced", () => {
+test("workbench and craft inspector support keyboard arrow navigation and hash deep links", () => {
   const dom = parseHTML(HomePage());
+  const hashListeners: Array<() => void> = [];
+  const fakeLocation = { hash: "#launcher" };
   Object.assign(globalThis, {
     document: dom.document,
     window: {
+      location: fakeLocation,
+      getComputedStyle: () => ({ flexDirection: "column" }),
       matchMedia: () => ({ matches: true, addEventListener: () => {} }),
-      addEventListener: () => {},
-      requestAnimationFrame: () => 0,
+      addEventListener: (type: string, listener: () => void) => {
+        if (type === "hashchange") hashListeners.push(listener);
+      },
     },
   });
+
   initializeTour();
-  assert.equal(dom.document.documentElement.dataset.tourMotion, undefined);
-  assert.ok(dom.document.querySelector("#spaces img"));
-  assert.ok(dom.document.querySelector("#hebrew img"));
+
+  const launcherTab = dom.document.querySelector<HTMLButtonElement>("#tab-launcher");
+  const launcherPanel = dom.document.querySelector<HTMLElement>("#launcher");
+  const spacesPanel = dom.document.querySelector<HTMLElement>("#spaces");
+  assert.equal(launcherTab?.getAttribute("aria-selected"), "true");
+  assert.equal(launcherPanel?.hidden, false);
+  assert.equal(spacesPanel?.hidden, true);
+
+  const dispatchKey = (target: HTMLElement | null, key: string) => {
+    const event = Object.assign(
+      new dom.window.Event("keydown", { bubbles: true, cancelable: true }),
+      {
+        key,
+      },
+    );
+    target?.dispatchEvent(event);
+  };
+
+  // ArrowRight moves from launcher -> extensions
+  const extensionsTab = dom.document.querySelector<HTMLButtonElement>("#tab-extensions");
+  const extensionsPanel = dom.document.querySelector<HTMLElement>("#extensions");
+  dispatchKey(launcherTab, "ArrowRight");
+  assert.equal(extensionsTab?.getAttribute("aria-selected"), "true");
+  assert.equal(extensionsPanel?.hidden, false);
+  assert.equal(launcherPanel?.hidden, true);
+
+  // Home jumps to first tab (spaces), End jumps to last tab (sleeping-tabs)
+  dispatchKey(extensionsTab, "Home");
+  assert.equal(spacesPanel?.hidden, false);
+  const spacesTab = dom.document.querySelector<HTMLButtonElement>("#tab-spaces");
+  dispatchKey(spacesTab, "End");
+  assert.equal(dom.document.querySelector<HTMLElement>("#sleeping-tabs")?.hidden, false);
+
+  // The explicit "next" action works without a swipe and wraps at the last tab.
+  const nextButton = dom.document.querySelector<HTMLButtonElement>("[data-workbench] .tour-next");
+  assert.ok(nextButton);
+  nextButton.click();
+  assert.equal(spacesTab?.getAttribute("aria-selected"), "true");
+  assert.equal(spacesPanel?.hidden, false);
+
+  // Hash change selects a craft inspector panel
+  fakeLocation.hash = "#stop-loading";
+  for (const listener of hashListeners) listener();
+  assert.equal(dom.document.querySelector<HTMLElement>("#stop-loading")?.hidden, false);
+  assert.equal(dom.document.querySelector<HTMLElement>("#extension-consent")?.hidden, true);
 });
 
-test("tour stays readable without JavaScript and honors reduced motion", () => {
+test("same-hash Features links reselect workbench tab and reveal it inside horizontal rail", () => {
+  const dom = parseHTML(HomePage());
+  const fakeLocation = new URL("https://shaar.test/#spaces");
+  const hashListeners: Array<() => void> = [];
+  const resizeListeners: Array<() => void> = [];
+  let flexDirection = "row";
+  Object.assign(globalThis, {
+    document: dom.document,
+    window: {
+      location: fakeLocation,
+      getComputedStyle: () => ({ flexDirection }),
+      matchMedia: () => ({ matches: true }),
+      addEventListener: (type: string, listener: () => void) => {
+        if (type === "hashchange") hashListeners.push(listener);
+        if (type === "resize") resizeListeners.push(listener);
+      },
+    },
+  });
+
+  const rail = dom.document.querySelector<HTMLElement>(".workbench-tabs");
+  const spacesTab = dom.document.querySelector<HTMLButtonElement>("#tab-spaces");
+  const launcherTab = dom.document.querySelector<HTMLButtonElement>("#tab-launcher");
+  const root = dom.document.querySelector<HTMLElement>("[data-workbench]");
+  let rootScrolls = 0;
+  if (root) root.scrollIntoView = () => (rootScrolls += 1);
+  Object.defineProperties(rail, {
+    clientWidth: { value: 120, configurable: true },
+    scrollLeft: { value: 0, writable: true, configurable: true },
+  });
+  Object.defineProperties(spacesTab, {
+    offsetLeft: { value: 240, configurable: true },
+    offsetWidth: { value: 80, configurable: true },
+  });
+
+  initializeTour();
+  assert.equal(spacesTab?.getAttribute("aria-selected"), "true");
+  assert.equal(rail?.getAttribute("aria-orientation"), "horizontal");
+  assert.equal(rail?.scrollLeft, 200, "startup reveals active tab within rail");
+  assert.equal(rootScrolls, 0, "startup must not scroll page");
+
+  flexDirection = "column";
+  for (const listener of resizeListeners) listener();
+  assert.equal(rail?.getAttribute("aria-orientation"), "vertical");
+
+  launcherTab?.click();
+  assert.equal(launcherTab?.getAttribute("aria-selected"), "true");
+  const link = dom.document.querySelector<HTMLAnchorElement>('a[href="/#spaces"]');
+  assert.ok(link, "expected rendered Features navigation link");
+  link.click();
+  assert.equal(spacesTab?.getAttribute("aria-selected"), "true");
+  assert.equal(dom.document.querySelector<HTMLElement>("#spaces")?.hidden, false);
+  assert.equal(rootScrolls, 0, "same-hash link must not jump page");
+});
+
+test("workbench and craft inspector stay readable without JavaScript and preserve aspect ratios", () => {
   const document = parseHTML(HomePage()).document;
   assert.ok(document.querySelector("#spaces h3"));
   assert.ok(document.querySelector("#hebrew img"));
   assert.ok(document.querySelector("#downloads img"));
   const styles = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8");
   assert.match(styles, /@media \(prefers-reduced-motion: reduce\)/);
-  assert.equal(styles.includes(".tour-preview"), false);
-  assert.match(styles, /\.tour-shot\s*\{[^}]*aspect-ratio:\s*4\s*\/\s*3/);
-  assert.match(styles, /\.tour-card \.tour-shot img\s*\{[^}]*object-fit:\s*contain/);
+  assert.match(styles, /\.workbench-shot img\s*\{[^}]*object-fit:\s*contain/);
+  assert.match(styles, /\.craft-shot img\s*\{[^}]*object-fit:\s*contain/);
 });

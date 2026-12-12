@@ -9,9 +9,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <initializer_list>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -26,6 +28,7 @@
 #include "base/files/file_util.h"
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
+#include "base/no_destructor.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/memory/weak_ptr.h"
@@ -40,9 +43,11 @@
 #include "components/content_settings/core/browser/host_content_settings_map.h"
 #include "components/content_settings/core/common/content_settings.h"
 #include "components/content_settings/core/common/content_settings_types.h"
+#include "content/public/browser/media_player_id.h"
 #include "content/public/browser/media_session.h"
 #include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/render_frame_host.h"
+#include "content/public/browser/weak_document_ptr.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_observer.h"
 #include "services/media_session/public/mojom/media_session.mojom.h"
@@ -53,21 +58,63 @@
 namespace {
 
 constexpr size_t kMaximumArgumentsBytes = 64 * 1024;
-std::unordered_map<content::WebContents*, base::DictValue> element_states;
 
-base::DictValue NoElementState() {
+struct ElementSample {
   base::DictValue state;
-  state.Set("playbackState", "none");
-  state.Set("supportedActions", base::ListValue());
-  state.Set("canSeek", false);
-  state.Set("hasVideo", false);
-  state.Set("pageVolume", base::Value());
-  state.Set("silent", base::Value());
-  state.Set("pipVideoState", "none");
-  state.Set("pipVideoIsLive", false);
-  state.Set("videoWidth", base::Value());
-  state.Set("videoHeight", base::Value());
-  return state;
+  content::WeakDocumentPtr owner;
+  int element_id;
+  bool video_only;
+};
+
+using ElementStateMap = std::unordered_map<content::WebContents*, ElementSample>;
+
+ElementStateMap& ElementStates() {
+  static base::NoDestructor<ElementStateMap> states;
+  return *states;
+}
+
+bool IsCurrentFrame(content::WebContents* contents,
+                    content::RenderFrameHost* frame) {
+  return contents && frame && frame->IsActive() && frame->IsRenderFrameLive() &&
+         !frame->IsNestedWithinFencedFrame() &&
+         frame->GetOutermostMainFrame() == contents->GetPrimaryMainFrame() &&
+         content::WebContents::FromRenderFrameHost(frame) == contents;
+}
+
+content::RenderFrameHost* CurrentFrame(content::WebContents* contents,
+                                       const content::WeakDocumentPtr& document) {
+  auto* frame = document.AsRenderFrameHostIfValid();
+  return IsCurrentFrame(contents, frame) ? frame : nullptr;
+}
+
+const ElementSample* SelectedElement(content::WebContents* contents) {
+  const auto found = ElementStates().find(contents);
+  if (found == ElementStates().end() ||
+      !CurrentFrame(contents, found->second.owner))
+    return nullptr;
+  const ElementSample& sample = found->second;
+  // A detached player can coexist with a muted preview or a
+  // paused preloaded clip. Keep its native controls instead of targeting
+  // the unrelated element. A PiP video always owns its own controls.
+  const auto* playback = sample.state.FindString("playbackState");
+  const auto* pip = sample.state.FindString("pipVideoState");
+  if ((!pip || *pip != "inPictureInPicture") &&
+      sample.state.FindBool("hasVideo") == true &&
+      (sample.video_only || sample.state.FindBool("silent") == true ||
+       (playback && *playback == "paused"))) {
+    auto* session = content::MediaSession::GetIfExists(contents);
+    if (session) {
+      const auto info = session->GetMediaSessionInfoSync();
+      if (info && (info->is_controllable || contents->IsCurrentlyAudible()) &&
+          info->audio_video_states &&
+          std::find(info->audio_video_states->begin(),
+                    info->audio_video_states->end(),
+                    media_session::mojom::MediaAudioVideoState::kAudioOnly) !=
+              info->audio_video_states->end())
+        return nullptr;
+    }
+  }
+  return &sample;
 }
 
 shaar_bytes Bytes(const std::string& value) {
@@ -76,21 +123,14 @@ shaar_bytes Bytes(const std::string& value) {
 
 base::DictValue OverlayElementState(content::WebContents* contents,
                                     base::DictValue state) {
-  const auto found = element_states.find(contents);
-  if (found == element_states.end())
+  const ElementSample* sample = SelectedElement(contents);
+  if (!sample)
     return state;
-  // Preserve active content::MediaSession state when no DOM <audio>/<video>
-  // element was found (e.g. detached Audio(), Shadow DOM, or Web Audio API).
-  if (found->second.FindBool("elementPlayable") == false) {
-    const std::string* session_playback = state.FindString("playbackState");
-    if (session_playback && *session_playback != "none")
-      return state;
-  }
-  for (auto item : found->second)
+  for (auto item : sample->state)
     state.Set(item.first, item.second.Clone());
-  if (const auto playable = found->second.FindBool("elementPlayable")) {
+  if (const auto playable = sample->state.FindBool("elementPlayable")) {
     base::ListValue actions;
-    const bool can_seek = found->second.FindBool("canSeek") == true;
+    const bool can_seek = sample->state.FindBool("canSeek") == true;
     if (const auto* existing = state.FindList("supportedActions")) {
       for (const auto& action : *existing) {
         if (action.is_int() && !can_seek &&
@@ -212,7 +252,7 @@ std::optional<uint32_t> AbiAction(
   }
 }
 
-base::DictValue StateFor(content::WebContents* contents) {
+base::DictValue EmptyStateFor(content::WebContents* contents) {
   base::DictValue state;
   state.Set("schemaVersion", 1);
   state.Set("playbackState", "none");
@@ -230,24 +270,36 @@ base::DictValue StateFor(content::WebContents* contents) {
   state.Set("pipVideoIsLive", base::Value());
   state.Set("videoWidth", base::Value());
   state.Set("videoHeight", base::Value());
+  return state;
+}
 
+base::DictValue StateFor(content::WebContents* contents) {
+  base::DictValue state = EmptyStateFor(contents);
   content::MediaSession* session = content::MediaSession::GetIfExists(contents);
   if (!session)
     return OverlayElementState(contents, std::move(state));
 
   const auto info = session->GetMediaSessionInfoSync();
   if (info) {
+    // A silent canvas stream may never acquire system audio focus. Its
+    // document can still publish metadata and transport handlers.
+    if (info->state ==
+            media_session::mojom::MediaSessionInfo::SessionState::kInactive &&
+        info->playback_state == media_session::mojom::MediaPlaybackState::kPaused &&
+        !contents->HasPictureInPictureVideo() && !SelectedElement(contents)) {
+      return state;
+    }
     state.Set("playbackState", PlaybackStateName(info->playback_state));
     using media_session::mojom::MediaAudioVideoState;
-    const bool has_video =
-        info->deprecated_audio_video_state == MediaAudioVideoState::kAudioVideo ||
-        info->deprecated_audio_video_state == MediaAudioVideoState::kVideoOnly;
+    const bool has_video = info->audio_video_states && std::any_of(
+        info->audio_video_states->begin(), info->audio_video_states->end(),
+        [](MediaAudioVideoState player) {
+          return player == MediaAudioVideoState::kAudioVideo ||
+                 player == MediaAudioVideoState::kVideoOnly;
+        });
     state.Set("hasVideo", has_video);
-    state.Set("pipVideoState",
-              info->picture_in_picture_state ==
-                      media_session::mojom::MediaPictureInPictureState::kInPictureInPicture
-                  ? "inPictureInPicture"
-                  : "none");
+    state.Set("pipVideoState", contents->HasPictureInPictureVideo()
+                                   ? "inPictureInPicture" : "none");
   }
   const auto& metadata = session->GetMediaSessionMetadata();
   state.Set("title", base::UTF16ToUTF8(metadata.title));
@@ -412,93 +464,166 @@ public:
 
 RuntimeServices g_runtime_services;
 
-constexpr char16_t kElementStateScript[] = uR"JS((()=>{
-  let best=null, score=-1;
-  let artwork=null;
-  try {
-    const entry=navigator.mediaSession?.metadata?.artwork?.[0];
-    if(entry?.src) {
-      const url=new URL(entry.src,document.baseURI);
-      if((url.protocol==='http:'||url.protocol==='https:') && url.href.length<4096)
-        artwork=url.href;
+// The observer and commands must agree on the same element. A negative
+// command samples state without granting activation or mutating playback.
+std::u16string ElementActionScript(int command, double value,
+                                   uint64_t ticket = 0,
+                                   bool probe = false,
+                                   bool probe_pip = false,
+                                   int element_id = 0,
+                                   bool video_only = false,
+                                   uint64_t audio_start = 0) {
+  const char* testing = std::getenv("SHAAR_ENGINE_TESTING");
+  const bool debug = testing && std::strcmp(testing, "1") == 0;
+  const std::string prefix =
+      "(()=>{const command=" + std::to_string(command) +
+      ",value=" + std::to_string(value) +
+      ",ticket=" + std::to_string(ticket) +
+      ",ownerID=" + std::to_string(element_id) +
+      ",videoOnly=" + (video_only ? "true" : "false") +
+      ",audioStart=" + std::to_string(audio_start) +
+      ",debug=" + (debug ? "true" : "false") +
+      ",probe=" + (probe ? "true" : "false") +
+      ",probePiP=" + (probe_pip ? "true" : "false") + ";";
+  const std::string body = R"JS(
+    // ExecuteJavaScriptInIsolatedWorld does not await promises. Keep their
+    // outcomes in that isolated world, scoped to a unique request and document.
+    const observe=promise=>{
+      const key='__shaarMedia'+ticket;
+      globalThis[key]=2;
+      setTimeout(()=>{delete globalThis[key];},3000);
+      const settle=result=>{if(globalThis[key]===2) globalThis[key]=result;};
+      promise.then(()=>settle(1),error=>{
+        settle(0);
+        if(debug && (command===12 || probePiP))
+          document.documentElement.setAttribute('data-shaar-pip-error',error.name+':'+error.message);
+      });
+      return 2;
+    };
+    if(probe) {
+      const media=document.getElementById(probePiP?'clip':'video');
+      if(!media) return 0;
+      if(probePiP) media.currentTime=5;
+      return observe(probePiP ? media.play().then(()=>media.requestPictureInPicture())
+                              : media.play());
     }
-  } catch (_) {}
-  for(const element of document.querySelectorAll('audio,video')) {
-    if(element.ended || (!element.currentSrc && !element.srcObject)) continue;
-    const playing=!element.paused;
-    const video=element instanceof HTMLVideoElement;
-    const decoded=video && element.readyState>=HTMLMediaElement.HAVE_CURRENT_DATA &&
+    const pip=document.pictureInPictureElement;
+    if(command===13) return pip ? observe(document.exitPictureInPicture()) : 0;
+    if(command===12 && (pip || !document.pictureInPictureEnabled)) return 0;
+    if((command===9 || command===10 || command===11) && !pip) return 0;
+    // IDs belong to this isolated document. A command for an older sample
+    // must never fall through to a different player in the same frame.
+    const previous=globalThis.__shaarMediaOwner;
+    // Track the native start seen during playback. A paused DOM element
+    // cannot own a newer, detached Audio() start. Its own stop notification
+    // can lag behind pause(), so the same start must not retire it.
+    const starts=globalThis.__shaarAudioStarts ??= new WeakMap();
+    const owns=element=>previous && previous.id===ownerID &&
+        previous.element===element;
+    let best=null, score=-1;
+    const decoded=element=>element instanceof HTMLVideoElement &&
+        element.readyState>=HTMLMediaElement.HAVE_CURRENT_DATA &&
         element.videoWidth>0 && element.videoHeight>0;
-    const area=decoded ? element.videoWidth*element.videoHeight : 0;
-    const candidate=(document.pictureInPictureElement===element?2e12:0)+
-        (playing?1e12:0)+area;
-    if(candidate<=score) continue;
-    score=candidate;
-    const duration=element.duration;
-    const seekable=Number.isFinite(duration) && duration>0 && element.seekable.length>0;
-    best={elementPlayable:true,playbackState:playing?'playing':'paused',
-      pageVolume:element.volume,silent:element.muted || element.volume===0,
-      hasVideo:decoded,canSeek:seekable,
-      pipVideoState:document.pictureInPictureElement===element?'inPictureInPicture':'none',
-      pipVideoIsLive:document.pictureInPictureElement===element && !seekable,
-      videoWidth:decoded?element.videoWidth:null,
-      videoHeight:decoded?element.videoHeight:null,artwork,score};
-  }
-  return best;
-})())JS";
-
-struct VolumeRequest {
-  explicit VolumeRequest(ReplyContext reply_context)
-      : reply_context(reply_context) {}
-
-  void Finish() {
-    if (finished)
-      return;
-    finished = true;
-    timer.Stop();
-    if (changed_elements > 0) {
-      Reply(reply_context, base::DictValue().Set("schemaVersion", 1));
-    } else {
-      base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
-          FROM_HERE,
-          base::BindOnce(
-              &DeliverReply, reply_context, SHAAR_UNSUPPORTED_CAPABILITY,
-              std::string(),
-              std::string("no playing media element accepted volume")));
+    const silent=element=>element.muted || element.volume===0;
+    const seekable=element=>Number.isFinite(element.duration) &&
+        element.duration>0 && element.seekable.length>0;
+    for(const element of pip ? [pip] : document.querySelectorAll('audio,video')) {
+      if(!(element instanceof HTMLMediaElement)) continue;
+      if(!pip && (element.ended || (!element.currentSrc && !element.srcObject))) continue;
+      const playing=!element.paused && !element.ended;
+      if(!pip && element instanceof HTMLAudioElement) {
+        if(command<0) {
+          if(playing) starts.set(element,audioStart);
+          else if(audioStart && starts.get(element)!==audioStart) starts.set(element,null);
+        }
+        if(starts.get(element)===null) continue;
+      }
+      // A preloaded player in a fresh document is not a paused session.
+      if(!playing && !pip && !owns(element) && !element.played.length) continue;
+      if(command>=0 && !owns(element)) continue;
+      const area=decoded(element) ? element.videoWidth*element.videoHeight : 0;
+      // Keep a paused or zero-volume track ahead of autoplay previews,
+      // including previews in other frames, until real playback takes over.
+      // A video with no audio track can have muted=false and volume=1.
+      // Keep its own controls and PiP, but don't let size outrank music.
+      const priority=videoOnly && area && playing && !silent(element) ? 1.025e12 :
+          playing && !silent(element) ? 1.1e12 :
+          owns(element) && previous.active ? 1.05e12 : playing ? 1e12 : 0;
+      const candidate=(pip?2e12:0)+priority+area;
+      if(candidate>score){score=candidate;best=element;}
     }
-  }
+    if(!best) {
+      if(command>=0) return 0;
+      delete globalThis.__shaarMediaOwner;
+      return null;
+    }
+    const playing=!best.paused && !best.ended;
+    if(command<0) {
+      const elementID=previous?.element===best ? previous.id :
+          (globalThis.__shaarMediaNextID=(globalThis.__shaarMediaNextID||0)+1);
+      globalThis.__shaarMediaOwner={id:elementID,element:best,
+        active:(playing && !silent(best)) || !!(owns(best) && previous.active)};
+      let artwork=null;
+      try {
+        const entry=navigator.mediaSession?.metadata?.artwork?.[0];
+        if(entry?.src) {
+          const url=new URL(entry.src,document.baseURI);
+          if((url.protocol==='http:'||url.protocol==='https:') && url.href.length<4096)
+            artwork=url.href;
+        }
+      } catch (_) {}
+      const video=decoded(best), canSeek=seekable(best);
+      return {elementPlayable:true,playbackState:playing?'playing':'paused',
+        pageVolume:best.volume,silent:silent(best),hasVideo:video,canSeek,
+        videoOnlyClip:videoOnly && video && !best.srcObject && Number.isFinite(best.duration),
+        pipVideoState:pip?'inPictureInPicture':'none',
+        pipVideoIsLive:!!pip && !canSeek,
+        videoWidth:video?best.videoWidth:null,videoHeight:video?best.videoHeight:null,
+        artwork,score,elementID};
+    }
+    if(command===0 || command===9) return observe(best.play());
+    if(command===1 || command===10){best.pause();return 1;}
+    if(command===4 || command===5 || command===6 || command===11){
+      if(!seekable(best)) return 0;
+      const destination=command===6?value:best.currentTime+(command===4?-value:value);
+      best.currentTime=Math.max(0,Math.min(best.duration,destination));
+      return 1;
+    }
+    if(command===8){
+      if(!playing && !previous.active) return 0;
+      best.volume=value;
+      if(value>0) best.muted=false;
+      return 1;
+    }
+    if(command===12) {
+      if(!playing || !decoded(best) || best.disablePictureInPicture ||
+          (silent(best) && !best.srcObject)) return 0;
+      return observe(best.requestPictureInPicture());
+    }
+    return 0;
+  })())JS";
+  return base::UTF8ToUTF16(prefix + body);
+}
 
-  void OnFrameResult(base::Value value) {
-    if (finished)
-      return;
-    if (value.is_int() && value.GetInt() > 0)
-      changed_elements += value.GetInt();
-    else if (value.is_double() && value.GetDouble() > 0)
-      ++changed_elements;
-    else if (value.is_bool() && value.GetBool())
-      ++changed_elements;
-    if (--pending_frames == 0)
-      Finish();
-  }
+struct ElementActionRequest : std::enable_shared_from_this<ElementActionRequest> {
+  ElementActionRequest(ReplyContext reply_context,
+                       content::WebContents* contents,
+                       content::RenderFrameHost* frame,
+                       bool probe,
+                       bool probe_pip,
+                       bool unmute)
+      : reply_context(reply_context), contents(contents->GetWeakPtr()),
+        document(frame->GetWeakDocumentPtr()), probe(probe),
+        probe_pip(probe_pip), unmute(unmute) {}
 
-  ReplyContext reply_context;
-  int pending_frames = 0;
-  int changed_elements = 0;
-  bool finished = false;
-  base::OneShotTimer timer;
-};
-
-struct ElementActionRequest {
-  explicit ElementActionRequest(ReplyContext reply_context, bool probe,
-                                bool probe_pip)
-      : reply_context(reply_context), probe(probe), probe_pip(probe_pip) {}
-
-  void Finish() {
+  void Finish(bool success) {
     if (finished)
       return;
     finished = true;
     timer.Stop();
-    if (changed_elements > 0) {
+    if (success && CurrentFrame(contents.get(), document)) {
+      if (unmute)
+        contents->SetAudioMuted(false);
       base::DictValue result;
       result.Set("schemaVersion", 1);
       if (probe)
@@ -509,93 +634,50 @@ struct ElementActionRequest {
           FROM_HERE, base::BindOnce(&DeliverReply, reply_context,
                                     SHAAR_UNSUPPORTED_CAPABILITY,
                                     std::string(),
-                                    std::string("no eligible media element")));
+                                    std::string("media command did not complete")));
     }
   }
 
-  void OnFrameResult(base::Value value) {
+  void OnResult(base::Value value) {
     if (finished)
       return;
-    if (value.is_int() && value.GetInt() > 0)
-      changed_elements += value.GetInt();
-    else if (value.is_double() && value.GetDouble() > 0)
-      ++changed_elements;
-    else if (value.is_bool() && value.GetBool())
-      ++changed_elements;
-    if (--pending_frames == 0)
-      Finish();
+    if (value.is_int() && value.GetInt() == 2) {
+      base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
+          FROM_HERE, base::BindOnce(&ElementActionRequest::CheckOutcome,
+                                    shared_from_this()),
+          base::Milliseconds(25));
+      return;
+    }
+    Finish(value.is_int() && value.GetInt() == 1);
+  }
+
+  void CheckOutcome() {
+    if (finished)
+      return;
+    auto* frame = CurrentFrame(contents.get(), document);
+    if (!frame) {
+      Finish(false);
+      return;
+    }
+    const std::string script =
+        "(()=>{const key='__shaarMedia" + std::to_string(ticket) +
+        "',v=globalThis[key];if(v!==2)delete globalThis[key];return v;})()";
+    frame->ExecuteJavaScriptInIsolatedWorld(
+        base::UTF8ToUTF16(script),
+        base::BindOnce(&ElementActionRequest::OnResult, shared_from_this()),
+        ISOLATED_WORLD_ID_CHROME_INTERNAL);
   }
 
   ReplyContext reply_context;
-  int pending_frames = 0;
-  int changed_elements = 0;
+  base::WeakPtr<content::WebContents> contents;
+  content::WeakDocumentPtr document;
+  const bool probe;
+  const bool probe_pip;
+  const bool unmute;
   bool finished = false;
-  bool probe = false;
-  bool probe_pip = false;
+  uint64_t ticket = 0;
   base::OneShotTimer timer;
 };
-
-std::u16string ElementActionScript(uint32_t command, double value) {
-  const char* testing = std::getenv("SHAAR_ENGINE_TESTING");
-  const bool debug = testing && std::strcmp(testing, "1") == 0;
-  const std::string prefix =
-      "(()=>{const command=" + std::to_string(command) +
-      ",value=" + std::to_string(value) +
-      ",debug=" + (debug ? "true" : "false") + ";";
-  const std::string body = R"JS(
-    let best=null, score=-1;
-    const pip=document.pictureInPictureElement;
-    for(const element of document.querySelectorAll('audio,video')) {
-      if(element.ended || (!element.currentSrc && !element.srcObject)) continue;
-      if((command===9 || command===10 || command===11) && element!==pip) continue;
-      if(command===12 && (!(element instanceof HTMLVideoElement) ||
-          element.paused || element.disablePictureInPicture)) continue;
-      if(command===13 && element!==pip) continue;
-      const playing=!element.paused;
-      const area=element instanceof HTMLVideoElement ?
-          element.videoWidth*element.videoHeight : 0;
-      const candidate=(playing?1e12:0)+area;
-      if(candidate>score){score=candidate;best=element;}
-    }
-    if(!best) return 0;
-    if(command===0 || command===9){best.play().catch(()=>{});return 1;}
-    if(command===1 || command===10){best.pause();return 1;}
-    if(command===4 || command===5 || command===6 || command===11){
-      if(!Number.isFinite(best.duration) || best.duration<=0 ||
-          best.seekable.length===0) return 0;
-      const destination=command===6?value:
-          best.currentTime+(command===4?-value:
-          command===5?value:value);
-      best.currentTime=Math.max(0,Math.min(best.duration,destination));
-      return 1;
-    }
-    if(command===8){best.volume=value;if(value>0)best.muted=false;return 1;}
-    if(command===12){
-      try {
-        best.requestPictureInPicture().catch(e=>{
-          if(debug)document.documentElement.setAttribute('data-shaar-pip-error',e.name+':'+e.message);
-        });
-        return 1;
-      } catch(e) {
-        if(debug)document.documentElement.setAttribute('data-shaar-pip-error',e.name+':'+e.message);
-        return 0;
-      }
-    }
-    if(command===13){document.exitPictureInPicture().catch(()=>{});return 1;}
-    return 0;
-  })())JS";
-  return base::UTF8ToUTF16(prefix + body);
-}
-
-std::u16string VolumeScript(double value) {
-  std::u16string script =
-      u"(()=>{let changed=0;for(const element of "
-      u"document.querySelectorAll('audio,video')){"
-      u"if(!element.paused&&!element.ended){element.volume=";
-  script += base::UTF8ToUTF16(std::to_string(value));
-  script += u";if(element.volume>0)element.muted=false;changed++;}}return changed;})()";
-  return script;
-}
 
 }  // namespace
 
@@ -613,60 +695,106 @@ class MediaTracker final : public content::WebContentsObserver {
 
   ~MediaTracker() override {
     timer_.Stop();
-    element_states.erase(contents_);
+    ElementStates().erase(contents_);
   }
 
-  void MediaStartedPlaying(const MediaPlayerInfo&,
-                           const content::MediaPlayerId&) override {
+  void MediaStartedPlaying(const MediaPlayerInfo& info,
+                           const content::MediaPlayerId& id) override {
+    players_[id] = {info.has_video, info.has_audio};
+    if (info.has_audio && !info.has_video)
+      ++audio_start_;
     timer_.Stop();
     Refresh();
   }
 
-  void MediaStoppedPlaying(const MediaPlayerInfo&, const content::MediaPlayerId&,
+  void MediaStoppedPlaying(const MediaPlayerInfo&, const content::MediaPlayerId& id,
                            MediaStoppedReason) override {
+    players_.erase(id);
     timer_.Stop();
     Refresh();
   }
 
-  void MediaMetadataChanged(const MediaPlayerInfo&,
-                            const content::MediaPlayerId&) override {
+  void MediaMetadataChanged(const MediaPlayerInfo& info,
+                            const content::MediaPlayerId& id) override {
+    if (auto found = players_.find(id); found != players_.end())
+      found->second = {info.has_video, info.has_audio};
     Refresh();
+  }
+
+  void MediaDestroyed(const content::MediaPlayerId& id) override {
+    players_.erase(id);
   }
 
   void MediaPictureInPictureChanged(bool) override { Refresh(); }
   void OnAudioStateChanged(bool) override { Refresh(); }
+  void DidUpdateAudioMutingState(bool) override { Refresh(); }
+  void MediaMutedStatusChanged(const content::MediaPlayerId&, bool) override {
+    Refresh();
+  }
 
   void DidFinishNavigation(content::NavigationHandle* navigation) override {
     if (!navigation->HasCommitted() || !navigation->IsInPrimaryMainFrame() ||
         navigation->IsSameDocument())
       return;
-    element_states[contents_] = NoElementState();
-    EmitChangedState();
+    const bool was_sampling = pending_ || refresh_queued_ || timer_.IsRunning();
+    ResetSample();
+    // At commit Chromium can still expose the previous document's session.
+    // Clear it before querying any players in the new document.
+    EmitState(EmptyStateFor(contents_));
+    if (was_sampling)
+      Refresh();
   }
 
   void AboutToBeDiscarded(content::WebContents* new_contents) override {
     if (!new_contents || new_contents == contents_)
       return;
-    const auto state = element_states.find(contents_);
-    if (state != element_states.end()) {
-      element_states.emplace(new_contents, std::move(state->second));
-      element_states.erase(state);
-    }
+    ResetSample();
     contents_ = new_contents;
     Observe(new_contents);
   }
 
   void WebContentsDestroyed() override {
-    timer_.Stop();
-    element_states.erase(contents_);
+    ResetSample();
     contents_ = nullptr;
-    weak_factory_.InvalidateWeakPtrs();
   }
 
  private:
+  // Player IDs aren't DOM element IDs. Infer a missing soundtrack only if
+  // every playing video in this frame has no audio track.
+  bool VideosHaveNoAudio(content::RenderFrameHost* frame) const {
+    bool has_video = false;
+    for (const auto& [id, tracks] : players_) {
+      if (id.frame_routing_id != frame->GetGlobalId() || !tracks.video)
+        continue;
+      if (tracks.audio)
+        return false;
+      has_video = true;
+    }
+    return has_video;
+  }
+
+  void ResetSample() {
+    // A callback for the previous document must never replace a new sample.
+    weak_factory_.InvalidateWeakPtrs();
+    sample_deadline_.Stop();
+    timer_.Stop();
+    pending_ = 0;
+    owner_pending_ = false;
+    refresh_queued_ = false;
+    best_owner_ = {};
+    players_.clear();
+    ElementStates().erase(contents_);
+  }
+
   void Refresh() {
-    if (!contents_ || pending_)
+    if (!contents_)
       return;
+    if (pending_) {
+      refresh_queued_ = true;
+      return;
+    }
+    refresh_queued_ = false;
+    timer_.Stop();
     content::RenderFrameHost* primary = contents_->GetPrimaryMainFrame();
     if (!primary || !primary->IsRenderFrameLive()) {
       EmitChangedState();
@@ -674,7 +802,7 @@ class MediaTracker final : public content::WebContentsObserver {
     }
     std::vector<content::RenderFrameHost*> frames;
     primary->ForEachRenderFrameHost([&](content::RenderFrameHost* frame) {
-      if (frame->IsRenderFrameLive())
+      if (IsCurrentFrame(contents_, frame))
         frames.push_back(frame);
     });
     if (frames.empty()) {
@@ -684,19 +812,43 @@ class MediaTracker final : public content::WebContentsObserver {
     pending_ = static_cast<int>(frames.size());
     best_score_ = -1;
     best_state_.clear();
+    best_owner_ = {};
+    // Publish available samples before the host's 400 ms activation fallback
+    // even if a slow or destroyed subframe never replies.
+    sample_deadline_.Start(FROM_HERE, base::Milliseconds(250), this,
+                           &MediaTracker::OnSampleTimeout);
+    const auto* previous = SelectedElement(contents_);
+    auto* owner = previous ? CurrentFrame(contents_, previous->owner) : nullptr;
+    owner_pending_ = owner != nullptr;
+    const bool audio_playing = std::any_of(
+        players_.begin(), players_.end(), [](const auto& player) {
+          return player.second.audio && !player.second.video;
+        });
+    const uint64_t audio_start = audio_playing ? audio_start_ : 0;
+    const auto script = ElementActionScript(-1, 0, 0, false, false, 0, false,
+                                            audio_start);
     for (content::RenderFrameHost* frame : frames) {
+      const bool video_only = VideosHaveNoAudio(frame);
       frame->ExecuteJavaScriptInIsolatedWorld(
-          kElementStateScript,
+          frame == owner || video_only
+              ? ElementActionScript(-1, 0, 0, false, false,
+                                    frame == owner ? previous->element_id : 0,
+                                    video_only, audio_start)
+              : script,
           base::BindOnce(&MediaTracker::OnFrameState,
-                         weak_factory_.GetWeakPtr()),
+                         weak_factory_.GetWeakPtr(), frame->GetWeakDocumentPtr(),
+                         frame == owner),
           ISOLATED_WORLD_ID_CHROME_INTERNAL);
     }
   }
 
-  void OnFrameState(base::Value value) {
+  void OnFrameState(content::WeakDocumentPtr document, bool owner_frame,
+                    base::Value value) {
     if (!contents_ || pending_ <= 0)
       return;
-    if (value.is_dict()) {
+    if (owner_frame)
+      owner_pending_ = false;
+    if (value.is_dict() && CurrentFrame(contents_, document)) {
       base::DictValue candidate = std::move(value.GetDict());
       double score = -1;
       if (const base::Value* score_item = candidate.Find("score")) {
@@ -705,36 +857,77 @@ class MediaTracker final : public content::WebContentsObserver {
         else if (score_item->is_int())
           score = score_item->GetInt();
       }
-      if (score > best_score_) {
+      const int element_id = candidate.FindInt("elementID").value_or(0);
+      const bool prefer_main_frame =
+          score == best_score_ && document.AsRenderFrameHostIfValid() ==
+                                      contents_->GetPrimaryMainFrame();
+      if (element_id > 0 && (score > best_score_ || prefer_main_frame)) {
+        best_owner_ = document;
+        best_element_id_ = element_id;
         best_score_ = score;
         candidate.Remove("score");
+        candidate.Remove("elementID");
         best_state_ = std::move(candidate);
       }
     }
     if (--pending_ != 0)
       return;
-    if (best_score_ < 0) {
-      element_states[contents_] = NoElementState();
+    sample_deadline_.Stop();
+    CompleteSample(false);
+  }
+
+  void OnSampleTimeout() {
+    weak_factory_.InvalidateWeakPtrs();
+    pending_ = 0;
+    CompleteSample(true);
+  }
+
+  void CompleteSample(bool timed_out) {
+    auto* frame = CurrentFrame(contents_, best_owner_);
+    const bool valid = best_score_ >= 0 && frame;
+    const bool video_only = valid && best_state_.FindBool("hasVideo") == true &&
+                            VideosHaveNoAudio(frame);
+    const auto* pip = best_state_.FindString("pipVideoState");
+    const auto* playback = best_state_.FindString("playbackState");
+    const bool playing = playback && *playback == "playing";
+    const bool takes_over =
+        valid && ((pip && *pip == "inPictureInPicture") ||
+                  (playing && !video_only && best_state_.FindBool("silent") == false));
+    // Missing the owner's reply is different from observing it stop. Keep
+    // its element ID for the retry unless real playback or PiP took over.
+    if (timed_out && owner_pending_ && SelectedElement(contents_) && !takes_over) {
+      timer_.Start(FROM_HERE, base::Seconds(2), this, &MediaTracker::Refresh);
+    } else if (!valid) {
+      ElementStates().erase(contents_);
       timer_.Stop();
+      // Detached music players can change tracks without an element event.
+      const auto state = StateFor(contents_);
+      const auto* native_playback = state.FindString("playbackState");
+      if (timed_out || (native_playback && *native_playback == "playing"))
+        timer_.Start(FROM_HERE, base::Seconds(2), this, &MediaTracker::Refresh);
     } else {
-      element_states[contents_] = std::move(best_state_);
+      ElementStates()[contents_] = {std::move(best_state_), best_owner_,
+                                    best_element_id_, video_only};
       // Observer callbacks handle play/pause promptly. Back off while paused,
       // and schedule the next sample after this one has completed so slow
       // renderers cannot accumulate UI-thread work.
-      const std::string* playback =
-          element_states[contents_].FindString("playbackState");
-      timer_.Start(FROM_HERE,
-                   playback && *playback == "playing" ? base::Seconds(2)
-                                                       : base::Seconds(10),
+      timer_.Start(FROM_HERE, playing ? base::Seconds(2) : base::Seconds(10),
                    this, &MediaTracker::Refresh);
     }
     EmitChangedState();
+    if (refresh_queued_) {
+      refresh_queued_ = false;
+      Refresh();
+    }
   }
 
   void EmitChangedState() {
     if (!contents_)
       return;
-    base::DictValue state = StateFor(contents_);
+    EmitState(StateFor(contents_));
+  }
+
+  void EmitState(base::DictValue state) {
     std::string state_json;
     base::JSONWriter::Write(base::Value(state.Clone()), &state_json);
     if (state_json == previous_state_)
@@ -768,9 +961,20 @@ class MediaTracker final : public content::WebContentsObserver {
   content::WebContents* contents_;
   std::string profile_id_, session_id_, window_id_, tab_id_;
   base::OneShotTimer timer_;
+  base::OneShotTimer sample_deadline_;
+  struct Tracks {
+    bool video;
+    bool audio;
+  };
+  std::map<content::MediaPlayerId, Tracks> players_;
+  uint64_t audio_start_ = 0;
   int pending_ = 0;
+  bool owner_pending_ = false;
+  bool refresh_queued_ = false;
   double best_score_ = -1;
+  int best_element_id_ = 0;
   base::DictValue best_state_;
+  content::WeakDocumentPtr best_owner_;
   std::string previous_state_, previous_pip_ = "none";
   base::WeakPtrFactory<MediaTracker> weak_factory_{this};
 };
@@ -799,45 +1003,11 @@ void BindRuntimeServices() {
 }
 
 std::u16string VolumeScriptForTesting(double value) {
-  return VolumeScript(value);
+  return ElementActionScript(SHAAR_MEDIA_SET_ELEMENT_VOLUME, value);
 }
 
 std::u16string ElementActionScriptForTesting(uint32_t command, double value) {
   return ElementActionScript(command, value);
-}
-
-shaar_error_code ApplyElementVolume(content::WebContents *contents,
-                                    double value, ReplyContext reply_context,
-                                    shaar_error *error) {
-  content::RenderFrameHost *primary = contents->GetPrimaryMainFrame();
-  if (!primary)
-    return Fail(error, SHAAR_NOT_READY, "media page has no primary frame");
-  std::vector<content::RenderFrameHost *> frames;
-  primary->ForEachRenderFrameHost([&frames](content::RenderFrameHost *frame) {
-    if (frame->IsRenderFrameLive())
-      frames.push_back(frame);
-  });
-  if (frames.empty())
-    return Fail(error, SHAAR_NOT_READY, "media page has no live frame");
-  auto request = std::make_shared<VolumeRequest>(reply_context);
-  request->pending_frames = static_cast<int>(frames.size());
-  request->timer.Start(
-      FROM_HERE, base::Seconds(2),
-      base::BindOnce(
-          [](std::shared_ptr<VolumeRequest> pending) { pending->Finish(); },
-          request));
-  const std::u16string script = VolumeScript(value);
-  for (content::RenderFrameHost *frame : frames) {
-    frame->ExecuteJavaScriptInIsolatedWorld(
-        script,
-        base::BindOnce(
-            [](std::shared_ptr<VolumeRequest> pending, base::Value result) {
-              pending->OnFrameResult(std::move(result));
-            },
-            request),
-        ISOLATED_WORLD_ID_CHROME_INTERNAL);
-  }
-  return SHAAR_OK;
 }
 
 shaar_error_code ApplyElementAction(content::WebContents* contents,
@@ -846,47 +1016,33 @@ shaar_error_code ApplyElementAction(content::WebContents* contents,
                                     shaar_error* error,
                                     bool probe = false,
                                     bool probe_pip = false) {
-  content::RenderFrameHost* primary = contents->GetPrimaryMainFrame();
-  if (!primary)
-    return Fail(error, SHAAR_NOT_READY, "media page has no primary frame");
-  std::vector<content::RenderFrameHost*> frames;
-  primary->ForEachRenderFrameHost([&](content::RenderFrameHost* frame) {
-    if (frame->IsRenderFrameLive())
-      frames.push_back(frame);
-  });
-  if (frames.empty())
-    return Fail(error, SHAAR_NOT_READY, "media page has no live frame");
-  auto request =
-      std::make_shared<ElementActionRequest>(reply_context, probe, probe_pip);
-  request->pending_frames = static_cast<int>(frames.size());
-  request->timer.Start(FROM_HERE, base::Seconds(2),
-                       base::BindOnce(
-                           [](std::shared_ptr<ElementActionRequest> pending) {
-                             pending->Finish();
-                           }, request));
-  const std::u16string script = probe_pip
-      ? u"(()=>{const clip=document.getElementById('clip');"
-        u"if(!clip)return 0;clip.currentTime=5;"
-        u"clip.play().then(()=>clip.requestPictureInPicture()).catch(()=>{});"
-        u"return 1;})()"
-      : probe
-          ? u"(()=>{const video=document.getElementById('video');"
-            u"if(!video)return 0;video.play().catch(()=>{});return 1;})()"
-          : ElementActionScript(command, value);
-  for (content::RenderFrameHost* frame : frames) {
-    if (command == SHAAR_MEDIA_PIP_ENTER || probe) {
-      frame->NotifyUserActivation(
-          blink::mojom::UserActivationNotificationType::kInteraction);
-    }
-    frame->ExecuteJavaScriptInIsolatedWorld(
-        script,
-        base::BindOnce(
-            [](std::shared_ptr<ElementActionRequest> pending,
-               base::Value result) {
-              pending->OnFrameResult(std::move(result));
-            }, request),
-        ISOLATED_WORLD_ID_CHROME_INTERNAL);
+  // Read-only sampling visits every eligible document. Only the winning
+  // document receives a command or transient activation. Authored loopback
+  // gestures are bound to the main document, including before playback.
+  const auto* sample = SelectedElement(contents);
+  auto* frame = probe ? contents->GetPrimaryMainFrame() : nullptr;
+  if (!probe && sample)
+    frame = CurrentFrame(contents, sample->owner);
+  if (!IsCurrentFrame(contents, frame))
+    return Fail(error, SHAAR_NOT_READY, "media document is no longer available");
+
+  auto request = std::make_shared<ElementActionRequest>(
+      reply_context, contents, frame, probe, probe_pip,
+      command == SHAAR_MEDIA_SET_ELEMENT_VOLUME && value > 0);
+  static uint64_t next_ticket = 0;
+  request->ticket = ++next_ticket;
+  request->timer.Start(
+      FROM_HERE, base::Seconds(2),
+      base::BindOnce(&ElementActionRequest::Finish, request, false));
+  if (command == SHAAR_MEDIA_PIP_ENTER || probe) {
+    frame->NotifyUserActivation(
+        blink::mojom::UserActivationNotificationType::kInteraction);
   }
+  frame->ExecuteJavaScriptInIsolatedWorld(
+      ElementActionScript(command, value, request->ticket, probe, probe_pip,
+                          sample ? sample->element_id : 0),
+      base::BindOnce(&ElementActionRequest::OnResult, request),
+      ISOLATED_WORLD_ID_CHROME_INTERNAL);
   return SHAAR_OK;
 }
 
@@ -1021,8 +1177,12 @@ shaar_error_code HandleMediaOperation(
       value = value_item->GetDouble();
     else if (value_item && value_item->is_int())
       value = value_item->GetInt();
-    else if (value_item && value_item->is_bool())
+    else if (value_item && value_item->is_bool() &&
+             command == SHAAR_MEDIA_SET_TAB_MUTED)
       value = value_item->GetBool() ? 1 : 0;
+    else if (value_item)
+      return Fail(immediate_error, SHAAR_INVALID_ARGUMENT,
+                  "invalid media control value type");
     if (!command || !shaar::media::IsValidControl(*command, value, has_value))
       return Fail(immediate_error, SHAAR_INVALID_ARGUMENT,
                   "media control value is invalid");
@@ -1035,23 +1195,48 @@ shaar_error_code HandleMediaOperation(
       return SHAAR_OK;
     }
     if (*command == SHAAR_MEDIA_SET_ELEMENT_VOLUME)
-    {
-      if (value > 0)
-        contents->SetAudioMuted(false);
-      return shaar::media::ApplyElementVolume(contents, value, request,
-                                              immediate_error);
-    }
+      return shaar::media::ApplyElementAction(contents, *command, value,
+                                              request, immediate_error);
     content::MediaSession* session = content::MediaSession::GetIfExists(contents);
     media_session::mojom::MediaSessionAction action;
     const bool action_mapped =
         shaar::media::MapSessionAction(*command, &action);
+    const bool relative_seek = *command == SHAAR_MEDIA_SEEK_BACKWARD ||
+                               *command == SHAAR_MEDIA_SEEK_FORWARD;
+    if (relative_seek && !has_value)
+      value = 10;
+    if ((relative_seek || *command == SHAAR_MEDIA_SEEK_TO) &&
+        !SelectedElement(contents) && session && action_mapped &&
+        HasAction(session, action)) {
+      if (relative_seek) {
+        const auto offset = base::Seconds(
+            *command == SHAAR_MEDIA_SEEK_BACKWARD ? -value : value);
+        if (offset.is_zero())
+          return Fail(immediate_error, SHAAR_INVALID_ARGUMENT,
+                      "media seek offset is too small");
+        session->Seek(offset);
+      } else {
+        session->SeekTo(base::Seconds(value));
+      }
+      Reply(request, base::DictValue().Set("schemaVersion", 1));
+      return SHAAR_OK;
+    }
     if (action_mapped && session && HasAction(session, action) &&
         *command != SHAAR_MEDIA_SEEK_BACKWARD &&
         *command != SHAAR_MEDIA_SEEK_FORWARD &&
         *command != SHAAR_MEDIA_SEEK_TO &&
         *command != SHAAR_MEDIA_PIP_PLAY &&
         *command != SHAAR_MEDIA_PIP_PAUSE) {
-      session->DidReceiveAction(action);
+      // Chromium advertises play/pause for controllable players even when
+      // the site has no Media Session handler. UI commands support both.
+      const auto info = session->GetMediaSessionInfoSync();
+      using SuspendType = content::MediaSession::SuspendType;
+      if (info && info->is_controllable && *command == SHAAR_MEDIA_PLAY)
+        session->Resume(SuspendType::kUI);
+      else if (info && info->is_controllable && *command == SHAAR_MEDIA_PAUSE)
+        session->Suspend(SuspendType::kUI);
+      else
+        session->DidReceiveAction(action);
       Reply(request, base::DictValue().Set("schemaVersion", 1));
       return SHAAR_OK;
     }
@@ -1062,9 +1247,6 @@ shaar_error_code HandleMediaOperation(
         *command == SHAAR_MEDIA_PIP_PLAY ||
         *command == SHAAR_MEDIA_PIP_PAUSE ||
         *command == SHAAR_MEDIA_PLAY || *command == SHAAR_MEDIA_PAUSE) {
-      if ((*command == SHAAR_MEDIA_SEEK_BACKWARD ||
-           *command == SHAAR_MEDIA_SEEK_FORWARD) && !has_value)
-        value = 10;
       return shaar::media::ApplyElementAction(contents, *command, value,
                                              request, immediate_error);
     }

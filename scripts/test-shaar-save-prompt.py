@@ -15,14 +15,18 @@ import re
 import shutil
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import threading
 import time
 from urllib.parse import urlsplit
 
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+from probe_runner import crash_names
+
 
 ROOT = Path(__file__).resolve().parents[1]
-CRASHES = Path.home() / "Library/Logs/DiagnosticReports"
 BUTTON = (
     '<button id="plain" type="submit">'
 )
@@ -148,18 +152,6 @@ class Fixture(BaseHTTPRequestHandler):
 
     def log_message(self, format, *args):
         return
-
-
-def crash_names():
-    names = set()
-    for directory in (CRASHES, CRASHES / "Retired"):
-        if directory.is_dir():
-            names.update(
-                path.name for path in directory.iterdir()
-                if path.suffix in {".ips", ".crash"}
-                and path.name.startswith(("Shaar", "ArcusisBrowser", "Chromium"))
-            )
-    return names
 
 
 def copy_prompt_screenshots(source_dir, destination_dir):

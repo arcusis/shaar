@@ -12,5 +12,10 @@ test("demo dialog triggers expose their popup type", () => {
   const triggers = document.querySelectorAll("[data-launcher], [data-controls]");
 
   assert.equal(triggers.length, 5);
-  for (const trigger of triggers) assert.equal(trigger.getAttribute("aria-haspopup"), "dialog");
+  for (const trigger of triggers) {
+    assert.equal(trigger.getAttribute("aria-haspopup"), "dialog");
+    const id = trigger.getAttribute("aria-controls");
+    assert.ok(id);
+    assert.equal(document.getElementById(id)?.getAttribute("role"), "dialog");
+  }
 });

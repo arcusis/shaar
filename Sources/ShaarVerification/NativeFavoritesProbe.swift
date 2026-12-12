@@ -76,8 +76,8 @@ final class NativeFavoritesProbe {
       self.callbackURLs[id] = url
       self.callbackLoading[id] = loading
     }
-    primary.runtime.onDocumentCommitted = { [weak self] id, profile in
-      previousCommitted?(id, profile)
+    primary.runtime.onDocumentCommitted = { [weak self] id, profile, sameDocument in
+      previousCommitted?(id, profile, sameDocument)
       guard let self else { return }
       self.documentCommits[id, default: 0] += 1
     }

@@ -13,12 +13,16 @@ from pathlib import Path
 import signal
 import stat
 import subprocess
+import sys
 import tempfile
 import threading
 
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+from probe_runner import crash_names
+
 
 ROOT = Path(__file__).resolve().parents[1]
-CRASHES = Path.home() / "Library/Logs/DiagnosticReports"
 PAGE = """<!doctype html>
 <meta charset="utf-8">
 <title>Web share</title>
@@ -61,19 +65,6 @@ class Fixture(BaseHTTPRequestHandler):
 
     def log_message(self, format, *args):
         return
-
-
-def crash_names():
-    names = set()
-    for directory in (CRASHES, CRASHES / "Retired"):
-        if not directory.is_dir():
-            continue
-        names.update(
-            path.name for path in directory.iterdir()
-            if path.suffix in {".ips", ".crash"}
-            and path.name.startswith(("Shaar", "ArcusisBrowser", "Chromium"))
-        )
-    return names
 
 
 def validate_output_destination(path):

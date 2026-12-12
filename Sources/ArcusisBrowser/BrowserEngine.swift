@@ -12,6 +12,8 @@ struct PageState: Equatable {
   var loading: Bool
   var canGoBack: Bool
   var canGoForward: Bool
+  /// Changes only on a committed document replacement, including same-URL reloads.
+  var documentID: UUID?
 }
 
 struct MediaAccessState: Equatable {
@@ -105,8 +107,10 @@ final class BrowserEngine {
   @ObservationIgnored private var delayedRefreshTasks: [UUID: Task<Void, Never>] = [:]
   @ObservationIgnored var onExtensionInstallApproved: ((String, String) -> Void)?
   @ObservationIgnored var onProfileLoaded: ((UUID) -> Void)?
-  @ObservationIgnored var onHTMLFullscreenChanged: ((Bool) -> Void)?
-  private var htmlFullscreenTabs: Set<UUID> = []
+  var onHTMLFullscreenChanged: ((Bool) -> Void)? {
+    get { store?.onHTMLFullscreenChanged }
+    set { store?.onHTMLFullscreenChanged = newValue }
+  }
   @ObservationIgnored private var pendingInstallMetadata:
     [String: (extensionID: String, version: String, isInstall: Bool)] = [:]
   private struct ApprovedPermissionKey: Hashable {
@@ -322,6 +326,9 @@ final class BrowserEngine {
         return
       }
       self.pages[tab]?.loading = false
+      if self.store?.session.profileID(forTabID: tab) == profile {
+        self.store?.receiveHTMLFullscreen(tab, active: false)
+      }
       self.mediaAccess[tab] = nil
       self.forgetMedia(tab)
       if case .popup(let popup) = self.extensionPanel, popup.tabID == tab {
@@ -329,11 +336,16 @@ final class BrowserEngine {
       }
       self.store?.nativeRendererGone(tab, profileID: profile, status: status, exitCode: Int(code))
     }
-    callbacks.onDocumentCommitted = { [weak self] identity, owner in
+    callbacks.onDocumentCommitted = { [weak self] identity, owner, sameDocument in
       guard let self, self.runtime.windowID(forTabID: identity) == self.windowID,
         let tab = UUID(uuidString: identity), let profile = UUID(uuidString: owner)
       else {
         return
+      }
+      if !sameDocument, self.store?.session.profileID(forTabID: tab) == profile {
+        self.pages[tab]?.documentID = UUID()
+        self.autoPictureInPicture.documentCommitted(tab)
+        self.pictureInPictureEnterGate.cancelPending(for: tab)
       }
       self.tabsRestartingRenderer.remove(tab)
       self.store?.nativeDocumentCommitted(tab, profileID: profile)
@@ -693,7 +705,9 @@ final class BrowserEngine {
       if startedLoading && self.store?.pageFind?.tabID == id {
         self.store?.dismissPageFind()
       }
-      let nextPage = PageState(loading: loading, canGoBack: back, canGoForward: forward)
+      let nextPage = PageState(
+        loading: loading, canGoBack: back, canGoForward: forward,
+        documentID: self.pages[id]?.documentID)
       if self.pages[id] != nextPage {
         self.pages[id] = nextPage
       }
@@ -732,6 +746,7 @@ final class BrowserEngine {
         let id = UUID(uuidString: identity)
       else { return }
       self.store?.dismissHTTPAuth(forTabID: id)
+      self.store?.receiveHTMLFullscreen(id, active: false)
       if self.lastActivatedTabID == id { self.lastActivatedTabID = nil }
       if self.tabsAwaitingProfileReassignment.remove(id) != nil {
         self.pages[id] = nil
@@ -854,6 +869,7 @@ final class BrowserEngine {
       sleepingTabs.forget(id)
       store?.noteTabAwake(id)
       let wasLive = liveTabs.remove(id) != nil
+      store?.receiveHTMLFullscreen(id, active: false)
       let hasNativeTab = runtime.windowID(forTabID: id.uuidString) != nil
       guard wasLive || hasNativeTab else { continue }
       pages[id] = nil
@@ -904,6 +920,7 @@ final class BrowserEngine {
       sleepingTabs.forget(id)
       store?.noteTabAwake(id)
       guard liveTabs.remove(id) != nil else { continue }
+      store?.receiveHTMLFullscreen(id, active: false)
       tabsAwaitingProfileReassignment.insert(id)
       pages[id] = nil
       if let inspector = inspectors.removeValue(forKey: id), inspector.isOpen { inspector.close() }
@@ -984,6 +1001,34 @@ final class BrowserEngine {
       failedTabs.insert(id)
       notice = ShellL10n.string("This tab could not be opened. Try reloading it.")
     }
+  }
+
+  func canReloadTab(_ id: UUID) -> Bool {
+    guard !isClosed, !runtime.isQuitting else { return false }
+    if liveTabs.contains(id) { return true }
+    guard let store else { return false }
+    if let space = store.session.spaces.first(where: { $0.tabs.contains(where: { $0.id == id }) }),
+      let tab = space.tabs.first(where: { $0.id == id })
+    {
+      let isSelected =
+        space.id == store.session.selectedSpaceID
+        && (store.session.selectedPage?.tab.id == id
+          || store.selectedSplit?.tabIDs.contains(id) == true)
+      return TabMaterializationPolicy.decision(
+        isSelected: isSelected,
+        isLive: false,
+        lazy: lazyPinnedTabs,
+        keepAlive: tab.keepAlive) == .materialize
+    }
+    if let favoritePage = store.session.favoritePages.first(where: { $0.tab.id == id }) {
+      let isSelected = store.session.selectedSpace.selectedFavoriteID == favoritePage.favoriteID
+      return TabMaterializationPolicy.decision(
+        isSelected: isSelected,
+        isLive: false,
+        lazy: lazyPinnedTabs,
+        keepAlive: favoritePage.tab.keepAlive) == .materialize
+    }
+    return false
   }
 
   private func reloadPage(_ tab: UUID, profile: UUID, mode: PageReloadMode) -> Bool {
@@ -1125,7 +1170,7 @@ final class BrowserEngine {
       cancelDevelopmentProbe(tabID: removed)
       mediaAccess[removed] = nil
       forgetMedia(removed)
-      htmlFullscreenTabs.remove(removed)
+      store.receiveHTMLFullscreen(removed, active: false)
       clearFavicon(removed)
     }
     for profile in Set(session.spaces.map(\.profileID)) where !deletingProfiles.contains(profile) {
@@ -1161,22 +1206,11 @@ final class BrowserEngine {
           lazy: lazyPinnedTabs,
           keepAlive: tab.keepAlive)
         guard decision == .materialize else { continue }
-        guard events.router.bindTab(tab.id.uuidString, windowID: windowID) else {
-          failedTabs.insert(tab.id)
-          notice = ShellL10n.string("A saved tab already belongs to another window.")
-          continue
-        }
-        liveTabs.insert(tab.id)
-        do {
-          try runtime.openTabID(
-            tab.id.uuidString, profileID: space.profileID.uuidString, windowID: windowID,
-            url: tab.url.absoluteString)
-        } catch {
-          if recoverMissingWindow() { return }
-          events.router.forgetTab(tab.id.uuidString, windowID: windowID)
-          liveTabs.remove(tab.id)
-          failedTabs.insert(tab.id)
-          notice = ShellL10n.string("This tab could not be opened. Try reloading it.")
+        if !openAndBindTab(
+          tab, profileID: space.profileID,
+          duplicateWindowNotice: ShellL10n.string("A saved tab already belongs to another window."))
+        {
+          return
         }
       }
     }
@@ -1195,22 +1229,12 @@ final class BrowserEngine {
         lazy: lazyPinnedTabs,
         keepAlive: page.tab.keepAlive)
       guard decision == .materialize else { continue }
-      guard events.router.bindTab(page.tab.id.uuidString, windowID: windowID) else {
-        failedTabs.insert(page.tab.id)
-        notice = ShellL10n.string("A saved Favorite page already belongs to another window.")
-        continue
-      }
-      liveTabs.insert(page.tab.id)
-      do {
-        try runtime.openTabID(
-          page.tab.id.uuidString, profileID: favorite.profileID.uuidString, windowID: windowID,
-          url: page.tab.url.absoluteString)
-      } catch {
-        if recoverMissingWindow() { return }
-        events.router.forgetTab(page.tab.id.uuidString, windowID: windowID)
-        liveTabs.remove(page.tab.id)
-        failedTabs.insert(page.tab.id)
-        notice = ShellL10n.string("This tab could not be opened. Try reloading it.")
+      if !openAndBindTab(
+        page.tab, profileID: favorite.profileID,
+        duplicateWindowNotice: ShellL10n.string(
+          "A saved Favorite page already belongs to another window."))
+      {
+        return
       }
     }
     for profile in loadedProfiles where !deletingProfiles.contains(profile) {
@@ -1234,11 +1258,21 @@ final class BrowserEngine {
       }
     }
     // Ask for picture-in-picture before the leaving tab is hidden. YouTube pauses
-    // on hide, and a paused video is skipped. The enter reply, or a short fallback,
-    // activates the next tab. A switch that is not leaving a playing video does not wait.
-    pictureInPictureEnterGate.startSwitch()
+    // on hide, and a paused video is skipped. PiP confirmation, enter failure, or
+    // a short fallback activates the next tab. A switch that is not leaving a playing
+    // video does not wait. Re-entrant reconciles for the same target preserve the wait.
+    store.syncHTMLFullscreen()
+    let targetVisiblePageIDs = store.visiblePageIDs
+    if pictureInPictureEnterGate.updatePendingSwitch(
+      for: targetVisiblePageIDs,
+      perform: { [weak self] in
+        self?.activateReconciledSelection(generation: generation)
+      })
+    {
+      return
+    }
+    pictureInPictureEnterGate.startSwitch(target: targetVisiblePageIDs)
     handOffPictureInPicture()
-    syncHTMLFullscreen()
     let waitingToHidePlayingVideo = pictureInPictureEnterGate.deferActivationIfRequested {
       [weak self] in
       self?.activateReconciledSelection(generation: generation)
@@ -1252,6 +1286,31 @@ final class BrowserEngine {
       if $1.isPinned { $0.pinned.append($1) } else { $0.unpinned.append($1) }
     }
     return partition.pinned + partition.unpinned + favorites
+  }
+
+  /// Binds and opens a tab in the native runtime. Returns `false` if the window was missing
+  /// and recovery was triggered (caller should abort `reconcile()`).
+  private func openAndBindTab(
+    _ tab: BrowserTab, profileID: UUID, duplicateWindowNotice: String
+  ) -> Bool {
+    guard events.router.bindTab(tab.id.uuidString, windowID: windowID) else {
+      failedTabs.insert(tab.id)
+      notice = duplicateWindowNotice
+      return true
+    }
+    liveTabs.insert(tab.id)
+    do {
+      try runtime.openTabID(
+        tab.id.uuidString, profileID: profileID.uuidString, windowID: windowID,
+        url: tab.url.absoluteString)
+    } catch {
+      if recoverMissingWindow() { return false }
+      events.router.forgetTab(tab.id.uuidString, windowID: windowID)
+      liveTabs.remove(tab.id)
+      failedTabs.insert(tab.id)
+      notice = ShellL10n.string("This tab could not be opened. Try reloading it.")
+    }
+    return true
   }
 
   /// Applies an engine activation, or remembers it when reconcile is already on the stack.
@@ -1273,6 +1332,7 @@ final class BrowserEngine {
       accepted = store?.nativeTabActivated(id, profileID: profile) ?? false
     }
     receivingNativeSelection = false
+    store?.syncHTMLFullscreen()
     if !accepted {
       lastActivatedTabID = nil
     }
@@ -1334,6 +1394,11 @@ final class BrowserEngine {
     }
     if profileChanged || (profileLoaded && lastExtensionsProfileID != profileID) {
       refreshExtensions()
+    }
+    // Sync Auto-PiP visible pages when activation runs asynchronously after the PiP gate fires
+    // (e.g. a profile finished loading or the user double-switched during the gate wait).
+    if !alreadyReconciling {
+      handOffPictureInPicture()
     }
   }
 
@@ -1417,22 +1482,10 @@ final class BrowserEngine {
   var pendingDelayedRefreshTaskCount: Int { delayedRefreshTasks.count }
 
   func receiveTabFullscreen(_ identity: String, active: Bool) {
-    guard let id = UUID(uuidString: identity) else { return }
-    if active {
-      htmlFullscreenTabs.insert(id)
-    } else {
-      htmlFullscreenTabs.remove(id)
-    }
-    syncHTMLFullscreen()
-  }
-
-  private func syncHTMLFullscreen() {
-    guard let store else { return }
-    let active =
-      store.session.selectedPage.map { htmlFullscreenTabs.contains($0.tab.id) } ?? false
-    guard store.isHTMLFullscreen != active else { return }
-    store.isHTMLFullscreen = active
-    onHTMLFullscreenChanged?(active)
+    guard !isClosed, let id = UUID(uuidString: identity),
+      runtime.windowID(forTabID: identity) == windowID
+    else { return }
+    store?.receiveHTMLFullscreen(id, active: active)
   }
 
   func scheduleDelayedRefreshes(

@@ -40,7 +40,9 @@ final class MediaSessionProbe {
     let home = store.session.spaces[0]
     let (space, media) = try await mediaTab(sharingProfileOf: home)
     try await startPlayback(media)
-    let state = try await waitForSession(media, Self.isPlaybackReady)
+    // A decoded frame can arrive before Chromium publishes the authored
+    // Media Session. Wait for both channels before inspecting their values.
+    let state = try await waitForSession(media, Self.isAuthoredPlaybackReady)
     try expect(
       state.title == "Fixture Song" && state.artist == "Fixture Artist"
         && state.album == "Fixture Album",
@@ -93,6 +95,10 @@ final class MediaSessionProbe {
 
   nonisolated static func isPlaybackReady(_ state: MediaSessionState) -> Bool {
     state.isPlaying && state.hasVideo
+  }
+
+  nonisolated static func isAuthoredPlaybackReady(_ state: MediaSessionState) -> Bool {
+    isPlaybackReady(state) && !state.artist.isEmpty && !state.album.isEmpty
   }
 
   private func checkVolume(_ media: UUID) async throws {
@@ -434,12 +440,33 @@ final class MediaSessionProbe {
   }
 
   private func waitForSession(
-    _ tab: UUID, _ predicate: @escaping (MediaSessionState) -> Bool
+    _ tab: UUID, line: UInt = #line, _ predicate: @escaping (MediaSessionState) -> Bool
   ) async throws -> MediaSessionState {
-    try await waitUntil("media session state") {
-      self.store.media.sessions[tab].map(predicate) == true
+    for _ in 0..<100 {
+      if let state = store.media.sessions[tab], predicate(state) { return state }
+      try await Task.sleep(for: .milliseconds(100))
     }
-    return store.media.sessions[tab]!
+    let state = store.media.sessions[tab]
+    let element =
+      state == nil
+      ? nil
+      : await evaluate(
+        tab,
+        "({volume:document.getElementById('video')?.volume,muted:document.getElementById('video')?.muted})"
+      )
+    throw MediaSessionProbeFailure(Self.timeoutMessage(line: line, state: state, element: element))
+  }
+
+  static func timeoutMessage(
+    line: UInt, state: MediaSessionState?, element: [String: Any]?
+  ) -> String {
+    guard let state else { return "Timed out waiting for a media session at line \(line)." }
+    return "Media timeout at line \(line): \(state.playbackState.rawValue), "
+      + "volume=\(String(describing: state.volume)), "
+      + "element=\(String(describing: element)), "
+      + "video=\(state.hasVideo), artist=\(!state.artist.isEmpty), album=\(!state.album.isEmpty), "
+      + "artwork=\(state.artwork != nil), actions=\(state.actions.count), "
+      + "muted=\(state.muted), silent=\(state.silent), pip=\(state.pictureInPicture != nil)."
   }
 
   private func waitUntil(_ name: String, _ condition: () async -> Bool) async throws {

@@ -12,12 +12,16 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+from probe_runner import crash_names, read_report as load_report, receipt_output_path
+
 
 ROOT = Path(__file__).resolve().parents[1]
-CRASHES = Path.home() / "Library/Logs/DiagnosticReports"
 
 PAGE = """<!doctype html><meta charset="utf-8"><title>Shaar F12 route</title>
 <main id="marker">F12 route fixture</main>"""
@@ -51,37 +55,6 @@ def text_of(value):
     if isinstance(value, bytes):
         return value.decode("utf-8", "replace")
     return value
-
-
-def load_report(path):
-    if not path.is_file():
-        return {}
-    try:
-        loaded = json.loads(path.read_text())
-    except (OSError, json.JSONDecodeError):
-        return {}
-    return loaded if isinstance(loaded, dict) else {}
-
-
-def crash_names():
-    names = set()
-    for directory in (CRASHES, CRASHES / "Retired"):
-        if directory.is_dir():
-            names.update(
-                path.name for path in directory.iterdir()
-                if path.suffix in {".ips", ".crash"}
-                and path.name.startswith(("Shaar", "ArcusisBrowser", "Chromium"))
-            )
-    return names
-
-
-def receipt_output_path(value: str) -> Path:
-    path = Path(value)
-    if path.is_symlink():
-        raise argparse.ArgumentTypeError(f"receipt output must not be a symlink: {path}")
-    if path.parent.is_symlink():
-        raise argparse.ArgumentTypeError(f"receipt output parent must not be a symlink: {path.parent}")
-    return path
 
 
 def main():

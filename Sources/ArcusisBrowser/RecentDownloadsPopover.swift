@@ -224,7 +224,7 @@ private enum RecentDownloadThumbnail {
   @MainActor
   static func generate(_ request: QLThumbnailGenerator.Request) async -> NSImage? {
     let handle = RecentDownloadThumbnailRequest(request)
-    let completion = CancellableContinuation<RecentThumbnailResult?>()
+    let completion = CancellableContinuation<RecentThumbnailResult?, Never>()
     let result = await withTaskCancellationHandler {
       await withCheckedContinuation { continuation in
         completion.install(continuation)

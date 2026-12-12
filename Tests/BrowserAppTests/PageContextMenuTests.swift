@@ -164,15 +164,18 @@ struct PageContextMenuTests {
           "link": "https://example.org/other?utm_medium=ad&id=3", "label": "A [link]",
         ],
         page: page))
-    var current = true
-    var opened: URL?
-    var transfers: [PageContextImage.Action] = []
+    @MainActor final class Target {
+      var current = true
+      var opened: URL?
+      var transfers: [PageContextImage.Action] = []
+    }
+    let target = Target()
     let menu = NSMenu()
     hit.appendItems(
-      to: menu, pasteboard: board, isCurrent: { current }, open: { opened = $0 },
+      to: menu, pasteboard: board, isCurrent: { target.current }, open: { target.opened = $0 },
       export: { url, action in
         #expect(url == image)
-        transfers.append(action)
+        target.transfers.append(action)
       })
     @MainActor func invoke(_ title: String) throws {
       let item = try #require(menu.item(withTitle: ShellL10n.string(title)))
@@ -191,13 +194,13 @@ struct PageContextMenuTests {
     try invoke("Copy Quote with Source")
     #expect(board.string(forType: .string) == hit.quote)
     try invoke("Open Image in New Tab")
-    #expect(opened == image)
-    #expect(transfers.isEmpty)
+    #expect(target.opened == image)
+    #expect(target.transfers.isEmpty)
     try invoke("Copy Image")
     try invoke("Download Image")
-    current = false
+    target.current = false
     try invoke("Download Image")
-    #expect(transfers == [.copy, .download])
+    #expect(target.transfers == [.copy, .download])
     try invoke("Copy Image Address")
     #expect(board.string(forType: .string) == hit.quote)
   }

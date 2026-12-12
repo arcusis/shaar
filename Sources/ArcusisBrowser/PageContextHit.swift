@@ -166,57 +166,72 @@ struct PageContextHit {
     export: @escaping @MainActor (URL, PageContextImage.Action) -> Void
   ) {
     let augmentNativeMenu = nativeCopyPageURL != nil
-    var needsDivider = augmentNativeMenu && menu.items.last?.isSeparatorItem == false
-    @MainActor func add(_ title: String, _ action: @escaping @MainActor () -> Void) {
-      let title = ShellL10n.string(title)
-      if augmentNativeMenu && menu.item(withTitle: title) != nil { return }
-      if needsDivider {
-        menu.addItem(.separator())
-        needsDivider = false
-      }
-      let command = PageMenuCommand {
-        guard isCurrent() else { return }
-        action()
-      }
-      let item = menu.addItem(
-        withTitle: title, action: #selector(PageMenuCommand.invoke(_:)),
-        keyEquivalent: "")
-      item.representedObject = command
-      item.target = command
-    }
+    var items = PageMenuItems(
+      menu: menu, isCurrent: isCurrent, augmentNativeMenu: augmentNativeMenu)
     @MainActor func copy(_ text: String?) {
       guard let text else { return }
       pasteboard.clearContents()
       pasteboard.setString(text, forType: .string)
     }
     if selection == nil, link == nil, image == nil, let nativeCopyPageURL {
-      add("Copy URL", nativeCopyPageURL)
+      items.add("Copy URL", nativeCopyPageURL)
     }
     if let selection {
-      add("Copy as Plain Text") { copy(selection) }
-      add("Copy as Markdown") { copy(markdown) }
-      add("Copy Quote with Source") { copy(quote) }
+      items.add("Copy as Plain Text") { copy(selection) }
+      items.add("Copy as Markdown") { copy(markdown) }
+      items.add("Copy Quote with Source") { copy(quote) }
       if !augmentNativeMenu { menu.addItem(.separator()) }
     }
     if let link {
       if !augmentNativeMenu {
-        add("Open Link in New Tab") { open(link) }
-        add("Copy Link Address") { copy(link.absoluteString) }
+        items.add("Open Link in New Tab") { open(link) }
+        items.add("Copy Link Address") { copy(link.absoluteString) }
       }
       let clean = CleanLink.clean(link)
-      if clean != link { add("Copy Clean Link") { copy(clean.absoluteString) } }
-      add("Copy Link as Markdown") { copy(markdownLink) }
+      if clean != link { items.add("Copy Clean Link") { copy(clean.absoluteString) } }
+      items.add("Copy Link as Markdown") { copy(markdownLink) }
       if !augmentNativeMenu { menu.addItem(.separator()) }
     }
     if let image {
       if !augmentNativeMenu {
-        add("Open Image in New Tab") { open(image) }
-        add("Copy Image") { export(image, .copy) }
-        add("Copy Image Address") { copy(image.absoluteString) }
+        items.add("Open Image in New Tab") { open(image) }
+        items.add("Copy Image") { export(image, .copy) }
+        items.add("Copy Image Address") { copy(image.absoluteString) }
       }
-      add("Download Image") { export(image, .download) }
+      items.add("Download Image") { export(image, .download) }
       if !augmentNativeMenu { menu.addItem(.separator()) }
     }
+  }
+}
+
+@MainActor
+private struct PageMenuItems {
+  let menu: NSMenu
+  let isCurrent: @MainActor () -> Bool
+  let augmentNativeMenu: Bool
+  private var addedGroup = false
+
+  init(menu: NSMenu, isCurrent: @escaping @MainActor () -> Bool, augmentNativeMenu: Bool) {
+    self.menu = menu
+    self.isCurrent = isCurrent
+    self.augmentNativeMenu = augmentNativeMenu
+  }
+
+  mutating func add(_ title: String, _ action: @escaping @MainActor () -> Void) {
+    let title = ShellL10n.string(title)
+    if augmentNativeMenu, menu.item(withTitle: title) != nil { return }
+    if augmentNativeMenu, !addedGroup, menu.items.last?.isSeparatorItem == false {
+      menu.addItem(.separator())
+    }
+    addedGroup = true
+    let command = PageMenuCommand { [isCurrent] in
+      guard isCurrent() else { return }
+      action()
+    }
+    let item = menu.addItem(
+      withTitle: title, action: #selector(PageMenuCommand.invoke(_:)), keyEquivalent: "")
+    item.representedObject = command
+    item.target = command
   }
 }
 

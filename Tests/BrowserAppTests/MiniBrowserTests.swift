@@ -109,7 +109,7 @@ struct MiniBrowserTests {
     store.perform(.open(URL(string: "https://mini.example")!))
     let tab = try #require(store.session.selectedPage?.tab.id)
     let space = store.session.selectedSpace
-    func height() -> CGFloat {
+    @MainActor func height() -> CGFloat {
       let view = MiniBrowserWindow(
         store: store, engine: nil, destinations: [space], destination: space.id,
         onNavigate: { _ in }, onDestination: { _ in true }, onOpen: {})

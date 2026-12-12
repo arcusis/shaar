@@ -26,8 +26,9 @@ struct FullscreenProbeTests {
       "SHAAR_FULLSCREEN_FRAMEWORK_SHA256":
         "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
     ]
-    func verify(_ env: [String: String], bundle: String = "com.arcusis.browser.verification") throws
-    {
+    @MainActor func verify(
+      _ env: [String: String], bundle: String = "com.arcusis.browser.verification"
+    ) throws {
       try FullscreenProbe.verifyCandidate(
         bundleIdentifier: bundle, environment: env, resources: root.appending(path: "Resources"),
         frameworks: root.appending(path: "Frameworks"))

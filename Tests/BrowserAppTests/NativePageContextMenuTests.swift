@@ -247,7 +247,7 @@ struct NativePageContextMenuTests {
     store.splitTabs(first, second)
     let board = NSPasteboard.withUniqueName()
     defer { board.releaseGlobally() }
-    func context(_ source: NSView) -> PageContextActions? {
+    @MainActor func context(_ source: NSView) -> PageContextActions? {
       PageContextActions(session: session, tabID: second, source: source, pasteboard: board)
     }
     #expect(context(NSView()) == nil)

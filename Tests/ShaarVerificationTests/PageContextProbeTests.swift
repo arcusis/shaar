@@ -14,7 +14,9 @@ struct PageContextProbeTests {
     let fixture = try #require(URL(string: "http://127.0.0.1:48123/account"))
     let bundle = "com.arcusis.browser.verification"
     let flags = ["SHAAR_ENGINE_TESTING": "1", "SHAAR_PAGE_MENU_PROBE": "1"]
-    func allowed(_ url: URL, _ identifier: String?, _ environment: [String: String]) -> Bool {
+    @MainActor func allowed(_ url: URL, _ identifier: String?, _ environment: [String: String])
+      -> Bool
+    {
       PageContextProbe.permitsInterception(
         url, bundleIdentifier: identifier, environment: environment)
     }
@@ -44,7 +46,7 @@ struct PageContextProbeTests {
     try FileManager.default.createDirectory(
       at: pin.deletingLastPathComponent(), withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: resources) }
-    func native(_ json: String) throws -> Bool {
+    @MainActor func native(_ json: String) throws -> Bool {
       try Data(json.utf8).write(to: pin)
       return try PageContextProbe.usesNativeEngine(resources: resources)
     }
@@ -72,7 +74,7 @@ struct PageContextProbeTests {
   }
 
   @Test func onlySinglePixelFixtureImagesYieldColorEvidence() throws {
-    func encoded(_ width: Int, type: NSBitmapImageRep.FileType) throws -> Data {
+    @MainActor func encoded(_ width: Int, type: NSBitmapImageRep.FileType) throws -> Data {
       let image = try #require(
         NSBitmapImageRep(
           bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: 1, bitsPerSample: 8,
@@ -104,7 +106,7 @@ struct PageContextProbeTests {
       item.representedObject = handler
       return item
     }
-    func accepts(_ items: [NSMenuItem]) -> Bool {
+    @MainActor func accepts(_ items: [NSMenuItem]) -> Bool {
       PageContextProbe.nativeActions(
         in: items, expected: expected, command: handler, selector: selector) != nil
     }
@@ -131,7 +133,7 @@ struct PageContextProbeTests {
       title: "Copy Image", action: #selector(Handler.copyImage(_:)), keyEquivalent: "")
     copy.target = controller
     let selector = #selector(Handler.action(_:))
-    func accepts(_ items: [NSMenuItem]) -> Bool {
+    @MainActor func accepts(_ items: [NSMenuItem]) -> Bool {
       PageContextProbe.chromiumCopyImage(in: items[...], excluding: selector)?.item === copy
     }
     #expect(accepts([copy, .separator()]))

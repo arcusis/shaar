@@ -77,7 +77,7 @@ struct FullscreenProbe {
       connection.isReady(for: target)
     else { throw Failure("Fullscreen fixture did not load.") }
 
-    func evaluate(_ expression: String) async throws -> String {
+    @MainActor func evaluate(_ expression: String) async throws -> String {
       guard engine.siteControlTarget == target else { throw Failure("Fixture selection changed.") }
       let reply = try await connection.call(
         "Runtime.evaluate", params: ["expression": expression, "returnByValue": true],
@@ -85,7 +85,7 @@ struct FullscreenProbe {
       return try Self.evaluationValue(reply)
     }
 
-    func waitForState(_ element: String, count: Int) async throws {
+    @MainActor func waitForState(_ element: String, count: Int) async throws {
       for attempt in 0..<100 {
         try audit.check(window, frame)
         let status = try await evaluate("window.fullscreenState()")
@@ -105,7 +105,7 @@ struct FullscreenProbe {
       throw Failure("Renderer and browser fullscreen diverged at transition \(count).")
     }
 
-    func submitClick() async -> Bool {
+    @MainActor func submitClick() async -> Bool {
       // Runtime.evaluate intentionally rejects userGesture. The owned, hidden
       // renderer receives the same trusted input as other loopback probes.
       await withCheckedContinuation { continuation in
@@ -135,11 +135,12 @@ struct FullscreenProbe {
   }
 
   static func exerciseTransitions(
-    submitClick: () async -> Bool, evaluate: (String) async throws -> String,
-    waitForState: (String, Int) async throws -> Void, exitFullscreen: () -> Void
+    submitClick: @MainActor () async -> Bool, evaluate: @MainActor (String) async throws -> String,
+    waitForState: @MainActor (String, Int) async throws -> Void,
+    exitFullscreen: @MainActor () -> Void
   ) async throws {
     try await waitForState("", 0)
-    func enter(_ element: String, count: Int) async throws {
+    @MainActor func enter(_ element: String, count: Int) async throws {
       guard await submitClick() else { throw Failure("Trusted fullscreen click was rejected.") }
       try await waitForState(element, count)
     }

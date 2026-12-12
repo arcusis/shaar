@@ -10,7 +10,7 @@ import ObjectiveC.runtime
 
 @testable import ArcusisBrowser
 
-@MainActor private var inspectPageMenu: ((NSMenu, NSView) -> Void)?
+@MainActor private var inspectPageMenu: (@MainActor (NSMenu, NSView) -> Void)?
 
 /// Inspect while Chromium's controller and action targets are still alive. Never track a menu.
 @MainActor private final class MenuInterceptor: NSObject {
@@ -199,7 +199,7 @@ struct PageContextProbe {
       """
     let reply = try await connection.call(
       "Runtime.evaluate", params: ["expression": script, "returnByValue": true], target: target)
-    func menu(at key: String) async throws -> NSMenu {
+    @MainActor func menu(at key: String) async throws -> NSMenu {
       let point = try Self.fixturePoint(key, in: reply)
       guard let page = engine.runtime.view(forTabID: tab.uuidString),
         let context = ChromiumPage.contextMenuActions(
@@ -381,7 +381,7 @@ struct PageContextProbe {
         && !host.usesFallbackMenu(for: page)
     }
 
-    func click(expected: [String], download: Bool) async throws -> String {
+    @MainActor func click(expected: [String], download: Bool) async throws -> String {
       guard Self.windowGuardActive, Self.interceptionActive,
         ProbePasteboard.verifiedBoard === board, engine.siteControlTarget == target,
         runtime.view(forTabID: tab) === page,
@@ -464,7 +464,7 @@ struct PageContextProbe {
       return titles
     }
 
-    func evaluate(_ expression: String) async throws -> String? {
+    @MainActor func evaluate(_ expression: String) async throws -> String? {
       let reply = try await connection.call(
         "Runtime.evaluate", params: ["expression": expression, "returnByValue": true],
         target: target)
@@ -504,7 +504,7 @@ struct PageContextProbe {
     _ = target.perform(action, with: item)
   }
 
-  private func wait(_ check: String, until ready: () -> Bool) async throws {
+  private func wait(_ check: String, until ready: @MainActor () -> Bool) async throws {
     for _ in 0..<300 {
       if ready() { return }
       try await Task.sleep(for: .milliseconds(50))

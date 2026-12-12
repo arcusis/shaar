@@ -241,7 +241,7 @@ private final class MenuTestPasteboard: PasteAndGoPasteboard {
     store.focusSplitTab(first)
     let pasteboard = MenuTestPasteboard()
     var navigatedTabs: [UUID] = []
-    func paste() -> Bool {
+    @MainActor func paste() -> Bool {
       PageAddressField.pasteAndGo(in: store, tabID: second, pasteboard: pasteboard) { _ in
         guard let tab = store.session.selectedPage?.tab.id else { return false }
         navigatedTabs.append(tab)
@@ -311,7 +311,7 @@ private final class MenuTestPasteboard: PasteAndGoPasteboard {
         ShellL10n.string("Print…"),
       ])
 
-    func item(titled key: String) throws -> NSMenuItem {
+    @MainActor func item(titled key: String) throws -> NSMenuItem {
       try #require(menu.items.first { $0.title == ShellL10n.string(key) })
     }
 

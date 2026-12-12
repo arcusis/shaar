@@ -325,7 +325,7 @@ import os
       return row("duplicate-tab", "fail", "Could not duplicate the selected hidden fixture tab.")
     }
     let source = evidence.source
-    func owned(_ id: UUID) -> Bool {
+    @MainActor func owned(_ id: UUID) -> Bool {
       let engine = context.engine
       return engine.liveTabs.contains(id) && store.rendererFailures[id] == nil
         && engine.runtime.windowID(forTabID: id.uuidString) == engine.windowID

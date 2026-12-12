@@ -160,13 +160,14 @@ struct PageContextHit {
 
   @MainActor
   func appendItems(
-    to menu: NSMenu, pasteboard: NSPasteboard, nativeCopyPageURL: (() -> Void)? = nil,
-    isCurrent: @escaping () -> Bool,
-    open: @escaping (URL) -> Void, export: @escaping (URL, PageContextImage.Action) -> Void
+    to menu: NSMenu, pasteboard: NSPasteboard, nativeCopyPageURL: (@MainActor () -> Void)? = nil,
+    isCurrent: @escaping @MainActor () -> Bool,
+    open: @escaping @MainActor (URL) -> Void,
+    export: @escaping @MainActor (URL, PageContextImage.Action) -> Void
   ) {
     let augmentNativeMenu = nativeCopyPageURL != nil
     var needsDivider = augmentNativeMenu && menu.items.last?.isSeparatorItem == false
-    func add(_ title: String, _ action: @escaping () -> Void) {
+    @MainActor func add(_ title: String, _ action: @escaping @MainActor () -> Void) {
       let title = ShellL10n.string(title)
       if augmentNativeMenu && menu.item(withTitle: title) != nil { return }
       if needsDivider {
@@ -183,7 +184,7 @@ struct PageContextHit {
       item.representedObject = command
       item.target = command
     }
-    func copy(_ text: String?) {
+    @MainActor func copy(_ text: String?) {
       guard let text else { return }
       pasteboard.clearContents()
       pasteboard.setString(text, forType: .string)
@@ -221,9 +222,9 @@ struct PageContextHit {
 
 @MainActor
 private final class PageMenuCommand: NSObject {
-  let action: () -> Void
+  let action: @MainActor () -> Void
 
-  init(_ action: @escaping () -> Void) { self.action = action }
+  init(_ action: @escaping @MainActor () -> Void) { self.action = action }
 
   @objc func invoke(_ sender: NSMenuItem) { action() }
 }

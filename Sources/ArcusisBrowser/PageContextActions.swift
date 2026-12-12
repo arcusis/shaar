@@ -123,7 +123,7 @@ struct PageContextActions {
 
   func append(_ hit: PageContextHit, to menu: NSMenu, nativeSource: (() -> Bool)? = nil) {
     guard isCurrent, hit.page == target.url, nativeSource?() != false else { return }
-    let copyPageURL: () -> Void = { _ = store?.copyURL(target.url, to: pasteboard) }
+    let copyPageURL: @MainActor () -> Void = { _ = store?.copyURL(target.url, to: pasteboard) }
     hit.appendItems(
       to: menu, pasteboard: pasteboard, nativeCopyPageURL: nativeSource == nil ? nil : copyPageURL,
       isCurrent: { isCurrent && nativeSource?() != false },

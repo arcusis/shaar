@@ -174,7 +174,7 @@ struct PageContextMenuTests {
         #expect(url == image)
         transfers.append(action)
       })
-    func invoke(_ title: String) throws {
+    @MainActor func invoke(_ title: String) throws {
       let item = try #require(menu.item(withTitle: ShellL10n.string(title)))
       _ = (item.target as? NSObject)?.perform(item.action, with: item)
     }

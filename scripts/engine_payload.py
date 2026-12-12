@@ -19,7 +19,7 @@ import stat
 import struct
 import sys
 import tarfile
-from typing import BinaryIO, Iterator
+from typing import BinaryIO, Iterator, NamedTuple
 
 
 CHUNK_SIZE = 1024 * 1024
@@ -171,8 +171,8 @@ def _open_framework_file(root: Path, relative: str) -> int:
         raise PayloadError("framework member could not be opened safely") from error
 
 
-def _hash_framework_file(root: Path, relative: str) -> str:
-    digest = hashlib.sha256()
+def _hash_framework_file(root: Path, relative: str, algorithm: str = "sha256") -> str:
+    digest = hashlib.new(algorithm)
     try:
         descriptor = _open_framework_file(root, relative)
         stream = os.fdopen(descriptor, "rb")
@@ -322,26 +322,33 @@ def _framework_inventory(root: Path) -> dict[str, dict]:
     count = 0
     total = 0
     directory_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
-    try:
-        root_fd = os.open(root, directory_flags)
-        opened_root = os.fstat(root_fd)
-        if (opened_root.st_dev, opened_root.st_ino) != (root_stat.st_dev, root_stat.st_ino):
-            os.close(root_fd)
-            raise PayloadError("selected framework changed during inventory")
-    except OSError as error:
-        raise PayloadError("selected framework inventory is unreadable") from error
-    def _scan_sorted_children(directory_fd: int) -> list[str]:
-        with os.scandir(directory_fd) as scan:
-            children = []
-            for child in scan:
-                children.append(child.name)
-                if len(children) > MAX_FRAMEWORK_MEMBERS - count:
-                    raise PayloadError("framework member count exceeds cap")
-        return sorted(children)
 
     stack: list[tuple[int, str, Iterator[str]]] = []
+
+    def push_directory(path: Path | str, prefix: str, expected: os.stat_result,
+                       parent_fd: int | None = None) -> None:
+        nonlocal count
+        descriptor = os.open(path, directory_flags, dir_fd=parent_fd)
+        try:
+            opened = os.fstat(descriptor)
+            if (opened.st_dev, opened.st_ino) != (expected.st_dev, expected.st_ino):
+                raise PayloadError("framework directory changed during inventory")
+            children = []
+            with os.scandir(descriptor) as scan:
+                for child in scan:
+                    # Count names when queued, including unvisited siblings of ancestors.
+                    count += 1
+                    if count > MAX_FRAMEWORK_MEMBERS:
+                        raise PayloadError("framework member count exceeds cap")
+                    children.append(child.name)
+            children.sort()
+            stack.append((descriptor, prefix, iter(children)))
+        except BaseException:
+            os.close(descriptor)
+            raise
+
     try:
-        stack.append((root_fd, "", iter(_scan_sorted_children(root_fd))))
+        push_directory(root, "", root_stat)
         while stack:
             directory_fd, prefix, child_iter = stack[-1]
             name = next(child_iter, None)
@@ -349,22 +356,12 @@ def _framework_inventory(root: Path) -> dict[str, dict]:
                 stack.pop()
                 os.close(directory_fd)
                 continue
-            count += 1
             relative = f"{prefix}/{name}" if prefix else name
             _safe_archive_path(relative)
             info = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
             if stat.S_ISDIR(info.st_mode):
                 entries[relative] = {"kind": "directory"}
-                child_fd = os.open(name, directory_flags, dir_fd=directory_fd)
-                try:
-                    opened = os.fstat(child_fd)
-                    if (opened.st_dev, opened.st_ino) != (info.st_dev, info.st_ino):
-                        raise PayloadError("framework directory changed during inventory")
-                    child_names = _scan_sorted_children(child_fd)
-                except Exception:
-                    os.close(child_fd)
-                    raise
-                stack.append((child_fd, relative, iter(child_names)))
+                push_directory(name, relative, info, directory_fd)
             elif stat.S_ISREG(info.st_mode):
                 if info.st_size > MAX_MEMBER_SIZE:
                     raise PayloadError("framework member exceeds size cap")
@@ -378,23 +375,10 @@ def _framework_inventory(root: Path) -> dict[str, dict]:
             else:
                 raise PayloadError("framework contains unsupported file type")
     except OSError as error:
-        for descriptor, _, _ in stack:
-            os.close(descriptor)
-        if not stack:
-            try:
-                os.close(root_fd)
-            except OSError:
-                pass
         raise PayloadError("selected framework inventory is unreadable") from error
-    except PayloadError:
-        for descriptor, _, _ in stack:
+    finally:
+        for descriptor, _, _ in reversed(stack):
             os.close(descriptor)
-        if not stack:
-            try:
-                os.close(root_fd)
-            except OSError:
-                pass
-        raise
     _validate_inventory(entries)
     return entries
 
@@ -817,8 +801,41 @@ def _identity_rewrite_matches(original: bytes, current: bytes, identifier: str) 
     return source_info == bundle_info
 
 
+class SignedPackaging(NamedTuple):
+    """Expected output of the bundler, supplied only after signature verification."""
+
+    files: dict[str, bytes]
+    removed: set[str]
+    info: dict[str, dict[str, str]]
+    localized_names: dict[str, str]
+    # Added components must be disjoint from the pinned archive. None denotes
+    # a required directory, every regular file has a pinned SHA-256.
+    additions: dict[str, str | None]
+
+    def rewrite_plist(self, path: str, raw: bytes) -> bytes:
+        try:
+            original = plistlib.loads(raw, dict_type=_UniqueKeyDict)
+            if not isinstance(original, dict):
+                raise PayloadError("packaging plist is not a dictionary")
+            values = dict(original)
+            if path in self.info:
+                if not isinstance(values.get("CFBundleIdentifier"), str):
+                    raise PayloadError("packaging plist has no identifier")
+                values.update(self.info[path])
+                if "CFBundleIconFile" in self.info[path]:
+                    values.pop("CFBundleIconName", None)
+            else:
+                for key in ("CFBundleDisplayName", "CFBundleName"):
+                    if key in values:
+                        values[key] = self.localized_names[path]
+            return plistlib.dumps(values)
+        except (plistlib.InvalidFileException, TypeError, ValueError, OverflowError, RecursionError) as error:
+            raise PayloadError("packaging plist is malformed") from error
+
+
 def compare_payload(archive: Path, framework: Path, pin: dict,
-                    identity_map: dict[str, str] | None = None) -> dict:
+                    identity_map: dict[str, str] | None = None, *,
+                    packaging: SignedPackaging | None = None) -> dict:
     report = {
         "schema": 1,
         "archive_metadata_verified": False,
@@ -854,13 +871,51 @@ def compare_payload(archive: Path, framework: Path, pin: dict,
             framework_entries = _framework_inventory(framework)
             archive_paths = set(selected)
             framework_paths = set(framework_entries)
+            # Project only the exact files and immediate parent directories written
+            # by packaging. All remaining paths still use the raw archive contract.
+            generated = packaging.files if packaging else {}
+            additions = packaging.additions if packaging else {}
+            if additions.keys() & archive_paths:
+                raise PayloadError("packaged component overlaps pinned engine")
+            parents = {path.rsplit("/", 1)[0] for path in generated}
+            removed = packaging.removed if packaging else set()
+            plists = set(packaging.info) | set(packaging.localized_names) if packaging else set()
             results = []
             differences = []
-            for path in sorted(archive_paths | framework_paths):
+            for path in sorted(archive_paths | framework_paths | generated.keys() | parents | plists | additions.keys()):
                 archive_entry = selected.get(path)
                 framework_entry = framework_entries.get(path)
                 item = {"path": path}
-                if archive_entry is None:
+                if path in additions:
+                    digest = additions[path]
+                    kind = "directory" if digest is None else "file"
+                    match = framework_entry is not None and framework_entry["kind"] == kind
+                    if match and digest is not None:
+                        item["framework_sha256"] = _hash_framework_file(framework, path)
+                        match = item["framework_sha256"] == digest
+                    item.update(status="match" if match else "mismatch", normalization="signed_component")
+                    if not match:
+                        differences.append(path)
+                elif path in removed or path in generated:
+                    if archive_entry and archive_entry["kind"] != "file":
+                        raise PayloadError("unexpected archive type for packaged file")
+                    if path in removed:
+                        match = framework_entry is None
+                    else:
+                        match = framework_entry is not None and framework_entry["kind"] == "file"
+                        if match:
+                            item["framework_sha256"] = _hash_framework_file(framework, path)
+                            match = item["framework_sha256"] == hashlib.sha256(generated[path]).hexdigest()
+                    item.update(status="match" if match else "mismatch", normalization="signed_packaging")
+                    if not match:
+                        differences.append(path)
+                elif path in parents and archive_entry is None:
+                    if not framework_entry or framework_entry["kind"] != "directory":
+                        raise PayloadError("packaged directory missing or invalid")
+                    item.update(status="match", normalization="signed_packaging")
+                elif path in plists and (not archive_entry or archive_entry["kind"] != "file"):
+                    raise PayloadError("packaging plist missing from archive")
+                elif archive_entry is None:
                     item.update({"status": "extra_framework_member", "framework_kind": framework_entry["kind"]})
                     if framework_entry["kind"] == "file":
                         item["framework_sha256"] = _hash_framework_file(framework, path)
@@ -892,7 +947,8 @@ def compare_payload(archive: Path, framework: Path, pin: dict,
                     item["status"] = "pending"
                 results.append(item)
             pending = {item["path"] for item in results if item["status"] == "pending"}
-            missing_files = {path for path in differences if selected.get(path, {}).get("kind") == "file"}
+            missing_files = {path for path in set(differences) | removed | generated.keys()
+                             if selected.get(path, {}).get("kind") == "file"}
             deferred_code_resources: dict[str, tuple[bytes, bytes]] = {}
             identity_rewritten_paths: set[str] = set()
             if pending or missing_files:
@@ -925,7 +981,7 @@ def compare_payload(archive: Path, framework: Path, pin: dict,
                                 item.update({"normalization": "exact", "archive_sha256": hashlib.sha256(archive_data).hexdigest(),
                                              "framework_sha256": hashlib.sha256(framework_data).hexdigest()})
                                 deferred_code_resources[relative] = (archive_data, framework_data)
-                            elif relative in pending and relative in (identity_map or {}):
+                            elif relative in pending and (relative in plists or relative in (identity_map or {})):
                                 size = selected[relative]["size"]
                                 if size > 1024 * 1024:
                                     raise PayloadError("bundle identifier plist exceeds cap")
@@ -933,10 +989,12 @@ def compare_payload(archive: Path, framework: Path, pin: dict,
                                 stream.close()
                                 framework_data = _read_framework_bytes(framework, relative, 1024 * 1024)
                                 item = next(item for item in results if item["path"] == relative)
-                                match = _identity_rewrite_matches(
-                                    archive_data, framework_data, identity_map[relative])
+                                if packaging and relative in plists:
+                                    match = packaging.rewrite_plist(relative, archive_data) == framework_data
+                                else:
+                                    match = _identity_rewrite_matches(archive_data, framework_data, identity_map[relative])
                                 item.update({"status": "match" if match else "mismatch",
-                                             "normalization": "bundle_identifier_rewrite",
+                                             "normalization": "signed_packaging" if relative in plists else "bundle_identifier_rewrite",
                                              "archive_sha256": hashlib.sha256(archive_data).hexdigest(),
                                              "framework_sha256": hashlib.sha256(framework_data).hexdigest()})
                                 if match:
@@ -1013,6 +1071,8 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("pin file exceeds size cap")
         pin = json.loads(
             pin_bytes.decode("utf-8"), object_pairs_hook=_reject_duplicate_json_keys)
+        if not isinstance(pin, dict):
+            raise ValueError("pin file must contain a JSON object")
     except (OSError, UnicodeError, ValueError, RecursionError):
         report = {"schema": 1, "archive_metadata_verified": False, "payload_match": False,
                   "source_provenance_unverified": True, "signature_verification_not_performed": True,

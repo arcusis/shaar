@@ -42,19 +42,54 @@ FRAMEWORK_ID = "com.arcusis.shaar.framework"
 SHAAR_ICON = SCRIPT_REPO / "Resources/Branding/Shaar.icns"
 HELPERS = {
     "Chromium Helper.app": ("com.arcusis.shaar.helper", "Chromium Helper"),
-    "Chromium Helper (GPU).app": ("com.arcusis.shaar.helper", "Chromium Helper (GPU)"),
+    "Chromium Helper (GPU).app": ("com.arcusis.shaar.helper.gpu", "Chromium Helper (GPU)"),
     "Chromium Helper (Renderer).app": ("com.arcusis.shaar.helper.renderer", "Chromium Helper (Renderer)"),
-    "Chromium Helper (Alerts).app": ("com.arcusis.shaar.framework.AlertNotificationService", "Chromium Helper (Alerts)"),
-    "Chromium Helper (Aperitif).app": ("com.arcusis.shaar.helper", "Chromium Helper (Aperitif)"),
-    "Chromium Helper (Aperitif GPU).app": ("com.arcusis.shaar.helper", "Chromium Helper (Aperitif GPU)"),
-    "Chromium Helper (Aperitif Renderer).app": ("com.arcusis.shaar.helper.renderer", "Chromium Helper (Aperitif Renderer)"),
-    "Chromium Helper (Aperitif Alerts).app": ("com.arcusis.shaar.framework.AlertNotificationService", "Chromium Helper (Aperitif Alerts)"),
+    "Chromium Helper (Alerts).app": ("com.arcusis.shaar.helper.alerts", "Chromium Helper (Alerts)"),
+    "Chromium Helper (Aperitif).app": ("com.arcusis.shaar.helper.aperitif", "Chromium Helper (Aperitif)"),
+    "Chromium Helper (Aperitif GPU).app": ("com.arcusis.shaar.helper.aperitif.gpu", "Chromium Helper (Aperitif GPU)"),
+    "Chromium Helper (Aperitif Renderer).app": ("com.arcusis.shaar.helper.aperitif.renderer", "Chromium Helper (Aperitif Renderer)"),
+    "Chromium Helper (Aperitif Alerts).app": ("com.arcusis.shaar.helper.aperitif.alerts", "Chromium Helper (Aperitif Alerts)"),
 }
 # bundle-app.sh gives only these notification services the product name and app.icns.
 # The normal helper name/icon contract remains strict for every other bundle.
 ALERT_SERVICE_HELPERS = {
-    "Chromium Helper (Alerts).app": "com.arcusis.shaar.framework.AlertNotificationService",
-    "Chromium Helper (Aperitif Alerts).app": "com.arcusis.shaar.framework.AlertNotificationService",
+    "Chromium Helper (Alerts).app": "com.arcusis.shaar.helper.alerts",
+    "Chromium Helper (Aperitif Alerts).app": "com.arcusis.shaar.helper.aperitif.alerts",
+}
+STANDALONE_HELPERS = ("app_mode_loader", "chrome_crashpad_handler", "web_app_shortcut_copier")
+COCOA_NOTICES = ("cocoa-display-LICENSE", "cocoa-display-NOTICE")
+# mac-arm64 component authenticated by stage-widevine-cdm.py's pinned Google
+# CRX3 key. Re-audit the complete file set for any component update.
+WIDEVINE_VERSION = "4.10.3112.0"
+WIDEVINE_LIBRARY = "_platform_specific/mac_arm64/libwidevinecdm.dylib"
+WIDEVINE_HASHES = {
+    "LICENSE": "20de375707692099b3132084695377ce5fec0aec05813dedcce094b8eda44386",
+    "manifest.json": "693df3e4c5b65c146b73a5d5aa2d70dece0f9afd7100e30e3fc338561bb3d609",
+    "_metadata/verified_contents.json": "37dd5d4807aa5ec886435e6844faf7a09a54a406bf63410abac083f482fd1476",
+    WIDEVINE_LIBRARY: "e1e9f6b0c77f4251542a2f49dda419c85eda88c5d9ef2721d5d594dc195a6e5f",
+    WIDEVINE_LIBRARY + ".sig": "9dab250626861166790d0b3ba36817c8839dd9056814de3da9bab600abac4cf5",
+}
+# Standard macOS CodeResources rules for the pinned framework and its helpers.
+# Compare the serialized plist to distinguish e.g. optional=true from weight=1.
+LOCALIZATION_RULES = {
+    r"^Resources/.*\.lproj/": {"optional": True, "weight": 1000.0},
+    r"^Resources/.*\.lproj/locversion.plist$": {"omit": True, "weight": 1100.0},
+    r"^Resources/Base\.lproj/": {"weight": 1010.0},
+}
+SEAL_RULES = {"^Resources/": True, "^version.plist$": True, **LOCALIZATION_RULES}
+SEAL_RULES2 = {
+    **LOCALIZATION_RULES,
+    r".*\.dSYM($|/)": {"weight": 11.0},
+    r"^(.*/)?\.DS_Store$": {"omit": True, "weight": 2000.0},
+    "^(Frameworks|SharedFrameworks|PlugIns|Plug-ins|XPCServices|Helpers|MacOS|Library/(Automator|Spotlight|LoginItems))/":
+        {"nested": True, "weight": 10.0},
+    "^.*": True,
+    r"^Info\.plist$": {"omit": True, "weight": 20.0},
+    "^PkgInfo$": {"omit": True, "weight": 20.0},
+    "^Resources/": {"weight": 20.0},
+    "^[^/]+$": {"nested": True, "weight": 10.0},
+    r"^embedded\.provisionprofile$": {"weight": 20.0},
+    r"^version\.plist$": {"weight": 20.0},
 }
 
 
@@ -226,7 +261,7 @@ def _codesign(path: Path, operation: str, expected_identifier: str) -> dict[str,
     if operation == "verify":
         argv = ["/usr/bin/codesign", "--verify", "--strict", "--deep", "--verbose=2", str(path)]
     elif operation == "display":
-        argv = ["/usr/bin/codesign", "--display", "--verbose=4", str(path)]
+        argv = ["/usr/bin/codesign", "--display", "--verbose=4", "-r-", str(path)]
     else:
         raise VerifyError("internal_operation_invalid")
     status, raw = _bounded_run(argv)
@@ -241,6 +276,11 @@ def _codesign(path: Path, operation: str, expected_identifier: str) -> dict[str,
     except UnicodeError as error:
         raise VerifyError("signature_data_unrecognized") from error
     for line in lines:
+        if line.startswith("designated => "):
+            if "designated" in fields:
+                raise VerifyError("signature_data_contradictory")
+            fields["designated"] = line.removeprefix("designated => ")
+            continue
         if "=" not in line:
             continue
         key, value = line.split("=", 1)
@@ -272,7 +312,8 @@ def _codesign(path: Path, operation: str, expected_identifier: str) -> dict[str,
         signer = hashlib.sha256((team + "\n" + "\n".join(authorities)).encode()).hexdigest()
     else:
         raise VerifyError("signature_data_unrecognized")
-    return {"kind": kind, "signer": signer, "cdhash": cdhash}
+    return {"kind": kind, "signer": signer, "cdhash": cdhash, "designated": fields.get("designated", ""),
+            "team": team, "authority": authorities[0] if authorities else ""}
 
 
 def _contained_framework_links(framework: Path) -> None:
@@ -429,6 +470,101 @@ def _bundle_metadata(app: Path) -> tuple[Path, Path, list[tuple[Path, str]]]:
     return framework, executable, helper_paths
 
 
+def _resource_seal(payload, framework: Path, inventory: dict, root: str, nested: dict) -> dict:
+    """Recompute each sealed resource from bytes also checked against the pinned payload."""
+    legacy, current = {}, dict(nested)
+    for path, entry in inventory.items():
+        if entry["kind"] != "file" or not path.startswith(root + "/"):
+            continue
+        name = path.removeprefix(root + "/")
+        if not name.startswith(("Resources/", "Libraries/")):
+            continue
+        optional = ".lproj/" in name and not name.startswith("Resources/Base.lproj/")
+        if name.startswith("Resources/"):
+            sha1 = bytes.fromhex(payload._hash_framework_file(framework, path, "sha1"))
+            legacy[name] = {"hash": sha1, "optional": True} if optional else sha1
+        current[name] = {"hash2": bytes.fromhex(payload._hash_framework_file(framework, path))}
+        if optional:
+            current[name]["optional"] = True
+    return {"files": legacy, "files2": current, "rules": SEAL_RULES, "rules2": SEAL_RULES2}
+
+
+def _widevine_additions(payload, framework: Path, inventory: dict, base: str) -> dict[str, str | None]:
+    root = f"{base}/Libraries/WidevineCdm"
+    if root not in inventory:
+        return {}
+    expected = {f"{root}/{name}": digest for name, digest in WIDEVINE_HASHES.items()}
+    for directory in ("", "/_metadata", "/_platform_specific", "/_platform_specific/mac_arm64"):
+        expected[root + directory] = None
+    actual = {path for path in inventory if path == root or path.startswith(root + "/")}
+    if actual != expected.keys():
+        raise VerifyError("widevine_inventory_mismatch")
+    for path, digest in expected.items():
+        if inventory[path]["kind"] != ("directory" if digest is None else "file"):
+            raise VerifyError("widevine_inventory_mismatch")
+        if digest is not None and payload._hash_framework_file(framework, path) != digest:
+            raise VerifyError("widevine_hash_mismatch")
+    library = framework / root / WIDEVINE_LIBRARY
+    _codesign(library, "verify", "libwidevinecdm")
+    identity = _codesign(library, "display", "libwidevinecdm")
+    if (identity["kind"] != "developer_id" or identity["team"] != "EQHXZ8M8AV"
+            or identity["authority"] != "Developer ID Application: Google LLC (EQHXZ8M8AV)"):
+        raise VerifyError("widevine_signature_mismatch")
+    return expected
+
+
+def _signed_packaging(payload, framework: Path, version: str, nested: dict):
+    """Replay rebrand-engine-framework.py and bundle-app.sh's Alerts customization."""
+    inventory = payload._framework_inventory(framework)
+    base = f"Versions/{version}"
+    additions = _widevine_additions(payload, framework, inventory, base)
+    files = {}
+    removed = set()
+    localized = {}
+    info = {f"{base}/Resources/Info.plist": {
+        "CFBundleIdentifier": FRAMEWORK_ID, "CFBundleName": "Shaar Engine", "CFBundleDisplayName": "Shaar Engine",
+    }}
+    icon = _read_regular(SHAAR_ICON, 2 * 1024 * 1024)
+    for name in COCOA_NOTICES:
+        files[f"{base}/Resources/ThirdPartyNotices/{name}"] = _read_regular(
+            SCRIPT_REPO / "ThirdParty/ChromiumEngine/notices" / name, MAX_METADATA_BYTES)
+    roots = [base]
+    for name, (identifier, executable) in HELPERS.items():
+        contents = f"{base}/Helpers/{name}/Contents"
+        roots.append(contents)
+        resources = f"{contents}/Resources"
+        alert = name in ALERT_SERVICE_HELPERS
+        helper_name = executable.replace("Chromium", "Shaar", 1)
+        display_name = "Shaar" if alert else helper_name
+        icon_name = "app.icns" if alert else "Shaar.icns"
+        info[f"{contents}/Info.plist"] = {
+            "CFBundleIdentifier": identifier, "CFBundleName": display_name,
+            "CFBundleDisplayName": display_name, "CFBundleIconFile": icon_name,
+        }
+        files[f"{resources}/{icon_name}"] = icon
+        removed.add(f"{resources}/Assets.car")
+        if alert:
+            removed.add(f"{resources}/Shaar.icns")
+        for path in inventory:
+            if path.startswith(resources + "/") and re.fullmatch(
+                    r"[^/]+\.lproj/InfoPlist\.strings", path.removeprefix(resources + "/")):
+                localized[path] = helper_name
+    # CodeResources may be new (unsigned input) or replaced. Bind the exact
+    # bytes only after checking all rules, resource hashes and nested signatures.
+    for root in roots:
+        path = f"{root}/_CodeSignature/CodeResources"
+        raw = payload._read_framework_bytes(framework, path, payload.MAX_CODE_RESOURCES_SIZE)
+        expected = _resource_seal(payload, framework, inventory, root, nested if root == base else {})
+        try:
+            actual = plistlib.loads(raw, dict_type=payload._UniqueKeyDict)
+            if plistlib.dumps(actual) != plistlib.dumps(expected):
+                raise VerifyError("payload_mismatch")
+        except (plistlib.InvalidFileException, TypeError, ValueError, OverflowError, RecursionError) as error:
+            raise VerifyError("payload_mismatch") from error
+        files[path] = raw
+    return payload.SignedPackaging(files, removed, info, localized, additions)
+
+
 def _base_report() -> dict[str, Any]:
     return {
         "schemaVersion": SCHEMA_VERSION, "verification": "failed", "reason": "verification_not_completed",
@@ -465,7 +601,7 @@ def verify(repo: Path, app: Path, archive: Path) -> dict[str, Any]:
         report["packagedLicensesVerified"] = True
         framework, executable, helpers = _bundle_metadata(app)
         report["bundleIdentityVerified"] = True
-        payload_module = _load_payload_module(repo)
+        payload_module = _load_payload_module(SCRIPT_REPO)
         archive_hash = _hash_regular(archive, payload_module.MAX_ARCHIVE_SIZE, os.getuid())
         report["archiveSha256"] = archive_hash
         if archive_hash != pin["sha256"]:
@@ -479,13 +615,28 @@ def verify(repo: Path, app: Path, archive: Path) -> dict[str, Any]:
             raise VerifyError("archive_patch_receipt_invalid") from error
         if receipt_check.returncode:
             raise VerifyError("archive_patch_receipt_invalid")
+        version = os.readlink(framework / "Versions/Current")
+        helper_root = framework / "Versions" / version / "Helpers"
         signed = [(app, APP_ID), (framework, FRAMEWORK_ID), *helpers]
+        for name in STANDALONE_HELPERS:
+            _check_regular(helper_root / name, 512 * 1024 * 1024, os.getuid())
+            signed.append((helper_root / name, name))
+        nested = {}
         identity_hashes: dict[str, str] = {}
         kinds: set[str] = set()
         signer_hashes: set[str] = set()
         for path, identifier in signed:
             _codesign(path, "verify", identifier)
             identity = _codesign(path, "display", identifier)
+            if path.parent == helper_root:
+                requirement = identity["designated"]
+                if identity["kind"] == "adhoc":
+                    requirement = f'cdhash H"{identity["cdhash"]}"'
+                if not requirement:
+                    raise VerifyError("signature_requirement_missing")
+                nested[f"Helpers/{path.name}"] = {
+                    "cdhash": bytes.fromhex(identity["cdhash"]), "requirement": requirement,
+                }
             kinds.add(identity["kind"])
             signer_hashes.add(identity["signer"])
             identity_hashes[identifier + ":" + path.name] = hashlib.sha256(
@@ -495,17 +646,15 @@ def verify(repo: Path, app: Path, archive: Path) -> dict[str, Any]:
             raise VerifyError("signature_identity_mismatch")
         report["signatureIdentitiesSha256"] = dict(sorted(identity_hashes.items()))
         report["signatureKind"] = next(iter(kinds))
-        report["signatureVerified"] = True
         report["signatureIdentitySha256"] = hashlib.sha256(json.dumps(
             report["signatureIdentitiesSha256"], sort_keys=True, separators=(",", ":")
         ).encode()).hexdigest()
-        version = os.readlink(framework / "Versions/Current")
-        identity_map = {f"Versions/{version}/Resources/Info.plist": FRAMEWORK_ID}
-        identity_map.update({
-            f"Versions/{version}/Helpers/{name}/Contents/Info.plist": identifier
-            for name, (identifier, _) in HELPERS.items()
-        })
-        payload = payload_module.compare_payload(archive, framework, pin, identity_map=identity_map)
+        try:
+            packaging = _signed_packaging(payload_module, framework, version, nested)
+        except payload_module.PayloadError as error:
+            raise VerifyError("payload_mismatch") from error
+        report["signatureVerified"] = True
+        payload = payload_module.compare_payload(archive, framework, pin, packaging=packaging)
         members = payload.get("members", [])
         report["payload"] = {"memberCount": len(members), "mismatchCount": sum(
             item.get("status") != "match" for item in members
@@ -520,6 +669,8 @@ def verify(repo: Path, app: Path, archive: Path) -> dict[str, Any]:
         report["payloadMatch"] = bool(payload.get("archive_metadata_verified") and payload.get("payload_match"))
         if not report["payloadMatch"]:
             raise VerifyError("payload_mismatch")
+        if packaging.additions:
+            report["widevineVersion"] = WIDEVINE_VERSION
         # Bind source inputs again after all external tools and payload parsing.
         if hashlib.sha256(_read_regular(repo / "ThirdParty/ChromiumEngine/pin.json", MAX_PIN_BYTES)).hexdigest() != report["pinSha256"]:
             raise VerifyError("input_changed_during_verification")

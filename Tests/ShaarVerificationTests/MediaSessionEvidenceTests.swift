@@ -8,6 +8,38 @@ import Testing
 @testable import ShaarVerification
 
 @Suite @MainActor struct MediaSessionEvidenceTests {
+  @Test func fixtureNeedsParsedDOMRegisteredHandlersAndLiveCanvasBeforeGesture() {
+    let ready: [String: Any] = ["domReady": true, "handlersReady": true, "liveCanvas": true]
+    #expect(!MediaSessionProbe.FixturePlayback(nil).readyForGesture)
+    #expect(MediaSessionProbe.FixturePlayback(ready).readyForGesture)
+    for field in ready.keys {
+      var incomplete = ready
+      incomplete[field] = false
+      #expect(!MediaSessionProbe.FixturePlayback(incomplete).readyForGesture)
+      incomplete[field] = nil
+      #expect(!MediaSessionProbe.FixturePlayback(incomplete).readyForGesture)
+    }
+  }
+
+  @Test func playbackNeedsDecodedVideoStillPlayingFromTheLiveSource() {
+    var sample: [String: Any] = [
+      "domReady": true, "handlersReady": true, "liveCanvas": true, "title": "Private title",
+    ]
+    #expect(!MediaSessionProbe.FixturePlayback(sample).started)
+    sample["playing"] = true
+    #expect(!MediaSessionProbe.FixturePlayback(sample).started)
+    sample["decoded"] = true
+    #expect(MediaSessionProbe.FixturePlayback(sample).started)
+    sample["playing"] = false
+    #expect(!MediaSessionProbe.FixturePlayback(sample).started)
+    sample["playing"] = true
+    sample["liveCanvas"] = false
+    let stopped = MediaSessionProbe.FixturePlayback(sample)
+    #expect(!stopped.started)
+    #expect(stopped.detail.contains("liveCanvas=false"))
+    #expect(!stopped.detail.contains("Private title"))
+  }
+
   @Test func decodedFrameAndAuthoredMetadataMayArriveInEitherOrder() {
     var state = MediaSessionState(playbackState: .playing, hasVideo: true)
     #expect(!MediaSessionProbe.isAuthoredPlaybackReady(state))
@@ -42,10 +74,10 @@ import Testing
     let clip: [String: Any] = ["open": true, "active": "clip"]
     func opened(
       _ page: [String: Any]?, _ element: MediaSessionProbe.FixtureVideo,
-      reported: Bool = true
+      reported: Bool = true, controls: MediaSessionProbe.FixtureControls = .attached
     ) -> Bool {
       MediaSessionProbe.pictureInPictureMatches(
-        page, element: element, open: true, reported: reported, controlsDetached: true)
+        page, element: element, open: true, reported: reported, controls: controls)
     }
 
     #expect(opened(video, .video))
@@ -53,15 +85,32 @@ import Testing
     #expect(!opened(video, .clip))
     #expect(!opened(clip, .video))
     #expect(!opened(video, .video, reported: false))
+    #expect(!opened(video, .video, controls: .pending))
+    #expect(!opened(video, .video, controls: .detached))
     #expect(!opened(nil, .video))
     #expect(!opened(["open": true, "active": "other"], .video))
   }
 
+  @Test func pictureInPictureFailureReportsOnlyKnownFixtureStates() {
+    let detail = MediaSessionProbe.pictureInPictureDetail([
+      "active": "private element", "title": "private title", "visibility": "hidden",
+      "ready": 4, "pipError": true,
+    ])
+    #expect(detail.contains("active=other"))
+    #expect(detail.contains("hidden=true"))
+    #expect(detail.contains("pipError=true"))
+    #expect(!detail.contains("private"))
+    #expect(MediaSessionProbe.pictureInPictureDetail(nil) == "page unavailable")
+  }
+
   @Test func pictureInPictureCloseRequiresValidPageAndDetachedControls() {
     let closed: [String: Any] = ["open": false, "active": "none"]
-    func didClose(_ page: [String: Any]?, reported: Bool = false, detached: Bool = true) -> Bool {
+    func didClose(
+      _ page: [String: Any]?, reported: Bool = false,
+      controls: MediaSessionProbe.FixtureControls = .detached
+    ) -> Bool {
       MediaSessionProbe.pictureInPictureMatches(
-        page, element: .video, open: false, reported: reported, controlsDetached: detached)
+        page, element: .video, open: false, reported: reported, controls: controls)
     }
 
     #expect(didClose(closed))
@@ -71,6 +120,7 @@ import Testing
     #expect(!didClose(["open": true, "active": "none"]))
     #expect(!didClose(["open": false, "active": "clip"]))
     #expect(!didClose(closed, reported: true))
-    #expect(!didClose(closed, detached: false))
+    #expect(!didClose(closed, controls: .pending))
+    #expect(!didClose(closed, controls: .attached))
   }
 }

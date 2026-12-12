@@ -345,6 +345,64 @@ final class AutoPictureInPictureTests: XCTestCase {
     }
   }
 
+  func testPausedMiniPlayerKeepsAutomaticOwnershipUntilDelayedWindowReport() {
+    let pip = controller()
+    let page = UUID()
+    let other = UUID()
+    pip.visiblePagesChanged(to: [page], sessions: [page: video], allowed: { _ in true })
+    pip.visiblePagesChanged(to: [other], sessions: [page: video], allowed: { _ in true })
+    let accepted = ContinuousClock.Instant.now
+    var paused = video
+    paused.playbackState = .paused
+    pip.visiblePagesChanged(
+      to: [other], sessions: [page: paused], now: accepted, allowed: { _ in true })
+
+    // A paused tracker waits ten seconds before its next 250 ms sample.
+    let report = accepted.advanced(by: .milliseconds(10_250))
+    pip.pictureInPictureChanged(page, active: true, now: report)
+    XCTAssertTrue(exited.isEmpty)
+    pip.visiblePagesChanged(
+      to: [page], sessions: [page: video], now: report, allowed: { _ in true })
+    pip.visiblePagesChanged(
+      to: [page], sessions: [page: video], now: report, allowed: { _ in true })
+    XCTAssertEqual(entered, [page])
+    XCTAssertEqual(exited, [page])
+  }
+
+  func testReturnBeforeDelayedFirstWindowReportClosesAutomaticWindowOnce() {
+    let pip = controller()
+    let page = UUID()
+    pip.visiblePagesChanged(to: [page], sessions: [page: video], allowed: { _ in true })
+    pip.visiblePagesChanged(to: [], sessions: [page: video], allowed: { _ in true })
+    let accepted = ContinuousClock.Instant.now
+    pip.visiblePagesChanged(
+      to: [page], sessions: [page: video], now: accepted.advanced(by: .seconds(1)),
+      allowed: { _ in true })
+    XCTAssertTrue(exited.isEmpty)
+
+    let report = accepted.advanced(by: .seconds(4))
+    pip.pictureInPictureChanged(page, active: true, now: report)
+    XCTAssertEqual(exited, [page])
+    pip.pictureInPictureChanged(page, active: false, now: report)
+    pip.pictureInPictureChanged(page, active: true, now: report)
+    XCTAssertEqual(entered, [page])
+    XCTAssertEqual(exited, [page], "the next manual window belongs to the user")
+  }
+
+  func testCommitInvalidatesAcceptedEntryBeforeFirstWindowReport() {
+    let pip = controller()
+    let page = UUID()
+    pip.visiblePagesChanged(to: [page], sessions: [page: video], allowed: { _ in true })
+    pip.visiblePagesChanged(to: [], sessions: [page: video], allowed: { _ in true })
+    pip.documentCommitted(page)
+    let report = ContinuousClock.Instant.now.advanced(by: .seconds(4))
+    pip.pictureInPictureChanged(page, active: true, now: report)
+    pip.visiblePagesChanged(
+      to: [page], sessions: [page: video], now: report, allowed: { _ in true })
+    XCTAssertEqual(entered, [page])
+    XCTAssertTrue(exited.isEmpty)
+  }
+
   func testAcceptedEntryIsNotReplayedAndCannotClaimMuchLaterManualWindow() {
     let pip = controller()
     let page = UUID()

@@ -512,6 +512,7 @@ for(const action of ['play','pause','previoustrack','nexttrack']){
   navigator.mediaSession.setActionHandler(action,()=>{window.arcusisMediaLog.push(action);
     if(action==='play')video.play();if(action==='pause')video.pause();});
 }
+window.arcusisMediaReady=true;
 </script></html>"""
 
 PAGE_CSP = "default-src 'none'; img-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' http://trackertest.org:* http://localhost:*"

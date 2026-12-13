@@ -32,6 +32,8 @@ NS_ASSUME_NONNULL_BEGIN
                                          windowID:(NSString *)windowID;
 - (void)shaarExtensionEvent:(const shaar_event *)event payload:(NSDictionary *)payload;
 - (void)shaarForgetExtensionListForProfileID:(NSString *)profileID;
+/// True when the loaded engine implements the global extension storage op (ABI minor 20).
+- (BOOL)nativeGlobalExtensionsSupported;
 @end
 
 NS_ASSUME_NONNULL_END

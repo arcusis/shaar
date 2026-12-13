@@ -25,7 +25,7 @@ final class ExtensionProbe {
   let store: BrowserStore
   let root: URL
   let phase: String
-  private var checks: [String] = []
+  var checks: [String] = []
   private var popupWindow: NSWindow?
 
   init(
@@ -192,6 +192,7 @@ final class ExtensionProbe {
       }
       oldPopupID = popup.id
     }
+    oldPopupID = try await checkGlobalSharing(spaces: spaces, extensionID: extensionA)
     engine.extensionPanel = nil
     if let oldPopupID {
       try expect(
@@ -204,7 +205,7 @@ final class ExtensionProbe {
     return checks
   }
 
-  private func attachHiddenPopup(_ id: String) {
+  func attachHiddenPopup(_ id: String) {
     guard let page = runtime.view(forExtensionPopupID: id) else { return }
     let window = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 420, height: 560),
@@ -280,7 +281,7 @@ final class ExtensionProbe {
     throw ExtensionProbeFailure(check)
   }
 
-  private func waitForExtensionPopup() async throws -> ExtensionPopupContext {
+  func waitForExtensionPopup() async throws -> ExtensionPopupContext {
     for _ in 0..<50 {
       if case .popup(let popup) = engine.extensionPanel { return popup }
       if let notice = engine.notice {
@@ -291,7 +292,7 @@ final class ExtensionProbe {
     throw ExtensionProbeFailure("Native extension action did not produce a popup.")
   }
 
-  private func waitForPopup(_ id: String, expression: String) async throws -> [String: Any] {
+  func waitForPopup(_ id: String, expression: String) async throws -> [String: Any] {
     for _ in 0..<50 {
       ProbeHiddenWindows.orderOutVisibleWindows()
       if let value = await evaluatePopup(id, expression: expression) as? [String: Any] {
@@ -305,7 +306,7 @@ final class ExtensionProbe {
     throw ExtensionProbeFailure("MV3 popup did not answer: \(expression)")
   }
 
-  private func command(_ id: String, message: [String: String]) async throws -> [String: Any] {
+  func command(_ id: String, message: [String: String]) async throws -> [String: Any] {
     let json = String(data: try JSONSerialization.data(withJSONObject: message), encoding: .utf8)!
     _ = await evaluatePopup(
       id,
@@ -333,7 +334,7 @@ final class ExtensionProbe {
     return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
   }
 
-  private func waitForContentScript(_ tab: String) async throws {
+  func waitForContentScript(_ tab: String) async throws {
     for _ in 0..<60 {
       if ExtensionProbeEvidence.contentScriptReady(await page(tab)) { return }
       try await Task.sleep(for: .milliseconds(100))
@@ -353,13 +354,13 @@ final class ExtensionProbe {
     throw ExtensionProbeFailure("MV3 scripting did not fill its owning tab.")
   }
 
-  private func expect(_ condition: Bool, _ name: String) throws {
+  func expect(_ condition: Bool, _ name: String) throws {
     guard condition else { throw ExtensionProbeFailure(name) }
     checks.append(name)
   }
 }
 
-private struct ExtensionProbeFailure: LocalizedError {
+struct ExtensionProbeFailure: LocalizedError {
   let message: String
   init(_ message: String) { self.message = message }
   var errorDescription: String? { message }

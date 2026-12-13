@@ -1,3 +1,14 @@
+// Records storage changes under the global-storage probe prefix. In memory only: the probe reads
+// it from the other profile's instance to prove `storage.onChanged` crosses profiles.
+const sharedChanges = [];
+chrome.storage.onChanged.addListener((changes, area) => {
+  for (const [key, change] of Object.entries(changes)) {
+    if (key.startsWith("arcusis-shared-")) {
+      sharedChanges.push({ area, key, newValue: change.newValue ?? null });
+    }
+  }
+});
+
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== "arcusis-fixture-state") return;
   port.onMessage.addListener(async () => {
@@ -9,6 +20,7 @@ chrome.runtime.onConnect.addListener((port) => {
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (message.target === "offscreen") return false;
   (async () => {
+    if (message.action === "shared-changes") return { changes: sharedChanges, serviceWorker: true };
     if (message.action === "set") {
       await chrome.storage.local.set({ account: message.account });
     }

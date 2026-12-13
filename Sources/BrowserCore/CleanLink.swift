@@ -28,34 +28,62 @@ public enum CleanLink {
   ]
   private static let trackingPrefixes = ["utm_", "mtm_", "matomo_", "piwik_", "hsa_", "__cft__"]
 
-  /// Parameters that are tracking only on the sites that add them, and may be page data elsewhere.
-  private static let siteTrackingKeys: [(domains: [String], keys: Set<String>)] = [
-    (["youtube.com", "youtu.be"], ["si", "pp", "feature"]),
-    (["spotify.com"], ["si", "nd"]),
-    (["x.com", "twitter.com"], ["s", "t"]),
-    (["instagram.com"], ["img_index"]),
-    (
+  /// Parameters that are tracking only on the pages that add them, and may be page data elsewhere.
+  private struct SiteRule {
+    let appliesTo: @Sendable (_ host: String, _ path: String) -> Bool
+    let keys: Set<String>
+    var prefixes: [String] = []
+
+    func isTracking(_ key: String) -> Bool {
+      keys.contains(key) || prefixes.contains(where: key.hasPrefix)
+    }
+
+    static func domains(_ domains: [String], keys: Set<String>) -> SiteRule {
+      SiteRule(appliesTo: { host, _ in isDomain(host, in: domains) }, keys: keys)
+    }
+  }
+
+  private static let siteRules: [SiteRule] = [
+    .domains(["youtube.com", "youtu.be"], keys: ["si", "pp", "feature"]),
+    .domains(["spotify.com"], keys: ["si", "pi", "nd"]),
+    .domains(["x.com", "twitter.com"], keys: ["s", "t"]),
+    .domains(["facebook.com", "fb.com"], keys: ["rdid", "share_url", "mibextid"]),
+    .domains(
       ["linkedin.com"],
-      ["trk", "trkemail", "trackingid", "refid", "lipi", "lici", "midtoken", "midsig", "eid"]
+      keys: ["trk", "trkemail", "trackingid", "refid", "lipi", "lici", "midtoken", "midsig", "eid"]
     ),
-    (
+    .domains(
       ["tiktok.com"],
-      [
+      keys: [
         "_r", "_t", "sender_device", "sender_web_id", "is_from_webapp", "is_copy_url",
         "share_app_id", "share_link_id", "social_sharing", "source", "u_code", "preview_pb",
-        "tt_from",
+        "tt_from", "web_id", "sec_user_id", "checksum", "timestamp", "user_id", "share_author_id",
+        "share_scene", "share_item_id", "sharer_language", "ug_btm", "_d", "mid",
+        "link_reflow_popup_iteration_sharer",
       ]
     ),
-    (["reddit.com"], ["share_id", "rdt"]),
-    (["aliexpress.com", "aliexpress.us"], ["spm", "scm", "pvid", "algo_pvid", "algo_exp_id"]),
+    .domains(["reddit.com"], keys: ["share_id", "rdt", "ref", "ref_source"]),
+    .domains(
+      ["aliexpress.com", "aliexpress.us"],
+      keys: ["spm", "scm", "pvid", "algo_pvid", "algo_exp_id"]),
+    SiteRule(
+      appliesTo: { host, path in isGoogleDomain(host) && isGoogleMapsPage(host, path: path) },
+      keys: ["entry", "g_ep"]),
+    SiteRule(
+      appliesTo: { host, path in isGoogleDomain(host) && path == "/search" },
+      keys: [
+        "sca_esv", "sxsrf", "ved", "ei", "oq", "gs_lp", "sclient", "iflsig", "uact", "gs_lcrp",
+      ]),
+    SiteRule(
+      appliesTo: { host, _ in isAmazonRetailDomain(host) },
+      keys: [
+        "ref", "tag", "psc", "content-id", "crid", "sprefix", "sr", "dib", "dib_tag",
+        "linkcode", "linkid", "ascsubtag", "creative", "creativeasin", "camp", "_encoding",
+      ],
+      prefixes: ["ref_", "pd_rd_", "pf_rd_"]),
   ]
 
-  private static let amazonTrackingKeys: Set<String> = [
-    "ref", "tag", "psc", "content-id", "crid", "sprefix", "sr", "dib", "dib_tag",
-    "linkcode", "linkid", "ascsubtag", "creative", "creativeasin", "camp", "_encoding",
-  ]
-  private static let amazonTrackingPrefixes = ["ref_", "pd_rd_", "pf_rd_"]
-
+  private static let retailHostPrefixes: Set<String> = ["www", "smile", "m", "a"]
   private static let maxRedirectDepth = 3
 
   public static func clean(_ url: URL) -> URL {
@@ -72,13 +100,15 @@ public enum CleanLink {
     let hasCredentials = components.user != nil || components.password != nil
     let hasEmptyQuery = components.percentEncodedQuery == ""
     let host = components.host?.lowercased() ?? ""
+    let pagePath = components.path
     // Decode only the key for matching. Re-encoding values can turn %2B into a literal +.
     let items = components.percentEncodedQueryItems
     let kept = items?.filter {
-      !isTracking(($0.name.removingPercentEncoding ?? $0.name).lowercased(), host: host)
+      !isTracking(
+        ($0.name.removingPercentEncoding ?? $0.name).lowercased(), host: host, path: pagePath)
     }
     let path = components.percentEncodedPath
-    let cleanedPath = isAmazonDomain(host) ? pathWithoutAmazonReferral(path) : path
+    let cleanedPath = isAmazonRetailDomain(host) ? pathWithoutAmazonReferral(path) : path
     if kept?.count == items?.count && cleanedPath == path
       && !hasCredentials && !hasEmptyQuery
     {
@@ -93,17 +123,11 @@ public enum CleanLink {
     return components.url ?? url
   }
 
-  private static func isTracking(_ key: String, host: String) -> Bool {
+  private static func isTracking(_ key: String, host: String, path: String) -> Bool {
     if trackingKeys.contains(key) || trackingPrefixes.contains(where: key.hasPrefix) {
       return true
     }
-    let siteRule = siteTrackingKeys.first { isDomain(host, in: $0.domains) }
-    if siteRule?.keys.contains(key) == true { return true }
-    if isAmazonDomain(host) {
-      return amazonTrackingKeys.contains(key)
-        || amazonTrackingPrefixes.contains(where: key.hasPrefix)
-    }
-    return false
+    return siteRules.contains { $0.appliesTo(host, path) && $0.isTracking(key) }
   }
 
   /// Amazon appends `/ref=…` segments that only identify the click source.
@@ -134,9 +158,17 @@ public enum CleanLink {
       && (previous == "co" || previous == "com") && last.count == 2
   }
 
-  private static func isAmazonDomain(_ host: String) -> Bool {
+  private static func isGoogleMapsPage(_ host: String, path: String) -> Bool {
+    host.hasPrefix("maps.") || path == "/maps" || path.hasPrefix("/maps/")
+  }
+
+  /// Amazon's storefronts, not its other subdomains such as `aws.amazon.com`.
+  private static func isAmazonRetailDomain(_ host: String) -> Bool {
     let labels = host.split(separator: ".")
     guard let amazon = labels.lastIndex(of: "amazon") else { return false }
+    let prefix = labels[..<amazon]
+    guard prefix.isEmpty || (prefix.count == 1 && retailHostPrefixes.contains(String(prefix[0])))
+    else { return false }
     let suffix = Array(labels[(amazon + 1)...])
     if suffix.count == 1 { return suffix[0] == "com" || suffix[0].count == 2 }
     return suffix.count == 2 && ["co", "com"].contains(suffix[0]) && suffix[1].count == 2

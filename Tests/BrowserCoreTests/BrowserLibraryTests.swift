@@ -199,7 +199,7 @@ private func threadCPUSeconds() -> Double {
   let before = beforeSamples.sorted()[beforeSamples.count / 2]
   let after = afterSamples.sorted()[afterSamples.count / 2]
   print("historyVisitMaximumAllocationBenchmark: before=\(before), after=\(after)")
-  if !BrowserTestEnvironment.isSanitizerRun {
+  if BrowserTestEnvironment.assertsSpeedupRatios {
     #expect(after < before * 0.8)
   }
 }

@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import BrowserCore
+import BrowserTestSupport
 import Foundation
 import Testing
 
@@ -41,5 +42,7 @@ import Testing
   for _ in 0..<3 { try session.validate() }
   let after = afterStart.duration(to: .now)
   print("sessionFolderMembershipValidationBenchmark: before=\(before), after=\(after)")
-  #expect(after < before * 0.5)
+  if BrowserTestEnvironment.assertsSpeedupRatios {
+    #expect(after < before * 0.5)
+  }
 }

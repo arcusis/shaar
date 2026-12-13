@@ -24,7 +24,7 @@ import XCTest
     _ = NSApplication.shared
     let previous = NSApp.keyWindow
     let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-      .appending(path: "Evidence/issue-1271")
+      .appending(path: "build/Verification/ShaarBoxModel")
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     let box = InspectorSelection.Box(
       width: 180, height: 48, contentWidth: 136, contentHeight: 24,

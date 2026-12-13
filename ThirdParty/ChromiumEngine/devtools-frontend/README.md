@@ -16,19 +16,20 @@ The Chromium registration patch imports that one shared file and lists
 `third_party/devtools-frontend/src/front_end/panels/shaar`. The frontend's
 `devtools_entrypoint` target generates the GRD.
 
-The shared checkout for unit tests on this machine is
-`/Users/david/shaar-engine/devtools-frontend`, pinned to
-`12ada949de6a27116dea47c600da5322f44c64f4`. Build and test it through
-`shaar-heavy`, with `depot_tools` on `PATH`, `DEPOT_TOOLS_UPDATE=0`, and
-`NINJA_CORE_LIMIT=4`. Do not set `DEPOT_TOOLS_BOOTSTRAP_PYTHON3=0`. That
-selects vpython's Python 3.8, and current `autoninja` needs Python 3.11.
-On this machine the gitignored `depot_tools/python3_bin_reldir.txt` points at
-uv's Python 3.13. `npm test` also runs end-to-end tests unless the path is
-`front_end/<suite>`. Upstream `front_end/core/common/SettingRegistration.test.ts`
-passed 8 tests on this checkout. After staging,
-`front_end/panels/shaar/build-info/BuildInfoPanel.test.ts` passed 1 test.
-Its `front_end/` directory is the standalone
-layout, so the registration patch applies there with `git apply -p4`.
+To run the frontend unit tests, use a standalone `devtools-frontend` checkout
+pinned to `12ada949de6a27116dea47c600da5322f44c64f4` (referred to below as
+`<devtools-frontend-checkout>`). Put `depot_tools` on `PATH` and set
+`DEPOT_TOOLS_UPDATE=0` and `NINJA_CORE_LIMIT=4`. Do not set
+`DEPOT_TOOLS_BOOTSTRAP_PYTHON3=0`. That selects vpython's Python 3.8, and
+current `autoninja` needs Python 3.11, so point
+`depot_tools/python3_bin_reldir.txt` (gitignored) at a Python 3.11 or newer
+install. `npm test` also runs end-to-end tests unless the path is
+`front_end/<suite>`. Upstream
+`front_end/core/common/SettingRegistration.test.ts` passes 8 tests on this
+checkout. After staging,
+`front_end/panels/shaar/build-info/BuildInfoPanel.test.ts` passes 1 test.
+Its `front_end/` directory is the standalone layout, so the registration patch
+applies there with `git apply -p4`.
 
 ## Add a feature
 

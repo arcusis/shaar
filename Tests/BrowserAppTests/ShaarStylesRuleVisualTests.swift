@@ -17,7 +17,7 @@ import XCTest
     _ = NSApplication.shared
     let previous = NSApp.keyWindow
     let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-      .appending(path: "Evidence/issue-1269")
+      .appending(path: "build/Verification/ShaarStylesRule")
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     let inspector = InspectorModel(
       target: .init(

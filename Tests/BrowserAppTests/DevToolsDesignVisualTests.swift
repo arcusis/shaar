@@ -16,7 +16,7 @@ import XCTest
     _ = NSApplication.shared
     let previous = NSApp.keyWindow
     let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-      .appending(path: "Evidence/issue-1124")
+      .appending(path: "build/Verification/DevToolsDesign")
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     for scheme in [ColorScheme.light, .dark] {
       for mode in DevToolsMock.Mode.allCases {

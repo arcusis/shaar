@@ -3,9 +3,23 @@
 build/
 /Notebook/Hebrew_String_Inventory.csv
 .DS_Store
+!Resources/Installer/.DS_Store
 node_modules/
 .venv/
 __pycache__/
 *.xcuserstate
 xcuserdata/
 Resources/Signing/Shaar.provisionprofile
+
+# Local agent and tooling state
+.claude/
+.codex/
+.gemini/
+.grok/
+AGENTS.md
+
+# Verification output and merge or log leftovers
+Evidence/
+*.orig
+*.rej
+*.log

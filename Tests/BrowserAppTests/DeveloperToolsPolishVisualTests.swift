@@ -131,7 +131,7 @@ import XCTest
     size: CGSize = CGSize(width: 320, height: 620)
   ) throws {
     let phase = ProcessInfo.processInfo.environment["SHAAR_DEVTOOLS_CAPTURE_PHASE"]
-    let base = phase == nil ? "build/Verification/DeveloperToolsPolish" : "Evidence/issue-1069"
+    let base = "build/Verification/DeveloperToolsPolish"
     let prefix = phase.map { "\($0)-" } ?? ""
     let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
       .appending(path: base)

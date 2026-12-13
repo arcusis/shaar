@@ -55,7 +55,7 @@ def main() -> None:
     executable = options.app.resolve() / "Contents/MacOS/ShaarVerification"
     pin = read_report(options.app / "Contents/Resources/ChromiumEngine/pin.json")
     tag = pin.get("releaseTag")
-    native_tag = "engine-157.0.8103.51-shaar.60"
+    native_tag = "engine-157.0.8103.51-shaar.61"
     if tag not in ("engine-157.0.8103.51-shaar.56", native_tag):
         parser.error("Page menu verification requires the .56 or .60 engine")
     options.receipt.parent.mkdir(parents=True, exist_ok=True)

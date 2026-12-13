@@ -476,13 +476,26 @@
    // Returns the current instance for `context`.
    static StorageFrontend* Get(content::BrowserContext* context);
  
-@@ -114,13 +149,15 @@
+@@ -107,6 +142,12 @@
+   void DeleteStorageSoon(const ExtensionId& extension_id,
+                          base::OnceClosure done_callback);
+ 
++  // The six data methods below share one rule. With `allow_shared` false (the
++  // default) they use this profile's own storage even for an extension that
++  // has shared storage, which is how a profile's own copy is read or replaced.
++  // Callers that act for the extension (the chrome.storage API) pass true for
++  // regular profiles so a global extension reaches the shared store.
++  //
+   // For a given `extension` and `storage_area`, retrieves a map of key value
+   // pairs from storage and fires `callback` with the result. If `keys` is
+   // specified, only the specified keys are retrieved. Otherwise, all data is
+@@ -114,13 +155,15 @@
    void GetValues(scoped_refptr<const Extension> extension,
                   StorageAreaNamespace storage_area,
                   std::optional<std::vector<std::string>> keys,
 -                 base::OnceCallback<void(GetResult)> callback);
 +                 base::OnceCallback<void(GetResult)> callback,
-+                 bool allow_shared = true);
++                 bool allow_shared = false);
  
    // For a given `extension` and `storage_area`, retrieves a list of keys and
    // fires `callback` with the result.
@@ -490,17 +503,17 @@
                 StorageAreaNamespace storage_area,
 -               base::OnceCallback<void(GetKeysResult)> callback);
 +               base::OnceCallback<void(GetKeysResult)> callback,
-+               bool allow_shared = true);
++               bool allow_shared = false);
  
    // For a given `extension` and `storage_area`, determines the number of bytes
    // in use and fires `callback` with the result. If `keys` is specified, the
-@@ -129,31 +166,41 @@
+@@ -129,31 +172,41 @@
    void GetBytesInUse(scoped_refptr<const Extension> extension,
                       StorageAreaNamespace storage_area,
                       std::optional<std::vector<std::string>> keys,
 -                     base::OnceCallback<void(size_t)> callback);
 +                     base::OnceCallback<void(size_t)> callback,
-+                     bool allow_shared = true);
++                     bool allow_shared = false);
  
    // For a given `extension` and `storage_area`, sets the values specified by
    // `values` in storage and fires `callback`.
@@ -509,7 +522,7 @@
             base::DictValue values,
 -           base::OnceCallback<void(ResultStatus)> callback);
 +           base::OnceCallback<void(ResultStatus)> callback,
-+           bool allow_shared = true);
++           bool allow_shared = false);
  
    // For a given `extension` and `storage_area`, removes the items specified by
    // `keys` from storage and fires `callback`.
@@ -518,7 +531,7 @@
                const std::vector<std::string>& keys,
 -              base::OnceCallback<void(ResultStatus)> callback);
 +              base::OnceCallback<void(ResultStatus)> callback,
-+              bool allow_shared = true);
++              bool allow_shared = false);
  
    // For a given `extension` and `storage_area`, clears the storage and fires
    // `callback`.
@@ -526,7 +539,7 @@
               StorageAreaNamespace storage_area,
 -             base::OnceCallback<void(ResultStatus)> callback);
 +             base::OnceCallback<void(ResultStatus)> callback,
-+             bool allow_shared = true);
++             bool allow_shared = false);
  
    // Gets the Settings change callback.
    SettingsChangedCallback GetObserver();
@@ -540,7 +553,7 @@
    void SetCacheForTesting(settings_namespace::Namespace settings_namespace,
                            std::unique_ptr<ValueStoreCache> cache);
  
-@@ -179,6 +226,29 @@
+@@ -179,6 +232,29 @@
  
    void Init(scoped_refptr<value_store::ValueStoreFactory> storage_factory);
  
@@ -570,7 +583,7 @@
    // Should be called on the UI thread after a read has been performed in
    // `storage_area`. Fires `callback` with the keys from `result`.
    void OnReadKeysFinished(base::OnceCallback<void(GetKeysResult)> callback,
-@@ -197,6 +267,7 @@
+@@ -197,6 +273,7 @@
    // `callback` with the `result` from the write operation.
    void OnWriteFinished(const ExtensionId& extension_id,
                         StorageAreaNamespace storage_area,

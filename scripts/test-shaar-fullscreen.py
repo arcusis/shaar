@@ -21,7 +21,7 @@ from engine_fixture import Fixture
 from probe_runner import probe_directory, read_report, receipt_output_path, verification_app_path
 
 
-TAG = "engine-157.0.8103.51-shaar.60"
+TAG = "engine-157.0.8103.51-shaar.61"
 REVISION = "653674df293788cf4932c40d914e9e15b41a2d31"
 PATCH = "ThirdParty/ChromiumEngine/patches/0166-shaar-embedded-tab-fullscreen.patch"
 PATCH_SHA256 = "5b8ff58af9ae71d8c8450734cc1cef88f65fa1e6a0edda45d3359028874b188e"

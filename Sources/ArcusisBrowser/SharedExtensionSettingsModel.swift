@@ -86,6 +86,7 @@ final class SharedExtensionSettingsModel {
   private var reconcileIDs: [UUID: UUID] = [:]
   private var engineKnowsGlobalIDs = false
   @ObservationIgnored private var pinWrite: Task<Void, Never>?
+  @ObservationIgnored private var engineScopeChange: Task<Void, Never>?
   @ObservationIgnored private var pinWritesInFlight = 0
   private(set) var rows: [SharedExtensionSettingsRow] = []
   private(set) var error: String?
@@ -210,6 +211,14 @@ final class SharedExtensionSettingsModel {
   func promote(
     extensionID: String, from profileID: UUID, pinned: Bool
   ) async throws {
+    try await serializingEngineScopeChange { [self] in
+      try await performPromote(extensionID: extensionID, from: profileID, pinned: pinned)
+    }
+  }
+
+  private func performPromote(
+    extensionID: String, from profileID: UUID, pinned: Bool
+  ) async throws {
     let installed = try await adapter.list(profileID: profileID)
     guard let item = installed.first(where: { $0.id == extensionID }) else {
       throw GlobalExtensionError.notInstalled
@@ -230,11 +239,19 @@ final class SharedExtensionSettingsModel {
     ExtensionManagerModel.refreshInstalled()
   }
 
-  /// Make an extension profile-only again: copy its shared storage into `profileID`, remove it
-  /// from the catalog and drop its shared pin. Every profile keeps the copy it already has, but the
-  /// browser stops installing or syncing it, so profiles that never had it do not get it and the
-  /// user manages each remaining copy on its own. Other profiles' own storage is as they left it.
+  /// Make an extension profile-only again: the engine copies its shared storage into every loaded
+  /// profile that has the extension (so each stays signed in), then the extension leaves the
+  /// catalog and loses its shared pin. Every profile keeps the copy it already has, but the browser
+  /// stops installing or syncing it, so profiles that never had it do not get it and the user
+  /// manages each remaining copy on its own. `profileID` is only the profile the user acted in;
+  /// it need not have the extension. A copy that fails leaves the extension global.
   func demote(extensionID: String, from profileID: UUID) async throws {
+    try await serializingEngineScopeChange { [self] in
+      try await performDemote(extensionID: extensionID, from: profileID)
+    }
+  }
+
+  private func performDemote(extensionID: String, from profileID: UUID) async throws {
     await flushPins()
     let previous = await home.snapshot.ids
     try await applyEngineGlobalSet(
@@ -251,6 +268,12 @@ final class SharedExtensionSettingsModel {
   /// Tell the engine the global ID set once per session so it routes storage before the first
   /// extension runs. Failures are retried by the next reconcile.
   private func syncEngineGlobalIDs(from profileID: UUID) async {
+    try? await serializingEngineScopeChange { [self] in
+      await performEngineSync(from: profileID)
+    }
+  }
+
+  private func performEngineSync(from profileID: UUID) async {
     guard !engineKnowsGlobalIDs else { return }
     let ids = await home.snapshot.ids
     do {
@@ -259,6 +282,21 @@ final class SharedExtensionSettingsModel {
     } catch {
       engineKnowsGlobalIDs = false
     }
+  }
+
+  /// Promote, demote and the startup sync each read the catalog and then tell the engine its new
+  /// global set. They run one at a time in call order, so every one reads the catalog only after
+  /// the previous one finished and the engine's set cannot fall behind the catalog.
+  private func serializingEngineScopeChange(
+    _ change: @escaping @MainActor () async throws -> Void
+  ) async throws {
+    let previous = engineScopeChange
+    let current = Task { @MainActor in
+      await previous?.value
+      try await change()
+    }
+    engineScopeChange = Task { _ = await current.result }
+    try await current.value
   }
 
   /// Engines without shared global storage have nothing to move, so they count as success.

@@ -14,7 +14,8 @@ import ShaarEngineABI
 /// profiles, so only the engine probe run executes them.
 extension ExtensionProbe {
   /// A profile-only extension keeps its own `chrome.storage`; promoting it to global shares
-  /// `local` and `session` storage across regular profiles; demoting it separates them again.
+  /// `local` and `session` storage across regular profiles; demoting it separates them again, and
+  /// every profile that has the extension keeps the shared values it had at that moment.
   /// Returns the last popup so the caller can check that dismissing closes it.
   func checkGlobalSharing(spaces: [BrowserSpace], extensionID: String) async throws
     -> String?
@@ -71,18 +72,25 @@ extension ExtensionProbe {
     try await sharedRemove(popup, area: "session", key: sessionKey)
     try await adapter.setGlobalExtensions(
       profileID: profileA, change: .demote(extensionID), ids: [String]())
-    checks.append("demoting copies shared storage into profile A and ends sharing")
+    checks.append("demoting copies shared storage into each profile with the extension")
 
     popup = try await openPopup(spaces[0])
     let keptInA = try await sharedRead(popup, area: "local", key: localKey)
     try expect(
       keptInA == fromA, "profile A keeps the shared values in its own storage after demote")
+    popup = try await openPopup(spaces[1])
+    let keptInB = try await sharedRead(popup, area: "local", key: localKey)
+    try expect(
+      keptInB == fromA, "after demote profile B keeps the shared sign-in in its own storage")
+    popup = try await openPopup(spaces[0])
     try await sharedWrite(popup, area: "local", key: localKey, value: "a-only-after-demote")
     popup = try await openPopup(spaces[1])
-    let afterDemote = try await sharedRead(popup, area: "local", key: localKey)
+    let separateInB = try await sharedRead(popup, area: "local", key: localKey)
     try expect(
-      afterDemote == nil,
-      "after demote profile B's own storage is separate again and never saw the shared value")
+      separateInB == fromA,
+      "after demote profile B is separate again and never sees profile A's later write")
+    // Demote gave profile B the shared account; later phases expect its own fixture account.
+    _ = try await command(popup.id, message: ["action": "set", "account": "beta"])
     popup = try await openPopup(spaces[0])
     try await sharedRemove(popup, area: "local", key: localKey)
     return popup.id

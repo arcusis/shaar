@@ -69,6 +69,15 @@ class GlobalExtensionStorage final
   // storage call of a new launch already routes correctly.
   void SetGlobalIds(std::set<extensions::ExtensionId> ids);
 
+  // Loaded regular profiles that have `extension_id` installed, enabled or
+  // not. They are the profiles a demotion must restore the shared data into.
+  std::vector<Profile*> ProfilesWithCopy(
+      const extensions::ExtensionId& extension_id);
+
+  // True when every profile on disk is loaded. Only then does "no loaded
+  // profile has this extension" mean that no profile has it.
+  bool AllKnownProfilesLoaded();
+
   base::FilePath Root();
   SharedValueStoreCache* SharedCache(
       extensions::settings_namespace::Namespace settings_namespace);

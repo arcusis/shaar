@@ -13,8 +13,11 @@
 #include "chrome/browser/shaar/public/shaar_engine.h"
 
 // Handles SHAAR_OP_EXTENSION_GLOBAL_SET. The scope is exactly one regular
-// profile: the acting profile whose existing storage seeds a promotion and
-// receives a demotion. Arguments, schemaVersion 1:
+// profile, the acting profile. Its existing storage seeds a promotion. A
+// demotion restores the shared data into every loaded regular profile that has
+// the extension installed (the acting profile need not be one), and changes the
+// global set only after all of those copies succeeded. Arguments,
+// schemaVersion 1:
 //   {"action":"sync","extensionIds":[...]}
 //   {"action":"promote","extensionId":"...","extensionIds":[...]}
 //   {"action":"demote","extensionId":"...","extensionIds":[...]}

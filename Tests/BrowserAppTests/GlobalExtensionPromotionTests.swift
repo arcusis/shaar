@@ -316,6 +316,92 @@ struct GlobalExtensionPromotionTests {
     #expect(preferences.pinnedExtensionIDs(for: fixture.first) == [extensionID])
   }
 
+  @Test func promotingFromAnUnpinnedProfileKeepsAPinAnotherProfileHad() async throws {
+    let fixture = try GlobalExtensionFixture(secondHasExtension: true)
+    defer { fixture.cleanUp() }
+    let preferences = BrowserPreferencesStore(fileURL: nil)
+    preferences.setExtension(extensionID, pinned: true, for: fixture.second)
+    let first = ExtensionManagerModel.shared(
+      runtime: PinRuntime(), preferences: preferences, profileID: fixture.first,
+      globalExtensions: fixture.model)
+
+    await first.setGlobal(extensionID, global: true)?.value
+
+    #expect(fixture.model.pinnedIDs == [extensionID])
+    #expect(try await fixture.reopenedHome().snapshot.pinned == [extensionID])
+    #expect(preferences.pinnedExtensionIDs(for: fixture.first).isEmpty)
+    #expect(preferences.pinnedExtensionIDs(for: fixture.second).isEmpty)
+  }
+
+  @Test func demotingAGloballyPinnedExtensionPinsItInEveryProfileThatHoldsIt() async throws {
+    let fixture = try GlobalExtensionFixture(secondHasExtension: true)
+    defer { fixture.cleanUp() }
+    let preferences = BrowserPreferencesStore(fileURL: nil)
+    let runtime = PinRuntime()
+    let first = ExtensionManagerModel.shared(
+      runtime: runtime, preferences: preferences, profileID: fixture.first,
+      globalExtensions: fixture.model)
+    let second = ExtensionManagerModel.shared(
+      runtime: runtime, preferences: preferences, profileID: fixture.second,
+      globalExtensions: fixture.model)
+    first.setPinned(extensionID, pinned: true)
+    await first.setGlobal(extensionID, global: true)?.value
+    #expect(second.pinnedIDs == [extensionID])
+
+    await first.setGlobal(extensionID, global: false)?.value
+
+    #expect(preferences.pinnedExtensionIDs(for: fixture.first) == [extensionID])
+    #expect(preferences.pinnedExtensionIDs(for: fixture.second) == [extensionID])
+    #expect(second.pinnedIDs == [extensionID])
+  }
+
+  @Test func demotingAnUnpinnedGlobalExtensionLeavesEveryProfileUnpinned() async throws {
+    let fixture = try GlobalExtensionFixture(secondHasExtension: true)
+    defer { fixture.cleanUp() }
+    let preferences = BrowserPreferencesStore(fileURL: nil)
+    let first = ExtensionManagerModel.shared(
+      runtime: PinRuntime(), preferences: preferences, profileID: fixture.first,
+      globalExtensions: fixture.model)
+    await first.setGlobal(extensionID, global: true)?.value
+
+    await first.setGlobal(extensionID, global: false)?.value
+
+    #expect(preferences.allPinnedExtensionIDs().isEmpty)
+  }
+
+  @Test func clearingAPinRemovesItFromEveryProfile() {
+    let preferences = BrowserPreferencesStore(fileURL: nil)
+    let first = UUID()
+    let second = UUID()
+    preferences.setExtension(extensionID, pinned: true, forProfiles: [first, second])
+    preferences.setExtension(otherID, pinned: true, for: second)
+
+    preferences.clearExtensionPin(extensionID)
+
+    #expect(preferences.pinnedExtensionIDs(for: first).isEmpty)
+    #expect(preferences.pinnedExtensionIDs(for: second) == [otherID])
+  }
+
+  @Test func aFailedPinSaveRestoresTheSavedPinsAndReportsTheError() async throws {
+    let fixture = try GlobalExtensionFixture(
+      catalog:
+        #"{"schemaVersion":2,"intents":[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","approvedVersion":"1.2"}],"pinned":[]}"#
+    )
+    defer { fixture.cleanUp() }
+    await fixture.model.loadCatalog()
+    // A directory where the catalog file belongs makes the next atomic save fail.
+    try FileManager.default.removeItem(at: fixture.file)
+    try FileManager.default.createDirectory(at: fixture.file, withIntermediateDirectories: false)
+
+    fixture.model.setPinned(extensionID, pinned: true)
+    #expect(fixture.model.pinnedIDs == [extensionID])
+    await fixture.model.flushPins()
+
+    #expect(fixture.model.pinnedIDs.isEmpty)
+    #expect(
+      fixture.model.error == SettingsL10n.string("Could not update the extension. Try again."))
+  }
+
   @Test func onlyWebStoreOrGlobalExtensionsOfferAScopeChange() async throws {
     let fixture = try GlobalExtensionFixture(
       catalog:

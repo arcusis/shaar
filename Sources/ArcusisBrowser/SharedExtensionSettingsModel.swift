@@ -123,6 +123,12 @@ final class SharedExtensionSettingsModel {
 
   func isGlobal(_ extensionID: String) -> Bool { globalIDs.contains(extensionID) }
 
+  /// Profiles that hold a copy of a global extension, as of the last reload.
+  func profileIDsWithExtension(_ extensionID: String) -> [UUID] {
+    guard let row = rows.first(where: { $0.id == extensionID }) else { return [] }
+    return row.profiles.filter { $0.value.enabled != nil }.map(\.key)
+  }
+
   /// Reads the catalog file so toolbars know which extensions are global and pinned.
   /// `adoptingProfilePins` carries pins saved per profile by earlier versions; a catalog that
   /// predates global pins takes them once.
@@ -294,9 +300,17 @@ final class SharedExtensionSettingsModel {
     pinWritesInFlight += 1
     pinWrite = Task { [home] in
       await previousWrite?.value
-      try? await home.setPinned(ids)
+      do { try await home.setPinned(ids) } catch { await pinSaveFailed() }
       pinWritesInFlight -= 1
     }
+  }
+
+  /// A pin that did not reach the catalog file must not stay on screen. Later writes carry the
+  /// full pin list, so only the last failed write restores the saved pins.
+  private func pinSaveFailed() async {
+    error = SettingsL10n.string("Could not update the extension. Try again.")
+    let saved = await home.snapshot
+    if pinWritesInFlight <= 1 { pinnedIDs = saved.pinned }
   }
 
   func flushPins() async {

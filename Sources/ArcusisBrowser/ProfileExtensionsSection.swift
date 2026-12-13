@@ -125,7 +125,8 @@ struct SharedExtensionSettingsSection: View {
       } else {
         ContentUnavailableView(
           SettingsL10n.string("No Extensions"), systemImage: "puzzlepiece.extension",
-          description: Text(SettingsL10n.string("Extensions you add appear here for this profile."))
+          description: Text(
+            SettingsL10n.string("Make an extension global to use it in every profile."))
         )
         .padding(.vertical, 12)
       }

@@ -107,10 +107,28 @@ final class BrowserPreferencesStore {
   }
 
   func setExtension(_ id: String, pinned: Bool, for profileID: UUID) {
+    applyExtensionPin(id, pinned: pinned, for: profileID)
+    save()
+  }
+
+  /// Pins or unpins one extension in each listed profile with a single save.
+  func setExtension(_ id: String, pinned: Bool, forProfiles profileIDs: [UUID]) {
+    for profileID in profileIDs { applyExtensionPin(id, pinned: pinned, for: profileID) }
+    save()
+  }
+
+  /// Drops one extension's pin from every profile, once it is pinned browser-wide instead.
+  func clearExtensionPin(_ id: String) {
+    for profileID in Array(pinnedExtensions.keys) {
+      applyExtensionPin(id, pinned: false, for: profileID)
+    }
+    save()
+  }
+
+  private func applyExtensionPin(_ id: String, pinned: Bool, for profileID: UUID) {
     var ids = pinnedExtensionIDs(for: profileID).filter { $0 != id }
     if pinned { ids.append(id) }
     pinnedExtensions[profileID] = ids.isEmpty ? nil : ids
-    save()
   }
 
   /// Local Developer mode for unpacked extensions. The engine pref is separate and may refuse.

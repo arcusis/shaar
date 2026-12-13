@@ -1,34 +1,40 @@
 # Engine source build and patches
 
-Normal bundles, CI and releases fetch the prebuilt archive pinned in `ThirdParty/ArdiaCore/pin.json`. `scripts/build-engine-source.py` is an opt-in local source-build runner; its output is not automatically used by `fetch-engine.sh` or `bundle-app.sh`.
+Normal bundles, CI and releases fetch the prebuilt archive pinned in `ThirdParty/ChromiumEngine/pin.json`. Production pins `engine-157.0.8103.51-shaar.59`, which Shaar 0.3.1 ships. `scripts/fetch-engine.sh` checks the archive SHA-256 and the extracted framework payload. `scripts/build-chromium-157-source.py` is the opt-in source-build runner; its output is not used by `fetch-engine.sh` or `bundle-app.sh`. Engine archives are published as GitHub releases tagged `engine-157.0.8103.51-shaar.<n>`; the recent ones link their source manifest and list the archive SHA-256.
 
-`ThirdParty/ArdiaCore/source-build.json` pins the Ardia source commit/tree, Chromium 155.0.8059.84, ungoogled source commits, depot_tools, Siso, Git LFS archive digest and the local patch digest. Inspect the plan without starting compilation:
+`ThirdParty/ChromiumEngine/source-build.json` pins Chromium 157.0.8103.51, ungoogled-chromium and ungoogled-chromium-macos source commits, `depot_tools`, the Siso and Git LFS toolchain, the Shaar layer tree digest, the ordered patch list and the required exports. The layer lives in `ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/` and the patches in `ThirdParty/ChromiumEngine/patches/`. See [[Engine_Shaar_Layer_Design]] for the layer design and [[Engine_ABI_Conventions]] for the C ABI.
+
+## Running a source build
 
 ```sh
-.venv/bin/python scripts/build-engine-source.py
-.venv/bin/python -m unittest discover -s Tests/EngineSourceBuildTests
+python3 scripts/build-chromium-157-source.py /path/to/fresh/build-root
 ```
 
-Passing `--run` prepares and builds under ignored, owner-only `build/EngineSource`. The runner verifies source identities and clean reusable inputs, stages checked upstream script substitutions, isolates tool caches, caps sync at four jobs and build at six, and enforces a 100 GiB free-space floor. Stage logs and `receipt.json` bind configuration, scripts, toolchain, patch and resulting framework hashes; they are local evidence, not signed independent provenance.
+The runner creates fresh Chromium, ungoogled-chromium and ungoogled-chromium-macos checkouts under the build root. It applies the pinned upstream stack, copies the Shaar layer, applies the manifest patch list, records `applied-patches.json`, generates `Release_GN_arm64`, builds `chrome_framework` and the layer unit tests, and runs them. Options `--prepare-only`, `--resume-after-sync`, `--resume-after-core` and `--resume-after-upstream` stop or resume the stages; `--chromium-reference` accepts a local object reference while checkout files stay fresh. The builder uses `SHAAR_BUILD_WRAPPER` when set, otherwise `autoninja`.
 
-The DevTools frontend overlay staging script rejects symlinked source files so staging cannot copy content from outside the pinned overlay.
+Facts that matter when running it:
 
-The ABI contract checker requires source-build patch paths to remain inside the repository before reading their pinned contents.
-Symlink loops in those paths are reported as invalid repository paths rather than escaping as a pathlib traceback.
-The engine payload CLI reports non-UTF-8 pin files as malformed through its machine-readable failure report.
-The test-engine fetcher rejects symlinked cached archive paths before invoking `gh`.
-The pinned engine fetcher refuses symlinks at its archive and `.partial` cache paths before invoking `curl`.
-The engine payload verifier also rejects symlink cycles even when archive and extracted framework entries match exactly.
+- Run source builds on a dedicated release or build host, not on a developer laptop. The manifest sets 4 sync jobs and 8 build jobs, and records a 100 GiB free-space floor; the runner itself refuses to start with less than 25 GiB free.
+- Sync is shallow: the Chromium clone uses `--depth 1` and `gclient sync --no-history`.
+- The generated `args.gn` sets `shaar_enable_probe_exports = true`, so CI probe symbols such as `_shaar_tab_get_probe_state` are exported. The runner does not set `concurrent_links`; an earlier value of 1 conflicted with `use_thin_lto = true` (#3767).
+- Chromium 157 replaced `BrowserList` with `GlobalBrowserCollection` (`chrome/browser/ui/browser_window/public/global_browser_collection.h`). The layer observes it through `BrowserCollectionObserver`.
+- Verify a patched tree with `python3 scripts/engine_patches.py --verify-tree <src>` (add `--builder-receipt <root>/applied-patches.json` for a tree built by the runner). Apply the series to a clean checkout with `bash scripts/engine-apply-patches.sh <src>`. The receipt is embedded in the engine archive; fetch and bundle verification reject a missing or incomplete patch series. It records the patch inputs and application run. It does not attest the compiled binary's source provenance.
 
-The reviewed `patches/profile-download-directory.patch` adds `ac_downloads_directory_get` and `ac_downloads_directory_set` for exact loaded normal profiles. It rejects private/shutdown/policy-controlled profiles and unusable directory paths. Chromium `DownloadPrefs` and its `PrefService` remain the authority. This patch is not present in the prebuilt archive. Shaar now persists a per-profile folder choice and can scan it in Library, but the shipped engine still does not apply the choice to browser downloads. Compilation and runner tests do not prove per-profile runtime download isolation, restart persistence, UI behavior, signing or release readiness.
+Test the runner and the engine tooling with the Python suites under `Tests/ShaarEngineSourceBuildTests`, `Tests/EnginePatchTests`, `Tests/EnginePayloadTests`, `Tests/EngineBundleTests` and `Tests/FetchEngineTests`; `scripts/test-python.py` discovers them. Passing tests does not prove runtime behavior, signing or release readiness.
 
-Further source-build experiments on feature branches must be documented as pending until merged. The pinned engine's pending-navigation Quit crash is separate from this download-directory patch; see [[Quit_Exit_Verification]]. Upstream notices and detailed source inputs: [ArdiaCore README](../ThirdParty/ArdiaCore/README.md).
+## Hardening notes
 
-## Chromium 157 Shaar engine builds (`ThirdParty/ChromiumEngine`)
+- The DevTools frontend overlay staging script rejects symlinked source files, so staging cannot copy content from outside the pinned overlay.
+- The ABI contract checker requires source-build patch paths to stay inside the repository before reading their pinned contents. Symlink loops in those paths are reported as invalid repository paths.
+- The engine payload CLI reports non-UTF-8 pin files as malformed through its machine-readable failure report. The payload verifier also rejects symlink cycles.
+- The test-engine fetcher and the pinned engine fetcher refuse symlinked cache and `.partial` archive paths before invoking `gh` or `curl`.
 
-- **Dedicated build host:** Always run Chromium 157 source builds on the Office Mac Mini (`arcusis-ci-mac`), never on a developer laptop. Cap `autoninja` at `-j 6` on 16 GB RAM hosts.
-- **Disk & toolchain requirements:** Use a shallow `--depth 1` Chromium checkout plus `gclient sync --no-history` so the full checkout + build fits comfortably within 160 GiB. Install the pinned `git-lfs` binary from `ThirdParty/ChromiumEngine/source-build.json` and ensure Xcode's `MetalToolchain` component is installed (`xcodebuild -downloadComponent MetalToolchain`) for ANGLE Metal shaders.
-- **Chromium 157 API notes:** `BrowserList` was replaced by `GlobalBrowserCollection` (`chrome/browser/ui/browser_window/public/global_browser_collection.h`); invoke activation via `BrowserCollectionObserver` on `GetPlatformDelegate()`. Always set `shaar_enable_probe_exports = true` in `args.gn` so CI probe symbols (`_shaar_tab_get_probe_state`, etc.) are exported, and do not set `concurrent_links = 1` alongside `use_thin_lto = true`.
-- **Keychain signing note:** Local ad-hoc `bundle-app.sh` builds (`--sign -`) have no Team ID, so macOS prompts for `Shaar Safe Storage` Keychain access on every rebuild. Shipping releases signed with Developer ID (`scripts/release.sh --notarize --upload`) bind `Shaar Safe Storage` to Team ID `F9Z784RA6D` and `com.arcusis.browser` with zero Keychain prompts on install or update.
+## Downloads directory
 
-Related: [[Build_And_Run]], [[Engine_Interop_Boundary]], [[Download_Library]], [[Releasing]].
+The layer's downloads module (`shaar_downloads.cc`) gets and sets the download directory of one loaded regular profile through Chromium's `DownloadPrefs`. It rejects private and policy-controlled profiles and directories that are not absolute, existing and writable, and it turns off Chromium's save-location prompt so the chosen directory is used directly. See [[Download_Library]]. Compilation and runner tests do not prove per-profile runtime download isolation, restart persistence, UI behavior, signing or release readiness.
+
+## Keychain and signing
+
+Local ad-hoc `bundle-app.sh` builds have no Team ID, so macOS prompts for `Shaar Safe Storage` Keychain access on every rebuild. Release builds signed with Developer ID (`scripts/release.sh --notarize --upload`) bind `Shaar Safe Storage` to the Shaar team identifier and the `com.arcusis.browser` application identifier; see [[Releasing]].
+
+Related: [[Build_And_Run]], [[Engine_Interop_Boundary]], [[Download_Library]], [[Releasing]], [[Quit_Exit_Verification]].

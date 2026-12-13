@@ -1,5 +1,7 @@
 # Engine module: navigation, load state, and new-window requests
 
+History: this specification comes from the issue #418 migration to the Shaar-owned engine layer, written against Chromium 155 and the ArdiaCore integration. References to Chromium 155, Ardia, `ac_*` and `ArdiaCore` describe that source, and `$ENGINE_SOURCE` is the read-only reference build root used then, not part of this repository. The shipped engine is Chromium 157 with the layer in `ThirdParty/ChromiumEngine/layer/`; see [[Engine_Shaar_Layer_Design]] and [[Engine_Source_Build]].
+
 Issue: [#418](https://github.com/arcusis/shaar/issues/418)
 
 Design basis: [[Engine_Ardia_Inventory]] and [[Engine_Shaar_Layer_Design]] (merged in #419).
@@ -21,7 +23,7 @@ For regular navigation, `ChromiumBridge.mm:477-505` checks canonical IDs, URL fo
 
 ## 2. Pinned Ardia implementation and patch dependencies
 
-Sources below are read-only in `engine-333-364/build/EngineSource/source/ardia`.
+Sources below are read-only in `$ENGINE_SOURCE/source/ardia`.
 
 - `engine/ardiacore/src/ardia/core/public/ArdiaCore.h` declares `ArdiaCoreTab` navigation methods/properties (`goBack`, `goForward`, `reload`, `reloadIgnoringCache`, `loadURL:userInitiated:`, URL/title/loading/capability state), tab/window delegates, and callbacks for failed navigation, blocked popups, and new tabs.
 - `engine/ardiacore/src/ardia/core/ardiacore_api.mm` implements the Objective-C tab API over Chromium `content::WebContents` and its `NavigationController`; it also translates popup blocker requests and window dispositions.
@@ -33,7 +35,7 @@ This is a behavior inventory, not a recipe for copying Ardia implementation.
 
 ## 3. Chromium 155 APIs for Shaar's layer
 
-The pinned full tree is `engine-333-364/build/EngineSource/chromium_git/chromium/src`.
+The pinned full tree is `$ENGINE_SOURCE/chromium_git/chromium/src`.
 
 | Need | Chromium API and tree paths |
 | --- | --- |

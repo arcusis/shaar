@@ -1,5 +1,7 @@
 # Shaar engine module: downloads (#288)
 
+History: this specification comes from the issue #418 migration to the Shaar-owned engine layer, written against Chromium 155 and the ArdiaCore integration. References to Chromium 155, Ardia, `ac_*` and `ArdiaCore` describe that source, and `$ENGINE_SOURCE` is the read-only reference build root used then, not part of this repository. The shipped engine is Chromium 157 with the layer in `ThirdParty/ChromiumEngine/layer/`; see [[Engine_Shaar_Layer_Design]] and [[Engine_Source_Build]].
+
 Status: phase 2 module proposal for [[Engine_Shaar_Layer_Design]]; Chromium pin 155.0.8059.84. This note is a fresh design based on the current Shaar call sites and the pinned read-only source. It does not propose carrying Ardia implementation into the Shaar layer. The ABI types, `shaar_scope`, `shaar_submit`, `shaar_event`, and `shaar_error_code` below are the ones defined by the shared layer design; this module adds operation schemas and behavior only.
 
 ## Current Shaar surface
@@ -31,7 +33,7 @@ Relevant app data types and adapter files:
 
 ## Pinned Ardia behavior and Chromium hooks
 
-Read-only reference: `/Users/david/orca/workspaces/shaar/engine-333-364/build/EngineSource/source/ardia/engine/chromium/src/chrome/browser/ardia/ac_downloads.cc` and `ac_downloads.h`; source-build overlay: `ThirdParty/ArdiaCore/patches/profile-download-directory.patch` in this checkout. These paths are evidence only; do not copy their implementation.
+Read-only reference: `$ENGINE_SOURCE/source/ardia/engine/chromium/src/chrome/browser/ardia/ac_downloads.cc` and `ac_downloads.h`; the source-build overlay that carried the profile download directory patch has since been replaced by the layer's downloads module (`ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/downloads/`). These paths are evidence only; do not copy their implementation.
 
 The pinned `ac_downloads.cc` behavior is:
 
@@ -46,7 +48,7 @@ The source-only `profile-download-directory.patch` adds `ac_downloads_directory_
 
 ## Chromium 155 facilities for the Shaar layer
 
-Paths below are relative to the synced Chromium root `/Users/david/orca/workspaces/shaar/engine-333-364/build/EngineSource/chromium_git/chromium/src`.
+Paths below are relative to the synced Chromium root `$ENGINE_SOURCE/chromium_git/chromium/src`.
 
 | Need | Chromium API and source paths |
 | --- | --- |

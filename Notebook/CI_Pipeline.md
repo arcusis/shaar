@@ -49,7 +49,7 @@ Concurrency includes event/ref identity and cancels only superseded PR runs. Swi
 
 `CI required` validates that `needs` is a JSON object of stage results and reports malformed input clearly. It runs with `always()` and fails on failure, cancellation, missing prerequisites or unexpected skips. It requires sanitizers/dead-code reporting for nightly/deep manual runs. It is the intended single required status context. Artifacts retain seven days of command logs, JUnit, coverage and authored evidence; Scorecard retains fourteen days. Additional evidence directories use separate artifacts so their common ancestor cannot change the paths consumed by coverage or attestation jobs.
 
-`.github/production-ruleset.json` retains the initial reviewed ruleset snapshot. Live repository ruleset `26350516` is owner-managed and now uses ALLGREEN groups up to five. Existing enterprise PR/signature/no-force-push rules remain authoritative. This change edits neither the ruleset file nor repository rulesets, and does not merge PRs. Merge-group execution and coverage baseline investigation are recorded in [[Test_Coverage]]; configured enforcement and green execution remain separate evidence.
+`.github/production-ruleset.json` retains the initial reviewed ruleset snapshot. The live production ruleset is owner-managed and uses ALLGREEN merge-queue groups of up to five. Existing pull-request, signature and no-force-push rules remain authoritative. Merge-group execution and coverage baseline investigation are recorded in [[Test_Coverage]]; configured enforcement and green execution remain separate evidence.
 
 ## Update and verification boundaries
 

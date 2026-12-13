@@ -1,6 +1,6 @@
 # Chromium 157 shipping QA checklist
 
-Run on the **exact candidate built from the final production commit** with the pinned Chromium 157 archive, then repeat the critical startup/update paths on the Developer ID signed, notarized candidate. On the Office Mac, use hidden/offscreen verification and no focus stealing; this is an authored checklist, not a record of executed tests. Use disposable profiles/sites and note commit, app build, engine version, macOS version, start/end crash-report inventory and evidence path. Do not publish until all release gates in [[Chromium_157_Release_Runbook]] pass. An unavailable external account or device is **unverified**, not passed.
+Run on the **exact candidate built from the final production commit** with the pinned Chromium 157 archive, then repeat the critical startup/update paths on the Developer ID signed, notarized candidate. On the release host, use hidden/offscreen verification and no focus stealing; this is an authored checklist, not a record of executed tests. Use disposable profiles/sites and note commit, app build, engine version, macOS version, start/end crash-report inventory and evidence path. Do not publish until all release gates in [[Releasing]] pass. An unavailable external account or device is **unverified**, not passed.
 
 | Area | Exact steps | Expected result |
 | --- | --- | --- |
@@ -19,3 +19,10 @@ Run on the **exact candidate built from the final production commit** with the p
 | Update and crash audit | Inspect `codesign --verify --deep --strict`, `spctl` for the stapled app/DMG, Sparkle key and bundle feed. Compare `~/Library/Logs/DiagnosticReports/` before/after startup, navigation, DevTools, Quit and update simulation; inspect any `Shaar*` or Chromium helper `.crash`/`.ips`. | Team ID and hardened runtime match all nested code; Gatekeeper accepts notarized app/DMG; Sparkle signature validates against shipped public key; no new app/helper crash. Any new crash is investigated and blocks release. |
 
 Record each row as pass/fail/unverified with evidence. The hidden verification harness and hosted Source checks cover many of these paths, but a fixture result does not by itself prove the signed shipping bundle or real Apple account flow.
+
+## Recording results
+
+- Write each row's result as Pass, Partial, Fail or Unverified, with the evidence path: the probe JSON, the receipt, the log, and any crash report. Name the app commit, engine pin and the exact bundle (shipping or verification, ad hoc or notarized).
+- A fixture run that stops early is Partial. For example, an aggregate runner that stops before the restart comparison does not pass the rows after it.
+- A failed required row blocks release. The first full pass on this checklist, on engine `shaar.35`, failed on two profile-deletion crashes; the crash fixes are summarized in [[Renderer_Recovery]]. Re-run the affected rows on the candidate engine instead of reusing that result.
+- Keep run-specific results out of the Notebook once the release ships. Move any lasting fact into the owning feature note.

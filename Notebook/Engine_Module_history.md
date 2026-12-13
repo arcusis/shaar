@@ -1,5 +1,7 @@
 # Shaar engine module: history
 
+History: this specification comes from the issue #418 migration to the Shaar-owned engine layer, written against Chromium 155 and the ArdiaCore integration. References to Chromium 155, Ardia, `ac_*` and `ArdiaCore` describe that source, and `$ENGINE_SOURCE` is the read-only reference build root used then, not part of this repository. The shipped engine is Chromium 157 with the layer in `ThirdParty/ChromiumEngine/layer/`; see [[Engine_Shaar_Layer_Design]] and [[Engine_Source_Build]].
+
 Issue: [#418](https://github.com/arcusis/shaar/issues/418), with imported-history insertion for [#299](https://github.com/arcusis/shaar/issues/299). This extends [[Engine_Shaar_Layer_Design]] for the history module; it does not redefine the ABI or propose reusing Ardia implementation code. Chromium paths below are relative to the pinned `chromium_git/chromium/src` tree (Chromium 155.0.8059.84). The Ardia pin was inspected read-only at `source/ardia/engine/chromium/src`.
 
 ## Current Shaar app contract

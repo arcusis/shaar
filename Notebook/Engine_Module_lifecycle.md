@@ -1,6 +1,8 @@
 # Shaar engine module: lifecycle
 
-Issue #418 module specification. This extends [[Engine_Shaar_Layer_Design]] (ABI v1 and placement) with the lifecycle, framework, app-host, profile and private-session boundary; it does not define a second ABI. The design agent owns the overall public header. Keep its opaque handles, size-versioned structs, major/minor negotiation, profile/session scope, typed `shaar_error_code`, request IDs, single sequenced event stream and borrowed `NSView *` convention. Chromium source paths below are relative to the read-only pinned checkout `engine-333-364/build/EngineSource/chromium_git/chromium/src` (Chromium 155.0.8059.84); Ardia paths refer only to the read-only pin for behavioral inventory.
+History: this specification comes from the issue #418 migration to the Shaar-owned engine layer, written against Chromium 155 and the ArdiaCore integration. References to Chromium 155, Ardia, `ac_*` and `ArdiaCore` describe that source, and `$ENGINE_SOURCE` is the read-only reference build root used then, not part of this repository. The shipped engine is Chromium 157 with the layer in `ThirdParty/ChromiumEngine/layer/`; see [[Engine_Shaar_Layer_Design]] and [[Engine_Source_Build]].
+
+Issue #418 module specification. This extends [[Engine_Shaar_Layer_Design]] (ABI v1 and placement) with the lifecycle, framework, app-host, profile and private-session boundary; it does not define a second ABI. The design agent owns the overall public header. Keep its opaque handles, size-versioned structs, major/minor negotiation, profile/session scope, typed `shaar_error_code`, request IDs, single sequenced event stream and borrowed `NSView *` convention. Chromium source paths below are relative to the read-only pinned checkout `$ENGINE_SOURCE/chromium_git/chromium/src` (Chromium 155.0.8059.84); Ardia paths refer only to the read-only pin for behavioral inventory.
 
 ## A. What Shaar uses today
 
@@ -91,7 +93,7 @@ Keep existing app behavior and the #333 crash guard as explicit gates. Do not tr
 | #333 regression | Preserve `bash scripts/test-engine.sh --quit-pending-navigation`: each hidden host window has an in-flight navigation to the stalled response, quit occurs while pending, non-network commit/teardown path is exercised, browser exits cleanly, helper process group exits, and no crash report appears. Include the unit/browser-level check that a tab still associated with a removed browser yields no window controller. Repeat the existing bounded multi-run CI probe; never weaken it to stop all loading before quit. |
 | App/framework smoke | Headless app-host smoke loads the packaged framework, resolves every required `shaar_*` export, checks ABI compatibility, restores a regular profile/window, opens/closes a private session/window, tests user quit cancel and confirm, startup failure path, language restart, ordinary window close versus app quit snapshot semantics, and waits for app plus Chromium helpers to exit. GUI focus/menu/window appearance stays a separate manual acceptance check. |
 
-Required reported evidence per stage: exact Chromium/pin and framework digest, test fixture version, probe JSON/logs, exit/helper codes, and explicit untested GUI/runtime limits. CI owns native engine runs under this light-mode task; do not run full builds, engine builds or the full suite on the shared office Mac.
+Required reported evidence per stage: exact Chromium/pin and framework digest, test fixture version, probe JSON/logs, exit/helper codes, and explicit untested GUI/runtime limits. CI owns native engine runs under this light-mode task; do not run full builds, engine builds or the full suite on a shared host.
 
 ## F. Effort and risks
 

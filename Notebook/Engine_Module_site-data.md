@@ -1,5 +1,7 @@
 # Shaar engine module: site settings, permissions and site data
 
+History: this specification comes from the issue #418 migration to the Shaar-owned engine layer, written against Chromium 155 and the ArdiaCore integration. References to Chromium 155, Ardia, `ac_*` and `ArdiaCore` describe that source, and `$ENGINE_SOURCE` is the read-only reference build root used then, not part of this repository. The shipped engine is Chromium 157 with the layer in `ThirdParty/ChromiumEngine/layer/`; see [[Engine_Shaar_Layer_Design]] and [[Engine_Source_Build]].
+
 Issue #418 module proposal for phase 2 design. This extends [[Engine_Shaar_Layer_Design]] migration row 9 and uses its `chrome/browser/shaar/` placement, `public/shaar_engine.h` export boundary, `shaar_submit` operation dispatch, opaque `shaar_profile` / `shaar_private_session` scopes, typed `shaar_error`, and single event stream. It does not add a second ABI or copy Ardia implementation. Source references were inspected read-only in the pinned Ardia and Chromium 155 trees.
 
 ## Current Shaar behavior
@@ -46,7 +48,7 @@ Use the pinned Chromium APIs directly from `chrome/browser/shaar/services/`, pro
 | Cookie policy state | Profile `PrefService` (`chrome/browser/profiles/profile.h`, `components/prefs/pref_service.h`) and registered cookie controls pref definitions in `components/content_settings/core/common/pref_names.h`; cookie enforcement in `components/content_settings/core/browser/cookie_settings.h` and `components/content_settings/core/common/cookie_settings_base.h`. Confirm the effective mode and managed/policy state on Chromium 155 before mapping the existing boolean; return `SHAAR_POLICY_BLOCKED` for managed changes. |
 | Storage and session ownership | `Profile` / OTR `Profile` and its `StoragePartition`; do not accept filesystem paths from operation JSON. Select the profile or `shaar_private_session` handle from `shaar_scope` before accessing any above API. |
 
-The upstream Chromium checkout used for these paths is `engine-333-364/build/EngineSource/chromium_git/chromium/src`; it remains read-only. Chromium APIs are implementation targets to verify against the pinned GN graph during the module implementation, not an assertion that the future Shaar GN target already has those dependencies.
+The upstream Chromium checkout used for these paths is `$ENGINE_SOURCE/chromium_git/chromium/src`; it remains read-only. Chromium APIs are implementation targets to verify against the pinned GN graph during the module implementation, not an assertion that the future Shaar GN target already has those dependencies.
 
 ## ABI and Swift adapter proposal
 

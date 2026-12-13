@@ -28,3 +28,5 @@ performance observer has supplied a complete count. JavaScript bytes sum the
 encoded body sizes for script initiated resources; if the browser withholds a
 script size, that check is unavailable. Exported route reports are JSON and
 include each configured metric's observed value, limit, and status.
+
+Related: [[Shaar_Inspector_Page_Tools]], [[Shaar_DevTools_Web_Vitals]].

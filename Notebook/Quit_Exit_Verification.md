@@ -4,7 +4,7 @@ Merged in [PR #332](https://github.com/arcusis/shaar/pull/332), issue #321.
 
 Quit must end the browser process and every Chromium helper. Two engine behaviors could leave a windowless process running:
 
-- Chromium background mode. Extensions with the `background` permission may keep Chromium alive after its windows close. Chromium 155 has no switch for it, so the runtime sets `background_mode.enabled` to false in the profile directory's `Local State` before every launch. An unreadable `Local State` is left for Chromium to recover.
+- Chromium background mode. Extensions with the `background` permission may keep Chromium alive after its windows close. Chromium 155 had no switch for it, so the runtime sets `background_mode.enabled` to false in the profile directory's `Local State` before every launch. An unreadable `Local State` is left for Chromium to recover.
 - A lost event-loop stop. After every browser closes, Chromium posts `NSApplicationWillTerminateNotification`, releases its keep-alives and stops the AppKit loop when idle. That stop can be lost, leaving the process idle in `-[NSApplication run]` with an empty keep-alive registry. `ARCEngineShutdownGuard` repeats the stop five seconds after that notification and exits with `EX_SOFTWARE` if Chromium has not returned from its main function within 30 seconds.
 
 ```sh

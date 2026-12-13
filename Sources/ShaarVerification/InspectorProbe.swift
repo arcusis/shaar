@@ -105,10 +105,7 @@ final class InspectorProbe {
     guard let window = engine.runtime.view(forTabID: tabID)?.window,
       window.alphaValue == 0, !window.isKeyWindow
     else { throw InspectorFailure("Inspector input requires a transparent, non-key window.") }
-    try expect(
-      await pointer(model, selector: "#save", click: false),
-      "trusted pointer hovers the authored element")
-    try await wait("hover previews the deepest element") { model.selection?.tag == "span" }
+    try await hoverUntilPreviewed(model, selector: "#save") { model.selection?.tag == "span" }
     try expect(model.mode == .picking, "hover leaves selection unlocked")
     let overlay =
       try await model.evaluate("globalThis.__shaarInspectorV2.overlay()") as? [String: Any]
@@ -865,6 +862,28 @@ final class InspectorProbe {
       return self.engine.runtime.view(forTabID: target.tabID.uuidString)?.superview != nil
     }
   }
+  /// Hovers `selector` until the picker previews the expected element. An offscreen renderer can
+  /// drop a single synthetic move while its first animation frame is pending, so the hover is
+  /// sent again each second, as a real pointer keeps moving, instead of waiting on one event.
+  private func hoverUntilPreviewed(
+    _ model: InspectorModel, selector: String, _ previewed: () -> Bool
+  ) async throws {
+    for attempt in 0..<Int(15 * ProbeTimeout.scale) {
+      guard await pointer(model, selector: selector, click: false) else {
+        throw InspectorFailure("trusted pointer hovers the authored element")
+      }
+      if attempt == 0 { checks.append("trusted pointer hovers the authored element") }
+      for _ in 0..<10 {
+        if previewed() {
+          checks.append("hover previews the deepest element")
+          return
+        }
+        try await Task.sleep(for: .milliseconds(100))
+      }
+    }
+    throw InspectorFailure("Timed out: hover previews the deepest element")
+  }
+
   private func pointer(
     _ model: InspectorModel, selector: String, frames: [String] = [], click: Bool,
     modifiers: Int = 0

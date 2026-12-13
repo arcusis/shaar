@@ -756,6 +756,16 @@
         }
       }
     },
+    "Make an extension global to use it in every profile.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הפכו תוסף לגלובלי כדי להשתמש בו בכל הפרופילים."
+          }
+        }
+      }
+    },
     "Installing…": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "מתקין…"}}}},
     "Install failed": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "ההתקנה נכשלה"}}}},
     "Could not update the extension. Try again.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "לא ניתן לעדכן את התוסף. נסו שוב."}}}},

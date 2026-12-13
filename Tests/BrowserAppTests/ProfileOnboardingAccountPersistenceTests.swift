@@ -32,6 +32,28 @@ final class ProfileOnboardingAccountPersistenceTests: XCTestCase {
     XCTAssertTrue(preferences.accounts(for: profileID).isEmpty)
   }
 
+  func testFailedProfileCreationRemovesEveryOnboardingAccount() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let workspaceURL = root.appending(path: "workspace.json")
+    let workspace = try BrowserWorkspaceStore(
+      file: WorkspaceFile(url: workspaceURL, legacySessionURL: root.appending(path: "legacy.json")))
+    let preferences = BrowserPreferencesStore(fileURL: root.appending(path: "preferences.json"))
+    let profileID = UUID()
+    let draft = ProfileDraft(
+      id: profileID, name: "Work", color: .none,
+      accounts: [
+        ConnectedAccount(provider: .google, email: "alex@example.test"),
+        ConnectedAccount(provider: .microsoft, email: "alex@example.org"),
+      ], spaceID: nil)
+
+    try FileManager.default.removeItem(at: workspaceURL)
+    try FileManager.default.createDirectory(at: workspaceURL, withIntermediateDirectories: false)
+
+    XCTAssertThrowsError(try draft.create(in: workspace, preferences: preferences))
+    XCTAssertTrue(preferences.accounts(for: profileID).isEmpty)
+  }
+
   func testSuccessfulOnboardingPersistsProfileAndAccountAcrossReload() throws {
     let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

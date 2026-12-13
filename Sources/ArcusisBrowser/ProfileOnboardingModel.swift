@@ -50,10 +50,12 @@ struct ProfileDraft: Equatable {
       workspace.workspace.catalog.spaces.contains { $0.id == id } ? id : nil
     }
     try workspace.validateWritableSnapshot()
-    for account in accounts { try preferences.persistAccount(account, for: id) }
     do {
+      for account in accounts { try preferences.persistAccount(account, for: id) }
       return try workspace.createProfile(profile, assigningSpace: liveSpaceID)
     } catch {
+      // A failed save or profile creation leaves no account behind for a profile that never
+      // existed.
       for account in accounts { preferences.removeAccount(account.provider, for: id) }
       throw error
     }

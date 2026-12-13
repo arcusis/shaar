@@ -99,7 +99,7 @@ def main():
                 timed_out = True
                 stderr = text_of(expired.stderr)
             report = load_report(report_path)
-            evidence = ROOT / "Evidence/issue-1469"
+            evidence = ROOT / "build/Verification/devtools-f12-route"
             evidence.mkdir(parents=True, exist_ok=True)
             for name in ("f12", "option-command-i"):
                 source = root / f"{name}.png"

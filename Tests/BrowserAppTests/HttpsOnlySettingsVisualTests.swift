@@ -16,7 +16,7 @@ import XCTest
     _ = NSApplication.shared
     let previous = NSApp.keyWindow
     let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-      .appending(path: "Evidence/issue-1510")
+      .appending(path: "build/Verification/HttpsOnlySettings")
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     let profileID = UUID()
     let size = NSSize(width: 720, height: 640)

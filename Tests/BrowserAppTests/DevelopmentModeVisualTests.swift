@@ -15,7 +15,7 @@ import XCTest
       throw XCTSkip("Offscreen capture requires explicit opt-in")
     }
     let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-      .appending(path: "Evidence/1086")
+      .appending(path: "build/Verification/DevelopmentMode")
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     let url = URL(string: "http://localhost:3000/dashboard")!
     let page = DevelopmentPage.detect(

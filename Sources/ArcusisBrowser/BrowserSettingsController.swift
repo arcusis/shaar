@@ -365,7 +365,7 @@ final class BrowserSettingsState {
     } catch {
       let message = error.localizedDescription
       Logger(subsystem: "com.arcusis.browser", category: "profiles").error(
-        "Deleted profile data could not be removed: \(message, privacy: .public)")
+        "Deleted profile data could not be removed: \(message, privacy: .private)")
     }
   }
 

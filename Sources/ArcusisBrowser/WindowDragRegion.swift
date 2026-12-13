@@ -97,15 +97,18 @@ enum TitlebarDoubleClickAction: Equatable {
   case minimize
   case doNothing
 
-  static func current(in defaults: UserDefaults = .standard) -> Self {
+  static func current(in defaults: UserDefaults = .standard, isFullScreen: Bool = false) -> Self {
     resolve(
       action: defaults.string(forKey: "AppleActionOnDoubleClick"),
-      legacyMinimize: defaults.bool(forKey: "AppleMiniaturizeOnDoubleClick"))
+      legacyMinimize: defaults.bool(forKey: "AppleMiniaturizeOnDoubleClick"),
+      isFullScreen: isFullScreen)
   }
 
   /// `legacyMinimize` is the Boolean that chose between minimize and zoom before the setting
-  /// had more choices; it applies only when no action is set.
-  static func resolve(action: String?, legacyMinimize: Bool) -> Self {
+  /// had more choices; it applies only when no action is set. The drag region stays live in
+  /// native full screen, where the system title bar does nothing on double-click.
+  static func resolve(action: String?, legacyMinimize: Bool, isFullScreen: Bool = false) -> Self {
+    if isFullScreen { return .doNothing }
     switch action {
     case "Minimize": return .minimize
     case "None": return .doNothing
@@ -131,7 +134,8 @@ private final class WindowDragView: NSView {
   override func mouseDown(with event: NSEvent) {
     guard let window else { return }
     if event.clickCount == 2 {
-      TitlebarDoubleClickAction.current().perform(on: window)
+      TitlebarDoubleClickAction.current(isFullScreen: window.styleMask.contains(.fullScreen))
+        .perform(on: window)
     } else {
       window.performDrag(with: event)
     }

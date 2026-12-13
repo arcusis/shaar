@@ -48,7 +48,7 @@ struct ExtensionToolbar: View {
   private var extensionModel: ExtensionManagerModel {
     ExtensionManagerModel.shared(
       runtime: engine.runtime, preferences: store.preferences,
-      profileID: store.session.selectedSpace.profileID)
+      profileID: store.session.selectedSpace.profileID, globalExtensions: store.sharedExtensions)
   }
 
   var body: some View {
@@ -155,7 +155,7 @@ struct ExtensionManagerPanel: View {
   private var model: ExtensionManagerModel {
     ExtensionManagerModel.shared(
       runtime: engine.runtime, preferences: store.preferences,
-      profileID: store.session.selectedSpace.profileID)
+      profileID: store.session.selectedSpace.profileID, globalExtensions: store.sharedExtensions)
   }
 
   var body: some View {
@@ -213,6 +213,8 @@ struct ExtensionRow: View {
   let pinned: Bool
   let canRun: Bool
   let actions: ExtensionRowActions
+  /// Set only in Settings, where the user chooses between global and profile-only.
+  var scope: ExtensionRowScope?
 
   static func toggleAccessibilityLabel(for item: ManagedExtension) -> String {
     item.name
@@ -258,6 +260,9 @@ struct ExtensionRow: View {
       .labelsHidden()
       .disabled(!item.mayDisable)
       .accessibilityLabel(Self.toggleAccessibilityLabel(for: item))
+      if let scope {
+        ExtensionScopeControl(name: item.name, scope: scope)
+      }
       Button(action: actions.showDetails) {
         Image(systemName: "info.circle").foregroundStyle(.secondary)
       }

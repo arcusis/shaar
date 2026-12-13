@@ -62,7 +62,14 @@ struct SharedExtensionSettingsRow: Identifiable, Equatable {
   let profiles: [UUID: SharedExtensionProfileState]
 }
 
-/// One catalog row per extension, with each profile's native enable state.
+enum GlobalExtensionError: Error, Equatable {
+  case notInstalled
+  case notFromWebStore
+}
+
+/// The global extension catalog as the browser UI sees it: one row per global extension with each
+/// profile's native enable state, plus the one browser-wide toolbar pin list. A global extension is
+/// an explicit choice (`promote`); installing from the Web Store never adds to it.
 @MainActor @Observable
 final class SharedExtensionSettingsModel {
   private let home: ShaarExtensionHome
@@ -72,8 +79,13 @@ final class SharedExtensionSettingsModel {
   private var failed: [String: Set<UUID>] = [:]
   private var reloadID = UUID()
   private var reconcileIDs: [UUID: UUID] = [:]
+  @ObservationIgnored private var pinWrite: Task<Void, Never>?
+  @ObservationIgnored private var pinWritesInFlight = 0
   private(set) var rows: [SharedExtensionSettingsRow] = []
   private(set) var error: String?
+  private(set) var globalIDs: Set<String> = []
+  /// Browser-wide pins in toolbar order. Shown by every profile that has the extension.
+  private(set) var pinnedIDs: [String] = []
 
   init(
     home: ShaarExtensionHome, adapter: ShaarExtensionsAdapter,
@@ -85,19 +97,38 @@ final class SharedExtensionSettingsModel {
   }
 
   static func make(
-    runtime: ARCChromiumRuntime, dataDirectory: URL, workspace: BrowserWorkspaceStore
+    runtime: ARCChromiumRuntime, dataDirectory: URL, workspace: BrowserWorkspaceStore,
+    preferences: BrowserPreferencesStore
   ) -> SharedExtensionSettingsModel? {
     guard runtime is ARCShaarRuntime else { return nil }
     let adapter = ShaarExtensionsAdapter(shaar: ShaarRuntimeExtensionsTransport(runtime: runtime))
     let fileURL = dataDirectory.appending(path: "shared-extensions.json")
     guard let home = try? ShaarExtensionHome(fileURL: fileURL, adapter: adapter) else { return nil }
-    return SharedExtensionSettingsModel(
+    let model = SharedExtensionSettingsModel(
       home: home, adapter: adapter,
       profiles: { [weak workspace] in
         guard let workspace else { return [:] }
         return Dictionary(
           uniqueKeysWithValues: workspace.workspace.catalog.profiles.map { ($0.id, $0.name) })
       })
+    Task { await model.loadCatalog(adoptingProfilePins: preferences.allPinnedExtensionIDs()) }
+    return model
+  }
+
+  func isGlobal(_ extensionID: String) -> Bool { globalIDs.contains(extensionID) }
+
+  /// Reads the catalog file so toolbars know which extensions are global and pinned.
+  /// `adoptingProfilePins` carries pins saved per profile by earlier versions; a catalog that
+  /// predates global pins takes them once.
+  func loadCatalog(adoptingProfilePins legacyPins: [String]? = nil) async {
+    if let legacyPins { try? await home.adoptLegacyPins(legacyPins) }
+    applyCatalog(await home.snapshot)
+  }
+
+  private func applyCatalog(_ snapshot: ShaarExtensionCatalogSnapshot) {
+    globalIDs = Set(snapshot.ids)
+    // A pin the user just changed is already shown; the file catches up when the write lands.
+    if pinWritesInFlight == 0 { pinnedIDs = snapshot.pinned }
   }
 
   static func sortedRows(
@@ -115,8 +146,10 @@ final class SharedExtensionSettingsModel {
     let request = UUID()
     reloadID = request
     let names = profileNames()
-    let ids = await home.extensionIDs
+    let catalog = await home.snapshot
+    let ids = catalog.ids
     guard reloadID == request, !Task.isCancelled else { return }
+    applyCatalog(catalog)
     error = nil
     var installed: [UUID: [String: ShaarExtensionSummary]] = [:]
     for profileID in names.keys.sorted(by: { $0.uuidString < $1.uuidString }) {
@@ -165,6 +198,56 @@ final class SharedExtensionSettingsModel {
     return result
   }
 
+  /// Make an extension global: install it in every regular profile and manage it from the catalog.
+  /// `profileID` is the profile the user acted in; its installed copy defines the approved version.
+  /// A pinned extension becomes globally pinned.
+  func promote(
+    extensionID: String, from profileID: UUID, pinned: Bool
+  ) async throws {
+    let installed = try await adapter.list(profileID: profileID)
+    guard let item = installed.first(where: { $0.id == extensionID }) else {
+      throw GlobalExtensionError.notInstalled
+    }
+    guard item.fromWebStore else { throw GlobalExtensionError.notFromWebStore }
+    _ = try await recordApprovedInstall(id: extensionID, version: item.version)
+    if pinned { setPinned(extensionID, pinned: true) }
+    await flushPins()
+    ExtensionManagerModel.refreshInstalled()
+  }
+
+  /// Make an extension profile-only again: remove it from the catalog and drop its shared pin.
+  /// Every profile keeps the copy it already has, but the browser stops installing or syncing it, so
+  /// profiles that never had it do not get it and the user manages each remaining copy on its own.
+  func demote(extensionID: String) async throws {
+    await flushPins()
+    try await home.removeApprovedInstall(extensionID)
+    pending[extensionID] = nil
+    failed[extensionID] = nil
+    await reload()
+  }
+
+  /// Pin or unpin a global extension for every profile at once. Applies immediately so all
+  /// toolbars update, then saves in call order.
+  func setPinned(_ extensionID: String, pinned: Bool) {
+    guard isGlobal(extensionID) else { return }
+    var ids = pinnedIDs.filter { $0 != extensionID }
+    if pinned { ids.append(extensionID) }
+    guard ids != pinnedIDs else { return }
+    pinnedIDs = ids
+    let previousWrite = pinWrite
+    pinWritesInFlight += 1
+    pinWrite = Task { [home] in
+      await previousWrite?.value
+      try? await home.setPinned(ids)
+      pinWritesInFlight -= 1
+    }
+  }
+
+  func flushPins() async {
+    await pinWrite?.value
+    await loadCatalog()
+  }
+
   func reconcile(profileID: UUID) async {
     guard !Task.isCancelled else { return }
     let request = UUID()
@@ -178,25 +261,10 @@ final class SharedExtensionSettingsModel {
       failed[id, default: []].formUnion(result.failed)
     }
     await reload()
-  }
-
-  func adoptInstalledWebStoreExtensions() async {
-    guard !Task.isCancelled else { return }
-    let names = profileNames()
-    var known = Set(await home.extensionIDs)
-    for profileID in names.keys.sorted(by: { $0.uuidString < $1.uuidString }) {
-      guard !Task.isCancelled else { return }
-      guard let list = try? await adapter.list(profileID: profileID) else { continue }
-      for item in list where item.fromWebStore && !known.contains(item.id) {
-        if (try? await recordApprovedInstall(id: item.id, version: item.version)) != nil {
-          known.insert(item.id)
-        }
-      }
-    }
+    ExtensionManagerModel.refreshInstalled()
   }
 
   func reconcileAllProfiles() async {
-    await adoptInstalledWebStoreExtensions()
     let profileIDs = profileNames().keys.sorted(by: { $0.uuidString < $1.uuidString })
     for profileID in profileIDs {
       guard !Task.isCancelled else { return }
@@ -208,17 +276,8 @@ final class SharedExtensionSettingsModel {
   /// eagerly spin up Chromium profiles (and ~100-200 MB RAM each) for unused Spaces.
   func reconcileLoadedProfiles(_ profileIDs: Set<UUID>) async {
     guard !profileIDs.isEmpty else { return }
-    let sorted = profileIDs.sorted(by: { $0.uuidString < $1.uuidString })
-    var known = Set(await home.extensionIDs)
-    for profileID in sorted {
+    for profileID in profileIDs.sorted(by: { $0.uuidString < $1.uuidString }) {
       guard !Task.isCancelled else { return }
-      if let list = try? await adapter.list(profileID: profileID) {
-        for item in list where item.fromWebStore && !known.contains(item.id) {
-          if (try? await recordApprovedInstall(id: item.id, version: item.version)) != nil {
-            known.insert(item.id)
-          }
-        }
-      }
       await reconcile(profileID: profileID)
     }
   }

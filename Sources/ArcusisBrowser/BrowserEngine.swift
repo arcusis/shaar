@@ -103,12 +103,9 @@ final class BrowserEngine {
   @ObservationIgnored var memoryPressureSource: DispatchSourceMemoryPressure?
   @ObservationIgnored var suspensionTask: Task<Void, Never>?
   @ObservationIgnored private var delayedRefreshTasks: [UUID: Task<Void, Never>] = [:]
-  @ObservationIgnored var onExtensionInstallApproved: ((String, String) -> Void)?
   @ObservationIgnored var onProfileLoaded: ((UUID) -> Void)?
   @ObservationIgnored var onHTMLFullscreenChanged: ((Bool) -> Void)?
   private var htmlFullscreenTabs: Set<UUID> = []
-  @ObservationIgnored private var pendingInstallMetadata:
-    [String: (extensionID: String, version: String, isInstall: Bool)] = [:]
   private struct ApprovedPermissionKey: Hashable {
     let profileID: UUID
     let origin: String
@@ -632,7 +629,6 @@ final class BrowserEngine {
     }
     store.onInstallDecision = { [weak self] id, accepted in
       guard let self else { return }
-      let metadata = self.pendingInstallMetadata.removeValue(forKey: id)
       self.events.resolveInstall(id, windowID: self.windowID, accepted: accepted)
       if accepted {
         self.scheduleDelayedRefreshes(after: Self.extensionInstallRefreshDelaysMilliseconds) {
@@ -640,9 +636,6 @@ final class BrowserEngine {
           guard let self else { return }
           self.refreshExtensions()
           ExtensionManagerModel.refreshInstalled()
-          if let metadata, metadata.isInstall {
-            self.onExtensionInstallApproved?(metadata.extensionID, metadata.version)
-          }
         }
       }
     }
@@ -1608,7 +1601,6 @@ final class BrowserEngine {
         "The extension request could not be verified for this page and profile.")
       return
     }
-    pendingInstallMetadata[id] = (extensionID, version, kind == .install)
   }
 
   private func requestSavePrompt(_ payload: [String: Any]) {

@@ -4,12 +4,26 @@
 
 import Foundation
 
-/// Browser-owned install intents. Chromium still owns each profile's extension
-/// instance, update policy, enable flag, and private-window access.
+/// The global extensions and their one browser-wide toolbar pin order.
+public struct ShaarExtensionCatalogSnapshot: Equatable, Sendable {
+  public let ids: [String]
+  public let pinned: [String]
+
+  public init(ids: [String], pinned: [String]) {
+    self.ids = ids
+    self.pinned = pinned
+  }
+}
+
+/// Browser-owned install intents for global extensions. Chromium still owns each
+/// profile's extension instance, update policy, enable flag, and private-window access.
 public actor ShaarExtensionHome {
   private struct Catalog: Codable {
     let schemaVersion: Int
     let intents: [Intent]
+    /// Toolbar pins shared by every profile, in pin order. Absent in files written before
+    /// global pins existed, which load as "nothing pinned".
+    let pinned: [String]?
   }
 
   private struct Intent: Codable {
@@ -20,6 +34,9 @@ public actor ShaarExtensionHome {
   private let fileURL: URL
   private let adapter: ShaarExtensionsAdapter
   private var versions: [String: String]
+  private var pinned: [String]
+  /// False only for a catalog written before global pins existed, until legacy pins are adopted.
+  private var pinsRecorded: Bool
 
   public init(fileURL: URL, adapter: ShaarExtensionsAdapter) throws {
     self.fileURL = fileURL
@@ -34,12 +51,20 @@ public actor ShaarExtensionHome {
       else { throw ShaarExtensionsAdapterError.invalidResponse("invalid shared extension catalog") }
       versions = Dictionary(
         uniqueKeysWithValues: catalog.intents.map { ($0.id, $0.approvedVersion) })
+      pinned = Self.pins(catalog.pinned ?? [], in: versions)
+      pinsRecorded = catalog.pinned != nil
     } else {
       versions = [:]
+      pinned = []
+      pinsRecorded = true
     }
   }
 
   public var extensionIDs: [String] { versions.keys.sorted() }
+
+  public var snapshot: ShaarExtensionCatalogSnapshot {
+    ShaarExtensionCatalogSnapshot(ids: extensionIDs, pinned: pinned)
+  }
 
   /// Persist the approved intent before fan-out so a crash or partial failure
   /// can be retried for current and future regular profiles.
@@ -69,6 +94,45 @@ public actor ShaarExtensionHome {
     }
     return await adapter.installAcrossProfiles(
       extensionID: extensionID, approvedVersion: approvedVersion, profileIDs: profileIDs)
+  }
+
+  /// Stop managing an extension. Profiles keep their installed copy; the browser just no longer
+  /// installs it in new or reopened profiles and no longer shares its pin.
+  public func removeApprovedInstall(_ extensionID: String) throws {
+    guard versions[extensionID] != nil else { return }
+    let previousVersions = versions
+    let previousPins = pinned
+    versions[extensionID] = nil
+    pinned.removeAll { $0 == extensionID }
+    do { try save() } catch {
+      versions = previousVersions
+      pinned = previousPins
+      throw error
+    }
+  }
+
+  /// One-time upgrade for a catalog that predates global pins: extensions the user had pinned in
+  /// any profile become globally pinned, so no toolbar pin disappears. Later calls do nothing.
+  public func adoptLegacyPins(_ ids: [String]) throws {
+    guard !pinsRecorded else { return }
+    let previous = pinned
+    pinned = Self.pins(ids, in: versions)
+    do { try save() } catch {
+      pinned = previous
+      throw error
+    }
+    pinsRecorded = true
+  }
+
+  /// Replace the browser-wide toolbar pins. IDs that are not global are ignored.
+  public func setPinned(_ ids: [String]) throws {
+    let previous = pinned
+    pinned = Self.pins(ids, in: versions)
+    guard pinned != previous else { return }
+    do { try save() } catch {
+      pinned = previous
+      throw error
+    }
   }
 
   /// Call after a regular profile opens and on retry. The native install is
@@ -101,8 +165,14 @@ public actor ShaarExtensionHome {
     let intents = versions.sorted { $0.key < $1.key }.map {
       Intent(id: $0.key, approvedVersion: $0.value)
     }
-    let data = try JSONEncoder().encode(Catalog(schemaVersion: 2, intents: intents))
+    let data = try JSONEncoder().encode(Catalog(schemaVersion: 2, intents: intents, pinned: pinned))
     try data.write(to: fileURL, options: .atomic)
+  }
+
+  /// Keeps first occurrences of IDs that are in the catalog, so a stale or doubled pin cannot load.
+  private static func pins(_ ids: [String], in versions: [String: String]) -> [String] {
+    var seen = Set<String>()
+    return ids.filter { versions[$0] != nil && seen.insert($0).inserted }
   }
 
   private static func validID(_ id: String) -> Bool {

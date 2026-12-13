@@ -16,7 +16,7 @@ struct SiteControlsButton: View {
   private var extensionModel: ExtensionManagerModel {
     ExtensionManagerModel.shared(
       runtime: engine.runtime, preferences: store.preferences,
-      profileID: store.session.selectedSpace.profileID)
+      profileID: store.session.selectedSpace.profileID, globalExtensions: store.sharedExtensions)
   }
 
   var body: some View {

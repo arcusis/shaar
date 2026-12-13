@@ -30,7 +30,8 @@ final class ExtensionManagerModel {
   private let preferences: BrowserPreferencesStore?
   private(set) var extensions: [ManagedExtension] = []
   private(set) var icons: [String: NSImage] = [:]
-  private(set) var pinnedIDs: [String] = []
+  private var profilePinnedIDs: [String] = []
+  @ObservationIgnored private(set) var globalExtensions: SharedExtensionSettingsModel?
   private(set) var developerMode = false
   private(set) var status: String?
   private var requestID = UUID()
@@ -49,15 +50,20 @@ final class ExtensionManagerModel {
   }
 
   static func shared(
-    runtime: ARCChromiumRuntime, preferences: BrowserPreferencesStore, profileID: UUID
+    runtime: ARCChromiumRuntime, preferences: BrowserPreferencesStore, profileID: UUID,
+    globalExtensions: SharedExtensionSettingsModel? = nil
   ) -> ExtensionManagerModel {
     pruneDeadModels()
     let key = ExtensionManagerKey(runtime: ObjectIdentifier(runtime), profileID: profileID)
     if let model = models[key]?.value {
+      if let globalExtensions, model.globalExtensions !== globalExtensions {
+        model.globalExtensions = globalExtensions
+      }
       return model
     }
     let model = ExtensionManagerModel(
-      runtime: runtime, preferences: preferences, profileID: profileID)
+      runtime: runtime, preferences: preferences, profileID: profileID,
+      globalExtensions: globalExtensions)
     models[key] = WeakExtensionManager(model)
     model.refresh()
     if model.developerMode { model.verifyStoredDeveloperMode() }
@@ -70,23 +76,26 @@ final class ExtensionManagerModel {
   }
 
   private init(
-    runtime: ARCChromiumRuntime, preferences: BrowserPreferencesStore, profileID: UUID
+    runtime: ARCChromiumRuntime, preferences: BrowserPreferencesStore, profileID: UUID,
+    globalExtensions: SharedExtensionSettingsModel?
   ) {
     self.runtime = runtime
     self.preferences = preferences
     self.profileID = profileID
+    self.globalExtensions = globalExtensions
     developerMode = preferences.extensionDeveloperMode(for: profileID)
   }
 
   init(
     profileID: UUID, extensions: [ManagedExtension], pinnedIDs: [String] = [],
-    developerMode: Bool = false
+    developerMode: Bool = false, globalExtensions: SharedExtensionSettingsModel? = nil
   ) {
     self.runtime = nil
     self.preferences = nil
     self.profileID = profileID
+    self.globalExtensions = globalExtensions
     self.extensions = extensions
-    self.pinnedIDs = pinnedIDs
+    self.profilePinnedIDs = pinnedIDs
     self.developerMode = developerMode
   }
 
@@ -99,6 +108,25 @@ final class ExtensionManagerModel {
         rhs.name, options: [.caseInsensitive, .diacriticInsensitive, .numeric], locale: locale)
       return order == .orderedSame ? lhs.id < rhs.id : order == .orderedAscending
     }
+  }
+
+  /// Toolbar pins for this profile: the browser-wide pins of global extensions, then this
+  /// profile's own pins for its profile-only extensions.
+  var pinnedIDs: [String] {
+    guard let globalExtensions else { return profilePinnedIDs }
+    return globalExtensions.pinnedIDs
+      + profilePinnedIDs.filter { !globalExtensions.isGlobal($0) }
+  }
+
+  func isGlobal(_ id: String) -> Bool { globalExtensions?.isGlobal(id) == true }
+
+  var hasGlobalCatalog: Bool { globalExtensions != nil && preferences != nil }
+
+  /// Settings offers Make Global only for Web Store extensions and Make Profile-Only for any
+  /// global one, and only when this profile has a global catalog.
+  func canChangeScope(of item: ManagedExtension) -> Bool {
+    guard hasGlobalCatalog else { return false }
+    return item.fromWebStore || isGlobal(item.id)
   }
 
   var pinnedExtensions: [ManagedExtension] {
@@ -118,7 +146,7 @@ final class ExtensionManagerModel {
     else { return }
     let request = UUID()
     requestID = request
-    pinnedIDs = preferences.pinnedExtensionIDs(for: profileID)
+    profilePinnedIDs = preferences.pinnedExtensionIDs(for: profileID)
     runtime.manageExtensions(
       forProfileID: profileID.uuidString, operation: .list, extensionID: nil, enabled: false
     ) { [weak self] json in
@@ -133,10 +161,64 @@ final class ExtensionManagerModel {
     }
   }
 
+  /// A global extension has one pin for the whole browser; a profile-only one pins per profile.
   func setPinned(_ id: String, pinned: Bool) {
+    if let globalExtensions, globalExtensions.isGlobal(id) {
+      globalExtensions.setPinned(id, pinned: pinned)
+      return
+    }
     guard let preferences else { return }
     preferences.setExtension(id, pinned: pinned, for: profileID)
-    pinnedIDs = preferences.pinnedExtensionIDs(for: profileID)
+    profilePinnedIDs = preferences.pinnedExtensionIDs(for: profileID)
+  }
+
+  /// Promote to or demote from the global catalog from this profile. The pin follows the
+  /// extension: a pinned profile extension becomes globally pinned, and a demoted one stays
+  /// pinned in this profile only.
+  @discardableResult
+  func setGlobal(_ id: String, global: Bool) -> Task<Void, Never>? {
+    guard let globalExtensions, let preferences else { return nil }
+    let request = beginStatusRequest()
+    let profileID = profileID
+    let wasPinned = pinnedIDs.contains(id)
+    return Task { @MainActor [weak self] in
+      do {
+        if global {
+          try await globalExtensions.promote(extensionID: id, from: profileID, pinned: wasPinned)
+          preferences.setExtension(id, pinned: false, for: profileID)
+        } else {
+          try await Self.demote(
+            id, pinned: wasPinned, profileID: profileID, preferences: preferences,
+            globalExtensions: globalExtensions)
+        }
+        self?.refresh()
+      } catch {
+        self?.updateStatus(Self.scopeFailure(error, global: global), for: request)
+      }
+    }
+  }
+
+  /// Hands the pin to this profile first so the toolbar never loses it, and puts the old
+  /// profile pin back if the catalog refuses the change.
+  private static func demote(
+    _ id: String, pinned: Bool, profileID: UUID, preferences: BrowserPreferencesStore,
+    globalExtensions: SharedExtensionSettingsModel
+  ) async throws {
+    let hadProfilePin = preferences.pinnedExtensionIDs(for: profileID).contains(id)
+    preferences.setExtension(id, pinned: pinned, for: profileID)
+    do { try await globalExtensions.demote(extensionID: id) } catch {
+      preferences.setExtension(id, pinned: hadProfilePin, for: profileID)
+      throw error
+    }
+  }
+
+  private static func scopeFailure(_ error: Error, global: Bool) -> String {
+    if error as? GlobalExtensionError == .notFromWebStore {
+      return SettingsL10n.string("Only extensions from the Chrome Web Store can be made global.")
+    }
+    return global
+      ? SettingsL10n.string("Could not make the extension global. Try again.")
+      : SettingsL10n.string("Could not make the extension profile-only. Try again.")
   }
 
   func setEnabled(_ id: String, enabled: Bool) {
@@ -144,7 +226,8 @@ final class ExtensionManagerModel {
   }
 
   func remove(_ id: String) {
-    setPinned(id, pinned: false)
+    // A global pin belongs to every profile; removing one profile's copy must not unpin the rest.
+    if !isGlobal(id) { setPinned(id, pinned: false) }
     mutate(.uninstall(id: id))
   }
 

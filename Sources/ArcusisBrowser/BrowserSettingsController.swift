@@ -85,7 +85,8 @@ final class BrowserSettingsState {
       workspace.workspace.catalog.profiles.contains(where: { $0.id == profileID })
     else { return nil }
     return ExtensionManagerModel.shared(
-      runtime: runtime, preferences: preferences, profileID: profileID)
+      runtime: runtime, preferences: preferences, profileID: profileID,
+      globalExtensions: sharedExtensions)
   }
 
   func openExtensions(for profileID: UUID) {

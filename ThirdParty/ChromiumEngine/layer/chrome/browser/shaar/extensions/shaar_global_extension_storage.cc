@@ -49,7 +49,11 @@ std::vector<Profile*> LoadedRegularProfiles() {
     return regular;
   for (Profile* profile :
        g_browser_process->profile_manager()->GetLoadedProfiles()) {
-    if (profile && !profile->IsOffTheRecord())
+    // Guest and system profiles are loaded but never counted among the
+    // profiles on disk, so letting them in would make "every profile is
+    // loaded" true while a real profile is still unloaded.
+    if (profile && !profile->IsOffTheRecord() && !profile->IsGuestSession() &&
+        !profile->IsSystemProfile())
       regular.push_back(profile);
   }
   return regular;
@@ -169,6 +173,22 @@ void GlobalExtensionStorage::SetGlobalIds(
   PersistIds();
 }
 
+std::vector<Profile*> GlobalExtensionStorage::ProfilesWithCopy(
+    const extensions::ExtensionId& extension_id) {
+  std::vector<Profile*> holders;
+  for (Profile* profile : environment_.loaded_profiles.Run()) {
+    auto* registry = extensions::ExtensionRegistry::Get(profile);
+    if (registry && registry->GetInstalledExtension(extension_id))
+      holders.push_back(profile);
+  }
+  return holders;
+}
+
+bool GlobalExtensionStorage::AllKnownProfilesLoaded() {
+  return ShouldDeleteSharedData(false, environment_.known_profile_count.Run(),
+                                environment_.loaded_profiles.Run().size());
+}
+
 base::FilePath GlobalExtensionStorage::Root() {
   const base::FilePath user_data = environment_.user_data_dir.Run();
   return user_data.empty() ? base::FilePath()
@@ -255,11 +275,8 @@ void GlobalExtensionStorage::OnProfileStorageDeleted(
 bool GlobalExtensionStorage::AnotherProfileHasCopy(
     content::BrowserContext* excluded,
     const extensions::ExtensionId& extension_id) {
-  for (Profile* profile : environment_.loaded_profiles.Run()) {
-    if (profile == excluded)
-      continue;
-    auto* registry = extensions::ExtensionRegistry::Get(profile);
-    if (registry && registry->GetInstalledExtension(extension_id))
+  for (Profile* profile : ProfilesWithCopy(extension_id)) {
+    if (profile != excluded)
       return true;
   }
   return false;

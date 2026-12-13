@@ -37,7 +37,7 @@ struct FullscreenProbe {
       let pin = try JSONSerialization.jsonObject(
         with: Data(contentsOf: resources.appending(path: "ChromiumEngine/pin.json"))
       ) as? [String: Any],
-      pin["releaseTag"] as? String == "engine-157.0.8103.51-shaar.60",
+      pin["releaseTag"] as? String == "engine-157.0.8103.51-shaar.61",
       environment["SHAAR_FULLSCREEN_PATCH_SHA256"]
         == "5b8ff58af9ae71d8c8450734cc1cef88f65fa1e6a0edda45d3359028874b188e"
     else { throw Failure("Expected the verified embedded fullscreen engine candidate.") }

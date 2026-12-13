@@ -48,6 +48,56 @@ private struct GlobalExtensionFixture {
   }
 }
 
+/// Holds the first global-set request until released, so a test can start a second change while
+/// the first is still talking to the engine. Lists two Web Store extensions in every profile.
+private actor HoldingGlobalSetTransport: ShaarExtensionsTransport {
+  private(set) var globalSets: [[String]] = []
+  private var firstStarted = false
+  private var startedWaiter: CheckedContinuation<Void, Never>?
+  private var heldFirst: CheckedContinuation<Void, Never>?
+
+  func submitExtensions(
+    profileID: UUID, operation: ShaarExtensionsOperation, arguments: Data
+  ) async throws -> Data {
+    switch operation {
+    case .setGlobal: return try await answerGlobalSet(arguments)
+    case .list: return Data(listJSON.utf8)
+    default: return Data(#"{"schemaVersion":1,"updated":true}"#.utf8)
+    }
+  }
+
+  func waitForFirstGlobalSet() async {
+    if firstStarted { return }
+    await withCheckedContinuation { startedWaiter = $0 }
+  }
+
+  func releaseFirstGlobalSet() {
+    heldFirst?.resume()
+    heldFirst = nil
+  }
+
+  private func answerGlobalSet(_ arguments: Data) async throws -> Data {
+    let body = try JSONSerialization.jsonObject(with: arguments) as? [String: Any]
+    let ids = body?["extensionIds"] as? [String] ?? []
+    globalSets.append(ids)
+    if globalSets.count == 1 {
+      firstStarted = true
+      startedWaiter?.resume()
+      startedWaiter = nil
+      await withCheckedContinuation { heldFirst = $0 }
+    }
+    return try JSONSerialization.data(
+      withJSONObject: ["schemaVersion": 1, "applied": true, "globalExtensionIds": ids])
+  }
+
+  private var listJSON: String {
+    let items = [(extensionID, "1.2"), (otherID, "3.0")].map {
+      #"{"id":"\#($0.0)","name":"Example","version":"\#($0.1)","enabled":true,"mayDisable":true,"incognitoEnabled":false,"source":4,"fromWebStore":true}"#
+    }
+    return #"{"schemaVersion":1,"extensions":[\#(items.joined(separator: ","))]}"#
+  }
+}
+
 @Suite("Global extension promotion") @MainActor
 struct GlobalExtensionPromotionTests {
   @Test func promotionInstallsAcrossProfilesAndRecordsTheCatalogEntry() async throws {
@@ -134,6 +184,37 @@ struct GlobalExtensionPromotionTests {
     #expect(ids == [extensionID, otherID])
   }
 
+  @Test func overlappingPromotesKeepTheEngineSetInStepWithTheCatalog() async throws {
+    let transport = HoldingGlobalSetTransport()
+    let adapter = ShaarExtensionsAdapter(shaar: transport)
+    let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).json")
+    defer { try? FileManager.default.removeItem(at: file) }
+    let home = try ShaarExtensionHome(fileURL: file, adapter: adapter)
+    let profile = UUID()
+    let model = SharedExtensionSettingsModel(
+      home: home, adapter: adapter, profiles: { [profile: "Personal"] })
+
+    let first = Task {
+      try await model.promote(extensionID: extensionID, from: profile, pinned: false)
+    }
+    await transport.waitForFirstGlobalSet()
+    let second = Task {
+      try await model.promote(extensionID: otherID, from: profile, pinned: false)
+    }
+    // Unserialized, the second promote would read the catalog and reach the engine in here.
+    for _ in 0..<200 { await Task.yield() }
+    #expect(await transport.globalSets.count == 1)
+    await transport.releaseFirstGlobalSet()
+    try await first.value
+    try await second.value
+
+    let sets = await transport.globalSets
+    #expect(sets.count == 2)
+    #expect(sets.first == [extensionID])
+    #expect(Set(sets.last ?? []) == [extensionID, otherID])
+    #expect(Set(await home.extensionIDs) == [extensionID, otherID])
+  }
+
   @Test func promotionStopsBeforeInstallingWhenSharedStorageCannotBeSeeded() async throws {
     let fixture = try GlobalExtensionFixture(globalSet: .fails)
     defer { fixture.cleanUp() }
@@ -158,7 +239,7 @@ struct GlobalExtensionPromotionTests {
     #expect(fixture.model.isGlobal(extensionID))
   }
 
-  @Test func demotionRestoresStorageIntoTheActingProfileWithTheRemainingSet() async throws {
+  @Test func demotionAsksTheEngineToRestoreEveryHolderAndSendsTheRemainingSet() async throws {
     let fixture = try GlobalExtensionFixture(
       catalog:
         #"{"schemaVersion":2,"intents":[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","approvedVersion":"1.2"},{"id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","approvedVersion":"3.0"}]}"#

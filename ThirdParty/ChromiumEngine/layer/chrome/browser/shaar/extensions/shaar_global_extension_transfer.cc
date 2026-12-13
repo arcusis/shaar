@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <map>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -154,25 +155,33 @@ void SeedSessionArea(Profile* profile,
 
 // ---- Restoring -------------------------------------------------------------
 
-struct RestoreTarget {
+struct AreaTarget {
   base::WeakPtr<Profile> profile;
   ExtensionRef extension;
   Namespace settings_namespace;
 };
 
+// The target's own storage frontend, or null when the profile is gone.
+StorageFrontend* LiveFrontend(const AreaTarget& target) {
+  return target.profile ? StorageFrontend::Get(target.profile.get()) : nullptr;
+}
+
+RestoreTargetState StateOf(const AreaTarget& target) {
+  StorageFrontend* frontend = LiveFrontend(target);
+  return ClassifyRestoreTarget(
+      !!target.profile, frontend != nullptr,
+      frontend && frontend->IsStorageEnabled(target.settings_namespace));
+}
+
 void FinishRestoreWrite(AreaDone done, StorageFrontend::ResultStatus status) {
   std::move(done).Run(status.success);
 }
 
-void WriteRestoredValues(RestoreTarget target,
+void WriteRestoredValues(AreaTarget target,
                          AreaDone done,
                          base::DictValue values,
                          StorageFrontend::ResultStatus cleared) {
-  StorageFrontend* frontend =
-      target.profile ? OwnFrontend(target.profile.get(),
-                                   target.settings_namespace)
-                     : nullptr;
-  if (!cleared.success || !frontend) {
+  if (!cleared.success || StateOf(target) != RestoreTargetState::kReady) {
     std::move(done).Run(false);
     return;
   }
@@ -180,28 +189,30 @@ void WriteRestoredValues(RestoreTarget target,
     std::move(done).Run(true);
     return;
   }
-  frontend->Set(target.extension, AreaFor(target.settings_namespace),
-                std::move(values),
-                base::BindOnce(&FinishRestoreWrite, std::move(done)));
+  // The extension is still global while it is restored, so the write names the
+  // profile's own area explicitly.
+  LiveFrontend(target)->Set(
+      target.extension, AreaFor(target.settings_namespace), std::move(values),
+      base::BindOnce(&FinishRestoreWrite, std::move(done)),
+      /*allow_shared=*/false);
 }
 
 // UI thread, with the shared store's contents.
-void ReplaceOwnValues(RestoreTarget target,
+void ReplaceOwnValues(AreaTarget target,
                       AreaDone done,
                       bool read_ok,
                       base::DictValue values) {
-  StorageFrontend* frontend =
-      target.profile ? OwnFrontend(target.profile.get(),
-                                   target.settings_namespace)
-                     : nullptr;
-  if (!read_ok || !frontend) {
-    std::move(done).Run(read_ok);
+  // A target that vanished since the read started is a failed restore, never
+  // a finished one.
+  if (!read_ok || StateOf(target) != RestoreTargetState::kReady) {
+    std::move(done).Run(false);
     return;
   }
-  frontend->Clear(
+  LiveFrontend(target)->Clear(
       target.extension, AreaFor(target.settings_namespace),
       base::BindOnce(&WriteRestoredValues, target, std::move(done),
-                     std::move(values)));
+                     std::move(values)),
+      /*allow_shared=*/false);
 }
 
 // Backend sequence, called with the shared store.
@@ -216,11 +227,16 @@ void ReadSharedStore(base::OnceCallback<void(bool, base::DictValue)> reply,
   std::move(reply).Run(ok, ok ? read.PassSettings() : base::DictValue());
 }
 
-void RestoreValueArea(RestoreTarget target, AreaDone done) {
-  if (!target.profile ||
-      !OwnFrontend(target.profile.get(), target.settings_namespace)) {
-    std::move(done).Run(true);
-    return;
+void RestoreValueArea(AreaTarget target, AreaDone done) {
+  switch (StateOf(target)) {
+    case RestoreTargetState::kGone:
+      std::move(done).Run(false);
+      return;
+    case RestoreTargetState::kNothingToRestore:
+      std::move(done).Run(true);
+      return;
+    case RestoreTargetState::kReady:
+      break;
   }
   ValueStoreCache* shared_cache =
       GlobalExtensionStorage::Get().GetValueStoreCache(
@@ -254,13 +270,25 @@ void RestoreSessionArea(Profile* profile,
   std::move(done).Run(ok);
 }
 
-// Deletes shared data only when every area was copied.
-void DeleteSharedAfterRestore(extensions::ExtensionId extension_id,
-                              TransferDone done,
-                              bool success) {
+// ---- Committing a demotion -------------------------------------------------
+
+void CommitIfAllSucceeded(base::OnceClosure commit,
+                          TransferDone done,
+                          std::vector<bool> results) {
+  const bool success = AllSucceeded(results);
   if (success)
-    GlobalExtensionStorage::Get().DeleteSharedData(extension_id);
+    std::move(commit).Run();
   std::move(done).Run(success);
+}
+
+// Replaces the global set, then drops the shared data unless a profile that is
+// not loaded could still hold a copy that needs it.
+void CommitDemotion(GlobalExtensionStorage* storage,
+                    extensions::ExtensionId extension_id,
+                    std::set<extensions::ExtensionId> ids_after) {
+  storage->SetGlobalIds(std::move(ids_after));
+  if (storage->AllKnownProfilesLoaded())
+    storage->DeleteSharedData(extension_id);
 }
 
 }  // namespace
@@ -292,15 +320,53 @@ void RestoreProfileStorage(base::WeakPtr<Profile> profile,
   }
   auto barrier = base::BarrierCallback<bool>(
       std::size(kValueAreas) + 1,
-      base::BindOnce(&FinishAreas,
-                     base::BindOnce(&DeleteSharedAfterRestore, extension->id(),
-                                    std::move(done))));
+      base::BindOnce(&FinishAreas, std::move(done)));
   for (Namespace area : kValueAreas) {
     RestoreValueArea({profile, extension, area},
                      base::BindOnce(&ReportArea, barrier));
   }
   RestoreSessionArea(profile.get(), extension->id(),
                      base::BindOnce(&ReportArea, barrier));
+}
+
+void RestoreThenCommit(std::vector<RestoreStep> restores,
+                       base::OnceClosure commit,
+                       TransferDone done) {
+  if (restores.empty()) {
+    CommitIfAllSucceeded(std::move(commit), std::move(done), {});
+    return;
+  }
+  auto barrier = base::BarrierCallback<bool>(
+      restores.size(),
+      base::BindOnce(&CommitIfAllSucceeded, std::move(commit),
+                     std::move(done)));
+  for (RestoreStep& restore : restores)
+    std::move(restore).Run(base::BindOnce(&ReportArea, barrier));
+}
+
+void DemoteExtension(GlobalExtensionStorage& storage,
+                     const extensions::ExtensionId& extension_id,
+                     std::set<extensions::ExtensionId> ids_after,
+                     std::vector<RestoreStep> restores,
+                     TransferDone done) {
+  if (!storage.IsGlobal(extension_id)) {
+    storage.SetGlobalIds(std::move(ids_after));
+    std::move(done).Run(true);
+    return;
+  }
+  RestoreThenCommit(std::move(restores),
+                    base::BindOnce(&CommitDemotion, base::Unretained(&storage),
+                                   extension_id, std::move(ids_after)),
+                    std::move(done));
+}
+
+RestoreTargetState ClassifyRestoreTarget(bool profile_alive,
+                                         bool frontend_present,
+                                         bool area_enabled) {
+  if (!profile_alive || !frontend_present)
+    return RestoreTargetState::kGone;
+  return area_enabled ? RestoreTargetState::kReady
+                      : RestoreTargetState::kNothingToRestore;
 }
 
 }  // namespace shaar::extensions_host

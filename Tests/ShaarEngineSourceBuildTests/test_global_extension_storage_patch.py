@@ -54,7 +54,22 @@ class GlobalExtensionStoragePatchTests(unittest.TestCase):
     def test_off_the_record_callers_never_reach_the_shared_store(self):
         api = PATCH.read_text()
         self.assertIn("!browser_context()->IsOffTheRecord()", api)
-        self.assertIn("bool allow_shared = true", api)
+        self.assertIn("bool allow_shared = false", api)
+        self.assertNotIn("bool allow_shared = true", api)
+
+    def test_restoring_a_profile_names_its_own_storage_explicitly(self):
+        transfer = text("extensions/shaar_global_extension_transfer.cc")
+        self.assertEqual(transfer.count("/*allow_shared=*/false"), 2)
+
+    def test_demotion_restores_every_holder_before_the_set_changes(self):
+        operation = text("extensions/shaar_global_extension_operation.cc")
+        transfer = text("extensions/shaar_global_extension_transfer.cc")
+        self.assertIn("DemoteExtension(", operation)
+        self.assertIn("ProfilesWithCopy", operation)
+        self.assertNotIn("DeleteSharedData", operation)
+        commit = transfer[transfer.index("void CommitDemotion"):]
+        self.assertLess(commit.index("SetGlobalIds"), commit.index("DeleteSharedData"))
+        self.assertIn("AllKnownProfilesLoaded", commit)
 
     def test_session_storage_is_not_cleared_by_one_profile_unloading(self):
         patch = PATCH.read_text()

@@ -21,6 +21,7 @@
 #include "chrome/browser/shaar/extensions/shaar_extensions.h"
 #include "chrome/browser/shaar/extensions/shaar_global_extension_operation.h"
 #include "chrome/browser/shaar/extensions/shaar_global_extension_storage.h"
+#include "chrome/browser/shaar/extensions/shaar_global_extension_transfer.h"
 #include "chrome/browser/shaar/extensions/shaar_shared_value_store_cache.h"
 #include "chrome/common/scoped_chrome_extensions_client.h"
 #include "components/value_store/value_store.h"
@@ -35,7 +36,13 @@ using extensions::StorageAreaNamespace;
 using extensions::settings_namespace::LOCAL;
 using extensions::settings_namespace::SYNC;
 using shaar::extensions_host::GlobalExtensionAction;
+using shaar::extensions_host::ClassifyRestoreTarget;
+using shaar::extensions_host::DemoteExtension;
 using shaar::extensions_host::GlobalExtensionStorage;
+using shaar::extensions_host::RestoreStep;
+using shaar::extensions_host::RestoreTargetState;
+using shaar::extensions_host::RestoreThenCommit;
+using shaar::extensions_host::TransferDone;
 using shaar::extensions_host::ParseGlobalExtensionRequest;
 using shaar::extensions_host::SharedValueStoreCache;
 
@@ -85,6 +92,20 @@ class GlobalExtensionStorageTest : public testing::Test {
     return {base::BindRepeating([](base::FilePath root) { return root; }, root),
             base::BindRepeating([]() { return std::vector<Profile*>(); }),
             base::BindRepeating([]() -> size_t { return 0; })};
+  }
+
+  // `loaded` profile pointers that are only ever counted, never used.
+  GlobalExtensionStorage::Environment EnvironmentWithProfiles(size_t known,
+                                                              size_t loaded) {
+    GlobalExtensionStorage::Environment environment = Environment();
+    environment.loaded_profiles = base::BindRepeating(
+        [](size_t count) {
+          return std::vector<Profile*>(count, reinterpret_cast<Profile*>(1));
+        },
+        loaded);
+    environment.known_profile_count =
+        base::BindRepeating([](size_t count) { return count; }, known);
+    return environment;
   }
 
   base::FilePath SharedRoot() {
@@ -331,6 +352,273 @@ TEST_F(GlobalExtensionStorageTest, ChangesWithNoOtherProfilesAreIgnored) {
   storage.OnSharedSettingsChanged(nullptr, extension_->id(),
                                   StorageAreaNamespace::kLocal,
                                   base::Value(base::DictValue()));
+}
+
+// ---- Demotion: restore every holder, then flip, then delete ----
+
+// One fake profile's restore. It records what the global set and the shared
+// store looked like while it ran, then reports `success`.
+struct RestoreLog {
+  std::vector<std::string> events;
+  std::vector<TransferDone> deferred;
+};
+
+RestoreStep ImmediateRestore(GlobalExtensionStorage* storage,
+                             const std::string& extension_id,
+                             const std::string& name,
+                             bool success,
+                             RestoreLog* log) {
+  return base::BindOnce(
+      [](GlobalExtensionStorage* storage, std::string extension_id,
+         std::string name, bool success, RestoreLog* log, TransferDone done) {
+        log->events.push_back(name + (storage->IsGlobal(extension_id)
+                                          ? " while global"
+                                          : " after flip"));
+        std::move(done).Run(success);
+      },
+      storage, extension_id, name, success, log);
+}
+
+RestoreStep DeferredRestore(RestoreLog* log) {
+  return base::BindOnce(
+      [](RestoreLog* log, TransferDone done) {
+        log->deferred.push_back(std::move(done));
+      },
+      log);
+}
+
+struct DemotionResult {
+  bool finished = false;
+  bool success = false;
+};
+
+TransferDone Record(DemotionResult* result) {
+  return base::BindOnce(
+      [](DemotionResult* result, bool success) {
+        result->finished = true;
+        result->success = success;
+      },
+      result);
+}
+
+TEST_F(GlobalExtensionStorageTest, DemotionRestoresEveryHolderBeforeTheGlobalSetChanges) {
+  GlobalExtensionStorage storage(EnvironmentWithProfiles(3, 3));
+  const std::string id = extension_->id();
+  storage.SetGlobalIds({id, kOtherId});
+  SetValue(storage.SharedCache(LOCAL), "token", "signed-in");
+
+  RestoreLog log;
+  std::vector<RestoreStep> restores;
+  for (const char* name : {"profile A", "profile B", "profile C"})
+    restores.push_back(ImmediateRestore(&storage, id, name, true, &log));
+  DemotionResult result;
+  DemoteExtension(storage, id, {kOtherId}, std::move(restores), Record(&result));
+  RunOnBackend(base::DoNothing());
+
+  EXPECT_TRUE(result.finished);
+  EXPECT_TRUE(result.success);
+  // All three profiles were restored while the extension was still global.
+  EXPECT_EQ(log.events,
+            std::vector<std::string>({"profile A while global",
+                                      "profile B while global",
+                                      "profile C while global"}));
+  EXPECT_FALSE(storage.IsGlobal(id));
+  EXPECT_TRUE(storage.IsGlobal(kOtherId));
+  // Every known profile is loaded and restored, so the shared data is gone.
+  EXPECT_FALSE(base::DirectoryExists(SharedRoot().AppendASCII(id)));
+}
+
+TEST_F(GlobalExtensionStorageTest, DemotionWaitsForTheSlowestRestore) {
+  GlobalExtensionStorage storage(EnvironmentWithProfiles(2, 2));
+  const std::string id = extension_->id();
+  storage.SetGlobalIds({id});
+  SetValue(storage.SharedCache(LOCAL), "token", "signed-in");
+
+  RestoreLog log;
+  std::vector<RestoreStep> restores;
+  restores.push_back(DeferredRestore(&log));
+  restores.push_back(DeferredRestore(&log));
+  DemotionResult result;
+  DemoteExtension(storage, id, {}, std::move(restores), Record(&result));
+  ASSERT_EQ(log.deferred.size(), 2u);
+
+  std::move(log.deferred[0]).Run(true);
+  RunOnBackend(base::DoNothing());
+  EXPECT_FALSE(result.finished);
+  EXPECT_TRUE(storage.IsGlobal(id)) << "one holder is still copying";
+  EXPECT_EQ(GetValue(storage.SharedCache(LOCAL), "token"), "signed-in");
+
+  std::move(log.deferred[1]).Run(true);
+  RunOnBackend(base::DoNothing());
+  EXPECT_TRUE(result.finished);
+  EXPECT_TRUE(result.success);
+  EXPECT_FALSE(storage.IsGlobal(id));
+}
+
+TEST_F(GlobalExtensionStorageTest, FailedRestoreLeavesTheExtensionGlobalWithItsData) {
+  GlobalExtensionStorage storage(EnvironmentWithProfiles(2, 2));
+  const std::string id = extension_->id();
+  storage.SetGlobalIds({id});
+  SetValue(storage.SharedCache(LOCAL), "token", "signed-in");
+
+  RestoreLog log;
+  std::vector<RestoreStep> restores;
+  restores.push_back(ImmediateRestore(&storage, id, "profile A", true, &log));
+  restores.push_back(ImmediateRestore(&storage, id, "profile B", false, &log));
+  DemotionResult result;
+  DemoteExtension(storage, id, {}, std::move(restores), Record(&result));
+  RunOnBackend(base::DoNothing());
+
+  EXPECT_TRUE(result.finished);
+  EXPECT_FALSE(result.success);
+  EXPECT_TRUE(storage.IsGlobal(id));
+  EXPECT_EQ(GetValue(storage.SharedCache(LOCAL), "token"), "signed-in");
+}
+
+TEST_F(GlobalExtensionStorageTest, ProfileGoneMidDemotionFailsAndStaysGlobal) {
+  GlobalExtensionStorage storage(EnvironmentWithProfiles(2, 2));
+  const std::string id = extension_->id();
+  storage.SetGlobalIds({id});
+  SetValue(storage.SharedCache(LOCAL), "token", "signed-in");
+
+  // The profile's weak pointer is already dead when its restore starts.
+  std::vector<RestoreStep> restores;
+  restores.push_back(base::BindOnce(
+      &shaar::extensions_host::RestoreProfileStorage, base::WeakPtr<Profile>(),
+      extension_));
+  DemotionResult result;
+  DemoteExtension(storage, id, {}, std::move(restores), Record(&result));
+  RunOnBackend(base::DoNothing());
+
+  EXPECT_TRUE(result.finished);
+  EXPECT_FALSE(result.success);
+  EXPECT_TRUE(storage.IsGlobal(id));
+  EXPECT_EQ(GetValue(storage.SharedCache(LOCAL), "token"), "signed-in");
+}
+
+TEST_F(GlobalExtensionStorageTest, DemotionFromAProfileWithoutTheExtensionStillRestoresHolders) {
+  // The acting profile has no copy, so only the other holder has a step.
+  GlobalExtensionStorage storage(EnvironmentWithProfiles(3, 3));
+  const std::string id = extension_->id();
+  storage.SetGlobalIds({id});
+  SetValue(storage.SharedCache(LOCAL), "token", "signed-in");
+
+  RestoreLog log;
+  std::vector<RestoreStep> restores;
+  restores.push_back(ImmediateRestore(&storage, id, "other holder", true, &log));
+  DemotionResult result;
+  DemoteExtension(storage, id, {}, std::move(restores), Record(&result));
+  RunOnBackend(base::DoNothing());
+
+  EXPECT_TRUE(result.success);
+  EXPECT_EQ(log.events, std::vector<std::string>({"other holder while global"}));
+  EXPECT_FALSE(storage.IsGlobal(id));
+}
+
+TEST_F(GlobalExtensionStorageTest, DemotionWithNoHolderDeletesSharedDataWhenEveryProfileIsLoaded) {
+  GlobalExtensionStorage storage(EnvironmentWithProfiles(2, 2));
+  const std::string id = extension_->id();
+  storage.SetGlobalIds({id});
+  SetValue(storage.SharedCache(LOCAL), "token", "orphaned");
+
+  DemotionResult result;
+  DemoteExtension(storage, id, {}, {}, Record(&result));
+  RunOnBackend(base::DoNothing());
+
+  EXPECT_TRUE(result.success);
+  EXPECT_FALSE(storage.IsGlobal(id));
+  EXPECT_FALSE(base::DirectoryExists(SharedRoot().AppendASCII(id)));
+}
+
+TEST_F(GlobalExtensionStorageTest, DemotionKeepsSharedDataWhileAKnownProfileIsNotLoaded) {
+  // Three profiles exist, two are loaded: the third may still hold a copy.
+  GlobalExtensionStorage storage(EnvironmentWithProfiles(3, 2));
+  const std::string id = extension_->id();
+  storage.SetGlobalIds({id});
+  SetValue(storage.SharedCache(LOCAL), "token", "signed-in");
+
+  RestoreLog log;
+  std::vector<RestoreStep> restores;
+  restores.push_back(ImmediateRestore(&storage, id, "profile A", true, &log));
+  DemotionResult result;
+  DemoteExtension(storage, id, {}, std::move(restores), Record(&result));
+  RunOnBackend(base::DoNothing());
+
+  EXPECT_TRUE(result.success);
+  EXPECT_FALSE(storage.IsGlobal(id));
+  EXPECT_TRUE(base::DirectoryExists(SharedRoot().AppendASCII(id)));
+}
+
+TEST_F(GlobalExtensionStorageTest, DemotingANonGlobalExtensionRestoresNothing) {
+  GlobalExtensionStorage storage(EnvironmentWithProfiles(2, 2));
+  const std::string id = extension_->id();
+  storage.SetGlobalIds({kOtherId});
+  SetValue(storage.SharedCache(LOCAL), "token", "unrelated");
+
+  RestoreLog log;
+  std::vector<RestoreStep> restores;
+  restores.push_back(ImmediateRestore(&storage, id, "profile A", true, &log));
+  DemotionResult result;
+  DemoteExtension(storage, id, {kOtherId}, std::move(restores), Record(&result));
+
+  EXPECT_TRUE(result.success);
+  EXPECT_TRUE(log.events.empty());
+  EXPECT_TRUE(storage.IsGlobal(kOtherId));
+}
+
+TEST_F(GlobalExtensionStorageTest, RestoreThenCommitRunsCommitOnlyAfterEveryStepSucceeded) {
+  RestoreLog log;
+  std::vector<RestoreStep> restores;
+  restores.push_back(DeferredRestore(&log));
+  restores.push_back(DeferredRestore(&log));
+  bool committed = false;
+  DemotionResult result;
+  RestoreThenCommit(
+      std::move(restores),
+      base::BindOnce([](bool* committed) { *committed = true; }, &committed),
+      Record(&result));
+  std::move(log.deferred[1]).Run(true);
+  EXPECT_FALSE(committed);
+  std::move(log.deferred[0]).Run(true);
+  EXPECT_TRUE(committed);
+  EXPECT_TRUE(result.success);
+}
+
+TEST_F(GlobalExtensionStorageTest, RestoreThenCommitSkipsCommitWhenAnyStepFails) {
+  RestoreLog log;
+  std::vector<RestoreStep> restores;
+  restores.push_back(DeferredRestore(&log));
+  restores.push_back(DeferredRestore(&log));
+  bool committed = false;
+  DemotionResult result;
+  RestoreThenCommit(
+      std::move(restores),
+      base::BindOnce([](bool* committed) { *committed = true; }, &committed),
+      Record(&result));
+  std::move(log.deferred[0]).Run(false);
+  std::move(log.deferred[1]).Run(true);
+  EXPECT_FALSE(committed);
+  EXPECT_TRUE(result.finished);
+  EXPECT_FALSE(result.success);
+}
+
+TEST_F(GlobalExtensionStorageTest, AllKnownProfilesLoadedNeedsEveryProfileOnDisk) {
+  GlobalExtensionStorage all(EnvironmentWithProfiles(2, 2));
+  EXPECT_TRUE(all.AllKnownProfilesLoaded());
+  GlobalExtensionStorage some(EnvironmentWithProfiles(3, 2));
+  EXPECT_FALSE(some.AllKnownProfilesLoaded());
+}
+
+TEST(ShaarGlobalExtensionRestoreTargetTest, AGoneProfileOrFrontendIsAFailedRestore) {
+  EXPECT_EQ(ClassifyRestoreTarget(false, true, true), RestoreTargetState::kGone);
+  EXPECT_EQ(ClassifyRestoreTarget(true, false, true), RestoreTargetState::kGone);
+  EXPECT_EQ(ClassifyRestoreTarget(false, false, false), RestoreTargetState::kGone);
+}
+
+TEST(ShaarGlobalExtensionRestoreTargetTest, AnAreaThisBuildLacksHasNothingToRestore) {
+  EXPECT_EQ(ClassifyRestoreTarget(true, true, false),
+            RestoreTargetState::kNothingToRestore);
+  EXPECT_EQ(ClassifyRestoreTarget(true, true, true), RestoreTargetState::kReady);
 }
 
 // ---- ABI request parsing and validation ----

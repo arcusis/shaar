@@ -302,7 +302,7 @@ struct PageContextProbe {
     else { throw Failure("Missing verification engine pin") }
     switch tag {
     case "engine-157.0.8103.51-shaar.56": return false
-    case "engine-157.0.8103.51-shaar.60": return true
+    case "engine-157.0.8103.51-shaar.61": return true
     default: throw Failure("Unexpected page menu verification engine: \(tag)")
     }
   }

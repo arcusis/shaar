@@ -140,35 +140,39 @@ void Promote(Profile* profile,
                  request.extension_ids, reply, true);
 }
 
+// The loaded regular profiles whose own storage a demotion restores: every
+// profile that has the extension installed, the acting profile included when
+// it is one of them. The acting profile need not be one.
+std::vector<Profile*> DemotionTargets(Profile* acting,
+                                      const std::string& extension_id) {
+  std::vector<Profile*> targets =
+      GlobalExtensionStorage::Get().ProfilesWithCopy(extension_id);
+  if (std::find(targets.begin(), targets.end(), acting) == targets.end() &&
+      InstalledExtension(acting, extension_id))
+    targets.push_back(acting);
+  return targets;
+}
+
+std::vector<RestoreStep> RestoreStepsFor(const std::vector<Profile*>& targets,
+                                         const std::string& extension_id) {
+  std::vector<RestoreStep> steps;
+  for (Profile* target : targets) {
+    steps.push_back(base::BindOnce(&RestoreProfileStorage,
+                                   target->GetWeakPtr(),
+                                   InstalledExtension(target, extension_id)));
+  }
+  return steps;
+}
+
 void Demote(Profile* profile,
             const GlobalExtensionRequest& request,
             ExtensionReply reply) {
-  auto& storage = GlobalExtensionStorage::Get();
-  const bool was_global = storage.IsGlobal(request.extension_id);
-  auto extension = InstalledExtension(profile, request.extension_id);
-  const auto previous = storage.GlobalIds();
-  storage.SetGlobalIds(request.extension_ids);
-  if (!was_global) {
-    Complete(reply, true);
-    return;
-  }
-  if (!extension) {
-    // No copy here to restore into; the shared data has no remaining owner.
-    storage.DeleteSharedData(request.extension_id);
-    Complete(reply, true);
-    return;
-  }
-  RestoreProfileStorage(
-      profile->GetWeakPtr(), std::move(extension),
-      base::BindOnce(
-          [](std::set<std::string> previous, ExtensionReply reply,
-             bool success) {
-            // A failed copy keeps the extension global so no data is lost.
-            if (!success)
-              GlobalExtensionStorage::Get().SetGlobalIds(std::move(previous));
-            Complete(reply, success);
-          },
-          previous, reply));
+  DemoteExtension(
+      GlobalExtensionStorage::Get(), request.extension_id,
+      request.extension_ids,
+      RestoreStepsFor(DemotionTargets(profile, request.extension_id),
+                      request.extension_id),
+      base::BindOnce(&Complete, reply));
 }
 
 }  // namespace

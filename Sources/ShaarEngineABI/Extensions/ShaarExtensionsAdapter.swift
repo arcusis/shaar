@@ -11,6 +11,8 @@ public enum ShaarExtensionsOperation: UInt32, Sendable {
   case action = 802
   case installDecision = 803
   case popupClose = 804
+  /// Tells the engine which extension IDs are global (shared storage across profiles).
+  case setGlobal = 808
 }
 
 public struct ShaarExtensionSummary: Equatable, Sendable, Identifiable {
@@ -57,6 +59,32 @@ public enum ShaarExtensionManagementAction: Sendable, Equatable {
   }
 }
 
+/// One change to the global extension set. The engine always receives the full set after the
+/// change, so a missed call is repaired by the next `sync`.
+public enum ShaarGlobalExtensionChange: Sendable, Equatable {
+  /// Replace the set. IDs that newly enter it are seeded from the acting profile when installed.
+  case sync
+  /// Seed shared storage from the acting profile's copy, then add the ID.
+  case promote(String)
+  /// Copy shared storage into the acting profile's own storage, then drop the ID.
+  case demote(String)
+
+  fileprivate var fields: [String: Any] {
+    switch self {
+    case .sync: return ["action": "sync"]
+    case .promote(let id): return ["action": "promote", "extensionId": id]
+    case .demote(let id): return ["action": "demote", "extensionId": id]
+    }
+  }
+
+  fileprivate var extensionID: String? {
+    switch self {
+    case .sync: return nil
+    case .promote(let id), .demote(let id): return id
+    }
+  }
+}
+
 /// Transport for the single `shaar_submit` entry point. The bridge copies result
 /// bytes before returning from the C callback and binds the request to this profile.
 public protocol ShaarExtensionsTransport: Sendable {
@@ -71,6 +99,8 @@ public enum ShaarExtensionsAdapterError: Error, Equatable, Sendable {
   case invalidApprovedVersion
   case installNotConfirmed
   case mutationNotConfirmed
+  /// The loaded engine predates global extension storage (ABI minor below 20).
+  case unsupportedEngine
 }
 
 public struct ShaarSharedInstallResult: Equatable, Sendable {
@@ -147,6 +177,36 @@ public struct ShaarExtensionsAdapter: Sendable {
     guard Self.isJSONBoolean(root[resultKey]), root[resultKey] as? Bool == true else {
       throw ShaarExtensionsAdapterError.mutationNotConfirmed
     }
+  }
+
+  /// Tell the engine the full global extension set after `change`. `profileID` is the acting
+  /// regular profile: promote reads its storage, demote writes into it. Returns the set the engine
+  /// now holds. Throws `unsupportedEngine` on engines without shared global storage.
+  @discardableResult
+  public func setGlobalExtensions(
+    profileID: UUID, change: ShaarGlobalExtensionChange, ids: some Collection<String>
+  ) async throws -> Set<String> {
+    let requested = Set(ids)
+    guard requested.count <= 10_000, requested.allSatisfy(Self.isValidExtensionID) else {
+      throw ShaarExtensionsAdapterError.invalidExtensionID
+    }
+    var envelope = change.fields
+    if let id = change.extensionID {
+      guard Self.isValidExtensionID(id) else {
+        throw ShaarExtensionsAdapterError.invalidExtensionID
+      }
+      envelope["extensionId"] = id
+    }
+    envelope["schemaVersion"] = 1
+    envelope["extensionIds"] = requested.sorted()
+    let data = try await shaar.submitExtensions(
+      profileID: profileID, operation: .setGlobal, arguments: try encode(envelope))
+    let root = try object(data, required: ["schemaVersion", "applied", "globalExtensionIds"])
+    try requireVersion(root)
+    guard Self.isJSONBoolean(root["applied"]), root["applied"] as? Bool == true,
+      let applied = root["globalExtensionIds"] as? [String], Set(applied) == requested
+    else { throw ShaarExtensionsAdapterError.mutationNotConfirmed }
+    return requested
   }
 
   /// Apply one approved shared-home intent to regular profiles. Keep every

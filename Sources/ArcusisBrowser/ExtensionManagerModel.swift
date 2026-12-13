@@ -207,7 +207,7 @@ final class ExtensionManagerModel {
   ) async throws {
     let hadProfilePin = preferences.pinnedExtensionIDs(for: profileID).contains(id)
     preferences.setExtension(id, pinned: pinned, for: profileID)
-    do { try await globalExtensions.demote(extensionID: id) } catch {
+    do { try await globalExtensions.demote(extensionID: id, from: profileID) } catch {
       preferences.setExtension(id, pinned: hadProfilePin, for: profileID)
       throw error
     }

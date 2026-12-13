@@ -14,6 +14,9 @@ struct ShaarRuntimeExtensionsTransport: ShaarExtensionsTransport {
     init(_ runtime: ARCChromiumRuntime) { self.runtime = runtime }
   }
 
+  /// `SHAAR_UNSUPPORTED_CAPABILITY`: the loaded engine does not implement the operation.
+  private static let unsupportedCapabilityCode = 15
+
   private let box: RuntimeBox
 
   init(runtime: ARCChromiumRuntime) {
@@ -36,6 +39,8 @@ struct ShaarRuntimeExtensionsTransport: ShaarExtensionsTransport {
           ) { data, code in
             if code == 0, let data {
               continuation.resume(returning: data)
+            } else if code == Self.unsupportedCapabilityCode {
+              continuation.resume(throwing: ShaarExtensionsAdapterError.unsupportedEngine)
             } else {
               continuation.resume(
                 throwing: ShaarExtensionsAdapterError.invalidResponse(
@@ -79,6 +84,7 @@ final class SharedExtensionSettingsModel {
   private var failed: [String: Set<UUID>] = [:]
   private var reloadID = UUID()
   private var reconcileIDs: [UUID: UUID] = [:]
+  private var engineKnowsGlobalIDs = false
   @ObservationIgnored private var pinWrite: Task<Void, Never>?
   @ObservationIgnored private var pinWritesInFlight = 0
   private(set) var rows: [SharedExtensionSettingsRow] = []
@@ -198,9 +204,9 @@ final class SharedExtensionSettingsModel {
     return result
   }
 
-  /// Make an extension global: install it in every regular profile and manage it from the catalog.
-  /// `profileID` is the profile the user acted in; its installed copy defines the approved version.
-  /// A pinned extension becomes globally pinned.
+  /// Make an extension global: share its storage, install it in every regular profile and manage it
+  /// from the catalog. `profileID` is the profile the user acted in; its installed copy defines
+  /// the approved version and seeds the shared storage. A pinned extension becomes globally pinned.
   func promote(
     extensionID: String, from profileID: UUID, pinned: Bool
   ) async throws {
@@ -209,21 +215,71 @@ final class SharedExtensionSettingsModel {
       throw GlobalExtensionError.notInstalled
     }
     guard item.fromWebStore else { throw GlobalExtensionError.notFromWebStore }
-    _ = try await recordApprovedInstall(id: extensionID, version: item.version)
+    let previous = await home.snapshot.ids
+    // Storage first: other profiles must find the shared copy before their own install runs.
+    try await applyEngineGlobalSet(
+      from: profileID, change: .promote(extensionID), ids: previous + [extensionID])
+    do {
+      _ = try await recordApprovedInstall(id: extensionID, version: item.version)
+    } catch {
+      await restoreEngineGlobalSet(from: profileID, ids: previous)
+      throw error
+    }
     if pinned { setPinned(extensionID, pinned: true) }
     await flushPins()
     ExtensionManagerModel.refreshInstalled()
   }
 
-  /// Make an extension profile-only again: remove it from the catalog and drop its shared pin.
-  /// Every profile keeps the copy it already has, but the browser stops installing or syncing it, so
-  /// profiles that never had it do not get it and the user manages each remaining copy on its own.
-  func demote(extensionID: String) async throws {
+  /// Make an extension profile-only again: copy its shared storage into `profileID`, remove it
+  /// from the catalog and drop its shared pin. Every profile keeps the copy it already has, but the
+  /// browser stops installing or syncing it, so profiles that never had it do not get it and the
+  /// user manages each remaining copy on its own. Other profiles' own storage is as they left it.
+  func demote(extensionID: String, from profileID: UUID) async throws {
     await flushPins()
-    try await home.removeApprovedInstall(extensionID)
+    let previous = await home.snapshot.ids
+    try await applyEngineGlobalSet(
+      from: profileID, change: .demote(extensionID), ids: previous.filter { $0 != extensionID })
+    do { try await home.removeApprovedInstall(extensionID) } catch {
+      await restoreEngineGlobalSet(from: profileID, ids: previous)
+      throw error
+    }
     pending[extensionID] = nil
     failed[extensionID] = nil
     await reload()
+  }
+
+  /// Tell the engine the global ID set once per session so it routes storage before the first
+  /// extension runs. Failures are retried by the next reconcile.
+  private func syncEngineGlobalIDs(from profileID: UUID) async {
+    guard !engineKnowsGlobalIDs else { return }
+    let ids = await home.snapshot.ids
+    do {
+      try await applyEngineGlobalSet(from: profileID, change: .sync, ids: ids)
+      engineKnowsGlobalIDs = true
+    } catch {
+      engineKnowsGlobalIDs = false
+    }
+  }
+
+  /// Engines without shared global storage have nothing to move, so they count as success.
+  private func applyEngineGlobalSet(
+    from profileID: UUID, change: ShaarGlobalExtensionChange, ids: [String]
+  ) async throws {
+    do {
+      try await adapter.setGlobalExtensions(profileID: profileID, change: change, ids: ids)
+    } catch ShaarExtensionsAdapterError.unsupportedEngine {
+      return
+    }
+  }
+
+  /// Puts the engine's set back after a catalog write failed. The next reconcile repairs it if
+  /// this also fails, because the catalog is the source of truth.
+  private func restoreEngineGlobalSet(from profileID: UUID, ids: [String]) async {
+    do {
+      try await applyEngineGlobalSet(from: profileID, change: .sync, ids: ids)
+    } catch {
+      engineKnowsGlobalIDs = false
+    }
   }
 
   /// Pin or unpin a global extension for every profile at once. Applies immediately so all
@@ -252,6 +308,8 @@ final class SharedExtensionSettingsModel {
     guard !Task.isCancelled else { return }
     let request = UUID()
     reconcileIDs[profileID] = request
+    await syncEngineGlobalIDs(from: profileID)
+    guard reconcileIDs[profileID] == request, !Task.isCancelled else { return }
     let details = await home.reconcileDetails(profileID: profileID)
     guard reconcileIDs[profileID] == request, !Task.isCancelled else { return }
     for (id, result) in details {

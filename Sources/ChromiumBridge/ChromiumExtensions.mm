@@ -262,9 +262,16 @@ NSArray<NSDictionary<NSString *, id> *> *ARCVisibleShaarExtensionRows(NSString *
                     argumentsJSON:(NSData *)argumentsJSON
                        completion:(void (^)(NSData * _Nullable, NSInteger))completion {
   NSString *validated = ARCValidatedProfileID(profileID);
-  if (!validated || ![argumentsJSON isKindOfClass:NSData.class] ||
-      (operation != SHAAR_OP_EXTENSION_LIST && operation != SHAAR_OP_EXTENSION_MANAGE)) {
+  const BOOL known = operation == SHAAR_OP_EXTENSION_LIST ||
+                     operation == SHAAR_OP_EXTENSION_MANAGE ||
+                     operation == SHAAR_OP_EXTENSION_GLOBAL_SET;
+  if (!validated || ![argumentsJSON isKindOfClass:NSData.class] || !known) {
     completion(nil, SHAAR_INVALID_ARGUMENT);
+    return;
+  }
+  // Engines older than ABI 1.20 have no shared global storage; the app treats this as a no-op.
+  if (operation == SHAAR_OP_EXTENSION_GLOBAL_SET && ![self nativeGlobalExtensionsSupported]) {
+    completion(nil, SHAAR_UNSUPPORTED_CAPABILITY);
     return;
   }
   id parsed = [NSJSONSerialization JSONObjectWithData:argumentsJSON options:0 error:nil];

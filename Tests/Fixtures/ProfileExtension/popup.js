@@ -39,6 +39,7 @@ document.addEventListener("click", (event) => {
 window.probeCommand = async (message) => {
   if (message.action === "storage-events") return storageRoundtrip();
   if (message.action === "storage-cache-read") return storageCacheRead();
+  if (message.action.startsWith("shared-")) return sharedStorageCommand(message);
   if (message.action === "port") {
     return new Promise((resolve, reject) => {
       const port = chrome.runtime.connect({ name: "arcusis-fixture-state" });
@@ -55,6 +56,26 @@ window.probeCommand = async (message) => {
 window.probeCommand({ action: "get" }).catch((error) => {
   window.probeState = { error: String(error) };
 });
+
+// Read, write or remove one key in a chrome.storage area (`local` or `session`) for the
+// global-storage probe. Keys carry the `arcusis-shared-` prefix the worker records changes for.
+async function sharedStorageCommand(message) {
+  if (message.action === "shared-changes") return chrome.runtime.sendMessage(message);
+  if (!["local", "session"].includes(message.area) || !message.key?.startsWith("arcusis-shared-")) {
+    throw new Error("Shared storage probe requires a local or session area and a probe key");
+  }
+  const area = chrome.storage[message.area];
+  if (message.action === "shared-write") {
+    await area.set({ [message.key]: message.value });
+    return { written: true };
+  }
+  if (message.action === "shared-remove") {
+    await area.remove(message.key);
+    return { removed: true };
+  }
+  const values = await area.get(message.key);
+  return { value: values[message.key] ?? null };
+}
 
 // Observe an extension cache that refreshes through an asynchronous read after
 // an area-local event. A completed write does not itself update that cache.

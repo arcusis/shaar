@@ -333,7 +333,7 @@ FOUNDATION_EXPORT BOOL ARCBundleIsAdHocSigned(NSBundle *bundle);
                                     tabID:(nullable NSString *)tabID
                                   payload:(NSDictionary<NSString *, id> *)payload
                                completion:(void (^)(NSString * _Nullable json, NSInteger code))completion;
-/// Submits a profile-scoped Shaar ABI extensions operation (list or manage) with raw JSON arguments.
+/// Submits a profile-scoped Shaar ABI extensions operation (list, manage or global set) with raw JSON arguments.
 - (void)submitExtensionsOperation:(uint32_t)operation
                         profileID:(NSString *)profileID
                     argumentsJSON:(NSData *)argumentsJSON

@@ -91,6 +91,15 @@ source_set("engine") {
     "extensions/shaar_extensions.h",
     "extensions/shaar_extension_views.mm",
     "extensions/shaar_extensions_lifecycle_adapter.cc",
+    "extensions/shaar_extension_reply.h",
+    "extensions/shaar_global_extension_operation.cc",
+    "extensions/shaar_global_extension_operation.h",
+    "extensions/shaar_global_extension_storage.cc",
+    "extensions/shaar_global_extension_storage.h",
+    "extensions/shaar_global_extension_transfer.cc",
+    "extensions/shaar_global_extension_transfer.h",
+    "extensions/shaar_shared_value_store_cache.cc",
+    "extensions/shaar_shared_value_store_cache.h",
     # END extensions
     # BEGIN find
     "find/shaar_find.cc",
@@ -222,6 +231,7 @@ source_set("engine") {
     # BEGIN extensions
     "//chrome/browser/extensions:extensions",
     "//components/crx_file",
+    "//components/value_store",
     "//extensions/common",
     # END extensions
   ]
@@ -338,7 +348,10 @@ test("shaar_site_data_unittests") {
 # END site_data
 # BEGIN extensions
 test("shaar_extensions_unittests") {
-  sources = [ "extensions/shaar_extensions_unittest.cc" ]
+  sources = [
+    "extensions/shaar_extensions_unittest.cc",
+    "extensions/shaar_global_extension_storage_unittest.cc",
+  ]
   deps = [ ":engine", "//base/test:test_support", "//testing/gtest" ]
 }
 # END extensions
@@ -390,6 +403,7 @@ test("shaar_layer_unittests") {
     "devtools/shaar_devtools_unittest.cc",
     "downloads/shaar_downloads_unittest.cc",
     "extensions/shaar_extensions_unittest.cc",
+    "extensions/shaar_global_extension_storage_unittest.cc",
     "find/shaar_find_unittest.cc",
     "find/shaar_page_zoom_unittest.cc",
     "history/shaar_history_unittest.cc",

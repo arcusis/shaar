@@ -17,21 +17,57 @@ actor SettingsExtensionsTransport: ShaarExtensionsTransport {
   let missing: Set<UUID>
   let rejectManage: Bool
   let rejectList: Bool
+  let globalSet: GlobalSetBehavior
+
+  /// How the engine answers the global-set operation.
+  enum GlobalSetBehavior: Sendable {
+    case applies
+    case unsupported
+    case fails
+  }
 
   init(
     profiles: [UUID: Bool], missing: Set<UUID> = [], rejectManage: Bool = false,
-    rejectList: Bool = false
+    rejectList: Bool = false, globalSet: GlobalSetBehavior = .applies
   ) {
     self.profiles = profiles
     self.missing = missing
     self.rejectManage = rejectManage
     self.rejectList = rejectList
+    self.globalSet = globalSet
+  }
+
+  /// Every global-set request, decoded in call order.
+  var globalSetRequests: [(profile: UUID, action: String, extensionID: String?, ids: [String])] {
+    calls.filter { $0.1 == .setGlobal }.compactMap { call in
+      guard let body = try? JSONSerialization.jsonObject(with: call.2) as? [String: Any],
+        let action = body["action"] as? String, let ids = body["extensionIds"] as? [String]
+      else { return nil }
+      return (call.0, action, body["extensionId"] as? String, ids)
+    }
+  }
+
+  private func answerGlobalSet(_ arguments: Data) throws -> Data {
+    switch globalSet {
+    case .unsupported:
+      throw ShaarExtensionsAdapterError.unsupportedEngine
+    case .fails:
+      throw NSError(domain: "ShaarTestError", code: 43)
+    case .applies:
+      let body = try JSONSerialization.jsonObject(with: arguments) as? [String: Any]
+      let ids = body?["extensionIds"] as? [String] ?? []
+      let reply: [String: Any] = [
+        "schemaVersion": 1, "applied": true, "globalExtensionIds": ids,
+      ]
+      return try JSONSerialization.data(withJSONObject: reply)
+    }
   }
 
   func submitExtensions(
     profileID: UUID, operation: ShaarExtensionsOperation, arguments: Data
   ) async throws -> Data {
     calls.append((profileID, operation, arguments))
+    if operation == .setGlobal { return try answerGlobalSet(arguments) }
     if operation == .manage && rejectManage {
       throw NSError(
         domain: "ShaarTestError", code: 42,
@@ -64,6 +100,7 @@ private actor DelayedSettingsExtensionsTransport: ShaarExtensionsTransport {
   func submitExtensions(
     profileID: UUID, operation: ShaarExtensionsOperation, arguments: Data
   ) async throws -> Data {
+    if operation == .setGlobal { throw ShaarExtensionsAdapterError.unsupportedEngine }
     guard operation == .list else { return Data(#"{"schemaVersion":1,"updated":true}"#.utf8) }
     listCount += 1
     if listCount == 1 {
@@ -114,6 +151,7 @@ private actor DelayedReconcileExtensionsTransport: ShaarExtensionsTransport {
   func submitExtensions(
     profileID: UUID, operation: ShaarExtensionsOperation, arguments: Data
   ) async throws -> Data {
+    if operation == .setGlobal { throw ShaarExtensionsAdapterError.unsupportedEngine }
     if operation == .list {
       return Data(#"{"schemaVersion":1,"extensions":[]}"#.utf8)
     }
@@ -379,7 +417,9 @@ struct SharedExtensionSettingsTests {
     await model.reconcileLoadedProfiles([first, second])
     #expect(await home.extensionIDs.isEmpty)
     #expect(model.rows.isEmpty)
-    #expect(await transport.calls.allSatisfy { $0.1 == .list })
+    // Nothing is installed or managed; the only write is telling the engine the set is empty.
+    #expect(await transport.calls.allSatisfy { $0.1 == .list || $0.1 == .setGlobal })
+    #expect(await transport.globalSetRequests.allSatisfy { $0.ids.isEmpty })
     #expect(!FileManager.default.fileExists(atPath: file.path))
   }
 

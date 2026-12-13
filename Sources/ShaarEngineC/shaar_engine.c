@@ -29,6 +29,7 @@ const uint32_t *shaar_operation_contract_values(size_t *count) {
       SHAAR_OP_EXTENSION_ACTION,
       SHAAR_OP_EXTENSION_INSTALL_DECISION,
       SHAAR_OP_EXTENSION_POPUP_CLOSE,
+      SHAAR_OP_EXTENSION_GLOBAL_SET,
       SHAAR_OP_TAB_FIND,
       SHAAR_OP_TAB_STOP_FIND,
       SHAAR_OP_DEVTOOLS_CALL,

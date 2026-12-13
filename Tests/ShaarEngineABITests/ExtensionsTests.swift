@@ -309,4 +309,80 @@ struct ShaarExtensionsAdapterTests {
     #expect(result.installed.isEmpty)
     #expect(result.failed == [profile])
   }
+
+  @Test func globalSetSendsTheFullSetAndRequiresAnExactConfirmation() async throws {
+    let profile = UUID()
+    let first = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    let second = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    let fake = FakeExtensionsTransport(
+      #"{"schemaVersion":1,"applied":true,"globalExtensionIds":["\#(first)","\#(second)"]}"#)
+    let adapter = ShaarExtensionsAdapter(shaar: fake)
+
+    let applied = try await adapter.setGlobalExtensions(
+      profileID: profile, change: .promote(second), ids: [second, first, first])
+
+    #expect(applied == [first, second])
+    let call = try #require(await fake.calls.first)
+    #expect(call.profileID == profile)
+    #expect(call.operation == .setGlobal)
+    #expect(call.operation.rawValue == 808)
+    let args = try #require(JSONSerialization.jsonObject(with: call.arguments) as? [String: Any])
+    #expect(args["schemaVersion"] as? Int == 1)
+    #expect(args["action"] as? String == "promote")
+    #expect(args["extensionId"] as? String == second)
+    #expect(args["extensionIds"] as? [String] == [first, second])
+  }
+
+  @Test func globalSetSyncAndDemoteEncodeTheirAction() async throws {
+    let id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    let fake = FakeExtensionsTransport(
+      #"{"schemaVersion":1,"applied":true,"globalExtensionIds":[]}"#)
+    let adapter = ShaarExtensionsAdapter(shaar: fake)
+
+    try await adapter.setGlobalExtensions(profileID: UUID(), change: .sync, ids: [String]())
+    try await adapter.setGlobalExtensions(profileID: UUID(), change: .demote(id), ids: [String]())
+
+    let bodies = try await fake.calls.map {
+      try #require(JSONSerialization.jsonObject(with: $0.arguments) as? [String: Any])
+    }
+    #expect(bodies.map { $0["action"] as? String } == ["sync", "demote"])
+    #expect(bodies[0]["extensionId"] == nil)
+    #expect(bodies[1]["extensionId"] as? String == id)
+  }
+
+  @Test func globalSetRejectsInvalidIDsBeforeSubmitting() async throws {
+    let fake = FakeExtensionsTransport(
+      #"{"schemaVersion":1,"applied":true,"globalExtensionIds":[]}"#)
+    let adapter = ShaarExtensionsAdapter(shaar: fake)
+    await #expect(throws: ShaarExtensionsAdapterError.invalidExtensionID) {
+      try await adapter.setGlobalExtensions(
+        profileID: UUID(), change: .sync, ids: ["../extension"])
+    }
+    await #expect(throws: ShaarExtensionsAdapterError.invalidExtensionID) {
+      try await adapter.setGlobalExtensions(
+        profileID: UUID(), change: .promote("not-an-id"), ids: [String]())
+    }
+    #expect(await fake.calls.isEmpty)
+  }
+
+  @Test func globalSetRejectsReplyThatDoesNotConfirmTheRequestedSet() async throws {
+    let id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    let replies = [
+      #"{"schemaVersion":1,"applied":false,"globalExtensionIds":["\#(id)"]}"#,
+      #"{"schemaVersion":1,"applied":1,"globalExtensionIds":["\#(id)"]}"#,
+      #"{"schemaVersion":1,"applied":true,"globalExtensionIds":[]}"#,
+    ]
+    for reply in replies {
+      let adapter = ShaarExtensionsAdapter(shaar: FakeExtensionsTransport(reply))
+      await #expect(throws: ShaarExtensionsAdapterError.mutationNotConfirmed) {
+        try await adapter.setGlobalExtensions(profileID: UUID(), change: .sync, ids: [id])
+      }
+    }
+    let extra = FakeExtensionsTransport(
+      #"{"schemaVersion":1,"applied":true,"globalExtensionIds":[],"note":"x"}"#)
+    await #expect(throws: ShaarExtensionsAdapterError.invalidResponse("invalid response object")) {
+      try await ShaarExtensionsAdapter(shaar: extra).setGlobalExtensions(
+        profileID: UUID(), change: .sync, ids: [String]())
+    }
+  }
 }

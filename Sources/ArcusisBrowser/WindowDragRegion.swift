@@ -98,13 +98,19 @@ enum TitlebarDoubleClickAction: Equatable {
   case doNothing
 
   static func current(in defaults: UserDefaults = .standard) -> Self {
-    switch defaults.string(forKey: "AppleActionOnDoubleClick") {
+    resolve(
+      action: defaults.string(forKey: "AppleActionOnDoubleClick"),
+      legacyMinimize: defaults.bool(forKey: "AppleMiniaturizeOnDoubleClick"))
+  }
+
+  /// `legacyMinimize` is the Boolean that chose between minimize and zoom before the setting
+  /// had more choices; it applies only when no action is set.
+  static func resolve(action: String?, legacyMinimize: Bool) -> Self {
+    switch action {
     case "Minimize": return .minimize
     case "None": return .doNothing
     case "Maximize", "Fill": return .zoom
-    default:
-      // Before the setting had three choices, a Boolean chose between minimize and zoom.
-      return defaults.bool(forKey: "AppleMiniaturizeOnDoubleClick") ? .minimize : .zoom
+    default: return legacyMinimize ? .minimize : .zoom
     }
   }
 

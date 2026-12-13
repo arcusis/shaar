@@ -23,27 +23,31 @@ final class WindowDragRegionTests: XCTestCase {
     try capture(bounds: bounds, trafficLights: trafficLights, dragFrame: frame)
   }
 
-  func testTitlebarDoubleClickFollowsTheSystemSetting() throws {
-    let suite = "WindowDragRegionTests.\(UUID().uuidString)"
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
-
-    XCTAssertEqual(TitlebarDoubleClickAction.current(in: defaults), .zoom)
+  func testTitlebarDoubleClickFollowsTheSystemSetting() {
     for (value, action) in [
       ("Fill", TitlebarDoubleClickAction.zoom), ("Maximize", .zoom), ("Minimize", .minimize),
       ("None", .doNothing),
     ] {
-      defaults.set(value, forKey: "AppleActionOnDoubleClick")
-      XCTAssertEqual(TitlebarDoubleClickAction.current(in: defaults), action, value)
+      XCTAssertEqual(
+        TitlebarDoubleClickAction.resolve(action: value, legacyMinimize: true), action, value)
     }
   }
 
-  func testLegacyMinimizeSettingAppliesWhenTheActionIsUnset() throws {
+  func testLegacyMinimizeSettingAppliesOnlyWhenTheActionIsUnset() {
+    XCTAssertEqual(TitlebarDoubleClickAction.resolve(action: nil, legacyMinimize: false), .zoom)
+    XCTAssertEqual(
+      TitlebarDoubleClickAction.resolve(action: nil, legacyMinimize: true), .minimize)
+  }
+
+  func testTitlebarDoubleClickReadsTheSettingFromDefaults() throws {
     let suite = "WindowDragRegionTests.\(UUID().uuidString)"
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
 
-    defaults.set(true, forKey: "AppleMiniaturizeOnDoubleClick")
+    // A value in the suite wins over whatever this Mac's global domain holds.
+    defaults.set("None", forKey: "AppleActionOnDoubleClick")
+    XCTAssertEqual(TitlebarDoubleClickAction.current(in: defaults), .doNothing)
+    defaults.set("Minimize", forKey: "AppleActionOnDoubleClick")
     XCTAssertEqual(TitlebarDoubleClickAction.current(in: defaults), .minimize)
   }
 

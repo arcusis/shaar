@@ -87,7 +87,7 @@ export const tourFeatures: TourFeature[] = [
     tabLabel: "Extensions & passkeys",
     title: "Keep extensions beside the page",
     description:
-      "Chrome Web Store extensions open in a side drawer that stays put when you switch apps. Install once across regular profiles, then turn each extension on or off per profile. Bitwarden can open its own passkey prompt.",
+      "Chrome Web Store extensions open in a side drawer that stays put when you switch apps. Make an extension global to use it, and its sign-in, in every profile. Bitwarden can open its own passkey prompt.",
     shot: {
       file: "extensions.webp",
       width: 2880,

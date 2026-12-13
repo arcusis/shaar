@@ -124,7 +124,7 @@ struct ProfileAccountsTests {
     #expect(MicrosoftSignInPage.emailScript.contains("#userNameInput"))
   }
 
-  @Test @MainActor func aProfileKeepsOneAccountWhicheverProviderConnectsLast() {
+  @Test @MainActor func aProfileKeepsOneAccountPerProviderInConnectionOrder() {
     let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).json")
     defer { try? FileManager.default.removeItem(at: file) }
     let profile = UUID()
@@ -146,6 +146,38 @@ struct ProfileAccountsTests {
     #expect(reloaded.accounts(for: profile).map(\.provider) == [.google])
     reloaded.removeAccount(.google, for: profile)
     #expect(reloaded.accounts(for: profile).isEmpty)
+  }
+
+  @Test func identityAccountIsTheFirstConnectedAccount() {
+    let google = ConnectedAccount(provider: .google, email: "alex@example.com")
+    let microsoft = ConnectedAccount(provider: .microsoft, email: "alex@example.org")
+    #expect([ConnectedAccount]().identityAccount == nil)
+    #expect([microsoft, google].identityAccount == microsoft)
+    #expect([google, microsoft].identityAccount == google)
+  }
+
+  @Test @MainActor func identityAccountSurvivesConnectingMoreProviders() {
+    let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).json")
+    defer { try? FileManager.default.removeItem(at: file) }
+    let profile = UUID()
+    let store = BrowserPreferencesStore(fileURL: file)
+    store.setAccount(ConnectedAccount(provider: .microsoft, email: "first@example.com"), for: profile)
+    store.setAccount(ConnectedAccount(provider: .google, email: "second@example.com"), for: profile)
+    #expect(store.accounts(for: profile).identityAccount?.email == "first@example.com")
+    store.setAccount(ConnectedAccount(provider: .microsoft, email: "renewed@example.com"), for: profile)
+    #expect(store.accounts(for: profile).map(\.provider) == [.microsoft, .google])
+    #expect(store.accounts(for: profile).identityAccount?.email == "renewed@example.com")
+    store.removeAccount(.microsoft, for: profile)
+    #expect(store.accounts(for: profile).identityAccount?.email == "second@example.com")
+  }
+
+  @Test func signInOptionsOfferOnlyProvidersNotYetConnected() {
+    let google = ConnectedAccount(provider: .google, email: "alex@example.com")
+    #expect(AccountSignInOption.connectable(alongside: []) == AccountSignInOption.allCases)
+    #expect(
+      AccountSignInOption.connectable(alongside: [google]) == [
+        .microsoftPersonal, .microsoftWork, .apple,
+      ])
   }
 
   @Test func connectButtonsShowOnlyRemainingProvidersPerProfile() {

@@ -24,7 +24,7 @@ struct SpaceMenuContent: View {
             set: { selected in if selected { _ = store.setSpaceProfile(space.id, to: profile.id) } }
           )
         ) {
-          let account = store.preferences.accounts(for: profile.id).first
+          let account = store.preferences.accounts(for: profile.id).identityAccount
           ProfileIdentityLabel(profile: profile, account: account)
         }
       }

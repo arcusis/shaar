@@ -113,7 +113,7 @@ struct SpaceEditor: View {
         Text(SettingsL10n.string("New profile")).tag(Optional<UUID>.none)
         ForEach(store.session.profiles) { profile in
           ProfileIdentityLabel(
-            profile: profile, account: store.preferences.accounts(for: profile.id).first
+            profile: profile, account: store.preferences.accounts(for: profile.id).identityAccount
           )
           .tag(Optional(profile.id))
         }

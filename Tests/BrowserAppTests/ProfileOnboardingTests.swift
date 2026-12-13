@@ -113,14 +113,35 @@ private struct CreationFailure: Error {}
     #expect(!model.canSkip && !model.canGoBack && !model.canContinue)
     let account = ConnectedAccount(provider: provider, email: "alex@example.test")
     recorder.finishSignIn(account)
-    #expect(model.stepAccount == account && model.canContinue && !model.canSkip)
-    for other in AccountProvider.allCases { model.connect(other) }
+    #expect(model.identityAccount == account && model.canContinue && !model.canSkip)
+    model.connect(provider)
     #expect(recorder.signIns.count == 1)
     model.continueToNext()
     #expect(model.step == .done)
     model.back()
-    #expect(model.step == .account && model.stepAccount == account)
+    #expect(model.step == .account && model.identityAccount == account)
     #expect(recorder.drafts.isEmpty)
+  }
+
+  @Test func addingAccountsKeepsEarlierOnesAndTheFirstNamesTheProfile() {
+    let recorder = OnboardingRecorder()
+    let model = recorder.model()
+    model.name = "Work"
+    advanceToAccount(model)
+    let microsoft = ConnectedAccount(provider: .microsoft, email: "alex@example.test")
+    let google = ConnectedAccount(provider: .google, email: "alex@example.test")
+    model.connect(.microsoft)
+    recorder.finishSignIn(microsoft)
+    model.connect(.google)
+    #expect(model.connecting == .google)
+    recorder.finishSignIn(google)
+    #expect(model.connectedAccounts == [microsoft, google])
+    #expect(model.identityAccount == microsoft)
+    model.connect(.microsoft)
+    #expect(recorder.signIns.map(\.provider) == [.microsoft, .google])
+    model.continueToNext()
+    model.continueToNext()
+    #expect(recorder.drafts.first?.accounts == [microsoft, google])
   }
 
   @Test func abandonedOrWrongProviderCompletionDoesNotConnect() {
@@ -130,10 +151,10 @@ private struct CreationFailure: Error {}
     advanceToAccount(model)
     model.connect(.apple)
     recorder.finishSignIn(nil)
-    #expect(model.canSkip && model.stepAccount == nil)
+    #expect(model.canSkip && model.identityAccount == nil)
     model.connect(.apple)
     recorder.finishSignIn(ConnectedAccount(provider: .google, email: "wrong@example.test"))
-    #expect(model.canSkip && model.stepAccount == nil)
+    #expect(model.canSkip && model.identityAccount == nil)
   }
 
   @Test func retryIgnoresAnEarlierAttemptsLateCallback() {
@@ -146,9 +167,9 @@ private struct CreationFailure: Error {}
     recorder.finishSignIn(nil)
     model.connect(.apple)
     stale?(ConnectedAccount(provider: .apple, email: "stale@example.test"))
-    #expect(model.connecting == .apple && model.stepAccount == nil)
+    #expect(model.connecting == .apple && model.identityAccount == nil)
     recorder.finishSignIn(ConnectedAccount(provider: .apple, email: "current@example.test"))
-    #expect(model.stepAccount?.email == "current@example.test")
+    #expect(model.identityAccount?.email == "current@example.test")
   }
 
   @Test func cancelCreatesNothingAndIgnoresLateCompletion() {

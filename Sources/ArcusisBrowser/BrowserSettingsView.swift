@@ -604,10 +604,10 @@ struct BrowserSettingsView: View {
           } label: {
             HStack(spacing: 9) {
               ProfileIdentityBadge(
-                account: profile.accounts.first, color: profile.color.rgb, symbol: profile.symbol)
+                account: profile.accounts.identityAccount, color: profile.color.rgb, symbol: profile.symbol)
               VStack(alignment: .leading, spacing: 2) {
                 Text(profile.name).lineLimit(1)
-                if let account = profile.accounts.first {
+                if let account = profile.accounts.identityAccount {
                   Text(account.displayName).font(.caption).foregroundStyle(.secondary)
                     .lineLimit(1)
                 }
@@ -722,9 +722,7 @@ struct BrowserSettingsView: View {
             onDisconnectAccount(profile.id, account.provider)
           }
         }
-        let remainingOptions = AccountSignInOption.allCases.filter {
-          AccountProvider.connectable(alongside: profile.accounts).contains($0.provider)
-        }
+        let remainingOptions = AccountSignInOption.connectable(alongside: profile.accounts)
         if profile.accounts.isEmpty {
           ForEach(remainingOptions) { option in
             Button {

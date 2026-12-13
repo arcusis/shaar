@@ -192,60 +192,19 @@ private struct AccountConnectStep: View {
     VStack(alignment: .leading, spacing: 16) {
       Text(
         SettingsL10n.string(
-          "One primary account per profile. For another account, create another profile.")
+          "Each profile can connect one account per provider. For another account from the same provider, create another profile."
+        )
       )
       .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-      if !model.connectedAccounts.isEmpty {
-        ForEach(model.connectedAccounts, id: \.provider) { account in
-          ConnectedAccountRow(account: account, color: model.color.rgb)
-        }
-        if let provider = model.connecting {
-          HStack(spacing: 10) {
-            ProgressView().controlSize(.small)
-              .accessibilityLabel(
-                ProfileOnboardingAccessibility.signInProgressLabel(provider: provider.title))
-            Text(
-              ProfileOnboardingAccessibility.signInProgressLabel(provider: provider.title)
-            )
-            .foregroundStyle(.secondary)
-          }
-        } else {
-          let remainingOptions = AccountSignInOption.allCases.filter {
-            AccountProvider.connectable(alongside: model.connectedAccounts).contains($0.provider)
-          }
-          if !remainingOptions.isEmpty {
-            Menu {
-              ForEach(remainingOptions) { option in
-                Button {
-                  model.connect(option: option)
-                } label: {
-                  Text(SettingsL10n.format("Connect %@", .string(option.title)))
-                }
-              }
-            } label: {
-              Label(SettingsL10n.string("Add Account"), systemImage: "plus")
-            }
-          }
-        }
-      } else if let provider = model.connecting {
-        HStack(spacing: 10) {
-          ProgressView().controlSize(.small)
-            .accessibilityLabel(
-              ProfileOnboardingAccessibility.signInProgressLabel(provider: provider.title))
-          Text(
-            ProfileOnboardingAccessibility.signInProgressLabel(provider: provider.title)
-          )
-          .foregroundStyle(.secondary)
-        }
+      ForEach(model.connectedAccounts, id: \.provider) { account in
+        ConnectedAccountRow(account: account, color: model.color.rgb)
+      }
+      if let provider = model.connecting {
+        SignInProgressRow(provider: provider)
+      } else if model.connectedAccounts.isEmpty {
+        providerButtons
       } else {
-        ForEach(AccountSignInOption.allCases) { option in
-          VStack(alignment: .leading, spacing: 4) {
-            ProviderConnectButton(option: option) { model.connect(option: option) }
-            if option.provider != .microsoft {
-              Text(option.provider.onboardingDescription).font(.caption).foregroundStyle(.secondary)
-            }
-          }
-        }
+        addAccountMenu
       }
       Text(
         SettingsL10n.string(
@@ -254,6 +213,44 @@ private struct AccountConnectStep: View {
       )
       .font(.caption)
       .foregroundStyle(.secondary)
+    }
+  }
+
+  private var providerButtons: some View {
+    ForEach(AccountSignInOption.allCases) { option in
+      VStack(alignment: .leading, spacing: 4) {
+        ProviderConnectButton(option: option) { model.connect(option: option) }
+        if option.provider != .microsoft {
+          Text(option.provider.onboardingDescription).font(.caption).foregroundStyle(.secondary)
+        }
+      }
+    }
+  }
+
+  @ViewBuilder private var addAccountMenu: some View {
+    let remainingOptions = AccountSignInOption.connectable(alongside: model.connectedAccounts)
+    if !remainingOptions.isEmpty {
+      Menu {
+        ForEach(remainingOptions) { option in
+          Button(SettingsL10n.format("Connect %@", .string(option.title))) {
+            model.connect(option: option)
+          }
+        }
+      } label: {
+        Label(SettingsL10n.string("Add Account"), systemImage: "plus")
+      }
+    }
+  }
+}
+
+private struct SignInProgressRow: View {
+  let provider: AccountProvider
+
+  var body: some View {
+    let label = ProfileOnboardingAccessibility.signInProgressLabel(provider: provider.title)
+    HStack(spacing: 10) {
+      ProgressView().controlSize(.small).accessibilityLabel(label)
+      Text(label).foregroundStyle(.secondary)
     }
   }
 }
@@ -304,7 +301,7 @@ private struct ProfileSummaryStep: View {
     VStack(alignment: .leading, spacing: 16) {
       HStack(spacing: 12) {
         ProfileIdentityBadge(
-          account: model.stepAccount, color: model.color.rgb, symbol: model.symbol, size: 48)
+          account: model.identityAccount, color: model.color.rgb, symbol: model.symbol, size: 48)
         Text(model.trimmedName).font(.headline).lineLimit(1)
       }
       if model.connectedAccounts.isEmpty {

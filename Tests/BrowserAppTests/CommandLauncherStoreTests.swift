@@ -78,6 +78,30 @@ struct CommandLauncherStoreTests {
     #expect(!store.results.contains { if case .providerSearch = $0.action { true } else { false } })
   }
 
+  @Test func everyConnectedProviderOffersItsOwnSearchAtTheSameTime() throws {
+    let store = BrowserStore()
+    let profileID = store.session.selectedSpace.profileID
+    for provider in [AccountProvider.google, .microsoft, .apple] {
+      store.preferences.setAccount(
+        ConnectedAccount(provider: provider, email: "work@example.test"), for: profileID)
+    }
+    store.showCommand()
+
+    for (keyword, service) in [("gmail", "Gmail"), ("outlook", "Outlook")] {
+      store.commandQuery = keyword
+      #expect(store.activateCommandProviderKeyword())
+      store.commandQuery = "\(keyword) quarterly plan"
+      let rows = store.results.filter {
+        if case .providerSearch = $0.action { return true }
+        return false
+      }
+      #expect(rows.map(\.subtitle) == [service])
+    }
+    store.preferences.removeAccount(.google, for: profileID)
+    store.commandQuery = "gmail"
+    #expect(!store.activateCommandProviderKeyword())
+  }
+
   @Test func providerSearchOpensInTheSelectedSpaceAndClosesCommandT() throws {
     let store = BrowserStore()
     let profileID = store.session.selectedSpace.profileID

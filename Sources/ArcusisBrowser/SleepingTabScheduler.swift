@@ -74,15 +74,29 @@ final class SleepingTabScheduler {
       store.noteTabAwake(id)
       return
     }
-    if state == "discarded" || state == "frozen" {
-      let onScreen =
-        store.session.selectedPage?.tab.id == id || store.visiblePageIDs.contains(id)
-      if onScreen {
-        store.noteTabAwake(id)
-        return
-      }
-      store.noteTabSleeping(id)
+    if state == "frozen" {
+      noteFrozen(id, store: store)
+    } else if state == "discarded" {
+      noteDiscarded(id, store: store)
     }
+  }
+
+  /// A frozen tab still holds its memory, so it stays awake in the store and remains a
+  /// discard candidate. Only the freeze bookkeeping changes.
+  private func noteFrozen(_ id: UUID, store: BrowserStore) {
+    frozen.insert(id)
+    store.noteTabAwake(id)
+  }
+
+  private func noteDiscarded(_ id: UUID, store: BrowserStore) {
+    frozen.remove(id)
+    let onScreen =
+      store.session.selectedPage?.tab.id == id || store.visiblePageIDs.contains(id)
+    if onScreen {
+      store.noteTabAwake(id)
+      return
+    }
+    store.noteTabSleeping(id)
   }
 
   func consider(

@@ -551,6 +551,8 @@ struct TabSuspensionTests {
     runtime.onTabLifecycle?(inactive.id.uuidString, "discarded", true, false)
     #expect(store.sleepingTabIDs.isEmpty)
     runtime.onTabLifecycle?(inactive.id.uuidString, "frozen", false, false)
+    #expect(store.sleepingTabIDs.isEmpty)
+    runtime.onTabLifecycle?(inactive.id.uuidString, "discarded", false, false)
     #expect(store.sleepingTabIDs == [inactive.id])
     runtime.onTabLifecycle?(inactive.id.uuidString, "active", false, false)
     #expect(store.sleepingTabIDs.isEmpty)

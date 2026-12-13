@@ -53,7 +53,8 @@ final class BrowserStore {
   }
   private(set) var isPrivate = false
   var permissionFrames: [UUID: String] = [:]
-  /// Tabs Chromium has discarded or frozen. Not saved with the session.
+  /// Tabs Chromium has discarded. Frozen tabs still hold memory, so they are not listed here.
+  /// Not saved with the session.
   private(set) var sleepingTabIDs: Set<UUID> = []
   var permissionFrameOrigins: [UUID: URL] = [:]
   var privatePage: PrivatePageSession?

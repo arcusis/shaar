@@ -319,6 +319,12 @@ struct BrowserWindow: View {
           }
         }
       }
+      if let backup = store.sessionRecoveryBackup {
+        SessionRecoveryBanner(
+          backup: backup,
+          onRestore: { store.onRestoreSessionBackup?(backup) },
+          onDismiss: { store.onDismissSessionRecovery?() })
+      }
       if let notice = store.storageNotice {
         Text(notice)
           .font(.caption)

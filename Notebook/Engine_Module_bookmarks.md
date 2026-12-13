@@ -1,5 +1,7 @@
 # Shaar engine module: bookmarks (issue #418)
 
+History: this specification comes from the issue #418 migration to the Shaar-owned engine layer, written against Chromium 155 and the ArdiaCore integration. References to Chromium 155, Ardia, `ac_*` and `ArdiaCore` describe that source, and `$ENGINE_SOURCE` is the read-only reference build root used then, not part of this repository. The shipped engine is Chromium 157 with the layer in `ThirdParty/ChromiumEngine/layer/`; see [[Engine_Shaar_Layer_Design]] and [[Engine_Source_Build]].
+
 This module extends [[Engine_Shaar_Layer_Design]] for the bookmark tree, mutation and change-watch path. It follows that note's ABI v1: only `shaar_engine.h` crosses the C boundary; UTF-8 slices are length-delimited and borrowed for the documented duration; handles are opaque; calls and callbacks run on Chromium's UI thread; asynchronous replies are not inline; request IDs identify work; errors are typed; and events use the engine's single ordered stream. This is a proposal, not implementation or runtime evidence.
 
 ## Current Shaar behavior
@@ -20,7 +22,7 @@ Current compatibility shape is intentionally the local-or-syncable bookmark bar 
 
 ## Pinned Ardia implementation
 
-Read-only sources are under `/Users/david/orca/workspaces/shaar/engine-333-364/build/EngineSource/source/ardia/engine/chromium/src/chrome/browser/ardia/`.
+Read-only sources are under `$ENGINE_SOURCE/source/ardia/engine/chromium/src/chrome/browser/ardia/`.
 
 - `ac_bookmarks.cc` obtains the profile-owned model via `BookmarkModelFactory::GetForBrowserContext`; it returns null for OTR profiles. Its tree serializer emits UUID, title, creation time, URL/folder kind, optional sync metadata and recursive children, with a depth cap. `ac_bookmarks_tree` waits for asynchronous model load and serializes the `bookmark_bar_node()` and `other_node()` roots.
 - The mutation helper resolves permanent tokens `bar`/`other` or a UUID through `GetNodeByUuid(kLocalOrSyncableNodes)`. It delegates add/update/move/remove to `BookmarkModel`, disallows permanent-node removal and ancestor cycles, clamps insertion positions and groups operations with `ScopedGroupBookmarkActions`. The endpoint replies with applied/skipped/invalid counts. The current Objective-C bridge sends one op per call and accepts success only when exactly one op applied with no skips/invalid IDs.

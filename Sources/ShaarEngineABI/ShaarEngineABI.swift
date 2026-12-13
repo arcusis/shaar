@@ -6,6 +6,7 @@ import Darwin
 import Dispatch
 import Foundation
 import ShaarEngineC
+import os
 
 public enum ShaarEngineImplementation: Equatable, Sendable {
   case shaar
@@ -116,7 +117,8 @@ public enum ShaarEventCopy {
   public init(
     handler: @escaping @MainActor (ShaarCopiedEvent) -> Void,
     onError: @escaping @MainActor (ShaarEngineError) -> Void = { _ in
-      NSLog("Shaar engine event rejected")
+      Logger(subsystem: "com.arcusis.browser", category: "EngineEvents")
+        .error("Engine event rejected")
     }
   ) {
     self.handler = handler

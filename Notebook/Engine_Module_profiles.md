@@ -1,5 +1,7 @@
 # Engine module: normal profiles and profile-scoped state
 
+History: this specification comes from the issue #418 migration to the Shaar-owned engine layer, written against Chromium 155 and the ArdiaCore integration. References to Chromium 155, Ardia, `ac_*` and `ArdiaCore` describe that source, and `$ENGINE_SOURCE` is the read-only reference build root used then, not part of this repository. The shipped engine is Chromium 157 with the layer in `ThirdParty/ChromiumEngine/layer/`; see [[Engine_Shaar_Layer_Design]] and [[Engine_Source_Build]].
+
 Scope: normal profile creation, loading, switching, deletion, directory binding, profile lifetime, and state isolation. Private sessions remain first-class ABI scopes from [[Engine_Shaar_Layer_Design]]; this module covers their parent-profile relationship and notes the current private lifecycle where it affects normal profiles. This is a module extension to the shared ABI sketch, not a second ABI. The implementation belongs in `chrome/browser/shaar/profiles/`; only declarations belong in `chrome/browser/shaar/public/shaar_engine.h`.
 
 ## Current Shaar behavior
@@ -20,7 +22,7 @@ The existing app events relevant to profile ownership are adapter callbacks, not
 
 ## Ardia implementation being replaced
 
-The pinned implementation is inspected read-only under `/Users/david/orca/workspaces/shaar/engine-333-364/build/EngineSource/source/ardia` and the synced Chromium tree at `/Users/david/orca/workspaces/shaar/engine-333-364/build/EngineSource/chromium_git/chromium/src`.
+The pinned implementation is inspected read-only under `$ENGINE_SOURCE/source/ardia` and the synced Chromium tree at `$ENGINE_SOURCE/chromium_git/chromium/src`.
 
 - Ardia's `engine/chromium/src/chrome/browser/ardia/ac_engine.cc` and `.h` own the engine/profile registry, asynchronous profile load/release/delete, and the “active profile” selection surface. `engine/ardiacore/src/ardia/core/ac_browser.mm` and `ac_browser_window.mm` adapt this to the embedded macOS browser/window lifecycle. `engine/ardiacore/src/ardia/core/ardiacore_api.mm` exposes the ObjC API and `ArdiaCoreProfile` wrapper. Shaar currently calls the resulting ObjC methods through `ChromiumBridge.mm`, not through a profile-specific `ac_*` export.
 - `ChromiumBridge.mm:435-470` maps Shaar UUID to the `Profile <uuid>` directory, stores the native object in `_profiles`, and binds path-keyed services. `:896-907` changes the active native window profile. `ChromiumSiteControls.mm:78-100` performs guarded deletion and unregisters services. `ChromiumPrivateBrowsing.mm` uses `offTheRecordProfileFor:` and an adapter-owned lease/context map.

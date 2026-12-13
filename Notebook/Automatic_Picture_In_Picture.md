@@ -1,13 +1,44 @@
 # Automatic picture-in-picture
 
-Merged in [PR #329](https://github.com/arcusis/shaar/pull/329).
+Introduced in [PR #329](https://github.com/arcusis/shaar/pull/329) and extended in #3766, #3784 and #3787.
 
-When a page with a playing, audible video leaves the screen (another tab, Space or split selection), Shaar asks the page, with a user gesture, to open Chromium's own video picture-in-picture window for its largest playing video; returning to the page closes that window. The request runs before the native selection changes. A window the user opened is left alone. Pages that register `enterpictureinpicture` (video calls) use Chromium's automatic picture-in-picture under its content setting, which the engine allows by default; Shaar does not request a second window for them.
+## Triggers
+
+When a page with a playing, audible video leaves the screen, Shaar asks the page, with a user gesture, to open Chromium's own video picture-in-picture window for its largest playing video. The request runs before the native selection changes. A page counts as off screen when:
+
+- another tab, Shaar Space or split selection replaces it;
+- the macOS Space changes (`NSWorkspace.activeSpaceDidChangeNotification`; Shaar re-checks 150 ms later) or the window is minimized or fully occluded;
+- the user switches to another application and Shaar is on a single display, so its window is no longer key.
+
+With more than one display, losing key status alone does not open a window, because Shaar can still be visible on another screen. `AutoPictureInPicture` makes the decision, and `BrowserEngine.handOffPictureInPicture()` collects the window state through `visiblePagesForAutomaticPictureInPicture` (#3766).
+
+A page with camera, microphone or screen capture active, such as a Google Meet or Microsoft Teams call, qualifies even without a playing, audible video. Pages that register `enterpictureinpicture` use Chromium's own automatic picture-in-picture under its content setting, which the engine allows by default; Shaar does not request a second window for them.
+
+Returning to the page closes a window that Shaar opened automatically. A window the user opened stays open. Back to Tab selects the owning tab and Space. Private tabs keep their own activation path.
+
+## Setting
 
 The setting is per site (lowercased http or https host) and per profile, on by default, and stored in preferences. `BrowserStore.automaticPictureInPictureAllowed(for:profileID:)` and `setAutomaticPictureInPicture(_:for:profileID:)` are the shared API for site controls. When a site is off, Shaar does not open the window and the page script withholds the page's `enterpictureinpicture` handler from Chromium, which turns off Chromium's automatic picture-in-picture for that page as well.
 
-Muted, zero-volume, paused and audio-only media do not qualify. The automatic request covers main-frame videos; cross-origin iframe videos and switching to another application are outside its scope. Back to Tab selects the owning tab and Space. Private tabs keep their own activation path.
+## Eligibility and scope
 
-`AutoPictureInPictureTests` and `SiteSettingKeyTests` cover state and host-key normalization. `MediaSessionProbe` checks tab/Space departure and return, per-site opt-out, and engine PiP events against silent loopback media. The visible per-site toggle lives in [[Site_Control_Center]].
+Muted, zero-volume, paused and audio-only media do not qualify. The automatic request covers main-frame videos; cross-origin iframe videos are outside its scope.
 
-Related: [[Media_Playback]], [[Picture_In_Picture_Controls]], [[Profile_Space_Isolation]].
+## Request ownership
+
+Each automatic request belongs to one document of one tab (#3784):
+
+- Quick tab switches can race the reply to an earlier request. One accepted request owns the window; a later request that the page rejects settles only its own attempt and does not clear the earlier ownership.
+- Manually opened windows are independent of automatic ownership.
+- Ownership ends when the window closes, the document navigates or the tab is removed. A manual window that opens while an automatic request is still waiting for its window event cannot inherit that request, because the wait is bounded (11 seconds).
+- The hold on tab activation while a window opens is bounded as well (400 ms fallback), so a slow or failed request cannot block the tab switch.
+
+## Engine behavior
+
+Engine 59 (#3787) separates picture-in-picture polling from the deadline for a stalled browser thread, and Chromium reports the native window state as soon as it changes, even when the element sample is stale. Shaar keeps a confirmed automatic request alive long enough to see a paused player report its window, and still invalidates it on closure and navigation. On engine 58, browser delays of 2.2 and 2.3 seconds left an automatic window open after the user returned to the tab; engine 59 closes it.
+
+## Verification
+
+`AutoPictureInPictureTests` and `SiteSettingKeyTests` cover state and host-key normalization. `MediaSessionProbe` checks tab and Space departure and return, per-site opt-out, rapid tab switches and engine picture-in-picture events against silent loopback media, and compares the fixture video, Chromium's report and the native controls. These checks use controlled pages. Physical multi-display transitions, a visible system picture-in-picture panel and signed-in streaming or meeting services are not covered. The visible per-site toggle lives in [[Site_Control_Center]].
+
+Related: [[Media_Playback]], [[Picture_In_Picture_Controls]], [[Profile_Space_Isolation]], [[Media_Consent]], [[Shaar_0.3_Releases]].

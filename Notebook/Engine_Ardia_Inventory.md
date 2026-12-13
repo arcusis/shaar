@@ -1,6 +1,8 @@
 # Ardia dependency inventory for issue #418
 
-Snapshot: Shaar's pinned Ardia commit `91e17a5655519d2dc385ec8452432469232ff9af` (2026-10-22), engine tree `0fd438ac5e7847948832ff6dd080ce9ab0206464`, Chromium `155.0.8059.84`. Sources inspected read-only at `engine-333-364/build/EngineSource/source/ardia` and the synced Chromium tree. This is an inventory of the **current integration**, not a proposal to reuse its implementation. See [[Engine_Shaar_Layer_Design]], [[Engine_Source_Build]], [[Engine_Interop_Boundary]].
+History: this inventory describes the removed ArdiaCore integration at the time of the issue #418 migration (Chromium 155). `ThirdParty/ArdiaCore` and the `ac_*` routes no longer exist. `$ENGINE_SOURCE` is the read-only reference build root used then, not part of this repository. The shipped engine is Chromium 157 with the Shaar layer; see [[Engine_Shaar_Layer_Design]] and [[Engine_Source_Build]].
+
+Snapshot: Shaar's pinned Ardia commit `91e17a5655519d2dc385ec8452432469232ff9af` (2026-10-22), engine tree `0fd438ac5e7847948832ff6dd080ce9ab0206464`, Chromium `155.0.8059.84`. Sources inspected read-only at `$ENGINE_SOURCE/source/ardia` and the synced Chromium tree. This is an inventory of the **current integration**, not a proposal to reuse its implementation. See [[Engine_Shaar_Layer_Design]], [[Engine_Source_Build]], [[Engine_Interop_Boundary]].
 
 ## Explicit ABI and Swift routes
 

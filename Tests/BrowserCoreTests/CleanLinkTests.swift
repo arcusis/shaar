@@ -245,3 +245,59 @@ import Testing
   let capped = CleanLink.clean(URL(string: nested)!)
   #expect(capped.host() == "www.google.com")
 }
+
+@Test func cleanLinkRemovesAdAnalyticsAndEmailTrackingFromLongLinks() {
+  let input = URL(
+    string:
+      "https://shop.example.com/products/jacket?size=m&color=navy&_gl=1*abc*_ga*MTIz&_ga=2.1.2"
+      + "&gclsrc=aw.ds&srsltid=AfmBOo&gad_source=1&gad_campaignid=42&mibextid=Zxz2cZ"
+      + "&__hstc=1.2.3&__hssc=1.1.1&__hsfp=99&_kx=abc.def&oly_enc_id=7&vero_id=8&irclickid=x1"
+      + "&cjevent=c2&epik=dj0y&rdt_cid=r3&ysclid=y4&pk_campaign=spring&mtm_source=news"
+      + "&hsa_acc=1&hsa_cam=2&__cft__%5B0%5D=AZX&__tn__=R&s_kwcid=AL!1&ef_id=e5#reviews")!
+
+  #expect(
+    CleanLink.clean(input).absoluteString
+      == "https://shop.example.com/products/jacket?size=m&color=navy#reviews")
+}
+
+@Test func cleanLinkRemovesSiteSpecificShareTracking() {
+  let cases = [
+    (
+      "https://www.youtube.com/watch?v=abc123&pp=ygUFaGVsbG8%3D&feature=shared&si=xyz&t=42",
+      "https://www.youtube.com/watch?v=abc123&t=42"
+    ),
+    (
+      "https://www.linkedin.com/posts/acme_update-activity-1?trk=public_post&trackingId=a%3D%3D"
+        + "&refId=b&lipi=urn%3Ali&utm_source=share",
+      "https://www.linkedin.com/posts/acme_update-activity-1"
+    ),
+    (
+      "https://www.tiktok.com/@creator/video/123?_r=1&_t=8abc&sender_device=pc&is_from_webapp=1"
+        + "&share_app_id=1233&lang=en",
+      "https://www.tiktok.com/@creator/video/123?lang=en"
+    ),
+    (
+      "https://www.reddit.com/r/swift/comments/abc/title/?share_id=Q1&utm_medium=android_app",
+      "https://www.reddit.com/r/swift/comments/abc/title/"
+    ),
+    (
+      "https://www.aliexpress.com/item/100.html?spm=a2g0o&scm=1007&pvid=p1&sku_id=55",
+      "https://www.aliexpress.com/item/100.html?sku_id=55"
+    ),
+    (
+      "https://www.amazon.com/Widget/dp/B0123/ref=sr_1_3?crid=2X&keywords=widget&sprefix=wid"
+        + "&sr=8-3&th=1",
+      "https://www.amazon.com/Widget/dp/B0123?keywords=widget&th=1"
+    ),
+  ]
+  for (input, expected) in cases {
+    #expect(CleanLink.clean(URL(string: input)!).absoluteString == expected)
+  }
+}
+
+@Test func cleanLinkKeepsNewSiteSpecificKeysOnOtherSites() {
+  let address =
+    "https://docs.example.com/search?source=web&feature=export&spm=2&trk=7&share_id=9&sr=3"
+  let url = URL(string: address)!
+  #expect(CleanLink.clean(url) == url)
+}

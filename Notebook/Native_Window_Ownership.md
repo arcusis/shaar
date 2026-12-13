@@ -4,6 +4,19 @@ The native bridge supports distinct window identities with window-owned tab sele
 
 Engine-created normal-profile windows now enter the managed native host. Page `window.open` popups use the public adoption API after insertion notification unwinds; extension `chrome.windows.create` uses a fresh empty host before Chromium attaches its browser. The pinned engine reports extension popup browsers as `app`; that category also receives a managed context. Requested profile and known opener determine account/Space placement. Opener messaging survives page-popup adoption, background extension requests retain saved focus, and confirmed last-tab closure retires an engine-created empty window. An extension attempt to move an existing live tab into another window is returned to its original owner with its document, ordering and selection retained; user-facing cross-window tab transfer is not implemented. Declined requests use an unseen, unsaved internal host which closes immediately, avoiding Chromium's stock-window fallback. Private-session support, real vendor/OAuth window flows, popup-specific geometry/appearance and complete window-type coverage remain separate gates.
 
+Engine-requested popup windows, including OAuth sign-in popups such as "Sign in with Google", are brought to the front once adopted (`makeKeyAndOrderFront`) when the host presents visible windows (#3766). Earlier they could stay invisible off screen. A hidden verification host keeps restoring the previous focus, so probes still preserve `focusedWindowID` (#3768).
+
+## Mini window routing
+
+External links from command-line tools, MCP servers and other apps open in a Mini window. `MiniLinkRouter` (#3766) picks the destination Space in this order and falls back to the last active Space when none applies or the match is ambiguous:
+
+1. An account hint in the URL (`login_hint`, `email`, `user`, `username`) matched against the connected accounts of each profile.
+2. A workspace domain hint: `hd`, `domain_hint` or `domain`, a Microsoft Entra tenant in the `login.microsoftonline.com` path, or the domain of a non-consumer email address.
+3. A remembered manual choice for the routing host, saved when the user picks another Space in the Mini window (kept in `BrowserPreferencesStore`).
+4. A Space that uniquely owns the host in Favorites, pinned or open tabs or folders. For OAuth URLs the host inside `redirect_uri` or `continue` is used instead of the identity provider's host.
+
+`MiniLinkRouterTests` covers the ordering. Links to local hosts are never remembered.
+
 Tab-selection changes reported by Chromium update the owning window's model and saved selection. Activating an existing tab in another Space using the current profile reveals its Space and folder without moving or duplicating the page. Stale Find/consent/popup context is canceled. Engine activation in an inactive profile does not switch the displayed account. Host-created background tabs and host profile/ordering operations retain the application's selected tab. Model selection updates during the engine notification; tab-strip reconciliation waits until that notification unwinds.
 
 Related: [[Managed_Host_Verification]], [[Native_Window_Verification]].

@@ -1,6 +1,8 @@
 # Shaar engine module: DevTools and Inspector
 
-Scope: Chromium's built-in Developer Tools frontend, Shaar's Inspector and developer diagnostics, in-process DevTools Protocol access, and Ardia's optional remote-control token. This extends the ABI and migration plan in [[Engine_Shaar_Layer_Design]]; it does not add another ABI, object model, callback channel, or ownership rule. The pinned Ardia sources and Chromium 155 tree were inspected read-only under `/Users/david/orca/workspaces/shaar/engine-333-364/build/EngineSource`.
+History: this specification comes from the issue #418 migration to the Shaar-owned engine layer, written against Chromium 155 and the ArdiaCore integration. References to Chromium 155, Ardia, `ac_*` and `ArdiaCore` describe that source, and `$ENGINE_SOURCE` is the read-only reference build root used then, not part of this repository. The shipped engine is Chromium 157 with the layer in `ThirdParty/ChromiumEngine/layer/`; see [[Engine_Shaar_Layer_Design]] and [[Engine_Source_Build]].
+
+Scope: Chromium's built-in Developer Tools frontend, Shaar's Inspector and developer diagnostics, in-process DevTools Protocol access, and Ardia's optional remote-control token. This extends the ABI and migration plan in [[Engine_Shaar_Layer_Design]]; it does not add another ABI, object model, callback channel, or ownership rule. The pinned Ardia sources and Chromium 155 tree were inspected read-only under `$ENGINE_SOURCE`.
 
 The source-build overlay staging tool refuses a symlinked `panels/shaar` destination before writing overlay files.
 

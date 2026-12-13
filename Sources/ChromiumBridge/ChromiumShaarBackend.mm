@@ -19,6 +19,7 @@
 #import <CoreFoundation/CoreFoundation.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
+#import <os/log.h>
 
 #include <dlfcn.h>
 #include <climits>
@@ -414,6 +415,11 @@ static void ShaarFinishOnMain(void (^completion)(BOOL), BOOL accepted) {
   if (!completion) return;
   if (NSThread.isMainThread) completion(accepted);
   else dispatch_async(dispatch_get_main_queue(), ^{ completion(accepted); });
+}
+
+static os_log_t ShaarLifecycleLog() {
+  static os_log_t log = os_log_create("com.arcusis.browser", "TabLifecycle");
+  return log;
 }
 
 static BOOL ShaarLifecycleAccepted(NSDictionary *reply, NSError *error,
@@ -1742,8 +1748,8 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
          completion:^(NSDictionary *reply, NSError *error) {
     const BOOL capable = ShaarLifecycleProbeCapable(reply, error);
     if (!capable) {
-      NSLog(@"Shaar lifecycle probe failed (ABI %u)",
-            _symbols.abi_minor ? _symbols.abi_minor() : 0);
+      os_log_error(ShaarLifecycleLog(), "Lifecycle probe failed (ABI %u)",
+                   _symbols.abi_minor ? _symbols.abi_minor() : 0);
     }
     ShaarFinishOnMain(completion, capable);
   }];
@@ -1756,13 +1762,13 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     return;
   }
   NSString *discardReason = reason.length ? reason : @"proactive";
-  NSLog(@"Shaar tab discard requested");
+  os_log_info(ShaarLifecycleLog(), "Tab discard requested");
   [self submitTabID:tabID operation:kShaarOpTabDiscard
             payload:@{@"schemaVersion": @1, @"reason": discardReason}
          completion:^(NSDictionary *reply, NSError *error) {
     const BOOL accepted = ShaarLifecycleAccepted(reply, error, @[@"discarded"]);
     if (!accepted) {
-      NSLog(@"Shaar tab discard refused");
+      os_log_error(ShaarLifecycleLog(), "Tab discard refused");
     }
     ShaarFinishOnMain(completion, accepted);
   }];

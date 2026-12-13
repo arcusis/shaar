@@ -135,7 +135,8 @@
     "Icon": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "סמל"}}}},
     "Color": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "צבע"}}}},
     "Account": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "חשבון"}}}},
-    "One primary account per profile. For another account, create another profile.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "חשבון ראשי אחד לכל פרופיל. כדי להשתמש בחשבון נוסף, יש ליצור פרופיל נוסף."}}}},
+    "Each profile can connect one account per provider. For another account from the same provider, create another profile.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "אפשר לחבר חשבון אחד מכל ספק. כדי להשתמש בחשבון נוסף מאותו ספק, יש ליצור פרופיל נוסף."}}}},
+    "Add Account": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הוספת חשבון"}}}},
     "Optional. Sign in on the provider’s own page, or connect later in Settings > Profiles.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "לא חובה. אפשר להתחבר בדף של ספק החשבון, או מאוחר יותר בהגדרות > פרופילים."}}}},
     "Personal or Google Workspace": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "חשבון אישי או Google Workspace"}}}},
     "Personal, work or school": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "חשבון אישי, עבודה או לימודים"}}}},
@@ -2395,6 +2396,12 @@
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "Reopen Last Closed Window" } },
         "he": { "stringUnit": { "state": "translated", "value": "פתיחת החלון האחרון שנסגר מחדש" } }
+      }
+    },
+    "Restore Previous Session": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Restore Previous Session" } },
+        "he": { "stringUnit": { "state": "translated", "value": "שחזור ההפעלה הקודמת" } }
       }
     },
     "New window": {

@@ -50,10 +50,9 @@ enum InspectorDiagnosticsScript {
     })()
     """#
   static func dispose(owner: String) -> String {
-    let data = try! JSONSerialization.data(withJSONObject: [owner])
-    let literal = String(data: data, encoding: .utf8)!
+    let literal = JavaScriptLiteral.string(owner)
     return
-      "(()=>{const api=globalThis.__shaarBugReportV1;if(api?.owner===\(literal)[0])api.dispose();return true;})()"
+      "(()=>{const api=globalThis.__shaarBugReportV1;if(api?.owner===\(literal))api.dispose();return true;})()"
   }
 
 }

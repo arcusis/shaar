@@ -87,7 +87,7 @@ export const tourFeatures: TourFeature[] = [
     tabLabel: "Extensions & passkeys",
     title: "Keep extensions beside the page",
     description:
-      "Chrome Web Store extensions open in a side drawer that stays put when you switch apps. Install once across regular profiles, then turn each extension on or off per profile. Chromium password prompts stay out of the way of Bitwarden and Apple Passkeys.",
+      "Chrome Web Store extensions open in a side drawer that stays put when you switch apps. Install once across regular profiles, then turn each extension on or off per profile. Bitwarden can open its own passkey prompt.",
     shot: {
       file: "extensions.webp",
       width: 2880,
@@ -139,7 +139,7 @@ export const tourFeatures: TourFeature[] = [
     tabLabel: "Sleeping tabs & media",
     title: "Let idle tabs sleep",
     description:
-      "Set a timeout in General settings and choose sites to keep awake. Shaar skips pinned tabs, playing media and calls. For video, it supports Widevine, native fullscreen and automatic Picture-in-Picture.",
+      "Set a timeout in General settings and choose sites to keep awake. Shaar skips pinned tabs, playing media and calls. Videos support native fullscreen and automatic Picture-in-Picture.",
     shot: {
       file: "sleeping-tabs-settings.webp",
       width: 1800,

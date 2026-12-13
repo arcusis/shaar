@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { commandInterfaceName, release, repository, type SitePage } from "./content";
+import { commandInterfaceName, passkeyNotice, release, repository, type SitePage } from "./content";
 
 const figureDimensions: Record<string, [width: number, height: number]> = {
   "spaces.webp": [1440, 960],
@@ -74,7 +74,7 @@ export function handbookPage(): SitePage {
       <h2 id="extensions-and-passkeys">3. Extensions, Global Extensions &amp; passkeys</h2>
       <p>Install extensions directly from the Chrome Web Store through Shaar's native consent sheet. Extension popups dock in a right-hand <strong>side drawer</strong> that stays open when you switch apps — handy when copying a 2FA code from Apple Passwords or an authenticator app.</p>
       <p>With <strong>Global Extensions</strong>, Shaar syncs approved Chrome Web Store installs across regular profiles. Each profile keeps its own extension data. Turn an extension on or off for a profile in <strong>Settings → Profiles → Extensions</strong>.</p>
-      <p>Shaar turns off Chromium’s password prompts so they don’t interrupt your <strong>password manager</strong>. Bitwarden can open its own passkey prompt. In an Apple Passkeys dialog, choose “Try another way” for other sign-in options.</p>
+      <p>Shaar turns off Chromium’s built-in password prompts so they don’t interrupt your <strong>password manager</strong>. ${passkeyNotice}</p>
       ${figure("web-store-bitwarden-consent.webp", "Native Shaar consent sheet when installing Bitwarden from the Chrome Web Store", "Shaar shows requested permissions in a native consent sheet before installing any extension.")}
       ${figure("extensions.webp", "Shaar window showing arcusis.com and extension icons in the toolbar", "A Shaar browsing window with extension icons beside the address bar.")}
 
@@ -87,7 +87,7 @@ export function handbookPage(): SitePage {
       </ul>
 
       <h2 id="media-meetings-pip">5. Media, meetings, fullscreen &amp; smart PiP</h2>
-      <p>Shaar supports <strong>Widevine DRM</strong> for streaming services. In <strong>HTML5 fullscreen video</strong>, the sidebar and toolbar disappear so the player fills the screen.</p>
+      <p>In <strong>HTML5 fullscreen video</strong>, the sidebar and toolbar disappear so the player fills the screen.</p>
       <ul>
         <li>Leaving a tab or covering Shaar can open <strong>Picture-in-Picture</strong> for playing videos and active Google Meet or Microsoft Teams calls.</li>
         <li>When Shaar remains visible on another monitor, switching apps can leave the video in place.</li>

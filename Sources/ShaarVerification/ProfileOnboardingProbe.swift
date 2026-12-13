@@ -148,7 +148,7 @@ final class ProfileOnboardingProbe {
       )
     }
     let keystrokes: [(String, UInt16)] = [
-      ("d", 2), ("a", 0), ("v", 9), ("i", 34), ("d", 2),
+      ("a", 0), ("l", 37), ("e", 14), ("x", 7),
     ]
     try await Self.withSimulatedKeyWindow(flow.window) {
       for (characters, keyCode) in keystrokes {
@@ -178,9 +178,9 @@ final class ProfileOnboardingProbe {
       "({value:(document.getElementById('shaar-typing-test')||{}).value||'',focused:document.activeElement&&document.activeElement.id||''})"
     )
     let typed = finalResult?["value"] as? String ?? ""
-    guard typed == "david" else {
+    guard typed == "alex" else {
       throw Failure(
-        "Sign-in input mismatch: got '\(typed)' expected 'david' (responder=\(type(of: responderView)), active=\(finalResult?["focused"] ?? "nil"))"
+        "Sign-in input mismatch: got '\(typed)' expected 'alex' (responder=\(type(of: responderView)), active=\(finalResult?["focused"] ?? "nil"))"
       )
     }
   }

@@ -119,7 +119,7 @@ final class InspectorAuditModel {
   func select(_ finding: Finding) {
     guard !finding.target.isEmpty, let inspector, inspector.isOpen else { return }
     let generation = inspector.documentGeneration
-    let selector = Self.stringLiteral(finding.target)
+    let selector = JavaScriptLiteral.string(finding.target)
     let expression = """
       (()=>{try{const node=document.querySelector(\(selector));return node?globalThis.__shaarInspectorV2?.select(node)===true:false;}catch{return false;}})()
       """
@@ -221,12 +221,7 @@ final class InspectorAuditModel {
   }
 
   private static func expression(source: String, runner: String, scope: Scope) -> String {
-    "\(runner)(\(stringLiteral(source)), \(stringLiteral(scope.rawValue)))"
+    "\(runner)(\(JavaScriptLiteral.string(source)), \(JavaScriptLiteral.string(scope.rawValue)))"
   }
 
-  private static func stringLiteral(_ value: String) -> String {
-    let data = (try? JSONSerialization.data(withJSONObject: [value])) ?? Data("[\"\"]".utf8)
-    let encoded = String(data: data, encoding: .utf8) ?? "[\"\"]"
-    return String(encoded.dropFirst().dropLast())
-  }
 }

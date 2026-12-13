@@ -604,7 +604,8 @@ struct BrowserSettingsView: View {
           } label: {
             HStack(spacing: 9) {
               ProfileIdentityBadge(
-                account: profile.accounts.identityAccount, color: profile.color.rgb, symbol: profile.symbol)
+                account: profile.accounts.identityAccount, color: profile.color.rgb,
+                symbol: profile.symbol)
               VStack(alignment: .leading, spacing: 2) {
                 Text(profile.name).lineLimit(1)
                 if let account = profile.accounts.identityAccount {

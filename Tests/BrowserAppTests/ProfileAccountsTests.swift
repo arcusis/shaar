@@ -161,10 +161,12 @@ struct ProfileAccountsTests {
     defer { try? FileManager.default.removeItem(at: file) }
     let profile = UUID()
     let store = BrowserPreferencesStore(fileURL: file)
-    store.setAccount(ConnectedAccount(provider: .microsoft, email: "first@example.com"), for: profile)
+    store.setAccount(
+      ConnectedAccount(provider: .microsoft, email: "first@example.com"), for: profile)
     store.setAccount(ConnectedAccount(provider: .google, email: "second@example.com"), for: profile)
     #expect(store.accounts(for: profile).identityAccount?.email == "first@example.com")
-    store.setAccount(ConnectedAccount(provider: .microsoft, email: "renewed@example.com"), for: profile)
+    store.setAccount(
+      ConnectedAccount(provider: .microsoft, email: "renewed@example.com"), for: profile)
     #expect(store.accounts(for: profile).map(\.provider) == [.microsoft, .google])
     #expect(store.accounts(for: profile).identityAccount?.email == "renewed@example.com")
     store.removeAccount(.microsoft, for: profile)

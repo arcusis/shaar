@@ -518,10 +518,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     guard !events.runtime.isQuitting else { return false }
     if command == .quit { return true }
     if command == .reopenClosedWindow { return lastClosedWindowSnapshot != nil }
-    if command == .restorePreviousSession {
-      return workspace.recoverableSessionBackup != nil
-        || workspace.latestRecoverableBackup() != nil
-    }
+    if command == .restorePreviousSession { return workspace.previousSessionBackup != nil }
     if command == .bringAllToFront { return true }
     if command == .openFile { return true }
     if command == .newWindow { return true }
@@ -692,10 +689,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
         workspace.saveLastClosedWindow(nil)
       } catch { report(error) }
     case .restorePreviousSession:
-      guard
-        let backup = workspace.recoverableSessionBackup ?? workspace.latestRecoverableBackup()
-      else { return true }
-      restoreSessionBackup(backup)
+      if let backup = workspace.previousSessionBackup { restoreSessionBackup(backup) }
     case .bringAllToFront:
       let windows = NSApp.windows.filter(\.isVisible)
       Self.bringAllWindowsToFront(
@@ -765,18 +759,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
   /// Restores open windows from a saved rolling session backup and dismisses the recovery banner.
   func restoreSessionBackup(_ backup: WorkspaceFile.SessionBackup) {
     do {
-      let savedWorkspace = try workspace.loadSessionBackup(backup)
-      var restoredCount = 0
-      for savedWindow in savedWorkspace.windows {
-        let hasTabs = savedWindow.session.spaces.contains { !$0.tabs.isEmpty }
-        guard hasTabs else { continue }
-        _ = try restoreWindow(savedWindow)
-        restoredCount += 1
-      }
-      if restoredCount > 0 {
-        workspace.dismissSessionRecovery()
-        workspace.persistSnapshot()
-      }
+      try workspace.restoreSession(from: backup) { _ = try restoreWindow($0) }
     } catch {
       report(error)
     }

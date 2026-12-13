@@ -98,9 +98,35 @@ final class BrowserWorkspaceStore {
     file?.bestRecoverableBackup(comparedTo: workspace)
   }
 
+  /// The backup Restore Previous Session uses: the one offered at launch, else the best saved one.
+  var previousSessionBackup: WorkspaceFile.SessionBackup? {
+    recoverableSessionBackup ?? latestRecoverableBackup()
+  }
+
   func loadSessionBackup(_ backup: WorkspaceFile.SessionBackup) throws -> BrowserWorkspace {
     guard let file else { throw WorkspaceError.invalidState }
     return try file.loadBackup(at: backup.url)
+  }
+
+  /// Reopens every saved window with at least one tab through `open`, then ends the recovery
+  /// offer and saves if any window opened. A failure stops the restore after the windows so far.
+  func restoreSession(
+    from backup: WorkspaceFile.SessionBackup, opening open: (WorkspaceWindow) throws -> Void
+  ) throws {
+    let windows = try loadSessionBackup(backup).windows.filter { window in
+      window.session.spaces.contains { !$0.tabs.isEmpty }
+    }
+    var opened = 0
+    defer {
+      if opened > 0 {
+        dismissSessionRecovery()
+        persistSnapshot()
+      }
+    }
+    for window in windows {
+      try open(window)
+      opened += 1
+    }
   }
 
   func dismissSessionRecovery() {

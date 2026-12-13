@@ -39,6 +39,26 @@ final class WindowDragRegionTests: XCTestCase {
       TitlebarDoubleClickAction.resolve(action: nil, legacyMinimize: true), .minimize)
   }
 
+  func testTitlebarDoubleClickDoesNothingInFullScreen() {
+    for value in [nil, "Fill", "Maximize", "Minimize", "None"] {
+      XCTAssertEqual(
+        TitlebarDoubleClickAction.resolve(
+          action: value, legacyMinimize: true, isFullScreen: true),
+        .doNothing, value ?? "unset")
+    }
+  }
+
+  func testTitlebarDoubleClickInFullScreenIgnoresDefaults() throws {
+    let suite = "WindowDragRegionTests.\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+
+    defaults.set("Maximize", forKey: "AppleActionOnDoubleClick")
+    XCTAssertEqual(TitlebarDoubleClickAction.current(in: defaults), .zoom)
+    XCTAssertEqual(
+      TitlebarDoubleClickAction.current(in: defaults, isFullScreen: true), .doNothing)
+  }
+
   func testTitlebarDoubleClickReadsTheSettingFromDefaults() throws {
     let suite = "WindowDragRegionTests.\(UUID().uuidString)"
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

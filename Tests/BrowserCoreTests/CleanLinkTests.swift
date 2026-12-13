@@ -301,3 +301,85 @@ import Testing
   let url = URL(string: address)!
   #expect(CleanLink.clean(url) == url)
 }
+
+@Test func cleanLinkKeepsInstagramCarouselSlide() {
+  #expect(
+    CleanLink.clean(URL(string: "https://www.instagram.com/p/ABC/?img_index=2&igsh=MXx")!)
+      .absoluteString == "https://www.instagram.com/p/ABC/?img_index=2")
+}
+
+@Test func cleanLinkRemovesTikTokShareParameters() {
+  let input = URL(
+    string:
+      "https://www.tiktok.com/@creator/video/123?web_id=1&sec_user_id=2&checksum=3&timestamp=4"
+      + "&user_id=5&share_author_id=6&share_scene=7&share_item_id=8&sharer_language=en&ug_btm=9"
+      + "&_d=a&mid=b&link_reflow_popup_iteration_sharer=%7B%7D&lang=en")!
+  #expect(
+    CleanLink.clean(input).absoluteString == "https://www.tiktok.com/@creator/video/123?lang=en")
+  let other = URL(string: "https://example.com/v?mid=1&user_id=2&timestamp=3")!
+  #expect(CleanLink.clean(other) == other)
+}
+
+@Test func cleanLinkLimitsAmazonRulesToRetailHosts() {
+  let query = "?tag=prod&creative=1&ref=y"
+  for host in ["aws.amazon.com", "console.aws.amazon.com", "developer.amazon.co.uk"] {
+    let url = URL(string: "https://\(host)/x\(query)")!
+    #expect(CleanLink.clean(url) == url)
+  }
+  for host in ["amazon.de", "www.amazon.com", "smile.amazon.com", "m.amazon.co.uk", "a.amazon.com"]
+  {
+    let url = URL(string: "https://\(host)/dp/B0\(query)&th=1")!
+    #expect(CleanLink.clean(url).absoluteString == "https://\(host)/dp/B0?th=1")
+  }
+}
+
+@Test func cleanLinkRemovesGoogleMapsAndSearchTracking() {
+  let cases = [
+    (
+      "https://www.google.com/maps/place/Cafe/@1,2,15z?entry=ttu&g_ep=EgoyMDI1&hl=en",
+      "https://www.google.com/maps/place/Cafe/@1,2,15z?hl=en"
+    ),
+    (
+      "https://maps.google.co.uk/?entry=ttu&q=cafe",
+      "https://maps.google.co.uk/?q=cafe"
+    ),
+    (
+      "https://www.google.com/search?q=cats&sca_esv=1&sxsrf=2&ved=3&ei=4&oq=cat&gs_lp=5"
+        + "&sclient=gws&iflsig=6&uact=5&gs_lcrp=7&start=10",
+      "https://www.google.com/search?q=cats&start=10"
+    ),
+  ]
+  for (input, expected) in cases {
+    #expect(CleanLink.clean(URL(string: input)!).absoluteString == expected)
+  }
+  for address in [
+    "https://www.google.com/other?ved=1&entry=2&ei=3",
+    "https://www.google.com/mapsfoo?entry=1",
+    "https://google.example.com/search?ved=1",
+  ] {
+    let url = URL(string: address)!
+    #expect(CleanLink.clean(url) == url)
+  }
+}
+
+@Test func cleanLinkRemovesRedditFacebookAndSpotifyShareParameters() {
+  let cases = [
+    (
+      "https://www.reddit.com/r/swift/comments/abc/?ref=share&ref_source=link&share_id=1&context=3",
+      "https://www.reddit.com/r/swift/comments/abc/?context=3"
+    ),
+    (
+      "https://www.facebook.com/story.php?story_fbid=1&id=2&rdid=x&share_url=y&mibextid=z",
+      "https://www.facebook.com/story.php?story_fbid=1&id=2"
+    ),
+    (
+      "https://open.spotify.com/track/id?si=a&pi=b&nd=1&t=5",
+      "https://open.spotify.com/track/id?t=5"
+    ),
+  ]
+  for (input, expected) in cases {
+    #expect(CleanLink.clean(URL(string: input)!).absoluteString == expected)
+  }
+  let other = URL(string: "https://example.com/p?ref=share&ref_source=x&rdid=1&pi=2")!
+  #expect(CleanLink.clean(other) == other)
+}

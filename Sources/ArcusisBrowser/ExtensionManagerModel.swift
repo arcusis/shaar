@@ -174,8 +174,8 @@ final class ExtensionManagerModel {
   }
 
   /// Promote to or demote from the global catalog from this profile. The pin follows the
-  /// extension: a pinned profile extension becomes globally pinned, and a demoted one stays
-  /// pinned in this profile only.
+  /// extension: an extension pinned in any profile becomes globally pinned, and a demoted one
+  /// returns its pin to every profile that holds it.
   @discardableResult
   func setGlobal(_ id: String, global: Bool) -> Task<Void, Never>? {
     guard let globalExtensions, let preferences else { return nil }
@@ -185,8 +185,9 @@ final class ExtensionManagerModel {
     return Task { @MainActor [weak self] in
       do {
         if global {
-          try await globalExtensions.promote(extensionID: id, from: profileID, pinned: wasPinned)
-          preferences.setExtension(id, pinned: false, for: profileID)
+          let pinned = wasPinned || preferences.allPinnedExtensionIDs().contains(id)
+          try await globalExtensions.promote(extensionID: id, from: profileID, pinned: pinned)
+          preferences.clearExtensionPin(id)
         } else {
           try await Self.demote(
             id, pinned: wasPinned, profileID: profileID, preferences: preferences,
@@ -199,18 +200,23 @@ final class ExtensionManagerModel {
     }
   }
 
-  /// Hands the pin to this profile first so the toolbar never loses it, and puts the old
-  /// profile pin back if the catalog refuses the change.
+  /// Hands the pin back to every profile that holds the extension first so no toolbar loses it,
+  /// and restores their previous profile pins if the catalog refuses the change.
   private static func demote(
     _ id: String, pinned: Bool, profileID: UUID, preferences: BrowserPreferencesStore,
     globalExtensions: SharedExtensionSettingsModel
   ) async throws {
-    let hadProfilePin = preferences.pinnedExtensionIDs(for: profileID).contains(id)
-    preferences.setExtension(id, pinned: pinned, for: profileID)
+    let holders = Set(globalExtensions.profileIDsWithExtension(id)).union([profileID])
+    let profileIDs = holders.sorted { $0.uuidString < $1.uuidString }
+    let hadPin = profileIDs.filter { preferences.pinnedExtensionIDs(for: $0).contains(id) }
+    preferences.setExtension(id, pinned: pinned, forProfiles: profileIDs)
     do { try await globalExtensions.demote(extensionID: id) } catch {
-      preferences.setExtension(id, pinned: hadProfilePin, for: profileID)
+      let others = profileIDs.filter { !hadPin.contains($0) }
+      preferences.setExtension(id, pinned: true, forProfiles: hadPin)
+      preferences.setExtension(id, pinned: false, forProfiles: others)
       throw error
     }
+    refreshInstalled()
   }
 
   private static func scopeFailure(_ error: Error, global: Bool) -> String {

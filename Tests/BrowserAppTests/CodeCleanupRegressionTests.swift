@@ -50,8 +50,9 @@ struct CodeCleanupRegressionTests {
     let samples = ["", "plain", "quo\"te", "back\\slash", "line\nbreak", "</script>", "שלום 🌍"]
     for sample in samples {
       let literal = JavaScriptLiteral.string(sample)
-      let decoded = try JSONSerialization.jsonObject(
-        with: Data("[\(literal)]".utf8)) as? [String]
+      let decoded =
+        try JSONSerialization.jsonObject(
+          with: Data("[\(literal)]".utf8)) as? [String]
       #expect(decoded == [sample])
     }
   }

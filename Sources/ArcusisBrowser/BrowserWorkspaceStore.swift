@@ -40,7 +40,8 @@ final class BrowserWorkspaceStore {
           "Saved windows could not be restored. The original files are preserved; changes in these temporary windows will not be saved."
         )
     }
-    previousExitWasUnclean = file?.markSessionActive() ?? false
+    // A store that cannot save leaves the marker alone, so a crash stays visible on the next launch.
+    if maySave { previousExitWasUnclean = file?.markSessionActive() ?? false }
     if maySave, let candidate = file?.bestRecoverableBackup(comparedTo: workspace),
       previousExitWasUnclean || workspace.totalTabCount == 0
     {
@@ -80,6 +81,7 @@ final class BrowserWorkspaceStore {
   }
 
   func markCleanShutdown() {
+    guard maySave else { return }
     file?.markCleanShutdown()
   }
 

@@ -127,6 +127,20 @@ enum DurableFileWriter {
     try syncDirectory(directory)
   }
 
+  /// Writes a flushed owner-only temporary file beside `url`, then renames it into place. The
+  /// directory must exist. For files that need no backup rotation.
+  static func writeAtomically(_ data: Data, to url: URL) throws {
+    let directory = url.deletingLastPathComponent()
+    let temporary = directory.appending(path: ".\(url.lastPathComponent).\(UUID().uuidString).tmp")
+    do {
+      try writeFlushed(data, to: temporary)
+      try rename(temporary, to: url)
+    } catch {
+      unlink(temporary.path)
+      throw error
+    }
+  }
+
   static func move(_ source: URL, to destination: URL) throws {
     try restrictToOwner(source)
     try rename(source, to: destination)

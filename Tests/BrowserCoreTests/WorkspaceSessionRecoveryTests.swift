@@ -2,9 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import BrowserCore
 import Foundation
 import Testing
+
+@testable import BrowserCore
 
 @Suite("Workspace Session Recovery")
 struct WorkspaceSessionRecoveryTests {
@@ -85,5 +86,86 @@ struct WorkspaceSessionRecoveryTests {
 
     file.saveLastClosedWindow(nil)
     #expect(file.loadLastClosedWindow() == nil)
+  }
+
+  @Test func backupRingKeepsOnlyTheNewestBackups() throws {
+    let (dir, file) = try makeTempWorkspaceFile()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let workspace = try makeWorkspace(tabURLs: ["https://example.com/1"])
+    let start = Date()
+
+    let extra = 5
+    let times = (0..<(WorkspaceFile.maxRollingBackups + extra)).map {
+      start.addingTimeInterval(Double($0))
+    }
+    for time in times { file.saveRollingBackupNow(workspace, now: time) }
+
+    let backups = file.listBackups()
+    #expect(backups.count == WorkspaceFile.maxRollingBackups)
+    #expect(
+      backups.map(\.timestamp.timeIntervalSince1970).map { Int($0) }
+        == times.suffix(WorkspaceFile.maxRollingBackups).reversed().map {
+          Int($0.timeIntervalSince1970)
+        })
+  }
+
+  @Test func backupRingKeepsTheRichestRecentBackupPastTheLimit() throws {
+    let (dir, file) = try makeTempWorkspaceFile()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let rich = try makeWorkspace(tabURLs: (1...4).map { "https://example.com/\($0)" })
+    let single = try makeWorkspace(tabURLs: ["https://example.com/only"])
+    let start = Date()
+
+    file.saveRollingBackupNow(rich, now: start)
+    for offset in 1...(WorkspaceFile.maxRollingBackups + 2) {
+      file.saveRollingBackupNow(single, now: start.addingTimeInterval(Double(offset)))
+    }
+
+    let backups = file.listBackups()
+    #expect(backups.count == WorkspaceFile.maxRollingBackups)
+    #expect(backups.contains { $0.tabCount == 4 })
+    #expect(backups.first?.tabCount == 1)
+  }
+
+  @Test func savesWithinTheCooldownDoNotWriteOrPruneBackups() throws {
+    let (dir, file) = try makeTempWorkspaceFile()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let workspace = try makeWorkspace(tabURLs: ["https://example.com/1"])
+
+    try file.save(workspace)
+    let first = file.listBackups()
+    #expect(first.count == 1)
+
+    for _ in 0..<5 { try file.save(workspace) }
+    #expect(file.listBackups() == first)
+  }
+
+  @Test func backupFilesAreOwnerOnlyAndLeaveNoTemporaryFiles() throws {
+    let (dir, file) = try makeTempWorkspaceFile()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let workspace = try makeWorkspace(tabURLs: ["https://example.com/1"])
+
+    file.saveRollingBackupNow(workspace)
+
+    let backup = try #require(file.listBackups().first)
+    let permissions =
+      try FileManager.default.attributesOfItem(atPath: backup.url.path)[
+        .posixPermissions] as? Int
+    #expect(permissions == 0o600)
+    let names = try FileManager.default.contentsOfDirectory(atPath: file.backupsDirectoryURL.path)
+    #expect(names == [backup.id])
+  }
+
+  @Test func recoveryBannerMessagePluralizesInEnglishAndHebrew() {
+    func message(_ count: Int, _ language: BrowserLanguage) -> String {
+      BrowserLocalization.plural(
+        "Previous session available (%d tabs)", count: count, table: "Shell", language: language)
+    }
+
+    #expect(message(1, .english) == "Previous session available (1 tab)")
+    #expect(message(7, .english) == "Previous session available (7 tabs)")
+    #expect(message(1, .hebrew) == "הפעלה קודמת זמינה (לשונית אחת)")
+    #expect(message(2, .hebrew) == "הפעלה קודמת זמינה (שתי לשוניות)")
+    #expect(message(12, .hebrew) == "הפעלה קודמת זמינה (12 לשוניות)")
   }
 }

@@ -5,6 +5,7 @@
 import BrowserCore
 import Foundation
 import Observation
+import os
 
 @MainActor @Observable
 final class DeveloperPageModel {
@@ -213,12 +214,7 @@ final class DeveloperPageModel {
       } catch {
         if current == revision {
           failure = Self.failureMessage(for: error)
-          if !(error is DeveloperModeFailure) {
-            let detail = error.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !detail.isEmpty {
-              failure = "\(failure ?? "") [\(lastMethod): \(detail)]"
-            }
-          }
+          Self.logFailure(error, method: lastMethod)
         }
       }
       completed = current
@@ -228,6 +224,15 @@ final class DeveloperPageModel {
   static func failureMessage(for error: Error) -> String {
     if error is DeveloperModeFailure { return error.localizedDescription }
     return InspectorToolsL10n.string("Could not apply developer settings. Try again.")
+  }
+
+  private static let log = Logger(subsystem: "com.arcusis.browser", category: "DeveloperSimulation")
+
+  /// Backend detail is diagnostic only; the panel shows the localized message.
+  private static func logFailure(_ error: Error, method: String) {
+    log.error(
+      "Developer simulation failed in \(method, privacy: .public): \(error.localizedDescription, privacy: .private)"
+    )
   }
 
   func endSession() {

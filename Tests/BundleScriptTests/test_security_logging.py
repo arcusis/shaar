@@ -21,8 +21,9 @@ class SecurityLoggingTests(unittest.TestCase):
         self.assertNotIn("reply=%@", lifecycle)
         self.assertNotIn("ShaarLifecycleFailureDescription", lifecycle)
         self.assertNotIn("localizedDescription", lifecycle)
-        self.assertIn('NSLog(@"Shaar lifecycle probe failed (ABI %u)"', lifecycle)
-        self.assertIn('NSLog(@"Shaar tab discard refused"', lifecycle)
+        self.assertNotIn("NSLog", lifecycle)
+        self.assertIn('os_log_error(ShaarLifecycleLog(), "Lifecycle probe failed (ABI %u)"', lifecycle)
+        self.assertIn('os_log_error(ShaarLifecycleLog(), "Tab discard refused")', lifecycle)
 
     def test_event_rejection_does_not_log_engine_error_details(self):
         source = ENGINE_ABI.read_text()
@@ -32,7 +33,8 @@ class SecurityLoggingTests(unittest.TestCase):
         ]
 
         self.assertNotIn("String(describing:", dispatcher)
-        self.assertIn('NSLog("Shaar engine event rejected")', dispatcher)
+        self.assertNotIn("NSLog", dispatcher)
+        self.assertIn('.error("Engine event rejected")', dispatcher)
 
 
 if __name__ == "__main__":

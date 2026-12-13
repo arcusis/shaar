@@ -363,7 +363,7 @@ final class BrowserSettingsState {
       try await removeProfileDirectory(profileDirectory)
     } catch {
       let message = error.localizedDescription
-      Logger(subsystem: "org.arcusis.shaar", category: "profiles").error(
+      Logger(subsystem: "com.arcusis.browser", category: "profiles").error(
         "Deleted profile data could not be removed: \(message, privacy: .public)")
     }
   }

@@ -25,9 +25,7 @@ enum SessionAccountPage {
     case .google:
       selectors = ("", "", "")
     }
-    let encoded = [selectors.email, selectors.name, selectors.photo].map {
-      String(data: try! JSONEncoder().encode($0), encoding: .utf8)!
-    }
+    let encoded = [selectors.email, selectors.name, selectors.photo].map(JavaScriptLiteral.string)
     return """
       (() => {
         const text = selector => {

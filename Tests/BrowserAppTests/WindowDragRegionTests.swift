@@ -23,6 +23,30 @@ final class WindowDragRegionTests: XCTestCase {
     try capture(bounds: bounds, trafficLights: trafficLights, dragFrame: frame)
   }
 
+  func testTitlebarDoubleClickFollowsTheSystemSetting() throws {
+    let suite = "WindowDragRegionTests.\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+
+    XCTAssertEqual(TitlebarDoubleClickAction.current(in: defaults), .zoom)
+    for (value, action) in [
+      ("Fill", TitlebarDoubleClickAction.zoom), ("Maximize", .zoom), ("Minimize", .minimize),
+      ("None", .doNothing),
+    ] {
+      defaults.set(value, forKey: "AppleActionOnDoubleClick")
+      XCTAssertEqual(TitlebarDoubleClickAction.current(in: defaults), action, value)
+    }
+  }
+
+  func testLegacyMinimizeSettingAppliesWhenTheActionIsUnset() throws {
+    let suite = "WindowDragRegionTests.\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+
+    defaults.set(true, forKey: "AppleMiniaturizeOnDoubleClick")
+    XCTAssertEqual(TitlebarDoubleClickAction.current(in: defaults), .minimize)
+  }
+
   func testNoTitlebarStripMeansNoDragView() {
     let bounds = NSRect(x: 0, y: 0, width: 900, height: 600)
     XCTAssertNil(

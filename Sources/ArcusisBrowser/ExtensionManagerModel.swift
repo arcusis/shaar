@@ -88,10 +88,11 @@ final class ExtensionManagerModel {
 
   init(
     profileID: UUID, extensions: [ManagedExtension], pinnedIDs: [String] = [],
-    developerMode: Bool = false, globalExtensions: SharedExtensionSettingsModel? = nil
+    developerMode: Bool = false, globalExtensions: SharedExtensionSettingsModel? = nil,
+    preferences: BrowserPreferencesStore? = nil
   ) {
     self.runtime = nil
-    self.preferences = nil
+    self.preferences = preferences
     self.profileID = profileID
     self.globalExtensions = globalExtensions
     self.extensions = extensions

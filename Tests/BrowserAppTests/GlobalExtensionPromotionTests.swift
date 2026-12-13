@@ -2,9 +2,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import AppKit
 import ChromiumBridge
 import Foundation
 import ShaarEngineABI
+import SwiftUI
 import Testing
 
 @testable import ArcusisBrowser
@@ -289,5 +291,44 @@ struct GlobalExtensionCatalogFileTests {
     #expect(await home.snapshot.pinned == [extensionID])
     try await home.adoptLegacyPins([])
     #expect(await home.snapshot.pinned == [extensionID])
+  }
+
+  @Test @MainActor func settingsRowsShowTheScopeControlOnlyWhereScopeCanChange() async throws {
+    let fixture = try GlobalExtensionFixture(
+      catalog:
+        #"{"schemaVersion":2,"intents":[{"id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","approvedVersion":"2.0"}],"pinned":["bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]}"#
+    )
+    defer { fixture.cleanUp() }
+    await fixture.model.loadCatalog()
+    func item(_ id: String, _ name: String, fromWebStore: Bool) -> ManagedExtension {
+      ManagedExtension(
+        id: id, name: name, version: "1.0", description: "", enabled: true,
+        mayDisable: true, permissions: [], hostPermissions: [], fromWebStore: fromWebStore)
+    }
+    let unpacked = String(repeating: "c", count: 32)
+    let model = ExtensionManagerModel(
+      profileID: fixture.first,
+      extensions: [
+        item(extensionID, "Store", fromWebStore: true),
+        item(otherID, "Global", fromWebStore: true),
+        item(unpacked, "Local", fromWebStore: false),
+      ],
+      globalExtensions: fixture.model, preferences: BrowserPreferencesStore(fileURL: nil))
+
+    let list = ExtensionManagerList(
+      model: model, canRun: false, run: { _ in }, showDetails: { _ in }, showsScope: true)
+    let host = NSHostingView(rootView: list)
+    host.frame = NSRect(x: 0, y: 0, width: 720, height: 240)
+    host.layoutSubtreeIfNeeded()
+    let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+    host.cacheDisplay(in: host.bounds, to: bitmap)
+
+    #expect(host.fittingSize.height > 0)
+    #expect(model.pinnedIDs == [otherID])
+    #expect(model.canChangeScope(of: item(extensionID, "Store", fromWebStore: true)))
+    #expect(!model.canChangeScope(of: item(unpacked, "Local", fromWebStore: false)))
+    let globalTitle = ExtensionScopeControl.buttonTitle(isGlobal: true)
+    let profileTitle = ExtensionScopeControl.buttonTitle(isGlobal: false)
+    #expect(globalTitle != profileTitle)
   }
 }

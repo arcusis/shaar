@@ -51,7 +51,7 @@ Organize browsing into **Spaces**, each with its own tabs, pinned tabs, folders 
 
 ### Profile onboarding with your accounts
 
-A new profile takes four short steps: name and color, then connect **Google** and **Microsoft**, including Google Workspace and Microsoft work or school accounts that sign in through Okta, Azure AD, ADFS or Ping. Gmail, Drive, Outlook and Teams then open signed in for every Space that uses the profile.
+Choose a name, icon and color for your profile. You can connect one **Google**, **Microsoft** or **Apple** account per profile, or skip sign-in. Spaces that use the same profile share that sign-in.
 
 <p align="center">
   <img src=".github/assets/onboarding.png" alt="New profile onboarding, step one: name and color" width="420">
@@ -69,7 +69,7 @@ Search open tabs, favorites, history, bookmarks and browser actions. Four round 
 
 ### Extensions & Global Extensions
 
-Install extensions from the Chrome Web Store through Shaar's native consent sheet. Extension popups dock in a right-hand **side drawer** that stays open when you switch apps. Approved Chrome Web Store extensions automatically sync across your regular profiles with per-profile on/off toggles in **Settings → Profiles** and isolated storage per profile. Built-in Chromium password bubbles are disabled so password managers like Bitwarden and passkeys work cleanly without interference.
+Install extensions from the Chrome Web Store through Shaar's native consent sheet. Extension popups dock in a right-hand **side drawer** that stays open when you switch apps. Approved Chrome Web Store extensions automatically sync across your regular profiles with per-profile on/off toggles in **Settings → Profiles** and isolated storage per profile. Shaar disables Chromium's built-in password prompts. The Bitwarden extension can show its own passkey prompt. Shaar 0.3.1 does not support native passkeys from iCloud Keychain.
 
 <p align="center">
   <img src=".github/assets/profile-extensions.png" alt="Extensions section in profile settings" width="420">
@@ -81,12 +81,12 @@ Links opened from CLI tools, MCP servers, or other Mac apps open in a lightweigh
 
 ### And more
 
-- **Media, meetings & smart PiP:** Authenticated Widevine DRM, native edge-to-edge HTML5 fullscreen video, smart multi-screen automatic Picture-in-Picture (for playing videos and active Google Meet / Microsoft Teams calls), and sticky one-click mic/camera permissions.
+- **Media, meetings & smart PiP:** Native edge-to-edge HTML5 fullscreen video, smart multi-screen automatic Picture-in-Picture (for playing videos and active Google Meet / Microsoft Teams calls), and sticky one-click mic/camera permissions. Shaar 0.3.1 does not include Google Widevine, so some protected audio or video may not play.
 - **Hebrew & right-to-left:** Full Hebrew UI and RTL layout support, with ASCII-aware letter shortcuts so `⌘C`/`⌘V`/`⌘T`/`⌘L`/`⌘W` work on any keyboard layout.
 - **Search engines per profile:** Google, DuckDuckGo, Brave Search, Kagi, Startpage, Ecosia, Bing or Perplexity.
 - **Library & sleeping tabs:** Downloads, media, and Spaces in a Library drawer, Split View, inactive tab sleeping, recently closed tabs, and find in page.
 - **Developer tools:** Press `F12` or `⌥⌘I` for Chromium Developer Tools with Shaar panels, plus Shaar Inspector with **Copy for AI**.
-- **Private windows** that leave nothing behind.
+- **Private windows** in the same profile share temporary site data until you close the last private window for that profile. Downloaded files stay on your Mac.
 - **Automatic updates** through [Sparkle](https://sparkle-project.org), signed with EdDSA and served from this repository's releases.
 - **Website permissions** that follow macOS privacy settings for the camera, microphone, location, notifications, and MIDI.
 

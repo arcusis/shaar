@@ -8,7 +8,6 @@ import test from "node:test";
 import { parseHTML } from "linkedom";
 import { HomePage } from "../src/components/home";
 import { tourCards, tourFeatures } from "../src/components/tour";
-import { release } from "../src/content";
 import { Pages } from "../src/pages";
 import { initializeTour } from "../src/tour";
 
@@ -68,16 +67,16 @@ test("homepage workbench and craft inspector render distinct screenshots with AR
   assert.equal(text.includes("127.0.0.1"), false);
   assert.equal(text.includes("0.1.0"), false);
   assert.equal(text.includes("0.2.0"), false);
-  assert.match(text, /v0\.3\.0 beta available/);
-  assert.match(text, /Current release 0\.3\.0/);
-  assert.match(text, /Shaar 0\.3\.0 · MPL-2\.0/);
+  assert.match(text, /v0\.3\.1 beta available/);
+  assert.match(text, /Current release 0\.3\.1/);
+  assert.match(text, /Shaar 0\.3\.1 · MPL-2\.0/);
   assert.ok(document.querySelector("#extensions .workbench-shot img"));
   assert.ok(document.querySelector("#launcher .workbench-shortcuts kbd"));
   assert.ok(document.querySelector("#extension-consent .craft-shot img"));
   assert.ok(document.querySelector("#stop-loading .craft-shot img"));
 });
 
-test("download, handbook, and changelog treat 0.3.0 as the current release", () => {
+test("download, handbook, and changelog treat 0.3.1 as the current release", () => {
   const pages = Pages("", "", "");
   const download = pages.find((page) => page.path === "/download/");
   const handbook = pages.find((page) => page.path === "/handbook/");
@@ -85,9 +84,11 @@ test("download, handbook, and changelog treat 0.3.0 as the current release", () 
   assert.ok(download);
   assert.ok(handbook);
   assert.ok(changelog);
-  assert.match(download.body, new RegExp(release.dmg.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
-  assert.match(download.body, /Shaar-0\.3\.0-macos\.zip/);
-  assert.match(download.body, /Shaar 0\.3\.0/);
+  const releases = "https://github.com/arcusis/shaar/releases";
+  assert.ok(download.body.includes(`${releases}/download/v0.3.1/Shaar_0.3.1_aarch64.dmg`));
+  assert.ok(download.body.includes(`${releases}/download/v0.3.1/Shaar-0.3.1-macos.zip`));
+  assert.ok(changelog.body.includes(`${releases}/tag/v0.3.1`));
+  assert.match(download.body, /Shaar 0\.3\.1/);
   assert.match(handbook.body, /\/assets\/screens\/spaces\.webp/);
   assert.match(handbook.body, /\/assets\/screens\/command-t\.webp/);
   assert.match(handbook.body, /⌥⇧⌘C/);
@@ -101,6 +102,40 @@ test("download, handbook, and changelog treat 0.3.0 as the current release", () 
   assert.equal(changelog.body.includes("Coming soon"), false);
   assert.equal(changelog.body.includes("0.1.0"), false);
   assert.match(changelog.body, /Current release/);
+});
+
+test("passkey guidance distinguishes Bitwarden prompts from iCloud Keychain support", () => {
+  const notice =
+    "The Bitwarden extension can open its own passkey prompt. Shaar 0.3.1 does not support passkeys from iCloud Keychain.";
+  const home = HomePage();
+  assert.match(home, /Bitwarden can open its own passkey prompt/);
+  assert.doesNotMatch(home, /Apple Passkeys/i);
+  for (const page of Pages("", "", "")) {
+    assert.doesNotMatch(page.body, /Apple Passkeys/i);
+    if (page.path === "/handbook/" || page.path === "/changelog/") {
+      assert.ok(page.body.includes(notice));
+    }
+  }
+});
+
+test("streaming limits appear near the download and in release highlights", () => {
+  const notice =
+    "Shaar 0.3.1 does not include Google Widevine. Some protected audio and video may not play.";
+  assert.doesNotMatch(HomePage(), /Widevine/i);
+  for (const page of Pages("", "", "")) {
+    const { document } = parseHTML(page.body);
+    if (page.path === "/download/") {
+      assert.equal(document.querySelector(".download-panel + .callout p")?.textContent, notice);
+    } else if (page.path === "/changelog/") {
+      const heading = document.querySelector(".release-notes h3");
+      assert.equal(heading?.textContent, "Highlights in 0.3.1");
+      const highlights = heading?.nextElementSibling;
+      assert.ok(highlights);
+      assert.equal(highlights.localName, "ul");
+      assert.ok([...highlights.children].some((item) => item.textContent === notice));
+    }
+    assert.doesNotMatch(page.body.replace(notice, ""), /Widevine/i);
+  }
 });
 
 test("workbench and craft inspector support keyboard arrow navigation and hash deep links", () => {

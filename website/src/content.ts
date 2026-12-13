@@ -8,7 +8,7 @@ export const appcast = "https://arcusis.github.io/shaar/appcast.xml";
 export const commandInterfaceName = "Nativ";
 
 // Current public release. Asset names follow scripts/release_feed.py: Shaar_<version>_aarch64.dmg and Shaar-<version>-macos.zip.
-const version = "0.3.1";
+const version = "0.3.2";
 export const release = {
   version,
   url: `${repository}/releases/tag/v${version}`,
@@ -22,13 +22,12 @@ export const passkeyNotice = `The Bitwarden extension can open its own passkey p
 // Release-note groups for the current public beta. The download itself is `release`.
 export const releaseNotes = {
   highlights: [
-    "Right-click selected text to copy it as plain text, Markdown, or a quote with its source.",
-    "Right-click an image to copy it, download it, or open it in a new tab.",
-    "Press Command-Shift-C to copy a clean link without common tracking parameters.",
-    "Video handles quick switches into and out of fullscreen more reliably.",
-    "Automatic Picture-in-Picture and playback controls stay in sync as you switch tabs.",
-    "Shaar restores cached site icons when tabs reopen.",
-    "Inspector keeps your language and reduced motion settings when you close Chromium Developer Tools.",
+    "Settings has a new Extensions tab. Make Global puts a Chrome Web Store extension in every profile with one toolbar pin order and one sign-in, so you sign in to a password manager or VPN extension once. Make Profile-Only turns it back into a per-profile extension.",
+    "Each profile can connect one Google, one Microsoft and one Apple account. The first account you connect stays the profile's identity.",
+    "Shaar keeps recent backups of your windows and tabs. After an unexpected quit, a banner offers to restore the previous session, and History > Restore Previous Session brings it back later. Restoring reopens only the tabs that were lost.",
+    "Idle background tabs pause after five minutes to save energy and are put to sleep later as before. Pinned tabs, playing media, unsaved forms, downloads and sites you exclude keep running.",
+    "Command-Shift-C removes more tracking parameters, including those added by Google, Meta, TikTok, Reddit, LinkedIn, Spotify and Amazon share links, while keeping the parts a page needs.",
+    "Double-clicking the top of a window follows your macOS setting under Desktop & Dock: fill, zoom, minimize or do nothing.",
     streamingNotice,
   ],
   tour: [
@@ -44,7 +43,7 @@ export const releaseNotes = {
     {
       heading: "Extensions & accounts",
       items: [
-        "Global Extensions sync Chrome Web Store installs across regular profiles with per-profile toggles.",
+        "Global Extensions share one install, pin order and sign-in across every profile.",
         "Docked right-hand extension drawer stays open while you switch apps.",
         passkeyNotice,
         "Google, Microsoft (personal & Business / Entra ID), and Apple account onboarding.",

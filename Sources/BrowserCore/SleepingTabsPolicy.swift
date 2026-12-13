@@ -46,9 +46,9 @@ public struct SleepingTabFacts: Equatable, Sendable {
 
 /// Idle and memory-pressure discard rules. The engine still decides whether a discard is allowed.
 public struct SleepingTabsPolicy: Equatable, Sendable {
-  public static let defaultTimeout: TimeInterval = 30 * 60
+  public static let defaultTimeout: TimeInterval = 2 * 60 * 60
   public static let defaultFreezeTimeout: TimeInterval = 5 * 60
-  public static let memoryPressureLimit = 12
+  public static let memoryPressureLimit = 4
 
   public var enabled: Bool
   public var timeout: TimeInterval
@@ -101,9 +101,16 @@ public struct SleepingTabsPolicy: Equatable, Sendable {
 
   public func isExempt(_ facts: SleepingTabFacts) -> Bool {
     if !enabled { return true }
-    if facts.isPinned || facts.keepAlive || facts.isVisible || facts.isPrivateActive {
-      return true
-    }
+    return facts.isPinned || keepsAwake(facts)
+  }
+
+  public func isIdle(_ facts: SleepingTabFacts, now: Date) -> Bool {
+    if isExempt(facts) { return false }
+    return now.timeIntervalSince(facts.lastActive) >= timeout
+  }
+
+  private func keepsAwake(_ facts: SleepingTabFacts) -> Bool {
+    if facts.keepAlive || facts.isVisible || facts.isPrivateActive { return true }
     if facts.isPlaying || facts.isCapturing || facts.formEdited { return true }
     if facts.hasInspector || facts.hasDeveloperTools || facts.hasAgentConnection
       || facts.profileIsDownloading
@@ -113,27 +120,12 @@ public struct SleepingTabsPolicy: Equatable, Sendable {
     return neverSleeps(facts.host)
   }
 
-  public func isIdle(_ facts: SleepingTabFacts, now: Date) -> Bool {
-    if isExempt(facts) { return false }
-    return now.timeIntervalSince(facts.lastActive) >= timeout
-  }
-
-  public func isFreezeExempt(_ facts: SleepingTabFacts) -> Bool {
-    if !enabled { return true }
-    if facts.keepAlive || facts.isVisible || facts.isPrivateActive { return true }
-    if facts.isPlaying || facts.isCapturing { return true }
-    if facts.hasInspector || facts.hasDeveloperTools || facts.hasAgentConnection
-      || facts.profileIsDownloading
-    {
-      return true
-    }
-    return neverSleeps(facts.host)
-  }
-
+  /// Freezing follows the sleeping exemptions. Pinned tabs often hold live apps such as mail or
+  /// chat, so they stay running to keep delivering notifications.
   public func freezableTabs(
     _ tabs: [SleepingTabFacts], now: Date, freezeTimeout: TimeInterval = defaultFreezeTimeout
   ) -> [UUID] {
-    tabs.filter { !isFreezeExempt($0) && now.timeIntervalSince($0.lastActive) >= freezeTimeout }
+    tabs.filter { !isExempt($0) && now.timeIntervalSince($0.lastActive) >= freezeTimeout }
       .map(\.id)
   }
 
@@ -159,7 +151,7 @@ public enum SleepingTabPreferences {
   public static let enabledKey = "settingsSleepInactiveTabs"
   public static let timeoutMinutesKey = "settingsSleepTimeoutMinutes"
   public static let neverSleepHostsKey = "settingsNeverSleepHosts"
-  public static let defaultTimeoutMinutes = 30
+  public static let defaultTimeoutMinutes = 120
   public static let timeoutChoices = [5, 15, 30, 60, 120, 360]
 
   public static func policy(defaults: UserDefaults = .standard) -> SleepingTabsPolicy {
@@ -190,29 +182,27 @@ public enum SleepingFormSignal {
     ({edited:(function(){
       function dirty(root){
         return [...root.querySelectorAll('input,textarea,select,[contenteditable]:not([contenteditable="false"])')].some(e=>{
-          if(e.isContentEditable){
-            return document.activeElement===e&&((e.textContent||'').trim().length>0);
-          }
+          if(e.isContentEditable)return true;
           if(e instanceof HTMLInputElement){
             if(e.type==='checkbox'||e.type==='radio')return e.checked!==e.defaultChecked;
             return e.value!==e.defaultValue;
           }
           if(e instanceof HTMLTextAreaElement)return e.value!==e.defaultValue;
           if(e instanceof HTMLSelectElement)return [...e.options].some(o=>o.selected!==o.defaultSelected);
-          return false;
+          return true;
         });
       }
       function walk(root){
-        if(!root)return false;
+        if(!root)return true;
         if(dirty(root))return true;
         for(const el of root.querySelectorAll('*')){
           if(el.shadowRoot&&walk(el.shadowRoot))return true;
-          if(el.localName.includes('-')&&customElements.get(el.localName)&&!el.shadowRoot)continue;
+          if(el.localName.includes('-')&&customElements.get(el.localName)&&!el.shadowRoot)return true;
         }
         for(const frame of root.querySelectorAll('iframe,frame')){
           let doc;
-          try{doc=frame.contentDocument;}catch(e){continue;}
-          if(doc&&walk(doc))return true;
+          try{doc=frame.contentDocument;}catch(e){return true;}
+          if(walk(doc))return true;
         }
         return false;
       }

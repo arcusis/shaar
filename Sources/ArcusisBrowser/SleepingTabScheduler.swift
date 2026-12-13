@@ -239,6 +239,28 @@ final class SleepingTabScheduler {
     return candidates
   }
 
+  /// Freezes idle tabs that Chromium may pause. A tab freezes only after its form check
+  /// answers "not edited"; a missing answer keeps it running, like sleeping does.
+  func freeze(
+    _ candidates: [Candidate], now: Date, sleeping: Set<UUID>,
+    evaluate: @escaping @MainActor (UUID, @escaping @MainActor (String?) -> Void) -> Void,
+    freeze: @escaping @MainActor (UUID) -> Void,
+    fresh: @escaping @MainActor () -> [Candidate]
+  ) {
+    guard capability == .capable else { return }
+    for id in freezableCandidates(candidates, now: now, sleeping: sleeping) {
+      pending.insert(id)
+      evaluate(id) { [weak self] result in
+        guard let self else { return }
+        self.pending.remove(id)
+        guard SleepingFormSignal.edited(result) == false, self.stillFreezable(id, fresh: fresh)
+        else { return }
+        self.frozen.insert(id)
+        freeze(id)
+      }
+    }
+  }
+
   func freezableCandidates(
     _ candidates: [Candidate], now: Date, sleeping: Set<UUID>
   ) -> [UUID] {
@@ -256,7 +278,7 @@ final class SleepingTabScheduler {
     for candidate in candidates where candidate.isLive {
       let stamp = freezeInactiveSince[candidate.id] ?? now
       let item = makeFacts(candidate, lastActive: stamp)
-      if rules.isFreezeExempt(item) {
+      if rules.isExempt(item) {
         freezeInactiveSince[candidate.id] = nil
         frozen.remove(candidate.id)
       } else {
@@ -264,11 +286,16 @@ final class SleepingTabScheduler {
         facts.append(item)
       }
     }
-    let ready = rules.freezableTabs(facts, now: now).filter {
+    return rules.freezableTabs(facts, now: now).filter {
       !sleeping.contains($0) && !pending.contains($0) && !frozen.contains($0)
     }
-    for id in ready { frozen.insert(id) }
-    return ready
+  }
+
+  private func stillFreezable(_ id: UUID, fresh: @MainActor () -> [Candidate]) -> Bool {
+    let rules = policy()
+    guard rules.enabled, let candidate = fresh().first(where: { $0.id == id && $0.isLive })
+    else { return false }
+    return !rules.isExempt(makeFacts(candidate, lastActive: .distantPast))
   }
 
   private func stamped(

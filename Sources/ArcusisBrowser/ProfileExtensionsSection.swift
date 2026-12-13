@@ -103,7 +103,7 @@ struct ProfileExtensionsSection: View {
   }
 }
 
-private struct SharedExtensionSettingsSection: View {
+struct SharedExtensionSettingsSection: View {
   let model: SharedExtensionSettingsModel
 
   var body: some View {

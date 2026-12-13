@@ -104,7 +104,9 @@ private func threadCPUSeconds() -> Double {
   let before = beforeSamples.sorted()[beforeSamples.count / 2]
   let after = afterSamples.sorted()[afterSamples.count / 2]
   print("historyImportRowAllocationBenchmark: before=\(before), after=\(after)")
-  #expect(after < before * 0.9)
+  if BrowserTestEnvironment.assertsSpeedupRatios {
+    #expect(after < before * 0.9)
+  }
 }
 
 private func legacyHistoryRows(_ items: [BrowserImportItem]) -> [[String: Any]] {

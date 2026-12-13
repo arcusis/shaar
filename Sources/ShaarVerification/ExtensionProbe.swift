@@ -7,7 +7,6 @@ import BrowserCore
 import ChromiumBridge
 import ChromiumBridgeVerification
 import Foundation
-import ShaarEngineABI
 
 @testable import ArcusisBrowser
 
@@ -26,7 +25,7 @@ final class ExtensionProbe {
   let store: BrowserStore
   let root: URL
   let phase: String
-  private var checks: [String] = []
+  var checks: [String] = []
   private var popupWindow: NSWindow?
 
   init(
@@ -206,122 +205,7 @@ final class ExtensionProbe {
     return checks
   }
 
-  /// A profile-only extension keeps its own `chrome.storage`; promoting it to global shares
-  /// `local` and `session` storage across regular profiles; demoting it separates them again.
-  /// Returns the last popup so the caller can check that dismissing closes it.
-  private func checkGlobalSharing(spaces: [BrowserSpace], extensionID: String) async throws
-    -> String?
-  {
-    let (profileA, profileB) = (spaces[0].profileID, spaces[1].profileID)
-    let adapter = ShaarExtensionsAdapter(shaar: ShaarRuntimeExtensionsTransport(runtime: runtime))
-    let token = UUID().uuidString.lowercased()
-    let localKey = "arcusis-shared-local-\(token)"
-    let sessionKey = "arcusis-shared-session-\(token)"
-    let fromA = "from-profile-a"
-    let fromB = "from-profile-b"
-
-    var popup = try await openPopup(spaces[0])
-    try await sharedWrite(popup, area: "local", key: localKey, value: fromA)
-    popup = try await openPopup(spaces[1])
-    let isolated = try await sharedRead(popup, area: "local", key: localKey)
-    try expect(
-      isolated == nil,
-      "a profile-only extension does not share chrome.storage.local across profiles"
-    )
-
-    popup = try await openPopup(spaces[0])
-    do {
-      try await adapter.setGlobalExtensions(
-        profileID: profileA, change: .promote(extensionID), ids: [extensionID])
-    } catch ShaarExtensionsAdapterError.unsupportedEngine {
-      checks.append("engine without global extension storage keeps every extension per profile")
-      return popup.id
-    }
-    checks.append("promoting from profile A seeds shared storage and marks the extension global")
-
-    popup = try await openPopup(spaces[1])
-    let seeded = try await sharedRead(popup, area: "local", key: localKey)
-    try expect(
-      seeded == fromA, "profile B reads the value profile A stored before the extension was global")
-    try await sharedWrite(popup, area: "local", key: localKey, value: fromB)
-    try await sharedWrite(popup, area: "session", key: sessionKey, value: fromB)
-
-    popup = try await openPopup(spaces[0])
-    let localInA = try await sharedRead(popup, area: "local", key: localKey)
-    let sessionInA = try await sharedRead(popup, area: "session", key: sessionKey)
-    try expect(
-      localInA == fromB && sessionInA == fromB,
-      "a global extension's local and session writes in profile B are visible in profile A")
-    let changes = try await command(popup.id, message: ["action": "shared-changes"])
-    let seen = (changes["changes"] as? [[String: Any]] ?? []).filter {
-      $0["key"] as? String == localKey && $0["newValue"] as? String == fromB
-    }
-    try expect(
-      !seen.isEmpty, "profile B's write fires storage.onChanged in profile A's extension instance")
-
-    popup = try await openPopup(spaces[1])
-    try await sharedWrite(popup, area: "local", key: localKey, value: fromA)
-    try await sharedRemove(popup, area: "session", key: sessionKey)
-    try await adapter.setGlobalExtensions(
-      profileID: profileA, change: .demote(extensionID), ids: [String]())
-    checks.append("demoting copies shared storage into profile A and ends sharing")
-
-    popup = try await openPopup(spaces[0])
-    let keptInA = try await sharedRead(popup, area: "local", key: localKey)
-    try expect(
-      keptInA == fromA, "profile A keeps the shared values in its own storage after demote")
-    try await sharedWrite(popup, area: "local", key: localKey, value: "a-only-after-demote")
-    popup = try await openPopup(spaces[1])
-    let afterDemote = try await sharedRead(popup, area: "local", key: localKey)
-    try expect(
-      afterDemote == nil,
-      "after demote profile B's own storage is separate again and never saw the shared value")
-    popup = try await openPopup(spaces[0])
-    try await sharedRemove(popup, area: "local", key: localKey)
-    return popup.id
-  }
-
-  private func openPopup(_ space: BrowserSpace) async throws -> ExtensionPopupContext {
-    let tab = space.selectedTabID!.uuidString
-    store.perform(.space(space.id))
-    try await waitForContentScript(tab)
-    engine.refreshExtensions()
-    guard let extensionID = ProbeExtensionFixture.accountIsolationID else {
-      throw ExtensionProbeFailure("The extension fixture ID is not recorded.")
-    }
-    engine.executeExtension(extensionID)
-    let popup = try await waitForExtensionPopup()
-    attachHiddenPopup(popup.id)
-    _ = try await waitForPopup(popup.id, expression: "window.probeState")
-    return popup
-  }
-
-  private func sharedWrite(
-    _ popup: ExtensionPopupContext, area: String, key: String, value: String
-  ) async throws {
-    let reply = try await command(
-      popup.id, message: ["action": "shared-write", "area": area, "key": key, "value": value])
-    try expect(reply["written"] as? Bool == true && reply["error"] == nil, "writes \(area) \(key)")
-  }
-
-  private func sharedRemove(_ popup: ExtensionPopupContext, area: String, key: String)
-    async throws
-  {
-    let reply = try await command(
-      popup.id, message: ["action": "shared-remove", "area": area, "key": key])
-    try expect(reply["removed"] as? Bool == true && reply["error"] == nil, "removes \(area) \(key)")
-  }
-
-  private func sharedRead(_ popup: ExtensionPopupContext, area: String, key: String)
-    async throws -> String?
-  {
-    let reply = try await command(
-      popup.id, message: ["action": "shared-read", "area": area, "key": key])
-    try expect(reply["error"] == nil, "reads \(area) \(key)")
-    return reply["value"] as? String
-  }
-
-  private func attachHiddenPopup(_ id: String) {
+  func attachHiddenPopup(_ id: String) {
     guard let page = runtime.view(forExtensionPopupID: id) else { return }
     let window = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 420, height: 560),
@@ -397,7 +281,7 @@ final class ExtensionProbe {
     throw ExtensionProbeFailure(check)
   }
 
-  private func waitForExtensionPopup() async throws -> ExtensionPopupContext {
+  func waitForExtensionPopup() async throws -> ExtensionPopupContext {
     for _ in 0..<50 {
       if case .popup(let popup) = engine.extensionPanel { return popup }
       if let notice = engine.notice {
@@ -408,7 +292,7 @@ final class ExtensionProbe {
     throw ExtensionProbeFailure("Native extension action did not produce a popup.")
   }
 
-  private func waitForPopup(_ id: String, expression: String) async throws -> [String: Any] {
+  func waitForPopup(_ id: String, expression: String) async throws -> [String: Any] {
     for _ in 0..<50 {
       ProbeHiddenWindows.orderOutVisibleWindows()
       if let value = await evaluatePopup(id, expression: expression) as? [String: Any] {
@@ -422,7 +306,7 @@ final class ExtensionProbe {
     throw ExtensionProbeFailure("MV3 popup did not answer: \(expression)")
   }
 
-  private func command(_ id: String, message: [String: String]) async throws -> [String: Any] {
+  func command(_ id: String, message: [String: String]) async throws -> [String: Any] {
     let json = String(data: try JSONSerialization.data(withJSONObject: message), encoding: .utf8)!
     _ = await evaluatePopup(
       id,
@@ -450,7 +334,7 @@ final class ExtensionProbe {
     return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
   }
 
-  private func waitForContentScript(_ tab: String) async throws {
+  func waitForContentScript(_ tab: String) async throws {
     for _ in 0..<60 {
       if ExtensionProbeEvidence.contentScriptReady(await page(tab)) { return }
       try await Task.sleep(for: .milliseconds(100))
@@ -470,13 +354,13 @@ final class ExtensionProbe {
     throw ExtensionProbeFailure("MV3 scripting did not fill its owning tab.")
   }
 
-  private func expect(_ condition: Bool, _ name: String) throws {
+  func expect(_ condition: Bool, _ name: String) throws {
     guard condition else { throw ExtensionProbeFailure(name) }
     checks.append(name)
   }
 }
 
-private struct ExtensionProbeFailure: LocalizedError {
+struct ExtensionProbeFailure: LocalizedError {
   let message: String
   init(_ message: String) { self.message = message }
   var errorDescription: String? { message }

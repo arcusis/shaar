@@ -1067,7 +1067,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     guard
       let profile = workspace.workspace.catalog.profiles.first(where: { $0.id == profileID })
     else { return }
-    // Apple offers no public web logout URL. Disconnect the primary link; iCloud retains its
+    // Apple offers no public web logout URL. Disconnect the Apple account; iCloud retains its
     // own Sign Out control rather than pretending a visit to its home page clears cookies.
     if purpose == .signOut, provider == .apple {
       preferences.removeAccount(provider, for: profileID)

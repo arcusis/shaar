@@ -123,8 +123,8 @@ final class BrowserPreferencesStore {
     save()
   }
 
-  /// The Google or Microsoft account signed in inside a profile. Older preferences may list one
-  /// account per provider; new connections keep at most one.
+  /// The accounts signed in inside a profile, at most one per provider. The first is the
+  /// profile's identity account.
   func accounts(for profileID: UUID) -> [ConnectedAccount] {
     connectedAccounts[profileID] ?? []
   }

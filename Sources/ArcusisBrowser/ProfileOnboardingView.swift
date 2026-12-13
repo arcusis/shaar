@@ -235,10 +235,12 @@ private struct AccountConnectStep: View {
           Button(SettingsL10n.format("Connect %@", .string(option.title))) {
             model.connect(option: option)
           }
+          .accessibilityIdentifier("onboarding.connect.\(option.rawValue)")
         }
       } label: {
         Label(SettingsL10n.string("Add Account"), systemImage: "plus")
       }
+      .accessibilityIdentifier("onboarding.addAccount")
     }
   }
 }

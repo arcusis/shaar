@@ -6,12 +6,54 @@ import Foundation
 
 /// Removes tracking from a link before it is shared, keeping the parameters a page needs.
 public enum CleanLink {
+  /// Parameters that only identify a campaign, click or recipient, on any site. Keys are lowercase.
   private static let trackingKeys: Set<String> = [
-    "fbclid", "gclid", "dclid", "gbraid", "wbraid", "msclkid", "mc_cid", "mc_eid", "igsh",
-    "igshid", "ttclid", "twclid", "yclid", "li_fat_id", "_hsenc", "_hsmi", "mkt_tok", "ref_src",
-    "ref_url",
+    // Google Ads and Analytics
+    "gclid", "gclsrc", "dclid", "gbraid", "wbraid", "gad_source", "gad_campaignid", "_gl", "_ga",
+    "srsltid",
+    // Microsoft, Yandex and other ad networks
+    "msclkid", "yclid", "ysclid", "_openstat", "twclid", "ttclid", "li_fat_id", "epik", "rdt_cid",
+    "s_cid", "s_kwcid", "ef_id", "irclickid", "cjevent", "rb_clickid", "wickedid",
+    // Meta
+    "fbclid", "mibextid", "fb_action_ids", "fb_action_types", "fb_ref", "fb_source", "__tn__",
+    "igsh", "igshid",
+    // Email and marketing automation
+    "mc_cid", "mc_eid", "_hsenc", "_hsmi", "__hstc", "__hssc", "__hsfp", "hsctatracking",
+    "mkt_tok", "_kx", "oly_anon_id", "oly_enc_id", "vero_id", "vero_conv", "_bta_tid", "_bta_c",
+    "ml_subscriber", "ml_subscriber_hash", "vgo_ee", "__s", "wt_mc", "wt_zmc",
+    // Matomo and Piwik
+    "pk_campaign", "pk_kwd", "pk_keyword", "pk_medium", "pk_source", "pk_content", "pk_cid",
+    // Referral stamps
+    "ref_src", "ref_url",
   ]
-  private static let amazonTrackingKeys: Set<String> = ["ref", "tag", "psc", "content-id"]
+  private static let trackingPrefixes = ["utm_", "mtm_", "matomo_", "piwik_", "hsa_", "__cft__"]
+
+  /// Parameters that are tracking only on the sites that add them, and may be page data elsewhere.
+  private static let siteTrackingKeys: [(domains: [String], keys: Set<String>)] = [
+    (["youtube.com", "youtu.be"], ["si", "pp", "feature"]),
+    (["spotify.com"], ["si", "nd"]),
+    (["x.com", "twitter.com"], ["s", "t"]),
+    (["instagram.com"], ["img_index"]),
+    (
+      ["linkedin.com"],
+      ["trk", "trkemail", "trackingid", "refid", "lipi", "lici", "midtoken", "midsig", "eid"]
+    ),
+    (
+      ["tiktok.com"],
+      [
+        "_r", "_t", "sender_device", "sender_web_id", "is_from_webapp", "is_copy_url",
+        "share_app_id", "share_link_id", "social_sharing", "source", "u_code", "preview_pb",
+        "tt_from",
+      ]
+    ),
+    (["reddit.com"], ["share_id", "rdt"]),
+    (["aliexpress.com", "aliexpress.us"], ["spm", "scm", "pvid", "algo_pvid", "algo_exp_id"]),
+  ]
+
+  private static let amazonTrackingKeys: Set<String> = [
+    "ref", "tag", "psc", "content-id", "crid", "sprefix", "sr", "dib", "dib_tag",
+    "linkcode", "linkid", "ascsubtag", "creative", "creativeasin", "camp", "_encoding",
+  ]
   private static let amazonTrackingPrefixes = ["ref_", "pd_rd_", "pf_rd_"]
 
   private static let maxRedirectDepth = 3
@@ -52,14 +94,14 @@ public enum CleanLink {
   }
 
   private static func isTracking(_ key: String, host: String) -> Bool {
-    if key.hasPrefix("utm_") || trackingKeys.contains(key) { return true }
-    if key == "si", isDomain(host, in: ["youtube.com", "youtu.be", "spotify.com"]) {
+    if trackingKeys.contains(key) || trackingPrefixes.contains(where: key.hasPrefix) {
       return true
     }
-    if ["s", "t"].contains(key), isDomain(host, in: ["x.com", "twitter.com"]) { return true }
+    let siteRule = siteTrackingKeys.first { isDomain(host, in: $0.domains) }
+    if siteRule?.keys.contains(key) == true { return true }
     if isAmazonDomain(host) {
       return amazonTrackingKeys.contains(key)
-        || amazonTrackingPrefixes.contains { key.hasPrefix($0) }
+        || amazonTrackingPrefixes.contains(where: key.hasPrefix)
     }
     return false
   }

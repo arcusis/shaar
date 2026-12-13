@@ -17,7 +17,7 @@ import XCTest
     _ = NSApplication.shared
     let previous = NSApp.keyWindow
     let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-      .appending(path: "Evidence/issue-1277")
+      .appending(path: "build/Verification/ShaarPseudoForce")
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     let forced: Set<String> = phase == "after" ? ["hover"] : []
     for scheme in [ColorScheme.light, .dark] {

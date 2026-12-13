@@ -510,6 +510,27 @@ struct BrowserWorkspaceStoreTests {
     #expect(!retiredStore.setSpaceProfile(spaceID, to: replacementProfileID))
     #expect(manager.workspace == before)
   }
+
+  @Test func newWindowAndRestoreWindowAttachSafelyAndPreserveStateOnError() throws {
+    let manager = try BrowserWorkspaceStore(initialSession: fixture())
+    let firstID = manager.workspace.windows[0].id
+    let secondID = try manager.newWindow(from: firstID)
+    #expect(manager.stores[secondID] != nil)
+
+    let closedWindow = try #require(manager.workspace.window(secondID))
+    try manager.removeWindow(secondID)
+    #expect(manager.stores[secondID] == nil)
+
+    let restoredID = try manager.restoreWindow(closedWindow, from: firstID)
+    #expect(manager.stores[restoredID] != nil)
+    #expect(manager.workspace.window(restoredID) != nil)
+
+    let snapshotBeforeError = manager.workspace
+    #expect(throws: WorkspaceError.unknownWindow) {
+      _ = try manager.newWindow(from: UUID())
+    }
+    #expect(manager.workspace == snapshotBeforeError)
+  }
 }
 
 @MainActor

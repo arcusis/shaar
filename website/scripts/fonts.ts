@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Clash Display and Satoshi are Fontshare fonts under the ITF Free Font License, which allows
+// Cabinet Grotesk and Switzer are Fontshare fonts under the ITF Free Font License, which allows
 // self-hosting on our own site but not redistributing the files, so they are not committed to
 // this public repository. The build downloads them into a git-ignored cache and serves them
 // from the site's own origin.
@@ -12,7 +12,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 // One request per family: the combined endpoint omits some families.
-const fontshareCSS = ["clash-display@1", "satoshi@1"].map(
+const fontshareCSS = ["cabinet-grotesk@1", "switzer@1"].map(
   (family) => `https://api.fontshare.com/v2/css?f[]=${family}&display=swap`,
 );
 const fontRequestTimeoutMs = 15_000;
@@ -27,7 +27,10 @@ export interface SiteFont {
   weight: string;
 }
 
-const families: Record<string, string> = { "Clash Display": "clash-display", Satoshi: "satoshi" };
+const families: Record<string, string> = {
+  "Cabinet Grotesk": "cabinet-grotesk",
+  Switzer: "switzer",
+};
 
 function isSiteFontManifest(value: unknown): value is SiteFont[] {
   if (!Array.isArray(value) || value.length !== Object.keys(families).length) return false;

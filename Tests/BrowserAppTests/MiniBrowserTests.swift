@@ -13,6 +13,116 @@ import XCTest
 
 @Suite @MainActor
 struct MiniBrowserTests {
+  @Test func nativeFullscreenMenuExitsOnlyTheActiveMiniWindow() throws {
+    let runtime = MiniWindowCreationRuntime()
+    runtime.providesWindows = true
+    var key: NSWindow?
+    let host = NativeBrowserHost(
+      events: BrowserRuntimeEvents(runtime: runtime), workspace: try BrowserWorkspaceStore(),
+      presentation: .hiddenProbe, usesPrimaryWindow: false, keyWindow: { key })
+    defer {
+      host.detach()
+      for window in runtime.windows.values { window.close() }
+    }
+    try host.restore()
+    let main = try #require(host.contexts.values.first)
+    main.store.perform(.open(URL(string: "https://main.example")!))
+    let mainTab = try #require(main.store.session.selectedPage?.tab.id)
+    main.store.receiveHTMLFullscreen(mainTab, active: true)
+    host.perform(.newMiniWindow)
+    key = runtime.createdIDs.last.flatMap { runtime.windows[$0] }
+    let mini = try #require(host.activeMiniWindow)
+    #expect(!mini.window.isVisible)
+    mini.store.perform(.open(URL(string: "https://mini.example")!))
+    let tab = try #require(mini.store.session.selectedPage?.tab.id)
+    let menu = NativeBrowserHost.makeMenu(target: host)
+    let item = try #require(
+      menu.items.compactMap(\.submenu).flatMap(\.items).first {
+        $0.representedObject as? String == BrowserMenuCommand.fullScreen.rawValue
+      })
+    #expect(!host.validateMenuItem(item))
+    mini.store.receiveHTMLFullscreen(tab, active: true)
+    #expect(host.validateMenuItem(item))
+    #expect(item.title == ShellL10n.string("Exit Full Screen"))
+    host.perform(.fullScreen)
+    #expect(!mini.store.isHTMLFullscreen)
+    #expect(!host.validateMenuItem(item))
+    #expect(main.store.htmlFullscreenTabID == mainTab)
+  }
+
+  @Test func miniFullscreenExitOnlyDismissesItsOwnTab() throws {
+    let store = BrowserStore()
+    store.perform(.open(URL(string: "https://mini.example")!))
+    let first = try #require(store.session.selectedPage?.tab.id)
+    #expect(MiniBrowserWindow.fullscreenExit(in: store, hasAttachedSheet: false) == nil)
+    store.receiveHTMLFullscreen(first, active: true)
+    #expect(MiniBrowserWindow.fullscreenExit(in: store, hasAttachedSheet: true) == nil)
+    let staleExit = try #require(
+      MiniBrowserWindow.fullscreenExit(in: store, hasAttachedSheet: false))
+    store.receiveHTMLFullscreen(first, active: false)
+    store.perform(.open(URL(string: "https://next.example")!))
+    let next = try #require(store.session.selectedPage?.tab.id)
+    store.receiveHTMLFullscreen(next, active: true)
+    staleExit()
+    #expect(store.htmlFullscreenTabID == next)
+    let exit = try #require(MiniBrowserWindow.fullscreenExit(in: store, hasAttachedSheet: false))
+    exit()
+    #expect(!store.isHTMLFullscreen)
+  }
+
+  @Test(arguments: [JavaScriptDialogKind.confirm, .beforeUnload])
+  func miniFullscreenDialogOwnsEscapeUntilDismissed(kind: JavaScriptDialogKind) throws {
+    let store = BrowserStore()
+    store.perform(.open(URL(string: "https://mini.example/player")!))
+    let space = store.session.selectedSpace
+    let tab = try #require(space.selectedTab)
+    let mini = MiniBrowserWindow(
+      store: store, engine: nil, destinations: [space], destination: space.id,
+      onNavigate: { _ in }, onDestination: { _ in true }, onOpen: {})
+    let request = try #require(
+      JavaScriptDialogRequest(payload: [
+        "schemaVersion": 1, "id": "mini-dialog", "profileID": space.profileID.uuidString,
+        "tabID": tab.id.uuidString, "pageURL": tab.url.absoluteString,
+        "origin": "https://mini.example", "dialogType": kind.rawValue,
+        "message": "Leave this page?", "defaultPrompt": "",
+      ]))
+    var replies: [Bool] = []
+    store.onJavaScriptDialogDecision = { _, accepted, _ in replies.append(accepted) }
+    store.receiveHTMLFullscreen(tab.id, active: true)
+    let exit = try #require(MiniBrowserWindow.fullscreenExit(in: store, hasAttachedSheet: false))
+    #expect(store.requestJavaScriptDialog(request))
+    #expect(mini.sheets.selection.wrappedValue?.id == request.sheetID)
+    #expect(MiniBrowserWindow.fullscreenExit(in: store, hasAttachedSheet: false) == nil)
+    exit()
+    #expect(store.isHTMLFullscreen)
+    mini.sheets.selection.wrappedValue = nil
+    store.sheetDidDismiss()
+    #expect(replies == [false])
+    #expect(store.sheet == nil)
+    #expect(MiniBrowserWindow.fullscreenExit(in: store, hasAttachedSheet: false) != nil)
+    store.sheet = .downloads(profileID: space.profileID)
+    #expect(mini.sheets.selection.wrappedValue == nil)
+  }
+
+  @Test func siteFullscreenTemporarilyRemovesMiniToolbar() throws {
+    let store = BrowserStore()
+    store.perform(.open(URL(string: "https://mini.example")!))
+    let tab = try #require(store.session.selectedPage?.tab.id)
+    let space = store.session.selectedSpace
+    @MainActor func height() -> CGFloat {
+      let view = MiniBrowserWindow(
+        store: store, engine: nil, destinations: [space], destination: space.id,
+        onNavigate: { _ in }, onDestination: { _ in true }, onOpen: {})
+      return NSHostingView(rootView: view.frame(width: 680)).fittingSize.height
+    }
+    let original = height()
+    store.receiveHTMLFullscreen(tab, active: true)
+    #expect(height() < original)
+    store.exitHTMLFullscreen()
+    #expect(height() == original)
+    #expect(store.session.selectedPage?.tab.id == tab)
+  }
+
   @Test func rejectedProfileSwitchKeepsMiniDestination() {
     let current = UUID()
     let requested = UUID()
@@ -102,9 +212,27 @@ struct MiniBrowserTests {
 private final class MiniWindowCreationRuntime: ARCChromiumRuntime {
   var createdIDs: [String] = []
   var closedIDs: [String] = []
+  var providesWindows = false
+  var windows: [String: NSWindow] = [:]
+
+  override func loadProfileID(_ profileID: String, completion: @escaping (Error?) -> Void) {}
+  override func isWindowOpenID(_ windowID: String) -> Bool { windows[windowID] != nil }
+  override func window(forID windowID: String) -> NSWindow? { windows[windowID] }
+  override func hostView(forWindowID windowID: String) -> NSView? {
+    let window = windows[windowID]
+    return MainActor.assumeIsolated { window?.contentView }
+  }
 
   override func createWindowID(_ windowID: String) throws {
     createdIDs.append(windowID)
+    guard providesWindows else { return }
+    windows[windowID] = MainActor.assumeIsolated {
+      let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 960, height: 640),
+        styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: true)
+      window.isReleasedWhenClosed = false
+      return window
+    }
   }
 
   override func closeWindowID(_ windowID: String) -> Bool {

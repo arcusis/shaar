@@ -586,6 +586,40 @@ class EnginePayloadTests(unittest.TestCase):
         self.assertFalse(report["payload_match"])
         self.assertEqual(report["reason"], "framework total size exceeds cap")
 
+    def test_inventory_counts_siblings_queued_before_descent(self):
+        (self.framework / "a").mkdir()
+        (self.framework / "a/b").touch()
+        (self.framework / "c").touch()
+        with mock.patch.object(payload, "MAX_FRAMEWORK_MEMBERS", 2):
+            with self.assertRaisesRegex(payload.PayloadError, "member count exceeds cap"):
+                payload._framework_inventory(self.framework)
+        with mock.patch.object(payload, "MAX_FRAMEWORK_MEMBERS", 3):
+            self.assertEqual(set(payload._framework_inventory(self.framework)), {"a", "a/b", "c"})
+
+    def test_inventory_closes_all_descriptors_when_fstat_fails(self):
+        (self.framework / "child").mkdir()
+        for results in ([OSError()], [self.framework.stat(), OSError()]):
+            with self.subTest(depth=len(results)), \
+                    mock.patch.object(payload.os, "fstat", side_effect=results) as stat, \
+                    mock.patch.object(payload.os, "close", wraps=payload.os.close) as close:
+                with self.assertRaisesRegex(payload.PayloadError, "inventory is unreadable"):
+                    payload._framework_inventory(self.framework)
+                self.assertEqual(stat.call_count, len(results))
+                self.assertEqual(close.call_args_list, list(reversed(stat.call_args_list)))
+
+    def test_inventory_does_not_hold_sibling_directory_descriptors(self):
+        for name in range(16):
+            (self.framework / str(name)).mkdir()
+        original_open = payload.os.open
+        with mock.patch.object(payload.os, "close", wraps=payload.os.close) as close:
+            def open_directory(*args, **kwargs):
+                self.assertLessEqual(opened.call_count - close.call_count, 2)
+                return original_open(*args, **kwargs)
+
+            with mock.patch.object(payload.os, "open", side_effect=open_directory) as opened:
+                self.assertEqual(len(payload._framework_inventory(self.framework)), 16)
+                self.assertEqual(opened.call_count, close.call_count)
+
     def test_invalid_pin_type_and_hex_fail_without_echoing_input(self):
         self.fixture()
         invalid_pins = ((None, "pin is malformed"),

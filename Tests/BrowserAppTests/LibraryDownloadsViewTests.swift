@@ -4,6 +4,7 @@
 
 import Foundation
 import Testing
+import UniformTypeIdentifiers
 
 @testable import ArcusisBrowser
 
@@ -33,5 +34,24 @@ struct LibraryDownloadsViewTests {
 
     #expect(opened.isEmpty)
     #expect(revealed == [file])
+  }
+
+  @Test func dragItemProviderExportsDirectFileURLWithRealFilename() async throws {
+    let file = FileManager.default.temporaryDirectory.appending(
+      path: "shaar-drag-test-\(UUID().uuidString).pdf")
+    try Data("%PDF-1.4\n".utf8).write(to: file)
+    defer { try? FileManager.default.removeItem(at: file) }
+
+    let provider = DownloadDragItemProvider.make(for: file)
+    #expect(provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier))
+    #expect(provider.suggestedName == file.lastPathComponent)
+
+    let loadedURL: URL? = await withCheckedContinuation { continuation in
+      _ = provider.loadObject(ofClass: URL.self) { url, _ in
+        continuation.resume(returning: url)
+      }
+    }
+    #expect(loadedURL?.standardizedFileURL == file.standardizedFileURL)
+    #expect(loadedURL?.lastPathComponent == file.lastPathComponent)
   }
 }

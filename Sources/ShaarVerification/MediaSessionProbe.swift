@@ -40,7 +40,9 @@ final class MediaSessionProbe {
     let home = store.session.spaces[0]
     let (space, media) = try await mediaTab(sharingProfileOf: home)
     try await startPlayback(media)
-    let state = try await waitForSession(media, Self.isPlaybackReady)
+    // A decoded frame can arrive before Chromium publishes the authored
+    // Media Session. Wait for both channels before inspecting their values.
+    let state = try await waitForSession(media, Self.isAuthoredPlaybackReady)
     try expect(
       state.title == "Fixture Song" && state.artist == "Fixture Artist"
         && state.album == "Fixture Album",
@@ -52,8 +54,17 @@ final class MediaSessionProbe {
       "supported actions are the page's handlers; a live stream offers no seeking")
     try expect(state.hasVideo && !state.canSeek, "video without a seekable duration")
     try expect(store.miniPlayerItem == nil, "no player while the playing tab is on screen")
+    try expect(
+      state.pictureInPicture == nil && !engine.autoPictureInPicture.openPages.contains(media),
+      "the fixture starts in its tab without a picture-in-picture window")
 
+    let expectsWindow =
+      state.prefersPlaybackControls && store.automaticPictureInPictureAllowed(forTab: media)
     store.perform(.space(home.id))
+    if expectsWindow {
+      try await waitForPictureInPicture(media, .video, open: true, after: "mini player departure")
+      checks.append("leaving the video for the mini player opens its automatic window")
+    }
     try await waitUntil("player for a hidden playing tab") {
       self.store.miniPlayerItem?.tabID == media
     }
@@ -93,6 +104,10 @@ final class MediaSessionProbe {
 
   nonisolated static func isPlaybackReady(_ state: MediaSessionState) -> Bool {
     state.isPlaying && state.hasVideo
+  }
+
+  nonisolated static func isAuthoredPlaybackReady(_ state: MediaSessionState) -> Bool {
+    isPlaybackReady(state) && !state.artist.isEmpty && !state.album.isEmpty
   }
 
   private func checkVolume(_ media: UUID) async throws {
@@ -153,9 +168,8 @@ final class MediaSessionProbe {
       let tab = space.tabs.first(where: { $0.url.path == "/media" })
     else { throw MediaSessionProbeFailure("The media Space has no media tab.") }
     store.perform(.tab(space: space.id, tab: tab.id))
-    try await waitUntil("media fixture loads") {
-      await self.evaluate(tab.id, "({ready:document.documentElement.dataset.arcusisFixture})")?[
-        "ready"] as? String == "media"
+    try await waitUntil("media fixture DOM, handlers and live canvas stream") {
+      await self.fixturePlayback(tab.id).readyForGesture
     }
     return (space.id, tab.id)
   }
@@ -170,29 +184,42 @@ final class MediaSessionProbe {
         .first(where: { $0.url.path != "/media" })?.id
     else { throw MediaSessionProbeFailure("The media Space has no second tab.") }
     // The mini player steps hid this tab; that window must close before measuring.
-    try await waitForPictureInPicture(media, open: false)
+    try await waitForPictureInPicture(media, .video, open: false, after: "mini player return")
     store.perform(.tab(space: space, tab: other))
-    try await waitForPictureInPicture(media, open: true)
+    try await waitForPictureInPicture(media, .video, open: true, after: "switching tabs")
     checks.append("switching tabs away from a playing video opens Chromium's video window")
     try await checkLiveVideoControls(media)
     try await press(.backToTab)
-    try await waitForPictureInPicture(media, open: false)
+    try await waitForPictureInPicture(media, .video, open: false, after: "Back to Tab")
     try expect(
       store.session.selectedPage?.tab.id == media && !engine.pictureInPictureControls.isAttached,
       "Back to Tab returns to the tab and closes the window")
 
     store.perform(.space(home.id))
-    try await waitForPictureInPicture(media, open: true)
+    try await waitForPictureInPicture(media, .video, open: true, after: "leaving the Space")
     checks.append("switching Space away from a playing video opens the window")
     store.perform(.tab(space: space, tab: media))
-    try await waitForPictureInPicture(media, open: false)
+    try await waitForPictureInPicture(media, .video, open: false, after: "returning to the Space")
     checks.append("returning to the Space closes the window")
+
+    // Do not yield between selections. The first enter can still be in flight on departure two.
+    store.perform(.tab(space: space, tab: other))
+    store.perform(.tab(space: space, tab: media))
+    store.perform(.tab(space: space, tab: other))
+    try await waitForPictureInPicture(media, .video, open: true, after: "rapid tab switches")
+    try expect(store.session.selectedPage?.tab.id == other, "rapid switches leave the video tab")
+    store.perform(.tab(space: space, tab: media))
+    try await waitForPictureInPicture(media, .video, open: false, after: "rapid switch return")
+    try expect(
+      store.session.selectedPage?.tab.id == media,
+      "returning after rapid switches closes the automatic video window")
 
     store.setAutomaticPictureInPicture(false, for: mediaURL, profileID: home.profileID)
     store.perform(.tab(space: space, tab: other))
     try await Task.sleep(for: .milliseconds(1500))
+    let disabled = await pictureInPictureObservation(media, .video, open: false)
     try expect(
-      !(await pictureInPictureOpen(media)), "a site turned off stays in its tab when left")
+      disabled.matches, "a site turned off stays in its tab when left", detail: disabled.detail)
     store.perform(.tab(space: space, tab: media))
     store.setAutomaticPictureInPicture(true, for: mediaURL, profileID: home.profileID)
     _ = try await waitForSession(media) { $0.isPlaying }
@@ -299,7 +326,7 @@ final class MediaSessionProbe {
         + "c.play().then(()=>c.requestPictureInPicture());return {opened:true};})()",
       userGesture: true)
     try expect(opened?["opened"] as? Bool == true, "the clip opens picture-in-picture")
-    try await waitForPictureInPicture(media, open: true)
+    try await waitForPictureInPicture(media, .clip, open: true, after: "opening the clip")
     try await waitUntil("controls for the clip") {
       controls.tabID == media && !controls.view.presentation.isLive
     }
@@ -321,7 +348,7 @@ final class MediaSessionProbe {
     try await waitUntil("the clip resumes") { await self.videoPaused("clip", in: media) == false }
 
     try await press(.close)
-    try await waitForPictureInPicture(media, open: false)
+    try await waitForPictureInPicture(media, .clip, open: false, after: "clip Close button")
     try await Task.sleep(for: .milliseconds(300))
     let clipPaused = await videoPaused("clip", in: media)
     try expect(
@@ -376,27 +403,82 @@ final class MediaSessionProbe {
     return time
   }
 
-  private func waitForPictureInPicture(_ tab: UUID, open: Bool) async throws {
+  enum FixtureVideo: String { case video, clip }
+  enum FixtureControls { case attached, detached, pending }
+
+  nonisolated static func pictureInPictureMatches(
+    _ page: [String: Any]?, element: FixtureVideo, open: Bool, reported: Bool,
+    controls: FixtureControls
+  ) -> Bool {
+    page?["open"] as? Bool == open
+      && page?["active"] as? String == (open ? element.rawValue : "none")
+      && reported == open && controls == (open ? .attached : .detached)
+  }
+
+  private func waitForPictureInPicture(
+    _ tab: UUID, _ element: FixtureVideo, open: Bool, after transition: String
+  ) async throws {
+    var detail = ""
     do {
       try await waitUntil("picture-in-picture \(open ? "opens" : "closes")") {
-        await self.pictureInPictureOpen(tab) == open
-          && self.engine.autoPictureInPicture.openPages.contains(tab) == open
+        let observation = await self.pictureInPictureObservation(tab, element, open: open)
+        detail = observation.detail
+        return observation.matches
       }
-    } catch {
-      let page =
-        await evaluate(
-          tab,
-          "({enabled:document.pictureInPictureEnabled,visibility:document.visibilityState,open:document.pictureInPictureElement!==null,videoReady:document.getElementById('video')?.readyState,videoPaused:document.getElementById('video')?.paused,videoSource:!!document.getElementById('video')?.srcObject,videoCurrentSrc:document.getElementById('video')?.currentSrc,videoPipDisabled:document.getElementById('video')?.disablePictureInPicture,pipError:document.documentElement.getAttribute('data-shaar-pip-error')})"
-        ) ?? [:]
+    } catch is MediaSessionProbeFailure {
       throw MediaSessionProbeFailure(
-        "Picture-in-picture \(open ? "open" : "close") timed out: page=\(page), reported=\(engine.autoPictureInPicture.openPages.contains(tab))"
+        "Picture-in-picture \(open ? "open" : "close") timed out after \(transition): \(detail)"
       )
     }
   }
 
-  private func pictureInPictureOpen(_ tab: UUID) async -> Bool {
-    await evaluate(tab, "({open:document.pictureInPictureElement!==null})")?["open"] as? Bool
-      == true
+  private func pictureInPictureObservation(
+    _ tab: UUID, _ element: FixtureVideo, open: Bool
+  ) async -> (matches: Bool, detail: String) {
+    let page = await evaluate(
+      tab,
+      """
+      (()=>{
+        const video=document.getElementById('video'),clip=document.getElementById('clip');
+        if(document.documentElement.dataset.arcusisFixture!=='media'||!video||!clip)return null;
+        const target=\(element.rawValue),pip=document.pictureInPictureElement;
+        return {open:pip!==null,active:pip===null?'none':pip===video?'video':pip===clip?'clip':'other',
+          visibility:document.visibilityState,paused:target.paused,ready:target.readyState,
+          enabled:document.pictureInPictureEnabled && !target.disablePictureInPicture,
+          pipError:document.documentElement.hasAttribute('data-shaar-pip-error')};
+      })()
+      """)
+    let reported = engine.autoPictureInPicture.openPages.contains(tab)
+    let controls = engine.pictureInPictureControls
+    let attachment: FixtureControls
+    if controls.tabID == tab, let window = controls.videoWindow, window.isVisible,
+      controls.panel?.parent === window
+    {
+      attachment = .attached
+    } else if !controls.isAttached && controls.tabID == nil && controls.videoWindow == nil {
+      attachment = .detached
+    } else {
+      attachment = .pending
+    }
+    let matches = Self.pictureInPictureMatches(
+      page, element: element, open: open, reported: reported, controls: attachment)
+    if matches { return (true, "") }
+    let window = runtime.window(forID: engine.windowID)
+    let detail =
+      "expected=#\(element.rawValue), \(Self.pictureInPictureDetail(page)), reported=\(reported), "
+      + "selected=\(store.session.selectedPage?.tab.id == tab), visible=\(store.visiblePageIDs.contains(tab)), "
+      + "windowVisible=\(window?.isVisible == true), key=\(window?.isKeyWindow == true), "
+      + "controls=\(attachment), controlsForTab=\(controls.tabID == tab)"
+    return (false, detail)
+  }
+
+  nonisolated static func pictureInPictureDetail(_ page: [String: Any]?) -> String {
+    guard let page else { return "page unavailable" }
+    let active = page["active"] as? String ?? ""
+    let target = ["video", "clip", "none"].contains(active) ? active : "other"
+    return "active=\(target), ready=\(page["ready"] as? Int ?? -1), "
+      + "paused=\(page["paused"] as? Bool == true), hidden=\(page["visibility"] as? String == "hidden"), "
+      + "enabled=\(page["enabled"] as? Bool == true), pipError=\(page["pipError"] as? Bool == true)"
   }
 
   private var mediaURL: URL {
@@ -405,20 +487,58 @@ final class MediaSessionProbe {
     return components.url!
   }
 
+  struct FixturePlayback {
+    let domReady: Bool
+    let handlersReady: Bool
+    let liveCanvas: Bool
+    let playing: Bool
+    let decoded: Bool
+
+    init(_ sample: [String: Any]?) {
+      domReady = sample?["domReady"] as? Bool == true
+      handlersReady = sample?["handlersReady"] as? Bool == true
+      liveCanvas = sample?["liveCanvas"] as? Bool == true
+      playing = sample?["playing"] as? Bool == true
+      decoded = sample?["decoded"] as? Bool == true
+    }
+
+    var readyForGesture: Bool { domReady && handlersReady && liveCanvas }
+    var started: Bool { readyForGesture && playing && decoded }
+    var detail: String {
+      "dom=\(domReady), handlers=\(handlersReady), liveCanvas=\(liveCanvas), playing=\(playing), decoded=\(decoded)"
+    }
+  }
+
+  private func fixturePlayback(_ tab: UUID) async -> FixturePlayback {
+    let sample = await evaluate(
+      tab,
+      """
+      (()=>{
+        const video=document.getElementById('video'),canvas=document.getElementById('canvas');
+        if(document.documentElement.dataset.arcusisFixture!=='media'||!video||!canvas)return null;
+        const source=video.srcObject,track=source?.getVideoTracks?.()[0];
+        return {domReady:document.readyState!=='loading',handlersReady:window.arcusisMediaReady===true,
+          liveCanvas:source instanceof MediaStream && source.active && track?.canvas===canvas && track.readyState==='live',
+          playing:!video.paused && !video.ended,
+          decoded:video.readyState>=2 && video.videoWidth>0 && video.videoHeight>0};
+      })()
+      """)
+    return FixturePlayback(sample)
+  }
+
   private func startPlayback(_ tab: UUID) async throws {
-    let started = await evaluate(
+    let reply = await evaluate(
       tab,
       "(()=>{document.getElementById('video').play();return {started:true};})()",
       userGesture: true)
-    try expect(started?["started"] as? Bool == true, "fixture video starts on a user gesture")
-    try await waitUntil("fixture video produces a decoded frame") {
-      let frame = await self.evaluate(
-        tab,
-        "({readyState:document.getElementById('video').readyState,videoWidth:document.getElementById('video').videoWidth})"
-      )
-      return (frame?["readyState"] as? Int ?? 0) >= 2
-        && (frame?["videoWidth"] as? Int ?? 0) > 0
+    guard reply?["started"] as? Bool == true else {
+      let sample = await fixturePlayback(tab)
+      throw MediaSessionProbeFailure("Fixture play gesture was not acknowledged: \(sample.detail)")
     }
+    try await waitUntil("fixture video plays a decoded frame after gesture acknowledgement") {
+      await self.fixturePlayback(tab).started
+    }
+    checks.append("fixture video starts on a user gesture")
   }
 
   private func expectHandled(_ action: MediaSessionAction, _ name: String, in media: UUID)
@@ -434,12 +554,33 @@ final class MediaSessionProbe {
   }
 
   private func waitForSession(
-    _ tab: UUID, _ predicate: @escaping (MediaSessionState) -> Bool
+    _ tab: UUID, line: UInt = #line, _ predicate: @escaping (MediaSessionState) -> Bool
   ) async throws -> MediaSessionState {
-    try await waitUntil("media session state") {
-      self.store.media.sessions[tab].map(predicate) == true
+    for _ in 0..<100 {
+      if let state = store.media.sessions[tab], predicate(state) { return state }
+      try await Task.sleep(for: .milliseconds(100))
     }
-    return store.media.sessions[tab]!
+    let state = store.media.sessions[tab]
+    let element =
+      state == nil
+      ? nil
+      : await evaluate(
+        tab,
+        "({volume:document.getElementById('video')?.volume,muted:document.getElementById('video')?.muted})"
+      )
+    throw MediaSessionProbeFailure(Self.timeoutMessage(line: line, state: state, element: element))
+  }
+
+  static func timeoutMessage(
+    line: UInt, state: MediaSessionState?, element: [String: Any]?
+  ) -> String {
+    guard let state else { return "Timed out waiting for a media session at line \(line)." }
+    return "Media timeout at line \(line): \(state.playbackState.rawValue), "
+      + "volume=\(String(describing: state.volume)), "
+      + "element=\(String(describing: element)), "
+      + "video=\(state.hasVideo), artist=\(!state.artist.isEmpty), album=\(!state.album.isEmpty), "
+      + "artwork=\(state.artwork != nil), actions=\(state.actions.count), "
+      + "muted=\(state.muted), silent=\(state.silent), pip=\(state.pictureInPicture != nil)."
   }
 
   private func waitUntil(_ name: String, _ condition: () async -> Bool) async throws {

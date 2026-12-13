@@ -4,13 +4,19 @@
 
 #import <AppKit/AppKit.h>
 
+#include <vector>
+
 #include "chrome/browser/shaar/windows_tabs/shaar_page_view_host.h"
 #include "chrome/browser/shaar/windows_tabs/shaar_page_view_binding.h"
 #include "chrome/browser/shaar/public/shaar_engine.h"
+#include "content/browser/renderer_host/render_widget_host_impl.h"
+#include "content/public/browser/render_widget_host.h"
 #include "content/public/browser/web_contents.h"
-#include "content/public/test/browser_test_utils.h"
+#include "content/public/browser/web_contents_observer.h"
 #include "content/public/test/test_renderer_host.h"
 #include "content/public/test/web_contents_tester.h"
+#include "content/test/test_render_view_host.h"
+#include "testing/gmock/include/gmock/gmock.h"
 #include "testing/gtest/include/gtest/gtest.h"
 #include "url/gurl.h"
 
@@ -43,6 +49,76 @@ namespace shaar::windows_tabs {
 namespace {
 
 class ShaarTabVisibilityTest : public content::RenderViewHostTestHarness {};
+
+// RenderViewHostTestHarness has no renderer process to execute DOM listeners.
+// Observe Chromium's browser-side notifications, including OCCLUDED, which
+// does not have its own document.visibilityState.
+class VisibilityObserver final : public content::WebContentsObserver {
+ public:
+  explicit VisibilityObserver(content::WebContents* contents)
+      : WebContentsObserver(contents) {}
+
+  void OnVisibilityChanged(content::Visibility visibility) override {
+    changes.push_back(visibility);
+  }
+
+  std::vector<content::Visibility> changes;
+};
+
+// TestRenderWidgetHostView ignores Focus() and always returns true from
+// HasFocus(). Model the native first-responder boundary only. Chromium owns
+// the page focus state and WebContents notifications.
+class FocusProbeView final : public content::TestRenderWidgetHostView {
+ public:
+  FocusProbeView(content::RenderWidgetHost* widget, NSWindow* window)
+      : TestRenderWidgetHostView(widget) {
+    resign_observer_ = [NSNotificationCenter.defaultCenter
+        addObserverForName:NSWindowDidResignKeyNotification
+                    object:window queue:nil usingBlock:^(NSNotification*) {
+      if (HasFocus())
+        host()->LostFocus();
+    }];
+  }
+
+  ~FocusProbeView() override {
+    [NSNotificationCenter.defaultCenter removeObserver:resign_observer_];
+  }
+
+  bool HasFocus() override { return host()->is_focused(); }
+
+  void Focus() override {
+    ++focus_requests;
+    if (!HasFocus())
+      host()->GotFocus();
+  }
+
+  int focus_requests = 0;
+
+ private:
+  __strong id resign_observer_ = nil;
+};
+
+FocusProbeView* InstallFocusProbe(content::WebContents* contents) {
+  auto* view = static_cast<content::RenderWidgetHostViewBase*>(
+      contents->GetRenderWidgetHostView());
+  auto* widget = view->GetRenderWidgetHost();
+  view->DestroyOrDefer();
+  // TestRenderWidgetHostView registers itself and self-deletes on teardown.
+  return new FocusProbeView(widget,
+                            contents->GetNativeView().GetNativeNSView().window);
+}
+
+class FocusObserver final : public content::WebContentsObserver {
+ public:
+  explicit FocusObserver(content::WebContents* contents)
+      : WebContentsObserver(contents) {}
+
+  void OnWebContentsFocused(content::RenderWidgetHost*) override { ++focused; }
+  void OnWebContentsLostFocus(content::RenderWidgetHost*) override { ++blurred; }
+
+  int focused = 0;
+  int blurred = 0;
+};
 
 TEST_F(ShaarTabVisibilityTest, SelectionShowsRendererAndDeselectionHidesIt) {
   web_contents()->WasHidden();
@@ -97,25 +173,27 @@ TEST_F(ShaarTabVisibilityTest, HiddenStoreOriginRendersAndLeavingItHidesAgain) {
 }
 
 TEST_F(ShaarTabVisibilityTest, FallbackSelectionDeliversOnlyRealVisibilityChanges) {
-  web_contents()->WasHidden();
   ShaarVisibilityProbeWindow* window = [[ShaarVisibilityProbeWindow alloc]
       initWithContentRect:NSMakeRect(0, 0, 800, 600)
               styleMask:NSWindowStyleMaskBorderless
                 backing:NSBackingStoreBuffered
                   defer:YES];
   [window.contentView addSubview:web_contents()->GetNativeView().GetNativeNSView()];
-  ASSERT_TRUE(content::ExecJs(
-      web_contents(),
-      "window.visibilityChangeCount = 0;"
-      "document.addEventListener('visibilitychange', () => ++window.visibilityChangeCount);"));
+  // Attaching the native view can change its visibility. Establish the hidden
+  // baseline after attachment, before counting selection notifications.
+  web_contents()->WasHidden();
+  ASSERT_EQ(web_contents()->GetVisibility(), content::Visibility::HIDDEN);
+  VisibilityObserver observer(web_contents());
 
   ShowSelectedWebContents(nullptr, web_contents());
-  EXPECT_EQ(content::EvalJs(web_contents(), "window.visibilityChangeCount").ExtractInt(), 0);
+  EXPECT_TRUE(observer.changes.empty());
 
   window.probeVisible = YES;
   window.probeOcclusion = NSWindowOcclusionStateVisible;
   ShowSelectedWebContents(nullptr, web_contents());
-  EXPECT_EQ(content::EvalJs(web_contents(), "window.visibilityChangeCount").ExtractInt(), 1);
+  EXPECT_THAT(observer.changes, testing::ElementsAre(content::Visibility::VISIBLE));
+  ShowSelectedWebContents(nullptr, web_contents());
+  EXPECT_THAT(observer.changes, testing::ElementsAre(content::Visibility::VISIBLE));
 }
 
 TEST_F(ShaarTabVisibilityTest, HostTracksWindowOcclusionWithoutOrderingIt) {
@@ -128,22 +206,22 @@ TEST_F(ShaarTabVisibilityTest, HostTracksWindowOcclusionWithoutOrderingIt) {
   PageViewHost host(NSMakeRect(0, 0, 800, 600), window);
   host.SetSelectedWebContents(web_contents());
   EXPECT_EQ(web_contents()->GetVisibility(), content::Visibility::HIDDEN);
-  ASSERT_TRUE(content::ExecJs(
-      web_contents(),
-      "window.visibilityChangeCount = 0;"
-      "document.addEventListener('visibilitychange', () => ++window.visibilityChangeCount);"));
+  VisibilityObserver observer(web_contents());
   window.probeVisible = YES;
   window.probeOcclusion = NSWindowOcclusionStateVisible;
   host.RefreshVisibility();
   EXPECT_EQ(web_contents()->GetVisibility(), content::Visibility::VISIBLE);
-  EXPECT_EQ(content::EvalJs(web_contents(), "window.visibilityChangeCount").ExtractInt(), 1);
+  EXPECT_THAT(observer.changes, testing::ElementsAre(content::Visibility::VISIBLE));
   window.probeOcclusion = 0;
   host.RefreshVisibility();
   EXPECT_EQ(web_contents()->GetVisibility(), content::Visibility::OCCLUDED);
   window.probeMiniaturized = YES;
   host.RefreshVisibility();
   EXPECT_EQ(web_contents()->GetVisibility(), content::Visibility::HIDDEN);
-  EXPECT_EQ(content::EvalJs(web_contents(), "window.visibilityChangeCount").ExtractInt(), 2);
+  EXPECT_THAT(observer.changes,
+              testing::ElementsAre(content::Visibility::VISIBLE,
+                                   content::Visibility::OCCLUDED,
+                                   content::Visibility::HIDDEN));
 }
 
 TEST(ShaarPageViewHostTest, DockedFrontendResizesAndClosesWithoutClosingHost) {
@@ -275,20 +353,21 @@ TEST_F(ShaarTabVisibilityTest, FocusForwardsToSelectedWebContents) {
   target.releasedWhenClosed = NO;
   target.contentView = tab;
   web_contents()->WasShown();
-  ASSERT_TRUE(content::ExecJs(
-      web_contents(),
-      "window.pageFocusCount = 0;"
-      "window.pageBlurCount = 0;"
-      "window.addEventListener('focus', () => ++window.pageFocusCount);"
-      "window.addEventListener('blur', () => ++window.pageBlurCount);"));
+  auto* probe = InstallFocusProbe(web_contents());
+  FocusObserver observer(web_contents());
+  ASSERT_FALSE(probe->HasFocus());
 
   ASSERT_TRUE(host.Focus(tab));
   EXPECT_EQ(target.acceptedResponder, tab);
-  EXPECT_EQ(content::EvalJs(web_contents(), "window.pageFocusCount").ExtractInt(), 1);
+  EXPECT_EQ(probe->focus_requests, 1);
+  EXPECT_TRUE(probe->HasFocus());
+  EXPECT_EQ(observer.focused, 1);
+  EXPECT_EQ(observer.blurred, 0);
   [[NSNotificationCenter defaultCenter]
       postNotificationName:NSWindowDidResignKeyNotification
                     object:target];
-  EXPECT_EQ(content::EvalJs(web_contents(), "window.pageBlurCount").ExtractInt(), 1);
+  EXPECT_FALSE(probe->HasFocus());
+  EXPECT_EQ(observer.blurred, 1);
   host.Detach(tab);
   [target close];
 }
@@ -307,13 +386,11 @@ TEST_F(ShaarTabVisibilityTest, RejectedNativeFocusDoesNotFocusWebContents) {
   target.rejectFirstResponder = YES;
   target.contentView = tab;
   web_contents()->WasShown();
-  ASSERT_TRUE(content::ExecJs(
-      web_contents(),
-      "window.pageFocusCount = 0;"
-      "window.addEventListener('focus', () => ++window.pageFocusCount);"));
+  auto* probe = InstallFocusProbe(web_contents());
 
   EXPECT_FALSE(host.Focus(tab));
-  EXPECT_EQ(content::EvalJs(web_contents(), "window.pageFocusCount").ExtractInt(), 0);
+  EXPECT_EQ(probe->focus_requests, 0);
+  EXPECT_FALSE(probe->HasFocus());
   EXPECT_EQ(target.acceptedResponder, tab);
   host.Detach(tab);
   [target close];
@@ -332,15 +409,18 @@ TEST_F(ShaarTabVisibilityTest, RepeatedNativeFocusKeepsPageFocusEventIdempotent)
   target.releasedWhenClosed = NO;
   target.contentView = tab;
   web_contents()->WasShown();
-  ASSERT_TRUE(content::ExecJs(
-      web_contents(),
-      "window.pageFocusCount = 0;"
-      "window.addEventListener('focus', () => ++window.pageFocusCount);"));
+  auto* probe = InstallFocusProbe(web_contents());
+  FocusObserver observer(web_contents());
 
   ASSERT_TRUE(host.Focus(tab));
+  EXPECT_EQ(probe->focus_requests, 1);
+  EXPECT_TRUE(probe->HasFocus());
   ASSERT_TRUE(host.Focus(tab));
   EXPECT_EQ(target.acceptedResponder, tab);
-  EXPECT_EQ(content::EvalJs(web_contents(), "window.pageFocusCount").ExtractInt(), 1);
+  EXPECT_EQ(probe->focus_requests, 2);
+  EXPECT_TRUE(probe->HasFocus());
+  EXPECT_EQ(observer.focused, 1);
+  EXPECT_EQ(observer.blurred, 0);
   host.Detach(tab);
   [target close];
 }
@@ -360,15 +440,14 @@ TEST_F(ShaarTabVisibilityTest, UnselectedNativeViewDoesNotFocusSelectedWebConten
   NSView* unselected = [[NSView alloc] initWithFrame:NSZeroRect];
   [tab addSubview:unselected];
   web_contents()->WasShown();
-  ASSERT_TRUE(content::ExecJs(
-      web_contents(),
-      "window.pageFocusCount = 0;"
-      "window.addEventListener('focus', () => ++window.pageFocusCount);"));
+  auto* probe = InstallFocusProbe(web_contents());
 
   EXPECT_FALSE(host.Focus(unselected));
-  EXPECT_EQ(content::EvalJs(web_contents(), "window.pageFocusCount").ExtractInt(), 0);
+  EXPECT_EQ(probe->focus_requests, 0);
+  EXPECT_FALSE(probe->HasFocus());
   ASSERT_TRUE(host.Focus(tab));
-  EXPECT_EQ(content::EvalJs(web_contents(), "window.pageFocusCount").ExtractInt(), 1);
+  EXPECT_EQ(probe->focus_requests, 1);
+  EXPECT_TRUE(probe->HasFocus());
   host.Detach(tab);
   [target close];
 }

@@ -84,7 +84,7 @@
  
  namespace shaar::navigation {
  namespace {
-@@ -122,11 +123,20 @@
+@@ -122,11 +123,21 @@
    EXPECT_FALSE(backend.did_bypass_cache);
  }
  
@@ -97,7 +97,8 @@
    EXPECT_EQ(ReloadTargetURL(GURL(), committed), committed);
 +  const auto normal = MakePendingReloadParams(pending, false);
 +  EXPECT_EQ(normal.url, pending);
-+  EXPECT_EQ(normal.transition_type, ui::PAGE_TRANSITION_RELOAD);
++  EXPECT_TRUE(ui::PageTransitionTypeIncludingQualifiersIs(
++      normal.transition_type, ui::PAGE_TRANSITION_RELOAD));
 +  EXPECT_EQ(normal.reload_type, content::ReloadType::NORMAL);
 +  EXPECT_FALSE(normal.should_replace_current_entry);
 +  const auto bypass = MakePendingReloadParams(pending, true);

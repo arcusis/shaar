@@ -366,16 +366,26 @@ public struct BrowserWorkspace: Codable, Equatable, Sendable {
     for space in saved.spaces {
       for tab in space.tabs where !tab.isPinned { tabIDs[tab.id] = tab.id }
     }
+    let savedOwners = Dictionary(
+      uniqueKeysWithValues: saved.favorites.map { ($0.id, $0.profileID) })
+    let retainedFavorites = Set(
+      restored.favorites.compactMap {
+        savedOwners[$0.id] == $0.profileID ? $0.id : nil
+      })
     let savedSpaces = Dictionary(uniqueKeysWithValues: saved.spaces.map { ($0.id, $0) })
     restored.spaces = restored.spaces.map { source in
-      guard let previous = savedSpaces[source.id] else { return source }
+      // A Space can be reassigned while its window is closed. Never reopen local pages
+      // against the new profile's accounts.
+      guard let previous = savedSpaces[source.id], previous.profileID == source.profileID else {
+        return source
+      }
       var space = source
-      space.tabs += previous.tabs.filter { !$0.isPinned }
+      space.tabs += Self.projectLocalTabs(previous.tabs.filter { !$0.isPinned }, into: source)
       let tabIDsInSpace = Set(space.tabs.map(\.id))
       space.selectedTabID = previous.selectedTabID.flatMap { tabIDs[$0] }
         .flatMap { tabIDsInSpace.contains($0) ? $0 : nil }
       space.selectedFavoriteID = previous.selectedFavoriteID.flatMap { favoriteID in
-        restored.favorites.contains { $0.id == favoriteID } ? favoriteID : nil
+        retainedFavorites.contains(favoriteID) ? favoriteID : nil
       }
       let collapsed = Dictionary(
         uniqueKeysWithValues: previous.folders.map { ($0.id, $0.isCollapsed) })
@@ -398,13 +408,12 @@ public struct BrowserWorkspace: Codable, Equatable, Sendable {
     if restored.spaces.contains(where: { $0.id == saved.selectedSpaceID }) {
       restored.selectedSpaceID = saved.selectedSpaceID
     }
-    restored.closedTabs = saved.closedTabs.filter { closed in
-      restored.spaces.contains { $0.id == closed.spaceID }
-    }
+    restored.closedTabs = Self.projectClosedTabs(from: saved, into: restored.spaces)
     let savedFavoritePages = Dictionary(
       uniqueKeysWithValues: saved.favoritePages.map { ($0.favoriteID, $0) })
     restored.favoritePages = restored.favoritePages.map { page in
-      savedFavoritePages[page.favoriteID] ?? page
+      guard retainedFavorites.contains(page.favoriteID) else { return page }
+      return savedFavoritePages[page.favoriteID] ?? page
     }
     try draft.updateWindow(id, session: restored)
     guard let restoredIndex = draft.windows.firstIndex(where: { $0.id == id }) else {
@@ -669,17 +678,8 @@ public struct BrowserWorkspace: Codable, Equatable, Sendable {
         references.append(WorkspacePinReference(tabID: tab.id, pinID: pin.id))
         return tab
       }
-      let todayFolderIDs = Set(space.folders.filter { !$0.isPinned }.map(\.id))
-      space.tabs += (prior?.tabs ?? []).filter { !retainedPins.contains($0.id) }.map {
-        var tab = $0
-        // Removing a shared pin keeps another window's existing live document as an ordinary tab.
-        // Ordinary Today tabs keep their local folder when that folder still exists.
-        if tab.isPinned || tab.folderID.map({ todayFolderIDs.contains($0) }) != true {
-          tab.folderID = nil
-        }
-        tab.isPinned = false
-        return tab
-      }
+      let localTabs = (prior?.tabs ?? []).filter { !retainedPins.contains($0.id) }
+      space.tabs += Self.projectLocalTabs(localTabs, into: definition)
       let pinBindings = Dictionary(uniqueKeysWithValues: references.map { ($0.pinID, $0.tabID) })
       let sharedSplits = definition.splits.compactMap { split in
         split.root.mappingPanes(pinBindings).map { BrowserSplit(id: split.id, root: $0) }
@@ -757,7 +757,30 @@ public struct BrowserWorkspace: Codable, Equatable, Sendable {
     var session = try BrowserSession(
       profiles: catalog.profiles, spaces: spaces, selectedSpaceID: selectedSpace,
       favorites: catalog.favorites, favoritePages: favoritePages)
-    session.closedTabs = old.session.closedTabs.compactMap { entry in
+    session.closedTabs = Self.projectClosedTabs(from: old.session, into: spaces)
+    return WorkspaceWindow(id: old.id, session: session, pins: references, geometry: old.geometry)
+  }
+
+  private static func projectLocalTabs(_ tabs: [BrowserTab], into space: BrowserSpace)
+    -> [BrowserTab]
+  {
+    let todayFolderIDs = Set(space.folders.filter { !$0.isPinned }.map(\.id))
+    return tabs.map {
+      var tab = $0
+      // Removing a shared pin keeps another window's existing live document as an ordinary tab.
+      // Ordinary Today tabs keep their local folder when that folder still exists.
+      if tab.isPinned || tab.folderID.map({ todayFolderIDs.contains($0) }) != true {
+        tab.folderID = nil
+      }
+      tab.isPinned = false
+      return tab
+    }
+  }
+
+  private static func projectClosedTabs(from old: BrowserSession, into spaces: [BrowserSpace])
+    -> [ClosedBrowserTab]
+  {
+    old.closedTabs.compactMap { entry in
       guard
         let projectedSpace = spaces.first(where: {
           $0.id == entry.spaceID && $0.profileID == entry.profileID
@@ -766,7 +789,7 @@ public struct BrowserWorkspace: Codable, Equatable, Sendable {
       guard let folderID = entry.tab.folderID,
         !projectedSpace.folders.contains(where: { $0.id == folderID })
       else { return entry }
-      let priorSpace = old.session.spaces.first { $0.id == entry.spaceID }
+      let priorSpace = old.spaces.first { $0.id == entry.spaceID }
       let parent = priorSpace?.folderPath(to: folderID).first { candidate in
         projectedSpace.folders.contains { $0.id == candidate.id }
       }
@@ -776,7 +799,6 @@ public struct BrowserWorkspace: Codable, Equatable, Sendable {
       return ClosedBrowserTab(
         tab: tab, spaceID: entry.spaceID, profileID: entry.profileID, index: entry.index)
     }
-    return WorkspaceWindow(id: old.id, session: session, pins: references, geometry: old.geometry)
   }
 
   private static func allocate(_ used: inout Set<UUID>) -> UUID {

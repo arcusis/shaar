@@ -121,7 +121,7 @@ struct ShortcutCatalog {
     case .inspector: ("c", [.command, .option])
     case .inspectorSource: ("o", [.command, .option])
     case .inspectorAgentCopy: ("a", [.command, .option, .shift])
-    case .inspectorCopy: ("c", [.command, .shift])
+    case .inspectorCopy: ("c", [.command, .option, .shift])
     case .newSpace: ("S", [.command, .shift])
     case .editSpace: ("s", [.command, .option])
     case .addFavorite: ("k", [.command, .option])
@@ -174,7 +174,7 @@ struct ShortcutCatalog {
     case "Paste and Match Style": ("V", [.command, .option])
     case "Emoji & Symbols": ("e", .function)
     case "Select All": ("a", .command)
-    case "Copy URL": ("c", [.command, .option, .shift])
+    case "Copy URL": ("c", [.command, .shift])
     default: nil
     }
   }

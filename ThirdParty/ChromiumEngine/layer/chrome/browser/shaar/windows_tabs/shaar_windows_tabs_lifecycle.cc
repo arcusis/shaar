@@ -672,6 +672,36 @@ void RegisterEngineRequestedWindowHandler() {
 
 namespace shaar::windows_tabs {
 
+shaar_error_code ValidateSelectedTabScope(shaar_engine* engine,
+                                         shaar_scope scope,
+                                         shaar_window* window,
+                                         shaar_tab* tab,
+                                         content::WebContents* contents) {
+  if (!LiveWindow(window) || !LiveTab(tab) || window->engine != engine ||
+      tab->engine != engine || tab->window != window ||
+      tab->web_contents() != contents) {
+    return SHAAR_NOT_FOUND;
+  }
+  // Two private sessions can share the same off-the-record Profile.
+  if (tab->profile != scope.profile ||
+      tab->private_session != scope.private_session) {
+    return scope.private_session ? SHAAR_WRONG_SESSION : SHAAR_WRONG_PROFILE;
+  }
+  shaar_error_code status = SHAAR_NOT_FOUND;
+  Profile* profile = ResolveScope(engine, window, scope, &status);
+  if (!profile)
+    return status == SHAAR_OK ? SHAAR_NOT_FOUND : status;
+  auto& registry = Registry();
+  auto* state = registry.FindWindowState(engine, window);
+  if (!state || state->closing || !contents ||
+      !registry.IsSelectedWebContents(engine, window, tab, contents)) {
+    return SHAAR_CONFLICT;
+  }
+  if (contents->GetBrowserContext() != profile)
+    return scope.private_session ? SHAAR_WRONG_SESSION : SHAAR_WRONG_PROFILE;
+  return SHAAR_OK;
+}
+
 bool AdoptPageWebContents(content::WebContents* source,
                           std::unique_ptr<content::WebContents>* contents,
                           const GURL& target_url,

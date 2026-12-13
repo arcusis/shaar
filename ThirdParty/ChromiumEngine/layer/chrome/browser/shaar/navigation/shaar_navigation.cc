@@ -18,6 +18,7 @@
 #include "base/json/json_writer.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/version_info/version_info.h"
+#include "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.h"
 #include "components/embedder_support/user_agent_utils.h"
 #include "chrome/browser/shaar/engine/shaar_event_bridge.h"
 #include "content/public/browser/navigation_controller.h"
@@ -255,6 +256,7 @@ shaar_error_code DecodeCommand(shaar_operation operation, shaar_bytes args_json,
       break;
     }
     case SHAAR_OP_TAB_STOP:
+    case SHAAR_OP_TAB_EXIT_FULLSCREEN:
       break;
     default:
       if (reason) *reason = "unsupported_navigation_operation";
@@ -300,6 +302,9 @@ shaar_error_code HandleCommand(Backend* backend, shaar_operation operation,
     case SHAAR_OP_TAB_STOP:
       result = backend->Stop();
       break;
+    case SHAAR_OP_TAB_EXIT_FULLSCREEN:
+      result = backend->ExitFullscreen();
+      break;
     default:
       return SHAAR_UNSUPPORTED_CAPABILITY;
   }
@@ -324,6 +329,12 @@ shaar_error_code shaar::navigation::HandleNavigation(
     return shaar::navigation::Fail(SHAAR_NOT_FOUND, "navigation_tab_not_found",
                                    error);
 
+  if (call->operation == SHAAR_OP_TAB_EXIT_FULLSCREEN) {
+    const auto status = shaar::windows_tabs::ValidateSelectedTabScope(
+        call->engine, call->scope, call->window, call->tab, tab->second);
+    if (status != SHAAR_OK)
+      return Fail(status, "invalid_fullscreen_target", error);
+  }
   WebContentsBackend backend(tab->second);
   std::string reason;
   const shaar_error_code result =
@@ -356,6 +367,16 @@ shaar_error_code WebContentsBackend::Reload(bool bypass_cache) {
 
 shaar_error_code WebContentsBackend::Stop() {
   return shaar::navigation::Stop(contents_);
+}
+
+shaar_error_code WebContentsBackend::ExitFullscreen() {
+  if (!contents_)
+    return SHAAR_NOT_FOUND;
+  // The page may already have exited. Chromium releases the entire renderer
+  // fullscreen stack without resizing its hidden backing window.
+  if (contents_->IsFullscreen())
+    contents_->ExitFullscreen(false);
+  return SHAAR_OK;
 }
 
 NavigationObserver::NavigationObserver(shaar_engine* engine,

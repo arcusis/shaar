@@ -39,13 +39,13 @@ type Palette = [top: string, middle: string, bottom: string, land: number, stars
 
 // Sky colors keyed by sun elevation, from deep night to full day.
 const palettes: [number, Palette][] = [
-  [-14, ["#0b1330", "#1a2650", "#2e3a66", 0.36, 1]],
-  [-7, ["#25335f", "#6b5488", "#d9836f", 0.55, 0.45]],
-  [0, ["#93acd2", "#f3c298", "#f6a779", 0.82, 0]],
-  [12, ["#cfe1ec", "#f2efdc", "#f6efd0", 1, 0]],
+  [-14, ["#061932", "#1b3d64", "#738db5", 0.46, 1]],
+  [-7, ["#213956", "#825e82", "#f18b69", 0.6, 0.45]],
+  [0, ["#99c0e0", "#fad6b7", "#ffc778", 0.86, 0]],
+  [12, ["#a9dcf4", "#dff4f6", "#fff4cf", 1, 0]],
 ];
 
-function mix(from: string, to: string, amount: number): string {
+export function mix(from: string, to: string, amount: number): string {
   const channel = (hex: string, index: number) =>
     Number.parseInt(hex.slice(1 + index * 2, 3 + index * 2), 16);
   const value = [0, 1, 2]
@@ -90,15 +90,16 @@ export interface SkyState {
   stars: number;
   day: number;
   night: boolean;
+  twilight: boolean;
   sun: Point;
   moon: Point;
 }
 
-// Maps a body's hour angle and elevation onto the 1600 x 900 scene.
+// Frame each body inside the arch, even when the view crops to its mobile composition.
 function placement(hourAngle: number, elevation: number): Point {
   return {
-    x: 800 + Math.max(-1, Math.min(1, hourAngle / 110)) * 620,
-    y: 600 - Math.max(-20, elevation) * 7.5,
+    x: 1160 + Math.max(-1, Math.min(1, hourAngle / 110)) * 13,
+    y: 524 - Math.min(76, Math.max(-20, elevation)) * 1.76,
   };
 }
 
@@ -122,6 +123,7 @@ export function skyState(mode: SkyMode, now: Date): SkyState {
     stars,
     day: Math.max(0, Math.min(1, (sun.elevation + 4) / 16)),
     night: sun.elevation < -3,
+    twilight: sun.elevation >= -7 && sun.elevation <= 2,
     sun: placement(sun.hourAngle, sun.elevation),
     moon: placement(moonAngle, Math.max(-20, -sun.elevation)),
   };
@@ -131,7 +133,7 @@ function translate(point: Point): string {
   return `translate(${point.x.toFixed(1)} ${point.y.toFixed(1)})`;
 }
 
-// Applies the state to the SVG fallback scene and the hero text colors.
+// Apply the same light to the sky, the landscape and the text.
 function render(landscape: HTMLElement, state: SkyState): void {
   landscape.style.setProperty("--sky-top", state.top);
   landscape.style.setProperty("--sky-middle", state.middle);
@@ -145,6 +147,8 @@ function render(landscape: HTMLElement, state: SkyState): void {
   if (frame) {
     if (state.night) frame.dataset.night = "true";
     else delete frame.dataset.night;
+    if (state.twilight) frame.dataset.twilight = "true";
+    else delete frame.dataset.twilight;
   }
 }
 

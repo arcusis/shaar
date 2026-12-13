@@ -11,13 +11,17 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import threading
 import time
 
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+from probe_runner import crash_names, receipt_output_path
+
 
 ROOT = Path(__file__).resolve().parents[1]
-CRASHES = Path.home() / "Library/Logs/DiagnosticReports"
 PAGE = """<!doctype html>
 <meta charset="utf-8">
 <title>Display capture</title>
@@ -40,28 +44,6 @@ class Fixture(BaseHTTPRequestHandler):
 
     def log_message(self, format, *args):
         return
-
-
-def crash_names():
-    names = set()
-    for directory in (CRASHES, CRASHES / "Retired"):
-        if not directory.is_dir():
-            continue
-        names.update(
-            path.name for path in directory.iterdir()
-            if path.suffix in {".ips", ".crash"}
-            and path.name.startswith(("Shaar", "ArcusisBrowser", "Chromium"))
-        )
-    return names
-
-
-def receipt_output_path(value: str) -> Path:
-    path = Path(value)
-    if path.is_symlink():
-        raise argparse.ArgumentTypeError(f"receipt output must not be a symlink: {path}")
-    if path.parent.is_symlink():
-        raise argparse.ArgumentTypeError(f"receipt output parent must not be a symlink: {path.parent}")
-    return path
 
 
 def main():

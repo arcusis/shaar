@@ -32,6 +32,10 @@ class FakeBackend final : public Backend {
     did_stop = true;
     return SHAAR_OK;
   }
+  shaar_error_code ExitFullscreen() override {
+    ++fullscreen_exits;
+    return SHAAR_OK;
+  }
 
   std::string navigated_url;
   bool was_user_initiated = false;
@@ -39,6 +43,7 @@ class FakeBackend final : public Backend {
   bool history_available = true;
   bool did_bypass_cache = false;
   bool did_stop = false;
+  int fullscreen_exits = 0;
 };
 
 shaar_bytes Bytes(const std::string& value) {
@@ -140,6 +145,41 @@ TEST(ShaarNavigationHandlerTest, StopIsDispatchedAndNullBackendIsNotFound) {
   EXPECT_EQ(HandleCommand(nullptr, SHAAR_OP_TAB_STOP, Bytes(stop), &reason),
             SHAAR_NOT_FOUND);
   EXPECT_EQ(reason, "tab_not_found");
+}
+
+TEST(ShaarNavigationHandlerTest, FullscreenExitIsSeparateFromStopAndEvaluate) {
+  ShaarModuleRegistry registry;
+  shaar_navigation_register(&registry);
+  EXPECT_NE(registry.Find(SHAAR_OP_TAB_EXIT_FULLSCREEN), nullptr);
+  EXPECT_EQ(registry.Find(SHAAR_OP_TAB_EVALUATE), nullptr);
+
+  FakeBackend backend;
+  std::string reason;
+  const std::string args = R"({"schemaVersion":1})";
+  EXPECT_EQ(HandleCommand(&backend, SHAAR_OP_TAB_EXIT_FULLSCREEN, Bytes(args),
+                          &reason),
+            SHAAR_OK);
+  EXPECT_EQ(backend.fullscreen_exits, 1);
+  EXPECT_FALSE(backend.did_stop);
+  EXPECT_EQ(HandleCommand(nullptr, SHAAR_OP_TAB_EXIT_FULLSCREEN, Bytes(args),
+                          &reason),
+            SHAAR_NOT_FOUND);
+}
+
+TEST(ShaarNavigationHandlerTest, InvalidFullscreenExitCannotReachBackend) {
+  FakeBackend backend;
+  std::string reason;
+  for (const char* args : {"{}", R"({"schemaVersion":2})",
+                           R"({"schemaVersion":true})",
+                           R"({"schemaVersion":"1"})",
+                           R"({"schemaVersion":1,"tabID":"other"})",
+                           R"({"schemaVersion":1,"willCauseResize":true})"}) {
+    EXPECT_EQ(HandleCommand(&backend, SHAAR_OP_TAB_EXIT_FULLSCREEN, Bytes(args),
+                            &reason),
+              SHAAR_INVALID_ARGUMENT);
+  }
+  EXPECT_EQ(backend.fullscreen_exits, 0);
+  EXPECT_FALSE(backend.did_stop);
 }
 
 TEST(ShaarNavigationHandlerTest, ChromeBrandIsScopedToWebStoreOrigin) {

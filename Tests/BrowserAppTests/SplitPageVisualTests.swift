@@ -11,6 +11,65 @@ import XCTest
 
 @MainActor
 final class SplitPageVisualTests: XCTestCase {
+  func testRendererClickSelectsOnlyItsSplitPaneBeforeFullscreen() throws {
+    for isPrivate in [false, true] {
+      let store =
+        isPrivate
+        ? BrowserStore(
+          privateSession: try .privateWindow(sourceProfileID: UUID(), firstTabID: UUID()))
+        : BrowserStore()
+      if !isPrivate { store.perform(.open(URL(string: "https://one.example")!)) }
+      let first = try XCTUnwrap(store.session.selectedPage?.tab.id)
+      store.perform(.open(URL(string: "https://two.example")!))
+      let second = try XCTUnwrap(store.session.selectedPage?.tab.id)
+      store.splitTabs(first, second)
+      store.focusSplitTab(first)
+
+      let root = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+      let observer = SplitPaneFocusView(frame: root.bounds)
+      observer.tabID = second
+      observer.onFocus = { store.focusVisibleSplitPane(second) }
+      root.addSubview(observer)
+      let container = ChromiumPageContainerView(frame: root.bounds)
+      root.addSubview(container)
+      defer { container.dismantle() }
+      let page = NSView(frame: root.bounds)
+      let renderer = NSView(frame: page.bounds)
+      page.addSubview(renderer)
+      if isPrivate {
+        _ = PrivateBrowserPage.selectPage(
+          page, tabID: second, liveTabs: [first, second], in: container, inSplit: true)
+      } else {
+        container.select(page, tabID: second, liveTabs: [first, second])
+      }
+      let point = NSPoint(x: 120, y: 80)
+      let floating = NSView(frame: root.bounds)
+      root.addSubview(floating)
+      observer.focusIfHit(try XCTUnwrap(root.hitTest(point)), ordinaryClick: true)
+      XCTAssertEqual(store.session.selectedPage?.tab.id, first)
+      floating.removeFromSuperview()
+      let hit = try XCTUnwrap(root.hitTest(point))
+      XCTAssertTrue(hit === renderer)
+      observer.focusIfHit(hit, ordinaryClick: false)
+      XCTAssertEqual(store.session.selectedPage?.tab.id, first)
+      observer.tabID = first
+      observer.focusIfHit(hit, ordinaryClick: true)
+      XCTAssertEqual(store.session.selectedPage?.tab.id, first)
+      observer.tabID = second
+      store.commandIsOpen = true
+      observer.focusIfHit(hit, ordinaryClick: true)
+      XCTAssertEqual(store.session.selectedPage?.tab.id, first)
+      store.commandIsOpen = false
+      observer.focusIfHit(hit, ordinaryClick: true)
+      store.receiveHTMLFullscreen(second, active: true)
+      XCTAssertEqual(store.htmlFullscreenTabID, second)
+      store.focusVisibleSplitPane(first)
+      XCTAssertEqual(store.session.selectedPage?.tab.id, second)
+      store.receiveHTMLFullscreen(second, active: false)
+      XCTAssertEqual(store.selectedSplit?.tabIDs, [first, second])
+    }
+  }
+
   func testSplitLayoutMenuValueIncludesArrangementAndPaneCount() {
     let value = SplitLayoutControls.accessibilityValue(preset: .rows, paneCount: 3)
     XCTAssertTrue(value.contains(SplitLayoutPreset.rows.title))

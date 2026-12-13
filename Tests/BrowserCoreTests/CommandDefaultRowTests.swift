@@ -14,7 +14,7 @@ private func sessionWithGmailFavoriteAndGitHubTab() throws -> (BrowserSession, U
   let profileID = session.selectedSpace.profileID
   let addedFavorite = session.addFavorite(
     profileID: profileID, originalURL: URL(string: "https://mail.google.com/mail/u/0/")!,
-    title: "Inbox - david@example.com")
+    title: "Inbox - alex@example.com")
   let favoriteID = try #require(addedFavorite)
   let openedTab = session.open(URL(string: "https://github.com/arcusis/shaar")!)
   let tab = try #require(openedTab)
@@ -42,7 +42,7 @@ private func sessionWithGmailFavoriteAndGitHubTab() throws -> (BrowserSession, U
   #expect(site.last?.isOpen == true)
 
   let title = CommandSearch.results(for: "inbox", in: session)
-  #expect(title.first?.title == "Inbox - david@example.com")
+  #expect(title.first?.title == "Inbox - alex@example.com")
 }
 
 @Test func typedSitePrefixMatchesUppercaseWWWHost() throws {

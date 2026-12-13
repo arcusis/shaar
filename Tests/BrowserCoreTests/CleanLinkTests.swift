@@ -156,6 +156,17 @@ import Testing
   #expect(CleanLink.clean(input).absoluteString == input.absoluteString)
 }
 
+@Test func cleanLinkPreservesEncodedValuesWhileRemovingTracking() {
+  let retained = "sig=a%2Bb%2f%3D&url=https%3A%2F%2Fexample.org&flag&id=1&id=2"
+  let input = URL(string: "https://example.com/?%75tm_source=x&\(retained)&ttclid=y#section")!
+  #expect(CleanLink.clean(input).absoluteString == "https://example.com/?\(retained)#section")
+}
+
+@Test func cleanLinkTreatsEncodedSlashesAsPartOfAmazonPathSegments() {
+  let input = URL(string: "https://amazon.com/a%2Fb%2Fref=book/ref%3Dshare?tag=store&id=1")!
+  #expect(CleanLink.clean(input).absoluteString == "https://amazon.com/a%2Fb%2Fref=book?id=1")
+}
+
 @Test func cleanLinkRemovesEveryAdvertisingClickIdentifier() {
   let input = URL(
     string:
@@ -195,4 +206,42 @@ import Testing
 @Test func cleanLinkKeepsGoogleRedirectToHostlessURL() {
   let original = URL(string: "https://www.google.com/url?q=https:/missing-host")!
   #expect(CleanLink.clean(original) == original)
+}
+
+@Test func cleanLinkRemovesAdditionalCommonTrackingParameters() {
+  let input = URL(
+    string:
+      "https://example.com/post?ttclid=1&twclid=2&yclid=3&li_fat_id=4&_hsenc=5&_hsmi=6&mkt_tok=7&ref_src=tw&ref_url=https%3A%2F%2Fx.com&page=3"
+  )!
+  #expect(CleanLink.clean(input).absoluteString == "https://example.com/post?page=3")
+}
+
+@Test func cleanLinkStripsDanglingEmptyQuery() {
+  #expect(
+    CleanLink.clean(URL(string: "https://example.com/page?")!).absoluteString
+      == "https://example.com/page")
+  #expect(
+    CleanLink.clean(URL(string: "https://example.com/page?#section")!).absoluteString
+      == "https://example.com/page#section")
+}
+
+@Test func cleanLinkUnwrapsGoogleURLParameterRedirectAndCapsDepth() {
+  let classic = URL(
+    string:
+      "https://www.google.com/url?url=https%3A%2F%2Fexample.com%2Farticle%3Futm_source%3Dgoogle%26id%3D9&sa=t"
+  )!
+  #expect(CleanLink.clean(classic).absoluteString == "https://example.com/article?id=9")
+
+  var nested = "https://example.com/final"
+  for _ in 0..<5 {
+    let encoded = nested.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)!
+      .replacingOccurrences(of: "&", with: "%26")
+      .replacingOccurrences(of: "=", with: "%3D")
+      .replacingOccurrences(of: "?", with: "%3F")
+      .replacingOccurrences(of: ":", with: "%3A")
+      .replacingOccurrences(of: "/", with: "%2F")
+    nested = "https://www.google.com/url?url=\(encoded)"
+  }
+  let capped = CleanLink.clean(URL(string: nested)!)
+  #expect(capped.host() == "www.google.com")
 }

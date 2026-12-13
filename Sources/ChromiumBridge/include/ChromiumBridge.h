@@ -185,6 +185,8 @@ FOUNDATION_EXPORT BOOL ARCBundleIsAdHocSigned(NSBundle *bundle);
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onTabActivated)(NSString *tabID, NSString *profileID);
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onPrivateTabChanged)(NSString *contextID, NSString *windowID,
     NSString *tabID, NSString *url, NSString *title, BOOL loading, BOOL canGoBack, BOOL canGoForward);
+@property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onPrivateDocumentCommitted)(NSString *contextID,
+    NSString *windowID, NSString *tabID, BOOL sameDocument);
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onPrivateTabSelected)(NSString *contextID, NSString *windowID,
     NSString *tabID);
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onPrivateFindResult)(NSString *contextID, NSString *windowID,
@@ -192,6 +194,8 @@ FOUNDATION_EXPORT BOOL ARCBundleIsAdHocSigned(NSBundle *bundle);
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onPrivateNavigationFailed)(NSString *contextID, NSString *windowID, NSString *tabID, NSString *message);
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onPrivateTabClosed)(NSString *contextID, NSString *windowID,
     NSString *tabID);
+@property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onPrivateTabFullscreenChanged)(NSString *contextID,
+    NSString *windowID, NSString *tabID, BOOL active);
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onPrivateTabLifecycle)(NSString *contextID,
     NSString *windowID, NSString *tabID, NSString *state, BOOL audible, BOOL capturing);
 /// Camera, microphone, or screen capture on an off-the-record tab.
@@ -201,7 +205,8 @@ FOUNDATION_EXPORT BOOL ARCBundleIsAdHocSigned(NSBundle *bundle);
     NSString *windowID, NSString *tabID, NSDictionary<NSString *, id> *request);
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onPrivateWindowClosed)(NSString *contextID, NSString *windowID);
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onRendererGone)(NSString *tabID, NSString *profileID, NSString *status, int exitCode);
-@property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onDocumentCommitted)(NSString *tabID, NSString *profileID);
+@property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onDocumentCommitted)(NSString *tabID, NSString *profileID,
+    BOOL sameDocument);
 @property(copy, nullable) void (^onNewTab)(NSString *tabID, NSString *profileID, NSString *url,
                                          NSString * _Nullable openerID, BOOL foreground);
 @property(readonly, nullable) NSWindow *window;
@@ -233,6 +238,9 @@ FOUNDATION_EXPORT BOOL ARCBundleIsAdHocSigned(NSBundle *bundle);
 - (nullable NSView *)viewForTabID:(NSString *)tabID;
 - (void)activateTabID:(NSString *)tabID;
 - (void)focusTabID:(NSString *)tabID;
+/// Requests dismissal for the selected, owned tab. Engines before ABI 1.19 use a best-effort DOM exit.
+- (BOOL)exitFullscreenForTabID:(NSString *)tabID windowID:(NSString *)windowID profileID:(NSString *)profileID
+  NS_SWIFT_NAME(exitFullscreen(forTabID:windowID:profileID:));
 - (void)activateProfileID:(NSString *)profileID;
 - (void)clearActiveTab;
 - (void)closeTabID:(NSString *)tabID;
@@ -467,6 +475,8 @@ FOUNDATION_EXPORT BOOL ARCBundleIsAdHocSigned(NSBundle *bundle);
                      url:(NSString *)url error:(NSError **)error;
 - (BOOL)selectPrivateTabID:(NSString *)tabID windowID:(NSString *)windowID contextID:(NSString *)contextID;
 - (BOOL)focusPrivateTabID:(NSString *)tabID windowID:(NSString *)windowID contextID:(NSString *)contextID;
+- (BOOL)exitFullscreenForPrivateTabID:(NSString *)tabID windowID:(NSString *)windowID contextID:(NSString *)contextID
+  NS_SWIFT_NAME(exitFullscreen(forPrivateTabID:windowID:contextID:));
 - (void)closePrivateTabID:(NSString *)tabID windowID:(NSString *)windowID contextID:(NSString *)contextID
                completion:(void (NS_SWIFT_UI_ACTOR ^)(BOOL))completion NS_SWIFT_UI_ACTOR;
 - (BOOL)navigatePrivateTabID:(NSString *)tabID windowID:(NSString *)windowID contextID:(NSString *)contextID url:(NSString *)url;

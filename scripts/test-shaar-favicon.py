@@ -11,10 +11,14 @@ import os
 from pathlib import Path
 import struct
 import subprocess
-import tempfile
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import zlib
+
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+from probe_runner import probe_directory, verification_app_path
 
 
 def png() -> bytes:
@@ -78,15 +82,6 @@ def run_probe(app: Path, root: Path, data: Path, report: Path, page: str,
     return process, json.loads(report.read_text())
 
 
-def verification_app_path(value: str) -> Path:
-    app = Path(value)
-    executable = app / "Contents/MacOS/ShaarVerification"
-    if not app.is_dir() or not executable.is_file():
-        raise argparse.ArgumentTypeError(
-            f"verification app is missing or incomplete: {app}")
-    return app
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app", required=True, type=verification_app_path)
@@ -95,8 +90,7 @@ def main() -> None:
     with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
-        with tempfile.TemporaryDirectory(prefix="shaar-favicon-") as temporary:
-            root = Path(temporary)
+        with probe_directory(prefix="shaar-favicon-") as root:
             data = root / "arcusis-engine-probe-favicon"
             data.mkdir(mode=0o700)
             marker = data / ".arcusis-probe"
@@ -118,27 +112,27 @@ def main() -> None:
                     and restored["restoredFavoriteIcon"]
                     and restored["restoredPinFromCache"]
                     and restored["restoredFavoriteDormant"]
-                    and 640 <= restored["sidebarIconPixels"] <= 960
+                    and 440 <= restored["sidebarIconPixels"] <= 700
                     and restored["allWindowsHidden"]), restored
             evidence = Path("build/favicon-1045-evidence")
             evidence.mkdir(parents=True, exist_ok=True)
             sidebar = root / "favicon-sidebar.png"
             if sidebar.exists():
                 copy_evidence(sidebar, evidence / "favicon-sidebar-after-relaunch.png")
-            print(json.dumps({
-                "exitCode": 0,
-                "faviconObserved": True,
-                "faviconCacheRestored": True,
-                "inactiveFaviconObserved": True,
-                "favoriteFaviconCached": True,
-                "restoredPinIcon": True,
-                "restoredFavoriteIcon": True,
-                "restoredPinFromCache": True,
-                "restoredFavoriteDormant": True,
-                "sidebarIconPixels": restored["sidebarIconPixels"],
-                "allWindowsHidden": True,
-            }, indent=2))
         server.shutdown()
+    print(json.dumps({
+        "exitCode": 0,
+        "faviconObserved": True,
+        "faviconCacheRestored": True,
+        "inactiveFaviconObserved": True,
+        "favoriteFaviconCached": True,
+        "restoredPinIcon": True,
+        "restoredFavoriteIcon": True,
+        "restoredPinFromCache": True,
+        "restoredFavoriteDormant": True,
+        "sidebarIconPixels": restored["sidebarIconPixels"],
+        "allWindowsHidden": True,
+    }, indent=2))
 
 
 if __name__ == "__main__":

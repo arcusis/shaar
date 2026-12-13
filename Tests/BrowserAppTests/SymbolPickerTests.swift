@@ -18,8 +18,10 @@ struct SymbolPickerTests {
     #expect(size.width == SymbolPicker.popoverSize.width)
     #expect(size.height == SymbolPicker.popoverSize.height)
 
-    // 14pt horizontal padding on each side + 12pt trailing scroll-bar clearance.
-    let availableGridWidth = size.width - 28 - 12
+    // The trailing inset clears overlay scrollbars. A persistent scrollbar also
+    // consumes space inside the scroll view before the grid chooses its columns.
+    let gutter = NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
+    let availableGridWidth = size.width - 28 - 12 - gutter
     let sixColumnsWidth: CGFloat = 6 * 36 + 5 * 6
     #expect(availableGridWidth >= sixColumnsWidth)
   }

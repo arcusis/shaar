@@ -35,6 +35,18 @@ namespace shaar {
 
 namespace {
 
+// A queued request can outlive the primary OTR even while its parent is live.
+// Never create an OTR here or bind an old handle to a replacement profile.
+Profile* CurrentOTR(const PrivateSessionRegistry::Session& session) {
+  if (!session.parent || session.parent->ShutdownStarted() || !session.otr)
+    return nullptr;
+  Profile* current =
+      session.parent->GetPrimaryOTRProfile(/*create_if_needed=*/false);
+  if (!current || current != session.otr.get() || current->ShutdownStarted())
+    return nullptr;
+  return current;
+}
+
 const int kPrivateAutofillPreferenceSnapshotKey = 0;
 constexpr std::array<const char*, 3> kPrivateAutofillPreferenceNames = {
     "credentials_enable_service", "autofill.profile_enabled",
@@ -114,13 +126,15 @@ shaar_error_code PrivateSessionRegistry::Open(
     return SHAAR_INVALID_ARGUMENT;
   if (parent->IsOffTheRecord() || parent->GetOriginalProfile() != parent)
     return SHAAR_WRONG_PROFILE;
+  if (parent->ShutdownStarted())
+    return SHAAR_SHUTTING_DOWN;
 
   auto found = sessions_.find(session_id);
   if (found != sessions_.end()) {
     Session& session = *found->second;
     if (session.parent != parent || session.profile_id != profile_id)
       return SHAAR_WRONG_PROFILE;
-    if (session.closing)
+    if (session.closing || !CurrentOTR(session))
       return SHAAR_CONFLICT;
     ++session.open_handles;
     *out = &session;
@@ -132,7 +146,8 @@ shaar_error_code PrivateSessionRegistry::Open(
   const bool already_has_otr =
       parent->GetPrimaryOTRProfile(/*create_if_needed=*/false) != nullptr;
   Profile* otr = parent->GetPrimaryOTRProfile(/*create_if_needed=*/true);
-  if (!otr || !otr->IsOffTheRecord() || otr->GetOriginalProfile() != parent)
+  if (!otr || otr->ShutdownStarted() || !otr->IsOffTheRecord() ||
+      otr->GetOriginalProfile() != parent)
     return SHAAR_CHROMIUM_ERROR;
 
   const shaar_error_code privacy = ConfigurePrivateProfile(otr);
@@ -146,12 +161,14 @@ shaar_error_code PrivateSessionRegistry::Open(
       .id = session_id,
       .profile_id = profile_id,
       .parent = parent,
-      .otr = otr,
+      .otr = otr->GetWeakPtr(),
       .open_handles = 1,
   });
   auto [parent_entry, new_parent] = parent_sessions_.try_emplace(parent);
   if (new_parent)
     parent->AddObserver(this);
+  if (!HasOTRLease(otr))
+    otr->AddObserver(this);
   Session* handle = session.get();
   storage_.push_back(std::move(session));
   auto [inserted, ok] = sessions_.emplace(session_id, handle);
@@ -177,7 +194,7 @@ bool PrivateSessionRegistry::Close(Session* session) {
 
 bool PrivateSessionRegistry::RetainChild(Session* session) {
   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
-  if (!IsLive(session) || session->closing)
+  if (!IsLive(session) || session->closing || !CurrentOTR(*session))
     return false;
   ++session->children;
   return true;
@@ -192,29 +209,52 @@ bool PrivateSessionRegistry::ReleaseChild(Session* session) {
   return true;
 }
 
+bool PrivateSessionRegistry::HasOTRLease(Profile* otr) const {
+  return std::any_of(sessions_.begin(), sessions_.end(),
+                     [otr](const auto& entry) {
+                       return entry.second->otr.get() == otr;
+                     });
+}
+
+void PrivateSessionRegistry::DetachOTR(Profile* otr) {
+  otr->RemoveObserver(this);
+  TrackerProtection().RemoveProfile(otr);
+  // Keep the handles registered so their owners can still close and release.
+  for (auto& [id, session] : sessions_) {
+    if (session->otr.get() == otr)
+      session->otr.reset();
+  }
+}
+
 void PrivateSessionRegistry::OnProfileWillBeDestroyed(Profile* profile) {
   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
   auto parent = parent_sessions_.find(profile);
-  if (parent == parent_sessions_.end())
+  if (parent == parent_sessions_.end()) {
+    DetachOTR(profile);
     return;
+  }
   profile->RemoveObserver(this);
   TrackerProtection().RemoveProfile(profile);
+  std::vector<Session*> retired;
   for (const std::string& session_id : parent->second) {
     auto session = sessions_.find(session_id);
     if (session == sessions_.end())
       continue;
-    if (!session->second->closing)
-      Emit(*session->second, EventState::kClosing);
-    Emit(*session->second, EventState::kClosed);
-    session->second->closing = true;
+    retired.push_back(session->second);
     session->second->open_handles = 0;
     retired_ids_.insert(session->first);
     session->second->parent = nullptr;
-    TrackerProtection().RemoveProfile(session->second->otr);
-    session->second->otr = nullptr;
+    if (session->second->otr)
+      DetachOTR(session->second->otr.get());
     sessions_.erase(session);
   }
   parent_sessions_.erase(parent);
+  // Event delivery may synchronously reenter the registry.
+  for (Session* session : retired) {
+    if (!std::exchange(session->closing, true))
+      Emit(*session, EventState::kClosing);
+    Emit(*session, EventState::kClosed);
+  }
 }
 
 void PrivateSessionRegistry::Shutdown() {
@@ -228,11 +268,10 @@ void PrivateSessionRegistry::Shutdown() {
   for (const auto& [id, session] : sessions_) {
     retired_ids_.insert(id);
     if (session->otr)
-      TrackerProtection().RemoveProfile(session->otr);
+      DetachOTR(session->otr.get());
     session->closing = true;
     session->open_handles = 0;
     session->parent = nullptr;
-    session->otr = nullptr;
   }
   sessions_.clear();
   parent_sessions_.clear();
@@ -244,7 +283,7 @@ PrivateSessionRegistry::Session* PrivateSessionRegistry::Find(
   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
   auto found = sessions_.find(session_id);
   if (found == sessions_.end() || found->second->closing ||
-      found->second->parent != parent) {
+      found->second->parent != parent || !CurrentOTR(*found->second)) {
     return nullptr;
   }
   return found->second;
@@ -255,12 +294,15 @@ bool PrivateSessionRegistry::Resolve(const Session *session, Profile **parent,
                                      std::string_view *profile_id,
                                      std::string_view *session_id) const {
   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
-  if (!IsLive(session) || session->closing || !session->parent || !session->otr)
+  if (!IsLive(session) || session->closing)
+    return false;
+  Profile* current = CurrentOTR(*session);
+  if (!current)
     return false;
   if (parent)
     *parent = session->parent;
   if (otr)
-    *otr = session->otr;
+    *otr = current;
   if (profile_id)
     *profile_id = session->profile_id;
   if (session_id)
@@ -338,12 +380,11 @@ void PrivateSessionRegistry::Emit(const Session& session, EventState state) {
 }
 
 void PrivateSessionRegistry::MaybeRetire(Session* session) {
-  if (!session->closing || session->open_handles != 0 || session->children != 0)
+  if (!IsLive(session) || !session->closing || session->open_handles != 0 ||
+      session->children != 0)
     return;
-  Emit(*session, EventState::kClosed);
   retired_ids_.insert(session->id);
   Profile* parent = session->parent;
-  Profile* otr = session->otr;
   auto parent_sessions = parent_sessions_.find(parent);
   CHECK(parent_sessions != parent_sessions_.end());
   parent_sessions->second.erase(session->id);
@@ -351,15 +392,18 @@ void PrivateSessionRegistry::MaybeRetire(Session* session) {
   if (parent_sessions->second.empty()) {
     parent_sessions_.erase(parent_sessions);
     parent->RemoveObserver(this);
-    TrackerProtection().RemoveProfile(otr);
     TrackerProtection().RemoveProfile(parent);
-    // Closing the last Chromium private Browser may already have retired the
-    // primary OTR profile. Do not pass its stale pointer back to ProfileImpl.
-    if (parent->GetPrimaryOTRProfile(/*create_if_needed=*/false) == otr)
+  }
+  // Stale handles can outlive a replacement OTR's last lease, and vice versa.
+  if (session->otr && !HasOTRLease(session->otr.get())) {
+    Profile* otr = CurrentOTR(*session);
+    DetachOTR(session->otr.get());
+    if (otr)
       parent->DestroyOffTheRecordProfile(otr);
   }
   session->parent = nullptr;
-  session->otr = nullptr;
+  session->otr.reset();
+  Emit(*session, EventState::kClosed);
 }
 
 }  // namespace shaar
@@ -573,6 +617,7 @@ public:
     auto found = handles.find(handle);
     auto *registry = RegistryFor(engine);
     return found != handles.end() && found->second == engine && registry &&
+           shaar::lifecycle::EngineIsReady(engine) &&
            registry->Resolve(reinterpret_cast<Session *>(handle), parent, otr,
                              profile_id, session_id);
   }
@@ -583,6 +628,7 @@ public:
     auto found = handles.find(handle);
     auto *registry = RegistryFor(engine);
     return found != handles.end() && found->second == engine && registry &&
+           shaar::lifecycle::EngineIsReady(engine) &&
            registry->RetainChild(reinterpret_cast<Session *>(handle));
   }
 

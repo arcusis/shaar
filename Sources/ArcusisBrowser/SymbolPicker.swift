@@ -28,7 +28,8 @@ struct SymbolPickerButton: View {
 /// Searchable grid of SF Symbols shared by the Space and profile editors.
 struct SymbolPicker: View {
   static let sectionHeaderTraits: AccessibilityTraits = .isHeader
-  static let popoverSize = CGSize(width: 300, height: 340)
+  // Six buttons still fit when macOS reserves a gutter for persistent scrollbars.
+  static let popoverSize = CGSize(width: 312, height: 340)
   @Binding var symbol: String
   var inline = false
   @Environment(\.dismiss) private var dismiss

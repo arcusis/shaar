@@ -12,13 +12,17 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 import threading
 import time
 from http.server import ThreadingHTTPServer
 from urllib.request import Request, urlopen
 
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
 from engine_fixture import Fixture
+from probe_runner import verification_app_path
 
 NEXT_DEV_SERVER = (
     Path(__file__).resolve().parents[1] / "Tests/Fixtures/NodeInspector/next-dev-server.js"
@@ -105,15 +109,6 @@ def node_inspector():
             process.wait(timeout=5)
         process.stdout.close()
         process.stderr.close()
-
-
-def verification_app_path(value: str) -> Path:
-    app = Path(value)
-    executable = app / "Contents/MacOS/ShaarVerification"
-    if not app.is_dir() or not executable.is_file():
-        raise argparse.ArgumentTypeError(
-            f"verification app is missing or incomplete: {app}")
-    return app
 
 
 def main() -> None:

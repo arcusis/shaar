@@ -3,21 +3,29 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #import "ChromiumLocalState.h"
+#import "ChromiumHttpsOnly.h"
+
+#include <fcntl.h>
+#include <stdio.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 // Chromium's local-state preference that lets extensions with the "background" permission keep
 // the browser running after its windows close. Chromium 155 has no switch for it.
 static NSString *const ARCBackgroundModeKey = @"background_mode";
 static NSString *const ARCBackgroundModeEnabledKey = @"enabled";
 
-static NSMutableDictionary *ARCReadLocalState(NSURL *url, BOOL *readable) {
+static NSMutableDictionary *ARCReadLocalState(NSURL *url) {
+  if (!url.isFileURL) return nil;
+  struct stat info;
+  if (lstat(url.fileSystemRepresentation, &info) != 0)
+    return errno == ENOENT ? [NSMutableDictionary dictionary] : nil;
+  if (!S_ISREG(info.st_mode)) return nil;
   NSData *data = [NSData dataWithContentsOfURL:url];
-  *readable = YES;
-  if (!data) return [NSMutableDictionary dictionary];
+  if (!data) return nil;
   id state = [NSJSONSerialization JSONObjectWithData:data options:NSJSONReadingMutableContainers
-                                               error:nil];
-  if ([state isKindOfClass:NSMutableDictionary.class]) return state;
-  *readable = NO;
-  return nil;
+                                              error:nil];
+  return [state isKindOfClass:NSMutableDictionary.class] ? state : nil;
 }
 
 static BOOL ARCBackgroundModeIsOff(NSDictionary *state) {
@@ -28,10 +36,9 @@ static BOOL ARCBackgroundModeIsOff(NSDictionary *state) {
 
 BOOL ARCDisableBackgroundMode(NSURL *userDataDirectory) {
   NSURL *url = [userDataDirectory URLByAppendingPathComponent:@"Local State"];
-  BOOL readable = NO;
-  NSMutableDictionary *state = ARCReadLocalState(url, &readable);
+  NSMutableDictionary *state = ARCReadLocalState(url);
   // Chromium recovers an unreadable file itself; never replace it with a partial one.
-  if (!readable) return NO;
+  if (!state) return NO;
   if (ARCBackgroundModeIsOff(state)) return YES;
   NSMutableDictionary *mode = [NSMutableDictionary dictionary];
   if ([state[ARCBackgroundModeKey] isKindOfClass:NSDictionary.class]) {
@@ -66,9 +73,8 @@ static BOOL ARCHttpsFirstDialogIsDisabled(NSArray *experiments) {
 
 BOOL ARCDisableHttpsFirstDialog(NSURL *userDataDirectory) {
   NSURL *url = [userDataDirectory URLByAppendingPathComponent:@"Local State"];
-  BOOL readable = NO;
-  NSMutableDictionary *state = ARCReadLocalState(url, &readable);
-  if (!readable) return NO;
+  NSMutableDictionary *state = ARCReadLocalState(url);
+  if (!state) return NO;
   id browserValue = state[@"browser"];
   NSMutableDictionary *browser = nil;
   if (!browserValue) {
@@ -107,4 +113,103 @@ BOOL ARCDisableHttpsFirstDialog(NSURL *userDataDirectory) {
                                  attributes:owner error:nil] ||
       ![json writeToURL:url options:NSDataWritingAtomic error:nil]) return NO;
   return [files setAttributes:@{NSFilePosixPermissions: @0600} ofItemAtPath:url.path error:nil];
+}
+
+// The .56 engine has no detached-window FedCM dialog host. This default only
+// suppresses passive requests. Active requests still need an engine-side fix.
+// Chromium's website_settings_info.cc replaces hyphens in "webid-api".
+static NSString *const ARCFedCmContentSettingKey = @"webid_api";
+// The .58 engine (ABI 1.19) disables FedCm at startup and guards detached widgets.
+// Leave existing values alone, including blocks that may be user choices.
+static const uint32_t kShaarEngineFedCmGuardABIMinor = 19;
+enum class FedCmPreferenceMode { ValidateOnly, SeedMissing, SeedOrUpdate };
+
+static BOOL ARCWriteFedCmPreferences(int directory, NSData *data, BOOL creating) {
+  // Publish complete owner-only files. A profile created after engine startup
+  // must never replace a Preferences file Chromium has already started writing.
+  NSString *name = NSUUID.UUID.UUIDString;
+  const char *temporary = name.fileSystemRepresentation;
+  int fd = openat(directory, temporary, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+  if (fd < 0) return NO;
+  NSFileHandle *file = [[NSFileHandle alloc] initWithFileDescriptor:fd closeOnDealloc:YES];
+  BOOL written = [file writeData:data error:nil];
+  if ([file closeAndReturnError:nil] && written &&
+      renameatx_np(directory, temporary, directory, "Preferences", creating ? RENAME_EXCL : 0) == 0)
+    return YES;
+  unlinkat(directory, temporary, 0);
+  return NO;
+}
+
+static BOOL ARCPrepareFedCmPreferences(int directory, FedCmPreferenceMode mode) {
+  int fd = openat(directory, "Preferences", O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+  BOOL creating = fd < 0;
+  NSMutableDictionary *prefs = nil;
+  if (creating) {
+    if (errno != ENOENT) return NO;
+    if (mode == FedCmPreferenceMode::ValidateOnly) return YES;
+    prefs = [NSMutableDictionary dictionary];
+  } else {
+    NSFileHandle *file = [[NSFileHandle alloc] initWithFileDescriptor:fd closeOnDealloc:YES];
+    struct stat info;
+    if (fstat(fd, &info) || !S_ISREG(info.st_mode)) return NO;
+    if (mode != FedCmPreferenceMode::SeedOrUpdate) return YES;
+    NSData *data = [file readDataToEndOfFileAndReturnError:nil];
+    if (!data) return NO;
+    prefs = [NSJSONSerialization JSONObjectWithData:data options:NSJSONReadingMutableContainers
+                                              error:nil];
+    if (![prefs isKindOfClass:NSMutableDictionary.class]) return NO;
+  }
+
+  NSMutableDictionary *profile = prefs[@"profile"] ?: [NSMutableDictionary dictionary];
+  if (![profile isKindOfClass:NSMutableDictionary.class]) return NO;
+  NSMutableDictionary *defaults =
+      profile[@"default_content_setting_values"] ?: [NSMutableDictionary dictionary];
+  if (![defaults isKindOfClass:NSMutableDictionary.class]) return NO;
+  if ([defaults[ARCFedCmContentSettingKey] isEqual:@2]) return YES;
+  defaults[ARCFedCmContentSettingKey] = @2;  // CONTENT_SETTING_BLOCK
+  profile[@"default_content_setting_values"] = defaults;
+  prefs[@"profile"] = profile;
+  NSData *json = [NSJSONSerialization dataWithJSONObject:prefs options:0 error:nil];
+  return json && ARCWriteFedCmPreferences(directory, json, creating);
+}
+
+static BOOL ARCPrepareFedCmDirectory(NSURL *url, FedCmPreferenceMode mode) {
+  int directory = open(url.fileSystemRepresentation, O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+  if (directory < 0) return NO;
+  BOOL result = ARCPrepareFedCmPreferences(directory, mode);
+  close(directory);
+  return result;
+}
+
+BOOL ARCPrepareFedCmForProfile(NSURL *userDataDirectory, NSString *profileID,
+                              uint32_t engineABIMinor) {
+  NSString *canonical = ARCCanonicalProfileID(profileID);
+  if (!canonical || !userDataDirectory.isFileURL) return NO;
+  NSURL *directory = [userDataDirectory URLByAppendingPathComponent:
+      [@"Profile " stringByAppendingString:canonical] isDirectory:YES];
+  if (mkdir(directory.fileSystemRepresentation, 0700) && errno != EEXIST) return NO;
+  return ARCPrepareFedCmDirectory(directory, engineABIMinor >= kShaarEngineFedCmGuardABIMinor
+      ? FedCmPreferenceMode::ValidateOnly : FedCmPreferenceMode::SeedMissing);
+}
+
+BOOL ARCDisableFedCm(NSURL *userDataDirectory, uint32_t engineABIMinor) {
+  if (!userDataDirectory.isFileURL) return NO;
+  if (engineABIMinor >= kShaarEngineFedCmGuardABIMinor) return YES;
+  NSArray<NSURL *> *children = [NSFileManager.defaultManager
+      contentsOfDirectoryAtURL:userDataDirectory includingPropertiesForKeys:nil
+                       options:NSDirectoryEnumerationSkipsHiddenFiles error:nil];
+  if (!children) return NO;
+  BOOL allSucceeded = YES;
+  for (NSURL *child in children) {
+    NSString *name = child.lastPathComponent;
+    if (![name isEqualToString:@"Default"]) {
+      NSString *prefix = @"Profile ";
+      if (![name hasPrefix:prefix] ||
+          !ARCCanonicalProfileID([name substringFromIndex:prefix.length])) continue;
+    }
+    @autoreleasepool {
+      if (!ARCPrepareFedCmDirectory(child, FedCmPreferenceMode::SeedOrUpdate)) allSucceeded = NO;
+    }
+  }
+  return allSucceeded;
 }

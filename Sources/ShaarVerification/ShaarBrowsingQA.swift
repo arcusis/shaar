@@ -282,12 +282,71 @@ import os
       row(
         "overload-pin", pinned == true && unpinned == false ? "pass" : "fail",
         "Pin then unpin left pinned=\(pinned == true), then unpinned=\(unpinned == false)."))
-    rows.append(
-      row(
-        "duplicate-tab", "blocked",
-        "The tab menu can pin, move, and close. It has no Duplicate command."))
+    rows.append(await duplicateSelectedTab(context))
     _ = keepHidden(&rows, "overload-done")
     return rows
+  }
+
+  struct DuplicateTabEvidence {
+    let space: BrowserSpace
+    let source: BrowserTab
+    let originalIDs: Set<UUID>
+
+    @MainActor init?(_ space: BrowserSpace) {
+      guard let source = space.selectedTab, ShaarBrowsingQA.isLoopbackFixtureURL(source.url) else {
+        return nil
+      }
+      self.space = space
+      self.source = source
+      originalIDs = Set(space.tabs.map(\.id))
+    }
+
+    func copied(_ copy: UUID, in current: BrowserSpace) -> Bool {
+      current.id == space.id && current.profileID == space.profileID
+        && Set(current.tabs.map(\.id)) == originalIDs.union([copy])
+        && current.tabs.first(where: { $0.id == source.id })?.url == source.url
+        && current.selectedTabID == copy && current.selectedTab?.url == source.url
+    }
+
+    func restored(_ current: BrowserSpace) -> Bool {
+      current.id == space.id && current.selectedTabID == source.id
+        && current.selectedTab?.url == source.url && current.splits == space.splits
+        && Set(current.tabs.map(\.id)) == originalIDs
+    }
+  }
+
+  private static func duplicateSelectedTab(_ context: NativeBrowserContext) async -> [String: Any] {
+    let store = context.store
+    let space = store.session.selectedSpace
+    guard windowsHidden(), let evidence = DuplicateTabEvidence(space),
+      let copy = store.duplicateTab(evidence.source.id, in: space.id),
+      !evidence.originalIDs.contains(copy)
+    else {
+      return row("duplicate-tab", "fail", "Could not duplicate the selected hidden fixture tab.")
+    }
+    let source = evidence.source
+    @MainActor func owned(_ id: UUID) -> Bool {
+      let engine = context.engine
+      return engine.liveTabs.contains(id) && store.rendererFailures[id] == nil
+        && engine.runtime.windowID(forTabID: id.uuidString) == engine.windowID
+        && engine.runtime.profileID(forTabID: id.uuidString) == space.profileID.uuidString
+    }
+    let copied = await until(attempts: 100) {
+      evidence.copied(copy, in: store.session.selectedSpace)
+        && owned(source.id) && owned(copy)
+        && settled(context, path: source.url.path)
+    }
+    store.perform(.tab(space: space.id, tab: source.id))
+    store.closeTab(copy)
+    let restored = await until(attempts: 100) {
+      evidence.restored(store.session.selectedSpace) && !context.engine.liveTabs.contains(copy)
+        && context.engine.runtime.windowID(forTabID: copy.uuidString) == nil
+        && owned(source.id) && settled(context, path: source.url.path)
+    }
+    return row(
+      "duplicate-tab", copied && restored ? "pass" : "fail",
+      "Distinct live copy at source URL=\(copied). Original selection and tabs restored=\(restored).",
+      ["sourceTabID": source.id.uuidString, "copyTabID": copy.uuidString])
   }
 
   private static func churn(
@@ -626,6 +685,8 @@ import os
     rows.append(
       row(
         "splits-pin", pinned == true ? "pass" : "fail", "Pinned the first tab: \(pinned == true)."))
+    // Promotion replaces the selected ordinary tab with a favorite.
+    rows.append(await duplicateSelectedTab(context))
     let favored = context.store.addCurrentPageAsFavorite()
     let favoriteURL = context.store.session.selectedFavorite?.originalURL.path ?? ""
     rows.append(
@@ -646,10 +707,6 @@ import os
       row(
         "splits-favicon", icon ? "pass" : "fail",
         icon ? "A fixture icon was stored for a page." : "No favicon was stored."))
-    rows.append(
-      row(
-        "duplicate-tab", "blocked",
-        "The tab menu can pin, move, and close. It has no Duplicate command."))
     _ = keepHidden(&rows, "splits-done")
     return rows
   }
@@ -691,7 +748,8 @@ import os
         await evaluate(
           runtime, tab: scrollID, script: "document.getElementById('feed')?.children.length ?? 0")
       ) ?? 0
-    let scrolled = await trustedScroll(runtime, tab: scrollID, element: "feed")
+    var scrolled = await trustedScroll(runtime, tab: scrollID, element: "feed")
+    var wheelInputs = scrolled ? 1 : 0
     var deliveredScroll = false
     if scrolled {
       deliveredScroll = await untilReady(attempts: 20) {
@@ -700,13 +758,32 @@ import os
       }
     }
     var reachedLoadThreshold = false
+    var lastOffset = 0
     if deliveredScroll {
       reachedLoadThreshold = await untilReady(attempts: 20) {
-        (wholeNumber(
+        if wholeNumber(
           await evaluate(
             runtime, tab: scrollID,
             script: "window.__scrollLoadThresholdReached?1:0"
-          )) ?? 0) == 1
+          )) == 1
+        {
+          return true
+        }
+        // Wheel deltas are in device coordinates. Zoom and compositor timing
+        // can change the distance each input moves this CSS scroll container.
+        lastOffset =
+          wholeNumber(
+            await evaluate(
+              runtime, tab: scrollID,
+              script: "Math.round(document.getElementById('feed')?.scrollTop ?? 0)")
+          ) ?? lastOffset
+        if scrolled, wheelInputs < 20, windowsHidden(),
+          context.store.session.selectedPage?.tab.id == scrollID
+        {
+          scrolled = await trustedScroll(runtime, tab: scrollID, element: "feed")
+          if scrolled { wheelInputs += 1 }
+        }
+        return false
       }
     }
     if !scrolled {
@@ -725,7 +802,8 @@ import os
       rows.append(
         row(
           "heavy-scroll", "blocked",
-          "A page scroll event arrived, but the feed did not reach its lazy-load threshold."
+          "A page scroll event arrived, but the feed did not reach its lazy-load threshold. "
+            + "Wheel inputs=\(wheelInputs). Last offset=\(lastOffset)."
         ))
     } else {
       var after = before
@@ -742,7 +820,7 @@ import os
       rows.append(
         row(
           "heavy-scroll", grew ? "pass" : "fail",
-          "Trusted scroll submitted=\(scrolled); rows grew from \(before) to \(after)."))
+          "Trusted wheel inputs=\(wheelInputs). Feed rows before=\(before), after=\(after)."))
     }
 
     context.store.perform(.open(url(base, path: "/webgl")))

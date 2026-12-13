@@ -9,7 +9,7 @@ import { Footer, Navigation } from "./navigation";
 export function Layout(
   page: SitePage,
   content: string,
-  fontFiles = ["clash-display.woff2", "satoshi.woff2"],
+  fontFiles = ["cabinet-grotesk.woff2", "switzer.woff2"],
 ): string {
   const title = page.path === "/" ? page.title : `${page.title} · Shaar`;
   return `<!doctype html>

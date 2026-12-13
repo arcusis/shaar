@@ -17,7 +17,7 @@ import XCTest
     _ = NSApplication.shared
     let previousKeyWindow = NSApp.keyWindow
     let evidence = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-      .appending(path: "Evidence/issue-1508")
+      .appending(path: "build/Verification/PrintConsent")
     try FileManager.default.createDirectory(at: evidence, withIntermediateDirectories: true)
     let request = try XCTUnwrap(
       PrintRequest(payload: [

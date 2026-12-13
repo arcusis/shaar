@@ -1,0 +1,154 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import AppKit
+
+/// Chromium can leave a document or switch tabs before AppKit finishes animating.
+/// Only an entry requested by this document may trigger a matching native exit.
+struct HTMLFullscreenState {
+  enum Transition { case entering, exiting }
+  enum Action: Equatable {
+    case enter, exit
+    case resize(NSRect)
+  }
+
+  var requested = false
+  private(set) var transition: Transition?
+  private var ownsNative = false
+  private(set) var restoreFrame: NSRect?
+  var needsFrameRestore: Bool { !requested && transition == nil && restoreFrame != nil }
+
+  mutating func willTransition(_ direction: Transition) {
+    if direction == .exiting && transition != .exiting {
+      // A user-initiated exit wins even if Chromium sends its exit later.
+      requested = false
+      ownsNative = false
+    }
+    transition = direction
+  }
+
+  mutating func didTransition(failed: Bool = false) {
+    if failed {
+      // Do not retry a rejected toggle or claim a later green-button entry.
+      ownsNative = false
+      requested = false
+    }
+    transition = nil
+  }
+
+  mutating func next(
+    native: Bool, frame: NSRect, sharedSpaceFrame: NSRect?
+  ) -> Action? {
+    guard transition == nil else { return nil }
+    if requested {
+      guard !native, restoreFrame == nil else { return nil }
+      if let sharedSpaceFrame {
+        restoreFrame = frame
+        return .resize(sharedSpaceFrame)
+      }
+      ownsNative = true
+      transition = .entering
+      return .enter
+    }
+    if ownsNative {
+      ownsNative = false
+      if native {
+        transition = .exiting
+        return .exit
+      }
+    }
+    if !native, let restoreFrame {
+      self.restoreFrame = nil
+      return .resize(restoreFrame)
+    }
+    return nil
+  }
+}
+
+@MainActor
+final class HTMLFullscreenPresentation: NSObject, NSWindowDelegate {
+  private weak var window: NSWindow?
+  private var state = HTMLFullscreenState()
+  var onDismiss: (() -> Void)?
+  var onPresented: (() -> Void)?
+  var transitioning: Bool { state.transition != nil }
+  var restoreFrame: NSRect? { state.restoreFrame }
+
+  func attach(to window: NSWindow) {
+    guard window.delegate == nil else { return }
+    self.window = window
+    window.delegate = self
+  }
+
+  func detach() {
+    if window?.delegate === self { window?.delegate = nil }
+    window = nil
+    onDismiss = nil
+    onPresented = nil
+  }
+
+  func request(_ active: Bool) {
+    state.requested = active
+    scheduleUpdate()
+  }
+
+  private func scheduleUpdate() {
+    // Unwind the renderer callback or AppKit notification before toggling.
+    DispatchQueue.main.async { [weak self] in self?.update() }
+  }
+
+  private func update() {
+    guard let window, window.isVisible, !window.isMiniaturized,
+      !state.requested || window.isKeyWindow, let screen = window.screen
+    else { return }
+    // With a shared Space, macOS blanks the other displays on native entry.
+    // Expand the existing window only on its own display in that configuration.
+    let shared = !NSScreen.screensHaveSeparateSpaces && NSScreen.screens.count > 1
+    switch state.next(
+      native: window.styleMask.contains(.fullScreen), frame: window.frame,
+      sharedSpaceFrame: shared ? screen.visibleFrame : nil)
+    {
+    case .enter, .exit: window.toggleFullScreen(nil)
+    case .resize(let frame):
+      // The original external display might have been disconnected during playback.
+      let reachable = NSScreen.screens.contains { $0.visibleFrame.intersects(frame) }
+      let target = reachable ? frame : window.constrainFrameRect(frame, to: screen)
+      window.setFrame(target, display: true, animate: false)
+    case nil: break
+    }
+    if state.requested && !transitioning { onPresented?() }
+  }
+
+  func windowDidBecomeKey(_ notification: Notification) { scheduleUpdate() }
+  // A shared-Space window can reappear without becoming key after a hidden site exits.
+  func windowDidDeminiaturize(_ notification: Notification) {
+    if state.needsFrameRestore { scheduleUpdate() }
+  }
+  func windowDidChangeOcclusionState(_ notification: Notification) {
+    if state.needsFrameRestore { scheduleUpdate() }
+  }
+  func windowWillEnterFullScreen(_ notification: Notification) { state.willTransition(.entering) }
+  func windowWillExitFullScreen(_ notification: Notification) {
+    let requested = state.requested
+    state.willTransition(.exiting)
+    if requested && !state.requested { onDismiss?() }
+  }
+  func windowDidEnterFullScreen(_ notification: Notification) {
+    state.didTransition()
+    scheduleUpdate()
+  }
+  func windowDidExitFullScreen(_ notification: Notification) {
+    state.didTransition()
+    scheduleUpdate()
+  }
+  func windowDidFailToEnterFullScreen(_ window: NSWindow) { transitionFailed() }
+  func windowDidFailToExitFullScreen(_ window: NSWindow) { transitionFailed() }
+
+  private func transitionFailed() {
+    let requested = state.requested
+    state.didTransition(failed: true)
+    if requested { onDismiss?() }
+    scheduleUpdate()
+  }
+}

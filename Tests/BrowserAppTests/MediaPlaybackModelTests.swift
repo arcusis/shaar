@@ -134,6 +134,65 @@ final class MediaPlaybackModelTests: XCTestCase {
     XCTAssertEqual(model.miniPlayerTabID(hiding: []), second, "then the latest start")
   }
 
+  func testSilentPreviewsCannotTakeControlsFromPlayingMusic() {
+    let model = MediaPlaybackModel()
+    let song = UUID()
+    let preview = UUID()
+    model.update(song, state: playing)
+    for state in [
+      MediaSessionState(playbackState: .playing, hasVideo: true, silent: true),
+      MediaSessionState(playbackState: .playing, hasVideo: true, muted: true),
+      MediaSessionState(playbackState: .playing, hasVideo: true, volume: 0),
+    ] {
+      model.update(preview, state: state)
+      XCTAssertEqual(model.miniPlayerTabID(hiding: []), song)
+      XCTAssertEqual(model.miniPlayerTabID(hiding: [song]), preview)
+    }
+  }
+
+  func testVideoOnlyClipInAnotherTabYieldsToMusicWithoutLosingControls() throws {
+    let model = MediaPlaybackModel()
+    let song = UUID()
+    let preview = UUID()
+    model.update(song, state: playing)
+    var payload: [String: Any] = [
+      "playbackState": "playing", "hasVideo": true, "volume": 0.75,
+      "actions": ["play", "pause"], "videoOnlyClip": true,
+    ]
+    let clip = try XCTUnwrap(MediaSessionState(payload: payload))
+    XCTAssertTrue(clip.isPlayingUnmuted)
+    XCTAssertEqual(clip.playPauseAction, .pause)
+    model.update(preview, state: clip)
+    XCTAssertEqual(model.miniPlayerTabID(hiding: []), song)
+    XCTAssertEqual(model.miniPlayerTabID(hiding: [song]), preview)
+    payload.removeValue(forKey: "videoOnlyClip")
+    model.update(preview, state: MediaSessionState(payload: payload))
+    XCTAssertEqual(
+      model.miniPlayerTabID(hiding: []), preview, "Legacy engine has no track evidence")
+  }
+
+  func testMutePauseAndResumeReevaluatePlayerWithoutRestartingOtherTracks() {
+    let model = MediaPlaybackModel()
+    let first = UUID()
+    let second = UUID()
+    var muted = playing
+    muted.muted = true
+    var paused = playing
+    paused.playbackState = .paused
+    model.update(first, state: playing)
+    model.update(second, state: muted)
+    XCTAssertEqual(model.miniPlayerTabID(hiding: []), first)
+    model.update(first, state: paused)
+    XCTAssertEqual(model.miniPlayerTabID(hiding: []), second, "silent playback still beats pause")
+    model.update(first, state: playing)
+    model.update(second, state: playing)
+    XCTAssertEqual(model.miniPlayerTabID(hiding: []), first, "unmuting is not a new start")
+    model.update(first, state: muted)
+    XCTAssertEqual(model.miniPlayerTabID(hiding: []), second)
+    model.update(second, state: muted)
+    XCTAssertEqual(model.miniPlayerTabID(hiding: []), first, "latest start wins within a tier")
+  }
+
   func testStoreHidesPlayerForVisiblePageAndSelectsPlayingTab() throws {
     var session = BrowserSession.fresh()
     let music = try XCTUnwrap(session.open(URL(string: "https://music.example")!))

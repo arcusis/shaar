@@ -301,6 +301,6 @@ import Testing
     #expect(ARCReservedBrowserShortcut("c", [.command, .shift]))
     #expect(ARCReservedBrowserShortcut("c", [.command, .shift, .option]))
     #expect(!ARCReservedBrowserShortcut("c", [.command, .shift, .control]))
-    #expect(ShortcutCatalog.displayKeys(for: .inspectorCopy) == "⇧⌘C")
+    #expect(ShortcutCatalog.displayKeys(for: .inspectorCopy) == "⌥⇧⌘C")
   }
 }

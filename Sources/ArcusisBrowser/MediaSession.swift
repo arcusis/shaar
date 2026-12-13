@@ -45,6 +45,8 @@ struct MediaSessionState: Equatable, Sendable {
   var artwork: URL?
   var actions: Set<MediaSessionAction>
   var hasVideo: Bool
+  /// Finite video with no audio track. Older engines omit this evidence.
+  var videoOnlyClip = false
   var canSeek: Bool
   var muted: Bool
   /// The playing element is muted or at zero volume in the page.
@@ -93,9 +95,15 @@ struct MediaSessionState: Equatable, Sendable {
       silent: payload["silent"] as? Bool ?? false,
       pictureInPicture: PictureInPictureVideo(payload: payload["pictureInPicture"]),
       volume: Self.parseVolume(payload["volume"]))
+    videoOnlyClip = hasVideo && payload["videoOnlyClip"] as? Bool == true
   }
 
   var isPlaying: Bool { playbackState == .playing }
+
+  /// A native session can play without exposing an element volume.
+  var isPlayingUnmuted: Bool { isPlaying && !silent && !muted && volume != 0 }
+
+  var prefersPlaybackControls: Bool { isPlayingUnmuted && !videoOnlyClip }
 
   func supports(_ action: MediaSessionAction) -> Bool { actions.contains(action) }
 

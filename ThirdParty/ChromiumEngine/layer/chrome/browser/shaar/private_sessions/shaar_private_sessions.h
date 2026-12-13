@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "base/memory/raw_ptr.h"
+#include "base/memory/weak_ptr.h"
 #include "base/sequence_checker.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/profiles/profile_observer.h"
@@ -32,8 +33,8 @@ bool RestorePrivateProfileAutofillPreferences(Profile* otr);
 std::string PrivateProfilePrivacyStatus(Profile* otr);
 
 // Owns Shaar's identity and lease for Chromium's primary OTR profile. The
-// ProfileManager remains the owner of the Profile itself; this registry keeps
-// it alive by retaining a live session until every child handle is closed.
+// ProfileManager owns the Profile and may retire it before the last handle
+// closes. Keep handle accounting independent of browser context lifetime.
 class PrivateSessionRegistry : public ProfileObserver {
  public:
   enum class EventState { kOpened, kClosing, kClosed };
@@ -44,7 +45,7 @@ class PrivateSessionRegistry : public ProfileObserver {
     std::string id;
     std::string profile_id;
     raw_ptr<Profile> parent = nullptr;
-    raw_ptr<Profile> otr = nullptr;
+    base::WeakPtr<Profile> otr;
     size_t open_handles = 0;
     size_t children = 0;
     bool closing = false;
@@ -73,6 +74,8 @@ class PrivateSessionRegistry : public ProfileObserver {
   void Shutdown();
 
  private:
+  bool HasOTRLease(Profile* otr) const;
+  void DetachOTR(Profile* otr);
   void MaybeRetire(Session* session);
   bool IsLive(const Session* session) const;
   void Emit(const Session& session, EventState state);

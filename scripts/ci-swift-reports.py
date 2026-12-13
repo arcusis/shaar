@@ -16,6 +16,9 @@ CASE_EVENT = re.compile(r"^Test Case '(.+)' (started|passed|failed|skipped)(?: \
 SUITE_END = re.compile(r"^Test Suite '(?:All tests|Selected tests)' (?:passed|failed) at ")
 TOTAL = re.compile(r"^\s*Executed ([0-9]+) tests?\b")
 SWIFT_TEST_TOTAL = re.compile(r"Test run with ([0-9]+) tests?\b")
+XCTEST_MARKER = re.compile(r"^[ \t]*(?:Test (?:Case|Suite)\b|Executed [0-9]+ tests?\b)", re.MULTILINE)
+SWIFT_SUMMARY = re.compile(
+    r"^(?:[✔✘] )?Test run with ([0-9]+) tests?(?: in [0-9]+ suites?)? (?:passed|failed)\b", re.MULTILINE)
 
 
 def case_identity(label: str) -> tuple[str, str]:
@@ -71,11 +74,18 @@ def xctest_cases(text: str, *, allow_empty: bool = False) -> list[ET.Element]:
 
 def write_reports(log: Path, directory: Path) -> None:
     text = log.read_text()
-    cases = xctest_cases(text, allow_empty=True)
+    # Split test products can omit XCTest entirely for a Swift Testing filter.
+    # Any XCTest evidence still requires its complete, balanced transcript.
+    expected_native_count = sum(int(match.group(1)) for match in SWIFT_TEST_TOTAL.finditer(text))
+    if not XCTEST_MARKER.search(text) and expected_native_count > 0:
+        if sum(int(match.group(1)) for match in SWIFT_SUMMARY.finditer(text)) != expected_native_count:
+            raise ValueError("Swift Testing log has an incomplete run summary")
+        cases = []
+    else:
+        cases = xctest_cases(text, allow_empty=True)
     native = sorted(directory.glob("swift*-swift-testing.xml"))
     # XCTest-only filters still start Swift Testing, which reports zero tests and
     # writes no native JUnit XML. A run that executed Swift Testing cases must.
-    expected_native_count = sum(int(match.group(1)) for match in SWIFT_TEST_TOTAL.finditer(text))
     if expected_native_count > 0 and not native:
         raise ValueError("Swift Testing ran without producing its native JUnit XML")
     native_case_count = 0

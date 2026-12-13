@@ -10,6 +10,10 @@ import Testing
 @testable import ShaarVerification
 
 @Suite struct PrivatePrivacyEvidenceTests {
+  private let preferenceKeys = [
+    "credentials_enable_service", "autofill.profile_enabled", "autofill.credit_card_enabled",
+  ]
+
   @Test func permissionPresentationRequiresTemporaryRendererVisibilityAndHiddenWindows() {
     let observations: [String: Any] = [
       "before": "hidden", "during": "visible", "completion": "visible", "after": "hidden",
@@ -27,14 +31,9 @@ import Testing
   }
 
   @Test func nativePreferencesPreserveBothControlsAndWildcardRejection() {
-    let normalDefaults: [String: Bool] = [
-      "credentials_enable_service": false,
-      "autofill.profile_enabled": true,
-      "autofill.credit_card_enabled": true,
-    ]
     var status: [String: Any] = [:]
-    for (key, expectedNormal) in normalDefaults {
-      status[key + "Normal"] = expectedNormal
+    for key in preferenceKeys {
+      status[key + "Normal"] = true
       status[key + "Private"] = false
     }
     let rejected = Int(SHAAR_INVALID_ARGUMENT.rawValue)
@@ -95,29 +94,34 @@ import Testing
   }
 
   @Test func preferencesRequireBothPrivateDenialAndNormalPositiveControl() {
-    let normalDefaults: [String: Bool] = [
-      "credentials_enable_service": false,
-      "autofill.profile_enabled": true,
-      "autofill.credit_card_enabled": true,
-    ]
     var observations: [String: Any] = Dictionary(
-      uniqueKeysWithValues: normalDefaults.map { ($0.key, ["private": false, "normal": $0.value]) })
+      uniqueKeysWithValues: preferenceKeys.map { ($0, ["private": false, "normal": true]) })
     observations["wildcardCookieSetting"] = ["error": "origin must be an http(s) origin"]
     #expect(PrivatePrivacyEvidence.preferences(observations).values.allSatisfy { $0 })
-    for (key, expectedNormal) in normalDefaults {
-      for invalid: Any in [
-        "false", ["normal": expectedNormal], ["private": true, "normal": !expectedNormal],
+    for key in preferenceKeys {
+      for invalid: [String: Any] in [
+        ["normal": true], ["normal": true, "private": true], ["normal": true, "private": 0],
       ] {
         var changed = observations
         changed[key] = invalid
-        #expect(
-          PrivatePrivacyEvidence.preferences(changed)["privateAutofillAndPasswordSavingOff"]
-            == false)
+        let checks = PrivatePrivacyEvidence.preferences(changed)
+        #expect(checks["privateAutofillAndPasswordSavingOff"] == false)
+        #expect(checks["normalAutofillPreferencesUnchanged"] == true)
       }
-      var changed = observations
-      changed[key] = ["private": false]
-      #expect(
-        PrivatePrivacyEvidence.preferences(changed)["normalAutofillPreferencesUnchanged"] == false)
+      for invalid: [String: Any] in [
+        ["private": false], ["private": false, "normal": false], ["private": false, "normal": 1],
+      ] {
+        var changed = observations
+        changed[key] = invalid
+        let checks = PrivatePrivacyEvidence.preferences(changed)
+        #expect(checks["normalAutofillPreferencesUnchanged"] == false)
+        #expect(checks["privateAutofillAndPasswordSavingOff"] == true)
+      }
+      var malformed = observations
+      malformed[key] = "false"
+      let checks = PrivatePrivacyEvidence.preferences(malformed)
+      #expect(checks["privateAutofillAndPasswordSavingOff"] == false)
+      #expect(checks["normalAutofillPreferencesUnchanged"] == false)
     }
     observations["wildcardCookieSetting"] = ["error": "unrelated failure"]
     #expect(

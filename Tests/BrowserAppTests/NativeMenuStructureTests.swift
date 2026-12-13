@@ -439,7 +439,10 @@ import Testing
   #expect(item("New Mini Window")?.keyEquivalentModifierMask == [.command, .option])
   #expect(item("New space…")?.keyEquivalent == "S")
   #expect(item("New Folder")?.keyEquivalentModifierMask == [.command, .control])
-  #expect(item("Copy URL")?.keyEquivalentModifierMask == [.command, .option, .shift])
+  #expect(item("Copy URL")?.keyEquivalent == "c")
+  #expect(item("Copy URL")?.keyEquivalentModifierMask == [.command, .shift])
+  #expect(item("Copy for AI")?.keyEquivalent == "c")
+  #expect(item("Copy for AI")?.keyEquivalentModifierMask == [.command, .option, .shift])
   #expect(item("Open source")?.keyEquivalent == "o")
   #expect(item("Open source")?.keyEquivalentModifierMask == [.command, .option])
   #expect(item("Copy for agent")?.keyEquivalent == "a")
@@ -485,4 +488,77 @@ import Testing
   #expect(NativeBrowserHost.copyURLMenuAvailable(in: privateStore, menusEnabled: true))
   #expect(!NativeBrowserHost.copyURLMenuAvailable(in: BrowserStore(), menusEnabled: true))
   #expect(!NativeBrowserHost.copyURLMenuAvailable(in: privateStore, menusEnabled: false))
+}
+
+@Test @MainActor func cmdShiftCRoutesToCopyURLAndCleansTrackingWithToast() async throws {
+  @MainActor
+  final class CopyURLTarget: NSObject, NSMenuItemValidation {
+    let store: BrowserStore
+    let pasteboard: NSPasteboard
+    var copyURLCalls = 0
+    var inspectorCopyCalls = 0
+
+    init(store: BrowserStore, pasteboard: NSPasteboard) {
+      self.store = store
+      self.pasteboard = pasteboard
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+      if item.action == NSSelectorFromString("copyCurrentURL:") {
+        return NativeBrowserHost.copyURLMenuAvailable(in: store, menusEnabled: true)
+      }
+      return false
+    }
+
+    @objc func copyCurrentURL(_ sender: NSMenuItem) {
+      copyURLCalls += 1
+      NativeBrowserHost.copyCurrentURL(in: store, menusEnabled: true, to: pasteboard)
+    }
+
+    @objc func menuAction(_ sender: NSMenuItem) {
+      inspectorCopyCalls += 1
+    }
+  }
+
+  _ = NSApplication.shared
+  let store = BrowserStore()
+  store.toastDuration = .zero
+  store.perform(
+    .open(URL(string: "https://example.com/article?utm_source=x&fbclid=y&ttclid=z&id=42")!))
+  let pasteboard = NSPasteboard.withUniqueName()
+  defer { pasteboard.releaseGlobally() }
+  let target = CopyURLTarget(store: store, pasteboard: pasteboard)
+  let menu = NativeBrowserHost.makeMenu(target: target)
+  let page = ChromiumPageContainerView()
+  let event = NSEvent.keyEvent(
+    with: .keyDown, location: .zero, modifierFlags: [.command, .shift], timestamp: 0,
+    windowNumber: 0, context: nil, characters: "C", charactersIgnoringModifiers: "c",
+    isARepeat: false, keyCode: 8)!
+
+  #expect(ShortcutPageRouting.route(event, menu: menu, responder: page))
+  #expect(target.copyURLCalls == 1)
+  #expect(target.inspectorCopyCalls == 0)
+  #expect(pasteboard.string(forType: .string) == "https://example.com/article?id=42")
+  #expect(store.toast == ShellL10n.string("Copied URL"))
+
+  // Both presses run on the main actor before the first dismissal can run.
+  // Await that exact task instead of racing a short timer on a busy runner.
+  let firstDismissal = try #require(store.toastTask)
+  store.toastDuration = .seconds(60)
+  #expect(ShortcutPageRouting.route(event, menu: menu, responder: page))
+  let replacement = try #require(store.toastTask)
+  await firstDismissal.value
+  #expect(firstDismissal.isCancelled)
+  #expect(!replacement.isCancelled)
+  #expect(store.toast == ShellL10n.string("Copied URL"))
+
+  store.toastDuration = .zero
+  #expect(ShortcutPageRouting.route(event, menu: menu, responder: page))
+  let finalDismissal = try #require(store.toastTask)
+  await finalDismissal.value
+  #expect(replacement.isCancelled)
+  #expect(target.copyURLCalls == 3)
+  #expect(target.inspectorCopyCalls == 0)
+  #expect(store.toast == nil)
+  #expect(store.toastTask == nil)
 }

@@ -303,7 +303,7 @@ struct LibraryDownloadsView: View {
       let url = downloads?.fileForDrag(
         id: item.id, profileID: profileID, selectedProfileID: currentProfileID)
     else { return NSItemProvider() }
-    return NSItemProvider(contentsOf: url) ?? NSItemProvider()
+    return DownloadDragItemProvider.make(for: url)
   }
 
   private func subtitle(_ item: BrowserDownload) -> String {

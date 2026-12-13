@@ -1,6 +1,23 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Copy as Plain Text": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Copy as Plain Text"}},"he":{"stringUnit":{"state":"translated","value":"העתקה כטקסט פשוט"}}}},
+    "Copy as Markdown": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Copy as Markdown"}},"he":{"stringUnit":{"state":"translated","value":"העתקה בפורמט Markdown"}}}},
+    "Copy Quote with Source": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Copy Quote with Source"}},"he":{"stringUnit":{"state":"translated","value":"העתקת ציטוט עם מקור"}}}},
+    "Open Link in New Tab": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Open Link in New Tab"}},"he":{"stringUnit":{"state":"translated","value":"פתיחת הקישור בלשונית חדשה"}}}},
+    "Copy Link Address": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Copy Link Address"}},"he":{"stringUnit":{"state":"translated","value":"העתקת כתובת הקישור"}}}},
+    "Copy Clean Link": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Copy Clean Link"}},"he":{"stringUnit":{"state":"translated","value":"העתקת קישור נקי"}}}},
+    "Copy Link as Markdown": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Copy Link as Markdown"}},"he":{"stringUnit":{"state":"translated","value":"העתקת הקישור בפורמט Markdown"}}}},
+    "Open Image in New Tab": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Open Image in New Tab"}},"he":{"stringUnit":{"state":"translated","value":"פתיחת התמונה בלשונית חדשה"}}}},
+    "Copy Image": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Copy Image"}},"he":{"stringUnit":{"state":"translated","value":"העתקת תמונה"}}}},
+    "Copy Image Address": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Copy Image Address"}},"he":{"stringUnit":{"state":"translated","value":"העתקת כתובת התמונה"}}}},
+    "Download Image": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Download Image"}},"he":{"stringUnit":{"state":"translated","value":"הורדת תמונה"}}}},
+    "Image downloaded": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Image downloaded"}},"he":{"stringUnit":{"state":"translated","value":"התמונה הורדה"}}}},
+    "Could not copy image": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Could not copy image"}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן להעתיק את התמונה"}}}},
+    "Could not download image": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Could not download image"}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן להוריד את התמונה"}}}},
+    "Duplicate Tab": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Duplicate Tab"}},"he":{"stringUnit":{"state":"translated","value":"שכפול לשונית"}}}},
+    "Close Other Tabs": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Close Other Tabs"}},"he":{"stringUnit":{"state":"translated","value":"סגירת לשוניות אחרות"}}}},
+    "Inspect": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Inspect"}},"he":{"stringUnit":{"state":"translated","value":"בדיקה"}}}},
     "Could not load private cookie settings.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Could not load private cookie settings."}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן לטעון את הגדרות העוגיות בגלישה פרטית."}}}},
     "Could not update private cookie settings. Try again.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Could not update private cookie settings. Try again."}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן לעדכן את הגדרות העוגיות בגלישה פרטית. כדאי לנסות שוב."}}}},
     "Could not load this profile. Try again.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Could not load this profile. Try again."}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן לטעון את הפרופיל. כדאי לנסות שוב."}}}},
@@ -8,6 +25,7 @@
     "Next Window": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Next Window"}},"he":{"stringUnit":{"state":"translated","value":"החלון הבא"}}}},
     "Browser sidebar": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Browser sidebar"}},"he":{"stringUnit":{"state":"translated","value":"סרגל הצד של הדפדפן"}}}},
     "Enter Full Screen": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Enter Full Screen"}},"he":{"stringUnit":{"state":"translated","value":"כניסה למסך מלא"}}}},
+    "Press Esc to exit full screen": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Press Esc to exit full screen"}},"he":{"stringUnit":{"state":"translated","value":"ליציאה ממסך מלא יש ללחוץ על Esc"}}}},
     "Emoji & Symbols": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Emoji & Symbols"}},"he":{"stringUnit":{"state":"translated","value":"אימוג׳י וסמלים"}}}},
     "Paste and Match Style": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Paste and Match Style"}},"he":{"stringUnit":{"state":"translated","value":"הדבקה והתאמת סגנון"}}}},
     "Could not complete the browser window action. Try again.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Could not complete the browser window action. Try again."}},"he":{"stringUnit":{"state":"translated","value":"לא ניתן להשלים את הפעולה בחלון הדפדפן. כדאי לנסות שוב."}}}},
@@ -1046,6 +1064,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "העתקה"
+          }
+        }
+      }
+    },
+    "Copied URL": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copied URL"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הכתובת הועתקה"
           }
         }
       }

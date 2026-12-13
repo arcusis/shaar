@@ -8,6 +8,7 @@
 #include <string>
 #include <memory>
 
+#include "base/values.h"
 #include "chrome/browser/shaar/engine/shaar_module_registry.h"
 #include "services/media_session/public/mojom/media_session.mojom.h"
 
@@ -32,6 +33,7 @@ std::u16string VolumeScriptForTesting(double value);
 std::u16string ElementActionScriptForTesting(uint32_t command, double value);
 
 // Pure helpers used by the handler and its focused unit tests.
+void ApplyPictureInPictureState(base::DictValue& state, bool active);
 bool IsValidControl(uint32_t command, double value, bool has_value);
 bool MapSessionAction(uint32_t command,
                      media_session::mojom::MediaSessionAction* action);

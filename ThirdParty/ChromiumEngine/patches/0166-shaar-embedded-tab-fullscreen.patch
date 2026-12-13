@@ -1,0 +1,69 @@
+--- a/chrome/browser/ui/exclusive_access/fullscreen_controller.h
++++ b/chrome/browser/ui/exclusive_access/fullscreen_controller.h
+@@ -247,6 +247,7 @@
+     STATE_INVALID,
+     STATE_NORMAL,
+     STATE_BROWSER_FULLSCREEN,
++    STATE_SHAAR_EMBEDDED,
+   };
+   // The state before entering tab fullscreen mode via webkitRequestFullScreen.
+   // When not in tab fullscreen, it is STATE_INVALID.
+--- a/chrome/browser/ui/exclusive_access/fullscreen_controller.cc
++++ b/chrome/browser/ui/exclusive_access/fullscreen_controller.cc
+@@ -33,6 +33,7 @@
+ #include "content/public/browser/permission_controller.h"
+ #include "content/public/browser/permission_descriptor_util.h"
+ #include "content/public/browser/render_frame_host.h"
++#include "content/public/browser/render_widget_host.h"
+ #include "content/public/browser/render_widget_host_view.h"
+ #include "content/public/browser/web_contents.h"
+ #include "services/metrics/public/cpp/metrics_utils.h"
+@@ -240,6 +241,25 @@
+   }
+   SetTabWithExclusiveAccess(web_contents);
+   requesting_origin_ = requesting_frame->GetLastCommittedOrigin();
++
++#if BUILDFLAG(IS_MAC)
++  // Shaar presents WebContents in its own NSWindow. Its backing BrowserView
++  // stays hidden. Keep exclusive access, kContent, security drops and Escape
++  // without transitioning that second window into a different Space.
++  if (base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder")) {
++    state_prior_to_tab_fullscreen_ = STATE_SHAAR_EMBEDDED;
++    tab_fullscreen_ = true;
++    PostFullscreenChangeNotification();
++    // The host may already fill its display. Blink needs a visual properties
++    // update to resolve requestFullscreen() even when the bounds do not change.
++    if (auto* view = web_contents->GetRenderWidgetHostView()) {
++      if (auto* widget = view->GetRenderWidgetHost()) {
++        widget->SynchronizeVisualProperties();
++      }
++    }
++    return;
++  }
++#endif
+ 
+   if (was_window_fullscreen_for_tab_or_pending) {
+     // While an element is in fullscreen, requesting fullscreen for a different
+@@ -301,6 +321,22 @@
+ 
+   ExclusiveAccessContext* exclusive_access_context =
+       exclusive_access_manager()->context();
++
++#if BUILDFLAG(IS_MAC)
++  if (state_prior_to_tab_fullscreen_ == STATE_SHAAR_EMBEDDED) {
++    // The backing browser never entered fullscreen. Notify the renderer via
++    // the no-resize exit path, then release popunders as on a native exit.
++    auto weak_ptr = weak_ptr_factory_.GetWeakPtr();
++    NotifyTabExclusiveAccessLost();
++    if (weak_ptr) {
++      PostFullscreenChangeNotification();
++      if (!IsTabFullscreen()) {
++        popunder_preventer_.reset();
++      }
++    }
++    return;
++  }
++#endif
+ 
+   if (!exclusive_access_context->IsFullscreen()) {
+     return;

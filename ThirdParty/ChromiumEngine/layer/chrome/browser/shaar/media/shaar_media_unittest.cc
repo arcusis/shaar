@@ -9,6 +9,35 @@
 #include "services/media_session/public/mojom/media_session.mojom.h"
 #include "testing/gtest/include/gtest/gtest.h"
 
+TEST(ShaarMediaTest, NativePiPOverridesStaleElementSamplesInBothDirections) {
+  base::DictValue state;
+  state.Set("pipVideoState", "none");
+  state.Set("pipVideoIsLive", false);
+  shaar::media::ApplyPictureInPictureState(state, true);
+  ASSERT_TRUE(state.FindString("pipVideoState"));
+  EXPECT_EQ(*state.FindString("pipVideoState"), "inPictureInPicture");
+  EXPECT_EQ(state.FindBool("hasVideo"), true);
+  EXPECT_FALSE(state.FindBool("pipVideoIsLive").has_value());
+
+  state.Set("pipVideoIsLive", false);
+  shaar::media::ApplyPictureInPictureState(state, true);
+  EXPECT_EQ(state.FindBool("pipVideoIsLive"), false);
+  shaar::media::ApplyPictureInPictureState(state, false);
+  ASSERT_TRUE(state.FindString("pipVideoState"));
+  EXPECT_EQ(*state.FindString("pipVideoState"), "none");
+  EXPECT_FALSE(state.FindBool("pipVideoIsLive").has_value());
+}
+
+TEST(ShaarMediaTest, NativePiPDoesNotRequireAnElementOrMediaSession) {
+  base::DictValue state;
+  shaar::media::ApplyPictureInPictureState(state, true);
+  ASSERT_TRUE(state.FindString("pipVideoState"));
+  EXPECT_EQ(*state.FindString("pipVideoState"), "inPictureInPicture");
+  EXPECT_EQ(state.FindBool("hasVideo"), true);
+  EXPECT_FALSE(state.FindBool("pipVideoIsLive").has_value());
+  EXPECT_FALSE(state.contains("supportedActions"));
+}
+
 TEST(ShaarMediaTest, ValidatesValueBoundsAndPresenceByCommand) {
   EXPECT_TRUE(shaar::media::IsValidControl(SHAAR_MEDIA_SET_ELEMENT_VOLUME, 0.5, true));
   EXPECT_FALSE(shaar::media::IsValidControl(SHAAR_MEDIA_SET_ELEMENT_VOLUME, 1.1, true));
@@ -32,8 +61,8 @@ TEST(ShaarMediaTest, ElementControlsSeekTenSecondsAndRequestNativePiP) {
             std::u16string::npos);
   const std::u16string pip = shaar::media::ElementActionScriptForTesting(
       SHAAR_MEDIA_PIP_ENTER, 0);
-  EXPECT_NE(pip.find(u"requestPictureInPicture()"), std::u16string::npos);
-  EXPECT_NE(pip.find(u"element.disablePictureInPicture"),
+  EXPECT_NE(pip.find(u"best.requestPictureInPicture()"), std::u16string::npos);
+  EXPECT_NE(pip.find(u"best.disablePictureInPicture"),
             std::u16string::npos);
   EXPECT_TRUE(pip.ends_with(u"})()"));
 }
@@ -48,13 +77,13 @@ TEST(ShaarMediaTest, MapsOnlySupportedChromiumSessionActions) {
   EXPECT_FALSE(shaar::media::MapSessionAction(SHAAR_MEDIA_PIP_SKIP, &action));
 }
 
-TEST(ShaarMediaTest, ElementVolumeScriptTargetsOnlyPlayingPageMedia) {
+TEST(ShaarMediaTest, VolumeUsesTheSameSingleElementSelectionAsPlayback) {
   const std::u16string script = shaar::media::VolumeScriptForTesting(0.625);
-  EXPECT_NE(script.find(u"document.querySelectorAll('audio,video')"),
-            std::u16string::npos);
-  EXPECT_NE(script.find(u"!element.paused&&!element.ended"),
-            std::u16string::npos);
-  EXPECT_NE(script.find(u"element.volume=0.625"), std::u16string::npos);
+  EXPECT_EQ(script, shaar::media::ElementActionScriptForTesting(
+                        SHAAR_MEDIA_SET_ELEMENT_VOLUME, 0.625));
+  EXPECT_NE(script.find(u"command=8,value=0.625"), std::u16string::npos);
+  EXPECT_NE(script.find(u"best.volume=value"), std::u16string::npos);
+  EXPECT_EQ(script.find(u"element.volume=value"), std::u16string::npos);
 }
 
 TEST(ShaarMediaTest, RegistersItsModuleAndOperationHandler) {

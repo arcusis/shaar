@@ -35,8 +35,8 @@ final class MediaPlaybackModel {
     lastStarted.removeAll()
   }
 
-  /// A hidden tab that has played: a playing tab first, then the one that started most recently.
-  /// Visible tabs are left to their pages; a tab that never played stays out of the player.
+  /// Prefer unmuted playback over silent previews, then paused tracks.
+  /// The most recent start breaks ties between hidden tabs that have played.
   func miniPlayerTabID(hiding visible: Set<UUID>) -> UUID? {
     sessions.keys
       .filter { !visible.contains($0) && lastStarted[$0] != nil }
@@ -44,6 +44,8 @@ final class MediaPlaybackModel {
   }
 
   private func rank(_ tabID: UUID) -> (Int, Int) {
-    (sessions[tabID]?.isPlaying == true ? 1 : 0, lastStarted[tabID] ?? 0)
+    let started = lastStarted[tabID] ?? 0
+    guard let state = sessions[tabID], state.isPlaying else { return (0, started) }
+    return (state.prefersPlaybackControls ? 2 : 1, started)
   }
 }

@@ -8,6 +8,7 @@ const origin = process.env.SITE_CHECK_ORIGIN ?? "http://localhost:8787";
 const paths = [
   "/",
   "/download/",
+  "/handbook/",
   "/changelog/",
   "/building/",
   "/privacy/",
@@ -37,6 +38,7 @@ for (const path of paths) {
 const redirect = await fetch(`${origin}/download`, { redirect: "manual" });
 assert.equal(redirect.status, 307);
 assert.equal(new URL(redirect.headers.get("location") ?? "", origin).pathname, "/download/");
+await redirect.body?.cancel();
 const missing = await fetch(`${origin}/this-page-does-not-exist/`);
 assert.equal(missing.status, 404);
 assert.match(await missing.text(), /Page not found/);
@@ -49,11 +51,14 @@ for (const path of ["/404", "/404/", "/404.html"]) {
 }
 const appcast = await fetch(`${origin}/appcast.xml`);
 assert.equal(appcast.status, 404, "The website must not serve a replacement appcast.");
+await appcast.body?.cancel();
 for (const path of [
   "/assets/client.js",
   "/assets/home.js",
   "/assets/styles.css",
   "/assets/shaar-logo.svg",
+  "/assets/gateway-small.webp",
+  "/assets/gateway.webp",
   "/assets/geist-mono.woff2",
   "/assets/screens/page-arcusis.webp",
   "/robots.txt",
@@ -61,7 +66,13 @@ for (const path of [
 ]) {
   const response = await fetch(`${origin}${path}`);
   assert.equal(response.status, 200, path);
+  const data = Buffer.from(await response.arrayBuffer());
+  assert.ok(data.length > 0, `Empty asset at ${path}`);
+  if (path.endsWith(".webp")) {
+    assert.equal(data.toString("ascii", 0, 4), "RIFF", path);
+    assert.equal(data.toString("ascii", 8, 12), "WEBP", path);
+  }
 }
 console.log(
-  "Wrangler HTTP checks passed: 8 pages, headers, assets, directory redirect, 404, and appcast boundary.",
+  "Wrangler HTTP checks passed: 9 pages, headers, assets, directory redirect, 404, and appcast boundary.",
 );

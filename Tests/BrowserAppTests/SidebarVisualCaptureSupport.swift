@@ -103,9 +103,12 @@ final class MountedChromeSidebar {
     return false
   }
 
-  func capture(to url: URL, requiredText: [String] = []) async throws -> (width: Int, height: Int) {
+  func capture(to url: URL, requiredText: [String] = [], textBands: [Range<Int>] = []) async throws
+    -> (width: Int, height: Int)
+  {
     let root = try SidebarVisualCaptureSupport.prepare()
-    var entry: [String: Any] = ["file": url.lastPathComponent, "status": "failed"]
+    var entry: [String: Any] = ["file": url.lastPathComponent]
+    var stage = "layout"
     do {
       let deadline = ContinuousClock.now + .seconds(5)
       let minimumSettle = ContinuousClock.now + .milliseconds(250)
@@ -123,6 +126,7 @@ final class MountedChromeSidebar {
         try await Task.sleep(for: .milliseconds(16))
       }
       guard settled == 3 else { throw SidebarVisualCaptureError.layoutTimeout }
+      stage = "render"
       let bitmap = try VisualCapture.render(host, to: url)
       guard let image = bitmap.cgImage else { throw SidebarVisualCaptureError.emptyImage }
       let expectedWidth = Int(size.width * VisualCapture.scale)
@@ -136,6 +140,7 @@ final class MountedChromeSidebar {
       guard bitmap.pixelsWide == expectedWidth, bitmap.pixelsHigh == expectedHeight else {
         throw SidebarVisualCaptureError.unexpectedPixelSize
       }
+      stage = "opacity"
       let alpha = try alphaCounts(image)
       entry["pixelWidth"] = bitmap.pixelsWide
       entry["pixelHeight"] = bitmap.pixelsHigh
@@ -146,18 +151,32 @@ final class MountedChromeSidebar {
       guard alpha["transparent"] == 0, alpha["translucent"] == 0 else {
         throw SidebarVisualCaptureError.nonOpaqueImage
       }
-      let lines = try VisualTextRecognition.lines(in: url)
-      entry["visibleText"] = lines
       entry["requiredText"] = requiredText
+      let lines: [String]
+      if textBands.isEmpty {
+        stage = "OCR"
+        lines = try VisualTextRecognition.lines(in: url)
+      } else {
+        entry["textBands"] = textBands.map { [$0.lowerBound, $0.upperBound] }
+        lines = try textBands.flatMap { rows in
+          stage = "OCR rows \(rows)"
+          return try VisualTextRecognition.lines(in: url, rows: rows)
+        }
+      }
+      stage = "required text"
+      entry["visibleText"] = lines
       let visible = lines.joined(separator: " ")
       guard requiredText.allSatisfy({ visible.range(of: $0, options: .caseInsensitive) != nil })
       else {
         throw SidebarVisualCaptureError.requiredTextMissing
       }
       entry["status"] = "passed"
+      stage = "manifest"
       try SidebarVisualCaptureSupport.record(root: root, entry: entry)
       return (bitmap.pixelsWide, bitmap.pixelsHigh)
     } catch {
+      entry["status"] = "failed"
+      entry["failedStage"] = stage
       entry["error"] = String(describing: error)
       try SidebarVisualCaptureSupport.record(root: root, entry: entry)
       throw error

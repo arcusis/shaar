@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import AppKit
 import BrowserCore
 import SwiftUI
 
@@ -22,7 +23,40 @@ enum SpaceEditorFocus: Hashable {
   case theme
 }
 
+/// SwiftUI's onAppear can run before the sheet has presented the popover's anchor.
+struct SpaceIconPopoverAnchor: NSViewControllerRepresentable {
+  let onFirstAppearance: () -> Void
+
+  func makeNSViewController(context: Context) -> Controller {
+    let controller = Controller()
+    controller.onFirstAppearance = onFirstAppearance
+    return controller
+  }
+
+  func updateNSViewController(_ controller: Controller, context: Context) {}
+
+  final class Controller: NSViewController {
+    var onFirstAppearance: (() -> Void)?
+
+    override func loadView() { view = NSView() }
+
+    override func viewDidAppear() {
+      super.viewDidAppear()
+      // Showing the same sheet again must not reopen a dismissed picker.
+      let action = onFirstAppearance
+      onFirstAppearance = nil
+      action?()
+    }
+  }
+}
+
 struct SpaceEditor: View {
+  static func shouldPresentIconPopover(
+    focus: SpaceEditorFocus, isPresented: Bool, isFinished: Bool
+  ) -> Bool {
+    focus == .icon && !isPresented && !isFinished
+  }
+
   let store: BrowserStore
   let route: SpaceEditorRoute
   @Environment(\.dismiss) private var dismiss
@@ -57,7 +91,13 @@ struct SpaceEditor: View {
       HStack(spacing: 12) {
         SymbolPickerButton(
           symbol: $symbol, isPresented: $iconIsPresented,
-          accessibilityLabel: SettingsL10n.string("Change Space Icon"))
+          accessibilityLabel: SettingsL10n.string("Change Space Icon")
+        )
+        .background {
+          if store.spaceEditorFocus == .icon {
+            SpaceIconPopoverAnchor(onFirstAppearance: presentIconIfNeeded)
+          }
+        }
         TextField(SettingsL10n.string("Space name"), text: $name)
           .textFieldStyle(.plain).font(.title3.weight(.semibold))
           .focused($nameIsFocused).onSubmit { submit() }
@@ -84,7 +124,6 @@ struct SpaceEditor: View {
     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
     .onAppear {
       nameIsFocused = store.spaceEditorFocus == .name
-      iconIsPresented = store.spaceEditorFocus == .icon
     }
     .onChange(of: name) { _, _ in applyLive() }
     .onChange(of: appearance) { _, _ in applyLive() }
@@ -105,6 +144,14 @@ struct SpaceEditor: View {
     } message: {
       Text(route.spaceID.map { store.spaceRemovalImpact($0).message } ?? "")
     }
+  }
+
+  private func presentIconIfNeeded() {
+    guard
+      Self.shouldPresentIconPopover(
+        focus: store.spaceEditorFocus, isPresented: iconIsPresented, isFinished: finished)
+    else { return }
+    iconIsPresented = true
   }
 
   private var profileSection: some View {

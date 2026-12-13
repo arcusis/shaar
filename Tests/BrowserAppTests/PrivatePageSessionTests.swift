@@ -10,6 +10,29 @@ import Testing
 
 @Suite @MainActor
 struct PrivatePageSessionTests {
+  @Test func reloadRejectsQuittingRuntimeAndRetiredPrivateSession() throws {
+    let tabID = UUID()
+    let store = BrowserStore(
+      privateSession: try BrowserSession.privateWindow(
+        sourceProfileID: UUID(), firstTabID: tabID))
+    let runtime = PrivateReloadRuntime()
+    let page = PrivatePageSession(
+      runtime: runtime, contextID: UUID().uuidString,
+      windowID: UUID().uuidString, firstTabID: tabID, store: store)
+    defer { page.stopSleepingTabWatch() }
+
+    #expect(store.canReloadTab(tabID))
+    #expect(store.reloadTab(tabID))
+    runtime.quittingForTest = true
+    #expect(!store.canReloadTab(tabID))
+    #expect(!page.reload(tabID))
+    runtime.quittingForTest = false
+    page.retireInspectors()
+    #expect(!store.canReloadTab(tabID))
+    #expect(!page.reload(tabID))
+    #expect(runtime.reloads == [tabID.uuidString])
+  }
+
   @Test func printRequestMustMatchItsCallbackTab() throws {
     let tabID = UUID()
     let store = BrowserStore(
@@ -96,6 +119,19 @@ struct PrivatePageSessionTests {
       tabID, url: "https://recovered.example/", title: "Recovered",
       loading: true, back: false, forward: false)
     #expect(page.failure == nil)
+  }
+}
+
+private final class PrivateReloadRuntime: ARCChromiumRuntime {
+  nonisolated(unsafe) var quittingForTest = false
+  nonisolated(unsafe) var reloads: [String] = []
+  override var isQuitting: Bool { quittingForTest }
+
+  override func reloadPrivateTabID(
+    _ tabID: String, windowID: String, contextID: String, mode: ARCPageReloadMode
+  ) -> Bool {
+    reloads.append(tabID)
+    return true
   }
 }
 

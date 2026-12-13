@@ -1,0 +1,116 @@
+<!doctype html>
+<html data-arcusis-fixture="v1">
+<meta charset="utf-8">
+<title>Silent music controls</title>
+<button id="parity-action" type="button">Play next fixture</button>
+<audio id="song" loop></audio>
+<video id="preview" muted loop playsinline disablepictureinpicture></video>
+<iframe id="child" src="/music-preview"></iframe>
+<script>
+const song = document.querySelector('#song');
+const preview = document.querySelector('#preview');
+let player, wav, failure = '', stage = 'loading', songSeeks = 0, previewSeeks = 0;
+let previews = [];
+let retiredPosition;
+const frames = new Map();
+const fail = error => { failure = error.name || 'Playback failed'; };
+// Consume only the authored WebM frames so Chromium keeps decoding after
+// trusted input releases its renderer visibility lease. Never restart a
+// paused preview: a misrouted music command must still fail the probe.
+async function observePreview(video) {
+  const stream = video.captureStream();
+  if (stream.getAudioTracks().length) throw new Error('Expected video-only WebM');
+  const [track] = stream.getVideoTracks();
+  const reader = new MediaStreamTrackProcessor({track}).readable.getReader();
+  frames.set(video, 0);
+  for (;;) {
+    const {done, value} = await reader.read();
+    if (done) return;
+    value.close();
+    frames.set(video, frames.get(video) + 1);
+  }
+}
+const blobURL = async path => {
+  const response = await fetch(path);
+  if (!response.ok) throw new Error('Missing local media');
+  return URL.createObjectURL(await response.blob());
+};
+window.addEventListener('load', async () => {
+  try {
+    const child = document.querySelector('#child').contentDocument.querySelector('video');
+    previews = [preview, child];
+    const clip = await blobURL('/media-clip.webm');
+    wav = await blobURL('/music.wav');
+    for (const video of previews) {
+      video.src = clip;
+      video.volume = 0.75;
+    }
+    song.src = wav;
+    song.volume = 0.5;
+    stage = 'ready';
+  } catch (error) { fail(error); }
+});
+document.querySelector('#parity-action').onclick = async event => {
+  if (!event.isTrusted || !navigator.userActivation.isActive) {
+    failure = 'No renderer activation';
+    return;
+  }
+  try {
+    if (stage === 'ready' && location.pathname.endsWith('/preview')) {
+      preview.muted = false;
+      await preview.play();
+      observePreview(preview).catch(fail);
+      stage = 'preview';
+    } else if (stage === 'ready') {
+      player = song;
+      navigator.mediaSession.metadata = new MediaMetadata({title: 'Attached song'});
+      await Promise.all([song.play(), ...previews.map(video => video.play())]);
+      song.addEventListener('seeking', () => songSeeks++);
+      for (const video of previews) {
+        video.addEventListener('seeking', () => previewSeeks++);
+        observePreview(video).catch(fail);
+      }
+      stage = 'attached';
+    } else if (stage === 'attached') {
+      // Neither WebM has an audio track. Force a fresh music volume report
+      // after changing both mute flags so stale state cannot satisfy the probe.
+      for (const video of previews) video.muted = false;
+      song.volume = 0.625;
+      stage = 'video-only';
+    } else if (stage === 'video-only') {
+      // Keep both previews playing while the detached track pauses and seeks.
+      song.pause();
+      // Leave the old element loaded and seekable during native controls.
+      retiredPosition = song.currentTime;
+      player = new Audio(wav);
+      player.loop = true;
+      navigator.mediaSession.metadata = new MediaMetadata({title: 'Detached song'});
+      await player.play();
+      stage = 'detached';
+    }
+  } catch (error) { fail(error); }
+};
+// No Media Session action handlers or playback state overrides. Native playback
+// and the element's own position are the independent command observations.
+window.musicState = () => ({
+  stage, failure, songSeeks, previewSeeks,
+  retiredIntact: retiredPosition === undefined || (song.isConnected && song.paused &&
+    song.seekable.length > 0 && Math.abs(song.currentTime - retiredPosition) < 0.1 &&
+    song.volume === 0.375),
+  hidden: document.hidden,
+  previewStates: previews.map(video => ({
+    paused: video.paused, muted: video.muted, volume: video.volume,
+    blocked: video.disablePictureInPicture, width: video.videoWidth,
+    ready: video.readyState, position: video.currentTime, error: video.error?.code ?? 0
+  })),
+  attached: player?.isConnected, paused: player?.paused,
+  position: player?.currentTime, volume: player?.volume,
+  blocked: !document.pictureInPictureEnabled && !document.pictureInPictureElement,
+  previewsIntact: previews.length === 2 && previews.every(video =>
+    video.disablePictureInPicture && video.muted === (stage === 'attached') &&
+    video.volume === 0.75 &&
+    !video.paused && video.videoWidth > 0 && video.currentTime > 0 &&
+    video.seekable.length > 0 && frames.get(video) >= 2)
+});
+</script>
+</html>

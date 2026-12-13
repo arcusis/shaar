@@ -41,7 +41,7 @@ struct SplitPageView<Pane: View, Header: View>: View {
       pane(id)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
-    .background { SplitPaneFocusObserver(onFocus: { onFocus(id) }) }
+    .background { SplitPaneFocusObserver(tabID: id, onFocus: { onFocus(id) }) }
     .clipShape(RoundedRectangle(cornerRadius: 8))
     .overlay {
       RoundedRectangle(cornerRadius: 8)
@@ -284,7 +284,7 @@ struct BrowserSplitPageView: View {
   var body: some View {
     SplitPageView(
       split: split, focusedID: store.session.selectedSpace.selectedTabID,
-      onFocus: { focus($0) },
+      onFocus: { store.focusVisibleSplitPane($0) },
       onWeightsChange: { store.setSplitWeights($0, at: $1, splitID: split.id) }
     ) { id in
       SplitPaneToolbar(store: store, tabID: id, engine: engine)
@@ -303,11 +303,6 @@ struct BrowserSplitPageView: View {
     .padding(2)
     .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: split.root)
   }
-
-  private func focus(_ id: UUID) {
-    guard store.session.selectedSpace.selectedTabID != id else { return }
-    store.focusSplitTab(id)
-  }
 }
 
 struct PrivateSplitPageView: View {
@@ -318,7 +313,7 @@ struct PrivateSplitPageView: View {
   var body: some View {
     SplitPageView(
       split: split, focusedID: store.session.selectedSpace.selectedTabID,
-      onFocus: { store.focusSplitTab($0) },
+      onFocus: { store.focusVisibleSplitPane($0) },
       onWeightsChange: { store.setSplitWeights($0, at: $1, splitID: split.id) }
     ) { id in
       SplitPaneToolbar(store: store, tabID: id, engine: nil)
@@ -330,23 +325,48 @@ struct PrivateSplitPageView: View {
   }
 }
 
+extension BrowserStore {
+  func focusVisibleSplitPane(_ id: UUID) {
+    guard !commandIsOpen, sheet == nil, !isHTMLFullscreen,
+      session.selectedPage?.tab.id != id, selectedSplit?.tabIDs.contains(id) == true
+    else { return }
+    focusSplitTab(id)
+  }
+}
+
 private struct SplitPaneFocusObserver: NSViewRepresentable {
+  let tabID: UUID
   let onFocus: () -> Void
 
   func makeNSView(context: Context) -> SplitPaneFocusView {
     let view = SplitPaneFocusView()
-    view.onFocus = onFocus
+    updateNSView(view, context: context)
     return view
   }
 
   func updateNSView(_ view: SplitPaneFocusView, context: Context) {
+    view.tabID = tabID
     view.onFocus = onFocus
   }
 }
 
-private final class SplitPaneFocusView: NSView {
+final class SplitPaneFocusView: NSView {
+  var tabID: UUID?
   var onFocus: (() -> Void)?
   private var monitor: Any?
+
+  func focusIfHit(_ hit: NSView, ordinaryClick: Bool) {
+    if hit !== self && !hit.isDescendant(of: self) && !self.isDescendant(of: hit) {
+      // The embedded renderer is a sibling of the SwiftUI background. Select
+      // its pane before Chromium dispatches a fullscreen request from this click.
+      guard ordinaryClick, let tabID,
+        let container = ChromiumPageContainerView.latestLiveContainer(for: tabID),
+        let page = container.pageView, page.superview === container,
+        !page.isHiddenOrHasHiddenAncestor, hit === page || hit.isDescendant(of: page)
+      else { return }
+    }
+    onFocus?()
+  }
 
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
@@ -362,15 +382,11 @@ private final class SplitPaneFocusView: NSView {
         let window = self.window, event.window === window,
         self.bounds.contains(self.convert(event.locationInWindow, from: nil))
       else { return event }
-      if let contentView = window.contentView {
-        let contentPoint = contentView.convert(event.locationInWindow, from: nil)
-        if let hit = contentView.hitTest(contentPoint),
-          hit !== self && !hit.isDescendant(of: self) && !self.isDescendant(of: hit)
-        {
-          return event
-        }
-      }
-      self.onFocus?()
+      guard window.attachedSheet == nil,
+        let hit = window.contentView?.hitTest(event.locationInWindow)
+      else { return event }
+      self.focusIfHit(
+        hit, ordinaryClick: event.type == .leftMouseDown && !event.modifierFlags.contains(.control))
       return event
     }
   }

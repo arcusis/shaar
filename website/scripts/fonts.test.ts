@@ -54,8 +54,8 @@ test("CSS and font downloads all use timeout signals", async () => {
   globalThis.fetch = async (input, init) => {
     signals.push(init?.signal);
     if (String(input).includes("api.fontshare.com")) {
-      const family = String(input).includes("clash-display") ? "Clash Display" : "Satoshi";
-      const file = String(input).includes("clash-display") ? "clash-display" : "satoshi";
+      const family = String(input).includes("cabinet-grotesk") ? "Cabinet Grotesk" : "Switzer";
+      const file = String(input).includes("cabinet-grotesk") ? "cabinet-grotesk" : "switzer";
       return new Response(
         `@font-face{font-family:'${family}';src:url('https://fonts.test/${file}.woff2');font-weight:300 900;font-style:normal;}`,
       );
@@ -76,8 +76,8 @@ function fontshareFetch(body: string | ArrayBuffer): typeof fetch {
   return async (input) => {
     const url = String(input);
     if (!url.includes("api.fontshare.com")) return new Response(body);
-    const family = url.includes("clash-display") ? "Clash Display" : "Satoshi";
-    const file = url.includes("clash-display") ? "clash-display" : "satoshi";
+    const family = url.includes("cabinet-grotesk") ? "Cabinet Grotesk" : "Switzer";
+    const file = url.includes("cabinet-grotesk") ? "cabinet-grotesk" : "switzer";
     return new Response(
       `@font-face{font-family:'${family}';src:url('https://fonts.test/${file}.woff2');font-weight:300 900;font-style:normal;}`,
     );
@@ -86,7 +86,7 @@ function fontshareFetch(body: string | ArrayBuffer): typeof fetch {
 
 test("font CSS only accepts HTTPS asset URLs", () => {
   const css = (url: string) =>
-    `@font-face{font-family:'Satoshi';src:url('${url}');font-weight:300 900;font-style:normal;}`;
+    `@font-face{font-family:'Switzer';src:url('${url}');font-weight:300 900;font-style:normal;}`;
   assert.deepEqual(parseFaces(css("http://fonts.test/font.woff2")), []);
   assert.equal(parseFaces(css("//fonts.test/font.woff2"))[0]?.url, "https://fonts.test/font.woff2");
 });
@@ -133,7 +133,7 @@ test("missing cached font file falls back to system fonts", async () => {
   mkdirSync(cache);
   writeFileSync(
     join(cache, "fonts.json"),
-    JSON.stringify([{ family: "Satoshi", file: "satoshi.woff2", weight: "300 900" }]),
+    JSON.stringify([{ family: "Switzer", file: "switzer.woff2", weight: "300 900" }]),
   );
   try {
     assert.deepEqual(await prepareFonts(cache, join(root, "output")), []);
@@ -148,7 +148,7 @@ test("cached font manifest rejects unexpected font paths", async () => {
   mkdirSync(cache);
   writeFileSync(
     join(cache, "fonts.json"),
-    JSON.stringify([{ family: "Satoshi", file: "../outside.woff2", weight: "300 900" }]),
+    JSON.stringify([{ family: "Switzer", file: "../outside.woff2", weight: "300 900" }]),
   );
   try {
     assert.deepEqual(await prepareFonts(cache, join(root, "output")), []);
@@ -166,8 +166,8 @@ test("a successful non-WOFF2 response falls back without caching it", async () =
   try {
     assert.deepEqual(await prepareFonts(cache, output), []);
     assert.equal(existsSync(join(cache, "fonts.json")), false);
-    assert.equal(existsSync(join(output, "satoshi.woff2")), false);
-    assert.equal(existsSync(join(output, "clash-display.woff2")), false);
+    assert.equal(existsSync(join(output, "switzer.woff2")), false);
+    assert.equal(existsSync(join(output, "cabinet-grotesk.woff2")), false);
   } finally {
     globalThis.fetch = originalFetch;
     rmSync(root, { recursive: true, force: true });
@@ -186,7 +186,7 @@ test("a WOFF2 signature with an empty header falls back without caching it", asy
   try {
     assert.deepEqual(await prepareFonts(cache, output), []);
     assert.equal(existsSync(join(cache, "fonts.json")), false);
-    assert.equal(existsSync(join(output, "clash-display.woff2")), false);
+    assert.equal(existsSync(join(output, "cabinet-grotesk.woff2")), false);
   } finally {
     globalThis.fetch = originalFetch;
     rmSync(root, { recursive: true, force: true });
@@ -200,12 +200,12 @@ test("a cached non-WOFF2 file falls back instead of being copied", async () => {
   mkdirSync(cache);
   writeFileSync(
     join(cache, "fonts.json"),
-    JSON.stringify([{ family: "Satoshi", file: "satoshi.woff2", weight: "300 900" }]),
+    JSON.stringify([{ family: "Switzer", file: "switzer.woff2", weight: "300 900" }]),
   );
-  writeFileSync(join(cache, "satoshi.woff2"), "<!doctype html>");
+  writeFileSync(join(cache, "switzer.woff2"), "<!doctype html>");
   try {
     assert.deepEqual(await prepareFonts(cache, output), []);
-    assert.equal(existsSync(join(output, "satoshi.woff2")), false);
+    assert.equal(existsSync(join(output, "switzer.woff2")), false);
     assert.equal(existsSync(join(cache, "fonts.json")), false);
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -242,8 +242,8 @@ test("valid WOFF2 assets are cached and copied", async () => {
   try {
     const faces = await prepareFonts(cache, output);
     assert.equal(faces.length, 2);
-    assert.deepEqual(readFileSync(join(output, "clash-display.woff2")), font);
-    assert.deepEqual(readFileSync(join(output, "satoshi.woff2")), font);
+    assert.deepEqual(readFileSync(join(output, "cabinet-grotesk.woff2")), font);
+    assert.deepEqual(readFileSync(join(output, "switzer.woff2")), font);
   } finally {
     globalThis.fetch = originalFetch;
     rmSync(root, { recursive: true, force: true });
@@ -277,9 +277,9 @@ test("incomplete font CSS falls back without caching a partial manifest", async 
   globalThis.fetch = async (input) => {
     const url = String(input);
     if (url.includes("api.fontshare.com")) {
-      if (url.includes("clash-display"))
+      if (url.includes("cabinet-grotesk"))
         return new Response(
-          "@font-face{font-family:'Clash Display';src:url('https://fonts.test/clash.woff2');font-weight:300 900;font-style:normal;}",
+          "@font-face{font-family:'Cabinet Grotesk';src:url('https://fonts.test/cabinet.woff2');font-weight:300 900;font-style:normal;}",
         );
       return new Response("<!doctype html><title>Unavailable</title>");
     }

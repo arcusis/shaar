@@ -113,18 +113,18 @@
         }
       }
     },
-    "Copy context and screenshot (Command-Shift-C)": {
+    "Copy context and screenshot": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Copy context and screenshot (Command-Shift-C)"
+            "value": "Copy context and screenshot"
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "העתקת ההקשר וצילום האלמנט (Command-Shift-C)"
+            "value": "העתקת ההקשר וצילום האלמנט"
           }
         }
       }

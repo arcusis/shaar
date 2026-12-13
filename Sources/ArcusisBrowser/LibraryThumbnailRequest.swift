@@ -4,51 +4,6 @@
 
 import QuickLookThumbnailing
 
-final class CancellableContinuation<Value: Sendable>: @unchecked Sendable {
-  private enum State {
-    case waiting
-    case installed(CheckedContinuation<Value, Never>)
-    case finished(Value)
-  }
-
-  private let lock = NSLock()
-  private var state = State.waiting
-
-  func install(_ continuation: CheckedContinuation<Value, Never>) {
-    lock.lock()
-    let result: Value?
-    switch state {
-    case .waiting:
-      state = .installed(continuation)
-      result = nil
-    case .installed:
-      lock.unlock()
-      preconditionFailure("A continuation can only be installed once.")
-    case .finished(let value):
-      result = value
-    }
-    lock.unlock()
-    if let result { continuation.resume(returning: result) }
-  }
-
-  func resume(returning value: Value) {
-    lock.lock()
-    let continuation: CheckedContinuation<Value, Never>?
-    switch state {
-    case .waiting:
-      state = .finished(value)
-      continuation = nil
-    case .installed(let installed):
-      state = .finished(value)
-      continuation = installed
-    case .finished:
-      continuation = nil
-    }
-    lock.unlock()
-    continuation?.resume(returning: value)
-  }
-}
-
 final class LibraryThumbnailRequest: @unchecked Sendable {
   typealias Completion = @Sendable (QLThumbnailRepresentation?, (any Error)?) -> Void
   typealias Start = @MainActor (QLThumbnailGenerator.Request, @escaping Completion) -> Void
@@ -72,7 +27,7 @@ final class LibraryThumbnailRequest: @unchecked Sendable {
   }
 
   @MainActor func generate() async -> LibraryThumbnailResult? {
-    let completion = CancellableContinuation<LibraryThumbnailResult?>()
+    let completion = CancellableContinuation<LibraryThumbnailResult?, Never>()
     return await withTaskCancellationHandler {
       await withCheckedContinuation { continuation in
         completion.install(continuation)

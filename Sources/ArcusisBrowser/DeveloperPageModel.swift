@@ -27,6 +27,9 @@ final class DeveloperPageModel {
   var hasActiveSimulation: Bool { simulation.isActive || overridesMayBeActive }
   @ObservationIgnored private var userAgent: String?
   @ObservationIgnored private var builtInToolsOpen = false
+  @ObservationIgnored private var postCloseChecks = 0
+  @ObservationIgnored private var mediaRepairs = 0
+  private let mediaCheckInterval: Duration
   @ObservationIgnored private var mediaMonitor: Task<Void, Never>?
   @ObservationIgnored private var drainTask: Task<Void, Never>?
   @ObservationIgnored var bugReportArchiveWriter: ([String: Data], URL) async throws -> URL = {
@@ -34,9 +37,13 @@ final class DeveloperPageModel {
     try await BugReportArchive.save(files: files, directory: directory)
   }
 
-  init(target: SiteControlTarget, engine: BrowserEngine?) {
+  init(
+    target: SiteControlTarget, engine: BrowserEngine?,
+    mediaCheckInterval: Duration = .milliseconds(500)
+  ) {
     self.target = target
     self.engine = engine
+    self.mediaCheckInterval = mediaCheckInterval
     agentBridge = AgentBridgeModel(target: target) { [weak engine] operation, target, completion in
       guard let engine, !engine.isClosed else {
         completion(nil, AgentBridgeFailure.invalidReply)
@@ -58,8 +65,7 @@ final class DeveloperPageModel {
     guard !closed else { return }
     let changed = self.target.origin != target.origin || self.target.profileID != target.profileID
     let toolsOpen = engine?.runtime.devToolsView(forTabID: target.tabID.uuidString) != nil
-    let toolsChanged = toolsOpen != builtInToolsOpen
-    builtInToolsOpen = toolsOpen
+    let toolsChanged = observeDock(open: toolsOpen)
     if self.target != target { self.target = target }
     agentBridge.update(target: target, committed: committed)
     if changed {
@@ -74,11 +80,16 @@ final class DeveloperPageModel {
       performanceSnapshot = nil
       endSession()
     }
+    if changed || committed {
+      postCloseChecks = 0
+      mediaRepairs = 0
+    }
     if changed || committed || toolsChanged { schedule() }
   }
 
   func set(_ value: DeveloperSimulation) {
     guard !closed, target.origin != nil || value == DeveloperSimulation() else { return }
+    if value != simulation { mediaRepairs = 0 }
     simulation = value
     if let origin = target.origin {
       engine?.store?.preferences.setDeveloperSimulation(value, on: origin, for: target.profileID)
@@ -99,42 +110,58 @@ final class DeveloperPageModel {
     }
   }
 
+  private func observeDock(open: Bool) -> Bool {
+    guard open != builtInToolsOpen else { return false }
+    builtInToolsOpen = open
+    mediaRepairs = 0
+    // The frontend can reset overrides after the first successful close response.
+    postCloseChecks = open ? 0 : 4
+    return true
+  }
+
   private func monitorInspectorMedia() {
-    mediaMonitor?.cancel()
-    mediaMonitor = nil
-    guard simulation.darkMode || simulation.reducedMotion else { return }
-    mediaMonitor = Task { [weak self] in
-      var dockWasOpen = false
+    guard simulation.darkMode || simulation.reducedMotion || simulation.language != .system else {
+      mediaMonitor?.cancel()
+      mediaMonitor = nil
+      postCloseChecks = 0
+      return
+    }
+    guard mediaMonitor == nil else { return }
+    builtInToolsOpen = engine?.runtime.devToolsView(forTabID: target.tabID.uuidString) != nil
+    mediaMonitor = Task { [weak self, mediaCheckInterval] in
       while !Task.isCancelled {
-        do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
-        guard let self, !Task.isCancelled, let engine = self.engine, !engine.isClosed else {
-          return
-        }
-        guard engine.runtime.devToolsView(forTabID: self.target.tabID.uuidString) != nil else {
-          // Closing Chromium's frontend can reset media just as opening it does.
-          if dockWasOpen {
-            self.schedule()
-            return
-          }
-          continue
-        }
-        dockWasOpen = true
-        guard !self.applying else { continue }
-        let target = self.target
-        let desired = self.simulation
-        let expression =
-          "(!\(desired.darkMode) || matchMedia('(prefers-color-scheme: dark)').matches) && (!\(desired.reducedMotion) || matchMedia('(prefers-reduced-motion: reduce)').matches)"
-        do {
-          let matches = try await self.evaluate(expression) as? Bool
-          guard !Task.isCancelled, target == self.target, desired == self.simulation else {
-            return
-          }
-          if matches == false { self.schedule() }
-        } catch {
-          // Navigation can replace the execution context; its commit reapplies simulations.
-        }
+        do { try await Task.sleep(for: mediaCheckInterval) } catch { return }
+        guard let self, !Task.isCancelled, self.engine?.isClosed == false else { return }
+        await self.checkInspectorMedia()
       }
     }
+  }
+
+  func checkInspectorMedia() async {
+    guard !closed, mediaMonitor != nil, let engine, !engine.isClosed else { return }
+    let open = engine.runtime.devToolsView(forTabID: target.tabID.uuidString) != nil
+    if observeDock(open: open) && !open {
+      schedule()
+      return
+    }
+    // A page can report a persistent mismatch. Limit repairs even while the dock stays open.
+    guard !applying, mediaRepairs < 2 else { return }
+    if !open {
+      guard postCloseChecks > 0 else { return }
+      postCloseChecks -= 1
+    }
+    let current = revision
+    let expression = """
+      (!\(simulation.darkMode) || matchMedia('(prefers-color-scheme: dark)').matches) &&
+      (!\(simulation.reducedMotion) || matchMedia('(prefers-reduced-motion: reduce)').matches) &&
+      (\(simulation.locale.isEmpty) || navigator.language === '\(simulation.locale)')
+      """
+    // A navigation or a settings change can supersede this sample while CDP replies.
+    guard let matches = try? await evaluate(expression) as? Bool, !matches,
+      !Task.isCancelled, current == revision, !closed, !engine.isClosed
+    else { return }
+    mediaRepairs += 1
+    schedule()
   }
 
   private func drain() async {
@@ -243,12 +270,12 @@ final class DeveloperPageModel {
     }
     let destination = target
     let generation = documentGeneration
-    let call = DeveloperCallContinuation()
+    let call = CancellableContinuation<DeveloperCallValue, any Error>()
     let result = try await withTaskCancellationHandler {
       try await withCheckedThrowingContinuation { continuation in
         call.install(continuation)
         guard !Task.isCancelled else {
-          call.resume(.failure(CancellationError()))
+          call.resume(throwing: CancellationError())
           return
         }
         engine.runtime.developerCall(
@@ -256,19 +283,19 @@ final class DeveloperPageModel {
           profileID: destination.profileID.uuidString, windowID: engine.windowID
         ) { result, error in
           if let error {
-            call.resume(.failure(error))
+            call.resume(throwing: error)
           } else if let result {
-            call.resume(.success(DeveloperCallValue(result)))
+            call.resume(returning: DeveloperCallValue(result))
           } else {
             call.resume(
-              .failure(
+              throwing:
                 DeveloperModeFailure(
-                  InspectorToolsL10n.string("The developer tools returned no result."))))
+                  InspectorToolsL10n.string("The developer tools returned no result.")))
           }
         }
       }
     } onCancel: {
-      call.resume(.failure(CancellationError()))
+      call.resume(throwing: CancellationError())
     }
     .value
     guard !closed, destination == target && generation == documentGeneration else {
@@ -305,49 +332,6 @@ private struct DeveloperCallValue: @unchecked Sendable {
   let value: [String: Any]
 
   init(_ value: [String: Any]) { self.value = value }
-}
-
-private final class DeveloperCallContinuation: @unchecked Sendable {
-  private enum State {
-    case waiting
-    case installed(CheckedContinuation<DeveloperCallValue, any Error>)
-    case finished(Result<DeveloperCallValue, any Error>)
-  }
-
-  private let lock = NSLock()
-  private var state = State.waiting
-
-  func install(_ continuation: CheckedContinuation<DeveloperCallValue, any Error>) {
-    lock.lock()
-    switch state {
-    case .waiting:
-      state = .installed(continuation)
-      lock.unlock()
-    case .installed:
-      lock.unlock()
-      preconditionFailure("A developer call continuation can only be installed once.")
-    case .finished(let result):
-      lock.unlock()
-      continuation.resume(with: result)
-    }
-  }
-
-  func resume(_ result: Result<DeveloperCallValue, any Error>) {
-    lock.lock()
-    let continuation: CheckedContinuation<DeveloperCallValue, any Error>?
-    switch state {
-    case .waiting:
-      state = .finished(result)
-      continuation = nil
-    case .installed(let installed):
-      state = .finished(result)
-      continuation = installed
-    case .finished:
-      continuation = nil
-    }
-    lock.unlock()
-    continuation?.resume(with: result)
-  }
 }
 
 extension BrowserEngine {

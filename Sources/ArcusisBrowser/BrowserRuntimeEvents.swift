@@ -56,8 +56,8 @@ final class BrowserRuntimeEvents {
     runtime.onRendererGone = { [weak self] id, profile, status, code in
       self?.tabClient(id)?.onRendererGone?(id, profile, status, code)
     }
-    runtime.onDocumentCommitted = { [weak self] id, profile in
-      self?.tabClient(id)?.onDocumentCommitted?(id, profile)
+    runtime.onDocumentCommitted = { [weak self] id, profile, sameDocument in
+      self?.tabClient(id)?.onDocumentCommitted?(id, profile, sameDocument)
     }
     runtime.onTabLifecycle = { [weak self] id, state, audible, capturing in
       self?.tabClient(id)?.onTabLifecycle?(id, state, audible, capturing)

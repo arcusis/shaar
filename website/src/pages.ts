@@ -2,13 +2,30 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { appcast, release, repository, type SitePage, upcomingRelease } from "./content";
+import {
+  appcast,
+  release,
+  releaseNotes,
+  repository,
+  type SitePage,
+  streamingNotice,
+} from "./content";
 import { handbookPage } from "./handbook";
 import { escapeHtml } from "./html";
 
 const source = `${repository}/blob/production`;
 
 export function Pages(license: string, notice: string, thirdPartyNotices: string): SitePage[] {
+  const releaseNotesHtml = [
+    { heading: `Highlights in ${release.version}`, items: releaseNotes.highlights },
+    ...releaseNotes.tour,
+  ]
+    .map(({ heading, items }) => {
+      const list = items.map((item) => `<li>${escapeHtml(item)}</li>`).join("");
+      return `<h3>${escapeHtml(heading)}</h3><ul>${list}</ul>`;
+    })
+    .join("");
+
   return [
     {
       path: "/download/",
@@ -17,7 +34,7 @@ export function Pages(license: string, notice: string, thirdPartyNotices: string
       description:
         "Shaar for Apple silicon Macs running macOS 26 or later. Free and open source, in public beta.",
       body: `<div class="download-panel"><img src="/assets/shaar-icon.png" width="96" height="96" alt="Shaar app icon"><div><h2>Shaar ${release.version}</h2><p>Apple silicon · macOS 26 or later</p><a class="button" href="${release.dmg}">Download .dmg <span aria-hidden="true">↓</span></a></div></div>
-        <aside class="callout"><h2>Public beta</h2><p>Shaar works for daily browsing but still has bugs and missing features. <a href="${repository}/issues">Report problems and ideas</a>.</p></aside>
+        <aside class="callout"><h2>Public beta</h2><p>${escapeHtml(streamingNotice)}</p><p>Shaar works for daily browsing but still has bugs and missing features. <a href="${repository}/issues">Report problems and ideas</a>.</p></aside>
         <h2>Install</h2><ol class="install-steps"><li><strong>Open the disk image.</strong> Download the DMG above on an Apple silicon Mac running macOS 26 or later.</li><li><strong>Drag Shaar to Applications.</strong> The published app is Developer ID signed and notarized by Apple.</li><li><strong>Open Shaar from Applications.</strong> Create a profile and a Space, then start browsing.</li></ol>
         <p>Prefer an archive? <a href="${release.zip}">Download the ZIP</a>. Intel Macs, Windows and Linux are not currently supported.</p>
         <h2>Updates</h2><p>Release builds use Sparkle for automatic updates. The update feed remains at <a href="${appcast}">${appcast}</a>.</p>
@@ -29,7 +46,7 @@ export function Pages(license: string, notice: string, thirdPartyNotices: string
       title: "Changelog",
       heading: "Changelog",
       description: `Release notes for Shaar ${release.version}.`,
-      body: `<article class="release-notes"><div class="release-heading"><h2>${release.version} <span class="tag">Current release</span></h2></div><p>Public beta for macOS 26 or later on Apple silicon. <a href="/handbook/">Read the Shaar Handbook</a> or <a href="/#spaces">see it on the homepage</a>. Feedback belongs in <a href="${repository}/issues">GitHub Issues</a>.</p>${upcomingRelease.tour.map((group) => `<h3>${escapeHtml(group.heading)}</h3><ul>${group.items.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>`).join("")}<h3>Highlights in ${release.version}</h3><ul>${upcomingRelease.highlights.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul></article><p class="source-note"><a href="/download/">Download Shaar ${release.version}</a>. <a href="${release.url}">Release ${release.version} notes and assets</a>.</p>`,
+      body: `<article class="release-notes"><div class="release-heading"><h2>${release.version} <span class="tag">Current release</span></h2></div><p>Public beta for macOS 26 or later on Apple silicon. <a href="/handbook/">Read the Shaar Handbook</a> or <a href="/#spaces">see it on the homepage</a>. Feedback belongs in <a href="${repository}/issues">GitHub Issues</a>.</p>${releaseNotesHtml}</article><p class="source-note"><a href="/download/">Download Shaar ${release.version}</a>. <a href="${release.url}">Release ${release.version} notes and assets</a>.</p>`,
     },
     {
       path: "/building/",
@@ -82,7 +99,7 @@ spctl --assess --type execute --verbose=4 /Applications/Shaar.app</code></pre><p
       heading: "License and credits",
       description:
         "Shaar is licensed under the Mozilla Public License 2.0. Dependencies retain their own licenses.",
-      body: `<h2>Shaar</h2><p>Copyright © 2026 Arcusis LTD. Source available at <a href="${repository}">arcusis/shaar</a>.</p><h2>Credits</h2><p>Shaar's browser design is inspired by Arc, made by The Browser Company. Shaar is independent and is not affiliated with, sponsored by or endorsed by The Browser Company.</p><p>Built on <a href="https://www.chromium.org/">Chromium</a> through the Shaar engine, with <a href="https://sparkle-project.org/">Sparkle</a> for updates and <a href="https://publicsuffix.org/">Public Suffix List</a> data. See <a href="${source}/CREDITS.md">full project credits</a> and <a href="/notice/">third-party notices</a>.</p><p>This website uses Clash Display and Satoshi by Indian Type Foundry under the <a href="https://www.fontshare.com/licenses/itf-ffl">ITF Free Font License</a>, self-hosted from Fontshare, and Geist Mono by Vercel under the SIL Open Font License 1.1 (<a href="/licenses/Geist-Mono-OFL.txt">license</a>).</p><h2 id="mpl">Mozilla Public License 2.0</h2><p>The repository license follows verbatim. <a href="/licenses/MPL-2.0.txt">Download the license text</a>.</p><pre class="license-text" tabindex="0">${escapeHtml(license)}</pre>`,
+      body: `<h2>Shaar</h2><p>Copyright © 2026 Arcusis LTD. Source available at <a href="${repository}">arcusis/shaar</a>.</p><h2>Credits</h2><p>Shaar's browser design is inspired by Arc, made by The Browser Company. Shaar is independent and is not affiliated with, sponsored by or endorsed by The Browser Company.</p><p>Built on <a href="https://www.chromium.org/">Chromium</a> through the Shaar engine, with <a href="https://sparkle-project.org/">Sparkle</a> for updates and <a href="https://publicsuffix.org/">Public Suffix List</a> data. See <a href="${source}/CREDITS.md">full project credits</a> and <a href="/notice/">third-party notices</a>.</p><p>This website uses Cabinet Grotesk and Switzer by Indian Type Foundry under the <a href="https://www.fontshare.com/licenses/itf-ffl">ITF Free Font License</a>, self-hosted from Fontshare, and Geist Mono by Vercel under the SIL Open Font License 1.1 (<a href="/licenses/Geist-Mono-OFL.txt">license</a>).</p><h2 id="mpl">Mozilla Public License 2.0</h2><p>The repository license follows verbatim. <a href="/licenses/MPL-2.0.txt">Download the license text</a>.</p><pre class="license-text" tabindex="0">${escapeHtml(license)}</pre>`,
     },
     {
       path: "/notice/",

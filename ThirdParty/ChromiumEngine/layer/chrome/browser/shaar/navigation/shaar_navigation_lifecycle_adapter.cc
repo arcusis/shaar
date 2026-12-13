@@ -89,4 +89,6 @@ extern "C" void shaar_navigation_register(ShaarModuleRegistry* registry) {
                      &HandleLifecycleNavigation);
   registry->Register(SHAAR_OP_TAB_STOP, SHAAR_OP_TAB_STOP,
                      &HandleLifecycleNavigation);
+  registry->Register(SHAAR_OP_TAB_EXIT_FULLSCREEN, SHAAR_OP_TAB_EXIT_FULLSCREEN,
+                     &HandleLifecycleNavigation);
 }

@@ -16,6 +16,9 @@ struct MiniPlayerItem {
 extension BrowserStore {
   /// Pages on screen in this window: the selected page and the rest of its split.
   var visiblePageIDs: Set<UUID> {
+    if let htmlFullscreenTabID, htmlFullscreenTabID == session.selectedPage?.tab.id {
+      return [htmlFullscreenTabID]
+    }
     var visible = Set(selectedSplit?.tabIDs ?? [])
     if let selected = session.selectedPage?.tab.id { visible.insert(selected) }
     return visible

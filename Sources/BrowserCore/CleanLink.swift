@@ -8,34 +8,46 @@ import Foundation
 public enum CleanLink {
   private static let trackingKeys: Set<String> = [
     "fbclid", "gclid", "dclid", "gbraid", "wbraid", "msclkid", "mc_cid", "mc_eid", "igsh",
-    "igshid",
+    "igshid", "ttclid", "twclid", "yclid", "li_fat_id", "_hsenc", "_hsmi", "mkt_tok", "ref_src",
+    "ref_url",
   ]
   private static let amazonTrackingKeys: Set<String> = ["ref", "tag", "psc", "content-id"]
   private static let amazonTrackingPrefixes = ["ref_", "pd_rd_", "pf_rd_"]
 
+  private static let maxRedirectDepth = 3
+
   public static func clean(_ url: URL) -> URL {
+    clean(url, depth: 0)
+  }
+
+  private static func clean(_ url: URL, depth: Int) -> URL {
     guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
       return url
     }
-    if let destination = googleRedirectDestination(components) {
-      return clean(destination)
+    if depth < maxRedirectDepth, let destination = googleRedirectDestination(components) {
+      return clean(destination, depth: depth + 1)
     }
     let hasCredentials = components.user != nil || components.password != nil
+    let hasEmptyQuery = components.percentEncodedQuery == ""
     let host = components.host?.lowercased() ?? ""
-    let kept = components.queryItems?.filter { !isTracking($0.name.lowercased(), host: host) }
-    let cleanedPath =
-      isAmazonDomain(host) ? pathWithoutAmazonReferral(components.path) : components.path
-    if kept?.count == components.queryItems?.count && cleanedPath == components.path
-      && !hasCredentials
+    // Decode only the key for matching. Re-encoding values can turn %2B into a literal +.
+    let items = components.percentEncodedQueryItems
+    let kept = items?.filter {
+      !isTracking(($0.name.removingPercentEncoding ?? $0.name).lowercased(), host: host)
+    }
+    let path = components.percentEncodedPath
+    let cleanedPath = isAmazonDomain(host) ? pathWithoutAmazonReferral(path) : path
+    if kept?.count == items?.count && cleanedPath == path
+      && !hasCredentials && !hasEmptyQuery
     {
       return url
     }
     components.user = nil
     components.password = nil
-    if kept?.count != components.queryItems?.count {
-      components.queryItems = kept?.isEmpty == true ? nil : kept
+    if hasEmptyQuery || kept?.count != items?.count {
+      components.percentEncodedQueryItems = kept?.isEmpty == true ? nil : kept
     }
-    if cleanedPath != components.path { components.path = cleanedPath }
+    if cleanedPath != path { components.percentEncodedPath = cleanedPath }
     return components.url ?? url
   }
 
@@ -55,14 +67,16 @@ public enum CleanLink {
   /// Amazon appends `/ref=…` segments that only identify the click source.
   private static func pathWithoutAmazonReferral(_ path: String) -> String {
     let segments = path.split(separator: "/", omittingEmptySubsequences: false)
-      .filter { !$0.lowercased().hasPrefix("ref=") }
+      .filter { String($0).removingPercentEncoding?.lowercased().hasPrefix("ref=") != true }
     return segments.joined(separator: "/")
   }
 
   private static func googleRedirectDestination(_ components: URLComponents) -> URL? {
     guard isGoogleDomain(components.host?.lowercased() ?? ""),
       components.path == "/url",
-      let value = components.queryItems?.first(where: { $0.name == "q" })?.value,
+      let value = components.queryItems?.first(where: {
+        ["q", "url"].contains($0.name.lowercased())
+      })?.value,
       let destination = URL(string: value),
       NavigationInput.isWebURL(destination)
     else { return nil }
@@ -76,11 +90,6 @@ public enum CleanLink {
     if previous == "google" { return last == "com" || last.count == 2 }
     return labels.count >= 3 && labels[labels.count - 3] == "google"
       && (previous == "co" || previous == "com") && last.count == 2
-  }
-
-  /// True when any dot-separated label of the host is one of `names`, as in `www.amazon.co.uk`.
-  private static func isHost(_ host: String, in names: Set<String>) -> Bool {
-    host.split(separator: ".").contains { names.contains(String($0)) }
   }
 
   private static func isAmazonDomain(_ host: String) -> Bool {

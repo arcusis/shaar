@@ -35,4 +35,27 @@ struct BrowserStoreFaviconsTests {
     let live = try #require(store.favicon(forPage: tabID))
     #expect(FaviconFixture.matches(live, .blue))
   }
+
+  @Test func regularUnpinnedTabsPersistFaviconsAndFallBackByHostWhenSleeping() throws {
+    let store = BrowserStore()
+    let profileID = store.session.selectedSpace.profileID
+    store.perform(.open(URL(string: "https://app.clickup.com/tasks")!))
+    let firstTab = try #require(store.session.selectedSpace.selectedTab)
+    store.perform(.open(URL(string: "https://app.clickup.com/list")!))
+    let secondTab = try #require(store.session.selectedSpace.selectedTab)
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let cache = FaviconCache(directory: directory)
+    store.faviconCache = cache
+
+    #expect(store.remembersFavicon(forTab: firstTab.id))
+    store.rememberFavicon(FaviconFixture.icon(.green), forTab: firstTab.id, host: "app.clickup.com")
+
+    // Both the tab itself and an unloaded sibling tab on the same host resolve the cached icon.
+    let cachedFirst = try #require(store.favicon(for: firstTab, profileID: profileID))
+    #expect(FaviconFixture.matches(cachedFirst, .green))
+
+    let cachedSibling = try #require(store.favicon(for: secondTab, profileID: profileID))
+    #expect(FaviconFixture.matches(cachedSibling, .green))
+  }
 }

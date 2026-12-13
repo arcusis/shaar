@@ -48,12 +48,10 @@ struct SpaceCommands: Commands {
         .keyboardShortcut(Self.splitViewShortcut)
         .disabled(!store.canSplitSelectedTab)
       Button(ShellL10n.string("Copy URL")) {
-        guard let url = store.session.selectedPage?.tab.url else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(CleanLink.clean(url).absoluteString, forType: .string)
+        NativeBrowserHost.copyCurrentURL(in: store, menusEnabled: true)
       }
       .keyboardShortcut(Self.copyURLShortcut)
-      .disabled(store.session.selectedPage == nil)
+      .disabled(!NativeBrowserHost.copyURLMenuAvailable(in: store, menusEnabled: true))
     }
   }
 

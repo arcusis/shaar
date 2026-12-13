@@ -19,4 +19,6 @@ External links from command-line tools, MCP servers and other apps open in a Min
 
 Tab-selection changes reported by Chromium update the owning window's model and saved selection. Activating an existing tab in another Space using the current profile reveals its Space and folder without moving or duplicating the page. Stale Find/consent/popup context is canceled. Engine activation in an inactive profile does not switch the displayed account. Host-created background tabs and host profile/ordering operations retain the application's selected tab. Model selection updates during the engine notification; tab-strip reconciliation waits until that notification unwinds.
 
+Shaar draws its own top bar, so `WindowDragView` (`WindowDragRegion.swift`) owns title bar clicks in normal and private windows: a single click drags the window, and a double-click performs the System Settings choice under Desktop & Dock (`AppleActionOnDoubleClick`: Fill and Zoom both call `zoom(_:)`, which fills the visible screen and toggles back; Minimize; Do Nothing), falling back to the older `AppleMiniaturizeOnDoubleClick` flag (#3808).
+
 Related: [[Managed_Host_Verification]], [[Native_Window_Verification]].

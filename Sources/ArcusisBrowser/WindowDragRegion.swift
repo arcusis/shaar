@@ -91,10 +91,49 @@ struct WindowDragRegion: NSViewRepresentable {
   }
 }
 
+/// What double-clicking a window's title bar does, as chosen in System Settings → Desktop & Dock.
+enum TitlebarDoubleClickAction: Equatable {
+  case zoom
+  case minimize
+  case doNothing
+
+  static func current(in defaults: UserDefaults = .standard) -> Self {
+    resolve(
+      action: defaults.string(forKey: "AppleActionOnDoubleClick"),
+      legacyMinimize: defaults.bool(forKey: "AppleMiniaturizeOnDoubleClick"))
+  }
+
+  /// `legacyMinimize` is the Boolean that chose between minimize and zoom before the setting
+  /// had more choices; it applies only when no action is set.
+  static func resolve(action: String?, legacyMinimize: Bool) -> Self {
+    switch action {
+    case "Minimize": return .minimize
+    case "None": return .doNothing
+    case "Maximize", "Fill": return .zoom
+    default: return legacyMinimize ? .minimize : .zoom
+    }
+  }
+
+  /// Browser windows have no custom standard frame, so zoom fills the screen's visible area and
+  /// a second double-click restores the previous frame.
+  @MainActor func perform(on window: NSWindow) {
+    switch self {
+    case .zoom: window.zoom(nil)
+    case .minimize: window.miniaturize(nil)
+    case .doNothing: break
+    }
+  }
+}
+
 private final class WindowDragView: NSView {
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
   override func mouseDown(with event: NSEvent) {
-    window?.performDrag(with: event)
+    guard let window else { return }
+    if event.clickCount == 2 {
+      TitlebarDoubleClickAction.current().perform(on: window)
+    } else {
+      window.performDrag(with: event)
+    }
   }
 }

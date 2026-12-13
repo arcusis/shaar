@@ -21,4 +21,19 @@ import Testing
     #expect(ExtensionProbe.popupEvidence(nil) == nil)
     #expect(ExtensionProbe.popupEvidence("not JSON") == nil)
   }
+
+  @Test func replacedPopupContextIsRetriedAndOtherEngineErrorsFail() throws {
+    #expect(
+      try ExtensionProbe.isRetryableEvaluation([
+        "probeError": "Cannot find context with specified id"
+      ]))
+    #expect(
+      try ExtensionProbe.isRetryableEvaluation([
+        "probeError": "Execution context was destroyed."
+      ]))
+    #expect(try !ExtensionProbe.isRetryableEvaluation(["account": "alpha"]))
+    #expect(throws: ExtensionProbeFailure.self) {
+      try ExtensionProbe.isRetryableEvaluation(["probeError": "Extension popup is closed"])
+    }
+  }
 }

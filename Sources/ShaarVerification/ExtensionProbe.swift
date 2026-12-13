@@ -105,7 +105,7 @@ final class ExtensionProbe {
           && initial["tabURL"] as? String
             == store.session.selectedSpace.selectedTab?.url.absoluteString,
         "popup \(index) targets the correct active tab through chrome.tabs")
-      _ = await evaluatePopup(
+      try await runPopupScript(
         popup.id,
         expression: """
           (() => { window.probeActionTitle = null;
@@ -295,20 +295,42 @@ final class ExtensionProbe {
   func waitForPopup(_ id: String, expression: String) async throws -> [String: Any] {
     for _ in 0..<50 {
       ProbeHiddenWindows.orderOutVisibleWindows()
-      if let value = await evaluatePopup(id, expression: expression) as? [String: Any] {
-        if let error = value["probeError"] as? String {
-          throw ExtensionProbeFailure("MV3 popup evaluation failed: \(error)")
-        }
-        return value
-      }
+      let value = await evaluatePopup(id, expression: expression) as? [String: Any]
+      if let value, try !Self.isRetryableEvaluation(value) { return value }
       try await Task.sleep(for: .milliseconds(100))
     }
     throw ExtensionProbeFailure("MV3 popup did not answer: \(expression)")
   }
 
+  /// Runs a script that starts asynchronous popup work and returns `true`, retrying until the
+  /// popup's current document has run it.
+  func runPopupScript(_ id: String, expression: String) async throws {
+    for _ in 0..<50 {
+      ProbeHiddenWindows.orderOutVisibleWindows()
+      let value = await evaluatePopup(id, expression: expression)
+      if value as? Bool == true { return }
+      if let failure = value as? [String: Any] { _ = try Self.isRetryableEvaluation(failure) }
+      try await Task.sleep(for: .milliseconds(100))
+    }
+    throw ExtensionProbeFailure("MV3 popup did not run: \(expression)")
+  }
+
+  /// A popup replaces its first document while it loads, so an evaluation can land on a
+  /// context that no longer exists; that evaluation is retried. Any other engine error fails.
+  static func isRetryableEvaluation(_ value: [String: Any]) throws -> Bool {
+    guard let error = value["probeError"] as? String else { return false }
+    let replacedContext = [
+      "Cannot find context with specified id", "Execution context was destroyed",
+    ].contains { error.contains($0) }
+    guard replacedContext else {
+      throw ExtensionProbeFailure("MV3 popup evaluation failed: \(error)")
+    }
+    return true
+  }
+
   func command(_ id: String, message: [String: String]) async throws -> [String: Any] {
     let json = String(data: try JSONSerialization.data(withJSONObject: message), encoding: .utf8)!
-    _ = await evaluatePopup(
+    try await runPopupScript(
       id,
       expression: """
         (() => { window.probeReply = null;

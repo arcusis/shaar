@@ -127,6 +127,52 @@ struct WorkspaceSessionRecoveryTests {
     #expect(backups.first?.tabCount == 1)
   }
 
+  @Test func forcedBackupsOfAnUnchangedWorkspaceDuringQuitAreWrittenOnce() throws {
+    let (dir, file) = try makeTempWorkspaceFile()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let workspace = try makeWorkspace(tabURLs: ["https://example.com/1", "https://example.com/2"])
+    let start = Date()
+
+    for step in 0..<6 { file.saveRollingBackupNow(workspace, now: start + Double(step) * 0.05) }
+
+    #expect(file.listBackups().count == 1)
+  }
+
+  @Test func backupsTooOldToOfferAreDeleted() throws {
+    let (dir, file) = try makeTempWorkspaceFile()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let old = try makeWorkspace(tabURLs: (1...5).map { "https://example.com/\($0)" })
+    let current = try makeWorkspace(tabURLs: ["https://example.com/now"])
+    let now = Date()
+
+    file.saveRollingBackupNow(old, now: now - WorkspaceFile.recoveryWindow - 60)
+    file.saveRollingBackupNow(current, now: now)
+
+    #expect(file.listBackups().map(\.tabCount) == [1])
+  }
+
+  @Test func restoringABackupWindowSkipsTabsThatAreStillOpen() throws {
+    var backup = try makeWorkspace(tabURLs: ["https://example.com/a", "https://example.com/b"])
+    let survivorID = try #require(backup.windows.first?.id)
+    let lostID = try backup.addWindow(from: survivorID)
+    var lostSession = try #require(backup.window(lostID)).session
+    _ = lostSession.open(URL(string: "https://example.com/lost")!)
+    try backup.updateWindow(lostID, session: lostSession)
+    let survivor = try #require(backup.window(survivorID))
+    let lost = try #require(backup.window(lostID))
+    var live = backup
+    try live.removeWindow(lostID)
+
+    #expect(live.unrestoredTabs(in: survivor).isEmpty)
+    #expect(live.unrestoredTabs(in: lost).map(\.url.absoluteString) == ["https://example.com/lost"])
+
+    try live.restoreWindow(survivor)
+    try live.restoreWindow(lost)
+
+    #expect(live.totalTabCount == 3)
+    #expect(live.unrestoredTabs(in: lost).isEmpty)
+  }
+
   @Test func savesWithinTheCooldownDoNotWriteOrPruneBackups() throws {
     let (dir, file) = try makeTempWorkspaceFile()
     defer { try? FileManager.default.removeItem(at: dir) }

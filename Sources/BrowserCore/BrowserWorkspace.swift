@@ -347,11 +347,29 @@ public struct BrowserWorkspace: Codable, Equatable, Sendable {
     return id
   }
 
+  /// The ordinary tabs of a saved window that no window in this workspace has open.
+  public func unrestoredTabs(in window: WorkspaceWindow) -> [BrowserTab] {
+    let open = claimedTabIDs
+    return window.session.spaces.flatMap(\.tabs).filter { !$0.isPinned && !open.contains($0.id) }
+  }
+
+  /// Every tab ID a window holds: open tabs, recently closed tabs and Favorite pages.
+  private var claimedTabIDs: Set<UUID> {
+    var ids: Set<UUID> = []
+    for window in windows {
+      ids.formUnion(window.session.spaces.flatMap(\.tabs).map(\.id))
+      ids.formUnion(window.session.closedTabs.map(\.id))
+      ids.formUnion(window.session.favoritePages.map(\.tab.id))
+    }
+    return ids
+  }
+
   /// Restores a closed window's local browsing state against the workspace's current shared data.
   @discardableResult
   public mutating func restoreWindow(
     _ closedWindow: WorkspaceWindow, from sourceID: UUID? = nil
   ) throws -> UUID {
+    let open = claimedTabIDs
     var draft = self
     let id = try draft.addWindow(from: sourceID)
     guard let current = draft.window(id) else { throw WorkspaceError.invalidState }
@@ -364,7 +382,9 @@ public struct BrowserWorkspace: Codable, Equatable, Sendable {
       if let newID = currentPins[pinID] { tabIDs[tabID] = newID }
     }
     for space in saved.spaces {
-      for tab in space.tabs where !tab.isPinned { tabIDs[tab.id] = tab.id }
+      for tab in space.tabs where !tab.isPinned && !open.contains(tab.id) {
+        tabIDs[tab.id] = tab.id
+      }
     }
     let savedOwners = Dictionary(
       uniqueKeysWithValues: saved.favorites.map { ($0.id, $0.profileID) })
@@ -380,7 +400,10 @@ public struct BrowserWorkspace: Codable, Equatable, Sendable {
         return source
       }
       var space = source
-      space.tabs += Self.projectLocalTabs(previous.tabs.filter { !$0.isPinned }, into: source)
+      // Tabs still open elsewhere, as after restoring a backup of a session that survived in
+      // part, stay where they are.
+      let missing = previous.tabs.filter { !$0.isPinned && !open.contains($0.id) }
+      space.tabs += Self.projectLocalTabs(missing, into: source)
       let tabIDsInSpace = Set(space.tabs.map(\.id))
       space.selectedTabID = previous.selectedTabID.flatMap { tabIDs[$0] }
         .flatMap { tabIDsInSpace.contains($0) ? $0 : nil }
@@ -409,11 +432,14 @@ public struct BrowserWorkspace: Codable, Equatable, Sendable {
       restored.selectedSpaceID = saved.selectedSpaceID
     }
     restored.closedTabs = Self.projectClosedTabs(from: saved, into: restored.spaces)
+      .filter { !open.contains($0.id) }
     let savedFavoritePages = Dictionary(
       uniqueKeysWithValues: saved.favoritePages.map { ($0.favoriteID, $0) })
     restored.favoritePages = restored.favoritePages.map { page in
-      guard retainedFavorites.contains(page.favoriteID) else { return page }
-      return savedFavoritePages[page.favoriteID] ?? page
+      guard retainedFavorites.contains(page.favoriteID),
+        let savedPage = savedFavoritePages[page.favoriteID], !open.contains(savedPage.tab.id)
+      else { return page }
+      return savedPage
     }
     try draft.updateWindow(id, session: restored)
     guard let restoredIndex = draft.windows.firstIndex(where: { $0.id == id }) else {

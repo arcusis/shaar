@@ -114,13 +114,18 @@ final class BrowserWorkspaceStore {
     return try file.loadBackup(at: backup.url)
   }
 
-  /// Reopens every saved window with at least one tab through `open`, then ends the recovery
-  /// offer and saves if any window opened. A failure stops the restore after the windows so far.
+  /// Reopens every saved window that still has tabs no current window holds through `open`, then
+  /// ends the recovery offer and saves if any window opened. Tabs that survived the crash stay
+  /// where they are. A failure stops the restore after the windows so far.
   func restoreSession(
     from backup: WorkspaceFile.SessionBackup, opening open: (WorkspaceWindow) throws -> Void
   ) throws {
     let windows = try loadSessionBackup(backup).windows.filter { window in
-      window.session.spaces.contains { !$0.tabs.isEmpty }
+      !workspace.unrestoredTabs(in: window).isEmpty
+    }
+    guard !windows.isEmpty else {
+      dismissSessionRecovery()
+      return
     }
     var opened = 0
     defer {

@@ -34,6 +34,11 @@ public struct WorkspaceFile: Sendable {
   public static let maxRollingBackups = 20
   public static let defaultBackupInterval: TimeInterval = 120
   public static let tabChangeBackupCooldown: TimeInterval = 15
+  /// Forced backups this close together with the same window and tab counts are one event, such
+  /// as each window closing during quit.
+  public static let repeatBackupInterval: TimeInterval = 0.5
+  /// How long a backup can be offered for recovery; older backups are deleted.
+  public static let recoveryWindow: TimeInterval = 24 * 3600
 
   public let url: URL
   public let legacySessionURL: URL
@@ -141,7 +146,7 @@ public struct WorkspaceFile: Sendable {
 
   /// Returns the richest recent backup that has strictly more open tabs than `current`.
   public func bestRecoverableBackup(
-    comparedTo current: BrowserWorkspace, maxAge: TimeInterval = 24 * 3600, now: Date = Date()
+    comparedTo current: BrowserWorkspace, maxAge: TimeInterval = recoveryWindow, now: Date = Date()
   ) -> SessionBackup? {
     let currentTabs = current.totalTabCount
     let cutoff = now.addingTimeInterval(-maxAge)
@@ -165,8 +170,14 @@ public struct WorkspaceFile: Sendable {
     guard tabCount > 0 else { return }
 
     backupIndex.update(loading: listBackups) { backups in
-      guard force || Self.isBackupDue(after: backups.first, tabCount: tabCount, now: now) else {
-        return
+      let latest = backups.first
+      let windowCount = workspace.windows.count
+      if force {
+        // Quit and window closes force a backup per window; identical ones add nothing.
+        guard !Self.isRepeat(of: latest, windowCount: windowCount, tabCount: tabCount, now: now)
+        else { return }
+      } else {
+        guard Self.isBackupDue(after: latest, tabCount: tabCount, now: now) else { return }
       }
       // Rolling backups are best-effort; never fail a primary workspace.json save.
       guard let written = try? writeBackup(workspace, tabCount: tabCount, now: now) else { return }
@@ -175,6 +186,14 @@ public struct WorkspaceFile: Sendable {
       backups.sort { $0.timestamp > $1.timestamp }
       backups = pruned(backups, now: now)
     }
+  }
+
+  private static func isRepeat(
+    of latest: SessionBackup?, windowCount: Int, tabCount: Int, now: Date
+  ) -> Bool {
+    guard let latest else { return false }
+    return latest.windowCount == windowCount && latest.tabCount == tabCount
+      && now.timeIntervalSince(latest.timestamp) < repeatBackupInterval
   }
 
   private static func isBackupDue(after latest: SessionBackup?, tabCount: Int, now: Date) -> Bool {
@@ -203,17 +222,14 @@ public struct WorkspaceFile: Sendable {
     return backup
   }
 
-  /// Keeps the newest `maxRollingBackups` backups while preserving the richest backup from the
-  /// last 24 hours so rapid saves after an unexpected shrink cannot evict the pre-crash session.
-  /// Takes and returns backups newest-first.
+  /// Deletes backups too old to be offered, then keeps the newest `maxRollingBackups` while
+  /// preserving the richest one so rapid saves after an unexpected shrink cannot evict the
+  /// pre-crash session. Takes and returns backups newest-first.
   private func pruned(_ backups: [SessionBackup], now: Date) -> [SessionBackup] {
-    guard backups.count > Self.maxRollingBackups else { return backups }
-
-    let cutoff = now.addingTimeInterval(-24 * 3600)
-    var kept = Array(backups.prefix(Self.maxRollingBackups))
-    if let richest = Self.richest(backups.filter { $0.timestamp >= cutoff }),
-      !kept.contains(richest)
-    {
+    let cutoff = now.addingTimeInterval(-Self.recoveryWindow)
+    let recent = backups.filter { $0.timestamp >= cutoff }
+    var kept = Array(recent.prefix(Self.maxRollingBackups))
+    if let richest = Self.richest(recent), !kept.contains(richest) {
       kept.removeLast()
       kept.append(richest)
     }

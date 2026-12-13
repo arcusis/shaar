@@ -139,6 +139,35 @@ struct SessionMarkerTests {
     #expect(store.stores.values.allSatisfy { $0.sessionRecoveryBackup == nil })
   }
 
+  @Test func restoringAfterAPartialCrashReopensOnlyWhatWasLost() throws {
+    let (dir, file) = try makeFile()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    var backup = try makeWorkspace(tabs: 2)
+    let survivorID = try #require(backup.windows.first?.id)
+    let lostID = try backup.newWindowWithTab(from: survivorID)
+    file.saveRollingBackupNow(backup)
+    var live = backup
+    try live.removeWindow(lostID)
+    try file.save(live)
+    _ = file.markSessionActive()
+
+    let store = try BrowserWorkspaceStore(file: file)
+    let offer = try #require(store.recoverableSessionBackup)
+    var opened: [WorkspaceWindow] = []
+    try store.restoreSession(from: offer) {
+      opened.append($0)
+      _ = try store.restoreWindow($0)
+    }
+
+    #expect(opened.map(\.id) == [lostID])
+    #expect(store.workspace.totalTabCount == 3)
+    #expect(store.recoverableSessionBackup == nil)
+
+    var reopened = 0
+    try store.restoreSession(from: offer) { _ in reopened += 1 }
+    #expect(reopened == 0)
+  }
+
   @Test func failedRestoreKeepsTheRecoveryOffer() throws {
     struct OpenFailed: Error {}
     let (dir, file) = try makeCrashedFile()
@@ -192,5 +221,16 @@ struct SessionMarkerTests {
           id: "none", url: URL(filePath: "/tmp/none.json"), timestamp: .now, windowCount: 1,
           tabCount: 1))
     }
+  }
+}
+
+extension BrowserWorkspace {
+  /// Adds a window holding one ordinary tab, sharing this workspace's catalog.
+  fileprivate mutating func newWindowWithTab(from sourceID: UUID) throws -> UUID {
+    let id = try addWindow(from: sourceID)
+    guard var session = window(id)?.session else { throw WorkspaceError.unknownWindow }
+    _ = session.open(URL(string: "https://example.com/lost")!)
+    try updateWindow(id, session: session)
+    return id
   }
 }

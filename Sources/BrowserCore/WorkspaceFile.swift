@@ -4,11 +4,54 @@
 
 import Foundation
 
+extension BrowserWorkspace {
+  /// Total number of open tabs across all spaces in all windows.
+  public var totalTabCount: Int {
+    windows.reduce(0) { total, window in
+      total + window.session.spaces.reduce(0) { $0 + $1.tabs.count }
+    }
+  }
+}
+
 /// A single writer owns this file. The legacy session is read only when no workspace exists.
 public struct WorkspaceFile: Sendable {
+  public struct SessionBackup: Identifiable, Sendable, Equatable {
+    public let id: String
+    public let url: URL
+    public let timestamp: Date
+    public let windowCount: Int
+    public let tabCount: Int
+
+    public init(id: String, url: URL, timestamp: Date, windowCount: Int, tabCount: Int) {
+      self.id = id
+      self.url = url
+      self.timestamp = timestamp
+      self.windowCount = windowCount
+      self.tabCount = tabCount
+    }
+  }
+
+  public static let maxRollingBackups = 20
+  public static let defaultBackupInterval: TimeInterval = 120
+  public static let tabChangeBackupCooldown: TimeInterval = 15
+
   public let url: URL
   public let legacySessionURL: URL
   private let snapshot: SnapshotFile<BrowserWorkspace>
+  private let backupIndex = BackupIndex()
+
+  public var backupsDirectoryURL: URL {
+    url.deletingLastPathComponent().appending(
+      path: "workspace-backups", directoryHint: .isDirectory)
+  }
+
+  public var sessionActiveMarkerURL: URL {
+    url.deletingLastPathComponent().appending(path: ".session-active")
+  }
+
+  public var lastClosedWindowURL: URL {
+    url.deletingLastPathComponent().appending(path: "last-closed-window.json")
+  }
 
   public init(url: URL, legacySessionURL: URL) {
     self.url = url
@@ -22,5 +65,198 @@ public struct WorkspaceFile: Sendable {
     return try BrowserWorkspace(session: legacy)
   }
 
-  public func save(_ workspace: BrowserWorkspace) throws { try snapshot.save(workspace) }
+  public func save(_ workspace: BrowserWorkspace) throws {
+    try snapshot.save(workspace)
+    recordRollingBackupIfNeeded(workspace, force: false)
+  }
+
+  /// Forces a rolling backup snapshot immediately (e.g. before removing a closed window).
+  public func saveRollingBackupNow(_ workspace: BrowserWorkspace, now: Date = Date()) {
+    recordRollingBackupIfNeeded(workspace, force: true, now: now)
+  }
+
+  /// Marks this session as running on disk. Returns `true` if a previous launch did not shut down
+  /// cleanly (the marker was already present).
+  @discardableResult
+  public func markSessionActive() -> Bool {
+    let fm = FileManager.default
+    let wasUnclean = fm.fileExists(atPath: sessionActiveMarkerURL.path)
+    let directory = sessionActiveMarkerURL.deletingLastPathComponent()
+    try? fm.createDirectory(
+      at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    let payload = Data("\(ProcessInfo.processInfo.processIdentifier)\n".utf8)
+    try? DurableFileWriter.writeAtomically(payload, to: sessionActiveMarkerURL)
+    return wasUnclean
+  }
+
+  /// Removes the active-session marker during a clean quit.
+  public func markCleanShutdown() {
+    try? FileManager.default.removeItem(at: sessionActiveMarkerURL)
+  }
+
+  /// Persists the most recently closed window so Reopen Last Closed Window survives restarts.
+  public func saveLastClosedWindow(_ window: WorkspaceWindow?) {
+    let fm = FileManager.default
+    guard let window else {
+      try? fm.removeItem(at: lastClosedWindowURL)
+      return
+    }
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+    guard let data = try? encoder.encode(window) else { return }
+    let directory = lastClosedWindowURL.deletingLastPathComponent()
+    try? fm.createDirectory(
+      at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    try? DurableFileWriter.writeAtomically(data, to: lastClosedWindowURL)
+  }
+
+  /// Loads the persisted last-closed window if present and valid.
+  public func loadLastClosedWindow() -> WorkspaceWindow? {
+    guard let data = try? Data(contentsOf: lastClosedWindowURL),
+      let window = try? JSONDecoder().decode(WorkspaceWindow.self, from: data),
+      (try? window.session.validate()) != nil
+    else { return nil }
+    return window
+  }
+
+  /// Lists all rolling backups sorted newest-first.
+  public func listBackups() -> [SessionBackup] {
+    let fm = FileManager.default
+    guard let names = try? fm.contentsOfDirectory(atPath: backupsDirectoryURL.path) else {
+      return []
+    }
+    return
+      names
+      .compactMap { parseBackup(name: $0) }
+      .sorted { $0.timestamp > $1.timestamp }
+  }
+
+  /// Decodes and validates a specific rolling backup.
+  public func loadBackup(at backupURL: URL) throws -> BrowserWorkspace {
+    let data = try Data(contentsOf: backupURL)
+    let workspace = try JSONDecoder().decode(BrowserWorkspace.self, from: data)
+    try workspace.validate()
+    return workspace
+  }
+
+  /// Returns the richest recent backup that has strictly more open tabs than `current`.
+  public func bestRecoverableBackup(
+    comparedTo current: BrowserWorkspace, maxAge: TimeInterval = 24 * 3600, now: Date = Date()
+  ) -> SessionBackup? {
+    let currentTabs = current.totalTabCount
+    let cutoff = now.addingTimeInterval(-maxAge)
+    return Self.richest(
+      listBackups().filter { $0.timestamp >= cutoff && $0.tabCount > currentTabs })
+  }
+
+  /// The backup with the most tabs; the newest wins a tie.
+  private static func richest(_ backups: [SessionBackup]) -> SessionBackup? {
+    backups.max { lhs, rhs in
+      if lhs.tabCount != rhs.tabCount { return lhs.tabCount < rhs.tabCount }
+      return lhs.timestamp < rhs.timestamp
+    }
+  }
+
+  private func recordRollingBackupIfNeeded(
+    _ workspace: BrowserWorkspace, force: Bool, now: Date = Date()
+  ) {
+    let tabCount = workspace.totalTabCount
+    // Shrink-guard: never record an empty 0-tab workspace into the rolling backup ring.
+    guard tabCount > 0 else { return }
+
+    backupIndex.update(loading: listBackups) { backups in
+      guard force || Self.isBackupDue(after: backups.first, tabCount: tabCount, now: now) else {
+        return
+      }
+      // Rolling backups are best-effort; never fail a primary workspace.json save.
+      guard let written = try? writeBackup(workspace, tabCount: tabCount, now: now) else { return }
+      backups.removeAll { $0.id == written.id }
+      backups.append(written)
+      backups.sort { $0.timestamp > $1.timestamp }
+      backups = pruned(backups, now: now)
+    }
+  }
+
+  private static func isBackupDue(after latest: SessionBackup?, tabCount: Int, now: Date) -> Bool {
+    guard let latest else { return true }
+    let age = now.timeIntervalSince(latest.timestamp)
+    let tabCountChanged = latest.tabCount != tabCount
+    let grew = tabCount > latest.tabCount
+    return age >= defaultBackupInterval
+      || (grew && age >= 2)
+      || (tabCountChanged && age >= tabChangeBackupCooldown)
+  }
+
+  private func writeBackup(
+    _ workspace: BrowserWorkspace, tabCount: Int, now: Date
+  ) throws -> SessionBackup {
+    try FileManager.default.createDirectory(
+      at: backupsDirectoryURL, withIntermediateDirectories: true,
+      attributes: [.posixPermissions: 0o700])
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+    let epochMs = Int64((now.timeIntervalSince1970 * 1000.0).rounded())
+    let name = "workspace-\(epochMs)-\(workspace.windows.count)w-\(tabCount)t.json"
+    try DurableFileWriter.writeAtomically(
+      encoder.encode(workspace), to: backupsDirectoryURL.appending(path: name))
+    guard let backup = parseBackup(name: name) else { throw WorkspaceError.invalidState }
+    return backup
+  }
+
+  /// Keeps the newest `maxRollingBackups` backups while preserving the richest backup from the
+  /// last 24 hours so rapid saves after an unexpected shrink cannot evict the pre-crash session.
+  /// Takes and returns backups newest-first.
+  private func pruned(_ backups: [SessionBackup], now: Date) -> [SessionBackup] {
+    guard backups.count > Self.maxRollingBackups else { return backups }
+
+    let cutoff = now.addingTimeInterval(-24 * 3600)
+    var kept = Array(backups.prefix(Self.maxRollingBackups))
+    if let richest = Self.richest(backups.filter { $0.timestamp >= cutoff }),
+      !kept.contains(richest)
+    {
+      kept.removeLast()
+      kept.append(richest)
+    }
+
+    for backup in backups where !kept.contains(backup) {
+      try? FileManager.default.removeItem(at: backup.url)
+    }
+    return kept
+  }
+
+  private func parseBackup(name: String) -> SessionBackup? {
+    guard name.hasPrefix("workspace-"), name.hasSuffix(".json") else { return nil }
+    let core = name.dropFirst("workspace-".count).dropLast(".json".count)
+    let parts = core.split(separator: "-")
+    guard parts.count == 3,
+      let epochMs = Int64(parts[0]),
+      parts[1].hasSuffix("w"), let windowCount = Int(parts[1].dropLast()),
+      parts[2].hasSuffix("t"), let tabCount = Int(parts[2].dropLast())
+    else { return nil }
+    return SessionBackup(
+      id: name,
+      url: backupsDirectoryURL.appending(path: name),
+      timestamp: Date(timeIntervalSince1970: Double(epochMs) / 1000.0),
+      windowCount: windowCount,
+      tabCount: tabCount)
+  }
+}
+
+/// Remembers the rolling backup names so a save never lists the backup directory. The directory is
+/// read once, on first use; this single writer keeps the list current afterwards.
+private final class BackupIndex: @unchecked Sendable {
+  private let lock = NSLock()
+  private var backups: [WorkspaceFile.SessionBackup]?
+
+  /// Runs `body` on the newest-first backups under the lock and keeps the list it leaves behind.
+  func update(
+    loading load: () -> [WorkspaceFile.SessionBackup],
+    _ body: (inout [WorkspaceFile.SessionBackup]) -> Void
+  ) {
+    lock.lock()
+    defer { lock.unlock() }
+    var current = backups ?? load()
+    body(&current)
+    backups = current
+  }
 }

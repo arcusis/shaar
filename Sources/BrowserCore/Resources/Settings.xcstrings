@@ -2385,6 +2385,12 @@
         "he": { "stringUnit": { "state": "translated", "value": "פתיחת החלון האחרון שנסגר מחדש" } }
       }
     },
+    "Restore Previous Session": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Restore Previous Session" } },
+        "he": { "stringUnit": { "state": "translated", "value": "שחזור ההפעלה הקודמת" } }
+      }
+    },
     "New window": {
       "localizations": {
         "he": {

@@ -37,7 +37,8 @@ enum BrowserMenuCommand: String, CaseIterable {
     sharePage,
     print, closeWindow, addFavorite
   case openFile
-  case reopenClosed, reopenClosedWindow, recentlyClosed, bookmarkPage, bookmarks, history,
+  case reopenClosed, reopenClosedWindow, restorePreviousSession, recentlyClosed, bookmarkPage,
+    bookmarks, history,
     clearHistory, downloads, pasteAndGo
   case back, forward, find, findNext, findPrevious, sidebar, nextSpace, previousSpace, reload,
     hardReload, stopLoading, developerTools, chromiumDeveloperTools, zoomIn, zoomOut, actualSize
@@ -168,10 +169,16 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     self.keyWindow = keyWindow
     self.screens = screens
     super.init()
+    self.lastClosedWindowSnapshot = workspace.loadLastClosedWindow()
+    workspace.onRestoreSessionBackup = { [weak self] backup in
+      self?.restoreSessionBackup(backup)
+    }
     events.onQuitRequested = { [weak self] in
       self?.flushGeometry()
+      self?.workspace.capturePreCloseBackup()
       self?.workspace.persistSnapshot()
       try? self?.workspace.flushSaves()
+      self?.workspace.markCleanShutdown()
     }
     events.onQuitCancelled = { [weak self] in self?.restartRequested = false }
   }
@@ -508,6 +515,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     guard !events.runtime.isQuitting else { return false }
     if command == .quit { return true }
     if command == .reopenClosedWindow { return lastClosedWindowSnapshot != nil }
+    if command == .restorePreviousSession { return workspace.previousSessionBackup != nil }
     if command == .bringAllToFront { return true }
     if command == .openFile { return true }
     if command == .newWindow { return true }
@@ -631,7 +639,8 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
 
   /// Commands that act on the app rather than one window and need no window to be enabled.
   private static let appCommands: Set<BrowserMenuCommand> = [
-    .openFile, .newWindow, .newPrivateWindow, .newMiniWindow, .reopenClosedWindow, .bringAllToFront,
+    .openFile, .newWindow, .newPrivateWindow, .newMiniWindow, .reopenClosedWindow,
+    .restorePreviousSession, .bringAllToFront,
     .nextWindow, .previousWindow, .quit,
   ]
 
@@ -683,7 +692,10 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       do {
         _ = try restoreWindow(closedWindow)
         lastClosedWindowSnapshot = nil
+        workspace.saveLastClosedWindow(nil)
       } catch { report(error) }
+    case .restorePreviousSession:
+      if let backup = workspace.previousSessionBackup { restoreSessionBackup(backup) }
     case .bringAllToFront:
       let windows = NSApp.windows.filter(\.isVisible)
       Self.bringAllWindowsToFront(
@@ -748,6 +760,15 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     }
     if presentation == .visible { contexts[id]?.window.makeKeyAndOrderFront(nil) }
     return id
+  }
+
+  /// Restores open windows from a saved rolling session backup and dismisses the recovery banner.
+  func restoreSessionBackup(_ backup: WorkspaceFile.SessionBackup) {
+    do {
+      try workspace.restoreSession(from: backup) { _ = try restoreWindow($0) }
+    } catch {
+      report(error)
+    }
   }
 
   /// Development bundles carry no update feed, so their updater never exists.
@@ -959,7 +980,8 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     case .bringAllToFront:
       for browser in contexts.values { browser.window.orderFront(nil) }
       context.window.makeKeyAndOrderFront(nil)
-    case .newWindow, .newPrivateWindow, .newMiniWindow, .reopenClosedWindow, .nextWindow,
+    case .newWindow, .newPrivateWindow, .newMiniWindow, .reopenClosedWindow,
+      .restorePreviousSession, .nextWindow,
       .previousWindow,
       .openFile, .settings, .quit, .checkForUpdates:
       break
@@ -1629,8 +1651,10 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     if !quitting {
       context.store.save()
       lastClosedWindowSnapshot = workspace.workspace.window(id)
+      workspace.saveLastClosedWindow(lastClosedWindowSnapshot)
       do { try workspace.removeWindow(id) } catch { report(error) }
     } else {
+      workspace.capturePreCloseBackup()
       workspace.persistSnapshot()
     }
     onClosed?(id, quitting)
@@ -1847,6 +1871,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     add(.forward, "Forward", to: history)
     add(.recentlyClosed, "Recently closed…", to: history)
     add(.reopenClosedWindow, "Reopen Last Closed Window", to: history)
+    add(.restorePreviousSession, "Restore Previous Session", to: history)
     add(.history, "Show All History", to: history)
     add(.clearHistory, "Clear History…", to: history)
     let bookmarks = section("Bookmarks")

@@ -6,6 +6,12 @@ Loading validates the primary before using it. If it is damaged and a valid back
 
 `SnapshotSaveScheduler` serializes ordinary saves on a background queue without a delay; rapid Space switches coalesce for 250 ms. Tab URL/title, Favorite navigation, selection, profile/catalog edits, window focus, geometry and window lifecycle changes schedule saves. Launch, restoration and quit can write synchronously and drain pending work. A crash before a queued save completes can lose the latest change. A scheduled write runs at most once even if a flush races it, preserving the previous backup.
 
+## Crash recovery
+
+Besides `workspace.json` and its `.backup`, `WorkspaceFile` keeps a ring of up to 20 rolling backups in `workspace-backups/`, named with their time, window count and tab count. Ordinary saves add one every two minutes, sooner when the tab count changes; closing a window and quitting force one, and forced backups with the same counts less than half a second apart are written once. Backups older than 24 hours are deleted because they are never offered. Pruning keeps the richest recent backup so a burst of saves after an unexpected shrink cannot evict the pre-crash session.
+
+The `.session-active` marker is written at launch and removed only after the run loop returns and the last save lands, or when an update relaunches the app. A cancelled quit keeps it. When the marker survives to the next launch, or the workspace opens with no tabs, the richest backup from the last 24 hours with more tabs than the current workspace is offered in a banner and under History > Restore Previous Session. Restoring reopens only the backed-up tabs that no window holds (open, recently closed or a Favorite page), so tabs that survived the crash are not duplicated; windows with nothing missing are skipped. `last-closed-window.json` keeps the most recently closed window for Reopen Last Closed Window across launches.
+
 `SnapshotFileTests`, `SnapshotSaveSchedulerTests` and `BrowserWorkspaceStoreTests` cover round trips, fallback, malformed-data preservation, scheduling and retry. `bash scripts/test-engine.sh --session-recovery` interrupts the production writer with SIGKILL against an exact printed disposable PID and restores in a fresh process. That proves authored process-crash recovery; it does not simulate physical power loss or make Chromium's cookie writes synchronous. See [[Abrupt_Restart_Durability]].
 
 Related: [[Managed_Workspace_Persistence]], [[Verification_Harness]].

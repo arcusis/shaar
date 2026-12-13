@@ -178,7 +178,6 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       self?.workspace.capturePreCloseBackup()
       self?.workspace.persistSnapshot()
       try? self?.workspace.flushSaves()
-      self?.workspace.markCleanShutdown()
     }
     events.onQuitCancelled = { [weak self] in self?.restartRequested = false }
   }
@@ -2038,6 +2037,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
         host?.updater = AppUpdater.forMainBundle { [weak host] in
           host?.detach()
           try? host?.workspace.flushSaves()
+          host?.workspace.markCleanShutdown()
           lock.release()
         }
         do {
@@ -2055,6 +2055,9 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
         host.detach()
         // Saves run on a background queue; the process must not exit before the last one lands.
         try? workspace.flushSaves()
+        // Only a run that ends here, or an update relaunch, is clean. A cancelled quit keeps the
+        // marker, so a later crash in the same session is still detected.
+        workspace.markCleanShutdown()
         return host.restartRequested ? .restart : .exited(host.startupFailed ? 1 : code)
       }
     } catch {

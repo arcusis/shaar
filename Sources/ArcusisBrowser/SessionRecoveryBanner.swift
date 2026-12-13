@@ -19,6 +19,7 @@ struct SessionRecoveryBanner: View {
     HStack(spacing: 10) {
       Image(systemName: "clock.arrow.circlepath")
         .foregroundStyle(.secondary)
+        .accessibilityHidden(true)
       Text(Self.message(tabCount: backup.tabCount))
         .font(.callout)
         .lineLimit(1)

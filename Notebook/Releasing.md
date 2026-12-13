@@ -17,28 +17,68 @@ Only `bundle-app.sh --with-engine --with-updates` in the release configuration w
    `python3 -m venv .venv && .venv/bin/python -m pip install --require-hashes --only-binary=:all: -r scripts/release-requirements.txt`.
 3. Build once so SwiftPM fetches Sparkle's tools. Then run `build/swiftpm/default/artifacts/sparkle/Sparkle/bin/generate_keys --account <SHAAR_SPARKLE_KEY_ACCOUNT>` and put the printed public key in `SHAAR_SPARKLE_PUBLIC_ED_KEY`. The private key stays in the login keychain. Keep a private backup of it (`generate_keys -x`): without it, installed copies can never accept another update.
 4. Store notarization credentials as a `notarytool` keychain profile, and pass its name as `NOTARY_PROFILE` when the default in `release.sh` does not match.
-5. The release Mac needs the `Developer ID Application: Arcusis LTD (F9Z784RA6D)` certificate.
+5. The release host needs the `Developer ID Application: Arcusis LTD (F9Z784RA6D)` certificate.
+
+## Release history and contract
+
+`scripts/release-config.sh` holds the app contract: **0.3.1 (build 8)**. Published releases:
+
+| Release | Build | Published | Engine |
+| --- | --- | --- | --- |
+| v0.2.0 | 2 | 2026-11-17 | `engine-157.0.8103.51-shaar.48` |
+| v0.2.1 | 3 | 2026-11-22 | `engine-157.0.8103.51-shaar.50` |
+| v0.3.0 | 4 | 2026-12-09 | `engine-157.0.8103.51-shaar.56` |
+| v0.3.1 | 8 | 2026-12-13 | `engine-157.0.8103.51-shaar.59` |
+
+The engine tag in `ThirdParty/ChromiumEngine/pin.json` is separate from the app version. See [[Shaar_0.3_Releases]] for the 0.3 scope and limits. `website/src/content.ts` holds one version constant for the public download links and changes only after the release is public. `scripts/sparkle-fixture.json` stays on its pinned v0.1.0 update fixture. The bundle's Info.plist and appcast derive their values from `scripts/release-config.sh` rather than pinning another version.
 
 ## Cutting a release
 
-The app contract in `scripts/release-config.sh` is **0.2.1 (build 3)**. The last published app release is **v0.2.0**; `website/src/content.ts` keeps pointing to it until the new release is public, and `scripts/sparkle-fixture.json` stays on its pinned v0.1.0 update fixture. The bundle's Info.plist and appcast derive their values from `scripts/release-config.sh` rather than pinning another version.
+1. **Freeze source.** Fetch `origin/production` and record the 40-character commit and the engine pin. Inspect open blockers and the last release with `gh release view <tag>`. Do not release while source still changes.
+2. **Bump the version.** Raise `SHAAR_BUNDLE_VERSION` (Major.Minor.Patch, which also sets the tag `v<version>`) and `SHAAR_BUILD_VERSION` in a separate pull request. Sparkle orders updates by the build number. Confirm `scripts/release_feed.py describe` yields the expected tag and asset names and `check-newer` finds a lower live build. Do not use the engine tag as an app version.
+3. **Production CI.** Wait for both Source checks and Swift security on that exact production commit. Run Swift security on the production commit if it did not run on push (`gh workflow run swift-security.yml --ref production`). Then run `.venv/bin/python scripts/check-release-ci.py --repository arcusis/shaar --revision <40-char-sha>`. Release CI enforces those exact successful production-push runs and blocks any open code-scanning alert at any severity. A pull-request run or an older production run does not satisfy this gate.
+4. **Shipping QA.** Build the exact shipping bundle with the pinned engine and complete [[Chromium_157_Release_QA]]. Inspect new `Shaar*.crash` and `.ips` reports before and after. Record the commit, engine pin, evidence and failures. A fixture result does not prove the signed bundle.
+5. **Notes and credential preflight.** Write the release notes as `<li>` lines in an HTML file (see "Release notes"). On the release host, check the Developer ID identity, the `notarytool` profile and the Sparkle key without printing key material. Confirm `.venv` has the hash-pinned `scripts/release-requirements.txt`, SwiftPM's Sparkle tools exist, `gh` can access `arcusis/shaar`, Pages uses GitHub Actions and the `github-pages` environment permits `v*` tags.
+6. **Dry run:** `bash scripts/release.sh --notes notes.html`. Add `--allow-unsigned-update` when the EdDSA key is not on the host; that flag is diagnostic only and cannot ship. It builds, signs, verifies, and makes the DMG, ZIP and appcast locally without notarizing or uploading. Check hashes, bundle version, signatures, Gatekeeper's expected pre-notary result, and that no shipped binary contains a build-machine path.
+7. **Tag.** Tag `v<version>` at the verified production commit and push the tag.
+8. **Notarize and upload**, from a clean checkout of the tag: `bash scripts/release.sh --notes notes.html --notarize --upload`. It checks the tag and the live feed, builds again, notarizes and staples the app and the DMG, and creates a **draft** release on the existing tag with all three assets. Set `NOTARY_PROFILE` when the keychain profile name differs from the default, and `SHAAR_BUNDLE_SWIFT_JOBS=<n>` to limit the nested Swift build on small hosts. `release.sh` removes `build/release` before building, so keep authored notes and QA records elsewhere.
+9. **Engine archive check.** The engine archive embeds its patch receipt. Fetch and bundle verification reject a missing or incomplete patch series (see [[Engine_Source_Build]]). Confirm the archive in the signed app is the pinned one before publishing.
+10. **Publish the draft.** That runs the Release workflow:
+    1. It requires a tag ref in `v<Major.Minor.Patch>` form, a published release that is not a prerelease, and all three exact assets.
+    2. It downloads `appcast.xml` and the ZIP without credentials, exactly as Sparkle clients do, and checks them against the tagged `release-config.sh`. The checks cover the title, versions, minimum system, enclosure URL and length, the ZIP's bundle id, versions, feed and key, and the Ed25519 signature over the ZIP bytes, verified with `SUPublicEDKey`.
+    3. It requires a build number above the live feed's. Only an HTTP 404 (no feed yet) passes without one, so re-running an older tag cannot roll the feed back.
+    4. It checks that Pages serves the configured feed URL, then deploys that `appcast.xml`.
 
-1. Raise `SHAAR_BUNDLE_VERSION` (Major.Minor.Patch, which also sets the tag `v<version>`) and `SHAAR_BUILD_VERSION`. Sparkle orders updates by the build number.
-2. Merge the change and wait for both Source checks and Swift security on that exact production commit to pass. Full production Swift analysis includes verification/support modules, the manifest and build plugins. Release CI enforces those exact successful production-push runs and blocks any open code-scanning alert at any severity. Then tag `v<version>` at that verified commit and push the tag.
-3. Write the release notes as `<li>` lines in an HTML file.
-4. Dry run: `bash scripts/release.sh --notes notes.html`. Add `--allow-unsigned-update` when the EdDSA key is not on this Mac.
-5. Real run, from a clean checkout of the tag: `bash scripts/release.sh --notes notes.html --notarize --upload`. It notarizes and staples the app and the DMG, then creates a **draft** release on the existing tag with all three assets.
-6. Publish the draft. That runs the Release workflow:
-   1. It requires a tag ref in `v<Major.Minor.Patch>` form, a published release that is not a prerelease, and all three exact assets.
-   2. It downloads `appcast.xml` and the ZIP without credentials, exactly as Sparkle clients do, and checks them against the tagged `release-config.sh`. The checks cover the title, versions, minimum system, enclosure URL and length, the ZIP's bundle id, versions, feed and key, and the Ed25519 signature over the ZIP bytes, verified with `SUPublicEDKey`.
-   3. It requires a build number above the live feed's. Only an HTTP 404 (no feed yet) passes without one, so re-running an older tag cannot roll the feed back.
-   4. It checks that Pages serves the configured feed URL, then deploys that `appcast.xml`.
-
-   The feed therefore changes only after its download is public.
+    The feed therefore changes only after its download is public. Never write the Pages appcast by hand.
+11. **Public site.** Update `website/src/content.ts` to the published release, verify the changelog and download links, and deploy through the normal website workflow. Confirm the public feed and a Sparkle update from the previous release. Remove engine pre-releases only after no branch, pin or release candidate references them.
 
 To re-validate or re-deploy by hand, dispatch the workflow on the tag ref: `gh workflow run release.yml --ref v<version>`. A run on a branch fails.
 
 Only `--notarize` contacts Apple, and only `--upload` writes to GitHub. `--upload` requires `--notarize` and a signed update.
+
+## Release notes
+
+English `<li>` lines are the input to `release.sh --notes`; the same text goes on the GitHub release and in Sparkle. Derive every claim from pull requests merged since the previous release, not from `git log` alone. Keep a provenance list of the pull requests behind each claim outside the notes.
+
+- Leave out probe-only, CI, security and documentation changes, which add no user-facing claim.
+- Leave out any feature that lacks feature-specific proof on the final signed bundle (for example screen sharing or print when only a fixture passed).
+- State known limits at the top of the notes. The 0.3.1 notes open with the missing Widevine playback and note that iCloud Keychain passkeys are unsupported (see [[Shaar_0.3_Releases]]).
+- Keep the Hebrew copy in step with the English lines for the user-facing announcement. [[Chromium_157_Release_Notes]] holds the first 0.2.0 draft.
+
+## Release host prerequisites
+
+| Need | Why |
+| --- | --- |
+| Developer ID Application certificate for team `F9Z784RA6D` in the release host's keychain | Release signing and hardened-runtime timestamp. Never place the certificate or private key in Git. |
+| `notarytool` keychain profile (`shaar-notary`, or `NOTARY_PROFILE`) | `--notarize` contacts Apple and staples the app and DMG. |
+| Sparkle EdDSA private key in the login keychain, matching `SHAAR_SPARKLE_PUBLIC_ED_KEY` | Installed copies accept only updates signed by this key. Retrieve the backup if the key is missing. Never generate a replacement key for a release. |
+| GitHub release permissions and Pages configuration for `arcusis/shaar` | `gh` creates and uploads a draft and later publishes it. Actions' built-in `GITHUB_TOKEN` validates assets and Pages deploys under the `github-pages` tag rule `v*`. The workflow needs no custom signing secret. |
+
+Keep credentials out of pull requests, release notes, shell history and logs. Run app and QA windows hidden or offscreen on the release host.
+
+## Optional bundle contents
+
+`release.sh --with-widevine-cdm` passes `--with-widevine-cdm` to `bundle-app.sh`, which runs `scripts/stage-widevine-cdm.py`. That script installs Google's signed mac-arm64 Widevine component at package time. The component is never stored in the source tree, and its library keeps Google's code signature (team `EQHXZ8M8AV`), which `release.sh` accepts for the CDM path only. Shaar 0.3.1 (build 8) was published without the CDM, so some protected playback that worked in 0.3.0 can fail.
 
 ## Signing
 
@@ -50,8 +90,8 @@ Only `--notarize` contacts Apple, and only `--upload` writes to GitHub. `--uploa
 - Sparkle in the order of its documentation: Installer.xpc, Downloader.xpc (keeps its entitlements), Autoupdate, Updater.app, then the framework.
 - The app gets `Resources/Signing/Shaar.entitlements`: camera, microphone and location. The hardened runtime blocks these for website requests without the entitlements. Bluetooth has no hardened runtime entitlement; its Info.plist usage string is enough.
 - After the general Chromium helper rebrand, `bundle-app.sh` gives exactly the two Alerts notification-service helpers the product display/bundle name `Shaar` and `app.icns`. `verify_engine_bundle.py` accepts that identity only for `Chromium Helper (Alerts).app` and `Chromium Helper (Aperitif Alerts).app` with identifier `com.arcusis.shaar.framework.AlertNotificationService`; all other helpers still require their individual `Shaar Helper…` display names and `Shaar.icns`. The verifier also checks the alert icon bytes against `Resources/Branding/Shaar.icns`.
-- When `Resources/Signing/Shaar.provisionprofile` or `SHAAR_PROVISIONING_PROFILE` is present, the script checks that Developer ID profile, merges `Resources/Signing/Passkeys.entitlements`, and embeds the profile at `Contents/embedded.provisionprofile`. The merged signature adds the Web Browser Public Key Credential entitlement, application identifier `F9Z784RA6D.com.arcusis.browser`, team identifier `F9Z784RA6D`, and keychain access group `F9Z784RA6D.com.arcusis.shaar.engine.webauthn`. That group matches an engine built with `MAC_TEAM_ID=F9Z784RA6D` (patch 0007). Patch 0063 points iCloud Keychain discovery at Shaar's hosting window. Packaged engine-155.0.8059.84-shaar.28 still contains `T3NGVV.com.ardia.browser.webauthn` and does not include either change. The profile is not committed. With no profile, the script signs the camera, microphone and location entitlements and says iCloud Keychain passkeys are absent from the signature. Development bundles stay ad hoc and do not receive the passkey entitlements.
+- `release.sh` requires a Developer ID provisioning profile (`Resources/Signing/Shaar.provisionprofile` or `SHAAR_PROVISIONING_PROFILE`) and stops before building when it is missing, unless `--allow-no-passkeys` is given. With a profile, the script checks it (`scripts/passkey_signing.py check`), merges `Resources/Signing/Passkeys.entitlements`, and embeds the profile at `Contents/embedded.provisionprofile`. The merged signature adds the Web Browser Public Key Credential entitlement, application identifier `F9Z784RA6D.com.arcusis.browser`, team identifier `F9Z784RA6D`, and keychain access group `F9Z784RA6D.com.arcusis.shaar.engine.webauthn`. That group matches an engine built with `MAC_TEAM_ID=F9Z784RA6D` (patch 0007). Patch 0063 points iCloud Keychain discovery at Shaar's hosting window. The profile is not committed. With `--allow-no-passkeys` and no profile, the script signs the camera, microphone and location entitlements and says iCloud Keychain passkeys are absent from the signature. Shaar 0.3.1 cannot use passkeys from iCloud Keychain ([issue #296](https://github.com/arcusis/shaar/issues/296)). Bitwarden's own passkey prompts are a separate extension feature and work without it; see [[Bitwarden_Compatibility]]. Development bundles stay ad hoc and do not receive the passkey entitlements.
 
 Next, `codesign --verify --deep --strict` runs. A check that every bundle and Mach-O file carries team `F9Z784RA6D` with the runtime flag follows, because an ad hoc nested signature still passes `--deep --strict`. The script then builds the DMG and the ditto ZIP. The branded DMG helper rejects a symlinked output path before invoking disk-image tools. It confirms the keychain key matches `SHAAR_SPARKLE_PUBLIC_ED_KEY` and signs the ZIP with `sign_update`. Last, it writes the single-item appcast and runs the workflow's appcast, ZIP and signature checks on it.
 
-Related: [[Build_And_Run]], [[Product_Identity]], [[CI_Run_Time]].
+Related: [[Build_And_Run]], [[Product_Identity]], [[CI_Run_Time]], [[Chromium_157_Release_QA]], [[Shaar_0.3_Releases]].

@@ -1,5 +1,7 @@
 # Engine module: media
 
+History: this specification comes from the issue #418 migration to the Shaar-owned engine layer, written against Chromium 155 and the ArdiaCore integration. References to Chromium 155, Ardia, `ac_*` and `ArdiaCore` describe that source, and `$ENGINE_SOURCE` is the read-only reference build root used then, not part of this repository. The shipped engine is Chromium 157 with the layer in `ThirdParty/ChromiumEngine/layer/`; see [[Engine_Shaar_Layer_Design]] and [[Engine_Source_Build]].
+
 Issue: [#418](https://github.com/arcusis/shaar/issues/418). This note extends migration row 13 (Media) in [[Engine_Shaar_Layer_Design]] for playback state and controls, media capture, picture-in-picture, screen/window sharing, and video dimensions. It follows [[Engine_ABI_Conventions]] and the design's ABI v1: one exported `shaar_engine.h`, opaque handles, `shaar_scope`, one event stream, borrowed length-delimited UTF-8, asynchronous replies, typed `shaar_error_code`, copied Swift payloads, UI-thread serialization, and no Chromium C++ types across C. This is fresh replacement analysis; no Ardia implementation is proposed for reuse.
 
 ## A. Shaar app behavior today
@@ -18,7 +20,7 @@ Media state and prompt payloads are page/frame-derived input, not trusted engine
 
 ## B. Pinned Ardia implementation observed (read-only)
 
-Inspected the synchronized Chromium 155 checkout and pinned Ardia sources under `/Users/david/orca/workspaces/shaar/engine-333-364/build/EngineSource`; they remain read-only.
+Inspected the synchronized Chromium 155 checkout and pinned Ardia sources under `$ENGINE_SOURCE`; they remain read-only.
 
 | Concern | Current implementation path and Chromium seam |
 | --- | --- |
@@ -32,7 +34,7 @@ Inspected the synchronized Chromium 155 checkout and pinned Ardia sources under 
 
 ## C. Chromium 155 APIs for a Shaar implementation
 
-Paths below are relative to `/Users/david/orca/workspaces/shaar/engine-333-364/build/EngineSource/chromium_git/chromium/src`.
+Paths below are relative to `$ENGINE_SOURCE/chromium_git/chromium/src`.
 
 | Use | Chromium API / source path |
 | --- | --- |

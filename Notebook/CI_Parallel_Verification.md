@@ -26,7 +26,7 @@ Visual/localization jobs consume no unit artifact and perform their own builds. 
 
 Part 1 final [run 41458897983](https://github.com/arcusis/shaar/actions/runs/41458897983): green, attempt 1, **32m30s** versus **34m26s** baseline; serial engine 30m33s. The part 2 non-green trial completed its successful native gates in roughly 14 minutes while experimental Swift extraction exceeded 43 minutes. Neither failed/canceled trial establishes a green timing claim.
 
-After reboot, local heavy commands run one at a time with `swift build/test -j 4`, starting only below one-minute load 12. Native build and all four focused regression functions passed. Policy changes pass 45 pipeline tests, actionlint, license and diff checks. Hosted final-head results remain pending. No local app or visible window was launched.
+Local heavy commands run one at a time with `swift build/test -j 4`, starting only below a one-minute load average of 12. Native build and all four focused regression functions passed. Policy changes pass 45 pipeline tests, actionlint, license and diff checks. Hosted final-head results remain pending. No local app or visible window was launched.
 
 Sources: [compiled-language guidance](https://docs.github.com/en/code-security/reference/code-scanning/codeql/build-options-for-compiled-languages), [database import limitations](https://docs.github.com/en/code-security/reference/code-scanning/codeql/codeql-cli-manual/database-import).
 

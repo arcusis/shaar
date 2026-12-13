@@ -14,7 +14,7 @@ Notebook-link enforcement merged in [PR #338](https://github.com/arcusis/shaar/p
 
 All external actions use full commit SHAs. Local composite actions and reusable workflows use relative paths, selecting the caller's commit. Checkouts do not persist credentials. Default token permission is `contents: read`; grant additional permissions only to specific security/reporting or trusted attestation jobs. PR code never receives signing material or a write-capable publication token.
 
-Local verification remains headless/offscreen. Hosted-only visual captures and native fixtures remain on GitHub-hosted macOS 26. Before any heavy local build, check Orca's one-minute load and proceed only below 12; use two build jobs. No local release, updater, visible-window, or focus-changing launch is part of implementation verification.
+Local verification remains headless/offscreen. Hosted-only visual captures and native fixtures remain on GitHub-hosted macOS 26. Before any heavy local build, check the machine's one-minute load average and proceed only below 12; use two build jobs. No local release, updater, visible-window, or focus-changing launch is part of implementation verification.
 
 ## Pipeline graph
 

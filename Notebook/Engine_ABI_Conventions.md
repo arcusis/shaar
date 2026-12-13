@@ -1,6 +1,6 @@
 # Shaar engine ABI conventions
 
-Shared contract for the 14 engine module specs in issue #418. This note fixes the cross-cutting shape of the proposed `chrome/browser/shaar/public/shaar_engine.h`; module notes propose their own operations, payloads and events within it. It is a design contract, not an implemented or tested engine. No Ardia code is reused. See [[Engine_Shaar_Layer_Design]] and [[Engine_Ardia_Inventory]].
+Shared contract for the 14 engine module specs in issue #418. This note fixes the cross-cutting shape of the proposed `chrome/browser/shaar/public/shaar_engine.h`; module notes propose their own operations, payloads and events within it. It was written as a design contract before the layer existed. The layer is now implemented and shipped in the Chromium 157 engine (`shaar_engine.h`, ABI 1, minor version 19 at engine 58 and later); the header in `ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/public/` is authoritative where it differs from this note. No Ardia code is reused, and Ardia and Chromium 155 mentions are history. See [[Engine_Shaar_Layer_Design]] and [[Engine_Ardia_Inventory]].
 
 ## Version and naming
 

@@ -1,6 +1,6 @@
-# Draft release notes — Shaar 0.2.0 / Chromium 157
+# Release notes format: Shaar 0.2.0 / Chromium 157 draft
 
-For app version 0.2.0 after v0.1.0, targeting Chromium 157 shaar.36, which adds patch 0082 for extension tab activation on top of shaar.35 (patch 0081, window IDs) in PR #1615. The pin must reach production and pass final signed shipping-bundle QA before this copy is published. English `<li>` lines are the input to `scripts/release.sh --notes`; the Hebrew version is for the user-facing announcement/changelog. Passkeys remain excluded.
+History. These are the draft notes for Shaar 0.2.0, the first release on Chromium 157 (published 2026-11-17). The published notes are on the [v0.2.0 GitHub release](https://github.com/arcusis/shaar/releases/tag/v0.2.0). The note stays as a reference for the format: English `<li>` lines are the input to `scripts/release.sh --notes`, and the Hebrew version is for the user-facing announcement. Rules for writing notes are in [[Releasing]]. For the 0.3 line, see [[Shaar_0.3_Releases]].
 
 ## English
 

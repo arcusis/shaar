@@ -1,6 +1,8 @@
 # Shaar engine module: private sessions
 
-Issue #418 module analysis; extends [[Engine_Shaar_Layer_Design]] ABI v1 and its migration row 5 plan. This is a fresh design for Chromium 155. It does not reuse Ardia implementation. Chromium and pinned Ardia source references below are read-only references under `engine-333-364/build/EngineSource`.
+History: this specification comes from the issue #418 migration to the Shaar-owned engine layer, written against Chromium 155 and the ArdiaCore integration. References to Chromium 155, Ardia, `ac_*` and `ArdiaCore` describe that source, and `$ENGINE_SOURCE` is the read-only reference build root used then, not part of this repository. The shipped engine is Chromium 157 with the layer in `ThirdParty/ChromiumEngine/layer/`; see [[Engine_Shaar_Layer_Design]] and [[Engine_Source_Build]].
+
+Issue #418 module analysis; extends [[Engine_Shaar_Layer_Design]] ABI v1 and its migration row 5 plan. This is a fresh design for Chromium 155. It does not reuse Ardia implementation. Chromium and pinned Ardia source references below are read-only references under `$ENGINE_SOURCE`.
 
 ## Current Shaar behavior and boundary
 

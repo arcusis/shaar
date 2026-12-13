@@ -1,8 +1,10 @@
 # Shaar engine module: extensions
 
+History: this specification comes from the issue #418 migration to the Shaar-owned engine layer, written against Chromium 155 and the ArdiaCore integration. References to Chromium 155, Ardia, `ac_*` and `ArdiaCore` describe that source, and `$ENGINE_SOURCE` is the read-only reference build root used then, not part of this repository. The shipped engine is Chromium 157 with the layer in `ThirdParty/ChromiumEngine/layer/`; see [[Engine_Shaar_Layer_Design]] and [[Engine_Source_Build]].
+
 Part of issue #418; implements the Extensions row in `Engine_Shaar_Layer_Design.md`. This is a new analysis against the pinned source and Chromium 155 tree, not a port of Ardia code. ABI proposals follow the shared versioned C ABI, opaque profile/private-session handles, typed errors, UI-thread callback rules, and single event stream. No engine build or runtime claim is made here.
 
-Pinned reference root (read-only): `/Users/david/orca/workspaces/shaar/engine-333-364/build/EngineSource`. Chromium paths below are relative to `chromium_git/chromium/src/`.
+Pinned reference root (read-only): `$ENGINE_SOURCE`. Chromium paths below are relative to `chromium_git/chromium/src/`.
 
 ## Current Shaar app behavior
 

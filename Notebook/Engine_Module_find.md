@@ -1,5 +1,7 @@
 # Find module spec for issue #418
 
+History: this specification comes from the issue #418 migration to the Shaar-owned engine layer, written against Chromium 155 and the ArdiaCore integration. References to Chromium 155, Ardia, `ac_*` and `ArdiaCore` describe that source, and `$ENGINE_SOURCE` is the read-only reference build root used then, not part of this repository. The shipped engine is Chromium 157 with the layer in `ThirdParty/ChromiumEngine/layer/`; see [[Engine_Shaar_Layer_Design]] and [[Engine_Source_Build]].
+
 Status: module proposal, 2026-11-03. This extends [[Engine_Shaar_Layer_Design]] migration row 11 and follows [[Engine_ABI_Conventions]] as published in #420. It is a fresh interface proposal for Chromium 155; it does not reuse Ardia implementation code. No build or runtime claim is made.
 
 ## Current Shaar path
@@ -18,7 +20,7 @@ There is no separate selection API in Shaar's bridge. Chromium's active match is
 
 ## Pinned Ardia implementation and patch dependency
 
-The read-only pin is at `engine-333-364/build/EngineSource/source/ardia`; the synced Chromium source is at `engine-333-364/build/EngineSource/chromium_git/chromium/src`.
+The read-only pin is at `$ENGINE_SOURCE/source/ardia`; the synced Chromium source is at `$ENGINE_SOURCE/chromium_git/chromium/src`.
 
 - `chromium_git/chromium/src/ardia/core/ardiacore_api.mm:2398-2416` implements `ArdiaCoreTab.find:forward:` and `stopFinding`. It obtains `find_in_page::FindTabHelper` for the tab's `content::WebContents`, calls `StartFinding(UTF8ToUTF16(text), forward, false, true)`, and on stop calls `StopFinding(SelectionAction::kKeep)`. Empty input to `StartFinding` follows Chromium's clear-selection path.
 - `chromium_git/chromium/src/ardia/core/ac_browser.h:239-244,314-315,353` makes `TabBridge` a `FindResultObserver`, declares result/destruction hooks and stores the observed helper.

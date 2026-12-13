@@ -20,7 +20,7 @@ Local/session storage lists up to 200 keys with 256-character previews. Selectin
 
 Simulation presets cover desktop/phone/tablet viewports, normal/slow-3G/offline networking, 4×/6× CPU slowdown, dark appearance, reduced motion, location, timezone and language. Preferences are stored by origin and profile. Overrides remain active when Inspector closes; the toolbar's blue simulations button resets them in one click. Location still requires site permission. Page code that cached language or media values may require reload.
 
-Simulations use an owned DevTools session lease because the pinned bridge detaches idle callers. Chromium's own DevTools frontend can reset emulated media when opening or closing; a monitor polling every 500 ms detects the dock transition and reapplies active media preferences. No system network, location or appearance settings change.
+Simulations use an owned DevTools session lease because the pinned bridge detaches idle callers. Chromium's own DevTools frontend can reset emulated media and language when it opens or closes. `DeveloperPageModel` (#3781) records each open-to-closed dock transition and reapplies the active simulation when the dock closes. Because the frontend can reset overrides after its first successful close response, it then checks the page up to four times, sampling every 500 ms while language, dark mode or reduced motion is simulated. A check that finds a mismatch replays the simulation, at most twice, and a sample or reply that a settings change, navigation or shutdown superseded is discarded. No system network, location or appearance settings change.
 
 ## Local bug reports
 
@@ -30,7 +30,7 @@ HAR matching requires the same URL and a nearby resource start time, avoiding at
 
 ## Verification
 
-`InspectorPageToolsProbe` runs on `inspector.localhost` in the full initial/restart engine fixture. It checks page input, real vitals, navigation reset, storage/cookie CRUD, ZIP contents and header redaction, viewport/media/language/timezone/geolocation effects, measured CPU/network slowdown, offline failure, session renewal, coexistence with docked DevTools, collector teardown and remembered preferences. Native windows stay unordered and offscreen. Probes never open save dialogs.
+`InspectorPageToolsProbe` runs on `inspector.localhost` in the full initial/restart engine fixture. It checks page input, real vitals, navigation reset, storage/cookie CRUD, ZIP contents and header redaction, viewport/media/language/timezone/geolocation effects, measured CPU/network slowdown, offline failure, session renewal, coexistence with docked DevTools, that language and reduced-motion simulations survive closing Chromium's dock (checked immediately and after the frontend settles, with native and engine closure recorded separately), collector teardown and remembered preferences. Native windows stay unordered and offscreen. Probes never open save dialogs.
 
 Headless contracts exercise the exact diagnostic script, real framework markers, console getter safety, fetch/XHR capture, storage edits, collector restoration and switching back to element picking. Native unit tests cover bounded/stale snapshots, owner-bound cleanup, all page tabs in both appearances and archive behavior. Opt-in public capture uses MDN, W3C and React documentation with real renderer data. Screenshots establish native layout and reported data, not physical keyboard or hover acceptance.
 

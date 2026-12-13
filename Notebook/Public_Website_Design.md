@@ -1,10 +1,20 @@
 # Public website design
 
-The public site in `website/` presents Shaar's early public beta and the page inventory from issue #337: home, download, changelog, building, privacy, license, notices and security/verification. Product claims follow the repository README and release notes; release requirements follow `scripts/release-config.sh`. Related: [[Product_Identity]], [[Build_And_Run]], [[Releasing]].
+The public site in `website/` presents Shaar's early public beta and the page inventory from issue #337: home, download, changelog, building, privacy, license, notices and security/verification, plus the handbook added for 0.3.0 (#3767). Product claims follow the repository README and release notes; release requirements follow `scripts/release-config.sh`. Related: [[Product_Identity]], [[Build_And_Run]], [[Releasing]].
 
 ## Composition
 
 An original vector landscape opens the home page: layered green hills, a winding gateway path and a rising/setting sun. Large typography sits in clear sky. Subsequent sections alternate real repository screenshots with concise feature explanations: Spaces/profiles, Command-T and extensions. A compact sticky navigation, continuous rules and generous asymmetric spacing join the sections. A closing download invitation leads to installation details. Supporting pages use the same navigation and an uncluttered reading column.
+
+## Handbook
+
+`/handbook/` (`website/src/handbook.ts`, #3767) is a task-oriented guide with a table of contents, real WebP screenshots under `website/screens`, and a keyboard shortcut table. Its sections cover Spaces and profiles, keyboard shortcuts and the command launcher, extensions and passkeys, Mini windows for CLI and OAuth links, media, meetings, fullscreen and Picture in Picture, and privacy, site controls and developer tools. The navigation and footer link to it. It describes only behavior in the released browser; update it with the release, not ahead of it.
+
+## Release snapshot and limits
+
+`website/src/content.ts` holds one `version` constant. The download page, DMG and ZIP links, the release page link and the changelog all derive from it, so a release changes one line (#3788). The file reads `0.3.1` and changes only after the matching GitHub release is public. The Sparkle feed URL does not change.
+
+The same file defines the two public limitations: `streamingNotice` (this build does not include Google Widevine, so some protected audio and video may not play) and `passkeyNotice` (the Bitwarden extension can open its own passkey prompt, but iCloud Keychain passkeys are not supported). The download page, the changelog and the handbook reuse them, and site tests cover the published links and this guidance. After a deploy, verify the public pages, release links and the desktop and mobile layouts. See [[Shaar_0.3_Releases]].
 
 ## Visual system
 

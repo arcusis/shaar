@@ -1,5 +1,7 @@
 # Shaar engine module: windows and tabs
 
+History: this specification comes from the issue #418 migration to the Shaar-owned engine layer, written against Chromium 155 and the ArdiaCore integration. References to Chromium 155, Ardia, `ac_*` and `ArdiaCore` describe that source, and `$ENGINE_SOURCE` is the read-only reference build root used then, not part of this repository. The shipped engine is Chromium 157 with the layer in `ThirdParty/ChromiumEngine/layer/`; see [[Engine_Shaar_Layer_Design]] and [[Engine_Source_Build]].
+
 Issue #418 module specification. Read with [[Engine_Ardia_Inventory]] and [[Engine_Shaar_Layer_Design]]. The phase two design remains the single source for ABI layout, ownership, threading, version negotiation, borrowed strings/views, and typed error rules. This note adds the windows/tabs contract and uses its existing `shaar_scope`, opaque handles, `shaar_submit`, and ordered event stream; it does not define a second ABI or add a parallel event sink.
 
 ## A. What Shaar uses today
@@ -22,7 +24,7 @@ The public current event callbacks are `onWindowClosed(windowID, quitting)`, `on
 
 ## B. How pinned Ardia implements it
 
-Reference tree (read-only): `engine-333-364/build/EngineSource/chromium_git/chromium/src/`.
+Reference tree (read-only): `$ENGINE_SOURCE/chromium_git/chromium/src/`.
 
 - `ardia/core/ac_browser.mm` supplies `WindowHost`: it keeps a `Browser*` per `Profile*` in each host `NSWindow`, creates Browser instances through Chromium `CreateBrowserWindow(BrowserWindowCreateParams(...))`, selects the Browser for the active profile, attaches the BrowserWindow adapter, and observes each `TabStripModel`. It also adapts `WebContents` delegate/observer callbacks to Ardia tab/window delegate callbacks.
 - `ardia/core/ac_browser_window.mm` implements `ACBrowserWindow`, a `BrowserWindow` subclass, and `WindowHost`. It creates a Chromium Views `Widget`/native `NSWindow`, adds an embedder `NSView` as host content, maps browser show/close/activate behavior to the app delegate, and hosts the browser's active `WebContents` view. A tabless browser window is retained for the app shell.

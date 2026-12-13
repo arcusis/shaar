@@ -1673,6 +1673,10 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   return _symbols.abi_minor() >= 19;
 }
 
+- (BOOL)nativeGlobalExtensionsSupported {
+  return _symbols.abi_minor() >= 20;
+}
+
 - (BOOL)exitFullscreenForTabID:(NSString *)tabID windowID:(NSString *)windowID
                     profileID:(NSString *)profileID {
   if (!NSThread.isMainThread || !_shaarEngine || _shaarQuitting ||

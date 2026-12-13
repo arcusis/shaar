@@ -31,6 +31,8 @@ UNIT_COVERAGE_EXCLUDES = {
     ("ShaarVerification", "SleepingTabsProbe.swift"),
     # Profile onboarding and sign-in typing verification requires a staged Chromium engine.
     ("ShaarVerification", "ProfileOnboardingProbe.swift"),
+    # Global extension storage sharing needs an engine with ABI minor 20 and two hidden profiles.
+    ("ShaarVerification", "ExtensionGlobalSharingProbe.swift"),
     # The deleted private window and its native-session replacement are covered by the hosted
     # private-window and private-multitab engine shards. Shared BrowserWindow UI stays measured.
     ("ArcusisBrowser", "PrivateBrowserWindow.swift"),

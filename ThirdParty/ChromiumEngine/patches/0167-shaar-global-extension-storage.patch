@@ -1,0 +1,580 @@
+--- a/extensions/browser/api/storage/session_storage_manager.cc
++++ b/extensions/browser/api/storage/session_storage_manager.cc
+@@ -241,8 +241,12 @@
+     size_t quota_bytes_per_extension,
+     content::BrowserContext* browser_context)
+     : quota_bytes_per_extension_(quota_bytes_per_extension) {
+-  extension_registry_observation_.Observe(
+-      ExtensionRegistry::Get(browser_context));
++  // A null context is a browser-wide store that no single profile's extension
++  // lifecycle may clear.
++  if (browser_context) {
++    extension_registry_observation_.Observe(
++        ExtensionRegistry::Get(browser_context));
++  }
+ }
+ 
+ SessionStorageManager::~SessionStorageManager() = default;
+--- a/extensions/browser/api/storage/storage_api.cc
++++ b/extensions/browser/api/storage/storage_api.cc
+@@ -235,7 +235,8 @@
+   frontend->GetValues(
+       extension(), storage_area(), std::move(keys),
+       base::BindOnce(&StorageStorageAreaGetFunction::OnGetOperationFinished,
+-                     this, std::move(defaults)));
++                     this, std::move(defaults)),
++      !browser_context()->IsOffTheRecord());
+ 
+   return RespondLater();
+ }
+@@ -291,7 +292,8 @@
+       extension(), storage_area(),
+       base::BindOnce(
+           &StorageStorageAreaGetKeysFunction::OnGetKeysOperationFinished,
+-          this));
++          this),
++      !browser_context()->IsOffTheRecord());
+ 
+   return RespondLater();
+ }
+@@ -347,7 +349,8 @@
+       extension(), storage_area(), keys,
+       base::BindOnce(&StorageStorageAreaGetBytesInUseFunction::
+                          OnGetBytesInUseOperationFinished,
+-                     this));
++                     this),
++      !browser_context()->IsOffTheRecord());
+ 
+   return RespondLater();
+ }
+@@ -380,7 +383,8 @@
+   frontend->Set(
+       extension(), storage_area(), std::move(input).TakeDict(),
+       base::BindOnce(&StorageStorageAreaSetFunction::OnWriteOperationFinished,
+-                     this));
++                     this),
++      !browser_context()->IsOffTheRecord());
+ 
+   return RespondLater();
+ }
+@@ -415,7 +419,8 @@
+   frontend->Remove(
+       extension(), storage_area(), keys,
+       base::BindOnce(
+-          &StorageStorageAreaRemoveFunction::OnWriteOperationFinished, this));
++          &StorageStorageAreaRemoveFunction::OnWriteOperationFinished, this),
++      !browser_context()->IsOffTheRecord());
+ 
+   return RespondLater();
+ }
+@@ -430,7 +435,8 @@
+   frontend->Clear(
+       extension(), storage_area(),
+       base::BindOnce(&StorageStorageAreaClearFunction::OnWriteOperationFinished,
+-                     this));
++                     this),
++      !browser_context()->IsOffTheRecord());
+ 
+   return RespondLater();
+ }
+--- a/extensions/browser/api/storage/storage_frontend.cc
++++ b/extensions/browser/api/storage/storage_frontend.cc
+@@ -47,6 +47,9 @@
+ base::LazyInstance<BrowserContextKeyedAPIFactory<StorageFrontend>>::
+     DestructorAtExit g_factory = LAZY_INSTANCE_INITIALIZER;
+ 
++// The embedder's shared storage, or null when every extension is per profile.
++StorageFrontend::SharedStorageDelegate* g_shared_storage_delegate = nullptr;
++
+ // Logs a database error or a restore/repair attempt for a local storage
+ // operation.
+ void LogLocalErrorOrRestore(
+@@ -186,6 +189,12 @@
+ }
+ 
+ }  // namespace
++
++// static
++void StorageFrontend::SetSharedStorageDelegate(
++    SharedStorageDelegate* delegate) {
++  g_shared_storage_delegate = delegate;
++}
+ 
+ // static
+ StorageFrontend* StorageFrontend::Get(BrowserContext* context) {
+@@ -302,16 +311,17 @@
+ void StorageFrontend::OnWriteFinished(
+     const ExtensionId& extension_id,
+     StorageAreaNamespace storage_area,
++    bool shared,
+     base::OnceCallback<void(StorageFrontend::ResultStatus)> callback,
+     ValueStore::WriteResult result) {
+   bool success = result.status().ok();
+ 
+   if (success && !result.changes().empty()) {
+-    OnSettingsChanged(
++    NotifySettingsChanged(
+         extension_id, storage_area,
+         storage_utils::GetAccessLevelForArea(extension_id, *browser_context_,
+                                              storage_area),
+-        value_store::ValueStoreChange::ToValue(result.PassChanges()));
++        value_store::ValueStoreChange::ToValue(result.PassChanges()), shared);
+   }
+ 
+   ResultStatus status;
+@@ -324,12 +334,14 @@
+ void StorageFrontend::GetValues(scoped_refptr<const Extension> extension,
+                                 StorageAreaNamespace storage_area,
+                                 std::optional<std::vector<std::string>> keys,
+-                                base::OnceCallback<void(GetResult)> callback) {
++                                base::OnceCallback<void(GetResult)> callback,
++                                bool allow_shared) {
+   DCHECK_CURRENTLY_ON(BrowserThread::UI);
++  const bool shared =
++      UsesSharedStorage(extension->id(), storage_area, allow_shared);
+ 
+   if (storage_area == StorageAreaNamespace::kSession) {
+-    SessionStorageManager* storage_manager =
+-        SessionStorageManager::GetForBrowserContext(browser_context_);
++    SessionStorageManager* storage_manager = GetSessionStorage(shared);
+ 
+     std::map<std::string, const base::Value*> result =
+         keys.has_value() ? storage_manager->Get(extension->id(), keys.value())
+@@ -354,8 +366,8 @@
+ 
+   CHECK(StorageFrontend::IsStorageEnabled(settings_namespace));
+ 
+-  RunWithStorage(
+-      extension, settings_namespace,
++  RunWithStorageOrShared(
++      extension, settings_namespace, shared,
+       base::BindOnce(&GetWithValueStore, storage_area, std::move(keys),
+                      base::BindOnce(&StorageFrontend::OnReadFinished,
+                                     weak_factory_.GetWeakPtr(), extension->id(),
+@@ -365,12 +377,14 @@
+ void StorageFrontend::GetKeys(
+     scoped_refptr<const Extension> extension,
+     StorageAreaNamespace storage_area,
+-    base::OnceCallback<void(GetKeysResult)> callback) {
++    base::OnceCallback<void(GetKeysResult)> callback,
++    bool allow_shared) {
+   DCHECK_CURRENTLY_ON(BrowserThread::UI);
++  const bool shared =
++      UsesSharedStorage(extension->id(), storage_area, allow_shared);
+ 
+   if (storage_area == StorageAreaNamespace::kSession) {
+-    SessionStorageManager* storage_manager =
+-        SessionStorageManager::GetForBrowserContext(browser_context_);
++    SessionStorageManager* storage_manager = GetSessionStorage(shared);
+ 
+     std::vector<std::string> keys = storage_manager->GetKeys(extension->id());
+ 
+@@ -398,8 +412,8 @@
+   base::OnceCallback<void(ValueStore::ReadResult)> test =
+       base::BindOnce(&StorageFrontend::OnReadKeysFinished,
+                      weak_factory_.GetWeakPtr(), std::move(callback));
+-  RunWithStorage(
+-      extension, settings_namespace,
++  RunWithStorageOrShared(
++      extension, settings_namespace, shared,
+       base::BindOnce(&GetKeysWithValueStore, storage_area, std::move(test)));
+ }
+ 
+@@ -407,12 +421,14 @@
+     scoped_refptr<const Extension> extension,
+     StorageAreaNamespace storage_area,
+     std::optional<std::vector<std::string>> keys,
+-    base::OnceCallback<void(size_t)> callback) {
++    base::OnceCallback<void(size_t)> callback,
++    bool allow_shared) {
+   DCHECK_CURRENTLY_ON(BrowserThread::UI);
++  const bool shared =
++      UsesSharedStorage(extension->id(), storage_area, allow_shared);
+ 
+   if (storage_area == StorageAreaNamespace::kSession) {
+-    SessionStorageManager* storage_manager =
+-        SessionStorageManager::GetForBrowserContext(browser_context_);
++    SessionStorageManager* storage_manager = GetSessionStorage(shared);
+ 
+     size_t bytes_in_use =
+         keys.has_value()
+@@ -431,20 +447,23 @@
+ 
+   CHECK(StorageFrontend::IsStorageEnabled(settings_namespace));
+ 
+-  RunWithStorage(extension, settings_namespace,
+-                 base::BindOnce(&GetBytesInUseWithValueStore, std::move(keys),
+-                                std::move(callback)));
++  RunWithStorageOrShared(
++      extension, settings_namespace, shared,
++      base::BindOnce(&GetBytesInUseWithValueStore, std::move(keys),
++                     std::move(callback)));
+ }
+ 
+ void StorageFrontend::Set(scoped_refptr<const Extension> extension,
+                           StorageAreaNamespace storage_area,
+                           base::DictValue values,
+-                          base::OnceCallback<void(ResultStatus)> callback) {
++                          base::OnceCallback<void(ResultStatus)> callback,
++                          bool allow_shared) {
+   DCHECK_CURRENTLY_ON(BrowserThread::UI);
++  const bool shared =
++      UsesSharedStorage(extension->id(), storage_area, allow_shared);
+ 
+   if (storage_area == StorageAreaNamespace::kSession) {
+-    SessionStorageManager* storage_manager =
+-        SessionStorageManager::GetForBrowserContext(browser_context_);
++    SessionStorageManager* storage_manager = GetSessionStorage(shared);
+ 
+     std::map<std::string, base::Value> values_map;
+     for (auto item : values) {
+@@ -457,10 +476,11 @@
+                                         changes, &error);
+ 
+     if (success && !changes.empty()) {
+-      OnSettingsChanged(extension->id(), storage_area,
+-                        storage_utils::GetAccessLevelForArea(
+-                            extension->id(), *browser_context_, storage_area),
+-                        storage_utils::ValueChangeToValue(std::move(changes)));
++      NotifySettingsChanged(
++          extension->id(), storage_area,
++          storage_utils::GetAccessLevelForArea(extension->id(),
++                                               *browser_context_, storage_area),
++          storage_utils::ValueChangeToValue(std::move(changes)), shared);
+     }
+ 
+     ResultStatus status;
+@@ -479,32 +499,36 @@
+ 
+   CHECK(StorageFrontend::IsStorageEnabled(settings_namespace));
+ 
+-  RunWithStorage(
+-      extension, settings_namespace,
++  RunWithStorageOrShared(
++      extension, settings_namespace, shared,
+       base::BindOnce(&SetWithValueStore, storage_area, std::move(values),
+                      base::BindOnce(&StorageFrontend::OnWriteFinished,
+                                     weak_factory_.GetWeakPtr(), extension->id(),
+-                                    storage_area, std::move(callback))));
++                                    storage_area, shared,
++                                    std::move(callback))));
+ }
+ 
+ void StorageFrontend::Remove(scoped_refptr<const Extension> extension,
+                              StorageAreaNamespace storage_area,
+                              const std::vector<std::string>& keys,
+-                             base::OnceCallback<void(ResultStatus)> callback) {
++                             base::OnceCallback<void(ResultStatus)> callback,
++                             bool allow_shared) {
+   DCHECK_CURRENTLY_ON(BrowserThread::UI);
++  const bool shared =
++      UsesSharedStorage(extension->id(), storage_area, allow_shared);
+ 
+   if (storage_area == StorageAreaNamespace::kSession) {
+-    SessionStorageManager* storage_manager =
+-        SessionStorageManager::GetForBrowserContext(browser_context_);
++    SessionStorageManager* storage_manager = GetSessionStorage(shared);
+ 
+     std::vector<SessionStorageManager::ValueChange> changes;
+     storage_manager->Remove(extension->id(), keys, changes);
+ 
+     if (!changes.empty()) {
+-      OnSettingsChanged(extension->id(), storage_area,
+-                        storage_utils::GetAccessLevelForArea(
+-                            extension->id(), *browser_context_, storage_area),
+-                        storage_utils::ValueChangeToValue(std::move(changes)));
++      NotifySettingsChanged(
++          extension->id(), storage_area,
++          storage_utils::GetAccessLevelForArea(extension->id(),
++                                               *browser_context_, storage_area),
++          storage_utils::ValueChangeToValue(std::move(changes)), shared);
+     }
+ 
+     // Using a task here is important since we want to consistently fire the
+@@ -520,32 +544,36 @@
+ 
+   CHECK(StorageFrontend::IsStorageEnabled(settings_namespace));
+ 
+-  RunWithStorage(
+-      extension, settings_namespace,
++  RunWithStorageOrShared(
++      extension, settings_namespace, shared,
+       base::BindOnce(&RemoveWithValueStore, storage_area, keys,
+                      base::BindOnce(&StorageFrontend::OnWriteFinished,
+                                     weak_factory_.GetWeakPtr(), extension->id(),
+-                                    storage_area, std::move(callback))));
++                                    storage_area, shared,
++                                    std::move(callback))));
+ }
+ 
+ void StorageFrontend::Clear(
+     scoped_refptr<const Extension> extension,
+     StorageAreaNamespace storage_area,
+-    base::OnceCallback<void(StorageFrontend::ResultStatus)> callback) {
++    base::OnceCallback<void(StorageFrontend::ResultStatus)> callback,
++    bool allow_shared) {
+   DCHECK_CURRENTLY_ON(BrowserThread::UI);
++  const bool shared =
++      UsesSharedStorage(extension->id(), storage_area, allow_shared);
+ 
+   if (storage_area == StorageAreaNamespace::kSession) {
+-    SessionStorageManager* storage_manager =
+-        SessionStorageManager::GetForBrowserContext(browser_context_);
++    SessionStorageManager* storage_manager = GetSessionStorage(shared);
+ 
+     std::vector<SessionStorageManager::ValueChange> changes;
+     storage_manager->Clear(extension->id(), changes);
+ 
+     if (!changes.empty()) {
+-      OnSettingsChanged(extension->id(), storage_area,
+-                        storage_utils::GetAccessLevelForArea(
+-                            extension->id(), *browser_context_, storage_area),
+-                        storage_utils::ValueChangeToValue(std::move(changes)));
++      NotifySettingsChanged(
++          extension->id(), storage_area,
++          storage_utils::GetAccessLevelForArea(extension->id(),
++                                               *browser_context_, storage_area),
++          storage_utils::ValueChangeToValue(std::move(changes)), shared);
+     }
+ 
+     // Using a task here is important since we want to consistently fire the
+@@ -561,12 +589,13 @@
+ 
+   CHECK(StorageFrontend::IsStorageEnabled(settings_namespace));
+ 
+-  RunWithStorage(
+-      extension, settings_namespace,
++  RunWithStorageOrShared(
++      extension, settings_namespace, shared,
+       base::BindOnce(&ClearWithValueStore, storage_area,
+                      base::BindOnce(&StorageFrontend::OnWriteFinished,
+                                     weak_factory_.GetWeakPtr(), extension->id(),
+-                                    storage_area, std::move(callback))));
++                                    storage_area, shared,
++                                    std::move(callback))));
+ }
+ 
+ ValueStoreCache* StorageFrontend::GetValueStoreCache(
+@@ -600,9 +629,69 @@
+                      base::Unretained(cache), std::move(callback), extension));
+ }
+ 
++bool StorageFrontend::UsesSharedStorage(const ExtensionId& extension_id,
++                                        StorageAreaNamespace storage_area,
++                                        bool allow_shared) const {
++  return allow_shared && g_shared_storage_delegate &&
++         g_shared_storage_delegate->UsesSharedStorage(extension_id,
++                                                      storage_area);
++}
++
++void StorageFrontend::RunWithStorageOrShared(
++    scoped_refptr<const Extension> extension,
++    settings_namespace::Namespace settings_namespace,
++    bool shared,
++    ValueStoreCache::StorageCallback callback) {
++  if (!shared) {
++    RunWithStorage(std::move(extension), settings_namespace,
++                   std::move(callback));
++    return;
++  }
++  DCHECK_CURRENTLY_ON(BrowserThread::UI);
++  ValueStoreCache* cache =
++      g_shared_storage_delegate->GetValueStoreCache(settings_namespace);
++  CHECK(cache);
++  GetBackendTaskRunner()->PostTask(
++      FROM_HERE,
++      base::BindOnce(&ValueStoreCache::RunWithValueStoreForExtension,
++                     base::Unretained(cache), std::move(callback), extension));
++}
++
++SessionStorageManager* StorageFrontend::GetSessionStorage(bool shared) {
++  return shared ? g_shared_storage_delegate->GetSessionStorageManager()
++                : SessionStorageManager::GetForBrowserContext(
++                      browser_context_);
++}
++
++void StorageFrontend::NotifySettingsChanged(
++    const ExtensionId& extension_id,
++    StorageAreaNamespace storage_area,
++    std::optional<api::storage::AccessLevel> access_level,
++    base::Value changes,
++    bool shared) {
++  if (shared && g_shared_storage_delegate) {
++    g_shared_storage_delegate->OnSharedSettingsChanged(
++        this, extension_id, storage_area, changes);
++  }
++  OnSettingsChanged(extension_id, storage_area, access_level,
++                    std::move(changes));
++}
++
++void StorageFrontend::ApplySharedSettingsChange(
++    const ExtensionId& extension_id,
++    StorageAreaNamespace storage_area,
++    base::Value changes) {
++  OnSettingsChanged(extension_id, storage_area, std::nullopt,
++                    std::move(changes));
++}
++
+ void StorageFrontend::DeleteStorageSoon(const ExtensionId& extension_id,
+                                         base::OnceClosure done_callback) {
+   DCHECK_CURRENTLY_ON(BrowserThread::UI);
++  if (g_shared_storage_delegate) {
++    g_shared_storage_delegate->OnProfileStorageDeleted(browser_context_,
++                                                       extension_id);
++  }
+   auto subtask_done_callback =
+       base::BarrierClosure(caches_.size(), std::move(done_callback));
+   for (auto& cache_map : caches_) {
+--- a/extensions/browser/api/storage/storage_frontend.h
++++ b/extensions/browser/api/storage/storage_frontend.h
+@@ -17,6 +17,7 @@
+ #include "extensions/browser/api/storage/session_storage_manager.h"
+ #include "extensions/browser/api/storage/settings_namespace.h"
+ #include "extensions/browser/api/storage/settings_observer.h"
++#include "extensions/browser/api/storage/storage_area_namespace.h"
+ #include "extensions/browser/api/storage/value_store_cache.h"
+ #include "extensions/browser/browser_context_keyed_api_factory.h"
+ #include "extensions/common/api/storage.h"
+@@ -74,6 +75,40 @@
+     kMaxValue = kClear,
+   };
+ 
++  // Browser-wide storage that replaces the per-profile areas of selected
++  // extensions (Shaar global extensions). The embedder owns the delegate and
++  // installs it once; all methods run on the UI thread.
++  class SharedStorageDelegate {
++   public:
++    virtual ~SharedStorageDelegate() = default;
++
++    // True when `extension_id` keeps `storage_area` (local, sync or session)
++    // in the shared store instead of in each profile.
++    virtual bool UsesSharedStorage(const ExtensionId& extension_id,
++                                   StorageAreaNamespace storage_area) = 0;
++
++    // The shared cache for the local or sync namespace.
++    virtual ValueStoreCache* GetValueStoreCache(
++        settings_namespace::Namespace settings_namespace) = 0;
++
++    // The process-wide chrome.storage.session store.
++    virtual SessionStorageManager* GetSessionStorageManager() = 0;
++
++    // A write to a shared area happened through `origin`. The delegate
++    // forwards the change to the other profiles' frontends.
++    virtual void OnSharedSettingsChanged(StorageFrontend* origin,
++                                         const ExtensionId& extension_id,
++                                         StorageAreaNamespace storage_area,
++                                         const base::Value& changes) = 0;
++
++    // Chromium removed `extension_id`'s data from `context` (uninstall).
++    virtual void OnProfileStorageDeleted(content::BrowserContext* context,
++                                         const ExtensionId& extension_id) = 0;
++  };
++
++  // Installs (or with nullptr removes) the process-wide delegate.
++  static void SetSharedStorageDelegate(SharedStorageDelegate* delegate);
++
+   // Returns the current instance for `context`.
+   static StorageFrontend* Get(content::BrowserContext* context);
+ 
+@@ -114,13 +149,15 @@
+   void GetValues(scoped_refptr<const Extension> extension,
+                  StorageAreaNamespace storage_area,
+                  std::optional<std::vector<std::string>> keys,
+-                 base::OnceCallback<void(GetResult)> callback);
++                 base::OnceCallback<void(GetResult)> callback,
++                 bool allow_shared = true);
+ 
+   // For a given `extension` and `storage_area`, retrieves a list of keys and
+   // fires `callback` with the result.
+   void GetKeys(scoped_refptr<const Extension> extension,
+                StorageAreaNamespace storage_area,
+-               base::OnceCallback<void(GetKeysResult)> callback);
++               base::OnceCallback<void(GetKeysResult)> callback,
++               bool allow_shared = true);
+ 
+   // For a given `extension` and `storage_area`, determines the number of bytes
+   // in use and fires `callback` with the result. If `keys` is specified, the
+@@ -129,31 +166,41 @@
+   void GetBytesInUse(scoped_refptr<const Extension> extension,
+                      StorageAreaNamespace storage_area,
+                      std::optional<std::vector<std::string>> keys,
+-                     base::OnceCallback<void(size_t)> callback);
++                     base::OnceCallback<void(size_t)> callback,
++                     bool allow_shared = true);
+ 
+   // For a given `extension` and `storage_area`, sets the values specified by
+   // `values` in storage and fires `callback`.
+   void Set(scoped_refptr<const Extension> extension,
+            StorageAreaNamespace storage_area,
+            base::DictValue values,
+-           base::OnceCallback<void(ResultStatus)> callback);
++           base::OnceCallback<void(ResultStatus)> callback,
++           bool allow_shared = true);
+ 
+   // For a given `extension` and `storage_area`, removes the items specified by
+   // `keys` from storage and fires `callback`.
+   void Remove(scoped_refptr<const Extension> extension,
+               StorageAreaNamespace storage_area,
+               const std::vector<std::string>& keys,
+-              base::OnceCallback<void(ResultStatus)> callback);
++              base::OnceCallback<void(ResultStatus)> callback,
++              bool allow_shared = true);
+ 
+   // For a given `extension` and `storage_area`, clears the storage and fires
+   // `callback`.
+   void Clear(scoped_refptr<const Extension> extension,
+              StorageAreaNamespace storage_area,
+-             base::OnceCallback<void(ResultStatus)> callback);
++             base::OnceCallback<void(ResultStatus)> callback,
++             bool allow_shared = true);
+ 
+   // Gets the Settings change callback.
+   SettingsChangedCallback GetObserver();
+ 
++  // Delivers a change made through another profile to this profile's
++  // extension instances (shared storage only).
++  void ApplySharedSettingsChange(const ExtensionId& extension_id,
++                                 StorageAreaNamespace storage_area,
++                                 base::Value changes);
++
+   void SetCacheForTesting(settings_namespace::Namespace settings_namespace,
+                           std::unique_ptr<ValueStoreCache> cache);
+ 
+@@ -179,6 +226,29 @@
+ 
+   void Init(scoped_refptr<value_store::ValueStoreFactory> storage_factory);
+ 
++  // True when this call must use the browser-wide shared storage.
++  bool UsesSharedStorage(const ExtensionId& extension_id,
++                         StorageAreaNamespace storage_area,
++                         bool allow_shared) const;
++
++  // Like RunWithStorage(), but uses the shared cache when `shared` is set.
++  void RunWithStorageOrShared(scoped_refptr<const Extension> extension,
++                              settings_namespace::Namespace settings_namespace,
++                              bool shared,
++                              ValueStoreCache::StorageCallback callback);
++
++  // The chrome.storage.session store for this call.
++  SessionStorageManager* GetSessionStorage(bool shared);
++
++  // Forwards a change to other profiles when it was made in shared storage,
++  // then notifies this profile.
++  void NotifySettingsChanged(
++      const ExtensionId& extension_id,
++      StorageAreaNamespace storage_area,
++      std::optional<api::storage::AccessLevel> access_level,
++      base::Value changes,
++      bool shared);
++
+   // Should be called on the UI thread after a read has been performed in
+   // `storage_area`. Fires `callback` with the keys from `result`.
+   void OnReadKeysFinished(base::OnceCallback<void(GetKeysResult)> callback,
+@@ -197,6 +267,7 @@
+   // `callback` with the `result` from the write operation.
+   void OnWriteFinished(const ExtensionId& extension_id,
+                        StorageAreaNamespace storage_area,
++                       bool shared,
+                        base::OnceCallback<void(ResultStatus)> callback,
+                        value_store::ValueStore::WriteResult result);
+ 

@@ -27,9 +27,13 @@ private struct GlobalExtensionFixture {
   let home: ShaarExtensionHome
   let model: SharedExtensionSettingsModel
 
-  init(secondHasExtension: Bool = false, catalog: String? = nil) throws {
+  init(
+    secondHasExtension: Bool = false, catalog: String? = nil,
+    globalSet: SettingsExtensionsTransport.GlobalSetBehavior = .applies
+  ) throws {
     transport = SettingsExtensionsTransport(
-      profiles: [first: true, second: true], missing: secondHasExtension ? [] : [second])
+      profiles: [first: true, second: true], missing: secondHasExtension ? [] : [second],
+      globalSet: globalSet)
     adapter = ShaarExtensionsAdapter(shaar: transport)
     if let catalog { try Data(catalog.utf8).write(to: file) }
     home = try ShaarExtensionHome(fileURL: file, adapter: adapter)
@@ -86,7 +90,7 @@ struct GlobalExtensionPromotionTests {
     try await fixture.model.promote(extensionID: extensionID, from: fixture.first, pinned: true)
     let callsBefore = await fixture.transport.calls.count
 
-    try await fixture.model.demote(extensionID: extensionID)
+    try await fixture.model.demote(extensionID: extensionID, from: fixture.first)
 
     #expect(await fixture.home.extensionIDs.isEmpty)
     #expect(
@@ -96,7 +100,141 @@ struct GlobalExtensionPromotionTests {
     #expect(fixture.model.pinnedIDs.isEmpty)
     // Demotion leaves every profile's copy alone: nothing is uninstalled or installed.
     let later = await fixture.transport.calls.dropFirst(callsBefore)
-    #expect(later.allSatisfy { $0.1 == .list })
+    #expect(later.allSatisfy { $0.1 == .list || $0.1 == .setGlobal })
+  }
+
+  @Test func promotionSeedsSharedStorageFromTheActingProfileBeforeInstalling() async throws {
+    let fixture = try GlobalExtensionFixture()
+    defer { fixture.cleanUp() }
+
+    try await fixture.model.promote(extensionID: extensionID, from: fixture.first, pinned: false)
+
+    let requests = await fixture.transport.globalSetRequests
+    #expect(requests.count == 1)
+    #expect(requests.first?.profile == fixture.first)
+    #expect(requests.first?.action == "promote")
+    #expect(requests.first?.extensionID == extensionID)
+    #expect(requests.first?.ids == [extensionID])
+    let operations = await fixture.transport.calls.map(\.1)
+    let seeded = try #require(operations.firstIndex(of: .setGlobal))
+    let installed = try #require(operations.firstIndex(of: .manage))
+    #expect(seeded < installed)
+  }
+
+  @Test func promotionSendsTheWholeGlobalSetNotOnlyTheNewExtension() async throws {
+    let fixture = try GlobalExtensionFixture(
+      catalog:
+        #"{"schemaVersion":2,"intents":[{"id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","approvedVersion":"3.0"}]}"#
+    )
+    defer { fixture.cleanUp() }
+
+    try await fixture.model.promote(extensionID: extensionID, from: fixture.first, pinned: false)
+
+    let ids = await fixture.transport.globalSetRequests.first?.ids
+    #expect(ids == [extensionID, otherID])
+  }
+
+  @Test func promotionStopsBeforeInstallingWhenSharedStorageCannotBeSeeded() async throws {
+    let fixture = try GlobalExtensionFixture(globalSet: .fails)
+    defer { fixture.cleanUp() }
+
+    await #expect(throws: (any Error).self) {
+      try await fixture.model.promote(
+        extensionID: extensionID, from: fixture.first, pinned: false)
+    }
+
+    #expect(await fixture.home.extensionIDs.isEmpty)
+    #expect(!fixture.model.isGlobal(extensionID))
+    #expect(await fixture.transport.calls.allSatisfy { $0.1 != .manage })
+  }
+
+  @Test func promotionStillWorksOnAnEngineWithoutSharedStorage() async throws {
+    let fixture = try GlobalExtensionFixture(globalSet: .unsupported)
+    defer { fixture.cleanUp() }
+
+    try await fixture.model.promote(extensionID: extensionID, from: fixture.first, pinned: false)
+
+    #expect(await fixture.home.extensionIDs == [extensionID])
+    #expect(fixture.model.isGlobal(extensionID))
+  }
+
+  @Test func demotionRestoresStorageIntoTheActingProfileWithTheRemainingSet() async throws {
+    let fixture = try GlobalExtensionFixture(
+      catalog:
+        #"{"schemaVersion":2,"intents":[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","approvedVersion":"1.2"},{"id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","approvedVersion":"3.0"}]}"#
+    )
+    defer { fixture.cleanUp() }
+
+    try await fixture.model.demote(extensionID: extensionID, from: fixture.second)
+
+    let request = try #require(await fixture.transport.globalSetRequests.last)
+    #expect(request.profile == fixture.second)
+    #expect(request.action == "demote")
+    #expect(request.extensionID == extensionID)
+    #expect(request.ids == [otherID])
+    #expect(await fixture.home.extensionIDs == [otherID])
+  }
+
+  @Test func demotionKeepsTheCatalogEntryWhenStorageCannotBeRestored() async throws {
+    let fixture = try GlobalExtensionFixture(
+      catalog:
+        #"{"schemaVersion":2,"intents":[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","approvedVersion":"1.2"}]}"#,
+      globalSet: .fails)
+    defer { fixture.cleanUp() }
+    await fixture.model.loadCatalog()
+
+    await #expect(throws: (any Error).self) {
+      try await fixture.model.demote(extensionID: extensionID, from: fixture.first)
+    }
+
+    #expect(await fixture.home.extensionIDs == [extensionID])
+    #expect(fixture.model.isGlobal(extensionID))
+  }
+
+  @Test func startupTellsTheEngineTheGlobalSetOncePerSession() async throws {
+    let fixture = try GlobalExtensionFixture(
+      catalog:
+        #"{"schemaVersion":2,"intents":[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","approvedVersion":"1.2"}]}"#
+    )
+    defer { fixture.cleanUp() }
+
+    await fixture.model.reconcile(profileID: fixture.first)
+    await fixture.model.reconcile(profileID: fixture.second)
+
+    let requests = await fixture.transport.globalSetRequests
+    #expect(requests.count == 1)
+    #expect(requests.first?.action == "sync")
+    #expect(requests.first?.ids == [extensionID])
+    #expect(requests.first?.profile == fixture.first)
+  }
+
+  @Test func startupTellsTheEngineAnEmptySetWhenNothingIsGlobal() async throws {
+    let fixture = try GlobalExtensionFixture()
+    defer { fixture.cleanUp() }
+
+    await fixture.model.reconcile(profileID: fixture.first)
+
+    #expect(await fixture.transport.globalSetRequests.first?.ids == [])
+  }
+
+  @Test func startupRetriesTheEngineSyncAfterAFailure() async throws {
+    let fixture = try GlobalExtensionFixture(globalSet: .fails)
+    defer { fixture.cleanUp() }
+
+    await fixture.model.reconcile(profileID: fixture.first)
+    await fixture.model.reconcile(profileID: fixture.second)
+
+    #expect(await fixture.transport.globalSetRequests.count == 2)
+  }
+
+  @Test func startupDoesNotRepeatTheSyncOnAnEngineWithoutSharedStorage() async throws {
+    let fixture = try GlobalExtensionFixture(globalSet: .unsupported)
+    defer { fixture.cleanUp() }
+
+    await fixture.model.reconcile(profileID: fixture.first)
+    await fixture.model.reconcile(profileID: fixture.second)
+
+    #expect(await fixture.transport.globalSetRequests.count == 1)
   }
 
   @Test func globalPinPropagatesToEveryProfileAndPersists() async throws {

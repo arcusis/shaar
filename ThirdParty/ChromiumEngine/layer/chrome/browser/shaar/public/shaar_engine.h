@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 #define SHAAR_ENGINE_ABI_MAJOR 1u
-#define SHAAR_ENGINE_ABI_MINOR 19u
+#define SHAAR_ENGINE_ABI_MINOR 20u
 #define SHAAR_EXPORT __attribute__((visibility("default")))
 
 typedef struct shaar_engine shaar_engine;
@@ -203,6 +203,9 @@ typedef enum {
   SHAAR_OP_EXTENSION_WEB_STORE_ZOOM = 805,
   SHAAR_OP_EXTENSION_ACTION_STATE = 806,
   SHAAR_OP_EXTENSION_MANAGER_OPEN = 807,
+  /* Tells the engine which extension IDs are global so their chrome.storage
+     areas are shared by every regular profile (ABI 1.20). */
+  SHAAR_OP_EXTENSION_GLOBAL_SET = 808,
   /* Testing only: audit the three vetted bundled component registrations. */
   SHAAR_OP_PROBE_FRAMEWORK_DEVTOOLS = 890,
 

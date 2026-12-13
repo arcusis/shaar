@@ -210,7 +210,7 @@ final class ExtensionManagerModel {
     let profileIDs = holders.sorted { $0.uuidString < $1.uuidString }
     let hadPin = profileIDs.filter { preferences.pinnedExtensionIDs(for: $0).contains(id) }
     preferences.setExtension(id, pinned: pinned, forProfiles: profileIDs)
-    do { try await globalExtensions.demote(extensionID: id) } catch {
+    do { try await globalExtensions.demote(extensionID: id, from: profileID) } catch {
       let others = profileIDs.filter { !hadPin.contains($0) }
       preferences.setExtension(id, pinned: true, forProfiles: hadPin)
       preferences.setExtension(id, pinned: false, forProfiles: others)

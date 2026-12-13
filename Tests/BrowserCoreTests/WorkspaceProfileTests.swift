@@ -31,72 +31,62 @@ import Testing
   }
 
   @Test func workspaceFavoritePageValidationScalesWithSpaces() throws {
-    let count = 1_000
-    let profiles = (0..<count).map { BrowserProfile(name: "Profile \($0)") }
-    let spaces = profiles.enumerated().map { index, profile in
-      BrowserSpace(
-        profileID: profile.id, name: "Space \(index)", symbol: "square.stack", tint: .ocean)
-    }
-    let favorites = profiles.map {
-      BrowserFavorite(profileID: $0.id, originalURL: URL(string: "https://example.com")!)
-    }
-    let pages = favorites.map {
-      BrowserFavoritePage(
-        favoriteID: $0.id, tab: BrowserTab(url: URL(string: "https://example.com")!))
-    }
-    let session = try BrowserSession(
-      profiles: profiles, spaces: spaces, selectedSpaceID: spaces[0].id,
-      favorites: favorites, favoritePages: pages)
-    let workspace = try BrowserWorkspace(session: session)
-    let clock = ContinuousClock()
-    let oldLookup = clock.measure {
-      for _ in 0..<5 {
-        for favorite in favorites { _ = spaces.contains { $0.profileID == favorite.profileID } }
+    let ratio = try validationScaling { count in
+      let profiles = (0..<count).map { BrowserProfile(name: "Profile \($0)") }
+      let spaces = profiles.enumerated().map { index, profile in
+        BrowserSpace(
+          profileID: profile.id, name: "Space \(index)", symbol: "square.stack", tint: .ocean)
       }
+      let favorites = profiles.map {
+        BrowserFavorite(profileID: $0.id, originalURL: URL(string: "https://example.com")!)
+      }
+      let pages = favorites.map {
+        BrowserFavoritePage(
+          favoriteID: $0.id, tab: BrowserTab(url: URL(string: "https://example.com")!))
+      }
+      return try BrowserSession(
+        profiles: profiles, spaces: spaces, selectedSpaceID: spaces[0].id,
+        favorites: favorites, favoritePages: pages)
     }
-    let validation = try clock.measure {
-      for _ in 0..<5 { try workspace.validate() }
-    }
-    print(
-      "workspaceFavoritePageValidationBenchmark: old lookup \(oldLookup), validation \(validation)")
-    let oldSeconds =
-      Double(oldLookup.components.seconds)
-      + Double(oldLookup.components.attoseconds) / 1e18
-    let validationSeconds =
-      Double(validation.components.seconds)
-      + Double(validation.components.attoseconds) / 1e18
-    #expect(validationSeconds < oldSeconds * 3)
+    print("workspaceFavoritePageValidationBenchmark: 8x spaces took \(ratio)x as long")
+    #expect(ratio < Self.linearScalingLimit)
   }
 
   @Test func workspaceSpaceDefinitionValidationScalesWithSpaces() throws {
-    let count = 1_000
-    let profile = BrowserProfile(name: "Shared")
-    let spaces = (0..<count).map { index in
-      BrowserSpace(
-        profileID: profile.id, name: "Space \(index)", symbol: "square.stack", tint: .ocean)
-    }
-    let session = try BrowserSession(
-      profiles: [profile], spaces: spaces, selectedSpaceID: spaces[0].id)
-    let workspace = try BrowserWorkspace(session: session)
-    let clock = ContinuousClock()
-    let oldLookup = clock.measure {
-      for _ in 0..<5 {
-        for space in spaces { _ = spaces.first { $0.id == space.id } }
+    let ratio = try validationScaling { count in
+      let profile = BrowserProfile(name: "Shared")
+      let spaces = (0..<count).map { index in
+        BrowserSpace(
+          profileID: profile.id, name: "Space \(index)", symbol: "square.stack", tint: .ocean)
       }
+      return try BrowserSession(profiles: [profile], spaces: spaces, selectedSpaceID: spaces[0].id)
     }
-    let validation = try clock.measure {
-      for _ in 0..<5 { try workspace.validate() }
+    print("workspaceSpaceDefinitionValidationBenchmark: 8x spaces took \(ratio)x as long")
+    #expect(ratio < Self.linearScalingLimit)
+  }
+
+  /// Eight times the input costs about 8x for linear validation and 64x for quadratic.
+  private static let linearScalingLimit = 24.0
+
+  /// How much longer validation takes for 8x the spaces. Comparing the workspace against itself
+  /// at two sizes keeps the result independent of how fast or loaded the machine is.
+  private func validationScaling(_ session: (Int) throws -> BrowserSession) throws -> Double {
+    let small = try BrowserWorkspace(session: session(250))
+    let large = try BrowserWorkspace(session: session(2_000))
+    return try fastestValidation(of: large) / fastestValidation(of: small)
+  }
+
+  /// The quickest of several validation passes, which discards scheduling noise.
+  private func fastestValidation(of workspace: BrowserWorkspace) throws -> Double {
+    let clock = ContinuousClock()
+    var fastest = Double.infinity
+    for _ in 0..<5 {
+      let elapsed = try clock.measure { try workspace.validate() }
+      let seconds =
+        Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
+      fastest = min(fastest, seconds)
     }
-    print(
-      "workspaceSpaceDefinitionValidationBenchmark: old lookup \(oldLookup), validation \(validation)"
-    )
-    let oldSeconds =
-      Double(oldLookup.components.seconds)
-      + Double(oldLookup.components.attoseconds) / 1e18
-    let validationSeconds =
-      Double(validation.components.seconds)
-      + Double(validation.components.attoseconds) / 1e18
-    #expect(validationSeconds * 2 < oldSeconds)
+    return fastest
   }
 
   @Test func invalidProfileEditsAreTransactional() throws {

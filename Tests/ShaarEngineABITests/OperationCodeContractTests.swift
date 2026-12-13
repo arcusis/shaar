@@ -32,6 +32,7 @@ import Testing
     ShaarExtensionsOperation.action.rawValue,
     ShaarExtensionsOperation.installDecision.rawValue,
     ShaarExtensionsOperation.popupClose.rawValue,
+    ShaarExtensionsOperation.setGlobal.rawValue,
     ShaarFindOperation.find.rawValue,
     ShaarFindOperation.stop.rawValue,
     ShaarDevToolsOperation.call.rawValue,

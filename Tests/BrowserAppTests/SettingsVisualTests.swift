@@ -76,8 +76,8 @@ final class SettingsVisualTests: XCTestCase {
     let profileID = UUID()
     for scheme in [ColorScheme.light, .dark] {
       for section in [
-        BrowserSettingsSection.general, .appearance, .profiles, .shortcuts, .about,
-        .privacy,
+        BrowserSettingsSection.general, .appearance, .profiles, .extensions, .shortcuts,
+        .about, .privacy,
       ] {
         let size = NSSize(width: 720, height: section == .profiles ? 900 : 560)
         let view = BrowserSettingsView(

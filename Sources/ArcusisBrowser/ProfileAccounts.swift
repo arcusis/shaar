@@ -66,9 +66,11 @@ enum AccountProvider: String, Codable, CaseIterable, Identifiable, Sendable {
     }
   }
 
-  /// A profile connects one account at a time; both providers return once it disconnects.
+  /// A profile can connect up to one account per provider (for example Google Workspace,
+  /// Microsoft 365, and Apple Business for the same work identity).
   static func connectable(alongside accounts: [ConnectedAccount]) -> [AccountProvider] {
-    accounts.isEmpty ? allCases : []
+    let connected = Set(accounts.map(\.provider))
+    return allCases.filter { !connected.contains($0) }
   }
 
   var logo: NSImage? {
@@ -129,6 +131,12 @@ struct ConnectedAccount: Codable, Equatable, Sendable {
   }
 }
 
+extension [ConnectedAccount] {
+  /// The account that stands for the profile's identity (badge and subtitle): the first one
+  /// connected. Accounts are stored in connection order, so this stays stable as more are added.
+  var identityAccount: ConnectedAccount? { first }
+}
+
 /// Microsoft has separate first-party entry points for consumer and organizational accounts.
 /// Both choices still link the same Microsoft provider to the profile.
 enum AccountSignInOption: String, CaseIterable, Identifiable {
@@ -154,6 +162,12 @@ enum AccountSignInOption: String, CaseIterable, Identifiable {
   var signInURL: URL {
     self == .microsoftPersonal
       ? URL(string: "https://login.live.com/")! : provider.signInURL
+  }
+
+  /// Sign-in choices for providers the profile has not connected yet.
+  static func connectable(alongside accounts: [ConnectedAccount]) -> [AccountSignInOption] {
+    let providers = AccountProvider.connectable(alongside: accounts)
+    return allCases.filter { providers.contains($0.provider) }
   }
 
   static func standard(for provider: AccountProvider) -> Self {

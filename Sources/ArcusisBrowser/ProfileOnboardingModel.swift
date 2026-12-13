@@ -83,7 +83,8 @@ final class ProfileOnboardingModel {
   var color = ProfileColorChoice.none
   var symbol = BrowserProfile.defaultSymbol
   private(set) var step = ProfileOnboardingStep.name
-  private(set) var accounts: [AccountProvider: ConnectedAccount] = [:]
+  /// In the order the accounts were connected; the first one names the profile.
+  private(set) var connectedAccounts: [ConnectedAccount] = []
   private(set) var connecting: AccountProvider?
   private(set) var outcome: Outcome?
   private(set) var failure: String?
@@ -98,22 +99,18 @@ final class ProfileOnboardingModel {
   var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
   var isBusy: Bool { connecting != nil || outcome != nil }
   var canGoBack: Bool { step.previous != nil && !isBusy }
-  var canSkip: Bool { step == .account && stepAccount == nil && !isBusy }
+  var canSkip: Bool { step == .account && connectedAccounts.isEmpty && !isBusy }
 
   var canContinue: Bool {
     switch step {
     case .name: !trimmedName.isEmpty && !isBusy
     case .icon, .color: !isBusy
-    case .account: stepAccount != nil && !isBusy
+    case .account: !connectedAccounts.isEmpty && !isBusy
     case .done: !isBusy
     }
   }
 
-  var stepAccount: ConnectedAccount? { connectedAccounts.first }
-
-  var connectedAccounts: [ConnectedAccount] {
-    AccountProvider.allCases.compactMap { accounts[$0] }
-  }
+  var identityAccount: ConnectedAccount? { connectedAccounts.identityAccount }
 
   func continueToNext() {
     guard canContinue else { return }
@@ -138,7 +135,7 @@ final class ProfileOnboardingModel {
 
   func connect(option: AccountSignInOption) {
     let provider = option.provider
-    guard !isBusy, step == .account, accounts.isEmpty, !trimmedName.isEmpty else { return }
+    guard !isBusy, step == .account, !isConnected(provider), !trimmedName.isEmpty else { return }
     connecting = provider
     let attempt = UUID()
     connectionID = attempt
@@ -172,7 +169,13 @@ final class ProfileOnboardingModel {
     guard outcome == nil, connecting == provider, connectionID == attempt else { return }
     connectionID = nil
     connecting = nil
-    if let account, account.provider == provider { accounts = [provider: account] }
+    if let account, account.provider == provider {
+      connectedAccounts = connectedAccounts.filter { $0.provider != provider } + [account]
+    }
+  }
+
+  private func isConnected(_ provider: AccountProvider) -> Bool {
+    connectedAccounts.contains { $0.provider == provider }
   }
 
   private func create() {

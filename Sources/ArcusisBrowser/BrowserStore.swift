@@ -219,6 +219,8 @@ final class BrowserStore {
 
   @ObservationIgnored private let sessionFile: SessionFile?
   @ObservationIgnored var preferences = BrowserPreferencesStore()
+  /// Global extensions and their browser-wide pins; nil where the engine has no extension catalog.
+  @ObservationIgnored var sharedExtensions: SharedExtensionSettingsModel?
   @ObservationIgnored private var managedSave: ((BrowserSession, Bool) -> ManagedSessionSaveResult)?
   @ObservationIgnored private var pendingManagedSelectionChange: BrowserSession?
   @ObservationIgnored private let snapshotScheduler = SnapshotSaveScheduler()

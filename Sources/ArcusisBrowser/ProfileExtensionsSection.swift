@@ -14,13 +14,16 @@ struct ProfileExtensionsSection: View {
   let selectedTabID: () -> UUID?
   let onAddExtensions: () -> Void
   let onLoadUnpacked: () -> Void
+  let showsScope: Bool
   @State private var detailID: String?
 
   init(
     model: ExtensionManagerModel?, sharedModel: SharedExtensionSettingsModel? = nil,
     pageOrigin: @escaping () -> String? = { nil }, selectedTabID: @escaping () -> UUID? = { nil },
-    onAddExtensions: @escaping () -> Void, onLoadUnpacked: @escaping () -> Void = {}
+    onAddExtensions: @escaping () -> Void, onLoadUnpacked: @escaping () -> Void = {},
+    showsScope: Bool = false
   ) {
+    self.showsScope = showsScope
     self.model = model
     self.sharedModel = sharedModel
     self.pageOrigin = pageOrigin
@@ -72,7 +75,8 @@ struct ProfileExtensionsSection: View {
             SharedExtensionSettingsSection(model: sharedModel)
           } else if let model {
             ExtensionManagerList(
-              model: model, canRun: false, run: { _ in }, showDetails: { detailID = $0 }
+              model: model, canRun: false, run: { _ in }, showDetails: { detailID = $0 },
+              showsScope: showsScope
             )
             .frame(maxHeight: 220)
           } else {
@@ -186,11 +190,69 @@ struct SharedExtensionSettingsSection: View {
   }
 }
 
+/// Whether an extension is global, and the action that flips it. A nil `toggle` means this
+/// extension cannot change scope; its row still reserves the space so controls stay aligned.
+struct ExtensionRowScope {
+  let isGlobal: Bool
+  let toggle: (() -> Void)?
+}
+
+/// "Global" marker with the button that makes an extension global or profile-only again.
+struct ExtensionScopeControl: View {
+  let name: String
+  let scope: ExtensionRowScope
+
+  static func buttonTitle(isGlobal: Bool) -> String {
+    SettingsL10n.string(isGlobal ? "Make Profile-Only" : "Make Global")
+  }
+
+  static func accessibilityLabel(
+    extensionName: String, isGlobal: Bool, language: BrowserLanguage = .currentLaunchLanguage
+  ) -> String {
+    BrowserLocalization.format(
+      isGlobal ? "Make %@ profile-only" : "Make %@ global", table: "Settings", language: language,
+      arguments: [.string(extensionName)])
+  }
+
+  /// Wide enough for "Global" beside the longest button title, so rows line up.
+  private static let width: CGFloat = 176
+
+  var body: some View {
+    HStack(spacing: 8) {
+      if scope.isGlobal {
+        Text(SettingsL10n.string("Global")).font(.caption).foregroundStyle(.secondary)
+      }
+      if let toggle = scope.toggle {
+        Button(Self.buttonTitle(isGlobal: scope.isGlobal), action: toggle)
+          .buttonStyle(.link)
+          .font(.caption)
+          .accessibilityLabel(
+            Self.accessibilityLabel(extensionName: name, isGlobal: scope.isGlobal))
+      }
+    }
+    .lineLimit(1)
+    .fixedSize()
+    .frame(width: Self.width, alignment: .trailing)
+  }
+}
+
 struct ExtensionManagerList: View {
   let model: ExtensionManagerModel
   let canRun: Bool
   let run: (String) -> Void
   let showDetails: (String) -> Void
+  /// Show the Make Global / Make Profile-Only control. Settings turns it on; the toolbar panel does not.
+  var showsScope = false
+
+  private func scope(for item: ManagedExtension) -> ExtensionRowScope? {
+    guard showsScope, model.hasGlobalCatalog else { return nil }
+    let isGlobal = model.isGlobal(item.id)
+    guard model.canChangeScope(of: item) else {
+      return ExtensionRowScope(isGlobal: isGlobal, toggle: nil)
+    }
+    return ExtensionRowScope(
+      isGlobal: isGlobal, toggle: { model.setGlobal(item.id, global: !isGlobal) })
+  }
 
   var body: some View {
     if model.extensions.isEmpty {
@@ -212,7 +274,8 @@ struct ExtensionManagerList: View {
                 setEnabled: { enabled in
                   MainActor.assumeIsolated { model.setEnabled(item.id, enabled: enabled) }
                 },
-                showDetails: { showDetails(item.id) }))
+                showDetails: { showDetails(item.id) }),
+              scope: scope(for: item))
           }
         }
         .padding(8)

@@ -99,6 +99,13 @@ final class BrowserPreferencesStore {
     pinnedExtensions[profileID] ?? []
   }
 
+  /// Every extension pinned in any profile, each once, for migrating pins to global extensions.
+  func allPinnedExtensionIDs() -> [String] {
+    var seen = Set<String>()
+    return pinnedExtensions.sorted { $0.key.uuidString < $1.key.uuidString }
+      .flatMap(\.value).filter { seen.insert($0).inserted }
+  }
+
   func setExtension(_ id: String, pinned: Bool, for profileID: UUID) {
     var ids = pinnedExtensionIDs(for: profileID).filter { $0 != id }
     if pinned { ids.append(id) }

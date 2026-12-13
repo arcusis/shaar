@@ -45,7 +45,7 @@ struct SettingsExtensionsPane: View {
     } footer: {
       Text(
         SettingsL10n.string(
-          "Extensions added here install across all profiles automatically. You can turn any extension on or off per profile."
+          "Global extensions install in every profile automatically and share one toolbar pin. Use Make Global in the list below to add one. You can turn any extension on or off per profile."
         ))
     }
     .task { await model.reload() }
@@ -65,7 +65,8 @@ struct SettingsExtensionsPane: View {
         pageOrigin: { pageOrigin(profile.id) },
         selectedTabID: { selectedTabID(profile.id) },
         onAddExtensions: { onAddExtensions(profile.id) },
-        onLoadUnpacked: { onLoadUnpacked(profile.id) })
+        onLoadUnpacked: { onLoadUnpacked(profile.id) },
+        showsScope: true)
     } header: {
       Text(SettingsL10n.string("Installed in Profile"))
     }

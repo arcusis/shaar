@@ -19,11 +19,13 @@ struct ManagedExtension: Identifiable, Equatable, Decodable {
   let hostPermissions: [String]
   var siteAccess: String? = nil
   var incognitoEnabled: Bool? = nil
+  /// Installed from the Chrome Web Store. Only these can be made global.
+  var fromWebStore = false
 
   init(
     id: String, name: String, version: String, description: String, enabled: Bool,
     mayDisable: Bool, permissions: [String], hostPermissions: [String],
-    siteAccess: String? = nil, incognitoEnabled: Bool? = nil
+    siteAccess: String? = nil, incognitoEnabled: Bool? = nil, fromWebStore: Bool = false
   ) {
     self.id = id
     self.name = BrowserExtensionText.sanitizedForDisplay(name)
@@ -35,6 +37,7 @@ struct ManagedExtension: Identifiable, Equatable, Decodable {
     self.hostPermissions = hostPermissions.map(BrowserExtensionText.sanitizedForDisplay)
     self.siteAccess = siteAccess.map(BrowserExtensionText.sanitizedForDisplay)
     self.incognitoEnabled = incognitoEnabled
+    self.fromWebStore = fromWebStore
   }
 
   init(from decoder: Decoder) throws {
@@ -49,12 +52,13 @@ struct ManagedExtension: Identifiable, Equatable, Decodable {
       permissions: try values.decode([String].self, forKey: .permissions),
       hostPermissions: try values.decode([String].self, forKey: .hostPermissions),
       siteAccess: try values.decodeIfPresent(String.self, forKey: .siteAccess),
-      incognitoEnabled: try values.decodeIfPresent(Bool.self, forKey: .incognitoEnabled))
+      incognitoEnabled: try values.decodeIfPresent(Bool.self, forKey: .incognitoEnabled),
+      fromWebStore: try values.decodeIfPresent(Bool.self, forKey: .fromWebStore) ?? false)
   }
 
   private enum CodingKeys: String, CodingKey {
     case id, name, version, description, enabled, mayDisable, permissions, hostPermissions,
-      siteAccess, incognitoEnabled
+      siteAccess, incognitoEnabled, fromWebStore
   }
 
   func help(actionTitle: String?) -> String {

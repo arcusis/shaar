@@ -1,0 +1,334 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import AppKit
+import ChromiumBridge
+import Foundation
+import ShaarEngineABI
+import SwiftUI
+import Testing
+
+@testable import ArcusisBrowser
+
+private let extensionID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+private let otherID = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+
+@MainActor
+private final class PinRuntime: ARCShaarRuntime {}
+
+@MainActor
+private struct GlobalExtensionFixture {
+  let first = UUID()
+  let second = UUID()
+  let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).json")
+  let transport: SettingsExtensionsTransport
+  let adapter: ShaarExtensionsAdapter
+  let home: ShaarExtensionHome
+  let model: SharedExtensionSettingsModel
+
+  init(secondHasExtension: Bool = false, catalog: String? = nil) throws {
+    transport = SettingsExtensionsTransport(
+      profiles: [first: true, second: true], missing: secondHasExtension ? [] : [second])
+    adapter = ShaarExtensionsAdapter(shaar: transport)
+    if let catalog { try Data(catalog.utf8).write(to: file) }
+    home = try ShaarExtensionHome(fileURL: file, adapter: adapter)
+    let names = [first: "Personal", second: "Work"]
+    model = SharedExtensionSettingsModel(home: home, adapter: adapter, profiles: { names })
+  }
+
+  func cleanUp() { try? FileManager.default.removeItem(at: file) }
+
+  func reopenedHome() throws -> ShaarExtensionHome {
+    try ShaarExtensionHome(fileURL: file, adapter: adapter)
+  }
+}
+
+@Suite("Global extension promotion") @MainActor
+struct GlobalExtensionPromotionTests {
+  @Test func promotionInstallsAcrossProfilesAndRecordsTheCatalogEntry() async throws {
+    let fixture = try GlobalExtensionFixture()
+    defer { fixture.cleanUp() }
+
+    try await fixture.model.promote(extensionID: extensionID, from: fixture.first, pinned: false)
+
+    #expect(await fixture.home.extensionIDs == [extensionID])
+    #expect(try await fixture.reopenedHome().extensionIDs == [extensionID])
+    #expect(fixture.model.isGlobal(extensionID))
+    let installed = await fixture.transport.calls.filter { $0.1 == .manage }.map(\.0)
+    #expect(Set(installed) == [fixture.first, fixture.second])
+  }
+
+  @Test func promotionRefusesAnExtensionThatIsNotInstalledInTheActingProfile() async throws {
+    let fixture = try GlobalExtensionFixture()
+    defer { fixture.cleanUp() }
+
+    await #expect(throws: GlobalExtensionError.notInstalled) {
+      try await fixture.model.promote(
+        extensionID: extensionID, from: fixture.second, pinned: false)
+    }
+    #expect(await fixture.home.extensionIDs.isEmpty)
+  }
+
+  @Test func promotingAPinnedExtensionPinsItGlobally() async throws {
+    let fixture = try GlobalExtensionFixture()
+    defer { fixture.cleanUp() }
+
+    try await fixture.model.promote(extensionID: extensionID, from: fixture.first, pinned: true)
+
+    #expect(fixture.model.pinnedIDs == [extensionID])
+    #expect(try await fixture.reopenedHome().snapshot.pinned == [extensionID])
+  }
+
+  @Test func demotionRemovesTheCatalogEntryAndItsPin() async throws {
+    let fixture = try GlobalExtensionFixture()
+    defer { fixture.cleanUp() }
+    try await fixture.model.promote(extensionID: extensionID, from: fixture.first, pinned: true)
+    let callsBefore = await fixture.transport.calls.count
+
+    try await fixture.model.demote(extensionID: extensionID)
+
+    #expect(await fixture.home.extensionIDs.isEmpty)
+    #expect(
+      try await fixture.reopenedHome().snapshot
+        == ShaarExtensionCatalogSnapshot(ids: [], pinned: []))
+    #expect(!fixture.model.isGlobal(extensionID))
+    #expect(fixture.model.pinnedIDs.isEmpty)
+    // Demotion leaves every profile's copy alone: nothing is uninstalled or installed.
+    let later = await fixture.transport.calls.dropFirst(callsBefore)
+    #expect(later.allSatisfy { $0.1 == .list })
+  }
+
+  @Test func globalPinPropagatesToEveryProfileAndPersists() async throws {
+    let fixture = try GlobalExtensionFixture(
+      catalog:
+        #"{"schemaVersion":2,"intents":[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","approvedVersion":"1.2"}]}"#
+    )
+    defer { fixture.cleanUp() }
+    await fixture.model.loadCatalog()
+    let runtime = PinRuntime()
+    let preferences = BrowserPreferencesStore(fileURL: nil)
+    let first = ExtensionManagerModel.shared(
+      runtime: runtime, preferences: preferences, profileID: fixture.first,
+      globalExtensions: fixture.model)
+    let second = ExtensionManagerModel.shared(
+      runtime: runtime, preferences: preferences, profileID: fixture.second,
+      globalExtensions: fixture.model)
+
+    first.setPinned(extensionID, pinned: true)
+    #expect(first.pinnedIDs == [extensionID])
+    #expect(second.pinnedIDs == [extensionID])
+    #expect(preferences.pinnedExtensionIDs(for: fixture.first).isEmpty)
+
+    await fixture.model.flushPins()
+    #expect(try await fixture.reopenedHome().snapshot.pinned == [extensionID])
+    let restarted = SharedExtensionSettingsModel(
+      home: try fixture.reopenedHome(), adapter: fixture.adapter, profiles: { [:] })
+    await restarted.loadCatalog()
+    #expect(restarted.pinnedIDs == [extensionID])
+
+    second.setPinned(extensionID, pinned: false)
+    #expect(first.pinnedIDs.isEmpty)
+    await fixture.model.flushPins()
+    #expect(try await fixture.reopenedHome().snapshot.pinned.isEmpty)
+  }
+
+  @Test func profileOnlyPinsStayPerProfile() async throws {
+    let fixture = try GlobalExtensionFixture()
+    defer { fixture.cleanUp() }
+    let runtime = PinRuntime()
+    let preferences = BrowserPreferencesStore(fileURL: nil)
+    let first = ExtensionManagerModel.shared(
+      runtime: runtime, preferences: preferences, profileID: fixture.first,
+      globalExtensions: fixture.model)
+    let second = ExtensionManagerModel.shared(
+      runtime: runtime, preferences: preferences, profileID: fixture.second,
+      globalExtensions: fixture.model)
+
+    first.setPinned(extensionID, pinned: true)
+
+    #expect(first.pinnedIDs == [extensionID])
+    #expect(second.pinnedIDs.isEmpty)
+    #expect(fixture.model.pinnedIDs.isEmpty)
+  }
+
+  @Test func settingGlobalMovesTheProfilePinToTheSharedPin() async throws {
+    let fixture = try GlobalExtensionFixture()
+    defer { fixture.cleanUp() }
+    let runtime = PinRuntime()
+    let preferences = BrowserPreferencesStore(fileURL: nil)
+    let first = ExtensionManagerModel.shared(
+      runtime: runtime, preferences: preferences, profileID: fixture.first,
+      globalExtensions: fixture.model)
+    let second = ExtensionManagerModel.shared(
+      runtime: runtime, preferences: preferences, profileID: fixture.second,
+      globalExtensions: fixture.model)
+    first.setPinned(extensionID, pinned: true)
+
+    await first.setGlobal(extensionID, global: true)?.value
+    #expect(first.isGlobal(extensionID))
+    #expect(fixture.model.pinnedIDs == [extensionID])
+    #expect(second.pinnedIDs == [extensionID])
+    #expect(preferences.pinnedExtensionIDs(for: fixture.first).isEmpty)
+
+    await first.setGlobal(extensionID, global: false)?.value
+    #expect(!first.isGlobal(extensionID))
+    #expect(first.pinnedIDs == [extensionID])
+    #expect(second.pinnedIDs.isEmpty)
+    #expect(preferences.pinnedExtensionIDs(for: fixture.first) == [extensionID])
+  }
+
+  @Test func onlyWebStoreOrGlobalExtensionsOfferAScopeChange() async throws {
+    let fixture = try GlobalExtensionFixture(
+      catalog:
+        #"{"schemaVersion":2,"intents":[{"id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","approvedVersion":"2.0"}]}"#
+    )
+    defer { fixture.cleanUp() }
+    await fixture.model.loadCatalog()
+    let model = ExtensionManagerModel.shared(
+      runtime: PinRuntime(), preferences: BrowserPreferencesStore(fileURL: nil),
+      profileID: fixture.first, globalExtensions: fixture.model)
+    func item(_ id: String, fromWebStore: Bool) -> ManagedExtension {
+      ManagedExtension(
+        id: id, name: "Example", version: "1.0", description: "", enabled: true,
+        mayDisable: true, permissions: [], hostPermissions: [], fromWebStore: fromWebStore)
+    }
+
+    #expect(model.canChangeScope(of: item(extensionID, fromWebStore: true)))
+    #expect(!model.canChangeScope(of: item(extensionID, fromWebStore: false)))
+    #expect(model.canChangeScope(of: item(otherID, fromWebStore: false)))
+  }
+
+  @Test func listRowsCarryTheWebStoreFlagAndDefaultToFalse() throws {
+    let reply: [String: Any] = [
+      "schemaVersion": 1,
+      "extensions": [
+        [
+          "id": extensionID, "name": "Store", "version": "1.0", "source": 4,
+          "fromWebStore": true,
+        ],
+        ["id": otherID, "name": "Unpacked", "version": "1.0", "source": 4, "fromWebStore": false],
+        ["id": String(repeating: "c", count: 32), "name": "Old", "version": "1.0", "source": 4],
+      ],
+    ]
+    let json = try #require(
+      String(data: try JSONSerialization.data(withJSONObject: reply), encoding: .utf8))
+    let rows = try #require(ARCVisibleShaarExtensionRows(json))
+    let data = try JSONSerialization.data(withJSONObject: rows)
+    let items = try JSONDecoder().decode([ManagedExtension].self, from: data)
+    #expect(items.map(\.fromWebStore) == [true, false, false])
+  }
+
+  @Test func removingOneProfilesCopyKeepsTheGlobalPin() async throws {
+    let fixture = try GlobalExtensionFixture(
+      catalog:
+        #"{"schemaVersion":2,"intents":[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","approvedVersion":"1.2"}],"pinned":["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]}"#
+    )
+    defer { fixture.cleanUp() }
+    await fixture.model.loadCatalog()
+    let first = ExtensionManagerModel.shared(
+      runtime: PinRuntime(), preferences: BrowserPreferencesStore(fileURL: nil),
+      profileID: fixture.first, globalExtensions: fixture.model)
+
+    first.remove(extensionID)
+
+    #expect(first.pinnedIDs == [extensionID])
+  }
+
+  @Test @MainActor func profilePinsAreListedOncePerExtension() {
+    let preferences = BrowserPreferencesStore(fileURL: nil)
+    preferences.setExtension(extensionID, pinned: true, for: UUID())
+    preferences.setExtension(extensionID, pinned: true, for: UUID())
+    preferences.setExtension(otherID, pinned: true, for: UUID())
+
+    let all = preferences.allPinnedExtensionIDs()
+
+    #expect(Set(all) == [extensionID, otherID])
+    #expect(all.count == 2)
+  }
+}
+
+@Suite("Global extension catalog file")
+struct GlobalExtensionCatalogFileTests {
+  private func home(writing json: String) throws -> (ShaarExtensionHome, URL) {
+    let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).json")
+    try Data(json.utf8).write(to: file)
+    let adapter = ShaarExtensionsAdapter(shaar: SettingsExtensionsTransport(profiles: [:]))
+    return (try ShaarExtensionHome(fileURL: file, adapter: adapter), file)
+  }
+
+  @Test func catalogWithoutPinnedFieldStillLoads() async throws {
+    let (home, file) = try home(
+      writing:
+        #"{"schemaVersion":2,"intents":[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","approvedVersion":"1.2"}]}"#
+    )
+    defer { try? FileManager.default.removeItem(at: file) }
+
+    let snapshot = await home.snapshot
+    #expect(snapshot == ShaarExtensionCatalogSnapshot(ids: [extensionID], pinned: []))
+  }
+
+  @Test func pinsOutsideTheCatalogAreDroppedAndOrderIsKept() async throws {
+    let (home, file) = try home(
+      writing:
+        #"{"schemaVersion":2,"intents":[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","approvedVersion":"1.2"},{"id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","approvedVersion":"2.0"}],"pinned":["bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","cccccccccccccccccccccccccccccccc","aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]}"#
+    )
+    defer { try? FileManager.default.removeItem(at: file) }
+
+    #expect(await home.snapshot.pinned == [otherID, extensionID])
+    try await home.setPinned([extensionID, "cccccccccccccccccccccccccccccccc"])
+    #expect(await home.snapshot.pinned == [extensionID])
+  }
+
+  @Test func catalogWithoutPinsAdoptsProfilePinsOnce() async throws {
+    let (home, file) = try home(
+      writing:
+        #"{"schemaVersion":2,"intents":[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","approvedVersion":"1.2"}]}"#
+    )
+    defer { try? FileManager.default.removeItem(at: file) }
+
+    try await home.adoptLegacyPins([otherID, extensionID, extensionID])
+    #expect(await home.snapshot.pinned == [extensionID])
+    try await home.adoptLegacyPins([])
+    #expect(await home.snapshot.pinned == [extensionID])
+  }
+
+  @Test @MainActor func settingsRowsShowTheScopeControlOnlyWhereScopeCanChange() async throws {
+    let fixture = try GlobalExtensionFixture(
+      catalog:
+        #"{"schemaVersion":2,"intents":[{"id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","approvedVersion":"2.0"}],"pinned":["bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]}"#
+    )
+    defer { fixture.cleanUp() }
+    await fixture.model.loadCatalog()
+    func item(_ id: String, _ name: String, fromWebStore: Bool) -> ManagedExtension {
+      ManagedExtension(
+        id: id, name: name, version: "1.0", description: "", enabled: true,
+        mayDisable: true, permissions: [], hostPermissions: [], fromWebStore: fromWebStore)
+    }
+    let unpacked = String(repeating: "c", count: 32)
+    let model = ExtensionManagerModel(
+      profileID: fixture.first,
+      extensions: [
+        item(extensionID, "Store", fromWebStore: true),
+        item(otherID, "Global", fromWebStore: true),
+        item(unpacked, "Local", fromWebStore: false),
+      ],
+      globalExtensions: fixture.model, preferences: BrowserPreferencesStore(fileURL: nil))
+
+    let list = ExtensionManagerList(
+      model: model, canRun: false, run: { _ in }, showDetails: { _ in }, showsScope: true)
+    let host = NSHostingView(rootView: list)
+    host.frame = NSRect(x: 0, y: 0, width: 720, height: 240)
+    host.layoutSubtreeIfNeeded()
+    let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+    host.cacheDisplay(in: host.bounds, to: bitmap)
+
+    #expect(host.fittingSize.height > 0)
+    #expect(model.pinnedIDs == [otherID])
+    #expect(model.canChangeScope(of: item(extensionID, "Store", fromWebStore: true)))
+    #expect(!model.canChangeScope(of: item(unpacked, "Local", fromWebStore: false)))
+    let globalTitle = ExtensionScopeControl.buttonTitle(isGlobal: true)
+    let profileTitle = ExtensionScopeControl.buttonTitle(isGlobal: false)
+    #expect(globalTitle != profileTitle)
+  }
+}

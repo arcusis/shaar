@@ -1330,6 +1330,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       throw WorkspaceError.unknownWindow
     }
     store.usePreferences(preferences)
+    store.sharedExtensions = sharedExtensions
     let runtime = events.runtime
     let nativeID: String
     var creationGuard: NativeWindowCreationGuard?
@@ -1386,12 +1387,6 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     store.onNewProfile = { [weak self] spaceID in self?.presentNewProfile(assigningSpace: spaceID) }
     engine.onClosed = { [weak self] quitting in self?.closed(id, quitting: quitting) }
     engine.onNativeWindowLost = { [weak self] in self?.recoverLostWindow(id) }
-    engine.onExtensionInstallApproved = { [weak self] extensionID, version in
-      guard let sharedExtensions = self?.sharedExtensions else { return }
-      Task { @MainActor in
-        _ = try? await sharedExtensions.recordApprovedInstall(id: extensionID, version: version)
-      }
-    }
     engine.onProfileLoaded = { [weak self] profileID in
       guard let self, self.presentation == .visible, let sharedExtensions = self.sharedExtensions
       else { return }
@@ -2023,7 +2018,8 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       BrowserSettingsAppearance.apply(
         UserDefaults.standard.string(forKey: "settingsAppearance") ?? "system")
       let sharedExtensions = SharedExtensionSettingsModel.make(
-        runtime: runtime, dataDirectory: directory, workspace: workspace)
+        runtime: runtime, dataDirectory: directory, workspace: workspace,
+        preferences: preferences)
       let host = NativeBrowserHost(
         events: BrowserRuntimeEvents(runtime: runtime), workspace: workspace,
         preferences: preferences, sharedExtensions: sharedExtensions,

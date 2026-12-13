@@ -11,7 +11,7 @@ import Testing
 
 @testable import ArcusisBrowser
 
-private actor SettingsExtensionsTransport: ShaarExtensionsTransport {
+actor SettingsExtensionsTransport: ShaarExtensionsTransport {
   var calls: [(UUID, ShaarExtensionsOperation, Data)] = []
   let profiles: [UUID: Bool]
   let missing: Set<UUID>
@@ -363,7 +363,7 @@ struct SharedExtensionSettingsTests {
     #expect(host.fittingSize.height > 0)
   }
 
-  @Test @MainActor func adoptInstalledWebStoreExtensionsPromotesAndFansOut() async throws {
+  @Test @MainActor func webStoreInstallsAreNotAdoptedAsGlobal() async throws {
     let first = UUID()
     let second = UUID()
     let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).json")
@@ -376,10 +376,11 @@ struct SharedExtensionSettingsTests {
       home: home, adapter: adapter, profiles: { [first: "Personal", second: "Work"] })
 
     await model.reconcileAllProfiles()
-    #expect(await home.extensionIDs == ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"])
-    #expect(model.rows.count == 1)
-    #expect(model.rows[0].profiles[first]?.enabled == true)
-    #expect(model.rows[0].profiles[second]?.failed == true)
+    await model.reconcileLoadedProfiles([first, second])
+    #expect(await home.extensionIDs.isEmpty)
+    #expect(model.rows.isEmpty)
+    #expect(await transport.calls.allSatisfy { $0.1 == .list })
+    #expect(!FileManager.default.fileExists(atPath: file.path))
   }
 
   @Test @MainActor func extensionsPaneLaysOutGlobalAndProfileSections() async throws {

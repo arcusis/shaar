@@ -47,6 +47,7 @@ public struct SleepingTabFacts: Equatable, Sendable {
 /// Idle and memory-pressure discard rules. The engine still decides whether a discard is allowed.
 public struct SleepingTabsPolicy: Equatable, Sendable {
   public static let defaultTimeout: TimeInterval = 2 * 60 * 60
+  public static let defaultFreezeTimeout: TimeInterval = 5 * 60
   public static let memoryPressureLimit = 4
 
   public var enabled: Bool
@@ -100,9 +101,16 @@ public struct SleepingTabsPolicy: Equatable, Sendable {
 
   public func isExempt(_ facts: SleepingTabFacts) -> Bool {
     if !enabled { return true }
-    if facts.isPinned || facts.keepAlive || facts.isVisible || facts.isPrivateActive {
-      return true
-    }
+    return facts.isPinned || keepsAwake(facts)
+  }
+
+  public func isIdle(_ facts: SleepingTabFacts, now: Date) -> Bool {
+    if isExempt(facts) { return false }
+    return now.timeIntervalSince(facts.lastActive) >= timeout
+  }
+
+  private func keepsAwake(_ facts: SleepingTabFacts) -> Bool {
+    if facts.keepAlive || facts.isVisible || facts.isPrivateActive { return true }
     if facts.isPlaying || facts.isCapturing || facts.formEdited { return true }
     if facts.hasInspector || facts.hasDeveloperTools || facts.hasAgentConnection
       || facts.profileIsDownloading
@@ -112,9 +120,13 @@ public struct SleepingTabsPolicy: Equatable, Sendable {
     return neverSleeps(facts.host)
   }
 
-  public func isIdle(_ facts: SleepingTabFacts, now: Date) -> Bool {
-    if isExempt(facts) { return false }
-    return now.timeIntervalSince(facts.lastActive) >= timeout
+  /// Freezing follows the sleeping exemptions. Pinned tabs often hold live apps such as mail or
+  /// chat, so they stay running to keep delivering notifications.
+  public func freezableTabs(
+    _ tabs: [SleepingTabFacts], now: Date, freezeTimeout: TimeInterval = defaultFreezeTimeout
+  ) -> [UUID] {
+    tabs.filter { !isExempt($0) && now.timeIntervalSince($0.lastActive) >= freezeTimeout }
+      .map(\.id)
   }
 
   public func idleTabs(_ tabs: [SleepingTabFacts], now: Date) -> [UUID] {

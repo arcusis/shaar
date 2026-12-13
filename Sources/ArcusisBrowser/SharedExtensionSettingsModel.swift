@@ -204,6 +204,25 @@ final class SharedExtensionSettingsModel {
     }
   }
 
+  /// Reconciles only profiles that are already loaded in memory so startup does not
+  /// eagerly spin up Chromium profiles (and ~100-200 MB RAM each) for unused Spaces.
+  func reconcileLoadedProfiles(_ profileIDs: Set<UUID>) async {
+    guard !profileIDs.isEmpty else { return }
+    let sorted = profileIDs.sorted(by: { $0.uuidString < $1.uuidString })
+    var known = Set(await home.extensionIDs)
+    for profileID in sorted {
+      guard !Task.isCancelled else { return }
+      if let list = try? await adapter.list(profileID: profileID) {
+        for item in list where item.fromWebStore && !known.contains(item.id) {
+          if (try? await recordApprovedInstall(id: item.id, version: item.version)) != nil {
+            known.insert(item.id)
+          }
+        }
+      }
+      await reconcile(profileID: profileID)
+    }
+  }
+
   func setEnabled(_ enabled: Bool, extensionID: String, profileID: UUID) async {
     guard rows.first(where: { $0.id == extensionID })?.profiles[profileID]?.enabled != nil else {
       return

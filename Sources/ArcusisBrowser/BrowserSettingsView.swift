@@ -89,6 +89,7 @@ enum BrowserSettingsSection: String, CaseIterable, Identifiable {
   case appearance
   case privacy
   case profiles
+  case extensions
   case shortcuts
   case about
 
@@ -100,6 +101,7 @@ enum BrowserSettingsSection: String, CaseIterable, Identifiable {
     case .appearance: SettingsL10n.string("Appearance")
     case .privacy: SettingsL10n.string("Privacy & Security")
     case .profiles: SettingsL10n.string("Profiles")
+    case .extensions: SettingsL10n.string("Extensions")
     case .shortcuts: SettingsL10n.string("Shortcuts")
     case .about: SettingsL10n.string("About")
     }
@@ -111,6 +113,7 @@ enum BrowserSettingsSection: String, CaseIterable, Identifiable {
     case .appearance: "paintbrush"
     case .privacy: "hand.raised"
     case .profiles: "person.crop.circle"
+    case .extensions: "puzzlepiece.extension"
     case .shortcuts: "command"
     case .about: "info.circle"
     }
@@ -265,6 +268,8 @@ struct BrowserSettingsView: View {
           privacyContent
         case .profiles:
           profilesContent
+        case .extensions:
+          extensionsContent
         case .shortcuts:
           SettingsShortcutsPane()
         case .about:
@@ -331,6 +336,7 @@ struct BrowserSettingsView: View {
     case .appearance: .blue
     case .privacy: .blue
     case .profiles: .purple
+    case .extensions: .teal
     case .shortcuts: .indigo
     case .about: .gray
     }
@@ -783,6 +789,14 @@ struct BrowserSettingsView: View {
     }
     .formStyle(.grouped)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
+  }
+
+  private var extensionsContent: some View {
+    SettingsExtensionsPane(
+      profiles: profiles, selectedProfileID: $selectedProfileID,
+      sharedExtensions: sharedExtensions, extensionManager: extensionManager,
+      pageOrigin: pageOrigin, selectedTabID: selectedTabID,
+      onAddExtensions: onAddExtensions, onLoadUnpacked: onLoadUnpacked)
   }
 
   private func profileNameBinding(_ profile: BrowserSettingsProfile) -> Binding<String> {

@@ -129,6 +129,60 @@ import Testing
     #expect(!SleepingFormSignal.script.contains("scrollTo"))
   }
 
+  @Test func formSignalKeepsProductionRulesForUnsavedDrafts() {
+    let script = SleepingFormSignal.script
+    // Contenteditable counts as edited even when it is not focused.
+    #expect(script.contains("if(e.isContentEditable)return true;"))
+    #expect(!script.contains("activeElement"))
+    // Unreadable or unknown content stays awake.
+    #expect(script.contains("catch(e){return true;}"))
+    #expect(!script.contains("catch(e){continue;}"))
+    #expect(script.contains("if(!root)return true;"))
+    #expect(script.contains("&&!el.shadowRoot)return true;"))
+  }
+
+  @Test func defaultsKeepProductionValues() {
+    #expect(SleepingTabsPolicy.defaultTimeout == 2 * 60 * 60)
+    #expect(SleepingTabPreferences.defaultTimeoutMinutes == 120)
+    #expect(SleepingTabsPolicy.memoryPressureLimit == 4)
+  }
+
+  @Test func freezableTabsSkipPinnedTabsAndWaitFiveMinutes() {
+    let policy = SleepingTabsPolicy()
+    let now = Date(timeIntervalSince1970: 1_700_000_000)
+    let stale = now.addingTimeInterval(-SleepingTabsPolicy.defaultFreezeTimeout - 1)
+    let fresh = now.addingTimeInterval(-60)
+
+    let pinnedStale = facts(isPinned: true, lastActive: stale)
+    let regularStale = facts(lastActive: stale)
+    let regularFresh = facts(lastActive: fresh)
+
+    let chosen = policy.freezableTabs([pinnedStale, regularStale, regularFresh], now: now)
+    #expect(chosen == [regularStale.id])
+  }
+
+  @Test func freezingSkipsEveryTabThatSleepingKeepsAwake() {
+    let now = Date(timeIntervalSince1970: 1_700_000_000)
+    let stale = now.addingTimeInterval(-SleepingTabsPolicy.defaultFreezeTimeout - 1)
+    let policy = SleepingTabsPolicy(neverSleepHosts: ["never.test"])
+    let kept = [
+      facts(isPinned: true, lastActive: stale),
+      facts(isVisible: true, lastActive: stale),
+      facts(isPrivateActive: true, lastActive: stale),
+      facts(isPlaying: true, lastActive: stale),
+      facts(isCapturing: true, lastActive: stale),
+      facts(keepAlive: true, lastActive: stale),
+      facts(formEdited: true, lastActive: stale),
+      facts(hasInspector: true, lastActive: stale),
+      facts(hasDeveloperTools: true, lastActive: stale),
+      facts(profileIsDownloading: true, lastActive: stale),
+      facts(host: "app.never.test", lastActive: stale),
+    ]
+    #expect(policy.freezableTabs(kept, now: now).isEmpty)
+    let disabled = SleepingTabsPolicy(enabled: false)
+    #expect(disabled.freezableTabs([facts(lastActive: stale)], now: now).isEmpty)
+  }
+
   private func facts(
     host: String = "example.test", isPinned: Bool = false, keepAlive: Bool = false,
     isVisible: Bool = false, isPrivateActive: Bool = false, isPlaying: Bool = false,

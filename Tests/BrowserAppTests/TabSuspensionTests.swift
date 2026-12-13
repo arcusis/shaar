@@ -77,12 +77,15 @@ struct TabSuspensionTests {
     #expect(engine.liveTabs.contains(pinned.id))
     #expect(engine.liveTabs.contains(playing.id))
     #expect(store.sleepingTabIDs == [inactive.id])
-    #expect(runtime.evaluatedScripts.count == 1)
-    #expect(runtime.evaluatedScripts[0].contains("edited"))
-    #expect(runtime.evaluatedScripts[0].contains("iframe"))
-    #expect(runtime.evaluatedScripts[0].contains("shadowRoot"))
-    #expect(!runtime.evaluatedScripts[0].contains("scrollX"))
-    #expect(!runtime.evaluatedScripts[0].contains("scrollTo"))
+    // One form check for freezing the inactive tab, one for sleeping it. Pinned tabs stay live.
+    #expect(runtime.evaluatedScripts.count == 2)
+    #expect(runtime.frozen == [inactive.id.uuidString])
+    let sleepScript = try #require(runtime.evaluatedScripts.last)
+    #expect(sleepScript.contains("edited"))
+    #expect(sleepScript.contains("iframe"))
+    #expect(sleepScript.contains("shadowRoot"))
+    #expect(!sleepScript.contains("scrollX"))
+    #expect(!sleepScript.contains("scrollTo"))
   }
 
   @Test func sleepingCandidateDownloadLookupFocusedBenchmark() throws {
@@ -171,9 +174,86 @@ struct TabSuspensionTests {
     engine.suspendInactiveTabs(now: start)
     engine.suspendInactiveTabs(now: start.addingTimeInterval(5 * 60 + 1))
     #expect(runtime.slept.isEmpty)
-    #expect(runtime.evaluatedScripts.count == 1)
+    #expect(runtime.frozen.isEmpty)
+    #expect(runtime.evaluatedScripts.count == 2)
     #expect(store.sleepingTabIDs.isEmpty)
     #expect(engine.liveTabs.contains(edited.id))
+  }
+
+  @Test func idleBackgroundTabsFreezeButPinnedTabsStayLive() throws {
+    let active = BrowserTab(url: URL(string: "https://active.example")!)
+    let pinned = BrowserTab(url: URL(string: "https://pinned.example")!, isPinned: true)
+    let regular = BrowserTab(url: URL(string: "https://regular.example")!)
+    let (store, engine, runtime) = try makeEngine(tabs: [active, pinned, regular])
+    defer { engine.suspensionTask?.cancel() }
+    engine.liveTabs = [active.id, pinned.id, regular.id]
+
+    let start = Date(timeIntervalSince1970: 1_800_000_000)
+    engine.freezeInactiveTabs(now: start)
+    engine.freezeInactiveTabs(now: start.addingTimeInterval(60))
+    #expect(runtime.frozen.isEmpty)
+
+    engine.freezeInactiveTabs(now: start.addingTimeInterval(5 * 60 + 1))
+    #expect(runtime.frozen == [regular.id.uuidString])
+    #expect(runtime.evaluatedScripts.count == 1)
+
+    engine.freezeInactiveTabs(now: start.addingTimeInterval(6 * 60))
+    #expect(runtime.frozen.count == 1)
+    #expect(runtime.slept.isEmpty)
+    #expect(store.sleepingTabIDs.isEmpty)
+  }
+
+  @Test func aTabWithAnUnsavedFormIsNeverFrozen() throws {
+    let active = BrowserTab(url: URL(string: "https://active.example")!)
+    let edited = BrowserTab(url: URL(string: "https://edited.example")!)
+    let (store, engine, runtime) = try makeEngine(tabs: [active, edited])
+    defer { engine.suspensionTask?.cancel() }
+    engine.liveTabs = [active.id, edited.id]
+    runtime.evaluationResult = "{\"edited\":true}"
+
+    let start = Date(timeIntervalSince1970: 1_800_000_000)
+    engine.freezeInactiveTabs(now: start)
+    engine.freezeInactiveTabs(now: start.addingTimeInterval(5 * 60 + 1))
+    #expect(runtime.evaluatedScripts.count == 1)
+    #expect(runtime.frozen.isEmpty)
+    #expect(store.sleepingTabIDs.isEmpty)
+  }
+
+  @Test func aTabWhoseFormCannotBeReadIsNeverFrozen() throws {
+    let active = BrowserTab(url: URL(string: "https://active.example")!)
+    let unreadable = BrowserTab(url: URL(string: "https://unreadable.example")!)
+    let (store, engine, runtime) = try makeEngine(tabs: [active, unreadable])
+    defer { engine.suspensionTask?.cancel() }
+    engine.liveTabs = [active.id, unreadable.id]
+    runtime.evaluationResult = "{}"
+
+    let start = Date(timeIntervalSince1970: 1_800_000_000)
+    engine.freezeInactiveTabs(now: start)
+    engine.freezeInactiveTabs(now: start.addingTimeInterval(5 * 60 + 1))
+    #expect(runtime.frozen.isEmpty)
+    #expect(store.sleepingTabIDs.isEmpty)
+  }
+
+  @Test func mediaCallKeepAliveAndNeverSleepTabsAreNotFrozen() throws {
+    let active = BrowserTab(url: URL(string: "https://active.example")!)
+    let playing = BrowserTab(url: URL(string: "https://playing.example")!)
+    let call = BrowserTab(url: URL(string: "https://call.example")!)
+    let kept = BrowserTab(url: URL(string: "https://kept.example")!, keepAlive: true)
+    let never = BrowserTab(url: URL(string: "https://app.never.example")!)
+    let (store, engine, runtime) = try makeEngine(tabs: [active, playing, call, kept, never])
+    defer { engine.suspensionTask?.cancel() }
+    engine.liveTabs = Set([active, playing, call, kept, never].map(\.id))
+    engine.sleepingTabs.policy = {
+      SleepingTabsPolicy(enabled: true, timeout: 5 * 60, neverSleepHosts: ["never.example"])
+    }
+    store.media.update(playing.id, state: MediaSessionState(playbackState: .playing))
+    engine.sleepingTabs.noteSignal(call.id, audible: false, capturing: true)
+
+    let start = Date(timeIntervalSince1970: 1_800_000_000)
+    engine.freezeInactiveTabs(now: start)
+    engine.freezeInactiveTabs(now: start.addingTimeInterval(5 * 60 + 1))
+    #expect(runtime.frozen.isEmpty)
+    #expect(runtime.evaluatedScripts.isEmpty)
   }
 
   @Test func aTabWithChromiumDevToolsOpenStaysAwake() throws {
@@ -589,6 +669,7 @@ private final class SuspensionTestRuntime: ARCChromiumRuntime {
   nonisolated(unsafe) var evaluatedScripts: [String] = []
   nonisolated(unsafe) var discardedTabIDs: [String] = []
   nonisolated(unsafe) var slept: [(String, String)] = []
+  nonisolated(unsafe) var frozen: [String] = []
   nonisolated(unsafe) var woke: [String] = []
   nonisolated(unsafe) var privateSlept: [(String, String)] = []
   nonisolated(unsafe) var privateWoke: [String] = []
@@ -686,6 +767,13 @@ private final class SuspensionTestRuntime: ARCChromiumRuntime {
     heldSleep = nil
     guard let completion else { return }
     finish(accepted, completion)
+  }
+
+  override func freezeTabID(
+    _ tabID: String, completion: @escaping @MainActor @Sendable (Bool) -> Void
+  ) {
+    frozen.append(tabID)
+    finish(true, completion)
   }
 
   override func wakeTabID(

@@ -778,6 +778,10 @@
         }
       }
     },
+    "Global Extensions": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "תוספים גלובליים"}}}},
+    "Sync All Profiles": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "סנכרון כל הפרופילים"}}}},
+    "Installed in Profile": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "מותקנים בפרופיל"}}}},
+    "Extensions added here install across all profiles automatically. You can turn any extension on or off per profile.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "תוספים שנוספו כאן מותקנים אוטומטית בכל הפרופילים. אפשר להפעיל או לכבות כל תוסף בנפרד בכל פרופיל."}}}},
     "Developer mode": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "מצב מפתח"}}}},
     "Load unpacked…": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "טעינת תוסף לא ארוז…"}}}},
     "Load an unpacked Manifest V3 extension from a folder on this Mac.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "טענו תוסף Manifest V3 לא ארוז מתיקייה במק הזה."}}}},

@@ -34,6 +34,8 @@ final class SleepingTabScheduler {
   var policy: @MainActor () -> SleepingTabsPolicy = { SleepingTabPreferences.policy() }
 
   private var inactiveSince: [UUID: Date] = [:]
+  private var freezeInactiveSince: [UUID: Date] = [:]
+  private var frozen: Set<UUID> = []
   private var pending: Set<UUID> = []
   private var audible: [UUID: Bool] = [:]
   private var capturing: [UUID: Bool] = [:]
@@ -43,6 +45,8 @@ final class SleepingTabScheduler {
 
   func forget(_ id: UUID) {
     inactiveSince[id] = nil
+    freezeInactiveSince[id] = nil
+    frozen.remove(id)
     pending.remove(id)
     audible[id] = nil
     capturing[id] = nil
@@ -65,6 +69,8 @@ final class SleepingTabScheduler {
     noteSignal(id, audible: isAudible, capturing: isCapturing)
     if state == "active" || isAudible || isCapturing {
       inactiveSince[id] = nil
+      freezeInactiveSince[id] = nil
+      frozen.remove(id)
       store.noteTabAwake(id)
       return
     }
@@ -231,6 +237,65 @@ final class SleepingTabScheduler {
           isLive: liveTabs.contains(tab.id)))
     }
     return candidates
+  }
+
+  /// Freezes idle tabs that Chromium may pause. A tab freezes only after its form check
+  /// answers "not edited"; a missing answer keeps it running, like sleeping does.
+  func freeze(
+    _ candidates: [Candidate], now: Date, sleeping: Set<UUID>,
+    evaluate: @escaping @MainActor (UUID, @escaping @MainActor (String?) -> Void) -> Void,
+    freeze: @escaping @MainActor (UUID) -> Void,
+    fresh: @escaping @MainActor () -> [Candidate]
+  ) {
+    guard capability == .capable else { return }
+    for id in freezableCandidates(candidates, now: now, sleeping: sleeping) {
+      pending.insert(id)
+      evaluate(id) { [weak self] result in
+        guard let self else { return }
+        self.pending.remove(id)
+        guard SleepingFormSignal.edited(result) == false, self.stillFreezable(id, fresh: fresh)
+        else { return }
+        self.frozen.insert(id)
+        freeze(id)
+      }
+    }
+  }
+
+  func freezableCandidates(
+    _ candidates: [Candidate], now: Date, sleeping: Set<UUID>
+  ) -> [UUID] {
+    let rules = policy()
+    if !rules.enabled {
+      freezeInactiveSince.removeAll()
+      frozen.removeAll()
+      return []
+    }
+    var facts: [SleepingTabFacts] = []
+    for candidate in candidates where !candidate.isLive {
+      freezeInactiveSince[candidate.id] = nil
+      frozen.remove(candidate.id)
+    }
+    for candidate in candidates where candidate.isLive {
+      let stamp = freezeInactiveSince[candidate.id] ?? now
+      let item = makeFacts(candidate, lastActive: stamp)
+      if rules.isExempt(item) {
+        freezeInactiveSince[candidate.id] = nil
+        frozen.remove(candidate.id)
+      } else {
+        freezeInactiveSince[candidate.id] = stamp
+        facts.append(item)
+      }
+    }
+    return rules.freezableTabs(facts, now: now).filter {
+      !sleeping.contains($0) && !pending.contains($0) && !frozen.contains($0)
+    }
+  }
+
+  private func stillFreezable(_ id: UUID, fresh: @MainActor () -> [Candidate]) -> Bool {
+    let rules = policy()
+    guard rules.enabled, let candidate = fresh().first(where: { $0.id == id && $0.isLive })
+    else { return false }
+    return !rules.isExempt(makeFacts(candidate, lastActive: .distantPast))
   }
 
   private func stamped(

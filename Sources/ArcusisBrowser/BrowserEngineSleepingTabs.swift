@@ -8,7 +8,28 @@ import Foundation
 
 extension BrowserEngine {
   func suspendInactiveTabs(now: Date = Date()) {
+    freezeInactiveTabs(now: now)
     considerSleepingTabs(now: now, urgent: false)
+  }
+
+  func freezeInactiveTabs(now: Date = Date()) {
+    guard !isClosed, let store else { return }
+    sleepingTabs.freeze(
+      sleepingCandidates(in: store), now: now, sleeping: store.sleepingTabIDs,
+      evaluate: { [weak self] id, done in self?.evaluateFormSignal(id, done: done) ?? done(nil) },
+      freeze: { [weak self] id in self?.runtime.freezeTabID(id.uuidString) { _ in } },
+      fresh: { [weak self] in
+        guard let self, let store = self.store else { return [] }
+        return self.sleepingCandidates(in: store)
+      })
+  }
+
+  private func evaluateFormSignal(
+    _ id: UUID, done: @escaping @MainActor (String?) -> Void
+  ) {
+    runtime.evaluate(inTabID: id.uuidString, script: SleepingFormSignal.script) { result in
+      Self.deliverFormResult(result, to: done)
+    }
   }
 
   func sleepForMemoryPressure(now: Date = Date()) {
@@ -68,17 +89,7 @@ extension BrowserEngine {
         }
         self.runtime.probeTabLifecycle(forTabID: id.uuidString, completion: done)
       },
-      evaluate: { [weak self] id, done in
-        guard let self else {
-          done(nil)
-          return
-        }
-        self.runtime.evaluate(
-          inTabID: id.uuidString, script: SleepingFormSignal.script
-        ) { result in
-          Self.deliverFormResult(result, to: done)
-        }
-      },
+      evaluate: { [weak self] id, done in self?.evaluateFormSignal(id, done: done) ?? done(nil) },
       sleep: { [weak self] id, reason, done in
         guard let self else {
           done(false)

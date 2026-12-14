@@ -4,15 +4,20 @@
 
 """Run from marketing/film in a venv. Only archived probe code changes."""
 
+import base64
 import functools
+import hashlib
 import http.server
+import json
 import os
 import shutil
+import ssl
 import subprocess
 import sys
 import tempfile
 import threading
 from pathlib import Path
+from urllib.parse import urlsplit
 
 repo = Path.cwd().parents[1]
 sys.path.insert(0, str(repo / "scripts"))
@@ -40,9 +45,6 @@ def build():
             "    guard let target = context.engine.siteControlTarget"
         ) : source.index("    let settings = BrowserSettingsView")
     ]
-    controls = controls.replace(
-        "model.failure == nil, model.security == .secure", "model.failure == nil"
-    )
     controls = controls.replace(
         "Live HTTPS site control center on https://arcusis.com.", "Loopback permissions"
     )
@@ -104,14 +106,77 @@ def build():
     )
 
 
+HOST = "orbit.shaar.arcusis.com"
+ORIGIN = "https://" + HOST
+
+
+def fixture_tls():
+    # Pin this temporary certificate only in the disposable Chromium processes.
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    with tempfile.TemporaryDirectory() as temp:
+        key, cert = Path(temp) / "key.pem", Path(temp) / "cert.pem"
+        subprocess.run(
+            [
+                "openssl",
+                "req",
+                "-x509",
+                "-newkey",
+                "ec",
+                "-pkeyopt",
+                "ec_paramgen_curve:P-256",
+                "-noenc",
+                "-days",
+                "1",
+                "-subj",
+                f"/CN={HOST}",
+                "-addext",
+                f"subjectAltName=DNS:{HOST}",
+                "-keyout",
+                key,
+                "-out",
+                cert,
+            ],
+            check=True,
+        )
+        context.load_cert_chain(cert, key)
+        public = subprocess.check_output(
+            ["openssl", "pkey", "-in", key, "-pubout", "-outform", "DER"]
+        )
+    return context, base64.b64encode(hashlib.sha256(public).digest()).decode()
+
+
 class Pages(http.server.SimpleHTTPRequestHandler):
+    """Terminate the fixture's HTTPS locally. Never forward traffic."""
+
+    def do_CONNECT(self):
+        if self.path != HOST + ":443" or isinstance(self.connection, ssl.SSLSocket):
+            self.send_error(403)
+            return
+        self.send_response_only(200, "Connection Established")
+        self.end_headers()
+        with self.server.tls.wrap_socket(self.connection, server_side=True) as stream:
+            Pages(stream, self.client_address, self.server, directory=self.directory)
+
+    def do_GET(self):
+        if (
+            not isinstance(self.connection, ssl.SSLSocket)
+            or self.headers.get("Host") != HOST
+        ):
+            self.send_error(403)
+            return
+        self.path = urlsplit(self.path).path
+        super().do_GET()
+
+    def do_HEAD(self):
+        self.send_error(405)
+
     def translate_path(self, path):
         if path in ("/night", "/he", "/film", "/eclipse", "/gateway"):
             path += ".html"
         return super().translate_path(path)
 
 
-def record(language, port):
+def record(language, port, pin):
     app = stage / "build/Shaar Verification App Store.app"
     require_verification_bundle_identity(app)
     with tempfile.TemporaryDirectory(prefix="arcusis-engine-probe-preview-") as tmp:
@@ -129,12 +194,17 @@ def record(language, port):
                 "-BrowserLanguage.selection",
                 language,
             ],
-            env=dict(os.environ, PREVIEW_ORIGIN=f"http://localhost:{port}"),
+            env=dict(
+                os.environ,
+                PREVIEW_ORIGIN=ORIGIN,
+                SHAAR_ENGINE_TEST_SWITCHES=f"--proxy-server=http://127.0.0.1:{port} --ignore-certificate-errors-spki-list={pin}",
+            ),
         ) as child:
             print("Hidden probe PID", child.pid, flush=True)
             status = child.wait()
         if status:
             raise RuntimeError(f"Probe exited {status}")
+        validate(root, language)
         for file in root.iterdir():
             if file.suffix in {".png", ".jpg"} or file.name == "manifest.json":
                 shutil.copy(
@@ -143,13 +213,57 @@ def record(language, port):
                 )
 
 
+def check_origin(manifest):
+    if not any("document" in item for item in manifest["images"]):
+        raise RuntimeError("Missing capture origin")
+    for item in manifest["images"]:
+        if "document" in item and not item["document"]["url"].startswith(ORIGIN + "/"):
+            raise RuntimeError("Unexpected capture origin")
+
+
+def validate(root, language):
+    manifest = json.loads((root / "manifest.json").read_text())
+    check_origin(manifest)
+    names = {item["file"] for item in manifest["images"]}
+    expected = (
+        {"he.png"}
+        if language == "he"
+        else {
+            "home.png",
+            "sky.png",
+            "article.png",
+            "selected.png",
+            "found.png",
+            "private.png",
+            "profiles.png",
+            "site-controls.png",
+            "film.png",
+            "controls.png",
+            *(f"query{i}.png" for i in range(5)),
+        }
+    )
+    if names != expected or manifest["extensions"]:
+        raise RuntimeError("Unexpected probe manifest")
+
+
 if __name__ == "__main__":
+    if "--check-cache" in sys.argv:
+        for locale in ("en", "he"):
+            path = out / f"{locale}.json"
+            if not path.exists():
+                sys.exit(1)
+            try:
+                check_origin(json.loads(path.read_text()))
+            except (RuntimeError, ValueError):
+                sys.exit(1)
+        sys.exit(0)
     if "--built" not in sys.argv:
         build()
     if "--build-only" not in sys.argv:
         handler = functools.partial(Pages, directory=out / "site")
         with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+            server.tls, pin = fixture_tls()
             threading.Thread(target=server.serve_forever, daemon=True).start()
             for language in ["he", "en"]:
-                record(language, server.server_port)
+                record(language, server.server_port, pin)
             server.shutdown()

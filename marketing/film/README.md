@@ -10,7 +10,7 @@ On an Apple silicon Mac, run from repository root.
 bash marketing/film/build.sh
 ```
 
-Requires Xcode, Metal, Python 3.15 with venv, rsvg-convert, curl and FFmpeg
+Requires Xcode, Metal, Python 3.15 with venv, rsvg-convert, OpenSSL 3, curl and FFmpeg
 with libvpx, libx264 and AAC. First build fetches the pinned browser engine
 and the website's Cabinet Grotesk, Switzer and Geist Mono fonts. The build
 uses an active virtual environment or creates one in output/cache.
@@ -18,7 +18,7 @@ uses an active virtual environment or creates one in output/cache.
 Export GEMINI_API_KEY before an uncached build. Missing take-Sulafat WAV
 files trigger paid Gemini speech requests, one per missing line. Generated
 performances vary. Preserve output/cache and output/captures for the same
-takes, fonts, history date and loopback port. Review the transcription and
+takes, fonts and history date. Review the transcription and
 listen after regenerating any voice. Remove the corresponding cached take
 when changing a line in narration.json. Run python voice.py --audition
 from this directory in the venv to audition other voices on the second line.
@@ -31,8 +31,10 @@ Hebrew pages and encodes the transit. capture.py edits only an ignored
 Git archive. Sequence.swift seeds disposable profiles, selects real tabs
 and captures production UI. Viewport.swift doubles Chromium dimensions
 when it reports 1×, restores the native window and requires a 2× bitmap.
-The verification app refuses visible or active windows. The loopback
-address and Dev Mode indicator are authentic to that environment.
+The verification app refuses visible or active windows. Only the disposable
+browser uses the local HTTPS fixture at orbit.shaar.arcusis.com. Its
+temporary certificate is pinned in the probe process. The fixture never
+forwards requests. A stale capture origin triggers a fresh capture.
 
 plates.py isolates complete controls and applies selective focus behind
 Nativ. The HTTPS warning comes from the repository's native screenshot.

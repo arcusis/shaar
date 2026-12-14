@@ -69,10 +69,10 @@ lettering("url", "shaar.arcusis.com", "label", 38, ink)
 
 root = Path("output/captures")
 details = {
-    "profiles": ("profiles", (413, 68, 821, 382)),
+    "profiles": ("profiles", (413, 68, 821, 356)),
     "search": ("query4", (901, 644, 2058, 1094)),
     "choice": ("selected", (901, 644, 2058, 1094)),
-    "permissions": ("site-controls", (1864, 434, 2496, 1105)),
+    "permissions": ("site-controls", (1864, 434, 2496, 748)),
     "incognito": ("private", (878, 186, 2084, 677)),
     "protection": ("private", (878, 682, 2084, 1015)),
 }

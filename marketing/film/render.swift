@@ -65,7 +65,7 @@ for i in 0..<(length * 30) {
     let layout = movie ? (key == "player" ? 2 : 3) : (details.contains(key) ? 1 : 0)
     let id = poster ? -4 : specials[key] ?? layout
     var params = [Float(i)/30, Float(elapsed)/30, Float(next-shot.start), Float(id),
-                  Float(width), Float(height), Float(index % 2), key == "profiles" ? 1 : 0]
+                  Float(width), Float(height), Float(index % 2)]
     var keys = ["land","logo","name","tag","free","url"]
     if id >= 0 {
         let frame = "pip-\(elapsed + (key == "cinema" ? 90 : 0))"

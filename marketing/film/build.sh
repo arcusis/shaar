@@ -12,7 +12,7 @@ if [[ -z "${VIRTUAL_ENV:-}" ]]; then
     source output/cache/.venv/bin/activate
 fi
 python -m pip install -q -r requirements.txt
-if [[ ! -s output/captures/en.json || ! -s output/captures/he.json ]]; then
+if ! python -B capture.py --check-cache; then
     python -B atlas.py
     python -B capture.py
 fi

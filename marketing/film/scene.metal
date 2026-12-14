@@ -169,7 +169,8 @@ kernel void frame(device uchar4 *out [[buffer(0)]], constant float *args [[buffe
         float ratio=aspect(tex[6]);
         float2 pos;
         float w, titleY, labelY;
-        bool side=detail && !v && ratio<2.1;
+        bool side=detail && !v && ratio<1.5;
+        bool inlineTitle=!v && !side && ratio<1.95;
         c=ribbons(float2(p.x+dir*phase*170.,p.y)/1050.,t*1.3,!detail);
         if(v) {
             pos=float2(0,210.-42.*ease);
@@ -177,36 +178,34 @@ kernel void frame(device uchar4 *out [[buffer(0)]], constant float *args [[buffe
             titleY=-456.;
             labelY=-589.;
         } else if(side) {
-            pos=float2(393.+dir*34.*(ease-.5),0);
-            w=min(976.,842.*ratio)*(.91+.09*push);
+            pos=float2(225.+dir*12.*(ease-.5),0);
+            w=min(1368.,996.*ratio)*(.98+.02*push);
             titleY=21.;
-            labelY=-88.;
+            labelY=-58.;
         } else {
-            pos=float2(dir*65.*(ease-.5),97.);
-            w=min(1560.,774.*ratio)*(.9+.1*push);
-            titleY=-381.;
-            labelY=-466.;
+            pos=float2(dir*40.*(ease-.5),inlineTitle?63.:90.);
+            w=min(1540.,(inlineTitle?890.:766.)*ratio)*(.96+.04*push);
+            titleY=inlineTitle?-460.:-381.;
+            labelY=inlineTitle?titleY:-466.;
         }
-        if(args[7]>0.) {
-            w=(v?745.:647.)*(.89+.11*push);
-            if(!v) pos.x-=54.;
-        }
-        float tilt=dir*(.076*(1.-2.*phase)+rise*.047);
-        pos.y+=rise*24.;
+        float tilt=dir*(.034*(1.-2.*phase)+rise*.012);
+        pos.y+=rise*5.;
         float alpha=movie?(id==2.?1.-smoothstep(.58,.99,phase):0.):0.;
         if(id==3. && !v) {
             float fill=smoothstep(.49,.995,phase);
-            w=mix(1340.,2040.,fill);
+            w=mix(1424.,2040.,fill);
             pos*=1.-fill;
             tilt*=1.-fill;
         }
         panel(c,tex[6],p,pos,w,tilt,alpha,tex[7]);
-        float titleW=min(v?933.:side?696.:1470.,(v?105.:side?102.:78.)*aspect(tex[9]));
+        float titleH=v?105.:inlineTitle?62.:78.;
+        float titleW=min(v?933.:side?390.:1470.,titleH*aspect(tex[9]));
         float labelW=aspect(tex[8])*(v?31.:24.);
-        float x=side?-856.:0.;
+        float labelX=side?-898.+labelW*.5:inlineTitle?-(titleW+35.)*.5:0.;
+        float titleX=side?-898.+titleW*.5:inlineTitle?(labelW+35.)*.5:0.;
         float opacity=id==3.?1.-smoothstep(.44,.57,phase):1.;
-        typeLayer(c,tex[8],p,float2(side?x+labelW*.5:0.,labelY),labelW,opacity);
-        typeLayer(c,tex[9],p,float2((side?x+titleW*.5:0.)+dir*58.*rise,titleY+22.*rise),
+        typeLayer(c,tex[8],p,float2(labelX,labelY),labelW,opacity);
+        typeLayer(c,tex[9],p,float2(titleX+dir*12.*rise,titleY+8.*rise),
                   titleW,opacity*(1.-.65*rise));
         // A moving rim crosses the cut without masking the controls.
         float rim=(p.x-.19*p.y)/1080.+1.26-2.62*smoothstep(0.,.36,s);

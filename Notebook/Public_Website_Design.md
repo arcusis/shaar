@@ -16,6 +16,10 @@ An original vector landscape opens the home page: layered green hills, a winding
 
 The same file defines the two public limitations: `streamingNotice` (this build does not include Google Widevine, so some protected audio and video may not play) and `passkeyNotice` (the Bitwarden extension can open its own passkey prompt, but iCloud Keychain passkeys are not supported). The download page, the changelog and the handbook reuse them, and site tests cover the published links and this guidance. After a deploy, verify the public pages, release links and the desktop and mobile layouts. See [[Shaar_0.3_Releases]].
 
+## Mac App Store status
+
+`appStore` in `website/src/content.ts` holds the store status shown on the home hero, the download page and the handbook. Apple's App Store badge may only link to an app that is live (before release Apple only offers a pre-order badge), so while Shaar is in App Review the site shows a plain text pill, "Coming soon to the Mac App Store", with no Apple logo. After approval, replace it with Apple's official "Download on the Mac App Store" badge linking to the app page; a site test guards against an early badge or store link. See [[App_Store_Listing]].
+
 ## Visual system
 
 Self-hosted Manrope provides navigation, body and headings; Newsreader italic gives display phrases a softer contrast. Fluid sizes preserve readable line lengths. The palette uses `Branding/DESIGN.md`: forest `#026748`, deep teal `#013C3C`, dark tile `#071A12`, mint `#83F0B4` and lime `#C8F736`, with warm paper and tinted dark surfaces. The master logo remains unchanged. Light/dark follows the system with an explicit override.

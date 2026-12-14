@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import {
+  appStore,
   appcast,
   release,
   releaseNotes,
@@ -35,6 +36,7 @@ export function Pages(license: string, notice: string, thirdPartyNotices: string
         "Shaar for Apple silicon Macs running macOS 26 or later. Free and open source, in public beta.",
       body: `<div class="download-panel"><img src="/assets/shaar-icon.png" width="96" height="96" alt="Shaar app icon"><div><h2>Shaar ${release.version}</h2><p>Apple silicon · macOS 26 or later</p><a class="button" href="${release.dmg}">Download .dmg <span aria-hidden="true">↓</span></a></div></div>
         <aside class="callout"><h2>Public beta</h2><p>${escapeHtml(streamingNotice)}</p><p>Shaar works for daily browsing but still has bugs and missing features. <a href="${repository}/issues">Report problems and ideas</a>.</p></aside>
+        <h2>Mac App Store</h2><p class="appstore-soon"><span class="appstore-soon-dot" aria-hidden="true"></span>${appStore.label}</p><p>${escapeHtml(appStore.note)}</p>
         <h2>Install</h2><ol class="install-steps"><li><strong>Open the disk image.</strong> Download the DMG above on an Apple silicon Mac running macOS 26 or later.</li><li><strong>Drag Shaar to Applications.</strong> The published app is Developer ID signed and notarized by Apple.</li><li><strong>Open Shaar from Applications.</strong> Create a profile and a Space, then start browsing.</li></ol>
         <p>Prefer an archive? <a href="${release.zip}">Download the ZIP</a>. Intel Macs, Windows and Linux are not currently supported.</p>
         <h2>Updates</h2><p>Release builds use Sparkle for automatic updates. The update feed remains at <a href="${appcast}">${appcast}</a>.</p>

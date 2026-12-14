@@ -266,3 +266,13 @@ test("workbench and craft inspector stay readable without JavaScript and preserv
   assert.match(styles, /\.workbench-shot img\s*\{[^}]*object-fit:\s*contain/);
   assert.match(styles, /\.craft-shot img\s*\{[^}]*object-fit:\s*contain/);
 });
+
+test("the Mac App Store status shows as text, never as Apple's badge, until the app is live", () => {
+  const label = "Coming soon to the Mac App Store";
+  assert.match(HomePage(), new RegExp(`class="appstore-soon"[^>]*>.*${label}`));
+  const download = Pages("", "", "").find((page) => page.path === "/download/");
+  assert.ok(download?.body.includes(label));
+  for (const page of [HomePage(), download?.body ?? ""]) {
+    assert.doesNotMatch(page, /apps\.apple\.com|Download_on_the|app-store-badge/i);
+  }
+});

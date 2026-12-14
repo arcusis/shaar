@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { commandInterfaceName, passkeyNotice, release, repository, type SitePage } from "./content";
+import { appStore, commandInterfaceName, passkeyNotice, release, repository, type SitePage } from "./content";
 
 const figureDimensions: Record<string, [width: number, height: number]> = {
   "spaces.webp": [1440, 960],
@@ -30,7 +30,7 @@ export function handbookPage(): SitePage {
     path: "/handbook/",
     title: "Handbook",
     heading: "Shaar Handbook",
-    description: `Learn how to use Spaces, profiles, keyboard shortcuts, extensions, Mini windows, media and privacy controls in Shaar ${release.version}.`,
+    description: `Learn how to use Spaces, profiles, split view, keyboard shortcuts, extensions, Mini windows, media and privacy controls in Shaar ${release.version}.`,
     body: `<nav class="handbook-toc" aria-label="Handbook sections">
         <p class="handbook-toc-title">On this page</p>
         <ol>
@@ -50,6 +50,9 @@ export function handbookPage(): SitePage {
       ${figure("spaces.webp", "Shaar window showing the Hasbara site, pinned tab, and sidebar", "A Shaar browsing window with a pinned Hasbara tab and sidebar.")}
       ${figure("profiles.webp", "Settings showing the Work profile, theme color, search engine, download folder, and Spaces", "Settings → Profiles shows profile appearance, search, downloads, and assigned Spaces.")}
 
+      <h3 id="split-view">Split view</h3>
+      <p>Choose <strong>Page → Split View</strong> or press <code>⌃⇧=</code> to open the tab you used last beside the current one. Use <strong>New Tab to the Right</strong> or <strong>New Tab Below</strong> in a pane's menu to add more panes, and <strong>Separate from Split</strong> to move a tab back to the sidebar. A click inside a pane makes it the active one; in fullscreen only the selected pane fills the screen.</p>
+
       <h2 id="keyboard-and-nativ">2. Keyboard shortcuts &amp; ${commandInterfaceName}</h2>
       <p>Press <code>⌘T</code> anywhere to open <strong>${commandInterfaceName}</strong>, Shaar's keyboard-first launcher. Search open tabs, favorites, history, bookmarks, and browser commands from one bar. Use <code>⇧⌘C</code> to copy a clean link stripped of tracking parameters (<code>utm_*</code>, <code>fbclid</code>, <code>gclid</code>, X share codes) while preserving useful parameters like YouTube timestamps, or <code>⌥⇧⌘C</code> to copy structured page context for AI tools.</p>
       <p>All letter shortcuts resolve against your ASCII-capable layout, so <code>⌘C</code>, <code>⌘V</code>, <code>⌘T</code>, <code>⌘L</code>, and <code>⌘W</code> keep working when typing in Hebrew or other non-Latin layouts.</p>
@@ -63,6 +66,7 @@ export function handbookPage(): SitePage {
           <tr><td>Copy for AI</td><td><code>⌥⇧⌘C</code></td></tr>
           <tr><td>Open link in background tab</td><td><code>⌘</code> + Click</td></tr>
           <tr><td>Switch Space left / right</td><td><code>⌃⌥[</code> / <code>⌃⌥]</code></td></tr>
+          <tr><td>Split view</td><td><code>⌃⇧=</code></td></tr>
           <tr><td>Toggle sidebar</td><td><code>⌘S</code></td></tr>
           <tr><td>Stop loading page</td><td><code>⌘.</code></td></tr>
           <tr><td>Zoom in / out / reset</td><td><code>⌘+</code> / <code>⌘-</code> / <code>⌘0</code></td></tr>
@@ -72,6 +76,7 @@ export function handbookPage(): SitePage {
       ${figure("hebrew-window.webp", "Shaar running with Hebrew right-to-left interface layout", "Full Hebrew and right-to-left support across windows, sidebar, settings, and sheets.")}
 
       <h2 id="extensions-and-passkeys">3. Extensions, Global Extensions &amp; passkeys</h2>
+      <p><strong>Mac App Store edition:</strong> ${appStore.note} This section describes the download from this website.</p>
       <p>Install extensions directly from the Chrome Web Store through Shaar's native consent sheet. Extension popups dock in a right-hand <strong>side drawer</strong> that stays open when you switch apps — handy when copying a 2FA code from Apple Passwords or an authenticator app.</p>
       <p>Each profile keeps its own extensions and extension data. In <strong>Settings → Extensions</strong>, <strong>Make Global</strong> turns a Chrome Web Store extension into a <strong>Global Extension</strong>: it is installed in every profile, keeps one toolbar pin order, and shares its sign-in, so you sign in to a password manager or VPN extension once. <strong>Make Profile-Only</strong> turns it back into a per-profile extension and keeps the sign-in in each profile that has it. Private windows keep their own extension storage.</p>
       <p>Shaar turns off Chromium’s built-in password prompts so they don’t interrupt your <strong>password manager</strong>. ${passkeyNotice}</p>

@@ -2,7 +2,14 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { appStore, commandInterfaceName, passkeyNotice, release, repository, type SitePage } from "./content";
+import {
+  appStore,
+  commandInterfaceName,
+  passkeyNotice,
+  release,
+  repository,
+  type SitePage,
+} from "./content";
 
 const figureDimensions: Record<string, [width: number, height: number]> = {
   "spaces.webp": [1440, 960],

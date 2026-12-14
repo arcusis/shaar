@@ -1,0 +1,480 @@
+diff --git a/chrome/browser/ui/browser_commands_mac.mm b/chrome/browser/ui/browser_commands_mac.mm
+index 0d0ac81..49023be 100644
+--- a/chrome/browser/ui/browser_commands_mac.mm
++++ b/chrome/browser/ui/browser_commands_mac.mm
+@@ -8,6 +8,8 @@
+ #include <unistd.h>
+ 
+ #include "base/logging.h"
++#include "base/notreached.h"
++#include "build/mas_buildflags.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/browser_commands.h"
+ #include "chrome/browser/ui/browser_window.h"
+@@ -19,9 +21,11 @@
+ #include "components/prefs/pref_service.h"
+ #include "components/remote_cocoa/app_shim/native_widget_mac_nswindow.h"
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ @interface NSThemeFrame (PrivateButtonRevealAPI)
+ - (void)setButtonRevealAmount:(double)amount;
+ @end
++#endif
+ 
+ namespace chrome {
+ 
+@@ -84,11 +88,17 @@ void ToggleJavaScriptFromAppleEventsAllowed(BrowserWindowInterface* browser) {
+ }
+ 
+ void RevealToolbarForTesting(BrowserWindowInterface* browser) {
++#if BUILDFLAG(IS_MAS_BUILD)
++  // setButtonRevealAmount: is private API, so there is no way to force the
++  // toolbar to reveal in Mac App Store builds.
++  NOTREACHED() << "Toolbar reveal is unavailable in MAS builds";
++#else
+   NSWindow* window =
+       browser->GetWindow()->GetNativeWindow().GetNativeNSWindow();
+   NSThemeFrame* theme_frame =
+       base::apple::ObjCCastStrict<NSThemeFrame>(window.contentView.superview);
+   [theme_frame setButtonRevealAmount:1.0];
++#endif  // BUILDFLAG(IS_MAS_BUILD)
+ }
+ 
+ }  // namespace chrome
+diff --git a/components/remote_cocoa/app_shim/NSToolbar+Private.mm b/components/remote_cocoa/app_shim/NSToolbar+Private.mm
+index 5c6f4c3..1ba5c61 100644
+--- a/components/remote_cocoa/app_shim/NSToolbar+Private.mm
++++ b/components/remote_cocoa/app_shim/NSToolbar+Private.mm
+@@ -4,6 +4,9 @@
+ 
+ #import "components/remote_cocoa/app_shim/NSToolbar+Private.h"
+ 
++#include "build/mas_buildflags.h"
++
++#if !BUILDFLAG(IS_MAS_BUILD)
+ // Access the private view that backs the toolbar.
+ // TODO(http://crbug.com/40261565): Remove when FB12010731 is fixed in AppKit.
+ @interface NSToolbar (ToolbarView)
+@@ -11,10 +14,16 @@ @interface NSToolbar (ToolbarView)
+ // don't invite other usages without a thoughtful change.
+ @property(readonly) NSView *_toolbarView;
+ @end
++#endif
+ 
+ @implementation NSToolbar (Private)
+ - (NSView *)privateToolbarView {
++#if BUILDFLAG(IS_MAS_BUILD)
++  // _toolbarView is private AppKit API that Mac App Store builds cannot use.
++  return nil;
++#else
+   return [self respondsToSelector:@selector(_toolbarView)] ? self._toolbarView
+                                                            : nil;
++#endif
+ }
+ @end
+diff --git a/components/remote_cocoa/app_shim/browser_native_widget_window_mac.mm b/components/remote_cocoa/app_shim/browser_native_widget_window_mac.mm
+index e15fff2..64e783b 100644
+--- a/components/remote_cocoa/app_shim/browser_native_widget_window_mac.mm
++++ b/components/remote_cocoa/app_shim/browser_native_widget_window_mac.mm
+@@ -8,9 +8,11 @@
+ 
+ #include "base/command_line.h"
+ #include "base/mac/mac_util.h"
++#include "build/mas_buildflags.h"
+ #include "components/remote_cocoa/app_shim/native_widget_ns_window_bridge.h"
+ #include "components/remote_cocoa/common/native_widget_ns_window_host.mojom.h"
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ namespace {
+ // Workaround for https://crbug.com/1369643
+ const double kThinControllerHeight = 0.5;
+@@ -162,12 +164,15 @@ - (void)maybeShowTrafficLights {
+ 
+ @end
+ 
++#endif  // MAS_BUILD
++
+ @implementation BrowserNativeWidgetWindow
+ 
+ @synthesize thinTitlebarViewController = _thinTitlebarViewController;
+ 
+ // NSWindow (PrivateAPI) overrides.
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ + (Class)frameViewClassForStyleMask:(NSUInteger)windowStyle {
+   // - NSThemeFrame and its subclasses will be nil if it's missing at runtime.
+   if ([BrowserWindowFrame class])
+@@ -224,6 +229,8 @@ - (BOOL)_usesCustomDrawing {
+   return NO;
+ }
+ 
++#endif  // MAS_BUILD
++
+ // Handle "Move focus to the window toolbar" configured in System Preferences ->
+ // Keyboard -> Shortcuts -> Keyboard. Usually Ctrl+F5. The argument (|unknown|)
+ // tends to just be nil.
+@@ -234,8 +241,10 @@ - (void)_handleFocusToolbarHotKey:(id)unknown {
+ }
+ 
+ - (void)setAlwaysShowTrafficLights:(BOOL)alwaysShow {
++#if !BUILDFLAG(IS_MAS_BUILD)
+   [base::apple::ObjCCastStrict<BrowserWindowFrame>(self.contentView.superview)
+       setAlwaysShowTrafficLights:alwaysShow];
++#endif
+ }
+ 
+ @end
+diff --git a/components/remote_cocoa/app_shim/menu_controller_cocoa_delegate_impl.mm b/components/remote_cocoa/app_shim/menu_controller_cocoa_delegate_impl.mm
+index 5dd3ae5..af4af70 100644
+--- a/components/remote_cocoa/app_shim/menu_controller_cocoa_delegate_impl.mm
++++ b/components/remote_cocoa/app_shim/menu_controller_cocoa_delegate_impl.mm
+@@ -8,6 +8,7 @@
+ #include "base/apple/foundation_util.h"
+ #include "base/logging.h"
+ #import "base/message_loop/message_pump_apple.h"
++#import "build/mas_buildflags.h"
+ #import "skia/ext/skia_utils_mac.h"
+ #import "ui/base/cocoa/cocoa_base_utils.h"
+ #include "ui/base/interaction/element_tracker_mac.h"
+@@ -111,6 +112,7 @@ - (void)highlightItemAtIndex:(NSInteger)index;
+ 
+ @interface NSMenu (Impl)
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ // Returns the impl. (If called on macOS 14 this would return a subclass of
+ // NSCocoaMenuImpl, but private API use is not needed on macOS 14.)
+ - (id<CrNSCarbonMenuImpl>)_menuImpl;
+@@ -119,6 +121,7 @@ @interface NSMenu (Impl)
+ // on both Carbon and Cocoa impls, but always (incorrectly) returns a zero
+ // origin with the Cocoa impl. Therefore, do not use with macOS 14 or later.
+ - (CGRect)_boundsIfOpen;
++#endif
+ 
+ @end
+ 
+@@ -239,6 +242,7 @@ - (void)controllerWillAddMenu:(NSMenu*)menu fromModel:(ui::MenuModel*)model {
+       }
+       menuShown = true;
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+       if (alertedIndex.has_value()) {
+         const auto index = base::checked_cast<NSInteger>(alertedIndex.value());
+         if (@available(macOS 14.0, *)) {
+@@ -247,6 +251,7 @@ - (void)controllerWillAddMenu:(NSMenu*)menu fromModel:(ui::MenuModel*)model {
+           [strongMenu._menuImpl highlightItemAtIndex:index];
+         }
+       }
++#endif
+ 
+       if (@available(macOS 14.0, *)) {
+         for (auto [elementId, index] : elementIds) {
+@@ -267,7 +272,11 @@ - (void)controllerWillAddMenu:(NSMenu*)menu fromModel:(ui::MenuModel*)model {
+             dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_MSEC),
+             dispatch_get_main_queue(), ^{
+               gfx::Rect bounds =
++#if !BUILDFLAG(IS_MAS_BUILD)
+                   gfx::ScreenRectFromNSRect(strongMenu._boundsIfOpen);
++#else
++                  gfx::ScreenRectFromNSRect(NSMakeRect(0, 0, 0, 0));
++#endif
+               for (auto [elementId, index] : elementIds) {
+                 ui::ElementTrackerMac::GetInstance()->NotifyMenuItemShown(
+                     strongMenu, elementId, bounds);
+diff --git a/components/remote_cocoa/app_shim/native_widget_mac_frameless_nswindow.mm b/components/remote_cocoa/app_shim/native_widget_mac_frameless_nswindow.mm
+index 3a815eb..190b4a8 100644
+--- a/components/remote_cocoa/app_shim/native_widget_mac_frameless_nswindow.mm
++++ b/components/remote_cocoa/app_shim/native_widget_mac_frameless_nswindow.mm
+@@ -4,6 +4,10 @@
+ 
+ #import "components/remote_cocoa/app_shim/native_widget_mac_frameless_nswindow.h"
+ 
++#include "build/mas_buildflags.h"
++
++#if !BUILDFLAG(IS_MAS_BUILD)
++
+ @interface NSWindow (PrivateAPI)
+ + (Class)frameViewClassForStyleMask:(NSUInteger)windowStyle;
+ @end
+@@ -18,8 +22,12 @@ - (CGFloat)_titlebarHeight {
+ }
+ @end
+ 
++#endif  // MAS_BUILD
++
+ @implementation NativeWidgetMacFramelessNSWindow
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
++
+ + (Class)frameViewClassForStyleMask:(NSUInteger)windowStyle {
+   if ([NativeWidgetMacFramelessNSWindowFrame class]) {
+     return [NativeWidgetMacFramelessNSWindowFrame class];
+@@ -27,4 +35,6 @@ + (Class)frameViewClassForStyleMask:(NSUInteger)windowStyle {
+   return [super frameViewClassForStyleMask:windowStyle];
+ }
+ 
++#endif  // MAS_BUILD
++
+ @end
+diff --git a/components/remote_cocoa/app_shim/native_widget_mac_nswindow.h b/components/remote_cocoa/app_shim/native_widget_mac_nswindow.h
+index 48f47bf..7731667 100644
+--- a/components/remote_cocoa/app_shim/native_widget_mac_nswindow.h
++++ b/components/remote_cocoa/app_shim/native_widget_mac_nswindow.h
+@@ -8,6 +8,7 @@
+ #import <Cocoa/Cocoa.h>
+ 
+ #include "base/apple/foundation_util.h"
++#include "build/mas_buildflags.h"
+ #import "components/remote_cocoa/app_shim/native_widget_mac_nswindow_headless.h"
+ #include "components/remote_cocoa/app_shim/remote_cocoa_app_shim_export.h"
+ #import "ui/base/cocoa/command_dispatcher.h"
+@@ -18,6 +19,7 @@ class NativeWidgetNSWindowBridge;
+ 
+ @protocol WindowTouchBarDelegate;
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ // Weak lets Chrome launch even if a future macOS doesn't have the below classes
+ WEAK_IMPORT_ATTRIBUTE
+ @interface NSNextStepFrame : NSView
+@@ -34,6 +36,7 @@ REMOTE_COCOA_APP_SHIM_EXPORT
+ REMOTE_COCOA_APP_SHIM_EXPORT
+ @interface NativeWidgetMacNSWindowTitledFrame : NSThemeFrame
+ @end
++#endif
+ 
+ // The NSWindow used by BridgedNativeWidget. Provides hooks into AppKit that
+ // can only be accomplished by overriding methods.
+diff --git a/components/remote_cocoa/app_shim/native_widget_mac_nswindow.mm b/components/remote_cocoa/app_shim/native_widget_mac_nswindow.mm
+index 0e5d0e5..66a4446 100644
+--- a/components/remote_cocoa/app_shim/native_widget_mac_nswindow.mm
++++ b/components/remote_cocoa/app_shim/native_widget_mac_nswindow.mm
+@@ -16,6 +16,7 @@
+ #include "base/memory/raw_ptr_exclusion.h"
+ #include "base/strings/string_number_conversions.h"
+ #include "base/trace_event/trace_event.h"
++#include "build/mas_buildflags.h"
+ #include "components/crash/core/common/crash_key.h"
+ #import "components/remote_cocoa/app_shim/features.h"
+ #import "components/remote_cocoa/app_shim/immersive_mode_controller_cocoa.h"
+@@ -113,15 +114,17 @@ void OrderChildWindow(NSWindow* child_window,
+ 
+ }  // namespace
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ @interface NSNextStepFrame (Private)
+ - (instancetype)initWithFrame:(NSRect)frame
+                     styleMask:(NSUInteger)styleMask
+                         owner:(id)owner;
+ @end
++#endif
+ 
+ @interface NSWindow (Private)
++#if !BUILDFLAG(IS_MAS_BUILD)
+ + (Class)frameViewClassForStyleMask:(NSWindowStyleMask)windowStyle;
+-- (BOOL)hasKeyAppearance;
+ - (long long)_resizeDirectionForMouseLocation:(CGPoint)location;
+ - (BOOL)_isConsideredOpenForPersistentState;
+ - (void)_zoomToScreenEdge:(NSUInteger)edge;
+@@ -132,6 +135,8 @@ - (void)_setFrame:(NSRect)frameRect
+                    animate:(BOOL)animate;
+ - (void)_setFrameAfterMove:(NSRect)frameRect;
+ - (BOOL)_isNonactivatingPanel;
++#endif
++- (BOOL)hasKeyAppearance;
+ @end
+ 
+ struct NSEdgeAndCornerThicknesses {
+@@ -176,13 +181,20 @@ - (void)cr_mouseDownOnFrameView:(NSEvent*)event;
+ @implementation NSView (CRFrameViewAdditions)
+ // If a mouseDown: falls through to the frame view, turn it into a window drag.
+ - (void)cr_mouseDownOnFrameView:(NSEvent*)event {
++  // The private -_resizeDirectionForMouseLocation: is unavailable to Mac App
++  // Store builds, which also never install the custom frame classes that call
++  // this method, so they skip the resize-edge check.
++#if !BUILDFLAG(IS_MAS_BUILD)
+   if ([self.window _resizeDirectionForMouseLocation:event.locationInWindow] !=
+       -1)
+     return;
++#endif
+   [self.window performWindowDragWithEvent:event];
+ }
+ @end
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
++
+ @implementation NativeWidgetMacNSWindowTitledFrame
+ - (void)mouseDown:(NSEvent*)event {
+   if (self.window.movable) {
+@@ -211,6 +223,8 @@ - (BOOL)usesCustomDrawing {
+ }
+ @end
+ 
++#endif  // MAS_BUILD
++
+ @implementation NativeWidgetMacNSWindow {
+  @private
+   CommandDispatcher* __strong _commandDispatcher;
+@@ -291,6 +305,7 @@ - (BOOL)invokeOriginalIsVisibleForTesting {
+ // bubbles and the find bar, but these should not be movable.
+ // Instead, let's push this up to the parent window which should be
+ // the browser.
++#if !BUILDFLAG(IS_MAS_BUILD)
+ - (void)_zoomToScreenEdge:(NSUInteger)edge {
+   if (self.parentWindow) {
+     [self.parentWindow _zoomToScreenEdge:edge];
+@@ -298,6 +313,7 @@ - (void)_zoomToScreenEdge:(NSUInteger)edge {
+     [super _zoomToScreenEdge:edge];
+   }
+ }
++#endif
+ 
+ // This override helps diagnose lifetime issues in crash stacktraces by
+ // inserting a symbol on NativeWidgetMacNSWindow and should be kept even if it
+@@ -430,6 +446,8 @@ - (NSAccessibilityRole)accessibilityRole {
+ 
+ // NSWindow overrides.
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
++
+ + (Class)frameViewClassForStyleMask:(NSWindowStyleMask)windowStyle {
+   if (windowStyle & NSWindowStyleMaskTitled) {
+     if (Class customFrame = [NativeWidgetMacNSWindowTitledFrame class])
+@@ -441,6 +459,8 @@ + (Class)frameViewClassForStyleMask:(NSWindowStyleMask)windowStyle {
+   return [super frameViewClassForStyleMask:windowStyle];
+ }
+ 
++#endif
++
+ // Constrains the frame rect during an active window move loop so that the top
+ // of the window does not exceed the menu bar / visible top of the display,
+ // while allowing smooth unrestricted dragging across display boundaries without
+@@ -538,6 +558,8 @@ - (NSRect)constrainFrameRect:(NSRect)frameRect toScreen:(NSScreen*)screen {
+   return [super constrainFrameRect:frameRect toScreen:screen];
+ }
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
++
+ // AppKit's internal screen layout manager invokes
+ // _setFrame:fromAdjustmentToScreen: and _setFrameAfterMove: asynchronously
+ // during screen layout changes or display boundary transitions to adjust the
+@@ -586,6 +608,8 @@ - (void)_setFrameAfterMove:(NSRect)frameRect {
+   }
+ }
+ 
++#endif
++
+ - (NSWindow*)topmostVisibleChildModalWindow {
+   if (!_bridge) {
+     return nil;
+@@ -629,12 +653,14 @@ - (BOOL)_usesCustomDrawing {
+ // if it were valid to set that style for windows, setting the window style
+ // recalculates and re-caches a bunch of stuff, so a surgical override is the
+ // cleanest approach.
++#if !BUILDFLAG(IS_MAS_BUILD)
+ - (BOOL)_isNonactivatingPanel {
+   if (_activationIndependence) {
+     return YES;
+   }
+   return [super _isNonactivatingPanel];
+ }
++#endif
+ 
+ + (void)_getExteriorResizeEdgeThicknesses:
+             (NSEdgeAndCornerThicknesses*)outThicknesses
+@@ -958,8 +984,19 @@ - (id)archiver:(NSKeyedArchiver*)archiver willEncodeObject:(id)object {
+   return object;
+ }
+ 
++// Whether AppKit would persist this window's state. Mac App Store builds cannot
++// call the private -_isConsideredOpenForPersistentState, so they approximate it
++// with the window being on screen or minimized.
++- (BOOL)cr_isConsideredOpenForPersistentState {
++#if BUILDFLAG(IS_MAS_BUILD)
++  return self.visible || self.miniaturized;
++#else
++  return [self _isConsideredOpenForPersistentState];
++#endif
++}
++
+ - (void)saveRestorableState {
+-  if (!_bridge || ![self _isConsideredOpenForPersistentState]) {
++  if (!_bridge || ![self cr_isConsideredOpenForPersistentState]) {
+     return;
+   }
+ 
+@@ -1028,7 +1065,7 @@ - (void)reallySaveRestorableState {
+ // affects its restorable state changes.
+ - (void)invalidateRestorableState {
+   [super invalidateRestorableState];
+-  if ([self _isConsideredOpenForPersistentState]) {
++  if ([self cr_isConsideredOpenForPersistentState]) {
+     if (_willUpdateRestorableState)
+       return;
+     _willUpdateRestorableState = YES;
+@@ -1218,6 +1255,7 @@ - (void)maybeRemoveTreeFromOrderingGroups {
+   // Since _removeFromGroups: is not documented it could go away in newer
+   // versions of macOS. If the selector does not exist, DumpWithoutCrashing() so
+   // we hear about the change.
++#if !BUILDFLAG(IS_MAS_BUILD)
+   if (![NSWindow instancesRespondToSelector:@selector(_removeFromGroups:)]) {
+     base::debug::DumpWithoutCrashing();
+     return;
+@@ -1235,6 +1273,7 @@ - (void)maybeRemoveTreeFromOrderingGroups {
+       [currentWindow _removeFromGroups:child];
+     }
+   }
++#endif
+ }
+ 
+ - (NSWindow*)rootWindow {
+diff --git a/ui/base/cocoa/tool_tip_base_view.mm b/ui/base/cocoa/tool_tip_base_view.mm
+index a7e5e36..3bdc648 100644
+--- a/ui/base/cocoa/tool_tip_base_view.mm
++++ b/ui/base/cocoa/tool_tip_base_view.mm
+@@ -9,6 +9,7 @@
+ #include "base/compiler_specific.h"
+ #include "base/memory/raw_ptr.h"
+ #include "base/notreached.h"
++#include "build/mas_buildflags.h"
+ 
+ // Below is the nasty tooltip stuff -- copied from WebKit's WebHTMLView.mm
+ // https://github.com/WebKit/WebKit/blob/main/Source/WebKitLegacy/mac/WebView/WebHTMLView.mm
+@@ -77,6 +78,12 @@ - (NSTrackingRectTag)addTrackingRect:(NSRect)rect
+   return kTrackingRectTag;
+ }
+ 
++// The private tracking-rect overrides below are unavailable to Mac App Store
++// builds. Without them AppKit keeps the tooltip tracking rects itself and
++// -_toolTipOwnerForSendingMouseEvents finds the owner through the view's
++// tracking areas instead.
++#if !BUILDFLAG(IS_MAS_BUILD)
++
+ // Override of a private NSView method. See above for rationale.
+ - (NSTrackingRectTag)_addTrackingRect:(NSRect)rect
+                                 owner:(id)owner
+@@ -105,6 +112,8 @@ - (void)_addTrackingRects:(NSRect*)rects
+   trackingNums[0] = kTrackingRectTag;
+ }
+ 
++#endif  // !BUILDFLAG(IS_MAS_BUILD)
++
+ // Override of a public NSView method, replacing the inherited functionality.
+ // See above for rationale.
+ - (void)removeTrackingRect:(NSTrackingRectTag)tag {
+@@ -129,6 +138,8 @@ - (void)removeTrackingRect:(NSTrackingRectTag)tag {
+   NOTREACHED();
+ }
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
++
+ // Override of a private NSView method.
+ - (void)_removeTrackingRects:(NSTrackingRectTag*)tags count:(int)count {
+   for (int i = 0; i < count; ++i) {
+@@ -143,6 +154,8 @@ - (void)_removeTrackingRects:(NSTrackingRectTag*)tags count:(int)count {
+   }
+ }
+ 
++#endif  // !BUILDFLAG(IS_MAS_BUILD)
++
+ // Sends a fake NSEventTypeMouseExited event to the view for its current
+ // tracking rect.
+ - (void)_sendToolTipMouseExited {

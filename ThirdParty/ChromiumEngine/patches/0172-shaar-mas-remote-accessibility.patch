@@ -1,0 +1,434 @@
+diff --git a/components/remote_cocoa/app_shim/application_bridge.mm b/components/remote_cocoa/app_shim/application_bridge.mm
+index af1a802..4bc3058 100644
+--- a/components/remote_cocoa/app_shim/application_bridge.mm
++++ b/components/remote_cocoa/app_shim/application_bridge.mm
+@@ -9,6 +9,7 @@
+ #include "base/check_is_test.h"
+ #include "base/functional/bind.h"
+ #include "base/no_destructor.h"
++#include "build/mas_buildflags.h"
+ #include "components/remote_cocoa/app_shim/alert.h"
+ #include "components/remote_cocoa/app_shim/native_widget_ns_window_bridge.h"
+ #include "components/remote_cocoa/app_shim/native_widget_ns_window_host_helper.h"
+@@ -54,6 +55,7 @@
+ 
+   // NativeWidgetNSWindowHostHelper:
+   id GetNativeViewAccessible() override {
++#if !BUILDFLAG(IS_MAS_BUILD)
+     if (!remote_accessibility_element_) {
+       base::ProcessId browser_pid = base::kNullProcessId;
+       std::vector<uint8_t> element_token;
+@@ -64,6 +66,9 @@ id GetNativeViewAccessible() override {
+           ui::RemoteAccessibility::GetRemoteElementFromToken(element_token);
+     }
+     return remote_accessibility_element_;
++#else
++    return nil;
++#endif
+   }
+   void DispatchKeyEvent(ui::KeyEvent* event) override {
+     bool event_handled = false;
+@@ -101,7 +106,9 @@ void GetWordAt(const gfx::Point& location_in_content,
+   mojo::AssociatedRemote<mojom::TextInputHost> text_input_host_remote_;
+ 
+   std::unique_ptr<NativeWidgetNSWindowBridge> bridge_;
++#if !BUILDFLAG(IS_MAS_BUILD)
+   NSAccessibilityRemoteUIElement* __strong remote_accessibility_element_;
++#endif
+ };
+ 
+ bool g_is_out_of_process_app_shim = false;
+diff --git a/components/remote_cocoa/app_shim/native_widget_ns_window_bridge.mm b/components/remote_cocoa/app_shim/native_widget_ns_window_bridge.mm
+index 9c4db5f..2dd9970 100644
+--- a/components/remote_cocoa/app_shim/native_widget_ns_window_bridge.mm
++++ b/components/remote_cocoa/app_shim/native_widget_ns_window_bridge.mm
+@@ -831,10 +831,12 @@ NSUInteger CountBridgedWindows(NSArray* child_windows) {
+   // this should be treated as an error and caught early.
+   CHECK(bridged_view_);
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+   // Send the accessibility tokens for the NSView now that it exists.
+   host_->SetRemoteAccessibilityTokens(
+       ui::RemoteAccessibility::GetTokenForLocalElement(window_),
+       ui::RemoteAccessibility::GetTokenForLocalElement(bridged_view_));
++#endif
+ 
+   // Beware: This view was briefly removed (in favor of a bare CALayer) in
+   // https://crrev.com/c/1236675. The ordering of unassociated layers relative
+diff --git a/content/app_shim_remote_cocoa/ns_view_bridge_factory_impl.mm b/content/app_shim_remote_cocoa/ns_view_bridge_factory_impl.mm
+index 010c713..df43464 100644
+--- a/content/app_shim_remote_cocoa/ns_view_bridge_factory_impl.mm
++++ b/content/app_shim_remote_cocoa/ns_view_bridge_factory_impl.mm
+@@ -6,6 +6,7 @@
+ #include <vector>
+ 
+ #include "base/functional/bind.h"
++#include "build/mas_buildflags.h"
+ #include "components/input/native_web_keyboard_event.h"
+ #include "components/input/web_input_event_builders_mac.h"
+ #include "content/app_shim_remote_cocoa/render_widget_host_ns_view_bridge.h"
+@@ -63,7 +64,9 @@ explicit RenderWidgetHostNSViewBridgeOwner(
+       const RenderWidgetHostNSViewBridgeOwner&) = delete;
+ 
+  private:
++#if !BUILDFLAG(IS_MAS_BUILD)
+   NSAccessibilityRemoteUIElement* __strong remote_accessibility_element_;
++#endif
+   void OnMojoDisconnect() { delete this; }
+ 
+   std::unique_ptr<blink::WebCoalescedInputEvent> TranslateEvent(
+@@ -75,6 +78,7 @@ explicit RenderWidgetHostNSViewBridgeOwner(
+   }
+ 
+   id GetAccessibilityElement() override {
++#if !BUILDFLAG(IS_MAS_BUILD)
+     if (!remote_accessibility_element_) {
+       base::ProcessId browser_pid = base::kNullProcessId;
+       std::vector<uint8_t> element_token;
+@@ -85,6 +89,9 @@ id GetAccessibilityElement() override {
+           ui::RemoteAccessibility::GetRemoteElementFromToken(element_token);
+     }
+     return remote_accessibility_element_;
++#else
++    return nil;
++#endif
+   }
+ 
+   // RenderWidgetHostNSViewHostHelper implementation.
+@@ -103,8 +110,10 @@ id GetFocusedBrowserAccessibilityElement() override {
+     return [bridgedContentView accessibilityFocusedUIElement];
+   }
+   void SetAccessibilityWindow(NSWindow* window) override {
++#if !BUILDFLAG(IS_MAS_BUILD)
+     host_->SetRemoteAccessibilityWindowToken(
+         ui::RemoteAccessibility::GetTokenForLocalElement(window));
++#endif
+   }
+ 
+   void ForwardKeyboardEvent(const input::NativeWebKeyboardEvent& key_event,
+diff --git a/content/browser/renderer_host/render_widget_host_view_mac.h b/content/browser/renderer_host/render_widget_host_view_mac.h
+index 4fcbaac..2618d46 100644
+--- a/content/browser/renderer_host/render_widget_host_view_mac.h
++++ b/content/browser/renderer_host/render_widget_host_view_mac.h
+@@ -18,6 +18,7 @@
+ #include "base/memory/weak_ptr.h"
+ #include "base/time/time.h"
+ #include "base/timer/timer.h"
++#include "build/mas_buildflags.h"
+ #include "components/viz/common/surfaces/surface_id.h"
+ #include "content/app_shim_remote_cocoa/render_widget_host_ns_view_host_helper.h"
+ #include "content/browser/renderer_host/browser_compositor_view_mac.h"
+@@ -58,7 +59,9 @@ class CursorManager;
+ 
+ @protocol RenderWidgetHostViewMacDelegate;
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ @class NSAccessibilityRemoteUIElement;
++#endif
+ @class RenderWidgetHostViewCocoa;
+ 
+ namespace content {
+@@ -728,9 +731,11 @@ class CONTENT_EXPORT RenderWidgetHostViewMac
+   bool pointer_lock_unadjusted_movement_ = false;
+ 
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+   // Remote accessibility objects corresponding to the NSWindow that this is
+   // displayed to the user in.
+   NSAccessibilityRemoteUIElement* __strong remote_window_accessible_;
++#endif
+ 
+   ui::AXTreeID parent_ax_tree_id_ = ui::AXTreeIDUnknown();
+ 
+diff --git a/content/browser/renderer_host/render_widget_host_view_mac.mm b/content/browser/renderer_host/render_widget_host_view_mac.mm
+index 4acefc5..166bc06 100644
+--- a/content/browser/renderer_host/render_widget_host_view_mac.mm
++++ b/content/browser/renderer_host/render_widget_host_view_mac.mm
+@@ -30,6 +30,7 @@
+ #include "base/strings/utf_string_conversions.h"
+ #import "base/task/single_thread_task_runner.h"
+ #include "base/time/time.h"
++#include "build/mas_buildflags.h"
+ #include "components/device_event_log/device_event_log.h"
+ #include "components/input/cursor_manager.h"
+ #import "components/input/events_helper.h"
+@@ -317,8 +318,10 @@ void SendVisibleTimeRequestToDelegatedFrameHost(
+ void RenderWidgetHostViewMac::MigrateNSViewBridge(
+     remote_cocoa::mojom::Application* remote_cocoa_application,
+     uint64_t parent_ns_view_id) {
++#if !BUILDFLAG(IS_MAS_BUILD)
+   // Destroy the previous remote accessibility element.
+   remote_window_accessible_ = nil;
++#endif
+ 
+   // Reset `ns_view_` before resetting `remote_ns_view_` to avoid dangling
+   // pointers. `ns_view_` gets reinitialized later in this method.
+@@ -1905,10 +1908,12 @@ void CombineTextNodesAndMakeCallback(SpeechCallback callback,
+ 
+ gfx::NativeViewAccessible
+ RenderWidgetHostViewMac::AccessibilityGetNativeViewAccessibleForWindow() {
++#if !BUILDFLAG(IS_MAS_BUILD)
+   if (remote_window_accessible_) {
+     return gfx::NativeViewAccessible(
+         (id<NSAccessibility>)remote_window_accessible_);
+   }
++#endif
+   return gfx::NativeViewAccessible([GetInProcessNSView() window]);
+ }
+ 
+@@ -1983,9 +1988,11 @@ void CombineTextNodesAndMakeCallback(SpeechCallback callback,
+ }
+ 
+ void RenderWidgetHostViewMac::SetAccessibilityWindow(NSWindow* window) {
++#if !BUILDFLAG(IS_MAS_BUILD)
+   // When running in-process, just use the NSView's NSWindow as its own
+   // accessibility element.
+   remote_window_accessible_ = nil;
++#endif
+ }
+ 
+ bool RenderWidgetHostViewMac::SyncIsWidgetForMainFrame(
+@@ -2558,20 +2565,26 @@ void CombineTextNodesAndMakeCallback(SpeechCallback callback,
+ void RenderWidgetHostViewMac::GetRenderWidgetAccessibilityToken(
+     GetRenderWidgetAccessibilityTokenCallback callback) {
+   base::ProcessId pid = getpid();
++#if !BUILDFLAG(IS_MAS_BUILD)
+   id element_id = GetNativeViewAccessible().Get();
+   std::vector<uint8_t> token =
+       ui::RemoteAccessibility::GetTokenForLocalElement(element_id);
+   std::move(callback).Run(pid, token);
++#else
++  std::move(callback).Run(pid, std::vector<uint8_t>());
++#endif
+ }
+ 
+ void RenderWidgetHostViewMac::SetRemoteAccessibilityWindowToken(
+     const std::vector<uint8_t>& window_token) {
++#if !BUILDFLAG(IS_MAS_BUILD)
+   if (window_token.empty()) {
+     remote_window_accessible_ = nil;
+   } else {
+     remote_window_accessible_ =
+         ui::RemoteAccessibility::GetRemoteElementFromToken(window_token);
+   }
++#endif
+ }
+ 
+ ///////////////////////////////////////////////////////////////////////////////
+diff --git a/ui/accessibility/platform/browser_accessibility_manager_mac.mm b/ui/accessibility/platform/browser_accessibility_manager_mac.mm
+index 96a7a40..a18c86f 100644
+--- a/ui/accessibility/platform/browser_accessibility_manager_mac.mm
++++ b/ui/accessibility/platform/browser_accessibility_manager_mac.mm
+@@ -17,6 +17,7 @@
+ #include "base/task/single_thread_task_runner.h"
+ #include "base/task/task_traits.h"
+ #include "base/time/time.h"
++#include "build/mas_buildflags.h"
+ #include "ui/accelerated_widget_mac/accelerated_widget_mac.h"
+ #include "ui/accessibility/accessibility_features.h"
+ #include "ui/accessibility/ax_role_properties.h"
+@@ -25,7 +26,9 @@
+ #include "ui/accessibility/platform/ax_private_webkit_constants_mac.h"
+ #import "ui/accessibility/platform/browser_accessibility_cocoa.h"
+ #import "ui/accessibility/platform/browser_accessibility_mac.h"
++#if !BUILDFLAG(IS_MAS_BUILD)
+ #include "ui/base/cocoa/remote_accessibility_api.h"
++#endif
+ 
+ using base::apple::CFToNSPtrCast;
+ using base::apple::ObjCCast;
+@@ -243,6 +246,7 @@ void PostAnnouncementNotification(NSString* announcement,
+         return;
+       }
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+       BrowserAccessibilityManager* root_manager = GetManagerForRootFrame();
+       if (root_manager) {
+         BrowserAccessibilityManagerMac* root_manager_mac =
+@@ -265,6 +269,7 @@ void PostAnnouncementNotification(NSString* announcement,
+           return;
+         }
+       }
++#endif
+ 
+       // Use native VoiceOver support for live regions.
+       BrowserAccessibilityCocoa* retained_node = native_node;
+@@ -762,6 +767,7 @@ void PostAnnouncementNotification(NSString* announcement,
+     return window == [NSApp accessibilityFocusedWindow];
+   }
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+   // TODO(accessibility): We need a solution to the problem described below.
+   // If the window is NSAccessibilityRemoteUIElement, there are some challenges:
+   // 1. NSApp is the browser which spawned the PWA, and what it considers the
+@@ -790,6 +796,7 @@ void PostAnnouncementNotification(NSString* announcement,
+   if ([window isKindOfClass:[NSAccessibilityRemoteUIElement class]]) {
+     return true;
+   }
++#endif
+ 
+   return false;
+ }
+diff --git a/ui/base/BUILD.gn b/ui/base/BUILD.gn
+index dd98118..0885cff 100644
+--- a/ui/base/BUILD.gn
++++ b/ui/base/BUILD.gn
+@@ -3,6 +3,7 @@
+ # found in the LICENSE file.
+ 
+ import("//build/buildflag_header.gni")
++import("//build/config/chrome_build.gni")
+ import("//build/config/compiler/compiler.gni")
+ import("//build/config/dcheck_always_on.gni")
+ import("//build/config/features.gni")
+@@ -367,6 +368,12 @@ component("base") {
+     ]
+   }
+ 
++  # NSAccessibilityRemoteUIElement is private AppKit API that Mac App Store
++  # builds cannot use.
++  if (shaar_mas_build) {
++    sources -= [ "cocoa/remote_accessibility_api.mm" ]
++  }
++
+   if (is_ios) {
+     sources += [
+       "device_form_factor_ios.mm",
+diff --git a/ui/base/cocoa/remote_accessibility_api.h b/ui/base/cocoa/remote_accessibility_api.h
+index 3182458..72860f6 100644
+--- a/ui/base/cocoa/remote_accessibility_api.h
++++ b/ui/base/cocoa/remote_accessibility_api.h
+@@ -10,9 +10,12 @@
+ #include <vector>
+ 
+ #include "base/component_export.h"
++#include "build/mas_buildflags.h"
+ 
+ // NSAccessibilityRemoteUIElement is a private class in AppKit.
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
++
+ @interface NSAccessibilityRemoteUIElement : NSObject
+ + (void)setRemoteUIApp:(BOOL)flag;
+ + (BOOL)isRemoteUIApp;
+@@ -38,4 +41,6 @@ class COMPONENT_EXPORT(UI_BASE) RemoteAccessibility {
+ 
+ }  // namespace ui
+ 
++#endif  // MAS_BUILD
++
+ #endif  // UI_BASE_COCOA_REMOTE_ACCESSIBILITY_API_H_
+diff --git a/ui/views/cocoa/native_widget_mac_ns_window_host.h b/ui/views/cocoa/native_widget_mac_ns_window_host.h
+index d2a9632..a8d8bad 100644
+--- a/ui/views/cocoa/native_widget_mac_ns_window_host.h
++++ b/ui/views/cocoa/native_widget_mac_ns_window_host.h
+@@ -14,6 +14,7 @@
+ 
+ #include "base/functional/callback_helpers.h"
+ #include "base/memory/raw_ptr.h"
++#include "build/mas_buildflags.h"
+ #include "components/remote_cocoa/app_shim/native_widget_ns_window_host_helper.h"
+ #include "components/remote_cocoa/app_shim/ns_view_ids.h"
+ #include "components/remote_cocoa/browser/application_host.h"
+@@ -35,7 +36,9 @@
+ #include "ui/views/window/dialog_observer.h"
+ 
+ @class NativeWidgetMacNSWindow;
++#if !BUILDFLAG(IS_MAS_BUILD)
+ @class NSAccessibilityRemoteUIElement;
++#endif
+ @class NSView;
+ 
+ namespace remote_cocoa {
+@@ -529,10 +532,12 @@ class VIEWS_EXPORT NativeWidgetMacNSWindowHost
+   mojo::AssociatedRemote<remote_cocoa::mojom::NativeWidgetNSWindow>
+       remote_ns_window_remote_;
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+   // Remote accessibility objects corresponding to the NSWindow and its root
+   // NSView.
+   NSAccessibilityRemoteUIElement* __strong remote_window_accessible_;
+   NSAccessibilityRemoteUIElement* __strong remote_view_accessible_;
++#endif
+ 
+   // Used to force the NSApplication's focused accessibility element to be the
+   // views::Views accessibility tree when the NSView for this is focused.
+diff --git a/ui/views/cocoa/native_widget_mac_ns_window_host.mm b/ui/views/cocoa/native_widget_mac_ns_window_host.mm
+index e82532e..c16aff6 100644
+--- a/ui/views/cocoa/native_widget_mac_ns_window_host.mm
++++ b/ui/views/cocoa/native_widget_mac_ns_window_host.mm
+@@ -17,6 +17,7 @@
+ #include "base/strings/sys_string_conversions.h"
+ #include "base/time/time.h"
+ #include "base/trace_event/trace_event.h"
++#include "build/mas_buildflags.h"
+ #include "components/remote_cocoa/app_shim/immersive_mode_controller_cocoa.h"
+ #include "components/remote_cocoa/app_shim/mouse_capture.h"
+ #include "components/remote_cocoa/app_shim/native_widget_mac_nswindow.h"
+@@ -374,8 +375,12 @@ void HandleAccelerator(const ui::Accelerator& accelerator,
+   if (in_process_ns_window_bridge_) {
+     return gfx::NativeViewAccessible(in_process_ns_window_bridge_->ns_view());
+   }
++#if !BUILDFLAG(IS_MAS_BUILD)
+   return gfx::NativeViewAccessible(
+       (id<NSAccessibility>)remote_view_accessible_);
++#else
++  return {};
++#endif
+ }
+ 
+ gfx::NativeViewAccessible
+@@ -391,8 +396,12 @@ void HandleAccelerator(const ui::Accelerator& accelerator,
+         [in_process_ns_window_bridge_->ns_view() window]);
+   }
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+   return gfx::NativeViewAccessible(
+       (id<NSAccessibility>)remote_window_accessible_);
++#else
++  return {};
++#endif
+ }
+ 
+ remote_cocoa::mojom::NativeWidgetNSWindow*
+@@ -1650,9 +1659,11 @@ void HandleAccelerator(const ui::Accelerator& accelerator,
+   // for PWAs. However this breaks accessibility on in-process windows,
+   // so set it back to NO when a local window gains focus. See
+   // https://crbug.com/41485830.
++#if !BUILDFLAG(IS_MAS_BUILD)
+   if (is_key && ::features::IsAccessibilityRemoteUIAppEnabled()) {
+     [NSAccessibilityRemoteUIElement setRemoteUIApp:!!application_host_];
+   }
++#endif
+   // Explicitly set the keyboard accessibility state on regaining key
+   // window status.
+   if (is_key && is_content_first_responder) {
+@@ -1805,17 +1816,20 @@ void HandleAccelerator(const ui::Accelerator& accelerator,
+ void NativeWidgetMacNSWindowHost::SetRemoteAccessibilityTokens(
+     const std::vector<uint8_t>& window_token,
+     const std::vector<uint8_t>& view_token) {
++#if !BUILDFLAG(IS_MAS_BUILD)
+   remote_window_accessible_ =
+       ui::RemoteAccessibility::GetRemoteElementFromToken(window_token);
+   remote_view_accessible_ =
+       ui::RemoteAccessibility::GetRemoteElementFromToken(view_token);
+   [remote_view_accessible_ setWindowUIElement:remote_window_accessible_];
+   [remote_view_accessible_ setTopLevelUIElement:remote_window_accessible_];
++#endif
+ }
+ 
+ bool NativeWidgetMacNSWindowHost::GetRootViewAccessibilityToken(
+     base::ProcessId* pid,
+     std::vector<uint8_t>* token) {
++#if !BUILDFLAG(IS_MAS_BUILD)
+   *pid = getpid();
+   id element_id = GetNativeViewAccessible();
+ 
+@@ -1828,6 +1842,7 @@ void HandleAccelerator(const ui::Accelerator& accelerator,
+   }
+ 
+   *token = ui::RemoteAccessibility::GetTokenForLocalElement(element_id);
++#endif
+   return true;
+ }
+ 

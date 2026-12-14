@@ -1,0 +1,38 @@
+diff --git a/buildtools/third_party/libc++/BUILD.gn b/buildtools/third_party/libc++/BUILD.gn
+index e459bcb..602291a 100644
+--- a/buildtools/third_party/libc++/BUILD.gn
++++ b/buildtools/third_party/libc++/BUILD.gn
+@@ -3,6 +3,7 @@
+ # found in the LICENSE file.
+ 
+ import("//build/config/c++/c++.gni")
++import("//build/config/chrome_build.gni")
+ import("//build/config/sanitizers/sanitizers.gni")
+ import("//build/toolchain/toolchain.gni")
+ import("//buildtools/third_party/libc++/modules.gni")
+@@ -46,6 +47,16 @@ config("config") {
+ # Explicitly set version macros to Windows 7 to prevent libc++ from adding a
+ # hard dependency on GetSystemTimePreciseAsFileTime, which was introduced in
+ # Windows 8.
++if (is_mac && shaar_mas_build) {
++  # libc++'s atomic.cpp waits on addresses with the private __ulock API unless
++  # the deployment target is at least macOS 14.4, where it uses the public
++  # os_sync API instead. Mac App Store builds cannot import __ulock_wait, and
++  # Shaar itself requires a newer macOS than 14.4.
++  config("shaar_mas_os_sync") {
++    cflags = [ "-mmacos-version-min=14.4" ]
++  }
++}
++
+ config("winver") {
+   defines = [
+     "NTDDI_VERSION=NTDDI_WIN7",
+@@ -617,4 +628,8 @@ target(libcxx_target_type, "libc++") {
+   # Disabling -Wexit-time-destructors, as libc++ uses `static string` objects
+   # for locale code.
+   configs += [ "//build/config/compiler:no_exit_time_destructors" ]
++
++  if (is_mac && shaar_mas_build) {
++    configs += [ ":shaar_mas_os_sync" ]
++  }
+ }

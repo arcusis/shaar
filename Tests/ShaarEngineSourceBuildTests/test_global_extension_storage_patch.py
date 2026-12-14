@@ -114,7 +114,9 @@ class GlobalExtensionStoragePatchTests(unittest.TestCase):
         listed = {entry["file"]: entry["sha256"] for entry in manifest["patches"]}
         name = str(PATCH.relative_to(ROOT))
         self.assertEqual(listed[name], hashlib.sha256(PATCH.read_bytes()).hexdigest())
-        self.assertEqual(list(listed)[-1], name)
+        # Only the Mac App Store engine patches follow it in the series.
+        later = list(listed)[list(listed).index(name) + 1:]
+        self.assertTrue(all("-shaar-mas-" in later_name for later_name in later))
         files = manifest["layer"]["files"]
         for source in LAYER_SOURCES:
             relative = f"chrome/browser/shaar/extensions/{source}"

@@ -1,0 +1,48 @@
+diff --git a/base/BUILD.gn b/base/BUILD.gn
+index ff0a337..5d35866 100644
+--- a/base/BUILD.gn
++++ b/base/BUILD.gn
+@@ -1174,6 +1174,7 @@ component("base") {
+   assert_no_deps = [ ":native_unwinder_android" ]
+ 
+   public_deps = [
++    "//build:mas_buildflags",
+     ":anchor_functions_buildflags",
+     ":base_static",
+     ":cfi_buildflags",
+diff --git a/build/BUILD.gn b/build/BUILD.gn
+index e8bea64..4527614 100644
+--- a/build/BUILD.gn
++++ b/build/BUILD.gn
+@@ -56,6 +56,11 @@ buildflag_header("branding_buildflags") {
+   flags += [ "ENABLE_BUILTIN_SEARCH_PROVIDER_ASSETS=$enable_builtin_search_provider_assets" ]
+ }
+ 
++buildflag_header("mas_buildflags") {
++  header = "mas_buildflags.h"
++  flags = [ "IS_MAS_BUILD=$shaar_mas_build" ]
++}
++
+ buildflag_header("blink_buildflags") {
+   header = "blink_buildflags.h"
+   flags = [ "USE_BLINK=$use_blink" ]
+diff --git a/build/config/chrome_build.gni b/build/config/chrome_build.gni
+index 9658011..db4426a 100644
+--- a/build/config/chrome_build.gni
++++ b/build/config/chrome_build.gni
+@@ -49,6 +49,15 @@ declare_args() {
+   }
+ }
+ 
++declare_args() {
++  # Build for the Mac App Store. Removes private macOS API use and Chromium's
++  # own Seatbelt sandbox so the engine can run inside the App Sandbox. Shaar
++  # engine patch series option; the default Developer ID build is unchanged.
++  shaar_mas_build = false
++}
++
++assert(!shaar_mas_build || is_mac, "shaar_mas_build is only supported on macOS")
++
+ declare_args() {
+   if (is_android) {
+     # Allow migration from trichrome related config

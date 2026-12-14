@@ -1,0 +1,351 @@
+diff --git a/base/mac/launch_application.mm b/base/mac/launch_application.mm
+index 832ba7c..51bfcb5 100644
+--- a/base/mac/launch_application.mm
++++ b/base/mac/launch_application.mm
+@@ -16,6 +16,7 @@
+ #include "base/metrics/histogram_functions.h"
+ #include "base/strings/sys_string_conversions.h"
+ #include "base/types/expected.h"
++#include "build/mas_buildflags.h"
+ 
+ namespace base::mac {
+ 
+@@ -76,9 +77,11 @@
+   if (options.hidden_in_background) {
+     config.addsToRecentItems = NO;
+     config.hides = YES;
++#if !BUILDFLAG(IS_MAS_BUILD)
+     config._additionalLSOpenOptions = @{
+       apple::CFToNSPtrCast(_kLSOpenOptionBackgroundLaunchKey) : @YES,
+     };
++#endif
+   }
+ 
+   return config;
+diff --git a/base/mac/launch_services_spi.h b/base/mac/launch_services_spi.h
+index 4ce7a57..82e6bdb 100644
+--- a/base/mac/launch_services_spi.h
++++ b/base/mac/launch_services_spi.h
+@@ -9,6 +9,8 @@
+ #include <CoreFoundation/CoreFoundation.h>
+ #import <Foundation/Foundation.h>
+ 
++#include "build/mas_buildflags.h"
++
+ // Private SPIs for using LaunchServices. Largely derived from usage of these
+ // in open source WebKit code [1] and some inspection of the LaunchServices
+ // binary, as well as AppKit's __NSWorkspaceOpenConfigurationGetLSOpenOptions.
+@@ -16,6 +18,9 @@
+ // [1]
+ // https://github.com/WebKit/webkit/blob/main/Source/WebCore/PAL/pal/spi/cocoa/LaunchServicesSPI.h
+ 
++// Mac App Store builds cannot use these private SPIs.
++#if !BUILDFLAG(IS_MAS_BUILD)
++
+ extern "C" {
+ 
+ extern const CFStringRef _kLSOpenOptionBackgroundLaunchKey;
+@@ -27,4 +32,6 @@ extern const CFStringRef _kLSOpenOptionBackgroundLaunchKey;
+     NSDictionary* _additionalLSOpenOptions;
+ @end
+ 
++#endif  // !BUILDFLAG(IS_MAS_BUILD)
++
+ #endif  // BASE_MAC_LAUNCH_SERVICES_SPI_H_
+diff --git a/base/mac/login_util.cc b/base/mac/login_util.cc
+index 4846d57..20c3284 100644
+--- a/base/mac/login_util.cc
++++ b/base/mac/login_util.cc
+@@ -8,6 +8,8 @@
+ 
+ #include <optional>
+ 
++#include "build/mas_buildflags.h"
++
+ // NB: Other possible useful functions for the future (if needed):
+ //
+ // OSStatus SACLockScreenImmediate()
+@@ -19,15 +21,31 @@ namespace base::mac {
+ 
+ namespace {
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ void* GetLoginFramework() {
+   static void* login_framework = dlopen(
+       "/System/Library/PrivateFrameworks/login.framework/Versions/A/login",
+       RTLD_LAZY | RTLD_LOCAL);
+   return login_framework;
+ }
++#endif  // !BUILDFLAG(IS_MAS_BUILD)
+ 
+ }  // namespace
+ 
++// login.framework is a private framework that Mac App Store builds cannot load,
++// so they report that the answer is unavailable.
++#if BUILDFLAG(IS_MAS_BUILD)
++
++std::optional<bool> IsScreenLockEnabled() {
++  return std::nullopt;
++}
++
++std::optional<OSStatus> SwitchToLoginWindow() {
++  return std::nullopt;
++}
++
++#else
++
+ std::optional<bool> IsScreenLockEnabled() {
+   if (!GetLoginFramework()) {
+     return std::nullopt;
+@@ -54,4 +72,6 @@ std::optional<OSStatus> SwitchToLoginWindow() {
+   return func();
+ }
+ 
++#endif  // BUILDFLAG(IS_MAS_BUILD)
++
+ }  // namespace base::mac
+diff --git a/chrome/browser/mac/dock.mm b/chrome/browser/mac/dock.mm
+index 0283bb2..6ea6bf1 100644
+--- a/chrome/browser/mac/dock.mm
++++ b/chrome/browser/mac/dock.mm
+@@ -17,6 +17,9 @@
+ #include "base/mac/launchd.h"
+ #include "base/strings/sys_string_conversions.h"
+ #include "build/branding_buildflags.h"
++#include "build/mas_buildflags.h"
++
++#if !BUILDFLAG(IS_MAS_BUILD)
+ 
+ extern "C" {
+ 
+@@ -39,6 +42,8 @@ CFURLRef _CFURLCreateFromPropertyListRepresentation(
+ 
+ }  // extern "C"
+ 
++#endif  // !BUILDFLAG(IS_MAS_BUILD)
++
+ namespace dock {
+ namespace {
+ 
+@@ -53,6 +58,12 @@ CFURLRef _CFURLCreateFromPropertyListRepresentation(
+ // A wrapper around _CFURLCopyPropertyListRepresentation that operates on
+ // Foundation data types and returns an autoreleased NSDictionary.
+ NSDictionary* DockFileDataDictionaryForURL(NSURL* url) {
++#if BUILDFLAG(IS_MAS_BUILD)
++  // The private _CFURL*PropertyListRepresentation functions are unavailable to
++  // Mac App Store builds, which cannot edit the Dock anyway. Callers treat nil
++  // as failure.
++  return nil;
++#else
+   base::apple::ScopedCFTypeRef<CFPropertyListRef> property_list(
+       _CFURLCopyPropertyListRepresentation(base::apple::NSToCFPtrCast(url)));
+   CFDictionaryRef dictionary =
+@@ -63,11 +74,15 @@ CFURLRef _CFURLCreateFromPropertyListRepresentation(
+ 
+   return base::apple::CFToNSOwnershipCast(
+       (CFDictionaryRef)property_list.release());
++#endif
+ }
+ 
+ // A wrapper around _CFURLCreateFromPropertyListRepresentation that operates
+ // on Foundation data types and returns an autoreleased NSURL.
+ NSURL* URLFromDockFileDataDictionary(NSDictionary* dictionary) {
++#if BUILDFLAG(IS_MAS_BUILD)
++  return nil;
++#else
+   base::apple::ScopedCFTypeRef<CFURLRef> url(
+       _CFURLCreateFromPropertyListRepresentation(
+           kCFAllocatorDefault, base::apple::NSToCFPtrCast(dictionary)));
+@@ -76,6 +91,7 @@ CFURLRef _CFURLCreateFromPropertyListRepresentation(
+   }
+ 
+   return base::apple::CFToNSOwnershipCast(url.release());
++#endif
+ }
+ 
+ // Returns an array parallel to `app_list` containing only the pathnames of the
+diff --git a/chrome/browser/web_applications/os_integration/mac/web_app_shortcut_creator.mm b/chrome/browser/web_applications/os_integration/mac/web_app_shortcut_creator.mm
+index 0405939..e518e71 100644
+--- a/chrome/browser/web_applications/os_integration/mac/web_app_shortcut_creator.mm
++++ b/chrome/browser/web_applications/os_integration/mac/web_app_shortcut_creator.mm
+@@ -40,6 +40,7 @@
+ #include "base/synchronization/lock.h"
+ #include "base/version_info/version_info.h"
+ #include "build/buildflag.h"
++#include "build/mas_buildflags.h"
+ #include "chrome/browser/shortcuts/platform_util_mac.h"
+ #include "chrome/browser/web_applications/mojom/web_app_shortcut_copier.mojom.h"
+ #include "chrome/browser/web_applications/os_integration/mac/bundle_info_plist.h"
+@@ -68,6 +69,7 @@
+ #include "base/path_service.h"
+ #endif
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ // <https://github.com/apple-oss-distributions/Security/blob/Security-60420.101.4/OSX/libsecurity_codesigning/lib/SecCodeSigner.h>
+ extern "C" {
+ 
+@@ -75,8 +77,6 @@
+ extern const CFStringRef kSecCodeSignerIdentity;
+ extern const CFStringRef kSecCodeSignerEntitlements;
+ 
+-const uint32_t kSecCodeMagicEntitlement = 0xfade7171;
+-
+ typedef struct __SecCodeSigner* SecCodeSignerRef;
+ 
+ OSStatus SecCodeSignerCreate(CFDictionaryRef parameters,
+@@ -89,6 +89,9 @@ OSStatus SecCodeSignerAddSignatureWithErrors(SecCodeSignerRef signer,
+                                              CFErrorRef* errors);
+ 
+ }  // extern "C"
++#endif  // !BUILDFLAG(IS_MAS_BUILD)
++
++const uint32_t kSecCodeMagicEntitlement = 0xfade7171;
+ 
+ namespace web_app {
+ 
+@@ -1070,6 +1073,12 @@ bool HasExistingExtensionShimForDifferentProfile(
+ 
+ bool WebAppShortcutCreator::UpdateSignature(
+     const base::FilePath& app_path) const {
++#if BUILDFLAG(IS_MAS_BUILD)
++  // SecCodeSignerCreate() and SecCodeSignerAddSignatureWithErrors() are private
++  // API. Mac App Store builds do not ship web app shims, so there is nothing to
++  // sign.
++  return true;
++#else
+   if (!UseAdHocSigningForWebAppShims()) {
+     return true;
+   }
+@@ -1136,6 +1145,7 @@ bool HasExistingExtensionShimForDifferentProfile(
+ 
+   RecordUpdateSignatureResult(UpdateSignatureResult::kSuccess);
+   return true;
++#endif  // BUILDFLAG(IS_MAS_BUILD)
+ }
+ 
+ // Return true if ad-hoc signing should be used for web app shims.
+diff --git a/chrome/common/mac/detect_inappropriate_exit.cc b/chrome/common/mac/detect_inappropriate_exit.cc
+index c22705c..efeddca 100644
+--- a/chrome/common/mac/detect_inappropriate_exit.cc
++++ b/chrome/common/mac/detect_inappropriate_exit.cc
+@@ -15,6 +15,7 @@
+ 
+ #include "base/check.h"
+ #include "base/memory/raw_ptr.h"
++#include "build/mas_buildflags.h"
+ 
+ namespace chrome {
+ 
+@@ -113,6 +114,7 @@ std::optional<DlInfo> ExitCaller() {
+ // `exit`, but it can do a backtrace. The technique is to look for any `exit`
+ // call that comes from the OS’ ViewBridge module, which is where the
+ // problematic `exit(69)` calls are thought to be originating.
++#if !BUILDFLAG(IS_MAS_BUILD)
+ void DetectExitSixtyNineAtExit() {
+   const std::optional<DlInfo> exit_caller = ExitCaller();
+   if (exit_caller.has_value() &&
+@@ -122,11 +124,14 @@ void DetectExitSixtyNineAtExit() {
+     [[clang::noinline]] ExitSixtyNineDetected();
+   }
+ }
++#endif  // !BUILDFLAG(IS_MAS_BUILD)
+ 
+ }  // namespace
+ 
+ void InitializeExitSixtyNineDetector() {
++#if !BUILDFLAG(IS_MAS_BUILD)
+   atexit(DetectExitSixtyNineAtExit);
++#endif
+ }
+ 
+ }  // namespace chrome
+diff --git a/components/services/quarantine/quarantine_mac.mm b/components/services/quarantine/quarantine_mac.mm
+index 8ca96d9..b664c27 100644
+--- a/components/services/quarantine/quarantine_mac.mm
++++ b/components/services/quarantine/quarantine_mac.mm
+@@ -6,6 +6,7 @@
+ 
+ #import <ApplicationServices/ApplicationServices.h>
+ #import <Foundation/Foundation.h>
++#include <sys/xattr.h>
+ 
+ #include "base/apple/bridging.h"
+ #include "base/apple/foundation_util.h"
+@@ -17,6 +18,7 @@
+ #include "base/mac/mac_util.h"
+ #include "base/strings/sys_string_conversions.h"
+ #include "base/threading/scoped_blocking_call.h"
++#include "build/mas_buildflags.h"
+ #include "components/services/quarantine/common.h"
+ #include "components/services/quarantine/common_mac.h"
+ #include "url/gurl.h"
+@@ -25,9 +27,11 @@
+ 
+ namespace {
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ extern "C" {
+ Boolean MDItemSetAttribute(MDItemRef, CFStringRef, CFTypeRef);
+ }
++#endif
+ 
+ // As of Mac OS X 10.4 ("Tiger"), files can be tagged with metadata describing
+ // various attributes. Metadata is integrated with the system's Spotlight
+@@ -45,11 +49,29 @@
+ // UI or from the command line:
+ //     mdfind 'kMDItemWhereFroms == "http://releases.m0z111a.qjz9zk/*"'
+ //
++// Mac App Store builds cannot call the private MDItemSetAttribute(). They write
++// the extended attribute that backs kMDItemWhereFroms directly instead.
++//
+ // The most modern metadata API is NSMetadata, with this attribute available as
+ // `NSMetadataItemWhereFromsKey`, but NSMetadata offers a query-only interface.
+ // The original metadata API is the Metadata.framework in CoreServices, and
+ // while it too offers a query-only interface, at least it has a private call to
+ // set the metadata. Therefore, use Metadata.framework.
++#if BUILDFLAG(IS_MAS_BUILD)
++bool SetWhereFromsAttribute(const base::FilePath& file, NSArray* sources) {
++  NSData* data = [NSPropertyListSerialization
++      dataWithPropertyList:sources
++                    format:NSPropertyListBinaryFormat_v1_0
++                   options:0
++                     error:nil];
++  if (!data) {
++    return false;
++  }
++  return setxattr(file.value().c_str(), "com.apple.metadata:kMDItemWhereFroms",
++                  data.bytes, data.length, 0, 0) == 0;
++}
++#endif  // BUILDFLAG(IS_MAS_BUILD)
++
+ bool AddOriginMetadataToFile(const base::FilePath& file,
+                              const GURL& source,
+                              const GURL& referrer) {
+@@ -61,12 +83,14 @@ bool AddOriginMetadataToFile(const base::FilePath& file,
+     return false;
+   }
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+   base::apple::ScopedCFTypeRef<MDItemRef> md_item(
+       MDItemCreate(kCFAllocatorDefault, base::apple::NSToCFPtrCast(file_path)));
+   if (!md_item) {
+     LOG(WARNING) << "MDItemCreate failed for path " << file.value();
+     return false;
+   }
++#endif
+ 
+   // We won't put any more than 2 items into the attribute.
+   NSMutableArray* list = [NSMutableArray arrayWithCapacity:2];
+@@ -84,8 +108,12 @@ bool AddOriginMetadataToFile(const base::FilePath& file,
+   }
+ 
+   if (list.count) {
++#if BUILDFLAG(IS_MAS_BUILD)
++    return SetWhereFromsAttribute(file, list);
++#else
+     return MDItemSetAttribute(md_item.get(), kMDItemWhereFroms,
+                               base::apple::NSToCFPtrCast(list));
++#endif
+   }
+ 
+   return true;

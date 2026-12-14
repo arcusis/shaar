@@ -1,0 +1,289 @@
+diff --git a/content/renderer/renderer_main_platform_delegate_mac.mm b/content/renderer/renderer_main_platform_delegate_mac.mm
+index d4db3b1..63c7518 100644
+--- a/content/renderer/renderer_main_platform_delegate_mac.mm
++++ b/content/renderer/renderer_main_platform_delegate_mac.mm
+@@ -7,12 +7,15 @@
+ #import <Cocoa/Cocoa.h>
+ 
+ #include "base/check_op.h"
++#include "build/mas_buildflags.h"
+ #include "sandbox/mac/seatbelt.h"
+ #include "sandbox/mac/system_services.h"
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ extern "C" {
+ CGError CGSSetDenyWindowServerConnections(bool);
+ }
++#endif
+ 
+ namespace content {
+ 
+@@ -22,6 +25,7 @@
+ // verifies there are no existing open connections), and then indicates that
+ // Chrome should continue execution without access to launchservicesd.
+ void DisableSystemServices() {
++#if !BUILDFLAG(IS_MAS_BUILD)
+   // Tell the WindowServer that we don't want to make any future connections.
+   // This will return Success as long as there are no open connections, which
+   // is what we want.
+@@ -30,6 +34,7 @@ void DisableSystemServices() {
+ 
+   sandbox::DisableLaunchServices();
+   sandbox::DisableCoreServicesCheckFix();
++#endif
+ }
+ 
+ }  // namespace
+diff --git a/sandbox/mac/sandbox_logging.cc b/sandbox/mac/sandbox_logging.cc
+index a243eba..ccd4932 100644
+--- a/sandbox/mac/sandbox_logging.cc
++++ b/sandbox/mac/sandbox_logging.cc
+@@ -17,6 +17,7 @@
+ 
+ #include "base/compiler_specific.h"
+ #include "build/build_config.h"
++#include "build/mas_buildflags.h"
+ #include "sandbox/mac/sandbox_crash_message.h"
+ 
+ #if defined(ARCH_CPU_X86_64)
+@@ -34,9 +35,11 @@
+   }
+ #endif
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ extern "C" {
+ void abort_report_np(const char*, ...);
+ }
++#endif
+ 
+ namespace sandbox::logging {
+ 
+@@ -78,7 +81,12 @@ void SendOsLog(Level level, const char* message) {
+   }
+ 
+   if (level == Level::FATAL) {
++#if !BUILDFLAG(IS_MAS_BUILD)
+     abort_report_np(message);
++#else
++    UNSAFE_TODO(os_log_fault(OS_LOG_DEFAULT, "%s", message));
++    abort();
++#endif
+   }
+ }
+ 
+diff --git a/sandbox/mac/sandbox_serializer.cc b/sandbox/mac/sandbox_serializer.cc
+index 0e6e650..0a56c2f 100644
+--- a/sandbox/mac/sandbox_serializer.cc
++++ b/sandbox/mac/sandbox_serializer.cc
+@@ -8,6 +8,7 @@
+ #include <string>
+ #include <vector>
+ 
++#include "build/mas_buildflags.h"
+ #include "sandbox/mac/sandbox_logging.h"
+ #include "sandbox/mac/seatbelt.h"
+ 
+@@ -193,6 +194,7 @@ SandboxSerializer::DeserializePolicy(const std::string& serialized_policy,
+ // static
+ bool SandboxSerializer::ApplySerializedPolicy(
+     const std::string& serialized_policy) {
++#if !BUILDFLAG(IS_MAS_BUILD)
+   std::string error;
+   std::optional<DeserializedPolicy> deserialized_policy =
+       DeserializePolicy(serialized_policy, error);
+@@ -223,6 +225,9 @@ bool SandboxSerializer::ApplySerializedPolicy(
+       break;
+   }
+   return true;
++#else
++  return true;
++#endif
+ }
+ 
+ }  // namespace sandbox
+diff --git a/sandbox/mac/seatbelt.cc b/sandbox/mac/seatbelt.cc
+index 0ecb609..3d0df87 100644
+--- a/sandbox/mac/seatbelt.cc
++++ b/sandbox/mac/seatbelt.cc
+@@ -4,6 +4,67 @@
+ 
+ #include "sandbox/mac/seatbelt.h"
+ 
++#include "build/mas_buildflags.h"
++
++#if BUILDFLAG(IS_MAS_BUILD)
++
++// Mac App Store builds run inside the App Sandbox, which replaces Chromium's own
++// Seatbelt profiles. libsandbox (sandbox_init_with_parameters and friends) is
++// private API there, so these stand-ins report success without calling it.
++namespace sandbox {
++
++// static
++Seatbelt::Parameters Seatbelt::Parameters::Create() {
++  return Parameters();
++}
++
++Seatbelt::Parameters::Parameters() = default;
++Seatbelt::Parameters::Parameters(Seatbelt::Parameters&& other) = default;
++Seatbelt::Parameters& Seatbelt::Parameters::operator=(
++    Seatbelt::Parameters&& other) = default;
++Seatbelt::Parameters::~Parameters() = default;
++
++bool Seatbelt::Parameters::Set(const char* key, const char* value) {
++  return true;
++}
++
++// static
++bool Seatbelt::Init(const char* profile, uint64_t flags, std::string* error) {
++  return true;
++}
++
++// static
++bool Seatbelt::InitWithParams(const std::string& profile,
++                              uint64_t flags,
++                              const std::vector<std::string>& parameters,
++                              std::string* error) {
++  return true;
++}
++
++// static
++bool Seatbelt::Compile(const char* profile,
++                       const Seatbelt::Parameters& params,
++                       std::string& compiled_profile,
++                       std::string* error) {
++  return true;
++}
++
++// static
++bool Seatbelt::ApplyCompiledProfile(const std::string& profile,
++                                    std::string* error) {
++  return true;
++}
++
++// static
++bool Seatbelt::IsSandboxed() {
++  // The App Sandbox is always on.
++  return true;
++}
++
++}  // namespace sandbox
++
++#else  // !BUILDFLAG(IS_MAS_BUILD)
++
+ #include <errno.h>
+ #include <unistd.h>
+ 
+@@ -206,3 +267,5 @@ bool Seatbelt::IsSandboxed() {
+ }
+ 
+ }  // namespace sandbox
++
++#endif  // BUILDFLAG(IS_MAS_BUILD)
+diff --git a/sandbox/mac/seatbelt_extension.cc b/sandbox/mac/seatbelt_extension.cc
+index 79edca9..3c94592 100644
+--- a/sandbox/mac/seatbelt_extension.cc
++++ b/sandbox/mac/seatbelt_extension.cc
+@@ -9,8 +9,10 @@
+ #include "base/check.h"
+ #include "base/memory/ptr_util.h"
+ #include "base/notreached.h"
++#include "build/mas_buildflags.h"
+ #include "sandbox/mac/seatbelt_extension_token.h"
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ // libsandbox private API.
+ extern "C" {
+ extern const char* APP_SANDBOX_READ;
+@@ -22,6 +24,7 @@ char* sandbox_extension_issue_file(const char* type,
+                                    const char* path,
+                                    uint32_t flags);
+ }
++#endif
+ 
+ namespace sandbox {
+ 
+@@ -50,7 +53,11 @@ std::unique_ptr<SeatbeltExtension> SeatbeltExtension::FromToken(
+ 
+ bool SeatbeltExtension::Consume() {
+   DCHECK(!token_.empty());
++#if !BUILDFLAG(IS_MAS_BUILD)
+   handle_ = sandbox_extension_consume(token_.c_str());
++#else
++  handle_ = -1;
++#endif
+   return handle_ > 0;
+ }
+ 
+@@ -62,7 +69,11 @@ bool SeatbeltExtension::ConsumePermanently() {
+ }
+ 
+ bool SeatbeltExtension::Revoke() {
++#if !BUILDFLAG(IS_MAS_BUILD)
+   int rv = sandbox_extension_release(handle_);
++#else
++  int rv = -1;
++#endif
+   handle_ = 0;
+   token_.clear();
+   return rv == 0;
+@@ -79,6 +90,11 @@ SeatbeltExtension::SeatbeltExtension(const std::string& token)
+ // them on consumption.
+ char* SeatbeltExtension::IssueToken(SeatbeltExtension::Type type,
+                                     const std::string& resource) {
++#if BUILDFLAG(IS_MAS_BUILD)
++  // sandbox_extension_issue_file() is private API. Without a token, callers
++  // skip granting the extension.
++  return nullptr;
++#else
+   switch (type) {
+     case FILE_READ:
+       return sandbox_extension_issue_file(APP_SANDBOX_READ, resource.c_str(),
+@@ -89,6 +105,7 @@ char* SeatbeltExtension::IssueToken(SeatbeltExtension::Type type,
+     default:
+       NOTREACHED();
+   }
++#endif
+ }
+ 
+ }  // namespace sandbox
+diff --git a/sandbox/mac/system_services.cc b/sandbox/mac/system_services.cc
+index eb81a70..20e17c1 100644
+--- a/sandbox/mac/system_services.cc
++++ b/sandbox/mac/system_services.cc
+@@ -8,7 +8,9 @@
+ #include <CoreFoundation/CoreFoundation.h>
+ 
+ #include "base/apple/osstatus_logging.h"
++#include "build/mas_buildflags.h"
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ extern "C" {
+ OSStatus SetApplicationIsDaemon(Boolean isDaemon);
+ void _LSSetApplicationLaunchServicesServerConnectionStatus(
+@@ -19,10 +21,12 @@ void _LSSetApplicationLaunchServicesServerConnectionStatus(
+ // https://github.com/WebKit/WebKit/blob/24aaedc770d192d03a07ba4a71727274aaa8fc07/Source/WebKit/WebProcess/cocoa/WebProcessCocoa.mm#L840
+ void _CSCheckFixDisable();
+ }  // extern "C"
++#endif
+ 
+ namespace sandbox {
+ 
+ void DisableLaunchServices() {
++#if !BUILDFLAG(IS_MAS_BUILD)
+   // Allow the process to continue without a LaunchServices ASN. The
+   // INIT_Process function in HIServices will abort if it cannot connect to
+   // launchservicesd to get an ASN. By setting this flag, HIServices skips
+@@ -36,10 +40,13 @@ void DisableLaunchServices() {
+       0, ^bool(CFDictionaryRef options) {
+         return false;
+       });
++#endif
+ }
+ 
+ void DisableCoreServicesCheckFix() {
++#if !BUILDFLAG(IS_MAS_BUILD)
+   _CSCheckFixDisable();
++#endif
+ }
+ 
+ }  // namespace sandbox

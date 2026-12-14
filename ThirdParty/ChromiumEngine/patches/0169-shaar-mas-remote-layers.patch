@@ -1,0 +1,229 @@
+diff --git a/gpu/ipc/service/image_transport_surface_overlay_mac.h b/gpu/ipc/service/image_transport_surface_overlay_mac.h
+index 6ea6c11..afd4413 100644
+--- a/gpu/ipc/service/image_transport_surface_overlay_mac.h
++++ b/gpu/ipc/service/image_transport_surface_overlay_mac.h
+@@ -8,6 +8,7 @@
+ #include <vector>
+ 
+ #include "base/memory/weak_ptr.h"
++#include "build/mas_buildflags.h"
+ #include "gpu/ipc/service/command_buffer_stub.h"
+ #include "gpu/ipc/service/image_transport_surface.h"
+ #include "ui/gfx/ca_layer_result.h"
+@@ -27,7 +28,9 @@
+ #include <BrowserEngineKit/BrowserEngineKit.h>
+ #endif
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ @class CAContext;
++#endif
+ @class CALayer;
+ 
+ namespace ui {
+diff --git a/ui/accelerated_widget_mac/ca_layer_tree_coordinator.h b/ui/accelerated_widget_mac/ca_layer_tree_coordinator.h
+index 0cd9d96..69dbb61 100644
+--- a/ui/accelerated_widget_mac/ca_layer_tree_coordinator.h
++++ b/ui/accelerated_widget_mac/ca_layer_tree_coordinator.h
+@@ -8,13 +8,16 @@
+ #include <queue>
+ 
+ #include "base/containers/queue.h"
++#include "build/mas_buildflags.h"
+ #include "ui/accelerated_widget_mac/accelerated_widget_mac_export.h"
+ #include "ui/gfx/ca_layer_result.h"
+ #include "ui/gfx/presentation_feedback.h"
+ #include "ui/gl/gl_context.h"
+ #include "ui/gl/presenter.h"
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ @class CAContext;
++#endif
+ @class CALayer;
+ @protocol MTLDevice;
+ 
+@@ -128,7 +131,9 @@ class ACCELERATED_WIDGET_MAC_EXPORT CALayerTreeCoordinator {
+   // both the current tree and the pending trees.
+   size_t presented_ca_layer_trees_max_length_ = 2;
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+   CAContext* __strong ca_context_;
++#endif
+ 
+   // The root CALayer to display the current frame. This does not change
+   // over the lifetime of the object.
+diff --git a/ui/accelerated_widget_mac/ca_layer_tree_coordinator.mm b/ui/accelerated_widget_mac/ca_layer_tree_coordinator.mm
+index 93cc415..359b03c 100644
+--- a/ui/accelerated_widget_mac/ca_layer_tree_coordinator.mm
++++ b/ui/accelerated_widget_mac/ca_layer_tree_coordinator.mm
+@@ -11,6 +11,7 @@
+ #include "base/task/single_thread_task_runner.h"
+ #include "base/trace_event/trace_event.h"
+ #include "build/ios_buildflags.h"
++#include "build/mas_buildflags.h"
+ #include "ui/accelerated_widget_mac/ca_renderer_layer_tree.h"
+ #include "ui/base/cocoa/animation_utils.h"
+ #include "ui/base/cocoa/remote_layer_api.h"
+@@ -158,6 +159,7 @@
+ }
+ 
+ void CALayerTreeCoordinator::EnsureCAContextAndRootLayer() {
++#if !BUILDFLAG(IS_MAS_BUILD)
+   if (!allow_remote_layers_) {
+     return;
+   }
+@@ -192,6 +194,7 @@
+     ca_context_.layer = root_ca_layer_;
+ #endif  // !BUILDFLAG(IS_IOS) || BUILDFLAG(IS_IOS_TVOS)
+   }
++#endif  // !BUILDFLAG(IS_MAS_BUILD)
+ }
+ 
+ void CALayerTreeCoordinator::CommitPresentedFrameToCA(
+@@ -222,11 +225,13 @@
+   if (has_resized_since_last_swap_) {
+     // Create a new CAContext for the new size. This allows new frame update at
+     // the new size to be atomic with things like resizing the NSWindow.
++#if !BUILDFLAG(IS_MAS_BUILD)
+     if (base::FeatureList::IsEnabled(features::kCAContextFenceOnResize) &&
+         allow_remote_layers_) {
+       params.ca_context_fence_mach_port.reset([ca_context_ createFencePort]);
+       [ca_context_ setFencePort:params.ca_context_fence_mach_port.get()];
+     }
++#endif  // !BUILDFLAG(IS_MAS_BUILD)
+     has_resized_since_last_swap_ = false;
+   }
+ #endif
+@@ -249,9 +254,10 @@
+     TRACE_EVENT_INSTANT("test_gpu", "SwapBuffers", "GLImpl",
+                         static_cast<int>(gl::GetGLImplementation()), "width",
+                         pixel_size_.width());
+-
+     if (allow_remote_layers_) {
++#if !BUILDFLAG(IS_MAS_BUILD)
+       params.ca_context_id = [ca_context_ contextId];
++#endif
+     } else {
+       IOSurfaceRef io_surface = frame.layer_tree->GetContentIOSurface();
+       if (io_surface) {
+diff --git a/ui/accelerated_widget_mac/display_ca_layer_tree.h b/ui/accelerated_widget_mac/display_ca_layer_tree.h
+index 27bbd1b..18f33d2 100644
+--- a/ui/accelerated_widget_mac/display_ca_layer_tree.h
++++ b/ui/accelerated_widget_mac/display_ca_layer_tree.h
+@@ -9,6 +9,7 @@
+ 
+ #include "base/apple/scoped_cftyperef.h"
+ #include "base/containers/circular_deque.h"
++#include "build/mas_buildflags.h"
+ #include "ui/accelerated_widget_mac/accelerated_widget_mac_export.h"
+ #include "ui/accelerated_widget_mac/ca_layer_frame_sink.h"
+ 
+@@ -58,8 +59,13 @@ class ACCELERATED_WIDGET_MAC_EXPORT DisplayCALayerTree
+   // this layer is still used for robustness.
+   CALayer* __strong maybe_flipped_layer_;
+ 
+-  // A remote CALayer with content provided by the output surface.
++  // A remote CALayer with content provided by the output surface. Never set in
++  // Mac App Store builds, which cannot use CALayerHost.
++#if BUILDFLAG(IS_MAS_BUILD)
++  CALayer* __strong remote_layer_;
++#else
+   CALayerHost* __strong remote_layer_;
++#endif
+ 
+   // A CALayer that has its content set to an IOSurface.
+   CALayer* __strong io_surface_layer_;
+diff --git a/ui/accelerated_widget_mac/display_ca_layer_tree.mm b/ui/accelerated_widget_mac/display_ca_layer_tree.mm
+index b20c2d4..5f9faf4 100644
+--- a/ui/accelerated_widget_mac/display_ca_layer_tree.mm
++++ b/ui/accelerated_widget_mac/display_ca_layer_tree.mm
+@@ -12,6 +12,7 @@
+ #include "base/mac/mac_util.h"
+ #include "base/trace_event/trace_event.h"
+ #include "build/build_config.h"
++#include "build/mas_buildflags.h"
+ #include "ui/base/cocoa/animation_utils.h"
+ #include "ui/base/cocoa/remote_layer_api.h"
+ #include "ui/base/ui_base_features.h"
+@@ -122,6 +123,7 @@ - (void)setContentsChanged;
+ }
+ 
+ void DisplayCALayerTree::GotCALayerFrame(uint32_t ca_context_id) {
++#if !BUILDFLAG(IS_MAS_BUILD)
+   // Early-out if the remote layer has not changed.
+   if (remote_layer_.contextId == ca_context_id) {
+     return;
+@@ -151,6 +153,9 @@ - (void)setContentsChanged;
+     [io_surface_layer_ removeFromSuperlayer];
+     io_surface_layer_ = nil;
+   }
++#else
++  NOTREACHED() << "Remote layer is being used in MAS build";
++#endif
+ }
+ 
+ void DisplayCALayerTree::GotIOSurfaceFrame(
+diff --git a/ui/base/cocoa/remote_layer_api.h b/ui/base/cocoa/remote_layer_api.h
+index 8a11a77..a406d41 100644
+--- a/ui/base/cocoa/remote_layer_api.h
++++ b/ui/base/cocoa/remote_layer_api.h
+@@ -9,12 +9,14 @@
+ 
+ #include "base/component_export.h"
+ #include "build/build_config.h"
++#include "build/mas_buildflags.h"
+ 
+ #if defined(__OBJC__)
+ #import <Foundation/Foundation.h>
+ #import <QuartzCore/QuartzCore.h>
+ #endif  // __OBJC__
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ #if BUILDFLAG(IS_MAC)
+ 
+ // The CGSConnectionID is used to create the CAContext in the process that is
+@@ -71,6 +73,8 @@ extern NSString* const kCAContextIgnoresHitTest;
+ 
+ #endif  // __OBJC__
+ 
++#endif  // !BUILDFLAG(IS_MAS_BUILD)
++
+ namespace ui {
+ 
+ // This function will check if all of the interfaces listed above are supported
+diff --git a/ui/base/cocoa/remote_layer_api.mm b/ui/base/cocoa/remote_layer_api.mm
+index 93e90c4..d09de34 100644
+--- a/ui/base/cocoa/remote_layer_api.mm
++++ b/ui/base/cocoa/remote_layer_api.mm
+@@ -5,18 +5,22 @@
+ #include "ui/base/cocoa/remote_layer_api.h"
+ 
+ #include "base/feature_list.h"
++#include "build/mas_buildflags.h"
+ 
+ #include <objc/runtime.h>
+ 
+ namespace ui {
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ namespace {
+ // Control use of cross-process CALayers to display content directly from the
+ // GPU process on Mac.
+ BASE_FEATURE(kRemoteCoreAnimationAPI, base::FEATURE_ENABLED_BY_DEFAULT);
+ }  // namespace
++#endif
+ 
+ bool RemoteLayerAPISupported() {
++#if !BUILDFLAG(IS_MAS_BUILD)
+   if (!base::FeatureList::IsEnabled(kRemoteCoreAnimationAPI))
+     return false;
+ 
+@@ -53,6 +57,9 @@ bool RemoteLayerAPISupported() {
+ 
+   // If everything is there, we should be able to use the API.
+   return true;
++#else
++  return false;
++#endif  // MAS_BUILD
+ }
+ 
+ }  // namespace

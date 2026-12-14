@@ -1,0 +1,11 @@
+[
+  ["Shaar", "Your gateway\nto the web.", ""],
+  ["Spaces", "A Space for\neach project.", "Group tabs, pins and folders\nin their own sidebar."],
+  ["Command-T", "Find it with Nativ.", "Search tabs, bookmarks, history and commands in one place."],
+  ["Profiles", "Separate\nsign-ins.", "Keep work and personal accounts\nin different profiles."],
+  ["Site controls", "Your call,\nsite by site.", "Shaar tries HTTPS first. Choose which\nsites can use your camera and mic."],
+  ["Private windows", "Browse in private.", "Keep visits out of this Mac’s saved history."],
+  ["Picture in Picture", "Keep video\nin view.", "Switch tabs without losing sight\nof a video or meeting."],
+  ["Hebrew", "Right to left.", "Read in Hebrew with the sidebar on the right."],
+  ["Sleeping tabs", "Let idle\ntabs rest.", "Choose when idle tabs sleep.\nKeep selected sites awake."]
+]

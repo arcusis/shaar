@@ -1,0 +1,72 @@
+<!doctype html>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public
+     License, v. 2.0. If a copy of the MPL was not distributed with this
+     file, You can obtain one at https://mozilla.org/MPL/2.0/. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Field Notes</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='16' fill='%23eda16e'/%3E%3C/svg%3E">
+<style>
+* { box-sizing:border-box }
+body { margin:0; background:#102837; color:#fffaeb; font:22px/1.5 system-ui }
+html:lang(he) { direction:rtl }
+html:lang(en) .he, html:lang(he) .en { display:none }
+header { margin:0 7%; padding:29px 0; border-bottom:1px solid #fff6; display:flex; justify-content:space-between; align-items:center }
+small { font:500 16px ui-monospace,monospace; letter-spacing:.12em }
+article { padding:52px 7% 70px; min-height:690px; position:relative; isolation:isolate }
+svg { position:absolute; inset:0; z-index:-1; width:100%; height:100% }
+html:lang(he) svg { transform:scaleX(-1) }
+h1 { font:normal 115px/1.01 Georgia,serif; letter-spacing:-.055em; margin:30px 0 23px }
+.he h1 { font:700 98px/1.05 Arial; letter-spacing:-.045em }
+p { max-width:465px; margin:0; font-size:24px; line-height:1.48 }
+main { max-width:780px; margin:50px auto }
+</style>
+<article>
+<svg viewBox="0 0 1224 690" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+<defs>
+<linearGradient id="sky" x2="0" y2="1">
+<stop stop-color="#10253d"/><stop offset=".49" stop-color="#456883"/>
+<stop offset=".74" stop-color="#ed9a78"/><stop offset="1" stop-color="#ffd39c"/>
+</linearGradient>
+<radialGradient id="glow">
+<stop stop-color="#fff6c8" stop-opacity=".85"/><stop offset="1" stop-color="#f8b18e" stop-opacity="0"/>
+</radialGradient>
+<linearGradient id="moon" x2="0" y2="1">
+<stop stop-color="#fffbe7"/><stop offset="1" stop-color="#ffd098"/>
+</linearGradient>
+</defs>
+<path fill="url(#sky)" d="M0 0H1224V690H0Z"/>
+<g stroke="#fffde5" stroke-linecap="round" stroke-width="2">
+<path d="M38 96h.1M330 171h.1M576 203h.1M600 100h.1M421 145h.1M530 291h.1M709 272h.1M774 183h.1M870 149h.1M1130 307h.1M1113 246h.1M1185 165h.1M1058 186h.1M664 145h.1M648 316h.1M722 136h.1"/>
+</g>
+<circle cx="890" cy="372" r="368" fill="url(#glow)"/>
+<circle cx="890" cy="372" r="126" fill="url(#moon)"/>
+<path fill="#745c68" d="M0 491L142 447 218 469 304 446 500 524 612 508 735 457 776 461 862 428 913 453 1060 404 1120 420 1224 362V690H0Z"/>
+<path fill="#3d485b" d="M0 443L143 481 197 473 389 539 653 553 728 528 853 502 971 456 1024 461 1122 407 1224 431V690H0Z"/>
+<path fill="#21374a" d="M0 478Q220 513 309 562T688 611Q805 552 917 549T1224 439V690H0Z"/>
+<path fill="#102837" d="M0 523Q110 520 250 591T691 641Q823 622 984 573T1224 535V690H0Z"/>
+</svg>
+<div class="en">
+<header><b>Field Notes</b><small>THE NIGHT SKY &nbsp; / &nbsp; 01</small></header>
+<h1>Moonrise</h1>
+<p>We reached the ridge at dusk. Across the valley, a thin line of light appeared above the mountains.</p>
+</div>
+<div class="he">
+<header><b>יומן שטח</b><span>שמי הלילה &nbsp; / &nbsp; 01</span></header>
+<h1>זריחת הירח</h1>
+<p>הגענו לרכס עם רדת הערב. מעבר לעמק, מעל קו ההרים, הופיע פס דק של אור. עצרנו לרגע והבטנו מזרחה.</p>
+</div>
+</article>
+<main class="en">By the time we unfolded the map, the moon had cleared the ridge. We could see the trail all the way down to the river.</main>
+<main class="he">עד שפרשנו את המפה, הירח כבר עלה מעל הרכס. לאורו ראינו את השביל מתפתל בין הסלעים עד לנחל.</main>
+<script>if (document.documentElement.lang === 'he') document.title = 'זריחת הירח'</script>
+<script>
+const article = document.querySelector("article");
+let count = 0;
+function paint() {
+  article.style.backgroundColor = (++count % 2) ? "#102837" : "#102838";
+  requestAnimationFrame(paint);
+}
+paint();
+</script>
+</html>

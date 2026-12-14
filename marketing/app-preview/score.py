@@ -2,11 +2,13 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""Two instrumental arrangements on a common half-second beat grid."""
+"""Original 120 BPM score, with and without narration."""
 
 import numpy as np
 from scipy.io import wavfile
 from scipy.signal import butter, fftconvolve, sosfilt
+
+from narration import dialogue
 
 rate = 48000
 tau = 2 * np.pi
@@ -16,9 +18,9 @@ def clock(duration):
     return np.arange(round(duration * rate)) / rate
 
 
-def score(soft):
+def score():
     rng = np.random.default_rng(145)
-    bus = np.zeros((rate * 20, 2))
+    bus = np.zeros((rate * 28, 2))
     wet = bus.copy()
 
     def place(start, wave, pan=0, send=0.18):
@@ -53,38 +55,40 @@ def score(soft):
         (35, 54, 62, 66, 69),
         (31, 55, 59, 62, 69),
         (35, 54, 61, 66, 69),
+        (31, 55, 59, 62, 69),
         (33, 57, 62, 64, 71),
+        (33, 57, 61, 64, 69),
         (38, 54, 57, 64, 69),
     ]
     for bar, chord in enumerate(harmony):
-        onset = bar * 4 if bar < 5 else 18
+        onset = bar * 4 if bar < 7 else 25
         for i, note in enumerate(chord):
             tone(
                 onset + i * 0.024,
                 note,
                 0.19 if not i else 0.071,
-                1.48 if bar < 5 else 0.48,
+                1.48 if bar < 7 else 0.48,
                 [0, -0.7, 0.65, -0.4, 0.5][i],
                 True,
             )
-        if bar == 5:
+        if bar == 7:
             break
         for i in range(16):
             pos = onset + i * 0.25
-            if pos >= 18:
+            if pos >= 25:
                 break
             if i in (0, 3, 6, 8, 11, 14) and (bar or i in (0, 6)):
                 k = chord[[2, 3, 4, 1, 3, 2][(0, 3, 6, 8, 11, 14).index(i)]]
                 tone(
                     pos,
-                    k + (12 if soft else 0),
-                    0.079 if soft else 0.071,
-                    0.46 if soft else 0.21,
+                    k,
+                    0.071,
+                    0.21,
                     0.54 * np.sin(pos * 4),
                 )
-            if not soft and pos >= 1 and i in (0, 2, 5, 8, 10, 13):
+            if pos >= 1 and i in (0, 2, 5, 8, 10, 13):
                 tone(pos, chord[0] + (12 if i in (5, 13) else 0), 0.165, 0.146)
-            if not soft and pos >= 2 and (i % 4 == 0 or (bar in (2, 3) and i == 11)):
+            if pos >= 2 and (i % 4 == 0 or (bar in (2, 3) and i == 11)):
                 t = clock(0.48)
                 place(
                     pos,
@@ -93,7 +97,7 @@ def score(soft):
                     * np.exp(-11 * t),
                     send=0.02,
                 )
-            if pos >= 4 and (i % 4 == 2 or (10 <= pos < 17 and i % 2)):
+            if pos >= 4 and (i % 4 == 2 or (14 <= pos < 24 and i % 2)):
                 t = clock(0.11)
                 hat = sosfilt(
                     butter(2, 6200, fs=rate, btype="high", output="sos"),
@@ -101,32 +105,32 @@ def score(soft):
                 )
                 place(
                     pos,
-                    hat * np.exp(-t * 48) * (0.005 if soft else 0.017),
+                    hat * np.exp(-t * 48) * 0.017,
                     0.4 * (-1) ** (i // 2),
                 )
 
-    # Bowed upper voices enter with the private window. Break on the last downbeat.
-    if not soft:
-        for start, notes in [
-            (8, [55, 62, 71]),
-            (12, [59, 66, 73]),
-            (16, [57, 64, 74]),
-        ]:
-            t = clock(min(4.4, 18 - start))
-            envelope = np.sin(np.pi * np.linspace(0, 1, len(t))) ** 0.72
-            for voice, note in enumerate(notes):
-                f = 440 * 2 ** ((note - 69) / 12)
-                p = tau * f * t + 0.17 * np.sin(31 * t + voice)
-                string = sum(
-                    np.sin(k * p + 0.03 * k * np.sin(5 * t)) / (k**1.38)
-                    for k in range(1, 10)
-                )
-                place(start, 0.042 * string * envelope, [-0.68, 0.55, 0.2][voice], 0.55)
-        for i in range(56):
-            t = clock(0.085)
-            tick = rng.normal(size=len(t)) * np.exp(-85 * t)
-            place(10.5 + i * 0.125, 0.012 * tick * (1 + i / 36), 0.48 * (-1) ** i, 0.12)
-    for pos in [2, 4, 6.5, 8, 10.5, 12, 15.5, 18]:
+    # Bowed upper voices build through Inspector. Break on the last downbeat.
+    for start, notes in [
+        (8, [55, 62, 71]),
+        (12, [59, 66, 73]),
+        (16, [55, 62, 71]),
+        (20, [57, 64, 74]),
+    ]:
+        t = clock(min(4.4, 25 - start))
+        envelope = np.sin(np.pi * np.linspace(0, 1, len(t))) ** 0.72
+        for voice, note in enumerate(notes):
+            f = 440 * 2 ** ((note - 69) / 12)
+            p = tau * f * t + 0.17 * np.sin(31 * t + voice)
+            string = sum(
+                np.sin(k * p + 0.03 * k * np.sin(5 * t)) / (k**1.38)
+                for k in range(1, 10)
+            )
+            place(start, 0.042 * string * envelope, [-0.68, 0.55, 0.2][voice], 0.55)
+    for i in range(56):
+        t = clock(0.085)
+        tick = rng.normal(size=len(t)) * np.exp(-85 * t)
+        place(17.5 + i * 0.125, 0.012 * tick * (1 + i / 36), 0.48 * (-1) ** i, 0.12)
+    for pos in [2, 4, 5.5, 7, 8.5, 10, 13, 16, 19.5, 22, 25]:
         t = clock(1.3)
         air = sosfilt(
             butter(2, [380, 2650], fs=rate, btype="bandpass", output="sos"),
@@ -134,19 +138,21 @@ def score(soft):
         )
         place(
             pos - 0.85,
-            air * (0.048 if pos in (2, 12, 18) else 0.013) * np.exp(-abs(t - 0.8) * 6),
+            air
+            * (0.048 if pos in (2, 7, 16, 25) else 0.013)
+            * np.exp(-abs(t - 0.8) * 6),
             -0.23,
             0.32,
         )
-        tone(pos, 38 if pos in (2, 18) else 45, 0.21, 0.4)
-    for i, frame in enumerate([120, 125, 129, 134, 139]):
+        tone(pos, 38 if pos in (2, 25) else 45, 0.21, 0.4)
+    for i, frame in enumerate([120, 165, 255, 330, 420, 450, 495, 585, 690]):
         t = clock(0.075)
         place(
             frame / 30,
-            0.031 * np.sin(tau * (960 + i * 85) * t) * np.exp(-155 * t),
-            -0.3 + i * 0.15,
+            0.031 * np.sin(tau * (960 + (i % 3) * 85) * t) * np.exp(-155 * t),
+            -0.3 + (i % 4) * 0.15,
         )
-    for at in (0, 6.5, 12, 18):
+    for at in (0, 7, 16, 25):
         for j, k in enumerate((74, 81, 76)):
             tone(at + [0, 0.25, 0.75][j], k, 0.105, 0.62, [-0.25, 0.34, 0][j])
     for channel in range(2):
@@ -157,14 +163,15 @@ def score(soft):
         impulse *= np.exp(-t * 2.8) * (1 - np.exp(-60 * t))
         impulse /= np.linalg.norm(impulse)
         bus[:, channel] += fftconvolve(wet[:, channel], impulse)[: len(bus)]
-    bus *= np.minimum(1, (20 - clock(20))[:, None] / 0.55)
+    bus *= np.minimum(1, (28 - clock(28))[:, None] / 0.55)
     mix = np.tanh(1.42 * bus)
-    wavfile.write(
-        "output/" + ("air" if soft else "pulse") + ".wav",
-        rate,
-        (0.83 * mix / np.max(abs(mix))).astype("float32"),
-    )
+    return 0.80 * mix / np.max(abs(mix))
 
 
-for soft in (False, True):
-    score(soft)
+music = score()
+wavfile.write("output/music.wav", rate, music.astype("float32"))
+voice = dialogue(rate, len(music))
+t = clock(28)
+gain = np.interp(t, [0, 1.45, 1.95, 24.2, 25.0], [0.85, 0.85, 0.31, 0.31, 0.96])
+master = music * gain[:, None] + voice[:, None]
+wavfile.write("output/voice.wav", rate, (0.90 * np.tanh(master)).astype("float32"))

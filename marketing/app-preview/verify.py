@@ -16,11 +16,16 @@ def ffmpeg(*args):
 
 
 out = Path("output")
-for language in ("en", "he"):
-    check_origin(json.loads((out / f"{language}.json").read_text()))
+manifest = json.loads((out / "en.json").read_text())
+check_origin(manifest)
+assert not manifest["extensions"]
+prompt = (out / "prompt.txt").read_text()
+assert "Explore collection" in prompt and "#explore" in prompt
+assert "Screenshot:" not in prompt and "localhost" not in prompt
+assert (out / "permissions.png").read_bytes() != (out / "blocked.png").read_bytes()
 hashes = []
 for variant in ("", "-alternate"):
-    path = out / f"shaar-app-preview-v2-20s{variant}.mp4"
+    path = out / f"shaar-app-preview-v3-28s{variant}.mp4"
     data = json.loads(
         subprocess.check_output(
             [
@@ -38,24 +43,24 @@ for variant in ("", "-alternate"):
     v, a = data["streams"]
     print(path, data["format"]["size"], v["bit_rate"], a["bit_rate"])
     assert int(data["format"]["size"]) < 500_000_000
-    assert float(data["format"]["duration"]) == 20
+    assert float(data["format"]["duration"]) == 28
     assert (v["codec_name"], v["profile"], v["level"]) == ("h264", "High", 40)
     assert (v["width"], v["height"], v["pix_fmt"]) == (1920, 1080, "yuv420p")
     assert v["field_order"] == "progressive" and v["sample_aspect_ratio"] == "1:1"
     assert v["avg_frame_rate"] == v["r_frame_rate"] == "30/1"
-    assert v["nb_frames"] == "600" and 10000000 <= int(v["bit_rate"]) <= 12000000
+    assert v["nb_frames"] == "840" and 10000000 <= int(v["bit_rate"]) <= 12000000
     assert (a["codec_name"], a["channels"], a["channel_layout"]) == ("aac", 2, "stereo")
-    assert a["sample_rate"] == "48000" and abs(int(a["bit_rate"]) - 256000) < 8000
+    assert a["sample_rate"] == "48000" and abs(int(a["bit_rate"]) - 256000) < 1000
     for stream in (v, a):
         assert stream["disposition"]["default"] == 1
-        assert float(stream["duration"]) == 20 and float(stream["start_time"]) == 0
+        assert float(stream["duration"]) == 28 and float(stream["start_time"]) == 0
     ffmpeg("-i", path, "-f", "null", "-")
     hashes.append(ffmpeg("-i", path, "-map", "0:v", "-c", "copy", "-f", "hash", "-"))
 assert hashes[0] == hashes[1]
 frames = ffmpeg("-i", path, "-an", "-f", "framemd5", "-").splitlines()
-assert len({row.split(b",")[-1] for row in frames if row.startswith(b"0,")}) == 600
+assert len({row.split(b",")[-1] for row in frames if row.startswith(b"0,")}) == 840
 raw = ["-frames:v", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
 poster = ffmpeg("-i", out / "poster.png", *raw)
 assert len(poster) == 1920 * 1080 * 3
 assert poster == ffmpeg("-i", path, "-vf", r"select=eq(n\,30)", *raw)
-print("Verified 600 frames, identical video streams and frame 30 poster.")
+print("Verified 840 frames, identical video streams and frame 30 poster.")

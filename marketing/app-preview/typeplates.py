@@ -22,20 +22,33 @@ def face(name, size, weight):
 
 
 display = face("cabinet-grotesk", 78, 650)
-text = face("switzer", 32, 540)
+text = face("switzer", 35, 550)
 for i, (label, line) in enumerate(
     [
-        ("Spaces", "Switch between projects."),
-        ("Command-T", "Find a tab across Spaces."),
-        ("Nativ", "Back to your tab."),
-        ("Private window", "Browse without saving history."),
-        ("Picture in Picture", "Keep watching as you browse."),
-        ("Hebrew", "From right to left."),
-    ],
-    start=1,
+        ("", "All your profiles. One browser."),
+        ("Spaces", "Switch profiles in one click."),
+        ("Split tabs", "Any way you want."),
+        ("Pins", "Bookmarks, reimagined."),
+        ("Favorites", "Kept for every profile."),
+        ("Shaar Inspector", "Select any element."),
+        ("Copy for AI", "Turn it into a prompt."),
+        ("Site controls", "Choose what each site can access."),
+    ]
 ):
-    plate = Image.new("RGBA", (1920, 220))
+    plate = Image.new("RGBA", (1920, 240))
     draw = ImageDraw.Draw(plate)
-    draw.text((80, 70), label, font=text, fill="#83f0b4", anchor="ls")
-    draw.text((78, 156), line, font=display, fill="#f7fcf2", anchor="ls")
+    if i == 0:
+        headline = face("cabinet-grotesk", 122, 680)
+        draw.text((960, 150), line, font=headline, fill="#f7fcf2", anchor="ms")
+        assert draw.textlength(line, font=headline) < 1780
+    else:
+        draw.text((80, 82), label, font=text, fill="#83f0b4", anchor="ls")
+        draw.text((78, 170), line, font=display, fill="#f7fcf2", anchor="ls")
     plate.save(out / f"title{i}.png")
+
+# Click locator for the three small native controls.
+ring = Image.new("RGBA", (240, 240))
+draw = ImageDraw.Draw(ring)
+draw.ellipse((6, 6, 234, 234), outline="#026748", width=8)
+draw.ellipse((14, 14, 226, 226), outline="#83f0b4", width=4)
+ring.save(out / "ring.png")

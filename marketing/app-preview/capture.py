@@ -67,7 +67,7 @@ def build():
     # Chromium may paint at 1x even with a Retina AppKit host. Double the
     # offscreen page area, then restore native chrome before caching it.
     source = source.replace(
-        "    let data: Data? = await withCheckedContinuation",
+        "\n    let data: Data? = await withCheckedContinuation",
         """
     let enlarge = (document["dpr"] as? NSNumber)?.doubleValue == 1
     if enlarge {
@@ -79,7 +79,7 @@ def build():
     }
     let data: Data? = await withCheckedContinuation""",
     ).replace(
-        "    guard let data, let image = NSImage(data: data),",
+        "\n    guard let data, let image = NSImage(data: data),",
         """
     if enlarge {
       context.window.setFrame(NSRect(origin: .zero, size: size), display: false)
@@ -171,7 +171,7 @@ class Pages(http.server.SimpleHTTPRequestHandler):
         self.send_error(405)
 
     def translate_path(self, path):
-        if path in ("/night", "/he", "/film", "/eclipse", "/gateway"):
+        if path.startswith("/") and path[1:].isalpha():
             path += ".html"
         return super().translate_path(path)
 
@@ -203,10 +203,16 @@ def record(language, port, pin):
             print("Hidden probe PID", child.pid, flush=True)
             status = child.wait()
         if status:
+            (out / "failed").mkdir(exist_ok=True)
+            for f in root.glob("*.png"):
+                shutil.copy(f, out / "failed")
             raise RuntimeError(f"Probe exited {status}")
-        validate(root, language)
+        validate(root)
         for file in root.iterdir():
-            if file.suffix in {".png", ".jpg"} or file.name == "manifest.json":
+            if file.suffix in {".png", ".jpg"} or file.name in {
+                "manifest.json",
+                "prompt.txt",
+            }:
                 shutil.copy(
                     file,
                     out / (language + ".json" if file.suffix == ".json" else file.name),
@@ -219,34 +225,31 @@ def check_origin(manifest):
             raise RuntimeError("Unexpected capture origin")
 
 
-def validate(root, language):
+def validate(root):
     manifest = json.loads((root / "manifest.json").read_text())
     check_origin(manifest)
     names = {item["file"] for item in manifest["images"]}
-    expected = (
-        {"he.png"}
-        if language == "he"
-        else {
-            "home.png",
-            "sky.png",
-            "article.png",
-            "selected.png",
-            "found.png",
-            "private.png",
-            "film.png",
-            "controls.png",
-            *(f"query{i}.png" for i in range(5)),
-        }
-    )
+    expected = {
+        name + ".png"
+        for name in [
+            "profile0",
+            "profile1",
+            "profile2",
+            "before",
+            "pinned",
+            "pair",
+            "trio",
+            "gateway",
+            "permissions",
+            "blocked",
+            "inspect",
+            "prompt",
+        ]
+    }
     if names != expected or manifest["extensions"]:
         raise RuntimeError("Unexpected probe manifest")
-    if language == "en":
-        frames = {
-            hashlib.sha256((root / f"pip-{i}.jpg").read_bytes()).digest()
-            for i in range(210)
-        }
-        if len(frames) != 210:
-            raise RuntimeError("Repeated video frames")
+    if "Selector:" not in (root / "prompt.txt").read_text():
+        raise RuntimeError("Missing Inspector copy")
 
 
 if __name__ == "__main__":
@@ -257,6 +260,5 @@ if __name__ == "__main__":
         with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
             server.tls, pin = fixture_tls()
             threading.Thread(target=server.serve_forever, daemon=True).start()
-            for language in ["he", "en"]:
-                record(language, server.server_port, pin)
+            record("en", server.server_port, pin)
             server.shutdown()

@@ -84,7 +84,7 @@ func shot(_ name: String, _ width: CGFloat, _ left: CGFloat = 0, _ top: CGFloat 
 }
 
 func player(_ n: Int) -> CIImage {
-  let entry = ease(CGFloat(n - 60) / 19)
+  let entry = ease(CGFloat(n - 45) / 13)
   let width = 1498 - 728 * entry
   let box = CGRect(x: 0, y: 0, width: width, height: width * 9 / 16)
   let mask = CIFilter(
@@ -92,8 +92,9 @@ func player(_ n: Int) -> CIImage {
     parameters: [
       "inputExtent": CIVector(cgRect: box), "inputRadius": 24,
     ])!.outputImage!.cropped(to: box)
-  let video = load("pip-\(n).jpg").sized(width)
-  let alpha = ease(CGFloat(n - 135) / 12) * ease(CGFloat(198 - n) / 14)
+  let sourceFrame = Int((Double(n) * 209 / 149).rounded())
+  let video = load("pip-\(sourceFrame).jpg").sized(width)
+  let alpha = ease(CGFloat(n - 92) / 8) * ease(CGFloat(141 - n) / 9)
   let controls = load("controls.png").sized(width).fade(alpha)
   let clip = controls.composited(over: video).applyingFilter(
     "CIBlendWithAlphaMask",
@@ -106,7 +107,7 @@ func player(_ n: Int) -> CIImage {
         "inputBVector": CIVector(),
       ]
     ).applyingGaussianBlur(sigma: 24).move(0, -14).fade(0.55)
-  let image = n < 60 ? video : clip.composited(over: shadow)
+  let image = n < 45 ? video : clip.composited(over: shadow)
   return image.move(435 + 645 * entry, 69 + 181 * entry)
 }
 
@@ -119,37 +120,42 @@ let shade = CIFilter(
   ])!.outputImage!.cropped(to: frame)
 
 func edit(_ n: Int) -> CIImage {
-  let t = CGFloat(n) / 30
-  let cuts = [0, 90, 180, 270, 360, 480, 690, 810, 900]
+  let cuts = [0, 60, 120, 195, 240, 315, 465, 540, 600]
   let i = cuts.lastIndex(where: { $0 <= n })!
   let u = CGFloat(n - cuts[i]) / CGFloat(cuts[i + 1] - cuts[i])
   let bg: CIImage
+  // A linear component keeps each move travelling through the cut.
+  let travel = 0.52 * u + 0.48 * ease(u)
   switch i {
   case 0:
-    let pull = ease((u - 0.65) / 0.35)
-    bg = shot("home", 2400 - 80 * ease(u) - 1260 * pull, 0, 154 - 96 * ease((u - 0.9) / 0.1))
+    let pull = ease((u - 0.62) / 0.38)
+    bg = shot("home", 2430 - 144 * travel - 1200 * pull, 0, 154 - 96 * ease((u - 0.87) / 0.13))
   case 1:
-    bg = shot("sky", 1060 + 1340 * ease((u - 0.2) / 0.65), 0, 58 + 96 * ease((u - 0.13) / 0.17))
+    bg = shot(
+      "sky", 1086 + 200 * u + 1114 * ease((u - 0.16) / 0.67), 0, 58 + 96 * ease((u - 0.08) / 0.22))
   case 2:
-    let k = [198, 203, 209, 215].filter { $0 <= n }.count
-    let push = ease(u * 1.7)
-    bg = shot(n >= 236 ? "selected" : "query\(k)", 2400 - 780 * push, 640 * push, 154 + 334 * push)
-  case 3: bg = shot("found", 2310 + 120 * ease(u), 0, 155)
-  case 4: bg = shot("private", 1440 - 185 * ease(u), 745 + 95 * ease(u), 160 + 48 * ease(u))
+    let k = [125, 129, 134, 139].filter { $0 <= n }.count
+    let push = 0.84 * ease(u * 1.85) + 0.16 * u
+    bg = shot(n >= 157 ? "selected" : "query\(k)", 2400 - 830 * push, 678 * push, 154 + 350 * push)
+  case 3: bg = shot("found", 2280 + 150 * travel, 0, 154)
+  case 4: bg = shot("private", 1450 - 185 * travel, 730 + 98 * travel, 158 + 46 * travel)
   case 5:
-    if t < 18 {
-      bg = player(n - 480).composited(over: shot("film", 2400, 0, 154))
+    if n < 360 {
+      let full = player(n - 315).composited(over: shot("film", 2400, 0, 154))
+      let z = 1 + 0.054 * (1 - CGFloat(n - 315) / 45)
+      bg = full.move(0, -1080).transformed(by: CGAffineTransform(scaleX: z, y: z)).move(0, 1080)
     } else {
-      bg = player(n - 480).composited(over: shot("sky", 2400 - 90 * ease((t - 18) / 5), 0, 154))
+      let glide = CGFloat(n - 360) / 105
+      bg = player(n - 315).composited(over: shot("sky", 2400 - 150 * glide, 0, 154))
     }
   case 6:
-    let w = 2300 + 100 * ease(u)
+    let w = 2250 + 170 * travel
     bg = shot("he", w, 2560 - w, 154)
-  default: bg = shot("home", 2280 + 120 * ease(u), 0, 154)
+  default: bg = shot("home", 2220 + 210 * travel, 0, 154)
   }
   if i == 0 || i == 7 { return bg }
-  let enter = ease(CGFloat(n - cuts[i]) / 13)
-  let exit = ease(CGFloat(cuts[i + 1] - n) / 9)
+  let enter = ease(CGFloat(n - cuts[i]) / 7)
+  let exit = ease(CGFloat(cuts[i + 1] - n) / 6)
   let title = load("title\(i).png").move(0, -27 * (1 - enter)).fade(enter * exit)
   let cover = i == 1 ? shade.fade(enter) : i == 6 ? shade.fade(exit) : shade
   return title.composited(over: cover.composited(over: bg)).cropped(to: frame)
@@ -158,7 +164,7 @@ func edit(_ n: Int) -> CIImage {
 FileHandle.standardError.write(Data("Metal device \(device.name)\n".utf8))
 let samples = CommandLine.arguments.dropFirst().compactMap(Int.init)
 var buffer = Data(count: 1920 * 1080 * 4)
-for index in samples.isEmpty ? Array(0..<900) : samples {
+for index in samples.isEmpty ? Array(0..<600) : samples {
   try autoreleasepool {
     let result = edit(index)
     if !samples.isEmpty {

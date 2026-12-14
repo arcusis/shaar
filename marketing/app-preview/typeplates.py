@@ -25,9 +25,9 @@ display = face("cabinet-grotesk", 78, 650)
 text = face("switzer", 32, 540)
 for i, (label, line) in enumerate(
     [
-        ("Spaces", "Switch projects in a keystroke."),
+        ("Spaces", "Switch between projects."),
         ("Command-T", "Find a tab across Spaces."),
-        ("Nativ", "Jump to the open tab."),
+        ("Nativ", "Back to your tab."),
         ("Private window", "Browse without saving history."),
         ("Picture in Picture", "Keep watching as you browse."),
         ("Hebrew", "From right to left."),

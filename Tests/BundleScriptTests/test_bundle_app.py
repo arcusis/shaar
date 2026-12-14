@@ -77,7 +77,7 @@ class BundleAppTests(unittest.TestCase):
             "printf 'fetch-shaar-test-engine\\n' >> \"$BUNDLE_TEST_LOG\"\n"
             "printf '%s\\n' \"$BUNDLE_TEST_FRAMEWORK\"\n"
         )
-        for name in ("pin.json",):
+        for name in ("pin.json", "appstore-pin.json"):
             path = self.root / "ThirdParty" / "ChromiumEngine" / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(name)

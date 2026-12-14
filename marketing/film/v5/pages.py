@@ -82,13 +82,16 @@ page(
     "Alder",
     "Visit &nbsp; &nbsp; &nbsp; Garden map &nbsp; &nbsp; &nbsp; Events",
     "Alder",
-    """<small>City garden &nbsp; / &nbsp; Opening Saturday</small><h1>Room to grow.</h1><button>Plan a visit</button>"""
+    """<meta name="generator" content="Folio Studio"><small>City garden &nbsp; / &nbsp; Opening Saturday</small><h1>Room to grow.</h1><button>Plan a visit</button>"""
     + art
     + "</svg>",
-    """body{background:#f0f1da}svg{position:absolute;bottom:0;left:0;width:100%;height:68vh;z-index:-1}
-h1{margin-top:5vw;width:39vw;font:normal 8.4vw Georgia,serif;letter-spacing:-.063em;line-height:1.05}
-@media(max-aspect-ratio:1/1){svg{height:70vw}button{font-size:3vw;padding:2.5vw 5vw}h1{font-size:12vw}}
+    """body{background:#f0f1da}svg{position:absolute;bottom:0;left:0;width:100%;height:43vh;z-index:-1}
+h1{margin-top:3vw;width:34vw;font:normal 7.35vw Georgia,serif;letter-spacing:-.063em;line-height:1.05}
+@media(max-aspect-ratio:1/1){svg{height:61vw}button{font-size:3vw;padding:2.5vw 5vw}h1{font-size:11vw;width:52vw}}
 """,
+)
+(site / "garden-map.svg").write_text(
+    art.replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" ') + "</svg>"
 )
 for name, account in [("mail", "Personal"), ("studio", "Studio")]:
     page(
@@ -139,7 +142,7 @@ def lettering(img, pos, line, n, face="body", color="#10342b", anchor="lm"):
     d.text(pos, line, fill=color, font=f, anchor=anchor)
 
 
-for key in ["terminal", "wrong", "accounts", "inbox", "schedule"]:
+for key in ["terminal", "wrong", "accounts", "inbox", "schedule", "portal"]:
     dark = key == "terminal"
     pic = Image.new(
         "RGB", (1540, 550 if dark else 856), "#132c2c" if dark else "#fffdf7"
@@ -148,7 +151,12 @@ for key in ["terminal", "wrong", "accounts", "inbox", "schedule"]:
     for j, tint in enumerate(["#f17e60", "#f5c15b", "#5dc78f"]):
         x = 68 + j * 50
         d.ellipse((x - 14, 40, x + 14, 68), fill=tint)
-    if key in ("inbox", "schedule"):
+    if key == "portal":
+        d.rectangle((0, 120, 1540, 856), "#e3efdb")
+        lettering(pic, (80, 248), "Alder", 110, "display")
+        lettering(pic, (80, 426), "Client preview", 83, "body")
+        lettering(pic, (80, 655), "Opening day   /   09:30", 54, "label")
+    elif key in ("inbox", "schedule"):
         mail = key == "inbox"
         d.rounded_rectangle((238, 16, 1236, 94), 32, "#eef1ed")
         lettering(

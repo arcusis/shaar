@@ -17,12 +17,6 @@ base = Path(__file__).resolve().parents[1]
 out = base / "output/v5"
 args = sys.argv[sys.argv.index("--") + 1 :]
 proof = "proof" in args
-prefs = bpy.context.preferences.addons["cycles"].preferences
-prefs.compute_device_type = "METAL"
-prefs.refresh_devices()
-for dev in prefs.devices:
-    dev.use = dev.type == "METAL"
-assert any(d.use for d in prefs.devices)
 frames = json.loads(Path("/tmp/shaar-creative/film-cues.json").read_text())[
     "style_frames"
 ]
@@ -302,6 +296,12 @@ def daylight():
 def setup(i):
     global scene, frame, rng, metal, glass, ink, stone, jade, brass, pearl, wood, leaf
     bpy.ops.wm.read_factory_settings(use_empty=True)
+    prefs = bpy.context.preferences.addons["cycles"].preferences
+    prefs.compute_device_type = "METAL"
+    prefs.refresh_devices()
+    for dev in prefs.devices:
+        dev.use = dev.type == "METAL"
+    assert any(d.use for d in prefs.devices)
     scene = bpy.context.scene
     scene.world = bpy.data.worlds.new("Morning")
     frame = frames[i - 1][0]
@@ -560,7 +560,9 @@ def silk():
     light("AREA", (5, -1, 1), (1, 1, 3), 460, "a9eade", 3)
     print_plane("app", (-0.48, -0.31, 2.83), 0.73, brightness=2)
     print_plane("hebrew", (0.43, -0.31, 2.83), 0.87, brightness=3)
-    print_plane("launch", (0, -0.31, 1.95), 5.7, brightness=3)
+    print_plane(
+        "launch", (0, -0.31, 1.95), 4.16 if "portrait" in args else 5.7, brightness=3
+    )
     camera((0, -12.0, 2.35), (0, -0.31, 2.35), 46, 1.5)
 
 
@@ -637,7 +639,7 @@ def keycaps(chars, start, step):
         scene.collection.objects.link(o)
 
 
-def workstation():
+def workstation(mounted=panel):
     daylight()
     garden(True)
     box((0, -0.32, 0.04), (14, 6, 0.24), wood, 0.1)
@@ -650,9 +652,9 @@ def workstation():
     box((0, 0.32, 2.6), (7.16, 0.055, 4.01), ink)
     print_plane("inbox", (-1.35, 0.23, 3.31), 4.0, brightness=0.57)
     print_plane("schedule", (1.45, 0.17, 2.83), 3.86, brightness=0.62)
-    panel("accounts", (-2.05, -0.13, 2.74), 3.09, 8)
-    panel("terminal", (-1.27, -0.46, 1.30), 4.15, 5)
-    panel("wrong", (1.19, -0.92, 2.91), 4.53, -8)
+    mounted("accounts", (-2.05, -0.13, 2.74), 3.09, 8)
+    mounted("terminal", (-1.27, -0.46, 1.30), 4.15, 5)
+    mounted("wrong", (1.19, -0.92, 2.91), 4.53, -8)
     box((-0.46, -1.94, 0.22), (4.12, 1.34, 0.11), metal, 0.055)
     for j in range(5):
         for k in range(15):
@@ -781,6 +783,7 @@ def workflow(i):
         camera((3.62, -12.8, 3.96), (0.22, 0.08, 2.82), 48, 4.2)
 
 
-for index in args:
-    if index.isdigit():
-        render(int(index))
+if __name__ == "__main__":
+    for index in args:
+        if index.isdigit():
+            render(int(index))

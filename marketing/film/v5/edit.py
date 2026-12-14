@@ -340,11 +340,12 @@ frames = [
 ]
 data = dict(
     project="Shaar film v5 • Opening day",
-    gate="A • proposed picture lock for temp sound",
+    gate="LOCKED • 75 s final picture • approved fast cut 3 timings unchanged",
     fps=30,
     frame_origin=0,
     frames=2250,
     duration_seconds=75,
+    vertical_source_frames=[[0, 366], [577, 956], [2095, 2250]],
     bpm=128,
     beat_frames=14.0625,
     notes="Zero-based, inclusive in, exclusive out. Hits and clicks are frames. Fast cut. 160 beats at 128 BPM. Stop before Meet Shaar. Brisk, clear male Orus, sha-AR. Carry lines over cuts. Narration times in seconds. 48 kHz stereo.",
@@ -363,6 +364,7 @@ cue = Path("/tmp/shaar-creative/film-cues.json")
 cue.parent.mkdir(parents=True, exist_ok=True)
 cue.with_suffix(".tmp").write_text(json.dumps(data, indent=2, ensure_ascii=False))
 cue.with_suffix(".tmp").replace(cue)
+(out / cue.name).write_bytes(cue.read_bytes())
 
 
 def tc(frame):

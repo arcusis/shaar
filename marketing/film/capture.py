@@ -25,7 +25,10 @@ from engine_fixture import require_verification_bundle_identity
 
 journey = "--v5" in sys.argv
 out = Path("output/v5" if journey else "output/captures").resolve()
-stage = Path("output/captures/buildroot").resolve()
+pickup = "--pickup" in sys.argv
+stage = Path(
+    "output/captures/pickups" if pickup else "output/captures/buildroot"
+).resolve()
 probe = Path("Sources/ShaarVerification/MarketingScreenshots.swift")
 
 
@@ -52,11 +55,27 @@ def build():
     controls = controls.replace(
         "HTTPS site controls did not report a secure page.", "Site controls failed."
     )
+    if journey:
+        controls = controls.replace(
+            "    panelHost.removeFromSuperview()",
+            """
+    // Only the content settings of the isolated fixture. No device request.
+    try await reel(1913..<1921)
+    await model.setPermission(.camera,allowed:true)
+    try await reel(1921..<1930)
+    await model.setPermission(.microphone,allowed:true)
+    try await reel(1930..<1941)
+    try await capture("allowed.png", "Site controls for the client profile")
+    panelHost.removeFromSuperview()""",
+        )
     fixture = (
         Path("v5/Sequence.swift" if journey else "Sequence.swift")
         .read_text()
         .replace("// INSERT_CONTROLS", controls)
     )
+    if journey:
+        fixture += Path("v5/Recorder.swift").read_text()
+        source = source.replace(".now() + 600", ".now() + 3600")
     source = source[:start] + fixture + source[end:]
     source = source.replace("width: 1440, height: 960", "width: 1280, height: 800")
     source = source.replace("milliseconds(700)", "milliseconds(280)")
@@ -157,6 +176,10 @@ class Pages(http.server.SimpleHTTPRequestHandler):
             self.send_error(403)
             return
         self.path = urlsplit(self.path).path
+        if journey and self.path == "/garden-map.svg":
+            import time
+
+            time.sleep(0.83)
         super().do_GET()
 
     def do_HEAD(self):
@@ -174,6 +197,7 @@ class Pages(http.server.SimpleHTTPRequestHandler):
 
 
 def record(language, port, pin):
+    takes = out / ("retina" if "--retina" in sys.argv else "live")
     app = stage / "build/Shaar Verification App Store.app"
     require_verification_bundle_identity(app)
     with tempfile.TemporaryDirectory(prefix="arcusis-engine-probe-preview-") as tmp:
@@ -181,6 +205,7 @@ def record(language, port, pin):
         marker = root / ".arcusis-probe"
         marker.write_text("arcusis-engine-probe-v1\n")
         marker.chmod(0o600)
+        takes.mkdir(exist_ok=True)
         with subprocess.Popen(
             [
                 app / "Contents/MacOS/ShaarVerification",
@@ -188,22 +213,44 @@ def record(language, port, pin):
                 "--probe-data-dir",
                 root,
                 "--force-device-scale-factor=2",
+                *(["-settingsNeverSleepHosts", HOST] if journey else []),
                 "-BrowserLanguage.selection",
                 language,
             ],
             env=dict(
                 os.environ,
+                **({"FILM_PICKUP": "1"} if pickup else {}),
+                **(
+                    {"FILM_TAKE": str(takes)}
+                    if journey and "--motion" in sys.argv
+                    else {}
+                ),
                 PREVIEW_ORIGIN=ORIGIN,
                 SHAAR_ENGINE_TEST_SWITCHES=f"--proxy-server=http://127.0.0.1:{port} --ignore-certificate-errors-spki-list={pin}",
             ),
         ) as child:
             print("Hidden probe PID", child.pid, flush=True)
             status = child.wait()
-        if status:
+        if status and not (
+            journey and status == 2 and (root / "manifest.json").is_file()
+        ):
             raise RuntimeError(f"Probe exited {status}")
+        if status:
+            print(
+                f"Probe exit {status} after writing manifest. Checking all outputs.",
+                file=sys.stderr,
+            )
+        if pickup:
+            if not (root / "manifest.json").exists():
+                raise RuntimeError("Incomplete pickup")
+            return
         validate(root / "manifest.json", language)
         for file in root.iterdir():
-            if file.suffix in {".png", ".jpg"} or file.name == "manifest.json":
+            if (
+                file.name == "prompt.txt"
+                or file.suffix in {".png", ".jpg"}
+                or file.name == "manifest.json"
+            ):
                 shutil.copy(
                     file,
                     out / (language + ".json" if file.suffix == ".json" else file.name),
@@ -237,10 +284,43 @@ def validate(path, language):
             "site-controls.png",
         }
     )
+    if journey and language == "he":
+        expected.add("he-search.png")
     if journey and language == "en":
         expected = {
             "home.png",
+            "drawer.png",
+            "allowed.png",
+            "sleep.png",
+            "mini.png",
+            "consent.png",
+            "extension0.png",
+            "extension1.png",
+            "extension2.png",
+            "closed.png",
+            "reopened.png",
+            "fixed.png",
+            "unpinned.png",
+            "folder.png",
+            "tidied.png",
+            "moved.png",
+            *(
+                f"tool-{key}.png"
+                for key in (
+                    "overview",
+                    "vitals",
+                    "network",
+                    "console",
+                    "storage",
+                    "report",
+                )
+            ),
             "library.png",
+            "site-controls.png",
+            "icon.png",
+            "color.png",
+            "connect.png",
+            *(f"query{i}.png" for i in range(7)),
             "studio.png",
             "brief.png",
             "garden.png",
@@ -274,6 +354,8 @@ if __name__ == "__main__":
         with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
             server.tls, pin = fixture_tls()
             threading.Thread(target=server.serve_forever, daemon=True).start()
-            for language in ["he", "en"]:
+            for language in (
+                ["en"] if pickup or "--english" in sys.argv else ["he", "en"]
+            ):
                 record(language, server.server_port, pin)
             server.shutdown()

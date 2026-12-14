@@ -170,7 +170,7 @@ for slug, title, heading, copy in [
     (site / (slug + ".html")).write_text(
         template.format(
             direction="rtl" if he else "ltr",
-            title=title,
+            title={"night": "Sky", "eclipse": "Sun"}.get(slug, title),
             brand="מסלול" if he else "Orbit",
             accent="#83f0b4" if night else "#ffbd77",
             nav="תצפיות　　מדריכים　　סרטים"

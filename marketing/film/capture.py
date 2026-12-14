@@ -51,20 +51,7 @@ def build():
     controls = controls.replace(
         "HTTPS site controls did not report a secure page.", "Site controls failed."
     )
-    settings = source[
-        source.index("    let settings = BrowserSettingsView") : source.index(
-            "    //", source.index('file: "profiles.png"')
-        )
-    ]
-    settings = (
-        settings[: settings.index('description: "Settings > Profiles')]
-        + 'description: "Profiles")'
-    )
-    fixture = (
-        Path("Sequence.swift")
-        .read_text()
-        .replace("// INSERT_CONTROLS", controls + settings)
-    )
+    fixture = Path("Sequence.swift").read_text().replace("// INSERT_CONTROLS", controls)
     source = source[:start] + fixture + source[end:]
     source = source.replace("width: 1440, height: 960", "width: 1280, height: 800")
     source = source.replace("milliseconds(700)", "milliseconds(280)")
@@ -84,7 +71,7 @@ def build():
     start = source.index(
         "    let data: Data? = await", source.index("  private func capture(_")
     )
-    end = source.index("    guard let data, let image", start)
+    end = source.index("  private func save(", start)
     source = source[:start] + Path("Viewport.swift").read_text() + source[end:]
 
     source = (
@@ -204,7 +191,7 @@ def record(language, port, pin):
             status = child.wait()
         if status:
             raise RuntimeError(f"Probe exited {status}")
-        validate(root, language)
+        validate(root / "manifest.json", language)
         for file in root.iterdir():
             if file.suffix in {".png", ".jpg"} or file.name == "manifest.json":
                 shutil.copy(
@@ -221,8 +208,8 @@ def check_origin(manifest):
             raise RuntimeError("Unexpected capture origin")
 
 
-def validate(root, language):
-    manifest = json.loads((root / "manifest.json").read_text())
+def validate(path, language):
+    manifest = json.loads(path.read_text())
     check_origin(manifest)
     names = {item["file"] for item in manifest["images"]}
     expected = (
@@ -232,17 +219,19 @@ def validate(root, language):
             "home.png",
             "sky.png",
             "article.png",
-            "selected.png",
-            "found.png",
-            "private.png",
-            "profiles.png",
+            "split.png",
+            "global.png",
+            "local.png",
+            "research.png",
+            "inspect.png",
             "site-controls.png",
-            "film.png",
-            "controls.png",
-            *(f"query{i}.png" for i in range(5)),
         }
     )
-    if names != expected or manifest["extensions"]:
+    if (
+        names != expected
+        or manifest["extensions"]
+        or any(not (path.parent / name).is_file() for name in expected)
+    ):
         raise RuntimeError("Unexpected probe manifest")
 
 
@@ -253,8 +242,8 @@ if __name__ == "__main__":
             if not path.exists():
                 sys.exit(1)
             try:
-                check_origin(json.loads(path.read_text()))
-            except (RuntimeError, ValueError):
+                validate(path, locale)
+            except (RuntimeError, ValueError, KeyError, TypeError):
                 sys.exit(1)
         sys.exit(0)
     if "--built" not in sys.argv:

@@ -17,10 +17,14 @@
         tint: .forest, tabs: rtl ? [page("he", "ליקוי חמה"), page("night", "שמי הלילה")] : [
           page("gateway", "Shaar"),
           page("eclipse", "Solar eclipse")]),
-      BrowserSpace(profileID: profile.id, name: rtl ? "מחקר" : "Research", symbol: "moon.stars",
-        tint: .ocean, tabs: [page("night", "Night sky"), page("film", "In orbit")]),
+      BrowserSpace(profileID: work.id, name: rtl ? "מחקר" : "Research", symbol: "moon.stars",
+        tint: .ocean, tabs: [page("night", "Night sky"), page("eclipse", "Solar eclipse")]),
     ]
-    return try BrowserSession(profiles: [profile, work], spaces: spaces, selectedSpaceID: spaces[0].id)
+    var session = try BrowserSession(profiles: [profile, work], spaces: spaces, selectedSpaceID: spaces[0].id)
+    for (id, path, title) in [(profile.id, "night", "Night sky"), (work.id, "gateway", "Shaar"), (work.id, "film", "In orbit")] {
+      _ = session.addFavorite(profileID: id, originalURL: URL(string: base + "/" + path)!, title: title)
+    }
+    return session
   }
 
   private func captureAll() async throws {
@@ -48,52 +52,36 @@
       // INSERT_CONTROLS
       try await select(space: "Research")
       try await capture("sky.png", "Night sky")
-      context.store.showCommand()
-      for (index, query) in ["s", "so", "sol", "sola", "solar"].enumerated() {
-        context.store.commandQuery = query
-        try await capture("query\(index).png", query)
-      }
-      guard let result = context.store.commandSections.flatMap(\.results).first(where: {
-        if case .tab = $0.action { return true }
-        return false
-      }) else { throw Failure("Missing Solar eclipse tab") }
-      for _ in 0..<context.store.results.count {
-        if case .tab = context.store.selectedCommandResult?.action { break }
-        context.store.moveCommandSelection(by: 1)
-      }
-      try await capture("selected.png", "Selected Solar eclipse tab")
-      context.store.perform(result.action)
-      try await capture("found.png", "Nativ result")
-      guard context.store.session.selectedPage?.tab.id == spaces[0].tabs[1].id else {
-        throw Failure("Wrong search result")
-      }
-      host.perform(.newPrivateWindow)
-      try await wait("private owner") { !host.privateWindowOwners.isEmpty }
-      let owner = host.privateWindowOwners.first!
-      owner.window.setFrame(NSRect(origin: .zero, size: size), display: false)
+      let tabs = spaces[1].tabs
+      context.store.perform(.tab(space: spaces[1].id, tab: tabs[1].id))
+      try await capture("research.png", "Research profile")
+      context.store.splitTabs(tabs[0].id, tabs[1].id)
       try await settle()
-      guard owner.store.isPrivate else { throw Failure("Private session missing") }
-      try save(owner.window.contentView!.superview!, file: "private.png", description: "Private window")
-      let film = spaces[1].tabs[1].id
-      context.store.perform(.tab(space: spaces[1].id, tab: film))
-      try await capture("film.png", "In orbit")
-      try await recordPlayer()
+      guard context.store.selectedSplit != nil else { throw Failure("Missing split") }
+      try await capture("split.png", "Two live panes")
+      context.store.unsplitTab(tabs[0].id)
+      context.store.perform(.tab(space: spaces[1].id, tab: tabs[1].id))
+      try await settle()
+      guard let page = context.engine.siteControlTarget else { throw Failure("Missing target") }
+      context.engine.toggleInspector(for: page)
+      guard let inspector = context.engine.inspectors[page.tabID] else { throw Failure("Missing inspector") }
+      try await wait("Picker") {
+        try await inspector.evaluate("!!globalThis.__shaarInspectorV2") as? Bool == true
+      }
+      let picked: Bool = await withCheckedContinuation { continuation in
+        runtime.inspectorProbePointer(inTabID: page.tabID.uuidString, selector: "h1",
+          frames: [], click: true, modifiers: 0) { continuation.resume(returning: $0) }
+      }
+      guard picked else { throw Failure("Heading pick failed") }
+      try await wait("Locked heading") { inspector.selection?.locked == true }
+      try await capture("inspect.png", "Inspector locked on Solar eclipse")
+      for global in [false, true] {
+        let control = NSHostingView(rootView: ExtensionScopeControl(name: "Orbit",
+          scope: ExtensionRowScope(isGlobal: global, toggle: {})).padding(12).background(Color.white))
+        control.frame.size = control.fittingSize
+        try save(control, file: global ? "global.png" : "local.png", description: "Scope control")
+      }
     }
     try writeManifest()
     finish(nil)
-  }
-
-  private func recordPlayer() async throws {
-    // Never order a floating window. Cache the production controls separately from
-    // the remote Chromium video surface, as for the main window.
-    let controls = context.engine.pictureInPictureControls
-    let panel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 270),
-      styleMask: .borderless, backing: .buffered, defer: false)
-    panel.isOpaque = false
-    panel.backgroundColor = .clear
-    panel.contentView = controls.view
-    controls.view.setControlsShown(true, animated: false)
-    try await settle()
-    try save(controls.view, file: "controls.png", description: "Native PiP controls")
-    panel.contentView = nil
   }

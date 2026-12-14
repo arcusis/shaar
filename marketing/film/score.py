@@ -2,10 +2,10 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""Two arrangements of an original 120 BPM score. No sampled instruments."""
+"""Synchronize the orchestral performance, Foley and spoken cues."""
 
 import json
-import wave
+import subprocess
 from pathlib import Path
 
 import numpy as np
@@ -30,13 +30,79 @@ def envelope(t, attack, decay):
     )
 
 
-def arrange(social):
+cache = Path("output/cache")
+
+
+def pcm(path, channels=2, filters="anull"):
+    raw = subprocess.check_output(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-i",
+            path,
+            "-af",
+            filters,
+            "-f",
+            "f32le",
+            "-ac",
+            str(channels),
+            "-ar",
+            str(rate),
+            "-",
+        ]
+    )
+    return np.frombuffer(raw, "<f4").reshape(-1, channels).astype(float)
+
+
+def score():
+    path = cache / "dawn.mp3"
+    if not path.exists():
+        subprocess.run(["python", "music.py"], check=True)
+    # Retain pitch through both crescendos. Use overlapping handles to
+    # avoid hard splices at the two transients.
+    music = np.zeros((72 * rate, 2))
+    for a, b, start, end in [
+        (0, 16.20, 0, 14),
+        (16.20, 64.13, 14, 66),
+        (64.13, 72, 66, 72),
+    ]:
+        pad = 0.12 if a else 0
+        speed = (b - a) / (end - start)
+        raw = pcm(
+            path,
+            2,
+            f"atrim=start={a - pad * speed}:end={b + 0.2},asetpts=PTS-STARTPTS,atempo={speed}",
+        )
+        x = round((start - pad) * rate)
+        seg = raw[: min(len(music) - x, round((end - start + pad) * rate))]
+        if pad:
+            ramp = np.linspace(0, 1, round(pad * rate))[:, None]
+            music[x : x + len(ramp)] *= 1 - ramp
+            seg[: len(ramp)] *= ramp
+        music[x : x + len(seg)] += seg
+    return music
+
+
+def arrange(music, social):
     rng = np.random.default_rng(234)
-    length = 30 if social else 60
-    start, lift, stop = (3, 19, 27) if social else (5, 41, 56)
-    edit = json.loads(Path("edit.json").read_text())["social" if social else "film"]
-    cuts = [shot[0] for shot in edit[1:]]
-    mix = np.zeros((length * rate, 2))
+    length = 30 if social else 72
+    lift, stop = (6, 27) if social else (14, 66)
+    mix = music.copy()
+    if social:
+        # Match downbeats and dissolve between phrases.
+        mix = np.concatenate(
+            (music[8 * rate : 20 * rate], music[51 * rate : 69 * rate])
+        )
+        for point in [12]:
+            i = point * rate
+            ramp = np.linspace(0, 1, rate // 2)[:, None]
+            mix[i : i + len(ramp)] = mix[i : i + len(ramp)] * ramp + music[
+                20 * rate : 20 * rate + len(ramp)
+            ] * (1 - ramp)
+    mix *= 0.164 / mix.std()
+    mix[: rate // 2] *= np.linspace(0, 1, rate // 2)[:, None]
+    mix[-rate * 2 :] *= np.linspace(1, 0, rate * 2)[:, None] ** 1.5
 
     def add(at, mono, pan=0):
         pos = round(at * rate)
@@ -57,142 +123,77 @@ def arrange(social):
             wave = np.sin(phase + 0.85 * np.exp(-t * 33) * np.sin(2 * phase))
             add(at, level * amp * wave * envelope(t, 0.006, decay / ratio**0.7), pan)
 
-    # Wide bowed harmonics, slight drift between channels.
-    chords = [
-        (38, 45, 52, 57, 65),
-        (34, 41, 50, 57, 60),
-        (41, 48, 55, 60, 69),
-        (36, 43, 50, 55, 64),
-    ]
-    for bar, at in enumerate(range(0, stop, 4)):
-        t = seconds(min(6, stop - at + 0.08))
-        for j, note in enumerate(chords[bar % 4]):
-            for side in (-1, 1):
-                phase = tau * hz(note) * (1 + side * 0.0018) * t + 0.27 * np.sin(
-                    2.7 * t + j
-                )
-                pad = (
-                    np.sin(phase) + 0.26 * np.sin(2 * phase) + 0.11 * np.sin(3 * phase)
-                )
-                shape = np.clip(t / 1.7, 0, 1) * np.clip((t[-1] - t) / 1.8, 0, 1)
-                add(at, (0.038 if j < 2 else 0.021) * shape * pad, side * 0.72)
-    air(0, start, 310, 2100, 0.013)
-    for at, note in [
-        (1, 74),
-        (2.5, 81),
-        (3, 76),
-        (stop, 74),
-        (stop + 0.5, 81),
-        (stop + 1, 76),
-    ]:
-        glass(at, note, 0.083, -0.22 if note == 74 else 0.25, 1.2)
-
-    # Accelerate the ostinato into the return through the gateway.
-    for i, at in enumerate(np.arange(start, stop, 0.25)):
-        root, fifth, third, high, top = chords[int(at // 4) % 4]
-        if not social and 32 <= at < 35:
-            continue
-        if i % 2 == 0:
-            t = seconds(0.43)
-            add(
-                at,
-                0.31
-                * np.sin(tau * (48 * t + 2.8 * (1 - np.exp(-t * 43))))
-                * envelope(t, 0.002, 0.095),
-            )
-        if i % 2 == 1:
-            t = seconds(0.24)
-            phase = tau * hz(root - 12) * t
-            add(
-                at,
-                0.158
-                * (np.sin(phase) + 0.48 * np.sin(2 * phase) + 0.24 * np.sin(3 * phase))
-                * envelope(t, 0.012, 0.125),
-            )
-        if i % 8 in (0, 3, 6) or at >= lift:
-            note = [high, third, fifth, top, third, high, top, fifth][i % 8]
-            glass(
-                at, note + (12 if i % 8 in (3, 6) else 0), 0.071, 0.47 * np.sin(i), 0.31
-            )
-        if at >= lift or (at >= start + 3 and i % 2 == 1):
-            air(
-                at + 0.09,
-                0.068,
-                6800,
-                12000,
-                0.016 if i % 2 else 0.008,
-                0.38 * (-1) ** i,
-            )
-
-    for n, at in enumerate(cuts):
-        if at in (start, lift, stop):
-            air(at - 1.36, 1.93, 155, 980, 0.032)
-            air(at - 0.44, 0.78, 1800, 6000, 0.008, 0.37)
-        elif n % 4 == 1:
-            air(at - 0.35, 0.56, 410, 2250, 0.016, -0.45)
-        elif n % 4 == 2:
-            glass(at - 0.25, 76, 0.046, 0.36, 0.12)
-        t = seconds(1.6)
+    for at in [lift, stop]:
+        air(at - 1.5, 1.6, 190, 2800, 0.052)
+        t = seconds(2.4)
         add(
             at,
-            (0.29 if at in (start, lift, stop) else 0.14)
-            * np.sin(tau * (36.7 * t + 1.8 * (1 - np.exp(-t * 21))))
-            * envelope(t, 0.004, 0.42),
+            0.24
+            * np.sin(tau * (48 * t - 0.86 * np.exp(-31 * t)))
+            * envelope(t, 0.009, 0.46),
         )
-        if n % 3 == 0:
-            glass(at, [86, 69, 76, 81, 74, 76, 69][n % 7], 0.039, -0.25, 0.48)
-    for at in [11, 11.09] if social else [18, 18.4, 18.8, 19.2, 22, 24]:
-        air(at, 0.048, 1200, 4800, 0.054)
-
-    for ch in range(2):
-        t = seconds(2.8)
-        impulse = rng.standard_normal(len(t)) * envelope(t, 0.025, 0.43)
-        impulse = signal.sosfilt(
-            signal.butter(2, [270, 7300], fs=rate, btype="bandpass", output="sos"),
-            impulse,
-        )
-        wet = signal.fftconvolve(mix[:, ch], impulse / np.linalg.norm(impulse))
-        mix[:, ch] += wet[: len(mix)] * 0.19
-    mix *= np.clip((length - seconds(length))[:, None] / 1.25, 0, 1)
-    master = 0.905 * np.tanh(1.88 * mix)
-    wavfile.write(f"output/cache/{length}.wav", rate, master.astype("float32"))
-    if not social:
-        narrate(master)
+        glass(at, 81, 0.038, -0.35, 1.4)
+    for at in (
+        [10.8, 15, 19.5, 23.6, 24]
+        if social
+        else [21.1, 26, 29.7, 35.4, 35.76, 36.12, 41, 45, 52.6, 58, 60.65, 61.3]
+    ):
+        air(at - 0.23, 0.24, 470, 3510, 0.024)
+        air(at, 0.034, 900, 5500, 0.065)
+        glass(at, 74, 0.045, rng.uniform(-0.5, 0.5), 0.074)
+    master = 0.87 * np.tanh(mix * 1.23)
+    wavfile.write(cache / f"{length}.wav", rate, master.astype("float32"))
+    narrate(master, social)
 
 
-def narrate(master):
+def narrate(master, social):
     script = json.loads(Path("narration.json").read_text())
     voice = np.zeros(len(master))
     gain = np.ones(len(master))
-    for i, (at, _) in enumerate(script):
-        with wave.open(f"output/cache/take-Sulafat-{i:02d}.wav") as source:
-            assert source.getsampwidth() == 2 and source.getnchannels() == 1
-            sr = source.getframerate()
-            line = np.frombuffer(source.readframes(source.getnframes()), dtype="<i2")
-        line = signal.resample_poly(line.astype(float), rate, sr)
+    cues = (
+        [(0, 0.35), (2, 5.25), (3, 7.7), (5, 14), (6, 18), (11, 25.25)]
+        if social
+        else [(i, c[0]) for i, c in enumerate(script)]
+    )
+    for j, (i, at) in enumerate(cues):
+        path = cache / f"brand-{i:02d}.wav"
+        if not path.exists():
+            path = cache / f"journey-Charon-{i:02d}.wav"
+        limit = cues[j + 1][1] - 0.35 if j + 1 < len(cues) else len(master) / rate - 0.3
+        line = pcm(
+            path,
+            1,
+            "silenceremove=start_periods=1:start_threshold=-48dB:start_silence=0.06,areverse,silenceremove=start_periods=1:start_threshold=-48dB:start_silence=0.10,areverse",
+        )[:, 0]
+        speed = max(1.0, len(line) / rate / (limit - at))
+        print("cue", i, round(len(line) / rate, 2), "tempo", round(speed, 3))
+        assert speed < 1.32
+        if speed > 1:
+            wavfile.write(cache / "timing.wav", rate, line.astype("float32"))
+            line = pcm(cache / "timing.wav", 1, f"atempo={speed}")[:, 0]
         line = signal.sosfilt(
-            signal.butter(2, 80, fs=rate, btype="high", output="sos"), line
+            signal.butter(2, 64, fs=rate, btype="high", output="sos"), line
         )
-        active = np.flatnonzero(abs(line) > 0.02 * max(abs(line)))
-        line = line[max(0, active[0] - 2400) : active[-1] + 5000]
         line *= np.clip(seconds(len(line) / rate) / 0.006, 0, 1)
         line *= np.clip(seconds(len(line) / rate)[::-1] / 0.032, 0, 1)
         pos = round(at * rate)
         end = pos + len(line)
-        limit = script[i + 1][0] - 0.2 if i + 1 < len(script) else 59.85
-        assert end / rate < limit, f"Check line {i} timing"
+        assert end / rate < limit + 0.16, f"Check line {i} timing"
         voice[pos:end] = 0.75 * np.tanh(0.195 * line / np.std(line))
         before, after = round(0.2 * rate), min(round(0.38 * rate), len(gain) - end)
         gain[pos - before : pos] = np.minimum(
-            gain[pos - before : pos], np.linspace(1, 0.40, before)
+            gain[pos - before : pos], np.linspace(1, 0.31, before)
         )
-        gain[pos:end] = 0.40
-        gain[end : end + after] = np.linspace(0.40, 1, after)
+        gain[pos:end] = 0.31
+        gain[end : end + after] = np.linspace(0.31, 1, after)
     mixed = master * gain[:, None] + voice[:, None]
     wavfile.write(
-        "output/cache/voice.wav", rate, (0.79 * np.tanh(mixed / 0.79)).astype("float32")
+        cache / ("short.wav" if social else "voice.wav"),
+        rate,
+        (0.79 * np.tanh(mixed / 0.79)).astype("float32"),
     )
 
 
-arrange(False)
-arrange(True)
+music = score()
+arrange(music, False)
+arrange(music, True)

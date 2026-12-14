@@ -34,7 +34,7 @@ def check(name, w, h, duration):
         "48000",
     )
     shots = edit["social" if h > w else "film"]
-    if w == 3840 and name != "film-60s-music" or h > w:
+    if w == 3840 and name != "film-72s-music" or h > w:
         midpoints = [
             (a[0] + b[0]) * 15 for a, b in zip(shots, shots[1:] + [[duration]])
         ]
@@ -66,9 +66,9 @@ def check(name, w, h, duration):
     print(name, "seconds per shot", int(video["nb_frames"]) / 30 / len(shots))
 
 
-check("film-60s", 3840, 2160, 60)
-check("film-60s-music", 3840, 2160, 60)
-check("film-60s-1080p", 1920, 1080, 60)
+check("film-72s", 3840, 2160, 72)
+check("film-72s-music", 3840, 2160, 72)
+check("film-72s-1080p", 1920, 1080, 72)
 check("social-30s", 1080, 1920, 30)
 
 
@@ -82,7 +82,7 @@ def measure_cuts():
             "-v",
             "error",
             "-i",
-            out / "shaar-film-60s.mp4",
+            out / "shaar-film-72s.mp4",
             "-vf",
             "scale=160:90:flags=area",
             "-pix_fmt",
@@ -92,7 +92,7 @@ def measure_cuts():
             "-",
         ]
     )
-    frames = np.frombuffer(raw, dtype=np.uint8).reshape(1800, -1)
+    frames = np.frombuffer(raw, dtype=np.uint8).reshape(2160, -1)
     diff = np.abs(np.diff(frames.astype(np.int16), axis=0)).mean(axis=1)
     for shot in edit["film"][1:]:
         index = shot[0] * 30 - 1

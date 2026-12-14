@@ -15,43 +15,56 @@ with libvpx, libx264 and AAC. First build fetches the pinned browser engine
 and the website's Cabinet Grotesk, Switzer and Geist Mono fonts. The build
 uses an active virtual environment or creates one in output/cache.
 
-Export GEMINI_API_KEY before an uncached build. Missing take-Sulafat WAV
-files trigger paid Gemini speech requests, one per missing line. Generated
-performances vary. Preserve output/cache and output/captures for the same
-takes, fonts and history date. Review the transcription and
-listen after regenerating any voice. Remove the corresponding cached take
-when changing a line in narration.json. Run python voice.py --audition
-from this directory in the venv to audition other voices on the second line.
+An uncached build uses paid generation. Export GEMINI_API_KEY first.
+voice.py requests one Charon performance per missing journey-Charon WAV.
+Run python voice.py --audition from this directory for the opening and
+logo lines with four male voices. The approved brand-02 and brand-11
+files take precedence over raw takes. Run python brand.py only with
+the two original pickup WAVs to reuse the same two-syllable reading
+at the reveal and close. music.py requests a Lyria performance
+using music.txt if output/cache/dawn.mp3 is absent. Keep output/cache
+and output/captures to reproduce the reviewed performances and UI.
+After changing a line, move its cached file out before regenerating.
+Review all new audio for spoken directions, pronunciation and timing.
+The score edit assumes the reviewed downbeats at 16.20 and 64.13 seconds.
+Retiming is necessary if a new performance moves those hits.
 
 ## Picture
 
-The bilingual astronomy fixture and hidden probe adapt the app-preview
-pipeline. atlas.py draws the eclipse and star field, authors English and
-Hebrew pages and encodes the transit. capture.py edits only an ignored
-Git archive. Sequence.swift seeds disposable profiles, selects real tabs
-and captures production UI. Viewport.swift doubles Chromium dimensions
-when it reports 1×, restores the native window and requires a 2× bitmap.
-The verification app refuses visible or active windows. Only the disposable
-browser uses the local HTTPS fixture at orbit.shaar.arcusis.com. Its
-temporary certificate is pinned in the probe process. The fixture never
-forwards requests. A stale capture origin triggers a fresh capture.
+The opening follows a stream of tabs and repeated sign-ins into the
+website gateway. Personal and Work become Home and Research. Following
+one eclipse page through a split view and Inspector connects the story
+to a design task. The camera returns through the same gate.
 
-plates.py isolates complete controls and applies selective focus behind
-Nativ. The HTTPS warning comes from the repository's native screenshot.
-Picture in Picture combines real player controls with decoded eclipse
-frames. No desktop capture or external browsing session is used.
+atlas.py draws the Orbit astronomy pages. capture.py edits only an
+ignored Git archive. Sequence.swift seeds two disposable profiles and
+drives real Spaces, split panes, site controls and the Inspector picker.
+Viewport.swift captures each selected surface before restoring focus
+inside the hidden window. It compensates for 1× Chromium by doubling
+the viewport except in Inspector, where resizing would change the
+selected geometry. Native chrome is captured at 2×. The probe refuses
+visible windows or application activation. Only the disposable browser
+uses the temporary HTTPS fixture at orbit.shaar.arcusis.com.
 
-edit.json gives cut times in seconds. render.swift and scene.metal render
-the website gateway, procedural hills, camera movement and type offscreen.
-score.py synthesizes the 120 BPM score, places the voice cues and ducks
-the music. build.sh exports the narrated UHD master, music-only UHD cut,
-narrated 1080p copy, vertical 30-second music edit, poster and one-second
-sheets in output/.
+plates.py prepares native images and concept art. Profile chips, glass
+symbols, the example Orbit extension and the generic prompt are editorial
+illustrations. The scope links use the production ExtensionScopeControl
+in two staged states. No extension is installed. The prompt illustrates
+a user pasting a shortened excerpt and adding a request. No clipboard
+or chat service is used. Global sign-in applies to compatible extensions
+using shared chrome.storage in regular profiles. This film promotes the
+direct Mac release. Do not use it as an App Store preview.
+
+edit.json names the beats. render.swift maps both cuts to the Metal
+camera in scene.metal. score.py fits the orchestral recording, adds
+synthesized hits and ducks under the narrator. build.sh writes a 72-second
+narrated UHD master, music alternate, narrated 1080p copy, 30-second
+narrated portrait edit, poster and one-second sheets under output/.
 
 ## Verification
 
-From marketing/film in the build venv, run python verify.py. It checks
-stream specifications, fully decodes every export and writes a native-size
-midpoint PNG per shot to output/proof. Review those frames and the sheets
-for clipped controls, unwanted data and legibility. Check regenerated voice
-against narration.json. Only reviewed exports belong in distribution.
+From marketing/film in the build venv, run python -B verify.py.
+It checks streams, fully decodes all four files, measures movement at
+the story beats and saves native-size midpoint frames to output/proof.
+Inspect the frames and sheets, listen to each mix, transcribe both
+narrated cuts and check the words against narration.json before delivery.

@@ -69,148 +69,286 @@ float3 valley(float2 p, float t, Plate land, float pan=1.) {
     return mix(c,paper,smoothstep(.78,.989,u));
 }
 
-// Swept enamel bands echo the arcs of the mark.
-float3 ribbons(float2 p,float t,bool dark) {
-    float2 q = p - float2(.41+.14*sin(.4*t),.26+.1*cos(t*.68));
-    float a = atan2(q.y,q.x);
-    float r = length(q*float2(.78,1.))+.058*sin(3.*a+t*.44);
-    float3 c = dark ? mix(ink*.38,forest*.8,exp(-2.9*r)) : mix(paper,float3(.76,.91,.8),exp(-2.*r));
-    for(int k=0;k<6;k++) {
-        float f = float(k);
-        float h = r-.34-.095*f-.09*sin(a+f*.32+t*.37);
-        float gleam = pow(.5+.5*cos(a*2.+t*.74-f*.44),4.);
-        float3 tint = mix(float3(.009,.22,.22),float3(.53,.94,.38),.5+.5*sin(f*.82+t*.31));
-        float3 band = tint*(.34+.52*gleam+.3*exp(-14.*abs(h)));
-        band += (.12+.39*gleam)*exp(-abs(h)*360.);
-        c = mix(c,band,smoothstep(-.002,.003,h)*.93);
+// Flight coordinates use a 1080-point short edge. Each prop is a plane
+// projected into the camera with an independent bank and yaw.
+float aspect(Plate a) { return float(a.get_width())/float(a.get_height()); }
+float2 spin(float2 q, float a) {
+    return float2(q.x*cos(a)-q.y*sin(a),q.x*sin(a)+q.y*cos(a));
+}
+float ease(float t, float a, float b) { return smoothstep(a,b,t); }
+void layer(thread float3 &c, Plate im, float2 p, float2 center, float w,
+           float a=1., float yaw=0., float roll=0., bool card=false) {
+    if(a<.001 || w<1.) return;
+    float2 q=spin(p-center,roll);
+    float z=1.+yaw*q.x/1600.;
+    if(z<.25) return;
+    q/=z;
+    q.x*=sqrt(1.+yaw*yaw);
+    float2 sz=float2(w,w/aspect(im));
+    float2 uv=q/sz+.5;
+    float edge=0.;
+    if(card) {
+        float r=min(34.,sz.y*.072);
+        float2 b=abs(q)-sz*.5+r;
+        edge=min(max(b.x,b.y),0.)+length(max(b,0.))-r;
+        c*=1.-a*.37*exp(-max(0.,edge-q.y*.08)/39.);
+        if(edge>1.)return;
+    } else if(any(uv<0.)||any(uv>1.)) return;
+    float4 v=im.sample(linearSample,uv);
+    if(card) {
+        v.rgb+=.18*exp(-abs(edge)*.67)+.055*abs(yaw)*smoothstep(.5,1.,uv.x-uv.y*.45);
+        v.a*=1.-smoothstep(-1.,1.,edge);
     }
-    float mask = smoothstep(-.35,.49,p.x+.32*p.y);
-    return dark ? mix(ink*.45,c,.09+.91*mask) : mix(paper,c,.035+.22*mask);
+    c=mix(c,v.rgb,a*v.a);
 }
 
-float aspect(Plate image) { return float(image.get_width()) / float(image.get_height()); }
-
-void typeLayer(thread float3 &c, Plate image, float2 p, float2 center, float w, float alpha) {
-    float2 uv = (p-center)/float2(w,w/aspect(image))+.5;
-    if (all(uv>=0.) && all(uv<=1.)) {
-        float4 v = image.sample(linearSample,uv);
-        c = mix(c,v.rgb,v.a*alpha);
-    }
+// Polished glass profile beads with a softbox, rim and transmitted light.
+void bead(thread float3 &c,float2 q,float radius,float3 pigment,float a=1.) {
+    q/=radius;
+    float r=length(q);
+    if(r>2.)return;
+    c+=pigment*.21*a*exp(-5.*abs(r-1.));
+    if(r>=1.)return;
+    float3 n=float3(q,sqrt(1.-r*r));
+    float3 refl=reflect(float3(0,0,-1),n);
+    float k=saturate(.5-.43*n.y-.21*n.x);
+    float3 body=pigment*(.22+.68*k)+.17*float3(.28,.65,.58);
+    body+=pow(saturate(dot(n,normalize(float3(.35,.74,.47)))),9.)*(.26+pigment*.6);
+    body+=float3(.85,1.,.89)*pow(saturate(dot(refl,normalize(float3(-.55,-.69,.35)))),36.);
+    body+=.65*exp(-abs(refl.y+.63)*42.)*smoothstep(-.4,.75,refl.x);
+    body+=pow(1.-n.z,2.)*.76;
+    c=mix(c,body,a*smoothstep(0.,1.8,(1.-r)*radius));
 }
 
-void panel(thread float3 &c, Plate image, float2 p, float2 center, float width,
-           float tilt, float opacity, Plate controls) {
-    float2 size = float2(width,width/aspect(image));
-    float2 q = p-center;
-    q /= max(.35,1.+tilt*q.x/1250.);
-    q.x *= sqrt(1.+tilt*tilt);
-    float radius = width*(aspect(image)>2.5 && aspect(image)<2.6 ? .033 : .013);
-    float2 b = abs(q)-.5*size+radius;
-    float edge = min(max(b.x,b.y),0.)+length(max(b,0.))-radius;
-    c *= 1.-.26*exp(-max(0.,edge-q.y*.12)/53.);
-    if (edge > 1.) return;
-    float2 uv = q/size+.5;
-    float4 card = image.sample(linearSample,uv);
-    float3 color = card.rgb;
-    if(opacity>0.) {
-        float4 native = controls.sample(linearSample,uv);
-        color = mix(color,native.rgb,opacity*native.a);
+float3 space(float2 p,float t) {
+    float2 q=p/1080.;
+    float2 light=float2(.42*sin(t*.35),-.27+.18*cos(t*.21));
+    float3 c=float3(.013,.039,.065)+float3(.016,.24,.22)*exp(-2.5*length(q-light));
+    // Nested light reflected off the inner edge of the gateway.
+    float2 path=spin(q-light*.28,.22*sin(.47*t));
+    float arc=length(float2(path.x,min(path.y+.08,0.)*.77));
+    float travel=arc-.046*t;
+    float ridge=pow(.5+.5*cos(travel*39.),7.);
+    float beam=exp(-abs(arc-.61-.13*sin(t*.6))*6.)*ridge;
+    c+=float3(.065,.175,.102)*beam*(.35+.65*abs(path.x));
+    float mist=noise(q*4.+float2(.09*t,0))+.4*noise(q*9.-.035*t);
+    c+=float3(.012,.064,.05)*mist;
+    // Flowing silk strands. Three tracks converge at the vanishing point.
+    float2 f=spin(q,.2*sin(t*.26));
+    for(int j=0;j<3;++j) {
+        float i=float(j);
+        float h=f.y-(i-1.)*.24-.23*sin(3.1*f.x+t*.47+i*.92);
+        float width=.055+.14*abs(cos(2.*f.x+t*.3+i));
+        float m=h/width;
+        float wave=.5+.5*cos(48.*m+f.x*12.-t*1.6);
+        float glow=exp(-abs(m)*1.75)*(.23+.16*wave)+.3*exp(-abs(m)*37.);
+        c+=mix(float3(.04,.44,.46),float3(.71,.96,.31),i*.5)*glow*(.4+.39*sin(f.x*4.+t*.65+i));
     }
-    color += .08*exp(-abs(edge)*.42);
-    c = mix(c,color,1.-smoothstep(-1.,1.,edge));
+    for(int k=0;k<3;k++) {
+        float z=float(k);
+        float2 cell=q*(8.+7.*z)+float2(.33*t,z+.083*t);
+        float seed=hash(floor(cell));
+        float d=length(fract(cell)-.16-.68*float2(seed,fract(seed*27.)));
+        c+=float3(.87,1.,.71)*exp(-d*d*1700.)*pow(seed,6.)*.62;
+    }
+    return c;
 }
 
 kernel void frame(device uchar4 *out [[buffer(0)]], constant float *args [[buffer(1)]],
-                  array<Plate,10> tex [[texture(0)]], uint2 xy [[thread_position_in_grid]]) {
-    float t=args[0], s=args[1], duration=args[2], id=args[3];
-    float2 size=float2(args[4],args[5]);
-    float2 p=(float2(xy)+.5-size*.5)*1080./min(size.x,size.y);
-    bool v=size.x<size.y;
-    float phase=s/duration;
-    float3 c;
-    if (id==-4.) {
-        c=valley((p-float2(335,0))/1100.,2.35,tex[0]);
-        c=mix(c,ink*.54,.78*(1.-smoothstep(-850.,125.,p.x)));
-        typeLayer(c,tex[1],p,float2(-674,-221),161.,1.);
-        float4 word = tex[2].sample(linearSample,(p-float2(-360,-221))/float2(362.,362./aspect(tex[2]))+.5);
-        if(abs(p.x+360.)<181. && abs(p.y+221.)<181./aspect(tex[2])) c=mix(c,paper,word.a);
-        float2 uv = (p-float2(-441,-37))/float2(621.,621./aspect(tex[3]))+.5;
-        if(all(uv>0.) && all(uv<1.)) c=mix(c,paper,tex[3].sample(linearSample,uv).a);
-    } else if (id==-1. || id==-5. || id==-6.) {
-        float time = id==-5. ? .22+phase*1.45 : id==-6. ? 4.1+4.9*phase : (v?0.:2.1)+(v?9.:6.9)*phase;
-        float pan = v?.12:(id==-5.?2.25:.15);
-        c=valley(p/(v?1960.:1080.),time,tex[0],pan);
-    } else if(id==-2. || id==-3.) {
-        bool end=id==-3.;
-        float pull=exp(-9.*s);
-        float2 lock=p/(.95+.09*phase+.14*pull);
-        c=mix(paper,ribbons(p/1130.,t,false),.43);
-        float y=end?(v?-290.:-170.):-65.;
-        if(v) {
-            typeLayer(c,tex[1],lock,float2(0,y-100.),285.,1.);
-            typeLayer(c,tex[2],lock,float2(0,y+185.),470.,1.);
-        } else {
-            typeLayer(c,tex[1],lock,float2(-263,y),225.,1.);
-            typeLayer(c,tex[2],lock,float2(144,y),465.,1.);
+                  array<Plate,31> tex [[texture(0)]], uint2 xy [[thread_position_in_grid]]) {
+    float t=args[0];
+    float2 size=float2(args[1],args[2]);
+    bool v=size.y>size.x, poster=args[3]>.5;
+    float2 p=(float2(xy)+.5-size*.5)*(1080./min(size.x,size.y));
+    float W=v?960.:1510.;
+    float3 mint=float3(.13,.92,.61),blue=float3(.21,.58,1.),gold=float3(1.,.65,.14);
+    float3 c=space(p,t);
+    if(t<14. || poster) {
+        float align=ease(t,6.7,10.65);
+        float open=ease(t,8.2,11.5);
+        if(open>0.) c=mix(c,valley(p/1080.,(t-9.)*1.8,tex[0]),open);
+        for(int j=23;j>=0;--j) {
+            float i=float(j),seed=hash(float2(i,3.2));
+            float z=.98+i*.119-.052*t;
+            float ang=2.4*i+.24*t;
+            float2 q=float2((v?390.:710.)*cos(ang), (v?820.:470.)*sin(ang*1.35));
+            q+=float2(165.*sin(i+t*.56),81.*cos(t+i));
+            q/=z;
+            float side=j%2==0?1.:-1.;
+            float trail=fract(i*.127-.38*t);
+            // Newly distant props fade in at either side of the path.
+            float edgeFade=smoothstep(0.,.17,trail)*(1.-smoothstep(.83,1.,trail));
+            float2 lane=float2(side*(v?520.:1010.)*trail,410.*trail*trail-28.);
+            // Keep a readable prompt in the eddy before the cards line up.
+            if(j==0) q=mix(q,float2(0.,32.*sin(t)),ease(t,.1,1.9)*(1.-ease(t,3.2,5.3)));
+            q=mix(q,lane,align);
+            float w=mix((j%3==0?505.:355.)/z,35.+310.*trail,align);
+            float a=(1.-ease(t,10.1,11.72))*(1.-.48*float(j)/24.)*mix(1.,edgeFade,ease(t,6.65,7.22));
+            float yaw=mix(.64*sin(i+.71*t),side*.86,align);
+            float roll=(seed-.5)*(.75-.66*align);
+            if(j%5==1 || j==4) bead(c,q,w*.21,j%2==0?mint:gold,a);
+            else {
+                uint slot=j%6==0?14:j%6==2?15:j%6==3?12:j%6==4?7:10;
+                layer(c,tex[slot],p,q,w,a,yaw,roll,true);
+            }
         }
-        typeLayer(c,tex[3],lock,float2(0,y+(v?366.:220.)+84.*pull),v?775.:806.,smoothstep(.08,.36,s));
+        if(poster) {
+            c=valley(p/1080.,2.13,tex[0],1.45);
+            for(int i=0;i<3;i++) {
+                float f=float(i);
+                float2 center=float2(-638.+f*270.,208.-f*94.);
+                layer(c,tex[i==0?6:i==1?7:8],p,center,490.-f*45.,1.,-.42,.12-.045*f,true);
+            }
+            layer(c,tex[1],p,float2(-705,-278),129.);
+            layer(c,tex[2],p,float2(-481,-278),258.);
+        }
+    } else if(t<16. || t>=64.) {
+        bool end=t>=64.;
+        float s=end?t-66.:t-14.;
+        float reveal=ease(s,-.08,.45);
+        c=paper;
+        if(s<0.)c=valley(p/1080.,(2.+s)*4.5,tex[0],-1.);
+        if(s>=0.) {
+            float echo=length((p-float2(0,270.))/1080.)-s*.38;
+            c-=float3(.135,.034,.082)*exp(-abs(echo)*11.)*(1.-ease(s,1.,3.));
+        }
+        float y=end?-119.:0.;
+        float2 lock=p/(1.+.14*exp(-max(0.,s)*5.)+.022*s);
+        layer(c,tex[1],lock,float2(-253,y),213.,reveal);
+        layer(c,tex[2],lock,float2(139,y),455.,reveal);
         if(end) {
-            typeLayer(c,tex[4],lock,float2(0,v?351.:261.),257.,smoothstep(.32,.62,s));
-            typeLayer(c,tex[5],lock,float2(0,v?455.:345.),v?500.:424.,smoothstep(.5,.75,s));
+            layer(c,tex[3],p,float2(0,100),v?842.:892.,ease(s,.48,1.1));
+            layer(c,tex[4],p,float2(0,253),266.,ease(s,v?1.35:2.26,v?1.8:2.74));
+            layer(c,tex[5],p,float2(0,348),452.,ease(s,v?1.8:2.75,v?2.35:3.3));
         }
     } else {
-        bool reverse=args[6]>.5;
-        float dir=reverse?-1.:1.;
-        float rise=exp(-11.*s);
-        float ease=phase*.48+.52*smoothstep(0.,1.,phase);
-        float push=reverse?1.-ease:ease;
-        bool detail=id==1.;
-        bool movie=id>=2.;
-        float ratio=aspect(tex[6]);
-        float2 pos;
-        float w, titleY, labelY;
-        bool side=detail && !v && ratio<1.5;
-        bool inlineTitle=!v && !side && ratio<1.95;
-        c=ribbons(float2(p.x+dir*phase*170.,p.y)/1050.,t*1.3,!detail);
-        if(v) {
-            pos=float2(0,210.-42.*ease);
-            w=min(970.,925.*ratio)*(.91+.09*push);
-            titleY=-456.;
-            labelY=-589.;
-        } else if(side) {
-            pos=float2(225.+dir*12.*(ease-.5),0);
-            w=min(1368.,996.*ratio)*(.98+.02*push);
-            titleY=21.;
-            labelY=-58.;
+        c=mix(paper,c,ease(t,16.,16.8));
+        float2 origin=float2(0);
+        if(t<28.) {
+            float enter=ease(t,16.,17.3), click=ease(t,20.92,21.53);
+            float order=ease(t,22.4,24.);
+            float zoom=ease(t,25.28,25.99);
+            for(int j=0;j<2;j++) {
+                float k=float(j), sign=k*2.-1.;
+                float active=j==0?1.-click:click;
+                float angle=.46*sin(t*1.4+k*3.)*(1.-order);
+                float2 loc=float2(sign*(v?0.:186.)+angle*96.,sign*(v?294.:177.)+24.*sin(t+k));
+                loc=mix(loc,float2(v?0.:sign*405.,v?sign*415.:0.),order);
+                float w=(v?725.:810.)*(.79+.21*active)*(1.-.32*order);
+                float preview=ease(t,18.,19.17)*(1.-ease(t,22.25,23.26));
+                loc=mix(loc,float2(sign*(v?220.:299.),v?-514.:-393.),preview);
+                w=mix(w,v?405.:511.,preview);
+                float a=enter*(1.-ease(t,25.15,25.46));
+                if(order>0.)layer(c,tex[26+j],p,loc+float2(0,98.),v?418.:492.,order*a,sign*.19*(1.-zoom),0.,true);
+                loc.y-=order*(v?284.:325.);
+                layer(c,tex[12+j],p,loc,w,a,angle,.045*angle,true);
+                float2 beadPos=loc+float2(sign*(v?0.:w*.59+100.),v?-238.:0.);
+                bead(c,p-beadPos,148.-66.*enter+22.*active,j==0?mint:blue,a*(1.-order)*(1.-preview));
+            }
+            float preview=ease(t,18.81,19.33)*(1.-ease(t,22.05,22.46));
+            float2 shelf=float2(0,v?0.:94.);
+            float hero=v?955.:1250.;
+            layer(c,tex[6],p,shelf-float2(1100.*click,0),hero,preview*(1.-click),-.16*click,0.,true);
+            layer(c,tex[7],p,shelf+float2(1100.*(1.-click),0),hero,preview*click,.16*(1.-click),0.,true);
+            float2 tap=float2(v?225.:321.,v?-506.:-383.);
+            float2 under=float2(mix(v?-220.:-299.,v?220.:299.,click),v?-436.:-311.);
+            float2 bar=abs(p-under);
+            c+=mint*preview*exp(-.035*max(bar.x-132.,0.)-.22*bar.y);
+            layer(c,tex[29],p,tap+float2(274.,190.)*(1.-ease(t,19.72,20.91)),110.-18.*sin(click*3.14),ease(t,19.5,20.)*(1.-ease(t,21.2,21.75)));
+            c+=.6*mint*exp(-.1*abs(length(p-tap)-click*233.))*sin(3.14159*click);
+            layer(c,tex[7],p,origin,W*(.68+.32*zoom+.02*sin(t)),zoom,-.24*(1.-zoom),0.,true);
+        } else if(t<33.) {
+            float split=ease(t,28.17,30.2);
+            float exit=ease(t,32.35,33.);
+            float w=W*(1.+.026*sin(t)-.22*exit);
+            // A traveling seam reveals the two live Chromium panes.
+            float seam=(p.x/w+.5)-(1.08-1.16*split);
+            layer(c,tex[7],p,origin,w,1.-exit,0.,0.,true);
+            layer(c,tex[8],p,origin,w,(1.-exit)*smoothstep(-.03,.03,seam),0.,0.,true);
+            if(abs(p.y)<w*.31)c+=mint*exp(-abs(seam)*145.)*sin(split*3.14159);
+        } else if(t<43.) {
+
+            float swap=ease(t,40.62,41.55);
+            float end=ease(t,42.42,43.);
+            float fav=ease(t,37.55,38.55);
+            float2 dock=float2(v?0.:366.,v?205.:0.);
+            float show=ease(t,34.3,35.45)*(1.-end);
+            for(int j=0;j<2;j++) {
+                float s=j==0?1.-swap:swap;
+                float shift=(j==0?-1.:1.)*(1.-s)*1040.;
+                float2 loc=dock+(v?float2(shift,0.):float2(0.,shift));
+                layer(c,tex[26+j],p,loc,714.-64.*s,show*s,.11*sin(t),0.,true);
+            }
+            float2 center=float2(v?0.:-413.,v?-486.:0.);
+            float intro=ease(t,33.,33.6);
+            for(int j=0;j<3;j++){
+                float i=float(j)-1.,a=ease(t,34.36+.32*i,35.73+.34*i);
+                float2 start=float2(i*(v?310.:475.),79.*i*i+(v?160.:0.));
+                float2 to=dock+float2(-218.,-21.+i*61.);
+                float2 q=mix(start,to,a)+float2(0.,-147.*sin(a*3.14159));
+                bead(c,p-q,mix(v?131.:195.,20.,a),j==0?blue:j==1?mint:gold,intro*(1.-a));
+                layer(c,tex[16],p,q,mix(v?138.:212.,25.,a),intro*(1.-a),.27*i);
+            }
+            float2 title=float2(center.x*ease(t,33.85,34.49),mix(v?-324.:-365.,center.y,ease(t,35.18,35.85)));
+            layer(c,tex[24],p,title,v?392.:425.,intro*(1.-fav));
+            layer(c,tex[25],p,center,v?742.:675.,fav*(1.-end));
+            float pulse=fract(t*.68);
+            float2 favPoint=dock+float2(swap*153.-75.,-342.);
+            float rr=length(p-favPoint);
+            c+=mint*.5*exp(-abs(rr-106.*pulse)*.13)*sin(3.14159*pulse)*fav*(1.-end);
+            float2 star=center+float2(0,v?-168.:-205.);
+            layer(c,tex[17],p,star,133.+33.*sin(t*3.),fav*(1.-end));
+        } else if(t<57.) {
+            float tap=ease(t,44.8,45.25), planes=ease(t,45.3,46.8);
+            float key=ease(t,48.48,49.4), back=ease(t,50.54,51.41);
+            float site=ease(t,53.47,54.12), fade=1.-ease(t,56.4,57.);
+            float stack=planes*(1.-back);
+            for(int j=0;j<2;j++) {
+                float sign=j==0?-1.:1.;
+                float2 center=float2(sign*(v?0.:200.)*stack,sign*(v?397.:289.)*stack);
+                float visibility=(j==0?ease(t,43.,43.55):stack)*(1.-ease(t,53.01,53.54));
+                float w=(v?951.:1450.)*(1.-.31*stack);
+                float angle=.23*sin(t)*stack;
+                float choose=tap*(1.-ease(t,52.24,52.94));
+                layer(c,tex[18],p,center,w,visibility*(1.-choose),angle,0.,true);
+                layer(c,tex[19],p,center,w,visibility*choose,angle,0.,true);
+                layer(c,tex[12+j],p,center-float2(w*.331,w*.18),w*.33,visibility*stack,angle,0.,true);
+            }
+            float2 aim=float2((v?364.:542.),48.);
+            float point=ease(t,43.7,44.33)*(1.-ease(t,45.,45.47))+ease(t,51.41,51.8)*(1.-ease(t,52.52,53.));
+            layer(c,tex[29],p,aim+float2(91.,109.)*(1.-point),98.,point);
+            float move=ease(t,46.,47.65);
+            float2 route=mix(float2(-599.,-289.),float2(-199.,289.),move);
+            route.x+=398.*sin(move*3.14159);
+            route*=1.-key;
+            float alpha=stack*(1.-ease(t,47.39,47.72));
+            layer(c,tex[28],p,route,192.+80.*sin(3.14*move),alpha);
+            bead(c,p,138.,mint,key*stack);
+            layer(c,tex[20],p,origin,175.,key*stack);
+            layer(c,tex[11],p,origin,W*(.76+.24*site+.02*sin(t)),site*fade,.13*sin(t),0.,true);
         } else {
-            pos=float2(dir*40.*(ease-.5),inlineTitle?63.:90.);
-            w=min(1540.,(inlineTitle?890.:766.)*ratio)*(.96+.04*push);
-            titleY=inlineTitle?-460.:-381.;
-            labelY=inlineTitle?titleY:-466.;
+            float start=ease(t,57.,57.42), pick=ease(t,57.78,58.47);
+            float paste=ease(t,60.7,61.48);
+            float w=W*(.95+.07*pick);
+            layer(c,tex[30],p,origin,w,start*(1.-pick)*(1.-paste),0.,0.,true);
+            layer(c,tex[9],p,origin,w,pick*(1.-paste),0.,0.,true);
+            float2 aim=mix(float2(-.19,.03),float2(.285,-.159),ease(t,58.95,60.3))*w;
+            aim+=float2(185.,-98.)*(1.-ease(t,57.15,57.86));
+            float2 cross=abs(p-aim);
+            if(max(cross.x,cross.y)<39. && min(cross.x,cross.y)<2.5) c=mix(c,paper,start*(1.-pick));
+            layer(c,tex[29],p,aim+float2(22.,23.),81.,pick*(1.-paste));
+            if(t>63.55)c=mix(c,valley(p/1080.,0.,tex[0],-1.),ease(t,63.55,64.));
+            float a=paste*(1.-ease(t,63.67,64.));
+            float width=W*(.86+.14*paste);
+            layer(c,tex[23],p,float2(0,v?-458.:-399.),526.,a);
+            layer(c,tex[21],p,float2(0,54.),width,a,0.,0.,true);
+            float2 line=float2(.106*width,54.+.103*width);
+            float2 uv=(p-line)/width;
+            float row=clamp(floor((uv.y+.077)*19.5),0.,2.);
+            float chars=(t-61.21)*1.82-row;
+            if(uv.x<.662*(chars-.5))layer(c,tex[22],p,line,.662*width,a);
         }
-        float tilt=dir*(.034*(1.-2.*phase)+rise*.012);
-        pos.y+=rise*5.;
-        float alpha=movie?(id==2.?1.-smoothstep(.58,.99,phase):0.):0.;
-        if(id==3. && !v) {
-            float fill=smoothstep(.49,.995,phase);
-            w=mix(1424.,2040.,fill);
-            pos*=1.-fill;
-            tilt*=1.-fill;
-        }
-        panel(c,tex[6],p,pos,w,tilt,alpha,tex[7]);
-        float titleH=v?105.:inlineTitle?62.:78.;
-        float titleW=min(v?933.:side?390.:1470.,titleH*aspect(tex[9]));
-        float labelW=aspect(tex[8])*(v?31.:24.);
-        float labelX=side?-898.+labelW*.5:inlineTitle?-(titleW+35.)*.5:0.;
-        float titleX=side?-898.+titleW*.5:inlineTitle?(labelW+35.)*.5:0.;
-        float opacity=id==3.?1.-smoothstep(.44,.57,phase):1.;
-        typeLayer(c,tex[8],p,float2(labelX,labelY),labelW,opacity);
-        typeLayer(c,tex[9],p,float2(titleX+dir*12.*rise,titleY+8.*rise),
-                  titleW,opacity*(1.-.65*rise));
-        // A moving rim crosses the cut without masking the controls.
-        float rim=(p.x-.19*p.y)/1080.+1.26-2.62*smoothstep(0.,.36,s);
-        c+=float3(.11,.15,.08)*exp(-31.*abs(rim));
     }
-    c += (hash(float2(xy)+fract(t)*30.)-.5)*.009;
+    c+=(hash(float2(xy)+fract(t)*30.)-.5)*.009;
     out[xy.y*uint(size.x)+xy.x]=uchar4(uchar3(saturate(c)*255.+.5),255);
 }

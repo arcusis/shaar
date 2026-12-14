@@ -49,33 +49,29 @@ struct Shot: Decodable {
 let data = try Data(contentsOf: URL(fileURLWithPath: "edit.json"))
 let cuts = try JSONDecoder().decode([String: [Shot]].self, from: data)
 let edit = cuts[vertical ? "social" : "film"]!
-let length = vertical ? 30 : 60
-let specials = ["dawn": -5, "gate": -1, "brand": -2, "return": -6, "end": -3]
-let details = ["profiles", "search", "choice", "permissions", "warning", "incognito", "protection"]
+let length = vertical ? 30 : 72
 let output = FileHandle.standardOutput
+let keys = ["land","logo","name","tag","free","url",
+            "home","sky","split","inspect","article","permissions",
+            "personal","research","signin","transit","bookmark","star",
+            "scope","global","key","chat","prompt","copy","pin","favorites",
+            "dock","workDock","fly","cursor","example"]
+let assets = try keys.map(plate)
 for i in 0..<(length * 30) {
     if poster && i != 0 { continue }
     if preview && i % 30 != 15 { continue }
+    // Re-camera the portrait cut on the same path, skipping whole passages.
     let index = edit.lastIndex { $0.start <= i / 30 }!
     let shot = edit[index]
-    let key = shot.key
+    let start = cuts["film"]!.first { $0.key == shot.key }!.start
     let next = index+1 < edit.count ? edit[index+1].start : length
-    let elapsed = i - shot.start * 30
-    let movie = key == "player" || key == "cinema"
-    let layout = movie ? (key == "player" ? 2 : 3) : (details.contains(key) ? 1 : 0)
-    let id = poster ? -4 : specials[key] ?? layout
-    var params = [Float(i)/30, Float(elapsed)/30, Float(next-shot.start), Float(id),
-                  Float(width), Float(height), Float(index % 2)]
-    var keys = ["land","logo","name","tag","free","url"]
-    if id >= 0 {
-        let frame = "pip-\(elapsed + (key == "cinema" ? 90 : 0))"
-        let plateKey = key == "query4" ? "step\(min(4, elapsed/12 + 1))" : key
-        keys += [movie ? frame : plateKey, movie ? "controls" : "logo", key+"Label", key+"Title"]
-    } else {
-        keys += Array(repeating: "logo", count: 4)
-    }
-    let assets = try keys.map(plate)
-    if movie { textures.removeValue(forKey: keys[6]) }
+    let stop = next == length ? 72 : cuts["film"]!.first { $0.key == edit[index+1].key }!.start
+    let until = ["switch": 22, "spaces": 26, "favorites": 42, "pins": 38,
+                 "split": 33, "drift": 7, "end": 70]
+    let end = vertical ? until[shot.key] ?? stop : stop
+    let phase = Float(i - shot.start * 30) / Float((next-shot.start)*30)
+    let t = Float(start) + phase * Float(end-start)
+    var params = [poster ? 10.4 : t, Float(width), Float(height), poster ? 1 : 0]
     try autoreleasepool {
         let command = queue.makeCommandBuffer()!
         let encoder = command.makeComputeCommandEncoder()!

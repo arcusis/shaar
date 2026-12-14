@@ -1,0 +1,262 @@
+#!/usr/bin/env python3
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""Keep Shaar's Mac App Store listing in App Store Connect in sync with the repository.
+
+marketing/appstore/listing.json is the source of truth for the listing text, age rating,
+price and availability. The App Store Connect API key comes from the environment, as for
+release-appstore.sh: SHAAR_ASC_KEY_ID, SHAAR_ASC_ISSUER_ID and AuthKey_<id>.p8 in
+SHAAR_ASC_PRIVATE_KEYS_DIR or ~/.appstoreconnect/private_keys.
+
+  python3 scripts/appstore_listing.py status
+  python3 scripts/appstore_listing.py apply
+  python3 scripts/appstore_listing.py media --screenshots <dir> --preview <mp4>
+
+`apply` overwrites the listing fields with the file. `media` uploads 2880 x 1800 screenshots
+and one app preview and refuses to add to a set that already has assets.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import hashlib
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+LISTING = ROOT / "marketing" / "appstore" / "listing.json"
+API = "https://api.appstoreconnect.apple.com"
+FREQUENCY_FIELDS = (
+    "alcoholTobaccoOrDrugUseOrReferences", "contests", "gamblingSimulated", "gunsOrOtherWeapons",
+    "horrorOrFearThemes", "matureOrSuggestiveThemes", "medicalOrTreatmentInformation",
+    "profanityOrCrudeHumor", "sexualContentGraphicAndNudity", "sexualContentOrNudity",
+    "violenceCartoonOrFantasy", "violenceRealistic", "violenceRealisticProlongedGraphicOrSadistic",
+)
+BOOLEAN_FIELDS = (
+    "advertising", "ageAssurance", "datingAndRelationships", "gambling", "healthOrWellnessTopics",
+    "lootBox", "messagingAndChat", "parentalControls", "sharedLocation", "socialMedia",
+    "socialMediaAgeRestricted", "userGeneratedContent",
+)
+TEXT_LIMITS = {"promotionalText": 170, "description": 4000, "keywords": 100}
+
+
+def load_listing(path: Path = LISTING) -> dict:
+    listing = json.loads(path.read_text(encoding="utf-8"))
+    for field, limit in TEXT_LIMITS.items():
+        if len(listing["version"][field]) > limit:
+            raise ValueError(f"{field} is longer than {limit} characters")
+    if len(listing["appInfo"]["subtitle"]) > 30:
+        raise ValueError("subtitle is longer than 30 characters")
+    return listing
+
+
+def b64url(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+def make_token(key_id: str, issuer: str, private_key_pem: bytes, now: int | None = None) -> str:
+    """Build the ES256 JSON Web Token that App Store Connect accepts for 20 minutes."""
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec, utils
+
+    now = int(time.time()) if now is None else now
+    header = b64url(json.dumps({"alg": "ES256", "kid": key_id, "typ": "JWT"}).encode())
+    claims = b64url(json.dumps({"iss": issuer, "iat": now, "exp": now + 1100, "aud": "appstoreconnect-v1"}).encode())
+    signing_input = f"{header}.{claims}".encode()
+    key = serialization.load_pem_private_key(private_key_pem, password=None)
+    r, s = utils.decode_dss_signature(key.sign(signing_input, ec.ECDSA(hashes.SHA256())))
+    return f"{header}.{claims}.{b64url(r.to_bytes(32, 'big') + s.to_bytes(32, 'big'))}"
+
+
+class Client:
+    def __init__(self) -> None:
+        key_id = os.environ.get("SHAAR_ASC_KEY_ID", "")
+        self.issuer = os.environ.get("SHAAR_ASC_ISSUER_ID", "")
+        if not key_id or not self.issuer:
+            sys.exit("error: set SHAAR_ASC_KEY_ID and SHAAR_ASC_ISSUER_ID (App Store Connect API key).")
+        folder = Path(os.environ.get("SHAAR_ASC_PRIVATE_KEYS_DIR", Path.home() / ".appstoreconnect" / "private_keys"))
+        key_file = folder / f"AuthKey_{key_id}.p8"
+        if not key_file.is_file():
+            sys.exit(f"error: AuthKey_{key_id}.p8 not found in the private keys folder.")
+        self.key_id, self.key = key_id, key_file.read_bytes()
+
+    def call(self, method: str, path: str, body: dict | None = None) -> dict:
+        url = path if path.startswith("http") else API + path
+        request = urllib.request.Request(url, method=method, data=json.dumps(body).encode() if body else None)
+        request.add_header("Authorization", f"Bearer {make_token(self.key_id, self.issuer, self.key)}")
+        request.add_header("Content-Type", "application/json")
+        try:
+            with urllib.request.urlopen(request, timeout=120) as response:
+                raw = response.read()
+        except urllib.error.HTTPError as error:
+            sys.exit(f"error: {method} {path} returned {error.code}: {error.read().decode()[:600]}")
+        return json.loads(raw) if raw else {}
+
+    def patch(self, kind: str, ident: str, attributes: dict) -> None:
+        self.call("PATCH", f"/v1/{kind}/{ident}", {"data": {"type": kind, "id": ident, "attributes": attributes}})
+
+
+def editable_version(client: Client, app_id: str) -> dict:
+    for version in client.call("GET", f"/v1/apps/{app_id}/appStoreVersions")["data"]:
+        if version["attributes"]["platform"] == "MAC_OS" and version["attributes"]["appStoreState"] in (
+            "PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED"
+        ):
+            return version
+    sys.exit("error: no editable macOS App Store version.")
+
+
+def localization(client: Client, path: str, locale: str) -> dict:
+    for item in client.call("GET", path)["data"]:
+        if item["attributes"]["locale"] == locale:
+            return item
+    sys.exit(f"error: no {locale} localization at {path}.")
+
+
+def all_pages(client: Client, path: str) -> list[dict]:
+    items: list[dict] = []
+    while path:
+        page = client.call("GET", path)
+        items += page["data"]
+        path = page.get("links", {}).get("next")
+    return items
+
+
+def apply_listing(client: Client, listing: dict) -> None:
+    app, version_text, info_text = listing["app"], listing["version"], listing["appInfo"]
+    version = editable_version(client, app["appleId"])
+    client.patch("appStoreVersions", version["id"], {"copyright": version_text["copyright"]})
+    loc = localization(client, f"/v1/appStoreVersions/{version['id']}/appStoreVersionLocalizations", app["locale"])
+    client.patch("appStoreVersionLocalizations", loc["id"], {k: v for k, v in version_text.items() if k != "copyright"})
+
+    info = client.call("GET", f"/v1/apps/{app['appleId']}/appInfos")["data"][0]
+    info_loc = localization(client, f"/v1/appInfos/{info['id']}/appInfoLocalizations", app["locale"])
+    client.patch("appInfoLocalizations", info_loc["id"],
+                 {"subtitle": info_text["subtitle"], "privacyPolicyUrl": info_text["privacyPolicyUrl"]})
+    client.call("PATCH", f"/v1/appInfos/{info['id']}", {"data": {"type": "appInfos", "id": info["id"], "relationships": {
+        "primaryCategory": {"data": {"type": "appCategories", "id": info_text["primaryCategory"]}}}}})
+
+    rating = listing["ageRating"]
+    declaration = client.call("GET", f"/v1/appInfos/{info['id']}/ageRatingDeclaration")["data"]
+    client.patch("ageRatingDeclarations", declaration["id"], {
+        **{field: rating["otherContent"] for field in FREQUENCY_FIELDS},
+        **{field: False for field in BOOLEAN_FIELDS},
+        "unrestrictedWebAccess": rating["unrestrictedWebAccess"],
+    })
+    apply_price(client, app["appleId"], listing["pricing"])
+    apply_availability(client, app["appleId"], listing["availability"])
+    print("listing applied")
+
+
+def apply_price(client: Client, app_id: str, pricing: dict) -> None:
+    if pricing["price"] != "free":
+        sys.exit("error: only a free price is supported.")
+    points = client.call("GET", f"/v1/apps/{app_id}/appPricePoints?filter[territory]={pricing['baseTerritory']}&limit=5")["data"]
+    free = next(p for p in points if float(p["attributes"]["customerPrice"]) == 0)
+    client.call("POST", "/v1/appPriceSchedules", {
+        "data": {"type": "appPriceSchedules", "relationships": {
+            "app": {"data": {"type": "apps", "id": app_id}},
+            "baseTerritory": {"data": {"type": "territories", "id": pricing["baseTerritory"]}},
+            "manualPrices": {"data": [{"type": "appPrices", "id": "${free}"}]}}},
+        "included": [{"type": "appPrices", "id": "${free}", "attributes": {"startDate": None},
+                      "relationships": {"appPricePoint": {"data": {"type": "appPricePoints", "id": free["id"]}}}}],
+    })
+
+
+def apply_availability(client: Client, app_id: str, availability: dict) -> None:
+    excluded = set(availability["excludedTerritories"])
+    current = client.call("GET", f"/v1/apps/{app_id}/appAvailabilityV2")["data"]
+    entries = all_pages(client, f"/v2/appAvailabilities/{current['id']}/territoryAvailabilities?include=territory&limit=200")
+    for entry in entries:
+        territory = entry["relationships"]["territory"]["data"]["id"]
+        wanted = territory not in excluded
+        if entry["attributes"]["available"] != wanted:
+            client.patch("territoryAvailabilities", entry["id"], {"available": wanted})
+
+
+def upload_asset(client: Client, kind: str, set_kind: str, set_id: str, path: Path, extra: dict | None = None) -> str:
+    data = path.read_bytes()
+    created = client.call("POST", f"/v1/{kind}", {"data": {"type": kind,
+        "attributes": {"fileName": path.name, "fileSize": len(data), **(extra or {})},
+        "relationships": {set_kind: {"data": {"type": set_kind + "s", "id": set_id}}}}})["data"]
+    for operation in created["attributes"]["uploadOperations"]:
+        chunk = data[operation["offset"]: operation["offset"] + operation["length"]]
+        request = urllib.request.Request(operation["url"], data=chunk, method=operation["method"])
+        for header in operation.get("requestHeaders", []):
+            request.add_header(header["name"], header["value"])
+        urllib.request.urlopen(request, timeout=300).close()
+    client.patch(kind, created["id"], {"uploaded": True, "sourceFileChecksum": hashlib.md5(data).hexdigest()})
+    return created["id"]
+
+
+def asset_set(client: Client, loc_id: str, kind: str, attribute: str, value: str) -> str:
+    for item in client.call("GET", f"/v1/appStoreVersionLocalizations/{loc_id}/{kind}")["data"]:
+        if item["attributes"][attribute] == value:
+            return item["id"]
+    return client.call("POST", f"/v1/{kind}", {"data": {"type": kind, "attributes": {attribute: value},
+        "relationships": {"appStoreVersionLocalization": {"data": {"type": "appStoreVersionLocalizations", "id": loc_id}}}}})["data"]["id"]
+
+
+def upload_media(client: Client, listing: dict, screenshots: Path, preview: Path) -> None:
+    app, media = listing["app"], listing["media"]
+    version = editable_version(client, app["appleId"])
+    loc = localization(client, f"/v1/appStoreVersions/{version['id']}/appStoreVersionLocalizations", app["locale"])
+    shots = sorted(screenshots.glob(f"*-{media['screenshots']['size']}.png"))
+    if not 1 <= len(shots) <= 10:
+        sys.exit(f"error: expected 1 to 10 screenshots named *-{media['screenshots']['size']}.png, found {len(shots)}.")
+    shot_set = asset_set(client, loc["id"], "appScreenshotSets", "screenshotDisplayType", media["screenshots"]["displayType"])
+    if client.call("GET", f"/v1/appScreenshotSets/{shot_set}/appScreenshots")["data"]:
+        sys.exit("error: the screenshot set already has screenshots; remove them in App Store Connect first.")
+    for shot in shots:
+        upload_asset(client, "appScreenshots", "appScreenshotSet", shot_set, shot)
+    preview_set = asset_set(client, loc["id"], "appPreviewSets", "previewType", media["appPreview"]["previewType"])
+    if client.call("GET", f"/v1/appPreviewSets/{preview_set}/appPreviews")["data"]:
+        sys.exit("error: the app preview set already has a preview; remove it in App Store Connect first.")
+    upload_asset(client, "appPreviews", "appPreviewSet", preview_set, preview,
+                 {"mimeType": "video/mp4", "previewFrameTimeCode": media["appPreview"]["frameTimeCode"]})
+    print(f"uploaded {len(shots)} screenshots and 1 app preview; App Store Connect processes them asynchronously")
+
+
+def print_status(client: Client, listing: dict) -> None:
+    app_id = listing["app"]["appleId"]
+    for version in client.call("GET", f"/v1/apps/{app_id}/appStoreVersions")["data"]:
+        attributes = version["attributes"]
+        print(attributes["platform"], attributes["versionString"], attributes["appStoreState"])
+        for loc in client.call("GET", f"/v1/appStoreVersions/{version['id']}/appStoreVersionLocalizations")["data"]:
+            sets = client.call("GET", f"/v1/appStoreVersionLocalizations/{loc['id']}/appScreenshotSets")["data"]
+            previews = client.call("GET", f"/v1/appStoreVersionLocalizations/{loc['id']}/appPreviewSets")["data"]
+            counts = [len(client.call("GET", f"/v1/appScreenshotSets/{s['id']}/appScreenshots")["data"]) for s in sets]
+            preview_counts = [len(client.call("GET", f"/v1/appPreviewSets/{p['id']}/appPreviews")["data"]) for p in previews]
+            print(f"  {loc['attributes']['locale']}: {sum(counts)} screenshots, {sum(preview_counts)} app previews")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("status")
+    commands.add_parser("apply")
+    media = commands.add_parser("media")
+    media.add_argument("--screenshots", type=Path, required=True)
+    media.add_argument("--preview", type=Path, required=True)
+    args = parser.parse_args(argv)
+
+    listing = load_listing()
+    client = Client()
+    if args.command == "status":
+        print_status(client, listing)
+    elif args.command == "apply":
+        apply_listing(client, listing)
+    else:
+        upload_media(client, listing, args.screenshots, args.preview)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

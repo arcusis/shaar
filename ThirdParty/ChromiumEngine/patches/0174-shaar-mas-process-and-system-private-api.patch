@@ -1,0 +1,525 @@
+diff --git a/base/allocator/BUILD.gn b/base/allocator/BUILD.gn
+index f2e33bd..6e11b32 100644
+--- a/base/allocator/BUILD.gn
++++ b/base/allocator/BUILD.gn
+@@ -29,6 +29,7 @@ if (is_apple) {
+     deps = [
+       ":buildflags",
+       "//base/allocator/partition_allocator:buildflags",
++      "//build:mas_buildflags",
+     ]
+   }
+ }
+diff --git a/base/allocator/early_zone_registration_apple.cc b/base/allocator/early_zone_registration_apple.cc
+index 416e541..1c6b186 100644
+--- a/base/allocator/early_zone_registration_apple.cc
++++ b/base/allocator/early_zone_registration_apple.cc
+@@ -197,15 +197,33 @@ void EarlyMallocZoneRegistration() {
+   // a duplicate even when a binary copy of this code exists.
+   if (allocator_shim::IsZoneAlreadyRegistered(
+           allocator_shim::kDelegatingZoneName)) {
++#if !BUILDFLAG(IS_MAS_BUILD)
+     abort_report_np(
+         "The delegating default zone has unexpectedly already been "
+         "registered.");
++#else
++#pragma clang diagnostic push
++#pragma clang diagnostic ignored "-Wunsafe-buffer-usage"
++    os_log_fault(OS_LOG_DEFAULT, "The delegating default zone "
++                 "has unexpectedly already been registered.");
++#pragma clang diagnostic pop
++    abort();
++#endif
+   }
+   if (allocator_shim::IsZoneAlreadyRegistered(
+           allocator_shim::kPartitionAllocZoneName)) {
++#if !BUILDFLAG(IS_MAS_BUILD)
+     abort_report_np(
+         "The PartitionAlloc default zone has unexpectedly already been "
+         "registered.");
++#else
++#pragma clang diagnostic push
++#pragma clang diagnostic ignored "-Wunsafe-buffer-usage"
++    os_log_fault(OS_LOG_DEFAULT, "The PartitionAlloc default zone "
++                 "has unexpectedly already been registered.");
++#pragma clang diagnostic pop
++    abort();
++#endif
+   }
+ 
+   // Register puts the new zone at the end, unregister swaps the new zone with
+@@ -229,7 +247,16 @@ void EarlyMallocZoneRegistration() {
+ 
+   // Sanity check.
+   if (allocator_shim::GetDefaultMallocZoneOrDie() != &g_delegating_zone) {
++#if !BUILDFLAG(IS_MAS_BUILD)
+     abort_report_np("Failed to install the delegating zone as default.");
++#else
++#pragma clang diagnostic push
++#pragma clang diagnostic ignored "-Wunsafe-buffer-usage"
++    os_log_fault(OS_LOG_DEFAULT, "Failed to install the delegating zone "
++                 "as default.");
++#pragma clang diagnostic pop
++    abort();
++#endif
+   }
+ }
+ 
+diff --git a/base/allocator/partition_allocator/src/partition_alloc/shim/early_zone_registration_utils_apple.h b/base/allocator/partition_allocator/src/partition_alloc/shim/early_zone_registration_utils_apple.h
+index 725b3d7..addd710 100644
+--- a/base/allocator/partition_allocator/src/partition_alloc/shim/early_zone_registration_utils_apple.h
++++ b/base/allocator/partition_allocator/src/partition_alloc/shim/early_zone_registration_utils_apple.h
+@@ -12,16 +12,21 @@
+ 
+ #include <mach/mach.h>
+ #include <malloc/malloc.h>
++#include <os/log.h>
+ 
+ #include <span>
+ #include <string_view>
+ 
++#include "build/mas_buildflags.h"
++
++#if !BUILDFLAG(IS_MAS_BUILD)
+ extern "C" {
+ // abort_report_np() records the message in a special section that both the
+ // system CrashReporter and Crashpad collect in crash reports. See also in
+ // chrome_exe_main_mac.cc.
+ void abort_report_np(const char* fmt, ...);
+ }  // extern "C"
++#endif
+ 
+ namespace allocator_shim {
+ 
+@@ -34,7 +39,15 @@ inline std::span<malloc_zone_t*> GetMallocZonesOrDie() {
+   kern_return_t result = malloc_get_all_zones(
+       mach_task_self(), /*reader=*/nullptr, &zones, &zone_count);
+   if (result != KERN_SUCCESS) [[unlikely]] {
++#if !BUILDFLAG(IS_MAS_BUILD)
+     abort_report_np("Cannot enumerate malloc zones.");
++#else
++#pragma clang diagnostic push
++#pragma clang diagnostic ignored "-Wunsafe-buffer-usage"
++    os_log_fault(OS_LOG_DEFAULT, "Cannot enumerate malloc zones.");
++#pragma clang diagnostic pop
++    abort();
++#endif
+   }
+   // This is not guaranteed by the C++ standard, but commonly satisfied.
+   // It must be safe to assume the same memory layout for arrays of two
+diff --git a/base/mac/info_plist_data.mm b/base/mac/info_plist_data.mm
+index 419a051..9dda695 100644
+--- a/base/mac/info_plist_data.mm
++++ b/base/mac/info_plist_data.mm
+@@ -11,15 +11,19 @@
+ #include "base/apple/bundle_locations.h"
+ #include "base/apple/foundation_util.h"
+ #include "base/containers/span.h"
++#include "build/mas_buildflags.h"
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ extern "C" {
+ // Key used within CoreFoundation for loaded Info plists
+ extern const CFStringRef _kCFBundleNumericVersionKey;
+ }
++#endif
+ 
+ namespace base::mac {
+ 
+ std::vector<uint8_t> OuterBundleCachedInfoPlistData() {
++#if !BUILDFLAG(IS_MAS_BUILD)
+   // NSBundle's info dictionary is used to ensure that any changes to Info.plist
+   // on disk due to pending updates do not result in a version of the data being
+   // used that doesn't match the code signature of the running app.
+@@ -43,6 +47,9 @@
+                      error:nullptr];
+   base::span<const uint8_t> span = apple::NSDataToSpan(data);
+   return {span.begin(), span.end()};
++#else
++  return {};
++#endif
+ }
+ 
+ }  // namespace base::mac
+diff --git a/base/process/launch_mac.cc b/base/process/launch_mac.cc
+index a51b770..5ae9eb2 100644
+--- a/base/process/launch_mac.cc
++++ b/base/process/launch_mac.cc
+@@ -85,6 +85,7 @@ int posix_spawnattr_set_csm_np(const posix_spawnattr_t*, uint32_t)
+ #include "base/threading/scoped_blocking_call.h"
+ #include "base/threading/thread_restrictions.h"
+ #include "base/trace_event/trace_event.h"
++#include "build/mas_buildflags.h"
+ 
+ #if BUILDFLAG(IS_MAC)
+ #include "base/apple/mach_port_rendezvous_mac.h"
+@@ -97,8 +98,10 @@ int pthread_chdir_np(const char* dir);
+ 
+ int pthread_fchdir_np(int fd);
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ int responsibility_spawnattrs_setdisclaim(posix_spawnattr_t attrs,
+                                           int disclaim);
++#endif
+ }  // extern "C"
+ 
+ namespace base {
+@@ -307,9 +310,14 @@ Process LaunchProcess(const std::vector<std::string>& argv,
+   }
+ 
+ #if BUILDFLAG(IS_MAC)
++#if !BUILDFLAG(IS_MAS_BUILD)
++  // Mac App Store builds cannot call the private
++  // responsibility_spawnattrs_setdisclaim(). A sandboxed app always stays
++  // responsible for its children.
+   if (options.disclaim_responsibility) {
+     DPSXCHECK(responsibility_spawnattrs_setdisclaim(attr.get(), 1));
+   }
++#endif
+ 
+   EnvironmentMap new_environment_map = options.environment;
+   MachPortRendezvousServerMac::AddFeatureStateToEnvironment(
+diff --git a/base/process/process_info_mac.mm b/base/process/process_info_mac.mm
+index f038c8a..f875444 100644
+--- a/base/process/process_info_mac.mm
++++ b/base/process/process_info_mac.mm
+@@ -4,6 +4,8 @@
+ 
+ #include "base/process/process_info.h"
+ 
++#include "build/mas_buildflags.h"
++
+ #import <AppKit/AppKit.h>
+ #include <unistd.h>
+ 
+@@ -11,12 +13,15 @@
+ 
+ #include "base/check.h"
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ extern "C" {
+ pid_t responsibility_get_pid_responsible_for_pid(pid_t);
+ }
++#endif
+ 
+ namespace {
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ bool AppContainsBluetoothUsageDescription(NSRunningApplication* app) {
+   NSURL* bundle_url = app.bundleURL;
+   if (!bundle_url) {
+@@ -35,16 +40,22 @@ bool AppContainsBluetoothUsageDescription(NSRunningApplication* app) {
+   PCHECK(responsible_pid != -1);
+   return pid != responsible_pid ? std::optional(responsible_pid) : std::nullopt;
+ }
++#endif
+ 
+ }  // namespace
+ 
+ namespace base {
+ 
+ bool IsCurrentProcessSelfResponsible() {
++#if !BUILDFLAG(IS_MAS_BUILD)
+   return ResponsiblePidIfNotSelf() == std::nullopt;
++#else
++  return true;
++#endif
+ }
+ 
+ bool DoesResponsibleProcessHaveBluetoothMetadata() {
++#if !BUILDFLAG(IS_MAS_BUILD)
+   const std::optional<pid_t> responsible_pid = ResponsiblePidIfNotSelf();
+ 
+   // Returns true directly if this is a self-responsible app (e.g., Chrome opens
+@@ -61,6 +72,9 @@ bool DoesResponsibleProcessHaveBluetoothMetadata() {
+     return AppContainsBluetoothUsageDescription(app);
+   }
+   return false;
++#else
++  return true;
++#endif
+ }
+ 
+ }  // namespace base
+diff --git a/chrome/app/chrome_exe_main_mac.cc b/chrome/app/chrome_exe_main_mac.cc
+index 09b4dc4..080b5ed 100644
+--- a/chrome/app/chrome_exe_main_mac.cc
++++ b/chrome/app/chrome_exe_main_mac.cc
+@@ -10,6 +10,7 @@
+ #include <errno.h>
+ #include <libgen.h>
+ #include <mach-o/dyld.h>
++#include <os/log.h>
+ #include <stdarg.h>
+ #include <stddef.h>
+ #include <stdint.h>
+@@ -24,6 +25,7 @@
+ #include "base/compiler_specific.h"
+ #include "build/branding_buildflags.h"
+ #include "build/build_config.h"
++#include "build/mas_buildflags.h"
+ #include "chrome/app/llvm_profile_util.h"
+ #include "chrome/common/chrome_version.h"
+ 
+@@ -31,6 +33,7 @@
+ #include "sandbox/mac/seatbelt_exec.h"  // nogncheck
+ #endif
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ extern "C" {
+ // abort_report_np() records the message in a special section that both the
+ // system CrashReporter and Crashpad collect in crash reports. Using a Crashpad
+@@ -38,6 +41,7 @@ extern "C" {
+ // Crashpad directly.
+ void abort_report_np(const char* fmt, ...);
+ }
++#endif  // !BUILDFLAG(IS_MAS_BUILD)
+ 
+ namespace {
+ 
+@@ -135,7 +139,13 @@ __attribute__((used)) const char kGrossPaddingForCrbug1300598[216 * 1024] = {};
+   char message[4096];
+   if (UNSAFE_TODO(vsnprintf(message, sizeof(message), format, valist)) >= 0) {
+     UNSAFE_TODO(fputs(message, stderr));
++#if BUILDFLAG(IS_MAS_BUILD)
++    // abort_report_np() is private API, so Mac App Store builds log the
++    // message to the unified log instead.
++    os_log_fault(OS_LOG_DEFAULT, "%{public}s", message);
++#else
+     abort_report_np("%s", message);
++#endif
+   }
+   va_end(valist);
+   abort();
+diff --git a/chrome/browser/mac/code_sign_clone_manager.mm b/chrome/browser/mac/code_sign_clone_manager.mm
+index 5d6d0a2..09e6a87 100644
+--- a/chrome/browser/mac/code_sign_clone_manager.mm
++++ b/chrome/browser/mac/code_sign_clone_manager.mm
+@@ -40,6 +40,7 @@
+ #include "base/task/sequenced_task_runner.h"
+ #include "base/task/thread_pool.h"
+ #include "build/branding_buildflags.h"
++#include "build/mas_buildflags.h"
+ #include "chrome/common/chrome_constants.h"
+ #include "chrome/common/chrome_switches.h"
+ #include "content/public/common/content_paths.h"
+@@ -74,9 +75,11 @@
+ // is sandboxed, `_dirhelper` will return NULL and the directory will not be
+ // created.
+ //
++#if !BUILDFLAG(IS_MAS_BUILD)
+ extern "C" char* _dirhelper(dirhelper_which_t which,
+                             char* buffer,
+                             size_t buffer_length);
++#endif
+ 
+ namespace {
+ 
+@@ -162,12 +165,20 @@ bool GetCleanupOnBootTempDir(base::FilePath* path) {
+     return true;
+   }
+ 
+-  char buffer[PATH_MAX];
++  char buffer[PATH_MAX] = {};
++#if BUILDFLAG(IS_MAS_BUILD)
++  // _dirhelper() is private API. It returns NULL in sandboxed processes anyway,
++  // so Mac App Store builds have no cleanup-on-boot directory.
++  if (!g_dirhelper_path_for_testing) {
++    return false;
++  }
++#else
+   if (!g_dirhelper_path_for_testing &&
+       !_dirhelper(DIRHELPER_USER_LOCAL_TRANSLOCATION, buffer, PATH_MAX)) {
+     DLOG(ERROR) << "_dirhelper error";
+     return false;
+   }
++#endif
+ 
+   // /var/folders/.../X/
+   NSString* temp_dir = g_dirhelper_path_for_testing ?: @(buffer);
+diff --git a/content/app/aperitif_mac.cc b/content/app/aperitif_mac.cc
+index e6b4967..92d56a2 100644
+--- a/content/app/aperitif_mac.cc
++++ b/content/app/aperitif_mac.cc
+@@ -12,6 +12,7 @@
+ 
+ #include <crt_externs.h>
+ #include <mach-o/dyld.h>
++#include <os/log.h>
+ #include <stdarg.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+@@ -19,8 +20,10 @@
+ 
+ #include "base/allocator/early_zone_registration_apple.h"
+ #include "base/compiler_specific.h"
++#include "build/mas_buildflags.h"
+ #include "sandbox/mac/seatbelt_exec.h"
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ extern "C" {
+ // abort_report_np() records the message in a special section that both the
+ // system CrashReporter and Crashpad collect in crash reports. Using a Crashpad
+@@ -28,6 +31,7 @@ extern "C" {
+ // directly.
+ void abort_report_np(const char* fmt, ...) __abortlike __printflike(1, 2);
+ }
++#endif  // !BUILDFLAG(IS_MAS_BUILD)
+ 
+ namespace content::aperitif {
+ namespace {
+@@ -42,7 +46,13 @@ FatalError(const char* format, ...) {
+   if (rv >= 0) {
+     UNSAFE_TODO(fprintf(stderr, "aperitif: %s\n", message));
+     fflush(stderr);
++#if BUILDFLAG(IS_MAS_BUILD)
++    // abort_report_np() is private API, so Mac App Store builds log the
++    // message to the unified log instead.
++    UNSAFE_TODO(os_log_fault(OS_LOG_DEFAULT, "aperitif: %{public}s", message));
++#else
+     UNSAFE_TODO(abort_report_np("aperitif: %s", message));
++#endif
+   }
+   abort();
+ }
+diff --git a/content/common/mac/system_policy.cc b/content/common/mac/system_policy.cc
+index d568994..9d6a8a5 100644
+--- a/content/common/mac/system_policy.cc
++++ b/content/common/mac/system_policy.cc
+@@ -6,10 +6,13 @@
+ 
+ #include "base/debug/crash_logging.h"
+ #include "base/strings/stringprintf.h"
++#include "build/mas_buildflags.h"
+ 
+ extern "C" {
+ int __mac_syscall(const char* policy, int op, void* arg);
++#if !BUILDFLAG(IS_MAS_BUILD)
+ int csr_get_active_config(uint32_t* config);
++#endif
+ }
+ 
+ namespace content {
+@@ -45,6 +48,11 @@ enum SystemSecurityPolicy : uint32_t {
+ };
+ 
+ base::expected<SystemSecurityPolicy, int> GetSystemSecurityPolicy() {
++#if BUILDFLAG(IS_MAS_BUILD)
++  // csr_get_active_config() is private API, so Mac App Store builds cannot read
++  // the System Integrity Protection configuration. It is only a crash key.
++  return base::unexpected(ENOTSUP);
++#else
+   uint32_t policy = 0;
+   if (int error = csr_get_active_config(&policy)) {
+     return base::unexpected(error);
+@@ -52,6 +60,7 @@ base::expected<SystemSecurityPolicy, int> GetSystemSecurityPolicy() {
+ 
+   return base::expected<SystemSecurityPolicy, int>(
+       static_cast<SystemSecurityPolicy>(policy));
++#endif
+ }
+ 
+ }  // namespace
+diff --git a/device/bluetooth/bluetooth_adapter_mac.mm b/device/bluetooth/bluetooth_adapter_mac.mm
+index 192223d..6670ccb 100644
+--- a/device/bluetooth/bluetooth_adapter_mac.mm
++++ b/device/bluetooth/bluetooth_adapter_mac.mm
+@@ -38,6 +38,7 @@
+ #include "base/task/single_thread_task_runner.h"
+ #include "base/task/task_traits.h"
+ #include "base/time/time.h"
++#include "build/mas_buildflags.h"
+ #include "components/device_event_log/device_event_log.h"
+ #include "device/bluetooth/bluetooth_advertisement_mac.h"
+ #include "device/bluetooth/bluetooth_classic_device_mac.h"
+@@ -47,6 +48,7 @@
+ #include "device/bluetooth/bluetooth_socket_mac.h"
+ #include "device/bluetooth/public/cpp/bluetooth_address.h"
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ extern "C" {
+ // Undocumented IOBluetooth Preference API [1]. Used by `blueutil` [2] and
+ // `Karabiner` [3] to programmatically control the Bluetooth state. Calling the
+@@ -60,6 +62,7 @@
+ // [4] https://support.apple.com/kb/PH25091
+ void IOBluetoothPreferenceSetControllerPowerState(int state);
+ }
++#endif
+ 
+ namespace device {
+ class BluetoothDevicesConnectListenerBridge;
+@@ -286,8 +289,10 @@ bool IsDeviceSystemPaired(const std::string& device_address) {
+     : controller_state_function_(
+           base::BindRepeating(&BluetoothAdapterMac::GetHostControllerState,
+                               base::Unretained(this))),
++#if !BUILDFLAG(IS_MAS_BUILD)
+       power_state_function_(
+           base::BindRepeating(IOBluetoothPreferenceSetControllerPowerState)),
++#endif
+       device_paired_status_callback_(
+           base::BindRepeating(&IsDeviceSystemPaired)) {
+ }
+@@ -493,6 +498,13 @@ bool IsDeviceSystemPaired(const std::string& device_address) {
+ }
+ 
+ bool BluetoothAdapterMac::SetPoweredImpl(bool powered) {
++#if BUILDFLAG(IS_MAS_BUILD)
++  // IOBluetoothPreferenceSetControllerPowerState() is private API, so Mac App
++  // Store builds cannot toggle the adapter power.
++  if (!power_state_overridden_for_testing_) {
++    return false;
++  }
++#endif
+   if (power_state_overridden_for_testing_ || device::ShaarMayCallIOBluetooth()) {
+     power_state_function_.Run(base::strict_cast<int>(powered));
+     return true;
+diff --git a/device/bluetooth/shaar_bluetooth_io_gate.mm b/device/bluetooth/shaar_bluetooth_io_gate.mm
+index c40de5b..645a774 100644
+--- a/device/bluetooth/shaar_bluetooth_io_gate.mm
++++ b/device/bluetooth/shaar_bluetooth_io_gate.mm
+@@ -15,6 +15,7 @@
+ #include "base/functional/bind.h"
+ #include "base/task/sequenced_task_runner.h"
+ #include "base/task/thread_pool.h"
++#include "build/mas_buildflags.h"
+ #include "device/bluetooth/bluetooth_adapter_mac_permission.h"
+ 
+ #import <Foundation/Foundation.h>
+@@ -33,6 +34,7 @@
+ std::optional<bool> g_authorization_override;
+ std::optional<bool> g_usage_override;
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ using ResponsiblePIDFunction = pid_t (*)(pid_t);
+ 
+ ResponsiblePIDFunction ResponsiblePID() {
+@@ -67,12 +69,21 @@ bool BundleHasUsageDescription(pid_t pid) {
+   return [usage isKindOfClass:[NSString class]] && usage.length > 0;
+ }
+ 
++#endif  // !BUILDFLAG(IS_MAS_BUILD)
++
+ bool ResponsibleProcessHasUsageDescription() {
+   if (g_usage_override.has_value())
+     return *g_usage_override;
+   static bool has_description = false;
+   static dispatch_once_t once;
+   dispatch_once(&once, ^{
++#if BUILDFLAG(IS_MAS_BUILD)
++    // responsibility_get_pid_responsible_for_pid() is private API. A Mac App
++    // Store app is its own responsible process, so read its own Info.plist.
++    NSString* usage = [NSBundle.mainBundle
++        objectForInfoDictionaryKey:@"NSBluetoothAlwaysUsageDescription"];
++    has_description = [usage isKindOfClass:[NSString class]] && usage.length > 0;
++#else
+     ResponsiblePIDFunction function = ResponsiblePID();
+     if (!function)
+       return;
+@@ -80,6 +91,7 @@ bool ResponsibleProcessHasUsageDescription() {
+     if (responsible <= 0)
+       return;
+     has_description = BundleHasUsageDescription(responsible);
++#endif
+   });
+   return has_description;
+ }

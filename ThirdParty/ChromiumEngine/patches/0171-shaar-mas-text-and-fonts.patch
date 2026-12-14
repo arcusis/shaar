@@ -1,0 +1,265 @@
+diff --git a/content/app_shim_remote_cocoa/render_widget_host_view_cocoa.mm b/content/app_shim_remote_cocoa/render_widget_host_view_cocoa.mm
+index 61e8d42..3e41b77 100644
+--- a/content/app_shim_remote_cocoa/render_widget_host_view_cocoa.mm
++++ b/content/app_shim_remote_cocoa/render_widget_host_view_cocoa.mm
+@@ -23,6 +23,7 @@
+ #include "base/strings/string_util.h"
+ #include "base/strings/sys_string_conversions.h"
+ #include "base/trace_event/trace_event.h"
++#include "build/mas_buildflags.h"
+ #include "components/input/web_input_event_builders_mac.h"
+ #include "components/remote_cocoa/app_shim/immersive_mode_controller_cocoa.h"
+ #include "components/remote_cocoa/app_shim/ns_view_ids.h"
+@@ -2486,15 +2487,21 @@ - (NSAccessibilityRole)accessibilityRole {
+ // Since this implementation doesn't have to wait any IPC calls, this doesn't
+ // make any key-typing jank. --hbono 7/23/09
+ //
++#if !BUILDFLAG(IS_MAS_BUILD)
+ extern "C" {
+ extern NSString* NSTextInputReplacementRangeAttributeName;
+ }
++#endif
+ 
+ - (NSArray*)validAttributesForMarkedText {
+   // This code is just copied from WebKit except renaming variables.
+   static NSArray* const kAttributes = @[
+     NSUnderlineStyleAttributeName, NSUnderlineColorAttributeName,
++#if !BUILDFLAG(IS_MAS_BUILD)
+     NSMarkedClauseSegmentAttributeName, NSTextInputReplacementRangeAttributeName
++#else
++    NSMarkedClauseSegmentAttributeName
++#endif
+   ];
+   return kAttributes;
+ }
+diff --git a/content/renderer/theme_helper_mac.mm b/content/renderer/theme_helper_mac.mm
+index a106858..f9188e6 100644
+--- a/content/renderer/theme_helper_mac.mm
++++ b/content/renderer/theme_helper_mac.mm
+@@ -7,16 +7,31 @@
+ #include <Cocoa/Cocoa.h>
+ 
+ #include "base/strings/sys_string_conversions.h"
++#include "build/mas_buildflags.h"
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ extern "C" {
+ bool CGFontRenderingGetFontSmoothingDisabled(void);
+ }
++#endif
+ 
+ namespace content {
+ 
+ bool IsSubpixelAntialiasingAvailable() {
++#if !BUILDFLAG(IS_MAS_BUILD)
+   // See https://trac.webkit.org/changeset/239306/webkit for more info.
+   return !CGFontRenderingGetFontSmoothingDisabled();
++#else
++  // The private CGFontRenderingGetFontSmoothingDisabled() reads this
++  // preference. Check that the key exists since boolForKey: defaults to NO
++  // when the key is missing and this key in fact defaults to YES.
++  NSUserDefaults* defaults = NSUserDefaults.standardUserDefaults;
++  NSString* default_key = @"CGFontRenderingGetFontSmoothingDisabled";
++  if ([defaults objectForKey:default_key] == nil) {
++    return false;
++  }
++  return ![defaults boolForKey:default_key];
++#endif
+ }
+ 
+ }  // namespace content
+diff --git a/third_party/blink/renderer/core/editing/kill_ring_mac.mm b/third_party/blink/renderer/core/editing/kill_ring_mac.mm
+index 94afefc..0a9c396 100644
+--- a/third_party/blink/renderer/core/editing/kill_ring_mac.mm
++++ b/third_party/blink/renderer/core/editing/kill_ring_mac.mm
+@@ -25,8 +25,11 @@
+ 
+ #import "third_party/blink/renderer/core/editing/kill_ring.h"
+ 
++#include "build/mas_buildflags.h"
++
+ namespace blink {
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ extern "C" {
+ 
+ // Kill ring calls. Would be better to use NSKillRing.h, but that's not
+@@ -47,30 +50,43 @@ static void InitializeKillRingIfNeeded() {
+     _NSInitializeKillRing();
+   }
+ }
++#endif  // !BUILDFLAG(IS_MAS_BUILD)
+ 
+ void KillRing::Append(const String& string) {
++#if !BUILDFLAG(IS_MAS_BUILD)
+   InitializeKillRingIfNeeded();
+   _NSAppendToKillRing(string);
++#endif  // !BUILDFLAG(IS_MAS_BUILD)
+ }
+ 
+ void KillRing::Prepend(const String& string) {
++#if !BUILDFLAG(IS_MAS_BUILD)
+   InitializeKillRingIfNeeded();
+   _NSPrependToKillRing(string);
++#endif  // !BUILDFLAG(IS_MAS_BUILD)
+ }
+ 
+ String KillRing::Yank() {
++#if !BUILDFLAG(IS_MAS_BUILD)
+   InitializeKillRingIfNeeded();
+   return _NSYankFromKillRing();
++#else
++  return String();
++#endif  // !BUILDFLAG(IS_MAS_BUILD)
+ }
+ 
+ void KillRing::StartNewSequence() {
++#if !BUILDFLAG(IS_MAS_BUILD)
+   InitializeKillRingIfNeeded();
+   _NSNewKillRingSequence();
++#endif  // !BUILDFLAG(IS_MAS_BUILD)
+ }
+ 
+ void KillRing::SetToYankedState() {
++#if !BUILDFLAG(IS_MAS_BUILD)
+   InitializeKillRingIfNeeded();
+   _NSSetKillRingToYankedState();
++#endif  // !BUILDFLAG(IS_MAS_BUILD)
+ }
+ 
+ }  // namespace blink
+diff --git a/third_party/blink/renderer/platform/fonts/mac/font_matcher_mac.mm b/third_party/blink/renderer/platform/fonts/mac/font_matcher_mac.mm
+index ac93451..9a45667 100644
+--- a/third_party/blink/renderer/platform/fonts/mac/font_matcher_mac.mm
++++ b/third_party/blink/renderer/platform/fonts/mac/font_matcher_mac.mm
+@@ -41,6 +41,7 @@
+ #include "base/apple/foundation_util.h"
+ #include "base/apple/scoped_cftyperef.h"
+ #include "base/numerics/byte_conversions.h"
++#include "build/mas_buildflags.h"
+ #include "third_party/blink/renderer/platform/fonts/font_cache.h"
+ #include "third_party/blink/renderer/platform/fonts/font_selection_types.h"
+ #include "third_party/blink/renderer/platform/runtime_enabled_features.h"
+@@ -64,8 +65,10 @@
+ // We don't need localized variation axis name, so we can use
+ // `CTFontCopyVariationAxesInternal()` instead.
+ // Request for public API: FB13788219.
++#if !BUILDFLAG(IS_MAS_BUILD)
+ extern "C" CFArrayRef CTFontCopyVariationAxesInternal(CTFontRef)
+     CT_AVAILABLE(macos(12.1));
++#endif
+ 
+ namespace blink {
+ 
+@@ -591,12 +594,16 @@ void ClampVariationValuesToFontAcceptableRange(
+   // we are enabling it only on MacOS 13+ because these are our benchmarking
+   // platforms.
+   NSArray* all_axes;
++#if !BUILDFLAG(IS_MAS_BUILD)
+   if (@available(macOS 13.0, *)) {
+     all_axes =
+         CFToNSOwnershipCast(CTFontCopyVariationAxesInternal(ct_font.get()));
+   } else {
+     all_axes = CFToNSOwnershipCast(CTFontCopyVariationAxes(ct_font.get()));
+   }
++#else
++  all_axes = CFToNSOwnershipCast(CTFontCopyVariationAxes(ct_font.get()));
++#endif
+   if (!all_axes) {
+     return;
+   }
+diff --git a/ui/gfx/platform_font_mac.mm b/ui/gfx/platform_font_mac.mm
+index 65ae817..1af2e4d 100644
+--- a/ui/gfx/platform_font_mac.mm
++++ b/ui/gfx/platform_font_mac.mm
+@@ -19,6 +19,7 @@
+ #include "base/numerics/safe_conversions.h"
+ #include "base/strings/sys_string_conversions.h"
+ #include "base/strings/utf_string_conversions.h"
++#include "build/mas_buildflags.h"
+ #include "third_party/skia/include/ports/SkTypeface_mac.h"
+ #include "ui/gfx/canvas.h"
+ #include "ui/gfx/font.h"
+@@ -28,12 +29,30 @@
+ 
+ using Weight = Font::Weight;
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ extern "C" {
+ bool CTFontDescriptorIsSystemUIFont(CTFontDescriptorRef);
+ }
++#endif
+ 
+ namespace {
+ 
++// Mac App Store builds cannot call the private CTFontDescriptorIsSystemUIFont().
++// System UI fonts carry the system priority, which is public API.
++bool IsSystemUIFontDescriptor(CTFontDescriptorRef descriptor) {
++#if BUILDFLAG(IS_MAS_BUILD)
++  base::apple::ScopedCFTypeRef<CFTypeRef> value(CTFontDescriptorCopyAttribute(
++      descriptor, kCTFontPriorityAttribute));
++  CFNumberRef priority = base::apple::CFCast<CFNumberRef>(value.get());
++  SInt64 priority_value = 0;
++  return priority &&
++         CFNumberGetValue(priority, kCFNumberSInt64Type, &priority_value) &&
++         priority_value == kCTFontPrioritySystem;
++#else
++  return CTFontDescriptorIsSystemUIFont(descriptor);
++#endif
++}
++
+ // Returns the font style for |font|. Disregards Font::UNDERLINE, since NSFont
+ // does not support it as a trait.
+ int GetFontStyleFromCTFont(CTFontRef font) {
+@@ -250,7 +269,7 @@ CTFontRef SystemFontForConstructorOfType(
+   // TODO(avi, etienneb): Figure out this font stuff.
+   base::apple::ScopedCFTypeRef<CTFontDescriptorRef> descriptor(
+       CTFontCopyFontDescriptor(font));
+-  if (CTFontDescriptorIsSystemUIFont(descriptor.get())) {
++  if (IsSystemUIFontDescriptor(descriptor.get())) {
+     // Assume it's the standard system font. The fact that this much is known is
+     // enough.
+     return PlatformFontMac::SystemFontType::kGeneral;
+diff --git a/ui/views/style/platform_style_mac.mm b/ui/views/style/platform_style_mac.mm
+index 8f5269c..44c4cd0 100644
+--- a/ui/views/style/platform_style_mac.mm
++++ b/ui/views/style/platform_style_mac.mm
+@@ -12,11 +12,13 @@
+ 
+ #include "base/numerics/safe_conversions.h"
+ #include "base/strings/sys_string_conversions.h"
++#include "build/mas_buildflags.h"
+ #include "ui/base/buildflags.h"
+ #include "ui/gfx/color_utils.h"
+ #include "ui/views/controls/button/label_button.h"
+ #import "ui/views/controls/scrollbar/cocoa_scroll_bar.h"
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ extern "C" {
+ // From CFString private headers.
+ typedef CF_ENUM(CFIndex, CFStringCharacterClusterType) {
+@@ -34,6 +36,7 @@ CFRange CFStringGetRangeOfCharacterClusterAtIndex(
+     CFIndex index,
+     CFStringCharacterClusterType type);
+ }
++#endif  // !BUILDFLAG(IS_MAS_BUILD)
+ 
+ namespace views {
+ 
+@@ -59,9 +62,16 @@ CFRange CFStringGetRangeOfCharacterClusterAtIndex(
+       CFStringCreateWithCharacters(
+           kCFAllocatorDefault, reinterpret_cast<const UniChar*>(text.data()),
+           base::checked_cast<CFIndex>(text.size())));
++#if BUILDFLAG(IS_MAS_BUILD)
++  // CFStringGetRangeOfCharacterClusterAtIndex() is not in the public SDK
++  // headers. Composed character sequences are the public approximation.
++  CFRange range_to_delete = CFStringGetRangeOfComposedCharactersAtIndex(
++      cf_string.get(), base::checked_cast<CFIndex>(cursor_position - 1));
++#else
+   CFRange range_to_delete = CFStringGetRangeOfCharacterClusterAtIndex(
+       cf_string.get(), base::checked_cast<CFIndex>(cursor_position - 1),
+       kCFStringBackwardDeletionCluster);
++#endif  // BUILDFLAG(IS_MAS_BUILD)
+ 
+   if (range_to_delete.location == NSNotFound) {
+     return gfx::Range();

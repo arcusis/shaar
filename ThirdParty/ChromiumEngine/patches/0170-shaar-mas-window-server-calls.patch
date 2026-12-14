@@ -1,0 +1,344 @@
+diff --git a/components/remote_cocoa/app_shim/native_widget_ns_window_bridge.mm b/components/remote_cocoa/app_shim/native_widget_ns_window_bridge.mm
+index a1979c0..9c4db5f 100644
+--- a/components/remote_cocoa/app_shim/native_widget_ns_window_bridge.mm
++++ b/components/remote_cocoa/app_shim/native_widget_ns_window_bridge.mm
+@@ -29,6 +29,7 @@
+ #include "base/strings/sys_string_conversions.h"
+ #include "base/task/single_thread_task_runner.h"
+ #include "base/time/time.h"
++#include "build/mas_buildflags.h"
+ #import "components/remote_cocoa/app_shim/NSToolbar+Private.h"
+ #import "components/remote_cocoa/app_shim/bridged_content_view.h"
+ #import "components/remote_cocoa/app_shim/browser_native_widget_window_mac.h"
+@@ -72,6 +73,7 @@
+ using remote_cocoa::mojom::VisibilityTransition;
+ using remote_cocoa::mojom::WindowVisibilityState;
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ // Undocumented API used to prevent a window region from being screen captured.
+ using CGSConnectionID = uint32_t;
+ using CGSWindowID = NSInteger;
+@@ -82,6 +84,7 @@ CG_EXTERN CGError CGSSetWindowCaptureExcludeShape(CGSConnectionID cid,
+                                                   CGSWindowID wid,
+                                                   CGRegionRef region);
+ CG_EXTERN CGRegionRef CGRegionCreateWithRect(CGRect rect);
++#endif  // !BUILDFLAG(IS_MAS_BUILD)
+ 
+ namespace remote_cocoa {
+ 
+@@ -94,6 +97,11 @@ CG_EXTERN CGError CGSSetWindowCaptureExcludeShape(CGSConnectionID cid,
+ constexpr auto kUIPaintTimeout = base::Milliseconds(500);
+ 
+ void ApplyCaptureExclusion(NSWindow* window, bool allow) {
++#if BUILDFLAG(IS_MAS_BUILD)
++  // The private CGSSetWindowCaptureExcludeShape() is unavailable. The public
++  // sharing type excludes the whole window, which is what callers ask for.
++  window.sharingType = allow ? NSWindowSharingReadOnly : NSWindowSharingNone;
++#else
+   CGSConnectionID connection_id = CGSMainConnectionID();
+   CGSWindowID window_id = window.windowNumber;
+   CGRect frame = window.frame;
+@@ -103,6 +111,7 @@ void ApplyCaptureExclusion(NSWindow* window, bool allow) {
+     region.reset(CGRegionCreateWithRect(frame));
+   }
+   CGSSetWindowCaptureExcludeShape(connection_id, window_id, region.get());
++#endif  // BUILDFLAG(IS_MAS_BUILD)
+ }
+ 
+ // Returns the display that the specified window is on.
+diff --git a/ui/base/cocoa/constrained_window/constrained_window_animation.mm b/ui/base/cocoa/constrained_window/constrained_window_animation.mm
+index 4ea68b6..43e9e7b 100644
+--- a/ui/base/cocoa/constrained_window/constrained_window_animation.mm
++++ b/ui/base/cocoa/constrained_window/constrained_window_animation.mm
+@@ -15,9 +15,11 @@
+ #include "base/location.h"
+ #include "base/native_library.h"
+ #include "base/notreached.h"
++#include "build/mas_buildflags.h"
+ #include "ui/gfx/animation/tween.h"
+ 
+-// The window animations in this file use private APIs as described here:
++// The window animations in this file use private APIs as described here. Mac
++// App Store builds cannot use them and run the alpha-only animations instead:
+ // https://github.com/MarkVillacampa/undocumented-goodness/blob/master/CoreGraphics/CGSPrivate.h
+ // There are two important things to keep in mind when modifying this file:
+ // - For most operations the origin of the coordinate system is top left.
+@@ -36,6 +38,8 @@
+ // Size of the perspective effect as a factor of the window width.
+ const CGFloat kShowHidePerspectiveFactor = 0.04;
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
++
+ // Forward declare private CoreGraphics APIs used to transform windows.
+ extern "C" {
+ 
+@@ -69,6 +73,8 @@ CGError CGSSetWindowAlpha(const CGSConnection cid,
+ 
+ }  // extern "C"
+ 
++#endif  // !BUILDFLAG(IS_MAS_BUILD)
++
+ namespace {
+ 
+ struct KeyFrame {
+@@ -76,6 +82,8 @@ CGError CGSSetWindowAlpha(const CGSConnection cid,
+   float scale;
+ };
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
++
+ // Get the window location relative to the top left of the main screen.
+ // Most Cocoa APIs use a coordinate system where the screen origin is the
+ // bottom left. The various CGSSetWindow* APIs use a coordinate system where
+@@ -207,13 +215,19 @@ void UpdateWindowShowHideAnimationState(NSWindow* window, CGFloat value) {
+   SetWindowWarp(window, y_offset, scale, perspective_offset);
+ }
+ 
++#endif  // !BUILDFLAG(IS_MAS_BUILD)
++
+ bool AreWindowServerEffectsDisabled() {
++#if BUILDFLAG(IS_MAS_BUILD)
++  return true;
++#else
+   // If the CHROME_HEADLESS env variable is set, this code is running in a
+   // test environment. The custom constrained window animations may be
+   // causing the WindowServer to crash (https://crbug.com/828031), so use the
+   // simple animations.
+   static bool is_headless = getenv("CHROME_HEADLESS") != nullptr;
+   return is_headless;
++#endif  // BUILDFLAG(IS_MAS_BUILD)
+ }
+ 
+ }  // namespace
+@@ -295,7 +309,9 @@ - (void)setWindowStateForStart {
+     self.window.alphaValue = 0.0;
+     return;
+   }
++#if !BUILDFLAG(IS_MAS_BUILD)
+   SetWindowAlpha(self.window, 0.0);
++#endif
+ }
+ 
+ - (void)setWindowStateForValue:(float)value {
+@@ -303,7 +319,9 @@ - (void)setWindowStateForValue:(float)value {
+     self.window.alphaValue = value;
+     return;
+   }
++#if !BUILDFLAG(IS_MAS_BUILD)
+   UpdateWindowShowHideAnimationState(self.window, value);
++#endif
+ }
+ 
+ - (void)setWindowStateForEnd {
+@@ -311,8 +329,10 @@ - (void)setWindowStateForEnd {
+     self.window.alphaValue = 1.0;
+     return;
+   }
++#if !BUILDFLAG(IS_MAS_BUILD)
+   SetWindowAlpha(self.window, 1.0);
+   ClearWindowWarp(self.window);
++#endif
+ }
+ 
+ @end
+@@ -324,7 +344,9 @@ - (void)setWindowStateForValue:(float)value {
+     self.window.alphaValue = 1.0 - value;
+     return;
+   }
++#if !BUILDFLAG(IS_MAS_BUILD)
+   UpdateWindowShowHideAnimationState(self.window, 1.0 - value);
++#endif
+ }
+ 
+ - (void)setWindowStateForEnd {
+@@ -332,8 +354,10 @@ - (void)setWindowStateForEnd {
+     self.window.alphaValue = 0.0;
+     return;
+   }
++#if !BUILDFLAG(IS_MAS_BUILD)
+   SetWindowAlpha(self.window, 0.0);
+   ClearWindowWarp(self.window);
++#endif
+ }
+ 
+ @end
+@@ -345,6 +369,7 @@ - (void)setWindowStateForValue:(float)value {
+   if (AreWindowServerEffectsDisabled())
+     return;
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+   constexpr std::array<KeyFrame, 4> frames = {{
+       {0.00, 1.0},
+       {0.40, 1.02},
+@@ -366,6 +391,7 @@ - (void)setWindowStateForValue:(float)value {
+   }
+ 
+   SetWindowScale(self.window, scale);
++#endif
+ }
+ 
+ - (void)setWindowStateForEnd {
+@@ -374,7 +400,9 @@ - (void)setWindowStateForEnd {
+     return;
+   }
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+   SetWindowScale(self.window, 1.0);
++#endif
+ }
+ 
+ @end
+diff --git a/ui/display/BUILD.gn b/ui/display/BUILD.gn
+index 6c05f84..ab27496 100644
+--- a/ui/display/BUILD.gn
++++ b/ui/display/BUILD.gn
+@@ -2,6 +2,7 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
++import("//build/config/chrome_build.gni")
+ import("//build/config/ui.gni")
+ import("//remoting/remoting_enable.gni")
+ import("//testing/test.gni")
+@@ -169,11 +170,16 @@ component("display") {
+       "QuartzCore.framework",
+       "IOKit.framework",
+       "Metal.framework",
+-      "SkyLight.framework",
+     ]
+ 
+-    # for SPI SLSGetDisplayLink()
+-    framework_dirs = [ "$mac_sdk_path/System/Library/PrivateFrameworks" ]
++    # SkyLight.framework is private. Mac App Store builds cannot link it and
++    # use CVDisplayLink instead of SLSGetDisplayLink().
++    if (!shaar_mas_build) {
++      frameworks += [ "SkyLight.framework" ]
++
++      # for SPI SLSGetDisplayLink()
++      framework_dirs = [ "$mac_sdk_path/System/Library/PrivateFrameworks" ]
++    }
+   }
+ }
+ 
+diff --git a/ui/display/mac/ca_display_link_mac.mm b/ui/display/mac/ca_display_link_mac.mm
+index d38dbb8..21a05f6 100644
+--- a/ui/display/mac/ca_display_link_mac.mm
++++ b/ui/display/mac/ca_display_link_mac.mm
+@@ -14,9 +14,11 @@
+ #include "base/metrics/histogram_macros.h"
+ #include "base/no_destructor.h"
+ #include "base/trace_event/trace_event.h"
++#include "build/mas_buildflags.h"
+ #include "third_party/abseil-cpp/absl/container/flat_hash_set.h"
+ #include "ui/display/mac/screen_utils_mac.h"
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ extern "C" {
+ // SLSGetDisplayLink() is an undocumented private function (SPI) in the
+ // SkyLight framework that creates a CADisplayLink directly from a
+@@ -30,6 +32,7 @@
+                                  id target,
+                                  SEL action) API_AVAILABLE(macos(14.0));
+ }
++#endif  // !BUILDFLAG(IS_MAS_BUILD)
+ 
+ API_AVAILABLE(macos(14.0))
+ @interface CADisplayLinkTarget : NSObject {
+@@ -160,6 +163,13 @@ - (void)setCallback:(base::RepeatingClosure)callback {
+   if (@available(macos 14.0, *)) {
+     TRACE_EVENT("gpu", "CADisplayLinkMac::GetForDisplay");
+ 
++#if BUILDFLAG(IS_MAS_BUILD)
++    // SLSGetDisplayLink() is private SkyLight API, which the Mac App Store
++    // forbids. DisplayLinkMac::SupportsCADisplayLinkInGPU() is false in this
++    // build, so callers use the public CVDisplayLink path.
++    TryRecordDisplayLinkCreation(display_id, /*success=*/false, in_gpu_process);
++    return nullptr;
++#else
+     scoped_refptr<CADisplayLinkMac> display_link(
+         new CADisplayLinkMac(display_id));
+     auto* objc_state = display_link->objc_state_.get();
+@@ -202,6 +212,7 @@ - (void)setCallback:(base::RepeatingClosure)callback {
+                         display_link->weak_factory_.GetWeakPtr())];
+ 
+     return display_link;
++#endif  // BUILDFLAG(IS_MAS_BUILD)
+   }
+ 
+   return nullptr;
+diff --git a/ui/display/mac/display_link_mac.mm b/ui/display/mac/display_link_mac.mm
+index 8ece638..88c30a5 100644
+--- a/ui/display/mac/display_link_mac.mm
++++ b/ui/display/mac/display_link_mac.mm
+@@ -8,6 +8,7 @@
+ #include "base/metrics/histogram_macros.h"
+ #include "base/numerics/safe_conversions.h"
+ #include "base/task/bind_post_task.h"
++#include "build/mas_buildflags.h"
+ #include "ui/display/display_features.h"
+ #include "ui/display/mac/ca_display_link_mac.h"
+ #include "ui/display/mac/cv_display_link_mac.h"
+@@ -41,6 +42,12 @@ bool SkipPostTaskForCallbacks() {
+     return false;
+   }
+ 
++  // The GPU process creates its CADisplayLink with the private
++  // SLSGetDisplayLink(), which Mac App Store builds cannot use.
++  if (BUILDFLAG(IS_MAS_BUILD)) {
++    return false;
++  }
++
+   return base::FeatureList::IsEnabled(display::features::kCADisplayLinkInGpu);
+ }
+ 
+diff --git a/ui/display/mac/screen_mac.mm b/ui/display/mac/screen_mac.mm
+index 6182177..0306976 100644
+--- a/ui/display/mac/screen_mac.mm
++++ b/ui/display/mac/screen_mac.mm
+@@ -27,6 +27,7 @@
+ #include "base/timer/timer.h"
+ #include "base/trace_event/trace_event.h"
+ #include "build/build_config.h"
++#include "build/mas_buildflags.h"
+ #include "components/device_event_log/device_event_log.h"
+ #include "components/viz/common/resources/shared_image_format.h"
+ #include "ui/display/display.h"
+@@ -39,13 +40,29 @@
+ #include "ui/gfx/native_ui_types.h"
+ #include "ui/gfx/switches.h"
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ extern "C" {
+ Boolean CGDisplayUsesForceToGray(void);
+ }
++#endif
+ 
+ namespace display {
+ namespace {
+ 
++// Whether the "Use grayscale" accessibility option forces gray output.
++// Mac App Store builds cannot call the private CGDisplayUsesForceToGray(), so
++// they read the preference that backs it.
++bool DisplayUsesForcedGray() {
++#if BUILDFLAG(IS_MAS_BUILD)
++  Boolean key_valid = false;
++  return CFPreferencesGetAppBooleanValue(CFSTR("DisplayUseForcedGray"),
++                                         CFSTR("com.apple.CoreGraphics"),
++                                         &key_valid);
++#else
++  return CGDisplayUsesForceToGray();
++#endif
++}
++
+ struct DisplayMac {
+   const Display display;
+   NSScreen* const __weak ns_screen;
+@@ -181,7 +198,7 @@ DisplayMac BuildDisplayForScreen(NSScreen* screen) {
+     display.set_color_depth(Display::kDefaultBitsPerPixel);
+     display.set_depth_per_component(Display::kDefaultBitsPerComponent);
+   }
+-  display.set_is_monochrome(CGDisplayUsesForceToGray());
++  display.set_is_monochrome(DisplayUsesForcedGray());
+ 
+   // Query the display's refresh rate. To get a float number such as 59.95Hz,
+   // use 1.0/screen.minimumRefreshInterval instead of

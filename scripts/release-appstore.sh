@@ -224,6 +224,16 @@ else
 fi
 sign --entitlements "$app_entitlements" "$app"
 
+echo '==> Normalizing installer payload permissions'
+# App Store Connect requires the installed bundle to be readable by non-owners.
+# Keep executables executable and make directories traversable under a restrictive build umask.
+chmod -R u+rwX,go+rX "$app"
+unreadable=$(find "$app" -type f ! -perm -004 -print -quit)
+if [[ -n $unreadable ]]; then
+  echo "error: installer payload file is not world-readable: $unreadable" >&2
+  exit 1
+fi
+
 echo '==> Verifying code signature'
 codesign --verify --deep --strict --verbose=2 "$app"
 echo "==> Asserting team $team_id, hardened runtime and App Sandbox on all bundled code"

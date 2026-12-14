@@ -3,6 +3,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import os
+import stat
 import subprocess
 import sys
 import tempfile
@@ -158,6 +159,43 @@ class ReleaseAppStoreOptionTests(unittest.TestCase):
             source,
         )
         self.assertLess(source.index("unsupported_binaries[@]"), source.index("sign() {"))
+
+    def test_installer_permissions_allow_non_owner_reads_under_restrictive_umask(self):
+        source = SCRIPT.read_text()
+        start = source.index("echo '==> Normalizing installer payload permissions'")
+        end = source.index("echo '==> Verifying code signature'")
+        self.assertLess(source.index('sign --entitlements "$app_entitlements" "$app"'), start)
+        self.assertLess(end, source.index('productbuild --component "$app"'))
+        root = self.tools / "Shaar.app"
+        resources = root / "Contents/Resources"
+        resources.mkdir(parents=True)
+        for path in (root, root / "Contents", resources):
+            path.chmod(0o700)
+        data = resources / "payload.dat"
+        executable = resources / "helper"
+        outside = self.tools / "outside"
+        for path, mode in ((data, 0o600), (executable, 0o700), (outside, 0o600)):
+            path.write_text("test data")
+            path.chmod(mode)
+        (resources / "outside-link").symlink_to(outside)
+
+        command = ["bash", "-c", "set -euo pipefail\numask 077\napp=$1\n" + source[start:end],
+                   "normalize-payload", str(root)]
+        result = subprocess.run(command, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(stat.S_IMODE(data.stat().st_mode), 0o644)
+        self.assertEqual(stat.S_IMODE(executable.stat().st_mode), 0o755)
+        self.assertEqual(stat.S_IMODE(resources.stat().st_mode), 0o755)
+        self.assertEqual(stat.S_IMODE(outside.stat().st_mode), 0o600)
+
+        data.chmod(0o600)
+        chmod = self.tools / "chmod"
+        chmod.write_text("#!/bin/sh\nexit 0\n")
+        chmod.chmod(0o755)
+        env = os.environ | {"PATH": f"{self.tools}:{os.environ['PATH']}"}
+        result = subprocess.run(command, env=env, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("installer payload file is not world-readable", result.stderr)
 
     def test_helpers_inherit_the_sandbox_and_the_app_gets_the_profile_identifiers(self):
         source = SCRIPT.read_text()

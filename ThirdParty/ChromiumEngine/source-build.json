@@ -689,50 +689,6 @@
     {
       "file": "ThirdParty/ChromiumEngine/patches/0167-shaar-global-extension-storage.patch",
       "sha256": "9dbf5d1f4910bf680d3adb9e45949e52f54c502d30dce469c32484107b8021bb"
-    },
-    {
-      "file": "ThirdParty/ChromiumEngine/patches/0168-shaar-mas-build-arg.patch",
-      "sha256": "d43ecab9da26b5529225ac06e2f7a5df47c193caa0cab713e2eeec99c3b84f0d"
-    },
-    {
-      "file": "ThirdParty/ChromiumEngine/patches/0169-shaar-mas-remote-layers.patch",
-      "sha256": "7c60742cf0170a204971ed23d02ebcbade28bb4e96b8faf6b964a626dcae41f2"
-    },
-    {
-      "file": "ThirdParty/ChromiumEngine/patches/0170-shaar-mas-window-server-calls.patch",
-      "sha256": "214f6265e6941f8632fc64ce4cc98c3a976d18627a7f874af90abd4a30f8bc47"
-    },
-    {
-      "file": "ThirdParty/ChromiumEngine/patches/0171-shaar-mas-text-and-fonts.patch",
-      "sha256": "d2b06c84d18d7b12a53ba666084bd747c4836a5f7ce72922a5ae7858ca40a202"
-    },
-    {
-      "file": "ThirdParty/ChromiumEngine/patches/0172-shaar-mas-remote-accessibility.patch",
-      "sha256": "2ed8713c516e56aac8db379b35e1fbf1e78ab404e40cf4f52c4dcb7849284972"
-    },
-    {
-      "file": "ThirdParty/ChromiumEngine/patches/0173-shaar-mas-appkit-private-api.patch",
-      "sha256": "be65e7121a2e569855c5846288a48ad282dc74c49565a3ca6cb04c4121a3586d"
-    },
-    {
-      "file": "ThirdParty/ChromiumEngine/patches/0174-shaar-mas-process-and-system-private-api.patch",
-      "sha256": "b625864b1427981546d297bcf801cdc08085af7c25aa4f15c0fa940a500b8a94"
-    },
-    {
-      "file": "ThirdParty/ChromiumEngine/patches/0175-shaar-mas-launch-services-and-os-integration.patch",
-      "sha256": "e9a9fea54dc19961f644bba7deed47e8d88efc1f1626211d724c2392d32d879d"
-    },
-    {
-      "file": "ThirdParty/ChromiumEngine/patches/0176-shaar-mas-libcxx-os-sync.patch",
-      "sha256": "bde7b9ae38321826d7e306d851fd7311a1707687a1c84bc4efddd8d13fd9b75d"
-    },
-    {
-      "file": "ThirdParty/ChromiumEngine/patches/0177-shaar-mas-disable-seatbelt.patch",
-      "sha256": "921332ed4cddd94e68d771220125b29d3668c735818414ac42a957c51d3e9da1"
-    },
-    {
-      "file": "ThirdParty/ChromiumEngine/patches/0178-shaar-mas-remaining-private-api.patch",
-      "sha256": "05a2b43ecc90854ae5e27826255d3c5febac091da1f74c8e58ef14e7ea69b780"
     }
   ],
   "devtoolsFrontend157": {

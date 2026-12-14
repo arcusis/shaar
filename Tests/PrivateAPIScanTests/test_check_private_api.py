@@ -3,6 +3,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import importlib.util
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,6 +13,7 @@ from unittest import mock
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts/check-private-api.py"
 spec = importlib.util.spec_from_file_location("check_private_api", SCRIPT)
 scan = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = scan
 spec.loader.exec_module(scan)
 
 IMPORTS = """\

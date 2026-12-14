@@ -64,6 +64,35 @@ class EnginePatchTests(unittest.TestCase):
         self.assertEqual(json.loads(self.output.read_text()), {"schemaVersion": 1,
                          "chromiumRevision": self.revision, "patches": self.entries})
 
+    def write_extra_series(self, entries):
+        (self.src / "c.txt").write_text("extra\n")
+        self.git("add", "c.txt")
+        diff = self.git("diff", "--cached", "--", "c.txt").stdout.encode()
+        self.git("rm", "-q", "--cached", "c.txt")
+        (self.src / "c.txt").unlink()
+        path = self.root / "ThirdParty/ChromiumEngine/patches/0003-test-extra.patch"
+        path.write_bytes(diff)
+        entry = {"file": str(path.relative_to(self.root)), "sha256": hashlib.sha256(diff).hexdigest()}
+        series = self.root / "ThirdParty/ChromiumEngine/extra.json"
+        series.write_text(json.dumps({"schemaVersion": 1, "patches": [entry, *entries]}))
+        return series, entry
+
+    def test_extra_series_applies_after_manifest_and_joins_receipt(self):
+        series, entry = self.write_extra_series([])
+        result = self.run_script("--apply", self.src, "--output", self.output, "--extra-series", series)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.src / "c.txt").read_text(), "extra\n")
+        self.assertEqual(json.loads(self.output.read_text())["patches"], [*self.entries, entry])
+
+    def test_extra_series_cannot_repeat_a_manifest_patch_or_skip_apply(self):
+        series, _ = self.write_extra_series([self.entries[0]])
+        result = self.run_script("--apply", self.src, "--output", self.output, "--extra-series", series)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("duplicate patch", result.stderr)
+        self.assertFalse(self.output.exists())
+        result = self.run_script("--verify-tree", self.src, "--output", self.output, "--extra-series", series)
+        self.assertIn("--extra-series requires --apply", result.stderr)
+
     def test_dirty_or_wrong_revision_refused(self):
         (self.src / "untracked").write_text("dirty")
         self.assertNotEqual(self.run_script("--apply", self.src, "--output", self.output).returncode, 0)

@@ -32,6 +32,10 @@ def manifest_inputs(manifest):
     if not re.fullmatch(r"[0-9a-f]{40}", revision) or not isinstance(patches, list) or not patches:
         raise PatchError("invalid Chromium revision or empty patch series")
     root = manifest.resolve().parents[2]
+    return root, revision, series_entries(patches)
+
+
+def series_entries(patches):
     expected = []
     for item in patches:
         name, digest = item["file"], item["sha256"]
@@ -42,7 +46,16 @@ def manifest_inputs(manifest):
         expected.append({"file": name, "sha256": digest})
     if len({entry["file"] for entry in expected}) != len(expected):
         raise PatchError("duplicate patch in manifest")
-    return root, revision, expected
+    return expected
+
+
+def extra_series(path, base):
+    data = json.loads(path.read_text())
+    patches = data.get("patches")
+    if data.get("schemaVersion") != 1 or not isinstance(patches, list) or not patches:
+        raise PatchError("invalid extra patch series")
+    combined = series_entries([*base, *patches])
+    return combined[len(base):]
 
 
 def run_git(src, *args):
@@ -84,8 +97,10 @@ def write_receipt(output, revision, patches):
     temporary.replace(output)
 
 
-def apply(manifest, src, output):
+def apply(manifest, src, output, extra=None):
     root, revision, patches = manifest_inputs(manifest)
+    if extra is not None:
+        patches = [*patches, *extra_series(extra, patches)]
     output.unlink(missing_ok=True)
     checked_source(src, revision)
     if run_git(src, "status", "--porcelain", "--untracked-files=all"):
@@ -256,14 +271,18 @@ def main():
     modes.add_argument("--verify-archive", type=Path, metavar="ARCHIVE")
     modes.add_argument("--verify-receipt", type=Path, metavar="RECEIPT")
     parser.add_argument("--output", type=Path, default=Path("build/ShaarEngineSource") / RECEIPT)
+    parser.add_argument("--extra-series", type=Path, metavar="SERIES",
+                        help="apply this series after the manifest, e.g. ThirdParty/ChromiumEngine/mas-build.json")
     parser.add_argument("--builder-receipt", type=Path,
                         help="pinned 157 builder replay receipt with the pre-Shaar baseline")
     args = parser.parse_args()
     try:
         if args.builder_receipt and not args.verify_tree:
             raise PatchError("--builder-receipt requires --verify-tree")
+        if args.extra_series and not args.apply:
+            raise PatchError("--extra-series requires --apply")
         if args.apply:
-            apply(args.manifest, args.apply, args.output)
+            apply(args.manifest, args.apply, args.output, args.extra_series)
         elif args.verify_tree:
             verify_tree(args.manifest, args.verify_tree, args.output, args.builder_receipt)
         elif args.verify_archive:

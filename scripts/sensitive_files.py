@@ -14,7 +14,7 @@ from git_content import git, object_id
 
 
 MAX_FILE_BYTES = 10 * 1024 * 1024
-PRIVATE_SUFFIXES = {".p8", ".pem", ".key", ".p12", ".pfx"}
+PRIVATE_SUFFIXES = {".p8", ".pem", ".key", ".p12", ".pfx", ".provisionprofile"}
 PRIVATE_NAMES = {"id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", ".dev.vars"}
 
 

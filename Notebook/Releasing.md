@@ -18,7 +18,32 @@ The Mac App Store forbids self-updating apps, so `SHAAR_DISTRIBUTION=appstore` b
 - `bundle-app.sh` embeds no `Sparkle.framework`, XPC services or Sparkle license, writes no `SU*` Info.plist keys and fails if the executable still links Sparkle. It rejects `--with-updates`. It builds in `build/swiftpm/appstore` and writes `build/Shaar App Store.app` (or `Shaar Shell App Store.app` without `--with-engine`), and passes `--disable-automatic-resolution` so SwiftPM does not delete `Package.resolved`, which the Developer ID build still needs. Run plain `swift build` with the variable the same way: `SHAAR_DISTRIBUTION=appstore swift build --scratch-path build/swiftpm/appstore --disable-automatic-resolution`.
 - `release.sh` refuses the variable: the Developer ID release ships Sparkle and the appcast.
 
-The bundle is ad-hoc signed like every `bundle-app.sh` output. App Store signing, sandbox entitlements and submission are not part of this variant yet.
+`bundle-app.sh` output is ad-hoc signed. `scripts/release-appstore.sh` turns it into the signed package ("Mac App Store package" below).
+
+## Mac App Store package
+
+`bash scripts/release-appstore.sh` builds the signed installer package for App Store Connect. It sets `SHAAR_DISTRIBUTION=appstore` itself and refuses any other value. It is the App Store counterpart of `release.sh`: same inside-out signing, hardened runtime and per-bundle verification, with App Sandbox entitlements.
+
+Requirements, none of them in the repository:
+
+- Login keychain identities `3rd Party Mac Developer Application: Arcusis LTD (F9Z784RA6D)` (Mac App Distribution) and `3rd Party Mac Developer Installer: Arcusis LTD (F9Z784RA6D)`. Override with `SHAAR_APPSTORE_SIGN_IDENTITY` and `SHAAR_APPSTORE_INSTALLER_IDENTITY`.
+- A Mac App Store distribution provisioning profile for `com.arcusis.browser`, at the gitignored `Resources/Signing/Shaar-AppStore.provisionprofile` or the path in `SHAAR_APPSTORE_PROVISIONING_PROFILE`. `scripts/appstore_signing.py check` requires team `F9Z784RA6D`, application identifier `F9Z784RA6D.com.arcusis.browser` (no wildcard), a macOS profile that is neither Developer ID (`ProvisionsAllDevices`) nor development or ad hoc (`ProvisionedDevices`), no debugger entitlement and a future expiry. A profile that fails stops the script before any build.
+- For `--validate` and `--upload`, an App Store Connect API key: `SHAAR_ASC_KEY_ID` (10 characters) and `SHAAR_ASC_ISSUER_ID` (UUID), with `AuthKey_<id>.p8` in `SHAAR_ASC_PRIVATE_KEYS_DIR` or one of `altool`'s default key folders (`~/.appstoreconnect/private_keys`). The script never prints these and the repository ignores `.p8`, `.p12` and `.provisionprofile` files (`scripts/sensitive_files.py` blocks them in commits).
+
+What it does, in order:
+
+1. Builds `bundle-app.sh --with-engine` with `SHAAR_DISTRIBUTION=appstore` and moves the bundle to `build/appstore/Shaar.app`. It adds `LSApplicationCategoryType` and fails on `ShaarUseMockKeychain`, any `SU*` Sparkle key or a build-machine path in a shipped binary.
+2. Deletes `crashpad_handler`, `app_mode_loader` and `web_app_shortcut_copier` anywhere in the bundle, and fails if one remains. Only this flow drops them.
+3. Signs nested code inside out with the Mac App Distribution identity, hardened runtime and a secure timestamp. Every Chromium helper app or executable gets `Resources/Signing/AppStoreInherit.entitlements` (`com.apple.security.app-sandbox` and `com.apple.security.inherit`). `sign_sandboxed_helper` mirrors `sign_like_upstream` in `release.sh`: it reads the pinned upstream signature (`fetch-engine.sh`) and keeps only `com.apple.security.cs.allow-jit`, falling back to the repository grant for the renderer and GPU helpers. Other upstream grants are dropped and listed in the output. Libraries and the framework are signed without entitlements.
+4. Signs the app with `Resources/Signing/AppStore.entitlements` (App Sandbox, `cs.allow-jit`, network client, user-selected and Downloads read-write, camera, microphone, location, print) plus `com.apple.application-identifier` and `com.apple.developer.team-identifier`, which `appstore_signing.py app-entitlements` copies from the checked profile. The profile is embedded as `Contents/embedded.provisionprofile` before signing.
+5. Verifies the signature, then asserts for all bundled code team `F9Z784RA6D` and the hardened runtime, and the App Sandbox on the app and every helper (`com.apple.security.inherit` on helpers only).
+6. Runs `productbuild --component build/appstore/Shaar.app /Applications --sign <installer identity>` into `build/appstore/Shaar-<version>-<build>.pkg` and checks its signature with `pkgutil`.
+
+Nothing goes to Apple by default. `--validate` runs `xcrun altool --validate-app` on the package. `--upload` (which requires `--validate` in the same run and a clean checkout) then runs `xcrun altool --upload-app`. App Store Connect needs a build number higher than every earlier upload for the version, so raise `SHAAR_BUILD_VERSION` first (step 2 of "Cutting a release"). Finish the submission in App Store Connect.
+
+`--diagnostic-no-profile` signs without a profile and `--diagnostic-shell-bundle` packages the shell bundle without the engine. Both only exercise signing and `productbuild`: the result cannot launch (the application identifier is not authorized) or ship, and neither may be combined with `--validate` or `--upload`. Without `--diagnostic-no-profile`, a missing profile is an error.
+
+Limits: the engine must be App Sandbox safe before a package with the engine passes validation or runs; that work is tracked separately from this script. Release and validate in an App Store Connect record that already exists for `com.arcusis.browser`.
 
 ## One-time setup
 

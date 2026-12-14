@@ -203,6 +203,15 @@ def design(bus, cue, place):
             t = clock(0.22)
             body = np.sin(2 * np.pi * 174 * t) + 0.35 * np.sin(2 * np.pi * 261 * t)
             place(bus, frame / 30, (body * np.exp(-23 * t))[:, None], -31, 0.005, 0.07)
+    # At this point only the click layer has been printed. Clear the hats
+    # without brightening typing, speech or adjacent camera moves.
+    contacts = bus[19 * R : 26 * R]
+    contact = signal.sosfiltfilt(
+        signal.butter(4, [2400, 4150], fs=R, btype="band", output="sos"),
+        contacts,
+        axis=0,
+    )
+    contacts += contact * (10 ** (1.5 / 20) - 1)
     for span in cue["typing"]:
         frames = [span]
         if film:

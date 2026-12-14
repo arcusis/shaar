@@ -305,6 +305,14 @@ def arrange(tracks, film):
             place(
                 piano, t, stereo(glass(freq), 0.17 * j - 0.27), lead_db - 8, 0.007, 0.48
             )
+    # The last D lands after the logo onset. Follow that note, not the
+    # cut, and keep the low fundamental centered for mono playback.
+    logo, scale, _ = phrases[-1]
+    resolve = logo / 30 + scale * BEAT * 2.5
+    decay = np.arange(round(0.72 * R)) / R
+    phase = 2 * np.pi * (36.71 * decay - 0.79 * np.exp(-32 * decay))
+    thud = (np.sin(phase) + 0.19 * np.sin(phase * 2)) * np.exp(-7 * decay)
+    place(impact, resolve, thud[:, None], -25, 0.005, 0.18)
     piano += room(piano, 2.55, 0.028, 41) * 0.43
     piano *= np.minimum(1, 0.91 / np.maximum(envelope(piano, 0.045, 0.02), 1e-6))
     if film:
@@ -405,6 +413,22 @@ def render(name):
         carved[span] -= (
             presence * level(-1.9) * (1 - level(-3)) * blend[:, None] * active[span]
         )
+        # Cut only the music in the full mix. Leave the unvoiced alternate
+        # at unity. The earlier presence carve remains active through the move.
+        span = slice(59 * R, 66 * R)
+        low_mid = signal.sosfiltfilt(
+            signal.butter(3, [250, 500], fs=R, btype="band", output="sos"),
+            carved[span],
+            axis=0,
+        )
+        t = np.arange(len(low_mid)) / R + 59
+        blend = np.interp(t, [59.8, 60, 65, 65.2], [0, 1, 1, 0])
+        carved[span] -= low_mid * (1 - level(-2)) * blend[:, None] * active[span]
+    # Picture-in-picture moves between displays at 43–46 s in the film,
+    # and folds over the notes at 22 s in the preview.
+    move = [42.85, 43, 46, 46.2] if film else [21.55, 21.7, 22.25, 22.45]
+    t = np.arange(n) / R
+    carved *= np.interp(t, move, [1, level(-1.5), level(-1.5), 1])[:, None]
     mix = vo + fx + carved
     # Compensate for the measured offset between the render meter and
     # FFmpeg's independent BS.1770 pass for each program.

@@ -96,7 +96,7 @@ feed() { "$python" scripts/release_feed.py "$@"; }
 release_names=$(feed describe)
 source scripts/release-config.sh
 source scripts/engine-signing.sh
-sign_identity="${SIGN_IDENTITY:-Developer ID Application: Arcusis LTD (F9Z784RA6D)}"
+signing_name="Developer ID Application: Arcusis LTD (F9Z784RA6D)"
 team_id="${TEAM_ID:-F9Z784RA6D}"
 notary_profile="${NOTARY_PROFILE:-shaar-notary}"
 sparkle_bin=build/swiftpm/default/artifacts/sparkle/Sparkle/bin
@@ -108,9 +108,12 @@ update_zip="$out/$zip_name"
 appcast="$out/$appcast_name"
 
 echo "==> Releasing Shaar $SHAAR_BUNDLE_VERSION ($SHAAR_BUILD_VERSION) as $release_tag"
-identities=$(security find-identity -v -p codesigning) || identities=''
-if [[ "$identities" != *"\"$sign_identity\""* ]]; then
-  echo "error: signing identity not found in the keychain: $sign_identity" >&2
+# Sign with the certificate hash, not the name: during a renewal the keychain holds two valid
+# identities with the same name, and codesign refuses an ambiguous name. SIGN_IDENTITY overrides.
+if [[ -n ${SIGN_IDENTITY:-} ]]; then
+  sign_identity=$SIGN_IDENTITY
+elif ! sign_identity=$("$python" scripts/signing_identity.py "$signing_name"); then
+  echo "error: signing identity not found in the keychain: $signing_name" >&2
   exit 1
 fi
 # A Developer ID profile must authorize iCloud Keychain passkeys before the long

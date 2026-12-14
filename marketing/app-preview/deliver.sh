@@ -1,0 +1,34 @@
+#!/bin/bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+# Mux only. Preserve the approved edit and use the sound team's 30-second masters.
+set -euo pipefail
+cd "$(dirname "$0")"
+: "${SOUND_DIR:?Set SOUND_DIR to the shared sound directory}"
+# The review mixes used the same filenames. Check both final masters before writing.
+(
+  cd "$SOUND_DIR"
+  shasum -a 256 -c <<'SHA256'
+4890a7b52f52efe874d4694a8504f8216dbdd5d8429af75d42a0160081a35fcb  preview-mix.wav
+cd54b3256dfbb9e4c655bf483e43475fc1b1c3ed9de7930f623030a16eb24fbe  preview-music-only.wav
+SHA256
+)
+start=$(date +%s)
+name=output/shaar-app-preview-v4-30s
+for mix in mix music-only; do
+  file=$name
+  # FFmpeg native AAC averages 256 kbps on these two tracks at these settings.
+  rate=245415
+  if [[ $mix == music-only ]]; then file+=-alternate; rate=251272; fi
+  ffmpeg -v error -y -i output/v4-picture.mp4 -i "$SOUND_DIR/preview-$mix.wav" \
+    -map 0:v -map 1:a -c:v copy -c:a aac -b:a "$rate" -ar 48000 -ac 2 \
+    -disposition:a:0 default -movflags +faststart "$file.mp4"
+  ffprobe -v error -show_streams -show_format -of json "$file.mp4" > "$file.json"
+done
+echo "$(( $(date +%s) - start ))" > output/v4-mux-seconds.txt
+ffmpeg -v error -y -i "$name.mp4" -vf "select=eq(n\,30)" -frames:v 1 output/poster.png
+ffmpeg -v error -y -i "$name.mp4" \
+  -vf "select=eq(mod(n\,60)\,24)+eq(n\,105)+eq(n\,225)+eq(n\,345)+eq(n\,405)+eq(n\,641),scale=560:315,tile=4x5:padding=4:color=0x09241b" \
+  -frames:v 1 output/contact-sheet.png
+python -B verify.py

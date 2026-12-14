@@ -4,6 +4,7 @@
 
 """Opening day. Run with blender -b --factory-startup -P v5/stage.py -- [proof] 1 2 ..."""
 
+import os
 import json
 import sys
 from math import cos, exp, pi, radians, sin
@@ -17,7 +18,7 @@ base = Path(__file__).resolve().parents[1]
 out = base / "output/v5"
 args = sys.argv[sys.argv.index("--") + 1 :]
 proof = "proof" in args
-frames = json.loads(Path("/tmp/shaar-creative/film-cues.json").read_text())[
+frames = json.loads(Path(os.environ["SHAAR_SOUND_SESSION"]).parent / "film-cues.json".read_text())[
     "style_frames"
 ]
 

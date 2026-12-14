@@ -18,7 +18,7 @@ bash marketing/film/v5/final.sh
 ```
 
 The sound team supplies film-mix.wav, film-music-only.wav and a matching
-REPORT.md in `/tmp/shaar-creative/sound`. Check the gateway still and
+REPORT.md in the sound session directory (`SHAAR_SOUND_SESSION`, the same directory as `SESSION` in `marketing/sound`; its parent holds `film-cues.json`). Check the gateway still and
 five seconds of continuous footage in `marketing/film/output/v5/quality-check`
 before continuing.
 
@@ -35,11 +35,11 @@ Cycles uses Metal for every final scene. Existing takes and PNG frames are
 reused on restart. Move stale output/v5 caches aside before changing inputs.
 
 The finish step renders missing frames serially, validates the master and
-copies it to ~/Downloads/shaar-marketing/film before encoding the extras.
+copies it to `SHAAR_FILM_PUBLISH_DIR`, when set, before encoding the extras.
 Review delivery files, full-size luma CSVs and 4 fps sheets in output/v5.
 Check every shot and write delivery/REPORT.md before running
 `python -B v5/deliver.py --publish` from marketing/film. This copies the
-verified package into output and the local Downloads film directory.
+verified package into output and, when set, `SHAAR_FILM_PUBLISH_DIR`.
 For the archived EEVEE review path, use v5/preview2.sh after Gate A.
 
 ## Archived v4

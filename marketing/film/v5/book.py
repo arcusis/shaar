@@ -4,6 +4,7 @@
 
 """Gate A review book. One story beat and corresponding image per page."""
 
+import os
 import itertools
 import json
 import sys
@@ -16,7 +17,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen.canvas import Canvas
 
-data = json.loads(Path("/tmp/shaar-creative/film-cues.json").read_text())
+data = json.loads(Path(os.environ["SHAAR_SOUND_SESSION"]).parent / "film-cues.json".read_text())
 out = Path("output/v5")
 for face in ["display", "body", "label"]:
     pdfmetrics.registerFont(TTFont(face, f"output/cache/{face}.ttf"))

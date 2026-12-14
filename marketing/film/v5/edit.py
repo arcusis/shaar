@@ -4,6 +4,7 @@
 
 """Generate the sound handoff and Gate A reading copies from one timeline."""
 
+import os
 import json
 from pathlib import Path
 
@@ -360,7 +361,7 @@ data = dict(
     **events,
 )
 assert all(s["start_frame"] < s["end_frame"] for s in data["shots"])
-cue = Path("/tmp/shaar-creative/film-cues.json")
+cue = Path(os.environ["SHAAR_SOUND_SESSION"]).parent / "film-cues.json"
 cue.parent.mkdir(parents=True, exist_ok=True)
 cue.with_suffix(".tmp").write_text(json.dumps(data, indent=2, ensure_ascii=False))
 cue.with_suffix(".tmp").replace(cue)

@@ -3,6 +3,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 """Encode locked pictures, check decoded masters and generate review sheets."""
 
+import os
 import hashlib
 import json
 import shutil
@@ -17,7 +18,7 @@ from check_preview import check_texture
 from PIL import Image
 from social import cues, frames, out, portrait
 
-sound = Path("/tmp/shaar-creative/sound")
+sound = Path(os.environ["SHAAR_SOUND_SESSION"])
 root = out / "quality"
 dest = out / "delivery"
 dest.mkdir(exist_ok=True)
@@ -212,8 +213,10 @@ def build(master_only=False, resume=False):
         encode(film)
         inspect(film, master_only=True)
         path = dest / (film + ".mp4")
-        folder = Path.home() / "Downloads/shaar-marketing/film"
-        folder.mkdir(exist_ok=True, parents=True)
+        folder = publish_folder()
+        if folder is None:
+            print("Master verified", sha(path), flush=True)
+            return
         pending = folder / ("." + path.name + ".partial")
         shutil.copyfile(path, pending)
         assert sha(pending) == sha(path)
@@ -240,9 +243,19 @@ def build(master_only=False, resume=False):
     )
 
 
+def publish_folder():
+    """Optional extra copy of the delivery, for example a shared review folder."""
+    value = os.environ.get("SHAAR_FILM_PUBLISH_DIR")
+    if not value:
+        return None
+    folder = Path(value).expanduser()
+    folder.mkdir(exist_ok=True, parents=True)
+    return folder
+
+
 def publish():
-    folder = Path.home() / "Downloads/shaar-marketing/film"
-    for target in (out.parent, folder):
+    folder = publish_folder()
+    for target in (out.parent, folder) if folder else (out.parent,):
         target.mkdir(exist_ok=True, parents=True)
         for filename in ("REPORT.md", "SHA256SUMS"):
             old = target / filename

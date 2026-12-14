@@ -12,7 +12,7 @@ function cycles {
     blender -b --factory-startup --python-exit-code 1 -P v5/preview.py -- final "$@" --cycles-device METAL
 }
 if [[ "${1:-}" != --finish ]]; then
-    cmp "$out/film-cues.json" /tmp/shaar-creative/film-cues.json
+    cmp "$out/film-cues.json" "${SHAAR_SOUND_SESSION:?Set SHAAR_SOUND_SESSION to the sound session directory}/../film-cues.json"
     python -B v5/pages.py
     if [[ ! -s "$out/meadow-hero.png" ]]; then
         cycles intro hero patch 353 354

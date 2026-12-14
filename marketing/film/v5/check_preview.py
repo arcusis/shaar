@@ -3,6 +3,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 """Assemble the review export, then inspect the encoded delivery and movie textures."""
 
+import os
 import json
 import subprocess
 from pathlib import Path
@@ -12,7 +13,7 @@ import numpy as np
 out = Path("output/v5")
 root = out / "preview2"
 destination = out / "Shaar-film-v5-preview2.mp4"
-music = Path("/tmp/shaar-creative/sound/film-mix.wav")
+music = Path(os.environ["SHAAR_SOUND_SESSION"]) / "film-mix.wav"
 
 
 def frame(f):

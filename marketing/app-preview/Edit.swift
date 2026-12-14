@@ -23,7 +23,7 @@ func load(_ name: String) -> CIImage {
   guard let image = CIImage(contentsOf: output.appendingPathComponent(name)) else {
     fatalError("Missing capture \(name)")
   }
-  cache[name] = image
+  if !name.hasPrefix("pip-") { cache[name] = image }
   return image
 }
 
@@ -62,10 +62,10 @@ func shot(_ name: String, _ width: CGFloat, _ left: CGFloat = 0, _ top: CGFloat 
   ).cropped(to: frame)
 }
 
-func inset(_ name: String, _ width: CGFloat, _ x: CGFloat, _ top: CGFloat, over bg: CIImage)
+func inset(_ image: CIImage, _ width: CGFloat, _ x: CGFloat, _ top: CGFloat, over bg: CIImage)
   -> CIImage
 {
-  let layer = load(name + ".png").sized(width)
+  let layer = image.sized(width)
   let box = layer.extent
   let mask = CIFilter(
     name: "CIRoundedRectangleGenerator",
@@ -101,63 +101,90 @@ func click(_ n: Int, at beat: Int, x: CGFloat, y: CGFloat, scale: CGFloat = 1, o
 }
 
 func edit(_ n: Int) -> CIImage {
-  let cuts = [0, 60, 120, 165, 210, 255, 300, 390, 420, 450, 480, 540, 585, 660, 750, 840]
+  let cuts = [
+    0, 60, 90, 120, 150, 210, 240, 285, 330, 360, 390, 420, 450, 465, 540, 570, 585, 630, 660, 735,
+    750, 780, 825, 855, 900,
+  ]
+  let captions = [0, 1, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 6, 7, 7, 7, 8, 9, 9, 10, 10, 11]
   let i = cuts.lastIndex(where: { $0 <= n })!
   let u = CGFloat(n - cuts[i]) / CGFloat(cuts[i + 1] - cuts[i])
-  let t = 0.55 * u + 0.45 * ease(u)
+  let t = 0.57 * u + 0.43 * ease(u)
   let bg: CIImage
   switch i {
-  case 0: bg = shot("profile0", 2430 - 95 * t, 0, 67)
-  case 1, 2, 3:
-    let w = 2120 - 205 * t
-    if (105..<135).contains(n) {
-      let width = 650 - 110 * CGFloat(n - 105) / 30
-      let page = shot("profile\(i-1)", width, 0, 1598 - width * 9 / 16)
-      bg = click(n, at: 120, x: 200 * 1920 / width, y: 1080 - 50 * 1920 / width, on: page)
-    } else {
-      bg = shot("profile\(i-1)", i == 3 ? 2100 + 290 * t : w, 0, 66)
-    }
-  case 4, 5:
-    let width = 2540 - 65 * t
-    bg = shot(i == 4 ? "pair" : "trio", width, 0, 154)
-  case 6: bg = shot(n < 330 ? "before" : "pinned", 1310 - 260 * t, 0, 154)
-  case 7, 8, 9: bg = shot("profile\(9-i)", 1130 - 80 * t, 0, 64)
-  case 10:
-    let w = 1550 - 200 * t
-    bg = shot(n < 495 ? "profile0" : "inspect", w, 340, 315 + 55 * t)
-  case 11:
-    let w = 1090 - 105 * t
-    let page = shot("inspect", w, 2530 - w, 155)
-    bg = click(n, at: 574, x: 1920 - 567 * 1920 / w, y: 234 * 1920 / w, on: page)
-  case 12: bg = shot("prompt", 1660 - 85 * t, 441, 382)
+  case 0: bg = shot("profile0", 2410 - 75 * t, 0, 67)
+  case 1:
+    let w = 1680 + 119 * t
+    let scale = w / 1872
+    let camera = shot("profile0", 2335 - 80 * t, 0, 67)
+    let base = camera.clampedToExtent().applyingGaussianBlur(sigma: 14).cropped(to: frame)
+    let cards = load(n < 75 ? "spaces0.png" : "spaces1.png")
+    let page = inset(cards, w, 960 - w / 2, 75 - 32 * t, over: base)
+    bg = click(n, at: 75, x: 960 - 222 * scale, y: 75 - 32 * t + 64 * scale, scale: 0.83, on: page)
+  case 2, 3: bg = shot("profile\(i-1)", 2410 - 65 * t, 0, 66)
+  case 4:
+    let query = [159, 163, 167, 171, 175].filter { $0 <= n }.count
+    let name = n >= 189 ? "selected" : "query\(query)"
+    // Follow the native launcher as the result count changes. Keep the input baseline steady.
+    let height: CGFloat = query == 0 ? 710 : query == 1 ? 986 : 378
+    let box = CGRect(x: 901, y: 731 - height / 2, width: 1158, height: height)
+    let palette = load(name + ".png").cropped(to: box).move(-box.minX, -box.minY)
+    let w = 1190 + 328 * t
+    let base = shot("profile2", 2260 - 235 * t, 0, 70).clampedToExtent().applyingGaussianBlur(
+      sigma: 14
+    ).cropped(to: frame)
+    bg = inset(palette, w, 960 - w / 2, 133, over: base)
+  case 5: bg = shot("before", 2410 - 105 * t, 0, 66)
+  case 6, 7: bg = shot(i == 6 ? "pair" : "trio", 2540 - 70 * t, 0, 154)
+  case 8, 9: bg = shot(i == 8 ? "before" : "pinned", 1515 - 112 * CGFloat(n - 330) / 60, 0, 154)
+  case 10, 11: bg = shot(i == 10 ? "pinned" : "profile0", 884 - 28 * t, 0, 55)
+  case 12: bg = shot("profile2", 2370 - 65 * t, 0, 67)
   case 13:
-    let page = inset(
-      n < 690 ? "permissions" : "blocked", 630 + 36 * t, 1120 - 30 * t, 48,
-      over: shot("profile0", 2430 - 90 * t, 0, 66))
-    let scale = (630 + 36 * t) / 640
-    bg = click(
-      n, at: 690, x: 1120 - 30 * t + 572 * scale, y: 48 + 572 * scale, scale: 0.77, on: page)
-  default: bg = shot("gateway", 2230 + 190 * t, 0, 154)
+    let rise = ease(u * 6)
+    let w = 995 + 75 * t
+    let base = shot("profile2", 2305 - 105 * t, 0, 67).clampedToExtent().applyingGaussianBlur(
+      sigma: 7 * rise
+    ).cropped(to: frame)
+    let layer = inset(load("mini.png"), w, 960 - w / 2, 24 + 100 * (1 - rise), over: base)
+    let mini = layer.fade(rise).composited(over: base)
+    bg = click(n, at: 539, x: 960 + w * 0.404, y: 24 + w * 0.079, scale: 0.76, on: mini)
+  case 14: bg = shot("routed", 2240 - 110 * t, 0, 67)
+  case 15, 17: bg = shot(i == 15 ? "lobby" : "meeting", 2410 - 65 * t, 0, 67)
+  case 16:
+    let base = shot("lobby", 2275 - 85 * t, 0, 67).clampedToExtent().applyingGaussianBlur(sigma: 6)
+      .cropped(to: frame)
+    let w = 875 + 54 * t
+    let consent = inset(load("consent.png"), w, 960 - w / 2, 33, over: base)
+    bg = click(n, at: 629, x: 960 + w * 0.312, y: 33 + w * 0.671, scale: 0.78, on: consent)
+  case 18:
+    let travel = ease(u * 3)
+    let width = 1290 - 485 * travel - 25 * t
+    let base = shot("notes", 2380 - 170 * t, 0, 67)
+    let video = load("pip-\(n-660).jpg")
+    let controls = load("controls.png").sized(960).fade(ease((u - 0.36) * 6) * ease((0.89 - u) * 6))
+    bg = inset(
+      controls.composited(over: video), width, 451 + 565 * travel, 65 + 110 * travel, over: base)
+  case 19: bg = shot("profile0", 2420 - 80 * t, 0, 67)
+  case 20: bg = shot("inspect", 2110 - 87 * t, 425, 155)
+  case 21:
+    let w = 1290 - 68 * t
+    let page = shot("inspect", w, 2530 - w, 155)
+    bg = click(n, at: 814, x: 1920 - 567 * 1920 / w, y: 234 * 1920 / w, on: page)
+  case 22: bg = shot("prompt", 1590 - 68 * t, 430, 314)
+  default: bg = shot("gateway", 2220 + 190 * t, 0, 154)
   }
-  let captions = [0, 1, 1, 1, 2, 2, 3, 4, 4, 4, 5, 6, 6, 7, 8]
   let label = captions[i]
-  if label == 8 { return bg }
+  if label == 11 { return bg }
   let first = cuts[captions.firstIndex(of: label)!]
   let last = cuts[captions.lastIndex(of: label)! + 1]
-  let enter = label == 0 ? 1 : ease(CGFloat(n - first + 3) / 7)
-  let exit = ease(CGFloat(last - n) / 6)
-  let upper = (105..<135).contains(n) || label == 5
-  let y: CGFloat = upper ? 840 : 0
-  let title = load("title\(label).png").move(0, y - 25 * (1 - enter)).fade(enter * exit)
-  let cover =
-    upper
-    ? shade.transformed(by: CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: 1080)) : shade
-  return title.composited(over: cover.fade(enter * exit).composited(over: bg)).cropped(to: frame)
+  let enter = label == 0 ? 1 : ease(CGFloat(n - first + 4) / 7)
+  let exit = ease(CGFloat(last - n) / 5)
+  let title = load("title\(label).png").move(0, -25 * (1 - enter)).fade(enter * exit)
+  return title.composited(over: shade.fade(enter * exit).composited(over: bg)).cropped(to: frame)
 }
 FileHandle.standardError.write(Data("Metal device \(device.name)\n".utf8))
 let samples = CommandLine.arguments.dropFirst().compactMap(Int.init)
 var buffer = Data(count: 1920 * 1080 * 4)
-for index in samples.isEmpty ? Array(0..<840) : samples {
+for index in samples.isEmpty ? Array(0..<900) : samples {
   try autoreleasepool {
     let result = edit(index)
     if !samples.isEmpty {

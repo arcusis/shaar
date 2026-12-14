@@ -26,13 +26,16 @@ text = face("switzer", 35, 550)
 for i, (label, line) in enumerate(
     [
         ("", "All your profiles. One browser."),
-        ("Spaces", "Switch profiles in one click."),
-        ("Split tabs", "Any way you want."),
-        ("Pins", "Bookmarks, reimagined."),
-        ("Favorites", "Kept for every profile."),
-        ("Shaar Inspector", "Select any element."),
+        ("Spaces", "One click to switch profiles."),
+        ("Command-T", "Find a tab across Spaces."),
+        ("Split tabs", "See the whole project."),
+        ("Pins", "Keep the brief close."),
+        ("Favorites", "A different set for each profile."),
+        ("Smart Mini", "Terminal links open in the right Space."),
+        ("Meetings", "Allow camera and mic in one click."),
+        ("Picture in Picture", "Keep the call in view."),
+        ("Shaar Inspector", "Pick an element."),
         ("Copy for AI", "Turn it into a prompt."),
-        ("Site controls", "Choose what each site can access."),
     ]
 ):
     plate = Image.new("RGBA", (1920, 240))
@@ -46,7 +49,7 @@ for i, (label, line) in enumerate(
         draw.text((78, 170), line, font=display, fill="#f7fcf2", anchor="ls")
     plate.save(out / f"title{i}.png")
 
-# Click locator for the three small native controls.
+# Click locator for small native controls.
 ring = Image.new("RGBA", (240, 240))
 draw = ImageDraw.Draw(ring)
 draw.ellipse((6, 6, 234, 234), outline="#026748", width=8)

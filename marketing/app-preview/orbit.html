@@ -1,0 +1,92 @@
+<!-- This Source Code Form is subject to the terms of the Mozilla Public
+     License, v. 2.0. If a copy of the MPL was not distributed with this
+     file, You can obtain one at https://mozilla.org/MPL/2.0/. -->
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>TITLE</title>
+<link rel="icon" href="data:image/svg+xml,ICON">
+<style>
+@font-face{font-family:C;src:url(cabinet-grotesk.woff2)}
+@font-face{font-family:S;src:url(switzer.woff2)}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;overflow:hidden}
+body{--accent:ACCENT;--wash:WASH;background:var(--wash);color:#102b27;font:480 19px/1.4 S;letter-spacing:-.02em}
+header,section,.row,nav{display:flex;align-items:center;justify-content:space-between;gap:14px}
+header{height:86px;padding:0 6%;border-bottom:1px solid #102b271a}
+header b{font:800 29px C;letter-spacing:-.05em;display:flex;align-items:center;gap:10px}
+header b:before{content:"";width:28px;height:26px;background:repeating-linear-gradient(90deg,var(--accent) 0 6px,transparent 6px 10px);transform:skew(-22deg)}
+body:is(.portal,.brief,.tasks) header b:before{width:31px;height:31px;border-radius:50%;background:repeating-conic-gradient(var(--accent) 0deg 18deg,transparent 18deg 30deg);transform:none;mask:radial-gradient(transparent 0 19%,black 20%)}
+.agenda header b:before{background:var(--accent);border-radius:95% 0 95% 0;transform:rotate(-9deg)}
+header span,small{font:550 16px S;color:var(--accent)}
+nav i{font:650 14px S;border-radius:50%;background:var(--accent);padding:10px;color:white}
+main{width:88%;margin:42px auto}
+h1,h2,h3,p{margin:0}
+h1{font:720 60px/1.04 C;letter-spacing:-.052em}
+h2{font:690 34px/1.08 C;letter-spacing:-.04em}
+h3{font:650 23px S;letter-spacing:-.04em}
+button{font:580 18px S;letter-spacing:-.02em;color:white;background:var(--accent);border:0;border-radius:40px;padding:14px 24px}
+article{background:#ffffffed;border-radius:24px;padding:30px 34px;margin-top:26px;box-shadow:0 10px 40px #17333109}
+.row{padding:18px 0;border-bottom:1px solid #102b271c;justify-content:flex-start;gap:28px}
+.row:last-child{border:0}
+.row strong{margin-left:auto}
+p{margin:14px 0;line-height:1.5}
+em{font:580 16px S;color:var(--accent);background:var(--wash);padding:7px 12px;border-radius:40px}
+.studio h2{font-size:68px;margin:4px 0}
+.studio article section{align-items:baseline;justify-content:flex-start}
+.studio article svg{display:block;width:100%;height:187px;margin-top:6px}
+.studio footer{display:flex;justify-content:space-between;color:#637572;font:500 15px S}
+.studio .row{margin:0 30px}
+.portal{background:#e3eafa;color:#142956}
+.poster{background:#1d49a5;color:white;border-radius:21px;overflow:hidden;position:relative;margin-top:28px;height:338px;padding:34px}
+.poster b{position:relative;font:670 64px/.92 C;letter-spacing:-.045em}
+.poster svg{position:absolute;right:-80px;top:-67px;width:480px}
+.portal section{margin-top:24px}
+.brief main,.tasks main{max-width:780px}
+.brief article{border-top:6px solid #234c9c}
+.agenda article{padding:12px 32px}
+.agenda .row{gap:30px;padding:19px 0}
+.agenda .row b{width:100px;font:630 19px S}
+.agenda .row div{border-left:5px solid var(--accent);padding-left:20px;flex:1}
+.agenda .row:first-child div{border-color:#d68028}
+.agenda .row:last-child div{border-color:#037868}
+.authorize{background:#edf6ef}
+.authorize header{display:none}
+.authorize main{margin:0 auto;height:100%;display:grid;place-items:center}
+.authorize article{margin:0;padding:30px 44px;text-align:center;width:560px}
+.authorize h2{margin:15px auto}
+.authorize b{font:600 21px Menlo;color:#016848}
+.notes main{margin:30px auto}
+.notes h1{font-size:49px}
+.notes pre{font:20px/1.52 Menlo;white-space:pre-wrap;margin:25px 0}
+.notes pre:not(:empty)+article{display:none}
+.meet{background:#0d2631;color:white}
+.meet header span{color:#afe8d7}
+.meet main{margin:25px auto}
+.meet section{margin:14px 0 23px}
+.meet video{display:block;width:74%;border-radius:22px;margin:auto}
+.meet button{background:#97efbe;color:#102b27}
+.meet .on,.joined .off{display:none}.joined .on{display:block}
+@media(max-width:780px){
+  main{margin:25px auto}header{height:64px}header b{font-size:24px}header span{font-size:14px}
+  h1{font-size:43px}h2{font-size:30px}article{padding:22px 24px;margin-top:18px}
+  .poster{padding:23px;height:290px}.poster svg{width:310px;right:-64px;top:42px}.poster b{font-size:45px}
+  .studio h2{font-size:48px}.studio article svg{height:145px}
+  .brief article{margin-top:15px}.brief p{font-size:17px}
+}
+@media(max-height:390px){
+  header{display:none}main{margin:17px auto}h1{font-size:35px}
+  .brief article{padding:9px 20px}.brief p{font-size:16px;margin:9px 0}
+  .row{padding:9px 0;font-size:16px}.tasks article{padding:6px 20px}
+}
+@media(min-width:900px){
+  header{padding-right:15%}
+  .studio main,.agenda main,.portal main,.meet main{margin-left:6%;width:79%}
+  .meet video{width:75%}
+  .authorize main{padding-bottom:120px}
+}
+.meet small,.meet header b:before{--accent:#83f0b4;color:#83f0b4}
+@media(min-width:1600px){html{zoom:2}}
+</style>
+<body class="SLUG"><header><b>BRAND</b><nav><span>ACCOUNT</span><i>INITIALS</i></nav></header>
+<main>CONTENT</main></body></html>

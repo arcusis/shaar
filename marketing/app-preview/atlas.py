@@ -10,7 +10,8 @@ from pathlib import Path
 from urllib.parse import quote
 
 import numpy as np
-from PIL import Image
+from fontTools.ttLib import TTFont
+from PIL import Image, ImageDraw, ImageFont
 
 site = Path("output/site")
 site.mkdir(exist_ok=True, parents=True)
@@ -28,156 +29,212 @@ for family in ("cabinet-grotesk", "switzer"):
             check=True,
         )
     shutil.copy(Path("output", name), site)
-rng = np.random.default_rng(831)
 
 
-def sky(width, night=False):
-    height = width * 9 // 16
-    y, x = np.mgrid[:height, :width].astype("f")
-    x, y = (x - width / 2) / height, y / height - 0.5
-    r = np.hypot(x, y)
-    a = np.arctan2(y, x)
-    field = np.zeros_like(x)
-    for i in range(1, 9):
-        n = 2**i
-        grid = Image.fromarray(rng.standard_normal((n, 2 * n)).astype("f"))
-        field += (
-            np.array(grid.resize((width, height), Image.Resampling.BICUBIC)) / n**0.42
-        )
-    stars = rng.random(x.shape)
-    dust = np.where(stars > 0.999, rng.random(x.shape) ** 3, 0)
-    for _ in range(45):
-        p, q = rng.uniform(-0.85, 0.85), rng.uniform(-0.5, 0.5)
-        d = (x - p) ** 2 + (y - q) ** 2
-        dust += 0.32 * np.exp(-d / 0.00005) + np.exp(-d / 0.000003)
-    base = np.array([3, 9, 18]) + dust[..., None] * 215
-    if night:
-        cloud = np.exp(-10 * (y - 0.48 * x + 0.14 * field) ** 2) * np.exp(0.7 * field)
-        colors = base + cloud[..., None] * [24, 71, 112]
-        colors += np.maximum(0, field[..., None]) * [22, 31, 53]
-        for i in range(1, 5):
-            ring = np.abs(np.hypot(x + 0.35, y - 0.15) - i * 0.225)
-            colors += np.maximum(0, 1 - ring * 950)[..., None] * [95, 145, 140]
-        return colors
-    rays = sum(np.sin(i * a + rng.uniform(0, 6) + 2 * r) for i in range(3, 270, 3))
-    h = np.maximum(r - 0.262, 0)
-    glow = np.exp(-h * (13 + 0.48 * rays + 2 * field))
-    base += glow[..., None] * [255, 113, 30]
-    base += (np.exp(-h * 74) + np.exp(-h * 450))[..., None] * [255, 218, 158]
-    base[r < 0.262] = [255, 246, 201]
-    return x, y, base.astype("f")
+def slides():
+    """Original, silent screen share for the Orbit review call."""
+    face = TTFont(site / "cabinet-grotesk.woff2")
+    face.flavor = None
+    face.save("output/slide.ttf")
+
+    def font(size):
+        f = ImageFont.truetype("output/slide.ttf", size)
+        f.set_variation_by_axes([690])
+        return f
+
+    title, body, caption = font(78), font(38), font(26)
+    with subprocess.Popen(
+        [
+            "ffmpeg",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "-s",
+            "960x540",
+            "-r",
+            "30",
+            "-i",
+            "-",
+            "-c:v",
+            "libvpx-vp9",
+            "-threads",
+            "4",
+            "-speed",
+            "5",
+            "-crf",
+            "16",
+            "-b:v",
+            "0",
+            "-pix_fmt",
+            "yuv420p",
+            site / "review.webm",
+        ],
+        stdin=subprocess.PIPE,
+    ) as encode:
+        for i in range(85):
+            im = Image.new("RGB", (960, 540), "#194ca9")
+            d = ImageDraw.Draw(im)
+            for j in range(16):
+                a = 2 * np.pi * j / 16 + i * 0.005
+                r = np.array([np.cos(a), np.sin(a)])
+                side = np.array([-r[1], r[0]])
+                d.polygon(
+                    [
+                        tuple([714, 238] + x * r + y * side)
+                        for x, y in [(59, 0), (210, 0), (168, 49), (47, 19)]
+                    ],
+                    fill="#bbdcfe" if j % 2 else "#d7fa5c",
+                )
+            d.text((52, 40), "Morrow   /   Packaging", font=body, fill="white")
+            d.multiline_text(
+                (52, 146), "Spring\ncollection", font=title, spacing=-8, fill="white"
+            )
+            d.rounded_rectangle((36, 423, 462, 502), radius=40, fill="#102c65")
+            d.text((62, 446), "MK    Mia Kim · Presenting", font=caption, fill="white")
+            for j in range(6):
+                h = 6 + int(16 * (1 + np.sin(i * 0.34 + j * 1.1)) / 2)
+                x = 378 + j * 10
+                d.rounded_rectangle(
+                    (x, 462 - h, x + 5, 462 + h), radius=2, fill="#d7fa5c"
+                )
+            encode.stdin.write(im.tobytes())
+        encode.stdin.close()
+        if encode.wait():
+            raise RuntimeError("Screen share encoding failed")
 
 
-def transit(x, y, sun, offset):
-    d = np.hypot(x - offset, y + 0.18 * offset) - 0.253
-    mask = np.clip(d * 550 + 0.5, 0, 1)[..., None]
-    return ((1 - mask) * [7, 12, 21] + mask * sun).clip(0, 255).astype("uint8")
+slides()
+mastheads = [
+    ("Kelmoraft", "team@orbit.shaar.arcusis.com", "TM", "#016949", "#edf6ef"),
+    ("Morrow", "studio@orbit.shaar.arcusis.com", "MS", "#1d49a5", "#eaf0fd"),
+    ("Dayleaf", "home@orbit.shaar.arcusis.com", "HM", "#a93d51", "#fff0e9"),
+]
+template = Path("orbit.html").read_text()
 
 
-Image.fromarray(sky(1920, True).clip(0, 255).astype("uint8")).save(
-    site / "night.jpg", quality=96
+def page(slug, title, index, content):
+    brand, account, initials, accent, wash = mastheads[index]
+    color = {
+        "inbox": "#02705a",
+        "calendar": "#e56b31",
+        "files": "#1372cb",
+        "reviews": "#294296",
+        "plans": "#9953ba",
+        "assets": "#00929b",
+        "letters": "#b53554",
+        "photos": "#ef9139",
+    }.get(slug, accent)
+    icon = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" rx="11" fill="{color}"/><text x="20" y="30" text-anchor="middle" font-family="Helvetica" font-weight="bold" font-size="28" fill="white">{title[0]}</text></svg>'
+    markup = template
+    for key, value in {
+        "TITLE": title,
+        "ICON": quote(icon),
+        "ACCENT": accent,
+        "WASH": wash,
+        "SLUG": slug,
+        "BRAND": brand,
+        "ACCOUNT": account,
+        "INITIALS": initials,
+        "CONTENT": content,
+    }.items():
+        markup = markup.replace(key, value)
+    (site / (slug + ".html")).write_text(markup)
+
+
+chart = "M0 158 C50 155 70 98 120 107 S200 160 260 103 S356 27 405 66 S495 152 577 85 S645 85 722 56 S800 8 870 12"
+page(
+    "studio",
+    "Weekly report",
+    0,
+    f"""<section><h1>Weekly report</h1><button id="publish" aria-label="Share report">Share report</button></section>
+<article><small>Store visits &nbsp; / &nbsp; Last 7 days</small><section><h2>24,860</h2><em>↑ 18.2%</em></section>
+<svg viewBox="0 0 870 190" preserveAspectRatio="none"><defs><linearGradient id="a" x2="0" y2="1"><stop stop-color="#68e59a"/><stop offset="1" stop-color="#f7fffb"/></linearGradient></defs>
+<path d="M0 30H870M0 95H870M0 160H870" stroke="#dce6df" stroke-dasharray="4 6"/>
+<path d="{chart}V190H0Z" fill="url(#a)"/><path d="{chart}" stroke="#017553" stroke-width="6" fill="none"/></svg>
+<footer>{"".join("<span>" + i + "</span>" for i in ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"])}</footer></article>
+<div class="row">Product views <strong>15,204</strong></div>""",
 )
-Image.fromarray(transit(*sky(1920), 0.005)).save(site / "sun.jpg", quality=97)
-
-template = """<!doctype html><html lang="en"><meta charset=utf-8>
-<title>TITLE</title><link rel="icon" href="data:image/svg+xml,ICON">
-<style>
-@font-face{font-family:C;src:url(cabinet-grotesk.woff2)}
-@font-face{font-family:S;src:url(switzer.woff2)}
-html,body{height:100%;margin:0;overflow:hidden}
-body{background:#faf8ee;color:#013c3c;font:500 18px S}
-header{position:absolute;top:8%;left:8%;display:flex;align-items:center;gap:12px}
-header:before{content:"";width:32px;height:16px;border:3px solid;border-radius:50%;transform:rotate(-35deg)}
-main{position:absolute;top:31%;left:8%}.studio main{top:26%}
-h1{font:700 86px/.94 C;letter-spacing:-.052em;margin:0 0 32px}
-button{background:#026748;color:white;font:550 18px S;padding:15px 26px;border:none;border-radius:40px}
-svg{position:absolute;right:-8%;width:67%;top:50%;transform:translateY(-50%)}
-pre{font:19px/1.65 Menlo;white-space:pre-wrap}
-.notes main{top:21%;width:87%}.notes h1{font-size:58px}
-.night,.eclipse,.lunar{color:white;background:#031121 center/cover}
-.eclipse h1{max-width:310px}.eclipse main{top:55%}@media(max-width:570px){.eclipse h1{max-width:none}}.night h1{text-shadow:0 2px 20px #03254699}.night{background-image:url(night.jpg)}.eclipse{background-image:url(sun.jpg)}
-.lunar{background:linear-gradient(130deg,#264365,#0a192c)}
-.lunar svg{width:48%;right:4%}
-.valley{background:linear-gradient(#ffd499,#ffe9c3);color:#562317}
-.valley svg{width:100%;right:0;top:auto;bottom:0;transform:none}
-.valley main{top:24%}
-@media(max-width:780px){h1{font-size:62px}.studio svg{right:-20%}}
-@media(max-width:570px){h1{font-size:54px}.night main{top:23%}
-.eclipse main,.lunar main{top:auto;bottom:3%}.eclipse h1,.lunar h1{font-size:36px;margin:0 0 14px}
-.lunar svg{width:76%;top:42%;right:12%}}
-@media(min-width:1600px){html{zoom:2}}
-</style><body class="SLUG">ART<header>Orbit / SECTION</header><main><h1>HEADING</h1>EXTRA</main></body></html>"""
-rings = (
-    '<svg viewBox="-300 -300 600 600">'
+flower = (
+    '<svg viewBox="-240 -240 480 480">'
     + "".join(
-        f'<ellipse rx="125" ry="262" fill="none" stroke="hsl({162 - i},76%,{20 + i}%)" stroke-width="4" transform="rotate({i * 5}) translate(0 -18)"/>'
-        for i in range(36)
+        f'<path d="M59 0H210L168 49L47 19Z" transform="rotate({i * 22.5})" fill="{["#d7fa5c", "#bbdcfe"][i % 2]}"/>'
+        for i in range(16)
     )
     + "</svg>"
 )
-hills = (
-    '<svg viewBox="0 0 1000 540"><circle cx="715" cy="190" r="114" fill="#fffbd1"/>'
+page(
+    "portal",
+    "Client portal",
+    1,
+    f"""<h1>Client portal</h1><div class="poster">{flower}<b>Spring<br>collection</b></div>
+<section><h2>Packaging</h2><button>Review files</button></section><p>Round 03 &nbsp; · &nbsp; Ready for review</p>""",
+)
+page(
+    "brief",
+    "Launch brief",
+    1,
+    """<h1>Launch brief</h1><article><p><small>Spring collection &nbsp; / &nbsp; Round 03</small></p><h2>Packaging direction</h2><p>Carry the blue wrap across the full set. Keep the lime seal on the front of each box.</p><div class="row">Print proof<strong>Friday</strong></div></article>""",
+)
+page(
+    "tasks",
+    "Checklist",
+    1,
+    """<h1>Checklist</h1><article><div class="row">✓ &nbsp; Review artwork<strong>Done</strong></div><div class="row">○ &nbsp; Approve colors<strong>Today</strong></div><div class="row">○ &nbsp; Send to print<strong>Friday</strong></div></article>""",
+)
+page(
+    "agenda",
+    "My week",
+    2,
+    """<section><h1>Thursday, May 8</h1><button>New event</button></section><article>"""
     + "".join(
-        f'<path fill="{color}" d="M0 {y} Q200 {y + d} 480 {y} T1000 {y} V540H0Z"/>'
-        for y, d, color in [
-            (260, 210, "#eda067"),
-            (310, -190, "#cd634c"),
-            (367, 150, "#98374a"),
-            (440, -185, "#602842"),
-            (475, 150, "#37243b"),
+        f'<div class="row"><b>{time}</b><div><h3>{event}</h3><small>{place}</small></div></div>'
+        for time, event, place in [
+            ("8:30 AM", "Breakfast with Sam", "Market Square"),
+            ("12:15 PM", "Pick up prints", "Paper shop"),
+            ("4:00 PM", "Studio visit", "River Street"),
+            ("6:30 PM", "Pottery class", "Workshop 2"),
         ]
     )
-    + "</svg>"
+    + "</article>",
 )
-moons = (
-    '<svg viewBox="0 0 400 100">'
-    + "".join(
-        f'<circle cx="{x}" cy="50" r="42" fill="#ffefc2"/><circle cx="{x + dx}" cy="44" r="39" fill="#142a43"/>'
-        for x, dx in [(50, 18), (350, -18)]
-    )
-    + '<circle cx="150" cy="50" r="42" fill="#ffefc2"/><circle cx="250" cy="50" r="42" fill="#ffefc2"/><path d="M250 8a42 42 0 0 1 0 84" fill="#142a43"/></svg>'
+page(
+    "notes",
+    "Design notes",
+    0,
+    """<h1>Design notes</h1><pre></pre><article><small>Team review &nbsp; / &nbsp; Morrow</small><p></p><h2>Spring collection</h2><p>01 &nbsp; Check print colors</p><p>02 &nbsp; Review the wrap</p><p>03 &nbsp; Send final proof</p></article>""",
 )
-pages = [
-    (
-        "studio",
-        "Orbit Studio",
-        "Design",
-        "Orbit<br>Studio",
-        rings,
-        '<button aria-label="Explore collection" id="explore">Explore collection</button>',
-    ),
-    ("night", "Night sky", "Astronomy", "Night sky", "", ""),
-    ("eclipse", "Solar eclipse", "Astronomy", "Solar eclipse", "", ""),
-    ("lunar", "Moon phases", "Astronomy", "Moon phases", moons, ""),
-    ("valley", "Valley walks", "Outdoors", "Valley walks", hills, ""),
-    ("notes", "Design notes", "Studio", "Design notes", "", "<pre></pre>"),
-]
-for slug in [
-    "garden",
-    "dawn",
-    "drafts",
-    "calendar",
-    "palette",
-    "atlas",
-    "stars",
-    "library",
-    "trails",
-    "photos",
-]:
-    pages.append((slug, slug.capitalize(), "Collection", slug.capitalize(), "", ""))
-for i, (slug, title, section, heading, art, extra) in enumerate(pages):
-    color = ["#026748", "#1666a4", "#d06223", "#40518b", "#bb495b", "#386d56"][i % 6]
-    icon = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" rx="11" fill="{color}"/><text x="20" y="30" text-anchor="middle" font-family="Helvetica" font-weight="bold" font-size="28" fill="white">{title[0]}</text></svg>'
-    page = (
-        template.replace("TITLE", title)
-        .replace("ICON", quote(icon))
-        .replace("SLUG", slug)
-        .replace("ART", art)
-        .replace("SECTION", section)
-        .replace("HEADING", heading)
-        .replace("EXTRA", extra)
-    )
-    (site / (slug + ".html")).write_text(page)
+page(
+    "authorize",
+    "Terminal access",
+    0,
+    """<article><b>&gt;_ &nbsp; Kelmoraft CLI</b><h2>Authorize terminal access?</h2><p>Signed in as<br><strong>team@orbit.shaar.arcusis.com</strong></p><button>Continue</button></article>""",
+)
+page(
+    "meet",
+    "Design review",
+    0,
+    """<section><h2>Design review</h2><button class="off">Join meeting</button><small class="on">Mia is presenting</small></section>
+<video id="v" muted playsinline preload="auto" ></video>
+<script>const v=document.querySelector("video"),c=document.createElement("canvas"); c.width=960;c.height=540;
+fetch("review.webm").then(r=>r.blob()).then(b=>v.src=URL.createObjectURL(b));
+function frame(){c.getContext("2d").drawImage(v,0,0);return c.toDataURL("image/jpeg",.98)}</script>""",
+)
+for i, slugs in enumerate(
+    [
+        ["inbox", "calendar", "files"],
+        ["reviews", "plans", "assets"],
+        ["letters", "photos", "garden", "travel"],
+    ]
+):
+    for slug in slugs:
+        title = {"garden": "Garden plan", "travel": "Itinerary"}.get(
+            slug, slug.capitalize()
+        )
+        page(slug, title, i, "<h1>" + title + "</h1><p>Recently opened</p>")
 
 shutil.copy("../../website/art/gateway.webp", site)
 shutil.copy("../../Branding/shaar-logo.svg", site)

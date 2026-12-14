@@ -130,6 +130,35 @@ class FetchEngineTests(unittest.TestCase):
         self.assertEqual(result.stdout, f"{self.framework}\n")
         self.assertEqual(self.tool_log.read_text() if self.tool_log.exists() else "", "")
 
+    def test_appstore_requires_its_own_archive_with_the_complete_mas_receipt(self):
+        self.env.update(SHAAR_DISTRIBUTION="appstore", SHAAR_ENGINE_ARCHIVE_PATH=str(self.archive))
+        self.env.pop("SHAAR_APPSTORE_ENGINE_ARCHIVE_PATH", None)
+        result = self._run()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Set SHAAR_APPSTORE_ENGINE_ARCHIVE_PATH", result.stderr)
+
+        extra = {"file": "ThirdParty/ChromiumEngine/patches/0002-mas.patch", "sha256": "c" * 64}
+        (self.third_party / "mas-build.json").write_text(json.dumps({"schemaVersion": 1, "patches": [extra]}))
+        appstore_pin = {**self.pin, "releaseTag": "engine-157.0.8103.51-mas.1",
+                        "asset": "ShaarEngine-157.0.8103.51-mas.1.tar.xz"}
+        pin_path = self.third_party / "appstore-pin.json"
+        archive = self.root / appstore_pin["asset"]
+        self.env["SHAAR_APPSTORE_ENGINE_ARCHIVE_PATH"] = str(archive)
+        base = json.loads(self.manifest_path.read_text())["patches"]
+        for patches in (base, [*base, extra]):
+            with self.subTest(patches=patches):
+                write_archive(archive, {"schemaVersion": 1, "chromiumRevision": "a" * 40, "patches": patches})
+                appstore_pin["sha256"] = hashlib.sha256(archive.read_bytes()).hexdigest()
+                pin_path.write_text(json.dumps(appstore_pin))
+                result = self._run()
+                if patches == base:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("incomplete patch receipt", result.stderr)
+                else:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(Path(result.stdout.strip()).parent, self.cache / appstore_pin["sha256"][:16])
+        self.assertFalse(self.tool_log.exists())
+
     def test_archive_override_always_requires_receipt_even_with_legacy_dry_run_env(self):
         staged = self.root / "without-receipt.tar.xz"
         write_archive(staged)

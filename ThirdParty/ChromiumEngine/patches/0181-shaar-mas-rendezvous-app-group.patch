@@ -1,0 +1,48 @@
+diff --git a/base/apple/mach_port_rendezvous_mac.cc b/base/apple/mach_port_rendezvous_mac.cc
+--- a/base/apple/mach_port_rendezvous_mac.cc
++++ b/base/apple/mach_port_rendezvous_mac.cc
+@@ -27,6 +27,7 @@
+ #include "base/numerics/byte_conversions.h"
+ #include "base/strings/string_number_conversions.h"
+ #include "base/strings/stringprintf.h"
++#include "build/mas_buildflags.h"
+ 
+ namespace base {
+ 
+@@ -44,6 +45,17 @@
+ // The name to use in the bootstrap server, formatted with the BaseBundleID and
+ // PID of the server.
+ constexpr char kBootstrapNameFormat[] = "%s.MachPortRendezvousServer.%d";
++
++std::string BootstrapName(pid_t server_pid) {
++#if BUILDFLAG(IS_MAS_BUILD)
++  // Match the signed browser's application group, which scopes both registering
++  // and looking up the service. Helpers inherit that sandbox.
++  constexpr char kAppGroup[] = "F9Z784RA6D.com.arcusis.browser";
++  return StringPrintf(kBootstrapNameFormat, kAppGroup, server_pid);
++#else
++  return StringPrintf(kBootstrapNameFormat, apple::BaseBundleID(), server_pid);
++#endif
++}
+ 
+ // The size of the on-disk app-Info.plist with extra size added to account for
+ // size increases that occur during hydration. The extra size can safely be
+@@ -151,8 +163,7 @@
+ }
+ 
+ MachPortRendezvousServerMac::MachPortRendezvousServerMac() {
+-  std::string bootstrap_name =
+-      StringPrintf(kBootstrapNameFormat, apple::BaseBundleID(), getpid());
++  std::string bootstrap_name = BootstrapName(getpid());
+   kern_return_t kr = bootstrap_check_in(
+       bootstrap_port, bootstrap_name.c_str(),
+       apple::ScopedMachReceiveRight::Receiver(server_port_).get());
+@@ -236,7 +247,7 @@
+ 
+ // static
+ std::string MachPortRendezvousClientMac::GetBootstrapName() {
+-  return StringPrintf(kBootstrapNameFormat, apple::BaseBundleID(), getppid());
++  return BootstrapName(getppid());
+ }
+ 
+ MachPortRendezvousClientMac::MachPortRendezvousClientMac()

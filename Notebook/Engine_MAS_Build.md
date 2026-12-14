@@ -6,7 +6,7 @@ Add `shaar_mas_build = true` to `args.gn` of a separate output directory such as
 
 ## Patches
 
-Series `0168` to `0178` in `ThirdParty/ChromiumEngine/patches/`, each listed with its SHA-256 in `ThirdParty/ChromiumEngine/mas-build.json`, not in `source-build.json`, so the pinned engine and its patch receipt stay unchanged. Apply them after the pinned series with `python3 scripts/engine_patches.py --apply <src> --extra-series ThirdParty/ChromiumEngine/mas-build.json`; the receipt then lists both series. Parts are adapted from Electron's Mac App Store patches (MIT); see `ThirdParty/ChromiumEngine/notices/README.md`:
+Series `0168` to `0181` in `ThirdParty/ChromiumEngine/patches/`, each listed with its SHA-256 in `ThirdParty/ChromiumEngine/mas-build.json`, not in `source-build.json`, so the pinned engine and its patch receipt stay unchanged. Apply them after the pinned series with `python3 scripts/engine_patches.py --apply <src> --extra-series ThirdParty/ChromiumEngine/mas-build.json`; the receipt then lists both series. Parts are adapted from Electron's Mac App Store patches (MIT); see `ThirdParty/ChromiumEngine/notices/README.md`:
 
 - `0168` declares the argument and the `mas_buildflags` header and adds it to the `//base` public deps.
 - `0169` remote CoreAnimation layers (`CAContext`, `CALayerHost`). `RemoteLayerAPISupported()` returns false, so the GPU process uses the IOSurface path that upstream already has. Shaar patch 0008 only uses `DisplayCALayerTree`, but the combination has no runtime verification.
@@ -19,14 +19,29 @@ Series `0168` to `0178` in `ThirdParty/ChromiumEngine/patches/`, each listed wit
 - `0176` libc++ uses the public `os_sync` wait API instead of `__ulock_wait`.
 - `0177` Seatbelt: `sandbox_*` calls become no-ops that report success, `sandbox_extension_*` issue no tokens, and the post-sandbox `CGSSetDenyWindowServerConnections` and Launch Services shutdown are skipped. The App Sandbox replaces the profiles.
 - `0178` `os_unfair_lock_lock_with_options` (PartitionAlloc), `AudioDeviceDuck`, and Crashpad's `_CFCopySystemVersionDictionary` (a sysctl replacement).
+- `0179` removes the undocumented AMFI query. The App Store startup had trapped in `SetSystemPolicyCrashKeys` after the SIP query returned `ENOTSUP` and the crash-key code read the error from a successful AMFI query. The patch also resolves bundle paths for the background-only verification host and enables stderr logging in the mock-keychain harness.
+- `0180` skips Crashpad initialization for the App Store build because the package omits its handler. It also exempts the background-only verification host from the helper process type check in `InitMacCrashReporter`.
+- `0181` uses the Shaar application group as the namespace for registering and looking up Chromium's Mach rendezvous service. An unscoped service name failed at `bootstrap_check_in` with `Permission denied (1100)` when Chromium launched its first helper. A sandboxed diagnostic under LLDB successfully registered the group-prefixed name using the App Store entitlements. [Apple's App Groups entitlement](https://developer.apple.com/documentation/BundleResources/Entitlements/com.apple.security.application-groups)
 
 ## Build result
 
-`chrome_framework` with `shaar_mas_build = true` (`is_official_build`, `symbol_level = 0`, no thin LTO, arm64) compiled and linked on the engine build host in a separate output directory. `scripts/check-private-api.py` over the framework and its helper apps found one import: `proc_get_wakemon_params` in `chrome_crashpad_handler`, which stays out of the Mac App Store bundle. No private framework load command and no PrivateFrameworks path literal remained. A Developer ID build of the same flag value `false` was not rebuilt or diffed. Nothing was run: the App Sandbox entitlements (#3824), the IOSurface compositing path, tooltips, the display link fallback and the Bluetooth permission path have no runtime verification.
+`chrome_framework` with `shaar_mas_build = true` (`is_official_build`, `symbol_level = 0`, no thin LTO, arm64) compiled and linked in a separate output directory. The initial framework scan found one import, `proc_get_wakemon_params` in `chrome_crashpad_handler`, which the release script removes. There were no private framework load commands or path literals. The Developer ID build was not rebuilt for comparison.
+
+## App Store archive
+
+`ThirdParty/ChromiumEngine/appstore-pin.json` pins the App Store archive separately. Stage that archive locally and set `SHAAR_APPSTORE_ENGINE_ARCHIVE_PATH` to its absolute path. `fetch-engine.sh` checks its SHA-256, the full pinned series followed by `mas-build.json`, and the extracted framework payload before bundling. The Developer ID and test engine pins still use their original manifests.
+
+Packaging trims locales, rebrands the framework, signs it ad hoc and stores `applied-patches.json` at the archive root. The packaging receipt records the GN args, linked framework, packaged framework and archive digests. The patch replay checks each MAS-touched path against the recorded engine 61 baseline plus the MAS series. The build host's old Git object alternate is unavailable, so a fresh independent replay of the full Chromium checkout was outside that check.
+
+Run sandbox probes using a verification bundle with `LSBackgroundOnly` and `LSUIElement` set. Apply the App Sandbox entitlements and sign the test executable with `com.apple.security.get-task-allow` for LLDB. Launch it with `lldb --batch -o run -k bt -k quit -- <binary> <args>` so traps stop at the debugger and produce a backtrace. The shipping app keeps its distribution entitlements and activation behavior.
+
+The arm64 App Store archive passed the offscreen basic browsing and silent media fixtures in an ad-hoc signed sandbox. The fixtures observed live, non-black renderer captures, playback controls, blocked Picture in Picture and clean quits. Renderer, GPU, network, storage, notifications and audio utility processes ran, and Chromium wrote profile preferences inside the verification app's container.
+
+The App Sandbox puts the App Store installation's application support and caches under its container. Its profile store starts separately from an existing Developer ID installation. Automatic migration of Chromium profile data is pending under #3824.
 
 ## Not covered by the patches
 
-- Remove `crashpad_handler`, `app_mode_loader` and `web_app_shortcut_copier` from the bundle. `crashpad_handler` imports `proc_get_wakemon_params`.
+- The release script removes `chrome_crashpad_handler`, `crashpad_handler`, `app_mode_loader` and `web_app_shortcut_copier` before signing. `chrome_crashpad_handler` imports `proc_get_wakemon_params`.
 - Private Objective-C selectors do not appear in the import table. Review by code: `hasKeyAppearance`, `_canMiniaturize`, `_handleFocusToolbarHotKey:` and similar calls are still present where Electron also keeps them.
 - Sparkle belongs to #3823, not the engine.
 

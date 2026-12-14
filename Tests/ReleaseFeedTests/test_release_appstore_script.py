@@ -3,6 +3,8 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import os
+import plistlib
+import stat
 import subprocess
 import sys
 import tempfile
@@ -154,9 +156,65 @@ class ReleaseAppStoreOptionTests(unittest.TestCase):
         source = SCRIPT.read_text()
 
         self.assertIn(
-            "unsupported_binaries=(crashpad_handler app_mode_loader web_app_shortcut_copier)", source
+            "unsupported_binaries=(crashpad_handler chrome_crashpad_handler app_mode_loader web_app_shortcut_copier)",
+            source,
         )
         self.assertLess(source.index("unsupported_binaries[@]"), source.index("sign() {"))
+
+    @unittest.skipUnless(Path("/usr/libexec/PlistBuddy").is_file(), "requires macOS PlistBuddy")
+    def test_appstore_metadata_declares_exempt_encryption_as_boolean(self):
+        source = SCRIPT.read_text()
+        start = source.index('/usr/libexec/PlistBuddy -c "Add :LSApplicationCategoryType')
+        end = source.index('echo "==> Removing binaries')
+        self.assertLess(end, source.index('sign --entitlements "$app_entitlements" "$app"'))
+        contents = self.tools / "Shaar.app/Contents"
+        contents.mkdir(parents=True)
+        info = contents / "Info.plist"
+        info.write_bytes(plistlib.dumps({"CFBundleShortVersionString": "0.3.2"}))
+
+        env = os.environ | {"app": str(contents.parent), "app_category": "public.app-category.productivity",
+                            "appstore_version": "1.0"}
+        result = subprocess.run(["bash", "-eu", "-c", source[start:end]],
+                                env=env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIs(plistlib.loads(info.read_bytes())["ITSAppUsesNonExemptEncryption"], False)
+
+    def test_installer_permissions_allow_non_owner_reads_under_restrictive_umask(self):
+        source = SCRIPT.read_text()
+        start = source.index("echo '==> Normalizing installer payload permissions'")
+        end = source.index("echo '==> Verifying code signature'")
+        self.assertLess(source.index('sign --entitlements "$app_entitlements" "$app"'), start)
+        self.assertLess(end, source.index('productbuild --component "$app"'))
+        root = self.tools / "Shaar.app"
+        resources = root / "Contents/Resources"
+        resources.mkdir(parents=True)
+        for path in (root, root / "Contents", resources):
+            path.chmod(0o700)
+        data = resources / "payload.dat"
+        executable = resources / "helper"
+        outside = self.tools / "outside"
+        for path, mode in ((data, 0o600), (executable, 0o700), (outside, 0o600)):
+            path.write_text("test data")
+            path.chmod(mode)
+        (resources / "outside-link").symlink_to(outside)
+
+        command = ["bash", "-c", "set -euo pipefail\numask 077\napp=$1\n" + source[start:end],
+                   "normalize-payload", str(root)]
+        result = subprocess.run(command, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(stat.S_IMODE(data.stat().st_mode), 0o644)
+        self.assertEqual(stat.S_IMODE(executable.stat().st_mode), 0o755)
+        self.assertEqual(stat.S_IMODE(resources.stat().st_mode), 0o755)
+        self.assertEqual(stat.S_IMODE(outside.stat().st_mode), 0o600)
+
+        data.chmod(0o600)
+        chmod = self.tools / "chmod"
+        chmod.write_text("#!/bin/sh\nexit 0\n")
+        chmod.chmod(0o755)
+        env = os.environ | {"PATH": f"{self.tools}:{os.environ['PATH']}"}
+        result = subprocess.run(command, env=env, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("installer payload file is not world-readable", result.stderr)
 
     def test_helpers_inherit_the_sandbox_and_the_app_gets_the_profile_identifiers(self):
         source = SCRIPT.read_text()

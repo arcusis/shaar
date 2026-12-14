@@ -18,7 +18,7 @@ Change the listing by editing `listing.json` and running `apply`; edits made onl
 - Age rating: no restricted content, unrestricted web access declared, as for any browser.
 - Available in all territories and new ones, except China mainland, which needs a security assessment and an AI-generated content declaration first.
 - App privacy: Data Not Collected, matching the website privacy page. The API does not cover app privacy; it was published in App Store Connect.
-- No extensions in the listing, screenshots or preview: the App Store build has no extension installs ([[Shared_Extension_Home]]).
+- The listing, screenshots and preview omit extensions. App Store extension distribution policy is tracked in [#3827](https://github.com/arcusis/shaar/issues/3827).
 
 ## Media
 
@@ -28,5 +28,5 @@ Change the listing by editing `listing.json` and running `apply`; edits made onl
 ## Open before submission
 
 - A build: the App Store engine and package work in [[Engine_MAS_Build]] and the "Mac App Store package" section of [[Releasing]].
-- Passkeys need Apple's browser passkey entitlement; until Apple grants it, the build ships without passkey support.
-- Export compliance is answered per build when it is uploaded.
+- iCloud Keychain passkeys need Apple's browser public-key-credential entitlement. The current App Store signing script omits that entitlement.
+- [[Export_Compliance]] records the declaration used by the App Store package script and the encryption inventory.

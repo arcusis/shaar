@@ -25,8 +25,15 @@ struct MusicSessionProbe {
       let pin = try JSONSerialization.jsonObject(
         with: Data(contentsOf: resources.appending(path: "ChromiumEngine/pin.json"))
       ) as? [String: Any],
-      pin["releaseTag"] as? String == "engine-157.0.8103.51-shaar.61"
-    else { throw Failure("Expected the engine-61 verification candidate.") }
+      let tag = pin["releaseTag"] as? String
+    else { throw Failure("Expected a pinned music verification engine.") }
+    let appStoreProbe =
+      DistributionChannel.current == .appStore
+      && tag.hasPrefix("engine-157.0.8103.51-mas.")
+      && Bundle.main.object(forInfoDictionaryKey: "LSBackgroundOnly") as? Bool == true
+      && Bundle.main.object(forInfoDictionaryKey: "LSUIElement") as? Bool == true
+    guard tag == "engine-157.0.8103.51-shaar.61" || appStoreProbe
+    else { throw Failure("Expected engine 61 or the background App Store verification build.") }
     return try HiddenWindowOrderGuard.install()
   }
 

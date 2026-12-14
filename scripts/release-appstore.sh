@@ -85,11 +85,13 @@ asc_key_id="${SHAAR_ASC_KEY_ID:-}"
 asc_issuer_id="${SHAAR_ASC_ISSUER_ID:-}"
 asc_keys_dir="${SHAAR_ASC_PRIVATE_KEYS_DIR:-}"
 app_category=public.app-category.productivity
+# App Store Connect has its own marketing version. Developer ID uses release-config.sh.
+appstore_version=1.0
 # Binaries the Mac App Store build must not ship.
-unsupported_binaries=(crashpad_handler app_mode_loader web_app_shortcut_copier)
+unsupported_binaries=(crashpad_handler chrome_crashpad_handler app_mode_loader web_app_shortcut_copier)
 out=build/appstore
 app="$out/Shaar.app"
-pkg="$out/Shaar-$SHAAR_BUNDLE_VERSION-$SHAAR_BUILD_VERSION.pkg"
+pkg="$out/Shaar-$appstore_version-$SHAAR_BUILD_VERSION.pkg"
 
 require_asc_credentials() {
   if [[ ! $asc_key_id =~ ^[A-Z0-9]{10}$ ]] \
@@ -128,7 +130,7 @@ else
   exit 1
 fi
 
-echo "==> Packaging Shaar $SHAAR_BUNDLE_VERSION ($SHAAR_BUILD_VERSION) for the Mac App Store"
+echo "==> Packaging Shaar $appstore_version ($SHAAR_BUILD_VERSION) for the Mac App Store"
 identities=$(security find-identity -v) || identities=''
 require_identity "$identities" "$sign_identity"
 require_identity "$identities" "$installer_identity"
@@ -156,6 +158,8 @@ if /usr/bin/grep -q '<key>SU[A-Za-z]*</key>' "$app/Contents/Info.plist"; then
   exit 1
 fi
 /usr/libexec/PlistBuddy -c "Add :LSApplicationCategoryType string $app_category" "$app/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $appstore_version" "$app/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c 'Add :ITSAppUsesNonExemptEncryption bool false' "$app/Contents/Info.plist"
 
 echo "==> Removing binaries the Mac App Store build must not ship: ${unsupported_binaries[*]}"
 for name in "${unsupported_binaries[@]}"; do
@@ -221,6 +225,16 @@ else
 fi
 sign --entitlements "$app_entitlements" "$app"
 
+echo '==> Normalizing installer payload permissions'
+# App Store Connect requires the installed bundle to be readable by non-owners.
+# Keep executables executable and make directories traversable under a restrictive build umask.
+chmod -R u+rwX,go+rX "$app"
+unreadable=$(find "$app" -type f ! -perm -004 -print -quit)
+if [[ -n $unreadable ]]; then
+  echo "error: installer payload file is not world-readable: $unreadable" >&2
+  exit 1
+fi
+
 echo '==> Verifying code signature'
 codesign --verify --deep --strict --verbose=2 "$app"
 echo "==> Asserting team $team_id, hardened runtime and App Sandbox on all bundled code"
@@ -258,6 +272,13 @@ done < <(
   find "$app" -type f -exec sh -c 'case "$(file -b "$1")" in *Mach-O*) exit 0 ;; esac; exit 1' _ {} \; -print0
 )
 ((unsigned == 0)) || { echo 'error: not all bundled code is App Store signed and sandboxed.' >&2; exit 1; }
+if [[ $(signed_entitlement "$app" 'com.apple.security.application-groups:0') != "$team_id.$SHAAR_BUNDLE_IDENTIFIER" ]]; then
+  echo 'error: missing the App Store application group for Chromium helper IPC.' >&2
+  exit 1
+fi
+
+echo '==> Checking the signed bundle for private API imports'
+"$python" scripts/check-private-api.py "$app"
 
 echo '==> Creating the installer package'
 productbuild --component "$app" /Applications --sign "$installer_identity" "$pkg"

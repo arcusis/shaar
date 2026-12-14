@@ -83,15 +83,17 @@ class EnginePatchTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.src / "c.txt").read_text(), "extra\n")
         self.assertEqual(json.loads(self.output.read_text())["patches"], [*self.entries, entry])
+        self.assertEqual(self.run_script("--verify-receipt", self.output, "--extra-series", series).returncode, 0)
+        self.assertNotEqual(self.run_script("--verify-receipt", self.output).returncode, 0)
 
-    def test_extra_series_cannot_repeat_a_manifest_patch_or_skip_apply(self):
+    def test_extra_series_cannot_repeat_a_manifest_patch_or_verify_a_tree(self):
         series, _ = self.write_extra_series([self.entries[0]])
         result = self.run_script("--apply", self.src, "--output", self.output, "--extra-series", series)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("duplicate patch", result.stderr)
         self.assertFalse(self.output.exists())
         result = self.run_script("--verify-tree", self.src, "--output", self.output, "--extra-series", series)
-        self.assertIn("--extra-series requires --apply", result.stderr)
+        self.assertIn("--extra-series is not supported with --verify-tree", result.stderr)
 
     def test_dirty_or_wrong_revision_refused(self):
         (self.src / "untracked").write_text("dirty")

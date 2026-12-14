@@ -47,6 +47,18 @@
     {
       "file": "ThirdParty/ChromiumEngine/patches/0178-shaar-mas-remaining-private-api.patch",
       "sha256": "05a2b43ecc90854ae5e27826255d3c5febac091da1f74c8e58ef14e7ea69b780"
+    },
+    {
+      "file": "ThirdParty/ChromiumEngine/patches/0179-shaar-mas-bootstrap.patch",
+      "sha256": "b3d6bbac7b4145f6243f6b075d11f0fa5e12cf0b7d7fc5099370c2901abb5729"
+    },
+    {
+      "file": "ThirdParty/ChromiumEngine/patches/0180-shaar-mas-crashpad-startup.patch",
+      "sha256": "1e5938b61a1f59ec117b56db519f590c98a81c0e92c7a3f9aa31c9af57286d57"
+    },
+    {
+      "file": "ThirdParty/ChromiumEngine/patches/0181-shaar-mas-rendezvous-app-group.patch",
+      "sha256": "d90f64f9e316d7ebc29312b63fee4ca5522104f5a99b60dcc2ad35a6cca51ee1"
     }
   ]
 }

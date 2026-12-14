@@ -156,6 +156,10 @@ if [[ ${SHAAR_TEST_SHAAR_ENGINE:-0} == 1 ]] && ! $with_verification; then
   echo 'The Shaar test engine is allowed only in a verification bundle.' >&2
   exit 2
 fi
+if $app_store && [[ ${SHAAR_TEST_SHAAR_ENGINE:-0} == 1 ]]; then
+  echo 'The Mac App Store variant requires the App Store engine.' >&2
+  exit 2
+fi
 if $preview_shaar_engine && { ! $with_engine || $with_updates || $with_verification; }; then
   echo '--preview-shaar-engine requires --with-engine and excludes --with-updates and --verification.' >&2
   exit 2
@@ -195,6 +199,12 @@ manifest_flags=(--manifest-cache none)
 if $app_store; then
   scratch_path="build/swiftpm/appstore"
   manifest_flags+=(--disable-automatic-resolution)
+  if $with_verification; then
+    scratch_path="build/swiftpm/appstore-verification"
+  fi
+  if $with_engine; then
+    engine_pin=ThirdParty/ChromiumEngine/appstore-pin.json
+  fi
 fi
 swift_build() {
   if [[ -n ${SHAAR_BUNDLE_SWIFT_JOBS:-} ]]; then
@@ -255,6 +265,9 @@ mkdir -p "$app/Contents/Resources/ChromiumEngine"
 cp "$engine_pin" "$app/Contents/Resources/ChromiumEngine/pin.json"
 cp LICENSE NOTICE THIRD_PARTY_NOTICES.md \
   "$app/Contents/Resources/ChromiumEngine/"
+if $app_store && $with_engine; then
+  cp ThirdParty/ChromiumEngine/notices/electron-LICENSE "$app/Contents/Resources/ChromiumEngine/"
+fi
 mkdir -p "$app/Contents/Frameworks"
 if $app_store; then
   # No Sparkle framework, XPC services or license: the App Store executable does not link it.

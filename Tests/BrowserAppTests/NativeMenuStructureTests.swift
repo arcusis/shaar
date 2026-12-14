@@ -348,7 +348,9 @@ extension BrowserMenuCommand {
 }
 
 private func commandRawValues(in menu: NSMenu) -> Set<String> {
-  Set(menu.items.compactMap(\.submenu).flatMap(\.items).compactMap { $0.representedObject as? String })
+  Set(
+    menu.items.compactMap(\.submenu).flatMap(\.items).compactMap { $0.representedObject as? String }
+  )
 }
 
 @Test func pageZoomMenuRoutesOnlyTheFocusedTabToTheFakeEngine() {

@@ -5,41 +5,41 @@
 // The Mac App Store build leaves Sparkle out (SHAAR_DISTRIBUTION=appstore), so this file
 // compiles to nothing there. See DistributionChannel.
 #if !SHAAR_APPSTORE
-import BrowserCore
-import Foundation
-import Sparkle
+  import BrowserCore
+  import Foundation
+  import Sparkle
 
-/// Wraps Sparkle so only bundles built with an update feed check for updates.
-@MainActor
-final class AppUpdater: NSObject, SPUUpdaterDelegate {
-  private var controller: SPUStandardUpdaterController?
-  private let willRelaunch: () -> Void
+  /// Wraps Sparkle so only bundles built with an update feed check for updates.
+  @MainActor
+  final class AppUpdater: NSObject, SPUUpdaterDelegate {
+    private var controller: SPUStandardUpdaterController?
+    private let willRelaunch: () -> Void
 
-  init(enabled: Bool, willRelaunch: @escaping () -> Void = {}) {
-    self.willRelaunch = willRelaunch
-    controller = nil
-    super.init()
-    if enabled {
-      controller = SPUStandardUpdaterController(
-        startingUpdater: true, updaterDelegate: self, userDriverDelegate: nil)
+    init(enabled: Bool, willRelaunch: @escaping () -> Void = {}) {
+      self.willRelaunch = willRelaunch
+      controller = nil
+      super.init()
+      if enabled {
+        controller = SPUStandardUpdaterController(
+          startingUpdater: true, updaterDelegate: self, userDriverDelegate: nil)
+      }
+    }
+
+    /// Create after the engine's application object exists; Sparkle touches `NSApp`.
+    static func forMainBundle(willRelaunch: @escaping () -> Void = {}) -> AppUpdater {
+      AppUpdater(
+        enabled: UpdateFeed.isConfigured(in: Bundle.main.infoDictionary ?? [:]),
+        willRelaunch: willRelaunch)
+    }
+
+    var canCheckForUpdates: Bool { controller?.updater.canCheckForUpdates ?? false }
+
+    func checkForUpdates() {
+      controller?.checkForUpdates(nil)
+    }
+
+    func updaterWillRelaunchApplication(_ updater: SPUUpdater) {
+      willRelaunch()
     }
   }
-
-  /// Create after the engine's application object exists; Sparkle touches `NSApp`.
-  static func forMainBundle(willRelaunch: @escaping () -> Void = {}) -> AppUpdater {
-    AppUpdater(
-      enabled: UpdateFeed.isConfigured(in: Bundle.main.infoDictionary ?? [:]),
-      willRelaunch: willRelaunch)
-  }
-
-  var canCheckForUpdates: Bool { controller?.updater.canCheckForUpdates ?? false }
-
-  func checkForUpdates() {
-    controller?.checkForUpdates(nil)
-  }
-
-  func updaterWillRelaunchApplication(_ updater: SPUUpdater) {
-    willRelaunch()
-  }
-}
 #endif

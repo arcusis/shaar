@@ -79,6 +79,14 @@ class ReleaseScriptOptionTests(unittest.TestCase):
         self.assertNotIn("unexpected", result.stderr)
         self.assertNotIn("Building", result.stdout)
 
+    def test_app_store_distribution_is_refused_before_any_tool_runs(self):
+        result = self._run("--notes", str(self.notes), env={"SHAAR_DISTRIBUTION": "appstore"})
+
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("SHAAR_DISTRIBUTION", result.stderr)
+        self.assertNotIn("unexpected", result.stderr)
+        self.assertNotIn("Building", result.stdout)
+
     def test_built_release_plist_guard_precedes_signing(self):
         source = SCRIPT.read_text()
         guard = 'grep -q \'<key>ShaarUseMockKeychain</key>\' "$app/Contents/Info.plist"'

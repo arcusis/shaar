@@ -10,6 +10,16 @@ The executable links Sparkle, so every bundle embeds `Sparkle.framework` and Spa
 
 Only `bundle-app.sh --with-engine --with-updates` in the release configuration writes `SUFeedURL`, `SUPublicEDKey`, `SUEnableAutomaticChecks` and `SUEnableInstallerLauncherService`. `release.sh` is its only caller. The app starts Sparkle only when the bundle names an HTTPS feed and a real 32-byte Ed25519 public key (`UpdateFeed.isConfigured`). Development bundles, the shell preview, probes and tests never check for updates, and their "Check for Updates…" item in the Shaar menu stays disabled.
 
+## Mac App Store variant
+
+The Mac App Store forbids self-updating apps, so `SHAAR_DISTRIBUTION=appstore` builds a variant with no Sparkle at all. Unset or `developerid` is the Developer ID build above; any other value is rejected. `Package.swift` and `bundle-app.sh` read the same variable:
+
+- `Package.swift` drops the Sparkle package and product and defines `SHAAR_APPSTORE`. That compiles out `AppUpdater`, and `DistributionChannel.current` (`BrowserCore`) reports `.appStore`, so the Shaar menu has no "Check for Updates…" item. There is no other update setting.
+- `bundle-app.sh` embeds no `Sparkle.framework`, XPC services or Sparkle license, writes no `SU*` Info.plist keys and fails if the executable still links Sparkle. It rejects `--with-updates`. It builds in `build/swiftpm/appstore` and writes `build/Shaar App Store.app` (or `Shaar Shell App Store.app` without `--with-engine`), and passes `--disable-automatic-resolution` so SwiftPM does not delete `Package.resolved`, which the Developer ID build still needs. Run plain `swift build` with the variable the same way: `SHAAR_DISTRIBUTION=appstore swift build --scratch-path build/swiftpm/appstore --disable-automatic-resolution`.
+- `release.sh` refuses the variable: the Developer ID release ships Sparkle and the appcast.
+
+The bundle is ad-hoc signed like every `bundle-app.sh` output. App Store signing, sandbox entitlements and submission are not part of this variant yet.
+
 ## One-time setup
 
 1. In repository settings, set Pages → Source to **GitHub Actions**. In Environments → `github-pages`, add the deployment tag rule `v*`, because the workflow deploys from the release tag ref.

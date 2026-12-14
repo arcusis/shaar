@@ -70,6 +70,11 @@ if $upload && $allow_unsigned; then
   echo 'error: --upload cannot ship an update without its Sparkle EdDSA signature.' >&2
   exit 2
 fi
+# The Developer ID release ships Sparkle and its appcast; the App Store variant has neither.
+if [[ ${SHAAR_DISTRIBUTION:-developerid} != developerid ]]; then
+  echo 'error: release.sh builds the Developer ID release. Unset SHAAR_DISTRIBUTION.' >&2
+  exit 1
+fi
 [[ -s "$notes" ]] || { echo "error: release notes file is missing or empty: $notes" >&2; exit 1; }
 # Agent hosts export this so ad-hoc bundles skip the login keychain. A release must not.
 case ${SHAAR_MOCK_KEYCHAIN:-} in

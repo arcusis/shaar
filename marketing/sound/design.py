@@ -92,11 +92,25 @@ def transitions(bus, cue, place):
         place(bus, frame / 30 - 0.61 * length, stereo(whip, pan), gain, 0.009, 0.018)
 
 
+# Preview 2 pointer animation has finer timing than the locked sound sheet.
+# Keep corrections local to that edit and retire them when the sheet catches up.
+PRESS_OFFSETS = {553: 551, 1805: 1806}
+LIVE_PRESSES = (
+    (478, 502),  # Icon and color pickers
+    (574, 589, 605, 641),  # Library cards and sidebar
+    (755, 808),  # Split and drag
+    (1041, 1067, 1083, 1153),  # Smart Mini and drawer
+    (1258, 1267),  # Meeting controls
+    (1813, 1841, 1869, 1891),  # Component inspection
+    (1921, 1930, 1993, 2023, 2047, 2077, 2091),  # Permissions, private and RTL
+)
+
+
 def design(bus, cue, place):
     rng = np.random.default_rng(46)
     film = "clicks" in cue
 
-    def key(frame, kind, pan):
+    def key(frame, kind, pan, *, extra=False):
         typed = kind == "typing"
         snap = kind in (
             "pin",
@@ -120,6 +134,9 @@ def design(bus, cue, place):
         if link:
             pan = -0.16
         source = np.random.default_rng(154) if link else rng
+        if extra:
+            # Independent seeds preserve every existing pan, contact and sweep.
+            source = np.random.default_rng(frame)
         # Keycap contact, sprung return and the weight of the switch below it.
         f = source.uniform(180, 255) if typed else source.uniform(105, 145)
         phase = 2 * np.pi * (f * t - 0.58 * np.exp(-122 * t))
@@ -130,6 +147,8 @@ def design(bus, cue, place):
         click = body + tip * (1.5 if typed else 1.08)
         click += np.roll(tip, round(R * source.uniform(0.019, 0.037))) * 0.32
         gain = source.uniform(-36, -32) if typed else (-25 if snap else -28)
+        if extra:
+            gain -= 4 if frame == 605 else 2
         # Retain the original low mechanical travel. Double the level of
         # the contact above 850 Hz without raising the sub or vocal body.
         click += signal.sosfiltfilt(
@@ -187,6 +206,8 @@ def design(bus, cue, place):
             for f in cue["ui_clicks"]
         ]
     )
+    if film:
+        clicks = [(PRESS_OFFSETS.get(f, f), kind) for f, kind in clicks]
     cuts = {name.split(" / ")[0]: frame for frame, name in reversed(cue["cuts"])}
     actions = {name: frame for frame, name in clicks}
     inspector = cuts["Inspect"] if film else 750
@@ -203,6 +224,11 @@ def design(bus, cue, place):
             t = clock(0.22)
             body = np.sin(2 * np.pi * 174 * t) + 0.35 * np.sin(2 * np.pi * 261 * t)
             place(bus, frame / 30, (body * np.exp(-23 * t))[:, None], -31, 0.005, 0.07)
+    if film:
+        for group in LIVE_PRESSES:
+            for frame in group:
+                if frame not in actions.values():
+                    key(frame, "tap", 0.2 if frame % 2 else -0.2, extra=True)
     # At this point only the click layer has been printed. Clear the hats
     # without brightening typing, speech or adjacent camera moves.
     contacts = bus[19 * R : 26 * R]

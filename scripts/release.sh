@@ -175,15 +175,6 @@ fi
 
 sign() { codesign --force --options runtime --timestamp --sign "$sign_identity" "$@"; }
 
-# Chromium's GPU and renderer helpers need com.apple.security.cs.allow-jit under the hardened
-# runtime. Grant each helper exactly what the pinned upstream signature grants it.
-needs_jit() {
-  case "$(basename "$1")" in
-    *"Renderer).app"|*"GPU).app") return 0 ;;
-    *) return 1 ;;
-  esac
-}
-
 loads_cdm() {
   case "$(basename "$1")" in
     "Chromium Helper.app"|"Chromium Helper (Aperitif).app") return 0 ;;

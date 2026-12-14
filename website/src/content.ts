@@ -16,6 +16,13 @@ export const release = {
   zip: `${repository}/releases/download/v${version}/Shaar-${version}-macos.zip`,
 };
 
+// Mac App Store status. Apple's App Store badge may only link to a live app, so the site shows
+// plain text until App Review approves Shaar; then this becomes the official badge and app link.
+export const appStore = {
+  label: "Coming soon to the Mac App Store",
+  note: "The Mac App Store edition is in App Review. It runs in the App Sandbox and updates through the App Store; extensions and passkeys come to it in later updates.",
+};
+
 export const streamingNotice = `Shaar ${release.version} does not include Google Widevine. Some protected audio and video may not play.`;
 export const passkeyNotice = `The Bitwarden extension can open its own passkey prompt. Shaar ${release.version} does not support passkeys from iCloud Keychain.`;
 

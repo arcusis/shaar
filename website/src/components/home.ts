@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { commandInterfaceName, release, repository, type SitePage } from "../content";
+import { appStore, commandInterfaceName, release, repository, type SitePage } from "../content";
 import { ShaarDemo } from "./demo";
 import { Landscape, SkyControl } from "./landscape";
 import { Layout } from "./layout";
@@ -28,6 +28,7 @@ function Hero(): string {
         <a class="hero-secondary-link" href="#preview">View demo <span aria-hidden="true">↓</span></a>
       </div>
       <p class="hero-meta">Apple silicon · macOS 26 or later <span>·</span> <a href="/changelog/">v${release.version} beta available</a></p>
+      <p class="appstore-soon"><span class="appstore-soon-dot" aria-hidden="true"></span>${appStore.label}</p>
     </div>
     <div class="hero-bottom">
       <div class="wrap"><p>Shaar (<span lang="he" dir="rtl">שער</span>) means “gateway” in Hebrew.</p>${SkyControl()}</div>

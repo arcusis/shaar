@@ -4,24 +4,43 @@
 
 # Shaar launch film
 
-## Opening day · v5 · Gate A
+## Opening day · v5
 
-Run from repository root on Apple silicon with Blender 5.3 on PATH,
-Xcode, OpenSSL 3, rsvg-convert and an active Python 3.15 venv.
+Use Apple silicon with Blender 5.3 on PATH, Xcode, FFmpeg, ImageMagick,
+OpenSSL 3, rsvg-convert and an active Python 3.15 virtual environment.
+Run from repository root. Gate A writes the shared sound cues and eight
+Cycles studies. The first build fetches brand fonts and the pinned engine.
 
 ```sh
-python -m pip install -r marketing/film/requirements.txt reportlab==5.1.3
+python -m pip install -r marketing/film/requirements.txt
 bash marketing/film/v5/gate-a.sh
+bash marketing/film/v5/final.sh
 ```
 
-This writes the proposed shot timings and cues to
-`/tmp/shaar-creative/film-cues.json` and builds eight independent Cycles
-stills and a review book under `marketing/film/output/v5`. The initial
-build fetches site fonts and the pinned browser engine. The verification
-host uses disposable profiles and an isolated HTTPS fixture. Rerun
-`python -B capture.py --v5` from marketing/film to refresh native captures
-after changing fixtures. The account error and Huddle inset are staged.
-The sound team owns all audio. Gate A stops before animation.
+The sound team supplies film-mix.wav, film-music-only.wav and a matching
+REPORT.md in `/tmp/shaar-creative/sound`. Check the gateway still and
+five seconds of continuous footage in `marketing/film/output/v5/quality-check`
+before continuing.
+
+```sh
+bash marketing/film/v5/final.sh --finish
+```
+
+The headless verification host samples disposable profiles at 2× with a
+loopback HTTPS fixture. Record recovery before the Mini sequence to keep
+the two sessions independent. Accounts, extension content and framework
+labels are staged. The call crosses two physical displays in Blender.
+The screen pass uses Standard at fixed exposure over the AgX environment.
+Cycles uses Metal for every final scene. Existing takes and PNG frames are
+reused on restart. Move stale output/v5 caches aside before changing inputs.
+
+The finish step renders missing frames serially, validates the master and
+copies it to ~/Downloads/shaar-marketing/film before encoding the extras.
+Review delivery files, full-size luma CSVs and 4 fps sheets in output/v5.
+Check every shot and write delivery/REPORT.md before running
+`python -B v5/deliver.py --publish` from marketing/film. This copies the
+verified package into output and the local Downloads film directory.
+For the archived EEVEE review path, use v5/preview2.sh after Gate A.
 
 ## Archived v4
 

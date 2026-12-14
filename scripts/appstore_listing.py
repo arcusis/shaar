@@ -12,7 +12,7 @@ SHAAR_ASC_PRIVATE_KEYS_DIR or ~/.appstoreconnect/private_keys.
 
   python3 scripts/appstore_listing.py status
   python3 scripts/appstore_listing.py apply
-  python3 scripts/appstore_listing.py media --screenshots <dir> --preview <mp4>
+  python3 scripts/appstore_listing.py media --screenshots <dir> --preview <mp4> [--locale he]
 
 `apply` overwrites the listing fields with the file. `media` uploads 2880 x 1800 screenshots
 and one app preview and refuses to add to a set that already has assets.
@@ -48,13 +48,19 @@ BOOLEAN_FIELDS = (
 TEXT_LIMITS = {"promotionalText": 170, "description": 4000, "keywords": 100}
 
 
+def check_limits(version_text: dict, info_text: dict, locale: str) -> None:
+    for field, limit in TEXT_LIMITS.items():
+        if len(version_text[field]) > limit:
+            raise ValueError(f"{locale} {field} is longer than {limit} characters")
+    if len(info_text["subtitle"]) > 30:
+        raise ValueError(f"{locale} subtitle is longer than 30 characters")
+
+
 def load_listing(path: Path = LISTING) -> dict:
     listing = json.loads(path.read_text(encoding="utf-8"))
-    for field, limit in TEXT_LIMITS.items():
-        if len(listing["version"][field]) > limit:
-            raise ValueError(f"{field} is longer than {limit} characters")
-    if len(listing["appInfo"]["subtitle"]) > 30:
-        raise ValueError("subtitle is longer than 30 characters")
+    check_limits(listing["version"], listing["appInfo"], listing["app"]["locale"])
+    for locale, texts in listing.get("localizations", {}).items():
+        check_limits(texts["version"], texts["appInfo"], locale)
     return listing
 
 
@@ -120,6 +126,17 @@ def localization(client: Client, path: str, locale: str) -> dict:
     sys.exit(f"error: no {locale} localization at {path}.")
 
 
+def upsert_localization(client: Client, kind: str, parent_rel: str, parent_type: str, parent_id: str,
+                        locale: str, attributes: dict) -> None:
+    """Update the parent's localization for a locale, or create it with the given attributes."""
+    for item in client.call("GET", f"/v1/{parent_type}/{parent_id}/{kind}")["data"]:
+        if item["attributes"]["locale"] == locale:
+            client.patch(kind, item["id"], attributes)
+            return
+    client.call("POST", f"/v1/{kind}", {"data": {"type": kind, "attributes": {"locale": locale, **attributes},
+        "relationships": {parent_rel: {"data": {"type": parent_type, "id": parent_id}}}}})
+
+
 def all_pages(client: Client, path: str) -> list[dict]:
     items: list[dict] = []
     while path:
@@ -140,6 +157,11 @@ def apply_listing(client: Client, listing: dict) -> None:
     info_loc = localization(client, f"/v1/appInfos/{info['id']}/appInfoLocalizations", app["locale"])
     client.patch("appInfoLocalizations", info_loc["id"],
                  {"subtitle": info_text["subtitle"], "privacyPolicyUrl": info_text["privacyPolicyUrl"]})
+    for locale, texts in listing.get("localizations", {}).items():
+        upsert_localization(client, "appStoreVersionLocalizations", "appStoreVersion", "appStoreVersions",
+                            version["id"], locale, texts["version"])
+        upsert_localization(client, "appInfoLocalizations", "appInfo", "appInfos", info["id"], locale,
+                            {"name": listing["app"].get("name", "Shaar"), **texts["appInfo"]})
     client.call("PATCH", f"/v1/appInfos/{info['id']}", {"data": {"type": "appInfos", "id": info["id"], "relationships": {
         "primaryCategory": {"data": {"type": "appCategories", "id": info_text["primaryCategory"]}}}}})
 
@@ -204,10 +226,10 @@ def asset_set(client: Client, loc_id: str, kind: str, attribute: str, value: str
         "relationships": {"appStoreVersionLocalization": {"data": {"type": "appStoreVersionLocalizations", "id": loc_id}}}}})["data"]["id"]
 
 
-def upload_media(client: Client, listing: dict, screenshots: Path, preview: Path) -> None:
+def upload_media(client: Client, listing: dict, screenshots: Path, preview: Path, locale: str | None = None) -> None:
     app, media = listing["app"], listing["media"]
     version = editable_version(client, app["appleId"])
-    loc = localization(client, f"/v1/appStoreVersions/{version['id']}/appStoreVersionLocalizations", app["locale"])
+    loc = localization(client, f"/v1/appStoreVersions/{version['id']}/appStoreVersionLocalizations", locale or app["locale"])
     shots = sorted(screenshots.glob(f"*-{media['screenshots']['size']}.png"))
     if not 1 <= len(shots) <= 10:
         sys.exit(f"error: expected 1 to 10 screenshots named *-{media['screenshots']['size']}.png, found {len(shots)}.")
@@ -245,6 +267,7 @@ def main(argv: list[str] | None = None) -> int:
     media = commands.add_parser("media")
     media.add_argument("--screenshots", type=Path, required=True)
     media.add_argument("--preview", type=Path, required=True)
+    media.add_argument("--locale", help="App Store locale such as he; defaults to the primary locale")
     args = parser.parse_args(argv)
 
     listing = load_listing()
@@ -254,7 +277,7 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "apply":
         apply_listing(client, listing)
     else:
-        upload_media(client, listing, args.screenshots, args.preview)
+        upload_media(client, listing, args.screenshots, args.preview, args.locale)
     return 0
 
 

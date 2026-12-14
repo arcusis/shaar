@@ -27,6 +27,16 @@ class ListingFileTests(unittest.TestCase):
         self.assertEqual(listing["app"]["bundleId"], "com.arcusis.browser")
         self.assertIn("CHN", listing["availability"]["excludedTerritories"])
         self.assertTrue(listing["ageRating"]["unrestrictedWebAccess"])
+        self.assertIn("he", listing["localizations"])
+
+    def test_overlong_localized_text_is_rejected(self):
+        listing = json.loads(listing_module.LISTING.read_text(encoding="utf-8"))
+        listing["localizations"]["he"]["appInfo"]["subtitle"] = "א" * 31
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "listing.json"
+            path.write_text(json.dumps(listing), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "he subtitle"):
+                listing_module.load_listing(path)
 
     def test_overlong_text_is_rejected(self):
         listing = json.loads(listing_module.LISTING.read_text(encoding="utf-8"))

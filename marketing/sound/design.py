@@ -123,6 +123,11 @@ def design(bus, cue, place):
     )
     for frame, kind in clicks:
         key(frame, kind, rng.uniform(-0.45, 0.45))
+        if film and 64 * 30 <= frame <= 74 * 30:
+            # A short, damped chassis resonance underneath the Inspector switch.
+            t = clock(0.22)
+            body = np.sin(2 * np.pi * 174 * t) + 0.35 * np.sin(2 * np.pi * 261 * t)
+            place(bus, frame / 30, (body * np.exp(-23 * t))[:, None], -35, 0.005, 0.07)
     for span in cue["typing"]:
         frames = [span]
         if film:

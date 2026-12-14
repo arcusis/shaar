@@ -85,6 +85,23 @@ def dialogue(vo, cue):
         x -= sibilance * np.clip(
             (envelope(sibilance, 0.017, 0.012) - 0.045) * 5, 0, 0.56
         )
+        # Gentle top-end control across the reel. Only the two flagged words
+        # get the narrower notch, timed from their line's first consonant.
+        x -= 0.12 * signal.sosfiltfilt(
+            signal.butter(2, 5600, fs=R, btype="high", output="sos"), x, axis=0
+        )
+        words = {34.7: (0.69, 1.35), 54.15: (-0.035, 0.36)}
+        if start in words:
+            left, right = words[start]
+            t = np.arange(len(x)) / R - 0.065
+            window = np.clip(np.minimum(t - left, right - t) / 0.025, 0, 1)
+            hiss = signal.sosfiltfilt(
+                signal.butter(2, [6200, 7000], fs=R, btype="band", output="sos"),
+                x,
+                axis=0,
+            )
+            depth = np.clip((envelope(hiss, 0.028, 0.020) - 0.009) * 10, 0, 0.45)
+            x -= hiss * depth * window[:, None]
         x *= np.maximum(1, envelope(x, 0.062, 0.042) / 0.265) ** (-0.48)
         place(vo, start - min(a, 0.065), x, -19, 0.002, 0.017)
     for delay, pan, amp in [
@@ -263,6 +280,15 @@ def render(name):
         sf.write(out / "stems" / f"{name}-{label}.wav", bus, R, subtype="PCM_24")
     music = tracks[:4].sum(axis=0)
     if film:
+        # Leave the reveal sub on the effects bus untouched. Ease into the
+        # music cut outside the 86–88 s overlap to avoid a step at the logo.
+        tail = music[85 * R :]
+        t = np.arange(len(tail)) / R + 85
+        blend = np.interp(t, [85.8, 86, 88, 88.3], [0, 1, 1, 0])
+        bass = signal.sosfiltfilt(
+            signal.butter(3, [77, 124], fs=R, btype="band", output="sos"), tail, axis=0
+        )
+        tail -= (1 - level(-1.5)) * bass * blend[:, None]
         music = music * level(-1.9)
     active = np.clip(envelope(vo, 0.68, 0.48) * 5, 0, 1)
     carved = music - active * (

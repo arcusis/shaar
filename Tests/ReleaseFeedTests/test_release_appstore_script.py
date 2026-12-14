@@ -3,6 +3,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import os
+import plistlib
 import stat
 import subprocess
 import sys
@@ -159,6 +160,24 @@ class ReleaseAppStoreOptionTests(unittest.TestCase):
             source,
         )
         self.assertLess(source.index("unsupported_binaries[@]"), source.index("sign() {"))
+
+    @unittest.skipUnless(Path("/usr/libexec/PlistBuddy").is_file(), "requires macOS PlistBuddy")
+    def test_appstore_metadata_declares_exempt_encryption_as_boolean(self):
+        source = SCRIPT.read_text()
+        start = source.index('/usr/libexec/PlistBuddy -c "Add :LSApplicationCategoryType')
+        end = source.index('echo "==> Removing binaries')
+        self.assertLess(end, source.index('sign --entitlements "$app_entitlements" "$app"'))
+        contents = self.tools / "Shaar.app/Contents"
+        contents.mkdir(parents=True)
+        info = contents / "Info.plist"
+        info.write_bytes(plistlib.dumps({"CFBundleShortVersionString": "0.3.2"}))
+
+        env = os.environ | {"app": str(contents.parent), "app_category": "public.app-category.productivity",
+                            "appstore_version": "1.0"}
+        result = subprocess.run(["bash", "-eu", "-c", source[start:end]],
+                                env=env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIs(plistlib.loads(info.read_bytes())["ITSAppUsesNonExemptEncryption"], False)
 
     def test_installer_permissions_allow_non_owner_reads_under_restrictive_umask(self):
         source = SCRIPT.read_text()

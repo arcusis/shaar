@@ -159,6 +159,7 @@ if /usr/bin/grep -q '<key>SU[A-Za-z]*</key>' "$app/Contents/Info.plist"; then
 fi
 /usr/libexec/PlistBuddy -c "Add :LSApplicationCategoryType string $app_category" "$app/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $appstore_version" "$app/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c 'Add :ITSAppUsesNonExemptEncryption bool false' "$app/Contents/Info.plist"
 
 echo "==> Removing binaries the Mac App Store build must not ship: ${unsupported_binaries[*]}"
 for name in "${unsupported_binaries[@]}"; do

@@ -24,6 +24,8 @@ The Mac App Store forbids self-updating apps, so `SHAAR_DISTRIBUTION=appstore` b
 
 `bash scripts/release-appstore.sh` builds the signed installer package for App Store Connect. It sets `SHAAR_DISTRIBUTION=appstore` itself and refuses any other value. It is the App Store counterpart of `release.sh`: same inside-out signing, hardened runtime and per-bundle verification, with App Sandbox entitlements.
 
+The App Store release declares `ITSAppUsesNonExemptEncryption` as Boolean `false` before signing. See [[Export_Compliance]] for the declaration and encryption inventory.
+
 Requirements, none of them in the repository:
 
 - The archive matching `ThirdParty/ChromiumEngine/appstore-pin.json`, supplied as `SHAAR_APPSTORE_ENGINE_ARCHIVE_PATH`. See [[Engine_MAS_Build]] for the archive and checks.

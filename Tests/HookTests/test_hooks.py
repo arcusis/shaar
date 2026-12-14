@@ -47,7 +47,8 @@ class HookTests(unittest.TestCase):
 
     def test_blocklist_is_case_insensitive_and_keeps_public_key_names(self):
         blocked = ["secret.P8", "certificate.PEM", "nested/id_ed25519", "secret.key", "export.p12",
-                   "export.pfx", "SparklePrivateKey", "sparkle-secret", ".env", "nested/.env.local",
+                   "export.pfx", "Resources/Signing/Shaar-AppStore.provisionprofile",
+                   "SparklePrivateKey", "sparkle-secret", ".env", "nested/.env.local",
                    "production.env", ".dev.vars"]
         for name in blocked:
             with self.subTest(name=name):

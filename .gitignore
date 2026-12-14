@@ -10,6 +10,7 @@ __pycache__/
 *.xcuserstate
 xcuserdata/
 Resources/Signing/Shaar.provisionprofile
+Resources/Signing/Shaar-AppStore.provisionprofile
 
 # Local agent and tooling state
 .claude/

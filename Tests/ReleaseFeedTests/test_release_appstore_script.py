@@ -154,7 +154,8 @@ class ReleaseAppStoreOptionTests(unittest.TestCase):
         source = SCRIPT.read_text()
 
         self.assertIn(
-            "unsupported_binaries=(crashpad_handler app_mode_loader web_app_shortcut_copier)", source
+            "unsupported_binaries=(crashpad_handler chrome_crashpad_handler app_mode_loader web_app_shortcut_copier)",
+            source,
         )
         self.assertLess(source.index("unsupported_binaries[@]"), source.index("sign() {"))
 

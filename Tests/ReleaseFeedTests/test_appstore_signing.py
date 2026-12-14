@@ -98,6 +98,8 @@ class ProfileCheckTests(unittest.TestCase):
 class EntitlementTests(unittest.TestCase):
     def test_app_entitlements_are_the_sandbox_contract(self):
         entitlements = plistlib.loads(APP_ENTITLEMENTS.read_bytes())
+        self.assertEqual(entitlements.pop("com.apple.security.application-groups"),
+                         ["F9Z784RA6D.com.arcusis.browser"])
         self.assertEqual(
             set(entitlements),
             {

@@ -1,0 +1,99 @@
+diff --git a/chrome/app/chrome_main_mac.mm b/chrome/app/chrome_main_mac.mm
+--- a/chrome/app/chrome_main_mac.mm
++++ b/chrome/app/chrome_main_mac.mm
+@@ -16,6 +16,7 @@
+ #include "base/path_service.h"
+ #include "base/strings/string_util.h"
+ #include "base/strings/sys_string_conversions.h"
++#include "build/mas_buildflags.h"
+ #include "chrome/common/chrome_constants.h"
+ #include "chrome/common/chrome_paths_internal.h"
+ #include "content/public/common/content_paths.h"
+@@ -84,7 +85,13 @@
+       return nil;
+     }
+ 
+-    if (!base::apple::IsBackgroundOnlyProcess()) {
++    if (!base::apple::IsBackgroundOnlyProcess()
++#if BUILDFLAG(IS_MAS_BUILD)
++        || (base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder") &&
++            !base::CommandLine::ForCurrentProcess()->HasSwitch(
++                switches::kProcessType))
++#endif
++    ) {
+       // Shortcut: in the browser process, just return the main app bundle.
+       return NSBundle.mainBundle;
+     }
+@@ -104,6 +111,13 @@
+ 
+ void SetUpBundleOverrides() {
+   @autoreleasepool {
++#if BUILDFLAG(IS_MAS_BUILD)
++    auto* command_line = base::CommandLine::ForCurrentProcess();
++    if (command_line->HasSwitch("use-mock-keychain")) {
++      command_line->AppendSwitchASCII("enable-logging", "stderr");
++      command_line->AppendSwitchASCII("v", "1");
++    }
++#endif
+     base::apple::SetOverrideFrameworkBundlePath(
+         chrome::GetFrameworkBundlePath());
+ 
+diff --git a/chrome/common/chrome_paths_mac.mm b/chrome/common/chrome_paths_mac.mm
+--- a/chrome/common/chrome_paths_mac.mm
++++ b/chrome/common/chrome_paths_mac.mm
+@@ -18,6 +18,7 @@
+ #include "base/strings/sys_string_conversions.h"
+ #include "build/branding_buildflags.h"
+ #include "build/build_config.h"
++#include "build/mas_buildflags.h"
+ #include "chrome/common/chrome_constants.h"
+ #include "chrome/common/chrome_paths_internal.h"
+ 
+@@ -149,7 +150,14 @@
+   path = path.DirName().DirName();
+   DCHECK_EQ(path.BaseName().value(), "Contents");
+ 
+-  if (base::apple::IsBackgroundOnlyProcess()) {
++  // A background-only host can also be the main embedder. Identify MAS
++  // helpers by where the app is embedded instead of its activation policy.
++#if BUILDFLAG(IS_MAS_BUILD)
++  const bool is_helper = path.DirName().DirName().BaseName().value() == "Helpers";
++#else
++  const bool is_helper = base::apple::IsBackgroundOnlyProcess();
++#endif
++  if (is_helper) {
+     // |path| is Chromium.app/Contents/Frameworks/Chromium Framework.framework/
+     // Versions/X/Helpers/Chromium Helper.app/Contents. Go up three times to
+     // the versioned framework directory.
+diff --git a/content/common/mac/system_policy.cc b/content/common/mac/system_policy.cc
+--- a/content/common/mac/system_policy.cc
++++ b/content/common/mac/system_policy.cc
+@@ -9,8 +9,8 @@
+ #include "build/mas_buildflags.h"
+ 
+ extern "C" {
++#if !BUILDFLAG(IS_MAS_BUILD)
+ int __mac_syscall(const char* policy, int op, void* arg);
+-#if !BUILDFLAG(IS_MAS_BUILD)
+ int csr_get_active_config(uint32_t* config);
+ #endif
+ }
+@@ -70,6 +70,10 @@
+ }
+ 
+ base::expected<MachTaskPortPolicy, int> GetMachTaskPortPolicy() {
++#if BUILDFLAG(IS_MAS_BUILD)
++  // The App Store build cannot query AMFI through a private MACF call.
++  return base::unexpected(ENOTSUP);
++#else
+   MachTaskPortPolicy policy;
+ 
+   // Undocumented MACF system call to Apple Mobile File Integrity.kext. In
+@@ -80,6 +84,7 @@
+   }
+ 
+   return policy;
++#endif
+ }
+ 
+ void SetSystemPolicyCrashKeys() {

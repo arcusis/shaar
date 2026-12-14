@@ -237,8 +237,10 @@ def verify_tree(manifest, src, output, builder_receipt=None):
     write_receipt(output, revision, patches)
 
 
-def validate_receipt(raw, manifest):
+def validate_receipt(raw, manifest, extra=None):
     _, revision, patches = manifest_inputs(manifest)
+    if extra is not None:
+        patches = [*patches, *extra_series(extra, patches)]
     try:
         receipt = json.loads(raw)
     except (UnicodeError, json.JSONDecodeError) as error:
@@ -247,7 +249,7 @@ def validate_receipt(raw, manifest):
         raise PatchError("patch receipt does not match full pinned series")
 
 
-def verify_archive(manifest, archive):
+def verify_archive(manifest, archive, extra=None):
     try:
         with tarfile.open(archive, "r:xz") as source:
             matches = [member for member in source if member.name == RECEIPT]
@@ -256,7 +258,7 @@ def verify_archive(manifest, archive):
             stream = source.extractfile(matches[0])
             if stream is None:
                 raise PatchError("archive patch receipt cannot be read")
-            validate_receipt(stream.read(), manifest)
+            validate_receipt(stream.read(), manifest, extra)
     except (OSError, tarfile.TarError, EOFError) as error:
         raise PatchError("archive patch receipt cannot be read") from error
 
@@ -272,23 +274,23 @@ def main():
     modes.add_argument("--verify-receipt", type=Path, metavar="RECEIPT")
     parser.add_argument("--output", type=Path, default=Path("build/ShaarEngineSource") / RECEIPT)
     parser.add_argument("--extra-series", type=Path, metavar="SERIES",
-                        help="apply this series after the manifest, e.g. ThirdParty/ChromiumEngine/mas-build.json")
+                        help="include this series after the manifest when applying or checking a receipt")
     parser.add_argument("--builder-receipt", type=Path,
                         help="pinned 157 builder replay receipt with the pre-Shaar baseline")
     args = parser.parse_args()
     try:
         if args.builder_receipt and not args.verify_tree:
             raise PatchError("--builder-receipt requires --verify-tree")
-        if args.extra_series and not args.apply:
-            raise PatchError("--extra-series requires --apply")
+        if args.extra_series and args.verify_tree:
+            raise PatchError("--extra-series is not supported with --verify-tree")
         if args.apply:
             apply(args.manifest, args.apply, args.output, args.extra_series)
         elif args.verify_tree:
             verify_tree(args.manifest, args.verify_tree, args.output, args.builder_receipt)
         elif args.verify_archive:
-            verify_archive(args.manifest, args.verify_archive)
+            verify_archive(args.manifest, args.verify_archive, args.extra_series)
         else:
-            validate_receipt(args.verify_receipt.read_bytes(), args.manifest)
+            validate_receipt(args.verify_receipt.read_bytes(), args.manifest, args.extra_series)
     except (PatchError, OSError, KeyError, ValueError, TypeError) as error:
         parser.exit(1, f"engine patches: {error}\n")
 

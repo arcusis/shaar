@@ -1,0 +1,42 @@
+diff --git a/chrome/app/chrome_main_delegate.cc b/chrome/app/chrome_main_delegate.cc
+--- a/chrome/app/chrome_main_delegate.cc
++++ b/chrome/app/chrome_main_delegate.cc
+@@ -40,6 +40,7 @@
+ #include "base/time/time.h"
+ #include "base/timer/timer.h"
+ #include "build/build_config.h"
++#include "build/mas_buildflags.h"
+ #include "chrome/common/buildflags.h"
+ #include "chrome/common/channel_info.h"
+ #include "chrome/common/chrome_constants.h"
+@@ -1502,6 +1503,7 @@
+   // dylib is even loaded, to catch potential early crashes.
+ 
+   const bool browser_process = process_type.empty();
++#if !BUILDFLAG(IS_MAS_BUILD)
+   const bool install_from_dmg_relauncher_process =
+       process_type == switches::kRelauncherProcess &&
+       command_line.HasSwitch(switches::kRelauncherProcessDMGDevice);
+@@ -1510,6 +1512,7 @@
+       browser_process || install_from_dmg_relauncher_process;
+ 
+   crash_reporter::InitializeCrashpad(initial_client, process_type);
++#endif
+ 
+   if (!browser_process) {
+     std::string metrics_client_id =
+@@ -1527,7 +1530,13 @@
+   // startup/initialization order.
+ 
+   // The helper's Info.plist marks it as a background only app.
+-  if (base::apple::IsBackgroundOnlyProcess()) {
++  bool is_helper = base::apple::IsBackgroundOnlyProcess();
++#if BUILDFLAG(IS_MAS_BUILD)
++  // The verification host also declares LSBackgroundOnly.
++  if (browser_process && command_line.HasSwitch("shaar-embedder"))
++    is_helper = false;
++#endif
++  if (is_helper) {
+     CHECK(command_line.HasSwitch(switches::kProcessType) &&
+           !process_type.empty())
+         << "Helper application requires --type.";

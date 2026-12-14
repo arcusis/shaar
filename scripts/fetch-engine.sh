@@ -15,9 +15,20 @@ if [[ ( -e "$build_root" && ! -d "$build_root" ) || ( -e "$cache" && ! -d "$cach
   echo 'Engine cache root must be a directory.' >&2; exit 1
 fi
 pin=ThirdParty/ChromiumEngine/pin.json
-jq -e '.schemaVersion == 1 and .sourceKind == "shaar" and
-  (.releaseTag | test("^engine-157\\.0\\.8103\\.51-shaar\\.[1-9][0-9]*$")) and
-  (.asset | test("^ShaarEngine-157\\.0\\.8103\\.51-shaar\\.[1-9][0-9]*\\.tar\\.xz$")) and
+kind=shaar
+receipt_args=()
+if [[ ${SHAAR_DISTRIBUTION:-developerid} == appstore ]]; then
+  pin=ThirdParty/ChromiumEngine/appstore-pin.json
+  kind=mas
+  receipt_args=(--extra-series ThirdParty/ChromiumEngine/mas-build.json)
+  if [[ -z ${SHAAR_APPSTORE_ENGINE_ARCHIVE_PATH:-} ]]; then
+    echo 'Set SHAAR_APPSTORE_ENGINE_ARCHIVE_PATH to the pinned Mac App Store engine archive.' >&2
+    exit 1
+  fi
+fi
+jq -e --arg kind "$kind" '.schemaVersion == 1 and .sourceKind == "shaar" and
+  (.releaseTag | test("^engine-157\\.0\\.8103\\.51-" + $kind + "\\.[1-9][0-9]*$")) and
+  (.asset | test("^ShaarEngine-157\\.0\\.8103\\.51-" + $kind + "\\.[1-9][0-9]*\\.tar\\.xz$")) and
   (.sha256 | test("^[0-9a-f]{64}$"))' "$pin" >/dev/null
 tag=$(jq -er .releaseTag "$pin")
 asset=$(jq -er .asset "$pin")
@@ -25,7 +36,11 @@ checksum=$(jq -er .sha256 "$pin")
 [[ $asset == "ShaarEngine-${tag#engine-}.tar.xz" ]] || {
   echo 'Shaar engine asset and tag do not match.' >&2; exit 1;
 }
-archive="${SHAAR_ENGINE_ARCHIVE_PATH:-$cache/$asset}"
+archive_override=${SHAAR_ENGINE_ARCHIVE_PATH:-}
+if [[ $kind == mas ]]; then
+  archive_override=$SHAAR_APPSTORE_ENGINE_ARCHIVE_PATH
+fi
+archive="${archive_override:-$cache/$asset}"
 [[ ! -L "$PWD/build" && ! -L "$cache" ]] || {
   echo 'Refusing symlinked engine cache directory.' >&2; exit 1;
 }
@@ -35,7 +50,7 @@ if [[ -L "$archive" || ( -e "$archive" && ! -f "$archive" ) || -L "$archive.part
   exit 1
 fi
 verify() { [[ $(shasum -a 256 "$1" | cut -d ' ' -f 1) == "$checksum" ]]; }
-if [[ -n ${SHAAR_ENGINE_ARCHIVE_PATH:-} ]]; then
+if [[ -n $archive_override ]]; then
   [[ -f "$archive" ]] || { echo 'Specified engine archive does not exist.' >&2; exit 1; }
   verify "$archive" || { echo 'Engine checksum mismatch; refusing extraction.' >&2; exit 1; }
 elif [[ ! -f "$archive" ]] || ! verify "$archive"; then
@@ -56,7 +71,7 @@ elif [[ ! -f "$archive" ]] || ! verify "$archive"; then
   fi
   mv "$archive.partial" "$archive"
 fi
-python3 scripts/engine_patches.py --verify-archive "$archive" || {
+python3 scripts/engine_patches.py --verify-archive "$archive" ${receipt_args[@]+"${receipt_args[@]}"} || {
   echo 'Engine archive has an incomplete patch receipt; refusing extraction.' >&2; exit 1;
 }
 destination="$cache/${checksum:0:16}"

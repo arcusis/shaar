@@ -1,0 +1,48 @@
+{
+  "app": {
+    "appleId": "6847066792",
+    "bundleId": "com.arcusis.browser",
+    "platform": "MAC_OS",
+    "locale": "en-US"
+  },
+  "appInfo": {
+    "subtitle": "Your gateway to the web",
+    "privacyPolicyUrl": "https://shaar.arcusis.com/privacy/",
+    "primaryCategory": "PRODUCTIVITY"
+  },
+  "version": {
+    "copyright": "2026 Arcusis LTD",
+    "supportUrl": "https://shaar.arcusis.com/handbook/",
+    "marketingUrl": "https://shaar.arcusis.com/",
+    "promotionalText": "All your profiles in one browser. Give each one its own Space, switch with one click, and keep every sign-in where it belongs.",
+    "keywords": "browser,profiles,spaces,tabs,split view,web,chromium,privacy,inspector,developer,work,accounts",
+    "description": "Shaar is a Mac browser for people who work across accounts. Bring your work, client and personal profiles into one window, give each one its own Space, and switch between them with a single click.\n\nALL YOUR PROFILES. ONE BROWSER.\n• Each Space uses its own profile, so tabs, sign-ins and themes stay separate.\n• Give every Space its own icon and color, and switch from the sidebar.\n• Favorites belong to the profile and follow you into every Space that uses it.\n• Drag tabs between Spaces that share a profile.\n\nORGANIZE THE WAY YOU WORK\n• Pins: bookmarks, reimagined. Pin the tabs you come back to and group them in folders for each Space.\n• Split tabs: put pages side by side or stack them in one window.\n• Command-T (Nativ) searches open tabs, bookmarks, history and commands in one place.\n• Reopen closed tabs from the last 25 in each Space.\n• Library drawer for your Spaces, downloads and media.\n\nMEETINGS AND MEDIA\n• Allow camera and microphone once for meeting sites such as Google Meet and Microsoft Teams.\n• Smart Picture in Picture keeps playing video and active calls in view across screens.\n• Native fullscreen video hides the sidebar and toolbar.\n• Idle tabs sleep after a timeout you choose, and the sites you pick stay awake.\n\nBUILT FOR BUILDERS\n• Shaar Inspector: select any element and choose Copy for AI to get its details, code and a screenshot as a prompt.\n• Page tools for tech stack, Web Vitals, network, console, storage and bug reports.\n• Chromium Developer Tools with built-in Shaar panels.\n\nYOU DECIDE, SITE BY SITE\n• Site controls for camera, microphone, location and more, per site and per profile.\n• HTTPS-first for typed addresses.\n• Private windows keep visits out of your history.\n\nMADE FOR HEBREW, TOO\n• Full Hebrew and right-to-left layouts, with keyboard shortcuts that keep working when you switch languages.\n\nShaar runs on the Chromium engine, so the sites you use every day work as expected. Free for Mac."
+  },
+  "ageRating": {
+    "unrestrictedWebAccess": true,
+    "otherContent": "NONE"
+  },
+  "pricing": {
+    "baseTerritory": "USA",
+    "price": "free"
+  },
+  "availability": {
+    "availableInNewTerritories": true,
+    "excludedTerritories": [
+      "CHN"
+    ]
+  },
+  "appPrivacy": "Data Not Collected (published in App Store Connect; the App Store Connect API does not expose app privacy)",
+  "media": {
+    "screenshots": {
+      "displayType": "APP_DESKTOP",
+      "size": "2880x1800",
+      "source": "marketing/appstore (build.sh)"
+    },
+    "appPreview": {
+      "previewType": "DESKTOP",
+      "frameTimeCode": "00:00:05:00",
+      "source": "marketing/app-preview (render.sh)"
+    }
+  }
+}

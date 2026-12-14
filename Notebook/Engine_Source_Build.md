@@ -37,4 +37,4 @@ The layer's downloads module (`shaar_downloads.cc`) gets and sets the download d
 
 Local ad-hoc `bundle-app.sh` builds have no Team ID, so macOS prompts for `Shaar Safe Storage` Keychain access on every rebuild. Release builds signed with Developer ID (`scripts/release.sh --notarize --upload`) bind `Shaar Safe Storage` to the Shaar team identifier and the `com.arcusis.browser` application identifier; see [[Releasing]].
 
-Related: [[Build_And_Run]], [[Engine_Interop_Boundary]], [[Download_Library]], [[Releasing]], [[Quit_Exit_Verification]].
+Related: [[Engine_MAS_Build]], [[Build_And_Run]], [[Engine_Interop_Boundary]], [[Download_Library]], [[Releasing]], [[Quit_Exit_Verification]].

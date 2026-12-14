@@ -12,11 +12,23 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SESSION = (
+ORIGINAL = (
     "Original instrumental solo stem for a film about passing through a gate into "
     "morning sunlight. D major, D pedal, 120 BPM 4/4 straight, 32 seconds, "
     "downbeat at zero. No voice, no backing track. "
 )
+FAST = (
+    "128 BPM, D minor, exact 4/4 grid, first transient at zero. Original isolated instrumental "
+    "stem for a bright kinetic launch film. No vocals. No accompaniment. "
+)
+FAST_PARTS = {
+    "motor": "Close, dry analog arpeggiator, rapidly interlocked sixteenth notes. D3 A3 E4 D4. "
+    "Glassy rounded plucks with a trace of saturation. Open filter over sixteen bars. No drums.",
+    "kit": "Only tight forward-driving acoustic and electronic percussion, short punchy kick, "
+    "crisp rim backbeats, brushed shakers, syncopated cut-paper sounds, escalating tom fill. No bass.",
+    "lift": "Spiccato string section only. Strongly accented sixteenth-note ostinato on D and A, "
+    "violas and cellos handing off to violins, blossoming into a soaring sustained D add9 ending.",
+}
 PARTS = {
     "bed": "Divisi muted cellos and bowed glass only. D2 A2 open fifth gradually opens into "
     "luminous Dadd9 harmonics, high sul tasto strings bloom then recede. Legato, no attacks.",
@@ -38,11 +50,10 @@ def record(job):
         return
     model = ["lyria-3.5", "lyria-3-pro-preview"][index]
     path.parent.mkdir(parents=True, exist_ok=True)
+    prompt = FAST + FAST_PARTS[part] if part in FAST_PARTS else ORIGINAL + PARTS[part]
     req = urllib.request.Request(
         f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-        data=json.dumps(
-            {"contents": [{"parts": [{"text": SESSION + PARTS[part]}]}]}
-        ).encode(),
+        data=json.dumps({"contents": [{"parts": [{"text": prompt}]}]}).encode(),
         headers={
             "Content-Type": "application/json",
             "x-goog-api-key": os.environ["GEMINI_API_KEY"],
@@ -61,4 +72,6 @@ def record(job):
 
 if __name__ == "__main__":
     with ThreadPoolExecutor(2) as pool:
-        list(pool.map(record, [(p, i) for i in range(2) for p in PARTS]))
+        list(
+            pool.map(record, [(p, i) for i in range(2) for p in [*FAST_PARTS, *PARTS]])
+        )

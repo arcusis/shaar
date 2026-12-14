@@ -44,24 +44,24 @@ def place(bus, t, audio, db, attack=0.003, release=0.04):
 
 # First consonant and last release, seconds on the continuous Orus reel.
 EDITS = [
-    (0, 4.64),
-    (6.096, 8.25),
-    (9.31, 10.18),
-    (11.234, 13.88),
-    (14.529, 17.73),
-    (18.733, 22.04),
-    (23.025, 25.36),
-    (26.273, 29.23),
-    (30.335, 33.02),
-    (34.264, 38.65),
-    (39.48, 41.24),
-    (42.075, 44.31),
-    (45.274, 47.88),
-    (49.059, 53.88),
-    (54.983, 59.85),
-    (60.837, 63.66),
-    (64.777, 67.24),
-    (68.264, 72),
+    (0, 3.59),
+    (4.089, 6.245),
+    (6.793, 7.59),
+    (8.127, 10.59),
+    (11.186, 13.23),
+    (13.819, 15.97),
+    (16.563, 19),
+    (19.559, 22.69),
+    (23.153, 25.58),
+    (26.093, 29.56),
+    (30.193, 32.3),
+    (32.745, 34.55),
+    (35.088, 38.08),
+    (38.661, 42.21),
+    (42.851, 47.58),
+    (48.142, 50.89),
+    (51.339, 54.31),
+    (54.733, 57.72),
 ]
 
 
@@ -74,7 +74,7 @@ def envelope(x, hold, smooth):
 def dialogue(vo, cue):
     lines = json.loads(Path(cue["narration_file"]).read_text())
     assert lines == cue["narration"] and len(lines) == len(EDITS)
-    reel = read(root / "continuous.wav")
+    reel = read(root / "fast-full.wav")
     for (start, _), (a, b) in zip(lines, EDITS, strict=True):
         clip = reel[max(0, round((a - 0.065) * R)) : round(b * R)]
         x = band(clip, 74, 11000)
@@ -85,12 +85,12 @@ def dialogue(vo, cue):
         x -= sibilance * np.clip(
             (envelope(sibilance, 0.017, 0.012) - 0.045) * 5, 0, 0.56
         )
-        # Gentle top-end control across the reel. Only the two flagged words
+        # Gentle top-end control across the reel. Only the flagged words
         # get the narrower notch, timed from their line's first consonant.
         x -= 0.12 * signal.sosfiltfilt(
             signal.butter(2, 5600, fs=R, btype="high", output="sos"), x, axis=0
         )
-        words = {34.7: (0.69, 1.35), 54.15: (-0.035, 0.36)}
+        words = {27.2: (0.91, 1.71), 43.75: (-0.035, 0.36), 19.65: (-0.035, 0.36)}
         if start in words:
             left, right = words[start]
             t = np.arange(len(x)) / R - 0.065
@@ -116,126 +116,222 @@ def dialogue(vo, cue):
     place(vo, 0, band(air, 92, 890), -58, 0.18, 0.75)
 
 
+BEAT = 60 / 128
+
+
 def arrange(tracks, film):
     pad, rhythm, piano, impact = tracks
 
-    def reel(part):
-        return read(root / "takes" / (part + ".mp3"))
+    def reel(part, seconds=20):
+        x, rate = sf.read(
+            root / "takes" / (part + ".mp3"),
+            dtype="float32",
+            always_2d=True,
+            stop=seconds * 48000,
+        )
+        return signal.resample_poly(x, R, rate, axis=0)
 
-    strings, air = reel("bed1"), reel("bed0")
-    # D pedal. The sparse front of the bowed take bridges the two denser sections.
+    strings, air = reel("bed1", 64), reel("bed0")
+    # Each scene has its own pickup. Keep the final beat free for the lockup.
     beds = (
         [
-            (0, 5.25, strings, 0, -29),
-            (6, 12, air, 0, -25),
-            (12.5, 16, strings, 0, -23),
-            (16, 25, strings, 16, -22),
-            (25.75, 40, air, 0, -22),
-            (40, 58.5, strings, 16, -21),
-            (57.8, 62, strings, 0, -24),
-            (62, 76, air, 0, -28),
-            (75.5, 86, strings, 39, -20),
-            (86, 91.8, strings, 54, -24),
+            (0, 8, strings, 0, -29),
+            (8, 20, air, 0, -25),
+            (21, 28, strings, 0, -22),
+            (28, 42, strings, 16, -23),
+            (43, 70, air, 0, -24),
+            (70, 102, strings, 16, -23),
+            (102, 108, strings, 0, -25),
+            (108, 126, air, 0, -27),
+            (126, 150, strings, 37, -21),
+            (150, 160, strings, 55, -23),
         ]
         if film
         else [
-            (0, 8, strings, 16, -21),
-            (8, 15, air, 0, -21),
-            (15.5, 24.5, strings, 32, -21),
-            (24.5, 28.1, strings, 44, -20),
-            (28.5, 30, strings, 56, -24),
+            (0, 16, strings, 16, -23),
+            (16, 32, air, 0, -23),
+            (33, 48, strings, 32, -22),
+            (48, 60, strings, 43, -21),
+            (61, 64, strings, 56, -22),
         ]
     )
     for start, end, source, offset, db in beds:
-        x = source[offset * R : offset * R + round((end - start) * R)]
-        place(pad, start, x, db, 0.24, 0.38 if end < 90 else 2.2)
+        x = source[offset * R : offset * R + round((end - start) * BEAT * R)]
+        place(pad, start * BEAT, x, db, 0.12, 1.65 if end == 160 else 0.29)
+    # Resample individual notes from the isolated plucks to play a moving
+    # bass and a staggered sixteenth-note answer in the opposite register.
+    pluck = reel("motor0")[round(15.375 * R) : round(15.474 * R)]
+    bass = reel("drive1")[3400:14500]
+    kit = reel("kit0")
     kick = reel("pulse0")[3600:15000]
-    brush = reel("pulse1")[2150:10000]
-    bass = reel("drive1")[3400:15000]
-    # Build pulse from separate attacks. Free-running takes drift from picture.
+    hats = reel("pulse1")[2150:9500]
+    rim = kit[3640:9900]
+    roll = kit[round(7.57 * R) : round(9.445 * R)]
+    bow = band(reel("lift0")[round(1.85 * R) : round(5.6 * R)], 155, 6700)
+    roots = [146.83, 116.54, 98, 130.81]
+    notes = [146.83, 220, 329.63, 293.66, 440, 587.33]
+
+    def pitch(sample, from_hz, to_hz):
+        return signal.resample(sample, round(len(sample) * from_hz / to_hz))
+
+    lows = [pitch(bass, 146, f / 2) for f in roots]
+    arp = [pitch(pluck, 219, f) for f in notes]
+    # Energy changes on picture beats, subdivisions remain sample-accurate.
     sections = (
         [
-            (0, 5, 0),
-            (9, 12, 1),
-            (16, 24.9, 2),
-            (26, 39.5, 2),
-            (41, 50, 3),
-            (50, 58, 2),
-            (62, 75.5, 1),
-            (76, 86, 3),
-        ]
-        if film
-        else [(0, 5, 2), (5, 8, 1), (8, 15, 3), (15.5, 22, 2), (22, 28, 3)]
-    )
-    for start, end, density in sections:
-        for j, t in enumerate(np.arange(start, end, 0.25)):
-            if j % 8 == 0 or (density >= 2 and j % 8 in (3, 4, 6)):
-                place(rhythm, t, kick, -33 + density * 3, 0.002, 0.05)
-            if density and j % 8 in (1, 4, 7):
-                place(
-                    rhythm,
-                    t,
-                    stereo(brush.mean(axis=1), 0.28 * (-1) ** j),
-                    -44 + density * 2,
-                    0.001,
-                    0.03,
-                )
-            if density >= 2 and j % 8 in (1, 2, 5, 7):
-                place(rhythm, t, bass, -34 + density * 2, 0.01, 0.055)
-            if density == 3 and j % 4 == 3:
-                place(rhythm, t + 0.125, brush, -43, 0.002, 0.04)
-    bloom = reel("hit1")[2400:22000]
-    for t in (
-        [10, 14.5, 16, 31, 41, 55, 62, 77, 82, 86, 87.5]
-        if film
-        else [0, 8, 15.5, 22, 25, 28.5]
-    ):
-        place(impact, t, bloom, -27, 0.004, 0.22)
-    key = reel("lead0")[2250:25800]
-    # Open D-A, reach above the octave, resolve by a step. Return in diminution.
-    phrases = (
-        [
-            (10, 0.5, -30),
-            (12.5, 1, -23),
-            (25.75, 1, -26),
-            (41, 0.5, -27),
-            (53.5, 1, -26),
-            (76, 1, -25),
-            (82, 0.5, -24),
-            (87.5, 2, -21),
+            (0, 8, 1),
+            (8, 16, 2),
+            (16, 20, 3),
+            (25, 28, 2),
+            (28, 42, 3),
+            (43, 52, 2),
+            (52, 69, 3),
+            (70, 86, 3),
+            (86, 102, 4),
+            (102, 107, 1),
+            (108, 120, 2),
+            (120, 132, 3),
+            (132, 144, 4),
+            (144, 150, 5),
         ]
         if film
         else [
-            (0, 1, -22),
-            (8, 0.5, -24),
-            (15.5, 1, -23),
-            (22, 0.5, -25),
-            (28.5, 0.5, -21),
+            (0, 10, 3),
+            (10, 17, 2),
+            (17, 32, 4),
+            (33, 43, 3),
+            (43, 54, 4),
+            (54, 60, 5),
         ]
     )
-    for start, scale, db in phrases:
-        for j, (freq, beat) in enumerate(
-            zip([293.66, 440, 659.25, 587.33], [0, 0.5, 0.75, 1.25])
+    for start, end, energy in sections:
+        for beat in range(start, end):
+            t = beat * BEAT
+            bar = beat % 4
+            if energy >= 3 or bar in (0, 2):
+                place(rhythm, t, kick, -29 + 1.55 * energy, 0.001, 0.045)
+            if bar % 2 and energy >= 2:
+                place(rhythm, t, rim, -36 + energy, 0.001, 0.025)
+            if energy >= 2:
+                place(
+                    rhythm,
+                    t + BEAT / 2,
+                    stereo(hats.mean(axis=1), (-1) ** beat * 0.32),
+                    -40 + energy,
+                    0.001,
+                    0.025,
+                )
+                root_index = (beat // 4) % 4 if energy >= 3 else 0
+                place(
+                    rhythm,
+                    t + BEAT * (0.5 if bar != 3 else 0.25),
+                    lows[root_index][:12600],
+                    -30 + 1.15 * energy,
+                    0.008,
+                    0.078,
+                )
+            for step in range(4):
+                j = 4 * bar + step
+                if j not in (0, 3, 6, 10, 12, 15) and (energy < 4 or j % 2 == 1):
+                    continue
+                if energy == 1 and j not in (0, 6, 12):
+                    continue
+                i = [0, 1, 3, 1, 2, 1, 3, 0, 1, 3, 2, 3, 1, 2, 4, 3][j]
+                if energy >= 4 and j in (6, 12):
+                    i = 5
+                place(
+                    rhythm,
+                    t + step * BEAT / 4,
+                    stereo(arp[i].mean(axis=1), 0.46 * (-1) ** i),
+                    -38 + 1.6 * energy,
+                    0.003,
+                    0.026,
+                )
+            if energy >= 3 and beat % 4 == 0:
+                place(
+                    rhythm,
+                    t,
+                    roll[: round(min(4, end - beat) * BEAT * R)],
+                    -39 + energy,
+                    0.006,
+                    0.07,
+                )
+        if energy >= 4:
+            for beat in range(start, end, 8):
+                place(
+                    pad,
+                    beat * BEAT,
+                    bow[: round((end - beat) * BEAT * R)],
+                    -32 + energy,
+                    0.095,
+                    0.23,
+                )
+    bloom = reel("hit1")[2400:22000]
+    for frame in (
+        [225, 352, 394, 605, 731, 1009, 1350, 1519, 1800, 1913, 2011, 2109, 2152]
+        if film
+        else [0, 240, 465, 660, 750, 855]
+    ):
+        place(impact, frame / 30, bloom, -26, 0.004, 0.19)
+    key = reel("lead0")[2250:25800]
+    phrases = (
+        [
+            (0, 1, -22),
+            (197, 1, -20),
+            (295, 1, -18.5),
+            (605, 1, -25),
+            (1009, 0.5, -25),
+            (1308, 1, -25),
+            (1800, 1, -25),
+            (2011, 0.5, -23),
+            (2152, 1.5, -17.5),
+        ]
+        if film
+        else [
+            (0, 1, -20),
+            (240, 0.5, -24),
+            (465, 1, -23),
+            (660, 0.5, -24),
+            (855, 0.5, -18.5),
+        ]
+    )
+    for frame, scale, lead_db in phrases:
+        for j, (freq, offset_beats) in enumerate(
+            zip([293.66, 440, 659.25, 587.33], [0, 1, 1.5, 2.5])
         ):
-            note = signal.resample(key, round(len(key) * 523.25 / freq))
-            t = start + scale * beat
-            place(piano, t, note, db - (j % 3), 0.003, 0.19)
-            place(piano, t, stereo(glass(freq), 0.17 * j - 0.27), db - 10, 0.007, 0.48)
+            note = pitch(key, 523.25, freq)
+            t = frame / 30 + scale * BEAT * offset_beats
+            place(piano, t, note, lead_db - [0, 1, 0, 0][j], 0.003, 0.19)
+            place(
+                piano, t, stereo(glass(freq), 0.17 * j - 0.27), lead_db - 8, 0.007, 0.48
+            )
     piano += room(piano, 2.55, 0.028, 41) * 0.43
+    piano *= np.minimum(1, 0.91 / np.maximum(envelope(piano, 0.045, 0.02), 1e-6))
     if film:
-        a, b = 58 * R, 62 * R
-        fade = np.linspace(0, 1, b - a, dtype="f")[:, None]
-        pad[a:b] += fade * (band(pad[a:b], 48, 390) - pad[a:b])
-        for bus in tracks:
-            for stop, resume in [(12, 12.5), (24.9, 25.5)]:
-                cut = round(stop * R)
-                bus[cut - 2400 : cut] *= np.linspace(1, 0, 2400)[:, None]
-                bus[cut : round(resume * R)] = 0
+        # Make room in the strings alone. Keep the lead and low pulse intact.
+        tail = pad[68 * R :]
+        elapsed = np.arange(len(tail)) / R
+        warmth = signal.sosfiltfilt(
+            signal.butter(3, [245, 510], fs=R, btype="band", output="sos"), tail, axis=0
+        )
+        tail -= (
+            warmth * np.clip((elapsed - 0.55) / 0.45, 0, 1)[:, None] * (1 - level(-4))
+        )
+        a, b = round(102 * BEAT * R), round(108 * BEAT * R)
+        pad[a:b] += np.linspace(0, 1, b - a, dtype="f")[:, None] * (
+            band(pad[a:b], 48, 390) - pad[a:b]
+        )
+    for stop, resume in (
+        [(9.18, 295 / 30), (19.38, 605 / 30)] if film else [(15, 15.5), (28.125, 28.5)]
+    ):
+        cut = round(stop * R)
+        tracks[:, cut - 2400 : cut] *= np.linspace(1, 0, 2400)[:, None]
+        tracks[:, cut : round(resume * R)] = 0
 
 
-def master(x):
+def master(x, target):
     x = x * np.maximum(1, envelope(x, 0.08, 0.065) / 0.46) ** (-0.2)
-    x *= level(-14 - meter.integrated_loudness(x))
+    x *= level(target - meter.integrated_loudness(x))
     for _ in range(3):
         # Fourfold intersample detector and linked lookahead limiter.
         high = signal.resample_poly(x, 4, 1, axis=0)
@@ -245,7 +341,7 @@ def master(x):
             1, level(-1.08) / ndimage.maximum_filter1d(np.maximum(peaks, 1e-6), 1201)
         )
         x *= ndimage.uniform_filter1d(gain, 721)[:, None]
-        delta = -14 - meter.integrated_loudness(x)
+        delta = target - meter.integrated_loudness(x)
         if abs(delta) < 0.03:
             break
         x *= level(delta)
@@ -257,9 +353,9 @@ def render(name):
     cue = json.loads((root.parent / f"{name}-cues.json").read_text())
     assert (cue["fps"], cue["bpm"], cue["frame_origin"], cue["frames"]) == (
         30,
-        120,
+        128 if film else 120,
         0,
-        2760 if film else 900,
+        2250 if film else 900,
     )
     n = cue["frames"] * 1600
     tracks = np.zeros((6, n, 2), np.float32)
@@ -281,10 +377,10 @@ def render(name):
     music = tracks[:4].sum(axis=0)
     if film:
         # Leave the reveal sub on the effects bus untouched. Ease into the
-        # music cut outside the 86–88 s overlap to avoid a step at the logo.
-        tail = music[85 * R :]
-        t = np.arange(len(tail)) / R + 85
-        blend = np.interp(t, [85.8, 86, 88, 88.3], [0, 1, 1, 0])
+        # music cut outside the 70–72 s overlap to avoid a step at the logo.
+        tail = music[69 * R :]
+        t = np.arange(len(tail)) / R + 69
+        blend = np.interp(t, [69.8, 70, 72.2, 72.5], [0, 1, 1, 0])
         bass = signal.sosfiltfilt(
             signal.butter(3, [77, 124], fs=R, btype="band", output="sos"), tail, axis=0
         )
@@ -295,8 +391,20 @@ def render(name):
         0.5 * band(music, 200, 400) + 0.46 * band(music, 2000, 3500)
     )
     mix = vo + fx + carved
+    # Compensate for the measured offset between the render meter and
+    # FFmpeg's independent BS.1770 pass for each program.
+    targets = (
+        {"mix": -14.05, "music-only": -14.19}
+        if film
+        else {"mix": -14.19, "music-only": -14.19}
+    )
     for label, x in [("mix", mix), ("music-only", music)]:
-        sf.write(out / f"{name}-{label}.wav", master(x), R, subtype="PCM_24")
+        sf.write(
+            out / f"{name}-{label}.wav",
+            master(x, targets[label]),
+            R,
+            subtype="PCM_24",
+        )
 
 
 if __name__ == "__main__":

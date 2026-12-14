@@ -65,6 +65,10 @@ def design(bus, cue, place):
             "copy",
             "allow devices",
             "profile toggle",
+            "Alder",
+            "sidebar switch",
+            "switch tab",
+            "Spaces",
         )
         t = clock(0.096)
         # The same terminal link sounds identical before and after the reveal.
@@ -81,12 +85,12 @@ def design(bus, cue, place):
         tip = band(source.normal(size=len(t)), 2100, 9700) * np.exp(-365 * t)
         click = body + tip * (1.5 if typed else 1.08)
         click += np.roll(tip, round(R * source.uniform(0.019, 0.037))) * 0.32
-        gain = source.uniform(-38, -34) if typed else (-28 if snap else -31)
+        gain = source.uniform(-36, -32) if typed else (-25 if snap else -28)
         place(bus, frame / 30, stereo(click, pan), gain, 0.00016, 0.016)
         if not typed:
             ring = source.choice([880, 1174.66, 1318.51, 1760])
             tail = glass(ring)[: len(t)] * np.exp(-37 * t)
-            place(bus, frame / 30 + 0.004, stereo(tail, pan), gain - 10, 0.001, 0.025)
+            place(bus, frame / 30 + 0.004, stereo(tail, pan), gain - 8, 0.001, 0.025)
         if kind in ("allow devices", "profile toggle", "rejoin"):
             latch = clock(0.12)
             tone = np.sin(2 * np.pi * (360 * latch + 420 * latch**2)) * np.exp(
@@ -108,7 +112,7 @@ def design(bus, cue, place):
                 bus,
                 frame / 30 + 0.018,
                 stereo(glass(880)[:16800], pan),
-                -40,
+                -36,
                 0.003,
                 0.23,
             )
@@ -121,13 +125,22 @@ def design(bus, cue, place):
             for f in cue["ui_clicks"]
         ]
     )
+    cuts = {name.split(" / ")[0]: frame for frame, name in reversed(cue["cuts"])}
+    actions = {name: frame for frame, name in clicks}
+    inspector = cuts["Inspect"] if film else 750
+    control = cuts["Control"] if film else 855
+    reveals = (
+        [cuts["The name"], cuts["Homeward"], cuts["Lockup"]]
+        if film
+        else [0, cue["logo_frame"]]
+    )
     for frame, kind in clicks:
         key(frame, kind, rng.uniform(-0.45, 0.45))
-        if film and 64 * 30 <= frame <= 74 * 30:
+        if inspector <= frame < control:
             # A short, damped chassis resonance underneath the Inspector switch.
             t = clock(0.22)
             body = np.sin(2 * np.pi * 174 * t) + 0.35 * np.sin(2 * np.pi * 261 * t)
-            place(bus, frame / 30, (body * np.exp(-23 * t))[:, None], -35, 0.005, 0.07)
+            place(bus, frame / 30, (body * np.exp(-23 * t))[:, None], -31, 0.005, 0.07)
     for span in cue["typing"]:
         frames = [span]
         if film:
@@ -137,9 +150,9 @@ def design(bus, cue, place):
         for frame in frames:
             key(frame, "typing", rng.uniform(-0.32, 0.32))
     if film:
-        for frame in (21, 24, 29, 37, 62, 64, 69, 98, 101):
+        for frame in (11, 15, 19, 24, 40, 43, 46, 65, 68):
             key(frame, "typing", -0.42 + frame / 120)
-        for frame, side in [(10, -1), (47, 1), (80, -1), (111, 1)]:
+        for frame, side in [(7, -1), (28, 1), (56, -1), (76, 1)]:
             t = clock(0.27)
             shuffle = (
                 band(rng.normal(size=len(t)), 330, 2200) * np.sin(np.pi * t / 0.27) ** 3
@@ -153,11 +166,11 @@ def design(bus, cue, place):
                 0.06,
             )
             key(frame, "window", side * 0.5)
-        for at, f in [(5.27, 440), (5.44, 329.63)]:
+        for at, f in [(5.64, 440), (5.80, 329.63)]:
             place(bus, at, stereo(glass(f)[:24000], -0.16), -34, 0.018, 0.29)
 
     # The crosshair searches upward, then settles into a two-note confirmation.
-    pick = 1904 if film else 750
+    pick = actions["lock heading"] if film else 750
     t = clock(0.14)
     scan = signal.chirp(t, 660, 0.14, 1760) * np.sin(np.pi * t / 0.14) ** 2
     place(
@@ -169,7 +182,7 @@ def design(bus, cue, place):
         0.015,
     )
     packets = (
-        (1871, 1904, 1956, 1987, 2073, 2097, 2122, 2152, 2170, 2193, 2225, 2256, 2286)
+        [frame for frame, _ in clicks if inspector <= frame < control]
         if film
         else (750, 780, 814)
     )
@@ -185,32 +198,77 @@ def design(bus, cue, place):
                 0.001,
                 0.015,
             )
-    for k in range(52 if film else 12):
+    for k in range(int((control - inspector) / 30 * 128 / 30)):
         t = clock(0.072)
         data = band(rng.normal(size=len(t)), 780, 2650) * np.exp(-90 * t)
         place(
             bus,
-            (62.5 if film else 25) + k * 0.25,
+            inspector / 30 + k * 30 / 128,
             stereo(data, 0.54 * np.sin(k * 0.56)),
             -46 if k % 4 else -41,
             0.001,
             0.02,
         )
 
-    for at in [12.5, 86, 87.5] if film else [0, 28.5]:
+    # A switch closes on one side and seats in the other, with a short
+    # resonant slide in between. Match the two sizes of window movement.
+    for frame, direction in (
+        [(605, 1), (622, -1), (1308, -1), (1350, 1)]
+        if film
+        else [(90, 1), (120, -1), (660, 1)]
+    ):
+        t = clock(0.185)
+        travel = t / 0.185
+        slide = band(rng.normal(size=len(t)), 310, 2800) * np.sin(np.pi * travel) ** 2
+        slide += (
+            np.sin(2 * np.pi * (198 * t + 290 * t * t))
+            * np.sin(np.pi * travel) ** 3
+            * 0.36
+        )
+        place(
+            bus,
+            frame / 30 - 0.157,
+            stereo(slide, direction * (travel - 0.5) * 1.55),
+            -31,
+            0.007,
+            0.015,
+        )
+        detent = np.sin(2 * np.pi * (164 * t - 0.62 * np.exp(-88 * t))) * np.exp(
+            -45 * t
+        )
+        place(bus, frame / 30, stereo(detent, direction * 0.43), -29, 0.001, 0.06)
+        place(
+            bus,
+            frame / 30 + 0.025,
+            stereo(glass(1174.66)[:8500], direction * 0.55),
+            -35,
+            0.002,
+            0.14,
+        )
+
+    for reveal in reveals:
+        at = reveal / 30
+        # Draw the gate inwards with reversed overtones of the four-note
+        # signature. They converge on the sub attack with a short gap.
         if at:
-            t = clock(0.92)
-            lift = band(rng.normal(size=(len(t), 2)), 240, 3900) * np.exp(
-                5 * (t[:, None] - 0.92)
-            )
-            place(bus, at - 0.94, lift, -34 if at == 87.5 else -31, 0.09, 0.045)
+            for j, hz in enumerate([293.66, 440, 659.25, 587.33]):
+                span = 0.79 - 0.112 * j
+                reflection = glass(hz)[: round(R * span)][::-1]
+                place(
+                    bus,
+                    at - span - 0.05,
+                    stereo(reflection, (-1) ** j * (0.72 - 0.16 * j)),
+                    -39 + j * 0.6,
+                    0.1,
+                    0.05,
+                )
         t = clock(1.27)
         phase = 2 * np.pi * (43 * t - 2.2 * np.exp(-7 * t))
         sub = (np.sin(phase) + 0.2 * np.sin(phase * 2)) * np.exp(-3.25 * t)
-        place(bus, at, sub[:, None], -24 if at == 87.5 else -22, 0.009, 0.18)
+        place(bus, at, sub[:, None], -24 if reveal == reveals[-1] else -22, 0.009, 0.18)
     for i, frame in enumerate(cue["whooshes_land_on"]):
-        gate = frame in ((300, 366, 435, 2580, 2625) if film else (855,))
-        lead = 1.05 if gate else rng.uniform(0.19, 0.39)
+        gate = frame in ((225, 287, 352, *reveals) if film else (855,))
+        lead = 0.52 if gate else rng.uniform(0.19, 0.39)
         t = clock(lead * 1.7) - lead
         distance = np.sqrt(1 + (t * 5 / lead) ** 2)
         # Variable propagation delay shifts both pitched resonance and air.
@@ -228,16 +286,16 @@ def design(bus, cue, place):
             bus,
             frame / 30 - lead,
             stereo(wind / distance**2, pan),
-            (-35 if frame in (366, 2625) else -32)
+            (-39 if frame in (287, 2152) else -34)
             if gate
-            else (-36 if frame in (765, 930, 1650, 240) else -39),
+            else (-34 if frame in (605, 731, 1350, 240) else -36),
             0.04,
             0.1,
         )
     for frame in cue["hits"]:
-        if frame in ((375, 2580, 2625) if film else (0, 855)):
+        if frame in reveals:
             continue
-        hero = film and frame == 435
+        hero = film and frame == cuts["Through"]
         t = clock(1.35 if hero else 0.56)
         wave = np.sin(2 * np.pi * (36.71 * t - 2.8 * np.exp(-28 * t))) * np.exp(
             (-4 if hero else -11) * t
@@ -245,14 +303,14 @@ def design(bus, cue, place):
         place(bus, frame / 30, wave[:, None], -26 if hero else -32, 0.002, 0.09)
     if film:
         for frame, hz in [
-            (386, 880),
-            (395, 1320),
-            (765, 587),
-            (938, 880),
-            (1528, 1175),
-            (1573, 880),
-            (2688, 1175),
-            (2700, 1760),
+            (306, 880),
+            (315, 1320),
+            (605, 587),
+            (739, 880),
+            (1246, 1175),
+            (1282, 880),
+            (2198, 1175),
+            (2206, 1760),
         ]:
             place(bus, frame / 30, stereo(glass(hz), 0.25), -44, 0.006, 0.3)
     bus += room(bus, 0.74, 0.014, 23) * 0.24

@@ -15,7 +15,7 @@ import numpy as np
 import soundfile as sf
 
 STYLE = (
-    "Close and understated. Speak directly to one person with an easy, quick conversational "
+    "Close and understated. Speak directly to one person with an brisk, energetic conversational "
     "rhythm. Light, connected phrasing, grounded lower register. No announcer inflection."
 )
 
@@ -60,9 +60,9 @@ if __name__ == "__main__":
     script = json.loads(Path(cue["narration_file"]).read_text())
     assert script == cue["narration"]
     record(
-        root / "continuous.wav",
+        root / "fast-full.wav",
         "\n\n".join(line for _, line in script),
         STYLE
-        + " Same warm male speaker throughout. Take a full second of quiet breath between paragraphs. "
-        "Let the words separate and Take it across profiles land with ease.",
+        + " Same warm male speaker throughout. Read at 170 words per minute. Crisp diction, forward momentum. Leave 0.8 seconds of silence between paragraphs for editing. "
+        "Pronounce Sha-ar as shah-AR. Articulate profiles and A I clearly.",
     )

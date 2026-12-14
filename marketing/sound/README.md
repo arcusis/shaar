@@ -4,8 +4,13 @@ Use a Python virtual environment with requirements.txt and FFmpeg on PATH.
 Set SESSION to the sound directory. Its parent contains film-cues.json and
 preview-cues.json. The film sheet points to the read-only narration script.
 
-For a remix, keep the selected takes in SESSION/takes and the continuous
-voice reel in SESSION/continuous.wav. Run from this directory.
+The fast cut runs 160 beats in 75 seconds. The preview runs 64 beats in
+30 seconds. Both scores use 128 BPM. The preview picture sheet retains its
+120 BPM edit grid. Its frame numbers govern UI and logo sync.
+
+For a remix, keep selected takes in SESSION/takes, the Orus reel in
+SESSION/fast-full.wav. Run from
+this directory.
 
 ```sh
 python mix.py "$SESSION"

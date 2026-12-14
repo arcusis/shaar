@@ -45,13 +45,13 @@ def check(path, duration, master):
     print(path.name, info.frames, stats["input_i"], "LUFS", stats["input_tp"], "dBTP")
     assert abs(float(stats["input_i"]) + 14) <= 0.1 and float(stats["input_tp"]) <= -1
     if path.name == "film-music-only.wav":
-        for start, end in ((12, 12.5), (24.9, 25.5)):
+        for start, end in ((9.18, 295 / 30), (19.38, 605 / 30)):
             assert not x[round(start * 48000) : round(end * 48000)].any()
 
 
 if __name__ == "__main__":
     root = Path(sys.argv[1])
-    for name, duration in [("film", 92), ("preview", 30)]:
+    for name, duration in [("film", 75), ("preview", 30)]:
         for suffix in ("mix", "music-only"):
             check(root / f"{name}-{suffix}.wav", duration, True)
         for stem in ("design", "impacts", "strings", "motif", "pulse", "voice"):

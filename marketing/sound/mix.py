@@ -390,6 +390,21 @@ def render(name):
     carved = music - active * (
         0.5 * band(music, 200, 400) + 0.46 * band(music, 2000, 3500)
     )
+    if film:
+        # Only cut the bed during the dense extension and call narration.
+        # Preserve the logo lead, effects, and unvoiced music-only export.
+        span = slice(35 * R, 47 * R)
+        bed = tracks[0, span] + tracks[1, span]
+        presence = signal.sosfiltfilt(
+            signal.butter(3, [1000, 2500], fs=R, btype="band", output="sos"),
+            bed,
+            axis=0,
+        )
+        t = np.arange(len(bed)) / R + 35
+        blend = np.interp(t, [35.8, 36, 46, 46.2], [0, 1, 1, 0])
+        carved[span] -= (
+            presence * level(-1.9) * (1 - level(-3)) * blend[:, None] * active[span]
+        )
     mix = vo + fx + carved
     # Compensate for the measured offset between the render meter and
     # FFmpeg's independent BS.1770 pass for each program.

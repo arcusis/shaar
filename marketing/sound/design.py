@@ -48,6 +48,50 @@ def room(source, seconds, delay, seed):
     return signal.oaconvolve(source, impulse, axes=0)[: len(source)]
 
 
+def transitions(bus, cue, place):
+    """Fill the smaller picture cuts between the long camera moves."""
+    rng = np.random.default_rng(128)
+    long_moves = set(cue["whooshes_land_on"])
+    long_moves.update(frame for frame, _ in cue.get("logos", []))
+    for frame, label in cue["cuts"]:
+        if not frame or frame in long_moves:
+            continue
+        # Keep the end card and name clear. Adjacent camera moves already
+        # have tails, so use a shorter, softer accent on their detail cuts.
+        quiet = label.startswith(("Lockup /", "Homeward /", "The name /", "Launch /"))
+        focus = any(
+            word in label.lower()
+            for word in (
+                "space",
+                "card",
+                "selection",
+                "drag",
+                "drop",
+                "global",
+                "drawer",
+                "tab",
+                "copy",
+                "paste",
+                "switch",
+                "focus",
+                "pin",
+                "smart mini",
+            )
+        )
+        length = rng.uniform(0.12, 0.19) if focus else rng.uniform(0.075, 0.125)
+        t = clock(length) / length
+        air = band(rng.normal(size=len(t)), 900, rng.uniform(4400, 7400))
+        # Close pass, then a shorter receding tail. Pan with the page motion.
+        motion = np.tanh(5 * (t - 0.59))
+        whip = air * (1 - motion**2) * (1 - 0.45 * motion)
+        pan = rng.choice([-1, 1]) * 0.69 * motion
+        if quiet:
+            # Keep the final address hold inside the glass decay.
+            whip = band(whip, 900, 2050)
+        gain = -47 if quiet else (-28 if focus else -32)
+        place(bus, frame / 30 - 0.61 * length, stereo(whip, pan), gain, 0.009, 0.018)
+
+
 def design(bus, cue, place):
     rng = np.random.default_rng(46)
     film = "clicks" in cue
@@ -86,11 +130,29 @@ def design(bus, cue, place):
         click = body + tip * (1.5 if typed else 1.08)
         click += np.roll(tip, round(R * source.uniform(0.019, 0.037))) * 0.32
         gain = source.uniform(-36, -32) if typed else (-25 if snap else -28)
-        place(bus, frame / 30, stereo(click, pan), gain, 0.00016, 0.016)
+        # Retain the original low mechanical travel. Double the level of
+        # the contact above 850 Hz without raising the sub or vocal body.
+        click += signal.sosfiltfilt(
+            signal.butter(2, 850, fs=R, btype="high", output="sos"), click
+        )
+        place(bus, frame / 30, stereo(click, pan), gain + 2, 0.00016, 0.016)
+        if snap or kind in (
+            "close",
+            "Shift-Command-T",
+            "back to tab",
+            "Command-T",
+            "Make Global",
+            "paste",
+        ):
+            t = clock(0.045)
+            strike = band(
+                np.random.default_rng(frame).normal(size=len(t)), 3000, 9200
+            ) * np.exp(-175 * t)
+            place(bus, frame / 30 + 0.018, stereo(strike, -pan), -28, 0.0003, 0.008)
         if not typed:
             ring = source.choice([880, 1174.66, 1318.51, 1760])
             tail = glass(ring)[: len(t)] * np.exp(-37 * t)
-            place(bus, frame / 30 + 0.004, stereo(tail, pan), gain - 8, 0.001, 0.025)
+            place(bus, frame / 30 + 0.004, stereo(tail, pan), gain - 4, 0.001, 0.025)
         if kind in ("allow devices", "profile toggle", "rejoin"):
             latch = clock(0.12)
             tone = np.sin(2 * np.pi * (360 * latch + 420 * latch**2)) * np.exp(
@@ -112,7 +174,7 @@ def design(bus, cue, place):
                 bus,
                 frame / 30 + 0.018,
                 stereo(glass(880)[:16800], pan),
-                -36,
+                -32,
                 0.003,
                 0.23,
             )
@@ -285,10 +347,10 @@ def design(bus, cue, place):
         place(
             bus,
             frame / 30 - lead,
-            stereo(wind / distance**2, pan),
+            stereo((wind if gate else band(wind, 650, 8000)) / distance**2, pan),
             (-39 if frame in (287, 2152) else -34)
             if gate
-            else (-34 if frame in (605, 731, 1350, 240) else -36),
+            else (-29 if frame in (605, 731, 1350, 240) else -31),
             0.04,
             0.1,
         )
@@ -313,4 +375,8 @@ def design(bus, cue, place):
             (2206, 1760),
         ]:
             place(bus, frame / 30, stereo(glass(hz), 0.25), -44, 0.006, 0.3)
+    transitions(bus, cue, place)
     bus += room(bus, 0.74, 0.014, 23) * 0.24
+    # Round only the hottest stacked switch attacks before printing PCM.
+    hot = abs(bus) > 0.6
+    bus[hot] = np.sign(bus[hot]) * (0.6 + 0.31 * np.tanh((abs(bus[hot]) - 0.6) / 0.31))

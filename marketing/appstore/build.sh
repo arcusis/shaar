@@ -4,6 +4,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 set -euo pipefail
 cd "$(dirname "$0")"
+# shellcheck source=marketing/locale.sh
 source ../locale.sh
 mkdir -p "$out"/inputs
 if [[ ! -x "$out"/.venv/bin/python ]]; then

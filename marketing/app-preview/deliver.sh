@@ -5,6 +5,7 @@
 # Mux only. Preserve the approved edit and use the sound team's 30-second masters.
 set -euo pipefail
 cd "$(dirname "$0")"
+# shellcheck source=marketing/locale.sh
 source ../locale.sh
 : "${SOUND_DIR:?Set SOUND_DIR to the shared sound directory}"
 # The review mixes used the same filenames. Check both final masters before writing.

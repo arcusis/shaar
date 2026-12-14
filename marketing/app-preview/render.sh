@@ -7,6 +7,7 @@
 # --captured reuses the current validated PNG sequence.
 set -euo pipefail
 cd "$(dirname "$0")"
+# shellcheck source=marketing/locale.sh
 source ../locale.sh
 if [[ ${1:-} != --captured ]]; then
   python -B atlas.py

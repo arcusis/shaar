@@ -6,13 +6,17 @@ import AppKit
 import CoreImage
 import Metal
 
-let out = URL(fileURLWithPath: "output", isDirectory: true)
+let hebrew = ProcessInfo.processInfo.environment["SHAAR_MARKETING_LOCALE"] == "he"
+let out = URL(fileURLWithPath: hebrew ? "output-he" : "output", isDirectory: true)
 let copy = try JSONDecoder().decode(
-  [[String]].self, from: Data(contentsOf: URL(fileURLWithPath: "copy.json")))
+  [[String]].self, from: Data(contentsOf: URL(fileURLWithPath: hebrew ? "copy.he.json" : "copy.json")))
 let gpu = MTLCreateSystemDefaultDevice()!
 let metal = CIContext(mtlDevice: gpu)
 let rgb = CGColorSpace(name: CGColorSpace.sRGB)!
-let faces = ["cabinet-grotesk", "switzer", "geist-mono"].map {
+let families = hebrew
+  ? ["heebo-700", "heebo-450", "heebo-700", "geist-mono"]
+  : ["cabinet-grotesk", "switzer", "geist-mono", "geist-mono"]
+let faces = families.map {
   CGFont(CGDataProvider(url: out.appending(path: "fonts/\($0).ttf") as CFURL)!)!
 }
 let ink = 0x09241b
@@ -31,14 +35,15 @@ func text(
   _ fill: Int = ink, _ face: Int = 0, center: Bool = false
 ) {
   let font = CTFontCreateWithGraphicsFont(faces[face], size, nil, nil)
+  let rtl = hebrew && face != 3
   let style: [NSAttributedString.Key: Any] = [
-    .font: font, .foregroundColor: color(fill), .kern: size * [-0.035, -0.01, 0.065][face],
+    .font: font, .foregroundColor: color(fill), .kern: rtl ? 0 : size * [-0.035, -0.01, 0.065, 0.065][face],
   ]
   for (index, line) in string.components(separatedBy: "\n").enumerated() {
     let label = NSAttributedString(string: line, attributes: style)
     label.draw(
       at: CGPoint(
-        x: x - (center ? label.size().width / 2 : 0),
+        x: rtl ? x - label.size().width : x - (center ? label.size().width / 2 : 0),
         y: y + CGFloat(index) * size * (face == 0 ? 0.96 : 1.36)))
   }
 }
@@ -51,10 +56,14 @@ func image(
   let picture = NSImage(contentsOf: url)!
   let pixels = picture.representations.first!
   let full = CGRect(x: 0, y: 0, width: pixels.pixelsWide, height: pixels.pixelsHigh)
-  let source = crop ?? full
+  var source = crop ?? full
+  if hebrew && crop != nil && name != "site-controls" && name != "search" {
+    source.origin.x = full.width - source.maxX
+  }
   precondition(full.contains(source))
   let scale = width / source.width
-  let area = CGRect(x: x, y: y, width: width, height: source.height * scale)
+  let left = hebrew && (window || crop != nil) ? 1440 - x - width : x
+  let area = CGRect(x: left, y: y, width: width, height: source.height * scale)
   NSGraphicsContext.saveGraphicsState()
   defer { NSGraphicsContext.restoreGraphicsState() }
   if window || crop != nil {
@@ -71,8 +80,13 @@ func image(
     shape.addClip()
   }
   let rect = CGRect(
-    x: x - source.minX * scale, y: y - source.minY * scale,
+    x: left - source.minX * scale, y: y - source.minY * scale,
     width: full.width * scale, height: full.height * scale)
+  if hebrew && ["day", "night", "../../../website/art/gateway.webp"].contains(name) {
+    let context = NSGraphicsContext.current!.cgContext
+    context.translateBy(x: 2 * rect.midX, y: 0)
+    context.scaleBy(x: -1, y: 1)
+  }
   picture.draw(
     in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
 }
@@ -87,8 +101,8 @@ func scene(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, night: Bool = false) {
 }
 
 func brand(_ x: CGFloat, _ y: CGFloat, _ scale: CGFloat = 1, dark: Bool = false) {
-  image("logo", x, y, 44 * scale)
-  text(copy[0][0], x + 56 * scale, y - 4 * scale, 41 * scale, dark ? paper : ink)
+  image("logo", hebrew ? x - 44 * scale : x, y, 44 * scale)
+  text(copy[0][0], x + (hebrew ? -56 : 56) * scale, y - 4 * scale, 41 * scale, dark ? paper : ink)
 }
 
 func page(
@@ -132,6 +146,7 @@ func title(
   _ i: Int, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat,
   dark: Bool = false, centered: Bool = false
 ) {
+  let x = hebrew ? (centered ? 1348 : 1440 - x) : x
   let lines = copy[i]
   text(lines[0].uppercased(), x, y, 17, dark ? mint : forest, 2, center: centered)
   text(lines[1], x, y + 34, size, dark ? paper : ink, center: centered)
@@ -143,20 +158,20 @@ func title(
 print("Rendering on", gpu.name)
 try page("banner", paper, w: 4320, h: 1080) {
   scene(0, -290, 2160)
-  brand(320, 60)
-  text(copy[0][1], 316, 117, 115)
+  brand(hebrew ? 1840 : 320, 60)
+  text(copy[0][1], hebrew ? 1844 : 316, 117, 115)
 }
 try page("social", paper, w: 1200, h: 630) {
   scene(0, -16, 600)
-  brand(49, 42, 0.55)
-  text(copy[0][1], 48, 71, 41)
+  brand(hebrew ? 551 : 49, 42, 0.55)
+  text(copy[0][1], hebrew ? 552 : 48, 71, 41)
 }
 
 let screens = "../../../website/screens/"
 try page("01-profiles", paper) {
   scene(-110, 0, 1600)
-  brand(120, 85, 1.23)
-  text(copy[0][1], 115, 158, 105)
+  brand(hebrew ? 1320 : 120, 85, 1.23)
+  text(copy[0][1], hebrew ? 1325 : 115, 158, hebrew ? 90 : 105)
   image("drawer", 120, 438, 748, crop: CGRect(x: 0, y: 0, width: 2024, height: 1300))
 }
 try page("02-spaces", paper) {
@@ -179,7 +194,7 @@ try page("05-favorites", 0xe9f0e4) {
     image(
       "profile-\(i)", 78 + CGFloat(i) * 440, 386, 402,
       crop: CGRect(x: 0, y: 0, width: 415, height: 226))
-    text(copy[4][i + 3], 279 + CGFloat(i) * 440, 650, 33, ink, center: true)
+    text(copy[4][i + 3], (hebrew ? 1362 : 279) + CGFloat(i) * (hebrew ? -440 : 440), 650, 33, ink, center: true)
   }
 }
 try page("07-site-controls", paper) {
@@ -188,27 +203,31 @@ try page("07-site-controls", paper) {
 }
 try page("08-nativ", 0x071a12) {
   title(7, 720, 80, 91, dark: true, centered: true)
-  image("search", 196, 339, 1048, crop: CGRect(x: 1072, y: 850, width: 1135, height: 357))
+  if hebrew {
+    image("search", 250, 312, 940, crop: CGRect(x: 661, y: 688, width: 1158, height: 682))
+  } else {
+    image("search", 196, 339, 1048, crop: CGRect(x: 1072, y: 850, width: 1135, height: 357))
+  }
 }
 try page("09-hebrew", 0xeaf2f7) {
   title(8, 720, 39, 82, centered: true)
-  image("rtl", 62, 244, 1316, crop: CGRect(x: 960, y: 150, width: 1920, height: 1140))
+  image("rtl", 62, 244, 1316, crop: CGRect(x: hebrew ? 0 : 960, y: 150, width: 1920, height: 1140))
 }
 try page("10-private", ink) {
   scene(-80, 0, 1600, night: true)
   title(9, 119, 85, 93, dark: true)
-  image(screens + "private-window-light.png", 120, 524, 825, window: true)
+  image(hebrew ? "private" : screens + "private-window-light.png", 120, 524, 825, window: true)
 }
 
 let prompt = try String(contentsOf: out.appending(path: "inputs/prompt.txt"), encoding: .utf8)
 let sections = prompt.components(separatedBy: "\n\n")
 precondition(
   sections[0].hasPrefix("Attached browser context from https://orbit.shaar.arcusis.com/"))
-precondition(sections[1].contains("- Tag: h1") && sections[2].contains("Moonrise"))
+precondition(sections[1].contains("- Tag: h1") && sections[2].contains(hebrew ? "זריחת הירח" : "Moonrise"))
 try page("06-inspector", 0x09241b) {
   title(5, 720, 32, 74, dark: true, centered: true)
   image("inspector", 92, 232, 1256, crop: CGRect(x: 432, y: 150, width: 2424, height: 860))
-  text(sections[0], 96, 696, 19, paper, 2)
-  text(sections[1], 96, 738, 20, mint, 2)
-  text(sections[2], 865, 738, 20, paper, 2)
+  text(sections[0], 96, 696, 19, paper, 3)
+  text(sections[1], 96, 738, 20, mint, 3)
+  text(sections[2], 865, 738, 20, paper, 3)
 }

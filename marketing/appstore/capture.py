@@ -17,7 +17,8 @@ import tempfile
 from pathlib import Path
 from threading import Thread
 
-out = Path(__file__).resolve().parent / "output"
+hebrew = os.environ.get("SHAAR_MARKETING_LOCALE") == "he"
+out = Path(__file__).resolve().parent / ("output-he" if hebrew else "output")
 repo = out / "probe"
 source = Path("Sources/ShaarVerification/MarketingScreenshots.swift")
 swift = (repo / source).read_text()
@@ -131,7 +132,7 @@ class Pages(http.server.SimpleHTTPRequestHandler):
             return
         from orbit import article
 
-        data = article(self.path)
+        data = article(self.path, hebrew)
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
@@ -146,7 +147,7 @@ server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages)
 server.tls, pin = fixture_tls()
 Thread(target=server.serve_forever, daemon=True).start()
 switches = f"--proxy-server=http://127.0.0.1:{server.server_port} --ignore-certificate-errors-spki-list={pin}"
-for language, names in [
+sessions = [
     (
         "en",
         [
@@ -163,7 +164,10 @@ for language, names in [
         ],
     ),
     ("he", ["rtl"]),
-]:
+]
+if hebrew:
+    sessions = [("he", sessions[0][1] + ["rtl", "private"])]
+for language, names in sessions:
     with tempfile.TemporaryDirectory(
         prefix="arcusis-engine-probe-marketing-"
     ) as directory:
@@ -197,7 +201,7 @@ for language, names in [
             raise
         if status:
             raise RuntimeError("Hidden verification failed")
-        if language == "en":
+        if "inspector" in names:
             shutil.copy(root / "prompt.txt", out / "inputs")
         for name in names:
             shutil.copyfile(root / f"{name}.png", out / "inputs" / f"{name}.png")

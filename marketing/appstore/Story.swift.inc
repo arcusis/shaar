@@ -8,14 +8,19 @@
       BrowserTab(url: URL(string: base + slug)!, title: title, isPinned: pinned)
     }
     let rtl = BrowserLanguage.currentLaunchLanguage.isRightToLeft
+    let hebrew = ProcessInfo.processInfo.environment["SHAAR_MARKETING_LOCALE"] == "he"
     let profiles = [
-      BrowserProfile(name: "Work", tint: .forest, symbol: "briefcase"),
-      BrowserProfile(name: "Personal", tint: .ocean, symbol: "person"),
-      BrowserProfile(name: "Studio", customRGB: SpaceRGBColor(hex: "#DCA34B"), symbol: "paintbrush")
+      BrowserProfile(name: hebrew ? "עבודה" : "Work", tint: .forest, symbol: "briefcase"),
+      BrowserProfile(name: hebrew ? "אישי" : "Personal", tint: .ocean, symbol: "person"),
+      BrowserProfile(name: hebrew ? "סטודיו" : "Studio", customRGB: SpaceRGBColor(hex: "#DCA34B"), symbol: "paintbrush")
     ]
     let spaces = [
       BrowserSpace(profileID: profiles[0].id, name: rtl ? "מחקר" : "Research",
-        symbol: "book", tint: .forest, tabs: rtl ? [
+        symbol: "book", tint: .forest, tabs: hebrew ? [
+          tab("night", "זריחת הירח"), tab("dawn", "אור ראשון"),
+          tab("eclipse", "ליקוי ירח"), tab("stars", "מפות כוכבים"),
+          tab("moon", "אטלס הירח", false), tab("guide", "מדריך לשמיים", false)
+        ] : rtl ? [
           tab("he", "זריחת הירח"), tab("solar", "מערכת השמש", false),
           tab("eclipse", "ליקוי ירח", false), tab("galaxy", "שביל החלב", false),
           tab("stars", "קבוצות כוכבים", false)
@@ -24,23 +29,24 @@
           tab("eclipse", "Lunar Eclipse"), tab("stars", "Star Maps"),
           tab("moon", "Moon Atlas", false), tab("guide", "Sky Guide", false)
         ]),
-      BrowserSpace(profileID: profiles[1].id, name: "Travel", symbol: "airplane", tint: .ocean,
-        tabs: [tab("dawn", "First Light"), tab("trails", "Coastal Trails"), tab("map", "Maps", false)]),
-      BrowserSpace(profileID: profiles[2].id, name: "Design", symbol: "paintbrush", tint: .rose,
-        tabs: [tab("studio", "Orbit Studio"), tab("palette", "Colors"), tab("type", "Typography", false)])
+      BrowserSpace(profileID: profiles[1].id, name: hebrew ? "טיולים" : "Travel", symbol: "airplane", tint: .ocean,
+        tabs: [tab("dawn", hebrew ? "אור ראשון" : "First Light"), tab("trails", hebrew ? "שביל החוף" : "Coastal Trails"), tab("map", hebrew ? "מפות" : "Maps", false)]),
+      BrowserSpace(profileID: profiles[2].id, name: hebrew ? "עיצוב" : "Design", symbol: "paintbrush", tint: .rose,
+        tabs: [tab("studio", hebrew ? "סטודיו אורביט" : "Orbit Studio"), tab("palette", hebrew ? "צבעים" : "Colors"), tab("type", hebrew ? "טיפוגרפיה" : "Typography", false)])
     ]
     var session = try BrowserSession(profiles: profiles, spaces: spaces, selectedSpaceID: spaces[0].id)
-    if !rtl {
+    if !rtl || hebrew {
       let research = spaces[0]
-      if let folder = session.addFolder(name: "Observations", in: research.id) {
+      if let folder = session.addFolder(name: hebrew ? "תצפיות" : "Observations", in: research.id) {
         for page in research.tabs[2...3] {
           _ = session.moveTab(page.id, from: research.id, to: research.id, pinned: true, folderID: folder)
         }
       }
+      let labels = [["אטלס","רשימות","לוח שנה","שמיים"],["מפות","מסלולים","כרטיסים"],["עיצוב","צבע","טיפוגרפיה","גלריה"]]
       for (index, titles) in [["Atlas","Notes","Calendar","Sky"],["Maps","Routes","Tickets"],["Design","Color","Type","Gallery"]].enumerated() {
-        for title in titles {
+        for (item, title) in titles.enumerated() {
           _ = session.addFavorite(profileID: profiles[index].id,
-            originalURL: URL(string: base + "favorite/" + title.lowercased())!, title: title)
+            originalURL: URL(string: base + "favorite/" + title.lowercased())!, title: hebrew ? labels[index][item] : title)
         }
       }
     }
@@ -62,7 +68,8 @@
     context.window.appearance = NSAppearance(named: .aqua)
     context.window.setFrame(NSRect(origin: .zero, size: size), display: false)
     try await settle()
-    if BrowserLanguage.currentLaunchLanguage.isRightToLeft {
+    let hebrew = ProcessInfo.processInfo.environment["SHAAR_MARKETING_LOCALE"] == "he"
+    if BrowserLanguage.currentLaunchLanguage.isRightToLeft && !hebrew {
       try await capture("rtl.png", "Hebrew field notes")
       finish(nil)
       return
@@ -81,13 +88,18 @@
       try await select(space: space.name)
       try await capture("profile-\(index).png", space.name)
     }
-    try await select(space: "Research")
+    try await select(space: spaces[0].name)
     let pages = spaces[0].tabs
     for tab in pages.filter({ $0.isPinned }).reversed() {
       store.perform(.tab(space: spaces[0].id, tab: tab.id))
       _ = try await loaded(tab.id, expected: tab.url)
     }
-    try await select(space: "Research")
+    try await select(space: spaces[0].name)
+    if hebrew {
+      let night = pages.first { $0.url.path == "/night" }!
+      store.perform(.tab(space: spaces[0].id, tab: night.id))
+      _ = try await loaded(night.id, expected: night.url)
+    }
     try await capture("pins.png", "Research pins and folder")
     guard store.showLibraryDrawer(.spaces) else { throw Failure("Missing Spaces") }
     try await settle()
@@ -104,11 +116,11 @@
     try await settle()
     try save(cards, file: "overview.png", description: "Three profiles")
     store.showCommand()
-    store.commandQuery = "moon"
+    store.commandQuery = hebrew ? "ירח" : "moon"
     try await capture("search.png", "Moon search")
     store.dismissCommand()
     try await settle()
-    let first = pages.first { $0.url.path == "/en" }!.id
+    let first = pages.first { $0.url.path == (hebrew ? "/night" : "/en") }!.id
     let other = pages.first { $0.url.path == "/dawn" }!.id
     store.splitTabs(first, other)
     try await settle()
@@ -118,9 +130,21 @@
     try await settle()
     store.perform(.tab(space: spaces[0].id, tab: first))
     try await settle()
+    if hebrew { try await capture("rtl.png", "Hebrew field notes") }
     try await captureInspector()
     try await settle()
     let profile = store.session.selectedSpace.profileID
+    if hebrew {
+      host.perform(.newPrivateWindow)
+      try await wait("Hidden private start page") {
+        guard let owner = host.privateWindowOwners.first else { return false }
+        return !owner.window.isVisible && owner.store.showsStartPage
+      }
+      let owner = host.privateWindowOwners[0]
+      owner.window.setFrame(NSRect(x: 0, y: 0, width: 1100, height: 720), display: false)
+      try await settle()
+      try save(owner.window.contentView!.superview!, file: "private.png", description: "Private browsing")
+    }
     finish(nil)
   }
 

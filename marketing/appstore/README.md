@@ -11,3 +11,9 @@ The build creates a local venv, checks website font hashes and renders the websi
 AppKit and Core Image on Metal produce opaque RGB PNGs in ignored `output/`. Choose one resolution and upload only 01–10 in order. See [Apple’s screenshot specifications](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/).
 
 Subsequent runs reuse captures. Use `RECAPTURE=1 bash marketing/appstore/build.sh` to refresh. Review the contact sheet and 1280×800 files after recapture. Check split panes, selected heading, profile labels, toolbar edges, site permissions and the bottom of the private window. OCR cannot detect unwanted icons.
+
+For the Hebrew listing, run `bash marketing/appstore/build.sh --locale he`.
+Edit `copy.he.json` for captions. The Hebrew run uses its own `output-he/`,
+including a hidden private window, and checks the downloaded Heebo font
+([SIL Open Font License](https://github.com/google/fonts/blob/main/ofl/heebo/OFL.txt)).
+Omitting the flag retains the English workflow.

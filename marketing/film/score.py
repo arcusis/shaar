@@ -147,7 +147,7 @@ def arrange(music, social):
 
 
 def narrate(master, social):
-    script = json.loads(Path("narration.json").read_text())
+    script = json.loads(Path("narration-v4.json").read_text())
     voice = np.zeros(len(master))
     gain = np.ones(len(master))
     cues = (

@@ -10,7 +10,7 @@ import urllib.request
 import wave
 from pathlib import Path
 
-lines = json.loads(Path("narration.json").read_text())
+lines = json.loads(Path("narration-v4.json").read_text())
 auditions = {
     "Orus": "gemini-3.8-flash-tts",
     "Charon": "gemini-2.5-pro-preview-tts",

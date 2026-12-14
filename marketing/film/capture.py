@@ -23,8 +23,9 @@ repo = Path.cwd().parents[1]
 sys.path.insert(0, str(repo / "scripts"))
 from engine_fixture import require_verification_bundle_identity
 
-out = Path("output/captures").resolve()
-stage = out / "buildroot"
+journey = "--v5" in sys.argv
+out = Path("output/v5" if journey else "output/captures").resolve()
+stage = Path("output/captures/buildroot").resolve()
 probe = Path("Sources/ShaarVerification/MarketingScreenshots.swift")
 
 
@@ -51,7 +52,11 @@ def build():
     controls = controls.replace(
         "HTTPS site controls did not report a secure page.", "Site controls failed."
     )
-    fixture = Path("Sequence.swift").read_text().replace("// INSERT_CONTROLS", controls)
+    fixture = (
+        Path("v5/Sequence.swift" if journey else "Sequence.swift")
+        .read_text()
+        .replace("// INSERT_CONTROLS", controls)
+    )
     source = source[:start] + fixture + source[end:]
     source = source.replace("width: 1440, height: 960", "width: 1280, height: 800")
     source = source.replace("milliseconds(700)", "milliseconds(280)")
@@ -158,7 +163,12 @@ class Pages(http.server.SimpleHTTPRequestHandler):
         self.send_error(405)
 
     def translate_path(self, path):
-        if path in ("/night", "/he", "/film", "/eclipse", "/gateway"):
+        if (
+            journey
+            and path
+            in ("/mail", "/garden", "/brief", "/call", "/week", "/he", "/studio")
+            or path in ("/night", "/he", "/film", "/eclipse", "/gateway")
+        ):
             path += ".html"
         return super().translate_path(path)
 
@@ -227,6 +237,17 @@ def validate(path, language):
             "site-controls.png",
         }
     )
+    if journey and language == "en":
+        expected = {
+            "home.png",
+            "library.png",
+            "studio.png",
+            "brief.png",
+            "garden.png",
+            "split.png",
+            "inspect.png",
+            "call.png",
+        }
     if (
         names != expected
         or manifest["extensions"]

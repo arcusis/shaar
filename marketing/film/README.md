@@ -4,6 +4,27 @@
 
 # Shaar launch film
 
+## Opening day · v5 · Gate A
+
+Run from repository root on Apple silicon with Blender 5.3 on PATH,
+Xcode, OpenSSL 3, rsvg-convert and an active Python 3.15 venv.
+
+```sh
+python -m pip install -r marketing/film/requirements.txt reportlab==5.1.3
+bash marketing/film/v5/gate-a.sh
+```
+
+This writes the proposed shot timings and cues to
+`/tmp/shaar-creative/film-cues.json` and builds eight independent Cycles
+stills and a review book under `marketing/film/output/v5`. The initial
+build fetches site fonts and the pinned browser engine. The verification
+host uses disposable profiles and an isolated HTTPS fixture. Rerun
+`python -B capture.py --v5` from marketing/film to refresh native captures
+after changing fixtures. The account error and Huddle inset are staged.
+The sound team owns all audio. Gate A stops before animation.
+
+## Archived v4
+
 On an Apple silicon Mac, run from repository root.
 
 ```sh
@@ -67,4 +88,4 @@ From marketing/film in the build venv, run python -B verify.py.
 It checks streams, fully decodes all four files, measures movement at
 the story beats and saves native-size midpoint frames to output/proof.
 Inspect the frames and sheets, listen to each mix, transcribe both
-narrated cuts and check the words against narration.json before delivery.
+narrated cuts and check the words against narration-v4.json before delivery.

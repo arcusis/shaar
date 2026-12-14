@@ -3,6 +3,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import subprocess
+import sys
 from pathlib import Path
 from urllib.request import urlretrieve
 
@@ -49,6 +50,8 @@ subprocess.run(
 )
 mark = Image.open(cache / "mark.png")
 save("logo", mark.crop(mark.getbbox()))
+if "--brand-only" in sys.argv:
+    sys.exit(0)
 save("land", Image.open(site / "art/gateway.webp"))
 
 

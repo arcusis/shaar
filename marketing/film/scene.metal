@@ -99,12 +99,12 @@ void typeLayer(thread float3 &c, Plate image, float2 p, float2 center, float w, 
 }
 
 void panel(thread float3 &c, Plate image, float2 p, float2 center, float width,
-           float tilt, float time, Plate land, bool movie=false) {
+           float tilt, float opacity, Plate controls) {
     float2 size = float2(width,width/aspect(image));
     float2 q = p-center;
     q /= max(.35,1.+tilt*q.x/1250.);
     q.x *= sqrt(1.+tilt*tilt);
-    float radius = min(width*.038,40.);
+    float radius = width*(aspect(image)>2.5 && aspect(image)<2.6 ? .033 : .013);
     float2 b = abs(q)-.5*size+radius;
     float edge = min(max(b.x,b.y),0.)+length(max(b,0.))-radius;
     c *= 1.-.26*exp(-max(0.,edge-q.y*.12)/53.);
@@ -112,20 +112,19 @@ void panel(thread float3 &c, Plate image, float2 p, float2 center, float width,
     float2 uv = q/size+.5;
     float4 card = image.sample(linearSample,uv);
     float3 color = card.rgb;
-    if(movie) {
-        float3 clip = valley(q/size.y,time,land);
-        float overlay = smoothstep(.25,.65,time)*(1.-smoothstep(2.2,3.2,time));
-        color = mix(clip*(1.-.25*overlay),color,card.a*overlay);
+    if(opacity>0.) {
+        float4 native = controls.sample(linearSample,uv);
+        color = mix(color,native.rgb,opacity*native.a);
     }
     color += .08*exp(-abs(edge)*.42);
     c = mix(c,color,1.-smoothstep(-1.,1.,edge));
 }
 
 kernel void frame(device uchar4 *out [[buffer(0)]], constant float *args [[buffer(1)]],
-                  array<Plate,11> tex [[texture(0)]], uint2 xy [[thread_position_in_grid]]) {
+                  array<Plate,10> tex [[texture(0)]], uint2 xy [[thread_position_in_grid]]) {
     float t=args[0], s=args[1], duration=args[2], id=args[3];
     float2 size=float2(args[4],args[5]);
-    float2 p=float2(xy)+.5-size*.5;
+    float2 p=(float2(xy)+.5-size*.5)*1080./min(size.x,size.y);
     bool v=size.x<size.y;
     float phase=s/duration;
     float3 c;
@@ -137,66 +136,81 @@ kernel void frame(device uchar4 *out [[buffer(0)]], constant float *args [[buffe
         if(abs(p.x+360.)<181. && abs(p.y+221.)<181./aspect(tex[2])) c=mix(c,paper,word.a);
         float2 uv = (p-float2(-441,-37))/float2(621.,621./aspect(tex[3]))+.5;
         if(all(uv>0.) && all(uv<1.)) c=mix(c,paper,tex[3].sample(linearSample,uv).a);
-    } else if (id==-1.) {
-        c=valley(p/(v?1960.:1080.),phase*9.,tex[0],v?.24:1.);
-    } else if(id==-2.) {
-        bool end=t>20.;
-        float settle=exp(-5.*s);
-        c=paper-float3(.075,.016,.046)*smoothstep(.1,1.,length(p/1100.));
+    } else if (id==-1. || id==-5. || id==-6.) {
+        float time = id==-5. ? .22+phase*1.45 : id==-6. ? 4.1+4.9*phase : (v?0.:2.1)+(v?9.:6.9)*phase;
+        float pan = v?.12:(id==-5.?2.25:.15);
+        c=valley(p/(v?1960.:1080.),time,tex[0],pan);
+    } else if(id==-2. || id==-3.) {
+        bool end=id==-3.;
+        float pull=exp(-9.*s);
+        float2 lock=p/(.95+.09*phase+.14*pull);
+        c=mix(paper,ribbons(p/1130.,t,false),.43);
         float y=end?(v?-290.:-170.):-65.;
-        float fade=smoothstep(0.,.5,s);
         if(v) {
-            typeLayer(c,tex[1],p,float2(0,y-100.),285.+70.*settle,fade);
-            typeLayer(c,tex[2],p,float2(0,y+185.),470.,fade);
+            typeLayer(c,tex[1],lock,float2(0,y-100.),285.,1.);
+            typeLayer(c,tex[2],lock,float2(0,y+185.),470.,1.);
         } else {
-            typeLayer(c,tex[1],p,float2(-263,y),225.+50.*settle,fade);
-            typeLayer(c,tex[2],p,float2(144,y),465.,fade);
+            typeLayer(c,tex[1],lock,float2(-263,y),225.,1.);
+            typeLayer(c,tex[2],lock,float2(144,y),465.,1.);
         }
-        typeLayer(c,tex[3],p,float2(0,y+(v?366.:220.)+44.*exp(-4.*s)),v?775.:806.,smoothstep(.34,.96,s));
+        typeLayer(c,tex[3],lock,float2(0,y+(v?366.:220.)+84.*pull),v?775.:806.,smoothstep(.08,.36,s));
         if(end) {
-            typeLayer(c,tex[4],p,float2(0,v?351.:261.),257.,smoothstep(.92,1.42,s));
-            typeLayer(c,tex[5],p,float2(0,v?455.:345.),v?500.:424.,smoothstep(1.1,1.6,s));
+            typeLayer(c,tex[4],lock,float2(0,v?351.:261.),257.,smoothstep(.32,.62,s));
+            typeLayer(c,tex[5],lock,float2(0,v?455.:345.),v?500.:424.,smoothstep(.5,.75,s));
         }
     } else {
-        bool dark=id!=0. && id!=3. && id!=5.;
-        float drift=sin(phase*3.14159);
-        float enter=exp(-6.*s);
-        float tilt=.43*enter+.17*cos(phase*3.);
-        bool center=v || id==1. || id==7. || id==6.;
-        float2 anchor = v ? float2(0,157) : center ? float2(0,163) : float2(430,0);
-        float2 q=p-float2(0,enter*165.);
-        c=ribbons(p/1080.,t,dark);
-        if(id==0.) {
-            panel(c,tex[7],q,anchor+float2(48.,-84.),706.+49.*phase,-tilt,s,tex[0]);
-            panel(c,tex[6],q,anchor+float2(-149.+48.*drift,205.+300.*enter),496.+54.*drift,tilt,s,tex[0]);
-        } else if(id==1.) {
-            float macro = 1.-smoothstep(.09,.42,phase);
-            float2 focus = anchor+float2(v?300.:525.,v?174.:235.)*macro;
-            panel(c,tex[6],q,focus,(v?938.:1260.)*(.92+.08*drift+.94*macro),tilt*.52,s,tex[0]);
-        } else if(id==2.) {
-            panel(c,tex[7],q,anchor+float2(0,80.),670.+55.*phase,-tilt,s,tex[0]);
-            panel(c,tex[6],q,anchor+float2(110.+50.*cos(phase*3.),-281.+26.*drift),294.,tilt,s,tex[0]);
-        } else if(id==3. || id==4.) {
-            panel(c,tex[6],q,anchor,745.+79.*phase,tilt,s,tex[0]);
-        } else if(id==5.) {
-            panel(c,tex[7],q,anchor+float2(-195.,-66.),385.,-.29,s,tex[0]);
-            panel(c,tex[6],q,anchor+float2(180.+240.*enter,52.),466.+48.*drift,tilt,s,tex[0]);
-        } else if(id==6.) {
-            float expand=smoothstep(.59,1.,phase);
-            panel(c,tex[6],p,anchor*(1.-expand),mix(v?934.:1040.,v?3450.:1930.,expand),
-                  tilt*(1.-expand),phase*9.,tex[0],true);
+        bool reverse=args[6]>.5;
+        float dir=reverse?-1.:1.;
+        float rise=exp(-11.*s);
+        float ease=phase*.48+.52*smoothstep(0.,1.,phase);
+        float push=reverse?1.-ease:ease;
+        bool detail=id==1.;
+        bool movie=id>=2.;
+        float ratio=aspect(tex[6]);
+        float2 pos;
+        float w, titleY, labelY;
+        bool side=detail && !v && ratio<2.1;
+        c=ribbons(float2(p.x+dir*phase*170.,p.y)/1050.,t*1.3,!detail);
+        if(v) {
+            pos=float2(0,210.-42.*ease);
+            w=min(970.,925.*ratio)*(.91+.09*push);
+            titleY=-456.;
+            labelY=-589.;
+        } else if(side) {
+            pos=float2(393.+dir*34.*(ease-.5),0);
+            w=min(976.,842.*ratio)*(.91+.09*push);
+            titleY=21.;
+            labelY=-88.;
+        } else {
+            pos=float2(dir*65.*(ease-.5),97.);
+            w=min(1560.,774.*ratio)*(.9+.1*push);
+            titleY=-381.;
+            labelY=-466.;
         }
-        float y=v?-445.:center?-339.:-45.;
-        if(id==7.) y=-38.;
-        float maxWidth=v?915.:center?1300.:743.;
-        float titleW=min(maxWidth,(v?111.:center?103.:101.)*aspect(tex[9]));
-        float detailW=min(maxWidth,(v?41.:36.)*aspect(tex[10]));
-        float labelW=aspect(tex[8])*(v?29.:24.);
-        float x=center?0.:-829.;
-        float alpha=id==6.?1.-smoothstep(.49,.62,phase):1.;
-        typeLayer(c,tex[8],p,float2(center?0.:x+labelW*.5,y-125.),labelW,alpha);
-        typeLayer(c,tex[9],p,float2(center?0.:x+titleW*.5,y+55.*enter),titleW,alpha*(.38+.62*smoothstep(0.,.35,s)));
-        typeLayer(c,tex[10],p,float2(center?0.:x+detailW*.5,y+133.+70.*enter),detailW,alpha*smoothstep(.28,.66,s));
+        if(args[7]>0.) {
+            w=(v?745.:647.)*(.89+.11*push);
+            if(!v) pos.x-=54.;
+        }
+        float tilt=dir*(.076*(1.-2.*phase)+rise*.047);
+        pos.y+=rise*24.;
+        float alpha=movie?(id==2.?1.-smoothstep(.58,.99,phase):0.):0.;
+        if(id==3. && !v) {
+            float fill=smoothstep(.49,.995,phase);
+            w=mix(1340.,2040.,fill);
+            pos*=1.-fill;
+            tilt*=1.-fill;
+        }
+        panel(c,tex[6],p,pos,w,tilt,alpha,tex[7]);
+        float titleW=min(v?933.:side?696.:1470.,(v?105.:side?102.:78.)*aspect(tex[9]));
+        float labelW=aspect(tex[8])*(v?31.:24.);
+        float x=side?-856.:0.;
+        float opacity=id==3.?1.-smoothstep(.44,.57,phase):1.;
+        typeLayer(c,tex[8],p,float2(side?x+labelW*.5:0.,labelY),labelW,opacity);
+        typeLayer(c,tex[9],p,float2((side?x+titleW*.5:0.)+dir*58.*rise,titleY+22.*rise),
+                  titleW,opacity*(1.-.65*rise));
+        // A moving rim crosses the cut without masking the controls.
+        float rim=(p.x-.19*p.y)/1080.+1.26-2.62*smoothstep(0.,.36,s);
+        c+=float3(.11,.15,.08)*exp(-31.*abs(rim));
     }
     c += (hash(float2(xy)+fract(t)*30.)-.5)*.009;
     out[xy.y*uint(size.x)+xy.x]=uchar4(uchar3(saturate(c)*255.+.5),255);

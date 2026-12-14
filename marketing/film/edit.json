@@ -1,0 +1,28 @@
+{
+  "film": [
+    [0,"dawn"], [2,"gate"], [5,"brand"],
+    [8,"home","SPACES","Home."],
+    [11,"sky","SPACES","Research."],
+    [14,"profiles","PROFILES","Separate sign-ins."],
+    [16,"back","SPACES","Switch Spaces."],
+    [18,"query4","NATIV","Command–T"],
+    [20,"search","NATIV","Type to find."],
+    [22,"choice","OPEN TABS","There it is."],
+    [24,"found","SOLAR ECLIPSE","Back to your tab."],
+    [27,"permissions","SITE CONTROLS","You decide."],
+    [31,"warning","PRIVACY","HTTPS-first."],
+    [35,"incognito","PRIVATE WINDOWS","No saved history."],
+    [38,"protection","PRIVATE WINDOWS","Trackers blocked."],
+    [41,"article","ENGLISH","Left to right."],
+    [44,"he","HEBREW","Right to left."],
+    [47,"film","VIDEO","Press play."],
+    [49,"player","PICTURE IN PICTURE","Switch tabs."],
+    [52,"cinema","PICTURE IN PICTURE","Keep watching."],
+    [54,"return"], [56,"end"]
+  ],
+  "social": [
+    [0,"gate"], [3,"brand"], [5,"home"], [7,"sky"], [9,"profiles"],
+    [11,"search"], [13,"choice"], [15,"found"], [17,"permissions"],
+    [19,"incognito"], [21,"he"], [23,"player"], [25,"return"], [27,"end"]
+  ]
+}

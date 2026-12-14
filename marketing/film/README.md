@@ -4,42 +4,52 @@
 
 # Shaar launch film
 
-From repository root on a Metal Mac, run this command.
+On an Apple silicon Mac, run from repository root.
 
 ```sh
 bash marketing/film/build.sh
 ```
 
-Requires Swift command line tools, Python 3.15 with venv, rsvg-convert and
-FFmpeg with libx264 and AAC. The build uses an active virtual environment
-or creates one inside the ignored output cache. It fetches the site's
-Cabinet Grotesk, Switzer and Geist Mono fonts on first use.
+Requires Xcode, Metal, Python 3.15 with venv, rsvg-convert, curl and FFmpeg
+with libvpx, libx264 and AAC. First build fetches the pinned browser engine
+and the website's Cabinet Grotesk, Switzer and Geist Mono fonts. The build
+uses an active virtual environment or creates one in output/cache.
 
-For the spoken alternate, export GEMINI_API_KEY in the shell before the
-first build. A missing output/cache/Algieba-line.wav triggers a paid
-Gemini speech request for the tagline only. A cached mono 16-bit WAV
-avoids that call. Keep the original take and cached fonts for exact reuse.
-Generated performances can differ. Review each new take for wording,
-timing and spoken directions. AUDITION_ALL=1 with python voice.py also
-generates the other two auditions.
+Export GEMINI_API_KEY before an uncached build. Missing take-Sulafat WAV
+files trigger paid Gemini speech requests, one per missing line. Generated
+performances vary. Preserve output/cache and output/captures for the same
+takes, fonts, history date and loopback port. Review the transcription and
+listen after regenerating any voice. Remove the corresponding cached take
+when changing a line in narration.json. Run python voice.py --audition
+from this directory in the venv to audition other voices on the second line.
 
-## Picture and sound
+## Picture
 
-- plates.py converts the master SVG and crops existing website captures.
-  The two sidebars compare writing directions. Native player controls
-  overlay the moving landscape. The toolbar icons and profile rows are
-  separate detail shots composited together.
-- render.swift defines two edits at 30 fps. scene.metal projects the
-  website meadow and gateway over procedural hills and renders the
-  typography, product planes, lighting and poster offscreen.
-- score.py synthesizes a stereo 120 BPM score at 48 kHz with two
-  arrangements. The voice enters at 55 seconds in the alternate.
-- build.sh exports H.264 High MP4 files, a dedicated PNG poster and
-  contact sheets sampled every two seconds under output/. The 30-second
-  portrait edit condenses privacy to site controls. The Global Extensions
-  chapter is for the direct download release. Keep these cuts out of
-  Mac App Store previews.
+The bilingual astronomy fixture and hidden probe adapt the app-preview
+pipeline. atlas.py draws the eclipse and star field, authors English and
+Hebrew pages and encodes the transit. capture.py edits only an ignored
+Git archive. Sequence.swift seeds disposable profiles, selects real tabs
+and captures production UI. Viewport.swift doubles Chromium dimensions
+when it reports 1×, restores the native window and requires a 2× bitmap.
+The verification app refuses visible or active windows. The loopback
+address and Dev Mode indicator are authentic to that environment.
 
-For a quick picture check after building, pass preview to
-output/cache/render and pipe raw RGBA frames to FFmpeg at one frame
-per second. Add social for 1080 × 1920 instead of 1920 × 1080.
+plates.py isolates complete controls and applies selective focus behind
+Nativ. The HTTPS warning comes from the repository's native screenshot.
+Picture in Picture combines real player controls with decoded eclipse
+frames. No desktop capture or external browsing session is used.
+
+edit.json gives cut times in seconds. render.swift and scene.metal render
+the website gateway, procedural hills, camera movement and type offscreen.
+score.py synthesizes the 120 BPM score, places the voice cues and ducks
+the music. build.sh exports the narrated UHD master, music-only UHD cut,
+narrated 1080p copy, vertical 30-second music edit, poster and one-second
+sheets in output/.
+
+## Verification
+
+From marketing/film in the build venv, run python verify.py. It checks
+stream specifications, fully decodes every export and writes a native-size
+midpoint PNG per shot to output/proof. Review those frames and the sheets
+for clipped controls, unwanted data and legibility. Check regenerated voice
+against narration.json. Only reviewed exports belong in distribution.

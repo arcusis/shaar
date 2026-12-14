@@ -11,7 +11,12 @@ from pathlib import Path
 out = Path("output")
 # A hidden Chromium surface can report ready with just the first tile
 # painted. The illustrated moon must be present below that tile in both locales.
-for name, x, y in [("space", 2195, 894), ("rtl", 1214, 690)]:
+for name, x, y in [
+    ("pins", 2195, 894),
+    ("rtl", 1214, 690),
+    ("split", 1240, 970),
+    ("split", 2450, 970),
+]:
     value = subprocess.check_output(
         [
             "magick",
@@ -60,7 +65,7 @@ for dimensions in [
                 stderr=subprocess.DEVNULL,
             )
             if re.search(
-                r"/Users/|127\.0\.0\.1|extension|bitwarden|check for updates|chrome web store",
+                r"/Users/|localhost|127\.0\.0\.1|extension|bitwarden|check for updates|chrome web store",
                 words,
                 re.IGNORECASE,
             ):

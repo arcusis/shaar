@@ -4,124 +4,58 @@
 
 """Retarget only the disposable verification fixture. No production UI changes."""
 
+import base64
+import hashlib
+import http.server
 import os
+import re
 import shutil
+import ssl
 import subprocess
 import sys
 import tempfile
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 
 out = Path(__file__).resolve().parent / "output"
 repo = out / "probe"
 source = Path("Sources/ShaarVerification/MarketingScreenshots.swift")
-swift = (out.parents[2] / source).read_text()
-
-
-def replace_block(start, end, replacement):
-    global swift
-    left = swift.index(start)
-    swift = swift[:left] + replacement + swift[swift.index(end, left) :]
-
-
-replace_block(
-    "    let spaces =",
-    "    return try BrowserSession",
-    """
-    let origin = ProcessInfo.processInfo.environment["FIELD_NOTES"]!
-    let rtl = BrowserLanguage.currentLaunchLanguage.isRightToLeft
-    let spaces = [
-      BrowserSpace(
-        profileID: profiles[0].id, name: rtl ? "מחקר" : "Studio", symbol: "briefcase", tint: .forest,
-        tabs: rtl ? [
-          tab(origin + "/he", "הירח", pinned: true),
-          tab("https://he.wikipedia.org/wiki/מערכת_השמש", "מערכת השמש"),
-          tab("https://he.wikipedia.org/wiki/ליקוי_ירח", "ליקוי ירח"),
-          tab("https://he.wikipedia.org/wiki/שביל_החלב", "שביל החלב"),
-          tab("https://he.wikipedia.org/wiki/קבוצת_כוכבים", "קבוצות כוכבים")
-        ] : [
-          tab("https://shaar.arcusis.com/", "Shaar", pinned: true),
-          tab("https://en.wikipedia.org/wiki/Moon", "Moon"),
-          tab("https://en.wikipedia.org/wiki/Moonlight", "Moonlight")
-        ]),
-      BrowserSpace(
-        profileID: profiles[1].id, name: rtl ? "חלל" : "Astronomy", symbol: "moon.stars", tint: .ocean,
-        tabs: [tab(origin + "/en", "Moonrise", pinned: true),
-               tab("https://en.wikipedia.org/wiki/Apollo_11", "Apollo 11")])
-    ]
-""",
+swift = (repo / source).read_text()
+original = (out.parents[2] / source).read_text()
+story = (out.parent / "Story.swift.inc").read_text()
+panel = original[
+    original.index(
+        "    guard let target = context.engine.siteControlTarget"
+    ) : original.index("    let settings = BrowserSettingsView")
+]
+panel = panel.replace("https://arcusis.com", "https://orbit.shaar.arcusis.com")
+story = story.replace(
+    "    let profile = store.session.selectedSpace.profileID",
+    "    let profile = store.session.selectedSpace.profileID\n" + panel,
 )
-replace_block(
-    "    // Visit every",
-    "    guard let target",
-    """
-    if BrowserLanguage.currentLaunchLanguage.isRightToLeft {
-      try await select(space: "מחקר")
-      try await capture("rtl.png", "Hebrew field notes")
-      finish(nil)
-      return
-    }
-    // Match the hidden native Picture in Picture visual test with a Shaar landscape.
-    let frame = NSRect(x: 0, y: 0, width: 576, height: 324)
-    let video = NSView(frame: frame)
-    for file in ["day.png", "gateway.webp"] {
-      let layer = NSImageView(frame: frame)
-      guard let scene = NSImage(contentsOf: root.appending(path: file)) else {
-        throw Failure("Missing landscape")
-      }
-      layer.image = scene
-      layer.imageScaling = .scaleAxesIndependently
-      video.addSubview(layer)
-    }
-    let pip = PictureInPictureControlsView(frame: frame)
-    pip.presentation = .init(isPlaying: true, isLive: false)
-    pip.setControlsShown(true, animated: false)
-    video.addSubview(pip)
-    let panelWindow = NSWindow(contentRect: frame, styleMask: [], backing: .buffered, defer: false)
-    panelWindow.contentView = video
-    pip.layoutSubtreeIfNeeded()
-    panelWindow.displayIfNeeded()
-    try save(video, file: "pip.png", description: "Native controls on authored landscape")
-    try await select(space: "Studio")
-    try await capture("home.png", "Shaar homepage")
-    try await select(space: "Astronomy")
-    try await capture("space.png", "Astronomy")
-    try await select(space: "Studio")
-    let overview = LibrarySpacesOverview(
-      store: context.store, query: "", onSelectSpace: { _ in },
-      onSelectTab: { _, _ in }, onEditSpace: { _ in }, onCreateSpace: {})
-    let cards = NSHostingView(rootView: overview.environment(\\.colorScheme, .light))
-    let library = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 632, height: 302),
-                           styleMask: [], backing: .buffered, defer: false)
-    library.contentView = cards
-    try await settle()
-    try save(cards, file: "overview.png", description: "Spaces in the Library")
-    let profile = context.store.session.selectedSpace.profileID
-    context.store.showCommand()
-    context.store.commandQuery = "moon"
-    try await capture("search.png", "Moon search")
-    context.store.dismissCommand()
-    try await settle()
-
-""",
+fixture = original[: original.index("  static func seed()")] + story
+fixture += original[
+    original.index("  private func select(") : original.index(
+        "  private func dismissCookieBanner"
+    )
+]
+fixture += original[
+    original.index("  private func save(") : original.index(
+        "  private func disableDarkReader"
+    )
+]
+fixture += original[
+    original.index("  private func evaluate(") : original.index(
+        "  private func writeManifest"
+    )
+]
+fixture += original[original.index("  private func finish(") :]
+fixture = fixture.replace("    try await dismissCookieBanner(tab)", "").replace(
+    "milliseconds(700)", "milliseconds(400)"
 )
-replace_block("    try await installStoreExtensions()", "    finish(nil)", "")
-# The legacy marketing bridge returns nil on the current engine. Use its
-# supported owned-tab PNG operation and preserve the exact viewport aspect.
-swift = swift.replace("try await dismissCookieBanner(tab)", "")
-swift = swift.replace("captureMarketingProbeTabID", "captureProbeTabID")
-replace_block(
-    "    guard bitmap.pixelsWide == Int(page.bounds.width",
-    "    else {",
-    """
-    let density = CGFloat(bitmap.pixelsWide) / page.bounds.width
-    guard density >= 1, abs(CGFloat(bitmap.pixelsHigh) - page.bounds.height * density) < 2
-""",
-)
-swift = swift.replace("Expected 2x viewport", "Expected matching viewport")
-(repo / source).write_text(swift)
 os.chdir(repo)
+if fixture != swift:
+    source.write_text(fixture)
 subprocess.run(
     ["bash", "scripts/bundle-app.sh", "--with-engine", "--verification"],
     env=dict(os.environ, SHAAR_DISTRIBUTION="appstore"),
@@ -134,25 +68,100 @@ app = repo / "build/Shaar Verification App Store.app"
 require_verification_bundle_identity(app)
 
 
-class FieldNotes(BaseHTTPRequestHandler):
+HOST = "orbit.shaar.arcusis.com"
+ORIGIN = "https://" + HOST
+
+
+def fixture_tls():
+    # Pin this temporary certificate only in the disposable Chromium processes.
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    with tempfile.TemporaryDirectory() as temp:
+        key, cert = Path(temp) / "key.pem", Path(temp) / "cert.pem"
+        subprocess.run(
+            [
+                "openssl",
+                "req",
+                "-x509",
+                "-newkey",
+                "ec",
+                "-pkeyopt",
+                "ec_paramgen_curve:P-256",
+                "-noenc",
+                "-days",
+                "1",
+                "-subj",
+                f"/CN={HOST}",
+                "-addext",
+                f"subjectAltName=DNS:{HOST}",
+                "-keyout",
+                key,
+                "-out",
+                cert,
+            ],
+            check=True,
+        )
+        context.load_cert_chain(cert, key)
+        public = subprocess.check_output(
+            ["openssl", "pkey", "-in", key, "-pubout", "-outform", "DER"]
+        )
+    return context, base64.b64encode(hashlib.sha256(public).digest()).decode()
+
+
+class Pages(http.server.SimpleHTTPRequestHandler):
+    """Terminate the fixture's HTTPS locally. Never forward traffic."""
+
+    def do_CONNECT(self):
+        if self.path != HOST + ":443" or isinstance(self.connection, ssl.SSLSocket):
+            self.send_error(403)
+            return
+        self.send_response_only(200, "Connection Established")
+        self.end_headers()
+        with self.server.tls.wrap_socket(self.connection, server_side=True) as stream:
+            Pages(stream, self.client_address, self.server, directory=self.directory)
+
     def do_GET(self):
-        if self.path not in ("/en", "/he"):
+        if (
+            not isinstance(self.connection, ssl.SSLSocket)
+            or self.headers.get("Host") != HOST
+        ):
+            self.send_error(403)
+            return
+        if not re.fullmatch(r"/(?:favorite/)?[a-z]+", self.path):
             self.send_error(404)
             return
-        html = (out.parent / "field-notes.html").read_text()
-        data = html.replace('lang="en"', f'lang="{self.path[1:]}"').encode()
+        from orbit import article
+
+        data = article(self.path)
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
 
+    def do_HEAD(self):
+        self.send_error(405)
 
-server = ThreadingHTTPServer(("127.0.0.1", 0), FieldNotes)
+
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages)
+server.tls, pin = fixture_tls()
 Thread(target=server.serve_forever, daemon=True).start()
-origin = f"http://127.0.0.1:{server.server_port}"
+switches = f"--proxy-server=http://127.0.0.1:{server.server_port} --ignore-certificate-errors-spki-list={pin}"
 for language, names in [
-    ("en", ["overview", "pip", "home", "space", "search", "site-controls", "profiles"]),
+    (
+        "en",
+        [
+            "overview",
+            "drawer",
+            "pins",
+            "profile-0",
+            "profile-1",
+            "profile-2",
+            "split",
+            "inspector",
+            "search",
+            "site-controls",
+        ],
+    ),
     ("he", ["rtl"]),
 ]:
     with tempfile.TemporaryDirectory(
@@ -162,8 +171,6 @@ for language, names in [
         marker = root / ".arcusis-probe"
         marker.write_text("arcusis-engine-probe-v1\n")
         marker.chmod(0o600)
-        shutil.copy(out / "inputs/day.png", root)
-        shutil.copy(repo / "website/art/gateway.webp", root)
         process = subprocess.Popen(
             [
                 app / "Contents/MacOS/ShaarVerification",
@@ -175,7 +182,11 @@ for language, names in [
                 "-AppleLanguages",
                 f"({language})",
             ],
-            env=dict(os.environ, SHAAR_ENGINE_TESTING="1", FIELD_NOTES=origin),
+            env=dict(
+                os.environ,
+                SHAAR_ENGINE_TESTING="1",
+                SHAAR_ENGINE_TEST_SWITCHES=switches,
+            ),
         )
         print("Hidden verification PID", process.pid, flush=True)
         try:
@@ -186,5 +197,7 @@ for language, names in [
             raise
         if status:
             raise RuntimeError("Hidden verification failed")
+        if language == "en":
+            shutil.copy(root / "prompt.txt", out / "inputs")
         for name in names:
             shutil.copyfile(root / f"{name}.png", out / "inputs" / f"{name}.png")

@@ -149,49 +149,66 @@ try page("banner", paper, w: 4320, h: 1080) {
 try page("social", paper, w: 1200, h: 630) {
   scene(0, -16, 600)
   brand(49, 42, 0.55)
-  text(copy[0][1], 48, 79, 45)
+  text(copy[0][1], 48, 71, 41)
 }
 
 let screens = "../../../website/screens/"
-try page("01-gateway", paper) {
+try page("01-profiles", paper) {
   scene(-110, 0, 1600)
-  brand(120, 89, 1.23)
-  text(copy[0][1], 115, 164, 108)
-  image("space", 120, 490, 748, crop: CGRect(x: 0, y: 150, width: 2660, height: 1662))
+  brand(120, 85, 1.23)
+  text(copy[0][1], 115, 158, 105)
+  image("drawer", 120, 438, 748, crop: CGRect(x: 0, y: 0, width: 2024, height: 1300))
 }
 try page("02-spaces", paper) {
   title(1, 80, 121, 82)
-  image("home", 593, 116, 772, crop: CGRect(x: 0, y: 0, width: 2790, height: 1920))
-  image("overview", 80, 482, 647, window: true)
+  image("profile-1", 634, 104, 741, crop: CGRect(x: 0, y: 0, width: 2790, height: 1920))
+  image("pins", 80, 457, 771, crop: CGRect(x: 0, y: 0, width: 2790, height: 1920))
 }
-try page("03-nativ", 0x071a12) {
-  title(2, 720, 80, 91, dark: true, centered: true)
-  image("search", 196, 339, 1048, crop: CGRect(x: 1072, y: 814, width: 1135, height: 430))
+try page("03-split", 0xeaf2f7) {
+  title(2, 720, 38, 82, centered: true)
+  image("split", 77, 282, 1286, crop: CGRect(x: 0, y: 156, width: 2880, height: 1650))
 }
-try page("04-profiles", 0xe9f0e4) {
-  image("profiles", 68, 185, 815, crop: CGRect(x: 396, y: 74, width: 1398, height: 912))
-  title(3, 947, 279, 86)
+try page("04-pins", paper) {
+  image("day", 0, 0, 1600)
+  title(3, 133, 191, 94)
+  image("pins", 856, 78, 431, crop: CGRect(x: 1, y: 168, width: 412, height: 712))
 }
-try page("05-permissions", paper) {
-  title(4, 111, 267, 88)
+try page("05-favorites", 0xe9f0e4) {
+  title(4, 720, 92, 79, centered: true)
+  for i in 0..<3 {
+    image(
+      "profile-\(i)", 78 + CGFloat(i) * 440, 386, 402,
+      crop: CGRect(x: 0, y: 0, width: 415, height: 226))
+    text(copy[4][i + 3], 279 + CGFloat(i) * 440, 650, 33, ink, center: true)
+  }
+}
+try page("07-site-controls", paper) {
+  title(6, 111, 267, 88)
   image("site-controls", 745, 89, 575, crop: CGRect(x: 2184, y: 434, width: 630, height: 786))
 }
-try page("06-private", 0x013c3c) {
-  title(5, 720, 74, 88, dark: true, centered: true)
-  image(screens + "private-window-light.png", 60, 352, 1320, window: true)
+try page("08-nativ", 0x071a12) {
+  title(7, 720, 80, 91, dark: true, centered: true)
+  image("search", 196, 339, 1048, crop: CGRect(x: 1072, y: 850, width: 1135, height: 357))
 }
-try page("07-video", paper) {
-  image("pip", 66, 223, 790, window: true)
-  title(6, 920, 285, 84)
-}
-try page("08-hebrew", 0xeaf2f7) {
-  title(7, 720, 39, 82, centered: true)
+try page("09-hebrew", 0xeaf2f7) {
+  title(8, 720, 39, 82, centered: true)
   image("rtl", 62, 244, 1316, crop: CGRect(x: 960, y: 150, width: 1920, height: 1140))
 }
-try page("09-sleep", ink) {
+try page("10-private", ink) {
   scene(-80, 0, 1600, night: true)
-  title(8, 119, 105, 93, dark: true)
-  image(
-    screens + "sleeping-tabs-settings.png", 120, 478, 757,
-    crop: CGRect(x: 427, y: 283, width: 1370, height: 460))
+  title(9, 119, 85, 93, dark: true)
+  image(screens + "private-window-light.png", 120, 524, 825, window: true)
+}
+
+let prompt = try String(contentsOf: out.appending(path: "inputs/prompt.txt"), encoding: .utf8)
+let sections = prompt.components(separatedBy: "\n\n")
+precondition(
+  sections[0].hasPrefix("Attached browser context from https://orbit.shaar.arcusis.com/"))
+precondition(sections[1].contains("- Tag: h1") && sections[2].contains("Moonrise"))
+try page("06-inspector", 0x09241b) {
+  title(5, 720, 32, 74, dark: true, centered: true)
+  image("inspector", 92, 232, 1256, crop: CGRect(x: 432, y: 150, width: 2424, height: 860))
+  text(sections[0], 96, 696, 19, paper, 2)
+  text(sections[1], 96, 738, 20, mint, 2)
+  text(sections[2], 865, 738, 20, paper, 2)
 }

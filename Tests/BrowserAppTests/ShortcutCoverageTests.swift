@@ -16,7 +16,7 @@ import Testing
     else { return nil }
     return (command, item)
   }
-  let menuCommands = Set(BrowserMenuCommand.allCases).subtracting([.chromiumDeveloperTools])
+  let menuCommands = BrowserMenuCommand.commandsInMenu(for: .current)
   #expect(Set(commands.map(\.0)) == menuCommands)
   #expect(commands.count == menuCommands.count)
   #expect(commands.first { $0.0 == .sharePage }?.1.keyEquivalent == "")

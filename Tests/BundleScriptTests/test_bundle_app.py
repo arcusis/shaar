@@ -134,6 +134,7 @@ class BundleAppTests(unittest.TestCase):
         self._tool(
             "swift",
             "printf 'swift %s\\n' \"$*\" >> \"$BUNDLE_TEST_LOG\"\n"
+            "printf 'distribution %s\\n' \"${SHAAR_DISTRIBUTION:-}\" >> \"$BUNDLE_TEST_LOG\"\n"
             "if [[ \"$*\" == *--show-bin-path* ]]; then printf '%s\\n' \"$BUNDLE_TEST_BIN\"; fi\n"
             "arguments=\"$*\"; scratch=${arguments#*--scratch-path }; scratch=${scratch%% *}\n"
             "mkdir -p \"$scratch/artifacts/sparkle/Sparkle\"\n"
@@ -163,6 +164,7 @@ class BundleAppTests(unittest.TestCase):
             SHAAR_FRAMEWORK_DEVTOOLS_CACHE=str(REPO / "build" / "cache" / "framework-devtools"),
         )
         self.env.pop("SHAAR_MOCK_KEYCHAIN", None)
+        self.env.pop("SHAAR_DISTRIBUTION", None)
 
     def tearDown(self):
         self.temp.cleanup()
@@ -308,6 +310,85 @@ class BundleAppTests(unittest.TestCase):
                 self.assertEqual(plist["CFBundleVersion"], str(config.build_version))
                 self.assertEqual(plist["LSMinimumSystemVersion"], config.minimum_system_version)
                 self.assertIn(f"install_name_tool -delete_rpath {self.binary_dir}/PackageFrameworks", self._log())
+
+    def _app_store_environment(self):
+        return dict(self.env, SHAAR_DISTRIBUTION="appstore")
+
+    def test_app_store_bundle_has_no_sparkle_and_no_update_keys(self):
+        for args, app_path in (
+            ((), "build/Shaar Shell App Store.app"),
+            (("--with-engine",), "build/Shaar App Store.app"),
+        ):
+            with self.subTest(args=args):
+                result = self._run(*args, env=self._app_store_environment())
+
+                self.assertEqual(result.returncode, 0, result.stderr)
+                app = self.root / app_path
+                self.assertFalse((app / "Contents/Frameworks/Sparkle.framework").exists())
+                self.assertFalse((app / "Contents/Resources/Sparkle").exists())
+                self.assertEqual(
+                    [path for path in app.rglob("*") if "sparkle" in path.name.lower()
+                     or path.suffix == ".xpc"], [])
+                plist = self._info_plist(app_path)
+                self.assertFalse({key for key in plist if key.startswith("SU")})
+                self.assertEqual(
+                    plist["CFBundleIdentifier"],
+                    release_feed.load_config(RELEASE_CONFIG).bundle_identifier)
+                self.assertNotIn("sparkle", "".join(
+                    line for line in self._log().splitlines(keepends=True)
+                    if line.startswith("ditto")).lower())
+
+    def test_app_store_build_is_isolated_and_keeps_the_lockfile(self):
+        result = self._run("--with-engine", env=self._app_store_environment())
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        log = self._log()
+        self.assertIn("distribution appstore\n", log)
+        self.assertIn("--scratch-path build/swiftpm/appstore", log)
+        self.assertIn("--disable-automatic-resolution", log)
+        self.assertNotIn("build/swiftpm/default", log)
+        self.assertFalse((self.root / "build/Shaar.app").exists())
+
+    def test_developer_id_build_keeps_sparkle_and_default_swift_flags(self):
+        for distribution in (None, "developerid"):
+            with self.subTest(distribution=distribution):
+                environment = dict(self.env)
+                if distribution:
+                    environment["SHAAR_DISTRIBUTION"] = distribution
+                result = self._run("--with-engine", env=environment)
+
+                self.assertEqual(result.returncode, 0, result.stderr)
+                log = self._log()
+                self.assertIn("distribution developerid\n", log)
+                self.assertNotIn("--disable-automatic-resolution", log)
+                self.assertIn("--scratch-path build/swiftpm/default", log)
+                framework = self.root / "build/Shaar.app/Contents/Frameworks/Sparkle.framework"
+                self.assertTrue(framework.is_dir())
+                self.log.unlink()
+
+    def test_app_store_distribution_rejects_the_update_feed(self):
+        result = self._run("--with-engine", "--with-updates", env=self._app_store_environment())
+
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("incompatible with SHAAR_DISTRIBUTION=appstore", result.stderr)
+        self.assertEqual(self._log(), "")
+
+    def test_unknown_distribution_is_rejected_before_building(self):
+        result = self._run(env=dict(self.env, SHAAR_DISTRIBUTION="enterprise"))
+
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("SHAAR_DISTRIBUTION must be developerid, appstore, or unset", result.stderr)
+        self.assertEqual(self._log(), "")
+
+    def test_app_store_bundle_fails_when_the_executable_links_sparkle(self):
+        self._tool(
+            "otool",
+            "printf '\\t@rpath/Sparkle.framework/Versions/B/Sparkle (compatibility version 1.6.0)\\n'\n",
+        )
+        result = self._run(env=self._app_store_environment())
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("still links Sparkle", result.stderr)
 
     def test_with_updates_writes_sparkle_feed_keys_from_release_config(self):
         result = self._run("--with-engine", "--with-updates")

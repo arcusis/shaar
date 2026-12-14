@@ -11,6 +11,28 @@ let bundleFrameworksLinkerSettings: [LinkerSetting] = [
   .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])
 ]
 
+// SHAAR_DISTRIBUTION=appstore builds the Mac App Store variant, which has no Sparkle at all.
+// Unset or "developerid" is the self-updating Developer ID build. bundle-app.sh reads the same
+// variable, so the binary and the bundle always agree.
+let distributionName = ProcessInfo.processInfo.environment["SHAAR_DISTRIBUTION"] ?? "developerid"
+if !["developerid", "appstore"].contains(distributionName) {
+  fatalError("SHAAR_DISTRIBUTION must be developerid or appstore, not \(distributionName).")
+}
+let appStoreDistribution = distributionName == "appstore"
+var distributionSwiftSettings: [SwiftSetting] = []
+var sparklePackages: [Package.Dependency] = [
+  .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.1")
+]
+var sparkleProducts: [Target.Dependency] = [.product(name: "Sparkle", package: "Sparkle")]
+if appStoreDistribution {
+  distributionSwiftSettings.append(.define("SHAAR_APPSTORE"))
+  sparklePackages = []
+  sparkleProducts = []
+}
+
+let appDependencies: [Target.Dependency] =
+  ["BrowserCore", "ChromiumBridge", "ShaarEngineABI"] + sparkleProducts
+
 let verificationBuild =
   ProcessInfo.processInfo.environment["SHAAR_PACKAGE_VERIFICATION_BUILD"] == "1"
 var chromiumBridgeCxxSettings: [CXXSetting] = [.unsafeFlags(["-fobjc-arc"])]
@@ -23,7 +45,7 @@ let package = Package(
   defaultLocalization: "en",
   platforms: [.macOS("26.0")],
   products: [.executable(name: "ArcusisBrowser", targets: ["Shaar"])],
-  dependencies: [.package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.1")],
+  dependencies: sparklePackages,
   targets: [
     .target(
       name: "BrowserCore",
@@ -35,6 +57,7 @@ let package = Package(
         "Resources/InspectorTools.xcstrings",
       ],
       resources: [.process("Resources")],
+      swiftSettings: distributionSwiftSettings,
       plugins: [.plugin(name: "CompileLocalizations")]),
     .plugin(
       name: "CompileLocalizations", capability: .buildTool(), path: "Plugins/CompileLocalizations"),
@@ -83,11 +106,9 @@ let package = Package(
     ),
     .target(
       name: "ArcusisBrowser",
-      dependencies: [
-        "BrowserCore", "ChromiumBridge", "ShaarEngineABI",
-        .product(name: "Sparkle", package: "Sparkle"),
-      ],
-      resources: [.copy("Resources/InspectorAudit")]),
+      dependencies: appDependencies,
+      resources: [.copy("Resources/InspectorAudit")],
+      swiftSettings: distributionSwiftSettings),
     .executableTarget(
       name: "Shaar", dependencies: ["ArcusisBrowser"],
       linkerSettings: bundleFrameworksLinkerSettings),
@@ -103,14 +124,16 @@ let package = Package(
     .target(name: "BrowserTestSupport", path: "Tests/TestSupport"),
     .testTarget(
       name: "BrowserCoreTests", dependencies: ["BrowserCore", "BrowserTestSupport", "CSQLite"],
-      resources: [.copy("Fixtures/BrowserImport")]),
+      resources: [.copy("Fixtures/BrowserImport")],
+      swiftSettings: distributionSwiftSettings),
     .testTarget(
       name: "BrowserAppTests",
       dependencies: [
         "ArcusisBrowser", "BrowserCore", "BrowserTestSupport", "ChromiumBridge",
         "ChromiumBridgeVerification", "ShaarEngineABI", "ShaarEngineC",
       ],
-      resources: [.copy("Snapshots/InspectorAI")]),
+      resources: [.copy("Snapshots/InspectorAI")],
+      swiftSettings: distributionSwiftSettings),
     .testTarget(
       name: "ShaarVerificationTests",
       dependencies: [

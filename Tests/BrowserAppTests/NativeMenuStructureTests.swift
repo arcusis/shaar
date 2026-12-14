@@ -220,9 +220,7 @@ import Testing
     return (command, item)
   }
   let menuCommands = Set(
-    BrowserMenuCommand.allCases.map(\.rawValue).filter {
-      $0 != BrowserMenuCommand.chromiumDeveloperTools.rawValue
-    })
+    BrowserMenuCommand.commandsInMenu(for: .current).map(\.rawValue))
   #expect(Set(commandItems.map(\.0)) == menuCommands)
   #expect(commandItems.count == menuCommands.count)
 
@@ -302,8 +300,55 @@ import Testing
   #expect(item(.nextWindow)?.keyEquivalentModifierMask == .command)
   #expect(item(.previousWindow)?.keyEquivalentModifierMask == [.command, .shift])
   #expect(item(.help)?.menu?.title == "Help")
-  #expect(item(.checkForUpdates)?.menu?.title == "Shaar")
-  #expect(item(.checkForUpdates)?.title == "Check for Updates…")
+  if DistributionChannel.current.includesUpdater {
+    #expect(item(.checkForUpdates)?.menu?.title == "Shaar")
+    #expect(item(.checkForUpdates)?.title == "Check for Updates…")
+  } else {
+    #expect(item(.checkForUpdates) == nil)
+  }
+}
+
+extension BrowserMenuCommand {
+  /// Every command the main menu carries. Chromium DevTools is routed without a menu item, and
+  /// builds without an updater have no Check for Updates item.
+  static func commandsInMenu(for channel: DistributionChannel) -> Set<BrowserMenuCommand> {
+    var commands = Set(allCases).subtracting([.chromiumDeveloperTools])
+    if !channel.includesUpdater { commands.remove(.checkForUpdates) }
+    return commands
+  }
+}
+
+@Test @MainActor func developerIDMenuOffersCheckForUpdatesInTheAppMenu() {
+  let menu = NativeBrowserHost.makeMenu(target: NSApplication.shared, channel: .developerID)
+  let appMenu = menu.items.compactMap(\.submenu).first { $0.title == ProductIdentity.name }
+  let titles = appMenu?.items.map(\.title) ?? []
+
+  #expect(titles.contains("Check for Updates…"))
+  #expect(commandRawValues(in: menu).contains(BrowserMenuCommand.checkForUpdates.rawValue))
+}
+
+@Test @MainActor func appStoreMenuHasNoUpdateSurface() {
+  let menu = NativeBrowserHost.makeMenu(target: NSApplication.shared, channel: .appStore)
+  let titles = menu.items.compactMap(\.submenu).flatMap(\.items).map(\.title)
+
+  #expect(!titles.contains("Check for Updates…"))
+  #expect(!commandRawValues(in: menu).contains(BrowserMenuCommand.checkForUpdates.rawValue))
+  let expected = BrowserMenuCommand.commandsInMenu(for: .appStore).map(\.rawValue)
+  #expect(commandRawValues(in: menu) == Set(expected))
+}
+
+@Test @MainActor func distributionChannelsOnlyDifferByTheUpdateCommand() {
+  let developerID = commandRawValues(
+    in: NativeBrowserHost.makeMenu(target: NSApplication.shared, channel: .developerID))
+  let appStore = commandRawValues(
+    in: NativeBrowserHost.makeMenu(target: NSApplication.shared, channel: .appStore))
+
+  #expect(developerID.subtracting(appStore) == [BrowserMenuCommand.checkForUpdates.rawValue])
+  #expect(appStore.isSubset(of: developerID))
+}
+
+private func commandRawValues(in menu: NSMenu) -> Set<String> {
+  Set(menu.items.compactMap(\.submenu).flatMap(\.items).compactMap { $0.representedObject as? String })
 }
 
 @Test func pageZoomMenuRoutesOnlyTheFocusedTabToTheFakeEngine() {

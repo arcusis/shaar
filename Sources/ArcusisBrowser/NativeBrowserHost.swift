@@ -142,7 +142,9 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
   private var engineRequestedWindows: Set<String> = []
   private var authoredPopupWindows: Set<String> = []
   /// Set only by the production entry point; probes and tests never check for updates.
-  var updater: AppUpdater?
+  #if !SHAAR_APPSTORE
+    var updater: AppUpdater?
+  #endif
   var onClosed: ((UUID, Bool) -> Void)?
 
   init(
@@ -718,7 +720,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       {
         target.makeKeyAndOrderFront(nil)
       }
-    case .checkForUpdates: updater?.checkForUpdates()
+    case .checkForUpdates: checkForUpdates()
     default: return false
     }
     return true
@@ -773,8 +775,21 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     }
   }
 
-  /// Development bundles carry no update feed, so their updater never exists.
-  private var canCheckForUpdates: Bool { updater?.canCheckForUpdates == true }
+  /// Development bundles carry no update feed, so their updater never exists. The App Store
+  /// build has no updater type at all.
+  private var canCheckForUpdates: Bool {
+    #if SHAAR_APPSTORE
+      false
+    #else
+      updater?.canCheckForUpdates == true
+    #endif
+  }
+
+  private func checkForUpdates() {
+    #if !SHAAR_APPSTORE
+      updater?.checkForUpdates()
+    #endif
+  }
 
   private func quit() {
     if UserDefaults.standard.bool(forKey: "settingsWarnBeforeQuit") && presentation == .visible {
@@ -1740,7 +1755,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     isFullScreen ? "Exit Full Screen" : "Enter Full Screen"
   }
 
-  static func makeMenu(target: AnyObject) -> NSMenu {
+  static func makeMenu(target: AnyObject, channel: DistributionChannel = .current) -> NSMenu {
     let main = NativeBrowserMenu()
     func localizedTitle(_ title: String) -> String {
       if title == "About \(ProductIdentity.name)" {
@@ -1789,7 +1804,9 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     addStandard(
       "About \(ProductIdentity.name)", #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
       to: app)
-    add(.checkForUpdates, "Check for Updates…", to: app)
+    if channel.includesUpdater {
+      add(.checkForUpdates, "Check for Updates…", to: app)
+    }
     app.addItem(.separator())
     let services = NSMenu(title: ShellL10n.string("Services"))
     services.identifier = NSUserInterfaceItemIdentifier("Services")
@@ -2034,12 +2051,14 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
         BrowserSettingsAppearance.apply(
           UserDefaults.standard.string(forKey: "settingsAppearance") ?? "system")
         LaunchExperience.shared.present()
-        host?.updater = AppUpdater.forMainBundle { [weak host] in
-          host?.detach()
-          try? host?.workspace.flushSaves()
-          host?.workspace.markCleanShutdown()
-          lock.release()
-        }
+        #if !SHAAR_APPSTORE
+          host?.updater = AppUpdater.forMainBundle { [weak host] in
+            host?.detach()
+            try? host?.workspace.flushSaves()
+            host?.workspace.markCleanShutdown()
+            lock.release()
+          }
+        #endif
         do {
           try host?.restore()
           host?.installReopenHandler()

@@ -11,9 +11,28 @@ source scripts/release-config.sh
 source scripts/engine-signing.sh
 # Development bundles are signed ad hoc for local use only.
 adhoc_sign() { codesign --force --timestamp=none --sign - "$1"; }
+# The binary and the bundle must agree on the build channel. Package.swift reads the same variable.
+# appstore leaves Sparkle out of the binary, the bundle and Info.plist (the Mac App Store forbids
+# self-updating apps); unset or developerid is the self-updating Developer ID build.
+case ${SHAAR_DISTRIBUTION:-developerid} in
+  developerid) app_store=false ;;
+  appstore) app_store=true ;;
+  *)
+    echo 'SHAAR_DISTRIBUTION must be developerid, appstore, or unset.' >&2
+    exit 2
+    ;;
+esac
+export SHAAR_DISTRIBUTION=${SHAAR_DISTRIBUTION:-developerid}
 # Probes live only in the ShaarVerification harness; a shipped executable must not contain them.
 assert_no_verification_code() {
   "${PYTHON:-python3}" scripts/check-shipping-harness.py --binary "$1"
+}
+# An App Store executable must not link Sparkle.
+assert_no_sparkle() {
+  if otool -L "$1" | /usr/bin/grep -qi sparkle; then
+    echo "error: the App Store executable still links Sparkle: $1" >&2
+    return 1
+  fi
 }
 configuration=release
 with_engine=false
@@ -114,6 +133,11 @@ if $with_updates && { [[ "$configuration" != release ]] || ! $with_engine; }; th
   echo '--with-updates requires --configuration release and --with-engine.' >&2
   exit 2
 fi
+# The App Store build has no update feed, so it cannot carry one.
+if $app_store && $with_updates; then
+  echo '--with-updates is incompatible with SHAAR_DISTRIBUTION=appstore.' >&2
+  exit 2
+fi
 # A Developer ID release must keep the login keychain. Refuse the mock before the build.
 if $with_updates && $mock_keychain; then
   echo 'error: release bundles refuse ShaarUseMockKeychain. Unset SHAAR_MOCK_KEYCHAIN and omit --mock-keychain.' >&2
@@ -164,17 +188,25 @@ else
   scratch_path="build/swiftpm/default"
   app="build/Shaar Shell.app"
 fi
+# The App Store build uses its own SwiftPM scratch path and bundle name so it never overwrites the
+# Developer ID build. It declares no packages, and SwiftPM would delete the tracked Package.resolved
+# that the Developer ID build needs unless automatic resolution is off.
+manifest_flags=(--manifest-cache none)
+if $app_store; then
+  scratch_path="build/swiftpm/appstore"
+  manifest_flags+=(--disable-automatic-resolution)
+fi
 swift_build() {
   if [[ -n ${SHAAR_BUNDLE_SWIFT_JOBS:-} ]]; then
     [[ $SHAAR_BUNDLE_SWIFT_JOBS =~ ^[1-9][0-9]*$ ]] || {
       echo 'SHAAR_BUNDLE_SWIFT_JOBS must be a positive integer.' >&2
       return 2
     }
-    swift build --jobs "$SHAAR_BUNDLE_SWIFT_JOBS" --manifest-cache none \
+    swift build --jobs "$SHAAR_BUNDLE_SWIFT_JOBS" "${manifest_flags[@]}" \
       --scratch-path "$scratch_path" -c "$configuration" "$@"
     return
   fi
-  swift build --manifest-cache none --scratch-path "$scratch_path" -c "$configuration" "$@"
+  swift build "${manifest_flags[@]}" --scratch-path "$scratch_path" -c "$configuration" "$@"
 }
 mkdir -p "$scratch_path"
 if $with_verification; then
@@ -185,6 +217,9 @@ else
   swift_build --product "$executable"
 fi
 binary_dir=$(swift_build --show-bin-path)
+if $app_store; then
+  app="${app%.app} App Store.app"
+fi
 if [[ "$configuration" == debug ]]; then
   app="${app%.app} Debug.app"
 fi
@@ -220,12 +255,17 @@ mkdir -p "$app/Contents/Resources/ChromiumEngine"
 cp "$engine_pin" "$app/Contents/Resources/ChromiumEngine/pin.json"
 cp LICENSE NOTICE THIRD_PARTY_NOTICES.md \
   "$app/Contents/Resources/ChromiumEngine/"
-# The executable links Sparkle, so every bundle embeds it. Copy the pinned SwiftPM artifact
-# unchanged: its own signatures and entitlements stay intact for release re-signing.
 mkdir -p "$app/Contents/Frameworks"
-ditto "$binary_dir/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
-mkdir -p "$app/Contents/Resources/Sparkle"
-cp "$scratch_path/artifacts/sparkle/Sparkle/LICENSE" "$app/Contents/Resources/Sparkle/LICENSE"
+if $app_store; then
+  # No Sparkle framework, XPC services or license: the App Store executable does not link it.
+  assert_no_sparkle "$app/Contents/MacOS/$executable"
+else
+  # The executable links Sparkle, so every bundle embeds it. Copy the pinned SwiftPM artifact
+  # unchanged: its own signatures and entitlements stay intact for release re-signing.
+  ditto "$binary_dir/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
+  mkdir -p "$app/Contents/Resources/Sparkle"
+  cp "$scratch_path/artifacts/sparkle/Sparkle/LICENSE" "$app/Contents/Resources/Sparkle/LICENSE"
+fi
 if $with_engine; then
   if $with_verification && [[ ${SHAAR_TEST_SHAAR_ENGINE:-0} == 1 ]]; then
     framework=$(bash scripts/fetch-shaar-test-engine.sh)
@@ -283,7 +323,7 @@ PY
       }
   fi
 fi
-# Only release bundles carry the update feed; without it the app never starts Sparkle.
+# Only Developer ID release bundles carry the update feed; without it the app never starts Sparkle.
 update_keys=''
 if $with_updates; then
   update_keys="  <key>SUFeedURL</key><string>$SHAAR_FEED_URL</string>
@@ -348,6 +388,8 @@ adhoc_sign "$app"
 codesign --verify --deep --strict "$app"
 if $with_verification; then
   printf 'Built %s (verification harness; local ad-hoc signature; never distributed).\n' "$app"
+elif $app_store; then
+  printf 'Built %s (App Store variant without Sparkle; local ad-hoc signature; not App Store signed).\n' "$app"
 elif [[ "$configuration" == debug ]]; then
   printf 'Built %s (debug development bundle; local ad-hoc signature; not notarized or release-ready).\n' "$app"
 else

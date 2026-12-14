@@ -6,6 +6,7 @@ import Testing
 
 @testable import ArcusisBrowser
 
+#if !SHAAR_APPSTORE
 @Suite @MainActor
 struct AppUpdaterTests {
   @Test func disabledUpdaterCannotCheckForUpdates() {
@@ -16,3 +17,4 @@ struct AppUpdaterTests {
     #expect(!updater.canCheckForUpdates)
   }
 }
+#endif

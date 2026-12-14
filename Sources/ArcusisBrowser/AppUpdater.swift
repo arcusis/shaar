@@ -2,6 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+// The Mac App Store build leaves Sparkle out (SHAAR_DISTRIBUTION=appstore), so this file
+// compiles to nothing there. See DistributionChannel.
+#if !SHAAR_APPSTORE
 import BrowserCore
 import Foundation
 import Sparkle
@@ -39,3 +42,4 @@ final class AppUpdater: NSObject, SPUUpdaterDelegate {
     willRelaunch()
   }
 }
+#endif

@@ -23,7 +23,8 @@ repo = Path.cwd().parents[1]
 sys.path.insert(0, str(repo / "scripts"))
 from engine_fixture import require_verification_bundle_identity
 
-out = Path("output").resolve()
+language = os.environ.get("SHAAR_MARKETING_LOCALE", "en")
+out = Path("output-he" if language == "he" else "output").resolve()
 stage = out / "buildroot"
 revision = subprocess.check_output(
     ["git", "rev-parse", "HEAD"], cwd=repo, text=True
@@ -193,10 +194,17 @@ def record(language, port, pin):
                 "--force-device-scale-factor=2",
                 "-BrowserLanguage.selection",
                 language,
+                "-AppleLanguages",
+                f"({language})",
             ],
             env=dict(
                 os.environ,
                 PREVIEW_ORIGIN=ORIGIN,
+                PREVIEW_STRINGS=json.dumps(
+                    json.loads(Path("he.json").read_text())["strings"]
+                    if language == "he"
+                    else {}
+                ),
                 SHAAR_ENGINE_TEST_SWITCHES=f"--proxy-server=http://127.0.0.1:{port} --ignore-certificate-errors-spki-list={pin}",
             ),
         ) as child:
@@ -271,5 +279,5 @@ if __name__ == "__main__":
         with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
             server.tls, pin = fixture_tls()
             threading.Thread(target=server.serve_forever, daemon=True).start()
-            record("en", server.server_port, pin)
+            record(language, server.server_port, pin)
             server.shutdown()

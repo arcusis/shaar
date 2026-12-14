@@ -15,7 +15,8 @@ let ci = CIContext(
   ])
 let rgb = CGColorSpace(name: CGColorSpace.sRGB)!
 let frame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
-let output = URL(fileURLWithPath: "output", isDirectory: true)
+let hebrew = ProcessInfo.processInfo.environment["SHAAR_MARKETING_LOCALE"] == "he"
+let output = URL(fileURLWithPath: hebrew ? "output-he" : "output", isDirectory: true)
 var cache: [String: CIImage] = [:]
 
 func load(_ name: String) -> CIImage {
@@ -55,8 +56,8 @@ extension CIImage {
 func shot(_ name: String, _ width: CGFloat, _ left: CGFloat = 0, _ top: CGFloat = 0) -> CIImage {
   let image = load(name + ".png")
   let rect = CGRect(
-    x: left, y: image.extent.height - top - width * 9 / 16, width: width, height: width * 9 / 16)
-  precondition(image.extent.contains(rect) && (rect.maxX <= 2440 || top >= 154))
+    x: hebrew ? image.extent.width - left - width : left, y: image.extent.height - top - width * 9 / 16, width: width, height: width * 9 / 16)
+  precondition(image.extent.contains(rect) && (left + width <= 2440 || top >= 154))
   return image.move(-rect.minX, -rect.minY).transformed(
     by: CGAffineTransform(scaleX: 1920 / width, y: 1920 / width)
   ).cropped(to: frame)
@@ -96,6 +97,7 @@ func click(_ n: Int, at beat: Int, x: CGFloat, y: CGFloat, scale: CGFloat = 1, o
   let phase = (delta + 6) / 17
   let size = (82 + 115 * ease(phase)) * scale
   let opacity = ease((delta + 6) / 5) * ease((11 - delta) / 11)
+  let x = hebrew && (beat == 539 || beat == 814) ? 1920 - x : x
   let ring = load("ring.png").sized(size).move(x - size / 2, 1080 - y - size / 2).fade(opacity)
   return ring.composited(over: image).cropped(to: frame)
 }
@@ -125,8 +127,8 @@ func edit(_ n: Int) -> CIImage {
     let query = [159, 163, 167, 171, 175].filter { $0 <= n }.count
     let name = n >= 189 ? "selected" : "query\(query)"
     // Follow the native launcher as the result count changes. Keep the input baseline steady.
-    let height: CGFloat = query == 0 ? 710 : query == 1 ? 986 : 378
-    let box = CGRect(x: 901, y: 731 - height / 2, width: 1158, height: height)
+    let height: CGFloat = query == 0 ? 710 : query == 1 ? 986 : (hebrew && query == 2 ? 530 : 378)
+    let box = CGRect(x: hebrew ? 501 : 901, y: 731 - height / 2, width: 1158, height: height)
     let palette = load(name + ".png").cropped(to: box).move(-box.minX, -box.minY)
     let w = 1190 + 328 * t
     let base = shot("profile2", 2260 - 235 * t, 0, 70).clampedToExtent().applyingGaussianBlur(
@@ -136,7 +138,7 @@ func edit(_ n: Int) -> CIImage {
   case 5: bg = shot("before", 2410 - 105 * t, 0, 66)
   case 6, 7: bg = shot(i == 6 ? "pair" : "trio", 2540 - 70 * t, 0, 154)
   case 8, 9: bg = shot(i == 8 ? "before" : "pinned", 1515 - 112 * CGFloat(n - 330) / 60, 0, 154)
-  case 10, 11: bg = shot(i == 10 ? "pinned" : "profile0", 884 - 28 * t, 0, 55)
+  case 10, 11: bg = shot(i == 10 ? "pinned" : "profile0", (hebrew ? 982 : 884) - 28 * t, 0, 55)
   case 12: bg = shot("profile2", 2370 - 65 * t, 0, 67)
   case 13:
     let rise = ease(u * 6)
@@ -162,7 +164,7 @@ func edit(_ n: Int) -> CIImage {
     let video = load("pip-\(n-660).jpg")
     let controls = load("controls.png").sized(960).fade(ease((u - 0.36) * 6) * ease((0.89 - u) * 6))
     bg = inset(
-      controls.composited(over: video), width, 451 + 565 * travel, 65 + 110 * travel, over: base)
+      controls.composited(over: video), width, hebrew ? 1920 - width - 451 - 565 * travel : 451 + 565 * travel, 65 + 110 * travel, over: base)
   case 19: bg = shot("profile0", 2420 - 80 * t, 0, 67)
   case 20: bg = shot("inspect", 2110 - 87 * t, 425, 155)
   case 21:

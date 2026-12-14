@@ -11,13 +11,13 @@ from pathlib import Path
 out = Path("output")
 # A hidden Chromium surface can report ready with just the first tile
 # painted. The illustrated moon must be present below that tile in both locales.
-for name, x in [("space", 2195), ("rtl", 685)]:
+for name, x, y in [("space", 2195, 894), ("rtl", 1214, 690)]:
     value = subprocess.check_output(
         [
             "magick",
             out / f"inputs/{name}.png",
             "-format",
-            f"%[fx:p{{{x},894}}.r]",
+            f"%[fx:p{{{x},{y}}}.r]",
             "info:",
         ]
     )

@@ -12,7 +12,7 @@ export PATH="$PWD/output/.venv/bin:$PATH"
 python -m pip install fonttools==4.69.1 brotli==1.2.1
 python prepare.py
 refresh=${RECAPTURE:-0}
-for name in pip home space search site-controls profiles rtl; do
+for name in overview pip home space search site-controls profiles rtl; do
   [[ -f output/inputs/$name.png ]] || refresh=1
 done
 if [[ $refresh == 1 ]]; then

@@ -160,9 +160,9 @@ try page("01-gateway", paper) {
   image("space", 120, 490, 748, crop: CGRect(x: 0, y: 150, width: 2660, height: 1662))
 }
 try page("02-spaces", paper) {
-  title(1, 98, 255, 85)
-  image("home", 647, 106, 323, crop: CGRect(x: 0, y: 0, width: 415, height: 1050))
-  image("space", 1006, 184, 323, crop: CGRect(x: 0, y: 0, width: 415, height: 1050))
+  title(1, 80, 121, 82)
+  image("home", 593, 116, 772, crop: CGRect(x: 0, y: 0, width: 2790, height: 1920))
+  image("overview", 80, 482, 647, window: true)
 }
 try page("03-nativ", 0x071a12) {
   title(2, 720, 80, 91, dark: true, centered: true)
@@ -185,8 +185,8 @@ try page("07-video", paper) {
   title(6, 920, 285, 84)
 }
 try page("08-hebrew", 0xeaf2f7) {
-  title(7, 720, 62, 88, centered: true)
-  image("rtl", 96, 292, 1248, crop: CGRect(x: 0, y: 150, width: 2880, height: 1420))
+  title(7, 720, 39, 82, centered: true)
+  image("rtl", 62, 244, 1316, crop: CGRect(x: 960, y: 150, width: 1920, height: 1140))
 }
 try page("09-sleep", ink) {
   scene(-80, 0, 1600, night: true)

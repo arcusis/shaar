@@ -35,7 +35,11 @@ replace_block(
       BrowserSpace(
         profileID: profiles[0].id, name: rtl ? "מחקר" : "Studio", symbol: "briefcase", tint: .forest,
         tabs: rtl ? [
-          tab(origin + "/he", "הירח", pinned: true)
+          tab(origin + "/he", "הירח", pinned: true),
+          tab("https://he.wikipedia.org/wiki/מערכת_השמש", "מערכת השמש"),
+          tab("https://he.wikipedia.org/wiki/ליקוי_ירח", "ליקוי ירח"),
+          tab("https://he.wikipedia.org/wiki/שביל_החלב", "שביל החלב"),
+          tab("https://he.wikipedia.org/wiki/קבוצת_כוכבים", "קבוצות כוכבים")
         ] : [
           tab("https://shaar.arcusis.com/", "Shaar", pinned: true),
           tab("https://en.wikipedia.org/wiki/Moon", "Moon"),
@@ -84,6 +88,15 @@ replace_block(
     try await select(space: "Astronomy")
     try await capture("space.png", "Astronomy")
     try await select(space: "Studio")
+    let overview = LibrarySpacesOverview(
+      store: context.store, query: "", onSelectSpace: { _ in },
+      onSelectTab: { _, _ in }, onEditSpace: { _ in }, onCreateSpace: {})
+    let cards = NSHostingView(rootView: overview.environment(\\.colorScheme, .light))
+    let library = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 632, height: 302),
+                           styleMask: [], backing: .buffered, defer: false)
+    library.contentView = cards
+    try await settle()
+    try save(cards, file: "overview.png", description: "Spaces in the Library")
     let profile = context.store.session.selectedSpace.profileID
     context.store.showCommand()
     context.store.commandQuery = "moon"
@@ -139,7 +152,7 @@ server = ThreadingHTTPServer(("127.0.0.1", 0), FieldNotes)
 Thread(target=server.serve_forever, daemon=True).start()
 origin = f"http://127.0.0.1:{server.server_port}"
 for language, names in [
-    ("en", ["pip", "home", "space", "search", "site-controls", "profiles"]),
+    ("en", ["overview", "pip", "home", "space", "search", "site-controls", "profiles"]),
     ("he", ["rtl"]),
 ]:
     with tempfile.TemporaryDirectory(

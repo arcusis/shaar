@@ -1,0 +1,40 @@
+{
+  "captions": [
+    ["", "כל הפרופילים שלך. דפדפן אחד."],
+    ["מרחבים", "עוברים בין פרופילים בלחיצה אחת."],
+    ["נתיב", "מוצאים לשונית בכל המרחבים."],
+    ["מסך מפוצל", "כל הפרויקט בחלון אחד."],
+    ["לשוניות נעוצות", "מסמך ההשקה תמיד בהישג יד."],
+    ["מועדפים", "לכל פרופיל המועדפים שלו."],
+    ["מיני חכם", "קישורים מהמסוף נפתחים במרחב המתאים."],
+    ["פגישות", "מאשרים מצלמה ומיקרופון בלחיצה."],
+    ["תמונה בתוך תמונה", "השיחה נשארת מול העיניים."],
+    ["כלי הבדיקה של שער", "בוחרים אלמנט."],
+    ["העתקה ל־AI", "מקבלים הנחיה מוכנה."]
+  ],
+  "strings": {
+    "Team": "צוות", "Studio": "סטודיו", "Home": "בית",
+    "Work": "עבודה", "Client": "לקוח", "Personal": "אישי",
+    "Weekly report": "דוח שבועי", "Design notes": "הערות לעיצוב", "Shaar": "שער",
+    "Design review": "סקירת עיצוב", "Client portal": "אזור הלקוח", "Launch brief": "מסמך השקה",
+    "Checklist": "משימות", "My week": "השבוע שלי", "Garden plan": "תכנון הגינה", "Itinerary": "מסלול הטיול",
+    "Inbox": "דואר נכנס", "Calendar": "לוח שנה", "Files": "קבצים", "Reviews": "סקירות", "Plans": "תוכניות",
+    "Assets": "משאבים", "Letters": "מכתבים", "Photos": "תמונות", "Recently opened": "נפתח לאחרונה",
+    "Share report": "שיתוף הדוח", "Store visits": "ביקורים בחנות", "Last 7 days": "שבעת הימים האחרונים",
+    "Mon": "ב׳", "Tue": "ג׳", "Wed": "ד׳", "Thu": "ה׳", "Fri": "ו׳", "Sat": "שבת", "Sun": "א׳",
+    "Product views": "צפיות במוצרים", "Spring<br>collection": "קולקציית<br>האביב",
+    "Spring collection": "קולקציית האביב", "Packaging direction": "עיצוב האריזות",
+    "Packaging": "אריזות", "Review files": "סקירת קבצים", "Round 03": "סבב 03", "Ready for review": "מוכן לסקירה",
+    "Carry the blue wrap across the full set. Keep the lime seal on the front of each box.": "נשתמש בעטיפה הכחולה לכל הסדרה. המדבקה הירוקה תישאר בחזית של כל קופסה.",
+    "Print proof": "הגהה לדפוס", "Friday": "יום שישי", "Review artwork": "בדיקת האיורים", "Done": "בוצע",
+    "Approve colors": "אישור הצבעים", "Today": "היום", "Send to print": "שליחה לדפוס",
+    "Thursday, May 8": "יום חמישי, 8 במאי", "New event": "אירוע חדש", "8:30 AM": "08:30", "12:15 PM": "12:15",
+    "4:00 PM": "16:00", "6:30 PM": "18:30", "Breakfast with Sam": "ארוחת בוקר עם סם", "Market Square": "כיכר השוק",
+    "Pick up prints": "איסוף ההדפסים", "Paper shop": "חנות הנייר", "Studio visit": "ביקור בסטודיו", "River Street": "רחוב הנחל",
+    "Pottery class": "חוג קרמיקה", "Workshop 2": "סדנה 2", "Team review": "סקירת צוות",
+    "Check print colors": "בדיקת צבעי ההדפסה", "Review the wrap": "בדיקת העטיפה", "Send final proof": "שליחת הגהה סופית",
+    "Terminal access": "גישה מהמסוף", "Authorize terminal access?": "לאשר גישה מהמסוף?", "Signed in as": "החשבון המחובר",
+    "Continue": "המשך", "Join meeting": "הצטרפות לפגישה", "Mia is presenting": "מיה משתפת מסך",
+    "Your gateway<br>to the web.": "השער שלך<br>לרשת"
+  }
+}

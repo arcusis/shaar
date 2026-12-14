@@ -4,10 +4,13 @@
 
   static func seed() throws -> BrowserSession {
     let base = ProcessInfo.processInfo.environment["PREVIEW_ORIGIN"]!
+    let translations = try JSONDecoder().decode(
+      [String: String].self, from: Data(ProcessInfo.processInfo.environment["PREVIEW_STRINGS"]!.utf8))
+    func local(_ title: String) -> String { translations[title] ?? title }
     let profiles = [
-      BrowserProfile(name: "Team", tint: .forest, symbol: "person.2"),
-      BrowserProfile(name: "Studio", tint: .ocean, symbol: "paintbrush"),
-      BrowserProfile(name: "Home", tint: .rose, symbol: "person"),
+      BrowserProfile(name: local("Team"), tint: .forest, symbol: "person.2"),
+      BrowserProfile(name: local("Studio"), tint: .ocean, symbol: "paintbrush"),
+      BrowserProfile(name: local("Home"), tint: .rose, symbol: "person"),
     ]
     let names = ["Work", "Client", "Personal"]
     let symbols = ["briefcase", "shippingbox", "house"]
@@ -28,17 +31,17 @@
     for i in profiles.indices {
       let profile = profiles[i]
       let tabs = pages[i].enumerated().map { index, item in
-        BrowserTab(url: URL(string: base + "/" + item.0)!, title: item.1, isPinned: index == 0)
+        BrowserTab(url: URL(string: base + "/" + item.0)!, title: local(item.1), isPinned: index == 0)
       }
       spaces.append(
         BrowserSpace(
-          profileID: profile.id, name: names[i], symbol: symbols[i],
+          profileID: profile.id, name: local(names[i]), symbol: symbols[i],
           tint: colors[i], tabs: tabs))
       for slug in shortcuts[i] {
         favorites.append(
           BrowserFavorite(
             profileID: profile.id,
-            originalURL: URL(string: base + "/" + slug)!, title: slug.capitalized))
+            originalURL: URL(string: base + "/" + slug)!, title: local(slug.capitalized)))
       }
     }
     return try BrowserSession(
@@ -89,7 +92,9 @@
     store.perform(.space(spaces[2].id))
     try await settle()
     store.showCommand()
-    for (index, query) in ["", "b", "br", "bri", "brie", "brief"].enumerated() {
+    let term = BrowserLanguage.currentLaunchLanguage.isRightToLeft ? "השקה" : "brief"
+    for index in 0...5 {
+      let query = String(term.prefix(index))
       store.commandQuery = query
       try await capture("query\(index).png", "Command-T " + query)
     }
@@ -147,7 +152,7 @@
     try await capture("notes.png", "Meeting notes")
     store.perform(.tab(space: studio.id, tab: studio.tabs[2].id))
     try await capture("gateway.png", "Shaar lockup")
-    try await select(space: "Work")
+    try await select(space: studio.name)
     guard let target = context.engine.siteControlTarget else { throw Failure("Missing dashboard") }
     context.engine.toggleInspector(for: target)
     guard let inspector = context.engine.inspectors[target.tabID] else {
@@ -268,7 +273,7 @@
     }
     try await wait("Mini sign-in") {
       (try? await self.evaluate(
-        tab.id, "document.title==='Terminal access' && document.fonts.status==='loaded'")) as? Bool
+        tab.id, "location.pathname==='/authorize' && document.fonts.status==='loaded'")) as? Bool
         == true
     }
     try await settle()

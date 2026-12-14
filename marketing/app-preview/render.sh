@@ -7,18 +7,19 @@
 # --captured reuses the current validated PNG sequence.
 set -euo pipefail
 cd "$(dirname "$0")"
-mkdir -p output
+# shellcheck source=marketing/locale.sh
+source ../locale.sh
 if [[ ${1:-} != --captured ]]; then
   python -B atlas.py
   python -B capture.py
 fi
 python -B typeplates.py
-swiftc -O Edit.swift -o output/edit
+swiftc -O Edit.swift -o "$out"/edit
 start=$(date +%s)
-output/edit | ffmpeg -hide_banner -loglevel error -y -f rawvideo -pix_fmt bgra -s 1920x1080 \
+"$out"/edit | ffmpeg -hide_banner -loglevel error -y -f rawvideo -pix_fmt bgra -s 1920x1080 \
   -r 30 -i - -vf 'scale=out_color_matrix=bt709:flags=lanczos,format=yuv420p,setsar=1' \
   -colorspace bt709 -color_primaries bt709 -color_trc bt709 -c:v libx264 -preset medium \
   -profile:v high -level:v 4.0 -refs 4 -g 60 -b:v 11000k -maxrate 11000k -bufsize 11000k \
-  -x264-params 'nal-hrd=cbr:force-cfr=1' output/v4-picture.mp4
-echo "$(( $(date +%s) - start ))" > output/v4-render-seconds.txt
-bash review.sh
+  -x264-params 'nal-hrd=cbr:force-cfr=1' "$out"/v4-picture.mp4
+echo "$(( $(date +%s) - start ))" > "$out"/v4-render-seconds.txt
+bash review.sh "$out"

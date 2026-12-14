@@ -19,12 +19,68 @@ titles = {
 colors = ["#027556", "#2253a2", "#bf5636", "#8a519b", "#147998", "#9a6314"]
 
 
-def article(path):
+hebrew_titles = {
+    "night": "זריחת הירח",
+    "dawn": "אור ראשון",
+    "eclipse": "ליקוי ירח",
+    "stars": "מפות כוכבים",
+    "moon": "אטלס הירח",
+    "guide": "מדריך לשמיים",
+    "studio": "סטודיו אורביט",
+    "trails": "שביל החוף",
+    "map": "מפות",
+    "palette": "צבעים",
+    "type": "טיפוגרפיה",
+    "atlas": "אטלס",
+    "notes": "רשימות",
+    "calendar": "לוח שנה",
+    "sky": "שמיים",
+    "maps": "מפות",
+    "routes": "מסלולים",
+    "tickets": "כרטיסים",
+    "design": "עיצוב",
+    "color": "צבע",
+    "gallery": "גלריה",
+}
+
+
+def article(path, hebrew=False):
     slug = path.split("/")[-1]
     html = Path(__file__).with_name("field-notes.html").read_text()
     if slug == "he":
         return html.replace('lang="en"', 'lang="he"').encode()
     title = titles.get(slug, slug.title())
+    if hebrew:
+        title = hebrew_titles[slug]
+        html = html.replace('lang="en"', 'lang="he"').replace("זריחת הירח", title)
+        html = html.replace(
+            "</style>",
+            """
+        @media(max-width:1000px) {
+          .he h1 {font-size:56px;margin:20px 7% 12px}
+          .he p {font-size:18px;line-height:1.38}
+          html:lang(he) circle {cx:764px;cy:422px}
+          html:lang(he) circle:last-of-type {r:72px}
+        }
+        </style>""",
+        )
+        # Inspector selects the first h1. Remove the inactive article.
+        html = (
+            html[: html.index('<div class="en">')]
+            + html[html.index('<div class="he">') :]
+        )
+        if slug in ("dawn", "trails"):
+            html = (
+                html.replace("שמי הלילה", "לאורך החוף")
+                .replace(
+                    "הגענו לרכס עם רדת הערב. מעבר לעמק, מעל קו ההרים, הופיע פס דק של אור. עצרנו לרגע והבטנו מזרחה.",
+                    "עם הזריחה ירדנו בשביל אל הים. סירות הדיג הראשונות כבר יצאו מהנמל, ופס של זהב נמתח עד האופק.",
+                )
+                .replace(
+                    "עד שפרשנו את המפה, הירח כבר עלה מעל הרכס. לאורו ראינו את השביל מתפתל בין הסלעים עד לנחל.",
+                    "בקצה המזח התיישבנו על לוחות העץ וחיכינו לגאות. הגלים כיסו לאט את הסלעים לרגלינו.",
+                )
+            )
     hue = colors[sum(map(ord, slug)) % len(colors)]
     icon = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
       <rect width="32" height="32" rx="8" fill="{hue}"/>

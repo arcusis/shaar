@@ -6,21 +6,21 @@
 
 import json
 import subprocess
-from pathlib import Path
 
-from capture import check_origin
+from capture import check_origin, language, out
 
 
 def ffmpeg(*args):
     return subprocess.check_output(["ffmpeg", "-v", "error", "-xerror", *args])
 
 
-out = Path("output")
-manifest = json.loads((out / "en.json").read_text())
+manifest = json.loads((out / f"{language}.json").read_text())
 check_origin(manifest)
 assert not manifest["extensions"]
 prompt = (out / "prompt.txt").read_text()
-assert "Share report" in prompt and "#publish" in prompt
+assert (
+    "שיתוף הדוח" if language == "he" else "Share report"
+) in prompt and "#publish" in prompt
 assert "Screenshot:" not in prompt and "localhost" not in prompt
 assert (out / "before.png").read_bytes() != (out / "pinned.png").read_bytes()
 hashes = []

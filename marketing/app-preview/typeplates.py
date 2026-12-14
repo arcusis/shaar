@@ -4,18 +4,24 @@
 
 """Typeset only the editorial layer. UI comes entirely from the probe."""
 
+import json
+import os
 from pathlib import Path
 
 from fontTools.ttLib import TTFont
 from PIL import Image, ImageDraw, ImageFont
 
-out = Path("output")
+hebrew = os.environ.get("SHAAR_MARKETING_LOCALE") == "he"
+out = Path("output-he" if hebrew else "output")
 
 
 def face(name, size, weight):
-    font = TTFont(out / (name + ".woff2"))
-    font.flavor = None
-    font.save(out / (name + ".ttf"))
+    if hebrew:
+        name = "heebo"
+    else:
+        font = TTFont(out / (name + ".woff2"))
+        font.flavor = None
+        font.save(out / (name + ".ttf"))
     face = ImageFont.truetype(out / (name + ".ttf"), size)
     face.set_variation_by_axes([weight])
     return face
@@ -24,7 +30,9 @@ def face(name, size, weight):
 display = face("cabinet-grotesk", 78, 650)
 text = face("switzer", 35, 550)
 for i, (label, line) in enumerate(
-    [
+    json.loads(Path("he.json").read_text())["captions"]
+    if hebrew
+    else [
         ("", "All your profiles. One browser."),
         ("Spaces", "One click to switch profiles."),
         ("Command-T", "Find a tab across Spaces."),
@@ -40,7 +48,21 @@ for i, (label, line) in enumerate(
 ):
     plate = Image.new("RGBA", (1920, 240))
     draw = ImageDraw.Draw(plate)
-    if i == 0:
+    if hebrew:
+        headline = face("heebo", 112, 700) if i == 0 else display
+        assert draw.textlength(line, font=headline, direction="rtl") < 1760
+        draw.text(
+            (1840, 82), label, font=text, fill="#83f0b4", anchor="rs", direction="rtl"
+        )
+        draw.text(
+            (1840, 170 if i else 150),
+            line,
+            font=headline,
+            fill="#f7fcf2",
+            anchor="rs",
+            direction="rtl",
+        )
+    elif i == 0:
         headline = face("cabinet-grotesk", 122, 680)
         draw.text((960, 150), line, font=headline, fill="#f7fcf2", anchor="ms")
         assert draw.textlength(line, font=headline) < 1780

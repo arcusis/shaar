@@ -3,13 +3,16 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import hashlib
+import os
 import subprocess
 from pathlib import Path
 
 from fontTools.ttLib import TTFont
 from fontTools.varLib.instancer import instantiateVariableFont
 
-fonts = Path("output/fonts")
+hebrew = os.environ.get("SHAAR_MARKETING_LOCALE") == "he"
+out = Path("output-he" if hebrew else "output")
+fonts = out / "fonts"
 fonts.mkdir(parents=True, exist_ok=True)
 for name, weight, digest in [
     (
@@ -47,6 +50,11 @@ for name, weight, digest in [
     font.flavor = None
     font.save(path.with_suffix(".ttf"))
 
+if hebrew:
+    for weight in (700, 450):
+        font = instantiateVariableFont(TTFont(out / "heebo.ttf"), {"wght": weight})
+        font.save(fonts / f"heebo-{weight}.ttf")
+
 # Keep the same projection and vector paths as the website's animated sky.
 source = Path("../../website/src/components/landscape.ts").read_text()
 art = source[source.index("<defs>") : source.index("</svg>")]
@@ -63,7 +71,7 @@ for night in [False, True]:
     </svg>"""
     filename = "night" if night else "day"
     subprocess.run(
-        ["rsvg-convert", "-w", "4320", "-o", f"output/inputs/{filename}.png"],
+        ["rsvg-convert", "-w", "4320", "-o", f"{out}/inputs/{filename}.png"],
         input=svg.encode(),
         check=True,
     )
@@ -74,7 +82,7 @@ subprocess.run(
         "512",
         "../../Branding/shaar-logo.svg",
         "-o",
-        "output/inputs/logo.png",
+        f"{out}/inputs/logo.png",
     ],
     check=True,
 )

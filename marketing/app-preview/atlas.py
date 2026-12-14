@@ -4,6 +4,8 @@
 
 """Original Orbit pages for the isolated profile."""
 
+import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -13,32 +15,45 @@ import numpy as np
 from fontTools.ttLib import TTFont
 from PIL import Image, ImageDraw, ImageFont
 
-site = Path("output/site")
+hebrew = os.environ.get("SHAAR_MARKETING_LOCALE") == "he"
+out = Path("output-he" if hebrew else "output")
+strings = json.loads(Path("he.json").read_text())["strings"] if hebrew else {}
+
+
+def translate(content):
+    for source in sorted(strings, key=len, reverse=True):
+        content = content.replace(source, strings[source])
+    return content
+
+
+site = out / "site"
 site.mkdir(exist_ok=True, parents=True)
-for family in ("cabinet-grotesk", "switzer"):
+if hebrew:
+    shutil.copy(out / "heebo.ttf", site)
+for family in () if hebrew else ("cabinet-grotesk", "switzer"):
     name = family + ".woff2"
-    if not Path("output", name).exists():
+    if not (out / name).exists():
         subprocess.run(
             [
                 "curl",
                 "-fsSL",
                 "https://shaar.arcusis.com/assets/fonts/" + name,
                 "-o",
-                "output/" + name,
+                out / name,
             ],
             check=True,
         )
-    shutil.copy(Path("output", name), site)
+    shutil.copy((out / name), site)
 
 
 def slides():
     """Original, silent screen share for the Orbit review call."""
-    face = TTFont(site / "cabinet-grotesk.woff2")
+    face = TTFont(site / ("heebo.ttf" if hebrew else "cabinet-grotesk.woff2"))
     face.flavor = None
-    face.save("output/slide.ttf")
+    face.save(out / "slide.ttf")
 
     def font(size):
-        f = ImageFont.truetype("output/slide.ttf", size)
+        f = ImageFont.truetype(out / "slide.ttf", size)
         f.set_variation_by_axes([690])
         return f
 
@@ -89,12 +104,26 @@ def slides():
                     ],
                     fill="#bbdcfe" if j % 2 else "#d7fa5c",
                 )
-            d.text((52, 40), "Morrow   /   Packaging", font=body, fill="white")
+            d.text(
+                (52, 40),
+                "מורו   /   אריזות" if hebrew else "Morrow   /   Packaging",
+                font=body,
+                fill="white",
+            )
             d.multiline_text(
-                (52, 146), "Spring\ncollection", font=title, spacing=-8, fill="white"
+                (52, 146),
+                "קולקציית\nהאביב" if hebrew else "Spring\ncollection",
+                font=title,
+                spacing=-8,
+                fill="white",
             )
             d.rounded_rectangle((36, 423, 462, 502), radius=40, fill="#102c65")
-            d.text((62, 446), "MK    Mia Kim · Presenting", font=caption, fill="white")
+            d.text(
+                (62, 446),
+                "מיה משתפת מסך" if hebrew else "MK    Mia Kim · Presenting",
+                font=caption,
+                fill="white",
+            )
             for j in range(6):
                 h = 6 + int(16 * (1 + np.sin(i * 0.34 + j * 1.1)) / 2)
                 x = 378 + j * 10
@@ -113,10 +142,37 @@ mastheads = [
     ("Morrow", "studio@orbit.shaar.arcusis.com", "MS", "#1d49a5", "#eaf0fd"),
     ("Dayleaf", "home@orbit.shaar.arcusis.com", "HM", "#a93d51", "#fff0e9"),
 ]
-template = Path("orbit.html").read_text()
+
+
+def local_page(html):
+    if not hebrew:
+        return html
+    return (
+        html.replace('lang="en"', 'lang="he" dir="rtl"')
+        .replace("cabinet-grotesk.woff2", "heebo.ttf")
+        .replace("switzer.woff2", "heebo.ttf")
+        .replace("left", "TEMP")
+        .replace("right", "left")
+        .replace("TEMP", "right")
+        .replace(
+            "</style>",
+            """
+            h1,h2,h3,header b,.poster b,body,button{letter-spacing:0;line-height:1.12}
+            pre,.authorize b,nav span,em,.studio footer{direction:ltr}
+            .notes pre{text-align:right;font-family:Menlo,system-ui}
+            .art{transform:scaleX(-1)}
+            .authorize b{display:inline-block}
+            </style>""",
+        )
+    )
+
+
+template = local_page(Path("orbit.html").read_text())
 
 
 def page(slug, title, index, content):
+    title = translate(title)
+    content = translate(content)
     brand, account, initials, accent, wash = mastheads[index]
     color = {
         "inbox": "#02705a",
@@ -238,9 +294,7 @@ for i, slugs in enumerate(
 
 shutil.copy("../../website/art/gateway.webp", site)
 shutil.copy("../../Branding/shaar-logo.svg", site)
-(
-    site / "gateway.html"
-).write_text("""<!doctype html><html lang="en"><meta charset="utf-8">
+gateway = """<!doctype html><html lang="en"><meta charset="utf-8">
 <title>Shaar</title><link rel="icon" href="shaar-logo.svg">
 <style>
 @font-face{font-family:C;src:url(cabinet-grotesk.woff2)}
@@ -252,4 +306,5 @@ h1{font:690 8.1vw/.94 C;letter-spacing:-.055em;margin:6vh 0;width:55vw}
 .sun{position:absolute;right:26%;bottom:36%;width:9vw;height:9vw;border-radius:50%;
 background:linear-gradient(#fff5c1,#ffcb51);box-shadow:0 0 75px 25px #ffefa6}
 @media(min-width:1600px){html{zoom:2}body{height:717px}h1{font-size:86px;margin:43px 0;width:585px}.sun{width:96px;height:96px}}</style><div class="sun"></div><img class="art" src="gateway.webp">
-<main><header><img src="shaar-logo.svg">Shaar</header><h1>Your gateway<br>to the web.</h1></main></html>""")
+<main><header><img src="shaar-logo.svg">Shaar</header><h1>Your gateway<br>to the web.</h1></main></html>"""
+(site / "gateway.html").write_text(local_page(translate(gateway)))

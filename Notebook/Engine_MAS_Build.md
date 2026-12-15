@@ -39,6 +39,10 @@ The arm64 App Store archive passed the offscreen basic browsing and silent media
 
 The App Sandbox puts the App Store installation's application support and caches under its container. Its profile store starts separately from an existing Developer ID installation. Automatic migration of Chromium profile data is pending under #3824.
 
+## App Sandbox entitlements
+
+`Resources/Signing/AppStore.entitlements` grants the sandboxed app network client, user-selected and Downloads read-write, print, location, camera, microphone and Bluetooth (`com.apple.security.device.bluetooth`), plus the application group and `cs.allow-jit`. Without the Bluetooth entitlement the App Sandbox denies Web Bluetooth and the device chooser finds nothing (#3872). The Bluetooth usage string (`NSBluetoothAlwaysUsageDescription`) already ships in English and Hebrew in `Resources/Localizations/InfoPlist.xcstrings` and in the bundle `Info.plist` written by `bundle-app.sh`, which the App Store build shares. `Tests/ReleaseFeedTests/test_appstore_signing.py` pins the exact entitlement set. The Chromium helpers inherit the sandbox only and carry no device entitlements.
+
 ## Not covered by the patches
 
 - The release script removes `chrome_crashpad_handler`, `crashpad_handler`, `app_mode_loader` and `web_app_shortcut_copier` before signing. `chrome_crashpad_handler` imports `proc_get_wakemon_params`.

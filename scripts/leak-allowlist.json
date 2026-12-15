@@ -120,6 +120,11 @@
     },
     {
       "kind": "email",
+      "value": "legal@arcusis.com",
+      "reason": "Published company contact for privacy, legal and copyright requests on the website legal pages"
+    },
+    {
+      "kind": "email",
       "value": "alex@gmail.com",
       "reason": "Fixture account in connected-account tests",
       "paths": [

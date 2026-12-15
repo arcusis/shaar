@@ -29,12 +29,12 @@ from sidebar_dnd_fixture import registered_sidebar_type
 VISUAL_FILTERS = (
     "SidebarChromeLayoutTests", "SpaceEditorVisualTests", "ExtensionManagerVisualTests",
     "SpaceIconPickerVisualTests", "SidebarFoldersVisualTests", "CommandPanelVisualTests",
-    "SettingsVisualTests",
+    "SettingsVisualTests", "SidebarScrollFadeVisualTests",
 )
 VISUAL_SHARDS = {
     "1": ("SidebarChromeLayoutTests", "SpaceEditorVisualTests", "SettingsVisualTests"),
     "2": ("ExtensionManagerVisualTests", "SpaceIconPickerVisualTests", "SidebarFoldersVisualTests",
-          "CommandPanelVisualTests"),
+          "CommandPanelVisualTests", "SidebarScrollFadeVisualTests"),
 }
 ENGINE_MODES = ("baseline", "dev-mode", "private-multitab", "private-window", "quit-exit", "session-recovery")
 MINIMUM_REPETITIONS = {"private-window": 3, "quit-exit": 3}

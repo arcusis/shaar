@@ -185,6 +185,9 @@ final class MountedChromeSidebar {
 
   func close() { window.close() }
 
+  /// The tab list's scroll view, for tests that scroll or inspect it.
+  var scrollView: NSScrollView? { host.firstDescendant(of: NSScrollView.self) }
+
   private func alphaCounts(_ image: CGImage) throws -> [String: Int] {
     let width = image.width
     let height = image.height
@@ -211,5 +214,14 @@ final class MountedChromeSidebar {
       }
     }
     return counts
+  }
+}
+
+extension NSView {
+  func firstDescendant<T: NSView>(of type: T.Type) -> T? {
+    for child in subviews {
+      if let match = child as? T ?? child.firstDescendant(of: type) { return match }
+    }
+    return nil
   }
 }

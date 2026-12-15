@@ -78,6 +78,10 @@ struct BrowserSidebar: View {
     reduceMotion || accessibilityOverrides.reduceMotion == true
   }
 
+  private var sidebarReduceTransparency: Bool {
+    reduceTransparency || accessibilityOverrides.reduceTransparency == true
+  }
+
   private var sidebarMotion: Animation? {
     sidebarReduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.82)
   }
@@ -441,6 +445,9 @@ struct BrowserSidebar: View {
       } message: {
         ShellL10n.text("Pinned tabs and favorites will be kept.")
       }
+      .sidebarScrollFade(
+        showsFade: !sidebarReduceTransparency, reduceMotion: sidebarReduceMotion
+      )
       .coordinateSpace(name: "sidebarOrdinaryViewport")
       .background {
         GeometryReader { geometry in
@@ -631,8 +638,7 @@ struct BrowserSidebar: View {
       onTabDrop: { store.acceptFavoritesDrop($0, before: $1) },
       accessibilityOverrides: ProfileFavoritesAccessibilityOverrides(
         reduceMotion: sidebarReduceMotion,
-        reduceTransparency: reduceTransparency
-          || accessibilityOverrides.reduceTransparency == true),
+        reduceTransparency: sidebarReduceTransparency),
       activeDrag: store.sidebarDrag,
       dropRefusal: store.favoritesDropRefusal(for: store.sidebarDrag),
       onBeginDrag: { store.beginSidebarDrag($0) })

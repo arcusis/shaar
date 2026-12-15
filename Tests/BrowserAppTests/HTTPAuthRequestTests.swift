@@ -9,6 +9,75 @@ import Testing
 
 @Suite @MainActor
 struct HTTPAuthRequestTests {
+  private func challenges(_ ids: [String], in store: BrowserStore) throws -> [HTTPAuthRequest] {
+    let tab = try #require(store.session.selectedSpace.selectedTab)
+    return try ids.map { id in
+      let request = try #require(
+        HTTPAuthRequest(payload: [
+          "id": id, "tabID": tab.id.uuidString,
+          "profileID": store.session.selectedSpace.profileID.uuidString,
+          "windowID": "window-1", "host": "example.test", "realm": "Members",
+        ]))
+      #expect(store.requestHTTPAuth(request))
+      return request
+    }
+  }
+
+  private func storeWithOpenTab() -> BrowserStore {
+    let store = BrowserStore()
+    store.perform(.open(URL(string: "https://example.test/protected")!))
+    return store
+  }
+
+  @Test func closingTheTabDismissesEveryChallengeWithoutAnswering() throws {
+    let store = storeWithOpenTab()
+    let tab = try #require(store.session.selectedSpace.selectedTab)
+    let requests = try challenges(["auth-1", "auth-2"], in: store)
+    var decisions = 0
+    store.onHTTPAuthDecision = { _, _, _ in decisions += 1 }
+    #expect(store.sheet?.id == requests[0].sheetID)
+
+    store.dismissHTTPAuth(forTabID: UUID())
+    #expect(store.sheet?.id == requests[0].sheetID)
+    #expect(store.consentRequests.count == 2)
+
+    store.dismissHTTPAuth(forTabID: tab.id)
+    #expect(store.sheet == nil)
+    #expect(store.consentRequests.isEmpty)
+    #expect(decisions == 0)
+
+    store.resolveHTTPAuth(requests[0], username: "member", password: "secret")
+    #expect(decisions == 0)
+  }
+
+  @Test func engineCancelDismissesOnlyThatChallengeAndPresentsTheNext() throws {
+    let store = storeWithOpenTab()
+    let requests = try challenges(["auth-1", "auth-2", "auth-3"], in: store)
+    var decisions = 0
+    store.onHTTPAuthDecision = { _, _, _ in decisions += 1 }
+
+    store.dismissHTTPAuth("auth-3")
+    #expect(store.sheet?.id == requests[0].sheetID)
+    #expect(store.consentRequests.map(\.id) == [requests[0].sheetID, requests[1].sheetID])
+
+    store.dismissHTTPAuth("auth-1")
+    #expect(store.sheet?.id == requests[1].sheetID)
+    #expect(store.consentRequests.map(\.id) == [requests[1].sheetID])
+
+    store.dismissHTTPAuth("unknown")
+    #expect(store.sheet?.id == requests[1].sheetID)
+
+    store.resolveHTTPAuth(requests[0], username: "late", password: "late")
+    store.resolveHTTPAuth(requests[2], username: "late", password: "late")
+    #expect(decisions == 0)
+    #expect(store.sheet?.id == requests[1].sheetID)
+
+    store.dismissHTTPAuth("auth-2")
+    #expect(store.sheet == nil)
+    #expect(store.consentRequests.isEmpty)
+    #expect(decisions == 0)
+  }
+
   @Test func selectedChallengeSubmitsCredentialsOnlyOnce() throws {
     let store = BrowserStore()
     store.perform(.open(URL(string: "https://example.test/protected")!))

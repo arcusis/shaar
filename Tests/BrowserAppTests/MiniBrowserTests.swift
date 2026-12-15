@@ -243,6 +243,7 @@ private final class MiniWindowCreationRuntime: ARCChromiumRuntime {
 
 @MainActor final class MiniBrowserVisualTests: XCTestCase {
   func testCapture() throws {
+    try XCTSkipUnless(SidebarVisualCaptureSupport.enabled, "Visual capture requires opt-in")
     let app = NSApplication.shared
     app.setActivationPolicy(.prohibited)
     let store = BrowserStore()

@@ -16,6 +16,7 @@ import tarfile
 import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from typing import NamedTuple
 
 from ci_support import Commands, ROOT, output_file
 from ci_engine import (
@@ -101,44 +102,75 @@ def copy_swift_test_crash_reports(directory: Path, started: float) -> None:
     print(f"Swift Testing crash reports captured: {copied}", flush=True)
 
 
+# SwiftUI focus in a hidden window needs its own AppKit process; every invocation still counts.
+ISOLATED_FOCUS_TEST = "BrowserWindowSidebarTests.openingPaneCommandMakesSearchFieldFirstResponderOffscreen"
+# These compare two wall-clock timings, so they run in their own pass with nothing else on the machine.
+SERIAL_TIMING_TESTS = (
+    "selectedFavoriteValidationScalesWithFavoritePages",
+    "favoritePageValidationScalesWithFavoritePagesAndSpaces",
+    "dropSlotLookupAvoidsPerTargetSiblingMaterialization",
+)
+SERIAL_TIMING_FILTER = "|".join(SERIAL_TIMING_TESTS)
+# Benchmarks only print timings. Opt in locally with `swift test --filter Benchmark`.
+BENCHMARK_FILTER = "Benchmark"
+# Swift Testing's parallel run hung the 3-core hosted runner for the full job timeout while the
+# same tests finish locally. Serial costs about 20 seconds, so every pass stays serial.
+SERIAL_RUN = "--no-parallel"
+
+
+class SwiftPass(NamedTuple):
+    name: str
+    report_prefix: str
+    selection: list[str]
+    expected_cases: tuple[str, ...] | None = None
+    # Wall-clock ratio assertions are opt-in; only the pass that runs them alone asks for them.
+    environment: tuple[tuple[str, str], ...] = ()
+
+
+TEST_PASSES = (
+    SwiftPass("tests", "suite-", [SERIAL_RUN, "--skip", ISOLATED_FOCUS_TEST, "--skip", SERIAL_TIMING_FILTER,
+                                 "--skip", BENCHMARK_FILTER]),
+    SwiftPass("isolated-focus", "isolated-focus-", [SERIAL_RUN, "--filter", ISOLATED_FOCUS_TEST],
+             (ISOLATED_FOCUS_TEST.split(".")[-1],)),
+    SwiftPass("serial-timing", "serial-timing-", [SERIAL_RUN, "--filter", SERIAL_TIMING_FILTER],
+             SERIAL_TIMING_TESTS, (("SPEEDUP_BENCHMARK", "1"),)),
+)
+
+
 def test_commands(checks: Commands, *, cwd: Path = ROOT, scratch: str = ".build") -> int:
     flags = ["--scratch-path", scratch, "--jobs", "2", "--force-resolved-versions", "--enable-code-coverage"]
-    # Keep wall-clock scale assertions independent of other Swift Testing cases.
-    test_flags = [*flags, "--no-parallel"]
+    xunit = ["--xunit-output", str(checks.directory / "swift.xml")]
     if checks.run("build", ["swift", "build", "--build-tests", *flags], cwd=cwd):
         return 1
     coverage_path = prepare_coverage(cwd, scratch)
-    # SwiftUI focus in a hidden window needs its own AppKit process; both invocations still count.
-    isolated_focus = "BrowserWindowSidebarTests.openingPaneCommandMakesSearchFieldFirstResponderOffscreen"
-    status = run_swift_tests(checks, "tests", ["swift", "test", "--skip-build", *test_flags,
-                             "--skip", isolated_focus,
-                             "--xunit-output", str(checks.directory / "swift.xml")], cwd=cwd)
-    if status:
-        return status
-    preserve_test_reports(checks.directory)
-    first_profile = checks.directory / "other-tests.profdata"
-    shutil.copyfile(coverage_path.parent / "default.profdata", first_profile)
-    status = run_swift_tests(checks, "isolated-focus", ["swift", "test", "--skip-build", *test_flags,
-                             "--filter", isolated_focus,
-                             "--xunit-output", str(checks.directory / "swift.xml")], cwd=cwd)
-    if status:
-        return status
-    require_isolated_focus_result(checks.directory, isolated_focus)
-    merge_test_coverage(coverage_path, first_profile)
+    earlier_profiles = []
+    for test_pass in TEST_PASSES:
+        command = ["swift", "test", "--skip-build", *flags, *test_pass.selection, *xunit]
+        env = {**os.environ, **dict(test_pass.environment)} if test_pass.environment else None
+        status = run_swift_tests(checks, test_pass.name, command, cwd=cwd, env=env)
+        if status:
+            return status
+        if test_pass.expected_cases:
+            require_exact_test_cases(checks.directory, test_pass.expected_cases)
+        preserve_test_reports(checks.directory, test_pass.report_prefix)
+        if test_pass is not TEST_PASSES[-1]:
+            earlier_profiles.append(checks.directory / f"{test_pass.name}.profdata")
+            shutil.copyfile(coverage_path.parent / "default.profdata", earlier_profiles[-1])
+    merge_test_coverage(coverage_path, *earlier_profiles)
     shutil.copyfile(coverage_path, checks.directory / "coverage.json")
     return checks.run("resolved-pins", ["git", "diff", "--exit-code", "--", "Package.resolved"])
 
 
-def preserve_test_reports(directory: Path) -> None:
+def preserve_test_reports(directory: Path, prefix: str) -> None:
     for report in (*directory.glob("swift*-swift-testing.xml"), directory / "xctest.xml"):
-        report.rename(directory / f"suite-{report.name}")
+        report.rename(directory / f"{prefix}{report.name}")
 
 
-def require_isolated_focus_result(directory: Path, name: str) -> None:
+def require_exact_test_cases(directory: Path, names: tuple[str, ...]) -> None:
     report = ET.parse(directory / "swift-swift-testing.xml")
-    cases = list(report.iter("testcase"))
-    if len(cases) != 1 or cases[0].get("name") != f"{name.split('.')[-1]}()":
-        raise RuntimeError("Isolated offscreen focus test did not run exactly once")
+    cases = sorted(case.get("name") for case in report.iter("testcase"))
+    if cases != sorted(f"{name}()" for name in names):
+        raise RuntimeError(f"Swift tests did not run exactly once each: {', '.join(names)}")
 
 
 def coverage_executables(products: Path) -> list[Path]:
@@ -153,13 +185,13 @@ def coverage_executables(products: Path) -> list[Path]:
     return executables
 
 
-def merge_test_coverage(coverage_path: Path, first_profile: Path) -> None:
+def merge_test_coverage(coverage_path: Path, *earlier_profiles: Path) -> None:
     second_profile = coverage_path.parent / "default.profdata"
     merged_profile = coverage_path.parent / "combined.profdata"
     executable, *additional = coverage_executables(coverage_path.parent.parent)
     objects = [argument for path in additional for argument in ("-object", str(path))]
-    subprocess.run(["xcrun", "llvm-profdata", "merge", "-sparse", str(first_profile),
-                    str(second_profile), "-o", str(merged_profile)], check=True)
+    subprocess.run(["xcrun", "llvm-profdata", "merge", "-sparse",
+                    *map(str, earlier_profiles), str(second_profile), "-o", str(merged_profile)], check=True)
     with coverage_path.open("w") as output:
         subprocess.run(["xcrun", "llvm-cov", "export", "-instr-profile", str(merged_profile),
                         str(executable), *objects], stdout=output, check=True)

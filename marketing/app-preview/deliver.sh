@@ -26,7 +26,7 @@ for mix in mix music-only; do
   track="$SOUND_DIR/preview-$mix.wav"
   if [[ $mix == mix && $SHAAR_MARKETING_LOCALE == he ]]; then
     track="$out/voice/preview-mix.wav"
-    rate=251000
+    rate=253250
   fi
   ffmpeg -v error -y -i "$out"/v4-picture.mp4 -i "$track" \
     -map 0:v -map 1:a -c:v copy -c:a aac -b:a "$rate" -ar 48000 -ac 2 \

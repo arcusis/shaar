@@ -41,7 +41,6 @@ for i, (label, line) in enumerate(
         ("Favorites", "A different set for each profile."),
         ("Smart Mini", "Terminal links open in the right Space."),
         ("Meetings", "Allow camera and mic in one click."),
-        ("Picture in Picture", "Keep the call in view."),
         ("Shaar Inspector", "Pick an element."),
         ("Copy for AI", "Turn it into a prompt."),
     ]

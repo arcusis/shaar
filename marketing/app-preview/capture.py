@@ -252,9 +252,7 @@ def validate(root):
             "gateway",
             "consent",
             "meeting",
-            "controls",
             "lobby",
-            "notes",
             "selected",
             "mini",
             "routed",
@@ -263,8 +261,6 @@ def validate(root):
             "prompt",
         ]
     }
-    if len({(root / f"pip-{i}.jpg").read_bytes() for i in range(75)}) != 75:
-        raise RuntimeError("Duplicate meeting frames")
     if names != expected or manifest["extensions"]:
         raise RuntimeError("Unexpected probe manifest")
     if "Selector:" not in (root / "prompt.txt").read_text():

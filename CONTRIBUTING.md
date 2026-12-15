@@ -8,19 +8,32 @@ work.
 
 - macOS 26 or later on Apple silicon
 - Xcode 26 and Swift 6.2 or later
-- Python 3 for Python tooling
+- Python 3.13 for Python tooling (`.python-version`); stock macOS Python 3.9 cannot import the hook support code
 
 ## Build and test
+
+Create the Python environment once per checkout. Scripts, hooks and the Python
+tests expect `.venv/bin/python`:
+
+```sh
+python3.13 -m venv .venv && .venv/bin/python -m pip install --require-hashes --only-binary=:all: -r scripts/release-requirements.txt
+```
 
 ```sh
 swift build
 swift test --jobs 2
 .venv/bin/python scripts/test-python.py
 swift format lint --strict --recursive Package.swift Sources Tests
-python3 scripts/check-license-headers.py
+.venv/bin/python scripts/check-license-headers.py
 .venv/bin/python scripts/check-notebook-links.py
 bash scripts/test-engine.sh
 ```
+
+`scripts/test-python.py` puts `build/ci-tools` on `PATH` for the pinned Gitleaks test. Use
+`--pattern <glob>` to run only matching modules, for example
+`.venv/bin/python scripts/test-python.py --pattern test_bundle_app`. Optional tooling has its own hash-pinned
+requirements: `Resources/Installer/requirements.txt` (DMG layout) and `marketing/requirements.txt` (website
+screenshots). Install one with the same `pip install --require-hashes --only-binary=:all: -r <file>` command.
 
 The engine test requires the pinned engine bundle. Use
 `bash scripts/bundle-app.sh --with-engine` to build an app with that engine.
@@ -51,7 +64,7 @@ Start every new source file with the MPL-2.0 header used across the repository;
 
 ## Commit and push checks
 
-After configuring `.venv` with the hash-pinned release requirements, install the
+After creating `.venv` as above, install the
 hooks and pinned lint/scan tools for this worktree:
 
 ```sh
@@ -69,7 +82,9 @@ and unstaged edits remain intact. Pre-push checks each outgoing tree and its new
 commit history. Checks include Swift formatting, license headers, Notebook links,
 actionlint, shellcheck, pins, Python tests and redacted Gitleaks scans. Run them
 manually with `PATH="$PWD/build/ci-tools:$PATH" .venv/bin/python scripts/ci-checks.py`.
-Missing tools fail rather than silently skipping checks.
+Missing tools fail rather than silently skipping checks. A manual run scans a
+snapshot of tracked plus untracked-not-ignored files with Gitleaks, so ignored
+outputs and `build/` are not read.
 
 Private-key filenames (`.p8`, `.pem`, `.key`, `.p12`, `.pfx`, conventional SSH keys
 and Sparkle private/secret keys), environment files (`.env`, `.env.*`, `*.env`,

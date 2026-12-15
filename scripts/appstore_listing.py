@@ -48,6 +48,7 @@ BOOLEAN_FIELDS = (
     "lootBox", "messagingAndChat", "parentalControls", "sharedLocation", "socialMedia",
     "socialMediaAgeRestricted", "userGeneratedContent",
 )
+EDITABLE_STATES = ("PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED")
 TEXT_LIMITS = {"promotionalText": 170, "description": 4000, "keywords": 100}
 
 
@@ -115,11 +116,18 @@ class Client:
 
 def editable_version(client: Client, app_id: str) -> dict:
     for version in client.call("GET", f"/v1/apps/{app_id}/appStoreVersions")["data"]:
-        if version["attributes"]["platform"] == "MAC_OS" and version["attributes"]["appStoreState"] in (
-            "PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED"
-        ):
+        if version["attributes"]["platform"] == "MAC_OS" and version["attributes"]["appStoreState"] in EDITABLE_STATES:
             return version
     sys.exit("error: no editable macOS App Store version.")
+
+
+def editable_app_info(client: Client, app_id: str) -> dict:
+    """The app info record being edited. Once a version is live, the app also has a read-only live record."""
+    for info in client.call("GET", f"/v1/apps/{app_id}/appInfos")["data"]:
+        attributes = info["attributes"]
+        if (attributes.get("state") or attributes.get("appStoreState")) in EDITABLE_STATES:
+            return info
+    sys.exit("error: no editable App Store app info record.")
 
 
 def localization(client: Client, path: str, locale: str) -> dict:
@@ -156,7 +164,7 @@ def apply_listing(client: Client, listing: dict) -> None:
     loc = localization(client, f"/v1/appStoreVersions/{version['id']}/appStoreVersionLocalizations", app["locale"])
     client.patch("appStoreVersionLocalizations", loc["id"], {k: v for k, v in version_text.items() if k != "copyright"})
 
-    info = client.call("GET", f"/v1/apps/{app['appleId']}/appInfos")["data"][0]
+    info = editable_app_info(client, app["appleId"])
     info_loc = localization(client, f"/v1/appInfos/{info['id']}/appInfoLocalizations", app["locale"])
     client.patch("appInfoLocalizations", info_loc["id"],
                  {"subtitle": info_text["subtitle"], "privacyPolicyUrl": info_text["privacyPolicyUrl"]})
@@ -197,13 +205,33 @@ def apply_price(client: Client, app_id: str, pricing: dict) -> None:
 
 def apply_availability(client: Client, app_id: str, availability: dict) -> None:
     excluded = set(availability["excludedTerritories"])
+    wanted_for_new = availability["availableInNewTerritories"]
     current = client.call("GET", f"/v1/apps/{app_id}/appAvailabilityV2")["data"]
     entries = all_pages(client, f"/v2/appAvailabilities/{current['id']}/territoryAvailabilities?include=territory&limit=200")
+    wanted = {entry["relationships"]["territory"]["data"]["id"]: entry["relationships"]["territory"]["data"]["id"] not in excluded
+              for entry in entries}
+    if current.get("attributes", {}).get("availableInNewTerritories") != wanted_for_new:
+        # A territory availability cannot change this setting; only a new availability record carries it.
+        replace_availability(client, app_id, wanted_for_new, wanted)
+        return
     for entry in entries:
         territory = entry["relationships"]["territory"]["data"]["id"]
-        wanted = territory not in excluded
-        if entry["attributes"]["available"] != wanted:
-            client.patch("territoryAvailabilities", entry["id"], {"available": wanted})
+        if entry["attributes"]["available"] != wanted[territory]:
+            client.patch("territoryAvailabilities", entry["id"], {"available": wanted[territory]})
+
+
+def replace_availability(client: Client, app_id: str, available_in_new_territories: bool, wanted: dict[str, bool]) -> None:
+    """Create the app's availability with `availableInNewTerritories` and one entry per territory."""
+    client.call("POST", "/v2/appAvailabilities", {
+        "data": {"type": "appAvailabilities", "attributes": {"availableInNewTerritories": available_in_new_territories},
+                 "relationships": {
+                     "app": {"data": {"type": "apps", "id": app_id}},
+                     "territoryAvailabilities": {"data": [{"type": "territoryAvailabilities", "id": f"${{{territory}}}"}
+                                                          for territory in wanted]}}},
+        "included": [{"type": "territoryAvailabilities", "id": f"${{{territory}}}", "attributes": {"available": available},
+                      "relationships": {"territory": {"data": {"type": "territories", "id": territory}}}}
+                     for territory, available in wanted.items()],
+    })
 
 
 def upload_asset(client: Client, kind: str, set_kind: str, set_id: str, path: Path, extra: dict | None = None) -> str:

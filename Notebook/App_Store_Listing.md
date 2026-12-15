@@ -11,6 +11,8 @@ Shaar's App Store Connect record is the macOS app for `com.arcusis.browser`, ver
 
 English (`en-US`) is the primary locale. `localizations` adds other locales, today Hebrew (`he`), with their own subtitle, promotional text, description and keywords; `apply` creates a missing localization. The Hebrew text follows [[Hebrew_Glossary]] and is written for Hebrew readers, not translated line by line. Until a locale has its own screenshots and app preview, App Store Connect shows the primary locale's media.
 
+`apply` edits the app info record in an editable state (not the read-only live one) and sends `availableInNewTerritories` by creating the app availability record, since a territory entry cannot carry it; that call is unverified against the live API.
+
 Change the listing by editing `listing.json` and running `apply`; edits made only in App Store Connect are overwritten on the next `apply`. `media` checks both sets first and refuses if either already has assets, before uploading anything. `preview` deletes a locale's app preview and uploads the replacement. Both need an editable version: while a version waits for review, remove it from review first. The script signs its token with `cryptography`, which the repository `.venv` provides; the system `python3` lacks it.
 
 ## Decisions

@@ -52,7 +52,7 @@ Limits: the engine must be App Sandbox safe before a package with the engine pas
 
 1. In repository settings, set Pages → Source to **GitHub Actions**. In Environments → `github-pages`, add the deployment tag rule `v*`, because the workflow deploys from the release tag ref.
 2. Create `.venv` and install the hash-pinned checker dependencies:
-   `python3 -m venv .venv && .venv/bin/python -m pip install --require-hashes --only-binary=:all: -r scripts/release-requirements.txt`.
+   `python3.13 -m venv .venv && .venv/bin/python -m pip install --require-hashes --only-binary=:all: -r scripts/release-requirements.txt`.
 3. Build once so SwiftPM fetches Sparkle's tools. Then run `build/swiftpm/default/artifacts/sparkle/Sparkle/bin/generate_keys --account <SHAAR_SPARKLE_KEY_ACCOUNT>` and put the printed public key in `SHAAR_SPARKLE_PUBLIC_ED_KEY`. The private key stays in the login keychain. Keep a private backup of it (`generate_keys -x`): without it, installed copies can never accept another update.
 4. Store notarization credentials as a `notarytool` keychain profile, and pass its name as `NOTARY_PROFILE` when the default in `release.sh` does not match.
 5. The release host needs the `Developer ID Application: Arcusis LTD (F9Z784RA6D)` certificate. `release.sh` signs with the SHA-1 hash that `scripts/signing_identity.py` picks: the valid identity with that name whose certificate expires last. Renew the certificate before it expires and keep the old one until then; never revoke a Developer ID certificate that signed a shipped release, because Gatekeeper then rejects those copies. `SIGN_IDENTITY` overrides the choice.

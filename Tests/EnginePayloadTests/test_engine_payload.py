@@ -528,6 +528,14 @@ class EnginePayloadTests(unittest.TestCase):
                 self.assertFalse(report["payload_match"])
                 self.assertEqual(report["reason"], "inventory contains symlink cycle")
 
+    def test_symlink_chain_climbing_above_the_framework_root_fails_closed(self):
+        # Each target is inside the root when read alone; resolving d/l through d/s climbs out.
+        links = {"d/s": "../x", "d/l": "s/../.."}
+        report = self.fixture(links=links)
+        self.assertFalse(report["archive_metadata_verified"])
+        self.assertFalse(report["payload_match"])
+        self.assertEqual(report["reason"], "inventory contains escaping symlink")
+
     def test_malformed_signature_commands_and_unsupported_formats_fail_closed(self):
         for mutation in ("nonterminal", "bad_commands", "bad_segment", "unsafe_linkedit", "fat"):
             with self.subTest(mutation=mutation):

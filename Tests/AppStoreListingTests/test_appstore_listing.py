@@ -49,6 +49,73 @@ class ListingFileTests(unittest.TestCase):
                 listing_module.load_listing(path)
 
 
+class FakeClient:
+    """Answers GETs from a table and records every write."""
+
+    def __init__(self, responses):
+        self.responses = responses
+        self.writes = []
+
+    def call(self, method, path, body=None):
+        if method == "GET":
+            return self.responses[path]
+        self.writes.append((method, path, body))
+        return {}
+
+    def patch(self, kind, ident, attributes):
+        self.writes.append(("PATCH", f"/v1/{kind}/{ident}", attributes))
+
+
+def app_info(ident, state):
+    return {"id": ident, "attributes": {"state": state}}
+
+
+class AppInfoTests(unittest.TestCase):
+    def test_picks_the_editable_record_when_a_live_one_exists(self):
+        client = FakeClient({"/v1/apps/1/appInfos": {"data": [
+            app_info("live", "READY_FOR_DISTRIBUTION"), app_info("draft", "PREPARE_FOR_SUBMISSION")]}})
+        self.assertEqual(listing_module.editable_app_info(client, "1")["id"], "draft")
+
+    def test_exits_when_no_record_is_editable(self):
+        client = FakeClient({"/v1/apps/1/appInfos": {"data": [app_info("live", "READY_FOR_DISTRIBUTION")]}})
+        with self.assertRaises(SystemExit):
+            listing_module.editable_app_info(client, "1")
+
+
+def territory_entry(ident, territory, available):
+    return {"id": ident, "attributes": {"available": available},
+            "relationships": {"territory": {"data": {"id": territory}}}}
+
+
+class AvailabilityTests(unittest.TestCase):
+    def client(self, available_in_new_territories):
+        entries_path = "/v2/appAvailabilities/av/territoryAvailabilities?include=territory&limit=200"
+        return FakeClient({
+            "/v1/apps/1/appAvailabilityV2": {"data": {
+                "id": "av", "attributes": {"availableInNewTerritories": available_in_new_territories}}},
+            entries_path: {"data": [territory_entry("t1", "USA", True), territory_entry("t2", "CHN", True)]},
+        })
+
+    def test_patches_only_changed_territories_when_the_new_territory_setting_matches(self):
+        client = self.client(True)
+        listing_module.apply_availability(
+            client, "1", {"availableInNewTerritories": True, "excludedTerritories": ["CHN"]})
+        self.assertEqual(client.writes, [("PATCH", "/v1/territoryAvailabilities/t2", {"available": False})])
+
+    def test_sends_the_new_territory_setting_when_it_differs(self):
+        client = self.client(False)
+        listing_module.apply_availability(
+            client, "1", {"availableInNewTerritories": True, "excludedTerritories": ["CHN"]})
+        (method, path, body), = client.writes
+        self.assertEqual((method, path), ("POST", "/v2/appAvailabilities"))
+        self.assertIs(body["data"]["attributes"]["availableInNewTerritories"], True)
+        availability = {item["relationships"]["territory"]["data"]["id"]: item["attributes"]["available"]
+                        for item in body["included"]}
+        self.assertEqual(availability, {"USA": True, "CHN": False})
+        linked = [ref["id"] for ref in body["data"]["relationships"]["territoryAvailabilities"]["data"]]
+        self.assertEqual(linked, [item["id"] for item in body["included"]])
+
+
 class TokenTests(unittest.TestCase):
     def test_token_is_an_es256_jwt_for_app_store_connect(self):
         try:
@@ -68,7 +135,7 @@ if __name__ == "__main__":
     unittest.main()
 
 
-class FakeClient:
+class FakeMediaClient:
     """Answers the App Store Connect reads the media commands make and records writes."""
 
     def __init__(self, screenshots: list, previews: list) -> None:
@@ -101,13 +168,13 @@ class MediaTests(unittest.TestCase):
         self.video.write_bytes(b"mp4")
 
     def test_media_refuses_a_filled_preview_set_before_uploading_screenshots(self):
-        client = FakeClient(screenshots=[], previews=[{"id": "old"}])
+        client = FakeMediaClient(screenshots=[], previews=[{"id": "old"}])
         with mock.patch.object(listing_module, "upload_asset") as upload, self.assertRaises(SystemExit):
             listing_module.upload_media(client, self.listing, self.folder, self.video)
         upload.assert_not_called()
 
     def test_preview_deletes_the_old_preview_then_uploads_the_new_one(self):
-        client = FakeClient(screenshots=[], previews=[{"id": "old"}])
+        client = FakeMediaClient(screenshots=[], previews=[{"id": "old"}])
         with mock.patch.object(listing_module, "upload_asset") as upload:
             listing_module.replace_preview(client, self.listing, self.video)
         self.assertEqual(client.writes, [("DELETE", "/v1/appPreviews/old")])

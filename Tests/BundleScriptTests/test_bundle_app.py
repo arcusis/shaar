@@ -158,6 +158,7 @@ class BundleAppTests(unittest.TestCase):
         self.env = os.environ.copy()
         self.env.update(
             PATH=f"{self.tools}:{self.env['PATH']}",
+            PYTHON=sys.executable,
             BUNDLE_TEST_LOG=str(self.log),
             BUNDLE_TEST_BIN=str(self.binary_dir),
             BUNDLE_TEST_FRAMEWORK=str(self.framework),
@@ -372,6 +373,21 @@ class BundleAppTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("incompatible with SHAAR_DISTRIBUTION=appstore", result.stderr)
         self.assertEqual(self._log(), "")
+
+    def test_missing_python_names_the_bootstrap_command_before_building(self):
+        result = self._run(env=dict(self.env, PYTHON=str(self.root / "missing/bin/python")))
+
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("python3.13 -m venv .venv", result.stderr)
+        self.assertIn("scripts/release-requirements.txt", result.stderr)
+        self.assertEqual(self._log(), "")
+
+    def test_default_python_is_the_repository_venv(self):
+        environment = {name: value for name, value in self.env.items() if name != "PYTHON"}
+        result = self._run(env=environment)
+
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("error: .venv/bin/python not found", result.stderr)
 
     def test_unknown_distribution_is_rejected_before_building(self):
         result = self._run(env=dict(self.env, SHAAR_DISTRIBUTION="enterprise"))

@@ -198,7 +198,7 @@ public enum CommandLauncher {
       ($0.visitCount, $0.lastVisit) > ($1.visitCount, $1.lastVisit)
     }
     for entry in history
-    where entry.profileID == profileID && !open.contains(pageKey(entry.address)) {
+    where entry.profileID == profileID && !open.contains(CommandText.pageKey(entry.address)) {
       guard top.admits(entry), entry.destination != nil else { continue }
       top.insert(entry)
     }
@@ -218,10 +218,10 @@ public enum CommandLauncher {
     var keys: Set<String> = []
     keys.reserveCapacity(session.selectedSpace.tabs.count + session.favoritePages.count)
     for tab in session.selectedSpace.tabs {
-      keys.insert(pageKey(tab.url.absoluteString))
+      keys.insert(CommandText.pageKey(tab.url.absoluteString))
     }
     for page in session.favoritePages where favoriteIDs.contains(page.favoriteID) {
-      keys.insert(pageKey(page.tab.url.absoluteString))
+      keys.insert(CommandText.pageKey(page.tab.url.absoluteString))
     }
     return keys
   }
@@ -348,30 +348,5 @@ public enum CommandLauncher {
     guard let folderID = tab.folderID else { return false }
     let path = space.folderPath(to: folderID).reversed().map(\.name).joined(separator: " / ")
     return CommandText.matches(query, path)
-  }
-
-  /// Compares pages so "https://site.example" and "https://site.example/" are one page.
-  static func pageKey(_ address: String) -> String {
-    var components = URLComponents(string: address)
-    if let scheme = components?.scheme?.lowercased() {
-      components?.scheme = scheme
-      if (scheme == "https" && components?.port == 443)
-        || (scheme == "http" && components?.port == 80)
-      {
-        components?.port = nil
-      }
-    }
-    if let host = components?.host {
-      let normalizedHost = host.lowercased()
-      components?.host =
-        normalizedHost.hasSuffix(".")
-        ? String(normalizedHost.dropLast()) : normalizedHost
-    }
-    components?.fragment = nil
-    let normalized = components?.string ?? address
-    guard normalized.hasSuffix("/"), URL(string: normalized)?.path() == "/" else {
-      return normalized
-    }
-    return String(normalized.dropLast())
   }
 }

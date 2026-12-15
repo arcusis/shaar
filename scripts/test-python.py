@@ -32,12 +32,18 @@ def junit_output_path(value: str) -> Path:
     if path.parent.exists() and not path.parent.is_dir():
         raise argparse.ArgumentTypeError(f"parent is not a directory: {path.parent}")
     return path
+
+
 def matches_pattern(test_file: Path, pattern: str | None) -> bool:
     """Match a glob against the module name (test_x) or its path under Tests (Dir/test_x.py)."""
     if pattern is None:
         return True
     relative = test_file.relative_to(TESTS_ROOT).as_posix()
     return fnmatch.fnmatchcase(test_file.stem, pattern) or fnmatch.fnmatchcase(relative, pattern)
+
+
+def matches_any_pattern(test_file: Path, patterns: list[str] | None) -> bool:
+    return not patterns or any(matches_pattern(test_file, pattern) for pattern in patterns)
 
 
 def prepend_ci_tools() -> None:
@@ -140,8 +146,9 @@ class ImportFailureTest(unittest.TestCase):
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--junit", type=junit_output_path)
-    parser.add_argument("--pattern", help="Only run test modules whose name or Tests path matches this glob, "
-                                          "for example test_bundle_app or 'HookTests/*'")
+    parser.add_argument("--pattern", action="append",
+                        help="Only run test modules whose name or Tests path matches this glob, for example "
+                             "test_bundle_app or 'HookTests/*'. Repeat to run the union of several globs")
     options = parser.parse_args()
     prepend_ci_tools()
     sys.path.insert(0, str(REPOSITORY_ROOT))
@@ -164,7 +171,7 @@ def main() -> int:
                 path, ValueError(f"Python test file must not be a symlink: {path}")
             ))
         test_files = [path for path in test_files
-                      if not path.is_symlink() and matches_pattern(path, options.pattern)]
+                      if not path.is_symlink() and matches_any_pattern(path, options.pattern)]
         discovered_files += len(symlinked_files)
         if not test_files and not symlinked_files:
             continue

@@ -7,7 +7,8 @@ set -eu
 root=$(git rev-parse --show-toplevel)
 stage=$(basename "$0")
 cd "$root"
-if { [ "$stage" = pre-commit ] || [ "$stage" = pre-push ]; } && [ -f scripts/hook-checks.py ]; then
+case "$stage" in pre-commit | commit-msg | pre-push) managed=1 ;; *) managed=0 ;; esac
+if [ "$managed" = 1 ] && [ -f scripts/hook-checks.py ]; then
   if [ ! -x .venv/bin/python ]; then
     echo 'Shaar hooks require the configured .venv Python; see CONTRIBUTING.md.' >&2
     exit 1
@@ -16,7 +17,7 @@ if { [ "$stage" = pre-commit ] || [ "$stage" = pre-push ]; } && [ -f scripts/hoo
 fi
 # Keep prior guards active when checking out a version predating these hooks.
 previous=$(git config --worktree --path --get shaar.previousHooksPath || true)
-if [ "$stage" = pre-commit ] || [ "$stage" = pre-push ]; then
+if [ "$managed" = 1 ]; then
   echo 'Shaar hook runner absent in this checkout; delegating to previous hooks.' >&2
 fi
 if [ -n "$previous" ] && [ -x "$previous/$stage" ]; then

@@ -78,13 +78,27 @@ changed. A stable launcher also preserves prior guards on older checkouts that
 predate this runner.
 
 Pre-commit runs the shared fast gates against the exact index, so partial staging
-and unstaged edits remain intact. Pre-push checks each outgoing tree and its new
-commit history. Checks include Swift formatting, license headers, Notebook links,
-actionlint, shellcheck, pins, Python tests and redacted Gitleaks scans. Run them
-manually with `PATH="$PWD/build/ci-tools:$PATH" .venv/bin/python scripts/ci-checks.py`.
+and unstaged edits remain intact, then only the Python and Swift tests that the
+staged paths map to (`scripts/hook_test_selection.py`). Shared code and unmapped
+paths fall back to the full suite; Swift tests run in the working tree and need
+Swift edits to be staged. Pre-push checks each outgoing tree and its new commit
+history and runs the full Python suite. Checks include Swift formatting, license
+headers, Notebook links, actionlint, shellcheck, pins, Python tests and redacted
+Gitleaks scans. Run them manually with
+`PATH="$PWD/build/ci-tools:$PATH" .venv/bin/python scripts/ci-checks.py`.
 Missing tools fail rather than silently skipping checks. A manual run scans a
 snapshot of tracked plus untracked-not-ignored files with Gitleaks, so ignored
 outputs and `build/` are not read.
+
+This repository is public, so new commits must not contain personal data. The
+pre-commit hook, pre-push hook and CI reject added lines with email addresses
+outside the reviewed allowlist, home-directory paths, machine host names and
+phone numbers. The `commit-msg` hook also rejects AI attribution trailers such as
+`Co-Authored-By` naming an AI tool and "Generated with" footers, plus personal
+paths and emails in the message. Only new content is checked; existing history is
+not rescanned. Public fixtures belong in `scripts/leak-allowlist.json` with a
+reason; see [Content leak checks](Notebook/Content_Leak_Checks.md). Rerun the
+hook installer once to add the `commit-msg` launcher to an existing checkout.
 
 Private-key filenames (`.p8`, `.pem`, `.key`, `.p12`, `.pfx`, conventional SSH keys
 and Sparkle private/secret keys), environment files (`.env`, `.env.*`, `*.env`,

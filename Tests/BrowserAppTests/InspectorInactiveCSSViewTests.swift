@@ -9,7 +9,8 @@ import Testing
 @testable import ArcusisBrowser
 
 @Suite @MainActor struct InspectorInactiveCSSViewTests {
-  @Test func inactiveDeclarationHintsRenderOffscreenInBothAppearances() async throws {
+  @Test(.enabled(if: SidebarVisualCaptureSupport.enabled, "Visual capture requires opt-in"))
+  func inactiveDeclarationHintsRenderOffscreenInBothAppearances() async throws {
     let inspector = InspectorModel(
       target: .init(tabID: UUID(), profileID: UUID(), url: URL(string: "https://example.com")!),
       engine: nil)

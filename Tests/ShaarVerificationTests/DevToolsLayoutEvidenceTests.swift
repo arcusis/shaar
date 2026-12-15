@@ -167,14 +167,4 @@ import Testing
     broken["sameWindow"] = false
     #expect(!DevToolsDockEvidence.matches(broken, open: true))
   }
-
-  @Test func closedDockRequiresThePageToFillItsContainer() {
-    let state: [AnyHashable: Any] = [
-      "open": false, "pageWidth": 1000.5, "containerWidth": 1000.0, "pageHeight": 600.0,
-    ]
-    #expect(DevToolsDockEvidence.matches(state, open: false))
-    var undersized = state
-    undersized["pageWidth"] = 998.9
-    #expect(!DevToolsDockEvidence.matches(undersized, open: false))
-  }
 }

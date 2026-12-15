@@ -48,6 +48,8 @@ import Testing
     var invalid = state
     invalid["pageWidth"] = 990.0
     #expect(!DevToolsDockEvidence.matches(invalid, open: false))
+    invalid["pageWidth"] = 998.9
+    #expect(!DevToolsDockEvidence.matches(invalid, open: false))
     invalid = state
     invalid["open"] = 0
     #expect(!DevToolsDockEvidence.matches(invalid, open: false))

@@ -216,7 +216,8 @@ private final class PendingInspectorAuditRuntime: ARCChromiumRuntime {
     #expect(inspector.details.audit.report == nil)
   }
 
-  @Test func auditAndInactiveCSSPanelsRenderOffscreenInBothAppearances() async throws {
+  @Test(.enabled(if: SidebarVisualCaptureSupport.enabled, "Visual capture requires opt-in"))
+  func auditAndInactiveCSSPanelsRenderOffscreenInBothAppearances() async throws {
     let inspector = makeInspector(tab: .accessibility)
     defer { inspector.close() }
     let finding = InspectorAuditModel.Finding(

@@ -148,7 +148,8 @@ struct RecentDownloadsTests {
     #expect(model.fileForDrag(id: id, profileID: profile, selectedProfileID: profile) == nil)
   }
 
-  @Test func recentPopoverRendersFixedDateFixtures() throws {
+  @Test(.enabled(if: SidebarVisualCaptureSupport.enabled, "Visual capture requires opt-in"))
+  func recentPopoverRendersFixedDateFixtures() throws {
     let profile = UUID(uuidString: "43b4d66a-1f9e-4fb8-91b2-7b7bda489a01")!
     let referenceDate = Date(timeIntervalSince1970: 1_798_000_000)
     let items = [

@@ -128,6 +128,7 @@ final class ProfileFavoritesGridTests: XCTestCase {
   }
 
   func testOffscreenContactSheetsForPR() async throws {
+    try XCTSkipUnless(SidebarVisualCaptureSupport.enabled, "Visual capture requires opt-in")
     let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
       .appending(path: "build/Verification/sidebar-dnd/grid")
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

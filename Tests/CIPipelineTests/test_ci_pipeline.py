@@ -1383,7 +1383,7 @@ class SwiftCoverageTests(unittest.TestCase):
         targets = re.findall(r'\.testTarget\(\s*name:\s*"([^"]+)"', (ROOT / "Package.swift").read_text())
         self.assertCountEqual(STAGES.SPLIT_TEST_TARGETS, targets)
 
-    def test_coverage_merges_both_profiles_and_exports_each_product_once(self):
+    def test_coverage_merges_every_profile_and_exports_each_product_once(self):
         for targets in (("ArcusisBrowserPackageTests",), STAGES.SPLIT_TEST_TARGETS):
             with self.subTest(targets=targets), tempfile.TemporaryDirectory() as temporary:
                 products = Path(temporary)
@@ -1396,17 +1396,50 @@ class SwiftCoverageTests(unittest.TestCase):
                     executable.touch()
                     executables.append(str(executable))
                 first = products / "other-tests.profdata"
+                second = products / "isolated-focus.profdata"
                 merged = coverage / "combined.profdata"
                 with patch.object(STAGES.subprocess, "run") as run:
-                    STAGES.merge_test_coverage(coverage / "ArcusisBrowser.json", first)
+                    STAGES.merge_test_coverage(coverage / "ArcusisBrowser.json", first, second)
                 merge, export = run.call_args_list
                 self.assertEqual(merge.args[0], ["xcrun", "llvm-profdata", "merge", "-sparse", str(first),
-                                                str(coverage / "default.profdata"), "-o", str(merged)])
+                                                str(second), str(coverage / "default.profdata"),
+                                                "-o", str(merged)])
                 expected = ["xcrun", "llvm-cov", "export", "-instr-profile", str(merged), executables[0]]
                 for executable in executables[1:]:
                     expected.extend(["-object", executable])
                 self.assertEqual(export.args[0], expected)
                 self.assertTrue(merge.kwargs["check"] and export.kwargs["check"])
+
+    def swift_test_commands(self):
+        checks = unittest.mock.Mock()
+        checks.run.return_value = 0
+        checks.directory = Path("/tmp/unit-reports")
+        with (
+            patch.object(STAGES, "prepare_coverage", return_value=Path("/tmp/cov/codecov/ArcusisBrowser.json")),
+            patch.object(STAGES, "run_swift_tests", return_value=0) as run,
+            patch.object(STAGES, "require_exact_test_cases"),
+            patch.object(STAGES, "preserve_test_reports"),
+            patch.object(STAGES, "merge_test_coverage"),
+            patch.object(STAGES.shutil, "copyfile"),
+        ):
+            STAGES.test_commands(checks)
+        return [call.args[2] for call in run.call_args_list]
+
+    def test_unit_stage_runs_most_tests_in_parallel_and_timing_tests_alone(self):
+        main, focus, timing = self.swift_test_commands()
+        self.assertNotIn("--no-parallel", main)
+        for skipped in (STAGES.ISOLATED_FOCUS_TEST, STAGES.SERIAL_TIMING_FILTER, STAGES.BENCHMARK_FILTER):
+            self.assertIn(skipped, main[main.index("--skip") :])
+        self.assertEqual(focus[focus.index("--filter") + 1], STAGES.ISOLATED_FOCUS_TEST)
+        self.assertEqual(timing[timing.index("--filter") + 1], STAGES.SERIAL_TIMING_FILTER)
+        self.assertIn("--no-parallel", focus)
+        self.assertIn("--no-parallel", timing)
+
+    def test_serial_timing_tests_exist_once_in_the_swift_sources(self):
+        sources = "\n".join(path.read_text() for path in (ROOT / "Tests").rglob("*.swift"))
+        for name in STAGES.SERIAL_TIMING_TESTS:
+            with self.subTest(test=name):
+                self.assertEqual(len(re.findall(rf"func {name}\(", sources)), 1)
 
     def test_missing_bundles_and_partial_split_products_fail_before_export(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -1516,7 +1549,9 @@ class SwiftReportTests(unittest.TestCase):
                               '<testcase name="focus()"/></testsuite></testsuites>')
             SWIFT_REPORTS.write_reports(log, directory)
             self.assertEqual(ET.parse(directory / "xctest.xml").getroot().get("tests"), "0")
-            STAGES.require_isolated_focus_result(directory, "Example.focus")
+            STAGES.require_exact_test_cases(directory, ("focus",))
+            with self.assertRaisesRegex(RuntimeError, "exactly once"):
+                STAGES.require_exact_test_cases(directory, ("focus", "other"))
             native.write_text('<testsuite><testcase name="focus()"/><testcase name="other()"/></testsuite>')
             with self.assertRaisesRegex(ValueError, "native XML contains 2 cases"):
                 SWIFT_REPORTS.write_reports(log, directory)

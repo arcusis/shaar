@@ -140,22 +140,36 @@ struct DesktopCaptureConsentTests {
   @Test func sourceDiscoveryHandlesDeniedAndUnavailableScreenAccess() async throws {
     let store = store()
     let capture = try request(store)
+    #expect(store.requestDesktopCapture(capture))
+    let tabSource = "tab:\(capture.tabID.uuidString):0"
+    var enumerationCount = 0
     let denied = DesktopCapturePicker(
       request: capture,
       store: store,
       hasScreenRecordingAccess: { false },
       requestScreenRecordingAccess: { false },
-      shareableContent: { throw CocoaError(.fileReadUnknown) }
+      shareableContent: {
+        enumerationCount += 1
+        throw CocoaError(.fileReadUnknown)
+      }
     )
     await denied.loadSources()
+    #expect(enumerationCount == 0)
+    #expect(store.desktopCaptureSources[capture.id] == [tabSource])
 
+    store.desktopCaptureSources[capture.id] = nil
     let unavailable = DesktopCapturePicker(
       request: capture,
       store: store,
       hasScreenRecordingAccess: { true },
-      shareableContent: { throw CocoaError(.fileReadUnknown) }
+      shareableContent: {
+        enumerationCount += 1
+        throw CocoaError(.fileReadUnknown)
+      }
     )
     await unavailable.loadSources()
+    #expect(enumerationCount == 1)
+    #expect(store.desktopCaptureSources[capture.id] == [tabSource])
   }
 
   @Test func requestsScreenRecordingPermissionBeforeEnumeratingSources() async throws {

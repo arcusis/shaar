@@ -7,6 +7,7 @@ import importlib.util
 import io
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -108,6 +109,57 @@ class CommitMessageHookTests(RepositoryCase):
         subprocess.run([str(launcher), "message-file"], cwd=self.root, check=True)
         self.assertEqual((self.root / "recorded-arguments").read_text().split(),
                          ["scripts/hook-checks.py", "commit-msg", "message-file"])
+
+
+class LinkedWorktreeInstallTests(RepositoryCase):
+    """A new linked worktree inherits the main checkout's worktree config, launcher path included."""
+
+    def setUp(self):
+        super().setUp()
+        self.repository.commit("base", {".githooks/run.sh": (ROOT / ".githooks/run.sh").read_bytes()})
+        self.prior = self.root / "previous-hooks"
+        self.prior.mkdir()
+        for name in ("pre-commit", "pre-push", "commit-msg"):
+            hook = self.prior / name
+            hook.write_text("#!/bin/sh\necho ran >> guard-runs\n")
+            hook.chmod(0o755)
+        self.repository.git("config", "--local", "core.hooksPath", str(self.prior))
+        self.main_hooks = hook_support.install_hooks(self.root)
+        outside = tempfile.TemporaryDirectory(prefix="shaar-linked-test-")
+        self.addCleanup(outside.cleanup)
+        self.linked = Path(outside.name).resolve() / "linked"
+        self.repository.git("worktree", "add", "--quiet", str(self.linked), "-b", "linked")
+        linked_directory = Path(self.repository.git("-C", str(self.linked), "rev-parse", "--absolute-git-dir"))
+        shutil.copy(self.root / ".git/config.worktree", linked_directory / "config.worktree")
+
+    def previous_of(self, root: Path) -> str | None:
+        return hook_support.config(root, "shaar.previousHooksPath", scope="--worktree")
+
+    def test_install_skips_the_inherited_main_launcher_and_is_idempotent(self):
+        self.assertEqual(hook_support.config(self.linked, "core.hooksPath"), str(self.main_hooks))
+        installed = hook_support.install_hooks(self.linked)
+        self.assertNotEqual(installed, self.main_hooks)
+        self.assertEqual(hook_support.install_hooks(self.linked), installed)
+        self.assertEqual(self.previous_of(self.linked), str(self.prior))
+        self.assertEqual(hook_support.config(self.linked, "core.hooksPath"), str(installed))
+        self.assertEqual(self.previous_of(self.root), str(self.prior))
+        self.assertEqual(hook_support.config(self.root, "core.hooksPath"), str(self.main_hooks))
+
+    def test_linked_launcher_runs_the_previous_hook_once(self):
+        installed = hook_support.install_hooks(self.linked)
+        subprocess.run([str(installed / "commit-msg"), "message-file"], cwd=self.linked, check=True, timeout=30)
+        self.assertEqual((self.linked / "guard-runs").read_text().split(), ["ran"])
+
+    def test_reinstall_repairs_a_chain_saved_as_another_launcher(self):
+        installed = hook_support.install_hooks(self.linked)
+        self.repository.git("-C", str(self.linked), "config", "--worktree", "shaar.previousHooksPath", str(self.main_hooks))
+        self.assertEqual(hook_support.install_hooks(self.linked), installed)
+        self.assertEqual(self.previous_of(self.linked), str(self.prior))
+
+    def test_launchers_chaining_in_a_loop_are_refused(self):
+        self.repository.git("config", "--worktree", "shaar.previousHooksPath", str(self.main_hooks))
+        with self.assertRaisesRegex(ValueError, "loop"):
+            hook_support.install_hooks(self.linked)
 
 
 class PreCommitFlowTests(RepositoryCase):

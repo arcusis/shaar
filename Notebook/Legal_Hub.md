@@ -23,10 +23,13 @@ The text is a draft that needs owner review before the manual website deploy. It
 | Bug report stays local | `Sources/ArcusisBrowser/BugReportArchive.swift` |
 | Handoff | `Sources/ArcusisBrowser/BrowserHandoff.swift`, `BrowserWindow.swift` |
 | Agent bridge on loopback | `Sources/ArcusisBrowser/AgentBridgeModel.swift`, `AgentBridgeView.swift` |
+| Agent bridge powers (page script execution, response bodies, screenshots, same-origin navigate and reload), ten-minute grant, no private windows | `ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/devtools/shaar_agent_bridge.cc` (`AllowsPageMethod`, `kGrantLifetime`, private-session check) |
+| USB, serial, HID and Bluetooth chooser for sites | `Sources/ArcusisBrowser/DeviceChooser.swift`, `BrowserRuntimeEvents.swift`, `Resources/Localizations/InfoPlist.xcstrings` |
 | Component and extension updater limits | [[Engine_Module_storage-keychain]], [[Engine_Ardia_Inventory]] |
 
 ## Limits
 
+- The App Store sandbox (`Resources/Signing/AppStore.entitlements`) has no USB or Bluetooth entitlement. The privacy page says those devices may be unavailable or limited in that edition. Confirm the real behavior with a Mac App Store test build and tighten the wording.
 - The engine is built outside this repository from pinned Chromium plus patches, so its own network traffic (component updater, extension updates, any crash upload from the Developer ID build) is described from the patch notes, not from a capture of the shipping app. Capture the traffic of a release build before deploying the text.
 - Contact is GitHub issues and private security advisories. Add a privacy contact address, the company registration details and a governing-law choice before deploy.
 - The site is English only. A Hebrew version of the legal pages is not part of this change.

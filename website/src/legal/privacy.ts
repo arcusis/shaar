@@ -91,9 +91,9 @@ const permissionsTable = legalTable(
     ],
     ["Location", "Maps and delivery sites you allow", "Per-site prompt. macOS also asks"],
     [
-      "Bluetooth",
-      "Security keys and phones used for passkey sign-in on sites you allow",
-      "macOS prompt",
+      "USB, serial, HID and Bluetooth devices",
+      "A site you allow can ask to connect to a device you pick in Shaar's chooser, including security keys and phones used for passkey sign-in. Data from the device goes to that site, not to Arcusis",
+      "Per-site prompt and Shaar's device chooser. Bluetooth also needs a macOS permission. Mac App Store edition: the sandbox lists no USB or Bluetooth access, so these devices may be unavailable or limited there",
     ],
     [
       "Screen sharing",
@@ -151,7 +151,7 @@ function body(): string {
     <p>Shaar offers the address and title of the page in the active window to Apple's Handoff, so you can continue it on your other Apple devices that are signed in to the same Apple Account. That traffic is between your devices and Apple. You can turn it off in macOS System Settings under General, AirDrop &amp; Handoff.</p>
 
     <h2 id="websites-and-extensions">Websites, extensions and other services</h2>
-    <p>What a website or an extension does with your data is up to it and its privacy policy. An extension can read the pages you let it access, so review its permissions before you install it. If you ask Shaar to copy page details for an AI tool, Shaar puts them on your clipboard and sends them nowhere; what you paste them into is your choice. Pasting the one-time agent bridge command into a coding tool gives that tool read access to one tab, on your Mac only, until you revoke it.</p>
+    <p>What a website or an extension does with your data is up to it and its privacy policy. An extension can read the pages you let it access, so review its permissions before you install it. If you ask Shaar to copy page details for an AI tool, Shaar puts them on your clipboard and sends them nowhere; what you paste them into is your choice. Pasting the one-time agent bridge command into a coding tool gives that tool control of one tab on your Mac: it can read the page, its network responses and screenshots, run scripts in the page with your signed-in session, and reload the page or navigate within the same site. The connection is limited to your own Mac, is not available in private windows, and ends when you revoke it or after ten minutes.</p>
     <p>Our website and the download links lead to GitHub, which handles those requests under <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">its privacy statement</a>. The Mac App Store is operated by Apple under <a href="https://www.apple.com/legal/privacy/">Apple's privacy policy</a>. Apple may give us aggregate download and crash statistics for the App Store edition; they do not identify you.</p>
 
     <h2 id="this-website">This website</h2>

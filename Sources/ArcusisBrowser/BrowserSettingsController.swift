@@ -352,16 +352,27 @@ final class BrowserSettingsState {
     }
     try await profileBackend.deleteProfile(id)
     engineDeleted = true
-    try workspace.deleteProfile(id, movingSpacesTo: destinationID)
-    finished = true
-    onFinishProfileDeletion(id, true)
-    if selectedProfileID == id {
-      _ = selectProfile(destinationID ?? workspace.workspace.catalog.profiles.first?.id)
-    }
-    try preferences.removeProfile(id)
-    try workspace.flushSaves()
+    // Engine data is gone, so the profile folder must go too even when saving fails.
+    var persistenceError: Error?
     do {
-      try await removeProfileDirectory(profileDirectory)
+      try workspace.deleteProfile(id, movingSpacesTo: destinationID)
+      finished = true
+      onFinishProfileDeletion(id, true)
+      if selectedProfileID == id {
+        _ = selectProfile(destinationID ?? workspace.workspace.catalog.profiles.first?.id)
+      }
+      try preferences.removeProfile(id)
+      try workspace.flushSaves()
+    } catch {
+      persistenceError = error
+    }
+    await removeDeletedProfileDirectory(profileDirectory)
+    if let persistenceError { throw persistenceError }
+  }
+
+  private func removeDeletedProfileDirectory(_ directory: URL?) async {
+    do {
+      try await removeProfileDirectory(directory)
     } catch {
       let message = error.localizedDescription
       Logger(subsystem: "com.arcusis.browser", category: "profiles").error(

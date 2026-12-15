@@ -207,10 +207,12 @@ NSInteger HistoryQueryVisitsPerURL(NSInteger limit) {
   return MIN(maximumVisitsPerURL, MAX(2, pageHeadroom / limit + 1));
 }
 
-// Patch 0069 on #290. The shipping header stays at minor 8. This decision is
-// submitted only when the loaded engine reports minor 13 or newer.
+// Patch 0069 adds the device chooser at ABI minor 13. This decision is submitted
+// only when the loaded engine reports minor 13 or newer.
 static const uint32_t kShaarDeviceChooserABIMinor = 13;
-// Patch 0069's device chooser operation, added after the pinned public enum.
+// SHAAR_OP_DEVICE_CHOOSER_DECISION from patch 0069. The layer header does not
+// declare it, so the value is copied here.
+// Tests/EngineMigrationTests/test_devtools_command_ids.py compares it with the patched header.
 static constexpr shaar_operation kShaarDeviceChooserDecision = static_cast<shaar_operation>(1600);
 static const shaar_operation kShaarHTTPCredentialsReply = SHAAR_OP_HTTP_AUTH_CREDENTIALS_REPLY;
 
@@ -437,7 +439,7 @@ static BOOL ShaarLifecycleProbeCapable(NSDictionary *reply, NSError *error) {
   return [@[@"active", @"frozen", @"discarded"] containsObject:state];
 }
 
-// Patch 0066. The pinned engine reports a lower minor and never emits this event.
+// Patch 0066 adds the save prompt event at ABI minor 12. An older engine never emits it.
 static const uint32_t kShaarSavePromptABIMinor = 12;
 
 static BOOL ShaarScalarIsFormatOrBidi(UTF32Char scalar) {

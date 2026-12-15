@@ -6,6 +6,12 @@ Set `SOUND_DIR` to the directory containing both approved preview masters.
 The hidden App Store probe uses Apple silicon, Xcode, OpenSSL 3 and FFmpeg
 with libvpx and libx264.
 
+Pillow wheels load FriBiDi for libraqm at run time. With Homebrew, set
+`DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib` if `PIL.features.check("raqm")`
+is false. macOS drops `DYLD_*` variables when it starts the system `/bin/bash`,
+so for Hebrew run the Python steps of `render.sh` directly or from a Bash that
+is not in `/bin`. `atlas.py` and `typeplates.py` refuse Hebrew without libraqm.
+
 Run `bash render.sh --locale he` for Hebrew picture. Use `--captured` after
 the locale option to reuse a reviewed capture. The two locales have separate
 output directories. The Hebrew typography uses [Heebo under the SIL Open

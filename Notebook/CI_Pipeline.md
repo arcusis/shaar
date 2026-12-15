@@ -9,7 +9,6 @@ The Python test runner validates its optional JUnit output path during argument 
 
 `scripts/ci-evidence.py --directory` requires an existing directory and reports invalid paths before collecting evidence.
 
-`scripts/ci-evidence.py --directory` requires an existing directory and reports invalid paths before collecting evidence.
 The coverage gate names unreadable or malformed base and candidate reports directly in its error output.
 The Framework DevTools fetcher rejects a symlinked archive-cache root before downloading.
 The managed Python installer accepts only numeric major/minor versions with an optional patch component before invoking `uv`.

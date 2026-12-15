@@ -8,10 +8,13 @@ import Foundation
 public struct ShaarExtensionCatalogSnapshot: Equatable, Sendable {
   public let ids: [String]
   public let pinned: [String]
+  /// Profiles that removed a global extension on purpose, by extension ID.
+  public let optOuts: [String: Set<UUID>]
 
-  public init(ids: [String], pinned: [String]) {
+  public init(ids: [String], pinned: [String], optOuts: [String: Set<UUID>] = [:]) {
     self.ids = ids
     self.pinned = pinned
+    self.optOuts = optOuts
   }
 }
 
@@ -24,6 +27,8 @@ public actor ShaarExtensionHome {
     /// Toolbar pins shared by every profile, in pin order. Absent in files written before
     /// global pins existed, which load as "nothing pinned".
     let pinned: [String]?
+    /// Profile IDs that removed a global extension, by extension ID. Absent in older files.
+    let optOuts: [String: [String]]?
   }
 
   private struct Intent: Codable {
@@ -35,6 +40,9 @@ public actor ShaarExtensionHome {
   private let adapter: ShaarExtensionsAdapter
   private var versions: [String: String]
   private var pinned: [String]
+  /// Profiles that removed a global extension in that profile only. Reconcile skips them, so
+  /// the extension stays removed there while every other profile keeps it.
+  private var optOuts: [String: Set<UUID>]
   /// False only for a catalog written before global pins existed, until legacy pins are adopted.
   private var pinsRecorded: Bool
 
@@ -53,9 +61,11 @@ public actor ShaarExtensionHome {
         uniqueKeysWithValues: catalog.intents.map { ($0.id, $0.approvedVersion) })
       pinned = Self.pins(catalog.pinned ?? [], in: versions)
       pinsRecorded = catalog.pinned != nil
+      optOuts = Self.optOuts(catalog.optOuts ?? [:], in: versions)
     } else {
       versions = [:]
       pinned = []
+      optOuts = [:]
       pinsRecorded = true
     }
   }
@@ -63,7 +73,35 @@ public actor ShaarExtensionHome {
   public var extensionIDs: [String] { versions.keys.sorted() }
 
   public var snapshot: ShaarExtensionCatalogSnapshot {
-    ShaarExtensionCatalogSnapshot(ids: extensionIDs, pinned: pinned)
+    ShaarExtensionCatalogSnapshot(ids: extensionIDs, pinned: pinned, optOuts: optOuts)
+  }
+
+  public func isOptedOut(_ extensionID: String, profileID: UUID) -> Bool {
+    optOuts[extensionID]?.contains(profileID) == true
+  }
+
+  /// Remember that a profile removed a global extension, so reconcile leaves it removed there.
+  public func optOut(_ extensionID: String, profileID: UUID) throws {
+    guard versions[extensionID] != nil else { return }
+    try changeOptOuts { $0[extensionID, default: []].insert(profileID) }
+  }
+
+  /// Let reconcile install the extension in a profile again.
+  public func clearOptOut(_ extensionID: String, profileID: UUID) throws {
+    guard isOptedOut(extensionID, profileID: profileID) else { return }
+    try changeOptOuts {
+      $0[extensionID]?.remove(profileID)
+      if $0[extensionID]?.isEmpty == true { $0[extensionID] = nil }
+    }
+  }
+
+  private func changeOptOuts(_ change: (inout [String: Set<UUID>]) -> Void) throws {
+    let previous = optOuts
+    change(&optOuts)
+    do { try save() } catch {
+      optOuts = previous
+      throw error
+    }
   }
 
   /// Persist the approved intent before fan-out so a crash or partial failure
@@ -92,21 +130,26 @@ public actor ShaarExtensionHome {
       versions = previous
       throw error
     }
+    let targets = profileIDs.filter { !isOptedOut(extensionID, profileID: $0) }
     return await adapter.installAcrossProfiles(
-      extensionID: extensionID, approvedVersion: approvedVersion, profileIDs: profileIDs)
+      extensionID: extensionID, approvedVersion: approvedVersion, profileIDs: targets)
   }
 
   /// Stop managing an extension. Profiles keep their installed copy; the browser just no longer
-  /// installs it in new or reopened profiles and no longer shares its pin.
+  /// installs it in new or reopened profiles, no longer shares its pin and forgets which
+  /// profiles had removed it.
   public func removeApprovedInstall(_ extensionID: String) throws {
     guard versions[extensionID] != nil else { return }
     let previousVersions = versions
     let previousPins = pinned
+    let previousOptOuts = optOuts
     versions[extensionID] = nil
     pinned.removeAll { $0 == extensionID }
+    optOuts[extensionID] = nil
     do { try save() } catch {
       versions = previousVersions
       pinned = previousPins
+      optOuts = previousOptOuts
       throw error
     }
   }
@@ -154,6 +197,7 @@ public actor ShaarExtensionHome {
     var details: [String: ShaarSharedInstallResult] = [:]
     for (id, approvedVersion) in versions.sorted(by: { $0.key < $1.key }) {
       guard !Task.isCancelled else { return details }
+      guard !isOptedOut(id, profileID: profileID) else { continue }
       let result = await adapter.installAcrossProfiles(
         extensionID: id, approvedVersion: approvedVersion, profileIDs: [profileID])
       details[id] = result
@@ -165,8 +209,28 @@ public actor ShaarExtensionHome {
     let intents = versions.sorted { $0.key < $1.key }.map {
       Intent(id: $0.key, approvedVersion: $0.value)
     }
-    let data = try JSONEncoder().encode(Catalog(schemaVersion: 2, intents: intents, pinned: pinned))
-    try data.write(to: fileURL, options: .atomic)
+    let catalog = Catalog(
+      schemaVersion: 2, intents: intents, pinned: pinned, optOuts: Self.encodedOptOuts(optOuts))
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys]
+    try encoder.encode(catalog).write(to: fileURL, options: .atomic)
+  }
+
+  private static func encodedOptOuts(_ optOuts: [String: Set<UUID>]) -> [String: [String]]? {
+    let encoded = optOuts.mapValues { $0.map(\.uuidString).sorted() }.filter { !$0.value.isEmpty }
+    return encoded.isEmpty ? nil : encoded
+  }
+
+  /// Keeps opt-outs for catalog IDs with readable profile IDs, so a stale entry cannot linger.
+  private static func optOuts(
+    _ stored: [String: [String]], in versions: [String: String]
+  ) -> [String: Set<UUID>] {
+    var result: [String: Set<UUID>] = [:]
+    for (id, profiles) in stored where versions[id] != nil {
+      let ids = Set(profiles.compactMap { UUID(uuidString: $0) })
+      if !ids.isEmpty { result[id] = ids }
+    }
+    return result
   }
 
   /// Keeps first occurrences of IDs that are in the catalog, so a stale or doubled pin cannot load.

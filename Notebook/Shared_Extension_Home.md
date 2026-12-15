@@ -8,6 +8,17 @@ The extensions module (`SHAAR_MODULE_EXTENSIONS = 1300`) treats a promoted Web S
 
 Keep package identity, updates, permissions, and install policy in Chromium's extension service. Do not share an extension directory, `Profile`, or cookies across profiles. Each profile keeps its own installed instance, enable flag, incognito grant and non-extension site data. A shared extension context cannot directly run content scripts in tabs belonging to another Chromium profile.
 
+## Removing a global extension (#3856)
+
+Global is a flagship feature, so removing a copy never silently ends it. Two explicit actions exist in Settings → Extensions, in the profile's extension details and in the Global Extensions list:
+
+- **Remove from This Profile** uninstalls the copy in that profile and records a per-profile *opt-out* in `shared-extensions.json` (`optOuts`: extension ID to profile IDs, absent in older files). `ShaarExtensionHome.reconcileDetails` and the install fan-out skip opted-out profiles, so the extension is not installed there again after a restart, a profile reopen or Sync All Profiles. It stays global for every other profile and keeps its shared pin and storage. The Global Extensions list shows the profile as *Removed from this profile* with **Add Back**, which clears the opt-out and installs it again. If the uninstall fails the opt-out is rolled back.
+- **Remove from All Profiles** removes the extension from the catalog first (the same engine demote, which copies shared storage out and drops the ID, so reconcile cannot bring it back mid-removal), then uninstalls every copy and deletes its data. A copy that cannot be removed stays as a profile-only extension and the UI says so. Make Profile-Only still exists for keeping every copy.
+
+Demote and Remove from All Profiles forget the opt-outs of that ID, so a later promotion starts clean. Opt-outs for IDs outside the catalog or unreadable profile IDs are dropped on load.
+
+Reconcile cost: `SharedExtensionSettingsModel.reconcile(profileID:)` refreshes only that profile (`refresh(profileID:)`) and rebuilds the rows from the other profiles' last list; only `reload()` lists every profile. Each list carries a per-profile ticket so a slow older answer cannot replace a newer one.
+
 ## Shared storage for global extensions (#3797)
 
 Signing in once must work in every regular profile, Space and window. The storage contract is therefore split by scope:

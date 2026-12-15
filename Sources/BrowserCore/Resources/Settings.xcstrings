@@ -2893,7 +2893,20 @@
           }
         }
       }
-    }
+    },
+    "Remove from This Profile": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הסרה מהפרופיל הזה"}}}},
+    "Remove from All Profiles": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הסרה מכל הפרופילים"}}}},
+    "Remove from All Profiles…": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הסרה מכל הפרופילים…"}}}},
+    "Removing it from this profile keeps it in every other profile and it is not added back here. Removing it from all profiles deletes its data everywhere and it stops being global.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הסרה מהפרופיל הזה משאירה את התוסף בכל שאר הפרופילים, והוא לא יתווסף לכאן מחדש. הסרה מכל הפרופילים מוחקת את הנתונים שלו בכל מקום והוא מפסיק להיות גלובלי."}}}},
+    "It is removed from every profile, its data is deleted and it stops being global.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "התוסף יוסר מכל הפרופילים, הנתונים שלו יימחקו והוא יפסיק להיות גלובלי."}}}},
+    "Removed from this profile": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הוסר מהפרופיל הזה"}}}},
+    "Add Back": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הוספה מחדש"}}}},
+    "Could not remove the extension from this profile. Try again.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "לא ניתן להסיר את התוסף מהפרופיל הזה. נסו שוב."}}}},
+    "Could not remove the extension from every profile. Remove the rest in each profile.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "לא ניתן להסיר את התוסף מכל הפרופילים. הסירו את שאר העותקים בכל פרופיל בנפרד."}}}},
+    "Could not remove the extension from all profiles. Try again.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "לא ניתן להסיר את התוסף מכל הפרופילים. נסו שוב."}}}},
+    "Remove %@ from all profiles": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הסרת התוסף %@ מכל הפרופילים"}}}},
+    "Remove %@ from all profiles?": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "להסיר את %@ מכל הפרופילים?"}}}},
+    "Add %@ back to %@": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הוספת התוסף %@ בחזרה לפרופיל %@"}}}}
   },
   "version": "1.0"
 }

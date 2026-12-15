@@ -106,6 +106,7 @@ class EntitlementTests(unittest.TestCase):
                 "com.apple.security.app-sandbox",
                 JIT,
                 "com.apple.security.device.audio-input",
+                "com.apple.security.device.bluetooth",
                 "com.apple.security.device.camera",
                 "com.apple.security.files.downloads.read-write",
                 "com.apple.security.files.user-selected.read-write",

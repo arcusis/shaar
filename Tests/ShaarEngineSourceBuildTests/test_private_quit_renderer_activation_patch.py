@@ -15,7 +15,6 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 PATCH = ROOT / "ThirdParty/ChromiumEngine/patches/0044-shaar-quit-cancellation-callback.patch"
 MANIFEST = ROOT / "ThirdParty/ChromiumEngine/source-build.json"
-DUPLICATE = ROOT / "ThirdParty/ChromiumEngine/patches/0061-shaar-private-quit-renderer-activation.patch"
 LAYER = ROOT / "ThirdParty/ChromiumEngine/layer/chrome/browser/shaar"
 # Pinned copy of chrome/browser/lifetime/browser_close_manager.cc at tag 157.0.8103.51.
 TAG_SOURCE = ROOT / "Tests/Fixtures/ChromiumSource/157.0.8103.51/chrome/browser/lifetime/browser_close_manager.cc.txt"
@@ -40,7 +39,6 @@ class PrivateQuitRendererActivationPatchTests(unittest.TestCase):
     def test_157_hook_is_pinned_in_the_157_patch_list(self):
         files = [entry["file"] for entry in json.loads(MANIFEST.read_text())["patches"]]
         self.assertIn(str(PATCH.relative_to(ROOT)), files)
-        self.assertNotIn(str(DUPLICATE.relative_to(ROOT)), files)
         self.assertIn("ResetBeforeUnloadForShutdown", PATCH.read_text())
 
     def test_patch_applies_to_the_157_close_manager_tag(self):

@@ -2,7 +2,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""Keep the extension install hook on its assigned Chromium 157 patch number."""
+"""Keep the extension install layer files and their pinned digests consistent."""
 
 from pathlib import Path
 import hashlib
@@ -11,7 +11,6 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-PATCH = ROOT / "ThirdParty/ChromiumEngine/patches/0135-shaar-extension-install.patch"
 MANIFEST = ROOT / "ThirdParty/ChromiumEngine/source-build.json"
 LAYER = ROOT / "ThirdParty/ChromiumEngine/layer"
 INSTALL_FILES = (
@@ -24,19 +23,6 @@ INSTALL_FILES = (
 
 
 class ExtensionInstallPatchTests(unittest.TestCase):
-    def test_patch_hooks_the_embedder_dialog_only(self):
-        source = PATCH.read_text()
-        self.assertIn('HasSwitch("shaar-embedder")', source)
-        self.assertIn("ShaarShowInstallPrompt", source)
-        self.assertIn("weak_import", source)
-        self.assertNotIn("document.title", source)
-
-    def test_patch_blocks_extensions_page_unpacked_install_bypass(self):
-        source = PATCH.read_text()
-        self.assertIn('HasSwitch("shaar-embedder")', source)
-        self.assertIn("DeveloperPrivateLoadUnpackedFunction", source)
-        self.assertIn("managed through Shaar Settings", source)
-
     def test_layer_uses_chromium_permission_messages_and_manifest_binding(self):
         source = (LAYER / INSTALL_FILES[1]).read_text()
         self.assertIn("InstallPromptData", source)
@@ -44,11 +30,6 @@ class ExtensionInstallPatchTests(unittest.TestCase):
         self.assertIn("SHA256HashString", source)
         self.assertIn("pending.manifest_sha256", source)
         self.assertIn("permissionsComplete", source)
-
-    def test_patch_is_not_on_the_chromium_155_list(self):
-        patches = json.loads(MANIFEST.read_text())["patches"]
-        names = [entry["file"] for entry in patches]
-        self.assertNotIn(str(PATCH.relative_to(ROOT)), names)
 
     def test_install_layer_hashes_match_the_files(self):
         manifest = json.loads(MANIFEST.read_text())

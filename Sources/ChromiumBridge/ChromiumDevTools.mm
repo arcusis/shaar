@@ -34,9 +34,6 @@ NSMutableSet<NSString *> *ShaarDockTabs(ARCShaarRuntime *runtime) {
   }
   return tabs;
 }
-// SHAAR_OP_DEVTOOLS_PANEL_NETWORK_RULES from patch 0024. Checked by
-// Tests/EngineMigrationTests/test_devtools_command_ids.py.
-constexpr NSUInteger kShaarOpDevToolsPanelNetworkRules = 1080;
 
 NSError *ShaarDevToolsError(NSString *message) {
   return [NSError errorWithDomain:@"org.arcusis.shaar.engine.devtools" code:1
@@ -211,41 +208,6 @@ BOOL SubmitShaarDevTools(ARCShaarRuntime *runtime, shaar_scope scope,
 @end
 
 @implementation ARCShaarRuntime (DevToolsTransport)
-
-- (void)panelRequest:(NSUInteger)operation tabID:(NSString *)tabID
-         profileID:(NSString *)profileID windowID:(NSString *)windowID
-           payload:(NSDictionary<NSString *, id> *)payload
-        completion:(void (NS_SWIFT_UI_ACTOR ^)(NSDictionary<NSString *, id> *, NSError *))completion {
-  if (operation != SHAAR_OP_DEVTOOLS_PANEL_OPEN &&
-      operation != SHAAR_OP_DEVTOOLS_PANEL_CLOSE &&
-      operation != SHAAR_OP_DEVTOOLS_PANEL_PHASE2_COMMAND &&
-      operation != SHAAR_OP_DEVTOOLS_PANEL_SCREENCAST &&
-      operation != SHAAR_OP_DEVTOOLS_PANEL_GET_RESPONSE_BODY &&
-      operation != kShaarOpDevToolsPanelNetworkRules) {
-    completion(nil, ShaarDevToolsError(@"This panel operation is unavailable."));
-    return;
-  }
-  [self shaarDevToolsSubmit:operation tabID:tabID profileID:profileID
-                  windowID:windowID payload:payload completion:completion];
-}
-
-- (void)viewportRequest:(NSUInteger)operation tabID:(NSString *)tabID
-              profileID:(NSString *)profileID windowID:(NSString *)windowID
-              contextID:(NSString *)contextID payload:(NSDictionary<NSString *, id> *)payload
-             completion:(void (NS_SWIFT_UI_ACTOR ^)(NSDictionary<NSString *, id> *, NSError *))completion {
-  if (operation < SHAAR_OP_DEVTOOLS_VIEWPORT_OPEN ||
-      operation > SHAAR_OP_DEVTOOLS_VIEWPORT_FRAME) {
-    completion(nil, ShaarDevToolsError(@"This Viewports operation is unavailable."));
-    return;
-  }
-  if (contextID.length) {
-    [self shaarPrivateDevToolsSubmit:operation tabID:tabID windowID:windowID
-                          contextID:contextID payload:payload completion:completion];
-  } else {
-    [self shaarDevToolsSubmit:operation tabID:tabID profileID:profileID
-                    windowID:windowID payload:payload completion:completion];
-  }
-}
 
 - (void)agentBridgeRequest:(NSUInteger)operation forTabID:(NSString *)tabID
                  profileID:(NSString *)profileID windowID:(NSString *)windowID

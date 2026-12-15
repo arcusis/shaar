@@ -1,4 +1,4 @@
-# Hash-pinned dependencies of scripts/capture-marketing-screenshots.py (PNG optimization).
+# Hash-pinned dependencies of the marketing capture tooling under marketing/ (image handling).
 # Install: .venv/bin/python -m pip install --require-hashes --only-binary=:all: -r marketing/requirements.txt
 cffi==2.1.1 \
     --hash=sha256:046bfc24911b37851ee1b51aab8bffe713d89c68c6a057b09484ce9fd5f69b4e \

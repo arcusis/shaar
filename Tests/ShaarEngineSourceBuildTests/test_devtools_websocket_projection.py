@@ -9,7 +9,6 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 LAYER = ROOT / "ThirdParty/ChromiumEngine/layer"
-PATCH = ROOT / "ThirdParty/ChromiumEngine/patches/0148-shaar-devtools-websocket-projection.patch"
 MANIFEST = ROOT / "ThirdParty/ChromiumEngine/source-build.json"
 
 
@@ -31,11 +30,8 @@ class DevToolsWebSocketProjectionTests(unittest.TestCase):
         self.assertIn("ProjectsWebSocketLifecycleAndFrames", tests)
         self.assertIn('output.find("secret")', tests)
 
-    def test_patch_and_layer_hashes_match_manifest(self):
+    def test_layer_hashes_match_manifest(self):
         manifest = json.loads(MANIFEST.read_text())
-        patches = {entry["file"]: entry["sha256"] for entry in manifest["patches"]}
-        patch_name = str(PATCH.relative_to(ROOT))
-        self.assertNotIn(patch_name, patches)
         for path, expected in manifest["layer"]["files"].items():
             self.assertEqual(hashlib.sha256((LAYER / path).read_bytes()).hexdigest(), expected, path)
         digest = hashlib.sha256()

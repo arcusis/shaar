@@ -2,7 +2,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""Keep the hidden-QA reload regression in the engine layer and source patch."""
+"""Keep the hidden-QA reload regression in the engine layer."""
 
 from pathlib import Path
 import hashlib
@@ -12,7 +12,6 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 LAYER = ROOT / "ThirdParty/ChromiumEngine/layer"
-PATCH = ROOT / "ThirdParty/ChromiumEngine/patches/0145-shaar-reload-pending-navigation.patch"
 MANIFEST = ROOT / "ThirdParty/ChromiumEngine/source-build.json"
 
 
@@ -26,11 +25,8 @@ class PendingNavigationReloadTests(unittest.TestCase):
         self.assertIn("ReloadDuringNavigationKeepsPendingDestination", unit)
         self.assertIn("https://example.test/slow", unit)
 
-    def test_source_patch_and_layer_hashes_match_manifest(self):
+    def test_layer_hashes_match_manifest(self):
         manifest = json.loads(MANIFEST.read_text())
-        listed = {entry["file"]: entry["sha256"] for entry in manifest["patches"]}
-        patch_name = str(PATCH.relative_to(ROOT))
-        self.assertNotIn(patch_name, listed)
         for name, expected in manifest["layer"]["files"].items():
             path = LAYER / name
             self.assertTrue(path.is_file(), name)

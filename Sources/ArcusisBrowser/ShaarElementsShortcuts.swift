@@ -29,9 +29,6 @@ enum ShaarElementsShortcutContext: Equatable {
 }
 
 enum ShaarElementsShortcut: Equatable {
-  case focusSearch
-  case toggleVisibility
-  case editAsHTML
   case nudgeLength(Decimal)
 }
 
@@ -74,34 +71,11 @@ enum ShaarElementsShortcuts {
     for press: ShaarElementsKeyPress, context: ShaarElementsShortcutContext
   ) -> ShaarElementsShortcut? {
     switch press.key {
-    case .character(let character):
-      return characterAction(character, modifiers: press.modifiers, context: context)
-    case .return:
-      guard context == .tree, press.modifiers.isEmpty else { return nil }
-      return .editAsHTML
     case .up, .down:
       return nudge(press, context: context)
-    case .escape, .delete, .f12:
+    case .character, .return, .escape, .delete, .f12:
       return nil
     }
-  }
-
-  private static func characterAction(
-    _ character: Character, modifiers: Set<ShaarElementsModifier>,
-    context: ShaarElementsShortcutContext
-  ) -> ShaarElementsShortcut? {
-    if character == "f" || character == "F" {
-      guard modifiers == [.command] else { return nil }
-      return .focusSearch
-    }
-    if character == "h" || character == "H" {
-      guard context == .tree else { return nil }
-      guard !modifiers.contains(.command), !modifiers.contains(.option),
-        !modifiers.contains(.control)
-      else { return nil }
-      return .toggleVisibility
-    }
-    return nil
   }
 
   private static func nudge(

@@ -68,33 +68,7 @@ let package = Package(
       cxxSettings: chromiumBridgeCxxSettings,
       linkerSettings: [.linkedFramework("AppKit"), .linkedFramework("Security")]
     ),
-    // BEGIN Shaar navigation C ABI shim.
-    .target(
-      name: "ShaarEngineABIC",
-      path: "Sources/ShaarEngineABI/Navigation/CABI",
-      publicHeadersPath: "include"),
-    // BEGIN storage_keychain
-    .target(
-      name: "ShaarStorageKeychainABIC",
-      path: "Sources/ShaarEngineABI/StorageKeychain/CABI",
-      publicHeadersPath: "include"),
-    // END storage_keychain
-    .target(
-      name: "ShaarEngineABI",
-      dependencies: [
-        "ShaarEngineC",
-        "ShaarEngineABIC",
-        // BEGIN storage_keychain
-        "ShaarStorageKeychainABIC",
-        // END storage_keychain
-      ],
-      exclude: [
-        "Navigation/CABI",
-        // BEGIN storage_keychain
-        "StorageKeychain/CABI",
-        // END storage_keychain
-      ]),
-    // END Shaar navigation C ABI shim.
+    .target(name: "ShaarEngineABI"),
     .target(name: "ShaarEngineC", publicHeadersPath: "include"),
     .target(
       name: "ChromiumBridgeVerification",
@@ -138,8 +112,8 @@ let package = Package(
       name: "ShaarVerificationTests",
       dependencies: [
         "ArcusisBrowser", "BrowserCore", "ChromiumBridge", "ChromiumBridgeVerification",
-        "ShaarVerification",
+        "ShaarEngineC", "ShaarVerification",
       ]),
-    .testTarget(name: "ShaarEngineABITests", dependencies: ["ShaarEngineABI", "ShaarEngineC"]),
+    .testTarget(name: "ShaarEngineABITests", dependencies: ["ShaarEngineABI"]),
   ]
 )

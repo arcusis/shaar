@@ -56,8 +56,7 @@ Reserved directories:
 
 `devtools_frontend_revision` is `12ada949de6a27116dea47c600da5322f44c64f4`.
 
-Leave `patches/0014-shaar-devtools-theme.patch` on the Chromium 155 pin. On a
-Chromium `src` checkout, after sync:
+On a Chromium `src` checkout, after sync:
 
 ```
 python3 /path/to/shaar/scripts/stage-shaar-devtools-frontend.py \

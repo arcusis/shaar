@@ -61,10 +61,16 @@ export function Footer(): string {
       "Learn",
       [
         ["/handbook/", "Handbook"],
-        ["/privacy/", "Privacy"],
         ["/verification/", "Security"],
-        ["/license/", "License & credits"],
-        ["/notice/", "Notices"],
+      ],
+    ],
+    [
+      "Legal",
+      [
+        ["/legal/", "Legal"],
+        ["/privacy/", "Privacy"],
+        ["/terms/", "Terms & EULA"],
+        ["/copyright/", "Copyright & notices"],
       ],
     ],
     [

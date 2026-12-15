@@ -13,6 +13,10 @@ import {
 } from "./content";
 import { handbookPage } from "./handbook";
 import { escapeHtml } from "./html";
+import { copyrightPage } from "./legal/copyright";
+import { legalHubPage } from "./legal/hub";
+import { privacyPage } from "./legal/privacy";
+import { termsPage } from "./legal/terms";
 
 const source = `${repository}/blob/production`;
 
@@ -70,19 +74,10 @@ pnpm install --frozen-lockfile
 pnpm check
 pnpm wrangler dev</code></pre><p>Local development needs no Cloudflare token. See <a href="${source}/website/README.md">website setup</a> for hosting and release-content maintenance.</p>`,
     },
-    {
-      path: "/privacy/",
-      title: "Privacy",
-      heading: "Privacy",
-      description:
-        "What this website stores, what the browser keeps locally, and when network services are involved.",
-      body: `<h2>This website</h2><p>No third-party trackers, analytics scripts, embedded videos, advertising or external font requests. Images, fonts, styles and scripts are served from this site. No account or cookies are needed.</p><p>Your browser contacts Cloudflare to load the site; Cloudflare processes connection information, including IP addresses, to serve and protect it. See <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare's privacy policy</a>.</p><p>Download and source links take you to GitHub, which handles those requests under <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">its own privacy policy</a>.</p>
-        <h2>Profiles and local data</h2><p>In the Shaar app, each profile keeps its own cookies, website sign-ins, history and extensions. Spaces that deliberately share a profile also share its website account data. Spaces themselves organize tabs, folders and theme colors.</p><p>The app uses the local <code>Arcusis Browser</code> Application Support folder for existing browser data. The historical folder name and bundle identifier preserve access to that state.</p>
-        <h2>Websites and extensions</h2><p>Visiting a website sends requests to that website. Signing in to Google or Microsoft contacts their services and any identity provider your organization uses. Installed extensions can have access granted by their permissions; review those before installing.</p>
-        <h2>Permissions</h2><p>Camera and microphone requests use native consent associated with the requesting origin, page and profile. macOS permissions also apply. Unsupported website permission types are denied. See <a href="${source}/Notebook/Media_Consent.md">media consent behavior and verification limits</a>.</p>
-        <h2>Application updates</h2><p>Published release builds check the public <a href="${appcast}">Sparkle appcast on GitHub Pages</a> and download updates from GitHub Releases. Development builds do not check for updates.</p>
-        <h2>Source</h2><p>These are specific storage and network boundaries, not a claim that all browser activity remains offline. The <a href="${repository}">source</a> and <a href="${source}/Notebook/Profile_Space_Isolation.md">profile isolation notes</a> are public.</p>`,
-    },
+    privacyPage(),
+    legalHubPage(),
+    termsPage(),
+    copyrightPage(),
     {
       path: "/verification/",
       title: "Security & verification",
@@ -101,7 +96,7 @@ spctl --assess --type execute --verbose=4 /Applications/Shaar.app</code></pre><p
       heading: "License and credits",
       description:
         "Shaar is licensed under the Mozilla Public License 2.0. Dependencies retain their own licenses.",
-      body: `<h2>Shaar</h2><p>Copyright © 2026 Arcusis LTD. Source available at <a href="${repository}">arcusis/shaar</a>.</p><h2>Credits</h2><p>Shaar's browser design is inspired by Arc, made by The Browser Company. Shaar is independent and is not affiliated with, sponsored by or endorsed by The Browser Company.</p><p>Built on <a href="https://www.chromium.org/">Chromium</a> through the Shaar engine, with <a href="https://sparkle-project.org/">Sparkle</a> for updates and <a href="https://publicsuffix.org/">Public Suffix List</a> data. See <a href="${source}/CREDITS.md">full project credits</a> and <a href="/notice/">third-party notices</a>.</p><p>This website uses Cabinet Grotesk and Switzer by Indian Type Foundry under the <a href="https://www.fontshare.com/licenses/itf-ffl">ITF Free Font License</a>, self-hosted from Fontshare, and Geist Mono by Vercel under the SIL Open Font License 1.1 (<a href="/licenses/Geist-Mono-OFL.txt">license</a>).</p><h2 id="mpl">Mozilla Public License 2.0</h2><p>The repository license follows verbatim. <a href="/licenses/MPL-2.0.txt">Download the license text</a>.</p><pre class="license-text" tabindex="0">${escapeHtml(license)}</pre>`,
+      body: `<h2>Shaar</h2><p>Copyright © 2026 Arcusis LTD. Source available at <a href="${repository}">arcusis/shaar</a>.</p><h2>Credits</h2><p>Shaar's browser design is inspired by Arc, made by The Browser Company. Shaar is independent and is not affiliated with, sponsored by or endorsed by The Browser Company.</p><p>Built on <a href="https://www.chromium.org/">Chromium</a> through the Shaar engine, with <a href="https://sparkle-project.org/">Sparkle</a> for updates and <a href="https://publicsuffix.org/">Public Suffix List</a> data. See <a href="${source}/CREDITS.md">full project credits</a> and <a href="/notice/">third-party notices</a>. The <a href="/copyright/">copyright and notices</a> page lists the main components and trademarks.</p><p>This website uses Cabinet Grotesk and Switzer by Indian Type Foundry under the <a href="https://www.fontshare.com/licenses/itf-ffl">ITF Free Font License</a>, self-hosted from Fontshare, and Geist Mono by Vercel under the SIL Open Font License 1.1 (<a href="/licenses/Geist-Mono-OFL.txt">license</a>).</p><h2 id="mpl">Mozilla Public License 2.0</h2><p>The repository license follows verbatim. <a href="/licenses/MPL-2.0.txt">Download the license text</a>.</p><pre class="license-text" tabindex="0">${escapeHtml(license)}</pre>`,
     },
     {
       path: "/notice/",

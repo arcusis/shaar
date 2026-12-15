@@ -1674,7 +1674,7 @@ html:not([data-enhanced]) :is(.workbench-panel, .craft-panel) + article {
 
 .footer-grid {
   display: grid;
-  grid-template-columns: 2fr repeat(3, 1fr);
+  grid-template-columns: 1.6fr repeat(4, 1fr);
   gap: 2rem;
   padding-block: 3.5rem 2.5rem;
 }
@@ -1959,7 +1959,8 @@ html:not([data-enhanced]) :is(.workbench-panel, .craft-panel) + article {
   color: var(--ink-3);
 }
 
-.handbook-shortcuts {
+.handbook-shortcuts,
+.legal-table {
   width: 100%;
   border-collapse: collapse;
   margin-block: 1.5rem 2rem;
@@ -1967,15 +1968,28 @@ html:not([data-enhanced]) :is(.workbench-panel, .craft-panel) + article {
 }
 
 .handbook-shortcuts th,
-.handbook-shortcuts td {
+.handbook-shortcuts td,
+.legal-table th,
+.legal-table td {
   padding: 0.75rem 0.5rem;
   text-align: start;
   border-block-end: 1px solid var(--line);
 }
 
-.handbook-shortcuts th {
+.handbook-shortcuts th,
+.legal-table th {
   font-size: var(--small);
   color: var(--ink-3);
+}
+
+.legal-table th,
+.legal-table td {
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.legal-table td:first-child {
+  color: var(--ink);
 }
 
 /* Keep whole labels visible at the edges of the horizontally scrolling lists. */

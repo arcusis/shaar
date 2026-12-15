@@ -1,0 +1,34 @@
+# Legal hub
+
+The public site has a legal hub (#3871) at `/legal/` with three documents issued by Arcusis LTD: the privacy policy (`/privacy/`), terms and EULA (`/terms/`), and copyright and notices (`/copyright/`). The pages are written in `website/src/legal/` (`privacy.ts`, `terms.ts`, `copyright.ts`, `hub.ts`, shared helpers in `shared.ts`) and linked from the site footer. `/privacy/` keeps its address because the App Store listing points to it (`marketing/appstore/listing.json`), so the listing did not change. `/license/` and `/notice/` remain as the full license and notices pages.
+
+The text is a draft that needs owner review before the manual website deploy. It is not legal advice.
+
+## Decisions
+
+- **EULA:** the Mac App Store edition uses Apple's Standard Licensed Application EULA, which App Store Connect applies when no custom EULA is entered. The listing sets none. The website download has its own short terms. MPL-2.0 section 3.2(b) lets Arcusis distribute binaries under different terms as long as they do not limit the recipient's rights in the source. A custom EULA would need Apple's minimum terms (Apple's "Instructions for Minimum Terms of Developer's End-User License Agreement") and gives nothing the Standard EULA lacks for a free app.
+- **Privacy:** "Data Not Collected" means data stays on the Mac. Every claim on the privacy page is backed by code or build scripts; see the table below. Update the page and the App Store privacy label together if the app starts to collect anything.
+
+## Where each claim comes from
+
+| Claim | Source |
+| --- | --- |
+| Updates only in the website download, Sparkle feed on GitHub Pages | `Sources/ArcusisBrowser/AppUpdater.swift`, `Sources/BrowserCore/UpdateFeed.swift`, `Sources/BrowserCore/DistributionChannel.swift`, `Package.swift`, `scripts/release-config.sh` |
+| No crash handler in the App Store package | `scripts/release-appstore.sh` (`unsupported_binaries`), [[Engine_MAS_Build]] |
+| App Sandbox entitlements | `Resources/Signing/AppStore.entitlements` |
+| Permission texts | `Resources/Localizations/InfoPlist.xcstrings` |
+| Local data files | [[Session_Durability]], [[Favicon_Cache]], `Sources/BrowserCore/ProductIdentity.swift` |
+| Account sign-in and photo request | `Sources/ArcusisBrowser/ProfileAccounts.swift`, `ProfileIdentityBadge.swift` |
+| Search engines | `Sources/BrowserCore/BrowserSearchEngine.swift` |
+| Bug report stays local | `Sources/ArcusisBrowser/BugReportArchive.swift` |
+| Handoff | `Sources/ArcusisBrowser/BrowserHandoff.swift`, `BrowserWindow.swift` |
+| Agent bridge on loopback | `Sources/ArcusisBrowser/AgentBridgeModel.swift`, `AgentBridgeView.swift` |
+| Component and extension updater limits | [[Engine_Module_storage-keychain]], [[Engine_Ardia_Inventory]] |
+
+## Limits
+
+- The engine is built outside this repository from pinned Chromium plus patches, so its own network traffic (component updater, extension updates, any crash upload from the Developer ID build) is described from the patch notes, not from a capture of the shipping app. Capture the traffic of a release build before deploying the text.
+- Contact is GitHub issues and private security advisories. Add a privacy contact address, the company registration details and a governing-law choice before deploy.
+- The site is English only. A Hebrew version of the legal pages is not part of this change.
+
+Related: [[App_Store_Listing]], [[Export_Compliance]], [[Public_Website_Design]], [[Releasing]].

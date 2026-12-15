@@ -20,7 +20,7 @@ Change the listing by editing `listing.json` and running `apply`; edits made onl
 - Category Productivity, price free, copyright Arcusis LTD.
 - Age rating: no restricted content, unrestricted web access declared, as for any browser.
 - Available in all territories and new ones, except China mainland, which needs a security assessment and an AI-generated content declaration first.
-- App privacy: Data Not Collected, matching the website privacy page. The API does not cover app privacy; it was published in App Store Connect.
+- App privacy: Data Not Collected, matching the website privacy page at `/privacy/` (see [[Legal_Hub]]); the EULA is Apple's Standard EULA because the listing sets no custom one. The API does not cover app privacy; it was published in App Store Connect.
 - The listing, screenshots and preview omit extensions. App Store extension distribution policy is tracked in [#3827](https://github.com/arcusis/shaar/issues/3827).
 
 ## Media

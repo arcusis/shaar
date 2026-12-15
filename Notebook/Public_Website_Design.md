@@ -2,6 +2,10 @@
 
 The public site in `website/` presents Shaar's early public beta and the page inventory from issue #337: home, download, changelog, building, privacy, license, notices and security/verification, plus the handbook added for 0.3.0 (#3767). Product claims follow the repository README and release notes; release requirements follow `scripts/release-config.sh`. Related: [[Product_Identity]], [[Build_And_Run]], [[Releasing]].
 
+## Legal pages
+
+`/legal/`, `/privacy/`, `/terms/` and `/copyright/` (#3871) live in `website/src/legal/`; the footer has a Legal group. See [[Legal_Hub]].
+
 ## Composition
 
 An original vector landscape opens the home page: layered green hills, a winding gateway path and a rising/setting sun. Large typography sits in clear sky. Subsequent sections alternate real repository screenshots with concise feature explanations: Spaces/profiles, Command-T and extensions. A compact sticky navigation, continuous rules and generous asymmetric spacing join the sections. A closing download invitation leads to installation details. Supporting pages use the same navigation and an uncluttered reading column.

@@ -162,8 +162,6 @@ FOUNDATION_EXPORT NSDictionary * _Nullable ARCProbeDevToolsDockAudit(
 /// Lets Chromium record paint and layout metrics for one off-screen sample.
 /// The window stays at alpha 0, off the desktop, and is not made key.
 - (void)probeSetRendererMetricsVisible:(BOOL)visible forTabID:(NSString *)tabID;
-/// Grants geolocation only on the selected disposable Inspector loopback fixture.
-- (void)grantProbeGeolocationInTabID:(NSString *)tabID completion:(void (NS_SWIFT_UI_ACTOR ^)(NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
 - (void)inspectorProbePointerInTabID:(NSString *)tabID selector:(NSString *)selector
                             frames:(NSArray<NSString *> *)frames click:(BOOL)click modifiers:(NSInteger)modifiers
                         completion:(void (NS_SWIFT_UI_ACTOR ^)(BOOL))completion NS_SWIFT_UI_ACTOR;
@@ -182,8 +180,6 @@ FOUNDATION_EXPORT NSDictionary * _Nullable ARCProbeDevToolsDockAudit(
 - (void)captureMarketingProbeTabID:(NSString *)tabID completion:(void (^)(NSData * _Nullable))completion;
 - (void)evaluatePrivateProbeTabID:(NSString *)tabID script:(NSString *)script
                        completion:(void (^)(NSString * _Nullable))completion;
-- (void)probePrivateNetworkControlsForTabID:(NSString *)tabID completion:(void (^)(BOOL))completion;
-- (nullable NSDictionary *)privatePrivacyStatusForProbeTabID:(NSString *)tabID;
 - (nullable NSDictionary *)privatePrivacyPreferencesForContextID:(NSString *)contextID;
 - (void)evaluatePrivacyProbeTabID:(NSString *)tabID script:(NSString *)script
                           completion:(void (^)(NSString * _Nullable))completion;

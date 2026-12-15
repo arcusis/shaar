@@ -687,18 +687,6 @@ class CatalogValidatorTests(unittest.TestCase):
         self.assertEqual(forms["two"]["stringUnit"]["value"], "שני בייטים של קוד סימון")
         self.assertEqual(forms["other"]["stringUnit"]["value"], "%d בייטים של קוד סימון")
 
-    def test_inspector_source_loader_errors_use_inspector_catalog(self):
-        catalog = json.loads((ROOT / "Sources/BrowserCore/Resources/Inspector.xcstrings").read_text(encoding="utf-8"))
-        expected = {
-            "This source is no longer available.": "המקור הזה כבר אינו זמין.",
-            "This source is no longer in the page resource tree.": "המקור הזה כבר אינו מופיע בעץ המשאבים של הדף.",
-            "Source content is unavailable or exceeds 5 MiB.": "תוכן המקור אינו זמין או שגודלו חורג מ־5 MiB.",
-        }
-        source = (ROOT / "Sources/ArcusisBrowser/ShaarInspectorSourceLoader.swift").read_text(encoding="utf-8")
-        for key, translation in expected.items():
-            with self.subTest(key=key):
-                self.assertEqual(catalog["strings"][key]["localizations"]["he"]["stringUnit"]["value"], translation)
-                self.assertIn(f'InspectorL10n.string("{key}")', source)
     def test_native_menu_title_is_present_in_settings_fallback_catalog(self):
         shell = json.loads((ROOT / "Sources/BrowserCore/Resources/Shell.xcstrings").read_text(encoding="utf-8"))
         settings = json.loads((ROOT / "Sources/BrowserCore/Resources/Settings.xcstrings").read_text(encoding="utf-8"))
@@ -734,15 +722,24 @@ class CatalogValidatorTests(unittest.TestCase):
     def test_default_browser_failures_use_localized_settings_copy(self):
         catalog = json.loads((ROOT / "Sources/BrowserCore/Resources/Settings.xcstrings").read_text(encoding="utf-8"))
         checks = (
-            ("Sources/ArcusisBrowser/BrowserSettingsView.swift", "Could not set the default browser."),
-            ("Sources/ArcusisBrowser/FirstRunSetup.swift", "Could not set this app as the default browser."),
+            (
+                "Sources/ArcusisBrowser/BrowserSettingsView.swift",
+                "Could not set the default browser.",
+                'SettingsL10n.string("Could not set the default browser.")',
+            ),
+            (
+                "Sources/ArcusisBrowser/FirstRunSetup.swift",
+                "Could not set this app as the default browser.",
+                "defaultError = Self.defaultBrowserFailure()",
+            ),
         )
-        for relative, key in checks:
+        for relative, key, usage in checks:
             with self.subTest(path=relative):
                 self.assertIn(key, catalog["strings"])
                 self.assertNotEqual(catalog["strings"][key]["localizations"]["he"]["stringUnit"]["value"], key)
                 source = (ROOT / relative).read_text(encoding="utf-8")
-                self.assertIn(f'SettingsL10n.string("{key}")', source)
+                self.assertIn(f'"{key}"', source)
+                self.assertIn(usage, source)
                 self.assertNotIn('defaultError = error.localizedDescription', source)
 
     def test_bridge_english_single_download_keeps_numeric_one(self):

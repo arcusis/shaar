@@ -6,9 +6,9 @@ Unit stage (`scripts/ci-stage.py`, `test_commands`) runs three Swift passes, eac
 
 - `tests` runs in parallel (no `--no-parallel`) and skips the isolated focus test, the serial timing tests and every test whose name contains `Benchmark`. Swift Testing runs in parallel in one process; XCTest stays sequential.
 - `isolated-focus` runs the SwiftUI first-responder test in its own process.
-- `serial-timing` runs `SERIAL_TIMING_TESTS` alone with `--no-parallel`. They compare two wall-clock timings, so other tests must not share the machine. Each pass with an expected case list fails if it did not run exactly those cases once. A new timing-ratio test belongs in that tuple.
+- `serial-timing` runs `SERIAL_TIMING_TESTS` alone with `--no-parallel`. They compare two wall-clock timings, so other tests must not share the machine. The pass sets `SPEEDUP_BENCHMARK=1`, so the ratio assertions run only there (`BrowserTestEnvironment.assertsSpeedupRatios`). Each pass with an expected case list fails if it did not run exactly those cases once. A new timing-ratio test belongs in that tuple.
 
-Benchmarks only print timings. Run them with `swift test --filter Benchmark`; add `SPEEDUP_BENCHMARK=1` to assert their speedup ratios. The sanitizer stage still runs `--no-parallel`.
+Benchmarks only print timings. Run them with `swift test --filter Benchmark`; add `SPEEDUP_BENCHMARK=1` to assert their speedup ratios; every wall-clock ratio assertion sits behind that flag. The sanitizer stage still runs `--no-parallel`.
 
 Render-only tests that write PNGs and assert nothing are gated by `SidebarVisualCaptureSupport.enabled` (`ARCUSIS_SIDEBAR_VISUAL_CI=1` on hosted macOS). They are not in `VISUAL_FILTERS`, so they only run when added there or filtered explicitly; do not read a green unit stage as visual proof.
 

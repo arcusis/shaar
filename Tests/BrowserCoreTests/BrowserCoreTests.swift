@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import BrowserTestSupport
 import Foundation
 import Testing
 
@@ -123,7 +124,9 @@ private func openTab(_ address: String, in session: inout BrowserSession) throws
     Double(validation.components.seconds)
     + Double(validation.components.attoseconds) / 1e18
   print("selectedFavoriteValidationBenchmark: old lookup \(oldLookup), validation \(validation)")
-  #expect(validationSeconds * 2 < oldSeconds)
+  if BrowserTestEnvironment.assertsSpeedupRatios {
+    #expect(validationSeconds * 2 < oldSeconds)
+  }
 }
 
 @Test func favoritePageValidationScalesWithFavoritePagesAndSpaces() throws {
@@ -159,7 +162,9 @@ private func openTab(_ address: String, in session: inout BrowserSession) throws
   print(
     "favoritePageValidationBenchmark: old lookup \(oldLookupDuration), validation \(validationDuration)"
   )
-  #expect(validationSeconds * 2 < oldSeconds)
+  if BrowserTestEnvironment.assertsSpeedupRatios {
+    #expect(validationSeconds * 2 < oldSeconds)
+  }
 }
 
 @Test func profileSharingIsExplicitAndNewSpacesDefaultToNewProfiles() throws {

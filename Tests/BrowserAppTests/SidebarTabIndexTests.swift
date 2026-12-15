@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import BrowserCore
+import BrowserTestSupport
 import Foundation
 import Testing
 
@@ -145,8 +146,10 @@ struct SidebarTabIndexTests {
     let after = afterStart.duration(to: .now)
 
     #expect(beforeSlots == afterSlots)
-    #expect(seconds(after) < seconds(before) * 0.5)
     print("sidebarDropSlotFocusedBenchmark: before=\(before), after=\(after)")
+    if BrowserTestEnvironment.assertsSpeedupRatios {
+      #expect(seconds(after) < seconds(before) * 0.5)
+    }
   }
 
   private func legacyDropSlot(

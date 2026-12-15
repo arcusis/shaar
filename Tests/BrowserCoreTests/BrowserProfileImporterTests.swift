@@ -171,7 +171,7 @@ private func legacyHistoryRows(_ items: [BrowserImportItem]) -> [[String: Any]] 
   let before = beforeSamples.sorted()[beforeSamples.count / 2]
   let after = afterSamples.sorted()[afterSamples.count / 2]
   print("browserImportFolderPathAllocationBenchmark: before=\(before), after=\(after)")
-  if !BrowserTestEnvironment.isSanitizerRun {
+  if BrowserTestEnvironment.assertsSpeedupRatios {
     #expect(after < before * 0.9)
   }
 }
@@ -616,7 +616,9 @@ private func importOperationSignatures(_ operations: [[String: Any]]) -> [String
   let before = beforeSamples.sorted()[beforeSamples.count / 2]
   let after = afterSamples.sorted()[afterSamples.count / 2]
   print("repeatedHistoryAddressValidationBenchmark: before=\(before), after=\(after)")
-  #expect(after < before * 0.5)
+  if BrowserTestEnvironment.assertsSpeedupRatios {
+    #expect(after < before * 0.5)
+  }
 }
 
 @Test func duplicateHistoryURLsKeepVisitsChronological() throws {

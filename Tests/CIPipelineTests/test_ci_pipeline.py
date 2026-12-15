@@ -1423,6 +1423,8 @@ class SwiftCoverageTests(unittest.TestCase):
             patch.object(STAGES.shutil, "copyfile"),
         ):
             STAGES.test_commands(checks)
+        self.timing_environment = run.call_args_list[-1].kwargs["env"]
+        self.other_environments = [call.kwargs["env"] for call in run.call_args_list[:-1]]
         return [call.args[2] for call in run.call_args_list]
 
     def test_unit_stage_runs_most_tests_in_parallel_and_timing_tests_alone(self):
@@ -1434,6 +1436,8 @@ class SwiftCoverageTests(unittest.TestCase):
         self.assertEqual(timing[timing.index("--filter") + 1], STAGES.SERIAL_TIMING_FILTER)
         self.assertIn("--no-parallel", focus)
         self.assertIn("--no-parallel", timing)
+        self.assertEqual(self.timing_environment["SPEEDUP_BENCHMARK"], "1")
+        self.assertEqual(self.other_environments, [None, None])
 
     def test_serial_timing_tests_exist_once_in_the_swift_sources(self):
         sources = "\n".join(path.read_text() for path in (ROOT / "Tests").rglob("*.swift"))

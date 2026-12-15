@@ -120,6 +120,8 @@ class SwiftPass(NamedTuple):
     report_prefix: str
     selection: list[str]
     expected_cases: tuple[str, ...] | None = None
+    # Wall-clock ratio assertions are opt-in; only the pass that runs them alone asks for them.
+    environment: tuple[tuple[str, str], ...] = ()
 
 
 TEST_PASSES = (
@@ -128,7 +130,7 @@ TEST_PASSES = (
     SwiftPass("isolated-focus", "isolated-focus-", ["--no-parallel", "--filter", ISOLATED_FOCUS_TEST],
              (ISOLATED_FOCUS_TEST.split(".")[-1],)),
     SwiftPass("serial-timing", "serial-timing-", ["--no-parallel", "--filter", SERIAL_TIMING_FILTER],
-             SERIAL_TIMING_TESTS),
+             SERIAL_TIMING_TESTS, (("SPEEDUP_BENCHMARK", "1"),)),
 )
 
 
@@ -141,7 +143,8 @@ def test_commands(checks: Commands, *, cwd: Path = ROOT, scratch: str = ".build"
     earlier_profiles = []
     for test_pass in TEST_PASSES:
         command = ["swift", "test", "--skip-build", *flags, *test_pass.selection, *xunit]
-        status = run_swift_tests(checks, test_pass.name, command, cwd=cwd)
+        env = {**os.environ, **dict(test_pass.environment)} if test_pass.environment else None
+        status = run_swift_tests(checks, test_pass.name, command, cwd=cwd, env=env)
         if status:
             return status
         if test_pass.expected_cases:

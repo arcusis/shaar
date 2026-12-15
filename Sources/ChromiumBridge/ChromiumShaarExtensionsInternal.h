@@ -15,7 +15,16 @@ NS_ASSUME_NONNULL_BEGIN
                   allowsProfileOnly:(BOOL)allowsProfileOnly
                              payload:(NSDictionary *)payload
                           completion:(void (^)(NSString * _Nullable json, shaar_error_code code))completion;
-/// Same submit. On a synchronous refusal, writes the engine code and returns NO
+/// Same submit, allowing a profile-only scope. On a synchronous refusal, writes the engine
+/// code and returns NO without calling the completion.
+- (BOOL)shaarSubmitExtensionOperation:(shaar_operation)operation
+                           profileID:(NSString *)profileID
+                               tabID:(NSString * _Nullable)tabID
+                  allowsProfileOnly:(BOOL)allowsProfileOnly
+                             payload:(NSDictionary *)payload
+                          completion:(void (^)(NSString * _Nullable json, shaar_error_code code))completion
+                            syncCode:(shaar_error_code * _Nullable)syncCode;
+/// Tab-scoped submit. On a synchronous refusal, writes the engine code and returns NO
 /// without calling the completion. A NULL code keeps the older refusal path.
 - (BOOL)shaarSubmitExtensionOperation:(shaar_operation)operation
                            profileID:(NSString *)profileID

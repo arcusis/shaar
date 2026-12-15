@@ -24,6 +24,14 @@ BOOL ARCProbeShouldIgnoreHostTabActivationForTesting(NSString *source, NSString 
 }
 
 #include "../../ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/public/shaar_engine.h"
+#import "../ChromiumBridge/ChromiumShaarReplyRegistry.h"
+
+NSDictionary *ARCProbeShaarPayloadObjectForTesting(NSData *payload) {
+  shaar_result result = {};
+  result.size = sizeof(result);
+  result.payload_json = {static_cast<const char *>(payload.bytes), payload.length};
+  return ARCShaarRepliesInternal::ShaarPayloadObject(&result);
+}
 
 @interface ARCShaarRuntime (WebShareWindowProbe)
 - (void)finishWindowID:(NSString *)windowID;
@@ -2094,7 +2102,6 @@ static void ProbePollPointer(ARCShaarRuntime *runtime, NSString *tabID, NSDictio
 - (BOOL)supportsRendererCrashProbe { return NO; }
 - (BOOL)crashProbeTabID:(NSString *)tabID { return NO; }
 - (NSString *)probeKeepAliveState { return nil; }
-- (BOOL)probeQuitStoppedEventLoop { return NO; }
 @end
 
 static const NSInteger kProbePageDisableCommand = 62;

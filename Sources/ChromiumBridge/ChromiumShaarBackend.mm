@@ -338,6 +338,8 @@ struct Symbols {
   NSMutableDictionary<NSString *, NSString *> *_shaarSavePrompts;
   uint64_t _nextRequestID;
   BOOL _shaarQuitting;
+  // Identifies the latest quit attempt so an earlier attempt's fail-safe timer cannot fire.
+  NSUInteger _shaarQuitGeneration;
   BOOL _shaarTesting;
   BOOL _shaarMediaConsentAvailable;
   BOOL _shaarDesktopCaptureAvailable;
@@ -369,13 +371,6 @@ struct Symbols {
 - (void)cancelExtensionInstallRequestsForTabID:(NSString *)tabID;
 - (BOOL)shaarExtensionIDIsAcceptable:(NSString *)extensionID;
 - (BOOL)shaarInstallList:(id)value maxCount:(NSUInteger)maxCount maxItem:(NSUInteger)maxItem;
-- (BOOL)shaarSubmitExtensionOperation:(shaar_operation)operation
-                           profileID:(NSString *)profileID
-                               tabID:(NSString *)tabID
-                  allowsProfileOnly:(BOOL)allowsProfileOnly
-                            payload:(NSDictionary *)payload
-                          completion:(void (^)(NSString *, shaar_error_code))completion
-                            syncCode:(shaar_error_code *)syncCode;
 - (void)receivePrintRequest:(const shaar_event *)event
                     payload:(NSDictionary *)payload
                       tabID:(NSString *)tabID
@@ -825,6 +820,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   }
   if ([kind isEqualToString:@"engine.quitCancelled"]) {
     _shaarQuitting = NO;
+    _shaarQuitGeneration += 1;  // The cancelled attempt's fail-safe timer must not fire.
     if (self.onQuitCancelled) self.onQuitCancelled();
   }
 }
@@ -1830,31 +1826,29 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     if (completion) completion(nil, ShaarError(@"Shaar tab operation is unavailable."));
     return;
   }
-  if (!completion) return;
   shaar_scope scope = {};
   scope.size = sizeof(scope);
   scope.profile = profile;
-  uintptr_t token = ARCShaarRepliesInternal::ShaarReplies().Insert(^(const shaar_result *result) {
+  // Without a completion the request still runs; its reply is dropped.
+  uintptr_t token = !completion ? 0 : ARCShaarRepliesInternal::ShaarReplies().Insert(^(const shaar_result *result) {
     if (!result || result->size < sizeof(*result) || result->error.size < sizeof(result->error) || result->error.code != SHAAR_OK) {
       NSError *failure = !result || result->size < sizeof(*result) || result->error.size < sizeof(result->error)
           ? ShaarError(@"Shaar tab operation failed.")
           : ShaarStatusError(String(result->error.message).length ? String(result->error.message) : @"Shaar tab operation failed.", result->error.code);
       completion(nil, failure); return;
     }
-    NSData *bytes = [NSData dataWithBytes:result->payload_json.data ?: "" length:result->payload_json.size];
-    NSDictionary *value = bytes.length ? [NSJSONSerialization JSONObjectWithData:bytes options:0 error:nil] : @{};
-    completion([value isKindOfClass:NSDictionary.class] ? value : nil,
-               [value isKindOfClass:NSDictionary.class] ? nil : ShaarError(@"Shaar returned an invalid tab response."));
+    NSDictionary *value = ARCShaarRepliesInternal::ShaarPayloadObject(result);
+    completion(value, value ? nil : ShaarError(@"Shaar returned an invalid tab response."));
   });
   void *context = reinterpret_cast<void *>(token);
   shaar_error error = EmptyError();
   shaar_error_code status = _symbols.submit(
       _shaarEngine, scope, window, tab, operation,
       {(const char *)json.bytes, json.length}, _nextRequestID++,
-      ARCShaarRepliesInternal::ShaarReplyCallback, context, &error);
+      completion ? ARCShaarRepliesInternal::ShaarReplyCallback : IgnoreReply, context, &error);
   if (status != SHAAR_OK) {
-    ARCShaarRepliesInternal::ShaarReplies().Take(token);
-    completion(nil, ShaarError(@"Shaar rejected the tab operation."));
+    if (token) ARCShaarRepliesInternal::ShaarReplies().Take(token);
+    if (completion) completion(nil, ShaarError(@"Shaar rejected the tab operation."));
   }
 }
 
@@ -1867,28 +1861,26 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     if (completion) completion(nil, ShaarError(@"Shaar profile operation is unavailable."));
     return;
   }
-  if (!completion) return;
   shaar_scope scope = {};
   scope.size = sizeof(scope);
   scope.profile = profile;
-  uintptr_t token = ARCShaarRepliesInternal::ShaarReplies().Insert(^(const shaar_result *result) {
+  // Without a completion the request still runs; its reply is dropped.
+  uintptr_t token = !completion ? 0 : ARCShaarRepliesInternal::ShaarReplies().Insert(^(const shaar_result *result) {
     if (!result || result->size < sizeof(*result) || result->error.size < sizeof(result->error) || result->error.code != SHAAR_OK) {
       completion(nil, ShaarError(@"Shaar profile operation failed.")); return;
     }
-    NSData *bytes = [NSData dataWithBytes:result->payload_json.data ?: "" length:result->payload_json.size];
-    NSDictionary *value = bytes.length ? [NSJSONSerialization JSONObjectWithData:bytes options:0 error:nil] : @{};
-    completion([value isKindOfClass:NSDictionary.class] ? value : nil,
-               [value isKindOfClass:NSDictionary.class] ? nil : ShaarError(@"Shaar returned an invalid profile response."));
+    NSDictionary *value = ARCShaarRepliesInternal::ShaarPayloadObject(result);
+    completion(value, value ? nil : ShaarError(@"Shaar returned an invalid profile response."));
   });
   void *context = reinterpret_cast<void *>(token);
   shaar_error error = EmptyError();
   shaar_error_code status = _symbols.submit(
       _shaarEngine, scope, nullptr, nullptr, operation,
       {(const char *)json.bytes, json.length}, _nextRequestID++,
-      ARCShaarRepliesInternal::ShaarReplyCallback, context, &error);
+      completion ? ARCShaarRepliesInternal::ShaarReplyCallback : IgnoreReply, context, &error);
   if (status != SHAAR_OK) {
-    ARCShaarRepliesInternal::ShaarReplies().Take(token);
-    completion(nil, ShaarError(@"Shaar rejected the profile operation."));
+    if (token) ARCShaarRepliesInternal::ShaarReplies().Take(token);
+    if (completion) completion(nil, ShaarError(@"Shaar rejected the profile operation."));
   }
 }
 
@@ -2221,11 +2213,11 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     if (syncCode) *syncCode = SHAAR_INVALID_ARGUMENT;
     return NO;
   }
-  if (!completion) return YES;
   shaar_scope scope = {};
   scope.size = sizeof(scope);
   scope.profile = profile;
-  uintptr_t token = ARCShaarRepliesInternal::ShaarReplies().Insert(^(const shaar_result *result) {
+  // Without a completion the request still runs; its reply is dropped.
+  uintptr_t token = !completion ? 0 : ARCShaarRepliesInternal::ShaarReplies().Insert(^(const shaar_result *result) {
     BOOL valid = result && result->size >= sizeof(*result) && result->error.size >= sizeof(result->error);
     completion(valid ? String(result->payload_json) : nil,
                valid ? result->error.code : SHAAR_CHROMIUM_ERROR);
@@ -2235,10 +2227,10 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   shaar_error_code status = _symbols.submit(
       _shaarEngine, scope, window, tab, operation,
       {(const char *)json.bytes, json.length}, _nextRequestID++,
-      ARCShaarRepliesInternal::ShaarReplyCallback, context, &error);
+      completion ? ARCShaarRepliesInternal::ShaarReplyCallback : IgnoreReply, context, &error);
   if (status != SHAAR_OK) {
-    if (syncCode) *syncCode = error.code == SHAAR_OK ? SHAAR_CHROMIUM_ERROR : error.code;
-    ARCShaarRepliesInternal::ShaarReplies().Take(token);
+    if (syncCode) *syncCode = status;
+    if (token) ARCShaarRepliesInternal::ShaarReplies().Take(token);
     return NO;
   }
   return YES;
@@ -2283,6 +2275,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
 - (void)quit {
   if (!_shaarEngine) return;
   _shaarQuitting = YES;
+  const NSUInteger quitGeneration = ++_shaarQuitGeneration;
   if (self.onQuitRequested) self.onQuitRequested();
   for (NSString *windowID in _shaarWindows.allKeys) {
     [self closeExtensionPopupForWindowID:windowID];
@@ -2299,7 +2292,8 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.5 * NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{
                      ARCShaarRuntime *strongSelf = weakSelf;
-                     if (!strongSelf || !strongSelf->_shaarQuitting || !strongSelf->_shaarEngine) {
+                     if (!strongSelf || !strongSelf->_shaarQuitting || !strongSelf->_shaarEngine ||
+                         strongSelf->_shaarQuitGeneration != quitGeneration) {
                        return;
                      }
                      // Failsafe: if Chromium's shutdown stalls on an invisible modal or extension

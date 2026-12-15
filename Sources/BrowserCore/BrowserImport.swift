@@ -5,6 +5,9 @@
 import Darwin
 import Foundation
 
+/// GUID of the Firefox places root whose folders list tagged bookmarks.
+let firefoxTagsRootGUID = "tags________"
+
 enum BrowserImportFileReader {
   static let maximumSize = 64 * 1024 * 1024
 
@@ -245,27 +248,50 @@ public enum BrowserImport {
 
   private static func safari(_ root: [String: Any]) -> [BrowserImportItem] {
     var result: [BrowserImportItem] = []
-    walkSafari(root["Children"] as? [[String: Any]] ?? [], path: nil, into: &result)
+    walkSafari(
+      root["Children"] as? [[String: Any]] ?? [], path: nil, isTopLevel: true, into: &result)
     return result
   }
 
+  /// Safari's own list names: top-level lists are not user folders, and Reading List is not a
+  /// bookmark collection.
+  private static let safariTopLevelListTitles: Set<String> = ["BookmarksBar", "BookmarksMenu"]
+  private static let safariReadingListTitle = "com.apple.ReadingList"
+  private static let safariProxyType = "WebBookmarkTypeProxy"
+
+  /// Real Safari plists keep a leaf's title in `URIDictionary.title`; `Title` is the fallback.
+  private static func safariLeafTitle(_ node: [String: Any]) -> String? {
+    let dictionaryTitle = (node["URIDictionary"] as? [String: Any])?["title"] as? String
+    if let dictionaryTitle, !dictionaryTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    {
+      return dictionaryTitle
+    }
+    return node["Title"] as? String
+  }
+
   private static func walkSafari(
-    _ nodes: [[String: Any]], path: [String]?, into result: inout [BrowserImportItem]
+    _ nodes: [[String: Any]], path: [String]?, isTopLevel: Bool,
+    into result: inout [BrowserImportItem]
   ) {
     for node in nodes {
+      if node["WebBookmarkType"] as? String == safariProxyType { continue }
       if let address = node["URLString"] as? String, valid(address) {
         result.append(
           .init(
             id: UUID(), kind: .bookmark,
-            title: importTitle(node["Title"] as? String, fallback: "Untitled bookmark"),
+            title: importTitle(safariLeafTitle(node), fallback: "Untitled bookmark"),
             address: address,
             folder: path?.joined(separator: " / "), folderComponents: path))
-      } else {
-        walkSafari(
-          node["Children"] as? [[String: Any]] ?? [],
-          path: (path ?? [])
-            + [importTitle(node["Title"] as? String, fallback: "Untitled folder")], into: &result)
+        continue
       }
+      let listTitle = node["Title"] as? String
+      if listTitle == safariReadingListTitle { continue }
+      let isTopLevelList = isTopLevel && listTitle.map(safariTopLevelListTitles.contains) == true
+      walkSafari(
+        node["Children"] as? [[String: Any]] ?? [],
+        path: isTopLevelList
+          ? path : (path ?? []) + [importTitle(listTitle, fallback: "Untitled folder")],
+        isTopLevel: false, into: &result)
     }
   }
 
@@ -449,6 +475,8 @@ public enum BrowserImport {
     _ nodes: [[String: Any]], path: [String]?, into result: inout [BrowserImportItem]
   ) {
     for node in nodes {
+      // Firefox keeps tag entries under a synthetic root; they duplicate real bookmarks.
+      if node["guid"] as? String == firefoxTagsRootGUID { continue }
       let rawTitle = node["name"] as? String ?? node["title"] as? String
       let address = node["url"] as? String ?? node["uri"] as? String
       if let address, valid(address) {

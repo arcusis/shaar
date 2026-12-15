@@ -30,3 +30,31 @@ import Testing
   callbacks["second"]?(nil)
   #expect(completionCount == 1)
 }
+
+private struct ApplyFailure: Error {}
+
+@Test @MainActor func browserImportApplyStopsAndReportsAnAsynchronousFailure() {
+  let operations: [[String: Any]] = [["id": "first"], ["id": "second"]]
+  var applied: [String] = []
+  var callbacks: [String: @MainActor (Error?) -> Void] = [:]
+  var failures: [Error] = []
+  var completionCount = 0
+
+  BrowserImport.apply(
+    operations,
+    using: { operation, done in
+      let id = operation["id"] as! String
+      applied.append(id)
+      callbacks[id] = done
+    },
+    completion: { error in
+      completionCount += 1
+      if let error { failures.append(error) }
+    })
+
+  callbacks["first"]?(ApplyFailure())
+
+  #expect(applied == ["first"])
+  #expect(completionCount == 1)
+  #expect(failures.count == 1 && failures[0] is ApplyFailure)
+}

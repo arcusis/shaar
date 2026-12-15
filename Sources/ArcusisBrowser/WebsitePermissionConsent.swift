@@ -10,6 +10,14 @@ struct WebsitePermissionConsent: View {
   let store: BrowserStore
   let request: WebsitePermissionRequest
   @Environment(\.dismiss) private var dismiss
+  @State private var pickedDevices: MediaDeviceChoice
+  @State private var pickedKinds: Set<MediaCaptureKind> = []
+
+  init(store: BrowserStore, request: WebsitePermissionRequest) {
+    self.store = store
+    self.request = request
+    _pickedDevices = State(initialValue: store.savedMediaDeviceChoice(for: request))
+  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 20) {
@@ -28,6 +36,14 @@ struct WebsitePermissionConsent: View {
       ) {
         Text(request.pageURL.host() ?? request.pageURL.absoluteString)
           .environment(\.layoutDirection, .leftToRight)
+      }
+      ForEach(devicePickerKinds, id: \.self) { kind in
+        MediaDevicePicker(
+          kind: kind, devices: store.mediaDevices.devices(kind), selection: pickedDevices[kind]
+        ) { id in
+          pickedDevices[kind] = id
+          pickedKinds.insert(kind)
+        }
       }
       Divider()
       Text(scopeNote)
@@ -50,6 +66,10 @@ struct WebsitePermissionConsent: View {
   }
 
   private var oneTime: Bool { request.kinds.allSatisfy(\.supportsOneTimeGrant) }
+  /// Requested camera and microphone kinds with more than one device to choose from.
+  var devicePickerKinds: [MediaCaptureKind] {
+    request.mediaCaptureKinds.filter(store.mediaDevices.offersChoice)
+  }
   private var titles: String {
     localizedList(request.kinds.map(\.title))
   }
@@ -76,7 +96,8 @@ struct WebsitePermissionConsent: View {
     return formatter.string(from: values) ?? values.joined(separator: ", ")
   }
   private func resolve(accepted: Bool) {
-    store.resolveWebsitePermission(request.id, accepted: accepted)
+    store.resolveWebsitePermission(
+      request, accepted: accepted, pickedDevices: pickedDevices, pickedKinds: pickedKinds)
     dismiss()
   }
 }

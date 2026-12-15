@@ -1258,6 +1258,8 @@ final class EngineProbe {
           runtime: runtime, engine: browserEngine, store: store,
           root: root, phase: phase
         ).run()
+        fixtureStage = "MediaDeviceChoice"
+        checks += try await MediaDeviceChoiceProbe(runtime: runtime, store: store).run()
         fixtureStage = "MediaSession"
         checks += try await MediaSessionProbe(
           runtime: runtime, engine: browserEngine, store: store, root: root, fixture: fixture,

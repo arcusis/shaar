@@ -3904,6 +3904,36 @@
           }
         }
       }
+    },
+    "System default": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ברירת המחדל של המערכת"
+          }
+        }
+      }
+    },
+    "Choose the camera this site uses": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "בחירת המצלמה שהאתר משתמש בה"
+          }
+        }
+      }
+    },
+    "Choose the microphone this site uses": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "בחירת המיקרופון שהאתר משתמש בו"
+          }
+        }
+      }
     }
   },
   "version": "1.1"

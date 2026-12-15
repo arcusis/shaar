@@ -253,7 +253,9 @@ std::vector<std::string> ChromeMainArguments(
   arguments.push_back("--disable-features=HttpsFirstDialogUi,FedCm");
   if (testing) {
     arguments.push_back("--use-mock-keychain");
-    arguments.push_back("--use-fake-device-for-media-stream");
+    // Two fake cameras (and Chromium's two fake microphones) let media probes
+    // check which device a site's camera and microphone choice grants.
+    arguments.push_back("--use-fake-device-for-media-stream=device-count=2");
     arguments.push_back("--disable-renderer-backgrounding");
     arguments.push_back("--disable-backgrounding-occluded-windows");
     arguments.push_back("--disable-background-timer-throttling");

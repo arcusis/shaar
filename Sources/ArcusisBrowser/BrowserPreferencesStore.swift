@@ -19,6 +19,7 @@ final class BrowserPreferencesStore {
   private var pinnedExtensions: [UUID: [String]] = [:]
   private var extensionDeveloperMode: [UUID: Bool] = [:]
   private var autoPictureInPictureOffSites: [UUID: [String]] = [:]
+  private var mediaDeviceChoices: [UUID: [String: MediaDeviceChoice]] = [:]
   private var profileHttpsOnlyMode: [UUID: Bool] = [:]
   private var developerSimulations: [UUID: [String: DeveloperSimulation]] = [:]
   private var miniLinkRoutes: [String: UUID] = [:]
@@ -194,6 +195,18 @@ final class BrowserPreferencesStore {
     save()
   }
 
+  /// The camera and microphone a site uses in a profile, keyed by the site's origin.
+  func mediaDeviceChoice(on origin: String, for profileID: UUID) -> MediaDeviceChoice {
+    mediaDeviceChoices[profileID]?[origin] ?? MediaDeviceChoice()
+  }
+
+  func setMediaDeviceChoice(_ choice: MediaDeviceChoice, on origin: String, for profileID: UUID) {
+    guard mediaDeviceChoice(on: origin, for: profileID) != choice else { return }
+    mediaDeviceChoices[profileID, default: [:]][origin] = choice.isEmpty ? nil : choice
+    if mediaDeviceChoices[profileID]?.isEmpty == true { mediaDeviceChoices[profileID] = nil }
+    save()
+  }
+
   /// Stored choice for a profile open. Nil when the preferences file could not be read,
   /// so an open must not invent on and overwrite a value already stored for the profile.
   /// A readable file with no entry for this profile is on.
@@ -256,6 +269,7 @@ final class BrowserPreferencesStore {
     pinnedExtensions[profileID] = nil
     extensionDeveloperMode[profileID] = nil
     autoPictureInPictureOffSites[profileID] = nil
+    mediaDeviceChoices[profileID] = nil
     profileHttpsOnlyMode[profileID] = nil
     developerSimulations[profileID] = nil
     save()
@@ -298,6 +312,7 @@ final class BrowserPreferencesStore {
       pinnedExtensions = document.pinnedExtensions
       extensionDeveloperMode = document.extensionDeveloperMode
       autoPictureInPictureOffSites = document.autoPictureInPictureOffSites
+      mediaDeviceChoices = document.mediaDeviceChoices
       profileHttpsOnlyMode = document.profileHttpsOnlyMode
       developerSimulations = document.developerSimulations
       miniLinkRoutes = document.miniLinkRoutes
@@ -326,6 +341,7 @@ final class BrowserPreferencesStore {
         pinnedExtensions: pinnedExtensions, extensionDeveloperMode: extensionDeveloperMode,
         connectedAccounts: connectedAccounts,
         autoPictureInPictureOffSites: autoPictureInPictureOffSites,
+        mediaDeviceChoices: mediaDeviceChoices,
         profileHttpsOnlyMode: profileHttpsOnlyMode,
         developerSimulations: developerSimulations,
         miniLinkRoutes: miniLinkRoutes)
@@ -358,6 +374,7 @@ private struct PreferencesDocument: Codable {
   let pinnedExtensions: [UUID: [String]]
   let extensionDeveloperMode: [UUID: Bool]
   let autoPictureInPictureOffSites: [UUID: [String]]
+  let mediaDeviceChoices: [UUID: [String: MediaDeviceChoice]]
   let profileHttpsOnlyMode: [UUID: Bool]
   let developerSimulations: [UUID: [String: DeveloperSimulation]]
   let miniLinkRoutes: [String: UUID]
@@ -372,6 +389,7 @@ private struct PreferencesDocument: Codable {
     case pinnedExtensions
     case extensionDeveloperMode
     case autoPictureInPictureOffSites
+    case mediaDeviceChoices
     case profileHttpsOnlyMode
     case developerSimulations
     case miniLinkRoutes
@@ -386,6 +404,7 @@ private struct PreferencesDocument: Codable {
     extensionDeveloperMode: [UUID: Bool] = [:],
     connectedAccounts: [UUID: [ConnectedAccount]] = [:],
     autoPictureInPictureOffSites: [UUID: [String]] = [:],
+    mediaDeviceChoices: [UUID: [String: MediaDeviceChoice]] = [:],
     profileHttpsOnlyMode: [UUID: Bool] = [:],
     developerSimulations: [UUID: [String: DeveloperSimulation]] = [:],
     miniLinkRoutes: [String: UUID] = [:]
@@ -399,6 +418,7 @@ private struct PreferencesDocument: Codable {
     self.pinnedExtensions = pinnedExtensions
     self.extensionDeveloperMode = extensionDeveloperMode
     self.autoPictureInPictureOffSites = autoPictureInPictureOffSites
+    self.mediaDeviceChoices = mediaDeviceChoices
     self.profileHttpsOnlyMode = profileHttpsOnlyMode
     self.developerSimulations = developerSimulations
     self.miniLinkRoutes = miniLinkRoutes
@@ -424,6 +444,9 @@ private struct PreferencesDocument: Codable {
     autoPictureInPictureOffSites =
       try values.decodeIfPresent([UUID: [String]].self, forKey: .autoPictureInPictureOffSites)
       ?? [:]
+    mediaDeviceChoices =
+      try values.decodeIfPresent(
+        [UUID: [String: MediaDeviceChoice]].self, forKey: .mediaDeviceChoices) ?? [:]
     profileHttpsOnlyMode =
       try values.decodeIfPresent([UUID: Bool].self, forKey: .profileHttpsOnlyMode) ?? [:]
     profileDownloadDirectories =

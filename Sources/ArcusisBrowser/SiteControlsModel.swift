@@ -109,6 +109,17 @@ protocol SiteControlBackend: AnyObject {
     async throws
   func perform(_ action: SiteAction, for target: SiteControlTarget) async throws
   func certificateChain(for target: SiteControlTarget) async throws -> [SecCertificate]
+  /// Cameras and microphones the site's device pickers offer.
+  var mediaDevices: MediaDeviceCatalog { get }
+  /// The camera and microphone saved for the target's site in its profile.
+  func mediaDeviceChoice(for target: SiteControlTarget) -> MediaDeviceChoice
+  func setMediaDevice(_ deviceID: String?, for kind: MediaCaptureKind, target: SiteControlTarget)
+}
+
+extension SiteControlBackend {
+  var mediaDevices: MediaDeviceCatalog { .unavailable }
+  func mediaDeviceChoice(for target: SiteControlTarget) -> MediaDeviceChoice { MediaDeviceChoice() }
+  func setMediaDevice(_ deviceID: String?, for kind: MediaCaptureKind, target: SiteControlTarget) {}
 }
 
 @MainActor @Observable
@@ -120,6 +131,7 @@ final class SiteControlsModel: Identifiable {
   private(set) var savingPermissions: Set<SitePermission> = []
   private(set) var runningAction: SiteAction?
   private(set) var failure: String?
+  private(set) var mediaDeviceChoice: MediaDeviceChoice
   @ObservationIgnored private weak var backend: SiteControlBackend?
   @ObservationIgnored private var permissionChangeRevision = 0
   @ObservationIgnored private var permissionLoadRevision = 0
@@ -128,6 +140,21 @@ final class SiteControlsModel: Identifiable {
     self.target = target
     self.backend = backend
     security = backend.security(of: target)
+    mediaDeviceChoice = backend.mediaDeviceChoice(for: target)
+  }
+
+  var mediaDevices: MediaDeviceCatalog { backend?.mediaDevices ?? .unavailable }
+
+  /// Web pages get a device picker when there is more than one device of the kind.
+  func offersDeviceChoice(_ kind: MediaCaptureKind) -> Bool {
+    target.origin != nil && mediaDevices.offersChoice(kind)
+  }
+
+  /// Saves the device the site uses for the kind. Nil returns it to the system default.
+  func setMediaDevice(_ deviceID: String?, for kind: MediaCaptureKind) {
+    guard let backend, target.origin != nil else { return }
+    backend.setMediaDevice(deviceID, for: kind, target: target)
+    mediaDeviceChoice = backend.mediaDeviceChoice(for: target)
   }
 
   /// Permissions this page can change; all are unavailable outside web pages.

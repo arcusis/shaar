@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import BrowserCore
 import ChromiumBridge
 
 /// Installs the shared runtime callbacks once, before any window client is created.
@@ -355,9 +356,14 @@ final class BrowserRuntimeEvents {
     runtime.resolveInstallRequestID(id, accepted: accepted)
   }
 
-  func resolveMedia(_ id: String, windowID: String, accepted: Bool) {
+  /// `devices` names the camera and microphone the site uses; nil IDs keep the system default.
+  func resolveMedia(
+    _ id: String, windowID: String, accepted: Bool, devices: MediaDeviceChoice = MediaDeviceChoice()
+  ) {
     guard router.consume(.media, id: id, windowID: windowID) else { return }
-    runtime.resolveWebsiteMediaRequestID(id, accepted: accepted)
+    runtime.resolveWebsiteMediaRequestID(
+      id, accepted: accepted, audioDeviceID: devices.microphoneID,
+      videoDeviceID: devices.cameraID)
   }
 
   func resolveDesktopCapture(_ id: String, windowID: String, sourceID: String?) {

@@ -1151,13 +1151,16 @@ shaar_error_code HandleMediaOperation(
   if (operation == SHAAR_OP_MEDIA_PERMISSION_DECISION) {
     const std::string* permission_id = args->FindString("id");
     const auto accepted = args->FindBool("accepted");
-    if (!HasOnlyKeys(*args, {"schemaVersion", "id", "accepted"}) ||
+    // ABI 1.21 adds the optional camera and microphone the user chose.
+    const auto devices = shaar::media::ParseMediaDeviceChoice(*args);
+    if (!HasOnlyKeys(*args, {"schemaVersion", "id", "accepted",
+                             "audioDeviceID", "videoDeviceID"}) ||
         !permission_id || permission_id->empty() || permission_id->size() > 128 ||
-        !accepted)
+        !accepted || !devices)
       return Fail(immediate_error, SHAAR_INVALID_ARGUMENT,
                   "invalid website media decision");
     std::optional<bool> allowed = shaar::media::ResolveWebsiteMediaPermission(
-        engine, contents, *permission_id, *accepted);
+        engine, contents, *permission_id, *accepted, *devices);
     if (!allowed) {
       allowed = shaar::permissions::ResolveWebsitePermission(
           engine, contents, *permission_id, *accepted);

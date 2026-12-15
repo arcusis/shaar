@@ -211,7 +211,9 @@ struct WebsitePermissionConsentTests {
       var resolved: [(String, Bool)] = []
       var persistedSettings: [(String, String, String)] = []
 
-      override func resolveWebsiteMediaRequestID(_ requestID: String, accepted: Bool) {
+      override func resolveWebsiteMediaRequestID(
+        _ requestID: String, accepted: Bool, audioDeviceID: String?, videoDeviceID: String?
+      ) {
         resolved.append((requestID, accepted))
       }
 

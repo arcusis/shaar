@@ -61,6 +61,13 @@ FOUNDATION_EXPORT BOOL ARCMockKeychainEnabled(BOOL requested, BOOL adHocSigned);
 /// True only for an ad-hoc signature with no certificate and no team identifier.
 FOUNDATION_EXPORT BOOL ARCBundleIsAdHocSigned(NSBundle *bundle);
 
+/// SHAAR_OP_MEDIA_PERMISSION_DECISION arguments. The chosen device IDs are included only when
+/// the engine accepts them (ABI minor 21), the request is allowed and the ID is valid; older
+/// engines reject unknown fields.
+FOUNDATION_EXPORT NSDictionary<NSString *, id> *ARCWebsiteMediaDecisionPayload(
+    NSString *requestID, BOOL accepted, NSString *_Nullable audioDeviceID,
+    NSString *_Nullable videoDeviceID, BOOL deviceChoiceSupported);
+
 /// All methods and callbacks run on the main thread. The engine owns the AppKit run loop.
 @protocol ARCBrowserCoreBackend <NSObject>
 - (int)runWithDataDirectory:(NSURL *)directory testing:(BOOL)testing;
@@ -275,6 +282,13 @@ FOUNDATION_EXPORT BOOL ARCBundleIsAdHocSigned(NSBundle *bundle);
             completion:(void (^)(NSString * _Nullable))completion;
 - (void)resolveInstallRequestID:(NSString *)requestID accepted:(BOOL)accepted;
 - (void)resolveWebsiteMediaRequestID:(NSString *)requestID accepted:(BOOL)accepted;
+/// Allows or denies a camera/microphone request with the devices the user chose. Nil keeps the
+/// system default. Engines before ABI minor 21 ignore the choice.
+- (void)resolveWebsiteMediaRequestID:(NSString *)requestID accepted:(BOOL)accepted
+                       audioDeviceID:(nullable NSString *)audioDeviceID
+                       videoDeviceID:(nullable NSString *)videoDeviceID;
+/// Whether the loaded engine grants the camera and microphone chosen in Shaar.
+@property(nonatomic, readonly) BOOL websiteMediaDeviceChoiceSupported;
 /// `decision` is save, dismiss, or never. Ignored until a save-prompt event arrives.
 - (void)resolveSavePromptRequestID:(NSString *)requestID decision:(NSString *)decision;
 - (void)resolveDesktopCaptureRequestID:(NSString *)requestID sourceID:(nullable NSString *)sourceID;

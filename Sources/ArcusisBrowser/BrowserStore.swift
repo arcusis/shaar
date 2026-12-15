@@ -222,6 +222,11 @@ final class BrowserStore {
   @ObservationIgnored var preferences = BrowserPreferencesStore()
   /// Global extensions and their browser-wide pins; nil where the engine has no extension catalog.
   @ObservationIgnored var sharedExtensions: SharedExtensionSettingsModel?
+  /// Cameras and microphones for the device pickers. Unavailable until the window's engine
+  /// can apply a device choice.
+  @ObservationIgnored var mediaDevices = MediaDeviceCatalog.unavailable
+  /// Private windows keep a site's device choice for the visit only, keyed by tab and origin.
+  @ObservationIgnored var visitMediaDeviceChoices: [VisitMediaDeviceKey: MediaDeviceChoice] = [:]
   @ObservationIgnored private var managedSave: ((BrowserSession, Bool) -> ManagedSessionSaveResult)?
   @ObservationIgnored private var pendingManagedSelectionChange: BrowserSession?
   @ObservationIgnored private let snapshotScheduler = SnapshotSaveScheduler()

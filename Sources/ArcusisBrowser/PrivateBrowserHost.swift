@@ -501,6 +501,7 @@ final class PrivateBrowserHost {
       display: false)
     let store = BrowserStore(privateSession: session)
     store.usePreferences(preferences)
+    store.mediaDevices = MediaDeviceCatalog.forEngine(runtime)
     let page = PrivatePageSession(
       runtime: runtime, contextID: context, windowID: window,
       firstTabID: firstTabID, store: store,

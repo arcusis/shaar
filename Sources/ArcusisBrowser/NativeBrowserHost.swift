@@ -1349,6 +1349,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     store.usePreferences(preferences)
     store.sharedExtensions = sharedExtensions
     let runtime = events.runtime
+    store.mediaDevices = MediaDeviceCatalog.forEngine(runtime)
     let nativeID: String
     var creationGuard: NativeWindowCreationGuard?
     if usesPrimaryWindow && !claimedPrimary && runtime.window != nil {

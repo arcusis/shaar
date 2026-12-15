@@ -231,9 +231,33 @@ struct SitePermissionsSection: View {
           setAllowed: { allowed in Task { await model.setPermission(permission, allowed: allowed) }
           }
         )
+        if let kind = permission.mediaCaptureKind, model.offersDeviceChoice(kind) {
+          SiteMediaDeviceRow(model: model, kind: kind)
+        }
       }
     }
     .padding(8)
+  }
+}
+
+/// The camera or microphone the site uses, under its permission switch.
+struct SiteMediaDeviceRow: View {
+  let model: SiteControlsModel
+  let kind: MediaCaptureKind
+
+  var body: some View {
+    HStack(spacing: 10) {
+      Color.clear.frame(width: 20, height: 1)
+      MediaDevicePicker(
+        kind: kind, devices: model.mediaDevices.devices(kind),
+        selection: model.mediaDeviceChoice[kind]
+      ) { model.setMediaDevice($0, for: kind) }
+      .labelsHidden()
+      .controlSize(.small)
+      .frame(maxWidth: .infinity, alignment: .leading)
+    }
+    .padding(.horizontal, 8)
+    .padding(.bottom, 4)
   }
 }
 
@@ -418,6 +442,15 @@ extension SiteAction {
 }
 
 extension SitePermission {
+  /// The capture device kind this permission grants, if any.
+  var mediaCaptureKind: MediaCaptureKind? {
+    switch self {
+    case .camera: .camera
+    case .microphone: .microphone
+    default: nil
+    }
+  }
+
   var help: String {
     switch self {
     case .microphone: ShellL10n.string("Allow or block microphone access for this site")

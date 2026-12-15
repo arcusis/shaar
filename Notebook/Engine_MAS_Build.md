@@ -41,7 +41,13 @@ The App Sandbox puts the App Store installation's application support and caches
 
 ## App Sandbox entitlements
 
-`Resources/Signing/AppStore.entitlements` grants the sandboxed app network client, user-selected and Downloads read-write, print, location, camera, microphone and Bluetooth (`com.apple.security.device.bluetooth`), plus the application group and `cs.allow-jit`. Without the Bluetooth entitlement the App Sandbox denies Web Bluetooth and the device chooser finds nothing (#3872). The Bluetooth usage string (`NSBluetoothAlwaysUsageDescription`) already ships in English and Hebrew in `Resources/Localizations/InfoPlist.xcstrings` and in the bundle `Info.plist` written by `bundle-app.sh`, which the App Store build shares. `Tests/ReleaseFeedTests/test_appstore_signing.py` pins the exact entitlement set. The Chromium helpers inherit the sandbox only and carry no device entitlements.
+`Resources/Signing/AppStore.entitlements` grants the sandboxed app network client, user-selected and Downloads read-write, app-scope security-scoped bookmarks for local file tabs (see below), print, location, camera, microphone and Bluetooth (`com.apple.security.device.bluetooth`), plus the application group and `cs.allow-jit`. Without the Bluetooth entitlement the App Sandbox denies Web Bluetooth and the device chooser finds nothing (#3872). The Bluetooth usage string (`NSBluetoothAlwaysUsageDescription`) already ships in English and Hebrew in `Resources/Localizations/InfoPlist.xcstrings` and in the bundle `Info.plist` written by `bundle-app.sh`, which the App Store build shares. `Tests/ReleaseFeedTests/test_appstore_signing.py` pins the exact entitlement set. The Chromium helpers inherit the sandbox only and carry no device entitlements.
+
+## Local file tabs and the sandbox
+
+`Resources/Signing/AppStore.entitlements` carries `com.apple.security.files.user-selected.read-write` and `com.apple.security.files.bookmarks.app-scope`. Open File, Open With and a dropped file grant the app access to that file for the current run only. The bookmark entitlement lets `FileTabAccess` store a security-scoped bookmark in the tab record (see [[File_Tabs]]) and resolve it after relaunch, so a restored file tab can read its document inside the App Sandbox. Without it `bookmarkData(options: .withSecurityScope)` fails and the tab would restore into an access error.
+
+Not verified: the engine's renderer reading a file whose scope the browser process holds. The Developer ID build is not sandboxed and needs neither entitlement. A sandboxed probe with a real App Store archive is still open.
 
 ## Not covered by the patches
 

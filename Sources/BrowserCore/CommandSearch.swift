@@ -11,6 +11,17 @@ public enum NavigationInput {
       && (url.port.map { (1...65535).contains($0) } ?? true)
   }
 
+  /// A local document opened by the user: `file:` with no remote host, credentials, port or query
+  /// and a path that names a file. Every other use of the scheme stays unsupported.
+  public static func isLocalFileURL(_ url: URL) -> Bool {
+    guard url.scheme?.lowercased() == "file",
+      ["", "localhost"].contains(url.host()?.lowercased() ?? ""),
+      url.user == nil, url.password == nil, url.port == nil,
+      url.query == nil, url.fragment == nil
+    else { return false }
+    return url.path().count > 1 && !url.hasDirectoryPath
+  }
+
   /// Only engine-requested Node inspector frontends may use Chromium's internal scheme.
   public static func isDevToolsFrontendURL(_ url: URL) -> Bool {
     guard url.scheme?.lowercased() == "devtools", url.host()?.lowercased() == "devtools",

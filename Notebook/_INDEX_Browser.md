@@ -9,6 +9,7 @@
 - [[Page_Tab_Adoption]]
 - [[Managed_Workspace_Persistence]]
 - [[Session_Durability]]
+- [[File_Tabs]]
 - [[Sidebar_Tab_Organization]]
 - [[Closed_Tab_Recovery]]
 - [[Extension_Consent]]

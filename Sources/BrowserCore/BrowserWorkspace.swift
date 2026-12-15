@@ -633,7 +633,8 @@ public struct BrowserWorkspace: Codable, Equatable, Sendable {
         let definition = oldDefinitions[pinID]
         return BrowserTab(
           id: pinID, url: definition?.url ?? tab.url, title: definition?.title ?? tab.title,
-          isPinned: true, folderID: tab.folderID, keepAlive: tab.keepAlive)
+          isPinned: true, folderID: tab.folderID, keepAlive: tab.keepAlive,
+          fileBookmark: definition.map(\.fileBookmark) ?? tab.fileBookmark)
       }
       space.splits = source.splits.compactMap { split in
         split.root.mappingPanes(bindings).map { BrowserSplit(id: split.id, root: $0) }
@@ -698,7 +699,7 @@ public struct BrowserWorkspace: Codable, Equatable, Sendable {
           bindings[pin.id].flatMap { oldTabs[$0] }
           ?? BrowserTab(
             id: Self.allocate(&allocated), url: pin.url, title: pin.title,
-            keepAlive: pin.keepAlive)
+            keepAlive: pin.keepAlive, fileBookmark: pin.fileBookmark)
         tab.isPinned = true
         tab.folderID = pin.folderID
         references.append(WorkspacePinReference(tabID: tab.id, pinID: pin.id))

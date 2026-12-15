@@ -228,6 +228,8 @@ final class BrowserStore {
   @ObservationIgnored private let switchLog = OSLog(
     subsystem: "com.arcusis.browser", category: "SpaceSwitch")
   @ObservationIgnored private var maySave = true
+  /// Bookmarks and access scopes for local-file tabs. Private windows never mint bookmarks.
+  @ObservationIgnored var fileAccess = FileTabAccess()
   @ObservationIgnored var engine: BrowserEngine?
   @ObservationIgnored var faviconCache: FaviconCache?
   /// Maps a window-local pinned tab to the shared pin definition every window restores.
@@ -638,7 +640,9 @@ final class BrowserStore {
     sidebarNotice = nil
     switch action {
     case .open(let url), .providerSearch(let url):
-      if let id = session.open(url) { placePendingSplitPane(id) }
+      if let id = session.open(url, fileBookmark: persistentFileBookmark(for: url)) {
+        placePendingSplitPane(id)
+      }
     case .space(let id):
       closeLibraryDrawer()
       measureSpaceSwitch {
@@ -736,7 +740,9 @@ final class BrowserStore {
     if session.selectedSpaceID != spaceID {
       session.selectSpace(spaceID)
     }
-    guard let duplicatedID = session.open(tab.url) else { return nil }
+    guard let duplicatedID = session.open(tab.url, fileBookmark: tab.fileBookmark) else {
+      return nil
+    }
     save()
     return duplicatedID
   }
@@ -1118,10 +1124,31 @@ final class BrowserStore {
       let profileID = session.profileID(forTabID: id)
     {
       nativeFavoritePageChanged(id, profileID: profileID, url: url, title: title)
-    } else if session.updateTab(id, url: url, title: title) {
-      save(deferred: true)
+    } else {
+      let updated = session.updateTab(id, url: url, title: title)
+      let rebookmarked = refreshFileBookmark(id)
+      if updated || rebookmarked { save(deferred: true) }
     }
     dismissSavePromptIfPageChanged(id)
+  }
+
+  /// Local files persist through a bookmark; a private window keeps nothing across relaunch.
+  private func persistentFileBookmark(for url: URL) -> Data? {
+    isPrivate ? nil : fileAccess.bookmark(for: url)
+  }
+
+  /// Re-creates a bookmark that navigation dropped or the system reported as stale.
+  private func refreshFileBookmark(_ id: UUID) -> Bool {
+    guard !isPrivate, let tab = session.page(forTabID: id)?.tab,
+      tab.fileBookmark == nil || fileAccess.takeStale(id),
+      let bookmark = fileAccess.bookmark(for: tab.url)
+    else { return false }
+    return session.setFileBookmark(bookmark, for: id)
+  }
+
+  /// The address the engine loads for a tab; a restored local file resolves its bookmark first.
+  func launchURL(for tab: BrowserTab) -> URL {
+    fileAccess.launchURL(for: tab)
   }
 
   func nativeFavoritePageChanged(_ id: UUID, profileID: UUID, url: URL, title: String) {
@@ -1710,6 +1737,7 @@ final class BrowserStore {
       session.spaces.flatMap(\.tabs).map(\.id) + session.favoritePages.map { $0.tab.id })
     splitTabRecency.removeAll { !liveTabIDs.contains($0) }
     sleepingTabIDs.formIntersection(liveTabIDs)
+    fileAccess.release(keeping: liveTabIDs)
     requestedTabCloses.formIntersection(liveTabIDs)
     if let tabDrag, !liveTabIDs.contains(tabDrag.tabID) { self.tabDrag = nil }
     if case .tab(_, _, let tabID) = sidebarDrag, !liveTabIDs.contains(tabID) {

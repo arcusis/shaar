@@ -120,14 +120,18 @@ final class ProfileOnboardingProbe {
       _ = flow.window.makeFirstResponder(target)
       runtime.focusTabID(tab.uuidString)
     }
-    // The first keystroke is dropped when it reaches the renderer before page focus lands.
+    // The first keystroke can be dropped when it reaches the renderer before the focus
+    // setup above lands. The hidden sign-in window is never key here, so the page itself
+    // never reports `document.hasFocus()`; gate on the focused element instead, then let
+    // the focus IPC settle with a short pause after a renderer round-trip.
     try await wait("typing input focus") {
       let state = await self.value(
         tab,
-        "({focused:document.hasFocus()&&document.activeElement&&document.activeElement.id==='shaar-typing-test'})"
+        "({focused:document.activeElement&&document.activeElement.id==='shaar-typing-test'})"
       )
       return state?["focused"] as? Bool == true
     }
+    try await Task.sleep(for: .milliseconds(200))
     guard let responderView = flow.window.firstResponder as? NSView else {
       throw Failure(
         "Sign-in window did not focus Chromium page view (firstResponder=\(String(describing: flow.window.firstResponder)))"

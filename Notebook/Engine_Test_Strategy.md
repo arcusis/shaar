@@ -103,7 +103,7 @@ The oldest clusters (rapid activation, popup closure, profile deletion) have not
 
 Fixes in this change:
 
-- Sign-in typing: `verifySignInTyping` now waits until the page reports focus on the typing input before it sends the first keystroke. The dropped first character (`avid`, `lex`) is a keystroke reaching the renderer before page focus lands.
+- Sign-in typing: `verifySignInTyping` now waits until the typing input is the active element, then pauses 200 ms for the focus setup to settle, before it sends the first keystroke. The dropped first character (`avid`, `lex`) is a keystroke reaching the renderer before focus lands. It does not gate on `document.hasFocus()`: the hidden sign-in window is never key during that wait, so the page never reports focus and the wait would time out.
 - DevTools close: the failure text now includes the recorded stage samples (native dock detached, engine closed, each simulation retained), so the next occurrence names the stage instead of repeating the check title. A behavioural fix needs that evidence first.
 
 Rule for new coverage: a runner joins the required shards only after it has passed in the nightly three-iteration run. Any runner that fails twice for infrastructure reasons moves to nightly until its flake is fixed.

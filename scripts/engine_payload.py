@@ -294,8 +294,9 @@ def _validate_inventory(entries: dict[str, dict]) -> None:
             if component in ("", "."):
                 continue
             if component == "..":
-                if resolved:
-                    resolved.pop()
+                if not resolved:
+                    raise PayloadError("inventory contains escaping symlink")
+                resolved.pop()
                 continue
             resolved.append(component)
             prefix = "/".join(resolved)

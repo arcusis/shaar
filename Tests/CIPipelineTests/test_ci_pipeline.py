@@ -16,7 +16,7 @@ import tomllib
 from types import SimpleNamespace
 import unittest
 import zipfile
-from unittest.mock import patch
+from unittest.mock import MagicMock, Mock, patch
 import xml.etree.ElementTree as ET
 
 
@@ -1320,6 +1320,56 @@ class SupplyChainTests(unittest.TestCase):
                 self.assertEqual(error.exception.code, 2)
                 self.assertIn("--pins-only cannot be combined", error_output.getvalue())
 
+    def test_pattern_matches_module_name_or_path_under_tests(self):
+        test_file = PYTHON_TESTS.TESTS_ROOT / "BundleScriptTests/test_bundle_app.py"
+        for pattern in (None, "test_bundle_app", "test_bundle_*", "BundleScriptTests/*", "*/test_bundle_app.py"):
+            with self.subTest(pattern=pattern):
+                self.assertTrue(PYTHON_TESTS.matches_pattern(test_file, pattern))
+        for pattern in ("test_bundle", "HookTests/*", "test_hooks"):
+            with self.subTest(pattern=pattern):
+                self.assertFalse(PYTHON_TESTS.matches_pattern(test_file, pattern))
+
+    def test_python_tests_put_ci_tools_first_on_path_when_installed(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            tools = Path(temporary)
+            with patch.object(PYTHON_TESTS, "CI_TOOLS", tools), patch.dict(os.environ, {"PATH": "/usr/bin"}):
+                PYTHON_TESTS.prepend_ci_tools()
+                self.assertEqual(os.environ["PATH"], f"{tools}{os.pathsep}/usr/bin")
+            with patch.object(PYTHON_TESTS, "CI_TOOLS", tools / "missing"), patch.dict(os.environ, {"PATH": "/usr/bin"}):
+                PYTHON_TESTS.prepend_ci_tools()
+                self.assertEqual(os.environ["PATH"], "/usr/bin")
+
+    def test_local_gitleaks_scans_a_snapshot_and_ci_scans_the_checkout(self):
+        checks = Mock(directory=Path("/reports"))
+        sentinel = Path("/snapshot")
+        with patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}):
+            PINS.run_gitleaks(checks)
+        arguments = checks.run.call_args
+        self.assertEqual(arguments.args[0], "gitleaks")
+        self.assertIn("build/ci/fast/gitleaks.json", arguments.args[1])
+        self.assertNotIn("cwd", arguments.kwargs)
+        checks.reset_mock()
+        environment = {"PATH": "/snapshot-path"}
+        snapshot = MagicMock()
+        snapshot.__enter__.return_value = (sentinel, environment)
+        with patch.dict(os.environ, {}, clear=True), \
+                patch.object(PINS, "working_tree_id", return_value="a" * 40) as tree, \
+                patch.object(PINS, "snapshot", return_value=snapshot) as export:
+            PINS.run_gitleaks(checks)
+        tree.assert_called_once_with(PINS.ROOT)
+        export.assert_called_once_with(PINS.ROOT, "a" * 40)
+        arguments = checks.run.call_args
+        self.assertIn("/reports/gitleaks.json", arguments.args[1])
+        self.assertEqual(arguments.args[1][-1], ".")
+        self.assertEqual(arguments.kwargs, {"cwd": sentinel, "env": environment})
+
+    def test_full_ci_checks_do_not_compute_pins_in_process(self):
+        with patch.object(PINS, "pin_errors") as pins, patch.object(PINS, "Commands") as commands, \
+                patch.object(PINS, "run_gitleaks"), patch.object(sys, "argv", ["ci-checks.py"]):
+            commands.return_value.finish.return_value = 0
+            self.assertEqual(PINS.main(), 0)
+        pins.assert_not_called()
+
     def test_evidence_rejects_non_utf8_probe_markers_without_aborting_collection(self):
         with tempfile.TemporaryDirectory(prefix="arcusis-engine-probe-") as directory, tempfile.TemporaryDirectory() as output:
             root = Path(directory)
@@ -1610,7 +1660,7 @@ class SwiftReportTests(unittest.TestCase):
 
 class ProbeSoakTests(unittest.TestCase):
     def test_sanitizer_tests_run_without_parallel_workers(self):
-        checks = unittest.mock.Mock()
+        checks = Mock()
         checks.directory = Path("/tmp/sanitizer-reports")
         with (
             patch.object(STAGES, "require_hosted_mac"),
@@ -1645,7 +1695,7 @@ class ProbeSoakTests(unittest.TestCase):
         self.assertEqual([item["status"] for item in checks.results], [0, 1, 0])
 
     def test_visual_shards_validate_each_filtered_test_report(self):
-        checks = unittest.mock.Mock()
+        checks = Mock()
         checks.run.return_value = 0
         checks.directory = Path("/tmp/visual-reports")
         with patch.object(STAGES, "require_hosted_mac"), patch.object(STAGES, "run_swift_tests") as run:
@@ -1690,7 +1740,7 @@ class ProbeSoakTests(unittest.TestCase):
         self.assertLessEqual(max(estimated_loads.values()) - min(estimated_loads.values()), 60)
 
     def test_all_modes_share_one_build_and_preserve_each_iteration(self):
-        checks = unittest.mock.Mock()
+        checks = Mock()
         checks.run.return_value = 0
         with tempfile.TemporaryDirectory() as directory, patch.object(STAGES, "ROOT", Path(directory)), patch.object(STAGES, "require_hosted_mac"):
             STAGES.run_engine(checks, "all", 2)
@@ -1703,7 +1753,7 @@ class ProbeSoakTests(unittest.TestCase):
                                  "session-recovery-1", "session-recovery-2"])
 
     def test_cached_engine_bundle_counts_as_a_successful_stage_check(self):
-        checks = unittest.mock.Mock()
+        checks = Mock()
         checks.results = []
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1723,7 +1773,7 @@ class ProbeSoakTests(unittest.TestCase):
         ])
 
     def test_soak_keeps_all_iteration_failures_without_retrying(self):
-        checks = unittest.mock.Mock()
+        checks = Mock()
         checks.run.side_effect = [0, 1, 0, 1]
         with patch.object(STAGES, "require_hosted_mac"), patch.dict(os.environ, {}):
             STAGES.run_engine(checks, "quit-exit", 1)
@@ -2140,7 +2190,7 @@ class EngineTransferTests(unittest.TestCase):
             archive_bundle(root, evidence)
             import shutil
             shutil.rmtree(root / "build" / BUNDLE_NAME)
-            checks = SimpleNamespace(run=unittest.mock.Mock(return_value=0))
+            checks = SimpleNamespace(run=Mock(return_value=0))
             with patch.object(STAGES, "ROOT", root), patch.object(STAGES, "require_hosted_mac"):
                 STAGES.run_basic_browsing(checks)
             self.assertEqual([call.args[0] for call in checks.run.call_args_list], ["normal-window-browsing"])
@@ -2157,7 +2207,7 @@ class EngineTransferTests(unittest.TestCase):
             partial_bundle = root / "build" / BUNDLE_NAME
             partial_bundle.mkdir(parents=True)
             (partial_bundle / "partial").write_text("incomplete extraction")
-            checks = SimpleNamespace(run=unittest.mock.Mock(return_value=0))
+            checks = SimpleNamespace(run=Mock(return_value=0))
             with patch.object(STAGES, "ROOT", root), patch.object(STAGES, "require_hosted_mac"):
                 STAGES.run_basic_browsing(checks)
             self.assertEqual(
@@ -2174,7 +2224,7 @@ class EngineTransferTests(unittest.TestCase):
             evidence.mkdir(parents=True)
             (evidence / "bundle.json").write_text("[]")
             (evidence / "verification.tar.gz").write_bytes(b"partial archive")
-            checks = SimpleNamespace(run=unittest.mock.Mock(return_value=0))
+            checks = SimpleNamespace(run=Mock(return_value=0))
             with patch.object(STAGES, "ROOT", root), patch.object(STAGES, "require_hosted_mac"):
                 STAGES.run_basic_browsing(checks)
 
@@ -2194,7 +2244,7 @@ class EngineTransferTests(unittest.TestCase):
         self.assertIn("continue-on-error: true", download)
 
     def test_localization_engine_requires_restored_bundle_without_rebuilding_it(self):
-        checks = SimpleNamespace(run=unittest.mock.Mock(return_value=0))
+        checks = SimpleNamespace(run=Mock(return_value=0))
         with patch.object(STAGES, "require_hosted_mac"), patch.object(
             STAGES, "restore_shared_verification_bundle", return_value=True
         ):

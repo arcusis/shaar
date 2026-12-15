@@ -121,6 +121,24 @@ class HookTests(unittest.TestCase):
         self.assertEqual(before, git_content.git(self.root, "ls-files", "--stage", "-z"))
         self.assertEqual(path.read_bytes(), b"unstaged bytes")
 
+    def test_working_tree_snapshot_has_tracked_and_untracked_files_but_not_ignored_or_deleted(self):
+        (self.root / ".gitignore").write_text("build/\n")
+        self.stage(".gitignore", b"build/\n")
+        self.stage("tracked.txt", b"tracked")
+        self.stage("deleted.txt", b"gone")
+        (self.root / "deleted.txt").unlink()
+        (self.root / "untracked.txt").write_bytes(b"untracked")
+        (self.root / "build").mkdir()
+        (self.root / "build/output.txt").write_bytes(b"ignored")
+        before = git_content.git(self.root, "ls-files", "--stage", "-z")
+        tree = git_content.working_tree_id(self.root)
+        names = git_content.git(self.root, "ls-tree", "-r", "--name-only", tree).decode().split()
+        self.assertEqual(sorted(names), [".gitignore", "tracked.txt", "untracked.txt"])
+        self.assertEqual(before, git_content.git(self.root, "ls-files", "--stage", "-z"))
+        with git_content.snapshot(self.root, tree) as (source, _):
+            self.assertEqual((source / "untracked.txt").read_bytes(), b"untracked")
+            self.assertFalse((source / "build").exists())
+
     def test_real_gitleaks_detects_staged_token_after_worktree_is_sanitized(self):
         scanner = shutil.which("gitleaks")
         self.assertIsNotNone(scanner, "Pinned Gitleaks must be available for hook verification")

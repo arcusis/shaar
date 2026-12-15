@@ -13,7 +13,7 @@ Shaar 0.3.1 (#3775) extends Chromium's page context menu with copy and download 
 
 When Chromium's native menu is not available, the same items appear in a Shaar fallback menu together with Open Link in New Tab, Copy Link Address, Open Image in New Tab, Copy Image and Copy Image Address. With the native menu, Chromium supplies its own versions of those. With engine 58 and later the native menu is extended through a page menu protocol, so Shaar's items join Chromium's instead of replacing them. Engine 56, used by 0.3.0, has no such protocol and keeps the fallback.
 
-Clean links remove `utm_*` and common tracking keys (`fbclid`, `gclid`, `msclkid`, `igsh` and similar), site-specific keys such as YouTube `si` and Amazon `ref`/`pd_rd_*`, and unwrap Google redirect links up to three levels deep (`CleanLink` in BrowserCore). Command-Shift-C copies the page URL cleaned the same way, in regular, private and Mini windows; Option-Shift-Command-C is Copy for AI (see [[Keyboard_Commands]]).
+Clean links remove `utm_*` and common tracking keys (`fbclid`, `gclid`, `msclkid`, `igsh` and similar), site-specific keys such as YouTube `si` and Amazon `ref`/`pd_rd_*`, and unwrap Google redirect links up to three levels deep (`CleanLink` in BrowserCore). Google sends both `q` and `url`, often with one empty (`/url?sa=t&q=&url=…`), so each is tried until one is a web URL. Command-Shift-C copies the page URL cleaned the same way, in regular, private and Mini windows; Option-Shift-Command-C is Copy for AI (see [[Keyboard_Commands]]).
 
 ## How the click is resolved
 

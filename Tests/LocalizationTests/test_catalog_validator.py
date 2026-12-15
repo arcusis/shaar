@@ -265,8 +265,9 @@ class CatalogValidatorTests(unittest.TestCase):
             encoding="utf-8"
         )
         self.assertIn(
-            'reportFailure = InspectorToolsL10n.string(\n          "The bug report could not be saved. Check available storage and try again.")', source
+            'InspectorToolsL10n.string(\n          "The bug report could not be saved. Check available storage and try again.")', source
         )
+        self.assertIn("reportFailure = InspectorPageToolsModel.failureMessage(for: error)", source)
         self.assertNotIn("reportFailure = error.localizedDescription", source)
 
 

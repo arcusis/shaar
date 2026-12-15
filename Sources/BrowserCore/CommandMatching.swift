@@ -28,30 +28,32 @@ enum CommandText {
       != nil
   }
 
-  /// True when both URLs name the same page, ignoring a root slash and host case.
+  /// True when both URLs name the same page. See `pageKey` for what is ignored.
   static func sameAddress(_ url: URL?, _ address: URL) -> Bool {
     guard let url else { return false }
-    func key(_ value: URL) -> String {
-      var components = URLComponents(url: value, resolvingAgainstBaseURL: false)
-      if let scheme = components?.scheme?.lowercased() {
-        components?.scheme = scheme
-        if (scheme == "https" && components?.port == 443)
-          || (scheme == "http" && components?.port == 80)
-        {
-          components?.port = nil
-        }
+    return pageKey(url.absoluteString) == pageKey(address.absoluteString)
+  }
+
+  /// Compares pages so "https://site.example" and "https://site.example/" are one page.
+  /// Scheme and host case, default ports, a trailing host dot and a root slash are ignored.
+  /// The fragment is ignored too: "/doc" and "/doc#intro" are one document, so a typed address
+  /// switches to the open tab instead of opening a duplicate.
+  static func pageKey(_ address: String) -> String {
+    guard var components = URLComponents(string: address) else { return address }
+    if let scheme = components.scheme?.lowercased() {
+      components.scheme = scheme
+      if (scheme == "https" && components.port == 443)
+        || (scheme == "http" && components.port == 80)
+      {
+        components.port = nil
       }
-      if let host = components?.host {
-        let normalizedHost = host.lowercased()
-        components?.host =
-          normalizedHost.hasSuffix(".")
-          ? String(normalizedHost.dropLast()) : normalizedHost
-      }
-      let text = components?.string ?? value.absoluteString
-      let hasRootSlash = value.path == "/" && value.query == nil && value.fragment == nil
-      return hasRootSlash && text.hasSuffix("/") ? String(text.dropLast()) : text
     }
-    return key(url) == key(address)
+    if let host = components.host?.lowercased() {
+      components.host = host.hasSuffix(".") ? String(host.dropLast()) : host
+    }
+    components.fragment = nil
+    if components.path == "/" && components.query == nil { components.path = "" }
+    return components.string ?? address
   }
 
   /// True when the query is empty or any field contains it, ignoring case.

@@ -31,7 +31,9 @@ typedef void (^ARCSiteCompletion)(NSError *error);
                        tabID:(NSString *)tabID profileID:(NSString *)profileID
                     windowID:(NSString *)windowID completion:(ARCSiteCompletion)completion;
 @end
-// Site-cookie operations are bridge extensions to the pinned engine enum.
+// SHAAR_OP_SITE_COOKIE_ITEMS, _SET and _DELETE from patch 0019. The layer header
+// does not declare them, so the values are copied here.
+// Tests/EngineMigrationTests/test_devtools_command_ids.py compares them with the patched header.
 static constexpr shaar_operation ARCSiteCookieItems = static_cast<shaar_operation>(709);
 static constexpr shaar_operation ARCSiteCookieSet = static_cast<shaar_operation>(710);
 static constexpr shaar_operation ARCSiteCookieDelete = static_cast<shaar_operation>(711);

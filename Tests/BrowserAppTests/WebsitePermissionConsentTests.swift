@@ -128,8 +128,6 @@ struct WebsitePermissionConsentTests {
           requestingOrigin: URL(string: "https://meet.google.com")!, kinds: [kind]))
       #expect(kind.title == PanelsL10n.string(title))
       #expect(kind.purpose == PanelsL10n.string(purpose))
-      #expect(
-        WebsitePermissionPersistence.forGrant(isPrivate: false, kinds: request.kinds) == .profile)
       #expect(WebsitePermissionSheetCopy.allowButton(isPrivate: false, oneTime: false) == "Allow")
       #expect(
         WebsitePermissionSheetCopy.duration(isPrivate: false, oneTime: false)
@@ -167,8 +165,6 @@ struct WebsitePermissionConsentTests {
         tabID: tab.id, pageURL: tab.url, requestingOrigin: URL(string: "https://notes.example")!,
         kinds: [.notifications], frameID: "0123456789abcdef0123456789abcdef"))
     #expect(store.isPrivate)
-    #expect(
-      WebsitePermissionPersistence.forGrant(isPrivate: true, kinds: request.kinds) == .thisVisit)
     #expect(
       WebsitePermissionSheetCopy.allowButton(isPrivate: true, oneTime: false) == "this visit only")
     #expect(

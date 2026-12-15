@@ -61,7 +61,6 @@ def run_probe(app, output_dir, mode, number, port, timeout):
     args = [
         str(app / "Contents/MacOS/ShaarVerification"),
         "--probe-shaar-preview",
-        "--shaar-engine-backend=shaar",
         "--probe-output", str(report_path),
         "--probe-data-dir", str(data_root),
         "--probe-framework", str(app / "Contents/Frameworks/Chromium Framework.framework"),

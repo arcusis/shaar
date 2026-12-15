@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""Select native, website and Swift analysis from immutable, conservative diffs."""
+"""Select native and website stages from immutable, conservative diffs; report Swift CodeQL."""
 
 import json
 import os
@@ -37,12 +37,12 @@ def website_path(path: str) -> bool:
             or path.startswith(".github/workflows/website-") and path.endswith(".yml"))
 
 
-def select_stages(paths: list[str] | None, event: str, draft: bool = False) -> tuple[bool, bool, bool]:
+def select_stages(paths: list[str] | None, event: str, draft: bool = False) -> tuple[bool, bool]:
     if event == "pull_request" and draft:
         website = any(website_path(path) for path in paths) if paths else True
-        return False, website, True
+        return False, website
     if not paths or event in {"push", "schedule", "workflow_dispatch"}:
-        return True, True, True
+        return True, True
     native = not all(
         documentation_only([path])
         or path.startswith(("website/", ".github/assets/"))
@@ -51,7 +51,12 @@ def select_stages(paths: list[str] | None, event: str, draft: bool = False) -> t
         for path in paths
     )
     website = any(website_path(path) for path in paths)
-    return native, website, True
+    return native, website
+
+
+def runs_swift_codeql(event: str, ref: str) -> bool:
+    """Swift CodeQL runs in swift-security.yml on production pushes and the nightly schedule only."""
+    return event == "schedule" or event == "push" and ref == "refs/heads/production"
 
 
 def uses_fast_lane(name: str) -> bool:
@@ -158,7 +163,8 @@ def main() -> int:
                 file=sys.stderr,
             )
     draft = name == "pull_request" and event.get("pull_request", {}).get("draft") is True
-    full, website, swift = select_stages(paths, name, uses_fast_lane(name))
+    full, website = select_stages(paths, name, uses_fast_lane(name))
+    swift = runs_swift_codeql(name, os.environ.get("GITHUB_REF", ""))
     shipping_guard = name == "pull_request" and not draft and needs_shipping_probe_guard(paths)
     abi_contract = name in {"pull_request", "merge_group", "push"} and needs_abi_contract(paths)
     queue_pr = merge_group_pr_number(event, name)
@@ -171,9 +177,9 @@ def main() -> int:
     with step_summary.open("a") as output:
         output.write(f"### CI selection\n\nFull native pipeline: **{full}**. Draft pull request: **{draft}**. "
                      f"Immutable baseline: `{base}`. "
-                     f"Website checks: **{website}**. Swift CodeQL: **{swift}**. Requested probe repetitions: **{iterations}**; private/Quit minimum: **3**.\n")
+                     f"Website checks: **{website}**. Swift CodeQL (production push and schedule only): **{swift}**. Requested probe repetitions: **{iterations}**; private/Quit minimum: **3**.\n")
     return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

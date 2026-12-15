@@ -238,6 +238,15 @@ struct DevToolsDOMTests {
     #expect(firstText.value == "Row 0")
   }
 
+  @Test func domCommandsUseTheEngineEnumNumbers() {
+    // The engine numbers Page.handleJavaScriptDialog 45, so DOM commands start at 46.
+    #expect(ShaarDevToolsCommand.domRequestChildNodes.rawValue == 46)
+    #expect(ShaarDevToolsCommand.domUndo.rawValue == 54)
+    #expect(ShaarDevToolsCommand.domResolveNode.rawValue == 60)
+    #expect(ShaarDevToolsCommand.runtimeCallFunctionOn.rawValue == 61)
+    #expect(ShaarDevToolsCommand.domGetOuterHTML.rawValue == 62)
+  }
+
   @Test func fixedDOMCommandsUseInspectorCapability() throws {
     let submitting = DOMSubmitting()
     let adapter = try #require(ShaarDevToolsAdapter(implementation: .shaar, engine: submitting))

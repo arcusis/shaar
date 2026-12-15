@@ -725,8 +725,9 @@ public struct BrowserSession: Codable, Equatable, Sendable {
     }
     var sourceDraft = self
     var destinationDraft = destination
+    // A move is not a close: it must not record this tab or evict an older closed one.
     sourceDraft.closeTab(tabID)
-    sourceDraft.closedTabs.removeAll { $0.id == tabID }
+    sourceDraft.closedTabs = closedTabs
     guard
       let destinationIndex = destinationDraft.spaces.firstIndex(where: {
         $0.id == destinationSpaceID

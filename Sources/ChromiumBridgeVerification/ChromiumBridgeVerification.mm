@@ -24,6 +24,14 @@ BOOL ARCProbeShouldIgnoreHostTabActivationForTesting(NSString *source, NSString 
 }
 
 #include "../../ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/public/shaar_engine.h"
+#import "../ChromiumBridge/ChromiumShaarReplyRegistry.h"
+
+NSDictionary *ARCProbeShaarPayloadObjectForTesting(NSData *payload) {
+  shaar_result result = {};
+  result.size = sizeof(result);
+  result.payload_json = {static_cast<const char *>(payload.bytes), payload.length};
+  return ARCShaarRepliesInternal::ShaarPayloadObject(&result);
+}
 
 @interface ARCShaarRuntime (WebShareWindowProbe)
 - (void)finishWindowID:(NSString *)windowID;
@@ -1488,9 +1496,6 @@ static void ProbePollPointer(ARCShaarRuntime *runtime, NSString *tabID, NSDictio
     ProbeSpin(0.05);
   }
 }
-- (void)grantProbeGeolocationInTabID:(NSString *)tabID completion:(void (^)(NSError *))completion {
-  completion(ProbeUnsupported());
-}
 - (void)inspectorProbePointerInTabID:(NSString *)tabID selector:(NSString *)selector
                             frames:(NSArray<NSString *> *)frames click:(BOOL)click modifiers:(NSInteger)modifiers
                         completion:(void (^)(BOOL))completion {
@@ -1729,8 +1734,6 @@ static void ProbePollPointer(ARCShaarRuntime *runtime, NSString *tabID, NSDictio
   [self evaluatePrivateProbeTabID:tabID script:script probeVisibleForRenderer:YES
                       completion:completion];
 }
-- (void)probePrivateNetworkControlsForTabID:(NSString *)tabID completion:(void (^)(BOOL))completion { completion(NO); }
-- (NSDictionary *)privatePrivacyStatusForProbeTabID:(NSString *)tabID { return nil; }
 - (NSDictionary *)privatePrivacyPreferencesForContextID:(NSString *)contextID {
   if (![self isKindOfClass:ARCShaarRuntime.class] || !ProbeCaptureAllowed()) return nil;
   auto policy = reinterpret_cast<decltype(&shaar_private_session_privacy_status)>(
@@ -2094,7 +2097,6 @@ static void ProbePollPointer(ARCShaarRuntime *runtime, NSString *tabID, NSDictio
 - (BOOL)supportsRendererCrashProbe { return NO; }
 - (BOOL)crashProbeTabID:(NSString *)tabID { return NO; }
 - (NSString *)probeKeepAliveState { return nil; }
-- (BOOL)probeQuitStoppedEventLoop { return NO; }
 @end
 
 static const NSInteger kProbePageDisableCommand = 62;

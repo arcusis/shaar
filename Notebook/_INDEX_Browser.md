@@ -35,7 +35,6 @@
 - [[Shaar_Inspector_AI_Copy]]
 - [[Shaar_Inspector_Source]]
 - [[Shaar_Inspector_Redesign]]
-- [[Performance_Budgets]]
 - [[Private_Browsing]]
 - [[External_App_Consent]]
 - [[Find_In_Page]]

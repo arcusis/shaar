@@ -1872,7 +1872,6 @@ final class EngineProbe {
       "privateMultiTabOnly": privateMultiTabMode,
       "quitExitOnly": quitExitMode,
       "quitPendingNavigation": quitPendingNavigation,
-      "quitEventLoopStopped": quitExitProbe?.stoppedEventLoop ?? false,
       "privateWindowProbe": privateWindowMode,
       "sessionRecoveryOnly": sessionRecoveryMode,
       "abruptRecoveryProbe": expectedAfterTermination != nil,

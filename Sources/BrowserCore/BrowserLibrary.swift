@@ -123,14 +123,8 @@ public struct BrowserHistoryEntry: Identifiable, Equatable, Sendable {
       count.doubleValue.rounded(.towardZero) == count.doubleValue,
       let visits = payload["v"] as? [NSNumber], !visits.isEmpty
     else { throw LibraryDataError.invalidHistory }
-    let maximumVisit = Date.distantFuture.timeIntervalSince1970 * 1_000
-    var last = 0.0
-    for visit in visits {
-      let value = visit.doubleValue
-      guard CFGetTypeID(visit) != CFBooleanGetTypeID(), value.isFinite,
-        value >= 0, value <= maximumVisit
-      else { throw LibraryDataError.invalidHistory }
-      last = max(last, value)
+    guard let last = Self.latestValidVisit(in: visits) else {
+      throw LibraryDataError.invalidHistory
     }
     self.profileID = profileID
     self.address = address
@@ -153,10 +147,6 @@ public struct BrowserHistoryEntry: Identifiable, Equatable, Sendable {
       if index == 0 || value > latest { latest = value }
     }
     return latest
-  }
-
-  static func validatedLatestVisit(in visits: [NSNumber]) -> Double? {
-    latestValidVisit(in: visits)
   }
 }
 

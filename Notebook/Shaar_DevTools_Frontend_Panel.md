@@ -14,7 +14,7 @@ Add the matching `"<feature>:meta"` dep and the matching `"<feature>:unittests"`
 
 `Tests/ShaarEngineSourceBuildTests/test_devtools_frontend_157.py` reads the feature list from those `shaar-meta.ts` imports in `test_each_feature_has_one_registration_line`. A feature pull request adds the directory, the one import, and the two `BUILD.gn` deps, in that order. Leave that test's expected list alone.
 
-`scripts/stage-shaar-devtools-frontend.py` hardlinks the `shaar` directory into `front_end/panels/shaar`. In a Chromium tree the destination is `third_party/devtools-frontend/src/front_end/panels/shaar`. `devtools_entrypoint` generates the GRD. `0014` is retained for the historical Chromium 155 pin only. Chromium 157 uses `0064-shaar-devtools-theme-157.patch` for the palette and the host-config hides. Panel CSS stays in the feature.
+`scripts/stage-shaar-devtools-frontend.py` hardlinks the `shaar` directory into `front_end/panels/shaar`. In a Chromium tree the destination is `third_party/devtools-frontend/src/front_end/panels/shaar`. `devtools_entrypoint` generates the GRD. Chromium 157 uses `0064-shaar-devtools-theme-157.patch` for the palette and the host-config hides. Panel CSS stays in the feature.
 
 Directories: `build-info` (#1469), `viewports` (#1481), `network-rules` (#1482), `copy-for-agent` (#1483), `hydration-diff` (#1484), `graphql-trpc` (#1485), `stacking` (#1486), `overflow` (#1487), `focus-contrast` (#1488).
 

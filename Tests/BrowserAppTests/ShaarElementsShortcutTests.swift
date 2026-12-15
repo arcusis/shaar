@@ -10,35 +10,6 @@ import Testing
 @Suite struct ShaarElementsShortcutTests {
   private let tenth = Decimal(string: "0.1", locale: Locale(identifier: "en_US_POSIX"))!
 
-  @Test func commandFFocusesDOMSearch() {
-    for context in [
-      ShaarElementsShortcutContext.tree, .searchField, .lengthField,
-    ] {
-      #expect(action("f", [.command], context) == .focusSearch)
-      #expect(action("F", [.command], context) == .focusSearch)
-    }
-    #expect(action("f", [], .tree) == nil)
-    #expect(action("f", [.command, .shift], .tree) == nil)
-    #expect(action("f", [.command, .option], .tree) == nil)
-  }
-
-  @Test func hTogglesVisibilityOnlyOnTheTree() {
-    #expect(action("h", [], .tree) == .toggleVisibility)
-    #expect(action("H", [.shift], .tree) == .toggleVisibility)
-    #expect(action("h", [], .searchField) == nil)
-    #expect(action("h", [], .lengthField) == nil)
-    #expect(action("h", [.command], .tree) == nil)
-    #expect(action("h", [.option], .tree) == nil)
-    #expect(action("h", [.control], .tree) == nil)
-  }
-
-  @Test func enterOpensEditAsHTMLOnlyOnASelectedTreeRow() {
-    #expect(action(.return, [], .tree) == .editAsHTML)
-    #expect(action(.return, [.shift], .tree) == nil)
-    #expect(action(.return, [], .searchField) == nil)
-    #expect(action(.return, [], .lengthField) == nil)
-  }
-
   @Test func arrowsNudgeAFocusedLengthByOneShiftTenAndOptionTenth() {
     #expect(action(.up, [], .lengthField) == .nudgeLength(1))
     #expect(action(.down, [], .lengthField) == .nudgeLength(-1))
@@ -54,6 +25,9 @@ import Testing
   }
 
   @Test func existingShellKeysStayUntouched() {
+    #expect(action("f", [.command], .tree) == nil)
+    #expect(action("h", [], .tree) == nil)
+    #expect(action(.return, [], .tree) == nil)
     #expect(action("z", [.command], .tree) == nil)
     #expect(action(.delete, [], .tree) == nil)
     #expect(action(.escape, [], .tree) == nil)

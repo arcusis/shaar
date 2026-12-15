@@ -303,18 +303,6 @@ FOUNDATION_EXPORT BOOL ARCBundleIsAdHocSigned(NSBundle *bundle);
 /// Opens Chromium's native print panel for the selected live tab when supported by the engine.
 - (BOOL)supportsNativePrint;
 - (BOOL)printTabID:(NSString *)tabID windowID:(NSString *)windowID profileID:(NSString *)profileID;
-/// The panel lease and fixed screencast commands only.
-- (void)panelRequest:(NSUInteger)operation tabID:(NSString *)tabID
-         profileID:(NSString *)profileID windowID:(NSString *)windowID
-           payload:(NSDictionary<NSString *, id> *)payload
-        completion:(void (NS_SWIFT_UI_ACTOR ^)(NSDictionary<NSString *, id> * _Nullable,
-                                                NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
-/// Scoped Viewports lease, input, and frame operations. A missing engine operation reports an error.
-- (void)viewportRequest:(NSUInteger)operation tabID:(NSString *)tabID
-              profileID:(NSString *)profileID windowID:(NSString *)windowID
-              contextID:(nullable NSString *)contextID payload:(NSDictionary<NSString *, id> *)payload
-             completion:(void (NS_SWIFT_UI_ACTOR ^)(NSDictionary<NSString *, id> * _Nullable,
-                                                     NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
 @end
 
 @interface ARCChromiumRuntime (Extensions)
@@ -434,16 +422,6 @@ FOUNDATION_EXPORT BOOL ARCBundleIsAdHocSigned(NSBundle *bundle);
 /// Deletes every cookie the selected tab's page would send, including partitioned ones.
 - (void)clearCookiesForTabID:(NSString *)tabID profileID:(NSString *)profileID
                   completion:(void (NS_SWIFT_UI_ACTOR ^)(NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
-/// Individual cookies for the selected web page. This site-data route is independent of DevTools.
-- (void)siteCookiesForTabID:(NSString *)tabID profileID:(NSString *)profileID origin:(NSString *)origin
-                completion:(void (NS_SWIFT_UI_ACTOR ^)(NSArray<NSDictionary<NSString *, id> *> * _Nullable,
-                                                       NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
-- (void)setSiteCookie:(NSDictionary<NSString *, id> *)cookie tabID:(NSString *)tabID
-           profileID:(NSString *)profileID origin:(NSString *)origin
-          completion:(void (NS_SWIFT_UI_ACTOR ^)(NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
-- (void)deleteSiteCookie:(NSDictionary<NSString *, id> *)cookie tabID:(NSString *)tabID
-              profileID:(NSString *)profileID origin:(NSString *)origin
-             completion:(void (NS_SWIFT_UI_ACTOR ^)(NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
 @end
 
 /// Product private browsing API. Contexts bind to an already-loaded regular Profile.

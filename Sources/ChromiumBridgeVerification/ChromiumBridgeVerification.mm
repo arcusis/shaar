@@ -1496,9 +1496,6 @@ static void ProbePollPointer(ARCShaarRuntime *runtime, NSString *tabID, NSDictio
     ProbeSpin(0.05);
   }
 }
-- (void)grantProbeGeolocationInTabID:(NSString *)tabID completion:(void (^)(NSError *))completion {
-  completion(ProbeUnsupported());
-}
 - (void)inspectorProbePointerInTabID:(NSString *)tabID selector:(NSString *)selector
                             frames:(NSArray<NSString *> *)frames click:(BOOL)click modifiers:(NSInteger)modifiers
                         completion:(void (^)(BOOL))completion {
@@ -1737,8 +1734,6 @@ static void ProbePollPointer(ARCShaarRuntime *runtime, NSString *tabID, NSDictio
   [self evaluatePrivateProbeTabID:tabID script:script probeVisibleForRenderer:YES
                       completion:completion];
 }
-- (void)probePrivateNetworkControlsForTabID:(NSString *)tabID completion:(void (^)(BOOL))completion { completion(NO); }
-- (NSDictionary *)privatePrivacyStatusForProbeTabID:(NSString *)tabID { return nil; }
 - (NSDictionary *)privatePrivacyPreferencesForContextID:(NSString *)contextID {
   if (![self isKindOfClass:ARCShaarRuntime.class] || !ProbeCaptureAllowed()) return nil;
   auto policy = reinterpret_cast<decltype(&shaar_private_session_privacy_status)>(

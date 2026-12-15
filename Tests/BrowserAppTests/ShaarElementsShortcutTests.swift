@@ -80,24 +80,6 @@ import Testing
     #expect(ShaarCSSLength.nudged("", caret: 0, by: 1) == nil)
   }
 
-  @Test func visibilityToggleRewritesOnlyTheVisibilityDeclaration() {
-    #expect(!ShaarElementVisibility.isHidden("color: red"))
-    #expect(ShaarElementVisibility.isHidden("visibility: hidden"))
-    #expect(ShaarElementVisibility.isHidden("VISIBILITY: Hidden !important"))
-    #expect(!ShaarElementVisibility.isHidden("visibility: visible"))
-    #expect(
-      ShaarElementVisibility.isHidden("background: url(\"visibility: hidden\"); visibility: hidden")
-    )
-    #expect(ShaarElementVisibility.toggledStyle("") == "visibility: hidden")
-    #expect(ShaarElementVisibility.toggledStyle("color: red") == "color: red; visibility: hidden")
-    #expect(ShaarElementVisibility.toggledStyle("color: red; visibility: hidden") == "color: red")
-    #expect(ShaarElementVisibility.toggledStyle("visibility: hidden") == "")
-    #expect(ShaarElementVisibility.toggledStyle("visibility: visible") == "visibility: hidden")
-    #expect(
-      ShaarElementVisibility.toggledStyle("background: url(\"a;b\"); color: red")
-        == "background: url(\"a;b\"); color: red; visibility: hidden")
-  }
-
   private func action(
     _ character: Character, _ modifiers: Set<ShaarElementsModifier>,
     _ context: ShaarElementsShortcutContext

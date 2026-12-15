@@ -227,46 +227,8 @@ enum GoogleAccountList {
   }
 }
 
-/// Reads the account email while a Microsoft sign-in runs: on Microsoft's own pages, on a
-/// company identity provider (Okta, ADFS, Ping and similar) it redirects to, and in the account
-/// menu of the landing page.
+/// Parses a Microsoft account email from a sign-in address hint or from text read off the page.
 enum MicrosoftSignInPage {
-  static let emailScript = """
-    (() => {
-      const selectors = [
-        'input[type=email]', 'input[name=loginfmt]', 'input[name=login]', 'input[name=username]',
-        'input[name=identifier]', '#userNameInput', 'input[autocomplete=username]',
-        '[data-bind*="userPrincipalName"]', '#userName', '#displayName',
-        '#mectrl_currentAccount_secondary'
-      ];
-      return selectors
-        .map(selector => document.querySelector(selector))
-        .map(element => (element?.value || element?.textContent || '').trim())
-        .find(value => value.includes('@')) || '';
-    })()
-    """
-
-  private static let microsoftDomains = [
-    "microsoftonline.com", "live.com", "microsoft.com", "microsoft365.com", "cloud.microsoft",
-    "office.com", "office365.com",
-  ]
-
-  static func isSignInPage(_ url: URL) -> Bool {
-    ["login.microsoftonline.com", "login.live.com"].contains(url.host()?.lowercased() ?? "")
-  }
-
-  /// A secure page outside Microsoft during sign-in is the organization's identity provider.
-  static func isIdentityProviderPage(_ url: URL) -> Bool {
-    guard let host = url.host()?.lowercased(), url.scheme?.lowercased() == "https" else {
-      return false
-    }
-    return !microsoftDomains.contains(where: { host == $0 || host.hasSuffix("." + $0) })
-  }
-
-  static func mayShowAccountEmail(_ url: URL) -> Bool {
-    isSignInPage(url) || isIdentityProviderPage(url)
-  }
-
   /// Prefers the hint Microsoft passes along in the address over text read from the page.
   static func email(in url: URL, pageText: String? = nil) -> String? {
     let queryEmail = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?

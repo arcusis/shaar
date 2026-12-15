@@ -19,19 +19,6 @@ public enum WebsitePermissionKind: String, Sendable, CaseIterable {
   }
 }
 
-public enum WebsitePermissionPersistence: Equatable, Sendable {
-  case thisVisit
-  case profile
-
-  /// Private profiles never keep a grant. Camera and microphone stay on this visit.
-  public static func forGrant(isPrivate: Bool, kinds: [WebsitePermissionKind]) -> Self {
-    if isPrivate { return .thisVisit }
-    if kinds.isEmpty { return .thisVisit }
-    if kinds.allSatisfy(\.supportsOneTimeGrant) { return .thisVisit }
-    return .profile
-  }
-}
-
 public struct WebsitePermissionRequest: Identifiable, Equatable, Sendable {
   public let id: String
   public let profileID: UUID

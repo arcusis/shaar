@@ -191,7 +191,7 @@ private func threadCPUSeconds() -> Double {
     beforeSamples.append(threadCPUSeconds() - beforeStart)
     let afterStart = threadCPUSeconds()
     for visits in visitGroups {
-      afterMaximum += BrowserHistoryEntry.validatedLatestVisit(in: visits) ?? 0
+      afterMaximum += BrowserHistoryEntry.latestValidVisit(in: visits) ?? 0
     }
     afterSamples.append(threadCPUSeconds() - afterStart)
   }

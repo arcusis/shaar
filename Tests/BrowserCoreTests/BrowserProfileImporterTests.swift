@@ -995,3 +995,83 @@ private func createDatabase(sqlFixture: String, at destination: URL, extraSQL: S
   #expect(!complete.truncated)
   #expect(complete.rows.count == 2)
 }
+
+@Test func sqliteReadReportsQueriesThatFailWhileStepping() throws {
+  let profile = try profileDirectory(name: "SQLiteStepFailure")
+  let database = profile.appending(path: "History")
+  try createDatabase(sqlFixture: "ChromiumHistory.sql", at: database)
+
+  // abs() of the smallest integer overflows only once the row is evaluated, not at prepare time.
+  do {
+    _ = try BrowserImportSQLite.rows(
+      at: database, query: "SELECT abs(-9223372036854775807 - 1) AS n")
+    Issue.record("A failing query must not return rows.")
+  } catch BrowserImport.ImportError.databaseUnavailable(let reason) {
+    #expect(reason == "read query")
+  }
+}
+
+@Test func sqliteReadStopsTruncatedQueriesWithoutACallbackAndKeepsOthersStrict() throws {
+  let profile = try profileDirectory(name: "SQLiteTruncatedQueries")
+  let database = profile.appending(path: "History")
+  try createDatabase(sqlFixture: "ChromiumHistory.sql", at: database)
+  let threeRows = "SELECT 3 AS n UNION ALL SELECT 2 UNION ALL SELECT 1"
+
+  var counts: [Int: Int] = [:]
+  try BrowserImportSQLite.read(
+    at: database, queries: [threeRows, "SELECT 1 AS n"], limit: 2, truncatedQueries: [0]
+  ) { index, rows in counts[index] = rows.count }
+  #expect(counts == [0: 2, 1: 1])
+
+  var truncatedQueries: [Int] = []
+  try BrowserImportSQLite.read(
+    at: database, queries: [threeRows], limit: 2, truncatedQueries: [0],
+    didTruncate: { truncatedQueries.append($0) }, consume: { _, _ in })
+  #expect(truncatedQueries == [0])
+
+  do {
+    try BrowserImportSQLite.read(
+      at: database, queries: [threeRows], limit: 2, truncatedQueries: [1]
+    ) { _, _ in }
+    Issue.record("A query outside truncatedQueries must still fail at the row limit.")
+  } catch BrowserImport.ImportError.tooManyRows {
+  }
+}
+
+@Test func sqliteSnapshotRejectsASourceWhoseSidecarPathCannotBeInspected() throws {
+  let profile = try profileDirectory(name: "SQLiteLongName")
+  defer { try? FileManager.default.removeItem(at: profile.deletingLastPathComponent()) }
+  // The longest legal file name leaves no room for the "-wal" suffix, so the sidecar lookup fails
+  // with an error other than "does not exist".
+  let database = profile.appending(path: String(repeating: "h", count: 255))
+  try Data("not a SQLite database".utf8).write(to: database)
+
+  do {
+    _ = try BrowserImportSQLite.rows(at: database, query: "SELECT 1")
+    Issue.record("An uninspectable sidecar path must reject the source.")
+  } catch BrowserImport.ImportError.databaseUnavailable(let reason) {
+    #expect(reason == "invalid source sidecar")
+  }
+}
+
+@Test func sqliteSnapshotRejectsAnUnwritableSnapshotDirectory() throws {
+  let profile = try profileDirectory(name: "SQLiteReadOnlySnapshots")
+  defer { try? FileManager.default.removeItem(at: profile.deletingLastPathComponent()) }
+  let database = profile.appending(path: "History")
+  try createDatabase(sqlFixture: "ChromiumHistory.sql", at: database)
+  let snapshots = profile.appending(path: "ReadOnlySnapshots")
+  try FileManager.default.createDirectory(at: snapshots, withIntermediateDirectories: false)
+  try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: snapshots.path)
+  defer {
+    try? FileManager.default.setAttributes(
+      [.posixPermissions: 0o700], ofItemAtPath: snapshots.path)
+  }
+
+  do {
+    try BrowserImportSQLite.read(
+      at: database, queries: ["SELECT 1"], snapshotDirectory: snapshots, consume: { _, _ in })
+    Issue.record("A snapshot directory that cannot be written must fail the read.")
+  } catch BrowserImport.ImportError.databaseUnavailable(let reason) {
+    #expect(reason == "create snapshot")
+  }
+}

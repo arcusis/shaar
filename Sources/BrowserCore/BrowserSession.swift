@@ -83,24 +83,35 @@ public struct BrowserTab: Codable, Identifiable, Equatable, Sendable {
   public var isPinned: Bool
   public var keepAlive: Bool
   public var folderID: UUID?
+  /// Security-scoped bookmark for a `file:` tab, so access survives relaunch in the App Sandbox.
+  public var fileBookmark: Data?
 
   public init(
     id: UUID = UUID(), url: URL, title: String? = nil, isPinned: Bool = false,
-    folderID: UUID? = nil, keepAlive: Bool = false
+    folderID: UUID? = nil, keepAlive: Bool = false, fileBookmark: Data? = nil
   ) {
     self.id = id
     self.url = url
     if let title, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
       self.title = title
     } else {
-      self.title = url.host() ?? url.absoluteString
+      self.title = Self.fallbackTitle(for: url)
     }
     self.isPinned = isPinned
     self.keepAlive = keepAlive
     self.folderID = folderID
+    self.fileBookmark = NavigationInput.isLocalFileURL(url) ? fileBookmark : nil
   }
 
-  private enum CodingKeys: String, CodingKey { case id, url, title, isPinned, folderID, keepAlive }
+  /// Title used until the page reports one: the host, or the file name for a local file.
+  public static func fallbackTitle(for url: URL) -> String {
+    if NavigationInput.isLocalFileURL(url) { return url.lastPathComponent }
+    return url.host() ?? url.absoluteString
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id, url, title, isPinned, folderID, keepAlive, fileBookmark
+  }
 
   public init(from decoder: Decoder) throws {
     let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -110,6 +121,8 @@ public struct BrowserTab: Codable, Identifiable, Equatable, Sendable {
     isPinned = try values.decode(Bool.self, forKey: .isPinned)
     folderID = try values.decodeIfPresent(UUID.self, forKey: .folderID)
     keepAlive = try values.decodeIfPresent(Bool.self, forKey: .keepAlive) ?? false
+    let bookmark = try values.decodeIfPresent(Data.self, forKey: .fileBookmark)
+    fileBookmark = NavigationInput.isLocalFileURL(url) ? bookmark : nil
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -120,6 +133,7 @@ public struct BrowserTab: Codable, Identifiable, Equatable, Sendable {
     try values.encode(isPinned, forKey: .isPinned)
     try values.encodeIfPresent(folderID, forKey: .folderID)
     if keepAlive { try values.encode(true, forKey: .keepAlive) }
+    try values.encodeIfPresent(fileBookmark, forKey: .fileBookmark)
   }
 }
 
@@ -376,7 +390,7 @@ public struct BrowserSession: Codable, Equatable, Sendable {
         profileIDs.contains(space.profileID)
           && !space.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
           && (space.selectedTabID == nil || space.tabs.contains { $0.id == space.selectedTabID })
-          && space.tabs.allSatisfy { Self.isPersistableURL($0.url) }
+          && space.tabs.allSatisfy { Self.isPersistableTabURL($0.url) }
       })
     else { throw SessionError.invalidState }
     let favoritesByID = Dictionary(uniqueKeysWithValues: favorites.map { ($0.id, $0) })
@@ -405,7 +419,7 @@ public struct BrowserSession: Codable, Equatable, Sendable {
     guard closedCounts.values.allSatisfy({ $0.count <= Self.closedTabLimitPerSpace }),
       closedTabs.allSatisfy({ entry in
         spacesByID[entry.spaceID]?.profileID == entry.profileID && entry.index >= 0
-          && Self.isPersistableURL(entry.tab.url)
+          && Self.isPersistableTabURL(entry.tab.url)
       })
     else { throw SessionError.invalidState }
     for space in spaces {
@@ -648,11 +662,11 @@ public struct BrowserSession: Codable, Equatable, Sendable {
   }
 
   @discardableResult
-  public mutating func open(_ url: URL) -> UUID? {
-    guard NavigationInput.isWebURL(url),
+  public mutating func open(_ url: URL, fileBookmark: Data? = nil) -> UUID? {
+    guard NavigationInput.isWebURL(url) || NavigationInput.isLocalFileURL(url),
       let index = spaces.firstIndex(where: { $0.id == selectedSpaceID })
     else { return nil }
-    let tab = BrowserTab(url: url)
+    let tab = BrowserTab(url: url, fileBookmark: fileBookmark)
     spaces[index].tabs.append(tab)
     spaces[index].selectedTabID = tab.id
     spaces[index].selectedFavoriteID = nil
@@ -717,7 +731,8 @@ public struct BrowserSession: Codable, Equatable, Sendable {
     let isPinned = targetFolder?.isPinned ?? pinned ?? tab.isPinned
     let movedTab = BrowserTab(
       id: tab.id, url: tab.url, title: tab.title,
-      isPinned: isPinned, folderID: folderID, keepAlive: tab.keepAlive)
+      isPinned: isPinned, folderID: folderID, keepAlive: tab.keepAlive,
+      fileBookmark: tab.fileBookmark)
     if let targetID {
       guard let target = targetSpace.tabs.first(where: { $0.id == targetID }),
         target.isPinned == isPinned, target.folderID == folderID
@@ -753,16 +768,20 @@ public struct BrowserSession: Codable, Equatable, Sendable {
   /// Native navigation changes metadata, never the immutable space/profile assignment.
   @discardableResult
   public mutating func updateTab(_ id: UUID, url: URL, title: String) -> Bool {
-    guard Self.isPersistableURL(url),
-      let space = spaces.firstIndex(where: { $0.tabs.contains { $0.id == id } }),
-      let tab = spaces[space].tabs.firstIndex(where: { $0.id == id })
+    guard let space = spaces.firstIndex(where: { $0.tabs.contains { $0.id == id } }),
+      let tab = spaces[space].tabs.firstIndex(where: { $0.id == id }),
+      Self.isPersistableURL(url)
+        || (NavigationInput.isLocalFileURL(url)
+          && NavigationInput.isLocalFileURL(spaces[space].tabs[tab].url))
     else { return false }
     let title =
       title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-      ? url.host() ?? url.absoluteString : title
+      ? BrowserTab.fallbackTitle(for: url) : title
     guard spaces[space].tabs[tab].url != url || spaces[space].tabs[tab].title != title else {
       return false
     }
+    // A bookmark names one file; navigating elsewhere leaves it pointing at the old document.
+    if spaces[space].tabs[tab].url != url { spaces[space].tabs[tab].fileBookmark = nil }
     spaces[space].tabs[tab].url = url
     spaces[space].tabs[tab].title = title
     return true
@@ -808,6 +827,23 @@ public struct BrowserSession: Codable, Equatable, Sendable {
   static func isPersistableURL(_ url: URL) -> Bool {
     NavigationInput.isWebURL(url) || NavigationInput.isDevToolsFrontendURL(url)
       || url.absoluteString == "about:blank"
+  }
+
+  /// Ordinary tabs may also hold a local file; favorites and native popups stay web-only.
+  static func isPersistableTabURL(_ url: URL) -> Bool {
+    isPersistableURL(url) || NavigationInput.isLocalFileURL(url)
+  }
+
+  /// Stores a fresh bookmark for a local-file tab; false when the tab is not one or nothing changed.
+  @discardableResult
+  public mutating func setFileBookmark(_ bookmark: Data?, for tabID: UUID) -> Bool {
+    guard let space = spaces.firstIndex(where: { $0.tabs.contains { $0.id == tabID } }),
+      let tab = spaces[space].tabs.firstIndex(where: { $0.id == tabID }),
+      NavigationInput.isLocalFileURL(spaces[space].tabs[tab].url),
+      spaces[space].tabs[tab].fileBookmark != bookmark
+    else { return false }
+    spaces[space].tabs[tab].fileBookmark = bookmark
+    return true
   }
 
   public mutating func togglePin(_ tabID: UUID) {

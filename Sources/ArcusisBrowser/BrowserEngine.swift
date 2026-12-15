@@ -987,7 +987,7 @@ final class BrowserEngine {
     do {
       try runtime.openTabID(
         id.uuidString, profileID: profile.uuidString, windowID: windowID,
-        url: tab.url.absoluteString)
+        url: store.launchURL(for: tab).absoluteString)
     } catch {
       events.router.forgetTab(id.uuidString, windowID: windowID)
       liveTabs.remove(id)
@@ -1295,7 +1295,7 @@ final class BrowserEngine {
     do {
       try runtime.openTabID(
         tab.id.uuidString, profileID: profileID.uuidString, windowID: windowID,
-        url: tab.url.absoluteString)
+        url: (store?.launchURL(for: tab) ?? tab.url).absoluteString)
     } catch {
       if recoverMissingWindow() { return false }
       events.router.forgetTab(tab.id.uuidString, windowID: windowID)

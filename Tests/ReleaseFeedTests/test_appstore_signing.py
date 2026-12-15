@@ -107,6 +107,7 @@ class EntitlementTests(unittest.TestCase):
                 JIT,
                 "com.apple.security.device.audio-input",
                 "com.apple.security.device.camera",
+                "com.apple.security.files.bookmarks.app-scope",
                 "com.apple.security.files.downloads.read-write",
                 "com.apple.security.files.user-selected.read-write",
                 "com.apple.security.network.client",

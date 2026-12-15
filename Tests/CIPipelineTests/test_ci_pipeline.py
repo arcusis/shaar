@@ -1490,9 +1490,9 @@ class SwiftCoverageTests(unittest.TestCase):
         self.other_environments = [call.kwargs["env"] for call in run.call_args_list[:-1]]
         return [call.args[2] for call in run.call_args_list]
 
-    def test_unit_stage_runs_most_tests_in_parallel_and_timing_tests_alone(self):
+    def test_unit_stage_runs_every_pass_serially_and_timing_tests_alone(self):
         main, focus, timing = self.swift_test_commands()
-        self.assertNotIn("--no-parallel", main)
+        self.assertIn("--no-parallel", main)
         for skipped in (STAGES.ISOLATED_FOCUS_TEST, STAGES.SERIAL_TIMING_FILTER, STAGES.BENCHMARK_FILTER):
             self.assertIn(skipped, main[main.index("--skip") :])
         self.assertEqual(focus[focus.index("--filter") + 1], STAGES.ISOLATED_FOCUS_TEST)

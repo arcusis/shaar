@@ -104,7 +104,7 @@ def copy_swift_test_crash_reports(directory: Path, started: float) -> None:
 
 # SwiftUI focus in a hidden window needs its own AppKit process; every invocation still counts.
 ISOLATED_FOCUS_TEST = "BrowserWindowSidebarTests.openingPaneCommandMakesSearchFieldFirstResponderOffscreen"
-# These compare two wall-clock timings, so they run alone while everything else runs in parallel.
+# These compare two wall-clock timings, so they run in their own pass with nothing else on the machine.
 SERIAL_TIMING_TESTS = (
     "selectedFavoriteValidationScalesWithFavoritePages",
     "favoritePageValidationScalesWithFavoritePagesAndSpaces",
@@ -113,6 +113,9 @@ SERIAL_TIMING_TESTS = (
 SERIAL_TIMING_FILTER = "|".join(SERIAL_TIMING_TESTS)
 # Benchmarks only print timings. Opt in locally with `swift test --filter Benchmark`.
 BENCHMARK_FILTER = "Benchmark"
+# Swift Testing's parallel run hung the 3-core hosted runner for the full job timeout while the
+# same tests finish locally. Serial costs about 20 seconds, so every pass stays serial.
+SERIAL_RUN = "--no-parallel"
 
 
 class SwiftPass(NamedTuple):
@@ -125,11 +128,11 @@ class SwiftPass(NamedTuple):
 
 
 TEST_PASSES = (
-    SwiftPass("tests", "suite-", ["--skip", ISOLATED_FOCUS_TEST, "--skip", SERIAL_TIMING_FILTER,
+    SwiftPass("tests", "suite-", [SERIAL_RUN, "--skip", ISOLATED_FOCUS_TEST, "--skip", SERIAL_TIMING_FILTER,
                                  "--skip", BENCHMARK_FILTER]),
-    SwiftPass("isolated-focus", "isolated-focus-", ["--no-parallel", "--filter", ISOLATED_FOCUS_TEST],
+    SwiftPass("isolated-focus", "isolated-focus-", [SERIAL_RUN, "--filter", ISOLATED_FOCUS_TEST],
              (ISOLATED_FOCUS_TEST.split(".")[-1],)),
-    SwiftPass("serial-timing", "serial-timing-", ["--no-parallel", "--filter", SERIAL_TIMING_FILTER],
+    SwiftPass("serial-timing", "serial-timing-", [SERIAL_RUN, "--filter", SERIAL_TIMING_FILTER],
              SERIAL_TIMING_TESTS, (("SPEEDUP_BENCHMARK", "1"),)),
 )
 

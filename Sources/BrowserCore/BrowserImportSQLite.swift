@@ -25,10 +25,28 @@ enum BrowserImportSQLite {
     return rows
   }
 
+  /// Reads rows from a query ordered newest first. Reading stops at `limit` instead of failing,
+  /// and `truncated` reports whether older rows were left behind.
+  static func newestRows(
+    at source: URL, query: String, limit: Int = 100_000,
+    maximumSourceSize: Int64 = 512 * 1024 * 1024
+  ) throws -> (rows: [[String: Value]], truncated: Bool) {
+    var rows: [[String: Value]] = []
+    var truncated = false
+    try read(
+      at: source, queries: [query], limit: limit, maximumSourceSize: maximumSourceSize,
+      truncatedQueries: [0], didTruncate: { _ in truncated = true },
+      consume: { _, result in rows = result })
+    return (rows, truncated)
+  }
+
+  /// Queries listed in `truncatedQueries` stop at `limit` rows and call `didTruncate`; any other
+  /// query that exceeds `limit` throws `tooManyRows`.
   static func read(
     at source: URL, queries: [String], limit: Int = 100_000,
     maximumSourceSize: Int64 = 512 * 1024 * 1024,
     snapshotDirectory: URL = FileManager.default.temporaryDirectory,
+    truncatedQueries: Set<Int> = [], didTruncate: (Int) -> Void = { _ in },
     consume: (Int, [[String: Value]]) throws -> Void
   ) throws {
     guard !queries.isEmpty else { return }
@@ -137,8 +155,15 @@ enum BrowserImportSQLite {
       }
       var result: [[String: Value]] = []
       var stepResult = sqlite3_step(statement)
+      var isTruncated = false
       while stepResult == SQLITE_ROW {
-        guard result.count < limit else { throw BrowserImport.ImportError.tooManyRows }
+        if result.count >= limit {
+          guard truncatedQueries.contains(queryIndex) else {
+            throw BrowserImport.ImportError.tooManyRows
+          }
+          isTruncated = true
+          break
+        }
         var row: [String: Value] = [:]
         row.reserveCapacity(columnCount)
         for index in 0..<columnCount {
@@ -163,9 +188,10 @@ enum BrowserImportSQLite {
         result.append(row)
         stepResult = sqlite3_step(statement)
       }
-      guard stepResult == SQLITE_DONE else {
+      guard isTruncated || stepResult == SQLITE_DONE else {
         throw BrowserImport.ImportError.databaseUnavailable("read query")
       }
+      if isTruncated { didTruncate(queryIndex) }
       try consume(queryIndex, result)
     }
   }

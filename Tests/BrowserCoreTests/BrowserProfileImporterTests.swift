@@ -300,11 +300,11 @@ private func importOperationSignatures(_ operations: [[String: Any]]) -> [String
     CREATE TABLE moz_places(id INTEGER, url TEXT, title TEXT);
     CREATE TABLE moz_historyvisits(place_id INTEGER, visit_date INTEGER, visit_type INTEGER);
     CREATE TABLE moz_bookmarks(id INTEGER, type INTEGER, fk INTEGER, parent INTEGER,
-                               position INTEGER, title TEXT);
+                               position INTEGER, title TEXT, guid TEXT);
     INSERT INTO moz_places VALUES(1, 'https://duplicate.example/one', 'One');
     INSERT INTO moz_places VALUES(2, 'https://duplicate.example/two', 'Two');
-    INSERT INTO moz_bookmarks VALUES(7, 1, 1, 99, 0, 'One');
-    INSERT INTO moz_bookmarks VALUES(7, 1, 2, 99, 1, 'Two');
+    INSERT INTO moz_bookmarks VALUES(7, 1, 1, 99, 0, 'One', NULL);
+    INSERT INTO moz_bookmarks VALUES(7, 1, 2, 99, 1, 'Two', NULL);
     """
   var handle: OpaquePointer?
   guard sqlite3_open(database.path, &handle) == SQLITE_OK, let handle else {
@@ -329,8 +329,8 @@ private func importOperationSignatures(_ operations: [[String: Any]]) -> [String
   try createDatabase(
     sqlFixture: "FirefoxPlaces.sql", at: database,
     extraSQL: """
-      INSERT INTO moz_bookmarks VALUES(8, 2, NULL, 4, 2, 'toolbar');
-      INSERT INTO moz_bookmarks VALUES(9, 1, 2, 8, 0, 'Nested toolbar bookmark');
+      INSERT INTO moz_bookmarks VALUES(8, 2, NULL, 4, 2, 'toolbar', NULL);
+      INSERT INTO moz_bookmarks VALUES(9, 1, 2, 8, 0, 'Nested toolbar bookmark', NULL);
       """
   )
 
@@ -826,5 +826,254 @@ private func createDatabase(sqlFixture: String, at destination: URL, extraSQL: S
   defer { sqlite3_close(database) }
   guard sqlite3_exec(database, sql, nil, nil, nil) == SQLITE_OK else {
     throw BrowserImport.ImportError.databaseUnavailable("fixture setup")
+  }
+}
+
+@Test func safariRealShapeBookmarksUseURIDictionaryTitlesAndSkipListsAndReadingList() throws {
+  let profile = try profileDirectory(name: "SafariRealShape")
+  let plist = profile.appending(path: "Bookmarks.plist")
+  try copyFixture("SafariBookmarksRealShape.plist", to: plist)
+
+  let items = try BrowserImport.read(plist)
+
+  #expect(items.map(\.title) == ["Bar page", "Project page", "Menu page"])
+  #expect(items.map(\.folderComponents) == [nil, ["Projects"], nil])
+  #expect(!items.contains { $0.address == "https://reading.example.test/" })
+  #expect(!items.contains { $0.title == "Untitled bookmark" })
+}
+
+@Test func safariKeepsNestedFoldersNamedLikeTopLevelLists() throws {
+  let profile = try profileDirectory(name: "SafariNestedListName")
+  let plist = profile.appending(path: "Bookmarks.plist")
+  try PropertyListSerialization.data(
+    fromPropertyList: [
+      "Children": [
+        [
+          "Title": "BookmarksBar", "WebBookmarkType": "WebBookmarkTypeList",
+          "Children": [
+            [
+              "Title": "BookmarksMenu", "WebBookmarkType": "WebBookmarkTypeList",
+              "Children": [["URLString": "https://nested.example.test/"]],
+            ]
+          ],
+        ]
+      ]
+    ], format: .xml, options: 0
+  ).write(to: plist)
+
+  #expect(try BrowserImport.read(plist).map(\.folderComponents) == [["BookmarksMenu"]])
+}
+
+@Test func firefoxJSONBackupSkipsTagEntries() throws {
+  let url = FileManager.default.temporaryDirectory.appending(path: "FirefoxTags-\(UUID()).json")
+  defer { try? FileManager.default.removeItem(at: url) }
+  let bookmark: [String: Any] = [
+    "type": "text/x-moz-place", "title": "Real", "uri": "https://real.example.test/",
+  ]
+  try JSONSerialization.data(withJSONObject: [
+    "guid": "root________", "type": "text/x-moz-place-container",
+    "children": [
+      [
+        "guid": "toolbar_____", "type": "text/x-moz-place-container", "title": "toolbar",
+        "children": [bookmark],
+      ],
+      [
+        "guid": "tags________", "type": "text/x-moz-place-container", "title": "",
+        "children": [
+          [
+            "type": "text/x-moz-place-container", "title": "reading",
+            "children": [
+              ["type": "text/x-moz-place", "uri": "https://real.example.test/"]
+            ],
+          ]
+        ],
+      ],
+    ],
+  ]).write(to: url)
+
+  let items = try BrowserImport.read(url)
+
+  #expect(items.map(\.title) == ["Real"])
+  #expect(items.map(\.folder) == ["toolbar"])
+}
+
+@Test func firefoxPlacesSkipsTagEntries() throws {
+  let database = try databaseURLProfile(name: "FirefoxTags", databaseName: "places.sqlite")
+  defer { try? FileManager.default.removeItem(at: database.deletingLastPathComponent()) }
+  try createDatabase(
+    sqlFixture: "FirefoxPlaces.sql", at: database,
+    extraSQL: """
+      INSERT INTO moz_bookmarks VALUES(20, 2, NULL, 1, 9, '', 'tags________');
+      INSERT INTO moz_bookmarks VALUES(21, 2, NULL, 20, 0, 'reading', NULL);
+      INSERT INTO moz_bookmarks VALUES(22, 1, 2, 21, 0, NULL, NULL);
+      """)
+
+  let batch = try BrowserImport.readProfile(at: database, source: .firefox)
+
+  #expect(batch.bookmarks.count == 3)
+  #expect(!batch.bookmarks.contains { $0.folderComponents?.contains("reading") == true })
+  #expect(!batch.isPartial)
+}
+
+@Test func chromiumHistoryFailureKeepsBookmarksAndReportsPartialImport() throws {
+  let profile = try profileDirectory(name: "ChromeBrokenHistory")
+  try copyFixture("ChromiumBookmarks", to: profile.appending(path: "Bookmarks"))
+  try Data("not a SQLite database".utf8).write(to: profile.appending(path: "History"))
+
+  let batch = try BrowserImport.readProfile(at: profile, source: .chrome)
+
+  #expect(batch.bookmarks.count == 1)
+  #expect(batch.history.isEmpty)
+  #expect(batch.warnings == [.historyUnavailable])
+}
+
+@Test func chromiumHistoryFailureWithoutBookmarksStillThrows() throws {
+  let profile = try profileDirectory(name: "ChromeBrokenHistoryOnly")
+  try Data("not a SQLite database".utf8).write(to: profile.appending(path: "History"))
+
+  #expect(throws: BrowserImport.ImportError.self) {
+    try BrowserImport.readProfile(at: profile, source: .chrome)
+  }
+}
+
+@Test func safariHistoryFailureKeepsBookmarksAndReportsPartialImport() throws {
+  let profile = try profileDirectory(name: "SafariBrokenHistory")
+  try copyFixture("SafariBookmarks.plist", to: profile.appending(path: "Bookmarks.plist"))
+  try Data("not a SQLite database".utf8).write(to: profile.appending(path: "History.db"))
+
+  let batch = try BrowserImport.readProfile(at: profile, source: .safari)
+
+  #expect(batch.bookmarks.count == 1)
+  #expect(batch.warnings == [.historyUnavailable])
+}
+
+@Test func firefoxHistoryFailureKeepsBookmarksAndReportsPartialImport() throws {
+  let database = try databaseURLProfile(name: "FirefoxNoHistory", databaseName: "places.sqlite")
+  defer { try? FileManager.default.removeItem(at: database.deletingLastPathComponent()) }
+  try createDatabase(
+    sqlFixture: "FirefoxPlaces.sql", at: database, extraSQL: "DROP TABLE moz_historyvisits;")
+
+  let batch = try BrowserImport.readProfile(at: database, source: .firefox)
+
+  #expect(batch.bookmarks.count == 3)
+  #expect(batch.history.isEmpty)
+  #expect(batch.warnings == [.historyUnavailable])
+}
+
+@Test func chromiumHistoryOverTheRowLimitImportsTheNewestVisitsAndKeepsBookmarks() throws {
+  let profile = try profileDirectory(name: "ChromeHugeHistory")
+  try copyFixture("ChromiumBookmarks", to: profile.appending(path: "Bookmarks"))
+  // Fixture visits carry small times; these 100_005 later visits are all newer.
+  try createDatabase(
+    sqlFixture: "ChromiumHistory.sql", at: profile.appending(path: "History"),
+    extraSQL: """
+      INSERT INTO urls(id, url, title) VALUES(900, 'https://newest.example.test/', 'Newest');
+      WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100005)
+      INSERT INTO visits(url, visit_time)
+        SELECT 900, 13400000000000000 + i FROM n;
+      """)
+
+  let batch = try BrowserImport.readProfile(at: profile, source: .chrome)
+
+  #expect(batch.bookmarks.count == 1)
+  #expect(batch.warnings == [.historyTruncated])
+  #expect(batch.history.map(\.address) == ["https://newest.example.test/"])
+  #expect(batch.history[0].visitTimes.count == 100_000)
+  #expect(batch.history[0].visitTimes == batch.history[0].visitTimes.sorted())
+}
+
+@Test func newestRowsStopAtTheLimitAndReportTruncation() throws {
+  let profile = try profileDirectory(name: "NewestRows")
+  let database = profile.appending(path: "History")
+  try createDatabase(sqlFixture: "ChromiumHistory.sql", at: database)
+
+  let limited = try BrowserImportSQLite.newestRows(
+    at: database, query: "SELECT 3 AS n UNION ALL SELECT 2 UNION ALL SELECT 1", limit: 2)
+  #expect(limited.truncated)
+  #expect(limited.rows.count == 2)
+
+  let complete = try BrowserImportSQLite.newestRows(
+    at: database, query: "SELECT 3 AS n UNION ALL SELECT 2", limit: 2)
+  #expect(!complete.truncated)
+  #expect(complete.rows.count == 2)
+}
+
+@Test func sqliteReadReportsQueriesThatFailWhileStepping() throws {
+  let profile = try profileDirectory(name: "SQLiteStepFailure")
+  let database = profile.appending(path: "History")
+  try createDatabase(sqlFixture: "ChromiumHistory.sql", at: database)
+
+  // abs() of the smallest integer overflows only once the row is evaluated, not at prepare time.
+  do {
+    _ = try BrowserImportSQLite.rows(
+      at: database, query: "SELECT abs(-9223372036854775807 - 1) AS n")
+    Issue.record("A failing query must not return rows.")
+  } catch BrowserImport.ImportError.databaseUnavailable(let reason) {
+    #expect(reason == "read query")
+  }
+}
+
+@Test func sqliteReadStopsTruncatedQueriesWithoutACallbackAndKeepsOthersStrict() throws {
+  let profile = try profileDirectory(name: "SQLiteTruncatedQueries")
+  let database = profile.appending(path: "History")
+  try createDatabase(sqlFixture: "ChromiumHistory.sql", at: database)
+  let threeRows = "SELECT 3 AS n UNION ALL SELECT 2 UNION ALL SELECT 1"
+
+  var counts: [Int: Int] = [:]
+  try BrowserImportSQLite.read(
+    at: database, queries: [threeRows, "SELECT 1 AS n"], limit: 2, truncatedQueries: [0]
+  ) { index, rows in counts[index] = rows.count }
+  #expect(counts == [0: 2, 1: 1])
+
+  var truncatedQueries: [Int] = []
+  try BrowserImportSQLite.read(
+    at: database, queries: [threeRows], limit: 2, truncatedQueries: [0],
+    didTruncate: { truncatedQueries.append($0) }, consume: { _, _ in })
+  #expect(truncatedQueries == [0])
+
+  do {
+    try BrowserImportSQLite.read(
+      at: database, queries: [threeRows], limit: 2, truncatedQueries: [1]
+    ) { _, _ in }
+    Issue.record("A query outside truncatedQueries must still fail at the row limit.")
+  } catch BrowserImport.ImportError.tooManyRows {
+  }
+}
+
+@Test func sqliteSnapshotRejectsASourceWhoseSidecarPathCannotBeInspected() throws {
+  let profile = try profileDirectory(name: "SQLiteLongName")
+  defer { try? FileManager.default.removeItem(at: profile.deletingLastPathComponent()) }
+  // The longest legal file name leaves no room for the "-wal" suffix, so the sidecar lookup fails
+  // with an error other than "does not exist".
+  let database = profile.appending(path: String(repeating: "h", count: 255))
+  try Data("not a SQLite database".utf8).write(to: database)
+
+  do {
+    _ = try BrowserImportSQLite.rows(at: database, query: "SELECT 1")
+    Issue.record("An uninspectable sidecar path must reject the source.")
+  } catch BrowserImport.ImportError.databaseUnavailable(let reason) {
+    #expect(reason == "invalid source sidecar")
+  }
+}
+
+@Test func sqliteSnapshotRejectsAnUnwritableSnapshotDirectory() throws {
+  let profile = try profileDirectory(name: "SQLiteReadOnlySnapshots")
+  defer { try? FileManager.default.removeItem(at: profile.deletingLastPathComponent()) }
+  let database = profile.appending(path: "History")
+  try createDatabase(sqlFixture: "ChromiumHistory.sql", at: database)
+  let snapshots = profile.appending(path: "ReadOnlySnapshots")
+  try FileManager.default.createDirectory(at: snapshots, withIntermediateDirectories: false)
+  try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: snapshots.path)
+  defer {
+    try? FileManager.default.setAttributes(
+      [.posixPermissions: 0o700], ofItemAtPath: snapshots.path)
+  }
+
+  do {
+    try BrowserImportSQLite.read(
+      at: database, queries: ["SELECT 1"], snapshotDirectory: snapshots, consume: { _, _ in })
+    Issue.record("A snapshot directory that cannot be written must fail the read.")
+  } catch BrowserImport.ImportError.databaseUnavailable(let reason) {
+    #expect(reason == "create snapshot")
   }
 }

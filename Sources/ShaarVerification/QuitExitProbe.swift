@@ -113,9 +113,6 @@ final class QuitExitProbe {
     }
   }
 
-  /// Whether the shutdown guard, not Chromium's own stop, ended the event loop.
-  var stoppedEventLoop: Bool { runtime.probeQuitStoppedEventLoop }
-
   func auditAfterQuit() throws -> [String] {
     // The keep-alive registry is gone once the engine loop has ended; stop sampling it.
     sampler?.invalidate()

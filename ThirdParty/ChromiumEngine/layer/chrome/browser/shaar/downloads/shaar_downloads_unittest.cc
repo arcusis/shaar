@@ -4,6 +4,7 @@
 
 #include "chrome/browser/shaar/downloads/shaar_downloads.h"
 
+#include <optional>
 #include <utility>
 
 #include "base/time/time.h"
@@ -12,6 +13,7 @@
 #include "testing/gtest/include/gtest/gtest.h"
 #include "url/gurl.h"
 
+#include "base/json/json_reader.h"
 #include "base/values.h"
 #include "chrome/common/pref_names.h"
 #include "chrome/test/base/testing_profile.h"
@@ -133,6 +135,23 @@ TEST(ShaarDownloadsControlTest, PauseAndCancelAreIdempotent) {
   EXPECT_TRUE(Downloads::ControlItem(&item, "cancel", &error));
   EXPECT_FALSE(Downloads::ControlItem(&item, "keep", &error));
   EXPECT_EQ(error, "SHAAR_INVALID_ARGUMENT");
+}
+
+TEST(ShaarDownloadsControlTest, SuccessReplyIsANonEmptyVersionedObject) {
+  std::optional<base::Value> reply = base::JSONReader::Read(Downloads::ControlReply());
+  ASSERT_TRUE(reply && reply->is_dict());
+  EXPECT_EQ(reply->GetDict().FindInt("schemaVersion"), 1);
+}
+
+TEST(ShaarDownloadsControlTest, RejectedControlLeavesNoSuccessPayload) {
+  Downloads downloads(nullptr, "profile-id", "", nullptr, nullptr);
+  std::string payload = "stale";
+  std::string error;
+  EXPECT_FALSE(downloads.Handle(
+      SHAAR_OP_DOWNLOAD_CONTROL,
+      R"({"schemaVersion":1,"downloadId":"guid-1","action":"pause"})", &payload, &error));
+  EXPECT_EQ(error, "SHAAR_NOT_READY");
+  EXPECT_TRUE(payload.empty());
 }
 
 void RegisterPromptPref(TestingPrefServiceSimple* prefs, bool prompt_by_default) {

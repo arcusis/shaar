@@ -115,7 +115,8 @@ def shard_modes(shard: str, iterations: int) -> list[tuple[str, range]]:
 
 def context(root: Path) -> dict:
     pin = json.loads((root / "ThirdParty/ChromiumEngine/pin.json").read_text())
-    return {"sourceTree": os.environ["CI_SOURCE_TREE"], "inputs": os.environ["CI_BUNDLE_INPUTS"],
+    # The Git tree hash covers every tracked file, so it also binds the build inputs.
+    return {"sourceTree": os.environ["CI_SOURCE_TREE"],
             "toolchain": os.environ["CI_TOOLCHAIN_ID"],
             "engine": pin["sha256"]}
 
@@ -154,7 +155,7 @@ def validate_bundle_archive(root: Path, directory: Path) -> Path:
     if not isinstance(metadata, dict):
         raise ValueError(f"Verification bundle metadata must be a JSON object: {metadata_path}")
     if any(metadata.get(key) != value for key, value in context(root).items()):
-        raise ValueError("Verification bundle source tree, build inputs, toolchain or engine pin differs")
+        raise ValueError("Verification bundle source tree, toolchain or engine pin differs")
     archive = directory / "verification.tar.gz"
     if file_sha256(archive) != metadata.get("sha256"):
         raise ValueError("Verification bundle digest differs")

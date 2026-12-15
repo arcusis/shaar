@@ -29,9 +29,6 @@ enum ShaarElementsShortcutContext: Equatable {
 }
 
 enum ShaarElementsShortcut: Equatable {
-  case focusSearch
-  case toggleVisibility
-  case editAsHTML
   case nudgeLength(Decimal)
 }
 
@@ -74,34 +71,11 @@ enum ShaarElementsShortcuts {
     for press: ShaarElementsKeyPress, context: ShaarElementsShortcutContext
   ) -> ShaarElementsShortcut? {
     switch press.key {
-    case .character(let character):
-      return characterAction(character, modifiers: press.modifiers, context: context)
-    case .return:
-      guard context == .tree, press.modifiers.isEmpty else { return nil }
-      return .editAsHTML
     case .up, .down:
       return nudge(press, context: context)
-    case .escape, .delete, .f12:
+    case .character, .return, .escape, .delete, .f12:
       return nil
     }
-  }
-
-  private static func characterAction(
-    _ character: Character, modifiers: Set<ShaarElementsModifier>,
-    context: ShaarElementsShortcutContext
-  ) -> ShaarElementsShortcut? {
-    if character == "f" || character == "F" {
-      guard modifiers == [.command] else { return nil }
-      return .focusSearch
-    }
-    if character == "h" || character == "H" {
-      guard context == .tree else { return nil }
-      guard !modifiers.contains(.command), !modifiers.contains(.option),
-        !modifiers.contains(.control)
-      else { return nil }
-      return .toggleVisibility
-    }
-    return nil
   }
 
   private static func nudge(
@@ -123,81 +97,6 @@ enum ShaarElementsShortcuts {
   }
 
   private static let posix = Locale(identifier: "en_US_POSIX")
-}
-
-enum ShaarElementVisibility {
-  static func isHidden(_ style: String) -> Bool {
-    visibilityValue(in: style) == "hidden"
-  }
-
-  static func toggledStyle(_ style: String) -> String {
-    let kept = declarations(style).filter { propertyName($0) != "visibility" }
-    if isHidden(style) { return join(kept) }
-    return join(kept + ["visibility: hidden"])
-  }
-
-  private static func visibilityValue(in style: String) -> String {
-    guard let last = declarations(style).last(where: { propertyName($0) == "visibility" }) else {
-      return ""
-    }
-    return propertyValue(last)
-  }
-
-  private static func declarations(_ style: String) -> [String] {
-    var parts: [String] = []
-    var current = ""
-    var quote: Character?
-    for character in style {
-      if quote != nil {
-        current.append(character)
-        if character == quote { quote = nil }
-        continue
-      }
-      if character == "\"" || character == "'" {
-        quote = character
-        current.append(character)
-        continue
-      }
-      if character == ";" {
-        append(current, to: &parts)
-        current = ""
-        continue
-      }
-      current.append(character)
-    }
-    append(current, to: &parts)
-    return parts
-  }
-
-  private static func append(_ raw: String, to parts: inout [String]) {
-    let piece = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-    if !piece.isEmpty { parts.append(piece) }
-  }
-
-  private static func join(_ parts: [String]) -> String {
-    parts.joined(separator: "; ")
-  }
-
-  private static func propertyName(_ declaration: String) -> String {
-    guard let colon = declaration.firstIndex(of: ":") else { return "" }
-    return declaration[..<colon].trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-  }
-
-  private static func propertyValue(_ declaration: String) -> String {
-    guard let colon = declaration.firstIndex(of: ":") else { return "" }
-    let raw = declaration[declaration.index(after: colon)...]
-      .trimmingCharacters(in: .whitespacesAndNewlines)
-    return stripImportant(String(raw)).lowercased()
-  }
-
-  private static func stripImportant(_ value: String) -> String {
-    var text = value
-    let flags: String.CompareOptions = [.regularExpression, .caseInsensitive]
-    if let range = text.range(of: #"\s*!important\s*$"#, options: flags) {
-      text.removeSubrange(range)
-    }
-    return text.trimmingCharacters(in: .whitespacesAndNewlines)
-  }
 }
 
 enum ShaarCSSLength {

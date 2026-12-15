@@ -527,7 +527,7 @@ struct FirstRunSetupView: View {
         try await DefaultBrowserService.makeDefault()
         defaultError = nil
       } catch {
-        defaultError = SettingsL10n.string("Could not set this app as the default browser.")
+        defaultError = Self.defaultBrowserFailure()
       }
       defaultStatus = DefaultBrowserService.isDefault()
     }

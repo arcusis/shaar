@@ -203,6 +203,16 @@ import Testing
     .absoluteString == "https://example.com/")
 }
 
+@Test func cleanLinkTriesEveryGoogleRedirectCandidate() {
+  let emptyQuery = URL(
+    string:
+      "https://www.google.com/url?sa=t&q=&url=https%3A%2F%2Fexample.com%2Fstory%3Futm_source%3Dx")!
+  #expect(CleanLink.clean(emptyQuery).absoluteString == "https://example.com/story")
+  let unsafeQuery = URL(
+    string: "https://www.google.com/url?q=javascript:alert(1)&url=https%3A%2F%2Fexample.com%2F")!
+  #expect(CleanLink.clean(unsafeQuery).absoluteString == "https://example.com/")
+}
+
 @Test func cleanLinkKeepsGoogleRedirectToHostlessURL() {
   let original = URL(string: "https://www.google.com/url?q=https:/missing-host")!
   #expect(CleanLink.clean(original) == original)

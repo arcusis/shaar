@@ -346,7 +346,7 @@ void PrivateLifecycleFinish(void (^completion)(BOOL), BOOL accepted) {
 
 - (BOOL)performPrivatePageZoomAction:(NSString *)action tabID:(NSString *)tabID
                             windowID:(NSString *)windowID contextID:(NSString *)contextID {
-  if (![@[@"get", @"in", @"out", @"reset"] containsObject:action]) return NO;
+  if (![@[@"in", @"out", @"reset"] containsObject:action]) return NO;
   return [self privateTabOperation:SHAAR_OP_TAB_ZOOM tabID:tabID windowID:windowID
                          contextID:contextID
                            payload:@{@"schemaVersion": @1, @"action": action}];

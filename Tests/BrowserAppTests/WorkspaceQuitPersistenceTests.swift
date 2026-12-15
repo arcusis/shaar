@@ -61,6 +61,74 @@ struct WorkspaceQuitPersistenceTests {
     #expect(!fixture.host.events.router.bindTab(tab.uuidString, windowID: context.nativeID))
   }
 
+  @Test func quitSnapshotFlushesGeometryBeforeDetach() throws {
+    let fixture = try QuitWorkspaceFixture()
+    defer { fixture.cleanUp() }
+    let context = try #require(fixture.host.contexts.values.first)
+    let frame = NSRect(x: 120, y: 140, width: 1111, height: 777)
+    context.window.setFrame(frame, display: false)
+
+    fixture.host.persistQuitSnapshot()
+    fixture.host.detach()
+
+    let saved = try #require(try fixture.file.load())
+    let geometry = try #require(saved.windows.first { $0.id == context.id }?.geometry)
+    #expect(geometry.width == 1111 && geometry.height == 777)
+  }
+
+  @Test func closingAWindowWithTabsRecordsItForReopen() throws {
+    let fixture = try QuitWorkspaceFixture(additionalWindow: true)
+    defer { fixture.cleanUp() }
+    let context = try #require(fixture.host.contexts.values.first)
+
+    fixture.runtime.onWindowClosed?(context.nativeID, false)
+
+    #expect(fixture.host.lastClosedWindowSnapshot?.id == context.id)
+  }
+
+  @Test func popupsAndEmptyWindowsAreNotRecordedForReopen() throws {
+    var session = BrowserSession.fresh()
+    let opened = session.open(URL(string: "https://example.com/page")!)
+    let tab = try #require(opened)
+    let withTabs = try #require(BrowserWorkspace(session: session).windows.first)
+    session.closeTab(tab)
+    let empty = try #require(BrowserWorkspace(session: session).windows.first)
+
+    #expect(NativeBrowserHost.shouldRecordClosedWindow(withTabs, isPopup: false))
+    #expect(!NativeBrowserHost.shouldRecordClosedWindow(withTabs, isPopup: true))
+    #expect(!NativeBrowserHost.shouldRecordClosedWindow(empty, isPopup: false))
+    #expect(!NativeBrowserHost.shouldRecordClosedWindow(nil, isPopup: false))
+  }
+
+  @Test func miniWindowRetargetsWhenItsTargetWindowCloses() throws {
+    let fixture = try QuitWorkspaceFixture(additionalWindow: true)
+    defer { fixture.cleanUp() }
+    fixture.host.perform(.newMiniWindow)
+    let mini = try #require(fixture.host.miniWindows.values.first)
+    let target = try #require(fixture.host.contexts.values.first { $0.store === mini.target })
+    let other = try #require(fixture.host.contexts.values.first { $0 !== target })
+
+    fixture.runtime.onWindowClosed?(target.nativeID, false)
+
+    #expect(fixture.host.contexts[target.id] == nil)
+    #expect(mini.target === other.store)
+    #expect(mini.targetWindow === other.window)
+    #expect(other.store.session.spaces.contains { $0.id == mini.destinationID })
+    #expect(!fixture.runtime.closedWindowIDs.contains(mini.engine.windowID))
+  }
+
+  @Test func miniWindowClosesWhenNoWindowCanReceiveItsPage() throws {
+    let fixture = try QuitWorkspaceFixture()
+    defer { fixture.cleanUp() }
+    fixture.host.perform(.newMiniWindow)
+    let mini = try #require(fixture.host.miniWindows.values.first)
+    let target = try #require(fixture.host.contexts.values.first)
+
+    fixture.runtime.onWindowClosed?(target.nativeID, false)
+
+    #expect(fixture.runtime.closedWindowIDs.contains(mini.engine.windowID))
+  }
+
   @Test func closedReplacementWindowStopsRecoveryWithoutReenteringAttach() throws {
     let fixture = try QuitWorkspaceFixture()
     defer { fixture.cleanUp() }
@@ -122,6 +190,7 @@ private final class WorkspaceQuitRuntime: ARCShaarRuntime, @unchecked Sendable {
   var windows: [String: NSWindow] = [:]
   var tabWindows: [String: String] = [:]
   var createdWindowIDs: [String] = []
+  var closedWindowIDs: [String] = []
   var reportsWindowsOpen = true
   var cancelQuit = false
   nonisolated(unsafe) var quittingForTest = false
@@ -136,6 +205,10 @@ private final class WorkspaceQuitRuntime: ARCShaarRuntime, @unchecked Sendable {
       windows[windowID] = window
       createdWindowIDs.append(windowID)
     }
+  }
+  override func closeWindowID(_ windowID: String) -> Bool {
+    closedWindowIDs.append(windowID)
+    return true
   }
   override func isWindowOpenID(_ windowID: String) -> Bool {
     reportsWindowsOpen && windows[windowID] != nil

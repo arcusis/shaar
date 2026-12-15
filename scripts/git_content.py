@@ -60,13 +60,37 @@ def push_updates(data: bytes) -> list[tuple[str, str]]:
     return updates
 
 
+def is_ancestor(root: Path, ancestor: str, descendant: str) -> bool:
+    return subprocess.run(["git", "merge-base", "--is-ancestor", ancestor, descendant], cwd=root,
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+
+
 def push_base(root: Path, head: str, remote: str) -> str:
-    if remote != "0" * 40:
-        try:
-            return commit_id(root, remote)
-        except subprocess.CalledProcessError:
-            pass
+    """The remote tip when this push extends it. A new or rewritten branch starts at production,
+    so a rebase never makes unrelated commits that already landed count as new."""
+    if remote != "0" * 40 and is_ancestor(root, remote, head):
+        return commit_id(root, remote)
     return object_id(git(root, "merge-base", commit_id(root, head), "origin/production").decode().strip())
+
+
+def ci_range(root: Path) -> tuple[str, str]:
+    """Immutable (base, head) of the new history. CI must supply the base; a local run uses production."""
+    head = commit_id(root, os.environ.get("CI_HEAD_SHA") or git(root, "rev-parse", "HEAD").decode().strip())
+    base = os.environ.get("CI_BASE_SHA")
+    if not base:
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            raise ValueError("CI history checks require immutable CI_BASE_SHA")
+        base = git(root, "merge-base", head, "origin/production").decode().strip()
+    return commit_id(root, base), head
+
+
+def working_tree_id(root: Path) -> str:
+    """Write the tracked plus untracked-not-ignored working files as a tree, leaving the real index alone."""
+    with tempfile.TemporaryDirectory(prefix="shaar-worktree-index-") as temporary:
+        environment = dict(os.environ, GIT_INDEX_FILE=str(Path(temporary) / "index"))
+        names = git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+        git(root, "update-index", "--add", "--remove", "-z", "--stdin", env=environment, input=names)
+        return object_id(git(root, "write-tree", env=environment).decode().strip())
 
 
 def detached_environment(root: Path) -> dict[str, str]:

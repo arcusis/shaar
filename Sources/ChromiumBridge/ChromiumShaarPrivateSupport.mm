@@ -72,9 +72,8 @@ BOOL ARCPrivateShaarSubmit(ARCShaarRuntime *runtime, shaar_scope scope,
       if (!result || result->size < sizeof(*result) || result->error.size < sizeof(result->error) || result->error.code != SHAAR_OK) {
         completion(@{@"error": @"Shaar private operation failed."}); return;
       }
-      NSData *data = [NSData dataWithBytes:result->payload_json.data ?: "" length:result->payload_json.size];
-      NSDictionary *reply = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-      completion([reply isKindOfClass:NSDictionary.class] ? reply : @{@"ok": @YES});
+      NSDictionary *reply = ARCShaarRepliesInternal::ShaarPayloadObject(result);
+      completion(reply ?: @{@"error": @"Shaar private operation returned an invalid reply."});
     });
     context = reinterpret_cast<void *>(token);
   }

@@ -6,6 +6,7 @@
 - [[CI_Pipeline_Design]]
 - [[CI_Pipeline]]
 - [[Commit_Gates]]
+- [[Content_Leak_Checks]]
 - [[Security_Posture]]
 - [[CI_Run_Time]]
 - [[CI_Parallel_Verification]]

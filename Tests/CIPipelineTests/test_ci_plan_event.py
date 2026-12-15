@@ -8,6 +8,8 @@ import io
 import json
 import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -42,6 +44,18 @@ class CIPlanEventTests(unittest.TestCase):
 
         self.assertEqual(result, 1)
         self.assertIn("CI plan error: cannot read workflow event JSON", errors.getvalue())
+
+    def test_script_exits_non_zero_when_the_plan_errors(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "event.json"
+            path.write_text("{", encoding="utf-8")
+            env = {"PATH": os.environ.get("PATH", ""), "GITHUB_EVENT_PATH": str(path),
+                   "GITHUB_EVENT_NAME": "push"}
+            result = subprocess.run([sys.executable, str(ROOT / "scripts/ci-plan.py")],
+                                    env=env, capture_output=True, text=True, check=False)
+
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("CI plan error", result.stderr)
 
     def test_main_reports_invalid_workflow_dispatch_inputs_without_traceback(self):
         cases = (

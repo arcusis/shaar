@@ -6,12 +6,11 @@
 """Enforce sensitive-file policy and redacted secret scanning on all new commits."""
 
 import argparse
-import os
 import subprocess
 import sys
 
 from ci_support import ROOT
-from git_content import commit_id, git, history_commits, object_id, run_main
+from git_content import ci_range, history_commits, object_id, run_main
 from sensitive_files import policy_errors
 
 
@@ -50,13 +49,8 @@ def main() -> int:
     if options.tree_only:
         print("Staged-tree scan selected; commit history is checked at push and in CI.")
         return 0
-    head = commit_id(ROOT, os.environ.get("CI_HEAD_SHA") or git(ROOT, "rev-parse", "HEAD").decode().strip())
-    base = os.environ.get("CI_BASE_SHA")
-    if not base:
-        if os.environ.get("GITHUB_ACTIONS") == "true":
-            raise ValueError("CI history checks require immutable CI_BASE_SHA")
-        base = git(ROOT, "merge-base", head, "origin/production").decode().strip()
-    return scan_history(ROOT, commit_id(ROOT, base), head, ROOT / "build/ci/fast/history-gitleaks.json")
+    base, head = ci_range(ROOT)
+    return scan_history(ROOT, base, head, ROOT / "build/ci/fast/history-gitleaks.json")
 
 
 if __name__ == "__main__":

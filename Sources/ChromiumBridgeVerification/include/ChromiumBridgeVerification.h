@@ -38,6 +38,9 @@ FOUNDATION_EXPORT BOOL ARCProbeLoopbackDocumentURL(NSString * _Nullable href);
 FOUNDATION_EXPORT BOOL ARCProbeShouldIgnoreHostTabActivationForTesting(
   NSString * _Nullable source, NSString * _Nullable tabID,
   NSString * _Nullable hostTargetTabID);
+/// The JSON object an engine reply payload decodes to; nil for an empty, malformed or
+/// non-object payload, which bridge callers report as a failure.
+FOUNDATION_EXPORT NSDictionary * _Nullable ARCProbeShaarPayloadObjectForTesting(NSData *payload);
 /// Names the dialog outcome recorded on private probe contexts.
 FOUNDATION_EXPORT NSString *ARCProbePrivateQuitDialogResult(
   BOOL ownerCurrent, NSString * _Nullable dialogError);
@@ -162,8 +165,6 @@ FOUNDATION_EXPORT NSDictionary * _Nullable ARCProbeDevToolsDockAudit(
 /// Lets Chromium record paint and layout metrics for one off-screen sample.
 /// The window stays at alpha 0, off the desktop, and is not made key.
 - (void)probeSetRendererMetricsVisible:(BOOL)visible forTabID:(NSString *)tabID;
-/// Grants geolocation only on the selected disposable Inspector loopback fixture.
-- (void)grantProbeGeolocationInTabID:(NSString *)tabID completion:(void (NS_SWIFT_UI_ACTOR ^)(NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
 - (void)inspectorProbePointerInTabID:(NSString *)tabID selector:(NSString *)selector
                             frames:(NSArray<NSString *> *)frames click:(BOOL)click modifiers:(NSInteger)modifiers
                         completion:(void (NS_SWIFT_UI_ACTOR ^)(BOOL))completion NS_SWIFT_UI_ACTOR;
@@ -182,8 +183,6 @@ FOUNDATION_EXPORT NSDictionary * _Nullable ARCProbeDevToolsDockAudit(
 - (void)captureMarketingProbeTabID:(NSString *)tabID completion:(void (^)(NSData * _Nullable))completion;
 - (void)evaluatePrivateProbeTabID:(NSString *)tabID script:(NSString *)script
                        completion:(void (^)(NSString * _Nullable))completion;
-- (void)probePrivateNetworkControlsForTabID:(NSString *)tabID completion:(void (^)(BOOL))completion;
-- (nullable NSDictionary *)privatePrivacyStatusForProbeTabID:(NSString *)tabID;
 - (nullable NSDictionary *)privatePrivacyPreferencesForContextID:(NSString *)contextID;
 - (void)evaluatePrivacyProbeTabID:(NSString *)tabID script:(NSString *)script
                           completion:(void (^)(NSString * _Nullable))completion;
@@ -224,8 +223,6 @@ FOUNDATION_EXPORT NSDictionary * _Nullable ARCProbeDevToolsDockAudit(
 /// Chromium's keep-alive registry and quit state, for diagnosing a process that outlives Quit.
 /// Valid only while the engine loop runs.
 - (nullable NSString *)probeKeepAliveState;
-/// Whether Quit needed the shutdown guard to stop the AppKit event loop.
-@property(readonly) BOOL probeQuitStoppedEventLoop;
 @end
 
 NS_ASSUME_NONNULL_END

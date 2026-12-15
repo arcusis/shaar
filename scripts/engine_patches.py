@@ -113,8 +113,10 @@ def apply(manifest, src, output, extra=None):
     write_receipt(output, revision, patches)
 
 
-def verify_tree(manifest, src, output, builder_receipt=None):
+def verify_tree(manifest, src, output, builder_receipt=None, extra=None):
     root, revision, patches = manifest_inputs(manifest)
+    if extra is not None:
+        patches = [*patches, *extra_series(extra, patches)]
     output.unlink(missing_ok=True)
     checked_source(src, revision)
     src = src.resolve()
@@ -274,19 +276,18 @@ def main():
     modes.add_argument("--verify-receipt", type=Path, metavar="RECEIPT")
     parser.add_argument("--output", type=Path, default=Path("build/ShaarEngineSource") / RECEIPT)
     parser.add_argument("--extra-series", type=Path, metavar="SERIES",
-                        help="include this series after the manifest when applying or checking a receipt")
+                        help="include this series after the manifest when applying, verifying a tree or checking a receipt")
     parser.add_argument("--builder-receipt", type=Path,
                         help="pinned 157 builder replay receipt with the pre-Shaar baseline")
     args = parser.parse_args()
     try:
         if args.builder_receipt and not args.verify_tree:
             raise PatchError("--builder-receipt requires --verify-tree")
-        if args.extra_series and args.verify_tree:
-            raise PatchError("--extra-series is not supported with --verify-tree")
         if args.apply:
             apply(args.manifest, args.apply, args.output, args.extra_series)
         elif args.verify_tree:
-            verify_tree(args.manifest, args.verify_tree, args.output, args.builder_receipt)
+            verify_tree(args.manifest, args.verify_tree, args.output, args.builder_receipt,
+                        args.extra_series)
         elif args.verify_archive:
             verify_archive(args.manifest, args.verify_archive, args.extra_series)
         else:

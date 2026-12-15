@@ -58,6 +58,8 @@ struct SharedExtensionProfileState: Equatable {
   let enabled: Bool?
   let pending: Bool
   let failed: Bool
+  /// The profile removed this global extension on purpose; reconcile leaves it removed.
+  var optedOut = false
 }
 
 struct SharedExtensionSettingsRow: Identifiable, Equatable {
@@ -70,6 +72,8 @@ struct SharedExtensionSettingsRow: Identifiable, Equatable {
 enum GlobalExtensionError: Error, Equatable {
   case notInstalled
   case notFromWebStore
+  /// The extension is no longer global, but some profiles still hold a copy.
+  case removalIncomplete
 }
 
 /// The global extension catalog as the browser UI sees it: one row per global extension with each
@@ -83,6 +87,11 @@ final class SharedExtensionSettingsModel {
   private var pending: [String: Set<UUID>] = [:]
   private var failed: [String: Set<UUID>] = [:]
   private var reloadID = UUID()
+  /// Each profile's installed extensions as of its last list, so refreshing one profile never
+  /// has to list the others.
+  private var installed: [UUID: [String: ShaarExtensionSummary]] = [:]
+  private var listTickets: [UUID: UUID] = [:]
+  private var optOuts: [String: Set<UUID>] = [:]
   private var reconcileIDs: [UUID: UUID] = [:]
   private var engineKnowsGlobalIDs = false
   @ObservationIgnored private var pinWrite: Task<Void, Never>?
@@ -140,6 +149,7 @@ final class SharedExtensionSettingsModel {
 
   private func applyCatalog(_ snapshot: ShaarExtensionCatalogSnapshot) {
     globalIDs = Set(snapshot.ids)
+    optOuts = snapshot.optOuts
     // A pin the user just changed is already shown; the file catches up when the write lands.
     if pinWritesInFlight == 0 { pinnedIDs = snapshot.pinned }
   }
@@ -155,51 +165,84 @@ final class SharedExtensionSettingsModel {
     }
   }
 
+  /// Lists every profile. Use `refresh(profileID:)` when only one profile changed.
   func reload() async {
     let request = UUID()
     reloadID = request
     let names = profileNames()
     let catalog = await home.snapshot
-    let ids = catalog.ids
     guard reloadID == request, !Task.isCancelled else { return }
     applyCatalog(catalog)
     error = nil
-    var installed: [UUID: [String: ShaarExtensionSummary]] = [:]
+    installed = installed.filter { names[$0.key] != nil }
     for profileID in names.keys.sorted(by: { $0.uuidString < $1.uuidString }) {
-      do {
-        let list = try await adapter.list(profileID: profileID)
-        guard reloadID == request, !Task.isCancelled else { return }
-        installed[profileID] = Dictionary(uniqueKeysWithValues: list.map { ($0.id, $0) })
-      } catch {
-        guard reloadID == request, !Task.isCancelled else { return }
-        self.error = SettingsL10n.string("Could not load extensions. Try again.")
-      }
+      await listInstalled(profileID: profileID)
+      guard reloadID == request, !Task.isCancelled else { return }
     }
-    guard reloadID == request, !Task.isCancelled else { return }
-    rows = Self.sortedRows(
-      ids.map { id in
-        let known = installed.values.compactMap { $0[id] }.first
-        let states = names.mapValues { name in
-          SharedExtensionProfileState(name: name, enabled: nil, pending: false, failed: false)
-        }
-        var profiles = states
-        for profileID in names.keys {
-          if let item = installed[profileID]?[id] {
-            profiles[profileID] = SharedExtensionProfileState(
-              name: names[profileID] ?? "", enabled: item.enabled, pending: false, failed: false)
-            pending[id]?.remove(profileID)
-            failed[id]?.remove(profileID)
-          } else if pending[id]?.contains(profileID) == true {
-            profiles[profileID] = SharedExtensionProfileState(
-              name: names[profileID] ?? "", enabled: nil, pending: true, failed: false)
-          } else if failed[id]?.contains(profileID) == true {
-            profiles[profileID] = SharedExtensionProfileState(
-              name: names[profileID] ?? "", enabled: nil, pending: false, failed: true)
-          }
-        }
-        return SharedExtensionSettingsRow(
-          id: id, name: known?.name ?? id, version: known?.version ?? "", profiles: profiles)
-      })
+    rebuildRows(ids: catalog.ids, names: names)
+  }
+
+  /// Lists only `profileID` and rebuilds the rows from the other profiles' last results, so a
+  /// reconcile does not load every profile.
+  func refresh(profileID: UUID) async {
+    let names = profileNames()
+    let catalog = await home.snapshot
+    guard !Task.isCancelled else { return }
+    applyCatalog(catalog)
+    await listInstalled(profileID: profileID)
+    guard !Task.isCancelled else { return }
+    rebuildRows(ids: catalog.ids, names: names)
+  }
+
+  /// A newer list of the same profile wins, so a slow older answer cannot replace it.
+  private func listInstalled(profileID: UUID) async {
+    let ticket = UUID()
+    listTickets[profileID] = ticket
+    do {
+      let list = try await adapter.list(profileID: profileID)
+      guard listTickets[profileID] == ticket, !Task.isCancelled else { return }
+      installed[profileID] = Dictionary(uniqueKeysWithValues: list.map { ($0.id, $0) })
+    } catch {
+      guard listTickets[profileID] == ticket, !Task.isCancelled else { return }
+      self.error = SettingsL10n.string("Could not load extensions. Try again.")
+    }
+  }
+
+  private func rebuildRows(ids: [String], names: [UUID: String]) {
+    rows = Self.sortedRows(ids.map { row(for: $0, names: names) })
+  }
+
+  private func row(for id: String, names: [UUID: String]) -> SharedExtensionSettingsRow {
+    var known: ShaarExtensionSummary?
+    var profiles: [UUID: SharedExtensionProfileState] = [:]
+    for (profileID, name) in names {
+      let item = installed[profileID]?[id]
+      known = known ?? item
+      profiles[profileID] = profileState(
+        id: id, profileID: profileID, name: name, installedItem: item)
+    }
+    return SharedExtensionSettingsRow(
+      id: id, name: known?.name ?? id, version: known?.version ?? "", profiles: profiles)
+  }
+
+  private func profileState(
+    id: String, profileID: UUID, name: String, installedItem: ShaarExtensionSummary?
+  ) -> SharedExtensionProfileState {
+    func state(
+      enabled: Bool? = nil, pending: Bool = false, failed: Bool = false, optedOut: Bool = false
+    ) -> SharedExtensionProfileState {
+      SharedExtensionProfileState(
+        name: name, enabled: enabled, pending: pending, failed: failed, optedOut: optedOut)
+    }
+    if let installedItem {
+      pending[id]?.remove(profileID)
+      failed[id]?.remove(profileID)
+      return state(enabled: installedItem.enabled)
+    }
+    if optOuts[id]?.contains(profileID) == true { return state(optedOut: true) }
+    if pending[id]?.contains(profileID) == true { return state(pending: true) }
+    if failed[id]?.contains(profileID) == true { return state(failed: true) }
+    return state()
   }
 
   func recordApprovedInstall(id: String, version: String) async throws -> ShaarSharedInstallResult {
@@ -370,7 +413,7 @@ final class SharedExtensionSettingsModel {
       pending[id, default: []].formUnion(result.pending)
       failed[id, default: []].formUnion(result.failed)
     }
-    await reload()
+    await refresh(profileID: profileID)
     ExtensionManagerModel.refreshInstalled()
   }
 
@@ -390,6 +433,70 @@ final class SharedExtensionSettingsModel {
       guard !Task.isCancelled else { return }
       await reconcile(profileID: profileID)
     }
+  }
+
+  /// Remove a global extension from one profile only. The profile remembers the choice, so
+  /// reconcile does not install it again there, and every other profile keeps it.
+  func removeFromProfile(extensionID: String, profileID: UUID) async throws {
+    try await home.optOut(extensionID, profileID: profileID)
+    do {
+      try await adapter.manage(profileID: profileID, action: .uninstall(extensionID))
+    } catch {
+      try? await home.clearOptOut(extensionID, profileID: profileID)
+      throw error
+    }
+    pending[extensionID]?.remove(profileID)
+    failed[extensionID]?.remove(profileID)
+    await refresh(profileID: profileID)
+    ExtensionManagerModel.refreshInstalled()
+  }
+
+  /// Undo `removeFromProfile`: the next reconcile installs the extension in this profile again.
+  func addBack(extensionID: String, profileID: UUID) async {
+    do { try await home.clearOptOut(extensionID, profileID: profileID) } catch {
+      self.error = SettingsL10n.string("Could not update the extension. Try again.")
+      return
+    }
+    await reconcile(profileID: profileID)
+  }
+
+  /// Remove a global extension from every profile. It stops being global first, so reconcile
+  /// cannot bring it back while the copies go; a copy that cannot be removed stays as a
+  /// profile-only extension and the call throws `removalIncomplete`. `profileID` is only the
+  /// profile the user acted in.
+  func removeEverywhere(extensionID: String, from profileID: UUID) async throws {
+    await reload()
+    let holders = profileIDsWithExtension(extensionID).sorted { $0.uuidString < $1.uuidString }
+    try await demote(extensionID: extensionID, from: profileID)
+    var incomplete = false
+    for holder in holders {
+      do {
+        try await adapter.manage(profileID: holder, action: .uninstall(extensionID))
+      } catch {
+        incomplete = true
+      }
+    }
+    await reload()
+    ExtensionManagerModel.refreshInstalled()
+    if incomplete { throw GlobalExtensionError.removalIncomplete }
+  }
+
+  /// `removeEverywhere` for the Settings list, which has no per-profile status line.
+  func removeEverywhereReportingError(extensionID: String, from profileID: UUID) async {
+    do {
+      try await removeEverywhere(extensionID: extensionID, from: profileID)
+      error = nil
+    } catch {
+      self.error = Self.removeEverywhereFailure(error)
+    }
+  }
+
+  static func removeEverywhereFailure(_ error: Error) -> String {
+    if error as? GlobalExtensionError == .removalIncomplete {
+      return SettingsL10n.string(
+        "Could not remove the extension from every profile. Remove the rest in each profile.")
+    }
+    return SettingsL10n.string("Could not remove the extension from all profiles. Try again.")
   }
 
   func setEnabled(_ enabled: Bool, extensionID: String, profileID: UUID) async {

@@ -1,0 +1,265 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""The full native pipeline runs once per merge, in the merge queue."""
+
+import importlib.util
+import io
+import json
+import os
+from contextlib import redirect_stdout
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+
+def load_script(name):
+    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), ROOT / "scripts" / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+PLAN = load_script("ci-plan")
+GATE = load_script("ci-gate")
+RELEASE_CI = load_script("check-release-ci")
+
+REVISION = "a" * 40
+QUEUE_BRANCH = "gh-readonly-queue/production/pr-3838-" + "b" * 40
+SUCCESS = {"status": "completed", "conclusion": "success"}
+
+
+def queue_run(**changes):
+    # Field names and values match a real merge_group run of source-checks.yml from the API.
+    run = {"id": 7, "head_sha": REVISION, "head_branch": QUEUE_BRANCH, "event": "merge_group",
+           "status": "completed", "conclusion": "success"}
+    return dict(run, **changes)
+
+
+def push_run(**changes):
+    run = {"id": 8, "head_sha": REVISION, "head_branch": "production", "event": "push",
+           "status": "completed", "conclusion": "success"}
+    return dict(run, **changes)
+
+
+def jobs(*names):
+    return {"jobs": [dict(SUCCESS, name=name) for name in names]}
+
+
+class QueueRunReleaseGateTests(unittest.TestCase):
+    def test_queue_runs_must_be_completed_exact_head_commits_on_a_queue_branch(self):
+        self.assertEqual(RELEASE_CI.queue_runs({"workflow_runs": [queue_run()]}, REVISION), [queue_run()])
+        for change in ({"head_sha": "c" * 40}, {"event": "push"}, {"event": "pull_request"},
+                       {"status": "in_progress"}, {"head_branch": "production"},
+                       {"head_branch": "gh-readonly-queue/other/pr-1-" + "b" * 40},
+                       {"head_branch": QUEUE_BRANCH + "-extra"}, {"head_branch": None},
+                       {"id": 0}, {"id": "7"}):
+            with self.subTest(change=change):
+                self.assertEqual(RELEASE_CI.queue_runs({"workflow_runs": [queue_run(**change)]}, REVISION), [])
+
+    def test_queue_run_with_a_successful_gate_job_satisfies_source_checks(self):
+        responses = [{"workflow_runs": [queue_run()]}, jobs("CI required")]
+        with patch.object(RELEASE_CI, "api", side_effect=responses) as api:
+            self.assertEqual(RELEASE_CI.require_source_checks("arcusis/shaar", REVISION), 7)
+        first = api.call_args_list[0].args[0]
+        self.assertIn(f"head_sha={REVISION}&event=merge_group", first)
+        self.assertNotIn("branch=production", first)
+
+    def test_failed_queue_gate_falls_back_to_a_production_push_that_ran_everything(self):
+        failed_gate = {"jobs": [dict(name="CI required", status="completed", conclusion="failure")]}
+        responses = [{"workflow_runs": [queue_run()]}, failed_gate,
+                     {"workflow_runs": [push_run()]},
+                     jobs("CI required", RELEASE_CI.FULL_PIPELINE_JOB)]
+        with patch.object(RELEASE_CI, "api", side_effect=responses):
+            self.assertEqual(RELEASE_CI.require_source_checks("arcusis/shaar", REVISION), 8)
+
+    def test_reduced_production_push_alone_does_not_satisfy_source_checks(self):
+        responses = [{"workflow_runs": []}, {"workflow_runs": [push_run()]}, jobs("CI required", "Shipping bundle")]
+        with patch.object(RELEASE_CI, "api", side_effect=responses):
+            with self.assertRaisesRegex(ValueError, "No successful merge-queue or full production"):
+                RELEASE_CI.require_source_checks("arcusis/shaar", REVISION)
+
+    def test_queue_run_for_another_commit_is_ignored(self):
+        responses = [{"workflow_runs": [queue_run(head_sha="c" * 40)]}, {"workflow_runs": []}]
+        with patch.object(RELEASE_CI, "api", side_effect=responses):
+            with self.assertRaises(ValueError):
+                RELEASE_CI.require_source_checks("arcusis/shaar", REVISION)
+
+    def test_malformed_queue_responses_are_rejected(self):
+        for response in (None, [], {"workflow_runs": None}, {"workflow_runs": [None]}):
+            with patch.object(RELEASE_CI, "api", return_value=response):
+                with self.assertRaisesRegex(ValueError, "Invalid GitHub API response"):
+                    RELEASE_CI.require_source_checks("arcusis/shaar", REVISION)
+
+    def test_queue_only_mode_reports_the_run_and_never_accepts_a_push_run(self):
+        arguments = ["--repository", "arcusis/shaar", "--revision", REVISION, "--queue-only"]
+        with patch.object(RELEASE_CI, "api", side_effect=[{"workflow_runs": [queue_run()]}, jobs("CI required")]):
+            with patch.object(sys, "argv", ["check-release-ci.py", *arguments]):
+                output = io.StringIO()
+                with redirect_stdout(output):
+                    self.assertEqual(RELEASE_CI.main(), 0)
+        self.assertIn("actions/runs/7", output.getvalue())
+        with patch.object(RELEASE_CI, "api", return_value={"workflow_runs": [push_run()]}) as api:
+            with patch.object(sys, "argv", ["check-release-ci.py", *arguments]):
+                with redirect_stdout(io.StringIO()):
+                    self.assertEqual(RELEASE_CI.main(), 1)
+        self.assertEqual(api.call_count, 1)
+
+    def test_queue_only_mode_requires_an_exact_revision(self):
+        with patch.object(sys, "argv", ["check-release-ci.py", "--repository", "arcusis/shaar",
+                                        "--revision", "main", "--queue-only"]):
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(RELEASE_CI.main(), 1)
+
+    def test_release_still_requires_swift_security_and_zero_alerts(self):
+        responses = [{"workflow_runs": [queue_run()]}, jobs("CI required"),
+                     {"workflow_runs": [push_run(id=9, event="schedule")]}, jobs("Swift security required"),
+                     [{"number": 1}]]
+        with patch.object(RELEASE_CI, "api", side_effect=responses):
+            with self.assertRaisesRegex(ValueError, "open code-scanning"):
+                RELEASE_CI.require_release_ci("arcusis/shaar", REVISION)
+        responses = [{"workflow_runs": [queue_run()]}, jobs("CI required"), {"workflow_runs": []}]
+        with patch.object(RELEASE_CI, "api", side_effect=responses):
+            with self.assertRaisesRegex(ValueError, "No successful production swift-security.yml"):
+                RELEASE_CI.require_release_ci("arcusis/shaar", REVISION)
+
+
+class ProductionPushPlanTests(unittest.TestCase):
+    def run_plan(self, queue_verified, ref="refs/heads/production", event_name="push"):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "event.json").write_text(json.dumps({"before": "b" * 40}))
+            env = {"GITHUB_EVENT_PATH": str(root / "event.json"), "GITHUB_EVENT_NAME": event_name,
+                   "GITHUB_REF": ref, "GITHUB_SHA": "c" * 40, "GITHUB_OUTPUT": str(root / "output"),
+                   "GITHUB_STEP_SUMMARY": str(root / "summary"), "CI_QUEUE_VERIFIED": queue_verified}
+            with patch.dict(os.environ, env), patch.object(PLAN.subprocess, "run") as command:
+                command.return_value.returncode = 128
+                self.assertEqual(PLAN.main(), 0)
+            return dict(line.split("=", 1) for line in (root / "output").read_text().splitlines())
+
+    def test_verified_production_push_selects_only_what_it_uniquely_needs(self):
+        output = self.run_plan("true")
+        self.assertEqual(output["queue_verified"], "true")
+        for name in ("full", "website", "abi_contract", "shipping_guard"):
+            self.assertEqual(output[name], "false", name)
+        self.assertEqual(output["swift"], "true")
+
+    def test_unverified_production_push_selects_the_full_pipeline(self):
+        for value in ("false", ""):
+            output = self.run_plan(value)
+            self.assertEqual(output["queue_verified"], "false")
+            self.assertEqual((output["full"], output["website"]), ("true", "true"))
+
+    def test_only_production_pushes_reuse_a_queue_run(self):
+        self.assertTrue(PLAN.reuses_queue_run("push", "refs/heads/production", True))
+        self.assertFalse(PLAN.reuses_queue_run("push", "refs/heads/production", False))
+        self.assertFalse(PLAN.reuses_queue_run("push", "refs/heads/feat/native-x", True))
+        for event in ("schedule", "workflow_dispatch", "merge_group", "pull_request"):
+            self.assertFalse(PLAN.reuses_queue_run(event, "refs/heads/production", True))
+        self.assertEqual(self.run_plan("true", ref="refs/heads/feat/native-x")["full"], "true")
+        self.assertEqual(self.run_plan("true", event_name="schedule")["queue_verified"], "false")
+
+    def test_queue_verified_flag_rejects_unknown_values(self):
+        self.assertEqual([PLAN.queue_verified_flag(value) for value in (None, "", "false", "true")],
+                         [False, False, False, True])
+        with self.assertRaises(ValueError):
+            PLAN.queue_verified_flag("yes")
+
+
+class RepositoryMetadataSelectionTests(unittest.TestCase):
+    def test_github_templates_and_settings_do_not_select_native_stages(self):
+        for path in (".github/ISSUE_TEMPLATE/bug_report.md", ".github/pull_request_template.md",
+                     ".github/dependabot.yml", ".github/production-ruleset.json"):
+            with self.subTest(path=path):
+                self.assertEqual(PLAN.select_stages([path], "merge_group"), (False, False))
+        self.assertEqual(PLAN.select_stages([".github/dependabot.yml", "Sources/App.swift"], "merge_group"),
+                         (True, False))
+        for path in (".github/workflows/source-checks.yml", ".github/actions/ci-setup/action.yml"):
+            self.assertTrue(PLAN.select_stages([path], "merge_group")[0], path)
+
+
+class GateForReusedQueueRunTests(unittest.TestCase):
+    def reused_results(self):
+        return {"plan": {"result": "success"}, "codeql": {"result": "success"},
+                "shipping": {"result": "success"}, "fast": {"result": "skipped"},
+                "dependency-review": {"result": "skipped"}}
+
+    def test_reused_run_expects_code_scanning_and_shipping_only(self):
+        needs = self.reused_results()
+        self.assertEqual(GATE.gate_errors(needs, False, False, queue_verified=True), [])
+        for stage in ("plan", "codeql", "shipping"):
+            for result in ("failure", "cancelled", "skipped"):
+                broken = {name: dict(item) for name, item in needs.items()}
+                broken[stage]["result"] = result
+                with self.subTest(stage=stage, result=result):
+                    self.assertTrue(GATE.gate_errors(broken, False, False, queue_verified=True))
+        needs["fast"]["result"] = "failure"
+        self.assertTrue(GATE.gate_errors(needs, False, False, queue_verified=True))
+
+    def test_skipped_fast_gates_still_fail_an_ordinary_run(self):
+        needs = self.reused_results()
+        self.assertIn("fast: skipped", GATE.gate_errors(needs, False, False))
+        self.assertIn("dependency-review: skipped", GATE.gate_errors(needs, False, False))
+
+
+class WorkflowWiringTests(unittest.TestCase):
+    def source_checks(self):
+        return (ROOT / ".github/workflows/source-checks.yml").read_text()
+
+    def test_plan_job_looks_up_the_queue_run_with_read_access_and_fails_open(self):
+        plan = self.source_checks().split("  inspector-contracts:", 1)[0]
+        self.assertIn("actions: read", plan)
+        self.assertIn("scripts/check-release-ci.py", plan)
+        self.assertIn("--queue-only", plan)
+        self.assertIn("github.ref == 'refs/heads/production'", plan)
+        self.assertIn("CI_QUEUE_VERIFIED: ${{ steps.queue.outputs.verified }}", plan)
+        self.assertIn("else\n            echo \"verified=false\"", plan)
+
+    def test_reused_run_skips_fast_and_dependency_review_but_keeps_shipping(self):
+        workflow = self.source_checks()
+        for job in ("fast", "dependency-review"):
+            section = workflow.split(f"\n  {job}:\n", 1)[1].split("\n\n  ", 1)[0]
+            self.assertIn("if: needs.plan.outputs.queue_verified != 'true'", section, job)
+        shipping = workflow.split("\n  shipping:\n", 1)[1].split("\n\n  ", 1)[0]
+        self.assertIn("needs.plan.outputs.queue_verified == 'true'", shipping)
+        self.assertIn("!contains(needs.*.result, 'failure')", shipping)
+        self.assertIn("!contains(needs.*.result, 'cancelled')", shipping)
+        self.assertIn("CI_QUEUE_VERIFIED: ${{ needs.plan.outputs.queue_verified }}", workflow)
+
+    def test_codeql_and_attestation_still_run_on_production_pushes(self):
+        workflow = self.source_checks()
+        codeql = workflow.split("\n  codeql:\n", 1)[1].split("\n\n  ", 1)[0]
+        self.assertNotIn("if:", codeql)
+        shipping = (ROOT / ".github/workflows/ci-shipping.yml").read_text()
+        self.assertIn("github.event_name == 'push' && github.ref == 'refs/heads/production'", shipping)
+
+    def test_bundle_inputs_hash_list_is_not_copied_into_workflows(self):
+        for path in sorted((ROOT / ".github").rglob("*.yml")):
+            with self.subTest(path=path.name):
+                text = path.read_text()
+                self.assertNotIn("CI_BUNDLE_INPUTS", text)
+                self.assertNotIn("'scripts/stage-browser-resources.py'", text)
+
+
+class BundleBindingTests(unittest.TestCase):
+    def test_bundle_is_bound_by_the_git_tree_not_a_second_hash_of_its_files(self):
+        engine = load_script("ci_engine")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "ThirdParty/ChromiumEngine").mkdir(parents=True)
+            (root / "ThirdParty/ChromiumEngine/pin.json").write_text(json.dumps({"sha256": "e" * 64}))
+            env = {"CI_SOURCE_TREE": "a" * 40, "CI_TOOLCHAIN_ID": "toolchain"}
+            with patch.dict(os.environ, env):
+                self.assertEqual(engine.context(root),
+                                 {"sourceTree": "a" * 40, "toolchain": "toolchain", "engine": "e" * 64})
+
+
+if __name__ == "__main__":
+    unittest.main()

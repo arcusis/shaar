@@ -394,7 +394,7 @@ import Testing
     results.map(\.action) == [
       .history(profile: fixture.profileID, address: "https://example.com/docs")
     ])
-  #expect(CommandLauncher.pageKey("https://example.com/") == "https://example.com")
+  #expect(CommandText.pageKey("https://example.com/") == "https://example.com")
 }
 
 @Test func selectionFollowsItsRowAndClampsWhenTheRowIsGone() {

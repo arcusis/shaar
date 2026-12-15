@@ -24,5 +24,16 @@ class ChromiumDevToolsErrorContractTests(unittest.TestCase):
             self.assertLess(callback.index(check), callback.index("result->error.code"))
 
 
+    def test_nil_completion_still_submits_with_an_ignored_reply(self):
+        source = (ROOT / "Sources/ChromiumBridge/ChromiumDevTools.mm").read_text()
+        start = source.index("BOOL SubmitShaarDevTools(")
+        submit = source[start:source.index("\n}\n", start)]
+
+        self.assertNotIn("if (!completion) return YES;", submit)
+        self.assertIn("shaar_reply_fn callback = IgnoreShaarDevToolsReply;", submit)
+        self.assertLess(submit.index("IgnoreShaarDevToolsReply"), submit.index("submit([runtime"))
+        self.assertIn("if (token) ARCShaarRepliesInternal::ShaarReplies().Take(token);", submit)
+
+
 if __name__ == "__main__":
     unittest.main()

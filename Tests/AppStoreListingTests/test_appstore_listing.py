@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("appstore_listing", ROOT / "scripts" / "appstore_listing.py")
@@ -132,3 +133,51 @@ class TokenTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FakeMediaClient:
+    """Answers the App Store Connect reads the media commands make and records writes."""
+
+    def __init__(self, screenshots: list, previews: list) -> None:
+        self.assets = {"/v1/appScreenshotSets/shots/appScreenshots": screenshots,
+                       "/v1/appPreviewSets/previews/appPreviews": previews}
+        self.writes: list[tuple[str, str]] = []
+
+    def call(self, method: str, path: str, body: dict | None = None) -> dict:
+        if method != "GET":
+            self.writes.append((method, path))
+            return {}
+        if path.endswith("/appStoreVersions"):
+            return {"data": [{"id": "v1", "attributes": {"platform": "MAC_OS", "appStoreState": "PREPARE_FOR_SUBMISSION"}}]}
+        if path.endswith("/appStoreVersionLocalizations"):
+            return {"data": [{"id": "loc", "attributes": {"locale": "en-US"}}]}
+        if path.endswith("/appScreenshotSets"):
+            return {"data": [{"id": "shots", "attributes": {"screenshotDisplayType": "APP_DESKTOP"}}]}
+        if path.endswith("/appPreviewSets"):
+            return {"data": [{"id": "previews", "attributes": {"previewType": "DESKTOP"}}]}
+        return {"data": self.assets[path]}
+
+
+class MediaTests(unittest.TestCase):
+    def setUp(self):
+        self.listing = listing_module.load_listing()
+        self.folder = Path(tempfile.mkdtemp())
+        size = self.listing["media"]["screenshots"]["size"]
+        (self.folder / f"01-{size}.png").write_bytes(b"png")
+        self.video = self.folder / "preview.mp4"
+        self.video.write_bytes(b"mp4")
+
+    def test_media_refuses_a_filled_preview_set_before_uploading_screenshots(self):
+        client = FakeMediaClient(screenshots=[], previews=[{"id": "old"}])
+        with mock.patch.object(listing_module, "upload_asset") as upload, self.assertRaises(SystemExit):
+            listing_module.upload_media(client, self.listing, self.folder, self.video)
+        upload.assert_not_called()
+
+    def test_preview_deletes_the_old_preview_then_uploads_the_new_one(self):
+        client = FakeMediaClient(screenshots=[], previews=[{"id": "old"}])
+        with mock.patch.object(listing_module, "upload_asset") as upload:
+            listing_module.replace_preview(client, self.listing, self.video)
+        self.assertEqual(client.writes, [("DELETE", "/v1/appPreviews/old")])
+        upload.assert_called_once()
+        self.assertEqual(upload.call_args.args[1:5], ("appPreviews", "appPreviewSet", "previews", self.video))
+

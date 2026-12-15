@@ -4,17 +4,42 @@
 
 import hashlib
 import importlib.util
+import io
 import json
 from pathlib import Path
 import tempfile
 import unittest
 import uuid
+from unittest import mock
+from urllib.parse import quote
 
 
 spec = importlib.util.spec_from_file_location(
     'engine_fixture', Path(__file__).resolve().parents[2] / 'scripts/engine_fixture.py')
 fixture = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fixture)
+
+
+class LoopbackRequest:
+    """Stands in for an accepted socket so handler tests need no listener or ephemeral port."""
+
+    def __init__(self, raw_request):
+        self.raw_request = raw_request
+        self.sent = bytearray()
+
+    def makefile(self, *_args, **_kwargs):
+        return io.BytesIO(self.raw_request)
+
+    def sendall(self, data):
+        self.sent += data
+
+
+def fixture_get(path):
+    """Run one GET through the real fixture handler and return (status, body)."""
+    request = LoopbackRequest(f'GET {path} HTTP/1.0\r\n\r\n'.encode())
+    fixture.Fixture(request, ('127.0.0.1', 0), None)
+    head, _, body = bytes(request.sent).partition(b'\r\n\r\n')
+    return int(head.split()[1]), body
 
 
 class PrivateWindowFixtureTests(unittest.TestCase):
@@ -229,49 +254,24 @@ class PrivateWindowFixtureTests(unittest.TestCase):
         self.assertTrue(fixture.verify_fixture_listener_closed(port))
 
     def test_private_navigation_count_endpoint_reports_inflight_request(self):
-        import threading
-        from urllib.request import urlopen
-
         path = f'/account/private-window-{self.run_id.lower()}-slow'
         fixture.Fixture.private_navigation_requests.pop(path, None)
         self.assertEqual(fixture.Fixture.next_private_navigation_request(path), 1)
-        server = fixture.http.server.ThreadingHTTPServer(('127.0.0.1', 0), fixture.Fixture)
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        from urllib.parse import quote
-        address = (
-            f'http://127.0.0.1:{server.server_port}/account/private-navigation-count'
-            f'?path={quote(path, safe="")}'
-        )
-        with urlopen(address, timeout=3) as response:
-            value = json.loads(response.read())
-        self.assertEqual(value, {'path': path, 'count': 1})
+        status, body = fixture_get(f'/account/private-navigation-count?path={quote(path, safe="")}')
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), {'path': path, 'count': 1})
 
     def test_nested_private_slow_route_counts_the_authored_request(self):
-        import threading
-        from urllib.request import urlopen
-        from urllib.parse import quote
-
         path = f'/account/private-window-{self.run_id.lower()}-slow'
         fixture.Fixture.private_navigation_requests.pop(path, None)
-        server = fixture.http.server.ThreadingHTTPServer(('127.0.0.1', 0), fixture.Fixture)
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        address = f'http://127.0.0.1:{server.server_port}{path}'
-        with urlopen(address, timeout=4) as response:
-            body = response.read().decode()
-        self.assertIn('data-private-request="1"', body)
-        count_address = (
-            f'http://127.0.0.1:{server.server_port}/account/private-navigation-count'
-            f'?path={quote(path, safe="")}'
-        )
-        with urlopen(count_address, timeout=3) as response:
-            count = json.loads(response.read())
-        self.assertEqual(count['count'], 1)
+        with mock.patch.object(fixture.time, 'sleep') as sleep:
+            status, body = fixture_get(path)
+        sleep.assert_called_once_with(1.5)
+        self.assertEqual(status, 200)
+        self.assertIn(b'data-private-request="1"', body)
+        status, count_body = fixture_get(f'/account/private-navigation-count?path={quote(path, safe="")}')
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(count_body)['count'], 1)
 
     def test_schema_rejects_missing_check_failed_check_digest_and_cleanup(self):
         mutations = (

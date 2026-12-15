@@ -110,25 +110,27 @@ public enum ShaarDevToolsCommand: UInt32, CaseIterable, Sendable {
   case networkSetCookie = 42
   case networkDeleteCookies = 43
   case emulationSetSafeAreaInsetsOverride = 44
-  case domRequestChildNodes = 45
-  case domSetAttributeValue = 46
-  case domRemoveAttribute = 47
-  case domSetNodeValue = 48
-  case domRemoveNode = 49
-  case domSetOuterHTML = 50
-  case domMoveTo = 51
-  case domMarkUndoableState = 52
-  case domUndo = 53
-  case domPerformSearch = 54
-  case domGetSearchResults = 55
-  case domDiscardSearchResults = 56
-  case overlayHighlightNode = 57
-  case overlayHideHighlight = 58
-  case domResolveNode = 59
-  case runtimeCallFunctionOn = 60
-  case domGetOuterHTML = 61
+  case domRequestChildNodes = 46
+  case domSetAttributeValue = 47
+  case domRemoveAttribute = 48
+  case domSetNodeValue = 49
+  case domRemoveNode = 50
+  case domSetOuterHTML = 51
+  case domMoveTo = 52
+  case domMarkUndoableState = 53
+  case domUndo = 54
+  case domPerformSearch = 55
+  case domGetSearchResults = 56
+  case domDiscardSearchResults = 57
+  case overlayHighlightNode = 58
+  case overlayHideHighlight = 59
+  case domResolveNode = 60
+  case runtimeCallFunctionOn = 61
+  case domGetOuterHTML = 62
   case networkSetCacheDisabled = 69
-  // 62-76 stay on the ObjC bridge. 77-79 are the heap profiler.
+  // Values mirror the patched `shaar_devtools_command` enum, never list position.
+  // 45 (Page.handleJavaScriptDialog), 63-68 and 70-76 are not sent from Swift.
+  // 77-79 are the heap profiler.
   case heapProfilerTakeHeapSnapshot = 77
   case heapProfilerStartTrackingHeapObjects = 78
   case heapProfilerStopTrackingHeapObjects = 79
@@ -136,7 +138,7 @@ public enum ShaarDevToolsCommand: UInt32, CaseIterable, Sendable {
   fileprivate func permits(_ capability: ShaarDevToolsCapability) -> Bool {
     switch capability {
     case .inspector:
-      return rawValue <= 25 || (45...61).contains(rawValue)
+      return rawValue <= 25 || (46...62).contains(rawValue)
     case .developer:
       return rawValue <= 4 || (15...18).contains(rawValue) || (26...40).contains(rawValue)
         || self == .emulationSetSafeAreaInsetsOverride

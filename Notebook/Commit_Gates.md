@@ -22,12 +22,11 @@ References: [Git hooks](https://git-scm.com/docs/githooks), [worktree configurat
 
 ## Implementation
 
-`git_content.py` supplies immutable IDs, push ref parsing and exact-content snapshots. `sensitive_files.py` is the shared metadata policy; `check-secret-history.py` applies it to every new commit before redacted Gitleaks history scanning. `ci-checks.py` runs ten gates, including these checks. Its CI checkout fetches complete history and receives the planner's immutable base. A missing CI base fails.
+`git_content.py` supplies immutable IDs, push ref parsing and exact-content snapshots. `sensitive_files.py` is the shared metadata policy; `check-secret-history.py` applies it to every new commit before redacted Gitleaks history scanning. `ci-checks.py` runs twelve gates, including these checks. Its CI checkout fetches complete history and receives the planner's immutable base. A missing CI base fails.
 
 `hook_support.py` installs private-Git-directory launchers from `.githooks/run.sh`, saving the prior hook path in worktree configuration. Every existing executable hook receives a forwarding launcher, preserving `commit-msg` and other guards as well as pre-commit/pre-push. The runner chains prior hooks before new checks and replays push input. Push ref labels are decoded losslessly so non-UTF-8 names do not prevent the associated object IDs from being checked. Temporary snapshots reference existing Git objects; their metadata updates do not run global reference hooks. Known input/configuration failures produce concise errors.
 
-The license-header gate reads `git ls-files -z` as bytes and uses filesystem surrogate escapes, so unusual tracked filenames do not crash path discovery. It does not accept a tracked source symlink merely because its target has an MPL header; Git stores the link text at that path.
-The license-header gate reads `git ls-files -z` as bytes and uses filesystem surrogate escapes, so unusual tracked filenames do not crash path discovery. Unreadable or non-UTF-8 tracked sources fail with a concise input error rather than a traceback.
+The license-header gate reads `git ls-files -z` as bytes and uses filesystem surrogate escapes, so unusual tracked filenames do not crash path discovery. It does not accept a tracked source symlink merely because its target has an MPL header; Git stores the link text at that path. Unreadable or non-UTF-8 tracked sources fail with a concise input error rather than a traceback.
 
 Prior hook paths use Git's path expansion, including `~/…`, rather than treating configuration values as literal repository-relative strings. A temporary-repository regression covers this without changing the home directory or identity.
 The installer refuses a symlink at the private Git directory's managed hook root before writing any launcher files.

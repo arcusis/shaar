@@ -147,9 +147,8 @@
     try await panel(WebsitePermissionConsent(store: store, request: consent), "consent.png")
     _ = try await evaluate(meeting.id, "document.body.classList.add('joined');true")
     try await capture("meeting.png", "Design review in progress")
-    try await recordPlayer(meeting.id)
-    store.perform(.tab(space: studio.id, tab: studio.tabs[1].id))
-    try await capture("notes.png", "Meeting notes")
+    // Leaving a playing video would start automatic Picture in Picture and hold quit.
+    _ = try await evaluate(meeting.id, "v.pause(); true")
     store.perform(.tab(space: studio.id, tab: studio.tabs[2].id))
     try await capture("gateway.png", "Shaar lockup")
     try await select(space: studio.name)
@@ -299,33 +298,4 @@
       store.session.selectedSpaceID == work.id
     else { throw Failure("Mini handoff failed") }
     try await capture("routed.png", "Sign-in in Work")
-  }
-
-  private func recordPlayer(_ tab: UUID) async throws {
-    // Never order a floating window. Cache the production controls separately from
-    // the remote Chromium video surface, as for the main window.
-    let controls = context.engine.pictureInPictureControls
-    let panel = NSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 480, height: 270),
-      styleMask: .borderless, backing: .buffered, defer: false)
-    panel.isOpaque = false
-    panel.backgroundColor = .clear
-    panel.contentView = controls.view
-    controls.view.setControlsShown(true, animated: false)
-    try await settle()
-    try save(controls.view, file: "controls.png", description: "Native PiP controls")
-    for index in 0..<75 {
-      _ = try await evaluate(tab, "v.pause(); v.currentTime=\((Double(index)+0.25)/30); true")
-      try await wait("seek") {
-        (try? await self.evaluate(
-          tab,
-          "!v.seeking && v.readyState>=2 && Math.abs(v.currentTime-\((Double(index)+0.25)/30))<0.003"
-        )) as? Bool == true
-      }
-      guard let url = try await evaluate(tab, "frame()") as? String,
-        let data = Data(base64Encoded: String(url.split(separator: ",").last!))
-      else { throw Failure("No decoded video") }
-      try data.write(to: root.appending(path: "pip-\(index).jpg"))
-    }
-    panel.contentView = nil
   }

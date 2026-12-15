@@ -4,7 +4,7 @@ Part 2 of [#378](https://github.com/arcusis/shaar/issues/378), following merged 
 
 ## Selected policy
 
-The required merge graph targets under 15 minutes. Source checks retains every native build/test, strict per-module coverage gate, engine assertion/repetition, hosted visual, localization, shipping guard, ephemeral-key Sparkle simulation, and Python/Actions CodeQL check. Swift security runs independently on every PR, push and merge group. Its duration does not delay PR `CI required`.
+The required merge graph targets under 15 minutes. Source checks retains every native build/test, strict per-module coverage gate, engine assertion/repetition, hosted visual, localization, shipping guard, ephemeral-key Sparkle simulation, and Python/Actions CodeQL check. Swift security runs independently on production pushes, the nightly schedule and manual dispatch, not on pull requests or merge groups.
 
 Production pushes and nightly runs require the separate `Swift security required` result. The release workflow requires successful production-push runs of both Source checks and Swift security on the exact tagged commit, then rejects any open code-scanning alert at any severity. Missing, skipped, failed, PR, manual and other-commit results cannot satisfy the exact-commit gate. Analysis waits for SARIF processing before checking alerts. Local Developer ID/notarization/Sparkle signing and credentials are unchanged.
 

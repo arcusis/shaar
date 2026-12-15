@@ -308,6 +308,11 @@ class PipelineGateTests(unittest.TestCase):
         self.assertIn("shipping-probe-guard: failure",
                       GATE.gate_errors(needs, False, False, shipping_guard=True))
 
+    def test_python_test_job_checks_out_the_history_the_patch_round_trip_needs(self):
+        workflow = (ROOT / ".github" / "workflows" / "source-checks.yml").read_text()
+        job = workflow.split("  python-tests:\n", 1)[1].split("\n  dependency-review:\n", 1)[0]
+        self.assertIn("fetch-depth: 0", job)
+
     def test_abi_contract_is_selected_for_engine_and_bridge_changes_including_drafts(self):
         self.assertTrue(PLAN.needs_abi_contract(["ThirdParty/ChromiumEngine/pin.json"]))
         self.assertTrue(PLAN.needs_abi_contract(["Sources/ChromiumBridge/ChromiumShaarBackend.mm"]))
@@ -474,17 +479,17 @@ class PipelineGateTests(unittest.TestCase):
 
     def test_app_icon_changes_skip_website_jobs_but_logo_changes_keep_them(self):
         self.assertEqual(PLAN.select_stages(["Branding/shaar-logo.svg"], "pull_request"),
-                         (False, True, True))
+                         (False, True))
         self.assertEqual(PLAN.select_stages(["Branding/shaar-app-icon.svg"], "pull_request"),
-                         (True, False, True))
+                         (True, False))
         self.assertEqual(PLAN.select_stages([".github/workflows/ci-codeql.yml"], "pull_request"),
-                         (True, False, True))
+                         (True, False))
         self.assertEqual(PLAN.select_stages([".github/workflows/website-checks.yml"], "pull_request"),
-                         (False, True, True))
+                         (False, True))
         self.assertEqual(PLAN.select_stages([".github/workflows/ci-codeql.yml"], "pull_request", draft=True),
-                         (False, False, True))
+                         (False, False))
         self.assertEqual(PLAN.select_stages([".github/workflows/website-deploy.yml"], "pull_request", draft=True),
-                         (False, True, True))
+                         (False, True))
         deploy = (ROOT / ".github/workflows/website-deploy.yml").read_text()
         self.assertIn("Branding/shaar-logo.svg", deploy)
         self.assertNotIn("Branding/**", deploy)
@@ -492,25 +497,28 @@ class PipelineGateTests(unittest.TestCase):
     def test_known_non_native_diffs_and_unknown_changes_select_required_coverage(self):
         for paths in (["Notebook/Note.md"], ["Notebook/probe.py"], ["README.md", "CONTRIBUTING.md"],
                       ["ThirdParty/Foo/README.md"]):
-            self.assertEqual(PLAN.select_stages(paths, "pull_request"), (False, False, True))
+            self.assertEqual(PLAN.select_stages(paths, "pull_request"), (False, False))
         for paths in (["website/src/Page.svelte"], ["website/package.json", "Notebook/Note.md"],
                       [".github/assets/overview.png"], [".github/workflows/website-deploy.yml"]):
-            self.assertEqual(PLAN.select_stages(paths, "pull_request"), (False, True, True))
-            self.assertEqual(PLAN.select_stages(paths, "merge_group"), (False, True, True))
+            self.assertEqual(PLAN.select_stages(paths, "pull_request"), (False, True))
+            self.assertEqual(PLAN.select_stages(paths, "merge_group"), (False, True))
         for paths in (None, [], ["unclassified-input"]):
             self.assertTrue(PLAN.select_stages(paths, "pull_request")[0])
-        self.assertEqual(PLAN.select_stages(["Sources/App.swift"], "pull_request"), (True, False, True))
-        self.assertEqual(PLAN.select_stages(["Design/shaar_engine.h"], "pull_request"), (True, False, True))
-        self.assertEqual(PLAN.select_stages(["Sources/X.md"], "pull_request"), (True, False, True))
+        self.assertEqual(PLAN.select_stages(["Sources/App.swift"], "pull_request"), (True, False))
+        self.assertEqual(PLAN.select_stages(["Design/shaar_engine.h"], "pull_request"), (True, False))
+        self.assertEqual(PLAN.select_stages(["Sources/X.md"], "pull_request"), (True, False))
         self.assertEqual(PLAN.select_stages(["Design/Mockup.sketch", "Sources/App.swift"], "pull_request"),
-                         (True, False, True))
-        self.assertEqual(PLAN.select_stages(["scripts/tool.py"], "pull_request"), (True, False, True))
-        for paths in (["scripts/codeql-build.py"], [".github/workflows/ci-codeql.yml"],
-                      [".github/actions/ci-setup/action.yml"]):
-            self.assertTrue(PLAN.select_stages(paths, "pull_request")[2])
+                         (True, False))
+        self.assertEqual(PLAN.select_stages(["scripts/tool.py"], "pull_request"), (True, False))
         for event in ("push", "schedule", "workflow_dispatch"):
-            self.assertEqual(PLAN.select_stages(["Notebook/Note.md"], event), (True, True, True))
-        self.assertTrue(PLAN.select_stages(["scripts/tool.py"], "merge_group")[2])
+            self.assertEqual(PLAN.select_stages(["Notebook/Note.md"], event), (True, True))
+
+    def test_swift_codeql_is_planned_only_for_production_push_and_schedule(self):
+        self.assertTrue(PLAN.runs_swift_codeql("push", "refs/heads/production"))
+        self.assertTrue(PLAN.runs_swift_codeql("schedule", "refs/heads/production"))
+        self.assertFalse(PLAN.runs_swift_codeql("push", "refs/heads/feat/native-x"))
+        for event in ("pull_request", "merge_group", "workflow_dispatch"):
+            self.assertFalse(PLAN.runs_swift_codeql(event, "refs/heads/production"))
 
     def test_only_pull_requests_use_the_fast_lane(self):
         self.assertTrue(PLAN.uses_fast_lane("pull_request"))
@@ -519,14 +527,14 @@ class PipelineGateTests(unittest.TestCase):
 
     def test_draft_pull_requests_skip_native_stages_and_preserve_website_checks(self):
         for paths in (None, []):
-            self.assertEqual(PLAN.select_stages(paths, "pull_request", draft=True), (False, True, True))
+            self.assertEqual(PLAN.select_stages(paths, "pull_request", draft=True), (False, True))
         for paths in (["Sources/App.swift"], ["unclassified-input"]):
-            self.assertEqual(PLAN.select_stages(paths, "pull_request", draft=True), (False, False, True))
+            self.assertEqual(PLAN.select_stages(paths, "pull_request", draft=True), (False, False))
         self.assertEqual(PLAN.select_stages(["website/src/Page.svelte"], "pull_request", draft=True),
-                         (False, True, True))
-        self.assertEqual(PLAN.select_stages(["Sources/App.swift"], "pull_request"), (True, False, True))
+                         (False, True))
+        self.assertEqual(PLAN.select_stages(["Sources/App.swift"], "pull_request"), (True, False))
         self.assertEqual(PLAN.select_stages(["Sources/App.swift"], "merge_group", draft=True),
-                         (True, False, True))
+                         (True, False))
         needs = self.results(native="skipped")
         needs["basic-browsing"]["result"] = "skipped"
         self.assertEqual(GATE.gate_errors(needs, False, False, browsing=False), [])

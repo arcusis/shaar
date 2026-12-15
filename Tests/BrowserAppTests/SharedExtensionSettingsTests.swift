@@ -87,7 +87,14 @@ actor SettingsExtensionsTransport: ShaarExtensionsTransport {
         #"{"schemaVersion":1,"extensions":[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"Example","version":"1.2","enabled":\#(enabled),"mayDisable":true,"incognitoEnabled":false,"source":4,"fromWebStore":true}]}"#
           .utf8)
     }
+    if operation == .manage, Self.action(of: arguments) == "uninstall" {
+      return Data(#"{"schemaVersion":1,"removed":true}"#.utf8)
+    }
     return Data(#"{"schemaVersion":1,"updated":true}"#.utf8)
+  }
+
+  private static func action(of arguments: Data) -> String? {
+    (try? JSONSerialization.jsonObject(with: arguments) as? [String: Any])?["action"] as? String
   }
 }
 

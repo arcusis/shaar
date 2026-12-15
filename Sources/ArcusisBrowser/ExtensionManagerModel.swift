@@ -232,10 +232,51 @@ final class ExtensionManagerModel {
     mutate(.setEnabled(id: id, enabled: enabled))
   }
 
-  func remove(_ id: String) {
-    // A global pin belongs to every profile; removing one profile's copy must not unpin the rest.
-    if !isGlobal(id) { setPinned(id, pinned: false) }
+  /// Removes the extension from this profile. A global extension stays global for every other
+  /// profile, and this profile remembers the choice so it is not installed here again.
+  @discardableResult
+  func remove(_ id: String) -> Task<Void, Never>? {
+    if let globalExtensions, globalExtensions.isGlobal(id) {
+      return removeGlobalCopy(id, globalExtensions: globalExtensions)
+    }
+    setPinned(id, pinned: false)
     mutate(.uninstall(id: id))
+    return nil
+  }
+
+  private func removeGlobalCopy(
+    _ id: String, globalExtensions: SharedExtensionSettingsModel
+  ) -> Task<Void, Never> {
+    let request = beginStatusRequest()
+    let profileID = profileID
+    return Task { @MainActor [weak self] in
+      do {
+        try await globalExtensions.removeFromProfile(extensionID: id, profileID: profileID)
+        self?.refresh()
+      } catch {
+        self?.updateStatus(
+          SettingsL10n.string("Could not remove the extension from this profile. Try again."),
+          for: request)
+      }
+    }
+  }
+
+  /// Removes a global extension from every profile and deletes its data there.
+  @discardableResult
+  func removeEverywhere(_ id: String) -> Task<Void, Never>? {
+    guard let globalExtensions, globalExtensions.isGlobal(id) else { return nil }
+    let request = beginStatusRequest()
+    let profileID = profileID
+    return Task { @MainActor [weak self] in
+      do {
+        try await globalExtensions.removeEverywhere(extensionID: id, from: profileID)
+        self?.preferences?.clearExtensionPin(id)
+        self?.refresh()
+      } catch {
+        self?.updateStatus(
+          SharedExtensionSettingsModel.removeEverywhereFailure(error), for: request)
+      }
+    }
   }
 
   func setDeveloperMode(_ enabled: Bool) {

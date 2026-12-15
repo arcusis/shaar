@@ -77,7 +77,6 @@ final class NativeBrowserContext {
   let engine: BrowserEngine
   let hosting: NSHostingView<BrowserWindow>
   let contentView: NSView
-  let titlebarDragView: NSView
   let htmlFullscreen = HTMLFullscreenPresentation()
   var observers: [NSObjectProtocol] = []
   var workspaceObservers: [NSObjectProtocol] = []
@@ -86,7 +85,7 @@ final class NativeBrowserContext {
 
   init(
     id: UUID, nativeID: String, window: NSWindow, store: BrowserStore, engine: BrowserEngine,
-    hosting: NSHostingView<BrowserWindow>, contentView: NSView, titlebarDragView: NSView
+    hosting: NSHostingView<BrowserWindow>, contentView: NSView
   ) {
     self.id = id
     self.nativeID = nativeID
@@ -95,7 +94,6 @@ final class NativeBrowserContext {
     self.engine = engine
     self.hosting = hosting
     self.contentView = contentView
-    self.titlebarDragView = titlebarDragView
   }
 }
 
@@ -1386,18 +1384,9 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     hosting.frame = content.bounds
     hosting.autoresizingMask = [.width, .height]
     content.addSubview(hosting)
-    // Chromium's embed container can exclude the native titlebar. Install the
-    // safe strip in the window frame so its geometry includes that top edge.
-    let titlebarHost = window.contentView?.superview ?? content
-    let titlebarDragView = WindowDragRegion.makeTitlebarDragView(
-      window: window, contentView: titlebarHost,
-      isRightToLeft: BrowserLanguage.currentLaunchLanguage.isRightToLeft,
-      trailingAccessoryWidth: BrowserLanguage.currentLaunchLanguage.isRightToLeft
-        ? BrowserChromeLayout.titlebarToggleLeading + 28 : 0)
-    titlebarHost.addSubview(titlebarDragView, positioned: .above, relativeTo: nil)
     let context = NativeBrowserContext(
       id: id, nativeID: nativeID, window: window, store: store, engine: engine, hosting: hosting,
-      contentView: content, titlebarDragView: titlebarDragView)
+      contentView: content)
     contexts[id] = context
     creationGuard?.transferToOwner()
     store.launcherActions = LauncherActions(
@@ -1613,12 +1602,6 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
           [weak self, weak context] _ in
           MainActor.assumeIsolated {
             guard let self, let context else { return }
-            WindowDragRegion.updateTitlebarDragView(
-              context.titlebarDragView, window: context.window,
-              contentView: context.titlebarDragView.superview ?? context.contentView,
-              isRightToLeft: BrowserLanguage.currentLaunchLanguage.isRightToLeft,
-              trailingAccessoryWidth: BrowserLanguage.currentLaunchLanguage.isRightToLeft
-                ? BrowserChromeLayout.titlebarToggleLeading + 28 : 0)
             context.geometryTask?.cancel()
             context.geometryTask = Task { [weak self, weak context] in
               do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
@@ -1746,7 +1729,6 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
   private func stopObserving(_ context: NativeBrowserContext) {
     context.htmlFullscreen.detach()
     context.engine.onHTMLFullscreenChanged = nil
-    context.titlebarDragView.removeFromSuperview()
     context.geometryTask?.cancel()
     context.geometryTask = nil
     context.spaceChangePiPTask?.cancel()

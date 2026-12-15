@@ -117,4 +117,91 @@ final class BrowserChromeLayoutTests: XCTestCase {
     XCTAssertFalse(sampler.sample(CGRect(x: 208, y: 45, width: 983, height: 700)))
     XCTAssertTrue(sampler.sample(CGRect(x: 208, y: 45, width: 983, height: 700)))
   }
+
+  func testToolbarSharesTheTitlebarExceptInFullScreen() {
+    XCTAssertEqual(
+      BrowserChromeLayout.chromePlacement(isHTMLFullscreen: false, isWindowFullScreen: false),
+      .titlebar)
+    XCTAssertEqual(
+      BrowserChromeLayout.chromePlacement(isHTMLFullscreen: false, isWindowFullScreen: true),
+      .pageCard)
+    XCTAssertEqual(
+      BrowserChromeLayout.chromePlacement(isHTMLFullscreen: true, isWindowFullScreen: false),
+      .hidden)
+    XCTAssertEqual(
+      BrowserChromeLayout.chromePlacement(isHTMLFullscreen: true, isWindowFullScreen: true),
+      .hidden)
+  }
+
+  func testTitlebarRowMatchesTheSystemTitlebarAndFitsItsControls() {
+    XCTAssertEqual(BrowserChromeLayout.titlebarRowHeight(titlebarHeight: 32), 32)
+    XCTAssertEqual(BrowserChromeLayout.titlebarRowHeight(titlebarHeight: 28), 28)
+    XCTAssertEqual(
+      BrowserChromeLayout.titlebarRowHeight(titlebarHeight: 22),
+      BrowserChromeLayout.toolbarControlHeight)
+    XCTAssertEqual(
+      BrowserChromeLayout.titlebarRowHeight(titlebarHeight: 0),
+      BrowserChromeLayout.toolbarRowHeight)
+    XCTAssertEqual(BrowserChromeLayout.titlebarRowOverflow(titlebarHeight: 32), 0)
+    XCTAssertEqual(BrowserChromeLayout.titlebarRowOverflow(titlebarHeight: 22), 6)
+    XCTAssertEqual(
+      BrowserChromeLayout.titlebarRowOverflow(titlebarHeight: 0),
+      BrowserChromeLayout.toolbarRowHeight)
+  }
+
+  func testTitlebarInsetsNeedMeasuredTrafficLights() {
+    XCTAssertEqual(BrowserChromeLayout.titlebarInsets(trafficLights: nil, windowWidth: 900), .zero)
+    XCTAssertEqual(
+      BrowserChromeLayout.titlebarInsets(trafficLights: .zero, windowWidth: 900), .zero)
+    XCTAssertEqual(
+      BrowserChromeLayout.titlebarInsets(
+        trafficLights: CGRect(x: 9, y: 9, width: 60, height: 14), windowWidth: 0), .zero)
+    let insets = BrowserChromeLayout.titlebarInsets(
+      trafficLights: CGRect(x: 9, y: 677, width: 60, height: 14), windowWidth: 1_200)
+    XCTAssertEqual(insets, TitlebarInsets(left: 78, right: 0))
+    // The sidebar toggle keeps its position after the row's edge padding.
+    XCTAssertEqual(insets.left + 6, BrowserChromeLayout.titlebarToggleLeading)
+  }
+
+  func testWebContentStartsBelowTheCardInsetWhenTheToolbarSharesTheTitlebar() {
+    XCTAssertEqual(
+      BrowserChromeLayout.webContentTop(placement: .titlebar), BrowserChromeLayout.pageCardInset)
+    XCTAssertEqual(
+      BrowserChromeLayout.webContentTop(placement: .titlebar, titlebarRowOverflow: 34), 42)
+    XCTAssertEqual(BrowserChromeLayout.webContentTop(placement: .pageCard), 43)
+    XCTAssertEqual(
+      BrowserChromeLayout.webContentTop(placement: .pageCard, findBarVisible: true), 93)
+    XCTAssertEqual(
+      BrowserChromeLayout.webContentTop(placement: .titlebar, findBarVisible: true), 58)
+    XCTAssertEqual(
+      BrowserChromeLayout.webContentTop(placement: .hidden, findBarVisible: true), 0)
+  }
+
+  func testTitlebarRowGivesTheWebContentTheToolbarRowsHeight() {
+    let size = CGSize(width: 1_200, height: 748)
+    let titlebar = BrowserChromeLayout.initialWebContentFrame(
+      size: size, sidebarVisible: true, isRightToLeft: false, findBarVisible: false)
+    let card = BrowserChromeLayout.initialWebContentFrame(
+      size: size, sidebarVisible: true, isRightToLeft: false, findBarVisible: false,
+      placement: .pageCard)
+    XCTAssertEqual(titlebar, CGRect(x: 208, y: 8, width: 984, height: 732))
+    XCTAssertEqual(titlebar.height - card.height, BrowserChromeLayout.pageCardToolbarHeight)
+    XCTAssertEqual(titlebar.maxY, card.maxY)
+
+    let borderless = BrowserChromeLayout.initialWebContentFrame(
+      size: size, sidebarVisible: false, isRightToLeft: true, findBarVisible: true,
+      titlebarRowOverflow: BrowserChromeLayout.toolbarRowHeight)
+    XCTAssertEqual(borderless.minX, 8)
+    XCTAssertEqual(borderless.minY, 92)
+    let command = BrowserChromeLayout.commandPanelFrame(in: borderless, resultCount: 6)
+    XCTAssertTrue(borderless.contains(command))
+  }
+
+  func testTitlebarInsetsMapToLeadingAndTrailingByDirection() {
+    let insets = TitlebarInsets(left: 78, right: 12)
+    XCTAssertEqual(insets.leading(isRightToLeft: false), 78)
+    XCTAssertEqual(insets.trailing(isRightToLeft: false), 12)
+    XCTAssertEqual(insets.leading(isRightToLeft: true), 12)
+    XCTAssertEqual(insets.trailing(isRightToLeft: true), 78)
+  }
 }

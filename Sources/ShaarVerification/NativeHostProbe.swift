@@ -1279,16 +1279,26 @@ final class NativeHostProbe {
     guard let frame = context.window.contentView?.superview else {
       throw HostProbeFailure("Native window frame view is missing.")
     }
-    let drag = context.titlebarDragView
-    // The sidebar toggle sits right of the traffic lights; blank titlebar starts after it.
-    let zoom = context.window.standardWindowButton(.zoomButton)
-    let accessoriesEnd =
-      (zoom.map { $0.convert($0.bounds, to: frame).maxX } ?? 70) + 8
-      + BrowserChromeLayout.titlebarAccessoryWidth
-    let points = [accessoriesEnd + 12, frame.bounds.midX, frame.bounds.maxX - 20].map {
-      NSPoint(x: $0, y: frame.isFlipped ? 16 : frame.bounds.maxY - 16)
+    // The page toolbar shares the titlebar row: its empty regions are drag views inside the
+    // hosted UI, and every one of them must receive the click at an empty point.
+    let titlebarHeight = context.window.frame.height - context.window.contentLayoutRect.height
+    let lights = TitlebarInsetsObserver.trafficLightsFrame(in: context.window)
+      .map { frame.convert($0, from: nil) }
+    let drags = Self.dragViews(in: context.hosting).filter { view in
+      let rect = view.convert(view.bounds, to: frame)
+      let top = frame.isFlipped ? rect.minY : frame.bounds.maxY - rect.maxY
+      return !view.isHidden && rect.width >= 4 && top < max(titlebarHeight, 1)
     }
-    let hits: [[String: Any]] = points.map { point in
+    // The outermost points belong to the window's resize edge, not to the row.
+    let resizeEdge: CGFloat = 8
+    let probes: [(NSView, NSPoint)] = drags.compactMap { view in
+      let rect = view.convert(view.bounds, to: frame)
+      let x = min(rect.maxX - 3, frame.bounds.maxX - resizeEdge)
+      let point = NSPoint(x: x, y: rect.midY)
+      let clear = lights.map { !$0.contains(point) } ?? true
+      return x > rect.minX && clear ? (view, point) : nil
+    }
+    let hits: [[String: Any]] = probes.map { drag, point in
       let hit = frame.hitTest(point)
       return [
         "x": point.x, "y": point.y,
@@ -1311,9 +1321,9 @@ final class NativeHostProbe {
     let pagePoint = context.hosting.convert(
       NSPoint(x: context.hosting.bounds.midX, y: context.hosting.bounds.midY), to: frame)
     let pageHit = frame.hitTest(pagePoint)
-    let pageRemainsInteractive = pageHit != nil && pageHit !== drag
+    let pageRemainsInteractive = pageHit != nil && !(pageHit is WindowDragView)
     let blankTopEdgeRoutesToDrag =
-      !drag.isHidden
+      hits.count >= 2
       && hits.allSatisfy {
         $0["isDragView"] as? Bool == true
       }
@@ -1330,8 +1340,8 @@ final class NativeHostProbe {
       withJSONObject: [
         "stage": stage, "windowID": context.id.uuidString,
         "layout": NSStringFromRect(context.window.contentLayoutRect),
-        "dragFrame": NSStringFromRect(drag.frame), "dragHidden": drag.isHidden,
-        "dragInWindowFrame": drag.superview === frame,
+        "dragFrames": drags.map { NSStringFromRect($0.convert($0.bounds, to: frame)) },
+        "trafficLights": lights.map(NSStringFromRect) ?? "none",
         "firstResponderClass": context.window.firstResponder.map {
           String(describing: type(of: $0))
         } ?? "none",
@@ -1344,8 +1354,12 @@ final class NativeHostProbe {
     ).write(to: root.appending(path: "\(phase)-hit-test-\(stage).json"), options: .atomic)
     try expect(
       blankTopEdgeRoutesToDrag && trafficLightsRemainInteractive && pageRemainsInteractive,
-      "Native frame routes blank top edge to drag view while preserving traffic lights and page: \(stage)"
+      "Titlebar row routes its empty regions to drag views while preserving traffic lights and page: \(stage)"
     )
+  }
+
+  private static func dragViews(in view: NSView) -> [WindowDragView] {
+    (view as? WindowDragView).map { [$0] } ?? view.subviews.flatMap { dragViews(in: $0) }
   }
 
   private func viewportSample(

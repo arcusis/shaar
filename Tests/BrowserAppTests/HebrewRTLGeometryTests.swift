@@ -75,25 +75,22 @@ final class HebrewRTLGeometryTests: XCTestCase {
         isRightToLeft: true))
   }
 
-  func testTitlebarDragRegionExcludesTrafficLightsAndMirroredToggle() {
-    let bounds = NSRect(x: 0, y: 0, width: 1_000, height: 800)
-    let layout = NSRect(x: 0, y: 22, width: 1_000, height: 758)
-    let lights = NSRect(x: 10, y: 760, width: 60, height: 20)
-    let ltr = WindowDragRegion.titlebarDragFrame(
-      contentBounds: bounds, contentLayoutRect: layout, trafficLightsFrame: lights)
-    XCTAssertNotNil(ltr)
-    XCTAssertFalse(ltr!.intersects(lights))
-    XCTAssertGreaterThanOrEqual(
-      ltr!.minX, lights.maxX + 8 + BrowserChromeLayout.titlebarAccessoryWidth)
+  func testTitlebarRowKeepsTrafficLightsClearInBothDirections() {
+    let width: CGFloat = 1_000
+    let leftLights = CGRect(x: 10, y: 760, width: 60, height: 20)
+    let left = BrowserChromeLayout.titlebarInsets(trafficLights: leftLights, windowWidth: width)
+    // Shaar keeps the traffic lights on the left in Hebrew: the row's trailing end clears them.
+    XCTAssertEqual(left.leading(isRightToLeft: false), 79)
+    XCTAssertEqual(left.trailing(isRightToLeft: true), 79)
+    XCTAssertEqual(left.leading(isRightToLeft: true), 0)
+    XCTAssertGreaterThan(left.left, leftLights.maxX)
 
-    let rtl = WindowDragRegion.titlebarDragFrame(
-      contentBounds: bounds, contentLayoutRect: layout, trafficLightsFrame: lights,
-      isRightToLeft: true,
-      trailingAccessoryWidth: BrowserChromeLayout.titlebarToggleLeading + 28)
-    XCTAssertNotNil(rtl)
-    XCTAssertFalse(rtl!.intersects(lights))
-    XCTAssertLessThanOrEqual(
-      rtl!.maxX, bounds.maxX - BrowserChromeLayout.titlebarToggleLeading - 28)
+    let rightLights = CGRect(x: 930, y: 760, width: 60, height: 20)
+    let right = BrowserChromeLayout.titlebarInsets(trafficLights: rightLights, windowWidth: width)
+    XCTAssertEqual(right.leading(isRightToLeft: true), 79)
+    XCTAssertEqual(right.trailing(isRightToLeft: false), 79)
+    XCTAssertLessThan(width - right.right, rightLights.minX)
+    XCTAssertEqual(right.left, 0)
   }
 
   func testLocalizedEditMenuKeepsStableShortcutRoutingIdentity() {

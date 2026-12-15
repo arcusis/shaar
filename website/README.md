@@ -17,9 +17,9 @@ pnpm check:links
 pnpm wrangler dev
 ```
 
-Wrangler's build hook generates `dist/` before serving at `http://localhost:8787` and rebuilds when source files change. With the server running, `pnpm check:served` checks page responses, assets, headers, clean-URL redirects, real 404s and the appcast boundary. To refresh other copied repository assets, run `pnpm build`.
+Wrangler's build hook generates `dist/` before serving at `http://localhost:8787` and rebuilds when source files change. With the server running, `pnpm check:served` checks page responses, assets, headers, clean-URL redirects, real 404s and the appcast boundary. To refresh other copied repository assets, run `pnpm build`. `pnpm check:a11y` runs axe-core in a local Chrome or Chromium (set `CHROME_PATH` if needed) against the same running server; CI runs it too.
 
-`pnpm check` combines typecheck, focused tests, lint, build and internal link checks. The link checker verifies local pages, fragments, CSS assets and image descriptions; external URLs are syntax-checked, not requested during PR builds. External links should be checked when their content changes. Font files and licenses are copied from the locked Fontsource packages at build time; the browser makes no external font requests.
+`pnpm check` combines typecheck, focused tests, lint, build and internal link checks. The link checker verifies local pages, fragments, CSS assets and image descriptions; external URLs are syntax-checked, not requested during PR builds. External links should be checked when their content changes. Geist Mono and its license are copied from the locked Fontsource package at build time. Cabinet Grotesk and Switzer are Fontshare fonts whose license allows self-hosting but not redistribution, so they are not committed: the build downloads them into the git-ignored `website/.font-cache/`, checks each file against the SHA-256 pinned in `scripts/fonts.ts`, and fails when a font is missing or changed. When Fontshare publishes a new version, update the pins in the same change. Either way the browser makes no external font requests.
 
 ## Content and assets
 

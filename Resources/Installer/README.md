@@ -12,8 +12,8 @@ To regenerate the two checked-in layout assets:
 
 ```sh
 swift scripts/generate-dmg-background.swift Resources/Installer/background.png
-python3 -m pip install 'ds_store==1.3.1' 'mac_alias==2.2.2'
-python3 scripts/generate-dmg-layout.py
+.venv/bin/python -m pip install --require-hashes --only-binary=:all: -r Resources/Installer/requirements.txt
+.venv/bin/python scripts/generate-dmg-layout.py
 ```
 
 The background uses the Shaar palette. The Finder layout pins the app and Applications icons on either side of the arrow in a 660 × 420 window. Both generators are headless.

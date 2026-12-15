@@ -72,7 +72,11 @@ case ${SHAAR_MOCK_KEYCHAIN:-} in
     ;;
 esac
 
-python="${PYTHON:-python3}"
+python="${PYTHON:-.venv/bin/python}"
+if [[ ! -x "$python" ]]; then
+  echo "error: $python not found; run: python3.13 -m venv .venv && .venv/bin/python -m pip install --require-hashes --only-binary=:all: -r scripts/release-requirements.txt" >&2
+  exit 1
+fi
 source scripts/release-config.sh
 source scripts/engine-signing.sh
 sign_identity="${SHAAR_APPSTORE_SIGN_IDENTITY:-3rd Party Mac Developer Application: Arcusis LTD (F9Z784RA6D)}"

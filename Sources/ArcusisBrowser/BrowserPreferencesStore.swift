@@ -251,6 +251,7 @@ final class BrowserPreferencesStore {
     profileSearchEngines[profileID] = nil
     profileDownloadDirectories[profileID] = nil
     profileDownloadBookmarks[profileID] = nil
+    scopedDownloadURLs.removeValue(forKey: profileID)?.stopAccessingSecurityScopedResource()
     connectedAccounts[profileID] = nil
     pinnedExtensions[profileID] = nil
     extensionDeveloperMode[profileID] = nil
@@ -317,12 +318,6 @@ final class BrowserPreferencesStore {
     guard !preservesExistingFile else { return }
 
     do {
-      let parentURL = fileURL.deletingLastPathComponent()
-      if !FileManager.default.fileExists(atPath: parentURL.path) {
-        try FileManager.default.createDirectory(
-          at: parentURL, withIntermediateDirectories: true,
-          attributes: [.posixPermissions: 0o700])
-      }
       let document = PreferencesDocument(
         version: 2, sidebarInitiallyVisible: sidebarInitiallyVisible,
         profileSearchEngines: profileSearchEngines,
@@ -342,25 +337,8 @@ final class BrowserPreferencesStore {
           "Preferences changed in memory but exceed the supported storage size.")
         return
       }
-      let temporaryURL = parentURL.appending(path: ".preferences-\(UUID().uuidString).tmp")
-      defer { try? FileManager.default.removeItem(at: temporaryURL) }
-      guard
-        FileManager.default.createFile(
-          atPath: temporaryURL.path, contents: nil, attributes: [.posixPermissions: 0o600])
-      else {
-        throw CocoaError(.fileWriteUnknown)
-      }
-      do {
-        let handle = try FileHandle(forWritingTo: temporaryURL)
-        defer { try? handle.close() }
-        try handle.write(contentsOf: data)
-        try handle.synchronize()
-      }
-      try FileManager.default.setAttributes(
-        [.posixPermissions: 0o600], ofItemAtPath: temporaryURL.path)
-      guard rename(temporaryURL.path, fileURL.path) == 0 else {
-        throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-      }
+      try DurableFileWriter.replace(
+        fileURL, with: data, backup: fileURL.appendingPathExtension("backup"))
       storageNotice = nil
     } catch {
       storageNotice = SettingsL10n.string(

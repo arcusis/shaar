@@ -16,7 +16,7 @@ import tomllib
 from types import SimpleNamespace
 import unittest
 import zipfile
-from unittest.mock import patch
+from unittest.mock import MagicMock, Mock, patch
 import xml.etree.ElementTree as ET
 
 
@@ -308,6 +308,11 @@ class PipelineGateTests(unittest.TestCase):
         self.assertIn("shipping-probe-guard: failure",
                       GATE.gate_errors(needs, False, False, shipping_guard=True))
 
+    def test_python_test_job_checks_out_the_history_the_patch_round_trip_needs(self):
+        workflow = (ROOT / ".github" / "workflows" / "source-checks.yml").read_text()
+        job = workflow.split("  python-tests:\n", 1)[1].split("\n  dependency-review:\n", 1)[0]
+        self.assertIn("fetch-depth: 0", job)
+
     def test_abi_contract_is_selected_for_engine_and_bridge_changes_including_drafts(self):
         self.assertTrue(PLAN.needs_abi_contract(["ThirdParty/ChromiumEngine/pin.json"]))
         self.assertTrue(PLAN.needs_abi_contract(["Sources/ChromiumBridge/ChromiumShaarBackend.mm"]))
@@ -380,9 +385,13 @@ class PipelineGateTests(unittest.TestCase):
         for change in ({"head_sha": "b" * 40}, {"event": "pull_request"}, {"event": "workflow_dispatch"},
                        {"status": "in_progress"}, {"head_branch": "feature"}):
             self.assertEqual(RELEASE_CI.production_runs({"workflow_runs": [dict(valid, **change)]}, revision), [])
+        full_push_jobs = {"jobs": [
+            {"name": "CI required", "status": "completed", "conclusion": "success"},
+            {"name": RELEASE_CI.FULL_PIPELINE_JOB, "status": "completed", "conclusion": "success"}]}
         for alerts in ([], [{"number": 1, "state": "open"}]):
-            responses = [{"workflow_runs": [valid]},
-                         {"jobs": [{"name": "CI required", "status": "completed", "conclusion": "success"}]},
+            responses = [{"workflow_runs": []},
+                         {"workflow_runs": [valid]},
+                         full_push_jobs,
                          {"workflow_runs": [dict(valid, id=10, event="schedule")]},
                          {"jobs": [{"name": "Swift security required", "status": "completed", "conclusion": "success"}]},
                          alerts]
@@ -393,8 +402,9 @@ class PipelineGateTests(unittest.TestCase):
                 else:
                     self.assertEqual(RELEASE_CI.require_release_ci("arcusis/shaar", revision),
                                      {"Source checks": 9, "Swift security": 10})
-        with patch.object(RELEASE_CI, "api", side_effect=[{"workflow_runs": [valid]}, {"jobs": []}]):
-            with self.assertRaises(ValueError):
+        with patch.object(RELEASE_CI, "api",
+                          side_effect=[{"workflow_runs": []}, {"workflow_runs": [valid]}, {"jobs": []}]):
+            with self.assertRaisesRegex(ValueError, "No successful merge-queue or full production"):
                 RELEASE_CI.require_release_ci("arcusis/shaar", revision)
         swift_events = RELEASE_CI.SWIFT_SECURITY_EVENTS
         for event in ("schedule", "workflow_dispatch", "push"):
@@ -474,17 +484,17 @@ class PipelineGateTests(unittest.TestCase):
 
     def test_app_icon_changes_skip_website_jobs_but_logo_changes_keep_them(self):
         self.assertEqual(PLAN.select_stages(["Branding/shaar-logo.svg"], "pull_request"),
-                         (False, True, True))
+                         (False, True))
         self.assertEqual(PLAN.select_stages(["Branding/shaar-app-icon.svg"], "pull_request"),
-                         (True, False, True))
+                         (True, False))
         self.assertEqual(PLAN.select_stages([".github/workflows/ci-codeql.yml"], "pull_request"),
-                         (True, False, True))
+                         (True, False))
         self.assertEqual(PLAN.select_stages([".github/workflows/website-checks.yml"], "pull_request"),
-                         (False, True, True))
+                         (False, True))
         self.assertEqual(PLAN.select_stages([".github/workflows/ci-codeql.yml"], "pull_request", draft=True),
-                         (False, False, True))
+                         (False, False))
         self.assertEqual(PLAN.select_stages([".github/workflows/website-deploy.yml"], "pull_request", draft=True),
-                         (False, True, True))
+                         (False, True))
         deploy = (ROOT / ".github/workflows/website-deploy.yml").read_text()
         self.assertIn("Branding/shaar-logo.svg", deploy)
         self.assertNotIn("Branding/**", deploy)
@@ -492,25 +502,28 @@ class PipelineGateTests(unittest.TestCase):
     def test_known_non_native_diffs_and_unknown_changes_select_required_coverage(self):
         for paths in (["Notebook/Note.md"], ["Notebook/probe.py"], ["README.md", "CONTRIBUTING.md"],
                       ["ThirdParty/Foo/README.md"]):
-            self.assertEqual(PLAN.select_stages(paths, "pull_request"), (False, False, True))
+            self.assertEqual(PLAN.select_stages(paths, "pull_request"), (False, False))
         for paths in (["website/src/Page.svelte"], ["website/package.json", "Notebook/Note.md"],
                       [".github/assets/overview.png"], [".github/workflows/website-deploy.yml"]):
-            self.assertEqual(PLAN.select_stages(paths, "pull_request"), (False, True, True))
-            self.assertEqual(PLAN.select_stages(paths, "merge_group"), (False, True, True))
+            self.assertEqual(PLAN.select_stages(paths, "pull_request"), (False, True))
+            self.assertEqual(PLAN.select_stages(paths, "merge_group"), (False, True))
         for paths in (None, [], ["unclassified-input"]):
             self.assertTrue(PLAN.select_stages(paths, "pull_request")[0])
-        self.assertEqual(PLAN.select_stages(["Sources/App.swift"], "pull_request"), (True, False, True))
-        self.assertEqual(PLAN.select_stages(["Design/shaar_engine.h"], "pull_request"), (True, False, True))
-        self.assertEqual(PLAN.select_stages(["Sources/X.md"], "pull_request"), (True, False, True))
+        self.assertEqual(PLAN.select_stages(["Sources/App.swift"], "pull_request"), (True, False))
+        self.assertEqual(PLAN.select_stages(["Design/shaar_engine.h"], "pull_request"), (True, False))
+        self.assertEqual(PLAN.select_stages(["Sources/X.md"], "pull_request"), (True, False))
         self.assertEqual(PLAN.select_stages(["Design/Mockup.sketch", "Sources/App.swift"], "pull_request"),
-                         (True, False, True))
-        self.assertEqual(PLAN.select_stages(["scripts/tool.py"], "pull_request"), (True, False, True))
-        for paths in (["scripts/codeql-build.py"], [".github/workflows/ci-codeql.yml"],
-                      [".github/actions/ci-setup/action.yml"]):
-            self.assertTrue(PLAN.select_stages(paths, "pull_request")[2])
+                         (True, False))
+        self.assertEqual(PLAN.select_stages(["scripts/tool.py"], "pull_request"), (True, False))
         for event in ("push", "schedule", "workflow_dispatch"):
-            self.assertEqual(PLAN.select_stages(["Notebook/Note.md"], event), (True, True, True))
-        self.assertTrue(PLAN.select_stages(["scripts/tool.py"], "merge_group")[2])
+            self.assertEqual(PLAN.select_stages(["Notebook/Note.md"], event), (True, True))
+
+    def test_swift_codeql_is_planned_only_for_production_push_and_schedule(self):
+        self.assertTrue(PLAN.runs_swift_codeql("push", "refs/heads/production"))
+        self.assertTrue(PLAN.runs_swift_codeql("schedule", "refs/heads/production"))
+        self.assertFalse(PLAN.runs_swift_codeql("push", "refs/heads/feat/native-x"))
+        for event in ("pull_request", "merge_group", "workflow_dispatch"):
+            self.assertFalse(PLAN.runs_swift_codeql(event, "refs/heads/production"))
 
     def test_only_pull_requests_use_the_fast_lane(self):
         self.assertTrue(PLAN.uses_fast_lane("pull_request"))
@@ -519,14 +532,14 @@ class PipelineGateTests(unittest.TestCase):
 
     def test_draft_pull_requests_skip_native_stages_and_preserve_website_checks(self):
         for paths in (None, []):
-            self.assertEqual(PLAN.select_stages(paths, "pull_request", draft=True), (False, True, True))
+            self.assertEqual(PLAN.select_stages(paths, "pull_request", draft=True), (False, True))
         for paths in (["Sources/App.swift"], ["unclassified-input"]):
-            self.assertEqual(PLAN.select_stages(paths, "pull_request", draft=True), (False, False, True))
+            self.assertEqual(PLAN.select_stages(paths, "pull_request", draft=True), (False, False))
         self.assertEqual(PLAN.select_stages(["website/src/Page.svelte"], "pull_request", draft=True),
-                         (False, True, True))
-        self.assertEqual(PLAN.select_stages(["Sources/App.swift"], "pull_request"), (True, False, True))
+                         (False, True))
+        self.assertEqual(PLAN.select_stages(["Sources/App.swift"], "pull_request"), (True, False))
         self.assertEqual(PLAN.select_stages(["Sources/App.swift"], "merge_group", draft=True),
-                         (True, False, True))
+                         (True, False))
         needs = self.results(native="skipped")
         needs["basic-browsing"]["result"] = "skipped"
         self.assertEqual(GATE.gate_errors(needs, False, False, browsing=False), [])
@@ -1307,6 +1320,56 @@ class SupplyChainTests(unittest.TestCase):
                 self.assertEqual(error.exception.code, 2)
                 self.assertIn("--pins-only cannot be combined", error_output.getvalue())
 
+    def test_pattern_matches_module_name_or_path_under_tests(self):
+        test_file = PYTHON_TESTS.TESTS_ROOT / "BundleScriptTests/test_bundle_app.py"
+        for pattern in (None, "test_bundle_app", "test_bundle_*", "BundleScriptTests/*", "*/test_bundle_app.py"):
+            with self.subTest(pattern=pattern):
+                self.assertTrue(PYTHON_TESTS.matches_pattern(test_file, pattern))
+        for pattern in ("test_bundle", "HookTests/*", "test_hooks"):
+            with self.subTest(pattern=pattern):
+                self.assertFalse(PYTHON_TESTS.matches_pattern(test_file, pattern))
+
+    def test_python_tests_put_ci_tools_first_on_path_when_installed(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            tools = Path(temporary)
+            with patch.object(PYTHON_TESTS, "CI_TOOLS", tools), patch.dict(os.environ, {"PATH": "/usr/bin"}):
+                PYTHON_TESTS.prepend_ci_tools()
+                self.assertEqual(os.environ["PATH"], f"{tools}{os.pathsep}/usr/bin")
+            with patch.object(PYTHON_TESTS, "CI_TOOLS", tools / "missing"), patch.dict(os.environ, {"PATH": "/usr/bin"}):
+                PYTHON_TESTS.prepend_ci_tools()
+                self.assertEqual(os.environ["PATH"], "/usr/bin")
+
+    def test_local_gitleaks_scans_a_snapshot_and_ci_scans_the_checkout(self):
+        checks = Mock(directory=Path("/reports"))
+        sentinel = Path("/snapshot")
+        with patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}):
+            PINS.run_gitleaks(checks)
+        arguments = checks.run.call_args
+        self.assertEqual(arguments.args[0], "gitleaks")
+        self.assertIn("build/ci/fast/gitleaks.json", arguments.args[1])
+        self.assertNotIn("cwd", arguments.kwargs)
+        checks.reset_mock()
+        environment = {"PATH": "/snapshot-path"}
+        snapshot = MagicMock()
+        snapshot.__enter__.return_value = (sentinel, environment)
+        with patch.dict(os.environ, {}, clear=True), \
+                patch.object(PINS, "working_tree_id", return_value="a" * 40) as tree, \
+                patch.object(PINS, "snapshot", return_value=snapshot) as export:
+            PINS.run_gitleaks(checks)
+        tree.assert_called_once_with(PINS.ROOT)
+        export.assert_called_once_with(PINS.ROOT, "a" * 40)
+        arguments = checks.run.call_args
+        self.assertIn("/reports/gitleaks.json", arguments.args[1])
+        self.assertEqual(arguments.args[1][-1], ".")
+        self.assertEqual(arguments.kwargs, {"cwd": sentinel, "env": environment})
+
+    def test_full_ci_checks_do_not_compute_pins_in_process(self):
+        with patch.object(PINS, "pin_errors") as pins, patch.object(PINS, "Commands") as commands, \
+                patch.object(PINS, "run_gitleaks"), patch.object(sys, "argv", ["ci-checks.py"]):
+            commands.return_value.finish.return_value = 0
+            self.assertEqual(PINS.main(), 0)
+        pins.assert_not_called()
+
     def test_evidence_rejects_non_utf8_probe_markers_without_aborting_collection(self):
         with tempfile.TemporaryDirectory(prefix="arcusis-engine-probe-") as directory, tempfile.TemporaryDirectory() as output:
             root = Path(directory)
@@ -1597,7 +1660,7 @@ class SwiftReportTests(unittest.TestCase):
 
 class ProbeSoakTests(unittest.TestCase):
     def test_sanitizer_tests_run_without_parallel_workers(self):
-        checks = unittest.mock.Mock()
+        checks = Mock()
         checks.directory = Path("/tmp/sanitizer-reports")
         with (
             patch.object(STAGES, "require_hosted_mac"),
@@ -1632,7 +1695,7 @@ class ProbeSoakTests(unittest.TestCase):
         self.assertEqual([item["status"] for item in checks.results], [0, 1, 0])
 
     def test_visual_shards_validate_each_filtered_test_report(self):
-        checks = unittest.mock.Mock()
+        checks = Mock()
         checks.run.return_value = 0
         checks.directory = Path("/tmp/visual-reports")
         with patch.object(STAGES, "require_hosted_mac"), patch.object(STAGES, "run_swift_tests") as run:
@@ -1677,7 +1740,7 @@ class ProbeSoakTests(unittest.TestCase):
         self.assertLessEqual(max(estimated_loads.values()) - min(estimated_loads.values()), 60)
 
     def test_all_modes_share_one_build_and_preserve_each_iteration(self):
-        checks = unittest.mock.Mock()
+        checks = Mock()
         checks.run.return_value = 0
         with tempfile.TemporaryDirectory() as directory, patch.object(STAGES, "ROOT", Path(directory)), patch.object(STAGES, "require_hosted_mac"):
             STAGES.run_engine(checks, "all", 2)
@@ -1690,7 +1753,7 @@ class ProbeSoakTests(unittest.TestCase):
                                  "session-recovery-1", "session-recovery-2"])
 
     def test_cached_engine_bundle_counts_as_a_successful_stage_check(self):
-        checks = unittest.mock.Mock()
+        checks = Mock()
         checks.results = []
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1704,13 +1767,13 @@ class ProbeSoakTests(unittest.TestCase):
                 STAGES.build_engine_bundle(checks, 1)
         self.assertEqual(checks.results, [
             dict(name="verification-bundle-cache-validation",
-                 command=["validate cached source tree, build inputs and archive digest"],
+                 command=["validate cached source tree and archive digest"],
                  status=0, seconds=0.0),
             dict(name="cached-verification-bundle", command=[], status=0, seconds=0.0),
         ])
 
     def test_soak_keeps_all_iteration_failures_without_retrying(self):
-        checks = unittest.mock.Mock()
+        checks = Mock()
         checks.run.side_effect = [0, 1, 0, 1]
         with patch.object(STAGES, "require_hosted_mac"), patch.dict(os.environ, {}):
             STAGES.run_engine(checks, "quit-exit", 1)
@@ -1942,7 +2005,7 @@ class EngineTransferTests(unittest.TestCase):
         from ci_engine import BUNDLE_NAME, archive_bundle, restore_bundle
         import shutil
         with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, {
-            "CI_SOURCE_TREE": "a" * 40, "CI_BUNDLE_INPUTS": "b" * 64, "CI_TOOLCHAIN_ID": "toolchain",
+            "CI_SOURCE_TREE": "a" * 40, "CI_TOOLCHAIN_ID": "toolchain",
         }):
             root = Path(temporary)
             pin = root / "ThirdParty/ChromiumEngine/pin.json"
@@ -1969,7 +2032,7 @@ class EngineTransferTests(unittest.TestCase):
     def test_bundle_archiver_rejects_symlinked_output_paths_without_touching_targets(self):
         from ci_engine import BUNDLE_NAME, archive_bundle
         with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, {
-            "CI_SOURCE_TREE": "a" * 40, "CI_BUNDLE_INPUTS": "b" * 64, "CI_TOOLCHAIN_ID": "toolchain",
+            "CI_SOURCE_TREE": "a" * 40, "CI_TOOLCHAIN_ID": "toolchain",
         }):
             root = Path(temporary)
             pin = root / "ThirdParty/ChromiumEngine/pin.json"
@@ -2001,7 +2064,7 @@ class EngineTransferTests(unittest.TestCase):
             pin.write_text(json.dumps({"sha256": "b" * 64}))
             metadata = directory / "bundle.json"
             with patch.dict(os.environ, {
-                "CI_SOURCE_TREE": "a" * 40, "CI_BUNDLE_INPUTS": "b" * 64, "CI_TOOLCHAIN_ID": "toolchain",
+                "CI_SOURCE_TREE": "a" * 40, "CI_TOOLCHAIN_ID": "toolchain",
             }):
                 for raw in ("{", "[]"):
                     with self.subTest(raw=raw):
@@ -2060,7 +2123,7 @@ class EngineTransferTests(unittest.TestCase):
         from ci_engine import BUNDLE_NAME, archive_bundle, restore_bundle
         import shutil
         with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, {
-            "CI_SOURCE_TREE": "a" * 40, "CI_BUNDLE_INPUTS": "b" * 64, "CI_TOOLCHAIN_ID": "toolchain",
+            "CI_SOURCE_TREE": "a" * 40, "CI_TOOLCHAIN_ID": "toolchain",
         }):
             root = Path(temporary)
             pin = root / "ThirdParty/ChromiumEngine/pin.json"
@@ -2078,7 +2141,7 @@ class EngineTransferTests(unittest.TestCase):
             shutil.rmtree(bundle)
             with patch.dict(os.environ, {"CI_SOURCE_TREE": "c" * 40}), self.assertRaises(ValueError):
                 restore_bundle(root, directory)
-            with patch.dict(os.environ, {"CI_BUNDLE_INPUTS": "c" * 64}), self.assertRaises(ValueError):
+            with patch.dict(os.environ, {"CI_TOOLCHAIN_ID": "other-toolchain"}), self.assertRaises(ValueError):
                 restore_bundle(root, directory)
             restore_bundle(root, directory)
             self.assertEqual(executable.read_bytes(), b"authored executable")
@@ -2093,7 +2156,7 @@ class EngineTransferTests(unittest.TestCase):
     def test_bundle_restore_rejects_dangling_destination_symlinks(self):
         from ci_engine import BUNDLE_NAME, archive_bundle, restore_bundle
         with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, {
-            "CI_SOURCE_TREE": "a" * 40, "CI_BUNDLE_INPUTS": "b" * 64, "CI_TOOLCHAIN_ID": "toolchain",
+            "CI_SOURCE_TREE": "a" * 40, "CI_TOOLCHAIN_ID": "toolchain",
         }):
             root = Path(temporary)
             pin = root / "ThirdParty/ChromiumEngine/pin.json"
@@ -2115,7 +2178,7 @@ class EngineTransferTests(unittest.TestCase):
     def test_normal_browsing_restores_the_shared_exact_source_bundle(self):
         from ci_engine import BUNDLE_NAME, archive_bundle
         with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, {
-            "CI_SOURCE_TREE": "a" * 40, "CI_BUNDLE_INPUTS": "b" * 64, "CI_TOOLCHAIN_ID": "toolchain",
+            "CI_SOURCE_TREE": "a" * 40, "CI_TOOLCHAIN_ID": "toolchain",
         }):
             root = Path(temporary)
             pin = root / "ThirdParty/ChromiumEngine/pin.json"
@@ -2127,7 +2190,7 @@ class EngineTransferTests(unittest.TestCase):
             archive_bundle(root, evidence)
             import shutil
             shutil.rmtree(root / "build" / BUNDLE_NAME)
-            checks = SimpleNamespace(run=unittest.mock.Mock(return_value=0))
+            checks = SimpleNamespace(run=Mock(return_value=0))
             with patch.object(STAGES, "ROOT", root), patch.object(STAGES, "require_hosted_mac"):
                 STAGES.run_basic_browsing(checks)
             self.assertEqual([call.args[0] for call in checks.run.call_args_list], ["normal-window-browsing"])
@@ -2144,7 +2207,7 @@ class EngineTransferTests(unittest.TestCase):
             partial_bundle = root / "build" / BUNDLE_NAME
             partial_bundle.mkdir(parents=True)
             (partial_bundle / "partial").write_text("incomplete extraction")
-            checks = SimpleNamespace(run=unittest.mock.Mock(return_value=0))
+            checks = SimpleNamespace(run=Mock(return_value=0))
             with patch.object(STAGES, "ROOT", root), patch.object(STAGES, "require_hosted_mac"):
                 STAGES.run_basic_browsing(checks)
             self.assertEqual(
@@ -2161,7 +2224,7 @@ class EngineTransferTests(unittest.TestCase):
             evidence.mkdir(parents=True)
             (evidence / "bundle.json").write_text("[]")
             (evidence / "verification.tar.gz").write_bytes(b"partial archive")
-            checks = SimpleNamespace(run=unittest.mock.Mock(return_value=0))
+            checks = SimpleNamespace(run=Mock(return_value=0))
             with patch.object(STAGES, "ROOT", root), patch.object(STAGES, "require_hosted_mac"):
                 STAGES.run_basic_browsing(checks)
 
@@ -2181,7 +2244,7 @@ class EngineTransferTests(unittest.TestCase):
         self.assertIn("continue-on-error: true", download)
 
     def test_localization_engine_requires_restored_bundle_without_rebuilding_it(self):
-        checks = SimpleNamespace(run=unittest.mock.Mock(return_value=0))
+        checks = SimpleNamespace(run=Mock(return_value=0))
         with patch.object(STAGES, "require_hosted_mac"), patch.object(
             STAGES, "restore_shared_verification_bundle", return_value=True
         ):
@@ -2206,7 +2269,7 @@ class EngineTransferTests(unittest.TestCase):
             evidence.mkdir(parents=True)
             output = root / "outputs"
             with (patch.object(STAGES, "ROOT", root), patch.object(STAGES, "require_hosted_mac"),
-                  patch.dict(os.environ, {"CI_SOURCE_TREE": "a" * 40, "CI_BUNDLE_INPUTS": "a" * 64, "CI_TOOLCHAIN_ID": "toolchain",
+                  patch.dict(os.environ, {"CI_SOURCE_TREE": "a" * 40, "CI_TOOLCHAIN_ID": "toolchain",
                                           "GITHUB_OUTPUT": str(output)})):
                 archive_bundle(root, evidence)
                 checks = SimpleNamespace(directory=evidence, results=[], write_reports=lambda: None)

@@ -132,6 +132,24 @@ private func sessionWithGmailFavoriteAndGitHubTab() throws -> (BrowserSession, U
       URL(string: "https://example.com/"), URL(string: "https://example.com")!))
 }
 
+@Test func typedAddressSwitchesToTabOpenOnAFragmentOfTheSamePage() throws {
+  var session = BrowserSession.fresh()
+  let openTab = session.open(URL(string: "https://example.com/doc#intro")!)
+  let tabID = try #require(openTab)
+
+  let results = CommandSearch.results(for: "example.com/doc", in: session)
+
+  #expect(results.first?.action == .tab(space: session.selectedSpaceID, tab: tabID))
+}
+
+@Test func sameAddressAndPageKeyIgnoreFragmentsButNotQueries() {
+  let page = URL(string: "https://example.com/doc")!
+  #expect(CommandText.sameAddress(URL(string: "https://example.com/doc#intro"), page))
+  #expect(!CommandText.sameAddress(URL(string: "https://example.com/doc?a=1"), page))
+  #expect(CommandText.pageKey("https://example.com/#top") == "https://example.com")
+  #expect(CommandText.pageKey("https://example.com/?next=/") == "https://example.com/?next=/")
+}
+
 @Test func launcherSectionsPutOpenFirstWhenItIsTheDefaultRow() throws {
   let (session, _, _) = try sessionWithGmailFavoriteAndGitHubTab()
   let sections = CommandLauncher.sections(

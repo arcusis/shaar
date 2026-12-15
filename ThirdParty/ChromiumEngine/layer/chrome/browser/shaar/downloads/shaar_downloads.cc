@@ -140,6 +140,10 @@ base::DictValue Downloads::List() const {
   return result;
 }
 
+std::string Downloads::ControlReply() {
+  return R"({"schemaVersion":1})";
+}
+
 bool Downloads::Control(const std::string& guid,
                         const std::string& action,
                         std::string* error_code) {
@@ -327,7 +331,11 @@ bool Downloads::Handle(shaar_operation operation,
       *error_code = "SHAAR_INVALID_ARGUMENT";
       return false;
     }
-    return Control(*id, *action, error_code);
+    if (!Control(*id, *action, error_code))
+      return false;
+    // The bridge treats an empty reply as a failure, so acknowledge success.
+    *payload_json = ControlReply();
+    return true;
   }
   if (operation == SHAAR_OP_DOWNLOAD_DIRECTORY) {
     const std::string* action = args.FindString("action");

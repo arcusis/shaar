@@ -893,7 +893,7 @@ class QuitExitRunnerTests(unittest.TestCase):
 
     def main_report(self, phase, pending_navigation=False):
         return dict(phase=phase, passed=True, probeMode=fixture.QUIT_EXIT_MODE, quitExitOnly=True,
-                    quitEventLoopStopped=False, quitPendingNavigation=pending_navigation,
+                    quitPendingNavigation=pending_navigation,
                     savedTabCapacityOnly=False,
                     externalAppConsentOnly=False, privateWindowOnly=False,
                     bitwardenStoreProbe=False, checks=['quit'], chromiumVersion='test')

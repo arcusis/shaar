@@ -34,14 +34,18 @@ def parse_needs(raw: str) -> dict:
 
 def gate_errors(needs: dict, full: bool, nightly: bool, website: bool = False,
                 browsing: bool = False, shipping_guard: bool = False,
-                advisory: set[str] | None = None) -> list[str]:
-    expected = {"plan", "fast", "dependency-review", "codeql"}
+                advisory: set[str] | None = None, queue_verified: bool = False) -> list[str]:
+    """A production push that reuses a successful merge-queue run expects only what it ran:
+    code scanning and the shipping bundle. Fast gates and dependency review are skipped then."""
+    expected = {"plan", "codeql"} if queue_verified else {"plan", "fast", "dependency-review", "codeql"}
     native = {
         "python-tests", "build", "coverage", "visuals", "localization", "localization-captures",
         "engine", "shaar-engine-simulation", "shipping", "inspector-contracts",
     }
     if full:
         expected |= native
+    if queue_verified:
+        expected.add("shipping")
     if browsing:
         expected.add("basic-browsing")
     if website:
@@ -50,8 +54,8 @@ def gate_errors(needs: dict, full: bool, nightly: bool, website: bool = False,
         expected.add("shipping-probe-guard")
     if nightly:
         expected |= {"sanitizers", "dead-code"}
-    optional = (native | {"basic-browsing", "sanitizers", "dead-code", "website",
-                          "shipping-probe-guard"}) - expected
+    optional = (native | {"fast", "dependency-review", "basic-browsing", "sanitizers", "dead-code",
+                          "website", "shipping-probe-guard"}) - expected
     advisory = (advisory or set()) - {"plan", "fast", "dependency-review", "codeql", "build"}
     errors = [f"{name}: {needs.get(name, {}).get('result', 'missing')}"
               for name in sorted(expected - advisory) if needs.get(name, {}).get("result") != "success"]
@@ -80,7 +84,8 @@ def main() -> int:
     if missing:
         print(f"CI required gate: missing or empty environment variable {missing}", file=sys.stderr)
         return 2
-    for name in ("CI_FULL", "CI_NIGHTLY", "CI_WEBSITE", "CI_BROWSING", "CI_SHIPPING_GUARD"):
+    for name in ("CI_FULL", "CI_NIGHTLY", "CI_WEBSITE", "CI_BROWSING", "CI_SHIPPING_GUARD",
+                 "CI_QUEUE_VERIFIED"):
         value = os.environ.get(name)
         if value is not None and value not in ("true", "false"):
             print(f"CI required gate: {name} must be 'true' or 'false'", file=sys.stderr)
@@ -90,7 +95,8 @@ def main() -> int:
                          os.environ.get("CI_WEBSITE") == "true",
                          os.environ.get("CI_BROWSING") == "true",
                          os.environ.get("CI_SHIPPING_GUARD") == "true",
-                         advisory_stages(os.environ.get("CI_ADVISORY_STAGES")))
+                         advisory_stages(os.environ.get("CI_ADVISORY_STAGES")),
+                         os.environ.get("CI_QUEUE_VERIFIED") == "true")
     with output_file(Path(os.environ["GITHUB_STEP_SUMMARY"])).open("a") as output:
         output.write("### CI required\n\n| Stage | Result |\n| --- | --- |\n")
         for name, item in sorted(needs.items()):

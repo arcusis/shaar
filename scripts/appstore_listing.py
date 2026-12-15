@@ -10,12 +10,15 @@ price and availability. The App Store Connect API key comes from the environment
 release-appstore.sh: SHAAR_ASC_KEY_ID, SHAAR_ASC_ISSUER_ID and AuthKey_<id>.p8 in
 SHAAR_ASC_PRIVATE_KEYS_DIR or ~/.appstoreconnect/private_keys.
 
-  python3 scripts/appstore_listing.py status
-  python3 scripts/appstore_listing.py apply
-  python3 scripts/appstore_listing.py media --screenshots <dir> --preview <mp4> [--locale he]
+  .venv/bin/python scripts/appstore_listing.py status
+  .venv/bin/python scripts/appstore_listing.py apply
+  .venv/bin/python scripts/appstore_listing.py media --screenshots <dir> --preview <mp4> [--locale he]
+  .venv/bin/python scripts/appstore_listing.py preview --preview <mp4> [--locale he]
 
 `apply` overwrites the listing fields with the file. `media` uploads 2880 x 1800 screenshots
-and one app preview and refuses to add to a set that already has assets.
+and one app preview and refuses to add to a set that already has assets. `preview` replaces
+the app preview of one locale. Both need a version App Store Connect still lets you edit.
+The token needs `cryptography`, which the repository .venv provides.
 """
 
 from __future__ import annotations
@@ -45,6 +48,7 @@ BOOLEAN_FIELDS = (
     "lootBox", "messagingAndChat", "parentalControls", "sharedLocation", "socialMedia",
     "socialMediaAgeRestricted", "userGeneratedContent",
 )
+EDITABLE_STATES = ("PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED")
 TEXT_LIMITS = {"promotionalText": 170, "description": 4000, "keywords": 100}
 
 
@@ -112,11 +116,18 @@ class Client:
 
 def editable_version(client: Client, app_id: str) -> dict:
     for version in client.call("GET", f"/v1/apps/{app_id}/appStoreVersions")["data"]:
-        if version["attributes"]["platform"] == "MAC_OS" and version["attributes"]["appStoreState"] in (
-            "PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED"
-        ):
+        if version["attributes"]["platform"] == "MAC_OS" and version["attributes"]["appStoreState"] in EDITABLE_STATES:
             return version
     sys.exit("error: no editable macOS App Store version.")
+
+
+def editable_app_info(client: Client, app_id: str) -> dict:
+    """The app info record being edited. Once a version is live, the app also has a read-only live record."""
+    for info in client.call("GET", f"/v1/apps/{app_id}/appInfos")["data"]:
+        attributes = info["attributes"]
+        if (attributes.get("state") or attributes.get("appStoreState")) in EDITABLE_STATES:
+            return info
+    sys.exit("error: no editable App Store app info record.")
 
 
 def localization(client: Client, path: str, locale: str) -> dict:
@@ -153,7 +164,7 @@ def apply_listing(client: Client, listing: dict) -> None:
     loc = localization(client, f"/v1/appStoreVersions/{version['id']}/appStoreVersionLocalizations", app["locale"])
     client.patch("appStoreVersionLocalizations", loc["id"], {k: v for k, v in version_text.items() if k != "copyright"})
 
-    info = client.call("GET", f"/v1/apps/{app['appleId']}/appInfos")["data"][0]
+    info = editable_app_info(client, app["appleId"])
     info_loc = localization(client, f"/v1/appInfos/{info['id']}/appInfoLocalizations", app["locale"])
     client.patch("appInfoLocalizations", info_loc["id"],
                  {"subtitle": info_text["subtitle"], "privacyPolicyUrl": info_text["privacyPolicyUrl"]})
@@ -194,13 +205,33 @@ def apply_price(client: Client, app_id: str, pricing: dict) -> None:
 
 def apply_availability(client: Client, app_id: str, availability: dict) -> None:
     excluded = set(availability["excludedTerritories"])
+    wanted_for_new = availability["availableInNewTerritories"]
     current = client.call("GET", f"/v1/apps/{app_id}/appAvailabilityV2")["data"]
     entries = all_pages(client, f"/v2/appAvailabilities/{current['id']}/territoryAvailabilities?include=territory&limit=200")
+    wanted = {entry["relationships"]["territory"]["data"]["id"]: entry["relationships"]["territory"]["data"]["id"] not in excluded
+              for entry in entries}
+    if current.get("attributes", {}).get("availableInNewTerritories") != wanted_for_new:
+        # A territory availability cannot change this setting; only a new availability record carries it.
+        replace_availability(client, app_id, wanted_for_new, wanted)
+        return
     for entry in entries:
         territory = entry["relationships"]["territory"]["data"]["id"]
-        wanted = territory not in excluded
-        if entry["attributes"]["available"] != wanted:
-            client.patch("territoryAvailabilities", entry["id"], {"available": wanted})
+        if entry["attributes"]["available"] != wanted[territory]:
+            client.patch("territoryAvailabilities", entry["id"], {"available": wanted[territory]})
+
+
+def replace_availability(client: Client, app_id: str, available_in_new_territories: bool, wanted: dict[str, bool]) -> None:
+    """Create the app's availability with `availableInNewTerritories` and one entry per territory."""
+    client.call("POST", "/v2/appAvailabilities", {
+        "data": {"type": "appAvailabilities", "attributes": {"availableInNewTerritories": available_in_new_territories},
+                 "relationships": {
+                     "app": {"data": {"type": "apps", "id": app_id}},
+                     "territoryAvailabilities": {"data": [{"type": "territoryAvailabilities", "id": f"${{{territory}}}"}
+                                                          for territory in wanted]}}},
+        "included": [{"type": "territoryAvailabilities", "id": f"${{{territory}}}", "attributes": {"available": available},
+                      "relationships": {"territory": {"data": {"type": "territories", "id": territory}}}}
+                     for territory, available in wanted.items()],
+    })
 
 
 def upload_asset(client: Client, kind: str, set_kind: str, set_id: str, path: Path, extra: dict | None = None) -> str:
@@ -226,6 +257,18 @@ def asset_set(client: Client, loc_id: str, kind: str, attribute: str, value: str
         "relationships": {"appStoreVersionLocalization": {"data": {"type": "appStoreVersionLocalizations", "id": loc_id}}}}})["data"]["id"]
 
 
+def preview_set(client: Client, listing: dict, locale: str | None) -> str:
+    app, media = listing["app"], listing["media"]
+    version = editable_version(client, app["appleId"])
+    loc = localization(client, f"/v1/appStoreVersions/{version['id']}/appStoreVersionLocalizations", locale or app["locale"])
+    return asset_set(client, loc["id"], "appPreviewSets", "previewType", media["appPreview"]["previewType"])
+
+
+def upload_preview(client: Client, listing: dict, set_id: str, preview: Path) -> None:
+    upload_asset(client, "appPreviews", "appPreviewSet", set_id, preview,
+                 {"mimeType": "video/mp4", "previewFrameTimeCode": listing["media"]["appPreview"]["frameTimeCode"]})
+
+
 def upload_media(client: Client, listing: dict, screenshots: Path, preview: Path, locale: str | None = None) -> None:
     app, media = listing["app"], listing["media"]
     version = editable_version(client, app["appleId"])
@@ -234,16 +277,26 @@ def upload_media(client: Client, listing: dict, screenshots: Path, preview: Path
     if not 1 <= len(shots) <= 10:
         sys.exit(f"error: expected 1 to 10 screenshots named *-{media['screenshots']['size']}.png, found {len(shots)}.")
     shot_set = asset_set(client, loc["id"], "appScreenshotSets", "screenshotDisplayType", media["screenshots"]["displayType"])
+    preview_set_id = asset_set(client, loc["id"], "appPreviewSets", "previewType", media["appPreview"]["previewType"])
+    # Check both sets before uploading anything, so a refusal never leaves a half-filled locale.
     if client.call("GET", f"/v1/appScreenshotSets/{shot_set}/appScreenshots")["data"]:
         sys.exit("error: the screenshot set already has screenshots; remove them in App Store Connect first.")
+    if client.call("GET", f"/v1/appPreviewSets/{preview_set_id}/appPreviews")["data"]:
+        sys.exit("error: the app preview set already has a preview; use `preview` to replace it.")
     for shot in shots:
         upload_asset(client, "appScreenshots", "appScreenshotSet", shot_set, shot)
-    preview_set = asset_set(client, loc["id"], "appPreviewSets", "previewType", media["appPreview"]["previewType"])
-    if client.call("GET", f"/v1/appPreviewSets/{preview_set}/appPreviews")["data"]:
-        sys.exit("error: the app preview set already has a preview; remove it in App Store Connect first.")
-    upload_asset(client, "appPreviews", "appPreviewSet", preview_set, preview,
-                 {"mimeType": "video/mp4", "previewFrameTimeCode": media["appPreview"]["frameTimeCode"]})
+    upload_preview(client, listing, preview_set_id, preview)
     print(f"uploaded {len(shots)} screenshots and 1 app preview; App Store Connect processes them asynchronously")
+
+
+def replace_preview(client: Client, listing: dict, preview: Path, locale: str | None = None) -> None:
+    if not preview.is_file():
+        sys.exit(f"error: {preview} is not a file.")
+    set_id = preview_set(client, listing, locale)
+    for old in client.call("GET", f"/v1/appPreviewSets/{set_id}/appPreviews")["data"]:
+        client.call("DELETE", f"/v1/appPreviews/{old['id']}")
+    upload_preview(client, listing, set_id, preview)
+    print(f"replaced the {locale or listing['app']['locale']} app preview; App Store Connect processes it asynchronously")
 
 
 def print_status(client: Client, listing: dict) -> None:
@@ -268,6 +321,9 @@ def main(argv: list[str] | None = None) -> int:
     media.add_argument("--screenshots", type=Path, required=True)
     media.add_argument("--preview", type=Path, required=True)
     media.add_argument("--locale", help="App Store locale such as he; defaults to the primary locale")
+    preview = commands.add_parser("preview", help="Replace one locale's app preview")
+    preview.add_argument("--preview", type=Path, required=True)
+    preview.add_argument("--locale", help="App Store locale such as he; defaults to the primary locale")
     args = parser.parse_args(argv)
 
     listing = load_listing()
@@ -276,6 +332,8 @@ def main(argv: list[str] | None = None) -> int:
         print_status(client, listing)
     elif args.command == "apply":
         apply_listing(client, listing)
+    elif args.command == "preview":
+        replace_preview(client, listing, args.preview, args.locale)
     else:
         upload_media(client, listing, args.screenshots, args.preview, args.locale)
     return 0

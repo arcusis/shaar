@@ -12,13 +12,26 @@ public enum BrowserImportSource: String, CaseIterable, Identifiable, Sendable {
   public var title: String { rawValue.capitalized }
 }
 
+/// Reasons an import completed with less data than the profile holds.
+public enum BrowserImportWarning: Equatable, Sendable {
+  /// Only the newest visits were imported because the history exceeded the import limit.
+  case historyTruncated
+  /// The history database could not be read; bookmarks were still imported.
+  case historyUnavailable
+}
+
 public struct BrowserImportBatch: Equatable, Sendable {
   public let source: BrowserImportSource
   public let items: [BrowserImportItem]
-  public init(source: BrowserImportSource, items: [BrowserImportItem]) {
+  public let warnings: [BrowserImportWarning]
+  public init(
+    source: BrowserImportSource, items: [BrowserImportItem], warnings: [BrowserImportWarning] = []
+  ) {
     self.source = source
     self.items = items
+    self.warnings = warnings
   }
+  public var isPartial: Bool { !warnings.isEmpty }
   public var bookmarks: [BrowserImportItem] { items.filter { $0.kind == .bookmark } }
   public var history: [BrowserImportItem] { items.filter { $0.kind == .history } }
 }
@@ -57,13 +70,9 @@ private struct ChromiumProfileImporter: BrowserProfileImporter {
     guard hasBookmarks || hasHistory else { throw BrowserImport.ImportError.unsupported }
     let bookmarkItems =
       hasBookmarks ? try BrowserImport.read(bookmarksURL).map { $0.with(source: source) } : []
-    let historyItems: [BrowserImportItem]
-    if hasHistory {
-      historyItems = try ChromiumHistoryReader.read(historyURL, source: source)
-    } else {
-      historyItems = []
+    return try batch(source: source, bookmarks: bookmarkItems) {
+      hasHistory ? try ChromiumHistoryReader.read(historyURL, source: source) : .empty
     }
-    return BrowserImportBatch(source: source, items: bookmarkItems + historyItems)
   }
 }
 
@@ -90,13 +99,9 @@ private struct SafariProfileImporter: BrowserProfileImporter {
     guard hasBookmarks || hasHistory else { throw BrowserImport.ImportError.unsupported }
     let bookmarkItems =
       hasBookmarks ? try BrowserImport.read(bookmarksURL).map { $0.with(source: source) } : []
-    let historyItems: [BrowserImportItem]
-    if hasHistory {
-      historyItems = try SafariHistoryReader.read(historyURL)
-    } else {
-      historyItems = []
+    return try batch(source: source, bookmarks: bookmarkItems) {
+      hasHistory ? try SafariHistoryReader.read(historyURL) : .empty
     }
-    return BrowserImportBatch(source: source, items: bookmarkItems + historyItems)
   }
 }
 
@@ -112,9 +117,39 @@ private struct FirefoxProfileImporter: BrowserProfileImporter {
       throw BrowserImport.ImportError.unsupported
     }
     let imported = try FirefoxHistoryReader.read(databaseURL)
-    let bookmarkItems = imported.bookmarks.map { $0.with(source: source) }
-    let historyItems = imported.history
-    return BrowserImportBatch(source: source, items: bookmarkItems + historyItems)
+    let warnings = imported.history.warnings(historyFailed: imported.historyFailed)
+    return BrowserImportBatch(
+      source: source,
+      items: imported.bookmarks.map { $0.with(source: source) } + imported.history.items,
+      warnings: warnings)
+  }
+}
+
+/// History read from a profile database, limited to the newest visits.
+private struct HistoryRead {
+  var items: [BrowserImportItem]
+  var truncated: Bool
+
+  static let empty = HistoryRead(items: [], truncated: false)
+
+  func warnings(historyFailed: Bool) -> [BrowserImportWarning] {
+    if historyFailed { return [.historyUnavailable] }
+    return truncated ? [.historyTruncated] : []
+  }
+}
+
+/// Keeps already-read bookmarks when history cannot be read, and reports the partial import.
+private func batch(
+  source: BrowserImportSource, bookmarks: [BrowserImportItem], history: () throws -> HistoryRead
+) throws -> BrowserImportBatch {
+  do {
+    let read = try history()
+    return BrowserImportBatch(
+      source: source, items: bookmarks + read.items,
+      warnings: read.warnings(historyFailed: false))
+  } catch let error as BrowserImport.ImportError {
+    guard !bookmarks.isEmpty else { throw error }
+    return BrowserImportBatch(source: source, items: bookmarks, warnings: [.historyUnavailable])
   }
 }
 
@@ -139,17 +174,17 @@ private func rejectPrivateProfile(_ url: URL) throws {
 }
 
 private enum ChromiumHistoryReader {
-  static func read(_ database: URL, source: BrowserImportSource) throws -> [BrowserImportItem] {
-    let rows = try BrowserImportSQLite.rows(
+  static func read(_ database: URL, source: BrowserImportSource) throws -> HistoryRead {
+    let newest = try BrowserImportSQLite.newestRows(
       at: database,
       query: """
         SELECT urls.url AS url, urls.title AS title, visits.visit_time AS visit_time
         FROM visits JOIN urls ON urls.id = visits.url
-        ORDER BY urls.id, visits.visit_time
+        ORDER BY visits.visit_time DESC
         """
     )
     let offset = 11_644_473_600_000_000.0
-    return groupedHistory(rows, source: source) { value in
+    return groupedNewestHistory(newest, source: source) { value in
       guard let micros = value.number, micros.isFinite else { return nil }
       let milliseconds = (micros - offset) / 1_000
       guard milliseconds >= 0,
@@ -161,17 +196,17 @@ private enum ChromiumHistoryReader {
 }
 
 private enum SafariHistoryReader {
-  static func read(_ database: URL) throws -> [BrowserImportItem] {
-    let rows = try BrowserImportSQLite.rows(
+  static func read(_ database: URL) throws -> HistoryRead {
+    let newest = try BrowserImportSQLite.newestRows(
       at: database,
       query: """
         SELECT history_items.url AS url, history_items.title AS title,
                history_visits.visit_time AS visit_time
         FROM history_visits JOIN history_items ON history_items.id = history_visits.history_item
-        ORDER BY history_items.id, history_visits.visit_time
+        ORDER BY history_visits.visit_time DESC
         """
     )
-    return groupedHistory(rows, source: .safari) { value in
+    return groupedNewestHistory(newest, source: .safari) { value in
       guard let seconds = value.number, seconds.isFinite, seconds >= 0,
         seconds + 978_307_200 <= Date.distantFuture.timeIntervalSince1970
       else { return nil }
@@ -181,39 +216,56 @@ private enum SafariHistoryReader {
 }
 
 private enum FirefoxHistoryReader {
-  static func read(
-    _ database: URL
-  ) throws -> (bookmarks: [BrowserImportItem], history: [BrowserImportItem]) {
-    var bookmarkItems: [BrowserImportItem] = []
-    var historyItems: [BrowserImportItem] = []
-    try BrowserImportSQLite.read(
-      at: database,
-      queries: [
-        """
-        SELECT moz_bookmarks.id AS id, moz_bookmarks.type AS type,
-               moz_bookmarks.parent AS parent, moz_bookmarks.position AS position,
-               moz_bookmarks.title AS title, moz_places.url AS url
-        FROM moz_bookmarks LEFT JOIN moz_places ON moz_places.id = moz_bookmarks.fk
-        WHERE moz_bookmarks.type IN (1, 2)
-        ORDER BY moz_bookmarks.parent, moz_bookmarks.position
-        """,
-        """
-        SELECT moz_places.url AS url, moz_places.title AS title,
-               moz_historyvisits.visit_date AS visit_time
-        FROM moz_historyvisits JOIN moz_places ON moz_places.id = moz_historyvisits.place_id
-        WHERE moz_historyvisits.visit_type != 5
-        ORDER BY moz_places.id, moz_historyvisits.visit_date
-        """,
-      ],
-      consume: { index, rows in
-        if index == 0 {
-          bookmarkItems = bookmarks(rows)
-        } else if index == 1 {
-          historyItems = history(rows)
-        }
-      })
-    return (bookmarkItems, historyItems)
+  struct Result {
+    var bookmarks: [BrowserImportItem] = []
+    var history = HistoryRead.empty
+    var historyFailed = false
   }
+
+  static func read(_ database: URL) throws -> Result {
+    var result = Result()
+    var historyRows: [[String: BrowserImportSQLite.Value]] = []
+    var historyTruncated = false
+    do {
+      try BrowserImportSQLite.read(
+        at: database,
+        queries: queries,
+        truncatedQueries: [1], didTruncate: { _ in historyTruncated = true },
+        consume: { index, rows in
+          if index == 0 {
+            result.bookmarks = bookmarks(rows)
+          } else if index == 1 {
+            historyRows = rows
+          }
+        })
+    } catch let error as BrowserImport.ImportError {
+      // Bookmarks are consumed before the history query runs, so they survive a history failure.
+      guard !result.bookmarks.isEmpty else { throw error }
+      result.historyFailed = true
+      return result
+    }
+    result.history = HistoryRead(
+      items: history(Array(historyRows.reversed())), truncated: historyTruncated)
+    return result
+  }
+
+  private static let queries = [
+    """
+    SELECT moz_bookmarks.id AS id, moz_bookmarks.type AS type,
+           moz_bookmarks.parent AS parent, moz_bookmarks.position AS position,
+           moz_bookmarks.title AS title, moz_bookmarks.guid AS guid, moz_places.url AS url
+    FROM moz_bookmarks LEFT JOIN moz_places ON moz_places.id = moz_bookmarks.fk
+    WHERE moz_bookmarks.type IN (1, 2)
+    ORDER BY moz_bookmarks.parent, moz_bookmarks.position
+    """,
+    """
+    SELECT moz_places.url AS url, moz_places.title AS title,
+           moz_historyvisits.visit_date AS visit_time
+    FROM moz_historyvisits JOIN moz_places ON moz_places.id = moz_historyvisits.place_id
+    WHERE moz_historyvisits.visit_type != 5
+    ORDER BY moz_historyvisits.visit_date DESC
+    """,
+  ]
 
   private static func history(
     _ rows: [[String: BrowserImportSQLite.Value]]
@@ -235,7 +287,7 @@ private enum FirefoxHistoryReader {
       else { return nil }
       return FirefoxBookmarkNode(
         id: id, type: type, parent: parent, title: row["title"]?.string ?? "Untitled",
-        address: row["url"]?.string)
+        guid: row["guid"]?.string, address: row["url"]?.string)
     }
     let byID = Dictionary(nodes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     var result: [BrowserImportItem] = []
@@ -244,10 +296,14 @@ private enum FirefoxHistoryReader {
       var folders: [String] = []
       var parent = node.parent
       var seen: Set<Int64> = []
+      var isTagEntry = false
       while let folder = byID[parent], folder.type == 2, seen.insert(parent).inserted {
+        if folder.guid == firefoxTagsRootGUID { isTagEntry = true }
         if !isFirefoxRootFolder(folder, in: byID) { folders.append(folder.title) }
         parent = folder.parent
       }
+      // Tag entries duplicate real bookmarks and would import as one folder per tag.
+      guard !isTagEntry else { continue }
       let folderComponents = Array(folders.reversed())
       result.append(
         BrowserImportItem(
@@ -264,6 +320,7 @@ private struct FirefoxBookmarkNode {
   let type: Int64
   let parent: Int64
   let title: String
+  let guid: String?
   let address: String?
 }
 
@@ -284,6 +341,16 @@ struct BrowserImportAddressCache {
     lastAddressIsValid = LibraryAddress.destination(address) != nil
     return lastAddressIsValid
   }
+}
+
+/// Groups rows read newest first, restoring oldest-first order so the newest title wins.
+private func groupedNewestHistory(
+  _ newest: (rows: [[String: BrowserImportSQLite.Value]], truncated: Bool),
+  source: BrowserImportSource, date: (BrowserImportSQLite.Value) -> Date?
+) -> HistoryRead {
+  HistoryRead(
+    items: groupedHistory(Array(newest.rows.reversed()), source: source, date: date),
+    truncated: newest.truncated)
 }
 
 private func groupedHistory(

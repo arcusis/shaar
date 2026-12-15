@@ -137,16 +137,15 @@ public enum CleanLink {
     return segments.joined(separator: "/")
   }
 
+  /// Google sends `q` and `url` together, often with one empty, so try each until one is a web URL.
   private static func googleRedirectDestination(_ components: URLComponents) -> URL? {
-    guard isGoogleDomain(components.host?.lowercased() ?? ""),
-      components.path == "/url",
-      let value = components.queryItems?.first(where: {
-        ["q", "url"].contains($0.name.lowercased())
-      })?.value,
-      let destination = URL(string: value),
-      NavigationInput.isWebURL(destination)
-    else { return nil }
-    return destination
+    guard isGoogleDomain(components.host?.lowercased() ?? ""), components.path == "/url" else {
+      return nil
+    }
+    return components.queryItems?.lazy
+      .filter { ["q", "url"].contains($0.name.lowercased()) }
+      .compactMap { $0.value.flatMap(URL.init(string:)) }
+      .first(where: NavigationInput.isWebURL)
   }
 
   private static func isGoogleDomain(_ host: String) -> Bool {

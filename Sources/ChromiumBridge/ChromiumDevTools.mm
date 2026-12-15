@@ -34,7 +34,6 @@ NSMutableSet<NSString *> *ShaarDockTabs(ARCShaarRuntime *runtime) {
   }
   return tabs;
 }
-constexpr NSUInteger kShaarOpDevToolsPanelNetworkRules = 1080;
 
 NSError *ShaarDevToolsError(NSString *message) {
   return [NSError errorWithDomain:@"org.arcusis.shaar.engine.devtools" code:1
@@ -52,99 +51,106 @@ NSError *ShaarDevToolsEngineError(shaar_error_code code, shaar_bytes message) {
                          userInfo:@{NSLocalizedDescriptionKey: ShaarErrorMessage(message)}];
 }
 
-const NSArray<NSString *> *ShaarMethods() {
-  static NSArray<NSString *> *methods;
+// Protocol method to `shaar_devtools_command` ID. The values are copied from the
+// enum in the patched shaar_engine.h and never derived from list position.
+// Tests/EngineMigrationTests/test_devtools_command_ids.py compares every entry
+// with the engine's command table. Page.handleJavaScriptDialog (45) and
+// Page.disable (63) are engine commands the app does not send.
+NSDictionary<NSString *, NSNumber *> *ShaarDevToolsCommandIDs() {
+  static NSDictionary<NSString *, NSNumber *> *commandIDs;
   static dispatch_once_t once;
   dispatch_once(&once, ^{
-    methods = @[@"Runtime.evaluate", @"Runtime.releaseObject", @"Runtime.getProperties",
-      @"Runtime.releaseObjectGroup", @"DOM.enable", @"DOM.getDocument", @"DOM.requestNode",
-      @"DOM.getBoxModel", @"CSS.enable", @"CSS.getPlatformFontsForNode",
-      @"CSS.getBackgroundColors", @"CSS.getMatchedStylesForNode", @"CSS.getComputedStyleForNode",
-      @"CSS.getStyleSheetText", @"Page.enable", @"Page.getResourceTree",
-      @"Page.getResourceContent", @"Page.captureScreenshot", @"Overlay.enable",
-      @"Overlay.disable", @"Overlay.setShowGridOverlays", @"Overlay.setShowFlexOverlays",
-      @"Overlay.getGridHighlightObjectsForTest", @"DOM.describeNode",
-      @"Accessibility.getPartialAXTree", @"Emulation.setDeviceMetricsOverride",
-      @"Emulation.clearDeviceMetricsOverride", @"Network.enable",
-      @"Network.emulateNetworkConditions", @"Emulation.setCPUThrottlingRate",
-      @"Emulation.setGeolocationOverride", @"Emulation.clearGeolocationOverride",
-      @"Emulation.setTimezoneOverride", @"Emulation.setLocaleOverride",
-      @"Emulation.setUserAgentOverride", @"Emulation.setEmulatedMedia", @"Performance.enable",
-      @"Performance.getMetrics", @"Page.addScriptToEvaluateOnNewDocument",
-      @"Page.removeScriptToEvaluateOnNewDocument", @"Network.getCookies", @"Network.setCookie",
-      @"Network.deleteCookies", @"Emulation.setSafeAreaInsetsOverride",
-      @"DOM.requestChildNodes", @"DOM.setAttributeValue", @"DOM.removeAttribute",
-      @"DOM.setNodeValue", @"DOM.removeNode", @"DOM.setOuterHTML", @"DOM.moveTo",
-      @"DOM.markUndoableState", @"DOM.undo", @"DOM.performSearch",
-      @"DOM.getSearchResults", @"DOM.discardSearchResults", @"Overlay.highlightNode",
-      @"Overlay.hideHighlight", @"DOM.resolveNode", @"Runtime.callFunctionOn",
-      @"DOM.getOuterHTML", @"CSS.forcePseudoState",
-      @"Emulation.setTouchEmulationEnabled",
-      @"Overlay.setShowPaintRects", @"Overlay.setShowLayoutShiftRegions",
-      @"Overlay.setShowFPSCounter", @"Network.setCacheDisabled",
-      @"Emulation.setIdleOverride", @"Emulation.clearIdleOverride",
-      @"Profiler.startPreciseCoverage", @"Profiler.takePreciseCoverage",
-      @"Profiler.stopPreciseCoverage", @"CSS.startRuleUsageTracking",
-      @"CSS.stopRuleUsageTracking",
-      @"HeapProfiler.takeHeapSnapshot", @"HeapProfiler.startTrackingHeapObjects",
-      @"HeapProfiler.stopTrackingHeapObjects", @"DOMDebugger.getEventListeners",
-      @"Profiler.enable"];
+    commandIDs = @{
+      @"Runtime.evaluate": @1,
+      @"Runtime.releaseObject": @2,
+      @"Runtime.getProperties": @3,
+      @"Runtime.releaseObjectGroup": @4,
+      @"DOM.enable": @5,
+      @"DOM.getDocument": @6,
+      @"DOM.requestNode": @7,
+      @"DOM.getBoxModel": @8,
+      @"CSS.enable": @9,
+      @"CSS.getPlatformFontsForNode": @10,
+      @"CSS.getBackgroundColors": @11,
+      @"CSS.getMatchedStylesForNode": @12,
+      @"CSS.getComputedStyleForNode": @13,
+      @"CSS.getStyleSheetText": @14,
+      @"Page.enable": @15,
+      @"Page.getResourceTree": @16,
+      @"Page.getResourceContent": @17,
+      @"Page.captureScreenshot": @18,
+      @"Overlay.enable": @19,
+      @"Overlay.disable": @20,
+      @"Overlay.setShowGridOverlays": @21,
+      @"Overlay.setShowFlexOverlays": @22,
+      @"Overlay.getGridHighlightObjectsForTest": @23,
+      @"DOM.describeNode": @24,
+      @"Accessibility.getPartialAXTree": @25,
+      @"Emulation.setDeviceMetricsOverride": @26,
+      @"Emulation.clearDeviceMetricsOverride": @27,
+      @"Network.enable": @28,
+      @"Network.emulateNetworkConditions": @29,
+      @"Emulation.setCPUThrottlingRate": @30,
+      @"Emulation.setGeolocationOverride": @31,
+      @"Emulation.clearGeolocationOverride": @32,
+      @"Emulation.setTimezoneOverride": @33,
+      @"Emulation.setLocaleOverride": @34,
+      @"Emulation.setUserAgentOverride": @35,
+      @"Emulation.setEmulatedMedia": @36,
+      @"Performance.enable": @37,
+      @"Performance.getMetrics": @38,
+      @"Page.addScriptToEvaluateOnNewDocument": @39,
+      @"Page.removeScriptToEvaluateOnNewDocument": @40,
+      @"Network.getCookies": @41,
+      @"Network.setCookie": @42,
+      @"Network.deleteCookies": @43,
+      @"Emulation.setSafeAreaInsetsOverride": @44,
+      @"DOM.requestChildNodes": @46,
+      @"DOM.setAttributeValue": @47,
+      @"DOM.removeAttribute": @48,
+      @"DOM.setNodeValue": @49,
+      @"DOM.removeNode": @50,
+      @"DOM.setOuterHTML": @51,
+      @"DOM.moveTo": @52,
+      @"DOM.markUndoableState": @53,
+      @"DOM.undo": @54,
+      @"DOM.performSearch": @55,
+      @"DOM.getSearchResults": @56,
+      @"DOM.discardSearchResults": @57,
+      @"Overlay.highlightNode": @58,
+      @"Overlay.hideHighlight": @59,
+      @"DOM.resolveNode": @60,
+      @"Runtime.callFunctionOn": @61,
+      @"DOM.getOuterHTML": @62,
+      @"CSS.forcePseudoState": @64,
+      @"Emulation.setTouchEmulationEnabled": @65,
+      @"Overlay.setShowPaintRects": @66,
+      @"Overlay.setShowLayoutShiftRegions": @67,
+      @"Overlay.setShowFPSCounter": @68,
+      @"Network.setCacheDisabled": @69,
+      @"Emulation.setIdleOverride": @70,
+      @"Emulation.clearIdleOverride": @71,
+      @"Profiler.startPreciseCoverage": @72,
+      @"Profiler.takePreciseCoverage": @73,
+      @"Profiler.stopPreciseCoverage": @74,
+      @"CSS.startRuleUsageTracking": @75,
+      @"CSS.stopRuleUsageTracking": @76,
+      @"HeapProfiler.takeHeapSnapshot": @77,
+      @"HeapProfiler.startTrackingHeapObjects": @78,
+      @"HeapProfiler.stopTrackingHeapObjects": @79,
+      @"DOMDebugger.getEventListeners": @80,
+      @"Profiler.enable": @81
+    };
   });
-  return methods;
+  return commandIDs;
 }
 
-// CSS.forcePseudoState is command 64. Its place in this list would otherwise
-// send 62, which the engine uses for Page.disable. 63 is Page.handleJavaScriptDialog.
-// Emulation.setTouchEmulationEnabled is command 65. Appending it would otherwise send 63.
-// The rendering overlay commands are 66-68 for the same reason.
-// Network.setCacheDisabled is command 69. Appending it would otherwise send 67.
-// Idle override is 70 and clear is 71. Appending either would send a lower command.
-// Coverage commands are 72-76. Heap profiler commands are 77-79.
-// DOMDebugger.getEventListeners is command 80. Appending it would send a lower id.
-// Profiler.enable is command 81. Appending it would send a lower id.
-// Leaving those commands on list order would send a lower id.
 NSUInteger ShaarDevToolsCommandID(NSString *method) {
-  NSUInteger index = [ShaarMethods() indexOfObject:method];
-  if (index == NSNotFound)
-    return NSNotFound;
-  if ([method isEqualToString:@"CSS.forcePseudoState"])
-    return 64;
-  if ([method isEqualToString:@"Emulation.setTouchEmulationEnabled"])
-    return 65;
-  if ([method isEqualToString:@"Overlay.setShowPaintRects"])
-    return 66;
-  if ([method isEqualToString:@"Overlay.setShowLayoutShiftRegions"])
-    return 67;
-  if ([method isEqualToString:@"Overlay.setShowFPSCounter"])
-    return 68;
-  if ([method isEqualToString:@"Network.setCacheDisabled"])
-    return 69;
-  if ([method isEqualToString:@"Emulation.setIdleOverride"])
-    return 70;
-  if ([method isEqualToString:@"Emulation.clearIdleOverride"])
-    return 71;
-  if ([method isEqualToString:@"Profiler.startPreciseCoverage"])
-    return 72;
-  if ([method isEqualToString:@"Profiler.takePreciseCoverage"])
-    return 73;
-  if ([method isEqualToString:@"Profiler.stopPreciseCoverage"])
-    return 74;
-  if ([method isEqualToString:@"CSS.startRuleUsageTracking"])
-    return 75;
-  if ([method isEqualToString:@"CSS.stopRuleUsageTracking"])
-    return 76;
-  if ([method isEqualToString:@"HeapProfiler.takeHeapSnapshot"])
-    return 77;
-  if ([method isEqualToString:@"HeapProfiler.startTrackingHeapObjects"])
-    return 78;
-  if ([method isEqualToString:@"HeapProfiler.stopTrackingHeapObjects"])
-    return 79;
-  if ([method isEqualToString:@"DOMDebugger.getEventListeners"])
-    return 80;
-  if ([method isEqualToString:@"Profiler.enable"])
-    return 81;
-  return index + 1;
+  NSNumber *commandID = ShaarDevToolsCommandIDs()[method];
+  return commandID ? commandID.unsignedIntegerValue : NSNotFound;
 }
+
+void IgnoreShaarDevToolsReply(void *, const shaar_result *) {}
 
 BOOL SubmitShaarDevTools(ARCShaarRuntime *runtime, shaar_scope scope,
                          shaar_window *window, shaar_tab *tab,
@@ -161,28 +167,33 @@ BOOL SubmitShaarDevTools(ARCShaarRuntime *runtime, shaar_scope scope,
     if (completion) completion(nil, ShaarDevToolsError(@"Shaar DevTools request ID is unavailable."));
     return NO;
   }
-  if (!completion) return YES;
-  uintptr_t token = ARCShaarRepliesInternal::ShaarReplies().Insert(^(const shaar_result *result) {
-        if (!result) { completion(nil, ShaarDevToolsError(@"DevTools returned no reply.")); return; }
-        if (result->size < sizeof(*result) || result->error.size < sizeof(result->error)) {
-          completion(nil, ShaarDevToolsError(@"DevTools returned an invalid result.")); return;
-        }
-        if (result->error.code != SHAAR_OK) { completion(nil, ShaarDevToolsEngineError(result->error.code, result->error.message)); return; }
-        NSData *data = [NSData dataWithBytes:result->payload_json.data ?: "" length:result->payload_json.size];
-        NSDictionary *envelope = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-        if (![envelope isKindOfClass:NSDictionary.class] || ![envelope[@"schemaVersion"] isEqual:@1]) {
-          completion(nil, ShaarDevToolsError(@"DevTools returned an invalid reply.")); return;
-        }
-        completion([envelope[@"result"] isKindOfClass:NSDictionary.class] ? envelope[@"result"] : envelope, nil);
-      });
+  // A nil completion still submits. The engine reply goes to a no-op callback.
+  uintptr_t token = 0;
+  shaar_reply_fn callback = IgnoreShaarDevToolsReply;
+  if (completion) {
+    token = ARCShaarRepliesInternal::ShaarReplies().Insert(^(const shaar_result *result) {
+      if (!result) { completion(nil, ShaarDevToolsError(@"DevTools returned no reply.")); return; }
+      if (result->size < sizeof(*result) || result->error.size < sizeof(result->error)) {
+        completion(nil, ShaarDevToolsError(@"DevTools returned an invalid result.")); return;
+      }
+      if (result->error.code != SHAAR_OK) { completion(nil, ShaarDevToolsEngineError(result->error.code, result->error.message)); return; }
+      NSData *data = [NSData dataWithBytes:result->payload_json.data ?: "" length:result->payload_json.size];
+      NSDictionary *envelope = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+      if (![envelope isKindOfClass:NSDictionary.class] || ![envelope[@"schemaVersion"] isEqual:@1]) {
+        completion(nil, ShaarDevToolsError(@"DevTools returned an invalid reply.")); return;
+      }
+      completion([envelope[@"result"] isKindOfClass:NSDictionary.class] ? envelope[@"result"] : envelope, nil);
+    });
+    callback = ARCShaarRepliesInternal::ShaarReplyCallback;
+  }
   void *context = reinterpret_cast<void *>(token);
   shaar_error error = {};
   error.size = sizeof(error);
   shaar_error_code status = submit([runtime privateEngineHandle], scope, window, tab,
       static_cast<shaar_operation>(operation), {(const char *)json.bytes, json.length},
-      requestID, ARCShaarRepliesInternal::ShaarReplyCallback, context, &error);
+      requestID, callback, context, &error);
   if (status != SHAAR_OK) {
-    ARCShaarRepliesInternal::ShaarReplies().Take(token);
+    if (token) ARCShaarRepliesInternal::ShaarReplies().Take(token);
     if (completion) completion(nil, ShaarDevToolsEngineError(status, error.message));
     return NO;
   }
@@ -197,41 +208,6 @@ BOOL SubmitShaarDevTools(ARCShaarRuntime *runtime, shaar_scope scope,
 @end
 
 @implementation ARCShaarRuntime (DevToolsTransport)
-
-- (void)panelRequest:(NSUInteger)operation tabID:(NSString *)tabID
-         profileID:(NSString *)profileID windowID:(NSString *)windowID
-           payload:(NSDictionary<NSString *, id> *)payload
-        completion:(void (NS_SWIFT_UI_ACTOR ^)(NSDictionary<NSString *, id> *, NSError *))completion {
-  if (operation != SHAAR_OP_DEVTOOLS_PANEL_OPEN &&
-      operation != SHAAR_OP_DEVTOOLS_PANEL_CLOSE &&
-      operation != SHAAR_OP_DEVTOOLS_PANEL_PHASE2_COMMAND &&
-      operation != SHAAR_OP_DEVTOOLS_PANEL_SCREENCAST &&
-      operation != SHAAR_OP_DEVTOOLS_PANEL_GET_RESPONSE_BODY &&
-      operation != kShaarOpDevToolsPanelNetworkRules) {
-    completion(nil, ShaarDevToolsError(@"This panel operation is unavailable."));
-    return;
-  }
-  [self shaarDevToolsSubmit:operation tabID:tabID profileID:profileID
-                  windowID:windowID payload:payload completion:completion];
-}
-
-- (void)viewportRequest:(NSUInteger)operation tabID:(NSString *)tabID
-              profileID:(NSString *)profileID windowID:(NSString *)windowID
-              contextID:(NSString *)contextID payload:(NSDictionary<NSString *, id> *)payload
-             completion:(void (NS_SWIFT_UI_ACTOR ^)(NSDictionary<NSString *, id> *, NSError *))completion {
-  if (operation < SHAAR_OP_DEVTOOLS_VIEWPORT_OPEN ||
-      operation > SHAAR_OP_DEVTOOLS_VIEWPORT_FRAME) {
-    completion(nil, ShaarDevToolsError(@"This Viewports operation is unavailable."));
-    return;
-  }
-  if (contextID.length) {
-    [self shaarPrivateDevToolsSubmit:operation tabID:tabID windowID:windowID
-                          contextID:contextID payload:payload completion:completion];
-  } else {
-    [self shaarDevToolsSubmit:operation tabID:tabID profileID:profileID
-                    windowID:windowID payload:payload completion:completion];
-  }
-}
 
 - (void)agentBridgeRequest:(NSUInteger)operation forTabID:(NSString *)tabID
                  profileID:(NSString *)profileID windowID:(NSString *)windowID
@@ -366,7 +342,8 @@ BOOL SubmitShaarDevTools(ARCShaarRuntime *runtime, shaar_scope scope,
                                              profileID:profileID windowID:windowID];
   if (native) [ShaarDockTabs(self) addObject:tabID];
   if ([ShaarDockTabs(self) containsObject:tabID]) return native;
-  // Published shaar.13 opens an undocked native window and exposes no view.
+  // An engine without shaar_devtools_frontend_view opens an undocked native
+  // window and exposes no view.
   return ShaarFrontendViews(self)[tabID];
 }
 

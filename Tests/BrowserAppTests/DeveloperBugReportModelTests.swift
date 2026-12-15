@@ -40,6 +40,35 @@ struct DeveloperBugReportModelTests {
     #expect(store.sheet == nil)
   }
 
+  @Test func failedArchiveWriteAsksForStorageAndOtherFailuresKeepTheirMessage() async throws {
+    var session = BrowserSession.fresh()
+    let openedTabID = session.open(URL(string: "https://example.test/report")!)
+    let tabID = try #require(openedTabID)
+    let store = BrowserStore(session: session)
+    let runtime = BugReportModelRuntime()
+    let engine = try BrowserEngine(
+      events: BrowserRuntimeEvents(runtime: runtime), windowID: "report-window", store: store)
+    defer { engine.suspensionTask?.cancel() }
+    runtime.tabWindows[tabID.uuidString] = engine.windowID
+    let target = SiteControlTarget(
+      tabID: tabID, profileID: try #require(store.session.profileID(forTabID: tabID)),
+      url: try #require(store.session.page(forTabID: tabID)?.tab.url))
+    let model = DeveloperPageModel(target: target, engine: engine)
+
+    model.bugReportArchiveWriter = { _, _ in throw CocoaError(.fileWriteOutOfSpace) }
+    #expect(await model.createBugReport() == nil)
+    #expect(
+      model.reportFailure
+        == InspectorToolsL10n.string(
+          "The bug report could not be saved. Check available storage and try again."))
+
+    runtime.failsScreenshot = true
+    #expect(await model.createBugReport() == nil)
+    #expect(
+      model.reportFailure
+        == InspectorToolsL10n.string("The page changed or its screenshot could not be captured."))
+  }
+
   @Test func closedModelDoesNotStartBugReport() async throws {
     let model = DeveloperPageModel(
       target: SiteControlTarget(
@@ -138,6 +167,7 @@ private actor PendingBugReportArchive {
 @MainActor
 private final class BugReportModelRuntime: ARCChromiumRuntime {
   nonisolated(unsafe) var tabWindows: [String: String] = [:]
+  nonisolated(unsafe) var failsScreenshot = false
 
   override func windowID(forTabID tabID: String) -> String? { tabWindows[tabID] }
   override func downloadsDirectory(forProfileID profileID: String) -> URL? {
@@ -165,7 +195,7 @@ private final class BugReportModelRuntime: ARCChromiumRuntime {
         ], nil)
     } else if method == "Page.captureScreenshot" {
       let pngHeader = Data([137, 80, 78, 71, 13, 10, 26, 10]).base64EncodedString()
-      completion(["data": pngHeader], nil)
+      completion(["data": failsScreenshot ? "" : pngHeader], nil)
     } else {
       completion(["result": [:]], nil)
     }

@@ -109,6 +109,15 @@ struct ProfileExtensionsSection: View {
 
 struct SharedExtensionSettingsSection: View {
   let model: SharedExtensionSettingsModel
+  @State private var removingEverywhere: SharedExtensionSettingsRow?
+
+  static func removeEverywhereLabel(extensionName: String) -> String {
+    SettingsL10n.format("Remove %@ from all profiles", .string(extensionName))
+  }
+
+  static func addBackLabel(extensionName: String, profileName: String) -> String {
+    SettingsL10n.format("Add %@ back to %@", .string(extensionName), .string(profileName))
+  }
 
   var body: some View {
     if model.rows.isEmpty {
@@ -134,8 +143,16 @@ struct SharedExtensionSettingsSection: View {
       VStack(alignment: .leading, spacing: 12) {
         ForEach(model.rows) { row in
           VStack(alignment: .leading, spacing: 6) {
-            Text(row.name).font(.headline)
-              .accessibilityAddTraits(ProfileExtensionsSection.extensionRowHeadingTraits)
+            HStack {
+              Text(row.name).font(.headline)
+                .accessibilityAddTraits(ProfileExtensionsSection.extensionRowHeadingTraits)
+              Spacer()
+              Button(SettingsL10n.string("Remove from All Profiles…"), role: .destructive) {
+                removingEverywhere = row
+              }
+              .accessibilityLabel(Self.removeEverywhereLabel(extensionName: row.name))
+              .accessibilityIdentifier("settings.globalExtensions.removeEverywhere")
+            }
             ForEach(ProfileExtensionsSection.sortedProfileIDs(for: row), id: \.self) { profileID in
               if let state = row.profiles[profileID] {
                 if let enabled = state.enabled {
@@ -165,6 +182,18 @@ struct SharedExtensionSettingsSection: View {
                       ProfileExtensionsSection.installRetryLabel(
                         extensionName: row.name, profileName: state.name))
                   }
+                } else if state.optedOut {
+                  HStack {
+                    Text(state.name)
+                    Spacer()
+                    Text(SettingsL10n.string("Removed from this profile"))
+                      .foregroundStyle(.secondary)
+                    Button(SettingsL10n.string("Add Back")) {
+                      Task { await addBack(row, profileID: profileID) }
+                    }
+                    .accessibilityLabel(
+                      Self.addBackLabel(extensionName: row.name, profileName: state.name))
+                  }
                 } else {
                   LabeledContent(state.name, value: statusText(state))
                 }
@@ -181,7 +210,43 @@ struct SharedExtensionSettingsSection: View {
         }
       }
       .padding(.vertical, 8)
+      .confirmationDialog(
+        SettingsL10n.format(
+          "Remove %@ from all profiles?", .string(removingEverywhere?.name ?? "")),
+        isPresented: Binding(
+          get: { removingEverywhere != nil }, set: { if !$0 { removingEverywhere = nil } }),
+        titleVisibility: .visible, presenting: removingEverywhere
+      ) { row in
+        removeEverywhereButton(for: row)
+      } message: { _ in
+        Text(Self.removeEverywhereMessage)
+      }
     }
+  }
+
+  static var removeEverywhereMessage: String {
+    SettingsL10n.string(
+      "It is removed from every profile, its data is deleted and it stops being global.")
+  }
+
+  func removeEverywhereButton(for row: SharedExtensionSettingsRow) -> some View {
+    Button(SettingsL10n.string("Remove from All Profiles"), role: .destructive) {
+      Task { await removeEverywhere(row) }
+    }
+  }
+
+  func addBack(_ row: SharedExtensionSettingsRow, profileID: UUID) async {
+    await model.addBack(extensionID: row.id, profileID: profileID)
+  }
+
+  func removeEverywhere(_ row: SharedExtensionSettingsRow) async {
+    await model.removeEverywhereReportingError(
+      extensionID: row.id, from: Self.actingProfileID(for: row))
+  }
+
+  static func actingProfileID(for row: SharedExtensionSettingsRow) -> UUID {
+    let ids = ProfileExtensionsSection.sortedProfileIDs(for: row)
+    return ids.first { row.profiles[$0]?.enabled != nil } ?? ids.first ?? UUID()
   }
 
   private func statusText(_ state: SharedExtensionProfileState) -> String {
@@ -496,15 +561,44 @@ struct ExtensionDetails: View {
       SettingsL10n.format("Remove %@?", .string(item.name)), isPresented: $confirmsRemoval,
       titleVisibility: .visible
     ) {
-      Button(SettingsL10n.string("Remove"), role: .destructive) {
-        model.remove(item.id)
-        back()
-      }
+      removalButtons
     } message: {
-      Text(
-        SettingsL10n.string(
-          "Its data in this profile is deleted. You can add it again from the Chrome Web Store."))
+      Text(removalMessage)
     }
+  }
+
+  @ViewBuilder
+  var removalButtons: some View {
+    if model.isGlobal(item.id) {
+      Button(SettingsL10n.string("Remove from This Profile"), role: .destructive) {
+        removeFromThisProfile()
+      }
+      Button(SettingsL10n.string("Remove from All Profiles"), role: .destructive) {
+        removeFromAllProfiles()
+      }
+    } else {
+      Button(SettingsL10n.string("Remove"), role: .destructive) { removeFromThisProfile() }
+    }
+  }
+
+  func removeFromThisProfile() {
+    model.remove(item.id)
+    back()
+  }
+
+  func removeFromAllProfiles() {
+    model.removeEverywhere(item.id)
+    back()
+  }
+
+  var removalMessage: String {
+    if model.isGlobal(item.id) {
+      return SettingsL10n.string(
+        "Removing it from this profile keeps it in every other profile and it is not added back here. Removing it from all profiles deletes its data everywhere and it stops being global."
+      )
+    }
+    return SettingsL10n.string(
+      "Its data in this profile is deleted. You can add it again from the Chrome Web Store.")
   }
 
   private static func readableHostSummary(_ hosts: [String]) -> String {

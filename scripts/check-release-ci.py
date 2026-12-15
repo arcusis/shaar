@@ -8,6 +8,12 @@
 A workflow run counts when its required gate job succeeded, even if the run as a whole failed.
 The gate job (for example "CI required") already applies CI_ADVISORY_STAGES, so advisory stages
 such as the engine shards report without blocking the release, the same as in the merge queue.
+
+The full native pipeline runs once per merge, in the merge queue. The queue fast-forwards
+production to the merge group's head commit, so a successful merge_group run of "Source checks"
+whose head_sha is the tag commit proves that exact commit. A production push run counts only when
+it also ran the full native pipeline (a direct push, or a queue run that could not be verified),
+shown by the unit-test job that only the full pipeline runs.
 """
 
 import argparse
@@ -18,6 +24,11 @@ import subprocess
 
 SWIFT_SECURITY_EVENTS = ("schedule", "workflow_dispatch", "push")
 API_TIMEOUT_SECONDS = 60
+SOURCE_CHECKS = "source-checks.yml"
+SOURCE_CHECKS_GATE = "CI required"
+# Present only when the full native pipeline ran in that run.
+FULL_PIPELINE_JOB = "Build and unit tests / Swift build and unit tests"
+QUEUE_BRANCH = re.compile(r"gh-readonly-queue/production/pr-[0-9]+-[0-9a-f]{40}")
 
 
 def api(path: str) -> dict | list:
@@ -40,32 +51,77 @@ def production_runs(document: dict, revision: str, events: tuple[str, ...] = ("p
             and run["id"] > 0]
 
 
-def require_workflow(repository: str, revision: str, workflow: str, required: set[str],
-                     events: tuple[str, ...] = ("push",)) -> int:
-    prefix = f"repos/{repository}/actions"
-    event_filter = f"&event={events[0]}" if len(events) == 1 else ""
-    runs = api(f"{prefix}/workflows/{workflow}/runs?head_sha={revision}{event_filter}&branch=production&status=completed&per_page=100")
+def queue_runs(document: dict, revision: str) -> list[dict]:
+    """Completed merge-queue runs whose head commit is exactly the revision."""
+    return [run for run in document["workflow_runs"]
+            if run.get("head_sha") == revision and run.get("event") == "merge_group"
+            and QUEUE_BRANCH.fullmatch(run.get("head_branch") or "")
+            and run.get("status") == "completed"
+            and type(run.get("id")) is int
+            and run["id"] > 0]
+
+
+def list_runs(repository: str, workflow: str, query: str) -> dict:
+    runs = api(f"repos/{repository}/actions/workflows/{workflow}/runs?{query}&status=completed&per_page=100")
     if (not isinstance(runs, dict) or not isinstance(runs.get("workflow_runs"), list)
             or any(not isinstance(run, dict) for run in runs["workflow_runs"])):
         raise ValueError(f"Invalid GitHub API response for {workflow} workflow runs")
-    for run in production_runs(runs, revision, events):
-        jobs = []
-        page = 1
-        while True:
-            response = api(f"{prefix}/runs/{run['id']}/jobs?per_page=100&page={page}")
-            if (not isinstance(response, dict) or not isinstance(response.get("jobs"), list)
-                    or any(not isinstance(job, dict) for job in response["jobs"])):
-                raise ValueError(f"Invalid GitHub API response for {workflow} run {run['id']} jobs")
-            batch = response["jobs"]
-            jobs.extend(batch)
-            if len(batch) < 100:
-                break
-            page += 1
-        successful = {job["name"] for job in jobs
-                      if job.get("status") == "completed" and job.get("conclusion") == "success"}
-        if required <= successful:
+    return runs
+
+
+def successful_jobs(repository: str, workflow: str, run_id: int) -> set[str]:
+    jobs = []
+    page = 1
+    while True:
+        response = api(f"repos/{repository}/actions/runs/{run_id}/jobs?per_page=100&page={page}")
+        if (not isinstance(response, dict) or not isinstance(response.get("jobs"), list)
+                or any(not isinstance(job, dict) for job in response["jobs"])):
+            raise ValueError(f"Invalid GitHub API response for {workflow} run {run_id} jobs")
+        batch = response["jobs"]
+        jobs.extend(batch)
+        if len(batch) < 100:
+            break
+        page += 1
+    return {job["name"] for job in jobs
+            if job.get("status") == "completed" and job.get("conclusion") == "success"}
+
+
+def first_run_with_jobs(repository: str, workflow: str, runs: list[dict], required: set[str]) -> int | None:
+    for run in runs:
+        if required <= successful_jobs(repository, workflow, run["id"]):
             return run["id"]
-    raise ValueError(f"No successful production {workflow} on this exact commit")
+    return None
+
+
+def find_production_run(repository: str, revision: str, workflow: str, required: set[str],
+                        events: tuple[str, ...] = ("push",)) -> int | None:
+    event_filter = f"&event={events[0]}" if len(events) == 1 else ""
+    document = list_runs(repository, workflow, f"head_sha={revision}{event_filter}&branch=production")
+    return first_run_with_jobs(repository, workflow, production_runs(document, revision, events), required)
+
+
+def find_queue_run(repository: str, revision: str, workflow: str, required: set[str]) -> int | None:
+    document = list_runs(repository, workflow, f"head_sha={revision}&event=merge_group")
+    return first_run_with_jobs(repository, workflow, queue_runs(document, revision), required)
+
+
+def require_workflow(repository: str, revision: str, workflow: str, required: set[str],
+                     events: tuple[str, ...] = ("push",)) -> int:
+    run_id = find_production_run(repository, revision, workflow, required, events)
+    if run_id is None:
+        raise ValueError(f"No successful production {workflow} on this exact commit")
+    return run_id
+
+
+def require_source_checks(repository: str, revision: str) -> int:
+    """Accept the merge-queue run of this commit, else a production push run that ran everything."""
+    run_id = find_queue_run(repository, revision, SOURCE_CHECKS, {SOURCE_CHECKS_GATE})
+    if run_id is None:
+        run_id = find_production_run(repository, revision, SOURCE_CHECKS,
+                                     {SOURCE_CHECKS_GATE, FULL_PIPELINE_JOB})
+    if run_id is None:
+        raise ValueError(f"No successful merge-queue or full production {SOURCE_CHECKS} on this exact commit")
+    return run_id
 
 
 def require_no_open_alerts(repository: str) -> None:
@@ -74,13 +130,26 @@ def require_no_open_alerts(repository: str) -> None:
         raise ValueError("Release blocked: open code-scanning alerts or invalid alert response")
 
 
-def require_release_ci(repository: str, revision: str) -> dict[str, int]:
+def validate_target(repository: str, revision: str) -> None:
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
         raise ValueError("Expected an owner/repository name")
     if not re.fullmatch(r"[0-9a-f]{40}", revision):
         raise ValueError("Release CI requires an immutable 40-character commit")
+
+
+def require_queue_run(repository: str, revision: str) -> int:
+    """The merge-queue run of this exact commit, used by the production push plan to skip a repeat."""
+    validate_target(repository, revision)
+    run_id = find_queue_run(repository, revision, SOURCE_CHECKS, {SOURCE_CHECKS_GATE})
+    if run_id is None:
+        raise ValueError(f"No successful merge-queue {SOURCE_CHECKS} on this exact commit")
+    return run_id
+
+
+def require_release_ci(repository: str, revision: str) -> dict[str, int]:
+    validate_target(repository, revision)
     runs = {
-        "Source checks": require_workflow(repository, revision, "source-checks.yml", {"CI required"}),
+        "Source checks": require_source_checks(repository, revision),
         # Swift CodeQL runs nightly and on demand; dispatch it on the release commit before releasing.
         "Swift security": require_workflow(repository, revision, "swift-security.yml", {"Swift security required"},
                                            SWIFT_SECURITY_EVENTS),
@@ -94,6 +163,8 @@ def main() -> int:
     parser.add_argument("--repository", required=True)
     parser.add_argument("--revision")
     parser.add_argument("--alerts-only", action="store_true")
+    parser.add_argument("--queue-only", action="store_true",
+                        help="Only require the successful merge-queue Source checks run of --revision")
     options = parser.parse_args()
     try:
         if options.alerts_only:
@@ -102,6 +173,10 @@ def main() -> int:
             return 0
         if not options.revision:
             raise ValueError("Exact-commit release gate requires --revision")
+        if options.queue_only:
+            run_id = require_queue_run(options.repository, options.revision)
+            print(f"Merge-queue Source checks verified: https://github.com/{options.repository}/actions/runs/{run_id}")
+            return 0
         runs = require_release_ci(options.repository, options.revision)
     except (ValueError, KeyError, subprocess.CalledProcessError) as error:
         print(f"Release CI gate failed: {error}")

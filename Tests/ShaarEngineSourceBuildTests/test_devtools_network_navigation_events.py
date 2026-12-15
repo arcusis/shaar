@@ -12,7 +12,6 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 PANEL = ROOT / "ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/devtools/shaar_devtools_panel.cc"
-PATCH = ROOT / "ThirdParty/ChromiumEngine/patches/0147-shaar-devtools-network-navigation.patch"
 
 
 class DevToolsNetworkNavigationEventTests(unittest.TestCase):
@@ -23,16 +22,9 @@ class DevToolsNetworkNavigationEventTests(unittest.TestCase):
         flush = source.split("  void Flush() {", 1)[1].split("  shaar_engine* engine_;", 1)[0]
         self.assertIn("if (!StillOwnsTarget())", flush)
         self.assertIn("Emit(payload);", flush)
-        patch = PATCH.read_text()
-        self.assertIn("-  void DidFinishNavigation(", patch)
-        self.assertNotIn("+  void DidFinishNavigation(", patch)
-        self.assertIn("WebContentsDestroyed() override { Close(); }", patch)
 
-    def test_patch_and_layer_hashes_match_source_build_manifest(self):
+    def test_layer_hashes_match_source_build_manifest(self):
         manifest = json.loads((ROOT / "ThirdParty/ChromiumEngine/source-build.json").read_text())
-        patch_name = str(PATCH.relative_to(ROOT))
-        listed = {entry["file"]: entry["sha256"] for entry in manifest["patches"]}
-        self.assertNotIn(patch_name, listed)
         layer = manifest["layer"]
         for name, expected in layer["files"].items():
             path = ROOT / "ThirdParty/ChromiumEngine/layer" / name

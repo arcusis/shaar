@@ -106,6 +106,57 @@ final class ProfileDeletionPersistenceTests: XCTestCase {
     XCTAssertTrue(FileManager.default.fileExists(atPath: profileDirectory.path))
   }
 
+  func testProfileDirectoryIsRemovedThenSaveErrorRethrownWhenPreferencesCannotBeSaved()
+    async throws
+  {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let workspace = try BrowserWorkspaceStore(
+      file: WorkspaceFile(
+        url: root.appending(path: "workspace.json"),
+        legacySessionURL: root.appending(path: "legacy.json")))
+    let profileID = try XCTUnwrap(workspace.workspace.catalog.profiles.first?.id)
+    let destinationID = try XCTUnwrap(
+      workspace.workspace.catalog.profiles.first(where: { $0.id != profileID })?.id)
+    let profileDirectory = root.appending(path: "Profile \(profileID.uuidString)")
+    try FileManager.default.createDirectory(at: profileDirectory, withIntermediateDirectories: true)
+    let preferencesURL = root.appending(path: "preferences.json")
+    let preferences = BrowserPreferencesStore(fileURL: preferencesURL)
+    preferences.setSearchEngine(.duckDuckGo, for: profileID)
+    let state = BrowserSettingsState(
+      workspace: workspace, preferences: preferences,
+      runtime: ProfileDirectoryRuntime(directory: profileDirectory),
+      profileBackend: ProfileSettingsStub())
+    state.onFinishProfileDeletion = { _, _ in
+      try? FileManager.default.removeItem(at: preferencesURL)
+      try? FileManager.default.createDirectory(
+        at: preferencesURL, withIntermediateDirectories: false)
+    }
+
+    do {
+      try await state.deleteProfile(profileID, movingSpacesTo: destinationID)
+      XCTFail("Deletion must report that preferences could not be saved")
+    } catch {}
+
+    XCTAssertFalse(FileManager.default.fileExists(atPath: profileDirectory.path))
+    XCTAssertFalse(workspace.workspace.catalog.profiles.contains { $0.id == profileID })
+  }
+
+  func testPreferencesSaveKeepsPreviousFileAsBackup() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let file = root.appending(path: "preferences.json")
+    let preferences = BrowserPreferencesStore(fileURL: file)
+
+    preferences.setSidebarInitiallyVisible(false)
+    let first = try Data(contentsOf: file)
+    preferences.setSidebarInitiallyVisible(true)
+
+    XCTAssertNil(preferences.storageNotice)
+    XCTAssertEqual(try Data(contentsOf: file.appendingPathExtension("backup")), first)
+    XCTAssertNotEqual(try Data(contentsOf: file), first)
+  }
+
   func testWorkspaceWriteFailureDoesNotStartProfileDeletion() async throws {
     let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }

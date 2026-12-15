@@ -10,7 +10,6 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 LAYER = ROOT / "ThirdParty/ChromiumEngine/layer"
-PATCH = ROOT / "ThirdParty/ChromiumEngine/patches/0146-shaar-hidden-trusted-scroll.patch"
 MANIFEST = ROOT / "ThirdParty/ChromiumEngine/source-build.json"
 
 
@@ -24,11 +23,8 @@ class HiddenTrustedScrollPatchTests(unittest.TestCase):
         self.assertIn("SHAAR_OP_PROBE_TRUSTED_SCROLL", test)
         self.assertIn('"feed"', test)
 
-    def test_source_patch_and_layer_hashes_match_manifest(self):
+    def test_layer_hashes_match_manifest(self):
         manifest = json.loads(MANIFEST.read_text())
-        listed = {entry["file"]: entry["sha256"] for entry in manifest["patches"]}
-        name = str(PATCH.relative_to(ROOT))
-        self.assertNotIn(name, listed)
         for path, expected in manifest["layer"]["files"].items():
             content = LAYER / path
             self.assertTrue(content.is_file(), path)

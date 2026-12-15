@@ -10,12 +10,12 @@ import sys
 
 from ci_support import ROOT
 from git_content import run_main
-from hook_support import run_hook
+from hook_support import HOOK_STAGES, run_hook
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage", choices=("pre-commit", "pre-push"))
+    parser.add_argument("stage", choices=HOOK_STAGES)
     parser.add_argument("arguments", nargs=argparse.REMAINDER)
     options = parser.parse_args()
     data = sys.stdin.buffer.read() if options.stage == "pre-push" else None

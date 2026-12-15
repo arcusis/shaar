@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Title</key><string></string>
+  <key>WebBookmarkType</key><string>WebBookmarkTypeList</string>
+  <key>WebBookmarkUUID</key><string>00000000-0000-0000-0000-000000000000</string>
+  <key>WebBookmarkFileVersion</key><integer>1</integer>
+  <key>Children</key>
+  <array>
+    <dict>
+      <key>Title</key><string>History</string>
+      <key>WebBookmarkType</key><string>WebBookmarkTypeProxy</string>
+      <key>WebBookmarkIdentifier</key><string>History</string>
+      <key>WebBookmarkUUID</key><string>11111111-1111-1111-1111-111111111111</string>
+    </dict>
+    <dict>
+      <key>Title</key><string>BookmarksBar</string>
+      <key>WebBookmarkType</key><string>WebBookmarkTypeList</string>
+      <key>WebBookmarkUUID</key><string>22222222-2222-2222-2222-222222222222</string>
+      <key>Children</key>
+      <array>
+        <dict>
+          <key>WebBookmarkType</key><string>WebBookmarkTypeLeaf</string>
+          <key>URLString</key><string>https://bar.example.test/</string>
+          <key>URIDictionary</key>
+          <dict><key>title</key><string>Bar page</string></dict>
+          <key>WebBookmarkUUID</key><string>33333333-3333-3333-3333-333333333333</string>
+        </dict>
+        <dict>
+          <key>Title</key><string>Projects</string>
+          <key>WebBookmarkType</key><string>WebBookmarkTypeList</string>
+          <key>WebBookmarkUUID</key><string>44444444-4444-4444-4444-444444444444</string>
+          <key>Children</key>
+          <array>
+            <dict>
+              <key>WebBookmarkType</key><string>WebBookmarkTypeLeaf</string>
+              <key>URLString</key><string>https://project.example.test/</string>
+              <key>URIDictionary</key>
+              <dict><key>title</key><string>Project page</string></dict>
+              <key>WebBookmarkUUID</key><string>55555555-5555-5555-5555-555555555555</string>
+            </dict>
+          </array>
+        </dict>
+      </array>
+    </dict>
+    <dict>
+      <key>Title</key><string>BookmarksMenu</string>
+      <key>WebBookmarkType</key><string>WebBookmarkTypeList</string>
+      <key>WebBookmarkUUID</key><string>66666666-6666-6666-6666-666666666666</string>
+      <key>Children</key>
+      <array>
+        <dict>
+          <key>WebBookmarkType</key><string>WebBookmarkTypeLeaf</string>
+          <key>URLString</key><string>https://menu.example.test/</string>
+          <key>URIDictionary</key>
+          <dict><key>title</key><string>Menu page</string></dict>
+          <key>WebBookmarkUUID</key><string>77777777-7777-7777-7777-777777777777</string>
+        </dict>
+      </array>
+    </dict>
+    <dict>
+      <key>Title</key><string>com.apple.ReadingList</string>
+      <key>WebBookmarkType</key><string>WebBookmarkTypeList</string>
+      <key>WebBookmarkUUID</key><string>88888888-8888-8888-8888-888888888888</string>
+      <key>Children</key>
+      <array>
+        <dict>
+          <key>WebBookmarkType</key><string>WebBookmarkTypeLeaf</string>
+          <key>URLString</key><string>https://reading.example.test/</string>
+          <key>URIDictionary</key>
+          <dict><key>title</key><string>Reading list page</string></dict>
+          <key>ReadingList</key>
+          <dict><key>DateAdded</key><date>2026-01-01T00:00:00Z</date></dict>
+          <key>WebBookmarkUUID</key><string>99999999-9999-9999-9999-999999999999</string>
+        </dict>
+      </array>
+    </dict>
+  </array>
+</dict>
+</plist>

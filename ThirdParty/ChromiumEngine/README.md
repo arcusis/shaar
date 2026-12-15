@@ -28,8 +28,7 @@ records the patch inputs and application run; it does not independently attest
 the compiled binary's source provenance.
 
 Chromium 157 DevTools keeps its staging metadata in `devtoolsFrontend157`.
-The 157 patch list contains the applied 0064 and 0065 patches once; legacy
-`0014-shaar-devtools-theme.patch` is retained only for older manifests.
+The 157 patch list contains the applied 0064 and 0065 patches once.
 Each Shaar panel lives in
 `devtools-frontend/front_end/panels/shaar/<feature>/` and adds one import to
 `shaar-meta.ts`. The 157 checkout copies that directory into

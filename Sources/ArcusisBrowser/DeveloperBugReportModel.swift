@@ -134,7 +134,7 @@ extension DeveloperPageModel {
       guard canCompleteBugReport(for: destination, generation: generation, engine: engine) else {
         return nil
       }
-      let file = try await bugReportArchiveWriter(files, directory)
+      let file = try await writeBugReportArchive(files, to: directory)
       guard canCompleteBugReport(for: destination, generation: generation, engine: engine) else {
         try? FileManager.default.removeItem(at: file)
         return nil
@@ -149,10 +149,24 @@ extension DeveloperPageModel {
       if let engine,
         canCompleteBugReport(for: destination, generation: generation, engine: engine)
       {
-        reportFailure = InspectorToolsL10n.string(
-          "The bug report could not be saved. Check available storage and try again.")
+        reportFailure = InspectorPageToolsModel.failureMessage(for: error)
       }
       return nil
+    }
+  }
+
+  /// Only a failed archive write points at storage; other failures keep their own message.
+  private func writeBugReportArchive(_ files: [String: Data], to directory: URL) async throws
+    -> URL
+  {
+    do {
+      return try await bugReportArchiveWriter(files, directory)
+    } catch is CancellationError {
+      throw CancellationError()
+    } catch {
+      throw DeveloperModeFailure(
+        InspectorToolsL10n.string(
+          "The bug report could not be saved. Check available storage and try again."))
     }
   }
 

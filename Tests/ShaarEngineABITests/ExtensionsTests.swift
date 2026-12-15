@@ -124,12 +124,11 @@ struct ShaarExtensionsAdapterTests {
     }
   }
 
-  @Test func shippingDefaultSubmitsToShaar() async throws {
+  @Test func listSubmitsOneRequestForTheProfile() async throws {
     let profile = UUID()
     let fake = FakeExtensionsTransport(#"{"schemaVersion":1,"extensions":[]}"#)
     let adapter = ShaarExtensionsAdapter(shaar: fake)
     let result = try await adapter.list(profileID: profile)
-    #expect(ShaarEngineImplementation.shippingDefault == .shaar)
     #expect(result.isEmpty)
     #expect(await fake.calls.count == 1)
   }

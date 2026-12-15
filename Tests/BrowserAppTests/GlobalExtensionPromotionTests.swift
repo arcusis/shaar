@@ -28,12 +28,12 @@ private struct GlobalExtensionFixture {
   let model: SharedExtensionSettingsModel
 
   init(
-    secondHasExtension: Bool = false, catalog: String? = nil,
+    secondHasExtension: Bool = false, catalog: String? = nil, rejectManage: Bool = false,
     globalSet: SettingsExtensionsTransport.GlobalSetBehavior = .applies
   ) throws {
     transport = SettingsExtensionsTransport(
       profiles: [first: true, second: true], missing: secondHasExtension ? [] : [second],
-      globalSet: globalSet)
+      rejectManage: rejectManage, globalSet: globalSet)
     adapter = ShaarExtensionsAdapter(shaar: transport)
     if let catalog { try Data(catalog.utf8).write(to: file) }
     home = try ShaarExtensionHome(fileURL: file, adapter: adapter)
@@ -635,5 +635,516 @@ struct GlobalExtensionCatalogFileTests {
     let globalTitle = ExtensionScopeControl.buttonTitle(isGlobal: true)
     let profileTitle = ExtensionScopeControl.buttonTitle(isGlobal: false)
     #expect(globalTitle != profileTitle)
+  }
+}
+
+private let globalCatalog =
+  #"{"schemaVersion":2,"intents":[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","approvedVersion":"1.2"}]}"#
+
+extension SettingsExtensionsTransport {
+  /// Manage requests in call order: the profile and the action ("install", "uninstall", ...).
+  fileprivate var manageActions: [(profile: UUID, action: String)] {
+    calls.filter { $0.1 == .manage }.compactMap { call in
+      let body = try? JSONSerialization.jsonObject(with: call.2) as? [String: Any]
+      return (body?["action"] as? String).map { (call.0, $0) }
+    }
+  }
+
+  fileprivate func listCount(for profileID: UUID) -> Int {
+    calls.filter { $0.0 == profileID && $0.1 == .list }.count
+  }
+}
+
+@Suite("Global extension profile opt-out") @MainActor
+struct GlobalExtensionOptOutTests {
+  @Test func removingFromOneProfileKeepsItGlobalAndSkipsThatProfileOnReconcile() async throws {
+    let fixture = try GlobalExtensionFixture(secondHasExtension: true, catalog: globalCatalog)
+    defer { fixture.cleanUp() }
+    await fixture.model.loadCatalog()
+
+    try await fixture.model.removeFromProfile(extensionID: extensionID, profileID: fixture.second)
+    await fixture.model.reconcile(profileID: fixture.second)
+    await fixture.model.reconcile(profileID: fixture.first)
+
+    let actions = await fixture.transport.manageActions
+    #expect(actions.filter { $0.action == "uninstall" }.map(\.profile) == [fixture.second])
+    #expect(actions.filter { $0.action == "install" }.map(\.profile) == [fixture.first])
+    #expect(fixture.model.isGlobal(extensionID))
+    #expect(await fixture.home.extensionIDs == [extensionID])
+  }
+
+  @Test func theOptOutSurvivesARelaunch() async throws {
+    let fixture = try GlobalExtensionFixture(secondHasExtension: true, catalog: globalCatalog)
+    defer { fixture.cleanUp() }
+    try await fixture.home.optOut(extensionID, profileID: fixture.second)
+
+    let relaunched = try fixture.reopenedHome()
+    #expect(await relaunched.isOptedOut(extensionID, profileID: fixture.second))
+    #expect(await !relaunched.isOptedOut(extensionID, profileID: fixture.first))
+    let details = await relaunched.reconcileDetails(profileID: fixture.second)
+    #expect(details.isEmpty)
+    #expect(await fixture.transport.manageActions.isEmpty)
+    let other = await relaunched.reconcileDetails(profileID: fixture.first)
+    #expect(other.keys.sorted() == [extensionID])
+  }
+
+  @Test func theOptedOutProfileShowsAsRemovedNotInstalling() async throws {
+    let fixture = try GlobalExtensionFixture(secondHasExtension: false, catalog: globalCatalog)
+    defer { fixture.cleanUp() }
+    await fixture.model.loadCatalog()
+    try await fixture.home.optOut(extensionID, profileID: fixture.second)
+
+    await fixture.model.reload()
+
+    let row = try #require(fixture.model.rows.first)
+    #expect(row.profiles[fixture.second]?.optedOut == true)
+    #expect(row.profiles[fixture.first]?.optedOut == false)
+    #expect(row.profiles[fixture.first]?.enabled == true)
+  }
+
+  @Test func addingBackInstallsTheExtensionAgain() async throws {
+    let fixture = try GlobalExtensionFixture(secondHasExtension: true, catalog: globalCatalog)
+    defer { fixture.cleanUp() }
+    await fixture.model.loadCatalog()
+    try await fixture.model.removeFromProfile(extensionID: extensionID, profileID: fixture.second)
+
+    await fixture.model.addBack(extensionID: extensionID, profileID: fixture.second)
+
+    #expect(await !fixture.home.isOptedOut(extensionID, profileID: fixture.second))
+    let actions = await fixture.transport.manageActions
+    #expect(actions.map(\.action) == ["uninstall", "install"])
+    #expect(try await fixture.reopenedHome().snapshot.optOuts.isEmpty)
+  }
+
+  @Test func aFailedUninstallDoesNotLeaveAnOptOutBehind() async throws {
+    let transport = SettingsExtensionsTransport(
+      profiles: [:], rejectManage: true, globalSet: .applies)
+    let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).json")
+    defer { try? FileManager.default.removeItem(at: file) }
+    try Data(globalCatalog.utf8).write(to: file)
+    let adapter = ShaarExtensionsAdapter(shaar: transport)
+    let home = try ShaarExtensionHome(fileURL: file, adapter: adapter)
+    let profile = UUID()
+    let model = SharedExtensionSettingsModel(
+      home: home, adapter: adapter, profiles: { [profile: "Work"] })
+
+    await #expect(throws: (any Error).self) {
+      try await model.removeFromProfile(extensionID: extensionID, profileID: profile)
+    }
+
+    #expect(await !home.isOptedOut(extensionID, profileID: profile))
+  }
+
+  @Test func reconcileListsOnlyTheReconciledProfile() async throws {
+    let fixture = try GlobalExtensionFixture(secondHasExtension: true, catalog: globalCatalog)
+    defer { fixture.cleanUp() }
+    await fixture.model.reload()
+    let secondListsBefore = await fixture.transport.listCount(for: fixture.second)
+
+    await fixture.model.reconcile(profileID: fixture.first)
+
+    #expect(await fixture.transport.listCount(for: fixture.second) == secondListsBefore)
+    #expect(await fixture.transport.listCount(for: fixture.first) == 2)
+    // The other profile keeps the state its last list gave.
+    #expect(fixture.model.rows.first?.profiles[fixture.second]?.enabled == true)
+    #expect(fixture.model.rows.first?.profiles[fixture.first]?.enabled == true)
+  }
+
+  @Test func reconcileBeforeAnyReloadStillShowsTheReconciledProfile() async throws {
+    let fixture = try GlobalExtensionFixture(secondHasExtension: true, catalog: globalCatalog)
+    defer { fixture.cleanUp() }
+
+    await fixture.model.reconcile(profileID: fixture.first)
+
+    let row = try #require(fixture.model.rows.first)
+    #expect(row.profiles[fixture.first]?.enabled == true)
+    #expect(row.profiles[fixture.second]?.enabled == nil)
+    #expect(await fixture.transport.listCount(for: fixture.second) == 0)
+  }
+
+  @Test func demotionForgetsTheOptOuts() async throws {
+    let fixture = try GlobalExtensionFixture(secondHasExtension: true, catalog: globalCatalog)
+    defer { fixture.cleanUp() }
+    await fixture.model.loadCatalog()
+    try await fixture.home.optOut(extensionID, profileID: fixture.second)
+
+    try await fixture.model.demote(extensionID: extensionID, from: fixture.first)
+
+    #expect(try await fixture.reopenedHome().snapshot.optOuts.isEmpty)
+  }
+
+  @Test func optOutsForExtensionsOutsideTheCatalogAreDropped() async throws {
+    let profile = UUID().uuidString
+    let fixture = try GlobalExtensionFixture(
+      catalog:
+        #"{"schemaVersion":2,"intents":[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","approvedVersion":"1.2"}],"optOuts":{"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa":["\#(profile)","not-a-uuid"],"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb":["\#(profile)"]}}"#
+    )
+    defer { fixture.cleanUp() }
+
+    let snapshot = await fixture.home.snapshot
+
+    #expect(snapshot.optOuts == [extensionID: [try #require(UUID(uuidString: profile))]])
+  }
+
+  @Test func aNewInstallIntentSkipsProfilesThatOptedOut() async throws {
+    let fixture = try GlobalExtensionFixture(secondHasExtension: true, catalog: globalCatalog)
+    defer { fixture.cleanUp() }
+    try await fixture.home.optOut(extensionID, profileID: fixture.second)
+
+    _ = try await fixture.home.recordApprovedInstall(
+      extensionID, approvedVersion: "1.2", profileIDs: [fixture.first, fixture.second])
+
+    #expect(await fixture.transport.manageActions.map(\.profile) == [fixture.first])
+  }
+
+  @Test func removeEverywhereUninstallsEveryCopyAndStopsBeingGlobal() async throws {
+    let fixture = try GlobalExtensionFixture(secondHasExtension: true, catalog: globalCatalog)
+    defer { fixture.cleanUp() }
+    await fixture.model.loadCatalog()
+    try await fixture.home.optOut(extensionID, profileID: fixture.second)
+
+    try await fixture.model.removeEverywhere(extensionID: extensionID, from: fixture.first)
+
+    let uninstalled = await fixture.transport.manageActions
+      .filter { $0.action == "uninstall" }.map(\.profile)
+    #expect(Set(uninstalled) == [fixture.first, fixture.second])
+    #expect(await fixture.home.extensionIDs.isEmpty)
+    #expect(try await fixture.reopenedHome().snapshot.optOuts.isEmpty)
+    #expect(!fixture.model.isGlobal(extensionID))
+    let request = try #require(await fixture.transport.globalSetRequests.last)
+    #expect(request.action == "demote")
+  }
+
+  @Test func removeEverywhereKeepsTheExtensionGlobalWhenTheEngineRefusesToDemote() async throws {
+    let fixture = try GlobalExtensionFixture(
+      secondHasExtension: true, catalog: globalCatalog, globalSet: .fails)
+    defer { fixture.cleanUp() }
+    await fixture.model.loadCatalog()
+
+    await #expect(throws: (any Error).self) {
+      try await fixture.model.removeEverywhere(extensionID: extensionID, from: fixture.first)
+    }
+
+    #expect(await fixture.transport.manageActions.isEmpty)
+    #expect(await fixture.home.extensionIDs == [extensionID])
+  }
+
+  @Test func removeEverywhereReportsCopiesThatCouldNotBeRemoved() async throws {
+    let transport = SettingsExtensionsTransport(profiles: [:], rejectManage: true)
+    let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).json")
+    defer { try? FileManager.default.removeItem(at: file) }
+    try Data(globalCatalog.utf8).write(to: file)
+    let adapter = ShaarExtensionsAdapter(shaar: transport)
+    let home = try ShaarExtensionHome(fileURL: file, adapter: adapter)
+    let profile = UUID()
+    let model = SharedExtensionSettingsModel(
+      home: home, adapter: adapter, profiles: { [profile: "Work"] })
+    await model.loadCatalog()
+
+    await model.removeEverywhereReportingError(extensionID: extensionID, from: profile)
+
+    #expect(model.error != nil)
+    #expect(await home.extensionIDs.isEmpty)
+  }
+
+  @Test func theProfileDetailsRemoveActionOptsOutOfAGlobalExtension() async throws {
+    let fixture = try GlobalExtensionFixture(secondHasExtension: true, catalog: globalCatalog)
+    defer { fixture.cleanUp() }
+    await fixture.model.loadCatalog()
+    let manager = ExtensionManagerModel(
+      profileID: fixture.second, extensions: [], globalExtensions: fixture.model,
+      preferences: BrowserPreferencesStore(fileURL: nil))
+
+    await manager.remove(extensionID)?.value
+
+    #expect(await fixture.home.isOptedOut(extensionID, profileID: fixture.second))
+    #expect(await fixture.transport.manageActions.map(\.action) == ["uninstall"])
+  }
+
+  @Test func theProfileDetailsRemoveEverywhereActionRemovesTheCatalogEntry() async throws {
+    let fixture = try GlobalExtensionFixture(secondHasExtension: true, catalog: globalCatalog)
+    defer { fixture.cleanUp() }
+    await fixture.model.loadCatalog()
+    let manager = ExtensionManagerModel(
+      profileID: fixture.first, extensions: [], globalExtensions: fixture.model,
+      preferences: BrowserPreferencesStore(fileURL: nil))
+
+    await manager.removeEverywhere(extensionID)?.value
+
+    #expect(await fixture.home.extensionIDs.isEmpty)
+    #expect(manager.status == nil)
+  }
+
+  @Test func theGlobalListOffersAddBackAndRemoveEverywhere() async throws {
+    let fixture = try GlobalExtensionFixture(secondHasExtension: false, catalog: globalCatalog)
+    defer { fixture.cleanUp() }
+    await fixture.model.loadCatalog()
+    try await fixture.home.optOut(extensionID, profileID: fixture.second)
+    await fixture.model.reload()
+
+    let host = NSHostingView(rootView: SharedExtensionSettingsSection(model: fixture.model))
+    host.frame = NSRect(x: 0, y: 0, width: 720, height: 240)
+    host.layoutSubtreeIfNeeded()
+    let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+    host.cacheDisplay(in: host.bounds, to: bitmap)
+
+    #expect(host.fittingSize.height > 0)
+    #expect(
+      SharedExtensionSettingsSection.removeEverywhereLabel(extensionName: "Example")
+        .contains("Example"))
+    #expect(
+      SharedExtensionSettingsSection.addBackLabel(extensionName: "Example", profileName: "Work")
+        .contains("Work"))
+  }
+}
+
+@Suite("Global extension removal reporting") @MainActor
+struct GlobalExtensionRemovalReportingTests {
+  private func manager(
+    _ fixture: GlobalExtensionFixture, profile: UUID, global: Bool = true
+  ) -> ExtensionManagerModel {
+    ExtensionManagerModel(
+      profileID: profile, extensions: [],
+      globalExtensions: global ? fixture.model : nil,
+      preferences: BrowserPreferencesStore(fileURL: nil))
+  }
+
+  private func host(_ view: some View) throws -> NSHostingView<some View> {
+    let host = NSHostingView(rootView: view)
+    host.frame = NSRect(x: 0, y: 0, width: 720, height: 320)
+    host.layoutSubtreeIfNeeded()
+    let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+    host.cacheDisplay(in: host.bounds, to: bitmap)
+    return host
+  }
+
+  private func firstRow(_ fixture: GlobalExtensionFixture) throws -> SharedExtensionSettingsRow {
+    try #require(fixture.model.rows.first)
+  }
+
+  @Test func removingAProfileOnlyExtensionReturnsNoGlobalTask() async throws {
+    let fixture = try GlobalExtensionFixture(secondHasExtension: true, catalog: globalCatalog)
+    defer { fixture.cleanUp() }
+    let profileOnly = manager(fixture, profile: fixture.first, global: false)
+
+    #expect(profileOnly.remove(extensionID) == nil)
+    #expect(profileOnly.removeEverywhere(extensionID) == nil)
+    #expect(await fixture.transport.manageActions.isEmpty)
+  }
+
+  @Test func aFailedRemovalFromOneProfileIsShownAndLeavesNoOptOut() async throws {
+    let fixture = try GlobalExtensionFixture(
+      secondHasExtension: true, catalog: globalCatalog, rejectManage: true)
+    defer { fixture.cleanUp() }
+    await fixture.model.loadCatalog()
+    let manager = manager(fixture, profile: fixture.second)
+
+    await manager.remove(extensionID)?.value
+
+    #expect(
+      manager.status
+        == SettingsL10n.string("Could not remove the extension from this profile. Try again."))
+    #expect(await !fixture.home.isOptedOut(extensionID, profileID: fixture.second))
+    #expect(fixture.model.isGlobal(extensionID))
+  }
+
+  @Test func removingEverywhereWhenTheEngineRefusesShowsTheGeneralFailure() async throws {
+    let fixture = try GlobalExtensionFixture(
+      secondHasExtension: true, catalog: globalCatalog, globalSet: .fails)
+    defer { fixture.cleanUp() }
+    await fixture.model.loadCatalog()
+    let manager = manager(fixture, profile: fixture.first)
+
+    await manager.removeEverywhere(extensionID)?.value
+
+    #expect(
+      manager.status
+        == SettingsL10n.string(
+          "Could not remove the extension from all profiles. Try again."))
+    #expect(fixture.model.isGlobal(extensionID))
+  }
+
+  @Test func removingEverywhereWithStuckCopiesAsksForTheRestToBeRemovedByHand() async throws {
+    let fixture = try GlobalExtensionFixture(
+      secondHasExtension: true, catalog: globalCatalog, rejectManage: true)
+    defer { fixture.cleanUp() }
+    await fixture.model.loadCatalog()
+    let manager = manager(fixture, profile: fixture.first)
+
+    await manager.removeEverywhere(extensionID)?.value
+
+    #expect(
+      manager.status
+        == SettingsL10n.string(
+          "Could not remove the extension from every profile. Remove the rest in each profile."))
+    #expect(!fixture.model.isGlobal(extensionID))
+  }
+
+  @Test func theFailureTextSeparatesIncompleteRemovalFromOtherErrors() {
+    let incomplete = SharedExtensionSettingsModel.removeEverywhereFailure(
+      GlobalExtensionError.removalIncomplete)
+    let other = SharedExtensionSettingsModel.removeEverywhereFailure(
+      GlobalExtensionError.notInstalled)
+
+    #expect(incomplete != other)
+  }
+
+  @Test func theSettingsListShowsNoErrorWhenRemovalSucceeds() async throws {
+    let fixture = try GlobalExtensionFixture(secondHasExtension: true, catalog: globalCatalog)
+    defer { fixture.cleanUp() }
+    await fixture.model.loadCatalog()
+
+    await fixture.model.removeEverywhereReportingError(
+      extensionID: extensionID, from: fixture.first)
+
+    #expect(fixture.model.error == nil)
+    #expect(await fixture.home.extensionIDs.isEmpty)
+  }
+
+  @Test func theSettingsListShowsTheIncompleteRemovalFailure() async throws {
+    let fixture = try GlobalExtensionFixture(
+      secondHasExtension: true, catalog: globalCatalog, rejectManage: true)
+    defer { fixture.cleanUp() }
+    await fixture.model.loadCatalog()
+
+    await fixture.model.removeEverywhereReportingError(
+      extensionID: extensionID, from: fixture.first)
+
+    #expect(
+      fixture.model.error
+        == SettingsL10n.string(
+          "Could not remove the extension from every profile. Remove the rest in each profile."))
+  }
+
+  @Test func addingBackKeepsTheOptOutAndShowsAnErrorWhenTheCatalogCannotBeSaved() async throws {
+    let fixture = try GlobalExtensionFixture(secondHasExtension: true, catalog: globalCatalog)
+    defer { fixture.cleanUp() }
+    await fixture.model.loadCatalog()
+    try await fixture.home.optOut(extensionID, profileID: fixture.second)
+    // A directory where the catalog file belongs makes the atomic save fail.
+    try FileManager.default.removeItem(at: fixture.file)
+    try FileManager.default.createDirectory(at: fixture.file, withIntermediateDirectories: false)
+
+    await fixture.model.addBack(extensionID: extensionID, profileID: fixture.second)
+
+    #expect(await fixture.home.isOptedOut(extensionID, profileID: fixture.second))
+    #expect(
+      fixture.model.error == SettingsL10n.string("Could not update the extension. Try again."))
+    #expect(await fixture.transport.manageActions.isEmpty)
+  }
+
+  @Test func theGlobalListShowsEachProfileStateAndTheRemoveEverywhereControl() async throws {
+    let fixture = try GlobalExtensionFixture(secondHasExtension: false, catalog: globalCatalog)
+    defer { fixture.cleanUp() }
+    await fixture.model.loadCatalog()
+    try await fixture.home.optOut(extensionID, profileID: fixture.second)
+    await fixture.model.reload()
+    let section = SharedExtensionSettingsSection(model: fixture.model)
+
+    let rendered = try host(section)
+
+    #expect(rendered.fittingSize.height > 0)
+    #expect(try firstRow(fixture).profiles[fixture.second]?.optedOut == true)
+  }
+
+  @Test func theRemoveEverywhereConfirmationRendersItsButtonAndMessage() async throws {
+    let fixture = try GlobalExtensionFixture(secondHasExtension: true, catalog: globalCatalog)
+    defer { fixture.cleanUp() }
+    await fixture.model.reload()
+    let section = SharedExtensionSettingsSection(model: fixture.model)
+
+    let rendered = try host(section.removeEverywhereButton(for: try firstRow(fixture)))
+
+    #expect(rendered.fittingSize.width > 0)
+    #expect(!SharedExtensionSettingsSection.removeEverywhereMessage.isEmpty)
+  }
+
+  @Test func confirmingRemoveEverywhereActsFromAProfileThatHasTheExtension() async throws {
+    let fixture = try GlobalExtensionFixture(secondHasExtension: true, catalog: globalCatalog)
+    defer { fixture.cleanUp() }
+    await fixture.model.reload()
+    let section = SharedExtensionSettingsSection(model: fixture.model)
+    let row = try firstRow(fixture)
+
+    await section.removeEverywhere(row)
+
+    #expect(await fixture.home.extensionIDs.isEmpty)
+    #expect(
+      Set(await fixture.transport.manageActions.map(\.profile)) == [fixture.first, fixture.second])
+  }
+
+  @Test func theActingProfilePrefersOneThatHoldsTheExtension() throws {
+    let holder = UUID()
+    let empty = UUID()
+    let row = SharedExtensionSettingsRow(
+      id: extensionID, name: "Example", version: "1",
+      profiles: [
+        empty: .init(name: "A", enabled: nil, pending: false, failed: false),
+        holder: .init(name: "B", enabled: true, pending: false, failed: false),
+      ])
+    let none = SharedExtensionSettingsRow(
+      id: extensionID, name: "Example", version: "1",
+      profiles: [empty: .init(name: "A", enabled: nil, pending: false, failed: false)])
+    let nobody = SharedExtensionSettingsRow(
+      id: extensionID, name: "Example", version: "1", profiles: [:])
+
+    #expect(SharedExtensionSettingsSection.actingProfileID(for: row) == holder)
+    #expect(SharedExtensionSettingsSection.actingProfileID(for: none) == empty)
+    #expect(SharedExtensionSettingsSection.actingProfileID(for: nobody) != holder)
+  }
+
+  @Test func addBackFromTheListInstallsAgain() async throws {
+    let fixture = try GlobalExtensionFixture(secondHasExtension: false, catalog: globalCatalog)
+    defer { fixture.cleanUp() }
+    await fixture.model.loadCatalog()
+    try await fixture.home.optOut(extensionID, profileID: fixture.second)
+    await fixture.model.reload()
+    let section = SharedExtensionSettingsSection(model: fixture.model)
+
+    await section.addBack(try firstRow(fixture), profileID: fixture.second)
+
+    #expect(await !fixture.home.isOptedOut(extensionID, profileID: fixture.second))
+    #expect(await fixture.transport.manageActions.map(\.profile) == [fixture.second])
+  }
+
+  @Test func theProfileDetailsOfferBothRemovalChoicesForAGlobalExtension() async throws {
+    let fixture = try GlobalExtensionFixture(secondHasExtension: true, catalog: globalCatalog)
+    defer { fixture.cleanUp() }
+    await fixture.model.loadCatalog()
+    let globalManager = manager(fixture, profile: fixture.first)
+    let localManager = manager(fixture, profile: fixture.first, global: false)
+    let globalItem = detailsItem()
+    var backCalls = 0
+    let global = ExtensionDetails(
+      model: globalManager, item: globalItem, back: { backCalls += 1 })
+    let local = ExtensionDetails(model: localManager, item: globalItem, back: {})
+
+    _ = try host(global.removalButtons)
+    _ = try host(local.removalButtons)
+    global.removeFromThisProfile()
+    await Task.yield()
+
+    #expect(global.removalMessage != local.removalMessage)
+    #expect(backCalls == 1)
+  }
+
+  @Test func removingFromAllProfilesInTheDetailsGoesBack() async throws {
+    let fixture = try GlobalExtensionFixture(secondHasExtension: true, catalog: globalCatalog)
+    defer { fixture.cleanUp() }
+    await fixture.model.loadCatalog()
+    var backCalls = 0
+    let details = ExtensionDetails(
+      model: manager(fixture, profile: fixture.first), item: detailsItem(),
+      back: { backCalls += 1 })
+
+    details.removeFromAllProfiles()
+
+    #expect(backCalls == 1)
+  }
+
+  private func detailsItem() -> ManagedExtension {
+    ManagedExtension(
+      id: extensionID, name: "Example", version: "1.2", description: "", enabled: true,
+      mayDisable: true, permissions: [], hostPermissions: [])
   }
 }

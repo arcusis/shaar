@@ -29,6 +29,46 @@ def config(root: Path, key: str, *, scope: str | None = None, path_value: bool =
         return None
 
 
+def common_directory(root: Path) -> Path:
+    return Path(git(root, "rev-parse", "--path-format=absolute", "--git-common-dir").decode().strip())
+
+
+def is_managed_directory(root: Path, path: Path) -> bool:
+    """True for the shaar-hooks directory of the main checkout or of any linked worktree."""
+    common = common_directory(root).resolve()
+    resolved = path.resolve()
+    return resolved.name == "shaar-hooks" and resolved.parent in (common, *(common / "worktrees").glob("*"))
+
+
+def unmanaged_chain(root: Path, previous: str) -> str:
+    """Follow managed launchers to the hooks they chain to.
+
+    A linked worktree can inherit core.hooksPath from the main checkout, so the path found at
+    install time may be another checkout's launcher, which would chain back into this one."""
+    seen = set()
+    while is_managed_directory(root, root / previous):
+        managed = (root / previous).resolve()
+        if managed in seen:
+            raise ValueError("Managed hook directories chain in a loop")
+        seen.add(managed)
+        saved = config_file_value(root, managed.parent / "config.worktree", "shaar.previousHooksPath")
+        if saved is None:
+            raise ValueError("Managed hook path has no saved previous hook chain")
+        previous = saved
+    return previous
+
+
+def config_file_value(root: Path, file: Path, key: str) -> str | None:
+    if not file.is_file():
+        return None
+    try:
+        return git(root, "config", "--file", str(file), "--path", "--get", key).decode().removesuffix("\n")
+    except subprocess.CalledProcessError as error:
+        if error.returncode != 1:
+            raise
+        return None
+
+
 def install_hooks(root: Path) -> Path:
     if config(root, "core.worktree", scope="--local") or config(root, "core.bare", scope="--local") == "true":
         raise ValueError("Worktree hook installation requires prior core.worktree/core.bare migration")
@@ -37,15 +77,11 @@ def install_hooks(root: Path) -> Path:
     if destination.is_symlink():
         raise ValueError("Managed hook directory must not be a symlink")
     previous = config(root, "core.hooksPath", path_value=True)
-    if previous and (root / previous).resolve() == destination.resolve():
-        previous = config(root, "shaar.previousHooksPath", scope="--worktree", path_value=True)
-        if previous is None:
-            raise ValueError("Managed hook path has no saved previous hook chain")
-    else:
-        if previous is None:
-            previous = str(Path(git(root, "rev-parse", "--path-format=absolute", "--git-common-dir").decode().strip()) / "hooks")
-        git(root, "config", "--local", "extensions.worktreeConfig", "true")
-        git(root, "config", "--worktree", "shaar.previousHooksPath", previous)
+    if previous is None:
+        previous = str(common_directory(root) / "hooks")
+    previous = unmanaged_chain(root, previous)
+    git(root, "config", "--local", "extensions.worktreeConfig", "true")
+    git(root, "config", "--worktree", "shaar.previousHooksPath", previous)
     launcher = (root / ".githooks/run.sh").read_bytes()
     destination.mkdir(parents=True, exist_ok=True)
     prior = root / previous

@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   website:
-    name: Website build, typecheck, lint and links
+    name: Website build, typecheck, lint, links and accessibility
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:
@@ -77,6 +77,7 @@ jobs:
             exit 1
           fi
           pnpm check:served
+          pnpm check:a11y
       - name: Upload built site
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v4
         with:

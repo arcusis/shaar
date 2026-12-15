@@ -22,7 +22,7 @@ The same file defines the two public limitations: `streamingNotice` (this build 
 
 ## Visual system
 
-Self-hosted Manrope provides navigation, body and headings; Newsreader italic gives display phrases a softer contrast. Fluid sizes preserve readable line lengths. The palette uses `Branding/DESIGN.md`: forest `#026748`, deep teal `#013C3C`, dark tile `#071A12`, mint `#83F0B4` and lime `#C8F736`, with warm paper and tinted dark surfaces. The master logo remains unchanged. Light/dark follows the system with an explicit override.
+Self-hosted Cabinet Grotesk and Switzer (Fontshare) provide headings and body text, and Geist Mono (Fontsource) the monospace. Fontshare's license allows self-hosting but not redistribution, so those two files are downloaded at build time into the git-ignored `website/.font-cache/`, verified against SHA-256 pins in `website/scripts/fonts.ts`, and a missing or changed font fails the build (#3853). Update the pins when Fontshare ships a new version. Fluid sizes preserve readable line lengths. The palette uses `Branding/DESIGN.md`: forest `#026748`, deep teal `#013C3C`, dark tile `#071A12`, mint `#83F0B4` and lime `#C8F736`, with warm paper and tinted dark surfaces. The master logo remains unchanged. Light/dark follows the system with an explicit override.
 
 ## Motion and accessibility
 
@@ -35,3 +35,5 @@ Browser research: [Ardia](https://ardia.dev/) supplied only the hills/sun concep
 ## Hosting boundary
 
 TypeScript generates static HTML and a small client bundle. Cloudflare Workers serves `dist/` through the assets binding, with real 404s and clean directory URLs. See [static assets](https://developers.cloudflare.com/workers/static-assets/), [HTML handling](https://developers.cloudflare.com/workers/static-assets/routing/advanced/html-handling/) and [Wrangler configuration](https://developers.cloudflare.com/workers/wrangler/configuration/). PR checks require no cloud credentials. Deployment runs only on `production` pushes with a separately provisioned token/account variable; domain configuration remains an explicit operator step. The existing Sparkle feed remains `https://arcusis.github.io/shaar/appcast.xml`; this site never publishes or proxies it.
+
+CI: `website-checks.yml` runs `check:served` and `check:a11y` against the local Wrangler server on every PR and deploy. After a deploy that actually ran, `website-deploy.yml` runs `check:served` against `https://shaar.arcusis.com` through `SITE_CHECK_ORIGIN`, so a bad live site fails the workflow (#3853).

@@ -279,6 +279,7 @@ NSArray<NSDictionary<NSString *, id> *> *ARCVisibleShaarExtensionRows(NSString *
     completion(nil, SHAAR_INVALID_ARGUMENT);
     return;
   }
+  shaar_error_code syncCode = SHAAR_OK;
   BOOL accepted = [self shaarSubmitExtensionOperation:(shaar_operation)operation
       profileID:validated tabID:nil allowsProfileOnly:YES payload:parsed
       completion:^(NSString *json, shaar_error_code code) {
@@ -287,8 +288,8 @@ NSArray<NSDictionary<NSString *, id> *> *ARCVisibleShaarExtensionRows(NSString *
         }
         NSData *data = (code == SHAAR_OK && json) ? [json dataUsingEncoding:NSUTF8StringEncoding] : nil;
         completion(data, (NSInteger)code);
-      }];
-  if (!accepted) completion(nil, SHAAR_CHROMIUM_ERROR);
+      } syncCode:&syncCode];
+  if (!accepted) completion(nil, syncCode == SHAAR_OK ? SHAAR_CHROMIUM_ERROR : syncCode);
 }
 
 - (void)shaarForgetExtensionListForProfileID:(NSString *)profileID {

@@ -59,7 +59,7 @@ Limits: the engine must be App Sandbox safe before a package with the engine pas
 
 ## Release history and contract
 
-`scripts/release-config.sh` holds the app contract: **0.3.1 (build 8)**. Published releases:
+`scripts/release-config.sh` holds the app contract: **0.3.2 (build 9)**. Published releases:
 
 | Release | Build | Published | Engine |
 | --- | --- | --- | --- |
@@ -67,6 +67,7 @@ Limits: the engine must be App Sandbox safe before a package with the engine pas
 | v0.2.1 | 3 | 2026-11-22 | `engine-157.0.8103.51-shaar.50` |
 | v0.3.0 | 4 | 2026-12-09 | `engine-157.0.8103.51-shaar.56` |
 | v0.3.1 | 8 | 2026-12-13 | `engine-157.0.8103.51-shaar.59` |
+| v0.3.2 | 9 | 2026-12-13 | `engine-157.0.8103.51-shaar.61` |
 
 The engine tag in `ThirdParty/ChromiumEngine/pin.json` is separate from the app version. See [[Shaar_0.3_Releases]] for the 0.3 scope and limits. `website/src/content.ts` holds one version constant for the public download links and changes only after the release is public. `scripts/sparkle-fixture.json` stays on its pinned v0.1.0 update fixture. The bundle's Info.plist and appcast derive their values from `scripts/release-config.sh` rather than pinning another version.
 

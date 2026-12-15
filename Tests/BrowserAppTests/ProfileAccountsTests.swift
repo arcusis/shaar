@@ -125,8 +125,9 @@ struct ProfileAccountsTests {
   }
 
   @Test @MainActor func aProfileKeepsOneAccountPerProviderInConnectionOrder() {
-    let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).json")
-    defer { try? FileManager.default.removeItem(at: file) }
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let file = root.appending(path: "preferences.json")
+    defer { try? FileManager.default.removeItem(at: root) }
     let profile = UUID()
     let store = BrowserPreferencesStore(fileURL: file)
     store.setAccount(ConnectedAccount(provider: .google, email: "old@example.com"), for: profile)
@@ -195,8 +196,9 @@ struct ProfileAccountsTests {
 
 extension ProfileAccountsTests {
   @Test @MainActor func profileAccountPreferencesPersistAcrossReload() throws {
-    let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).json")
-    defer { try? FileManager.default.removeItem(at: file) }
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let file = root.appending(path: "preferences.json")
+    defer { try? FileManager.default.removeItem(at: root) }
     let profile = UUID()
     let account = ConnectedAccount(provider: .google, email: "member@example.test")
     let store = BrowserPreferencesStore(fileURL: file)

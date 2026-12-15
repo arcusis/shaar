@@ -14,6 +14,7 @@ import sys
 from pathlib import Path
 
 from ci_support import Commands, ROOT
+from git_content import snapshot, working_tree_id
 
 
 def pin_errors(root: Path) -> list[str]:
@@ -42,6 +43,20 @@ def tracked_shell_files() -> list[str]:
     return [name for name in files if name.endswith(".sh") and not name.startswith("ThirdParty/")]
 
 
+def gitleaks_command(report: str) -> list[str]:
+    return ["gitleaks", "dir", "--no-banner", "--redact", "--ignore-gitleaks-allow", "--log-level", "warn",
+            "--report-format", "json", "--report-path", report, "."]
+
+
+def run_gitleaks(checks: Commands) -> int:
+    """CI checks out tracked files only. Locally, scan a snapshot so ignored outputs and build/ are skipped."""
+    if os.environ.get("GITHUB_ACTIONS"):
+        return checks.run("gitleaks", gitleaks_command("build/ci/fast/gitleaks.json"))
+    report = str(checks.directory / "gitleaks.json")
+    with snapshot(ROOT, working_tree_id(ROOT)) as (source, environment):
+        return checks.run("gitleaks", gitleaks_command(report), cwd=source, env=environment)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pins-only", action="store_true")
@@ -56,10 +71,10 @@ def main() -> int:
     ) if selected]
     if options.pins_only and incompatible:
         parser.error("--pins-only cannot be combined with " + ", ".join(incompatible))
-    errors = pin_errors(ROOT)
-    for error in errors:
-        print(error, file=sys.stderr)
     if options.pins_only:
+        errors = pin_errors(ROOT)
+        for error in errors:
+            print(error, file=sys.stderr)
         return int(bool(errors))
     checks = Commands("fast")
     commands = [
@@ -72,8 +87,7 @@ def main() -> int:
         ("actionlint", ["actionlint", "-color"]),
         ("shellcheck", ["shellcheck", "-x", *tracked_shell_files()]),
         ("pins", [sys.executable, __file__, "--pins-only"]),
-        ("gitleaks", ["gitleaks", "dir", "--no-banner", "--redact", "--ignore-gitleaks-allow", "--log-level", "warn",
-                      "--report-format", "json", "--report-path", "build/ci/fast/gitleaks.json", "."]),
+        ("gitleaks", None),
         ("secret-history", [sys.executable, "scripts/check-secret-history.py",
                             *(["--tree-only"] if options.snapshot_only else [])]),
         ("python", [sys.executable, "scripts/test-python.py", "--junit", "build/ci/fast/python.xml"]),
@@ -85,7 +99,10 @@ def main() -> int:
     elif options.skip_python:
         commands = [command for command in commands if command[0] != "python"]
     for name, arguments in commands:
-        checks.run(name, arguments)
+        if name == "gitleaks":
+            run_gitleaks(checks)
+        else:
+            checks.run(name, arguments)
     return checks.finish()
 
 

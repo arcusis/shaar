@@ -86,6 +86,14 @@ class ReleaseAppStoreOptionTests(unittest.TestCase):
         self.assertIn("SHAAR_MOCK_KEYCHAIN", result.stderr)
         self.assertNotIn("unexpected", result.stderr)
 
+    def test_missing_python_names_the_bootstrap_command_before_any_tool_runs(self):
+        result = self._run(env={"PYTHON": str(self.tools / "missing/bin/python")})
+
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("python3.13 -m venv .venv", result.stderr)
+        self.assertIn("scripts/release-requirements.txt", result.stderr)
+        self.assertNotIn("unexpected", result.stderr)
+
     def test_missing_profile_stops_before_any_tool_runs(self):
         result = self._run()
 

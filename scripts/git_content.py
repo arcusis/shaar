@@ -69,6 +69,15 @@ def push_base(root: Path, head: str, remote: str) -> str:
     return object_id(git(root, "merge-base", commit_id(root, head), "origin/production").decode().strip())
 
 
+def working_tree_id(root: Path) -> str:
+    """Write the tracked plus untracked-not-ignored working files as a tree, leaving the real index alone."""
+    with tempfile.TemporaryDirectory(prefix="shaar-worktree-index-") as temporary:
+        environment = dict(os.environ, GIT_INDEX_FILE=str(Path(temporary) / "index"))
+        names = git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+        git(root, "update-index", "--add", "--remove", "-z", "--stdin", env=environment, input=names)
+        return object_id(git(root, "write-tree", env=environment).decode().strip())
+
+
 def detached_environment(root: Path) -> dict[str, str]:
     environment = dict(os.environ)
     for name in git(root, "rev-parse", "--local-env-vars").decode().splitlines():

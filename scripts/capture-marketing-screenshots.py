@@ -7,7 +7,7 @@
 
 Build: bash scripts/bundle-app.sh --with-engine --verification
 Run: .venv/bin/python scripts/capture-marketing-screenshots.py
-Dependencies: .venv/bin/python -m pip install Pillow==13.0.0 imagequant==1.1.5
+Dependencies: .venv/bin/python -m pip install --require-hashes --only-binary=:all: -r marketing/requirements.txt
 No desktop capture or window activation is used.
 """
 

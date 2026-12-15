@@ -57,7 +57,7 @@ private func legacyOpenPageKeys(in session: BrowserSession) -> Set<String> {
   let openURLs =
     session.selectedSpace.tabs.map(\.url)
     + session.favoritePages.filter { favoriteIDs.contains($0.favoriteID) }.map(\.tab.url)
-  return Set(openURLs.map { CommandLauncher.pageKey($0.absoluteString) })
+  return Set(openURLs.map { CommandText.pageKey($0.absoluteString) })
 }
 
 private func commandOpenPageSetSession(tabCount: Int) throws -> BrowserSession {

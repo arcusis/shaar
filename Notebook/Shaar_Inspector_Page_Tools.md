@@ -24,7 +24,7 @@ Simulations use an owned DevTools session lease because the pinned bridge detach
 
 ## Local bug reports
 
-Create bug report writes one ZIP to the profile's Downloads and opens its Library entry. The archive contains a real viewport PNG, bounded console messages, environment/viewport/simulation metadata, a page-level HAR and a capture-scope README. Cookie and authorization HAR header values are redacted by default; inclusion requires the explicit checkbox. URLs, console text and screenshot content are not redacted. Nothing is uploaded.
+Create bug report writes one ZIP to the profile's Downloads and opens its Library entry. The archive contains a real viewport PNG, bounded console messages, environment/viewport/simulation metadata, a page-level HAR and a capture-scope README. Cookie and authorization HAR header values are redacted by default; inclusion requires the explicit checkbox. URLs, console text and screenshot content are not redacted. Nothing is uploaded. A failed report shows the Inspector's own message (`InspectorPageToolsModel.failureMessage(for:)`); only a failed archive write asks the user to check available storage.
 
 HAR matching requires the same URL and a nearby resource start time, avoiding attribution of later request headers to an earlier navigation. Unknown phase timings use `-1`; the total observed duration remains separate. Report staging uses owner-only directories/files and fixed member names, with a 64 MiB aggregate limit.
 

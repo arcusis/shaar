@@ -6,11 +6,17 @@
 
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
 from git_content import git, object_id, push_base, push_updates, snapshot
+from hook_test_selection import Selection, select_suites
+from leak_check import message_errors, read_allowlist, staged_errors
 from sensitive_files import policy_errors
+
+HOOK_STAGES = ("pre-commit", "commit-msg", "pre-push")
+SWIFT_INPUTS = ("Sources", "Tests", "Package.swift", "Package.resolved", "Plugins")
 
 
 def config(root: Path, key: str, *, scope: str | None = None, path_value: bool = False) -> str | None:
@@ -43,7 +49,7 @@ def install_hooks(root: Path) -> Path:
     launcher = (root / ".githooks/run.sh").read_bytes()
     destination.mkdir(parents=True, exist_ok=True)
     prior = root / previous
-    names = {"pre-commit", "pre-push"}
+    names = set(HOOK_STAGES)
     if prior.is_dir():
         names.update(path.name for path in prior.iterdir()
                      if path.is_file() and os.access(path, os.X_OK) and not path.name.endswith(".sample"))
@@ -70,23 +76,89 @@ def chain_previous(root: Path, stage: str, arguments: list[str], data: bytes | N
     return subprocess.run([str(hook), *arguments], cwd=root, input=data, env=environment).returncode
 
 
-def check_tree(root: Path, tree: str, *, head: str | None = None, base: str | None = None) -> int:
-    errors = policy_errors(root, tree)
+def report(errors: list[str]) -> int:
     for error in errors:
         print(error, file=sys.stderr)
-    if errors:
+    return int(bool(errors))
+
+
+def current_head(root: Path) -> str | None:
+    try:
+        return object_id(git(root, "rev-parse", "--verify", "HEAD^{commit}").decode().strip())
+    except subprocess.CalledProcessError:
+        return None
+
+
+def check_tree(root: Path, tree: str, *, head: str | None = None, base: str | None = None,
+               selection: Selection | None = None) -> int:
+    """Run the shared gates on a snapshot of tree.
+
+    Without a selection every gate runs, including the full Python suite (pre-push). With one,
+    the Python suite is limited to the selected modules and runs after the other gates."""
+    if report(policy_errors(root, tree)):
         return 1
     interpreter = root / ".venv/bin/python"
     if not interpreter.is_file():
         raise ValueError("Configured .venv Python is missing")
-    with snapshot(root, tree, head=head) as (source, environment):
+    # An unborn pre-commit snapshot borrows the history of HEAD so tests that read Git history work.
+    with snapshot(root, tree, head=head or current_head(root)) as (source, environment):
         environment["PATH"] = str(root / "build/ci-tools") + os.pathsep + environment.get("PATH", "")
         environment.pop("CI_BASE_SHA", None)
         environment.pop("CI_HEAD_SHA", None)
         if base:
             environment.update(CI_BASE_SHA=base, CI_HEAD_SHA=head)
-        arguments = [str(interpreter), "scripts/ci-checks.py", *([] if head else ["--snapshot-only"])]
-        return subprocess.run(arguments, cwd=source, env=environment).returncode
+        arguments = [str(interpreter), "scripts/ci-checks.py", *([] if head else ["--snapshot-only"]),
+                     *(["--skip-python"] if selection is not None else [])]
+        status = subprocess.run(arguments, cwd=source, env=environment).returncode
+        if status or selection is None or not selection.runs_python:
+            return status
+        patterns = [] if selection.python_full else [
+            argument for pattern in selection.python_patterns for argument in ("--pattern", pattern)]
+        return subprocess.run([str(interpreter), "scripts/test-python.py", *patterns],
+                              cwd=source, env=environment).returncode
+
+
+def staged_paths(root: Path) -> list[str]:
+    output = git(root, "-c", "core.quotePath=false", "diff", "--cached", "--name-only", "--no-renames", "-z")
+    return [os.fsdecode(name) for name in output.split(b"\0") if name]
+
+
+def unstaged_swift_inputs(root: Path) -> list[str]:
+    output = git(root, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all",
+                 "--", *SWIFT_INPUTS)
+    changed = [record for record in output.split(b"\0")
+               if record[:2] == b"??" or record[1:2] not in (b" ", b"")]
+    return [record[3:].decode() for record in changed if not record.endswith(b".py")]
+
+
+def run_swift_tests(root: Path, selection: Selection) -> int:
+    """Swift builds are too slow to repeat in a snapshot, so the working tree builds and must match the index."""
+    if not selection.runs_swift:
+        return 0
+    if not shutil.which("swift"):
+        raise ValueError("The Swift toolchain is required to run the selected Swift tests")
+    dirty = unstaged_swift_inputs(root)
+    if dirty:
+        raise ValueError(f"Swift tests run in the working tree, which has {len(dirty)} unstaged Swift "
+                         "change(s) beyond the commit. Stage or stash them first")
+    return subprocess.run(["swift", "test", *selection.swift_arguments], cwd=root).returncode
+
+
+def check_staged(root: Path) -> int:
+    """Pre-commit: leak scan of the index, shared gates on its snapshot, then the selected tests."""
+    if report(staged_errors(root)):
+        return 1
+    selection = select_suites(staged_paths(root))
+    print(selection.describe(), file=sys.stderr)
+    tree = object_id(git(root, "write-tree").decode().strip())
+    return check_tree(root, tree, selection=selection) or run_swift_tests(root, selection)
+
+
+def check_message(root: Path, arguments: list[str]) -> int:
+    if len(arguments) != 1:
+        raise ValueError("commit-msg expects the message file path")
+    message = Path(arguments[0]).read_bytes().decode("utf-8", errors="replace")
+    return report(message_errors(message, "commit message", read_allowlist(root, None), strip_comments=True))
 
 
 def run_hook(root: Path, stage: str, arguments: list[str], data: bytes | None = None) -> int:
@@ -94,7 +166,9 @@ def run_hook(root: Path, stage: str, arguments: list[str], data: bytes | None = 
     if status:
         return status
     if stage == "pre-commit":
-        return check_tree(root, object_id(git(root, "write-tree").decode().strip()))
+        return check_staged(root)
+    if stage == "commit-msg":
+        return check_message(root, arguments)
     if stage != "pre-push":
         raise ValueError("Unsupported hook stage")
     for head, remote in push_updates(data or b""):

@@ -1,0 +1,210 @@
+{
+  "version": 1,
+  "ignored_paths": [
+    {
+      "path": "Sources/BrowserCore/Resources/public_suffix_list.dat",
+      "reason": "Vendored Public Suffix List; its registry contact addresses are public upstream data"
+    },
+    {
+      "path": "Sources/ArcusisBrowser/Resources/InspectorAudit/*",
+      "reason": "Vendored axe-core bundle"
+    },
+    {
+      "path": "ThirdParty/axe-core/*",
+      "reason": "Vendored axe-core"
+    },
+    {
+      "path": "ThirdParty/PublicSuffix/*",
+      "reason": "Vendored Public Suffix List and its license"
+    },
+    {
+      "path": "ThirdParty/TrackerRules/*",
+      "reason": "Vendored tracker rule lists"
+    },
+    {
+      "path": "ThirdParty/FrameworkDevTools/*",
+      "reason": "Vendored DevTools framework pin and notices"
+    },
+    {
+      "path": "ThirdParty/ChromiumEngine/notices/*",
+      "reason": "Upstream license and notice texts name their authors"
+    },
+    {
+      "path": "THIRD_PARTY_NOTICES.md",
+      "reason": "Upstream license texts name their authors"
+    },
+    {
+      "path": "CREDITS.md",
+      "reason": "Upstream credits name their authors"
+    },
+    {
+      "path": "scripts/leak-allowlist.json",
+      "reason": "The allowlist names the fixtures it permits; reviewers read every change to it by hand"
+    }
+  ],
+  "allow": [
+    {
+      "kind": "email",
+      "value": "*@example.com",
+      "reason": "Reserved documentation or test domain that cannot reach a real mailbox"
+    },
+    {
+      "kind": "email",
+      "value": "*@*.example.com",
+      "reason": "Reserved documentation or test domain that cannot reach a real mailbox"
+    },
+    {
+      "kind": "email",
+      "value": "*@example.org",
+      "reason": "Reserved documentation or test domain that cannot reach a real mailbox"
+    },
+    {
+      "kind": "email",
+      "value": "*@*.example.org",
+      "reason": "Reserved documentation or test domain that cannot reach a real mailbox"
+    },
+    {
+      "kind": "email",
+      "value": "*@example.net",
+      "reason": "Reserved documentation or test domain that cannot reach a real mailbox"
+    },
+    {
+      "kind": "email",
+      "value": "*@*.example.net",
+      "reason": "Reserved documentation or test domain that cannot reach a real mailbox"
+    },
+    {
+      "kind": "email",
+      "value": "*@*.example",
+      "reason": "Reserved documentation or test domain that cannot reach a real mailbox"
+    },
+    {
+      "kind": "email",
+      "value": "*@*.test",
+      "reason": "Reserved documentation or test domain that cannot reach a real mailbox"
+    },
+    {
+      "kind": "email",
+      "value": "*@*.invalid",
+      "reason": "Reserved documentation or test domain that cannot reach a real mailbox"
+    },
+    {
+      "kind": "email",
+      "value": "*@*.localhost",
+      "reason": "Reserved documentation or test domain that cannot reach a real mailbox"
+    },
+    {
+      "kind": "email",
+      "value": "*@users.noreply.github.com",
+      "reason": "GitHub privacy address used for web commits and co-author trailers"
+    },
+    {
+      "kind": "email",
+      "value": "noreply@github.com",
+      "reason": "GitHub system sender"
+    },
+    {
+      "kind": "email",
+      "value": "support@github.com",
+      "reason": "Address Dependabot writes into its own commit trailers"
+    },
+    {
+      "kind": "email",
+      "value": "git@github.com",
+      "reason": "SSH clone URL user, not a mailbox"
+    },
+    {
+      "kind": "email",
+      "value": "*@orbit.shaar.arcusis.com",
+      "reason": "Fictional accounts of the Orbit demo workspace in the marketing app preview"
+    },
+    {
+      "kind": "email",
+      "value": "alex@gmail.com",
+      "reason": "Fixture account in connected-account tests",
+      "paths": [
+        "Tests/BrowserAppTests/*"
+      ]
+    },
+    {
+      "kind": "email",
+      "value": "person@outlook.com",
+      "reason": "Fixture account in sign-in page tests",
+      "paths": [
+        "Tests/BrowserAppTests/*"
+      ]
+    },
+    {
+      "kind": "email",
+      "value": "alex@arcusis.com",
+      "reason": "Fixture work account in link-routing tests",
+      "paths": [
+        "Tests/BrowserAppTests/MiniLinkRouterTests.swift"
+      ]
+    },
+    {
+      "kind": "email",
+      "value": "secret@host.org",
+      "reason": "Fixture URL credential for credential-stripping tests",
+      "paths": [
+        "Tests/BrowserAppTests/*"
+      ]
+    },
+    {
+      "kind": "email",
+      "value": "secret@www.icloud.com",
+      "reason": "Fixture URL credential for credential-stripping tests",
+      "paths": [
+        "Tests/BrowserAppTests/*"
+      ]
+    },
+    {
+      "kind": "email",
+      "value": "secret@meet.google.com",
+      "reason": "Fixture URL credential for credential-stripping tests",
+      "paths": [
+        "Tests/BrowserAppTests/*"
+      ]
+    },
+    {
+      "kind": "home-path",
+      "value": "/Users/test",
+      "reason": "Generic placeholder or system account, not a person"
+    },
+    {
+      "kind": "home-path",
+      "value": "/Users/example",
+      "reason": "Generic placeholder or system account, not a person"
+    },
+    {
+      "kind": "home-path",
+      "value": "/Users/developer",
+      "reason": "Generic placeholder or system account, not a person"
+    },
+    {
+      "kind": "home-path",
+      "value": "/Users/someone",
+      "reason": "Generic placeholder or system account, not a person"
+    },
+    {
+      "kind": "home-path",
+      "value": "/Users/shared",
+      "reason": "Generic placeholder or system account, not a person"
+    },
+    {
+      "kind": "home-path",
+      "value": "/Users/guest",
+      "reason": "Generic placeholder or system account, not a person"
+    },
+    {
+      "kind": "home-path",
+      "value": "/Users/runner",
+      "reason": "Generic placeholder or system account, not a person"
+    },
+    {
+      "kind": "home-path",
+      "value": "/home/runner",
+      "reason": "Home directory of hosted CI runners"
+    }
+  ]
+}

@@ -90,11 +90,13 @@ def main() -> int:
         ("gitleaks", None),
         ("secret-history", [sys.executable, "scripts/check-secret-history.py",
                             *(["--tree-only"] if options.snapshot_only else [])]),
+        ("content-leaks", [sys.executable, "scripts/check-content-leaks.py",
+                           *(["--tree-only"] if options.snapshot_only else [])]),
         ("python", [sys.executable, "scripts/test-python.py", "--junit", "build/ci/fast/python.xml"]),
     ]
     if options.docs_only:
         commands = [command for command in commands if command[0] in {
-            "sensitive-files", "notebook", "gitleaks", "secret-history"
+            "sensitive-files", "notebook", "gitleaks", "secret-history", "content-leaks"
         }]
     elif options.skip_python:
         commands = [command for command in commands if command[0] != "python"]

@@ -194,8 +194,8 @@ class HookTests(unittest.TestCase):
     def test_missing_ci_baseline_fails_closed(self):
         with patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}, clear=True), \
                 patch.object(sys, "argv", ["check-secret-history.py"]), \
-                patch.object(HISTORY, "commit_id", return_value="a" * 40), \
-                patch.object(HISTORY, "git", return_value=("a" * 40).encode()):
+                patch.object(git_content, "commit_id", return_value="a" * 40), \
+                patch.object(git_content, "git", return_value=("a" * 40).encode()):
             with self.assertRaisesRegex(ValueError, "CI_BASE_SHA"):
                 HISTORY.main()
 

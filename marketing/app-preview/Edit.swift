@@ -24,7 +24,7 @@ func load(_ name: String) -> CIImage {
   guard let image = CIImage(contentsOf: output.appendingPathComponent(name)) else {
     fatalError("Missing capture \(name)")
   }
-  if !name.hasPrefix("pip-") { cache[name] = image }
+  cache[name] = image
   return image
 }
 
@@ -107,7 +107,7 @@ func edit(_ n: Int) -> CIImage {
     0, 60, 90, 120, 150, 210, 240, 285, 330, 360, 390, 420, 450, 465, 540, 570, 585, 630, 660, 735,
     750, 780, 825, 855, 900,
   ]
-  let captions = [0, 1, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 6, 7, 7, 7, 8, 9, 9, 10, 10, 11]
+  let captions = [0, 1, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 6, 7, 7, 7, 7, 8, 8, 9, 9, 10]
   let i = cuts.lastIndex(where: { $0 <= n })!
   let u = CGFloat(n - cuts[i]) / CGFloat(cuts[i + 1] - cuts[i])
   let t = 0.57 * u + 0.43 * ease(u)
@@ -158,13 +158,9 @@ func edit(_ n: Int) -> CIImage {
     let consent = inset(load("consent.png"), w, 960 - w / 2, 33, over: base)
     bg = click(n, at: 629, x: 960 + w * 0.312, y: 33 + w * 0.671, scale: 0.78, on: consent)
   case 18:
-    let travel = ease(u * 3)
-    let width = 1290 - 485 * travel - 25 * t
-    let base = shot("notes", 2380 - 170 * t, 0, 67)
-    let video = load("pip-\(n-660).jpg")
-    let controls = load("controls.png").sized(960).fade(ease((u - 0.36) * 6) * ease((0.89 - u) * 6))
-    bg = inset(
-      controls.composited(over: video), width, hebrew ? 1920 - width - 451 - 565 * travel : 451 + 565 * travel, 65 + 110 * travel, over: base)
+    // Closer on the presenter in the same captured meeting.
+    let w = 1800 - 60 * t
+    bg = shot("meeting", w, 1420 - w / 2, 845 - w * 9 / 32)
   case 19: bg = shot("profile0", 2420 - 80 * t, 0, 67)
   case 20: bg = shot("inspect", 2110 - 87 * t, 425, 155)
   case 21:
@@ -175,7 +171,7 @@ func edit(_ n: Int) -> CIImage {
   default: bg = shot("gateway", 2220 + 190 * t, 0, 154)
   }
   let label = captions[i]
-  if label == 11 { return bg }
+  if label == 10 { return bg }
   let first = cuts[captions.firstIndex(of: label)!]
   let last = cuts[captions.lastIndex(of: label)! + 1]
   let enter = label == 0 ? 1 : ease(CGFloat(n - first + 4) / 7)

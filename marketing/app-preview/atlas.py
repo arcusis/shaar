@@ -13,9 +13,12 @@ from urllib.parse import quote
 
 import numpy as np
 from fontTools.ttLib import TTFont
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, features
 
 hebrew = os.environ.get("SHAAR_MARKETING_LOCALE") == "he"
+if hebrew and not features.check("raqm"):
+    # Without libraqm Pillow draws Hebrew in logical order, which reads backwards.
+    raise SystemExit("Hebrew needs Pillow with libraqm; see README.md.")
 out = Path("output-he" if hebrew else "output")
 strings = json.loads(Path("he.json").read_text())["strings"] if hebrew else {}
 
@@ -275,9 +278,8 @@ page(
     0,
     """<section><h2>Design review</h2><button class="off">Join meeting</button><small class="on">Mia is presenting</small></section>
 <video id="v" muted playsinline preload="auto" ></video>
-<script>const v=document.querySelector("video"),c=document.createElement("canvas"); c.width=960;c.height=540;
-fetch("review.webm").then(r=>r.blob()).then(b=>v.src=URL.createObjectURL(b));
-function frame(){c.getContext("2d").drawImage(v,0,0);return c.toDataURL("image/jpeg",.98)}</script>""",
+<script>const v=document.querySelector("video");
+fetch("review.webm").then(r=>r.blob()).then(b=>v.src=URL.createObjectURL(b));</script>""",
 )
 for i, slugs in enumerate(
     [

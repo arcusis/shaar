@@ -322,8 +322,9 @@ struct ExtensionManagementTests {
   }
 
   @Test @MainActor func developerModePersistsAndUnpackedLoadReportsTheEngineRefusal() throws {
-    let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).json")
-    defer { try? FileManager.default.removeItem(at: file) }
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let file = root.appending(path: "preferences.json")
+    defer { try? FileManager.default.removeItem(at: root) }
     let profile = UUID()
     let store = BrowserPreferencesStore(fileURL: file)
     store.setExtensionDeveloperMode(true, for: profile)
@@ -533,8 +534,9 @@ struct ExtensionManagementTests {
   }
 
   @Test @MainActor func pinnedExtensionsPersistPerProfile() throws {
-    let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).json")
-    defer { try? FileManager.default.removeItem(at: file) }
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let file = root.appending(path: "preferences.json")
+    defer { try? FileManager.default.removeItem(at: root) }
     let work = UUID()
     let personal = UUID()
     let store = BrowserPreferencesStore(fileURL: file)

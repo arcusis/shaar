@@ -121,7 +121,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
   private(set) var settingsController: BrowserSettingsController?
   private var privateHost: PrivateBrowserHost?
   var privateWindowOwners: [PrivateBrowserHost.Owner] { privateHost?.ownedWindows ?? [] }
-  private var miniWindows: [String: MiniBrowserController] = [:]
+  private(set) var miniWindows: [String: MiniBrowserController] = [:]
   private(set) var accountSignIns: [String: ProfileAccountSignIn] = [:]
   private(set) var profileOnboarding: ProfileOnboardingWindow?
   private(set) var firstRunSetup: FirstRunSetupWindow?
@@ -175,12 +175,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     workspace.onRestoreSessionBackup = { [weak self] backup in
       self?.restoreSessionBackup(backup)
     }
-    events.onQuitRequested = { [weak self] in
-      self?.flushGeometry()
-      self?.workspace.capturePreCloseBackup()
-      self?.workspace.persistSnapshot()
-      try? self?.workspace.flushSaves()
-    }
+    events.onQuitRequested = { [weak self] in self?.persistQuitSnapshot() }
     events.onQuitCancelled = { [weak self] in self?.restartRequested = false }
   }
 
@@ -1015,6 +1010,14 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     for context in contexts.values { saveGeometry(context) }
   }
 
+  /// Quit and update relaunch share this. It must run before `detach()` stops observing windows.
+  func persistQuitSnapshot() {
+    flushGeometry()
+    workspace.capturePreCloseBackup()
+    workspace.persistSnapshot()
+    try? workspace.flushSaves()
+  }
+
   func detach() {
     if fileOpenHandlerInstalled {
       NSAppleEventManager.shared().removeEventHandler(
@@ -1323,8 +1326,10 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       let id = mini.engine.windowID
       miniWindows[id] = mini
       mini.onClosed = { [weak self] in self?.miniWindows[id] = nil }
-      mini.onProfileChange = { [weak self, weak target] destination, currentURL in
-        guard let self, let target else { return false }
+      mini.onProfileChange = { [weak self, weak mini] destination, currentURL in
+        guard let self, let mini,
+          let target = self.contexts.values.first(where: { $0.store === mini.target })
+        else { return false }
         if let host = currentURL.flatMap({ MiniLinkRouter.routingHost(for: $0) }) ?? initialHost {
           self.preferences.setMiniLinkSpaceID(destination, forHost: host)
         }
@@ -1656,20 +1661,60 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     }
     guard let context = contexts.removeValue(forKey: id) else { return }
     appClosingWindows.remove(id)
-    engineRequestedWindows.remove(context.nativeID)
-    authoredPopupWindows.remove(context.nativeID)
+    let wasEngineRequested = engineRequestedWindows.remove(context.nativeID) != nil
+    let wasAuthoredPopup = authoredPopupWindows.remove(context.nativeID) != nil
     stopObserving(context)
     saveGeometry(context)
     if !quitting {
       context.store.save()
-      lastClosedWindowSnapshot = workspace.workspace.window(id)
-      workspace.saveLastClosedWindow(lastClosedWindowSnapshot)
+      let snapshot = workspace.workspace.window(id)
+      if Self.shouldRecordClosedWindow(
+        snapshot, isPopup: wasEngineRequested || wasAuthoredPopup)
+      {
+        lastClosedWindowSnapshot = snapshot
+        workspace.saveLastClosedWindow(snapshot)
+      }
       do { try workspace.removeWindow(id) } catch { report(error) }
+      retargetMiniWindows(closing: context)
     } else {
       workspace.capturePreCloseBackup()
       workspace.persistSnapshot()
     }
     onClosed?(id, quitting)
+  }
+
+  /// Popups and windows without tabs must not replace the window Reopen Last Closed Window offers.
+  static func shouldRecordClosedWindow(_ window: WorkspaceWindow?, isPopup: Bool) -> Bool {
+    guard !isPopup, let window else { return false }
+    return window.session.spaces.contains { !$0.tabs.isEmpty }
+  }
+
+  private func retargetMiniWindows(closing context: NativeBrowserContext) {
+    for mini in Array(miniWindows.values) where mini.target === context.store {
+      if let replacement = miniReplacement(for: mini, excluding: context) {
+        mini.retarget(to: replacement.store, window: replacement.window)
+      } else {
+        events.runtime.closeWindowID(mini.engine.windowID)
+      }
+    }
+  }
+
+  private func retargetMiniWindows(
+    from old: NativeBrowserContext, to replacement: NativeBrowserContext
+  ) {
+    for mini in miniWindows.values where mini.target === old.store {
+      mini.retarget(to: replacement.store, window: replacement.window)
+    }
+  }
+
+  private func miniReplacement(
+    for mini: MiniBrowserController, excluding closing: NativeBrowserContext
+  ) -> NativeBrowserContext? {
+    let candidates = [activeContext].compactMap { $0 } + Array(contexts.values)
+    return candidates.first { candidate in
+      candidate !== closing && !candidate.engine.isClosed
+        && candidate.store.session.spaces.contains { $0.profileID == mini.profileID }
+    }
   }
 
   private func requestCloseWindow(_ context: NativeBrowserContext) {
@@ -1690,9 +1735,11 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     contexts[id] = nil
     do {
       try attach(id, source: frame, nativeWindowID: UUID().uuidString)
+      if let replacement = contexts[id] { retargetMiniWindows(from: context, to: replacement) }
       if presentation == .visible { contexts[id]?.window.makeKeyAndOrderFront(nil) }
     } catch {
       report(error)
+      retargetMiniWindows(closing: context)
     }
   }
 
@@ -2053,6 +2100,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
         LaunchExperience.shared.present()
         #if !SHAAR_APPSTORE
           host?.updater = AppUpdater.forMainBundle { [weak host] in
+            host?.persistQuitSnapshot()
             host?.detach()
             try? host?.workspace.flushSaves()
             host?.workspace.markCleanShutdown()

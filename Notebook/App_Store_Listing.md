@@ -10,6 +10,8 @@ python3 scripts/appstore_listing.py media --screenshots <dir> --preview <mp4> [-
 
 English (`en-US`) is the primary locale. `localizations` adds other locales, today Hebrew (`he`), with their own subtitle, promotional text, description and keywords; `apply` creates a missing localization. The Hebrew text follows [[Hebrew_Glossary]] and is written for Hebrew readers, not translated line by line. Until a locale has its own screenshots and app preview, App Store Connect shows the primary locale's media.
 
+`apply` edits the app info record in an editable state (not the read-only live one) and sends `availableInNewTerritories` by creating the app availability record, since a territory entry cannot carry it; that call is unverified against the live API.
+
 Change the listing by editing `listing.json` and running `apply`; edits made only in App Store Connect are overwritten on the next `apply`. `media` refuses to add to a screenshot or preview set that already has assets: remove them in App Store Connect first.
 
 ## Decisions

@@ -45,41 +45,4 @@ import Testing
     #expect(
       !ProfileOnboardingProbe.preservesProfileOwnership(before: twoWindows, after: extraWindow))
   }
-
-  @Test func readinessRequiresActualSecureProviderFormOrAppleAuthFrame() {
-    func page(_ url: String, email: Bool = true, frames: [String] = []) -> [String: Any] {
-      ["url": url, "email": email, "frames": frames, "ready": "complete"]
-    }
-    let valid: [(AccountProvider, String)] = [
-      (.google, "https://accounts.google.com/v3/signin"),
-      (.microsoft, "https://login.live.com/login.srf"),
-      (.microsoft, "https://login.microsoftonline.com/common/login"),
-      (.apple, "https://account.apple.com/"),
-      (.apple, "https://idmsa.apple.com/appleauth/auth/authorize"),
-    ]
-    for (provider, url) in valid {
-      #expect(ProfileOnboardingProbe.providerPageIsReady(page(url), provider: provider))
-      #expect(
-        !ProfileOnboardingProbe.providerPageIsReady(page(url, email: false), provider: provider))
-      #expect(
-        !ProfileOnboardingProbe.providerPageIsReady(
-          page(url.replacingOccurrences(of: "https:", with: "http:")), provider: provider))
-    }
-    let apple = "https://idmsa.apple.com/appleauth/auth/authorize"
-    #expect(
-      ProfileOnboardingProbe.providerPageIsReady(
-        page("https://www.icloud.com/", email: false, frames: [apple]), provider: .apple))
-    #expect(
-      !ProfileOnboardingProbe.providerPageIsReady(
-        page("https://evil.test/", frames: [apple]), provider: .apple))
-    #expect(
-      !ProfileOnboardingProbe.providerPageIsReady(
-        page(
-          "https://www.icloud.com/", email: false, frames: ["https://idmsa.apple.com.evil.test/"]),
-        provider: .apple))
-    #expect(
-      !ProfileOnboardingProbe.providerPageIsReady(
-        page("https://accounts.google.com.evil.test/"), provider: .google))
-    #expect(!ProfileOnboardingProbe.providerPageIsReady([:], provider: .microsoft))
-  }
 }

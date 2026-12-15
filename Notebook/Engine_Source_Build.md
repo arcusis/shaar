@@ -10,7 +10,7 @@ Normal bundles, CI and releases fetch the prebuilt archive pinned in `ThirdParty
 python3 scripts/build-chromium-157-source.py /path/to/fresh/build-root
 ```
 
-The runner creates fresh Chromium, ungoogled-chromium and ungoogled-chromium-macos checkouts under the build root. It applies the pinned upstream stack, copies the Shaar layer, applies the manifest patch list, records `applied-patches.json`, generates `Release_GN_arm64`, builds `chrome_framework` and the layer unit tests, and runs them. Options `--prepare-only`, `--resume-after-sync`, `--resume-after-core` and `--resume-after-upstream` stop or resume the stages; `--chromium-reference` accepts a local object reference while checkout files stay fresh. The builder uses `SHAAR_BUILD_WRAPPER` when set, otherwise `autoninja`.
+The runner creates fresh Chromium, ungoogled-chromium and ungoogled-chromium-macos checkouts under the build root. It applies the pinned upstream stack, copies the Shaar layer, applies the manifest patch list, records `applied-patches.json`, generates `Release_GN_arm64`, builds `chrome_framework` and the layer unit tests, and runs them with a gtest JSON report. The result (counts, binary SHA-256, exit status) goes to `layer-tests.json` in the build root and into the build receipt under `layerTests`; a failing, timed-out or too-small run (under 84 tests) stops the build after the record is written. See [[Engine_Test_Strategy]]. Options `--prepare-only`, `--resume-after-sync`, `--resume-after-core` and `--resume-after-upstream` stop or resume the stages; `--chromium-reference` accepts a local object reference while checkout files stay fresh. The builder uses `SHAAR_BUILD_WRAPPER` when set, otherwise `autoninja`.
 
 Facts that matter when running it:
 

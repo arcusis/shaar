@@ -1,0 +1,140 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""Standalone probe runners that join the engine shards, selected by changed paths.
+
+Each runner is an existing `scripts/test-*.py` script that launches the shared
+verification bundle against loopback fixtures and exits non-zero on failure.
+See Notebook/Engine_Test_Strategy.md for why each runner is here and which
+runners are deliberately left out.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Iterable, Sequence
+
+ROOT = Path(__file__).resolve().parents[1]
+LAYER = "ThirdParty/ChromiumEngine/layer/chrome/browser/shaar"
+PROBES = "Sources/ShaarVerification"
+
+# A change to any of these can break every runner, so it selects all of them.
+SHARED_TRIGGERS = (
+    "Package.swift",
+    ".github/workflows/ci-engine.yml",
+    ".github/workflows/ci-engine-bundle.yml",
+    "Sources/ChromiumBridge/",
+    "Sources/ShaarEngineC/",
+    f"{LAYER}/BUILD.gn",
+    f"{LAYER}/engine/",
+    f"{LAYER}/lifecycle/",
+    f"{LAYER}/public/",
+    f"{LAYER}/windows_tabs/",
+    f"{PROBES}/ShaarVerificationMain.swift",
+    "ThirdParty/ChromiumEngine/patches/",
+    "ThirdParty/ChromiumEngine/pin.json",
+    "ThirdParty/ChromiumEngine/source-build.json",
+    "scripts/bundle-app.sh",
+    "scripts/ci-plan.py",
+    "scripts/ci-stage.py",
+    "scripts/ci_engine.py",
+    "scripts/engine_probe_runners.py",
+    "scripts/probe_runner.py",
+)
+
+
+@dataclass(frozen=True)
+class ProbeRunner:
+    """One standalone probe script and the paths that make it worth running."""
+
+    name: str
+    script: str
+    # Planning estimate in seconds, used only to balance shards. Replace with the
+    # observed `seconds` from the shard's commands.json once a run has recorded it.
+    weight_seconds: int
+    triggers: tuple[str, ...]
+    # How the script receives its output location: a receipt file, an evidence
+    # directory, a screenshot directory, or nothing.
+    output: str | None = None
+
+    def command(self, python: str, app: Path, output_directory: Path) -> list[str]:
+        command = [python, f"scripts/{self.script}", "--app", str(app)]
+        destination = {
+            "receipt": ("--receipt", output_directory / f"{self.name}.receipt.json"),
+            "evidence": ("--evidence", output_directory / f"{self.name}-evidence"),
+            "screenshots": ("--screenshot-dir", output_directory / f"{self.name}-screenshots"),
+        }.get(self.output or "")
+        if destination:
+            command += [destination[0], str(destination[1])]
+        return command
+
+    def selected_by(self, paths: Iterable[str]) -> bool:
+        triggers = (*SHARED_TRIGGERS, self.script_path, *self.triggers)
+        return any(path.startswith(triggers) for path in paths)
+
+    @property
+    def script_path(self) -> str:
+        return f"scripts/{self.script}"
+
+
+PROBE_RUNNERS: tuple[ProbeRunner, ...] = (
+    ProbeRunner(
+        "https-only", "test-shaar-https-only.py", 45,
+        (f"{PROBES}/HttpsOnlyProbe.swift",)),
+    ProbeRunner(
+        "website-permission", "test-shaar-permission-prompt.py", 90,
+        (f"{PROBES}/WebsitePermissionPromptProbe.swift",
+         "Sources/ArcusisBrowser/WebsitePermissionConsent.swift",
+         "Sources/BrowserCore/WebsitePermissionRequest.swift", f"{LAYER}/permissions/"),
+        output="evidence"),
+    ProbeRunner(
+        "save-prompt", "test-shaar-save-prompt.py", 120,
+        (f"{PROBES}/ShaarSavePromptProbe.swift", "Sources/ArcusisBrowser/SavePromptPanel.swift",
+         "Sources/BrowserCore/SavePromptRequest.swift", f"{LAYER}/save_prompts/",
+         f"{LAYER}/login/"),
+        output="receipt"),
+    ProbeRunner(
+        "device-choosers", "test-device-choosers.py", 60,
+        (f"{PROBES}/DeviceChooserProbe.swift", "Sources/ArcusisBrowser/DeviceChooser"),
+        output="screenshots"),
+    ProbeRunner(
+        "web-share", "test-web-share.py", 45,
+        (f"{PROBES}/WebShareProbe.swift", "Sources/ArcusisBrowser/WebShare",
+         f"{LAYER}/webshare/"),
+        output="receipt"),
+    ProbeRunner(
+        "platform-prompts", "test-platform-prompts.py", 75,
+        (f"{PROBES}/PlatformPromptProbe.swift",),
+        output="receipt"),
+    ProbeRunner(
+        "favicon", "test-shaar-favicon.py", 60,
+        (f"{PROBES}/ShaarFirstTabProbe.swift", "Sources/ArcusisBrowser/FaviconCache.swift",
+         "Sources/ArcusisBrowser/BrowserStoreFavicons.swift")),
+    ProbeRunner(
+        "devtools-f12-route", "test-devtools-f12-route.py", 90,
+        (f"{PROBES}/ShaarDevToolsF12RouteSmoke.swift",
+         "Sources/ArcusisBrowser/BrowserEngineDevTools.swift",
+         "Sources/ShaarEngineABI/DevTools/",
+         f"{LAYER}/devtools/"),
+        output="receipt"),
+)
+
+RUNNERS_BY_NAME = {runner.name: runner for runner in PROBE_RUNNERS}
+
+
+def runners_for_paths(paths: Sequence[str] | None) -> list[str]:
+    """Names of the runners a diff selects. No diff means every runner."""
+    if paths is None:
+        return [runner.name for runner in PROBE_RUNNERS]
+    return [runner.name for runner in PROBE_RUNNERS if runner.selected_by(paths)]
+
+
+def parse_runner_names(value: str) -> list[str]:
+    """Parse the comma separated list that CI passes between jobs."""
+    names = [name for name in value.split(",") if name]
+    unknown = sorted(set(names) - set(RUNNERS_BY_NAME))
+    if unknown:
+        raise ValueError(f"Unknown engine probe runners: {', '.join(unknown)}")
+    return list(dict.fromkeys(names))

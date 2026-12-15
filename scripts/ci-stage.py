@@ -20,9 +20,10 @@ from typing import NamedTuple
 
 from ci_support import Commands, ROOT, output_file
 from ci_engine import (
-    BUNDLE_NAME, archive_bundle, engine_shards, restore_bundle, shard_modes,
+    BUNDLE_NAME, archive_bundle, engine_shards, restore_bundle, shard_modes, shard_runners,
     validate_bundle_archive,
 )
+from engine_probe_runners import RUNNERS_BY_NAME, parse_runner_names
 from sidebar_dnd_fixture import registered_sidebar_type
 
 
@@ -396,15 +397,25 @@ def build_engine_bundle(checks: Commands, iterations: int) -> None:
         output.write(f"shards={json.dumps(engine_shards(iterations))}\n")
 
 
-def run_engine_shard(checks: Commands, shard: str, iterations: int) -> None:
+def run_probe_runner(checks: Commands, name: str) -> None:
+    runner = RUNNERS_BY_NAME[name]
+    command = runner.command(sys.executable, ROOT / "build" / BUNDLE_NAME, checks.directory)
+    # Every runner is evaluated; an earlier runner failure never skips a later one.
+    checks.run(f"runner-{name}", command)
+
+
+def run_engine_shard(checks: Commands, shard: str, iterations: int, runners: list[str] | None = None) -> None:
     require_hosted_mac()
     modes = shard_modes(shard, iterations)
+    assigned_runners = shard_runners(shard, iterations, runners or [])
     restore_bundle(ROOT, ROOT / "build/ci/engine-build")
     if checks.run("verification-signature", ["codesign", "--verify", "--deep", "--strict", "--verbose=2",
                                             f"build/{BUNDLE_NAME}"]):
         return
     for mode, repetitions in modes:
         run_probe_iterations(checks, mode, repetitions)
+    for name in assigned_runners:
+        run_probe_runner(checks, name)
 
 
 def run_visuals(checks: Commands, shard: str) -> None:
@@ -465,6 +476,8 @@ def main() -> int:
     parser.add_argument("--visual-shard", choices=("all", *VISUAL_SHARDS), default="all")
     parser.add_argument("--mode", choices=("all", *ENGINE_MODES), default="all")
     parser.add_argument("--iterations", type=int, choices=range(1, 11), default=1)
+    parser.add_argument("--runners", type=parse_runner_names, default=[],
+                        help="comma separated standalone probe runners selected by changed paths")
     parser.add_argument("--sanitizer", choices=("address", "thread"), default="address")
     options = parser.parse_args()
     suffix = f"-{options.mode}" if options.stage == "engine" and options.mode != "all" else ""
@@ -490,7 +503,7 @@ def main() -> int:
         elif options.stage == "engine-build":
             build_engine_bundle(checks, options.iterations)
         elif options.stage == "engine-shard":
-            run_engine_shard(checks, options.shard, options.iterations)
+            run_engine_shard(checks, options.shard, options.iterations, options.runners)
         elif options.stage == "basic-browsing":
             run_basic_browsing(checks)
         elif options.stage == "visual":

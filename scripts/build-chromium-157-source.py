@@ -12,7 +12,9 @@ The script creates Chromium, ungoogled-chromium, and ungoogled-macos checkouts
 under the supplied root, applies the pinned upstream stack and Shaar overlay,
 records an application receipt, generates Release_GN_arm64, builds the
 framework and layer tests (using optional SHAAR_BUILD_WRAPPER or direct
-autoninja), and runs the layer tests.
+autoninja), and runs the layer tests. The layer test result (counts, binary
+digest, exit status) is written to layer-tests.json in the build root and into
+the build receipt under "layerTests"; a failing or too-small run stops the build.
 """
 
 from __future__ import annotations
@@ -34,6 +36,10 @@ REPO = Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO / "ThirdParty/ChromiumEngine/source-build.json"
 SPEC = json.loads(SPEC_PATH.read_text())
 MINIMUM_FREE_BYTES = 25 * 1024**3
+# The engine test packager already refuses fewer than this many layer tests.
+MINIMUM_LAYER_TESTS = 84
+LAYER_TESTS_RECEIPT = "layer-tests.json"
+LAYER_TESTS_GTEST_REPORT = "layer-tests-gtest.json"
 GN_ARGS = """chrome_pgo_phase = 0
 clang_use_chrome_plugins = false
 disable_fieldtrial_testing_config = true
@@ -431,6 +437,100 @@ def ninja_command(source: Path, root: Path, output: Path, targets: list[str]) ->
     raise RuntimeError("autoninja and ninja are missing after gclient sync")
 
 
+def gtest_summary(report: dict[str, Any]) -> dict[str, Any]:
+    """Reduce a gtest JSON report to the counts the engine receipt records."""
+    skipped = sum(
+        1
+        for suite in report.get("testsuites", [])
+        for case in suite.get("testsuite", [])
+        if case.get("result") == "SKIPPED"
+    )
+    tests = int(report.get("tests", 0))
+    failures = int(report.get("failures", 0))
+    errors = int(report.get("errors", 0))
+    disabled = int(report.get("disabled", 0))
+    return {
+        "tests": tests,
+        "failures": failures,
+        "errors": errors,
+        "disabled": disabled,
+        "skipped": skipped,
+        "passed": tests - disabled - failures - errors - skipped,
+        "gtestTime": str(report.get("time", "")),
+        "suites": len(report.get("testsuites", [])),
+    }
+
+
+def layer_test_record(
+    exit_code: int | None, report_path: Path, binary: Path, timed_out: bool = False,
+) -> dict[str, Any]:
+    """Build the receipt entry for one run of the layer unit test binary."""
+    record: dict[str, Any] = {
+        "target": SPEC["build"]["layerTestLabel"],
+        "binarySha256": sha256(binary) if binary.is_file() else None,
+        "exitCode": exit_code,
+        "timedOut": timed_out,
+        "minimumTests": MINIMUM_LAYER_TESTS,
+    }
+    try:
+        report = json.loads(report_path.read_text())
+    except (OSError, ValueError):
+        report = None
+    if not isinstance(report, dict):
+        record["status"] = "failed"
+        record["reason"] = "gtest report is missing or malformed"
+        return record
+    record.update(gtest_summary(report))
+    reason = layer_test_failure(record)
+    record["status"] = "failed" if reason else "passed"
+    if reason:
+        record["reason"] = reason
+    return record
+
+
+def layer_test_failure(record: dict[str, Any]) -> str | None:
+    """Explain why a layer test record is not a pass, or return None."""
+    if record.get("timedOut"):
+        return "layer tests timed out"
+    if record.get("exitCode") != 0:
+        return f"layer tests exited with {record.get('exitCode')}"
+    if record["failures"] or record["errors"]:
+        return f"{record['failures']} failures and {record['errors']} errors"
+    if record["tests"] < MINIMUM_LAYER_TESTS:
+        return f"only {record['tests']} tests ran; at least {MINIMUM_LAYER_TESTS} are required"
+    return None
+
+
+def record_layer_tests(root: Path, record: dict[str, Any]) -> None:
+    """Persist the layer test result next to the patch receipt and inside it."""
+    (root / LAYER_TESTS_RECEIPT).write_text(json.dumps(record, indent=2, sort_keys=True) + "\n")
+    receipt_path = root / "applied-patches.json"
+    if receipt_path.is_file():
+        receipt = json.loads(receipt_path.read_text())
+        receipt["layerTests"] = record
+        write_receipt(root, receipt)
+
+
+def run_layer_tests(source: Path, root: Path, output: Path, wrapper: list[str]) -> None:
+    binary = output / SPEC["build"]["layerTestBinary"]
+    report_path = root / LAYER_TESTS_GTEST_REPORT
+    report_path.unlink(missing_ok=True)
+    command = [*wrapper, str(binary), f"--gtest_output=json:{report_path}"]
+    print("+ " + " ".join(command), flush=True)
+    timeout = SPEC["build"]["timeoutsSeconds"]["layerTests"]
+    exit_code: int | None
+    timed_out = False
+    try:
+        exit_code = subprocess.run(command, cwd=source, check=False, timeout=timeout).returncode
+    except subprocess.TimeoutExpired:
+        exit_code, timed_out = None, True
+    record = layer_test_record(exit_code, report_path, binary, timed_out)
+    record_layer_tests(root, record)
+    if record["status"] != "passed":
+        raise RuntimeError(f"Layer unit tests failed: {record['reason']}")
+    print(f"Layer unit tests passed: {record['tests']} tests", flush=True)
+
+
 def build_and_test(source: Path, root: Path) -> None:
     check_free_space(root)
     output = source / "out/Release_GN_arm64"
@@ -444,7 +544,7 @@ def build_and_test(source: Path, root: Path) -> None:
     run([*wrapper, *ninja_command(source, root, output,
                                   ["chrome_framework", "shaar_layer_unittests"])],
         cwd=source)
-    run([*wrapper, str(output / "shaar_layer_unittests")], cwd=source)
+    run_layer_tests(source, root, output, wrapper)
 
 
 def resume_after_sync(root: Path, build: bool, reference_source: Path | None) -> None:

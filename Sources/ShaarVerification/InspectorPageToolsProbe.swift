@@ -306,7 +306,7 @@ import SwiftUI
     } catch {
       try? record(failed: true)
       if error is CancellationError { throw error }
-      throw InspectorFailure("Failed to verify that \(check)")
+      throw InspectorFailure("Failed to verify that \(check) (samples: \(Self.describe(samples)))")
     }
     try record(failed: false)
   }
@@ -736,6 +736,14 @@ import SwiftUI
       && abs(tools.frame.height - bounds.height) <= 1
     return tolerance.contains(tools.frame) && tolerance.contains(page.frame) && toolsCoverContainer
       && page.frame.width + 1 < bounds.width && container.subviews.last === page
+  }
+
+  /// Stable one-line form of the recorded stage samples, so a failed run explains itself.
+  private static func describe(_ samples: [String: [String: Bool]]) -> String {
+    guard let data = try? JSONSerialization.data(withJSONObject: samples, options: [.sortedKeys]),
+      let text = String(data: data, encoding: .utf8)
+    else { return "unavailable" }
+    return text
   }
 
   private func expect(_ condition: Bool, _ message: String) throws {

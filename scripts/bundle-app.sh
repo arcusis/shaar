@@ -5,8 +5,13 @@
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
+python="${PYTHON:-.venv/bin/python}"
+if [[ ! -x "$python" ]]; then
+  echo "error: $python not found; run: python3.13 -m venv .venv && .venv/bin/python -m pip install --require-hashes --only-binary=:all: -r scripts/release-requirements.txt" >&2
+  exit 1
+fi
 # Validate the shared release constants before bash sources them.
-"${PYTHON:-python3}" scripts/release_feed.py describe >/dev/null
+"$python" scripts/release_feed.py describe >/dev/null
 source scripts/release-config.sh
 source scripts/engine-signing.sh
 # Development bundles are signed ad hoc for local use only.
@@ -25,7 +30,7 @@ esac
 export SHAAR_DISTRIBUTION=${SHAAR_DISTRIBUTION:-developerid}
 # Probes live only in the ShaarVerification harness; a shipped executable must not contain them.
 assert_no_verification_code() {
-  "${PYTHON:-python3}" scripts/check-shipping-harness.py --binary "$1"
+  "$python" scripts/check-shipping-harness.py --binary "$1"
 }
 # An App Store executable must not link Sparkle.
 assert_no_sparkle() {
@@ -249,7 +254,7 @@ if [[ "$load_commands" == *"path $package_rpath "* ]]; then
 fi
 # Stage every shipping SwiftPM resource bundle, including the Audits scripts.
 # A produced ArcusisBrowser_*.bundle that is not copied into Contents/Resources fails the build.
-"${PYTHON:-python3}" scripts/stage-browser-resources.py \
+"$python" scripts/stage-browser-resources.py \
   "$binary_dir" "$app/Contents/Resources"
 cp Resources/Branding/Shaar.icns "$app/Contents/Resources/Shaar.icns"
 if [[ -d Resources/Audio ]]; then
@@ -257,7 +262,7 @@ if [[ -d Resources/Audio ]]; then
   cp Resources/Audio/*.m4a "$app/Contents/Resources/Audio/" 2>/dev/null || true
 fi
 cp -R Resources/ExtensionManager "$app/Contents/Resources/ExtensionManager"
-"${PYTHON:-python3}" scripts/fetch-framework-devtools.py \
+"$python" scripts/fetch-framework-devtools.py \
   --output "$app/Contents/Resources/FrameworkDevTools"
 mkdir -p "$app/Contents/Resources/Privacy"
 cp Resources/Privacy/tracker-domains.json "$app/Contents/Resources/Privacy/"
@@ -287,13 +292,13 @@ if $with_engine; then
   fi
   # Keep version symlinks and upstream resources. Re-sign nested code inside out.
   ditto "$framework" "$app/Contents/Frameworks/Chromium Framework.framework"
-  python3 scripts/rebrand-engine-framework.py \
+  "$python" scripts/rebrand-engine-framework.py \
     "$app/Contents/Frameworks/Chromium Framework.framework"
   if $with_widevine_cdm; then
-    python3 scripts/stage-widevine-cdm.py \
+    "$python" scripts/stage-widevine-cdm.py \
       "$app/Contents/Frameworks/Chromium Framework.framework"
   fi
-  python3 - "$app/Contents/Frameworks/Chromium Framework.framework" "$bundle_name" \
+  "$python" - "$app/Contents/Frameworks/Chromium Framework.framework" "$bundle_name" \
     Resources/Branding/Shaar.icns <<'PY'
 import plistlib
 import shutil

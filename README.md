@@ -103,7 +103,11 @@ Download the latest `Shaar_<version>_aarch64.dmg` from [Releases](https://github
 
 ## Build from source
 
-You need Xcode 26 with Swift 6.2, plus `bash`, `curl`, `jq`, `rg` and Python 3.
+You need Xcode 26 with Swift 6.2, plus `bash`, `curl`, `jq`, `rg` and Python 3.13 (see `.python-version`). Create the repository environment once; the bundle, release and test scripts use `.venv/bin/python`:
+
+```sh
+python3.13 -m venv .venv && .venv/bin/python -m pip install --require-hashes --only-binary=:all: -r scripts/release-requirements.txt
+```
 
 ```sh
 git clone https://github.com/arcusis/shaar.git
@@ -155,6 +159,7 @@ swift test                                                  # unit and integrati
 swift format lint --strict --recursive Package.swift Sources Tests
 .venv/bin/python scripts/test-python.py                     # script and release tooling tests
 bash scripts/test-engine.sh                                 # real-engine probes (initial and restart)
+.venv/bin/python scripts/test-python.py --pattern test_hooks # one Python test module
 ```
 
 Every pull request runs the same checks on GitHub-hosted macOS runners, including the engine probes against the pinned Chromium build, a release bundle build and visual captures. See [Test Coverage](Notebook/Test_Coverage.md) and the [Verification Harness](Notebook/Verification_Harness.md).

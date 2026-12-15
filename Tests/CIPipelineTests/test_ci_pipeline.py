@@ -385,9 +385,13 @@ class PipelineGateTests(unittest.TestCase):
         for change in ({"head_sha": "b" * 40}, {"event": "pull_request"}, {"event": "workflow_dispatch"},
                        {"status": "in_progress"}, {"head_branch": "feature"}):
             self.assertEqual(RELEASE_CI.production_runs({"workflow_runs": [dict(valid, **change)]}, revision), [])
+        full_push_jobs = {"jobs": [
+            {"name": "CI required", "status": "completed", "conclusion": "success"},
+            {"name": RELEASE_CI.FULL_PIPELINE_JOB, "status": "completed", "conclusion": "success"}]}
         for alerts in ([], [{"number": 1, "state": "open"}]):
-            responses = [{"workflow_runs": [valid]},
-                         {"jobs": [{"name": "CI required", "status": "completed", "conclusion": "success"}]},
+            responses = [{"workflow_runs": []},
+                         {"workflow_runs": [valid]},
+                         full_push_jobs,
                          {"workflow_runs": [dict(valid, id=10, event="schedule")]},
                          {"jobs": [{"name": "Swift security required", "status": "completed", "conclusion": "success"}]},
                          alerts]
@@ -398,8 +402,9 @@ class PipelineGateTests(unittest.TestCase):
                 else:
                     self.assertEqual(RELEASE_CI.require_release_ci("arcusis/shaar", revision),
                                      {"Source checks": 9, "Swift security": 10})
-        with patch.object(RELEASE_CI, "api", side_effect=[{"workflow_runs": [valid]}, {"jobs": []}]):
-            with self.assertRaises(ValueError):
+        with patch.object(RELEASE_CI, "api",
+                          side_effect=[{"workflow_runs": []}, {"workflow_runs": [valid]}, {"jobs": []}]):
+            with self.assertRaisesRegex(ValueError, "No successful merge-queue or full production"):
                 RELEASE_CI.require_release_ci("arcusis/shaar", revision)
         swift_events = RELEASE_CI.SWIFT_SECURITY_EVENTS
         for event in ("schedule", "workflow_dispatch", "push"):
@@ -1762,7 +1767,7 @@ class ProbeSoakTests(unittest.TestCase):
                 STAGES.build_engine_bundle(checks, 1)
         self.assertEqual(checks.results, [
             dict(name="verification-bundle-cache-validation",
-                 command=["validate cached source tree, build inputs and archive digest"],
+                 command=["validate cached source tree and archive digest"],
                  status=0, seconds=0.0),
             dict(name="cached-verification-bundle", command=[], status=0, seconds=0.0),
         ])
@@ -2000,7 +2005,7 @@ class EngineTransferTests(unittest.TestCase):
         from ci_engine import BUNDLE_NAME, archive_bundle, restore_bundle
         import shutil
         with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, {
-            "CI_SOURCE_TREE": "a" * 40, "CI_BUNDLE_INPUTS": "b" * 64, "CI_TOOLCHAIN_ID": "toolchain",
+            "CI_SOURCE_TREE": "a" * 40, "CI_TOOLCHAIN_ID": "toolchain",
         }):
             root = Path(temporary)
             pin = root / "ThirdParty/ChromiumEngine/pin.json"
@@ -2027,7 +2032,7 @@ class EngineTransferTests(unittest.TestCase):
     def test_bundle_archiver_rejects_symlinked_output_paths_without_touching_targets(self):
         from ci_engine import BUNDLE_NAME, archive_bundle
         with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, {
-            "CI_SOURCE_TREE": "a" * 40, "CI_BUNDLE_INPUTS": "b" * 64, "CI_TOOLCHAIN_ID": "toolchain",
+            "CI_SOURCE_TREE": "a" * 40, "CI_TOOLCHAIN_ID": "toolchain",
         }):
             root = Path(temporary)
             pin = root / "ThirdParty/ChromiumEngine/pin.json"
@@ -2059,7 +2064,7 @@ class EngineTransferTests(unittest.TestCase):
             pin.write_text(json.dumps({"sha256": "b" * 64}))
             metadata = directory / "bundle.json"
             with patch.dict(os.environ, {
-                "CI_SOURCE_TREE": "a" * 40, "CI_BUNDLE_INPUTS": "b" * 64, "CI_TOOLCHAIN_ID": "toolchain",
+                "CI_SOURCE_TREE": "a" * 40, "CI_TOOLCHAIN_ID": "toolchain",
             }):
                 for raw in ("{", "[]"):
                     with self.subTest(raw=raw):
@@ -2118,7 +2123,7 @@ class EngineTransferTests(unittest.TestCase):
         from ci_engine import BUNDLE_NAME, archive_bundle, restore_bundle
         import shutil
         with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, {
-            "CI_SOURCE_TREE": "a" * 40, "CI_BUNDLE_INPUTS": "b" * 64, "CI_TOOLCHAIN_ID": "toolchain",
+            "CI_SOURCE_TREE": "a" * 40, "CI_TOOLCHAIN_ID": "toolchain",
         }):
             root = Path(temporary)
             pin = root / "ThirdParty/ChromiumEngine/pin.json"
@@ -2136,7 +2141,7 @@ class EngineTransferTests(unittest.TestCase):
             shutil.rmtree(bundle)
             with patch.dict(os.environ, {"CI_SOURCE_TREE": "c" * 40}), self.assertRaises(ValueError):
                 restore_bundle(root, directory)
-            with patch.dict(os.environ, {"CI_BUNDLE_INPUTS": "c" * 64}), self.assertRaises(ValueError):
+            with patch.dict(os.environ, {"CI_TOOLCHAIN_ID": "other-toolchain"}), self.assertRaises(ValueError):
                 restore_bundle(root, directory)
             restore_bundle(root, directory)
             self.assertEqual(executable.read_bytes(), b"authored executable")
@@ -2151,7 +2156,7 @@ class EngineTransferTests(unittest.TestCase):
     def test_bundle_restore_rejects_dangling_destination_symlinks(self):
         from ci_engine import BUNDLE_NAME, archive_bundle, restore_bundle
         with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, {
-            "CI_SOURCE_TREE": "a" * 40, "CI_BUNDLE_INPUTS": "b" * 64, "CI_TOOLCHAIN_ID": "toolchain",
+            "CI_SOURCE_TREE": "a" * 40, "CI_TOOLCHAIN_ID": "toolchain",
         }):
             root = Path(temporary)
             pin = root / "ThirdParty/ChromiumEngine/pin.json"
@@ -2173,7 +2178,7 @@ class EngineTransferTests(unittest.TestCase):
     def test_normal_browsing_restores_the_shared_exact_source_bundle(self):
         from ci_engine import BUNDLE_NAME, archive_bundle
         with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, {
-            "CI_SOURCE_TREE": "a" * 40, "CI_BUNDLE_INPUTS": "b" * 64, "CI_TOOLCHAIN_ID": "toolchain",
+            "CI_SOURCE_TREE": "a" * 40, "CI_TOOLCHAIN_ID": "toolchain",
         }):
             root = Path(temporary)
             pin = root / "ThirdParty/ChromiumEngine/pin.json"
@@ -2264,7 +2269,7 @@ class EngineTransferTests(unittest.TestCase):
             evidence.mkdir(parents=True)
             output = root / "outputs"
             with (patch.object(STAGES, "ROOT", root), patch.object(STAGES, "require_hosted_mac"),
-                  patch.dict(os.environ, {"CI_SOURCE_TREE": "a" * 40, "CI_BUNDLE_INPUTS": "a" * 64, "CI_TOOLCHAIN_ID": "toolchain",
+                  patch.dict(os.environ, {"CI_SOURCE_TREE": "a" * 40, "CI_TOOLCHAIN_ID": "toolchain",
                                           "GITHUB_OUTPUT": str(output)})):
                 archive_bundle(root, evidence)
                 checks = SimpleNamespace(directory=evidence, results=[], write_reports=lambda: None)

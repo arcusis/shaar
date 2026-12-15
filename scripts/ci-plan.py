@@ -3,7 +3,14 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""Select native and website stages from immutable, conservative diffs; report Swift CodeQL."""
+"""Select native and website stages from immutable, conservative diffs; report Swift CodeQL.
+
+The full native pipeline runs once per merge, in the merge queue. A production push whose exact
+commit already has a successful merge-queue run (CI_QUEUE_VERIFIED, set by the workflow from the
+GitHub API) selects only what the push uniquely needs: Python/Actions code scanning, the shipping
+bundle with its SBOM and attestation, and the required-check evidence. Every other push selects
+the full pipeline, so a direct push or an unverifiable queue run is never left unchecked.
+"""
 
 import json
 import os
@@ -37,6 +44,13 @@ def website_path(path: str) -> bool:
             or path.startswith(".github/workflows/website-") and path.endswith(".yml"))
 
 
+def repository_metadata_path(path: str) -> bool:
+    """GitHub templates and settings files that no native stage reads."""
+    return (path.startswith(".github/ISSUE_TEMPLATE/")
+            or path in {".github/pull_request_template.md", ".github/dependabot.yml",
+                        ".github/production-ruleset.json"})
+
+
 def select_stages(paths: list[str] | None, event: str, draft: bool = False) -> tuple[bool, bool]:
     if event == "pull_request" and draft:
         website = any(website_path(path) for path in paths) if paths else True
@@ -48,6 +62,7 @@ def select_stages(paths: list[str] | None, event: str, draft: bool = False) -> t
         or path.startswith(("website/", ".github/assets/"))
         or path == "Branding/shaar-logo.svg"
         or path.startswith(".github/workflows/website-") and path.endswith(".yml")
+        or repository_metadata_path(path)
         for path in paths
     )
     website = any(website_path(path) for path in paths)
@@ -57,6 +72,19 @@ def select_stages(paths: list[str] | None, event: str, draft: bool = False) -> t
 def runs_swift_codeql(event: str, ref: str) -> bool:
     """Swift CodeQL runs in swift-security.yml on production pushes and the nightly schedule only."""
     return event == "schedule" or event == "push" and ref == "refs/heads/production"
+
+
+def reuses_queue_run(event: str, ref: str, queue_verified: bool) -> bool:
+    """A production push whose exact commit passed the full merge-queue run skips the repeat."""
+    return queue_verified and event == "push" and ref == "refs/heads/production"
+
+
+def queue_verified_flag(raw: str | None) -> bool:
+    if raw in (None, "", "false"):
+        return False
+    if raw == "true":
+        return True
+    raise ValueError("CI_QUEUE_VERIFIED must be 'true' or 'false'")
 
 
 def uses_fast_lane(name: str) -> bool:
@@ -140,6 +168,7 @@ def main() -> int:
         event = load_event(Path(os.environ["GITHUB_EVENT_PATH"]))
         name = os.environ["GITHUB_EVENT_NAME"]
         iterations = iteration_count(event, name)
+        queue_verified = queue_verified_flag(os.environ.get("CI_QUEUE_VERIFIED"))
     except (KeyError, ValueError) as error:
         print(f"CI plan error: {error}", file=sys.stderr)
         return 1
@@ -164,18 +193,23 @@ def main() -> int:
             )
     draft = name == "pull_request" and event.get("pull_request", {}).get("draft") is True
     full, website = select_stages(paths, name, uses_fast_lane(name))
-    swift = runs_swift_codeql(name, os.environ.get("GITHUB_REF", ""))
+    ref = os.environ.get("GITHUB_REF", "")
+    swift = runs_swift_codeql(name, ref)
     shipping_guard = name == "pull_request" and not draft and needs_shipping_probe_guard(paths)
     abi_contract = name in {"pull_request", "merge_group", "push"} and needs_abi_contract(paths)
+    reuse = reuses_queue_run(name, ref, queue_verified)
+    if reuse:
+        full, website, abi_contract = False, False, False
     queue_pr = merge_group_pr_number(event, name)
     github_output = output_file(Path(os.environ["GITHUB_OUTPUT"]))
     step_summary = output_file(Path(os.environ["GITHUB_STEP_SUMMARY"]))
     with github_output.open("a") as output:
         output.write(f"full={str(full).lower()}\nbase={base}\niterations={iterations}\nwebsite={str(website).lower()}\nswift={str(swift).lower()}\nqueue_pr={queue_pr}\n")
+        output.write(f"queue_verified={str(reuse).lower()}\n")
         output.write(f"shipping_guard={str(shipping_guard).lower()}\n")
         output.write(f"abi_contract={str(abi_contract).lower()}\n")
     with step_summary.open("a") as output:
-        output.write(f"### CI selection\n\nFull native pipeline: **{full}**. Draft pull request: **{draft}**. "
+        output.write(f"### CI selection\n\nFull native pipeline: **{full}**. Merge-queue run reused: **{reuse}**. Draft pull request: **{draft}**. "
                      f"Immutable baseline: `{base}`. "
                      f"Website checks: **{website}**. Swift CodeQL (production push and schedule only): **{swift}**. Requested probe repetitions: **{iterations}**; private/Quit minimum: **3**.\n")
     return 0

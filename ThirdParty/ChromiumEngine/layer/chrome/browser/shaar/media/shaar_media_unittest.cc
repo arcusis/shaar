@@ -4,10 +4,18 @@
 
 #include "chrome/browser/shaar/media/shaar_media.h"
 
+#include <algorithm>
 #include <cmath>
+#include <string>
+#include <vector>
 
+#include "chrome/browser/media/prefs/capture_device_ranking.h"
+#include "chrome/browser/media/prefs/pref_names.h"
+#include "chrome/browser/shaar/media/shaar_media_device_choice.h"
+#include "components/prefs/testing_pref_service.h"
 #include "services/media_session/public/mojom/media_session.mojom.h"
 #include "testing/gtest/include/gtest/gtest.h"
+#include "third_party/blink/public/mojom/mediastream/media_stream.mojom.h"
 
 TEST(ShaarMediaTest, NativePiPOverridesStaleElementSamplesInBothDirections) {
   base::DictValue state;
@@ -91,4 +99,113 @@ TEST(ShaarMediaTest, RegistersItsModuleAndOperationHandler) {
   shaar_media_register(&registry);
   EXPECT_NE(registry.FindModule(SHAAR_MODULE_MEDIA), nullptr);
   EXPECT_EQ(registry.Find(SHAAR_OP_MEDIA_GET_STATE), &HandleMediaOperation);
+}
+
+namespace {
+
+using blink::mojom::MediaStreamType;
+
+blink::MediaStreamDevices Devices(MediaStreamType type,
+                                  std::vector<std::string> ids) {
+  blink::MediaStreamDevices devices;
+  for (const std::string& id : ids)
+    devices.emplace_back(type, id, "Device " + id);
+  return devices;
+}
+
+// Mirrors MediaCaptureDevicesDispatcher::GetPreferred*DeviceForBrowserContext:
+// keep the devices the page's constraints allow, then rank by preference.
+std::string Granted(PrefService& prefs, const blink::MediaStreamDevices& all,
+                    const std::vector<std::string>& eligible, bool video) {
+  blink::MediaStreamDevices devices = all;
+  std::erase_if(devices, [&](const blink::MediaStreamDevice& device) {
+    return std::ranges::find(eligible, device.id) == eligible.end();
+  });
+  if (video)
+    media_prefs::PreferenceRankVideoDeviceInfos(prefs, devices);
+  else
+    media_prefs::PreferenceRankAudioDeviceInfos(prefs, devices);
+  return devices.empty() ? std::string() : devices.front().id;
+}
+
+class ShaarMediaDeviceChoiceTest : public testing::Test {
+ protected:
+  ShaarMediaDeviceChoiceTest() {
+    prefs_.registry()->RegisterListPref(kAudioInputUserPreferenceRanking);
+    prefs_.registry()->RegisterListPref(kVideoInputUserPreferenceRanking);
+  }
+
+  TestingPrefServiceSimple prefs_;
+  const blink::MediaStreamDevices cameras_ =
+      Devices(MediaStreamType::DEVICE_VIDEO_CAPTURE, {"cam-0", "cam-1"});
+  const blink::MediaStreamDevices microphones_ = Devices(
+      MediaStreamType::DEVICE_AUDIO_CAPTURE, {"default", "mic-1", "mic-2"});
+};
+
+}  // namespace
+
+TEST(ShaarMediaTest, ParsesOptionalDeviceChoiceAndRejectsMalformedIDs) {
+  base::DictValue args;
+  auto empty = shaar::media::ParseMediaDeviceChoice(args);
+  ASSERT_TRUE(empty);
+  EXPECT_TRUE(empty->audio_device_id.empty());
+  EXPECT_TRUE(empty->video_device_id.empty());
+
+  args.Set("audioDeviceID", "mic-2");
+  args.Set("videoDeviceID", "cam-1");
+  auto chosen = shaar::media::ParseMediaDeviceChoice(args);
+  ASSERT_TRUE(chosen);
+  EXPECT_EQ(chosen->audio_device_id, "mic-2");
+  EXPECT_EQ(chosen->video_device_id, "cam-1");
+
+  args.Set("videoDeviceID", "");
+  EXPECT_FALSE(shaar::media::ParseMediaDeviceChoice(args));
+  args.Set("videoDeviceID", 7);
+  EXPECT_FALSE(shaar::media::ParseMediaDeviceChoice(args));
+  args.Set("videoDeviceID",
+           std::string(shaar::media::kMaxMediaDeviceIDBytes + 1, 'c'));
+  EXPECT_FALSE(shaar::media::ParseMediaDeviceChoice(args));
+}
+
+TEST_F(ShaarMediaDeviceChoiceTest, GrantsChosenDevicesOnlyWhileScoped) {
+  const std::vector<std::string> any_camera = {"cam-0", "cam-1"};
+  const std::vector<std::string> any_microphone = {"default", "mic-1", "mic-2"};
+  {
+    shaar::media::ScopedPreferredCaptureDevices preferred(
+        prefs_, {.audio_device_id = "mic-2", .video_device_id = "cam-1"},
+        microphones_, cameras_);
+    EXPECT_EQ(Granted(prefs_, cameras_, any_camera, true), "cam-1");
+    EXPECT_EQ(Granted(prefs_, microphones_, any_microphone, false), "mic-2");
+    // A page that asked for an exact deviceId keeps that device.
+    EXPECT_EQ(Granted(prefs_, cameras_, {"cam-0"}, true), "cam-0");
+  }
+  EXPECT_FALSE(prefs_.HasPrefPath(kVideoInputUserPreferenceRanking));
+  EXPECT_FALSE(prefs_.HasPrefPath(kAudioInputUserPreferenceRanking));
+  EXPECT_EQ(Granted(prefs_, cameras_, any_camera, true), "cam-0");
+  EXPECT_EQ(Granted(prefs_, microphones_, any_microphone, false), "default");
+}
+
+TEST_F(ShaarMediaDeviceChoiceTest, RestoresTheProfileRankingExactly) {
+  base::ListValue ranking;
+  ranking.Append("Device cam-0");
+  prefs_.SetList(kVideoInputUserPreferenceRanking, ranking.Clone());
+  {
+    shaar::media::ScopedPreferredCaptureDevices preferred(
+        prefs_, {.video_device_id = "cam-1"}, microphones_, cameras_);
+    EXPECT_EQ(Granted(prefs_, cameras_, {"cam-0", "cam-1"}, true), "cam-1");
+    EXPECT_FALSE(prefs_.HasPrefPath(kAudioInputUserPreferenceRanking));
+  }
+  EXPECT_EQ(prefs_.GetList(kVideoInputUserPreferenceRanking), ranking);
+}
+
+TEST_F(ShaarMediaDeviceChoiceTest, IgnoresDevicesChromiumDoesNotEnumerate) {
+  {
+    shaar::media::ScopedPreferredCaptureDevices preferred(
+        prefs_, {.audio_device_id = "unplugged", .video_device_id = "unplugged"},
+        microphones_, cameras_);
+    EXPECT_FALSE(prefs_.HasPrefPath(kVideoInputUserPreferenceRanking));
+    EXPECT_FALSE(prefs_.HasPrefPath(kAudioInputUserPreferenceRanking));
+    EXPECT_EQ(Granted(prefs_, cameras_, {"cam-0", "cam-1"}, true), "cam-0");
+  }
+  EXPECT_FALSE(prefs_.HasPrefPath(kVideoInputUserPreferenceRanking));
 }

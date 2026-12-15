@@ -9,6 +9,7 @@
 #include <string_view>
 
 #include "base/functional/callback.h"
+#include "chrome/browser/shaar/media/shaar_media_device_choice.h"
 #include "chrome/browser/shaar/public/shaar_engine.h"
 
 namespace content {
@@ -28,10 +29,13 @@ void RequestWebsiteMediaPermission(
     base::OnceCallback<void(bool)> decision);
 
 // A missing request returns nullopt. A stale or mismatched request resolves
-// the held device callback as denied and returns false.
+// the held device callback as denied and returns false. An allowed request
+// grants the chosen devices for the kinds it asked for (see
+// ScopedPreferredCaptureDevices).
 std::optional<bool> ResolveWebsiteMediaPermission(
     shaar_engine* engine, content::WebContents* contents,
-    std::string_view request_id, bool accepted);
+    std::string_view request_id, bool accepted,
+    const MediaDeviceChoice& devices);
 
 }  // namespace shaar::media
 

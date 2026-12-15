@@ -122,6 +122,8 @@ source_set("engine") {
     # BEGIN media
     "media/shaar_media.cc",
     "media/shaar_media.h",
+    "media/shaar_media_device_choice.cc",
+    "media/shaar_media_device_choice.h",
     "media/shaar_media_lifecycle_adapter.cc",
     "media/shaar_media_permission.cc",
     "media/shaar_media_permission.h",
@@ -370,7 +372,7 @@ test("shaar_devtools_unittests") {
 # BEGIN media
 test("shaar_media_unittests") {
   sources = [ "media/shaar_media_unittest.cc" ]
-  deps = [ ":engine", "//testing/gtest" ]
+  deps = [ ":engine", "//components/prefs:test_support", "//testing/gtest" ]
 }
 # END media
 # BEGIN permissions

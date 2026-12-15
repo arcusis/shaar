@@ -22,6 +22,7 @@
 #include "chrome/browser/shaar/engine/shaar_event_bridge.h"
 #include "chrome/browser/shaar/lifecycle/shaar_lifecycle.h"
 #include "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.h"
+#include "components/user_prefs/user_prefs.h"
 #include "content/public/browser/media_stream_request.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
@@ -45,6 +46,8 @@ struct PendingPermission {
   int render_process_id;
   int render_frame_id;
   int64_t navigation_id;
+  bool audio;
+  bool video;
   base::OnceCallback<void(bool)> decision;
 };
 
@@ -237,7 +240,7 @@ void RequestWebsiteMediaPermission(
                             identity->profile_id, identity->window_id,
                             identity->tab_id, page_url, origin,
                             request.render_process_id, request.render_frame_id,
-                            frame->GetNavigationId(),
+                            frame->GetNavigationId(), audio, video,
                             std::move(decision)});
   base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
       FROM_HERE,
@@ -255,15 +258,34 @@ void RequestWebsiteMediaPermission(
 
 std::optional<bool> ResolveWebsiteMediaPermission(
     shaar_engine* engine, content::WebContents* contents,
-    std::string_view request_id, bool accepted) {
+    std::string_view request_id, bool accepted,
+    const MediaDeviceChoice& devices) {
   auto found = Pending().find(std::string(request_id));
   if (found == Pending().end())
     return std::nullopt;
-  const bool allowed = accepted && found->second.engine == engine &&
-                       found->second.contents == contents &&
-                       IsCurrentRequest(found->second);
-  Finish(request_id, allowed);
-  return allowed;
+  const PendingPermission& pending = found->second;
+  const bool allowed = accepted && pending.engine == engine &&
+                       pending.contents == contents &&
+                       IsCurrentRequest(pending);
+  if (!allowed) {
+    Finish(request_id, false);
+    return false;
+  }
+  // Chromium picks the granted devices synchronously inside the decision
+  // callback, so the preference only needs to hold while Finish runs.
+  MediaDeviceChoice requested;
+  if (pending.audio)
+    requested.audio_device_id = devices.audio_device_id;
+  if (pending.video)
+    requested.video_device_id = devices.video_device_id;
+  const MediaCaptureDevicesDispatcher* dispatcher =
+      MediaCaptureDevicesDispatcher::GetInstance();
+  ScopedPreferredCaptureDevices preferred(
+      *user_prefs::UserPrefs::Get(contents->GetBrowserContext()), requested,
+      dispatcher->GetAudioCaptureDevices(),
+      dispatcher->GetVideoCaptureDevices());
+  Finish(request_id, true);
+  return true;
 }
 
 }  // namespace shaar::media

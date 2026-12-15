@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 #define SHAAR_ENGINE_ABI_MAJOR 1u
-#define SHAAR_ENGINE_ABI_MINOR 20u
+#define SHAAR_ENGINE_ABI_MINOR 21u
 #define SHAAR_EXPORT __attribute__((visibility("default")))
 
 typedef struct shaar_engine shaar_engine;
@@ -265,6 +265,10 @@ typedef enum {
   SHAAR_OP_MEDIA_LIST_CAPTURE_SOURCES = 1105,
   SHAAR_OP_MEDIA_CAPTURE_REPLY = 1106,
   SHAAR_OP_PROBE_MEDIA_GESTURE = 1107,
+  /* args {schemaVersion, id, accepted}. ABI 1.21 adds optional audioDeviceID
+     and videoDeviceID: raw capture device IDs the user chose. They apply when
+     the page's constraints allow that device; otherwise Chromium's choice
+     stands. Older engines reject the extra fields. */
   SHAAR_OP_MEDIA_PERMISSION_DECISION = 1108,
   // END media
   /* HTTP authentication credentials, ABI minor 17. */

@@ -84,6 +84,24 @@ extension BrowserEngine: SiteControlBackend {
     }
   }
 
+  /// Private windows choose devices in the consent prompt only, so Site Controls offers none.
+  var mediaDevices: MediaDeviceCatalog {
+    guard let store, !store.isPrivate else { return .unavailable }
+    return store.mediaDevices
+  }
+
+  func mediaDeviceChoice(for target: SiteControlTarget) -> MediaDeviceChoice {
+    guard let store, let origin = target.origin else { return MediaDeviceChoice() }
+    return store.mediaDeviceChoice(forOrigin: origin, profileID: target.profileID)
+  }
+
+  /// Saved per profile and site.
+  func setMediaDevice(_ deviceID: String?, for kind: MediaCaptureKind, target: SiteControlTarget) {
+    guard let store, !store.isPrivate, siteControlTarget == target, let origin = target.origin
+    else { return }
+    store.setMediaDevice(deviceID, for: kind, origin: origin, profileID: target.profileID)
+  }
+
   /// The chain Chromium recorded for the selected tab's committed navigation.
   func certificateChain(for target: SiteControlTarget) async throws -> [SecCertificate] {
     guard siteControlTarget == target else {

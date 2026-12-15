@@ -478,7 +478,9 @@ final class BrowserEngine {
     store.onWebsitePermissionDecision = { [weak self] id, accepted in
       guard let self else { return }
       let request = self.pendingPermissionRequests.removeValue(forKey: id)
-      self.events.resolveMedia(id, windowID: self.windowID, accepted: accepted)
+      let devices = accepted ? request.flatMap { self.store?.grantedMediaDevices(for: $0) } : nil
+      self.events.resolveMedia(
+        id, windowID: self.windowID, accepted: accepted, devices: devices ?? MediaDeviceChoice())
       guard accepted, let request, let store = self.store else { return }
       self.recordApprovedWebsitePermission(request, in: store)
     }
@@ -1702,7 +1704,8 @@ final class BrowserEngine {
       request = shown
     }
     if isAlreadyApprovedInSession(request, isPrivate: store.isPrivate) {
-      events.resolveMedia(id, windowID: windowID, accepted: true)
+      events.resolveMedia(
+        id, windowID: windowID, accepted: true, devices: store.grantedMediaDevices(for: request))
       return
     }
     if let frameID = request.frameID {

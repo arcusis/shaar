@@ -80,6 +80,13 @@ BOOL ARCReservedBrowserShortcut(NSString *key, NSEventModifierFlags modifiers) {
 - (void)resolveDeviceChooserRequestID:(NSString *)requestID optionID:(NSString *)optionID {
 }
 
+- (void)resolveWebsiteMediaRequestID:(NSString *)requestID accepted:(BOOL)accepted {}
+- (void)resolveWebsiteMediaRequestID:(NSString *)requestID accepted:(BOOL)accepted
+                       audioDeviceID:(NSString *)audioDeviceID
+                       videoDeviceID:(NSString *)videoDeviceID {}
+
+- (BOOL)websiteMediaDeviceChoiceSupported { return NO; }
+
 - (void)discardTabID:(NSString *)tabID {}
 
 - (void)probeTabLifecycleForTabID:(NSString *)tabID completion:(void (^)(BOOL))completion {

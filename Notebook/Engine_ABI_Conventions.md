@@ -32,3 +32,10 @@ Shared contract for the 14 engine module specs in issue #418. This note fixes th
 ## Module-spec checklist
 
 Each `Engine_Module_<area>.md` should name its C operations or typed functions, allowed regular/private scope, handles, request/result JSON schema, event kinds/payloads, typed errors, Chromium owners and required hooks, Swift adapter call sites, persistence/consent rules, and headless probe/CI gate. Flag any needed change to these conventions for reconciliation in the consolidated design; avoid defining a second ABI, event sink or default-profile path.
+
+## Numeric IDs copied into the app
+
+The bridge and the Swift adapters hold hand-copied engine numbers: the `shaar_devtools_command` IDs sent with `SHAAR_OP_DEVTOOLS_CALL` (an explicit method-to-ID table in `ChromiumDevTools.mm`, and `ShaarDevToolsCommand` in `DevToolsAdapter.swift`), and the operations the layer header does not declare (`SHAAR_OP_SITE_COOKIE_ITEMS`/`_SET`/`_DELETE` 709-711, `SHAAR_OP_DEVTOOLS_PANEL_NETWORK_RULES` 1080, `SHAAR_OP_DEVICE_CHOOSER_DECISION` 1600). Never derive a command ID from list position: patches insert members, and `Page.handleJavaScriptDialog` is 45, so `DOM.requestChildNodes` is 46 and `Page.disable` is 63 (patches 0022, 0031, 0034). `Tests/EngineMigrationTests/test_devtools_command_ids.py` applies the `source-build.json` patch series to the layer's `shaar_engine.h` and `shaar_devtools.cc` and compares every ID the app sends with the result, so a renumbered patch fails the test instead of sending another command (issue #3845). When a patch adds a command, add its entry to both tables.
+
+A DevTools submit with no completion block still reaches the engine; its reply goes to a no-op callback (issue #3849).
+

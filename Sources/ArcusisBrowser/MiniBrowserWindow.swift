@@ -11,8 +11,8 @@ final class MiniBrowserController {
   let store: BrowserStore
   let engine: BrowserEngine
   let window: NSWindow
-  let target: BrowserStore
-  let targetWindow: NSWindow
+  private(set) var target: BrowserStore
+  private(set) var targetWindow: NSWindow
   private let htmlFullscreen = HTMLFullscreenPresentation()
   let profileID: UUID
   var destinationID: UUID
@@ -84,6 +84,18 @@ final class MiniBrowserController {
 
   var destinations: [BrowserSpace] {
     target.session.spaces
+  }
+
+  /// Moves the destination to another window once the original one has closed.
+  func retarget(to store: BrowserStore, window: NSWindow) {
+    target = store
+    targetWindow = window
+    let spaces = store.session.spaces
+    if !spaces.contains(where: { $0.id == destinationID }),
+      let replacement = spaces.first(where: { $0.profileID == profileID })
+    {
+      destinationID = replacement.id
+    }
   }
 
   func chooseDestination(_ id: UUID) -> Bool {

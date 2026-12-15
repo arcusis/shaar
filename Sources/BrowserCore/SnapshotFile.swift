@@ -105,8 +105,8 @@ private final class SnapshotFileLockRegistry: @unchecked Sendable {
 }
 
 /// POSIX file replacement with full device flushes. Owner-only permissions are set at creation.
-enum DurableFileWriter {
-  static func replace(
+public enum DurableFileWriter {
+  public static func replace(
     _ url: URL, with data: Data, backup: URL,
     syncDirectory: (URL) throws -> Void = flushDirectory
   ) throws {
@@ -200,7 +200,7 @@ enum DurableFileWriter {
     guard Darwin.rename(source.path, destination.path) == 0 else { throw posixError() }
   }
 
-  static func flushDirectory(_ directory: URL) throws {
+  public static func flushDirectory(_ directory: URL) throws {
     let descriptor = open(directory.path, O_RDONLY | O_CLOEXEC)
     guard descriptor >= 0 else { throw posixError() }
     defer { close(descriptor) }

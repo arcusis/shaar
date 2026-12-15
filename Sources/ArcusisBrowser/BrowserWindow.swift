@@ -27,6 +27,8 @@ struct BrowserWindow: View {
   @State private var isFullScreen = false
   @State private var spacePagerState = SpacePagerState()
   @State private var pageEntryEdge: Edge = .trailing
+  @State private var titlebarHeight: CGFloat = 0
+  @State private var titlebarInsets = TitlebarInsets.zero
 
   static func reduceMotionEnabled(systemSetting: Bool, override: Bool?) -> Bool {
     systemSetting || override == true
@@ -35,6 +37,17 @@ struct BrowserWindow: View {
   private var spaceReduceMotion: Bool {
     Self.reduceMotionEnabled(
       systemSetting: reduceMotion, override: accessibilityOverrides.reduceMotion)
+  }
+
+  private var chromePlacement: BrowserChromePlacement {
+    BrowserChromeLayout.chromePlacement(
+      isHTMLFullscreen: store.isHTMLFullscreen, isWindowFullScreen: isFullScreen)
+  }
+
+  /// Extra room the titlebar row needs below the window's titlebar safe area.
+  private var titlebarRowOverflow: CGFloat {
+    chromePlacement == .titlebar
+      ? BrowserChromeLayout.titlebarRowOverflow(titlebarHeight: titlebarHeight) : 0
   }
 
   private var handoffURL: URL? {
@@ -112,8 +125,13 @@ struct BrowserWindow: View {
           spaceReduceMotion ? nil : .spring(duration: 0.25, bounce: 0.1),
           value: extensionPopup?.id)
       }
+      .padding(.top, titlebarRowOverflow)
       if !store.isHTMLFullscreen {
         sidebarLayer
+          .padding(.top, titlebarRowOverflow)
+      }
+      if chromePlacement == .titlebar {
+        titlebarRow
       }
       if store.commandIsOpen {
         Color.black.opacity(0.16)
@@ -137,6 +155,10 @@ struct BrowserWindow: View {
       $0.disablesAnimations = true
     }
     .background { WindowFullScreenObserver(isFullScreen: $isFullScreen) }
+    .background { TitlebarInsetsObserver(insets: $titlebarInsets) }
+    .onGeometryChange(for: CGFloat.self, of: { $0.safeAreaInsets.top }) { top in
+      titlebarHeight = top
+    }
     .background {
       PrintDocumentTitleWindowBridge(pageTitle: store.session.selectedPage?.tab.title)
         .frame(width: 0, height: 0)
@@ -231,7 +253,7 @@ struct BrowserWindow: View {
   private var page: some View {
     let radius: CGFloat = store.isHTMLFullscreen ? 0 : BrowserChromeLayout.pageCardRadius
     return VStack(spacing: 0) {
-      if !store.isHTMLFullscreen {
+      if chromePlacement == .pageCard {
         BrowserChromeSurface(store: store, engine: store.engine)
         Divider().opacity(0.4)
       }
@@ -363,6 +385,15 @@ struct BrowserWindow: View {
     )
   }
 
+  /// The page toolbar sharing the window titlebar row with the traffic lights. It ignores the
+  /// titlebar safe area so it starts at the window's top edge.
+  private var titlebarRow: some View {
+    BrowserChromeSurface(store: store, engine: store.engine, titlebar: titlebarInsets)
+      .frame(height: BrowserChromeLayout.titlebarRowHeight(titlebarHeight: titlebarHeight))
+      .frame(maxHeight: .infinity, alignment: .top)
+      .ignoresSafeArea(.container, edges: .top)
+  }
+
   /// An overlay, so it never affects window layout, that takes no clicks while the launcher is
   /// closed. The panel is inserted inside the reader so its scale transition anchors on the panel.
   private var sidebarLayer: AnyView {
@@ -391,7 +422,7 @@ struct BrowserWindow: View {
               }
             Spacer(minLength: 0)
           }
-          if store.sidebarIsVisible {
+          if store.sidebarIsVisible && chromePlacement == .pageCard {
             TitlebarSidebarToggle(store: store)
           }
         }
@@ -412,7 +443,8 @@ struct BrowserWindow: View {
     let initialContentFrame = BrowserChromeLayout.initialWebContentFrame(
       size: size, sidebarVisible: store.sidebarIsVisible,
       isRightToLeft: BrowserLanguage.currentLaunchLanguage.isRightToLeft,
-      findBarVisible: store.pageFind != nil)
+      findBarVisible: store.pageFind != nil, placement: chromePlacement,
+      titlebarRowOverflow: titlebarRowOverflow)
     let sections = store.commandSections
     let frame = BrowserChromeLayout.commandPanelFrame(
       in: webContentFrame.isEmpty ? initialContentFrame : webContentFrame,

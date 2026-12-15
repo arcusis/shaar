@@ -44,15 +44,40 @@ extension EnvironmentValues {
 struct BrowserChromeSurface: View {
   @Bindable var store: BrowserStore
   let engine: BrowserEngine?
+  /// Set when the row shares the window titlebar with the traffic lights; nil keeps it inside
+  /// the page card.
+  var titlebar: TitlebarInsets? = nil
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.layoutDirection) private var layoutDirection
   @Environment(\.browserChromeAccessibilityOverrides) private var accessibilityOverrides
 
+  private static let edgePadding: CGFloat = 6
+
   var body: some View {
+    let isRightToLeft = layoutDirection == .rightToLeft
+    HStack(spacing: 0) {
+      WindowDragRegion()
+        .frame(width: Self.edgePadding + (titlebar?.leading(isRightToLeft: isRightToLeft) ?? 0))
+      controls
+      WindowDragRegion()
+        .frame(width: Self.edgePadding + (titlebar?.trailing(isRightToLeft: isRightToLeft) ?? 0))
+    }
+    .frame(height: titlebar == nil ? BrowserChromeLayout.toolbarRowHeight : nil)
+    .background(SpaceChromeTint(space: store.session.selectedSpace).color(for: colorScheme))
+    .animation(
+      accessibilityOverrides.reduceMotionEnabled(systemSetting: reduceMotion)
+        ? nil : .easeOut(duration: 0.18),
+      value: SpaceChromeTint(space: store.session.selectedSpace)
+    )
+    .buttonStyle(.plain)
+  }
+
+  private var controls: some View {
     HStack(spacing: 4) {
-      if !store.sidebarIsVisible {
-        chromeButton("sidebar.leading", label: ShellL10n.string("Toggle sidebar")) {
+      if titlebar != nil || !store.sidebarIsVisible {
+        chromeButton("sidebar.leading", label: sidebarToggleLabel) {
           store.sidebarIsVisible.toggle()
         }
       }
@@ -69,27 +94,21 @@ struct BrowserChromeSurface: View {
         SplitLayoutControls(store: store, split: split)
       }
       WindowDragRegion()
-        .frame(minWidth: 8, maxWidth: .infinity)
-        .frame(height: 24)
+        .frame(minWidth: 8, maxWidth: .infinity, maxHeight: .infinity)
       if store.selectedSplit == nil {
         PageAddressField(store: store)
           .frame(maxWidth: 520)
           .layoutPriority(1)
         WindowDragRegion()
-          .frame(minWidth: 8, maxWidth: .infinity)
-          .frame(height: 24)
+          .frame(minWidth: 8, maxWidth: .infinity, maxHeight: .infinity)
       }
       pageActions
     }
-    .padding(.horizontal, 6)
-    .frame(height: 34)
-    .background(SpaceChromeTint(space: store.session.selectedSpace).color(for: colorScheme))
-    .animation(
-      accessibilityOverrides.reduceMotionEnabled(systemSetting: reduceMotion)
-        ? nil : .easeOut(duration: 0.18),
-      value: SpaceChromeTint(space: store.session.selectedSpace)
-    )
-    .buttonStyle(.plain)
+  }
+
+  private var sidebarToggleLabel: String {
+    store.sidebarIsVisible
+      ? ShellL10n.string("Hide sidebar (Command-S)") : ShellL10n.string("Toggle sidebar")
   }
 
   @ViewBuilder

@@ -12,83 +12,6 @@ struct WindowDragRegion: NSViewRepresentable {
   }
 
   func updateNSView(_ view: NSView, context: Context) {}
-
-  static func titlebarDragFrame(
-    contentBounds: NSRect, contentLayoutRect: NSRect, trafficLightsFrame: NSRect?,
-    isFlipped: Bool = false, isRightToLeft: Bool = false,
-    trailingAccessoryWidth: CGFloat = 0
-  ) -> NSRect? {
-    let top: CGFloat
-    if isFlipped {
-      top = contentLayoutRect.minY - contentBounds.minY
-    } else {
-      top = contentBounds.maxY - contentLayoutRect.maxY
-    }
-    guard top > 0 else { return nil }
-    guard let trafficLightsFrame else { return nil }
-    let originY = isFlipped ? contentBounds.minY : contentLayoutRect.maxY
-    let startX: CGFloat
-    let endX: CGFloat
-    if isRightToLeft && trafficLightsFrame.midX > contentBounds.midX {
-      startX = contentBounds.minX
-      endX = min(
-        trafficLightsFrame.minX - 8 - BrowserChromeLayout.titlebarAccessoryWidth,
-        contentBounds.maxX - trailingAccessoryWidth)
-    } else {
-      let accessoryWidth = isRightToLeft ? 0 : BrowserChromeLayout.titlebarAccessoryWidth
-      startX = max(
-        contentBounds.minX,
-        trafficLightsFrame.maxX + 8 + accessoryWidth)
-      endX = contentBounds.maxX - (isRightToLeft ? trailingAccessoryWidth : 0)
-    }
-    guard startX < endX else { return nil }
-    return NSRect(x: startX, y: originY, width: endX - startX, height: top)
-  }
-
-  static func makeTitlebarDragView(
-    window: NSWindow, contentView: NSView, isRightToLeft: Bool = false,
-    trailingAccessoryWidth: CGFloat = 0
-  ) -> NSView {
-    let view = WindowDragView()
-    view.autoresizingMask = [.width, .minYMargin]
-    updateTitlebarDragView(
-      view, window: window, contentView: contentView, isRightToLeft: isRightToLeft,
-      trailingAccessoryWidth: trailingAccessoryWidth)
-    return view
-  }
-
-  static func updateTitlebarDragView(
-    _ view: NSView, window: NSWindow, contentView: NSView, isRightToLeft: Bool = false,
-    trailingAccessoryWidth: CGFloat = 0
-  ) {
-    let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton]
-      .compactMap { window.standardWindowButton($0) }
-    guard buttons.count == 3 else {
-      if view.frame != .zero { view.frame = .zero }
-      if !view.isHidden { view.isHidden = true }
-      return
-    }
-    let trafficLights = buttons.compactMap { button -> NSRect? in
-      guard let superview = button.superview else { return nil }
-      return superview.convert(button.frame, to: contentView)
-    }
-    let trafficLightsFrame = trafficLights.reduce(nil as NSRect?) { current, frame in
-      guard let current else { return frame }
-      return current.union(frame)
-    }
-    let layoutRect = contentView.convert(window.contentLayoutRect, from: nil)
-    if let frame = titlebarDragFrame(
-      contentBounds: contentView.bounds, contentLayoutRect: layoutRect,
-      trafficLightsFrame: trafficLightsFrame, isFlipped: contentView.isFlipped,
-      isRightToLeft: isRightToLeft, trailingAccessoryWidth: trailingAccessoryWidth)
-    {
-      if view.frame != frame { view.frame = frame }
-      if view.isHidden { view.isHidden = false }
-    } else {
-      if view.frame != .zero { view.frame = .zero }
-      if !view.isHidden { view.isHidden = true }
-    }
-  }
 }
 
 /// What double-clicking a window's title bar does, as chosen in System Settings → Desktop & Dock.
@@ -128,7 +51,8 @@ enum TitlebarDoubleClickAction: Equatable {
   }
 }
 
-private final class WindowDragView: NSView {
+/// Empty chrome that moves the window and answers double-clicks like the system titlebar.
+final class WindowDragView: NSView {
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
   override func mouseDown(with event: NSEvent) {

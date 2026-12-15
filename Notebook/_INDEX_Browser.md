@@ -1,6 +1,7 @@
 # Browser architecture and behavior
 
 - [[Browser_Architecture]]
+- [[Window_Chrome_Layout]]
 - [[Profile_Space_Isolation]]
 - [[Profile_Favorites]]
 - [[Space_Icon_Picker]]

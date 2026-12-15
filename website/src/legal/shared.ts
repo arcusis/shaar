@@ -9,6 +9,7 @@ export const legalUpdated = "December 15, 2026";
 export const sourceBlob = `${repository}/blob/production`;
 export const contactIssues = `${repository}/issues`;
 export const contactAdvisory = `${repository}/security/advisories/new`;
+export const legalEmail = "legal@arcusis.com";
 
 export const appleStandardEula =
   "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/";

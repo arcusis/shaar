@@ -31,7 +31,9 @@ The text is a draft that needs owner review before the manual website deploy. It
 
 - The App Store sandbox (`Resources/Signing/AppStore.entitlements`) has no USB or Bluetooth entitlement. The privacy page says those devices may be unavailable or limited in that edition. Confirm the real behavior with a Mac App Store test build and tighten the wording.
 - The engine is built outside this repository from pinned Chromium plus patches, so its own network traffic (component updater, extension updates, any crash upload from the Developer ID build) is described from the patch notes, not from a capture of the shipping app. Capture the traffic of a release build before deploying the text.
-- Contact is GitHub issues and private security advisories. Add a privacy contact address, the company registration details and a governing-law choice before deploy.
+- Contact for privacy and legal requests is legal@arcusis.com; security reports use private GitHub advisories, bugs use GitHub issues.
+- The documents name the company as Arcusis LTD only, without registration number or address, by owner decision.
+- The website terms deliberately have no governing-law or jurisdiction clause, by owner decision. The App Store edition follows Apple's Standard EULA, which has its own.
 - The site is English only. A Hebrew version of the legal pages is not part of this change.
 
 Related: [[App_Store_Listing]], [[Export_Compliance]], [[Public_Website_Design]], [[Releasing]].

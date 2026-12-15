@@ -3,7 +3,14 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { repository, type SitePage } from "../content";
-import { appleStandardEula, company, contactIssues, relatedLinks, updatedLine } from "./shared";
+import {
+  appleStandardEula,
+  company,
+  contactIssues,
+  legalEmail,
+  relatedLinks,
+  updatedLine,
+} from "./shared";
 
 function body(): string {
   return `<aside class="callout"><h2>Which terms apply to me</h2><p><strong>Mac App Store edition:</strong> Apple's Standard Licensed Application End User License Agreement (<a href="${appleStandardEula}">read it on apple.com</a>) applies, with ${company} as the Application Provider. <strong>Website download:</strong> the terms on this page apply. For both, the Shaar source code is licensed to you under the <a href="/license/#mpl">Mozilla Public License 2.0</a>.</p></aside>
@@ -12,7 +19,7 @@ function body(): string {
     <h2 id="app-store">Mac App Store edition</h2>
     <p>Apple licenses apps in the Mac App Store, and Shaar uses Apple's Standard EULA, not a custom one. It covers the scope of your license, consent to technical data, termination, warranty and liability limits, export rules and governing law. It also states that Apple is not responsible for maintenance, support or claims about the app, which ${company} handles.</p>
     <p>The Standard EULA notes that its limits on copying and modification do not apply to open-source components. The Shaar source code under MPL-2.0 and the third-party components listed in the <a href="/copyright/">copyright and notices</a> keep the licenses given there. Nothing in the Standard EULA takes away rights that those licenses give you.</p>
-    <p>Questions, complaints or claims about Shaar go to ${company} through <a href="${contactIssues}">GitHub issues</a>. Sensitive matters go through a private security advisory as described in the <a href="/privacy/#contact">privacy policy</a>.</p>
+    <p>Questions, complaints or claims about Shaar go to ${company} at <a href="mailto:${legalEmail}">${legalEmail}</a>. Bug reports and feature requests go to <a href="${contactIssues}">GitHub issues</a>.</p>
 
     <h2 id="direct-download">Website download</h2>
     <h3>1. License to use</h3>

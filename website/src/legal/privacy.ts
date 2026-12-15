@@ -6,7 +6,7 @@ import { appcast, repository, type SitePage } from "../content";
 import {
   company,
   contactAdvisory,
-  contactIssues,
+  legalEmail,
   legalTable,
   relatedLinks,
   sourceBlob,
@@ -169,7 +169,7 @@ function body(): string {
     <p>If Shaar begins to collect data, we will update this policy and the App Store privacy label first, and ask for your consent where the law or the App Store requires it. The date at the top shows the latest version. The <a href="${sourceBlob}/website/src/legal/privacy.ts">page source</a> and the app source are public, so every change can be checked.</p>
 
     <h2 id="contact">Contact</h2>
-    <p>${company} is the data controller for this website and the publisher of Shaar. For privacy questions or requests, open a <a href="${contactIssues}">GitHub issue</a> without personal details, or, for anything sensitive, use a <a href="${contactAdvisory}">private GitHub security advisory</a> and we will respond there.</p>
+    <p>${company} is the data controller for this website and the publisher of Shaar. For privacy questions or requests, including access, correction or deletion requests under the GDPR or Israeli privacy law, email <a href="mailto:${legalEmail}">${legalEmail}</a>. Security vulnerabilities go through a <a href="${contactAdvisory}">private GitHub security advisory</a>.</p>
     ${relatedLinks([
       ["/legal/", "Legal hub"],
       ["/terms/", "Terms and EULA"],

@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import { repository, type SitePage } from "../content";
-import { company, legalTable, relatedLinks, sourceBlob, updatedLine } from "./shared";
+import { company, legalEmail, legalTable, relatedLinks, sourceBlob, updatedLine } from "./shared";
 
 const components = legalTable(
   ["Component", "License", "Where it is used"],
@@ -77,7 +77,7 @@ function body(): string {
     <p>Shaar's design is inspired by Arc, made by The Browser Company. Shaar is independent and is not affiliated with, sponsored by or endorsed by The Browser Company, Apple, Google or Microsoft.</p>
 
     <h2 id="notices">Copyright concerns</h2>
-    <p>If you think Shaar or this website uses your work without permission, tell us through a <a href="${repository}/issues">GitHub issue</a>, with enough detail to find the material, and we will look into it.</p>
+    <p>If you think Shaar or this website uses your work without permission, email <a href="mailto:${legalEmail}">${legalEmail}</a> with enough detail to find the material, and we will look into it.</p>
     ${relatedLinks([
       ["/legal/", "Legal hub"],
       ["/license/", "License and credits"],

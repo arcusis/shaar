@@ -226,3 +226,27 @@ import Testing
 private func jsonObject(_ session: BrowserSession) throws -> [String: Any] {
   try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(session)) as? [String: Any])
 }
+
+@Test func movingATabToAnotherWindowKeepsTheClosedTabHistoryIntact() throws {
+  var source = BrowserSession.fresh()
+  var destination = source
+  let sourceSpace = source.selectedSpaceID
+  let limit = BrowserSession.closedTabLimitPerSpace
+  for index in 0..<limit {
+    let opened = source.open(URL(string: "https://example.com/closed-\(index)")!)
+    let id = try #require(opened)
+    source.closeTab(id)
+  }
+  let movingOpened = source.open(URL(string: "https://example.com/moving")!)
+  let moving = try #require(movingOpened)
+  let before = source.closedTabs
+
+  let moved = source.transferTab(
+    moving, from: sourceSpace, to: &destination, in: destination.selectedSpaceID)
+
+  #expect(moved)
+  #expect(source.closedTabs == before)
+  #expect(source.closedTabs.count == limit)
+  #expect(!source.closedTabs.contains { $0.tab.id == moving })
+  #expect(destination.page(forTabID: moving) != nil)
+}

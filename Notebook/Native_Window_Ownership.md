@@ -22,3 +22,7 @@ Tab-selection changes reported by Chromium update the owning window's model and 
 Shaar draws its own top bar, so `WindowDragView` (`WindowDragRegion.swift`) owns title bar clicks in normal and private windows: a single click drags the window, and a double-click performs the System Settings choice under Desktop & Dock (`AppleActionOnDoubleClick`: Fill and Zoom both call `zoom(_:)`, which fills the visible screen and toggles back; Minimize; Do Nothing), falling back to the older `AppleMiniaturizeOnDoubleClick` flag (#3808).
 
 Related: [[Managed_Host_Verification]], [[Native_Window_Verification]].
+
+## Closing secondary windows (#3847)
+
+Reopen Last Closed Window is recorded only for a normal window that still has tabs. Engine-requested and authored popups, and windows closed after their last tab, leave the previous entry alone (`NativeBrowserHost.shouldRecordClosedWindow`). A Mini window follows its target: when the target window closes, or is rebuilt after a lost renderer, the Mini window re-targets to another window that has a Space on the same profile, and closes if none exists. An update relaunch runs `persistQuitSnapshot()` (geometry flush, pre-close backup, snapshot, saves) before `detach()`, the same as a normal quit. `WorkspaceQuitPersistenceTests` covers each path.

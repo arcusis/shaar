@@ -49,38 +49,6 @@
         }
       }
     },
-    "This source is no longer in the page resource tree.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This source is no longer in the page resource tree."
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "המקור הזה כבר אינו מופיע בעץ המשאבים של הדף."
-          }
-        }
-      }
-    },
-    "Source content is unavailable or exceeds 5 MiB.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Source content is unavailable or exceeds 5 MiB."
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "תוכן המקור אינו זמין או שגודלו חורג מ־5 MiB."
-          }
-        }
-      }
-    },
     "Could not complete the page audit. Try again.": {
       "localizations": {
         "en": {

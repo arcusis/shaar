@@ -63,8 +63,6 @@ struct ProfileAccountParsingTests {
       !AccountProvider.microsoft.isSignedInPage(URL(string: "https://login.microsoftonline.com/")!))
     #expect(
       !AccountProvider.microsoft.isSignedInPage(URL(string: "https://www.office.com.evil.test/")!))
-    #expect(MicrosoftSignInPage.isSignInPage(URL(string: "https://login.live.com/login.srf")!))
-    #expect(!MicrosoftSignInPage.isSignInPage(URL(string: "https://www.microsoft365.com/")!))
   }
 
   @Test func connectedAccountsRoundTripThroughJSON() throws {

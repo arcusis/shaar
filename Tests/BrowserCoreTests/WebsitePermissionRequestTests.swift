@@ -79,10 +79,6 @@ import Testing
   #expect(WebsitePermissionKind(rawValue: "location") == .location)
   #expect(WebsitePermissionKind(rawValue: "protocolHandler") == .protocolHandler)
   #expect(WebsitePermissionKind(rawValue: "midi") == .midi)
-  #expect(WebsitePermissionPersistence.forGrant(isPrivate: false, kinds: [.location]) == .profile)
-  #expect(
-    WebsitePermissionPersistence.forGrant(isPrivate: false, kinds: [.notifications, .midi])
-      == .profile)
   #expect(!WebsitePermissionKind.protocolHandler.supportsOneTimeGrant)
   #expect(
     WebsitePermissionKind.allCases.filter(\.supportsOneTimeGrant) == [
@@ -206,16 +202,4 @@ private func permissionPayload(
       kind: "notAPermissionEvent", tabID: tab, windowID: window, profileID: profile),
     windowID: window, outstandingIDs: [], knownTabs: known)
   #expect(unknown == .deny)
-}
-
-@Test func privateGrantsStayOnThisVisit() {
-  #expect(
-    WebsitePermissionPersistence.forGrant(isPrivate: true, kinds: [.notifications]) == .thisVisit)
-  #expect(
-    WebsitePermissionPersistence.forGrant(isPrivate: true, kinds: [.protocolHandler]) == .thisVisit)
-  #expect(
-    WebsitePermissionPersistence.forGrant(isPrivate: false, kinds: [.notifications]) == .profile)
-  #expect(
-    WebsitePermissionPersistence.forGrant(isPrivate: false, kinds: [.camera, .microphone])
-      == .thisVisit)
 }

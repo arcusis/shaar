@@ -58,6 +58,8 @@ class Downloads final : private download::AllDownloadItemNotifier::Observer {
   static bool ControlItem(download::DownloadItem* item,
                           const std::string& action,
                           std::string* error_code);
+  // Payload of a successful control reply; the ABI never accepts an empty one.
+  static std::string ControlReply();
   bool Directory(const std::string& action,
                  const std::string& requested_path,
                  std::string* effective_path,

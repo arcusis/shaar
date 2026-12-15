@@ -49,6 +49,15 @@ class ShaarReplyRegistry {
   std::unordered_map<uintptr_t, ShaarReplyHandler> handlers_;
 };
 
+// The reply payload as a JSON object, or nil when it is empty, malformed or not an object. A
+// caller reports nil as a failure; the ABI never treats an unreadable reply as success.
+inline NSDictionary *ShaarPayloadObject(const shaar_result *result) {
+  if (!result || result->size < sizeof(*result)) return nil;
+  NSData *data = [NSData dataWithBytes:result->payload_json.data ?: "" length:result->payload_json.size];
+  id value = data.length ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+  return [value isKindOfClass:NSDictionary.class] ? value : nil;
+}
+
 inline ShaarReplyRegistry &ShaarReplies() {
   static ShaarReplyRegistry registry;
   return registry;

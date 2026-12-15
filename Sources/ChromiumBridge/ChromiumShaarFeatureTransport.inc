@@ -66,9 +66,9 @@
           reply(nil, ShaarError(@"Shaar feature operation returned an invalid result.")); return;
         }
         if (result->error.code != SHAAR_OK) { reply(nil, ShaarError(@"Shaar feature operation failed.")); return; }
-        NSData *data = [NSData dataWithBytes:result->payload_json.data ?: "" length:result->payload_json.size];
-        id value = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-        reply([value isKindOfClass:NSDictionary.class] ? value : @{}, nil);
+        NSDictionary *value = ARCShaarRepliesInternal::ShaarPayloadObject(result);
+        if (!value) { reply(nil, ShaarError(@"Shaar feature operation returned an invalid reply.")); return; }
+        reply(value, nil);
       });
   }
   void *context = reinterpret_cast<void *>(token);

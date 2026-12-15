@@ -2172,8 +2172,7 @@ def main(argv=None):
             elif quit_exit:
                 receipt = validate_quit_exit_report(root, phase, report, code,
                                                     pending_navigation=options.quit_pending_navigation)
-                stopped = ' (shutdown guard stopped the event loop)' if report.get('quitEventLoopStopped') else ''
-                print(f"{phase}: browser exited {receipt['mainExitSeconds']:.2f}s after Quit{stopped}; "
+                print(f"{phase}: browser exited {receipt['mainExitSeconds']:.2f}s after Quit; "
                       f"helpers {receipt['helpersExitSeconds']:.2f}s later", flush=True)
             elif options.session_recovery:
                 validate_session_recovery_report(report, phase)

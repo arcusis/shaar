@@ -38,6 +38,9 @@ FOUNDATION_EXPORT BOOL ARCProbeLoopbackDocumentURL(NSString * _Nullable href);
 FOUNDATION_EXPORT BOOL ARCProbeShouldIgnoreHostTabActivationForTesting(
   NSString * _Nullable source, NSString * _Nullable tabID,
   NSString * _Nullable hostTargetTabID);
+/// The JSON object an engine reply payload decodes to; nil for an empty, malformed or
+/// non-object payload, which bridge callers report as a failure.
+FOUNDATION_EXPORT NSDictionary * _Nullable ARCProbeShaarPayloadObjectForTesting(NSData *payload);
 /// Names the dialog outcome recorded on private probe contexts.
 FOUNDATION_EXPORT NSString *ARCProbePrivateQuitDialogResult(
   BOOL ownerCurrent, NSString * _Nullable dialogError);
@@ -224,8 +227,6 @@ FOUNDATION_EXPORT NSDictionary * _Nullable ARCProbeDevToolsDockAudit(
 /// Chromium's keep-alive registry and quit state, for diagnosing a process that outlives Quit.
 /// Valid only while the engine loop runs.
 - (nullable NSString *)probeKeepAliveState;
-/// Whether Quit needed the shutdown guard to stop the AppKit event loop.
-@property(readonly) BOOL probeQuitStoppedEventLoop;
 @end
 
 NS_ASSUME_NONNULL_END

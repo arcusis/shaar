@@ -32,14 +32,23 @@ concurrency:
 # GitHub expressions cannot split a synthetic merge-group ref. The plan job
 # validates and extracts its PR number so resource jobs can replace only their
 # matching stage when the queue rebuilds.
+#
+# The full native pipeline runs once per merge, in the merge queue. The queue fast-forwards
+# production to the merge group's head commit, so the plan job asks GitHub whether that exact
+# commit already has a successful merge-queue run. If so, the production push selects only
+# Python/Actions code scanning, the shipping bundle with its attestation, and the required check.
 
 jobs:
   plan:
     name: Select CI stages
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     outputs:
       full: ${{ steps.plan.outputs.full }}
+      queue_verified: ${{ steps.plan.outputs.queue_verified }}
       website: ${{ steps.plan.outputs.website }}
       swift: ${{ steps.plan.outputs.swift }}
       shipping_guard: ${{ steps.plan.outputs.shipping_guard }}
@@ -52,8 +61,23 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Find the successful merge-queue run of this exact production commit
+        id: queue
+        if: github.event_name == 'push' && github.ref == 'refs/heads/production'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Any lookup failure selects the full pipeline instead of reusing the queue run.
+          if python3 scripts/check-release-ci.py --repository "$GITHUB_REPOSITORY" \
+              --revision "$GITHUB_SHA" --queue-only; then
+            echo "verified=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "verified=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Classify immutable source and website diffs
         id: plan
+        env:
+          CI_QUEUE_VERIFIED: ${{ steps.queue.outputs.verified }}
         run: python3 scripts/ci-plan.py
 
   inspector-contracts:
@@ -120,6 +144,7 @@ jobs:
   fast:
     name: Fast gates
     needs: plan
+    if: needs.plan.outputs.queue_verified != 'true'
     runs-on: ${{ needs.plan.outputs.abi_contract == 'true' && 'macos-26' || 'ubuntu-24.04' }}
     timeout-minutes: 15
     steps:
@@ -193,6 +218,7 @@ jobs:
   dependency-review:
     name: Dependency review
     needs: plan
+    if: needs.plan.outputs.queue_verified != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -249,7 +275,6 @@ jobs:
           path: build/ci/engine-build
       - name: Identify exact source tree for bundle validation
         run: |
-          echo "CI_BUNDLE_INPUTS=${{ hashFiles('Package.swift', 'Package.resolved', 'Sources/**', 'Tests/**', 'Resources/**', 'Plugins/**', 'ThirdParty/ChromiumEngine/**', 'ThirdParty/FrameworkDevTools/**', 'scripts/fetch-framework-devtools.py', 'scripts/bundle-app.sh', 'scripts/ci-stage.py', 'scripts/release-config.sh', 'scripts/engine-signing.sh', 'scripts/fetch-engine.sh', 'scripts/rebrand-engine-framework.py', 'scripts/engine_payload.py', 'scripts/verify_engine_bundle.py', 'scripts/stage-browser-resources.py', 'scripts/release_feed.py') }}" >> "$GITHUB_ENV"
           echo "CI_SOURCE_TREE=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_ENV"
       - name: Restore verified bundle and run normal browsing smoke
         run: .venv/bin/python scripts/ci-stage.py basic-browsing
@@ -351,7 +376,6 @@ jobs:
           path: build/ci/engine-build
       - name: Identify exact source tree for bundle validation
         run: |
-          echo "CI_BUNDLE_INPUTS=${{ hashFiles('Package.swift', 'Package.resolved', 'Sources/**', 'Tests/**', 'Resources/**', 'Plugins/**', 'ThirdParty/ChromiumEngine/**', 'ThirdParty/FrameworkDevTools/**', 'scripts/fetch-framework-devtools.py', 'scripts/bundle-app.sh', 'scripts/ci-stage.py', 'scripts/release-config.sh', 'scripts/engine-signing.sh', 'scripts/fetch-engine.sh', 'scripts/rebrand-engine-framework.py', 'scripts/engine_payload.py', 'scripts/verify_engine_bundle.py', 'scripts/stage-browser-resources.py', 'scripts/release_feed.py') }}" >> "$GITHUB_ENV"
           echo "CI_SOURCE_TREE=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_ENV"
       - name: Verify native engine language and restart
         env:
@@ -538,7 +562,8 @@ jobs:
     concurrency:
       group: source-checks-${{ github.event_name }}-${{ needs.plan.outputs.queue_pr || github.ref }}-shipping
       cancel-in-progress: ${{ github.event_name == 'merge_group' }}
-    if: needs.plan.outputs.full == 'true'
+    # Skipped fast gates and dependency review (a reused queue run) must not skip the bundle.
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && (needs.plan.outputs.full == 'true' || needs.plan.outputs.queue_verified == 'true') }}
     permissions:
       contents: read
       attestations: write
@@ -626,6 +651,7 @@ jobs:
         env:
           CI_NEEDS: ${{ toJSON(needs) }}
           CI_FULL: ${{ needs.plan.outputs.full }}
+          CI_QUEUE_VERIFIED: ${{ needs.plan.outputs.queue_verified }}
           CI_WEBSITE: ${{ needs.plan.outputs.website }}
           CI_BROWSING: ${{ needs.plan.outputs.full == 'true' && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
           CI_SHIPPING_GUARD: ${{ needs.plan.outputs.shipping_guard == 'true' && github.event_name == 'pull_request' }}

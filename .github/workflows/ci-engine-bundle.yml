@@ -26,8 +26,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Identify verification bundle build inputs
-        run: echo "CI_BUNDLE_INPUTS=${{ hashFiles('Package.swift', 'Package.resolved', 'Sources/**', 'Tests/**', 'Resources/**', 'Plugins/**', 'ThirdParty/ChromiumEngine/**', 'ThirdParty/FrameworkDevTools/**', 'scripts/fetch-framework-devtools.py', 'scripts/bundle-app.sh', 'scripts/ci-stage.py', 'scripts/release-config.sh', 'scripts/engine-signing.sh', 'scripts/fetch-engine.sh', 'scripts/rebrand-engine-framework.py', 'scripts/engine_payload.py', 'scripts/verify_engine_bundle.py', 'scripts/stage-browser-resources.py', 'scripts/release_feed.py') }}" >> "$GITHUB_ENV"
       - uses: ./.github/actions/ci-setup
         with:
           mode: verification
@@ -45,7 +43,7 @@ jobs:
           path: |
             build/ci/engine-build/bundle.json
             build/ci/engine-build/verification.tar.gz
-          key: engine-bundle-${{ runner.os }}-${{ runner.arch }}-${{ env.CI_TOOLCHAIN_ID }}-${{ steps.source-tree.outputs.tree }}-${{ hashFiles('Package.swift', 'Package.resolved', 'Sources/**', 'Tests/**', 'Resources/**', 'Plugins/**', 'ThirdParty/ChromiumEngine/**', 'ThirdParty/FrameworkDevTools/**', 'scripts/fetch-framework-devtools.py', 'scripts/bundle-app.sh', 'scripts/ci-stage.py', 'scripts/release-config.sh', 'scripts/engine-signing.sh', 'scripts/fetch-engine.sh', 'scripts/rebrand-engine-framework.py', 'scripts/engine_payload.py', 'scripts/verify_engine_bundle.py', 'scripts/stage-browser-resources.py', 'scripts/release_feed.py') }}-${{ hashFiles('ThirdParty/ChromiumEngine/pin.json') }}
+          key: engine-bundle-${{ runner.os }}-${{ runner.arch }}-${{ env.CI_TOOLCHAIN_ID }}-${{ steps.source-tree.outputs.tree }}-${{ hashFiles('ThirdParty/ChromiumEngine/pin.json') }}
       - name: Find the matching successful PR bundle for this merge group
         id: pr-bundle-run
         if: github.event_name == 'merge_group' && steps.bundle-cache.outputs.cache-hit != 'true'
@@ -77,7 +75,7 @@ jobs:
           repository: ${{ github.repository }}
           run-id: ${{ steps.pr-bundle-run.outputs.run_id }}
           path: build/ci/engine-build
-      - name: Build or reuse bundle bound to source tree, build inputs, engine and toolchain
+      - name: Build or reuse bundle bound to source tree, engine and toolchain
         id: bundle
         env:
           CI_ITERATIONS: ${{ inputs.iterations }}

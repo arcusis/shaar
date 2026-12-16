@@ -3,37 +3,46 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import type { SitePage } from "../content";
-import { appleStandardEula, company, legalTable, relatedLinks, updatedLine } from "./shared";
+import {
+  appleStandardEula,
+  company,
+  legalTable,
+  mailLink,
+  relatedLinks,
+  updatedLine,
+} from "./shared";
 
 function body(): string {
   const documents = legalTable(
-    ["Document", "What it covers"],
+    ["Document", "What it governs"],
     [
       [
-        '<a href="/privacy/">Privacy policy</a>',
-        "What Shaar stores on your Mac, which network requests it makes and what differs between the website download and the Mac App Store edition. Shaar does not collect personal data.",
+        '<a href="/privacy/">Privacy Policy</a>',
+        "How we handle personal data in connection with Shaar and this website, what Shaar stores on your Mac, and which network requests it makes.",
       ],
       [
-        '<a href="/terms/">Terms and EULA</a>',
-        `Apple's Standard EULA for the Mac App Store edition, and the terms for the website download.`,
+        '<a href="/terms/">Software License Agreement</a>',
+        "Your use of the Shaar app. Apple's Standard EULA governs the Mac App Store Edition. The Agreement governs the Website Download Edition.",
       ],
+      ['<a href="/website-terms/">Website Terms of Use</a>', "Your use of this website."],
       [
-        '<a href="/copyright/">Copyright and notices</a>',
-        `Copyright ${company}, the MPL-2.0 source license, Chromium and other third-party notices, and trademarks.`,
+        '<a href="/copyright/">Copyright, trademarks and notices</a>',
+        "Copyright, the MPL-2.0 source license, the Chromium license and other third-party notices, trademarks, and how to report infringement.",
       ],
     ],
   );
-  return `<p>Shaar is made by ${company}. These documents are written for Shaar and cover both ways to get it: the website download, and the Mac App Store edition.</p>
+  return `<p>Shaar and this website are provided by ${company}. The documents below set out your rights and ours.</p>
     ${updatedLine()}
     ${documents}
     <h2 id="editions">Which edition do I have</h2>
-    <p>If you installed Shaar from the Mac App Store, you have the Mac App Store edition, and the App Store updates it. If you downloaded a disk image or ZIP from this website or GitHub, you have the website download, and it updates itself through Sparkle. Each document says where the two editions differ.</p>
-    <h2 id="more">More</h2>
-    <p>Security reporting and release checks are on <a href="/verification/">Security and verification</a>. The full license text is on <a href="/license/">license and credits</a>, and the unabridged notices are on <a href="/notice/">third-party notices</a>.</p>
+    <p>If you installed Shaar from the Mac App Store, you have the Mac App Store Edition, and Apple updates it. If you downloaded a disk image or ZIP archive from this website or from GitHub, you have the Website Download Edition, and it updates itself through Sparkle. Each document states where the two editions differ.</p>
+    <h2 id="contact">Contact</h2>
+    <p>Legal and privacy enquiries: ${mailLink()}. Security vulnerabilities: see <a href="/verification/">Security and verification</a>. License texts: <a href="/license/">license and credits</a> and <a href="/notice/">third-party notices</a>.</p>
     ${relatedLinks([
-      ["/privacy/", "Privacy policy"],
-      ["/terms/", "Terms and EULA"],
-      ["/copyright/", "Copyright and notices"],
+      ["/privacy/", "Privacy Policy"],
+      ["/terms/", "Software License Agreement"],
+      ["/website-terms/", "Website Terms of Use"],
+      ["/copyright/", "Copyright, trademarks and notices"],
       [appleStandardEula, "Apple's Standard EULA"],
     ])}`;
 }
@@ -43,7 +52,7 @@ export function legalHubPage(): SitePage {
     path: "/legal/",
     title: "Legal",
     heading: "Legal",
-    description: `Privacy policy, terms and EULA, and copyright notices for Shaar, issued by ${company}.`,
+    description: `The Privacy Policy, Software License Agreement, Website Terms of Use and copyright notices for Shaar, issued by ${company}.`,
     body: body(),
   };
 }

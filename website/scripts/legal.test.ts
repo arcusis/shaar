@@ -12,13 +12,14 @@ import { sitemapXML } from "../src/sitemap";
 
 const pages = Pages("License", "Notice", "Third-party notices");
 const byPath = (path: string) => pages.find((page) => page.path === path);
+const legalPaths = ["/legal/", "/privacy/", "/terms/", "/website-terms/", "/copyright/"];
 
-test("legal hub, privacy, terms and copyright pages exist and keep /privacy/", () => {
-  for (const path of ["/legal/", "/privacy/", "/terms/", "/copyright/"]) {
+test("legal hub and every legal document exist and keep /privacy/", () => {
+  for (const path of legalPaths) {
     assert.ok(byPath(path), path);
   }
   const sitemap = sitemapXML(pages);
-  for (const path of ["/legal/", "/privacy/", "/terms/", "/copyright/"]) {
+  for (const path of legalPaths) {
     assert.ok(sitemap.includes(`${path}</loc>`), path);
   }
 });
@@ -26,13 +27,13 @@ test("legal hub, privacy, terms and copyright pages exist and keep /privacy/", (
 test("hub links every legal document", () => {
   const document = parseHTML(`<main>${byPath("/legal/")?.body}</main>`).document;
   const hrefs = [...document.querySelectorAll("a")].map((link) => link.getAttribute("href"));
-  for (const path of ["/privacy/", "/terms/", "/copyright/"]) assert.ok(hrefs.includes(path), path);
+  for (const path of legalPaths.slice(1)) assert.ok(hrefs.includes(path), path);
 });
 
 test("footer links the legal hub and each document", () => {
   const document = parseHTML(Footer()).document;
   const hrefs = [...document.querySelectorAll("footer a")].map((link) => link.getAttribute("href"));
-  for (const path of ["/legal/", "/privacy/", "/terms/", "/copyright/"]) {
+  for (const path of legalPaths) {
     assert.ok(hrefs.includes(path), path);
   }
 });
@@ -40,7 +41,7 @@ test("footer links the legal hub and each document", () => {
 test("privacy policy names both editions and the update feed only for the website download", () => {
   const body = byPath("/privacy/")?.body ?? "";
   assert.match(body, /Mac App Store/);
-  assert.match(body, /Website download/);
+  assert.match(body, /Website Download Edition/);
   assert.ok(body.includes(appcast));
   assert.match(body, /Data Not Collected/);
 });
@@ -59,8 +60,9 @@ test("copyright page credits Arcusis LTD, MPL-2.0, Chromium and the tracker list
 });
 
 test("legal pages link only to internal pages that exist", () => {
-  const known = new Set(pages.map((page) => page.path));
-  for (const path of ["/legal/", "/privacy/", "/terms/", "/copyright/"]) {
+  // The homepage is built separately from Pages().
+  const known = new Set(["/", ...pages.map((page) => page.path)]);
+  for (const path of legalPaths) {
     const document = parseHTML(`<main>${byPath(path)?.body}</main>`).document;
     for (const link of document.querySelectorAll("a")) {
       const href = link.getAttribute("href") ?? "";
@@ -69,4 +71,18 @@ test("legal pages link only to internal pages that exist", () => {
       assert.ok(known.has(target), `${path} -> ${href}`);
     }
   }
+});
+
+test("legal documents name Israeli law and the minimum age of 13", () => {
+  for (const path of ["/terms/", "/website-terms/"]) {
+    assert.match(byPath(path)?.body ?? "", /laws of the State of Israel/, path);
+  }
+  assert.match(byPath("/website-terms/")?.body ?? "", /at least 13 years old/);
+  assert.match(byPath("/privacy/")?.body ?? "", /under the age of 13/);
+});
+
+test("copyright page reproduces the Chromium license", () => {
+  const body = byPath("/copyright/")?.body ?? "";
+  assert.ok(body.includes("Copyright 2015 The Chromium Authors"));
+  assert.ok(body.includes("Neither the name of Google LLC"));
 });

@@ -17,6 +17,7 @@ import { copyrightPage } from "./legal/copyright";
 import { legalHubPage } from "./legal/hub";
 import { privacyPage } from "./legal/privacy";
 import { termsPage } from "./legal/terms";
+import { websiteTermsPage } from "./legal/website-terms";
 
 const source = `${repository}/blob/production`;
 
@@ -77,6 +78,7 @@ pnpm wrangler dev</code></pre><p>Local development needs no Cloudflare token. Se
     privacyPage(),
     legalHubPage(),
     termsPage(),
+    websiteTermsPage(),
     copyrightPage(),
     {
       path: "/verification/",

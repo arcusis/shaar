@@ -69,7 +69,8 @@ export function Footer(): string {
       [
         ["/legal/", "Legal"],
         ["/privacy/", "Privacy"],
-        ["/terms/", "Terms & EULA"],
+        ["/terms/", "License agreement"],
+        ["/website-terms/", "Website terms"],
         ["/copyright/", "Copyright & notices"],
       ],
     ],

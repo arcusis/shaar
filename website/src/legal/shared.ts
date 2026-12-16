@@ -2,20 +2,30 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import { repository } from "../content";
+import { repository, siteOrigin } from "../content";
 
 export const company = "Arcusis LTD";
-export const legalUpdated = "December 15, 2026";
+export const legalEffective = "December 17, 2026";
 export const sourceBlob = `${repository}/blob/production`;
 export const contactIssues = `${repository}/issues`;
 export const contactAdvisory = `${repository}/security/advisories/new`;
 export const legalEmail = "legal@arcusis.com";
+export const websiteHost = new URL(siteOrigin).host;
 
 export const appleStandardEula =
   "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/";
 
+/** Public history of one legal page's source file. */
+export function changeHistory(file: string): string {
+  return `${repository}/commits/production/website/src/legal/${file}`;
+}
+
+export function mailLink(): string {
+  return `<a href="mailto:${legalEmail}">${legalEmail}</a>`;
+}
+
 export function updatedLine(): string {
-  return `<p class="source-note">Last updated ${legalUpdated}. Issued by ${company}.</p>`;
+  return `<p class="source-note">Effective ${legalEffective}. Issued by ${company}.</p>`;
 }
 
 /** A small data table. Cells are trusted HTML written in this repository. */
@@ -30,4 +40,16 @@ export function legalTable(headers: string[], rows: string[][]): string {
 export function relatedLinks(links: [href: string, label: string][]): string {
   const items = links.map(([href, label]) => `<a href="${href}">${label} ↗</a>`).join("");
   return `<div class="related-links">${items}</div>`;
+}
+
+/** Links shared by every legal page, minus the page itself. */
+export function legalLinks(current: string): string {
+  const all: [string, string][] = [
+    ["/legal/", "Legal hub"],
+    ["/privacy/", "Privacy Policy"],
+    ["/terms/", "Software License Agreement"],
+    ["/website-terms/", "Website Terms of Use"],
+    ["/copyright/", "Copyright, trademarks and notices"],
+  ];
+  return relatedLinks(all.filter(([href]) => href !== current));
 }

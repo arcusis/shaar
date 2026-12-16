@@ -138,7 +138,8 @@ TEST(ShaarDownloadsControlTest, PauseAndCancelAreIdempotent) {
 }
 
 TEST(ShaarDownloadsControlTest, SuccessReplyIsANonEmptyVersionedObject) {
-  std::optional<base::Value> reply = base::JSONReader::Read(Downloads::ControlReply());
+  std::optional<base::Value> reply =
+      base::JSONReader::Read(Downloads::ControlReply(), base::JSON_PARSE_RFC);
   ASSERT_TRUE(reply && reply->is_dict());
   EXPECT_EQ(reply->GetDict().FindInt("schemaVersion"), 1);
 }

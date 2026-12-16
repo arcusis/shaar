@@ -49,7 +49,7 @@
   },
   "layer": {
     "path": "ThirdParty/ChromiumEngine/layer",
-    "sha256": "1ab4b71aadaa49617c70baf9802d48ccec75f91b89f4f33733ea1002d3fedf38",
+    "sha256": "1018d0edf09050dc9d988ab6d5eebf2ae4ed6ebcbcb0670686341c9810dc24ef",
     "files": {
       "chrome/browser/shaar/BUILD.gn": "697130c8dc2b49878e33ddab9cbdd47aa2c7cd2c85ded35d59a0a9ef24804ef1",
       "chrome/browser/shaar/bookmarks/shaar_bookmarks.cc": "da94500fa2d7b3106d58dcf3afc2f46072c6cc57a6e1868d1cdd132cafa714fd",
@@ -69,7 +69,7 @@
       "chrome/browser/shaar/downloads/shaar_downloads.cc": "7a3ce6cb80fcfb212e872a59baab7ea36d854d18bdd9391cbb2765e66abe030c",
       "chrome/browser/shaar/downloads/shaar_downloads.h": "ded1259fa54d5b1b47872dd8e7e855060596a082eee36ea4536aac59dec570eb",
       "chrome/browser/shaar/downloads/shaar_downloads_lifecycle_adapter.cc": "7454e60730ba1bf4ba34212a33c8fd289237ae0e47412b1732d1de5cbf245e76",
-      "chrome/browser/shaar/downloads/shaar_downloads_unittest.cc": "80aa6a11450fd72ff15f5e642556d7284187cad838dfc15868bca70adbad13af",
+      "chrome/browser/shaar/downloads/shaar_downloads_unittest.cc": "d39a62664f093ef3cccfa29bfcef92646e17a7a11771f2dbd5d1b5f3edc7ec55",
       "chrome/browser/shaar/engine/shaar_engine.cc": "68eb6bb8824cba313e14f990c59bfbdf4449bf10fcad97000b66667a69800c6f",
       "chrome/browser/shaar/engine/shaar_engine_context.cc": "3b28d6c9df4ef97cc94fea81c6f6b9c43191d987373d1235173fdb6edc008a42",
       "chrome/browser/shaar/engine/shaar_engine_context.h": "1b4f5733cfcd63680ad67daaa0fd4057bece9e4382b180609da08b58d9c1b9ac",
@@ -123,7 +123,7 @@
       "chrome/browser/shaar/media/shaar_media_device_choice.cc": "33e0848fc603d513ced8e36cc08b21d3281db0225fa802130fa5feb7e79fb9d8",
       "chrome/browser/shaar/media/shaar_media_device_choice.h": "468ca6a35b831d5d1968efd37238e242cfa538eb1b63356c28da410651142e3e",
       "chrome/browser/shaar/media/shaar_media_lifecycle_adapter.cc": "513458886e0cdc77926384a152875790908c91ce225156a11d0d4e52d769e5a5",
-      "chrome/browser/shaar/media/shaar_media_permission.cc": "72d87071026f46995f914edd9052f48a5e59ec199c65766ed72383c22f541e16",
+      "chrome/browser/shaar/media/shaar_media_permission.cc": "e39f33ea29cb456f71b2c43af41f22028811785b2b488bf44f0f1e5a50033e58",
       "chrome/browser/shaar/media/shaar_media_permission.h": "371a4feae614235fd33bb3ffc3818bbc3c081a3e906b1e04ea82aea93ecaac88",
       "chrome/browser/shaar/media/shaar_media_unittest.cc": "dbca788d7fa0e4b0f5c83c3d117cabc237ca7ceb46a5d4bf5b425435caecece2",
       "chrome/browser/shaar/navigation/shaar_navigation.cc": "c87e2ffcc2a131a56f88ce17bb5bbcf8b8dd0dfd54a6079e2b18625a1cf098cc",
@@ -534,7 +534,7 @@
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0069-shaar-device-chooser.patch",
-      "sha256": "68d22c1b1c193d2203314c2b1422e27ef8ce9aae34bebc068dd2d32eacbd1891"
+      "sha256": "327d51ef6d938068ed9844d6ed2d74a0008f98caec67cf0c7b00c1f919278499"
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0115-shaar-card-save-prompt-supersede.patch",

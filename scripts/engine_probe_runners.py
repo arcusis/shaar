@@ -116,7 +116,6 @@ PROBE_RUNNERS: tuple[ProbeRunner, ...] = (
         "devtools-f12-route", "test-devtools-f12-route.py", 90,
         (f"{PROBES}/ShaarDevToolsF12RouteSmoke.swift",
          "Sources/ArcusisBrowser/BrowserEngineDevTools.swift",
-         "Sources/ShaarEngineABI/DevTools/",
          f"{LAYER}/devtools/"),
         output="receipt"),
 )

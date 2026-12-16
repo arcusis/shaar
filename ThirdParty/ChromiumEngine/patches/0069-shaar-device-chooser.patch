@@ -1,6 +1,6 @@
 --- a/chrome/browser/shaar/BUILD.gn
 +++ b/chrome/browser/shaar/BUILD.gn
-@@ -114,6 +114,10 @@
+@@ -130,6 +130,10 @@
      "media/shaar_desktop_capture.cc",
      "media/shaar_desktop_capture.h",
      # END media
@@ -11,8 +11,8 @@
      # BEGIN permissions
      "permissions/shaar_permission_prompt.cc",
      "permissions/shaar_permission_prompt.h",
-@@ -348,6 +352,12 @@
-   deps = [ ":engine", "//testing/gtest" ]
+@@ -375,6 +379,12 @@
+   deps = [ ":engine", "//components/prefs:test_support", "//testing/gtest" ]
  }
  # END media
 +# BEGIN device chooser

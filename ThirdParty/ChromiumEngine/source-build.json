@@ -534,7 +534,7 @@
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0069-shaar-device-chooser.patch",
-      "sha256": "68d22c1b1c193d2203314c2b1422e27ef8ce9aae34bebc068dd2d32eacbd1891"
+      "sha256": "327d51ef6d938068ed9844d6ed2d74a0008f98caec67cf0c7b00c1f919278499"
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0115-shaar-card-save-prompt-supersede.patch",

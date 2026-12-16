@@ -11,7 +11,7 @@ if [[ ! -x "$out"/.venv/bin/python ]]; then
   python3 -m venv "$out"/.venv
 fi
 export PATH="$PWD/$out/.venv/bin:$PATH"
-python -m pip install fonttools==4.69.1 brotli==1.2.1
+python -m pip install --require-hashes --only-binary=:all: -r requirements.txt
 python prepare.py
 refresh=${RECAPTURE:-0}
 for name in overview drawer pins profile-0 profile-1 profile-2 split inspector search site-controls rtl; do

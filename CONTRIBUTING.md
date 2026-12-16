@@ -32,8 +32,8 @@ bash scripts/test-engine.sh
 `scripts/test-python.py` puts `build/ci-tools` on `PATH` for the pinned Gitleaks test. Use
 `--pattern <glob>` to run only matching modules, for example
 `.venv/bin/python scripts/test-python.py --pattern test_bundle_app`. Optional tooling has its own hash-pinned
-requirements: `Resources/Installer/requirements.txt` (DMG layout) and `marketing/requirements.txt` (website
-screenshots). Install one with the same `pip install --require-hashes --only-binary=:all: -r <file>` command.
+requirements: `Resources/Installer/requirements.txt` (DMG layout), `marketing/requirements.txt` (website
+screenshots) and `marketing/appstore/requirements.txt` (App Store preview fonts). Install one with the same `pip install --require-hashes --only-binary=:all: -r <file>` command.
 
 The engine test requires the pinned engine bundle. Use
 `bash scripts/bundle-app.sh --with-engine` to build an app with that engine.

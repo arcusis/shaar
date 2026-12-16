@@ -9,6 +9,7 @@ import importlib.util
 import json
 from pathlib import Path
 import sqlite3
+import sys
 import threading
 import tempfile
 import unittest
@@ -275,6 +276,67 @@ class SavePromptFixtureSubmissionTests(unittest.TestCase):
             self.assertTrue(PROBE.saved_in_profile(evidence, profile_id))
             self.assertFalse(PROBE.saved_in_profile(evidence, "different-profile"))
             self.assertNotIn("secret", repr(evidence))
+
+
+
+class SavePromptTimeoutEvidenceTests(unittest.TestCase):
+    def test_timed_out_run_keeps_output_written_before_the_kill(self):
+        script = (
+            "import sys, time\n"
+            "print('SHAAR_SAVE_PROMPT_DIAGNOSTIC hook:password', flush=True)\n"
+            "print('Trusted probe text: trusted input failed at capture timed out', "
+            "file=sys.stderr, flush=True)\n"
+            "time.sleep(30)\n"
+        )
+        run = PROBE.run_probe([sys.executable, "-c", script], None, timeout=2)
+
+        self.assertTrue(run.timed_out)
+        self.assertIsNone(run.returncode)
+        self.assertEqual(PROBE.diagnostic_stages(run.output), ["hook:password"])
+        self.assertEqual(PROBE.trusted_input_failure_stages(run.output), ["capture timed out"])
+
+    def test_completed_run_reports_its_exit_code(self):
+        run = PROBE.run_probe([sys.executable, "-c", "raise SystemExit(3)"], None)
+
+        self.assertFalse(run.timed_out)
+        self.assertEqual(run.returncode, 3)
+
+    def test_partial_report_is_read_and_copied_next_to_the_receipt(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            report = root / "probe" / "report.json"
+            report.parent.mkdir()
+            report.write_text(json.dumps({
+                "passed": False, "partial": True, "rows": [{"name": "password-dismiss"}],
+                "progress": {"scenario": "save:password", "stage": "wait-prompt password"},
+            }))
+            receipt = root / "out" / "save-prompt.receipt.json"
+
+            copied = PROBE.copy_probe_report(report, receipt)
+
+            self.assertEqual(copied, str(root / "out" / "save-prompt.receipt.report.json"))
+            self.assertEqual(PROBE.read_report(Path(copied))["progress"]["stage"],
+                             "wait-prompt password")
+
+    def test_report_copy_refuses_a_symlinked_destination(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            report = root / "report.json"
+            report.write_text("{}")
+            outside = root / "outside.json"
+            outside.write_text("preserve this")
+            receipt = root / "save-prompt.receipt.json"
+            PROBE.report_copy_path(receipt).symlink_to(outside)
+
+            self.assertIsNone(PROBE.copy_probe_report(report, receipt))
+            self.assertEqual(outside.read_text(), "preserve this")
+
+    def test_unreadable_or_missing_report_reads_as_empty(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            report = Path(temporary) / "report.json"
+            self.assertEqual(PROBE.read_report(report), {})
+            report.write_text('{"passed": false, "rows": [')
+            self.assertEqual(PROBE.read_report(report), {})
 
 
 if __name__ == "__main__":

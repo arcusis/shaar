@@ -110,4 +110,25 @@ import Testing
     #expect(offscreen.origin.y == frame.origin.y)
   }
 
+  @Test func progressNamesTheStalledScenarioAndStage() {
+    var progress = ShaarSavePromptProbeProgress(
+      totalScenarios: ShaarSavePromptProbeScenario.all.count)
+    progress.begin(ShaarSavePromptProbeScenario.dismiss(.password).label)
+    progress.record(["name": "password-dismiss", "passed": true])
+    progress.begin(ShaarSavePromptProbeScenario.save(.password).label)
+    progress.mark("wait-prompt password")
+
+    let json = progress.json
+    #expect(json["scenario"] as? String == "save:password")
+    #expect(json["stage"] as? String == "wait-prompt password")
+    #expect(json["completedScenarios"] as? Int == 1)
+    #expect(json["totalScenarios"] as? Int == 7)
+    #expect(progress.rows.count == 1)
+  }
+
+  @Test func scenarioLabelsAreDistinct() {
+    let labels = ShaarSavePromptProbeScenario.all.map(\.label)
+    #expect(Set(labels).count == labels.count)
+    #expect(labels.last == "never:password")
+  }
 }

@@ -83,5 +83,16 @@ class PermissionProbeEvidencePathTests(unittest.TestCase):
             self.assertEqual((outside / "preserve.txt").read_text(), "preserve this")
 
 
+
+class PermissionProbeFixtureTests(unittest.TestCase):
+    def test_every_prompt_page_binds_the_button_the_probe_clicks(self):
+        for route, script in PROBE.PAGES.items():
+            if route == "handled":
+                continue
+            with self.subTest(route=route):
+                self.assertIn("document.getElementById('plain').onclick", script)
+        self.assertIn('id="plain"', PROBE.BUTTON)
+
+
 if __name__ == "__main__":
     unittest.main()

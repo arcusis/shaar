@@ -80,7 +80,7 @@ PAGES = {
       };
     """,
     "mailto": """
-      document.getElementById('parity-action').onclick = () => {
+      document.getElementById('plain').onclick = () => {
         try {
           navigator.registerProtocolHandler('mailto', location.origin + '/handled?u=%s');
           finish({outcome:'registered'});
@@ -240,6 +240,9 @@ def main():
                     or payload.get("mediaPrompted") is not True
                     or payload.get("mediaTracks") is not True
                     or payload.get("mediaDenied") is not True),
+                "openedProtocols": sorted(payload.get("openedProtocols") or []),
+                "handlerLinks": payload.get("handlerLinks") or [],
+                "unexpectedSurfaces": payload.get("unexpectedSurfaces") or [],
                 "newCrashes": new_crashes,
                 "error": payload.get("error", ""),
             }

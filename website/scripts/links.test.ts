@@ -38,6 +38,24 @@ test("link checker resolves directory URLs and catches broken links and fragment
   }
 });
 
+test("link checker allows one plain mailto address on anchors only", () => {
+  const root = mkdtempSync(join(tmpdir(), "shaar-links-"));
+  try {
+    writeFileSync(
+      join(root, "index.html"),
+      '<h1>Home</h1><a href="mailto:legal@arcusis.com">Mail</a><a href="mailto:one@example.com,two@example.com">Two</a><a href="mailto:legal@arcusis.com?subject=x">Query</a><a href="mailto:nobody">Bare</a><link rel="author" href="mailto:legal@arcusis.com">',
+    );
+    assert.deepEqual(checkLinks(root).errors, [
+      "index.html: unsupported protocol mailto:one@example.com,two@example.com",
+      "index.html: unsupported protocol mailto:legal@arcusis.com?subject=x",
+      "index.html: unsupported protocol mailto:nobody",
+      "index.html: unsupported protocol mailto:legal@arcusis.com",
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("link checker rejects unsafe schemes and duplicate ids", () => {
   const root = mkdtempSync(join(tmpdir(), "shaar-links-"));
   try {

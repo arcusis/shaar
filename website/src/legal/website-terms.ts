@@ -67,19 +67,30 @@ function disclaimers(): string {
 
 function closing(): string {
   return `<h2 id="suspension">13. Suspension and termination</h2>
-    <p>Arcusis may modify, suspend or discontinue the Website or any part of it at any time, and may suspend or block your access to the Website if you breach these Terms. Sections 3.4 and 8 to 16 survive any termination of your access.</p>
+    <p>Arcusis may modify, suspend or discontinue the Website or any part of it at any time, and may suspend or block your access to the Website if you breach these Terms. Sections 3.4 and 8 to 19 survive any termination of your access.</p>
 
-    <h2 id="governing-law">14. Governing law and jurisdiction</h2>
-    <p>14.1 These Terms and any dispute or claim arising out of or in connection with them or the Website, including non-contractual disputes or claims, are governed by the laws of the State of Israel, without regard to its conflict-of-laws rules. The competent courts of Israel have exclusive jurisdiction over any such dispute or claim.</p>
-    <p>14.2 If you are a consumer habitually resident in the European Union, the United Kingdom or another country whose law gives consumers mandatory rights, this Section does not deprive you of the protection of the mandatory provisions of the law of that country or of your right to bring proceedings in its courts. To the extent that the law of your jurisdiction does not permit the exclusions and limitations in Sections 10 to 12, they do not apply to you.</p>
+    <h2 id="availability">14. Availability and linking</h2>
+    <p>14.1 The Website is operated from Israel. Arcusis makes no representation that the Website or the Software is appropriate or available for use in every location, and you access the Website on your own initiative and are responsible for compliance with local law.</p>
+    <p>14.2 You may link to the Website, provided that you do so in a way that is fair and lawful, does not damage the reputation of Arcusis or take advantage of it, and does not suggest any form of association, approval or endorsement on the part of Arcusis that does not exist.</p>
 
-    <h2 id="changes">15. Changes to these Terms</h2>
+    <h2 id="disputes">15. Dispute resolution</h2>
+    <p>15.1 Before bringing any claim against Arcusis arising out of or in connection with the Website or these Terms, you agree to send a written description of the claim to ${mailLink()} and to give Arcusis sixty days to try to resolve it informally. This Section does not prevent either party from seeking urgent injunctive relief.</p>
+    <p>15.2 To the extent permitted by applicable law, any claim arising out of or in connection with the Website or these Terms must be brought within one year after the cause of action arises. Otherwise the claim is permanently barred.</p>
+
+    <h2 id="governing-law">16. Governing law and jurisdiction</h2>
+    <p>16.1 These Terms and any dispute or claim arising out of or in connection with them or the Website, including non-contractual disputes or claims, are governed by the laws of the State of Israel, without regard to its conflict-of-laws rules. The competent courts of Israel have exclusive jurisdiction over any such dispute or claim.</p>
+    <p>16.2 If you are a consumer habitually resident in the European Union, the United Kingdom or another country whose law gives consumers mandatory rights, this Section does not deprive you of the protection of the mandatory provisions of the law of that country or of your right to bring proceedings in its courts. To the extent that the law of your jurisdiction does not permit the exclusions and limitations in Sections 10 to 12 and 15.2, they do not apply to you.</p>
+
+    <h2 id="notices">17. Electronic communications and notices</h2>
+    <p>You consent to receive communications from Arcusis electronically, including by publication on the Website and by email if you have written to us. Electronic communications satisfy any legal requirement that a communication be in writing. You may give notice to Arcusis at ${mailLink()}.</p>
+
+    <h2 id="changes">18. Changes to these Terms</h2>
     <p>Arcusis may amend these Terms by publishing amended Terms on this page with a new effective date. Amended Terms apply from their effective date to your subsequent use of the Website. The complete history of these Terms is <a href="${changeHistory("website-terms.ts")}">publicly available</a>.</p>
 
-    <h2 id="general">16. General</h2>
-    <p>These Terms constitute the entire agreement between you and Arcusis regarding the Website. If any provision is held invalid or unenforceable, it will be enforced to the maximum extent permissible and the remaining provisions will remain in full force and effect. A failure or delay by Arcusis to enforce any provision is not a waiver of its right to do so later. You may not assign these Terms. Arcusis may assign them in connection with a merger, acquisition, reorganization or sale of all or part of its business. These Terms are written in English, and if they are translated, the English version prevails to the extent permitted by law.</p>
+    <h2 id="general">19. General</h2>
+    <p>These Terms constitute the entire agreement between you and Arcusis regarding the Website. If any provision is held invalid or unenforceable, it will be enforced to the maximum extent permissible and the remaining provisions will remain in full force and effect. A failure or delay by Arcusis to enforce any provision is not a waiver of its right to do so later. You may not assign these Terms. Arcusis may assign them in connection with a merger, acquisition, reorganization or sale of all or part of its business. Nothing in these Terms creates a partnership, joint venture, agency or employment relationship, or confers rights on any third party. Headings are for convenience only, and “including” means “including without limitation”. These Terms are written in English, and if they are translated, the English version prevails to the extent permitted by law.</p>
 
-    <h2 id="contact">17. Contact</h2>
+    <h2 id="contact">20. Contact</h2>
     <p>Questions about these Terms may be sent to ${company} at ${mailLink()}.</p>
     ${legalLinks("/website-terms/")}`;
 }

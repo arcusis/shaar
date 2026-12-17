@@ -149,7 +149,7 @@ function onYourMac(): string {
     ${deviceTable}
     <p>Each profile keeps its own browsing data. Spaces that use the same profile share it. Bug-report files may contain sensitive information from the page you were viewing. Shaar removes cookie, authorization and token values from the network log unless you choose to include them, but you should review a report before you share it with anyone.</p>
     <h3 id="private-windows">5.1 Private windows</h3>
-    <p>A private window uses a temporary profile that is held in memory and erased when the last private window of that profile closes. In private windows, Shaar does not record history, does not save passwords, addresses or payment cards, and does not add the window's tabs to your saved workspace. It also blocks cookies and site storage unless you allow them for a site, blocks requests to known tracking domains using a bundled copy of the EasyPrivacy list, sends no referrer to other sites, upgrades connections to HTTPS, limits the IP addresses that WebRTC can expose, runs no extensions, and denies camera, microphone, location and notification requests. Private windows do not make you anonymous. The websites you visit, your employer or school, and your internet service provider can still see your activity.</p>`;
+    <p>A private window uses a temporary profile that is held in memory and erased when the last private window of that profile closes. In private windows, Shaar does not record history, does not save passwords, addresses or payment cards, and does not add the window's tabs to your saved workspace. It also blocks cookies and site storage unless you allow them for a site, blocks requests to known tracking domains using a bundled copy of the EasyPrivacy list, sends no referrer to other sites, upgrades connections to HTTPS, limits the IP addresses that WebRTC can expose, runs no extensions, denies camera, microphone, location and notification requests, and does not offer its pages to Handoff. Private windows do not make you anonymous. The websites you visit, your employer or school, and your internet service provider can still see your activity.</p>`;
 }
 
 function transmissions(): string {
@@ -170,13 +170,13 @@ function transmissions(): string {
     <p>When you submit a search from the address bar or from Nativ, Shaar sends your query to the search engine you have selected. Google is the default, and you can choose another search engine in Shaar's settings. Shaar does not send what you type to a search engine before you submit it, and it does not request search suggestions from a remote service.</p>
 
     <h3 id="extensions">6.5 Chrome Web Store and extensions</h3>
-    <p>When you visit the Chrome Web Store or install an extension from it, Shaar connects to the Chrome Web Store and to Google's extension download service, and Google processes that request under the <a href="${googlePrivacy}">Google Privacy Policy</a>. Installed extensions may connect to their publishers' servers and may check for updates. An extension can read and change the pages you allow it to access. Review an extension's permissions and privacy policy before you install it.</p>
+    <p>When you visit the Chrome Web Store or install an extension from it, Shaar connects to the Chrome Web Store and to Google's extension download service, and Google processes that request under the <a href="${googlePrivacy}">Google Privacy Policy</a>. Installed extensions may connect to their publishers' servers, and Shaar or the extension may check for updated versions of it. An extension can read and change the pages you allow it to access. Review an extension's permissions and privacy policy before you install it.</p>
 
     <h3 id="accounts">6.6 Connected accounts</h3>
     <p>If you connect a Google, Microsoft or Apple account to a profile, Shaar opens that provider's own sign-in page in the profile, and the provider handles your sign-in under its privacy policy. For Google accounts, Shaar also reads the list of signed-in accounts from Google using the cookies of that profile. Shaar then downloads the account's profile photo from the address the provider returned, without cookies or credentials. The account's name, email address and photo are stored only on your Mac.</p>
 
     <h3 id="handoff">6.7 Handoff</h3>
-    <p>Shaar makes the address and title of the page in the active window available to Apple's Handoff, so that you can continue browsing on another Apple device signed in to the same Apple Account. Handoff is operated by Apple under <a href="${applePrivacy}">Apple's Privacy Policy</a>. You can turn it off in macOS System Settings, under General, AirDrop &amp; Handoff.</p>
+    <p>Shaar makes the address and title of the page in the active window available to Apple's Handoff, except in private windows, so that you can continue browsing on another Apple device signed in to the same Apple Account. Handoff is operated by Apple under <a href="${applePrivacy}">Apple's Privacy Policy</a>. You can turn it off in macOS System Settings, under General, AirDrop &amp; Handoff.</p>
 
     <h3 id="permissions">6.8 Website permissions and devices</h3>
     <p>A website may ask to use your camera, microphone, location, notifications or other capabilities, or to connect to a USB, serial, HID or Bluetooth device. Shaar asks you before it grants a request, and macOS may ask as well. If you grant access, the data from the camera, microphone, location service or device goes to that website, not to Arcusis. You can review and revoke permissions in Shaar's site controls at any time. In the Mac App Store Edition, the app sandbox does not allow access to USB devices.</p>
@@ -190,7 +190,9 @@ function arcusisProcessing(): string {
     <h3 id="website">7.1 The Website</h3>
     <p>The Website is hosted on Cloudflare. When you visit it, Cloudflare processes your IP address, request headers and connection metadata to deliver the Website and to protect it against attacks and automated abuse, under the <a href="${cloudflarePrivacy}">Cloudflare Privacy Policy</a>. We have not enabled request logging for the Website. The Website uses no analytics, advertising or tracking technologies, embeds no third-party content, and loads its fonts, styles and scripts from its own domain. Its code sets no cookies. Cloudflare may set a strictly necessary security cookie to distinguish people from automated traffic.</p>
     <p>Download links on the Website lead to GitHub. When you follow them, GitHub processes your request under the <a href="${githubPrivacy}">GitHub General Privacy Statement</a>.</p>
-    <h3 id="correspondence">7.2 Correspondence</h3>
+    <h3 id="cookies">7.2 Cookies and similar technologies</h3>
+    <p>The Website does not use cookies, local storage, web beacons, fingerprinting or similar technologies to recognize or track you. The only cookie that may be placed when you visit the Website is a security cookie set by Cloudflare, which is strictly necessary to protect the Website, does not identify you and expires within a short period. Because we use no optional cookies, we do not display a cookie consent banner. Shaar itself stores the cookies that websites you visit set, as described in Section 5, and you control them in Shaar's settings.</p>
+    <h3 id="correspondence">7.3 Correspondence</h3>
     <p>If you email us, we process your email address, your name if you provide it, and the content of your message in order to respond. Our email is provided by Google Workspace. If you open an issue or a discussion on GitHub, it is public and is governed by GitHub's terms and privacy statement. Reports of security vulnerabilities should be submitted through a <a href="${contactAdvisory}">private GitHub security advisory</a>, which only you and the maintainers of Shaar can see.</p>
 
     <h2 id="purposes">8. Purposes, legal bases and retention</h2>
@@ -208,12 +210,15 @@ function arcusisProcessing(): string {
       <li>with your consent.</li>
     </ol>
     <p>We do not sell personal data, we do not share personal data for cross-context behavioral advertising, and we have not done so in the preceding twelve months.</p>
+    <p><strong>Requests from authorities.</strong> We disclose personal data to a public authority only when we are legally required to do so, after reviewing the request for legal validity and scope, and we disclose no more than the request lawfully requires. Where the law permits, we will notify the affected person before disclosure. Because Arcusis does not receive browsing data from Shaar, we are unable to provide it in response to any request.</p>
+    <p><strong>Sensitive data.</strong> We do not intentionally collect special categories of personal data, such as data concerning health, religious belief or sexual orientation, or other sensitive personal information. Please do not include such data in messages you send us.</p>
 
     <h2 id="transfers">10. International transfers</h2>
     <p>Arcusis is established in Israel, which the European Commission and the United Kingdom have recognized as providing an adequate level of protection for personal data. Our service providers may process personal data in the United States and other countries. Where personal data originating in the European Economic Area, the United Kingdom or Switzerland is transferred to a country that has not been recognized as adequate, the transfer relies on the provider's certification under the EU-U.S. Data Privacy Framework and its UK and Swiss extensions, or on the standard contractual clauses approved for that purpose. Transfers of personal data from Israel comply with the Protection of Privacy (Transfer of Data to Databases Abroad) Regulations, 5761-2001.</p>
 
     <h2 id="security">11. Security</h2>
-    <p>We protect the Services with measures appropriate to the risks involved. Shaar encrypts saved passwords, payment cards and cookies with a key held in your macOS Keychain. Releases of the Website Download Edition are signed with an Apple Developer ID and notarized by Apple, updates are verified with a signature before installation, and the Website is served only over HTTPS. No method of transmission or storage is completely secure, and we cannot guarantee absolute security.</p>`;
+    <p>We protect the Services with measures appropriate to the risks involved. Shaar encrypts saved passwords, payment cards and cookies with a key held in your macOS Keychain. Releases of the Website Download Edition are signed with an Apple Developer ID and notarized by Apple, updates are verified with a signature before installation, and the Website is served only over HTTPS. No method of transmission or storage is completely secure, and we cannot guarantee absolute security.</p>
+    <p>If we become aware of a security incident affecting personal data we hold, we will investigate it, take steps to contain it, and notify the competent supervisory authorities and affected individuals where and as Data Protection Laws require, including the Privacy Protection Authority in Israel. If we learn of a vulnerability in Shaar, we will address it through the process described on the <a href="/verification/">Security and verification</a> page and disclose it in a security advisory once a fix is available.</p>`;
 }
 
 function rightsAndClosing(): string {
@@ -230,6 +235,44 @@ function rightsAndClosing(): string {
     <p><strong>Israel.</strong> Under the Protection of Privacy Law, 5741-1981, you may inspect personal data about you that is held in a database and ask us to correct or delete data that is inaccurate, incomplete, unclear or out of date. You may file a complaint with the Privacy Protection Authority.</p>
     <p><strong>European Economic Area, United Kingdom and Switzerland.</strong> You may lodge a complaint with the supervisory authority in the country where you live or work, or where an alleged infringement took place.</p>
     <p><strong>United States.</strong> If you are a resident of California or of another state with a comprehensive privacy law, you may have the right to know what personal data we have collected about you, to obtain a copy of it, to have it corrected or deleted, and to opt out of its sale, sharing for cross-context behavioral advertising, or use for targeted advertising. We do not engage in any of those activities. We will not discriminate against you for exercising your rights. If we decline your request, you may appeal by replying to our decision.</p>
+    <p>The following table describes, in the categories used by the California Consumer Privacy Act, the personal information we have collected in the preceding twelve months. It also serves as our notice at collection.</p>
+    ${legalTable(
+      [
+        "Category",
+        "Collected in the preceding 12 months",
+        "Source and business purpose",
+        "Disclosed to",
+      ],
+      [
+        [
+          "Identifiers (name, email address, IP address)",
+          "Yes, only when you email us or visit the Website",
+          "From you or your browser, to respond to you and to deliver and secure the Website",
+          "Service providers (Section 9)",
+        ],
+        [
+          "Internet or other electronic network activity",
+          "Yes, limited to requests to the Website",
+          "From your browser, to deliver and secure the Website",
+          "Cloudflare",
+        ],
+        [
+          "Browsing history, search history, saved passwords and other data Shaar stores",
+          "No. It remains on your Mac",
+          "Not applicable",
+          "Not applicable",
+        ],
+        [
+          "Precise geolocation, biometric, financial or other sensitive information",
+          "No",
+          "Not applicable",
+          "Not applicable",
+        ],
+      ],
+    )}
+    <p>We have not sold or shared any category of personal information.</p>
+    <p><strong>Opt-out preference signals.</strong> We do not sell or share personal information or use it for targeted advertising, so there is nothing for a Global Privacy Control or Do Not Track signal to opt you out of. Shaar does not track you across websites regardless of these signals.</p>
+    <p><strong>Representatives.</strong> Arcusis has not designated a representative in the European Union or the United Kingdom. If we designate one, we will identify it in this Policy.</p>
     <p>To exercise a right, email ${mailLink()}. We may ask for information necessary to verify your identity, and we will respond within the period required by applicable law. An authorized agent may submit a request on your behalf if we receive proof of the agent's authority. Because we do not hold the data that Shaar stores on your Mac, requests regarding that data are fulfilled by you directly, as described in Section 13.</p>
 
     <h2 id="deletion">13. Controlling and deleting data on your Mac</h2>

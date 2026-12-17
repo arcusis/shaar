@@ -8,7 +8,7 @@ export const appcast = "https://arcusis.github.io/shaar/appcast.xml";
 export const commandInterfaceName = "Nativ";
 
 // Current public release. Asset names follow scripts/release_feed.py: Shaar_<version>_aarch64.dmg and Shaar-<version>-macos.zip.
-const version = "0.3.2";
+const version = "0.3.3";
 export const release = {
   version,
   url: `${repository}/releases/tag/v${version}`,

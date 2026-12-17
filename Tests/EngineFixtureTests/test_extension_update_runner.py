@@ -9,11 +9,10 @@ import importlib.util
 import json
 from pathlib import Path
 import struct
+import subprocess
 import sys
+import tempfile
 import unittest
-
-from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -52,7 +51,22 @@ def fields(data: bytes) -> dict[int, list[bytes]]:
 class ExtensionUpdateRunnerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        cls.directory = Path(tempfile.mkdtemp(prefix="shaar-crx-key-"))
+        cls.key = RUNNER.generate_key(cls.directory / "key.pem")
+
+    @classmethod
+    def tearDownClass(cls):
+        RUNNER.shutil.rmtree(cls.directory)
+
+    def verify_signature(self, signature: bytes, message: bytes) -> None:
+        public = self.directory / "public.pem"
+        signature_file = self.directory / "signature.bin"
+        RUNNER.openssl("rsa", "-in", str(self.key), "-pubout", "-out", str(public))
+        signature_file.write_bytes(signature)
+        result = subprocess.run(
+            [RUNNER.OPENSSL, "dgst", "-sha256", "-verify", str(public), "-signature", str(signature_file)],
+            input=message, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_extension_id_is_the_chromium_id_of_the_public_key(self):
         app_id = RUNNER.extension_id(self.key)
@@ -72,7 +86,7 @@ class ExtensionUpdateRunnerTests(unittest.TestCase):
         self.assertEqual(proof[1][0], spki)
         self.assertEqual(fields(signed_data)[1][0], hashlib.sha256(spki).digest()[:16])
         message = b"CRX3 SignedData\x00" + struct.pack("<I", len(signed_data)) + signed_data + archive
-        self.key.public_key().verify(proof[2][0], message, padding.PKCS1v15(), hashes.SHA256())
+        self.verify_signature(proof[2][0], message)
         self.assertIn(b'"version": "2.0"', RUNNER.zipfile.ZipFile(RUNNER.io.BytesIO(archive)).read("manifest.json"))
 
     def test_update_response_offers_a_hashed_crx3_pipeline(self):

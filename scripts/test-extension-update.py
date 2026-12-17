@@ -19,15 +19,13 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import struct
 import subprocess
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import zipfile
-
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -39,6 +37,8 @@ OLD_VERSION = "1.0"
 NEW_VERSION = "2.0"
 UPDATE_PATH = "/service/update2/json"
 LAUNCH_TIMEOUT_SECONDS = 90
+# The engine probe CI environment is standard library only, so the CRX key comes from the OpenSSL CLI.
+OPENSSL = shutil.which("openssl") or "/usr/bin/openssl"
 
 
 def protobuf_field(number: int, payload: bytes) -> bytes:
@@ -59,12 +59,27 @@ def varint(value: int) -> bytes:
             return bytes(out)
 
 
-def public_key_der(key: rsa.RSAPrivateKey) -> bytes:
-    return key.public_key().public_bytes(
-        serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+def openssl(*arguments: str, data: bytes | None = None) -> bytes:
+    return subprocess.run([OPENSSL, *arguments], input=data, capture_output=True, check=True).stdout
 
 
-def extension_id(key: rsa.RSAPrivateKey) -> str:
+def generate_key(path: Path) -> Path:
+    """A fresh 2048-bit RSA developer key in PEM form."""
+    openssl("genrsa", "-out", str(path), "2048")
+    return path
+
+
+def public_key_der(key: Path) -> bytes:
+    """The key's SubjectPublicKeyInfo in DER, as a CRX3 proof carries it."""
+    return openssl("rsa", "-in", str(key), "-pubout", "-outform", "DER")
+
+
+def sign_sha256(key: Path, message: bytes) -> bytes:
+    """RSASSA-PKCS1-v1_5 over SHA-256, the CRX3 developer-key signature."""
+    return openssl("dgst", "-sha256", "-sign", str(key), data=message)
+
+
+def extension_id(key: Path) -> str:
     digest = hashlib.sha256(public_key_der(key)).digest()[:16]
     return "".join(chr(ord("a") + int(char, 16)) for char in digest.hex())
 
@@ -77,13 +92,13 @@ def extension_zip(version: str) -> bytes:
     return buffer.getvalue()
 
 
-def build_crx3(key: rsa.RSAPrivateKey, version: str) -> bytes:
+def build_crx3(key: Path, version: str) -> bytes:
     """A CRX3 signed only by the developer key, like a self-hosted or policy CRX."""
     archive = extension_zip(version)
     spki = public_key_der(key)
     signed_data = protobuf_field(1, hashlib.sha256(spki).digest()[:16])
     message = b"CRX3 SignedData\x00" + struct.pack("<I", len(signed_data)) + signed_data + archive
-    signature = key.sign(message, padding.PKCS1v15(), hashes.SHA256())
+    signature = sign_sha256(key, message)
     proof = protobuf_field(1, spki) + protobuf_field(2, signature)
     header = protobuf_field(2, proof) + protobuf_field(10000, signed_data)
     return b"Cr24" + struct.pack("<II", 3, len(header)) + header + archive
@@ -283,11 +298,11 @@ def main() -> None:
                         help="append the engine's updater log for each launch to this file")
     options = parser.parse_args()
     app = options.app.resolve()
-    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    app_id = extension_id(key)
     before = crash_names()
     with probe_directory(prefix="shaar-extension-update-") as root:
         (root / "home").mkdir()
+        key = generate_key(root / "developer-key.pem")
+        app_id = extension_id(key)
         old_crx = root / "old.crx"
         old_crx.write_bytes(build_crx3(key, OLD_VERSION))
         data = prepare_data_dir(root, app_id, old_crx)

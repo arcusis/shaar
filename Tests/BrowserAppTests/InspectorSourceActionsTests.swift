@@ -76,4 +76,185 @@ struct InspectorSourceActionsTests {
       #expect(InspectorSourceLocation.parse(value) == nil, "\(value)")
     }
   }
+
+  /// A temporary project folder with one source file, and an isolated store for confirmed roots.
+  private struct Workspace {
+    let folder: URL
+    let file: URL
+    let defaults: UserDefaults
+    private let suite: String
+
+    init() throws {
+      let base = FileManager.default.temporaryDirectory
+        .appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        .resolvingSymlinksInPath()
+      folder = base.appending(path: "project", directoryHint: .isDirectory)
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      file = folder.appending(path: "App.tsx")
+      try Data().write(to: file)
+      suite = "InspectorWorkspaceTests-" + UUID().uuidString
+      defaults = UserDefaults(suiteName: suite)!
+    }
+
+    func remove() {
+      defaults.removePersistentDomain(forName: suite)
+      try? FileManager.default.removeItem(at: folder.deletingLastPathComponent())
+    }
+
+    var location: InspectorSourceLocation { .init(path: file.path, line: 3, column: 1) }
+  }
+
+  @MainActor private func actions(_ workspace: Workspace) -> InspectorSourceActions {
+    let inspector = InspectorModel(
+      target: .init(tabID: UUID(), profileID: UUID(), url: URL(string: "https://example.com")!),
+      engine: nil)
+    let actions = InspectorSourceActions(inspector: inspector)
+    actions.workspaceRoots = InspectorWorkspaceRoots(defaults: workspace.defaults)
+    return actions
+  }
+
+  @Test @MainActor func unconfirmedPathsNeverReachTheEditor() throws {
+    let workspace = try Workspace()
+    defer { workspace.remove() }
+    let actions = actions(workspace)
+    var prompted = 0
+    var opened: [InspectorSourceLocation] = []
+    actions.chooseWorkspaceFolder = { _ in
+      prompted += 1
+      return nil
+    }
+    actions.openEditor = { location, _ in
+      opened.append(location)
+      return true
+    }
+
+    #expect(!actions.openInWorkspace(workspace.location, editor: .vscode))
+
+    #expect(prompted == 1)
+    #expect(opened.isEmpty)
+    #expect(actions.failure != nil)
+  }
+
+  @Test @MainActor func confirmingTheProjectFolderOpensThenRemembersIt() throws {
+    let workspace = try Workspace()
+    defer { workspace.remove() }
+    let actions = actions(workspace)
+    var prompted = 0
+    var opened: [InspectorSourceLocation] = []
+    actions.chooseWorkspaceFolder = { _ in
+      prompted += 1
+      return workspace.folder
+    }
+    actions.openEditor = { location, _ in
+      opened.append(location)
+      return true
+    }
+
+    #expect(actions.openInWorkspace(workspace.location, editor: .vscode))
+    #expect(actions.openInWorkspace(workspace.location, editor: .vscode))
+
+    #expect(prompted == 1)
+    #expect(opened.count == 2)
+    #expect(opened.first?.path == workspace.file.path)
+    #expect(opened.first?.line == 3)
+  }
+
+  @Test @MainActor func aFolderThatDoesNotContainTheFileIsNotAccepted() throws {
+    let workspace = try Workspace()
+    defer { workspace.remove() }
+    let other = workspace.folder.deletingLastPathComponent().appending(path: "other")
+    try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+    let actions = actions(workspace)
+    var opened = 0
+    actions.chooseWorkspaceFolder = { _ in other }
+    actions.openEditor = { _, _ in
+      opened += 1
+      return true
+    }
+
+    #expect(!actions.openInWorkspace(workspace.location, editor: .vscode))
+
+    #expect(opened == 0)
+    #expect(actions.workspaceRoots.roots.isEmpty)
+  }
+
+  @Test @MainActor func showLocationNeverAsksOrOpens() throws {
+    let workspace = try Workspace()
+    defer { workspace.remove() }
+    let actions = actions(workspace)
+    actions.chooseWorkspaceFolder = { _ in
+      Issue.record("Show location must not prompt")
+      return nil
+    }
+    actions.openEditor = { _, _ in
+      Issue.record("Show location must not open an editor")
+      return true
+    }
+
+    #expect(!actions.openInWorkspace(workspace.location, editor: .showOnly))
+  }
+
+  @Test func symlinksCannotLeaveAConfirmedRoot() throws {
+    let workspace = try Workspace()
+    defer { workspace.remove() }
+    let outside = workspace.folder.deletingLastPathComponent().appending(path: "secret.txt")
+    try Data().write(to: outside)
+    let link = workspace.folder.appending(path: "link.txt")
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: outside)
+    var roots = InspectorWorkspaceRoots(defaults: workspace.defaults)
+    let confirmed = roots.confirm(workspace.folder, containing: workspace.location)
+
+    #expect(confirmed)
+
+    #expect(roots.confirmedPath(for: workspace.location) == workspace.file.path)
+    #expect(roots.confirmedPath(for: .init(path: link.path, line: nil, column: nil)) == nil)
+    #expect(
+      roots.confirmedPath(
+        for: .init(path: workspace.folder.path + "/../secret.txt", line: nil, column: nil)) == nil)
+  }
+
+  @Test func broadFoldersCannotBeConfirmed() throws {
+    let workspace = try Workspace()
+    defer { workspace.remove() }
+    let home = workspace.folder.deletingLastPathComponent()
+    var roots = InspectorWorkspaceRoots(defaults: workspace.defaults, homeDirectory: home)
+
+    let filesystemRoot = roots.confirm(URL(fileURLWithPath: "/"), containing: workspace.location)
+    let homeFolder = roots.confirm(home, containing: workspace.location)
+
+    #expect(!filesystemRoot)
+    #expect(!homeFolder)
+    #expect(roots.roots.isEmpty)
+  }
+
+  @Test func projectFoldersExcludeSystemLibraryAndHiddenHomeFolders() {
+    let home = "/Users/example"
+    let rejected = [
+      "/", "/Users", "/opt", home, home + "/Library", home + "/Library/Caches/app",
+      home + "/.ssh", home + "/.config/tool", "/System/Library", "/usr/local",
+      "/private/tmp", "/private/var", "/private/etc/ssh", "/Applications/Editor.app",
+      "/Users/Shared",
+    ]
+    for root in rejected {
+      #expect(!InspectorWorkspaceRoots.isProjectFolder(root, homeDirectory: home), "\(root)")
+    }
+    let accepted = [home + "/Code/app", home + "/Projects/site/web", "/Volumes/Work/app"]
+    for root in accepted {
+      #expect(InspectorWorkspaceRoots.isProjectFolder(root, homeDirectory: home), "\(root)")
+    }
+  }
+
+  @Test func privateConfirmationsStayInMemory() throws {
+    let workspace = try Workspace()
+    defer { workspace.remove() }
+    var roots = InspectorWorkspaceRoots(
+      defaults: workspace.defaults, persistsConfirmations: false)
+
+    let confirmed = roots.confirm(workspace.folder, containing: workspace.location)
+
+    #expect(confirmed)
+    #expect(roots.confirmedPath(for: workspace.location) == workspace.file.path)
+    #expect(workspace.defaults.stringArray(forKey: InspectorWorkspaceRoots.defaultsKey) == nil)
+    #expect(InspectorWorkspaceRoots(defaults: workspace.defaults).roots.isEmpty)
+  }
 }

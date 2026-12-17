@@ -42,6 +42,8 @@ final class InspectorModel {
   var documentGeneration: Int { generation }
   var isOpen: Bool { mode != .closed }
   @ObservationIgnored weak var engine: BrowserEngine?
+  /// Private sessions never write Inspector output to disk.
+  let isPrivate: Bool
   @ObservationIgnored private let connection: InspectorConnection?
   var supportsPageTools: Bool { connection?.contextID == nil }
   @ObservationIgnored private var generation = 0
@@ -60,11 +62,13 @@ final class InspectorModel {
   init(target: SiteControlTarget, engine: BrowserEngine?) {
     self.target = target
     self.engine = engine
+    isPrivate = false
     connection = engine.map(InspectorConnection.init)
   }
 
   init(target: SiteControlTarget, privateSession: PrivatePageSession) {
     self.target = target
+    isPrivate = true
     connection = InspectorConnection(session: privateSession)
   }
 

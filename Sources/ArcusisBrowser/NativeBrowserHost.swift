@@ -2059,6 +2059,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
           directory: directory.appending(path: "favicons", directoryHint: .isDirectory)))
       let preferences = BrowserPreferencesStore(
         fileURL: directory.appending(path: "preferences.json"))
+      InspectorScreenshotCache().purgeLegacyScreenshotsOnce()
       let runtime = try makeRuntime(frameworkURL: frameworkURL)
       runtime.languageIdentifier = launchLanguage.localeIdentifier
       BrowserSettingsAppearance.apply(

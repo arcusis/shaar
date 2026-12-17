@@ -51,6 +51,8 @@ An authored `tracker.localhost` surrogate and the normal fixture use the owned l
 
 The live private site-control model also supplies offscreen light/dark panel captures and a stale-origin rejection check. The real hidden product host saves `start-<phase>-light.png` and `start-<phase>-dark.png`. These view-only captures do not order windows or capture the desktop. Source tests cover selected-engine search, HTTP consent, tab-selection invalidation, and transient cleanup. The runner prints its owned process PID before launch observation or exact-PID cleanup signals.
 
+Private windows leave no trace outside the window. They never advertise the current page through Handoff: `BrowserHandoff.publishedURL(_:isPrivate:)` returns nil for private stores, so the `NSUserActivity` is inactive and other devices see nothing. The Inspector's Copy for AI does not write its element screenshot to `~/Library/Caches/<app>/Inspector` in a private window; the image goes to the pasteboard only (see [[Shaar_Inspector_AI_Copy]]). Tests: `BrowserHandoffTests`, `PrivateInspectorTests`.
+
 Physical focus, real-site compatibility, global cookie denial, tracker blocking, WebRTC behavior, referrer trimming, extension-disable enforcement, and signed release behavior are not established by these probes.
 
 Related: [[Site_Control_Center]], [[Engine_Interop_Boundary]], [[Source_And_Native_Verification]].

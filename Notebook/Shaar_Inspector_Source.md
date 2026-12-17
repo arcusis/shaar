@@ -4,6 +4,8 @@ The locked-element copy menu offers **Open source** and **Copy for agent**. Open
 
 Copy for agent reuses the selected element's private form-value scrubber and bounded HTML formatter. It copies a text-only Markdown block of at most 4 KiB with sanitized page URL, component chain and source, existing Playwright locator, role/name, dimensions, key styles and a small HTML excerpt. It never starts a screenshot or page diagnostics collection.
 
+Open source only opens files inside a project folder the user confirmed. The source path comes from page DOM attributes, so a page could otherwise choose which local file the editor opens. `InspectorWorkspaceRoots` keeps the confirmed folders in user defaults (`inspectorSourceWorkspaceRoots`). The first time a path falls outside every confirmed folder, an open panel asks the user to pick the project folder; the pick is accepted only when it contains the file and is neither `/` nor the home folder. Paths are resolved through symlinks and `..` before the containment check, and the resolved path is what the editor receives. Declining shows the location in the dock without opening anything. **Show location** never prompts. Tests: `InspectorSourceActionsTests`.
+
 The headless renderer contract covers React and Vue source lookup, explicit source attributes and a unique plain-DOM source-map match. Native formatter tests cover bounds, privacy and editor URLs. The unordered offscreen copy-menu captures cover 320 and 420 point docks in light and dark. The previous menu is recorded in [[Shaar_Inspector_Redesign]].
 
 | Width | Light | Dark |

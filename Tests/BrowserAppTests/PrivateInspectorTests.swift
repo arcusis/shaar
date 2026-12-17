@@ -123,6 +123,31 @@ private final class PrivateInspectorRuntime: ARCChromiumRuntime {
           "Could not open developer tools in this private window. Try again."))
   }
 
+  @Test func privateInspectorCopyNeverWritesTheScreenshotCache() throws {
+    let tabID = UUID()
+    let store = BrowserStore(
+      privateSession: try .privateWindow(sourceProfileID: UUID(), firstTabID: tabID))
+    let runtime = PrivateInspectorRuntime()
+    runtime.tabID = tabID.uuidString
+    runtime.pageView = NSView()
+    let session = PrivatePageSession(
+      runtime: runtime, contextID: "private-context", windowID: "private-window",
+      firstTabID: tabID, store: store)
+    let target = try #require(session.inspectorTarget)
+    let model = InspectorModel(target: target, privateSession: session)
+    let directory = FileManager.default.temporaryDirectory
+      .appending(path: UUID().uuidString, directoryHint: .isDirectory)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    model.aiCopy.screenshotCache = InspectorScreenshotCache(directory: directory)
+
+    let file = try model.aiCopy.cachedScreenshot(
+      Data([1, 2, 3]), tag: "div", isPrivate: model.isPrivate)
+
+    #expect(model.isPrivate)
+    #expect(file == nil)
+    #expect(!FileManager.default.fileExists(atPath: directory.path))
+  }
+
   @Test func closingReleasedInspectorStillRemovesRendererShield() async throws {
     let tabID = UUID()
     let store = BrowserStore(

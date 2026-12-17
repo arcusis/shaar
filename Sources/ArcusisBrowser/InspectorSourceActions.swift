@@ -65,8 +65,17 @@ final class InspectorSourceActions {
   private(set) var failure: String?
   private(set) var location: String?
   @ObservationIgnored private var revision = 0
+  @ObservationIgnored var workspaceRoots = InspectorWorkspaceRoots()
+  @ObservationIgnored var chooseWorkspaceFolder: @MainActor (InspectorSourceLocation) -> URL? =
+    InspectorWorkspacePrompt.chooseFolder
+  @ObservationIgnored var openEditor:
+    @MainActor (InspectorSourceLocation, InspectorSourceEditor) -> Bool =
+      InspectorSourceActions.openLocation
 
-  init(inspector: InspectorModel) { self.inspector = inspector }
+  init(inspector: InspectorModel) {
+    self.inspector = inspector
+    workspaceRoots = InspectorWorkspaceRoots(persistsConfirmations: !inspector.isPrivate)
+  }
 
   static func openLocation(_ location: InspectorSourceLocation, editor: InspectorSourceEditor)
     -> Bool
@@ -124,14 +133,34 @@ final class InspectorSourceActions {
         InspectorSourceEditor(
           rawValue: UserDefaults.standard.string(forKey: "inspectorSourceEditor") ?? "vscode")
         ?? .vscode
-      if let local = InspectorSourceLocation.parse(source),
-        Self.openLocation(local, editor: editor)
-      {
+      if let local = InspectorSourceLocation.parse(source), openInWorkspace(local, editor: editor) {
         location = nil
       }
     } catch {
       if operation == revision { failure = Self.failureMessage(for: error) }
     }
+  }
+
+  /// Opens the file only when it sits under a project folder the user confirmed. The path comes
+  /// from page DOM attributes, so an unconfirmed path asks the user to pick its project folder.
+  func openInWorkspace(_ local: InspectorSourceLocation, editor: InspectorSourceEditor) -> Bool {
+    guard editor != .showOnly else { return false }
+    guard let confirmed = confirmedLocation(local) else {
+      failure = InspectorL10n.string("This file is outside a project folder you confirmed.")
+      return false
+    }
+    return openEditor(confirmed, editor)
+  }
+
+  private func confirmedLocation(_ local: InspectorSourceLocation) -> InspectorSourceLocation? {
+    if let path = workspaceRoots.confirmedPath(for: local) {
+      return .init(path: path, line: local.line, column: local.column)
+    }
+    guard let folder = chooseWorkspaceFolder(local),
+      workspaceRoots.confirm(folder, containing: local),
+      let path = workspaceRoots.confirmedPath(for: local)
+    else { return nil }
+    return .init(path: path, line: local.line, column: local.column)
   }
 
   func copyForAgent(to pasteboard: NSPasteboard = .general) async {

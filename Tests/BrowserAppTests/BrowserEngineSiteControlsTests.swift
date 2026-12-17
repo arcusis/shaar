@@ -19,4 +19,27 @@ struct BrowserEngineSiteControlsTests {
     #expect(PageReloadMode.bypassingCache.engineMode == .bypassingCache)
     #expect(PageReloadMode.newRenderer.engineMode == .newRenderer)
   }
+
+  @Test func clearSiteDataScriptRunsOnlyForTheTargetOrigin() {
+    let script = BrowserEngine.pageStorageScript(origin: "https://example.com")
+
+    #expect(script.hasPrefix("location.origin===\"https://example.com\"&&("))
+    #expect(script.contains("localStorage.clear()"))
+    #expect(script.contains("indexedDB.deleteDatabase"))
+  }
+
+  @Test func clearSiteDataScriptEscapesTheOriginLiteral() {
+    let script = BrowserEngine.pageStorageScript(origin: "https://a\".test\\")
+
+    #expect(script.hasPrefix("location.origin===\"https://a\\\".test\\\\\"&&("))
+  }
+
+  @Test func clearSiteDataFailsWhenTheScriptDidNotClear() {
+    #expect(BrowserEngine.pageStorageWasCleared("true"))
+    #expect(!BrowserEngine.pageStorageWasCleared("false"))
+    #expect(!BrowserEngine.pageStorageWasCleared(nil))
+    #expect(!BrowserEngine.pageStorageWasCleared("null"))
+    #expect(!BrowserEngine.pageStorageWasCleared("\"true\""))
+    #expect(!BrowserEngine.pageStorageWasCleared(""))
+  }
 }

@@ -97,7 +97,7 @@ PROBE_RUNNERS: tuple[ProbeRunner, ...] = (
         (f"{PROBES}/ShaarSavePromptProbe.swift", "Sources/ArcusisBrowser/SavePromptPanel.swift",
          "Sources/BrowserCore/SavePromptRequest.swift", f"{LAYER}/save_prompts/",
          f"{LAYER}/login/"),
-        output="receipt", blocked_by="#3899"),
+        output="receipt"),
     ProbeRunner(
         "device-choosers", "test-device-choosers.py", 60,
         (f"{PROBES}/DeviceChooserProbe.swift", "Sources/ArcusisBrowser/DeviceChooser"),

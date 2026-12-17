@@ -3,7 +3,11 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""Exercise password, card, and address save prompts in a hidden verification bundle."""
+"""Exercise save offers in a hidden verification bundle.
+
+Browser windows decline password offers (passwords are left to password managers), and show card
+and address offers.
+"""
 
 import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -33,6 +37,10 @@ BUTTON = (
 )
 EXPECTED_SUBMISSIONS = {"/password", "/card", "/address"}
 DIAGNOSTIC_PREFIX = "SHAAR_SAVE_PROMPT_DIAGNOSTIC "
+# The engine builds Chromium's command line itself, so logging switches on the app's command line
+# never reach it. In testing mode it appends the switches in SHAAR_ENGINE_TEST_SWITCHES (patch
+# 0079), which lets the engine's LOG(INFO) save-prompt stages reach stderr.
+ENGINE_LOGGING_SWITCHES = "--enable-logging=stderr --log-level=0"
 TRUSTED_INPUT_FAILURE_PREFIX = "trusted input failed at "
 TRUSTED_INPUT_FAILURE_STAGES = {
     "invalid fixture text request", "render surface unavailable",
@@ -53,10 +61,7 @@ DIAGNOSTIC_STAGES = {
     "offer:serialize-failed", "offer:pending-limit", "offer:expiry-schedule-failed",
     "offer:event-emitted", "offer:event-rejected",
 }
-PROMPT_NAMES = (
-    "password-save", "password-dismiss", "password-never",
-    "card-save", "card-dismiss", "address-save", "address-dismiss",
-)
+PROMPT_NAMES = ("card-save", "card-dismiss", "address-save", "address-dismiss")
 PROBE_TIMEOUT_SECONDS = 180
 OUTPUT_TAIL_LINES = 400
 FIXTURE_SECRETS = {
@@ -80,6 +85,15 @@ def decoded(value):
     if isinstance(value, bytes):
         return value.decode("utf-8", errors="replace")
     return value
+
+
+def probe_environment(home):
+    """The app's environment: a disposable home, verification mode, and engine stderr logging."""
+    environment = os.environ.copy()
+    environment.update(HOME=str(home), CFFIXED_USER_HOME=str(home),
+                       SHAAR_ENGINE_TESTING="1", SHAAR_MOCK_KEYCHAIN="1",
+                       SHAAR_ENGINE_TEST_SWITCHES=ENGINE_LOGGING_SWITCHES)
+    return environment
 
 
 def run_probe(command, environment, timeout=PROBE_TIMEOUT_SECONDS):
@@ -192,15 +206,6 @@ class Fixture(BaseHTTPRequestHandler):
 <label for="password">Password</label>
 <input id="password" name="password" type="password" autocomplete="current-password">
 {BUTTON}Sign in</button></form>"""
-        elif page == "/login":
-            body = """<!doctype html><meta charset="utf-8"><title>Login</title>
-<form action="/login" method="post" autocomplete="on">
-<label for="username">Email or username</label>
-<input id="username" name="username" autocomplete="username">
-<label for="password">Password</label>
-<input id="password" name="password" type="password" autocomplete="current-password">
-<button id="login-submit" type="submit">Sign in</button>
-</form>"""
         elif page == "/card":
             body = f"""<!doctype html><meta charset="utf-8"><title>Card</title>
 <form action="/card" method="post" autocomplete="on">
@@ -336,7 +341,7 @@ def profile_autofill_preferences(data_root):
     return evidence
 
 
-def profile_password_evidence(data_root, username, origin, profile_id=None):
+def profile_password_evidence(data_root, username, origin):
     """Report whether Chromium persisted the fixture login without exposing secrets."""
     evidence = []
     for path in sorted(data_root.rglob("Login Data")):
@@ -346,8 +351,6 @@ def profile_password_evidence(data_root, username, origin, profile_id=None):
             "profile": str(path.parent.relative_to(data_root)),
             "databasePresent": True,
             "fixtureCredentialStored": False,
-            "matchesSaveProfile": bool(profile_id) and path.parent.name.lower()
-            == f"profile {profile_id.lower()}",
         }
         try:
             connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=1)
@@ -381,21 +384,13 @@ def profile_password_evidence(data_root, username, origin, profile_id=None):
     return evidence
 
 
-def saved_in_profile(evidence, profile_id):
-    if not profile_id:
-        return False
-    expected_profile = f"profile {profile_id.lower()}"
-    return any(
-        entry.get("profile", "").lower() == expected_profile
-        and entry.get("fixtureCredentialStored")
+def password_declined_without_saving(evidence):
+    """Every readable profile login store is free of the declined fixture password."""
+    return bool(evidence) and all(
+        entry.get("loginTableAvailable") and not entry.get("fixtureSecretPresent")
+        and not entry.get("fixtureCredentialStored")
         for entry in evidence
     )
-
-
-def password_save_profile_id(rows):
-    """Read the saved profile from the save row, not the earlier dismiss row."""
-    return next((row.get("saveProfileID") for row in rows
-                 if row.get("name") == "password"), None)
 
 
 def storage_diagnostics(output):
@@ -445,7 +440,7 @@ def main():
     )
     parser.add_argument(
         "--password-only", action="store_true",
-        help="Run only the password-save and revisit scenario.",
+        help="Run only the declined password offer scenario.",
     )
     options = parser.parse_args()
     executable = options.app / "Contents/MacOS/ShaarVerification"
@@ -455,7 +450,6 @@ def main():
     screenshots = {}
     autofill_preferences = []
     password_evidence = []
-    save_profile_id = None
     report = {}
     report_copy = None
     run = ProbeRun(returncode=None, output="", timed_out=False)
@@ -479,12 +473,9 @@ def main():
             report_path = root / "report.json"
             page = f"http://127.0.0.1:{server.server_address[1]}"
             never_page = f"http://127.0.0.1:{never_server.server_address[1]}"
-            environment = os.environ.copy()
-            environment.update(HOME=str(home), CFFIXED_USER_HOME=str(home),
-                               SHAAR_ENGINE_TESTING="1", SHAAR_MOCK_KEYCHAIN="1")
+            environment = probe_environment(home)
             command = [
-                str(executable), "--enable-logging=stderr", "--log-level=0",
-                "--probe-data-dir", str(root),
+                str(executable), "--probe-data-dir", str(root),
                 "--save-prompt-probe", str(report_path), page, never_page,
             ]
             if options.password_only:
@@ -495,7 +486,6 @@ def main():
                 command.extend(["-AppleLanguages", "(en)"])
             run = run_probe(command, environment)
             report = read_report(report_path)
-            save_profile_id = password_save_profile_id(report.get("rows", []))
         finally:
             report_copy = copy_probe_report(root / "report.json", options.receipt)
             screenshots = copy_prompt_screenshots(
@@ -505,7 +495,6 @@ def main():
             password_evidence = profile_password_evidence(
                 root / "Chromium", "parity-user",
                 f"http://127.0.0.1:{server.server_address[1]}/",
-                save_profile_id,
             )
             shutil.rmtree(root, ignore_errors=True)
         server.shutdown()
@@ -540,7 +529,7 @@ def main():
         "storageDiagnostics": storage_diagnostics(run.output),
         "autofillPreferences": autofill_preferences,
         "passwordStoreEvidence": password_evidence,
-        "passwordSaveStoredInSaveProfile": saved_in_profile(password_evidence, save_profile_id),
+        "passwordDeclinedWithoutSaving": password_declined_without_saving(password_evidence),
         "keychainEvidence": keychain_evidence,
         "submissionCounts": submission_counts,
         "diagnosticStages": diagnostic_stages(run.output),
@@ -551,12 +540,10 @@ def main():
         and set(submitted_forms) == expected_submissions
         and submission_counts == (
             {"/password": 1} if options.password_only
-            else {"/password": 4, "/card": 2, "/address": 2}
+            else {"/password": 1, "/card": 2, "/address": 2}
         )
-        and set(screenshots) == (
-            {"password-save"} if options.password_only else set(PROMPT_NAMES)
-        )
-        and saved_in_profile(password_evidence, save_profile_id)
+        and set(screenshots) == (set() if options.password_only else set(PROMPT_NAMES))
+        and password_declined_without_saving(password_evidence)
         and not crashes,
     }
     options.receipt.parent.mkdir(parents=True, exist_ok=True)

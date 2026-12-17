@@ -74,7 +74,7 @@ class SavePromptFixtureSubmissionTests(unittest.TestCase):
             self.assertEqual(english, expected)
             self.assertEqual(
                 set(hebrew), set(PROBE.PROMPT_NAMES))
-            self.assertNotEqual(english["password-save"], hebrew["password-save"])
+            self.assertNotEqual(english["card-save"], hebrew["card-save"])
             self.assertEqual(
                 (english_dir / "save-prompt-address-dismiss.png").read_bytes(),
                 b"address-dismiss")
@@ -110,39 +110,40 @@ class SavePromptFixtureSubmissionTests(unittest.TestCase):
                 "autofillCreditCardEnabled": True,
             }])
 
-    def test_password_store_diagnostic_matches_saved_credential_to_profile(self):
+    def write_login_data(self, profile, rows):
+        profile.mkdir(parents=True, exist_ok=True)
+        database = sqlite3.connect(profile / "Login Data")
+        database.execute(
+            "CREATE TABLE logins (origin_url TEXT, username_value TEXT, "
+            "blacklisted_by_user INTEGER, password_value BLOB)"
+        )
+        database.executemany("INSERT INTO logins VALUES (?, ?, ?, ?)", rows)
+        database.commit()
+        database.close()
+
+    def test_declined_password_passes_only_when_no_profile_stored_the_fixture(self):
         with tempfile.TemporaryDirectory() as temporary:
-            data_root = Path(temporary) / "Chromium"
-            profile_id = "c95c57fb-72b2-4a99-b242-745585bbc06b"
-            database = data_root / f"Profile {profile_id}" / "Login Data"
-            database.parent.mkdir(parents=True, exist_ok=True)
-            connection = sqlite3.connect(database)
-            connection.execute(
-                """CREATE TABLE logins (
-                     username_value TEXT, origin_url TEXT,
-                     blacklisted_by_user INTEGER, password_value BLOB
-                   )""")
-            connection.execute(
-                """INSERT INTO logins VALUES (
-                     'parity-user', 'http://127.0.0.1:8000/', 0, X'010203'
-                   )""")
-            connection.commit()
-            connection.close()
+            root = Path(temporary) / "Chromium"
+            self.write_login_data(root / "Default", [])
+            self.write_login_data(
+                root / "Profile c95c57fb-72b2-4a99-b242-745585bbc06b",
+                [("http://127.0.0.1:8001/", "parity-user", 0, b"secret")])
+            origin = "http://127.0.0.1:8000/"
 
-            evidence = PROBE.profile_password_evidence(
-                data_root, "parity-user", "http://127.0.0.1:8000/", profile_id)
-            self.assertEqual(len(evidence), 1)
-            self.assertTrue(evidence[0]["fixtureCredentialStored"])
-            self.assertTrue(evidence[0]["matchesSaveProfile"])
-            self.assertTrue(PROBE.saved_in_profile(evidence, profile_id))
-            self.assertNotIn("parity-secret", str(evidence))
+            evidence = PROBE.profile_password_evidence(root, "parity-user", origin)
+            self.assertTrue(PROBE.password_declined_without_saving(evidence))
 
-    def test_password_store_diagnostic_uses_save_row_after_dismiss_row(self):
-        profile_id = "c95c57fb-72b2-4a99-b242-745585bbc06b"
-        self.assertEqual(PROBE.password_save_profile_id([
-            {"name": "password-dismiss"},
-            {"name": "password", "saveProfileID": profile_id},
-        ]), profile_id)
+            self.write_login_data(
+                root / "Profile 00000000-0000-0000-0000-000000000001",
+                [(origin, "parity-user", 0, b"secret")])
+            evidence = PROBE.profile_password_evidence(root, "parity-user", origin)
+            self.assertFalse(PROBE.password_declined_without_saving(evidence))
+            self.assertNotIn("secret", repr(evidence))
+
+    def test_declined_password_needs_readable_login_stores(self):
+        self.assertFalse(PROBE.password_declined_without_saving([]))
+        self.assertFalse(PROBE.password_declined_without_saving(
+            [{"profile": "Default", "loginTableAvailable": False}]))
 
     def test_card_and_address_fixtures_include_valid_autocomplete_data(self):
         swift = (ROOT / "Sources" / "ShaarVerification" / "ShaarSavePromptProbe.swift").read_text()
@@ -162,7 +163,7 @@ class SavePromptFixtureSubmissionTests(unittest.TestCase):
         self.assertIn('"address-postal", "94043"', swift)
         self.assertIn('"address-country", "United States"', swift)
         fixture = (ROOT / "scripts" / "test-shaar-save-prompt.py").read_text()
-        self.assertGreaterEqual(fixture.count('method="post" autocomplete="on"'), 4)
+        self.assertGreaterEqual(fixture.count('method="post" autocomplete="on"'), 3)
         for autocomplete in (
             "cc-name", "cc-number", "cc-exp-month", "cc-exp-year", "name",
             "street-address", "address-level2", "address-level1", "postal-code",
@@ -241,42 +242,39 @@ class SavePromptFixtureSubmissionTests(unittest.TestCase):
                 "autofillCreditCardEnabled": True,
             }])
 
-    def test_profile_receipt_detects_only_the_matching_saved_fixture_login(self):
+    def test_profile_receipt_detects_only_the_matching_fixture_login(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary) / "Chromium"
-            profile_id = "00000000-0000-0000-0000-000000000001"
-            for name, username in [
-                ("Default", "parity-user"),
-                (f"Profile {profile_id}", "parity-user"),
-            ]:
-                profile = root / name
-                profile.mkdir(parents=True)
-                database = sqlite3.connect(profile / "Login Data")
-                database.execute(
-                    "CREATE TABLE logins (origin_url TEXT, username_value TEXT, "
-                    "blacklisted_by_user INTEGER, password_value BLOB)"
-                )
-                database.executemany(
-                    "INSERT INTO logins VALUES (?, ?, ?, ?)",
-                    [
-                        ("http://127.0.0.1:8000/password", username, 0, b"secret"),
-                        ("http://127.0.0.1:8001/", username, 0, b"secret"),
-                        ("http://127.0.0.1:8000/", "blocked-user", 1, b"secret"),
-                    ],
-                )
-                database.commit()
-                database.close()
+            self.write_login_data(root / "Default", [
+                ("http://127.0.0.1:8000/password", "parity-user", 0, b"secret"),
+                ("http://127.0.0.1:8001/", "parity-user", 0, b"secret"),
+                ("http://127.0.0.1:8000/", "blocked-user", 1, b"secret"),
+            ])
 
             evidence = PROBE.profile_password_evidence(
-                root, "parity-user", "http://127.0.0.1:8000/", profile_id
-            )
+                root, "parity-user", "http://127.0.0.1:8000/")
 
-            self.assertEqual([entry["matchesSaveProfile"] for entry in evidence],
-                             [False, True])
-            self.assertTrue(PROBE.saved_in_profile(evidence, profile_id))
-            self.assertFalse(PROBE.saved_in_profile(evidence, "different-profile"))
+            self.assertEqual(len(evidence), 1)
+            self.assertTrue(evidence[0]["fixtureCredentialStored"])
+            self.assertEqual(evidence[0]["fixtureOriginLoginCount"], 2)
             self.assertNotIn("secret", repr(evidence))
 
+
+
+class SavePromptEngineLoggingTests(unittest.TestCase):
+    def test_engine_logging_switches_travel_in_the_engine_test_switch_variable(self):
+        environment = PROBE.probe_environment(Path("/tmp/probe-home"))
+
+        self.assertEqual(environment["SHAAR_ENGINE_TESTING"], "1")
+        self.assertEqual(environment["HOME"], "/tmp/probe-home")
+        self.assertEqual(environment["SHAAR_ENGINE_TEST_SWITCHES"],
+                         "--enable-logging=stderr --log-level=0")
+
+    def test_app_command_line_does_not_carry_chromium_logging_switches(self):
+        source = (ROOT / "scripts" / "test-shaar-save-prompt.py").read_text()
+        command = source[source.index("command = ["):]
+        command = command[:command.index("]")]
+        self.assertNotIn("--enable-logging", command)
 
 
 class SavePromptTimeoutEvidenceTests(unittest.TestCase):

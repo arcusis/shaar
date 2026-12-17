@@ -113,6 +113,8 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
   private let usesPrimaryWindow: Bool
   private let keyWindow: () -> NSWindow?
   private let screens: () -> [NSRect]
+  /// Save offers that browser and mini windows show; follows the Settings switch.
+  private let savePromptKinds: SavePromptKindsProvider
   let preferences: BrowserPreferencesStore
   private let downloadDirectoryApplier: ProfileDownloadDirectoryApplier?
   let sharedExtensions: SharedExtensionSettingsModel?
@@ -152,9 +154,13 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     presentation: Presentation = .visible, usesPrimaryWindow: Bool = true,
     firstRunMarker: URL? = nil,
     keyWindow: @escaping () -> NSWindow? = { NSApp.keyWindow ?? NSApp.mainWindow },
-    screens: @escaping () -> [NSRect] = { NSScreen.screens.map(\.visibleFrame) }
+    screens: @escaping () -> [NSRect] = { NSScreen.screens.map(\.visibleFrame) },
+    savePromptKinds: @escaping SavePromptKindsProvider = {
+      SavePromptPreferences.browserWindowKinds()
+    }
   ) {
     self.events = events
+    self.savePromptKinds = savePromptKinds
     self.workspace = workspace
     self.preferences = preferences
     self.sharedExtensions = sharedExtensions
@@ -1320,7 +1326,8 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     do {
       let mini = try MiniBrowserController(
         events: events, target: target.store, targetWindow: target.window, url: url,
-        destination: destination, presentsWindow: presentation == .visible)
+        destination: destination, presentsWindow: presentation == .visible,
+        savePromptKinds: savePromptKinds)
       let id = mini.engine.windowID
       miniWindows[id] = mini
       mini.onClosed = { [weak self] in self?.miniWindows[id] = nil }
@@ -1370,7 +1377,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     let engine = try BrowserEngine(
       events: events, windowID: nativeID, store: store,
       presentsNativePanels: presentation == .visible,
-      lazyPinnedTabs: true, allowsSavePrompts: false,
+      lazyPinnedTabs: true, savePromptKinds: savePromptKinds,
       downloadDirectoryApplier: downloadDirectoryApplier)
     let hosting = NSHostingView(rootView: BrowserWindow(store: store))
     window.title = ProductIdentity.name

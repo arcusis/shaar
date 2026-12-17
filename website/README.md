@@ -19,7 +19,7 @@ pnpm wrangler dev
 
 Wrangler's build hook generates `dist/` before serving at `http://localhost:8787` and rebuilds when source files change. With the server running, `pnpm check:served` checks page responses, assets, headers, clean-URL redirects, real 404s and the appcast boundary. To refresh other copied repository assets, run `pnpm build`. `pnpm check:a11y` runs axe-core in a local Chrome or Chromium (set `CHROME_PATH` if needed) against the same running server; CI runs it too.
 
-`pnpm check` combines typecheck, focused tests, lint, build and internal link checks. The link checker verifies local pages, fragments, CSS assets and image descriptions; external URLs are syntax-checked, not requested during PR builds. External links should be checked when their content changes. Geist Mono and its license are copied from the locked Fontsource package at build time. Cabinet Grotesk and Switzer are Fontshare fonts whose license allows self-hosting but not redistribution, so they are not committed: the build downloads them into the git-ignored `website/.font-cache/`, checks each file against the SHA-256 pinned in `scripts/fonts.ts`, and fails when a font is missing or changed. When Fontshare publishes a new version, update the pins in the same change. Either way the browser makes no external font requests.
+`pnpm check` combines typecheck, focused tests, lint, build and internal link checks. The link checker verifies local pages, fragments, CSS assets and image descriptions; external URLs are syntax-checked, not requested during PR builds. External links should be checked when their content changes. Geist Mono and its license are copied from the locked Fontsource package at build time. Arcusis Sans (variable WOFF2) and its SIL Open Font License are committed in `website/fonts/`. The build checks the font against the SHA-256 in `scripts/fonts.ts` and copies both files. Verify the license and update the pin together when replacing the font. No font downloads are needed during the build or from external origins in the browser.
 
 ## Content and assets
 
@@ -27,7 +27,7 @@ Wrangler's build hook generates `dist/` before serving at `http://localhost:8787
 - `src/pages.ts`: supporting page content. License and notices are embedded verbatim from the repository during builds.
 - `src/content.ts`: the published release snapshot, download assets and immutable Sparkle feed URL. Update the snapshot after a release is published; verify filenames and release notes against GitHub Releases. An unreleased app version bump does not update the public download.
 - `Branding/shaar-logo.svg` and `.github/assets/`: existing repository artwork and screenshots. Build copies them without changing their visual content.
-- The hero uses an inline SVG sky and two transparent Blender renders in `art/`. Keep both renders in the same 16∶9 frame. `src/terrain.ts` maps the animated grass to the hillside and keeps the path clear in a 1600 × 900 coordinate system.
+- The hero layers the sky and animated grass over the Arcusis 2027 landscape in `art/shaar.webp`. `src/terrain.ts` maps the animated grass to the hillside and keeps the path clear in a 1600 × 900 coordinate system.
 
 Design decisions and accessibility behavior: [Public Website Design](../Notebook/Public_Website_Design.md).
 

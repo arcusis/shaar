@@ -14,6 +14,8 @@ import {
   updatedLine,
 } from "./shared";
 
+export const fontCredits = `This website uses Arcusis Sans (Copyright 2015 <a href="https://github.com/googlefonts/rubik">The Rubik Project Authors</a>) under the <a href="/licenses/ArcusisSans-OFL.txt">SIL Open Font License 1.1</a>, and Geist Mono by Vercel under the SIL Open Font License 1.1 (<a href="/licenses/Geist-Mono-OFL.txt">license</a>).`;
+
 const components = legalTable(
   ["Component", "License", "Where it is used"],
   [
@@ -110,7 +112,7 @@ function copyrightAndLicenses(): string {
     <h2 id="third-party">4. Other third-party components</h2>
     <p>The principal third-party components of Shaar are listed below. Each remains subject to its own license. The complete texts are on the <a href="/notice/">third-party notices</a> page and in the repository's <a href="${sourceBlob}/THIRD_PARTY_NOTICES.md">THIRD_PARTY_NOTICES.md</a>, <a href="${sourceBlob}/NOTICE">NOTICE</a> and <a href="${sourceBlob}/CREDITS.md">CREDITS.md</a>. Where a license requires that the source code of a component be made available, it is available in the Shaar repository or from the component's upstream project.</p>
     ${components}
-    <p>This website uses the typefaces Cabinet Grotesk and Switzer by Indian Type Foundry under the <a href="https://www.fontshare.com/licenses/itf-ffl">ITF Free Font License</a>, and Geist Mono by Vercel under the SIL Open Font License 1.1 (<a href="/licenses/Geist-Mono-OFL.txt">license</a>). See <a href="/license/">license and credits</a>.</p>`;
+    <p>${fontCredits} See <a href="/license/">license and credits</a>.</p>`;
 }
 
 function trademarksAndNotices(): string {

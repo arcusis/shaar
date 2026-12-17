@@ -18,7 +18,7 @@ test("the daylight and moon presets frame the light inside the gateway at any ti
     assert.equal(state.night, mode === "moon");
     const { x, y } = state[mode];
     // The narrowest visible part of the arch in the 1600 × 900 projection.
-    assert.ok(x >= 1145 && x <= 1175 && y >= 385 && y <= 480);
+    assert.ok(x >= 1220 && x <= 1255 && y >= 540 && y <= 610);
   }
   assert.equal(skyState("auto", winterNight).night, true);
   assert.equal(skyState("auto", summerDay).night, false);
@@ -28,6 +28,7 @@ test("the foreground is available before scripts run, without exposing inert sky
   const { document } = parseHTML(Landscape() + SkyControl());
   const gateway = document.querySelector("img.gateway");
   assert.ok(gateway);
+  assert.equal(gateway.getAttribute("src"), "/assets/shaar.webp");
   assert.ok(gateway.closest('[aria-hidden="true"]'));
   assert.equal(gateway.getAttribute("fetchpriority"), "high");
   assert.notEqual(gateway.getAttribute("loading"), "lazy");

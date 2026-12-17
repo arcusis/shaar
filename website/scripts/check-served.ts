@@ -12,6 +12,7 @@ const paths = [
   "/changelog/",
   "/building/",
   "/privacy/",
+  "/website-terms/",
   "/legal/",
   "/terms/",
   "/copyright/",
@@ -60,8 +61,12 @@ for (const path of [
   "/assets/home.js",
   "/assets/styles.css",
   "/assets/shaar-logo.svg",
-  "/assets/gateway-small.webp",
-  "/assets/gateway.webp",
+  "/assets/shaar.webp",
+  "/assets/arcusis-symbol-green.svg",
+  "/assets/arcusis-symbol-white.svg",
+  "/assets/arcusis-logo-green.svg",
+  "/assets/fonts/ArcusisSans.woff2",
+  "/licenses/ArcusisSans-OFL.txt",
   "/assets/geist-mono.woff2",
   "/assets/screens/page-arcusis.webp",
   "/robots.txt",
@@ -77,5 +82,5 @@ for (const path of [
   }
 }
 console.log(
-  "Wrangler HTTP checks passed: 9 pages, headers, assets, directory redirect, 404, and appcast boundary.",
+  `Wrangler HTTP checks passed: ${paths.length} pages, headers, assets, directory redirect, 404, and appcast boundary.`,
 );

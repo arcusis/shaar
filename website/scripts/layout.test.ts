@@ -30,13 +30,10 @@ test("layout preloads only font files available to the build", () => {
     description: "A browser.",
     body: "",
   };
-  const document = parseHTML(Layout(page, "", [])).document;
-  assert.equal(document.querySelectorAll('link[rel="preload"][as="font"]').length, 0);
-
-  const withOneFont = parseHTML(Layout(page, "", ["switzer.woff2"])).document;
+  const withOneFont = parseHTML(Layout(page, "")).document;
   assert.equal(
     withOneFont.querySelector('link[rel="preload"][as="font"]')?.getAttribute("href"),
-    "/assets/fonts/switzer.woff2",
+    "/assets/fonts/ArcusisSans.woff2",
   );
   assert.equal(withOneFont.querySelectorAll('link[rel="preload"][as="font"]').length, 1);
 });

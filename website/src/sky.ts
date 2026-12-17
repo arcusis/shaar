@@ -42,7 +42,7 @@ const palettes: [number, Palette][] = [
   [-14, ["#061932", "#1b3d64", "#738db5", 0.46, 1]],
   [-7, ["#213956", "#825e82", "#f18b69", 0.6, 0.45]],
   [0, ["#99c0e0", "#fad6b7", "#ffc778", 0.86, 0]],
-  [12, ["#a9dcf4", "#dff4f6", "#fff4cf", 1, 0]],
+  [12, ["#fbfaf6", "#f2f1e3", "#d6dcbe", 1, 0]],
 ];
 
 export function mix(from: string, to: string, amount: number): string {
@@ -98,8 +98,8 @@ export interface SkyState {
 // Frame each body inside the arch, even when the view crops to its mobile composition.
 function placement(hourAngle: number, elevation: number): Point {
   return {
-    x: 1160 + Math.max(-1, Math.min(1, hourAngle / 110)) * 13,
-    y: 524 - Math.min(76, Math.max(-20, elevation)) * 1.76,
+    x: 1238 + Math.max(-1, Math.min(1, hourAngle / 110)) * 13,
+    y: 620 - Math.min(76, Math.max(-20, elevation)) * 0.9,
   };
 }
 

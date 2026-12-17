@@ -19,6 +19,7 @@ import sys
 import tempfile
 import threading
 import time
+from typing import NamedTuple, Optional
 from urllib.parse import urlsplit
 
 if str(Path(__file__).resolve().parent) not in sys.path:
@@ -56,6 +57,99 @@ PROMPT_NAMES = (
     "password-save", "password-dismiss", "password-never",
     "card-save", "card-dismiss", "address-save", "address-dismiss",
 )
+PROBE_TIMEOUT_SECONDS = 180
+OUTPUT_TAIL_LINES = 400
+FIXTURE_SECRETS = {
+    "parity-secret": "<fixture-secret>", "never-secret": "<fixture-secret>",
+    "dismiss-secret": "<fixture-secret>", "4111111111111111": "<fixture-card>",
+}
+
+
+class ProbeRun(NamedTuple):
+    """The app's exit code and output, including the output captured before a timeout."""
+
+    returncode: Optional[int]
+    output: str
+    timed_out: bool
+
+
+def decoded(value):
+    """TimeoutExpired carries bytes even for text runs, and None when nothing was read."""
+    if value is None:
+        return ""
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="replace")
+    return value
+
+
+def run_probe(command, environment, timeout=PROBE_TIMEOUT_SECONDS):
+    try:
+        result = subprocess.run(
+            command, env=environment, capture_output=True, text=True, timeout=timeout,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as error:
+        output = decoded(error.stdout) + "\n" + decoded(error.stderr)
+        return ProbeRun(returncode=None, output=output, timed_out=True)
+    return ProbeRun(
+        returncode=result.returncode, output=result.stdout + "\n" + result.stderr,
+        timed_out=False)
+
+
+def output_tail(output, lines=OUTPUT_TAIL_LINES):
+    """The app's last log lines with fixture secrets masked, for runs that stall or fail."""
+    tail = []
+    for line in output.splitlines()[-lines:]:
+        for secret, mask in FIXTURE_SECRETS.items():
+            line = line.replace(secret, mask)
+        tail.append(line[:500])
+    return "\n".join(tail) + "\n"
+
+
+def write_output_tail(output, receipt):
+    destination = receipt.with_name(f"{receipt.stem}.output.txt")
+    if destination.is_symlink():
+        return None
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_text(output_tail(output))
+    return str(destination)
+
+
+def diagnostic_stages(output):
+    stages = []
+    for line in output.splitlines():
+        if DIAGNOSTIC_PREFIX not in line:
+            continue
+        stage = line.split(DIAGNOSTIC_PREFIX, 1)[1].strip()
+        if stage in DIAGNOSTIC_STAGES:
+            stages.append(stage)
+    return stages
+
+
+def read_report(report_path):
+    """The probe rewrites its report after each step, so a killed run leaves a partial one."""
+    if not report_path.is_file():
+        return {}
+    try:
+        report = json.loads(report_path.read_text())
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return report if isinstance(report, dict) else {}
+
+
+def report_copy_path(receipt):
+    return receipt.with_name(f"{receipt.stem}.report.json")
+
+
+def copy_probe_report(report_path, receipt):
+    if not report_path.is_file() or report_path.is_symlink():
+        return None
+    destination = report_copy_path(receipt)
+    if destination.is_symlink():
+        return None
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(report_path, destination)
+    return str(destination)
 
 
 class FixtureServer(ThreadingHTTPServer):
@@ -318,7 +412,8 @@ def storage_diagnostics(output):
 def public_progress(receipt):
     """Keep untrusted verification rows and diagnostics out of CI logs."""
     status = "PASS" if receipt.get("passed") is True else "FAIL"
-    return f"Save-prompt proof: {status}; rows={len(receipt.get('rows', []))}"
+    timed_out = "; timed out" if receipt.get("timedOut") else ""
+    return f"Save-prompt proof: {status}; rows={len(receipt.get('rows', []))}{timed_out}"
 
 
 def verification_keychain_evidence(app):
@@ -361,6 +456,9 @@ def main():
     autofill_preferences = []
     password_evidence = []
     save_profile_id = None
+    report = {}
+    report_copy = None
+    run = ProbeRun(returncode=None, output="", timed_out=False)
     keychain_evidence = verification_keychain_evidence(options.app)
     with FixtureServer(("127.0.0.1", 0), Fixture) as server, FixtureServer(
         ("127.0.0.1", 0), Fixture
@@ -395,22 +493,11 @@ def main():
                 command.extend(["-AppleLanguages", "(he)"])
             else:
                 command.extend(["-AppleLanguages", "(en)"])
-            result = subprocess.run(
-                command,
-                env=environment, capture_output=True, text=True, timeout=180, check=False,
-            )
-            report = json.loads(report_path.read_text()) if report_path.is_file() else {}
+            run = run_probe(command, environment)
+            report = read_report(report_path)
             save_profile_id = password_save_profile_id(report.get("rows", []))
-            diagnostics = []
-            combined_output = result.stdout + "\n" + result.stderr
-            trusted_input_failures = trusted_input_failure_stages(combined_output)
-            for line in combined_output.splitlines():
-                if DIAGNOSTIC_PREFIX not in line:
-                    continue
-                stage = line.split(DIAGNOSTIC_PREFIX, 1)[1].strip()
-                if stage in DIAGNOSTIC_STAGES:
-                    diagnostics.append(stage)
         finally:
+            report_copy = copy_probe_report(root / "report.json", options.receipt)
             screenshots = copy_prompt_screenshots(
                 root, screenshot_directory(options.receipt, options.locale)
             )
@@ -435,7 +522,14 @@ def main():
     crashes = sorted(crash_names() - before)
     expected_submissions = {"/password"} if options.password_only else EXPECTED_SUBMISSIONS
     receipt = {
-        "verificationExecutable": str(executable), "exitCode": result.returncode,
+        "verificationExecutable": str(executable), "exitCode": run.returncode,
+        "timedOut": run.timed_out,
+        "timeoutSeconds": PROBE_TIMEOUT_SECONDS,
+        "partialReport": report.get("partial") is True,
+        "probeProgress": report.get("progress"),
+        "probeReport": report_copy,
+        "outputLines": len(run.output.splitlines()),
+        "outputTail": write_output_tail(run.output, options.receipt),
         "locale": options.locale,
         "passwordOnly": options.password_only,
         "allWindowsHidden": report.get("allWindowsHidden"),
@@ -443,17 +537,17 @@ def main():
         "renderSurface": report.get("renderSurface"),
         "rows": report.get("rows", []), "submittedForms": submitted_forms,
         "trustedTextDiagnostics": safe_trusted_text_diagnostics(report),
-        "storageDiagnostics": storage_diagnostics(combined_output),
+        "storageDiagnostics": storage_diagnostics(run.output),
         "autofillPreferences": autofill_preferences,
         "passwordStoreEvidence": password_evidence,
         "passwordSaveStoredInSaveProfile": saved_in_profile(password_evidence, save_profile_id),
         "keychainEvidence": keychain_evidence,
         "submissionCounts": submission_counts,
-        "diagnosticStages": diagnostics,
-        "trustedInputFailures": trusted_input_failures,
+        "diagnosticStages": diagnostic_stages(run.output),
+        "trustedInputFailures": trusted_input_failure_stages(run.output),
         "screenshots": screenshots,
         "crashReports": crashes,
-        "passed": result.returncode == 0 and report.get("passed") is True
+        "passed": not run.timed_out and run.returncode == 0 and report.get("passed") is True
         and set(submitted_forms) == expected_submissions
         and submission_counts == (
             {"/password": 1} if options.password_only

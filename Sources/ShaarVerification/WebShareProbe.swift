@@ -21,6 +21,7 @@ final class WebShareProbe {
   private let output: URL
   private let dataRoot: URL
   private let pageURL: URL
+  private static let probeFrameID = "probe-frame"
   private var checks: [String: Bool] = [
     "pageReady": false,
     "spoofRejected": false,
@@ -139,7 +140,14 @@ final class WebShareProbe {
       return
     }
     checks["spoofRejected"] = true
+    bindProbeFrame()
     presentBoundRequest()
+  }
+
+  /// Binds the probe frame the way the engine's share callback does before it asks the store.
+  private func bindProbeFrame() {
+    store.rememberPermissionFrame(
+      tabID, frameID: Self.probeFrameID, origin: Self.originURL(for: pageURL))
   }
 
   private func presentBoundRequest() {
@@ -190,7 +198,7 @@ final class WebShareProbe {
       "tabID": tab.id.uuidString,
       "pageURL": tab.url.absoluteString,
       "origin": origin.absoluteString,
-      "frameID": "probe-frame",
+      "frameID": Self.probeFrameID,
       "userActivated": true,
       "title": "Web share",
       "text": "A page worth sharing",

@@ -26,9 +26,7 @@ final class ProfileOnboardingProbe {
     self.phase = phase
   }
 
-  func run(live: Bool = false, options: [AccountSignInOption] = AccountSignInOption.allCases)
-    async throws -> [String]
-  {
+  func run(options: [AccountSignInOption] = AccountSignInOption.allCases) async throws -> [String] {
     var checks: [String] = []
     let before = host.workspace.workspace
     for option in options {
@@ -48,35 +46,30 @@ final class ProfileOnboardingProbe {
       try await wait("draft browser tab") {
         self.runtime.windowID(forTabID: tab.uuidString) == flow.engine.windowID
       }
-      if live {
-        try await verifyProviderPage(flow: flow, tab: tab, option: option)
-        checks.append("\(option.title): provider-owned sign-in page reached without credentials")
-      } else {
-        guard flow.engine.navigateCurrentPage(to: fixture) else {
-          throw Failure("Fixture navigation rejected")
-        }
-        try await wait("authored sign-in page") {
-          let value = await self.value(
-            tab, "({ready:document.readyState==='complete',url:location.href})")
-          return value?["ready"] as? Bool == true
-            && value?["url"] as? String == self.fixture.absoluteString
-        }
-        try await verifySignInTyping(flow: flow, tab: tab)
+      guard flow.engine.navigateCurrentPage(to: fixture) else {
+        throw Failure("Fixture navigation rejected")
+      }
+      try await wait("authored sign-in page") {
+        let value = await self.value(
+          tab, "({ready:document.readyState==='complete',url:location.href})")
+        return value?["ready"] as? Bool == true
+          && value?["url"] as? String == self.fixture.absoluteString
+      }
+      try await verifySignInTyping(flow: flow, tab: tab)
+      checks.append(
+        "\(option.title): sign-in window types single characters into page input without duplication"
+      )
+      if provider != .google {
+        try await verifyMetadata(provider: provider, tab: tab)
         checks.append(
-          "\(option.title): sign-in window types single characters into page input without duplication"
-        )
-        if provider != .google {
-          try await verifyMetadata(provider: provider, tab: tab)
-          checks.append(
-            "\(option.title): authored account-menu name, email and photo read by the production session script"
-          )
-        }
-        try await verifyPopup(
-          flow: flow, tab: tab, reloadOpener: phase == "restart" && provider == .google)
-        checks.append(
-          "onboarding-popup-probe: \(provider.title) draft popup preserves session, opener and callback; Cancel closes every transient host"
+          "\(option.title): authored account-menu name, email and photo read by the production session script"
         )
       }
+      try await verifyPopup(
+        flow: flow, tab: tab, reloadOpener: phase == "restart" && provider == .google)
+      checks.append(
+        "onboarding-popup-probe: \(provider.title) draft popup preserves session, opener and callback; Cancel closes every transient host"
+      )
       let windows = flow.windowIDs
       model.cancel()
       guard Self.preservesProfileOwnership(before: before, after: host.workspace.workspace),
@@ -127,6 +120,18 @@ final class ProfileOnboardingProbe {
       _ = flow.window.makeFirstResponder(target)
       runtime.focusTabID(tab.uuidString)
     }
+    // The first keystroke can be dropped when it reaches the renderer before the focus
+    // setup above lands. The hidden sign-in window is never key here, so the page itself
+    // never reports `document.hasFocus()`; gate on the focused element instead, then let
+    // the focus IPC settle with a short pause after a renderer round-trip.
+    try await wait("typing input focus") {
+      let state = await self.value(
+        tab,
+        "({focused:document.activeElement&&document.activeElement.id==='shaar-typing-test'})"
+      )
+      return state?["focused"] as? Bool == true
+    }
+    try await Task.sleep(for: .milliseconds(200))
     guard let responderView = flow.window.firstResponder as? NSView else {
       throw Failure(
         "Sign-in window did not focus Chromium page view (firstResponder=\(String(describing: flow.window.firstResponder)))"
@@ -465,79 +470,6 @@ final class ProfileOnboardingProbe {
     }
   }
 
-  private func verifyProviderPage(
-    flow: ProfileAccountSignIn, tab: UUID, option: AccountSignInOption
-  ) async throws {
-    let provider = flow.provider
-    do {
-      try await wait("\(provider.title) sign-in page", attempts: 600) {
-        guard
-          let state = await self.value(
-            tab,
-            """
-            (()=>{
-              const frames=Array.from(document.querySelectorAll('iframe')).map(f=>f.src);
-              return {url:location.href,ready:document.readyState,
-                email:!!document.querySelector('input[type=email],input[name=identifier],input[name=loginfmt]'),frames};
-            })()
-            """), let address = state["url"] as? String, let url = URL(string: address)
-        else { return false }
-        if Self.providerPageIsReady(state, provider: provider) { return true }
-        if provider == .apple, ["www.icloud.com", "icloud.com"].contains(url.host ?? "") {
-          // The provider's own Sign In button opens its auth iframe. No form values are filled.
-          _ = await self.value(
-            tab,
-            "(()=>{const b=document.querySelector('ui-button.sign-in-button,button.sign-in-button,.sign-in-button');if(b)b.click();return {};})()"
-          )
-        }
-        return false
-      }
-    } catch {
-      let state =
-        await value(
-          tab,
-          "({page:location.origin+location.pathname,title:document.title,inputs:Array.from(document.querySelectorAll('input')).map(i=>({id:i.id,type:i.type})),buttons:Array.from(document.querySelectorAll('button,a')).map(e=>(e.textContent||'').trim()).filter(Boolean).slice(0,30)})"
-        ) ?? [:]
-      let data = try JSONSerialization.data(
-        withJSONObject: state, options: [.prettyPrinted, .sortedKeys])
-      try data.write(to: root.appending(path: "provider-\(option.rawValue)-failure.json"))
-      let image: Data? = await withCheckedContinuation { continuation in
-        runtime.captureProbeTabID(tab.uuidString) { continuation.resume(returning: $0) }
-      }
-      try image?.write(to: root.appending(path: "provider-\(option.rawValue)-failure.png"))
-      throw error
-    }
-    // Provider transitions and cross-origin auth iframes can paint after the parent is ready.
-    try await Task.sleep(for: .seconds(3))
-    let data: Data? = await withCheckedContinuation { continuation in
-      runtime.captureProbeTabID(tab.uuidString) { continuation.resume(returning: $0) }
-    }
-    guard let data, !data.isEmpty else { throw Failure("Provider screenshot missing") }
-    try data.write(to: root.appending(path: "provider-\(option.rawValue).png"), options: .atomic)
-  }
-
-  static func providerPageIsReady(_ state: [String: Any], provider: AccountProvider) -> Bool {
-    guard let address = state["url"] as? String, let url = URL(string: address),
-      url.scheme == "https", state["ready"] as? String == "complete"
-    else { return false }
-    let host = url.host ?? ""
-    let emailValue = state["email"] as? NSNumber
-    let email = emailValue.map { CFGetTypeID($0) == CFBooleanGetTypeID() && $0.boolValue } ?? false
-    switch provider {
-    case .google: return host == "accounts.google.com" && email
-    case .microsoft: return ["login.microsoftonline.com", "login.live.com"].contains(host) && email
-    case .apple:
-      if ["appleid.apple.com", "account.apple.com", "idmsa.apple.com"].contains(host) && email {
-        return true
-      }
-      guard ["www.icloud.com", "icloud.com"].contains(host) else { return false }
-      return (state["frames"] as? [String] ?? []).contains {
-        guard let frame = URL(string: $0) else { return false }
-        return frame.scheme == "https" && frame.host == "idmsa.apple.com"
-      }
-    }
-  }
-
   private func value(_ tab: UUID, _ script: String) async -> [String: Any]? {
     let json: String? = await withCheckedContinuation { continuation in
       runtime.evaluate(inTabID: tab.uuidString, script: script) {
@@ -567,96 +499,5 @@ final class ProfileOnboardingProbe {
   private struct Failure: LocalizedError {
     let errorDescription: String?
     init(_ text: String) { errorDescription = text }
-  }
-}
-
-extension ProfileOnboardingProbe {
-  /// Explicit live smoke mode. Default CI uses only the authored popup fixture above.
-  static func runStandalone(arguments: [String]) -> Int32 {
-    do {
-      guard let index = arguments.firstIndex(of: "--probe-data-dir"),
-        arguments.indices.contains(index + 1), let frameworks = Bundle.main.privateFrameworksURL
-      else { throw Failure("Missing disposable provider probe directory or bundled engine") }
-      let root = URL(filePath: arguments[index + 1]).standardizedFileURL.resolvingSymlinksInPath()
-      let temporary = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
-      guard root.path.hasPrefix(temporary.path + "/"),
-        root.lastPathComponent.hasPrefix("arcusis-engine-probe-"),
-        try String(contentsOf: root.appending(path: ".arcusis-probe"), encoding: .utf8)
-          == "arcusis-engine-probe-v1\n"
-      else { throw Failure("Provider probe requires a marked temporary directory") }
-      let live = arguments.contains("--probe-profile-providers")
-      let signInOnly = arguments.contains("--probe-profile-signin")
-      let signOutOnly = arguments.contains("--probe-profile-signout")
-      var fixture = URL(string: "http://127.0.0.1:1/")!
-      if !live {
-        guard let index = arguments.firstIndex(of: "--probe-url"),
-          arguments.indices.contains(index + 1), let url = URL(string: arguments[index + 1]),
-          url.scheme == "http", url.host == "127.0.0.1", url.port != nil
-        else { throw Failure("Profile fixture requires an authored loopback page") }
-        fixture = url
-      }
-      let runtime = try ARCShaarRuntime(
-        frameworkURL: frameworks.appending(path: "Chromium Framework.framework"))
-      let workspace = try BrowserWorkspaceStore(
-        file: WorkspaceFile(
-          url: root.appending(path: "workspace.json"),
-          legacySessionURL: root.appending(path: "session.json")))
-      let host = NativeBrowserHost(
-        events: BrowserRuntimeEvents(runtime: runtime), workspace: workspace,
-        preferences: BrowserPreferencesStore(fileURL: root.appending(path: "preferences.json")),
-        presentation: .hiddenProbe, usesPrimaryWindow: false)
-      var passed = false
-      var finished = false
-      func finish(_ checks: [String], error: String?) {
-        guard !finished else { return }
-        finished = true
-        passed = error == nil
-        let report: [String: Any] = [
-          "passed": passed, "checks": checks, "error": error ?? "",
-          "credentialsUsed": false, "visibleWindows": NSApp.windows.filter(\.isVisible).count,
-        ]
-        if let data = try? JSONSerialization.data(
-          withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
-        {
-          try? data.write(to: root.appending(path: "providers.json"), options: .atomic)
-        }
-        host.detach()
-        runtime.quit()
-      }
-      runtime.onReady = {
-        Task { @MainActor in
-          var checks: [String] = []
-          do {
-            try host.restore()
-            if signOutOnly {
-              checks.append(
-                try await ProfileOnboardingProbe(
-                  host: host, root: root, fixture: fixture
-                ).verifySyntheticSignOut())
-            } else if !live && !signInOnly {
-              checks.append(
-                try await ProfileOnboardingProbe(
-                  host: host, root: root, fixture: fixture
-                ).verifySyntheticSignOut())
-              checks += try await ProfileDeletionProbe(host: host, fixture: fixture).run()
-            }
-            if !signOutOnly {
-              checks += try await ProfileOnboardingProbe(
-                host: host, root: root, fixture: fixture
-              ).run(live: live)
-            }
-            finish(checks, error: nil)
-          } catch { finish(checks, error: error.localizedDescription) }
-        }
-      }
-      DispatchQueue.main.asyncAfter(deadline: .now() + 240) {
-        finish([], error: "Provider probe timed out")
-      }
-      let code = runtime.run(withDataDirectory: root.appending(path: "Chromium"), testing: true)
-      return passed ? code : 1
-    } catch {
-      FileHandle.standardError.write(Data("Provider probe: \(error.localizedDescription)\n".utf8))
-      return 1
-    }
   }
 }

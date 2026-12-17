@@ -56,6 +56,7 @@ jobs:
       base: ${{ steps.plan.outputs.base }}
       iterations: ${{ steps.plan.outputs.iterations }}
       queue_pr: ${{ steps.plan.outputs.queue_pr }}
+      engine_probes: ${{ steps.plan.outputs.engine_probes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -415,6 +416,7 @@ jobs:
     with:
       iterations: ${{ fromJSON(needs.plan.outputs.iterations || '1') }}
       shards: ${{ needs.engine-bundle.outputs.shards }}
+      runners: ${{ needs.plan.outputs.engine_probes }}
 
   shaar-engine-simulation:
     name: Shaar engine simulation (first tab)

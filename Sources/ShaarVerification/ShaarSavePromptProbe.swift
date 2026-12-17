@@ -24,6 +24,51 @@ enum ShaarSavePromptProbeScenario: Equatable {
   static func selected(passwordOnly: Bool) -> [ShaarSavePromptProbeScenario] {
     passwordOnly ? [.save(.password)] : all
   }
+
+  var label: String {
+    switch self {
+    case .save(let kind): return "save:\(kind.rawValue)"
+    case .dismiss(let kind): return "dismiss:\(kind.rawValue)"
+    case .neverPassword: return "never:password"
+    }
+  }
+}
+
+/// Where the probe is, so a run killed mid-scenario still names the stalled step.
+struct ShaarSavePromptProbeProgress {
+  let totalScenarios: Int
+  private let started = Date()
+  private(set) var rows: [[String: Any]] = []
+  private var scenario = ""
+  private var stage = ""
+  private var stageStartedSeconds = 0.0
+
+  init(totalScenarios: Int) {
+    self.totalScenarios = totalScenarios
+  }
+
+  mutating func begin(_ scenario: String) {
+    self.scenario = scenario
+    mark("start")
+  }
+
+  mutating func mark(_ stage: String) {
+    self.stage = stage
+    stageStartedSeconds = Date().timeIntervalSince(started)
+  }
+
+  mutating func record(_ row: [String: Any]) {
+    rows.append(row)
+    mark("done")
+  }
+
+  var json: [String: Any] {
+    [
+      "scenario": scenario, "stage": stage,
+      "stageStartedSeconds": (stageStartedSeconds * 10).rounded() / 10,
+      "completedScenarios": rows.count, "totalScenarios": totalScenarios,
+    ]
+  }
 }
 
 @MainActor
@@ -89,6 +134,8 @@ final class ShaarSavePromptRenderSurface {
   }
 
   private static var trustedTextDiagnostics: [[String: Any]] = []
+  private static var progress = ShaarSavePromptProbeProgress(totalScenarios: 0)
+  private static var progressURL: URL?
 
   static func run(
     frameworkURL: URL, outputURL: URL, pageURL: URL?, neverPageURL: URL?,
@@ -139,9 +186,12 @@ final class ShaarSavePromptRenderSurface {
     outputURL: URL, passwordOnly: Bool
   ) async {
     trustedTextDiagnostics = []
-    var rows: [[String: Any]] = []
     let scenarios = ShaarSavePromptProbeScenario.selected(passwordOnly: passwordOnly)
+    progress = ShaarSavePromptProbeProgress(totalScenarios: scenarios.count)
+    progressURL = outputURL
     defer {
+      progressURL = nil
+      let rows = progress.rows
       hideWindows()
       let hidden = NSApp.windows.allSatisfy { !$0.isVisible }
       let onScreen = windowsOnScreen()
@@ -168,6 +218,7 @@ final class ShaarSavePromptRenderSurface {
             "framesCaptured": renderFramesCaptured,
           ],
           "trustedTextDiagnostics": trustedTextDiagnostics,
+          "partial": false, "progress": progress.json,
         ],
         to: outputURL)
       host.events.quit()
@@ -176,33 +227,50 @@ final class ShaarSavePromptRenderSurface {
       try host.restore()
       guard let context = host.contexts.values.first else { throw Failure("No hidden window") }
       for scenario in scenarios {
+        progress.begin(scenario.label)
+        writePartialReport()
         let caseContext = try freshContext(host: host, from: context)
+        let row: [String: Any]
         switch scenario {
         case .save(.password):
-          rows.append(
-            await password(
-              context: caseContext, runtime: runtime, base: base, outputURL: outputURL,
-              passwordOnly: passwordOnly))
+          row = await password(
+            context: caseContext, runtime: runtime, base: base, outputURL: outputURL,
+            passwordOnly: passwordOnly)
         case .save(let kind):
-          rows.append(
-            await offer(
-              kind: kind, decision: .save, context: caseContext, runtime: runtime,
-              base: base, outputURL: outputURL))
+          row = await offer(
+            kind: kind, decision: .save, context: caseContext, runtime: runtime,
+            base: base, outputURL: outputURL)
         case .dismiss(let kind):
-          rows.append(
-            await offer(
-              kind: kind, decision: .dismiss, context: caseContext, runtime: runtime,
-              base: neverBase, outputURL: outputURL))
+          row = await offer(
+            kind: kind, decision: .dismiss, context: caseContext, runtime: runtime,
+            base: neverBase, outputURL: outputURL)
         case .neverPassword:
-          rows.append(
-            await neverPassword(
-              context: caseContext, runtime: runtime, base: neverBase,
-              outputURL: outputURL))
+          row = await neverPassword(
+            context: caseContext, runtime: runtime, base: neverBase,
+            outputURL: outputURL)
         }
+        progress.record(row)
+        writePartialReport()
       }
     } catch {
-      rows.append(["name": "setup", "passed": false, "detail": error.localizedDescription])
+      progress.record(["name": "setup", "passed": false, "detail": error.localizedDescription])
     }
+  }
+
+  private static func markStage(_ stage: String) {
+    progress.mark(stage)
+    writePartialReport()
+  }
+
+  /// A failing report that is replaced by the final one; it survives a killed run.
+  private static func writePartialReport() {
+    guard let progressURL else { return }
+    write(
+      [
+        "passed": false, "partial": true, "rows": progress.rows, "progress": progress.json,
+        "trustedTextDiagnostics": trustedTextDiagnostics,
+      ],
+      to: progressURL)
   }
 
   private static func freshContext(
@@ -239,9 +307,7 @@ final class ShaarSavePromptRenderSurface {
     let screenshot = prompt != nil && capturePrompt(name: "password-save", outputURL: outputURL)
     let offscreen = promptPanelIsVisibleOffscreenAndNonKey()
     let saved = prompt != nil && click(ShaarSavePromptPanel.saveIdentifier)
-    let cleared = await wait {
-      context.store.savePrompt == nil && promptPanel()?.isVisible != true
-    }
+    let cleared = await waitForCleared(in: context)
     let saveProfileID = context.engine.siteControlTarget?.profileID.uuidString
     if saved && cleared { try? await Task.sleep(for: .seconds(1)) }
     let loginEvidence =
@@ -332,9 +398,7 @@ final class ShaarSavePromptRenderSurface {
     case .never: identifier = ShaarSavePromptPanel.neverIdentifier
     }
     let actionSent = prompt != nil && click(identifier)
-    let cleared = await wait {
-      context.store.savePrompt == nil && promptPanel()?.isVisible != true
-    }
+    let cleared = await waitForCleared(in: context)
     let surfaceOrderedOut = renderSurface?.orderOutAndRestore() ?? false
     hideWindows()
     let passed =
@@ -387,9 +451,7 @@ final class ShaarSavePromptRenderSurface {
       SavePromptButtons.find(
         promptPanel()?.contentView, identifier: ShaarSavePromptPanel.neverIdentifier) != nil
     let neverClicked = prompt != nil && click(ShaarSavePromptPanel.neverIdentifier)
-    let cleared = await wait {
-      context.store.savePrompt == nil && promptPanel()?.isVisible != true
-    }
+    let cleared = await waitForCleared(in: context)
     let firstSurfaceOrderedOut = firstSurface?.orderOutAndRestore() ?? false
     hideWindows()
     let reopened = await open(page, context: context)
@@ -440,9 +502,17 @@ final class ShaarSavePromptRenderSurface {
     ]
   }
 
+  private static func waitForCleared(in context: NativeBrowserContext) async -> Bool {
+    markStage("wait-cleared")
+    return await wait {
+      context.store.savePrompt == nil && promptPanel()?.isVisible != true
+    }
+  }
+
   private static func waitForNoPrompt(
     in context: NativeBrowserContext, duration: Duration
   ) async -> Bool {
+    markStage("wait-no-prompt")
     let iterations = max(1, Int(duration.components.seconds * 10))
     for _ in 0..<iterations {
       if context.store.savePrompt != nil || promptPanel()?.isVisible == true {
@@ -458,6 +528,7 @@ final class ShaarSavePromptRenderSurface {
     context: NativeBrowserContext, runtime: ARCShaarRuntime
   ) async -> Bool {
     guard let tab = context.engine.siteControlTarget?.tabID else { return false }
+    markStage("capture-frame")
     for attempt in 0..<4 {
       let captured = await withCheckedContinuation { continuation in
         runtime.captureProbeTabID(tab.uuidString) {
@@ -480,6 +551,7 @@ final class ShaarSavePromptRenderSurface {
   }
 
   private static func open(_ url: URL, context: NativeBrowserContext) async -> Bool {
+    markStage("open \(url.path)")
     context.store.perform(.open(url))
     return await wait {
       context.engine.siteControlTarget?.url.path == url.path
@@ -498,6 +570,7 @@ final class ShaarSavePromptRenderSurface {
   private static func trustedClick(
     inTabID tabID: String, elementID: String, runtime: ARCShaarRuntime
   ) async -> Bool {
+    markStage("trusted-click \(elementID)")
     return await withCheckedContinuation { continuation in
       runtime.submitTrustedProbeClick(inTabID: tabID, elementID: elementID) {
         continuation.resume(returning: $0)
@@ -510,6 +583,7 @@ final class ShaarSavePromptRenderSurface {
   ) async -> Bool {
     guard let tab = context.engine.siteControlTarget?.tabID else { return false }
     for (elementID, text) in fields {
+      markStage("trusted-text \(elementID)")
       let accepted = await withCheckedContinuation { continuation in
         runtime.submitTrustedProbeText(
           inTabID: tab.uuidString, elementID: elementID, text: text
@@ -543,6 +617,7 @@ final class ShaarSavePromptRenderSurface {
         };
       })()
       """
+    markStage("verify-text")
     var lastVerification: [String: Any]?
     for _ in 0..<20 {
       let verification = await evaluate(context.engine.runtime, tab: tab, script: script)
@@ -560,6 +635,7 @@ final class ShaarSavePromptRenderSurface {
   private static func waitForPrompt(
     in context: NativeBrowserContext, kind: SavePromptRequest.Kind
   ) async -> SavePromptRequest? {
+    markStage("wait-prompt \(kind.rawValue)")
     let appeared = await wait {
       context.store.savePrompt?.kind == kind && promptPanel()?.isVisible == true
     }
@@ -595,6 +671,7 @@ final class ShaarSavePromptRenderSurface {
     let loginFrameCaptured = await captureFrame(context: context, runtime: runtime)
     let loginUsernameFocused = await trustedClick(
       inTabID: tab.uuidString, elementID: "username", runtime: runtime)
+    markStage("wait-login-fill")
     var username = false
     var password = false
     for _ in 0..<50 {

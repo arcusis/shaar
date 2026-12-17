@@ -20,6 +20,7 @@ import sys
 from pathlib import Path
 
 from ci_support import output_file
+from engine_probe_runners import blocked_runners, runners_for_paths
 
 
 def documentation_only(paths: list[str]) -> bool:
@@ -127,6 +128,13 @@ def needs_abi_contract(paths: list[str] | None) -> bool:
     )
 
 
+def engine_probe_runners(paths: list[str] | None, event_name: str) -> list[str]:
+    """Standalone probe runners worth running: all for scheduled and manual runs, else by diff."""
+    if event_name in {"schedule", "workflow_dispatch"}:
+        return runners_for_paths(None)
+    return runners_for_paths(paths)
+
+
 def iteration_count(event: dict, name: str) -> int:
     if name == "schedule":
         return 3
@@ -201,6 +209,7 @@ def main() -> int:
     if reuse:
         full, website, abi_contract = False, False, False
     queue_pr = merge_group_pr_number(event, name)
+    runners = engine_probe_runners(paths, name) if full else []
     github_output = output_file(Path(os.environ["GITHUB_OUTPUT"]))
     step_summary = output_file(Path(os.environ["GITHUB_STEP_SUMMARY"]))
     with github_output.open("a") as output:
@@ -208,10 +217,13 @@ def main() -> int:
         output.write(f"queue_verified={str(reuse).lower()}\n")
         output.write(f"shipping_guard={str(shipping_guard).lower()}\n")
         output.write(f"abi_contract={str(abi_contract).lower()}\n")
+        output.write(f"engine_probes={','.join(runners)}\n")
     with step_summary.open("a") as output:
         output.write(f"### CI selection\n\nFull native pipeline: **{full}**. Merge-queue run reused: **{reuse}**. Draft pull request: **{draft}**. "
                      f"Immutable baseline: `{base}`. "
-                     f"Website checks: **{website}**. Swift CodeQL (production push and schedule only): **{swift}**. Requested probe repetitions: **{iterations}**; private/Quit minimum: **3**.\n")
+                     f"Website checks: **{website}**. Swift CodeQL (production push and schedule only): **{swift}**. Requested probe repetitions: **{iterations}**; private/Quit minimum: **3**. "
+                     f"Standalone probe runners: **{', '.join(runners) or 'none'}**. "
+                     f"Blocked by known bugs: **{', '.join(blocked_runners()) or 'none'}**.\n")
     return 0
 
 

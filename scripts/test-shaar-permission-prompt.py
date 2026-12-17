@@ -80,7 +80,7 @@ PAGES = {
       };
     """,
     "mailto": """
-      document.getElementById('parity-action').onclick = () => {
+      document.getElementById('plain').onclick = () => {
         try {
           navigator.registerProtocolHandler('mailto', location.origin + '/handled?u=%s');
           finish({outcome:'registered'});
@@ -131,6 +131,28 @@ def dishonest_protocol(checks):
         if handled.startswith("web+"):
             return True
     return False
+
+
+def registered_protocol_handlers(data_root: Path):
+    """Read the handlers each profile persisted, to tell a lost grant from a routing miss."""
+    handlers = []
+    for path in sorted(data_root.rglob("Preferences")):
+        if path.is_symlink() or not path.is_file():
+            continue
+        try:
+            root = json.loads(path.read_text())
+        except (OSError, json.JSONDecodeError):
+            continue
+        custom = root.get("custom_handlers") if isinstance(root, dict) else None
+        entries = custom.get("registered_protocol_handlers") if isinstance(custom, dict) else None
+        for entry in entries if isinstance(entries, list) else []:
+            if isinstance(entry, dict):
+                handlers.append({
+                    "profile": str(path.parent.relative_to(data_root)),
+                    "protocol": str(entry.get("protocol", "")),
+                    "url": str(entry.get("url", "")),
+                })
+    return handlers
 
 
 def crash_names():
@@ -214,6 +236,7 @@ def main():
                 shutil.copyfile(image, evidence / image.name)
             (evidence / "stderr.txt").write_text(process.stderr[-8000:])
             payload = json.loads(report.read_text()) if report.exists() else {}
+            handlers = registered_protocol_handlers(data)
             new_crashes = sorted(crash_names() - before)
             prompted = set(payload.get("prompts") or [])
             required = {"geolocation", "notifications", "midi", "protocol"}
@@ -240,6 +263,10 @@ def main():
                     or payload.get("mediaPrompted") is not True
                     or payload.get("mediaTracks") is not True
                     or payload.get("mediaDenied") is not True),
+                "openedProtocols": sorted(payload.get("openedProtocols") or []),
+                "handlerLinks": payload.get("handlerLinks") or [],
+                "registeredProtocolHandlers": handlers,
+                "unexpectedSurfaces": payload.get("unexpectedSurfaces") or [],
                 "newCrashes": new_crashes,
                 "error": payload.get("error", ""),
             }

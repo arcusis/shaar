@@ -64,6 +64,7 @@ final class WebsitePermissionPromptProbe {
   private var mediaDenied = false
   private var unexpectedSurfaces: [String] = []
   private var openedProtocols: Set<String> = []
+  private var handlerLinks: [HandlerLink] = []
   private var checks: [Check] = []
   private var screenshots: [String] = []
   private var previewWindow: NSWindow?
@@ -170,33 +171,55 @@ final class WebsitePermissionPromptProbe {
     for (scheme, registrationPath, target) in [
       ("web+shaarparity", "protocol", "web+shaarparity:hello")
     ] {
-      let source = fixture.appending(path: registrationPath)
-      guard engine?.navigateCurrentPage(to: source) == true,
-        await waitForPage(source, title: registrationPath)
-      else { continue }
-      _ = await evaluate("location.assign('\(target)'); true")
-      let deadline = Date().addingTimeInterval(8)
-      while Date() < deadline {
-        if let external = store.externalAppRequests.first {
-          store.resolveExternalApp(external.id, accepted: false)
-        }
-        guard let url = store.session.selectedPage?.tab.url,
-          let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
-        else {
-          await pause(100)
-          continue
-        }
-        if components.path == "/handled",
-          components.queryItems?.contains(where: {
-            $0.name == "u" && ($0.value ?? "").contains(target)
-          }) == true
-        {
-          openedProtocols.insert(scheme)
-          break
-        }
-        await pause(100)
-      }
+      handlerLinks.append(await followHandlerLink(scheme, registrationPath, target))
     }
+  }
+
+  /// Follows one registered-handler link and records where it went, so a miss shows its route.
+  private func followHandlerLink(
+    _ scheme: String, _ registrationPath: String, _ target: String
+  ) async -> HandlerLink {
+    var link = HandlerLink(scheme: scheme, target: target)
+    let source = fixture.appending(path: registrationPath)
+    guard engine?.navigateCurrentPage(to: source) == true,
+      await waitForPage(source, title: registrationPath)
+    else { return link }
+    link.sourceLoaded = true
+    link.assignReturned = await evaluate("location.assign('\(target)'); ({assigned:true})") != nil
+    let deadline = Date().addingTimeInterval(8)
+    while Date() < deadline {
+      for external in store.externalAppRequests {
+        link.externalRequests.append(Self.describe(external))
+        store.resolveExternalApp(external.id, accepted: false)
+      }
+      if let url = store.session.selectedPage?.tab.url, Self.isHandled(url, target: target) {
+        link.handled = true
+        openedProtocols.insert(scheme)
+        break
+      }
+      await pause(100)
+    }
+    link.finalTabURL = store.session.selectedPage?.tab.url.absoluteString ?? ""
+    link.finalPageURL = await evaluate("({href:location.href})")?["href"] as? String ?? ""
+    return link
+  }
+
+  private static func isHandled(_ url: URL, target: String) -> Bool {
+    guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+      components.path == "/handled"
+    else { return false }
+    return components.queryItems?.contains(where: {
+      $0.name == "u" && ($0.value ?? "").contains(target)
+    }) == true
+  }
+
+  private static func describe(_ request: ExternalAppRequest) -> [String: Any] {
+    [
+      "scheme": request.scheme,
+      "pageURL": request.pageURL.absoluteString,
+      "requestingOrigin": request.requestingOrigin?.absoluteString ?? "",
+      "applicationName": request.applicationName ?? "",
+    ]
   }
 
   private func run(_ page: FixturePage) async -> Check {
@@ -461,6 +484,7 @@ final class WebsitePermissionPromptProbe {
       "unexpectedSurfaces": unexpectedSurfaces,
       "prompts": prompts,
       "openedProtocols": openedProtocols.sorted(),
+      "handlerLinks": handlerLinks.map(\.json),
       "rememberedPermissions": checks.filter(\.remembered).map(\.name),
       "checks": checks.map(\.json),
       "screenshots": screenshots,
@@ -549,6 +573,30 @@ final class WebsitePermissionPromptProbe {
         "handledURL": handledURL,
         "externalScheme": externalScheme,
         "surfaces": surfaces,
+      ]
+    }
+  }
+
+  private struct HandlerLink {
+    let scheme: String
+    let target: String
+    var sourceLoaded = false
+    var assignReturned = false
+    var handled = false
+    var externalRequests: [[String: Any]] = []
+    var finalTabURL = ""
+    var finalPageURL = ""
+
+    var json: [String: Any] {
+      [
+        "scheme": scheme,
+        "target": target,
+        "sourceLoaded": sourceLoaded,
+        "assignReturned": assignReturned,
+        "handled": handled,
+        "externalRequests": externalRequests,
+        "finalTabURL": finalTabURL,
+        "finalPageURL": finalPageURL,
       ]
     }
   }

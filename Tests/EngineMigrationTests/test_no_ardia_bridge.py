@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 class ShaarOnlyBridgeTests(unittest.TestCase):
     def test_bundled_verification_probes_construct_shaar_runtime(self):
-        for name in ("EngineProbe.swift", "MarketingScreenshots.swift", "ProfileOnboardingProbe.swift"):
+        for name in ("EngineProbe.swift", "MarketingScreenshots.swift"):
             source = (ROOT / "Sources" / "ShaarVerification" / name).read_text()
             with self.subTest(source=name):
                 self.assertIn("try ARCShaarRuntime(", source)

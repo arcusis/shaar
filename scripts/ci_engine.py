@@ -12,6 +12,7 @@ import sys
 import tarfile
 
 from ci_support import file_sha256
+from engine_probe_runners import RUNNERS_BY_NAME
 
 
 BUNDLE_NAME = "Shaar Verification.app"
@@ -111,6 +112,23 @@ def shard_modes(shard: str, iterations: int) -> list[tuple[str, range]]:
         (mode, range(index, index + 1))
         for mode, index in assigned
     ]
+
+
+def shard_runners(shard: str, iterations: int, runners: list[str]) -> list[str]:
+    """Runners this shard executes: each goes to the shard with the least estimated load."""
+    if shard not in engine_shards(iterations):
+        raise ValueError(f"Unknown engine shard: {shard}")
+    loads = {
+        name: sum(ENGINE_PROBE_WEIGHTS_SECONDS[mode] for mode, _ in assigned)
+        for name, assigned in _engine_shard_assignments(iterations).items()
+    }
+    placed = {name: [] for name in loads}
+    ordered = sorted(runners, key=lambda name: (-RUNNERS_BY_NAME[name].weight_seconds, name))
+    for runner in ordered:
+        target = min(loads, key=lambda candidate: (loads[candidate], candidate))
+        placed[target].append(runner)
+        loads[target] += RUNNERS_BY_NAME[runner].weight_seconds
+    return placed[shard]
 
 
 def context(root: Path) -> dict:

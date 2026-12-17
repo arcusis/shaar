@@ -10,6 +10,10 @@ on:
         description: Shard list emitted by the shared verification bundle workflow
         type: string
         required: true
+      runners:
+        description: Comma separated standalone probe runners selected by changed paths
+        type: string
+        default: ''
 permissions:
   actions: read
   contents: read
@@ -40,7 +44,8 @@ jobs:
         env:
           CI_ITERATIONS: ${{ inputs.iterations }}
           CI_SHARD: ${{ matrix.shard }}
-        run: .venv/bin/python scripts/ci-stage.py engine-shard --iterations "$CI_ITERATIONS" --shard "$CI_SHARD"
+          CI_RUNNERS: ${{ inputs.runners }}
+        run: .venv/bin/python scripts/ci-stage.py engine-shard --iterations "$CI_ITERATIONS" --shard "$CI_SHARD" --runners "$CI_RUNNERS"
       - uses: ./.github/actions/ci-evidence
         if: always()
         with:

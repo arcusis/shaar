@@ -416,6 +416,7 @@ test("shaar_layer_unittests") {
     "javascript_dialogs/shaar_javascript_dialogs_unittest.cc",
     "navigation/shaar_navigation_unittest.cc",
     "permissions/shaar_permission_prompt_unittest.cc",
+    "permissions/shaar_protocol_handler_registry_unittest.cc",
     "private_sessions/shaar_private_sessions_unittest.cc",
     "profiles/shaar_profiles_unittest.cc",
     "quit_probe/shaar_quit_probe_unittest.cc",

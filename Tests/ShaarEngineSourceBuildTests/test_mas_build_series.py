@@ -18,7 +18,7 @@ class MacAppStoreSeriesTests(unittest.TestCase):
         self.assertEqual(series["schemaVersion"], 1)
         self.assertEqual(series["gnArgs"], {"shaar_mas_build": True})
         pinned_files = {entry["file"] for entry in pinned}
-        last_pinned = max(int(Path(name).name[:4]) for name in pinned_files)
+        pinned_numbers = {int(Path(name).name[:4]) for name in pinned_files}
         numbers = []
         for entry in series["patches"]:
             self.assertNotIn(entry["file"], pinned_files)
@@ -27,7 +27,8 @@ class MacAppStoreSeriesTests(unittest.TestCase):
             self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), entry["sha256"])
             numbers.append(int(path.name[:4]))
         self.assertEqual(numbers, sorted(numbers))
-        self.assertGreater(numbers[0], last_pinned)
+        # The builder applies this series after the pinned one; numbers stay unique across both.
+        self.assertTrue(pinned_numbers.isdisjoint(numbers))
 
     def test_every_change_sits_behind_the_build_flag(self):
         for entry in json.loads((ENGINE / "mas-build.json").read_text())["patches"][1:]:

@@ -114,7 +114,9 @@ class GlobalExtensionStoragePatchTests(unittest.TestCase):
         listed = {entry["file"]: entry["sha256"] for entry in manifest["patches"]}
         name = str(PATCH.relative_to(ROOT))
         self.assertEqual(listed[name], hashlib.sha256(PATCH.read_bytes()).hexdigest())
-        self.assertEqual(list(listed)[-1], name)
+        names = list(listed)
+        previous = "ThirdParty/ChromiumEngine/patches/0166-shaar-embedded-tab-fullscreen.patch"
+        self.assertEqual(names.index(name), names.index(previous) + 1)
         files = manifest["layer"]["files"]
         for source in LAYER_SOURCES:
             relative = f"chrome/browser/shaar/extensions/{source}"

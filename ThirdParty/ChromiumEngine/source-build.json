@@ -49,9 +49,9 @@
   },
   "layer": {
     "path": "ThirdParty/ChromiumEngine/layer",
-    "sha256": "1018d0edf09050dc9d988ab6d5eebf2ae4ed6ebcbcb0670686341c9810dc24ef",
+    "sha256": "efd9cbe7fd396170918538885b2fcd19144b390fa1bb68846297231edf558b44",
     "files": {
-      "chrome/browser/shaar/BUILD.gn": "697130c8dc2b49878e33ddab9cbdd47aa2c7cd2c85ded35d59a0a9ef24804ef1",
+      "chrome/browser/shaar/BUILD.gn": "0730dfdcffc4c8de748455a13dc31d37fa9ff112157fcbdd4fb52aadec265c54",
       "chrome/browser/shaar/bookmarks/shaar_bookmarks.cc": "da94500fa2d7b3106d58dcf3afc2f46072c6cc57a6e1868d1cdd132cafa714fd",
       "chrome/browser/shaar/bookmarks/shaar_bookmarks.h": "15cd5f6fc6ee7c998f5c04e8e0bb9e6c9d5c276cd7ab810a22b83c6ef849cdb5",
       "chrome/browser/shaar/bookmarks/shaar_bookmarks_lifecycle_adapter.cc": "02f28526c3d8d14b9efc59973dd8269650d079613085f4d910c2901aba020de7",
@@ -134,6 +134,7 @@
       "chrome/browser/shaar/permissions/shaar_permission_prompt.cc": "255abe5f8dc8e72ae925f75502a375d26925988384c6b4b66e4f2b2f0e4ddf64",
       "chrome/browser/shaar/permissions/shaar_permission_prompt.h": "c8c4ec3ee8391a793606bf58420931929eb96589655b93595db54345c3cce961",
       "chrome/browser/shaar/permissions/shaar_permission_prompt_unittest.cc": "354083dcf177da9639269a75415a8065eb37b1a0288528edf7ea870389df1741",
+      "chrome/browser/shaar/permissions/shaar_protocol_handler_registry_unittest.cc": "a5979310afd0b7903875493c64a411b72db0b3b23baee118fa9720cd3f166690",
       "chrome/browser/shaar/printing/shaar_print.cc": "4769912db78a8aef61ccb39af2a0b29015b1c2f1927b2ef7883d0bc252330f61",
       "chrome/browser/shaar/printing/shaar_print.h": "75702575ca0da2e29d0ada6def1f6c907bb29680392f8e900ab49eb60483f0a5",
       "chrome/browser/shaar/private_sessions/shaar_private_sessions.cc": "74531ec3fb27f854203e68114342ad4a7533bec509d128dc71fbdb9c9ff99beb",
@@ -691,6 +692,10 @@
     {
       "file": "ThirdParty/ChromiumEngine/patches/0167-shaar-global-extension-storage.patch",
       "sha256": "9dbf5d1f4910bf680d3adb9e45949e52f54c502d30dce469c32484107b8021bb"
+    },
+    {
+      "file": "ThirdParty/ChromiumEngine/patches/0183-shaar-keep-site-protocol-handlers-in-browser.patch",
+      "sha256": "b14ea6cd90f701db1a459b5f5c3108bd5460bd97c39ad4ea747a70057440e62a"
     }
   ],
   "devtoolsFrontend157": {

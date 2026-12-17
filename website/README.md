@@ -19,7 +19,7 @@ pnpm wrangler dev
 
 Wrangler's build hook generates `dist/` before serving at `http://localhost:8787` and rebuilds when source files change. With the server running, `pnpm check:served` checks page responses, assets, headers, clean-URL redirects, real 404s and the appcast boundary. To refresh other copied repository assets, run `pnpm build`. `pnpm check:a11y` runs axe-core in a local Chrome or Chromium (set `CHROME_PATH` if needed) against the same running server; CI runs it too.
 
-`pnpm check` combines typecheck, focused tests, lint, build and internal link checks. The link checker verifies local pages, fragments, CSS assets and image descriptions; external URLs are syntax-checked, not requested during PR builds. External links should be checked when their content changes. Geist Mono and its license are copied from the locked Fontsource package at build time. Arcusis Sans (variable WOFF2) and its SIL Open Font License are committed in `website/fonts/`. The build checks the font against the SHA-256 in `scripts/fonts.ts` and copies both files. Verify the license and update the pin together when replacing the font. No font downloads are needed during the build or from external origins in the browser.
+`pnpm check` combines typecheck, focused tests, lint, build and internal link checks. The link checker verifies local pages, fragments, CSS assets and image descriptions; external URLs are syntax-checked, not requested during PR builds. External links should be checked when their content changes. Geist Mono and its license are copied from the locked Fontsource package at build time. Arcusis Sans (variable WOFF2) and its SIL Open Font License are committed in `website/fonts/`. The build checks the font against the SHA-256 in `scripts/fonts.ts` and copies both files. Verify the license and update the pin together when replacing the font. Marketing image and video scripts use these same local font sources; they do not download fonts from the live site. No font downloads are needed during the build or from external origins in the browser.
 
 ## Content and assets
 
@@ -35,10 +35,8 @@ For accessibility checks, start the local preview (`pnpm wrangler dev`), then ru
 
 ## CI and deployment
 
-`website-checks.yml` checks PRs and relevant production pushes on Linux, including real local Wrangler serving. It never deploys and has no cloud credentials.
+`website-checks.yml` checks PRs and relevant production pushes on Linux, including real local Wrangler serving. It never deploys and has no cloud credentials. Website deployment is manual: from `website/`, run `pnpm wrangler deploy` in an authorized Cloudflare Wrangler session. After deployment, check the live site with `SITE_CHECK_ORIGIN=https://shaar.arcusis.com pnpm check:served`. This checks served pages, headers, assets, redirects, 404 responses and the appcast boundary.
 
-`website-deploy.yml` runs `pnpm wrangler deploy` only on relevant pushes to `production`, after website checks. Deployment needs a Cloudflare API token scoped to the Worker's account, stored as GitHub secret `CLOUDFLARE_API_TOKEN`. No token is stored in this repository.
-
-`wrangler.jsonc` binds `shaar.arcusis.com` as a custom domain for the Worker `shaar-website`; `workers_dev` and preview URLs are disabled. Do not run a production deploy from a local checkout; use `pnpm wrangler dev` for local verification.
+`wrangler.jsonc` binds `shaar.arcusis.com` as a custom domain for the Worker `shaar-website`; `workers_dev` and preview URLs are disabled. Use `pnpm wrangler dev` for local verification.
 
 This site does **not** publish an appcast. The existing release workflow and Sparkle feed stay at `https://arcusis.github.io/shaar/appcast.xml`. No changes to release publication or installed app update configuration are required.

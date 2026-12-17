@@ -495,9 +495,10 @@ class PipelineGateTests(unittest.TestCase):
                          (False, False))
         self.assertEqual(PLAN.select_stages([".github/workflows/website-deploy.yml"], "pull_request", draft=True),
                          (False, True))
-        deploy = (ROOT / ".github/workflows/website-deploy.yml").read_text()
-        self.assertIn("Branding/shaar-logo.svg", deploy)
-        self.assertNotIn("Branding/**", deploy)
+        self.assertFalse((ROOT / ".github/workflows/website-deploy.yml").exists())
+        website_readme = (ROOT / "website/README.md").read_text()
+        self.assertIn("Website deployment is manual", website_readme)
+        self.assertIn("SITE_CHECK_ORIGIN=https://shaar.arcusis.com pnpm check:served", website_readme)
 
     def test_known_non_native_diffs_and_unknown_changes_select_required_coverage(self):
         for paths in (["Notebook/Note.md"], ["Notebook/probe.py"], ["README.md", "CONTRIBUTING.md"],

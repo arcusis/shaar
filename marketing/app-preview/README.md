@@ -16,6 +16,8 @@ Run `bash render.sh --locale he` for Hebrew picture. Use `--captured` after
 the locale option to reuse a reviewed capture. The two locales have separate
 output directories. The Hebrew typography uses [Heebo under the SIL Open
 Font License](https://github.com/google/fonts/blob/main/ofl/heebo/OFL.txt).
+The English Orbit pages and type plates use the committed Arcusis Sans file at
+`../../website/fonts/ArcusisSans.woff2`; no font is fetched from the live site.
 The caption and Orbit strings live in `he.json`.
 
 With GEMINI_API_KEY set, `python -B hebrew_voice.py` makes paid Gemini TTS

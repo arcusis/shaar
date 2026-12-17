@@ -19,7 +19,8 @@ def face(name, size, weight):
     if hebrew:
         name = "heebo"
     else:
-        font = TTFont(out / (name + ".woff2"))
+        name = "ArcusisSans"
+        font = TTFont(Path("../../website/fonts/ArcusisSans.woff2"))
         font.flavor = None
         font.save(out / (name + ".ttf"))
     face = ImageFont.truetype(out / (name + ".ttf"), size)
@@ -27,8 +28,8 @@ def face(name, size, weight):
     return face
 
 
-display = face("cabinet-grotesk", 78, 650)
-text = face("switzer", 35, 550)
+display = face("ArcusisSans", 78, 650)
+text = face("ArcusisSans", 35, 550)
 for i, (label, line) in enumerate(
     json.loads(Path("he.json").read_text())["captions"]
     if hebrew
@@ -62,7 +63,7 @@ for i, (label, line) in enumerate(
             direction="rtl",
         )
     elif i == 0:
-        headline = face("cabinet-grotesk", 122, 680)
+        headline = face("ArcusisSans", 122, 680)
         draw.text((960, 150), line, font=headline, fill="#f7fcf2", anchor="ms")
         assert draw.textlength(line, font=headline) < 1780
     else:

@@ -15,7 +15,7 @@ let metal = CIContext(mtlDevice: gpu)
 let rgb = CGColorSpace(name: CGColorSpace.sRGB)!
 let families = hebrew
   ? ["heebo-700", "heebo-450", "heebo-700", "geist-mono"]
-  : ["cabinet-grotesk", "switzer", "geist-mono", "geist-mono"]
+  : ["arcusis-sans-700", "arcusis-sans-450", "geist-mono", "geist-mono"]
 let faces = families.map {
   CGFont(CGDataProvider(url: out.appending(path: "fonts/\($0).ttf") as CFURL)!)!
 }

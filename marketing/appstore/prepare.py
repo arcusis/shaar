@@ -2,7 +2,6 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import hashlib
 import os
 import subprocess
 from pathlib import Path
@@ -14,41 +13,16 @@ hebrew = os.environ.get("SHAAR_MARKETING_LOCALE") == "he"
 out = Path("output-he" if hebrew else "output")
 fonts = out / "fonts"
 fonts.mkdir(parents=True, exist_ok=True)
-for name, weight, digest in [
-    (
-        "cabinet-grotesk",
-        700,
-        "8d5d1213c3913508dcf8b2c76c8c0a91a559529736fab33ad89a5c7030a1d8d9",
-    ),
-    (
-        "switzer",
-        450,
-        "d1bf801ffb1a6096def70a7c532255722ad87d948b13a8a586e342f7091f8ee4",
-    ),
-    (
-        "geist-mono",
-        550,
-        "684ad5b531f81d43c1e8c7038262d5db7cdc1f68006e04d6c7769efa8d33c8cc",
-    ),
-]:
-    path = fonts / f"{name}.woff2"
-    if not path.exists():
-        prefix = "" if name == "geist-mono" else "fonts/"
-        subprocess.run(
-            [
-                "curl",
-                "-fsSL",
-                f"https://shaar.arcusis.com/assets/{prefix}{path.name}",
-                "-o",
-                path,
-            ],
-            check=True,
-        )
-    if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
-        raise ValueError(f"Review website font change: {name}")
-    font = instantiateVariableFont(TTFont(path), {"wght": weight})
+root = Path("../..")
+website_fonts = {
+    "arcusis-sans-700": (root / "website/fonts/ArcusisSans.woff2", 700),
+    "arcusis-sans-450": (root / "website/fonts/ArcusisSans.woff2", 450),
+    "geist-mono": (root / "website/dist/assets/geist-mono.woff2", 550),
+}
+for name, (source, weight) in website_fonts.items():
+    font = instantiateVariableFont(TTFont(source), {"wght": weight})
     font.flavor = None
-    font.save(path.with_suffix(".ttf"))
+    font.save(fonts / f"{name}.ttf")
 
 if hebrew:
     for weight in (700, 450):

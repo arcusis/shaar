@@ -129,6 +129,9 @@ struct ProfileAccountSignInTests {
   }
 
   @Test func browserWindowDeclinesPasswordOffersAndPresentsCardOffers() async throws {
+    let defaultsName = "save-prompt-browser-window-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: defaultsName))
+    defer { defaults.removePersistentDomain(forName: defaultsName) }
     let runtime = SignInWindowTestRuntime()
     let events = BrowserRuntimeEvents(runtime: runtime)
     let profile = BrowserProfile(id: UUID(), name: "Personal")
@@ -143,7 +146,7 @@ struct ProfileAccountSignInTests {
     try runtime.createWindowID(windowID)
     let engine = try BrowserEngine(
       events: events, windowID: windowID, store: store, presentsNativePanels: false,
-      savePromptKinds: SavePromptRequest.Kind.browserWindowOffers)
+      savePromptKinds: { SavePromptPreferences.browserWindowKinds(defaults: defaults) })
     defer {
       engine.savePromptPresenter.close()
       engine.suspensionTask?.cancel()
@@ -180,6 +183,18 @@ struct ProfileAccountSignInTests {
     #expect(store.savePrompt == nil)
     #expect(runtime.resolvedSavePrompts == ["103:dismiss", "104:save"])
     #expect(!events.router.owns(.savePrompt, id: "104"))
+
+    defaults.set(false, forKey: SavePromptPreferences.cardsAndAddressesKey)
+    runtime.onSavePromptRequest?(
+      savePromptPayload(
+        id: "105", profileID: profile.id, tabID: tab.id, windowID: windowID,
+        origin: "https://accounts.example.com", pageURL: tab.url.absoluteString,
+        prompt: "address", detail: "1 Main Street"))
+
+    #expect(store.savePrompt == nil)
+    #expect(engine.declinedSavePromptKind == .address)
+    #expect(runtime.resolvedSavePrompts == ["103:dismiss", "104:save", "105:dismiss"])
+    #expect(!events.router.owns(.savePrompt, id: "105"))
   }
 
   private func waitForTabOwner(

@@ -50,7 +50,10 @@ struct MiniBrowserTests {
     #expect(main.store.htmlFullscreenTabID == mainTab)
   }
 
-  @Test func miniWindowsDeclinePasswordOffersLikeBrowserWindows() throws {
+  @Test func miniWindowsFollowTheCardAndAddressSetting() throws {
+    let name = "save-prompt-mini-window-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: name))
+    defer { defaults.removePersistentDomain(forName: name) }
     let runtime = MiniWindowCreationRuntime()
     runtime.providesWindows = true
     let targetWindow = NSWindow(
@@ -64,10 +67,16 @@ struct MiniBrowserTests {
 
     let mini = try MiniBrowserController(
       events: BrowserRuntimeEvents(runtime: runtime), target: BrowserStore(),
-      targetWindow: targetWindow, url: nil, presentsWindow: false)
+      targetWindow: targetWindow, url: nil, presentsWindow: false,
+      savePromptKinds: { SavePromptPreferences.browserWindowKinds(defaults: defaults) })
 
-    #expect(mini.engine.savePromptKinds == SavePromptRequest.Kind.browserWindowOffers)
-    #expect(!mini.engine.savePromptKinds.contains(.password))
+    #expect(mini.engine.savePromptKinds == [.card, .address])
+
+    defaults.set(false, forKey: SavePromptPreferences.cardsAndAddressesKey)
+    #expect(mini.engine.savePromptKinds.isEmpty)
+
+    defaults.set(true, forKey: SavePromptPreferences.cardsAndAddressesKey)
+    #expect(mini.engine.savePromptKinds == [.card, .address])
   }
 
   @Test func miniFullscreenExitOnlyDismissesItsOwnTab() throws {

@@ -29,12 +29,12 @@ export const passkeyNotice = `The Bitwarden extension can open its own passkey p
 // Release-note groups for the current public beta. The download itself is `release`.
 export const releaseNotes = {
   highlights: [
-    "Settings has a new Extensions tab. Make Global puts a Chrome Web Store extension in every profile with one toolbar pin order and one sign-in, so you sign in to a password manager or VPN extension once. Make Profile-Only turns it back into a per-profile extension.",
-    "Each profile can connect one Google, one Microsoft and one Apple account. The first account you connect stays the profile's identity.",
-    "Shaar keeps recent backups of your windows and tabs. After an unexpected quit, a banner offers to restore the previous session, and History > Restore Previous Session brings it back later. Restoring reopens only the tabs that were lost.",
-    "Idle background tabs pause after five minutes to save energy and are put to sleep later as before. Pinned tabs, playing media, unsaved forms, downloads and sites you exclude keep running.",
-    "Command-Shift-C removes more tracking parameters, including those added by Google, Meta, TikTok, Reddit, LinkedIn, Spotify and Amazon share links, while keeping the parts a page needs.",
-    "Double-clicking the top of a window follows your macOS setting under Desktop & Dock: fill, zoom, minimize or do nothing.",
+    "The page toolbar now sits in the title bar next to the window buttons, so a normal window has one row of controls and pages get more room.",
+    "Extensions from the Chrome Web Store now update automatically. Shaar does not send cookies with these update checks.",
+    "Shaar offers to save cards and addresses again in browser windows and mini windows, and you can turn the offers off in Settings. It still does not offer to save passwords.",
+    "If you have more than one camera or microphone, the permission prompt lets you choose which one a site uses, and Shaar remembers the choice for each site.",
+    "Links to a web+ address that a site registered and you allowed now open that site in Shaar.",
+    "Importing from Safari keeps bookmark titles, and importing from Firefox no longer turns tags into duplicate bookmarks.",
     streamingNotice,
   ],
   tour: [

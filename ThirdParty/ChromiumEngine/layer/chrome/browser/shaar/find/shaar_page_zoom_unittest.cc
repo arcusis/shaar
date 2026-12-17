@@ -29,7 +29,8 @@ TEST(ShaarPageZoomTest, RegistersDedicatedTabZoomOperation) {
   ShaarModuleRegistry registry;
   shaar_find_register(&registry);
   EXPECT_NE(registry.Find(SHAAR_OP_TAB_ZOOM), nullptr);
-  EXPECT_EQ(registry.Find(SHAAR_OP_TAB_ZOOM + 1), nullptr);
+  EXPECT_EQ(registry.Find(static_cast<shaar_operation>(SHAAR_OP_TAB_ZOOM + 1)),
+            nullptr);
 }
 
 TEST(ShaarPageZoomTest, StepsThroughChromiumPresetZoomLevels) {

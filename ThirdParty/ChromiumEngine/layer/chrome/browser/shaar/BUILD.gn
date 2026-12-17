@@ -437,6 +437,7 @@ test("shaar_layer_unittests") {
     "//base/test:test_support",
     "//chrome/browser/content_settings:content_settings_factory_impl",
     "//chrome/browser/custom_handlers",
+    "//components/custom_handlers",
     "//chrome/test/base:testing_browser_process_impl",
     "//chrome/test/base:testing_profile_impl",
     "//components/bookmarks/test",

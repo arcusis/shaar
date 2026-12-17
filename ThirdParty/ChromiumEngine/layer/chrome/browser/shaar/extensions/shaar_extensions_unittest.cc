@@ -10,6 +10,7 @@
 #include "base/files/file_util.h"
 #include "base/files/scoped_temp_dir.h"
 #include "base/json/json_reader.h"
+#include "base/strings/utf_string_conversions.h"
 #include "chrome/browser/shaar/engine/shaar_engine_context.h"
 #include "extensions/browser/install_prompt_data.h"
 #include "extensions/common/extension.h"
@@ -33,7 +34,7 @@ TEST(ShaarExtensionsModuleTest,
   auto extension = extensions::Extension::Create(
       extension_dir.GetPath(), extensions::mojom::ManifestLocation::kUnpacked,
       manifest->GetDict(), extensions::Extension::NO_FLAGS, &error);
-  ASSERT_TRUE(extension) << error;
+  ASSERT_TRUE(extension) << base::UTF16ToUTF8(error);
   ASSERT_TRUE(extension->permissions_data());
 
   extensions::InstallPromptData prompt(

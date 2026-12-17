@@ -58,7 +58,7 @@ Shared triggers select every runner: the pinned engine (`pin.json`, `source-buil
 | `devtools-f12-route` | `--devtools-f12-route` | One launch proving F12 and the shortcut open the docked Chromium DevTools. |
 | `extension-update` | `--probe-extension-update` | Two launches: install a signed 1.0 CRX, restart, and prove the engine updates it to 2.0 from a loopback update server (#3896). See [[Extension_Updates]]. |
 
-A runner whose probe found a real product bug carries `blocked_by` with the issue. CI skips it, and the plan's step summary lists it, until the fix lands; the script still runs locally. The first runs against engine 62 blocked `website-permission` (#3898: a registered `web+` handler is never used) and `save-prompt` (#3899: save offers never reach the app). Clear `blocked_by` in the fixing pull request so the runner proves the fix. `extension-update` is blocked on #3896 until an engine with patch 0182 is pinned; the pinning pull request clears it.
+A runner whose probe found a real product bug carries `blocked_by` with the issue. CI skips it, and the plan's step summary lists it, until the fix lands; the script still runs locally. The first runs against engine 62 blocked `website-permission` (#3898: a registered `web+` handler is never used) and `save-prompt` (#3899: save offers never reach the app). Engine 63 fixed #3898, which cleared `website-permission`. Clear `blocked_by` in the fixing pull request so the runner proves the fix.
 
 Estimated runtimes in the registry are planning numbers taken from each script's own timeout and launch count. After the first full runs, replace them with the `seconds` recorded in each shard's `commands.json`.
 

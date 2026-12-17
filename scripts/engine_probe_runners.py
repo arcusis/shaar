@@ -119,7 +119,7 @@ PROBE_RUNNERS: tuple[ProbeRunner, ...] = (
         "extension-update", "test-extension-update.py", 45,
         (f"{PROBES}/ExtensionUpdateProbe.swift",
          "Sources/ArcusisBrowser/ExtensionManagerModel.swift", f"{LAYER}/extensions/"),
-        output="receipt", blocked_by="#3896"),
+        output="receipt"),
     ProbeRunner(
         "devtools-f12-route", "test-devtools-f12-route.py", 90,
         (f"{PROBES}/ShaarDevToolsF12RouteSmoke.swift",

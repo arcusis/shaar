@@ -12,7 +12,7 @@ import { DocumentPage } from "../src/components/layout";
 import { siteOrigin } from "../src/content";
 import { notFoundPage, Pages } from "../src/pages";
 import { sitemapXML } from "../src/sitemap";
-import { fontFaceCSS, prepareFonts } from "./fonts";
+import { prepareFonts } from "./fonts";
 import { websiteScreenAssets } from "./screen-assets";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -35,19 +35,22 @@ const license = await readFile(resolve(repositoryRoot, "LICENSE"), "utf8");
 const projectNotice = await readFile(resolve(repositoryRoot, "NOTICE"), "utf8");
 const thirdParty = await readFile(resolve(repositoryRoot, "THIRD_PARTY_NOTICES.md"), "utf8");
 const pages = Pages(license, projectNotice, thirdParty);
-const faces = await prepareFonts(resolve(root, ".font-cache"), resolve(output, "assets/fonts"));
-const fontFiles = faces.map((face) => face.file);
+await prepareFonts(resolve(root, "fonts"), output);
 
-await writeAsset("index.html", HomePage(fontFiles));
-for (const page of pages)
-  await writeAsset(`${page.path.slice(1)}index.html`, DocumentPage(page, fontFiles));
-await writeAsset("404.html", DocumentPage(notFoundPage, fontFiles));
+await writeAsset("index.html", HomePage());
+for (const page of pages) await writeAsset(`${page.path.slice(1)}index.html`, DocumentPage(page));
+await writeAsset("404.html", DocumentPage(notFoundPage));
 
 await copyFile(
   resolve(repositoryRoot, ".github/assets/shaar-icon.png"),
   resolve(output, "assets/shaar-icon.png"),
 );
-for (const file of ["gateway-small.webp", "gateway.webp"]) {
+for (const file of [
+  "shaar.webp",
+  "arcusis-symbol-green.svg",
+  "arcusis-symbol-white.svg",
+  "arcusis-logo-green.svg",
+]) {
   await copyFile(resolve(root, "art", file), resolve(output, "assets", file));
 }
 await mkdir(resolve(output, "assets/screens"), { recursive: true });
@@ -60,10 +63,7 @@ await writeAsset(
   "assets/shaar-logo.svg",
   `<!-- ${notice} -->\n${await readFile(resolve(repositoryRoot, "Branding/shaar-logo.svg"), "utf8")}`,
 );
-await writeAsset(
-  "assets/styles.css",
-  `${fontFaceCSS(faces)}\n${await readFile(resolve(root, "src/styles.css"), "utf8")}`,
-);
+await copyFile(resolve(root, "src/styles.css"), resolve(output, "assets/styles.css"));
 
 for (const [family, file, name] of [
   ["geist-mono", "geist-mono-latin-wght-normal.woff2", "geist-mono.woff2"],

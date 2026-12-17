@@ -86,3 +86,21 @@ test("copyright page reproduces the Chromium license", () => {
   assert.ok(body.includes("Copyright 2015 The Chromium Authors"));
   assert.ok(body.includes("Neither the name of Google LLC"));
 });
+
+test("both credit lines identify the shipped fonts and link their licenses", () => {
+  for (const path of ["/copyright/", "/license/"]) {
+    const body = byPath(path)?.body;
+    assert.ok(body);
+    const { document } = parseHTML(body);
+    const credit = document.querySelector('a[href="/licenses/ArcusisSans-OFL.txt"]')?.closest("p");
+    assert.ok(credit);
+    assert.ok(
+      credit.textContent?.includes(
+        "Arcusis Sans (Copyright 2015 The Rubik Project Authors) under the SIL Open Font License 1.1",
+      ),
+    );
+    assert.ok(credit.textContent?.includes("Geist Mono by Vercel"));
+    assert.ok(credit.querySelector('a[href="/licenses/Geist-Mono-OFL.txt"]'));
+    assert.doesNotMatch(body, /Cabinet Grotesk|Switzer\b|Fontshare/i);
+  }
+});

@@ -67,7 +67,7 @@ function Closing(): string {
   </section>`;
 }
 
-export function HomePage(fontFiles?: string[]): string {
+export function HomePage(): string {
   const page: SitePage = {
     path: "/",
     title: "Shaar · Your gateway to the web",
@@ -75,5 +75,5 @@ export function HomePage(fontFiles?: string[]): string {
     heading: "",
     body: "",
   };
-  return Layout(page, `${Hero()}${Preview()}${FeatureTour()}${Closing()}`, fontFiles);
+  return Layout(page, `${Hero()}${Preview()}${FeatureTour()}${Closing()}`);
 }

@@ -11,14 +11,14 @@ export const GRASS_TOP = 522;
 
 export function groundHeight(x: number, depth: number): number {
   const hill = (center: number, radius: number) => Math.exp(-(((x - center) / radius) ** 2));
-  const crest = 706 - 136 * hill(1166, 396) - 54 * hill(60, 213) + 11 * Math.sin(x * 0.007);
+  const crest = 822 - 132 * hill(1260, 330) - 38 * hill(220, 172);
   const folds = -14 * Math.sin(x * 0.009 + 5 * depth) + 10 * Math.sin(x * 0.005 - 5 * depth);
   return crest + (SCENE_HEIGHT - crest) * depth + Math.sin(depth * Math.PI) * folds;
 }
 
 export function pathClearance(x: number, depth: number): number {
   const t = Math.max(0, Math.min(1, (depth - 0.018) / 0.982));
-  const center = 1160 - 90 * Math.sin(2.4 * Math.PI * t) - 188 * t * t;
-  const halfWidth = 22 + 76 * t + 36 * t * t;
+  const center = 1190 - 45 * Math.sin(2.4 * Math.PI * t) - 235 * t * t;
+  const halfWidth = 60 + 110 * t;
   return Math.abs(x - center) - halfWidth;
 }

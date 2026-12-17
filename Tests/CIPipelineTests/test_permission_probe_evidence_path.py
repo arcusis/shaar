@@ -93,6 +93,27 @@ class PermissionProbeFixtureTests(unittest.TestCase):
                 self.assertIn("document.getElementById('plain').onclick", script)
         self.assertIn('id="plain"', PROBE.BUTTON)
 
+    def test_persisted_protocol_handlers_are_read_from_each_profile(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            data = Path(temporary)
+            profile = data / "Chromium" / "Profile a"
+            profile.mkdir(parents=True)
+            (profile / "Preferences").write_text(PROBE.json.dumps({
+                "custom_handlers": {"registered_protocol_handlers": [
+                    {"protocol": "web+shaarparity", "url": "http://127.0.0.1:1/handled?u=%s"},
+                ]},
+            }))
+            (data / "Chromium" / "Local State").write_text("{}")
+            broken = data / "Chromium" / "Profile b"
+            broken.mkdir()
+            (broken / "Preferences").write_text("{")
+
+            self.assertEqual(PROBE.registered_protocol_handlers(data), [{
+                "profile": "Chromium/Profile a",
+                "protocol": "web+shaarparity",
+                "url": "http://127.0.0.1:1/handled?u=%s",
+            }])
+
 
 if __name__ == "__main__":
     unittest.main()

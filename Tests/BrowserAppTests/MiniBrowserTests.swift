@@ -50,6 +50,26 @@ struct MiniBrowserTests {
     #expect(main.store.htmlFullscreenTabID == mainTab)
   }
 
+  @Test func miniWindowsDeclinePasswordOffersLikeBrowserWindows() throws {
+    let runtime = MiniWindowCreationRuntime()
+    runtime.providesWindows = true
+    let targetWindow = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 680, height: 520), styleMask: [.borderless],
+      backing: .buffered, defer: false)
+    targetWindow.isReleasedWhenClosed = false
+    defer {
+      targetWindow.close()
+      for window in runtime.windows.values { window.close() }
+    }
+
+    let mini = try MiniBrowserController(
+      events: BrowserRuntimeEvents(runtime: runtime), target: BrowserStore(),
+      targetWindow: targetWindow, url: nil, presentsWindow: false)
+
+    #expect(mini.engine.savePromptKinds == SavePromptRequest.Kind.browserWindowOffers)
+    #expect(!mini.engine.savePromptKinds.contains(.password))
+  }
+
   @Test func miniFullscreenExitOnlyDismissesItsOwnTab() throws {
     let store = BrowserStore()
     store.perform(.open(URL(string: "https://mini.example")!))

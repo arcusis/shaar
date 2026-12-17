@@ -49,7 +49,8 @@ final class MiniBrowserController {
     else { throw WorkspaceError.invalidState }
     self.window = window
     engine = try BrowserEngine(
-      events: events, windowID: id, store: store, presentsNativePanels: presentsWindow)
+      events: events, windowID: id, store: store, presentsNativePanels: presentsWindow,
+      savePromptKinds: SavePromptRequest.Kind.browserWindowOffers)
     let hosting = NSHostingView(rootView: MiniBrowserWindow(controller: self).shellLocalization())
     hosting.frame = content.bounds
     hosting.autoresizingMask = [.width, .height]

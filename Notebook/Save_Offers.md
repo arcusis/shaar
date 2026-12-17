@@ -9,6 +9,7 @@ Chromium's password manager and Autofill still detect submitted forms. Patch `00
 | Window | Kinds shown |
 | --- | --- |
 | Browser windows (`NativeBrowserHost`) | `SavePromptRequest.Kind.browserWindowOffers`: card and address |
+| Mini windows (`MiniBrowserController`) | `SavePromptRequest.Kind.browserWindowOffers`: card and address |
 | Profile account sign-in windows and their popups | none |
 
 Since 0.3.0 browser windows decline password offers, so password managers such as Bitwarden and Apple Passwords are the only ones offering to save a login (#3765). The 0.3.0 change used a single flag that also declined card and address offers; #3899 narrowed it to passwords.

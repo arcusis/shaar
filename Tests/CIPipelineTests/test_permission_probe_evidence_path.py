@@ -100,7 +100,9 @@ class PermissionProbeFixtureTests(unittest.TestCase):
             profile.mkdir(parents=True)
             (profile / "Preferences").write_text(PROBE.json.dumps({
                 "custom_handlers": {"registered_protocol_handlers": [
-                    {"protocol": "web+shaarparity", "url": "http://127.0.0.1:1/handled?u=%s"},
+                    {"protocol": "web+shaarparity", "url": "http://127.0.0.1:1/handled?u=%s",
+                     "default": True},
+                    {"protocol": "mailto", "url": "http://127.0.0.1:1/handled?u=%s"},
                 ]},
             }))
             (data / "Chromium" / "Local State").write_text("{}")
@@ -112,6 +114,12 @@ class PermissionProbeFixtureTests(unittest.TestCase):
                 "profile": "Chromium/Profile a",
                 "protocol": "web+shaarparity",
                 "url": "http://127.0.0.1:1/handled?u=%s",
+                "default": True,
+            }, {
+                "profile": "Chromium/Profile a",
+                "protocol": "mailto",
+                "url": "http://127.0.0.1:1/handled?u=%s",
+                "default": False,
             }])
 
 

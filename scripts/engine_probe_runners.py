@@ -91,7 +91,7 @@ PROBE_RUNNERS: tuple[ProbeRunner, ...] = (
         (f"{PROBES}/WebsitePermissionPromptProbe.swift",
          "Sources/ArcusisBrowser/WebsitePermissionConsent.swift",
          "Sources/BrowserCore/WebsitePermissionRequest.swift", f"{LAYER}/permissions/"),
-        output="evidence", blocked_by="#3898"),
+        output="evidence"),
     ProbeRunner(
         "save-prompt", "test-shaar-save-prompt.py", 120,
         (f"{PROBES}/ShaarSavePromptProbe.swift", "Sources/ArcusisBrowser/SavePromptPanel.swift",

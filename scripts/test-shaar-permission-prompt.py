@@ -134,7 +134,10 @@ def dishonest_protocol(checks):
 
 
 def registered_protocol_handlers(data_root: Path):
-    """Read the handlers each profile persisted, to tell a lost grant from a routing miss."""
+    """Read the handlers each profile persisted, to tell a lost grant from a routing miss.
+
+    `default` is false when Chromium kept the grant but stopped routing links to it.
+    """
     handlers = []
     for path in sorted(data_root.rglob("Preferences")):
         if path.is_symlink() or not path.is_file():
@@ -151,6 +154,7 @@ def registered_protocol_handlers(data_root: Path):
                     "profile": str(path.parent.relative_to(data_root)),
                     "protocol": str(entry.get("protocol", "")),
                     "url": str(entry.get("url", "")),
+                    "default": entry.get("default") is True,
                 })
     return handlers
 

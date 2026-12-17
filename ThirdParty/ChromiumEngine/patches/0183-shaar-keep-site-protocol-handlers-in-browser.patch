@@ -1,0 +1,49 @@
+diff --git a/chrome/browser/custom_handlers/chrome_protocol_handler_registry_delegate.cc b/chrome/browser/custom_handlers/chrome_protocol_handler_registry_delegate.cc
+--- a/chrome/browser/custom_handlers/chrome_protocol_handler_registry_delegate.cc
++++ b/chrome/browser/custom_handlers/chrome_protocol_handler_registry_delegate.cc
+@@ -7,6 +7,7 @@
+ #include <utility>
+ 
+ #include "base/check_op.h"
++#include "base/command_line.h"
+ #include "base/functional/bind.h"
+ #include "build/build_config.h"
+ #include "chrome/browser/profiles/profile_io_data.h"
+@@ -20,6 +21,17 @@ class PrefService;
+ using content::BrowserThread;
+ using content::ChildProcessSecurityPolicy;
+ 
++namespace {
++
++// Shaar keeps website protocol handlers inside the browser. It never makes
++// itself the system default app for a scheme, so the in-browser handler must
++// not depend on the operating system's default-app registration either.
++bool IsShaarEmbedder() {
++  return base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder");
++}
++
++}  // namespace
++
+ ChromeProtocolHandlerRegistryDelegate::ChromeProtocolHandlerRegistryDelegate() =
+     default;
+ 
+@@ -46,6 +58,9 @@ bool ChromeProtocolHandlerRegistryDelegate::IsExternalHandlerRegistered(
+ void ChromeProtocolHandlerRegistryDelegate::RegisterWithOSAsDefaultClient(
+     const std::string& protocol,
+     DefaultClientCallback callback) {
++  if (IsShaarEmbedder()) {
++    return;
++  }
+   // The worker pointer is reference counted. While it is running, the
+   // sequence it runs on will hold references it will be automatically freed
+   // once all its tasks have finished.
+@@ -68,6 +83,9 @@ void ChromeProtocolHandlerRegistryDelegate::CheckDefaultClientWithOS(
+ // If true default protocol handlers will be removed if the OS level
+ // registration for a protocol is no longer Chrome.
+ bool ChromeProtocolHandlerRegistryDelegate::ShouldRemoveHandlersNotInOS() {
++  if (IsShaarEmbedder()) {
++    return false;
++  }
+ #if BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS)
+   // We don't do this on Linux as the OS registration there is not reliable,
+   // and Chrome OS doesn't have any notion of OS registration.

@@ -27,9 +27,8 @@ class MacAppStoreSeriesTests(unittest.TestCase):
             self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), entry["sha256"])
             numbers.append(int(path.name[:4]))
         self.assertEqual(numbers, sorted(numbers))
-        # The pinned series keeps growing after the MAS block (0182 and later), so
-        # the two series only have to use distinct numbers.
-        self.assertFalse(pinned_numbers & set(numbers))
+        # The builder applies this series after the pinned one; numbers stay unique across both.
+        self.assertTrue(pinned_numbers.isdisjoint(numbers))
 
     def test_every_change_sits_behind_the_build_flag(self):
         for entry in json.loads((ENGINE / "mas-build.json").read_text())["patches"][1:]:

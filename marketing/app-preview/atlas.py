@@ -33,25 +33,13 @@ site = out / "site"
 site.mkdir(exist_ok=True, parents=True)
 if hebrew:
     shutil.copy(out / "heebo.ttf", site)
-for family in () if hebrew else ("cabinet-grotesk", "switzer"):
-    name = family + ".woff2"
-    if not (out / name).exists():
-        subprocess.run(
-            [
-                "curl",
-                "-fsSL",
-                "https://shaar.arcusis.com/assets/fonts/" + name,
-                "-o",
-                out / name,
-            ],
-            check=True,
-        )
-    shutil.copy((out / name), site)
+else:
+    shutil.copy("../../website/fonts/ArcusisSans.woff2", site)
 
 
 def slides():
     """Original, silent screen share for the Orbit review call."""
-    face = TTFont(site / ("heebo.ttf" if hebrew else "cabinet-grotesk.woff2"))
+    face = TTFont(site / ("heebo.ttf" if hebrew else "ArcusisSans.woff2"))
     face.flavor = None
     face.save(out / "slide.ttf")
 
@@ -152,8 +140,7 @@ def local_page(html):
         return html
     return (
         html.replace('lang="en"', 'lang="he" dir="rtl"')
-        .replace("cabinet-grotesk.woff2", "heebo.ttf")
-        .replace("switzer.woff2", "heebo.ttf")
+        .replace("ArcusisSans.woff2", "heebo.ttf")
         .replace("left", "TEMP")
         .replace("right", "left")
         .replace("TEMP", "right")
@@ -299,7 +286,7 @@ shutil.copy("../../Branding/shaar-logo.svg", site)
 gateway = """<!doctype html><html lang="en"><meta charset="utf-8">
 <title>Shaar</title><link rel="icon" href="shaar-logo.svg">
 <style>
-@font-face{font-family:C;src:url(cabinet-grotesk.woff2)}
+@font-face{font-family:C;src:url(ArcusisSans.woff2)}
 body{margin:0;height:100vh;overflow:hidden;background:linear-gradient(#cceaf2,#faf9ed 65%);color:#09241b}
 header{display:flex;gap:12px;align-items:center;font:740 38px C;letter-spacing:-1.5px}
 header img{width:46px}main{position:absolute;top:12%;left:7%}

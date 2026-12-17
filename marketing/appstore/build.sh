@@ -12,6 +12,7 @@ if [[ ! -x "$out"/.venv/bin/python ]]; then
 fi
 export PATH="$PWD/$out/.venv/bin:$PATH"
 python -m pip install --require-hashes --only-binary=:all: -r requirements.txt
+pnpm --dir ../../website build
 python prepare.py
 refresh=${RECAPTURE:-0}
 for name in overview drawer pins profile-0 profile-1 profile-2 split inspector search site-controls rtl; do

@@ -3886,6 +3886,70 @@
           }
         }
       }
+    },
+    "Choose the project folder": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose the project folder"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "בחירת תיקיית הפרויקט"
+          }
+        }
+      }
+    },
+    "Open this file in your editor only if it belongs to your project.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open this file in your editor only if it belongs to your project."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "פתחו את הקובץ בעורך רק אם הוא שייך לפרויקט שלכם."
+          }
+        }
+      }
+    },
+    "Trust Folder": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trust Folder"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אישור התיקייה"
+          }
+        }
+      }
+    },
+    "This file is outside a project folder you confirmed.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This file is outside a project folder you confirmed."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הקובץ הזה נמצא מחוץ לתיקיית פרויקט שאישרתם."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

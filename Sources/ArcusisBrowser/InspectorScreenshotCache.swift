@@ -28,24 +28,7 @@ struct InspectorScreenshotCache {
       throw CocoaError(.fileWriteNoPermission)
     }
     try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
-    let cutoff = now.addingTimeInterval(-7 * 24 * 60 * 60)
-    for file in try manager.contentsOfDirectory(
-      at: directory,
-      includingPropertiesForKeys: [
-        .isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey,
-      ])
-    where file.lastPathComponent.range(
-      of: #"^[0-9]+-[a-z0-9-]+\.png$"#, options: .regularExpression) != nil
-    {
-      let values = try file.resourceValues(forKeys: [
-        .isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey,
-      ])
-      if values.isRegularFile == true, values.isSymbolicLink != true,
-        let date = values.contentModificationDate, date < cutoff
-      {
-        try manager.removeItem(at: file)
-      }
-    }
+    try removeScreenshots(modifiedBefore: now.addingTimeInterval(-7 * 24 * 60 * 60))
     let safeTag = String(
       tag.lowercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }.prefix(32)
     )
@@ -55,5 +38,39 @@ struct InspectorScreenshotCache {
     try png.write(to: file, options: .atomic)
     try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
     return file
+  }
+
+  static let purgeVersionKey = "inspectorScreenshotCachePurgeVersion"
+  static let purgeVersion = 1
+
+  /// Removes every cached screenshot once per purge version. Earlier builds cached screenshots of
+  /// private-window pages, and on disk they cannot be told apart from the others.
+  func purgeLegacyScreenshotsOnce(defaults: UserDefaults = .standard) {
+    guard defaults.integer(forKey: Self.purgeVersionKey) < Self.purgeVersion else { return }
+    do {
+      try removeScreenshots(modifiedBefore: .distantFuture)
+      defaults.set(Self.purgeVersion, forKey: Self.purgeVersionKey)
+    } catch {}
+  }
+
+  /// Deletes cached screenshots older than `cutoff`. Only regular files that match the cache's
+  /// own naming are touched, never symlinks or other files a user put there.
+  private func removeScreenshots(modifiedBefore cutoff: Date) throws {
+    let manager = FileManager.default
+    guard manager.fileExists(atPath: directory.path) else { return }
+    let keys: [URLResourceKey] = [
+      .isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey,
+    ]
+    for file in try manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: keys)
+    where file.lastPathComponent.range(
+      of: #"^[0-9]+-[a-z0-9-]+\.png$"#, options: .regularExpression) != nil
+    {
+      let values = try file.resourceValues(forKeys: Set(keys))
+      if values.isRegularFile == true, values.isSymbolicLink != true,
+        let date = values.contentModificationDate, date < cutoff
+      {
+        try manager.removeItem(at: file)
+      }
+    }
   }
 }

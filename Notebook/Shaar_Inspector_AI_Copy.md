@@ -10,6 +10,8 @@ Copied URLs lose credentials, query strings and fragments, including URLs inside
 
 Element images temporarily hide form controls and cover them with opaque masks. Opaque frame/plugin surfaces and custom-element hosts are covered as well. Original inline visibility is restored only while the copy operation still owns the applied value; Inspector teardown also cleans up its masks. Inserted controls or lost visibility protection invalidate the image before export. Navigation/selection/close guards prevent stale results from replacing the clipboard. A failed or refused copy leaves the clipboard unchanged. The engine's page-world instrumentation can be modified by a page, as described in [[Shaar_Inspector]]; the export is developer context, not a security audit.
 
+Private-window Inspectors (`InspectorModel.isPrivate`) skip the screenshot cache. The PNG still travels on the pasteboard item, but the Markdown carries no `Screenshot:` path and nothing is written to disk, so no file outlives the private session. `InspectorAICopyModel.cachedScreenshot` is the single place that decides this.
+
 ## Notes and undo
 
 Notes belong to the tab's Inspector model and stay in memory across page navigation and Inspector close/reopen. Each retains the selected context, an intent (Change, Question or Important), and feedback. Closing the tab retires its model. Notes are not written to preferences or uploaded.

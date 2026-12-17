@@ -78,8 +78,9 @@ extension BrowserEngine: SiteControlBackend {
       try await runtime.clearCookies(forTabID: target.tabID.uuidString, profileID: profile)
       try reload(target, .normal)
     case .clearSiteData:
+      let origin = try storageOrigin(of: target)
       try await runtime.clearCookies(forTabID: target.tabID.uuidString, profileID: profile)
-      try await clearPageStorage(target)
+      try await clearPageStorage(target, origin: origin)
     case .restartPage: try reload(target, .newRenderer)
     }
   }
@@ -117,12 +118,40 @@ extension BrowserEngine: SiteControlBackend {
 
   /// Clears the selected page's web storage. The browsing-data remover does not reply
   /// for a hidden probe page, and this page's storage is what site controls shows.
-  private func clearPageStorage(_ target: SiteControlTarget) async throws {
-    let script =
-      "localStorage.clear();sessionStorage.clear();if(indexedDB.databases)indexedDB.databases().then(ds=>ds.forEach(d=>indexedDB.deleteDatabase(d.name)));true"
-    guard await runtime.evaluate(inTabID: target.tabID.uuidString, script: script) != nil else {
+  /// The target is checked again here because the cookie clear before it is asynchronous, and the
+  /// script refuses to run unless the tab still holds the target's origin.
+  private func clearPageStorage(_ target: SiteControlTarget, origin: String) async throws {
+    _ = try storageOrigin(of: target)
+    let script = Self.pageStorageScript(origin: origin)
+    let result = await runtime.evaluate(inTabID: target.tabID.uuidString, script: script)
+    guard Self.pageStorageWasCleared(result) else {
       throw SiteControlFailure("Site data was not fully cleared.")
     }
+  }
+
+  /// Evaluates to `false` without touching storage when the document's origin is not `origin`,
+  /// and to `true` after clearing it.
+  nonisolated static func pageStorageScript(origin: String) -> String {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .withoutEscapingSlashes
+    let literal = (try? encoder.encode(origin)).flatMap { String(data: $0, encoding: .utf8) }
+    return
+      "location.origin===\(literal ?? "null")&&(localStorage.clear(),sessionStorage.clear(),indexedDB.databases&&indexedDB.databases().then(ds=>ds.forEach(d=>indexedDB.deleteDatabase(d.name))),true)"
+  }
+
+  /// Only the script's own `true` counts. No result means it did not run, `false` means the origin
+  /// guard refused it, and anything else is an unexpected reply that must not pass as success.
+  nonisolated static func pageStorageWasCleared(_ result: String?) -> Bool {
+    result == "true"
+  }
+
+  /// The origin whose storage may be cleared. Checked before any data is removed, so a page that
+  /// changed or has no web origin loses nothing.
+  private func storageOrigin(of target: SiteControlTarget) throws -> String {
+    guard siteControlTarget == target, let origin = target.origin else {
+      throw SiteControlFailure("This page can no longer be reloaded from here.")
+    }
+    return origin
   }
 
   /// Reloads through the store so renderer-failure state and stale-target checks stay shared.

@@ -188,7 +188,7 @@ final class InspectorAICopyModel {
       guard operation == revision, inspector.isOpen, inspector.documentGeneration == generation,
         inspector.selection?.id == context.id
       else { throw CancellationError() }
-      let file = try png.map { try screenshotCache.save($0, tag: context.tag) }
+      let file = try cachedScreenshot(png, tag: context.tag, isPrivate: inspector.isPrivate)
       var markdown = Formatter.element(
         context, detailed: includeDetails, screenshotPath: file?.path)
       if kind == .withNotes, !notes.isEmpty {
@@ -200,6 +200,13 @@ final class InspectorAICopyModel {
     } catch {
       if operation == revision { failure = Self.failureMessage(for: error) }
     }
+  }
+
+  /// Text-only clients get a local path to the image. Private sessions skip the disk cache and
+  /// send the image through the pasteboard only.
+  func cachedScreenshot(_ png: Data?, tag: String, isPrivate: Bool) throws -> URL? {
+    guard let png, !isPrivate else { return nil }
+    return try screenshotCache.save(png, tag: tag)
   }
 
   private func copiedStatus(kind: CopyKind, hasImage: Bool) -> String {

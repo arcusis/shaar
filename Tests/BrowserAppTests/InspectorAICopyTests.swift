@@ -63,6 +63,58 @@ import Testing
     return model
   }
 
+  @Test func normalSessionsCacheTheScreenshotForTextOnlyClients() throws {
+    let model = inspector()
+    defer { model.close() }
+    let directory = FileManager.default.temporaryDirectory
+      .appending(path: UUID().uuidString, directoryHint: .isDirectory)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    model.aiCopy.screenshotCache = InspectorScreenshotCache(directory: directory)
+
+    let file = try model.aiCopy.cachedScreenshot(Data([1, 2, 3]), tag: "div", isPrivate: false)
+
+    #expect(file != nil)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path).count == 1)
+  }
+
+  @Test func privateScreenshotsAreNeverCached() throws {
+    let model = inspector()
+    defer { model.close() }
+    let directory = FileManager.default.temporaryDirectory
+      .appending(path: UUID().uuidString, directoryHint: .isDirectory)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    model.aiCopy.screenshotCache = InspectorScreenshotCache(directory: directory)
+
+    let file = try model.aiCopy.cachedScreenshot(Data([1, 2, 3]), tag: "div", isPrivate: true)
+
+    #expect(file == nil)
+    #expect(!FileManager.default.fileExists(atPath: directory.path))
+  }
+
+  @Test func legacyScreenshotsArePurgedOnceAndOtherFilesKept() throws {
+    let directory = FileManager.default.temporaryDirectory
+      .appending(path: UUID().uuidString, directoryHint: .isDirectory)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let suite = "InspectorScreenshotPurge-" + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let cache = InspectorScreenshotCache(directory: directory)
+    let legacy = try cache.save(Data([1]), tag: "div")
+    let unrelated = directory.appending(path: "notes.txt")
+    try Data([2]).write(to: unrelated)
+
+    cache.purgeLegacyScreenshotsOnce(defaults: defaults)
+    let later = try cache.save(Data([3]), tag: "span")
+    cache.purgeLegacyScreenshotsOnce(defaults: defaults)
+
+    #expect(!FileManager.default.fileExists(atPath: legacy.path))
+    #expect(FileManager.default.fileExists(atPath: unrelated.path))
+    #expect(FileManager.default.fileExists(atPath: later.path))
+    #expect(
+      defaults.integer(forKey: InspectorScreenshotCache.purgeVersionKey)
+        == InspectorScreenshotCache.purgeVersion)
+  }
+
   @Test func cancelledCopyDoesNotStartInspectorRequestOrShowFailure() async throws {
     let model = inspector()
     defer { model.close() }

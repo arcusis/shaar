@@ -325,7 +325,6 @@ if [[ ${results[0]} == PASS && ${results[1]} == PASS &&
       record_named_screenshot 'Dialogs' "$he_root/screenshots/browsing-dialogs.png"
       record_named_screenshot 'Basic auth' "$he_root/screenshots/browsing-edge.png"
       record_screenshot_evidence 'Permission prompts' "$he_root/permission-prompts"
-      record_named_screenshot 'Password save prompt' "$run_root/screenshots/he/save-prompt-password-save.png"
       record_named_screenshot 'Card save prompt' "$run_root/screenshots/he/save-prompt-card-save.png"
       record_named_screenshot 'Address save prompt' "$run_root/screenshots/he/save-prompt-address-save.png"
       record_screenshot_evidence 'Downloads' "$he_root/screenshots/downloads"

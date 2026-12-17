@@ -9,14 +9,14 @@ import Testing
 @testable import ShaarVerification
 
 @Suite @MainActor struct ShaarSavePromptProbeConfigurationTests {
-  @Test func actionMatrixCoversSaveAndDismissForEachPromptAndNeverForPasswordsOnly() {
+  @Test func actionMatrixDeclinesPasswordsAndCoversSaveAndDismissForCardsAndAddresses() {
     #expect(
       ShaarSavePromptProbeScenario.all == [
-        .dismiss(.password), .save(.password),
+        .declinedPassword,
         .dismiss(.card), .save(.card),
         .dismiss(.address), .save(.address),
-        .neverPassword,
       ])
+    #expect(ShaarSavePromptProbeScenario.selected(passwordOnly: true) == [.declinedPassword])
   }
 
   @Test func cardFixtureExpiryRemainsInTheFuture() {
@@ -113,22 +113,22 @@ import Testing
   @Test func progressNamesTheStalledScenarioAndStage() {
     var progress = ShaarSavePromptProbeProgress(
       totalScenarios: ShaarSavePromptProbeScenario.all.count)
-    progress.begin(ShaarSavePromptProbeScenario.dismiss(.password).label)
-    progress.record(["name": "password-dismiss", "passed": true])
-    progress.begin(ShaarSavePromptProbeScenario.save(.password).label)
-    progress.mark("wait-prompt password")
+    progress.begin(ShaarSavePromptProbeScenario.declinedPassword.label)
+    progress.record(["name": "password-declined", "passed": true])
+    progress.begin(ShaarSavePromptProbeScenario.dismiss(.card).label)
+    progress.mark("wait-prompt card")
 
     let json = progress.json
-    #expect(json["scenario"] as? String == "save:password")
-    #expect(json["stage"] as? String == "wait-prompt password")
+    #expect(json["scenario"] as? String == "dismiss:card")
+    #expect(json["stage"] as? String == "wait-prompt card")
     #expect(json["completedScenarios"] as? Int == 1)
-    #expect(json["totalScenarios"] as? Int == 7)
+    #expect(json["totalScenarios"] as? Int == 5)
     #expect(progress.rows.count == 1)
   }
 
   @Test func scenarioLabelsAreDistinct() {
     let labels = ShaarSavePromptProbeScenario.all.map(\.label)
     #expect(Set(labels).count == labels.count)
-    #expect(labels.last == "never:password")
+    #expect(labels.first == "declined:password")
   }
 }

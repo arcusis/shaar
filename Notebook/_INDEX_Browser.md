@@ -41,6 +41,7 @@
 - [[Private_Browsing]]
 - [[External_App_Consent]]
 - [[Site_Protocol_Handlers]]
+- [[Save_Offers]]
 - [[Find_In_Page]]
 - [[Renderer_Recovery]]
 - [[Launch_Experience]]

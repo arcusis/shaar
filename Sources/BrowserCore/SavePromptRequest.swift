@@ -10,6 +10,10 @@ import Foundation
 public struct SavePromptRequest: Identifiable, Equatable, Sendable {
   public enum Kind: String, Sendable, CaseIterable {
     case password, card, address
+
+    /// The offers a browser window shows. Since 0.3.0, passwords are left to password managers
+    /// such as Bitwarden and Apple Passwords, so Shaar declines Chromium's password offers there.
+    public static let browserWindowOffers: Set<Kind> = [.card, .address]
   }
 
   public enum Decision: String, Sendable {

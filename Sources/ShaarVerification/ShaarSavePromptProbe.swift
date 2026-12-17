@@ -12,24 +12,24 @@ import Foundation
 enum ShaarSavePromptProbeScenario: Equatable {
   case save(SavePromptRequest.Kind)
   case dismiss(SavePromptRequest.Kind)
-  case neverPassword
+  /// Browser windows decline password offers, so the probe checks that one is declined.
+  case declinedPassword
 
   static let all: [ShaarSavePromptProbeScenario] = [
-    .dismiss(.password), .save(.password),
+    .declinedPassword,
     .dismiss(.card), .save(.card),
     .dismiss(.address), .save(.address),
-    .neverPassword,
   ]
 
   static func selected(passwordOnly: Bool) -> [ShaarSavePromptProbeScenario] {
-    passwordOnly ? [.save(.password)] : all
+    passwordOnly ? [.declinedPassword] : all
   }
 
   var label: String {
     switch self {
     case .save(let kind): return "save:\(kind.rawValue)"
     case .dismiss(let kind): return "dismiss:\(kind.rawValue)"
-    case .neverPassword: return "never:password"
+    case .declinedPassword: return "declined:password"
     }
   }
 }
@@ -232,10 +232,8 @@ final class ShaarSavePromptRenderSurface {
         let caseContext = try freshContext(host: host, from: context)
         let row: [String: Any]
         switch scenario {
-        case .save(.password):
-          row = await password(
-            context: caseContext, runtime: runtime, base: base, outputURL: outputURL,
-            passwordOnly: passwordOnly)
+        case .declinedPassword:
+          row = await declinedPassword(context: caseContext, runtime: runtime, base: base)
         case .save(let kind):
           row = await offer(
             kind: kind, decision: .save, context: caseContext, runtime: runtime,
@@ -244,10 +242,6 @@ final class ShaarSavePromptRenderSurface {
           row = await offer(
             kind: kind, decision: .dismiss, context: caseContext, runtime: runtime,
             base: neverBase, outputURL: outputURL)
-        case .neverPassword:
-          row = await neverPassword(
-            context: caseContext, runtime: runtime, base: neverBase,
-            outputURL: outputURL)
         }
         progress.record(row)
         writePartialReport()
@@ -281,9 +275,10 @@ final class ShaarSavePromptRenderSurface {
     return context
   }
 
-  private static func password(
-    context: NativeBrowserContext, runtime: ARCShaarRuntime, base: URL, outputURL: URL,
-    passwordOnly: Bool
+  /// Since 0.3.0 browser windows leave passwords to password managers. The engine still raises
+  /// the offer, and the window declines it without showing a panel or saving the password.
+  private static func declinedPassword(
+    context: NativeBrowserContext, runtime: ARCShaarRuntime, base: URL
   ) async -> [String: Any] {
     let opened = await open(base.appending(path: "password"), context: context)
     hideWindows()
@@ -303,37 +298,16 @@ final class ShaarSavePromptRenderSurface {
         context: context, runtime: runtime)
       : false
     let clicked = valuesEntered ? await trustedClick(context: context, runtime: runtime) : false
-    let prompt = clicked ? await waitForPrompt(in: context, kind: .password) : nil
-    let screenshot = prompt != nil && capturePrompt(name: "password-save", outputURL: outputURL)
-    let offscreen = promptPanelIsVisibleOffscreenAndNonKey()
-    let saved = prompt != nil && click(ShaarSavePromptPanel.saveIdentifier)
-    let cleared = await waitForCleared(in: context)
-    let saveProfileID = context.engine.siteControlTarget?.profileID.uuidString
-    if saved && cleared { try? await Task.sleep(for: .seconds(1)) }
-    let loginEvidence =
-      saved
-      ? await filledLogin(context: context, runtime: runtime, base: base)
-      : (false, false, false, false)
-    let loginProfileID = context.engine.siteControlTarget?.profileID.uuidString
+    let declined = clicked ? await waitForDeclinedPassword(in: context) : false
+    let noPanel = declined ? await waitForNoPrompt(in: context, duration: .seconds(2)) : false
     let surfaceOrderedOut = renderSurface?.orderOutAndRestore() ?? false
     hideWindows()
-    let promptPlacementCheckPassed = passwordOnly || offscreen
-    let passed =
-      opened && valuesEntered && clicked && prompt != nil && promptPlacementCheckPassed
-      && saved && cleared
-      && loginEvidence.0 && loginEvidence.1 && loginEvidence.2 && loginEvidence.3 && screenshot
-      && surfacePresentedSafely
-      && renderFrameCaptured && surfaceOrderedOut
     return [
-      "name": "password", "passed": passed, "opened": opened,
-      "valuesEntered": valuesEntered,
-      "clicked": clicked,
-      "prompt": prompt != nil, "offscreen": offscreen, "saved": saved, "cleared": cleared,
-      "promptPlacementCheckBypassedForFocusedRun": passwordOnly,
-      "filledUsername": loginEvidence.0, "filledPassword": loginEvidence.1,
-      "loginRenderFrameCaptured": loginEvidence.2,
-      "loginUsernameFocused": loginEvidence.3, "screenshot": screenshot,
-      "saveProfileID": saveProfileID ?? "", "loginProfileID": loginProfileID ?? "",
+      "name": "password-declined",
+      "passed": opened && valuesEntered && clicked && declined && noPanel
+        && surfacePresentedSafely && renderFrameCaptured && surfaceOrderedOut,
+      "opened": opened, "valuesEntered": valuesEntered, "clicked": clicked,
+      "declined": declined, "noPanel": noPanel,
       "panelPresentation": panelPresentationEvidence(),
       "renderSurfacePresentedSafely": surfacePresentedSafely,
       "renderFrameCaptured": renderFrameCaptured,
@@ -422,91 +396,16 @@ final class ShaarSavePromptRenderSurface {
     ]
   }
 
-  private static func neverPassword(
-    context: NativeBrowserContext, runtime: ARCShaarRuntime, base: URL, outputURL: URL
-  ) async -> [String: Any] {
-    let page = base.appending(path: "password")
-    let opened = await open(page, context: context)
-    hideWindows()
-    let firstSurface = opened ? renderSurface(context: context, runtime: runtime) : nil
-    let firstSurfacePresentedSafely =
-      firstSurface?.isPresentingFramesWithoutInputOrFocus == true
-    let firstFrameCaptured: Bool
-    if firstSurfacePresentedSafely {
-      firstFrameCaptured = await captureFrame(context: context, runtime: runtime)
-    } else {
-      firstFrameCaptured = false
-    }
-    let valuesEntered =
-      opened
-      ? await trustedText(
-        [("username", "never-user"), ("password", "never-secret")],
-        context: context, runtime: runtime)
-      : false
-    let clicked = valuesEntered ? await trustedClick(context: context, runtime: runtime) : false
-    let prompt = clicked ? await waitForPrompt(in: context, kind: .password) : nil
-    let visibleOffscreen = prompt != nil && promptPanelIsVisibleOffscreenAndNonKey()
-    let screenshot = prompt != nil && capturePrompt(name: "password-never", outputURL: outputURL)
-    let neverButtonAvailable =
-      SavePromptButtons.find(
-        promptPanel()?.contentView, identifier: ShaarSavePromptPanel.neverIdentifier) != nil
-    let neverClicked = prompt != nil && click(ShaarSavePromptPanel.neverIdentifier)
-    let cleared = await waitForCleared(in: context)
-    let firstSurfaceOrderedOut = firstSurface?.orderOutAndRestore() ?? false
-    hideWindows()
-    let reopened = await open(page, context: context)
-    hideWindows()
-    let secondSurface = reopened ? renderSurface(context: context, runtime: runtime) : nil
-    let secondSurfacePresentedSafely =
-      secondSurface?.isPresentingFramesWithoutInputOrFocus == true
-    let secondFrameCaptured: Bool
-    if secondSurfacePresentedSafely {
-      secondFrameCaptured = await captureFrame(context: context, runtime: runtime)
-    } else {
-      secondFrameCaptured = false
-    }
-    let resubmittedValuesEntered =
-      reopened
-      ? await trustedText(
-        [("username", "never-user"), ("password", "never-secret")],
-        context: context, runtime: runtime)
-      : false
-    let resubmitted =
-      resubmittedValuesEntered
-      ? await trustedClick(context: context, runtime: runtime) : false
-    let suppressed =
-      resubmitted
-      ? await waitForNoPrompt(in: context, duration: .seconds(2)) : false
-    let secondSurfaceOrderedOut = secondSurface?.orderOutAndRestore() ?? false
-    hideWindows()
-    let surfacePresentedSafely = firstSurfacePresentedSafely && secondSurfacePresentedSafely
-    let renderFrameCaptured = firstFrameCaptured && secondFrameCaptured
-    let surfaceOrderedOut = firstSurfaceOrderedOut && secondSurfaceOrderedOut
-    return [
-      "name": "password-never",
-      "passed": opened && valuesEntered && clicked
-        && visibleOffscreen && neverClicked && cleared && reopened
-        && resubmittedValuesEntered && resubmitted && suppressed
-        && screenshot && neverButtonAvailable && surfacePresentedSafely
-        && renderFrameCaptured && surfaceOrderedOut,
-      "opened": opened, "valuesEntered": valuesEntered,
-      "clicked": clicked, "prompt": prompt != nil,
-      "visibleOffscreen": visibleOffscreen, "never": neverClicked,
-      "screenshot": screenshot, "neverButtonAvailable": neverButtonAvailable,
-      "cleared": cleared, "reopened": reopened,
-      "resubmittedValuesEntered": resubmittedValuesEntered,
-      "resubmitted": resubmitted, "suppressed": suppressed,
-      "renderSurfacePresentedSafely": surfacePresentedSafely,
-      "renderFrameCaptured": renderFrameCaptured,
-      "renderSurfaceOrderedOut": surfaceOrderedOut,
-    ]
-  }
-
   private static func waitForCleared(in context: NativeBrowserContext) async -> Bool {
     markStage("wait-cleared")
     return await wait {
       context.store.savePrompt == nil && promptPanel()?.isVisible != true
     }
+  }
+
+  private static func waitForDeclinedPassword(in context: NativeBrowserContext) async -> Bool {
+    markStage("wait-declined password")
+    return await wait { context.engine.declinedSavePromptKind == .password }
   }
 
   private static func waitForNoPrompt(
@@ -658,34 +557,6 @@ final class ShaarSavePromptRenderSurface {
     panel.setFrame(
       offscreenPanelFrame(panel.frame, visibleScreenFrames: screenFrames), display: false)
     return !screenFrames.contains { $0.intersects(panel.frame) }
-  }
-
-  private static func filledLogin(
-    context: NativeBrowserContext, runtime: ARCShaarRuntime, base: URL
-  ) async -> (Bool, Bool, Bool, Bool) {
-    let login = base.appending(path: "login")
-    guard await open(login, context: context),
-      let tab = context.engine.siteControlTarget?.tabID
-    else { return (false, false, false, false) }
-    runtime.focusTabID(tab.uuidString)
-    let loginFrameCaptured = await captureFrame(context: context, runtime: runtime)
-    let loginUsernameFocused = await trustedClick(
-      inTabID: tab.uuidString, elementID: "username", runtime: runtime)
-    markStage("wait-login-fill")
-    var username = false
-    var password = false
-    for _ in 0..<50 {
-      let fields = await evaluate(
-        context.engine.runtime, tab: tab,
-        script:
-          "({username:document.getElementById('username')?.value||'',password:document.getElementById('password')?.value||''})"
-      )
-      username = fields?["username"] as? String == "parity-user"
-      password = fields?["password"] as? String == "parity-secret"
-      if username && password { break }
-      try? await Task.sleep(for: .milliseconds(100))
-    }
-    return (username, password, loginFrameCaptured, loginUsernameFocused)
   }
 
   private static func click(_ identifier: String) -> Bool {

@@ -28,6 +28,9 @@ private struct NativeTabPlacement: Equatable {
   let pinned: Bool
 }
 
+/// Answers which save offers a window shows at the moment an offer arrives.
+typealias SavePromptKindsProvider = @MainActor () -> Set<SavePromptRequest.Kind>
+
 /// Owns one window's live tabs independently of its selected SwiftUI space.
 @MainActor @Observable
 final class BrowserEngine {
@@ -58,7 +61,12 @@ final class BrowserEngine {
   private(set) var extensions: [BrowserExtension] = []
   private(set) var extensionPopupSize = CGSize(width: 480, height: 560)
   var presentsNativePanels: Bool
-  let allowsSavePrompts: Bool
+  /// The save offers this window shows. It declines every other offer. Read for each offer, so a
+  /// Settings change applies to the next offer without reopening the window.
+  var savePromptKinds: Set<SavePromptRequest.Kind> { allowedSavePromptKinds() }
+  @ObservationIgnored private let allowedSavePromptKinds: SavePromptKindsProvider
+  /// The kind of the last offer this window declined because it does not show that kind.
+  private(set) var declinedSavePromptKind: SavePromptRequest.Kind?
   let lazyPinnedTabs: Bool
   var extensionPanel: ExtensionPanelRoute? {
     didSet {
@@ -228,7 +236,7 @@ final class BrowserEngine {
   init(
     events: BrowserRuntimeEvents, windowID: String? = nil, store: BrowserStore,
     presentsNativePanels: Bool = true, lazyPinnedTabs: Bool = false,
-    allowsSavePrompts: Bool = true,
+    savePromptKinds: @escaping SavePromptKindsProvider = { Set(SavePromptRequest.Kind.allCases) },
     downloadDirectoryApplier: ProfileDownloadDirectoryApplier? = nil
   ) throws {
     let runtime = events.runtime
@@ -248,7 +256,7 @@ final class BrowserEngine {
         ?? runtime?.downloadsDirectory(forProfileID: profileID.uuidString)
     })
     self.presentsNativePanels = presentsNativePanels
-    self.allowsSavePrompts = allowsSavePrompts
+    allowedSavePromptKinds = savePromptKinds
     self.lazyPinnedTabs = lazyPinnedTabs
     try events.router.register(callbacks)
     store.engine = self
@@ -1660,7 +1668,14 @@ final class BrowserEngine {
 
   private func requestSavePrompt(_ payload: [String: Any]) {
     guard let id = payload["id"] as? String else { return }
-    guard allowsSavePrompts, payload["windowID"] as? String == windowID else {
+    guard payload["windowID"] as? String == windowID,
+      let kind = (payload["prompt"] as? String).flatMap(SavePromptRequest.Kind.init(rawValue:))
+    else {
+      events.resolveSavePrompt(id, windowID: windowID, decision: "dismiss")
+      return
+    }
+    guard savePromptKinds.contains(kind) else {
+      declinedSavePromptKind = kind
       events.resolveSavePrompt(id, windowID: windowID, decision: "dismiss")
       return
     }

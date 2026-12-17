@@ -22,7 +22,10 @@ final class MiniBrowserController {
 
   init(
     events: BrowserRuntimeEvents, target: BrowserStore, targetWindow: NSWindow, url: URL?,
-    destination: UUID? = nil, presentsWindow: Bool = true
+    destination: UUID? = nil, presentsWindow: Bool = true,
+    savePromptKinds: @escaping SavePromptKindsProvider = {
+      SavePromptPreferences.browserWindowKinds()
+    }
   ) throws {
     self.target = target
     self.targetWindow = targetWindow
@@ -49,7 +52,8 @@ final class MiniBrowserController {
     else { throw WorkspaceError.invalidState }
     self.window = window
     engine = try BrowserEngine(
-      events: events, windowID: id, store: store, presentsNativePanels: presentsWindow)
+      events: events, windowID: id, store: store, presentsNativePanels: presentsWindow,
+      savePromptKinds: savePromptKinds)
     let hosting = NSHostingView(rootView: MiniBrowserWindow(controller: self).shellLocalization())
     hosting.frame = content.bounds
     hosting.autoresizingMask = [.width, .height]

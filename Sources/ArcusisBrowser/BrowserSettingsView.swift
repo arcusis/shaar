@@ -130,6 +130,8 @@ struct BrowserSettingsView: View {
   @AppStorage("settingsStartFresh") private var startFresh = false
   @AppStorage("settingsWarnBeforeQuit") private var warnBeforeQuit = false
   @AppStorage("settingsAppearance") private var appearance = "system"
+  @AppStorage(SavePromptPreferences.cardsAndAddressesKey)
+  private var offersToSaveCardsAndAddresses = true
   @AppStorage(BrowserLanguage.selectionDefaultsKey) private var selectedLanguage =
     BrowserLanguage.systemDefault.rawValue
   private var languageSelection: Binding<String> {
@@ -502,6 +504,20 @@ struct BrowserSettingsView: View {
           ProfilePrivacySections(profileID: selectedProfileID, backend: profileBackend)
             .id(selectedProfileID)
         }
+      }
+      Section {
+        Toggle(
+          SettingsL10n.string("Offer to save cards and addresses"),
+          isOn: $offersToSaveCardsAndAddresses
+        )
+        .accessibilityIdentifier("settings.offerToSaveCardsAndAddresses")
+      } header: {
+        Text(SettingsL10n.string("Autofill"))
+      } footer: {
+        Text(
+          SettingsL10n.string(
+            "Asks to save a card or address after you submit a form. Applies to every profile. Passwords are left to your password manager, such as Bitwarden."
+          ))
       }
       Section {
         LabeledContent(

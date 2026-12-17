@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 
 from ci_support import output_file
-from engine_probe_runners import runners_for_paths
+from engine_probe_runners import blocked_runners, runners_for_paths
 
 
 def documentation_only(paths: list[str]) -> bool:
@@ -222,7 +222,8 @@ def main() -> int:
         output.write(f"### CI selection\n\nFull native pipeline: **{full}**. Merge-queue run reused: **{reuse}**. Draft pull request: **{draft}**. "
                      f"Immutable baseline: `{base}`. "
                      f"Website checks: **{website}**. Swift CodeQL (production push and schedule only): **{swift}**. Requested probe repetitions: **{iterations}**; private/Quit minimum: **3**. "
-                     f"Standalone probe runners: **{', '.join(runners) or 'none'}**.\n")
+                     f"Standalone probe runners: **{', '.join(runners) or 'none'}**. "
+                     f"Blocked by known bugs: **{', '.join(blocked_runners()) or 'none'}**.\n")
     return 0
 
 

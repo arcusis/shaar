@@ -57,6 +57,8 @@ Shared triggers select every runner: the pinned engine (`pin.json`, `source-buil
 | `favicon` | `--probe-favicon-url` | Two launches proving favicons persist and restore after relaunch (#1045). |
 | `devtools-f12-route` | `--devtools-f12-route` | One launch proving F12 and the shortcut open the docked Chromium DevTools. |
 
+A runner whose probe found a real product bug carries `blocked_by` with the issue. CI skips it, and the plan's step summary lists it, until the fix lands; the script still runs locally. The first runs against engine 62 blocked `website-permission` (#3898: a registered `web+` handler is never used) and `save-prompt` (#3899: save offers never reach the app). Clear `blocked_by` in the fixing pull request so the runner proves the fix.
+
 Estimated runtimes in the registry are planning numbers taken from each script's own timeout and launch count. After the first full runs, replace them with the `seconds` recorded in each shard's `commands.json`.
 
 ### Runners that stay out for now

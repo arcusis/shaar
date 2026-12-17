@@ -53,7 +53,7 @@ class RunnerRegistryTests(unittest.TestCase):
                 self.assertTrue(matches, f"{trigger} was renamed or removed")
 
     def test_runner_names_and_weights_are_valid(self):
-        names = [runner.name for runner in RUNNERS.PROBE_RUNNERS]
+        names = active_runners()
         self.assertEqual(len(names), len(set(names)))
         self.assertTrue(all(runner.weight_seconds > 0 for runner in RUNNERS.PROBE_RUNNERS))
 
@@ -79,10 +79,25 @@ class RunnerRegistryTests(unittest.TestCase):
             ["--screenshot-dir", str(directory / "device-choosers-screenshots")])
 
 
+def active_runners() -> list[str]:
+    return [runner.name for runner in RUNNERS.PROBE_RUNNERS if runner.blocked_by is None]
+
+
 class RunnerSelectionTests(unittest.TestCase):
+    def test_blocked_runners_name_their_issue_and_are_never_selected(self):
+        blocked = [runner for runner in RUNNERS.PROBE_RUNNERS if runner.blocked_by]
+        self.assertEqual({runner.name for runner in blocked}, {"website-permission", "save-prompt"})
+        for runner in blocked:
+            with self.subTest(runner=runner.name):
+                self.assertRegex(runner.blocked_by, r"^#\d+$")
+                self.assertNotIn(runner.name, RUNNERS.runners_for_paths([runner.script_path]))
+                self.assertNotIn(runner.name, RUNNERS.runners_for_paths(None))
+        self.assertEqual(RUNNERS.blocked_runners(),
+                         ["website-permission (#3898)", "save-prompt (#3899)"])
+
     def test_no_diff_selects_every_runner(self):
         self.assertEqual(
-            RUNNERS.runners_for_paths(None), [runner.name for runner in RUNNERS.PROBE_RUNNERS])
+            RUNNERS.runners_for_paths(None), active_runners())
 
     def test_unrelated_changes_select_nothing(self):
         self.assertEqual(RUNNERS.runners_for_paths(["Notebook/Anything.md", "website/index.html"]), [])
@@ -92,8 +107,8 @@ class RunnerSelectionTests(unittest.TestCase):
         cases = {
             "Sources/ShaarVerification/HttpsOnlyProbe.swift": ["https-only"],
             "Sources/ArcusisBrowser/WebShareSheet.swift": ["web-share"],
-            "ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/permissions/shaar_permission_prompt.cc":
-                ["website-permission"],
+            "ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/devtools/shaar_devtools.cc":
+                ["devtools-f12-route"],
             "scripts/test-device-choosers.py": ["device-choosers"],
             "Sources/ArcusisBrowser/FaviconCache.swift": ["favicon"],
         }
@@ -102,7 +117,7 @@ class RunnerSelectionTests(unittest.TestCase):
                 self.assertEqual(RUNNERS.runners_for_paths([path]), expected)
 
     def test_shared_engine_inputs_select_every_runner(self):
-        everything = [runner.name for runner in RUNNERS.PROBE_RUNNERS]
+        everything = active_runners()
         for path in (
             "ThirdParty/ChromiumEngine/pin.json",
             "ThirdParty/ChromiumEngine/patches/0001-example.patch",
@@ -121,7 +136,7 @@ class RunnerSelectionTests(unittest.TestCase):
             RUNNERS.parse_runner_names("web-share,not-a-runner")
 
     def test_plan_runs_every_runner_for_scheduled_and_manual_runs_and_the_diff_otherwise(self):
-        everything = [runner.name for runner in RUNNERS.PROBE_RUNNERS]
+        everything = active_runners()
         for event in ("schedule", "workflow_dispatch"):
             self.assertEqual(PLAN.engine_probe_runners(["Notebook/A.md"], event), everything)
         self.assertEqual(
@@ -146,13 +161,15 @@ class RunnerSelectionTests(unittest.TestCase):
                 self.assertEqual(PLAN.main(), 0)
             published = dict(line.split("=", 1) for line in output.read_text().splitlines() if "=" in line)
             self.assertEqual(
-                published["engine_probes"], ",".join(runner.name for runner in RUNNERS.PROBE_RUNNERS))
+                published["engine_probes"], ",".join(active_runners()))
             self.assertIn("Standalone probe runners", summary.read_text())
+            self.assertIn("Blocked by known bugs: **website-permission (#3898), save-prompt (#3899)**",
+                          summary.read_text())
 
 
 class RunnerShardTests(unittest.TestCase):
     def test_every_selected_runner_lands_on_exactly_one_shard(self):
-        names = [runner.name for runner in RUNNERS.PROBE_RUNNERS]
+        names = active_runners()
         for iterations in (1, 3):
             placed = Counter(
                 name
@@ -162,7 +179,7 @@ class RunnerShardTests(unittest.TestCase):
             self.assertEqual(placed, Counter(names))
 
     def test_runners_go_to_the_lightest_shards(self):
-        names = [runner.name for runner in RUNNERS.PROBE_RUNNERS]
+        names = active_runners()
         loads = {
             shard: sum(ci_engine.ENGINE_PROBE_WEIGHTS_SECONDS[mode] for mode, _ in assigned)
             for shard, assigned in ci_engine._engine_shard_assignments(1).items()

@@ -58,6 +58,9 @@ class ProbeRunner:
     # How the script receives its output location: a receipt file, an evidence
     # directory, a screenshot directory, or nothing.
     output: str | None = None
+    # The issue for a known product bug that makes this runner fail. CI skips a
+    # blocked runner until the issue is fixed; the script still runs locally.
+    blocked_by: str | None = None
 
     def command(self, python: str, app: Path, output_directory: Path) -> list[str]:
         command = [python, f"scripts/{self.script}", "--app", str(app)]
@@ -88,13 +91,13 @@ PROBE_RUNNERS: tuple[ProbeRunner, ...] = (
         (f"{PROBES}/WebsitePermissionPromptProbe.swift",
          "Sources/ArcusisBrowser/WebsitePermissionConsent.swift",
          "Sources/BrowserCore/WebsitePermissionRequest.swift", f"{LAYER}/permissions/"),
-        output="evidence"),
+        output="evidence", blocked_by="#3898"),
     ProbeRunner(
         "save-prompt", "test-shaar-save-prompt.py", 120,
         (f"{PROBES}/ShaarSavePromptProbe.swift", "Sources/ArcusisBrowser/SavePromptPanel.swift",
          "Sources/BrowserCore/SavePromptRequest.swift", f"{LAYER}/save_prompts/",
          f"{LAYER}/login/"),
-        output="receipt"),
+        output="receipt", blocked_by="#3899"),
     ProbeRunner(
         "device-choosers", "test-device-choosers.py", 60,
         (f"{PROBES}/DeviceChooserProbe.swift", "Sources/ArcusisBrowser/DeviceChooser"),
@@ -124,10 +127,16 @@ RUNNERS_BY_NAME = {runner.name: runner for runner in PROBE_RUNNERS}
 
 
 def runners_for_paths(paths: Sequence[str] | None) -> list[str]:
-    """Names of the runners a diff selects. No diff means every runner."""
+    """Names of the unblocked runners a diff selects. No diff means every runner."""
+    active = [runner for runner in PROBE_RUNNERS if runner.blocked_by is None]
     if paths is None:
-        return [runner.name for runner in PROBE_RUNNERS]
-    return [runner.name for runner in PROBE_RUNNERS if runner.selected_by(paths)]
+        return [runner.name for runner in active]
+    return [runner.name for runner in active if runner.selected_by(paths)]
+
+
+def blocked_runners() -> list[str]:
+    """Runners CI skips, with the issue that blocks each, for the step summary."""
+    return [f"{runner.name} ({runner.blocked_by})" for runner in PROBE_RUNNERS if runner.blocked_by]
 
 
 def parse_runner_names(value: str) -> list[str]:

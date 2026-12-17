@@ -61,10 +61,17 @@ export function Footer(): string {
       "Learn",
       [
         ["/handbook/", "Handbook"],
-        ["/privacy/", "Privacy"],
         ["/verification/", "Security"],
-        ["/license/", "License & credits"],
-        ["/notice/", "Notices"],
+      ],
+    ],
+    [
+      "Legal",
+      [
+        ["/legal/", "Legal"],
+        ["/privacy/", "Privacy"],
+        ["/terms/", "License agreement"],
+        ["/website-terms/", "Website terms"],
+        ["/copyright/", "Copyright & notices"],
       ],
     ],
     [
@@ -80,5 +87,5 @@ export function Footer(): string {
       <div class="footer-brand">${Wordmark()}<p>A native Mac browser built on Chromium.</p></div>
       ${groups.map(([title, items]) => `<div class="footer-group"><h2>${title}</h2>${items.map(([href, label]) => `<a href="${href}">${label}</a>`).join("")}</div>`).join("")}
     </div>
-    <div class="footer-bottom wrap"><small>© 2026 Arcusis. All rights reserved.</small><span class="mono">Shaar ${release.version} · MPL-2.0</span><a class="mono" href="#top">Back to top ↑</a></div></footer>`;
+    <div class="footer-bottom wrap"><small>© 2026 Arcusis LTD. All rights reserved.</small><span class="mono">Shaar ${release.version} · MPL-2.0</span><a class="mono" href="#top">Back to top ↑</a></div></footer>`;
 }

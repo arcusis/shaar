@@ -36,3 +36,10 @@ Shaar bundles the official Chrome Web Store CRX packages for local development p
 - **License text:** [ThirdParty/axe-core/LICENSE](ThirdParty/axe-core/LICENSE).
 - **Third-party notices:** [ThirdParty/axe-core/LICENSE-3RD-PARTY.txt](ThirdParty/axe-core/LICENSE-3RD-PARTY.txt).
 - **Use:** injected into the inspected page only for the duration of a user-started audit; its `window.axe` global is restored or removed afterward.
+
+## EasyList tracker domain rules
+
+- **Component:** domain rules from EasyPrivacy tracking-server lists, with a short supplemental list, bundled as `Resources/Privacy/tracker-domains.json` for private-window tracker protection.
+- **Source:** [easylist/easylist](https://github.com/easylist/easylist); the upstream revision and source file hashes are recorded in the data file.
+- **License:** [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/).
+- **Attribution:** The EasyList authors (https://easylist.to/).

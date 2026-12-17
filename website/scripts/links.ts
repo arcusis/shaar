@@ -29,6 +29,12 @@ export function localTarget(root: string, url: URL): string | undefined {
   return options.find((option) => existsSync(option) && statSync(option).isFile());
 }
 
+// A mailto: link is allowed only on a clickable anchor and only for one plain address.
+function isEmailLink(elementName: string, url: URL): boolean {
+  if (elementName !== "a" && elementName !== "area") return false;
+  return !url.search && /^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(url.pathname);
+}
+
 function cssAssetURLs(css: string): string[] {
   const urls: string[] = [];
   let position = 0;
@@ -160,6 +166,7 @@ export function checkLinks(root: string): { errors: string[]; external: string[]
           errors.push(`${path}: invalid URL ${value}`);
           continue;
         }
+        if (url.protocol === "mailto:" && isEmailLink(element.localName, url)) continue;
         if (url.protocol !== "https:") {
           errors.push(`${path}: unsupported protocol ${value}`);
           continue;

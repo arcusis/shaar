@@ -50,14 +50,14 @@ Shared triggers select every runner: the pinned engine (`pin.json`, `source-buil
 | --- | --- | --- |
 | `https-only` | `--probe-https-only` | Two short launches. Proves public HTTP upgrades and the off setting loads HTTP. A silent regression here downgrades users' connections. |
 | `website-permission` | `--probe-website-permission` | One launch covers camera, microphone, location, notifications, MIDI and protocol handlers, including the deny path. Security relevant. |
-| `save-prompt` | `--save-prompt-probe` | One launch for password, card and address prompts and the never-save path. Replaces the largest group of text tests. |
+| `save-prompt` | `--save-prompt-probe` | One launch: a password offer is declined, and card and address prompts are saved and dismissed. Replaces the largest group of text tests. |
 | `device-choosers` | `--probe-device-choosers` | One launch for Web Serial, Bluetooth, USB and HID; proves each call returns without stalling the main thread and reaches the native chooser. Screenshots kept as evidence. |
 | `web-share` | `--probe-web-share` | One short launch for the native share sheet. |
 | `platform-prompts` | `--probe-platform-prompts` | One launch proving a page title cannot open the screen-sharing picker and a bound request can. Includes a fixed 30 s crash-report wait. |
 | `favicon` | `--probe-favicon-url` | Two launches proving favicons persist and restore after relaunch (#1045). |
 | `devtools-f12-route` | `--devtools-f12-route` | One launch proving F12 and the shortcut open the docked Chromium DevTools. |
 
-A runner whose probe found a real product bug carries `blocked_by` with the issue. CI skips it, and the plan's step summary lists it, until the fix lands; the script still runs locally. The first runs against engine 62 blocked `website-permission` (#3898: a registered `web+` handler is never used) and `save-prompt` (#3899: save offers never reach the app). Clear `blocked_by` in the fixing pull request so the runner proves the fix.
+A runner whose probe found a real product bug carries `blocked_by` with the issue. CI skips it, and the plan's step summary lists it, until the fix lands; the script still runs locally. The first runs against engine 62 blocked `website-permission` (#3898: a registered `web+` handler is never used) and `save-prompt` (#3899: browser windows declined every save offer, not only passwords; see [[Save_Offers]]). Clear `blocked_by` in the fixing pull request so the runner proves the fix; #3899 cleared it for `save-prompt`.
 
 Estimated runtimes in the registry are planning numbers taken from each script's own timeout and launch count. After the first full runs, replace them with the `seconds` recorded in each shard's `commands.json`.
 

@@ -39,6 +39,7 @@
 - [[Shaar_Inspector_Redesign]]
 - [[Private_Browsing]]
 - [[External_App_Consent]]
+- [[Save_Offers]]
 - [[Find_In_Page]]
 - [[Renderer_Recovery]]
 - [[Launch_Experience]]

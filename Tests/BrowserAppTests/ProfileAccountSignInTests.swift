@@ -85,7 +85,7 @@ struct ProfileAccountSignInTests {
 
     let tab = try #require(flow.store.session.selectedSpace.selectedTab)
     await waitForTabOwner(events.router, tabID: tab.id, windowID: flow.engine.windowID)
-    #expect(!flow.engine.allowsSavePrompts)
+    #expect(flow.engine.savePromptKinds.isEmpty)
     #expect(events.router.tabOwnerWindowID(for: tab.id.uuidString) == flow.engine.windowID)
 
     let payload = savePromptPayload(
@@ -128,7 +128,7 @@ struct ProfileAccountSignInTests {
     #expect(NSApp.windows.compactMap { $0 as? ShaarSavePromptPanel }.allSatisfy { !$0.isVisible })
   }
 
-  @Test func normalBrowserWindowStillPresentsSavePasswordPrompt() async throws {
+  @Test func browserWindowDeclinesPasswordOffersAndPresentsCardOffers() async throws {
     let runtime = SignInWindowTestRuntime()
     let events = BrowserRuntimeEvents(runtime: runtime)
     let profile = BrowserProfile(id: UUID(), name: "Personal")
@@ -142,7 +142,8 @@ struct ProfileAccountSignInTests {
     let windowID = "normal-window"
     try runtime.createWindowID(windowID)
     let engine = try BrowserEngine(
-      events: events, windowID: windowID, store: store, presentsNativePanels: false)
+      events: events, windowID: windowID, store: store, presentsNativePanels: false,
+      savePromptKinds: SavePromptRequest.Kind.browserWindowOffers)
     defer {
       engine.savePromptPresenter.close()
       engine.suspensionTask?.cancel()
@@ -152,23 +153,33 @@ struct ProfileAccountSignInTests {
     engine.reconcile()
 
     await waitForTabOwner(events.router, tabID: tab.id, windowID: windowID)
-    #expect(engine.allowsSavePrompts)
+    #expect(engine.savePromptKinds == [.card, .address])
     #expect(events.router.tabOwnerWindowID(for: tab.id.uuidString) == windowID)
 
-    let payload = savePromptPayload(
-      id: "103", profileID: profile.id, tabID: tab.id, windowID: windowID,
-      origin: "https://accounts.example.com", pageURL: tab.url.absoluteString)
-    runtime.onSavePromptRequest?(payload)
+    runtime.onSavePromptRequest?(
+      savePromptPayload(
+        id: "103", profileID: profile.id, tabID: tab.id, windowID: windowID,
+        origin: "https://accounts.example.com", pageURL: tab.url.absoluteString))
 
-    #expect(store.savePrompt?.id == "103")
-    #expect(store.savePrompt?.kind == .password)
-    #expect(runtime.resolvedSavePrompts.isEmpty)
-    #expect(events.router.owns(.savePrompt, id: "103"))
-
-    store.resolveSavePrompt("103", decision: .save)
     #expect(store.savePrompt == nil)
-    #expect(runtime.resolvedSavePrompts == ["103:save"])
+    #expect(engine.declinedSavePromptKind == .password)
+    #expect(runtime.resolvedSavePrompts == ["103:dismiss"])
     #expect(!events.router.owns(.savePrompt, id: "103"))
+
+    runtime.onSavePromptRequest?(
+      savePromptPayload(
+        id: "104", profileID: profile.id, tabID: tab.id, windowID: windowID,
+        origin: "https://accounts.example.com", pageURL: tab.url.absoluteString,
+        prompt: "card", detail: "Visa 1111"))
+
+    #expect(store.savePrompt?.id == "104")
+    #expect(store.savePrompt?.kind == .card)
+    #expect(events.router.owns(.savePrompt, id: "104"))
+
+    store.resolveSavePrompt("104", decision: .save)
+    #expect(store.savePrompt == nil)
+    #expect(runtime.resolvedSavePrompts == ["103:dismiss", "104:save"])
+    #expect(!events.router.owns(.savePrompt, id: "104"))
   }
 
   private func waitForTabOwner(
@@ -180,16 +191,17 @@ struct ProfileAccountSignInTests {
   }
 
   private func savePromptPayload(
-    id: String, profileID: UUID, tabID: UUID, windowID: String, origin: String, pageURL: String
+    id: String, profileID: UUID, tabID: UUID, windowID: String, origin: String, pageURL: String,
+    prompt: String = "password", detail: String = "user@example.com"
   ) -> [String: Any] {
     [
       "schemaVersion": 1,
       "kind": "savePromptRequested",
       "id": id,
-      "prompt": "password",
+      "prompt": prompt,
       "origin": origin,
       "pageURL": pageURL,
-      "detail": "user@example.com",
+      "detail": detail,
       "update": false,
       "profileID": profileID.uuidString,
       "tabID": tabID.uuidString,

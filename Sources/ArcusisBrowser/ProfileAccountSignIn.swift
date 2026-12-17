@@ -63,7 +63,7 @@ final class ProfileAccountSignIn {
     self.window = window
     configureSignInWindowForFullScreenHost(window)
     engine = try BrowserEngine(
-      events: events, windowID: id, store: store, allowsSavePrompts: false)
+      events: events, windowID: id, store: store, savePromptKinds: [])
     let title = SettingsL10n.format(
       "Sign in to %@ for %@", .string(provider.title), .string(profile.name))
     let hostView = SignInWindowHostView(
@@ -270,7 +270,7 @@ private final class SignInPopup {
     self.window = window
     configureSignInWindowForFullScreenHost(window)
     engine = try BrowserEngine(
-      events: events, windowID: id, store: store, allowsSavePrompts: false)
+      events: events, windowID: id, store: store, savePromptKinds: [])
     let hostView = SignInWindowHostView(
       frame: content.bounds, store: store, engine: engine, presentation: presentation,
       title: profile.name, cancel: cancel)

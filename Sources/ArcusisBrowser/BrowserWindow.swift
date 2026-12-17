@@ -51,7 +51,7 @@ struct BrowserWindow: View {
   }
 
   private var handoffURL: URL? {
-    BrowserHandoff.webURL(store.session.selectedPage?.tab.url)
+    BrowserHandoff.publishedURL(store.session.selectedPage?.tab.url, isPrivate: store.isPrivate)
   }
 
   var body: some View {

@@ -37,3 +37,11 @@ import Testing
   BrowserHandoff.continueBrowsing(activity) { _ in continued = true }
   #expect(!continued)
 }
+
+@Test func privateWindowsOfferNothingToHandoff() throws {
+  let url = try #require(URL(string: "https://handoff.example/private"))
+
+  #expect(BrowserHandoff.publishedURL(url, isPrivate: true) == nil)
+  #expect(BrowserHandoff.publishedURL(url, isPrivate: false) == url)
+  #expect(BrowserHandoff.publishedURL(nil, isPrivate: false) == nil)
+}

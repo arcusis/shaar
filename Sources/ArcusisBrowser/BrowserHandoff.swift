@@ -12,6 +12,12 @@ enum BrowserHandoff {
     return IncomingURLPolicy.url(from: url.absoluteString)
   }
 
+  /// The page a window may offer to Handoff. Private windows offer nothing,
+  /// so their pages never reach the user's other devices.
+  static func publishedURL(_ url: URL?, isPrivate: Bool) -> URL? {
+    isPrivate ? nil : webURL(url)
+  }
+
   @discardableResult
   static func update(
     _ activity: NSUserActivity, for url: URL?, title: String?

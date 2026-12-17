@@ -5,10 +5,7 @@
 
 """Exercise password, card, and address save prompts in a hidden verification bundle."""
 
-from __future__ import annotations
-
 import argparse
-from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -22,6 +19,7 @@ import sys
 import tempfile
 import threading
 import time
+from typing import NamedTuple, Optional
 from urllib.parse import urlsplit
 
 if str(Path(__file__).resolve().parent) not in sys.path:
@@ -60,13 +58,17 @@ PROMPT_NAMES = (
     "card-save", "card-dismiss", "address-save", "address-dismiss",
 )
 PROBE_TIMEOUT_SECONDS = 180
+OUTPUT_TAIL_LINES = 400
+FIXTURE_SECRETS = {
+    "parity-secret": "<fixture-secret>", "never-secret": "<fixture-secret>",
+    "dismiss-secret": "<fixture-secret>", "4111111111111111": "<fixture-card>",
+}
 
 
-@dataclass(frozen=True)
-class ProbeRun:
+class ProbeRun(NamedTuple):
     """The app's exit code and output, including the output captured before a timeout."""
 
-    returncode: int | None
+    returncode: Optional[int]
     output: str
     timed_out: bool
 
@@ -92,6 +94,25 @@ def run_probe(command, environment, timeout=PROBE_TIMEOUT_SECONDS):
     return ProbeRun(
         returncode=result.returncode, output=result.stdout + "\n" + result.stderr,
         timed_out=False)
+
+
+def output_tail(output, lines=OUTPUT_TAIL_LINES):
+    """The app's last log lines with fixture secrets masked, for runs that stall or fail."""
+    tail = []
+    for line in output.splitlines()[-lines:]:
+        for secret, mask in FIXTURE_SECRETS.items():
+            line = line.replace(secret, mask)
+        tail.append(line[:500])
+    return "\n".join(tail) + "\n"
+
+
+def write_output_tail(output, receipt):
+    destination = receipt.with_name(f"{receipt.stem}.output.txt")
+    if destination.is_symlink():
+        return None
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_text(output_tail(output))
+    return str(destination)
 
 
 def diagnostic_stages(output):
@@ -507,6 +528,8 @@ def main():
         "partialReport": report.get("partial") is True,
         "probeProgress": report.get("progress"),
         "probeReport": report_copy,
+        "outputLines": len(run.output.splitlines()),
+        "outputTail": write_output_tail(run.output, options.receipt),
         "locale": options.locale,
         "passwordOnly": options.password_only,
         "allWindowsHidden": report.get("allWindowsHidden"),

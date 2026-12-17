@@ -331,6 +331,13 @@ class SavePromptTimeoutEvidenceTests(unittest.TestCase):
             self.assertIsNone(PROBE.copy_probe_report(report, receipt))
             self.assertEqual(outside.read_text(), "preserve this")
 
+    def test_output_tail_masks_fixture_secrets_and_keeps_the_last_lines(self):
+        output = "\n".join(f"line {index}" for index in range(10))
+        output += "\nfilled parity-secret and 4111111111111111\n"
+        tail = PROBE.output_tail(output, lines=3)
+        self.assertEqual(
+            tail, "line 8\nline 9\nfilled <fixture-secret> and <fixture-card>\n")
+
     def test_unreadable_or_missing_report_reads_as_empty(self):
         with tempfile.TemporaryDirectory() as temporary:
             report = Path(temporary) / "report.json"

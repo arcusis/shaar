@@ -1,0 +1,140 @@
+diff --git a/chrome/browser/extensions/updater/chrome_update_client_config.cc b/chrome/browser/extensions/updater/chrome_update_client_config.cc
+--- a/chrome/browser/extensions/updater/chrome_update_client_config.cc
++++ b/chrome/browser/extensions/updater/chrome_update_client_config.cc
+@@ -173,6 +173,15 @@ void ExtensionActivityDataService::OnExtensionPrefsWillBeDestroyed(
+   extension_prefs_ = nullptr;
+ }
+ 
++// Shaar keeps ungoogled-chromium's placeholder hosts for the component
++// updater and contacts Google only to update Chrome Web Store extensions.
++constexpr char kShaarWebStoreUpdateURL[] =
++    "https://update.googleapis.com/service/update2/json";
++
++bool IsShaarEmbedder() {
++  return base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder");
++}
++
+ }  // namespace
+ 
+ // For privacy reasons, requires encryption of the component updater
+@@ -224,6 +233,9 @@ std::vector<GURL> ChromeUpdateClientConfig::UpdateUrl() const {
+   if (url_override_.has_value()) {
+     return {*url_override_};
+   }
++  if (IsShaarEmbedder()) {
++    return {GURL(kShaarWebStoreUpdateURL)};
++  }
+   return impl_.UpdateUrl();
+ }
+ 
+@@ -232,6 +244,10 @@ std::vector<GURL> ChromeUpdateClientConfig::PingUrl() const {
+   if (url_override_.has_value()) {
+     return {*url_override_};
+   }
++  // Shaar sends no install, update or uninstall event pings to Google.
++  if (IsShaarEmbedder()) {
++    return {};
++  }
+   return impl_.PingUrl();
+ }
+ 
+@@ -289,8 +305,10 @@ ChromeUpdateClientConfig::GetNetworkFetcherFactory() {
+                 // Only extension updates that require authentication are served
+                 // from chrome.9oo91e.qjz9zk, so send cookies if and only if that
+                 // is the download domain.
++                // Shaar never attaches cookies to extension update requests.
+                 base::BindRepeating([](const GURL& url) {
+-                  return url.DomainIs("chrome.9oo91e.qjz9zk");
++                  return !IsShaarEmbedder() &&
++                         url.DomainIs("chrome.9oo91e.qjz9zk");
+                 })));
+   }
+   return network_fetcher_factory_;
+@@ -414,4 +432,8 @@ bool ChromeUpdateClientConfig::IsConnectionMetered() const {
+   return impl_.IsConnectionMetered();
+ }
+ 
++bool ChromeUpdateClientConfig::AllowsUpdateChecks() const {
++  return IsShaarEmbedder();
++}
++
+ }  // namespace extensions
+diff --git a/chrome/browser/extensions/updater/chrome_update_client_config.h b/chrome/browser/extensions/updater/chrome_update_client_config.h
+--- a/chrome/browser/extensions/updater/chrome_update_client_config.h
++++ b/chrome/browser/extensions/updater/chrome_update_client_config.h
+@@ -91,6 +91,7 @@ class ChromeUpdateClientConfig : public update_client::Configurator {
+   std::vector<std::string> GetRequiredComponents() const override;
+ #endif
+   bool IsConnectionMetered() const override;
++  bool AllowsUpdateChecks() const override;
+ 
+  protected:
+   friend class base::RefCountedThreadSafe<ChromeUpdateClientConfig>;
+diff --git a/chrome/browser/extensions/updater/extension_updater.cc b/chrome/browser/extensions/updater/extension_updater.cc
+--- a/chrome/browser/extensions/updater/extension_updater.cc
++++ b/chrome/browser/extensions/updater/extension_updater.cc
+@@ -14,6 +14,7 @@
+ #include <vector>
+ 
+ #include "base/auto_reset.h"
++#include "base/command_line.h"
+ #include "base/files/file_path.h"
+ #include "base/files/file_util.h"
+ #include "base/functional/bind.h"
+@@ -92,6 +93,14 @@ bool g_skip_scheduled_checks_for_tests = false;
+ 
+ bool g_force_use_update_service_for_tests = false;
+ 
++// Shaar reports only Chrome Web Store installs to Google's update service. A
++// developer or test store URL (--apps-gallery-update-url) is not Google's.
++bool ShaarLimitsGoogleUpdatesToStoreItems() {
++  return base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder") &&
++         extension_urls::GetWebstoreUpdateUrl() ==
++             extension_urls::GetDefaultWebstoreUpdateUrl();
++}
++
+ // When we've computed a days value, we want to make sure we don't send a
+ // negative value (due to the system clock being set backwards, etc.), since -1
+ // is a special sentinel value that means "never pinged", and other negative
+@@ -422,6 +431,13 @@ void ExtensionUpdater::EraseUnupdatableIds(std::set<ExtensionId>& ids) const {
+       if (!Manifest::IsAutoUpdateableLocation(extension->location())) {
+         return true;
+       }
++      // Never send the ID of an extension that is not from the store to
++      // Google's update service.
++      if (ShaarLimitsGoogleUpdatesToStoreItems() &&
++          !extension->from_webstore() &&
++          CanUseUpdateService(extension, nullptr)) {
++        return true;
++      }
+     } else {
+       // Remove pending extensions that aren't from an autoupdatable
+       // source.
+diff --git a/components/update_client/configurator.h b/components/update_client/configurator.h
+--- a/components/update_client/configurator.h
++++ b/components/update_client/configurator.h
+@@ -157,6 +157,10 @@ class Configurator : public base::RefCountedThreadSafe<Configurator> {
+ 
+   virtual bool IsConnectionMetered() const = 0;
+ 
++  // ungoogled-chromium blocks every update check. Shaar lets a configurator
++  // opt back in; only the Chrome Web Store extension updater does.
++  virtual bool AllowsUpdateChecks() const { return false; }
++
+  protected:
+   friend class base::RefCountedThreadSafe<Configurator>;
+ 
+diff --git a/components/update_client/update_checker.cc b/components/update_client/update_checker.cc
+--- a/components/update_client/update_checker.cc
++++ b/components/update_client/update_checker.cc
+@@ -104,7 +104,9 @@ void UpdateCheckerImpl::CheckForUpdates(
+     scoped_refptr<UpdateContext> context,
+     const base::flat_map<std::string, std::string>& additional_attributes,
+     UpdateCheckCallback update_check_callback) {
+-  return;
++  if (!config_->AllowsUpdateChecks()) {
++    return;
++  }
+   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+ 
+   update_check_callback_ = std::move(update_check_callback);

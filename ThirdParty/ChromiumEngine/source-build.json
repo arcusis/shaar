@@ -691,6 +691,10 @@
     {
       "file": "ThirdParty/ChromiumEngine/patches/0167-shaar-global-extension-storage.patch",
       "sha256": "9dbf5d1f4910bf680d3adb9e45949e52f54c502d30dce469c32484107b8021bb"
+    },
+    {
+      "file": "ThirdParty/ChromiumEngine/patches/0182-shaar-web-store-extension-updates.patch",
+      "sha256": "5e1879e5747a63421abc5476f21e8d7a5f12f24d3e58a9434435a77806235401"
     }
   ],
   "devtoolsFrontend157": {

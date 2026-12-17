@@ -14,6 +14,7 @@
 - [[Sidebar_Tab_Organization]]
 - [[Closed_Tab_Recovery]]
 - [[Extension_Consent]]
+- [[Extension_Updates]]
 - [[Media_Consent]]
 - [[Media_Playback]]
 - [[HTML5_Fullscreen_Video]]

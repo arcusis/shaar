@@ -116,6 +116,11 @@ PROBE_RUNNERS: tuple[ProbeRunner, ...] = (
         (f"{PROBES}/ShaarFirstTabProbe.swift", "Sources/ArcusisBrowser/FaviconCache.swift",
          "Sources/ArcusisBrowser/BrowserStoreFavicons.swift")),
     ProbeRunner(
+        "extension-update", "test-extension-update.py", 45,
+        (f"{PROBES}/ExtensionUpdateProbe.swift",
+         "Sources/ArcusisBrowser/ExtensionManagerModel.swift", f"{LAYER}/extensions/"),
+        output="receipt", blocked_by="#3896"),
+    ProbeRunner(
         "devtools-f12-route", "test-devtools-f12-route.py", 90,
         (f"{PROBES}/ShaarDevToolsF12RouteSmoke.swift",
          "Sources/ArcusisBrowser/BrowserEngineDevTools.swift",

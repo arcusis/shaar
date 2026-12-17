@@ -67,6 +67,9 @@ enum ShaarVerificationMain {
     if CommandLine.arguments.contains("--probe-https-only") {
       exit(HttpsOnlyProbe.run(arguments: CommandLine.arguments))
     }
+    if CommandLine.arguments.contains("--probe-extension-update") {
+      exit(ExtensionUpdateProbe.run(arguments: CommandLine.arguments))
+    }
     if CommandLine.arguments.contains("--probe-platform-prompts") {
       exit(PlatformPromptProbe.run(arguments: CommandLine.arguments))
     }

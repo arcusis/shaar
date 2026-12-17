@@ -91,7 +91,7 @@ PROBE_RUNNERS: tuple[ProbeRunner, ...] = (
         (f"{PROBES}/WebsitePermissionPromptProbe.swift",
          "Sources/ArcusisBrowser/WebsitePermissionConsent.swift",
          "Sources/BrowserCore/WebsitePermissionRequest.swift", f"{LAYER}/permissions/"),
-        output="evidence", blocked_by="#3898"),
+        output="evidence"),
     ProbeRunner(
         "save-prompt", "test-shaar-save-prompt.py", 120,
         (f"{PROBES}/ShaarSavePromptProbe.swift", "Sources/ArcusisBrowser/SavePromptPanel.swift",
@@ -115,6 +115,11 @@ PROBE_RUNNERS: tuple[ProbeRunner, ...] = (
         "favicon", "test-shaar-favicon.py", 60,
         (f"{PROBES}/ShaarFirstTabProbe.swift", "Sources/ArcusisBrowser/FaviconCache.swift",
          "Sources/ArcusisBrowser/BrowserStoreFavicons.swift")),
+    ProbeRunner(
+        "extension-update", "test-extension-update.py", 45,
+        (f"{PROBES}/ExtensionUpdateProbe.swift",
+         "Sources/ArcusisBrowser/ExtensionManagerModel.swift", f"{LAYER}/extensions/"),
+        output="receipt"),
     ProbeRunner(
         "devtools-f12-route", "test-devtools-f12-route.py", 90,
         (f"{PROBES}/ShaarDevToolsF12RouteSmoke.swift",

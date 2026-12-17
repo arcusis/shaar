@@ -35,6 +35,8 @@ UNIT_COVERAGE_EXCLUDES = {
     ("ShaarVerification", "ExtensionGlobalSharingProbe.swift"),
     # Camera and microphone choice needs an engine with ABI minor 21 and its fake devices.
     ("ShaarVerification", "MediaDeviceChoiceProbe.swift"),
+    # Extension updates need a staged engine with ABI minor 21 and a loopback update server.
+    ("ShaarVerification", "ExtensionUpdateProbe.swift"),
     # The deleted private window and its native-session replacement are covered by the hosted
     # private-window and private-multitab engine shards. Shared BrowserWindow UI stays measured.
     ("ArcusisBrowser", "PrivateBrowserWindow.swift"),

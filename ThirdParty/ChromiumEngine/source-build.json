@@ -49,9 +49,9 @@
   },
   "layer": {
     "path": "ThirdParty/ChromiumEngine/layer",
-    "sha256": "1018d0edf09050dc9d988ab6d5eebf2ae4ed6ebcbcb0670686341c9810dc24ef",
+    "sha256": "0dbb7d4b43cfaf24c8ad0becd3dfd64f657cbba0979a9f615120237e2b250a21",
     "files": {
-      "chrome/browser/shaar/BUILD.gn": "697130c8dc2b49878e33ddab9cbdd47aa2c7cd2c85ded35d59a0a9ef24804ef1",
+      "chrome/browser/shaar/BUILD.gn": "f9881652bc266aea881fc45675115b7da4db1e7a09822b32e019c11f93e00ef6",
       "chrome/browser/shaar/bookmarks/shaar_bookmarks.cc": "da94500fa2d7b3106d58dcf3afc2f46072c6cc57a6e1868d1cdd132cafa714fd",
       "chrome/browser/shaar/bookmarks/shaar_bookmarks.h": "15cd5f6fc6ee7c998f5c04e8e0bb9e6c9d5c276cd7ab810a22b83c6ef849cdb5",
       "chrome/browser/shaar/bookmarks/shaar_bookmarks_lifecycle_adapter.cc": "02f28526c3d8d14b9efc59973dd8269650d079613085f4d910c2901aba020de7",
@@ -83,7 +83,7 @@
       "chrome/browser/shaar/extensions/shaar_extensions.cc": "1470a3491f430f23aa5ffc673823e2bca0bf8fda369fd07d2b1112ad92adf972",
       "chrome/browser/shaar/extensions/shaar_extensions.h": "e8c39803e5aca889134949099abb44693f369aa2fffbcba475822aa870cacd05",
       "chrome/browser/shaar/extensions/shaar_extensions_lifecycle_adapter.cc": "0a403a02375145b322b96a56218565f3aa05920158fea5257d3fb363e497b0e5",
-      "chrome/browser/shaar/extensions/shaar_extensions_unittest.cc": "6eda1d05bc6982ee1639cd6d4abefcf7008e14cac24e0f3060238d3c00835d80",
+      "chrome/browser/shaar/extensions/shaar_extensions_unittest.cc": "9f471076bae53446b7a4760be6500610ad608253bed56171bbff2ac3372fc78a",
       "chrome/browser/shaar/extensions/shaar_global_extension_operation.cc": "9978de497f911975723354a4dbd1051d9f92e4ebef5d47db20dc94b8e2dbb556",
       "chrome/browser/shaar/extensions/shaar_global_extension_operation.h": "2c30ee00c9d01d2195f1c0eaa3dba4b9c7598b8c416552f4b9cc934ffa0d2890",
       "chrome/browser/shaar/extensions/shaar_global_extension_storage.cc": "4e8f01f45464ca5244a3bf3001ea022f5c189af62f039926a58600d2a41e26ed",
@@ -101,7 +101,7 @@
       "chrome/browser/shaar/find/shaar_find_unittest.cc": "a5e837e6a2ce74857a8fa1b1fec4ec87e8f6ff7220b1bf8aca14dd5ffaed7e3d",
       "chrome/browser/shaar/find/shaar_page_zoom.cc": "73e29bcc3428dfab8cbf51fd2fb574693d96e30c21bd8c03a1acfb5af6a527bf",
       "chrome/browser/shaar/find/shaar_page_zoom.h": "4759ade60c474f9b1fee859bbe83f5db04215e47630ca4ec25e16c256462edad",
-      "chrome/browser/shaar/find/shaar_page_zoom_unittest.cc": "1e1817f167f79d69c98933a8f84dd7f25bf0e8d397319b8a4aac572f66190ac9",
+      "chrome/browser/shaar/find/shaar_page_zoom_unittest.cc": "730d75a3f065b2780964f47fb16a6f053b564ada7ea9a08e79bafc3bdbea7396",
       "chrome/browser/shaar/history/shaar_history.cc": "360ecae799f30fc9c0bf94f878ed7cfac9f5f60cc969a873e46abe7be73c12ea",
       "chrome/browser/shaar/history/shaar_history.h": "be7cf95eec6c7accc48a4cb28acb59577ceb6822407fddc4d665c3ee0532c579",
       "chrome/browser/shaar/history/shaar_history_lifecycle_adapter.cc": "a84c4e8775c8d68e96f7c60912d0aafffa810db257d41db31c5a17337944d084",
@@ -134,6 +134,7 @@
       "chrome/browser/shaar/permissions/shaar_permission_prompt.cc": "255abe5f8dc8e72ae925f75502a375d26925988384c6b4b66e4f2b2f0e4ddf64",
       "chrome/browser/shaar/permissions/shaar_permission_prompt.h": "c8c4ec3ee8391a793606bf58420931929eb96589655b93595db54345c3cce961",
       "chrome/browser/shaar/permissions/shaar_permission_prompt_unittest.cc": "354083dcf177da9639269a75415a8065eb37b1a0288528edf7ea870389df1741",
+      "chrome/browser/shaar/permissions/shaar_protocol_handler_registry_unittest.cc": "e8d5647f1f4cb886ec426d4edfd02f94a914eaaeef2e0b03245e36f6ef9fd623",
       "chrome/browser/shaar/printing/shaar_print.cc": "4769912db78a8aef61ccb39af2a0b29015b1c2f1927b2ef7883d0bc252330f61",
       "chrome/browser/shaar/printing/shaar_print.h": "75702575ca0da2e29d0ada6def1f6c907bb29680392f8e900ab49eb60483f0a5",
       "chrome/browser/shaar/private_sessions/shaar_private_sessions.cc": "74531ec3fb27f854203e68114342ad4a7533bec509d128dc71fbdb9c9ff99beb",
@@ -691,6 +692,14 @@
     {
       "file": "ThirdParty/ChromiumEngine/patches/0167-shaar-global-extension-storage.patch",
       "sha256": "9dbf5d1f4910bf680d3adb9e45949e52f54c502d30dce469c32484107b8021bb"
+    },
+    {
+      "file": "ThirdParty/ChromiumEngine/patches/0182-shaar-web-store-extension-updates.patch",
+      "sha256": "5e1879e5747a63421abc5476f21e8d7a5f12f24d3e58a9434435a77806235401"
+    },
+    {
+      "file": "ThirdParty/ChromiumEngine/patches/0183-shaar-keep-site-protocol-handlers-in-browser.patch",
+      "sha256": "9444fab794ef9fd2b8401d0657de752dcd090d5df67155d7f24b6e64cf19ba81"
     }
   ],
   "devtoolsFrontend157": {

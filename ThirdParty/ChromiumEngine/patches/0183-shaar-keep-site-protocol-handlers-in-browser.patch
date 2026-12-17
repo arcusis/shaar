@@ -1,0 +1,143 @@
+diff --git a/chrome/browser/custom_handlers/chrome_protocol_handler_registry_delegate.cc b/chrome/browser/custom_handlers/chrome_protocol_handler_registry_delegate.cc
+--- a/chrome/browser/custom_handlers/chrome_protocol_handler_registry_delegate.cc
++++ b/chrome/browser/custom_handlers/chrome_protocol_handler_registry_delegate.cc
+@@ -7,6 +7,7 @@
+ #include <utility>
+ 
+ #include "base/check_op.h"
++#include "base/command_line.h"
+ #include "base/functional/bind.h"
+ #include "build/build_config.h"
+ #include "chrome/browser/profiles/profile_io_data.h"
+@@ -20,6 +21,17 @@ class PrefService;
+ using content::BrowserThread;
+ using content::ChildProcessSecurityPolicy;
+ 
++namespace {
++
++// Shaar keeps website protocol handlers inside the browser. It never makes
++// itself the system default app for a scheme, so the in-browser handler must
++// not depend on the operating system's default-app registration either.
++bool IsShaarEmbedder() {
++  return base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder");
++}
++
++}  // namespace
++
+ ChromeProtocolHandlerRegistryDelegate::ChromeProtocolHandlerRegistryDelegate() =
+     default;
+ 
+@@ -46,6 +58,9 @@ bool ChromeProtocolHandlerRegistryDelegate::IsExternalHandlerRegistered(
+ void ChromeProtocolHandlerRegistryDelegate::RegisterWithOSAsDefaultClient(
+     const std::string& protocol,
+     DefaultClientCallback callback) {
++  if (IsShaarEmbedder()) {
++    return;
++  }
+   // The worker pointer is reference counted. While it is running, the
+   // sequence it runs on will hold references it will be automatically freed
+   // once all its tasks have finished.
+@@ -68,6 +83,9 @@ void ChromeProtocolHandlerRegistryDelegate::CheckDefaultClientWithOS(
+ // If true default protocol handlers will be removed if the OS level
+ // registration for a protocol is no longer Chrome.
+ bool ChromeProtocolHandlerRegistryDelegate::ShouldRemoveHandlersNotInOS() {
++  if (IsShaarEmbedder()) {
++    return false;
++  }
+ #if BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS)
+   // We don't do this on Linux as the OS registration there is not reliable,
+   // and Chrome OS doesn't have any notion of OS registration.
+@@ -80,6 +98,12 @@ bool ChromeProtocolHandlerRegistryDelegate::ShouldRemoveHandlersNotInOS() {
+ #endif
+ }
+ 
++// A handler that an older Shaar build saved without its default flag (it
++// cleared the flag when macOS named another default app) works again.
++bool ChromeProtocolHandlerRegistryDelegate::ShouldRestoreMissingDefaults() {
++  return IsShaarEmbedder();
++}
++
+ void ChromeProtocolHandlerRegistryDelegate::
+     OnSetAsDefaultClientForSchemeFinished(
+         const std::string& protocol,
+diff --git a/chrome/browser/custom_handlers/chrome_protocol_handler_registry_delegate.h b/chrome/browser/custom_handlers/chrome_protocol_handler_registry_delegate.h
+--- a/chrome/browser/custom_handlers/chrome_protocol_handler_registry_delegate.h
++++ b/chrome/browser/custom_handlers/chrome_protocol_handler_registry_delegate.h
+@@ -35,6 +35,7 @@ class ChromeProtocolHandlerRegistryDelegate
+   void CheckDefaultClientWithOS(const std::string& protocol,
+                                 DefaultClientCallback callback) override;
+   bool ShouldRemoveHandlersNotInOS() override;
++  bool ShouldRestoreMissingDefaults() override;
+ 
+  private:
+   // Gets the callback for DefaultSchemeClientWorker.
+diff --git a/components/custom_handlers/protocol_handler_registry.cc b/components/custom_handlers/protocol_handler_registry.cc
+--- a/components/custom_handlers/protocol_handler_registry.cc
++++ b/components/custom_handlers/protocol_handler_registry.cc
+@@ -257,8 +257,13 @@ void ProtocolHandlerRegistry::InitProtocolSettings() {
+   RegisterProtocolHandlersFromPref(prefs::kRegisteredProtocolHandlers, USER);
+   IgnoreProtocolHandlersFromPref(prefs::kPolicyIgnoredProtocolHandlers, POLICY);
+   IgnoreProtocolHandlersFromPref(prefs::kIgnoredProtocolHandlers, USER);
++  const bool restored_defaults =
++      delegate_->ShouldRestoreMissingDefaults() && RestoreMissingDefaults();
+ 
+   is_loading_ = false;
++  if (restored_defaults) {
++    Save();
++  }
+ 
+   // For each default protocol handler, check that we are still registered
+   // with the OS as the default application.
+@@ -710,6 +715,26 @@ void ProtocolHandlerRegistry::SetDefault(const ProtocolHandler& handler) {
+   }
+ }
+ 
++bool ProtocolHandlerRegistry::RestoreMissingDefaults() {
++  bool restored = false;
++  for (const auto& [protocol, handlers] : user_protocol_handlers_) {
++    if (default_handlers_.contains(protocol)) {
++      continue;
++    }
++    auto candidate =
++        std::ranges::find_if(handlers, [this](const ProtocolHandler& handler) {
++          return !IsIgnored(handler);
++        });
++    if (candidate == handlers.end()) {
++      continue;
++    }
++    // A copy, because SetDefault() reorders the registered handlers.
++    SetDefault(ProtocolHandler(*candidate));
++    restored = true;
++  }
++  return restored;
++}
++
+ void ProtocolHandlerRegistry::InsertHandler(const ProtocolHandler& handler) {
+   DCHECK_CURRENTLY_ON(BrowserThread::UI);
+   auto p = protocol_handlers_.find(handler.protocol());
+diff --git a/components/custom_handlers/protocol_handler_registry.h b/components/custom_handlers/protocol_handler_registry.h
+--- a/components/custom_handlers/protocol_handler_registry.h
++++ b/components/custom_handlers/protocol_handler_registry.h
+@@ -72,6 +72,11 @@ class ProtocolHandlerRegistry : public KeyedService {
+                                           DefaultClientCallback callback) = 0;
+     virtual bool ShouldRemoveHandlersNotInOS() = 0;
+ 
++    // Shaar: whether a scheme whose user handlers lost their default (an
++    // older build cleared it when the OS default app was someone else) gets
++    // one of them back as the default when the registry loads.
++    virtual bool ShouldRestoreMissingDefaults() { return false; }
++
+     // Only implemented by TestProtocolHandlerRegistryDelegate and FakeDelegate,
+     // hence only used for testing purposes.
+     virtual void DeregisterExternalHandler(const std::string& protocol) {}
+@@ -321,6 +326,10 @@ class ProtocolHandlerRegistry : public KeyedService {
+   // Insert the given ProtocolHandler into the registry.
+   void InsertHandler(const ProtocolHandler& handler);
+ 
++  // Makes the first registered, not ignored user handler the default for
++  // every scheme that has none. Returns whether any default was restored.
++  bool RestoreMissingDefaults();
++
+   // Returns a JSON list of protocol handlers. The caller is responsible for
+   // deleting this Value.
+   base::ListValue EncodeRegisteredHandlers();

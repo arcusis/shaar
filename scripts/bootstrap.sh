@@ -8,10 +8,10 @@
 # Safe to rerun. It never installs Git hooks or changes Git configuration.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-required=$(<.python-version)
+required=$(cut -d. -f1-2 .python-version)
 python="${BOOTSTRAP_PYTHON:-python$required}"
 
-# Print 1 when the interpreter is at least the version in .python-version.
+# Print 1 when the interpreter is at least the major.minor version in .python-version.
 supported() {
   "$1" -c 'import sys; required = tuple(map(int, sys.argv[1].split("."))); print(int(sys.version_info[:2] >= required))' \
     "$required" 2>/dev/null || echo 0

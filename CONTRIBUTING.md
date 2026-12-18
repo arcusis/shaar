@@ -44,6 +44,7 @@ The website and the Inspector renderer contracts use pnpm with frozen lockfiles:
 ```sh
 pnpm --dir website install --frozen-lockfile && pnpm --dir website check
 pnpm --dir Tests/InspectorContractTests install --frozen-lockfile
+brew install node@22
 PATH="$(brew --prefix node@22)/bin:$PATH" pnpm --dir Tests/InspectorContractTests run install-browser
 pnpm --dir Tests/InspectorContractTests test
 ```

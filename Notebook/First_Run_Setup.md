@@ -19,7 +19,7 @@ Clone of production `f334c5d6` in a temporary directory on a development Mac, no
 | `test-python.py` | 1424 tests, about 105 s serial | `--jobs 4`: about 56 s, same 1424 tests |
 | `ci-checks.py` (13 gates) | Passed, about 118 s | Python gate runs with `--jobs 4` |
 | `pnpm --dir website install --frozen-lockfile` and `pnpm check` | Passed (pnpm switches to the pinned 10.32.1) | None needed |
-| Inspector contracts | `pnpm test` failed: no browser in `build/PlaywrightBrowsers`, and the documented `playwright install` put it in the user cache instead | `pnpm run install-browser` installs into the path the contracts use; CI calls the same script |
+| Inspector contracts | `pnpm test` failed: no browser in `build/PlaywrightBrowsers`, and there was no documented local install step (only the CI workflow installed it there) | `pnpm run install-browser` installs into the path the contracts use; CI calls the same script |
 | Inspector browser install on Node 26 | Hung forever after "extracting archive" | The script refuses Node 25 and later and prints the Node 22 command |
 | `swift build -j 4` | Passed, about 60 s | None needed |
 | First commit whose pre-commit hook runs Swift tests before packages are resolved | `swift test` failed: "Couldn't check out revision … unable to read tree" for Sparkle | The hook runs `swift test` without Git's hook variables |

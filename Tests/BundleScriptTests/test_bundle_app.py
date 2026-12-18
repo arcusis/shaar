@@ -378,8 +378,7 @@ class BundleAppTests(unittest.TestCase):
         result = self._run(env=dict(self.env, PYTHON=str(self.root / "missing/bin/python")))
 
         self.assertEqual(result.returncode, 1)
-        self.assertIn("python3.13 -m venv .venv", result.stderr)
-        self.assertIn("scripts/release-requirements.txt", result.stderr)
+        self.assertIn("run: bash scripts/bootstrap.sh", result.stderr)
         self.assertEqual(self._log(), "")
 
     def test_default_python_is_the_repository_venv(self):

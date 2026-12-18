@@ -5,6 +5,7 @@
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -85,6 +86,23 @@ class BootstrapScriptTests(unittest.TestCase):
                       "-r scripts/release-requirements.txt", calls[1])
         self.assertTrue(calls[2].endswith(".venv/bin/python scripts/install-ci-tools.py"))
         self.assertIn("install-hooks.py", result.stdout)
+
+    def test_patch_level_python_version_accepts_any_interpreter_of_that_minor(self):
+        (self.root / ".python-version").write_text(f"{sys.version_info[0]}.{sys.version_info[1]}.99\n")
+        interpreter = self.root / "real/python"
+        interpreter.parent.mkdir()
+        # The version probe runs on this interpreter; every other call is recorded.
+        interpreter.write_text(
+            "#!/bin/bash\n"
+            f"if [[ $1 == -c ]]; then exec '{sys.executable}' \"$@\"; fi\n"
+            f"echo \"$0 $*\" >> '{self.log}'\n"
+        )
+        interpreter.chmod(0o755)
+
+        result = self.run_bootstrap(interpreter)
+
+        self.assertNotIn("older than Python", result.stderr)
+        self.assertTrue(self.calls().splitlines()[0].endswith("-m venv .venv"))
 
 
 if __name__ == "__main__":

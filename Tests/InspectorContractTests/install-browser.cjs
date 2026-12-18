@@ -15,6 +15,7 @@ const major = Number(process.versions.node.split('.')[0]);
 if (major > LAST_WORKING_NODE_MAJOR) {
   console.error(`Node ${process.versions.node} cannot extract the Playwright 1.58 browser archive. ` +
     'Run this with Node 22, as CI does:\n' +
+    '  brew install node@22\n' +
     '  PATH="$(brew --prefix node@22)/bin:$PATH" pnpm --dir Tests/InspectorContractTests run install-browser');
   process.exit(1);
 }

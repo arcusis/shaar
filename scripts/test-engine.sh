@@ -6,7 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ ! -x .venv/bin/python ]]; then
-  echo "error: .venv/bin/python not found; run: python3.13 -m venv .venv && .venv/bin/python -m pip install --require-hashes --only-binary=:all: -r scripts/release-requirements.txt" >&2
+  echo "error: .venv/bin/python not found; run: bash scripts/bootstrap.sh" >&2
   exit 1
 fi
 bash scripts/bundle-app.sh --with-engine --verification

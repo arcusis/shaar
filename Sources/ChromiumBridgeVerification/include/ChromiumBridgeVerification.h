@@ -91,6 +91,15 @@ FOUNDATION_EXPORT BOOL ARCProbeTrustedTextFieldAllowed(NSString * _Nullable elem
     NS_SWIFT_UI_ACTOR;
 @end
 
+@interface ARCShaarRuntime (UnroutedCaptureProbe)
+/// Whether the loaded engine cancels a screen-sharing request by prompt ID (ABI minor 22).
+@property(nonatomic, readonly) BOOL probeUnroutedCaptureCancelSupported;
+/// Delivers a screen-sharing request event for a tab this runtime does not know, as the engine
+/// would. Requires testing mode and an owned disposable probe root; returns NO otherwise.
+- (BOOL)probeDeliverUnroutedCaptureRequestID:(NSString *)promptID profileID:(NSString *)profileID
+    NS_SWIFT_UI_ACTOR;
+@end
+
 /// Decode a bounded PNG returned by Page.captureScreenshot; reject missing or malformed evidence.
 FOUNDATION_EXPORT NSData * _Nullable ARCProbePNGFromDevToolsResult(NSDictionary * _Nullable result);
 /// A popup id is the lowercase UUID the engine assigns to one extension host.

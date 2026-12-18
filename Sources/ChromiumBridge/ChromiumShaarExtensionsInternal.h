@@ -14,7 +14,7 @@ NS_ASSUME_NONNULL_BEGIN
                                tabID:(NSString * _Nullable)tabID
                   allowsProfileOnly:(BOOL)allowsProfileOnly
                              payload:(NSDictionary *)payload
-                          completion:(void (^)(NSString * _Nullable json, shaar_error_code code))completion;
+                          completion:(void (^ _Nullable)(NSString * _Nullable json, shaar_error_code code))completion;
 /// Same submit, allowing a profile-only scope. On a synchronous refusal, writes the engine
 /// code and returns NO without calling the completion.
 - (BOOL)shaarSubmitExtensionOperation:(shaar_operation)operation
@@ -22,7 +22,7 @@ NS_ASSUME_NONNULL_BEGIN
                                tabID:(NSString * _Nullable)tabID
                   allowsProfileOnly:(BOOL)allowsProfileOnly
                              payload:(NSDictionary *)payload
-                          completion:(void (^)(NSString * _Nullable json, shaar_error_code code))completion
+                          completion:(void (^ _Nullable)(NSString * _Nullable json, shaar_error_code code))completion
                             syncCode:(shaar_error_code * _Nullable)syncCode;
 /// Tab-scoped submit. On a synchronous refusal, writes the engine code and returns NO
 /// without calling the completion. A NULL code keeps the older refusal path.
@@ -30,7 +30,7 @@ NS_ASSUME_NONNULL_BEGIN
                            profileID:(NSString *)profileID
                                tabID:(NSString * _Nullable)tabID
                              payload:(NSDictionary *)payload
-                          completion:(void (^)(NSString * _Nullable json, shaar_error_code code))completion
+                          completion:(void (^ _Nullable)(NSString * _Nullable json, shaar_error_code code))completion
                             syncCode:(shaar_error_code * _Nullable)syncCode;
 - (BOOL)shaarOwnsSelectedTabID:(NSString *)tabID profileID:(NSString *)profileID;
 - (nullable NSString *)shaarProfileIDForTabID:(NSString *)tabID;

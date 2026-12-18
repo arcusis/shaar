@@ -41,6 +41,8 @@ UNIT_COVERAGE_EXCLUDES = {
     ("ShaarVerification", "ShaarSavePromptStrikeProbe.swift"),
     # Quitting with a beforeunload page needs an engine with ABI minor 23 and a loopback page.
     ("ShaarVerification", "BeforeUnloadQuitProbe.swift"),
+    # The screen-sharing picker and unrouted-cancel proof needs a staged engine (ABI minor 22).
+    ("ShaarVerification", "PlatformPromptProbe.swift"),
     # The deleted private window and its native-session replacement are covered by the hosted
     # private-window and private-multitab engine shards. Shared BrowserWindow UI stays measured.
     ("ArcusisBrowser", "PrivateBrowserWindow.swift"),

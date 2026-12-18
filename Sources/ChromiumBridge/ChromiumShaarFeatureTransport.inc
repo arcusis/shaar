@@ -56,28 +56,25 @@
   shaar_scope scope = {};
   scope.size = sizeof(scope);
   scope.profile = profile;
-  shaar_error error = EmptyError();
-  uintptr_t token = 0;
+  ARCShaarRepliesInternal::ShaarReplyHandler reply = nil;
   if (completion) {
-    void (^reply)(NSDictionary *, NSError *) = [completion copy];
-    token = ARCShaarRepliesInternal::ShaarReplies().Insert(^(const shaar_result *result) {
-        if (!result) { reply(nil, ShaarError(@"Shaar feature operation failed.")); return; }
-        if (result->size < sizeof(*result) || result->error.size < sizeof(result->error)) {
-          reply(nil, ShaarError(@"Shaar feature operation returned an invalid result.")); return;
-        }
-        if (result->error.code != SHAAR_OK) { reply(nil, ShaarError(@"Shaar feature operation failed.")); return; }
-        NSDictionary *value = ARCShaarRepliesInternal::ShaarPayloadObject(result);
-        if (!value) { reply(nil, ShaarError(@"Shaar feature operation returned an invalid reply.")); return; }
-        reply(value, nil);
-      });
+    void (^done)(NSDictionary *, NSError *) = [completion copy];
+    reply = ^(const shaar_result *result) {
+      if (!result) { done(nil, ShaarError(@"Shaar feature operation failed.")); return; }
+      if (!ARCShaarRepliesInternal::ShaarResultReadable(result)) {
+        done(nil, ShaarError(@"Shaar feature operation returned an invalid result.")); return;
+      }
+      NSError *failure = ShaarResultError(result, @"Shaar feature operation failed.");
+      if (failure) { done(nil, failure); return; }
+      NSDictionary *value = ARCShaarRepliesInternal::ShaarPayloadObject(result);
+      if (!value) { done(nil, ShaarError(@"Shaar feature operation returned an invalid reply.")); return; }
+      done(value, nil);
+    };
   }
-  void *context = reinterpret_cast<void *>(token);
-  shaar_error_code status = _symbols.submit(
-      _shaarEngine, scope, window, tab, operation,
-      {(const char *)json.bytes, json.length}, _nextRequestID++,
-      ARCShaarRepliesInternal::ShaarReplyCallback, context, &error);
+  shaar_error error = EmptyError();
+  shaar_error_code status = [self submitScope:scope window:window tab:tab operation:operation
+                                         json:json reply:reply error:&error];
   if (status == SHAAR_OK) return YES;
-  if (token) ARCShaarRepliesInternal::ShaarReplies().Take(token);
   if (_shaarTesting) {
     fprintf(stderr, "Shaar feature submit rejected: operation=%d status=%d native=%d\n",
             (int)operation, (int)status, (int)error.code);

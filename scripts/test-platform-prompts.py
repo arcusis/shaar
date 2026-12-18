@@ -3,7 +3,8 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""Prove a page title cannot open the screen-sharing picker, and a bound request can."""
+"""Prove a page title cannot open the screen-sharing picker, a bound request can, and a request
+for an unknown tab is cancelled with any engine refusal reported (#3849)."""
 
 import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -108,7 +109,8 @@ def main():
         "exitCode", "passed", "screenshots", "crashReports")}, indent=2))
     if evidence:
         print(json.dumps({"checks": evidence.get("checks"), "error": evidence.get("error"),
-                          "outcome": evidence.get("outcome")}, indent=2))
+                          "outcome": evidence.get("outcome"),
+                          "unroutedCancel": evidence.get("unroutedCancel")}, indent=2))
     if not receipt["passed"]:
         raise SystemExit(1)
 

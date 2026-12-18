@@ -118,6 +118,11 @@ PROBE_RUNNERS: tuple[ProbeRunner, ...] = (
          f"{LAYER}/javascript_dialogs/"),
         output="receipt"),
     ProbeRunner(
+        "payment-request", "test-payment-request.py", 90,
+        (f"{PROBES}/PaymentProbe.swift", f"{PROBES}/ProbeSurfaceGuard.swift",
+         f"{LAYER}/payments/"),
+        output="receipt"),
+    ProbeRunner(
         "favicon", "test-shaar-favicon.py", 60,
         (f"{PROBES}/ShaarFirstTabProbe.swift", "Sources/ArcusisBrowser/FaviconCache.swift",
          "Sources/ArcusisBrowser/BrowserStoreFavicons.swift")),

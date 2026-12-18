@@ -78,3 +78,4 @@
 - [[Arc_Settings_Design]]
 - [[Hebrew_Localization]]
 - [[Hebrew_Glossary]]
+- [[Web_Payments]]

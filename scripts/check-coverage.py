@@ -41,6 +41,10 @@ UNIT_COVERAGE_EXCLUDES = {
     ("ShaarVerification", "ShaarSavePromptStrikeProbe.swift"),
     # Quitting with a beforeunload page needs an engine with ABI minor 23 and a loopback page.
     ("ShaarVerification", "BeforeUnloadQuitProbe.swift"),
+    # Payment sheets need a staged engine, a loopback checkout page and an invisible surface.
+    ("ShaarVerification", "PaymentProbe.swift"),
+    # The surface guard swizzles AppKit window ordering for a whole hidden engine run.
+    ("ShaarVerification", "ProbeSurfaceGuard.swift"),
     # The deleted private window and its native-session replacement are covered by the hosted
     # private-window and private-multitab engine shards. Shared BrowserWindow UI stays measured.
     ("ArcusisBrowser", "PrivateBrowserWindow.swift"),

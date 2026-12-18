@@ -111,6 +111,9 @@ class RunnerSelectionTests(unittest.TestCase):
             "scripts/test-device-choosers.py": ["device-choosers"],
             "Sources/ArcusisBrowser/FaviconCache.swift": ["favicon"],
             "Sources/ShaarVerification/BeforeUnloadQuitProbe.swift": ["beforeunload-quit"],
+            "Sources/ShaarVerification/PaymentProbe.swift": ["payment-request"],
+            "ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/payments/shaar_payments.mm":
+                ["payment-request"],
             "ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/javascript_dialogs/"
             "shaar_javascript_dialogs.cc": ["beforeunload-quit"],
         }

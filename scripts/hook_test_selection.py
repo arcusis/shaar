@@ -135,7 +135,7 @@ RULES = (
           "scripts/sidebar_dnd_fixture.py", "scripts/probe_runner.py", "scripts/v02*",
           "scripts/test-shaar-*.py", "scripts/test-devtools-f12-route.py",
           "scripts/test-inspector-idle-shipping.py", "scripts/test-platform-prompts.py",
-          "scripts/test-beforeunload-quit.py"),
+          "scripts/test-beforeunload-quit.py", "scripts/test-payment-request.py"),
          python=("CIPipelineTests",)),
     Rule((".github/*",), python=("CIPipelineTests", "ReleaseFeedTests", "EngineMigrationTests")),
     Rule(("ThirdParty/ChromiumEngine/*.json",),

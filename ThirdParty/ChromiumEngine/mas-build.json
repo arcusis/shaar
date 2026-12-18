@@ -59,6 +59,10 @@
     {
       "file": "ThirdParty/ChromiumEngine/patches/0181-shaar-mas-rendezvous-app-group.patch",
       "sha256": "d90f64f9e316d7ebc29312b63fee4ca5522104f5a99b60dcc2ad35a6cca51ee1"
+    },
+    {
+      "file": "ThirdParty/ChromiumEngine/patches/0185-shaar-mas-unguarded-private-calls.patch",
+      "sha256": "11502180eaf87f882048ef34e35a8e1ece7b5e548625a2218924742a0423a235"
     }
   ]
 }

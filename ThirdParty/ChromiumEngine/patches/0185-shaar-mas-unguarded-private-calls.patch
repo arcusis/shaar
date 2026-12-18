@@ -1,0 +1,482 @@
+diff --git a/components/remote_cocoa/app_shim/immersive_mode_controller_cocoa.mm b/components/remote_cocoa/app_shim/immersive_mode_controller_cocoa.mm
+index 7966e71..79f81ff 100644
+--- a/components/remote_cocoa/app_shim/immersive_mode_controller_cocoa.mm
++++ b/components/remote_cocoa/app_shim/immersive_mode_controller_cocoa.mm
+@@ -10,6 +10,7 @@
+ #include "base/auto_reset.h"
+ #include "base/check.h"
+ #include "base/mac/mac_util.h"
++#include "build/mas_buildflags.h"
+ #include "components/remote_cocoa/app_shim/features.h"
+ #import "components/remote_cocoa/app_shim/immersive_mode_delegate_mac.h"
+ #import "components/remote_cocoa/app_shim/native_widget_ns_window_bridge.h"
+@@ -45,6 +46,7 @@ @implementation ImmersiveModeMapper
+ @synthesize originalBrowserWindow = _originalBrowserWindow;
+ @end
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ // Private API that reflects the "reveal amount" of the toolbar.
+ // Ranges from [0, 1] where value 0 indicates the controller has a
+ // height of `fullScreenMinHeight`.
+@@ -52,6 +54,21 @@ @interface NSTitlebarAccessoryViewController ()
+ - (double)revealAmount;
+ - (void)setRevealAmount:(double)revealAmount;
+ @end
++#endif
++
++namespace {
++
++// The App Store build cannot read the private reveal amount. It reports 0, so
++// the toolbar counts as revealed only while `fullScreenMinHeight` shows it.
++double RevealAmount(NSTitlebarAccessoryViewController* controller) {
++#if BUILDFLAG(IS_MAS_BUILD)
++  return 0;
++#else
++  return controller.revealAmount;
++#endif
++}
++
++}  // namespace
+ 
+ @implementation ImmersiveModeTitlebarViewController
+ 
+@@ -87,11 +104,13 @@ - (NSView*)separatorView {
+   return _blank_separator_view;
+ }
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ - (void)setRevealAmount:(double)revealAmount {
+   [super setRevealAmount:revealAmount];
+   _immersive_mode_controller->OnMenuBarRevealChanged();
+   _immersive_mode_controller->OnToolbarRevealMaybeChanged();
+ }
++#endif
+ 
+ - (void)setVisibility:(remote_cocoa::mojom::ToolbarVisibilityStyle)style {
+   switch (style) {
+@@ -567,7 +586,7 @@ bool IsNSToolbarFullScreenWindow(NSWindow* window) {
+   // 0, the toolbar is revealed because of mouse hovering. In each case, the
+   // toolbar is visible.
+   return immersive_mode_titlebar_view_controller_.fullScreenMinHeight > 0 ||
+-         immersive_mode_titlebar_view_controller_.revealAmount > 0;
++         RevealAmount(immersive_mode_titlebar_view_controller_) > 0;
+ }
+ 
+ void ImmersiveModeControllerCocoa::OnToolbarRevealMaybeChanged() {
+@@ -585,7 +604,7 @@ bool IsNSToolbarFullScreenWindow(NSWindow* window) {
+   if (NativeWidgetNSWindowBridge* bridge =
+           NativeWidgetNSWindowBridge::GetFromNSWindow(browser_window_)) {
+     bridge->OnImmersiveFullscreenMenuBarRevealChanged(
+-        immersive_mode_titlebar_view_controller_.revealAmount);
++        RevealAmount(immersive_mode_titlebar_view_controller_));
+   }
+ }
+ 
+@@ -646,7 +665,7 @@ bool IsNSToolbarFullScreenWindow(NSWindow* window) {
+   NSTitlebarAccessoryViewController* thin_controller =
+       browser_window_.thinTitlebarViewController;
+   if (last_used_style_ == mojom::ToolbarVisibilityStyle::kNone &&
+-      immersive_mode_titlebar_view_controller_.revealAmount == 0) {
++      RevealAmount(immersive_mode_titlebar_view_controller_) == 0) {
+     // Needed when eventually exiting from content fullscreen and returning
+     // to mojom::ToolbarVisibilityStyle::kAlways. This is a workaround for
+     // https://crbug.com/40240734.
+diff --git a/components/remote_cocoa/app_shim/override_ns_next_step_frame_hit_test.mm b/components/remote_cocoa/app_shim/override_ns_next_step_frame_hit_test.mm
+index abd4c59..b4455ca 100644
+--- a/components/remote_cocoa/app_shim/override_ns_next_step_frame_hit_test.mm
++++ b/components/remote_cocoa/app_shim/override_ns_next_step_frame_hit_test.mm
+@@ -8,6 +8,7 @@
+ #import <objc/runtime.h>
+ 
+ #include "base/check.h"
++#include "build/mas_buildflags.h"
+ #include "components/remote_cocoa/app_shim/immersive_mode_controller_cocoa.h"
+ 
+ // This file implements a workaround for a behavioral change in macOS 26
+@@ -66,6 +67,7 @@ bool ShouldOverrideHitTesting(NSView* target_view, NSEvent* event) {
+          event.type == NSEventTypeRightMouseDown;
+ }
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ // Let -[NSNextStepFrame _hitTestForEvent:] return Chrome's NSView for right
+ // mouse down event in fullscreen.
+ void OverrideNSNextStepFrameHitTestInternal() {
+@@ -112,14 +114,19 @@ void OverrideNSNextStepFrameHitTestInternal() {
+ 
+   CHECK(g_old_imp);
+ }
++#endif  // !BUILDFLAG(IS_MAS_BUILD)
+ 
+ void OverrideNSNextStepFrameHitTest() {
++  // The App Store build adds no method to the private NSNextStepFrame class,
++  // so a right click on the fullscreen tab strip may not reach Chrome there.
++#if !BUILDFLAG(IS_MAS_BUILD)
+   if (@available(macOS 26, *)) {
+     static dispatch_once_t once_token;
+     dispatch_once(&once_token, ^{
+       OverrideNSNextStepFrameHitTestInternal();
+     });
+   }
++#endif
+ }
+ 
+ }  // namespace remote_cocoa
+diff --git a/components/remote_cocoa/app_shim/views_nswindow_delegate.mm b/components/remote_cocoa/app_shim/views_nswindow_delegate.mm
+index 1aa3983..7c1b3ce 100644
+--- a/components/remote_cocoa/app_shim/views_nswindow_delegate.mm
++++ b/components/remote_cocoa/app_shim/views_nswindow_delegate.mm
+@@ -10,6 +10,7 @@
+ #include "base/functional/bind.h"
+ #include "base/mac/mac_util.h"
+ #include "base/task/single_thread_task_runner.h"
++#include "build/mas_buildflags.h"
+ #import "components/remote_cocoa/app_shim/bridged_content_view.h"
+ #import "components/remote_cocoa/app_shim/native_widget_ns_window_bridge.h"
+ #include "components/remote_cocoa/app_shim/native_widget_ns_window_fullscreen_controller.h"
+@@ -25,9 +26,11 @@
+   kTopEdge = 1 << 3
+ };
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ @interface NSWindow (SPI)
+ - (NSWindowLiveResizeEdge)liveResizeEdges;
+ @end
++#endif
+ 
+ @implementation ViewsNSWindowDelegate {
+  @private
+@@ -184,6 +187,9 @@ - (NSSize)windowWillResize:(NSWindow*)window toSize:(NSSize)size {
+   // For live-resize, reject the automatic resize. Instead, tell the compositor
+   // to produce a frame of the new size, and then call -[NSWindow setFrame:]
+   // when the new frame is ready.
++  // The App Store build cannot ask which edges are dragged, because
++  // -[NSWindow liveResizeEdges] is private, so it lets AppKit resize.
++#if !BUILDFLAG(IS_MAS_BUILD)
+   if (base::FeatureList::IsEnabled(features::kAsyncLiveResize) &&
+       [_parent->ns_window() inLiveResize]) {
+     NSRect newWindowFrame = windowFrame;
+@@ -202,6 +208,7 @@ - (NSSize)windowWillResize:(NSWindow*)window toSize:(NSSize)size {
+     _parent->OnLiveResizeToFrame(newWindowFrame);
+     return windowFrame.size;
+   }
++#endif  // !BUILDFLAG(IS_MAS_BUILD)
+   return size;
+ }
+ 
+diff --git a/device/fido/mac/icloud_keychain_sys.mm b/device/fido/mac/icloud_keychain_sys.mm
+index a56ffda..c7b6561 100644
+--- a/device/fido/mac/icloud_keychain_sys.mm
++++ b/device/fido/mac/icloud_keychain_sys.mm
+@@ -11,11 +11,15 @@
+ #include "base/no_destructor.h"
+ #include "base/strings/sys_string_conversions.h"
+ #include "base/task/sequenced_task_runner.h"
++#include "build/mas_buildflags.h"
+ #include "components/device_event_log/device_event_log.h"
+ #include "device/fido/large_blob.h"
+-#include "device/fido/mac/icloud_keychain_internals.h"
+ #include "device/fido/public/features.h"
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
++#include "device/fido/mac/icloud_keychain_internals.h"
++#endif
++
+ namespace {
+ 
+ // This function is needed by the interfaces below, but interfaces must be
+@@ -131,6 +135,7 @@ - (void)setRequest:(device::CtapMakeCredentialRequest)request {
+   request_ = std::move(request);
+ }
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ - (id<ASCCredentialRequestContext>)
+     _requestContextWithRequests:(NSArray<ASAuthorizationRequest*>*)requests
+                           error:(NSError**)outError {
+@@ -180,6 +185,7 @@ - (void)setRequest:(device::CtapMakeCredentialRequest)request {
+ 
+   return context;
+ }
++#endif  // !BUILDFLAG(IS_MAS_BUILD)
+ @end
+ 
+ // ICloudKeychainGetController overrides `_requestContextWithRequests` from
+@@ -197,6 +203,7 @@ - (void)setRequest:(device::CtapGetAssertionRequest)request {
+   request_ = std::move(request);
+ }
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ - (id<ASCCredentialRequestContext>)
+     _requestContextWithRequests:(NSArray<ASAuthorizationRequest*>*)requests
+                           error:(NSError**)outError {
+@@ -210,6 +217,7 @@ - (void)setRequest:(device::CtapGetAssertionRequest)request {
+       [assertionOptions copyWithZone:nil];
+   return context;
+ }
++#endif  // !BUILDFLAG(IS_MAS_BUILD)
+ @end
+ 
+ namespace device::fido::icloud_keychain {
+@@ -225,6 +233,7 @@ - (void)setRequest:(device::CtapGetAssertionRequest)request {
+   return [[ASAuthorizationWebBrowserPublicKeyCredentialManager alloc] init];
+ }
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ bool ProcessHasEntitlement() {
+   base::apple::ScopedCFTypeRef<SecTaskRef> task(SecTaskCreateFromSelf(nullptr));
+   if (!task) {
+@@ -238,6 +247,7 @@ bool ProcessHasEntitlement() {
+           nullptr));
+   return !!entitlement_value_cftype;
+ }
++#endif
+ 
+ API_AVAILABLE(macos(13.3))
+ ASAuthorizationPublicKeyCredentialAttestationKind Convert(
+@@ -264,8 +274,15 @@ class API_AVAILABLE(macos(13.3)) NativeSystemInterface
+     : public SystemInterface {
+  public:
+   bool IsAvailable() const override {
++#if BUILDFLAG(IS_MAS_BUILD)
++    // Browser passkey requests need the private AuthenticationServices
++    // request context to pass the client data hash, so the App Store build
++    // offers no iCloud Keychain passkeys.
++    return false;
++#else
+     static bool available = ProcessHasEntitlement();
+     return available;
++#endif
+   }
+ 
+   API_AVAILABLE(macos(26.2))
+diff --git a/ui/accelerated_widget_mac/ca_transaction_observer.mm b/ui/accelerated_widget_mac/ca_transaction_observer.mm
+index d1c65ba..cbbcee1 100644
+--- a/ui/accelerated_widget_mac/ca_transaction_observer.mm
++++ b/ui/accelerated_widget_mac/ca_transaction_observer.mm
+@@ -16,6 +16,7 @@
+ #include "base/time/default_tick_clock.h"
+ #include "base/time/time.h"
+ #include "base/trace_event/trace_event.h"
++#include "build/mas_buildflags.h"
+ #include "ui/accelerated_widget_mac/window_resize_helper_mac.h"
+ #include "ui/base/cocoa/animation_utils.h"
+ #include "ui/base/ui_base_features.h"
+@@ -26,16 +27,20 @@ typedef NS_ENUM(unsigned int, CATransactionPhase) {
+   kCATransactionPhasePostCommit,
+ };
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ @interface CATransaction ()
+ + (void)addCommitHandler:(void (^)(void))block
+                 forPhase:(CATransactionPhase)phase;
+ @end
++#endif
+ 
+ namespace ui {
+ 
+ namespace {
++#if !BUILDFLAG(IS_MAS_BUILD)
+ NSString* const kRunLoopMode =
+     @"Chrome CATransactionCoordinator commit handler";
++#endif
+ constexpr auto kPostCommitTimeout = base::Milliseconds(50);
+ }  // namespace
+ 
+@@ -45,6 +50,10 @@ + (void)addCommitHandler:(void (^)(void))block
+ }
+ 
+ void CATransactionCoordinator::SynchronizeImpl() {
++#if BUILDFLAG(IS_MAS_BUILD)
++  // The commit handlers are private Core Animation API. The App Store build
++  // commits without waiting for the compositor.
++#else
+   static bool registeredRunLoopMode = false;
+   if (!registeredRunLoopMode) {
+     CFRunLoopAddCommonMode(CFRunLoopGetCurrent(),
+@@ -67,6 +76,7 @@ + (void)addCommitHandler:(void (^)(void))block
+     PostCommitHandler();
+   }
+                          forPhase:kCATransactionPhasePostCommit];
++#endif  // BUILDFLAG(IS_MAS_BUILD)
+ }
+ 
+ void CATransactionCoordinator::PreCommitHandler() {
+diff --git a/ui/accelerated_widget_mac/display_ca_layer_tree.mm b/ui/accelerated_widget_mac/display_ca_layer_tree.mm
+index 5f9faf4..1d636f8 100644
+--- a/ui/accelerated_widget_mac/display_ca_layer_tree.mm
++++ b/ui/accelerated_widget_mac/display_ca_layer_tree.mm
+@@ -19,9 +19,11 @@
+ #include "ui/gfx/geometry/dip_util.h"
+ #include "ui/gfx/geometry/size_conversions.h"
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ @interface CALayer (PrivateAPI)
+ - (void)setContentsChanged;
+ @end
++#endif
+ 
+ namespace ui {
+ namespace {
+@@ -175,7 +177,14 @@ - (void)setContentsChanged;
+   }
+   id new_contents = (__bridge id)io_surface.get();
+   if (new_contents && new_contents == io_surface_layer_.contents) {
++#if BUILDFLAG(IS_MAS_BUILD)
++    // -[CALayer setContentsChanged] is private. Clearing the contents first
++    // makes Core Animation read the same IOSurface again.
++    io_surface_layer_.contents = nil;
++    io_surface_layer_.contents = new_contents;
++#else
+     [io_surface_layer_ setContentsChanged];
++#endif
+   } else {
+     io_surface_layer_.contents = new_contents;
+   }
+diff --git a/ui/base/accelerators/accelerator.cc b/ui/base/accelerators/accelerator.cc
+index 3d8645b..1bcbfd0 100644
+--- a/ui/base/accelerators/accelerator.cc
++++ b/ui/base/accelerators/accelerator.cc
+@@ -16,6 +16,7 @@
+ #include "base/strings/string_util.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "build/build_config.h"
++#include "build/mas_buildflags.h"
+ #include "ui/base/l10n/l10n_util.h"
+ #include "ui/events/event.h"
+ #include "ui/events/keycodes/keyboard_code_conversion.h"
+@@ -49,9 +50,11 @@ namespace ui {
+ #if BUILDFLAG(IS_MAC)
+ namespace {
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ constexpr char kHIServicesFrameworkPath[] =
+     "/System/Library/Frameworks/ApplicationServices.framework/Frameworks/"
+     "HIServices.framework/HIServices";
++#endif
+ 
+ // The glyph macOS uses for the fn modifier on keyboards that have a globe key:
+ // U+1F310 GLOBE WITH MERIDIANS followed by U+FE0E VARIATION SELECTOR-15. The
+@@ -79,6 +82,11 @@ bool MacKeyboardHasGlobeKey() {
+     return has_globe_key_override.value();
+   }
+ 
++#if BUILDFLAG(IS_MAS_BUILD)
++  // The App Store build does not look up the private HIServices function and
++  // shows the "(fn) " text instead of the globe symbol.
++  return false;
++#else
+   using HISXPCGetGlobeKeyAvailability = bool (*)();
+   static HISXPCGetGlobeKeyAvailability get_globe_key_availability =
+       []() -> HISXPCGetGlobeKeyAvailability {
+@@ -92,6 +100,7 @@ bool MacKeyboardHasGlobeKey() {
+   }();
+ 
+   return get_globe_key_availability && get_globe_key_availability();
++#endif  // BUILDFLAG(IS_MAS_BUILD)
+ }
+ 
+ }  // namespace
+diff --git a/ui/base/clipboard/clipboard_mac.mm b/ui/base/clipboard/clipboard_mac.mm
+index b121125..359c8af 100644
+--- a/ui/base/clipboard/clipboard_mac.mm
++++ b/ui/base/clipboard/clipboard_mac.mm
+@@ -31,6 +31,7 @@
+ #include "base/task/thread_pool.h"
+ #include "base/threading/thread_restrictions.h"
+ #include "base/types/optional_util.h"
++#include "build/mas_buildflags.h"
+ #include "net/base/filename_util.h"
+ #include "skia/ext/skia_utils_base.h"
+ #include "skia/ext/skia_utils_mac.h"
+@@ -49,6 +50,7 @@
+ #include "ui/gfx/scoped_ns_graphics_context_save_gstate_mac.h"
+ #include "url/gurl.h"
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ @interface NSPasteboard (SPI)
+ // Sets the pasteboard to expire at the specified date. Tested to exist and work
+ // from macOS 12+. This must be called immediately after clearing the pasteboard
+@@ -56,6 +58,7 @@ @interface NSPasteboard (SPI)
+ // https://github.com/WebKit/WebKit/commit/978bbafb7a3ab151703ba7e9694b78e2d63c3fe1
+ - (BOOL)_setExpirationDate:(NSDate*)date;
+ @end
++#endif
+ 
+ namespace ui {
+ 
+@@ -539,8 +542,15 @@ - (BOOL)_setExpirationDate:(NSDate*)date;
+     // expiration" method used here. However, it is not available on all macOS
+     // releases that Chromium supports. When Chromium requires macOS 26+, it
+     // might be worthwhile looking into whether that is a better choice.
++#if BUILDFLAG(IS_MAS_BUILD)
++    // -[NSPasteboard _setExpirationDate:] is private. Mark the contents with
++    // the http://nspasteboard.org transient type instead, which clipboard
++    // history tools honor.
++    [GetPasteboard() setData:nil forType:@"org.nspasteboard.TransientType"];
++#else
+     [GetPasteboard()
+         _setExpirationDate:[NSDate dateWithTimeIntervalSinceNow:5 * 60]];
++#endif
+   }
+ 
+   if (privacy_types & Clipboard::PrivacyTypes::kNoDisplay) {
+diff --git a/ui/menus/cocoa/text_services_context_menu.mm b/ui/menus/cocoa/text_services_context_menu.mm
+index b660b33..95197d8 100644
+--- a/ui/menus/cocoa/text_services_context_menu.mm
++++ b/ui/menus/cocoa/text_services_context_menu.mm
+@@ -11,6 +11,7 @@
+ 
+ #include "base/mac/mac_util.h"
+ #include "base/strings/sys_string_conversions.h"
++#include "build/mas_buildflags.h"
+ #include "ui/base/l10n/l10n_util.h"
+ #include "ui/strings/grit/ui_strings.h"
+ 
+@@ -62,11 +63,13 @@
+ 
+ }  // namespace ui
+ 
++#if !BUILDFLAG(IS_MAS_BUILD)
+ @interface NSApplication (Speech)
+ - (void)speakString:(NSString*)string;
+ - (IBAction)stopSpeaking:(id)sender;
+ - (BOOL)isSpeaking;
+ @end
++#endif
+ 
+ namespace ui {
+ 
+@@ -117,6 +120,25 @@ void SpeakText(std::u16string_view text) {
+ 
+ #pragma clang diagnostic pop
+ 
++#if BUILDFLAG(IS_MAS_BUILD)
++
++// The NSApplication speech methods are private, so the App Store build always
++// speaks through the public NSSpeechSynthesizer.
++
++void TextServicesContextMenu::SpeakText(std::u16string_view text) {
++  FB13261400Workaround::SpeakText(text);
++}
++
++void TextServicesContextMenu::StopSpeaking() {
++  FB13261400Workaround::StopSpeaking();
++}
++
++bool TextServicesContextMenu::IsSpeaking() {
++  return FB13261400Workaround::IsSpeaking();
++}
++
++#else
++
+ void TextServicesContextMenu::SpeakText(std::u16string_view text) {
+   int version = base::mac::MacOSVersion();
+   if (version >= 14'00'00 && version < 14'04'00) {
+@@ -144,6 +166,8 @@ void SpeakText(std::u16string_view text) {
+   }
+ }
+ 
++#endif  // BUILDFLAG(IS_MAS_BUILD)
++
+ void TextServicesContextMenu::AppendToContextMenu(SimpleMenuModel* model) {
+   model->AddSeparator(NORMAL_SEPARATOR);
+   model->AddSubMenuWithStringId(kSpeechMenu, IDS_SPEECH_MAC,

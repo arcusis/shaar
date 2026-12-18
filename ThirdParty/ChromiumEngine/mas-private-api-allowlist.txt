@@ -1,6 +1,8 @@
 # Private API that scripts/check-private-api.py still finds in the Mac App
-# Store bundle after the shaar_mas_build patches (0168-0181). Reviewed against
-# the Chromium 157.0.8103.51 sources for Shaar 1.0 (9) with engine mas.4.
+# Store bundle after the shaar_mas_build patches (0168-0185). Reviewed against
+# the Chromium 157.0.8103.51 sources for Shaar 1.0 (9) with engine mas.4;
+# 0185 removed the unguarded calls, the passkey SPI, the NSNextStepFrame
+# method and the HIServices dlsym (engine mas.5).
 # Listing a name here records it as known. It does not make it public API.
 # Remove an entry when a patch takes the name out of the bundle. Tracked in
 # #3825; see Notebook/Engine_MAS_Build.md.
@@ -11,20 +13,6 @@
 #   import:_symbol              an import
 #   override:SDKClass selector  a bundle class under SDKClass defines the method
 #   category:SDKClass selector  a bundle category on SDKClass defines the method
-
-# Calls a private method on an AppKit, QuartzCore or system object without a
-# respondsToSelector: check.
-selector:setContentsChanged                        # CALayer, DisplayCALayerTree (every IOSurface frame)
-selector:addCommitHandler:forPhase:                # CATransaction, ca_transaction_observer.mm
-selector:_setExpirationDate:                       # NSPasteboard, clipboard_mac.mm (no-history copies)
-selector:liveResizeEdges                           # NSWindow, views_nswindow_delegate.mm
-selector:revealAmount                              # NSTitlebarAccessoryViewController, immersive fullscreen; setRevealAmount: is overridden too
-selector:speakString:                              # NSApplication, Speak context menu item
-selector:platformKeyCredentialAssertionOptions     # AuthenticationServices SPI, iCloud Keychain passkeys
-selector:platformKeyCredentialCreationOptions      # AuthenticationServices SPI, iCloud Keychain passkeys
-selector:setPlatformKeyCredentialAssertionOptions: # AuthenticationServices SPI, iCloud Keychain passkeys
-selector:setShouldRequireResidentKey:              # AuthenticationServices SPI, iCloud Keychain passkeys
-selector:setSupportedAlgorithmIdentifiers:         # AuthenticationServices SPI, iCloud Keychain passkeys
 
 # Calls a private method after a respondsToSelector: check.
 selector:_lockMenuPosition                         # NSMenu, scoped_menu_bar_lock.mm
@@ -48,11 +36,8 @@ selector:_alwaysShowAlternateActionMenu            # NSUserNotification, KVC
 # Overrides a private method and calls the superclass implementation.
 selector:_regularMinimizeToDock                    # NativeWidgetMacNSWindow
 selector:_getExteriorResizeEdgeThicknesses:forStyleMask: # NativeWidgetMacNSWindow
-selector:_requestContextWithRequests:error:        # ASAuthorizationController, iCloud Keychain passkeys
-selector:_hitTestForEvent:                         # added to NSNextStepFrame with class_addMethod
 override:NSWindow _regularMinimizeToDock           # NativeWidgetMacNSWindow
 override:NSWindow _getExteriorResizeEdgeThicknesses:forStyleMask: # NativeWidgetMacNSWindow
-override:ASAuthorizationController _requestContextWithRequests:error: # ICloudKeychainCreateController, ICloudKeychainGetController
 
 # Overrides a private method that AppKit calls. Chromium never sends it.
 selector:_canMiniaturize                           # NativeWidgetMacNSWindow
@@ -118,6 +103,5 @@ category:NSString stringForAbslStringView:         # WebRTC NSString+StdString.m
 category:AVCaptureSession devicePositionForSampleBuffer: # WebRTC AVCaptureSession+DevicePosition.mm
 
 # dlsym lookups.
-dlsym:HIS_XPC_GetGlobeKeyAvailability              # private HIServices SPI, ui/base/accelerators/accelerator.cc
 dlsym:TF_AcquireFlexDelegate                       # TensorFlow Lite probes for its own optional delegate
 dlsym:_ZNSs4_Rep20_S_empty_rep_storageE            # libstdc++ probe after a dlopen that fails on macOS

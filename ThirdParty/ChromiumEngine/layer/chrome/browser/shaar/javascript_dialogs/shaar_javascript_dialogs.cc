@@ -229,18 +229,41 @@ content::JavaScriptDialogManager* GetManager() {
   return manager.get();
 }
 
-void Manager::CancelDialogs(content::WebContents* web_contents, bool reset_state) {
-  (void)reset_state;
+bool ClosePendingDialogs(content::WebContents* contents, bool accepted,
+                         const std::u16string& input) {
   std::vector<std::string> ids;
   for (const auto& [id, pending] : Pending())
-    if (pending.contents == web_contents)
+    if (contents && pending.contents == contents)
       ids.push_back(id);
   for (const auto& id : ids) {
     auto it = Pending().find(id);
     if (it != Pending().end())
       EmitDismiss(id, it->second);
-    Finish(id, false, {});
+    Finish(id, accepted, input);
   }
+  return !ids.empty();
+}
+
+void AddPendingDialogForTesting(
+    shaar_engine* engine, content::WebContents* contents, bool before_unload,
+    content::JavaScriptDialogManager::DialogClosedCallback callback) {
+  const std::string id = base::Uuid::GenerateRandomV4().AsLowercaseString();
+  Pending().emplace(
+      id, PendingDialog{engine, contents, {}, {}, {}, std::move(callback),
+                        content::JAVASCRIPT_DIALOG_TYPE_CONFIRM, before_unload});
+}
+
+bool Manager::HandleJavaScriptDialog(content::WebContents* web_contents,
+                                     bool accept,
+                                     const std::u16string* prompt_override) {
+  // DevTools has answered Chromium already; the callback ignores a second run.
+  return ClosePendingDialogs(web_contents, accept,
+                             prompt_override ? *prompt_override : u"");
+}
+
+void Manager::CancelDialogs(content::WebContents* web_contents, bool reset_state) {
+  (void)reset_state;
+  ClosePendingDialogs(web_contents, false, {});
 }
 
 void Register(ShaarModuleRegistry* registry) {

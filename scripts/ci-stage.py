@@ -137,6 +137,11 @@ SERIAL_TIMING_FILTER = "|".join(SERIAL_TIMING_TESTS)
 BENCHMARK_FILTER = "Benchmark"
 # The main pass runs Swift Testing in parallel. These passes stay serial.
 SERIAL_RUN = "--no-parallel"
+# Plain profile counters are a non-atomic load, add and store, so parallel tests lose increments.
+# llvm-cov derives some region counts by subtraction, so one lost increment can mark a line that
+# never ran as covered (merge queue run 50311545123, #3851). Atomic updates keep every count exact.
+ATOMIC_COVERAGE_COUNTERS = ["-Xswiftc", "-Xllvm", "-Xswiftc", "-instrprof-atomic-counter-update-all",
+                            "-Xcc", "-fprofile-update=atomic"]
 
 
 class SwiftPass(NamedTuple):
@@ -159,7 +164,8 @@ TEST_PASSES = (
 
 
 def test_commands(checks: Commands, *, cwd: Path = ROOT, scratch: str = ".build") -> int:
-    flags = ["--scratch-path", scratch, "--jobs", "2", "--force-resolved-versions", "--enable-code-coverage"]
+    flags = ["--scratch-path", scratch, "--jobs", "2", "--force-resolved-versions", "--enable-code-coverage",
+             *ATOMIC_COVERAGE_COUNTERS]
     xunit = ["--xunit-output", str(checks.directory / "swift.xml")]
     if checks.run("build", ["swift", "build", "--build-tests", *flags], cwd=cwd):
         return 1

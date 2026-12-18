@@ -34,13 +34,17 @@ final class ProfileAccountSignIn {
   private let presentation = ProfileAccountSignInPresentation()
   private var finished = false
   private var watcher: Task<Void, Never>?
+  /// The pause between page polls. Tests shorten it so every poll runs on every test run.
+  private let pollInterval: Duration
   var onFinished: ((ConnectedAccount?) -> Void)?
 
   init(
     events: BrowserRuntimeEvents, profile: BrowserProfile, provider: AccountProvider,
-    purpose: Purpose, visible: Bool = true, option: AccountSignInOption? = nil
+    purpose: Purpose, visible: Bool = true, option: AccountSignInOption? = nil,
+    pollInterval: Duration = .milliseconds(500)
   ) throws {
     self.provider = provider
+    self.pollInterval = pollInterval
     self.purpose = purpose
     self.profile = profile
     self.events = events
@@ -87,7 +91,7 @@ final class ProfileAccountSignIn {
   /// Polls the page until the provider reports a finished sign-in, or until sign-out has loaded.
   private func watch() async {
     for poll in 0..<(purpose == .signIn ? 1_200 : 30) {
-      do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+      do { try await Task.sleep(for: pollInterval) } catch { return }
       guard !finished else { return }
       if purpose == .signOut {
         // Sign-out pages clear cookies while they load and then redirect; give them two seconds.

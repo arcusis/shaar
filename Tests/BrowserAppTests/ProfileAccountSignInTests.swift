@@ -49,6 +49,35 @@ struct ProfileAccountSignInTests {
     #expect(runtime.closedIDs == [windowID])
   }
 
+  /// A flow that is never signed in polls its page until the poll limit and then finishes
+  /// without an account. A zero interval runs every poll on every test run.
+  @Test(arguments: [ProfileAccountSignIn.Purpose.signIn, .signOut])
+  func watcherPollsUntilItsLimitAndFinishesWithoutAnAccount(
+    purpose: ProfileAccountSignIn.Purpose
+  ) async throws {
+    let runtime = SignInWindowTestRuntime()
+    let flow = try ProfileAccountSignIn(
+      events: BrowserRuntimeEvents(runtime: runtime),
+      profile: BrowserProfile(id: UUID(), name: "Work"),
+      provider: .google, purpose: purpose, visible: false, pollInterval: .zero)
+    flow.store.library.onLoad = nil
+    let windowID = flow.engine.windowID
+    var accounts: [ConnectedAccount?] = []
+
+    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+      flow.onFinished = { account in
+        accounts.append(account)
+        continuation.resume()
+      }
+    }
+
+    try #require(accounts.count == 1)
+    #expect(accounts[0] == nil)
+    #expect(runtime.closedIDs == [windowID])
+    flow.cancel()
+    #expect(accounts.count == 1)
+  }
+
   @Test func cancellingSignInClosesOwnedPopupWindowsAndFinishesOnce() throws {
     let runtime = SignInWindowTestRuntime()
     let flow = try ProfileAccountSignIn(

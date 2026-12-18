@@ -14,3 +14,4 @@ import './copy-for-agent/copy-for-agent-meta.js';
 import './graphql-trpc/graphql-trpc-meta.js';
 import './viewports/viewports-meta.js';
 import './hydration-diff/hydration-diff-meta.js';
+import './server-log/server-log-meta.js';

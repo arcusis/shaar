@@ -30,7 +30,7 @@
      "panels/timeline/components:unittests",
 --- a/third_party/devtools-frontend/src/config/gni/devtools_grd_files.gni
 +++ b/third_party/devtools-frontend/src/config/gni/devtools_grd_files.gni
-@@ -751,6 +751,25 @@
+@@ -751,6 +751,27 @@
    "front_end/panels/security/security.js",
    "front_end/panels/sensors/sensors-meta.js",
    "front_end/panels/sensors/sensors.js",
@@ -48,6 +48,8 @@
 +  "front_end/panels/shaar/network-rules/network-rules.js",
 +  "front_end/panels/shaar/overflow/overflow-meta.js",
 +  "front_end/panels/shaar/overflow/overflow.js",
++  "front_end/panels/shaar/server-log/server-log-meta.js",
++  "front_end/panels/shaar/server-log/server-log.js",
 +  "front_end/panels/shaar/shaar-meta.js",
 +  "front_end/panels/shaar/stacking/stacking-meta.js",
 +  "front_end/panels/shaar/stacking/stacking.js",

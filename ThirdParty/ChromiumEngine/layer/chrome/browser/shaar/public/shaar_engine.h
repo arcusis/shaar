@@ -237,12 +237,6 @@ typedef enum {
   SHAAR_OP_DEVTOOLS_VIEWPORT_REMOVE = 1016,
   SHAAR_OP_DEVTOOLS_VIEWPORT_ACTION = 1017,
   SHAAR_OP_DEVTOOLS_VIEWPORT_FRAME = 1018,
-  /* ABI 1.24. Testing only: evaluate in, or capture, the DevTools frontend
-     open for the selected owned fixture tab. Evaluate args {schemaVersion,
-     expression}; the expression may return a promise. Capture args
-     {schemaVersion}. */
-  SHAAR_OP_PROBE_DEVTOOLS_FRONTEND_EVALUATE = 1088,
-  SHAAR_OP_PROBE_DEVTOOLS_FRONTEND_CAPTURE = 1089,
   // Testing only: exercise the native DevTools URL and Node frontend routes.
   SHAAR_OP_PROBE_DEVTOOLS_OPEN_URL = 1090,
   SHAAR_OP_PROBE_NODE_FRONTEND = 1091,
@@ -260,6 +254,12 @@ typedef enum {
   SHAAR_OP_PROBE_POPUP_TRUSTED_CLICK = 1098,
   // Testing only: click an authored fixture field and commit trusted IME text.
   SHAAR_OP_PROBE_TRUSTED_TEXT = 1099,
+  /* ABI 1.24. Testing only: evaluate in, or capture, the DevTools frontend
+     open for the selected owned fixture tab. Evaluate args {schemaVersion,
+     expression}; the expression may return a promise. Capture args
+     {schemaVersion}. */
+  SHAAR_OP_PROBE_DEVTOOLS_FRONTEND_EVALUATE = 1088,
+  SHAAR_OP_PROBE_DEVTOOLS_FRONTEND_CAPTURE = 1089,
   // END devtools operation IDs.
 
   // BEGIN media

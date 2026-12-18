@@ -10,7 +10,7 @@ import Testing
 
 @testable import ArcusisBrowser
 
-@Test @MainActor func bookmarkEditorShowsWarningAfterProfileSwitch() throws {
+@Test @MainActor func bookmarkEditorShowsWarningAfterProfileSwitch() async throws {
   var session = BrowserSession.fresh()
   let originalProfileID = session.selectedSpace.profileID
   let otherSpace = try #require(session.spaces.first { $0.profileID != originalProfileID })
@@ -27,6 +27,6 @@ import Testing
 
   _ = try VisualCapture.renderOffscreen(
     view, size: NSSize(width: 460, height: 380), appearance: .aqua, to: imageURL)
-  let visibleText = try VisualTextRecognition.lines(in: imageURL).joined(separator: " ")
+  let visibleText = try await VisualTextRecognition.lines(in: imageURL).joined(separator: " ")
   #expect(visibleText.contains("This bookmark context is no longer available"), "\(visibleText)")
 }

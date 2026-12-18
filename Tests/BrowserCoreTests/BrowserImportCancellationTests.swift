@@ -9,11 +9,13 @@ import Testing
 
 @Suite
 struct BrowserImportCancellationTests {
+  // Awaits the start signal instead of blocking a second pool thread on a semaphore: in a
+  // parallel run the blocked waiter could time out before the worker got a thread.
   @Test func callerCancellationReachesTheOffMainWorker() async throws {
-    let workerStarted = DispatchSemaphore(value: 0)
+    let (started, workerStarted) = AsyncStream<Void>.makeStream()
     let caller = Task {
       try await BrowserImport.performOffMain {
-        workerStarted.signal()
+        workerStarted.yield()
         while !Task<Never, Never>.isCancelled {
           Thread.sleep(forTimeInterval: 0.001)
         }
@@ -21,16 +23,10 @@ struct BrowserImportCancellationTests {
         return 1
       }
     }
-    let startResult = await Task.detached {
-      waitForSignal(workerStarted)
-    }.value
-    #expect(startResult == .success)
+    var startSignals = started.makeAsyncIterator()
+    #expect(await startSignals.next() != nil)
 
     caller.cancel()
     await #expect(throws: CancellationError.self) { try await caller.value }
   }
-}
-
-private func waitForSignal(_ semaphore: DispatchSemaphore) -> DispatchTimeoutResult {
-  semaphore.wait(timeout: .now() + 2)
 }

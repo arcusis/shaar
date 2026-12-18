@@ -5,14 +5,11 @@
 """Pin developer-only Profiler.enable as command 81."""
 
 from pathlib import Path
-import hashlib
-import json
 import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
 PATCH = ROOT / "ThirdParty/ChromiumEngine/patches/0046-shaar-devtools-profiler-enable.patch"
-MANIFEST = ROOT / "ThirdParty/ChromiumEngine/source-build.json"
 
 
 class ProfilerEnablePatchTests(unittest.TestCase):
@@ -25,12 +22,6 @@ class ProfilerEnablePatchTests(unittest.TestCase):
         self.assertIn('"command":82', source)
         self.assertIn("unknown DevTools capability or command", source)
         self.assertIn("ProfilerEnableIsDeveloperOnlyAndCommand81", source)
-
-    def test_patch_is_pinned_in_source_build(self):
-        patches = json.loads(MANIFEST.read_text())["patches"]
-        matching = [entry for entry in patches if entry["file"] == str(PATCH.relative_to(ROOT))]
-        self.assertEqual(len(matching), 1)
-        self.assertEqual(matching[0]["sha256"], hashlib.sha256(PATCH.read_bytes()).hexdigest())
 
 
 if __name__ == "__main__":

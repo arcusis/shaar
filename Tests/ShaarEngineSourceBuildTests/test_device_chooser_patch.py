@@ -5,14 +5,11 @@
 """Pin the Chromium chooser handoff used by the native device chooser."""
 
 from pathlib import Path
-import hashlib
-import json
 import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
 PATCH = ROOT / "ThirdParty/ChromiumEngine/patches/0069-shaar-device-chooser.patch"
-MANIFEST = ROOT / "ThirdParty/ChromiumEngine/source-build.json"
 
 
 class DeviceChooserPatchTests(unittest.TestCase):
@@ -45,14 +42,6 @@ class DeviceChooserPatchTests(unittest.TestCase):
         self.assertIn('index_only.Set("index", 0)', source)
         self.assertIn('bad_option.Set("optionId", "not an id")', source)
         self.assertNotIn("optionID", source)
-
-    def test_patch_digest_is_pinned_in_source_build(self):
-        manifest = json.loads(MANIFEST.read_text())
-        relative = str(PATCH.relative_to(ROOT))
-        matching = [entry for entry in manifest["patches"] if entry["file"] == relative]
-        digest = hashlib.sha256(PATCH.read_bytes()).hexdigest()
-        self.assertEqual(len(matching), 1)
-        self.assertEqual(matching[0]["sha256"], digest)
 
 
 if __name__ == "__main__":

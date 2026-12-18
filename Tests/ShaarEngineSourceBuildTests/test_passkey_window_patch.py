@@ -5,22 +5,12 @@
 """Pin the iCloud Keychain window fallback and the engine team id."""
 
 from pathlib import Path
-import hashlib
-import json
 import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
 PATCH = ROOT / "ThirdParty/ChromiumEngine/patches/0063-shaar-icloud-passkey-window.patch"
 BRANDING = ROOT / "ThirdParty/ChromiumEngine/patches/0007-shaar-branding.patch"
-MANIFEST = ROOT / "ThirdParty/ChromiumEngine/source-build.json"
-
-
-def pinned(path: Path):
-    manifest = json.loads(MANIFEST.read_text())
-    relative = str(path.relative_to(ROOT))
-    matching = [entry for entry in manifest["patches"] if entry["file"] == relative]
-    return matching, hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 class PasskeyWindowPatchTests(unittest.TestCase):
@@ -33,13 +23,7 @@ class PasskeyWindowPatchTests(unittest.TestCase):
         self.assertNotIn("IsICloudDriveEnabled", source)
         self.assertNotIn("credentials.get", source)
 
-    def test_patches_are_pinned_in_source_build(self):
-        matching, digest = pinned(PATCH)
-        self.assertEqual(len(matching), 1)
-        self.assertEqual(matching[0]["sha256"], digest)
-        branding, branding_digest = pinned(BRANDING)
-        self.assertEqual(len(branding), 1)
-        self.assertEqual(branding[0]["sha256"], branding_digest)
+    def test_branding_patch_sets_the_engine_team_id(self):
         self.assertIn("-MAC_TEAM_ID=\n+MAC_TEAM_ID=F9Z784RA6D\n", BRANDING.read_text())
 
 

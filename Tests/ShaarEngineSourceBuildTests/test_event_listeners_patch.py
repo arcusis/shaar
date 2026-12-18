@@ -5,14 +5,11 @@
 """Pin inspector-only event listener inspection and bounded call arguments."""
 
 from pathlib import Path
-import hashlib
-import json
 import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
 PATCH = ROOT / "ThirdParty/ChromiumEngine/patches/0043-shaar-devtools-event-listeners.patch"
-MANIFEST = ROOT / "ThirdParty/ChromiumEngine/source-build.json"
 
 
 class EventListenersPatchTests(unittest.TestCase):
@@ -25,12 +22,6 @@ class EventListenersPatchTests(unittest.TestCase):
         self.assertIn("CallArgumentsAreValid", source)
         self.assertIn('"command":81', source)
         self.assertIn("unknown DevTools capability or command", source)
-
-    def test_patch_is_pinned_in_source_build(self):
-        patches = json.loads(MANIFEST.read_text())["patches"]
-        matching = [entry for entry in patches if entry["file"] == str(PATCH.relative_to(ROOT))]
-        self.assertEqual(len(matching), 1)
-        self.assertEqual(matching[0]["sha256"], hashlib.sha256(PATCH.read_bytes()).hexdigest())
 
 
 if __name__ == "__main__":

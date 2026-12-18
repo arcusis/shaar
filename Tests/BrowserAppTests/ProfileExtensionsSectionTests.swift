@@ -112,7 +112,7 @@ final class ProfileExtensionsSectionTests: XCTestCase {
     }
   }
 
-  func testDeveloperModeRefusalRendersInLightAndDark() throws {
+  func testDeveloperModeRefusalRendersInLightAndDark() async throws {
     let runtime = RefusingDeveloperModeRuntime()
     let profileID = UUID()
     let preferences = BrowserPreferencesStore(
@@ -132,7 +132,7 @@ final class ProfileExtensionsSectionTests: XCTestCase {
       let bitmap = try VisualCapture.renderOffscreen(
         view, size: NSSize(width: 440, height: 220), appearance: appearance, to: image)
       XCTAssertGreaterThan(bitmap.pixelsWide, 0)
-      let visibleText = try VisualTextRecognition.lines(in: image).joined(separator: " ")
+      let visibleText = try await VisualTextRecognition.lines(in: image).joined(separator: " ")
       XCTAssertTrue(visibleText.localizedCaseInsensitiveContains("Developer mode"))
       XCTAssertFalse(
         visibleText.localizedCaseInsensitiveContains(ExtensionInstallNotice.needsNewerEngine))
@@ -149,7 +149,7 @@ final class ProfileExtensionsSectionTests: XCTestCase {
       let bitmap = try VisualCapture.renderOffscreen(
         view, size: NSSize(width: 440, height: 220), appearance: appearance, to: image)
       XCTAssertGreaterThan(bitmap.pixelsWide, 0)
-      let visibleText = try VisualTextRecognition.lines(in: image).joined(separator: " ")
+      let visibleText = try await VisualTextRecognition.lines(in: image).joined(separator: " ")
       XCTAssertTrue(
         visibleText.localizedCaseInsensitiveContains(ExtensionInstallNotice.needsNewerEngine),
         "The refusal was not visible in the \(name) render: \(visibleText)")

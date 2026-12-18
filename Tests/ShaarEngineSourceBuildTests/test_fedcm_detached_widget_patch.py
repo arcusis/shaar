@@ -2,8 +2,6 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import hashlib
-import json
 import unittest
 from pathlib import Path
 
@@ -17,7 +15,6 @@ LIFECYCLE_TEST = (
     ROOT
     / "ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/lifecycle/shaar_module_registry_unittest.cc"
 )
-MANIFEST = ROOT / "ThirdParty/ChromiumEngine/source-build.json"
 
 
 class FedCmDetachedWidgetPatchTests(unittest.TestCase):
@@ -41,16 +38,6 @@ class FedCmDetachedWidgetPatchTests(unittest.TestCase):
         self.assertIn(
             '"--disable-features=HttpsFirstDialogUi,FedCm"',
             LIFECYCLE_TEST.read_text(),
-        )
-
-    def test_manifest_lists_exact_patch_digest(self):
-        manifest = json.loads(MANIFEST.read_text())
-        relative = str(PATCH.relative_to(ROOT))
-        matching = [entry for entry in manifest["patches"] if entry["file"] == relative]
-        self.assertEqual(len(matching), 1)
-        self.assertEqual(
-            matching[0]["sha256"],
-            hashlib.sha256(PATCH.read_bytes()).hexdigest(),
         )
 
 

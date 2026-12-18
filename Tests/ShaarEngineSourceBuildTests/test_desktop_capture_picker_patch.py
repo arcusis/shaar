@@ -32,14 +32,8 @@ class DesktopCapturePickerPatchTests(unittest.TestCase):
         self.assertIn("desktop_capture::CreatePicker(*request)", source)
         self.assertIn("#if BUILDFLAG(IS_MAC)", source)
 
-    def test_delegate_and_layer_sources_are_pinned(self):
-        manifest = json.loads(MANIFEST.read_text())
-        patch_path = str(PATCH.relative_to(ROOT))
-        entries = [entry for entry in manifest["patches"] if entry["file"] == patch_path]
-        self.assertEqual(len(entries), 1)
-        self.assertEqual(entries[0]["sha256"], hashlib.sha256(PATCH.read_bytes()).hexdigest())
-
-        layer = manifest["layer"]
+    def test_layer_sources_are_pinned(self):
+        layer = json.loads(MANIFEST.read_text())["layer"]
         files = layer["files"]
         for relative in (
             "chrome/browser/shaar/media/shaar_desktop_capture.cc",

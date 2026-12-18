@@ -88,7 +88,7 @@ import XCTest
           .background(Color(nsColor: .windowBackgroundColor))
           .environment(\.colorScheme, scheme),
         size: consentSize, appearance: appearance, to: consentURL)
-      let consentText = try VisualTextRecognition.lines(in: consentURL).joined(separator: " ")
+      let consentText = try await VisualTextRecognition.lines(in: consentURL).joined(separator: " ")
       XCTAssertTrue(consentText.contains("Studio Microphone"), consentText)
       XCTAssertTrue(consentText.contains("System default"), consentText)
 
@@ -99,7 +99,7 @@ import XCTest
           .background(Color(nsColor: .windowBackgroundColor))
           .environment(\.colorScheme, scheme),
         size: panelSize, appearance: appearance, to: panelURL)
-      let panelText = try VisualTextRecognition.lines(in: panelURL).joined(separator: " ")
+      let panelText = try await VisualTextRecognition.lines(in: panelURL).joined(separator: " ")
       XCTAssertTrue(panelText.contains("Studio Camera"), panelText)
     }
     XCTAssertTrue(NSApp.keyWindow === previous)

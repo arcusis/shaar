@@ -9,8 +9,30 @@ import Vision
 
 /// Vision OCR for component captures. CI windows render at 1x, where macOS 27 misreads
 /// small text, so captures are upscaled before recognition. Bounding boxes stay normalized.
+///
+/// A synchronous text request blocks its thread until Vision finishes work it schedules on the
+/// Swift cooperative pool, which has one thread per CPU. Run on the main actor during a parallel
+/// test run, it deadlocked a three-core CI runner whose pool threads were all waiting for the main
+/// thread. Requests therefore run one at a time on their own queue, and callers suspend instead of
+/// blocking the main actor or a pool thread.
 enum VisualTextRecognition {
-  static func observations(in url: URL, rows: Range<Int>? = nil) throws
+  private static let queue = DispatchQueue(label: "VisualTextRecognition", qos: .userInitiated)
+
+  static func observations(in url: URL, rows: Range<Int>? = nil) async throws
+    -> [VNRecognizedTextObservation]
+  {
+    try await withCheckedThrowingContinuation { continuation in
+      queue.async {
+        continuation.resume(with: Result { try recognize(url, rows: rows) })
+      }
+    }
+  }
+
+  static func lines(in url: URL, rows: Range<Int>? = nil) async throws -> [String] {
+    try await observations(in: url, rows: rows).compactMap { $0.topCandidates(1).first?.string }
+  }
+
+  private static func recognize(_ url: URL, rows: Range<Int>?) throws
     -> [VNRecognizedTextObservation]
   {
     let request = VNRecognizeTextRequest()
@@ -18,10 +40,6 @@ enum VisualTextRecognition {
     request.recognitionLanguages = ["en-US"]
     try VNImageRequestHandler(cgImage: try upscaledImage(at: url, rows: rows)).perform([request])
     return request.results ?? []
-  }
-
-  static func lines(in url: URL, rows: Range<Int>? = nil) throws -> [String] {
-    try observations(in: url, rows: rows).compactMap { $0.topCandidates(1).first?.string }
   }
 
   private static func upscaledImage(at url: URL, rows: Range<Int>?) throws -> CGImage {

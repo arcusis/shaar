@@ -152,15 +152,15 @@ final class MountedChromeSidebar {
         throw SidebarVisualCaptureError.nonOpaqueImage
       }
       entry["requiredText"] = requiredText
-      let lines: [String]
+      var lines: [String] = []
       if textBands.isEmpty {
         stage = "OCR"
-        lines = try VisualTextRecognition.lines(in: url)
+        lines = try await VisualTextRecognition.lines(in: url)
       } else {
         entry["textBands"] = textBands.map { [$0.lowerBound, $0.upperBound] }
-        lines = try textBands.flatMap { rows in
+        for rows in textBands {
           stage = "OCR rows \(rows)"
-          return try VisualTextRecognition.lines(in: url, rows: rows)
+          lines += try await VisualTextRecognition.lines(in: url, rows: rows)
         }
       }
       stage = "required text"

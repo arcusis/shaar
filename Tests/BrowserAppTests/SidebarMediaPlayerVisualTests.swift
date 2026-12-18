@@ -19,7 +19,7 @@ final class SidebarMediaPlayerVisualTests: XCTestCase {
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
   }
 
-  func testSidebarFooterShowsPlayerForHiddenPlayingTab() throws {
+  func testSidebarFooterShowsPlayerForHiddenPlayingTab() async throws {
     let support = FileManager.default.temporaryDirectory.appending(
       path: "media-player-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: support) }
@@ -57,7 +57,7 @@ final class SidebarMediaPlayerVisualTests: XCTestCase {
       XCTAssertGreaterThan(
         sitePixels(in: bitmap, fromBottom: 140), 150, "site icon missing from the player")
     }
-    let lines = try VisualTextRecognition.lines(in: light)
+    let lines = try await VisualTextRecognition.lines(in: light)
     XCTAssertTrue(lines.contains { $0.contains("Night Drive") }, "title missing: \(lines)")
     XCTAssertTrue(lines.contains { $0.contains("Arcusis Trio") }, "artist missing: \(lines)")
   }

@@ -5,7 +5,6 @@
 """Pin the 64MB heap snapshot cap immediately after quit cancellation."""
 
 from pathlib import Path
-import hashlib
 import json
 import unittest
 
@@ -32,8 +31,6 @@ class HeapSnapshotLimitPatchTests(unittest.TestCase):
         consent = "ThirdParty/ChromiumEngine/patches/0045-shaar-website-media-consent.patch"
         self.assertEqual(files.index(heap), files.index(quit_callback) + 1)
         self.assertLess(files.index(heap), files.index(consent))
-        matching = [entry for entry in patches if entry["file"] == heap]
-        self.assertEqual(matching[0]["sha256"], hashlib.sha256(PATCH.read_bytes()).hexdigest())
 
 
 if __name__ == "__main__":

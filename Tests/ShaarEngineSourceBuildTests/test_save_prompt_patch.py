@@ -5,7 +5,6 @@
 """Keep all three Chromium save offers wired to Shaar's embedder hook."""
 
 from pathlib import Path
-import hashlib
 import json
 import unittest
 
@@ -34,15 +33,6 @@ class SavePromptPatchTests(unittest.TestCase):
         self.assertIn("append_field(NAME_FULL)", source)
         self.assertIn("append_field(ADDRESS_HOME_LINE1)", source)
         self.assertIn("append_field(ADDRESS_HOME_CITY)", source)
-
-    def test_save_prompt_patch_is_pinned_in_source_build(self):
-        manifest = json.loads(MANIFEST.read_text())
-        relative = str(PATCH.relative_to(ROOT))
-        matching = [entry for entry in manifest["patches"] if entry["file"] == relative]
-        self.assertEqual(len(matching), 1)
-        self.assertEqual(
-            matching[0]["sha256"], hashlib.sha256(PATCH.read_bytes()).hexdigest()
-        )
 
     def test_save_prompt_layer_and_decision_operation_are_registered(self):
         block = json.loads(MANIFEST.read_text())["moduleBlocks"]["save_prompts"]

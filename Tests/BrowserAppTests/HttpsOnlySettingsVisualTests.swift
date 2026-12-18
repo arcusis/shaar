@@ -44,7 +44,7 @@ import XCTest
         view, size: size, appearance: appearance, to: url)
       XCTAssertEqual(image.pixelsWide, Int(size.width))
       XCTAssertEqual(image.pixelsHigh, Int(size.height))
-      let visible = try VisualTextRecognition.lines(in: url).joined(separator: " ")
+      let visible = try await VisualTextRecognition.lines(in: url).joined(separator: " ")
       XCTAssertTrue(
         visible.range(of: "Always use secure connections", options: .caseInsensitive) != nil,
         visible)

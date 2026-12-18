@@ -95,7 +95,7 @@ final class SpaceEditorVisualTests: XCTestCase {
             hasBounds && bounds.minX >= 0 && bounds.minY >= 0
             && bounds.maxX <= size.width + 0.5 && bounds.maxY <= size.height + 0.5
             && abs(bounds.width - width) <= 0.5 && bounds.height > 0
-          let labels = try visibleActionLabels(
+          let labels = try await visibleActionLabels(
             in: image, editorBounds: bounds, windowHeight: size.height)
           let actionsVisible = labels.contains("cancel") && labels.contains(action.lowercased())
           let unchanged = store.session == original
@@ -151,11 +151,11 @@ final class SpaceEditorVisualTests: XCTestCase {
     return BrowserStore(sessionFile: nil, session: session)
   }
 
-  private func visibleActionLabels(in url: URL, editorBounds: CGRect, windowHeight: CGFloat) throws
-    -> Set<String>
-  {
+  private func visibleActionLabels(
+    in url: URL, editorBounds: CGRect, windowHeight: CGFloat
+  ) async throws -> Set<String> {
     var labels: Set<String> = []
-    for observation in try VisualTextRecognition.observations(in: url) {
+    for observation in try await VisualTextRecognition.observations(in: url) {
       let pointY = (1 - observation.boundingBox.midY) * windowHeight
       guard pointY >= editorBounds.minY + editorBounds.height * 0.65,
         pointY <= editorBounds.maxY + 0.5,

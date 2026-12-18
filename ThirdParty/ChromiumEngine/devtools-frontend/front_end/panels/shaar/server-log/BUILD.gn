@@ -67,7 +67,9 @@ ts_library("unittests") {
 
   ts_deps = [
     ":bundle",
+    "../../../core/common:bundle",
     "../../../core/sdk:bundle",
+    "../../../core/text_utils:bundle",
     "../../../generated",
     "../../../testing",
     "../../../ui/legacy:bundle",

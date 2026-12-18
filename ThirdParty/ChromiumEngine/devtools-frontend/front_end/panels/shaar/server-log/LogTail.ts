@@ -26,20 +26,18 @@ export class LogTail {
   #pending = '';
   #decoder = new TextDecoder();
 
+  /**
+   * Returns the new complete lines. The read position only moves after the
+   * bytes arrive, so a failed read can be retried on the next poll.
+   */
   async read(snapshot: LogSnapshot): Promise<string[]> {
-    if (snapshot.size < this.#offset) {
-      this.#restart(0);
-    }
-    const start = Math.max(this.#offset, snapshot.size - READ_WINDOW);
-    const skipped = start > this.#offset;
-    if (skipped) {
+    const from = snapshot.size < this.#offset ? 0 : this.#offset;
+    const start = Math.max(from, snapshot.size - READ_WINDOW);
+    const bytes = snapshot.size > start ? await snapshot.slice(start, snapshot.size).arrayBuffer() : new ArrayBuffer(0);
+    const skipped = start > from;
+    if (start !== this.#offset) {
       this.#restart(start);
     }
-    const end = Math.min(snapshot.size, start + READ_WINDOW);
-    if (end <= start) {
-      return [];
-    }
-    const bytes = await snapshot.slice(start, end).arrayBuffer();
     this.#offset = start + bytes.byteLength;
     let text = this.#decoder.decode(bytes, {stream: true});
     if (skipped) {

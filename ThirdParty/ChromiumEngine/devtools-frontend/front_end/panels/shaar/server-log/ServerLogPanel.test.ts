@@ -65,6 +65,14 @@ describeWithEnvironment('ServerLogPanel', () => {
     assert.include(text(panel), 'No log file connected');
   });
 
+  it('says when no page can show the lines yet', async () => {
+    const panel = mount({pick: async () => ({kind: 'picked', handle}), sink: () => false});
+    await panel.connectLogFile();
+    const shown = text(panel);
+    assert.include(shown, '0 lines sent to the Console');
+    assert.include(shown, 'No page is open to show the lines in.');
+  });
+
   it('stays idle when the user cancels the file panel', async () => {
     const panel = mount({pick: async () => ({kind: 'cancelled'})});
     await panel.connectLogFile();

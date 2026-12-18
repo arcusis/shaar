@@ -4,7 +4,9 @@
 
 import {assert} from 'chai';
 
+import * as Common from '../../../core/common/common.js';
 import * as SDK from '../../../core/sdk/sdk.js';
+import * as TextUtils from '../../../core/text_utils/text_utils.js';
 import * as Protocol from '../../../generated/protocol.js';
 import {createTarget, describeWithEnvironment} from '../../../testing/EnvironmentHelpers.js';
 
@@ -34,5 +36,17 @@ describeWithEnvironment('ServerLogConsole', () => {
 
   it('escapes the file name in the URL', () => {
     assert.strictEqual(serverLogURL('my server.log'), 'server-log:///my%20server.log');
+  });
+
+  it('gives a URL the Console filter reads as one url: filter', () => {
+    // The Console parses its filter box with these keys (ConsoleFilter.FilterType).
+    const parser = new TextUtils.TextUtils.FilterParser(['context', 'source', 'url']);
+    const url = serverLogURL('my server.log');
+    assert.deepEqual(parser.parse(`url:${url}`), [{key: 'url', text: url, negative: false}]);
+  });
+
+  it('gives a URL the Console sidebar names after the file', () => {
+    // The sidebar names each URL group with ParsedURL.displayName.
+    assert.strictEqual(Common.ParsedURL.ParsedURL.fromString(serverLogURL('dev.log'))?.displayName, 'dev.log');
   });
 });

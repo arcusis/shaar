@@ -2,9 +2,15 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import {LogTail, type LogSnapshot} from './LogTail.js';
+import {LINES_PER_READ, type LogSnapshot, LogTail} from './LogTail.js';
 
 export const POLL_MS = 250;
+/**
+ * Reads that may fail in a row before the tap stops. A read fails with
+ * `NotReadableError` when the writer changes the file between `getFile()` and
+ * the read, which a busy log does often. 40 polls is ten seconds.
+ */
+export const MAX_FAILED_READS = 40;
 
 /** The file the user picked. `FileSystemFileHandle` fits. */
 export interface LogFileHandle {
@@ -12,7 +18,12 @@ export interface LogFileHandle {
   getFile(): Promise<LogSnapshot>;
 }
 
-export type TapState = {kind: 'idle'}|{kind: 'connected', name: string, lines: number}|{kind: 'failed', name: string};
+/**
+ * `waiting` is true while no page can show the lines. The newest lines are kept
+ * and sent once a page can show them.
+ */
+export type TapState =
+    {kind: 'idle'}|{kind: 'connected', name: string, lines: number, waiting: boolean}|{kind: 'failed', name: string};
 
 /** Receives each batch of new lines. Returns false when no page can show them. */
 export type LineSink = (lines: readonly string[], fileName: string) => boolean;
@@ -27,8 +38,8 @@ const timerScheduler: Scheduler = (callback, ms) => {
 
 /**
  * Tails one local log file into the console. The tap keeps running while its
- * panel is hidden and stops on disconnect, on a read failure, or when DevTools
- * closes.
+ * panel is hidden. It stops on disconnect, when the file is gone or no longer
+ * allowed, after too many failed reads in a row, or when DevTools closes.
  */
 export class ServerLogTap {
   #sink: LineSink;
@@ -38,6 +49,8 @@ export class ServerLogTap {
   #tail = new LogTail();
   #cancel: (() => void)|null = null;
   #generation = 0;
+  #failedReads = 0;
+  #unsent: string[] = [];
   #state: TapState = {kind: 'idle'};
 
   constructor(sink: LineSink, onChange: () => void, schedule: Scheduler = timerScheduler) {
@@ -54,7 +67,9 @@ export class ServerLogTap {
     this.disconnect();
     this.#handle = handle;
     this.#tail = new LogTail();
-    this.#setState({kind: 'connected', name: handle.name, lines: 0});
+    this.#failedReads = 0;
+    this.#unsent = [];
+    this.#setState({kind: 'connected', name: handle.name, lines: 0, waiting: false});
     await this.poll();
   }
 
@@ -63,6 +78,7 @@ export class ServerLogTap {
     this.#cancel?.();
     this.#cancel = null;
     this.#handle = null;
+    this.#unsent = [];
     this.#setState({kind: 'idle'});
   }
 
@@ -75,11 +91,17 @@ export class ServerLogTap {
     this.#cancel?.();
     this.#cancel = null;
     const generation = this.#generation;
+    const tail = this.#tail;
     let lines: string[];
     try {
-      lines = await this.#tail.read(await handle.getFile());
-    } catch {
-      if (generation === this.#generation) {
+      lines = await tail.read(await handle.getFile());
+    } catch (error) {
+      if (generation !== this.#generation) {
+        return;
+      }
+      if (isRetryable(error) && ++this.#failedReads < MAX_FAILED_READS) {
+        this.#scheduleNext();
+      } else {
         this.#fail(handle.name);
       }
       return;
@@ -87,15 +109,30 @@ export class ServerLogTap {
     if (generation !== this.#generation) {
       return;
     }
-    if (lines.length > 0 && this.#sink(lines, handle.name) && this.#state.kind === 'connected') {
-      this.#setState({...this.#state, lines: this.#state.lines + lines.length});
+    this.#failedReads = 0;
+    this.#deliver([...this.#unsent, ...lines].slice(-LINES_PER_READ), handle.name);
+    this.#scheduleNext();
+  }
+
+  /** Sends the lines, or keeps them for the next poll when no page can show them. */
+  #deliver(lines: string[], name: string): void {
+    if (lines.length === 0 || this.#state.kind !== 'connected') {
+      return;
     }
+    const shown = this.#sink(lines, name);
+    this.#unsent = shown ? [] : lines;
+    const sent = shown ? lines.length : 0;
+    this.#setState({...this.#state, lines: this.#state.lines + sent, waiting: !shown});
+  }
+
+  #scheduleNext(): void {
     this.#cancel = this.#schedule(() => void this.poll(), POLL_MS);
   }
 
   #fail(name: string): void {
     this.#generation++;
     this.#handle = null;
+    this.#unsent = [];
     this.#setState({kind: 'failed', name});
   }
 
@@ -103,4 +140,8 @@ export class ServerLogTap {
     this.#state = state;
     this.#onChange();
   }
+}
+
+function isRetryable(error: unknown): boolean {
+  return error instanceof DOMException && error.name === 'NotReadableError';
 }

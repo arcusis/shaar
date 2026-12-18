@@ -4,7 +4,7 @@
 
 import * as i18n from '../../../core/i18n/i18n.js';
 import * as UI from '../../../ui/legacy/legacy.js';
-import {html, render} from '../../../ui/lit/lit.js';
+import {html, nothing, render} from '../../../ui/lit/lit.js';
 
 import {addLinesToConsole, pickLogFile, type PickResult, serverLogURL} from './ServerLogConsole.js';
 import {type LineSink, type Scheduler, ServerLogTap, type TapState} from './ServerLogTap.js';
@@ -48,6 +48,10 @@ const UIStrings = {
    * @example {12} PH1
    */
   manyLines: '{PH1} lines sent to the Console',
+  /**
+   * @description Status shown while no page is open to show the log file lines in the Console.
+   */
+  waiting: 'No page is open to show the lines in. The newest lines are kept until one opens.',
   /**
    * @description Hint that tells the user how to show only the log file lines in the Console.
    * @example {url:server-log:///dev.log} PH1
@@ -254,6 +258,7 @@ function statusTemplate(state: TapState, pickError: PickError): ReturnType<typeo
   return html`
     <p class="server-log-status" role="status">${i18nString(UIStrings.connected, {PH1: state.name})}</p>
     <p class="server-log-detail">${linesText(state.lines)}</p>
+    ${state.waiting ? html`<p class="server-log-detail waiting">${i18nString(UIStrings.waiting)}</p>` : nothing}
     <p class="server-log-detail">${i18nString(UIStrings.filterHint, {PH1: filter})}</p>
   `;
 }

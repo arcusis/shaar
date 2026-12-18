@@ -56,3 +56,13 @@
    "front_end/panels/settings/components/components.js",
    "front_end/panels/settings/emulation/components/components.js",
    "front_end/panels/settings/emulation/emulation-meta.js",
+--- a/third_party/devtools-frontend/src/front_end/models/persistence/BUILD.gn
++++ b/third_party/devtools-frontend/src/front_end/models/persistence/BUILD.gn
+@@ -59,6 +59,7 @@
+     "../../panels/network/*",
+     "../../panels/recorder/*",
+     "../../panels/settings/*",
++    "../../panels/shaar/*",
+     "../../panels/snippets/*",
+     "../../panels/sources/*",
+     "../../panels/utils/*",

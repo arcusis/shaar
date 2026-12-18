@@ -80,6 +80,24 @@ class DevToolsFrontend157Tests(unittest.TestCase):
         ))
         self.assertEqual(listed, expected)
 
+    def test_registration_patch_lets_shaar_panels_read_workspace_folders(self):
+        source = REGISTRATION.read_text()
+        header = "--- a/third_party/devtools-frontend/src/front_end/models/persistence/BUILD.gn\n"
+        self.assertEqual(source.count(header), 1)
+        section = source.split(header, 1)[1].split("\n--- a/", 1)[0]
+        added = [
+            line for line in section.splitlines()
+            if line.startswith("+") and not line.startswith("+++")
+        ]
+        removed = [
+            line for line in section.splitlines()
+            if line.startswith("-") and not line.startswith("---")
+        ]
+        self.assertEqual(added, ['+    "../../panels/shaar/*",'])
+        self.assertEqual(removed, [])
+        network_rules = (PANEL / "network-rules/BUILD.gn").read_text()
+        self.assertIn('"../../../models/persistence:bundle"', network_rules)
+
     def test_proof_panel_lists_the_pinned_build(self):
         panel = (FEATURE / "BuildInfoPanel.ts").read_text()
         self.assertIn("shaar-devtools-frontend", panel)

@@ -3,9 +3,13 @@
 // found in the LICENSE file.
 
 import * as NetworkRules from './NetworkRules.js';
+import * as NetworkRulesScope from './NetworkRulesScope.js';
 import * as NetworkRulesView from './NetworkRulesView.js';
+import * as ProjectFolders from './ProjectFolders.js';
 
 export {
   NetworkRules,
+  NetworkRulesScope,
   NetworkRulesView,
+  ProjectFolders,
 };

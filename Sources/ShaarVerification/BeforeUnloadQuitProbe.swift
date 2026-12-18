@@ -156,7 +156,9 @@ final class BeforeUnloadQuitProbe {
     }
     checks["pageReady"] = true
     step = "activation"
-    guard await activate(tab) else { return fail("The page did not get user activation.") }
+    if let problem = await activate(tab) {
+      return fail("The page did not get user activation: \(problem).")
+    }
     checks["userActivation"] = true
     step = "placement"
     guard await place(tab) else { return fail("The guarded tab is not \(placement.rawValue).") }
@@ -164,7 +166,7 @@ final class BeforeUnloadQuitProbe {
     checks["windowsHidden"] = windowsHidden()
 
     step = "stay"
-    guard quit() else { return fail("The \(route.rawValue) route did not start quitting.") }
+    guard await quit() else { return fail("The \(route.rawValue) route did not start quitting.") }
     checks["stayQuitStarted"] = true
     guard let stay = await prompt(for: tab) else {
       return fail("No beforeunload prompt; quitting=\(runtime.isQuitting).")
@@ -177,13 +179,13 @@ final class BeforeUnloadQuitProbe {
     store.resolveJavaScriptDialog(stay.id, accepted: false, input: nil)
     checks["stayCancelsQuit"] = await wait(seconds: 5) { !self.runtime.isQuitting }
     try? await Task.sleep(for: .seconds(1))
-    let title = await evaluate(tab, "document.title")
+    let alive = await evaluate(tab, "document.title === 'Guarded'")
     checks["stayKeepsPage"] =
-      !host.contexts.isEmpty && store.session.page(forTabID: tab) != nil && title == "Guarded"
+      !host.contexts.isEmpty && store.session.page(forTabID: tab) != nil && alive == "true"
     writeReport(passed: false)
 
     step = "leave"
-    guard quit() else { return fail("The second \(route.rawValue) quit did not start.") }
+    guard await quit() else { return fail("The second \(route.rawValue) quit did not start.") }
     checks["leaveQuitStarted"] = true
     guard let leave = await prompt(for: tab) else {
       return fail("No second beforeunload prompt; quitting=\(runtime.isQuitting).")
@@ -196,22 +198,22 @@ final class BeforeUnloadQuitProbe {
 
   // MARK: - Page
 
-  private func activate(_ tab: UUID) async -> Bool {
+  /// Nil once a trusted click gave the page sticky user activation, else what went wrong.
+  private func activate(_ tab: UUID) async -> String? {
     let clicked: Bool = await withCheckedContinuation { continuation in
       runtime.clickProbeElement(inTabID: tab.uuidString, elementID: "parity-action") {
         continuation.resume(returning: $0)
       }
     }
-    guard clicked else { return false }
+    guard clicked else { return "the trusted click was refused" }
+    var last: String?
     for _ in 0..<50 {
-      if await evaluate(tab, "String(navigator.userActivation.hasBeenActive && window.clicked)")
-        == "true"
-      {
-        return true
-      }
+      last = await evaluate(
+        tab, "navigator.userActivation.hasBeenActive && window.clicked === true")
+      if last == "true" { return nil }
       try? await Task.sleep(for: .milliseconds(100))
     }
-    return false
+    return "activation check returned \(last ?? "nothing")"
   }
 
   private func place(_ tab: UUID) async -> Bool {
@@ -247,7 +249,7 @@ final class BeforeUnloadQuitProbe {
   // MARK: - Quit routes
 
   /// Starts a quit by this launch's route; true once the runtime is quitting.
-  private func quit() -> Bool {
+  private func quit() async -> Bool {
     switch route {
     case .cmdQ: sendCommandQ()
     case .dock:
@@ -256,7 +258,7 @@ final class BeforeUnloadQuitProbe {
       NSApp.terminate(nil)
     case .appleEvent: sendQuitAppleEvent()
     }
-    return runtime.isQuitting
+    return await wait(seconds: 3) { self.runtime.isQuitting }
   }
 
   private func sendCommandQ() {
@@ -278,8 +280,10 @@ final class BeforeUnloadQuitProbe {
   }
 
   private func sendQuitAppleEvent() {
-    delivery = "kAEQuitApplication to own process"
-    let target = NSAppleEventDescriptor(processIdentifier: getpid())
+    // Sent to the current process, the Apple Event Manager calls the app's installed quit
+    // handler directly, the handler a quit event from another app reaches.
+    delivery = "kAEQuitApplication to the current process"
+    let target = NSAppleEventDescriptor.currentProcess()
     let event = NSAppleEventDescriptor(
       eventClass: AEEventClass(kCoreEventClass), eventID: AEEventID(kAEQuitApplication),
       targetDescriptor: target, returnID: AEReturnID(kAutoGenerateReturnID),
@@ -372,6 +376,8 @@ final class BeforeUnloadQuitProbe {
       for context in host.contexts.values { _ = runtime.closeWindowID(context.nativeID) }
       try? await Task.sleep(for: .milliseconds(500))
       runtime.quit()
+      try? await Task.sleep(for: .seconds(15))
+      exit(1)
     }
   }
 

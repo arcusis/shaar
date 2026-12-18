@@ -206,6 +206,49 @@ final class BrowserSplitStoreTests: XCTestCase {
     tabTask.cancel()
   }
 
+  func testDragCleanupClearsBothDragsOnceTheGracePeriodEnds() async throws {
+    var session = BrowserSession.fresh()
+    let tab = try XCTUnwrap(session.open(URL(string: "https://drag.example")!))
+    let store = BrowserStore(session: session)
+    store.dragCleanupDelay = .zero
+    _ = store.beginTabDrag(tab, spaceID: store.session.selectedSpaceID, fromSplitPane: false)
+    let sidebarTask = try XCTUnwrap(store.sidebarDragCleanupTask)
+    let tabTask = try XCTUnwrap(store.tabDragCleanupTask)
+
+    await sidebarTask.value
+    await tabTask.value
+
+    XCTAssertNil(store.sidebarDrag)
+    XCTAssertNil(store.tabDrag)
+    XCTAssertNil(store.sidebarDragCleanupTask)
+    XCTAssertNil(store.tabDragCleanupTask)
+  }
+
+  func testDragCleanupLeavesADragItNoLongerOwns() async throws {
+    var session = BrowserSession.fresh()
+    let tab = try XCTUnwrap(session.open(URL(string: "https://drag.example")!))
+    let other = try XCTUnwrap(session.open(URL(string: "https://other.example")!))
+    let store = BrowserStore(session: session)
+    store.dragCleanupDelay = .zero
+    let space = store.session.selectedSpaceID
+    _ = store.beginTabDrag(tab, spaceID: space, fromSplitPane: false)
+    let sidebarTask = try XCTUnwrap(store.sidebarDragCleanupTask)
+    let tabTask = try XCTUnwrap(store.tabDragCleanupTask)
+    // Before either grace period ends, another drag takes over both slots. Neither cleanup
+    // may clear state that is no longer its own.
+    let replacement = SidebarTransfer.tab(
+      sessionID: store.dragSessionID, sourceSpaceID: space, tabID: other)
+    let replacementDrag = TabDrag(tabID: other, fromSplitPane: false)
+    store.tabDrag = replacementDrag
+    store.sidebarDrag = replacement
+
+    await sidebarTask.value
+    await tabTask.value
+
+    XCTAssertEqual(store.sidebarDrag, replacement)
+    XCTAssertEqual(store.tabDrag, replacementDrag)
+  }
+
   func testDeinitializingStoreCancelsDragCleanupTasks() throws {
     var session = BrowserSession.fresh()
     let tab = try XCTUnwrap(session.open(URL(string: "https://drag.example")!))

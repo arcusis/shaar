@@ -28,4 +28,4 @@ Rules for tests in the parallel pass: never block the main actor on work that ne
 
 Every Swift test run in CI stops after five minutes without output (`SWIFT_TEST_STALL_SECONDS`; a healthy hosted run is silent for about a minute at most). Before stopping, it samples the threads of each test process into `swift-test-stall-<pid>.txt` in the stage's evidence, so a new deadlock fails in minutes with its stacks instead of at the job timeout. A failed sample is logged as a warning and the run still ends with status 124. The watched command leads its own process group, so `ci-stage.py` stops that group when it is interrupted or gets SIGTERM.
 
-Related: [[CI_Pipeline]], [[CI_Run_Time]], [[Test_Coverage]].
+Related: [[CI_Pipeline]], [[CI_Run_Time]], [[Test_Coverage]], [[Coverage_Determinism]].

@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const root = path.resolve(__dirname, '../..');
-process.env.PLAYWRIGHT_BROWSERS_PATH = path.join(root, 'build/PlaywrightBrowsers');
+require('./playwright-browsers.cjs');
 const { chromium } = require('playwright');
 const source = fs.readFileSync(path.join(root, 'Sources/ArcusisBrowser/InspectorPageScript.swift'), 'utf8');
 const script = source.match(/static let install = #"""([\s\S]*?)"""#/)[1];

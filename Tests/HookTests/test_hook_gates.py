@@ -12,7 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import ANY, Mock, patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -21,6 +21,8 @@ import git_content
 import hook_support
 import hook_test_selection
 from repository_fixture import TemporaryRepository
+
+REAL_RUN = subprocess.run
 
 AT = "@"
 USERS = "/" + "Users" + "/"
@@ -240,11 +242,12 @@ class SnapshotCommandTests(unittest.TestCase):
         chosen = hook_test_selection.Selection(python_suites=("HookTests", "NotebookTests"))
         commands = self.run_tree(selection=chosen)
         self.assertEqual(commands, [["scripts/ci-checks.py", "--snapshot-only", "--skip-python"],
-                                    ["scripts/test-python.py", "--pattern", "HookTests/*", "--pattern", "NotebookTests/*"]])
+                                    ["scripts/test-python.py", "--jobs", "4", "--pattern", "HookTests/*",
+                                     "--pattern", "NotebookTests/*"]])
 
     def test_commit_with_shared_code_runs_the_full_python_suite(self):
         commands = self.run_tree(selection=hook_test_selection.Selection(python_full=True, python_suites=("HookTests",)))
-        self.assertEqual(commands[1], ["scripts/test-python.py"])
+        self.assertEqual(commands[1], ["scripts/test-python.py", "--jobs", "4"])
 
     def test_snapshot_borrows_head_history_only_for_commits(self):
         self.run_tree(selection=hook_test_selection.Selection())
@@ -286,14 +289,33 @@ class SwiftTestRunnerTests(RepositoryCase):
         chosen = hook_test_selection.Selection(swift_suites=("BrowserAppTests", "BrowserCoreTests"))
         with patch.object(hook_support.shutil, "which", return_value="/usr/bin/swift"), \
                 patch.object(hook_support, "unstaged_swift_inputs", return_value=[]), \
+                patch.object(hook_support, "detached_environment", return_value={}), \
                 patch.object(hook_support.subprocess, "run", return_value=Mock(returncode=4)) as run:
             self.assertEqual(hook_support.run_swift_tests(self.root, chosen), 4)
         run.assert_called_once_with(["swift", "test", "--filter", r"^BrowserAppTests\.", "--filter", r"^BrowserCoreTests\."],
-                                    cwd=self.root)
+                                    cwd=self.root, env=ANY)
+
+    @staticmethod
+    def only_git_runs(arguments, **options):
+        return REAL_RUN(arguments, **options) if arguments[0] == "git" else Mock(returncode=0)
+
+    def test_swift_runs_without_the_hook_git_environment(self):
+        hook_environment = {"GIT_DIR": str(self.root / ".git"), "GIT_INDEX_FILE": str(self.root / ".git/index.lock"),
+                            "GIT_PREFIX": "", "PATH": os.environ.get("PATH", "")}
+        with patch.dict(hook_support.os.environ, hook_environment), \
+                patch.object(hook_support.shutil, "which", return_value="/usr/bin/swift"), \
+                patch.object(hook_support, "unstaged_swift_inputs", return_value=[]), \
+                patch.object(hook_support.subprocess, "run", side_effect=self.only_git_runs) as run:
+            hook_support.run_swift_tests(self.root, hook_test_selection.Selection(swift_full=True))
+        self.assertEqual(run.call_args.args[0], ["swift", "test"])
+        environment = run.call_args.kwargs["env"]
+        self.assertFalse({"GIT_DIR", "GIT_INDEX_FILE", "GIT_PREFIX"} & set(environment))
+        self.assertEqual(environment["PATH"], hook_environment["PATH"])
 
     def test_shared_swift_change_runs_the_whole_swift_suite(self):
         with patch.object(hook_support.shutil, "which", return_value="/usr/bin/swift"), \
                 patch.object(hook_support, "unstaged_swift_inputs", return_value=[]), \
+                patch.object(hook_support, "detached_environment", return_value={}), \
                 patch.object(hook_support.subprocess, "run", return_value=Mock(returncode=0)) as run:
             hook_support.run_swift_tests(self.root, hook_test_selection.Selection(swift_full=True))
         self.assertEqual(run.call_args.args[0], ["swift", "test"])

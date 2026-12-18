@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const root = path.resolve(__dirname, '../..');
-process.env.PLAYWRIGHT_BROWSERS_PATH = path.join(root, 'build/PlaywrightBrowsers');
+require('./playwright-browsers.cjs');
 const { chromium } = require('playwright');
 const source = fs.readFileSync(
   path.join(root, 'Sources/ArcusisBrowser/InspectorInactiveCSSRules.swift'), 'utf8');

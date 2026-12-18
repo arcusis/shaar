@@ -141,7 +141,8 @@ class HookTests(unittest.TestCase):
 
     def test_real_gitleaks_detects_staged_token_after_worktree_is_sanitized(self):
         scanner = shutil.which("gitleaks")
-        self.assertIsNotNone(scanner, "Pinned Gitleaks must be available for hook verification")
+        self.assertIsNotNone(scanner, "Pinned Gitleaks must be available for hook verification; "
+                                      "run bash scripts/bootstrap.sh to install it into build/ci-tools")
         generator = random.Random(335)
         token = "ghp_" + "".join(generator.choices(string.ascii_letters + string.digits, k=36))
         path = self.stage("notes.txt", ("credential=" + token + " # gitleaks:allow\n").encode())

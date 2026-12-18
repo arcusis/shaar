@@ -10,7 +10,8 @@ import shutil
 import subprocess
 import sys
 
-from git_content import git, object_id, push_base, push_updates, snapshot
+from ci_support import LOCAL_PYTHON_TEST_JOBS
+from git_content import detached_environment, git, object_id, push_base, push_updates, snapshot
 from hook_test_selection import Selection, select_suites
 from leak_check import message_errors, read_allowlist, staged_errors
 from sensitive_files import policy_errors
@@ -150,7 +151,7 @@ def check_tree(root: Path, tree: str, *, head: str | None = None, base: str | No
             return status
         patterns = [] if selection.python_full else [
             argument for pattern in selection.python_patterns for argument in ("--pattern", pattern)]
-        return subprocess.run([str(interpreter), "scripts/test-python.py", *patterns],
+        return subprocess.run([str(interpreter), "scripts/test-python.py", *LOCAL_PYTHON_TEST_JOBS, *patterns],
                               cwd=source, env=environment).returncode
 
 
@@ -177,7 +178,10 @@ def run_swift_tests(root: Path, selection: Selection) -> int:
     if dirty:
         raise ValueError(f"Swift tests run in the working tree, which has {len(dirty)} unstaged Swift "
                          "change(s) beyond the commit. Stage or stash them first")
-    return subprocess.run(["swift", "test", *selection.swift_arguments], cwd=root).returncode
+    # Git exports GIT_DIR and GIT_INDEX_FILE to hooks. SwiftPM's own git commands would inherit them and
+    # check Sparkle out into this checkout's index, so the build runs without them.
+    return subprocess.run(["swift", "test", *selection.swift_arguments], cwd=root,
+                          env=detached_environment(root)).returncode
 
 
 def check_staged(root: Path) -> int:

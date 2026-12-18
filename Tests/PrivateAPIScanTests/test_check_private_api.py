@@ -328,6 +328,22 @@ class ClassificationTests(unittest.TestCase):
         kinds = {entry.split(":", 1)[0] for entry in scan.load_allowlist(path)}
         self.assertEqual(kinds, {"selector", "dlsym", "override", "category"})
 
+    def test_repository_allowlist_omits_names_patch_0185_removes(self):
+        # The App Store engine compiles these out (#3825); finding one again must fail the package.
+        removed = {
+            "selector:setContentsChanged", "selector:addCommitHandler:forPhase:",
+            "selector:_setExpirationDate:", "selector:liveResizeEdges", "selector:revealAmount",
+            "selector:speakString:", "selector:platformKeyCredentialAssertionOptions",
+            "selector:platformKeyCredentialCreationOptions",
+            "selector:setPlatformKeyCredentialAssertionOptions:",
+            "selector:setShouldRequireResidentKey:", "selector:setSupportedAlgorithmIdentifiers:",
+            "selector:_requestContextWithRequests:error:", "selector:_hitTestForEvent:",
+            "override:ASAuthorizationController _requestContextWithRequests:error:",
+            "dlsym:HIS_XPC_GetGlobeKeyAvailability",
+        }
+        path = SCRIPT.parents[1] / "ThirdParty/ChromiumEngine/mas-private-api-allowlist.txt"
+        self.assertEqual(scan.load_allowlist(path) & removed, set())
+
 
 class DefinitionTests(unittest.TestCase):
     def setUp(self):

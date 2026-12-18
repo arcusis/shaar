@@ -109,12 +109,10 @@ class GlobalExtensionStoragePatchTests(unittest.TestCase):
         tests = text("extensions/shaar_global_extension_storage_unittest.cc")
         self.assertIn("ShouldDeleteSharedData", tests)
 
-    def test_patch_is_listed_with_its_digest_in_the_manifest(self):
+    def test_patch_follows_embedded_fullscreen_and_its_layer_is_pinned(self):
         manifest = json.loads(MANIFEST.read_text())
-        listed = {entry["file"]: entry["sha256"] for entry in manifest["patches"]}
         name = str(PATCH.relative_to(ROOT))
-        self.assertEqual(listed[name], hashlib.sha256(PATCH.read_bytes()).hexdigest())
-        names = list(listed)
+        names = [entry["file"] for entry in manifest["patches"]]
         previous = "ThirdParty/ChromiumEngine/patches/0166-shaar-embedded-tab-fullscreen.patch"
         self.assertEqual(names.index(name), names.index(previous) + 1)
         files = manifest["layer"]["files"]

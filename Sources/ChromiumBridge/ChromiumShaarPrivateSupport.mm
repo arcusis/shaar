@@ -4,6 +4,7 @@
 
 #import "ChromiumShaarPrivateSupport.h"
 #import "ChromiumShaarReplyRegistry.h"
+#import "ChromiumShaarRuntimeInternal.h"
 
 #import <objc/runtime.h>
 
@@ -15,11 +16,6 @@ namespace {
 char kPrivateStateKey;
 std::atomic<uint64_t> kPrivateRequestID{1ULL << 62};
 
-void Reply(void *context, const shaar_result *result) {
-  if (!context) return;
-  ARCShaarRepliesInternal::ShaarReplyCallback(context, result);
-}
-void IgnoreReply(void *, const shaar_result *) {}
 }  // namespace
 
 NSMutableDictionary *ARCPrivateShaarState(ARCShaarRuntime *runtime) {
@@ -65,26 +61,26 @@ BOOL ARCPrivateShaarSubmit(ARCShaarRuntime *runtime, shaar_scope scope,
   if (!engine || !submit) return NO;
   NSData *json = [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
   if (!json) return NO;
-  uintptr_t token = 0;
-  void *context = nullptr;
-  if (completion) {
-    token = ARCShaarRepliesInternal::ShaarReplies().Insert(^(const shaar_result *result) {
-      if (!result || result->size < sizeof(*result) || result->error.size < sizeof(result->error) || result->error.code != SHAAR_OK) {
-        completion(@{@"error": @"Shaar private operation failed."}); return;
-      }
-      NSDictionary *reply = ARCShaarRepliesInternal::ShaarPayloadObject(result);
-      completion(reply ?: @{@"error": @"Shaar private operation returned an invalid reply."});
-    });
-    context = reinterpret_cast<void *>(token);
-  }
+  // A request without a completion still reports an engine failure (#3849).
+  const uintptr_t token = completion
+      ? ARCShaarRepliesInternal::ShaarReplies().Insert(^(const shaar_result *result) {
+          if (ARCShaarRepliesInternal::ShaarResultCode(result) != SHAAR_OK) {
+            completion(@{@"error": @"Shaar private operation failed."}); return;
+          }
+          NSDictionary *reply = ARCShaarRepliesInternal::ShaarPayloadObject(result);
+          completion(reply ?: @{@"error": @"Shaar private operation returned an invalid reply."});
+        })
+      : [runtime unansweredReplyTokenForOperation:operation];
   shaar_error error = ARCPrivateShaarEmptyError();
   const uint64_t requestID = operation == SHAAR_OP_DEVTOOLS_CALL
       ? [runtime nextPrivateDevToolsRequestID] : kPrivateRequestID.fetch_add(1);
   if (requestIDOut) *requestIDOut = requestID;
   shaar_error_code code = submit(engine, scope, window, tab, operation,
-                                 {(const char *)json.bytes, json.length},
-                                 requestID, completion ? Reply : IgnoreReply, context, &error);
+                                 {(const char *)json.bytes, json.length}, requestID,
+                                 ARCShaarRepliesInternal::ShaarReplyCallback,
+                                 reinterpret_cast<void *>(token), &error);
   if (code == SHAAR_OK) return YES;
-  if (token) ARCShaarRepliesInternal::ShaarReplies().Take(token);
+  ARCShaarRepliesInternal::ShaarReplies().Take(token);
+  if (!completion) [runtime reportUnansweredOperation:operation code:code];
   return NO;
 }

@@ -289,7 +289,7 @@ void PrivateLifecycleFinish(void (^completion)(BOOL), BOOL accepted) {
     ARCPrivateShaarSubmit(self, PrivateScope(context), PrivateWindow(window),
         PrivateTab(tab), SHAAR_OP_WINDOW_ACTIVATE_TAB,
         @{@"schemaVersion": @1, @"tabID": tabID},
-        ^(NSDictionary *reply) {}, nullptr);
+        nil, nullptr);
   });
   if (self.onPrivateTabSelected) self.onPrivateTabSelected(contextID, windowID, tabID);
   return YES;
@@ -327,7 +327,7 @@ void PrivateLifecycleFinish(void (^completion)(BOOL), BOOL accepted) {
   NSDictionary *state = ARCPrivateShaarState(self);
   return ARCPrivateShaarSubmit(self, PrivateScope(state[@"contexts"][contextID]),
       PrivateWindow(state[@"windows"][windowID]), PrivateTab(state[@"tabs"][tabID]),
-      operation, payload, ^(NSDictionary *reply) {}, nullptr);
+      operation, payload, nil, nullptr);
 }
 
 - (BOOL)exitFullscreenForPrivateTabID:(NSString *)tabID windowID:(NSString *)windowID

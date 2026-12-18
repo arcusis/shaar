@@ -40,18 +40,101 @@ class MalformedReplyTests(unittest.TestCase):
             self.assertNotIn(": @{}", body)
 
 
+TAB_SUBMIT = "- (void)submitTabID:(NSString *)tabID operation:(shaar_operation)operation\n            payload:(NSDictionary *)payload\n         completion:"
+PROFILE_SUBMIT = "- (void)submitProfileID:(NSString *)profileID operation:(shaar_operation)operation\n                payload:(NSDictionary *)payload\n             completion:"
+EXTENSION_SUBMIT = "- (BOOL)shaarSubmitExtensionOperation:(shaar_operation)operation\n                           profileID:(NSString *)profileID tabID:(NSString *)tabID\n                  allowsProfileOnly:(BOOL)allowsProfileOnly"
+FIRE_AND_FORGET = (
+    "- (BOOL)submitTabID:(NSString *)tabID operation:(shaar_operation)operation\n            payload:(NSDictionary *)payload {",
+    "- (BOOL)submitWindowID:(NSString *)windowID profileID:(NSString *)profileID\n             operation:(shaar_operation)operation payload:(NSDictionary *)payload {",
+)
+
+
 class NilCompletionTests(unittest.TestCase):
-    def test_submits_without_a_completion_still_reach_the_engine(self):
-        signatures = (
-            "- (void)submitTabID:(NSString *)tabID operation:(shaar_operation)operation\n            payload:(NSDictionary *)payload\n         completion:",
-            "- (void)submitProfileID:(NSString *)profileID operation:(shaar_operation)operation\n                payload:(NSDictionary *)payload\n             completion:",
-            "- (BOOL)shaarSubmitExtensionOperation:(shaar_operation)operation\n                           profileID:(NSString *)profileID tabID:(NSString *)tabID\n                  allowsProfileOnly:(BOOL)allowsProfileOnly",
-        )
-        for signature in signatures:
+    def test_every_runtime_submit_goes_through_the_one_submit_path(self):
+        for signature in (TAB_SUBMIT, PROFILE_SUBMIT, EXTENSION_SUBMIT, *FIRE_AND_FORGET):
             body = method_body(BACKEND, signature)
             self.assertNotRegex(body, r"if \(!completion\) return( YES)?;")
-            self.assertIn("completion ? ARCShaarRepliesInternal::ShaarReplyCallback : IgnoreReply", body)
-            self.assertIn("if (token) ARCShaarRepliesInternal::ShaarReplies().Take(token);", body)
+            self.assertIn("[self submitScope:scope window:", body)
+            self.assertNotIn("_symbols.submit(", body)
+        feature = (BRIDGE / "ChromiumShaarFeatureTransport.inc").read_text()
+        self.assertIn("[self submitScope:scope window:window tab:tab", feature)
+        self.assertNotIn("_symbols.submit(", feature)
+        self.assertNotIn("IgnoreReply", BACKEND)
+
+    def test_a_request_without_a_reply_handler_still_reports_its_failure(self):
+        body = method_body(BACKEND, "- (shaar_error_code)submitScope:(shaar_scope)scope window:")
+        self.assertIn(": [self unansweredReplyTokenForOperation:operation];", body)
+        self.assertIn("ARCShaarRepliesInternal::ShaarReplyCallback, reinterpret_cast<void *>(token)", body)
+        rejected = body[body.index("if (status == SHAAR_OK) return SHAAR_OK;"):]
+        self.assertIn("ARCShaarRepliesInternal::ShaarReplies().Take(token);", rejected)
+        self.assertIn("if (!reply) [self reportUnansweredOperation:operation code:status];", rejected)
+
+        token = method_body(BACKEND, "- (uintptr_t)unansweredReplyTokenForOperation:")
+        self.assertIn("code:ARCShaarRepliesInternal::ShaarResultCode(result)", token)
+        report = method_body(BACKEND, "- (void)reportUnansweredOperation:")
+        self.assertIn("if (code == SHAAR_OK) return;", report)
+        self.assertIn("os_log_error(ShaarRequestLog()", report)
+        self.assertIn("self.onRequestFailure", report)
+
+    def test_private_submits_without_a_completion_report_failures(self):
+        private = (BRIDGE / "ChromiumShaarPrivateSupport.mm").read_text()
+        self.assertIn(": [runtime unansweredReplyTokenForOperation:operation];", private)
+        self.assertIn("if (!completion) [runtime reportUnansweredOperation:operation code:code];", private)
+        self.assertNotIn("IgnoreReply", private)
+        browsing = (BRIDGE / "ChromiumPrivateBrowsing.mm").read_text()
+        self.assertNotIn("^(NSDictionary *reply) {}", browsing)
+
+    def test_the_failure_callback_is_public(self):
+        header = (BRIDGE / "include/ChromiumBridge.h").read_text()
+        self.assertIn("(NSInteger operation, NSInteger code)", header)
+        self.assertIn("^onRequestFailure)", header)
+
+
+class EngineCodeTests(unittest.TestCase):
+    def test_reply_failures_keep_the_engine_code(self):
+        for signature in (TAB_SUBMIT, PROFILE_SUBMIT):
+            body = method_body(BACKEND, signature)
+            self.assertIn("ShaarResultError(result, @", body)
+        feature = (BRIDGE / "ChromiumShaarFeatureTransport.inc").read_text()
+        self.assertIn('ShaarResultError(result, @"Shaar feature operation failed.")', feature)
+        helper = BACKEND[BACKEND.index("static NSError *ShaarResultError("):]
+        helper = helper[:helper.index("\n}\n")]
+        self.assertIn("ShaarResultCode(result)", helper)
+        self.assertIn("code:code userInfo:info", helper)
+        self.assertIn("NSDebugDescriptionErrorKey", helper)
+
+    def test_synchronous_rejections_keep_the_engine_code(self):
+        self.assertIn('ShaarStatusError(@"Shaar rejected the tab operation.", status)',
+                      method_body(BACKEND, TAB_SUBMIT))
+        self.assertIn('ShaarStatusError(@"Shaar rejected the profile operation.", status)',
+                      method_body(BACKEND, PROFILE_SUBMIT))
+
+    def test_one_result_code_reader(self):
+        registry = (BRIDGE / "ChromiumShaarReplyRegistry.h").read_text()
+        self.assertIn("inline shaar_error_code ShaarResultCode(const shaar_result *result)", registry)
+        body = method_body(BACKEND, EXTENSION_SUBMIT)
+        self.assertIn("ARCShaarRepliesInternal::ShaarResultCode(result)", body)
+        self.assertNotIn("BOOL valid = result &&", body)
+
+
+class UnroutedCaptureProbeTests(unittest.TestCase):
+    def test_platform_prompt_probe_requires_the_reported_refusal(self):
+        probe = (ROOT / "Sources/ShaarVerification/PlatformPromptProbe.swift").read_text()
+        self.assertIn('"unroutedCancelReported": false', probe)
+        self.assertIn("runtime.probeDeliverUnroutedCaptureRequestID(promptID", probe)
+        self.assertIn("private static let captureCancelOperation = 1109", probe)
+        self.assertIn("private static let notFoundCode = 4", probe)
+        self.assertIn("failures == [expected] && store.sheet == nil", probe)
+        header = (ROOT / "ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/public/shaar_engine.h").read_text()
+        self.assertIn("SHAAR_OP_MEDIA_CAPTURE_CANCEL = 1109,", header)
+        self.assertIn("SHAAR_NOT_FOUND = 4,", header)
+
+    def test_the_probe_event_names_a_tab_the_runtime_does_not_know(self):
+        verification = (ROOT / "Sources/ChromiumBridgeVerification/ChromiumBridgeVerification.mm").read_text()
+        body = method_body(verification, "- (BOOL)probeDeliverUnroutedCaptureRequestID:")
+        self.assertIn("if (!ProbeCaptureAllowed()", body)
+        self.assertIn("NSString *tabID = NSUUID.UUID.UUIDString;", body)
+        self.assertIn("[self receiveEvent:&event];", body)
 
 
 class ExtensionsSyncCodeTests(unittest.TestCase):

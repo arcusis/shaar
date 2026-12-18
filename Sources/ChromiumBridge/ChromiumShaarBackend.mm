@@ -154,6 +154,23 @@ NSString *String(shaar_bytes bytes) {
                                encoding:NSUTF8StringEncoding] ?: @"";
 }
 
+static os_log_t ShaarRequestLog() {
+  static os_log_t log = os_log_create("com.arcusis.browser", "EngineRequests");
+  return log;
+}
+
+// A failed reply keeps the engine's code; the engine's message goes to the debug description,
+// since the ABI reserves it for logs (#3849).
+static NSError *ShaarResultError(const shaar_result *result, NSString *failure) {
+  const shaar_error_code code = ARCShaarRepliesInternal::ShaarResultCode(result);
+  if (code == SHAAR_OK) return nil;
+  NSString *detail = ARCShaarRepliesInternal::ShaarResultReadable(result)
+      ? String(result->error.message) : nil;
+  NSMutableDictionary *info = [@{NSLocalizedDescriptionKey: failure} mutableCopy];
+  if (detail.length) info[NSDebugDescriptionErrorKey] = detail;
+  return [NSError errorWithDomain:@"org.arcusis.shaar.engine" code:code userInfo:info];
+}
+
 shaar_error_code ShaarWindowRequestCallback(
     void *context,
     shaar_bytes profile_id,
@@ -182,8 +199,6 @@ shaar_error EmptyError() {
   error.size = sizeof(error);
   return error;
 }
-
-void IgnoreReply(void *, const shaar_result *) {}
 
 static BOOL ARCValidMediaDeviceID(NSString *deviceID) {
   if (![deviceID isKindOfClass:NSString.class]) return NO;
@@ -426,6 +441,11 @@ NSDictionary<NSString *, id> *ARCWebsiteMediaDecisionPayload(
 - (void)submitProfileID:(NSString *)profileID operation:(shaar_operation)operation
                 payload:(NSDictionary *)payload
              completion:(void (^)(NSDictionary *, NSError *))completion;
+- (shaar_error_code)submitScope:(shaar_scope)scope window:(shaar_window *)window
+                            tab:(shaar_tab *)tab operation:(shaar_operation)operation
+                           json:(NSData *)json
+                          reply:(ARCShaarRepliesInternal::ShaarReplyHandler)reply
+                          error:(shaar_error *)error;
 @end
 
 #include "ChromiumShaarFeatureTransport.inc"
@@ -1846,22 +1866,61 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   }];
 }
 
+- (void)reportUnansweredOperation:(shaar_operation)operation code:(shaar_error_code)code {
+  if (code == SHAAR_OK) return;
+  os_log_error(ShaarRequestLog(), "Shaar operation %{public}u failed with code %{public}d",
+               (unsigned)operation, (int)code);
+  if (!self.onRequestFailure) return;
+  void (^report)(NSInteger, NSInteger) = self.onRequestFailure;
+  if (NSThread.isMainThread) report(operation, code);
+  else dispatch_async(dispatch_get_main_queue(), ^{ report(operation, code); });
+}
+
+- (uintptr_t)unansweredReplyTokenForOperation:(shaar_operation)operation {
+  __weak ARCShaarRuntime *weakSelf = self;
+  return ARCShaarRepliesInternal::ShaarReplies().Insert(^(const shaar_result *result) {
+    // Teardown drains pending replies with no result; that is not an engine failure.
+    if (result)
+      [weakSelf reportUnansweredOperation:operation
+                                     code:ARCShaarRepliesInternal::ShaarResultCode(result)];
+  });
+}
+
+// The one submit path for this runtime's own handles. A request with no reply handler still
+// reaches the engine, and its failure, synchronous or in the reply, is reported (#3849). A
+// synchronous rejection returns the engine's status and never calls `reply`.
+- (shaar_error_code)submitScope:(shaar_scope)scope window:(shaar_window *)window
+                            tab:(shaar_tab *)tab operation:(shaar_operation)operation
+                           json:(NSData *)json
+                          reply:(ARCShaarRepliesInternal::ShaarReplyHandler)reply
+                          error:(shaar_error *)error {
+  const uintptr_t token = reply ? ARCShaarRepliesInternal::ShaarReplies().Insert(reply)
+                                : [self unansweredReplyTokenForOperation:operation];
+  const shaar_error_code status = _symbols.submit(
+      _shaarEngine, scope, window, tab, operation,
+      {(const char *)json.bytes, json.length}, _nextRequestID++,
+      ARCShaarRepliesInternal::ShaarReplyCallback, reinterpret_cast<void *>(token), error);
+  if (status == SHAAR_OK) return SHAAR_OK;
+  ARCShaarRepliesInternal::ShaarReplies().Take(token);
+  if (!reply) [self reportUnansweredOperation:operation code:status];
+  return status;
+}
+
 - (BOOL)submitTabID:(NSString *)tabID operation:(shaar_operation)operation
             payload:(NSDictionary *)payload {
   NSString *windowID = _shaarTabWindows[tabID];
   shaar_window *window = (shaar_window *)_shaarWindows[windowID].pointerValue;
   shaar_tab *tab = (shaar_tab *)_shaarTabs[tabID].pointerValue;
   shaar_profile *profile = (shaar_profile *)_shaarProfiles[_shaarTabProfiles[tabID]].pointerValue;
-  if (!window || !tab || !profile) return NO;
+  if (!window || !tab || !profile || !_shaarEngine) return NO;
   NSData *json = [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
   if (!json) return NO;
   shaar_scope scope = {};
   scope.size = sizeof(scope);
   scope.profile = profile;
   shaar_error error = EmptyError();
-  return _symbols.submit(_shaarEngine, scope, window, tab, operation,
-                         {(const char *)json.bytes, json.length}, _nextRequestID++,
-                         IgnoreReply, nullptr, &error) == SHAAR_OK;
+  return [self submitScope:scope window:window tab:tab operation:operation json:json
+                     reply:nil error:&error] == SHAAR_OK;
 }
 
 - (void)submitTabID:(NSString *)tabID operation:(shaar_operation)operation
@@ -1879,27 +1938,18 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   shaar_scope scope = {};
   scope.size = sizeof(scope);
   scope.profile = profile;
-  // Without a completion the request still runs; its reply is dropped.
-  uintptr_t token = !completion ? 0 : ARCShaarRepliesInternal::ShaarReplies().Insert(^(const shaar_result *result) {
-    if (!result || result->size < sizeof(*result) || result->error.size < sizeof(result->error) || result->error.code != SHAAR_OK) {
-      NSError *failure = !result || result->size < sizeof(*result) || result->error.size < sizeof(result->error)
-          ? ShaarError(@"Shaar tab operation failed.")
-          : ShaarStatusError(String(result->error.message).length ? String(result->error.message) : @"Shaar tab operation failed.", result->error.code);
-      completion(nil, failure); return;
-    }
+  ARCShaarRepliesInternal::ShaarReplyHandler reply = nil;
+  if (completion) reply = ^(const shaar_result *result) {
+    NSError *failure = ShaarResultError(result, @"Shaar tab operation failed.");
+    if (failure) { completion(nil, failure); return; }
     NSDictionary *value = ARCShaarRepliesInternal::ShaarPayloadObject(result);
     completion(value, value ? nil : ShaarError(@"Shaar returned an invalid tab response."));
-  });
-  void *context = reinterpret_cast<void *>(token);
+  };
   shaar_error error = EmptyError();
-  shaar_error_code status = _symbols.submit(
-      _shaarEngine, scope, window, tab, operation,
-      {(const char *)json.bytes, json.length}, _nextRequestID++,
-      completion ? ARCShaarRepliesInternal::ShaarReplyCallback : IgnoreReply, context, &error);
-  if (status != SHAAR_OK) {
-    if (token) ARCShaarRepliesInternal::ShaarReplies().Take(token);
-    if (completion) completion(nil, ShaarError(@"Shaar rejected the tab operation."));
-  }
+  shaar_error_code status = [self submitScope:scope window:window tab:tab operation:operation
+                                         json:json reply:reply error:&error];
+  if (status != SHAAR_OK && completion)
+    completion(nil, ShaarStatusError(@"Shaar rejected the tab operation.", status));
 }
 
 - (void)submitProfileID:(NSString *)profileID operation:(shaar_operation)operation
@@ -1914,40 +1964,33 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   shaar_scope scope = {};
   scope.size = sizeof(scope);
   scope.profile = profile;
-  // Without a completion the request still runs; its reply is dropped.
-  uintptr_t token = !completion ? 0 : ARCShaarRepliesInternal::ShaarReplies().Insert(^(const shaar_result *result) {
-    if (!result || result->size < sizeof(*result) || result->error.size < sizeof(result->error) || result->error.code != SHAAR_OK) {
-      completion(nil, ShaarError(@"Shaar profile operation failed.")); return;
-    }
+  ARCShaarRepliesInternal::ShaarReplyHandler reply = nil;
+  if (completion) reply = ^(const shaar_result *result) {
+    NSError *failure = ShaarResultError(result, @"Shaar profile operation failed.");
+    if (failure) { completion(nil, failure); return; }
     NSDictionary *value = ARCShaarRepliesInternal::ShaarPayloadObject(result);
     completion(value, value ? nil : ShaarError(@"Shaar returned an invalid profile response."));
-  });
-  void *context = reinterpret_cast<void *>(token);
+  };
   shaar_error error = EmptyError();
-  shaar_error_code status = _symbols.submit(
-      _shaarEngine, scope, nullptr, nullptr, operation,
-      {(const char *)json.bytes, json.length}, _nextRequestID++,
-      completion ? ARCShaarRepliesInternal::ShaarReplyCallback : IgnoreReply, context, &error);
-  if (status != SHAAR_OK) {
-    if (token) ARCShaarRepliesInternal::ShaarReplies().Take(token);
-    if (completion) completion(nil, ShaarError(@"Shaar rejected the profile operation."));
-  }
+  shaar_error_code status = [self submitScope:scope window:nullptr tab:nullptr operation:operation
+                                         json:json reply:reply error:&error];
+  if (status != SHAAR_OK && completion)
+    completion(nil, ShaarStatusError(@"Shaar rejected the profile operation.", status));
 }
 
 - (BOOL)submitWindowID:(NSString *)windowID profileID:(NSString *)profileID
              operation:(shaar_operation)operation payload:(NSDictionary *)payload {
   shaar_window *window = (shaar_window *)_shaarWindows[windowID].pointerValue;
   shaar_profile *profile = (shaar_profile *)_shaarProfiles[profileID].pointerValue;
-  if (!window || !profile) return NO;
+  if (!window || !profile || !_shaarEngine) return NO;
   NSData *json = [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
   if (!json) return NO;
   shaar_scope scope = {};
   scope.size = sizeof(scope);
   scope.profile = profile;
   shaar_error error = EmptyError();
-  return _symbols.submit(_shaarEngine, scope, window, nullptr, operation,
-                         {(const char *)json.bytes, json.length}, _nextRequestID++,
-                         IgnoreReply, nullptr, &error) == SHAAR_OK;
+  return [self submitScope:scope window:window tab:nullptr operation:operation json:json
+                     reply:nil error:&error] == SHAAR_OK;
 }
 
 - (BOOL)navigateTabID:(NSString *)tabID profileID:(NSString *)profileID
@@ -2266,24 +2309,18 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   shaar_scope scope = {};
   scope.size = sizeof(scope);
   scope.profile = profile;
-  // Without a completion the request still runs; its reply is dropped.
-  uintptr_t token = !completion ? 0 : ARCShaarRepliesInternal::ShaarReplies().Insert(^(const shaar_result *result) {
-    BOOL valid = result && result->size >= sizeof(*result) && result->error.size >= sizeof(result->error);
-    completion(valid ? String(result->payload_json) : nil,
-               valid ? result->error.code : SHAAR_CHROMIUM_ERROR);
-  });
-  void *context = reinterpret_cast<void *>(token);
+  ARCShaarRepliesInternal::ShaarReplyHandler reply = nil;
+  if (completion) reply = ^(const shaar_result *result) {
+    completion(ARCShaarRepliesInternal::ShaarResultReadable(result)
+                   ? String(result->payload_json) : nil,
+               ARCShaarRepliesInternal::ShaarResultCode(result));
+  };
   shaar_error error = EmptyError();
-  shaar_error_code status = _symbols.submit(
-      _shaarEngine, scope, window, tab, operation,
-      {(const char *)json.bytes, json.length}, _nextRequestID++,
-      completion ? ARCShaarRepliesInternal::ShaarReplyCallback : IgnoreReply, context, &error);
-  if (status != SHAAR_OK) {
-    if (syncCode) *syncCode = status;
-    if (token) ARCShaarRepliesInternal::ShaarReplies().Take(token);
-    return NO;
-  }
-  return YES;
+  shaar_error_code status = [self submitScope:scope window:window tab:tab operation:operation
+                                         json:json reply:reply error:&error];
+  if (status == SHAAR_OK) return YES;
+  if (syncCode) *syncCode = status;
+  return NO;
 }
 
 - (BOOL)shaarOwnsSelectedTabID:(NSString *)tabID profileID:(NSString *)profileID {
@@ -2578,8 +2615,11 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
 /// end it at their two-minute expiry.
 - (void)cancelUnroutedCaptureRequestID:(NSString *)requestID profileID:(NSString *)profileID {
   if (_symbols.abi_minor() < kShaarUnroutedCaptureCancelABIMinor || !profileID.length ||
-      !_shaarProfiles[profileID])
+      !_shaarProfiles[profileID]) {
+    os_log_info(ShaarRequestLog(), "Screen-sharing request for an unknown tab left to expire");
     return;
+  }
+  // Without a completion, an engine refusal is logged and reported to onRequestFailure.
   [self submitProfileID:profileID operation:SHAAR_OP_MEDIA_CAPTURE_CANCEL
                 payload:@{@"schemaVersion": @1, @"promptID": requestID}
              completion:nil];

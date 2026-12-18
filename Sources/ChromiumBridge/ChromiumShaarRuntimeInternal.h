@@ -23,4 +23,8 @@ static NSString *const kShaarLegacyFullscreenExit =
 - (shaar_tab *)shaarTabHandleForID:(NSString *)tabID;
 - (NSString *)shaarProfileIDForTabID:(NSString *)tabID;
 - (NSString *)shaarWindowIDForTabID:(NSString *)tabID;
+/// Registers the reply of a request nobody waits for, so an engine failure is still reported.
+- (uintptr_t)unansweredReplyTokenForOperation:(shaar_operation)operation;
+/// Logs a failed request that has no completion and tells `onRequestFailure`.
+- (void)reportUnansweredOperation:(shaar_operation)operation code:(shaar_error_code)code;
 @end

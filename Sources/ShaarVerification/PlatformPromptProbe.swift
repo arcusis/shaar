@@ -37,10 +37,12 @@ final class PlatformPromptProbe {
     "sheetPresented": false,
     "approved": false,
     "cancelled": false,
+    "unroutedCancelReported": false,
     "screenshots": false,
     "windowsHidden": false,
   ]
   private var outcome = ""
+  private var unroutedCancel = ""
   private var finished = false
   private var passed = false
   private var decisions: [String: String] = [:]
@@ -183,12 +185,51 @@ final class PlatformPromptProbe {
     store.resolveDesktopCapture(cancel.id, sourceID: nil)
     checks["cancelled"] = decisions[cancel.id] == "cancel" && store.sheet == nil
     outcome = "\(decisions[request.id] ?? "missing")/\(decisions[cancel.id] ?? "missing")"
-    if checks["approved"] == true && checks["cancelled"] == true {
+    guard checks["approved"] == true && checks["cancelled"] == true else {
+      finish(error: "Capture decision was \(outcome).")
+      return
+    }
+    await checkUnroutedCancel()
+  }
+
+  /// A request for a tab the bridge does not know goes to the engine as a cancel by prompt ID
+  /// (#3849). No such prompt is pending, so the engine refuses it with SHAAR_NOT_FOUND, and that
+  /// refusal must be reported rather than dropped. Engines before ABI minor 22 have no cancel.
+  private func checkUnroutedCancel() async {
+    guard runtime.probeUnroutedCaptureCancelSupported else {
+      unroutedCancel = "unsupported"
+      checks["unroutedCancelReported"] = true
+      finish(error: nil)
+      return
+    }
+    guard let profile = store.session.profileID(forTabID: tabID) else {
+      finish(error: "The probe tab has no profile.")
+      return
+    }
+    var failures: [String] = []
+    runtime.onRequestFailure = { operation, code in failures.append("\(operation):\(code)") }
+    defer { runtime.onRequestFailure = nil }
+    let promptID = UUID().uuidString
+    guard runtime.probeDeliverUnroutedCaptureRequestID(promptID, profileID: profile.uuidString)
+    else {
+      finish(error: "The unrouted capture request was not delivered.")
+      return
+    }
+    let deadline = Date().addingTimeInterval(5)
+    while failures.isEmpty && Date() < deadline { await pause() }
+    unroutedCancel = failures.joined(separator: ",")
+    let expected = "\(Self.captureCancelOperation):\(Self.notFoundCode)"
+    checks["unroutedCancelReported"] = failures == [expected] && store.sheet == nil
+    if checks["unroutedCancelReported"] == true {
       finish(error: nil)
     } else {
-      finish(error: "Capture decision was \(outcome).")
+      let reported = unroutedCancel.isEmpty ? "nothing" : unroutedCancel
+      finish(error: "Unrouted capture cancel reported \(reported).")
     }
   }
+
+  private static let captureCancelOperation = 1109  // SHAAR_OP_MEDIA_CAPTURE_CANCEL
+  private static let notFoundCode = 4  // SHAAR_NOT_FOUND
 
   private func boundRequest(id: String = UUID().uuidString) -> DesktopCaptureRequest? {
     guard let tab = store.session.page(forTabID: tabID)?.tab,
@@ -284,6 +325,7 @@ final class PlatformPromptProbe {
       "passed": passed,
       "checks": checks,
       "outcome": outcome,
+      "unroutedCancel": unroutedCancel,
       "requestedURL": pageURL.absoluteString,
       "allWindowsHidden": hidden,
       "error": error ?? "",

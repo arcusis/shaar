@@ -123,6 +123,10 @@ FOUNDATION_EXPORT NSDictionary<NSString *, id> *ARCWebsiteMediaDecisionPayload(
 /// DevTools external navigation; the app validates source ownership before opening a tab.
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onDevToolsOpenURLRequest)(NSDictionary<NSString *, id> *request);
 @property(copy, nullable) void (^onNotice)(NSString *message);
+/// An engine request sent without a completion failed, such as an answer to a prompt the page
+/// no longer has: its `shaar_operation` number and engine error code. The bridge also writes it
+/// to the unified log (subsystem com.arcusis.browser, category EngineRequests).
+@property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onRequestFailure)(NSInteger operation, NSInteger code);
 /// A launch-wide notice retained for windows created after the engine reports it.
 @property(nonatomic, readonly, nullable) NSString *startupNotice;
 @property(copy, nullable) void (^onInstallRequest)(NSDictionary<NSString *, id> *request);

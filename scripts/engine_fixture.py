@@ -979,6 +979,21 @@ EXTERNAL_APP_CONSENT_CLEANUP_KEYS = {
     'mode', 'scope', 'phase', 'runID', 'engineClosed', 'primaryWindowClosed',
     'routerClientCount', 'pendingRequests', 'passed',
 }
+UNSAFE_NAVIGATION_CHECK = (
+    'page-initiated location, window.open, and link attempts to four unsafe schemes are blocked')
+BASIC_BROWSING_CHECKS = frozenset({
+    'address bar accepts every letter a-z',
+    'address bar typing opens no menu or picker',
+    'Command-T search accepts every letter a-z',
+    'Command-T typing opens no menu or picker',
+    'normal window searches and lands on live results',
+    'smoke-one renders live, non-black web contents',
+    'smoke-two renders live, non-black web contents',
+    'smoke-three renders live, non-black web contents',
+    UNSAFE_NAVIGATION_CHECK,
+    'closed tab reopens and renders live web contents',
+    'clean quit closes the normal window and engine client',
+})
 PRIVATE_WINDOW_MODE = 'private-window-owned-engine-fixture'
 PRIVATE_MULTITAB_MODE = 'private-multitab-owned-engine-fixture'
 PRIVATE_WINDOW_SCOPE = (
@@ -2180,21 +2195,9 @@ def main(argv=None):
                 validate_private_multitab_report(root, phase, report, code)
             elif options.basic_browsing:
                 checks = report.get('checks') if isinstance(report, dict) else None
-                required = {
-                    'address bar accepts every letter a-z',
-                    'address bar typing opens no menu or picker',
-                    'Command-T search accepts every letter a-z',
-                    'Command-T typing opens no menu or picker',
-                    'normal window searches and lands on live results',
-                    'smoke-one renders live, non-black web contents',
-                    'smoke-two renders live, non-black web contents',
-                    'smoke-three renders live, non-black web contents',
-                    'closed tab reopens and renders live web contents',
-                    'clean quit closes the normal window and engine client',
-                }
                 if (not isinstance(report, dict) or report.get('phase') != phase
                         or report.get('probeMode') != 'basic-browsing' or report.get('passed') is not True
-                        or not isinstance(checks, list) or not required.issubset(checks)
+                        or not isinstance(checks, list) or not BASIC_BROWSING_CHECKS.issubset(checks)
                         or any(not isinstance(check, str) or not check for check in checks)):
                     raise RuntimeError('Basic browsing report has wrong phase, mode, or check evidence')
             elif options.local_extension_install:

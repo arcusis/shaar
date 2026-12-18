@@ -837,6 +837,10 @@ final class PrivateWindowProbe {
     ])
   }
 
+  /// The probe's own fixture queries name private page paths, so they must stay out of the
+  /// shared URL cache on disk, where the shipping isolation proof would rightly find them.
+  private static let fixtureSession = URLSession(configuration: .ephemeral)
+
   private func waitForPrivateNavigationRequest(path: String, count minimumCount: Int)
     async -> Bool
   {
@@ -848,7 +852,7 @@ final class PrivateWindowProbe {
     components.queryItems = [URLQueryItem(name: "path", value: path)]
     guard let url = components.url else { return false }
     for _ in 0..<100 {
-      if let (data, _) = try? await URLSession.shared.data(from: url),
+      if let (data, _) = try? await Self.fixtureSession.data(from: url),
         let response = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
         response["path"] as? String == path,
         (response["count"] as? Int ?? 0) >= minimumCount

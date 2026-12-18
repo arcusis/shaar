@@ -30,9 +30,12 @@ class Manager final : public content::JavaScriptDialogManager {
                              content::RenderFrameHost* render_frame_host,
                              bool is_reload,
                              DialogClosedCallback callback) override;
+  // DevTools Page.handleJavaScriptDialog answers Chromium itself and then
+  // calls this, so the host must close the prompt it still shows.
+  bool HandleJavaScriptDialog(content::WebContents* web_contents, bool accept,
+                              const std::u16string* prompt_override) override;
   void CancelDialogs(content::WebContents* web_contents,
                      bool reset_state) override;
-
 };
 
 void Register(ShaarModuleRegistry* registry);
@@ -45,6 +48,14 @@ bool SuppressedDialogAccepted(content::JavaScriptDialogType type);
 // Answers Leave for every beforeunload prompt of `engine` the host still
 // shows, and tells the host to close them.
 void LeavePendingBeforeUnload(shaar_engine* engine);
+// Finishes every prompt of `contents` with `accepted` and tells the host to
+// close it. False when `contents` has no prompt.
+bool ClosePendingDialogs(content::WebContents* contents, bool accepted,
+                         const std::u16string& input);
+// Records a prompt without a host event, so tests can close it.
+void AddPendingDialogForTesting(
+    shaar_engine* engine, content::WebContents* contents, bool before_unload,
+    content::JavaScriptDialogManager::DialogClosedCallback callback);
 shaar_error_code HandleJavaScriptDialogOperation(
     shaar::ShaarEngineContext*, shaar_engine*, shaar_scope, shaar_window*,
     shaar_tab*, shaar_operation, shaar_bytes, shaar_request_id, shaar_reply_fn,

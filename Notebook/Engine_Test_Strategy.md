@@ -104,10 +104,25 @@ The 100 most recent `Source checks` runs on `production` (17 November to 15 Dece
 
 The oldest clusters (rapid activation, popup closure, profile deletion) have not recurred since November. The Inspector and media checks have not recurred since 12 to 13 December. The two failures still open are the sign-in typing race and the DevTools close check.
 
-Fixes in this change:
+Fixes from #3880 (17 December): the DevTools close failure text includes the recorded stage samples, and the sign-in probe waited for the typing input to be the active element plus 200 ms before typing.
 
-- Sign-in typing: `verifySignInTyping` now waits until the typing input is the active element, then pauses 200 ms for the focus setup to settle, before it sends the first keystroke. The dropped first character (`avid`, `lex`) is a keystroke reaching the renderer before focus lands. It does not gate on `document.hasFocus()`: the hidden sign-in window is never key during that wait, so the page never reports focus and the wait would time out.
-- DevTools close: the failure text now includes the recorded stage samples (native dock detached, engine closed, each simulation retained), so the next occurrence names the stage instead of repeating the check title. A behavioural fix needs that evidence first.
+### 13 to 18 December, and the fixes for #3851
+
+The 125 completed `push`, `merge_group` and `schedule` runs of `Source checks` from 13 December 16:00 UTC to 18 December (78 merge-group, 42 push, 5 nightly; a push after #3877 skips the engine shards when its queue run passed). A full run runs the baseline mode once and the private-window mode three times, each with an `initial` and a `restart` phase. Failures by cause, from the failed job logs:
+
+| Failure | Runs | Last seen | Cause |
+| --- | --- | --- | --- |
+| Closing built-in DevTools preserves active simulations | 6 | 17 Dec (merge group 50108361960) | Probe sampled during the model's own repair. See below. |
+| Sign-in typing: `'lex'` for `'alex'` (3), `''` with `#username` active (1) | 4 | 16 Dec | Not found yet. See below. |
+| Inspector: hover previews the deepest element | 2 | 13 Dec | Not recurred since #3820. |
+| MV3 popup evaluation lost its context | 1 | 13 Dec | Not recurred since the retry change of 13 December. |
+| Coverage regression (line ratio drop) | 3 | 17 Dec | Real drops from the change under test (#3908 was one), not flakes. |
+| Other jobs: fast gates and Python suite (6, all 14 Dec), framework or bundle fetch (2), localization and hosted visuals (2), missing `cryptography` module (1) | 11 | 17 Dec | Failures of the change under test or the pipeline, not probe flakes. |
+
+No standalone runner failed on `production` or in the queue after #3880 joined them; the `workflow_dispatch` failures of 16 and 17 December were the runners' first trials (#3898, #3899).
+
+- DevTools close: the samples of run 50108361960 show the failing stage `settled` with `applying: true` and `dark: false`, while language, reduced motion and timezone held. Opening and closing the docked frontend resets `prefers-color-scheme`, and `DeveloperPageModel` repairs it by design (`observeDock` keeps four post-close checks every 500 ms). The probe waited for the model to settle once, then read the page and asserted `!applying`; a repair that started in between failed the check, and the earlier `restoring` wait ignored dark mode, so it could pass before the repair. The probe now requires dark mode in `restoring`, and the `settled` and `delayed` stages wait (up to 15 s) until the dock is closed, all four simulations are in effect, the model is idle and has no failure. A failure reported by the model still ends the wait at once, and a simulation the model never repairs still fails. Dispatch run [50260645884](https://github.com/arcusis/shaar/actions/runs/50260645884) (`probe_iterations=10`) passed all 40 executions (10 baseline and 10 private-window launches, two phases each); 21 of the 40 receipts show dark mode reset while DevTools was docked, so the repair path ran. Hosted CI, not the mini, which was unreachable.
+- Sign-in typing: not fixed yet. A first attempt waited for the input's own `focus` event before typing, on the theory that Blink fires it only once the page is focused. In dispatch run [50255256145](https://github.com/arcusis/shaar/actions/runs/50255256145) (`probe_iterations=10`) the event never fired within 10 s in any of 20 launches, so the hidden sign-in window never gives the page focus and keys reach the focused input without it. That attempt is reverted; the #3880 wait (active element, then 200 ms) stays. The probe now records the input's `focus` and `blur` events and every `keydown` with its target, and a mismatch reports them with the active element, so the next occurrence shows whether the dropped key reached the page at all.
 
 Rule for new coverage: a runner joins the required shards only after it has passed in the nightly three-iteration run. Any runner that fails twice for infrastructure reasons moves to nightly until its flake is fixed.
 

@@ -97,21 +97,7 @@ final class ProfileOnboardingProbe {
   }
 
   private func verifySignInTyping(flow: ProfileAccountSignIn, tab: UUID) async throws {
-    _ = await value(
-      tab,
-      """
-      (()=>{
-        const existing=document.getElementById('shaar-typing-test');
-        if (existing) existing.remove();
-        const input=document.createElement('input');
-        input.id='shaar-typing-test';
-        input.type='text';
-        input.style.cssText='position:fixed;left:20px;top:20px;width:240px;height:36px;z-index:99999';
-        document.body.append(input);
-        input.focus();
-        return {focused:document.activeElement===input};
-      })()
-      """)
+    _ = await value(tab, Self.typingInputScript)
     runtime.probeSetRendererMetricsVisible(true, forTabID: tab.uuidString)
     defer { runtime.probeSetRendererMetricsVisible(false, forTabID: tab.uuidString) }
     flow.engine.focusPage(tab)
@@ -120,16 +106,14 @@ final class ProfileOnboardingProbe {
       _ = flow.window.makeFirstResponder(target)
       runtime.focusTabID(tab.uuidString)
     }
-    // The first keystroke can be dropped when it reaches the renderer before the focus
-    // setup above lands. The hidden sign-in window is never key here, so the page itself
-    // never reports `document.hasFocus()`; gate on the focused element instead, then let
-    // the focus IPC settle with a short pause after a renderer round-trip.
+    // The hidden sign-in window never gives the page focus: in CI run 50255256145 the input's
+    // focus event did not fire within 10 s in any of 20 launches, so neither it nor
+    // `document.hasFocus()` can gate typing. Keys still reach the focused input. Wait for the
+    // input to be the active element, then let the focus setup settle. The recorded keys show
+    // where a dropped first keystroke went.
     try await wait("typing input focus") {
-      let state = await self.value(
-        tab,
-        "({focused:document.activeElement&&document.activeElement.id==='shaar-typing-test'})"
-      )
-      return state?["focused"] as? Bool == true
+      let state = await self.value(tab, Self.typingStateScript)
+      return state?["active"] as? String == "shaar-typing-test"
     }
     try await Task.sleep(for: .milliseconds(200))
     guard let responderView = flow.window.firstResponder as? NSView else {
@@ -178,16 +162,56 @@ final class ProfileOnboardingProbe {
       // invokes CommandDispatcher::redispatchKeyEvent: -> [NSApp sendEvent:event2].
       try await Task.sleep(for: .milliseconds(300))
     }
-    let finalResult = await value(
-      tab,
-      "({value:(document.getElementById('shaar-typing-test')||{}).value||'',focused:document.activeElement&&document.activeElement.id||''})"
-    )
+    let finalResult = await value(tab, Self.typingStateScript)
     let typed = finalResult?["value"] as? String ?? ""
     guard typed == "alex" else {
       throw Failure(
-        "Sign-in input mismatch: got '\(typed)' expected 'alex' (responder=\(type(of: responderView)), active=\(finalResult?["focused"] ?? "nil"))"
+        "Sign-in input mismatch: got '\(typed)' expected 'alex' (responder=\(type(of: responderView)), page=\(finalResult.map(Self.describe) ?? "nil"))"
       )
     }
+  }
+
+  /// Adds a fresh input and records its focus, blur and key events, so a mismatch shows
+  /// whether a key reached the page and where focus was.
+  private static let typingInputScript = """
+    (()=>{
+      const existing=document.getElementById('shaar-typing-test');
+      if (existing) existing.remove();
+      const record=window.__shaarTyping={focus:0,blur:0,keys:[]};
+      if (!window.__shaarTypingKeys) {
+        window.__shaarTypingKeys=true;
+        document.addEventListener('keydown',event=>{
+          const target=event.target&&(event.target.id||event.target.tagName);
+          if (window.__shaarTyping) window.__shaarTyping.keys.push(target+':'+event.key);
+        },true);
+      }
+      const input=document.createElement('input');
+      input.id='shaar-typing-test';
+      input.type='text';
+      input.style.cssText='position:fixed;left:20px;top:20px;width:240px;height:36px;z-index:99999';
+      input.addEventListener('focus',()=>record.focus++);
+      input.addEventListener('blur',()=>record.blur++);
+      document.body.append(input);
+      input.focus();
+      return {focused:document.activeElement===input};
+    })()
+    """
+
+  private static let typingStateScript = """
+    (()=>{
+      const record=window.__shaarTyping||{focus:0,blur:0,keys:[]};
+      const active=document.activeElement&&document.activeElement.id||'';
+      return {value:(document.getElementById('shaar-typing-test')||{}).value||'',
+        active,focus:record.focus,blur:record.blur,keys:record.keys};
+    })()
+    """
+
+  private static func describe(_ state: [String: Any]) -> String {
+    guard
+      let data = try? JSONSerialization.data(withJSONObject: state, options: [.sortedKeys]),
+      let text = String(data: data, encoding: .utf8)
+    else { return "unavailable" }
+    return text
   }
 
   /// Simulates `window` being `[NSApp keyWindow]` in hidden probe mode without showing

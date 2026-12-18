@@ -523,7 +523,7 @@
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0065-shaar-devtools-frontend-registration.patch",
-      "sha256": "55cc4583e83406757cb4f753b7d9395167a2dbca798e77b5ba2d124f9aa78425"
+      "sha256": "9aea0d03f1735a8fa7235ebd5e6315253ebe9e83215c3a1a232ed2226c7b4052"
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0066-shaar-save-prompts.patch",

@@ -4,7 +4,7 @@ The SwiftUI DevTools shell and panels are retired. The grouped removals shipped 
 
 ## Feature destinations
 
-- Viewports emulation and network rules are provided by the Chromium DevTools overlay.
+- Viewports emulation and network rules are provided by the Chromium DevTools overlay. The project folder that scoped network rules is now a Workspace folder chosen in the Network rules drawer; see [[Shaar_DevTools_Network_Rules_Project_Folder]].
 - Copy for agent is provided by the Chromium DevTools overlay.
 - Framework inspection is provided by the React, Vue, and Angular extensions in the overlay.
 - Chromium's built-in panels provide Console, Network, Application, Sources, Performance, Memory, Coverage, and the standard Elements and diagnostics tools.

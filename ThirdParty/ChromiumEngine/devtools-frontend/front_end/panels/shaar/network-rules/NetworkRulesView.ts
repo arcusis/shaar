@@ -36,6 +36,24 @@ import {
   takeCommand,
   validate,
 } from './NetworkRules.js';
+import {
+  emptyStore,
+  folderChoices,
+  folderLabels,
+  isProjectFolder,
+  PROJECTS_SETTING,
+  projectsValue,
+  readStore,
+  type RuleScope,
+  scopeFor,
+  SITES_SETTING,
+  sitesValue,
+  storedDocument,
+  type StoredRules,
+  withDocument,
+  withProject,
+} from './NetworkRulesScope.js';
+import {type ProjectFolderSource, WorkspaceProjectFolders} from './ProjectFolders.js';
 
 const UIStrings = {
   /**
@@ -67,6 +85,36 @@ const UIStrings = {
    * @description Help text under the toolbar. Import replaces the rules for the inspected site.
    */
   replacesSite: 'Replaces the saved rules for this site.',
+  /**
+   * @description Help text on the Import button when the site uses a project folder's rules.
+   */
+  replacesProject: 'Replaces the saved rules for this project folder.',
+  /**
+   * @description Accessible name of the menu that picks where the inspected site's rules are saved.
+   */
+  ruleScope: 'Rules for',
+  /**
+   * @description Menu item: the inspected site keeps its own rules.
+   */
+  thisSite: 'This site',
+  /**
+   * @description Menu item for a DevTools Workspace folder whose rules the site uses.
+   * @example {my-app} PH1
+   */
+  projectFolder: 'Project: {PH1}',
+  /**
+   * @description Menu item that adds a folder to the DevTools Workspace and uses it for this site's rules.
+   */
+  addFolder: 'Add folder…',
+  /**
+   * @description Empty-state heading when the site uses a project folder that has no rules.
+   */
+  noProjectRules: 'No rules for this project folder',
+  /**
+   * @description Explanation shown while the site uses a project folder's rules.
+   * @example {my-app} PH1
+   */
+  projectDetail: 'Every site set to {PH1} shares these rules. The folder also maps local files in Sources.',
   /**
    * @description Empty-state heading when the inspected site has no rules.
    */
@@ -229,8 +277,6 @@ const UIStrings = {
 
 const str_ = i18n.i18n.registerUIStrings('panels/shaar/network-rules/NetworkRulesView.ts', UIStrings);
 const i18nString = i18n.i18n.getLocalizedString.bind(undefined, str_);
-
-const SETTING = 'shaar.network-rules';
 
 export const PANEL_STYLE = `
 .rules {
@@ -473,19 +519,28 @@ textarea {
   padding-top: 6px;
   background: var(--sys-color-surface1, var(--sys-color-cdt-base));
 }
+.scope {
+  max-width: 16em;
+}
 .file {
   display: none;
 }
 `;
 
-interface StoredRules {
-  schemaVersion: 1;
-  sites: Record<string, unknown>;
-}
+const ADD_FOLDER = 'add-folder';
+const SITE_SCOPE = 'site';
 
 export class NetworkRulesView extends UI.Widget.VBox {
-  #setting: Common.Settings.Setting<StoredRules>;
+  #sitesSetting: Common.Settings.Setting<unknown>;
+  #projectsSetting: Common.Settings.Setting<unknown>;
+  /** Host reads and writes run one at a time, in order. */
+  #hostQueue: Promise<unknown> = Promise.resolve();
+  /** Set once the drawer closes, so a host read that finishes later does not install rules again. */
+  #detached = false;
   #origin: string|null|undefined = undefined;
+  #scope: RuleScope|null = null;
+  #folders: ProjectFolderSource;
+  #stopObservingFolders: (() => void)|null = null;
   #rules: NetworkRule[] = [];
   #selectedId: string|null = null;
   #draft: NetworkRule|null = null;
@@ -500,9 +555,12 @@ export class NetworkRulesView extends UI.Widget.VBox {
     this.#adoptPage();
   };
 
-  constructor() {
+  constructor(folders: ProjectFolderSource = new WorkspaceProjectFolders()) {
     super({useShadowDom: true, delegatesFocus: true});
-    this.#setting = Common.Settings.Settings.instance().createSetting(SETTING, {schemaVersion: 1, sites: {}});
+    this.#folders = folders;
+    const settings = Common.Settings.Settings.instance();
+    this.#sitesSetting = settings.createSetting<unknown>(SITES_SETTING, sitesValue(emptyStore()));
+    this.#projectsSetting = settings.createSetting<unknown>(PROJECTS_SETTING, projectsValue(emptyStore()));
     SDK.TargetManager.TargetManager.instance().observeTargets(this.#targetObserver);
     SDK.TargetManager.TargetManager.instance().addEventListener(
         SDK.TargetManager.Events.INSPECTED_URL_CHANGED, this.#onURLChanged, this);
@@ -515,12 +573,18 @@ export class NetworkRulesView extends UI.Widget.VBox {
 
   override wasShown(): void {
     super.wasShown();
+    this.#detached = false;
+    this.#stopObservingFolders ??= this.#folders.observe(() => this.requestUpdate());
     this.#adoptPage();
     this.#apply();
+    void this.#reloadFromHost();
   }
 
   override onDetach(): void {
     super.onDetach();
+    this.#detached = true;
+    this.#stopObservingFolders?.();
+    this.#stopObservingFolders = null;
     this.#install([]);
     clearStagedCommands();
     SDK.TargetManager.TargetManager.instance().unobserveTargets(this.#targetObserver);
@@ -531,6 +595,7 @@ export class NetworkRulesView extends UI.Widget.VBox {
   override performUpdate(): void {
     const enabled = this.#rules.filter(rule => rule.enabled).length;
     const origin = this.#origin ?? null;
+    const project = this.#projectFolder() !== null;
     const draft = this.#draft;
     // clang-format off
     render(html`
@@ -541,10 +606,11 @@ export class NetworkRulesView extends UI.Widget.VBox {
             <strong>${i18nString(UIStrings.networkRules)}</strong>
             <span class="origin">${origin ?? i18nString(UIStrings.openPage)}</span>
           </div>
+          ${this.#scopeMenu(origin, this.#projectFolder())}
           <span class="count">${i18nString(UIStrings.rulesOn, {PH1: enabled})}</span>
           <div class="actions">
             <button class="primary" type="button" ?disabled=${!origin} @click=${() => this.#startNew()}>${i18nString(UIStrings.newRule)}</button>
-            <button type="button" title=${i18nString(UIStrings.replacesSite)} ?disabled=${!origin} @click=${() => this.#pickFile()}>${i18nString(UIStrings.importJson)}</button>
+            <button type="button" title=${project ? i18nString(UIStrings.replacesProject) : i18nString(UIStrings.replacesSite)} ?disabled=${!origin} @click=${() => this.#pickFile()}>${i18nString(UIStrings.importJson)}</button>
             <button type="button" ?disabled=${!origin || this.#rules.length === 0} @click=${() => this.#export()}>${i18nString(UIStrings.exportJson)}</button>
             <input class="file" type="file" accept="application/json,.json" @change=${(event: Event) => this.#import(event)} />
           </div>
@@ -561,12 +627,41 @@ export class NetworkRulesView extends UI.Widget.VBox {
     // clang-format on
   }
 
+  #scopeMenu(origin: string|null, current: string|null): ReturnType<typeof html> {
+    const choices = folderChoices(this.#folders.folders(), current);
+    const labels = folderLabels(choices);
+    // clang-format off
+    return html`
+      <select class="scope" aria-label=${i18nString(UIStrings.ruleScope)} title=${current ?? ''} ?disabled=${!origin}
+              @change=${(event: Event) => this.#onScopeChange(event)}>
+        <option value=${SITE_SCOPE} .selected=${current === null}>${i18nString(UIStrings.thisSite)}</option>
+        ${choices.map(folder => html`
+          <option value=${folder} title=${folder} .selected=${folder === current}>${i18nString(UIStrings.projectFolder, {PH1: labels.get(folder) ?? folder})}</option>
+        `)}
+        <option value=${ADD_FOLDER}>${i18nString(UIStrings.addFolder)}</option>
+      </select>
+    `;
+    // clang-format on
+  }
+
   #empty(origin: string|null): ReturnType<typeof html> {
+    if (!origin) {
+      // clang-format off
+      return html`
+        <div class="empty">
+          <h2>${i18nString(UIStrings.openPage)}</h2>
+          <p>${i18nString(UIStrings.openPageDetail)}</p>
+        </div>
+      `;
+      // clang-format on
+    }
+    const folder = this.#projectFolder();
     // clang-format off
     return html`
       <div class="empty">
-        <h2>${origin ? i18nString(UIStrings.noRules) : i18nString(UIStrings.openPage)}</h2>
-        <p>${origin ? i18nString(UIStrings.noRulesDetail) : i18nString(UIStrings.openPageDetail)}</p>
+        <h2>${folder ? i18nString(UIStrings.noProjectRules) : i18nString(UIStrings.noRules)}</h2>
+        <p>${i18nString(UIStrings.noRulesDetail)}</p>
+        ${folder ? html`<p>${i18nString(UIStrings.projectDetail, {PH1: this.#folderLabel(folder)})}</p>` : nothing}
       </div>
     `;
     // clang-format on
@@ -667,14 +762,23 @@ export class NetworkRulesView extends UI.Widget.VBox {
     this.#load();
     this.#apply();
     this.requestUpdate();
+    void this.#reloadFromHost();
   }
 
   #load(): void {
     if (!this.#origin) {
+      this.#scope = null;
       this.#rules = [];
       return;
     }
-    const stored = this.#sites()[this.#origin];
+    const store = this.#store();
+    const scope = scopeFor(store, this.#origin);
+    if (this.#scope && (this.#scope.kind !== scope.kind || this.#scope.key !== scope.key)) {
+      this.#selectedId = null;
+      this.#draft = null;
+    }
+    this.#scope = scope;
+    const stored = storedDocument(store, this.#scope);
     if (stored === undefined) {
       this.#rules = [];
       return;
@@ -745,16 +849,92 @@ export class NetworkRulesView extends UI.Widget.VBox {
     }
   }
 
-  #sites(): Record<string, unknown> {
-    const value = this.#setting.get();
-    if (!value || typeof value !== 'object' || !value.sites || typeof value.sites !== 'object') {
-      return {};
+  #projectFolder(): string|null {
+    return this.#scope?.kind === 'project' ? this.#scope.key : null;
+  }
+
+  #folderLabel(folder: string): string {
+    return folderLabels(folderChoices(this.#folders.folders(), folder)).get(folder) ?? folder;
+  }
+
+  #store(): StoredRules {
+    return readStore(this.#sitesSetting.get(), this.#projectsSetting.get());
+  }
+
+  #enqueue<T>(task: () => Promise<T>): Promise<T> {
+    const result = this.#hostQueue.then(task);
+    this.#hostQueue = result.catch(() => {});
+    return result;
+  }
+
+  /**
+   * Each inspected tab has its own DevTools window with its own copy of the
+   * settings, read when it opened. Reading them again picks up what other
+   * windows saved since: a site set to a shared folder sees that folder's rules
+   * when the drawer is shown, after a navigation and after each save.
+   */
+  async #refresh(): Promise<StoredRules> {
+    const [sites, projects] = await Promise.all([this.#sitesSetting.forceGet(), this.#projectsSetting.forceGet()]);
+    return readStore(sites, projects);
+  }
+
+  #reloadFromHost(): Promise<void> {
+    return this.#enqueue(async () => {
+      const origin = this.#origin;
+      try {
+        await this.#refresh();
+      } catch {
+        return;
+      }
+      if (origin && this.#origin === origin) {
+        this.#show();
+      }
+    });
+  }
+
+  /**
+   * Saves one change on top of the stores as the host has them now, and writes
+   * only the setting it touches, so an edit in this window does not overwrite
+   * what another window saved for other sites or folders.
+   */
+  #write(change: (store: StoredRules) => StoredRules): Promise<boolean> {
+    const origin = this.#origin;
+    return this.#enqueue(async () => {
+      let saved = true;
+      try {
+        const current = await this.#refresh();
+        const next = change(current);
+        if (next.sites !== current.sites) {
+          this.#sitesSetting.set(sitesValue(next));
+        }
+        if (next.projects !== current.projects || next.siteProjects !== current.siteProjects) {
+          this.#projectsSetting.set(projectsValue(next));
+        }
+      } catch {
+        this.#failure = i18nString(UIStrings.couldNotSave);
+        saved = false;
+      }
+      if (origin && this.#origin === origin) {
+        this.#show();
+      } else {
+        this.requestUpdate();
+      }
+      return saved;
+    });
+  }
+
+  #show(): void {
+    if (this.#detached) {
+      return;
     }
-    return value.sites;
+    this.#load();
+    this.#apply();
+    this.requestUpdate();
   }
 
   #persist(rules: NetworkRule[]): boolean {
-    if (!this.#origin) {
+    const scope = this.#scope;
+    if (!scope) {
       return false;
     }
     const exchanged = exchangeText(rules);
@@ -771,19 +951,53 @@ export class NetworkRulesView extends UI.Widget.VBox {
       this.requestUpdate();
       return false;
     }
-    const sites = {...this.#sites(), [this.#origin]: document};
-    try {
-      this.#setting.set({schemaVersion: 1, sites});
-    } catch {
-      this.#failure = i18nString(UIStrings.couldNotSave);
-      this.requestUpdate();
-      return false;
-    }
+    // Show and apply the rules now; the save lands a moment later.
     this.#rules = rules;
     this.#failure = null;
     this.#apply();
     this.requestUpdate();
+    void this.#write(store => withDocument(store, scope, document));
     return true;
+  }
+
+  #onScopeChange(event: Event): void {
+    const select = event.target;
+    if (!(select instanceof HTMLSelectElement) || !this.#origin) {
+      return;
+    }
+    const choice = select.value;
+    // Show the current scope until the new one is in place; a cancelled folder pick changes nothing.
+    select.value = this.#projectFolder() ?? SITE_SCOPE;
+    if (choice === ADD_FOLDER) {
+      void this.addProjectFolder();
+      return;
+    }
+    void this.useProjectFolder(choice === SITE_SCOPE ? null : choice);
+  }
+
+  /** Opens Chromium's Workspace folder flow and points the inspected site at the folder it adds. */
+  async addProjectFolder(): Promise<void> {
+    const origin = this.#origin;
+    if (!origin) {
+      return;
+    }
+    const folder = await this.#folders.add();
+    if (folder && this.#origin === origin) {
+      await this.useProjectFolder(folder);
+      return;
+    }
+    this.requestUpdate();
+  }
+
+  /** Points the inspected site at a project folder's rules, or back at its own with `null`. */
+  async useProjectFolder(folder: string|null): Promise<void> {
+    const origin = this.#origin;
+    if (!origin || (folder !== null && !isProjectFolder(folder))) {
+      this.requestUpdate();
+      return;
+    }
+    this.#failure = null;
+    await this.#write(store => withProject(store, origin, folder));
   }
 
   #startNew(): void {

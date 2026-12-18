@@ -234,18 +234,19 @@ final class BrowserSplitStoreTests: XCTestCase {
     _ = store.beginTabDrag(tab, spaceID: space, fromSplitPane: false)
     let sidebarTask = try XCTUnwrap(store.sidebarDragCleanupTask)
     let tabTask = try XCTUnwrap(store.tabDragCleanupTask)
-    // Before either grace period ends, the drop consumes the tab drag and the sidebar holds
-    // another transfer. Neither cleanup may clear state that is no longer its own.
+    // Before either grace period ends, another drag takes over both slots. Neither cleanup
+    // may clear state that is no longer its own.
     let replacement = SidebarTransfer.tab(
       sessionID: store.dragSessionID, sourceSpaceID: space, tabID: other)
-    store.tabDrag = nil
+    let replacementDrag = TabDrag(tabID: other, fromSplitPane: false)
+    store.tabDrag = replacementDrag
     store.sidebarDrag = replacement
 
     await sidebarTask.value
     await tabTask.value
 
     XCTAssertEqual(store.sidebarDrag, replacement)
-    XCTAssertNil(store.tabDrag)
+    XCTAssertEqual(store.tabDrag, replacementDrag)
   }
 
   func testDeinitializingStoreCancelsDragCleanupTasks() throws {

@@ -377,6 +377,18 @@ NSArray<NSDictionary<NSString *, id> *> *ARCVisibleShaarExtensionRows(NSString *
   if (self.onExtensionPopupClosed) self.onExtensionPopupClosed(popupID);
 }
 
+- (void)shaarSharedExtensionInstallEvent:(NSString *)kind
+                                 payload:(NSDictionary *)payload
+                               profileID:(NSString *)profileID {
+  BOOL installed = [kind isEqualToString:@"installCompleted"];
+  if (!installed && ![kind isEqualToString:@"installFailed"]) return;
+  NSString *extensionID = payload[@"extensionId"];
+  if (![payload[@"schemaVersion"] isEqual:@1] || ![payload[@"source"] isEqual:@"sharedHome"] ||
+      !ARCExtensionIDIsValid(extensionID) || !profileID.length) return;
+  if (self.onSharedExtensionInstallFinished)
+    self.onSharedExtensionInstallFinished(profileID, extensionID, installed);
+}
+
 - (void)shaarExtensionEvent:(const shaar_event *)event payload:(NSDictionary *)payload {
   NSString *tabID = [[NSString alloc] initWithBytes:event->tab_id.data length:event->tab_id.size
                                             encoding:NSUTF8StringEncoding];

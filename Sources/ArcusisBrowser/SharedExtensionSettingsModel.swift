@@ -127,6 +127,13 @@ final class SharedExtensionSettingsModel {
         return Dictionary(
           uniqueKeysWithValues: workspace.workspace.catalog.profiles.map { ($0.id, $0.name) })
       })
+    runtime.onSharedExtensionInstallFinished = { [weak model] profileID, extensionID, installed in
+      guard let model, let profile = UUID(uuidString: profileID) else { return }
+      Task {
+        await model.installFinished(
+          extensionID: extensionID, profileID: profile, installed: installed)
+      }
+    }
     Task { await model.loadCatalog(adoptingProfilePins: preferences.allPinnedExtensionIDs()) }
     return model
   }
@@ -412,6 +419,19 @@ final class SharedExtensionSettingsModel {
       failed[id, default: []].subtract([profileID])
       pending[id, default: []].formUnion(result.pending)
       failed[id, default: []].formUnion(result.failed)
+    }
+    await refresh(profileID: profileID)
+    ExtensionManagerModel.refreshInstalled()
+  }
+
+  /// The engine finished installing a missing global extension into a profile. A failure shows
+  /// as "Install failed" instead of staying "Installing…"; the next reconcile retries it.
+  func installFinished(extensionID: String, profileID: UUID, installed: Bool) async {
+    pending[extensionID]?.remove(profileID)
+    if installed {
+      failed[extensionID]?.remove(profileID)
+    } else {
+      failed[extensionID, default: []].insert(profileID)
     }
     await refresh(profileID: profileID)
     ExtensionManagerModel.refreshInstalled()

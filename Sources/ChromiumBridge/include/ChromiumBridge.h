@@ -129,6 +129,9 @@ FOUNDATION_EXPORT NSDictionary<NSString *, id> *ARCWebsiteMediaDecisionPayload(
 @property(copy, nullable) void (^onExtensionPopup)(NSDictionary<NSString *, id> *popup);
 @property(copy, nullable) void (^onExtensionPopupClosed)(NSString *popupID);
 @property(copy, nullable) void (^onExtensionPopupSize)(NSString *popupID, NSSize size);
+/// The engine finished installing a global extension into a profile (`installed`), or gave up.
+@property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onSharedExtensionInstallFinished)(
+    NSString *profileID, NSString *extensionID, BOOL installed);
 /// websiteMediaRequested and websitePermissionRequested share this callback.
 /// Both payloads carry schemaVersion, id, pageURL, origin, and permissions.
 @property(copy, nullable) void (^onWebsiteMediaRequest)(NSDictionary<NSString *, id> *request);

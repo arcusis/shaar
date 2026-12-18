@@ -39,7 +39,11 @@ def swift_source_files(root: Path, scope: str = "full", *, tracked: bool = True,
 
 def swift_package_pins(root: Path) -> list[dict]:
     """Dependency pins from the committed SwiftPM lockfile. A lockfile without pins is an error."""
-    pins = json.loads((root / "Package.resolved").read_text()).get("pins")
+    try:
+        lockfile = json.loads((root / "Package.resolved").read_text())
+    except json.JSONDecodeError as error:
+        raise ValueError(f"Package.resolved is not valid JSON: {error}") from error
+    pins = lockfile.get("pins") if isinstance(lockfile, dict) else None
     if not isinstance(pins, list) or not pins:
         raise ValueError("Package.resolved has no dependency pins")
     return pins

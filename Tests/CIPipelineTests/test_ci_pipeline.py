@@ -1315,9 +1315,12 @@ class SupplyChainTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / ".github").mkdir()
-            for lock in ({}, {"pins": []}):
+            for lock in ({}, {"pins": []}, []):
                 (root / "Package.resolved").write_text(json.dumps(lock))
                 self.assertEqual(PINS.pin_errors(root), ["Package.resolved has no dependency pins"])
+            (root / "Package.resolved").write_text("")
+            self.assertEqual(PINS.pin_errors(root), [
+                "Package.resolved is not valid JSON: Expecting value: line 1 column 1 (char 0)"])
             (root / "Package.resolved").write_text(json.dumps({"pins": [
                 {"identity": "floating", "state": {"branch": "main", "revision": "a" * 40}},
                 {"identity": "exact", "state": {"revision": "b" * 40, "version": "1.0"}},

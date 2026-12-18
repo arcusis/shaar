@@ -27,6 +27,13 @@ ENUM_VALUE = re.compile(r"\b(SHAAR_(?:EVENT|OP)_[A-Z0-9_]+)\s*=")
 PATCH_ENUM_VALUE = re.compile(r"^\s*(SHAAR_(?:EVENT|OP)_[A-Z0-9_]+)\s*=")
 PUBLIC_HEADER = "chrome/browser/shaar/public/shaar_engine.h"
 ENGINE_VERSION_TAG = re.compile(r"engine-(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*))*-shaar\.[1-9][0-9]*\Z")
+# Engine event payload kinds the app needs and cannot do without. Symbol and header checks pass
+# for an engine built without the code that sends them, so a missing kind turns its feature off
+# with no error. Engine shaar.32 never sent capture_changed, and the capture indicator never
+# appeared (#1769). The check only proves the kind is a C string in the framework binary, which
+# catches an engine built without the sender. It does not prove the sender runs; the media
+# probe in the engine fixtures covers that.
+REQUIRED_EVENT_KINDS = {"capture_changed": "camera, microphone and screen capture indicator"}
 
 
 class ContractError(ValueError):
@@ -63,6 +70,32 @@ def exported_symbols(binary: Path) -> set[str]:
     result = subprocess.run(["nm", "-gU", str(binary)], check=True, capture_output=True, text=True)
     return {name.removeprefix("_") for line in result.stdout.splitlines()
             if (name := line.split()[-1] if line.split() else "").startswith(("_shaar_", "shaar_"))}
+
+
+def missing_literals(binary: Path, literals: list[str]) -> set[str]:
+    """Return the literals that the binary does not contain as whole NUL-terminated C strings.
+
+    A literal only counts when no identifier character comes right before it, so the end of a
+    longer string such as ``on_capture_changed`` does not satisfy ``capture_changed``.
+    """
+    needles = {literal: re.compile(rb"(?<![A-Za-z0-9_])" + re.escape(literal.encode()) + rb"\0")
+               for literal in literals}
+    # Keep the literal, its terminator and the byte before it from the previous read.
+    overlap = max((len(literal.encode()) + 1 for literal in literals), default=0)
+    found: set[str] = set()
+    tail = b""
+    with binary.open("rb") as stream:
+        while chunk := stream.read(1024 * 1024):
+            window = tail + chunk
+            found.update(literal for literal, needle in needles.items() if needle.search(window))
+            tail = window[-overlap:] if overlap else b""
+    return set(literals) - found
+
+
+def unrouted_event_kinds(root: Path) -> list[str]:
+    """Required kinds the bridge no longer reads; such an entry would guard nothing."""
+    sources = "\n".join(path.read_text(errors="replace") for path in bridge_files(root))
+    return sorted(kind for kind in REQUIRED_EVENT_KINDS if f'@"{kind}"' not in sources)
 
 
 def archive_members(archive: Path) -> tuple[set[str], str]:
@@ -189,7 +222,8 @@ def release_version(tag: str) -> tuple[int, ...]:
     return tuple(int(part) for part in version.split(".")) + (int(shaar_release),)
 
 
-def check_contract(root: Path, archive: Path, *, nm=exported_symbols) -> tuple[int, int, int, str]:
+def check_contract(root: Path, archive: Path, *, nm=exported_symbols,
+                   literals=missing_literals) -> tuple[int, int, int, str]:
     pin = json.loads((root / "ThirdParty/ChromiumEngine/pin.json").read_text())
     with archive.open("rb") as archive_file:
         digest = hashlib.file_digest(archive_file, "sha256").hexdigest()
@@ -211,6 +245,7 @@ def check_contract(root: Path, archive: Path, *, nm=exported_symbols) -> tuple[i
             with binary.open("wb") as output:
                 shutil.copyfileobj(binary_file, output, length=1024 * 1024)
             exports = nm(binary)
+            absent_kinds = sorted(literals(binary, sorted(REQUIRED_EVENT_KINDS)))
     pin_version = release_version(pin.get("releaseTag", ""))
     missing = sorted(
         symbol for symbol in collect_bridge_symbols(root)
@@ -219,6 +254,13 @@ def check_contract(root: Path, archive: Path, *, nm=exported_symbols) -> tuple[i
     )
     if missing:
         raise ContractError("bridge symbols missing from pinned archive exports: " + ", ".join(missing))
+    unrouted = unrouted_event_kinds(root)
+    if unrouted:
+        raise ContractError("required engine event kinds are no longer read by the bridge: "
+                            + ", ".join(unrouted))
+    if absent_kinds:
+        raise ContractError("pinned engine never sends required event kinds: " + ", ".join(
+            f"{kind} ({REQUIRED_EVENT_KINDS[kind]})" for kind in absent_kinds))
     events, operations = collect_routes(root)
     absent_events = sorted(events - declared_events)
     absent_operations = sorted(operations - declared_operations)

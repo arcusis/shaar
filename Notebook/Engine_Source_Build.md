@@ -39,6 +39,7 @@ Result: 323 of 327 tests passed on engine 63 and 325 of 329 on engine 64. The 4 
 
 - The DevTools frontend overlay staging script rejects symlinked source files, so staging cannot copy content from outside the pinned overlay.
 - The ABI contract checker requires source-build patch paths to stay inside the repository before reading their pinned contents. Symlink loops in those paths are reported as invalid repository paths.
+- The ABI contract checker also requires the pinned framework to contain each event payload kind in `REQUIRED_EVENT_KINDS` (today `capture_changed`). Symbol and header checks pass for an engine built without the code that sends such an event. Engine shaar.32 was one: it never sent `capture_changed`, so the capture indicator never appeared and every media probe failed with "Capture indicator did not reach expected state true" (#1769). The archive's patch receipt does not cover the layer, so it cannot catch this. The check only proves the kind is a whole C string in the framework binary, so it catches an engine built without the sender but not one whose sender never runs; the engine fixtures' media probe covers that.
 - The engine payload CLI reports non-UTF-8 pin files as malformed through its machine-readable failure report. The payload verifier also rejects symlink cycles.
 - The test-engine fetcher and the pinned engine fetcher refuse symlinked cache and `.partial` archive paths before invoking `gh` or `curl`.
 

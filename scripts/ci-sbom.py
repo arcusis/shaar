@@ -11,7 +11,7 @@ import json
 import subprocess
 from pathlib import Path
 
-from ci_support import ROOT
+from ci_support import ROOT, swift_package_pins
 
 
 def file_checksums(path: Path) -> list[dict]:
@@ -97,7 +97,7 @@ def main() -> None:
     subprocess.run(["ditto", "-c", "-k", "--keepParent", str(app), str(candidate)], check=True)
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     pin = json.loads((ROOT / "ThirdParty/ChromiumEngine/pin.json").read_text())
-    dependencies = json.loads((ROOT / "Package.resolved").read_text())["pins"]
+    dependencies = swift_package_pins(ROOT)
     document, links = build_document(app, candidate, revision, pin, dependencies)
     (directory / "sbom.spdx.json").write_text(json.dumps(document, indent=2) + "\n")
     (directory / "symlinks.json").write_text(json.dumps(links, indent=2) + "\n")

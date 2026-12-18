@@ -97,10 +97,9 @@ Two more hosted workflow_dispatch runs followed the review fixes. In 50343330583
 
 ## Where it runs
 
-The hosted shipping stage runs the probe as `sparkle-relaunch`, after `sparkle-update`, on the candidate `build/Shaar.app`, with `--budget 480 --report-only --blocking before-unload`. Evidence goes to `build/ci/shipping/sparkle-relaunch/<case>/`.
+The hosted shipping stage runs the probe as `sparkle-relaunch`, after `sparkle-update`, on the candidate `build/Shaar.app`, with `--budget 480 --report-only`. Evidence goes to `build/ci/shipping/sparkle-relaunch/<case>/`.
 
-- `before-unload` blocks: it passed on all three hosted runs above, and it is the #3917 regression. Its failure shows as an error and fails the step.
-- `plain` and `not-now` stay report-only, as warnings, until they have several green hosted runs. Then drop `--report-only`.
+Every case is report-only, so a failure shows as a warning. `before-unload` blocked for a while after #3939, but it failed in merge groups 50354773418 and 50358362841 (both #3939) and 50361739150 (#3942) with "Shaar's update sheet never asked about the beforeunload page", the old app quitting about 40 s after Install and Relaunch. It has to pass reliably on hosted runners before it blocks again (`--blocking before-unload`). Then drop `--report-only` for the others once they have several green hosted runs.
 
 On the mini:
 

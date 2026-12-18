@@ -16,13 +16,13 @@ Part of [#3851](https://github.com/arcusis/shaar/issues/3851). The coverage gate
 | `ArcusisBrowser/InspectorDetailsView.swift` | failure row 42-45 | 11 | `refreshFailureIsDrawnBelowTheDetails` draws it from a set failure |
 | `ArcusisBrowser/BrowserEngine.swift` | closed-window guard in `scheduleDelayedRefreshes` | 12 | `windowClosedDuringADelaySkipsTheRemainingRefreshes` |
 | `ArcusisBrowser/BrowserStoreSplitView.swift` | drag cleanup 141-143, 160-162 | 8 | two `testDragCleanup…` tests with `dragCleanupDelay = .zero` |
-| `ArcusisBrowser/ProfileAccountSignIn.swift` | page poll in `watch()` | 1 (22 lines; failed merge queue run 50326387950 for #3935) | injected `pollWait`; two watcher tests drive each poll |
+| `ArcusisBrowser/ProfileAccountSignIn.swift` | page poll in `watch()` | 1 (22 lines; failed merge queue run 50326387950 for #3935) | injected `pollInterval`; `watcherPollsUntilItsLimitAndFinishesWithoutAnAccount` runs every poll at zero interval |
 
-Seen once and not yet fixed: `PrivatePageSleeping.swift` (30-second watch), `ExtensionManagement.swift` (main-queue reply delivery), `RecentDownloadsPopover.swift`, `BrowserStoreConsents.swift` 18-20, `InspectorDetailsView.swift` 206-207. No ShaarVerification line flipped.
+Laptop only: `BrowserStoreSplitView.swift` 138 and 156 run while a real mouse button is down (`NSEvent.pressedMouseButtons`); hosted runners have no mouse. Seen once and not yet fixed: `PrivatePageSleeping.swift` (30-second watch), `ExtensionManagement.swift` (main-queue reply delivery), `RecentDownloadsPopover.swift`, `BrowserStoreConsents.swift` 18-20, `InspectorDetailsView.swift` 206-207. No ShaarVerification line flipped.
 
 ## Rules
 
-- A background loop that sleeps takes its wait as a parameter (`wait:`, `pollWait:`), so a test drives each step and the branch is covered every run.
+- A background loop that sleeps takes its wait or interval as a parameter (`wait:`, `pollInterval:`, `dragCleanupDelay`), so a test drives each step and the branch is covered every run. Keep `catch { return }` and `guard … else { return }` on the line they guard; a default closure body is a line of its own that only the real sleep runs, so prefer a plain `Duration` parameter.
 - Await the task, or resume a continuation from the injected wait. The task keeps the main actor from its wait to its end, so it has finished when the test resumes.
 - Do not add a branch whose only trigger is a race (a directory removed mid-write). Fold it into a path that always runs.
 - Never widen `NOISE` or lower the ratchet for a flip. Find the flipping region with a per-segment diff of the two `coverage.json` reports; a whole autoclosure counts as its own function.

@@ -49,59 +49,33 @@ struct ProfileAccountSignInTests {
     #expect(runtime.closedIDs == [windowID])
   }
 
-  /// Each poll is driven by its wait, never by elapsed time. The watcher holds the main actor
-  /// from a wait to its own end, so it has stopped once the test resumes.
-  @Test func signInWatcherPollsThePageAndStopsWhenItsWaitIsCancelled() async throws {
+  /// A flow that is never signed in polls its page until the poll limit and then finishes
+  /// without an account. A zero interval runs every poll on every test run.
+  @Test(arguments: [ProfileAccountSignIn.Purpose.signIn, .signOut])
+  func watcherPollsUntilItsLimitAndFinishesWithoutAnAccount(
+    purpose: ProfileAccountSignIn.Purpose
+  ) async throws {
     let runtime = SignInWindowTestRuntime()
-    var waits = 0
-    var stopped: CheckedContinuation<Void, Never>?
     let flow = try ProfileAccountSignIn(
       events: BrowserRuntimeEvents(runtime: runtime),
       profile: BrowserProfile(id: UUID(), name: "Work"),
-      provider: .google, purpose: .signIn, visible: false,
-      pollWait: {
-        waits += 1
-        guard waits == 2 else { return }
-        stopped?.resume()
-        throw CancellationError()
-      })
+      provider: .google, purpose: purpose, visible: false, pollInterval: .zero)
     flow.store.library.onLoad = nil
-    defer { flow.cancel() }
-    var finishCount = 0
-    flow.onFinished = { _ in finishCount += 1 }
+    let windowID = flow.engine.windowID
+    var accounts: [ConnectedAccount?] = []
 
-    await withCheckedContinuation { stopped = $0 }
+    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+      flow.onFinished = { account in
+        accounts.append(account)
+        continuation.resume()
+      }
+    }
 
-    #expect(waits == 2)
-    #expect(finishCount == 0)
-    #expect(!flow.window.isVisible)
-  }
-
-  @Test func signOutWatcherStopsOnceTheFlowHasFinished() async throws {
-    let runtime = SignInWindowTestRuntime()
-    var waits = 0
-    var flow: ProfileAccountSignIn?
-    var stopped: CheckedContinuation<Void, Never>?
-    flow = try ProfileAccountSignIn(
-      events: BrowserRuntimeEvents(runtime: runtime),
-      profile: BrowserProfile(id: UUID(), name: "Work"),
-      provider: .google, purpose: .signOut, visible: false,
-      pollWait: {
-        waits += 1
-        guard waits == 2 else { return }
-        // The window closed during the pause; the wait still ends normally.
-        flow?.cancel()
-        stopped?.resume()
-      })
-    flow?.store.library.onLoad = nil
-    var finishCount = 0
-    flow?.onFinished = { _ in finishCount += 1 }
-
-    await withCheckedContinuation { stopped = $0 }
-
-    #expect(waits == 2)
-    #expect(finishCount == 1)
-    flow = nil
+    try #require(accounts.count == 1)
+    #expect(accounts[0] == nil)
+    #expect(runtime.closedIDs == [windowID])
+    flow.cancel()
+    #expect(accounts.count == 1)
   }
 
   @Test func cancellingSignInClosesOwnedPopupWindowsAndFinishesOnce() throws {

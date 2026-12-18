@@ -255,6 +255,9 @@ final class BrowserStore {
   @ObservationIgnored var onDeviceChooserDecision: ((DeviceChooserRequest, String?) -> Void)?
   @ObservationIgnored var onHTTPAuthDecision: ((HTTPAuthRequest, String?, String?) -> Void)?
   @ObservationIgnored var onJavaScriptDialogDecision: ((String, Bool, String?) -> Void)?
+  /// Install and Relaunch in the update sheet. True when the engine quits answering every
+  /// beforeunload prompt itself; false on an engine before ABI 1.23, which takes the plain answer.
+  @ObservationIgnored var onInstallUpdateAnyway: (() -> Bool)?
   /// The Chromium save offer currently shown for this window. Only one is offered at a time.
   var savePrompt: SavePromptRequest?
   @ObservationIgnored var savePromptPageURL: URL?

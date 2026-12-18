@@ -519,6 +519,12 @@ final class BrowserEngine {
       self.events.resolveJavaScriptDialog(
         id, windowID: self.windowID, accepted: accepted, input: input)
     }
+    store.onInstallUpdateAnyway = { [weak self] in
+      // A quit cancelled while the sheet was open must not start a new one; the sheet then
+      // sends its plain answer.
+      guard let runtime = self?.events.runtime, runtime.isQuitting else { return false }
+      return runtime.quitWithoutBeforeUnloadPrompts()
+    }
     callbacks.onDesktopCaptureRequest = { [weak self] payload in
       guard let self, let id = payload["id"] as? String else { return }
       guard let request = DesktopCaptureRequest(payload: payload),
@@ -561,7 +567,7 @@ final class BrowserEngine {
     }
     callbacks.onJavaScriptDialogRequest = { [weak self] payload in
       guard let self, let id = payload["id"] as? String,
-        let request = JavaScriptDialogRequest(payload: payload), let store = self.store
+        var request = JavaScriptDialogRequest(payload: payload), let store = self.store
       else {
         if let id = payload["id"] as? String {
           self?.events.resolveJavaScriptDialog(
@@ -569,6 +575,9 @@ final class BrowserEngine {
         }
         return
       }
+      request.isUpdateRelaunch =
+        request.kind == .beforeUnload && self.events.runtime.isQuitting
+        && self.events.isUpdateRelaunchPending()
       guard store.requestJavaScriptDialog(request) else {
         self.events.resolveJavaScriptDialog(
           id, windowID: self.windowID, accepted: false, input: nil)

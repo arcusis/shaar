@@ -18,6 +18,9 @@ struct JavaScriptDialogRequest: Identifiable, Equatable {
   let message: String
   let defaultPrompt: String
   let kind: JavaScriptDialogKind
+  /// A beforeunload prompt that arrived while Sparkle's Install and Relaunch quits the app. Shaar
+  /// asks whether to install the update and quit anyway, instead of the page's own question.
+  var isUpdateRelaunch = false
 
   init?(payload: [String: Any]) {
     guard let id = payload["id"] as? String, !id.isEmpty, id.utf8.count <= 64,

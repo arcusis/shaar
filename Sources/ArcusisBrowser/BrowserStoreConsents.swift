@@ -111,6 +111,11 @@ extension BrowserStore {
     if dialog.kind == .beforeUnload && !allowed {
       requestedTabCloses.remove(dialog.tabID)
     }
+    // The engine answers Leave for this prompt and every other one of the quit, and dismisses them.
+    if allowed && dialog.isUpdateRelaunch && onInstallUpdateAnyway?() == true {
+      presentNextConsent()
+      return
+    }
     onJavaScriptDialogDecision?(id, allowed, allowed ? input : nil)
     presentNextConsent()
   }

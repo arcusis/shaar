@@ -292,6 +292,17 @@ final class HebrewLocalizationVisualTests: XCTestCase {
         JavaScriptDialogSheet(request: javascript, store: store),
         name: "v02-javascript-\(kind.rawValue).png", size: size, appearance: light)
     }
+    var updateRelaunch = try XCTUnwrap(
+      JavaScriptDialogRequest(payload: [
+        "id": "visual-dialog-update-relaunch", "profileID": profileID.uuidString,
+        "tabID": tab.id.uuidString, "pageURL": tab.url.absoluteString,
+        "origin": "https://example.test", "dialogType": "beforeUnload", "message": "",
+        "defaultPrompt": "",
+      ]))
+    updateRelaunch.isUpdateRelaunch = true
+    try capture(
+      JavaScriptDialogSheet(request: updateRelaunch, store: store),
+      name: "v02-javascript-update-relaunch.png", size: size, appearance: light)
 
     let auth = try XCTUnwrap(
       HTTPAuthRequest(payload: [

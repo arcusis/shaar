@@ -17,9 +17,13 @@ Update and then Install and Relaunch. Each case then requires, without any exter
 - a cookie and a history visit made seconds before the update are still in the profile after
   the new version quits, so Chromium's own shutdown saved them.
 
-Cases: `plain` restores two loopback tabs; `before-unload` also clicks the selected tab, whose
-beforeunload handler then asks to stay, which kept the old app running in #3917. "Warn before
-quitting" is on in both, so a relaunch that stops at that confirmation fails too.
+Cases: `plain` restores two loopback tabs. `before-unload` also clicks the selected tab, whose
+beforeunload handler then asks to stay, which kept the old app running in #3917; Shaar must ask
+in its own update sheet, and the driver chooses Install and Relaunch. `not-now` chooses Not Now
+instead: the old app must stay running and responsive with no Sparkle window left, and the update
+must install when the app quits later (a quit event, whose ordinary page prompt the driver
+answers Leave). "Warn before quitting" is on in all of them, so a relaunch that stops at that
+confirmation fails too.
 
 The fixtures use the engine-preview bundle identifier because only that identity honours
 ShaarDataFolderName, so the run never touches a real profile. A unique data folder, fixture
@@ -202,6 +206,14 @@ def seeded_session(port: int) -> dict:
 
 def seeded_tab_ids(session: dict) -> set[str]:
     return {tab["id"] for space in session["spaces"] for tab in space["tabs"]}
+
+
+def session_marker_pid(data: Path) -> int | None:
+    """The PID in the app's clean-shutdown marker, or None when there is no readable marker."""
+    try:
+        return int((data / ".session-active").read_text().strip())
+    except (OSError, ValueError):
+        return None
 
 
 def saved_tab_ids(data: Path) -> set[str]:
@@ -454,11 +466,20 @@ def driver_events(log: Path) -> list[str]:
         return []
 
 
-def event_time(log: Path, event: str) -> float | None:
+def event_time(log: Path, event: str, after: float | None = None) -> float | None:
+    """The first time the driver logged `event`, at or after `after` when given."""
     for line in driver_events(log):
         stamp, _, rest = line.partition(" ")
-        if rest.split(" ", 1)[-1].startswith(event):
+        if rest.split(" ", 1)[-1].startswith(event) and (after is None or float(stamp) >= after):
             return float(stamp)
+    return None
+
+
+def event_line(log: Path, event: str) -> str | None:
+    for line in driver_events(log):
+        rest = line.partition(" ")[2].split(" ", 1)[-1]
+        if rest.startswith(event):
+            return rest
     return None
 
 
@@ -481,17 +502,53 @@ def quit_politely(pid: int) -> None:
         print(f"The quit event to PID {pid} timed out", flush=True)
 
 
+def evaluate_update_sheet(result: dict) -> list[str]:
+    """Failures of Shaar's own update sheet, and after Not Now, of the app that stays."""
+    answer = result.get("updateSheetAnswer")
+    if not answer or not result.get("installAndRelaunchAt"):
+        return []
+    if not result.get("updateSheetPressedAt"):
+        prompt = " (the page's own prompt was shown instead)" if result.get("pagePromptInstead") \
+            else ""
+        return [f"Shaar's update sheet never asked about the beforeunload page{prompt}"]
+    if answer != "not-now":
+        if "app runtime-quit-without-beforeunload started=1" not in \
+                " ".join(result.get("driverEvents", [])):
+            return ["Install and Relaunch in the update sheet did not quit without the page "
+                    "prompts"]
+        return []
+    failures = []
+    if not result.get("oldAliveAfterNotNow"):
+        failures.append(f"the old app did not keep running for {result['exitBoundSeconds']:g} s "
+                        "after Not Now")
+    if not result.get("quitCancelledAfterNotNow"):
+        failures.append("Not Now did not cancel the quit")
+    after = result.get("afterNotNow") or ""
+    if "alive" not in after:
+        failures.append("the old app's main thread did not answer after Not Now")
+    elif result.get("interface") == "standard" and "sparkle-windows=0" not in after:
+        # The headless driver replaces Sparkle's windows, so only the standard interface can
+        # leave one on screen.
+        failures.append(f"a Sparkle window was still shown after Not Now ({after})")
+    if not result.get("laterQuitAt"):
+        failures.append("the later quit was never sent")
+    return failures
+
+
 def evaluate(result: dict) -> list[str]:
     """Failures for one case; an empty list means the update relaunched the app correctly."""
     failures = []
     events = " ".join(result.get("driverEvents", []))
     if result.get("beforeUnloadPage") and "driver activate-page view=" not in events:
         failures.append("the beforeunload page never received its click")
+    failures += evaluate_update_sheet(result)
+    quit_by = "the later quit" if result.get("updateSheetAnswer") == "not-now" \
+        else "Install and Relaunch"
     if not result.get("installAndRelaunchAt"):
         failures.append("Sparkle never offered Install and Relaunch")
     elif not result.get("oldExitedWithoutKill"):
         failures.append(f"the old app did not quit within {result['exitBoundSeconds']:g} s of "
-                        "Install and Relaunch")
+                        f"{quit_by}")
     if result.get("markerAfterOldExit"):
         failures.append("the old app's quit left the clean-shutdown marker")
     if not result.get("oldQuitKeptSession"):
@@ -524,10 +581,42 @@ def old_exit_time(log: Path, waited: float | None) -> float | None:
     return min(value for value in (logged, waited) if value) if logged or waited else None
 
 
+def hold_after_not_now(old: subprocess.Popen, log: Path, result: dict, exit_bound: float,
+                       deadline: Deadline) -> float | None:
+    """After Not Now the old app must stay; then quit it as the user would later. Returns when
+    that later quit was sent, or None."""
+    not_now = result.get("updateSheetPressedAt")
+    if not not_now:
+        return None
+    time.sleep(deadline.remaining(max(0.0, not_now + exit_bound - time.time())))
+    result["oldAliveAfterNotNow"] = old.poll() is None
+    result["quitCancelledAfterNotNow"] = bool(
+        event_time(log, "engine engine.quitCancelled", after=not_now))
+    result["afterNotNow"] = event_line(log, "driver after-not-now")
+    if old.poll() is not None:
+        return None
+    later = time.time()
+    quit_politely(old.pid)
+    result["laterQuitAt"] = later
+    return later
+
+
+def wait_for_update_sheet(log: Path, answer: str, result: dict, deadline: Deadline) -> None:
+    title = "Install and Relaunch" if answer == "install" else "Not Now"
+    result["updateSheetPressedAt"] = wait_for(
+        lambda: event_time(log, f'driver update-sheet pressed "{title}"')
+        or event_time(log, "driver update-sheet missing"), deadline.remaining(40), 0.2)
+    if not event_time(log, f'driver update-sheet pressed "{title}"'):
+        result["updateSheetPressedAt"] = None
+        result["pagePromptInstead"] = bool(event_time(log, "driver update-sheet missing "
+                                                           "page-prompt=1"))
+
+
 def run_probe(old_app: Path, new_app: Path, evidence: Path, exit_bound: float,
-              interface: str, guarded: bool, deadline: Deadline) -> dict:
+              interface: str, answer: str | None, deadline: Deadline) -> dict:
+    guarded = answer is not None
     result: dict = {"exitBoundSeconds": exit_bound, "interface": interface,
-                    "beforeUnloadPage": guarded}
+                    "beforeUnloadPage": guarded, "updateSheetAnswer": answer}
     data_folder = f"Shaar Relaunch Probe {uuid.uuid4().hex[:12]}"
     data = Path.home() / "Library/Application Support" / data_folder
     cache = Path.home() / "Library/Caches" / data_folder
@@ -572,6 +661,7 @@ def run_probe(old_app: Path, new_app: Path, evidence: Path, exit_bound: float,
                                SHAAR_RELAUNCH_PROBE_INTERFACE=interface)
             if guarded:
                 environment["SHAAR_RELAUNCH_PROBE_ACTIVATE"] = "1"
+                environment["SHAAR_RELAUNCH_PROBE_UPDATE_SHEET"] = answer
             with (evidence / "old-app.log").open("wb") as output:
                 old = subprocess.Popen([str(executable)], env=environment, stdout=output,
                                        stderr=subprocess.STDOUT, start_new_session=True)
@@ -580,14 +670,19 @@ def run_probe(old_app: Path, new_app: Path, evidence: Path, exit_bound: float,
             requested = wait_for(lambda: event_time(log, "driver install-and-relaunch"),
                                  deadline.remaining(INSTALL_WAIT_SECONDS), 0.2)
             result["installAndRelaunchAt"] = requested
+            quit_at = requested
+            if requested and guarded:
+                wait_for_update_sheet(log, answer, result, deadline)
+            if requested and answer == "not-now":
+                quit_at = hold_after_not_now(old, log, result, exit_bound, deadline)
             waited = None
-            if requested:
+            if quit_at:
                 try:
                     old.wait(timeout=deadline.remaining(
-                        max(0.0, requested + exit_bound - time.time())))
+                        max(0.0, quit_at + exit_bound - time.time())))
                     waited = time.time()
                     result["oldExitedWithoutKill"] = True
-                    result["oldExitSeconds"] = round(waited - requested, 2)
+                    result["oldExitSeconds"] = round(waited - quit_at, 2)
                     result["oldExitStatus"] = old.returncode
                 except subprocess.TimeoutExpired:
                     result["oldExitedWithoutKill"] = False
@@ -600,7 +695,9 @@ def run_probe(old_app: Path, new_app: Path, evidence: Path, exit_bound: float,
                 waited = time.time()
             result["oldExitedAt"] = old_exit_time(log, waited)
             result["cookieSetAt"] = cookie_times[-1] if cookie_times else None
-            result["markerAfterOldExit"] = (data / ".session-active").exists()
+            # Sparkle can start build 2 before this runner reaps the old process, and build 2
+            # writes its own marker at launch. Only the old process's marker counts.
+            result["markerAfterOldExit"] = session_marker_pid(data) == old.pid
             result["oldQuitKeptSession"] = expected_tabs <= saved_tab_ids(data)
             result["profileAfterOldExit"] = profile_keeps_probe_data(chromium)
             installed_path = str(executable.resolve())
@@ -643,7 +740,8 @@ def run_probe(old_app: Path, new_app: Path, evidence: Path, exit_bound: float,
     return result
 
 
-CASES = {"plain": False, "before-unload": True}
+# The answer the driver gives Shaar's update sheet; plain has no page that asks.
+CASES = {"plain": None, "before-unload": "install", "not-now": "not-now"}
 
 
 class BudgetExceeded(Exception):
@@ -683,8 +781,10 @@ def main() -> int:
     parser.add_argument("--evidence", type=Path)
     parser.add_argument("--case", action="append", choices=tuple(CASES),
                         help="plain: an ordinary session; before-unload: the selected tab asks "
-                             "to stay on unload after a click. Repeat to select several; "
-                             "default: all")
+                             "to stay on unload after a click, and Shaar's update sheet is "
+                             "answered Install and Relaunch; not-now: the same sheet is "
+                             "answered Not Now, and the update installs at a later quit. "
+                             "Repeat to select several; default: all")
     parser.add_argument("--exit-bound", type=float, default=10.0,
                         help="seconds the old app may take to quit after Install and Relaunch")
     parser.add_argument("--case-timeout", type=float, default=180.0,
@@ -693,6 +793,9 @@ def main() -> int:
                         help="seconds for the whole run; an alarm stops it soon after")
     parser.add_argument("--report-only", action="store_true",
                         help="report failures as CI warnings and exit 0")
+    parser.add_argument("--blocking", action="append", choices=tuple(CASES), default=[],
+                        help="a case whose failure still fails the run under --report-only; "
+                             "repeat for several")
     parser.add_argument("--interface", choices=("headless", "standard"), default="headless",
                         help="headless replaces Sparkle's alerts with an off-screen driver; "
                              "standard keeps them visible and presses their buttons in process")
@@ -721,17 +824,25 @@ def main() -> int:
             for line in result.get("driverEvents", []):
                 print(f"  {line}")
             quit_time = result.get("oldExitSeconds")
-            detail = f"old app quit {quit_time} s after Install and Relaunch" if quit_time else ""
+            quit_by = "the later quit" if case == "not-now" else "Install and Relaunch"
+            detail = f"old app quit {quit_time} s after {quit_by}" if quit_time else ""
             status = "PASS" if result["passed"] else "FAIL: " + "; ".join(result["failures"])
             print(f"Sparkle relaunch {case}: {status} {detail}".rstrip(), flush=True)
             if options.report_only and not result["passed"]:
-                print(f"::warning title=Sparkle relaunch {case}::"
+                level = "error" if case in options.blocking else "warning"
+                print(f"::{level} title=Sparkle relaunch {case}::"
                       + "; ".join(result["failures"]), flush=True)
     finally:
         signal.alarm(0)
     print(f"Evidence: {evidence}")
-    passed = all(result["passed"] for result in results)
-    return 0 if passed or options.report_only else 1
+    return exit_status(results, options.report_only, options.blocking)
+
+
+def exit_status(results: list[dict], report_only: bool, blocking: list[str]) -> int:
+    """1 when a case failed that counts: any case, or under report-only the blocking ones."""
+    counted = [result for result in results
+               if not report_only or result["case"] in blocking]
+    return 0 if all(result["passed"] for result in counted) else 1
 
 
 if __name__ == "__main__":

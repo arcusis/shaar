@@ -49,6 +49,9 @@ public enum ExtensionInstallKind: String, Sendable {
   case reenable = "re-enable"
   case repair
 
+  /// Install and repair fetch extension code; permission and re-enable requests do not.
+  public var downloadsCode: Bool { self == .install || self == .repair }
+
   public var actionTitle: String {
     switch self {
     case .install: BrowserLocalization.string("Add extension")

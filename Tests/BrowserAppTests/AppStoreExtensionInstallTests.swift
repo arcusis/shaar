@@ -116,7 +116,65 @@ import Testing
       #expect(text.contains("Add Extensions") == installs, "\(channel): \(text)")
       #expect(text.contains("Developer mode") == installs, "\(channel): \(text)")
       #expect(text.contains("Mac App Store") == !installs, "\(channel): \(text)")
+      #expect(text.contains("Extensions you add") == installs, "\(channel): \(text)")
     }
+  }
+
+  @Test func appStoreEngineDeclinesInstallsBeforeAnyConsentSheet() throws {
+    for kind in [ExtensionInstallKind.install, .repair] {
+      let harness = try InstallRequestHarness(channel: .appStore)
+      defer { harness.close() }
+
+      harness.request(kind, id: "\(kind.rawValue)-1")
+
+      #expect(harness.runtime.resolved.map(\.accepted) == [false], "\(kind)")
+      #expect(harness.runtime.resolved.map(\.id) == ["\(kind.rawValue)-1"], "\(kind)")
+      #expect(harness.store.sheet == nil, "\(kind)")
+      #expect(harness.engine.notice == ExtensionInstallNotice.installsUnavailable, "\(kind)")
+    }
+  }
+
+  @Test func appStoreEngineStillAsksAboutInstalledExtensions() throws {
+    for kind in [ExtensionInstallKind.permissions, .reenable] {
+      let harness = try InstallRequestHarness(channel: .appStore)
+      defer { harness.close() }
+
+      harness.request(kind, id: "managed-1")
+
+      #expect(harness.runtime.resolved.isEmpty, "\(kind)")
+      #expect(harness.store.sheet?.id == "install-managed-1", "\(kind)")
+      #expect(harness.engine.notice != ExtensionInstallNotice.installsUnavailable, "\(kind)")
+    }
+  }
+
+  @Test func developerIDEngineStillShowsTheInstallConsentSheet() throws {
+    let harness = try InstallRequestHarness(channel: .developerID)
+    defer { harness.close() }
+
+    harness.request(.install, id: "install-1")
+
+    #expect(harness.runtime.resolved.isEmpty)
+    #expect(harness.store.sheet?.id == "install-install-1")
+    #expect(harness.engine.notice != ExtensionInstallNotice.installsUnavailable)
+  }
+
+  @Test func removalMessageOnlyPointsToTheWebStoreWhenInstallsAreAllowed() {
+    let item = ManagedExtension(
+      id: String(repeating: "a", count: 32), name: "Example", version: "1.0", description: "",
+      enabled: true, mayDisable: true, permissions: [], hostPermissions: [])
+    func message(_ channel: DistributionChannel) -> String {
+      ExtensionDetails(
+        model: ExtensionManagerModel(profileID: UUID(), extensions: [item], channel: channel),
+        item: item, back: {}
+      ).removalMessage
+    }
+
+    #expect(message(.appStore) == "Its data in this profile is deleted.")
+    #expect(message(.developerID).contains("Chrome Web Store"))
+    #expect(
+      BrowserLocalization.string(
+        "Its data in this profile is deleted.", table: "Settings", language: .hebrew)
+        == "הנתונים שלו בפרופיל הזה יימחקו.")
   }
 
   @Test func unavailableNoticeIsTranslated() {
@@ -162,5 +220,52 @@ private final class RecordingManageRuntime: ARCShaarRuntime {
     actions.append(payload["action"] as? String ?? "")
     let reply = replies.isEmpty ? (nil, 1) : replies.removeFirst()
     completion(reply.0, reply.1)
+  }
+}
+
+private final class RecordingInstallRuntime: ARCChromiumRuntime {
+  var resolved: [(id: String, accepted: Bool)] = []
+
+  override func resolveInstallRequestID(_ requestID: String, accepted: Bool) {
+    resolved.append((requestID, accepted))
+  }
+}
+
+/// A window whose engine receives install requests the way the Chromium runtime sends them.
+@MainActor private struct InstallRequestHarness {
+  let runtime = RecordingInstallRuntime()
+  let store = BrowserStore()
+  let engine: BrowserEngine
+
+  init(channel: DistributionChannel) throws {
+    store.perform(.open(URL(string: "https://chromewebstore.google.com/detail/example")!))
+    let events = BrowserRuntimeEvents(runtime: runtime)
+    engine = try BrowserEngine(events: events, store: store, distributionChannel: channel)
+    engine.memoryPressureSource?.cancel()
+    engine.memoryPressureSource = nil
+    engine.reconcile()
+    let tab = try #require(store.session.selectedSpace.selectedTab)
+    _ = events.router.bindTab(tab.id.uuidString, windowID: engine.windowID)
+  }
+
+  func request(_ kind: ExtensionInstallKind, id: String) {
+    guard let tab = store.session.selectedSpace.selectedTab else { return }
+    runtime.onInstallRequest?([
+      "requestId": id,
+      "windowID": engine.windowID,
+      "profileID": store.session.selectedSpace.profileID.uuidString,
+      "tabID": tab.id.uuidString,
+      "sourceURL": tab.url.absoluteString,
+      "id": String(repeating: "a", count: 32),
+      "name": "Example",
+      "version": "1.0",
+      "type": kind.rawValue,
+      "permissions": ["storage"],
+      "permissionsComplete": true,
+    ])
+  }
+
+  func close() {
+    engine.suspensionTask?.cancel()
   }
 }

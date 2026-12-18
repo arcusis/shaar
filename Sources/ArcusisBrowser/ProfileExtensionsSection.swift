@@ -85,13 +85,9 @@ struct ProfileExtensionsSection: View {
             )
             .frame(maxHeight: 220)
           } else {
-            ContentUnavailableView(
-              SettingsL10n.string("No Extensions"), systemImage: "puzzlepiece.extension",
-              description: Text(
-                SettingsL10n.string("Extensions you add appear here for this profile."))
-            )
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
+            NoProfileExtensionsView(allowsInstalls: allowsInstalls)
+              .frame(maxWidth: .infinity)
+              .padding(.vertical, 8)
           }
           if allowsInstalls {
             Button(action: onAddExtensions) {
@@ -117,6 +113,23 @@ struct ProfileExtensionsSection: View {
         }
       }
     }
+  }
+}
+
+/// The empty profile list. The Mac App Store build cannot add extensions, so it does not
+/// promise that added ones appear here.
+struct NoProfileExtensionsView: View {
+  let allowsInstalls: Bool
+
+  private var description: Text? {
+    allowsInstalls
+      ? Text(SettingsL10n.string("Extensions you add appear here for this profile.")) : nil
+  }
+
+  var body: some View {
+    ContentUnavailableView(
+      SettingsL10n.string("No Extensions"), systemImage: "puzzlepiece.extension",
+      description: description)
   }
 }
 
@@ -335,11 +348,8 @@ struct ExtensionManagerList: View {
 
   var body: some View {
     if model.extensions.isEmpty {
-      ContentUnavailableView(
-        SettingsL10n.string("No Extensions"), systemImage: "puzzlepiece.extension",
-        description: Text(SettingsL10n.string("Extensions you add appear here for this profile."))
-      )
-      .padding(.vertical, 12)
+      NoProfileExtensionsView(allowsInstalls: model.allowsInstalls)
+        .padding(.vertical, 12)
     } else {
       ScrollView {
         VStack(spacing: 2) {
@@ -609,6 +619,9 @@ struct ExtensionDetails: View {
       return SettingsL10n.string(
         "Removing it from this profile keeps it in every other profile and it is not added back here. Removing it from all profiles deletes its data everywhere and it stops being global."
       )
+    }
+    guard model.allowsInstalls else {
+      return SettingsL10n.string("Its data in this profile is deleted.")
     }
     return SettingsL10n.string(
       "Its data in this profile is deleted. You can add it again from the Chrome Web Store.")

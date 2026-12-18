@@ -859,6 +859,16 @@
         }
       }
     },
+    "Its data in this profile is deleted.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הנתונים שלו בפרופיל הזה יימחקו."
+          }
+        }
+      }
+    },
     "Its data in this profile is deleted. You can add it again from the Chrome Web Store.": {
       "localizations": {
         "he": {

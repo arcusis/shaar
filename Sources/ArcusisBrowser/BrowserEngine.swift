@@ -68,6 +68,8 @@ final class BrowserEngine {
   /// The kind of the last offer this window declined because it does not show that kind.
   private(set) var declinedSavePromptKind: SavePromptRequest.Kind?
   let lazyPinnedTabs: Bool
+  /// The Mac App Store build declines engine requests that would download extension code.
+  let distributionChannel: DistributionChannel
   var extensionPanel: ExtensionPanelRoute? {
     didSet {
       if extensionPanel == nil { runtime.closeExtensionPopup(forWindowID: windowID) }
@@ -237,7 +239,8 @@ final class BrowserEngine {
     events: BrowserRuntimeEvents, windowID: String? = nil, store: BrowserStore,
     presentsNativePanels: Bool = true, lazyPinnedTabs: Bool = false,
     savePromptKinds: @escaping SavePromptKindsProvider = { Set(SavePromptRequest.Kind.allCases) },
-    downloadDirectoryApplier: ProfileDownloadDirectoryApplier? = nil
+    downloadDirectoryApplier: ProfileDownloadDirectoryApplier? = nil,
+    distributionChannel: DistributionChannel = .current
   ) throws {
     let runtime = events.runtime
     self.runtime = runtime
@@ -258,6 +261,7 @@ final class BrowserEngine {
     self.presentsNativePanels = presentsNativePanels
     allowedSavePromptKinds = savePromptKinds
     self.lazyPinnedTabs = lazyPinnedTabs
+    self.distributionChannel = distributionChannel
     try events.router.register(callbacks)
     store.engine = self
     store.onReloadPage = { [weak self] tab, profile, mode in
@@ -1637,13 +1641,14 @@ final class BrowserEngine {
       events.resolveInstall(id, windowID: windowID, accepted: false)
       return
     }
-    // The engine routes every Web Store, CRX and repair install through this request.
-    guard DistributionChannel.current.allowsExtensionInstalls else {
+    let kind = (payload["type"] as? String).flatMap(ExtensionInstallKind.init(rawValue:))
+    // Every install that needs the user's consent (Web Store, CRX, repair) arrives here.
+    // Permission and re-enable requests keep managing extensions that are already installed.
+    guard distributionChannel.allowsExtensionInstalls || kind?.downloadsCode == false else {
       events.resolveInstall(id, windowID: windowID, accepted: false)
       notice = ExtensionInstallNotice.installsUnavailable
       return
     }
-    let kind = (payload["type"] as? String).flatMap(ExtensionInstallKind.init(rawValue:))
     if kind != .permissions {
       extensionPanel = nil
     }

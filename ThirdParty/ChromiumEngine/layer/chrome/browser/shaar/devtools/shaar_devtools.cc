@@ -1731,6 +1731,26 @@ bool ParseProbePopupArguments(shaar_bytes args_json, bool evaluate,
   return true;
 }
 
+bool ParseProbeFrontendArguments(shaar_bytes args_json, std::string* expression) {
+  if (!args_json.data || args_json.size == 0 || args_json.size > 16384)
+    return false;
+  auto value = base::JSONReader::Read(
+      std::string_view(args_json.data, args_json.size), base::JSON_PARSE_RFC);
+  if (!value || !value->is_dict() ||
+      value->GetDict().FindInt("schemaVersion") != 1)
+    return false;
+  const auto& dict = value->GetDict();
+  if (!expression)
+    return ExactKeys(dict, {"schemaVersion"});
+  if (!ExactKeys(dict, {"schemaVersion", "expression"}))
+    return false;
+  const std::string* script = dict.FindString("expression");
+  if (!script || script->empty() || script->size() > 8192)
+    return false;
+  *expression = *script;
+  return true;
+}
+
 bool ParseProbePopupClickArguments(shaar_bytes args_json,
                                    std::string* popup_id,
                                    std::string* element_id) {
@@ -2035,6 +2055,61 @@ shaar_error_code HandleDevToolsOperation(
                               reply_context, request_json,
                               frame->GetDevToolsFrameToken().ToString(), {}))
       return Fail(error, SHAAR_NOT_READY, "popup probe attach was denied");
+    return SHAAR_OK;
+  }
+  if (operation == SHAAR_OP_PROBE_DEVTOOLS_FRONTEND_EVALUATE ||
+      operation == SHAAR_OP_PROBE_DEVTOOLS_FRONTEND_CAPTURE) {
+    const char* testing = std::getenv("SHAAR_ENGINE_TESTING");
+    if (!testing || std::strcmp(testing, "1") != 0 ||
+        !shaar::lifecycle::HasOwnedProbeRoot(engine) || scope.private_session)
+      return Fail(error, SHAAR_POLICY_BLOCKED,
+                  "DevTools frontend probe requires testing mode and owned probe root");
+    if (!context->browser_tabs->IsSelectedWebContents(engine, window, tab,
+                                                        contents))
+      return Fail(error, SHAAR_NOT_READY,
+                  "DevTools frontend probe requires selected tab");
+    if (request_id > static_cast<uint64_t>(INT_MAX))
+      return Fail(error, SHAAR_INVALID_ARGUMENT,
+                  "invalid DevTools frontend probe request");
+    const bool evaluate =
+        operation == SHAAR_OP_PROBE_DEVTOOLS_FRONTEND_EVALUATE;
+    std::string expression;
+    if (!ParseProbeFrontendArguments(args_json,
+                                     evaluate ? &expression : nullptr))
+      return Fail(error, SHAAR_INVALID_ARGUMENT,
+                  "invalid DevTools frontend probe arguments");
+    auto* devtools = DevToolsWindow::GetInstanceForInspectedWebContents(contents);
+    content::WebContents* frontend =
+        devtools ? devtools->GetDevToolsWebContents() : nullptr;
+    if (!frontend)
+      return Fail(error, SHAAR_NOT_READY, "DevTools frontend is not open");
+    if (!evaluate) {
+      base::MakeRefCounted<ProbeCaptureRequest>(
+          ReplyContext{request_id, reply, reply_context})->Start(frontend);
+      return SHAAR_OK;
+    }
+    auto* frame = frontend->GetPrimaryMainFrame();
+    if (!frame)
+      return Fail(error, SHAAR_NOT_READY,
+                  "DevTools frontend frame is unavailable");
+    base::DictValue params;
+    params.Set("expression", expression);
+    params.Set("returnByValue", true);
+    params.Set("awaitPromise", true);
+    base::DictValue protocol;
+    protocol.Set("id", static_cast<int>(request_id));
+    protocol.Set("method", "Runtime.evaluate");
+    protocol.Set("params", std::move(params));
+    std::string request_json;
+    if (!base::JSONWriter::Write(base::Value(std::move(protocol)), &request_json))
+      return Fail(error, SHAAR_CHROMIUM_ERROR,
+                  "could not serialize DevTools frontend probe");
+    // The frontend is not a tab, so its agent host is not a page target.
+    if (!StartProtocolRequest(content::DevToolsAgentHost::GetOrCreateFor(frontend),
+                              request_id, reply, reply_context, request_json,
+                              frame->GetDevToolsFrameToken().ToString(), {}))
+      return Fail(error, SHAAR_NOT_READY,
+                  "DevTools frontend probe attach was denied");
     return SHAAR_OK;
   }
   if (operation >= SHAAR_OP_PROBE_DEVTOOLS_OPEN_URL &&

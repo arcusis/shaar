@@ -12,7 +12,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from ci_support import Commands, ROOT, swift_package_pins
+from ci_support import Commands, LOCAL_PYTHON_TEST_JOBS, ROOT, swift_package_pins
 from git_content import snapshot, working_tree_id
 
 
@@ -101,7 +101,8 @@ def main() -> int:
                             *(["--tree-only"] if options.snapshot_only else [])]),
         ("content-leaks", [sys.executable, "scripts/check-content-leaks.py",
                            *(["--tree-only"] if options.snapshot_only else [])]),
-        ("python", [sys.executable, "scripts/test-python.py", "--junit", "build/ci/fast/python.xml"]),
+        ("python", [sys.executable, "scripts/test-python.py", *LOCAL_PYTHON_TEST_JOBS,
+                    "--junit", "build/ci/fast/python.xml"]),
     ]
     if options.docs_only:
         commands = [command for command in commands if command[0] in {

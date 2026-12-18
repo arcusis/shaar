@@ -363,7 +363,11 @@ class PipelineGateTests(unittest.TestCase):
             "\n      - name:", 1)[0]
         self.assertIn("restore-keys: |", playwright_cache)
         self.assertIn("playwright-${{ runner.os }}-${{ runner.arch }}-", playwright_cache)
-        self.assertIn("playwright install chromium --with-deps --only-shell", inspector)
+        self.assertIn("pnpm --dir Tests/InspectorContractTests run install-browser --with-deps", inspector)
+        installer = (ROOT / "Tests/InspectorContractTests/install-browser.cjs").read_text()
+        self.assertIn("'install', 'chromium', '--only-shell'", installer)
+        browsers = (ROOT / "Tests/InspectorContractTests/playwright-browsers.cjs").read_text()
+        self.assertIn("'../../build/PlaywrightBrowsers'", browsers)
 
     def test_pnpm_store_caches_fall_back_after_lockfile_changes(self):
         workflows = (

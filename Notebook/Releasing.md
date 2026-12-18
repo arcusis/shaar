@@ -51,15 +51,14 @@ Limits: the engine must be App Sandbox safe before a package with the engine pas
 ## One-time setup
 
 1. In repository settings, set Pages → Source to **GitHub Actions**. In Environments → `github-pages`, add the deployment tag rule `v*`, because the workflow deploys from the release tag ref.
-2. Create `.venv` and install the hash-pinned checker dependencies:
-   `python3.13 -m venv .venv && .venv/bin/python -m pip install --require-hashes --only-binary=:all: -r scripts/release-requirements.txt`.
+2. Create `.venv` with the hash-pinned checker dependencies: `bash scripts/bootstrap.sh` (see [[First_Run_Setup]]).
 3. Build once so SwiftPM fetches Sparkle's tools. Then run `build/swiftpm/default/artifacts/sparkle/Sparkle/bin/generate_keys --account <SHAAR_SPARKLE_KEY_ACCOUNT>` and put the printed public key in `SHAAR_SPARKLE_PUBLIC_ED_KEY`. The private key stays in the login keychain. Keep a private backup of it (`generate_keys -x`): without it, installed copies can never accept another update.
 4. Store notarization credentials as a `notarytool` keychain profile, and pass its name as `NOTARY_PROFILE` when the default in `release.sh` does not match.
 5. The release host needs the `Developer ID Application: Arcusis LTD (F9Z784RA6D)` certificate. `release.sh` signs with the SHA-1 hash that `scripts/signing_identity.py` picks: the valid identity with that name whose certificate expires last. Renew the certificate before it expires and keep the old one until then; never revoke a Developer ID certificate that signed a shipped release, because Gatekeeper then rejects those copies. `SIGN_IDENTITY` overrides the choice.
 
 ## Release history and contract
 
-`scripts/release-config.sh` holds the app contract: **0.3.2 (build 9)**. Published releases:
+`scripts/release-config.sh` holds the app contract: **0.3.3 (build 10)**. Published releases:
 
 | Release | Build | Published | Engine |
 | --- | --- | --- | --- |
@@ -68,6 +67,7 @@ Limits: the engine must be App Sandbox safe before a package with the engine pas
 | v0.3.0 | 4 | 2026-12-09 | `engine-157.0.8103.51-shaar.56` |
 | v0.3.1 | 8 | 2026-12-13 | `engine-157.0.8103.51-shaar.59` |
 | v0.3.2 | 9 | 2026-12-13 | `engine-157.0.8103.51-shaar.61` |
+| v0.3.3 | 10 | 2026-12-17 | `engine-157.0.8103.51-shaar.63` |
 
 The engine tag in `ThirdParty/ChromiumEngine/pin.json` is separate from the app version. See [[Shaar_0.3_Releases]] for the 0.3 scope and limits. `website/src/content.ts` holds one version constant for the public download links and changes only after the release is public. `scripts/sparkle-fixture.json` stays on its pinned v0.1.0 update fixture. The bundle's Info.plist and appcast derive their values from `scripts/release-config.sh` rather than pinning another version.
 

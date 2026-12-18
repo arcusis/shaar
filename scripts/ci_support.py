@@ -14,6 +14,8 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
+# Local Python test runs (fast gates and hooks) run test directories in parallel; the CI job stays serial.
+LOCAL_PYTHON_TEST_JOBS = ("--jobs", "4")
 
 
 SWIFT_SOURCE_ROOTS = ("Sources", "Tests/TestSupport")

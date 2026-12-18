@@ -12,26 +12,48 @@ work.
 
 ## Build and test
 
-Create the Python environment once per checkout. Scripts, hooks and the Python
-tests expect `.venv/bin/python`:
+Set up each checkout once. Scripts, hooks and the Python tests expect `.venv/bin/python`, and the
+Gitleaks test and fast gates need the pinned tools in `build/ci-tools`:
 
 ```sh
-python3.13 -m venv .venv && .venv/bin/python -m pip install --require-hashes --only-binary=:all: -r scripts/release-requirements.txt
+bash scripts/bootstrap.sh
 ```
+
+It creates `.venv` with Python 3.13 (set `BOOTSTRAP_PYTHON` to use another 3.13 or newer
+interpreter), installs the hash-pinned `scripts/release-requirements.txt` and downloads the
+checksum-pinned Gitleaks, actionlint and shellcheck. It is safe to rerun and refuses a `.venv` made
+by an older Python, such as stock macOS Python 3.9.
 
 ```sh
 swift build
 swift test --jobs 2
-.venv/bin/python scripts/test-python.py
+.venv/bin/python scripts/test-python.py --jobs 4
 swift format lint --strict --recursive Package.swift Sources Tests
 .venv/bin/python scripts/check-license-headers.py
 .venv/bin/python scripts/check-notebook-links.py
 bash scripts/test-engine.sh
 ```
 
-`scripts/test-python.py` puts `build/ci-tools` on `PATH` for the pinned Gitleaks test. Use
-`--pattern <glob>` to run only matching modules, for example
-`.venv/bin/python scripts/test-python.py --pattern test_bundle_app`. Optional tooling has its own hash-pinned
+`scripts/test-python.py` puts `build/ci-tools` on `PATH` for the pinned Gitleaks test. `--jobs 4`
+runs four test directories at once, each in its own interpreter (about 55 s instead of 105 s); without
+it the suite runs serially, as in CI. Use `--pattern <glob>` to run only matching modules, for example
+`.venv/bin/python scripts/test-python.py --pattern test_bundle_app`.
+
+The website and the Inspector renderer contracts use pnpm with frozen lockfiles:
+
+```sh
+pnpm --dir website install --frozen-lockfile && pnpm --dir website check
+pnpm --dir Tests/InspectorContractTests install --frozen-lockfile
+PATH="$(brew --prefix node@22)/bin:$PATH" pnpm --dir Tests/InspectorContractTests run install-browser
+pnpm --dir Tests/InspectorContractTests test
+```
+
+`install-browser` puts the pinned headless Chromium shell in `build/PlaywrightBrowsers`, where the
+contracts look for it. Run it with Node 22, as CI does: Playwright 1.58 hangs while extracting the
+browser on Node 26, so the script refuses Node 25 and later. The contracts themselves run on any
+current Node.
+
+Optional tooling has its own hash-pinned
 requirements: `Resources/Installer/requirements.txt` (DMG layout), `marketing/requirements.txt` (website
 screenshots) and `marketing/appstore/requirements.txt` (App Store preview fonts). Install one with the same `pip install --require-hashes --only-binary=:all: -r <file>` command.
 
@@ -64,8 +86,8 @@ Start every new source file with the MPL-2.0 header used across the repository;
 
 ## Commit and push checks
 
-After creating `.venv` as above, install the
-hooks and pinned lint/scan tools for this worktree:
+After `bash scripts/bootstrap.sh`, install the hooks for this worktree (the installer also
+refreshes the pinned lint and scan tools):
 
 ```sh
 .venv/bin/python scripts/install-hooks.py
@@ -82,7 +104,7 @@ and unstaged edits remain intact, then only the Python and Swift tests that the
 staged paths map to (`scripts/hook_test_selection.py`). Shared code and unmapped
 paths fall back to the full suite; Swift tests run in the working tree and need
 Swift edits to be staged. Pre-push checks each outgoing tree and its new commit
-history and runs the full Python suite. Checks include Swift formatting, license
+history and runs the full Python suite, four test directories at a time. Checks include Swift formatting, license
 headers, Notebook links, actionlint, shellcheck, pins, Python tests and redacted
 Gitleaks scans. Run them manually with
 `PATH="$PWD/build/ci-tools:$PATH" .venv/bin/python scripts/ci-checks.py`.

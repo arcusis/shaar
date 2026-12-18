@@ -50,6 +50,11 @@ class SelectionTests(unittest.TestCase):
                 suites = self.select(path).python_suites
                 self.assertEqual("BundleScriptTests" in suites, path == "scripts/release_feed.py")
 
+    def test_renderer_contracts_select_only_the_python_suites_that_read_them(self):
+        chosen = self.select("Tests/InspectorContractTests/install-browser.cjs", "Tests/InspectorContractTests/package.json")
+        self.assertEqual((chosen.python_full, chosen.python_suites), (False, ("CIPipelineTests", "EngineFixtureTests")))
+        self.assertFalse(chosen.runs_swift)
+
     def test_shared_python_code_falls_back_to_the_full_suite(self):
         for path in ("scripts/ci_support.py", "scripts/ci-checks.py", "scripts/git_content.py", "scripts/test-python.py",
                      ".python-version", "Package.swift", "Package.resolved", "Plugins/CompileLocalizations/plugin.swift"):

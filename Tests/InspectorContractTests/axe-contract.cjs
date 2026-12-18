@@ -7,7 +7,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const root = path.resolve(__dirname, '../..');
-process.env.PLAYWRIGHT_BROWSERS_PATH = path.join(root, 'build/PlaywrightBrowsers');
+require('./playwright-browsers.cjs');
 const { chromium } = require('playwright');
 const pin = JSON.parse(fs.readFileSync(path.join(root, 'ThirdParty/axe-core/pin.json'), 'utf8'));
 const axePath = path.join(root, pin.bundlePath);

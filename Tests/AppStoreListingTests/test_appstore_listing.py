@@ -140,6 +140,22 @@ class AvailabilityTests(unittest.TestCase):
         linked = [ref["id"] for ref in body["data"]["relationships"]["territoryAvailabilities"]["data"]]
         self.assertEqual(linked, [item["id"] for item in body["included"]])
 
+    def test_drift_lists_each_difference_without_writing(self):
+        client = self.client(False)
+        current, entries = listing_module.read_availability(client, "1")
+        drift = listing_module.availability_drift(
+            current, entries, {"availableInNewTerritories": True, "excludedTerritories": ["CHN"]})
+        self.assertEqual(drift, ["availableInNewTerritories is False, listing.json says True",
+                                 "CHN available is True, listing.json says False"])
+        self.assertEqual(client.writes, [])
+
+    def test_drift_is_empty_when_app_store_connect_matches(self):
+        client = self.client(True)
+        current, entries = listing_module.read_availability(client, "1")
+        drift = listing_module.availability_drift(
+            current, entries, {"availableInNewTerritories": True, "excludedTerritories": []})
+        self.assertEqual(drift, [])
+
 
 class TokenTests(unittest.TestCase):
     def test_token_is_an_es256_jwt_for_app_store_connect(self):

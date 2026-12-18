@@ -50,7 +50,7 @@ python3 scripts/probe-sparkle-relaunch.py --app build/Shaar.app [--new-app OTHER
 
 - It copies the bundle twice, as the old build 1 and the new build 2. Both copies get a fixture Ed25519 key, generated in pure Python, and `LSEnvironment` `SHAAR_ENGINE_TESTING=1` for the mock keychain. They use the engine-preview identity, the only one that honours `ShaarDataFolderName`, with a unique data folder.
 - It serves the signed archive from a loopback appcast. The Info.plist feed stays HTTPS for `UpdateFeed`; the preference domain points Sparkle at the loopback feed.
-- Before changing anything it writes a journal, `~/Library/Application Support/Shaar Relaunch Probe Recovery.json`. The journal holds the four preference keys it writes and the folders it creates. The run puts them back at the end, and the next run does so first if one was killed. It refuses to start while a Shaar Engine Preview is running.
+- Before changing anything it writes a journal, `~/Library/Application Support/Shaar Relaunch Probe Recovery.json`. The journal holds a snapshot of the identity's preference domain and the folders the run creates. The run restores the whole domain at the end, which also drops keys the fixture app wrote, and the next run does so first if one was killed. It refuses to start while a Shaar Engine Preview is running.
 - It seeds two loopback tabs and turns on "Warn before quitting". Each tab sets a persistent cookie, then navigates to a visited page, which adds a history visit. Chromium commits cookies about every 30 s, so a cookie set seconds before the update survives only a clean shutdown.
 - It launches the old app with `scripts/sparkle_relaunch_driver.m`, compiled into a dylib and loaded with `DYLD_INSERT_LIBRARIES`. The dylib replaces Sparkle's user driver with a hidden one that chooses Install Update and then Install and Relaunch. `--interface standard` keeps Sparkle's real alerts and presses their buttons in process. The dylib only logs the app's own `terminate:`, runtime quit and engine events.
 - Each case requires all of these, with no external kill:
@@ -69,9 +69,9 @@ Runs on the mini (December 18, engine 63):
 
 | Build | plain | before-unload |
 |---|---|---|
-| 0.3.3 production | pass, 0.1–0.2 s | fail: still running after the bound in every run |
+| 0.3.3 production (red) | pass, 0.15–0.2 s, cookie and history kept | fail: still running after the bound in every run; once killed, the cookie is lost |
 | first fix, `_exit` after the cancel (dropped) | pass, 0.19 s | pass, 0.08 s, before the cookie check existed |
-| this change | pass, 0.15–0.18 s, cookie and history kept | fail: still running after the bound; once killed, the cookie is lost |
+| this change, 3 runs | pass, 0.17–0.19 s, cookie and history kept | fail, as 0.3.3 |
 
 The `before-unload` case stays red until the engine change above lands.
 

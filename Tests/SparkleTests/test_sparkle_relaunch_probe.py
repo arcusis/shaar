@@ -90,17 +90,6 @@ class SparkleRelaunchProbeTests(unittest.TestCase):
         self.assertTrue(probe.is_tab_path("/visited/tab-a"))
         self.assertFalse(probe.is_tab_path("/visited/other"))
 
-    def test_restore_commands_put_back_types_and_delete_absent_keys(self):
-        commands = probe.restore_commands({"SUFeedURL": "https://feed", "SUHasLaunchedBefore": True,
-                                           "settingsWarnBeforeQuit": False})
-        domain = probe.FIXTURE_IDENTIFIER
-        self.assertEqual(commands, [
-            ["defaults", "write", domain, "SUFeedURL", "-string", "https://feed"],
-            ["defaults", "delete", domain, "SUEnableAutomaticChecks"],
-            ["defaults", "write", domain, "SUHasLaunchedBefore", "-bool", "YES"],
-            ["defaults", "write", domain, "settingsWarnBeforeQuit", "-bool", "NO"],
-        ])
-
     def test_journal_undo_removes_only_the_run_folders(self):
         library = Path.home() / "Library"
         temporary = Path(tempfile.gettempdir()).resolve()
@@ -115,14 +104,23 @@ class SparkleRelaunchProbeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             journal = probe.RunJournal(Path(directory) / "journal.json")
             self.assertFalse(journal.undo())
-            journal.path.write_text(json.dumps({"preferences": {"SUFeedURL": "https://feed"},
-                                                "paths": [str(paths[4])]}))
+            snapshot = b"<plist/>"
+            journal.path.write_text(json.dumps({
+                "preferences": base64.b64encode(snapshot).decode(), "paths": [str(paths[4])]}))
             with mock.patch.object(probe.subprocess, "run") as run, \
                     mock.patch.object(probe.shutil, "rmtree") as rmtree:
                 self.assertTrue(journal.undo())
-            self.assertEqual(run.call_args_list[0].args[0][-2:], ["-string", "https://feed"])
+            domain = probe.FIXTURE_IDENTIFIER
+            self.assertEqual([call.args[0] for call in run.call_args_list], [
+                ["defaults", "delete", domain], ["defaults", "import", domain, "-"]])
+            self.assertEqual(run.call_args_list[1].kwargs["input"], snapshot)
             rmtree.assert_not_called()
             self.assertFalse(journal.path.exists())
+            journal.path.write_text(json.dumps({"preferences": None, "paths": []}))
+            with mock.patch.object(probe.subprocess, "run") as run:
+                journal.undo()
+            self.assertEqual([call.args[0] for call in run.call_args_list],
+                             [["defaults", "delete", domain]])
 
     def test_profile_rows_read_cookie_and_history_copies(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -23,9 +23,9 @@ quitting" is on in both, so a relaunch that stops at that confirmation fails too
 
 The fixtures use the engine-preview bundle identifier because only that identity honours
 ShaarDataFolderName, so the run never touches a real profile. A unique data folder, fixture
-Ed25519 key, low build numbers and the mock keychain keep each run isolated. The few preference
-keys the run writes are journalled first and restored afterwards; a run that was killed is
-cleaned up by the next one. Each case has one deadline and the whole run a budget, enforced
+Ed25519 key, low build numbers and the mock keychain keep each run isolated. The preference
+domain and the folders a run creates are journalled first and restored afterwards; a run that
+was killed is cleaned up by the next one. Each case has one deadline and the whole run a budget, enforced
 by an alarm. Windows stay hidden. Stdlib only.
 """
 
@@ -61,9 +61,6 @@ OLD_BUILD, NEW_BUILD = 1, 2
 TAB_PATHS = ("/tab-a", "/tab-b")
 VISITED_PREFIX = "/visited"
 PROBE_COOKIE = "shaar_relaunch_probe"
-# The keys the run writes in the fixture identity's preference domain.
-PREFERENCE_KEYS = ("SUFeedURL", "SUEnableAutomaticChecks", "SUHasLaunchedBefore",
-                   "settingsWarnBeforeQuit")
 RECOVERY_JOURNAL = Path.home() / "Library/Application Support/Shaar Relaunch Probe Recovery.json"
 INSTALL_WAIT_SECONDS = 60
 MINIMUM_CASE_SECONDS = 60
@@ -303,34 +300,21 @@ def feed_server(archive: Path, signature: str, guarded: bool = False):
         thread.join(timeout=5)
 
 
-def read_preferences() -> dict:
+def export_preferences() -> bytes | None:
     exported = subprocess.run(["defaults", "export", FIXTURE_IDENTIFIER, "-"], capture_output=True)
-    if exported.returncode or not exported.stdout:
-        return {}
-    return plistlib.loads(exported.stdout)
+    return exported.stdout if exported.returncode == 0 and exported.stdout else None
 
 
 def write_preference(key: str, kind: str, value: str) -> None:
     run(["defaults", "write", FIXTURE_IDENTIFIER, key, kind, value])
 
 
-def restore_commands(original: dict) -> list[list[str]]:
-    """Commands that put the journalled keys back, deleting the ones that were absent."""
-    commands = []
-    for key in PREFERENCE_KEYS:
-        value = original.get(key)
-        prefix = ["defaults", "write", FIXTURE_IDENTIFIER, key]
-        if value is None:
-            commands.append(["defaults", "delete", FIXTURE_IDENTIFIER, key])
-        elif isinstance(value, bool):
-            commands.append([*prefix, "-bool", "YES" if value else "NO"])
-        elif isinstance(value, int):
-            commands.append([*prefix, "-int", str(value)])
-        elif isinstance(value, float):
-            commands.append([*prefix, "-float", repr(value)])
-        else:
-            commands.append([*prefix, "-string", str(value)])
-    return commands
+def restore_preferences(snapshot: bytes | None) -> None:
+    """Put the whole domain back as it was, dropping keys the fixture app wrote too."""
+    subprocess.run(["defaults", "delete", FIXTURE_IDENTIFIER], capture_output=True)
+    if snapshot is not None:
+        subprocess.run(["defaults", "import", FIXTURE_IDENTIFIER, "-"], input=snapshot,
+                       capture_output=True, check=True)
 
 
 def removable_paths(paths: list[str]) -> list[Path]:
@@ -357,9 +341,8 @@ class RunJournal:
         self.path = path
 
     def begin(self, paths: list[Path]) -> None:
-        original = read_preferences()
-        document = {"preferences": {key: original[key] for key in PREFERENCE_KEYS
-                                    if key in original},
+        snapshot = export_preferences()
+        document = {"preferences": base64.b64encode(snapshot).decode() if snapshot else None,
                     "paths": [str(path) for path in paths]}
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.path.write_text(json.dumps(document, indent=2) + "\n")
@@ -371,8 +354,8 @@ class RunJournal:
             return False
         except ValueError:
             document = {}
-        for command in restore_commands(document.get("preferences", {})):
-            subprocess.run(command, capture_output=True)
+        snapshot = document.get("preferences")
+        restore_preferences(base64.b64decode(snapshot) if snapshot else None)
         for path in removable_paths(document.get("paths", [])):
             shutil.rmtree(path, ignore_errors=True)
         self.path.unlink(missing_ok=True)

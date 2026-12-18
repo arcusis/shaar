@@ -163,6 +163,15 @@ class SparkleRelaunchProbeTests(unittest.TestCase):
         self.assertEqual(deadline.remaining(1), 1)
         self.assertEqual(probe.Deadline(-1).remaining(10), 0)
 
+    def test_session_marker_pid_names_the_process_that_wrote_it(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            data = Path(temporary)
+            self.assertIsNone(probe.session_marker_pid(data))
+            (data / ".session-active").write_text("4321\n")
+            self.assertEqual(probe.session_marker_pid(data), 4321)
+            (data / ".session-active").write_text("")
+            self.assertIsNone(probe.session_marker_pid(data))
+
     def test_saved_tab_ids_reads_nested_tabs_and_ignores_other_ids(self):
         with tempfile.TemporaryDirectory() as temporary:
             data = Path(temporary)
@@ -191,6 +200,72 @@ class SparkleRelaunchProbeTests(unittest.TestCase):
         self.assertEqual(probe.evaluate(result), ["the beforeunload page never received its click"])
         result["driverEvents"] = ["1.0 pid=1 driver activate-page view=RenderWidgetHostViewCocoa"]
         self.assertEqual(probe.evaluate(result), [])
+
+    def test_evaluate_requires_shaars_update_sheet_for_the_asking_page(self):
+        clicked = ["1.0 pid=1 driver activate-page view=RenderWidgetHostViewCocoa"]
+        result = passing_result(beforeUnloadPage=True, updateSheetAnswer="install",
+                                driverEvents=clicked, updateSheetPressedAt=None,
+                                pagePromptInstead=True, oldExitedWithoutKill=False)
+        self.assertEqual(probe.evaluate(result), [
+            "Shaar's update sheet never asked about the beforeunload page (the page's own "
+            "prompt was shown instead)",
+            "the old app did not quit within 10 s of Install and Relaunch",
+        ])
+        result.update(updateSheetPressedAt=3.0, oldExitedWithoutKill=True)
+        self.assertEqual(probe.evaluate(result), [
+            "Install and Relaunch in the update sheet did not quit without the page prompts"])
+        result["driverEvents"] = clicked + [
+            "3.1 pid=1 app runtime-quit-without-beforeunload started=1"]
+        self.assertEqual(probe.evaluate(result), [])
+
+    def test_evaluate_not_now_keeps_the_app_until_a_later_quit_installs(self):
+        clicked = ["1.0 pid=1 driver activate-page view=RenderWidgetHostViewCocoa"]
+        held = dict(beforeUnloadPage=True, updateSheetAnswer="not-now", driverEvents=clicked,
+                    interface="standard", updateSheetPressedAt=3.0, oldAliveAfterNotNow=True,
+                    quitCancelledAfterNotNow=True,
+                    afterNotNow="driver after-not-now alive sparkle-windows=0", laterQuitAt=14.0)
+        self.assertEqual(probe.evaluate(passing_result(**held)), [])
+        failures = probe.evaluate(passing_result(**{
+            **held, "oldAliveAfterNotNow": False, "quitCancelledAfterNotNow": False,
+            "afterNotNow": "driver after-not-now alive sparkle-windows=1", "laterQuitAt": None,
+            "oldExitedWithoutKill": False}))
+        self.assertEqual(failures, [
+            "the old app did not keep running for 10 s after Not Now",
+            "Not Now did not cancel the quit",
+            "a Sparkle window was still shown after Not Now "
+            "(driver after-not-now alive sparkle-windows=1)",
+            "the later quit was never sent",
+            "the old app did not quit within 10 s of the later quit",
+        ])
+        self.assertIn("the old app's main thread did not answer after Not Now",
+                      probe.evaluate(passing_result(**{**held, "afterNotNow": None})))
+
+    def test_evaluate_checks_sparkle_windows_only_in_the_standard_interface(self):
+        clicked = ["1.0 pid=1 driver activate-page view=RenderWidgetHostViewCocoa"]
+        held = dict(beforeUnloadPage=True, updateSheetAnswer="not-now", driverEvents=clicked,
+                    interface="headless", updateSheetPressedAt=3.0, oldAliveAfterNotNow=True,
+                    quitCancelledAfterNotNow=True, laterQuitAt=14.0,
+                    afterNotNow="driver after-not-now alive sparkle-windows=1")
+        self.assertEqual(probe.evaluate(passing_result(**held)), [])
+
+    def test_report_only_still_fails_on_a_blocking_case(self):
+        results = [{"case": "plain", "passed": True}, {"case": "before-unload", "passed": False},
+                   {"case": "not-now", "passed": False}]
+        self.assertEqual(probe.exit_status(results, False, []), 1)
+        self.assertEqual(probe.exit_status(results, True, []), 0)
+        self.assertEqual(probe.exit_status(results, True, ["plain", "not-now"]), 1)
+        self.assertEqual(probe.exit_status(results[:1], True, ["plain"]), 0)
+
+    def test_event_time_can_start_after_a_moment(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            log = Path(temporary) / "driver.log"
+            log.write_text("5.0 pid=1 engine engine.quitCancelled\n"
+                           "9.0 pid=1 engine engine.quitCancelled\n"
+                           "9.5 pid=1 driver after-not-now alive sparkle-windows=0\n")
+            self.assertEqual(probe.event_time(log, "engine engine.quitCancelled", after=6), 9.0)
+            self.assertIsNone(probe.event_time(log, "engine engine.quitCancelled", after=10))
+            self.assertEqual(probe.event_line(log, "driver after-not-now"),
+                             "driver after-not-now alive sparkle-windows=0")
 
     def test_evaluate_reports_session_marker_and_new_version_failures(self):
         failures = probe.evaluate(passing_result(

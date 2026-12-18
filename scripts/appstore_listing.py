@@ -232,7 +232,17 @@ def availability_drift(current: dict, entries: list[dict], availability: dict) -
         if entry["attributes"]["available"] != wanted[territory]:
             drift.append(f"{territory} available is {entry['attributes']['available']}, "
                          f"listing.json says {wanted[territory]}")
+    for territory in sorted(set(availability["excludedTerritories"]) - wanted.keys()):
+        drift.append(f"{territory} is excluded in listing.json but App Store Connect has no such territory")
     return drift
+
+
+def availability_summary(current: dict, entries: list[dict]) -> str:
+    """How many territories App Store Connect has on and off, so a status run shows the live numbers."""
+    off = sorted(entry_territory(entry) for entry in entries if not entry["attributes"]["available"])
+    live_for_new = current.get("attributes", {}).get("availableInNewTerritories")
+    return (f"territories: {len(entries) - len(off)} available, {len(off)} unavailable ({', '.join(off) or 'none'}); "
+            f"availableInNewTerritories {live_for_new}")
 
 
 def apply_availability(client: Client, app_id: str, availability: dict) -> None:
@@ -338,7 +348,9 @@ def print_status(client: Client, listing: dict) -> None:
             counts = [len(client.call("GET", f"/v1/appScreenshotSets/{s['id']}/appScreenshots")["data"]) for s in sets]
             preview_counts = [len(client.call("GET", f"/v1/appPreviewSets/{p['id']}/appPreviews")["data"]) for p in previews]
             print(f"  {loc['attributes']['locale']}: {sum(counts)} screenshots, {sum(preview_counts)} app previews")
-    drift = availability_drift(*read_availability(client, app_id), listing["availability"])
+    current, entries = read_availability(client, app_id)
+    print(availability_summary(current, entries))
+    drift = availability_drift(current, entries, listing["availability"])
     print("availability:", "; ".join(drift) if drift else "matches listing.json")
 
 

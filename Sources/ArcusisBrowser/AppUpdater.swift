@@ -14,9 +14,14 @@
   final class AppUpdater: NSObject, SPUUpdaterDelegate {
     private var controller: SPUStandardUpdaterController?
     private let willRelaunch: () -> Void
+    private let updateCycleEnded: () -> Void
 
-    init(enabled: Bool, willRelaunch: @escaping () -> Void = {}) {
+    init(
+      enabled: Bool, willRelaunch: @escaping () -> Void = {},
+      updateCycleEnded: @escaping () -> Void = {}
+    ) {
       self.willRelaunch = willRelaunch
+      self.updateCycleEnded = updateCycleEnded
       controller = nil
       super.init()
       if enabled {
@@ -26,10 +31,12 @@
     }
 
     /// Create after the engine's application object exists; Sparkle touches `NSApp`.
-    static func forMainBundle(willRelaunch: @escaping () -> Void = {}) -> AppUpdater {
+    static func forMainBundle(
+      willRelaunch: @escaping () -> Void = {}, updateCycleEnded: @escaping () -> Void = {}
+    ) -> AppUpdater {
       AppUpdater(
         enabled: UpdateFeed.isConfigured(in: Bundle.main.infoDictionary ?? [:]),
-        willRelaunch: willRelaunch)
+        willRelaunch: willRelaunch, updateCycleEnded: updateCycleEnded)
     }
 
     var canCheckForUpdates: Bool { controller?.updater.canCheckForUpdates ?? false }
@@ -40,6 +47,17 @@
 
     func updaterWillRelaunchApplication(_ updater: SPUUpdater) {
       willRelaunch()
+    }
+
+    func updater(_ updater: SPUUpdater, didAbortWithError error: any Error) {
+      updateCycleEnded()
+    }
+
+    func updater(
+      _ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck,
+      error: (any Error)?
+    ) {
+      updateCycleEnded()
     }
   }
 #endif

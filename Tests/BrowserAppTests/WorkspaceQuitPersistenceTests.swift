@@ -76,6 +76,60 @@ struct WorkspaceQuitPersistenceTests {
     #expect(geometry.width == 1111 && geometry.height == 777)
   }
 
+  @Test func updateRelaunchSavesTheSessionAndKeepsTheHostAttachedForTheQuit() throws {
+    let fixture = try QuitWorkspaceFixture(additionalWindow: true)
+    defer { fixture.cleanUp() }
+    let before = fixture.workspace.workspace
+    let context = try #require(fixture.host.contexts.values.first)
+    context.window.setFrame(NSRect(x: 80, y: 90, width: 1234, height: 765), display: false)
+    fixture.file.markSessionActive()
+
+    fixture.host.prepareForUpdateRelaunch()
+
+    let prepared = try #require(try fixture.file.load())
+    #expect(prepared.windows.first { $0.id == context.id }?.geometry?.width == 1234)
+    // Sparkle's quit event reaches the engine, which reports it; the host adds the runtime's
+    // quit for its fail-safe, as Cmd-Q does.
+    fixture.runtime.reportQuit()
+    try fixture.workspace.flushSaves()
+    let saved = try #require(try fixture.file.load())
+    #expect(fixture.runtime.quitCount == 1)
+    #expect(fixture.host.contexts.isEmpty)
+    #expect(saved.windows.map(\.id) == before.windows.map(\.id))
+    #expect(saved.windows.map(\.session) == before.windows.map(\.session))
+    // The session is marked clean only when the run loop ends, as for any quit.
+    #expect(fixture.file.markSessionActive())
+  }
+
+  @Test func cancelledUpdateQuitLeavesLaterQuitsOrdinary() throws {
+    let fixture = try QuitWorkspaceFixture()
+    defer { fixture.cleanUp() }
+    fixture.runtime.cancelQuit = true
+    fixture.host.prepareForUpdateRelaunch()
+
+    fixture.runtime.reportQuit()
+    #expect(fixture.runtime.quitCount == 1)
+    #expect(!fixture.host.updateRelaunchPending)
+    #expect(!fixture.host.contexts.isEmpty)
+
+    fixture.runtime.reportQuit()
+    #expect(fixture.runtime.quitCount == 1)
+  }
+
+  @Test func abortedUpdateLeavesACancelledQuitOrdinary() throws {
+    let fixture = try QuitWorkspaceFixture()
+    defer { fixture.cleanUp() }
+    fixture.runtime.cancelQuit = true
+    fixture.host.prepareForUpdateRelaunch()
+
+    fixture.host.updateCycleEnded()
+    fixture.runtime.reportQuit()
+
+    #expect(!fixture.host.updateRelaunchPending)
+    #expect(fixture.runtime.quitCount == 0)
+    #expect(!fixture.host.contexts.isEmpty)
+  }
+
   @Test func closingAWindowWithTabsRecordsItForReopen() throws {
     let fixture = try QuitWorkspaceFixture(additionalWindow: true)
     defer { fixture.cleanUp() }
@@ -193,6 +247,7 @@ private final class WorkspaceQuitRuntime: ARCShaarRuntime, @unchecked Sendable {
   var closedWindowIDs: [String] = []
   var reportsWindowsOpen = true
   var cancelQuit = false
+  var quitCount = 0
   nonisolated(unsafe) var quittingForTest = false
   override var isQuitting: Bool { quittingForTest }
   override func loadProfileID(_ profileID: String, completion: @escaping (Error?) -> Void) {}
@@ -219,6 +274,16 @@ private final class WorkspaceQuitRuntime: ARCShaarRuntime, @unchecked Sendable {
   }
   override func windowID(forTabID tabID: String) -> String? { tabWindows[tabID] }
   override func quit() {
+    MainActor.assumeIsolated {
+      quitCount += 1
+      // The engine refuses a second quit request while one is in progress.
+      guard !quittingForTest else { return }
+      reportQuit()
+    }
+  }
+
+  /// The engine reports a quit it received directly, such as Sparkle's quit event.
+  func reportQuit() {
     MainActor.assumeIsolated {
       quittingForTest = true
       onQuitRequested?()

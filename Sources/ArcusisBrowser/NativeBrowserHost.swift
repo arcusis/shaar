@@ -134,6 +134,8 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
   private var started = false
   private var startupFailed = false
   private(set) var restartRequested = false
+  /// Set from Sparkle's Install and Relaunch until its quit is cancelled or the update cycle ends.
+  private(set) var updateRelaunchPending = false
   private var shortcutMonitor: Any?
   private var previousMenu: NSMenu?
   private var previousServicesMenu: NSMenu?
@@ -179,8 +181,8 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     workspace.onRestoreSessionBackup = { [weak self] backup in
       self?.restoreSessionBackup(backup)
     }
-    events.onQuitRequested = { [weak self] in self?.persistQuitSnapshot() }
-    events.onQuitCancelled = { [weak self] in self?.restartRequested = false }
+    events.onQuitRequested = { [weak self] in self?.quitRequested() }
+    events.onQuitCancelled = { [weak self] in self?.quitCancelled() }
   }
 
   isolated deinit {
@@ -1020,6 +1022,32 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     workspace.capturePreCloseBackup()
     workspace.persistSnapshot()
     try? workspace.flushSaves()
+  }
+
+  /// Sparkle's Install and Relaunch, before Sparkle sends its quit event. The host stays attached,
+  /// so that quit takes the normal quit path and marks the session clean after the run loop.
+  func prepareForUpdateRelaunch() {
+    updateRelaunchPending = true
+    persistQuitSnapshot()
+  }
+
+  /// Sparkle aborted or finished the update cycle, so no relaunch quit is coming.
+  func updateCycleEnded() {
+    updateRelaunchPending = false
+  }
+
+  private func quitRequested() {
+    persistQuitSnapshot()
+    // Sparkle's quit event reaches the engine directly. The runtime's quit adds the fail-safe
+    // exit that Cmd-Q has, for a Chromium shutdown that stalls.
+    if updateRelaunchPending { events.quit() }
+  }
+
+  private func quitCancelled() {
+    restartRequested = false
+    // A page cancelled the quit. Sparkle's installer keeps waiting and installs the update when
+    // the app next quits; until then, quits are ordinary again.
+    updateRelaunchPending = false
   }
 
   func detach() {
@@ -2091,11 +2119,9 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
         LaunchExperience.shared.present()
         #if !SHAAR_APPSTORE
           host?.updater = AppUpdater.forMainBundle { [weak host] in
-            host?.persistQuitSnapshot()
-            host?.detach()
-            try? host?.workspace.flushSaves()
-            host?.workspace.markCleanShutdown()
-            lock.release()
+            host?.prepareForUpdateRelaunch()
+          } updateCycleEnded: { [weak host] in
+            host?.updateCycleEnded()
           }
         #endif
         do {
@@ -2113,8 +2139,8 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
         host.detach()
         // Saves run on a background queue; the process must not exit before the last one lands.
         try? workspace.flushSaves()
-        // Only a run that ends here, or an update relaunch, is clean. A cancelled quit keeps the
-        // marker, so a later crash in the same session is still detected.
+        // Only a run that ends here is clean. A cancelled quit keeps the marker, so a later crash
+        // in the same session is still detected.
         workspace.markCleanShutdown()
         return host.restartRequested ? .restart : .exited(host.startupFailed ? 1 : code)
       }

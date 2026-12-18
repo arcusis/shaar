@@ -13,6 +13,7 @@
 - [[CI_Parallel_Verification]]
 - [[Engine_Test_Strategy]]
 - [[Sparkle_Update_Simulation]]
+- [[Sparkle_Relaunch_Probe]]
 - [[Source_And_Native_Verification]]
 - [[Test_Coverage]]
 - [[Test_Hygiene]]

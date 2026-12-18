@@ -17,6 +17,17 @@ enum LocalizationProbe {
   static let internalUIScript = """
     ({url:location.href,language:document.documentElement.lang,direction:document.documentElement.dir})
     """
+  static let documentScript = """
+    ({url:location.href,fixture:document.documentElement.dataset.arcusisFixture})
+    """
+
+  /// A restored tab first shows the previous scenario's page, which is an authored fixture too,
+  /// so only the document at this scenario's own URL counts as loaded.
+  static func isScenarioDocument(_ value: Any, fixture: URL) -> Bool {
+    guard let document = value as? [String: Any] else { return false }
+    return document["fixture"] as? String == "v1"
+      && document["url"] as? String == fixture.absoluteString
+  }
 
   static func validate(_ value: Any, language: BrowserLanguage) throws -> [String] {
     guard let evidence = value as? [String: Any],

@@ -27,6 +27,51 @@ struct BrowserEngineDevToolsTests {
     #expect(refreshCount == 0)
   }
 
+  @Test func requestingQuitStopsDelayedEngineRefreshes() async throws {
+    let store = BrowserStore()
+    let runtime = DevToolsEngineRuntime()
+    let engine = try BrowserEngine(
+      events: BrowserRuntimeEvents(runtime: runtime), windowID: "quit-window", store: store)
+    var refreshCount = 0
+    engine.scheduleDelayedRefreshes(after: [20, 20], action: { refreshCount += 1 })
+
+    // Quit starts before any window-closed callback, so the engine window is still open.
+    runtime.quittingForTest = true
+    let deadline = ContinuousClock.now + .seconds(60)
+    while engine.pendingDelayedRefreshTaskCount > 0, ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+
+    #expect(engine.pendingDelayedRefreshTaskCount == 0)
+    #expect(refreshCount == 0)
+  }
+
+  @Test func cancelledQuitKeepsLaterDelayedEngineRefreshes() async throws {
+    let store = BrowserStore()
+    let runtime = DevToolsEngineRuntime()
+    let engine = try BrowserEngine(
+      events: BrowserRuntimeEvents(runtime: runtime), windowID: "cancelled-quit-window",
+      store: store)
+    var refreshCount = 0
+    var waits = 0
+    // The first step runs while quitting; the quit is then cancelled before the second step.
+    engine.scheduleDelayedRefreshes(
+      after: [0, 0],
+      wait: { _ in
+        waits += 1
+        runtime.quittingForTest = waits == 1
+      },
+      action: { refreshCount += 1 })
+
+    let deadline = ContinuousClock.now + .seconds(60)
+    while engine.pendingDelayedRefreshTaskCount > 0, ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+
+    #expect(engine.pendingDelayedRefreshTaskCount == 0)
+    #expect(refreshCount == 1)
+  }
+
   @Test func extensionInstallRefreshUsesBackoffInsteadOfFixedPolling() {
     #expect(
       BrowserEngine.extensionInstallRefreshDelaysMilliseconds == [250, 750, 1_500, 3_000, 4_500])
@@ -124,7 +169,10 @@ private final class DevToolsEngineRuntime: ARCChromiumRuntime {
   nonisolated(unsafe) var tabWindows: [String: String] = [:]
   nonisolated(unsafe) var openedTabs: [String] = []
   nonisolated(unsafe) var extensionExecutionError: Error?
+  nonisolated(unsafe) var quittingForTest = false
   var toggleError: Error?
+
+  override var isQuitting: Bool { quittingForTest }
 
   override func windowID(forTabID tabID: String) -> String? {
     tabWindows[tabID]

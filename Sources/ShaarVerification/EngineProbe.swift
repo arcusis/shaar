@@ -522,6 +522,18 @@ final class EngineProbe {
     return try JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
   }
 
+  private func waitForScenarioDocument(_ tab: String) async throws {
+    for _ in 0..<80 {
+      if let value = try? await evaluate(tab, LocalizationProbe.documentScript),
+        LocalizationProbe.isScenarioDocument(value, fixture: fixture)
+      {
+        return
+      }
+      try await Task.sleep(for: .milliseconds(100))
+    }
+    throw ProbeFailure("Localization fixture did not replace the restored page in \(tab).")
+  }
+
   private func inspectInternalLocalization(_ language: BrowserLanguage) async throws -> String {
     let tab = "D27E25BD-9546-4C44-9B50-67B048AA6D04"
     do {
@@ -791,6 +803,7 @@ final class EngineProbe {
               url: fixture.absoluteString)
           else { throw ProbeFailure("Localization fixture navigation was rejected.") }
         }
+        for tab in [tabA, tabB] { try await waitForScenarioDocument(tab) }
       }
       bootstrapStage = .readingAlpha
       let firstA = try await snapshot(tabA)

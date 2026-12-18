@@ -88,6 +88,31 @@ import Testing
     #expect(!InspectorAICopyProbe.detailedContextReady(missing))
   }
 
+  @Test func maskedPixelFollowsTheEmbeddedDisplayProfile() throws {
+    let sRGB = try #require(
+      NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: 2, pixelsHigh: 1, bitsPerSample: 8, samplesPerPixel: 3,
+        hasAlpha: false, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0,
+        bitsPerPixel: 0
+      ))
+    // Gamma 1.8 stores CSS #808080 well below 128, like a non-sRGB display profile does.
+    let image = try #require(sRGB.retagging(with: .genericRGB))
+    let mask = try #require(
+      NSColor(srgbRed: 128 / 255, green: 128 / 255, blue: 128 / 255, alpha: 1)
+        .usingColorSpace(.genericRGB))
+    var encoded = [mask.redComponent, mask.greenComponent, mask.blueComponent].map {
+      UInt(($0 * 255).rounded())
+    }
+    #expect(encoded.allSatisfy { $0 < 120 })
+    image.setPixel(&encoded, atX: 0, y: 0)
+    var unconverted: [UInt] = [128, 128, 128]
+    image.setPixel(&unconverted, atX: 1, y: 0)
+    let png = try #require(image.representation(using: .png, properties: [:]))
+    let decoded = try #require(NSBitmapImageRep(data: png))
+    #expect(InspectorAICopyProbe.isMaskedPixel(decoded, x: 0, y: 0))
+    #expect(!InspectorAICopyProbe.isMaskedPixel(decoded, x: 1, y: 0))
+  }
+
   @Test func receiptRequiresActualPNGAfterMatchingMarkdownRepresentations() throws {
     let board = NSPasteboard.withUniqueName()
     defer { board.releaseGlobally() }

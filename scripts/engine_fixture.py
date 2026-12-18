@@ -1974,7 +1974,7 @@ def main(argv=None):
     if options.basic_browsing:
         print('BASIC BROWSING: hidden normal window, authored pages, real renderer captures, clean quit', flush=True)
     if options.reload_window:
-        print('RELOAD WINDOW: hidden two-origin links and closed-window Reload', flush=True)
+        print('RELOAD WINDOW: hidden two-origin links, lost-window Reload and closed windows', flush=True)
     if options.dev_mode:
         print('DEV MODE: hidden local Next.js and Vite fixture pages; no desktop window', flush=True)
     if options.local_extension_install:
@@ -2218,7 +2218,8 @@ def main(argv=None):
                     'target blank reaches the second origin without a failed page or visible window',
                     'window.open reaches the second origin without a failed page or visible window',
                     'failed-page Reload recreates a destroyed pinned tab',
-                    'Reload after engine-window closure rehomes the tab without quitting',
+                    'Reload after engine-window loss rehomes the tab without quitting',
+                    'engine window closed on purpose under a failed page stays closed without quitting',
                     'clean quit closes the normal window and engine client',
                 }
                 if (code != 0 or not isinstance(report, dict) or report.get('phase') != phase

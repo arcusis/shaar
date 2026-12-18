@@ -242,8 +242,17 @@ import SwiftUI
     else { return false }
     var channels = [UInt](repeating: 0, count: bitmap.samplesPerPixel)
     bitmap.getPixel(&channels, atX: x, y: y)
-    // CSS #808080 is encoded in the PNG's channels; colorAt converts its embedded color profile.
-    return channels.prefix(3).allSatisfy { (126...130).contains($0) }
+    return zip(channels.prefix(3), maskChannels(bitmap)).allSatisfy { abs(Double($0) - $1) <= 2 }
+  }
+
+  /// CSS #808080 as stored in the PNG's raw channels. Chromium encodes the capture in the
+  /// display's color space and embeds that profile, so a non-sRGB display stores another value.
+  static func maskChannels(_ bitmap: NSBitmapImageRep) -> [Double] {
+    let mask = NSColor(srgbRed: 128 / 255, green: 128 / 255, blue: 128 / 255, alpha: 1)
+    guard bitmap.value(forProperty: .colorSyncProfileData) != nil,
+      let encoded = mask.usingColorSpace(bitmap.colorSpace)
+    else { return [128, 128, 128] }
+    return [encoded.redComponent, encoded.greenComponent, encoded.blueComponent].map { $0 * 255 }
   }
 
   static func diagnosticsReady(

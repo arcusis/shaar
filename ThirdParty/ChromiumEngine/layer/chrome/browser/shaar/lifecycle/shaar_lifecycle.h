@@ -26,6 +26,11 @@ shaar_engine* ActiveEngine();
 bool EngineIsRunning(shaar_engine* engine);
 bool EngineIsReady(shaar_engine* engine);
 bool EngineIsShuttingDown(shaar_engine* engine);
+// True while a quit requested with SHAAR_QUIT_SKIP_BEFORE_UNLOAD runs, so a
+// page's beforeunload prompt is answered with Leave instead of being shown.
+bool QuitSkipsBeforeUnload(shaar_engine* engine);
+// False when `options` carries a bit this ABI does not define.
+bool QuitOptionsAreValid(uint32_t options);
 // Uses the same marked disposable data-root check as lifecycle probes.
 bool HasOwnedProbeRoot(const shaar_engine* engine);
 std::unique_ptr<ChromeContentBrowserClient> CreateContentBrowserClient();

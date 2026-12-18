@@ -86,7 +86,12 @@ class BrowserTabRegistryImpl final : public shaar::BrowserTabRegistry {
                                  std::string_view profile_id);
   bool IsSelectedWebContents(shaar_engine*, shaar_window*, shaar_tab*,
                              content::WebContents*) override;
+  // Null while an engine quit runs, so no new prompt starts during it.
   std::optional<SelectedRegularTab> FindRegularTab(
+      shaar_engine*, content::WebContents*) const;
+  // The same lookup that still resolves tabs during an engine quit: the quit
+  // runs every page's beforeunload handler, and the user must be asked.
+  std::optional<SelectedRegularTab> FindBeforeUnloadTab(
       shaar_engine*, content::WebContents*) const;
   std::optional<SelectedRegularTab> FindSelectedRegularTab(
       shaar_engine*, content::WebContents*) const;

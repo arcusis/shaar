@@ -44,14 +44,16 @@ struct JavaScriptDialogRequest: Identifiable, Equatable {
   var sheetID: String { "javascript-dialog-\(id)" }
 
   func matches(_ session: BrowserSession) -> Bool {
-    guard session.selectedSpace.profileID == profileID,
-      session.profileID(forTabID: tabID) == profileID,
+    guard session.profileID(forTabID: tabID) == profileID,
       let page = session.page(forTabID: tabID)
     else { return false }
     // Chromium can change the selected tab while closing the page that owns a
-    // beforeunload request. Keep that request bound to its live owning page.
+    // beforeunload request, and a quit asks every page, also in other spaces.
+    // Keep that request bound to its live owning page.
     if kind == .beforeUnload { return true }
-    guard session.selectedPage?.tab.id == tabID else { return false }
+    guard session.selectedSpace.profileID == profileID,
+      session.selectedPage?.tab.id == tabID
+    else { return false }
     return page.tab.url == pageURL
   }
 }

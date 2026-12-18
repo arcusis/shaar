@@ -63,13 +63,13 @@ def main() -> None:
     parser.add_argument("--app", required=True, type=verification_app_path)
     parser.add_argument("--receipt", required=True, type=receipt_output_path)
     parser.add_argument("--music-candidate", action="store_true",
-                        help="Only check engine-64 music controls and blocked PiP")
+                        help="Only check engine-65 music controls and blocked PiP")
     options = parser.parse_args()
     app = options.app.resolve()
     if options.music_candidate:
         pin = json.loads((app / "Contents/Resources/ChromiumEngine/pin.json").read_text())
-        if pin.get("releaseTag") != "engine-157.0.8103.51-shaar.64":
-            parser.error("Music controls require the engine-64 verification bundle")
+        if pin.get("releaseTag") != "engine-157.0.8103.51-shaar.65":
+            parser.error("Music controls require the engine-65 verification bundle")
         framework = app / "Contents/Frameworks/Chromium Framework.framework/Chromium Framework"
         digest = hashlib.sha256()
         with framework.open("rb") as binary:

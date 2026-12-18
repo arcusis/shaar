@@ -4,6 +4,8 @@
 
 #include "chrome/browser/shaar/javascript_dialogs/shaar_javascript_dialogs.h"
 
+#include "chrome/browser/shaar/lifecycle/shaar_lifecycle.h"
+
 #include "testing/gtest/include/gtest/gtest.h"
 
 namespace shaar::javascript_dialogs {
@@ -30,6 +32,13 @@ TEST(ShaarJavaScriptDialogTest, BeforeUnloadReplyRemainsBoundToLiveOwnedTab) {
   EXPECT_FALSE(DialogReplyMayBeAccepted(true, false, true));
   EXPECT_FALSE(DialogReplyMayBeAccepted(false, true, false));
   EXPECT_TRUE(DialogReplyMayBeAccepted(false, true, true));
+}
+
+TEST(ShaarJavaScriptDialogTest, LeavingWithNoPendingPromptDoesNothing) {
+  LeavePendingBeforeUnload(nullptr);
+  LeavePendingBeforeUnload(reinterpret_cast<shaar_engine*>(0x51));
+  EXPECT_FALSE(lifecycle::QuitSkipsBeforeUnload(
+      reinterpret_cast<shaar_engine*>(0x51)));
 }
 
 TEST(ShaarJavaScriptDialogTest, RegistersTheTypedReplyOperation) {

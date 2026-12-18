@@ -52,7 +52,7 @@ bool IsActiveOwnedTab(shaar_engine* engine, content::WebContents* contents,
                       bool before_unload,
                       windows_tabs::SelectedRegularTab* identity) {
   auto selected = before_unload
-      ? windows_tabs::Registry().FindRegularTab(engine, contents)
+      ? windows_tabs::Registry().FindBeforeUnloadTab(engine, contents)
       : windows_tabs::Registry().FindSelectedRegularTab(engine, contents);
   const bool regular_profile = contents && contents->GetBrowserContext() &&
       !contents->GetBrowserContext()->IsOffTheRecord();
@@ -201,9 +201,27 @@ void Manager::RunBeforeUnloadDialog(content::WebContents* web_contents,
                                     DialogClosedCallback callback) {
   (void)render_frame_host;
   (void)is_reload;
-  if (!Start(lifecycle::ActiveEngine(), web_contents, content::JAVASCRIPT_DIALOG_TYPE_CONFIRM,
+  shaar_engine* engine = lifecycle::ActiveEngine();
+  if (lifecycle::QuitSkipsBeforeUnload(engine)) {
+    std::move(callback).Run(true, {});
+    return;
+  }
+  if (!Start(engine, web_contents, content::JAVASCRIPT_DIALOG_TYPE_CONFIRM,
              {}, {}, true, &callback))
     std::move(callback).Run(false, {});
+}
+
+void LeavePendingBeforeUnload(shaar_engine* engine) {
+  std::vector<std::string> ids;
+  for (const auto& [id, pending] : Pending())
+    if (pending.engine == engine && pending.before_unload)
+      ids.push_back(id);
+  for (const auto& id : ids) {
+    auto it = Pending().find(id);
+    if (it != Pending().end())
+      EmitDismiss(id, it->second);
+    Finish(id, true, {});
+  }
 }
 
 content::JavaScriptDialogManager* GetManager() {
@@ -265,8 +283,12 @@ shaar_error_code HandleJavaScriptDialogOperation(
       pending->second.contents != contents || pending->second.tab_id !=
           shaar::windows_tabs::Registry().TabID(engine, window, tab))
     return Fail(error, SHAAR_NOT_FOUND);
+  // A quit still asks before closing a page, so its Leave must reach Chromium.
   const bool is_owned_tab =
-      shaar::windows_tabs::Registry().FindRegularTab(engine, contents).has_value();
+      (pending->second.before_unload
+           ? shaar::windows_tabs::Registry().FindBeforeUnloadTab(engine, contents)
+           : shaar::windows_tabs::Registry().FindRegularTab(engine, contents))
+          .has_value();
   const bool is_selected_tab =
       shaar::windows_tabs::Registry().FindSelectedRegularTab(engine, contents)
           .has_value();

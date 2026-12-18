@@ -288,7 +288,14 @@ bool BrowserTabRegistryImpl::IsSelectedWebContents(
 
 std::optional<SelectedRegularTab> BrowserTabRegistryImpl::FindRegularTab(
     shaar_engine* engine, content::WebContents* contents) const {
-  if (!engine || !contents || EngineQuitRequested(engine))
+  if (EngineQuitRequested(engine))
+    return std::nullopt;
+  return FindBeforeUnloadTab(engine, contents);
+}
+
+std::optional<SelectedRegularTab> BrowserTabRegistryImpl::FindBeforeUnloadTab(
+    shaar_engine* engine, content::WebContents* contents) const {
+  if (!engine || !contents)
     return std::nullopt;
   for (const auto& tab : tabs_) {
     if (tab.engine != engine || tab.contents != contents || !tab.browser ||

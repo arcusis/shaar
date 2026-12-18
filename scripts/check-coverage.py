@@ -39,6 +39,8 @@ UNIT_COVERAGE_EXCLUDES = {
     ("ShaarVerification", "ExtensionUpdateProbe.swift"),
     # The address-strike save-offer rounds need an engine with ABI minor 22 and a loopback form.
     ("ShaarVerification", "ShaarSavePromptStrikeProbe.swift"),
+    # Quitting with a beforeunload page needs an engine with ABI minor 23 and a loopback page.
+    ("ShaarVerification", "BeforeUnloadQuitProbe.swift"),
     # The deleted private window and its native-session replacement are covered by the hosted
     # private-window and private-multitab engine shards. Shared BrowserWindow UI stays measured.
     ("ArcusisBrowser", "PrivateBrowserWindow.swift"),

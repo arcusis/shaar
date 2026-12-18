@@ -73,7 +73,7 @@ class ExtensionsSyncCodeTests(unittest.TestCase):
 
 class QuitFailsafeTests(unittest.TestCase):
     def test_failsafe_timer_is_tied_to_its_own_quit_attempt(self):
-        body = method_body(BACKEND, "- (void)quit {")
+        body = method_body(BACKEND, "- (void)armQuitFailSafe {")
         self.assertIn("const NSUInteger quitGeneration = ++_shaarQuitGeneration;", body)
         timer = body[body.index("dispatch_after"):]
         self.assertIn("_shaarQuitGeneration != quitGeneration", timer)

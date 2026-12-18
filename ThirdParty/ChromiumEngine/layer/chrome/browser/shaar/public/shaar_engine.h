@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 #define SHAAR_ENGINE_ABI_MAJOR 1u
-#define SHAAR_ENGINE_ABI_MINOR 22u
+#define SHAAR_ENGINE_ABI_MINOR 23u
 #define SHAAR_EXPORT __attribute__((visibility("default")))
 
 typedef struct shaar_engine shaar_engine;
@@ -444,8 +444,24 @@ SHAAR_EXPORT shaar_error_code shaar_engine_create(
     const shaar_config *, shaar_engine **out, shaar_error *error);
 SHAAR_EXPORT shaar_error_code shaar_engine_run(
     shaar_engine *, shaar_error *error);
+/* Closes every browser and quits. Pages with a beforeunload handler ask first:
+ * from ABI 1.23 each prompt reaches the host as a javascriptDialogRequested
+ * event with dialogType "beforeUnload", for background tabs too. Leave goes on
+ * with the quit; Stay cancels it and emits engine.quitCancelled. */
 SHAAR_EXPORT shaar_error_code shaar_engine_request_quit(
     shaar_engine *, shaar_error *error);
+/* ABI 1.23. Option bits for shaar_engine_request_quit_with_options. */
+typedef enum {
+  /* Answer every beforeunload prompt of this quit with Leave without asking,
+   * for a quit the user already confirmed, such as an update relaunch. */
+  SHAAR_QUIT_SKIP_BEFORE_UNLOAD = 1
+} shaar_quit_option;
+/* ABI 1.23. shaar_engine_request_quit with option bits; unknown bits fail with
+ * SHAAR_INVALID_ARGUMENT. While a quit is already running it returns
+ * SHAAR_SHUTTING_DOWN but still applies SHAAR_QUIT_SKIP_BEFORE_UNLOAD, which
+ * also answers Leave for the prompts the host is still showing. */
+SHAAR_EXPORT shaar_error_code shaar_engine_request_quit_with_options(
+    shaar_engine *, uint32_t options, shaar_error *error);
 SHAAR_EXPORT void shaar_engine_release(shaar_engine *);
 /* Verification-only diagnostics. Calls require SHAAR_ENGINE_TESTING=1 and the
  * active engine; output bytes are borrowed until the next call on this thread. */

@@ -42,6 +42,9 @@ bool DialogMayBePresented(
 bool DialogReplyMayBeAccepted(bool before_unload, bool is_owned_tab,
                               bool is_selected_tab);
 bool SuppressedDialogAccepted(content::JavaScriptDialogType type);
+// Answers Leave for every beforeunload prompt of `engine` the host still
+// shows, and tells the host to close them.
+void LeavePendingBeforeUnload(shaar_engine* engine);
 shaar_error_code HandleJavaScriptDialogOperation(
     shaar::ShaarEngineContext*, shaar_engine*, shaar_scope, shaar_window*,
     shaar_tab*, shaar_operation, shaar_bytes, shaar_request_id, shaar_reply_fn,

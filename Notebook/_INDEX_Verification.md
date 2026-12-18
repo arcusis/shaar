@@ -28,6 +28,7 @@
 - [[Abrupt_Restart_Durability]]
 - [[Session_Durability]]
 - [[Quit_Exit_Verification]]
+- [[BeforeUnload_Quit]]
 - [[Notebook_Maintenance]]
 - [[Bitwarden_Compatibility]]
 - [[Project_State]]

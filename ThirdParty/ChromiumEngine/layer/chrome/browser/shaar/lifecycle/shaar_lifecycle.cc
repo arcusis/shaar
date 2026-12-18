@@ -30,6 +30,7 @@
 #include "chrome/browser/shaar/devtools/shaar_agent_bridge.h"
 #include "chrome/browser/shaar/extensions/shaar_extensions.h"
 #include "chrome/browser/shaar/history/shaar_history.h"
+#include "chrome/browser/shaar/javascript_dialogs/shaar_javascript_dialogs.h"
 #include "chrome/browser/shaar/media/shaar_media_permission.h"
 #include "chrome/browser/shaar/private_sessions/shaar_private_sessions.h"
 #include "chrome/browser/shaar/private_sessions/shaar_private_trackers.h"
@@ -67,6 +68,7 @@ struct State {
   bool ready = false;
   bool closing = false;
   bool shutting_down = false;
+  bool skip_before_unload = false;
   bool safe_storage_unavailable = false;
   std::unique_ptr<ScopedKeepAlive> host_keep_alive;
 };
@@ -305,6 +307,7 @@ void EngineQuitCancelled() {
   shaar::windows_tabs::Registry().CancelEngineQuit(state.engine);
   state.host_keep_alive = CreateHostKeepAlive();
   state.closing = false;
+  state.skip_before_unload = false;
   Emit(state.engine, kQuitCancelled);
 }
 
@@ -341,6 +344,16 @@ bool EngineIsReady(shaar_engine* engine) {
 bool EngineIsShuttingDown(shaar_engine* engine) {
   auto& state = LifecycleState();
   return state.engine == engine && state.shutting_down;
+}
+
+bool QuitSkipsBeforeUnload(shaar_engine* engine) {
+  auto& state = LifecycleState();
+  return engine && state.engine == engine && state.closing &&
+         !state.shutting_down && state.skip_before_unload;
+}
+
+bool QuitOptionsAreValid(uint32_t options) {
+  return (options & ~static_cast<uint32_t>(SHAAR_QUIT_SKIP_BEFORE_UNLOAD)) == 0;
 }
 
 bool HasOwnedProbeRoot(const shaar_engine* engine) {
@@ -425,21 +438,32 @@ extern "C" SHAAR_EXPORT shaar_error_code shaar_engine_run(
                             result, error);
 }
 
-extern "C" SHAAR_EXPORT shaar_error_code shaar_engine_request_quit(
+extern "C" SHAAR_EXPORT shaar_error_code shaar_engine_request_quit_with_options(
     shaar_engine* engine,
+    uint32_t options,
     shaar_error* error) {
   if (!engine)
     return Fail(SHAAR_INVALID_ARGUMENT, "missing engine", 0, error);
   if (!pthread_main_np())
     return Fail(SHAAR_INVALID_ARGUMENT, "main thread required", 0, error);
+  if (!shaar::lifecycle::QuitOptionsAreValid(options))
+    return Fail(SHAAR_INVALID_ARGUMENT, "unknown quit option", 0, error);
   auto& state = LifecycleState();
   if (state.engine != engine || !state.ready)
     return Fail(SHAAR_NOT_READY, "engine is not ready", 0, error);
-  if (state.closing)
+  const bool skip_before_unload =
+      (options & SHAAR_QUIT_SKIP_BEFORE_UNLOAD) != 0;
+  if (state.closing) {
+    if (skip_before_unload && !state.shutting_down) {
+      state.skip_before_unload = true;
+      shaar::javascript_dialogs::LeavePendingBeforeUnload(engine);
+    }
     return Fail(SHAAR_SHUTTING_DOWN, "shutdown is already requested", 0,
                 error);
+  }
 
   state.closing = true;
+  state.skip_before_unload = skip_before_unload;
   shaar::windows_tabs::Registry().BeginEngineQuit(engine);
   Emit(engine, kQuitRequested);
   // The Mac application delegate's termination route can wait on native
@@ -448,4 +472,10 @@ extern "C" SHAAR_EXPORT shaar_error_code shaar_engine_request_quit(
   state.host_keep_alive.reset();
   chrome::CloseAllBrowsersAndQuit();
   return Fail(SHAAR_OK, "", 0, error);
+}
+
+extern "C" SHAAR_EXPORT shaar_error_code shaar_engine_request_quit(
+    shaar_engine* engine,
+    shaar_error* error) {
+  return shaar_engine_request_quit_with_options(engine, 0, error);
 }

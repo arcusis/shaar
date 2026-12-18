@@ -258,6 +258,8 @@ struct Symbols {
   decltype(&shaar_engine_create) create = nullptr;
   decltype(&shaar_engine_run) run = nullptr;
   decltype(&shaar_engine_request_quit) request_quit = nullptr;
+  // ABI 1.23; absent from older engines.
+  decltype(&shaar_engine_request_quit_with_options) request_quit_with_options = nullptr;
   decltype(&shaar_engine_release) release = nullptr;
   decltype(&shaar_profile_open) profile_open = nullptr;
   decltype(&shaar_window_open) window_open = nullptr;
@@ -285,6 +287,7 @@ struct Symbols {
     SHAAR_LOAD(create, engine_create);
     SHAAR_LOAD(run, engine_run);
     SHAAR_LOAD(request_quit, engine_request_quit);
+    SHAAR_LOAD(request_quit_with_options, engine_request_quit_with_options);
     SHAAR_LOAD(release, engine_release);
     SHAAR_LOAD(profile_open, profile_open);
     SHAAR_LOAD(window_open, window_open);
@@ -355,12 +358,16 @@ NSDictionary<NSString *, id> *ARCWebsiteMediaDecisionPayload(
   NSMutableDictionary<NSString *, NSDictionary *> *_shaarInstallRequests;
   NSMutableDictionary<NSString *, NSString *> *_shaarPrintRequests;
   NSMutableDictionary<NSString *, NSString *> *_shaarJavaScriptDialogRequests;
+  // Pending beforeunload prompts. A quit waits for the user's answer, so they hold the fail-safe.
+  NSMutableSet<NSString *> *_shaarBeforeUnloadRequests;
   ShaarPrintReplyFunction _shaarPrintReply;
   NSMutableDictionary<NSString *, NSString *> *_shaarSavePrompts;
   uint64_t _nextRequestID;
   BOOL _shaarQuitting;
   // Identifies the latest quit attempt so an earlier attempt's fail-safe timer cannot fire.
   NSUInteger _shaarQuitGeneration;
+  // Set when this quit armed the fail-safe, so a Leave answered during it arms it again.
+  BOOL _shaarQuitFailSafeArmed;
   BOOL _shaarTesting;
   BOOL _shaarMediaConsentAvailable;
   BOOL _shaarDesktopCaptureAvailable;
@@ -461,6 +468,8 @@ static const uint32_t kShaarSavePromptABIMinor = 12;
 static const uint32_t kShaarIgnoredSaveOfferABIMinor = 22;
 // ABI minor 22 cancels a screen-sharing request by prompt ID without a tab handle.
 static const uint32_t kShaarUnroutedCaptureCancelABIMinor = 22;
+// Engines from ABI 1.23 show a page's beforeunload prompt during a quit and take quit options.
+static const uint32_t kShaarQuitOptionsABIMinor = 23;
 
 /// The decision string the engine accepts. Unknown values fall back to "dismiss", and "ignore"
 /// becomes "dismiss" for an engine before ABI minor 22.
@@ -647,6 +656,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   _shaarExternalAppRequests = [NSMutableDictionary dictionary];
   _shaarPrintRequests = [NSMutableDictionary dictionary];
   _shaarJavaScriptDialogRequests = [NSMutableDictionary dictionary];
+  _shaarBeforeUnloadRequests = [NSMutableSet set];
   _shaarSavePrompts = [NSMutableDictionary dictionary];
   _nextRequestID = 1;
   NSURL *binary = [url URLByAppendingPathComponent:@"Versions/Current/Chromium Framework"];
@@ -751,6 +761,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   [_shaarExternalAppRequests removeAllObjects];
   [_shaarInstallRequests removeAllObjects];
   [_shaarJavaScriptDialogRequests removeAllObjects];
+  [_shaarBeforeUnloadRequests removeAllObjects];
   [_shaarSavePrompts removeAllObjects];
   for (void (^waiter)(NSError *) in _shaarProfileDeleteWaiters.allValues)
     waiter(ShaarError(@"Shaar engine is shutting down."));
@@ -856,6 +867,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   }
   if ([kind isEqualToString:@"engine.quitCancelled"]) {
     _shaarQuitting = NO;
+    _shaarQuitFailSafeArmed = NO;
     _shaarQuitGeneration += 1;  // The cancelled attempt's fail-safe timer must not fire.
     if (self.onQuitCancelled) self.onQuitCancelled();
   }
@@ -1038,6 +1050,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
           !_shaarTabs[tabID] || ![profileID isEqualToString:_shaarTabProfiles[tabID]] ||
           ![windowID isEqualToString:_shaarTabWindows[tabID]]) return;
       _shaarJavaScriptDialogRequests[requestID] = tabID;
+      if ([payload[@"dialogType"] isEqual:@"beforeUnload"]) [_shaarBeforeUnloadRequests addObject:requestID];
       NSMutableDictionary *request = [payload mutableCopy];
       request[@"profileID"] = profileID; request[@"tabID"] = tabID; request[@"windowID"] = windowID;
       if (self.onJavaScriptDialogRequest) self.onJavaScriptDialogRequest(request);
@@ -1049,6 +1062,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
       if (![payload[@"schemaVersion"] isEqual:@1] || ![requestID isKindOfClass:NSString.class] ||
           ![_shaarJavaScriptDialogRequests[requestID] isEqualToString:tabID]) return;
       [_shaarJavaScriptDialogRequests removeObjectForKey:requestID];
+      [_shaarBeforeUnloadRequests removeObject:requestID];
       if (self.onJavaScriptDialogDismissed) self.onJavaScriptDialogDismissed(requestID);
     }
     return;
@@ -2309,34 +2323,54 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
 }
 
 - (void)quit {
+  [self quitWithOptions:0];
+}
+
+- (BOOL)quitWithoutBeforeUnloadPrompts {
+  if (!_shaarEngine || !_symbols.request_quit_with_options ||
+      _symbols.abi_minor() < kShaarQuitOptionsABIMinor)
+    return NO;
+  [self quitWithOptions:SHAAR_QUIT_SKIP_BEFORE_UNLOAD];
+  return YES;
+}
+
+- (void)quitWithOptions:(uint32_t)options {
   if (!_shaarEngine) return;
   _shaarQuitting = YES;
-  const NSUInteger quitGeneration = ++_shaarQuitGeneration;
   if (self.onQuitRequested) self.onQuitRequested();
   for (NSString *windowID in _shaarWindows.allKeys) {
     [self closeExtensionPopupForWindowID:windowID];
   }
   shaar_error error = EmptyError();
-  shaar_error_code status = _symbols.request_quit(_shaarEngine, &error);
+  shaar_error_code status = options
+      ? _symbols.request_quit_with_options(_shaarEngine, options, &error)
+      : _symbols.request_quit(_shaarEngine, &error);
   if (status != SHAAR_OK && status != SHAAR_SHUTTING_DOWN) {
     _shaarQuitting = NO;
     if (self.onQuitCancelled) self.onQuitCancelled();
     return;
   }
-  if (!_shaarTesting) {
-    __weak ARCShaarRuntime *weakSelf = self;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.5 * NSEC_PER_SEC)),
-                   dispatch_get_main_queue(), ^{
-                     ARCShaarRuntime *strongSelf = weakSelf;
-                     if (!strongSelf || !strongSelf->_shaarQuitting || !strongSelf->_shaarEngine ||
-                         strongSelf->_shaarQuitGeneration != quitGeneration) {
-                       return;
-                     }
-                     // Failsafe: if Chromium's shutdown stalls on an invisible modal or extension
-                     // keep-alive, terminate cleanly so relaunching Shaar is never blocked.
-                     _exit(0);
-                   });
-  }
+  if (!_shaarTesting) [self armQuitFailSafe];
+}
+
+- (void)armQuitFailSafe {
+  _shaarQuitFailSafeArmed = YES;
+  const NSUInteger quitGeneration = ++_shaarQuitGeneration;
+  __weak ARCShaarRuntime *weakSelf = self;
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.5 * NSEC_PER_SEC)),
+                 dispatch_get_main_queue(), ^{
+                   ARCShaarRuntime *strongSelf = weakSelf;
+                   if (!strongSelf || !strongSelf->_shaarQuitting || !strongSelf->_shaarEngine ||
+                       strongSelf->_shaarQuitGeneration != quitGeneration) {
+                     return;
+                   }
+                   // A page is asking whether to leave. The user's answer decides: Stay
+                   // cancels the quit, Leave arms the fail-safe again.
+                   if (strongSelf->_shaarBeforeUnloadRequests.count) return;
+                   // Failsafe: if Chromium's shutdown stalls on an invisible modal or extension
+                   // keep-alive, terminate cleanly so relaunching Shaar is never blocked.
+                   _exit(0);
+                 });
 }
 
 - (void)resolveInstallRequestID:(NSString *)requestID accepted:(BOOL)accepted {
@@ -2690,6 +2724,10 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   NSString *tabID = _shaarJavaScriptDialogRequests[requestID];
   if (!tabID) return;
   [_shaarJavaScriptDialogRequests removeObjectForKey:requestID];
+  const BOOL beforeUnload = [_shaarBeforeUnloadRequests containsObject:requestID];
+  [_shaarBeforeUnloadRequests removeObject:requestID];
+  // Leave lets the quit go on; it gets the same fail-safe as before the prompt.
+  if (beforeUnload && accepted && _shaarQuitting && _shaarQuitFailSafeArmed) [self armQuitFailSafe];
   NSString *profileID = [self shaarProfileIDForTabID:tabID];
   if (!profileID) return;
   NSDictionary *payload = @{@"schemaVersion": @1, @"id": requestID,

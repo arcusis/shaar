@@ -1,6 +1,6 @@
 # Engine source build and patches
 
-Normal bundles, CI and releases fetch the prebuilt archive pinned in `ThirdParty/ChromiumEngine/pin.json`. Production pins `engine-157.0.8103.51-shaar.64`. `scripts/fetch-engine.sh` checks the archive SHA-256 and the extracted framework payload. `scripts/build-chromium-157-source.py` is the opt-in source-build runner; its output is not used by `fetch-engine.sh` or `bundle-app.sh`. Engine archives are published as GitHub releases tagged `engine-157.0.8103.51-shaar.<n>`; the recent ones link their source manifest and list the archive SHA-256.
+Normal bundles, CI and releases fetch the prebuilt archive pinned in `ThirdParty/ChromiumEngine/pin.json`. Production pins `engine-157.0.8103.51-shaar.65`. `scripts/fetch-engine.sh` checks the archive SHA-256 and the extracted framework payload. `scripts/build-chromium-157-source.py` is the opt-in source-build runner; its output is not used by `fetch-engine.sh` or `bundle-app.sh`. Engine archives are published as GitHub releases tagged `engine-157.0.8103.51-shaar.<n>`; the recent ones link their source manifest and list the archive SHA-256.
 
 `ThirdParty/ChromiumEngine/source-build.json` pins Chromium 157.0.8103.51, ungoogled-chromium and ungoogled-chromium-macos source commits, `depot_tools`, the Siso and Git LFS toolchain, the Shaar layer tree digest, the ordered patch list and the required exports. The layer lives in `ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/` and the patches in `ThirdParty/ChromiumEngine/patches/`. See [[Engine_Shaar_Layer_Design]] for the layer design and [[Engine_ABI_Conventions]] for the C ABI.
 
@@ -33,7 +33,7 @@ Engines 63 and 64 ran the tests as follows:
 3. Gave the two WebUI test-data objects stand-in `webui_test_resources` grit files in the out directory.
 4. Ran the archive and link edges by hand, rebuilding their response files from `ninja -t compdb -x`.
 
-Result: 323 of 327 tests passed on engine 63 and 325 of 329 on engine 64. The 4 failures are keychain tests that expect the `Shaar Safe Storage` identity. Only the packed framework carries that name, because `rebrand-engine-framework.py` sets it; the raw test binary still reports `Chromium Safe Storage`.
+Result: 323 of 327 tests passed on engine 63, 325 of 329 on engine 64 and 328 of 332 on engine 65. The 4 failures are keychain tests that expect the `Shaar Safe Storage` identity. Only the packed framework carries that name, because `rebrand-engine-framework.py` sets it; the raw test binary still reports `Chromium Safe Storage`.
 
 ## Hardening notes
 

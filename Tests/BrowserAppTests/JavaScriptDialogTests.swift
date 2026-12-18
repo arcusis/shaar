@@ -80,6 +80,19 @@ struct JavaScriptDialogTests {
     #expect(store.sheet?.id == request.sheetID)
   }
 
+  @Test func beforeUnloadDialogMatchesItsTabInAnotherSpace() throws {
+    let store = openedStore()
+    let beforeUnload = try request(store, kind: .beforeUnload)
+    let prompt = try request(store)
+    #expect(store.createSpace(name: "Other", sharingProfile: nil, tint: .forest))
+    #expect(store.session.selectedSpace.profileID != beforeUnload.profileID)
+
+    #expect(beforeUnload.matches(store.session))
+    #expect(!prompt.matches(store.session))
+    #expect(store.requestJavaScriptDialog(beforeUnload))
+    #expect(store.sheet?.id == beforeUnload.sheetID)
+  }
+
   @Test func cancellingBeforeUnloadAllowsAnotherCloseAttempt() throws {
     let store = openedStore()
     let request = try request(store, kind: .beforeUnload)

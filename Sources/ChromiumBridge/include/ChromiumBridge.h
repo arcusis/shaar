@@ -314,6 +314,10 @@ FOUNDATION_EXPORT NSDictionary<NSString *, id> *ARCWebsiteMediaDecisionPayload(
 - (nullable NSURL *)profileDataDirectoryForProfileID:(NSString *)profileID;
 - (int)nativeTabIDForID:(NSString *)tabID;
 - (void)quit;
+/// Quits and answers every beforeunload prompt of the quit with Leave, for a quit the user
+/// already confirmed (an update relaunch). NO, with nothing done, when the engine is older
+/// than ABI 1.23; call `quit` then.
+- (BOOL)quitWithoutBeforeUnloadPrompts;
 @end
 
 /// Shaar C ABI implementation of the core profile/window/tab/navigation backend.

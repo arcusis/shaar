@@ -518,7 +518,9 @@ def evaluate_update_sheet(result: dict) -> list[str]:
     after = result.get("afterNotNow") or ""
     if "alive" not in after:
         failures.append("the old app's main thread did not answer after Not Now")
-    elif "sparkle-windows=0" not in after:
+    elif result.get("interface") == "standard" and "sparkle-windows=0" not in after:
+        # The headless driver replaces Sparkle's windows, so only the standard interface can
+        # leave one on screen.
         failures.append(f"a Sparkle window was still shown after Not Now ({after})")
     if not result.get("laterQuitAt"):
         failures.append("the later quit was never sent")

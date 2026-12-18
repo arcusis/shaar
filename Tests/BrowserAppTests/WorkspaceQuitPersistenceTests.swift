@@ -170,6 +170,44 @@ struct WorkspaceQuitPersistenceTests {
     #expect(!later.isUpdateRelaunch)
   }
 
+  @Test func installAfterTheQuitWasCancelledSendsThePlainAnswer() throws {
+    let fixture = try QuitWorkspaceFixture()
+    defer { fixture.cleanUp() }
+    fixture.runtime.holdsQuit = true
+    let context = try #require(fixture.host.contexts.values.first)
+    fixture.host.prepareForUpdateRelaunch()
+    fixture.runtime.reportQuit()
+
+    let dialog = try #require(fixture.requestBeforeUnload(in: context))
+    #expect(dialog.isUpdateRelaunch)
+    fixture.runtime.cancelHeldQuit()
+    context.store.resolveJavaScriptDialog(dialog.id, accepted: true, input: nil)
+
+    // No new quit starts; the open prompt gets its normal reply.
+    #expect(fixture.runtime.quitsWithoutPrompts == 0)
+    #expect(fixture.runtime.dialogReplies == [true])
+  }
+
+  @Test func aMiniWindowPageAlsoAsksInTheUpdateSheet() throws {
+    let fixture = try QuitWorkspaceFixture()
+    defer { fixture.cleanUp() }
+    fixture.runtime.holdsQuit = true
+    fixture.host.perform(.newMiniWindow)
+    let mini = try #require(fixture.host.miniWindows.values.first)
+    let page = try #require(URL(string: "https://example.com/draft"))
+    let opened = mini.store.session.open(page)
+    let tab = try #require(opened)
+    mini.engine.liveTabs.insert(tab)
+    fixture.runtime.tabWindows[tab.uuidString] = mini.engine.windowID
+    #expect(fixture.host.events.router.bindTab(tab.uuidString, windowID: mini.engine.windowID))
+    fixture.host.prepareForUpdateRelaunch()
+    fixture.runtime.reportQuit()
+
+    let dialog = try #require(
+      fixture.requestBeforeUnload(in: mini.store, windowID: mini.engine.windowID))
+    #expect(dialog.isUpdateRelaunch)
+  }
+
   @Test func installFallsBackToLeaveOnAnEngineWithoutQuitOptions() throws {
     let fixture = try QuitWorkspaceFixture()
     defer { fixture.cleanUp() }
@@ -307,15 +345,21 @@ private final class QuitWorkspaceFixture {
   func requestBeforeUnload(in context: NativeBrowserContext, id: String = "quit-prompt")
     -> JavaScriptDialogRequest?
   {
-    guard let tab = context.store.session.selectedPage?.tab else { return nil }
+    requestBeforeUnload(in: context.store, windowID: context.nativeID, id: id)
+  }
+
+  func requestBeforeUnload(in store: BrowserStore, windowID: String, id: String = "quit-prompt")
+    -> JavaScriptDialogRequest?
+  {
+    guard let tab = store.session.selectedPage?.tab else { return nil }
     runtime.onJavaScriptDialogRequest?([
-      "schemaVersion": 1, "id": id, "windowID": context.nativeID,
-      "profileID": context.store.session.selectedSpace.profileID.uuidString,
+      "schemaVersion": 1, "id": id, "windowID": windowID,
+      "profileID": store.session.selectedSpace.profileID.uuidString,
       "tabID": tab.id.uuidString, "pageURL": tab.url.absoluteString,
       "origin": "https://example.com", "dialogType": "beforeUnload", "message": "",
       "defaultPrompt": "",
     ])
-    guard case .javascriptDialog(let request) = context.store.sheet, request.id == id else {
+    guard case .javascriptDialog(let request) = store.sheet, request.id == id else {
       return nil
     }
     return request

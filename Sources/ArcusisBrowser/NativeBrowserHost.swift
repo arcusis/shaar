@@ -183,6 +183,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     }
     events.onQuitRequested = { [weak self] in self?.quitRequested() }
     events.onQuitCancelled = { [weak self] in self?.quitCancelled() }
+    events.isUpdateRelaunchPending = { [weak self] in self?.updateRelaunchPending == true }
   }
 
   isolated deinit {
@@ -1437,7 +1438,6 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       NSApp.activate()
       window.makeKeyAndOrderFront(nil)
     }
-    engine.isUpdateRelaunchPending = { [weak self] in self?.updateRelaunchPending == true }
     engine.onProfileLoaded = { [weak self] profileID in
       guard let self, self.presentation == .visible, let sharedExtensions = self.sharedExtensions
       else { return }

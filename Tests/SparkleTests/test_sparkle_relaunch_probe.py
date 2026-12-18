@@ -212,7 +212,7 @@ class SparkleRelaunchProbeTests(unittest.TestCase):
     def test_evaluate_not_now_keeps_the_app_until_a_later_quit_installs(self):
         clicked = ["1.0 pid=1 driver activate-page view=RenderWidgetHostViewCocoa"]
         held = dict(beforeUnloadPage=True, updateSheetAnswer="not-now", driverEvents=clicked,
-                    updateSheetPressedAt=3.0, oldAliveAfterNotNow=True,
+                    interface="standard", updateSheetPressedAt=3.0, oldAliveAfterNotNow=True,
                     quitCancelledAfterNotNow=True,
                     afterNotNow="driver after-not-now alive sparkle-windows=0", laterQuitAt=14.0)
         self.assertEqual(probe.evaluate(passing_result(**held)), [])
@@ -230,6 +230,14 @@ class SparkleRelaunchProbeTests(unittest.TestCase):
         ])
         self.assertIn("the old app's main thread did not answer after Not Now",
                       probe.evaluate(passing_result(**{**held, "afterNotNow": None})))
+
+    def test_evaluate_checks_sparkle_windows_only_in_the_standard_interface(self):
+        clicked = ["1.0 pid=1 driver activate-page view=RenderWidgetHostViewCocoa"]
+        held = dict(beforeUnloadPage=True, updateSheetAnswer="not-now", driverEvents=clicked,
+                    interface="headless", updateSheetPressedAt=3.0, oldAliveAfterNotNow=True,
+                    quitCancelledAfterNotNow=True, laterQuitAt=14.0,
+                    afterNotNow="driver after-not-now alive sparkle-windows=1")
+        self.assertEqual(probe.evaluate(passing_result(**held)), [])
 
     def test_report_only_still_fails_on_a_blocking_case(self):
         results = [{"case": "plain", "passed": True}, {"case": "before-unload", "passed": False},

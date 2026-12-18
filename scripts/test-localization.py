@@ -64,6 +64,7 @@ def expected_captures():
              "private-chrome-light.png", "private-chrome-dark.png",
              "v02-tabs-windows.png", "v02-session-restore.png", "v02-downloads.png",
              "v02-bookmarks.png", "v02-history.png", "v02-import.png",
+             "v02-import-history-unavailable.png", "v02-import-history-truncated.png",
              "v02-file-upload-menu.png", "v02-javascript-alert.png",
              "v02-file-upload-panel-copy.png",
              "v02-javascript-confirm.png", "v02-javascript-prompt.png", "v02-basic-auth.png",

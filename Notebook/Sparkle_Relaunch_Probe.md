@@ -93,11 +93,13 @@ The `before-unload` time includes the driver's 0.25 s polling for the sheet.
 
 Hosted workflow_dispatch 50332918475 on macos-26-arm64 (December 18): all three cases passed (`plain` 0.56 s, `before-unload` 1.02 s, `not-now` 0.9 s after the later quit), cookie and history kept. The probe took 2 min 42 s of the 13 min 17 s shipping job.
 
+Two more hosted workflow_dispatch runs followed the review fixes. In 50343330583 `plain` (0.49 s) and `before-unload` (1.36 s) passed. `not-now` failed only because the runner read build 2's fresh clean-shutdown marker as the old app's: Sparkle started build 2 105 ms before the runner reaped the old process. The probe now compares the marker's PID. In 50349213180 all three passed (`plain` 0.75 s, `before-unload` 1.31 s, `not-now` 1.23 s), although build 2 again started before the old process was reaped.
+
 ## Where it runs
 
 The hosted shipping stage runs the probe as `sparkle-relaunch`, after `sparkle-update`, on the candidate `build/Shaar.app`, with `--budget 480 --report-only --blocking before-unload`. Evidence goes to `build/ci/shipping/sparkle-relaunch/<case>/`.
 
-- `before-unload` blocks: it passed on the hosted run above, and it is the #3917 regression. Its failure shows as an error and fails the step.
+- `before-unload` blocks: it passed on all three hosted runs above, and it is the #3917 regression. Its failure shows as an error and fails the step.
 - `plain` and `not-now` stay report-only, as warnings, until they have several green hosted runs. Then drop `--report-only`.
 
 On the mini:

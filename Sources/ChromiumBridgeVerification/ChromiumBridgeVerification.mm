@@ -2881,6 +2881,36 @@ static void ProbeCancelNativeHold(ARCShaarRuntime *runtime, NSString *tabID,
 
 @end
 
+@implementation ARCShaarRuntime (UnroutedCaptureProbe)
+
+- (BOOL)probeUnroutedCaptureCancelSupported {
+  auto minor = reinterpret_cast<decltype(&shaar_abi_minor)>(dlsym(RTLD_DEFAULT, "shaar_abi_minor"));
+  return minor && minor() >= 22;
+}
+
+- (BOOL)probeDeliverUnroutedCaptureRequestID:(NSString *)promptID profileID:(NSString *)profileID {
+  if (!ProbeCaptureAllowed() || !promptID.length || !profileID.length) return NO;
+  NSString *tabID = NSUUID.UUID.UUIDString;
+  NSString *windowID = NSUUID.UUID.UUIDString;
+  NSDictionary *payload = @{
+    @"schemaVersion": @1, @"kind": @"desktopCaptureRequested", @"id": promptID,
+    @"origin": @"http://127.0.0.1", @"pageURL": @"http://127.0.0.1/",
+    @"frameID": @"0123456789abcdef0123456789abcdef",
+  };
+  NSData *data = [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
+  shaar_event event = {};
+  event.size = sizeof(event);
+  event.kind = SHAAR_EVENT_PERMISSION;
+  event.profile_id = {profileID.UTF8String, strlen(profileID.UTF8String)};
+  event.window_id = {windowID.UTF8String, strlen(windowID.UTF8String)};
+  event.tab_id = {tabID.UTF8String, strlen(tabID.UTF8String)};
+  event.payload_json = {(const char *)data.bytes, data.length};
+  [self receiveEvent:&event];
+  return YES;
+}
+
+@end
+
 @implementation ARCShaarRuntime (Verification)
 - (NSDictionary *)privateQuitCDPHoldAuditForTabID:(NSString *)tabID {
   if (!ProbeCaptureAllowed()) return nil;

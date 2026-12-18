@@ -77,6 +77,35 @@ struct EngineOpenedTabAdoptionTests {
     #expect(runtime.reentrantDiscards == 0)
   }
 
+  /// A loaded profile with no live tab in the window has no engine browser there. Placing its
+  /// empty tab list is refused with SHAAR_NOT_FOUND on every reconcile, so it is not sent (#3849).
+  @Test func profileWithoutLiveTabsIsNotPlaced() async throws {
+    let (store, opener) = try makeStore()
+    let idle = BrowserProfile(name: "Idle")
+    let idleSpace = BrowserSpace(
+      profileID: idle.id, name: "Idle", symbol: "globe", tint: .ocean, tabs: [],
+      selectedTabID: nil)
+    store.session = try BrowserSession(
+      profiles: store.session.profiles + [idle], spaces: store.session.spaces + [idleSpace],
+      selectedSpaceID: store.session.selectedSpaceID)
+    let runtime = EngineOpenedTabRuntime()
+    let engine = try BrowserEngine(
+      events: BrowserRuntimeEvents(runtime: runtime), windowID: "welcome-window", store: store,
+      presentsNativePanels: false)
+    defer { engine.suspensionTask?.cancel() }
+    store.library.onLoad = nil
+    engine.reconcile()
+    try await waitUntilReady(engine, runtime: runtime, opener: opener)
+    for _ in 0..<40 where !runtime.loadedProfiles.contains(idle.id.uuidString) {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    engine.reconcile()
+
+    #expect(runtime.loadedProfiles.contains(idle.id.uuidString))
+    #expect(!runtime.placedProfiles.contains(idle.id.uuidString))
+    #expect(runtime.placements.allSatisfy { !$0.isEmpty })
+  }
+
   private func waitUntilReady(
     _ engine: BrowserEngine, runtime: EngineOpenedTabRuntime, opener: BrowserTab
   ) async throws {
@@ -104,6 +133,8 @@ struct EngineOpenedTabAdoptionTests {
 private final class EngineOpenedTabRuntime: ARCChromiumRuntime, @unchecked Sendable {
   nonisolated(unsafe) var owners: [String: String] = [:]
   nonisolated(unsafe) var placements: [[String]] = []
+  nonisolated(unsafe) var placedProfiles: [String] = []
+  nonisolated(unsafe) var loadedProfiles: Set<String> = []
   nonisolated(unsafe) var discards: [String] = []
   nonisolated(unsafe) var insideEngineEvent = false
   nonisolated(unsafe) var reentrantPlaces = 0
@@ -112,6 +143,7 @@ private final class EngineOpenedTabRuntime: ARCChromiumRuntime, @unchecked Senda
   override func isWindowOpenID(_ windowID: String) -> Bool { true }
 
   override func loadProfileID(_ profileID: String, completion: @escaping (Error?) -> Void) {
+    loadedProfiles.insert(profileID)
     completion(nil)
   }
 
@@ -127,6 +159,7 @@ private final class EngineOpenedTabRuntime: ARCChromiumRuntime, @unchecked Senda
   ) -> Bool {
     if insideEngineEvent { reentrantPlaces += 1 }
     placements.append(tabIDs)
+    placedProfiles.append(profileID)
     return true
   }
 

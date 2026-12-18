@@ -45,6 +45,8 @@ UNIT_COVERAGE_EXCLUDES = {
     ("ShaarVerification", "SavePageProbe.swift"),
     ("ShaarVerification", "ServerLogProbe.swift"),
     ("ShaarVerification", "GlobalExtensionInstallProbe.swift"),
+    # The screen-sharing picker and unrouted-cancel proof needs a staged engine (ABI minor 22).
+    ("ShaarVerification", "PlatformPromptProbe.swift"),
     # The deleted private window and its native-session replacement are covered by the hosted
     # private-window and private-multitab engine shards. Shared BrowserWindow UI stays measured.
     ("ArcusisBrowser", "PrivateBrowserWindow.swift"),

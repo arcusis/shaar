@@ -129,6 +129,9 @@ final class ReloadWindowProbe {
     let tab = try require(owner.store.session.selectedPage?.tab.id, "Missing close-check tab")
     owner.store.nativeRendererGone(tab, profileID: profile.id, status: "renderer_gone", exitCode: 0)
     let failure = try require(owner.store.rendererFailures[tab], "Missing close-check failure")
+    try expect(
+      owner.store.canReloadFailure(failure.id),
+      "failed page offers Reload before its engine window closes")
     try expect(runtime.closeWindowID(owner.nativeID), "Engine window closes on request")
     try await wait("closed managed window") {
       host.contexts[ownerID] == nil && !runtime.isWindowOpenID(owner.nativeID)

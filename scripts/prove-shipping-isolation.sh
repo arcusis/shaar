@@ -44,9 +44,9 @@ if [[ -n "$(git status --porcelain)" ]]; then
   echo 'error: the checkout has local changes; prove a clean checkout of the release commit.' >&2
   exit 1
 fi
-# These switch bundle-app.sh to another engine, bundle path or keychain, while the receipt names
-# the pinned engine and the Developer ID bundle.
-for variable in SHAAR_TEST_SHAAR_ENGINE SHAAR_DISTRIBUTION SHAAR_MOCK_KEYCHAIN; do
+# These switch bundle-app.sh to another engine and bundle path, while the receipt names the pinned
+# engine and the Developer ID bundle.
+for variable in SHAAR_TEST_SHAAR_ENGINE SHAAR_DISTRIBUTION; do
   if [[ -n ${!variable:-} ]]; then
     echo "error: unset $variable; the proof builds the Developer ID bundle with the pinned engine." >&2
     exit 1
@@ -64,7 +64,9 @@ app="$out/Shaar Verification.app"
 entitlements_dir="$out/entitlements"
 
 echo '==> Building the verification harness in the release configuration'
-bash scripts/bundle-app.sh --configuration release --with-engine --verification
+# Always the mock keychain: an ad hoc app reading the login keychain shows a permission prompt, and
+# the proof must stay hidden. The receipt records it.
+bash scripts/bundle-app.sh --configuration release --with-engine --verification --mock-keychain
 rm -rf "$app" "$entitlements_dir"
 mkdir -p "$entitlements_dir"
 ditto "build/Shaar Verification.app" "$app"

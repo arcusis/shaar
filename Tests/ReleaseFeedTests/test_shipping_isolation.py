@@ -8,6 +8,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import plistlib
 import struct
 import sys
 import tempfile
@@ -253,6 +254,29 @@ class EngineIdentityTests(unittest.TestCase):
         write_macho(self.pinned / isolation.ENGINE_BINARY, b"\x02" * 16)
         self.assertFalse(isolation.engine_evidence(self.app, self.pinned)["matchesPin"])
         self.assertFalse(isolation.engine_evidence(self.base / "missing.app", self.base)["matchesPin"])
+
+
+class BundleEvidenceTests(unittest.TestCase):
+    def test_reads_version_and_keychain_from_the_bundle_and_the_engine_from_the_pin(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app = Path(directory) / "Shaar Verification.app"
+            (app / "Contents").mkdir(parents=True)
+            info = {"CFBundleIdentifier": "com.arcusis.browser.verification",
+                    "CFBundleShortVersionString": "0.3.3", "CFBundleVersion": "10",
+                    "ShaarUseMockKeychain": True}
+            (app / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
+
+            bundle = isolation.bundle_evidence(app, PIN)
+
+        self.assertEqual(bundle, {
+            "identifier": "com.arcusis.browser.verification", "version": "0.3.3", "build": "10",
+            "mockKeychain": True, "engineReleaseTag": PIN["releaseTag"],
+            "engineSHA256": PIN["sha256"]})
+        signature = {"adHoc": True, "libraryValidationDisabled": True}
+        scope = isolation.proof_scope(signature, bundle)
+        self.assertIn("mock keychain", scope)
+        self.assertIn("ad hoc signature, hardened runtime, library validation off", scope)
+        self.assertIn("login keychain", isolation.proof_scope(signature, {}))
 
 
 class ReceiptCheckTests(unittest.TestCase):

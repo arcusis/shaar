@@ -161,7 +161,7 @@ def bundle_evidence(app: Path, pin: dict) -> dict:
     info = plistlib.loads((app / 'Contents/Info.plist').read_bytes())
     return dict(
         identifier=info.get('CFBundleIdentifier'), version=info.get('CFBundleShortVersionString'),
-        build=info.get('CFBundleVersion'),
+        build=info.get('CFBundleVersion'), mockKeychain=info.get('ShaarUseMockKeychain') is True,
         engineReleaseTag=pin.get('releaseTag'), engineSHA256=pin.get('sha256'))
 
 
@@ -298,11 +298,12 @@ def scan_roots(home: Path, temp: Path, started: float, probe_roots: list[Path],
     return roots
 
 
-def proof_scope(signature: dict) -> str:
+def proof_scope(signature: dict, bundle: dict) -> str:
+    keychain = 'mock keychain' if bundle.get('mockKeychain') else 'login keychain'
     return ('ShaarVerification harness bundle: release Swift build with testing enabled, its own '
-            'bundle identifier and no update feed, embedding the pinned engine. Signed with the '
-            f'release signing steps: {signing_mode(signature)}. Synthetic loopback pages, '
-            'disposable HOME, no visible windows or desktop input.')
+            f'bundle identifier, no update feed and the {keychain}, embedding the pinned engine. '
+            f'Signed with the release signing steps: {signing_mode(signature)}. Synthetic loopback '
+            'pages, disposable HOME, no visible windows or desktop input.')
 
 
 def run(options) -> int:
@@ -336,7 +337,7 @@ def run(options) -> int:
         createdAt=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'),
         bundle=bundle, engine=engine, signature=signature, unsafeNavigation=navigation,
         privateWindow=private, postExitDiskAudit=audit, crashReports=crashes,
-        scope=proof_scope(signature))
+        scope=proof_scope(signature, bundle))
     write_json(options.receipt, receipt)
     print(json.dumps(receipt, indent=2, sort_keys=True))
     if passed:

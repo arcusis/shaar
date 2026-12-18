@@ -88,13 +88,16 @@ final class GlobalExtensionInstallProbe {
   }
 
   static func isExtensionID(_ id: String) -> Bool {
-    id.utf8.count == 32 && id.utf8.allSatisfy { (UInt8(ascii: "a")...UInt8(ascii: "p")).contains($0) }
+    id.utf8.count == 32
+      && id.utf8.allSatisfy { (UInt8(ascii: "a")...UInt8(ascii: "p")).contains($0) }
   }
 
   static func isVersion(_ version: String) -> Bool {
     let parts = version.split(separator: ".", omittingEmptySubsequences: false)
     return (1...4).contains(parts.count)
-      && parts.allSatisfy { !$0.isEmpty && $0.count <= 5 && $0.allSatisfy(\.isASCII) && Int($0) != nil }
+      && parts.allSatisfy {
+        !$0.isEmpty && $0.count <= 5 && $0.allSatisfy(\.isASCII) && Int($0) != nil
+      }
   }
 
   static func run(arguments: [String]) -> Int32 {
@@ -246,9 +249,10 @@ final class GlobalExtensionInstallProbe {
     for profile in profiles {
       let rows = (try? await adapter.list(profileID: profile)) ?? []
       let copy = rows.first { $0.id == extensionID }
-      listed[profile.uuidString] = copy.map {
-        ["version": $0.version, "fromWebStore": $0.fromWebStore, "enabled": $0.enabled]
-      } ?? NSNull()
+      listed[profile.uuidString] =
+        copy.map {
+          ["version": $0.version, "fromWebStore": $0.fromWebStore, "enabled": $0.enabled]
+        } ?? NSNull()
       all = all && copy?.fromWebStore == true && copy?.version == approvedVersion
     }
     evidence["listed-\(step)"] = listed
@@ -270,7 +274,8 @@ final class GlobalExtensionInstallProbe {
   /// `Extensions/<id>` folders under the probe's Chromium data directory.
   private func extensionDirectories(_ id: String) -> [String] {
     let root = dataRoot.appending(path: "Chromium")
-    guard let walker = FileManager.default.enumerator(atPath: root.path()) else { return [] }
+    guard let walker = FileManager.default.enumerator(atPath: root.path(percentEncoded: false))
+    else { return [] }
     return walker.compactMap { $0 as? String }.filter { $0.hasSuffix("Extensions/\(id)") }.sorted()
   }
 

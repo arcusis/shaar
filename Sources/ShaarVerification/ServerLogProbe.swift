@@ -118,11 +118,13 @@ final class ServerLogProbe {
     let identity = tab.uuidString
     step = "page"
     guard
-      await wait(seconds: 25, {
-        ShaarFirstTabProbe.matchesRequestedURL(
-          self.store.session.page(forTabID: tab)?.tab.url, requested: self.pageURL)
-          && self.store.session.page(forTabID: tab)?.tab.title == "Server log"
-      })
+      await wait(
+        seconds: 25,
+        {
+          ShaarFirstTabProbe.matchesRequestedURL(
+            self.store.session.page(forTabID: tab)?.tab.url, requested: self.pageURL)
+            && self.store.session.page(forTabID: tab)?.tab.title == "Server log"
+        })
     else { return finish("The page did not load.") }
     checks["pageReady"] = true
 
@@ -180,6 +182,7 @@ final class ServerLogProbe {
     _ = await frontend(identity, Self.disconnectScript)
     checks["windowsHidden"] = NSApp.windows.allSatisfy { !$0.isVisible }
     _ = runtime.closeDevTools(forTabID: identity)
+    _ = await wait(seconds: 10) { self.runtime.devToolsView(forTabID: identity) == nil }
     finish(nil)
   }
 
@@ -301,8 +304,7 @@ final class ServerLogProbe {
     finished = true
     error = message
     writeReport(passed: false)
-    for context in host.contexts.values { _ = runtime.closeWindowID(context.nativeID) }
-    runtime.quit()
+    host.events.quit()
   }
 
   private func writeReport(passed: Bool) {

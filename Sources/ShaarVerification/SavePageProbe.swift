@@ -42,6 +42,7 @@ final class SavePageProbe {
   ]
   private var strings: [String: String] = [:]
   private var files: [String: [String: Any]] = [:]
+  private var visibleWindows: [[String: String]] = []
   private var step = "launch"
   private var error: String?
   private var finished = false
@@ -202,9 +203,11 @@ final class SavePageProbe {
       return text.contains("save-page-marker")
         && (format == .htmlOnly || text.contains("save-page-style-marker"))
     }
-    let partial = (try? FileManager.default.contentsOfDirectory(atPath: saveRoot.path())) ?? []
+    let partial =
+      (try? FileManager.default.contentsOfDirectory(
+        atPath: saveRoot.path(percentEncoded: false))) ?? []
     files[key] = [
-      "path": url.path(),
+      "path": url.path(percentEncoded: false),
       "bytes": text.utf8.count,
       "multipart": text.contains("multipart/related"),
       "stylesheetEmbedded": text.contains("save-page-style-marker"),
@@ -253,23 +256,20 @@ final class SavePageProbe {
       size: NSSize(width: 340, height: CGFloat(rows.count) * 22 + 44), name: "file-menu.png")
   }
 
-  /// The save panel's Format row, which the panel shows below its file browser.
+  /// The save panel's Format pop-up, opened: its label and the choices it offers, with the
+  /// default selected. A configured `NSSavePanel` shows its accessory row in a window of its
+  /// own, so the probe draws the same strings instead (`SavePageCommandTests` cover the panel).
   private func renderFormatChoices() async -> Bool {
-    let panel = NSSavePanel()
-    let accessory = SavePageCommand.configure(panel, pageTitle: "Save me")
-    guard let row = panel.accessoryView else { return false }
-    let titles = accessory.popup.itemTitles
+    let titles = SavePageFormat.allCases.map(\.title)
     strings["formatChoices"] = titles.joined(separator: " | ")
-    let size = NSSize(width: 360, height: 48)
-    row.frame = NSRect(origin: .zero, size: size)
-    if BrowserLanguage.currentLaunchLanguage.localeIdentifier.hasPrefix("he") {
-      row.userInterfaceLayoutDirection = .rightToLeft
+    let rows = SavePageFormat.allCases.map { format in
+      FileMenuRow(
+        title: format.title, shortcut: "", enabled: true, highlighted: format == .singleFile)
     }
-    let window = offscreenWindow(size: size)
-    window.contentView = row
-    defer { window.close() }
-    try? await Task.sleep(for: .milliseconds(100))
-    return titles == SavePageFormat.allCases.map(\.title) && write(row, name: "save-format.png")
+    let image = FileMenuImage(title: ShellL10n.string("Format:"), rows: rows).shellLocalization()
+    return await render(
+      image, size: NSSize(width: 340, height: CGFloat(rows.count) * 22 + 44),
+      name: "save-format.png")
   }
 
   private func render<V: View>(_ view: V, size: NSSize, name: String) async -> Bool {
@@ -320,7 +320,16 @@ final class SavePageProbe {
     runtime.quit()
   }
 
-  private func windowsHidden() -> Bool { NSApp.windows.allSatisfy { !$0.isVisible } }
+  private func windowsHidden() -> Bool {
+    let visible = NSApp.windows.filter(\.isVisible)
+    for window in visible {
+      visibleWindows.append([
+        "step": step, "class": String(describing: type(of: window)), "title": window.title,
+        "frame": NSStringFromRect(window.frame),
+      ])
+    }
+    return visible.isEmpty
+  }
 
   private func writeReport(passed: Bool) {
     let report: [String: Any] = [
@@ -330,6 +339,7 @@ final class SavePageProbe {
       "checks": checks,
       "strings": strings,
       "files": files,
+      "visibleWindows": visibleWindows,
       "step": step,
       "error": error ?? "",
     ]

@@ -232,7 +232,30 @@ final class MediaPermissionProbe {
       if (engine.mediaAccess[tab]?.isCapturing == true) == active { return }
       try await Task.sleep(for: .milliseconds(100))
     }
-    throw MediaProbeFailure("Capture indicator did not reach expected state \(active).")
+    let page = await evaluate(
+      tab,
+      "({tracks:(window.arcusisProbeStream?.getTracks()||[]).map(t=>t.kind+':'+t.readyState)})")
+    throw MediaProbeFailure(
+      Self.captureTimeoutMessage(
+        expected: active, reported: engine.mediaAccess[tab]?.isCapturing,
+        tracks: page?["tracks"] as? [String]))
+  }
+
+  /// Says whether the engine never reported capture for the tab or reported the wrong state, and
+  /// what the page's fake tracks were doing. Engine shaar.32 never sent capture changes (#1769).
+  static func captureTimeoutMessage(expected: Bool, reported: Bool?, tracks: [String]?) -> String {
+    let engineState =
+      reported.map { "the engine last reported capturing \($0)" }
+      ?? "the engine sent no capture state for this tab"
+    let pageState = describe(tracks: tracks)
+    return
+      "Capture indicator did not reach expected state \(expected): \(engineState); \(pageState)."
+  }
+
+  private static func describe(tracks: [String]?) -> String {
+    guard let tracks else { return "page tracks could not be read" }
+    if tracks.isEmpty { return "the page has no tracks" }
+    return "page tracks: \(tracks.joined(separator: ", "))"
   }
 
   private func capture<V: View>(_ view: V, size: NSSize, name: String) async throws {

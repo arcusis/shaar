@@ -29,4 +29,19 @@ struct MediaPermissionProbeTests {
       #expect(!MediaPermissionProbe.hasExpectedTrackCounts(result))
     }
   }
+
+  @Test func captureTimeoutSaysWhenTheEngineNeverReported() {
+    #expect(
+      MediaPermissionProbe.captureTimeoutMessage(
+        expected: true, reported: nil, tracks: ["audio:live", "video:live"])
+        == "Capture indicator did not reach expected state true: the engine sent no capture state "
+        + "for this tab; page tracks: audio:live, video:live.")
+    #expect(
+      MediaPermissionProbe.captureTimeoutMessage(expected: false, reported: true, tracks: [])
+        == "Capture indicator did not reach expected state false: the engine last reported "
+        + "capturing true; the page has no tracks.")
+    #expect(
+      MediaPermissionProbe.captureTimeoutMessage(expected: true, reported: false, tracks: nil)
+        .hasSuffix("the engine last reported capturing false; page tracks could not be read."))
+  }
 }

@@ -88,6 +88,55 @@ class EngineABIContractTests(unittest.TestCase):
             with self.assertRaisesRegex(CONTRACT.ContractError, "does not match"):
                 CONTRACT.check_contract(root, archive, nm=lambda _: set())
 
+    def test_missing_literals_reads_whole_c_strings_across_chunks(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            binary = Path(temporary) / "Chromium Framework"
+            # The first literal straddles the 1 MiB read boundary; the second is only a prefix.
+            binary.write_bytes(b"x" * (1024 * 1024 - 5) + b"capture_changed\0"
+                               + b"pip_changedSuffix\0")
+            self.assertEqual(
+                CONTRACT.missing_literals(binary, ["capture_changed", "pip_changed", "absent"]),
+                {"pip_changed", "absent"})
+
+    def test_contract_rejects_engine_that_never_sends_capture_changes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            bridge = root / "Sources/ChromiumBridge"
+            bridge.mkdir(parents=True)
+            source = bridge / "Bridge.mm"
+            source.write_text('if ([kind isEqualToString:@"capture_changed"]) {}')
+            header_path = root / "ThirdParty/ChromiumEngine/layer" / CONTRACT.PUBLIC_HEADER
+            header_path.parent.mkdir(parents=True)
+            header_path.write_text("""
+              typedef enum { SHAAR_EVENT_MEDIA = 15 } shaar_event_kind;
+              typedef enum { SHAAR_OP_MEDIA_CONTROL = 1200 } shaar_operation;
+            """)
+            (root / "ThirdParty/ChromiumEngine/source-build.json").write_text(json.dumps({
+                "chromium": {"version": "157.0.8103.51"},
+                "layer": {"path": "ThirdParty/ChromiumEngine/layer", "files": {
+                    CONTRACT.PUBLIC_HEADER: hashlib.sha256(header_path.read_bytes()).hexdigest()
+                }},
+                "patches": [],
+            }))
+            archive = root / "ShaarEngine.tar.xz"
+            with tarfile.open(archive, "w:xz") as package:
+                entry = tarfile.TarInfo("Framework/Chromium Framework")
+                entry.size = len(b"framework")
+                package.addfile(entry, io.BytesIO(b"framework"))
+            (root / "ThirdParty/ChromiumEngine/pin.json").write_text(json.dumps({
+                "releaseTag": "engine-157.0.8103.51-shaar.32", "asset": archive.name,
+                "sha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
+            }))
+            with self.assertRaisesRegex(CONTRACT.ContractError, "never sends required event kinds: "
+                                        "capture_changed"):
+                CONTRACT.check_contract(root, archive, nm=lambda _: set())
+            self.assertIn("hash-verified", CONTRACT.check_contract(
+                root, archive, nm=lambda _: set(), literals=lambda *_: set())[3])
+            source.write_text("// The bridge no longer reads capture changes.")
+            with self.assertRaisesRegex(CONTRACT.ContractError, "no longer read by the bridge: "
+                                        "capture_changed"):
+                CONTRACT.check_contract(root, archive, nm=lambda _: set(), literals=lambda *_: set())
+
     def test_archive_member_discovery_accepts_framework_header_symlinks(self):
         with tempfile.TemporaryDirectory() as temporary:
             archive_path = Path(temporary) / "fixture.tar.xz"

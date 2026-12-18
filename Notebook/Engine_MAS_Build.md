@@ -52,11 +52,21 @@ Not verified: the engine's renderer reading a file whose scope the browser proce
 ## Not covered by the patches
 
 - The release script removes `chrome_crashpad_handler`, `crashpad_handler`, `app_mode_loader` and `web_app_shortcut_copier` before signing. `chrome_crashpad_handler` imports `proc_get_wakemon_params`.
-- Private Objective-C selectors do not appear in the import table. Review by code: `hasKeyAppearance`, `_canMiniaturize`, `_handleFocusToolbarHotKey:` and similar calls are still present where Electron also keeps them.
+- Private Objective-C selectors and `dlsym` lookups that the patches leave in place. The scan of Shaar 1.0 (9) with engine mas.4 found 51 selectors and 3 `dlsym` names. Each is reviewed and grouped in `ThirdParty/ChromiumEngine/mas-private-api-allowlist.txt`. Shaar's own Swift code sends none. Of these, 11 call a private method without checking that it exists. The most exercised is `-[CALayer setContentsChanged]`, which `DisplayCALayerTree` calls on IOSurface frames, the path the App Store build uses. The others are `+[CATransaction addCommitHandler:forPhase:]`, `-[NSPasteboard _setExpirationDate:]`, `-[NSWindow liveResizeEdges]`, `revealAmount`, `-[NSApplication speakString:]` and the AuthenticationServices passkey SPI. Another 17 check `respondsToSelector:` first. These include the menu bar lock, `_zoomFill:`, the notification KVC keys and the Bluetooth transmit power. Three override a private method and call `super`, among them `_requestContextWithRequests:error:` for iCloud Keychain passkeys. A further `_hitTestForEvent:` is added to the private `NSNextStepFrame` class with `class_addMethod`. The rest override private methods that AppKit calls, only compare a selector, or are Chromium's own names. `HIS_XPC_GetGlobeKeyAvailability` is a private HIServices function looked up with `dlsym`.
+- String lookups the scan cannot see: `NSClassFromString(@"NSPopupMenuWindow")`, `NSNextStepFrame`, `CFPrefsManagedSource` and `_CFXPreferences`, plus the notification KVC keys above.
 - Sparkle belongs to #3823, not the engine.
 
 ## Scanning a bundle
 
-`python3 scripts/check-private-api.py <bundle>` runs `dyld_info` on every Mach-O file and fails on a PrivateFrameworks load command, a path literal into PrivateFrameworks, an import that no SDK text stub exports, or an import that no public SDK header mentions. Imports of libraries inside the bundle, Swift mangled names and compiler ABI symbols are skipped. `--allowlist` takes extra symbols and `--json` writes the findings. A clean scan is necessary and not sufficient: selectors and runtime string lookups are invisible to it. The tests are in `Tests/PrivateAPIScanTests`.
+`python3 scripts/check-private-api.py <bundle>` runs `dyld_info` and `llvm-objdump --objc-meta-data` on every Mach-O file. It fails on any of the following:
+
+- a PrivateFrameworks load command or a path literal into PrivateFrameworks
+- an import, or a literal `dlsym` name, that no SDK text stub exports or no public SDK header mentions
+- a selector reference with a leading underscore that no SDK header declares (`private-selector`)
+- any other selector that no SDK header declares and no class, category or protocol in the bundle defines (`undeclared-selector`)
+
+It skips imports of libraries inside the bundle, `dlsym` names that a bundle binary exports, Swift mangled names and compiler ABI symbols. It builds the declared selectors from the method and property declarations in the SDK headers. `--allowlist` takes extra symbols or selectors and `--json` writes the findings. `release-appstore.sh` passes `ThirdParty/ChromiumEngine/mas-private-api-allowlist.txt`, so a new private name fails the package build.
+
+A clean scan does not prove a bundle is free of private API. The scan cannot see a selector built from a string, a KVC key, a class looked up by name, or an override of a private method without an underscore, such as `setRevealAmount:`. The tests are in `Tests/PrivateAPIScanTests`.
 
 Related: [[Engine_Source_Build]], [[Engine_Shaar_Layer_Design]].

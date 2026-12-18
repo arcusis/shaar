@@ -2,6 +2,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import contextlib
 import importlib.util
 import sys
 import tempfile
@@ -40,12 +41,83 @@ TBD = """\
 install-name: '/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation'
 exports:
   - archs: [ arm64 ]
-    symbols: [ _CFRelease, _CFHidden, _objc_msgSend ]
+    symbols: [ _CFRelease, _CFHidden, _CFShow, _objc_msgSend, _HIS_XPC_GetGlobeKeyAvailability ]
     objc-classes: [ NSThing ]
 ...
 """
 
-HEADER = "void CFRelease(const void *cf);\n@interface NSThing @end\n"
+HEADER = """\
+void CFRelease(const void *cf);
+void CFShow(const void *cf);
+@interface NSThing
+- (void)setFrame:(NSRect)frame display:(BOOL)flag API_AVAILABLE(macos(10.0));
+- (void)performWithHandler:(void (^)(NSError *error))handler;
++ (instancetype)thing;
+@property (readonly) NSString *name NS_SWIFT_NAME(title);
+@property (nonatomic, getter = isEnabled) BOOL enabled;
+@property (copy) void (NS_SWIFT_SENDABLE ^cancellationHandler)(void);
+@property (nullable, copy) NSURL *URL;
+@end
+"""
+
+OBJC_METADATA = """\
+/tmp/App.app/Contents/MacOS/App:
+Contents of (__DATA_CONST,__objc_classlist) section
+00000001 0x2 _OBJC_CLASS_$_AppWindow
+        name           0x3 AppWindow
+        baseMethods    0x4
+            entsize 24
+            count   1
+            name    0x5 _usesCustomDrawing
+            types   0x6 B16@0:8
+            imp     0x7 -[AppWindow _usesCustomDrawing]
+        ivars          0x8
+                    offset 0x9 8
+                    name   0xa windowIvar
+                    type   0xb @
+Contents of (__DATA_CONST,__objc_protolist) section
+00000002 0xc
+    name      0xd AppDelegate
+    instanceMethods 0xe
+        entsize 24
+        count   1
+        name    0xf appDidLaunch:
+        types   0x10 v24@0:8@16
+        imp     0x0
+Contents of (__DATA,__objc_selrefs) section
+    0x11 setFrame:display:
+    0x12 _usesCustomDrawing
+    0x13 appDidLaunch:
+    0x14 windowIvar
+    0x15 hasKeyAppearance
+    0x16 .cxx_destruct
+Contents of (__DATA_CONST,__objc_imageinfo) section
+"""
+
+DYLD_OBJC = """\
+/tmp/App.app/Contents/MacOS/App [arm64]:
+    -objc:
+        @interface AppView : NSView
+          0x00001000  -[AppView drawLayer:inContext:]
+          0x00001004  +[AppView(Extras) sharedView]
+        @end
+"""
+
+DYLD_DLSYMS = """\
+/tmp/App.app/Contents/MacOS/App [arm64]:
+    -dlsyms:
+         [dlsym] <unknown> at 0x00654777C
+         [dlsym] CFRelease
+         [dlsym] HIS_XPC_GetGlobeKeyAvailability
+         [dlsym] app_entry_point
+"""
+
+DYLD_EXPORTS = """\
+/tmp/App.app/Contents/MacOS/App [arm64]:
+    -exports:
+        offset      symbol
+        0x00004000  _app_entry_point
+"""
 
 
 def make_sdk(root: Path) -> Path:
@@ -93,6 +165,34 @@ class ParsingTests(unittest.TestCase):
         self.assertEqual(scan.private_framework_references(b"/System/Library/Frameworks/A"), [])
 
 
+class SelectorParsingTests(unittest.TestCase):
+    def test_header_selectors_read_methods_and_properties(self):
+        self.assertEqual(scan.header_selectors(HEADER), {
+            "setFrame:display:", "performWithHandler:", "thing",
+            "name", "setName:", "isEnabled", "setEnabled:",
+            "cancellationHandler", "setCancellationHandler:", "URL", "setURL:",
+        })
+
+    def test_header_selectors_ignore_c_functions(self):
+        self.assertEqual(scan.header_selectors("int f(int x);\nstatic inline void g(void) {}\n"), set())
+
+    def test_parse_objc_metadata_reads_references_and_named_methods(self):
+        referenced, methods = scan.parse_objc_metadata(OBJC_METADATA)
+        self.assertEqual(referenced, {"setFrame:display:", "_usesCustomDrawing", "appDidLaunch:",
+                                      "windowIvar", "hasKeyAppearance", ".cxx_destruct"})
+        self.assertEqual(methods, {"_usesCustomDrawing", "appDidLaunch:"})
+
+    def test_parse_dyld_methods_reads_class_and_category_methods(self):
+        self.assertEqual(scan.parse_dyld_methods(DYLD_OBJC), {"drawLayer:inContext:", "sharedView"})
+
+    def test_parse_dlsyms_skips_unknown_names(self):
+        self.assertEqual(scan.parse_dlsyms(DYLD_DLSYMS),
+                         {"CFRelease", "HIS_XPC_GetGlobeKeyAvailability", "app_entry_point"})
+
+    def test_parse_exports_reads_symbols(self):
+        self.assertEqual(scan.parse_exports(DYLD_EXPORTS), {"_app_entry_point"})
+
+
 class ClassificationTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -130,6 +230,34 @@ class ClassificationTests(unittest.TestCase):
         self.assertIsNone(scan.classify_import("_$sSS", "libswiftCore", sdk, set(), set()))
         self.assertIsNone(scan.classify_import("__ZNSt3__1", "libc++", sdk, set(), set()))
 
+    def classify_selector(self, selector, allowlist=(), bundle=()):
+        return scan.classify_selector(selector, self.sdk, set(allowlist), frozenset(bundle))
+
+    def test_public_and_compiler_selectors_are_accepted(self):
+        for selector in ("setFrame:display:", "isEnabled", "setCancellationHandler:", ".cxx_destruct",
+                         "__swift_objectForKeyedSubscript:"):
+            self.assertIsNone(self.classify_selector(selector), selector)
+
+    def test_underscore_selector_is_private_even_when_the_bundle_defines_it(self):
+        self.assertEqual(self.classify_selector("_usesCustomDrawing", bundle={"_usesCustomDrawing"}),
+                         "private-selector")
+
+    def test_undeclared_selector_is_accepted_only_when_the_bundle_defines_it(self):
+        self.assertEqual(self.classify_selector("hasKeyAppearance"), "undeclared-selector")
+        self.assertIsNone(self.classify_selector("appDidLaunch:", bundle={"appDidLaunch:"}))
+
+    def test_allowlist_accepts_a_selector(self):
+        self.assertIsNone(self.classify_selector("_zoomFill:", allowlist={"_zoomFill:"}))
+
+    def test_dlsym_names_are_checked_like_imports(self):
+        classify = lambda name, allowlist=(), exports=(): scan.classify_dlsym(
+            name, self.sdk, set(allowlist), frozenset(exports))
+        self.assertIsNone(classify("CFRelease"))
+        self.assertIsNone(classify("app_entry_point", exports={"_app_entry_point"}))
+        self.assertIsNone(classify("TF_AcquireFlexDelegate", allowlist={"TF_AcquireFlexDelegate"}))
+        self.assertEqual(classify("TF_AcquireFlexDelegate"), "not-in-sdk")
+        self.assertEqual(classify("HIS_XPC_GetGlobeKeyAvailability"), "not-in-headers")
+
     def test_load_allowlist_ignores_comments_and_blank_lines(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "allow.txt"
@@ -152,13 +280,23 @@ class BundleScanTests(unittest.TestCase):
         (macos / "link").symlink_to("App")
 
     def fake_dyld_info(self, mode, binary):
-        return IMPORTS if mode == "-imports" else DEPENDENTS
+        outputs = {"-imports": IMPORTS, "-linked_dylibs": DEPENDENTS, "-objc": DYLD_OBJC,
+                   "-dlsyms": DYLD_DLSYMS, "-exports": DYLD_EXPORTS}
+        return outputs[mode]
+
+    def fake_tools(self, dyld_info=None, objc_metadata=OBJC_METADATA):
+        dyld = mock.patch.object(scan, "run_dyld_info", dyld_info or self.fake_dyld_info)
+        objdump = mock.patch.object(scan, "run_objc_metadata_dump", lambda binary: objc_metadata)
+        stack = contextlib.ExitStack()
+        stack.enter_context(dyld)
+        stack.enter_context(objdump)
+        return stack
 
     def test_find_machos_skips_text_files_and_symlinks(self):
         self.assertEqual([p.name for p in scan.find_machos(self.bundle)], ["App"])
 
     def test_scan_bundle_reports_every_finding_kind(self):
-        with mock.patch.object(scan, "run_dyld_info", self.fake_dyld_info):
+        with self.fake_tools():
             binaries, findings = scan.scan_bundle(self.bundle, self.sdk, set())
         self.assertEqual(len(binaries), 1)
         kinds = {(f.kind, f.symbol or f.library) for f in findings}
@@ -167,14 +305,20 @@ class BundleScanTests(unittest.TestCase):
         self.assertIn(("private-framework-reference",
                        "/System/Library/PrivateFrameworks/ViewBridge.framework/x"), kinds)
         self.assertIn(("not-in-sdk", "_SLSGetDisplayLink"), kinds)
+        self.assertIn(("private-selector", "_usesCustomDrawing"), kinds)
+        self.assertIn(("undeclared-selector", "hasKeyAppearance"), kinds)
+        self.assertIn(("undeclared-selector", "windowIvar"), kinds)
+        self.assertIn(("not-in-headers", "HIS_XPC_GetGlobeKeyAvailability"), kinds)
+        accepted = {"setFrame:display:", "appDidLaunch:", ".cxx_destruct", "CFRelease", "app_entry_point"}
+        self.assertFalse(accepted & {symbol for _, symbol in kinds})
 
     def test_main_fails_on_findings_and_passes_when_clean(self):
         sdk = str(self.root / "SDK")
-        with mock.patch.object(scan, "run_dyld_info", self.fake_dyld_info):
+        with self.fake_tools():
             self.assertEqual(scan.main([str(self.bundle), "--sdk", sdk]), 1)
         clean = lambda mode, binary: "    -imports:\n      0x0000  _CFRelease  (from CoreFoundation)\n"
         (self.bundle / "Contents/MacOS/App").write_bytes(bytes.fromhex("cffaedfe"))
-        with mock.patch.object(scan, "run_dyld_info", clean):
+        with self.fake_tools(clean, "Contents of (__DATA,__objc_selrefs) section\n    0x1 thing\n"):
             self.assertEqual(scan.main([str(self.bundle), "--sdk", sdk]), 0)
 
     def test_main_rejects_a_missing_bundle(self):

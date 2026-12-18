@@ -281,8 +281,9 @@ if [[ $(signed_entitlement "$app" 'com.apple.security.application-groups:0') != 
   exit 1
 fi
 
-echo '==> Checking the signed bundle for private API imports'
-"$python" scripts/check-private-api.py "$app"
+echo '==> Checking the signed bundle for private API imports and selectors'
+"$python" scripts/check-private-api.py "$app" \
+  --allowlist ThirdParty/ChromiumEngine/mas-private-api-allowlist.txt
 
 echo '==> Creating the installer package'
 productbuild --component "$app" /Applications --sign "$installer_identity" "$pkg"

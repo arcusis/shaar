@@ -1529,6 +1529,7 @@ class SwiftCoverageTests(unittest.TestCase):
             patch.object(STAGES.shutil, "copyfile"),
         ):
             STAGES.test_commands(checks)
+        self.build_command = checks.run.call_args_list[0].args[1]
         self.timing_environment = run.call_args_list[-1].kwargs["env"]
         self.other_environments = [call.kwargs["env"] for call in run.call_args_list[:-1]]
         return [call.args[2] for call in run.call_args_list]
@@ -1544,6 +1545,18 @@ class SwiftCoverageTests(unittest.TestCase):
         self.assertIn("--no-parallel", timing)
         self.assertEqual(self.timing_environment["SPEEDUP_BENCHMARK"], "1")
         self.assertEqual(self.other_environments, [None, None])
+
+    def test_coverage_build_and_every_test_pass_use_atomic_profile_counters(self):
+        commands = self.swift_test_commands()
+        self.assertEqual(self.build_command[:3], ["swift", "build", "--build-tests"])
+        for command in (self.build_command, *commands):
+            with self.subTest(command=command[:2]):
+                self.assertIn("--enable-code-coverage", command)
+                start = command.index(STAGES.ATOMIC_COVERAGE_COUNTERS[0])
+                self.assertEqual(command[start:start + len(STAGES.ATOMIC_COVERAGE_COUNTERS)],
+                                 STAGES.ATOMIC_COVERAGE_COUNTERS)
+        self.assertIn("-instrprof-atomic-counter-update-all", STAGES.ATOMIC_COVERAGE_COUNTERS)
+        self.assertIn("-fprofile-update=atomic", STAGES.ATOMIC_COVERAGE_COUNTERS)
 
     def test_serial_timing_tests_exist_once_in_the_swift_sources(self):
         sources = "\n".join(path.read_text() for path in (ROOT / "Tests").rglob("*.swift"))

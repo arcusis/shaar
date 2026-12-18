@@ -27,6 +27,34 @@ struct BrowserEngineDevToolsTests {
     #expect(refreshCount == 0)
   }
 
+  @Test func windowClosedDuringADelaySkipsTheRemainingRefreshes() async throws {
+    let store = BrowserStore()
+    let runtime = DevToolsEngineRuntime()
+    let engine = try BrowserEngine(
+      events: BrowserRuntimeEvents(runtime: runtime), windowID: "closed-during-delay-window",
+      store: store)
+    var refreshCount = 0
+    var waits = 0
+    // The first wait closes the window and still returns normally, as a sleep that ended just
+    // before the close would. The closed-window check must then stop the task.
+    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+      engine.scheduleDelayedRefreshes(
+        after: [0, 0],
+        wait: { _ in
+          waits += 1
+          guard waits == 1 else { return }
+          runtime.onWindowClosed?(engine.windowID, false)
+          continuation.resume()
+        },
+        action: { refreshCount += 1 })
+    }
+    // The task holds the main actor from the first wait to its end, so it has finished here.
+    #expect(engine.isClosed)
+    #expect(engine.pendingDelayedRefreshTaskCount == 0)
+    #expect(waits == 1)
+    #expect(refreshCount == 0)
+  }
+
   @Test func requestingQuitStopsDelayedEngineRefreshes() async throws {
     let store = BrowserStore()
     let runtime = DevToolsEngineRuntime()

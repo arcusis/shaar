@@ -17,6 +17,7 @@
 - [[Source_And_Native_Verification]]
 - [[Test_Coverage]]
 - [[Test_Hygiene]]
+- [[Coverage_Determinism]]
 - [[Verification_Harness]]
 - [[Hebrew_Localization]]
 - [[Saved_Tab_Capacity_Verification]]

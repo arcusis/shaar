@@ -41,6 +41,10 @@ UNIT_COVERAGE_EXCLUDES = {
     ("ShaarVerification", "ShaarSavePromptStrikeProbe.swift"),
     # Quitting with a beforeunload page needs an engine with ABI minor 23 and a loopback page.
     ("ShaarVerification", "BeforeUnloadQuitProbe.swift"),
+    # Save Page, the Server log tap and global installs need an engine with ABI minor 24.
+    ("ShaarVerification", "SavePageProbe.swift"),
+    ("ShaarVerification", "ServerLogProbe.swift"),
+    ("ShaarVerification", "GlobalExtensionInstallProbe.swift"),
     # The deleted private window and its native-session replacement are covered by the hosted
     # private-window and private-multitab engine shards. Shared BrowserWindow UI stays measured.
     ("ArcusisBrowser", "PrivateBrowserWindow.swift"),

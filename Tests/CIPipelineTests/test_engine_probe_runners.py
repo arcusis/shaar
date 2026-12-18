@@ -113,6 +113,9 @@ class RunnerSelectionTests(unittest.TestCase):
             "Sources/ShaarVerification/BeforeUnloadQuitProbe.swift": ["beforeunload-quit"],
             "ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/javascript_dialogs/"
             "shaar_javascript_dialogs.cc": ["beforeunload-quit"],
+            "Sources/ArcusisBrowser/SavePageCommand.swift": ["save-page"],
+            "ThirdParty/ChromiumEngine/devtools-frontend/front_end/panels/shaar/server-log/"
+            "server-log.ts": ["server-log"],
         }
         for path, expected in cases.items():
             with self.subTest(path=path):

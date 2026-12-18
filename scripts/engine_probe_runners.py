@@ -132,6 +132,16 @@ PROBE_RUNNERS: tuple[ProbeRunner, ...] = (
          "Sources/ArcusisBrowser/BrowserEngineDevTools.swift",
          f"{LAYER}/devtools/"),
         output="receipt"),
+    ProbeRunner(
+        "save-page", "test-save-page.py", 240,
+        (f"{PROBES}/SavePageProbe.swift", "Sources/ArcusisBrowser/SavePageCommand.swift",
+         "Sources/ArcusisBrowser/ShortcutCatalog.swift"),
+        output="receipt"),
+    ProbeRunner(
+        "server-log", "test-server-log.py", 120,
+        (f"{PROBES}/ServerLogProbe.swift",
+         "ThirdParty/ChromiumEngine/devtools-frontend/front_end/panels/shaar/server-log/"),
+        output="receipt"),
 )
 
 RUNNERS_BY_NAME = {runner.name: runner for runner in PROBE_RUNNERS}

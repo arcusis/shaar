@@ -149,7 +149,9 @@ final class ServerLogProbe {
     step = "connect"
     let connected = await frontend(identity, Self.connectScript)
     evidence["connect"] = connected ?? [:]
-    checks["connected"] = (connected?["status"] as? String)?.contains(Self.logName) == true
+    let state = connected?["state"] as? [String: Any]
+    checks["connected"] =
+      state?["kind"] as? String == "connected" && state?["name"] as? String == Self.logName
     var messages: [[String: Any]] = []
     checks["startupLinesInConsole"] = await poll(seconds: 10) {
       messages = await self.consoleMessages(identity)
@@ -220,8 +222,7 @@ final class ServerLogProbe {
       const panel=await manager.view('shaar-server-log').widget();
       await panel.connectLogFile();
       await new Promise(resolve=>setTimeout(resolve,300));
-      const status=panel.contentElement.querySelector('.server-log-status');
-      return {status:status?status.textContent.trim():'',state:panel.tap.state};})()
+      return {state:panel.tap.state};})()
       """
   }
 

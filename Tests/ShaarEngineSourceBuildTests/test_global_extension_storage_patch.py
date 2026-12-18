@@ -78,7 +78,7 @@ class GlobalExtensionStoragePatchTests(unittest.TestCase):
     def test_operation_is_registered_and_the_abi_minor_is_bumped(self):
         header = text("public/shaar_engine.h")
         self.assertIn("SHAAR_OP_EXTENSION_GLOBAL_SET = 808", header)
-        self.assertIn("#define SHAAR_ENGINE_ABI_MINOR 21u", header)
+        self.assertIn("#define SHAAR_ENGINE_ABI_MINOR 22u", header)
         adapter = text("extensions/shaar_extensions_lifecycle_adapter.cc")
         self.assertIn("SHAAR_OP_EXTENSION_GLOBAL_SET", adapter)
         self.assertIn("InstallGlobalExtensionStorage", adapter)

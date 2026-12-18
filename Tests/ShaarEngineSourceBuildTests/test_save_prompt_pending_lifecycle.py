@@ -25,7 +25,7 @@ class SavePromptPendingLifecycleTests(unittest.TestCase):
         end = self.source.index("void Supersede(", start)
         expire = self.source[start:end]
         self.assertIn("EmitDismiss(found->second, request_id)", expire)
-        self.assertIn("Finish(request_id, kDecisionDismiss)", expire)
+        self.assertIn("Finish(request_id, QuietDecision(found->second.prompt.c_str()))", expire)
 
     def test_replacement_offer_dismisses_each_existing_request(self):
         start = self.source.index("void Supersede(")
@@ -33,7 +33,7 @@ class SavePromptPendingLifecycleTests(unittest.TestCase):
         supersede = self.source[start:end]
         self.assertIn("pending.contents == contents", supersede)
         self.assertIn("EmitDismiss(found->second, id)", supersede)
-        self.assertIn("Finish(id, kDecisionDismiss)", supersede)
+        self.assertIn("Finish(id, QuietDecision(found->second.prompt.c_str()))", supersede)
 
     def test_delivery_failure_and_expiration_release_the_pending_entry(self):
         start = self.source.index("bool OfferSavePrompt(")
@@ -43,7 +43,7 @@ class SavePromptPendingLifecycleTests(unittest.TestCase):
         self.assertIn("base::BindOnce(&Expire, id)", offer)
         self.assertIn("base::Minutes(2)", offer)
         self.assertIn("if (emitted != SHAAR_OK)", offer)
-        self.assertIn("Finish(id, kDecisionDismiss)", offer)
+        self.assertIn("Finish(id, QuietDecision(prompt))", offer)
 
 
 if __name__ == "__main__":

@@ -16,8 +16,11 @@ public struct SavePromptRequest: Identifiable, Equatable, Sendable {
     public static let browserWindowOffers: Set<Kind> = [.card, .address]
   }
 
+  /// `dismiss` is the user's own "Not now", which Chromium counts as a decline. `ignore` ends an
+  /// offer the user never answered (a closed window, a changed page, the setting turned off), so
+  /// it adds no decline strike against the site.
   public enum Decision: String, Sendable {
-    case save, dismiss, never
+    case save, dismiss, never, ignore
   }
 
   public let id: String
@@ -89,7 +92,7 @@ public struct SavePromptRequest: Identifiable, Equatable, Sendable {
   }
 
   public func decision(_ choice: Decision, matchesSession: Bool) -> Decision {
-    guard matchesSession else { return .dismiss }
+    guard matchesSession else { return .ignore }
     if choice == .never && !allowsNever { return .dismiss }
     return choice
   }

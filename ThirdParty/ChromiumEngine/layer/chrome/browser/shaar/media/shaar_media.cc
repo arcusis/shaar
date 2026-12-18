@@ -356,6 +356,43 @@ bool ValidScopeForTab(shaar::ShaarEngineContext* context,
                                                   *contents);
 }
 
+// The app cancels a screen-sharing request it cannot route to a tab it knows,
+// so getDisplayMedia ends at once instead of at the two-minute expiry (#3849).
+// The scope names the requesting regular profile; there is no window or tab.
+shaar_error_code CancelUnroutedCapture(shaar::ShaarEngineContext* context,
+                                       shaar_engine* engine,
+                                       shaar_scope scope,
+                                       shaar_window* window,
+                                       shaar_tab* tab,
+                                       shaar_bytes bytes,
+                                       shaar_request_id request_id,
+                                       shaar_reply_fn reply,
+                                       void* reply_context,
+                                       shaar_error* error) {
+  if (window || tab || !scope.profile || !reply || !request_id)
+    return Fail(error, SHAAR_INVALID_ARGUMENT,
+                "capture cancel takes a profile scope and no tab");
+  if (!context || !context->profile_services)
+    return Fail(error, SHAAR_NOT_READY, "profile services are unavailable");
+  Profile* profile =
+      context->profile_services->ResolveProfile(engine, scope.profile);
+  if (!profile || profile->IsOffTheRecord())
+    return Fail(error, SHAAR_WRONG_PROFILE, "capture cancel profile is invalid");
+  auto args = ParseArguments(bytes);
+  const std::string* prompt_id = args ? args->FindString("promptID") : nullptr;
+  if (!args || args->FindInt("schemaVersion") != 1 ||
+      !HasOnlyKeys(*args, {"schemaVersion", "promptID"}) || !prompt_id ||
+      prompt_id->empty() || prompt_id->size() > 64)
+    return Fail(error, SHAAR_INVALID_ARGUMENT, "invalid capture cancel");
+  if (!shaar::desktop_capture::CancelForProfile(
+          engine, context->profile_services->ProfileID(engine, scope.profile),
+          *prompt_id))
+    return Fail(error, SHAAR_NOT_FOUND, "capture request is not pending");
+  Reply(ReplyContext{request_id, reply, reply_context},
+        base::DictValue().Set("schemaVersion", 1));
+  return SHAAR_OK;
+}
+
 bool IsMarkedMediaProbe(shaar_engine* engine, content::WebContents* contents) {
   const char* testing = std::getenv("SHAAR_ENGINE_TESTING");
   if (!testing || std::strcmp(testing, "1") != 0 || !engine || !contents)
@@ -1135,6 +1172,10 @@ shaar_error_code HandleMediaOperation(
   if (scope.size < sizeof(shaar_scope) ||
       ((scope.profile != nullptr) == (scope.private_session != nullptr)))
     return Fail(immediate_error, SHAAR_INVALID_ARGUMENT, "invalid media scope");
+  if (operation == SHAAR_OP_MEDIA_CAPTURE_CANCEL)
+    return CancelUnroutedCapture(context, engine, scope, window, tab, bytes,
+                                 request_id, reply, reply_context,
+                                 immediate_error);
   if (scope.private_session && (!context || !context->media_services))
     return Fail(immediate_error, SHAAR_UNSUPPORTED_CAPABILITY,
                 "private media scope validation is not connected");

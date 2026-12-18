@@ -20,6 +20,8 @@ ROOT = Path(__file__).resolve().parents[1]
 # Exit status of a command stopped for printing nothing for its stall limit, as timeout(1) uses.
 STALLED_STATUS = 124
 STALL_DRAIN_SECONDS = 10
+# Local Python test runs (fast gates and hooks) run test directories in parallel; the CI job stays serial.
+LOCAL_PYTHON_TEST_JOBS = ("--jobs", "4")
 
 
 SWIFT_SOURCE_ROOTS = ("Sources", "Tests/TestSupport")
@@ -41,6 +43,18 @@ def swift_source_files(root: Path, scope: str = "full", *, tracked: bool = True,
             files.extend(path.relative_to(root).as_posix() for path in candidates if path.is_file())
     return {name for name in files if name.endswith(".swift")
             and (scope == "full" or not name.startswith("Sources/ShaarVerification/"))}
+
+
+def swift_package_pins(root: Path) -> list[dict]:
+    """Dependency pins from the committed SwiftPM lockfile. A lockfile without pins is an error."""
+    try:
+        lockfile = json.loads((root / "Package.resolved").read_text())
+    except json.JSONDecodeError as error:
+        raise ValueError(f"Package.resolved is not valid JSON: {error}") from error
+    pins = lockfile.get("pins") if isinstance(lockfile, dict) else None
+    if not isinstance(pins, list) or not pins:
+        raise ValueError("Package.resolved has no dependency pins")
+    return pins
 
 
 def file_sha256(path: Path) -> str:

@@ -45,8 +45,8 @@ RULES = (
     # Code shared by every gate or script: run everything.
     Rule(("scripts/ci_support.py", "scripts/ci-checks.py", "scripts/test-python.py",
           "scripts/git_content.py", ".python-version"), python=FULL),
-    Rule((".githooks/*", "scripts/hook*", "scripts/install-hooks.py", "scripts/sensitive_files.py",
-          "scripts/check-sensitive-files.py", "scripts/check-secret-history.py",
+    Rule((".githooks/*", "scripts/hook*", "scripts/install-hooks.py", "scripts/bootstrap.sh",
+          "scripts/sensitive_files.py", "scripts/check-sensitive-files.py", "scripts/check-secret-history.py",
           "scripts/leak_check.py", "scripts/leak-allowlist.json", "scripts/check-content-leaks.py",
           ".gitleaks.toml"), python=("HookTests",)),
     # Package manifests and the build plugin change every Swift target.
@@ -70,6 +70,9 @@ RULES = (
     Rule(("Tests/ShaarEngineABITests/*",), swift=(ABI,)),
     Rule(("Tests/TestSupport/*",), swift=(CORE, APP)),
     Rule(("Tests/Fixtures/*",), python=FULL, swift=(APP,)),
+    # Renderer contracts run under pnpm in CI. The CI test reads their installer; the engine fixture serves
+    # their fixtures.
+    Rule(("Tests/InspectorContractTests/*",), python=("CIPipelineTests", "EngineFixtureTests")),
     # Scripts, by the suites that exercise them.
     Rule(("scripts/check-localization.py", "scripts/compile-localizations.py",
           "scripts/localization-fixture.py", "scripts/test-localization.py",

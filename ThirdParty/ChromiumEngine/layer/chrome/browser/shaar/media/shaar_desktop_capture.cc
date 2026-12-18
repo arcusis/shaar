@@ -336,4 +336,16 @@ shaar_error_code Resolve(shaar_engine* engine,
   return SHAAR_OK;
 }
 
+bool CancelForProfile(shaar_engine* engine,
+                      std::string_view profile_id,
+                      std::string_view prompt_id) {
+  auto found = Pending().find(std::string(prompt_id));
+  if (found == Pending().end() || found->second.engine != engine ||
+      profile_id.empty() || found->second.profile_id != profile_id) {
+    return false;
+  }
+  Cancel(std::string(prompt_id));
+  return true;
+}
+
 }  // namespace shaar::desktop_capture

@@ -99,6 +99,8 @@ TEST(ShaarMediaTest, RegistersItsModuleAndOperationHandler) {
   shaar_media_register(&registry);
   EXPECT_NE(registry.FindModule(SHAAR_MODULE_MEDIA), nullptr);
   EXPECT_EQ(registry.Find(SHAAR_OP_MEDIA_GET_STATE), &HandleMediaOperation);
+  EXPECT_EQ(registry.Find(SHAAR_OP_MEDIA_CAPTURE_CANCEL),
+            &HandleMediaOperation);
 }
 
 namespace {

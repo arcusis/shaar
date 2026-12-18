@@ -40,7 +40,7 @@ What it does, in order:
 3. Signs nested code inside out with the Mac App Distribution identity, hardened runtime and a secure timestamp. Every Chromium helper app or executable gets `Resources/Signing/AppStoreInherit.entitlements` (`com.apple.security.app-sandbox` and `com.apple.security.inherit`). `sign_sandboxed_helper` mirrors `sign_like_upstream` in `release.sh`: it reads the pinned upstream signature (`fetch-engine.sh`) and keeps only `com.apple.security.cs.allow-jit`, falling back to the repository grant for the renderer and GPU helpers. Other upstream grants are dropped and listed in the output. Libraries and the framework are signed without entitlements.
 4. Signs the app with `Resources/Signing/AppStore.entitlements` (App Sandbox, team-prefixed application group for Chromium helper IPC, `cs.allow-jit`, network client, user-selected and Downloads read-write, app-scope security-scoped bookmarks for local file tabs, Bluetooth, camera, microphone, location, print) plus `com.apple.application-identifier` and `com.apple.developer.team-identifier`, which `appstore_signing.py app-entitlements` copies from the checked profile. The profile is embedded as `Contents/embedded.provisionprofile` before signing.
 5. Normalizes permissions on the signed app so installed files are readable and directories are traversable by other users, including when the build runs under `umask 077`. It preserves executability and fails if a regular file lacks other-user read permission. Then it verifies the signature and asserts team `F9Z784RA6D`, hardened runtime, and the App Sandbox on the app and every helper (`com.apple.security.inherit` on helpers only). This avoids App Store Connect error `ITMS-90255` for installer payloads that only root can read.
-6. Scans the signed bundle with `check-private-api.py`, then runs `productbuild --component build/appstore/Shaar.app /Applications --sign <installer identity>` into `build/appstore/Shaar-<version>-<build>.pkg` and checks its signature with `pkgutil`.
+6. Scans the signed bundle with `check-private-api.py` and the reviewed `ThirdParty/ChromiumEngine/mas-private-api-allowlist.txt` (see [[Engine_MAS_Build]]), then runs `productbuild --component build/appstore/Shaar.app /Applications --sign <installer identity>` into `build/appstore/Shaar-<version>-<build>.pkg` and checks its signature with `pkgutil`.
 
 Nothing goes to Apple by default. `--validate` runs `xcrun altool --validate-app` on the package. `--upload` (which requires `--validate` in the same run and a clean checkout) then runs `xcrun altool --upload-app`. `release-appstore.sh` sets the marketing version to `1.0` for the App Store Connect record. The package uses `SHAAR_BUILD_VERSION` from `release-config.sh`, which must exceed every previous upload for this marketing version.
 
@@ -51,15 +51,14 @@ Limits: the engine must be App Sandbox safe before a package with the engine pas
 ## One-time setup
 
 1. In repository settings, set Pages → Source to **GitHub Actions**. In Environments → `github-pages`, add the deployment tag rule `v*`, because the workflow deploys from the release tag ref.
-2. Create `.venv` and install the hash-pinned checker dependencies:
-   `python3.13 -m venv .venv && .venv/bin/python -m pip install --require-hashes --only-binary=:all: -r scripts/release-requirements.txt`.
+2. Create `.venv` with the hash-pinned checker dependencies: `bash scripts/bootstrap.sh` (see [[First_Run_Setup]]).
 3. Build once so SwiftPM fetches Sparkle's tools. Then run `build/swiftpm/default/artifacts/sparkle/Sparkle/bin/generate_keys --account <SHAAR_SPARKLE_KEY_ACCOUNT>` and put the printed public key in `SHAAR_SPARKLE_PUBLIC_ED_KEY`. The private key stays in the login keychain. Keep a private backup of it (`generate_keys -x`): without it, installed copies can never accept another update.
 4. Store notarization credentials as a `notarytool` keychain profile, and pass its name as `NOTARY_PROFILE` when the default in `release.sh` does not match.
 5. The release host needs the `Developer ID Application: Arcusis LTD (F9Z784RA6D)` certificate. `release.sh` signs with the SHA-1 hash that `scripts/signing_identity.py` picks: the valid identity with that name whose certificate expires last. Renew the certificate before it expires and keep the old one until then; never revoke a Developer ID certificate that signed a shipped release, because Gatekeeper then rejects those copies. `SIGN_IDENTITY` overrides the choice.
 
 ## Release history and contract
 
-`scripts/release-config.sh` holds the app contract: **0.3.2 (build 9)**. Published releases:
+`scripts/release-config.sh` holds the app contract: **0.3.3 (build 10)**. Published releases:
 
 | Release | Build | Published | Engine |
 | --- | --- | --- | --- |
@@ -68,6 +67,7 @@ Limits: the engine must be App Sandbox safe before a package with the engine pas
 | v0.3.0 | 4 | 2026-12-09 | `engine-157.0.8103.51-shaar.56` |
 | v0.3.1 | 8 | 2026-12-13 | `engine-157.0.8103.51-shaar.59` |
 | v0.3.2 | 9 | 2026-12-13 | `engine-157.0.8103.51-shaar.61` |
+| v0.3.3 | 10 | 2026-12-17 | `engine-157.0.8103.51-shaar.63` |
 
 The engine tag in `ThirdParty/ChromiumEngine/pin.json` is separate from the app version. See [[Shaar_0.3_Releases]] for the 0.3 scope and limits. `website/src/content.ts` holds one version constant for the public download links and changes only after the release is public. `scripts/sparkle-fixture.json` stays on its pinned v0.1.0 update fixture. The bundle's Info.plist and appcast derive their values from `scripts/release-config.sh` rather than pinning another version.
 

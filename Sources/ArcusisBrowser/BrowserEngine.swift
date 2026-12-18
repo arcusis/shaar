@@ -67,6 +67,8 @@ final class BrowserEngine {
   @ObservationIgnored private let allowedSavePromptKinds: SavePromptKindsProvider
   /// The kind of the last offer this window declined because it does not show that kind.
   private(set) var declinedSavePromptKind: SavePromptRequest.Kind?
+  /// How many offers this window declined because it does not show their kind.
+  private(set) var declinedSavePromptCount = 0
   let lazyPinnedTabs: Bool
   var extensionPanel: ExtensionPanelRoute? {
     didSet {
@@ -285,7 +287,8 @@ final class BrowserEngine {
         self.store?.resolveExternalApp(request.id, accepted: false)
       }
       if let prompt = self.store?.savePrompt {
-        self.runtime.resolveSavePromptRequestID(prompt.id, decision: "dismiss")
+        self.runtime.resolveSavePromptRequestID(
+          prompt.id, decision: SavePromptRequest.Decision.ignore.rawValue)
         self.store?.dismissSavePrompt(prompt.id)
       }
       self.savePromptPresenter.close()
@@ -1666,23 +1669,26 @@ final class BrowserEngine {
     }
   }
 
+  /// Every offer this window declines on its own ends without a user decision.
   private func requestSavePrompt(_ payload: [String: Any]) {
     guard let id = payload["id"] as? String else { return }
+    let ignored = SavePromptRequest.Decision.ignore.rawValue
     guard payload["windowID"] as? String == windowID,
       let kind = (payload["prompt"] as? String).flatMap(SavePromptRequest.Kind.init(rawValue:))
     else {
-      events.resolveSavePrompt(id, windowID: windowID, decision: "dismiss")
+      events.resolveSavePrompt(id, windowID: windowID, decision: ignored)
       return
     }
     guard savePromptKinds.contains(kind) else {
       declinedSavePromptKind = kind
-      events.resolveSavePrompt(id, windowID: windowID, decision: "dismiss")
+      declinedSavePromptCount += 1
+      events.resolveSavePrompt(id, windowID: windowID, decision: ignored)
       return
     }
     guard let store, let request = SavePromptRequest(payload: payload),
       store.requestSavePrompt(request)
     else {
-      events.resolveSavePrompt(id, windowID: windowID, decision: "dismiss")
+      events.resolveSavePrompt(id, windowID: windowID, decision: ignored)
       return
     }
     savePromptPresenter.sync(

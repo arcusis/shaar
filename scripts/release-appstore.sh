@@ -74,7 +74,7 @@ esac
 
 python="${PYTHON:-.venv/bin/python}"
 if [[ ! -x "$python" ]]; then
-  echo "error: $python not found; run: python3.13 -m venv .venv && .venv/bin/python -m pip install --require-hashes --only-binary=:all: -r scripts/release-requirements.txt" >&2
+  echo "error: $python not found; run: bash scripts/bootstrap.sh" >&2
   exit 1
 fi
 source scripts/release-config.sh
@@ -281,8 +281,9 @@ if [[ $(signed_entitlement "$app" 'com.apple.security.application-groups:0') != 
   exit 1
 fi
 
-echo '==> Checking the signed bundle for private API imports'
-"$python" scripts/check-private-api.py "$app"
+echo '==> Checking the signed bundle for private API imports, selectors and methods'
+"$python" scripts/check-private-api.py "$app" \
+  --allowlist ThirdParty/ChromiumEngine/mas-private-api-allowlist.txt
 
 echo '==> Creating the installer package'
 productbuild --component "$app" /Applications --sign "$installer_identity" "$pkg"

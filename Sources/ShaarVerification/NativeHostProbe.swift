@@ -154,6 +154,17 @@ enum NativeHostViewportValidation {
     currentCount > previousCount
   }
 
+  /// The page card's horizontal span inside the visible hosting area. The sidebar sits on the
+  /// leading edge, which is the right edge when the launch language reads right to left.
+  static func expectedPageSpan(
+    visible: CGRect, sidebarWidth: CGFloat, inset: CGFloat, rightToLeft: Bool
+  ) -> (minX: CGFloat, maxX: CGFloat) {
+    let leadingEdge = sidebarWidth + inset
+    return rightToLeft
+      ? (visible.minX + inset, visible.maxX - leadingEdge)
+      : (visible.minX + leadingEdge, visible.maxX - inset)
+  }
+
   /// A trusted popup click can leave a never-shown document rendering. Ask its
   /// host to reread the real window state once, then verify the renderer saw it.
   @MainActor
@@ -1379,8 +1390,9 @@ final class NativeHostProbe {
     let visibleHostingBounds = context.hosting.convert(context.window.contentLayoutRect, from: nil)
     let inset = BrowserChromeLayout.pageCardInset
     let sidebar = context.store.sidebarIsVisible ? BrowserChromeLayout.sidebarWidth : 0
-    let expectedMinX = visibleHostingBounds.minX + sidebar + inset
-    let expectedMaxX = visibleHostingBounds.maxX - inset
+    let (expectedMinX, expectedMaxX) = NativeHostViewportValidation.expectedPageSpan(
+      visible: visibleHostingBounds, sidebarWidth: sidebar, inset: inset,
+      rightToLeft: BrowserLanguage.currentLaunchLanguage.isRightToLeft)
     let expectedWidth = max(0, expectedMaxX - expectedMinX)
     let tolerance: CGFloat = 1
     let containerWithinVisibleHosting =

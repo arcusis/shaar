@@ -94,7 +94,8 @@ PROBE_RUNNERS: tuple[ProbeRunner, ...] = (
         output="evidence"),
     ProbeRunner(
         "save-prompt", "test-shaar-save-prompt.py", 120,
-        (f"{PROBES}/ShaarSavePromptProbe.swift", "Sources/ArcusisBrowser/SavePromptPanel.swift",
+        (f"{PROBES}/ShaarSavePromptProbe.swift", f"{PROBES}/ShaarSavePromptStrikeProbe.swift",
+         "Sources/ArcusisBrowser/SavePromptPanel.swift",
          "Sources/BrowserCore/SavePromptRequest.swift", f"{LAYER}/save_prompts/",
          f"{LAYER}/login/"),
         output="receipt"),

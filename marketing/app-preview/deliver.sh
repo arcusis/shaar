@@ -34,7 +34,9 @@ for mix in mix music-only; do
   ffprobe -v error -show_streams -show_format -of json "$file.mp4" > "$file.json"
 done
 echo "$(( $(date +%s) - start ))" > "$out"/v4-mux-seconds.txt
-ffmpeg -v error -y -i "$name.mp4" -vf "select=eq(n\,30)" -frames:v 1 "$out"/poster.png
+# App Store Connect shows the listing's frame time code as the poster; export the same frame.
+poster_frame=$(python -B poster.py)
+ffmpeg -v error -y -i "$name.mp4" -vf "select=eq(n\,$poster_frame)" -frames:v 1 "$out"/poster.png
 ffmpeg -v error -y -i "$name.mp4" \
   -vf "select=eq(mod(n\,60)\,24)+eq(n\,105)+eq(n\,225)+eq(n\,345)+eq(n\,405)+eq(n\,641),scale=560:315,tile=4x5:padding=4:color=0x09241b" \
   -frames:v 1 "$out"/contact-sheet.png

@@ -10,7 +10,7 @@ price and availability. The App Store Connect API key comes from the environment
 release-appstore.sh: SHAAR_ASC_KEY_ID, SHAAR_ASC_ISSUER_ID and AuthKey_<id>.p8 in
 SHAAR_ASC_PRIVATE_KEYS_DIR or ~/.appstoreconnect/private_keys.
 
-  .venv/bin/python scripts/appstore_listing.py status
+  .venv/bin/python scripts/appstore_listing.py status    # read-only, includes availability drift
   .venv/bin/python scripts/appstore_listing.py apply
   .venv/bin/python scripts/appstore_listing.py media --screenshots <dir> --preview <mp4> [--locale he]
   .venv/bin/python scripts/appstore_listing.py preview --preview <mp4> [--locale he]
@@ -203,19 +203,57 @@ def apply_price(client: Client, app_id: str, pricing: dict) -> None:
     })
 
 
-def apply_availability(client: Client, app_id: str, availability: dict) -> None:
-    excluded = set(availability["excludedTerritories"])
-    wanted_for_new = availability["availableInNewTerritories"]
+def read_availability(client: Client, app_id: str) -> tuple[dict, list[dict]]:
+    """The app's availability record and its territory entries."""
     current = client.call("GET", f"/v1/apps/{app_id}/appAvailabilityV2")["data"]
     entries = all_pages(client, f"/v2/appAvailabilities/{current['id']}/territoryAvailabilities?include=territory&limit=200")
-    wanted = {entry["relationships"]["territory"]["data"]["id"]: entry["relationships"]["territory"]["data"]["id"] not in excluded
-              for entry in entries}
-    if current.get("attributes", {}).get("availableInNewTerritories") != wanted_for_new:
+    return current, entries
+
+
+def entry_territory(entry: dict) -> str:
+    return entry["relationships"]["territory"]["data"]["id"]
+
+
+def wanted_territories(entries: list[dict], availability: dict) -> dict[str, bool]:
+    excluded = set(availability["excludedTerritories"])
+    return {entry_territory(entry): entry_territory(entry) not in excluded for entry in entries}
+
+
+def availability_drift(current: dict, entries: list[dict], availability: dict) -> list[str]:
+    """Each way App Store Connect's availability differs from listing.json, one line per difference."""
+    drift = []
+    live_for_new = current.get("attributes", {}).get("availableInNewTerritories")
+    if live_for_new != availability["availableInNewTerritories"]:
+        drift.append(f"availableInNewTerritories is {live_for_new}, listing.json says "
+                     f"{availability['availableInNewTerritories']}")
+    wanted = wanted_territories(entries, availability)
+    for entry in entries:
+        territory = entry_territory(entry)
+        if entry["attributes"]["available"] != wanted[territory]:
+            drift.append(f"{territory} available is {entry['attributes']['available']}, "
+                         f"listing.json says {wanted[territory]}")
+    for territory in sorted(set(availability["excludedTerritories"]) - wanted.keys()):
+        drift.append(f"{territory} is excluded in listing.json but App Store Connect has no such territory")
+    return drift
+
+
+def availability_summary(current: dict, entries: list[dict]) -> str:
+    """How many territories App Store Connect has on and off, so a status run shows the live numbers."""
+    off = sorted(entry_territory(entry) for entry in entries if not entry["attributes"]["available"])
+    live_for_new = current.get("attributes", {}).get("availableInNewTerritories")
+    return (f"territories: {len(entries) - len(off)} available, {len(off)} unavailable ({', '.join(off) or 'none'}); "
+            f"availableInNewTerritories {live_for_new}")
+
+
+def apply_availability(client: Client, app_id: str, availability: dict) -> None:
+    current, entries = read_availability(client, app_id)
+    wanted = wanted_territories(entries, availability)
+    if current.get("attributes", {}).get("availableInNewTerritories") != availability["availableInNewTerritories"]:
         # A territory availability cannot change this setting; only a new availability record carries it.
-        replace_availability(client, app_id, wanted_for_new, wanted)
+        replace_availability(client, app_id, availability["availableInNewTerritories"], wanted)
         return
     for entry in entries:
-        territory = entry["relationships"]["territory"]["data"]["id"]
+        territory = entry_territory(entry)
         if entry["attributes"]["available"] != wanted[territory]:
             client.patch("territoryAvailabilities", entry["id"], {"available": wanted[territory]})
 
@@ -310,6 +348,10 @@ def print_status(client: Client, listing: dict) -> None:
             counts = [len(client.call("GET", f"/v1/appScreenshotSets/{s['id']}/appScreenshots")["data"]) for s in sets]
             preview_counts = [len(client.call("GET", f"/v1/appPreviewSets/{p['id']}/appPreviews")["data"]) for p in previews]
             print(f"  {loc['attributes']['locale']}: {sum(counts)} screenshots, {sum(preview_counts)} app previews")
+    current, entries = read_availability(client, app_id)
+    print(availability_summary(current, entries))
+    drift = availability_drift(current, entries, listing["availability"])
+    print("availability:", "; ".join(drift) if drift else "matches listing.json")
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -103,15 +103,12 @@ Download the latest `Shaar_<version>_aarch64.dmg` from [Releases](https://github
 
 ## Build from source
 
-You need Xcode 26 with Swift 6.2, plus `bash`, `curl`, `jq`, `rg` and Python 3.13 (see `.python-version`). Create the repository environment once; the bundle, release and test scripts use `.venv/bin/python`:
-
-```sh
-python3.13 -m venv .venv && .venv/bin/python -m pip install --require-hashes --only-binary=:all: -r scripts/release-requirements.txt
-```
+You need Xcode 26 with Swift 6.2, plus `bash`, `curl`, `jq`, `rg` and Python 3.13 (see `.python-version`). The bundle, release and test scripts use the repository's `.venv/bin/python`, which `scripts/bootstrap.sh` creates once per checkout:
 
 ```sh
 git clone https://github.com/arcusis/shaar.git
 cd shaar
+bash scripts/bootstrap.sh
 
 # Build the full app with the pinned Chromium engine
 bash scripts/bundle-app.sh --with-engine

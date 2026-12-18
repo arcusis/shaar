@@ -253,6 +253,16 @@ final class HebrewLocalizationVisualTests: XCTestCase {
         items: importItems, profileName: store.profileName, error: nil, canImport: true,
         onCancel: {}, onImport: {}),
       name: "v02-import.png", size: NSSize(width: 560, height: 480), appearance: light)
+    for (warning, name) in [
+      (BrowserImportWarning.historyUnavailable, "v02-import-history-unavailable.png"),
+      (.historyTruncated, "v02-import-history-truncated.png"),
+    ] {
+      try capture(
+        BrowserImportPreviewView(
+          items: importItems, warnings: [warning], profileName: store.profileName, error: nil,
+          canImport: true, onCancel: {}, onImport: {}),
+        name: name, size: NSSize(width: 560, height: 480), appearance: light)
+    }
 
     let fileMenuTitle = ShellL10n.string("Open File…")
     try capture(

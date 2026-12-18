@@ -99,6 +99,7 @@ struct LibraryPanel: View {
   @State private var removing: UUID?
   @State private var choosingImport = false
   @State private var importPreview: [BrowserImportItem] = []
+  @State private var importWarnings: [BrowserImportWarning] = []
   @State private var importSource: BrowserImportSource = .chrome
   @State private var importError: String?
   @State private var showingImportPreview = false
@@ -239,7 +240,9 @@ struct LibraryPanel: View {
           let url = try result.get()
           let access = url.startAccessingSecurityScopedResource()
           defer { if access { url.stopAccessingSecurityScopedResource() } }
-          importPreview = try await BrowserImport.readOffMain(url, source: importSource).items
+          let batch = try await BrowserImport.readOffMain(url, source: importSource)
+          importPreview = batch.items
+          importWarnings = batch.warnings
           importError = nil
           showingImportPreview = true
         } catch {
@@ -258,6 +261,7 @@ struct LibraryPanel: View {
       isPresented: $showingImportPreview,
       onDismiss: {
         importPreview = []
+        importWarnings = []
         importError = nil
       }
     ) {
@@ -285,8 +289,8 @@ struct LibraryPanel: View {
 
   private var importPreviewSheet: some View {
     BrowserImportPreviewView(
-      items: importPreview, source: importSource, profileName: store.profileName,
-      error: importError,
+      items: importPreview, warnings: importWarnings, source: importSource,
+      profileName: store.profileName, error: importError,
       canImport: Self.canImportPreview(
         items: importPreview, hasBookmarkTree: tree != nil, busy: busy, loading: loading),
       onCancel: { showingImportPreview = false }, onImport: applyImport)

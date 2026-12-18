@@ -1,0 +1,24 @@
+Libraries/libvk_swiftshader.dylib:
+Contents of (__DATA,__objc_classrefs) section
+0000000000ee0f08 0x0 _OBJC_CLASS_$_NSThread
+0000000000ee0f10 0x0 _OBJC_CLASS_$_CAMetalLayer
+0000000000ee0f18 0x0 _OBJC_CLASS_$_NSView
+Contents of (__DATA,__objc_selrefs) section
+     0xe25fcc bounds
+     0xe25fd3 class
+     0xe25fd9 contentsScale
+     0xe25fe7 device
+     0xe25fee drawableSize
+     0xe25ffb isKindOfClass:
+     0xe2600a isMainThread
+     0xe26017 layer
+     0xe2601d nextDrawable
+     0xe2602a present
+     0xe26032 replaceRegion:mipmapLevel:withBytes:bytesPerRow:
+     0xe26063 setDevice:
+     0xe2606e setDrawableSize:
+     0xe2607f setFramebufferOnly:
+     0xe26093 texture
+Contents of (__DATA_CONST,__objc_imageinfo) section
+    version 0
+    flags   0x40 OBJC_IMAGE_HAS_CATEGORY_CLASS_PROPERTIES

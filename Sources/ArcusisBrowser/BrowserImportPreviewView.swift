@@ -30,9 +30,27 @@ enum BrowserImportPreviewCounts {
   }
 }
 
+/// Explains why an import preview holds less history than the selected profile.
+enum BrowserImportWarningCopy {
+  static func message(
+    _ warning: BrowserImportWarning, language: BrowserLanguage = .currentLaunchLanguage
+  ) -> String {
+    switch warning {
+    case .historyUnavailable:
+      PanelsL10n.string(
+        "History could not be read, so only bookmarks will be imported.", language: language)
+    case .historyTruncated:
+      PanelsL10n.string(
+        "History is too long to import in full. Only the most recent visits will be imported.",
+        language: language)
+    }
+  }
+}
+
 struct BrowserImportPreviewView: View {
   static let headingTraits: AccessibilityTraits = .isHeader
   let items: [BrowserImportItem]
+  let warnings: [BrowserImportWarning]
   let source: BrowserImportSource
   let profileName: String
   let error: String?
@@ -41,11 +59,12 @@ struct BrowserImportPreviewView: View {
   let onImport: () -> Void
 
   init(
-    items: [BrowserImportItem], source: BrowserImportSource = .chrome, profileName: String,
-    error: String?, canImport: Bool, onCancel: @escaping () -> Void,
-    onImport: @escaping () -> Void
+    items: [BrowserImportItem], warnings: [BrowserImportWarning] = [],
+    source: BrowserImportSource = .chrome, profileName: String, error: String?, canImport: Bool,
+    onCancel: @escaping () -> Void, onImport: @escaping () -> Void
   ) {
     self.items = items
+    self.warnings = warnings
     self.source = source
     self.profileName = profileName
     self.error = error
@@ -69,6 +88,11 @@ struct BrowserImportPreviewView: View {
         Text(
           BrowserImportPreviewCounts.summary(
             bookmarks: counts.bookmarks, history: counts.history, profileName: profileName))
+        ForEach(warnings, id: \.self) { warning in
+          Label(BrowserImportWarningCopy.message(warning), systemImage: "exclamationmark.triangle")
+            .font(.callout).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
         List(items.prefix(40)) { item in
           VStack(alignment: .leading) {
             HStack {

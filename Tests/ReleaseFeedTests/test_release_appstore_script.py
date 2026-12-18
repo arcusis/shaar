@@ -90,8 +90,7 @@ class ReleaseAppStoreOptionTests(unittest.TestCase):
         result = self._run(env={"PYTHON": str(self.tools / "missing/bin/python")})
 
         self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("python3.13 -m venv .venv", result.stderr)
-        self.assertIn("scripts/release-requirements.txt", result.stderr)
+        self.assertIn("run: bash scripts/bootstrap.sh", result.stderr)
         self.assertNotIn("unexpected", result.stderr)
 
     def test_missing_profile_stops_before_any_tool_runs(self):

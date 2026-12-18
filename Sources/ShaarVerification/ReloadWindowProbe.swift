@@ -79,30 +79,71 @@ final class ReloadWindowProbe {
     }
     checks.append("failed-page Reload recreates a destroyed pinned tab")
 
-    owner.store.nativeRendererGone(
-      retained, profileID: profile.id, status: "renderer_gone", exitCode: 0)
-    let closedFailure = try require(owner.store.rendererFailures[retained], "Missing close case")
-    try expect(runtime.closeWindowID(owner.nativeID), "Engine window closes before Reload")
-    try await wait("retired engine window") { !runtime.isWindowOpenID(owner.nativeID) }
-    _ = owner.store.reloadFailedPage(closedFailure.id)
-    try await wait("replacement managed window") {
-      host.contexts[ownerID]?.nativeID != owner.nativeID
-    }
-    let replacement = try require(host.contexts[ownerID], "No replacement window")
-    try expect(
-      replacement.store === owner.store && !replacement.window.isVisible,
-      "closed engine window rehomes its retained tab into a hidden live window")
-    try await wait("retained page in replacement window") {
-      await document(retained, runtime: runtime)?["href"] as? String == originA.absoluteString
-        && replacement.store.rendererFailures[retained] == nil
-    }
-    checks.append("Reload after engine-window closure rehomes the tab without quitting")
+    checks.append(
+      try await exerciseLostWindow(
+        retained: retained, ownerID: ownerID, originA: originA, host: host))
     checks.append(try await exerciseFreshProfileWindow(originA: originA))
     for (name, elementID) in [("target blank", "blank"), ("window.open", "popup")] {
       checks.append(
         try await exerciseLink(
           name, elementID: elementID, ownerID: ownerID, originA: originA, host: host))
     }
+    checks.append(try await exerciseClosedWindow(ownerID: ownerID, host: host))
+  }
+
+  /// The runtime reports the engine window gone without marking it as closing: the engine
+  /// lost a window nobody asked it to close. The host rebuilds the window around the same
+  /// store, and Reload brings the failed page back in the replacement.
+  private func exerciseLostWindow(
+    retained: UUID, ownerID: UUID, originA: URL, host: NativeBrowserHost
+  ) async throws -> String {
+    let owner = try require(host.contexts[ownerID], "Source window closed before window loss")
+    runtime.closeTabID(retained.uuidString)
+    try await wait("failed page before window loss") {
+      owner.store.rendererFailures[retained] != nil
+    }
+    let failure = try require(owner.store.rendererFailures[retained], "Missing lost-window failure")
+    runtime.retireClosedWindowID(owner.nativeID)
+    try await wait("replacement managed window") {
+      host.contexts[ownerID].map { $0.nativeID != owner.nativeID } ?? false
+    }
+    let replacement = try require(host.contexts[ownerID], "No replacement window")
+    try expect(
+      replacement.store === owner.store && !replacement.window.isVisible,
+      "lost engine window rehomes its retained tab into a hidden live window")
+    // Rebuilding the window may already reopen the selected tab; Reload is the user's action.
+    _ = replacement.store.reloadFailedPage(failure.id)
+    try await wait("retained page in replacement window") {
+      await document(retained, runtime: runtime)?["href"] as? String == originA.absoluteString
+        && replacement.store.rendererFailures[retained] == nil
+        && runtime.windowID(forTabID: retained.uuidString) == replacement.nativeID
+    }
+    try expect(!runtime.isQuitting, "lost-window recovery does not quit")
+    return "Reload after engine-window loss rehomes the tab without quitting"
+  }
+
+  /// A window the engine closes on purpose stays closed even under a failed page (#3726):
+  /// the user or an extension closed it, so neither the close nor Reload may rebuild it.
+  private func exerciseClosedWindow(ownerID: UUID, host: NativeBrowserHost) async throws -> String {
+    let owner = try require(host.contexts[ownerID], "Source window closed before close check")
+    let tab = try require(owner.store.session.selectedPage?.tab.id, "Missing close-check tab")
+    owner.store.nativeRendererGone(tab, profileID: profile.id, status: "renderer_gone", exitCode: 0)
+    let failure = try require(owner.store.rendererFailures[tab], "Missing close-check failure")
+    try expect(
+      owner.store.canReloadFailure(failure.id),
+      "failed page offers Reload before its engine window closes")
+    try expect(runtime.closeWindowID(owner.nativeID), "Engine window closes on request")
+    try await wait("closed managed window") {
+      host.contexts[ownerID] == nil && !runtime.isWindowOpenID(owner.nativeID)
+    }
+    try expect(
+      !owner.store.reloadFailedPage(failure.id),
+      "Reload does not reopen an engine window closed on purpose")
+    try await Task.sleep(for: .milliseconds(500))
+    try expect(
+      host.contexts[ownerID] == nil && !runtime.isQuitting,
+      "engine window closed on purpose stays closed without quitting")
+    return "engine window closed on purpose under a failed page stays closed without quitting"
   }
 
   private func makeHost(

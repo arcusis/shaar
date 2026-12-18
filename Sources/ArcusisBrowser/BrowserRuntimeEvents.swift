@@ -292,7 +292,8 @@ final class BrowserRuntimeEvents {
         if let owner = self.router.client(for: .savePrompt, id: id) {
           _ = self.router.consume(.savePrompt, id: id, windowID: owner.windowID)
         }
-        self.runtime.resolveSavePromptRequestID(id, decision: "dismiss")
+        self.runtime.resolveSavePromptRequestID(
+          id, decision: SavePromptRequest.Decision.ignore.rawValue)
         return
       }
       receive(payload)

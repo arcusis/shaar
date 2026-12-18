@@ -13,9 +13,11 @@ import SwiftUI
 
 /// Installs a real Web Store extension as a global extension into two hidden profiles that do
 /// not have it (#3794). It needs the network and Google's update servers, so only an operator
-/// runs it. Three rounds: no profile has a copy, so only the approved version may install; one
-/// profile has a copy, so the other installs against its manifest; an ID the store does not
-/// serve fails in every profile and the next reconcile retries it.
+/// runs it. The global catalog lists the store extension and an ID the store does not serve, as a
+/// browser that made them global earlier leaves it. Reconcile then downloads the approved version
+/// into both profiles; after one profile loses its copy, it installs again against the other
+/// profile's approved copy; the unserved ID fails in both, shows Install failed, and is retried
+/// by the next reconcile.
 @MainActor
 final class GlobalExtensionInstallProbe {
   private let runtime: ARCShaarRuntime
@@ -149,6 +151,11 @@ final class GlobalExtensionInstallProbe {
       return finish("The engine did not load both profiles.")
     }
     checks["profilesReady"] = true
+    do {
+      try writeCatalog()
+    } catch {
+      return finish("Could not write the global extension catalog: \(error)")
+    }
     let preferences = BrowserPreferencesStore(fileURL: dataRoot.appending(path: "preferences.json"))
     guard
       let model = SharedExtensionSettingsModel.make(
@@ -165,24 +172,27 @@ final class GlobalExtensionInstallProbe {
     let adapter = ShaarExtensionsAdapter(shaar: ShaarRuntimeExtensionsTransport(runtime: runtime))
     let profiles = [profileA, profileB]
 
+    // Neither profile has a copy, so each one downloads the approved version from the store.
     step = "install"
-    do {
-      let result = try await model.recordApprovedInstall(id: extensionID, version: approvedVersion)
-      evidence["firstInstall"] = describe(result)
-    } catch {
-      return finish("Recording the approved install failed: \(error)")
-    }
+    for profile in profiles { await model.reconcile(profileID: profile) }
     checks["installEvents"] = await wait(seconds: 120) {
       profiles.allSatisfy { self.eventCount(self.extensionID, $0, installed: true) >= 1 }
     }
     checks["installedInEveryProfile"] = await installed(in: profiles, adapter: adapter)
     checks["copiesOnDisk"] = extensionDirectories(extensionID).count >= 2
     evidence["copiesOnDisk"] = extensionDirectories(extensionID)
+    checks["missingFailsEverywhere"] = await wait(seconds: 60) {
+      profiles.allSatisfy { self.eventCount(self.missingID, $0, installed: false) >= 1 }
+    }
     await model.reload()
     checks["rowsInstalled"] = rowStates(extensionID, profiles).allSatisfy {
       $0.enabled != nil && !$0.pending && !$0.failed
     }
+    checks["missingRowsFailed"] = rowStates(missingID, profiles).allSatisfy {
+      $0.failed && !$0.pending
+    }
 
+    // Profile A now holds an approved copy, so profile B installs against its manifest.
     step = "approved-copy"
     do {
       try await adapter.manage(profileID: profileB, action: .uninstall(extensionID))
@@ -197,25 +207,13 @@ final class GlobalExtensionInstallProbe {
     let listedInB = await installed(in: [profileB], adapter: adapter)
     checks["approvedCopyReinstall"] = reinstalled && listedInB
 
-    step = "missing"
-    do {
-      let result = try await model.recordApprovedInstall(id: missingID, version: "1.0")
-      evidence["missingInstall"] = describe(result)
-    } catch {
-      return finish("Recording the missing install failed: \(error)")
-    }
-    checks["missingFailsEverywhere"] = await wait(seconds: 60) {
-      profiles.allSatisfy { self.eventCount(self.missingID, $0, installed: false) >= 1 }
-    }
-    await model.reload()
-    checks["missingRowsFailed"] = rowStates(missingID, profiles).allSatisfy {
-      $0.failed && !$0.pending
-    }
+    step = "retry"
     let failures = eventCount(missingID, profileA, installed: false)
     await model.reconcile(profileID: profileA)
     checks["retryOnReconcile"] = await wait(seconds: 60) {
       self.eventCount(self.missingID, profileA, installed: false) > failures
     }
+    await model.reload()
 
     step = "screenshot"
     recordStrings()
@@ -228,6 +226,22 @@ final class GlobalExtensionInstallProbe {
   }
 
   // MARK: - Checks
+
+  /// The global catalog as a browser that made both extensions global earlier left it: the
+  /// store extension at its current version, and an ID the store does not serve.
+  private func writeCatalog() throws {
+    let catalog: [String: Any] = [
+      "schemaVersion": 2,
+      "intents": [
+        ["id": extensionID, "approvedVersion": approvedVersion],
+        ["id": missingID, "approvedVersion": "1.0"],
+      ],
+      "pinned": [String](),
+      "optOuts": [String: [String]](),
+    ]
+    let data = try JSONSerialization.data(withJSONObject: catalog, options: [.sortedKeys])
+    try data.write(to: dataRoot.appending(path: "shared-extensions.json"), options: .atomic)
+  }
 
   private func load(_ profileID: UUID) async -> Bool {
     let failure: Error? = await withCheckedContinuation { continuation in
@@ -277,13 +291,6 @@ final class GlobalExtensionInstallProbe {
     guard let walker = FileManager.default.enumerator(atPath: root.path(percentEncoded: false))
     else { return [] }
     return walker.compactMap { $0 as? String }.filter { $0.hasSuffix("Extensions/\(id)") }.sorted()
-  }
-
-  private func describe(_ result: ShaarSharedInstallResult) -> [String: Int] {
-    [
-      "installed": result.installed.count, "pending": result.pending.count,
-      "failed": result.failed.count,
-    ]
   }
 
   private func recordStrings() {

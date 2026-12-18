@@ -700,6 +700,10 @@
     {
       "file": "ThirdParty/ChromiumEngine/patches/0183-shaar-keep-site-protocol-handlers-in-browser.patch",
       "sha256": "9444fab794ef9fd2b8401d0657de752dcd090d5df67155d7f24b6e64cf19ba81"
+    },
+    {
+      "file": "ThirdParty/ChromiumEngine/patches/0184-shaar-ignored-save-offers.patch",
+      "sha256": "32b46da550d6f5cc9d7d25dc692efcf353e53dec4e58f1fed4066d1f2987ea65"
     }
   ],
   "devtoolsFrontend157": {

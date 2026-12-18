@@ -1,6 +1,6 @@
 # Save offers
 
-Chromium's password manager and Autofill still detect submitted forms. Patch `0066` (with `0115`, `0116` and `0162`) replaces Chromium's own bubbles under `--shaar-embedder`: each offer goes to `shaar::save_prompts::OfferSavePrompt` in the layer (`layer/chrome/browser/shaar/save_prompts/`), which emits a `SHAAR_EVENT_SAVE_PROMPT` `savePromptRequested` event. The bridge (`ChromiumShaarBackend.mm`) checks the envelope and tab ownership, and `BrowserEngine.requestSavePrompt` decides whether the window shows its native save panel or ends the offer with `ignore`.
+Chromium's password manager and Autofill still detect submitted forms. Patch `0066` (with `0115`, `0116`, `0162` and `0184`) replaces Chromium's own bubbles under `--shaar-embedder`: each offer goes to `shaar::save_prompts::OfferSavePrompt` in the layer (`layer/chrome/browser/shaar/save_prompts/`), which emits a `SHAAR_EVENT_SAVE_PROMPT` `savePromptRequested` event. The bridge (`ChromiumShaarBackend.mm`) checks the envelope and tab ownership, and `BrowserEngine.requestSavePrompt` decides whether the window shows its native save panel or ends the offer with `ignore`.
 
 ## Which offers a window shows
 

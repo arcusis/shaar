@@ -356,110 +356,9 @@ final class ShaarSavePromptRenderSurface {
     ].merging(submission.json) { current, _ in current }
   }
 
-  /// Offers ended without a choice must leave the site's address offers in place (#3907), and
-  /// three "Not now" answers must still block the next one as Chromium does.
-  private static func addressStrikes(
-    context: NativeBrowserContext, runtime: ARCShaarRuntime, base: URL
-  ) async -> [String: Any] {
-    let defaults = UserDefaults.standard
-    let key = SavePromptPreferences.cardsAndAddressesKey
-    defer { defaults.removeObject(forKey: key) }
-    var rounds: [[String: Any]] = []
-    defaults.set(false, forKey: key)
-    for round in ShaarSavePromptStrikeRounds.ignored {
-      rounds.append(
-        await ignoredAddressRound(round, context: context, runtime: runtime, base: base))
-    }
-    defaults.set(true, forKey: key)
-    for round in ShaarSavePromptStrikeRounds.declined {
-      rounds.append(
-        await declinedAddressRound(round, context: context, runtime: runtime, base: base))
-    }
-    rounds.append(
-      await blockedAddressRound(
-        ShaarSavePromptStrikeRounds.blocked, context: context, runtime: runtime, base: base))
-    hideWindows()
-    return [
-      "name": "address-strikes",
-      "passed": rounds.allSatisfy { $0["passed"] as? Bool == true },
-      "rounds": rounds,
-      "renderSurfacePresentedSafely": rounds.allSatisfy {
-        $0["renderSurfacePresentedSafely"] as? Bool == true
-      },
-      "renderFrameCaptured": rounds.allSatisfy { $0["renderFrameCaptured"] as? Bool == true },
-      "renderSurfaceOrderedOut": rounds.allSatisfy {
-        $0["renderSurfaceOrderedOut"] as? Bool == true
-      },
-    ]
-  }
-
-  /// The setting is off, so the window ends the offer without showing it.
-  private static func ignoredAddressRound(
-    _ round: Int, context: NativeBrowserContext, runtime: ARCShaarRuntime, base: URL
-  ) async -> [String: Any] {
-    let declinedBefore = context.engine.declinedSavePromptCount
-    var submission = ShaarSavePromptSubmission()
-    let surface = await submit(
-      base.appending(path: "address"),
-      fields: ShaarSavePromptStrikeRounds.addressFields(round: round),
-      context: context, runtime: runtime, into: &submission)
-    let ignored =
-      submission.submitted
-      ? await waitForDeclined(.address, after: declinedBefore, in: context) : false
-    let noPanel = ignored ? await waitForNoPrompt(in: context, duration: .seconds(1)) : false
-    submission.surfaceOrderedOut = surface?.orderOutAndRestore() ?? false
-    hideWindows()
-    return [
-      "round": round, "expected": "ignored", "ignored": ignored, "noPanel": noPanel,
-      "passed": submission.submitted && ignored && noPanel && submission.surfaceOrderedOut,
-    ].merging(submission.json) { current, _ in current }
-  }
-
-  /// The offer appears even after the ignored rounds, and "Not now" declines it.
-  private static func declinedAddressRound(
-    _ round: Int, context: NativeBrowserContext, runtime: ARCShaarRuntime, base: URL
-  ) async -> [String: Any] {
-    var submission = ShaarSavePromptSubmission()
-    let surface = await submit(
-      base.appending(path: "address"),
-      fields: ShaarSavePromptStrikeRounds.addressFields(round: round),
-      context: context, runtime: runtime, into: &submission)
-    let prompt = submission.submitted ? await waitForPrompt(in: context, kind: .address) : nil
-    let actionSent = prompt != nil && click(ShaarSavePromptPanel.dismissIdentifier)
-    let cleared = actionSent ? await waitForCleared(in: context) : false
-    submission.surfaceOrderedOut = surface?.orderOutAndRestore() ?? false
-    hideWindows()
-    return [
-      "round": round, "expected": "offered", "prompt": prompt?.kind.rawValue ?? "",
-      "decision": SavePromptRequest.Decision.dismiss.rawValue, "decisionSent": actionSent,
-      "cleared": cleared,
-      "passed": submission.submitted && prompt?.kind == .address && actionSent && cleared
-        && submission.surfaceOrderedOut,
-    ].merging(submission.json) { current, _ in current }
-  }
-
-  /// Three declines block new address offers on the site, so this one never arrives.
-  private static func blockedAddressRound(
-    _ round: Int, context: NativeBrowserContext, runtime: ARCShaarRuntime, base: URL
-  ) async -> [String: Any] {
-    var submission = ShaarSavePromptSubmission()
-    let surface = await submit(
-      base.appending(path: "address"),
-      fields: ShaarSavePromptStrikeRounds.addressFields(round: round),
-      context: context, runtime: runtime, into: &submission)
-    let noPrompt =
-      submission.submitted ? await waitForNoPrompt(in: context, duration: .seconds(5)) : false
-    submission.surfaceOrderedOut = surface?.orderOutAndRestore() ?? false
-    hideWindows()
-    return [
-      "round": round, "expected": "blocked", "noPrompt": noPrompt,
-      "passed": submission.submitted && noPrompt && submission.surfaceOrderedOut,
-    ].merging(submission.json) { current, _ in current }
-  }
-
   /// Opens a fixture page, fills its fields and clicks submit through trusted input. The caller
   /// orders the returned render surface out once the offer is answered.
-  private static func submit(
+  static func submit(
     _ url: URL, fields: [(String, String)], context: NativeBrowserContext,
     runtime: ARCShaarRuntime, into submission: inout ShaarSavePromptSubmission
   ) async -> ShaarSavePromptRenderSurface? {
@@ -540,7 +439,7 @@ final class ShaarSavePromptRenderSurface {
     ].merging(submission.json) { current, _ in current }
   }
 
-  private static func waitForCleared(in context: NativeBrowserContext) async -> Bool {
+  static func waitForCleared(in context: NativeBrowserContext) async -> Bool {
     markStage("wait-cleared")
     return await wait {
       context.store.savePrompt == nil && promptPanel()?.isVisible != true
@@ -548,7 +447,7 @@ final class ShaarSavePromptRenderSurface {
   }
 
   /// The window declined an offer of `kind` without showing it, after `count` earlier declines.
-  private static func waitForDeclined(
+  static func waitForDeclined(
     _ kind: SavePromptRequest.Kind, after count: Int, in context: NativeBrowserContext
   ) async -> Bool {
     markStage("wait-declined \(kind.rawValue)")
@@ -558,7 +457,7 @@ final class ShaarSavePromptRenderSurface {
     }
   }
 
-  private static func waitForNoPrompt(
+  static func waitForNoPrompt(
     in context: NativeBrowserContext, duration: Duration
   ) async -> Bool {
     markStage("wait-no-prompt")
@@ -681,7 +580,7 @@ final class ShaarSavePromptRenderSurface {
     return false
   }
 
-  private static func waitForPrompt(
+  static func waitForPrompt(
     in context: NativeBrowserContext, kind: SavePromptRequest.Kind
   ) async -> SavePromptRequest? {
     markStage("wait-prompt \(kind.rawValue)")
@@ -709,7 +608,7 @@ final class ShaarSavePromptRenderSurface {
     return !screenFrames.contains { $0.intersects(panel.frame) }
   }
 
-  private static func click(_ identifier: String) -> Bool {
+  static func click(_ identifier: String) -> Bool {
     guard let button = SavePromptButtons.find(promptPanel()?.contentView, identifier: identifier),
       button.isEnabled
     else { return false }
@@ -760,7 +659,7 @@ final class ShaarSavePromptRenderSurface {
     }
   }
 
-  private static func hideWindows() {
+  static func hideWindows() {
     for window in NSApp.windows where window.isVisible {
       window.orderOut(nil)
     }

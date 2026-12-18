@@ -106,9 +106,10 @@ class SavePromptFixtureSubmissionTests(unittest.TestCase):
         self.assertEqual(PROBE.address_hook_count(stages), 2)
 
     def test_address_strike_scenario_turns_the_setting_off_then_declines_three_times(self):
-        source = (ROOT / "Sources" / "ShaarVerification" / "ShaarSavePromptProbe.swift").read_text()
-        start = source.index("private static func addressStrikes(")
-        body = source[start:source.index("private static func ignoredAddressRound(", start)]
+        source = (
+            ROOT / "Sources" / "ShaarVerification" / "ShaarSavePromptStrikeProbe.swift").read_text()
+        start = source.index("static func addressStrikes(")
+        body = source[start:source.index("static func ignoredAddressRound(", start)]
         self.assertLess(body.index("defaults.set(false, forKey: key)"),
                         body.index("ShaarSavePromptStrikeRounds.ignored"))
         self.assertLess(body.index("defaults.set(true, forKey: key)"),

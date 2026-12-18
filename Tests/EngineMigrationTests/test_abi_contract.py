@@ -92,11 +92,23 @@ class EngineABIContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             binary = Path(temporary) / "Chromium Framework"
             # The first literal straddles the 1 MiB read boundary; the second is only a prefix.
-            binary.write_bytes(b"x" * (1024 * 1024 - 5) + b"capture_changed\0"
+            binary.write_bytes(b"x" * (1024 * 1024 - 5) + b"\0capture_changed\0"
                                + b"pip_changedSuffix\0")
             self.assertEqual(
                 CONTRACT.missing_literals(binary, ["capture_changed", "pip_changed", "absent"]),
                 {"pip_changed", "absent"})
+
+    def test_missing_literals_ignores_the_end_of_a_longer_string(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            binary = Path(temporary) / "Chromium Framework"
+            binary.write_bytes(b"\0on_capture_changed\0kind.state_changed\0")
+            self.assertEqual(
+                CONTRACT.missing_literals(binary, ["capture_changed", "state_changed"]),
+                {"capture_changed"})
+            # The byte before the literal sits at the end of the previous 1 MiB read.
+            binary.write_bytes(b"x" * (1024 * 1024 - 1) + b"_capture_changed\0")
+            self.assertEqual(CONTRACT.missing_literals(binary, ["capture_changed"]),
+                             {"capture_changed"})
 
     def test_contract_rejects_engine_that_never_sends_capture_changes(self):
         with tempfile.TemporaryDirectory() as temporary:

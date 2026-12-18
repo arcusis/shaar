@@ -30,7 +30,9 @@ ENGINE_VERSION_TAG = re.compile(r"engine-(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)
 # Engine event payload kinds the app needs and cannot do without. Symbol and header checks pass
 # for an engine built without the code that sends them, so a missing kind turns its feature off
 # with no error. Engine shaar.32 never sent capture_changed, and the capture indicator never
-# appeared (#1769).
+# appeared (#1769). The check only proves the kind is a C string in the framework binary, which
+# catches an engine built without the sender. It does not prove the sender runs; the media
+# probe in the engine fixtures covers that.
 REQUIRED_EVENT_KINDS = {"capture_changed": "camera, microphone and screen capture indicator"}
 
 
@@ -71,15 +73,21 @@ def exported_symbols(binary: Path) -> set[str]:
 
 
 def missing_literals(binary: Path, literals: list[str]) -> set[str]:
-    """Return the literals that the binary does not contain as NUL-terminated C strings."""
-    needles = {literal: literal.encode() + b"\0" for literal in literals}
-    overlap = max(map(len, needles.values()), default=1) - 1
+    """Return the literals that the binary does not contain as whole NUL-terminated C strings.
+
+    A literal only counts when no identifier character comes right before it, so the end of a
+    longer string such as ``on_capture_changed`` does not satisfy ``capture_changed``.
+    """
+    needles = {literal: re.compile(rb"(?<![A-Za-z0-9_])" + re.escape(literal.encode()) + rb"\0")
+               for literal in literals}
+    # Keep the literal, its terminator and the byte before it from the previous read.
+    overlap = max((len(literal.encode()) + 1 for literal in literals), default=0)
     found: set[str] = set()
     tail = b""
     with binary.open("rb") as stream:
         while chunk := stream.read(1024 * 1024):
             window = tail + chunk
-            found.update(literal for literal, needle in needles.items() if needle in window)
+            found.update(literal for literal, needle in needles.items() if needle.search(window))
             tail = window[-overlap:] if overlap else b""
     return set(literals) - found
 

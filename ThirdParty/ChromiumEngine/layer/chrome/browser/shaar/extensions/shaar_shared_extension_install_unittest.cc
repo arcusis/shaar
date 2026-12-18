@@ -22,16 +22,17 @@
 #include "base/values.h"
 #include "base/version.h"
 #include "chrome/browser/extensions/test_extension_system.h"
-#include "chrome/common/scoped_chrome_extensions_client.h"
 #include "chrome/test/base/testing_profile.h"
 #include "components/crx_file/crx_verifier.h"
 #include "components/services/unzip/content/unzip_service.h"
 #include "components/services/unzip/in_process_unzipper.h"
 #include "content/public/test/browser_task_environment.h"
 #include "extensions/browser/disable_reason.h"
+#include "extensions/browser/extension_prefs.h"
 #include "extensions/browser/extension_registrar.h"
 #include "extensions/browser/extension_registry.h"
 #include "extensions/browser/extension_system.h"
+#include "extensions/browser/load_error_reporter.h"
 #include "extensions/browser/sandboxed_unpacker.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/extension_builder.h"
@@ -47,6 +48,10 @@
 
 namespace shaar::extensions_host {
 namespace {
+
+// The ExtensionsClient these tests need is the process-wide one that
+// shaar_global_extension_storage_unittest.cc installs; ExtensionsClient::Set
+// accepts only one per process.
 
 constexpr char kExtensionId[] = "nngceckbapebfimnlniiiahkandclblb";
 constexpr char kUpdateURL[] = "https://clients2.google.com/service/update2/crx";
@@ -391,6 +396,8 @@ base::DictValue ParsedManifest(const char* json) {
 class WebStoreInstallStepTest : public testing::Test {
  protected:
   void SetUp() override {
+    // A rejected package is reported through the process-wide load error reporter.
+    extensions::LoadErrorReporter::Init(/*enable_noisy_errors=*/false);
     unzip::SetUnzipperLaunchOverrideForTesting(
         base::BindRepeating(&unzip::LaunchInProcessUnzipper));
     ASSERT_TRUE(install_dir_.CreateUniqueTempDir());
@@ -449,7 +456,6 @@ class WebStoreInstallStepTest : public testing::Test {
                ->GetInstalledExtension(extension_id) != nullptr;
   }
 
-  extensions::ScopedChromeExtensionsClient extensions_client_;
   content::BrowserTaskEnvironment task_environment_{
       base::test::TaskEnvironment::MainThreadType::IO};
   data_decoder::test::InProcessDataDecoder data_decoder_;
@@ -572,7 +578,6 @@ class ApprovedSharedHomeManifestTest : public testing::Test {
         kExtensionId, base::Version(approved_version));
   }
 
-  extensions::ScopedChromeExtensionsClient extensions_client_;
   content::BrowserTaskEnvironment task_environment_;
   base::ScopedTempDir install_dir_;
   std::unique_ptr<TestingProfile> source_;
@@ -600,12 +605,13 @@ TEST_F(ApprovedSharedHomeManifestTest, IgnoresACopyWaitingForNewPermissions) {
           {extensions::disable_reason::DISABLE_PERMISSIONS_INCREASE});
   EXPECT_FALSE(Find("1.0"));
 
-  // A copy the user turned off is still approved.
-  extensions::ExtensionRegistrar::Get(source_.get())
-      ->EnableExtension(kExtensionId);
-  extensions::ExtensionRegistrar::Get(source_.get())
-      ->DisableExtension(kExtensionId,
-                         {extensions::disable_reason::DISABLE_USER_ACTION});
+  // A copy the user turned off is still approved. The management policy keeps
+  // a permissions-increase copy disabled, so swap its reason in the prefs.
+  auto* prefs = extensions::ExtensionPrefs::Get(source_.get());
+  prefs->RemoveDisableReason(
+      kExtensionId, extensions::disable_reason::DISABLE_PERMISSIONS_INCREASE);
+  prefs->AddDisableReason(kExtensionId,
+                          extensions::disable_reason::DISABLE_USER_ACTION);
   EXPECT_TRUE(Find("1.0"));
 }
 

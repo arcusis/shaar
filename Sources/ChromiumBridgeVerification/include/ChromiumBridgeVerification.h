@@ -158,6 +158,13 @@ FOUNDATION_EXPORT NSDictionary * _Nullable ARCProbeDevToolsDockAudit(
 - (void)probeDevToolsRouteInTabID:(NSString *)tabID operation:(NSInteger)operation
                          payload:(NSDictionary *)payload
                       completion:(void (^)(BOOL))completion;
+/// Evaluates `script` in the DevTools frontend open for a selected Shaar-owned tab (ABI 1.24).
+/// The script may return a promise. Completes with its JSON value, or nil.
+- (void)evaluateProbeDevToolsFrontendForTabID:(NSString *)tabID script:(NSString *)script
+                                   completion:(void (^)(NSString * _Nullable))completion;
+/// PNG of the DevTools frontend open for a selected Shaar-owned tab, or nil (ABI 1.24).
+- (void)captureProbeDevToolsFrontendForTabID:(NSString *)tabID
+                                  completion:(void (^)(NSData * _Nullable))completion;
 /// Engine DevTools window state. Nil unless this process owns a disposable probe root.
 - (void)probeDevToolsUIOpenForTabID:(NSString *)tabID
                          completion:(void (NS_SWIFT_UI_ACTOR ^)(NSNumber * _Nullable open))completion

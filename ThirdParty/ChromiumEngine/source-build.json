@@ -49,7 +49,7 @@
   },
   "layer": {
     "path": "ThirdParty/ChromiumEngine/layer",
-    "sha256": "2f059db0d2eaa8d4969cbcdfe9a790479394b5e994b797cbc282d5dea1aca347",
+    "sha256": "08a537a30992b791e53ce21d39d7f0e0e4df08d607f3d13206de4f7907e07f18",
     "files": {
       "chrome/browser/shaar/BUILD.gn": "e6b5e109994c4123c28ef929cff6eb0d4c91e9404d48296be93f92a8a7b70ca1",
       "chrome/browser/shaar/bookmarks/shaar_bookmarks.cc": "da94500fa2d7b3106d58dcf3afc2f46072c6cc57a6e1868d1cdd132cafa714fd",
@@ -93,7 +93,7 @@
       "chrome/browser/shaar/extensions/shaar_global_extension_transfer.h": "2873b0095c7ae8ae6cfba3ac55d34c2731b94bbb8a12fd6f5f283c1f48a2578b",
       "chrome/browser/shaar/extensions/shaar_shared_extension_install.cc": "6c03be004d14be9b5a53c46028a095a647e4549701e0c7ea5aae7a38ac92b970",
       "chrome/browser/shaar/extensions/shaar_shared_extension_install.h": "58c696eef062b288c01b7996595070f4b298617a8adfa20e1ac4ca9f2cbf140c",
-      "chrome/browser/shaar/extensions/shaar_shared_extension_install_unittest.cc": "50ec700e752f7241f0a709bdd349948de93ecf9ab9730531a96c8734621c7a9e",
+      "chrome/browser/shaar/extensions/shaar_shared_extension_install_unittest.cc": "64e87ff9292456a4171a6e2c24ff56e64287339d2d82d4fac1d0e00b20d1212a",
       "chrome/browser/shaar/extensions/shaar_shared_value_store_cache.cc": "a35764fbc4c76c767e1dc64bd30600d1d5742953b324a30815526b61c1aee66e",
       "chrome/browser/shaar/extensions/shaar_shared_value_store_cache.h": "79463b8d84067228ad83f361eba4e433baba21ef2768e7542897e3ac759cc50b",
       "chrome/browser/shaar/external_app/shaar_external_app.cc": "92670d5b96f19539388fc0c5967927ddf494a3411f6d965b643844d47bbc5e7e",

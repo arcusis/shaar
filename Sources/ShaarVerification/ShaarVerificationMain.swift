@@ -73,6 +73,15 @@ enum ShaarVerificationMain {
     if CommandLine.arguments.contains("--probe-beforeunload-quit") {
       exit(BeforeUnloadQuitProbe.run(arguments: CommandLine.arguments))
     }
+    if CommandLine.arguments.contains("--probe-save-page") {
+      exit(SavePageProbe.run(arguments: CommandLine.arguments))
+    }
+    if CommandLine.arguments.contains("--probe-server-log") {
+      exit(ServerLogProbe.run(arguments: CommandLine.arguments))
+    }
+    if CommandLine.arguments.contains("--probe-global-extension-install") {
+      exit(GlobalExtensionInstallProbe.run(arguments: CommandLine.arguments))
+    }
     if CommandLine.arguments.contains("--probe-platform-prompts") {
       exit(PlatformPromptProbe.run(arguments: CommandLine.arguments))
     }

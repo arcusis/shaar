@@ -39,6 +39,9 @@ BROWSER_VERSION = "157.0.8103.51"
 # uBlock Origin Lite: small, from the Web Store, no install-time prompt beyond host access.
 DEFAULT_EXTENSION = "ddkjiahejlhfcafbddmgiahcphecmpfh"
 MISSING_EXTENSION = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+# Chromium holds BEST_EFFORT tasks, including the CRX download's file writes, until startup
+# completes, which needs a visible tab. Hidden probe windows would wait for the 3 minute failsafe.
+STARTUP_SWITCH = "--enable-features=ImprovedStartupBestEffortDelay:StartupDelayFailsafeTimeout/5s"
 PAGE = """<!doctype html>
 <meta charset="utf-8">
 <title>Global extensions</title>
@@ -72,7 +75,7 @@ def store_version(extension_id):
     raise SystemExit(f"The update server did not offer {extension_id}.")
 
 
-def run_case(executable, framework, port, locale, extension_id, version, shots):
+def run_case(executable, framework, port, locale, extension_id, version, shots, engine_log):
     with tempfile.TemporaryDirectory(prefix="arcusis-engine-probe-") as temporary:
         root = Path(temporary)
         marker = root / ".arcusis-probe"
@@ -83,6 +86,12 @@ def run_case(executable, framework, port, locale, extension_id, version, shots):
         report = root / "report.json"
         environment = dict(os.environ, HOME=str(home), CFFIXED_USER_HOME=str(home),
                            SHAAR_ENGINE_TESTING="1", SHAAR_MOCK_KEYCHAIN="1")
+        switches = [STARTUP_SWITCH]
+        if engine_log:
+            engine_log.mkdir(parents=True, exist_ok=True)
+            switches += ["--enable-logging=stderr",
+                         f"--log-net-log={(engine_log / f'netlog-{locale}.json').resolve()}"]
+        environment["SHAAR_ENGINE_TEST_SWITCHES"] = " ".join(switches)
         command = [str(executable), "--probe-global-extension-install",
                    "--probe-framework", str(framework),
                    "--probe-output", str(report), "--probe-data-dir", str(root),
@@ -102,6 +111,8 @@ def run_case(executable, framework, port, locale, extension_id, version, shots):
             stderr = error.stderr.decode(errors="replace") if isinstance(error.stderr, bytes) \
                 else (error.stderr or "")
         evidence = json.loads(report.read_text()) if report.is_file() else None
+        if engine_log:
+            (engine_log / f"stderr-{locale}.log").write_text(stderr)
         shot = None
         source = root / "global-extensions.png"
         if source.is_file():
@@ -126,6 +137,8 @@ def main():
                         default=ROOT / "build/global-extension-install/receipt.json")
     parser.add_argument("--extension-id", default=DEFAULT_EXTENSION)
     parser.add_argument("--locales", nargs="+", choices=LOCALES, default=list(LOCALES))
+    parser.add_argument("--engine-log", type=Path,
+                        help="Directory for the engine's stderr log and net log, per language")
     options = parser.parse_args()
     executable = options.app / "Contents/MacOS/ShaarVerification"
     framework = options.app / "Contents/Frameworks/Chromium Framework.framework"
@@ -141,7 +154,7 @@ def main():
         thread.start()
         for locale in options.locales:
             case = run_case(executable, framework, server.server_port, locale,
-                            options.extension_id, version, shots)
+                            options.extension_id, version, shots, options.engine_log)
             cases.append(case)
             checks = (case["report"] or {}).get("checks", {})
             failed = sorted(name for name, value in checks.items() if not value)

@@ -4,6 +4,7 @@
 
 import base64
 import importlib.util
+import io
 import json
 import sys
 import tempfile
@@ -139,6 +140,62 @@ class AvailabilityTests(unittest.TestCase):
         self.assertEqual(availability, {"USA": True, "CHN": False})
         linked = [ref["id"] for ref in body["data"]["relationships"]["territoryAvailabilities"]["data"]]
         self.assertEqual(linked, [item["id"] for item in body["included"]])
+
+    def test_drift_lists_each_difference_without_writing(self):
+        client = self.client(False)
+        current, entries = listing_module.read_availability(client, "1")
+        drift = listing_module.availability_drift(
+            current, entries, {"availableInNewTerritories": True, "excludedTerritories": ["CHN"]})
+        self.assertEqual(drift, ["availableInNewTerritories is False, listing.json says True",
+                                 "CHN available is True, listing.json says False"])
+        self.assertEqual(client.writes, [])
+
+    def test_drift_is_empty_when_app_store_connect_matches(self):
+        client = self.client(True)
+        current, entries = listing_module.read_availability(client, "1")
+        drift = listing_module.availability_drift(
+            current, entries, {"availableInNewTerritories": True, "excludedTerritories": []})
+        self.assertEqual(drift, [])
+
+    def test_drift_reports_an_excluded_code_app_store_connect_does_not_have(self):
+        client = self.client(True)
+        current, entries = listing_module.read_availability(client, "1")
+        drift = listing_module.availability_drift(
+            current, entries, {"availableInNewTerritories": True, "excludedTerritories": ["CN"]})
+        self.assertEqual(drift, ["CN is excluded in listing.json but App Store Connect has no such territory"])
+
+
+class StatusTests(unittest.TestCase):
+    def client(self, china_available):
+        entries_path = "/v2/appAvailabilities/av/territoryAvailabilities?include=territory&limit=200"
+        return FakeClient({
+            "/v1/apps/1/appStoreVersions": {"data": [{"id": "v1", "attributes": {
+                "platform": "MAC_OS", "versionString": "1.0", "appStoreState": "WAITING_FOR_REVIEW"}}]},
+            "/v1/appStoreVersions/v1/appStoreVersionLocalizations": {"data": []},
+            "/v1/apps/1/appAvailabilityV2": {"data": {"id": "av", "attributes": {"availableInNewTerritories": True}}},
+            entries_path: {"data": [territory_entry("t1", "USA", True), territory_entry("t2", "CHN", china_available)]},
+        })
+
+    def status(self, client):
+        listing = {"app": {"appleId": "1"},
+                   "availability": {"availableInNewTerritories": True, "excludedTerritories": ["CHN"]}}
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as output:
+            listing_module.print_status(client, listing)
+        return output.getvalue().splitlines()
+
+    def test_status_reports_a_match_and_writes_nothing(self):
+        client = self.client(china_available=False)
+        lines = self.status(client)
+        self.assertEqual(client.writes, [])
+        self.assertEqual(lines[-2:], [
+            "territories: 1 available, 1 unavailable (CHN); availableInNewTerritories True",
+            "availability: matches listing.json"])
+
+    def test_status_reports_drift_and_writes_nothing(self):
+        client = self.client(china_available=True)
+        lines = self.status(client)
+        self.assertEqual(client.writes, [])
+        self.assertEqual(lines[-1], "availability: CHN available is True, listing.json says False")
 
 
 class TokenTests(unittest.TestCase):

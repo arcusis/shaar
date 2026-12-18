@@ -359,6 +359,17 @@ def kill_during_session_saves(process, root, timeout):
     raise RuntimeError(f'Probe exited before session-recovery checkpoint ({process.returncode})')
 
 
+def validate_basic_browsing_report(report, phase):
+    """Every basic-browsing report, CI's included, must carry each check, the unsafe-scheme one too."""
+    checks = report.get('checks') if isinstance(report, dict) else None
+    if (not isinstance(report, dict) or report.get('phase') != phase
+            or report.get('probeMode') != 'basic-browsing' or report.get('passed') is not True
+            or not isinstance(checks, list)
+            or any(not isinstance(check, str) or not check for check in checks)
+            or not BASIC_BROWSING_CHECKS.issubset(checks)):
+        raise RuntimeError('Basic browsing report has wrong phase, mode, or check evidence')
+
+
 def validate_session_recovery_report(report, phase):
     if (not isinstance(report, dict) or report.get('phase') != phase
             or report.get('probeMode') != SESSION_RECOVERY_MODE
@@ -2194,12 +2205,7 @@ def main(argv=None):
             elif options.private_multitab:
                 validate_private_multitab_report(root, phase, report, code)
             elif options.basic_browsing:
-                checks = report.get('checks') if isinstance(report, dict) else None
-                if (not isinstance(report, dict) or report.get('phase') != phase
-                        or report.get('probeMode') != 'basic-browsing' or report.get('passed') is not True
-                        or not isinstance(checks, list) or not BASIC_BROWSING_CHECKS.issubset(checks)
-                        or any(not isinstance(check, str) or not check for check in checks)):
-                    raise RuntimeError('Basic browsing report has wrong phase, mode, or check evidence')
+                validate_basic_browsing_report(report, phase)
             elif options.local_extension_install:
                 evidence_path = root / f'{phase}-local-extension-install.json'
                 try:

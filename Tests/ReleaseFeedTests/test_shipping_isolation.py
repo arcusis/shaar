@@ -4,10 +4,14 @@
 
 """The shipping isolation proof finds private markers on disk and gates release uploads."""
 
+import contextlib
 import importlib.util
+import io
 import json
+import struct
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -19,16 +23,28 @@ isolation = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = isolation
 SPEC.loader.exec_module(isolation)
 
+def write_macho(path, uuid_bytes, magic=0xfeedfacf):
+    """A minimal thin 64-bit Mach-O header with a segment command and then LC_UUID."""
+    segment = struct.pack("<II", 0x19, 72) + bytes(64)
+    uuid_command = struct.pack("<II", 0x1b, 24) + uuid_bytes
+    commands = segment + uuid_command
+    header = struct.pack("<IiiIIIII", magic, 0x0100000C, 0, 6, 2, len(commands), 0, 0)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(header + commands + bytes(16))
+
+
 RUN_ID = "6A5985C5-A6AB-49F9-84E5-06F3C9DDA521"
 PIN = {"releaseTag": "engine-157.0.8103.51-shaar.63", "sha256": "f" * 64}
 
 
 def passing_receipt():
     return {
-        "schema": 1, "passed": True, "commit": "a" * 40, "crashReports": [],
+        "schema": 2, "passed": True, "commit": "a" * 40, "crashReports": [],
         "bundle": {"engineReleaseTag": PIN["releaseTag"], "engineSHA256": PIN["sha256"],
-                   "version": "0.3.3", "build": "10", "configuration": "release"},
-        "signature": {"verifiedDeepStrict": True, "hardenedRuntime": True},
+                   "version": "0.3.3", "build": "10"},
+        "engine": {"matchesPin": True},
+        "signature": {"verifiedDeepStrict": True, "hardenedRuntime": True, "adHoc": True,
+                      "libraryValidationDisabled": True},
         "unsafeNavigation": {"passed": True},
         "privateWindow": {"passed": True},
         "postExitDiskAudit": {"passed": True},
@@ -163,19 +179,80 @@ class DiskAuditTests(unittest.TestCase):
         empty = [isolation.ScanRoot("disposable HOME", self.base / "missing")]
         self.assertFalse(isolation.disk_audit(empty, self.markers)["passed"])
 
-    def test_scan_roots_cover_new_temporary_entries_but_not_older_ones(self):
+    def temp_roots(self):
+        """A user temp directory holding the probe root and HOME, as on the probe host."""
         temp = self.base / "T"
-        (temp / "older").mkdir(parents=True)
-        (temp / "newer").mkdir()
-        cache = self.base / "C"
+        probe, home = temp / "probe", temp / "home"
+        (probe / "Chromium").mkdir(parents=True)
+        home.mkdir()
+        (temp / "com.arcusis.browser.verification").mkdir()
+        return temp, probe, home
 
-        roots = isolation.scan_roots(self.home, temp, {"older"}, [self.probe], cache, "bundle.id")
+    def test_temporary_files_changed_during_the_run_are_searched_wherever_they_are(self):
+        temp, probe, home = self.temp_roots()
+        older = temp / "com.arcusis.browser.verification" / "older"
+        older.write_text("secret-one from an earlier run")
+        time.sleep(0.05)
+        started = time.time()
+        # A new top-level file such as Chromium's scoped temp files, and a new file in a directory
+        # that existed before the run.
+        (temp / ".org.chromium.Chromium.abc123").write_bytes(b"secret-two")
+        (temp / "com.arcusis.browser.verification" / "page").write_bytes(b"secret-three")
+        (probe / "initial.json").write_text("secret-four")
 
-        labels = {(root.label, root.path.name) for root in roots}
-        self.assertIn(("new user temporary entry", "newer"), labels)
-        self.assertNotIn(("new user temporary entry", "older"), labels)
-        self.assertIn(("user cache for the verification bundle", "bundle.id"), labels)
-        self.assertTrue(next(root for root in roots if root.path == self.probe).probe_root)
+        roots = isolation.scan_roots(home, temp, started, [probe], self.base / "C", "bundle.id")
+        audit = isolation.disk_audit(roots, self.markers)
+
+        found = sorted((match["location"], match["marker"], match["path"])
+                       for match in audit["matches"])
+        temp_label = "user temporary directory, changed during the run"
+        self.assertEqual(found, [
+            (temp_label, "b", ".org.chromium.Chromium.abc123"),
+            (temp_label, "c", "com.arcusis.browser.verification/page"),
+        ])
+
+    def test_known_roots_inside_temp_are_searched_once_under_their_own_rules(self):
+        temp, probe, home = self.temp_roots()
+        (probe / "Chromium/Cookies").write_bytes(b"secret-one")
+        (home / "state").write_bytes(b"secret-two")
+
+        roots = isolation.scan_roots(home, temp, time.time() - 60, [probe], self.base / "C",
+                                     "bundle.id")
+        matches = isolation.disk_audit(roots, self.markers)["matches"]
+
+        self.assertEqual(sorted((match["location"], match["path"]) for match in matches),
+                         [("disposable HOME", "state"), ("probe data root", "Chromium/Cookies")])
+        labels = {root.label for root in roots}
+        self.assertIn("user cache for the verification bundle", labels)
+        self.assertTrue(next(root for root in roots if root.path == probe).probe_root)
+
+
+class EngineIdentityTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="isolation-tests-")
+        self.addCleanup(self.temp.cleanup)
+        self.base = Path(self.temp.name)
+        self.app = self.base / "Shaar Verification.app"
+        self.embedded = self.app / "Contents/Frameworks/Chromium Framework.framework"
+        self.pinned = self.base / "Chromium Framework.framework"
+
+    def test_reads_the_linker_uuid(self):
+        path = self.base / "binary"
+        write_macho(path, bytes(range(16)))
+        self.assertEqual(isolation.macho_uuid(path), "00010203-0405-0607-0809-0A0B0C0D0E0F")
+        write_macho(path, bytes(range(16)), magic=0xcafebabe)
+        self.assertIsNone(isolation.macho_uuid(path))
+        path.write_bytes(b"short")
+        self.assertIsNone(isolation.macho_uuid(path))
+        self.assertIsNone(isolation.macho_uuid(self.base / "missing"))
+
+    def test_embedded_engine_must_be_the_pinned_build(self):
+        write_macho(self.embedded / isolation.ENGINE_BINARY, b"\x01" * 16)
+        write_macho(self.pinned / isolation.ENGINE_BINARY, b"\x01" * 16)
+        self.assertTrue(isolation.engine_evidence(self.app, self.pinned)["matchesPin"])
+        write_macho(self.pinned / isolation.ENGINE_BINARY, b"\x02" * 16)
+        self.assertFalse(isolation.engine_evidence(self.app, self.pinned)["matchesPin"])
+        self.assertFalse(isolation.engine_evidence(self.base / "missing.app", self.base)["matchesPin"])
 
 
 class ReceiptCheckTests(unittest.TestCase):
@@ -191,9 +268,20 @@ class ReceiptCheckTests(unittest.TestCase):
         self.assertTrue(self.errors(passing_receipt(), pin=PIN | {"sha256": "0" * 64}))
         self.assertTrue(self.errors(passing_receipt(), version="0.3.4"))
         self.assertTrue(self.errors(passing_receipt(), build="11"))
-        debug = passing_receipt()
-        debug["bundle"]["configuration"] = "debug"
-        self.assertTrue(self.errors(debug))
+        other_engine = passing_receipt()
+        other_engine["engine"]["matchesPin"] = False
+        self.assertTrue(self.errors(other_engine))
+        self.assertTrue(self.errors(passing_receipt() | {"engine": {}}))
+
+    def test_signing_mode_must_be_recorded_and_only_ad_hoc_may_drop_library_validation(self):
+        team = passing_receipt()
+        team["signature"] |= {"adHoc": False, "teamIdentifier": "F9Z784RA6D"}
+        self.assertEqual(self.errors(team), ["library validation is off on a Team ID signature"])
+        team["signature"]["libraryValidationDisabled"] = False
+        self.assertEqual(self.errors(team), [])
+        unrecorded = passing_receipt()
+        del unrecorded["signature"]["libraryValidationDisabled"]
+        self.assertEqual(self.errors(unrecorded), ["signing mode is not recorded"])
 
     def test_any_failed_part_or_crash_is_rejected(self):
         for key, field in (("signature", "hardenedRuntime"), ("signature", "verifiedDeepStrict"),
@@ -217,8 +305,13 @@ class ReceiptCheckTests(unittest.TestCase):
             pin.write_text(json.dumps(PIN))
             arguments = ["check", "--receipt", str(receipt), "--pin", str(pin),
                          "--bundle-version", "0.3.3", "--build-version", "10"]
-            self.assertEqual(isolation.main(arguments + ["--commit", "a" * 40]), 0)
-            self.assertEqual(isolation.main(arguments + ["--commit", "b" * 40]), 1)
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(isolation.main(arguments + ["--commit", "a" * 40]), 0)
+            self.assertIn("ad hoc signature, hardened runtime, library validation off",
+                          output.getvalue())
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(isolation.main(arguments + ["--commit", "b" * 40]), 1)
 
 
 if __name__ == "__main__":

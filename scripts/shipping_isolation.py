@@ -3,12 +3,14 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""Prove unsafe navigation blocking and private-window disk isolation on a release-signed bundle.
+"""Prove unsafe navigation blocking and private-window disk isolation on a release-shaped bundle.
 
-`run` is called by prove-shipping-isolation.sh after it signs the verification bundle like the
-Developer ID release. It launches the hidden basic-browsing and private-window engine fixtures
-with a disposable HOME. After every app process has exited, it searches each file those runs could
-write for the private windows' markers, then writes a receipt. `check` validates that receipt for
+`run` is called by prove-shipping-isolation.sh after it signs the verification bundle with the
+release signing steps. It checks that the embedded engine is the pinned build, launches the hidden
+basic-browsing and private-window engine fixtures with a disposable HOME and, after every app
+process has exited, searches the files those runs could write for the private windows' markers:
+the probe data roots, HOME, the bundle's user cache, and every file in the user temporary directory
+created or changed during the run. It then writes a receipt. `check` validates that receipt for
 `release.sh --upload`. Standard library only.
 """
 
@@ -21,9 +23,12 @@ import os
 import plistlib
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
+import time
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -34,7 +39,12 @@ from engine_fixture import UNSAFE_NAVIGATION_CHECK  # noqa: E402
 from probe_runner import crash_names  # noqa: E402
 
 ROOT = SCRIPTS.parent
-SCHEMA = 1
+# Schema 2 measures the engine and the signing mode instead of trusting the build arguments.
+SCHEMA = 2
+ENGINE_BINARY = 'Versions/Current/Chromium Framework'
+LIBRARY_VALIDATION_OFF = 'com.apple.security.cs.disable-library-validation'
+MH_MAGIC_64 = 0xfeedfacf
+LC_UUID = 0x1b
 FIXTURE_TIMEOUT_SECONDS = 900
 READ_CHUNK_BYTES = 8 << 20
 # Files the fixture harness itself writes into a probe root: its reports, logs, stage markers and
@@ -59,6 +69,10 @@ class ScanRoot:
     label: str
     path: Path
     probe_root: bool = False
+    # When set, only files created or changed at or after this time are searched.
+    changed_since: float | None = None
+    # Resolved directories searched under their own root, so never twice.
+    skip: frozenset[Path] = frozenset()
 
 
 def write_json(path: Path, value) -> None:
@@ -100,15 +114,54 @@ def signing_evidence(app: Path) -> dict:
         adHoc='Signature=adhoc' in details.splitlines(),
         teamIdentifier=team.group(1) if team else None,
         authority=authority.group(1) if authority else None,
+        libraryValidationDisabled=LIBRARY_VALIDATION_OFF in entitlement_keys,
         entitlements=entitlement_keys)
 
 
-def bundle_evidence(app: Path, configuration: str) -> dict:
+def signing_mode(signature: dict) -> str:
+    identity = ('ad hoc' if signature.get('adHoc')
+                else f"Team ID {signature.get('teamIdentifier')}")
+    validation = 'off' if signature.get('libraryValidationDisabled') else 'on'
+    return f'{identity} signature, hardened runtime, library validation {validation}'
+
+
+def macho_uuid(path: Path) -> str | None:
+    """LC_UUID of a thin 64-bit Mach-O file. The linker sets it; re-signing never changes it."""
+    try:
+        with path.open('rb') as stream:
+            header = stream.read(32)
+            if len(header) < 32 or struct.unpack_from('<I', header)[0] != MH_MAGIC_64:
+                return None
+            count, size = struct.unpack_from('<II', header, 16)
+            commands = stream.read(size)
+    except OSError:
+        return None
+    offset = 0
+    for _ in range(count):
+        if offset + 8 > len(commands):
+            return None
+        command, length = struct.unpack_from('<II', commands, offset)
+        if command == LC_UUID and length >= 24 and offset + 24 <= len(commands):
+            return str(uuid.UUID(bytes=commands[offset + 8:offset + 24])).upper()
+        if length < 8:
+            return None
+        offset += length
+    return None
+
+
+def engine_evidence(app: Path, pinned_framework: Path) -> dict:
+    """Whether the bundle embeds the engine build that fetch-engine.sh verified against the pin."""
+    embedded = macho_uuid(app / 'Contents/Frameworks/Chromium Framework.framework' / ENGINE_BINARY)
+    pinned = macho_uuid(pinned_framework / ENGINE_BINARY)
+    return dict(embeddedUUID=embedded, pinnedUUID=pinned,
+                matchesPin=embedded is not None and embedded == pinned)
+
+
+def bundle_evidence(app: Path, pin: dict) -> dict:
     info = plistlib.loads((app / 'Contents/Info.plist').read_bytes())
-    pin = read_json(app / 'Contents/Resources/ChromiumEngine/pin.json') or {}
     return dict(
         identifier=info.get('CFBundleIdentifier'), version=info.get('CFBundleShortVersionString'),
-        build=info.get('CFBundleVersion'), configuration=configuration,
+        build=info.get('CFBundleVersion'),
         engineReleaseTag=pin.get('releaseTag'), engineSHA256=pin.get('sha256'))
 
 
@@ -186,16 +239,31 @@ def markers_in_file(path: Path, markers: list[Marker]) -> list[Marker]:
     return [marker for marker in markers if marker.name in found]
 
 
+def changed_before(path: Path, since: float | None) -> bool:
+    if since is None:
+        return False
+    try:
+        details = path.stat()
+    except OSError:
+        return True
+    # ctime moves on creation, rename and every write, so new and rewritten files both count.
+    return max(details.st_mtime, details.st_ctime) < since
+
+
 def scan(roots: list[ScanRoot], markers: list[Marker]) -> dict:
     """Search every regular file under the roots for any marker, in UTF-8 and UTF-16."""
     matches, scanned, unreadable = [], 0, 0
     for root in roots:
         if not root.path.is_dir():
             continue
-        for directory, _, names in os.walk(root.path):
+        for directory, subdirectories, names in os.walk(root.path):
+            if root.skip:
+                subdirectories[:] = [name for name in subdirectories
+                                     if (Path(directory) / name).resolve() not in root.skip]
             for name in names:
                 path = Path(directory) / name
-                if path.is_symlink() or not path.is_file() or is_harness_output(path, root):
+                if (path.is_symlink() or not path.is_file() or is_harness_output(path, root)
+                        or changed_before(path, root.changed_since)):
                     continue
                 try:
                     found = markers_in_file(path, markers)
@@ -217,29 +285,37 @@ def disk_audit(roots: list[ScanRoot], markers: list[Marker]) -> dict:
     return result
 
 
-def scan_roots(home: Path, temp: Path, temp_before: set[str], probe_roots: list[Path],
+def scan_roots(home: Path, temp: Path, started: float, probe_roots: list[Path],
                cache: Path, identifier: str) -> list[ScanRoot]:
-    """Every place the hidden runs could write: probe roots, HOME, new temp entries, the app cache."""
+    """Every place the hidden runs could write: probe roots, HOME, the app cache, and each file
+    anywhere in the user temporary directory created or changed since the run started."""
     roots = [ScanRoot('probe data root', root, probe_root=True) for root in probe_roots]
     roots.append(ScanRoot('disposable HOME', home))
-    known = {root.resolve() for root in probe_roots} | {home.resolve()}
-    for name in sorted(set(os.listdir(temp)) - temp_before):
-        path = (temp / name).resolve()
-        if path not in known and path.is_dir():
-            roots.append(ScanRoot('new user temporary entry', path))
     roots.append(ScanRoot('user cache for the verification bundle', cache / identifier))
+    known = frozenset(root.path.resolve() for root in roots)
+    roots.append(ScanRoot('user temporary directory, changed during the run', temp,
+                          changed_since=started, skip=known))
     return roots
+
+
+def proof_scope(signature: dict) -> str:
+    return ('ShaarVerification harness bundle: release Swift build with testing enabled, its own '
+            'bundle identifier and no update feed, embedding the pinned engine. Signed with the '
+            f'release signing steps: {signing_mode(signature)}. Synthetic loopback pages, '
+            'disposable HOME, no visible windows or desktop input.')
 
 
 def run(options) -> int:
     app = options.app.resolve()
     signature = signing_evidence(app)
-    bundle = bundle_evidence(app, options.configuration)
+    engine = engine_evidence(app, options.pinned_engine)
+    bundle = bundle_evidence(app, read_json(options.pin) or {})
     evidence = options.receipt.parent
     evidence.mkdir(parents=True, exist_ok=True)
     temp = user_directory('DARWIN_USER_TEMP_DIR')
     cache = user_directory('DARWIN_USER_CACHE_DIR')
-    temp_before = set(os.listdir(temp))
+    # Whole-second slack for file systems with coarse timestamps.
+    started = time.time() - 1
     crashes_before = crash_names()
     home = Path(tempfile.mkdtemp(prefix='shaar-isolation-home-')).resolve()
     navigation_code, navigation_root = run_fixture(
@@ -250,17 +326,17 @@ def run(options) -> int:
     private, markers = private_window_result(private_code, private_root)
     probe_roots = [root for root in (navigation_root, private_root) if root]
     audit = disk_audit(
-        scan_roots(home, temp, temp_before, probe_roots, cache, bundle['identifier'] or ''), markers)
+        scan_roots(home, temp, started, probe_roots, cache, bundle['identifier'] or ''), markers)
     crashes = sorted(crash_names() - crashes_before)
     passed = (signature['verifiedDeepStrict'] and signature['hardenedRuntime']
-              and navigation['passed'] and private['passed'] and audit['passed'] and not crashes)
+              and engine['matchesPin'] and navigation['passed'] and private['passed']
+              and audit['passed'] and not crashes)
     receipt = dict(
         schema=SCHEMA, passed=passed, commit=options.commit,
         createdAt=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'),
-        bundle=bundle, signature=signature, unsafeNavigation=navigation, privateWindow=private,
-        postExitDiskAudit=audit, crashReports=crashes,
-        scope=('Hidden verification bundle signed like the Developer ID release with the hardened '
-               'runtime. Synthetic loopback pages, disposable HOME, no visible windows or desktop input.'))
+        bundle=bundle, engine=engine, signature=signature, unsafeNavigation=navigation,
+        privateWindow=private, postExitDiskAudit=audit, crashReports=crashes,
+        scope=proof_scope(signature))
     write_json(options.receipt, receipt)
     print(json.dumps(receipt, indent=2, sort_keys=True))
     if passed:
@@ -284,7 +360,6 @@ def receipt_errors(receipt, *, commit: str, pin: dict, version: str, build: str)
         'engine SHA-256': (bundle.get('engineSHA256'), pin.get('sha256')),
         'app version': (bundle.get('version'), version),
         'build number': (bundle.get('build'), build),
-        'build configuration': (bundle.get('configuration'), 'release'),
     }
     errors = [f'{name} is {actual!r}, expected {wanted!r}'
               for name, (actual, wanted) in expected.items() if actual != wanted]
@@ -292,6 +367,7 @@ def receipt_errors(receipt, *, commit: str, pin: dict, version: str, build: str)
         'passed': receipt.get('passed'),
         'deep strict signature': signature.get('verifiedDeepStrict'),
         'hardened runtime': signature.get('hardenedRuntime'),
+        'embedded engine matches the pin': (receipt.get('engine') or {}).get('matchesPin'),
         'unsafe navigation blocked': (receipt.get('unsafeNavigation') or {}).get('passed'),
         'private window fixture': (receipt.get('privateWindow') or {}).get('passed'),
         'post-exit disk audit': (receipt.get('postExitDiskAudit') or {}).get('passed'),
@@ -299,16 +375,26 @@ def receipt_errors(receipt, *, commit: str, pin: dict, version: str, build: str)
     errors += [f'{name} did not pass' for name, value in required.items() if value is not True]
     if receipt.get('crashReports') != []:
         errors.append('the proof run left new crash reports')
+    if not isinstance(signature.get('adHoc'), bool) or not isinstance(
+            signature.get('libraryValidationDisabled'), bool):
+        errors.append('signing mode is not recorded')
+    elif signature['libraryValidationDisabled'] and not signature['adHoc']:
+        # Only ad hoc proof bundles may turn it off; a Team ID bundle must prove the shipped shape.
+        errors.append('library validation is off on a Team ID signature')
     return errors
 
 
 def check(options) -> int:
     pin = read_json(options.pin) or {}
-    errors = receipt_errors(read_json(options.receipt), commit=options.commit, pin=pin,
+    receipt = read_json(options.receipt)
+    errors = receipt_errors(receipt, commit=options.commit, pin=pin,
                             version=options.bundle_version, build=options.build_version)
     for error in errors:
         print(f'error: isolation receipt {options.receipt}: {error}', file=sys.stderr)
-    return 1 if errors else 0
+    if errors:
+        return 1
+    print(f'Isolation receipt proves {options.commit}; signing: {signing_mode(receipt["signature"])}')
+    return 0
 
 
 def argument_parser() -> argparse.ArgumentParser:
@@ -318,7 +404,9 @@ def argument_parser() -> argparse.ArgumentParser:
     run_parser.add_argument('--app', type=Path, required=True)
     run_parser.add_argument('--receipt', type=Path, required=True)
     run_parser.add_argument('--commit', required=True)
-    run_parser.add_argument('--configuration', choices=('release', 'debug'), required=True)
+    run_parser.add_argument('--pinned-engine', type=Path, required=True,
+                            help='the engine framework fetch-engine.sh verified against the pin')
+    run_parser.add_argument('--pin', type=Path, default=ROOT / 'ThirdParty/ChromiumEngine/pin.json')
     check_parser = commands.add_parser('check', help='Validate a receipt for a release')
     check_parser.add_argument('--receipt', type=Path, required=True)
     check_parser.add_argument('--commit', required=True)

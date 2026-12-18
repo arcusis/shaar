@@ -1064,5 +1064,24 @@ class QuitExitRunnerTests(unittest.TestCase):
             fixture.validate_quit_exit_report(self.root, 'initial', self.main_report('initial'), 70)
 
 
+class BasicBrowsingReportTests(unittest.TestCase):
+    def report(self, checks):
+        return dict(phase='initial', probeMode='basic-browsing', passed=True, checks=sorted(checks))
+
+    def test_report_with_every_check_passes(self):
+        fixture.validate_basic_browsing_report(self.report(fixture.BASIC_BROWSING_CHECKS), 'initial')
+
+    def test_report_without_the_unsafe_navigation_check_is_rejected(self):
+        checks = fixture.BASIC_BROWSING_CHECKS - {fixture.UNSAFE_NAVIGATION_CHECK}
+        with self.assertRaisesRegex(RuntimeError, 'Basic browsing report'):
+            fixture.validate_basic_browsing_report(self.report(checks), 'initial')
+
+    def test_wrong_phase_mode_or_malformed_checks_are_rejected(self):
+        report = self.report(fixture.BASIC_BROWSING_CHECKS)
+        for bad in (dict(report, phase='restart'), dict(report, probeMode='other'),
+                    dict(report, passed=False), dict(report, checks=report['checks'] + [{}]), None):
+            with self.subTest(report=bad), self.assertRaises(RuntimeError):
+                fixture.validate_basic_browsing_report(bad, 'initial')
+
 if __name__ == '__main__':
     unittest.main()

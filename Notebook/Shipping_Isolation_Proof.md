@@ -5,17 +5,17 @@ Two security claims need proof on a bundle shaped like the one users install, no
 - A page cannot navigate to `file:`, `chrome:`, `devtools:` or `javascript:` URLs.
 - A closed private window leaves no browsing data on disk.
 
-`bash scripts/prove-shipping-isolation.sh` proves both on the probe host (the office mini). Run it from a clean checkout of the release commit; it refuses local changes because the receipt names one commit.
+`bash scripts/prove-shipping-isolation.sh` proves both on the probe host (the office mini). Run it from a clean checkout of the release commit; it refuses local changes because the receipt names one commit. It also refuses `SHAAR_TEST_SHAAR_ENGINE`, `SHAAR_DISTRIBUTION` and `SHAAR_MOCK_KEYCHAIN`, which would switch `bundle-app.sh` to another engine, bundle or keychain.
 
-1. Builds `build/Shaar Verification.app` with `bundle-app.sh --configuration release --with-engine --verification`: the release Swift configuration, the pinned engine, and the same resources and Info.plist as `Shaar.app` ([[Verification_Harness]]).
+1. Builds `build/Shaar Verification.app` with `bundle-app.sh --configuration release --with-engine --verification` ([[Verification_Harness]]). This is not `Shaar.app`: it is the release Swift configuration built with `-enable-testing` and `SHAAR_PACKAGE_VERIFICATION_BUILD=1`, with the `ShaarVerification` executable, its own bundle identifier (`com.arcusis.browser.verification`) and no update feed. It embeds the pinned engine and the app's resources.
 2. Copies it to `build/isolation-proof/` and signs the copy with the release signing functions in `scripts/release-signing.sh`, which `release.sh` also uses: inside out, hardened runtime on every bundle and Mach-O file, each Chromium helper with its pinned upstream entitlements, and the app with `Resources/Signing/Shaar.entitlements`. `assert_release_signed` checks every piece of code, as the release does.
-3. Runs `scripts/shipping_isolation.py run`, which launches two hidden engine fixtures against the signed copy with a disposable `HOME`:
+3. Runs `scripts/shipping_isolation.py run`. It first compares the linker UUID (`LC_UUID`) of the embedded `Chromium Framework` binary with the framework `fetch-engine.sh` verified against `pin.json`; re-signing does not change that UUID, and the proof fails on a mismatch. Then it launches two hidden engine fixtures against the signed copy with a disposable `HOME`:
    - `engine_fixture.py --basic-browsing`. `BasicBrowsingProbe` tries location, `window.open` and link navigation from a live page to each of the four schemes and requires the page to stay put, the `javascript:` URL not to run, and no tab to open. `engine_fixture.py` now requires that check (`UNSAFE_NAVIGATION_CHECK`) in every basic-browsing report, including CI's.
    - `engine_fixture.py --private-window`, both phases, with the in-process disk audit of `PrivateWindowProbe`.
-4. After every app and helper process has exited, searches every file the runs could write for the private windows' markers, in UTF-8 and UTF-16: each phase's private storage value and the private page paths (`private-window-<run>-`, `private-product-<run>`). It searches the probe data roots (all engine and app data; only the harness's own reports at the top level are skipped), the disposable `HOME`, new entries in the user temporary directory, and the user cache directory of the verification bundle. Any match fails.
-5. Writes `build/isolation-proof/receipt.json`: commit, version and build, engine pin, signature (hardened runtime, entitlements), each probe's result, the disk audit, and new crash reports. It deletes the disposable data when the proof passes and keeps it when it fails.
+4. After every app and helper process has exited, searches for the private windows' markers in UTF-8 and UTF-16: each phase's private storage value and the private page paths (`private-window-<run>-`, `private-product-<run>`). It searches every file in the probe data roots (all engine and app data; only the harness's own reports at the top level are skipped), the disposable `HOME` and the verification bundle's user cache directory, plus every file anywhere in the user temporary directory (`DARWIN_USER_TEMP_DIR`) created or changed since the run started, including new top-level files and files in directories that existed before. Any match fails.
+5. Writes `build/isolation-proof/receipt.json`: commit, version and build, engine pin and the measured engine UUIDs, the signature (ad hoc or Team ID, hardened runtime, whether library validation is off, entitlements), each probe's result, the disk audit, and new crash reports. Its `scope` names the signing mode. It deletes the disposable data when the proof passes and keeps it when it fails.
 
-`release.sh --upload` requires `--isolation-receipt <receipt.json>` and runs `shipping_isolation.py check` before it builds: the receipt must name the tag's commit, the pinned engine, the release-config version and build and the release configuration, and every part must have passed with no new crash report. See [[Releasing]].
+`release.sh --upload` requires `--isolation-receipt <receipt.json>` and runs `shipping_isolation.py check` before it builds: the receipt must name the tag's commit, the pinned engine (and the embedded engine must have matched it), and the release-config version and build; every part must have passed with no new crash report. Library validation may only be off on an ad hoc signature. `check` prints the signing mode it accepted. See [[Releasing]].
 
 ## Limits
 
@@ -24,9 +24,11 @@ Two security claims need proof on a bundle shaped like the one users install, no
 - The signed app carries no passkey entitlements or provisioning profile; they need Apple's profile and do not affect navigation or private storage.
 - The disk audit covers the user's writable locations that the app and engine use. It does not cover system-wide logs, such as the unified log.
 
-## Result for 0.3.3
+## Pre-merge trial run (not a release receipt)
 
-2026-12-18, office mini, Shaar 0.3.3 (build 10), engine `engine-157.0.8103.51-shaar.63`. Source: production `f334c5d6` with this change, plus the color-profile fix to `InspectorAICopyProbe.isMaskedPixel` from PR #3913 applied locally. Without that fix the private-window fixture's composed baseline fails on the mini's 1080p display ("Form control pixels were not masked": the capture stores CSS `#808080` as 117 in the display profile), before the restart phase runs. The fix only touches that probe check.
+This run is not a result for any commit, and no release receipt exists yet. [Issue #3793](https://github.com/arcusis/shaar/issues/3793) stays open until a receipt from a clean checkout of a production commit is recorded here.
+
+2026-12-18, office mini, Shaar 0.3.3 (build 10), engine `engine-157.0.8103.51-shaar.63`. Source: production `f334c5d6` with the first version of this change, plus the color-profile fix to `InspectorAICopyProbe.isMaskedPixel` from PR #3913 applied locally. Without that fix the private-window fixture's composed baseline fails on the mini's 1080p display ("Form control pixels were not masked": the capture stores CSS `#808080` as 117 in the display profile), before the restart phase runs. The fix only touches that probe check.
 
 | Part | Result |
 | --- | --- |
@@ -38,6 +40,6 @@ Two security claims need proof on a bundle shaped like the one users install, no
 
 The first audit run found a private page path in the verification bundle's `Cache.db-wal` in the user cache directory. It came from the probe itself: `PrivateWindowProbe` asked the fixture server for its request count through `URLSession.shared`, whose disk cache stored the query URL. The probe now uses an ephemeral session, and the rerun above found nothing. The product's private browsing wrote no marker anywhere.
 
-A receipt for a release commit needs a clean checkout, so it can be produced once #3913 is merged.
+The private-window fixture cannot pass on the mini without #3913, so #3913 must merge before this proof; until a receipt exists, `release.sh --upload` stops. After both are on production, run the proof from a clean checkout of a production commit and record the receipt here.
 
 Related: [[Releasing]], [[Verification_Harness]], [[Security_Posture]].

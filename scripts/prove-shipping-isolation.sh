@@ -7,11 +7,12 @@ set -euo pipefail
 # Proves, on a shipping-shaped bundle, that pages cannot navigate to file:, chrome:, devtools: or
 # javascript: URLs and that a closed private window leaves no browsing data on disk.
 #
-# Builds the hidden verification harness in the release configuration, signs a copy the way
-# release.sh signs Shaar.app (inside out, hardened runtime, release entitlements), then runs the
-# probes and a post-exit disk audit with scripts/shipping_isolation.py. The receipt it writes is
-# what `release.sh --upload --isolation-receipt` requires. Run it on the probe host from a clean
-# checkout of the commit being released:
+# Builds the hidden verification harness in the release configuration, signs a copy with the
+# signing steps release.sh uses for Shaar.app (inside out, hardened runtime, release entitlements),
+# then checks the embedded engine against the pin and runs the probes and a post-exit disk audit
+# with scripts/shipping_isolation.py. The receipt it writes is what
+# `release.sh --upload --isolation-receipt` requires. Run it on the probe host from a clean checkout
+# of the commit being released:
 #   bash scripts/prove-shipping-isolation.sh [--receipt <path>]
 # SIGN_IDENTITY defaults to "-" (ad hoc) for hosts without the Developer ID certificate. An ad hoc
 # signature has no Team ID, so that bundle also turns off library validation; see release-signing.sh.
@@ -43,6 +44,14 @@ if [[ -n "$(git status --porcelain)" ]]; then
   echo 'error: the checkout has local changes; prove a clean checkout of the release commit.' >&2
   exit 1
 fi
+# These switch bundle-app.sh to another engine, bundle path or keychain, while the receipt names
+# the pinned engine and the Developer ID bundle.
+for variable in SHAAR_TEST_SHAAR_ENGINE SHAAR_DISTRIBUTION SHAAR_MOCK_KEYCHAIN; do
+  if [[ -n ${!variable:-} ]]; then
+    echo "error: unset $variable; the proof builds the Developer ID bundle with the pinned engine." >&2
+    exit 1
+  fi
+done
 commit=$(git rev-parse HEAD)
 source scripts/engine-signing.sh
 source scripts/release-signing.sh
@@ -75,4 +84,4 @@ assert_release_signed "$app" "$team_id" || {
 
 echo '==> Running the hidden probes and the post-exit disk audit'
 "$python" scripts/shipping_isolation.py run --app "$app" --receipt "$receipt" \
-  --commit "$commit" --configuration release
+  --commit "$commit" --pinned-engine "$upstream_engine"

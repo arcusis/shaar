@@ -20,6 +20,8 @@ Part of [#3851](https://github.com/arcusis/shaar/issues/3851). The coverage gate
 
 Laptop only: `BrowserStoreSplitView.swift` 138 and 156 run while a real mouse button is down (`NSEvent.pressedMouseButtons`); hosted runners have no mouse. Seen once and not yet fixed: `PrivatePageSleeping.swift` (30-second watch), `ExtensionManagement.swift` (main-queue reply delivery), `RecentDownloadsPopover.swift`, `BrowserStoreConsents.swift` 18-20, `InspectorDetailsView.swift` 206-207. No ShaarVerification line flipped.
 
+Open, test not found: dispatch run 50338497437 covered 66 more ArcusisBrowser lines in its base than two other runs of the same commit. A sign-in watcher reached the Google account-list path (`ProfileAccountSignIn` `watchGoogle`, `evaluate`, `readPhoto`), with `BrowserEngine.navigateCurrentPage` and `DeveloperPageModel.update` 73-78. No unit test puts a sign-in tab on a signed-in Google page, so the flow comes from elsewhere.
+
 ## Rules
 
 - A background loop that sleeps takes its wait or interval as a parameter (`wait:`, `pollInterval:`, `dragCleanupDelay`), so a test drives each step and the branch is covered every run. Keep `catch { return }` and `guard … else { return }` on the line they guard; a default closure body is a line of its own that only the real sleep runs, so prefer a plain `Duration` parameter.

@@ -240,7 +240,9 @@ import SwiftUI
       return detached && open == false
     }
 
-    func retained(_ stage: String) async throws -> Bool {
+    // Opening the docked frontend can reset prefers-color-scheme until the model repairs it,
+    // so while it is open only the language and reduced motion must hold.
+    func retained(_ stage: String, includingDark: Bool = false) async throws -> Bool {
       let state =
         try await model.evaluate(
           """
@@ -257,13 +259,18 @@ import SwiftUI
       ]
       samples[stage, default: [:]].merge(sample) { _, value in value }
       return sample["french"] == true && sample["reducedMotion"] == true
+        && (!includingDark || sample["dark"] == true)
     }
 
-    func verifyAfterClose(_ stage: String) async throws {
-      try await settled(model)
+    // The frontend's late cleanup can reset an override after the close, and the model then
+    // replays it (DeveloperPageModel.observeDock). A sample taken during that replay shows
+    // `applying` and the reset value, so wait for the replay to finish with every override
+    // in effect. A failed replay ends the wait at once.
+    func converged(_ stage: String) async throws -> Bool {
+      if let failure = model.failure { throw DeveloperModeFailure(failure) }
       let stillClosed = await closed(stage)
-      let preserved = try await retained(stage)
-      try expect(stillClosed && preserved && !model.applying && model.failure == nil, check)
+      let preserved = try await retained(stage, includingDark: true)
+      return stillClosed && preserved && !model.applying && model.failure == nil
     }
 
     do {
@@ -297,12 +304,12 @@ import SwiftUI
       }
       try expect(didClose, check)
       check = "closing DevTools reapplies active media overrides"
-      try await wait(check) { try await retained("restoring") }
+      try await wait(check) { try await retained("restoring", includingDark: true) }
       check = "closing built-in DevTools preserves active simulations"
-      try await verifyAfterClose("settled")
+      try await wait(check) { try await converged("settled") }
       check = "active simulations survive delayed DevTools cleanup"
       try await Task.sleep(for: .seconds(1))
-      try await verifyAfterClose("delayed")
+      try await wait(check) { try await converged("delayed") }
     } catch {
       try? record(failed: true)
       if error is CancellationError { throw error }

@@ -17,4 +17,6 @@ The production merge-queue ruleset is checked in as `.github/production-ruleset.
 
 Secret scanning in this repository uses Gitleaks in the commit and CI gates; see [[Commit_Gates]]. Release signing, the hardened runtime, helper entitlements and the Sparkle signature check are described in [[Releasing]]. They run on the release host. This repository does not contain a notarized release artifact.
 
+Unsafe navigation blocking and private-window disk isolation are proven before each upload on a verification bundle signed with the release signing steps (ad hoc on the probe host); see [[Shipping_Isolation_Proof]].
+
 Related: [[Releasing]], [[CI_Pipeline]], [[Build_And_Run]].

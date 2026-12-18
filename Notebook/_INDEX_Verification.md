@@ -8,6 +8,7 @@
 - [[Commit_Gates]]
 - [[Content_Leak_Checks]]
 - [[Security_Posture]]
+- [[Shipping_Isolation_Proof]]
 - [[CI_Run_Time]]
 - [[CI_Parallel_Verification]]
 - [[Engine_Test_Strategy]]

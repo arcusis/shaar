@@ -9,18 +9,20 @@ set -euo pipefail
 # Without flags this is a signing-only dry run: nothing is sent to Apple or GitHub.
 #   bash scripts/release.sh --notes notes.html                      # build + sign + verify
 #   bash scripts/release.sh --notes notes.html --notarize           # + notarize and staple
-#   bash scripts/release.sh --notes notes.html --notarize --upload  # + draft GitHub Release
-#                                   # (run from a clean checkout of the pushed release tag)
+#   bash scripts/release.sh --notes notes.html --notarize --upload --isolation-receipt receipt.json
+#                                   # + draft GitHub Release (run from a clean checkout of the
+#                                   # pushed release tag; receipt from prove-shipping-isolation.sh)
 #   bash scripts/release.sh --notes notes.html --allow-unsigned-update
 #                                   # dry run without the Sparkle EdDSA key
 # Versions, feed and release repository: scripts/release-config.sh. Process: Notebook/Releasing.md.
 cd "$(dirname "$0")/.."
 
 usage() {
-  echo 'Usage: release.sh --notes <notes.html> [--notarize] [--upload] [--allow-unsigned-update] [--allow-no-passkeys] [--with-widevine-cdm]' >&2
+  echo 'Usage: release.sh --notes <notes.html> [--notarize] [--upload --isolation-receipt <receipt.json>] [--allow-unsigned-update] [--allow-no-passkeys] [--with-widevine-cdm]' >&2
   exit 2
 }
 notes=''
+isolation_receipt=''
 notarize=false
 upload=false
 allow_unsigned=false
@@ -31,6 +33,11 @@ while (($#)); do
     --notes)
       if [[ -n "$notes" ]] || (($# < 2)) || [[ "$2" == --* ]]; then usage; fi
       notes="$2"
+      shift 2
+      ;;
+    --isolation-receipt)
+      if [[ -n "$isolation_receipt" ]] || (($# < 2)) || [[ "$2" == --* ]]; then usage; fi
+      isolation_receipt="$2"
       shift 2
       ;;
     --notarize)
@@ -66,6 +73,10 @@ if $upload && ! $notarize; then
   echo 'error: --upload requires --notarize; GitHub must only receive notarized assets.' >&2
   exit 2
 fi
+if $upload && [[ -z "$isolation_receipt" ]]; then
+  echo 'error: --upload requires --isolation-receipt from scripts/prove-shipping-isolation.sh.' >&2
+  exit 2
+fi
 if $upload && $allow_unsigned; then
   echo 'error: --upload cannot ship an update without its Sparkle EdDSA signature.' >&2
   exit 2
@@ -96,6 +107,7 @@ feed() { "$python" scripts/release_feed.py "$@"; }
 release_names=$(feed describe)
 source scripts/release-config.sh
 source scripts/engine-signing.sh
+source scripts/release-signing.sh
 signing_name="Developer ID Application: Arcusis LTD (F9Z784RA6D)"
 team_id="${TEAM_ID:-F9Z784RA6D}"
 notary_profile="${NOTARY_PROFILE:-shaar-notary}"
@@ -149,6 +161,14 @@ if $upload; then
     exit 1
   fi
 fi
+# Unsafe navigation blocking and private-window disk isolation must be proven on a bundle built
+# from this commit and engine and signed the release way (Notebook/Shipping_Isolation_Proof.md).
+if [[ -n "$isolation_receipt" ]]; then
+  echo '==> Checking the shipping isolation proof'
+  "$python" scripts/shipping_isolation.py check --receipt "$isolation_receipt" \
+    --commit "$(git rev-parse HEAD)" --bundle-version "$SHAAR_BUNDLE_VERSION" \
+    --build-version "$SHAAR_BUILD_VERSION"
+fi
 
 rm -rf "$out"
 mkdir -p "$out/entitlements"
@@ -176,58 +196,10 @@ if ((leaks)); then
   exit 1
 fi
 
-sign() { codesign --force --options runtime --timestamp --sign "$sign_identity" "$@"; }
-
-loads_cdm() {
-  case "$(basename "$1")" in
-    "Chromium Helper.app"|"Chromium Helper (Aperitif).app") return 0 ;;
-    *) return 1 ;;
-  esac
-}
-
-sign_like_upstream() {
-  local target="$1" upstream="$2"
-  local entitlements
-  entitlements="$out/entitlements/$(basename "$target").plist"
-  codesign -d --entitlements - --xml "$upstream" > "$entitlements"
-  # Unsigned engine archives carry no entitlements, but V8 still needs JIT under the
-  # hardened runtime: renderer and GPU helpers fall back to the repository JIT grant.
-  if [[ ! -s "$entitlements" ]] && needs_jit "$target"; then
-    cp ThirdParty/ChromiumEngine/signing/jit.entitlements "$entitlements"
-  fi
-  # The Widevine CDM keeps Google's signature, so the utility helpers that load it need
-  # library validation off, as Chrome's own plugin helper has.
-  if $widevine && loads_cdm "$target"; then
-    [[ -s "$entitlements" ]] || cp ThirdParty/ChromiumEngine/signing/cdm-host.entitlements "$entitlements"
-    /usr/libexec/PlistBuddy -c 'Add :com.apple.security.cs.disable-library-validation bool true' \
-      "$entitlements" 2>/dev/null || true
-  fi
-  # Helpers such as app_mode_loader carry no entitlements upstream; codesign rejects an
-  # empty entitlements file, so sign those without one.
-  if [[ -s "$entitlements" ]]; then
-    sign --entitlements "$entitlements" "$target"
-  else
-    sign "$target"
-  fi
-}
-
 echo '==> Signing nested code inside out (Developer ID + hardened runtime)'
+entitlements_dir="$out/entitlements"
 upstream_engine=$(bash scripts/fetch-engine.sh)
-engine="$app/Contents/Frameworks/Chromium Framework.framework"
-sign_engine_item() {
-  case "$1" in
-    "$engine"/Versions/Current/Helpers/*) sign_like_upstream "$1" "$upstream_engine${1#"$engine"}" ;;
-    *) sign "$1" ;;
-  esac
-}
-sign_engine_framework "$engine" sign_engine_item
-# Order and flags follow Sparkle's documentation for re-signing its framework.
-sparkle="$app/Contents/Frameworks/Sparkle.framework"
-sign "$sparkle/Versions/B/XPCServices/Installer.xpc"
-sign --preserve-metadata=entitlements "$sparkle/Versions/B/XPCServices/Downloader.xpc"
-sign "$sparkle/Versions/B/Autoupdate"
-sign "$sparkle/Versions/B/Updater.app"
-sign "$sparkle"
+sign_release_nested_code "$app"
 app_entitlements=Resources/Signing/Shaar.entitlements
 if [[ -f "$provision_profile" ]]; then
   app_entitlements="$out/entitlements/Shaar.plist"
@@ -245,28 +217,8 @@ sign --entitlements "$app_entitlements" "$app"
 
 echo '==> Verifying code signature'
 codesign --verify --deep --strict --verbose=2 "$app"
-# An ad hoc or foreign nested signature still passes --deep --strict, yet dyld library
-# validation kills it at launch and notarization rejects it. Check every piece of code.
-widevine_team_id=EQHXZ8M8AV
 echo "==> Asserting team $team_id and hardened runtime on all bundled code"
-unsigned=0
-while IFS= read -r -d '' item; do
-  details=$(codesign -dvv "$item" 2>&1 || true)
-  # Google signs the Widevine CDM; it must stay that way for Chromium to load it.
-  if $widevine && [[ $item == */Libraries/WidevineCdm/* ]] \
-    && grep -Fxq "TeamIdentifier=$widevine_team_id" <<< "$details"; then
-    continue
-  fi
-  if ! grep -Fxq "TeamIdentifier=$team_id" <<< "$details" \
-    || ! grep -Eq 'flags=0x[0-9a-f]+\([^)]*runtime' <<< "$details"; then
-    echo "  !! ${item#"$app"/} is not signed by $team_id with the hardened runtime" >&2
-    unsigned=1
-  fi
-done < <(
-  find "$app" \( -name '*.app' -o -name '*.xpc' -o -name '*.framework' \) -print0
-  find "$app" -type f -exec sh -c 'case "$(file -b "$1")" in *Mach-O*) exit 0 ;; esac; exit 1' _ {} \; -print0
-)
-((unsigned == 0)) || { echo 'error: not all bundled code is release signed.' >&2; exit 1; }
+assert_release_signed "$app" "$team_id" || { echo 'error: not all bundled code is release signed.' >&2; exit 1; }
 
 notarize_and_staple() {
   echo "==> Notarizing $(basename "$1")"

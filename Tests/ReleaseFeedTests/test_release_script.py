@@ -12,6 +12,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts" / "release.sh"
+SIGNING = REPO / "scripts" / "release-signing.sh"
 
 
 class ReleaseScriptOptionTests(unittest.TestCase):
@@ -48,7 +49,11 @@ class ReleaseScriptOptionTests(unittest.TestCase):
             ("--notes", notes, "--notes", notes),
             ("--notes", notes, "--notarize", "--notarize"),
             ("--notes", notes, "--upload"),
-            ("--notes", notes, "--notarize", "--upload", "--allow-unsigned-update"),
+            ("--notes", notes, "--notarize", "--upload"),
+            ("--notes", notes, "--notarize", "--upload", "--isolation-receipt"),
+            ("--notes", notes, "--isolation-receipt", notes, "--isolation-receipt", notes),
+            ("--notes", notes, "--notarize", "--upload", "--isolation-receipt", notes,
+             "--allow-unsigned-update"),
         )
         for args in cases:
             with self.subTest(args=args):
@@ -91,15 +96,14 @@ class ReleaseScriptOptionTests(unittest.TestCase):
         source = SCRIPT.read_text()
         guard = 'grep -q \'<key>ShaarUseMockKeychain</key>\' "$app/Contents/Info.plist"'
         self.assertIn(guard, source)
-        self.assertLess(source.index(guard), source.index('sign() {'))
+        self.assertLess(source.index(guard), source.index('sign_release_nested_code "$app"'))
 
     def test_every_release_signing_path_enables_and_verifies_hardened_runtime(self):
         source = SCRIPT.read_text()
+        signing = SIGNING.read_text()
 
         self.assertIn(
-            'sign() { codesign --force --options runtime --timestamp '
-            '--sign "$sign_identity" "$@"; }',
-            source,
+            'codesign --force --options runtime --timestamp --sign "$sign_identity" "$@"', signing
         )
         self.assertIn(
             "echo '==> Signing nested code inside out (Developer ID + hardened runtime)'", source
@@ -107,14 +111,31 @@ class ReleaseScriptOptionTests(unittest.TestCase):
         self.assertIn(
             'echo "==> Asserting team $team_id and hardened runtime on all bundled code"', source
         )
-        self.assertIn("grep -Eq 'flags=0x[0-9a-f]+\\([^)]*runtime'", source)
-        self.assertIn("((unsigned == 0)) ||", source)
+        self.assertIn('assert_release_signed "$app" "$team_id" ||', source)
+        self.assertIn("grep -Eq 'flags=0x[0-9a-f]+\\([^)]*runtime'", signing)
+        self.assertIn("((unsigned == 0))", signing)
+
+    def test_only_ad_hoc_proof_bundles_turn_off_library_validation(self):
+        signing = SIGNING.read_text()
+        helper = signing[signing.index("allow_adhoc_libraries() {"):signing.index("loads_cdm() {")]
+
+        self.assertIn("[[ $sign_identity == - ]] || return 0", helper)
+        self.assertIn("com.apple.security.cs.disable-library-validation", helper)
+        self.assertNotIn("disable-library-validation", SCRIPT.read_text())
+
+    def test_upload_checks_the_isolation_receipt_before_building(self):
+        source = SCRIPT.read_text()
+        check = 'scripts/shipping_isolation.py check --receipt "$isolation_receipt"'
+
+        self.assertIn(check, source)
+        self.assertLess(source.index(check), source.index("echo '==> Building engine bundle"))
+        self.assertIn('if $upload && [[ -z "$isolation_receipt" ]]; then', source)
 
     def test_nested_helpers_keep_only_their_upstream_entitlements(self):
-        source = SCRIPT.read_text()
+        source = SIGNING.read_text()
         helper_signing = source[
             source.index("sign_like_upstream() {") :
-            source.index("echo '==> Signing nested code inside out")
+            source.index("sign_release_nested_code() {")
         ]
 
         self.assertIn(

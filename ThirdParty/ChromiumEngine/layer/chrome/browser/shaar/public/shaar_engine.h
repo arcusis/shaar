@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 #define SHAAR_ENGINE_ABI_MAJOR 1u
-#define SHAAR_ENGINE_ABI_MINOR 23u
+#define SHAAR_ENGINE_ABI_MINOR 24u
 #define SHAAR_EXPORT __attribute__((visibility("default")))
 
 typedef struct shaar_engine shaar_engine;
@@ -552,12 +552,12 @@ SHAAR_EXPORT shaar_error_code shaar_tab_close(
 /* Opens Chromium's native print panel for the selected, live tab. */
 SHAAR_EXPORT shaar_error_code shaar_tab_print(
     shaar_tab *, shaar_error *error);
-/* Page formats for shaar_tab_save_page. */
+/* ABI 1.24. Page formats for shaar_tab_save_page. */
 typedef enum {
   SHAAR_SAVE_PAGE_HTML_ONLY = 1,
   SHAAR_SAVE_PAGE_SINGLE_FILE = 2 /* MHTML */
 } shaar_save_page_format;
-/* Starts Chromium's save-page job for the selected, live tab. `path` is an
+/* ABI 1.24. Starts Chromium's save-page job for the selected, live tab. `path` is an
  * absolute UTF-8 file path the user chose in the app; the job is then
  * reported like a download. */
 SHAAR_EXPORT shaar_error_code shaar_tab_save_page(

@@ -20,11 +20,20 @@ export interface ProjectFolderSource {
   observe(listener: () => void): () => void;
 }
 
+/** The part of `IsolatedFileSystemManager` the panel uses. */
+export interface WorkspaceFileSystems {
+  fileSystems(): Persistence.PlatformFileSystem.PlatformFileSystem[];
+  addFileSystem(): Promise<Persistence.PlatformFileSystem.PlatformFileSystem|null>;
+  waitForFileSystems(): Promise<unknown>;
+  addEventListener: Common.ObjectWrapper.ObjectWrapper<
+      Persistence.IsolatedFileSystemManager.EventTypes>['addEventListener'];
+}
+
 export class WorkspaceProjectFolders implements ProjectFolderSource {
-  readonly #manager: Persistence.IsolatedFileSystemManager.IsolatedFileSystemManager;
+  readonly #manager: WorkspaceFileSystems;
 
   constructor(
-      manager: Persistence.IsolatedFileSystemManager.IsolatedFileSystemManager =
+      manager: WorkspaceFileSystems =
           Persistence.IsolatedFileSystemManager.IsolatedFileSystemManager.instance()) {
     this.#manager = manager;
   }

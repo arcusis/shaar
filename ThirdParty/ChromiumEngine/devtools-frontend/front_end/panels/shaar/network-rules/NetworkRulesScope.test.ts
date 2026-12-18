@@ -15,17 +15,32 @@ const DOCUMENT = {schemaVersion: 1, rules: []};
 
 describe('NetworkRulesScope', () => {
   it('reads a store saved before project folders as site rules only', () => {
-    const store = Scope.readStore({schemaVersion: 1, sites: {[FRONT]: DOCUMENT}});
-    assert.deepEqual(store, {schemaVersion: 1, sites: {[FRONT]: DOCUMENT}, projects: {}, siteProjects: {}});
+    const store = Scope.readStore({schemaVersion: 1, sites: {[FRONT]: DOCUMENT}}, undefined);
+    assert.deepEqual(store, {sites: {[FRONT]: DOCUMENT}, projects: {}, siteProjects: {}});
     assert.deepEqual(Scope.scopeFor(store, FRONT), {kind: 'site', key: FRONT});
     assert.strictEqual(Scope.storedDocument(store, Scope.scopeFor(store, FRONT)), DOCUMENT);
   });
 
+  it('keeps project data out of the site setting that older builds rewrite', () => {
+    let store = Scope.withProject(Scope.emptyStore(), FRONT, APP);
+    store = Scope.withDocument(store, Scope.scopeFor(store, FRONT), DOCUMENT);
+    store = Scope.withDocument(store, {kind: 'site', key: API}, {site: 'api'});
+    assert.notStrictEqual(Scope.SITES_SETTING, Scope.PROJECTS_SETTING);
+    assert.deepEqual(Scope.sitesValue(store), {schemaVersion: 1, sites: {[API]: {site: 'api'}}});
+    assert.deepEqual(
+        Scope.projectsValue(store), {schemaVersion: 1, projects: {[APP]: DOCUMENT}, siteProjects: {[FRONT]: APP}});
+
+    // An older build saves only {schemaVersion, sites} under the site setting.
+    const afterDowngrade = Scope.readStore({schemaVersion: 1, sites: {}}, Scope.projectsValue(store));
+    assert.deepEqual(Scope.scopeFor(afterDowngrade, FRONT), {kind: 'project', key: APP});
+    assert.strictEqual(Scope.storedDocument(afterDowngrade, Scope.scopeFor(afterDowngrade, FRONT)), DOCUMENT);
+  });
+
   it('drops malformed stores and invalid site-to-folder links', () => {
-    assert.deepEqual(Scope.readStore(null), Scope.emptyStore());
-    assert.deepEqual(Scope.readStore([]), Scope.emptyStore());
-    const store = Scope.readStore({
-      sites: 'broken',
+    assert.deepEqual(Scope.readStore(null, null), Scope.emptyStore());
+    assert.deepEqual(Scope.readStore([], []), Scope.emptyStore());
+    assert.deepEqual(Scope.readStore({sites: 'broken'}, 'broken'), Scope.emptyStore());
+    const store = Scope.readStore({sites: {}}, {
       projects: [],
       siteProjects: {
         [FRONT]: APP,
@@ -36,7 +51,7 @@ describe('NetworkRulesScope', () => {
         'http://localhost:4001': 7,
       },
     });
-    assert.deepEqual(store, {schemaVersion: 1, sites: {}, projects: {}, siteProjects: {[FRONT]: APP}});
+    assert.deepEqual(store, {sites: {}, projects: {}, siteProjects: {[FRONT]: APP}});
   });
 
   it('accepts only bounded local folder URLs below the root', () => {
@@ -82,7 +97,7 @@ describe('NetworkRulesScope', () => {
   });
 
   it('does not read inherited keys as saved rules', () => {
-    const store = Scope.readStore({sites: {}});
+    const store = Scope.readStore({sites: {}}, {projects: {}});
     assert.isUndefined(Scope.storedDocument(store, {kind: 'site', key: 'toString'}));
     assert.isUndefined(Scope.storedDocument(store, {kind: 'project', key: '__proto__'}));
   });
@@ -98,5 +113,18 @@ describe('NetworkRulesScope', () => {
     assert.strictEqual(Scope.folderName(`${APP}/`), 'app');
     assert.strictEqual(Scope.folderName(OTHER), 'other app');
     assert.strictEqual(Scope.folderName('file:///work/%E0%A4%A'), '%E0%A4%A');
+  });
+
+  it('labels folders that share a last path part with their parents', () => {
+    const labels = Scope.folderLabels([
+      'file:///a/app',
+      'file:///b/app',
+      'file:///x/web/app',
+      'file:///y/web/app',
+      OTHER,
+      'file:///app',
+    ]);
+    assert.deepEqual([...labels.values()], ['a/app', 'b/app', 'x/web/app', 'y/web/app', 'other app', 'file:///app']);
+    assert.deepEqual([...Scope.folderLabels([APP, OTHER]).values()], ['app', 'other app']);
   });
 });

@@ -552,6 +552,17 @@ SHAAR_EXPORT shaar_error_code shaar_tab_close(
 /* Opens Chromium's native print panel for the selected, live tab. */
 SHAAR_EXPORT shaar_error_code shaar_tab_print(
     shaar_tab *, shaar_error *error);
+/* Page formats for shaar_tab_save_page. */
+typedef enum {
+  SHAAR_SAVE_PAGE_HTML_ONLY = 1,
+  SHAAR_SAVE_PAGE_SINGLE_FILE = 2 /* MHTML */
+} shaar_save_page_format;
+/* Starts Chromium's save-page job for the selected, live tab. `path` is an
+ * absolute UTF-8 file path the user chose in the app; the job is then
+ * reported like a download. */
+SHAAR_EXPORT shaar_error_code shaar_tab_save_page(
+    shaar_tab *, shaar_bytes path, shaar_save_page_format format,
+    shaar_error *error);
 SHAAR_EXPORT void *shaar_tab_host_view(shaar_tab *); /* borrowed NSView* */
 /* Verification-only native ownership and display evidence. Caller sets size;
  * every field is derived from the registered Chromium tab and page host. */

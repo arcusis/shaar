@@ -46,6 +46,7 @@
 - [[Renderer_Recovery]]
 - [[Launch_Experience]]
 - [[Page_Context_Actions]]
+- [[Save_Page]]
 - [[Download_Library]]
 - [[Library_Drawer]]
 - [[Bookmark_History]]

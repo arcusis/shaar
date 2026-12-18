@@ -1449,6 +1449,12 @@
         }
       }
     },
+    "Save Page As…": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Save Page As…" } },
+        "he": { "stringUnit": { "state": "translated", "value": "שמירת העמוד בשם…" } }
+      }
+    },
     "Print…": {
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "Print…" } },

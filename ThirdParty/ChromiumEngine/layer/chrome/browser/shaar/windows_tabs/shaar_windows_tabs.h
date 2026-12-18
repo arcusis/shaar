@@ -5,6 +5,7 @@
 #ifndef CHROME_BROWSER_SHAAR_WINDOWS_TABS_SHAAR_WINDOWS_TABS_H_
 #define CHROME_BROWSER_SHAAR_WINDOWS_TABS_SHAAR_WINDOWS_TABS_H_
 
+#include <cstddef>
 #include <optional>
 #include <memory>
 #include <string>
@@ -13,7 +14,9 @@
 #include <unordered_set>
 #include <vector>
 
+#include "base/files/file_path.h"
 #include "chrome/browser/shaar/engine/shaar_engine_context.h"
+#include "content/public/browser/save_page_type.h"
 #include "ui/base/window_open_disposition.h"
 
 class TabStripModel;
@@ -26,6 +29,16 @@ class WebContents;
 struct TabStripSelectionChange;
 
 namespace shaar::windows_tabs {
+
+// Save Page As. macOS PATH_MAX less the terminator.
+inline constexpr size_t kMaxSavePagePathBytes = 1023;
+// Chromium's save type for an ABI format; nothing for a value the ABI does
+// not define.
+std::optional<content::SavePageType> ToSavePageType(
+    shaar_save_page_format format);
+// The path if it is non-empty, at most kMaxSavePagePathBytes, UTF-8 without
+// NUL, absolute, free of `..` and not a directory path; otherwise nothing.
+std::optional<base::FilePath> ValidSavePagePath(shaar_bytes path);
 
 bool AdoptPageWebContents(content::WebContents* source,
                           std::unique_ptr<content::WebContents>* contents,

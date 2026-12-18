@@ -7,11 +7,14 @@
 #include "chrome/browser/shaar/engine/shaar_event_bridge.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
 
+#include <optional>
 #include <string>
 #include <memory>
 #include <unordered_map>
 #include <vector>
 
+#include "base/files/file_path.h"
+#include "content/public/browser/save_page_type.h"
 #include "testing/gtest/include/gtest/gtest.h"
 #include "url/gurl.h"
 
@@ -734,6 +737,66 @@ TEST(ShaarWindowsTabsHandlersTest, FaviconBytesRejectUnregisteredAndAmbiguousSco
 
   scope.private_session = reinterpret_cast<shaar_private_session*>(5);
   EXPECT_EQ(shaar_tab_favicon_png(engine, scope, window, tab, &png, &error),
+            SHAAR_INVALID_ARGUMENT);
+  EXPECT_EQ(error.code, SHAAR_INVALID_ARGUMENT);
+}
+
+shaar_bytes SavePath(const std::string& path) {
+  return {path.data(), path.size()};
+}
+
+bool AcceptsSavePath(const std::string& path) {
+  return ValidSavePagePath(SavePath(path)).has_value();
+}
+
+TEST(ShaarWindowsTabsHandlersTest, SavePageFormatsMapToOneFileTypesOnly) {
+  EXPECT_EQ(ToSavePageType(SHAAR_SAVE_PAGE_HTML_ONLY),
+            content::SAVE_PAGE_TYPE_AS_ONLY_HTML);
+  EXPECT_EQ(ToSavePageType(SHAAR_SAVE_PAGE_SINGLE_FILE),
+            content::SAVE_PAGE_TYPE_AS_MHTML);
+  EXPECT_FALSE(ToSavePageType(static_cast<shaar_save_page_format>(0)).has_value());
+  EXPECT_FALSE(ToSavePageType(static_cast<shaar_save_page_format>(3)).has_value());
+}
+
+TEST(ShaarWindowsTabsHandlersTest, SavePagePathMustBeAnAbsoluteFilePath) {
+  const std::string page = "/tmp/Saved Pages/Release notes.mhtml";
+  const std::optional<base::FilePath> file = ValidSavePagePath(SavePath(page));
+  ASSERT_TRUE(file.has_value());
+  EXPECT_EQ(file->value(), page);
+  EXPECT_TRUE(AcceptsSavePath("/tmp/Saved Pages/\xD7\xA2\xD7\x9E.html"));
+
+  EXPECT_FALSE(ValidSavePagePath({nullptr, 0}).has_value());
+  EXPECT_FALSE(ValidSavePagePath({nullptr, 4}).has_value());
+  EXPECT_FALSE(AcceptsSavePath(""));
+  EXPECT_FALSE(AcceptsSavePath("page.html"));
+  EXPECT_FALSE(AcceptsSavePath("Downloads/page.html"));
+  EXPECT_FALSE(AcceptsSavePath("/tmp/Saved Pages/../other/page.html"));
+  EXPECT_FALSE(AcceptsSavePath("/tmp/Saved Pages/.."));
+  EXPECT_FALSE(AcceptsSavePath("/tmp/Saved Pages/"));
+  EXPECT_FALSE(AcceptsSavePath(std::string("/tmp/a") + '\0' + "b.html"));
+  EXPECT_FALSE(AcceptsSavePath("/tmp/\xFF.html"));
+}
+
+TEST(ShaarWindowsTabsHandlersTest, SavePagePathIsLimitedToPathMaxBytes) {
+  const std::string longest = "/" + std::string(kMaxSavePagePathBytes - 1, 'a');
+  ASSERT_EQ(longest.size(), kMaxSavePagePathBytes);
+  EXPECT_TRUE(AcceptsSavePath(longest));
+  EXPECT_FALSE(AcceptsSavePath(longest + "a"));
+}
+
+TEST(ShaarWindowsTabsHandlersTest, SavePageRejectsBadArgumentsBeforeLookup) {
+  const std::string page = "/tmp/page.mhtml";
+  auto* tab = reinterpret_cast<shaar_tab*>(3);
+  shaar_error error = {};
+  error.size = sizeof(error);
+  EXPECT_EQ(shaar_tab_save_page(nullptr, SavePath(page),
+                                SHAAR_SAVE_PAGE_SINGLE_FILE, &error),
+            SHAAR_INVALID_ARGUMENT);
+  EXPECT_EQ(shaar_tab_save_page(tab, SavePath(page),
+                                static_cast<shaar_save_page_format>(0), &error),
+            SHAAR_INVALID_ARGUMENT);
+  EXPECT_EQ(shaar_tab_save_page(tab, SavePath("page.mhtml"),
+                                SHAAR_SAVE_PAGE_SINGLE_FILE, &error),
             SHAAR_INVALID_ARGUMENT);
   EXPECT_EQ(error.code, SHAAR_INVALID_ARGUMENT);
 }

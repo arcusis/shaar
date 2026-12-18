@@ -41,6 +41,8 @@ This run is not a result for any commit, and no release receipt exists yet. [Iss
 
 The first audit run found a private page path in the verification bundle's `Cache.db-wal` in the user cache directory. It came from the probe itself: `PrivateWindowProbe` asked the fixture server for its request count through `URLSession.shared`, whose disk cache stored the query URL. The probe now uses an ephemeral session, and the rerun above found nothing. The product's private browsing wrote no marker anywhere.
 
+A second trial ran the reviewed script (`a78718bb`) merged with #3913 (`33c4ed30`) in a clean clone on the mini, as local merge commit `4398b508`, on 2026-12-18. It passed end to end in 8 minutes: the embedded engine UUID matched the shaar.63 framework (`4C4C44E6-5555-3144-A124-F874F0260F43`), unsafe navigation and the private window (run `2EBDC297-B097-44BE-A9E2-D353A0EFCF4F`) passed, the audit searched 3090 files across the probe roots, `HOME`, the user cache and the files changed in the user temporary directory with no match and none unreadable, and there were no new crash reports. `check` accepted the receipt for that commit. It is still not a release receipt.
+
 The private-window fixture cannot pass on the mini without #3913, so #3913 must merge before this proof; until a receipt exists, `release.sh --upload` stops. After both are on production, run the proof from a clean checkout of a production commit and record the receipt here.
 
 Related: [[Releasing]], [[Verification_Harness]], [[Security_Posture]].

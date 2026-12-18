@@ -43,7 +43,7 @@ class SavePromptTrustedTextTests(unittest.TestCase):
         self.assertIn('"offer:event-rejected"', prompt_source)
         harness = FIXTURE.read_text()
         self.assertIn('DIAGNOSTIC_PREFIX = "SHAAR_SAVE_PROMPT_DIAGNOSTIC "', harness)
-        self.assertIn('"diagnosticStages": diagnostic_stages(run.output)', harness)
+        self.assertIn('"diagnosticStages": stages', harness)
         self.assertIn('if stage in DIAGNOSTIC_STAGES:', harness)
         for hook in ("password", "card", "address"):
             with self.subTest(hook=hook):

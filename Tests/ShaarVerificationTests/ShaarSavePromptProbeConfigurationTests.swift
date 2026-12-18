@@ -15,8 +15,22 @@ import Testing
         .declinedPassword,
         .dismiss(.card), .save(.card),
         .dismiss(.address), .save(.address),
+        .addressStrikes,
       ])
     #expect(ShaarSavePromptProbeScenario.selected(passwordOnly: true) == [.declinedPassword])
+    #expect(
+      ShaarSavePromptProbeScenario.selected(passwordOnly: false, ignoredOffersSupported: false)
+        == [.declinedPassword, .dismiss(.card), .save(.card), .dismiss(.address), .save(.address)])
+  }
+
+  @Test func strikeRoundsIgnoreThreeOffersThenDeclineThreeAndExpectTheSeventhBlocked() {
+    #expect(Array(ShaarSavePromptStrikeRounds.ignored) == [1, 2, 3])
+    #expect(Array(ShaarSavePromptStrikeRounds.declined) == [4, 5, 6])
+    #expect(ShaarSavePromptStrikeRounds.blocked == 7)
+    let streets = (1...7).compactMap { round in
+      ShaarSavePromptStrikeRounds.addressFields(round: round).first { $0.0 == "address-street" }?.1
+    }
+    #expect(Set(streets).count == 7)
   }
 
   @Test func cardFixtureExpiryRemainsInTheFuture() {
@@ -122,7 +136,7 @@ import Testing
     #expect(json["scenario"] as? String == "dismiss:card")
     #expect(json["stage"] as? String == "wait-prompt card")
     #expect(json["completedScenarios"] as? Int == 1)
-    #expect(json["totalScenarios"] as? Int == 5)
+    #expect(json["totalScenarios"] as? Int == 6)
     #expect(progress.rows.count == 1)
   }
 

@@ -27,7 +27,7 @@ class SavePromptDecisionScopeTests(unittest.TestCase):
         self.assertIn("found->second.engine != engine", decision)
         self.assertIn("found->second.contents != contents", decision)
         self.assertIn("if (!IsCurrent(found->second))", decision)
-        self.assertIn("Finish(request_id, kDecisionDismiss)", decision)
+        self.assertIn("Finish(request_id, QuietDecision(found->second.prompt.c_str()))", decision)
 
     def test_current_selection_must_match_tab_window_profile_and_page(self):
         start = self.source.index("bool IsCurrent(")

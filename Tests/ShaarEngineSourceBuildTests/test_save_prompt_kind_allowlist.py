@@ -37,7 +37,7 @@ class SavePromptKindAllowlistTests(unittest.TestCase):
         registry_access = offer.index("FindSelectedRegularTab", guard)
         self.assertLess(guard, decline)
         self.assertLess(decline, registry_access)
-        self.assertIn("std::move(decision).Run(kDecisionDismiss)", offer)
+        self.assertIn("std::move(decision).Run(QuietDecision(prompt))", offer)
 
 
 if __name__ == "__main__":

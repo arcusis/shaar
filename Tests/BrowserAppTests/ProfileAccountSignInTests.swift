@@ -94,7 +94,7 @@ struct ProfileAccountSignInTests {
     runtime.onSavePromptRequest?(payload)
 
     #expect(flow.store.savePrompt == nil)
-    #expect(runtime.resolvedSavePrompts == ["101:dismiss"])
+    #expect(runtime.resolvedSavePrompts == ["101:ignore"])
     #expect(!events.router.owns(.savePrompt, id: "101"))
     #expect(NSApp.windows.compactMap { $0 as? ShaarSavePromptPanel }.allSatisfy { !$0.isVisible })
   }
@@ -123,7 +123,7 @@ struct ProfileAccountSignInTests {
       origin: "https://accounts.google.com", pageURL: popupURL)
     runtime.onSavePromptRequest?(payload)
 
-    #expect(runtime.resolvedSavePrompts == ["102:dismiss"])
+    #expect(runtime.resolvedSavePrompts == ["102:ignore"])
     #expect(!events.router.owns(.savePrompt, id: "102"))
     #expect(NSApp.windows.compactMap { $0 as? ShaarSavePromptPanel }.allSatisfy { !$0.isVisible })
   }
@@ -166,7 +166,7 @@ struct ProfileAccountSignInTests {
 
     #expect(store.savePrompt == nil)
     #expect(engine.declinedSavePromptKind == .password)
-    #expect(runtime.resolvedSavePrompts == ["103:dismiss"])
+    #expect(runtime.resolvedSavePrompts == ["103:ignore"])
     #expect(!events.router.owns(.savePrompt, id: "103"))
 
     runtime.onSavePromptRequest?(
@@ -181,7 +181,7 @@ struct ProfileAccountSignInTests {
 
     store.resolveSavePrompt("104", decision: .save)
     #expect(store.savePrompt == nil)
-    #expect(runtime.resolvedSavePrompts == ["103:dismiss", "104:save"])
+    #expect(runtime.resolvedSavePrompts == ["103:ignore", "104:save"])
     #expect(!events.router.owns(.savePrompt, id: "104"))
 
     defaults.set(false, forKey: SavePromptPreferences.cardsAndAddressesKey)
@@ -193,7 +193,8 @@ struct ProfileAccountSignInTests {
 
     #expect(store.savePrompt == nil)
     #expect(engine.declinedSavePromptKind == .address)
-    #expect(runtime.resolvedSavePrompts == ["103:dismiss", "104:save", "105:dismiss"])
+    #expect(engine.declinedSavePromptCount == 2)
+    #expect(runtime.resolvedSavePrompts == ["103:ignore", "104:save", "105:ignore"])
     #expect(!events.router.owns(.savePrompt, id: "105"))
   }
 

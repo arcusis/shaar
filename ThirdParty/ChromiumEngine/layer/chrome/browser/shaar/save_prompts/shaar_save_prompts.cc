@@ -97,6 +97,8 @@ const char* DecisionName(int code) {
     return "save";
   if (code == kDecisionNever)
     return "never";
+  if (code == kDecisionIgnore)
+    return "ignore";
   return "dismiss";
 }
 
@@ -223,7 +225,7 @@ void Expire(std::string request_id) {
   if (found == Pending().end())
     return;
   EmitDismiss(found->second, request_id);
-  Finish(request_id, kDecisionDismiss);
+  Finish(request_id, QuietDecision(found->second.prompt.c_str()));
 }
 
 void Supersede(content::WebContents* contents) {
@@ -237,7 +239,7 @@ void Supersede(content::WebContents* contents) {
     if (found == Pending().end())
       continue;
     EmitDismiss(found->second, id);
-    Finish(id, kDecisionDismiss);
+    Finish(id, QuietDecision(found->second.prompt.c_str()));
   }
 }
 
@@ -276,7 +278,7 @@ int TakeDecision(shaar_engine* engine,
     return 0;
   }
   if (!IsCurrent(found->second)) {
-    Finish(request_id, kDecisionDismiss);
+    Finish(request_id, QuietDecision(found->second.prompt.c_str()));
     *error = SHAAR_NOT_FOUND;
     return 0;
   }
@@ -315,11 +317,21 @@ int DecisionCode(const char* prompt, bool update, const char* decision) {
     return kDecisionSave;
   if (std::strcmp(decision, "dismiss") == 0)
     return kDecisionDismiss;
+  if (std::strcmp(decision, "ignore") == 0)
+    return QuietDecision(prompt);
   if (std::strcmp(decision, "never") != 0)
     return 0;
   if (prompt && std::strcmp(prompt, "password") == 0 && !update)
     return kDecisionNever;
   return kDecisionDismiss;
+}
+
+int QuietDecision(const char* prompt) {
+  // Password offers keep Chromium's "Not now" path so browser windows go on
+  // declining them exactly as before.
+  if (prompt && std::strcmp(prompt, "password") == 0)
+    return kDecisionDismiss;
+  return kDecisionIgnore;
 }
 
 bool IsValidDecisionRequestID(std::string_view id) {
@@ -424,8 +436,10 @@ bool OfferSavePrompt(content::WebContents* contents,
   shaar_save_prompt_diagnostic("offer:entered");
   if (!decision)
     return false;
-  auto decline = [&decision]() {
-    std::move(decision).Run(kDecisionDismiss);
+  // The engine declines on its own here (private window, invalid input, no
+  // selected tab), so the offer ends quietly instead of as a user decline.
+  auto decline = [&decision, prompt]() {
+    std::move(decision).Run(QuietDecision(prompt));
     return false;
   };
   const bool password = prompt && std::strcmp(prompt, "password") == 0;
@@ -500,7 +514,7 @@ bool OfferSavePrompt(content::WebContents* contents,
           FROM_HERE, base::BindOnce(&Expire, id), base::Minutes(2));
   if (!expiry_scheduled) {
     shaar_save_prompt_diagnostic("offer:expiry-schedule-failed");
-    Finish(id, kDecisionDismiss);
+    Finish(id, QuietDecision(prompt));
     return false;
   }
   const shaar_error_code emitted = shaar::EmitEvent(
@@ -510,7 +524,7 @@ bool OfferSavePrompt(content::WebContents* contents,
   shaar_save_prompt_diagnostic(emitted == SHAAR_OK ? "offer:event-emitted"
                                                    : "offer:event-rejected");
   if (emitted != SHAAR_OK)
-    Finish(id, kDecisionDismiss);
+    Finish(id, QuietDecision(prompt));
   return emitted == SHAAR_OK && Pending().find(id) != Pending().end();
 }
 

@@ -37,6 +37,8 @@ UNIT_COVERAGE_EXCLUDES = {
     ("ShaarVerification", "MediaDeviceChoiceProbe.swift"),
     # Extension updates need a staged engine with ABI minor 21 and a loopback update server.
     ("ShaarVerification", "ExtensionUpdateProbe.swift"),
+    # The address-strike save-offer rounds need an engine with ABI minor 22 and a loopback form.
+    ("ShaarVerification", "ShaarSavePromptStrikeProbe.swift"),
     # The deleted private window and its native-session replacement are covered by the hosted
     # private-window and private-multitab engine shards. Shared BrowserWindow UI stays measured.
     ("ArcusisBrowser", "PrivateBrowserWindow.swift"),

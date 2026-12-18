@@ -86,6 +86,7 @@ BOOL ARCReservedBrowserShortcut(NSString *key, NSEventModifierFlags modifiers) {
                        videoDeviceID:(NSString *)videoDeviceID {}
 
 - (BOOL)websiteMediaDeviceChoiceSupported { return NO; }
+- (BOOL)ignoredSaveOffersSupported { return NO; }
 
 - (void)discardTabID:(NSString *)tabID {}
 

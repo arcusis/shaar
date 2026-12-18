@@ -8,17 +8,37 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
+#include "base/command_line.h"
 #include "base/files/file_path.h"
 #include "base/files/file_util.h"
+#include "base/files/scoped_temp_dir.h"
 #include "base/json/json_reader.h"
 #include "base/memory/raw_ptr.h"
 #include "base/run_loop.h"
 #include "base/test/test_future.h"
+#include "base/threading/thread_restrictions.h"
 #include "base/values.h"
+#include "base/version.h"
+#include "chrome/browser/extensions/test_extension_system.h"
+#include "chrome/common/scoped_chrome_extensions_client.h"
 #include "chrome/test/base/testing_profile.h"
+#include "components/crx_file/crx_verifier.h"
+#include "components/services/unzip/content/unzip_service.h"
+#include "components/services/unzip/in_process_unzipper.h"
 #include "content/public/test/browser_task_environment.h"
+#include "extensions/browser/disable_reason.h"
+#include "extensions/browser/extension_registrar.h"
+#include "extensions/browser/extension_registry.h"
+#include "extensions/browser/extension_system.h"
+#include "extensions/browser/sandboxed_unpacker.h"
+#include "extensions/common/extension.h"
+#include "extensions/common/extension_builder.h"
+#include "extensions/common/verifier_formats.h"
+#include "extensions/test/test_extension_dir.h"
 #include "net/http/http_status_code.h"
+#include "services/data_decoder/public/cpp/test_support/in_process_data_decoder.h"
 #include "services/network/public/cpp/resource_request.h"
 #include "services/network/test/test_url_loader_factory.h"
 #include "testing/gtest/include/gtest/gtest.h"
@@ -289,8 +309,9 @@ TEST_F(SharedHomeInstallTest, ProfileDestructionDuringInstall) {
 class WebStoreDownloadStepTest : public testing::Test {
  protected:
   std::unique_ptr<SharedHomeInstallSteps> Steps() {
-    return CreateWebStoreInstallSteps(&profile_,
-                                      loader_factory_.GetSafeWeakWrapper());
+    return CreateWebStoreInstallSteps(
+        &profile_, SharedHomeApproval(base::Version("1.0"), std::nullopt),
+        loader_factory_.GetSafeWeakWrapper());
   }
 
   content::BrowserTaskEnvironment task_environment_;
@@ -341,6 +362,250 @@ TEST_F(WebStoreDownloadStepTest, DestroyingTheStepsCancelsTheDownload) {
   loader_factory_.AddResponse(DownloadURL().spec(), "late bytes");
   base::RunLoop().RunUntilIdle();
   EXPECT_FALSE(called);
+}
+
+constexpr char kApprovedManifest[] = R"({
+  "manifest_version": 3,
+  "name": "Global example",
+  "version": "1.0"
+})";
+
+constexpr char kApprovedManifestWithTabs[] = R"({
+  "manifest_version": 3,
+  "name": "Global example",
+  "version": "1.0",
+  "permissions": ["tabs"]
+})";
+
+base::DictValue ParsedManifest(const char* json) {
+  std::optional<base::DictValue> manifest =
+      base::JSONReader::ReadDict(json, base::JSON_PARSE_RFC);
+  CHECK(manifest);
+  return std::move(*manifest);
+}
+
+// The production install step against a real CrxInstaller: the package needs
+// the Web Store publisher proof and the expected ID, and must stay within what
+// the user approved. Every rejected package is deleted.
+class WebStoreInstallStepTest : public testing::Test {
+ protected:
+  void SetUp() override {
+    unzip::SetUnzipperLaunchOverrideForTesting(
+        base::BindRepeating(&unzip::LaunchInProcessUnzipper));
+    ASSERT_TRUE(install_dir_.CreateUniqueTempDir());
+    profile_ = std::make_unique<TestingProfile>();
+    static_cast<extensions::TestExtensionSystem*>(
+        extensions::ExtensionSystem::Get(profile_.get()))
+        ->CreateExtensionService(base::CommandLine::ForCurrentProcess(),
+                                 install_dir_.GetPath(),
+                                 /*autoupdate_enabled=*/false);
+  }
+
+  void TearDown() override {
+    profile_.reset();
+    unzip::SetUnzipperLaunchOverrideForTesting(base::NullCallback());
+  }
+
+  // Packs an extension that asks for the "tabs" permission at `version`.
+  base::FilePath PackWithTabs(const std::string& version) {
+    package_.WriteManifest(R"({"manifest_version": 3, "name": "Global example",
+                               "version": ")" +
+                           version + R"(", "permissions": ["tabs"]})");
+    return package_.Pack(version + ".crx");
+  }
+
+  std::string PackageId(const base::FilePath& crx) {
+    base::ScopedAllowBlockingForTesting allow_blocking;
+    std::string public_key;
+    std::string id;
+    EXPECT_EQ(crx_file::Verify(crx, crx_file::VerifierFormat::CRX3, {}, {},
+                               &public_key, &id, nullptr),
+              crx_file::VerifierResult::OK_FULL);
+    return id;
+  }
+
+  // Runs the install step and waits until the installer is done with `crx`.
+  bool Install(const base::FilePath& crx,
+               const std::string& extension_id,
+               SharedHomeApproval approval) {
+    auto steps = CreateWebStoreInstallSteps(
+        profile_.get(), std::move(approval),
+        loader_factory_.GetSafeWeakWrapper());
+    base::test::TestFuture<bool> installed;
+    steps->Install(crx, extension_id, installed.GetCallback());
+    const bool result = installed.Get();
+    task_environment_.RunUntilIdle();
+    return result;
+  }
+
+  bool Exists(const base::FilePath& path) {
+    base::ScopedAllowBlockingForTesting allow_blocking;
+    return base::PathExists(path);
+  }
+
+  bool IsInstalled(const std::string& extension_id) {
+    return extensions::ExtensionRegistry::Get(profile_.get())
+               ->GetInstalledExtension(extension_id) != nullptr;
+  }
+
+  extensions::ScopedChromeExtensionsClient extensions_client_;
+  content::BrowserTaskEnvironment task_environment_{
+      base::test::TaskEnvironment::MainThreadType::IO};
+  data_decoder::test::InProcessDataDecoder data_decoder_;
+  network::TestURLLoaderFactory loader_factory_;
+  base::ScopedTempDir install_dir_;
+  extensions::TestExtensionDir package_;
+  std::unique_ptr<TestingProfile> profile_;
+};
+
+// No verifier override here: the installer itself must ask for the proof.
+TEST_F(WebStoreInstallStepTest, APackageWithoutTheStoreProofIsRejected) {
+  const base::FilePath crx = PackWithTabs("1.0");
+  const std::string id = PackageId(crx);
+  EXPECT_FALSE(Install(
+      crx, id,
+      SharedHomeApproval(base::Version("1.0"),
+                         ParsedManifest(kApprovedManifestWithTabs))));
+  EXPECT_FALSE(IsInstalled(id));
+  EXPECT_FALSE(Exists(crx));
+}
+
+// The tests below accept packages without the publisher proof, so they reach
+// the checks that follow it.
+class WebStoreInstallStepWithoutProofTest : public WebStoreInstallStepTest {
+ private:
+  extensions::SandboxedUnpacker::ScopedVerifierFormatOverrideForTest
+      no_publisher_proof_{crx_file::VerifierFormat::CRX3};
+};
+
+TEST_F(WebStoreInstallStepWithoutProofTest, AnApprovedPackageInstalls) {
+  const base::FilePath crx = PackWithTabs("1.1");
+  const std::string id = PackageId(crx);
+  EXPECT_TRUE(Install(
+      crx, id,
+      SharedHomeApproval(base::Version("1.0"),
+                         ParsedManifest(kApprovedManifestWithTabs))));
+  EXPECT_TRUE(IsInstalled(id));
+  EXPECT_FALSE(Exists(crx));
+}
+
+TEST_F(WebStoreInstallStepWithoutProofTest, APackageWithAnotherIdIsRejected) {
+  const base::FilePath crx = PackWithTabs("1.0");
+  ASSERT_NE(PackageId(crx), kExtensionId);
+  EXPECT_FALSE(Install(
+      crx, kExtensionId,
+      SharedHomeApproval(base::Version("1.0"),
+                         ParsedManifest(kApprovedManifestWithTabs))));
+  EXPECT_FALSE(IsInstalled(kExtensionId));
+  EXPECT_FALSE(Exists(crx));
+}
+
+// A newer Web Store version that asks for more permissions than the approved
+// copy must not be installed silently.
+TEST_F(WebStoreInstallStepWithoutProofTest, MorePermissionsAreRejected) {
+  const base::FilePath crx = PackWithTabs("1.1");
+  const std::string id = PackageId(crx);
+  EXPECT_FALSE(Install(crx, id,
+                       SharedHomeApproval(base::Version("1.0"),
+                                          ParsedManifest(kApprovedManifest))));
+  EXPECT_FALSE(IsInstalled(id));
+  EXPECT_FALSE(Exists(crx));
+}
+
+TEST_F(WebStoreInstallStepWithoutProofTest, AnOlderVersionIsRejected) {
+  const base::FilePath crx = PackWithTabs("0.9");
+  const std::string id = PackageId(crx);
+  EXPECT_FALSE(Install(
+      crx, id,
+      SharedHomeApproval(base::Version("1.0"),
+                         ParsedManifest(kApprovedManifestWithTabs))));
+  EXPECT_FALSE(IsInstalled(id));
+}
+
+// Without an approved copy to compare against, only the approved version
+// itself installs.
+TEST_F(WebStoreInstallStepWithoutProofTest,
+       WithoutAnApprovedCopyOnlyTheApprovedVersionInstalls) {
+  const base::FilePath newer = PackWithTabs("1.1");
+  const std::string id = PackageId(newer);
+  EXPECT_FALSE(Install(newer, id,
+                       SharedHomeApproval(base::Version("1.0"), std::nullopt)));
+  EXPECT_FALSE(IsInstalled(id));
+  EXPECT_FALSE(Exists(newer));
+
+  const base::FilePath approved = PackWithTabs("1.0");
+  EXPECT_TRUE(Install(approved, id,
+                      SharedHomeApproval(base::Version("1.0"), std::nullopt)));
+  EXPECT_TRUE(IsInstalled(id));
+}
+
+// The approved manifest comes from another profile's copy of the extension.
+class ApprovedSharedHomeManifestTest : public testing::Test {
+ protected:
+  void SetUp() override {
+    ASSERT_TRUE(install_dir_.CreateUniqueTempDir());
+    source_ = std::make_unique<TestingProfile>();
+    target_ = std::make_unique<TestingProfile>();
+    static_cast<extensions::TestExtensionSystem*>(
+        extensions::ExtensionSystem::Get(source_.get()))
+        ->CreateExtensionService(base::CommandLine::ForCurrentProcess(),
+                                 install_dir_.GetPath(),
+                                 /*autoupdate_enabled=*/false);
+  }
+
+  void AddToSource(const std::string& version, int flags) {
+    scoped_refptr<const extensions::Extension> extension =
+        extensions::ExtensionBuilder("Global example")
+            .SetID(kExtensionId)
+            .SetVersion(version)
+            .AddAPIPermission("tabs")
+            .AddFlags(flags)
+            .Build();
+    extensions::ExtensionRegistrar::Get(source_.get())
+        ->AddExtension(std::move(extension));
+  }
+
+  std::optional<base::DictValue> Find(const std::string& approved_version) {
+    return FindApprovedSharedHomeManifest(
+        std::vector<Profile*>{source_.get(), target_.get()}, target_.get(),
+        kExtensionId, base::Version(approved_version));
+  }
+
+  extensions::ScopedChromeExtensionsClient extensions_client_;
+  content::BrowserTaskEnvironment task_environment_;
+  base::ScopedTempDir install_dir_;
+  std::unique_ptr<TestingProfile> source_;
+  std::unique_ptr<TestingProfile> target_;
+};
+
+TEST_F(ApprovedSharedHomeManifestTest, UsesAnApprovedWebStoreCopy) {
+  AddToSource("1.2", extensions::Extension::FROM_WEBSTORE);
+  std::optional<base::DictValue> manifest = Find("1.0");
+  ASSERT_TRUE(manifest);
+  EXPECT_EQ(*manifest->FindString("version"), "1.2");
+  EXPECT_FALSE(Find("1.3"));
+}
+
+TEST_F(ApprovedSharedHomeManifestTest, IgnoresCopiesNotFromTheWebStore) {
+  AddToSource("1.2", extensions::Extension::NO_FLAGS);
+  EXPECT_FALSE(Find("1.0"));
+}
+
+TEST_F(ApprovedSharedHomeManifestTest, IgnoresACopyWaitingForNewPermissions) {
+  AddToSource("1.2", extensions::Extension::FROM_WEBSTORE);
+  extensions::ExtensionRegistrar::Get(source_.get())
+      ->DisableExtension(
+          kExtensionId,
+          {extensions::disable_reason::DISABLE_PERMISSIONS_INCREASE});
+  EXPECT_FALSE(Find("1.0"));
+
+  // A copy the user turned off is still approved.
+  extensions::ExtensionRegistrar::Get(source_.get())
+      ->EnableExtension(kExtensionId);
+  extensions::ExtensionRegistrar::Get(source_.get())
+      ->DisableExtension(kExtensionId,
+                         {extensions::disable_reason::DISABLE_USER_ACTION});
+  EXPECT_TRUE(Find("1.0"));
 }
 
 }  // namespace

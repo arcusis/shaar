@@ -268,18 +268,28 @@ void ReportSharedHomeInstall(
                    {payload->data(), payload->size()});
 }
 
-// Downloads the Web Store CRX and installs it silently. The app hears the
-// result as an installCompleted or installFailed extension event.
+// Downloads the Web Store CRX and installs it without a prompt, but only
+// within what the user approved: the approved version, or a newer one that
+// asks for no more permissions than an approved copy in another loaded
+// profile. The app hears the result as an installCompleted or installFailed
+// extension event.
 void InstallMissingSharedExtension(shaar_engine* engine,
                                    std::string_view profile_id,
                                    Profile* profile,
-                                   const std::string& extension_id) {
+                                   const std::string& extension_id,
+                                   const std::string& approved_version) {
+  base::Version version(approved_version);
+  std::optional<base::DictValue> manifest =
+      shaar::extensions_host::FindApprovedSharedHomeManifest(
+          profile, extension_id, version);
   shaar::extensions_host::StartSharedHomeInstall(
       profile, extension_id,
       shaar::extensions_host::SharedHomeCrxDownloadURL(
           extension_urls::GetWebstoreUpdateUrl(), extension_id,
           version_info::GetVersionNumber()),
-      shaar::extensions_host::CreateWebStoreInstallSteps(profile),
+      shaar::extensions_host::CreateWebStoreInstallSteps(
+          profile, shaar::extensions_host::SharedHomeApproval(
+                       std::move(version), std::move(manifest))),
       base::BindOnce(&ReportSharedHomeInstall, engine, std::string(profile_id),
                      extension_id));
 }
@@ -650,8 +660,8 @@ shaar_error_code HandleExtensionsOperation(shaar::ShaarEngineContext* context,
           return Fail(SHAAR_NOT_READY, "extension installer is unavailable",
                       error);
         // The pending entry limits the install to a regular extension.
+        const std::string& version = *input.FindString("approvedVersion");
         if (!pending->IsIdPending(*id)) {
-          const std::string& version = *input.FindString("approvedVersion");
           if (!pending->AddFromSync(*id, extension_urls::GetWebstoreUpdateUrl(),
                                     base::Version(version), &IsRegularExtension,
                                     false))
@@ -660,7 +670,7 @@ shaar_error_code HandleExtensionsOperation(shaar::ShaarEngineContext* context,
         }
         InstallMissingSharedExtension(
             engine, context->profile_services->ProfileID(engine, scope.profile),
-            profile, *id);
+            profile, *id, version);
         ReplyLater({reply, reply_context, request_id}, SHAAR_OK,
                    "{\"schemaVersion\":1,\"queued\":true}");
         return SHAAR_OK;

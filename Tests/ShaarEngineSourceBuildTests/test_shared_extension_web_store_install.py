@@ -6,7 +6,8 @@
 
 Ungoogled-chromium stops ExtensionDownloader from fetching, so ExtensionUpdater::CheckNow never
 installs an extension a profile does not have yet. The layer downloads the CRX itself and installs
-it with a silent Web Store CrxInstaller, observing the profile so no Profile pointer outlives it.
+it with a Web Store CrxInstaller bound to what the user approved, observing the profile so the
+install drops its Profile pointer before the profile is destroyed.
 """
 
 from pathlib import Path
@@ -75,12 +76,36 @@ class SharedExtensionWebStoreInstallTests(unittest.TestCase):
         self.assertIn("CredentialsMode::kOmit", source)
         self.assertRegex(source, r"cookies_allowed:\s*NO")
         install = function_body(source, "void Install(const base::FilePath& crx_path,")
-        for setting in ("CreateSilent(profile_)", "set_expected_id(extension_id)",
+        for setting in ("CreateInstaller(extension_id)", "set_expected_id(extension_id)",
                         "set_is_gallery_install(true)", "set_delete_source(true)",
                         "InstallCrx(crx_path)"):
             self.assertIn(setting, install)
         self.assertNotIn("set_off_store_install_allow_reason", source)
         self.assertIn("acceptformat=crx3", source)
+
+    def test_the_install_never_grants_more_than_the_user_approved(self):
+        source = text("extensions/shaar_shared_extension_install.cc")
+        create = function_body(source, "scoped_refptr<extensions::CrxInstaller> CreateInstaller(")
+        # With an approved copy: a loose manifest check (no new permissions) and no older version.
+        self.assertIn("InstallApproval::CreateWithNoInstallPrompt(", create)
+        self.assertIn("/*strict_manifest_check=*/false", create)
+        self.assertIn("approval->minimum_version", create)
+        # Without one: only the approved version itself.
+        self.assertIn("set_expected_version(approval_.version,", create)
+        self.assertIn("/*fail_install_if_unexpected=*/true", create)
+        approved = function_body(source, "bool IsApprovedCopy(")
+        self.assertIn("from_webstore()", approved)
+        self.assertIn("DISABLE_PERMISSIONS_INCREASE", approved)
+        handler = text("extensions/shaar_extensions.cc")
+        install = function_body(handler, "void InstallMissingSharedExtension(")
+        self.assertIn("FindApprovedSharedHomeManifest(", install)
+        self.assertIn("SharedHomeApproval(", install)
+        tests = text("extensions/shaar_shared_extension_install_unittest.cc")
+        for name in ("APackageWithoutTheStoreProofIsRejected", "APackageWithAnotherIdIsRejected",
+                     "MorePermissionsAreRejected", "AnOlderVersionIsRejected",
+                     "WithoutAnApprovedCopyOnlyTheApprovedVersionInstalls",
+                     "IgnoresACopyWaitingForNewPermissions"):
+            self.assertIn(name, tests)
 
     def test_results_reach_the_app_as_extension_events(self):
         handler = text("extensions/shaar_extensions.cc")

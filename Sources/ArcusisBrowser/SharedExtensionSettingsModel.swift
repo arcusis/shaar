@@ -93,6 +93,10 @@ final class SharedExtensionSettingsModel {
   private var listTickets: [UUID: UUID] = [:]
   private var optOuts: [String: Set<UUID>] = [:]
   private var reconcileIDs: [UUID: UUID] = [:]
+  /// How many install results the engine reported per extension and profile. An install request
+  /// notes the counts before it starts, so its "queued" reply cannot undo a result that arrived
+  /// first and put the profile back to "Installing…".
+  private var installResultCounts: [String: [UUID: Int]] = [:]
   private var engineKnowsGlobalIDs = false
   @ObservationIgnored private var pinWrite: Task<Void, Never>?
   @ObservationIgnored private var engineScopeChange: Task<Void, Never>?
@@ -129,10 +133,9 @@ final class SharedExtensionSettingsModel {
       })
     runtime.onSharedExtensionInstallFinished = { [weak model] profileID, extensionID, installed in
       guard let model, let profile = UUID(uuidString: profileID) else { return }
-      Task {
-        await model.installFinished(
-          extensionID: extensionID, profileID: profile, installed: installed)
-      }
+      // Record the result now, so an install reply still on its way sees it.
+      model.recordInstallResult(extensionID: extensionID, profileID: profile, installed: installed)
+      Task { await model.showInstallResult(profileID: profile) }
     }
     Task { await model.loadCatalog(adoptingProfilePins: preferences.allPinnedExtensionIDs()) }
     return model
@@ -253,12 +256,24 @@ final class SharedExtensionSettingsModel {
   }
 
   func recordApprovedInstall(id: String, version: String) async throws -> ShaarSharedInstallResult {
+    let counts = installResultCounts
     let result = try await home.recordApprovedInstall(
       id, approvedVersion: version, profileIDs: Array(profileNames().keys))
-    pending[id] = result.pending
-    failed[id] = result.failed
+    let finished = profilesWithInstallResult(id, since: counts)
+    pending[id] = result.pending.subtracting(finished)
+    failed[id] = result.failed.subtracting(finished)
+      .union(failed[id, default: []].intersection(finished))
     await reload()
     return result
+  }
+
+  /// Profiles whose install of `id` finished after `counts` was taken.
+  private func profilesWithInstallResult(
+    _ id: String, since counts: [String: [UUID: Int]]
+  ) -> Set<UUID> {
+    let now = installResultCounts[id] ?? [:]
+    let before = counts[id] ?? [:]
+    return Set(now.keys.filter { now[$0] != before[$0] })
   }
 
   /// Make an extension global: share its storage, install it in every regular profile and manage it
@@ -412,9 +427,11 @@ final class SharedExtensionSettingsModel {
     reconcileIDs[profileID] = request
     await syncEngineGlobalIDs(from: profileID)
     guard reconcileIDs[profileID] == request, !Task.isCancelled else { return }
+    let counts = installResultCounts
     let details = await home.reconcileDetails(profileID: profileID)
     guard reconcileIDs[profileID] == request, !Task.isCancelled else { return }
-    for (id, result) in details {
+    for (id, result) in details
+    where !profilesWithInstallResult(id, since: counts).contains(profileID) {
       pending[id, default: []].subtract([profileID])
       failed[id, default: []].subtract([profileID])
       pending[id, default: []].formUnion(result.pending)
@@ -427,12 +444,21 @@ final class SharedExtensionSettingsModel {
   /// The engine finished installing a missing global extension into a profile. A failure shows
   /// as "Install failed" instead of staying "Installing…"; the next reconcile retries it.
   func installFinished(extensionID: String, profileID: UUID, installed: Bool) async {
+    recordInstallResult(extensionID: extensionID, profileID: profileID, installed: installed)
+    await showInstallResult(profileID: profileID)
+  }
+
+  func recordInstallResult(extensionID: String, profileID: UUID, installed: Bool) {
+    installResultCounts[extensionID, default: [:]][profileID, default: 0] += 1
     pending[extensionID]?.remove(profileID)
     if installed {
       failed[extensionID]?.remove(profileID)
     } else {
       failed[extensionID, default: []].insert(profileID)
     }
+  }
+
+  func showInstallResult(profileID: UUID) async {
     await refresh(profileID: profileID)
     ExtensionManagerModel.refreshInstalled()
   }

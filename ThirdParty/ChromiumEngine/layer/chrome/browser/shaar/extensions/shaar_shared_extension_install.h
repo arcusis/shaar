@@ -11,10 +11,13 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "base/files/file_path.h"
 #include "base/functional/callback.h"
 #include "base/memory/scoped_refptr.h"
+#include "base/values.h"
+#include "base/version.h"
 #include "url/gurl.h"
 
 class Profile;
@@ -54,6 +57,40 @@ std::optional<std::string> SharedHomeInstallEventPayload(
     std::string_view extension_id,
     SharedHomeInstallOutcome outcome);
 
+// What the user approved when the extension was made global. The Web Store
+// serves its current version, so the install checks the package against this
+// instead of granting whatever the package asks for.
+struct SharedHomeApproval {
+  SharedHomeApproval();
+  SharedHomeApproval(base::Version version,
+                     std::optional<base::DictValue> manifest);
+  SharedHomeApproval(SharedHomeApproval&&);
+  SharedHomeApproval& operator=(SharedHomeApproval&&);
+  ~SharedHomeApproval();
+
+  // The approved version. An older package is rejected.
+  base::Version version;
+  // The manifest of an approved copy in another profile. A newer package is
+  // accepted only if it asks for no more permissions than this manifest.
+  // Without one, only `version` itself is accepted.
+  std::optional<base::DictValue> manifest;
+};
+
+// The manifest of an approved copy of `extension_id` among `profiles`, skipping
+// `target`: an enabled or user-disabled Web Store extension at
+// `approved_version` or newer that is not waiting for the user to accept new
+// permissions. nullopt when no profile has one.
+std::optional<base::DictValue> FindApprovedSharedHomeManifest(
+    const std::vector<Profile*>& profiles,
+    const Profile* target,
+    const std::string& extension_id,
+    const base::Version& approved_version);
+// Same, among the loaded regular profiles.
+std::optional<base::DictValue> FindApprovedSharedHomeManifest(
+    const Profile* target,
+    const std::string& extension_id,
+    const base::Version& approved_version);
+
 // The two Chromium steps of one install. Destroying the steps cancels an
 // unfinished download; neither callback runs after that.
 class SharedHomeInstallSteps {
@@ -70,14 +107,17 @@ class SharedHomeInstallSteps {
                        Installed done) = 0;
 };
 
-// Steps backed by the profile's browser-process URL loader factory and a
-// silent Web Store CrxInstaller. The CRX must carry the Web Store publisher
-// proof. The caller keeps `profile` alive for the steps' lifetime.
+// Steps backed by the profile's browser-process URL loader factory and a Web
+// Store CrxInstaller that installs without a prompt only what `approval`
+// covers. The CRX must carry the Web Store publisher proof and the expected
+// ID. The caller keeps `profile` alive for the steps' lifetime.
 std::unique_ptr<SharedHomeInstallSteps> CreateWebStoreInstallSteps(
-    Profile* profile);
+    Profile* profile,
+    SharedHomeApproval approval);
 // Same steps downloading through `url_loader_factory`.
 std::unique_ptr<SharedHomeInstallSteps> CreateWebStoreInstallSteps(
     Profile* profile,
+    SharedHomeApproval approval,
     scoped_refptr<network::SharedURLLoaderFactory> url_loader_factory);
 
 using SharedHomeInstallFinished =
@@ -85,8 +125,11 @@ using SharedHomeInstallFinished =
 
 // Starts one install of `extension_id` into `profile` from `download_url`
 // (see SharedHomeCrxDownloadURL). The install observes the profile and stops,
-// reporting kProfileGone, before the profile is destroyed, so no Profile
-// pointer outlives it. Returns false, without running `finished`,
+// reporting kProfileGone, before the profile is destroyed: that cancels a
+// running download and drops the install's Profile pointer. A CrxInstaller
+// that already started keeps a keep-alive on the profile until it finishes
+// and stops on its own at profile shutdown; only its result is dropped.
+// Returns false, without running `finished`,
 // when the same extension is already being installed into that profile.
 // `finished` runs exactly once otherwise, never synchronously.
 bool StartSharedHomeInstall(Profile* profile,

@@ -21,8 +21,15 @@
 #include "base/values.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/profiles/profile_observer.h"
+#include "chrome/browser/shaar/extensions/shaar_global_extension_storage.h"
 #include "content/public/browser/storage_partition.h"
 #include "extensions/browser/crx_installer.h"
+#include "extensions/browser/disable_reason.h"
+#include "extensions/browser/extension_prefs.h"
+#include "extensions/browser/extension_registry.h"
+#include "extensions/browser/install_approval.h"
+#include "extensions/common/extension.h"
+#include "extensions/common/manifest.h"
 #include "net/traffic_annotation/network_traffic_annotation.h"
 #include "services/network/public/cpp/resource_request.h"
 #include "services/network/public/cpp/shared_url_loader_factory.h"
@@ -59,8 +66,11 @@ class WebStoreInstallSteps final : public SharedHomeInstallSteps {
  public:
   WebStoreInstallSteps(
       Profile* profile,
+      SharedHomeApproval approval,
       scoped_refptr<network::SharedURLLoaderFactory> url_loader_factory)
-      : profile_(profile), url_loader_factory_(std::move(url_loader_factory)) {}
+      : profile_(profile),
+        approval_(std::move(approval)),
+        url_loader_factory_(std::move(url_loader_factory)) {}
 
   void Download(const GURL& url, Downloaded done) override {
     auto request = std::make_unique<network::ResourceRequest>();
@@ -79,7 +89,7 @@ class WebStoreInstallSteps final : public SharedHomeInstallSteps {
   void Install(const base::FilePath& crx_path,
                const std::string& extension_id,
                Installed done) override {
-    installer_ = extensions::CrxInstaller::CreateSilent(profile_);
+    installer_ = CreateInstaller(extension_id);
     installer_->set_expected_id(extension_id);
     installer_->set_is_gallery_install(true);
     installer_->set_allow_silent_install(true);
@@ -92,6 +102,28 @@ class WebStoreInstallSteps final : public SharedHomeInstallSteps {
   }
 
  private:
+  // With an approved manifest, the installer rejects a package that is older
+  // than the approved version or asks for more permissions than that manifest
+  // (a loose manifest check). Without one, it accepts only the approved
+  // version, whose permissions the user approved.
+  scoped_refptr<extensions::CrxInstaller> CreateInstaller(
+      const std::string& extension_id) {
+    if (!approval_.manifest) {
+      auto installer = extensions::CrxInstaller::CreateSilent(profile_);
+      installer->set_expected_version(approval_.version,
+                                      /*fail_install_if_unexpected=*/true);
+      return installer;
+    }
+    std::unique_ptr<extensions::InstallApproval> approval =
+        extensions::InstallApproval::CreateWithNoInstallPrompt(
+            profile_, extension_id, approval_.manifest->Clone(),
+            /*strict_manifest_check=*/false);
+    approval->minimum_version =
+        std::make_unique<base::Version>(approval_.version);
+    // The installer copies what it needs from `approval`.
+    return extensions::CrxInstaller::Create(profile_, nullptr, approval.get());
+  }
+
   void OnDownloaded(Downloaded done, base::FilePath crx_path) {
     loader_.reset();
     // May destroy this object; nothing runs after it.
@@ -107,6 +139,7 @@ class WebStoreInstallSteps final : public SharedHomeInstallSteps {
   }
 
   raw_ptr<Profile> profile_;
+  const SharedHomeApproval approval_;
   scoped_refptr<network::SharedURLLoaderFactory> url_loader_factory_;
   std::unique_ptr<network::SimpleURLLoader> loader_;
   scoped_refptr<extensions::CrxInstaller> installer_;
@@ -216,7 +249,68 @@ std::unique_ptr<SharedHomeInstall> TakeActiveInstall(
   return owned;
 }
 
+// A copy the user approved: a Web Store extension at the approved version or
+// newer. A copy disabled because an update asked for more permissions carries
+// permissions the user has not accepted, and a blocked copy is not counted.
+bool IsApprovedCopy(Profile* profile,
+                    const std::string& extension_id,
+                    const base::Version& approved_version) {
+  const extensions::Extension* extension =
+      extensions::ExtensionRegistry::Get(profile)->GetExtensionById(
+          extension_id, extensions::ExtensionRegistry::ENABLED |
+                            extensions::ExtensionRegistry::DISABLED);
+  if (!extension || !extension->is_extension() ||
+      !extension->from_webstore() ||
+      extension->version().CompareTo(approved_version) < 0) {
+    return false;
+  }
+  const extensions::ExtensionPrefs* prefs =
+      extensions::ExtensionPrefs::Get(profile);
+  return prefs &&
+         !prefs->HasDisableReason(
+             extension_id,
+             extensions::disable_reason::DISABLE_PERMISSIONS_INCREASE);
+}
+
 }  // namespace
+
+SharedHomeApproval::SharedHomeApproval() = default;
+SharedHomeApproval::SharedHomeApproval(base::Version version,
+                                       std::optional<base::DictValue> manifest)
+    : version(std::move(version)), manifest(std::move(manifest)) {}
+SharedHomeApproval::SharedHomeApproval(SharedHomeApproval&&) = default;
+SharedHomeApproval& SharedHomeApproval::operator=(SharedHomeApproval&&) =
+    default;
+SharedHomeApproval::~SharedHomeApproval() = default;
+
+std::optional<base::DictValue> FindApprovedSharedHomeManifest(
+    const std::vector<Profile*>& profiles,
+    const Profile* target,
+    const std::string& extension_id,
+    const base::Version& approved_version) {
+  if (!approved_version.IsValid())
+    return std::nullopt;
+  for (Profile* profile : profiles) {
+    if (!profile || profile == target ||
+        !IsApprovedCopy(profile, extension_id, approved_version)) {
+      continue;
+    }
+    return extensions::ExtensionRegistry::Get(profile)
+        ->GetInstalledExtension(extension_id)
+        ->manifest()
+        ->value()
+        ->Clone();
+  }
+  return std::nullopt;
+}
+
+std::optional<base::DictValue> FindApprovedSharedHomeManifest(
+    const Profile* target,
+    const std::string& extension_id,
+    const base::Version& approved_version) {
+  return FindApprovedSharedHomeManifest(LoadedRegularProfiles(), target,
+                                        extension_id, approved_version);
+}
 
 GURL SharedHomeCrxDownloadURL(const GURL& update_url,
                               std::string_view extension_id,
@@ -266,17 +360,20 @@ std::optional<std::string> SharedHomeInstallEventPayload(
 }
 
 std::unique_ptr<SharedHomeInstallSteps> CreateWebStoreInstallSteps(
-    Profile* profile) {
+    Profile* profile,
+    SharedHomeApproval approval) {
   return CreateWebStoreInstallSteps(
-      profile, profile->GetDefaultStoragePartition()
-                   ->GetURLLoaderFactoryForBrowserProcess());
+      profile, std::move(approval),
+      profile->GetDefaultStoragePartition()
+          ->GetURLLoaderFactoryForBrowserProcess());
 }
 
 std::unique_ptr<SharedHomeInstallSteps> CreateWebStoreInstallSteps(
     Profile* profile,
+    SharedHomeApproval approval,
     scoped_refptr<network::SharedURLLoaderFactory> url_loader_factory) {
-  return std::make_unique<WebStoreInstallSteps>(profile,
-                                                std::move(url_loader_factory));
+  return std::make_unique<WebStoreInstallSteps>(
+      profile, std::move(approval), std::move(url_loader_factory));
 }
 
 bool StartSharedHomeInstall(Profile* profile,

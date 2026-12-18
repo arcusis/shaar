@@ -720,6 +720,10 @@
     {
       "file": "ThirdParty/ChromiumEngine/patches/0186-shaar-payment-sheet-host-window.patch",
       "sha256": "0c0d38d4eaf1f59e44519c76cd2fd736a9e36bb5c82fb5d78fe7f1028d62743b"
+    },
+    {
+      "file": "ThirdParty/ChromiumEngine/patches/0187-shaar-devtools-dialog-answer-manager.patch",
+      "sha256": "cd4ea1a5f194b34922ff73a8fd615414e2d3850b5d5ab328ca6b6b761c6ae510"
     }
   ],
   "devtoolsFrontend157": {

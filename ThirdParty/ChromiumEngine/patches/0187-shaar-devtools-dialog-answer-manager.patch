@@ -1,0 +1,36 @@
+diff --git a/content/browser/devtools/protocol/page_handler.cc b/content/browser/devtools/protocol/page_handler.cc
+index ef0482d..4653f2e 100644
+--- a/content/browser/devtools/protocol/page_handler.cc
++++ b/content/browser/devtools/protocol/page_handler.cc
+@@ -13,6 +13,7 @@
+ #include <vector>
+ 
+ #include "base/check_op.h"
++#include "base/command_line.h"
+ #include "base/functional/bind.h"
+ #include "base/location.h"
+ #include "base/memory/ref_counted.h"
+@@ -89,6 +90,10 @@
+ #include "content/browser/renderer_host/compositor_impl_android.h"
+ #endif
+ 
++namespace shaar::javascript_dialogs {
++content::JavaScriptDialogManager* GetManager() __attribute__((weak_import));
++}  // namespace shaar::javascript_dialogs
++
+ namespace content {
+ namespace protocol {
+ 
+@@ -1812,6 +1817,12 @@ Response PageHandler::HandleJavaScriptDialog(
+   if (web_contents->GetDelegate()) {
+     JavaScriptDialogManager* manager =
+         web_contents->GetDelegate()->GetJavaScriptDialogManager(web_contents);
++    // Shaar's manager runs the page's dialogs (patch 0085), so it is the one
++    // that closes the dialog DevTools answered.
++    if (base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder") &&
++        shaar::javascript_dialogs::GetManager) {
++      manager = shaar::javascript_dialogs::GetManager();
++    }
+     if (manager) {
+       manager->HandleJavaScriptDialog(
+           web_contents, accept,

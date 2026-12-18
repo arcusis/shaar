@@ -4,6 +4,7 @@
 
 """A page dialog answered through DevTools closes the host's prompt (issue #3941)."""
 
+import json
 from pathlib import Path
 import unittest
 
@@ -12,6 +13,8 @@ ROOT = Path(__file__).resolve().parents[2]
 DIALOGS = ROOT / "ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/javascript_dialogs"
 HEADER = (DIALOGS / "shaar_javascript_dialogs.h").read_text()
 SOURCE = (DIALOGS / "shaar_javascript_dialogs.cc").read_text()
+ENGINE = ROOT / "ThirdParty/ChromiumEngine"
+PATCH = "ThirdParty/ChromiumEngine/patches/0187-shaar-devtools-dialog-answer-manager.patch"
 
 
 def body(source, signature):
@@ -40,6 +43,18 @@ class DevToolsDialogAnswerTests(unittest.TestCase):
         self.assertIn("return !ids.empty();", close)
         self.assertIn("ClosePendingDialogs(web_contents, false, {})",
                       body(SOURCE, "void Manager::CancelDialogs("))
+
+    def test_devtools_answers_reach_shaars_manager(self):
+        # DevTools asks the WebContents delegate for its manager, which is Chromium's hidden
+        # browser; patch 0085 only routes running dialogs to Shaar's manager.
+        patch = (ROOT / PATCH).read_text()
+        self.assertIn("+++ b/content/browser/devtools/protocol/page_handler.cc", patch)
+        self.assertIn('+    if (base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder") &&',
+                      patch)
+        self.assertIn("+      manager = shaar::javascript_dialogs::GetManager();", patch)
+        series = [entry["file"] for entry in
+                  json.loads((ENGINE / "source-build.json").read_text())["patches"]]
+        self.assertIn(PATCH, series)
 
 
 if __name__ == "__main__":

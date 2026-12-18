@@ -1,0 +1,135 @@
+Chromium Framework:
+Contents of (__DATA_CONST,__objc_classlist) section
+000000000ecaa758 0xedb8110
+    isa        0xedb80e8
+    superclass 0x0 _OBJC_CLASS_$_NSObject
+    cache      0x0 __objc_empty_cache
+    vtable     0x0
+    data       0xedc2d98
+        flags          0x90
+        instanceStart  8
+        instanceSize   8
+        reserved       0x00000000
+        ivarLayout     0x0
+        name           0xcd53bce SCStreamManagerSwizzler
+        baseMethods    0x0
+        baseProtocols  0x0
+        ivars          0x0
+        weakIvarLayout 0x0
+        baseProperties 0x0
+Meta Class
+    isa        0x0 _OBJC_METACLASS_$_NSObject
+    superclass 0x0 _OBJC_METACLASS_$_NSObject
+    cache      0x0 __objc_empty_cache
+    vtable     0x0
+    data       0xedc2d50
+        flags          0x91 RO_META
+        instanceStart  40
+        instanceSize   40
+        reserved       0x00000000
+        ivarLayout     0x0
+        name           0xcd53bce SCStreamManagerSwizzler
+        baseMethods    0xe0e6814
+            entsize 12 (relative)
+            count   1
+            name    0xcd5164 (0xedbb980)
+            types   0xfec6baf7 (0xcd52317) @16@0:8
+            imp     0xf1f8c51c (0x72d40)
+        baseProtocols  0x0
+        ivars          0x0
+        weakIvarLayout 0x0
+        baseProperties 0x0
+Contents of (__DATA_CONST,__objc_catlist) section
+000000000ecaace8 0xedd0810
+    name      0xd1f2663 StdString
+    cls       0x0 _OBJC_CLASS_$_NSString
+    instanceMethods 0xe0ea714
+        entsize 12 (relative)
+        count   1
+        name    0xcd7774 (0xedc1e90)
+        types   0xff107f5c (0xd1f267c) {basic_string<char, std::char_traits<char>, std::allocator<char>>=(__rep={__short=[23c]b7b1}{__long=*Qb63b1})}16@0:8
+        imp     0xf9d24198 (0x7e0e8bc)
+    classMethods 0xe0ea728
+        entsize 12 (relative)
+        count   2
+        name    0xcd56c8 (0xedbfdf8)
+        types   0xff107fbd (0xd1f26f1) {basic_string<char, std::char_traits<char>, std::allocator<char>>=(__rep={__short=[23c]b7b1}{__long=*Qb63b1})}24@0:8@16
+        imp     0xf9d24194 (0x7e0e8cc)
+        name    0xcd775c (0xedc1e98)
+        types   0xfecfbbe2 (0xcde6322) @24@0:8r^v16
+        imp     0xf9d24274 (0x7e0e9b8)
+    protocols 0x0
+    instanceProperties 0xedd07f8
+        entsize    16
+        count      1
+        name       0xe0e32c9 stdString
+        attributes 0xe0e32e7 T{basic_string<char, std::char_traits<char>, std::allocator<char>>=(__rep={__short=[23c]b7b1}{__long=*Qb63b1})},R,N
+Contents of (__DATA_CONST,__objc_protolist) section
+000000000ecaa550 0xed257f0
+    isa       0x0
+    name      0xcf0b5c2 CommandDispatchingWindow
+    protocols 0x0
+    instanceMethods 0xedc36a8
+        entsize 24
+        count   7
+        name    0xe0d66cb commandDispatchParent
+        types   0xcd52317 @16@0:8
+        imp     0x0
+        name    0xe0da0c1 setCommandHandler:
+        types   0xcd523bf v24@0:8@16
+        imp     0x0
+        name    0xe0cfa1d commandDispatcher
+        types   0xcd52317 @16@0:8
+        imp     0x0
+        name    0xe0d670a defaultPerformKeyEquivalent:
+        types   0xcd52304 B24@0:8@16
+        imp     0x0
+        name    0xe0d6727 defaultValidateUserInterfaceItem:
+        types   0xcd52304 B24@0:8@16
+        imp     0x0
+        name    0xe0d2407 commandDispatch:
+        types   0xcd523bf v24@0:8@16
+        imp     0x0
+        name    0xe0d2418 commandDispatchUsingKeyModifiers:
+        types   0xcd523bf v24@0:8@16
+        imp     0x0
+    classMethods 0x0
+    optionalInstanceMethods 0x0
+    optionalClassMethods 0x0
+    instanceProperties 0x0
+000000000ecaa5b8 0xed25d38
+    isa       0x0
+    name      0xcf11789 NativeEventProcessor
+    protocols 0x0
+    instanceMethods 0xedc88b8
+        entsize 24
+        count   2
+        name    0xe0d1366 addNativeEventProcessorObserver:
+        types   0xcf1179e v24@0:8^{NativeEventProcessorObserver=^^?}16
+        imp     0x0
+        name    0xe0d1387 removeNativeEventProcessorObserver:
+        types   0xcf1179e v24@0:8^{NativeEventProcessorObserver=^^?}16
+        imp     0x0
+    classMethods 0x0
+    optionalInstanceMethods 0x0
+    optionalClassMethods 0x0
+    instanceProperties 0x0
+Contents of (__DATA,__objc_selrefs) section
+     0xe0dbf05 init
+     0xe0dc0b0 requestUserPermissionForScreenCapture
+     0xe0dc0d6 drawInCGLContext:pixelFormat:forLayerTime:displayTime:
+     0xe0dc1ca dealloc
+     0xe0dc240 onVideoError:
+     0xe0cf0d4 initWithDomain:user:byHost:containerPath:containingPreferences:
+     0xe0cf0c3 copyValueForKey:
+     0xe0dc7c7 localizedStandardCompare:
+     0xe0cf368 initWithContentRect:styleMask:backing:defer:
+     0xe0dca51 noop:
+     0xe0d445f _lockMenuPosition
+     0xe0d9966 _zoomFill:
+     0xe0d876d setContentsChanged
+     0xe0da4be liveResizeEdges
+     0xe0e32c9 stdString
+Contents of (__DATA_CONST,__objc_imageinfo) section
+    version 0
+    flags   0x40 OBJC_IMAGE_HAS_CATEGORY_CLASS_PROPERTIES

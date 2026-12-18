@@ -1,0 +1,17 @@
+Chromium Framework [arm64]:
+    -dlsyms:
+         [dlsym] <unknown> at 0x00654777C
+         [dlsym] NSFontWeightUltraLight
+         [dlsym] NSFontWeightThin
+         [dlsym] NSFontWeightLight
+         [dlsym] NSFontWeightRegular
+         [dlsym] NSFontWeightMedium
+         [dlsym] NSFontWeightSemibold
+         [dlsym] NSFontWeightBold
+         [dlsym] NSFontWeightHeavy
+         [dlsym] NSFontWeightBlack
+         [dlsym] kCTFontVariationAxisHiddenKey
+         [dlsym] <unknown> at 0x006B66EE4
+         [dlsym] HIS_XPC_GetGlobeKeyAvailability
+         [dlsym] TF_AcquireFlexDelegate
+         [dlsym] _ZNSs4_Rep20_S_empty_rep_storageE

@@ -1,0 +1,36 @@
+Chromium Framework [arm64]:
+    -objc:
+        @interface NativeWidgetMacNSWindow : NSWindow <NSKeyedArchiverDelegate, CommandDispatchingWindow>
+          0x08503690  -[NativeWidgetMacNSWindow initWithContentRect:styleMask:backing:defer:]
+          0x08503758  -[NativeWidgetMacNSWindow isHeadless]
+          0x08503770  -[NativeWidgetMacNSWindow setIsHeadless:]
+          0x00007640  -[NativeWidgetMacNSWindow _usesCustomDrawing]
+          0x08505AEC  -[NativeWidgetMacNSWindow _canMiniaturize]
+        @end
+        @interface CrZombie : (null) 
+          0x08379978  -[CrZombie forwardingTargetForSelector:]
+          0x08379C7C  -[CrZombie respondsToSelector:]
+          0x08379CA0  -[CrZombie performSelector:]
+          0x08379CA0  -[CrZombie performSelector:withObject:]
+          0x08379CA0  -[CrZombie performSelector:withObject:withObject:]
+          0x08379CC4  -[CrZombie performSelector:withObject:afterDelay:]
+          0x000083C0  +[CrZombie initialize]
+        @end
+        @interface CrFatZombie : CrZombie 
+        @end
+        @interface NSWindow(WebContentsOcclusionCheckerMac)
+          0x0383BB80  -[NSWindow isOccluded]
+          0x0383BBB8  -[NSWindow setOccluded:]
+        @end
+        @interface NSWindow(WebContentsViewCocoa)
+          0x0383D738  -[NSWindow _addWebContentsViewCocoasFromView:toArray:haltAfterFirst:]
+          0x0383D89C  -[NSWindow webContentsViewCocoa]
+          0x0383D904  -[NSWindow containsWebContentsViewCocoa]
+        @end
+        @interface NSString(StdString)
+          0x07E0E8BC  -[NSString stdString]
+          0x07E0E8CC  +[NSString stdStringForString:]
+          0x07E0E9B8  +[NSString stringForStdString:]
+        @end
+        @protocol CommandDispatchingWindow : 
+        @end

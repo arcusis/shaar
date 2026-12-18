@@ -1,0 +1,123 @@
+# Private API that scripts/check-private-api.py still finds in the Mac App
+# Store bundle after the shaar_mas_build patches (0168-0181). Reviewed against
+# the Chromium 157.0.8103.51 sources for Shaar 1.0 (9) with engine mas.4.
+# Listing a name here records it as known. It does not make it public API.
+# Remove an entry when a patch takes the name out of the bundle. Tracked in
+# #3825; see Notebook/Engine_MAS_Build.md.
+#
+# Each entry is `kind:name` and accepts one finding:
+#   selector:name               a selector reference
+#   dlsym:name                  a literal dlsym name
+#   import:_symbol              an import
+#   override:SDKClass selector  a bundle class under SDKClass defines the method
+#   category:SDKClass selector  a bundle category on SDKClass defines the method
+
+# Calls a private method on an AppKit, QuartzCore or system object without a
+# respondsToSelector: check.
+selector:setContentsChanged                        # CALayer, DisplayCALayerTree (every IOSurface frame)
+selector:addCommitHandler:forPhase:                # CATransaction, ca_transaction_observer.mm
+selector:_setExpirationDate:                       # NSPasteboard, clipboard_mac.mm (no-history copies)
+selector:liveResizeEdges                           # NSWindow, views_nswindow_delegate.mm
+selector:revealAmount                              # NSTitlebarAccessoryViewController, immersive fullscreen; setRevealAmount: is overridden too
+selector:speakString:                              # NSApplication, Speak context menu item
+selector:platformKeyCredentialAssertionOptions     # AuthenticationServices SPI, iCloud Keychain passkeys
+selector:platformKeyCredentialCreationOptions      # AuthenticationServices SPI, iCloud Keychain passkeys
+selector:setPlatformKeyCredentialAssertionOptions: # AuthenticationServices SPI, iCloud Keychain passkeys
+selector:setShouldRequireResidentKey:              # AuthenticationServices SPI, iCloud Keychain passkeys
+selector:setSupportedAlgorithmIdentifiers:         # AuthenticationServices SPI, iCloud Keychain passkeys
+
+# Calls a private method after a respondsToSelector: check.
+selector:_lockMenuPosition                         # NSMenu, scoped_menu_bar_lock.mm
+selector:_unlockMenuPosition                       # NSMenu, scoped_menu_bar_lock.mm
+selector:_isContextualMenu                         # NSMenu, Services menu appearance fix
+selector:_zoomFill:                                # NSWindow, double-click titlebar "Fill"
+selector:processInputKeyBindings:                  # NSTextInputContext, JIS Eisu and Kana keys
+selector:sharedMoreMenuImage                       # NSSharingServicePicker, Share menu icon
+selector:disableWindowReusePurgingCache            # NSPopupMenuWindow, web_menu_runner_mac.mm
+selector:BluetoothHCIReadTransmitPowerLevel:inType:outTransmitPowerLevel: # IOBluetoothHostController
+selector:copyValueForKey:                          # CFPrefsManagedSource, policy scope lookup
+selector:initWithDomain:user:byHost:containerPath:containingPreferences: # CFPrefsManagedSource
+selector:replaceContentForRequestWithIdentifier:replacementContent:completionHandler: # UNUserNotificationCenter
+selector:actionsMenuTitle                          # UNNotificationCategory, KVC _actionsMenuTitle
+selector:shouldBackgroundDefaultAction             # UNMutableNotificationContent, KVC
+selector:shouldPreventNotificationDismissalAfterDefaultAction # UNMutableNotificationContent, KVC
+selector:_showsButtons                             # NSUserNotification, KVC
+selector:_alternateActionButtonTitles              # NSUserNotification, KVC
+selector:_alwaysShowAlternateActionMenu            # NSUserNotification, KVC
+
+# Overrides a private method and calls the superclass implementation.
+selector:_regularMinimizeToDock                    # NativeWidgetMacNSWindow
+selector:_getExteriorResizeEdgeThicknesses:forStyleMask: # NativeWidgetMacNSWindow
+selector:_requestContextWithRequests:error:        # ASAuthorizationController, iCloud Keychain passkeys
+selector:_hitTestForEvent:                         # added to NSNextStepFrame with class_addMethod
+override:NSWindow _regularMinimizeToDock           # NativeWidgetMacNSWindow
+override:NSWindow _getExteriorResizeEdgeThicknesses:forStyleMask: # NativeWidgetMacNSWindow
+override:ASAuthorizationController _requestContextWithRequests:error: # ICloudKeychainCreateController, ICloudKeychainGetController
+
+# Overrides a private method that AppKit calls. Chromium never sends it.
+selector:_canMiniaturize                           # NativeWidgetMacNSWindow
+selector:_isTitleHidden                            # NativeWidgetMacNSWindow
+selector:_usesCustomDrawing                        # NativeWidgetMacNSWindow, BrowserNativeWidgetWindow
+selector:_handleFocusToolbarHotKey:                # BrowserNativeWidgetWindow
+selector:_opaqueRectForWindowMoveWhenInTitlebar    # BridgedContentView
+selector:_wantsKeyDownForEvent:                    # BridgedContentView, RenderWidgetHostViewCocoa
+selector:_windowRestorationOptions                 # RestorationOptionsKeyedUnarchiver
+selector:_customizeFileMenuIfNeeded                # BrowserCrApplication
+selector:_coreCursorType                           # CrCoreCursor
+selector:_sendToolTipMouseEntered                  # ToolTipBaseView
+selector:_sendToolTipMouseExited                   # ToolTipBaseView
+selector:_toolTipOwnerForSendingMouseEvents        # ToolTipBaseView
+override:NSWindow _canMiniaturize                  # NativeWidgetMacNSWindow
+override:NSWindow _isTitleHidden                   # NativeWidgetMacNSWindow
+override:NSWindow _usesCustomDrawing               # NativeWidgetMacNSWindow
+override:NSWindow _handleFocusToolbarHotKey:       # BrowserNativeWidgetWindow
+override:NSView _opaqueRectForWindowMoveWhenInTitlebar # BridgedContentView
+override:NSView _wantsKeyDownForEvent:             # BridgedContentView, RenderWidgetHostViewCocoa
+override:NSKeyedUnarchiver _windowRestorationOptions # RestorationOptionsKeyedUnarchiver
+override:NSApplication _customizeFileMenuIfNeeded  # BrowserCrApplication
+override:NSCursor _coreCursorType                  # CrCoreCursor
+override:NSView _sendToolTipMouseEntered           # ToolTipBaseView
+override:NSView _sendToolTipMouseExited            # ToolTipBaseView
+override:NSView _toolTipOwnerForSendingMouseEvents # ToolTipBaseView
+
+# Compares a selector and never sends it.
+selector:_selectWindow:                            # CrApplication sendAction:to:from:
+selector:_setFrame:fromAdjustmentToScreen:anchorIfNeeded:animate: # respondsToSelector: override; 0173 drops the method
+selector:_setFrameAfterMove:                       # respondsToSelector: override; 0173 drops the method
+selector:noop:                                     # RenderWidgetHostViewCocoa doCommandBySelector:
+selector:closeAll:                                 # menu item action, main_menu_builder.mm
+
+# Chromium's own names, not Apple API.
+selector:_addWebContentsViewCocoasFromView:toArray:haltAfterFirst: # Chromium NSWindow category method
+selector:toI420                                    # WebRTC RTCVideoFrameBuffer protocol
+
+# Methods Chromium adds to SDK classes in categories. The names are Chromium's
+# own helpers (cr_ prefixes, string bridges, associated-object state). A
+# category method replaces an SDK method of the same name, so a new entry here
+# needs a check that AppKit has no private method by that name.
+category:NSWindow _addWebContentsViewCocoasFromView:toArray:haltAfterFirst: # web_contents_view_cocoa.mm
+category:NSWindow webContentsViewCocoa             # web_contents_view_cocoa.mm
+category:NSWindow containsWebContentsViewCocoa     # web_contents_view_cocoa.mm
+category:NSWindow isOccluded                       # web_contents_occlusion_checker_mac.mm, associated object
+category:NSWindow setOccluded:                     # web_contents_occlusion_checker_mac.mm, associated object
+category:NSView cr_mouseDownOnFrameView:           # native_widget_mac_nswindow.mm
+category:NSToolbar privateToolbarView              # NSToolbar+Private.mm; 0173 makes it return nil
+category:NSMenu cr_executeDummyCommand:            # ui/base/cocoa/nsmenu_additions.mm
+category:NSMenu cr_menuItemForKeyEquivalentEvent:  # ui/base/cocoa/nsmenu_additions.mm
+category:NSMenu cr_setMenuItemForKeyEquivalentEventPreSearchBlock: # ui/base/cocoa/nsmenu_additions.mm
+category:NSMenu flashMenuForChromeCommand:         # ui/base/cocoa/nsmenu_additions.mm
+category:NSMenuItem cr_clearKeyEquivalent          # ui/base/cocoa/nsmenuitem_additions.mm
+category:NSMenuItem cr_firesForKeyEquivalentEvent: # ui/base/cocoa/nsmenuitem_additions.mm
+category:NSMenuItem cr_setKeyEquivalent:modifierMask: # ui/base/cocoa/nsmenuitem_additions.mm
+category:NSProcessInfo cr_isMainBrowserOrTestProcess # chrome/browser/mac/nsprocessinfo_additions.mm
+category:NSObject shouldBecomeCrZombie             # components/crash/core/common/objc_zombie.mm
+category:NSString stdString                        # WebRTC NSString+StdString.mm
+category:NSString stdStringForString:              # WebRTC NSString+StdString.mm
+category:NSString stringForStdString:              # WebRTC NSString+StdString.mm
+category:NSString stringForAbslStringView:         # WebRTC NSString+StdString.mm
+category:AVCaptureSession devicePositionForSampleBuffer: # WebRTC AVCaptureSession+DevicePosition.mm
+
+# dlsym lookups.
+dlsym:HIS_XPC_GetGlobeKeyAvailability              # private HIServices SPI, ui/base/accelerators/accelerator.cc
+dlsym:TF_AcquireFlexDelegate                       # TensorFlow Lite probes for its own optional delegate
+dlsym:_ZNSs4_Rep20_S_empty_rep_storageE            # libstdc++ probe after a dlopen that fails on macOS

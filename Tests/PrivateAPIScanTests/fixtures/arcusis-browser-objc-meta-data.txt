@@ -1,0 +1,20 @@
+MacOS/ArcusisBrowser:
+Contents of (__DATA_CONST,__objc_protolist) section
+0000000100a411f0 0x100a600c8 __OBJC_PROTOCOL_$_NSObject
+    isa       0x0
+    name      0x100882a50 NSObject
+    protocols 0x0
+    instanceMethods 0x100849a00 __OBJC_$_PROTOCOL_INSTANCE_METHODS_NSObject
+        entsize 12 (relative)
+        count   19
+        name    0x20fa68 (0x100a59470 extends past end of file)
+        types   0x176c54 (0x1009c0660 extends past end of file)
+        imp     0x0
+        name    0x211134 (0x100a5ab48 extends past end of file)
+Contents of (__DATA,__objc_selrefs) section
+     0x1009b3fc0 dealloc
+     0x1009b6cd5 compare:
+     0x1009b6ca3 commandDispatcher
+Contents of (__DATA_CONST,__objc_imageinfo) section
+    version 0
+    flags   0x6040740 OBJC_IMAGE_HAS_CATEGORY_CLASS_PROPERTIES Swift 5 or later

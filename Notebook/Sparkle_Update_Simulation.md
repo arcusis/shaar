@@ -37,3 +37,5 @@ The driver's copied SDK helpers are sealed ad hoc inside out, retaining Download
 Six authored JSON fixtures cover session schemas 1–4 and preference schemas 1–2. Schema 4 and preferences 2 match the published release's document shape; these are synthetic fixtures, not captured user profiles. The same files feed current Swift decoder tests and the real updater's preservation checks. Shared `BrowserTestSupport` supplies fixture paths and deterministic seeds without adding app behavior. Three seeds exercise 384 clean links, 192 sessions, 96 preference documents and 192 release feeds, with seed/case context on failures.
 
 Local test-target build passed in 63.83 seconds with two jobs. Focused Swift tests passed all five parameterized tests (15 seed/schema cases); all schema/data assertions passed with hosted UI flags absent. All eight fast gates passed, including 200 Python tests, nine focused fixture checks and the archive-symlink regression. Native updater execution remains hosted-only and is not established by those local results.
+
+The simulation never launches the old app. [[Sparkle_Relaunch_Probe]] covers Install and Relaunch with a running app.

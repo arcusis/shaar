@@ -134,6 +134,10 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
   private var started = false
   private var startupFailed = false
   private(set) var restartRequested = false
+  /// Set when Sparkle's Install and Relaunch starts; the quit that follows must end the process.
+  private(set) var updateRelaunchPending = false
+  /// Ends the process when an update relaunch's quit cannot finish. Tests replace it.
+  var exitProcess: () -> Void = { Darwin._exit(0) }
   private var shortcutMonitor: Any?
   private var previousMenu: NSMenu?
   private var previousServicesMenu: NSMenu?
@@ -179,8 +183,8 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     workspace.onRestoreSessionBackup = { [weak self] backup in
       self?.restoreSessionBackup(backup)
     }
-    events.onQuitRequested = { [weak self] in self?.persistQuitSnapshot() }
-    events.onQuitCancelled = { [weak self] in self?.restartRequested = false }
+    events.onQuitRequested = { [weak self] in self?.quitRequested() }
+    events.onQuitCancelled = { [weak self] in self?.quitCancelled() }
   }
 
   isolated deinit {
@@ -1020,6 +1024,29 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     workspace.capturePreCloseBackup()
     workspace.persistSnapshot()
     try? workspace.flushSaves()
+  }
+
+  /// Sparkle's Install and Relaunch, before Sparkle sends its quit event. The host stays attached,
+  /// so that quit takes the normal quit path. The session is saved and marked clean now because
+  /// the exits below skip the marking after the run loop.
+  func prepareForUpdateRelaunch() {
+    updateRelaunchPending = true
+    persistQuitSnapshot()
+    workspace.markCleanShutdown()
+  }
+
+  private func quitRequested() {
+    persistQuitSnapshot()
+    // Sparkle's quit event reaches the engine directly; the runtime's quit adds the fail-safe
+    // exit that Cmd-Q has.
+    if updateRelaunchPending { events.quit() }
+  }
+
+  private func quitCancelled() {
+    restartRequested = false
+    // During a quit the engine cannot show a page's beforeunload prompt and answers stay, so a
+    // page cancels the quit without asking anyone. An update relaunch must not wait on it (#3917).
+    if updateRelaunchPending { exitProcess() }
   }
 
   func detach() {
@@ -2091,11 +2118,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
         LaunchExperience.shared.present()
         #if !SHAAR_APPSTORE
           host?.updater = AppUpdater.forMainBundle { [weak host] in
-            host?.persistQuitSnapshot()
-            host?.detach()
-            try? host?.workspace.flushSaves()
-            host?.workspace.markCleanShutdown()
-            lock.release()
+            host?.prepareForUpdateRelaunch()
           }
         #endif
         do {

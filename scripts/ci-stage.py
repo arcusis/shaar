@@ -528,6 +528,9 @@ def main() -> int:
                                                "--infile", str(checks.directory / "sbom.spdx.json")])
                 if not any(item["status"] for item in checks.results):
                     checks.run("sparkle-update", [sys.executable, "scripts/ci-sparkle.py"])
+                    checks.run("sparkle-relaunch", [
+                        sys.executable, "scripts/probe-sparkle-relaunch.py", "--app", "build/Shaar.app",
+                        "--evidence", str(checks.directory / "sparkle-relaunch")])
     except Exception as error:
         record_stage_error(checks, error)
         checks.finish()

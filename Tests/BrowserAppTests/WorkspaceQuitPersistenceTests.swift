@@ -76,6 +76,45 @@ struct WorkspaceQuitPersistenceTests {
     #expect(geometry.width == 1111 && geometry.height == 777)
   }
 
+  @Test func updateRelaunchSavesTheSessionAndKeepsTheHostAttachedForTheQuit() throws {
+    let fixture = try QuitWorkspaceFixture(additionalWindow: true)
+    defer { fixture.cleanUp() }
+    let before = fixture.workspace.workspace
+    let context = try #require(fixture.host.contexts.values.first)
+    context.window.setFrame(NSRect(x: 80, y: 90, width: 1234, height: 765), display: false)
+    fixture.file.markSessionActive()
+
+    fixture.host.prepareForUpdateRelaunch()
+
+    #expect(!fixture.file.markSessionActive())
+    let prepared = try #require(try fixture.file.load())
+    #expect(prepared.windows.first { $0.id == context.id }?.geometry?.width == 1234)
+    // Sparkle's quit event reaches the engine, which reports it like any quit.
+    fixture.runtime.quit()
+    try fixture.workspace.flushSaves()
+    let saved = try #require(try fixture.file.load())
+    #expect(fixture.runtime.quitCount == 2)
+    #expect(fixture.host.contexts.isEmpty)
+    #expect(saved.windows.map(\.id) == before.windows.map(\.id))
+    #expect(saved.windows.map(\.session) == before.windows.map(\.session))
+    #expect(fixture.exits == 0)
+  }
+
+  @Test func cancelledQuitEndsTheProcessOnlyForAnUpdateRelaunch() throws {
+    let fixture = try QuitWorkspaceFixture()
+    defer { fixture.cleanUp() }
+    fixture.runtime.cancelQuit = true
+
+    fixture.runtime.quit()
+    #expect(fixture.exits == 0)
+
+    fixture.host.prepareForUpdateRelaunch()
+    fixture.runtime.quit()
+    // The real exit never returns; this fake runtime reports the cancellation once per quit call.
+    #expect(fixture.exits > 0)
+    #expect(!fixture.file.markSessionActive())
+  }
+
   @Test func closingAWindowWithTabsRecordsItForReopen() throws {
     let fixture = try QuitWorkspaceFixture(additionalWindow: true)
     defer { fixture.cleanUp() }
@@ -150,6 +189,7 @@ private final class QuitWorkspaceFixture {
   let workspace: BrowserWorkspaceStore
   let runtime = WorkspaceQuitRuntime()
   let host: NativeBrowserHost
+  var exits = 0
 
   init(additionalWindow: Bool = false) throws {
     file = WorkspaceFile(
@@ -168,6 +208,7 @@ private final class QuitWorkspaceFixture {
     host = NativeBrowserHost(
       events: BrowserRuntimeEvents(runtime: runtime), workspace: workspace,
       presentation: .hiddenProbe, usesPrimaryWindow: false)
+    host.exitProcess = { [unowned self] in exits += 1 }
     try host.restore()
     for context in host.contexts.values {
       for tab in context.store.session.spaces.flatMap(\.tabs) {
@@ -193,6 +234,7 @@ private final class WorkspaceQuitRuntime: ARCShaarRuntime, @unchecked Sendable {
   var closedWindowIDs: [String] = []
   var reportsWindowsOpen = true
   var cancelQuit = false
+  var quitCount = 0
   nonisolated(unsafe) var quittingForTest = false
   override var isQuitting: Bool { quittingForTest }
   override func loadProfileID(_ profileID: String, completion: @escaping (Error?) -> Void) {}
@@ -220,6 +262,7 @@ private final class WorkspaceQuitRuntime: ARCShaarRuntime, @unchecked Sendable {
   override func windowID(forTabID tabID: String) -> String? { tabWindows[tabID] }
   override func quit() {
     MainActor.assumeIsolated {
+      quitCount += 1
       quittingForTest = true
       onQuitRequested?()
       if cancelQuit {

@@ -1259,11 +1259,14 @@ final class BrowserEngine {
       }
       let ordered = Self.orderedTabs(tabs, favorites: favoriteTabs)
       let positions = ordered.map { NativeTabPlacement(id: $0.id, pinned: $0.isPinned) }
+      // A profile with no live tab here has no engine browser in this window, so there is
+      // nothing to place; the engine would refuse it with SHAAR_NOT_FOUND on every reconcile.
       if lastTabOrders[profile] != positions,
-        runtime.placeTabIDs(
-          ordered.map { $0.id.uuidString },
-          pinnedIDs: ordered.filter(\.isPinned).map { $0.id.uuidString },
-          profileID: profile.uuidString, windowID: windowID)
+        positions.isEmpty
+          || runtime.placeTabIDs(
+            ordered.map { $0.id.uuidString },
+            pinnedIDs: ordered.filter(\.isPinned).map { $0.id.uuidString },
+            profileID: profile.uuidString, windowID: windowID)
       {
         lastTabOrders[profile] = positions
       }

@@ -8,6 +8,7 @@
 #include <string>
 
 #include "base/functional/bind.h"
+#include "base/functional/callback.h"
 #include "chrome/browser/shaar/lifecycle/shaar_lifecycle.h"
 
 #include "testing/gtest/include/gtest/gtest.h"

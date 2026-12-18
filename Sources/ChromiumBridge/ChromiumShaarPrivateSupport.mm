@@ -81,6 +81,6 @@ BOOL ARCPrivateShaarSubmit(ARCShaarRuntime *runtime, shaar_scope scope,
                                  reinterpret_cast<void *>(token), &error);
   if (code == SHAAR_OK) return YES;
   ARCShaarRepliesInternal::ShaarReplies().Take(token);
-  if (!completion) [runtime reportUnansweredOperation:operation code:code];
+  if (!completion) [runtime reportUnansweredOperation:operation code:code message:error.message];
   return NO;
 }

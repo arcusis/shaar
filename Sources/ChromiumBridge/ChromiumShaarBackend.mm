@@ -1866,10 +1866,11 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   }];
 }
 
-- (void)reportUnansweredOperation:(shaar_operation)operation code:(shaar_error_code)code {
+- (void)reportUnansweredOperation:(shaar_operation)operation code:(shaar_error_code)code
+                          message:(shaar_bytes)message {
   if (code == SHAAR_OK) return;
-  os_log_error(ShaarRequestLog(), "Shaar operation %{public}u failed with code %{public}d",
-               (unsigned)operation, (int)code);
+  os_log_error(ShaarRequestLog(), "Shaar operation %{public}u failed with code %{public}d: %{public}@",
+               (unsigned)operation, (int)code, String(message));
   if (!self.onRequestFailure) return;
   void (^report)(NSInteger, NSInteger) = self.onRequestFailure;
   if (NSThread.isMainThread) report(operation, code);
@@ -1880,9 +1881,11 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   __weak ARCShaarRuntime *weakSelf = self;
   return ARCShaarRepliesInternal::ShaarReplies().Insert(^(const shaar_result *result) {
     // Teardown drains pending replies with no result; that is not an engine failure.
-    if (result)
-      [weakSelf reportUnansweredOperation:operation
-                                     code:ARCShaarRepliesInternal::ShaarResultCode(result)];
+    if (!result) return;
+    [weakSelf reportUnansweredOperation:operation
+                                   code:ARCShaarRepliesInternal::ShaarResultCode(result)
+                                message:ARCShaarRepliesInternal::ShaarResultReadable(result)
+                                            ? result->error.message : shaar_bytes{}];
   });
 }
 
@@ -1902,7 +1905,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
       ARCShaarRepliesInternal::ShaarReplyCallback, reinterpret_cast<void *>(token), error);
   if (status == SHAAR_OK) return SHAAR_OK;
   ARCShaarRepliesInternal::ShaarReplies().Take(token);
-  if (!reply) [self reportUnansweredOperation:operation code:status];
+  if (!reply) [self reportUnansweredOperation:operation code:status message:error->message];
   return status;
 }
 

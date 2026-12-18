@@ -67,7 +67,7 @@ class NilCompletionTests(unittest.TestCase):
         self.assertIn("ARCShaarRepliesInternal::ShaarReplyCallback, reinterpret_cast<void *>(token)", body)
         rejected = body[body.index("if (status == SHAAR_OK) return SHAAR_OK;"):]
         self.assertIn("ARCShaarRepliesInternal::ShaarReplies().Take(token);", rejected)
-        self.assertIn("if (!reply) [self reportUnansweredOperation:operation code:status];", rejected)
+        self.assertIn("if (!reply) [self reportUnansweredOperation:operation code:status message:error->message];", rejected)
 
         token = method_body(BACKEND, "- (uintptr_t)unansweredReplyTokenForOperation:")
         self.assertIn("code:ARCShaarRepliesInternal::ShaarResultCode(result)", token)
@@ -79,7 +79,7 @@ class NilCompletionTests(unittest.TestCase):
     def test_private_submits_without_a_completion_report_failures(self):
         private = (BRIDGE / "ChromiumShaarPrivateSupport.mm").read_text()
         self.assertIn(": [runtime unansweredReplyTokenForOperation:operation];", private)
-        self.assertIn("if (!completion) [runtime reportUnansweredOperation:operation code:code];", private)
+        self.assertIn("if (!completion) [runtime reportUnansweredOperation:operation code:code message:error.message];", private)
         self.assertNotIn("IgnoreReply", private)
         browsing = (BRIDGE / "ChromiumPrivateBrowsing.mm").read_text()
         self.assertNotIn("^(NSDictionary *reply) {}", browsing)

@@ -8,7 +8,7 @@ export const appcast = "https://arcusis.github.io/shaar/appcast.xml";
 export const commandInterfaceName = "Nativ";
 
 // Current public release. Asset names follow scripts/release_feed.py: Shaar_<version>_aarch64.dmg and Shaar-<version>-macos.zip.
-const version = "0.3.3";
+const version = "0.3.4";
 export const release = {
   version,
   url: `${repository}/releases/tag/v${version}`,
@@ -29,12 +29,12 @@ export const passkeyNotice = `The Bitwarden extension can open its own passkey p
 // Release-note groups for the current public beta. The download itself is `release`.
 export const releaseNotes = {
   highlights: [
-    "The page toolbar now sits in the title bar next to the window buttons, so a normal window has one row of controls and pages get more room.",
-    "Extensions from the Chrome Web Store now update automatically. Shaar does not send cookies with these update checks.",
-    "Shaar offers to save cards and addresses again in browser windows and mini windows, and you can turn the offers off in Settings. It still does not offer to save passwords.",
-    "If you have more than one camera or microphone, the permission prompt lets you choose which one a site uses, and Shaar remembers the choice for each site.",
-    "Links to a web+ address that a site registered and you allowed now open that site in Shaar.",
-    "Importing from Safari keeps bookmark titles, and importing from Firefox no longer turns tags into duplicate bookmarks.",
+    "File > Save Page As… (Control-Command-S) saves the current page as a single file or as HTML only.",
+    "Google Pay and other website payment sheets now open in the page's own window.",
+    "Quitting Shaar while a page has unsaved changes now shows that page's Leave this page? prompt instead of silently staying open.",
+    "When a page has unsaved changes, Install and Relaunch asks once in that page's window before it installs an update.",
+    "Global extensions now install from the Chrome Web Store in every profile that does not have them yet, at the version you approved.",
+    "DevTools has a new Server log panel that shows a local log file's new lines in the page's Console.",
     streamingNotice,
   ],
   tour: [

@@ -69,7 +69,7 @@ Search open tabs, favorites, history, bookmarks and browser actions. Four round 
 
 ### Extensions & Global Extensions
 
-Install extensions from the Chrome Web Store through Shaar's native consent sheet. Extension popups dock in a right-hand **side drawer** that stays open when you switch apps. Each profile keeps its own extensions and storage. In **Settings → Extensions**, **Make Global** turns a Chrome Web Store extension into one every regular profile shares: it is installed everywhere, keeps one toolbar pin order, and shares its storage, so signing in to an extension such as a password manager or a VPN once applies in every profile. Private windows keep their own storage. Shaar disables Chromium's built-in password prompts. The Bitwarden extension can show its own passkey prompt. Shaar 0.3.3 does not support native passkeys from iCloud Keychain.
+Install extensions from the Chrome Web Store through Shaar's native consent sheet. Extension popups dock in a right-hand **side drawer** that stays open when you switch apps. Each profile keeps its own extensions and storage. In **Settings → Extensions**, **Make Global** turns a Chrome Web Store extension into one every regular profile shares: it is installed everywhere, keeps one toolbar pin order, and shares its storage, so signing in to an extension such as a password manager or a VPN once applies in every profile. Private windows keep their own storage. Shaar disables Chromium's built-in password prompts. The Bitwarden extension can show its own passkey prompt. Shaar 0.3.4 does not support native passkeys from iCloud Keychain.
 
 <p align="center">
   <img src=".github/assets/profile-extensions.png" alt="Extensions section in profile settings" width="420">
@@ -81,7 +81,7 @@ Links opened from CLI tools, MCP servers, or other Mac apps open in a lightweigh
 
 ### And more
 
-- **Media, meetings & smart PiP:** Native edge-to-edge HTML5 fullscreen video, smart multi-screen automatic Picture-in-Picture (for playing videos and active Google Meet / Microsoft Teams calls), and sticky one-click mic/camera permissions. Shaar 0.3.3 does not include Google Widevine, so some protected audio or video may not play.
+- **Media, meetings & smart PiP:** Native edge-to-edge HTML5 fullscreen video, smart multi-screen automatic Picture-in-Picture (for playing videos and active Google Meet / Microsoft Teams calls), and sticky one-click mic/camera permissions. Shaar 0.3.4 does not include Google Widevine, so some protected audio or video may not play.
 - **Hebrew & right-to-left:** Full Hebrew UI and RTL layout support, with ASCII-aware letter shortcuts so `⌘C`/`⌘V`/`⌘T`/`⌘L`/`⌘W` work on any keyboard layout.
 - **Search engines per profile:** Google, DuckDuckGo, Brave Search, Kagi, Startpage, Ecosia, Bing or Perplexity.
 - **Library & sleeping tabs:** Downloads, media, and Spaces in a Library drawer, Split View, inactive tab sleeping, recently closed tabs, and find in page.

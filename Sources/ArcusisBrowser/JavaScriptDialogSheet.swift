@@ -25,10 +25,10 @@ struct JavaScriptDialogSheet: View {
         VStack(alignment: .leading, spacing: 2) {
           Text(title).font(.title2.weight(.semibold))
             .accessibilityAddTraits(Self.titleAccessibilityTraits)
-          Text(displayOrigin)
+          Text(subtitle)
             .font(.subheadline)
             .foregroundStyle(.secondary)
-            .lineLimit(1)
+            .lineLimit(request.isUpdateRelaunch ? 2 : 1)
             .truncationMode(.middle)
         }
         Spacer(minLength: 0)
@@ -77,7 +77,7 @@ struct JavaScriptDialogSheet: View {
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
         } else {
-          Button(ShellL10n.string("Cancel"), role: .cancel) { resolve(accepted: false) }
+          Button(cancelTitle, role: .cancel) { resolve(accepted: false) }
             .keyboardShortcut(.cancelAction)
             .controlSize(.large)
           Button(affirmativeTitle) { resolve(accepted: true) }
@@ -151,13 +151,27 @@ struct JavaScriptDialogSheet: View {
   }
 
   private var title: String {
-    request.kind == .beforeUnload
+    if request.isUpdateRelaunch {
+      return ShellL10n.format(
+        "%@ may have unsaved changes.", arguments: [.string(displayOrigin)])
+    }
+    return request.kind == .beforeUnload
       ? ShellL10n.string("Leave this page?")
       : ShellL10n.string("This page says")
   }
 
+  private var subtitle: String {
+    request.isUpdateRelaunch
+      ? ShellL10n.string("Install the update and quit anyway?") : displayOrigin
+  }
+
+  private var cancelTitle: String {
+    request.isUpdateRelaunch ? ShellL10n.string("Not Now") : ShellL10n.string("Cancel")
+  }
+
   private var affirmativeTitle: String {
-    request.kind == .beforeUnload
+    if request.isUpdateRelaunch { return ShellL10n.string("Install and Relaunch") }
+    return request.kind == .beforeUnload
       ? ShellL10n.string("Leave") : ShellL10n.string("OK")
   }
 

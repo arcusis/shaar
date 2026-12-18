@@ -49,6 +49,8 @@ final class BrowserEngine {
   var onNativeWindowLost: (() -> Void)?
   /// A page asks whether to leave while the app quits; the window should come forward.
   var onQuitPromptPresented: (() -> Void)?
+  /// True while Sparkle's Install and Relaunch quits the app.
+  var isUpdateRelaunchPending: () -> Bool = { false }
   var inspectors: [UUID: InspectorModel] = [:]
   var developerModels: [UUID: DeveloperPageModel] = [:]
   var developmentPages: [UUID: DevelopmentPage] = [:]
@@ -519,6 +521,9 @@ final class BrowserEngine {
       self.events.resolveJavaScriptDialog(
         id, windowID: self.windowID, accepted: accepted, input: input)
     }
+    store.onInstallUpdateAnyway = { [weak self] in
+      self?.events.runtime.quitWithoutBeforeUnloadPrompts() ?? false
+    }
     callbacks.onDesktopCaptureRequest = { [weak self] payload in
       guard let self, let id = payload["id"] as? String else { return }
       guard let request = DesktopCaptureRequest(payload: payload),
@@ -561,7 +566,7 @@ final class BrowserEngine {
     }
     callbacks.onJavaScriptDialogRequest = { [weak self] payload in
       guard let self, let id = payload["id"] as? String,
-        let request = JavaScriptDialogRequest(payload: payload), let store = self.store
+        var request = JavaScriptDialogRequest(payload: payload), let store = self.store
       else {
         if let id = payload["id"] as? String {
           self?.events.resolveJavaScriptDialog(
@@ -569,6 +574,9 @@ final class BrowserEngine {
         }
         return
       }
+      request.isUpdateRelaunch =
+        request.kind == .beforeUnload && self.events.runtime.isQuitting
+        && self.isUpdateRelaunchPending()
       guard store.requestJavaScriptDialog(request) else {
         self.events.resolveJavaScriptDialog(
           id, windowID: self.windowID, accepted: false, input: nil)

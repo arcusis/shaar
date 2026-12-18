@@ -6,8 +6,9 @@
 // into a disposable dylib and loads it with DYLD_INSERT_LIBRARIES into an ad-hoc fixture copy
 // of Shaar.app; it never ships. It stands in for SPUStandardUserDriver so the update alert's
 // "Install Update" and "Install and Relaunch" choices are made without UI, then logs what
-// Sparkle and the app do afterwards. Everything else, including the app's SPUUpdaterDelegate
-// and its quit path, is the unmodified production code.
+// Sparkle and the app do afterwards. When a page asks before it unloads, it answers Shaar's
+// update sheet through the sheet's accessibility buttons, as a click would. Everything else,
+// including the app's SPUUpdaterDelegate and its quit path, is the unmodified production code.
 
 #import <AppKit/AppKit.h>
 #import <objc/message.h>
@@ -20,10 +21,16 @@
 #include <unistd.h>
 
 static const NSInteger kChoiceInstall = 1;  // SPUUserUpdateChoiceInstall
+static NSString *const kInstallAndRelaunch = @"Install and Relaunch";
+static NSString *const kNotNow = @"Not Now";
 static FILE *gLog;
 static id gUpdater;
 static BOOL gStandardInterface;
 static NSMutableSet<NSString *> *gPressed;
+// The answer for Shaar's update sheet: "install", "not-now", or nil when no page asks.
+static NSString *gUpdateSheetAnswer;
+
+static void AnswerUpdateSheetSoon(void);
 
 static void ProbeLog(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
 static void ProbeLog(NSString *format, ...) {
@@ -105,6 +112,7 @@ static void LogErrorChain(NSString *label, NSError *error) {
 
 - (void)showReadyToInstallAndRelaunch:(void (^)(NSInteger))reply {
   ProbeLog(@"driver install-and-relaunch");
+  AnswerUpdateSheetSoon();
   reply(kChoiceInstall);
 }
 
@@ -191,6 +199,158 @@ static NSButton *FindButton(NSView *view, NSString *title) {
   return nil;
 }
 
+static NSString *AccessibleTitle(id element) {
+  NSString *title = [element respondsToSelector:@selector(accessibilityTitle)]
+      ? [element accessibilityTitle] : nil;
+  if (title.length == 0 && [element respondsToSelector:@selector(accessibilityLabel)]) {
+    title = [element accessibilityLabel];
+  }
+  return title;
+}
+
+// A button in the window's accessibility tree, which also covers SwiftUI's buttons; the
+// in-process tree needs no Accessibility permission.
+static id FindAccessibleButton(id element, NSString *title, NSUInteger depth) {
+  if (!element || depth > 40) return nil;
+  if ([element respondsToSelector:@selector(accessibilityRole)] &&
+      [[element accessibilityRole] isEqualToString:NSAccessibilityButtonRole] &&
+      [AccessibleTitle(element) isEqualToString:title]) {
+    return element;
+  }
+  NSArray *children = [element respondsToSelector:@selector(accessibilityChildren)]
+      ? [element accessibilityChildren] : nil;
+  for (id child in children) {
+    id found = FindAccessibleButton(child, title, depth + 1);
+    if (found) return found;
+  }
+  return nil;
+}
+
+static void CollectButtonTitles(id element, NSUInteger depth, NSMutableArray<NSString *> *titles) {
+  if (!element || depth > 40) return;
+  if ([element respondsToSelector:@selector(accessibilityRole)] &&
+      [[element accessibilityRole] isEqualToString:NSAccessibilityButtonRole]) {
+    [titles addObject:AccessibleTitle(element) ?: @"?"];
+  }
+  NSArray *children = [element respondsToSelector:@selector(accessibilityChildren)]
+      ? [element accessibilityChildren] : nil;
+  for (id child in children) CollectButtonTitles(child, depth + 1, titles);
+}
+
+static NSArray<NSWindow *> *WindowsAndSheets(void) {
+  NSMutableArray<NSWindow *> *windows = [NSMutableArray array];
+  for (NSWindow *window in NSApp.windows) {
+    if (![windows containsObject:window]) [windows addObject:window];
+    NSWindow *sheet = window.attachedSheet;
+    if (sheet && ![windows containsObject:sheet]) [windows addObject:sheet];
+  }
+  return windows;
+}
+
+// Shaar's update sheet: a window that offers both Install and Relaunch and Not Now. Sparkle's
+// own windows never offer Not Now.
+static id UpdateSheetButton(NSString *title, NSWindow **owner) {
+  for (NSWindow *window in WindowsAndSheets()) {
+    if (!FindAccessibleButton(window, kNotNow, 0)) continue;
+    id button = FindAccessibleButton(window, title, 0);
+    if (!button) continue;
+    if (owner) *owner = window;
+    return button;
+  }
+  return nil;
+}
+
+static NSUInteger VisibleSparkleWindows(void) {
+  NSUInteger count = 0;
+  for (NSWindow *window in NSApp.windows) {
+    NSString *name = NSStringFromClass(window.class);
+    NSString *controller = window.windowController ? NSStringFromClass(window.windowController.class)
+                                                   : @"";
+    BOOL sparkle = [name hasPrefix:@"SU"] || [name hasPrefix:@"SPU"] ||
+                   [controller hasPrefix:@"SU"] || [controller hasPrefix:@"SPU"];
+    if (sparkle && window.isVisible) count++;
+  }
+  return count;
+}
+
+// After Not Now the user quits later; the page asks again with its ordinary prompt.
+static void LeaveOnPagePrompt(int attempt) {
+  for (NSWindow *window in WindowsAndSheets()) {
+    id leave = FindAccessibleButton(window, @"Leave", 0);
+    if (!leave) continue;
+    ProbeLog(@"driver page-prompt pressed \"Leave\" in %@", NSStringFromClass(window.class));
+    [leave accessibilityPerformPress];
+    return;
+  }
+  if (attempt >= 1200) return;
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)),
+                 dispatch_get_main_queue(), ^{
+                   LeaveOnPagePrompt(attempt + 1);
+                 });
+}
+
+static void ReportAfterNotNow(void) {
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3 * NSEC_PER_SEC)),
+                 dispatch_get_main_queue(), ^{
+                   // Runs on the main queue, so it also proves the run loop is not stuck.
+                   ProbeLog(@"driver after-not-now alive sparkle-windows=%lu",
+                            (unsigned long)VisibleSparkleWindows());
+                   LeaveOnPagePrompt(0);
+                 });
+}
+
+static void AnswerUpdateSheet(int attempt) {
+  BOOL install = [gUpdateSheetAnswer isEqualToString:@"install"];
+  NSString *title = install ? kInstallAndRelaunch : kNotNow;
+  NSWindow *owner = nil;
+  id button = UpdateSheetButton(title, &owner);
+  if (button) {
+    ProbeLog(@"driver update-sheet pressed \"%@\" in %@", title, NSStringFromClass(owner.class));
+    [button accessibilityPerformPress];
+    if (!install) ReportAfterNotNow();
+    return;
+  }
+  if (attempt >= 120) {
+    BOOL pagePrompt = NO;
+    for (NSWindow *window in WindowsAndSheets()) {
+      if (FindAccessibleButton(window, @"Leave", 0)) pagePrompt = YES;
+    }
+    ProbeLog(@"driver update-sheet missing page-prompt=%d", pagePrompt);
+    for (NSWindow *window in WindowsAndSheets()) {
+      NSMutableArray<NSString *> *titles = [NSMutableArray array];
+      CollectButtonTitles(window, 0, titles);
+      ProbeLog(@"driver window %@ visible=%d sheet=%d buttons=[%@]", NSStringFromClass(window.class),
+               window.isVisible, window.isSheet, [titles componentsJoinedByString:@", "]);
+    }
+    return;
+  }
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)),
+                 dispatch_get_main_queue(), ^{
+                   AnswerUpdateSheet(attempt + 1);
+                 });
+}
+
+// SwiftUI builds its accessibility tree only for an assistive client. These are the attributes
+// such a client sets on the application; without them SwiftUI's sheets show no buttons.
+static void EnableAccessibilityTree(void) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+  [NSApp accessibilitySetValue:@YES forAttribute:@"AXManualAccessibility"];
+  [NSApp accessibilitySetValue:@YES forAttribute:@"AXEnhancedUserInterface"];
+#pragma clang diagnostic pop
+}
+
+// The page's question reaches the app only after Sparkle's quit event, so look for the sheet
+// once Install and Relaunch is chosen, for up to 30 seconds.
+static void AnswerUpdateSheetSoon(void) {
+  if (!gUpdateSheetAnswer) return;
+  EnableAccessibilityTree();
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)),
+                 dispatch_get_main_queue(), ^{
+                   AnswerUpdateSheet(0);
+                 });
+}
+
 // The standard interface: press the alert's buttons in process, as the user's click does.
 static void PressStandardButtons(void) {
   for (NSString *title in @[ @"Install Update", @"Install and Relaunch" ]) {
@@ -200,7 +360,10 @@ static void PressStandardButtons(void) {
       if (!button || !button.isEnabled) continue;
       [gPressed addObject:title];
       ProbeLog(@"driver press \"%@\" in %@", title, NSStringFromClass(window.class));
-      if ([title isEqualToString:@"Install and Relaunch"]) ProbeLog(@"driver install-and-relaunch");
+      if ([title isEqualToString:kInstallAndRelaunch]) {
+        ProbeLog(@"driver install-and-relaunch");
+        AnswerUpdateSheetSoon();
+      }
       [button performClick:nil];
       break;
     }
@@ -291,6 +454,16 @@ static void InstallRuntimeLog(void) {
       original(instance, @selector(quit));
     }));
   }
+  SEL skipSelector = NSSelectorFromString(@"quitWithoutBeforeUnloadPrompts");
+  Method skip = runtime ? class_getInstanceMethod(runtime, skipSelector) : NULL;
+  if (skip) {
+    BOOL (*original)(id, SEL) = (BOOL (*)(id, SEL))method_getImplementation(skip);
+    method_setImplementation(skip, imp_implementationWithBlock(^BOOL(id instance) {
+      BOOL started = original(instance, skipSelector);
+      ProbeLog(@"app runtime-quit-without-beforeunload started=%d", started);
+      return started;
+    }));
+  }
   SEL engineSelector = NSSelectorFromString(@"handleEngineEvent:payload:");
   Method engine = runtime ? class_getInstanceMethod(runtime, engineSelector) : NULL;
   if (engine) {
@@ -338,6 +511,10 @@ __attribute__((constructor)) static void ShaarRelaunchProbeLoad(void) {
   unsetenv("SHAAR_RELAUNCH_PROBE_LOG");
   const char *interface = getenv("SHAAR_RELAUNCH_PROBE_INTERFACE");
   gStandardInterface = interface && strcmp(interface, "standard") == 0;
+  const char *answer = getenv("SHAAR_RELAUNCH_PROBE_UPDATE_SHEET");
+  if (answer && (strcmp(answer, "install") == 0 || strcmp(answer, "not-now") == 0)) {
+    gUpdateSheetAnswer = @(answer);
+  }
   ProbeLog(@"driver loaded");
   atexit(LogExit);
   if (objc_getClass("SPUUpdater")) {

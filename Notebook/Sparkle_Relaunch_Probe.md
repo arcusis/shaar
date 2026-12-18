@@ -10,27 +10,30 @@ The December 18 runs on the office Mac mini showed that detaching the host befor
 
 The same silent cancellation hits every quit: the probe logs show it for the runtime quit that Cmd-Q uses, and a Dock-style quit event hung the same way.
 
-## Why the app cannot fix it alone
+## Why the app could not fix it alone
 
 Ending the process after the cancelled quit (a first version of the fix) skips Chromium's shutdown. The probe shows the cost: when the old app is killed, a cookie set 13 s before the update is missing from build 2.
 
-No existing call skips beforeunload or flushes the profile stores. The ones checked:
+Through engine 64 no call skipped beforeunload or flushed the profile stores. The ones checked:
 
 - `shaar_window_close` marks the window closing, so its pages' beforeunload also answers stay.
 - `shaar_tab_close` shows the page's prompt, but closes every tab without a handler first.
 - Tab discard refuses visible tabs and tabs with form input.
 - No ABI call reaches the prefs, cookie or history store flushes.
 
-The engine therefore has to change. Preferred: let a beforeunload prompt reach the app during a quit.
+Engine 65 (ABI 1.23, #3930) made the change: a beforeunload prompt reaches the app during a quit, and `shaar_engine_request_quit_with_options` with `SHAAR_QUIT_SKIP_BEFORE_UNLOAD` answers Leave for every prompt of the quit. See [[BeforeUnload_Quit]].
 
-- The engine resolves the tab for a beforeunload dialog, and accepts its reply, while `EngineQuitRequested`.
-- It bumps the ABI minor so the app knows the prompts will come.
-- The app then shows its own prompt in that window: "<site> may have unsaved changes. Quit and install the update anyway?", with Install and Relaunch and Not Now. Install accepts, and Chromium finishes a normal shutdown. Not Now answers stay; the host clears the relaunch, and Sparkle installs at the next quit.
-- This also fixes the silent cancellation for Cmd-Q and the Dock.
+## Update sheet (#3917)
 
-The alternative is a new quit call that skips unload handlers, built on Chromium's session-end shutdown (to confirm in the engine tree). It cannot name the site, so the prompt would be generic.
+When a page asks during the quit that Sparkle's Install and Relaunch started, Shaar shows its own sheet in that page's window instead of the page's "Leave this page?" prompt: "<site> may have unsaved changes." and "Install the update and quit anyway?", with Install and Relaunch and Not Now (English and Hebrew).
 
-## App change shipped now
+- `BrowserEngine` marks a `beforeUnload` request `isUpdateRelaunch` when the runtime is quitting and the host's `updateRelaunchPending` is set. `JavaScriptDialogSheet` then shows the update copy.
+- Install and Relaunch calls `-[ARCChromiumRuntime quitWithoutBeforeUnloadPrompts]`. The engine answers Leave for this prompt and every other one of the quit, dismisses the sheets, and shuts down normally, so cookies, prefs and history flush. The app sends no reply of its own and never exits the process itself.
+- On an engine before ABI 1.23 that call returns NO and the sheet answers Leave instead. Such an engine never shows a prompt during a quit, so the sheet cannot appear there; the quit stays as in #3927.
+- Not Now answers Stay. Chromium cancels the quit, and `engine.quitCancelled` clears `updateRelaunchPending`. The app keeps running. Sparkle's installer is still waiting in stage 2, so the update installs when the app next quits, and Sparkle relaunches it. Sparkle's standard driver closes its status window when the app does not terminate, so nothing is left on screen. Sparkle does not call `updaterWillRelaunchApplication` again for a retry, so that later quit is ordinary and the page shows its own prompt.
+- With no asking page nothing changes: the quit takes about 0.2 s and shows no sheet.
+
+## App change from #3927
 
 `NativeBrowserHost.prepareForUpdateRelaunch()` runs from `updaterWillRelaunchApplication`. It saves the quit snapshot and leaves the host attached, so Sparkle's quit takes the normal quit path and the run loop marks the session clean. When the engine reports that quit, the host also starts the runtime quit, which arms the Cmd-Q fail-safe for a stalled shutdown.
 
@@ -45,7 +48,8 @@ A cancelled quit, an aborted update or a finished update cycle clears the relaun
 
 ```sh
 python3 scripts/probe-sparkle-relaunch.py --app build/Shaar.app [--new-app OTHER.app] \
-  [--case plain|before-unload] [--evidence DIR] [--case-timeout 180] [--budget 600] [--report-only]
+  [--case plain|before-unload|not-now] [--evidence DIR] [--case-timeout 180] [--budget 600] \
+  [--report-only [--blocking CASE]]
 ```
 
 - It copies the bundle twice, as the old build 1 and the new build 2. Both copies get a fixture Ed25519 key, generated in pure Python, and `LSEnvironment` `SHAAR_ENGINE_TESTING=1` for the mock keychain. They use the engine-preview identity, the only one that honours `ShaarDataFolderName`, with a unique data folder.
@@ -59,7 +63,9 @@ python3 scripts/probe-sparkle-relaunch.py --app build/Shaar.app [--new-app OTHER
   - build 2 is installed, starts after the old process ended (kernel start time) and launches from the same path;
   - the new process stays running and keeps the tabs;
   - after build 2 quits, the profile still has the cookie and the history visit.
-- The `before-unload` case also clicks the visited page, which has a beforeunload handler.
+- The `before-unload` case also clicks the visited page, which has a beforeunload handler, and answers Shaar's update sheet with Install and Relaunch. It also requires the driver to see `quitWithoutBeforeUnloadPrompts` start the quit.
+- The `not-now` case answers Not Now instead. The old app must still run 10 s later, the quit must have been cancelled, and 3 s after Not Now the main queue must answer with no Sparkle window visible. The runner then sends a quit Apple event to the exact PID, as a later quit, and the driver answers the page's ordinary prompt with Leave. From there the case requires everything above, measured from that later quit.
+- The driver finds the sheets' buttons through the in-process accessibility tree. SwiftUI builds that tree only for an assistive client, so the driver sets `AXManualAccessibility` and `AXEnhancedUserInterface` on the application first; the sheets have no `NSButton`s. When the update sheet never comes, the driver logs every window's buttons, and the report says whether the page's own prompt was shown instead.
 - Each case has one deadline (180 s). The install offer may take 60 s. The run has a budget, and an alarm fires 60 s past it.
 - On failure it samples the stuck process, then stops only the exact PIDs it printed.
 

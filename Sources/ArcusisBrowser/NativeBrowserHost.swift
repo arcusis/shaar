@@ -1045,8 +1045,9 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
 
   private func quitCancelled() {
     restartRequested = false
-    // A page cancelled the quit. Sparkle's installer keeps waiting and installs the update when
-    // the app next quits; until then, quits are ordinary again.
+    // A page cancelled the quit, or the user chose Not Now in the update sheet. Sparkle's
+    // installer keeps waiting and installs the update when the app next quits; until then, quits
+    // are ordinary again.
     updateRelaunchPending = false
   }
 
@@ -1436,6 +1437,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       NSApp.activate()
       window.makeKeyAndOrderFront(nil)
     }
+    engine.isUpdateRelaunchPending = { [weak self] in self?.updateRelaunchPending == true }
     engine.onProfileLoaded = { [weak self] profileID in
       guard let self, self.presentation == .visible, let sharedExtensions = self.sharedExtensions
       else { return }

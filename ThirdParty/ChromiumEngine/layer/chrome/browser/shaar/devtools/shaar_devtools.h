@@ -72,6 +72,9 @@ bool ParseProbeTextArguments(shaar_bytes args_json, std::string* element_id,
 bool ParseNodeProbePort(shaar_bytes args_json, int* port);
 bool ParseProbePopupArguments(shaar_bytes args_json, bool evaluate,
                               std::string* popup_id, std::string* expression);
+// Testing-only DevTools frontend probe schema: {schemaVersion, expression} to
+// evaluate, {schemaVersion} to capture. `expression` is null for a capture.
+bool ParseProbeFrontendArguments(shaar_bytes args_json, std::string* expression);
 bool ProbeWindowAllowed(bool testing, bool owned_root, bool selected,
                        bool never_shown, const GURL& url);
 bool TrustedInputProbeWindowAllowed(bool testing, bool owned_root,

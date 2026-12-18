@@ -51,7 +51,7 @@ struct PageContextProbeTests {
       return try PageContextProbe.usesNativeEngine(resources: resources)
     }
     #expect(try native(#"{"releaseTag":"engine-157.0.8103.51-shaar.56"}"#) == false)
-    #expect(try native(#"{"releaseTag":"engine-157.0.8103.51-shaar.65"}"#))
+    #expect(try native(#"{"releaseTag":"engine-157.0.8103.51-shaar.67"}"#))
     for invalid in [
       "{}", "broken", #"{"releaseTag":"engine-157.0.8103.51-shaar.57"}"#,
       #"{"releaseTag":"engine-157.0.8103.51-shaar.58"}"#,

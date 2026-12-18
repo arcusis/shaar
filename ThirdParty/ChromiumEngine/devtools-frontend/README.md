@@ -51,6 +51,7 @@ Reserved directories:
 | `stacking` | #1486 |
 | `overflow` | #1487 |
 | `focus-contrast` | #1488 |
+| `server-log` | #1594 |
 
 ## Chromium 157.0.8103.51
 

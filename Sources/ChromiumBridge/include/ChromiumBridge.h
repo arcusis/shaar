@@ -51,6 +51,14 @@ typedef NS_ENUM(NSInteger, ARCPageReloadMode) {
   ARCPageReloadModeNewRenderer,
 };
 
+/// The file a saved page becomes. Values match the engine's `shaar_save_page_format`.
+typedef NS_ENUM(NSInteger, ARCSavePageFormat) {
+  /// One `.mhtml` file holding the page and its resources.
+  ARCSavePageFormatSingleFile = 2,
+  /// The page's HTML alone.
+  ARCSavePageFormatHTMLOnly = 1,
+};
+
 /// Installs the package localization bundle before engine startup. English literals remain fallback.
 FOUNDATION_EXPORT void ARCConfigureLocalization(NSURL *bundleURL, NSString *languageIdentifier);
 FOUNDATION_EXPORT NSString *ARCBridgeLocalizedString(NSString *message);
@@ -133,6 +141,9 @@ FOUNDATION_EXPORT NSDictionary<NSString *, id> *ARCWebsiteMediaDecisionPayload(
 @property(copy, nullable) void (^onExtensionPopup)(NSDictionary<NSString *, id> *popup);
 @property(copy, nullable) void (^onExtensionPopupClosed)(NSString *popupID);
 @property(copy, nullable) void (^onExtensionPopupSize)(NSString *popupID, NSSize size);
+/// The engine finished installing a global extension into a profile (`installed`), or gave up.
+@property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onSharedExtensionInstallFinished)(
+    NSString *profileID, NSString *extensionID, BOOL installed);
 /// websiteMediaRequested and websitePermissionRequested share this callback.
 /// Both payloads carry schemaVersion, id, pageURL, origin, and permissions.
 @property(copy, nullable) void (^onWebsiteMediaRequest)(NSDictionary<NSString *, id> *request);
@@ -329,6 +340,15 @@ FOUNDATION_EXPORT NSDictionary<NSString *, id> *ARCWebsiteMediaDecisionPayload(
 /// Opens Chromium's native print panel for the selected live tab when supported by the engine.
 - (BOOL)supportsNativePrint;
 - (BOOL)printTabID:(NSString *)tabID windowID:(NSString *)windowID profileID:(NSString *)profileID;
+/// Saves the selected live tab's page to a file the user chose, when supported by the engine.
+/// The save job then runs like a download.
+- (BOOL)supportsSavePage;
+- (BOOL)savePageTabID:(NSString *)tabID
+             windowID:(NSString *)windowID
+            profileID:(NSString *)profileID
+                toURL:(NSURL *)fileURL
+               format:(ARCSavePageFormat)format
+    NS_SWIFT_NAME(savePage(tabID:windowID:profileID:to:format:));
 @end
 
 @interface ARCChromiumRuntime (Extensions)

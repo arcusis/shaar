@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -16,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "base/files/file_path.h"
 #include "base/functional/bind.h"
 #include "base/uuid.h"
 #include "base/json/json_writer.h"
@@ -51,6 +53,7 @@
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
 #include "components/sessions/core/session_id.h"
+#include "content/public/browser/save_page_type.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_observer.h"
 #include "ui/gfx/image/image.h"
@@ -1237,6 +1240,66 @@ extern "C" SHAAR_EXPORT shaar_error_code shaar_tab_print(
   content::RenderFrameHost* main_frame = contents->GetPrimaryMainFrame();
   if (!manager || !main_frame || !manager->BasicPrint(main_frame))
     return Result(SHAAR_NOT_READY, error);
+  return Result(SHAAR_OK, error);
+}
+
+namespace shaar::windows_tabs {
+
+std::optional<content::SavePageType> ToSavePageType(
+    shaar_save_page_format format) {
+  switch (format) {
+    case SHAAR_SAVE_PAGE_HTML_ONLY:
+      return content::SAVE_PAGE_TYPE_AS_ONLY_HTML;
+    case SHAAR_SAVE_PAGE_SINGLE_FILE:
+      return content::SAVE_PAGE_TYPE_AS_MHTML;
+  }
+  return std::nullopt;
+}
+
+std::optional<base::FilePath> ValidSavePagePath(shaar_bytes path) {
+  if (!path.data || path.size == 0 || path.size > kMaxSavePagePathBytes)
+    return std::nullopt;
+  const std::string value(path.data, path.size);
+  if (value.find('\0') != std::string::npos || !base::IsStringUTF8(value))
+    return std::nullopt;
+  const base::FilePath file(value);
+  if (!file.IsAbsolute() || file.ReferencesParent() || file.EndsWithSeparator())
+    return std::nullopt;
+  return file;
+}
+
+}  // namespace shaar::windows_tabs
+
+extern "C" SHAAR_EXPORT shaar_error_code shaar_tab_save_page(
+    shaar_tab* tab, shaar_bytes path, shaar_save_page_format format,
+    shaar_error* error) {
+  if (!pthread_main_np() || !tab)
+    return Result(SHAAR_INVALID_ARGUMENT, error);
+  const std::optional<content::SavePageType> type =
+      shaar::windows_tabs::ToSavePageType(format);
+  const std::optional<base::FilePath> file =
+      shaar::windows_tabs::ValidSavePagePath(path);
+  if (!type || !file)
+    return Result(SHAAR_INVALID_ARGUMENT, error);
+  auto& tab_handles = TabHandles();
+  auto found = tab_handles.find(tab);
+  if (found == tab_handles.end() || !LiveTab(tab))
+    return Result(SHAAR_NOT_FOUND, error);
+  content::WebContents* contents =
+      shaar::windows_tabs::Registry().FindWebContents(tab->engine, tab->window, tab);
+  Browser* browser = tab->browser;
+  if (!contents || !browser ||
+      browser->GetTabStripModel()->GetActiveWebContents() != contents) {
+    return Result(SHAAR_NOT_READY, error);
+  }
+  if (!contents->IsSavable())
+    return Result(SHAAR_UNSUPPORTED_CAPABILITY, error);
+  // Chromium requires a resource directory even for single-file formats; it
+  // is only created for complete pages, which this ABI does not offer.
+  const base::FilePath resources =
+      file->RemoveExtension().InsertBeforeExtensionASCII("_files");
+  if (!contents->SavePage(*file, resources, *type))
+    return Result(SHAAR_CHROMIUM_ERROR, error);
   return Result(SHAAR_OK, error);
 }
 

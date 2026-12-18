@@ -1436,6 +1436,53 @@ static void ProbePollPointer(ARCShaarRuntime *runtime, NSString *tabID, NSDictio
                           completion(!error && [reply[key] boolValue]);
                         }]) completion(NO);
 }
+/// Submits a DevTools frontend probe for a selected tab this process owns.
+- (void)submitProbeDevToolsFrontendOperation:(shaar_operation)operation tabID:(NSString *)tabID
+                                     payload:(NSDictionary *)payload
+                                  completion:(void (^)(NSDictionary *))completion {
+  if (![self isKindOfClass:ARCShaarRuntime.class] || !ProbeCaptureAllowed()) {
+    completion(nil);
+    return;
+  }
+  ARCShaarRuntime *runtime = (ARCShaarRuntime *)self;
+  NSString *profileID = [runtime shaarDevToolsProfileIDForTabID:tabID];
+  NSString *windowID = [runtime windowIDForTabID:tabID];
+  if (![runtime shaarDevToolsOwnsTabID:tabID profileID:profileID windowID:windowID]) {
+    completion(nil);
+    return;
+  }
+  if (![runtime shaarDevToolsSubmit:operation tabID:tabID profileID:profileID
+                          windowID:windowID payload:payload
+                        completion:^(NSDictionary *reply, NSError *error) {
+                          if (error) NSLog(@"Shaar DevTools frontend probe failed: %@",
+                                           error.localizedDescription);
+                          completion(error ? nil : reply);
+                        }]) completion(nil);
+}
+- (void)evaluateProbeDevToolsFrontendForTabID:(NSString *)tabID script:(NSString *)script
+                                   completion:(void (^)(NSString *))completion {
+  if (!completion) return;
+  if (!ARCProbePopupExpression(script)) {
+    completion(nil);
+    return;
+  }
+  [self submitProbeDevToolsFrontendOperation:SHAAR_OP_PROBE_DEVTOOLS_FRONTEND_EVALUATE
+                                       tabID:tabID
+                                     payload:@{@"schemaVersion": @1, @"expression": script}
+                                  completion:^(NSDictionary *reply) {
+                                    completion(reply ? ARCProbeEvaluationJSON(reply) : nil);
+                                  }];
+}
+- (void)captureProbeDevToolsFrontendForTabID:(NSString *)tabID
+                                  completion:(void (^)(NSData *))completion {
+  if (!completion) return;
+  [self submitProbeDevToolsFrontendOperation:SHAAR_OP_PROBE_DEVTOOLS_FRONTEND_CAPTURE
+                                       tabID:tabID
+                                     payload:@{@"schemaVersion": @1}
+                                  completion:^(NSDictionary *reply) {
+                                    completion(reply ? ARCProbePNGFromDevToolsResult(reply) : nil);
+                                  }];
+}
 - (void)probeDevToolsUIOpenForTabID:(NSString *)tabID
                          completion:(void (^)(NSNumber *))completion {
   if (!completion) return;

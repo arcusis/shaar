@@ -73,11 +73,23 @@ enum ShaarVerificationMain {
     if CommandLine.arguments.contains("--probe-beforeunload-quit") {
       exit(BeforeUnloadQuitProbe.run(arguments: CommandLine.arguments))
     }
+    if CommandLine.arguments.contains("--probe-save-page") {
+      exit(SavePageProbe.run(arguments: CommandLine.arguments))
+    }
+    if CommandLine.arguments.contains("--probe-server-log") {
+      exit(ServerLogProbe.run(arguments: CommandLine.arguments))
+    }
+    if CommandLine.arguments.contains("--probe-global-extension-install") {
+      exit(GlobalExtensionInstallProbe.run(arguments: CommandLine.arguments))
+    }
     if CommandLine.arguments.contains("--probe-platform-prompts") {
       exit(PlatformPromptProbe.run(arguments: CommandLine.arguments))
     }
     if CommandLine.arguments.contains("--probe-device-choosers") {
       exit(DeviceChooserProbe.run(arguments: CommandLine.arguments))
+    }
+    if CommandLine.arguments.contains("--probe-payments") {
+      exit(PaymentProbe.run(arguments: CommandLine.arguments))
     }
     if CommandLine.arguments.contains("--probe-web-share") {
       exit(WebShareProbe.run(arguments: CommandLine.arguments))

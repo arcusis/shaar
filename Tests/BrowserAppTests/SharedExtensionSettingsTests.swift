@@ -183,8 +183,173 @@ private actor DelayedReconcileExtensionsTransport: ShaarExtensionsTransport {
   }
 }
 
+/// Answers a shared-home install with `queued`, as the engine does while it downloads the
+/// extension. `installed` holds the profiles whose list shows the extension.
+private actor QueuedInstallTransport: ShaarExtensionsTransport {
+  private var installed: Set<UUID>
+  private var report: (@Sendable (UUID) async -> Void)?
+
+  init(installed: Set<UUID>) { self.installed = installed }
+
+  func finishInstall(in profileID: UUID) { installed.insert(profileID) }
+
+  /// Reports an install result for the profile before the install request returns `queued`.
+  func reportBeforeReplying(_ report: @escaping @Sendable (UUID) async -> Void) {
+    self.report = report
+  }
+
+  func submitExtensions(
+    profileID: UUID, operation: ShaarExtensionsOperation, arguments: Data
+  ) async throws -> Data {
+    switch operation {
+    case .setGlobal:
+      throw ShaarExtensionsAdapterError.unsupportedEngine
+    case .list where installed.contains(profileID):
+      return Data(
+        #"{"schemaVersion":1,"extensions":[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"Example","version":"1.2","enabled":true,"mayDisable":true,"incognitoEnabled":false,"source":4,"fromWebStore":true}]}"#
+          .utf8)
+    case .list:
+      return Data(#"{"schemaVersion":1,"extensions":[]}"#.utf8)
+    default:
+      await report?(profileID)
+      return Data(#"{"schemaVersion":1,"queued":true}"#.utf8)
+    }
+  }
+}
+
+/// The engine can report an install result before its "queued" reply reaches the app (an invalid
+/// download URL or an offline profile fails at once). This transport reports the result first.
+private actor ResultBeforeReplyTransport: ShaarExtensionsTransport {
+  private var report: (@Sendable (UUID) async -> Void)?
+  private(set) var installRequests = 0
+
+  func reportBeforeReplying(_ report: @escaping @Sendable (UUID) async -> Void) {
+    self.report = report
+  }
+
+  func submitExtensions(
+    profileID: UUID, operation: ShaarExtensionsOperation, arguments: Data
+  ) async throws -> Data {
+    switch operation {
+    case .setGlobal:
+      throw ShaarExtensionsAdapterError.unsupportedEngine
+    case .list:
+      return Data(#"{"schemaVersion":1,"extensions":[]}"#.utf8)
+    default:
+      installRequests += 1
+      await report?(profileID)
+      return Data(#"{"schemaVersion":1,"queued":true}"#.utf8)
+    }
+  }
+}
+
 @Suite("Shared extension Settings")
 struct SharedExtensionSettingsTests {
+  @MainActor private func queuedInstallModel(
+    transport: QueuedInstallTransport, profiles: [UUID: String]
+  ) throws -> (SharedExtensionSettingsModel, URL) {
+    let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).json")
+    try Data(
+      #"{"schemaVersion":2,"intents":[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","approvedVersion":"1.2"}]}"#
+        .utf8
+    ).write(to: file)
+    let adapter = ShaarExtensionsAdapter(shaar: transport)
+    let home = try ShaarExtensionHome(fileURL: file, adapter: adapter)
+    let model = SharedExtensionSettingsModel(
+      home: home, adapter: adapter, profiles: { profiles })
+    return (model, file)
+  }
+
+  @Test @MainActor func engineInstallFailureEndsInstalling() async throws {
+    let profileID = UUID()
+    let extensionID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    let transport = QueuedInstallTransport(installed: [])
+    let (model, file) = try queuedInstallModel(
+      transport: transport, profiles: [profileID: "Work"])
+    defer { try? FileManager.default.removeItem(at: file) }
+
+    await model.reconcile(profileID: profileID)
+    #expect(model.rows.first?.profiles[profileID]?.pending == true)
+
+    await model.installFinished(extensionID: extensionID, profileID: profileID, installed: false)
+    #expect(model.rows.first?.profiles[profileID]?.pending == false)
+    #expect(model.rows.first?.profiles[profileID]?.failed == true)
+
+    // The next reconcile queues the install again.
+    await model.reconcile(profileID: profileID)
+    #expect(model.rows.first?.profiles[profileID]?.pending == true)
+    #expect(model.rows.first?.profiles[profileID]?.failed == false)
+  }
+
+  @Test @MainActor func engineInstallSuccessShowsTheInstalledCopy() async throws {
+    let first = UUID()
+    let second = UUID()
+    let extensionID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    let transport = QueuedInstallTransport(installed: [first])
+    let (model, file) = try queuedInstallModel(
+      transport: transport, profiles: [first: "Work", second: "Personal"])
+    defer { try? FileManager.default.removeItem(at: file) }
+
+    await model.reload()
+    await model.reconcile(profileID: second)
+    #expect(model.rows.first?.profiles[second]?.pending == true)
+
+    await transport.finishInstall(in: second)
+    await model.installFinished(extensionID: extensionID, profileID: second, installed: true)
+    let state = try #require(model.rows.first?.profiles[second])
+    #expect(state.enabled == true)
+    #expect(state.pending == false)
+    #expect(state.failed == false)
+    #expect(model.rows.first?.profiles[first]?.enabled == true)
+  }
+
+  @Test @MainActor func aFailureReportedBeforeTheQueuedReplyStaysFailed() async throws {
+    let profileID = UUID()
+    let extensionID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    let transport = ResultBeforeReplyTransport()
+    let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).json")
+    defer { try? FileManager.default.removeItem(at: file) }
+    try Data(
+      #"{"schemaVersion":2,"intents":[{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","approvedVersion":"1.2"}]}"#
+        .utf8
+    ).write(to: file)
+    let adapter = ShaarExtensionsAdapter(shaar: transport)
+    let home = try ShaarExtensionHome(fileURL: file, adapter: adapter)
+    let model = SharedExtensionSettingsModel(
+      home: home, adapter: adapter, profiles: { [profileID: "Work"] })
+    await transport.reportBeforeReplying { profile in
+      await model.recordInstallResult(
+        extensionID: extensionID, profileID: profile, installed: false)
+    }
+
+    await model.reconcile(profileID: profileID)
+    #expect(await transport.installRequests == 1)
+    let state = try #require(model.rows.first?.profiles[profileID])
+    #expect(state.pending == false)
+    #expect(state.failed == true)
+  }
+
+  @Test @MainActor func aFailureReportedBeforeThePromoteReplyStaysFailed() async throws {
+    let first = UUID()
+    let second = UUID()
+    let extensionID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    let transport = QueuedInstallTransport(installed: [first])
+    let (model, file) = try queuedInstallModel(
+      transport: transport, profiles: [first: "Work", second: "Personal"])
+    defer { try? FileManager.default.removeItem(at: file) }
+    await transport.reportBeforeReplying { profile in
+      guard profile == second else { return }
+      await model.recordInstallResult(
+        extensionID: extensionID, profileID: profile, installed: false)
+    }
+
+    _ = try await model.recordApprovedInstall(id: extensionID, version: "1.2")
+    let state = try #require(model.rows.first?.profiles[second])
+    #expect(state.pending == false)
+    #expect(state.failed == true)
+    #expect(model.rows.first?.profiles[first]?.enabled == true)
+  }
+
   @Test @MainActor func staleReconcileCannotReplaceNewerProfileResult() async throws {
     let profileID = UUID()
     let extensionID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"

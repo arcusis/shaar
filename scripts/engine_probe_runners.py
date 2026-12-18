@@ -118,6 +118,11 @@ PROBE_RUNNERS: tuple[ProbeRunner, ...] = (
          f"{LAYER}/javascript_dialogs/"),
         output="receipt"),
     ProbeRunner(
+        "payment-request", "test-payment-request.py", 90,
+        (f"{PROBES}/PaymentProbe.swift", f"{PROBES}/ProbeSurfaceGuard.swift",
+         f"{LAYER}/payments/"),
+        output="receipt"),
+    ProbeRunner(
         "favicon", "test-shaar-favicon.py", 60,
         (f"{PROBES}/ShaarFirstTabProbe.swift", "Sources/ArcusisBrowser/FaviconCache.swift",
          "Sources/ArcusisBrowser/BrowserStoreFavicons.swift")),
@@ -131,6 +136,16 @@ PROBE_RUNNERS: tuple[ProbeRunner, ...] = (
         (f"{PROBES}/ShaarDevToolsF12RouteSmoke.swift",
          "Sources/ArcusisBrowser/BrowserEngineDevTools.swift",
          f"{LAYER}/devtools/"),
+        output="receipt"),
+    ProbeRunner(
+        "save-page", "test-save-page.py", 240,
+        (f"{PROBES}/SavePageProbe.swift", "Sources/ArcusisBrowser/SavePageCommand.swift",
+         "Sources/ArcusisBrowser/ShortcutCatalog.swift"),
+        output="receipt"),
+    ProbeRunner(
+        "server-log", "test-server-log.py", 120,
+        (f"{PROBES}/ServerLogProbe.swift",
+         "ThirdParty/ChromiumEngine/devtools-frontend/front_end/panels/shaar/server-log/"),
         output="receipt"),
 )
 

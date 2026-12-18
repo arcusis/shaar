@@ -6,6 +6,7 @@ The SwiftUI DevTools shell and panels are retired. The grouped removals shipped 
 
 - Viewports emulation and network rules are provided by the Chromium DevTools overlay.
 - Copy for agent is provided by the Chromium DevTools overlay.
+- The server log tap is the Server log panel in the overlay. Its lines appear in the Chromium Console; see [[Shaar_DevTools_Server_Log]].
 - Framework inspection is provided by the React, Vue, and Angular extensions in the overlay.
 - Chromium's built-in panels provide Console, Network, Application, Sources, Performance, Memory, Coverage, and the standard Elements and diagnostics tools.
 - The Shaar-only repro capture and export flow, WebKit comparison, custom panel shell and layout preferences, and other SwiftUI-only panel workflows are retired without a replacement.

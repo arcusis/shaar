@@ -57,6 +57,8 @@ Shared triggers select every runner: the pinned engine (`pin.json`, `source-buil
 | `favicon` | `--probe-favicon-url` | Two launches proving favicons persist and restore after relaunch (#1045). |
 | `devtools-f12-route` | `--devtools-f12-route` | One launch proving F12 and the shortcut open the docked Chromium DevTools. |
 | `extension-update` | `--probe-extension-update` | Two launches: install a signed 1.0 CRX, restart, and prove the engine updates it to 2.0 from a loopback update server (#3896). See [[Extension_Updates]]. |
+| `save-page` | `--probe-save-page` | Two launches (English, Hebrew): the File menu item and Control-Command-S, both save formats on disk and in the Download Library (#2994). See [[Save_Page]]. |
+| `server-log` | `--probe-server-log` | One launch: the DevTools Server log panel tails a log into the Console of the engine's own frontend (#1594). See [[Shaar_DevTools_Server_Log]]. |
 
 A runner whose probe found a real product bug carries `blocked_by` with the issue. CI skips it, and the plan's step summary lists it, until the fix lands; the script still runs locally. The first runs against engine 62 blocked `website-permission` (#3898: a registered `web+` handler is never used) and `save-prompt` (#3899: browser windows declined every save offer, not only passwords; see [[Save_Offers]]). Clear `blocked_by` in the fixing pull request so the runner proves the fix: #3899 cleared it for `save-prompt`, and engine 63 cleared it for `website-permission` and `extension-update`.
 

@@ -28,7 +28,7 @@ extern "C" void shaar_devtools_register(ShaarModuleRegistry* registry) {
   registry->Register(SHAAR_OP_PROBE_POPUP_TRUSTED_CLICK,
                      SHAAR_OP_PROBE_POPUP_TRUSTED_CLICK,
                      &shaar::devtools::HandleDevToolsOperation);
-  registry->Register(SHAAR_OP_PROBE_DEVTOOLS_OPEN_URL,
+  registry->Register(SHAAR_OP_PROBE_DEVTOOLS_FRONTEND_EVALUATE,
                      SHAAR_OP_PROBE_DEVTOOLS_FRONTEND_ATTACHED,
                      &shaar::devtools::HandleDevToolsOperation);
   registry->Register(SHAAR_OP_DEVTOOLS_UI_SHOW, SHAAR_OP_DEVTOOLS_UI_STATE,

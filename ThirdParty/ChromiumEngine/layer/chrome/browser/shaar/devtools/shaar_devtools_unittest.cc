@@ -192,6 +192,29 @@ TEST(ShaarDevToolsTest, PopupProbeArgumentsStayBoundToOneHiddenPopup) {
       true, &id, &expression));
 }
 
+TEST(ShaarDevToolsTest, FrontendProbeArgumentsAreStrict) {
+  std::string expression;
+  EXPECT_TRUE(ParseProbeFrontendArguments(
+      Bytes(R"({"schemaVersion":1,"expression":"document.title"})"), &expression));
+  EXPECT_EQ("document.title", expression);
+  EXPECT_TRUE(ParseProbeFrontendArguments(Bytes(R"({"schemaVersion":1})"), nullptr));
+  EXPECT_FALSE(ParseProbeFrontendArguments(
+      Bytes(R"({"schemaVersion":1,"expression":"1"})"), nullptr));
+  EXPECT_FALSE(ParseProbeFrontendArguments(Bytes(R"({"schemaVersion":1})"),
+                                           &expression));
+  EXPECT_FALSE(ParseProbeFrontendArguments(
+      Bytes(R"({"schemaVersion":2,"expression":"1"})"), &expression));
+  EXPECT_FALSE(ParseProbeFrontendArguments(
+      Bytes(R"({"schemaVersion":1,"expression":""})"), &expression));
+  EXPECT_FALSE(ParseProbeFrontendArguments(
+      Bytes(R"({"schemaVersion":1,"expression":"1","popupId":"x"})"),
+      &expression));
+  EXPECT_FALSE(ParseProbeFrontendArguments(
+      Bytes(std::string(R"({"schemaVersion":1,"expression":")") +
+            std::string(8193, 'x') + "\"}"),
+      &expression));
+}
+
 TEST(ShaarDevToolsTest, TrustedStoreClickRequiresExactOriginAndHiddenProbe) {
   const GURL store("https://chromewebstore.google.com/detail/example");
   constexpr std::string_view target = "webstore-add-to-chrome";
@@ -990,6 +1013,10 @@ TEST(ShaarDevToolsTest, LifecycleEntryRegistersOnlyItsOperationRange) {
             registry.Find(SHAAR_OP_PROBE_POPUP_CAPTURE));
   EXPECT_EQ(&HandleDevToolsOperation,
             registry.Find(SHAAR_OP_PROBE_POPUP_TRUSTED_CLICK));
+  EXPECT_EQ(&HandleDevToolsOperation,
+            registry.Find(SHAAR_OP_PROBE_DEVTOOLS_FRONTEND_EVALUATE));
+  EXPECT_EQ(&HandleDevToolsOperation,
+            registry.Find(SHAAR_OP_PROBE_DEVTOOLS_FRONTEND_CAPTURE));
   EXPECT_NE(nullptr, registry.Find(SHAAR_OP_DEVTOOLS_UI_SHOW));
   EXPECT_NE(nullptr, registry.Find(SHAAR_OP_DEVTOOLS_CONTROL_STATUS));
   EXPECT_NE(nullptr, registry.Find(SHAAR_OP_DEVTOOLS_PANEL_OPEN));

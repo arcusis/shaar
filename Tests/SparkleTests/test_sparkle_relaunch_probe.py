@@ -163,6 +163,15 @@ class SparkleRelaunchProbeTests(unittest.TestCase):
         self.assertEqual(deadline.remaining(1), 1)
         self.assertEqual(probe.Deadline(-1).remaining(10), 0)
 
+    def test_session_marker_pid_names_the_process_that_wrote_it(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            data = Path(temporary)
+            self.assertIsNone(probe.session_marker_pid(data))
+            (data / ".session-active").write_text("4321\n")
+            self.assertEqual(probe.session_marker_pid(data), 4321)
+            (data / ".session-active").write_text("")
+            self.assertIsNone(probe.session_marker_pid(data))
+
     def test_saved_tab_ids_reads_nested_tabs_and_ignores_other_ids(self):
         with tempfile.TemporaryDirectory() as temporary:
             data = Path(temporary)

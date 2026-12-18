@@ -59,7 +59,7 @@ python3 scripts/probe-sparkle-relaunch.py --app build/Shaar.app [--new-app OTHER
 - It launches the old app with `scripts/sparkle_relaunch_driver.m`, compiled into a dylib and loaded with `DYLD_INSERT_LIBRARIES`. The dylib replaces Sparkle's user driver with a hidden one that chooses Install Update and then Install and Relaunch. `--interface standard` keeps Sparkle's real alerts and presses their buttons in process. The dylib only logs the app's own `terminate:`, runtime quit and engine events.
 - Each case requires all of these, with no external kill:
   - the old process exits within 10 s;
-  - the clean-shutdown marker is gone and `workspace.json` still holds the seeded tabs;
+  - the clean-shutdown marker no longer holds the old PID (Sparkle can start build 2, which writes its own marker, before the runner reaps the old process) and `workspace.json` still holds the seeded tabs;
   - build 2 is installed, starts after the old process ended (kernel start time) and launches from the same path;
   - the new process stays running and keeps the tabs;
   - after build 2 quits, the profile still has the cookie and the history visit.

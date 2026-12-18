@@ -208,6 +208,14 @@ def seeded_tab_ids(session: dict) -> set[str]:
     return {tab["id"] for space in session["spaces"] for tab in space["tabs"]}
 
 
+def session_marker_pid(data: Path) -> int | None:
+    """The PID in the app's clean-shutdown marker, or None when there is no readable marker."""
+    try:
+        return int((data / ".session-active").read_text().strip())
+    except (OSError, ValueError):
+        return None
+
+
 def saved_tab_ids(data: Path) -> set[str]:
     """Tab IDs in the app's saved workspace, wherever the schema nests them."""
     try:
@@ -687,7 +695,9 @@ def run_probe(old_app: Path, new_app: Path, evidence: Path, exit_bound: float,
                 waited = time.time()
             result["oldExitedAt"] = old_exit_time(log, waited)
             result["cookieSetAt"] = cookie_times[-1] if cookie_times else None
-            result["markerAfterOldExit"] = (data / ".session-active").exists()
+            # Sparkle can start build 2 before this runner reaps the old process, and build 2
+            # writes its own marker at launch. Only the old process's marker counts.
+            result["markerAfterOldExit"] = session_marker_pid(data) == old.pid
             result["oldQuitKeptSession"] = expected_tabs <= saved_tab_ids(data)
             result["profileAfterOldExit"] = profile_keeps_probe_data(chromium)
             installed_path = str(executable.resolve())

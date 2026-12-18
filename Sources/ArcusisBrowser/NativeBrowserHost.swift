@@ -35,7 +35,7 @@ final class NativeBrowserMenu: NSMenu {
 enum BrowserMenuCommand: String, CaseIterable {
   case newWindow, newPrivateWindow, newMiniWindow, newTab, search, newSpace, editSpace, closeTab,
     sharePage,
-    print, closeWindow, addFavorite
+    print, savePage, closeWindow, addFavorite
   case openFile
   case reopenClosed, reopenClosedWindow, restorePreviousSession, recentlyClosed, bookmarkPage,
     bookmarks, history,
@@ -634,6 +634,11 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
         commandIsOpen: store.commandIsOpen,
         hasNativePrint: (context.engine.runtime as? ARCShaarRuntime)?.supportsNativePrint() == true
       )
+    case .savePage:
+      return SavePageCommand.isAvailable(
+        pageURL: store.session.selectedPage?.tab.url, commandIsOpen: store.commandIsOpen,
+        engineSupportsSavePage: (context.engine.runtime as? ARCShaarRuntime)?.supportsSavePage()
+          == true)
     case .addFavorite:
       return afterLauncher ? store.currentPageAllowsFavorite : store.canFavoriteCurrentPage
     default: return true
@@ -953,6 +958,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
           return
         }
       }
+    case .savePage: savePage(in: context)
     case .find: store.showPageFind()
     case .findNext: store.movePageFind(forward: true)
     case .findPrevious: store.movePageFind(forward: false)
@@ -1748,6 +1754,22 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     context.workspaceObservers.removeAll()
   }
 
+  /// Asks where to save the selected page, then has the engine save that same tab.
+  private func savePage(in context: NativeBrowserContext) {
+    guard presentation == .visible, let page = context.store.session.selectedPage,
+      let runtime = context.engine.runtime as? ARCShaarRuntime
+    else { return }
+    let tabID = page.tab.id.uuidString
+    let profileID = context.store.session.selectedSpace.profileID.uuidString
+    SavePageCommand.present(pageTitle: page.tab.title, in: context.window) { url, format in
+      runtime.savePage(
+        tabID: tabID, windowID: context.nativeID, profileID: profileID, to: url,
+        format: format.engineFormat)
+    } failed: { [weak context] in
+      context?.engine.reportNotice(SavePageCommand.failureMessage)
+    }
+  }
+
   private func report(_ error: Error) {
     let message = Self.localizedFailureNotice(for: error)
     lastError = message
@@ -1865,6 +1887,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     add(.openFile, "Open File…", to: file)
     add(.newTab, "New tab", to: file)
     add(.search, CommandPanel.searchPrompt, to: file)
+    add(.savePage, "Save Page As…", to: file)
     add(.print, "Print…", to: file)
     add(.sharePage, "Share Page…", to: file)
     add(.downloads, "Downloads", to: file)

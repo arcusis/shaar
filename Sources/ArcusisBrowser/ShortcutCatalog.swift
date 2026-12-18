@@ -101,6 +101,8 @@ struct ShortcutCatalog {
     case .back: ("[", .command)
     case .forward: ("]", .command)
     case .print: ("p", .command)
+    // Command-S stays with the sidebar; Control-Command-S saves the page.
+    case .savePage: ("s", [.command, .control])
     case .openFile: ("o", .command)
     case .search: ("l", .command)
     case .closeWindow: ("w", [.command, .shift])

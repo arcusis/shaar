@@ -2904,6 +2904,36 @@
         "he": { "stringUnit": { "state": "translated", "value": "הדפסה…" } }
       }
     },
+    "Save Page As…": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Save Page As…" } },
+        "he": { "stringUnit": { "state": "translated", "value": "שמירת העמוד בשם…" } }
+      }
+    },
+    "Format:": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Format:" } },
+        "he": { "stringUnit": { "state": "translated", "value": "פורמט:" } }
+      }
+    },
+    "Web Page, Single File": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Web Page, Single File" } },
+        "he": { "stringUnit": { "state": "translated", "value": "דף אינטרנט, קובץ יחיד" } }
+      }
+    },
+    "Web Page, HTML Only": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Web Page, HTML Only" } },
+        "he": { "stringUnit": { "state": "translated", "value": "דף אינטרנט, HTML בלבד" } }
+      }
+    },
+    "Could not save the page": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Could not save the page" } },
+        "he": { "stringUnit": { "state": "translated", "value": "לא ניתן לשמור את העמוד" } }
+      }
+    },
     "Could not open print panel": {
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "Could not open print panel" } },

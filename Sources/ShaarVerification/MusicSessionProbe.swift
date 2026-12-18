@@ -32,7 +32,7 @@ struct MusicSessionProbe {
       && tag.hasPrefix("engine-157.0.8103.51-mas.")
       && Bundle.main.object(forInfoDictionaryKey: "LSBackgroundOnly") as? Bool == true
       && Bundle.main.object(forInfoDictionaryKey: "LSUIElement") as? Bool == true
-    guard tag == "engine-157.0.8103.51-shaar.66" || appStoreProbe
+    guard tag == "engine-157.0.8103.51-shaar.67" || appStoreProbe
     else { throw Failure("Expected engine 65 or the background App Store verification build.") }
     return try HiddenWindowOrderGuard.install()
   }

@@ -87,6 +87,19 @@ enum SurfaceGuard {
   }
 
   @MainActor private static var acceptsInvisibleChildren = false
+  @MainActor private static var unconstrainedSurface = false
+
+  /// Runs `body` while AppKit leaves the surface's frame as set, so it can move off every
+  /// display. A titled window is otherwise kept partly on screen.
+  @MainActor static func withUnconstrainedSurface<T>(_ body: () throws -> T) rethrows -> T {
+    unconstrainedSurface = true
+    defer { unconstrainedSurface = false }
+    return try body()
+  }
+
+  @MainActor static func leavesFrameUnconstrained(_ window: NSWindow) -> Bool {
+    unconstrainedSurface && invisibleRenderingWindow == ObjectIdentifier(window)
+  }
 
   /// Lets the invisible rendering surface take child windows, such as a payment sheet, so a
   /// probe can capture them. Each child is made invisible and click-through before it attaches.
@@ -152,6 +165,9 @@ enum SurfaceGuard {
       exchange(
         NSWindow.self, #selector(NSWindow.order(_:relativeTo:)),
         #selector(NSWindow.parityOrder(_:relativeTo:)), "orderWindow"),
+      exchange(
+        NSWindow.self, #selector(NSWindow.constrainFrameRect(_:to:)),
+        #selector(NSWindow.parityConstrainFrameRect(_:to:)), "constrainFrameRect"),
       exchange(
         NSWindow.self, #selector(NSWindow.addChildWindow(_:ordered:)),
         #selector(NSWindow.parityAddChildWindow(_:ordered:)), "addChildWindow"),
@@ -232,6 +248,20 @@ extension NSWindow {
       implementation,
       to: (@convention(c) (AnyObject, Selector, NSWindow, NSWindow.OrderingMode) -> Void).self)
     original(self, #selector(NSWindow.parityAddChildWindow(_:ordered:)), child, place)
+  }
+
+  @objc(parity_constrainFrameRect:toScreen:) fileprivate func parityConstrainFrameRect(
+    _ frame: NSRect, to screen: NSScreen?
+  ) -> NSRect {
+    if SurfaceGuard.leavesFrameUnconstrained(self) { return frame }
+    guard
+      let implementation = class_getMethodImplementation(
+        NSWindow.self, #selector(NSWindow.parityConstrainFrameRect(_:to:)))
+    else { return frame }
+    let original = unsafeBitCast(
+      implementation,
+      to: (@convention(c) (AnyObject, Selector, NSRect, NSScreen?) -> NSRect).self)
+    return original(self, #selector(NSWindow.parityConstrainFrameRect(_:to:)), frame, screen)
   }
 
   @objc(parity_makeKeyAndOrderFront:) fileprivate func parityMakeKeyAndOrderFront(

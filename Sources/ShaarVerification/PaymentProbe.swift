@@ -195,9 +195,14 @@ final class PaymentProbe {
     guard let sheet = surface.childWindows?.first else { return ["error": "No sheet attached"] }
     try? await Task.sleep(for: .seconds(delay))
     let frame = sheet.frame.offsetBy(dx: -surface.frame.minX, dy: -surface.frame.minY)
-    guard let image = OffscreenWindowCapture.image(of: surface),
-      let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
-    else { return ["error": "Capture failed"] }
+    let image: CGImage
+    do {
+      image = try OffscreenWindowCapture.image(of: surface)
+    } catch {
+      return ["error": "Capture failed: \(error.localizedDescription)"]
+    }
+    guard let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+    else { return ["error": "PNG encode failed"] }
     let safeName = String(name.filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") })
     let file = output.deletingLastPathComponent().appending(path: "\(safeName)-sheet.png")
     do {
@@ -308,15 +313,15 @@ final class PaymentProbe {
   /// kCGWindowListOptionIncludingWindow.
   private static let includingWindow: UInt32 = 8
 
-  static func image(of window: NSWindow) -> CGImage? {
+  static func image(of window: NSWindow) throws -> CGImage {
     // Not in the macOS 15 SDK, still in CoreGraphics, and allowed for the caller's own windows.
     guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage")
-    else { return nil }
+    else { throw PaymentProbeFailure("CGWindowListCreateImage is unavailable") }
     let create = unsafeBitCast(symbol, to: CreateImage.self)
     let windows = [window] + (window.childWindows ?? [])
     let origin = window.frame.origin
     let alphas = windows.map(\.alphaValue)
-    window.setFrameOrigin(farOrigin(for: window.frame))
+    SurfaceGuard.withUnconstrainedSurface { window.setFrameOrigin(farOrigin(for: window.frame)) }
     defer {
       for (item, alpha) in zip(windows, alphas) { item.alphaValue = alpha }
       CATransaction.flush()
@@ -324,18 +329,24 @@ final class PaymentProbe {
     }
     let screens = NSScreen.screens.map(\.frame)
     guard windows.allSatisfy({ item in !screens.contains { $0.intersects(item.frame) } }) else {
-      return nil
+      throw PaymentProbeFailure("A window stayed on a display: \(windows.map(\.frame))")
     }
     for item in windows { item.alphaValue = 1 }
     CATransaction.flush()
     let images = windows.map {
-      create(.null, includingWindow, CGWindowID($0.windowNumber), 0)?.takeRetainedValue()
+      // kCGWindowImageBoundsIgnoreFraming: no shadow, so the image matches the frame.
+      create(.null, includingWindow, CGWindowID($0.windowNumber), 1)?.takeRetainedValue()
     }
-    guard let base = images.first ?? nil else { return nil }
+    guard let base = images.first ?? nil else {
+      throw PaymentProbeFailure("The window server returned no image of the page window")
+    }
     let layers = zip(windows.dropFirst(), images.dropFirst()).compactMap { item, image in
       image.map { (item.frame.offsetBy(dx: -window.frame.minX, dy: -window.frame.minY), $0) }
     }
-    return composite(base, size: window.frame.size, layers: layers)
+    guard let image = composite(base, size: window.frame.size, layers: layers) else {
+      throw PaymentProbeFailure("Compositing failed")
+    }
+    return image
   }
 
   /// Draws each layer over `base` at its frame, given in points from the base's lower left.

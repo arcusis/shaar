@@ -86,6 +86,29 @@ enum SurfaceGuard {
         alphaValue: window.alphaValue, ignoresMouseEvents: window.ignoresMouseEvents)
   }
 
+  @MainActor private static var acceptsInvisibleChildren = false
+
+  /// Lets the invisible rendering surface take child windows, such as a payment sheet, so a
+  /// probe can capture them. Each child is made invisible and click-through before it attaches.
+  @MainActor static func setAcceptsInvisibleChildren(_ accepts: Bool) {
+    acceptsInvisibleChildren = accepts
+  }
+
+  @MainActor static func isInvisibleChild(_ window: NSWindow) -> Bool {
+    guard let parent = window.parent else { return false }
+    return isInvisibleRenderingSurface(parent)
+      && PlatformParityRenderSurfacePolicy.isInvisible(
+        alphaValue: window.alphaValue, ignoresMouseEvents: window.ignoresMouseEvents)
+  }
+
+  /// Makes `child` invisible when the surface accepts children. False means refuse it.
+  @MainActor static func prepareInvisibleChild(_ child: NSWindow, of parent: NSWindow) -> Bool {
+    guard acceptsInvisibleChildren, isInvisibleRenderingSurface(parent) else { return false }
+    child.alphaValue = 0
+    child.ignoresMouseEvents = true
+    return true
+  }
+
   static func startWatchdog() {
     Thread.detachNewThread {
       while record.shouldWatch() {
@@ -105,7 +128,7 @@ enum SurfaceGuard {
       NSApp.abortModal()
     }
     for window in NSApp.windows where window.isVisible {
-      if isInvisibleRenderingSurface(window) { continue }
+      if isInvisibleRenderingSurface(window) || isInvisibleChild(window) { continue }
       note("visible \(type(of: window))")
       window.orderOut(nil)
     }
@@ -192,13 +215,14 @@ extension NSWindow {
   }
 
   /// A child window comes on screen with its parent, so a child of the on-screen invisible
-  /// rendering surface is refused. Children of hidden windows stay hidden and go through.
+  /// rendering surface is refused unless the surface accepts invisible children. Children of
+  /// hidden windows stay hidden and go through.
   @objc(parity_addChildWindow:ordered:) fileprivate func parityAddChildWindow(
     _ child: NSWindow, ordered place: NSWindow.OrderingMode
   ) {
-    guard !SurfaceGuard.isInvisibleRenderingSurface(self) else {
+    if SurfaceGuard.isInvisibleRenderingSurface(self) {
       SurfaceGuard.note("child \(type(of: child))")
-      return
+      guard SurfaceGuard.prepareInvisibleChild(child, of: self) else { return }
     }
     guard
       let implementation = class_getMethodImplementation(

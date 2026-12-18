@@ -21,6 +21,9 @@ struct PaymentProbeCase: Decodable {
   let synthetic: Bool?
   /// Shows the window as an invisible rendering surface, as a user would see the page.
   let renderSurface: Bool?
+  /// On a rendering surface: lets the sheet attach invisibly, waits this long after it attaches,
+  /// and captures the page with the sheet over it off screen.
+  let captureAfterSeconds: Double?
   let settleSeconds: Double
   let waitSeconds: Double
 }
@@ -152,7 +155,13 @@ final class PaymentProbe {
     report["ready"] = await waitUntilReady(tab)
     let surfacesBefore = SurfaceGuard.count
     if item.click {
+      let capture = item.captureAfterSeconds.flatMap { delay in surface.map { ($0, delay) } }
+      if capture != nil { SurfaceGuard.setAcceptsInvisibleChildren(true) }
+      defer { SurfaceGuard.setAcceptsInvisibleChildren(false) }
       report["clicked"] = await click(tab, synthetic: item.synthetic == true)
+      if let (window, delay) = capture {
+        report["capture"] = await captureSheet(over: window, after: delay, name: item.name)
+      }
       try? await Task.sleep(for: .seconds(item.waitSeconds))
     }
     report["page"] = await evaluate(tab, "window.__payRead ? window.__payRead() : null") ?? NSNull()
@@ -172,6 +181,35 @@ final class PaymentProbe {
     window.alphaValue = 0
     window.ignoresMouseEvents = true
     window.orderFront(nil)
+  }
+
+  /// Waits for the sheet to attach to the surface, lets it paint, and writes
+  /// `<case>-sheet.png` next to the report.
+  private func captureSheet(over surface: NSWindow, after delay: Double, name: String) async
+    -> [String: Any]
+  {
+    for _ in 0..<50 where (surface.childWindows ?? []).isEmpty {
+      try? await Task.sleep(for: .milliseconds(100))
+    }
+    guard let sheet = surface.childWindows?.first else { return ["error": "No sheet attached"] }
+    try? await Task.sleep(for: .seconds(delay))
+    let frame = sheet.frame.offsetBy(dx: -surface.frame.minX, dy: -surface.frame.minY)
+    guard let image = OffscreenWindowCapture.image(of: surface),
+      let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+    else { return ["error": "Capture failed"] }
+    let safeName = String(name.filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") })
+    let file = output.deletingLastPathComponent().appending(path: "\(safeName)-sheet.png")
+    do {
+      try png.write(to: file, options: .atomic)
+    } catch {
+      return ["error": "PNG write failed"]
+    }
+    return [
+      "file": file.path, "width": image.width, "height": image.height,
+      "sheetClass": String(describing: type(of: sheet)),
+      "sheetFrame": [frame.minX, frame.minY, frame.width, frame.height],
+      "surfaceSize": [surface.frame.width, surface.frame.height],
+    ]
   }
 
   private func hide(_ window: NSWindow) {
@@ -256,6 +294,54 @@ final class PaymentProbe {
       try? data.write(to: output, options: .atomic)
     }
     host.events.quit()
+  }
+}
+
+/// One window-server image of a window and its child windows. They are moved off every display
+/// first, made opaque only while off screen, and restored before this returns, so nothing is
+/// drawn on a screen.
+@MainActor enum OffscreenWindowCapture {
+  private typealias CreateImage =
+    @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+  /// kCGWindowListOptionOnScreenAboveWindow | kCGWindowListOptionIncludingWindow.
+  private static let aboveAndIncluding: UInt32 = 2 | 8
+
+  static func image(of window: NSWindow) -> CGImage? {
+    // Not in the macOS 15 SDK, still in CoreGraphics, and allowed for the caller's own windows.
+    guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage")
+    else { return nil }
+    let create = unsafeBitCast(symbol, to: CreateImage.self)
+    let windows = [window] + (window.childWindows ?? [])
+    let origin = window.frame.origin
+    let alphas = windows.map(\.alphaValue)
+    window.setFrameOrigin(farOrigin(for: window.frame))
+    defer {
+      for (item, alpha) in zip(windows, alphas) { item.alphaValue = alpha }
+      window.setFrameOrigin(origin)
+    }
+    let frames = windows.map(\.frame)
+    let screens = NSScreen.screens.map(\.frame)
+    guard frames.allSatisfy({ frame in !screens.contains { $0.intersects(frame) } }) else {
+      return nil
+    }
+    for item in windows { item.alphaValue = 1 }
+    let bounds = frames.reduce(window.frame) { $0.union($1) }
+    return create(
+      globalRect(bounds), aboveAndIncluding, CGWindowID(window.windowNumber), 0
+    )?.takeRetainedValue()
+  }
+
+  /// Below and left of every display, with room for child windows that extend past `frame`.
+  static func farOrigin(for frame: NSRect) -> NSPoint {
+    let displays = NSScreen.screens.map(\.frame).reduce(NSRect.zero) { $0.union($1) }
+    return NSPoint(
+      x: displays.minX - frame.width - 4000, y: displays.minY - frame.height - 4000)
+  }
+
+  /// Converts AppKit screen coordinates to the window server's top-left global coordinates.
+  static func globalRect(_ rect: NSRect) -> CGRect {
+    let height = NSScreen.screens.first?.frame.maxY ?? 0
+    return CGRect(x: rect.minX, y: height - rect.maxY, width: rect.width, height: rect.height)
   }
 }
 

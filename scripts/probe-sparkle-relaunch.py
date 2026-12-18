@@ -12,7 +12,10 @@ Update and then Install and Relaunch. Each case then requires, without any exter
 
 - the old process exits within the bound after Install and Relaunch;
 - its quit persisted the session and removed the clean-shutdown marker;
-- the new version launches from the same path, keeps running and keeps the session.
+- the new version starts only after the old process ended, from the same path, keeps running
+  and keeps the session;
+- a cookie and a history visit made seconds before the update are still in the profile after
+  the new version quits, so Chromium's own shutdown saved them.
 
 Cases: `plain` restores two loopback tabs; `before-unload` also clicks the selected tab, whose
 beforeunload handler then asks to stay, which kept the old app running in #3917. "Warn before
@@ -20,8 +23,10 @@ quitting" is on in both, so a relaunch that stops at that confirmation fails too
 
 The fixtures use the engine-preview bundle identifier because only that identity honours
 ShaarDataFolderName, so the run never touches a real profile. A unique data folder, fixture
-Ed25519 key, low build numbers and the mock keychain keep each run isolated. The preference
-domain is exported first and restored afterwards. Windows stay hidden. Stdlib only.
+Ed25519 key, low build numbers and the mock keychain keep each run isolated. The few preference
+keys the run writes are journalled first and restored afterwards; a run that was killed is
+cleaned up by the next one. Each case has one deadline and the whole run a budget, enforced
+by an alarm. Windows stay hidden. Stdlib only.
 """
 
 from __future__ import annotations
@@ -29,6 +34,7 @@ from __future__ import annotations
 import argparse
 import base64
 from contextlib import contextmanager
+import ctypes
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -37,6 +43,8 @@ from pathlib import Path
 import plistlib
 import shutil
 import signal
+import sqlite3
+import struct
 import subprocess
 import tempfile
 import threading
@@ -51,6 +59,14 @@ FIXTURE_IDENTIFIER = "com.arcusis.browser.engine-preview"
 SPARKLE_NAMESPACE = "http://www.andymatuschak.org/xml-namespaces/sparkle"
 OLD_BUILD, NEW_BUILD = 1, 2
 TAB_PATHS = ("/tab-a", "/tab-b")
+VISITED_PREFIX = "/visited"
+PROBE_COOKIE = "shaar_relaunch_probe"
+# The keys the run writes in the fixture identity's preference domain.
+PREFERENCE_KEYS = ("SUFeedURL", "SUEnableAutomaticChecks", "SUHasLaunchedBefore",
+                   "settingsWarnBeforeQuit")
+RECOVERY_JOURNAL = Path.home() / "Library/Application Support/Shaar Relaunch Probe Recovery.json"
+INSTALL_WAIT_SECONDS = 60
+MINIMUM_CASE_SECONDS = 60
 
 # Ed25519 (RFC 8032) in pure Python, so the runner needs no third-party packages.
 _P = 2**255 - 19
@@ -214,25 +230,46 @@ def saved_tab_ids(data: Path) -> set[str]:
 
 
 def tab_page(path: str, guarded: bool) -> bytes:
-    """A fixture tab. A guarded page asks to stay on unload once a click activated it."""
-    guard = ("<script>addEventListener('beforeunload', event => {"
-             "event.preventDefault(); event.returnValue = ''; });</script>") if guarded else ""
-    return (f"<!doctype html><title>Relaunch fixture {path}</title>{guard}"
+    """A fixture tab. A seeded tab sets the probe cookie, then navigates to its visited page,
+    which adds a history visit. A guarded visited page asks to stay on unload once a click
+    activated it."""
+    if path in TAB_PATHS:
+        script = (f"<script>fetch('/cookie').finally(() => "
+                  f"location.assign('{VISITED_PREFIX}{path}'));</script>")
+    elif guarded:
+        script = ("<script>addEventListener('beforeunload', event => {"
+                  "event.preventDefault(); event.returnValue = ''; });</script>")
+    else:
+        script = ""
+    return (f"<!doctype html><title>Relaunch fixture {path}</title>{script}"
             f"<body style='margin:0;height:100vh'><p>{path}</p></body>").encode()
+
+
+def is_tab_path(path: str) -> bool:
+    return path in TAB_PATHS or path in {VISITED_PREFIX + tab for tab in TAB_PATHS}
 
 
 @contextmanager
 def feed_server(archive: Path, signature: str, guarded: bool = False):
     requests: list[str] = []
+    cookie_times: list[float] = []
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             requests.append(self.path)
+            if self.path == "/cookie":
+                cookie_times.append(time.time())
+                self.send_response(204)
+                # Persistent, so Chromium keeps it on disk; it commits cookies about every
+                # 30 seconds, so one set just before the update survives only a clean shutdown.
+                self.send_header("Set-Cookie", f"{PROBE_COOKIE}=1; Max-Age=86400; Path=/")
+                self.end_headers()
+                return
             if self.path == "/appcast.xml":
                 port = self.server.server_port
                 body = appcast(f"http://127.0.0.1:{port}/update.zip", archive.stat().st_size,
                                signature)
-            elif self.path in TAB_PATHS:
+            elif is_tab_path(self.path):
                 body = tab_page(self.path, guarded)
             elif self.path != "/update.zip":
                 self.send_error(404)
@@ -259,28 +296,87 @@ def feed_server(archive: Path, signature: str, guarded: bool = False):
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        yield server.server_port, requests
+        yield server.server_port, requests, cookie_times
     finally:
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
 
 
-class PreferenceDomain:
-    """Exports the fixture identity's preferences and restores them exactly afterwards."""
+def read_preferences() -> dict:
+    exported = subprocess.run(["defaults", "export", FIXTURE_IDENTIFIER, "-"], capture_output=True)
+    if exported.returncode or not exported.stdout:
+        return {}
+    return plistlib.loads(exported.stdout)
 
-    def __init__(self, backup: Path):
-        self.backup = backup
-        self.existed = subprocess.run(["defaults", "export", FIXTURE_IDENTIFIER, str(backup)],
-                                      capture_output=True).returncode == 0
 
-    def write(self, key: str, kind: str, value: str) -> None:
-        run(["defaults", "write", FIXTURE_IDENTIFIER, key, kind, value])
+def write_preference(key: str, kind: str, value: str) -> None:
+    run(["defaults", "write", FIXTURE_IDENTIFIER, key, kind, value])
 
-    def restore(self) -> None:
-        subprocess.run(["defaults", "delete", FIXTURE_IDENTIFIER], capture_output=True)
-        if self.existed:
-            run(["defaults", "import", FIXTURE_IDENTIFIER, str(self.backup)])
+
+def restore_commands(original: dict) -> list[list[str]]:
+    """Commands that put the journalled keys back, deleting the ones that were absent."""
+    commands = []
+    for key in PREFERENCE_KEYS:
+        value = original.get(key)
+        prefix = ["defaults", "write", FIXTURE_IDENTIFIER, key]
+        if value is None:
+            commands.append(["defaults", "delete", FIXTURE_IDENTIFIER, key])
+        elif isinstance(value, bool):
+            commands.append([*prefix, "-bool", "YES" if value else "NO"])
+        elif isinstance(value, int):
+            commands.append([*prefix, "-int", str(value)])
+        elif isinstance(value, float):
+            commands.append([*prefix, "-float", repr(value)])
+        else:
+            commands.append([*prefix, "-string", str(value)])
+    return commands
+
+
+def removable_paths(paths: list[str]) -> list[Path]:
+    """Journalled paths that a run may remove: its own data folders and temporary directory."""
+    library = Path.home() / "Library"
+    allowed = []
+    for raw in paths:
+        path = Path(raw)
+        owned_data = path.parent in {library / "Application Support", library / "Caches"} and \
+            path.name.startswith("Shaar Relaunch Probe ")
+        identity = path.parent in {library / "Caches", library / "HTTPStorages"} and \
+            path.name == FIXTURE_IDENTIFIER
+        temporary = path.name.startswith("shaar-relaunch-") and \
+            path.parent == Path(tempfile.gettempdir()).resolve()
+        if owned_data or identity or temporary:
+            allowed.append(path)
+    return allowed
+
+
+class RunJournal:
+    """Records what a case changes before it changes it, so even a killed run is undone."""
+
+    def __init__(self, path: Path = RECOVERY_JOURNAL):
+        self.path = path
+
+    def begin(self, paths: list[Path]) -> None:
+        original = read_preferences()
+        document = {"preferences": {key: original[key] for key in PREFERENCE_KEYS
+                                    if key in original},
+                    "paths": [str(path) for path in paths]}
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_text(json.dumps(document, indent=2) + "\n")
+
+    def undo(self) -> bool:
+        try:
+            document = json.loads(self.path.read_text())
+        except FileNotFoundError:
+            return False
+        except ValueError:
+            document = {}
+        for command in restore_commands(document.get("preferences", {})):
+            subprocess.run(command, capture_output=True)
+        for path in removable_paths(document.get("paths", [])):
+            shutil.rmtree(path, ignore_errors=True)
+        self.path.unlink(missing_ok=True)
+        return True
 
 
 def process_paths() -> dict[int, str]:
@@ -304,6 +400,58 @@ def stop_exact(pid: int, reason: str) -> None:
         os.kill(pid, signal.SIGKILL)
     except ProcessLookupError:
         pass
+
+
+class Deadline:
+    def __init__(self, seconds: float):
+        self.end = time.monotonic() + seconds
+
+    def remaining(self, cap: float | None = None) -> float:
+        left = max(0.0, self.end - time.monotonic())
+        return left if cap is None else min(cap, left)
+
+
+def process_start(pid: int) -> tuple[int, float] | None:
+    """(pid, start time) from the kernel's BSD process info; None once the process is gone."""
+    info = ctypes.create_string_buffer(136)  # struct proc_bsdinfo
+    pidinfo = ctypes.CDLL("/usr/lib/libproc.dylib").proc_pidinfo
+    pidinfo.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_int]
+    if pidinfo(pid, 3, 0, info, len(info)) != len(info):  # 3 is PROC_PIDTBSDINFO
+        return None
+    seconds, microseconds = struct.unpack_from("<QQ", info, 120)
+    return struct.unpack_from("<I", info, 12)[0], seconds + microseconds / 1e6
+
+
+def copy_database(database: Path, destination: Path) -> Path:
+    for suffix in ("", "-journal", "-wal", "-shm"):
+        source = database.with_name(database.name + suffix)
+        if source.exists():
+            shutil.copyfile(source, destination / source.name)
+    return destination / database.name
+
+
+def profile_rows(chromium: Path, name: str, query: str) -> int:
+    """Matching rows across every profile's `name` database, read from copies; Chromium
+    replays its journal when a copy is opened, as it would at launch."""
+    count = 0
+    for database in sorted(chromium.rglob(name)) if chromium.is_dir() else []:
+        if not database.is_file():
+            continue
+        with tempfile.TemporaryDirectory() as temporary:
+            copy = copy_database(database, Path(temporary))
+            try:
+                with sqlite3.connect(copy) as connection:
+                    count += connection.execute(query).fetchone()[0]
+            except sqlite3.Error:
+                continue
+    return count
+
+
+def profile_keeps_probe_data(chromium: Path) -> dict:
+    cookie = f"SELECT count(*) FROM cookies WHERE name = '{PROBE_COOKIE}'"
+    visit = f"SELECT count(*) FROM urls WHERE url LIKE '%{VISITED_PREFIX}/tab-%'"
+    return {"cookie": profile_rows(chromium, "Cookies", cookie) > 0,
+            "history": profile_rows(chromium, "History", visit) > 0}
 
 
 def wait_for(predicate, timeout: float, interval: float = 0.1):
@@ -369,15 +517,32 @@ def evaluate(result: dict) -> list[str]:
         failures.append("the installed bundle is not the new build")
     if not result.get("newPid"):
         failures.append("the new version did not launch")
-    elif not result.get("newAliveAfterLaunch"):
+        return failures
+    if not result.get("newStartedAfterOldExit"):
+        failures.append("the new version started before the old process ended")
+    if not result.get("newAliveAfterLaunch"):
         failures.append("the new version did not stay running")
     elif not result.get("newKeptSession"):
         failures.append("the new version did not keep the seeded session")
+    if not result.get("cookieSetAt"):
+        failures.append("the fixture page never set its cookie")
+    kept = result.get("profileAfterNewQuit", {})
+    if not kept.get("cookie"):
+        failures.append("the cookie set before the update did not survive into the new version")
+    if not kept.get("history"):
+        failures.append("the history visit before the update did not survive into the new "
+                        "version")
     return failures
 
 
+def old_exit_time(log: Path, waited: float | None) -> float | None:
+    """When the old process ended: its own last log line, else when the runner saw it end."""
+    logged = event_time(log, "process exit")
+    return min(value for value in (logged, waited) if value) if logged or waited else None
+
+
 def run_probe(old_app: Path, new_app: Path, evidence: Path, exit_bound: float,
-              interface: str, guarded: bool) -> dict:
+              interface: str, guarded: bool, deadline: Deadline) -> dict:
     result: dict = {"exitBoundSeconds": exit_bound, "interface": interface,
                     "beforeUnloadPage": guarded}
     data_folder = f"Shaar Relaunch Probe {uuid.uuid4().hex[:12]}"
@@ -388,11 +553,13 @@ def run_probe(old_app: Path, new_app: Path, evidence: Path, exit_bound: float,
                         for area in ("Caches", "HTTPStorages")]
     created_folders = [folder for folder in identity_folders if not folder.exists()]
     work = Path(tempfile.mkdtemp(prefix="shaar-relaunch-")).resolve()
+    journal = RunJournal()
+    journal.begin([data, cache, *created_folders, work])
     print(f"Work directory: {work}; data folder: {data}", flush=True)
-    preferences = PreferenceDomain(work / "preferences-backup.plist")
     installed = work / "install/Shaar.app"
     candidate = work / "candidate/Shaar.app"
     log = evidence / "driver.log"
+    chromium = data / "Chromium"
     old = None
     try:
         run(["ditto", str(old_app), str(installed)])
@@ -405,16 +572,16 @@ def run_probe(old_app: Path, new_app: Path, evidence: Path, exit_bound: float,
         run(["ditto", "-c", "-k", "--keepParent", str(candidate), str(archive)])
         signature = base64.b64encode(ed25519_sign(seed, path=archive)).decode()
         library = compile_driver(work)
-        with feed_server(archive, signature, guarded) as (port, requests):
+        with feed_server(archive, signature, guarded) as (port, requests, cookie_times):
             session = seeded_session(port)
             expected_tabs = {value.lower() for value in seeded_tab_ids(session)}
             data.mkdir(parents=True)
             (data / "session.json").write_text(json.dumps(session, indent=2))
-            preferences.write("SUFeedURL", "-string", f"http://127.0.0.1:{port}/appcast.xml")
-            preferences.write("SUEnableAutomaticChecks", "-bool", "NO")
-            preferences.write("SUHasLaunchedBefore", "-bool", "YES")
+            write_preference("SUFeedURL", "-string", f"http://127.0.0.1:{port}/appcast.xml")
+            write_preference("SUEnableAutomaticChecks", "-bool", "NO")
+            write_preference("SUHasLaunchedBefore", "-bool", "YES")
             # An update relaunch must never stop at the Cmd-Q confirmation.
-            preferences.write("settingsWarnBeforeQuit", "-bool", "YES")
+            write_preference("settingsWarnBeforeQuit", "-bool", "YES")
             executable = installed / "Contents/MacOS" / plistlib.loads(
                 (installed / "Contents/Info.plist").read_bytes())["CFBundleExecutable"]
             environment = dict(os.environ, DYLD_INSERT_LIBRARIES=str(library),
@@ -427,13 +594,17 @@ def run_probe(old_app: Path, new_app: Path, evidence: Path, exit_bound: float,
                                        stderr=subprocess.STDOUT, start_new_session=True)
             print(f"Old app PID: {old.pid}", flush=True)
             result["oldPid"] = old.pid
-            requested = wait_for(lambda: event_time(log, "driver install-and-relaunch"), 240, 0.2)
+            requested = wait_for(lambda: event_time(log, "driver install-and-relaunch"),
+                                 deadline.remaining(INSTALL_WAIT_SECONDS), 0.2)
             result["installAndRelaunchAt"] = requested
+            waited = None
             if requested:
                 try:
-                    old.wait(timeout=max(0.0, requested + exit_bound - time.time()))
+                    old.wait(timeout=deadline.remaining(
+                        max(0.0, requested + exit_bound - time.time())))
+                    waited = time.time()
                     result["oldExitedWithoutKill"] = True
-                    result["oldExitSeconds"] = round(time.time() - requested, 2)
+                    result["oldExitSeconds"] = round(waited - requested, 2)
                     result["oldExitStatus"] = old.returncode
                 except subprocess.TimeoutExpired:
                     result["oldExitedWithoutKill"] = False
@@ -443,45 +614,80 @@ def run_probe(old_app: Path, new_app: Path, evidence: Path, exit_bound: float,
                                capture_output=True)
                 stop_exact(old.pid, "old app still running after the exit bound")
                 old.wait(timeout=30)
+                waited = time.time()
+            result["oldExitedAt"] = old_exit_time(log, waited)
+            result["cookieSetAt"] = cookie_times[-1] if cookie_times else None
             result["markerAfterOldExit"] = (data / ".session-active").exists()
             result["oldQuitKeptSession"] = expected_tabs <= saved_tab_ids(data)
+            result["profileAfterOldExit"] = profile_keeps_probe_data(chromium)
             installed_path = str(executable.resolve())
             new_pid = wait_for(lambda: next(
                 (pid for pid, path in process_paths().items()
-                 if path == installed_path and pid != old.pid), None), 90, 0.25)
+                 if path == installed_path and pid != old.pid), None),
+                deadline.remaining(90), 0.25)
             result["newPid"] = new_pid
             result["installedBuild"] = plistlib.loads(
                 (installed / "Contents/Info.plist").read_bytes()).get("CFBundleVersion")
             if new_pid:
                 print(f"New app PID: {new_pid}", flush=True)
-                time.sleep(10)
+                started = process_start(new_pid)
+                result["newStartedAt"] = started[1] if started else None
+                result["newStartedAfterOldExit"] = bool(
+                    started and result["oldExitedAt"] and started[1] > result["oldExitedAt"])
+                time.sleep(deadline.remaining(10))
                 result["newAliveAfterLaunch"] = new_pid in process_paths()
                 result["newKeptSession"] = expected_tabs <= saved_tab_ids(data)
                 quit_politely(new_pid)
                 result["newQuitBySystemEvent"] = bool(wait_for(
-                    lambda: new_pid not in process_paths(), 20, 0.25))
+                    lambda: new_pid not in process_paths(), deadline.remaining(20), 0.25))
                 result["newQuitKeptSession"] = expected_tabs <= saved_tab_ids(data)
+                if result["newQuitBySystemEvent"]:
+                    result["profileAfterNewQuit"] = profile_keeps_probe_data(chromium)
             result["feedRequests"] = sorted(set(requests))
     finally:
         for pid in owned_pids(work):
             stop_exact(pid, "owned fixture process left after the run")
         if old and old.poll() is None:
             stop_exact(old.pid, "old app left after the run")
-        preferences.restore()
         for path in (installed, candidate):
             subprocess.run(["/System/Library/Frameworks/CoreServices.framework/Frameworks/"
                             "LaunchServices.framework/Support/lsregister", "-u", str(path)],
                            capture_output=True)
         if (data / "workspace.json").exists():
             shutil.copyfile(data / "workspace.json", evidence / "workspace-after.json")
-        for folder in (data, cache, *created_folders):
-            shutil.rmtree(folder, ignore_errors=True)
-        shutil.rmtree(work, ignore_errors=True)
+        journal.undo()
     result["driverEvents"] = driver_events(log)
     return result
 
 
 CASES = {"plain": False, "before-unload": True}
+
+
+class BudgetExceeded(Exception):
+    pass
+
+
+def on_alarm(*_):
+    raise BudgetExceeded("the run exceeded its budget")
+
+
+def run_case(case: str, options, old_app: Path, new_app: Path, evidence: Path,
+             budget: Deadline) -> dict:
+    directory = evidence / case
+    directory.mkdir(parents=True, exist_ok=True)
+    seconds = budget.remaining(options.case_timeout)
+    if seconds < MINIMUM_CASE_SECONDS:
+        result = {"failures": ["skipped: the run budget is spent"]}
+    else:
+        try:
+            result = run_probe(old_app, new_app, directory, options.exit_bound,
+                               options.interface, CASES[case], Deadline(seconds))
+            result["failures"] = evaluate(result)
+        except Exception as error:  # the report must still name the case
+            result = {"failures": [f"probe error: {error}"]}
+    result.update(case=case, passed=not result["failures"])
+    (directory / "report.json").write_text(json.dumps(result, indent=2) + "\n")
+    return result
 
 
 def main() -> int:
@@ -498,6 +704,12 @@ def main() -> int:
                              "default: all")
     parser.add_argument("--exit-bound", type=float, default=10.0,
                         help="seconds the old app may take to quit after Install and Relaunch")
+    parser.add_argument("--case-timeout", type=float, default=180.0,
+                        help="deadline for one case, from copying the bundles to the last check")
+    parser.add_argument("--budget", type=float, default=600.0,
+                        help="seconds for the whole run; an alarm stops it soon after")
+    parser.add_argument("--report-only", action="store_true",
+                        help="report failures as CI warnings and exit 0")
     parser.add_argument("--interface", choices=("headless", "standard"), default="headless",
                         help="headless replaces Sparkle's alerts with an off-screen driver; "
                              "standard keeps them visible and presses their buttons in process")
@@ -511,25 +723,32 @@ def main() -> int:
                              capture_output=True, text=True).stdout.strip()
     if running:
         parser.error("a Shaar Engine Preview is running; the fixture shares its identity")
+    if RunJournal().undo():
+        print("Restored the preferences and folders of an earlier run that did not finish",
+              flush=True)
     evidence = options.evidence or Path(tempfile.mkdtemp(prefix="shaar-relaunch-evidence-"))
-    passed = True
-    for case in options.case or tuple(CASES):
-        directory = evidence / case
-        directory.mkdir(parents=True, exist_ok=True)
-        result = run_probe(old_app, new_app, directory, options.exit_bound, options.interface,
-                           CASES[case])
-        failures = evaluate(result)
-        result.update(case=case, passed=not failures, failures=failures)
-        (directory / "report.json").write_text(json.dumps(result, indent=2) + "\n")
-        for line in result["driverEvents"]:
-            print(f"  {line}")
-        quit_time = result.get("oldExitSeconds")
-        detail = f"old app quit {quit_time} s after Install and Relaunch" if quit_time else ""
-        status = "PASS" if not failures else "FAIL: " + "; ".join(failures)
-        print(f"Sparkle relaunch {case}: {status} {detail}".rstrip(), flush=True)
-        passed = passed and not failures
+    budget = Deadline(options.budget)
+    signal.signal(signal.SIGALRM, on_alarm)
+    signal.alarm(int(options.budget) + 60)
+    results = []
+    try:
+        for case in options.case or tuple(CASES):
+            result = run_case(case, options, old_app, new_app, evidence, budget)
+            results.append(result)
+            for line in result.get("driverEvents", []):
+                print(f"  {line}")
+            quit_time = result.get("oldExitSeconds")
+            detail = f"old app quit {quit_time} s after Install and Relaunch" if quit_time else ""
+            status = "PASS" if result["passed"] else "FAIL: " + "; ".join(result["failures"])
+            print(f"Sparkle relaunch {case}: {status} {detail}".rstrip(), flush=True)
+            if options.report_only and not result["passed"]:
+                print(f"::warning title=Sparkle relaunch {case}::"
+                      + "; ".join(result["failures"]), flush=True)
+    finally:
+        signal.alarm(0)
     print(f"Evidence: {evidence}")
-    return 0 if passed else 1
+    passed = all(result["passed"] for result in results)
+    return 0 if passed or options.report_only else 1
 
 
 if __name__ == "__main__":

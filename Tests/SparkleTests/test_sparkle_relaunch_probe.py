@@ -5,9 +5,13 @@
 import base64
 import importlib.util
 import json
+import os
 from pathlib import Path
+import sqlite3
 import tempfile
+import time
 import unittest
+from unittest import mock
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -29,8 +33,9 @@ SIGNATURE_2 = ("92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da
 def passing_result(**changes) -> dict:
     result = dict(exitBoundSeconds=10.0, beforeUnloadPage=False, installAndRelaunchAt=1.0,
                   oldExitedWithoutKill=True, markerAfterOldExit=False, oldQuitKeptSession=True,
-                  installedBuild=str(probe.NEW_BUILD), newPid=42, newAliveAfterLaunch=True,
-                  newKeptSession=True, driverEvents=[])
+                  installedBuild=str(probe.NEW_BUILD), newPid=42, newStartedAfterOldExit=True,
+                  newAliveAfterLaunch=True, newKeptSession=True, cookieSetAt=2.0,
+                  profileAfterNewQuit={"cookie": True, "history": True}, driverEvents=[])
     result.update(changes)
     return result
 
@@ -75,9 +80,90 @@ class SparkleRelaunchProbeTests(unittest.TestCase):
         self.assertEqual(urls, [f"http://127.0.0.1:4321{path}" for path in probe.TAB_PATHS])
         self.assertEqual(len(probe.seeded_tab_ids(session)), len(probe.TAB_PATHS))
 
-    def test_guarded_tab_page_asks_to_stay_on_unload(self):
-        self.assertIn(b"beforeunload", probe.tab_page("/tab-b", True))
-        self.assertNotIn(b"beforeunload", probe.tab_page("/tab-b", False))
+    def test_seeded_tab_sets_the_cookie_then_visits_its_guarded_page(self):
+        seeded = probe.tab_page("/tab-b", True)
+        self.assertIn(b"fetch('/cookie')", seeded)
+        self.assertIn(b"location.assign('/visited/tab-b')", seeded)
+        self.assertNotIn(b"beforeunload", seeded)
+        self.assertIn(b"beforeunload", probe.tab_page("/visited/tab-b", True))
+        self.assertNotIn(b"beforeunload", probe.tab_page("/visited/tab-b", False))
+        self.assertTrue(probe.is_tab_path("/visited/tab-a"))
+        self.assertFalse(probe.is_tab_path("/visited/other"))
+
+    def test_restore_commands_put_back_types_and_delete_absent_keys(self):
+        commands = probe.restore_commands({"SUFeedURL": "https://feed", "SUHasLaunchedBefore": True,
+                                           "settingsWarnBeforeQuit": False})
+        domain = probe.FIXTURE_IDENTIFIER
+        self.assertEqual(commands, [
+            ["defaults", "write", domain, "SUFeedURL", "-string", "https://feed"],
+            ["defaults", "delete", domain, "SUEnableAutomaticChecks"],
+            ["defaults", "write", domain, "SUHasLaunchedBefore", "-bool", "YES"],
+            ["defaults", "write", domain, "settingsWarnBeforeQuit", "-bool", "NO"],
+        ])
+
+    def test_journal_undo_removes_only_the_run_folders(self):
+        library = Path.home() / "Library"
+        temporary = Path(tempfile.gettempdir()).resolve()
+        paths = [library / "Application Support/Shaar Relaunch Probe 0123",
+                 library / "Caches/Shaar Relaunch Probe 0123",
+                 library / "Caches" / probe.FIXTURE_IDENTIFIER,
+                 temporary / "shaar-relaunch-abc",
+                 library / "Application Support/Arcusis Browser",
+                 library / "Preferences" / probe.FIXTURE_IDENTIFIER,
+                 temporary / "other"]
+        self.assertEqual(probe.removable_paths([str(path) for path in paths]), paths[:4])
+        with tempfile.TemporaryDirectory() as directory:
+            journal = probe.RunJournal(Path(directory) / "journal.json")
+            self.assertFalse(journal.undo())
+            journal.path.write_text(json.dumps({"preferences": {"SUFeedURL": "https://feed"},
+                                                "paths": [str(paths[4])]}))
+            with mock.patch.object(probe.subprocess, "run") as run, \
+                    mock.patch.object(probe.shutil, "rmtree") as rmtree:
+                self.assertTrue(journal.undo())
+            self.assertEqual(run.call_args_list[0].args[0][-2:], ["-string", "https://feed"])
+            rmtree.assert_not_called()
+            self.assertFalse(journal.path.exists())
+
+    def test_profile_rows_read_cookie_and_history_copies(self):
+        with tempfile.TemporaryDirectory() as directory:
+            chromium = Path(directory) / "Chromium"
+            self.assertEqual(probe.profile_keeps_probe_data(chromium),
+                             {"cookie": False, "history": False})
+            profile = chromium / "Default"
+            (profile / "Network").mkdir(parents=True)
+            with sqlite3.connect(profile / "Network/Cookies") as cookies:
+                cookies.execute("CREATE TABLE cookies (host_key TEXT, name TEXT)")
+                cookies.execute("INSERT INTO cookies VALUES ('127.0.0.1', ?)",
+                                (probe.PROBE_COOKIE,))
+            with sqlite3.connect(profile / "History") as history:
+                history.execute("CREATE TABLE urls (url TEXT)")
+                history.execute("INSERT INTO urls VALUES ('http://127.0.0.1:9/tab-a')")
+            self.assertEqual(probe.profile_keeps_probe_data(chromium),
+                             {"cookie": True, "history": False})
+            with sqlite3.connect(profile / "History") as history:
+                history.execute("INSERT INTO urls VALUES ('http://127.0.0.1:9/visited/tab-a')")
+            self.assertEqual(probe.profile_keeps_probe_data(chromium),
+                             {"cookie": True, "history": True})
+
+    def test_process_start_reads_this_process(self):
+        pid, started = probe.process_start(os.getpid())
+        self.assertEqual(pid, os.getpid())
+        self.assertLess(started, time.time())
+        self.assertGreater(started, time.time() - 24 * 3600)
+
+    def test_old_exit_time_prefers_the_earliest_known_end(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "driver.log"
+            self.assertIsNone(probe.old_exit_time(log, None))
+            self.assertEqual(probe.old_exit_time(log, 9.0), 9.0)
+            log.write_text("8.5 pid=1 process exit\n")
+            self.assertEqual(probe.old_exit_time(log, 9.0), 8.5)
+
+    def test_deadline_caps_each_wait(self):
+        deadline = probe.Deadline(5)
+        self.assertLessEqual(deadline.remaining(), 5)
+        self.assertEqual(deadline.remaining(1), 1)
+        self.assertEqual(probe.Deadline(-1).remaining(10), 0)
 
     def test_saved_tab_ids_reads_nested_tabs_and_ignores_other_ids(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -121,6 +207,16 @@ class SparkleRelaunchProbeTests(unittest.TestCase):
                          ["the new version did not stay running"])
         self.assertEqual(probe.evaluate(passing_result(newKeptSession=False)),
                          ["the new version did not keep the seeded session"])
+
+    def test_evaluate_requires_ordered_relaunch_and_saved_profile_data(self):
+        self.assertEqual(probe.evaluate(passing_result(newStartedAfterOldExit=False)),
+                         ["the new version started before the old process ended"])
+        failures = probe.evaluate(passing_result(cookieSetAt=None, profileAfterNewQuit={}))
+        self.assertEqual(failures, [
+            "the fixture page never set its cookie",
+            "the cookie set before the update did not survive into the new version",
+            "the history visit before the update did not survive into the new version",
+        ])
 
 
 if __name__ == "__main__":

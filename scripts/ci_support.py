@@ -4,16 +4,23 @@
 
 """Command evidence shared by CI stages and local fast checks."""
 
+import contextlib
 import hashlib
 import json
 import os
+import queue
+import signal
 import subprocess
+import threading
 import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
+# Exit status of a command stopped for printing nothing for its stall limit, as timeout(1) uses.
+STALLED_STATUS = 124
+STALL_DRAIN_SECONDS = 10
 # Local Python test runs (fast gates and hooks) run test directories in parallel; the CI job stays serial.
 LOCAL_PYTHON_TEST_JOBS = ("--jobs", "4")
 
@@ -84,6 +91,62 @@ def output_file(path: Path) -> Path:
     return path
 
 
+def queue_lines(stream, lines: queue.Queue) -> None:
+    for line in stream:
+        lines.put(line)
+    lines.put(None)
+
+
+def copy_lines(lines: queue.Queue, output, stall_seconds: float | None) -> bool:
+    """Echo and record command output until it ends. False if none arrived for stall_seconds."""
+    while True:
+        try:
+            line = lines.get(timeout=stall_seconds)
+        except queue.Empty:
+            return False
+        if line is None:
+            return True
+        print(line, end="", flush=True)
+        output.write(line)
+
+
+def follow(process: subprocess.Popen, output, name: str, stall_seconds: float | None, on_stall) -> int:
+    """Echo and record a started command until it exits. With stall_seconds the command leads its
+    own process group: a stalled run is handed to on_stall, then stopped with every process it
+    started, and an interrupted parent stops the group before it exits."""
+    with process:
+        try:
+            lines = queue.Queue()
+            threading.Thread(target=queue_lines, args=(process.stdout, lines), daemon=True).start()
+            if copy_lines(lines, output, stall_seconds):
+                return process.wait()
+            report(output, "error", f"No output for {stall_seconds:g} seconds; stopping {name}.")
+            if on_stall is not None:
+                try:
+                    on_stall(process)
+                except Exception as error:
+                    report(output, "warning", f"Stall diagnostics for {name} failed: {error!r}")
+            stop_group(process)
+            # A process that left the group could hold the pipe open; stop waiting.
+            copy_lines(lines, output, STALL_DRAIN_SECONDS)
+            return STALLED_STATUS
+        except BaseException:
+            if stall_seconds is not None:
+                stop_group(process)
+            raise
+
+
+def report(output, level: str, message: str) -> None:
+    print(f"::{level}::{message}", flush=True)
+    output.write(message + "\n")
+
+
+def stop_group(process: subprocess.Popen) -> None:
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(process.pid, signal.SIGKILL)
+    process.wait()
+
+
 class Commands:
     def __init__(self, stage: str):
         if not stage or Path(stage).name != stage or stage in {".", ".."}:
@@ -98,24 +161,26 @@ class Commands:
                         toolchain=os.environ.get("CI_TOOLCHAIN_ID", "local"))
         output_file(self.directory / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
 
-    def run(self, name: str, arguments: list[str], *, cwd: Path = ROOT, env=None) -> int:
+    def run(self, name: str, arguments: list[str], *, cwd: Path = ROOT, env=None,
+            stall_seconds: float | None = None, on_stall=None) -> int:
+        """With stall_seconds, a command that prints nothing for that long is handed to on_stall
+        for diagnostics, then stopped with every process it started."""
         print(f"::group::{name}", flush=True)
         started = time.monotonic()
         log = output_file(self.directory / f"{name}.log")
-        try:
-            with log.open("w") as output:
-                with subprocess.Popen(
+        with log.open("w") as output:
+            try:
+                process = subprocess.Popen(
                     arguments, cwd=cwd, env=env, stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
-                ) as process:
-                    for line in process.stdout:
-                        print(line, end="", flush=True)
-                        output.write(line)
-                    status = process.wait()
-        except OSError as error:
-            output_file(log).write_text(str(error))
-            print(error, flush=True)
-            status = 127
+                    start_new_session=stall_seconds is not None,
+                )
+            except OSError as error:
+                output.write(f"{error}\n")
+                print(error, flush=True)
+                status = 127
+            else:
+                status = follow(process, output, name, stall_seconds, on_stall)
         self.results.append(dict(name=name, command=arguments, status=status,
                                  seconds=round(time.monotonic() - started, 3)))
         self.write_reports()

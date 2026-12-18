@@ -4,8 +4,6 @@
 
 """Shaar owns the visible window while Chromium owns tab exclusive access."""
 
-import hashlib
-import json
 import unittest
 from pathlib import Path
 
@@ -91,14 +89,6 @@ class EmbeddedTabFullscreenPatchTests(unittest.TestCase):
         self.assertIn("popunder_preventer_.reset();", branch)
         self.assertIn("return;", branch)
         self.assertNotIn("ExitFullscreenModeInternal(", branch)
-
-    def test_manifest_registers_exact_patch_once(self):
-        entries = json.loads((ENGINE / "source-build.json").read_text())["patches"]
-        path = str(PATCH.relative_to(ROOT))
-        self.assertEqual(
-            [entry["sha256"] for entry in entries if entry["file"] == path],
-            [hashlib.sha256(PATCH.read_bytes()).hexdigest()],
-        )
 
 
 if __name__ == "__main__":

@@ -409,7 +409,7 @@ private func target(_ address: String) -> SiteControlTarget {
     let bitmap = try VisualCapture.renderOffscreen(
       panel, size: NSSize(width: 320, height: 740), appearance: appearance, to: url)
     #expect(bitmap.pixelsWide == 320)
-    let text = try VisualTextRecognition.lines(in: url).joined(separator: " ")
+    let text = try await VisualTextRecognition.lines(in: url).joined(separator: " ")
     #expect(text.contains("Developer Tools"))
   }
   #expect(model.isAllowed(.sound))

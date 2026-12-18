@@ -9,9 +9,11 @@ import json
 import os
 import re
 from pathlib import Path
+import signal
 import sys
 import tarfile
 import tempfile
+import time
 import tomllib
 from types import SimpleNamespace
 import unittest
@@ -29,6 +31,18 @@ def load_script(name):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def process_exits(pid: int, *, seconds: float) -> bool:
+    """True once pid is gone; a killed orphan can linger briefly until launchd reaps it."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        time.sleep(0.1)
+    return False
 
 
 PLAN = load_script("ci-plan")
@@ -1519,9 +1533,9 @@ class SwiftCoverageTests(unittest.TestCase):
         self.other_environments = [call.kwargs["env"] for call in run.call_args_list[:-1]]
         return [call.args[2] for call in run.call_args_list]
 
-    def test_unit_stage_runs_every_pass_serially_and_timing_tests_alone(self):
+    def test_unit_stage_runs_the_main_pass_in_parallel_and_timing_tests_alone(self):
         main, focus, timing = self.swift_test_commands()
-        self.assertIn("--no-parallel", main)
+        self.assertNotIn("--no-parallel", main)
         for skipped in (STAGES.ISOLATED_FOCUS_TEST, STAGES.SERIAL_TIMING_FILTER, STAGES.BENCHMARK_FILTER):
             self.assertIn(skipped, main[main.index("--skip") :])
         self.assertEqual(focus[focus.index("--filter") + 1], STAGES.ISOLATED_FOCUS_TEST)
@@ -1870,6 +1884,141 @@ class ProbeSoakTests(unittest.TestCase):
             copied = sorted(destination.iterdir())
             self.assertEqual([path.name for path in copied], ["swift-test-crash-1.ips"])
             self.assertEqual(copied[0].read_text(), "authored crash report")
+
+    def test_silent_command_is_sampled_then_stopped_with_its_children(self):
+        from ci_support import Commands, STALLED_STATUS
+        script = (
+            "import subprocess, sys, time\n"
+            "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+            "print(child.pid, flush=True)\n"
+            "time.sleep(60)\n"
+        )
+        stalled = []
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch("ci_support.ROOT", Path(directory)),
+        ):
+            checks = Commands("stall")
+            started = time.monotonic()
+            status = checks.run("hung", [sys.executable, "-c", script], stall_seconds=1,
+                                on_stall=lambda process: stalled.append(process.poll()))
+            log = (checks.directory / "hung.log").read_text()
+        self.assertEqual(status, STALLED_STATUS)
+        self.assertLess(time.monotonic() - started, 30)
+        self.assertEqual(stalled, [None])
+        child = int(log.split()[0])
+        with self.assertRaises(ProcessLookupError):
+            os.kill(child, 0)
+        self.assertIn("No output for 1 seconds; stopping hung.", log)
+
+    def test_failed_stall_diagnostics_keep_the_log_and_the_stall_status(self):
+        from ci_support import Commands, STALLED_STATUS
+
+        def failing_sample(process):
+            raise FileNotFoundError("sample")
+
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch("ci_support.ROOT", Path(directory)),
+        ):
+            checks = Commands("stall")
+            status = checks.run("hung", [sys.executable, "-c", "print('started', flush=True)\nimport time\ntime.sleep(60)"],
+                                stall_seconds=1, on_stall=failing_sample)
+            log = (checks.directory / "hung.log").read_text()
+            recorded = json.loads((checks.directory / "commands.json").read_text())
+        self.assertEqual(status, STALLED_STATUS)
+        self.assertEqual(recorded[0]["status"], STALLED_STATUS)
+        self.assertIn("started", log)
+        self.assertIn("No output for 1 seconds; stopping hung.", log)
+        self.assertIn("Stall diagnostics for hung failed: FileNotFoundError('sample')", log)
+
+    def test_group_that_exits_while_sampled_still_reports_the_stall(self):
+        from ci_support import Commands, STALLED_STATUS
+
+        def group_exits(process):
+            os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
+
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch("ci_support.ROOT", Path(directory)),
+        ):
+            checks = Commands("stall")
+            status = checks.run("hung", [sys.executable, "-c", "import time\ntime.sleep(60)"],
+                                stall_seconds=1, on_stall=group_exits)
+            log = (checks.directory / "hung.log").read_text()
+        self.assertEqual(status, STALLED_STATUS)
+        self.assertIn("No output for 1 seconds; stopping hung.", log)
+
+    def test_interrupted_watched_command_stops_its_process_group(self):
+        from ci_support import Commands
+        script = (
+            "import subprocess, sys, time\n"
+            "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(300)'])\n"
+            "print(child.pid, flush=True)\n"
+            "time.sleep(60)\n"
+        )
+        children = []
+
+        def interrupt(lines, output, stall_seconds):
+            children.append(int(lines.get(timeout=10)))
+            raise KeyboardInterrupt
+
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch("ci_support.ROOT", Path(directory)),
+            patch("ci_support.copy_lines", side_effect=interrupt),
+        ):
+            checks = Commands("interrupt")
+            started = time.monotonic()
+            with self.assertRaises(KeyboardInterrupt):
+                checks.run("tests", [sys.executable, "-c", script], stall_seconds=60)
+        self.assertLess(time.monotonic() - started, 30)
+        self.assertTrue(process_exits(children[0], seconds=5))
+
+    def test_command_that_keeps_printing_is_not_stopped(self):
+        from ci_support import Commands
+        script = "import time\nfor index in range(4):\n    print(index, flush=True)\n    time.sleep(0.4)\n"
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch("ci_support.ROOT", Path(directory)),
+        ):
+            checks = Commands("steady")
+            on_stall = Mock()
+            status = checks.run("steady", [sys.executable, "-c", script], stall_seconds=1.5,
+                                on_stall=on_stall)
+            self.assertEqual(status, 0)
+            on_stall.assert_not_called()
+            self.assertEqual((checks.directory / "steady.log").read_text().split(), ["0", "1", "2", "3"])
+
+    def test_stalled_swift_tests_sample_only_test_processes_in_their_group(self):
+        commands = {"11": "/usr/bin/swift\n", "12": "/Xcode/usr/libexec/swift/pm/swiftpm-testing-helper\n",
+                    "13": "/tmp/.build/debug/ArcusisBrowserPackageTests\n"}
+
+        def run(arguments, **_):
+            if arguments[0] == "pgrep":
+                self.assertEqual(arguments, ["pgrep", "-g", "11"])
+                return SimpleNamespace(stdout="11\n12\n13\n")
+            if arguments[0] == "ps":
+                return SimpleNamespace(stdout=commands[arguments[-1]])
+            return SimpleNamespace(stdout="")
+
+        with tempfile.TemporaryDirectory() as directory, patch.object(STAGES.subprocess, "run", side_effect=run) as calls:
+            STAGES.sample_stalled_tests(Path(directory), SimpleNamespace(pid=11))
+        samples = [call.args[0] for call in calls.call_args_list if call.args[0][0] == "sample"]
+        self.assertEqual([command[1] for command in samples], ["12", "13"])
+        self.assertEqual(samples[0][2:4], ["3", "-file"])
+        self.assertEqual(Path(samples[0][4]).name, "swift-test-stall-12.txt")
+
+    def test_swift_test_runs_are_stopped_when_they_stall(self):
+        checks = Mock()
+        checks.run.return_value = 0
+        checks.directory = Path("/tmp/unit-reports")
+        with patch.object(STAGES, "registered_sidebar_type"), patch.object(STAGES.Path, "unlink"):
+            STAGES.run_swift_tests(checks, "tests", ["swift", "test"])
+        tests = checks.run.call_args_list[0]
+        self.assertEqual(tests.kwargs["stall_seconds"], STAGES.SWIFT_TEST_STALL_SECONDS)
+        self.assertTrue(callable(tests.kwargs["on_stall"]))
 
     def test_command_failure_survives_later_success_in_junit(self):
         from ci_support import Commands

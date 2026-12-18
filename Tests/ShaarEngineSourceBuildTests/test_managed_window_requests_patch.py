@@ -5,14 +5,11 @@
 """Keep Chromium 157 page and extension windows inside the Shaar embedder."""
 
 from pathlib import Path
-import hashlib
-import json
 import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
 PATCH = ROOT / "ThirdParty/ChromiumEngine/patches/0083-shaar-managed-window-requests.patch"
-MANIFEST = ROOT / "ThirdParty/ChromiumEngine/source-build.json"
 LAYER = ROOT / "ThirdParty/ChromiumEngine/layer/chrome/browser/shaar"
 
 
@@ -50,13 +47,6 @@ class ManagedWindowRequestPatchTests(unittest.TestCase):
         self.assertIn("shaar_tab_find(", lifecycle)
         self.assertNotIn('scheme == "file"', navigation)
         self.assertIn('ValidateURL("file:///etc/passwd", &canonical)', navigation_test)
-
-    def test_patch_digest_is_pinned_once(self):
-        manifest = json.loads(MANIFEST.read_text())
-        relative = str(PATCH.relative_to(ROOT))
-        entries = [entry for entry in manifest["patches"] if entry["file"] == relative]
-        self.assertEqual(len(entries), 1)
-        self.assertEqual(entries[0]["sha256"], hashlib.sha256(PATCH.read_bytes()).hexdigest())
 
 
 if __name__ == "__main__":

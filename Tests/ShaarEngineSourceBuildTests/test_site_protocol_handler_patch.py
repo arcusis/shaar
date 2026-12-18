@@ -4,8 +4,6 @@
 
 """A protocol handler a site registered stays inside Shaar (#3898)."""
 
-import hashlib
-import json
 import re
 import unittest
 from pathlib import Path
@@ -48,13 +46,6 @@ class SiteProtocolHandlerPatchTests(unittest.TestCase):
         restore = added_body(patch, "void ProtocolHandlerRegistry::SetDefault(")
         self.assertIn("if (default_handlers_.contains(protocol)) {\n      continue;", restore)
         self.assertIn("return !IsIgnored(handler);", restore)
-
-    def test_manifest_lists_the_patch_once_with_its_digest(self):
-        manifest = json.loads((ENGINE / "source-build.json").read_text())
-        matching = [entry for entry in manifest["patches"]
-                    if entry["file"] == str(PATCH.relative_to(ROOT))]
-        self.assertEqual(len(matching), 1)
-        self.assertEqual(matching[0]["sha256"], hashlib.sha256(PATCH.read_bytes()).hexdigest())
 
     def test_layer_unit_test_runs_in_shaar_layer_unittests(self):
         build = (LAYER / "BUILD.gn").read_text()

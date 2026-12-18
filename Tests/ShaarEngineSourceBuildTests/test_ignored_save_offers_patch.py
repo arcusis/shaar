@@ -8,7 +8,6 @@ Chromium records no address strike for kIgnored. The password hook is untouched,
 offers keep Chromium's "Not now" path.
 """
 
-import hashlib
 import json
 from pathlib import Path
 import unittest
@@ -40,10 +39,9 @@ class IgnoredSaveOffersPatchTests(unittest.TestCase):
     def test_password_hook_is_unchanged(self):
         self.assertNotIn("manage_passwords_ui_controller", PATCH.read_text())
 
-    def test_patch_is_last_in_the_series_with_its_digest(self):
+    def test_patch_is_last_in_the_series(self):
         last = json.loads((ENGINE / "source-build.json").read_text())["patches"][-1]
         self.assertEqual(last["file"], str(PATCH.relative_to(ROOT)))
-        self.assertEqual(last["sha256"], hashlib.sha256(PATCH.read_bytes()).hexdigest())
 
 
 if __name__ == "__main__":

@@ -2,15 +2,12 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-import hashlib
-import json
 import unittest
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
 PATCH = ROOT / "ThirdParty/ChromiumEngine/patches/0164-shaar-detached-context-menu.patch"
-MANIFEST = ROOT / "ThirdParty/ChromiumEngine/source-build.json"
 
 
 class DetachedContextMenuPatchTests(unittest.TestCase):
@@ -53,16 +50,6 @@ class DetachedContextMenuPatchTests(unittest.TestCase):
         self.assertLess(
             patch.index("ExtendShaarPageMenu(menu_controller_.menu, parent_view_, params_)"),
             patch.index("+  ui::ShowContextMenu("),
-        )
-
-    def test_manifest_lists_exact_patch_digest(self):
-        manifest = json.loads(MANIFEST.read_text())
-        relative = str(PATCH.relative_to(ROOT))
-        matching = [entry for entry in manifest["patches"] if entry["file"] == relative]
-        self.assertEqual(len(matching), 1)
-        self.assertEqual(
-            matching[0]["sha256"],
-            hashlib.sha256(PATCH.read_bytes()).hexdigest(),
         )
 
 

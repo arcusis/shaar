@@ -4,7 +4,7 @@ Part of [#3854](https://github.com/arcusis/shaar/issues/3854). Tests that cannot
 
 Unit stage (`scripts/ci-stage.py`, `test_commands`) runs three Swift passes, each with its own report prefix and coverage profile, merged afterwards:
 
-- `tests` runs with `--no-parallel` and skips the isolated focus test, the serial timing tests and every test whose name contains `Benchmark`. A parallel Swift Testing run hung the 3-core hosted runner until the 30-minute job timeout (merge group run 49544009493, unit and base coverage jobs) while it finished in about 45 seconds on a 16-core Mac; serial costs about 20 seconds more, so the parallel pass was dropped.
+- `tests` runs Swift Testing in parallel (XCTest stays sequential) and skips the isolated focus test, the serial timing tests and every test whose name contains `Benchmark`.
 - `isolated-focus` runs the SwiftUI first-responder test in its own process.
 - `serial-timing` runs `SERIAL_TIMING_TESTS` alone. They compare two wall-clock timings, so other tests must not share the machine. The pass sets `SPEEDUP_BENCHMARK=1`, so the ratio assertions run only there (`BrowserTestEnvironment.assertsSpeedupRatios`). Each pass with an expected case list fails if it did not run exactly those cases once. A new timing-ratio test belongs in that tuple.
 
@@ -12,6 +12,20 @@ Benchmarks only print timings. Run them with `swift test --filter Benchmark`; ad
 
 Render-only tests that write PNGs and assert nothing are gated by `SidebarVisualCaptureSupport.enabled` (`ARCUSIS_SIDEBAR_VISUAL_CI=1` on hosted macOS). They are not in `VISUAL_FILTERS`, so they only run when added there or filtered explicitly; do not read a green unit stage as visual proof.
 
-Source-grep Python tests that duplicate a behavioural Swift test are deleted rather than kept as a second gate. The hidden-document event dispatch patch text pins live in one table, `Tests/ShaarEngineSourceBuildTests/test_hidden_event_dispatch_patches.py`. The SHA-256 of every manifest patch is verified once by `test_manifest_patches_validate_cleanly_with_engine_patches`; per-patch digest copies are not repeated in the table, only manifest listing.
+Source-grep Python tests that duplicate a behavioural Swift test are deleted rather than kept as a second gate. The hidden-document event dispatch patch text pins live in one table, `Tests/ShaarEngineSourceBuildTests/test_hidden_event_dispatch_patches.py`. The SHA-256 of every manifest patch is verified once by `test_manifest_patches_validate_cleanly_with_engine_patches`, and `Tests/EnginePatchTests/test_patch_manifests.py` checks that every patch file is listed exactly once across the manifests. Per-patch tests do not repeat either check; they keep only application-order and patch-content assertions. Layer file digests are checked as a whole by `test_manifest_lists_every_layer_file_with_its_digest` in `test_external_app_consent_patch.py`; several per-patch tests still repeat digests for their own layer files.
+
+## Parallel deadlock on three-core runners
+
+The first parallel pass (#3870) hung both merge group unit jobs of run 49544009493 until the 30-minute timeout, so it shipped serial. A hosted probe of that merge group head reproduced the hang, and a thread sample showed the cause:
+
+- Swift's cooperative thread pool has one thread per CPU, three on a hosted runner.
+- Three nonisolated Swift engine ABI tests each blocked a pool thread in `DispatchQueue.main.sync` (`shaarOnMainThreadSynchronously`), waiting for the main thread.
+- The main thread was running a `@MainActor` capture test that called Vision text recognition synchronously. `VNRecognizeTextRequest` blocks its caller until work it schedules on the cooperative pool finishes, and no pool thread was free.
+
+On a 16-core Mac a free pool thread always remained, so the run passed locally. A standalone check confirms the mechanism: with every pool thread blocked for 20 seconds, a main-thread text request waits those 20 seconds and then fails. #3879 deleted the ABI client and its `main.sync`, which removed one side of the cycle. `VisualTextRecognition` now runs requests one at a time on its own queue and its callers `await` them, so OCR never holds the main thread while it needs the pool. Every test OCR goes through it: PNG captures through `lines(in:)` or `observations(in:)`, in-memory bitmaps through `literalLines(in:)` (no upscaling, no language correction, so a clipped word stays clipped). Hosted probes of the parallel unit stage passed six runs out of six (three before and three after this change); Swift Testing took 55 to 83 seconds there against 131 seconds serial.
+
+Rules for tests in the parallel pass: never block the main actor on work that needs the cooperative pool (synchronous Vision, semaphores waiting for a `Task`), and never block a pool thread waiting for the main thread or another task (`DispatchQueue.main.sync`, semaphores signalled by a `Task`). Await a signal instead, as `BrowserImportCancellationTests` does, and finish the stream when the producer ends so a missing signal fails instead of hanging. A test that must wait on semaphores runs that part on its own thread and awaits the result, as `SnapshotFileTests.separateSnapshotValuesSerializeWritesToTheSamePath` does.
+
+Every Swift test run in CI stops after five minutes without output (`SWIFT_TEST_STALL_SECONDS`; a healthy hosted run is silent for about a minute at most). Before stopping, it samples the threads of each test process into `swift-test-stall-<pid>.txt` in the stage's evidence, so a new deadlock fails in minutes with its stacks instead of at the job timeout. A failed sample is logged as a warning and the run still ends with status 124. The watched command leads its own process group, so `ci-stage.py` stops that group when it is interrupted or gets SIGTERM.
 
 Related: [[CI_Pipeline]], [[CI_Run_Time]], [[Test_Coverage]].

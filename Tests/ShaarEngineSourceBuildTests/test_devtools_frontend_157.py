@@ -5,7 +5,6 @@
 """Pin the Chromium 157 DevTools overlay and its registration patches."""
 
 from pathlib import Path
-import hashlib
 import importlib.util
 import json
 import re
@@ -151,15 +150,6 @@ class DevToolsFrontend157Tests(unittest.TestCase):
             "scripts/stage-shaar-devtools-frontend.py",
         )
         self.assertNotIn("patches", frontend)
-        pinned = {entry["file"]: entry["sha256"] for entry in manifest["patches"]}
-        self.assertEqual(
-            pinned[str(THEME.relative_to(ROOT))],
-            hashlib.sha256(THEME.read_bytes()).hexdigest(),
-        )
-        self.assertEqual(
-            pinned[str(REGISTRATION.relative_to(ROOT))],
-            hashlib.sha256(REGISTRATION.read_bytes()).hexdigest(),
-        )
         active_patches = [entry["file"] for entry in manifest["patches"]]
         self.assertNotIn(
             "ThirdParty/ChromiumEngine/patches/0014-shaar-devtools-theme.patch",

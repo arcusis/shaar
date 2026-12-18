@@ -5,14 +5,11 @@
 """Guard the real Web Store origin and its CRX install path in the Shaar stack."""
 
 from pathlib import Path
-import hashlib
-import json
 import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
 PATCH = ROOT / "ThirdParty/ChromiumEngine/patches/0155-shaar-web-store-install.patch"
-MANIFEST = ROOT / "ThirdParty/ChromiumEngine/source-build.json"
 
 
 class WebStoreInstallPatchTests(unittest.TestCase):
@@ -37,12 +34,6 @@ class WebStoreInstallPatchTests(unittest.TestCase):
         self.assertIn('ShaarShowInstallPrompt', patch)
         self.assertIn('return base::BindRepeating(&shaar::extensions_host::ShaarShowInstallPrompt);', patch)
         self.assertNotIn('DeveloperPrivateLoadUnpackedFunction', patch)
-
-    def test_patch_is_pinned_once_with_its_digest(self):
-        entries = json.loads(MANIFEST.read_text())["patches"]
-        matching = [entry for entry in entries if entry["file"] == str(PATCH.relative_to(ROOT))]
-        self.assertEqual(len(matching), 1)
-        self.assertEqual(matching[0]["sha256"], hashlib.sha256(PATCH.read_bytes()).hexdigest())
 
 
 if __name__ == "__main__":

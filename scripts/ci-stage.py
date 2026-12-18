@@ -10,6 +10,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tarfile
@@ -40,6 +41,9 @@ VISUAL_SHARDS = {
 ENGINE_MODES = ("baseline", "dev-mode", "private-multitab", "private-window", "quit-exit", "session-recovery")
 MINIMUM_REPETITIONS = {"private-window": 3, "quit-exit": 3}
 SWIFT_TEST_CRASH_PROCESSES = ("swiftpm-testing-helper", "ArcusisBrowserPackageTests")
+# A healthy hosted run goes at most about a minute without printing. A run silent for five minutes
+# is deadlocked: sample its threads and fail now instead of at the 30-minute job timeout.
+SWIFT_TEST_STALL_SECONDS = 300
 SPLIT_TEST_TARGETS = ("BrowserAppTests", "ShaarVerificationTests", "BrowserCoreTests", "ShaarEngineABITests")
 
 
@@ -64,13 +68,30 @@ def run_swift_tests(checks: Commands, name: str, arguments: list[str], *, cwd: P
         report.unlink(missing_ok=True)
     started = time.time()
     with registered_sidebar_type():
-        status = checks.run(name, arguments, cwd=cwd, env=env)
+        status = checks.run(name, arguments, cwd=cwd, env=env, stall_seconds=SWIFT_TEST_STALL_SECONDS,
+                            on_stall=lambda process: sample_stalled_tests(checks.directory, process))
     if status and "unexpected signal code" in (checks.directory / f"{name}.log").read_text():
         copy_swift_test_crash_reports(checks.directory, started)
     reports = checks.run("test-reports", [sys.executable, str(ROOT / "scripts/ci-swift-reports.py"),
                         "--log", str(checks.directory / f"{name}.log"),
                         "--directory", str(checks.directory)])
     return int(bool(status or reports))
+
+
+def sample_stalled_tests(directory: Path, process: subprocess.Popen) -> None:
+    # The test run is the leader of its own process group; sample every test host in it.
+    group = subprocess.run(["pgrep", "-g", str(process.pid)], capture_output=True, text=True).stdout
+    for pid in group.split():
+        command = subprocess.run(["ps", "-o", "comm=", "-p", pid], capture_output=True, text=True).stdout
+        if Path(command.strip()).name not in SWIFT_TEST_CRASH_PROCESSES:
+            continue
+        sample = output_file(directory / f"swift-test-stall-{pid}.txt")
+        try:
+            subprocess.run(["sample", pid, "3", "-file", str(sample)], check=False, timeout=120)
+        except subprocess.TimeoutExpired:
+            print(f"Thread sample of stalled test process {pid} timed out", flush=True)
+            continue
+        print(f"Thread sample of stalled test process {pid}: {sample.name}", flush=True)
 
 
 def copy_swift_test_crash_reports(directory: Path, started: float) -> None:
@@ -114,8 +135,7 @@ SERIAL_TIMING_TESTS = (
 SERIAL_TIMING_FILTER = "|".join(SERIAL_TIMING_TESTS)
 # Benchmarks only print timings. Opt in locally with `swift test --filter Benchmark`.
 BENCHMARK_FILTER = "Benchmark"
-# Swift Testing's parallel run hung the 3-core hosted runner for the full job timeout while the
-# same tests finish locally. Serial costs about 20 seconds, so every pass stays serial.
+# The main pass runs Swift Testing in parallel. These passes stay serial.
 SERIAL_RUN = "--no-parallel"
 
 
@@ -129,7 +149,7 @@ class SwiftPass(NamedTuple):
 
 
 TEST_PASSES = (
-    SwiftPass("tests", "suite-", [SERIAL_RUN, "--skip", ISOLATED_FOCUS_TEST, "--skip", SERIAL_TIMING_FILTER,
+    SwiftPass("tests", "suite-", ["--skip", ISOLATED_FOCUS_TEST, "--skip", SERIAL_TIMING_FILTER,
                                  "--skip", BENCHMARK_FILTER]),
     SwiftPass("isolated-focus", "isolated-focus-", [SERIAL_RUN, "--filter", ISOLATED_FOCUS_TEST],
              (ISOLATED_FOCUS_TEST.split(".")[-1],)),
@@ -469,7 +489,14 @@ def record_stage_error(checks: Commands, error: Exception) -> None:
     print(message, file=sys.stderr)
 
 
+def exit_on_terminate(signum: int, _frame) -> None:
+    # A cancelled job sends SIGTERM. Exiting through Python lets a running Swift test command stop
+    # its own process group instead of leaving the test processes behind.
+    raise SystemExit(128 + signum)
+
+
 def main() -> int:
+    signal.signal(signal.SIGTERM, exit_on_terminate)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("stage", choices=("unit", "coverage-base", "coverage-compare", "abi-contract", "engine", "engine-build", "engine-shard", "basic-browsing", "visual", "localization", "localization-captures", "shipping", "sanitize", "dead-code"))
     parser.add_argument("--shard", choices=engine_shards(10), default="baseline-1")

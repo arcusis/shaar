@@ -10,7 +10,7 @@ import Testing
 
 @testable import ArcusisBrowser
 
-@Test @MainActor func oomFailureShowsRecoveryMessageAndReloadAction() throws {
+@Test @MainActor func oomFailureShowsRecoveryMessageAndReloadAction() async throws {
   let failure = RendererFailure(
     profileID: UUID(), tabID: UUID(), pageURL: URL(string: "https://research.example/page")!,
     status: "oom", exitCode: 9)
@@ -24,7 +24,7 @@ import Testing
 
   _ = try VisualCapture.renderOffscreen(
     view, size: NSSize(width: 500, height: 300), appearance: .aqua, to: imageURL)
-  let visibleText = try VisualTextRecognition.lines(in: imageURL).joined(separator: " ")
+  let visibleText = try await VisualTextRecognition.lines(in: imageURL).joined(separator: " ")
   #expect(visibleText.contains("This page stopped working"), "\(visibleText)")
   #expect(
     visibleText.replacingOccurrences(of: ".", with: " ").contains("research example"),

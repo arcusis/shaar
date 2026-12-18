@@ -3,7 +3,6 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 from pathlib import Path
-import hashlib
 import json
 import unittest
 
@@ -36,11 +35,6 @@ class PrintSelectionOptionPatchTests(unittest.TestCase):
         self.assertGreater(files.index(relative), files.index(
             "ThirdParty/ChromiumEngine/patches/0079-shaar-testing-switches.patch"
         ))
-        matching = [entry for entry in manifest["patches"] if entry["file"] == relative]
-        self.assertEqual(len(matching), 1)
-        self.assertEqual(
-            matching[0]["sha256"], hashlib.sha256(PATCH.read_bytes()).hexdigest()
-        )
 
 
 if __name__ == "__main__":

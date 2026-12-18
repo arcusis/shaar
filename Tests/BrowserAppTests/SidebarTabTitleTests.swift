@@ -5,7 +5,6 @@
 import AppKit
 import SwiftUI
 import Testing
-import Vision
 
 @testable import ArcusisBrowser
 
@@ -76,10 +75,10 @@ import Vision
         == "News, \u{2068}נעוצים\u{2069}")
   }
 
-  @Test func restingRowShowsTheFullDevToolsTitle() throws {
+  @Test func restingRowShowsTheFullDevToolsTitle() async throws {
     let hosted = try host(title: pageTitle, closeIsVisible: false)
     defer { hosted.window.close() }
-    let painted = renderedText(hosted.host)
+    let painted = try await renderedText(hosted.host)
     #expect(SidebarTabTitle.showsFullTitle(painted), "painted: \(painted)")
     #expect(!SidebarTabTitle.isMidwordClip(painted), "painted: \(painted)")
     #expect(!hosted.window.isVisible)
@@ -92,12 +91,12 @@ import Vision
     #expect(!hosted.window.isVisible)
   }
 
-  @Test func longTitleDoesNotWidenTheRow() throws {
+  @Test func longTitleDoesNotWidenTheRow() async throws {
     let title = String(repeating: "Long ordinary tab label ", count: 6)
     let hosted = try host(title: title, closeIsVisible: false)
     defer { hosted.window.close() }
     #expect(fits(hosted.host, width: contentWidth))
-    let painted = renderedText(hosted.host)
+    let painted = try await renderedText(hosted.host)
     #expect(painted.contains("Long"))
     #expect(!painted.contains(title))
   }
@@ -133,21 +132,14 @@ import Vision
     return HostedTabRow(window: window, host: host)
   }
 
-  private func renderedText(_ view: NSView) -> String {
+  private func renderedText(_ view: NSView) async throws -> String {
     view.layoutSubtreeIfNeeded()
     guard view.bounds.width > 1, view.bounds.height > 1,
       let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)
-    else { return "" }
+    else { throw VisualTextRecognitionError.unreadableImage }
     view.cacheDisplay(in: view.bounds, to: bitmap)
-    guard let image = bitmap.cgImage else { return "" }
-    let request = VNRecognizeTextRequest()
-    request.recognitionLevel = .accurate
-    request.usesLanguageCorrection = false
-    let handler = VNImageRequestHandler(cgImage: image, options: [:])
-    guard (try? handler.perform([request])) != nil else { return "" }
-    return (request.results ?? [])
-      .compactMap { $0.topCandidates(1).first?.string }
-      .joined(separator: "\n")
+    guard let image = bitmap.cgImage else { throw VisualTextRecognitionError.unreadableImage }
+    return try await VisualTextRecognition.literalLines(in: image).joined(separator: "\n")
   }
 
   private func fits(_ view: NSView, width: CGFloat) -> Bool {

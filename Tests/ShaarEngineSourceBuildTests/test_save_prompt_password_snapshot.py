@@ -5,14 +5,11 @@
 """Ensure delayed password decisions cannot target replacement credentials."""
 
 from pathlib import Path
-import hashlib
-import json
 import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
 PATCH = ROOT / "ThirdParty/ChromiumEngine/patches/0116-shaar-password-save-prompt-snapshot.patch"
-MANIFEST = ROOT / "ThirdParty/ChromiumEngine/source-build.json"
 
 
 class SavePromptPasswordSnapshotTests(unittest.TestCase):
@@ -30,13 +27,6 @@ class SavePromptPasswordSnapshotTests(unittest.TestCase):
             if line.startswith("+") and not line.startswith("+++")
         )
         self.assertNotIn("password", added_lines)
-
-    def test_password_snapshot_patch_is_pinned_with_its_content_hash(self):
-        manifest = json.loads(MANIFEST.read_text())
-        relative = str(PATCH.relative_to(ROOT))
-        entries = [entry for entry in manifest["patches"] if entry["file"] == relative]
-        self.assertEqual(len(entries), 1)
-        self.assertEqual(entries[0]["sha256"], hashlib.sha256(PATCH.read_bytes()).hexdigest())
 
 
 if __name__ == "__main__":

@@ -10,7 +10,7 @@ import Testing
 @testable import ArcusisBrowser
 @testable import BrowserCore
 
-@Test @MainActor func selectedResultRowShowsItsTitleSubtitleAndActionHint() throws {
+@Test @MainActor func selectedResultRowShowsItsTitleSubtitleAndActionHint() async throws {
   let result = CommandResult(
     title: "Research", subtitle: "research.example", symbol: "globe",
     action: .open(URL(string: "https://research.example")!))
@@ -28,7 +28,7 @@ import Testing
   _ = try VisualCapture.renderOffscreen(
     capturedView, size: NSSize(width: 560, height: BrowserChromeLayout.resultRowHeight),
     appearance: .aqua, to: imageURL)
-  let visibleText = try VisualTextRecognition.lines(in: imageURL).joined(separator: " ")
+  let visibleText = try await VisualTextRecognition.lines(in: imageURL).joined(separator: " ")
   #expect(visibleText.contains("Research"), "\(visibleText)")
   #expect(visibleText.contains("research.example"), "\(visibleText)")
   #expect(visibleText.contains("Open in New Tab"), "\(visibleText)")

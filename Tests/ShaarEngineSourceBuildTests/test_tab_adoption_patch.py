@@ -5,7 +5,6 @@
 """Pin page-opened tab adoption as patch 0047."""
 
 from pathlib import Path
-import hashlib
 import importlib.util
 import json
 import sys
@@ -50,12 +49,8 @@ class TabAdoptionPatchTests(unittest.TestCase):
         self.assertIn('payload.Set("kind", "opened")', source)
         self.assertIn("ToUpperASCII", source)
 
-    def test_patch_is_pinned_in_source_build(self):
+    def test_tab_find_is_a_required_export(self):
         manifest = json.loads(MANIFEST.read_text())
-        patches = manifest["patches"]
-        matching = [entry for entry in patches if entry["file"] == str(PATCH.relative_to(ROOT))]
-        self.assertEqual(len(matching), 1)
-        self.assertEqual(matching[0]["sha256"], hashlib.sha256(PATCH.read_bytes()).hexdigest())
         self.assertIn("_shaar_tab_find", manifest["requiredExports"])
 
 

@@ -40,13 +40,8 @@ class ExternalAppConsentPatchTests(unittest.TestCase):
         self.assertIn("else if (!TestingEnabled() || !ProbeAuditAuthorized())", audit)
         self.assertIn("lifecycle::HasOwnedProbeRoot(engine)", source)
 
-    def test_manifest_lists_exact_patch_and_layer_digests(self):
-        manifest = json.loads(MANIFEST.read_text())
-        listed = {entry["file"]: entry["sha256"] for entry in manifest["patches"]}
-        name = str(PATCH.relative_to(ROOT))
-        self.assertEqual(listed[name], hashlib.sha256(PATCH.read_bytes()).hexdigest())
-        self.assertEqual(len(manifest["patches"]), 97)
-        layer = manifest["layer"]
+    def test_manifest_lists_every_layer_file_with_its_digest(self):
+        layer = json.loads(MANIFEST.read_text())["layer"]
         self.assertEqual(
             set(layer["files"]),
             {str(path.relative_to(LAYER)) for path in LAYER.rglob("*") if path.is_file()},

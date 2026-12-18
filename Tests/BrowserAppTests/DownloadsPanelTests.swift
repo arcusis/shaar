@@ -17,7 +17,7 @@ struct DownloadsPanelTests {
     #expect(DownloadsPanelAccessibility.titleTraits.contains(.isHeader))
   }
 
-  @Test func emptyProfileShowsDownloadsEmptyState() throws {
+  @Test func emptyProfileShowsDownloadsEmptyState() async throws {
     let store = BrowserStore()
     let profileID = try #require(store.session.profiles.first?.id)
     let engine = try BrowserEngine(
@@ -30,7 +30,7 @@ struct DownloadsPanelTests {
     _ = try VisualCapture.renderOffscreen(
       DownloadsPanel(store: store, engine: engine, profileID: profileID),
       size: NSSize(width: 560, height: 440), appearance: .aqua, to: imageURL)
-    let lines = try VisualTextRecognition.lines(in: imageURL).map { $0.lowercased() }
+    let lines = try await VisualTextRecognition.lines(in: imageURL).map { $0.lowercased() }
 
     #expect(lines.contains { $0.contains("no downloads") })
     #expect(lines.contains { $0.contains("downloads for this profile appear here") })

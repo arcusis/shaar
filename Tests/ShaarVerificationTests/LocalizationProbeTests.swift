@@ -95,6 +95,23 @@ import Testing
     }
   }
 
+  @Test func scenarioDocumentRequiresThisScenarioURL() throws {
+    let base = "http://127.0.0.1:8123/?language="
+    let fixture = try #require(URL(string: base + "he&phase=restart&case=system-restores"))
+    let current: [String: Any] = ["url": fixture.absoluteString, "fixture": "v1"]
+    #expect(LocalizationProbe.isScenarioDocument(current, fixture: fixture))
+    for payload: Any in [
+      "invalid", [String: Any](),
+      // The restored tab still shows the previous scenario's authored fixture.
+      ["url": base + "en&phase=restart&case=english-over-macos-hebrew", "fixture": "v1"],
+      ["url": fixture.absoluteString],
+      ["url": fixture.absoluteString, "fixture": "v2"],
+      ["url": "about:blank", "fixture": "v1"],
+    ] {
+      #expect(!LocalizationProbe.isScenarioDocument(payload, fixture: fixture))
+    }
+  }
+
   @Test func internalUIWaitsForNavigationAndPopulatedMetadata() throws {
     #expect(throws: LocalizationProbeError.self) {
       try LocalizationProbe.validateInternalUI("invalid", language: .hebrew)

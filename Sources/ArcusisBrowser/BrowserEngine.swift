@@ -1492,14 +1492,22 @@ final class BrowserEngine {
   }
 
   func scheduleDelayedRefreshes(
-    after delays: [Int], action: @escaping @MainActor () -> Void
+    after delays: [Int],
+    wait: @escaping @MainActor (Int) async throws -> Void = {
+      try await Task.sleep(for: .milliseconds($0))
+    },
+    action: @escaping @MainActor () -> Void
   ) {
     let id = UUID()
     delayedRefreshTasks[id] = Task { @MainActor [weak self] in
       defer { self?.delayedRefreshTasks[id] = nil }
       for delay in delays {
-        do { try await Task.sleep(for: .milliseconds(delay)) } catch { return }
+        do { try await wait(delay) } catch { return }
         guard let self, !self.isClosed else { return }
+        // Once Quit starts, Chromium closes its browsers and can destroy a profile before this
+        // window's closed callback arrives; a late refresh would then reach that profile (#2787).
+        // Skip only this step: a cancelled quit keeps the later refreshes.
+        if self.runtime.isQuitting { continue }
         action()
       }
     }

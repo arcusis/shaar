@@ -70,7 +70,7 @@ struct SavePromptTests {
     store.nativeTabChanged(
       tab.id, url: URL(string: "http://127.0.0.1:9/account")!, title: "Account")
     #expect(store.savePrompt == nil)
-    #expect(decisions == [.dismiss])
+    #expect(decisions == [.ignore])
   }
 
   @Test func duplicateIDWithDifferentDetailsIsRejected() throws {
@@ -82,7 +82,7 @@ struct SavePromptTests {
     #expect(store.savePrompt == original)
   }
 
-  @Test func leavingTheOriginTurnsSaveIntoDismiss() throws {
+  @Test func leavingTheOriginTurnsSaveIntoIgnore() throws {
     let store = store()
     let request = try request(store)
     var decisions: [SavePromptRequest.Decision] = []
@@ -91,7 +91,7 @@ struct SavePromptTests {
     let tab = try #require(store.session.selectedSpace.selectedTab)
     store.nativeTabChanged(tab.id, url: URL(string: "https://example.com/")!, title: "Other")
     #expect(store.savePrompt == nil)
-    #expect(decisions == [.dismiss])
+    #expect(decisions == [.ignore])
   }
 
   @Test func navigatingToAnotherPathDismissesTheOfferImmediately() throws {
@@ -104,7 +104,7 @@ struct SavePromptTests {
     store.nativeTabChanged(
       tab.id, url: URL(string: "http://127.0.0.1:9/account")!, title: "Account")
     #expect(store.savePrompt == nil)
-    #expect(decisions == [.dismiss])
+    #expect(decisions == [.ignore])
   }
 
   @Test func queryAndFragmentChangesKeepTheSameOfferCurrent() throws {
@@ -130,7 +130,7 @@ struct SavePromptTests {
     #expect(store.requestSavePrompt(request))
     store.perform(.open(URL(string: "http://127.0.0.1:9/login")!))
     #expect(store.savePrompt == nil)
-    #expect(decisions == [.dismiss])
+    #expect(decisions == [.ignore])
   }
 
   @Test func requestMustMatchTheActiveProfileAndTab() throws {
@@ -159,7 +159,20 @@ struct SavePromptTests {
     #expect(store.requestSavePrompt(request))
     store.closeTab(tab.id)
     #expect(store.savePrompt == nil)
+    #expect(decisions == [.ignore])
+  }
+
+  @Test func notNowIsTheOnlyDeclineAndOtherEndingsAreIgnored() throws {
+    let store = store()
+    let address = try request(store, kind: .address, detail: "1 Loopback Road")
+    var decisions: [SavePromptRequest.Decision] = []
+    store.onSavePromptDecision = { _, decision in decisions.append(decision) }
+    #expect(store.requestSavePrompt(address))
+    store.resolveSavePrompt(address.id, decision: .dismiss)
     #expect(decisions == [.dismiss])
+    #expect(store.requestSavePrompt(try request(store, id: "2", kind: .address)))
+    store.perform(.open(URL(string: "http://127.0.0.1:9/next")!))
+    #expect(decisions == [.dismiss, .ignore])
   }
 
   @Test func neverForACardIsDismissed() throws {

@@ -442,7 +442,7 @@ extension BrowserStore {
     let selected = session.selectedPage?.tab.id
     guard selected != previous.selectedPage?.tab.id, prompt.tabID != selected else { return }
     dismissingSavePrompt = true
-    resolveSavePrompt(prompt.id, decision: .dismiss)
+    resolveSavePrompt(prompt.id, decision: .ignore)
     dismissingSavePrompt = false
   }
 
@@ -454,7 +454,7 @@ extension BrowserStore {
       return
     }
     dismissingSavePrompt = true
-    resolveSavePrompt(prompt.id, decision: .dismiss)
+    resolveSavePrompt(prompt.id, decision: .ignore)
     dismissingSavePrompt = false
   }
 

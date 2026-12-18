@@ -6,7 +6,8 @@
 """Exercise save offers in a hidden verification bundle.
 
 Browser windows decline password offers (passwords are left to password managers), and show card
-and address offers.
+and address offers. The address-strike scenario checks that offers ended without a user choice do
+not block later address offers on the site, while three "Not now" answers still do (#3907).
 """
 
 import argparse
@@ -62,7 +63,11 @@ DIAGNOSTIC_STAGES = {
     "offer:event-emitted", "offer:event-rejected",
 }
 PROMPT_NAMES = ("card-save", "card-dismiss", "address-save", "address-dismiss")
-PROBE_TIMEOUT_SECONDS = 180
+# Three ignored address offers, three declined with "Not now", and one Chromium then blocks.
+ADDRESS_STRIKE_SUBMISSIONS = 7
+ADDRESS_STRIKE_OFFERS = 6
+PASSWORD_ONLY_SUBMISSION_COUNTS = {"/password": 1}
+PROBE_TIMEOUT_SECONDS = 300
 OUTPUT_TAIL_LINES = 400
 FIXTURE_SECRETS = {
     "parity-secret": "<fixture-secret>", "never-secret": "<fixture-secret>",
@@ -404,6 +409,27 @@ def storage_diagnostics(output):
     return evidence
 
 
+def address_hook_count(stages):
+    """How many address offers reached the engine hook, from the redacted diagnostic stages."""
+    return stages.count("hook:address")
+
+
+def expected_submission_counts(password_only, address_strikes_ran):
+    """The address-strike scenario runs only with an engine at ABI minor 22 or later."""
+    if password_only:
+        return PASSWORD_ONLY_SUBMISSION_COUNTS
+    strike_submissions = ADDRESS_STRIKE_SUBMISSIONS if address_strikes_ran else 0
+    return {"/password": 1, "/card": 2, "/address": 2 + strike_submissions}
+
+
+def expected_address_hooks(password_only, address_strikes_ran):
+    """Two address offers from the save and dismiss scenarios and six from the strike rounds;
+    the seventh strike-round submission is blocked before the hook."""
+    if password_only:
+        return 0
+    return 2 + (ADDRESS_STRIKE_OFFERS if address_strikes_ran else 0)
+
+
 def public_progress(receipt):
     """Keep untrusted verification rows and diagnostics out of CI logs."""
     status = "PASS" if receipt.get("passed") is True else "FAIL"
@@ -510,6 +536,8 @@ def main():
                 submission_counts[path] = submission_counts.get(path, 0) + count
     crashes = sorted(crash_names() - before)
     expected_submissions = {"/password"} if options.password_only else EXPECTED_SUBMISSIONS
+    stages = diagnostic_stages(run.output)
+    address_strikes_ran = report.get("addressStrikesRan") is True
     receipt = {
         "verificationExecutable": str(executable), "exitCode": run.returncode,
         "timedOut": run.timed_out,
@@ -532,16 +560,19 @@ def main():
         "passwordDeclinedWithoutSaving": password_declined_without_saving(password_evidence),
         "keychainEvidence": keychain_evidence,
         "submissionCounts": submission_counts,
-        "diagnosticStages": diagnostic_stages(run.output),
+        "diagnosticStages": stages,
+        "ignoredSaveOffersSupported": report.get("ignoredSaveOffersSupported") is True,
+        "addressStrikesRan": address_strikes_ran,
+        "addressHookCount": address_hook_count(stages),
+        "expectedAddressHookCount": expected_address_hooks(
+            options.password_only, address_strikes_ran),
         "trustedInputFailures": trusted_input_failure_stages(run.output),
         "screenshots": screenshots,
         "crashReports": crashes,
         "passed": not run.timed_out and run.returncode == 0 and report.get("passed") is True
         and set(submitted_forms) == expected_submissions
-        and submission_counts == (
-            {"/password": 1} if options.password_only
-            else {"/password": 1, "/card": 2, "/address": 2}
-        )
+        and submission_counts == expected_submission_counts(
+            options.password_only, address_strikes_ran)
         and set(screenshots) == (set() if options.password_only else set(PROMPT_NAMES))
         and password_declined_without_saving(password_evidence)
         and not crashes,

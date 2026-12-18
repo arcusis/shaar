@@ -381,6 +381,7 @@ NSDictionary<NSString *, id> *ARCWebsiteMediaDecisionPayload(
                                tabID:(NSString *)tabID
                            profileID:(NSString *)profileID;
 - (void)receiveDesktopCaptureDismissal:(NSDictionary *)payload tabID:(NSString *)tabID;
+- (void)cancelUnroutedCaptureRequestID:(NSString *)requestID profileID:(NSString *)profileID;
 - (void)receiveWebShareRequest:(const shaar_event *)event
                        payload:(NSDictionary *)payload
                          tabID:(NSString *)tabID
@@ -455,6 +456,20 @@ static BOOL ShaarLifecycleProbeCapable(NSDictionary *reply, NSError *error) {
 
 // Patch 0066 adds the save prompt event at ABI minor 12. An older engine never emits it.
 static const uint32_t kShaarSavePromptABIMinor = 12;
+// ABI minor 22 accepts "ignore", which ends a card or address offer without a decline strike.
+// Older engines reject it, so the bridge sends their "dismiss" instead.
+static const uint32_t kShaarIgnoredSaveOfferABIMinor = 22;
+// ABI minor 22 cancels a screen-sharing request by prompt ID without a tab handle.
+static const uint32_t kShaarUnroutedCaptureCancelABIMinor = 22;
+
+/// The decision string the engine accepts. Unknown values fall back to "dismiss", and "ignore"
+/// becomes "dismiss" for an engine before ABI minor 22.
+static NSString *ShaarSavePromptDecision(NSString *decision, uint32_t abiMinor) {
+  if ([decision isEqualToString:@"ignore"])
+    return abiMinor >= kShaarIgnoredSaveOfferABIMinor ? @"ignore" : @"dismiss";
+  if ([decision isEqualToString:@"save"] || [decision isEqualToString:@"never"]) return decision;
+  return @"dismiss";
+}
 
 static BOOL ShaarScalarIsFormatOrBidi(UTF32Char scalar) {
   if (scalar == 0x00AD || scalar == 0x061C || scalar == 0x06DD || scalar == 0x070F ||
@@ -1058,7 +1073,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   request[@"tabID"] = tabID;
   request[@"windowID"] = windowID;
   if (self.onSavePromptRequest) self.onSavePromptRequest(request);
-  else [self resolveSavePromptRequestID:requestID decision:@"dismiss"];
+  else [self resolveSavePromptRequestID:requestID decision:@"ignore"];
 }
 
 - (void)handleDevToolsEvent:(const shaar_event *)event kind:(NSString *)kind
@@ -1164,7 +1179,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     for (NSString *requestID in [_shaarJavaScriptDialogRequests allKeysForObject:tabID])
       [self resolveJavaScriptDialogRequestID:requestID accepted:NO input:nil];
     for (NSString *requestID in [_shaarSavePrompts allKeysForObject:tabID])
-      [self resolveSavePromptRequestID:requestID decision:@"dismiss"];
+      [self resolveSavePromptRequestID:requestID decision:@"ignore"];
     NSString *mappedWindowID = _shaarTabWindows[tabID];
     NSString *windowID = String(event->window_id);
     if (!windowID.length) windowID = mappedWindowID;
@@ -1488,7 +1503,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     for (NSString *requestID in [_shaarPrintRequests allKeysForObject:tabID]) [self resolvePrintRequestID:requestID accepted:NO];
     for (NSString *requestID in [_shaarHTTPAuthRequests allKeysForObject:tabID]) [self resolveHTTPAuthRequestID:requestID tabID:tabID username:nil password:nil];
     for (NSString *requestID in [_shaarJavaScriptDialogRequests allKeysForObject:tabID]) [self resolveJavaScriptDialogRequestID:requestID accepted:NO input:nil];
-    for (NSString *requestID in [_shaarSavePrompts allKeysForObject:tabID]) [self resolveSavePromptRequestID:requestID decision:@"dismiss"];
+    for (NSString *requestID in [_shaarSavePrompts allKeysForObject:tabID]) [self resolveSavePromptRequestID:requestID decision:@"ignore"];
     NSString *findID = _shaarFindRequests[tabID];
     if (findID) { [_shaarFindTokens removeObjectForKey:findID]; [_shaarFindRequests removeObjectForKey:tabID]; }
     [_shaarClearedActiveTabs removeObject:tabID];
@@ -2496,6 +2511,8 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     if (_shaarTabs[tabID] && _shaarTabProfiles[tabID] && _shaarTabWindows[tabID]) {
       _shaarCaptureRequests[requestID] = tabID;
       [self resolveDesktopCaptureRequestID:requestID sourceID:nil];
+    } else {
+      [self cancelUnroutedCaptureRequestID:requestID profileID:profileID];
     }
     return;
   }
@@ -2520,6 +2537,18 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   } else {
     [self resolveDesktopCaptureRequestID:requestID sourceID:nil];
   }
+}
+
+/// A request for a tab the bridge does not know has no tab handle to reply through. From ABI
+/// minor 22 the engine cancels it by prompt ID in the requesting profile (#3849); older engines
+/// end it at their two-minute expiry.
+- (void)cancelUnroutedCaptureRequestID:(NSString *)requestID profileID:(NSString *)profileID {
+  if (_symbols.abi_minor() < kShaarUnroutedCaptureCancelABIMinor || !profileID.length ||
+      !_shaarProfiles[profileID])
+    return;
+  [self submitProfileID:profileID operation:SHAAR_OP_MEDIA_CAPTURE_CANCEL
+                payload:@{@"schemaVersion": @1, @"promptID": requestID}
+             completion:nil];
 }
 
 - (void)resolveDeviceChooserRequestID:(NSString *)requestID optionID:(NSString *)optionID {
@@ -2681,13 +2710,14 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
                       @"decision": decision, @"sourceToken": token}];
 }
 
+- (BOOL)ignoredSaveOffersSupported {
+  return _shaarSavePromptsAvailable && _symbols.abi_minor() >= kShaarIgnoredSaveOfferABIMinor;
+}
+
 - (void)resolveSavePromptRequestID:(NSString *)requestID decision:(NSString *)decision {
   NSString *tabID = _shaarSavePrompts[requestID];
   if (!tabID || !_shaarSavePromptsAvailable) return;
-  if (![decision isEqualToString:@"save"] && ![decision isEqualToString:@"dismiss"] &&
-      ![decision isEqualToString:@"never"]) {
-    decision = @"dismiss";
-  }
+  decision = ShaarSavePromptDecision(decision, _symbols.abi_minor());
   [_shaarSavePrompts removeObjectForKey:requestID];
   [self submitTabID:tabID operation:SHAAR_OP_SAVE_PROMPT_DECIDE
             payload:@{@"schemaVersion": @1, @"id": requestID, @"decision": decision}];

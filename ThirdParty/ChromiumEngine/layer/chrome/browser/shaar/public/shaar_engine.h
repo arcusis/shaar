@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 #define SHAAR_ENGINE_ABI_MAJOR 1u
-#define SHAAR_ENGINE_ABI_MINOR 21u
+#define SHAAR_ENGINE_ABI_MINOR 22u
 #define SHAAR_EXPORT __attribute__((visibility("default")))
 
 typedef struct shaar_engine shaar_engine;
@@ -270,6 +270,10 @@ typedef enum {
      the page's constraints allow that device; otherwise Chromium's choice
      stands. Older engines reject the extra fields. */
   SHAAR_OP_MEDIA_PERMISSION_DECISION = 1108,
+  /* ABI 1.22: regular profile scope with no window or tab, args
+     {schemaVersion, promptID}. Cancels that profile's pending screen-sharing
+     request when the app cannot route it to a tab it knows. */
+  SHAAR_OP_MEDIA_CAPTURE_CANCEL = 1109,
   // END media
   /* HTTP authentication credentials, ABI minor 17. */
   SHAAR_OP_HTTP_AUTH_CREDENTIALS_REPLY = 1601,
@@ -277,6 +281,10 @@ typedef enum {
   SHAAR_OP_STORAGE_KEYCHAIN_IDENTITY = 1400,
   // END storage_keychain
   // BEGIN save_prompts
+  /* args {schemaVersion, id, decision}: "save", "dismiss" (the user declined)
+     or "never" (a new password only). ABI 1.22 adds "ignore": the offer ended
+     without a user choice, so a card or address offer records no decline
+     strike. A password offer treats "ignore" as "dismiss". */
   SHAAR_OP_SAVE_PROMPT_DECIDE = 1500,
   // END save_prompts
   SHAAR_OP_JAVASCRIPT_DIALOG_REPLY = 1501

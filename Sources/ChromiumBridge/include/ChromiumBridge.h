@@ -289,7 +289,11 @@ FOUNDATION_EXPORT NSDictionary<NSString *, id> *ARCWebsiteMediaDecisionPayload(
                        videoDeviceID:(nullable NSString *)videoDeviceID;
 /// Whether the loaded engine grants the camera and microphone chosen in Shaar.
 @property(nonatomic, readonly) BOOL websiteMediaDeviceChoiceSupported;
-/// `decision` is save, dismiss, or never. Ignored until a save-prompt event arrives.
+/// Whether the loaded engine ends an ignored card or address offer without a decline strike.
+@property(nonatomic, readonly) BOOL ignoredSaveOffersSupported;
+/// `decision` is save, dismiss (the user's "Not now"), never, or ignore (the offer ended without
+/// a user choice). Engines before ABI minor 22 get dismiss for ignore. Ignored until a
+/// save-prompt event arrives.
 - (void)resolveSavePromptRequestID:(NSString *)requestID decision:(NSString *)decision;
 - (void)resolveDesktopCaptureRequestID:(NSString *)requestID sourceID:(nullable NSString *)sourceID;
 /// `outcome` is "shared" or "cancelled". The reply symbol is optional until patch 0072.

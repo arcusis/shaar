@@ -26,6 +26,11 @@ shaar_error_code Resolve(shaar_engine* engine,
                          std::string_view prompt_id,
                          std::string_view decision,
                          std::string_view source_token);
+// Cancels a pending request raised in the regular profile `profile_id`, for a
+// request the app cannot route to a tab. Returns false when there is none.
+bool CancelForProfile(shaar_engine* engine,
+                      std::string_view profile_id,
+                      std::string_view prompt_id);
 
 }  // namespace shaar::desktop_capture
 

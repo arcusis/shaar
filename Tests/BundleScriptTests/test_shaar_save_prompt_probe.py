@@ -88,6 +88,33 @@ class SavePromptFixtureSubmissionTests(unittest.TestCase):
         self.assertEqual(
             self.server.submission_counts(), {"/card": 2, "/address": 1})
 
+    def test_full_run_expects_the_seven_address_strike_submissions(self):
+        self.assertEqual(
+            PROBE.expected_submission_counts(False, True),
+            {"/password": 1, "/card": 2, "/address": 9})
+        self.assertEqual(PROBE.expected_address_hooks(False, True), 8)
+        self.assertEqual(PROBE.expected_submission_counts(True, False), {"/password": 1})
+
+    def test_engine_without_ignore_skips_only_the_strike_submissions(self):
+        self.assertEqual(
+            PROBE.expected_submission_counts(False, False),
+            {"/password": 1, "/card": 2, "/address": 2})
+        self.assertEqual(PROBE.expected_address_hooks(False, False), 2)
+
+    def test_address_hook_count_reads_only_address_hook_stages(self):
+        stages = ["hook:address", "offer:entered", "hook:card", "hook:address"]
+        self.assertEqual(PROBE.address_hook_count(stages), 2)
+
+    def test_address_strike_scenario_turns_the_setting_off_then_declines_three_times(self):
+        source = (ROOT / "Sources" / "ShaarVerification" / "ShaarSavePromptProbe.swift").read_text()
+        start = source.index("private static func addressStrikes(")
+        body = source[start:source.index("private static func ignoredAddressRound(", start)]
+        self.assertLess(body.index("defaults.set(false, forKey: key)"),
+                        body.index("ShaarSavePromptStrikeRounds.ignored"))
+        self.assertLess(body.index("defaults.set(true, forKey: key)"),
+                        body.index("ShaarSavePromptStrikeRounds.declined"))
+        self.assertIn("defer { defaults.removeObject(forKey: key) }", body)
+
     def test_save_offer_scenarios_keep_the_selected_browser_context(self):
         source = (ROOT / "Sources" / "ShaarVerification" / "ShaarSavePromptProbe.swift").read_text()
         self.assertIn("for scenario in scenarios", source)

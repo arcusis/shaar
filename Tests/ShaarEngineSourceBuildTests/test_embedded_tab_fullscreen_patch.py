@@ -19,7 +19,7 @@ LAYER = ENGINE / "layer/chrome/browser/shaar"
 class EmbeddedTabFullscreenPatchTests(unittest.TestCase):
     def test_host_exit_requires_exact_tab_scope_and_content_fullscreen(self):
         abi = (LAYER / "public/shaar_engine.h").read_text()
-        self.assertIn("#define SHAAR_ENGINE_ABI_MINOR 21u", abi)
+        self.assertIn("#define SHAAR_ENGINE_ABI_MINOR 22u", abi)
         self.assertIn("SHAAR_OP_TAB_EXIT_FULLSCREEN = 305,", abi)
         windows = (LAYER / "windows_tabs/shaar_windows_tabs_lifecycle.cc").read_text()
         ownership = windows.split("shaar_error_code ValidateSelectedTabScope(", 1)[1].split(

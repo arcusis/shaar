@@ -28,7 +28,7 @@ class SavePromptExpiryScheduleFailureTests(unittest.TestCase):
 
         scheduled = offer.index("const bool expiry_scheduled =")
         failure = offer.index("if (!expiry_scheduled)", scheduled)
-        finish = offer.index("Finish(id, kDecisionDismiss)", failure)
+        finish = offer.index("Finish(id, QuietDecision(prompt))", failure)
         early_return = offer.index("return false;", finish)
         event = offer.index("shaar::EmitEvent(", failure)
         self.assertLess(scheduled, failure)

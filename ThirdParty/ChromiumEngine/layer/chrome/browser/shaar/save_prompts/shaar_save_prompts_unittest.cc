@@ -40,6 +40,30 @@ TEST(ShaarSavePromptTest, NeverAppliesOnlyToANewPassword) {
   EXPECT_EQ(shaar::save_prompts::DecisionCode("password", false, nullptr), 0);
 }
 
+TEST(ShaarSavePromptTest, IgnoreEndsCardAndAddressOffersWithoutADecline) {
+  EXPECT_EQ(shaar::save_prompts::DecisionCode("address", false, "ignore"),
+            shaar::save_prompts::kDecisionIgnore);
+  EXPECT_EQ(shaar::save_prompts::DecisionCode("card", false, "ignore"),
+            shaar::save_prompts::kDecisionIgnore);
+  EXPECT_EQ(shaar::save_prompts::DecisionCode("address", false, "dismiss"),
+            shaar::save_prompts::kDecisionDismiss);
+  EXPECT_EQ(shaar::save_prompts::DecisionCode("card", false, "dismiss"),
+            shaar::save_prompts::kDecisionDismiss);
+}
+
+TEST(ShaarSavePromptTest, IgnoredPasswordOffersAreStillDeclined) {
+  EXPECT_EQ(shaar::save_prompts::DecisionCode("password", false, "ignore"),
+            shaar::save_prompts::kDecisionDismiss);
+  EXPECT_EQ(shaar::save_prompts::DecisionCode("password", true, "ignore"),
+            shaar::save_prompts::kDecisionDismiss);
+  EXPECT_EQ(shaar::save_prompts::QuietDecision("password"),
+            shaar::save_prompts::kDecisionDismiss);
+  EXPECT_EQ(shaar::save_prompts::QuietDecision("address"),
+            shaar::save_prompts::kDecisionIgnore);
+  EXPECT_EQ(shaar::save_prompts::QuietDecision(nullptr),
+            shaar::save_prompts::kDecisionIgnore);
+}
+
 TEST(ShaarSavePromptTest, DecisionRequestIDsUseBoundedDecimalForm) {
   EXPECT_FALSE(shaar::save_prompts::IsValidDecisionRequestID(""));
   EXPECT_TRUE(shaar::save_prompts::IsValidDecisionRequestID("1"));

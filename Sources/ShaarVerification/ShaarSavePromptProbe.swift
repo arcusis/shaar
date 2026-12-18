@@ -14,15 +14,23 @@ enum ShaarSavePromptProbeScenario: Equatable {
   case dismiss(SavePromptRequest.Kind)
   /// Browser windows decline password offers, so the probe checks that one is declined.
   case declinedPassword
+  /// Address offers that end without a user choice add no decline strike, while "Not now" still
+  /// does (#3907). Runs after `save(.address)`, which clears the site's strikes, and only with an
+  /// engine that accepts the ignore decision (ABI minor 22).
+  case addressStrikes
 
   static let all: [ShaarSavePromptProbeScenario] = [
     .declinedPassword,
     .dismiss(.card), .save(.card),
     .dismiss(.address), .save(.address),
+    .addressStrikes,
   ]
 
-  static func selected(passwordOnly: Bool) -> [ShaarSavePromptProbeScenario] {
-    passwordOnly ? [.declinedPassword] : all
+  static func selected(
+    passwordOnly: Bool, ignoredOffersSupported: Bool = true
+  ) -> [ShaarSavePromptProbeScenario] {
+    if passwordOnly { return [.declinedPassword] }
+    return ignoredOffersSupported ? all : all.filter { $0 != .addressStrikes }
   }
 
   var label: String {
@@ -30,6 +38,7 @@ enum ShaarSavePromptProbeScenario: Equatable {
     case .save(let kind): return "save:\(kind.rawValue)"
     case .dismiss(let kind): return "dismiss:\(kind.rawValue)"
     case .declinedPassword: return "declined:password"
+    case .addressStrikes: return "strikes:address"
     }
   }
 }
@@ -67,6 +76,48 @@ struct ShaarSavePromptProbeProgress {
       "scenario": scenario, "stage": stage,
       "stageStartedSeconds": (stageStartedSeconds * 10).rounded() / 10,
       "completedScenarios": rows.count, "totalScenarios": totalScenarios,
+    ]
+  }
+}
+
+/// The address-strike rounds: offers 1-3 arrive while "Offer to save cards and addresses" is off,
+/// so the window ends them without a user choice. Offer 4 must still appear. "Not now" on offers
+/// 4-6 records Chromium's three decline strikes, so offer 7 must not appear.
+enum ShaarSavePromptStrikeRounds {
+  static let ignored = 1...3
+  static let declined = 4...6
+  static let blocked = 7
+
+  static func addressFields(round: Int) -> [(String, String)] {
+    [
+      ("address-name", "Probe strike \(round)"),
+      ("address-street", "\(round)0 Strike Loopback Road"),
+      ("address-city", "Mountain View"), ("address-region", "CA"),
+      ("address-postal", "94043"), ("address-country", "United States"),
+      ("address-email", "strike-\(round)@example.com"),
+    ]
+  }
+}
+
+/// A fixture form filled and submitted through trusted input in a hidden, inputless window.
+struct ShaarSavePromptSubmission {
+  var opened = false
+  var valuesEntered = false
+  var clicked = false
+  var surfacePresentedSafely = false
+  var renderFrameCaptured = false
+  var surfaceOrderedOut = false
+
+  var submitted: Bool {
+    opened && valuesEntered && clicked && surfacePresentedSafely && renderFrameCaptured
+  }
+
+  var json: [String: Any] {
+    [
+      "opened": opened, "valuesEntered": valuesEntered, "clicked": clicked,
+      "renderSurfacePresentedSafely": surfacePresentedSafely,
+      "renderFrameCaptured": renderFrameCaptured,
+      "renderSurfaceOrderedOut": surfaceOrderedOut,
     ]
   }
 }
@@ -186,7 +237,8 @@ final class ShaarSavePromptRenderSurface {
     outputURL: URL, passwordOnly: Bool
   ) async {
     trustedTextDiagnostics = []
-    let scenarios = ShaarSavePromptProbeScenario.selected(passwordOnly: passwordOnly)
+    let scenarios = ShaarSavePromptProbeScenario.selected(
+      passwordOnly: passwordOnly, ignoredOffersSupported: runtime.ignoredSaveOffersSupported)
     progress = ShaarSavePromptProbeProgress(totalScenarios: scenarios.count)
     progressURL = outputURL
     defer {
@@ -218,6 +270,8 @@ final class ShaarSavePromptRenderSurface {
             "framesCaptured": renderFramesCaptured,
           ],
           "trustedTextDiagnostics": trustedTextDiagnostics,
+          "ignoredSaveOffersSupported": runtime.ignoredSaveOffersSupported,
+          "addressStrikesRan": scenarios.contains(.addressStrikes),
           "partial": false, "progress": progress.json,
         ],
         to: outputURL)
@@ -242,6 +296,8 @@ final class ShaarSavePromptRenderSurface {
           row = await offer(
             kind: kind, decision: .dismiss, context: caseContext, runtime: runtime,
             base: neverBase, outputURL: outputURL)
+        case .addressStrikes:
+          row = await addressStrikes(context: caseContext, runtime: runtime, base: neverBase)
         }
         progress.record(row)
         writePartialReport()
@@ -280,39 +336,146 @@ final class ShaarSavePromptRenderSurface {
   private static func declinedPassword(
     context: NativeBrowserContext, runtime: ARCShaarRuntime, base: URL
   ) async -> [String: Any] {
-    let opened = await open(base.appending(path: "password"), context: context)
-    hideWindows()
-    let renderSurface = opened ? renderSurface(context: context, runtime: runtime) : nil
-    let surfacePresentedSafely =
-      renderSurface?.isPresentingFramesWithoutInputOrFocus == true
-    let renderFrameCaptured: Bool
-    if surfacePresentedSafely {
-      renderFrameCaptured = await captureFrame(context: context, runtime: runtime)
-    } else {
-      renderFrameCaptured = false
-    }
-    let valuesEntered =
-      opened
-      ? await trustedText(
-        [("username", "parity-user"), ("password", "parity-secret")],
-        context: context, runtime: runtime)
-      : false
-    let clicked = valuesEntered ? await trustedClick(context: context, runtime: runtime) : false
-    let declined = clicked ? await waitForDeclinedPassword(in: context) : false
+    let declinedBefore = context.engine.declinedSavePromptCount
+    var submission = ShaarSavePromptSubmission()
+    let surface = await submit(
+      base.appending(path: "password"),
+      fields: [("username", "parity-user"), ("password", "parity-secret")],
+      context: context, runtime: runtime, into: &submission)
+    let declined =
+      submission.submitted
+      ? await waitForDeclined(.password, after: declinedBefore, in: context) : false
     let noPanel = declined ? await waitForNoPrompt(in: context, duration: .seconds(2)) : false
-    let surfaceOrderedOut = renderSurface?.orderOutAndRestore() ?? false
+    submission.surfaceOrderedOut = surface?.orderOutAndRestore() ?? false
     hideWindows()
     return [
       "name": "password-declined",
-      "passed": opened && valuesEntered && clicked && declined && noPanel
-        && surfacePresentedSafely && renderFrameCaptured && surfaceOrderedOut,
-      "opened": opened, "valuesEntered": valuesEntered, "clicked": clicked,
+      "passed": submission.submitted && declined && noPanel && submission.surfaceOrderedOut,
       "declined": declined, "noPanel": noPanel,
       "panelPresentation": panelPresentationEvidence(),
-      "renderSurfacePresentedSafely": surfacePresentedSafely,
-      "renderFrameCaptured": renderFrameCaptured,
-      "renderSurfaceOrderedOut": surfaceOrderedOut,
+    ].merging(submission.json) { current, _ in current }
+  }
+
+  /// Offers ended without a choice must leave the site's address offers in place (#3907), and
+  /// three "Not now" answers must still block the next one as Chromium does.
+  private static func addressStrikes(
+    context: NativeBrowserContext, runtime: ARCShaarRuntime, base: URL
+  ) async -> [String: Any] {
+    let defaults = UserDefaults.standard
+    let key = SavePromptPreferences.cardsAndAddressesKey
+    defer { defaults.removeObject(forKey: key) }
+    var rounds: [[String: Any]] = []
+    defaults.set(false, forKey: key)
+    for round in ShaarSavePromptStrikeRounds.ignored {
+      rounds.append(
+        await ignoredAddressRound(round, context: context, runtime: runtime, base: base))
+    }
+    defaults.set(true, forKey: key)
+    for round in ShaarSavePromptStrikeRounds.declined {
+      rounds.append(
+        await declinedAddressRound(round, context: context, runtime: runtime, base: base))
+    }
+    rounds.append(
+      await blockedAddressRound(
+        ShaarSavePromptStrikeRounds.blocked, context: context, runtime: runtime, base: base))
+    hideWindows()
+    return [
+      "name": "address-strikes",
+      "passed": rounds.allSatisfy { $0["passed"] as? Bool == true },
+      "rounds": rounds,
+      "renderSurfacePresentedSafely": rounds.allSatisfy {
+        $0["renderSurfacePresentedSafely"] as? Bool == true
+      },
+      "renderFrameCaptured": rounds.allSatisfy { $0["renderFrameCaptured"] as? Bool == true },
+      "renderSurfaceOrderedOut": rounds.allSatisfy {
+        $0["renderSurfaceOrderedOut"] as? Bool == true
+      },
     ]
+  }
+
+  /// The setting is off, so the window ends the offer without showing it.
+  private static func ignoredAddressRound(
+    _ round: Int, context: NativeBrowserContext, runtime: ARCShaarRuntime, base: URL
+  ) async -> [String: Any] {
+    let declinedBefore = context.engine.declinedSavePromptCount
+    var submission = ShaarSavePromptSubmission()
+    let surface = await submit(
+      base.appending(path: "address"),
+      fields: ShaarSavePromptStrikeRounds.addressFields(round: round),
+      context: context, runtime: runtime, into: &submission)
+    let ignored =
+      submission.submitted
+      ? await waitForDeclined(.address, after: declinedBefore, in: context) : false
+    let noPanel = ignored ? await waitForNoPrompt(in: context, duration: .seconds(1)) : false
+    submission.surfaceOrderedOut = surface?.orderOutAndRestore() ?? false
+    hideWindows()
+    return [
+      "round": round, "expected": "ignored", "ignored": ignored, "noPanel": noPanel,
+      "passed": submission.submitted && ignored && noPanel && submission.surfaceOrderedOut,
+    ].merging(submission.json) { current, _ in current }
+  }
+
+  /// The offer appears even after the ignored rounds, and "Not now" declines it.
+  private static func declinedAddressRound(
+    _ round: Int, context: NativeBrowserContext, runtime: ARCShaarRuntime, base: URL
+  ) async -> [String: Any] {
+    var submission = ShaarSavePromptSubmission()
+    let surface = await submit(
+      base.appending(path: "address"),
+      fields: ShaarSavePromptStrikeRounds.addressFields(round: round),
+      context: context, runtime: runtime, into: &submission)
+    let prompt = submission.submitted ? await waitForPrompt(in: context, kind: .address) : nil
+    let actionSent = prompt != nil && click(ShaarSavePromptPanel.dismissIdentifier)
+    let cleared = actionSent ? await waitForCleared(in: context) : false
+    submission.surfaceOrderedOut = surface?.orderOutAndRestore() ?? false
+    hideWindows()
+    return [
+      "round": round, "expected": "offered", "prompt": prompt?.kind.rawValue ?? "",
+      "decision": SavePromptRequest.Decision.dismiss.rawValue, "decisionSent": actionSent,
+      "cleared": cleared,
+      "passed": submission.submitted && prompt?.kind == .address && actionSent && cleared
+        && submission.surfaceOrderedOut,
+    ].merging(submission.json) { current, _ in current }
+  }
+
+  /// Three declines block new address offers on the site, so this one never arrives.
+  private static func blockedAddressRound(
+    _ round: Int, context: NativeBrowserContext, runtime: ARCShaarRuntime, base: URL
+  ) async -> [String: Any] {
+    var submission = ShaarSavePromptSubmission()
+    let surface = await submit(
+      base.appending(path: "address"),
+      fields: ShaarSavePromptStrikeRounds.addressFields(round: round),
+      context: context, runtime: runtime, into: &submission)
+    let noPrompt =
+      submission.submitted ? await waitForNoPrompt(in: context, duration: .seconds(5)) : false
+    submission.surfaceOrderedOut = surface?.orderOutAndRestore() ?? false
+    hideWindows()
+    return [
+      "round": round, "expected": "blocked", "noPrompt": noPrompt,
+      "passed": submission.submitted && noPrompt && submission.surfaceOrderedOut,
+    ].merging(submission.json) { current, _ in current }
+  }
+
+  /// Opens a fixture page, fills its fields and clicks submit through trusted input. The caller
+  /// orders the returned render surface out once the offer is answered.
+  private static func submit(
+    _ url: URL, fields: [(String, String)], context: NativeBrowserContext,
+    runtime: ARCShaarRuntime, into submission: inout ShaarSavePromptSubmission
+  ) async -> ShaarSavePromptRenderSurface? {
+    submission.opened = await open(url, context: context)
+    hideWindows()
+    guard submission.opened else { return nil }
+    let surface = renderSurface(context: context, runtime: runtime)
+    submission.surfacePresentedSafely = surface?.isPresentingFramesWithoutInputOrFocus == true
+    if submission.surfacePresentedSafely {
+      submission.renderFrameCaptured = await captureFrame(context: context, runtime: runtime)
+    }
+    submission.valuesEntered = await trustedText(fields, context: context, runtime: runtime)
+    if submission.valuesEntered {
+      submission.clicked = await trustedClick(context: context, runtime: runtime)
+    }
+    return surface
   }
 
   private static func offer(
@@ -321,18 +484,6 @@ final class ShaarSavePromptRenderSurface {
     runtime: ARCShaarRuntime, base: URL, outputURL: URL
   ) async -> [String: Any] {
     let name = "\(kind.rawValue)-\(decision.rawValue)"
-    let path = "/\(kind.rawValue)"
-    let opened = await open(base.appending(path: path), context: context)
-    hideWindows()
-    let renderSurface = opened ? renderSurface(context: context, runtime: runtime) : nil
-    let surfacePresentedSafely =
-      renderSurface?.isPresentingFramesWithoutInputOrFocus == true
-    let renderFrameCaptured: Bool
-    if surfacePresentedSafely {
-      renderFrameCaptured = await captureFrame(context: context, runtime: runtime)
-    } else {
-      renderFrameCaptured = false
-    }
     let fields: [(String, String)]
     switch kind {
     case .password:
@@ -353,13 +504,11 @@ final class ShaarSavePromptRenderSurface {
         ("address-email", "parity@example.com"),
       ]
     }
-    let valuesEntered =
-      opened
-      ? await trustedText(fields, context: context, runtime: runtime) : false
-    let clicked =
-      valuesEntered
-      ? await trustedClick(context: context, runtime: runtime) : false
-    let prompt = clicked ? await waitForPrompt(in: context, kind: kind) : nil
+    var submission = ShaarSavePromptSubmission()
+    let surface = await submit(
+      base.appending(path: kind.rawValue), fields: fields, context: context, runtime: runtime,
+      into: &submission)
+    let prompt = submission.submitted ? await waitForPrompt(in: context, kind: kind) : nil
     let screenshot = prompt?.kind == kind && capturePrompt(name: name, outputURL: outputURL)
     let offscreen = promptPanelIsVisibleOffscreenAndNonKey()
     let neverButton = SavePromptButtons.find(
@@ -370,30 +519,25 @@ final class ShaarSavePromptRenderSurface {
     case .save: identifier = ShaarSavePromptPanel.saveIdentifier
     case .dismiss: identifier = ShaarSavePromptPanel.dismissIdentifier
     case .never: identifier = ShaarSavePromptPanel.neverIdentifier
+    // The panel has no ignore button; an offer is ignored by leaving it unanswered.
+    case .ignore: identifier = ""
     }
     let actionSent = prompt != nil && click(identifier)
     let cleared = await waitForCleared(in: context)
-    let surfaceOrderedOut = renderSurface?.orderOutAndRestore() ?? false
+    submission.surfaceOrderedOut = surface?.orderOutAndRestore() ?? false
     hideWindows()
     let passed =
-      opened && valuesEntered && clicked && prompt?.kind == kind && offscreen && actionSent
-      && cleared
-      && screenshot && neverAvailabilityMatchesKind && surfacePresentedSafely && renderFrameCaptured
-      && surfaceOrderedOut
+      submission.submitted && prompt?.kind == kind && offscreen && actionSent && cleared
+      && screenshot && neverAvailabilityMatchesKind && submission.surfaceOrderedOut
     return [
-      "name": name, "passed": passed, "opened": opened,
-      "valuesEntered": valuesEntered,
-      "clicked": clicked,
+      "name": name, "passed": passed,
       "prompt": prompt?.kind.rawValue ?? "", "offscreen": offscreen,
       "decision": decision.rawValue, "decisionSent": actionSent,
       "saved": actionSent && decision == .save,
       "neverAvailabilityMatchesKind": neverAvailabilityMatchesKind,
       "cleared": cleared, "screenshot": screenshot,
       "panelPresentation": panelPresentationEvidence(),
-      "renderSurfacePresentedSafely": surfacePresentedSafely,
-      "renderFrameCaptured": renderFrameCaptured,
-      "renderSurfaceOrderedOut": surfaceOrderedOut,
-    ]
+    ].merging(submission.json) { current, _ in current }
   }
 
   private static func waitForCleared(in context: NativeBrowserContext) async -> Bool {
@@ -403,9 +547,15 @@ final class ShaarSavePromptRenderSurface {
     }
   }
 
-  private static func waitForDeclinedPassword(in context: NativeBrowserContext) async -> Bool {
-    markStage("wait-declined password")
-    return await wait { context.engine.declinedSavePromptKind == .password }
+  /// The window declined an offer of `kind` without showing it, after `count` earlier declines.
+  private static func waitForDeclined(
+    _ kind: SavePromptRequest.Kind, after count: Int, in context: NativeBrowserContext
+  ) async -> Bool {
+    markStage("wait-declined \(kind.rawValue)")
+    return await wait {
+      context.engine.declinedSavePromptCount > count
+        && context.engine.declinedSavePromptKind == kind
+    }
   }
 
   private static func waitForNoPrompt(

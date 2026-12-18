@@ -130,6 +130,114 @@ struct WorkspaceQuitPersistenceTests {
     #expect(!fixture.host.contexts.isEmpty)
   }
 
+  @Test func updateRelaunchAsksInItsOwnSheetAndInstallQuitsWithoutPagePrompts() throws {
+    let fixture = try QuitWorkspaceFixture()
+    defer { fixture.cleanUp() }
+    fixture.runtime.holdsQuit = true
+    let context = try #require(fixture.host.contexts.values.first)
+    fixture.host.prepareForUpdateRelaunch()
+    fixture.runtime.reportQuit()
+
+    let dialog = try #require(fixture.requestBeforeUnload(in: context))
+    #expect(dialog.isUpdateRelaunch)
+    context.store.resolveJavaScriptDialog(dialog.id, accepted: true, input: nil)
+
+    // The engine answers Leave for every page itself; the app sends no reply of its own.
+    #expect(fixture.runtime.quitsWithoutPrompts == 1)
+    #expect(fixture.runtime.dialogReplies.isEmpty)
+    #expect(context.store.sheet == nil)
+  }
+
+  @Test func notNowInTheUpdateSheetKeepsTheAppAndClearsTheRelaunch() throws {
+    let fixture = try QuitWorkspaceFixture()
+    defer { fixture.cleanUp() }
+    fixture.runtime.holdsQuit = true
+    let context = try #require(fixture.host.contexts.values.first)
+    fixture.host.prepareForUpdateRelaunch()
+    fixture.runtime.reportQuit()
+
+    let dialog = try #require(fixture.requestBeforeUnload(in: context))
+    context.store.resolveJavaScriptDialog(dialog.id, accepted: false, input: nil)
+    #expect(fixture.runtime.dialogReplies == [false])
+    #expect(fixture.runtime.quitsWithoutPrompts == 0)
+    // Stay makes Chromium cancel the quit.
+    fixture.runtime.cancelHeldQuit()
+
+    #expect(!fixture.host.updateRelaunchPending)
+    #expect(!fixture.host.contexts.isEmpty)
+    fixture.runtime.reportQuit()
+    let later = try #require(fixture.requestBeforeUnload(in: context, id: "later"))
+    #expect(!later.isUpdateRelaunch)
+  }
+
+  @Test func installAfterTheQuitWasCancelledSendsThePlainAnswer() throws {
+    let fixture = try QuitWorkspaceFixture()
+    defer { fixture.cleanUp() }
+    fixture.runtime.holdsQuit = true
+    let context = try #require(fixture.host.contexts.values.first)
+    fixture.host.prepareForUpdateRelaunch()
+    fixture.runtime.reportQuit()
+
+    let dialog = try #require(fixture.requestBeforeUnload(in: context))
+    #expect(dialog.isUpdateRelaunch)
+    fixture.runtime.cancelHeldQuit()
+    context.store.resolveJavaScriptDialog(dialog.id, accepted: true, input: nil)
+
+    // No new quit starts; the open prompt gets its normal reply.
+    #expect(fixture.runtime.quitsWithoutPrompts == 0)
+    #expect(fixture.runtime.dialogReplies == [true])
+  }
+
+  @Test func aMiniWindowPageAlsoAsksInTheUpdateSheet() throws {
+    let fixture = try QuitWorkspaceFixture()
+    defer { fixture.cleanUp() }
+    fixture.runtime.holdsQuit = true
+    fixture.host.perform(.newMiniWindow)
+    let mini = try #require(fixture.host.miniWindows.values.first)
+    let page = try #require(URL(string: "https://example.com/draft"))
+    let opened = mini.store.session.open(page)
+    let tab = try #require(opened)
+    mini.engine.liveTabs.insert(tab)
+    fixture.runtime.tabWindows[tab.uuidString] = mini.engine.windowID
+    #expect(fixture.host.events.router.bindTab(tab.uuidString, windowID: mini.engine.windowID))
+    fixture.host.prepareForUpdateRelaunch()
+    fixture.runtime.reportQuit()
+
+    let dialog = try #require(
+      fixture.requestBeforeUnload(in: mini.store, windowID: mini.engine.windowID))
+    #expect(dialog.isUpdateRelaunch)
+  }
+
+  @Test func installFallsBackToLeaveOnAnEngineWithoutQuitOptions() throws {
+    let fixture = try QuitWorkspaceFixture()
+    defer { fixture.cleanUp() }
+    fixture.runtime.holdsQuit = true
+    fixture.runtime.supportsQuitOptions = false
+    let context = try #require(fixture.host.contexts.values.first)
+    fixture.host.prepareForUpdateRelaunch()
+    fixture.runtime.reportQuit()
+
+    let dialog = try #require(fixture.requestBeforeUnload(in: context))
+    context.store.resolveJavaScriptDialog(dialog.id, accepted: true, input: nil)
+
+    #expect(fixture.runtime.dialogReplies == [true])
+  }
+
+  @Test func anOrdinaryQuitKeepsThePagePrompt() throws {
+    let fixture = try QuitWorkspaceFixture()
+    defer { fixture.cleanUp() }
+    fixture.runtime.holdsQuit = true
+    let context = try #require(fixture.host.contexts.values.first)
+    fixture.runtime.reportQuit()
+
+    let dialog = try #require(fixture.requestBeforeUnload(in: context))
+    #expect(!dialog.isUpdateRelaunch)
+    context.store.resolveJavaScriptDialog(dialog.id, accepted: true, input: nil)
+
+    #expect(fixture.runtime.dialogReplies == [true])
+    #expect(fixture.runtime.quitsWithoutPrompts == 0)
+  }
+
   @Test func closingAWindowWithTabsRecordsItForReopen() throws {
     let fixture = try QuitWorkspaceFixture(additionalWindow: true)
     defer { fixture.cleanUp() }
@@ -233,6 +341,30 @@ private final class QuitWorkspaceFixture {
     #expect(workspace.persistSnapshot())
   }
 
+  /// The engine asks the selected page's beforeunload question, as it does during a quit.
+  func requestBeforeUnload(in context: NativeBrowserContext, id: String = "quit-prompt")
+    -> JavaScriptDialogRequest?
+  {
+    requestBeforeUnload(in: context.store, windowID: context.nativeID, id: id)
+  }
+
+  func requestBeforeUnload(in store: BrowserStore, windowID: String, id: String = "quit-prompt")
+    -> JavaScriptDialogRequest?
+  {
+    guard let tab = store.session.selectedPage?.tab else { return nil }
+    runtime.onJavaScriptDialogRequest?([
+      "schemaVersion": 1, "id": id, "windowID": windowID,
+      "profileID": store.session.selectedSpace.profileID.uuidString,
+      "tabID": tab.id.uuidString, "pageURL": tab.url.absoluteString,
+      "origin": "https://example.com", "dialogType": "beforeUnload", "message": "",
+      "defaultPrompt": "",
+    ])
+    guard case .javascriptDialog(let request) = store.sheet, request.id == id else {
+      return nil
+    }
+    return request
+  }
+
   func cleanUp() {
     host.detach()
     for window in runtime.windows.values { window.close() }
@@ -247,7 +379,12 @@ private final class WorkspaceQuitRuntime: ARCShaarRuntime, @unchecked Sendable {
   var closedWindowIDs: [String] = []
   var reportsWindowsOpen = true
   var cancelQuit = false
+  /// The quit waits, as Chromium does while a page's beforeunload question is open.
+  var holdsQuit = false
+  var supportsQuitOptions = true
   var quitCount = 0
+  var quitsWithoutPrompts = 0
+  var dialogReplies: [Bool] = []
   nonisolated(unsafe) var quittingForTest = false
   override var isQuitting: Bool { quittingForTest }
   override func loadProfileID(_ profileID: String, completion: @escaping (Error?) -> Void) {}
@@ -282,11 +419,31 @@ private final class WorkspaceQuitRuntime: ARCShaarRuntime, @unchecked Sendable {
     }
   }
 
+  override func quitWithoutBeforeUnloadPrompts() -> Bool {
+    guard supportsQuitOptions else { return false }
+    MainActor.assumeIsolated { quitsWithoutPrompts += 1 }
+    return true
+  }
+
+  override func resolveJavaScriptDialogRequestID(
+    _ requestID: String, accepted: Bool, input: String?
+  ) {
+    MainActor.assumeIsolated { dialogReplies.append(accepted) }
+  }
+
+  func cancelHeldQuit() {
+    MainActor.assumeIsolated {
+      quittingForTest = false
+      onQuitCancelled?()
+    }
+  }
+
   /// The engine reports a quit it received directly, such as Sparkle's quit event.
   func reportQuit() {
     MainActor.assumeIsolated {
       quittingForTest = true
       onQuitRequested?()
+      if holdsQuit { return }
       if cancelQuit {
         quittingForTest = false
         onQuitCancelled?()

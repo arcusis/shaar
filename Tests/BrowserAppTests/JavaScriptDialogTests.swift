@@ -120,6 +120,64 @@ struct JavaScriptDialogTests {
     #expect(closeAttempts == 2)
   }
 
+  @Test func updateSheetInstallHandsTheQuitToTheEngine() throws {
+    let store = openedStore()
+    var request = try request(store, kind: .beforeUnload)
+    request.isUpdateRelaunch = true
+    var installs = 0
+    var decisions: [Bool] = []
+    store.onInstallUpdateAnyway = {
+      installs += 1
+      return true
+    }
+    store.onJavaScriptDialogDecision = { _, accepted, _ in decisions.append(accepted) }
+    #expect(store.requestJavaScriptDialog(request))
+    _ = JavaScriptDialogSheet(request: request, store: store).body
+
+    store.resolveJavaScriptDialog(request.id, accepted: true, input: nil)
+
+    #expect(installs == 1)
+    #expect(decisions.isEmpty)
+    #expect(store.sheet == nil)
+  }
+
+  @Test func updateSheetNotNowStaysOnThePage() throws {
+    let store = openedStore()
+    var request = try request(store, kind: .beforeUnload)
+    request.isUpdateRelaunch = true
+    var installs = 0
+    var decisions: [Bool] = []
+    store.onInstallUpdateAnyway = {
+      installs += 1
+      return true
+    }
+    store.onJavaScriptDialogDecision = { _, accepted, _ in decisions.append(accepted) }
+    #expect(store.requestJavaScriptDialog(request))
+
+    store.resolveJavaScriptDialog(request.id, accepted: false, input: nil)
+
+    #expect(installs == 0)
+    #expect(decisions == [false])
+  }
+
+  @Test func onlyTheUpdateSheetSkipsThePagePrompts() throws {
+    let store = openedStore()
+    let request = try request(store, kind: .beforeUnload)
+    var installs = 0
+    var decisions: [Bool] = []
+    store.onInstallUpdateAnyway = {
+      installs += 1
+      return true
+    }
+    store.onJavaScriptDialogDecision = { _, accepted, _ in decisions.append(accepted) }
+    #expect(store.requestJavaScriptDialog(request))
+
+    store.resolveJavaScriptDialog(request.id, accepted: true, input: nil)
+
+    #expect(installs == 0)
+    #expect(decisions == [true])
+  }
+
   @Test func rejectsMalformedDialogPayload() throws {
     let store = openedStore()
     let request = try request(store)

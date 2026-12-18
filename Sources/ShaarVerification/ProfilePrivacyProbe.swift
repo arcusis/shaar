@@ -155,7 +155,8 @@ final class ProfilePrivacyProbe {
   }
 
   private func deleteWhenReleased(_ profile: UUID, backend: EngineProfileSettings) async throws {
-    let retryable = "Close private windows before deleting this profile."
+    // The bridge localizes its errors into the launch language, so compare the localized text.
+    let retryable = ARCBridgeLocalizedString("Close private windows before deleting this profile.")
     var last = retryable
     for _ in 0..<Int(100 * ProbeTimeout.scale) {
       do {

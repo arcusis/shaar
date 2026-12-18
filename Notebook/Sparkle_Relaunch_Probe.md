@@ -75,6 +75,8 @@ Runs on the mini (December 18, engine 63):
 
 The `before-unload` case stays red until the engine change above lands.
 
+The first hosted run was workflow_dispatch 50306447633 on macos-26 (December 18). `plain` passed in 0.27 s with the cookie and the history visit kept. `before-unload` failed as expected and showed as a warning. The probe took about 1 min 50 s of the 9 min 40 s shipping job.
+
 ## Where it runs
 
 The hosted shipping stage runs the probe as `sparkle-relaunch`, after `sparkle-update`, on the candidate `build/Shaar.app`, with `--budget 480 --report-only`. Failures show as warnings, and evidence goes to `build/ci/shipping/sparkle-relaunch/<case>/`.

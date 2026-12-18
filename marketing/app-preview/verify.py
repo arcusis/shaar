@@ -8,6 +8,7 @@ import json
 import subprocess
 
 from capture import check_origin, language, out
+from poster import poster_frame
 
 
 def ffmpeg(*args):
@@ -69,5 +70,6 @@ assert len({row.split(b",")[-1] for row in frames if row.startswith(b"0,")}) == 
 raw = ["-frames:v", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
 poster = ffmpeg("-i", out / "poster.png", *raw)
 assert len(poster) == 1920 * 1080 * 3
-assert poster == ffmpeg("-i", path, "-vf", r"select=eq(n\,30)", *raw)
-print("Verified 900 frames, identical video streams and frame 30 poster.")
+frame = poster_frame()
+assert poster == ffmpeg("-i", path, "-vf", rf"select=eq(n\,{frame})", *raw)
+print(f"Verified 900 frames, identical video streams and frame {frame} poster.")

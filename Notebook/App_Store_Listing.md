@@ -26,7 +26,7 @@ Change the listing by editing `listing.json` and running `apply`; edits made onl
 ## Media
 
 - Ten screenshots at 2880 x 1800 from `marketing/appstore/build.sh` (display type `APP_DESKTOP`).
-- One 30-second app preview at 1920 x 1080 from `marketing/app-preview/` (preview type `DESKTOP`), poster frame at 5 seconds. Apple only accepts real app footage.
+- One 30-second app preview at 1920 x 1080 from `marketing/app-preview/` (preview type `DESKTOP`), poster frame at 5 seconds. `marketing/app-preview/poster.py` reads that frame from `media.appPreview.frameTimeCode` in `listing.json` (frame 150 at 30 fps), so `deliver.sh` exports and `verify.py` checks the same poster App Store Connect shows. Apple only accepts real app footage.
 - Every shot in the preview is a crop of a frame the hidden probe captured from the app. The edit may move the camera over a capture, blur it behind a real panel, or mark a click, but it never builds UI the app did not show. The probe never orders floating windows, so Picture in Picture is not in the preview ([#3844](https://github.com/arcusis/shaar/issues/3844)): 0:22 to 0:24.5 shows the meeting tab instead, under the Meetings caption.
 - The Hebrew narration has no Picture in Picture line. The takes for the version delivered in December 2026 were no longer on disk, so that mix replaced 21.4 to 23.55 seconds of the delivered Hebrew mix with the approved music bed at the same level. `hebrew_mix.py` with new takes produces the same timeline.
 

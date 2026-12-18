@@ -16,6 +16,10 @@ spec = importlib.util.spec_from_file_location("appstore_listing", ROOT / "script
 listing_module = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = listing_module
 spec.loader.exec_module(listing_module)
+poster_spec = importlib.util.spec_from_file_location(
+    "app_preview_poster", ROOT / "marketing" / "app-preview" / "poster.py")
+poster_module = importlib.util.module_from_spec(poster_spec)
+poster_spec.loader.exec_module(poster_module)
 
 
 def decode(part: str) -> dict:
@@ -47,6 +51,27 @@ class ListingFileTests(unittest.TestCase):
             path.write_text(json.dumps(listing), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "keywords"):
                 listing_module.load_listing(path)
+
+
+class PosterFrameTests(unittest.TestCase):
+    def frame(self, code):
+        listing = {"media": {"appPreview": {"frameTimeCode": code}}}
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "listing.json"
+            path.write_text(json.dumps(listing), encoding="utf-8")
+            return poster_module.poster_frame(path)
+
+    def test_local_poster_matches_the_committed_app_store_frame(self):
+        self.assertEqual(poster_module.LISTING, listing_module.LISTING)
+        self.assertEqual(poster_module.poster_frame(), 150)
+
+    def test_time_code_frames_count_at_thirty_per_second(self):
+        self.assertEqual(self.frame("00:00:05:12"), 162)
+        self.assertEqual(self.frame("00:01:00:00"), 1800)
+
+    def test_invalid_time_code_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "frame time code"):
+            self.frame("00:00:05:30")
 
 
 class FakeClient:

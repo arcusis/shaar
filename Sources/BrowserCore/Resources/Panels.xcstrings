@@ -347,6 +347,38 @@
         }
       }
     },
+    "History could not be read, so only bookmarks will be imported.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "History could not be read, so only bookmarks will be imported."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לא ניתן לקרוא את ההיסטוריה, ולכן ייובאו רק סימניות."
+          }
+        }
+      }
+    },
+    "History is too long to import in full. Only the most recent visits will be imported.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "History is too long to import in full. Only the most recent visits will be imported."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ההיסטוריה ארוכה מכדי לייבא את כולה. ייובאו רק הביקורים האחרונים."
+          }
+        }
+      }
+    },
     "Import Data": {
       "localizations": {
         "en": {

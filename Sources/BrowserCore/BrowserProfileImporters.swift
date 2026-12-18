@@ -13,7 +13,7 @@ public enum BrowserImportSource: String, CaseIterable, Identifiable, Sendable {
 }
 
 /// Reasons an import completed with less data than the profile holds.
-public enum BrowserImportWarning: Equatable, Sendable {
+public enum BrowserImportWarning: Hashable, Sendable {
   /// Only the newest visits were imported because the history exceeded the import limit.
   case historyTruncated
   /// The history database could not be read; bookmarks were still imported.

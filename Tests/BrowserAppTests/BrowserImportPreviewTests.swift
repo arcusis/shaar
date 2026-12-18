@@ -27,6 +27,21 @@ import Testing
       == "שתי סימניות ו־שני פריטי היסטוריה מוכנים לייבוא לפרופיל Work.")
 }
 
+@Test func browserImportWarningsExplainPartialHistoryInEachLanguage() {
+  #expect(
+    BrowserImportWarningCopy.message(.historyUnavailable, language: .english)
+      == "History could not be read, so only bookmarks will be imported.")
+  #expect(
+    BrowserImportWarningCopy.message(.historyTruncated, language: .english)
+      == "History is too long to import in full. Only the most recent visits will be imported.")
+  #expect(
+    BrowserImportWarningCopy.message(.historyUnavailable, language: .hebrew)
+      == "לא ניתן לקרוא את ההיסטוריה, ולכן ייובאו רק סימניות.")
+  #expect(
+    BrowserImportWarningCopy.message(.historyTruncated, language: .hebrew)
+      == "ההיסטוריה ארוכה מכדי לייבא את כולה. ייובאו רק הביקורים האחרונים.")
+}
+
 @MainActor @Test func browserImportPreviewTitleIsVoiceOverHeading() {
   #expect(BrowserImportPreviewView.headingTraits == .isHeader)
 }
@@ -66,6 +81,14 @@ import Testing
   let readyImage = try VisualCapture.renderOffscreen(
     ready, size: NSSize(width: 520, height: 440), appearance: .aqua, to: destination)
   #expect(readyImage.size == NSSize(width: 520, height: 440))
+
+  let partial = BrowserImportPreviewView(
+    items: [item], warnings: [.historyUnavailable], profileName: "Work", error: nil,
+    canImport: true, onCancel: {}, onImport: {})
+  #expect(partial.warnings == [.historyUnavailable])
+  let partialImage = try VisualCapture.renderOffscreen(
+    partial, size: NSSize(width: 520, height: 440), appearance: .aqua, to: destination)
+  #expect(partialImage.size == NSSize(width: 520, height: 440))
 
   let failed = BrowserImportPreviewView(
     items: [], profileName: "Work", error: "Unsupported file", canImport: false,

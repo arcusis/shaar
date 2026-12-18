@@ -53,7 +53,7 @@ Shared triggers select every runner: the pinned engine (`pin.json`, `source-buil
 | `save-prompt` | `--save-prompt-probe` | One launch: a password offer is declined, and card and address prompts are saved and dismissed. Replaces the largest group of text tests. |
 | `device-choosers` | `--probe-device-choosers` | One launch for Web Serial, Bluetooth, USB and HID; proves each call returns without stalling the main thread and reaches the native chooser. Screenshots kept as evidence. |
 | `web-share` | `--probe-web-share` | One short launch for the native share sheet. |
-| `platform-prompts` | `--probe-platform-prompts` | One launch proving a page title cannot open the screen-sharing picker and a bound request can, and, on engines at ABI minor 22 or later, that a request for an unknown tab is cancelled by prompt ID with the engine's refusal reported (#3849). Includes a fixed 30 s crash-report wait. |
+| `platform-prompts` | `--probe-platform-prompts` | One launch proving a page title cannot open the screen-sharing picker and a bound request can, and that a request for an unknown tab is cancelled by prompt ID with the engine's refusal reported exactly once (#3849); an engine below ABI minor 22 fails it. Includes a fixed 30 s crash-report wait. |
 | `favicon` | `--probe-favicon-url` | Two launches proving favicons persist and restore after relaunch (#1045). |
 | `devtools-f12-route` | `--devtools-f12-route` | One launch proving F12 and the shortcut open the docked Chromium DevTools. |
 | `extension-update` | `--probe-extension-update` | Two launches: install a signed 1.0 CRX, restart, and prove the engine updates it to 2.0 from a loopback update server (#3896). See [[Extension_Updates]]. |

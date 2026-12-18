@@ -194,20 +194,23 @@ final class PlatformPromptProbe {
 
   /// A request for a tab the bridge does not know goes to the engine as a cancel by prompt ID
   /// (#3849). No such prompt is pending, so the engine refuses it with SHAAR_NOT_FOUND, and that
-  /// refusal must be reported rather than dropped. Engines before ABI minor 22 have no cancel.
+  /// refusal must be reported exactly once rather than dropped. Every pinned engine has the cancel
+  /// (ABI minor 22 and later), so a missing one is a failure, not a skip. Other requests that the
+  /// engine refuses meanwhile are not this probe's subject and are ignored.
   private func checkUnroutedCancel() async {
     guard runtime.probeUnroutedCaptureCancelSupported else {
       unroutedCancel = "unsupported"
-      checks["unroutedCancelReported"] = true
-      finish(error: nil)
+      finish(error: "The engine has no unrouted capture cancel (ABI minor below 22).")
       return
     }
     guard let profile = store.session.profileID(forTabID: tabID) else {
       finish(error: "The probe tab has no profile.")
       return
     }
-    var failures: [String] = []
-    runtime.onRequestFailure = { operation, code in failures.append("\(operation):\(code)") }
+    var cancels: [String] = []
+    runtime.onRequestFailure = { operation, code in
+      if operation == Self.captureCancelOperation { cancels.append("\(operation):\(code)") }
+    }
     defer { runtime.onRequestFailure = nil }
     let promptID = UUID().uuidString
     guard runtime.probeDeliverUnroutedCaptureRequestID(promptID, profileID: profile.uuidString)
@@ -215,17 +218,22 @@ final class PlatformPromptProbe {
       finish(error: "The unrouted capture request was not delivered.")
       return
     }
-    let deadline = Date().addingTimeInterval(5)
-    while failures.isEmpty && Date() < deadline { await pause() }
-    unroutedCancel = failures.joined(separator: ",")
+    await pause(until: { !cancels.isEmpty }, seconds: 5)
+    try? await Task.sleep(for: .seconds(1))  // Leave time for a duplicate report to show.
+    unroutedCancel = cancels.joined(separator: ",")
     let expected = "\(Self.captureCancelOperation):\(Self.notFoundCode)"
-    checks["unroutedCancelReported"] = failures == [expected] && store.sheet == nil
+    checks["unroutedCancelReported"] = cancels == [expected] && store.sheet == nil
     if checks["unroutedCancelReported"] == true {
       finish(error: nil)
     } else {
       let reported = unroutedCancel.isEmpty ? "nothing" : unroutedCancel
       finish(error: "Unrouted capture cancel reported \(reported).")
     }
+  }
+
+  private func pause(until done: () -> Bool, seconds: TimeInterval) async {
+    let deadline = Date().addingTimeInterval(seconds)
+    while !done() && Date() < deadline { await pause() }
   }
 
   private static let captureCancelOperation = 1109  // SHAAR_OP_MEDIA_CAPTURE_CANCEL

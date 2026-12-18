@@ -84,6 +84,14 @@ class NilCompletionTests(unittest.TestCase):
         browsing = (BRIDGE / "ChromiumPrivateBrowsing.mm").read_text()
         self.assertNotIn("^(NSDictionary *reply) {}", browsing)
 
+    def test_no_submit_hides_its_failure_behind_an_empty_completion(self):
+        # An empty block takes the reply branch, so neither the log nor onRequestFailure fires.
+        empty = re.compile(r"completion:\s*\^\((NSString \*json, shaar_error_code code|"
+                           r"NSDictionary \*result, NSError \*error|NSDictionary \*reply)\)\s*\{\s*\}")
+        for path in BRIDGE.rglob("*"):
+            if path.suffix in {".mm", ".inc"}:
+                self.assertIsNone(empty.search(path.read_text()), str(path))
+
     def test_the_failure_callback_is_public(self):
         header = (BRIDGE / "include/ChromiumBridge.h").read_text()
         self.assertIn("(NSInteger operation, NSInteger code)", header)
@@ -109,6 +117,16 @@ class EngineCodeTests(unittest.TestCase):
         self.assertIn('ShaarStatusError(@"Shaar rejected the profile operation.", status)',
                       method_body(BACKEND, PROFILE_SUBMIT))
 
+    def test_a_not_ready_feature_reply_reaches_the_download_retry(self):
+        # Feature replies keep the engine code, so a SHAAR_NOT_READY reply now retries the
+        # download list and folder calls instead of failing at once.
+        helper = BACKEND[BACKEND.index("static NSError *ShaarResultError("):]
+        helper = helper[:helper.index("\n}\n")]
+        self.assertIn('errorWithDomain:@"org.arcusis.shaar.engine" code:code', helper)
+        services = (BRIDGE / "ChromiumEngineServices.mm").read_text()
+        self.assertIn('[error.domain isEqualToString:@"org.arcusis.shaar.engine"] '
+                      "&& error.code == SHAAR_NOT_READY", services)
+
     def test_one_result_code_reader(self):
         registry = (BRIDGE / "ChromiumShaarReplyRegistry.h").read_text()
         self.assertIn("inline shaar_error_code ShaarResultCode(const shaar_result *result)", registry)
@@ -124,7 +142,9 @@ class UnroutedCaptureProbeTests(unittest.TestCase):
         self.assertIn("runtime.probeDeliverUnroutedCaptureRequestID(promptID", probe)
         self.assertIn("private static let captureCancelOperation = 1109", probe)
         self.assertIn("private static let notFoundCode = 4", probe)
-        self.assertIn("failures == [expected] && store.sheet == nil", probe)
+        self.assertIn("cancels == [expected] && store.sheet == nil", probe)
+        self.assertIn("if operation == Self.captureCancelOperation", probe)
+        self.assertNotIn("checks[\"unroutedCancelReported\"] = true", probe)
         header = (ROOT / "ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/public/shaar_engine.h").read_text()
         self.assertIn("SHAAR_OP_MEDIA_CAPTURE_CANCEL = 1109,", header)
         self.assertIn("SHAAR_NOT_FOUND = 4,", header)

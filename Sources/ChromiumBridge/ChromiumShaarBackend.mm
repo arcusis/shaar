@@ -1381,7 +1381,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     }
     [weakSelf submitProfileID:profileID operation:SHAAR_OP_BOOKMARK_WATCH
                        payload:@{@"schemaVersion": @1, @"enabled": @YES}
-                    completion:^(NSDictionary *result, NSError *error) {}];
+                    completion:nil];
     [weakSelf shaarPrimeSiteControlsForProfileID:profileID completion:^{
       [weakSelf shaarPrimeEngineServicesForProfileID:profileID completion:^{
         [weakSelf finishProfileLoadID:profileID error:nil];
@@ -2451,7 +2451,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     [self shaarSubmitExtensionOperation:SHAAR_OP_EXTENSION_INSTALL_DECISION
         profileID:pending[@"profileID"] tabID:tabID allowsProfileOnly:NO
         payload:@{@"schemaVersion": @1, @"consentRequestId": requestID, @"accepted": @NO}
-        completion:^(NSString *json, shaar_error_code code) {}];
+        completion:nil];
   }
 }
 
@@ -2489,7 +2489,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
       [self shaarSubmitExtensionOperation:SHAAR_OP_EXTENSION_INSTALL_DECISION
           profileID:profileID tabID:tabID allowsProfileOnly:NO
           payload:@{@"schemaVersion": @1, @"consentRequestId": requestID, @"accepted": @NO}
-          completion:^(NSString *json, shaar_error_code code) {}];
+          completion:nil];
     }
     return;
   }

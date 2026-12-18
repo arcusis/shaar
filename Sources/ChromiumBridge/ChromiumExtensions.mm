@@ -313,7 +313,7 @@ NSArray<NSDictionary<NSString *, id> *> *ARCVisibleShaarExtensionRows(NSString *
     if (popupID.length) [self shaarSubmitExtensionOperation:SHAAR_OP_EXTENSION_POPUP_CLOSE
         profileID:profileID tabID:tabID allowsProfileOnly:NO
         payload:@{@"schemaVersion": @1, @"popupId": popupID}
-        completion:^(NSString *json, shaar_error_code code) {}];
+        completion:nil];
     return;
   }
   NSView *view = [self shaarExtensionPopupViewForID:popupID windowID:windowID];
@@ -321,7 +321,7 @@ NSArray<NSDictionary<NSString *, id> *> *ARCVisibleShaarExtensionRows(NSString *
     [self shaarSubmitExtensionOperation:SHAAR_OP_EXTENSION_POPUP_CLOSE
         profileID:profileID tabID:tabID allowsProfileOnly:NO
         payload:@{@"schemaVersion": @1, @"popupId": popupID}
-        completion:^(NSString *json, shaar_error_code code) {}];
+        completion:nil];
     return;
   }
   [self closeExtensionPopupForWindowID:windowID];
@@ -373,7 +373,7 @@ NSArray<NSDictionary<NSString *, id> *> *ARCVisibleShaarExtensionRows(NSString *
   if (profileID && tabID) [self shaarSubmitExtensionOperation:SHAAR_OP_EXTENSION_POPUP_CLOSE
       profileID:profileID tabID:tabID allowsProfileOnly:NO
       payload:@{@"schemaVersion": @1, @"popupId": popupID}
-      completion:^(NSString *json, shaar_error_code code) {}];
+      completion:nil];
   if (self.onExtensionPopupClosed) self.onExtensionPopupClosed(popupID);
 }
 

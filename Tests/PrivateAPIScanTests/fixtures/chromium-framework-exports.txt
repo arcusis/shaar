@@ -1,0 +1,6 @@
+Chromium Framework [arm64]:
+    -exports:
+        offset      symbol
+        0x00004000  _ChromeAppModeStart_v8
+        0x00004194  _ChromeWebAppShortcutCopierMain
+        0x00004B80  _ChromeMain

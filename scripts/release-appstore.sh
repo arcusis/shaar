@@ -281,7 +281,7 @@ if [[ $(signed_entitlement "$app" 'com.apple.security.application-groups:0') != 
   exit 1
 fi
 
-echo '==> Checking the signed bundle for private API imports and selectors'
+echo '==> Checking the signed bundle for private API imports, selectors and methods'
 "$python" scripts/check-private-api.py "$app" \
   --allowlist ThirdParty/ChromiumEngine/mas-private-api-allowlist.txt
 

@@ -1,0 +1,28 @@
+Libraries/libvk_swiftshader.dylib [arm64]:
+    -segments:
+        load-offset   segment  section       sect-size  seg-size   init/max-prot
+        0x00000000    __TEXT                             14496KB    r.x/r.x
+        0x00000B80             __text           11273368
+        0x00AC1018             __stubs            2256
+        0x00AC1900             __objc_stubs        480
+        0x00AC1AE0             __init_offsets     1020
+        0x00AC1EDC             __cstring        743166
+        0x00B775E0             __const          2800244
+        0x00E23060             __literals         7084
+        0x00E24C0C             __gcc_except_tab   5056
+        0x00E25FCC             __objc_methname     207
+        0x00E2609C             __unwind_info      5728
+        0x00E27700             __eh_frame          188
+        0x00E28000    __DATA_CONST                         736KB    rw./rw.
+        0x00E28000             __got              1896
+        0x00E28768             __const          746808
+        0x00EDECA0             __objc_imageinfo      8
+        0x00EE0000    __DATA                               256KB    rw./rw.
+        0x00EE0000             __data             3728
+        0x00EE0E90             __thread_vars       120
+        0x00EE0F08             __objc_classrefs     24
+        0x00EE0F20             __objc_selrefs      120
+        0x00EE0F98             __thread_data         8
+        0x00EE0FA0             __thread_bss         40
+        0x00EE0FD0             __bss            218336
+        0x00F164B0             __common          24296

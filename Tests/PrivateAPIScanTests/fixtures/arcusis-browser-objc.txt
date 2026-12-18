@@ -1,0 +1,7 @@
+MacOS/ArcusisBrowser [arm64]:
+    -objc:
+        @interface _TtC14ArcusisBrowser25ChromiumPageContainerView : NSView 
+          0x1003D62BC  -[_TtC14ArcusisBrowser25ChromiumPageContainerView dealloc]
+          0x1003D6424  -[_TtC14ArcusisBrowser25ChromiumPageContainerView acceptsFirstMouse:]
+          0x1003D74B0  -[_TtC14ArcusisBrowser25ChromiumPageContainerView viewDidMoveToWindow]
+        @end

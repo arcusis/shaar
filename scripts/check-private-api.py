@@ -20,19 +20,24 @@ Mach-O file in a bundle and reports:
   so a reference is a private call or an override of a private method.
 * ``undeclared-selector``: any other selector reference that no public SDK
   header declares and no class, category or protocol in the bundle defines.
-  An override of a private method without a leading underscore defines the
-  selector in the bundle, so this kind misses it.
+* ``private-override``: a method with a leading underscore that no public SDK
+  header declares, defined by a bundle class that inherits from an SDK class.
+* ``sdk-category-method``: a method that no public SDK header declares, added
+  by a bundle category to a class outside the bundle. It replaces any private
+  method of the same name.
 
-Literal ``dlsym`` names get the same two checks unless a bundle binary exports
-them.
+Literal ``dlsym`` names get the same checks as imports unless a bundle binary
+exports them.
 
 Imports that resolve to libraries inside the bundle, Swift mangled names and
-compiler-generated ABI symbols are not private API. A site-specific allowlist
-file may list further symbols or selectors, one per line.
+compiler-generated ABI symbols are not private API. An allowlist file may list
+known findings, one ``kind:name`` entry per line (see ``ALLOWLIST_KINDS``).
 
-Selectors that code builds at run time from strings (``NSSelectorFromString``,
-``sel_registerName``, key-value coding keys) have no selector reference, so a
-clean result does not prove their absence.
+Not covered: selectors that code builds at run time from strings
+(``NSSelectorFromString``, ``sel_registerName``, key-value coding keys) have
+no selector reference, and an override of a private method without a leading
+underscore looks like any other subclass method. A clean result does not prove
+the bundle is free of private API.
 """
 
 from __future__ import annotations
@@ -43,7 +48,7 @@ import os
 import re
 import subprocess
 import sys
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -93,13 +98,36 @@ COMPILER_ABI_SYMBOLS = frozenset({
 # Selectors that the compiler emits or that Swift interop defines itself.
 COMPILER_SELECTORS = frozenset({".cxx_construct", ".cxx_destruct"})
 COMPILER_SELECTOR_PREFIXES = ("__swift_",)
-OTOOL_SECTION = re.compile(r"^Contents of \([^,]+,(?P<section>[^)]+)\) section")
-OTOOL_SELECTOR_REFERENCE = re.compile(r"^\s+0x[0-9A-Fa-f]+\s+(?P<selector>\S+)\s*$")
-OTOOL_METHOD_NAME = re.compile(r"^\s+name\s+0x[0-9A-Fa-f]+\s+(?P<selector>\S+)\s*$")
-OTOOL_METHOD_TYPES = re.compile(r"^\s+types\s+0x")
+# `llvm-objdump --macho --objc-meta-data` output. Relative method lists print
+# offsets instead of names, so only the protocol list's absolute lists match
+# OBJDUMP_METHOD_NAME; `dyld_info -objc` supplies class and category methods.
+OBJDUMP_SECTION = re.compile(r"^Contents of \([^,]+,(?P<section>[^)]+)\) section")
+OBJDUMP_SELECTOR_REFERENCE = re.compile(r"^\s+0x[0-9A-Fa-f]+\s+(?P<selector>\S+)\s*$")
+OBJDUMP_METHOD_NAME = re.compile(r"^\s+name\s+0x[0-9A-Fa-f]+\s+(?P<selector>\S+)\s*$")
+OBJDUMP_METHOD_TYPES = re.compile(r"^\s+types\s+0x")
+# `dyld_info -objc` output: `@interface Class : Superclass <Protocols>` or
+# `@interface Class(Category)`, then one `0xADDR  -[Class selector]` per method.
+DYLD_CONTAINER = re.compile(
+    r"^\s+@interface (?P<owner>[^\s(]+)(?:\((?P<category>[^)]*)\))?(?:\s*:\s*(?P<superclass>\S+))?")
 DYLD_METHOD = re.compile(r"^\s+0x[0-9A-Fa-f]+\s+[-+]\[\S+ (?P<selector>[^\]\s]+)\]\s*$")
+DYLD_SELREFS_SIZE = re.compile(r"^\s+0x[0-9A-Fa-f]+\s+__objc_selrefs\s+(?P<size>\d+)\s*$")
 DLSYM_LINE = re.compile(r"^\s+\[dlsym\]\s+(?P<symbol>[^<\s]\S*)\s*$")
 EXPORT_LINE = re.compile(r"^\s+0x[0-9A-Fa-f]+\s+(?P<symbol>\S+)")
+# `dyld_info -objc` prints `(null)` for the superclass of a root class.
+NO_SUPERCLASS = "(null)"
+SWIFT_ROOT_CLASSES = frozenset({"_TtCs12_SwiftObject"})
+POINTER_SIZE = 8
+DYLD_INFO_MODES = ("-linked_dylibs", "-imports", "-exports", "-objc", "-dlsyms", "-segments")
+PRIVATE_HEADER_DIRECTORY = "PrivateHeaders"
+PRIVATE_MODULE_MAP_SUFFIX = ".private.modulemap"
+# Allowlist entry kinds. Each entry names the finding it accepts:
+#   import:_symbol               an import (not-in-sdk, not-in-headers)
+#   dlsym:name                   a literal dlsym name
+#   selector:name                a selector reference
+#   override:SDKClass selector   a private-override finding
+#   category:SDKClass selector   an sdk-category-method finding
+ALLOWLIST_KINDS = frozenset({"import", "dlsym", "selector", "override", "category"})
+DEFINITION_ALLOWLIST_KINDS = {"sdk-category-method": "category", "private-override": "override"}
 # Objective-C declarations in SDK headers: methods start a line with - or +.
 HEADER_METHOD = re.compile(r"^[ \t]*[-+][ \t]*\(", re.MULTILINE)
 HEADER_PROPERTY = re.compile(r"^[ \t]*@property\b", re.MULTILINE)
@@ -137,13 +165,32 @@ class SdkIndex:
 
 
 @dataclass(frozen=True)
+class ObjcContainer:
+    """A class or category in `dyld_info -objc` output and the selectors it defines."""
+
+    owner: str
+    category: str | None
+    superclass: str | None
+    selectors: frozenset[str]
+
+
+@dataclass(frozen=True)
 class RuntimeNames:
     """Names one binary uses or provides outside its import table."""
 
     selectors: frozenset[str]
-    methods: frozenset[str]
+    protocol_methods: frozenset[str]
+    containers: tuple[ObjcContainer, ...]
     dlsyms: frozenset[str]
     exports: frozenset[str]
+
+    @property
+    def methods(self) -> frozenset[str]:
+        return self.protocol_methods.union(*(container.selectors for container in self.containers))
+
+
+class ScanError(RuntimeError):
+    """A tool failed or its output no longer matches the parser."""
 
 
 def is_macho(path: Path) -> bool:
@@ -256,18 +303,25 @@ def header_selectors(text: str) -> set[str]:
     return {selector for selector in selectors if selector}
 
 
+def public_header_paths(sdk: Path) -> Iterator[Path]:
+    """Headers and module maps outside any PrivateHeaders directory."""
+    for root in (sdk / "System/Library/Frameworks", sdk / "usr/include"):
+        for directory, subdirectories, names in os.walk(root, followlinks=True):
+            subdirectories[:] = [name for name in subdirectories if name != PRIVATE_HEADER_DIRECTORY]
+            for name in names:
+                if name.endswith((".h", ".modulemap")) and not name.endswith(PRIVATE_MODULE_MAP_SUFFIX):
+                    yield Path(directory) / name
+
+
 def scan_sdk_headers(sdk: Path) -> tuple[set[str], set[str]]:
-    """Every identifier and every Objective-C selector the SDK headers declare."""
+    """Every identifier and every Objective-C selector the public SDK headers declare."""
     identifiers: set[str] = set()
     selectors: set[str] = set()
-    for root in (sdk / "System/Library/Frameworks", sdk / "usr/include"):
-        for directory, _, names in os.walk(root, followlinks=True):
-            for name in names:
-                if name.endswith((".h", ".modulemap")):
-                    text = (Path(directory) / name).read_text(errors="ignore")
-                    identifiers.update(IDENTIFIER.findall(text))
-                    if name.endswith(".h"):
-                        selectors |= header_selectors(text)
+    for path in public_header_paths(sdk):
+        text = path.read_text(errors="ignore")
+        identifiers.update(IDENTIFIER.findall(text))
+        if path.suffix == ".h":
+            selectors |= header_selectors(text)
     return identifiers, selectors
 
 
@@ -279,11 +333,25 @@ def load_sdk_index(sdk: Path) -> SdkIndex:
     return SdkIndex(frozenset(exports), frozenset(identifiers), frozenset(selectors))
 
 
-def load_allowlist(path: Path | None) -> set[str]:
+def allowlist_entry(kind: str, name: str) -> str:
+    return f"{kind}:{name}"
+
+
+def load_allowlist(path: Path | None) -> frozenset[str]:
+    """`kind:name` entries; `#` starts a comment. An entry without a known kind is an error."""
     if path is None:
-        return set()
-    entries = (line.split("#", 1)[0].strip() for line in path.read_text().splitlines())
-    return {entry for entry in entries if entry}
+        return frozenset()
+    entries: set[str] = set()
+    for number, line in enumerate(path.read_text().splitlines(), start=1):
+        entry = line.split("#", 1)[0].strip()
+        if not entry:
+            continue
+        kind, separator, name = entry.partition(":")
+        if not separator or kind not in ALLOWLIST_KINDS or not name.strip():
+            kinds = ", ".join(sorted(ALLOWLIST_KINDS))
+            raise ScanError(f"{path}:{number}: allowlist entry needs a kind prefix ({kinds}): {entry}")
+        entries.add(allowlist_entry(kind, " ".join(name.split())))
+    return frozenset(entries)
 
 
 def is_compiler_abi_symbol(symbol: str) -> bool:
@@ -308,12 +376,17 @@ def library_is_internal(library: str, bundle_libraries: set[str]) -> bool:
     return library in INTERNAL_LIBRARIES or library in bundle_libraries
 
 
-def classify_import(symbol: str, library: str, sdk: SdkIndex, allowlist: set[str],
+def classify_import(symbol: str, library: str, sdk: SdkIndex, allowlist: frozenset[str],
                     bundle_libraries: set[str]) -> str | None:
     """Return the finding kind for one import, or None when it is public."""
-    if (symbol in allowlist or is_compiler_abi_symbol(symbol)
+    if (allowlist_entry("import", symbol) in allowlist or is_compiler_abi_symbol(symbol)
             or library_is_internal(library, bundle_libraries)):
         return None
+    return classify_sdk_symbol(symbol, library, sdk)
+
+
+def classify_sdk_symbol(symbol: str, library: str, sdk: SdkIndex) -> str | None:
+    """Finding kind for a symbol looked up in the system libraries, or None when it is public."""
     if symbol not in sdk.exports:
         return "not-in-sdk"
     if is_swift_symbol(symbol) or library.startswith(HEADERLESS_LIBRARY_PREFIXES):
@@ -323,37 +396,61 @@ def classify_import(symbol: str, library: str, sdk: SdkIndex, allowlist: set[str
     return None
 
 
-def parse_objc_metadata(text: str) -> tuple[set[str], set[str]]:
-    """Selector references and named methods in `otool -ov` output.
+def parse_objc_metadata(text: str) -> tuple[list[str], set[str]]:
+    """Selector references and protocol methods in `llvm-objdump --macho --objc-meta-data` output.
 
-    Ivars and properties also print `name` lines, but only methods follow theirs
-    with a `types` line. Relative method lists print no names; `dyld_info -objc`
-    covers those.
+    References keep one entry per `__objc_selrefs` slot so the caller can check
+    the count. In the protocol list, protocol and property names also print
+    `name` lines, but only methods follow theirs with a `types` line.
     """
-    referenced: set[str] = set()
-    methods: set[str] = set()
+    references: list[str] = []
+    protocol_methods: set[str] = set()
     section = ""
     pending = None
     for line in text.splitlines():
-        header = OTOOL_SECTION.match(line)
+        header = OBJDUMP_SECTION.match(line)
         if header:
             section, pending = header["section"], None
-            continue
-        if section == "__objc_selrefs":
-            reference = OTOOL_SELECTOR_REFERENCE.match(line)
+        elif section == "__objc_selrefs":
+            reference = OBJDUMP_SELECTOR_REFERENCE.match(line)
             if reference:
-                referenced.add(reference["selector"])
+                references.append(reference["selector"])
+        elif section == "__objc_protolist":
+            if pending and OBJDUMP_METHOD_TYPES.match(line):
+                protocol_methods.add(pending)
+            method = OBJDUMP_METHOD_NAME.match(line)
+            pending = method["selector"] if method else None
+    return references, protocol_methods
+
+
+def selector_reference_slots(segments: str) -> int:
+    """Slots in the `__objc_selrefs` sections that `dyld_info -segments` lists, all architectures."""
+    sizes = (int(match["size"]) for match in map(DYLD_SELREFS_SIZE.match, segments.splitlines()) if match)
+    return sum(sizes) // POINTER_SIZE
+
+
+def objc_container(header: re.Match[str], selectors: set[str]) -> ObjcContainer:
+    superclass = header["superclass"]
+    return ObjcContainer(header["owner"], header["category"],
+                         None if superclass in (None, NO_SUPERCLASS) else superclass, frozenset(selectors))
+
+
+def parse_dyld_objc(text: str) -> list[ObjcContainer]:
+    """Classes and categories with their methods from `dyld_info -objc` output."""
+    containers: list[ObjcContainer] = []
+    header: re.Match[str] | None = None
+    selectors: set[str] = set()
+    for line in text.splitlines():
+        method = DYLD_METHOD.match(line)
+        if method:
+            selectors.add(method["selector"])
             continue
-        if pending and OTOOL_METHOD_TYPES.match(line):
-            methods.add(pending)
-        method = OTOOL_METHOD_NAME.match(line)
-        pending = method["selector"] if method else None
-    return referenced, methods
-
-
-def parse_dyld_methods(text: str) -> set[str]:
-    """Selectors of the methods `dyld_info -objc` lists for classes and categories."""
-    return {match["selector"] for match in map(DYLD_METHOD.match, text.splitlines()) if match}
+        if header:
+            containers.append(objc_container(header, selectors))
+        header, selectors = DYLD_CONTAINER.match(line), set()
+    if header:
+        containers.append(objc_container(header, selectors))
+    return containers
 
 
 def parse_dlsyms(text: str) -> set[str]:
@@ -368,10 +465,14 @@ def is_compiler_selector(selector: str) -> bool:
     return selector in COMPILER_SELECTORS or selector.startswith(COMPILER_SELECTOR_PREFIXES)
 
 
-def classify_selector(selector: str, sdk: SdkIndex, allowlist: set[str],
+def is_declared_selector(selector: str, sdk: SdkIndex) -> bool:
+    return selector in sdk.selectors or is_compiler_selector(selector)
+
+
+def classify_selector(selector: str, sdk: SdkIndex, allowlist: frozenset[str],
                       bundle_methods: frozenset[str]) -> str | None:
     """Return the finding kind for one selector reference, or None when it is public."""
-    if selector in allowlist or is_compiler_selector(selector) or selector in sdk.selectors:
+    if allowlist_entry("selector", selector) in allowlist or is_declared_selector(selector, sdk):
         return None
     if selector.startswith("_"):
         return "private-selector"
@@ -380,13 +481,39 @@ def classify_selector(selector: str, sdk: SdkIndex, allowlist: set[str],
     return None
 
 
-def classify_dlsym(name: str, sdk: SdkIndex, allowlist: set[str],
+def classify_dlsym(name: str, sdk: SdkIndex, allowlist: frozenset[str],
                    bundle_exports: frozenset[str]) -> str | None:
     """Return the finding kind for a literal `dlsym` name, or None when it is public."""
     symbol = f"_{name}"
-    if name in allowlist or symbol in bundle_exports:
+    if (allowlist_entry("dlsym", name) in allowlist or symbol in bundle_exports
+            or is_compiler_abi_symbol(symbol)):
         return None
-    return classify_import(symbol, "", sdk, allowlist, set())
+    return classify_sdk_symbol(symbol, "", sdk)
+
+
+def bundle_classes(containers: Iterable[ObjcContainer]) -> dict[str, str | None]:
+    """Superclass of every class the bundle defines (None for a root class)."""
+    return {container.owner: container.superclass for container in containers if container.category is None}
+
+
+def sdk_ancestor(owner: str, classes: dict[str, str | None]) -> str | None:
+    """First class outside the bundle on the superclass chain, or None for a bundle root class."""
+    seen: set[str] = set()
+    current: str | None = owner
+    while current in classes and current not in seen:
+        seen.add(current)
+        current = classes[current]
+    return current
+
+
+def definition_finding_kind(container: ObjcContainer, selector: str, sdk: SdkIndex,
+                            classes: dict[str, str | None]) -> str | None:
+    """Finding kind for a method the bundle defines on or under an SDK class, or None."""
+    if is_declared_selector(selector, sdk):
+        return None
+    if container.owner not in classes:
+        return "sdk-category-method"
+    return "private-override" if selector.startswith("_") else None
 
 
 def library_stem(path: Path) -> str:
@@ -405,32 +532,83 @@ def private_framework_references(data: bytes) -> list[str]:
     return sorted({match.group().decode("ascii", "replace") for match in pattern.finditer(data)})
 
 
+def run_tool(command: list[str]) -> subprocess.CompletedProcess[str]:
+    try:
+        return subprocess.run(command, capture_output=True, text=True, check=False)
+    except FileNotFoundError as error:
+        raise ScanError(f"{command[0]} is not installed: {error}") from error
+
+
+def check_tools() -> None:
+    """Fail with a clear message when the selected Xcode lacks a mode the scan uses."""
+    usage = run_tool(["xcrun", "dyld_info"])
+    text = usage.stdout + usage.stderr
+    missing = [mode for mode in DYLD_INFO_MODES
+               if not re.search(rf"^\s+{re.escape(mode)}\s", text, re.MULTILINE)]
+    if missing:
+        raise ScanError(f"xcrun dyld_info does not support {' '.join(missing)}; "
+                        f"select a newer Xcode with xcode-select. dyld_info said: {text.strip()[:200]}")
+    objdump = run_tool(["xcrun", "llvm-objdump", "--help"])
+    if "--objc-meta-data" not in objdump.stdout:
+        raise ScanError("xcrun llvm-objdump does not support --objc-meta-data; select a newer Xcode "
+                        f"with xcode-select. llvm-objdump said: {(objdump.stdout + objdump.stderr).strip()[:200]}")
+
+
 def run_dyld_info(mode: str, binary: Path) -> str:
-    result = subprocess.run(["xcrun", "dyld_info", mode, str(binary)],
-                            capture_output=True, text=True, check=False)
+    result = run_tool(["xcrun", "dyld_info", mode, str(binary)])
     if result.returncode != 0:
-        raise RuntimeError(f"dyld_info {mode} failed for {binary}: {result.stderr.strip()}")
+        raise ScanError(f"dyld_info {mode} failed for {binary}: {result.stderr.strip()}")
     return result.stdout
 
 
 def run_objc_metadata_dump(binary: Path) -> str:
-    """`otool -ov` output. otool itself reads `Name (Alerts)` as an archive member."""
-    result = subprocess.run(["xcrun", "llvm-objdump", "--macho", "--objc-meta-data", str(binary)],
-                            capture_output=True, text=True, check=False)
+    """`llvm-objdump --objc-meta-data` for every architecture.
+
+    otool reads a path that ends in `Name (Alerts)` as an archive member, so the
+    scan cannot use `otool -ov`.
+    """
+    result = run_tool(["xcrun", "llvm-objdump", "--macho", "--arch=all", "--objc-meta-data", str(binary)])
     if result.returncode != 0:
-        raise RuntimeError(f"llvm-objdump failed for {binary}: {result.stderr.strip()}")
+        raise ScanError(f"llvm-objdump failed for {binary}: {result.stderr.strip()}")
     return result.stdout
 
 
+def read_objc_metadata(binary: Path) -> tuple[list[str], set[str]]:
+    """Selector references and protocol methods; fails when the parse misses a reference."""
+    references, protocol_methods = parse_objc_metadata(run_objc_metadata_dump(binary))
+    slots = selector_reference_slots(run_dyld_info("-segments", binary))
+    if len(references) != slots:
+        raise ScanError(f"{binary}: __objc_selrefs holds {slots} selector references but the "
+                        f"llvm-objdump output parsed to {len(references)}; the parser no longer "
+                        "matches the tool's output format")
+    return references, protocol_methods
+
+
 def read_runtime_names(binary: Path) -> RuntimeNames:
-    selectors, methods = parse_objc_metadata(run_objc_metadata_dump(binary))
-    methods |= parse_dyld_methods(run_dyld_info("-objc", binary))
-    return RuntimeNames(frozenset(selectors), frozenset(methods),
+    references, protocol_methods = read_objc_metadata(binary)
+    return RuntimeNames(frozenset(references), frozenset(protocol_methods),
+                        tuple(parse_dyld_objc(run_dyld_info("-objc", binary))),
                         frozenset(parse_dlsyms(run_dyld_info("-dlsyms", binary))),
                         frozenset(parse_exports(run_dyld_info("-exports", binary))))
 
 
-def scan_runtime_names(name: str, names: RuntimeNames, sdk: SdkIndex, allowlist: set[str],
+def scan_definitions(name: str, containers: Iterable[ObjcContainer], sdk: SdkIndex,
+                     allowlist: frozenset[str], classes: dict[str, str | None]) -> list[Finding]:
+    """Methods one binary adds to an SDK class or overrides under one."""
+    findings = []
+    for container in containers:
+        ancestor = sdk_ancestor(container.owner, classes)
+        if ancestor is None or ancestor in SWIFT_ROOT_CLASSES:
+            continue
+        for selector in container.selectors:
+            kind = definition_finding_kind(container, selector, sdk, classes)
+            if kind and allowlist_entry(DEFINITION_ALLOWLIST_KINDS[kind],
+                                        f"{ancestor} {selector}") not in allowlist:
+                findings.append(Finding(name, kind, ancestor, selector))
+    return findings
+
+
+def scan_runtime_names(name: str, names: RuntimeNames, sdk: SdkIndex, allowlist: frozenset[str],
                        bundle_methods: frozenset[str], bundle_exports: frozenset[str]) -> list[Finding]:
     """Selector references and dlsym lookups of one binary."""
     findings = []
@@ -445,7 +623,7 @@ def scan_runtime_names(name: str, names: RuntimeNames, sdk: SdkIndex, allowlist:
     return findings
 
 
-def scan_binary(binary: Path, bundle: Path, sdk: SdkIndex, allowlist: set[str],
+def scan_binary(binary: Path, bundle: Path, sdk: SdkIndex, allowlist: frozenset[str],
                 bundle_libraries: set[str]) -> list[Finding]:
     """Import table and load command findings for one Mach-O file."""
     name = str(binary.relative_to(bundle))
@@ -460,17 +638,21 @@ def scan_binary(binary: Path, bundle: Path, sdk: SdkIndex, allowlist: set[str],
     return findings
 
 
-def scan_bundle(bundle: Path, sdk: SdkIndex, allowlist: set[str]) -> tuple[list[Path], list[Finding]]:
+def scan_bundle(bundle: Path, sdk: SdkIndex,
+                allowlist: frozenset[str]) -> tuple[list[Path], list[Finding]]:
     binaries = find_machos(bundle)
     bundle_libraries = {library_stem(path) for path in binaries}
     runtime_names = {binary: read_runtime_names(binary) for binary in binaries}
     bundle_methods = frozenset().union(*(names.methods for names in runtime_names.values()))
     bundle_exports = frozenset().union(*(names.exports for names in runtime_names.values()))
+    classes = bundle_classes(container for names in runtime_names.values() for container in names.containers)
     findings: list[Finding] = []
     for binary in binaries:
+        name = str(binary.relative_to(bundle))
+        names = runtime_names[binary]
         findings += scan_binary(binary, bundle, sdk, allowlist, bundle_libraries)
-        findings += scan_runtime_names(str(binary.relative_to(bundle)), runtime_names[binary],
-                                       sdk, allowlist, bundle_methods, bundle_exports)
+        findings += scan_runtime_names(name, names, sdk, allowlist, bundle_methods, bundle_exports)
+        findings += scan_definitions(name, names.containers, sdk, allowlist, classes)
     return binaries, sorted(set(findings), key=lambda f: (f.kind, f.library, f.symbol, f.binary))
 
 
@@ -493,7 +675,7 @@ def parse_arguments(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("bundle", type=Path, help="app, framework or directory to scan")
     parser.add_argument("--sdk", type=Path, help="SDK path (default: xcrun --show-sdk-path)")
     parser.add_argument("--allowlist", type=Path,
-                        help="file of extra allowed symbols or selectors, one per line")
+                        help="file of known findings, one kind:name entry per line")
     parser.add_argument("--json", type=Path, dest="json_output", help="also write findings as JSON")
     return parser.parse_args(argv)
 
@@ -503,8 +685,14 @@ def main(argv: list[str]) -> int:
     if not args.bundle.is_dir():
         print(f"error: not a directory: {args.bundle}", file=sys.stderr)
         return 2
-    sdk = load_sdk_index(args.sdk or default_sdk_path())
-    binaries, findings = scan_bundle(args.bundle, sdk, load_allowlist(args.allowlist))
+    try:
+        allowlist = load_allowlist(args.allowlist)
+        check_tools()
+        sdk = load_sdk_index(args.sdk or default_sdk_path())
+        binaries, findings = scan_bundle(args.bundle, sdk, allowlist)
+    except ScanError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
     if args.json_output:
         args.json_output.write_text(json.dumps([f.__dict__ for f in findings], indent=2) + "\n")
     print(f"scanned {len(binaries)} Mach-O files")
@@ -513,7 +701,7 @@ def main(argv: list[str]) -> int:
         print(report)
         print(f"FAIL: {len(report.splitlines())} distinct private API findings", file=sys.stderr)
         return 1
-    print("OK: no private API imports or selectors found")
+    print("OK: no private API imports, selectors or methods found")
     return 0
 
 

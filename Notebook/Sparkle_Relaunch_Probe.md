@@ -24,7 +24,7 @@ python3 scripts/probe-sparkle-relaunch.py --app build/Shaar.app [--new-app OTHER
 ```
 
 - It copies the bundle twice, as the old build 1 and the new build 2. Both copies get a fixture Ed25519 key, generated in pure Python, and `LSEnvironment` `SHAAR_ENGINE_TESTING=1` for the mock keychain. They use the engine-preview identity, the only one that honours `ShaarDataFolderName`, with a unique data folder.
-- It serves the signed archive from a loopback appcast. The Info.plist feed stays HTTPS for `UpdateFeed`; the preference domain points Sparkle at the loopback feed. The runner exports the domain first, restores it afterwards and refuses to start while a Shaar Engine Preview is running.
+- It serves the signed archive from a loopback appcast. The Info.plist feed stays HTTPS for `UpdateFeed`; the preference domain points Sparkle at the loopback feed. The runner exports the domain first and restores it afterwards. It also removes the identity's `Caches` and `HTTPStorages` folders if the run created them. It refuses to start while a Shaar Engine Preview is running.
 - It seeds two loopback tabs and turns on "Warn before quitting".
 - It launches the old app with `scripts/sparkle_relaunch_driver.m`, compiled into a dylib and loaded with `DYLD_INSERT_LIBRARIES`. The dylib replaces Sparkle's user driver with a hidden one that chooses Install Update and then Install and Relaunch. `--interface standard` keeps Sparkle's real alerts and presses their buttons in process. The dylib only logs the app's own `terminate:`, runtime quit and engine events.
 - Each case requires all of these, with no external kill:

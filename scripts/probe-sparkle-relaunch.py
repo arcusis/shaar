@@ -383,6 +383,10 @@ def run_probe(old_app: Path, new_app: Path, evidence: Path, exit_bound: float,
     data_folder = f"Shaar Relaunch Probe {uuid.uuid4().hex[:12]}"
     data = Path.home() / "Library/Application Support" / data_folder
     cache = Path.home() / "Library/Caches" / data_folder
+    # Sparkle and URL loading cache under the bundle identifier; remove what this run creates.
+    identity_folders = [Path.home() / "Library" / area / FIXTURE_IDENTIFIER
+                        for area in ("Caches", "HTTPStorages")]
+    created_folders = [folder for folder in identity_folders if not folder.exists()]
     work = Path(tempfile.mkdtemp(prefix="shaar-relaunch-")).resolve()
     print(f"Work directory: {work}; data folder: {data}", flush=True)
     preferences = PreferenceDomain(work / "preferences-backup.plist")
@@ -470,8 +474,8 @@ def run_probe(old_app: Path, new_app: Path, evidence: Path, exit_bound: float,
                            capture_output=True)
         if (data / "workspace.json").exists():
             shutil.copyfile(data / "workspace.json", evidence / "workspace-after.json")
-        shutil.rmtree(data, ignore_errors=True)
-        shutil.rmtree(cache, ignore_errors=True)
+        for folder in (data, cache, *created_folders):
+            shutil.rmtree(folder, ignore_errors=True)
         shutil.rmtree(work, ignore_errors=True)
     result["driverEvents"] = driver_events(log)
     return result

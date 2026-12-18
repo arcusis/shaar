@@ -43,22 +43,6 @@ bool IsSharedArea(StorageAreaNamespace area) {
          area == StorageAreaNamespace::kSession;
 }
 
-std::vector<Profile*> LoadedRegularProfiles() {
-  std::vector<Profile*> regular;
-  if (!g_browser_process || !g_browser_process->profile_manager())
-    return regular;
-  for (Profile* profile :
-       g_browser_process->profile_manager()->GetLoadedProfiles()) {
-    // Guest and system profiles are loaded but never counted among the
-    // profiles on disk, so letting them in would make "every profile is
-    // loaded" true while a real profile is still unloaded.
-    if (profile && !profile->IsOffTheRecord() && !profile->IsGuestSession() &&
-        !profile->IsSystemProfile())
-      regular.push_back(profile);
-  }
-  return regular;
-}
-
 size_t KnownProfileCount() {
   if (!g_browser_process || !g_browser_process->profile_manager())
     return 0;
@@ -113,6 +97,22 @@ GlobalExtensionStorage*& InstalledInstance() {
 }
 
 }  // namespace
+
+std::vector<Profile*> LoadedRegularProfiles() {
+  std::vector<Profile*> regular;
+  if (!g_browser_process || !g_browser_process->profile_manager())
+    return regular;
+  for (Profile* profile :
+       g_browser_process->profile_manager()->GetLoadedProfiles()) {
+    // Guest and system profiles are loaded but never counted among the
+    // profiles on disk, so letting them in would make "every profile is
+    // loaded" true while a real profile is still unloaded.
+    if (profile && !profile->IsOffTheRecord() && !profile->IsGuestSession() &&
+        !profile->IsSystemProfile())
+      regular.push_back(profile);
+  }
+  return regular;
+}
 
 GlobalExtensionStorage::GlobalExtensionStorage(Environment environment)
     : environment_(std::move(environment)) {

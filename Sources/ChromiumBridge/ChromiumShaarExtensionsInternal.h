@@ -40,6 +40,10 @@ NS_ASSUME_NONNULL_BEGIN
 - (nullable NSView *)shaarExtensionPopupViewForID:(NSString *)popupID
                                          windowID:(NSString *)windowID;
 - (void)shaarExtensionEvent:(const shaar_event *)event payload:(NSDictionary *)payload;
+/// `installCompleted` or `installFailed` for a global extension the engine installed on its own.
+- (void)shaarSharedExtensionInstallEvent:(nullable NSString *)kind
+                                 payload:(NSDictionary *)payload
+                               profileID:(NSString *)profileID;
 - (void)shaarForgetExtensionListForProfileID:(NSString *)profileID;
 /// True when the loaded engine implements the global extension storage op (ABI minor 20).
 - (BOOL)nativeGlobalExtensionsSupported;

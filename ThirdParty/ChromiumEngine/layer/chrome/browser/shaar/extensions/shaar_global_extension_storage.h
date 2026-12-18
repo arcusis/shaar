@@ -22,6 +22,9 @@ namespace shaar::extensions_host {
 
 class SharedValueStoreCache;
 
+// The loaded profiles that are neither off the record, guest nor system.
+std::vector<Profile*> LoadedRegularProfiles();
+
 // Browser-wide chrome.storage areas for global extensions.
 //
 // A global extension is not tied to a profile: its local, sync and session

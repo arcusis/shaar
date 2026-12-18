@@ -810,6 +810,8 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     case SHAAR_EVENT_EXTENSION:
       if ([kind isEqualToString:@"installRequested"])
         [self receiveExtensionInstallEvent:event payload:payload profileID:profileID tabID:tabID];
+      else
+        [self shaarSharedExtensionInstallEvent:kind payload:payload profileID:profileID];
       break;
     case SHAAR_EVENT_DEVTOOLS:
       [self handleDevToolsEvent:event kind:kind payload:payload data:data tabID:tabID

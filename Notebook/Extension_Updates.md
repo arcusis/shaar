@@ -1,12 +1,12 @@
 # Extension updates
 
-Installed Chrome Web Store extensions update through Chromium's extension updater. When a profile's installed extensions load, the updater checks once (after browser startup completes) and then about every five hours. Web Store items go through `update_client`, which speaks the JSON update protocol 4.0. Extensions with their own update URL use the older XML downloader. The same XML downloader also installs pending items, such as global extensions added to a profile ([[Shared_Extension_Home]]).
+Installed Chrome Web Store extensions update through Chromium's extension updater. When a profile's installed extensions load, the updater checks once (after browser startup completes) and then about every five hours. Web Store items go through `update_client`, which speaks the JSON update protocol 4.0. Extensions with their own update URL use the older XML downloader, which ungoogled-chromium stops from fetching anything (`disable-webstore-urls.patch` removes the loop that starts its manifest fetches). Pending installs, such as a global extension missing from a profile, would also go through it, so Shaar installs those with a direct Web Store download instead ([[Shared_Extension_Home]], #3794).
 
 ## Why updates never ran (#3896)
 
 Two upstream ungoogled-chromium changes blocked them:
 
-- `patches/core/ungoogled-chromium/block-requests.patch` puts a bare `return;` at the top of `UpdateCheckerImpl::CheckForUpdates` (`components/update_client/update_checker.cc`). Every `update_client` check stops before any request and its callback never runs. Installs still worked because they use the XML downloader.
+- `patches/core/ungoogled-chromium/block-requests.patch` puts a bare `return;` at the top of `UpdateCheckerImpl::CheckForUpdates` (`components/update_client/update_checker.cc`). Every `update_client` check stops before any request and its callback never runs.
 - Domain substitution turns the default JSON endpoint into `update.9oo91eapis.qjz9zk`, which does not resolve.
 
 Patch `0182-shaar-web-store-extension-updates.patch` fixes both, for the extension updater only:

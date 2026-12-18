@@ -32,10 +32,13 @@
 #include "chrome/browser/extensions/updater/extension_updater.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/shaar/engine/shaar_engine_context.h"
+#include "chrome/browser/shaar/engine/shaar_event_bridge.h"
 #include "chrome/browser/shaar/extensions/shaar_extension_install.h"
+#include "chrome/browser/shaar/extensions/shaar_shared_extension_install.h"
 #include "chrome/browser/shaar/lifecycle/shaar_lifecycle.h"
 #include "chrome/browser/ui/browser.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
+#include "components/version_info/version_info.h"
 #include "content/public/browser/host_zoom_map.h"
 #include "content/public/browser/web_contents.h"
 #include "extensions/browser/disable_reason.h"
@@ -224,6 +227,9 @@ bool SharedHomeVersionSatisfied(std::string_view installed,
          installed_version.CompareTo(approved_version) >= 0;
 }
 
+// Updates an installed but outdated copy. Installed Web Store extensions
+// update through update_client, which patch 0182 enables. A missing copy uses
+// InstallMissingSharedExtension instead (see shaar_shared_extension_install.h).
 void TriggerImmediateSharedExtensionUpdate(
     Profile* profile,
     extensions::ExtensionService* service,
@@ -241,6 +247,54 @@ void TriggerImmediateSharedExtensionUpdate(
   if (service)
     service->CheckForUpdatesSoon();
 }
+
+namespace {
+
+void ReportSharedHomeInstall(
+    shaar_engine* engine,
+    const std::string& profile_id,
+    const std::string& extension_id,
+    shaar::extensions_host::SharedHomeInstallOutcome outcome) {
+  // The engine may have shut down while the download ran.
+  if (engine != shaar::lifecycle::ActiveEngine())
+    return;
+  const std::optional<std::string> payload =
+      shaar::extensions_host::SharedHomeInstallEventPayload(extension_id,
+                                                            outcome);
+  if (!payload)
+    return;
+  shaar::EmitEvent(engine, SHAAR_EVENT_EXTENSION,
+                   {profile_id.data(), profile_id.size()}, {}, {}, {},
+                   {payload->data(), payload->size()});
+}
+
+// Downloads the Web Store CRX and installs it without a prompt, but only
+// within what the user approved: the approved version, or a newer one that
+// asks for no more permissions than an approved copy in another loaded
+// profile. The app hears the result as an installCompleted or installFailed
+// extension event.
+void InstallMissingSharedExtension(shaar_engine* engine,
+                                   std::string_view profile_id,
+                                   Profile* profile,
+                                   const std::string& extension_id,
+                                   const std::string& approved_version) {
+  base::Version version(approved_version);
+  std::optional<base::DictValue> manifest =
+      shaar::extensions_host::FindApprovedSharedHomeManifest(
+          profile, extension_id, version);
+  shaar::extensions_host::StartSharedHomeInstall(
+      profile, extension_id,
+      shaar::extensions_host::SharedHomeCrxDownloadURL(
+          extension_urls::GetWebstoreUpdateUrl(), extension_id,
+          version_info::GetVersionNumber()),
+      shaar::extensions_host::CreateWebStoreInstallSteps(
+          profile, shaar::extensions_host::SharedHomeApproval(
+                       std::move(version), std::move(manifest))),
+      base::BindOnce(&ReportSharedHomeInstall, engine, std::string(profile_id),
+                     extension_id));
+}
+
+}  // namespace
 
 shaar_error_code HandleExtensionsOperation(shaar::ShaarEngineContext* context,
                                            shaar_engine* engine,
@@ -605,15 +659,18 @@ shaar_error_code HandleExtensionsOperation(shaar::ShaarEngineContext* context,
         if (!service || !pending)
           return Fail(SHAAR_NOT_READY, "extension installer is unavailable",
                       error);
+        // The pending entry limits the install to a regular extension.
+        const std::string& version = *input.FindString("approvedVersion");
         if (!pending->IsIdPending(*id)) {
-          const std::string& version = *input.FindString("approvedVersion");
           if (!pending->AddFromSync(*id, extension_urls::GetWebstoreUpdateUrl(),
                                     base::Version(version), &IsRegularExtension,
                                     false))
             return Fail(SHAAR_POLICY_BLOCKED, "extension install was blocked",
                         error);
         }
-        TriggerImmediateSharedExtensionUpdate(profile, service, *id);
+        InstallMissingSharedExtension(
+            engine, context->profile_services->ProfileID(engine, scope.profile),
+            profile, *id, version);
         ReplyLater({reply, reply_context, request_id}, SHAAR_OK,
                    "{\"schemaVersion\":1,\"queued\":true}");
         return SHAAR_OK;

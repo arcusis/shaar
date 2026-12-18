@@ -198,6 +198,52 @@ struct ProfileAccountSignInTests {
     #expect(!events.router.owns(.savePrompt, id: "105"))
   }
 
+  /// Drives the watcher's real polls, so its coverage does not depend on how long other
+  /// tests happen to keep a sign-in window alive.
+  @Test func googleSignInReadsTheAccountListAndFinishesWithTheFirstAccount() async throws {
+    let runtime = SignInWindowTestRuntime()
+    let events = BrowserRuntimeEvents(runtime: runtime)
+    let flow = try ProfileAccountSignIn(
+      events: events, profile: BrowserProfile(id: UUID(), name: "Work"),
+      provider: .google, purpose: .signIn, visible: false)
+    flow.store.library.onLoad = nil
+    defer { flow.cancel() }
+    var accounts: [ConnectedAccount?] = []
+    flow.onFinished = { accounts.append($0) }
+    let tab = try #require(flow.store.session.selectedSpace.selectedTab)
+    await waitForTabOwner(events.router, tabID: tab.id, windowID: flow.engine.windowID)
+
+    runtime.onTabChanged?(
+      tab.id.uuidString, "https://myaccount.google.com/", "Google Account", false, false, false)
+    await waitUntil { !runtime.navigations.isEmpty }
+    #expect(runtime.navigations == [GoogleAccountList.url.absoluteString])
+
+    runtime.evaluationResult = try googleAccountListResult(email: "ada@example.com", name: "Ada")
+    runtime.onTabChanged?(
+      tab.id.uuidString, GoogleAccountList.url.absoluteString, "", false, false, false)
+    await waitUntil { !accounts.isEmpty }
+
+    #expect(accounts.count == 1)
+    #expect(accounts.first??.email == "ada@example.com")
+    #expect(accounts.first??.name == "Ada")
+    #expect(runtime.navigations == [GoogleAccountList.url.absoluteString])
+    #expect(runtime.closedIDs == [flow.engine.windowID])
+  }
+
+  private func waitUntil(_ condition: () -> Bool) async {
+    for _ in 0..<1_000 where !condition() {
+      try? await Task.sleep(for: .milliseconds(10))
+    }
+  }
+
+  /// The page script's reply as the engine returns it: the list body as a JSON string.
+  private func googleAccountListResult(email: String, name: String) throws -> String {
+    let entry: [Any] = ["gaia.l.a", 1, name, email, ""]
+    let body = try JSONSerialization.data(withJSONObject: ["gaia.l.a.r", [entry]])
+    let result = try JSONEncoder().encode(String(decoding: body, as: UTF8.self))
+    return String(decoding: result, as: UTF8.self)
+  }
+
   private func waitForTabOwner(
     _ router: BrowserRuntimeRouter, tabID: UUID, windowID: String
   ) async {
@@ -316,6 +362,9 @@ private final class SignInWindowTestRuntime: ARCChromiumRuntime, @unchecked Send
   var closedIDs: [String] = []
   var tabWindows: [String: String] = [:]
   var resolvedSavePrompts: [String] = []
+  var tabProfiles: [String: String] = [:]
+  var navigations: [String] = []
+  var evaluationResult: String?
 
   override func isWindowOpenID(_ windowID: String) -> Bool {
     MainActor.assumeIsolated { windows[windowID] != nil }
@@ -329,8 +378,34 @@ private final class SignInWindowTestRuntime: ARCChromiumRuntime, @unchecked Send
   {
     MainActor.assumeIsolated {
       tabWindows[tabID] = windowID
+      tabProfiles[tabID] = profileID
     }
   }
+
+  override func profileID(forTabID tabID: String) -> String? {
+    MainActor.assumeIsolated { tabProfiles[tabID] }
+  }
+
+  override func navigateTabID(
+    _ tabID: String, profileID: String, windowID: String, url: String
+  ) -> Bool {
+    MainActor.assumeIsolated {
+      navigations.append(url)
+      return true
+    }
+  }
+
+  override func evaluate(
+    inTabID tabID: String, script: String, completion: @escaping (String?) -> Void
+  ) {
+    completion(MainActor.assumeIsolated { evaluationResult })
+  }
+
+  override func beginDeveloperSession(
+    forTabID tabID: String, profileID: String, windowID: String
+  ) -> Bool { false }
+
+  override func endDeveloperSession(forTabID tabID: String, profileID: String, windowID: String) {}
 
   override func windowID(forTabID tabID: String) -> String? {
     MainActor.assumeIsolated { tabWindows[tabID] }

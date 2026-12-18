@@ -1,0 +1,75 @@
+# Copyright 2026 The Shaar Authors
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+import("../../../../scripts/build/ninja/devtools_entrypoint.gni")
+import("../../../../scripts/build/ninja/devtools_module.gni")
+import("../../visibility.gni")
+
+devtools_ui_module("server_log") {
+  sources = [
+    "LogTail.ts",
+    "ServerLogConsole.ts",
+    "ServerLogPanel.ts",
+    "ServerLogTap.ts",
+  ]
+
+  ts_deps = [
+    "../../../core/i18n:bundle",
+    "../../../core/platform:bundle",
+    "../../../core/sdk:bundle",
+    "../../../generated",
+    "../../../ui/legacy:bundle",
+    "../../../ui/lit:bundle",
+  ]
+}
+
+devtools_entrypoint("bundle") {
+  entrypoint = "server-log.ts"
+
+  ts_deps = [ ":server_log" ]
+
+  visibility = [
+    ":*",
+    "..:*",
+    "../*",
+    "../../../entrypoints/*",
+  ]
+
+  visibility += devtools_panels_visibility
+}
+
+devtools_entrypoint("meta") {
+  entrypoint = "server-log-meta.ts"
+
+  ts_deps = [
+    ":bundle",
+    "../../../core/i18n:bundle",
+    "../../../ui/legacy:bundle",
+  ]
+
+  visibility = [
+    ":*",
+    "..:*",
+    "../../../entrypoints/*",
+  ]
+}
+
+ts_library("unittests") {
+  testonly = true
+
+  sources = [
+    "LogTail.test.ts",
+    "ServerLogConsole.test.ts",
+    "ServerLogPanel.test.ts",
+    "ServerLogTap.test.ts",
+  ]
+
+  ts_deps = [
+    ":bundle",
+    "../../../core/sdk:bundle",
+    "../../../generated",
+    "../../../testing",
+    "../../../ui/legacy:bundle",
+  ]
+}

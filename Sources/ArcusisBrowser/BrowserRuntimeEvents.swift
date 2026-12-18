@@ -15,6 +15,9 @@ final class BrowserRuntimeEvents {
   var onTabClosed: ((String, String) -> Void)?
   var onQuitRequested: (() -> Void)?
   var onQuitCancelled: (() -> Void)?
+  /// True while Sparkle's Install and Relaunch quits the app. Every window's engine reads it, so
+  /// main, mini and sign-in windows all show Shaar's update sheet.
+  var isUpdateRelaunchPending: () -> Bool = { false }
   var onWindowRequest: (@MainActor @Sendable (String, String, Bool) -> String?)? {
     didSet { runtime.onWindowRequest = onWindowRequest }
   }

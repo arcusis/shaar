@@ -2446,6 +2446,30 @@
         "he": { "stringUnit": { "state": "translated", "value": "לעזוב את הדף?" } }
       }
     },
+    "%@ may have unsaved changes.": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "%@ may have unsaved changes." } },
+        "he": { "stringUnit": { "state": "translated", "value": "ייתכן שב-%@ יש שינויים שלא נשמרו." } }
+      }
+    },
+    "Install the update and quit anyway?": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Install the update and quit anyway?" } },
+        "he": { "stringUnit": { "state": "translated", "value": "להתקין את העדכון ולצאת בכל זאת?" } }
+      }
+    },
+    "Install and Relaunch": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Install and Relaunch" } },
+        "he": { "stringUnit": { "state": "translated", "value": "התקנה והפעלה מחדש" } }
+      }
+    },
+    "Not Now": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Not Now" } },
+        "he": { "stringUnit": { "state": "translated", "value": "לא עכשיו" } }
+      }
+    },
     "This page says": {
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "This page says" } },

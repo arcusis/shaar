@@ -37,6 +37,18 @@ def swift_source_files(root: Path, scope: str = "full", *, tracked: bool = True,
             and (scope == "full" or not name.startswith("Sources/ShaarVerification/"))}
 
 
+def swift_package_pins(root: Path) -> list[dict]:
+    """Dependency pins from the committed SwiftPM lockfile. A lockfile without pins is an error."""
+    try:
+        lockfile = json.loads((root / "Package.resolved").read_text())
+    except json.JSONDecodeError as error:
+        raise ValueError(f"Package.resolved is not valid JSON: {error}") from error
+    pins = lockfile.get("pins") if isinstance(lockfile, dict) else None
+    if not isinstance(pins, list) or not pins:
+        raise ValueError("Package.resolved has no dependency pins")
+    return pins
+
+
 def file_sha256(path: Path) -> str:
     with path.open("rb") as source:
         return hashlib.file_digest(source, "sha256").hexdigest()

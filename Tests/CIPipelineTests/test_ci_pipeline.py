@@ -1311,6 +1311,30 @@ class SupplyChainTests(unittest.TestCase):
             (actions / "action.yml").write_text(f"steps:\n  - uses: actions/checkout@{'a' * 40}\n")
             self.assertEqual(PINS.pin_errors(root), [])
 
+    def test_pin_check_reports_empty_and_floating_swift_lockfiles(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / ".github").mkdir()
+            for lock in ({}, {"pins": []}, []):
+                (root / "Package.resolved").write_text(json.dumps(lock))
+                self.assertEqual(PINS.pin_errors(root), ["Package.resolved has no dependency pins"])
+            (root / "Package.resolved").write_text("")
+            self.assertEqual(PINS.pin_errors(root), [
+                "Package.resolved is not valid JSON: Expecting value: line 1 column 1 (char 0)"])
+            (root / "Package.resolved").write_text(json.dumps({"pins": [
+                {"identity": "floating", "state": {"branch": "main", "revision": "a" * 40}},
+                {"identity": "exact", "state": {"revision": "b" * 40, "version": "1.0"}},
+            ]}))
+            self.assertEqual(PINS.pin_errors(root), ["Unpinned Swift dependency: floating"])
+
+    def test_sbom_and_sparkle_fixture_read_swift_pins_through_the_shared_helper(self):
+        from ci_support import swift_package_pins
+        self.assertTrue(all(pin["state"]["revision"] for pin in swift_package_pins(ROOT)))
+        for script in ("ci-sbom.py", "sparkle_fixture.py", "ci-checks.py"):
+            source = (ROOT / "scripts" / script).read_text()
+            self.assertIn("swift_package_pins(", source, script)
+            self.assertNotIn('"Package.resolved"', source, script)
+
     def test_pins_only_rejects_other_ci_check_modes(self):
         for option in ("--snapshot-only", "--docs-only", "--skip-python"):
             with self.subTest(option=option), patch.object(PINS, "pin_errors", return_value=[]), \

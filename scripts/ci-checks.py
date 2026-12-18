@@ -6,18 +6,17 @@
 """Shared fast gates. Missing tools or checks fail rather than silently skipping."""
 
 import argparse
-import json
 import os
 import re
 import subprocess
 import sys
 from pathlib import Path
 
-from ci_support import Commands, ROOT
+from ci_support import Commands, ROOT, swift_package_pins
 from git_content import snapshot, working_tree_id
 
 
-def pin_errors(root: Path) -> list[str]:
+def action_pin_errors(root: Path) -> list[str]:
     errors = []
     for path in sorted((root / ".github").rglob("*.y*ml")):
         for number, line in enumerate(path.read_text().splitlines(), 1):
@@ -27,14 +26,24 @@ def pin_errors(root: Path) -> list[str]:
             action = match[1].split(" #", 1)[0].strip("\"'")
             if not (action.startswith("./") or re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", action)):
                 errors.append(f"{path.relative_to(root)}:{number}: action must use a full SHA")
-    lock = json.loads((root / "Package.resolved").read_text())
-    if not lock.get("pins"):
-        errors.append("Package.resolved has no dependency pins")
-    for pin in lock.get("pins", []):
-        state = pin.get("state", {})
-        if not re.fullmatch(r"[0-9a-f]{40}", state.get("revision", "")) or not state.get("version"):
-            errors.append(f"Unpinned Swift dependency: {pin.get('identity')}")
     return errors
+
+
+def swift_pin_errors(root: Path) -> list[str]:
+    try:
+        pins = swift_package_pins(root)
+    except ValueError as error:
+        return [str(error)]
+    return [f"Unpinned Swift dependency: {pin.get('identity')}" for pin in pins if not is_exact_pin(pin)]
+
+
+def is_exact_pin(pin: dict) -> bool:
+    state = pin.get("state", {})
+    return bool(re.fullmatch(r"[0-9a-f]{40}", state.get("revision", "")) and state.get("version"))
+
+
+def pin_errors(root: Path) -> list[str]:
+    return action_pin_errors(root) + swift_pin_errors(root)
 
 
 def tracked_shell_files() -> list[str]:

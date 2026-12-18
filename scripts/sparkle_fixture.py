@@ -26,7 +26,7 @@ import uuid
 import xml.etree.ElementTree as ET
 import zipfile
 
-from ci_support import ROOT
+from ci_support import ROOT, swift_package_pins
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat, PublicFormat
 
@@ -201,8 +201,7 @@ def seal_driver_framework(framework: Path) -> None:
 
 
 def build_driver(work: Path, framework: Path, checkout: Path, evidence: Path) -> Path:
-    pin = next(item for item in json.loads((ROOT / "Package.resolved").read_text())["pins"]
-               if item["identity"].lower() == "sparkle")
+    pin = next(item for item in swift_package_pins(ROOT) if item["identity"].lower() == "sparkle")
     revision = subprocess.check_output(["git", "-C", str(checkout), "rev-parse", "HEAD"], text=True).strip()
     if revision != pin["state"]["revision"]:
         raise ValueError("Sparkle CLI checkout differs from the committed SwiftPM pin")

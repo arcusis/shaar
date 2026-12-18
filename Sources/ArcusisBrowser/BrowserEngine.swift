@@ -1637,6 +1637,12 @@ final class BrowserEngine {
       events.resolveInstall(id, windowID: windowID, accepted: false)
       return
     }
+    // The engine routes every Web Store, CRX and repair install through this request.
+    guard DistributionChannel.current.allowsExtensionInstalls else {
+      events.resolveInstall(id, windowID: windowID, accepted: false)
+      notice = ExtensionInstallNotice.installsUnavailable
+      return
+    }
     let kind = (payload["type"] as? String).flatMap(ExtensionInstallKind.init(rawValue:))
     if kind != .permissions {
       extensionPanel = nil

@@ -185,18 +185,40 @@ struct ExtensionManagerPanel: View {
         model: model, canRun: store.session.selectedPage != nil,
         run: { engine.executeExtension($0) }, showDetails: { detailID = $0 })
       Divider()
-      Button {
-        engine.extensionPanel = nil
-        store.perform(.open(BrowserExtension.storeCatalogURL))
-      } label: {
-        Label(PanelsL10n.string("Add Extensions…"), systemImage: "plus")
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .contentShape(Rectangle())
+      if model.allowsInstalls {
+        addButton
+      } else {
+        ExtensionInstallsUnavailableNote()
+          .padding(.horizontal, 16)
+          .padding(.vertical, 12)
       }
-      .buttonStyle(.plain)
-      .padding(.horizontal, 16)
-      .padding(.vertical, 12)
     }
+  }
+
+  private var addButton: some View {
+    Button {
+      engine.extensionPanel = nil
+      store.perform(.open(BrowserExtension.storeCatalogURL))
+    } label: {
+      Label(PanelsL10n.string("Add Extensions…"), systemImage: "plus")
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .padding(.horizontal, 16)
+    .padding(.vertical, 12)
+  }
+}
+
+/// Takes the place of every Add Extensions control in the Mac App Store build.
+struct ExtensionInstallsUnavailableNote: View {
+  var body: some View {
+    Text(ExtensionInstallNotice.installsUnavailable)
+      .font(.caption)
+      .foregroundStyle(.secondary)
+      .fixedSize(horizontal: false, vertical: true)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .accessibilityIdentifier("extensions.installsUnavailable")
   }
 }
 

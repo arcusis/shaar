@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import AppKit
+import BrowserCore
 import SwiftUI
 import XCTest
 
@@ -42,6 +43,34 @@ final class ExtensionManagerVisualTests: XCTestCase {
       _ = try await mounted.capture(
         to: root.appendingPathComponent("extension-manager-\(name).png"),
         requiredText: ["Bitwarden", "Surfshark", "Grammarly"])
+    }
+  }
+
+  /// The Mac App Store build swaps Add Extensions and Developer mode for a note (#3827).
+  func testSettingsInstallControlsFollowTheDistributionChannel() async throws {
+    let root = try SidebarVisualCaptureSupport.prepare()
+    let items = [sample("Bitwarden Password Manager", enabled: true)]
+    for (name, channel) in [
+      ("developerid", DistributionChannel.developerID), ("appstore", .appStore),
+    ] {
+      let model = ExtensionManagerModel(
+        profileID: UUID(), extensions: items, developerMode: true, channel: channel)
+      let view = ProfileExtensionsSection(model: model, onAddExtensions: {})
+        .padding(16)
+        .frame(width: 420, height: 380, alignment: .top)
+        .background(Color(nsColor: .windowBackgroundColor))
+      let mounted = try MountedChromeSidebar(
+        view: view, size: NSSize(width: 420, height: 380), appearance: .aqua)
+      defer { mounted.close() }
+      let url = root.appendingPathComponent("extension-install-controls-\(name).png")
+      let required =
+        channel.allowsExtensionInstalls
+        ? ["Bitwarden", "Add Extensions", "Developer mode", "Load unpacked"]
+        : ["Bitwarden", "Mac App Store"]
+      _ = try await mounted.capture(to: url, requiredText: required)
+      let text = try VisualTextRecognition.lines(in: url).joined(separator: " ")
+      XCTAssertEqual(text.contains("Add Extensions"), channel.allowsExtensionInstalls)
+      XCTAssertEqual(text.contains("Developer mode"), channel.allowsExtensionInstalls)
     }
   }
 

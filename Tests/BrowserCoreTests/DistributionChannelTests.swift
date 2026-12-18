@@ -11,6 +11,11 @@ import Testing
   #expect(!DistributionChannel.appStore.includesUpdater)
 }
 
+@Test func onlyDeveloperIDBuildsAddExtensions() {
+  #expect(DistributionChannel.developerID.allowsExtensionInstalls)
+  #expect(!DistributionChannel.appStore.allowsExtensionInstalls)
+}
+
 @Test func channelNamesMatchTheBuildEnvironmentValues() {
   #expect(DistributionChannel.developerID.rawValue == "developerid")
   #expect(DistributionChannel.appStore.rawValue == "appstore")

@@ -143,6 +143,11 @@ enum ExtensionInstallNotice {
   static var privateAccessRefused: String {
     SettingsL10n.string("This Shaar engine cannot change private-window access yet.")
   }
+
+  /// Shown wherever the Mac App Store build would otherwise offer to add an extension.
+  static var installsUnavailable: String {
+    SettingsL10n.string("Adding extensions isn't available in the Mac App Store version of Shaar.")
+  }
 }
 
 /// The page origin Shaar sends with a site-access change. Default ports stay omitted,

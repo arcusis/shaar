@@ -32,6 +32,11 @@ struct ProfileExtensionsSection: View {
     self.onLoadUnpacked = onLoadUnpacked
   }
 
+  /// The Mac App Store build has no Add Extensions, Developer mode or Load unpacked controls.
+  private var allowsInstalls: Bool {
+    model?.allowsInstalls ?? DistributionChannel.current.allowsExtensionInstalls
+  }
+
   static func sortedProfileIDs(
     for row: SharedExtensionSettingsRow, language: BrowserLanguage = .currentLaunchLanguage
   ) -> [UUID] {
@@ -88,14 +93,22 @@ struct ProfileExtensionsSection: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 8)
           }
-          Button(action: onAddExtensions) {
-            Label(SettingsL10n.string("Add Extensions…"), systemImage: "plus")
-          }
-          .buttonStyle(.link)
-          .padding(.top, 8)
-          .disabled(model == nil && sharedModel == nil)
-          if let model {
-            ExtensionDeveloperControls(model: model, onLoadUnpacked: onLoadUnpacked)
+          if allowsInstalls {
+            Button(action: onAddExtensions) {
+              Label(SettingsL10n.string("Add Extensions…"), systemImage: "plus")
+            }
+            .buttonStyle(.link)
+            .padding(.top, 8)
+            .disabled(model == nil && sharedModel == nil)
+            if let model {
+              ExtensionDeveloperControls(model: model, onLoadUnpacked: onLoadUnpacked)
+            }
+          } else {
+            ExtensionInstallsUnavailableNote()
+              .padding(.top, 8)
+            if let model {
+              ExtensionInstallStatus(model: model)
+            }
           }
         }
         .task {

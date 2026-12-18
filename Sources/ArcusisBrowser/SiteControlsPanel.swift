@@ -179,13 +179,20 @@ struct SiteExtensionsSection: View {
   let tabID: UUID
   @Environment(\.siteControlsRefreshesOnAppear) private var refreshesOnAppear
 
+  private var emptyHint: Text {
+    model.allowsInstalls
+      ? ShellL10n.text("Pin extensions to show them here.")
+      : Text(ExtensionInstallNotice.installsUnavailable)
+  }
+
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
       SiteSectionTitle("Extensions")
       HStack(spacing: 4) {
         if model.pinnedExtensions.isEmpty {
-          ShellL10n.text("Pin extensions to show them here.")
+          emptyHint
             .font(.callout).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.leading, 4)
           Spacer(minLength: 0)
         }
@@ -199,13 +206,15 @@ struct SiteExtensionsSection: View {
           }
           .modifier(ExtensionActionHelp(model: model, item: pinned, tabID: tabID))
         }
-        Button(action: actions.addExtensions) {
-          Image(systemName: "plus")
-            .frame(width: 32, height: 32)
-            .contentShape(Rectangle())
+        if model.allowsInstalls {
+          Button(action: actions.addExtensions) {
+            Image(systemName: "plus")
+              .frame(width: 32, height: 32)
+              .contentShape(Rectangle())
+          }
+          .help(ShellL10n.string("Add extensions from the Chrome Web Store"))
+          .accessibilityLabel(ShellL10n.string("Add extensions from the Chrome Web Store"))
         }
-        .help(ShellL10n.string("Add extensions from the Chrome Web Store"))
-        .accessibilityLabel(ShellL10n.string("Add extensions from the Chrome Web Store"))
       }
       .buttonStyle(.plain)
       .padding(.horizontal, 4)

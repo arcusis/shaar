@@ -114,9 +114,11 @@ final class SharedExtensionSettingsModel {
 
   static func make(
     runtime: ARCChromiumRuntime, dataDirectory: URL, workspace: BrowserWorkspaceStore,
-    preferences: BrowserPreferencesStore
+    preferences: BrowserPreferencesStore, channel: DistributionChannel = .current
   ) -> SharedExtensionSettingsModel? {
-    guard runtime is ARCShaarRuntime else { return nil }
+    // Global extensions install themselves into every profile, so the Mac App Store build has
+    // no catalog: nothing reconciles, promotes or queues a Web Store download there.
+    guard channel.allowsExtensionInstalls, runtime is ARCShaarRuntime else { return nil }
     let adapter = ShaarExtensionsAdapter(shaar: ShaarRuntimeExtensionsTransport(runtime: runtime))
     let fileURL = dataDirectory.appending(path: "shared-extensions.json")
     guard let home = try? ShaarExtensionHome(fileURL: fileURL, adapter: adapter) else { return nil }

@@ -2909,7 +2909,8 @@
     "Could not remove the extension from all profiles. Try again.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "לא ניתן להסיר את התוסף מכל הפרופילים. נסו שוב."}}}},
     "Remove %@ from all profiles": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הסרת התוסף %@ מכל הפרופילים"}}}},
     "Remove %@ from all profiles?": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "להסיר את %@ מכל הפרופילים?"}}}},
-    "Add %@ back to %@": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הוספת התוסף %@ בחזרה לפרופיל %@"}}}}
+    "Add %@ back to %@": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הוספת התוסף %@ בחזרה לפרופיל %@"}}}},
+    "Adding extensions isn't available in the Mac App Store version of Shaar.": {"localizations": {"he": {"stringUnit": {"state": "translated", "value": "הוספת תוספים אינה זמינה בגרסת Mac App Store של Shaar."}}}}
   },
   "version": "1.0"
 }

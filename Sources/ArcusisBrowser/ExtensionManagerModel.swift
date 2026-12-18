@@ -26,6 +26,8 @@ final class ExtensionManagerModel {
   private static var models: [ExtensionManagerKey: WeakExtensionManager] = [:]
 
   let profileID: UUID
+  /// The Mac App Store build lists and manages extensions but never adds one.
+  let channel: DistributionChannel
   private let runtime: ARCChromiumRuntime?
   private let preferences: BrowserPreferencesStore?
   private(set) var extensions: [ManagedExtension] = []
@@ -51,7 +53,7 @@ final class ExtensionManagerModel {
 
   static func shared(
     runtime: ARCChromiumRuntime, preferences: BrowserPreferencesStore, profileID: UUID,
-    globalExtensions: SharedExtensionSettingsModel? = nil
+    globalExtensions: SharedExtensionSettingsModel? = nil, channel: DistributionChannel = .current
   ) -> ExtensionManagerModel {
     pruneDeadModels()
     let key = ExtensionManagerKey(runtime: ObjectIdentifier(runtime), profileID: profileID)
@@ -63,7 +65,7 @@ final class ExtensionManagerModel {
     }
     let model = ExtensionManagerModel(
       runtime: runtime, preferences: preferences, profileID: profileID,
-      globalExtensions: globalExtensions)
+      globalExtensions: globalExtensions, channel: channel)
     models[key] = WeakExtensionManager(model)
     model.refresh()
     if model.developerMode { model.verifyStoredDeveloperMode() }
@@ -77,28 +79,34 @@ final class ExtensionManagerModel {
 
   private init(
     runtime: ARCChromiumRuntime, preferences: BrowserPreferencesStore, profileID: UUID,
-    globalExtensions: SharedExtensionSettingsModel?
+    globalExtensions: SharedExtensionSettingsModel?, channel: DistributionChannel
   ) {
     self.runtime = runtime
     self.preferences = preferences
     self.profileID = profileID
     self.globalExtensions = globalExtensions
-    developerMode = preferences.extensionDeveloperMode(for: profileID)
+    self.channel = channel
+    developerMode =
+      channel.allowsExtensionInstalls && preferences.extensionDeveloperMode(for: profileID)
   }
 
   init(
     profileID: UUID, extensions: [ManagedExtension], pinnedIDs: [String] = [],
     developerMode: Bool = false, globalExtensions: SharedExtensionSettingsModel? = nil,
-    preferences: BrowserPreferencesStore? = nil
+    preferences: BrowserPreferencesStore? = nil, channel: DistributionChannel = .current
   ) {
     self.runtime = nil
     self.preferences = preferences
     self.profileID = profileID
     self.globalExtensions = globalExtensions
+    self.channel = channel
     self.extensions = extensions
     self.profilePinnedIDs = pinnedIDs
-    self.developerMode = developerMode
+    self.developerMode = channel.allowsExtensionInstalls && developerMode
   }
+
+  /// Whether this build may add extensions from the Chrome Web Store or a folder.
+  var allowsInstalls: Bool { channel.allowsExtensionInstalls }
 
   static func sortedExtensions(
     _ extensions: [ManagedExtension], language: BrowserLanguage = .currentLaunchLanguage
@@ -288,6 +296,11 @@ final class ExtensionManagerModel {
   ) {
     let request = beginStatusRequest()
     developerModeRequestID = request
+    guard allowsInstalls else {
+      updateStatus(ExtensionInstallNotice.installsUnavailable, for: request)
+      completion(.failed)
+      return
+    }
     let previousValue = developerMode
     developerMode = enabled
     preferences?.setExtensionDeveloperMode(enabled, for: profileID)
@@ -335,6 +348,10 @@ final class ExtensionManagerModel {
   func loadUnpacked(at url: URL, tabID: UUID?) {
     let request = beginStatusRequest()
     developerModeRequestID = request
+    guard allowsInstalls else {
+      updateStatus(ExtensionInstallNotice.installsUnavailable, for: request)
+      return
+    }
     guard developerMode else {
       updateStatus(
         SettingsL10n.string("Turn on Developer mode to load an unpacked extension."), for: request)

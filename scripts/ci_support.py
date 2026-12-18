@@ -131,10 +131,12 @@ class Commands:
                         message = f"No output for {stall_seconds:g} seconds; stopping {name}."
                         print(f"::error::{message}", flush=True)
                         output.write(message + "\n")
-                        if on_stall is not None:
-                            on_stall(process)
-                        os.killpg(process.pid, signal.SIGKILL)
-                        process.wait()
+                        try:
+                            if on_stall is not None:
+                                on_stall(process)
+                        finally:
+                            os.killpg(process.pid, signal.SIGKILL)
+                            process.wait()
                         # A process that left the group could hold the pipe open; stop waiting.
                         copy_lines(lines, output, STALL_DRAIN_SECONDS)
                         status = STALLED_STATUS

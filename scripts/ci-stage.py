@@ -85,7 +85,11 @@ def sample_stalled_tests(directory: Path, process: subprocess.Popen) -> None:
         if Path(command.strip()).name not in SWIFT_TEST_CRASH_PROCESSES:
             continue
         sample = output_file(directory / f"swift-test-stall-{pid}.txt")
-        subprocess.run(["sample", pid, "3", "-file", str(sample)], check=False, timeout=120)
+        try:
+            subprocess.run(["sample", pid, "3", "-file", str(sample)], check=False, timeout=120)
+        except subprocess.TimeoutExpired:
+            print(f"Thread sample of stalled test process {pid} timed out", flush=True)
+            continue
         print(f"Thread sample of stalled test process {pid}: {sample.name}", flush=True)
 
 

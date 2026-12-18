@@ -555,12 +555,13 @@ def main() -> int:
                                                "--infile", str(checks.directory / "sbom.spdx.json")])
                 if not any(item["status"] for item in checks.results):
                     checks.run("sparkle-update", [sys.executable, "scripts/ci-sparkle.py"])
-                    # Report-only until it has several green hosted runs; the budget keeps the
-                    # 40-minute shipping job safe. See Notebook/Sparkle_Relaunch_Probe.md.
+                    # before-unload (#3917) blocks; plain and not-now stay report-only until they
+                    # have several green hosted runs. The budget keeps the 40-minute shipping job
+                    # safe. See Notebook/Sparkle_Relaunch_Probe.md.
                     checks.run("sparkle-relaunch", [
                         sys.executable, "scripts/probe-sparkle-relaunch.py", "--app", "build/Shaar.app",
                         "--evidence", str(checks.directory / "sparkle-relaunch"),
-                        "--budget", "480", "--report-only"])
+                        "--budget", "480", "--report-only", "--blocking", "before-unload"])
     except Exception as error:
         record_stage_error(checks, error)
         checks.finish()

@@ -77,22 +77,28 @@ Runs on the mini (December 18, engine 63):
 |---|---|---|
 | 0.3.3 production (red) | pass, 0.15–0.2 s, cookie and history kept | fail: still running after the bound in every run; once killed, the cookie is lost |
 | first fix, `_exit` after the cancel (dropped) | pass, 0.19 s | pass, 0.08 s, before the cookie check existed |
-| this change, 3 runs | pass, 0.17–0.19 s, cookie and history kept | fail, as 0.3.3 |
-
-The `before-unload` case stays red until the engine change above lands.
+| #3927, 3 runs | pass, 0.17–0.19 s, cookie and history kept | fail, as 0.3.3 |
 
 The first hosted run was workflow_dispatch 50306447633 on macos-26 (December 18). `plain` passed in 0.27 s with the cookie and the history visit kept. `before-unload` failed as expected and showed as a warning. The probe took about 1 min 50 s of the 9 min 40 s shipping job.
 
+With the update sheet, on the mini (December 18, engine 65; times from Install and Relaunch, or from the later quit for `not-now`):
+
+| Build | plain | before-unload | not-now |
+|---|---|---|---|
+| production 51af4d74, engine 65 (red) | not run | fail: the page's own "Leave this page?" prompt instead of the update sheet; still running after the bound | fail, same reason |
+| update sheet, 3 runs | pass, 0.15–0.17 s | pass, 0.82–0.85 s, cookie and history kept | pass: still running 10 s after Not Now, no Sparkle window; later quit 0.52–0.85 s, build 2 relaunched, cookie and history kept |
+| update sheet, `--interface standard` | not run | pass, 0.88 s | pass |
+
+The `before-unload` time includes the driver's 0.25 s polling for the sheet.
+
+Hosted workflow_dispatch 50332918475 on macos-26-arm64 (December 18): all three cases passed (`plain` 0.56 s, `before-unload` 1.02 s, `not-now` 0.9 s after the later quit), cookie and history kept. The probe took 2 min 42 s of the 13 min 17 s shipping job.
+
 ## Where it runs
 
-The hosted shipping stage runs the probe as `sparkle-relaunch`, after `sparkle-update`, on the candidate `build/Shaar.app`, with `--budget 480 --report-only`. Failures show as warnings, and evidence goes to `build/ci/shipping/sparkle-relaunch/<case>/`.
+The hosted shipping stage runs the probe as `sparkle-relaunch`, after `sparkle-update`, on the candidate `build/Shaar.app`, with `--budget 480 --report-only --blocking before-unload`. Evidence goes to `build/ci/shipping/sparkle-relaunch/<case>/`.
 
-The step is report-only until both of these hold:
-
-- it has several green hosted runs;
-- the engine change makes `before-unload` pass.
-
-Then drop `--report-only`.
+- `before-unload` blocks: it passed on the hosted run above, and it is the #3917 regression. Its failure shows as an error and fails the step.
+- `plain` and `not-now` stay report-only, as warnings, until they have several green hosted runs. Then drop `--report-only`.
 
 On the mini:
 
@@ -105,7 +111,7 @@ Never run it on a laptop: it launches the app and registers bundles with Launch 
 The probe cannot cover these:
 
 - Developer ID signing, notarization and Gatekeeper on the relaunched copy;
-- a beforeunload page in a background tab;
+- a beforeunload page in a background tab, or several asking pages;
 - quits that stall in Chromium without a cancellation. The fail-safe covers those, but no case forces one.
 
 Related: [[Quit_Exit_Verification]], [[Session_Durability]], [[Releasing]].

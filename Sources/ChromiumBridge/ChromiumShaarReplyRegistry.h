@@ -49,6 +49,17 @@ class ShaarReplyRegistry {
   std::unordered_map<uintptr_t, ShaarReplyHandler> handlers_;
 };
 
+// Whether a reply is large enough to read its error and payload.
+inline bool ShaarResultReadable(const shaar_result *result) {
+  return result && result->size >= sizeof(*result) && result->error.size >= sizeof(result->error);
+}
+
+// The engine's code for a reply: its own code for a readable result, SHAAR_CHROMIUM_ERROR
+// when the result is missing or too small to read.
+inline shaar_error_code ShaarResultCode(const shaar_result *result) {
+  return ShaarResultReadable(result) ? result->error.code : SHAAR_CHROMIUM_ERROR;
+}
+
 // The reply payload as a JSON object, or nil when it is empty, malformed or not an object. A
 // caller reports nil as a failure; the ABI never treats an unreadable reply as success.
 inline NSDictionary *ShaarPayloadObject(const shaar_result *result) {

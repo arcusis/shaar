@@ -37,10 +37,12 @@ final class PlatformPromptProbe {
     "sheetPresented": false,
     "approved": false,
     "cancelled": false,
+    "unroutedCancelReported": false,
     "screenshots": false,
     "windowsHidden": false,
   ]
   private var outcome = ""
+  private var unroutedCancel = ""
   private var finished = false
   private var passed = false
   private var decisions: [String: String] = [:]
@@ -183,12 +185,59 @@ final class PlatformPromptProbe {
     store.resolveDesktopCapture(cancel.id, sourceID: nil)
     checks["cancelled"] = decisions[cancel.id] == "cancel" && store.sheet == nil
     outcome = "\(decisions[request.id] ?? "missing")/\(decisions[cancel.id] ?? "missing")"
-    if checks["approved"] == true && checks["cancelled"] == true {
+    guard checks["approved"] == true && checks["cancelled"] == true else {
+      finish(error: "Capture decision was \(outcome).")
+      return
+    }
+    await checkUnroutedCancel()
+  }
+
+  /// A request for a tab the bridge does not know goes to the engine as a cancel by prompt ID
+  /// (#3849). No such prompt is pending, so the engine refuses it with SHAAR_NOT_FOUND, and that
+  /// refusal must be reported exactly once rather than dropped. Every pinned engine has the cancel
+  /// (ABI minor 22 and later), so a missing one is a failure, not a skip. Other requests that the
+  /// engine refuses meanwhile are not this probe's subject and are ignored.
+  private func checkUnroutedCancel() async {
+    guard runtime.probeUnroutedCaptureCancelSupported else {
+      unroutedCancel = "unsupported"
+      finish(error: "The engine has no unrouted capture cancel (ABI minor below 22).")
+      return
+    }
+    guard let profile = store.session.profileID(forTabID: tabID) else {
+      finish(error: "The probe tab has no profile.")
+      return
+    }
+    var cancels: [String] = []
+    runtime.onRequestFailure = { operation, code in
+      if operation == Self.captureCancelOperation { cancels.append("\(operation):\(code)") }
+    }
+    defer { runtime.onRequestFailure = nil }
+    let promptID = UUID().uuidString
+    guard runtime.probeDeliverUnroutedCaptureRequestID(promptID, profileID: profile.uuidString)
+    else {
+      finish(error: "The unrouted capture request was not delivered.")
+      return
+    }
+    await pause(until: { !cancels.isEmpty }, seconds: 5)
+    try? await Task.sleep(for: .seconds(1))  // Leave time for a duplicate report to show.
+    unroutedCancel = cancels.joined(separator: ",")
+    let expected = "\(Self.captureCancelOperation):\(Self.notFoundCode)"
+    checks["unroutedCancelReported"] = cancels == [expected] && store.sheet == nil
+    if checks["unroutedCancelReported"] == true {
       finish(error: nil)
     } else {
-      finish(error: "Capture decision was \(outcome).")
+      let reported = unroutedCancel.isEmpty ? "nothing" : unroutedCancel
+      finish(error: "Unrouted capture cancel reported \(reported).")
     }
   }
+
+  private func pause(until done: () -> Bool, seconds: TimeInterval) async {
+    let deadline = Date().addingTimeInterval(seconds)
+    while !done() && Date() < deadline { await pause() }
+  }
+
+  private static let captureCancelOperation = 1109  // SHAAR_OP_MEDIA_CAPTURE_CANCEL
+  private static let notFoundCode = 4  // SHAAR_NOT_FOUND
 
   private func boundRequest(id: String = UUID().uuidString) -> DesktopCaptureRequest? {
     guard let tab = store.session.page(forTabID: tabID)?.tab,
@@ -284,6 +333,7 @@ final class PlatformPromptProbe {
       "passed": passed,
       "checks": checks,
       "outcome": outcome,
+      "unroutedCancel": unroutedCancel,
       "requestedURL": pageURL.absoluteString,
       "allWindowsHidden": hidden,
       "error": error ?? "",

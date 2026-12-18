@@ -125,4 +125,18 @@ import Testing
     payload["cookie"] = "theme=dark; session=active"
     #expect(NativeHostViewportValidation.documentFields(from: payload) == nil)
   }
+
+  @Test func pageSpanLeavesTheSidebarOnTheLeadingEdge() {
+    let visible = CGRect(x: 0, y: 0, width: 1200, height: 800)
+    let leftToRight = NativeHostViewportValidation.expectedPageSpan(
+      visible: visible, sidebarWidth: 200, inset: 8, rightToLeft: false)
+    #expect(leftToRight.minX == 208 && leftToRight.maxX == 1192)
+    // Hebrew puts the sidebar on the right: the card starts at the inset and keeps its width.
+    let rightToLeft = NativeHostViewportValidation.expectedPageSpan(
+      visible: visible, sidebarWidth: 200, inset: 8, rightToLeft: true)
+    #expect(rightToLeft.minX == 8 && rightToLeft.maxX == 992)
+    let hidden = NativeHostViewportValidation.expectedPageSpan(
+      visible: visible, sidebarWidth: 0, inset: 8, rightToLeft: true)
+    #expect(hidden.minX == 8 && hidden.maxX == 1192)
+  }
 }

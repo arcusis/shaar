@@ -113,6 +113,11 @@ PROBE_RUNNERS: tuple[ProbeRunner, ...] = (
         (f"{PROBES}/PlatformPromptProbe.swift",),
         output="receipt"),
     ProbeRunner(
+        "beforeunload-quit", "test-beforeunload-quit.py", 300,
+        (f"{PROBES}/BeforeUnloadQuitProbe.swift", "Sources/ArcusisBrowser/JavaScriptDialog",
+         f"{LAYER}/javascript_dialogs/"),
+        output="receipt"),
+    ProbeRunner(
         "favicon", "test-shaar-favicon.py", 60,
         (f"{PROBES}/ShaarFirstTabProbe.swift", "Sources/ArcusisBrowser/FaviconCache.swift",
          "Sources/ArcusisBrowser/BrowserStoreFavicons.swift")),

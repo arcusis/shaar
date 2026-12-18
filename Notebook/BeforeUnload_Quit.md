@@ -1,0 +1,24 @@
+# Quitting with a page that asks before it unloads
+
+Issue #3930, engine 65, ABI minor 23.
+
+Through engine 64 a quit could never show a page's "Leave this page?" prompt. `shaar_engine_request_quit` marks the engine as quitting first, and from then on the tab registry reports no regular tabs. The JavaScript dialog manager could therefore not bind the beforeunload request to its tab and answered Stay itself. Chromium cancelled the close and the engine emitted `engine.quitCancelled` about a millisecond after the quit started. To the user, Cmd-Q, the Dock's Quit and a quit Apple event did nothing.
+
+## Engine 65
+
+- `FindBeforeUnloadTab` finds a live regular tab even while a quit runs. The beforeunload request and its reply use it; every other dialog still uses `FindRegularTab`, which refuses tabs during a quit. A background tab is found the same way as the selected one.
+- The prompt reaches the host as the usual `javascriptDialogRequested` with `dialogType` `beforeUnload`. Leave lets the quit go on. Stay makes Chromium cancel the close, and the engine emits `engine.quitCancelled`.
+- `shaar_engine_request_quit_with_options(engine, options, error)` is new in minor 23. `SHAAR_QUIT_SKIP_BEFORE_UNLOAD` answers Leave for every beforeunload prompt of that quit, including ones the host already shows. It is for a quit the user already confirmed, like an update relaunch. Unknown bits return `SHAAR_INVALID_ARGUMENT`. A call during a running quit returns `SHAAR_SHUTTING_DOWN` but still applies the skip.
+
+## App
+
+- `JavaScriptDialogRequest.matches` binds a beforeunload request to its live tab and profile without requiring the selected Space, because a quit asks pages in every Space.
+- When the prompt arrives during a quit in a visible host, the app comes forward with the tab's window.
+- The bridge's 3.5 s `_exit(0)` fail-safe for Cmd-Q waits while a beforeunload prompt is unanswered. Leave arms a new fail-safe; Stay disarms it through `engine.quitCancelled`.
+- `-[ARCChromiumRuntime quitWithoutBeforeUnloadPrompts]` quits with the skip option. It returns NO, with nothing done, on engines before minor 23; the caller then uses `quit`. The update relaunch work (#3927) can use it instead of forcing an exit.
+
+## Verification
+
+`scripts/test-beforeunload-quit.py` (registry runner `beforeunload-quit`) launches the hidden host once per case: routes `cmd-q`, `dock` (`NSApp.terminate`, which the Dock's Quit reaches) and `apple-event` (a `kAEQuitApplication` event sent to the app's own process), with the asking page selected or in a background tab, in English and Hebrew. The page gets user activation from a trusted click. The probe answers the first prompt Stay, which must cancel the quit and keep the page, and the second Leave, which must end the engine loop with the tab still in the saved workspace. It records the localized title and buttons and renders the sheet offscreen. The fail-safe timer is off in testing mode, so the probe does not cover it; `test_beforeunload_quit_source.py` checks its source.
+
+Related: [[Quit_Exit_Verification]], [[Engine_ABI_Conventions]], [[Engine_Source_Build]].

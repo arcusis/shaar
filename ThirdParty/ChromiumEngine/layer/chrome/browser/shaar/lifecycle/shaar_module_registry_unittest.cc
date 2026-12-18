@@ -14,6 +14,29 @@
 
 namespace {
 
+TEST(ShaarLifecycleQuitTest, QuitOptionsAcceptOnlyDefinedBits) {
+  EXPECT_TRUE(shaar::lifecycle::QuitOptionsAreValid(0));
+  EXPECT_TRUE(
+      shaar::lifecycle::QuitOptionsAreValid(SHAAR_QUIT_SKIP_BEFORE_UNLOAD));
+  EXPECT_FALSE(shaar::lifecycle::QuitOptionsAreValid(2));
+  EXPECT_FALSE(shaar::lifecycle::QuitOptionsAreValid(0x80000001u));
+}
+
+TEST(ShaarLifecycleQuitTest, QuitWithOptionsChecksInputBeforeEngineState) {
+  auto* const engine = reinterpret_cast<shaar_engine*>(0x51);
+  shaar_error error = {.size = sizeof(shaar_error)};
+  EXPECT_EQ(shaar_engine_request_quit_with_options(nullptr, 0, &error),
+            SHAAR_INVALID_ARGUMENT);
+  EXPECT_EQ(shaar_engine_request_quit_with_options(engine, 4, &error),
+            SHAAR_INVALID_ARGUMENT);
+  EXPECT_EQ(shaar_engine_request_quit_with_options(
+                engine, SHAAR_QUIT_SKIP_BEFORE_UNLOAD, &error),
+            SHAAR_NOT_READY);
+  EXPECT_EQ(error.code, SHAAR_NOT_READY);
+  EXPECT_FALSE(shaar::lifecycle::QuitSkipsBeforeUnload(engine));
+  EXPECT_FALSE(shaar::lifecycle::QuitSkipsBeforeUnload(nullptr));
+}
+
 TEST(ShaarLifecycleProbeTest, BackgroundSwitchesAreVerificationOnly) {
   const auto production = shaar::lifecycle::ChromeMainArguments(
       "/test/Shaar", "/tmp/prod", "en", false);

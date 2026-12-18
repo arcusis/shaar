@@ -70,6 +70,9 @@ enum ShaarVerificationMain {
     if CommandLine.arguments.contains("--probe-extension-update") {
       exit(ExtensionUpdateProbe.run(arguments: CommandLine.arguments))
     }
+    if CommandLine.arguments.contains("--probe-beforeunload-quit") {
+      exit(BeforeUnloadQuitProbe.run(arguments: CommandLine.arguments))
+    }
     if CommandLine.arguments.contains("--probe-platform-prompts") {
       exit(PlatformPromptProbe.run(arguments: CommandLine.arguments))
     }

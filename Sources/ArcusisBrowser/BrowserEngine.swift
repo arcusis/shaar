@@ -47,6 +47,8 @@ final class BrowserEngine {
   private(set) var isClosed = false
   var onClosed: ((Bool) -> Void)?
   var onNativeWindowLost: (() -> Void)?
+  /// A page asks whether to leave while the app quits; the window should come forward.
+  var onQuitPromptPresented: (() -> Void)?
   var inspectors: [UUID: InspectorModel] = [:]
   var developerModels: [UUID: DeveloperPageModel] = [:]
   var developmentPages: [UUID: DevelopmentPage] = [:]
@@ -571,6 +573,9 @@ final class BrowserEngine {
         self.events.resolveJavaScriptDialog(
           id, windowID: self.windowID, accepted: false, input: nil)
         return
+      }
+      if request.kind == .beforeUnload && self.events.runtime.isQuitting {
+        self.onQuitPromptPresented?()
       }
     }
     callbacks.onJavaScriptDialogDismissed = { [weak store] id in

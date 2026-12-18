@@ -1,0 +1,77 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""A quit shows a page's beforeunload prompt and waits for the answer (issue #3930)."""
+
+from pathlib import Path
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[2]
+LAYER = ROOT / "ThirdParty/ChromiumEngine/layer/chrome/browser/shaar"
+BRIDGE = ROOT / "Sources/ChromiumBridge"
+BACKEND = (BRIDGE / "ChromiumShaarBackend.mm").read_text()
+
+
+def body(source, signature):
+    start = source.rindex(signature)
+    return source[start:source.index("\n}\n", start)]
+
+
+class EngineTests(unittest.TestCase):
+    def test_quit_options_are_abi_23(self):
+        header = (LAYER / "public/shaar_engine.h").read_text()
+        self.assertIn("#define SHAAR_ENGINE_ABI_MINOR 23u", header)
+        self.assertIn("SHAAR_QUIT_SKIP_BEFORE_UNLOAD = 1", header)
+        self.assertIn("shaar_engine_request_quit_with_options(", header)
+        self.assertIn("_shaar_engine_request_quit_with_options",
+                      (LAYER / "shaar_engine.exports").read_text())
+
+    def test_beforeunload_keeps_its_tab_during_a_quit(self):
+        tabs = (LAYER / "windows_tabs/shaar_windows_tabs.cc").read_text()
+        regular = body(tabs, "BrowserTabRegistryImpl::FindRegularTab(")
+        self.assertIn("EngineQuitRequested(engine)", regular)
+        self.assertIn("FindBeforeUnloadTab(engine, contents)", regular)
+        self.assertNotIn("EngineQuitRequested", body(tabs, "BrowserTabRegistryImpl::FindBeforeUnloadTab("))
+        dialogs = (LAYER / "javascript_dialogs/shaar_javascript_dialogs.cc").read_text()
+        self.assertIn("FindBeforeUnloadTab", body(dialogs, "bool IsActiveOwnedTab("))
+        run = body(dialogs, "void Manager::RunBeforeUnloadDialog(")
+        self.assertLess(run.index("QuitSkipsBeforeUnload"), run.index("Start("))
+
+    def test_skipping_quit_answers_leave_for_pending_prompts(self):
+        lifecycle = (LAYER / "lifecycle/shaar_lifecycle.cc").read_text()
+        quit = body(lifecycle, "shaar_error_code shaar_engine_request_quit_with_options(")
+        self.assertIn("LeavePendingBeforeUnload(engine)", quit)
+        self.assertIn("QuitOptionsAreValid(options)", quit)
+        self.assertIn("shaar_engine_request_quit_with_options(engine, 0, error)",
+                      body(lifecycle, "shaar_error_code shaar_engine_request_quit("))
+        cancelled = body(lifecycle, "void EngineQuitCancelled(")
+        self.assertIn("skip_before_unload = false", cancelled)
+
+
+class BridgeTests(unittest.TestCase):
+    def test_quit_options_need_abi_23_and_the_optional_symbol(self):
+        self.assertIn("static const uint32_t kShaarQuitOptionsABIMinor = 23;", BACKEND)
+        method = body(BACKEND, "- (BOOL)quitWithoutBeforeUnloadPrompts {")
+        self.assertIn("!_symbols.request_quit_with_options", method)
+        self.assertIn("_symbols.abi_minor() < kShaarQuitOptionsABIMinor", method)
+        self.assertIn("SHAAR_QUIT_SKIP_BEFORE_UNLOAD", method)
+        self.assertIn("- (BOOL)quitWithoutBeforeUnloadPrompts { return NO; }",
+                      (BRIDGE / "ChromiumBridge.mm").read_text())
+
+    def test_fail_safe_waits_for_the_answer_and_rearms_after_leave(self):
+        timer = body(BACKEND, "- (void)armQuitFailSafe {")
+        self.assertLess(timer.index("_shaarBeforeUnloadRequests.count) return;"),
+                        timer.index("_exit(0)"))
+        resolve = body(BACKEND, "- (void)resolveJavaScriptDialogRequestID:")
+        self.assertIn("[_shaarBeforeUnloadRequests removeObject:requestID]", resolve)
+        self.assertIn("beforeUnload && accepted && _shaarQuitting && _shaarQuitFailSafeArmed",
+                      resolve)
+        self.assertIn("_shaarQuitFailSafeArmed = NO;",
+                      BACKEND[BACKEND.index('"engine.quitCancelled"'):])
+        self.assertIn("[_shaarBeforeUnloadRequests addObject:requestID]", BACKEND)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -110,6 +110,9 @@ class RunnerSelectionTests(unittest.TestCase):
                 ["devtools-f12-route"],
             "scripts/test-device-choosers.py": ["device-choosers"],
             "Sources/ArcusisBrowser/FaviconCache.swift": ["favicon"],
+            "Sources/ShaarVerification/BeforeUnloadQuitProbe.swift": ["beforeunload-quit"],
+            "ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/javascript_dialogs/"
+            "shaar_javascript_dialogs.cc": ["beforeunload-quit"],
         }
         for path, expected in cases.items():
             with self.subTest(path=path):

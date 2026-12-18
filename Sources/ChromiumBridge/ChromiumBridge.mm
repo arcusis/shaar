@@ -87,6 +87,7 @@ BOOL ARCReservedBrowserShortcut(NSString *key, NSEventModifierFlags modifiers) {
 
 - (BOOL)websiteMediaDeviceChoiceSupported { return NO; }
 - (BOOL)ignoredSaveOffersSupported { return NO; }
+- (BOOL)quitWithoutBeforeUnloadPrompts { return NO; }
 
 - (void)discardTabID:(NSString *)tabID {}
 

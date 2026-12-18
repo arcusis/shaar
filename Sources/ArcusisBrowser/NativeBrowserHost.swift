@@ -1403,6 +1403,11 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     store.onNewProfile = { [weak self] spaceID in self?.presentNewProfile(assigningSpace: spaceID) }
     engine.onClosed = { [weak self] quitting in self?.closed(id, quitting: quitting) }
     engine.onNativeWindowLost = { [weak self] in self?.recoverLostWindow(id) }
+    engine.onQuitPromptPresented = { [weak self, weak window] in
+      guard self?.presentation == .visible, let window else { return }
+      NSApp.activate()
+      window.makeKeyAndOrderFront(nil)
+    }
     engine.onProfileLoaded = { [weak self] profileID in
       guard let self, self.presentation == .visible, let sharedExtensions = self.sharedExtensions
       else { return }

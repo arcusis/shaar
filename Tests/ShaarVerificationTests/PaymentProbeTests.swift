@@ -47,10 +47,27 @@ import Testing
     #expect(NSScreen.screens.allSatisfy { !$0.frame.intersects(moved) })
   }
 
-  @Test func globalRectFlipsToTheTopLeftOrigin() {
-    let height = NSScreen.screens.first?.frame.maxY ?? 0
-    let rect = OffscreenWindowCapture.globalRect(
-      NSRect(x: -5000, y: -4000, width: 300, height: 200))
-    #expect(rect == CGRect(x: -5000, y: height + 3800, width: 300, height: 200))
+  @Test func compositeDrawsTheSheetAtItsOffset() throws {
+    func solid(_ width: Int, _ height: Int, _ red: CGFloat) throws -> CGImage {
+      let context = try #require(
+        CGContext(
+          data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+          space: CGColorSpaceCreateDeviceRGB(),
+          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+      context.setFillColor(CGColor(red: red, green: 0, blue: 1 - red, alpha: 1))
+      context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+      return try #require(context.makeImage())
+    }
+    // A 2x backing: 100x50 points over a 200x100 pixel image, sheet at (10, 5) points.
+    let image = try #require(
+      OffscreenWindowCapture.composite(
+        try solid(200, 100, 0), size: NSSize(width: 100, height: 50),
+        layers: [(NSRect(x: 10, y: 5, width: 20, height: 10), try solid(40, 20, 1))]))
+    let bitmap = NSBitmapImageRep(cgImage: image)
+    #expect(image.width == 200 && image.height == 100)
+    // Bitmap rows count from the top: the sheet covers x 20..<60, y 70..<90 there.
+    #expect(try #require(bitmap.colorAt(x: 30, y: 80)).redComponent > 0.9)
+    #expect(try #require(bitmap.colorAt(x: 5, y: 80)).blueComponent > 0.9)
+    #expect(try #require(bitmap.colorAt(x: 30, y: 50)).blueComponent > 0.9)
   }
 }

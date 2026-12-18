@@ -7,6 +7,7 @@ import BrowserCore
 import ChromiumBridge
 import ChromiumBridgeVerification
 import Foundation
+import QuartzCore
 
 @testable import ArcusisBrowser
 
@@ -297,14 +298,15 @@ final class PaymentProbe {
   }
 }
 
-/// One window-server image of a window and its child windows. They are moved off every display
+/// One image of a window with its child windows drawn over it. They are moved off every display
 /// first, made opaque only while off screen, and restored before this returns, so nothing is
-/// drawn on a screen.
+/// drawn on a screen. The window server only images an off-screen window one at a time, so each
+/// window is taken alone and the children are composited at their offsets.
 @MainActor enum OffscreenWindowCapture {
   private typealias CreateImage =
     @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
-  /// kCGWindowListOptionOnScreenAboveWindow | kCGWindowListOptionIncludingWindow.
-  private static let aboveAndIncluding: UInt32 = 2 | 8
+  /// kCGWindowListOptionIncludingWindow.
+  private static let includingWindow: UInt32 = 8
 
   static func image(of window: NSWindow) -> CGImage? {
     // Not in the macOS 15 SDK, still in CoreGraphics, and allowed for the caller's own windows.
@@ -317,18 +319,43 @@ final class PaymentProbe {
     window.setFrameOrigin(farOrigin(for: window.frame))
     defer {
       for (item, alpha) in zip(windows, alphas) { item.alphaValue = alpha }
+      CATransaction.flush()
       window.setFrameOrigin(origin)
     }
-    let frames = windows.map(\.frame)
     let screens = NSScreen.screens.map(\.frame)
-    guard frames.allSatisfy({ frame in !screens.contains { $0.intersects(frame) } }) else {
+    guard windows.allSatisfy({ item in !screens.contains { $0.intersects(item.frame) } }) else {
       return nil
     }
     for item in windows { item.alphaValue = 1 }
-    let bounds = frames.reduce(window.frame) { $0.union($1) }
-    return create(
-      globalRect(bounds), aboveAndIncluding, CGWindowID(window.windowNumber), 0
-    )?.takeRetainedValue()
+    CATransaction.flush()
+    let images = windows.map {
+      create(.null, includingWindow, CGWindowID($0.windowNumber), 0)?.takeRetainedValue()
+    }
+    guard let base = images.first ?? nil else { return nil }
+    let layers = zip(windows.dropFirst(), images.dropFirst()).compactMap { item, image in
+      image.map { (item.frame.offsetBy(dx: -window.frame.minX, dy: -window.frame.minY), $0) }
+    }
+    return composite(base, size: window.frame.size, layers: layers)
+  }
+
+  /// Draws each layer over `base` at its frame, given in points from the base's lower left.
+  static func composite(_ base: CGImage, size: NSSize, layers: [(NSRect, CGImage)]) -> CGImage? {
+    guard size.width > 0,
+      let context = CGContext(
+        data: nil, width: base.width, height: base.height, bitsPerComponent: 8, bytesPerRow: 0,
+        space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    else { return nil }
+    let scale = CGFloat(base.width) / size.width
+    context.draw(base, in: CGRect(x: 0, y: 0, width: base.width, height: base.height))
+    for (frame, image) in layers {
+      context.draw(
+        image,
+        in: CGRect(
+          x: frame.minX * scale, y: frame.minY * scale, width: frame.width * scale,
+          height: frame.height * scale))
+    }
+    return context.makeImage()
   }
 
   /// Below and left of every display, with room for child windows that extend past `frame`.
@@ -336,12 +363,6 @@ final class PaymentProbe {
     let displays = NSScreen.screens.map(\.frame).reduce(NSRect.zero) { $0.union($1) }
     return NSPoint(
       x: displays.minX - frame.width - 4000, y: displays.minY - frame.height - 4000)
-  }
-
-  /// Converts AppKit screen coordinates to the window server's top-left global coordinates.
-  static func globalRect(_ rect: NSRect) -> CGRect {
-    let height = NSScreen.screens.first?.frame.maxY ?? 0
-    return CGRect(x: rect.minX, y: height - rect.maxY, width: rect.width, height: rect.height)
   }
 }
 

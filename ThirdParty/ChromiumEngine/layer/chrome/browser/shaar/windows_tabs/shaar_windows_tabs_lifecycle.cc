@@ -1243,10 +1243,7 @@ extern "C" SHAAR_EXPORT shaar_error_code shaar_tab_print(
   return Result(SHAAR_OK, error);
 }
 
-namespace {
-
-// macOS PATH_MAX less the terminator.
-constexpr size_t kMaxSavePagePathBytes = 1023;
+namespace shaar::windows_tabs {
 
 std::optional<content::SavePageType> ToSavePageType(
     shaar_save_page_format format) {
@@ -1259,8 +1256,6 @@ std::optional<content::SavePageType> ToSavePageType(
   return std::nullopt;
 }
 
-// An absolute, UTF-8, NUL-free path without parent references, short enough
-// for Chromium's save-page job.
 std::optional<base::FilePath> ValidSavePagePath(shaar_bytes path) {
   if (!path.data || path.size == 0 || path.size > kMaxSavePagePathBytes)
     return std::nullopt;
@@ -1273,15 +1268,17 @@ std::optional<base::FilePath> ValidSavePagePath(shaar_bytes path) {
   return file;
 }
 
-}  // namespace
+}  // namespace shaar::windows_tabs
 
 extern "C" SHAAR_EXPORT shaar_error_code shaar_tab_save_page(
     shaar_tab* tab, shaar_bytes path, shaar_save_page_format format,
     shaar_error* error) {
   if (!pthread_main_np() || !tab)
     return Result(SHAAR_INVALID_ARGUMENT, error);
-  const std::optional<content::SavePageType> type = ToSavePageType(format);
-  const std::optional<base::FilePath> file = ValidSavePagePath(path);
+  const std::optional<content::SavePageType> type =
+      shaar::windows_tabs::ToSavePageType(format);
+  const std::optional<base::FilePath> file =
+      shaar::windows_tabs::ValidSavePagePath(path);
   if (!type || !file)
     return Result(SHAAR_INVALID_ARGUMENT, error);
   auto& tab_handles = TabHandles();

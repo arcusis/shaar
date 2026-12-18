@@ -32,6 +32,8 @@ class SavePageMenuCommandTests(unittest.TestCase):
         for name in (
             "chrome/browser/shaar/public/shaar_engine.h",
             "chrome/browser/shaar/shaar_engine.exports",
+            "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.h",
+            "chrome/browser/shaar/windows_tabs/shaar_windows_tabs_handlers_unittest.cc",
             "chrome/browser/shaar/windows_tabs/shaar_windows_tabs_lifecycle.cc",
         ):
             self.assertEqual(layer["files"][name], hashlib.sha256((LAYER / name).read_bytes()).hexdigest())
@@ -44,9 +46,24 @@ class SavePageMenuCommandTests(unittest.TestCase):
         self.assertIn("contents->IsSavable()", body)
         self.assertIn("contents->SavePage(*file, resources, *type)", body)
         self.assertIn("ValidSavePagePath(path)", body)
-        self.assertIn("file.IsAbsolute()", source)
-        self.assertIn("file.ReferencesParent()", source)
         self.assertNotIn("SAVE_PAGE_TYPE_AS_COMPLETE_HTML", source)
+
+    def test_layer_unit_tests_cover_the_path_and_format_checks(self):
+        header = (LAYER / "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.h").read_text()
+        tests = (LAYER / "chrome/browser/shaar/windows_tabs/shaar_windows_tabs_handlers_unittest.cc").read_text()
+        build = (LAYER / "chrome/browser/shaar/BUILD.gn").read_text()
+
+        self.assertIn("std::optional<base::FilePath> ValidSavePagePath(shaar_bytes path);", header)
+        self.assertIn("std::optional<content::SavePageType> ToSavePageType(", header)
+        for name in (
+            "SavePageFormatsMapToOneFileTypesOnly",
+            "SavePagePathMustBeAnAbsoluteFilePath",
+            "SavePagePathIsLimitedToPathMaxBytes",
+            "SavePageRejectsBadArgumentsBeforeLookup",
+        ):
+            self.assertIn(f"TEST(ShaarWindowsTabsHandlersTest, {name})", tests)
+        layer_tests = build.split('test("shaar_layer_unittests")', 1)[1]
+        self.assertIn('"windows_tabs/shaar_windows_tabs_handlers_unittest.cc"', layer_tests)
 
     def test_file_menu_routes_through_the_selected_bridge_tab(self):
         host = (ROOT / "Sources/ArcusisBrowser/NativeBrowserHost.swift").read_text()
@@ -56,6 +73,9 @@ class SavePageMenuCommandTests(unittest.TestCase):
         self.assertIn('add(.savePage, "Save Page As…", to: file)', host)
         self.assertIn("runtime.savePage(", host)
         self.assertIn("guard presentation == .visible", host)
+        window_commands = host.split("private func windowCanPerform(", 1)[1]
+        sheet_guard = window_commands.index("guard store.sheet == nil, context.window.attachedSheet == nil")
+        self.assertLess(sheet_guard, window_commands.index("case .savePage:"))
         private_commands = private_host.split("func supportsPrivateCommand(", 1)[1].split("\n  }", 1)[0]
         self.assertRegex(private_commands, r"\bcase\b[^:]*\.savePage\b[^:]*:\s*(?:return\s+)?false\b")
         self.assertIn("decltype(&shaar_tab_save_page) tab_save_page = nullptr", bridge)

@@ -52,19 +52,50 @@ import Testing
     #expect(try temporaryFiles().isEmpty)
   }
 
-  @Test func separateSnapshotValuesSerializeWritesToTheSamePath() throws {
+  @Test func separateSnapshotValuesSerializeWritesToTheSamePath() async throws {
     defer { try? FileManager.default.removeItem(at: root) }
     let first = session(opening: "https://example.com/first")
     let second = session(opening: "https://example.com/second")
     let firstFile = SnapshotFile<BrowserSession>(url: file.url)
     let secondFile = SnapshotFile<BrowserSession>(url: file.url)
+    // The race waits on semaphores, so it gets its own thread instead of a cooperative pool thread.
+    let race = await withCheckedContinuation { continuation in
+      Thread.detachNewThread {
+        continuation.resume(returning: Self.raceSaves([(firstFile, first), (secondFile, second)]))
+      }
+    }
+
+    #expect(race.firstArrived)
+    #expect(race.secondArrived)
+    #expect(race.finished)
+    #expect(!race.overlapped)
+    let primary = try #require(try firstFile.load())
+    let backup = try #require(
+      try SnapshotFile<BrowserSession>(url: firstFile.backupURL).loadPrimary())
+    #expect([first, second].contains(primary))
+    #expect([first, second].contains(backup))
+    #expect(primary != backup)
+  }
+
+  private struct SaveRace {
+    let firstArrived: Bool
+    let overlapped: Bool
+    let secondArrived: Bool
+    let finished: Bool
+  }
+
+  /// Starts both saves together and holds whichever reaches its sync step first. The other save
+  /// must not reach its own sync step until the first is released.
+  private static func raceSaves(_ saves: [(SnapshotFile<BrowserSession>, BrowserSession)])
+    -> SaveRace
+  {
     let ready = DispatchGroup()
     let start = DispatchSemaphore(value: 0)
     let arrivedAtSync = DispatchSemaphore(value: 0)
     let releaseSync = DispatchSemaphore(value: 0)
     let finished = DispatchGroup()
 
-    for (snapshot, value) in [(firstFile, first), (secondFile, second)] {
+    for (snapshot, value) in saves {
       ready.enter()
       finished.enter()
       DispatchQueue.global().async {
@@ -81,24 +112,14 @@ import Testing
     ready.wait()
     start.signal()
     start.signal()
-    #expect(arrivedAtSync.wait(timeout: .now() + 2) == .success)
+    let firstArrived = arrivedAtSync.wait(timeout: .now() + 2) == .success
     let overlapped = arrivedAtSync.wait(timeout: .now() + 0.5) == .success
     releaseSync.signal()
-    if !overlapped {
-      #expect(arrivedAtSync.wait(timeout: .now() + 2) == .success)
-      releaseSync.signal()
-    } else {
-      releaseSync.signal()
-    }
-    #expect(finished.wait(timeout: .now() + 5) == .success)
-
-    #expect(!overlapped)
-    let primary = try #require(try firstFile.load())
-    let backup = try #require(
-      try SnapshotFile<BrowserSession>(url: firstFile.backupURL).loadPrimary())
-    #expect([first, second].contains(primary))
-    #expect([first, second].contains(backup))
-    #expect(primary != backup)
+    let secondArrived = overlapped || arrivedAtSync.wait(timeout: .now() + 2) == .success
+    releaseSync.signal()
+    return SaveRace(
+      firstArrived: firstArrived, overlapped: overlapped, secondArrived: secondArrived,
+      finished: finished.wait(timeout: .now() + 5) == .success)
   }
 
   @Test func saveRestrictsPermissionsOnRotatedLegacySnapshot() throws {

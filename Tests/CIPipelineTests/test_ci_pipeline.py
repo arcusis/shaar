@@ -9,6 +9,7 @@ import json
 import os
 import re
 from pathlib import Path
+import signal
 import sys
 import tarfile
 import tempfile
@@ -30,6 +31,18 @@ def load_script(name):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def process_exits(pid: int, *, seconds: float) -> bool:
+    """True once pid is gone; a killed orphan can linger briefly until launchd reaps it."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        time.sleep(0.1)
+    return False
 
 
 PLAN = load_script("ci-plan")
@@ -1897,6 +1910,71 @@ class ProbeSoakTests(unittest.TestCase):
         with self.assertRaises(ProcessLookupError):
             os.kill(child, 0)
         self.assertIn("No output for 1 seconds; stopping hung.", log)
+
+    def test_failed_stall_diagnostics_keep_the_log_and_the_stall_status(self):
+        from ci_support import Commands, STALLED_STATUS
+
+        def failing_sample(process):
+            raise FileNotFoundError("sample")
+
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch("ci_support.ROOT", Path(directory)),
+        ):
+            checks = Commands("stall")
+            status = checks.run("hung", [sys.executable, "-c", "print('started', flush=True)\nimport time\ntime.sleep(60)"],
+                                stall_seconds=1, on_stall=failing_sample)
+            log = (checks.directory / "hung.log").read_text()
+            recorded = json.loads((checks.directory / "commands.json").read_text())
+        self.assertEqual(status, STALLED_STATUS)
+        self.assertEqual(recorded[0]["status"], STALLED_STATUS)
+        self.assertIn("started", log)
+        self.assertIn("No output for 1 seconds; stopping hung.", log)
+        self.assertIn("Stall diagnostics for hung failed: FileNotFoundError('sample')", log)
+
+    def test_group_that_exits_while_sampled_still_reports_the_stall(self):
+        from ci_support import Commands, STALLED_STATUS
+
+        def group_exits(process):
+            os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
+
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch("ci_support.ROOT", Path(directory)),
+        ):
+            checks = Commands("stall")
+            status = checks.run("hung", [sys.executable, "-c", "import time\ntime.sleep(60)"],
+                                stall_seconds=1, on_stall=group_exits)
+            log = (checks.directory / "hung.log").read_text()
+        self.assertEqual(status, STALLED_STATUS)
+        self.assertIn("No output for 1 seconds; stopping hung.", log)
+
+    def test_interrupted_watched_command_stops_its_process_group(self):
+        from ci_support import Commands
+        script = (
+            "import subprocess, sys, time\n"
+            "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(300)'])\n"
+            "print(child.pid, flush=True)\n"
+            "time.sleep(60)\n"
+        )
+        children = []
+
+        def interrupt(lines, output, stall_seconds):
+            children.append(int(lines.get(timeout=10)))
+            raise KeyboardInterrupt
+
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch("ci_support.ROOT", Path(directory)),
+            patch("ci_support.copy_lines", side_effect=interrupt),
+        ):
+            checks = Commands("interrupt")
+            started = time.monotonic()
+            with self.assertRaises(KeyboardInterrupt):
+                checks.run("tests", [sys.executable, "-c", script], stall_seconds=60)
+        self.assertLess(time.monotonic() - started, 30)
+        self.assertTrue(process_exits(children[0], seconds=5))
 
     def test_command_that_keeps_printing_is_not_stopped(self):
         from ci_support import Commands

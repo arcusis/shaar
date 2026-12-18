@@ -10,6 +10,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tarfile
@@ -488,7 +489,14 @@ def record_stage_error(checks: Commands, error: Exception) -> None:
     print(message, file=sys.stderr)
 
 
+def exit_on_terminate(signum: int, _frame) -> None:
+    # A cancelled job sends SIGTERM. Exiting through Python lets a running Swift test command stop
+    # its own process group instead of leaving the test processes behind.
+    raise SystemExit(128 + signum)
+
+
 def main() -> int:
+    signal.signal(signal.SIGTERM, exit_on_terminate)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("stage", choices=("unit", "coverage-base", "coverage-compare", "abi-contract", "engine", "engine-build", "engine-shard", "basic-browsing", "visual", "localization", "localization-captures", "shipping", "sanitize", "dead-code"))
     parser.add_argument("--shard", choices=engine_shards(10), default="baseline-1")

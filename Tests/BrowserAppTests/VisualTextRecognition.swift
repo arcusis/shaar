@@ -21,24 +21,36 @@ enum VisualTextRecognition {
   static func observations(in url: URL, rows: Range<Int>? = nil) async throws
     -> [VNRecognizedTextObservation]
   {
-    try await withCheckedThrowingContinuation { continuation in
-      queue.async {
-        continuation.resume(with: Result { try recognize(url, rows: rows) })
-      }
-    }
+    try await recognizeOnQueue { try recognize(upscaledImage(at: url, rows: rows)) }
   }
 
   static func lines(in url: URL, rows: Range<Int>? = nil) async throws -> [String] {
     try await observations(in: url, rows: rows).compactMap { $0.topCandidates(1).first?.string }
   }
 
-  private static func recognize(_ url: URL, rows: Range<Int>?) throws
+  /// Reads an in-memory capture as rendered, without upscaling. Language correction stays off so
+  /// a word clipped mid-way is not read back as the whole word.
+  static func literalLines(in image: CGImage) async throws -> [String] {
+    try await recognizeOnQueue { try recognize(image, usesLanguageCorrection: false) }
+      .compactMap { $0.topCandidates(1).first?.string }
+  }
+
+  private static func recognizeOnQueue(
+    _ work: @escaping @Sendable () throws -> [VNRecognizedTextObservation]
+  ) async throws -> [VNRecognizedTextObservation] {
+    try await withCheckedThrowingContinuation { continuation in
+      queue.async { continuation.resume(with: Result { try work() }) }
+    }
+  }
+
+  private static func recognize(_ image: CGImage, usesLanguageCorrection: Bool = true) throws
     -> [VNRecognizedTextObservation]
   {
     let request = VNRecognizeTextRequest()
     request.recognitionLevel = .accurate
     request.recognitionLanguages = ["en-US"]
-    try VNImageRequestHandler(cgImage: try upscaledImage(at: url, rows: rows)).perform([request])
+    request.usesLanguageCorrection = usesLanguageCorrection
+    try VNImageRequestHandler(cgImage: image).perform([request])
     return request.results ?? []
   }
 

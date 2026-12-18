@@ -45,6 +45,10 @@ UNIT_COVERAGE_EXCLUDES = {
     ("ShaarVerification", "SavePageProbe.swift"),
     ("ShaarVerification", "ServerLogProbe.swift"),
     ("ShaarVerification", "GlobalExtensionInstallProbe.swift"),
+    # Payment sheets need a staged engine, a loopback checkout page and an invisible surface.
+    ("ShaarVerification", "PaymentProbe.swift"),
+    # The surface guard swizzles AppKit window ordering for a whole hidden engine run.
+    ("ShaarVerification", "ProbeSurfaceGuard.swift"),
     # The deleted private window and its native-session replacement are covered by the hosted
     # private-window and private-multitab engine shards. Shared BrowserWindow UI stays measured.
     ("ArcusisBrowser", "PrivateBrowserWindow.swift"),

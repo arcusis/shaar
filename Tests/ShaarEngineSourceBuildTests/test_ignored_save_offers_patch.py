@@ -39,9 +39,9 @@ class IgnoredSaveOffersPatchTests(unittest.TestCase):
     def test_password_hook_is_unchanged(self):
         self.assertNotIn("manage_passwords_ui_controller", PATCH.read_text())
 
-    def test_patch_is_last_in_the_series(self):
-        last = json.loads((ENGINE / "source-build.json").read_text())["patches"][-1]
-        self.assertEqual(last["file"], str(PATCH.relative_to(ROOT)))
+    def test_patch_is_in_the_series(self):
+        series = json.loads((ENGINE / "source-build.json").read_text())["patches"]
+        self.assertIn(str(PATCH.relative_to(ROOT)), [entry["file"] for entry in series])
 
 
 if __name__ == "__main__":

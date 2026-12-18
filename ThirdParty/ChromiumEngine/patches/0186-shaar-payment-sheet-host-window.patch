@@ -1,0 +1,90 @@
+diff --git a/chrome/browser/payments/chrome_payment_request_delegate.cc b/chrome/browser/payments/chrome_payment_request_delegate.cc
+index a191ebe..add2295 100644
+--- a/chrome/browser/payments/chrome_payment_request_delegate.cc
++++ b/chrome/browser/payments/chrome_payment_request_delegate.cc
+@@ -21,6 +21,7 @@
+ #include "chrome/browser/net/system_network_context_manager.h"
+ #include "chrome/browser/payments/payment_request_display_manager_factory.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/shaar/payments/shaar_payments.h"
+ #include "chrome/browser/signin/identity_manager_factory.h"
+ #include "chrome/browser/ui/browser_window.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+@@ -182,9 +183,14 @@ bool ChromePaymentRequestDelegate::IsBrowserWindowActive() const {
+   if (!FrameSupportsPayments(rfh))
+     return false;
+ 
++  // Shaar shows the page in its own window; Chromium's stays hidden.
++  content::WebContents* contents =
++      content::WebContents::FromRenderFrameHost(rfh);
++  if (shaar::payments::HostsPage(contents))
++    return shaar::payments::IsHostWindowActive(contents);
++
+   BrowserWindowInterface* browser =
+-      GlobalBrowserCollection::GetInstance()->FindBrowserWithTab(
+-          content::WebContents::FromRenderFrameHost(rfh));
++      GlobalBrowserCollection::GetInstance()->FindBrowserWithTab(contents);
+   return browser && browser->GetWindow() && browser->GetWindow()->IsActive();
+ }
+ 
+diff --git a/chrome/browser/ui/views/payments/payment_request_dialog_view.cc b/chrome/browser/ui/views/payments/payment_request_dialog_view.cc
+index 1b9ff47..cb6aeb5 100644
+--- a/chrome/browser/ui/views/payments/payment_request_dialog_view.cc
++++ b/chrome/browser/ui/views/payments/payment_request_dialog_view.cc
+@@ -13,6 +13,7 @@
+ #include "base/notimplemented.h"
+ #include "base/task/sequenced_task_runner.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/shaar/payments/shaar_payments.h"
+ #include "chrome/browser/ui/dialogs/browser_dialogs.h"
+ #include "chrome/browser/ui/views/extensions/security_dialog_tracker.h"
+ #include "chrome/browser/ui/views/payments/contact_info_editor_view_controller.h"
+@@ -163,8 +164,11 @@ void PaymentRequestDialogView::ShowDialog() {
+     return;
+   }
+ 
+-  views::Widget* widget = constrained_window::ShowWebModalDialogViews(
+-      this, request_->web_contents());
++  views::Widget* widget =
++      shaar::payments::HostsPage(request_->web_contents())
++          ? shaar::payments::ShowDialog(this, request_->web_contents())
++          : constrained_window::ShowWebModalDialogViews(
++                this, request_->web_contents());
+   extensions::SecurityDialogTracker::GetInstance()->AddSecurityDialog(widget);
+   occlusion_observation_.Observe(widget);
+ }
+@@ -822,6 +826,11 @@ void PaymentRequestDialogView::OnOcclusionStateChanged(bool occluded) {
+ 
+ void PaymentRequestDialogView::ResizeDialogWindow() {
+   content::WebContents* const web_contents = request_->web_contents();
++  if (GetWidget() && web_contents &&
++      shaar::payments::HostsPage(web_contents)) {
++    shaar::payments::PositionDialog(GetWidget(), web_contents);
++    return;
++  }
+   if (GetWidget() && web_contents) {
+     constrained_window::UpdateWebContentsModalDialogPosition(
+         GetWidget(),
+diff --git a/chrome/browser/ui/views/payments/secure_payment_confirmation_dialog_view.cc b/chrome/browser/ui/views/payments/secure_payment_confirmation_dialog_view.cc
+index 92bfe8c..31ed1f3 100644
+--- a/chrome/browser/ui/views/payments/secure_payment_confirmation_dialog_view.cc
++++ b/chrome/browser/ui/views/payments/secure_payment_confirmation_dialog_view.cc
+@@ -9,6 +9,7 @@
+ #include "base/strings/string_util.h"
+ #include "base/task/single_thread_task_runner.h"
+ #include "chrome/app/vector_icons/vector_icons.h"
++#include "chrome/browser/shaar/payments/shaar_payments.h"
+ #include "chrome/browser/ui/views/accessibility/non_accessible_image_view.h"
+ #include "chrome/browser/ui/views/chrome_layout_provider.h"
+ #include "chrome/browser/ui/views/chrome_typography.h"
+@@ -202,7 +203,9 @@ void SecurePaymentConfirmationDialogView::ShowDialog(
+   SetModalType(ui::mojom::ModalType::kChild);
+ 
+   views::Widget* widget =
+-      constrained_window::ShowWebModalDialogViews(this, web_contents);
++      shaar::payments::HostsPage(web_contents)
++          ? shaar::payments::ShowDialog(this, web_contents)
++          : constrained_window::ShowWebModalDialogViews(this, web_contents);
+   extensions::SecurityDialogTracker::GetInstance()->AddSecurityDialog(widget);
+   occlusion_observation_.Observe(widget);
+ 

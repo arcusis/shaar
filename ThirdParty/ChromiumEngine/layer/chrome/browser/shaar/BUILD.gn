@@ -144,6 +144,10 @@ source_set("engine") {
     "login/shaar_login.cc",
     "login/shaar_login.h",
     # END login
+    # BEGIN payments
+    "payments/shaar_payments.h",
+    "payments/shaar_payments.mm",
+    # END payments
     # BEGIN webshare
     "webshare/shaar_webshare.cc",
     "webshare/shaar_webshare.h",
@@ -231,6 +235,10 @@ source_set("engine") {
     "//services/network/public/cpp",
     "//services/network/public/mojom",
     "//ui/base",
+    # BEGIN payments
+    "//ui/gfx/geometry",
+    "//ui/views",
+    # END payments
     "//url",
     # BEGIN extensions
     "//chrome/browser/extensions:extensions",
@@ -419,6 +427,7 @@ test("shaar_layer_unittests") {
     "save_prompts/shaar_save_prompts_unittest.cc",
     "javascript_dialogs/shaar_javascript_dialogs_unittest.cc",
     "navigation/shaar_navigation_unittest.cc",
+    "payments/shaar_payments_unittest.cc",
     "permissions/shaar_permission_prompt_unittest.cc",
     "permissions/shaar_protocol_handler_registry_unittest.cc",
     "private_sessions/shaar_private_sessions_unittest.cc",

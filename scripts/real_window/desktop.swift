@@ -10,8 +10,19 @@ import ApplicationServices
 
 struct Failure: Error, CustomStringConvertible { let description: String }
 
+/// JSON has no infinity or NaN, and JSONSerialization ends the process on them. An app can report
+/// either through accessibility, so they become text.
+func encodable(_ value: Any) -> Any {
+  switch value {
+  case let object as [String: Any]: return object.mapValues(encodable)
+  case let list as [Any]: return list.map(encodable)
+  case let number as Double where !number.isFinite: return "\(number)"
+  default: return value
+  }
+}
+
 func printJSON(_ value: Any) throws {
-  let data = try JSONSerialization.data(withJSONObject: value, options: [.sortedKeys])
+  let data = try JSONSerialization.data(withJSONObject: encodable(value), options: [.sortedKeys])
   FileHandle.standardOutput.write(data + Data("\n".utf8))
 }
 
@@ -33,7 +44,10 @@ func sessionState() -> [String: Any] {
     "locked": session?["CGSSessionScreenIsLocked"] as? Bool ?? false,
     "separateSpaces": NSScreen.screensHaveSeparateSpaces,
     "screens": NSScreen.screens.map {
-      ["frame": rectangle($0.frame), "visible": rectangle($0.visibleFrame), "scale": $0.backingScaleFactor]
+      [
+        "frame": rectangle($0.frame), "visible": rectangle($0.visibleFrame),
+        "scale": $0.backingScaleFactor,
+      ]
     },
     "frontmost": front?.localizedName ?? "",
     "frontmostPID": front?.processIdentifier ?? 0,
@@ -44,7 +58,10 @@ func displayModes() -> [[String: Int]] {
   let options = [kCGDisplayShowDuplicateLowResolutionModes: true] as CFDictionary
   let modes = CGDisplayCopyAllDisplayModes(CGMainDisplayID(), options) as? [CGDisplayMode] ?? []
   return modes.map {
-    ["width": $0.width, "height": $0.height, "pixelWidth": $0.pixelWidth, "pixelHeight": $0.pixelHeight]
+    [
+      "width": $0.width, "height": $0.height, "pixelWidth": $0.pixelWidth,
+      "pixelHeight": $0.pixelHeight,
+    ]
   }
 }
 
@@ -71,7 +88,9 @@ func windowList(onScreen: Bool) -> [[String: Any]] {
 
 /// sRGB values at points given in screen coordinates of a full-screen capture.
 func pixels(in path: String, at points: [CGPoint]) throws -> [[Int]] {
-  guard let image = NSImage(contentsOfFile: path)?.cgImage(forProposedRect: nil, context: nil, hints: nil),
+  guard
+    let image = NSImage(contentsOfFile: path)?.cgImage(
+      forProposedRect: nil, context: nil, hints: nil),
     let screen = NSScreen.screens.first,
     let context = CGContext(
       data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
@@ -101,6 +120,8 @@ func post(_ event: CGEvent?) throws {
 func mouse(_ type: CGEventType, _ point: CGPoint, clicks: Int64 = 1) throws {
   let event = CGEvent(
     mouseEventSource: eventSource, mouseType: type, mouseCursorPosition: point, mouseButton: .left)
+  // After a shortcut with Control the event source still reports that key, which makes a right click.
+  event?.flags = []
   event?.setIntegerValueField(.mouseEventClickState, value: clicks)
   try post(event)
 }
@@ -135,7 +156,9 @@ func modifierFlags(_ names: String) throws -> CGEventFlags {
     "fn": .maskSecondaryFn,
   ]
   return try names.split(separator: "+").reduce(into: []) { flags, name in
-    guard let flag = known[String(name)] else { throw Failure(description: "Unknown modifier \(name)") }
+    guard let flag = known[String(name)] else {
+      throw Failure(description: "Unknown modifier \(name)")
+    }
     flags.insert(flag)
   }
 }
@@ -174,7 +197,9 @@ func frame(of element: AXUIElement) -> CGRect? {
     return nil
   }
   var rect = CGRect.zero
-  return AXValueGetValue(value as! AXValue, .cgRect, &rect) ? rect : nil
+  guard AXValueGetValue(value as! AXValue, .cgRect, &rect) else { return nil }
+  // An element without a real place on screen has no frame that a test could click.
+  return [rect.minX, rect.minY, rect.width, rect.height].allSatisfy(\.isFinite) ? rect : nil
 }
 
 func describe(_ element: AXUIElement) -> [String: Any] {
@@ -231,7 +256,8 @@ final class Watcher {
   func run() {
     watchWorkspace()
     watchAccessibility()
-    Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] _ in self?.poll() }
+    Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] _ in self?.poll()
+    }
     emit("watching", ["pid": Int(pid)])
     RunLoop.main.run()
   }
@@ -240,7 +266,8 @@ final class Watcher {
     let center = NSWorkspace.shared.notificationCenter
     for name in [
       NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification,
-      NSWorkspace.didDeactivateApplicationNotification, NSWorkspace.didLaunchApplicationNotification,
+      NSWorkspace.didDeactivateApplicationNotification,
+      NSWorkspace.didLaunchApplicationNotification,
       NSWorkspace.didTerminateApplicationNotification,
     ] {
       center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
@@ -335,12 +362,13 @@ func showOtherApp(_ mode: String) throws {
   guard let screen = NSScreen.screens.first else { throw Failure(description: "No screen") }
   let app = NSApplication.shared
   app.setActivationPolicy(.regular)
-  let area = screen.visibleFrame
-  let frame =
-    mode == "corner" ? NSRect(x: area.maxX - 260, y: area.minY, width: 260, height: 160) : area
+  let corner = NSRect(
+    x: screen.visibleFrame.maxX - 260, y: screen.visibleFrame.minY, width: 260, height: 160)
+  // The round corners of an ordinary window would leave a little of the browser in view.
   let window = NSWindow(
-    contentRect: NSWindow.contentRect(forFrameRect: frame, styleMask: [.titled, .resizable]),
-    styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+    contentRect: mode == "corner" ? corner : screen.frame,
+    styleMask: mode == "cover" ? .borderless : [.titled, .resizable], backing: .buffered,
+    defer: false)
   window.title = "Another app"
   window.backgroundColor = .systemTeal
   window.collectionBehavior = .fullScreenPrimary
@@ -364,6 +392,9 @@ func process(_ text: String) throws -> pid_t { pid_t(try number(text)) }
 
 func run(_ arguments: [String]) throws {
   switch (arguments.first, arguments.count) {
+  case ("json-check", 1):
+    let odd: [Double] = [.infinity, -.infinity, .nan, 1.5]
+    try printJSON(["list": odd, "nested": [["frame": rectangle(.infinite), "flag": true]]])
   case ("session", 1): try printJSON(sessionState())
   case ("display-modes", 1): try printJSON(displayModes())
   case ("pid", 2):
@@ -375,6 +406,10 @@ func run(_ arguments: [String]) throws {
   case ("click", 4):
     try click(
       CGPoint(x: number(arguments[1]), y: number(arguments[2])), count: Int(number(arguments[3])))
+  case ("button", 1):
+    try printJSON(["down": CGEventSource.buttonState(.combinedSessionState, button: .left)])
+  case ("release", 1):
+    try mouse(.leftMouseUp, CGEvent(source: nil)?.location ?? .zero)
   case ("key", 3):
     try pressKey(CGKeyCode(number(arguments[1])), flags: modifierFlags(arguments[2]))
   case ("type", 2): try type(arguments[1])
@@ -385,11 +420,17 @@ func run(_ arguments: [String]) throws {
     try printJSON(tree(application, depth: Int(number(arguments[2])), budget: &budget))
   case ("pixels", 4...) where arguments.count.isMultiple(of: 2):
     let values = try arguments.dropFirst(2).map(number)
-    let points = stride(from: 0, to: values.count, by: 2).map { CGPoint(x: values[$0], y: values[$0 + 1]) }
+    let points = stride(from: 0, to: values.count, by: 2).map {
+      CGPoint(x: values[$0], y: values[$0 + 1])
+    }
     try printJSON(pixels(in: arguments[1], at: points))
   case ("activate", 2):
     let application = NSRunningApplication(processIdentifier: try process(arguments[1]))
     try printJSON(["activated": application?.activate() ?? false])
+  case ("keyboard-window", 2):
+    let application = AXUIElementCreateApplication(try process(arguments[1]))
+    let window = attribute(application, kAXFocusedWindowAttribute)
+    try printJSON(window.map { describe($0 as! AXUIElement) } ?? [:])
   case ("other-app", 2): try showOtherApp(arguments[1])
   case ("watch", 2):
     setvbuf(stdout, nil, _IOLBF, 0)

@@ -78,6 +78,20 @@ class Desktop:
     def move(self, x: float, y: float) -> None:
         self.call("move", x, y)
 
+    def button_down(self) -> bool:
+        """Whether macOS thinks the left mouse button is held."""
+        return self.call("button")["down"]
+
+    def release(self) -> None:
+        """Lets go of the left mouse button where the pointer is."""
+        self.call("release")
+
+    def stacks(self, pid: int) -> str:
+        """What the app's threads are doing, for a report about an app that does not react."""
+        result = subprocess.run(["sudo", "-n", "sample", str(pid), "1", "-mayDie", "-file", "/dev/stdout"],
+                                capture_output=True, text=True, timeout=60)
+        return result.stdout or result.stderr
+
     def key(self, name: str, modifiers: str = "") -> None:
         self.call("key", KEYS[name], modifiers)
 
@@ -120,12 +134,12 @@ class Desktop:
             raise DesktopError("screencapture wrote no image")
 
     @contextlib.contextmanager
-    def other_app(self, mode: str) -> Iterator[None]:
+    def other_app(self, mode: str) -> Iterator[subprocess.Popen]:
         """Another app's window in front of everything, gone at the end. See showOtherApp."""
         app = subprocess.Popen([self.helper, "other-app", mode])
         try:
             time.sleep(2)
-            yield
+            yield app
         finally:
             app.terminate()
             app.wait(10)

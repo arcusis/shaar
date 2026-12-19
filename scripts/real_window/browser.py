@@ -6,8 +6,9 @@
 
 from __future__ import annotations
 
-from pathlib import Path
+import contextlib
 import os
+from pathlib import Path
 import plistlib
 import shutil
 import signal
@@ -18,6 +19,7 @@ from desktop import Desktop, center, wait_until, walk
 from site_server import Site
 
 
+TOOLTIP_LAYER = 103
 TEXT_ATTRIBUTES = ("title", "label", "value", "identifier")
 
 
@@ -31,6 +33,7 @@ class Browser:
         self.info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
         self.pid = 0
         self.window_id: int | None = None  # The window to drive; None means the largest one.
+        self.ignored_clicks: list[dict] = []
 
     # Life cycle
 
@@ -71,17 +74,30 @@ class Browser:
 
         A failed fullscreen can leave the app without the keyboard, so it no longer hears Command-Q.
         """
-        if self.running() and not self.quit():
-            os.kill(self.pid, signal.SIGKILL)
-            wait_until(lambda: not self.running(), 20)
+        if self.running():
+            self.bring_to_front()
+            if not self.quit():
+                self.stop()
         self.reset_profile()
         self.launch()
         self.skip_first_run()
+
+    def stop(self) -> None:
+        """Ends an app that does not quit. Only this process, never by name."""
+        if pid := self.running():
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
+        if not wait_until(lambda: not self.running(), 20):
+            raise BrowserError("The app could not be stopped, so the next scenario cannot start clean")
 
     # Windows and controls
 
     def windows(self) -> list[dict]:
         return [item for item in self.desktop.windows(self.pid) if item["alpha"] > 0]
+
+    def floating_windows(self) -> list[dict]:
+        """Windows above the ordinary ones, such as picture-in-picture. Tooltips do not count."""
+        return [item for item in self.windows() if item["layer"] not in (0, TOOLTIP_LAYER)]
 
     def window(self) -> dict | None:
         """The chosen window, or the app's largest ordinary one."""
@@ -89,6 +105,10 @@ class Browser:
         if self.window_id:
             return next((item for item in ordinary if item["id"] == self.window_id), None)
         return max(ordinary, key=lambda item: item["frame"]["width"] * item["frame"]["height"], default=None)
+
+    def keyboard_window(self) -> dict | None:
+        """The app's window that has the keyboard, as macOS describes it."""
+        return self.desktop.call("keyboard-window", self.pid)
 
     def element(self, text: str) -> dict | None:
         """The first control that carries exactly this text or identifier."""
@@ -118,10 +138,22 @@ class Browser:
         time.sleep(1)
         self.window_id = opened[0]["id"]
 
-    def skip_first_run(self) -> None:
+    def first_run_closes(self) -> bool:
         self.click_control("Skip Setup")
-        if not wait_until(lambda: not self.element("Skip Setup"), 10):
-            raise BrowserError("The first-run window did not close")
+        return bool(wait_until(lambda: not self.element("Skip Setup"), 10))
+
+    def skip_first_run(self) -> None:
+        """Leaves first-run setup. A click that does nothing is kept in `ignored_clicks`, then repeated once.
+
+        It happens on some cold starts. The cause is not known, so the report must show it.
+        """
+        if not self.first_run_closes():
+            self.ignored_clicks.append({"control": "Skip Setup", "buttonDown": self.desktop.button_down(),
+                                        "stacks": self.desktop.stacks(self.pid).splitlines()})
+            self.desktop.release()
+            time.sleep(1)
+            if self.element("Skip Setup") and not self.first_run_closes():
+                raise BrowserError("The first-run window did not close")
         time.sleep(1)
 
     # Pages
@@ -179,6 +211,13 @@ class Browser:
         local = state["boxes"][name]
         return {**local, "x": local["x"] + origin[0], "y": local["y"] + origin[1]}
 
+    def bring_to_front(self) -> None:
+        """Makes the app active again when macOS gave that place to another one, such as Finder."""
+        if self.desktop.session()["frontmostPID"] == self.pid:
+            return
+        subprocess.run(["open", "-a", self.app], check=True)
+        wait_until(lambda: self.desktop.session()["frontmostPID"] == self.pid, 5)
+
     def address_field_opens(self) -> bool:
         """Whether Command-L reaches the browser window. Closes the field again."""
         self.desktop.key("l", "cmd")
@@ -189,7 +228,11 @@ class Browser:
         return opened
 
     def give_keyboard_back(self) -> None:
-        """Clicks beside the page content, as a person would when another window has the keyboard."""
+        """Brings the browser window back after a case, whatever took the keyboard from it.
+
+        Only for cleaning up: check the keyboard first, or a lost keyboard goes unseen.
+        """
+        self.bring_to_front()
         window = self.window()
         if not window:
             raise BrowserError("The app has no window")

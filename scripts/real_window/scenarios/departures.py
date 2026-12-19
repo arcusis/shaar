@@ -18,7 +18,7 @@ from evidence import Evidence
 from scenarios.fullscreen import FullscreenCase, Player
 
 
-ROUNDS = 3
+ROUNDS = 10
 HOLD_SECONDS = 3
 VIDEO = Player("departure")
 PAUSES = Player("departure-pausing", options="pause-when-hidden")
@@ -37,58 +37,70 @@ def open_again(browser: Browser) -> None:
     subprocess.run(["open", "-a", browser.app], check=True)
 
 
-@contextlib.contextmanager
-def covered(browser: Browser) -> Iterator[None]:
-    with browser.desktop.other_app("cover"):
-        yield
+def restore_from_dock(browser: Browser) -> None:
+    """Clicks the small picture of the minimized window at the right end of the Dock."""
+    dock = browser.desktop.call("pid", "com.apple.dock")[0]
+    picture = wait_until(lambda: browser.desktop.find(dock, subrole="AXMinimizedWindowDockItem"), 5)
+    if not picture:
+        raise BrowserError("The Dock shows no minimized window")
+    browser.desktop.click(*center(picture["frame"]))
+
+
+# Each departure leaves at the start and yields the way back.
 
 
 @contextlib.contextmanager
-def another_app(browser: Browser) -> Iterator[None]:
+def covered(browser: Browser) -> Iterator[Callable]:
+    with browser.desktop.other_app("cover") as app:
+        yield app.terminate
+
+
+@contextlib.contextmanager
+def another_app(browser: Browser) -> Iterator[Callable]:
     with browser.desktop.other_app("corner"):
         screen = browser.desktop.session()["screens"][0]["visible"]
         # Frames of a screen count from the bottom, so this is the same place in both directions.
         full = browser.desktop.screen()["height"]
         browser.desktop.click(screen["x"] + screen["width"] - 130, full - screen["y"] - 80)
-        yield
-        click_window(browser)
-        time.sleep(1)
+        yield lambda: click_window(browser)
 
 
 @contextlib.contextmanager
-def another_space(browser: Browser) -> Iterator[None]:
+def another_space(browser: Browser) -> Iterator[Callable]:
+    """Comes back with the keyboard shortcut for the Space on the left, as a swipe does."""
     with browser.desktop.other_app("space"):
-        yield
-    open_again(browser)
+        yield lambda: browser.desktop.key("left", "ctrl+fn")
 
 
 @contextlib.contextmanager
-def minimized(browser: Browser) -> Iterator[None]:
+def another_space_that_closes(browser: Browser) -> Iterator[Callable]:
+    """macOS chooses what gets the keyboard once the other app is gone."""
+    with browser.desktop.other_app("space") as app:
+        yield app.terminate
+
+
+@contextlib.contextmanager
+def minimized(browser: Browser) -> Iterator[Callable]:
     browser.desktop.key("m", "cmd")
-    yield
-    open_again(browser)
+    yield lambda: restore_from_dock(browser)
 
 
 @contextlib.contextmanager
-def another_tab(browser: Browser) -> Iterator[None]:
+def another_tab(browser: Browser) -> Iterator[Callable]:
     browser.open("/plain.html?name=other-tab", "other-tab")
-    yield
-    browser.close_tab()
+    yield browser.close_tab
 
 
 @contextlib.contextmanager
-def text_editor(browser: Browser) -> Iterator[None]:
+def text_editor(browser: Browser) -> Iterator[Callable]:
     subprocess.run(["open", "-a", "TextEdit", document(browser)], check=True)
-    yield
-    open_again(browser)
+    yield lambda: open_again(browser)
 
 
 @contextlib.contextmanager
-def desktop_space(browser: Browser) -> Iterator[None]:
-    """The keyboard shortcut for the Space on the left, as a swipe does."""
+def desktop_space(browser: Browser) -> Iterator[Callable]:
     browser.desktop.key("left", "ctrl+fn")
-    yield
-    open_again(browser)
+    yield lambda: open_again(browser)
 
 
 def document(browser: Browser) -> Path:
@@ -104,7 +116,7 @@ class Departure:
         self.view.case = f"departure {name}"
 
     def floating(self) -> list[dict]:
-        return [item["frame"] for item in self.browser.windows() if item["layer"] > 0]
+        return [item["frame"] for item in self.browser.floating_windows()]
 
     def start(self) -> None:
         self.browser.open(self.player.path(self.browser), self.player.page)
@@ -118,7 +130,7 @@ class Departure:
         if self.fullscreen and not self.view.enter(label):
             raise BrowserError("The page did not stay fullscreen")
         started = time.time()
-        with leave(self.browser):
+        with leave(self.browser) as come_back:
             opened = self.opened(started)
             self.view.check(f"leaving opens picture-in-picture ({label})", opened, self.events(started))
             time.sleep(HOLD_SECONDS)
@@ -127,14 +139,17 @@ class Departure:
             self.view.check(f"it stays open and keeps playing ({label})",
                             bool(state and state["pictureInPicture"] and not state["video"]["paused"]
                                  and self.floating()), {"events": self.events(started), "floating": self.floating()})
+            away = self.browser.keyboard_window()
             returned = time.time()
-        closed = wait_until(lambda: not self.floating(), 8)
-        time.sleep(1)
-        self.view.shoot(f"{number}-back")
-        state = self.browser.site.state(self.player.page)
-        self.view.check(f"returning closes it ({label})",
-                        bool(closed and state and not state["pictureInPicture"] and not self.floating()),
-                        {"events": self.events(returned), "floating": self.floating()})
+            come_back()
+            closed = wait_until(lambda: not self.floating(), 8)
+            time.sleep(1)
+            self.view.shoot(f"{number}-back")
+            state = self.browser.site.state(self.player.page)
+            self.view.check(f"returning closes it ({label})",
+                            bool(closed and state and not state["pictureInPicture"] and not self.floating()),
+                            {"events": self.events(returned), "floating": self.floating(),
+                             "keyboard": {"away": away, "back": self.browser.keyboard_window()}})
         self.view.check(f"the window has its old size again ({label})", self.view.restored(),
                         {"before": self.view.before, "after": (self.browser.window() or {}).get("frame")})
 
@@ -163,6 +178,7 @@ DEPARTURES = (
     ("covered by another window", VIDEO, False, covered),
     ("another app", VIDEO, False, another_app),
     ("another Space", VIDEO, False, another_space),
+    ("another Space that closes", VIDEO, False, another_space_that_closes),
     ("minimized", VIDEO, False, minimized),
     ("another tab", VIDEO, False, another_tab),
     ("fullscreen to another app", VIDEO, True, text_editor),

@@ -12,14 +12,14 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 import contextlib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import os
 import subprocess
 import sys
 import time
 
 from browser import Browser, BrowserError
-from desktop import DesktopError, center
+from desktop import DesktopError
 from evidence import FAIL, Evidence
 from scenarios.fullscreen import FullscreenCase, Player
 
@@ -39,6 +39,11 @@ class Place:
     player: Player
     modifiers: str = ""
     busy: bool = False
+
+    @property
+    def video(self) -> Player:
+        """The player under a name of its own, so a window left open cannot answer for another."""
+        return replace(self.player, name=self.name.replace(",", "").replace(" ", "-"))
 
 
 PLACES = (
@@ -68,7 +73,7 @@ def busy_machine() -> Iterator[None]:
 
 
 def open_player(browser: Browser, place: Place) -> None:
-    path, page = place.player.path(browser), place.player.host or place.player.page
+    path, page = place.video.path(browser), place.video.host or place.video.page
     if not place.modifiers:
         browser.open(path, page)
         return
@@ -93,7 +98,7 @@ class Rounds:
         self.case = f"rounds {place.name}"
         # The checks of a round become one line of the report.
         self.details = Evidence(evidence.directory)
-        self.fullscreen = FullscreenCase(browser, self.details, place.player)
+        self.fullscreen = FullscreenCase(browser, self.details, place.video)
         self.fullscreen.case = self.case
         self.entries = self.failures = 0
         self.stopped = False
@@ -124,17 +129,22 @@ class Rounds:
         self.browser.start_clean()
         self.start()
 
+    def enter_and_leave(self, ways: dict) -> None:
+        for number in range(1, ROUNDS + 1):
+            for label, leave in ways.items():
+                if self.entry(number, label, leave):
+                    continue
+                if self.failures == MAXIMUM_FAILURES:
+                    return
+                self.start_again()
+
     def run(self) -> None:
         ways = {"Escape": lambda: self.browser.desktop.key("escape"),
                 "the site's button": self.fullscreen.press_fullscreen_button}
         try:
             self.start()
-            for number in range(1, ROUNDS + 1):
-                for label, leave in ways.items():
-                    if not self.entry(number, label, leave):
-                        if self.failures == MAXIMUM_FAILURES:
-                            return
-                        self.start_again()
+            with busy_machine() if self.place.busy else contextlib.nullcontext():
+                self.enter_and_leave(ways)
         except (BrowserError, DesktopError) as error:
             self.fullscreen.shoot("9-stopped")
             self.evidence.check(self.case, "the case runs to its end", False, str(error))
@@ -146,21 +156,8 @@ class Rounds:
                 not self.failures and not self.stopped and self.entries == ROUNDS * len(ways),
                 f"{self.entries - self.failures} of {self.entries} entries passed")
 
-    def close(self) -> None:
-        window = self.browser.window()
-        if window:
-            x, y = center(window["frame"])
-            self.browser.desktop.click(x, window["frame"]["y"] + window["frame"]["height"] - 20)
-            self.browser.close_tab()
-        self.browser.window_id = None
-
 
 def run(browser: Browser, evidence: Evidence) -> None:
     for place in PLACES:
-        rounds = Rounds(browser, evidence, place)
-        with busy_machine() if place.busy else contextlib.nullcontext():
-            rounds.run()
-        if rounds.failures or rounds.stopped:
-            browser.start_clean()
-        else:
-            rounds.close()
+        Rounds(browser, evidence, place).run()
+        browser.start_clean()

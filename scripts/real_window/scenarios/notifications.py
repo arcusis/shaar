@@ -103,15 +103,20 @@ def allow_question(case: PromptCase, name: str) -> None:
     time.sleep(1)
 
 
-def allow_questions(case: PromptCase, owner: str) -> list[str]:
-    """Allows the macOS notification questions of one app. Returns the names macOS shows."""
+def allow_questions(case: PromptCase, owner: str | None = None) -> list[str]:
+    """Allows macOS notification questions, optionally filtered by owner prefix. Returns the names macOS shows."""
+    def matching() -> list[str]:
+        return [name for name in map(question_title, alerts(case))
+                if name and (owner is None or name.startswith(owner))]
+
     asked = []
     for _ in range(4):
-        names = [name for name in map(question_title, alerts(case)) if name and name.startswith(owner)]
+        names = matching()
         if not names:
             break
         asked.append(names[0])
         allow_question(case, names[0])
+        wait_until(matching, 2, 0.3)
     return asked
 
 
@@ -197,8 +202,8 @@ def allow(case: PromptCase) -> None:
     case.check("the sheet closes", case.gone())
     given = case.site.wait(PAGE, "permission", since=started, timeout=10)
     case.shoot("allowed")
-    wait_until(lambda: any((question_title(item) or "").startswith("Shaar") for item in alerts(case)), 10, 0.5)
-    asked = allow_questions(case, "Shaar")
+    wait_until(lambda: any(question_title(item) for item in alerts(case)), 10, 0.5)
+    asked = allow_questions(case)
     case.check("the site may show notifications", given and given["data"]["permission"] == "granted",
                given and given["data"])
     case.check("macOS asks about the app by its own name", asked and set(asked) == {"Shaar"}, asked)

@@ -127,6 +127,11 @@ def video_picture_in_picture(case: WindowCase) -> None:
     case.check("the video keeps playing",
                bool(first and second and first["video"]["time"] != second["video"]["time"]),
                second and second["video"])
+    if floating:
+        case.desktop.click(*center(floating[0]["frame"]), count=1)
+        time.sleep(0.5)
+        case.check("Command-L still opens the address field after a click on the floating window",
+                   case.browser.address_field_opens())
     case.browser.click_page(PAGE, "video-pip")
     closed = case.site.wait(PAGE, "leavepictureinpicture", since=started, timeout=5)
     time.sleep(1)

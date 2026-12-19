@@ -147,6 +147,206 @@ class ReleaseScriptOptionTests(unittest.TestCase):
         self.assertIn('sign "$target"', helper_signing)
         self.assertNotIn("app_entitlements", helper_signing)
 
+    def test_sign_release_nested_code_signs_bundled_cli_without_entitlements(self):
+        with tempfile.TemporaryDirectory(prefix="release-signing-cli-") as temp:
+            root = Path(temp)
+            log = root / "codesign.log"
+            stub_bin = root / "bin"
+            stub_bin.mkdir()
+            codesign = stub_bin / "codesign"
+            codesign.write_text(
+                "#!/bin/bash\n"
+                "set -euo pipefail\n"
+                "if [[ ${1:-} == -d ]]; then exit 0; fi\n"
+                "printf '%s\\n' \"$*\" >> \"$SIGN_TEST_LOG\"\n"
+            )
+            codesign.chmod(0o755)
+
+            app = root / "Shaar.app"
+            engine = app / "Contents/Frameworks/Chromium Framework.framework"
+            (engine / "Versions/Current/Libraries").mkdir(parents=True)
+            (engine / "Versions/Current/Libraries/libengine.dylib").write_text("dylib")
+            (engine / "Versions/Current/Helpers/Chromium Helper.app").mkdir(parents=True)
+            upstream = root / "upstream"
+            (upstream / "Versions/Current/Helpers/Chromium Helper.app").mkdir(parents=True)
+            sparkle = app / "Contents/Frameworks/Sparkle.framework/Versions/B"
+            (sparkle / "XPCServices/Installer.xpc").mkdir(parents=True)
+            (sparkle / "XPCServices/Downloader.xpc").mkdir(parents=True)
+            (sparkle / "Updater.app").mkdir(parents=True)
+            (sparkle / "Autoupdate").write_text("autoupdate")
+            cli = app / "Contents/MacOS/shaar"
+            cli.parent.mkdir(parents=True)
+            cli.write_text("stub cli")
+            entitlements_dir = root / "entitlements"
+            entitlements_dir.mkdir()
+
+            script = (
+                "set -euo pipefail\n"
+                "source scripts/engine-signing.sh\n"
+                "source scripts/release-signing.sh\n"
+                "sign_identity=TEST_DEVELOPER_ID\n"
+                "widevine=false\n"
+                "entitlements_dir=$1\n"
+                "upstream_engine=$2\n"
+                "sign_release_nested_code \"$3\"\n"
+            )
+            env = os.environ | {
+                "PATH": f"{stub_bin}:{os.environ['PATH']}",
+                "SIGN_TEST_LOG": str(log),
+            }
+
+            result = subprocess.run(
+                ["bash", "-c", script, "sign-nested", str(entitlements_dir), str(upstream), str(app)],
+                cwd=REPO,
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            lines = log.read_text().splitlines()
+            expected_cli_line = (
+                "--force --options runtime --timestamp --sign TEST_DEVELOPER_ID "
+                f"--identifier com.arcusis.browser.cli {cli}"
+            )
+            self.assertIn(expected_cli_line, lines)
+            cli_lines = [line for line in lines if str(cli) in line]
+            self.assertEqual(cli_lines, [expected_cli_line])
+            self.assertNotIn("--entitlements", cli_lines[0])
+            self.assertNotIn("--preserve-metadata", cli_lines[0])
+
+            # Bundles without Contents/MacOS/shaar (such as the verification harness) skip CLI signing.
+            cli.unlink()
+            log.unlink()
+            without_cli = subprocess.run(
+                ["bash", "-c", script, "sign-nested", str(entitlements_dir), str(upstream), str(app)],
+                cwd=REPO,
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(without_cli.returncode, 0, without_cli.stderr)
+            self.assertNotIn("com.arcusis.browser.cli", log.read_text())
+            self.assertNotIn("/shaar", log.read_text())
+
+            # Ad-hoc proof mode (sign_identity=-) signs shaar with runtime, --timestamp=none,
+            # explicit identifier, and zero entitlements.
+            cli.write_text("stub cli")
+            log.unlink()
+            adhoc_script = script.replace("sign_identity=TEST_DEVELOPER_ID", "sign_identity=-")
+            adhoc = subprocess.run(
+                ["bash", "-c", adhoc_script, "sign-nested-adhoc", str(entitlements_dir), str(upstream), str(app)],
+                cwd=REPO,
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(adhoc.returncode, 0, adhoc.stderr)
+            adhoc_cli_line = (
+                "--force --options runtime --timestamp=none --sign - "
+                f"--identifier com.arcusis.browser.cli {cli}"
+            )
+            adhoc_lines = log.read_text().splitlines()
+            self.assertIn(adhoc_cli_line, adhoc_lines)
+            adhoc_cli_matches = [line for line in adhoc_lines if str(cli) in line]
+            self.assertEqual(adhoc_cli_matches, [adhoc_cli_line])
+            self.assertNotIn("--entitlements", adhoc_cli_matches[0])
+
+            # A symlink at Contents/MacOS/shaar must be rejected rather than followed or skipped.
+            cli.unlink()
+            cli.symlink_to(root / "outside-cli")
+            symlinked = subprocess.run(
+                ["bash", "-c", script, "sign-nested-link", str(entitlements_dir), str(upstream), str(app)],
+                cwd=REPO,
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(symlinked.returncode, 0)
+            self.assertIn("must be a regular file", symlinked.stderr)
+
+    def test_release_requires_regular_shaar_cli_before_signing(self):
+        source = SCRIPT.read_text()
+        guard = 'if [[ ! -f "$app/Contents/MacOS/shaar" || -L "$app/Contents/MacOS/shaar" ]]; then'
+        self.assertIn(guard, source)
+        self.assertLess(source.index('mv build/Shaar.app "$app"'), source.index(guard))
+        self.assertLess(source.index(guard), source.index('sign_release_nested_code "$app"'))
+
+    def test_assert_release_signed_enforces_cli_identifier_zero_entitlements_and_regular_file(self):
+        with tempfile.TemporaryDirectory(prefix="assert-release-signed-cli-") as temp:
+            root = Path(temp)
+            stub_bin = root / "bin"
+            stub_bin.mkdir()
+            app = root / "Shaar.app"
+            cli = app / "Contents/MacOS/shaar"
+            cli.parent.mkdir(parents=True)
+            cli.write_text("stub cli")
+
+            codesign = stub_bin / "codesign"
+            codesign.write_text(
+                "#!/bin/bash\n"
+                "set -euo pipefail\n"
+                "if [[ $1 == -dvv ]]; then\n"
+                "  target=$2\n"
+                "  if [[ $target == */Contents/MacOS/shaar ]]; then\n"
+                "    printf 'Identifier=%s\\n' \"$TEST_CLI_ID\"\n"
+                "  else\n"
+                "    printf 'Identifier=com.arcusis.browser\\n'\n"
+                "  fi\n"
+                "  printf '%s\\n' \"$TEST_IDENTITY_LINE\"\n"
+                "  printf 'CodeDirectory v=20500 size=248 flags=0x10000(runtime) hashes=2+2\\n'\n"
+                "  exit 0\n"
+                "fi\n"
+                "if [[ $1 == -d && $2 == --entitlements ]]; then\n"
+                "  if [[ -n ${TEST_CLI_ENTITLEMENTS:-} ]]; then\n"
+                "    printf '%s\\n' \"$TEST_CLI_ENTITLEMENTS\"\n"
+                "  fi\n"
+                "  exit 0\n"
+                "fi\n"
+                "exit 97\n"
+            )
+            codesign.chmod(0o755)
+            file_stub = stub_bin / "file"
+            file_stub.write_text("#!/bin/bash\necho 'Mach-O 64-bit executable arm64'\n")
+            file_stub.chmod(0o755)
+
+            run_check = (
+                "set -euo pipefail\n"
+                "source scripts/engine-signing.sh\n"
+                "source scripts/release-signing.sh\n"
+                "widevine=false\n"
+                "assert_release_signed \"$1\" \"$2\"\n"
+            )
+
+            def invoke(team, cli_id="com.arcusis.browser.cli", entitlements=""):
+                identity_line = "Signature=adhoc" if team == "-" else f"TeamIdentifier={team}"
+                env = os.environ | {
+                    "PATH": f"{stub_bin}:{os.environ['PATH']}",
+                    "TEST_CLI_ID": cli_id,
+                    "TEST_IDENTITY_LINE": identity_line,
+                    "TEST_CLI_ENTITLEMENTS": entitlements,
+                }
+                return subprocess.run(
+                    ["bash", "-c", run_check, "assert-signed", str(app), team],
+                    cwd=REPO, env=env, capture_output=True, text=True,
+                )
+
+            self.assertEqual(invoke("F9Z784RA6D").returncode, 0)
+            self.assertEqual(invoke("-").returncode, 0)
+
+            wrong_id = invoke("F9Z784RA6D", cli_id="shaar-deadbeef")
+            self.assertNotEqual(wrong_id.returncode, 0)
+            self.assertIn("Identifier=com.arcusis.browser.cli", wrong_id.stderr)
+
+            entitled = invoke("F9Z784RA6D", entitlements="<plist><dict/></plist>")
+            self.assertNotEqual(entitled.returncode, 0)
+            self.assertIn("zero entitlements", entitled.stderr)
+
+            cli.unlink()
+            cli.symlink_to(root / "outside-cli")
+            symlinked = invoke("F9Z784RA6D")
+            self.assertNotEqual(symlinked.returncode, 0)
+            self.assertIn("not a regular file", symlinked.stderr)
+
     def test_missing_signing_identity_stops_before_build(self):
         result = self._run("--notes", str(self.notes))
 

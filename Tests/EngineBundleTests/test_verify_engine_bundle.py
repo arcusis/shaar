@@ -223,6 +223,8 @@ class EngineBundleVerifierTests(unittest.TestCase):
             identifier = verifier.APP_ID
         elif path == self.framework:
             identifier = verifier.FRAMEWORK_ID
+        elif path == self.app / "Contents/MacOS" / verifier.CLI_EXECUTABLE:
+            identifier = verifier.CLI_ID
         else:
             identifier = self.helper_map.get(path.name, path.name)
         digest = hashlib.sha1(path.name.encode()).hexdigest()
@@ -516,6 +518,41 @@ class EngineBundleVerifierTests(unittest.TestCase):
         with patch.object(verifier, "_bounded_run", side_effect=lambda argv:
                           (0, b"" if "--verify" in argv else invalid)):
             self.assertEqual(verifier.verify(self.repo, self.app, self.archive)["reason"], "signature_data_unrecognized")
+
+    def test_bundled_cli_requires_exact_identifier_uniform_signer_and_regular_file(self):
+        cli = self.app / "Contents/MacOS" / verifier.CLI_EXECUTABLE
+        cli.write_bytes(b"fixture cli")
+
+        passed = self.verify()
+        self.assertEqual(passed["verification"], "passed", passed)
+        self.assertEqual(len(passed["signatureIdentitiesSha256"]), 14)
+        self.assertIn(f"{verifier.CLI_ID}:{verifier.CLI_EXECUTABLE}", passed["signatureIdentitiesSha256"])
+
+        def wrong_id(argv):
+            if "--verify" not in argv and Path(argv[-1]) == cli:
+                digest = hashlib.sha1(b"shaar").hexdigest()
+                return 0, f"Identifier=shaar-deadbeef\nSignature=adhoc\nTeamIdentifier=not set\nCDHash={digest}\n".encode()
+            return self._codesign_result(argv)
+
+        with patch.object(verifier, "_bounded_run", side_effect=wrong_id):
+            self.assertEqual(verifier.verify(self.repo, self.app, self.archive)["reason"], "signature_identifier_mismatch")
+
+        def foreign_signer(argv):
+            if "--verify" not in argv and Path(argv[-1]) == cli:
+                return 0, (
+                    f"Identifier={verifier.CLI_ID}\nTeamIdentifier=ABCDE12345\n"
+                    "Authority=Developer ID Application: Example Corp (ABCDE12345)\n"
+                    "Authority=Developer ID Certification Authority\nAuthority=Apple Root CA\n"
+                    "CDHash=" + "b" * 40 + "\n"
+                ).encode()
+            return self._codesign_result(argv)
+
+        with patch.object(verifier, "_bounded_run", side_effect=foreign_signer):
+            self.assertEqual(verifier.verify(self.repo, self.app, self.archive)["reason"], "signature_identity_mismatch")
+
+        cli.unlink()
+        cli.symlink_to("ArcusisBrowser")
+        self.assertEqual(self.verify()["reason"], "input_not_supported")
 
     def test_report_is_private_atomic_and_replaces_stale_pass(self):
         report = self.root / "report.json"

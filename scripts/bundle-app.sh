@@ -15,7 +15,7 @@ fi
 source scripts/release-config.sh
 source scripts/engine-signing.sh
 # Development bundles are signed ad hoc for local use only.
-adhoc_sign() { codesign --force --timestamp=none --sign - "$1"; }
+adhoc_sign() { codesign --force --timestamp=none --sign - "$@"; }
 # The binary and the bundle must agree on the build channel. Package.swift reads the same variable.
 # appstore leaves Sparkle out of the binary, the bundle and Info.plist (the Mac App Store forbids
 # self-updating apps); unset or developerid is the self-updating Developer ID build.
@@ -224,12 +224,19 @@ swift_build() {
   swift build "${manifest_flags[@]}" --scratch-path "$scratch_path" -c "$configuration" "$@"
 }
 mkdir -p "$scratch_path"
+bundle_cli=false
+if ! $app_store && ! $with_verification; then
+  bundle_cli=true
+fi
 if $with_verification; then
   # ShaarVerification imports the app module with @testable. Its own scratch path keeps
   # testing-enabled objects out of the shipping build, which never enables this build setting.
   SHAAR_PACKAGE_VERIFICATION_BUILD=1 swift_build --product "$executable" -Xswiftc -enable-testing
 else
   swift_build --product "$executable"
+fi
+if $bundle_cli; then
+  swift_build --product shaar
 fi
 binary_dir=$(swift_build --show-bin-path)
 if $app_store; then
@@ -248,9 +255,18 @@ fi
 # SwiftPM can add its package Frameworks directory as an absolute build rpath.
 # Remove it so runtime resolves only the app's relative Frameworks directory.
 package_rpath="$binary_dir/PackageFrameworks"
-load_commands=$(otool -l "$app/Contents/MacOS/$executable")
-if [[ "$load_commands" == *"path $package_rpath "* ]]; then
-  install_name_tool -delete_rpath "$package_rpath" "$app/Contents/MacOS/$executable"
+strip_package_rpath() {
+  local load_commands
+  load_commands=$(otool -l "$1")
+  if [[ "$load_commands" == *"path $package_rpath "* ]]; then
+    install_name_tool -delete_rpath "$package_rpath" "$1"
+  fi
+}
+strip_package_rpath "$app/Contents/MacOS/$executable"
+if $bundle_cli; then
+  cp "$binary_dir/shaar" "$app/Contents/MacOS/shaar"
+  assert_no_verification_code "$app/Contents/MacOS/shaar"
+  strip_package_rpath "$app/Contents/MacOS/shaar"
 fi
 # Stage every shipping SwiftPM resource bundle, including the Audits scripts.
 # A produced ArcusisBrowser_*.bundle that is not copied into Contents/Resources fails the build.
@@ -402,6 +418,16 @@ $update_keys
 $mock_keychain_key
 </dict></plist>
 PLIST
+if $app_store && { [[ -e "$app/Contents/MacOS/shaar" || -L "$app/Contents/MacOS/shaar" ]] \
+  || [[ -n "$(find "$app/Contents/MacOS" -maxdepth 1 -iname shaar -print -quit)" ]]; }; then
+  echo "error: the App Store bundle must not contain the shaar CLI: $app/Contents/MacOS/shaar" >&2
+  exit 1
+fi
+if $bundle_cli; then
+  # Sign sibling Mach-O binaries before the .app bundle: codesign on an app bundle signs only
+  # CFBundleExecutable, and install_name_tool invalidates linker ad-hoc signatures on arm64.
+  adhoc_sign --identifier com.arcusis.browser.cli "$app/Contents/MacOS/shaar"
+fi
 adhoc_sign "$app"
 codesign --verify --deep --strict "$app"
 if $with_verification; then

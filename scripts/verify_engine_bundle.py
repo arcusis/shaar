@@ -38,6 +38,8 @@ PIN_KEYS = {"schemaVersion", "sourceKind", "releaseTag", "asset", "sha256"}
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 APP_ID = "com.arcusis.browser"
 APP_EXECUTABLE = "ArcusisBrowser"
+CLI_ID = "com.arcusis.browser.cli"
+CLI_EXECUTABLE = "shaar"
 FRAMEWORK_ID = "com.arcusis.shaar.framework"
 SHAAR_ICON = SCRIPT_REPO / "Resources/Branding/Shaar.icns"
 HELPERS = {
@@ -618,6 +620,10 @@ def verify(repo: Path, app: Path, archive: Path) -> dict[str, Any]:
         version = os.readlink(framework / "Versions/Current")
         helper_root = framework / "Versions" / version / "Helpers"
         signed = [(app, APP_ID), (framework, FRAMEWORK_ID), *helpers]
+        cli = app / "Contents/MacOS" / CLI_EXECUTABLE
+        if cli.exists() or cli.is_symlink():
+            _check_regular(cli, 512 * 1024 * 1024, os.getuid())
+            signed.append((cli, CLI_ID))
         for name in STANDALONE_HELPERS:
             _check_regular(helper_root / name, 512 * 1024 * 1024, os.getuid())
             signed.append((helper_root / name, name))

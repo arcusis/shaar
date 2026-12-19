@@ -175,6 +175,17 @@ for name in "${unsupported_binaries[@]}"; do
     exit 1
   fi
 done
+# The Mac App Store build must never ship the standalone shaar CLI binary (any case variant)
+# or any extra file or symlink in Contents/MacOS beyond the regular ArcusisBrowser binary.
+if [[ -n "$(find "$app" -iname shaar -print -quit)" ]]; then
+  echo "error: shaar must not be in the Mac App Store bundle: $app." >&2
+  exit 1
+fi
+macos_entries=$(find "$app/Contents/MacOS" -mindepth 1 -maxdepth 1 ! -name ArcusisBrowser -print)
+if [[ -n "$macos_entries" || ! -f "$app/Contents/MacOS/ArcusisBrowser" || -L "$app/Contents/MacOS/ArcusisBrowser" ]]; then
+  echo "error: Mac App Store Contents/MacOS must contain only the regular ArcusisBrowser binary: $app." >&2
+  exit 1
+fi
 
 echo '==> Checking shipped binaries for build-machine paths'
 # A path under the builder's home folder reveals their user name to everyone who installs Shaar.

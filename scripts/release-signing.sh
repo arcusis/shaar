@@ -65,11 +65,13 @@ sign_like_upstream() {
   fi
 }
 
-# sign_release_nested_code <app> signs the engine framework, then Sparkle. The caller signs the app.
+# sign_release_nested_code <app> signs the engine framework, Sparkle, and any bundled CLI binary.
+# The caller signs the app.
 sign_release_nested_code() {
   local app="$1"
   local engine="$app/Contents/Frameworks/Chromium Framework.framework"
   local sparkle="$app/Contents/Frameworks/Sparkle.framework"
+  local cli="$app/Contents/MacOS/shaar"
   # Invoked by sign_engine_framework through its function-name argument.
   # shellcheck disable=SC2329
   sign_engine_item() {
@@ -85,6 +87,14 @@ sign_release_nested_code() {
   sign "$sparkle/Versions/B/Autoupdate"
   sign "$sparkle/Versions/B/Updater.app"
   sign "$sparkle"
+  if [[ -f "$cli" && ! -L "$cli" ]]; then
+    # Sign the standalone CLI binary with hardened runtime and zero entitlements: applying app
+    # entitlements (such as passkeys) to a bare Mach-O causes AMFI to reject it at launch.
+    sign --identifier com.arcusis.browser.cli "$cli"
+  elif [[ -e "$cli" || -L "$cli" ]]; then
+    echo "error: $cli must be a regular file, not a symlink or directory." >&2
+    return 1
+  fi
 }
 
 # assert_release_signed <app> <team-id> fails unless every bundle and Mach-O file carries the
@@ -112,5 +122,31 @@ assert_release_signed() {
     find "$app" \( -name '*.app' -o -name '*.xpc' -o -name '*.framework' \) -print0
     find "$app" -type f -exec sh -c 'case "$(file -b "$1")" in *Mach-O*) exit 0 ;; esac; exit 1' _ {} \; -print0
   )
+  local cli="$app/Contents/MacOS/shaar"
+  if [[ -e "$cli" || -L "$cli" ]]; then
+    if [[ ! -f "$cli" || -L "$cli" ]]; then
+      echo "  !! Contents/MacOS/shaar is not a regular file" >&2
+      unsigned=1
+    else
+      details=$(codesign -dvv "$cli" 2>&1 || true)
+      if ! grep -Fxq "$identity" <<< "$details" \
+        || ! grep -Eq 'flags=0x[0-9a-f]+\([^)]*runtime' <<< "$details"; then
+        echo "  !! Contents/MacOS/shaar lacks $identity or the hardened runtime" >&2
+        unsigned=1
+      fi
+      if ! grep -Fxq 'Identifier=com.arcusis.browser.cli' <<< "$details"; then
+        echo "  !! Contents/MacOS/shaar lacks Identifier=com.arcusis.browser.cli" >&2
+        unsigned=1
+      fi
+      local cli_entitlements
+      if ! cli_entitlements=$(codesign -d --entitlements - --xml "$cli" 2>/dev/null); then
+        echo "  !! failed to inspect entitlements on Contents/MacOS/shaar" >&2
+        unsigned=1
+      elif [[ -n "$cli_entitlements" ]]; then
+        echo "  !! Contents/MacOS/shaar must carry zero entitlements" >&2
+        unsigned=1
+      fi
+    fi
+  fi
   ((unsigned == 0))
 }

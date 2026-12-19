@@ -22,4 +22,8 @@ public enum DistributionChannel: String, CaseIterable, Sendable {
   /// The Mac App Store forbids self-updating apps, so only Developer ID builds ship an updater
   /// and any update surface.
   public var includesUpdater: Bool { self == .developerID }
+
+  /// The Mac App Store sandbox forbids shipping an external CLI binary and Unix-domain socket
+  /// control server, so only Developer ID builds include AI control and the `shaar` CLI.
+  public var includesAIControl: Bool { self == .developerID }
 }

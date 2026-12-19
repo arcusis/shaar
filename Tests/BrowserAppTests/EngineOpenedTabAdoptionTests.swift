@@ -138,7 +138,8 @@ struct EngineOpenedTabAdoptionTests {
     try Data("<h1>Secret</h1>".utf8).write(to: targetFile)
 
     let (store, webOpener) = try makeStore()
-    let localOpenerID = try #require(store.session.open(openerFile))
+    let openedLocal = store.session.open(openerFile)
+    let localOpenerID = try #require(openedLocal)
     let runtime = EngineOpenedTabRuntime()
     let engine = try BrowserEngine(
       events: BrowserRuntimeEvents(runtime: runtime), windowID: "drop-window", store: store,

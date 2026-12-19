@@ -121,12 +121,42 @@ shaar_error_code LoadCanonicalURL(content::WebContents* contents,
   return SHAAR_OK;
 }
 
-bool IsAllowedLocalFileURL(const GURL& parsed) {
+bool IsAllowedLocalFileURL(std::string_view raw_input, const GURL& parsed) {
   if (!parsed.SchemeIsFile()) return false;
   if (!parsed.host().empty() && parsed.host() != "localhost") return false;
   if (parsed.has_username() || parsed.has_password() || parsed.has_port() ||
       parsed.has_query() || parsed.has_ref()) {
     return false;
+  }
+  const std::string raw_lower = base::ToLowerASCII(raw_input);
+  if (!base::StartsWith(raw_lower, "file://")) return false;
+  const size_t raw_path_start = raw_lower.find('/', 7);
+  if (raw_path_start == std::string::npos) return false;
+  const std::string_view raw_path =
+      std::string_view(raw_lower).substr(raw_path_start);
+  if (raw_path.size() <= 1 || raw_path.front() != '/' ||
+      raw_path.back() == '/') {
+    return false;
+  }
+  if (raw_path.find("%00") != std::string_view::npos ||
+      raw_path.find("%2e") != std::string_view::npos ||
+      raw_path.find("%2f") != std::string_view::npos ||
+      raw_path.find("%5c") != std::string_view::npos ||
+      raw_path.find('\\') != std::string_view::npos ||
+      raw_path.find('?') != std::string_view::npos ||
+      raw_path.find('#') != std::string_view::npos) {
+    return false;
+  }
+  size_t raw_pos = 0;
+  while (raw_pos < raw_path.size()) {
+    const size_t next = raw_path.find('/', raw_pos);
+    const std::string_view segment =
+        next == std::string_view::npos
+            ? raw_path.substr(raw_pos)
+            : raw_path.substr(raw_pos, next - raw_pos);
+    if (segment == "..") return false;
+    if (next == std::string_view::npos) break;
+    raw_pos = next + 1;
   }
   const std::string path(parsed.path());
   if (path.size() <= 1 || path.front() != '/' || path.back() == '/') {
@@ -157,9 +187,21 @@ bool IsAllowedLocalFileURL(const GURL& parsed) {
 shaar_error_code ValidateOpenTabURL(const std::string& input,
                                     std::string* canonical_url) {
   const shaar_error_code validation = ValidateURL(input, canonical_url);
-  if (validation != SHAAR_POLICY_BLOCKED || !canonical_url) return validation;
+  if (validation == SHAAR_OK || !canonical_url) return validation;
+  if (validation == SHAAR_INVALID_ARGUMENT) {
+    if (input.empty() || input.size() > kMaximumURLBytes ||
+        std::any_of(input.begin(), input.end(),
+                    [](unsigned char c) { return c <= 0x20 || c == 0x7f; })) {
+      return SHAAR_INVALID_ARGUMENT;
+    }
+    if (base::StartsWith(input, "file:", base::CompareCase::INSENSITIVE_ASCII)) {
+      return SHAAR_POLICY_BLOCKED;
+    }
+    return SHAAR_INVALID_ARGUMENT;
+  }
+  if (validation != SHAAR_POLICY_BLOCKED) return validation;
   const GURL parsed(input);
-  if (!parsed.is_valid() || !IsAllowedLocalFileURL(parsed))
+  if (!parsed.is_valid() || !IsAllowedLocalFileURL(input, parsed))
     return SHAAR_POLICY_BLOCKED;
   *canonical_url = parsed.spec();
   return SHAAR_OK;

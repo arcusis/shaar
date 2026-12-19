@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -72,21 +73,42 @@ def system_log(case: PromptCase, name: str, minutes: int = 1) -> None:
     case.evidence.save(case.case, f"{name}-system-log.json", done.stdout.splitlines()[-400:])
 
 
+def start_notification_center(case: PromptCase) -> None:
+    """Runner images can have the process that draws banners switched off."""
+    domain = f"gui/{os.getuid()}"
+    agent = "com.apple.notificationcenterui.agent"
+    plist = "/System/Library/LaunchAgents/com.apple.notificationcenterui.plist"
+    said = {}
+    for command in (["pgrep", "-l", "NotificationCenter"], ["launchctl", "print-disabled", domain],
+                    ["launchctl", "enable", f"{domain}/{agent}"],
+                    ["launchctl", "bootstrap", domain, plist],
+                    ["launchctl", "kickstart", f"{domain}/{agent}"], ["pgrep", "-l", "NotificationCenter"],
+                    ["launchctl", "print", f"{domain}/{agent}"]):
+        done = subprocess.run(command, capture_output=True, text=True, timeout=30)
+        said[f"{len(said)} {' '.join(command[:3])}"] = [done.returncode, (done.stdout + done.stderr).splitlines()[:60]]
+    case.evidence.save(case.case, "notification-center.json", said)
+    time.sleep(3)
+
+
 def control(case: PromptCase) -> None:
     """Proves that this runner can show a banner, so that a missing one says something about the app."""
-    app = Path(tempfile.mkdtemp()) / "Control.app"
+    start_notification_center(case)
+    app = Path("/Applications/Control.app")
     (app / "Contents/MacOS").mkdir(parents=True)
     (app / "Contents/Info.plist").write_text(CONTROL_PLIST)
-    source = app.with_suffix(".swift")
+    build = Path(tempfile.mkdtemp())
+    source = build / "control.swift"
     source.write_text(CONTROL_SOURCE)
     subprocess.run(["swiftc", "-o", app / "Contents/MacOS/control", source], check=True)
     subprocess.run(["codesign", "--force", "--sign", "-", app], check=True)
-    log = app.with_suffix(".log")
+    log = build / "control.log"
     subprocess.run(["open", "-g", "--stdout", log, "--stderr", log, app], check=True)
     asked = allow_system_prompt(case, "control", 10)
     shown = wait_until(lambda: banner(case, CONTROL_TITLE), 10, 0.3)
     case.shoot("control-banner")
-    case.evidence.save(case.case, "control.json", {"asked": asked, "said": log.read_text().splitlines()})
+    case.evidence.save(case.case, "control.json", {
+        "asked": asked, "said": log.read_text().splitlines(),
+        "windows": [item for item in case.desktop.windows() if item["layer"] > 0]})
     system_log(case, "control")
     if not shown:
         case.evidence.not_tested(case.case, "another app's banner appears on this runner",

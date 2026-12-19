@@ -18,6 +18,7 @@ from scenarios.dialogs import KEY_R, PromptCase, run_cases, texts
 
 # The macOS processes that ask on behalf of an app.
 ASKING = ("UserNotificationCenter", "CoreLocationAgent", "universalAccessAuthWarn", "Notification Center")
+VISIT_ONLY = "Only for this visit"
 TITLES = {"notifications": "Allow notifications?",
           "microphone": "Allow microphone?", "camera": "Allow camera?", "geolocation": "Allow location?"}
 
@@ -89,10 +90,14 @@ def decide(case: PromptCase, page: str, name: str, button: str, expected: str) -
     state = decision(case, page, name)
     case.check(f"{button}: still {expected} after a reload", state == expected, state)
     started = case.click_page(page, name)
-    case.check(f"{button}: asking again after a reload shows no second sheet", case.no_sheet(5))
+    quiet = case.check(f"{button}: asking again after a reload shows no second sheet", case.no_sheet(5))
+    if not quiet:
+        case.shoot(f"{button}-second-sheet")
+        case.press("Not now")
     again = case.site.wait(page, "outcome", since=started, timeout=12)
     case.shoot(f"{button}-asked-again")
     return {"first": outcome and outcome["data"], "again": again and again["data"],
+            "this visit only": case.names(sheet, VISIT_ONLY),
             "macOS before the sheet": early, "macOS after the sheet": late}
 
 
@@ -116,6 +121,13 @@ def permission_case(name: str):
             switch_location_services_on()
         refused = f"{name}-refused"
         open_at(case, case.site.other_origin, refused)
+        if name == "camera" and not capture_devices()["SPCameraDataType"]:
+            started = case.click_page(refused, name)
+            outcome = case.site.wait(refused, "outcome", since=started, timeout=10)
+            case.shoot("no-camera")
+            case.evidence.not_tested(case.case, "the camera prompt",
+                                     {"this Mac has no camera": outcome and outcome["data"]})
+            return
         results = decide(case, refused, name, "Not now", "denied")
         case.check("Not now: the page is refused", results["first"] and not worked(name, results["first"]), results)
         allowed = f"{name}-allowed"
@@ -126,7 +138,24 @@ def permission_case(name: str):
             case.check("Allow: the page can use it", worked(name, results["again"]), results)
         else:
             case.evidence.not_tested(case.case, "Allow: the page can use it", results)
+        relaunch(case, name, results["this visit only"])
     return action
+
+
+def relaunch(case: PromptCase, name: str, visit_only: bool) -> None:
+    """After a restart, a permission for one visit is gone and a stored one is still there."""
+    if not case.browser.quit():
+        raise BrowserError("The app did not quit")
+    case.browser.launch()
+    page = f"{name}-relaunched"
+    open_at(case, case.site.origin, page)
+    case.click_page(page, name)
+    asked = bool(case.wait_sheet(TITLES[name], 6))
+    case.shoot("relaunched-asked")
+    case.check("after a relaunch the app keeps what the sheet said", asked == visit_only,
+               {"the sheet said this visit only": visit_only, "asked again": asked})
+    if asked:
+        case.press("Not now")
 
 
 def capture_devices() -> dict[str, str]:

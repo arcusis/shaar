@@ -2,14 +2,18 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""Save new macOS crash reports from an engine shard as evidence that is safe to publish.
+"""Save new macOS crash reports from a CI job as evidence that is safe to publish.
 
 CI artifacts of a public repository are public. A raw .ips file names the user's home folder
 (procPath, image paths), identifies the machine (crashReporterKey, boot and sleep UUIDs, device
 identifier, model) and dumps registers and memory. Only the fields listed here are copied; a field
 macOS adds later stays out until someone adds it. See Notebook/Engine_Test_Strategy.md.
+
+Engine shards and Swift test stages use the collector from ci-stage.py. A workflow step that runs
+its own command calls this file with the time the command started.
 """
 
+import argparse
 from datetime import datetime, timezone
 import json
 from pathlib import Path
@@ -17,7 +21,7 @@ import re
 import time
 
 from ci_support import output_file
-from probe_runner import DEFAULT_CRASHES_DIR, crash_paths
+from probe_runner import DEFAULT_CRASH_PREFIXES, DEFAULT_CRASHES_DIR, crash_paths
 
 
 # ReportCrash can write a report well after the process died. The probe runners wait as long.
@@ -26,7 +30,8 @@ MAXIMUM_REPORTS = 20
 MAXIMUM_REPORT_BYTES = 20_000_000
 MAXIMUM_FRAMES = 60
 MAXIMUM_TEXT = 500
-INDEX_NAME = "crash-reports.json"
+EVIDENCE_LABEL = "crash-report"
+INDEX_NAME = f"{EVIDENCE_LABEL}s.json"
 
 PROCESS_FIELDS = ("procName", "pid", "parentProc", "parentPid", "procRole", "cpuType", "translated",
                   "faultingThread")
@@ -127,6 +132,30 @@ def read_report(path: Path) -> dict | None:
     return body if isinstance(body, dict) else None
 
 
+def public_evidence(path: Path, body: dict) -> dict:
+    return {"report": path.name, **public_report(body)}
+
+
+def write_json(path: Path, value) -> None:
+    output_file(path).write_text(json.dumps(value, indent=2) + "\n")
+
+
+def save_public_report(source: Path, destination: Path) -> bool:
+    """Write the publishable part of one report. False when the report is unreadable or incomplete."""
+    body = read_report(source)
+    if body is None:
+        return False
+    write_json(destination, public_evidence(source, body))
+    return True
+
+
+def modified_since(path: Path, since: float) -> bool:
+    try:
+        return path.stat().st_mtime >= since
+    except OSError:
+        return False
+
+
 def probe_at(commands: list[dict], moment: float | None) -> str | None:
     """The command running at a moment, or the last one that had finished by then."""
     if moment is None:
@@ -143,23 +172,35 @@ def probe_at(commands: list[dict], moment: float | None) -> str | None:
 
 
 class CrashReportCollector:
-    """Copies reports that appear while a shard runs and names the probes involved in each.
+    """Copies reports that appear while a job runs and names the probes involved in each.
 
     A helper can die while its probe shuts down and be reported while the next probe runs, so the
     index keeps three answers apart: which probe was running when the process launched, when it
     crashed, and when macOS wrote the report. The launch time identifies the owner.
+
+    Reports that exist when the collector is created are old. A caller that can only look after its
+    command failed passes `since`, the time the command started.
     """
 
-    def __init__(self, directory: Path, source: Path = DEFAULT_CRASHES_DIR):
+    def __init__(self, directory: Path, source: Path = DEFAULT_CRASHES_DIR, *,
+                 prefixes: tuple[str, ...] = DEFAULT_CRASH_PREFIXES, since: float | None = None,
+                 label: str = EVIDENCE_LABEL):
         self.directory = directory
         self.source = source
-        self.seen = {path.name for path in crash_paths(source)}
+        self.prefixes = prefixes
+        self.label = label
+        self.index_name = f"{label}s.json"
+        self.seen = {path.name for path in self.reports()
+                     if since is None or not modified_since(path, since)}
         self.entries: list[dict] = []
+
+    def reports(self) -> list[Path]:
+        return crash_paths(self.source, self.prefixes)
 
     def collect(self, commands: list[dict], *, final: bool = False) -> int:
         """Save reports not seen before. One still being written is left for the next call."""
         saved = 0
-        for path in sorted(crash_paths(self.source), key=lambda item: item.name):
+        for path in sorted(self.reports(), key=lambda item: item.name):
             if path.name in self.seen:
                 continue
             body = read_report(path)
@@ -191,14 +232,31 @@ class CrashReportCollector:
             "writtenAt": utc(written), "writtenDuring": probe_at(commands, written),
         }
         if body and len(self.entries) < MAXIMUM_REPORTS:
-            entry["evidence"] = f"crash-report-{len(self.entries) + 1}.json"
-            self.write(entry["evidence"], {"report": path.name, **public_report(body)})
+            entry["evidence"] = f"{self.label}-{len(self.entries) + 1}.json"
+            write_json(self.directory / entry["evidence"], public_evidence(path, body))
         self.entries.append(entry)
-        self.write(INDEX_NAME, self.entries)
+        write_json(self.directory / self.index_name, self.entries)
         print(f"::warning::New crash report {path.name}: process launched during "
               f"{entry['launchedDuring'] or 'unknown'}, crashed during {entry['crashedDuring'] or 'unknown'}, "
               f"report written during {entry['writtenDuring'] or 'unknown'}; "
-              f"see {entry['evidence'] or INDEX_NAME}", flush=True)
+              f"see {entry['evidence'] or self.index_name}", flush=True)
 
-    def write(self, name: str, value) -> None:
-        output_file(self.directory / name).write_text(json.dumps(value, indent=2) + "\n")
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--directory", type=Path, required=True, help="existing evidence directory")
+    parser.add_argument("--since", type=float, required=True,
+                        help="Unix time the command started; older reports are ignored")
+    parser.add_argument("--seconds", type=float, default=SETTLE_SECONDS,
+                        help="how long to wait for a late report")
+    options = parser.parse_args()
+    if not options.directory.is_dir():
+        parser.error(f"evidence directory does not exist: {options.directory}")
+    collector = CrashReportCollector(options.directory, since=options.since)
+    collector.settle([], options.seconds)
+    print(f"Crash reports captured: {len(collector.entries)}", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

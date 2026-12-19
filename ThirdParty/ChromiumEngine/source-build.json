@@ -730,6 +730,10 @@
     {
       "file": "ThirdParty/ChromiumEngine/patches/0188-shaar-no-download-windows.patch",
       "sha256": "fd6d77b3825989b3f5b268bf8df621db8c407dbe0817fec6f80b75dd0c6a8b84"
+    },
+    {
+      "file": "ThirdParty/ChromiumEngine/patches/0191-shaar-mic-channels-without-audio-unit.patch",
+      "sha256": "8e8261c521fc90b7f90f74085df5b666dccee80c73dab6f291ad396bb462b829"
     }
   ],
   "devtoolsFrontend157": {

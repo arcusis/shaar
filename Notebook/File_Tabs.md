@@ -1,6 +1,6 @@
 # File tabs
 
-File > Open File, Finder Open With and dropping a file on a window open the file as a `file:` tab and restore it after relaunch ([#3857](https://github.com/arcusis/shaar/issues/3857)). All three end in `BrowserStore.perform(.open(url))`, which calls `BrowserSession.open(_:fileBookmark:)`.
+File > Open File, Finder Open With and dropping a file on a window open the file as a `file:` tab and restore it after relaunch ([#3857](https://github.com/arcusis/shaar/issues/3857)). All three end in `BrowserStore.perform(.open(url))`, which calls `BrowserSession.open(_:fileBookmark:)`. File > Open File configures its `NSOpenPanel` through `NativeBrowserHost.configureOpenFilePanel` with localized `"Open File"` / `"Open"` copy instead of upload wording ([#3998](https://github.com/arcusis/shaar/issues/3998)).
 
 ## What counts as a file URL
 

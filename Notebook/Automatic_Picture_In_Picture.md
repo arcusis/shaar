@@ -37,7 +37,9 @@ The first fix (#3959) ignored the window only until `NSWindowDidEnterFullScreenN
 
 Not covered: a user who moves to another Space with the trackpad in the moment between the end of the animation and the first drawing of the window, while Shaar keeps the keyboard. Picture-in-picture then opens at the next departure.
 
-A page with camera, microphone or screen capture active, such as a Google Meet or Microsoft Teams call, qualifies even without a playing, audible video. Pages that register `enterpictureinpicture` use Chromium's own automatic picture-in-picture under its content setting, which the engine allows by default; Shaar does not request a second window for them.
+Also not covered: when the app in another fullscreen Space quits, macOS brings the user back and sometimes gives the keyboard to the picture-in-picture window instead of the browser window. On one display, a window without the keyboard counts as left, so picture-in-picture stays open until the user clicks the browser window. Release 0.3.4 does the same. Coming back with the Space shortcut, the Dock or a click closes it.
+
+A page with camera, microphone or screen capture active, such as a Google Meet or Microsoft Teams call, qualifies even without a playing, audible video. Pages that register `enterpictureinpicture` take the same path: since the change to the Shaar engine, `engineHandlesAutoPictureInPictureForTabID:` always answers no, and in a real window the page's handler was never called (#3955). The rules above therefore cover these pages too.
 
 Returning to the page closes a window that Shaar opened automatically. A window the user opened stays open. Back to Tab selects the owning tab and Space. Private tabs keep their own activation path.
 

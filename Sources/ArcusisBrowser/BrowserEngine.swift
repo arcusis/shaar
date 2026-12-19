@@ -132,6 +132,7 @@ final class BrowserEngine {
   @ObservationIgnored private var approvedSessionPermissions: Set<ApprovedPermissionKey> = []
   @ObservationIgnored private var pendingPermissionRequests: [String: WebsitePermissionRequest] =
     [:]
+  @ObservationIgnored private var inFlightPermissionLookups: Set<String> = []
   private(set) var favicons: [UUID: NSImage] = [:]
   /// Site host last associated with each tab's icon. An empty query for that host
   /// leaves the icon in place. A different host drops the live icon and the saved file.
@@ -295,6 +296,7 @@ final class BrowserEngine {
         self.store?.dismissSavePrompt(prompt.id)
       }
       self.savePromptPresenter.close()
+      self.inFlightPermissionLookups.removeAll()
       self.isClosed = true
       self.suspensionTask?.cancel()
       self.pictureInPictureSettleTask?.cancel()
@@ -596,6 +598,7 @@ final class BrowserEngine {
       self?.requestWebsitePermission(payload)
     }
     callbacks.onWebsiteMediaDismissed = { [weak self] id in
+      self?.inFlightPermissionLookups.remove(id)
       self?.store?.resolveWebsitePermission(id, accepted: false)
     }
     callbacks.onSavePromptRequest = { [weak self] payload in
@@ -1737,7 +1740,8 @@ final class BrowserEngine {
     extensionPanel = nil
     let knownTabs = Set(
       store.session.spaces.flatMap(\.tabs).map(\.id) + store.session.favoritePages.map(\.tab.id))
-    let outstanding = Set(store.websitePermissionRequests.map(\.id))
+    let outstanding = Set(store.websitePermissionRequests.map(\.id)).union(
+      inFlightPermissionLookups)
     let request: WebsitePermissionRequest
     switch WebsitePermissionEvent.intake(
       from: payload, windowID: windowID, outstandingIDs: outstanding, knownTabs: knownTabs)
@@ -1757,15 +1761,77 @@ final class BrowserEngine {
         id, windowID: windowID, accepted: true, devices: store.grantedMediaDevices(for: request))
       return
     }
+    if !store.isPrivate && Self.usesSavedMediaSiteSettings(request) {
+      guard store.websitePermissionIsCurrent(request) else {
+        events.resolveMedia(id, windowID: windowID, accepted: false)
+        notice = ShellL10n.string(
+          "This permission request is unavailable for the current page and profile.")
+        return
+      }
+      inFlightPermissionLookups.insert(id)
+      let origin = request.requestingOrigin.absoluteString
+      runtime.siteSettings(forOrigin: origin, profileID: request.profileID.uuidString) {
+        [weak self] settings, _ in
+        guard let self, !self.isClosed, self.inFlightPermissionLookups.remove(id) != nil,
+          let store = self.store
+        else { return }
+        guard store.websitePermissionIsCurrent(request) else {
+          self.events.resolveMedia(id, windowID: self.windowID, accepted: false)
+          return
+        }
+        if self.isAlreadyApprovedInSession(request, isPrivate: store.isPrivate) {
+          self.events.resolveMedia(
+            id, windowID: self.windowID, accepted: true,
+            devices: store.grantedMediaDevices(for: request))
+          return
+        }
+        if let savedDecision = Self.savedMediaPermissionDecision(for: request, in: settings) {
+          if savedDecision {
+            for kind in request.kinds {
+              self.approvedSessionPermissions.insert(
+                self.permissionKey(request, kind: kind, isPrivate: store.isPrivate))
+            }
+            self.events.resolveMedia(
+              id, windowID: self.windowID, accepted: true,
+              devices: store.grantedMediaDevices(for: request))
+          } else {
+            self.events.resolveMedia(id, windowID: self.windowID, accepted: false)
+          }
+          return
+        }
+        self.presentWebsitePermissionRequest(request, in: store)
+      }
+      return
+    }
+    presentWebsitePermissionRequest(request, in: store)
+  }
+
+  private static func usesSavedMediaSiteSettings(_ request: WebsitePermissionRequest) -> Bool {
+    !request.kinds.isEmpty && request.kinds.allSatisfy { $0 == .camera || $0 == .microphone }
+  }
+
+  private static func savedMediaPermissionDecision(
+    for request: WebsitePermissionRequest, in settings: [String: [AnyHashable: Any]]?
+  ) -> Bool? {
+    guard let settings, !request.kinds.isEmpty else { return nil }
+    let values = request.kinds.map { settings[$0.rawValue]?["value"] as? String }
+    if values.contains("block") { return false }
+    if values.allSatisfy({ $0 == "allow" }) { return true }
+    return nil
+  }
+
+  private func presentWebsitePermissionRequest(
+    _ request: WebsitePermissionRequest, in store: BrowserStore
+  ) {
     if let frameID = request.frameID {
       store.rememberPermissionFrame(
         request.tabID, frameID: frameID, origin: request.requestingOrigin)
     }
-    pendingPermissionRequests[id] = request
+    pendingPermissionRequests[request.id] = request
     guard store.requestWebsitePermission(request) else {
-      pendingPermissionRequests.removeValue(forKey: id)
+      pendingPermissionRequests.removeValue(forKey: request.id)
       store.forgetPermissionFrame(request.tabID, matching: request.frameID)
-      events.resolveMedia(id, windowID: windowID, accepted: false)
+      events.resolveMedia(request.id, windowID: windowID, accepted: false)
       notice = ShellL10n.string(
         "This permission request is unavailable for the current page and profile.")
       return

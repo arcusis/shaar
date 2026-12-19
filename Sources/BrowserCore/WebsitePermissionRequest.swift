@@ -10,13 +10,10 @@ public enum WebsitePermissionKind: String, Sendable, CaseIterable {
   case camera, microphone, location, notifications, clipboard, midi
   case multipleDownloads, windowManagement, localFonts, storageAccess, protocolHandler
 
-  /// Chromium can grant these for the current visit only; the rest are remembered when allowed.
-  public var supportsOneTimeGrant: Bool {
-    switch self {
-    case .camera, .microphone: true
-    default: false
-    }
-  }
+  /// Whether allowing this permission applies only to the current visit in a regular window.
+  /// All forwarded permissions are remembered per profile when allowed; private windows still
+  /// keep grants for the current visit only.
+  public var supportsOneTimeGrant: Bool { false }
 }
 
 public struct WebsitePermissionRequest: Identifiable, Equatable, Sendable {

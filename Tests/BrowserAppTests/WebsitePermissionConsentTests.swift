@@ -265,4 +265,213 @@ struct WebsitePermissionConsentTests {
     #expect(store.sheet == nil)
     #expect(runtime.resolved.contains { $0.0 == "meet-2" && $0.1 == true })
   }
+
+  @Test func mediaPermissionSheetSaysGrantIsSavedInRegularWindow() throws {
+    let store = store()
+    let request = try request(store)
+    let oneTime = request.kinds.allSatisfy(\.supportsOneTimeGrant)
+    #expect(!oneTime)
+    #expect(
+      WebsitePermissionSheetCopy.allowButton(isPrivate: false, oneTime: oneTime)
+        == PanelsL10n.string("Allow"))
+    #expect(
+      WebsitePermissionSheetCopy.duration(isPrivate: false, oneTime: oneTime)
+        == PanelsL10n.string(
+          "The site keeps this permission in this profile until you change it."))
+  }
+
+  private final class SavedMediaSettingsRuntime: ARCChromiumRuntime {
+    typealias SettingsCompletion = @MainActor ([String: [AnyHashable: Any]]?, Error?) -> Void
+    var resolved: [(id: String, accepted: Bool, audio: String?, video: String?)] = []
+    var siteSettingsQueries: [(origin: String, profileID: String)] = []
+    var savedSettings: [String: [AnyHashable: Any]] = [:]
+    var deferSiteSettings = false
+    var pendingCompletions: [SettingsCompletion] = []
+
+    override func resolveWebsiteMediaRequestID(
+      _ requestID: String, accepted: Bool, audioDeviceID: String?, videoDeviceID: String?
+    ) {
+      resolved.append((requestID, accepted, audioDeviceID, videoDeviceID))
+    }
+
+    override func siteSettings(
+      forOrigin origin: String, profileID: String,
+      completion: @escaping @MainActor ([String: [AnyHashable: Any]]?, Error?) -> Void
+    ) {
+      siteSettingsQueries.append((origin, profileID))
+      if deferSiteSettings {
+        pendingCompletions.append(completion)
+      } else {
+        completion(savedSettings, nil)
+      }
+    }
+  }
+
+  @Test func savedMediaAllowAutoApprovesAfterRestartWithoutShowingSheet() throws {
+    let store = store()
+    store.mediaDevices = MediaDeviceCatalog(
+      cameras: [],
+      microphones: [try #require(MediaCaptureDevice(id: "mic-saved", name: "Saved Mic"))])
+    let tab = try #require(store.session.selectedSpace.selectedTab)
+    let profileID = store.session.selectedSpace.profileID
+    store.setMediaDevice(
+      "mic-saved", for: .microphone, origin: "https://meet.google.com", profileID: profileID)
+    let runtime = SavedMediaSettingsRuntime()
+    runtime.savedSettings = [
+      "microphone": ["value": "allow", "isDefault": false],
+      "camera": ["value": "allow", "isDefault": false],
+    ]
+    let events = BrowserRuntimeEvents(runtime: runtime)
+    let engine = try BrowserEngine(events: events, store: store)
+    defer { engine.suspensionTask?.cancel() }
+    engine.memoryPressureSource?.cancel()
+    engine.memoryPressureSource = nil
+    engine.reconcile()
+    _ = events.router.bindTab(tab.id.uuidString, windowID: engine.windowID)
+
+    let makePayload: (String, [String]) -> [String: Any] = { id, kinds in
+      [
+        "schemaVersion": 1,
+        "kind": "websiteMediaRequested",
+        "id": id,
+        "windowID": engine.windowID,
+        "profileID": profileID.uuidString,
+        "tabID": tab.id.uuidString,
+        "pageURL": tab.url.absoluteString,
+        "origin": "https://meet.google.com",
+        "permissions": kinds,
+      ]
+    }
+
+    runtime.onWebsiteMediaRequest?(makePayload("restart-1", ["microphone"]))
+    #expect(store.sheet == nil)
+    #expect(runtime.siteSettingsQueries.count == 1)
+    #expect(runtime.resolved.count == 1)
+    #expect(runtime.resolved[0].id == "restart-1" && runtime.resolved[0].accepted == true)
+    #expect(runtime.resolved[0].audio == "mic-saved")
+
+    // Once auto-approved from saved settings, follow-up requests hit the session cache.
+    runtime.onWebsiteMediaRequest?(makePayload("restart-2", ["microphone"]))
+    #expect(store.sheet == nil)
+    #expect(runtime.siteSettingsQueries.count == 1)
+    #expect(runtime.resolved.count == 2)
+    #expect(runtime.resolved[1].id == "restart-2" && runtime.resolved[1].accepted == true)
+  }
+
+  @Test func savedMediaBlockAutoDeniesWithoutShowingSheet() throws {
+    let store = store()
+    let tab = try #require(store.session.selectedSpace.selectedTab)
+    let profileID = store.session.selectedSpace.profileID
+    let runtime = SavedMediaSettingsRuntime()
+    runtime.savedSettings = [
+      "camera": ["value": "allow", "isDefault": false],
+      "microphone": ["value": "block", "isDefault": false],
+    ]
+    let events = BrowserRuntimeEvents(runtime: runtime)
+    let engine = try BrowserEngine(events: events, store: store)
+    defer { engine.suspensionTask?.cancel() }
+    engine.memoryPressureSource?.cancel()
+    engine.memoryPressureSource = nil
+    engine.reconcile()
+    _ = events.router.bindTab(tab.id.uuidString, windowID: engine.windowID)
+
+    runtime.onWebsiteMediaRequest?([
+      "schemaVersion": 1,
+      "kind": "websiteMediaRequested",
+      "id": "blocked-1",
+      "windowID": engine.windowID,
+      "profileID": profileID.uuidString,
+      "tabID": tab.id.uuidString,
+      "pageURL": tab.url.absoluteString,
+      "origin": "https://meet.google.com",
+      "permissions": ["camera", "microphone"],
+    ])
+    #expect(store.sheet == nil)
+    #expect(runtime.resolved.count == 1)
+    #expect(runtime.resolved[0].id == "blocked-1" && runtime.resolved[0].accepted == false)
+  }
+
+  @Test func staleOrDismissedRequestDuringAsyncLookupDoesNotApprove() throws {
+    let store = store()
+    let tab = try #require(store.session.selectedSpace.selectedTab)
+    let profileID = store.session.selectedSpace.profileID
+    let runtime = SavedMediaSettingsRuntime()
+    runtime.deferSiteSettings = true
+    let events = BrowserRuntimeEvents(runtime: runtime)
+    let engine = try BrowserEngine(events: events, store: store)
+    defer { engine.suspensionTask?.cancel() }
+    engine.memoryPressureSource?.cancel()
+    engine.memoryPressureSource = nil
+    engine.reconcile()
+    _ = events.router.bindTab(tab.id.uuidString, windowID: engine.windowID)
+
+    let makePayload: (String) -> [String: Any] = { id in
+      [
+        "schemaVersion": 1,
+        "kind": "websiteMediaRequested",
+        "id": id,
+        "windowID": engine.windowID,
+        "profileID": profileID.uuidString,
+        "tabID": tab.id.uuidString,
+        "pageURL": tab.url.absoluteString,
+        "origin": "https://meet.google.com",
+        "permissions": ["microphone"],
+      ]
+    }
+
+    // Duplicate event arriving while lookup is in flight must be ignored, not denied or re-queried.
+    runtime.onWebsiteMediaRequest?(makePayload("inflight-1"))
+    runtime.onWebsiteMediaRequest?(makePayload("inflight-1"))
+    #expect(runtime.siteSettingsQueries.count == 1)
+    #expect(runtime.resolved.isEmpty)
+
+    // Dismissing while lookup is in flight drops the late allow response completely.
+    runtime.onWebsiteMediaDismissed?("inflight-1")
+    runtime.pendingCompletions.removeFirst()(["microphone": ["value": "allow"]], nil)
+    #expect(store.sheet == nil)
+    #expect(runtime.resolved.isEmpty)
+
+    // Navigating away while lookup is in flight must deny even when saved setting is allow.
+    runtime.onWebsiteMediaRequest?(makePayload("stale-1"))
+    #expect(runtime.pendingCompletions.count == 1)
+    store.nativeTabChanged(
+      tab.id, url: URL(string: "https://other.example/")!, title: "Other")
+    runtime.pendingCompletions.removeFirst()(["microphone": ["value": "allow"]], nil)
+    #expect(store.sheet == nil)
+    #expect(runtime.resolved.count == 1)
+    #expect(runtime.resolved[0].id == "stale-1" && runtime.resolved[0].accepted == false)
+  }
+
+  @Test func privateWindowDoesNotReadSavedMediaSiteSettings() throws {
+    let first = UUID()
+    let session = try BrowserSession.privateWindow(sourceProfileID: UUID(), firstTabID: first)
+    let store = BrowserStore(privateSession: session)
+    store.perform(.open(URL(string: "https://meet.google.com/private")!))
+    let tab = try #require(store.session.selectedPage?.tab)
+    let profileID = store.session.selectedSpace.profileID
+    let runtime = SavedMediaSettingsRuntime()
+    runtime.savedSettings = ["microphone": ["value": "allow", "isDefault": false]]
+    let events = BrowserRuntimeEvents(runtime: runtime)
+    let engine = try BrowserEngine(events: events, store: store)
+    defer { engine.suspensionTask?.cancel() }
+    engine.memoryPressureSource?.cancel()
+    engine.memoryPressureSource = nil
+    engine.reconcile()
+    _ = events.router.bindTab(tab.id.uuidString, windowID: engine.windowID)
+
+    runtime.onWebsiteMediaRequest?([
+      "schemaVersion": 1,
+      "kind": "websiteMediaRequested",
+      "id": "private-mic-1",
+      "windowID": engine.windowID,
+      "profileID": profileID.uuidString,
+      "tabID": tab.id.uuidString,
+      "pageURL": tab.url.absoluteString,
+      "origin": "https://meet.google.com",
+      "permissions": ["microphone"],
+    ])
+    #expect(runtime.siteSettingsQueries.isEmpty)
+    #expect(store.sheet?.id == "permission-private-mic-1")
+    #expect(runtime.resolved.isEmpty)
+  }
 }

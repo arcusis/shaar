@@ -70,7 +70,7 @@ import Testing
   #expect(request("http://[::2]:8080") == nil)
 }
 
-@Test func websitePermissionRequestsAcceptEveryForwardedKindAndOnlyMediaAreOneTime() {
+@Test func websitePermissionRequestsAcceptEveryForwardedKindAndRememberAllGrants() {
   let request = WebsitePermissionRequest(
     id: "p2", profileID: UUID(), tabID: UUID(), pageURL: URL(string: "https://maps.example")!,
     requestingOrigin: URL(string: "https://maps.example")!,
@@ -79,11 +79,10 @@ import Testing
   #expect(WebsitePermissionKind(rawValue: "location") == .location)
   #expect(WebsitePermissionKind(rawValue: "protocolHandler") == .protocolHandler)
   #expect(WebsitePermissionKind(rawValue: "midi") == .midi)
+  #expect(!WebsitePermissionKind.camera.supportsOneTimeGrant)
+  #expect(!WebsitePermissionKind.microphone.supportsOneTimeGrant)
   #expect(!WebsitePermissionKind.protocolHandler.supportsOneTimeGrant)
-  #expect(
-    WebsitePermissionKind.allCases.filter(\.supportsOneTimeGrant) == [
-      .camera, .microphone,
-    ])
+  #expect(WebsitePermissionKind.allCases.filter(\.supportsOneTimeGrant).isEmpty)
 }
 
 private let permissionFrame = "0123456789ABCDEF0123456789ABCDEF"

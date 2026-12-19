@@ -10,6 +10,7 @@ Shared contract for the 14 engine module specs in issue #418. This note fixes th
 - All strings and JSON are UTF-8, length-delimited `shaar_bytes` with no reliance on NUL termination. Define per-operation JSON schemas and `schemaVersion` for payloads. Unknown fields that could change authorization, ownership or persistence must fail validation. Keep an explicit C enum dispatch or typed C function for each capability; do not use dynamic method-name strings.
 
 - Minor 25 appends `on_bounded_window_request` to `shaar_config`. The engine reads it only when `size` covers it, and otherwise calls `on_window_request`; an older engine ignores it. The app sets both, so app and engine can ship in either order.
+- Minor 26 adds the optional `shaar_tab_open_file` export for explicit host-initiated local `file:` tab opens, leaving default `shaar_tab_open` closed to `file:` URLs (see [[File_Tabs]]).
 
 ## Handles and scope
 

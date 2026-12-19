@@ -44,6 +44,12 @@ shaar_error_code Reload(content::NavigationController* controller,
 // A reload requested while a navigation is pending restarts that destination
 // instead of falling back to the last committed entry.
 GURL ReloadTargetURL(const GURL& pending_url, const GURL& last_committed_url);
+// Host-initiated tab open (`shaar_tab_open`) also allows safe local file URLs
+// (empty/localhost host, no credentials/port/query/fragment, non-directory path).
+shaar_error_code ValidateOpenTabURL(const std::string& input,
+                                    std::string* canonical_url);
+shaar_error_code OpenTabURL(content::WebContents* contents,
+                            const std::string& url);
 shaar_error_code Stop(content::WebContents* contents);
 std::string PageReadableURL(const GURL& url);
 // The Chrome Web Store accepts installs only with Chrome client hints.

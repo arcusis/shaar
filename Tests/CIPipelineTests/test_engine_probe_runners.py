@@ -215,6 +215,7 @@ class RunnerShardTests(unittest.TestCase):
         checks.run = run
         with (patch.object(STAGES, "require_hosted_mac"),
               patch.object(STAGES, "restore_bundle"),
+              patch.object(STAGES, "CrashReportCollector"),
               patch.object(STAGES, "shard_modes", return_value=[("baseline", range(1, 2))]),
               patch.object(STAGES, "shard_runners", return_value=["https-only", "web-share"]),
               patch.object(STAGES, "run_probe_iterations") as probes):

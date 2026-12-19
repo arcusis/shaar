@@ -1768,7 +1768,7 @@ class ProbeSoakTests(unittest.TestCase):
         self.assertEqual(command[command.index("--sanitize") + 1], "thread")
 
     def test_engine_shard_runs_later_assignments_after_a_probe_failure(self):
-        checks = SimpleNamespace(results=[])
+        checks = SimpleNamespace(results=[], directory=Path("/tmp/shard"))
 
         def run(command, *_args, **_kwargs):
             checks.results.append({"name": command, "status": 0})
@@ -1783,6 +1783,7 @@ class ProbeSoakTests(unittest.TestCase):
         with (patch.object(STAGES, "require_hosted_mac"),
               patch.object(STAGES, "shard_modes", return_value=modes),
               patch.object(STAGES, "restore_bundle"),
+              patch.object(STAGES, "CrashReportCollector"),
               patch.object(STAGES, "run_probe_iterations", side_effect=run_probe) as run_probes):
             STAGES.run_engine_shard(checks, "engine-1", 1)
 

@@ -1490,26 +1490,32 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
 - (void)observeHostWindowClose:(NSWindow *)nativeWindow windowID:(NSString *)windowID {
   if (!nativeWindow || !windowID.length) return;
   if (!_hostCloseObservers) _hostCloseObservers = [NSMutableDictionary dictionary];
+  NSString *key = [windowID copy];
+  id existing = _hostCloseObservers[key];
+  if (existing) {
+    [NSNotificationCenter.defaultCenter removeObserver:existing];
+    [_hostCloseObservers removeObjectForKey:key];
+  }
   __weak ARCShaarRuntime *weakSelf = self;
-  _hostCloseObservers[windowID] = [NSNotificationCenter.defaultCenter
+  _hostCloseObservers[key] = [NSNotificationCenter.defaultCenter
       addObserverForName:NSWindowWillCloseNotification object:nativeWindow
                    queue:nil usingBlock:^(NSNotification *notification) {
     ARCShaarRuntime *owner = weakSelf;
     if (!owner) return;
-    id closeObserver = owner->_hostCloseObservers[windowID];
+    id closeObserver = owner->_hostCloseObservers[key];
     if (closeObserver) {
       [NSNotificationCenter.defaultCenter removeObserver:closeObserver];
-      [owner->_hostCloseObservers removeObjectForKey:windowID];
+      [owner->_hostCloseObservers removeObjectForKey:key];
     }
-    BOOL alreadyClosing = [owner->_shaarClosingWindowIDs containsObject:windowID];
+    BOOL alreadyClosing = [owner->_shaarClosingWindowIDs containsObject:key];
     BOOL notifiedClosing = alreadyClosing;
     if (!alreadyClosing && !owner->_shaarQuitting) {
-      notifiedClosing = [owner closeWindowID:windowID];
+      notifiedClosing = [owner closeWindowID:key];
     }
     if (!notifiedClosing && owner.onWindowClosing) {
-      owner.onWindowClosing(windowID, YES);
+      owner.onWindowClosing(key, YES);
     }
-    [owner finishWindowID:windowID];
+    [owner finishWindowID:key];
   }];
 }
 

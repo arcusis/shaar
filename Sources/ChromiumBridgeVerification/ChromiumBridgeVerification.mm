@@ -23,6 +23,10 @@ BOOL ARCProbeShouldIgnoreHostTabActivationForTesting(NSString *source, NSString 
   return ARCShouldIgnoreHostTabActivation(source, tabID, hostTargetTabID);
 }
 
+NSMutableDictionary *ARCProbePrivateShaarStateForTesting(ARCShaarRuntime *runtime) {
+  return ARCPrivateShaarState(runtime);
+}
+
 #include "../../ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/public/shaar_engine.h"
 #import "../ChromiumBridge/ChromiumShaarReplyRegistry.h"
 

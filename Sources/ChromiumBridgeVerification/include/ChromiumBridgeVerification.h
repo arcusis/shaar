@@ -38,6 +38,9 @@ FOUNDATION_EXPORT BOOL ARCProbeLoopbackDocumentURL(NSString * _Nullable href);
 FOUNDATION_EXPORT BOOL ARCProbeShouldIgnoreHostTabActivationForTesting(
   NSString * _Nullable source, NSString * _Nullable tabID,
   NSString * _Nullable hostTargetTabID);
+/// Exposes private runtime state dictionaries to verification and unit tests.
+FOUNDATION_EXPORT NSMutableDictionary *ARCProbePrivateShaarStateForTesting(
+  ARCShaarRuntime *runtime);
 /// The JSON object an engine reply payload decodes to; nil for an empty, malformed or
 /// non-object payload, which bridge callers report as a failure.
 FOUNDATION_EXPORT NSDictionary * _Nullable ARCProbeShaarPayloadObjectForTesting(NSData *payload);

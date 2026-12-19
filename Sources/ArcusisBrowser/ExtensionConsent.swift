@@ -71,6 +71,7 @@ struct ExtensionConsent: View {
             )
           )
           .font(.callout)
+          .fixedSize(horizontal: false, vertical: true)
           Toggle(
             PanelsL10n.string("I understand and want to continue"),
             isOn: $acknowledgedUnknownAccess

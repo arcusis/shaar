@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Bluetooth calls</title>
+<link rel="icon" href="data:,">
+<style>body { margin: 60px; font: 24px system-ui; } button { font: inherit; padding: 20px; }</style>
+<p id="text">Asks what a page can ask without a click</p>
+<button id="choose">Choose a Bluetooth device</button>
+<pre id="answer"></pre>
+<script src="/report.js"></script>
+<script>
+  // What a page can call while it loads. A Cloudflare check asks about passkeys in this way.
+  const conditionalSignIn = () => navigator.credentials.get({
+    mediation: 'conditional',
+    signal: AbortSignal.timeout(6000),
+    publicKey: { challenge: new Uint8Array(32), userVerification: 'preferred' },
+  });
+  const calls = {
+    'nothing': async () => 'nothing',
+    'platform authenticator': () => PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable(),
+    'serial ports': async () => (await navigator.serial.getPorts()).length,
+    'known devices': async () => navigator.bluetooth.getDevices
+      ? (await navigator.bluetooth.getDevices()).length : 'not offered',
+    'conditional sign-in': conditionalSignIn,
+    'passkey capabilities': () => PublicKeyCredential.getClientCapabilities(),
+    'Bluetooth availability': () => navigator.bluetooth.getAvailability(),
+  };
+
+  async function answer(name, call) {
+    let result;
+    try {
+      result = { value: await call() };
+    } catch (error) {
+      result = { error: `${error.name}: ${error.message}` };
+    }
+    document.getElementById('answer').textContent = JSON.stringify({ name, ...result }, null, 1);
+    report('answer', { name, ...result });
+  }
+
+  const requested = new URLSearchParams(location.search).get('call');
+  if (requested) answer(requested, calls[requested]);
+  document.getElementById('choose').addEventListener('click', () => {
+    answer('device chooser', async () =>
+      (await navigator.bluetooth.requestDevice({ acceptAllDevices: true })).name);
+  });
+</script>
+</html>

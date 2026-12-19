@@ -32,6 +32,7 @@ class Browser:
         self.app, self.desktop, self.site = app, desktop, site
         self.info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
         self.pid = 0
+        self.environment: dict[str, str] = {}
         self.ignored_clicks: list[dict] = []
 
     # Life cycle
@@ -55,12 +56,13 @@ class Browser:
             shutil.rmtree(directory, ignore_errors=True)
         subprocess.run(["defaults", "delete", self.info["CFBundleIdentifier"]], capture_output=True)
 
-    def launch(self) -> None:
-        subprocess.run(["open", "-a", self.app], check=True)
+    def launch(self, settle: float = 2) -> None:
+        variables = [part for name, value in self.environment.items() for part in ("--env", f"{name}={value}")]
+        subprocess.run(["open", *variables, "-a", self.app], check=True)
         self.pid = wait_until(self.running, 30)
         if not self.pid or not wait_until(self.window, 60):
             raise BrowserError("The app showed no window")
-        time.sleep(2)
+        time.sleep(settle)
 
     def quit(self) -> bool:
         self.desktop.key("q", "cmd")

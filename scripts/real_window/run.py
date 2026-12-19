@@ -56,14 +56,16 @@ def require_screen(desktop: Desktop) -> dict:
 
 
 def run_scenario(name: str, browser: Browser, evidence: Evidence) -> None:
-    """Each scenario starts with a new profile and the first-run window."""
+    """Each scenario starts with a new profile and the first-run window, or does that itself (OWN_LAUNCH)."""
     browser.ignored_clicks = []
     try:
-        browser.reset_profile()
-        browser.launch()
-        browser.desktop.screenshot(evidence.path(name, "0-first-run.png"))
-        browser.skip_first_run()
-        importlib.import_module(f"scenarios.{name}").run(browser, evidence)
+        scenario = importlib.import_module(f"scenarios.{name}")
+        if not getattr(scenario, "OWN_LAUNCH", False):
+            browser.reset_profile()
+            browser.launch()
+            browser.desktop.screenshot(evidence.path(name, "0-first-run.png"))
+            browser.skip_first_run()
+        scenario.run(browser, evidence)
     except Exception as error:  # One broken scenario must not hide the others.
         traceback.print_exc()
         browser.desktop.screenshot(evidence.path(name, "9-stopped.png"))

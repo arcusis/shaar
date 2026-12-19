@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<!-- Configurable tab page for multi-window tests (#3974). -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Window Tab</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 20px; font: 18px system-ui; color: #111; }
+  input { display: block; width: 260px; height: 36px; margin: 12px 0; font: 16px system-ui; }
+</style>
+<h1 id="heading">Window tab</h1>
+<p id="marker"></p>
+<input id="typing-box" type="text" autocomplete="off" placeholder="Type here">
+<script src="/report.js"></script>
+<script>
+  const params = new URLSearchParams(location.search);
+  const title = params.get('title') || params.get('name') || 'Window Tab';
+  const colour = params.get('colour') || '223,230,238';
+  const marker = params.get('marker') || title;
+  document.title = title;
+  document.body.style.background = `rgb(${colour})`;
+  document.getElementById('heading').textContent = title;
+  document.getElementById('marker').textContent = `Search marker: ${marker}`;
+
+  const box = document.getElementById('typing-box');
+  box.addEventListener('input', () => {
+    report('typed', { value: box.value });
+  });
+  box.addEventListener('focus', () => {
+    report('box-focus', { value: box.value });
+  });
+</script>
+</html>

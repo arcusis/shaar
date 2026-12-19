@@ -7,6 +7,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -18,6 +19,7 @@ from urllib.request import Request, urlopen
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "scripts/real_window"
 sys.path.insert(0, str(SCRIPTS))
+from desktop import Desktop
 import evidence
 import install_build
 import run as runner
@@ -107,6 +109,15 @@ class SelectionTests(unittest.TestCase):
             with self.subTest(scenario=name):
                 text = (runner.SCENARIOS / f"{name}.py").read_text(encoding="utf-8")
                 self.assertIn("def run(browser: Browser, evidence: Evidence) -> None:", text)
+
+
+@unittest.skipUnless(shutil.which("swiftc"), "needs the Swift compiler")
+class HelperTests(unittest.TestCase):
+    def test_numbers_that_json_cannot_hold_do_not_end_the_helper(self):
+        with tempfile.TemporaryDirectory() as directory:
+            result = Desktop(Path(directory)).call("json-check")
+        self.assertEqual(result["list"], ["inf", "-inf", "nan", 1.5])
+        self.assertIs(result["nested"][0]["flag"], True)
 
 
 class SafetyTests(unittest.TestCase):

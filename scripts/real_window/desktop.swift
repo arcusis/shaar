@@ -10,8 +10,19 @@ import ApplicationServices
 
 struct Failure: Error, CustomStringConvertible { let description: String }
 
+/// JSON has no infinity or NaN, and JSONSerialization ends the process on them. An app can report
+/// either through accessibility, so they become text.
+func encodable(_ value: Any) -> Any {
+  switch value {
+  case let object as [String: Any]: return object.mapValues(encodable)
+  case let list as [Any]: return list.map(encodable)
+  case let number as Double where !number.isFinite: return "\(number)"
+  default: return value
+  }
+}
+
 func printJSON(_ value: Any) throws {
-  let data = try JSONSerialization.data(withJSONObject: value, options: [.sortedKeys])
+  let data = try JSONSerialization.data(withJSONObject: encodable(value), options: [.sortedKeys])
   FileHandle.standardOutput.write(data + Data("\n".utf8))
 }
 
@@ -172,7 +183,9 @@ func frame(of element: AXUIElement) -> CGRect? {
     return nil
   }
   var rect = CGRect.zero
-  return AXValueGetValue(value as! AXValue, .cgRect, &rect) ? rect : nil
+  guard AXValueGetValue(value as! AXValue, .cgRect, &rect) else { return nil }
+  // An element without a real place on screen has no frame that a test could click.
+  return [rect.minX, rect.minY, rect.width, rect.height].allSatisfy(\.isFinite) ? rect : nil
 }
 
 func describe(_ element: AXUIElement) -> [String: Any] {
@@ -334,6 +347,9 @@ func process(_ text: String) throws -> pid_t { pid_t(try number(text)) }
 
 func run(_ arguments: [String]) throws {
   switch (arguments.first, arguments.count) {
+  case ("json-check", 1):
+    let odd: [Double] = [.infinity, -.infinity, .nan, 1.5]
+    try printJSON(["list": odd, "nested": [["frame": rectangle(.infinite), "flag": true]]])
   case ("session", 1): try printJSON(sessionState())
   case ("display-modes", 1): try printJSON(displayModes())
   case ("pid", 2):

@@ -1,0 +1,218 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""Private windows: what a site stored is gone after the last private window closes."""
+
+from __future__ import annotations
+
+import time
+
+from browser import Browser, BrowserError
+from desktop import center, wait_until, walk
+from evidence import Evidence
+from scenarios.session import (TAB, AccountHandler, Steps, account, find, history_shows, is_on, is_user, nodes,
+                               open_account, press, press_key, sign_in)
+
+
+MARKER = "browser.private.marker"
+ALLOW_COOKIES = "Allow cookies for this site"
+
+
+def private_windows(browser: Browser) -> int:
+    return len(browser.elements(MARKER))
+
+
+def open_private_window(steps: Steps) -> None:
+    before = private_windows(steps.browser)
+    press_key(steps.browser, "n", "cmd+shift")
+    if not wait_until(lambda: private_windows(steps.browser) > before, 10):
+        steps.shoot("no-private-window")
+        raise BrowserError("Shift-Command-N opened no private window")
+    time.sleep(1)
+
+
+def close_window(steps: Steps) -> None:
+    before = private_windows(steps.browser)
+    steps.desktop.key("w", "cmd+shift")
+    if not wait_until(lambda: private_windows(steps.browser) == before - 1, 10):
+        steps.shoot("window-stays")
+        raise BrowserError("Shift-Command-W did not close the private window")
+    time.sleep(2)
+
+
+def open_privately(steps: Steps, path: str, page: str, shortcut: str = "l") -> None:
+    """Opens a loopback page. A private window asks first, because the address is plain HTTP.
+
+    The page replaces the one in the open tab (l). In a new tab (t) it covers the whole window.
+    """
+    browser = steps.browser
+    started = time.time()
+    browser.enter_address(browser.site.origin + path, shortcut)
+    proceed = find(browser, "Continue with HTTP", "AXButton", timeout=5)
+    if proceed:
+        steps.shoot("http-question")
+        press(browser, "Continue with HTTP", "AXButton")
+    if not browser.site.wait(page, "load", since=started, timeout=20):
+        raise BrowserError(f"{page} did not load in the private window")
+    time.sleep(1)
+
+
+def page_is_in_place(browser: Browser) -> tuple[bool, dict]:
+    """Whether the front window's page leaves its own tab rows and toolbar free."""
+    for window in browser.desktop.tree(browser.pid).get("children", []):
+        parts = [node for node in walk(window) if "frame" in node]
+        page = next((node["frame"] for node in parts if node.get("role") == "AXWebArea"), None)
+        address = next((node["frame"] for node in parts if node.get("identifier") == "browser.chrome.address"), None)
+        row = next((node["frame"] for node in parts if node.get("identifier", "").startswith(TAB)), None)
+        if window.get("role") == "AXWindow" and page and address and row:
+            free = page["x"] >= row["x"] + row["width"] and page["y"] >= address["y"] + address["height"]
+            return free, {"page": page, "tab row": row, "address": address}
+    return False, {"page": None}
+
+
+def put_page_in_place(steps: Steps) -> str:
+    """Tries what a person could do when the page covers the window, and names what helped."""
+    def hide_and_show_sidebar() -> None:
+        press_key(steps.browser, "s", "cmd")
+        press_key(steps.browser, "s", "cmd")
+
+    def next_and_previous_tab() -> None:
+        steps.desktop.key("tab", "ctrl")
+        time.sleep(1)
+        steps.desktop.key("tab", "ctrl+shift")
+
+    attempts = {"hiding and showing the sidebar": hide_and_show_sidebar,
+                "switching tabs with Control-Tab": next_and_previous_tab,
+                "zooming the window": lambda: press_key(steps.browser, "m", "cmd+ctrl")}
+    for name, action in attempts.items():
+        if page_is_in_place(steps.browser)[0]:
+            break
+        action()
+        time.sleep(1.5)
+        steps.shoot("after-" + name.replace(" ", "-"))
+        if page_is_in_place(steps.browser)[0]:
+            return name
+    return "nothing"
+
+
+def check_page_place(steps: Steps, name: str) -> None:
+    """A page over the toolbar also hides the private window's controls, so the rest needs a way back."""
+    in_place, frames = page_is_in_place(steps.browser)
+    steps.shoot("page-place")
+    if not steps.check(f"{name}: the page leaves the sidebar and toolbar visible", in_place, frames):
+        steps.evidence.save(steps.case, f"{name}-recovery.json", put_page_in_place(steps))
+
+
+def private_account(steps: Steps, page: str) -> dict | None:
+    started = time.time()
+    open_privately(steps, f"/account.html?name={page}", page)
+    return account(steps.browser, page, started)
+
+
+def allow_cookies(steps: Steps, page: str) -> None:
+    """Turns on the site's cookie switch and reloads, as the panel asks."""
+    browser = steps.browser
+    press(browser, "Site controls", "AXButton")
+    label = find(browser, ALLOW_COOKIES, "AXStaticText")
+    steps.shoot("site-controls")
+    panel = next((node for node in nodes(browser) if node.get("role") == "AXPopover"), {})
+    switch = next((node["frame"] for node in walk(panel) if node.get("role") == "AXCheckBox"), None)
+    if not label or not switch:
+        raise BrowserError("The private site controls show no cookie switch")
+    browser.desktop.click(*center(switch))
+    browser.desktop.move(switch["x"], switch["y"] - 20)
+    time.sleep(1.5)
+    steps.check(f"the cookie switch turns on ({page})", is_on(browser, steps.shoot("cookies-allowed"), switch))
+    browser.desktop.key("escape")
+    time.sleep(0.5)
+    started = time.time()
+    press_key(browser, "r", "cmd")
+    if not account(browser, page, started):
+        raise BrowserError("The private page did not reload")
+
+
+def page_layout(steps: Steps) -> None:
+    """An HTTPS page opens at once; an HTTP page opens after a question. Both belong in the page area."""
+    browser = steps.browser
+    browser.open("/titled.html?name=regular-place", "regular-place")
+    in_place, frames = page_is_in_place(browser)
+    steps.check("control: a regular window's page leaves the sidebar and toolbar visible", in_place, frames)
+    open_private_window(steps)
+    browser.enter_address("https://example.com/")
+    if find(browser, "Example Domain", "AXWebArea", timeout=15):
+        check_page_place(steps, "https page")
+    else:
+        steps.not_tested("https page: the page leaves the sidebar and toolbar visible", "example.com did not load")
+    open_privately(steps, "/titled.html?name=private-same-tab", "private-same-tab")
+    check_page_place(steps, "http page in the open tab")
+    open_privately(steps, "/titled.html?name=private-new-tab", "private-new-tab", "t")
+    check_page_place(steps, "http page in a new tab")
+    close_window(steps)
+
+
+def sign_in_privately(steps: Steps) -> None:
+    browser = steps.browser
+    open_private_window(steps)
+    steps.shoot("private-window")
+    state = private_account(steps, "private")
+    put_page_in_place(steps)
+    steps.check("a private window does not see the regular sign-in", is_user(state, None), state)
+    blocked = sign_in(browser, "private", "carol")
+    steps.shoot("cookies-blocked")
+    steps.check("a private window blocks cookies until they are allowed", is_user(blocked, None), blocked)
+    allow_cookies(steps, "private")
+    state = sign_in(browser, "private", "carol")
+    steps.shoot("private-signed-in")
+    steps.check("once cookies are allowed the sign-in works", is_user(state, "carol"), state)
+    steps.check("once cookies are allowed the page can store data", state and state["stored"] == "carol", state)
+
+
+def closing_one_window(steps: Steps) -> None:
+    """The data lives as long as any private window does. The cookie switch covers both windows."""
+    open_private_window(steps)
+    state = private_account(steps, "other-window")
+    steps.shoot("second-private-window")
+    steps.check("control: a second private window sees the data", is_user(state, "carol"), state)
+    close_window(steps)
+    close_window(steps)
+    steps.shoot("private-windows-closed")
+
+
+def data_is_gone(steps: Steps) -> None:
+    browser = steps.browser
+    open_private_window(steps)
+    private_account(steps, "later")
+    allow_cookies(steps, "later")
+    state = browser.site.events("later", "account")[-1]["data"]
+    steps.shoot("new-private-window")
+    steps.check("a new private window has neither the cookie nor the stored data",
+                is_user(state, None) and state["stored"] is None, state)
+    close_window(steps)
+
+
+def regular_window_is_untouched(steps: Steps) -> None:
+    browser = steps.browser
+    state = open_account(browser, "regular-again")
+    steps.shoot("regular-window")
+    steps.check("the regular window keeps its own sign-in", is_user(state, "alice"), state)
+    browser.open("/titled.html?name=regular-visit", "regular-visit")
+    press_key(browser, "y", "cmd")
+    time.sleep(1)
+    steps.shoot("history")
+    steps.check("control: history lists the regular page", history_shows(browser, "Page regular-visit"))
+    steps.check("history does not list the private page", not history_shows(browser, "Page private-visit"))
+    browser.desktop.key("escape")
+
+
+def run(browser: Browser, evidence: Evidence) -> None:
+    browser.site.RequestHandlerClass = AccountHandler
+    page_layout(Steps(browser, evidence, "private page layout"))
+    steps = Steps(browser, evidence, "private windows")
+    open_account(browser, "regular")
+    steps.check("the regular window signs in", is_user(sign_in(browser, "regular", "alice"), "alice"))
+    sign_in_privately(steps)
+    open_privately(steps, "/titled.html?name=private-visit", "private-visit")
+    closing_one_window(steps)
+    data_is_gone(steps)
+    regular_window_is_untouched(steps)

@@ -42,15 +42,41 @@ extension BrowserEngine {
   /// return. Runs before native selection changes and after every window report.
   func handOffPictureInPicture() {
     guard !isClosed, let store else { return }
-    windowPresence.update(
-      WindowReport(runtime.window(forID: windowID)),
-      isTransitioning: store.isFullscreenTransitioning)
-    scheduleWindowPresenceRecheck()
+    let visibleLive = store.visiblePageIDs.intersection(liveTabs)
     let capturing = Set(mediaAccess.compactMap { $0.value.isCapturing ? $0.key : nil })
+    let checkFrontWindow = needsFrontWindowCheck(visibleLive: visibleLive, capturing: capturing)
+    let window = runtime.window(forID: windowID)
+    let report =
+      windowReport?(window) ?? WindowReport(window, checkFrontWindow: checkFrontWindow)
+    windowPresence.update(report, isTransitioning: store.isFullscreenTransitioning)
+    scheduleWindowPresenceRecheck()
+    if windowPresence.isOnScreen {
+      spaceReturnRecheck?.cancel()
+      spaceReturnRecheck = nil
+    }
     autoPictureInPicture.visiblePagesChanged(
-      to: windowPresence.isOnScreen ? store.visiblePageIDs.intersection(liveTabs) : [],
+      to: windowPresence.isOnScreen ? visibleLive : [],
       sessions: store.media.sessions, capturingPages: capturing,
       allowed: { store.automaticPictureInPictureAllowed(forTab: $0) })
+  }
+
+  /// Only inspect WindowServer z-order when picture-in-picture is open or a currently visible
+  /// live page is eligible to enter it.
+  func needsFrontWindowCheck(visibleLive: Set<UUID>, capturing: Set<UUID>) -> Bool {
+    guard let store else { return false }
+    if !autoPictureInPicture.openPages.isEmpty { return true }
+    if !capturing.isDisjoint(with: visibleLive) { return true }
+    return visibleLive.contains { id in
+      guard let session = store.media.sessions[id] else { return false }
+      return session.prefersPlaybackControls && session.hasVideo && session.pictureInPicture == nil
+    }
+  }
+
+  /// Handles Space and active-application changes, with one bounded recheck when an automatic
+  /// picture-in-picture window is open and macOS has not yet revealed this window's Space.
+  func spaceOrActivationChanged() {
+    handOffPictureInPicture()
+    scheduleSpaceReturnRecheck()
   }
 
   func fullscreenTransitionEnded() {
@@ -65,6 +91,21 @@ extension BrowserEngine {
     guard windowPresence.needsRecheck else { return }
     windowPresenceRecheck = Task { [weak self] in
       do { try await Task.sleep(for: WindowPresence.settleTime) } catch { return }
+      self?.handOffPictureInPicture()
+    }
+  }
+
+  /// macOS can activate Finder or Shaar before it reveals this window's Space, so check once
+  /// more after the transition settles without taking the keyboard from any other app.
+  private func scheduleSpaceReturnRecheck() {
+    spaceReturnRecheck?.cancel()
+    spaceReturnRecheck = nil
+    guard !isClosed, !windowPresence.isOnScreen, !autoPictureInPicture.openPages.isEmpty,
+      let window = runtime.window(forID: windowID), window.isVisible, !window.isMiniaturized
+    else { return }
+    spaceReturnRecheck = Task { [weak self] in
+      do { try await Task.sleep(for: WindowPresence.spaceReturnRecheckDelay) } catch { return }
+      self?.spaceReturnRecheck = nil
       self?.handOffPictureInPicture()
     }
   }

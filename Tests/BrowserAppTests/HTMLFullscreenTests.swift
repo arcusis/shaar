@@ -89,6 +89,7 @@ struct HTMLFullscreenTests {
     var covered = false
     var isElsewhere = false
     var key = true
+    var normalWindowInFront = true
     override var isVisible: Bool { true }
     override var isKeyWindow: Bool { key }
     override var isOnActiveSpace: Bool { !isElsewhere }
@@ -129,6 +130,14 @@ struct HTMLFullscreenTests {
       id = try #require(store.session.selectedPage?.tab.id)
       runtime.nativeWindow = window
       engine = try BrowserEngine(events: BrowserRuntimeEvents(runtime: runtime), store: store)
+      engine.windowReport = { [weak window] _ in
+        guard let window else { return WindowReport(isOrderedIn: false) }
+        return WindowReport(
+          isOrderedIn: window.isVisible, isMiniaturized: window.isMiniaturized,
+          isKey: window.isKeyWindow, isDrawn: window.occlusionState.contains(.visible),
+          isOnActiveSpace: window.isOnActiveSpace, hasOtherDisplays: false,
+          hasNormalWindowInFront: window.normalWindowInFront)
+      }
       store.engine = engine
       engine.liveTabs.insert(id)
       store.media.update(
@@ -138,10 +147,14 @@ struct HTMLFullscreenTests {
     }
 
     /// Changes what the window answers, then reports it as the window's observers do.
-    func report(covered: Bool, onActiveSpace: Bool = true, key: Bool = true) {
+    func report(
+      covered: Bool, onActiveSpace: Bool = true, key: Bool = true,
+      normalWindowInFront: Bool = true
+    ) {
       window.covered = covered
       window.isElsewhere = !onActiveSpace
       window.key = key
+      window.normalWindowInFront = normalWindowInFront
       engine.handOffPictureInPicture()
     }
 
@@ -176,6 +189,7 @@ struct HTMLFullscreenTests {
 
     func stop() {
       engine.windowPresenceRecheck?.cancel()
+      engine.spaceReturnRecheck?.cancel()
       engine.suspensionTask?.cancel()
       engine.memoryPressureSource?.cancel()
     }
@@ -244,6 +258,96 @@ struct HTMLFullscreenTests {
 
     playing.report(covered: false)
     #expect(playing.runtime.pictureInPictureExits == [playing.id.uuidString])
+  }
+
+  /// When macOS returns from another Space and activates Finder (with no Finder window) or gives
+  /// key focus to the floating video, the browser window is unobstructed again: automatic
+  /// picture-in-picture closes without taking the keyboard, while manual picture-in-picture and
+  /// windows behind another app stay open (#4039).
+  @Test func returningToUnobstructedWindowClosesAutomaticPiPWithoutTakingKeyboard() throws {
+    let playing = try PlayingWindow()
+    defer { playing.stop() }
+    playing.report(covered: true, onActiveSpace: false, key: false)
+    #expect(playing.runtime.pictureInPictureRequests == [playing.id.uuidString])
+    playing.engine.autoPictureInPicture.pictureInPictureChanged(playing.id, active: true)
+
+    // Another app's normal window is in front on this Space: PiP stays open.
+    playing.report(covered: false, onActiveSpace: true, key: false, normalWindowInFront: true)
+    #expect(playing.runtime.pictureInPictureExits.isEmpty)
+
+    // No normal window is in front (e.g., Finder active with no window, or PiP had focus):
+    // automatic PiP closes without making the browser window key.
+    playing.report(covered: false, onActiveSpace: true, key: false, normalWindowInFront: false)
+    #expect(playing.runtime.pictureInPictureExits == [playing.id.uuidString])
+    #expect(!playing.window.isKeyWindow)
+
+    // Manual PiP on the same unobstructed inactive window stays open.
+    playing.engine.autoPictureInPicture.pictureInPictureChanged(playing.id, active: false)
+    playing.engine.autoPictureInPicture.pictureInPictureChanged(playing.id, active: true)
+    playing.report(covered: true, onActiveSpace: false, key: false)
+    playing.report(covered: false, onActiveSpace: true, key: false, normalWindowInFront: false)
+    #expect(playing.runtime.pictureInPictureExits == [playing.id.uuidString])
+  }
+
+  /// macOS can notify of app activation or a Space change before `isOnActiveSpace` flips; one
+  /// bounded recheck catches the settled Space and closes automatic picture-in-picture (#4039).
+  @Test func delayedSpaceArrivalAfterActivationClosesAutomaticPiP() async throws {
+    let playing = try PlayingWindow()
+    defer { playing.stop() }
+    playing.report(covered: true, onActiveSpace: false, key: false)
+    playing.engine.autoPictureInPicture.pictureInPictureChanged(playing.id, active: true)
+
+    // Activation arrives while the browser window is still off the active Space.
+    playing.engine.spaceOrActivationChanged()
+    #expect(playing.engine.spaceReturnRecheck != nil)
+    #expect(playing.runtime.pictureInPictureExits.isEmpty)
+
+    // The Space finishes revealing before the recheck fires, without another notification.
+    playing.window.covered = false
+    playing.window.isElsewhere = false
+    playing.window.normalWindowInFront = false
+    await playing.engine.spaceReturnRecheck?.value
+    #expect(playing.runtime.pictureInPictureExits == [playing.id.uuidString])
+    #expect(!playing.window.isKeyWindow)
+  }
+
+  /// Returning to an unobstructed inactive window must keep automatic picture-in-picture open
+  /// for a background tab that is not currently selected (#4039).
+  @Test func backgroundTabPictureInPictureStaysOpenOnUnobstructedReturn() throws {
+    let playing = try PlayingWindow()
+    defer { playing.stop() }
+    playing.store.perform(.open(URL(string: "https://other.example")!))
+    let otherID = try #require(playing.store.session.selectedPage?.tab.id)
+    playing.engine.liveTabs.insert(otherID)
+    playing.engine.handOffPictureInPicture()
+    #expect(playing.runtime.pictureInPictureRequests == [playing.id.uuidString])
+    playing.engine.autoPictureInPicture.pictureInPictureChanged(playing.id, active: true)
+
+    playing.report(covered: true, onActiveSpace: false, key: false)
+    playing.report(covered: false, onActiveSpace: true, key: false, normalWindowInFront: false)
+    #expect(playing.runtime.pictureInPictureExits.isEmpty)
+  }
+
+  /// WindowServer z-order checks only run when picture-in-picture is open or a currently visible
+  /// live tab is eligible to enter it (#4039).
+  @Test func frontWindowCheckOnlyRunsForVisibleEligibleMediaOrOpenPiP() throws {
+    let playing = try PlayingWindow()
+    defer { playing.stop() }
+    #expect(
+      playing.engine.needsFrontWindowCheck(visibleLive: [playing.id], capturing: []),
+      "visible playing video needs the front-window check")
+
+    playing.store.perform(.open(URL(string: "https://other.example")!))
+    let otherID = try #require(playing.store.session.selectedPage?.tab.id)
+    playing.engine.liveTabs.insert(otherID)
+    #expect(
+      !playing.engine.needsFrontWindowCheck(visibleLive: [otherID], capturing: []),
+      "background-tab video alone does not trigger a front-window check")
+
+    playing.engine.autoPictureInPicture.pictureInPictureChanged(playing.id, active: true)
+    #expect(
+      playing.engine.needsFrontWindowCheck(visibleLive: [otherID], capturing: []),
+      "an open PiP window enables the front-window check")
   }
 
   @Test func dismissalCannotFollowSelectionChangeDuringChromeRestore() throws {

@@ -79,7 +79,7 @@ final class NativeBrowserContext {
   let contentView: NSView
   let htmlFullscreen = HTMLFullscreenPresentation()
   var observers: [NSObjectProtocol] = []
-  var workspaceObservers: [NSObjectProtocol] = []
+  var windowPresenceObservers: WindowPresenceObservers?
   var geometryTask: Task<Void, Never>?
 
   init(
@@ -1662,25 +1662,10 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
         MainActor.assumeIsolated {
           guard let self, let context else { return }
           do { try self.workspace.focusWindow(context.id) } catch { self.report(error) }
-          context.engine.handOffPictureInPicture()
         }
       })
-    for name in [
-      NSWindow.didResignKeyNotification, NSWindow.didMiniaturizeNotification,
-      NSWindow.didDeminiaturizeNotification, NSWindow.didChangeOcclusionStateNotification,
-    ] {
-      context.observers.append(
-        center.addObserver(forName: name, object: context.window, queue: .main) {
-          [weak context] _ in
-          MainActor.assumeIsolated { context?.engine.handOffPictureInPicture() }
-        })
-    }
-    context.workspaceObservers.append(
-      NSWorkspace.shared.notificationCenter.addObserver(
-        forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
-      ) { [weak context] _ in
-        MainActor.assumeIsolated { context?.engine.handOffPictureInPicture() }
-      })
+    context.windowPresenceObservers = WindowPresenceObservers(
+      window: context.window, engine: context.engine)
     for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
       context.observers.append(
         center.addObserver(forName: name, object: context.window, queue: .main) {
@@ -1815,11 +1800,11 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     context.geometryTask?.cancel()
     context.geometryTask = nil
     context.engine.windowPresenceRecheck?.cancel()
+    context.engine.spaceReturnRecheck?.cancel()
+    context.windowPresenceObservers?.stop()
+    context.windowPresenceObservers = nil
     for observer in context.observers { NotificationCenter.default.removeObserver(observer) }
     context.observers.removeAll()
-    let workspaceCenter = NSWorkspace.shared.notificationCenter
-    for observer in context.workspaceObservers { workspaceCenter.removeObserver(observer) }
-    context.workspaceObservers.removeAll()
   }
 
   /// Asks where to save the selected page, then has the engine save that same tab.

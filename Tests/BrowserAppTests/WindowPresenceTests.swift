@@ -2,6 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import AppKit
+import CoreGraphics
 import Testing
 
 @testable import ArcusisBrowser
@@ -15,12 +17,35 @@ import Testing
     start.advanced(by: .milliseconds(milliseconds))
   }
 
+  private func windowEntry(
+    layer: Int, number: Int = 100, ownerPID: pid_t = 42, alpha: Double = 1,
+    bounds: CGRect = CGRect(x: 0, y: 0, width: 400, height: 300), onScreen: Bool = true
+  ) -> [String: Any] {
+    [
+      kCGWindowLayer as String: layer,
+      kCGWindowNumber as String: number,
+      kCGWindowOwnerPID as String: ownerPID,
+      kCGWindowAlpha as String: alpha,
+      kCGWindowBounds as String: CGRectCreateDictionaryRepresentation(bounds),
+      kCGWindowIsOnscreen as String: onScreen,
+    ]
+  }
+
   @Test func reportsSayWhetherTheWindowIsOnScreen() {
     #expect(WindowReport().isOnScreen)
     #expect(!covered.isOnScreen)
     #expect(!WindowReport(isOnActiveSpace: false).isOnScreen)
     #expect(!WindowReport(isMiniaturized: true).isOnScreen)
     #expect(!WindowReport(isKey: false).isOnScreen, "another app on the only display")
+    #expect(
+      WindowReport(isKey: false, hasNormalWindowInFront: false).isOnScreen,
+      "inactive window with no normal window in front is still visible")
+    #expect(
+      !WindowReport(isKey: false, isDrawn: false, hasNormalWindowInFront: false).isOnScreen,
+      "covered inactive window is not on screen even without a front window")
+    #expect(
+      !WindowReport(isKey: false, isOnActiveSpace: false, hasNormalWindowInFront: false).isOnScreen,
+      "inactive window on another Space is not on screen")
     #expect(
       WindowReport(isKey: false, hasOtherDisplays: true).isOnScreen,
       "another app on another display can leave this window visible")
@@ -29,6 +54,51 @@ import Testing
       WindowReport(isOrderedIn: false, isKey: false, isDrawn: false).isOnScreen,
       "a hidden verification window keeps tab-switch behavior")
     #expect(!WindowReport(isOrderedIn: false, isMiniaturized: true, isKey: false).isOnScreen)
+  }
+
+  @Test func windowListFilterDetectsNormalWindowsAndOtherAppModals() {
+    let ownPID: pid_t = 1000
+    let otherPID: pid_t = 2000
+    #expect(WindowReport.hasNormalWindowInFront(in: nil, ownPID: ownPID), "nil fails closed")
+    #expect(!WindowReport.hasNormalWindowInFront(in: [], ownPID: ownPID))
+    #expect(
+      WindowReport.hasNormalWindowInFront(
+        in: [windowEntry(layer: 0, number: 55, ownerPID: otherPID)], ownPID: ownPID))
+    #expect(
+      !WindowReport.hasNormalWindowInFront(
+        in: [windowEntry(layer: 0, number: 55, ownerPID: ownPID)], excluding: [55], ownPID: ownPID),
+      "attached sheets and child windows of this window do not count")
+    #expect(
+      !WindowReport.hasNormalWindowInFront(
+        in: [
+          windowEntry(layer: 3, number: 60, ownerPID: ownPID),
+          windowEntry(layer: 20, number: 61, ownerPID: otherPID),
+          windowEntry(layer: 25, number: 62, ownerPID: otherPID),
+          windowEntry(layer: -2_147_483_623, number: 63, ownerPID: otherPID),
+          windowEntry(layer: 0, number: 64, ownerPID: otherPID, alpha: 0),
+          windowEntry(
+            layer: 0, number: 65, ownerPID: otherPID,
+            bounds: CGRect(x: 0, y: 0, width: 1, height: 1)),
+          windowEntry(layer: 0, number: 66, ownerPID: otherPID, onScreen: false),
+        ], ownPID: ownPID),
+      "floating PiP, Dock, status, desktop, transparent, 1x1 and offscreen windows are ignored")
+    let modalLayer = Int(CGWindowLevelForKey(.modalPanelWindow))
+    #expect(
+      WindowReport.hasNormalWindowInFront(
+        in: [windowEntry(layer: modalLayer, number: 70, ownerPID: otherPID)], ownPID: ownPID),
+      "another app's modal panel counts as in front")
+    #expect(
+      !WindowReport.hasNormalWindowInFront(
+        in: [windowEntry(layer: modalLayer, number: 71, ownerPID: ownPID)], ownPID: ownPID),
+      "Shaar's own modal panel does not count as another app")
+  }
+
+  @Test @MainActor func unorderedWindowWithoutServerIDFailsClosedSafely() {
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: .titled,
+      backing: .buffered, defer: true)
+    #expect(window.windowNumber <= 0)
+    #expect(WindowReport.hasNormalWindowInFront(of: window))
   }
 
   @Test func coveredWindowLeavesOnlyOnceTheReportHasLasted() {

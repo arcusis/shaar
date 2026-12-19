@@ -11,6 +11,7 @@ bot check or a changed page is a limit of the test: the site is then recorded as
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
 import re
 import time
 
@@ -41,7 +42,7 @@ SITES = (
     VideoSite("YouTube", "https://www.youtube.com/watch?v=aqz-KE-bpKQ"),
     VideoSite("YouTube embedded", "{origin}/frame.html?src=https%3A%2F%2Fwww.youtube.com%2Fembed%2Faqz-KE-bpKQ"),
     VideoSite("Vimeo page", "https://vimeo.com/76979871"),
-    VideoSite("Vimeo player", "https://player.vimeo.com/video/76979871"),
+    VideoSite("Vimeo player", "https://player.vimeo.com/video/1084537"),
     VideoSite("Dailymotion", "https://www.dailymotion.com/video/x7tgad0"),
     VideoSite("Internet Archive", "https://archive.org/details/BigBuckBunny_124"),
     VideoSite("TED", "https://www.ted.com/talks/tim_urban_inside_the_mind_of_a_master_procrastinator"),
@@ -92,13 +93,34 @@ class SiteCase:
         time.sleep(wait)
         return text_of(node)
 
-    def hover_player(self) -> None:
-        """Players hide their controls until the pointer moves over the picture."""
+    def player_frame(self) -> dict:
+        """The video, or the whole page when the site does not mark its video."""
         areas = self.web_areas(self.desktop.tree(self.browser.pid))
         videos = [node for node in walk(areas[0]) if node.get("role") in ("AXVideo", "AXGroup")
-                  and node.get("subrole") == "AXVideo"] if areas else []
-        frame = (videos or areas or [self.browser.window()])[0]["frame"]
-        x, y = center(frame)
+                  and node.get("subrole") == "AXVideo" and "frame" in node] if areas else []
+        return (videos or areas or [self.browser.window()])[0]["frame"]
+
+    def picture_moves(self) -> bool:
+        """Whether the middle of the player changes within a few seconds. Not every site labels its pause button."""
+        frame = self.player_frame()
+        points = [(frame["x"] + frame["width"] * column / 10, frame["y"] + frame["height"] * row / 10)
+                  for column in range(3, 8) for row in range(3, 8)]
+        image = self.evidence.path(self.case, "0-picture.png")
+
+        def picture() -> list[list[int]]:
+            self.desktop.screenshot(image)
+            return self.desktop.pixels(image, points)
+
+        def changed(before: list[list[int]]) -> bool:
+            moved = [max(abs(a - b) for a, b in zip(old, new)) > 12 for old, new in zip(before, picture())]
+            return sum(moved) >= 3
+
+        first = picture()
+        return bool(wait_until(lambda: changed(first), 6, interval=1))
+
+    def hover_player(self) -> None:
+        """Players hide their controls until the pointer moves over the picture."""
+        x, y = center(self.player_frame())
         self.desktop.move(x - 30, y - 20)
         self.desktop.move(x, y)
         time.sleep(0.4)
@@ -115,14 +137,18 @@ class SiteCase:
         unmuted = self.press(UNMUTE)
         self.before = self.browser.window()["frame"]
         self.hover_player()
+        playing = bool(self.button(PAUSE)) or self.picture_moves()
+        self.hover_player()
         control = wait_until(lambda: self.button(FULLSCREEN), 6, interval=0.5)
         self.shoot("1-before")
         sound = self.button(MUTE)
-        steps = {"system prompt": prompt, "sound": bool(sound), "consent": refused, "play": played, "unmute": unmuted, "fullscreen": control and text_of(control)}
+        steps = {"system prompt": prompt, "playing": playing, "sound": bool(sound), "consent": refused,
+                 "play": played, "unmute": unmuted, "fullscreen": control and text_of(control)}
         self.evidence.save(self.case, "steps.json", steps)
         self.evidence.save(self.case, "tree.json", self.desktop.tree(self.browser.pid))
-        if not control:
-            self.evidence.not_tested(self.case, "fullscreen", f"no fullscreen button was reachable; steps {steps}")
+        if not control or not playing:
+            self.evidence.not_tested(self.case, "fullscreen",
+                                     f"no playing video with a fullscreen button was reachable; steps {steps}")
             return
         with self.desktop.watch(self.browser.pid, self.evidence.path(self.case, "system-events.jsonl")):
             self.fullscreen(control)
@@ -131,25 +157,36 @@ class SiteCase:
         window = self.browser.window()
         return bool(window and same_frame(window["frame"], self.screen))
 
+    def filled_screen(self) -> bool:
+        """Whether the browser window covered the screen at any moment, however short."""
+        log = self.evidence.path(self.case, "system-events.jsonl").read_text().splitlines()
+        events = [json.loads(line) for line in log]
+        return any(item.get("title") and "frame" in item and same_frame(item["frame"], self.screen)
+                   for item in events) or any(
+            item.get("element", {}).get("fullScreen") for item in events)
+
     def fullscreen(self, control: dict) -> None:
         check = lambda name, passed, detail="": self.evidence.check(self.case, name, passed, detail)
         started = time.time()
         self.desktop.click(*center(control["frame"]))
         self.shoot("2-entering")
-        entered = wait_until(self.fills_screen, 4)
         time.sleep(max(0, started + HOLD_SECONDS - time.time()))
         self.shoot(f"3-after-{HOLD_SECONDS}s")
         window = self.browser.window()
         tree = self.desktop.tree(self.browser.pid)
         areas = self.web_areas(tree)
-        check("a real click enters fullscreen", bool(entered), window and window["frame"])
-        check(f"still fullscreen after {HOLD_SECONDS} seconds", self.fills_screen(), window and window["frame"])
+        check("a real click enters fullscreen", self.filled_screen(), window and window["frame"])
+        kept = self.fills_screen()
+        check(f"still fullscreen after {HOLD_SECONDS} seconds", kept, window and window["frame"])
+        extra = [item["frame"] for item in self.browser.floating_windows()]
+        check("no floating window appears", not extra, extra)
+        if not kept:
+            self.evidence.not_tested(self.case, "the screen and the way out", "fullscreen had already ended")
+            return
         check("the page fills the screen without browser controls",
               bool(areas and same_frame(areas[0]["frame"], self.screen))
               and not any(node.get("identifier") == CHROME for node in walk(tree)),
               areas and areas[0]["frame"])
-        extra = [item["frame"] for item in self.browser.windows() if item["layer"] != 0]
-        check("no floating window appears", not extra, extra)
         self.desktop.key("escape")
         restored = wait_until(lambda: same_frame((self.browser.window() or {"frame": self.screen})["frame"],
                                                  self.before), 8, interval=0.25)

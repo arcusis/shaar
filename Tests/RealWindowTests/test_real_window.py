@@ -7,17 +7,21 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 from unittest.mock import patch
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "scripts/real_window"
 sys.path.insert(0, str(SCRIPTS))
+import browser
+from desktop import Desktop
 import evidence
 import install_build
 import run as runner
@@ -48,6 +52,15 @@ class VerdictTests(unittest.TestCase):
         self.evidence.checks.clear()
         self.evidence.check("popup", "size", True)
         self.assertEqual(self.verdict({"popup / size": "#3949"}), ["popup / size: unexpected pass"])
+
+    def test_an_intermittent_failure_may_pass_and_other_checks_may_not_fail(self):
+        self.evidence.check("iframe", "stays", False)
+        self.evidence.check("iframe", "enters", False)
+        checks = evidence.apply_known_failures(self.evidence.checks, {}, {"iframe / stays": "#3955"})
+        self.assertEqual(evidence.problems(checks, {}), ["iframe / enters: fail"])
+        self.evidence.checks[0].status = evidence.PASS
+        checks = evidence.apply_known_failures(self.evidence.checks[:1], {}, {"iframe / stays": "#3955"})
+        self.assertEqual(evidence.problems(checks, {}), [])
 
     def test_a_known_failure_that_was_never_checked_is_a_problem(self):
         self.evidence.check("popup", "opens", True)
@@ -107,6 +120,41 @@ class SelectionTests(unittest.TestCase):
             with self.subTest(scenario=name):
                 text = (runner.SCENARIOS / f"{name}.py").read_text(encoding="utf-8")
                 self.assertIn("def run(browser: Browser, evidence: Evidence) -> None:", text)
+
+
+class FirstRunTests(unittest.TestCase):
+    """The first click is sometimes lost. The report must show that, and a dead window must still fail."""
+
+    def skip(self, clicks_needed):
+        desktop = mock.Mock(**{"button_down.return_value": True, "stacks.return_value": "main thread"})
+        app = browser.Browser.__new__(browser.Browser)
+        app.desktop, app.pid, app.ignored_clicks = desktop, 7, []
+        still_open = lambda text: {"frame": dict(x=0, y=0, width=2, height=2)} if (
+            desktop.click.call_count < clicks_needed) else None
+        with mock.patch.object(app, "element", still_open), mock.patch("browser.time.sleep"), \
+                mock.patch("browser.wait_until", lambda condition, timeout: condition()):
+            app.skip_first_run()
+        return app
+
+    def test_a_first_click_that_works_leaves_no_note(self):
+        self.assertEqual(self.skip(1).ignored_clicks, [])
+
+    def test_a_lost_first_click_is_repeated_and_noted(self):
+        self.assertEqual(self.skip(2).ignored_clicks,
+                         [{"control": "Skip Setup", "buttonDown": True, "stacks": ["main thread"]}])
+
+    def test_a_window_that_ignores_both_clicks_fails(self):
+        with self.assertRaises(browser.BrowserError):
+            self.skip(3)
+
+
+@unittest.skipUnless(shutil.which("swiftc"), "needs the Swift compiler")
+class HelperTests(unittest.TestCase):
+    def test_numbers_that_json_cannot_hold_do_not_end_the_helper(self):
+        with tempfile.TemporaryDirectory() as directory:
+            result = Desktop(Path(directory)).call("json-check")
+        self.assertEqual(result["list"], ["inf", "-inf", "nan", 1.5])
+        self.assertIs(result["nested"][0]["flag"], True)
 
 
 class SafetyTests(unittest.TestCase):

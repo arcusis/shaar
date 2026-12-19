@@ -26,6 +26,10 @@ The scripts take over the screen and delete the app's profile, so they refuse to
 - Positions in a page are found by moving the mouse over it and comparing the screen position with the one the page reports. The window position that the browser tells the page is not trusted.
 - `appkit_trace.py` reads the AppKit notifications and the window state that the app receives, with `dtrace`. This works because the runners have System Integrity Protection switched off. It slows the app, so no check runs while it is on.
 
+When a website makes macOS ask for a permission, `desktop.dismiss_system_prompt()` answers Don't Allow. An open prompt takes the keyboard, and every later step would fail.
+
+On some cold starts the first click on Skip Setup does nothing. The helper repeats it once and reports "first-run setup closes on the first click" as not tested, with the app's thread stacks in `ignored-clicks.json`. The cause is not known. An app that does not quit fails its scenario and is then stopped, so the next scenario still runs.
+
 Reading the accessibility tree switches on Chromium's accessibility mode, as a screen reader does.
 
 ## Add a scenario
@@ -33,11 +37,14 @@ Reading the accessibility tree switches on Chromium's accessibility mode, as a s
 1. Add `scripts/real_window/scenarios/<name>.py` with `def run(browser: Browser, evidence: Evidence) -> None`. The file name is the scenario name; nothing else needs to be registered.
 2. Put test pages in `Tests/RealWindowTests/pages/` and include `/report.js`, which reports clicks, keys, focus, size and fullscreen.
 3. Use `browser.open`, `browser.click_page` and `browser.click_control` to act, and `evidence.check` to record a result. Take a screenshot before, during and after.
-4. Use `evidence.not_tested` when the runner or a public site stops the test. It is never counted as a pass.
+4. Add a control: the same steps in a case where the bug cannot happen. It shows that the check can pass.
+5. Use `evidence.not_tested` when the runner or a public site stops the test. It is never counted as a pass.
 
 ## Known failures
 
 `known_failures` in `builds.json` maps a check (`<case> / <check>`) to the issue that describes it. A listed check must fail: if it passes, the run fails. This keeps proof that a check can see its bug. Remove the entry when a build with the fix becomes the baseline.
+
+A bug that does not happen every time goes in `intermittent_failures`, where a pass is accepted too. Use it for the baseline only. The candidate has no such record for a bug that must be fixed before release: its run stays red until the bug is gone.
 
 ## Evidence
 

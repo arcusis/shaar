@@ -20,7 +20,7 @@ import sys
 import traceback
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from browser import Browser, BrowserError
+from browser import Browser
 from desktop import Desktop, DesktopError
 from evidence import Evidence, apply_known_failures, markdown, problems, write_report
 from site_server import Site
@@ -57,6 +57,7 @@ def require_screen(desktop: Desktop) -> dict:
 
 def run_scenario(name: str, browser: Browser, evidence: Evidence) -> None:
     """Each scenario starts with a new profile and the first-run window."""
+    browser.ignored_clicks = []
     try:
         browser.reset_profile()
         browser.launch()
@@ -69,9 +70,16 @@ def run_scenario(name: str, browser: Browser, evidence: Evidence) -> None:
         evidence.save(name, "9-stopped-tree.json", browser.desktop.tree(browser.pid) if browser.running() else {})
         evidence.check(name, "the scenario runs to its end", False, f"{type(error).__name__}: {error}")
     finally:
+        if browser.ignored_clicks:
+            evidence.save(name, "ignored-clicks.json", browser.ignored_clicks)
+            evidence.not_tested(name, "first-run setup closes on the first click",
+                                "the first click did nothing and was repeated; see ignored-clicks.json")
+        if browser.running():
+            browser.bring_to_front()
         if browser.running() and not browser.quit():
+            evidence.save(name, "9-did-not-quit.json", browser.desktop.stacks(browser.pid).splitlines())
             evidence.check(name, "the app quits afterwards", False, browser.pid)
-            raise BrowserError("The app did not quit, so the next scenario cannot start clean")
+            browser.stop()
 
 
 def main() -> int:
@@ -88,7 +96,8 @@ def main() -> int:
         chosen = selected_scenarios(options.scenarios, available)
     except ValueError as error:
         parser.error(str(error))
-    known = json.loads(BUILDS.read_text())[options.build]["known_failures"]
+    record = json.loads(BUILDS.read_text())[options.build]
+    known = record["known_failures"]
 
     desktop = Desktop(ROOT / "build/real-window-tools")
     evidence = Evidence(options.output)
@@ -100,7 +109,7 @@ def main() -> int:
         for name in chosen:
             run_scenario(name, browser, evidence)
     finally:
-        checks = apply_known_failures(evidence.checks, known)
+        checks = apply_known_failures(evidence.checks, known, record.get("intermittent_failures"))
         write_report(options.output, build, checks)
         if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
             with open(summary, "a", encoding="utf-8") as output:

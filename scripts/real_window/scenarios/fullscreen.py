@@ -147,7 +147,7 @@ class FullscreenCase:
             self.check_presentation(label, image, state)
         else:
             self.evidence.not_tested(self.case, f"the screen and the way out ({label})", "fullscreen had already ended")
-            extra = [item["frame"] for item in self.browser.windows() if item["layer"] != 0]
+            extra = [item["frame"] for item in self.browser.floating_windows()]
             self.check(f"the failed fullscreen leaves no floating window ({label})", not extra, extra)
         return kept
 
@@ -184,7 +184,7 @@ class FullscreenCase:
                     self.site.events(self.player.page, "fullscreenchange", since=started)])
         self.check(f"{label} restores the window", bool(restored),
                    {"before": self.before, "after": (self.browser.window() or {}).get("frame")})
-        extra = [item["frame"] for item in self.browser.windows() if item["layer"] != 0]
+        extra = [item["frame"] for item in self.browser.floating_windows()]
         self.check(f"{label} leaves no floating window", not extra, extra)
 
     def restored(self) -> bool:

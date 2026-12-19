@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<!-- Shows a notification three seconds after a real click, so the tab can be left first. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Notifications</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 16px; background: #e0ecf0; font: 16px system-ui; }
+  button { display: block; width: 240px; height: 36px; margin: 8px 0; }
+</style>
+<button id="ask" type="button">Ask for permission</button>
+<button id="from-page" type="button">Notify from the page</button>
+<button id="from-worker" type="button">Notify from the worker</button>
+<p id="result">No notification yet</p>
+<script src="/report.js"></script>
+<script>
+  const on = (id, action) => document.getElementById(id).addEventListener('click', action);
+  const later = action => setTimeout(action, 3000);
+
+  on('ask', async () => report('permission', { permission: await Notification.requestPermission() }));
+  on('from-page', () => later(() => {
+    const note = new Notification('Real window page note', { body: 'Sent by the test page' });
+    for (const type of ['show', 'error', 'close']) note.addEventListener(type, () => report(`note-${type}`));
+    note.addEventListener('click', () => {
+      report('note-click');
+      window.focus();
+    });
+  }));
+  on('from-worker', () => later(async () => {
+    const worker = await navigator.serviceWorker.ready;
+    await worker.showNotification('Real window worker note', { body: 'Sent by the test worker' });
+    report('worker-note-show');
+  }));
+  navigator.serviceWorker.register('/notifications-worker.js');
+</script>
+</html>

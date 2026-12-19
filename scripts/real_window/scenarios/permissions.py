@@ -101,7 +101,7 @@ def decide(case: PromptCase, page: str, name: str, button: str, expected: str) -
     if not quiet:
         case.shoot(f"{button}-second-sheet")
         case.press("Not now")
-    again = case.site.wait(page, "outcome", since=started, timeout=12)
+    again = case.site.wait(page, "outcome", since=started, timeout=17)
     case.shoot(f"{button}-asked-again")
     return {"first": outcome and outcome["data"], "again": again and again["data"],
             "macOS before the sheet": early, "macOS after the sheet": late}

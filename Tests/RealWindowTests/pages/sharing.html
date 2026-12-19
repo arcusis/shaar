@@ -25,23 +25,37 @@
   let turn = 0;
   setInterval(() => { block.style.background = ['#dc1e1e', '#1ea01e', '#1e1edc'][turn++ % 3]; }, 1000);
 
+  let frameTimer = null;
+  function cancelFrames() {
+    if (frameTimer !== null) {
+      clearTimeout(frameTimer);
+      frameTimer = null;
+    }
+  }
   function middle() {
     const { videoWidth: width, videoHeight: height } = shared;
+    if (!width || !height) return null;
     pixel.drawImage(shared, width / 2, height / 2, 1, 1, 0, 0, 1, 1);
     return { width, height, colour: [...pixel.getImageData(0, 0, 1, 1).data.slice(0, 3)] };
   }
   function nextFrame() {
+    if (!shared.srcObject) return;
     shared.requestVideoFrameCallback((now, frame) => {
-      report('frame', { ...middle(), frames: frame.presentedFrames });
-      setTimeout(nextFrame, 200);
+      if (!shared.srcObject) return;
+      try {
+        const sample = middle();
+        if (sample) report('frame', { ...sample, frames: frame.presentedFrames });
+      } catch {}
+      frameTimer = setTimeout(nextFrame, 200);
     });
   }
 
   document.getElementById('share').addEventListener('click', async () => {
     try {
       const stream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+      cancelFrames();
       const [track] = stream.getVideoTracks();
-      track.addEventListener('ended', () => report('share-ended'));
+      track.addEventListener('ended', () => { cancelFrames(); report('share-ended'); });
       shared.srcObject = stream;
       block.hidden = track.getSettings().displaySurface !== 'monitor';
       show(`Sharing: ${track.label}`);
@@ -53,6 +67,7 @@
     }
   });
   document.getElementById('stop').addEventListener('click', () => {
+    cancelFrames();
     shared.srcObject?.getTracks().forEach(track => track.stop());
     shared.srcObject = null;
     show('Stopped');

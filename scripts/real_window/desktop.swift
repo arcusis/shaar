@@ -7,6 +7,7 @@
 
 import AppKit
 import ApplicationServices
+import Carbon
 
 struct Failure: Error, CustomStringConvertible { let description: String }
 
@@ -160,6 +161,73 @@ func type(_ text: String) throws {
   }
 }
 
+/// A key with its modifiers pressed and released one by one, as on a keyboard. `pressKey` only marks
+/// the key with the modifiers, so an app never sees them go down or up.
+func pressChord(_ code: CGKeyCode, _ names: String) throws {
+  let modifiers: [(name: String, code: CGKeyCode, flag: CGEventFlags)] = [
+    ("fn", 63, .maskSecondaryFn), ("ctrl", 59, .maskControl), ("alt", 58, .maskAlternate),
+    ("shift", 56, .maskShift), ("cmd", 55, .maskCommand),
+  ]
+  let wanted = Set(names.split(separator: "+").map(String.init))
+  let pressed = modifiers.filter { wanted.contains($0.name) }
+  guard pressed.count == wanted.count else { throw Failure(description: "Unknown modifier in \(names)") }
+  var held: CGEventFlags = []
+  func send(_ code: CGKeyCode, down: Bool, isModifier: Bool) throws {
+    let event = CGEvent(keyboardEventSource: eventSource, virtualKey: code, keyDown: down)
+    // Arrow and function keys carry flags of their own, which a real key press keeps.
+    let own = isModifier ? [] : (event?.flags ?? []).intersection([.maskNumericPad, .maskSecondaryFn])
+    event?.flags = held.union(own)
+    try post(event)
+    usleep(30_000)
+  }
+  for modifier in pressed {
+    held.insert(modifier.flag)
+    try send(modifier.code, down: true, isModifier: true)
+  }
+  for down in [true, false] { try send(code, down: down, isModifier: false) }
+  for modifier in pressed.reversed() {
+    held.remove(modifier.flag)
+    try send(modifier.code, down: false, isModifier: true)
+  }
+}
+
+// MARK: - Input sources, pasteboard and default apps
+
+func currentInputSource() -> String {
+  let source = TISCopyCurrentKeyboardInputSource().takeRetainedValue()
+  guard let value = TISGetInputSourceProperty(source, kTISPropertyInputSourceID) else { return "" }
+  return Unmanaged<CFString>.fromOpaque(value).takeUnretainedValue() as String
+}
+
+/// Adds the input source to the user's list and selects it, as System Settings and the input menu do.
+func selectInputSource(_ identifier: String) throws {
+  let filter = [kTISPropertyInputSourceID as String: identifier] as CFDictionary
+  let found = TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource] ?? []
+  guard let source = found.first else { throw Failure(description: "No input source \(identifier)") }
+  TISEnableInputSource(source)
+  TISSelectInputSource(source)
+}
+
+func pasteboardState() -> [String: Any] {
+  let board = NSPasteboard.general
+  return [
+    "changeCount": board.changeCount, "text": board.string(forType: .string) ?? "",
+    "types": board.types?.map(\.rawValue) ?? [],
+  ]
+}
+
+func writePasteboard(text: String, html: String?) {
+  NSPasteboard.general.clearContents()
+  if let html { NSPasteboard.general.setString(html, forType: .html) }
+  NSPasteboard.general.setString(text, forType: .string)
+}
+
+func defaultApplication(for address: String) throws -> String {
+  guard let url = URL(string: address) else { throw Failure(description: "Not a URL: \(address)") }
+  let application = NSWorkspace.shared.urlForApplication(toOpen: url)
+  return application.flatMap { Bundle(url: $0)?.bundleIdentifier } ?? ""
+}
+
 // MARK: - Accessibility
 
 func attribute(_ element: AXUIElement, _ name: String) -> AnyObject? {
@@ -205,6 +273,34 @@ func tree(_ element: AXUIElement, depth: Int, budget: inout Int) -> [String: Any
     node["children"] = children.map { child in tree(child, depth: depth - 1, budget: &budget) }
   }
   return node
+}
+
+/// The shortcuts that the app's own menus show. `modifiers` is the AX mask: 1 Shift, 2 Option,
+/// 4 Control, 8 without Command.
+func menuShortcuts(_ pid: pid_t) -> [[String: Any]] {
+  var found: [[String: Any]] = []
+  func visit(_ element: AXUIElement, _ menu: String) {
+    for child in attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
+      let title = attribute(child, kAXTitleAttribute) as? String ?? ""
+      let role = attribute(child, kAXRoleAttribute) as? String
+      if role == kAXMenuItemRole as String {
+        let key = attribute(child, "AXMenuItemCmdChar") as? String ?? ""
+        let glyph = attribute(child, "AXMenuItemCmdGlyph") as? Int ?? 0
+        if !key.isEmpty || glyph != 0 {
+          found.append([
+            "menu": menu, "title": title, "key": key, "glyph": glyph,
+            "modifiers": attribute(child, "AXMenuItemCmdModifiers") as? Int ?? 0,
+            "enabled": attribute(child, kAXEnabledAttribute) as? Bool ?? false,
+          ])
+        }
+      }
+      visit(child, role == kAXMenuBarItemRole as String ? title : menu)
+    }
+  }
+  if let bar = attribute(AXUIElementCreateApplication(pid), kAXMenuBarAttribute) {
+    visit(bar as! AXUIElement, "")
+  }
+  return found
 }
 
 // MARK: - Watching
@@ -347,7 +443,19 @@ func run(_ arguments: [String]) throws {
       CGPoint(x: number(arguments[1]), y: number(arguments[2])), count: Int(number(arguments[3])))
   case ("key", 3):
     try pressKey(CGKeyCode(number(arguments[1])), flags: modifierFlags(arguments[2]))
+  case ("chord", 3): try pressChord(CGKeyCode(number(arguments[1])), arguments[2])
   case ("type", 2): try type(arguments[1])
+  case ("input-source", 1): try printJSON(["current": currentInputSource()])
+  case ("input-source", 2):
+    try selectInputSource(arguments[1])
+    usleep(300_000)
+    try printJSON(["current": currentInputSource()])
+  case ("pasteboard", 1): try printJSON(pasteboardState())
+  case ("pasteboard", 2...3):
+    writePasteboard(text: arguments[1], html: arguments.count == 3 ? arguments[2] : nil)
+    try printJSON(pasteboardState())
+  case ("default-app", 2): try printJSON(["bundle": defaultApplication(for: arguments[1])])
+  case ("menu-shortcuts", 2): try printJSON(menuShortcuts(try process(arguments[1])))
   case ("tree", 3):
     var budget = 6000
     let application = AXUIElementCreateApplication(try process(arguments[1]))

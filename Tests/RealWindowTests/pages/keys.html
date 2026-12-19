@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<!-- Fields for typing and a history of steps. It reports its values, keys and compositions. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Keys</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 16px; background: #dfe6ee; font: 16px system-ui; }
+  input, textarea, #rich { display: block; box-sizing: border-box; width: 360px; height: 40px; margin: 8px 0; padding: 6px; font: 18px system-ui; }
+  #rich { background: #fff; border: 1px solid #888; overflow: hidden; }
+  #next { width: 160px; height: 36px; }
+</style>
+<h1 id="heading">Keys</h1>
+<input id="field" aria-label="Field" autocomplete="off">
+<textarea id="area" aria-label="Area"></textarea>
+<div id="rich" contenteditable="true" aria-label="Rich"></div>
+<button id="next" type="button">Next step</button>
+<p id="words">needle one, needle two, needle three, needle four, needle five</p>
+<script src="/report.js"></script>
+<script>
+  const query = new URLSearchParams(location.search);
+  const byId = id => document.getElementById(id);
+  document.title = byId('heading').textContent = pageName;
+
+  // Every report also carries what the fields hold.
+  const baseState = pageState;
+  pageState = () => ({
+    ...baseState(),
+    active: document.activeElement && document.activeElement.id,
+    field: byId('field').value, area: byId('area').value, rich: byId('rich').innerHTML,
+    selected: [byId('field').selectionStart, byId('field').selectionEnd],
+    selection: String(getSelection()),
+    step: (history.state && history.state.step) || 0,
+    worker: Boolean(navigator.serviceWorker && navigator.serviceWorker.controller),
+  });
+
+  byId('next').addEventListener('click', () => {
+    history.pushState({ step: ((history.state && history.state.step) || 0) + 1 }, '');
+    report('step');
+  });
+  addEventListener('popstate', () => report('step'));
+  addEventListener('keydown', event => report('chord', {
+    key: event.key, code: event.code, repeat: event.repeat, composing: event.isComposing,
+    modifiers: ['ctrl', 'alt', 'shift', 'meta'].filter(name => event[name + 'Key']).join('+'),
+  }), true);
+  for (const type of ['compositionstart', 'compositionupdate', 'compositionend', 'input']) {
+    addEventListener(type, event => report(type, { data: event.data, inputType: event.inputType }), true);
+  }
+  // A hard reload is the only load that such a page makes without its service worker.
+  if (query.has('worker')) navigator.serviceWorker.register('/keys-worker.js');
+  // An image whose server never answers keeps the page loading.
+  if (query.has('hang')) new Image().src = `http://127.0.0.1:${Number(query.get('hang'))}/`;
+</script>
+</html>

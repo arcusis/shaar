@@ -214,4 +214,50 @@ struct WorkspaceSessionRecoveryTests {
     #expect(message(2, .hebrew) == "הפעלה קודמת זמינה (שתי לשוניות)")
     #expect(message(12, .hebrew) == "הפעלה קודמת זמינה (12 לשוניות)")
   }
+
+  @Test func bestRecoverableBackupIgnoresClosedTabsAndCountsOnlyUnrestoredTabs() throws {
+    let (dir, file) = try makeTempWorkspaceFile()
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let full = try makeWorkspace(tabURLs: (1...5).map { "https://example.com/\($0)" })
+    let windowID = try #require(full.windows.first?.id)
+    file.saveRollingBackupNow(full)
+
+    // Close two tabs intentionally: 3 open + 2 in closedTabs leaves 0 unrestored tabs.
+    var afterClose = full
+    var session = try #require(afterClose.window(windowID)?.session)
+    let firstTab = try #require(session.selectedSpace.tabs.first?.id)
+    let secondTab = try #require(session.selectedSpace.tabs.dropFirst().first?.id)
+    session.closeTab(firstTab)
+    session.closeTab(secondTab)
+    try afterClose.updateWindow(windowID, session: session)
+
+    #expect(file.bestRecoverableBackup(comparedTo: afterClose) == nil)
+
+    // Control: removing the entire window makes all 5 ordinary tabs restorable.
+    var closedWindow = full
+    try closedWindow.removeWindow(windowID)
+    let offer = try #require(file.bestRecoverableBackup(comparedTo: closedWindow))
+    #expect(offer.tabCount == 5)
+    #expect(offer.restorableTabCount == 5)
+  }
+
+  @Test func bestRecoverableBackupSkipsCorruptRicherBackupAndFallsBack() throws {
+    let (dir, file) = try makeTempWorkspaceFile()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let now = Date()
+
+    let valid = try makeWorkspace(tabURLs: (1...3).map { "https://example.com/v\($0)" })
+    file.saveRollingBackupNow(valid, now: now.addingTimeInterval(-60))
+    let corrupt = try makeWorkspace(tabURLs: (1...5).map { "https://example.com/c\($0)" })
+    file.saveRollingBackupNow(corrupt, now: now)
+    let newest = try #require(file.listBackups().first)
+    #expect(newest.tabCount == 5)
+    try Data("not valid json".utf8).write(to: newest.url)
+
+    let empty = try makeWorkspace(tabURLs: [])
+    let offer = try #require(file.bestRecoverableBackup(comparedTo: empty, now: now))
+    #expect(offer.tabCount == 3)
+    #expect(offer.restorableTabCount == 3)
+  }
 }

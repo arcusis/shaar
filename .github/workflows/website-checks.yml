@@ -78,7 +78,14 @@ jobs:
           fi
           pnpm check:served
           pnpm check:a11y
+      - name: Withhold raw memory dumps
+        id: withhold
+        working-directory: .
+        env:
+          EVIDENCE: website/dist/
+        run: python3 scripts/ci_withhold_dumps.py "$EVIDENCE"
       - name: Upload built site
+        if: steps.withhold.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v4
         with:
           name: shaar-website

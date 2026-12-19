@@ -106,16 +106,15 @@ final class ProfileOnboardingProbe {
       _ = flow.window.makeFirstResponder(target)
       runtime.focusTabID(tab.uuidString)
     }
-    // The hidden sign-in window never gives the page focus: in CI run 50255256145 the input's
-    // focus event did not fire within 10 s in any of 20 launches, so neither it nor
-    // `document.hasFocus()` can gate typing. Keys still reach the focused input. Wait for the
-    // input to be the active element, then let the focus setup settle. The recorded keys show
-    // where a dropped first keystroke went.
-    try await wait("typing input focus") {
+    // Chromium drops key events until a page has drawn its first frame. The sign-in page is hidden
+    // until the call above, so a key sent at once can be lost. Wait for the first paint, not for a
+    // fixed delay. `document.hasFocus()` and the input's focus event cannot gate typing: the hidden
+    // window never gives the page focus, and keys reach the focused input without it.
+    try await wait("sign-in page first paint") {
       let state = await self.value(tab, Self.typingStateScript)
       return state?["active"] as? String == "shaar-typing-test"
+        && state?["painted"] as? Bool == true
     }
-    try await Task.sleep(for: .milliseconds(200))
     guard let responderView = flow.window.firstResponder as? NSView else {
       throw Failure(
         "Sign-in window did not focus Chromium page view (firstResponder=\(String(describing: flow.window.firstResponder)))"
@@ -202,6 +201,7 @@ final class ProfileOnboardingProbe {
       const record=window.__shaarTyping||{focus:0,blur:0,keys:[]};
       const active=document.activeElement&&document.activeElement.id||'';
       return {value:(document.getElementById('shaar-typing-test')||{}).value||'',
+        painted:performance.getEntriesByName('first-contentful-paint').length>0,
         active,focus:record.focus,blur:record.blur,keys:record.keys};
     })()
     """

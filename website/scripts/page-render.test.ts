@@ -28,10 +28,10 @@ test("every generated page has a language, title, description, canonical URL, an
   }
 });
 
-test("preformatted text regions can receive keyboard focus", () => {
+test("preformatted text and scrolling tables can receive keyboard focus", () => {
   for (const page of Pages("License", "Notice", "Third-party notices")) {
     const document = parseHTML(DocumentPage(page)).document;
-    for (const region of document.querySelectorAll("pre"))
+    for (const region of document.querySelectorAll("pre, .legal-table-scroll"))
       assert.equal(region.getAttribute("tabindex"), "0", page.path);
   }
 });

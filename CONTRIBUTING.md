@@ -4,7 +4,7 @@ Contributions should be focused, documented where needed, and include tests for
 behavior changes. Open an issue to discuss substantial changes before starting
 work.
 
-Bug fixes go into 0.3.x releases and new features into 0.4.0. See
+Each 0.3.x release can carry both new features and bug fixes. See
 [Versions](Notebook/Versions.md) for the version numbers and the
 [milestones](https://github.com/arcusis/shaar/milestones) for planned work.
 

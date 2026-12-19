@@ -111,6 +111,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
   private let presentation: Presentation
   private let usesPrimaryWindow: Bool
   private let keyWindow: () -> NSWindow?
+  private let isAppActive: () -> Bool
   private let floatingPages = FloatingPageWindows()
   private let screens: () -> [NSRect]
   private let runOpenFilePanel: (NSOpenPanel) -> NSApplication.ModalResponse
@@ -144,6 +145,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
   private var previousHelpMenu: NSMenu?
   private var engineRequestedWindows: Set<String> = []
   private var authoredPopupWindows: Set<String> = []
+  private var gestureInitiatedPopupWindows: Set<String> = []
   /// Set only by the production entry point; probes and tests never check for updates.
   #if !SHAAR_APPSTORE
     var updater: AppUpdater?
@@ -161,7 +163,8 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     runOpenFilePanel: @escaping (NSOpenPanel) -> NSApplication.ModalResponse = { $0.runModal() },
     savePromptKinds: @escaping SavePromptKindsProvider = {
       SavePromptPreferences.browserWindowKinds()
-    }
+    },
+    isAppActive: @escaping () -> Bool = { NSApp.isActive }
   ) {
     self.events = events
     self.savePromptKinds = savePromptKinds
@@ -177,6 +180,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     self.presentation = presentation
     self.usesPrimaryWindow = usesPrimaryWindow
     self.keyWindow = keyWindow
+    self.isAppActive = isAppActive
     self.screens = screens
     self.runOpenFilePanel = runOpenFilePanel
     super.init()
@@ -1460,7 +1464,8 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       events: events, windowID: nativeID, store: store,
       presentsNativePanels: presentation == .visible,
       lazyPinnedTabs: true, savePromptKinds: savePromptKinds,
-      downloadDirectoryApplier: downloadDirectoryApplier)
+      downloadDirectoryApplier: downloadDirectoryApplier,
+      isAppActive: isAppActive)
     let hosting = NSHostingView(rootView: BrowserWindow(store: store))
     window.title = ProductIdentity.name
     window.titleVisibility = .hidden
@@ -1505,6 +1510,19 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     if reconcile { engine.reconcile() }
   }
 
+  static func shouldMakeRequestedWindowKey(
+    type: String, userGesture: Bool, appIsActive: Bool
+  ) -> Bool {
+    guard appIsActive, userGesture else { return false }
+    return ["normal", "popup", "app"].contains(type)
+  }
+
+  static func shouldFocusPopupPage(
+    type: String, userGesture: Bool, appIsActive: Bool
+  ) -> Bool {
+    type == "popup" && userGesture && appIsActive
+  }
+
   private func requestedWindow(profile: String, type: String, userGesture: Bool) -> String? {
     // Allow managed popup windows (for example extension passkey confirmation popups
     // opened by an MV3 service worker) even without a Blink user gesture.
@@ -1528,7 +1546,12 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       let previousFocus = workspace.workspace.focusedWindowID
       let id = try workspace.newWindow(from: source?.id)
       created = id
-      if presentation != .visible || !userGesture || type != "popup", let previousFocus {
+      let appActive = isAppActive()
+      let shouldMakeKey = Self.shouldMakeRequestedWindowKey(
+        type: type, userGesture: userGesture, appIsActive: appActive)
+      let shouldFocusPopup = Self.shouldFocusPopupPage(
+        type: type, userGesture: userGesture, appIsActive: appActive)
+      if presentation != .visible || !shouldMakeKey, let previousFocus {
         try workspace.focusWindow(previousFocus)
       }
       let spaceID = source?.store.session.selectedSpaceID ?? destination.id
@@ -1539,6 +1562,12 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       let context = contexts[id]!
       engineRequestedWindows.insert(context.nativeID)
       authoredPopupWindows.insert(context.nativeID)
+      if userGesture && type == "popup" {
+        gestureInitiatedPopupWindows.insert(context.nativeID)
+      }
+      if presentation == .visible && shouldFocusPopup {
+        context.engine.armInitialPopupFocus()
+      }
       DispatchQueue.main.async { [weak self, weak context] in
         guard let self, let context, self.contexts[id] === context, !context.engine.isClosed,
           !self.events.runtime.isQuitting
@@ -1546,8 +1575,22 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
           return
         }
         context.engine.reconcile()
+        let activeNow = self.isAppActive()
         if self.presentation == .visible {
-          context.window.makeKeyAndOrderFront(nil)
+          if Self.shouldMakeRequestedWindowKey(
+            type: type, userGesture: userGesture, appIsActive: activeNow)
+          {
+            context.window.makeKeyAndOrderFront(nil)
+          } else if type == "popup" {
+            context.window.orderFront(nil)
+          }
+        }
+        if self.presentation == .visible,
+          Self.shouldFocusPopupPage(type: type, userGesture: userGesture, appIsActive: activeNow)
+        {
+          context.engine.focusPendingInitialPopupPage()
+        } else {
+          context.engine.cancelPendingInitialPopupFocus()
         }
       }
       return context.nativeID
@@ -1599,7 +1642,20 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
         let context = self.contexts.values.first(where: { $0.nativeID == nativeID }),
         !context.engine.isClosed
       else { return }
-      if active { context.window.makeKeyAndOrderFront(nil) } else { context.window.orderFront(nil) }
+      let isAuthoredPopup = self.authoredPopupWindows.contains(nativeID)
+      let isGesturePopup = self.gestureInitiatedPopupWindows.contains(nativeID)
+      let canMakeKey = active && self.isAppActive() && (!isAuthoredPopup || isGesturePopup)
+      if canMakeKey {
+        context.window.makeKeyAndOrderFront(nil)
+        if isGesturePopup {
+          context.engine.focusPendingInitialPopupPage()
+        }
+      } else {
+        context.window.orderFront(nil)
+        if isAuthoredPopup {
+          context.engine.cancelPendingInitialPopupFocus()
+        }
+      }
     }
   }
 
@@ -1662,6 +1718,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
         MainActor.assumeIsolated {
           guard let self, let context else { return }
           do { try self.workspace.focusWindow(context.id) } catch { self.report(error) }
+          context.engine.focusPendingInitialPopupPage()
           context.engine.handOffPictureInPicture()
         }
       })
@@ -1729,6 +1786,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     appClosingWindows.remove(id)
     let wasEngineRequested = engineRequestedWindows.remove(context.nativeID) != nil
     let wasAuthoredPopup = authoredPopupWindows.remove(context.nativeID) != nil
+    gestureInitiatedPopupWindows.remove(context.nativeID)
     stopObserving(context)
     saveGeometry(context)
     if !quitting {

@@ -36,11 +36,16 @@ struct ChromiumPage: NSViewRepresentable {
 
   func updateNSView(_ container: ChromiumPageContainerView, context: Context) {
     container.contextMenuActions = Self.contextMenuActions(engine: engine, tabID: tabID)
-    if container.select(
-      engine.runtime.view(forTabID: tabID.uuidString), tabID: tabID, liveTabs: engine.liveTabs),
-      container.window?.isKeyWindow == true, autofocus
-    {
-      engine.focusPage(tabID)
+    container.onMovedToWindow =
+      autofocus ? { [weak engine] in engine?.focusPendingInitialPopupPage() } : nil
+    let selectedChanged = container.select(
+      engine.runtime.view(forTabID: tabID.uuidString), tabID: tabID, liveTabs: engine.liveTabs)
+    if container.window?.isKeyWindow == true, autofocus {
+      if selectedChanged {
+        engine.focusPage(tabID)
+      } else {
+        engine.focusPendingInitialPopupPage()
+      }
     }
   }
 
@@ -144,6 +149,7 @@ final class ChromiumPageContainerView: NSView {
   private weak var nativeMenuPage: NSView?
   private var pendingFallbackContextMenuTask: Task<Void, Never>?
   var contextMenuActions: ChromiumPageContextMenuActions?
+  var onMovedToWindow: (() -> Void)?
 
   isolated deinit {
     teardownRightClickMonitor()
@@ -167,6 +173,7 @@ final class ChromiumPageContainerView: NSView {
       self?.handlePotentialContextMenuClick(event)
       return event
     }
+    onMovedToWindow?()
   }
 
   private func teardownRightClickMonitor() {
@@ -442,6 +449,7 @@ final class ChromiumPageContainerView: NSView {
   }
 
   func dismantle() {
+    onMovedToWindow = nil
     teardownRightClickMonitor()
     let owned = retainedPages.filter { $0.value.superview === self }
     Self.live.remove(self)

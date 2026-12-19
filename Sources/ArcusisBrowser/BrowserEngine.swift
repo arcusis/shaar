@@ -68,6 +68,9 @@ final class BrowserEngine {
   /// The save offers this window shows. It declines every other offer. Read for each offer, so a
   /// Settings change applies to the next offer without reopening the window.
   var savePromptKinds: Set<SavePromptRequest.Kind> { allowedSavePromptKinds() }
+  @ObservationIgnored private let isAppActive: () -> Bool
+  /// One-shot gate set only for visible popups opened by a user gesture while Shaar is active.
+  @ObservationIgnored private(set) var pendingInitialPopupFocus = false
   @ObservationIgnored private let allowedSavePromptKinds: SavePromptKindsProvider
   /// The kind of the last offer this window declined because it does not show that kind.
   private(set) var declinedSavePromptKind: SavePromptRequest.Kind?
@@ -203,18 +206,45 @@ final class BrowserEngine {
   }
 
   func focusPage(_ tabID: UUID) {
+    _ = performFocusPage(tabID)
+  }
+
+  func armInitialPopupFocus() {
+    guard !isClosed, isAppActive() else { return }
+    pendingInitialPopupFocus = true
+  }
+
+  func cancelPendingInitialPopupFocus() {
+    pendingInitialPopupFocus = false
+  }
+
+  func focusPendingInitialPopupPage() {
+    guard pendingInitialPopupFocus else { return }
+    guard !isClosed, isAppActive() else {
+      pendingInitialPopupFocus = false
+      return
+    }
+    guard let tabID = store?.session.selectedPage?.tab.id else { return }
+    if performFocusPage(tabID) {
+      pendingInitialPopupFocus = false
+    }
+  }
+
+  @discardableResult
+  private func performFocusPage(_ tabID: UUID) -> Bool {
     guard !isClosed, let store, !store.commandIsOpen, store.sheet == nil,
       store.pageFind == nil, store.libraryDrawerSection == nil, store.savePrompt == nil,
       store.session.selectedPage?.tab.id == tabID,
       runtime.windowID(forTabID: tabID.uuidString) == windowID,
       let view = runtime.view(forTabID: tabID.uuidString), let window = view.window,
       window.isKeyWindow
-    else { return }
+    else { return false }
     let responderView = window.firstResponder as? NSView
     if responderView?.isDescendant(of: view) != true {
       window.makeFirstResponder(view)
     }
     runtime.focusTabID(tabID.uuidString)
+    return true
   }
 
   func navigateCurrentPage(to url: URL) -> Bool {
@@ -243,13 +273,15 @@ final class BrowserEngine {
     events: BrowserRuntimeEvents, windowID: String? = nil, store: BrowserStore,
     presentsNativePanels: Bool = true, lazyPinnedTabs: Bool = false,
     savePromptKinds: @escaping SavePromptKindsProvider = { Set(SavePromptRequest.Kind.allCases) },
-    downloadDirectoryApplier: ProfileDownloadDirectoryApplier? = nil
+    downloadDirectoryApplier: ProfileDownloadDirectoryApplier? = nil,
+    isAppActive: @escaping () -> Bool = { NSApp.isActive }
   ) throws {
     let runtime = events.runtime
     self.runtime = runtime
     notice = runtime.startupNotice
     self.events = events
     self.downloadDirectoryApplier = downloadDirectoryApplier
+    self.isAppActive = isAppActive
     self.windowID = windowID ?? runtime.primaryWindowID
     autoPictureInPicture = AutoPictureInPicture(
       engine: .chromium(runtime, gate: pictureInPictureEnterGate))
@@ -1464,6 +1496,7 @@ final class BrowserEngine {
         let window = self.runtime.window(forID: self.windowID)
       else { return }
       _ = ChromiumPageContainerView.restoreSelectedPage(view, tabID: selected, in: window)
+      self.focusPendingInitialPopupPage()
     }
   }
 

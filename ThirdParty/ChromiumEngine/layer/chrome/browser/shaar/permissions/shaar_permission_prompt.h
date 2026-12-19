@@ -53,22 +53,31 @@ inline bool FrameLeftTheRequest(const FrameSnapshot& stored,
   return frame_deleted || !FrameStillBound(stored, live);
 }
 
+enum class PermissionDecision {
+  kDismiss,
+  kBlock,
+  kAllow,
+};
+
 // Private profiles do not keep a grant in the parent profile. A private
 // protocol handler cannot use AcceptThisTime (that decision is forbidden),
 // so it is accepted onto the off-the-record registry, which does not persist.
 enum class GrantPersistence {
+  kDismiss,
   kDeny,
   kThisVisit,
   kProfile,
   kPrivateProtocol,
 };
 
-inline GrantPersistence PersistenceFor(bool allowed,
+inline GrantPersistence PersistenceFor(PermissionDecision decision,
                                        bool current,
                                        bool private_profile,
                                        bool one_time,
                                        bool protocol_handler) {
-  if (!allowed || !current)
+  if (!current || decision == PermissionDecision::kDismiss)
+    return GrantPersistence::kDismiss;
+  if (decision == PermissionDecision::kBlock)
     return GrantPersistence::kDeny;
   if (protocol_handler && private_profile)
     return GrantPersistence::kPrivateProtocol;
@@ -97,7 +106,7 @@ inline bool ShownRequestCountMatches(std::size_t shown, std::size_t current) {
 
 GrantPersistence DecideGrant(
     ::permissions::PermissionPrompt::Delegate* delegate,
-    bool allowed,
+    PermissionDecision decision,
     bool current,
     bool private_profile,
     bool one_time,
@@ -110,11 +119,11 @@ std::unique_ptr<::permissions::PermissionPrompt> CreateEmbedderPrompt(
     content::WebContents* contents,
     ::permissions::PermissionPrompt::Delegate* delegate);
 
-// A missing id returns nullopt. A stale request is denied and returns false.
+// A missing id returns nullopt. A stale request is dismissed and returns false.
 std::optional<bool> ResolveWebsitePermission(shaar_engine* engine,
                                              content::WebContents* contents,
                                              std::string_view request_id,
-                                             bool accepted);
+                                             PermissionDecision decision);
 
 }  // namespace shaar::permissions
 

@@ -1195,17 +1195,33 @@ shaar_error_code HandleMediaOperation(
     const auto accepted = args->FindBool("accepted");
     // ABI 1.21 adds the optional camera and microphone the user chose.
     const auto devices = shaar::media::ParseMediaDeviceChoice(*args);
-    if (!HasOnlyKeys(*args, {"schemaVersion", "id", "accepted",
+    // ABI 1.27 adds optional decision ("allow", "dismiss", or "block").
+    const base::Value* raw_decision = args->Find("decision");
+    std::optional<shaar::permissions::PermissionDecision> decision;
+    if (!raw_decision) {
+      if (accepted) {
+        decision = *accepted ? shaar::permissions::PermissionDecision::kAllow
+                             : shaar::permissions::PermissionDecision::kDismiss;
+      }
+    } else if (const std::string* text = raw_decision->GetIfString()) {
+      if (*text == "allow" && accepted && *accepted)
+        decision = shaar::permissions::PermissionDecision::kAllow;
+      else if (*text == "dismiss" && accepted && !*accepted)
+        decision = shaar::permissions::PermissionDecision::kDismiss;
+      else if (*text == "block" && accepted && !*accepted)
+        decision = shaar::permissions::PermissionDecision::kBlock;
+    }
+    if (!HasOnlyKeys(*args, {"schemaVersion", "id", "accepted", "decision",
                              "audioDeviceID", "videoDeviceID"}) ||
         !permission_id || permission_id->empty() || permission_id->size() > 128 ||
-        !accepted || !devices)
+        !accepted || !devices || !decision)
       return Fail(immediate_error, SHAAR_INVALID_ARGUMENT,
                   "invalid website media decision");
     std::optional<bool> allowed = shaar::media::ResolveWebsiteMediaPermission(
         engine, contents, *permission_id, *accepted, *devices);
     if (!allowed) {
       allowed = shaar::permissions::ResolveWebsitePermission(
-          engine, contents, *permission_id, *accepted);
+          engine, contents, *permission_id, *decision);
     }
     if (!allowed)
       return Fail(immediate_error, SHAAR_NOT_FOUND,

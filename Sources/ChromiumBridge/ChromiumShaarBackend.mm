@@ -272,6 +272,8 @@ NSInteger HistoryQueryVisitsPerURL(NSInteger limit) {
 static const uint32_t kShaarDeviceChooserABIMinor = 13;
 // The media consent reply accepts the chosen camera and microphone from ABI minor 21.
 static const uint32_t kShaarMediaDeviceChoiceABIMinor = 21;
+// The permission decision reply accepts explicit "allow", "dismiss", and "block" from ABI minor 27.
+static const uint32_t kShaarPermissionDecisionABIMinor = 27;
 // SHAAR_OP_DEVICE_CHOOSER_DECISION from patch 0069. The layer header does not
 // declare it, so the value is copied here.
 // Tests/EngineMigrationTests/test_devtools_command_ids.py compares it with the patched header.
@@ -380,6 +382,23 @@ NSDictionary<NSString *, id> *ARCWebsiteMediaDecisionPayload(
   if (!accepted || !deviceChoiceSupported) return payload;
   if (ARCValidMediaDeviceID(audioDeviceID)) payload[@"audioDeviceID"] = audioDeviceID;
   if (ARCValidMediaDeviceID(videoDeviceID)) payload[@"videoDeviceID"] = videoDeviceID;
+  return payload;
+}
+
+NSDictionary<NSString *, id> *ARCWebsitePermissionDecisionPayload(
+    NSString *requestID, NSString *decision, NSString *audioDeviceID, NSString *videoDeviceID,
+    BOOL deviceChoiceSupported, BOOL decisionSupported) {
+  BOOL accepted = [decision isEqualToString:@"allow"];
+  NSMutableDictionary *payload =
+      [ARCWebsiteMediaDecisionPayload(requestID, accepted, audioDeviceID, videoDeviceID,
+                                      deviceChoiceSupported) mutableCopy];
+  if (!decisionSupported) return payload;
+  if ([decision isEqualToString:@"allow"] || [decision isEqualToString:@"dismiss"] ||
+      [decision isEqualToString:@"block"]) {
+    payload[@"decision"] = decision;
+  } else {
+    payload[@"decision"] = @"dismiss";
+  }
   return payload;
 }
 
@@ -2606,6 +2625,13 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
 - (void)resolveWebsiteMediaRequestID:(NSString *)requestID accepted:(BOOL)accepted
                        audioDeviceID:(NSString *)audioDeviceID
                        videoDeviceID:(NSString *)videoDeviceID {
+  [self resolveWebsitePermissionRequestID:requestID decision:accepted ? @"allow" : @"dismiss"
+                            audioDeviceID:audioDeviceID videoDeviceID:videoDeviceID];
+}
+
+- (void)resolveWebsitePermissionRequestID:(NSString *)requestID decision:(NSString *)decision
+                            audioDeviceID:(NSString *)audioDeviceID
+                            videoDeviceID:(NSString *)videoDeviceID {
   if (!_shaarMediaConsentAvailable) {
     if (self.onNotice) self.onNotice(@"Website media approval is unsupported by this Shaar engine.");
     return;
@@ -2614,13 +2640,18 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   if (!tabID) return;
   [_shaarMediaRequests removeObjectForKey:requestID];
   [self submitTabID:tabID operation:SHAAR_OP_MEDIA_PERMISSION_DECISION
-            payload:ARCWebsiteMediaDecisionPayload(requestID, accepted, audioDeviceID,
-                                                   videoDeviceID,
-                                                   self.websiteMediaDeviceChoiceSupported)];
+            payload:ARCWebsitePermissionDecisionPayload(requestID, decision, audioDeviceID,
+                                                        videoDeviceID,
+                                                        self.websiteMediaDeviceChoiceSupported,
+                                                        self.websitePermissionDecisionSupported)];
 }
 
 - (BOOL)websiteMediaDeviceChoiceSupported {
   return _shaarMediaConsentAvailable && _symbols.abi_minor() >= kShaarMediaDeviceChoiceABIMinor;
+}
+
+- (BOOL)websitePermissionDecisionSupported {
+  return _shaarMediaConsentAvailable && _symbols.abi_minor() >= kShaarPermissionDecisionABIMinor;
 }
 
 - (BOOL)desktopCaptureField:(id)value maxLength:(NSUInteger)maxLength {

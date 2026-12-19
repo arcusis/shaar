@@ -222,32 +222,32 @@ void EmitDismissFor(const PendingPermission& pending,
                    {json.data(), json.size()});
 }
 
-void Decide(PendingPermission pending, bool allowed) {
+void Decide(PendingPermission pending, PermissionDecision decision) {
   auto delegate = pending.delegate;
   if (!delegate)
     return;
-  if (allowed) {
+  if (decision == PermissionDecision::kAllow) {
     const auto& requests = delegate->Requests();
     const bool request_count_matches =
         ShownRequestCountMatches(pending.shown_request_count, requests.size());
     const bool kinds_match =
         ShownPermissionsMatch(pending.shown_kinds, KindsFor(delegate.get()));
     if (!request_count_matches || !kinds_match)
-      allowed = false;
+      decision = PermissionDecision::kDismiss;
   }
   const ::PromptOptions options = OptionsFor(delegate.get());
-  DecideGrant(delegate.get(), allowed, IsCurrent(pending),
+  DecideGrant(delegate.get(), decision, IsCurrent(pending),
               pending.private_profile, pending.one_time,
               pending.protocol_handler, options);
 }
 
-void DenyPending(std::string request_id) {
+void DismissPending(std::string request_id) {
   auto found = Pending().find(request_id);
   if (found == Pending().end())
     return;
   PendingPermission pending = std::move(found->second);
   Pending().erase(found);
-  Decide(std::move(pending), false);
+  Decide(std::move(pending), PermissionDecision::kDismiss);
 }
 
 void Expire(std::string request_id) {
@@ -257,7 +257,7 @@ void Expire(std::string request_id) {
   PendingPermission pending = std::move(found->second);
   Pending().erase(found);
   EmitDismissFor(pending, request_id);
-  Decide(std::move(pending), false);
+  Decide(std::move(pending), PermissionDecision::kDismiss);
 }
 
 // Watches the asking frame. A same-URL reload or a detached frame reuses the
@@ -309,11 +309,11 @@ class FrameWatcher : public content::WebContentsObserver {
   bool posted_ = false;
 };
 
-void DenyDelegate(
+void DismissDelegate(
     base::WeakPtr<::permissions::PermissionPrompt::Delegate> delegate) {
   if (!delegate)
     return;
-  delegate->Deny(OptionsFor(delegate.get()));
+  delegate->Dismiss(OptionsFor(delegate.get()));
 }
 
 class ShaarPermissionPrompt : public ::permissions::PermissionPrompt {
@@ -325,7 +325,7 @@ class ShaarPermissionPrompt : public ::permissions::PermissionPrompt {
     InstallScope installing;
     if (!Bind(contents, delegate, std::move(kinds)) && delegate) {
       base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
-          FROM_HERE, base::BindOnce(&DenyDelegate, delegate->GetWeakPtr()));
+          FROM_HERE, base::BindOnce(&DismissDelegate, delegate->GetWeakPtr()));
     }
   }
 
@@ -447,7 +447,7 @@ class ShaarPermissionPrompt : public ::permissions::PermissionPrompt {
         {json.data(), json.size()});
     if (emitted != SHAAR_OK) {
       base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
-          FROM_HERE, base::BindOnce(&DenyPending, id));
+          FROM_HERE, base::BindOnce(&DismissPending, id));
       return true;
     }
     delegate->SetPromptShown();
@@ -483,18 +483,21 @@ std::vector<std::string> KindsFor(
 
 GrantPersistence DecideGrant(
     ::permissions::PermissionPrompt::Delegate* delegate,
-    bool allowed,
+    PermissionDecision decision,
     bool current,
     bool private_profile,
     bool one_time,
     bool protocol_handler,
     const ::PromptOptions& options) {
   if (!delegate)
-    return GrantPersistence::kDeny;
+    return GrantPersistence::kDismiss;
   const GrantPersistence persistence =
-      PersistenceFor(allowed, current, private_profile, one_time,
+      PersistenceFor(decision, current, private_profile, one_time,
                      protocol_handler);
   switch (persistence) {
+    case GrantPersistence::kDismiss:
+      delegate->Dismiss(options);
+      break;
     case GrantPersistence::kDeny:
       delegate->Deny(options);
       break;
@@ -523,20 +526,23 @@ std::unique_ptr<::permissions::PermissionPrompt> CreateEmbedderPrompt(
 std::optional<bool> ResolveWebsitePermission(shaar_engine* engine,
                                              content::WebContents* contents,
                                              std::string_view request_id,
-                                             bool accepted) {
+                                             PermissionDecision decision) {
   auto found = Pending().find(std::string(request_id));
   if (found == Pending().end())
     return std::nullopt;
   PendingPermission pending = std::move(found->second);
   Pending().erase(found);
-  const bool allowed = accepted && pending.engine == engine &&
+  const bool current = pending.engine == engine &&
                        pending.contents == contents && IsCurrent(pending);
+  const PermissionDecision effective =
+      current ? decision : PermissionDecision::kDismiss;
+  const bool allowed = effective == PermissionDecision::kAllow;
   if (InstallDepth() > 0) {
     base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
-        FROM_HERE, base::BindOnce(&Decide, std::move(pending), allowed));
+        FROM_HERE, base::BindOnce(&Decide, std::move(pending), effective));
     return allowed;
   }
-  Decide(std::move(pending), allowed);
+  Decide(std::move(pending), effective);
   return allowed;
 }
 

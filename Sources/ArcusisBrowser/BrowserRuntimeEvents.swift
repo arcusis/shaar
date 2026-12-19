@@ -364,11 +364,12 @@ final class BrowserRuntimeEvents {
 
   /// `devices` names the camera and microphone the site uses; nil IDs keep the system default.
   func resolveMedia(
-    _ id: String, windowID: String, accepted: Bool, devices: MediaDeviceChoice = MediaDeviceChoice()
+    _ id: String, windowID: String, decision: WebsitePermissionDecision,
+    devices: MediaDeviceChoice = MediaDeviceChoice()
   ) {
     guard router.consume(.media, id: id, windowID: windowID) else { return }
-    runtime.resolveWebsiteMediaRequestID(
-      id, accepted: accepted, audioDeviceID: devices.microphoneID,
+    runtime.resolveWebsitePermissionRequestID(
+      id, decision: decision.rawValue, audioDeviceID: devices.microphoneID,
       videoDeviceID: devices.cameraID)
   }
 

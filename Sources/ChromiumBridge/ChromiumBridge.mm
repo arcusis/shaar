@@ -84,6 +84,12 @@ BOOL ARCReservedBrowserShortcut(NSString *key, NSEventModifierFlags modifiers) {
 - (void)resolveWebsiteMediaRequestID:(NSString *)requestID accepted:(BOOL)accepted
                        audioDeviceID:(NSString *)audioDeviceID
                        videoDeviceID:(NSString *)videoDeviceID {}
+- (void)resolveWebsitePermissionRequestID:(NSString *)requestID decision:(NSString *)decision
+                            audioDeviceID:(NSString *)audioDeviceID
+                            videoDeviceID:(NSString *)videoDeviceID {
+  [self resolveWebsiteMediaRequestID:requestID accepted:[decision isEqualToString:@"allow"]
+                       audioDeviceID:audioDeviceID videoDeviceID:videoDeviceID];
+}
 
 - (BOOL)websiteMediaDeviceChoiceSupported { return NO; }
 - (BOOL)ignoredSaveOffersSupported { return NO; }

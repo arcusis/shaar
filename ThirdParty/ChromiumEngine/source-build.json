@@ -739,7 +739,7 @@
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0190-shaar-devtools-agent-automation.patch",
-      "sha256": "7ea0f6435dc921062c085e6002872a47227a3800321d52464f1c70f63895a26e"
+      "sha256": "4c5433601ea61ca88631390911f64733d2da74d743c2cecc6dc160a09a7c4896"
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0191-shaar-mic-channels-without-audio-unit.patch",

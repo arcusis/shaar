@@ -168,6 +168,12 @@ class AgentAutomationPatchTests(unittest.TestCase):
         self.assertIn("bool MayAttachToURL(const GURL& url, bool is_webui) override", self.devtools_cc)
         self.assertIn("return !is_webui && AutomationURLAllowed(url);", self.devtools_cc)
         self.assertIn("bool MayAttachToRenderFrameHost(content::RenderFrameHost* frame) override", self.devtools_cc)
+        may_attach_rfh = self.devtools_cc.split(
+            "bool MayAttachToRenderFrameHost(content::RenderFrameHost* frame) override", 1
+        )[1].split("bool MayReadLocalFiles()", 1)[0]
+        self.assertIn("!frame->IsRenderFrameLive()", may_attach_rfh)
+        self.assertIn("contents != host_->GetWebContents()", may_attach_rfh)
+        self.assertIn("!frame_url.is_empty() && !AutomationURLAllowed(frame_url)", may_attach_rfh)
         self.assertIn("bool MayWriteLocalFiles() override { return false; }", self.devtools_cc)
         self.assertIn("StartAutomationProtocolRequest(", self.devtools_cc)
         automation_client_body = self.devtools_cc.split("class AutomationProtocolClient final", 1)[1]
@@ -185,7 +191,8 @@ class AgentAutomationPatchTests(unittest.TestCase):
         self.assertIn("kMaxAutomationEphemeralClientsPerHost = 1", self.devtools_cc)
         self.assertIn("if (created)\n      client->Close();", self.devtools_cc)
 
-        # H3: Input.dispatchKeyEvent disallows commands/isSystemKey, Meta/Cmd, and Ctrl clipboard shortcuts.
+        # H3: Input.dispatchKeyEvent disallows commands/isSystemKey, Meta/Cmd,
+        # unconditional Copy/Paste/Cut, Ctrl/Shift clipboard shortcuts, Carbon NVKs, and Shift+Delete.
         key_section = self.devtools_cc.split("case SHAAR_DEVTOOLS_INPUT_DISPATCH_KEY_EVENT:", 1)[1]
         key_section = key_section.split("case SHAAR_DEVTOOLS_INPUT_INSERT_TEXT:", 1)[0]
         self.assertNotIn('"commands"', key_section)
@@ -193,6 +200,12 @@ class AgentAutomationPatchTests(unittest.TestCase):
         self.assertIn("AutomationKeyEventAllowed(params)", key_section)
         self.assertIn("(modifiers & 4) != 0", self.devtools_cc)
         self.assertIn("(modifiers & 2) != 0", self.devtools_cc)
+        self.assertIn("IsUnconditionalClipboardKey(*value)", self.devtools_cc)
+        self.assertIn('EqualsASCIIFold(value, "paste")', self.devtools_cc)
+        self.assertIn('EqualsASCIIFold(value, "delete")', self.devtools_cc)
+        self.assertIn('EqualsASCIIFold(value, "u+007f")', self.devtools_cc)
+        self.assertIn("code == 7 || code == 8 ||", self.devtools_cc)
+        self.assertIn("code == 9 || code == 114 || code == 117", self.devtools_cc)
 
         # H4: HandleDevToolsOperation private-scope check avoids Profile::FromBrowserContext downcast.
         private_scope_block = self.devtools_cc.split("DevTools tab is outside profile scope", 1)[1]
@@ -224,18 +237,40 @@ class AgentAutomationPatchTests(unittest.TestCase):
         self.assertIn('OptionalNonEmptyBoundedString(params, "frameId", 256)', ax_section)
         self.assertIn('params->Set("depth", 64);', self.devtools_cc)
         self.assertIn("ValidateAutomationParams(", self.devtools_cc)
+        self.assertLess(
+            self.devtools_cc.index("bool HasRequiredInteger("),
+            self.devtools_cc.index("bool ValidateAutomationParams("),
+        )
         self.assertIn("ValidScreenshotClip(", self.devtools_cc)
+        self.assertIn("width->GetDouble() * scale_value <= 16384.0", self.devtools_cc)
+        self.assertIn("height->GetDouble() * scale_value <= 16384.0", self.devtools_cc)
 
         # Hygiene: zero literal /Users/ paths inside patch 0190.
         self.assertNotIn("/Users/", PATCH.read_text())
 
     def test_unittest_bumps_command_82_upper_bounds_to_90_and_adds_automation_coverage(self):
         self.assertIn("#include <algorithm>", self.devtools_test)
+        self.assertIn("#include <utility>", self.devtools_test)
         self.assertNotIn('"capability":2,"command":82', self.devtools_test)
         self.assertEqual(self.devtools_test.count('"capability":2,"command":90'), 4)
         self.assertIn('"capability":4,"command":90', self.devtools_test)
         self.assertIn("if (last_attached == client)\n      last_attached = nullptr;", self.devtools_test)
         self.assertIn("EXPECT_EQ(1, host->detach_count);", self.devtools_test)
+        self.assertIn(
+            "CloseAutomationProtocolSessionForTesting(capped_host.get());\n"
+            "  task_environment()->RunUntilIdle();\n"
+            "  EXPECT_TRUE(capped_host->attached_clients.empty());\n"
+            "  EXPECT_EQ(SHAAR_NOT_FOUND, queued_replies[0].code);\n"
+            "  EXPECT_EQ(SHAAR_NOT_FOUND, queued_replies[63].code);",
+            self.devtools_test,
+        )
+        sync_test = self.devtools_test.split(
+            "AutomationEphemeralSynchronousReplyAndAgentHostClosedAreSafe)", 1
+        )[1].split("manual_host", 1)[0]
+        self.assertLess(sync_test.index("EXPECT_EQ(0, sync_host->detach_count);"),
+                        sync_test.index("task_environment()->RunUntilIdle();"))
+        self.assertLess(sync_test.index("task_environment()->RunUntilIdle();"),
+                        sync_test.index("EXPECT_EQ(SHAAR_OK, sync_reply.code);"))
         for test_name in (
             "AutomationCapabilityAllowsCommands82Through89AndBlocksPrivileged",
             "AutomationFileInputValidationRejectsUnsafePaths",
@@ -253,6 +288,10 @@ class AgentAutomationPatchTests(unittest.TestCase):
             "/tmp//a.txt",
             "/tmp/./a.txt",
             '"modifiers":4,"key":"v"',
+            '"modifiers":0,"key":"Paste"',
+            '"modifiers":8,"key":"Delete"',
+            '"modifiers":2,"nativeVirtualKeyCode":9',
+            '"modifiers":2,"keyIdentifier":"u+0056"',
             "view-source:https://example.test/",
             "NavigateAndFailFromBrowser",
         ):

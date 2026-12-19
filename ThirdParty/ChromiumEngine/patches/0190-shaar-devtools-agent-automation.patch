@@ -1,5 +1,5 @@
 diff --git a/chrome/browser/shaar/devtools/shaar_devtools.cc b/chrome/browser/shaar/devtools/shaar_devtools.cc
-index 42df30c..c97c853 100644
+index 42df30c..4bf9cdd 100644
 --- a/chrome/browser/shaar/devtools/shaar_devtools.cc
 +++ b/chrome/browser/shaar/devtools/shaar_devtools.cc
 @@ -13,9 +13,11 @@
@@ -161,7 +161,7 @@ index 42df30c..c97c853 100644
  };
  
  struct ReplyContext {
-@@ -920,6 +973,216 @@ bool OptionalBoolean(const base::DictValue& params, std::string_view key) {
+@@ -920,6 +973,264 @@ bool OptionalBoolean(const base::DictValue& params, std::string_view key) {
    return !params.Find(key) || params.FindBool(key).has_value();
  }
  
@@ -237,19 +237,60 @@ index 42df30c..c97c853 100644
 +  return format == "jpeg" || format == "png" || format == "webp";
 +}
 +
-+bool IsClipboardKeyString(std::string_view value) {
-+  return value == "c" || value == "C" || value == "v" || value == "V" ||
-+         value == "x" || value == "X" || value == "\x03" || value == "\x16" ||
-+         value == "\x18" || value == "KeyC" || value == "KeyV" ||
-+         value == "KeyX" || value == "Insert" || value == "U+0043" ||
-+         value == "U+0056" || value == "U+0058";
++bool EqualsASCIIFold(std::string_view a, std::string_view b) {
++  auto fold = [](char ch) {
++    const unsigned char c = static_cast<unsigned char>(ch);
++    return (c >= 'A' && c <= 'Z') ? static_cast<unsigned char>(c - 'A' + 'a')
++                                  : c;
++  };
++  return std::equal(a.begin(), a.end(), b.begin(), b.end(),
++                    [&](char lhs, char rhs) { return fold(lhs) == fold(rhs); });
 +}
 +
-+bool IsClipboardVirtualKey(int code) {
++bool IsUnconditionalClipboardKey(std::string_view value) {
++  return EqualsASCIIFold(value, "copy") || EqualsASCIIFold(value, "paste") ||
++         EqualsASCIIFold(value, "cut");
++}
++
++bool IsCtrlClipboardKeyString(std::string_view value) {
++  return EqualsASCIIFold(value, "c") || EqualsASCIIFold(value, "v") ||
++         EqualsASCIIFold(value, "x") || value == "\x03" || value == "\x16" ||
++         value == "\x18" || EqualsASCIIFold(value, "keyc") ||
++         EqualsASCIIFold(value, "keyv") || EqualsASCIIFold(value, "keyx") ||
++         EqualsASCIIFold(value, "insert") ||
++         EqualsASCIIFold(value, "u+0043") || EqualsASCIIFold(value, "u+0056") ||
++         EqualsASCIIFold(value, "u+0058");
++}
++
++bool IsShiftClipboardKeyString(std::string_view value) {
++  return EqualsASCIIFold(value, "insert") || EqualsASCIIFold(value, "delete") ||
++         EqualsASCIIFold(value, "u+007f");
++}
++
++bool IsCtrlClipboardVirtualKey(int code) {
 +  return code == 45 || code == 67 || code == 86 || code == 88;
 +}
 +
++bool IsCtrlClipboardNativeVirtualKey(int code) {
++  return IsCtrlClipboardVirtualKey(code) || code == 7 || code == 8 ||
++         code == 9 || code == 114 || code == 117;
++}
++
++bool IsShiftClipboardVirtualKey(int code) {
++  return code == 45 || code == 46;
++}
++
++bool IsShiftClipboardNativeVirtualKey(int code) {
++  return IsShiftClipboardVirtualKey(code) || code == 114 || code == 117;
++}
++
 +bool AutomationKeyEventAllowed(const base::DictValue& params) {
++  for (const char* field : {"key", "code", "keyIdentifier"}) {
++    if (const std::string* value = params.FindString(field);
++        value && IsUnconditionalClipboardKey(*value)) {
++      return false;
++    }
++  }
 +  const int modifiers = params.FindInt("modifiers").value_or(0);
 +  // Disallow all Meta/Command shortcuts (e.g. Cmd+C / Cmd+V / Cmd+X).
 +  if ((modifiers & 4) != 0)
@@ -258,28 +299,32 @@ index 42df30c..c97c853 100644
 +    for (const char* field :
 +         {"key", "code", "text", "unmodifiedText", "keyIdentifier"}) {
 +      if (const std::string* value = params.FindString(field);
-+          value && IsClipboardKeyString(*value)) {
++          value && IsCtrlClipboardKeyString(*value)) {
 +        return false;
 +      }
 +    }
 +    if (const auto vk = params.FindInt("windowsVirtualKeyCode");
-+        vk && IsClipboardVirtualKey(*vk)) {
++        vk && IsCtrlClipboardVirtualKey(*vk)) {
 +      return false;
 +    }
 +    if (const auto nvk = params.FindInt("nativeVirtualKeyCode");
-+        nvk && IsClipboardVirtualKey(*nvk)) {
++        nvk && IsCtrlClipboardNativeVirtualKey(*nvk)) {
 +      return false;
 +    }
 +  }
 +  if ((modifiers & 8) != 0) {
 +    for (const char* field : {"key", "code", "keyIdentifier"}) {
 +      if (const std::string* value = params.FindString(field);
-+          value && *value == "Insert") {
++          value && IsShiftClipboardKeyString(*value)) {
 +        return false;
 +      }
 +    }
-+    if (params.FindInt("windowsVirtualKeyCode") == 45 ||
-+        params.FindInt("nativeVirtualKeyCode") == 45) {
++    if (const auto vk = params.FindInt("windowsVirtualKeyCode");
++        vk && IsShiftClipboardVirtualKey(*vk)) {
++      return false;
++    }
++    if (const auto nvk = params.FindInt("nativeVirtualKeyCode");
++        nvk && IsShiftClipboardNativeVirtualKey(*nvk)) {
 +      return false;
 +    }
 +  }
@@ -316,11 +361,14 @@ index 42df30c..c97c853 100644
 +      height->GetDouble() <= 0.0) {
 +    return false;
 +  }
++  double scale_value = 1.0;
 +  if (const base::Value* scale = clip->Find("scale")) {
 +    if (!FiniteNumericInRange(scale, 0.0, 4.0) || scale->GetDouble() <= 0.0)
 +      return false;
++    scale_value = scale->GetDouble();
 +  }
-+  return true;
++  return width->GetDouble() * scale_value <= 16384.0 &&
++         height->GetDouble() * scale_value <= 16384.0;
 +}
 +
 +bool ValidAutomationFilePath(const std::string& path) {
@@ -378,7 +426,7 @@ index 42df30c..c97c853 100644
  bool ValidateParams(shaar_devtools_command command,
                      const base::DictValue& params) {
    switch (command) {
-@@ -1123,10 +1386,135 @@ bool ValidateParams(shaar_devtools_command command,
+@@ -1123,6 +1434,79 @@ bool ValidateParams(shaar_devtools_command command,
      case SHAAR_DEVTOOLS_NETWORK_DELETE_COOKIES:
        return ParamsHaveOnly(params,
                              {"name", "url", "domain", "path", "partitionKey"});
@@ -458,6 +506,9 @@ index 42df30c..c97c853 100644
    }
    return false;
  }
+@@ -1149,6 +1533,58 @@ bool HasNumericValue(const base::DictValue& params,
+   return value && (value->is_int() || value->is_double());
+ }
  
 +bool ValidateAutomationParams(shaar_devtools_command command,
 +                              const base::DictValue& params) {
@@ -511,10 +562,10 @@ index 42df30c..c97c853 100644
 +  }
 +}
 +
- bool HasRequiredString(const base::DictValue& params,
-                        std::string_view key) {
-   const std::string* value = params.FindString(key);
-@@ -1278,6 +1666,21 @@ bool HasRequiredFields(shaar_devtools_command command,
+ bool HasRequiredFields(shaar_devtools_command command,
+                        const base::DictValue& params) {
+   switch (command) {
+@@ -1278,6 +1714,21 @@ bool HasRequiredFields(shaar_devtools_command command,
        return HasRequiredString(params, "name") &&
               (HasRequiredString(params, "url") ||
                HasRequiredString(params, "domain"));
@@ -536,7 +587,7 @@ index 42df30c..c97c853 100644
      default:
        return true;
    }
-@@ -1649,8 +2052,239 @@ class ProtocolClient final : public content::DevToolsAgentHostClient {
+@@ -1649,8 +2100,246 @@ class ProtocolClient final : public content::DevToolsAgentHostClient {
    base::WeakPtrFactory<ProtocolClient> weak_factory_{this};
  };
  
@@ -606,10 +657,17 @@ index 42df30c..c97c853 100644
 +  }
 +
 +  bool MayAttachToRenderFrameHost(content::RenderFrameHost* frame) override {
-+    if (!frame || frame->IsErrorDocument() || frame->GetWebUI())
++    if (!frame || frame->IsErrorDocument() || frame->GetWebUI() ||
++        !frame->IsRenderFrameLive())
 +      return false;
-+    return AutomationWebContentsAllowed(
-+        content::WebContents::FromRenderFrameHost(frame));
++    content::WebContents* contents =
++        content::WebContents::FromRenderFrameHost(frame);
++    if (!contents || contents != host_->GetWebContents())
++      return false;
++    const GURL& frame_url = frame->GetLastCommittedURL();
++    if (!frame_url.is_empty() && !AutomationURLAllowed(frame_url))
++      return false;
++    return AutomationWebContentsAllowed(contents);
 +  }
 +
 +  bool MayReadLocalFiles() override { return allow_file_input_; }
@@ -777,7 +835,7 @@ index 42df30c..c97c853 100644
  }
  
  shaar_error_code DecodeOperation(shaar_operation operation,
-@@ -1684,7 +2318,8 @@ shaar_error_code DecodeOperation(shaar_operation operation,
+@@ -1684,7 +2373,8 @@ shaar_error_code DecodeOperation(shaar_operation operation,
    }
    const int cap = *root.FindInt("capability");
    const int id = *root.FindInt("command");
@@ -787,7 +845,7 @@ index 42df30c..c97c853 100644
      *reason = "unknown DevTools capability or command";
      return SHAAR_INVALID_ARGUMENT;
    }
-@@ -1710,7 +2345,9 @@ shaar_error_code DecodeOperation(shaar_operation operation,
+@@ -1710,7 +2400,9 @@ shaar_error_code DecodeOperation(shaar_operation operation,
        return SHAAR_INVALID_ARGUMENT;
      }
    }
@@ -798,7 +856,7 @@ index 42df30c..c97c853 100644
      *reason = "DevTools command parameters are invalid";
      return SHAAR_INVALID_ARGUMENT;
    }
-@@ -1733,6 +2370,10 @@ shaar_error_code DecodeOperation(shaar_operation operation,
+@@ -1733,6 +2425,10 @@ shaar_error_code DecodeOperation(shaar_operation operation,
      }
    }
    *params = root.FindDict("params")->Clone();
@@ -809,7 +867,7 @@ index 42df30c..c97c853 100644
    return SHAAR_OK;
  }
  
-@@ -1908,18 +2549,127 @@ void CloseProtocolSessionForTesting(content::DevToolsAgentHost* host) {
+@@ -1908,18 +2604,127 @@ void CloseProtocolSessionForTesting(content::DevToolsAgentHost* host) {
      it->second->Close();
  }
  
@@ -938,7 +996,7 @@ index 42df30c..c97c853 100644
  bool IsValidTargetIdentity(shaar_scope scope,
                             std::string_view registered_tab_id,
                             const DevToolsTargetIdentity& identity) {
-@@ -1983,10 +2733,13 @@ bool PolicyAllowsOperation(DevToolsRuntimeServices* runtime,
+@@ -1983,10 +2788,13 @@ bool PolicyAllowsOperation(DevToolsRuntimeServices* runtime,
        operation == SHAAR_OP_DEVTOOLS_VIEWPORT_ACTION ||
        operation == SHAAR_OP_DEVTOOLS_VIEWPORT_FRAME;
    if ((operation == SHAAR_OP_DEVTOOLS_CALL && capability != kInspector &&
@@ -953,7 +1011,7 @@ index 42df30c..c97c853 100644
    return runtime->IsOperationAllowed(engine, scope, contents, operation,
                                       capability);
  }
-@@ -2316,11 +3069,8 @@ shaar_error_code HandleDevToolsOperation(
+@@ -2316,11 +3124,8 @@ shaar_error_code HandleDevToolsOperation(
      if (!context->devtools_runtime)
        return Fail(error, SHAAR_NOT_READY,
                    "DevTools runtime services are unavailable");
@@ -967,7 +1025,7 @@ index 42df30c..c97c853 100644
        return Fail(error, SHAAR_WRONG_SESSION,
                    "DevTools tab is outside private scope");
    }
-@@ -2729,6 +3479,27 @@ shaar_error_code HandleDevToolsOperation(
+@@ -2729,6 +3534,27 @@ shaar_error_code HandleDevToolsOperation(
      if (decode_status != SHAAR_OK)
        return Fail(error, decode_status, reason.c_str());
      capability = static_cast<int>(parsed_capability);
@@ -995,7 +1053,7 @@ index 42df30c..c97c853 100644
    }
    if (!PolicyAllowsOperation(context->devtools_runtime, engine, scope,
                                contents, operation, capability))
-@@ -2776,10 +3547,16 @@ shaar_error_code HandleDevToolsOperation(
+@@ -2776,10 +3602,16 @@ shaar_error_code HandleDevToolsOperation(
            weak_contents->GetPrimaryMainFrame()->GetDevToolsFrameToken().ToString() != main_frame_id)
          return Fail(error, SHAAR_NOT_READY, "visibility probe target changed");
      }
@@ -1051,10 +1109,10 @@ index d8db43c..f56fbc4 100644
  scoped_refptr<content::DevToolsAgentHost> ProtocolAgentHostFor(
      content::WebContents* contents);
 diff --git a/chrome/browser/shaar/devtools/shaar_devtools_unittest.cc b/chrome/browser/shaar/devtools/shaar_devtools_unittest.cc
-index 0f35de6..50e4547 100644
+index 0f35de6..48e3e8e 100644
 --- a/chrome/browser/shaar/devtools/shaar_devtools_unittest.cc
 +++ b/chrome/browser/shaar/devtools/shaar_devtools_unittest.cc
-@@ -7,12 +7,16 @@
+@@ -7,12 +7,17 @@
  #include "chrome/browser/shaar/devtools/shaar_devtools_panel.h"
  #include "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.h"
  
@@ -1062,6 +1120,7 @@ index 0f35de6..50e4547 100644
  #include <memory>
  #include <optional>
  #include <string>
++#include <utility>
  #include <vector>
  
  #include "base/containers/span.h"
@@ -1071,7 +1130,7 @@ index 0f35de6..50e4547 100644
  #include "base/scoped_environment_variable_override.h"
  #include "base/functional/bind.h"
  #include "base/json/json_reader.h"
-@@ -27,8 +31,10 @@
+@@ -27,8 +32,10 @@
  #include "content/public/browser/web_contents.h"
  #include "content/public/browser/visibility.h"
  #include "content/public/test/mock_devtools_agent_host.h"
@@ -1082,7 +1141,7 @@ index 0f35de6..50e4547 100644
  #include "testing/gtest/include/gtest/gtest.h"
  #include "url/gurl.h"
  
-@@ -724,8 +730,8 @@ TEST(ShaarDevToolsTest, RenderingOverlayCommandsAreDeveloperOnly) {
+@@ -724,8 +731,8 @@ TEST(ShaarDevToolsTest, RenderingOverlayCommandsAreDeveloperOnly) {
        Bytes(R"({"schemaVersion":1,"capability":1,"command":66,"params":{"result":true}})"),
        66, &output, &reason));
    EXPECT_EQ(SHAAR_INVALID_ARGUMENT, EncodeProtocolRequest(
@@ -1093,7 +1152,7 @@ index 0f35de6..50e4547 100644
    EXPECT_EQ("unknown DevTools capability or command", reason);
  }
  
-@@ -748,7 +754,7 @@ TEST(ShaarDevToolsTest, CacheDisabledIsDeveloperOnlyAndCommand69) {
+@@ -748,7 +755,7 @@ TEST(ShaarDevToolsTest, CacheDisabledIsDeveloperOnlyAndCommand69) {
             R"({"schemaVersion":1,"capability":1,"command":69,"params":{"cacheDisabled":true}})",
             R"({"schemaVersion":1,"capability":2,"command":69,"params":{}})",
             R"({"schemaVersion":1,"capability":2,"command":69,"params":{"cacheDisabled":true,"extra":1}})",
@@ -1102,7 +1161,7 @@ index 0f35de6..50e4547 100644
      std::string rejected;
      std::string rejectReason;
      EXPECT_NE(SHAAR_OK, EncodeProtocolRequest(Bytes(args), 44, &rejected, &rejectReason));
-@@ -805,8 +811,8 @@ TEST(ShaarDevToolsTest, IdleOverrideIsDeveloperOnly) {
+@@ -805,8 +812,8 @@ TEST(ShaarDevToolsTest, IdleOverrideIsDeveloperOnly) {
        Bytes(R"({"schemaVersion":1,"capability":1,"command":70,"params":{"isUserActive":true,"isScreenUnlocked":true}})"),
        70, &output, &reason));
    EXPECT_EQ(SHAAR_INVALID_ARGUMENT, EncodeProtocolRequest(
@@ -1113,7 +1172,7 @@ index 0f35de6..50e4547 100644
    EXPECT_EQ("unknown DevTools capability or command", reason);
  }
  
-@@ -1721,11 +1727,790 @@ TEST(ShaarDevToolsTest, ProfilerEnableIsDeveloperOnlyAndCommand81) {
+@@ -1721,11 +1728,806 @@ TEST(ShaarDevToolsTest, ProfilerEnableIsDeveloperOnlyAndCommand81) {
        Bytes(R"({"schemaVersion":1,"capability":2,"command":81,"params":{"extra":true}})"),
        81, &output, &reason));
    EXPECT_EQ(SHAAR_INVALID_ARGUMENT, EncodeProtocolRequest(
@@ -1268,6 +1327,7 @@ index 0f35de6..50e4547 100644
 +           R"json({"schemaVersion":1,"capability":4,"command":18,"params":{"format":"bmp"}})json",
 +           R"json({"schemaVersion":1,"capability":4,"command":18,"params":{"clip":{"x":0,"y":0,"width":0,"height":50}}})json",
 +           R"json({"schemaVersion":1,"capability":4,"command":18,"params":{"clip":{"x":0,"y":0,"width":100,"height":50,"scale":5}}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":18,"params":{"clip":{"x":0,"y":0,"width":10000,"height":100,"scale":2}}})json",
 +           R"json({"schemaVersion":1,"capability":4,"command":24,"params":{"objectId":"obj-1"}})json",
 +           R"json({"schemaVersion":1,"capability":4,"command":24,"params":{"backendNodeId":7,"depth":-1}})json",
 +           R"json({"schemaVersion":1,"capability":4,"command":25,"params":{"objectId":"obj-1"}})json"}) {
@@ -1412,6 +1472,18 @@ index 0f35de6..50e4547 100644
 +           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"keyDown","modifiers":2,"windowsVirtualKeyCode":88}})json",
 +           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"keyDown","modifiers":2,"key":"Insert"}})json",
 +           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"keyDown","modifiers":8,"key":"Insert"}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"keyDown","modifiers":0,"key":"Paste"}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"keyDown","modifiers":0,"code":"Copy"}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"keyDown","modifiers":0,"keyIdentifier":"cut"}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"keyDown","modifiers":8,"key":"Delete"}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"keyDown","modifiers":8,"keyIdentifier":"u+007f"}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"keyDown","modifiers":8,"windowsVirtualKeyCode":46}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"keyDown","modifiers":8,"nativeVirtualKeyCode":117}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"keyDown","modifiers":2,"nativeVirtualKeyCode":9}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"keyDown","modifiers":2,"nativeVirtualKeyCode":8}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"keyDown","modifiers":2,"nativeVirtualKeyCode":7}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"keyDown","modifiers":2,"nativeVirtualKeyCode":114}})json",
++           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"keyDown","modifiers":2,"keyIdentifier":"u+0056"}})json",
 +           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"keyDown","windowsVirtualKeyCode":256}})json",
 +           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"keyDown","location":4}})json",
 +           R"json({"schemaVersion":1,"capability":4,"command":83,"params":{"type":"press"}})json"}) {
@@ -1770,7 +1842,10 @@ index 0f35de6..50e4547 100644
 +      capped_host, 65, &CaptureReply, &queued_replies[64],
 +      R"json({"id":65,"method":"Input.insertText","params":{"text":"a"}})json"));
 +  CloseAutomationProtocolSessionForTesting(capped_host.get());
++  task_environment()->RunUntilIdle();
 +  EXPECT_TRUE(capped_host->attached_clients.empty());
++  EXPECT_EQ(SHAAR_NOT_FOUND, queued_replies[0].code);
++  EXPECT_EQ(SHAAR_NOT_FOUND, queued_replies[63].code);
 +
 +  CloseProtocolSessionForTesting(host.get());
 +  EXPECT_EQ(1u, host->attached_clients.size());
@@ -1790,9 +1865,9 @@ index 0f35de6..50e4547 100644
 +      sync_host, 85, &CaptureReply, &sync_reply,
 +      R"json({"id":85,"method":"DOM.setFileInputFiles","params":{"files":["/tmp/a.txt"],"backendNodeId":7}})json",
 +      /*allow_file_input=*/true));
-+  EXPECT_EQ(SHAAR_OK, sync_reply.code);
 +  EXPECT_EQ(0, sync_host->detach_count);
 +  task_environment()->RunUntilIdle();
++  EXPECT_EQ(SHAAR_OK, sync_reply.code);
 +  EXPECT_EQ(1, sync_host->detach_count);
 +  EXPECT_TRUE(sync_host->attached_clients.empty());
 +

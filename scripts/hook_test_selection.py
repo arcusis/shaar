@@ -59,7 +59,7 @@ RULES = (
          python=("AccessibilityTests", "LocalizationTests", "BrowserResourcesTests", SOURCE_BUILD)),
     Rule(("Sources/ChromiumBridge/*", "Sources/ChromiumBridgeVerification/*"),
          swift=(APP, VERIFICATION), python=("EngineMigrationTests", SOURCE_BUILD)),
-    Rule(("Sources/ShaarAgentProtocol/*",), swift=(PROTOCOL,)),
+    Rule(("Sources/ShaarAgentProtocol/*",), swift=(PROTOCOL, APP, VERIFICATION)),
     Rule(("Sources/ShaarEngineABI/*", "Sources/ShaarEngineC/*"), swift=(ABI, APP, VERIFICATION),
          python=("EngineMigrationTests", SOURCE_BUILD)),
     Rule(("Sources/ShaarVerification/*",), swift=(VERIFICATION,),

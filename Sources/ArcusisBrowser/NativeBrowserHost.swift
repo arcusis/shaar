@@ -146,6 +146,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
   /// Set only by the production entry point; probes and tests never check for updates.
   #if !SHAAR_APPSTORE
     var updater: AppUpdater?
+    var agentHost: AgentBrowserHost?
   #endif
   var onClosed: ((UUID, Bool) -> Void)?
 
@@ -401,12 +402,14 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
         for context in Array(self.contexts.values) {
           await context.engine.prepareForProfileDeletion(profileID)
         }
+        await self.prepareAgentHostForProfileDeletion(profileID)
       },
       finish: { [weak self] profileID, deleted in
         guard let self else { return }
         for context in Array(self.contexts.values) {
           context.engine.finishProfileDeletion(profileID, deleted: deleted)
         }
+        self.finishAgentHostProfileDeletion(profileID, deleted: deleted)
       })
     settingsController?.setOpenSpaceHandler { [weak self] in self?.openSpaceFromSettings($0) }
     settingsController?.setAccountHandlers(
@@ -421,6 +424,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     settingsController?.setRestartHandler { [weak self] in
       self?.restartForLanguageChange()
     }
+    installAgentHost(presentsWindows: presentation == .visible)
     installMenus()
     if presentation == .visible {
       let showBrowserWindows = { [weak self] in
@@ -1081,6 +1085,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     for flow in Array(accountSignIns.values) { flow.cancel() }
     profileOnboarding?.close()
     profileOnboarding = nil
+    teardownAgentHost()
     events.onWindowRequest = nil
     events.onWindowShowRequest = nil
     events.onDevToolsOpenURLRequest = nil

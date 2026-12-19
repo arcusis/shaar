@@ -24,14 +24,18 @@ var sparklePackages: [Package.Dependency] = [
   .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.1")
 ]
 var sparkleProducts: [Target.Dependency] = [.product(name: "Sparkle", package: "Sparkle")]
+var agentProtocolProducts: [Target.Dependency] = ["ShaarAgentProtocol"]
+var appLinkerSettings: [LinkerSetting] = [.linkedLibrary("bsm")]
 if appStoreDistribution {
   distributionSwiftSettings.append(.define("SHAAR_APPSTORE"))
   sparklePackages = []
   sparkleProducts = []
+  agentProtocolProducts = []
+  appLinkerSettings = []
 }
 
 let appDependencies: [Target.Dependency] =
-  ["BrowserCore", "ChromiumBridge", "ShaarEngineABI"] + sparkleProducts
+  ["BrowserCore", "ChromiumBridge", "ShaarEngineABI"] + sparkleProducts + agentProtocolProducts
 
 let verificationBuild =
   ProcessInfo.processInfo.environment["SHAAR_PACKAGE_VERIFICATION_BUILD"] == "1"
@@ -83,7 +87,8 @@ let package = Package(
       name: "ArcusisBrowser",
       dependencies: appDependencies,
       resources: [.copy("Resources/InspectorAudit")],
-      swiftSettings: distributionSwiftSettings),
+      swiftSettings: distributionSwiftSettings,
+      linkerSettings: appLinkerSettings),
     .executableTarget(
       name: "Shaar", dependencies: ["ArcusisBrowser"],
       linkerSettings: bundleFrameworksLinkerSettings),
@@ -106,7 +111,7 @@ let package = Package(
       dependencies: [
         "ArcusisBrowser", "BrowserCore", "BrowserTestSupport", "ChromiumBridge",
         "ChromiumBridgeVerification", "ShaarEngineABI", "ShaarEngineC",
-      ],
+      ] + agentProtocolProducts,
       resources: [.copy("Snapshots/InspectorAI")],
       swiftSettings: distributionSwiftSettings),
     .testTarget(

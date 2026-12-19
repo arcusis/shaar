@@ -21,6 +21,7 @@ final class BrowserPreferencesStore {
   private var autoPictureInPictureOffSites: [UUID: [String]] = [:]
   private var mediaDeviceChoices: [UUID: [String: MediaDeviceChoice]] = [:]
   private var profileHttpsOnlyMode: [UUID: Bool] = [:]
+  private var profileAIControlEnabled: [UUID: Bool] = [:]
   private var developerSimulations: [UUID: [String: DeveloperSimulation]] = [:]
   private var miniLinkRoutes: [String: UUID] = [:]
   private var preservesExistingFile = false
@@ -232,6 +233,37 @@ final class BrowserPreferencesStore {
     save()
   }
 
+  #if !SHAAR_APPSTORE
+    /// Whether external AI control is enabled for this profile. Defaults to off and fails closed.
+    func aiControlEnabled(for profileID: UUID) -> Bool {
+      guard !preservesExistingFile else { return false }
+      return profileAIControlEnabled[profileID] == true
+    }
+
+    /// Updates the per-profile AI control opt-in and persists it, rolling back in-memory state if
+    /// persistence fails. Returns `true` when the preference was durably saved.
+    @discardableResult
+    func setAIControlEnabled(_ enabled: Bool, for profileID: UUID) -> Bool {
+      guard !preservesExistingFile else { return false }
+      let previous = profileAIControlEnabled[profileID]
+      profileAIControlEnabled[profileID] = enabled ? true : nil
+      save()
+      if storageNotice != nil {
+        profileAIControlEnabled[profileID] = previous
+        return false
+      }
+      return true
+    }
+
+    /// Throwing variant of `setAIControlEnabled(_:for:)` that guarantees persistence or rolls back.
+    func persistAIControlEnabled(_ enabled: Bool, for profileID: UUID) throws {
+      guard !preservesExistingFile else { throw CocoaError(.fileWriteNoPermission) }
+      guard setAIControlEnabled(enabled, for: profileID) else {
+        throw CocoaError(.fileWriteUnknown)
+      }
+    }
+  #endif
+
   func developerSimulation(on origin: String, for profileID: UUID) -> DeveloperSimulation {
     developerSimulations[profileID]?[origin] ?? DeveloperSimulation()
   }
@@ -271,6 +303,7 @@ final class BrowserPreferencesStore {
     autoPictureInPictureOffSites[profileID] = nil
     mediaDeviceChoices[profileID] = nil
     profileHttpsOnlyMode[profileID] = nil
+    profileAIControlEnabled[profileID] = nil
     developerSimulations[profileID] = nil
     save()
     if storageNotice != nil { throw CocoaError(.fileWriteUnknown) }
@@ -314,6 +347,7 @@ final class BrowserPreferencesStore {
       autoPictureInPictureOffSites = document.autoPictureInPictureOffSites
       mediaDeviceChoices = document.mediaDeviceChoices
       profileHttpsOnlyMode = document.profileHttpsOnlyMode
+      profileAIControlEnabled = document.profileAIControlEnabled
       developerSimulations = document.developerSimulations
       miniLinkRoutes = document.miniLinkRoutes
     } catch {
@@ -343,6 +377,7 @@ final class BrowserPreferencesStore {
         autoPictureInPictureOffSites: autoPictureInPictureOffSites,
         mediaDeviceChoices: mediaDeviceChoices,
         profileHttpsOnlyMode: profileHttpsOnlyMode,
+        profileAIControlEnabled: profileAIControlEnabled,
         developerSimulations: developerSimulations,
         miniLinkRoutes: miniLinkRoutes)
       let encoder = JSONEncoder()
@@ -376,6 +411,7 @@ private struct PreferencesDocument: Codable {
   let autoPictureInPictureOffSites: [UUID: [String]]
   let mediaDeviceChoices: [UUID: [String: MediaDeviceChoice]]
   let profileHttpsOnlyMode: [UUID: Bool]
+  let profileAIControlEnabled: [UUID: Bool]
   let developerSimulations: [UUID: [String: DeveloperSimulation]]
   let miniLinkRoutes: [String: UUID]
 
@@ -391,6 +427,7 @@ private struct PreferencesDocument: Codable {
     case autoPictureInPictureOffSites
     case mediaDeviceChoices
     case profileHttpsOnlyMode
+    case profileAIControlEnabled
     case developerSimulations
     case miniLinkRoutes
   }
@@ -406,6 +443,7 @@ private struct PreferencesDocument: Codable {
     autoPictureInPictureOffSites: [UUID: [String]] = [:],
     mediaDeviceChoices: [UUID: [String: MediaDeviceChoice]] = [:],
     profileHttpsOnlyMode: [UUID: Bool] = [:],
+    profileAIControlEnabled: [UUID: Bool] = [:],
     developerSimulations: [UUID: [String: DeveloperSimulation]] = [:],
     miniLinkRoutes: [String: UUID] = [:]
   ) {
@@ -420,6 +458,7 @@ private struct PreferencesDocument: Codable {
     self.autoPictureInPictureOffSites = autoPictureInPictureOffSites
     self.mediaDeviceChoices = mediaDeviceChoices
     self.profileHttpsOnlyMode = profileHttpsOnlyMode
+    self.profileAIControlEnabled = profileAIControlEnabled
     self.developerSimulations = developerSimulations
     self.miniLinkRoutes = miniLinkRoutes
   }
@@ -449,6 +488,8 @@ private struct PreferencesDocument: Codable {
         [UUID: [String: MediaDeviceChoice]].self, forKey: .mediaDeviceChoices) ?? [:]
     profileHttpsOnlyMode =
       try values.decodeIfPresent([UUID: Bool].self, forKey: .profileHttpsOnlyMode) ?? [:]
+    profileAIControlEnabled =
+      try values.decodeIfPresent([UUID: Bool].self, forKey: .profileAIControlEnabled) ?? [:]
     profileDownloadDirectories =
       try values.decodeIfPresent([UUID: String].self, forKey: .profileDownloadDirectories) ?? [:]
     profileDownloadBookmarks =

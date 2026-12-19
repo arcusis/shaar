@@ -637,7 +637,7 @@ private final class FocusTestWindow: NSWindow {
   override var canBecomeKey: Bool { canBecomeKeyState }
 }
 
-private final class FocusRestorationRuntime: ARCChromiumRuntime {
+private final class FocusRestorationRuntime: ARCShaarRuntime, @unchecked Sendable {
   struct TabViews {
     let outer: NonFocusableWebContainer
     let widget: FocusableWidgetView

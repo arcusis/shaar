@@ -868,15 +868,17 @@ struct CLIArgumentParserTests {
     #expect(capturedStdout.withLock { $0 }.isEmpty)
     #expect(capturedStderr.withLock { $0 }.contains("mcp-hook-ran"))
 
-    // Default MCP runner writes unavailable notice to stderr and exits 7
+    // Default MCP runner is linked in this build and exits cleanly on EOF without stderr errors
+    let defaultStdout = CaptureBox<Data>(Data())
     let defaultStderr = CaptureBox<String>("")
     let defaultRunner = ShaarCLIRunner(
       environment: [:],
-      stdoutWriter: { _ in },
+      stdoutWriter: { data in defaultStdout.withLock { $0.append(data) } },
       stderrWriter: { msg in defaultStderr.withLock { $0.append(msg) } })
     let defaultExit = await defaultRunner.run(arguments: ["mcp"])
-    #expect(defaultExit == .unavailable)
-    #expect(defaultStderr.withLock { $0 }.contains("not linked"))
+    #expect(defaultExit == .ok)
+    #expect(defaultStdout.withLock { $0 }.isEmpty)
+    #expect(defaultStderr.withLock { $0 }.isEmpty)
   }
 
   // MARK: - Profile Required, Duration Parsing, Invalid Flags, Formatting

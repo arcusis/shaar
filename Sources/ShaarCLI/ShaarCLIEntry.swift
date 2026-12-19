@@ -77,17 +77,42 @@ public struct ShaarCLIRunner: Sendable {
       @escaping StderrWriter
     ) async -> AgentExitCode
 
-  /// Default `shaar mcp` handler when the MCP server module is not linked in.
+  /// Default `shaar mcp` adapter connecting `AgentMCPCommand` to `ShaarRPCClient`.
   public static func defaultMCPRunner(
     options: CLIMCPOptions,
     clientFactory: @escaping @Sendable () -> any ShaarRPCClient,
     stderrWriter: @escaping StderrWriter
   ) async -> AgentExitCode {
-    _ = clientFactory
-    stderrWriter(
-      "shaar mcp: MCP stdio server is not linked in this build "
-        + "(channel=\(options.channel.rawValue), readOnly=\(options.readOnly)).\n")
-    return .unavailable
+    _ = stderrWriter
+    let mcpOptions = AgentMCPOptions(
+      profile: options.profileSelector,
+      readOnly: options.readOnly,
+      socketPath: options.socketPath,
+      channel: options.channel.rawValue,
+      verbose: options.verbose)
+    let exitCode = await AgentMCPCommand.run(options: mcpOptions) { request in
+      let timeout: Duration
+      if let timeoutMs = request.params["timeoutMs"]?.intValue, timeoutMs > 0 {
+        timeout = .milliseconds(min(timeoutMs, 300_000)) + Self.serverWaitTransportMargin
+      } else {
+        timeout = ShaarSocketClient.defaultTimeout
+      }
+      do {
+        return try await clientFactory().send(request, timeout: timeout)
+      } catch let error as ShaarSocketClientError {
+        return .failure(
+          id: request.id,
+          code: error.agentErrorCode,
+          message: error.userMessage,
+          hint: error.hint)
+      } catch {
+        return .failure(
+          id: request.id,
+          code: .internalError,
+          message: "Unexpected transport error communicating with Shaar.")
+      }
+    }
+    return AgentExitCode(rawValue: exitCode) ?? .internalError
   }
 
   /// Maps an `AgentErrorCode` to a CLI process exit code while ensuring `profileDisabled`

@@ -6,20 +6,29 @@
 
 from __future__ import annotations
 
+import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
 import re
+import socketserver
 import threading
 import time
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 
 ROOT = Path(__file__).resolve().parents[2]
 PAGES = ROOT / "Tests/RealWindowTests/pages"
-TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".webm": "video/webm"}
+TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".webm": "video/webm",
+         ".css": "text/css; charset=utf-8", ".png": "image/png", ".pdf": "application/pdf", ".mp4": "video/mp4",
+         ".m4a": "audio/mp4"}
 DOWNLOAD_NAME = "real-window-download.bin"
 DOWNLOAD = b"Shaar real window download\n" * 4096
+
+
+def named_download(text: str) -> bytes:
+    """The file that /download?name=<name>&text=<text> sends."""
+    return f"{text}\n".encode() * 4096
 
 
 def byte_range(header: str | None, size: int) -> tuple[int, int] | None:
@@ -33,16 +42,25 @@ class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server: Site
 
+    def query(self) -> dict[str, str]:
+        return {key: values[-1] for key, values in parse_qs(urlsplit(self.path).query).items()}
+
     def do_POST(self) -> None:
-        message = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        self.server.receive(message)
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        if urlsplit(self.path).path == "/upload":
+            self.server.receive_upload(self.query(), body)
+        else:
+            self.server.receive(json.loads(body))
         self.respond(b"")
 
     def do_GET(self) -> None:
         path = urlsplit(self.path).path
         if path == "/download":
-            self.respond(DOWNLOAD, "application/octet-stream",
-                         {"Content-Disposition": f'attachment; filename="{DOWNLOAD_NAME}"'})
+            query = self.query()
+            name = query.get("name", DOWNLOAD_NAME)
+            body = named_download(query["text"]) if "text" in query else DOWNLOAD
+            self.respond(body, "application/octet-stream",
+                         {"Content-Disposition": f'attachment; filename="{name}"'})
             return
         file = PAGES / Path(path).name
         if not file.is_file():
@@ -72,8 +90,14 @@ class Site(ThreadingHTTPServer):
     def __init__(self) -> None:
         super().__init__(("127.0.0.1", 0), Handler)
         self.reports: list[dict] = []
+        self.uploads: list[dict] = []
         self.changed = threading.Condition()
         threading.Thread(target=self.serve_forever, daemon=True).start()
+
+    def server_bind(self) -> None:
+        """Without HTTPServer's host name lookup, which makes macOS ask about the local network."""
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
     @property
     def origin(self) -> str:
@@ -90,6 +114,12 @@ class Site(ThreadingHTTPServer):
     def receive(self, message: dict) -> None:
         with self.changed:
             self.reports.append({**message, "received": time.time()})
+            self.changed.notify_all()
+
+    def receive_upload(self, query: dict[str, str], body: bytes) -> None:
+        with self.changed:
+            self.uploads.append({**query, "size": len(body), "sha256": hashlib.sha256(body).hexdigest(),
+                                 "received": time.time()})
             self.changed.notify_all()
 
     def events(self, page: str, event: str | None = None, since: float = 0) -> list[dict]:

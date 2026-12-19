@@ -4,6 +4,7 @@
 
 """The parts of the real-window tests that decide a verdict. The app itself runs only in CI."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -27,6 +28,7 @@ import install_build
 import run as runner
 import select_runs
 import site_server
+import steps
 
 
 class VerdictTests(unittest.TestCase):
@@ -90,12 +92,31 @@ class SiteTests(unittest.TestCase):
         with urlopen(request) as response:
             self.assertEqual((response.status, len(response.read())), (206, 4))
 
+    def test_an_upload_is_kept_by_its_digest(self):
+        content = bytes(range(256))
+        urlopen(Request(self.site.origin + "/upload?batch=one&name=a.bin", content)).close()
+        self.assertEqual([(item["batch"], item["name"], item["size"], item["sha256"]) for item in self.site.uploads],
+                         [("one", "a.bin", 256, hashlib.sha256(content).hexdigest())])
+
+    def test_a_named_download_has_its_own_content(self):
+        with urlopen(self.site.origin + "/download?name=a%20b.txt&text=tide") as response:
+            self.assertEqual(response.headers["Content-Disposition"], 'attachment; filename="a b.txt"')
+            self.assertEqual(response.read(), site_server.named_download("tide"))
+
     def test_every_page_reports(self):
         pages = sorted((ROOT / "Tests/RealWindowTests/pages").glob("*.html"))
         self.assertTrue(pages)
         for page in pages:
             with self.subTest(page=page.name):
                 self.assertIn('src="/report.js"', page.read_text(encoding="utf-8"))
+
+
+class PrintedPageTests(unittest.TestCase):
+    def test_a_missing_page_or_line_is_noticed(self):
+        sheets = [["first line"], ["second line"]]
+        self.assertTrue(steps.has_lines(["first\nline", "a second line"], sheets))
+        self.assertFalse(steps.has_lines(["first line"], sheets))
+        self.assertFalse(steps.has_lines(["first line", "other"], sheets))
 
 
 class SelectionTests(unittest.TestCase):

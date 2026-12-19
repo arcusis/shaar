@@ -40,6 +40,14 @@ func sessionState() -> [String: Any] {
   ]
 }
 
+func displayModes() -> [[String: Int]] {
+  let options = [kCGDisplayShowDuplicateLowResolutionModes: true] as CFDictionary
+  let modes = CGDisplayCopyAllDisplayModes(CGMainDisplayID(), options) as? [CGDisplayMode] ?? []
+  return modes.map {
+    ["width": $0.width, "height": $0.height, "pixelWidth": $0.pixelWidth, "pixelHeight": $0.pixelHeight]
+  }
+}
+
 /// Front to back, as the window server orders them.
 func windowList(onScreen: Bool) -> [[String: Any]] {
   let options: CGWindowListOption = onScreen ? [.optionOnScreenOnly] : [.optionAll]
@@ -324,6 +332,10 @@ func process(_ text: String) throws -> pid_t { pid_t(try number(text)) }
 func run(_ arguments: [String]) throws {
   switch (arguments.first, arguments.count) {
   case ("session", 1): try printJSON(sessionState())
+  case ("display-modes", 1): try printJSON(displayModes())
+  case ("pid", 2):
+    let running = NSRunningApplication.runningApplications(withBundleIdentifier: arguments[1])
+    try printJSON(running.map { Int($0.processIdentifier) })
   case ("windows", 1): try printJSON(windowList(onScreen: true))
   case ("all-windows", 1): try printJSON(windowList(onScreen: false))
   case ("move", 3): try move(to: CGPoint(x: number(arguments[1]), y: number(arguments[2])))

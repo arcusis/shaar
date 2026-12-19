@@ -1,0 +1,53 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Every test page tells the loopback server what it sees. Nothing here drives the page: real
+// mouse and keyboard events do.
+const pageName = new URLSearchParams(location.search).get('name') || document.title;
+
+function box(element) {
+  const { x, y, width, height } = element.getBoundingClientRect();
+  return { x, y, width, height };
+}
+
+function pageState() {
+  const video = document.querySelector('video');
+  return {
+    fullscreen: document.fullscreenElement
+      ? document.fullscreenElement.id || document.fullscreenElement.localName : null,
+    pictureInPicture: Boolean(document.pictureInPictureElement),
+    innerWidth, innerHeight, outerWidth, outerHeight,
+    screenWidth: screen.width, screenHeight: screen.height,
+    focused: document.hasFocus(), hidden: document.hidden,
+    video: video && {
+      paused: video.paused, muted: video.muted, volume: video.volume, time: video.currentTime,
+      error: video.error && video.error.message,
+    },
+    boxes: Object.fromEntries([...document.querySelectorAll('[id]')].map(e => [e.id, box(e)])),
+  };
+}
+
+function report(event, data = {}) {
+  const body = JSON.stringify({ page: pageName, event, data, at: Date.now() / 1000, state: pageState() });
+  return fetch('/report', { method: 'POST', body, keepalive: true }).catch(() => {});
+}
+
+for (const type of ['mousemove', 'mousedown', 'mouseup', 'click', 'dblclick']) {
+  addEventListener(type, event => report(type, {
+    x: event.clientX, y: event.clientY, trusted: event.isTrusted, target: event.target.id || event.target.localName,
+  }), { capture: true, passive: true });
+}
+addEventListener('keydown', event => report('keydown', { key: event.key, trusted: event.isTrusted }), true);
+addEventListener('resize', () => report('resize'));
+addEventListener('pagehide', () => report('pagehide'));
+addEventListener('error', event => report('error', { message: event.message }));
+addEventListener('unhandledrejection', event => report('error', { message: String(event.reason) }));
+document.addEventListener('visibilitychange', () => report('visibilitychange'));
+document.addEventListener('fullscreenchange', () => report('fullscreenchange'));
+document.addEventListener('fullscreenerror', () => report('fullscreenerror'));
+for (const type of ['enterpictureinpicture', 'leavepictureinpicture', 'playing', 'pause']) {
+  document.addEventListener(type, () => report(type), true);
+}
+addEventListener('load', () => report('load'));
+setInterval(() => report('state'), 250);

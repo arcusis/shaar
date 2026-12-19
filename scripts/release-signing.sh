@@ -66,12 +66,110 @@ sign_like_upstream() {
 }
 
 read_bundle_identifier() {
-  local app="$1" bundle_identifier
-  bundle_identifier=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist" 2>/dev/null || true)
-  if [[ ! $bundle_identifier =~ ^[A-Za-z0-9.-]+$ ]]; then
+  local app="$1"
+  local plist="$app/Contents/Info.plist"
+  if [[ ! -f "$plist" || -L "$plist" ]]; then
     return 1
   fi
+  local py="${python:-${PYTHON:-python3}}"
+  local bundle_identifier
+  bundle_identifier=$("$py" - "$plist" <<'PY' 2>/dev/null || true
+import os
+import plistlib
+import re
+import stat
+import sys
+
+ALLOWED = frozenset({
+    "com.arcusis.browser",
+    "com.arcusis.browser.engine-preview",
+})
+REVERSE_DNS_RE = re.compile(
+    r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*(?:\.[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)+"
+)
+
+path = sys.argv[1]
+fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+try:
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        sys.exit(1)
+    handle = os.fdopen(fd, "rb")
+except Exception:
+    os.close(fd)
+    raise
+with handle:
+    data = plistlib.load(handle)
+if not isinstance(data, dict):
+    sys.exit(1)
+val = data.get("CFBundleIdentifier")
+if not isinstance(val, str):
+    sys.exit(1)
+if not REVERSE_DNS_RE.fullmatch(val):
+    sys.exit(1)
+if val not in ALLOWED:
+    sys.exit(1)
+sys.stdout.write(val)
+PY
+  )
+  case "$bundle_identifier" in
+    com.arcusis.browser|com.arcusis.browser.engine-preview) ;;
+    *) return 1 ;;
+  esac
   printf '%s\n' "$bundle_identifier"
+}
+
+developer_id_requirement() {
+  local expected_team="$1"
+  printf '=anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = "%s"' "$expected_team"
+}
+
+verify_codesign_details() {
+  local details="$1" team="$2" expected_identifier="$3" require_macho="$4"
+  local id_count team_count cd_count format_count ts_count
+  id_count=$(grep -Ec '^Identifier=' <<< "$details" || true)
+  ((id_count == 1)) || return 1
+  if [[ -n "$expected_identifier" ]] \
+    && ! grep -Fxq "Identifier=$expected_identifier" <<< "$details"; then
+    return 1
+  fi
+  team_count=$(grep -Ec '^TeamIdentifier=' <<< "$details" || true)
+  if [[ $team == - ]]; then
+    ((team_count <= 1)) || return 1
+    grep -Fxq 'Signature=adhoc' <<< "$details" || return 1
+  else
+    if grep -Fxq 'Signature=adhoc' <<< "$details"; then
+      return 1
+    fi
+    ((team_count == 1)) || return 1
+    grep -Fxq "TeamIdentifier=$team" <<< "$details" || return 1
+    ts_count=$(grep -Ec '^Timestamp=' <<< "$details" || true)
+    ((ts_count == 1)) || return 1
+    grep -Eq '^Timestamp=[^[:space:]].+' <<< "$details" || return 1
+  fi
+  cd_count=$(grep -Ec '^CodeDirectory ' <<< "$details" || true)
+  ((cd_count == 1)) || return 1
+  grep -Eq '^CodeDirectory .*\bflags=0x[0-9a-f]+\([^)]*\bruntime\b[^)]*\)' <<< "$details" || return 1
+  if [[ $require_macho == true ]]; then
+    format_count=$(grep -Ec '^Format=' <<< "$details" || true)
+    ((format_count == 1)) || return 1
+    grep -Eq '^Format=Mach-O' <<< "$details" || return 1
+  fi
+}
+
+is_valid_widevine_cdm() {
+  local item="$1" details="$2" team="$3" widevine_team_id="$4"
+  local id_count team_count
+  if grep -Fxq 'Signature=adhoc' <<< "$details"; then
+    return 1
+  fi
+  id_count=$(grep -Ec '^Identifier=' <<< "$details" || true)
+  team_count=$(grep -Ec '^TeamIdentifier=' <<< "$details" || true)
+  ((id_count == 1 && team_count == 1)) || return 1
+  grep -Fxq "TeamIdentifier=$widevine_team_id" <<< "$details" || return 1
+  if [[ $team != - ]]; then
+    codesign --verify --strict -R "$(developer_id_requirement "$widevine_team_id")" "$item" 2>/dev/null || return 1
+  fi
 }
 
 # sign_release_nested_code <app> signs the engine framework, Sparkle, and any bundled CLI binary.
@@ -118,18 +216,35 @@ sign_release_nested_code() {
 assert_release_signed() {
   local app="$1" team="$2" item details unsigned=0
   local widevine_team_id=EQHXZ8M8AV
+  if [[ $team != - && ! $team =~ ^[A-Za-z0-9]{10}$ ]]; then
+    echo "  !! invalid team identifier: $team" >&2
+    return 1
+  fi
   local identity="TeamIdentifier=$team"
-  [[ $team == - ]] && identity='Signature=adhoc'
+  local devid_req=''
+  if [[ $team == - ]]; then
+    identity='Signature=adhoc'
+  else
+    devid_req=$(developer_id_requirement "$team")
+  fi
   while IFS= read -r -d '' item; do
-    details=$(codesign -dvv "$item" 2>&1 || true)
-    # Google signs the Widevine CDM; it must stay that way for Chromium to load it.
-    if $widevine && [[ $item == */Libraries/WidevineCdm/* ]] \
-      && grep -Fxq "TeamIdentifier=$widevine_team_id" <<< "$details"; then
+    if ! details=$(codesign -dvv "$item" 2>&1); then
+      echo "  !! ${item#"$app"/} failed codesign -dvv" >&2
+      unsigned=1
       continue
     fi
-    if ! grep -Fxq "$identity" <<< "$details" \
-      || ! grep -Eq 'flags=0x[0-9a-f]+\([^)]*runtime' <<< "$details" \
-      || { [[ $team != - ]] && ! grep -Eq '^Timestamp=' <<< "$details"; }; then
+    # Google signs the Widevine CDM; it must stay that way for Chromium to load it.
+    if $widevine && [[ $item == */Libraries/WidevineCdm/* ]] \
+      && is_valid_widevine_cdm "$item" "$details" "$team" "$widevine_team_id"; then
+      continue
+    fi
+    if [[ $team != - ]] \
+      && ! codesign --verify --strict -R "$devid_req" "$item" 2>/dev/null; then
+      echo "  !! ${item#"$app"/} failed codesign --verify --strict Developer ID requirement" >&2
+      unsigned=1
+      continue
+    fi
+    if ! verify_codesign_details "$details" "$team" '' false; then
       echo "  !! ${item#"$app"/} lacks $identity, the hardened runtime, or a secure timestamp" >&2
       unsigned=1
     fi
@@ -147,22 +262,35 @@ assert_release_signed() {
       if ! bundle_identifier=$(read_bundle_identifier "$app"); then
         echo "  !! unable to read CFBundleIdentifier from Contents/Info.plist" >&2
         unsigned=1
+      else
+        local app_details=''
+        if ! app_details=$(codesign -dvv "$app" 2>&1) \
+          || ! verify_codesign_details "$app_details" "$team" "$bundle_identifier" false; then
+          echo "  !! $(basename "$app") lacks Identifier=${bundle_identifier}" >&2
+          unsigned=1
+        fi
       fi
-      if ! codesign --verify --strict "$cli" 2>/dev/null; then
+      if [[ $team != - ]]; then
+        if ! codesign --verify --strict -R "$devid_req" "$cli" 2>/dev/null; then
+          echo "  !! Contents/MacOS/shaar failed codesign --verify --strict" >&2
+          unsigned=1
+        fi
+      elif ! codesign --verify --strict "$cli" 2>/dev/null; then
         echo "  !! Contents/MacOS/shaar failed codesign --verify --strict" >&2
         unsigned=1
       fi
-      details=$(codesign -dvv "$cli" 2>&1 || true)
-      if ! grep -Fxq "$identity" <<< "$details" \
-        || ! grep -Eq 'flags=0x[0-9a-f]+\([^)]*runtime' <<< "$details" \
-        || { [[ $team != - ]] && ! grep -Eq '^Timestamp=' <<< "$details"; }; then
-        echo "  !! Contents/MacOS/shaar lacks $identity, the hardened runtime, or a secure timestamp" >&2
+      if ! details=$(codesign -dvv "$cli" 2>&1); then
+        echo "  !! Contents/MacOS/shaar failed codesign -dvv" >&2
         unsigned=1
-      fi
-      if [[ -n "$bundle_identifier" ]] \
-        && ! grep -Fxq "Identifier=${bundle_identifier}.cli" <<< "$details"; then
-        echo "  !! Contents/MacOS/shaar lacks Identifier=${bundle_identifier}.cli" >&2
-        unsigned=1
+      else
+        if ! verify_codesign_details "$details" "$team" '' true; then
+          echo "  !! Contents/MacOS/shaar lacks $identity, the hardened runtime, Mach-O format, or a secure timestamp" >&2
+          unsigned=1
+        elif [[ -n "$bundle_identifier" ]] \
+          && ! verify_codesign_details "$details" "$team" "${bundle_identifier}.cli" true; then
+          echo "  !! Contents/MacOS/shaar lacks Identifier=${bundle_identifier}.cli" >&2
+          unsigned=1
+        fi
       fi
       local cli_entitlements
       if ! cli_entitlements=$(codesign -d --entitlements - --xml "$cli" 2>/dev/null); then

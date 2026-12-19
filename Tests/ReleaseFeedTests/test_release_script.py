@@ -113,7 +113,10 @@ class ReleaseScriptOptionTests(unittest.TestCase):
             'echo "==> Asserting team $team_id and hardened runtime on all bundled code"', source
         )
         self.assertIn('assert_release_signed "$app" "$team_id" ||', source)
-        self.assertIn("grep -Eq 'flags=0x[0-9a-f]+\\([^)]*runtime'", signing)
+        self.assertIn(
+            "grep -Eq '^CodeDirectory .*\\bflags=0x[0-9a-f]+\\([^)]*\\bruntime\\b[^)]*\\)'",
+            signing,
+        )
         self.assertIn("((unsigned == 0))", signing)
 
     def test_only_ad_hoc_proof_bundles_turn_off_library_validation(self):
@@ -276,6 +279,34 @@ class ReleaseScriptOptionTests(unittest.TestCase):
             self.assertEqual(adhoc_cli_matches, [adhoc_cli_line])
             self.assertNotIn("--entitlements", adhoc_cli_matches[0])
 
+            # Disallowed CFBundleIdentifier or symlinked Info.plist must be rejected before CLI signing.
+            info_plist.write_bytes(plistlib.dumps({"CFBundleIdentifier": "com.evil.browser"}))
+            bad_id_sign = subprocess.run(
+                ["bash", "-c", script, "sign-nested-bad-id", str(entitlements_dir), str(upstream), str(app)],
+                cwd=REPO,
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(bad_id_sign.returncode, 0)
+            self.assertIn("CFBundleIdentifier", bad_id_sign.stderr)
+
+            outside_plist = root / "outside-info.plist"
+            outside_plist.write_bytes(plistlib.dumps({"CFBundleIdentifier": "com.arcusis.browser"}))
+            info_plist.unlink()
+            info_plist.symlink_to(outside_plist)
+            symlink_plist_sign = subprocess.run(
+                ["bash", "-c", script, "sign-nested-link-plist", str(entitlements_dir), str(upstream), str(app)],
+                cwd=REPO,
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(symlink_plist_sign.returncode, 0)
+            self.assertIn("CFBundleIdentifier", symlink_plist_sign.stderr)
+            info_plist.unlink()
+            info_plist.write_bytes(plistlib.dumps({"CFBundleIdentifier": "com.arcusis.browser"}))
+
             # A symlink at Contents/MacOS/shaar must be rejected rather than followed or skipped.
             cli.unlink()
             cli.symlink_to(root / "outside-cli")
@@ -301,7 +332,11 @@ class ReleaseScriptOptionTests(unittest.TestCase):
             root = Path(temp)
             stub_bin = root / "bin"
             stub_bin.mkdir()
+            verify_log = root / "verify.log"
             app = root / "Shaar.app"
+            nested_dylib = app / "Contents/Frameworks/libnested.dylib"
+            nested_dylib.parent.mkdir(parents=True)
+            nested_dylib.write_text("stub dylib")
             cli = app / "Contents/MacOS/shaar"
             cli.parent.mkdir(parents=True)
             cli.write_text("stub cli")
@@ -313,20 +348,40 @@ class ReleaseScriptOptionTests(unittest.TestCase):
                 "#!/bin/bash\n"
                 "set -euo pipefail\n"
                 "if [[ $1 == --verify && $2 == --strict ]]; then\n"
-                "  exit \"${TEST_CLI_VERIFY_STATUS:-0}\"\n"
+                "  printf '%s\\n' \"$*\" >> \"$TEST_VERIFY_LOG\"\n"
+                "  target=\"${@: -1}\"\n"
+                "  if [[ $target == */Contents/MacOS/shaar ]]; then\n"
+                "    exit \"${TEST_CLI_VERIFY_STATUS:-0}\"\n"
+                "  fi\n"
+                "  if [[ $target == */libnested.dylib ]]; then\n"
+                "    exit \"${TEST_NESTED_VERIFY_STATUS:-0}\"\n"
+                "  fi\n"
+                "  exit \"${TEST_APP_VERIFY_STATUS:-0}\"\n"
                 "fi\n"
                 "if [[ $1 == -dvv ]]; then\n"
                 "  target=$2\n"
                 "  if [[ $target == */Contents/MacOS/shaar ]]; then\n"
+                "    if [[ -n ${TEST_CLI_RAW_DVV:-} ]]; then\n"
+                "      printf '%s\\n' \"$TEST_CLI_RAW_DVV\"\n"
+                "      exit 0\n"
+                "    fi\n"
                 "    printf 'Identifier=%s\\n' \"$TEST_CLI_ID\"\n"
+                "    printf 'Format=%s\\n' \"$TEST_CLI_FORMAT\"\n"
+                "  elif [[ $target == */libnested.dylib ]]; then\n"
+                "    printf 'Identifier=com.arcusis.browser.nested\\n'\n"
+                "    printf 'Format=Mach-O thin (arm64)\\n'\n"
                 "  else\n"
                 "    printf 'Identifier=%s\\n' \"$TEST_APP_ID\"\n"
+                "    printf 'Format=app bundle with Mach-O thin (arm64)\\n'\n"
                 "  fi\n"
                 "  printf '%s\\n' \"$TEST_IDENTITY_LINE\"\n"
+                "  if [[ -n ${TEST_EXTRA_LINES:-} ]]; then\n"
+                "    printf '%s\\n' \"$TEST_EXTRA_LINES\"\n"
+                "  fi\n"
                 "  if [[ -n ${TEST_TIMESTAMP_LINE:-} ]]; then\n"
                 "    printf '%s\\n' \"$TEST_TIMESTAMP_LINE\"\n"
                 "  fi\n"
-                "  printf 'CodeDirectory v=20500 size=248 flags=0x10000(runtime) hashes=2+2\\n'\n"
+                "  printf '%s\\n' \"$TEST_CODEDIR_LINE\"\n"
                 "  exit 0\n"
                 "fi\n"
                 "if [[ $1 == -d && $2 == --entitlements ]]; then\n"
@@ -353,12 +408,25 @@ class ReleaseScriptOptionTests(unittest.TestCase):
             def invoke(
                 team,
                 app_id="com.arcusis.browser",
+                plist_id=None,
                 cli_id=None,
                 entitlements="",
                 timestamp=None,
                 cli_verify_status=0,
+                nested_verify_status=0,
+                app_verify_status=0,
+                cli_format="Mach-O thin (arm64)",
+                codedir_line="CodeDirectory v=20500 size=248 flags=0x10000(runtime) hashes=2+2",
+                extra_lines="",
+                cli_raw_dvv="",
+                write_plist=True,
             ):
-                info_plist.write_bytes(plistlib.dumps({"CFBundleIdentifier": app_id}))
+                verify_log.unlink(missing_ok=True)
+                if write_plist:
+                    plist_value = app_id if plist_id is None else plist_id
+                    if info_plist.is_symlink():
+                        info_plist.unlink()
+                    info_plist.write_bytes(plistlib.dumps({"CFBundleIdentifier": plist_value}))
                 identity_line = "Signature=adhoc" if team == "-" else f"TeamIdentifier={team}"
                 if cli_id is None:
                     cli_id = f"{app_id}.cli"
@@ -366,19 +434,38 @@ class ReleaseScriptOptionTests(unittest.TestCase):
                     timestamp = "" if team == "-" else "Timestamp=Dec 19, 2026 at 12:00:00 PM"
                 env = os.environ | {
                     "PATH": f"{stub_bin}:{os.environ['PATH']}",
+                    "PYTHON": sys.executable,
+                    "TEST_VERIFY_LOG": str(verify_log),
                     "TEST_APP_ID": app_id,
                     "TEST_CLI_ID": cli_id,
+                    "TEST_CLI_FORMAT": cli_format,
                     "TEST_IDENTITY_LINE": identity_line,
                     "TEST_CLI_ENTITLEMENTS": entitlements,
                     "TEST_TIMESTAMP_LINE": timestamp,
                     "TEST_CLI_VERIFY_STATUS": str(cli_verify_status),
+                    "TEST_NESTED_VERIFY_STATUS": str(nested_verify_status),
+                    "TEST_APP_VERIFY_STATUS": str(app_verify_status),
+                    "TEST_CODEDIR_LINE": codedir_line,
+                    "TEST_EXTRA_LINES": extra_lines,
+                    "TEST_CLI_RAW_DVV": cli_raw_dvv,
                 }
                 return subprocess.run(
                     ["bash", "-c", run_check, "assert-signed", str(app), team],
                     cwd=REPO, env=env, capture_output=True, text=True,
                 )
 
-            self.assertEqual(invoke("F9Z784RA6D").returncode, 0)
+            expected_req = (
+                "=anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] "
+                "and certificate leaf[field.1.2.840.113635.100.6.1.13] "
+                'and certificate leaf[subject.OU] = "F9Z784RA6D"'
+            )
+            ok = invoke("F9Z784RA6D")
+            self.assertEqual(ok.returncode, 0, ok.stderr)
+            logged = verify_log.read_text().splitlines()
+            self.assertIn(f"--verify --strict -R {expected_req} {app}", logged)
+            self.assertIn(f"--verify --strict -R {expected_req} {nested_dylib}", logged)
+            self.assertIn(f"--verify --strict -R {expected_req} {cli}", logged)
+
             self.assertEqual(invoke("-").returncode, 0)
             self.assertEqual(invoke("F9Z784RA6D", app_id="com.arcusis.browser.engine-preview").returncode, 0)
 
@@ -386,9 +473,18 @@ class ReleaseScriptOptionTests(unittest.TestCase):
             self.assertNotEqual(missing_timestamp.returncode, 0)
             self.assertIn("secure timestamp", missing_timestamp.stderr)
 
+            whitespace_timestamp = invoke("F9Z784RA6D", timestamp="Timestamp=   ")
+            self.assertNotEqual(whitespace_timestamp.returncode, 0)
+            self.assertIn("secure timestamp", whitespace_timestamp.stderr)
+
             failed_strict_verify = invoke("F9Z784RA6D", cli_verify_status=1)
             self.assertNotEqual(failed_strict_verify.returncode, 0)
             self.assertIn("codesign --verify --strict", failed_strict_verify.stderr)
+
+            # Ad-hoc or non-Developer-ID nested binary must fail -R verification.
+            failed_nested_req = invoke("F9Z784RA6D", nested_verify_status=1)
+            self.assertNotEqual(failed_nested_req.returncode, 0)
+            self.assertIn("Developer ID requirement", failed_nested_req.stderr)
 
             wrong_id = invoke("F9Z784RA6D", cli_id="shaar-deadbeef")
             self.assertNotEqual(wrong_id.returncode, 0)
@@ -402,11 +498,94 @@ class ReleaseScriptOptionTests(unittest.TestCase):
             self.assertNotEqual(wrong_preview_id.returncode, 0)
             self.assertIn("Identifier=com.arcusis.browser.engine-preview.cli", wrong_preview_id.stderr)
 
+            # Info.plist mismatch against the signed .app Identifier must be rejected.
+            app_id_mismatch = invoke(
+                "F9Z784RA6D",
+                app_id="com.arcusis.browser",
+                plist_id="com.arcusis.browser.engine-preview",
+                cli_id="com.arcusis.browser.engine-preview.cli",
+            )
+            self.assertNotEqual(app_id_mismatch.returncode, 0)
+            self.assertIn("Shaar.app lacks Identifier=com.arcusis.browser.engine-preview", app_id_mismatch.stderr)
+
+            # Disallowed, non-string, newline-injected, and symlinked Info.plist values must fail.
+            for bad_plist_id in (
+                "com.evil.browser",
+                "com.arcusis.browser.verification",
+                "com.arcusis.browser\n",
+                "com.arcusis.browser\nTeamIdentifier=F9Z784RA6D",
+                ["com.arcusis.browser"],
+                12345,
+            ):
+                with self.subTest(bad_plist_id=bad_plist_id):
+                    rejected = invoke("F9Z784RA6D", plist_id=bad_plist_id)
+                    self.assertNotEqual(rejected.returncode, 0)
+                    self.assertIn("CFBundleIdentifier", rejected.stderr)
+
+            outside_plist = root / "outside-info.plist"
+            outside_plist.write_bytes(plistlib.dumps({"CFBundleIdentifier": "com.arcusis.browser"}))
+            info_plist.unlink()
+            info_plist.symlink_to(outside_plist)
+            symlink_plist = invoke("F9Z784RA6D", write_plist=False)
+            self.assertNotEqual(symlink_plist.returncode, 0)
+            self.assertIn("CFBundleIdentifier", symlink_plist.stderr)
+            info_plist.unlink()
+
+            # Newline-injection & ad-hoc bypasses in codesign -dvv must be rejected even if -R passes.
+            injected_adhoc_dvv = "\n".join(
+                [
+                    "Identifier=evil",
+                    "TeamIdentifier=F9Z784RA6D",
+                    "Timestamp=Dec 19, 2026 at 12:00:00 PM",
+                    "CodeDirectory v=20500 size=248 flags=0x10000(runtime) hashes=2+2",
+                    "Identifier=com.arcusis.browser.cli",
+                    "Format=Mach-O thin (arm64)",
+                    "CodeDirectory v=20400 size=248 flags=0x2(adhoc) hashes=2+2",
+                    "Signature=adhoc",
+                    "TeamIdentifier=not set",
+                ]
+            )
+            self.assertNotEqual(invoke("F9Z784RA6D", cli_raw_dvv=injected_adhoc_dvv).returncode, 0)
+
+            # Explicit Signature=adhoc must be rejected when team != - even without duplicate keys.
+            self.assertNotEqual(invoke("F9Z784RA6D", extra_lines="Signature=adhoc").returncode, 0)
+
+            # Duplicate Identifier= or TeamIdentifier= lines must be rejected.
+            self.assertNotEqual(
+                invoke("F9Z784RA6D", extra_lines="Identifier=com.evil.spoof").returncode, 0
+            )
+            self.assertNotEqual(
+                invoke("F9Z784RA6D", extra_lines="TeamIdentifier=not set").returncode, 0
+            )
+
+            # Unanchored flags or non-word-boundary runtime flag must be rejected.
+            self.assertNotEqual(
+                invoke(
+                    "F9Z784RA6D",
+                    codedir_line="Executable=/tmp/flags=0x10000(runtime)",
+                ).returncode,
+                0,
+            )
+            self.assertNotEqual(
+                invoke(
+                    "F9Z784RA6D",
+                    codedir_line="CodeDirectory v=20500 size=248 flags=0x10000(notruntime) hashes=2+2",
+                ).returncode,
+                0,
+            )
+
+            # Non-Mach-O CLI format must be rejected.
+            self.assertNotEqual(invoke("F9Z784RA6D", cli_format="generic").returncode, 0)
+
             entitled = invoke("F9Z784RA6D", entitlements="<plist><dict/></plist>")
             self.assertNotEqual(entitled.returncode, 0)
             self.assertIn("zero entitlements", entitled.stderr)
 
+            # Verification bundles without Contents/MacOS/shaar keep passing ad-hoc checks.
             cli.unlink()
+            verification = invoke("-", app_id="com.arcusis.browser.verification")
+            self.assertEqual(verification.returncode, 0, verification.stderr)
+
             cli.symlink_to(root / "outside-cli")
             symlinked = invoke("F9Z784RA6D")
             self.assertNotEqual(symlinked.returncode, 0)

@@ -86,7 +86,7 @@ let package = Package(
       linkerSettings: [.linkedFramework("AppKit"), .linkedFramework("Security")]
     ),
     .target(name: "ShaarAgentProtocol", swiftSettings: distributionSwiftSettings),
-    .target(name: "ShaarEngineABI"),
+    .target(name: "ShaarEngineABI", swiftSettings: distributionSwiftSettings),
     .target(name: "ShaarEngineC", publicHeadersPath: "include"),
     .target(
       name: "ChromiumBridgeVerification",
@@ -103,6 +103,7 @@ let package = Package(
       swiftSettings: distributionSwiftSettings),
     .executableTarget(
       name: "Shaar", dependencies: ["ArcusisBrowser"],
+      swiftSettings: distributionSwiftSettings,
       linkerSettings: bundleFrameworksLinkerSettings),
     // Engine probes. They use app internals through @testable import, so release builds of this
     // target need -enable-testing: build it with `bundle-app.sh --with-engine --verification`.

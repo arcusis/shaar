@@ -74,6 +74,10 @@ const deviceTable = legalTable(
       "Screenshots that the Inspector caches, deleted automatically after seven days, and bug-report files you create, which contain a screenshot, console messages and a network log of the page",
     ],
     [
+      "AI agents",
+      "In the Website Download Edition: your per-profile AI agent switches, the list of approved agents verified with a key in your macOS Keychain, and a bounded local activity list with typed values and credentials omitted",
+    ],
+    [
       "Imported data",
       "Bookmarks and history you choose to import from another browser installed on your Mac",
     ],
@@ -149,7 +153,7 @@ function onYourMac(): string {
     ${deviceTable}
     <p>Each profile keeps its own browsing data. Spaces that use the same profile share it. Bug-report files may contain sensitive information from the page you were viewing. Shaar removes cookie, authorization and token values from the network log unless you choose to include them, but you should review a report before you share it with anyone.</p>
     <h3 id="private-windows">5.1 Private windows</h3>
-    <p>A private window uses a temporary profile that is held in memory and erased when the last private window of that profile closes. In private windows, Shaar does not record history, does not save passwords, addresses or payment cards, and does not add the window's tabs to your saved workspace. It also blocks cookies and site storage unless you allow them for a site, blocks requests to known tracking domains using a bundled copy of the EasyPrivacy list, sends no referrer to other sites, upgrades connections to HTTPS, limits the IP addresses that WebRTC can expose, runs no extensions, denies camera, microphone, location and notification requests, and does not offer its pages to Handoff. Private windows do not make you anonymous. The websites you visit, your employer or school, and your internet service provider can still see your activity.</p>`;
+    <p>A private window uses a temporary profile that is held in memory and erased when the last private window of that profile closes. In private windows, Shaar does not record history, does not save passwords, addresses or payment cards, and does not add the window's tabs to your saved workspace. It also blocks cookies and site storage unless you allow them for a site, blocks requests to known tracking domains using a bundled copy of the EasyPrivacy list, sends no referrer to other sites, upgrades connections to HTTPS, limits the IP addresses that WebRTC can expose, runs no extensions, denies camera, microphone, location and notification requests, and does not offer its pages to Handoff. It never exposes private windows to AI agents. Private windows do not make you anonymous. The websites you visit, your employer or school, and your internet service provider can still see your activity.</p>`;
 }
 
 function transmissions(): string {
@@ -182,7 +186,12 @@ function transmissions(): string {
     <p>A website may ask to use your camera, microphone, location, notifications or other capabilities, or to connect to a USB, serial, HID or Bluetooth device. Shaar asks you before it grants a request, and macOS may ask as well. If you grant access, the data from the camera, microphone, location service or device goes to that website, not to Arcusis. You can review and revoke permissions in Shaar's site controls at any time. In the Mac App Store Edition, the app sandbox does not allow access to USB devices.</p>
 
     <h3 id="developer-tools">6.9 Developer tools</h3>
-    <p>The Inspector can retrieve source maps for the page you are inspecting from the same origin as that page. If you copy page details for use with an AI tool, Shaar places them on your clipboard and sends them nowhere. If you enable the agent bridge, a tool running on your Mac can control one tab: it can read the page, its network responses and screenshots, run scripts in the page with your signed-in session, and reload the page or navigate within the same site. The agent bridge accepts connections only from your own Mac (<code>127.0.0.1</code>), is not available in private windows, and ends when you revoke it or after ten minutes.</p>`;
+    <p>The Inspector can retrieve source maps for the page you are inspecting from the same origin as that page. If you copy page details for use with an AI tool, Shaar places them on your clipboard and sends them nowhere. If you enable the agent bridge, a tool running on your Mac can control one tab: it can read the page, its network responses and screenshots, run scripts in the page with your signed-in session, and reload the page or navigate within the same site. The agent bridge accepts connections only from your own Mac (<code>127.0.0.1</code>), is not available in private windows, and ends when you revoke it or after ten minutes.</p>
+
+    <h3 id="ai-agents">6.10 AI agents (Website Download Edition)</h3>
+    <p>The Website Download Edition includes an optional local <code>shaar</code> command-line interface and Model Context Protocol (MCP) tool so AI agents running on your Mac can read or interact with web pages. This feature is omitted from the Mac App Store Edition. It is off by default for every profile and is never available in private windows.</p>
+    <p>When you turn AI agents on for a profile and approve a specific agent, Shaar communicates with that agent only over a private local Unix domain socket in a directory restricted to your macOS user account. Shaar opens no network ports for AI agents, verifies the connecting process before handling requests, and keeps a bounded, redacted local activity list (omitting typed values and credentials) that is never sent to Arcusis. Any page content, screenshots or other data that an approved AI agent reads through Shaar may be sent by that agent to its own model provider or third-party service under that agent's terms and privacy policy.</p>
+    <p><strong>Limits.</strong> In <code>ask</code> mode, Shaar asks for confirmation before actions it classifies as sensitive, but it cannot recognize every send, purchase or destructive button on every website. In addition, because approvals are enforced within your macOS user session, other software running under the same macOS user account could imitate an approved agent.</p>`;
 }
 
 function arcusisProcessing(): string {

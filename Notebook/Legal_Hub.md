@@ -24,6 +24,7 @@ The text is a draft that needs maintainer review before the manual website deplo
 | Handoff | `Sources/ArcusisBrowser/BrowserHandoff.swift`, `BrowserWindow.swift` |
 | Agent bridge on loopback | `Sources/ArcusisBrowser/AgentBridgeModel.swift`, `AgentBridgeView.swift` |
 | Agent bridge powers (page script execution, response bodies, screenshots, same-origin navigate and reload), ten-minute grant, no private windows | `ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/devtools/shaar_agent_bridge.cc` (`AllowsPageMethod`, `kGrantLifetime`, private-session check) |
+| AI agents (Website Download Edition only, per-profile opt-in, no private windows, local Unix socket with peer verification, Keychain-verified approvals, bounded redacted local activity list, `shaar` CLI and MCP tool) | `Sources/ShaarAgentProtocol/`, `Sources/ArcusisBrowser/`, `Sources/ShaarCLI/` |
 | USB, serial, HID and Bluetooth chooser for sites | `Sources/ArcusisBrowser/DeviceChooser.swift`, `BrowserRuntimeEvents.swift`, `Resources/Localizations/InfoPlist.xcstrings` |
 | Component and extension updater limits | [[Engine_Module_storage-keychain]], [[Engine_Ardia_Inventory]] |
 

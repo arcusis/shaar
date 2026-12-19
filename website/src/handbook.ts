@@ -37,7 +37,7 @@ export function handbookPage(): SitePage {
     path: "/handbook/",
     title: "Handbook",
     heading: "Shaar Handbook",
-    description: `Learn how to use Spaces, profiles, split view, keyboard shortcuts, extensions, Mini windows, media and privacy controls in Shaar ${release.version}.`,
+    description: `Learn how to use Spaces, profiles, split view, keyboard shortcuts, extensions, Mini windows, media, privacy controls and AI agents in Shaar ${release.version}.`,
     body: `<nav class="handbook-toc" aria-label="Handbook sections">
         <p class="handbook-toc-title">On this page</p>
         <ol>
@@ -47,6 +47,7 @@ export function handbookPage(): SitePage {
           <li><a href="#smart-mini-windows">Smart Mini windows for CLI &amp; OAuth links</a></li>
           <li><a href="#media-meetings-pip">Media, meetings, fullscreen &amp; smart PiP</a></li>
           <li><a href="#privacy-and-devtools">Privacy, site controls &amp; developer tools</a></li>
+          <li><a href="#ai-agents">AI agents (CLI &amp; MCP)</a></li>
         </ol>
       </nav>
 
@@ -115,6 +116,17 @@ export function handbookPage(): SitePage {
       ${figure("https-first-warning.webp", "HTTPS-first warning before opening an unencrypted public website", "HTTPS-first warns before loading public pages over plain HTTP.")}
       ${figure("sleeping-tabs-settings.webp", "General settings showing inactive-tab timeout and sites that never sleep", "Settings → General controls inactive-tab timeout and sites that stay awake.")}
       ${figure("private-window-light.webp", "Shaar private browsing window in light appearance", "Private windows in the same profile share temporary site data until you close the last one. Downloaded files stay on your Mac.")}
+
+      <h2 id="ai-agents">7. AI agents (CLI &amp; MCP)</h2>
+      <p><strong>Mac App Store edition:</strong> AI agents are available only in the Website Download Edition.</p>
+      <p>Shaar includes a local <code>shaar</code> CLI and Model Context Protocol (MCP) server so coding assistants and other AI tools on your Mac can inspect and interact with pages in your signed-in profiles. Open <strong>Settings → AI agents</strong> to install or remove the <code>shaar</code> command on your <code>PATH</code>.</p>
+      <ul>
+        <li><strong>Per-profile opt-in and approval:</strong> AI agent access is off by default for every profile and is never available in private windows. Turn it on for a specific profile in <strong>Settings → AI agents</strong>. Each agent is approved once per <code>(agent, profile)</code> pair before it can connect.</li>
+        <li><strong>Permission levels:</strong> Choose <code>read</code> (inspect pages, snapshots and screenshots without modifying pages), <code>ask</code> (the default: lets the agent interact with pages while asking you before sensitive actions) or <code>full</code> (allows interaction without confirmation prompts).</li>
+        <li><strong>Dedicated agent window:</strong> Agent work runs in a dedicated window with a visible banner showing the active agent and profile, plus a <strong>Stop</strong> button to end the session immediately.</li>
+        <li><strong>MCP server:</strong> Point MCP-compatible clients at <code>shaar mcp</code>. Pass <code>--profile &lt;name&gt;</code> to bind the server to a specific profile, or <code>--read-only</code> to restrict the session to read-only tools regardless of the profile's level.</li>
+      </ul>
+      <aside class="callout"><h3>Known limits</h3><p>In <code>ask</code> mode, Shaar tries to catch sensitive actions before they run, but it cannot recognize every send, purchase or destructive button on every website. Approvals also rely on same-user local process checks, so other software running under the same macOS user account could imitate an approved agent.</p></aside>
 
       <div class="related-links">
         <a href="/download/">Download Shaar ${release.version} ↗</a>

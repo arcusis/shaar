@@ -1632,7 +1632,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       NSWorkspace.shared.notificationCenter.addObserver(
         forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
       ) { [weak context] _ in
-        MainActor.assumeIsolated { context?.engine.activeSpaceChanged() }
+        MainActor.assumeIsolated { context?.engine.handOffPictureInPicture() }
       })
     for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
       context.observers.append(

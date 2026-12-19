@@ -37,7 +37,7 @@ The first fix (#3959) ignored the window only until `NSWindowDidEnterFullScreenN
 
 Not covered: a user who moves to another Space with the trackpad in the moment between the end of the animation and the first drawing of the window, while Shaar keeps the keyboard. Picture-in-picture then opens at the next departure.
 
-When the app in another fullscreen Space quits, macOS activates Shaar about 250 ms before it shows the browser window's Space. Picture-in-picture is on every Space, so it sometimes gets the keyboard (about one time in ten). On one display a window without the keyboard counts as left, so the window would stay open. `activeSpaceChanged()` therefore gives the keyboard back to the browser window once its Space is active. A click on picture-in-picture in another app does not change the Space, so it keeps the keyboard there.
+Also not covered: when the app in another fullscreen Space quits, macOS brings the user back and sometimes gives the keyboard to the picture-in-picture window instead of the browser window. On one display, a window without the keyboard counts as left, so picture-in-picture stays open until the user clicks the browser window. Release 0.3.4 does the same. Coming back with the Space shortcut, the Dock or a click closes it.
 
 A page with camera, microphone or screen capture active, such as a Google Meet or Microsoft Teams call, qualifies even without a playing, audible video. Pages that register `enterpictureinpicture` take the same path: since the change to the Shaar engine, `engineHandlesAutoPictureInPictureForTabID:` always answers no, and in a real window the page's handler was never called (#3955). The rules above therefore cover these pages too.
 

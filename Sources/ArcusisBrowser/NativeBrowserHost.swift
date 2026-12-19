@@ -112,6 +112,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
   private let usesPrimaryWindow: Bool
   private let keyWindow: () -> NSWindow?
   private let screens: () -> [NSRect]
+  private let runOpenFilePanel: (NSOpenPanel) -> NSApplication.ModalResponse
   /// Save offers that browser and mini windows show; follows the Settings switch.
   private let savePromptKinds: SavePromptKindsProvider
   let preferences: BrowserPreferencesStore
@@ -156,6 +157,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     firstRunMarker: URL? = nil,
     keyWindow: @escaping () -> NSWindow? = { NSApp.keyWindow ?? NSApp.mainWindow },
     screens: @escaping () -> [NSRect] = { NSScreen.screens.map(\.visibleFrame) },
+    runOpenFilePanel: @escaping (NSOpenPanel) -> NSApplication.ModalResponse = { $0.runModal() },
     savePromptKinds: @escaping SavePromptKindsProvider = {
       SavePromptPreferences.browserWindowKinds()
     }
@@ -175,6 +177,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     self.usesPrimaryWindow = usesPrimaryWindow
     self.keyWindow = keyWindow
     self.screens = screens
+    self.runOpenFilePanel = runOpenFilePanel
     super.init()
     self.lastClosedWindowSnapshot = workspace.loadLastClosedWindow()
     workspace.onRestoreSessionBackup = { [weak self] backup in
@@ -713,8 +716,8 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
         orderFront: { $0.orderFront(nil) }, makeKey: { $0.makeKey() })
     case .openFile:
       let panel = NSOpenPanel()
-      Self.configureFileUploadPanel(panel)
-      guard panel.runModal() == .OK else { break }
+      Self.configureOpenFilePanel(panel)
+      guard runOpenFilePanel(panel) == .OK else { break }
       Self.routeOpenFileSelection(panel.urls, open: openReadableFileURL)
     case .newMiniWindow: openMiniWindow(url: nil)
     case .newPrivateWindow:
@@ -1274,19 +1277,19 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     }
   }
 
-  static func fileUploadPanelCopy(
+  static func openFilePanelCopy(
     language: BrowserLanguage = .currentLaunchLanguage
   ) -> (title: String, prompt: String) {
     (
-      BrowserLocalization.string("Choose files to upload", table: "Shell", language: language),
-      BrowserLocalization.string("Upload", table: "Shell", language: language)
+      BrowserLocalization.string("Open File", table: "Shell", language: language),
+      BrowserLocalization.string("Open", table: "Shell", language: language)
     )
   }
 
-  static func configureFileUploadPanel(
+  static func configureOpenFilePanel(
     _ panel: NSOpenPanel, language: BrowserLanguage = .currentLaunchLanguage
   ) {
-    let copy = fileUploadPanelCopy(language: language)
+    let copy = openFilePanelCopy(language: language)
     panel.title = copy.title
     panel.prompt = copy.prompt
     panel.canChooseFiles = true

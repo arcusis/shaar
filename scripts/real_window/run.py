@@ -24,6 +24,7 @@ from browser import Browser
 from desktop import Desktop, DesktopError
 from evidence import Evidence, apply_known_failures, markdown, problems, write_report
 from site_server import Site
+import toolchain
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -101,6 +102,21 @@ def run_scenario(name: str, browser: Browser, evidence: Evidence) -> None:
                 traceback.print_exc()
 
 
+def load_install_meta(output: Path) -> dict | None:
+    candidates = [output / "install-meta.json"]
+    if env_meta := os.environ.get("REAL_WINDOW_META"):
+        candidates.append(Path(env_meta))
+    for path in candidates:
+        if path.is_file():
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+                if isinstance(data, dict):
+                    return data
+            except (OSError, ValueError):
+                continue
+    return None
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build", required=True, help="a name in Tests/RealWindowTests/builds.json")
@@ -122,8 +138,14 @@ def main() -> int:
     evidence = Evidence(options.output)
     evidence.save("session", "session.json", require_screen(desktop))
     browser = Browser(options.app, desktop, Site())
-    build = {"name": options.build, "version": browser.info["CFBundleShortVersionString"],
-             "number": browser.info["CFBundleVersion"]}
+    build = {
+        "name": options.build,
+        "version": browser.info["CFBundleShortVersionString"],
+        "number": browser.info["CFBundleVersion"],
+        "toolchain": toolchain.inspect_bundle(options.app),
+    }
+    if install_meta := load_install_meta(options.output):
+        build["install"] = install_meta
     try:
         for name in chosen:
             run_scenario(name, browser, evidence)
@@ -132,7 +154,7 @@ def main() -> int:
         write_report(options.output, build, checks)
         if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
             with open(summary, "a", encoding="utf-8") as output:
-                output.write(markdown(f"Real window: {options.build}", checks))
+                output.write(markdown(f"Real window: {options.build}", checks, build=build))
     complete = known if chosen == available else {}
     failures = problems(checks, complete)
     print("\n".join(["Problems:", *failures] if failures else ["All checks gave the expected result."]))

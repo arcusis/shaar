@@ -29,6 +29,7 @@ import run as runner
 import select_runs
 import site_server
 import steps
+import toolchain
 import verify_shards
 from scenarios import save_and_open
 
@@ -384,6 +385,197 @@ class SafetyTests(unittest.TestCase):
 
         with patch.object(install_build, "gh", fake_gh):
             self.assertEqual(install_build.newest_production_run("owner/repo"), 199)
+
+
+class ToolchainReportingTests(unittest.TestCase):
+    RELEASE_VTOOL = """
+Load command 11
+      cmd LC_BUILD_VERSION
+  cmdsize 32
+ platform MACOS
+    minos 26.0
+      sdk 26.0
+   ntools 1
+     tool LD
+  version 27200.0
+"""
+    CI_OTOOL_BUILD = """
+Load command 11
+      cmd LC_BUILD_VERSION
+  cmdsize 32
+ platform 1
+    minos 26.0
+      sdk 26.5
+   ntools 1
+     tool 3
+  version 1267.0
+"""
+    RELEASE_OTOOL_LIBS = """
+\t/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit (compatibility version 45.0.0, current version 2775.30.113)
+\t/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (compatibility version 150.0.0, current version 5027.2.9)
+\t/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation (compatibility version 300.0.0, current version 5027.2.9)
+\t/System/Library/Frameworks/FoundationModels.framework/Versions/A/FoundationModels (compatibility version 1.0.0, current version 2.2.12)
+\t/System/Library/Frameworks/_QuickLook_SwiftUI.framework/Versions/A/_QuickLook_SwiftUI (compatibility version 1.0.0, current version 1034.2.6)
+\t/System/Library/Frameworks/SwiftUI.framework/Versions/A/SwiftUI (compatibility version 1.0.0, current version 8.2.11)
+\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1359.40.3)
+"""
+    CI_OTOOL_LIBS = """
+\t/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit (compatibility version 45.0.0, current version 2685.60.104)
+\t/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation (compatibility version 300.0.0, current version 5026.5.4)
+\t/System/Library/Frameworks/SwiftUI.framework/Versions/A/SwiftUI (compatibility version 1.0.0, current version 7.5.3)
+\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)
+"""
+    RELEASE_CODESIGN = """
+Identifier=com.arcusis.browser
+Format=app bundle with Mach-O thin (arm64)
+Authority=Developer ID Application: Arcusis LTD (F9Z784RA6D)
+Authority=Developer ID Certification Authority
+TeamIdentifier=F9Z784RA6D
+"""
+    CI_CODESIGN = """
+Identifier=com.arcusis.browser
+Format=app bundle with Mach-O thin (arm64)
+Signature=adhoc
+TeamIdentifier=not set
+"""
+
+    def sample_build(self, name: str, source: str, sdk: str, ld: str, signing: str,
+                     metadata: dict | None = None) -> dict:
+        install: dict = {"build": name, "source": source}
+        if metadata is not None:
+            install["metadata"] = metadata
+        return {
+            "name": name,
+            "version": "0.3.4",
+            "number": "11",
+            "install": install,
+            "toolchain": {
+                "minos": "26.0",
+                "sdk": sdk,
+                "linker": ld,
+                "libs": {
+                    "AppKit": "2775.30.113" if sdk == "26.0" else "2685.60.104",
+                    "SwiftUI": "8.2.11" if sdk == "26.0" else "7.5.3",
+                    "Foundation": "5027.2.9" if sdk == "26.0" else "5026.5.4",
+                    "libSystem": "1359.40.3" if sdk == "26.0" else "1356.0.0",
+                },
+                "dt_xcode_build": "27C47",
+                "dt_sdk_build": "26C57",
+                "signing": signing,
+                "runner_macos": "26.2",
+                "runner_macos_build": "25C56",
+            },
+        }
+
+    def test_parses_release_dmg_and_ci_xcode_formats(self):
+        self.assertEqual(toolchain.parse_vtool(self.RELEASE_VTOOL),
+                         {"minos": "26.0", "sdk": "26.0", "linker": "27200.0"})
+        self.assertEqual(toolchain.parse_otool_build(self.CI_OTOOL_BUILD),
+                         {"minos": "26.0", "sdk": "26.5", "linker": "1267.0"})
+        self.assertEqual(toolchain.parse_otool_libs(self.RELEASE_OTOOL_LIBS), {
+            "AppKit": "2775.30.113",
+            "SwiftUI": "8.2.11",
+            "Foundation": "5027.2.9",
+            "libSystem": "1359.40.3",
+        })
+        self.assertEqual(toolchain.parse_otool_libs(self.CI_OTOOL_LIBS), {
+            "AppKit": "2685.60.104",
+            "SwiftUI": "7.5.3",
+            "Foundation": "5026.5.4",
+            "libSystem": "1356.0.0",
+        })
+        self.assertEqual(toolchain.parse_codesign(self.RELEASE_CODESIGN),
+                         "Developer ID Application: Arcusis LTD (F9Z784RA6D)")
+        self.assertEqual(toolchain.parse_codesign(self.CI_CODESIGN), "adhoc")
+        self.assertEqual(toolchain.parse_codesign(""), "unknown")
+
+    def test_inspect_helper_plists_and_missing_tools_fallback(self):
+        import plistlib
+        with tempfile.TemporaryDirectory() as directory:
+            app = Path(directory) / "Shaar.app"
+            plist = app / "Contents/Frameworks/Chromium Framework.framework/Versions/Current/Resources/Info.plist"
+            plist.parent.mkdir(parents=True)
+            plist.write_bytes(plistlib.dumps({"DTXcodeBuild": "27C47", "DTSDKBuild": "26C57"}))
+            self.assertEqual(toolchain.inspect_helper_plists(app),
+                             {"dt_xcode_build": "27C47", "dt_sdk_build": "26C57"})
+            with patch.object(toolchain, "_run", return_value=(1, "", "")):
+                info = toolchain.inspect_bundle(app)
+            self.assertEqual(info["minos"], "unknown")
+            self.assertEqual(info["signing"], "unknown")
+            self.assertEqual(info["dt_xcode_build"], "27C47")
+
+    def test_markdown_renders_toolchain_above_checks_and_supports_none(self):
+        checks = [evidence.Check("launch", "opens", evidence.PASS, "")]
+        plain = evidence.markdown("Real window: baseline", checks)
+        self.assertNotIn("### Build and toolchain", plain)
+        self.assertIn("| launch | opens | pass |", plain)
+
+        build = self.sample_build(
+            "candidate", "Source checks run 50543082911", "26.5", "1267.0", "adhoc",
+            metadata={"xcode": "Xcode 26.6 (17F113)", "swift": "6.3.3"},
+        )
+        rendered = evidence.markdown("Real window: candidate", checks, build=build)
+        self.assertIn("### Build and toolchain", rendered)
+        self.assertLess(rendered.index("### Build and toolchain"), rendered.index("| Case | Check | Result |"))
+        self.assertIn("minos 26.0, sdk 26.5, ld 1267.0", rendered)
+        self.assertIn("AppKit 2685.60.104", rendered)
+        self.assertIn("DTXcodeBuild 27C47, DTSDKBuild 26C57", rendered)
+        self.assertIn("xcode=Xcode 26.6 (17F113)", rendered)
+        self.assertIn("| Signing | adhoc |", rendered)
+
+    def test_install_build_writes_meta_with_and_without_artifact_metadata(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            archive = root / "ci-shipping-42-1" / install_build.CANDIDATE
+            archive.parent.mkdir(parents=True)
+            archive.write_bytes(b"zip")
+            self.assertEqual(install_build.read_artifact_metadata(archive), {})
+
+            (archive.parent / "metadata.json").write_text(json.dumps({
+                "revision": "abc123",
+                "xcode": "Xcode 26.6 (17F113)",
+                "swift": "6.3.3",
+                "nested": {"ignored": True},
+            }), encoding="utf-8")
+            self.assertEqual(install_build.read_artifact_metadata(archive), {
+                "revision": "abc123",
+                "xcode": "Xcode 26.6 (17F113)",
+                "swift": "6.3.3",
+            })
+
+            meta_path = root / "nested/dir/install-meta.json"
+            payload = {"build": "candidate", "source": "Source checks run 42", "run": 42}
+            install_build.write_install_meta(meta_path, payload)
+            self.assertEqual(json.loads(meta_path.read_text(encoding="utf-8")), payload)
+
+    def test_verify_shards_renders_merged_toolchain_comparison_safely(self):
+        baseline = self.sample_build(
+            "baseline", "release v0.3.4", "26.0", "27200.0",
+            "Developer ID Application: Arcusis LTD (F9Z784RA6D)",
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "real-window-baseline-core-10-1").mkdir()
+            (root / "real-window-baseline-core-10-1/results.json").write_text(json.dumps({
+                "build": baseline,
+                "checks": [{"case": "launch", "name": "opens", "status": evidence.PASS, "detail": ""}],
+            }), encoding="utf-8")
+            (root / "real-window-candidate-core-10-1").mkdir()
+            (root / "real-window-candidate-core-10-1/results.json").write_text(json.dumps({
+                "checks": [{"case": "launch", "name": "opens", "status": evidence.PASS, "detail": ""}],
+            }), encoding="utf-8")
+
+            info = {
+                "baseline": verify_shards.find_build_info(root, "baseline", ["core"]),
+                "candidate": verify_shards.find_build_info(root, "candidate", ["core"]),
+            }
+            self.assertIsNotNone(info["baseline"])
+            self.assertIsNone(info["candidate"])
+            table = verify_shards.toolchain_comparison(info)
+            self.assertIn("## Builds and toolchains", table)
+            self.assertIn("| Field | baseline | candidate |", table)
+            self.assertIn("minos 26.0, sdk 26.0, ld 27200.0", table)
+            self.assertIn("| Signing | Developer ID Application: Arcusis LTD (F9Z784RA6D) | unknown |", table)
 
 
 if __name__ == "__main__":

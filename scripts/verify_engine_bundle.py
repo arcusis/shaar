@@ -40,22 +40,40 @@ APP_ID = "com.arcusis.browser"
 APP_EXECUTABLE = "ArcusisBrowser"
 FRAMEWORK_ID = "com.arcusis.shaar.framework"
 SHAAR_ICON = SCRIPT_REPO / "Resources/Branding/Shaar.icns"
+HELPER_PREFIXES = ("Shaar Helper", "Chromium Helper")
 HELPERS = {
-    "Chromium Helper.app": ("com.arcusis.shaar.helper", "Chromium Helper"),
-    "Chromium Helper (GPU).app": ("com.arcusis.shaar.helper.gpu", "Chromium Helper (GPU)"),
-    "Chromium Helper (Renderer).app": ("com.arcusis.shaar.helper.renderer", "Chromium Helper (Renderer)"),
-    "Chromium Helper (Alerts).app": ("com.arcusis.shaar.helper.alerts", "Chromium Helper (Alerts)"),
-    "Chromium Helper (Aperitif).app": ("com.arcusis.shaar.helper.aperitif", "Chromium Helper (Aperitif)"),
-    "Chromium Helper (Aperitif GPU).app": ("com.arcusis.shaar.helper.aperitif.gpu", "Chromium Helper (Aperitif GPU)"),
-    "Chromium Helper (Aperitif Renderer).app": ("com.arcusis.shaar.helper.aperitif.renderer", "Chromium Helper (Aperitif Renderer)"),
-    "Chromium Helper (Aperitif Alerts).app": ("com.arcusis.shaar.helper.aperitif.alerts", "Chromium Helper (Aperitif Alerts)"),
+    "Shaar Helper.app": ("com.arcusis.shaar.helper", "Shaar Helper"),
+    "Shaar Helper (GPU).app": ("com.arcusis.shaar.helper.gpu", "Shaar Helper (GPU)"),
+    "Shaar Helper (Renderer).app": ("com.arcusis.shaar.helper.renderer", "Shaar Helper (Renderer)"),
+    "Shaar Helper (Alerts).app": ("com.arcusis.shaar.helper.alerts", "Shaar Helper (Alerts)"),
+    "Shaar Helper (Aperitif).app": ("com.arcusis.shaar.helper.aperitif", "Shaar Helper (Aperitif)"),
+    "Shaar Helper (Aperitif GPU).app": ("com.arcusis.shaar.helper.aperitif.gpu", "Shaar Helper (Aperitif GPU)"),
+    "Shaar Helper (Aperitif Renderer).app": ("com.arcusis.shaar.helper.aperitif.renderer", "Shaar Helper (Aperitif Renderer)"),
+    "Shaar Helper (Aperitif Alerts).app": ("com.arcusis.shaar.helper.aperitif.alerts", "Shaar Helper (Aperitif Alerts)"),
 }
 # bundle-app.sh gives only these notification services the product name and app.icns.
 # The normal helper name/icon contract remains strict for every other bundle.
 ALERT_SERVICE_HELPERS = {
-    "Chromium Helper (Alerts).app": "com.arcusis.shaar.helper.alerts",
-    "Chromium Helper (Aperitif Alerts).app": "com.arcusis.shaar.helper.aperitif.alerts",
+    "Shaar Helper (Alerts).app": "com.arcusis.shaar.helper.alerts",
+    "Shaar Helper (Aperitif Alerts).app": "com.arcusis.shaar.helper.aperitif.alerts",
 }
+
+
+def _helpers_for_prefix(prefix: str) -> tuple[dict[str, tuple[str, str]], dict[str, str]]:
+    if prefix == "Shaar Helper":
+        return HELPERS, ALERT_SERVICE_HELPERS
+    helpers = {
+        name.replace("Shaar Helper", prefix, 1): (
+            identifier,
+            executable.replace("Shaar Helper", prefix, 1),
+        )
+        for name, (identifier, executable) in HELPERS.items()
+    }
+    alerts = {
+        name.replace("Shaar Helper", prefix, 1): identifier
+        for name, identifier in ALERT_SERVICE_HELPERS.items()
+    }
+    return helpers, alerts
 STANDALONE_HELPERS = ("app_mode_loader", "chrome_crashpad_handler", "web_app_shortcut_copier")
 COCOA_NOTICES = ("cocoa-display-LICENSE", "cocoa-display-NOTICE")
 # mac-arm64 component authenticated by stage-widevine-cdm.py's pinned Google
@@ -377,23 +395,32 @@ def _contains_bytes(path: Path, needle: bytes) -> bool:
     return False
 
 
-def _check_runtime_bundle_names(binary: Path, versioned: Path) -> None:
-    expected = (
+def _check_runtime_bundle_names(binary: Path, versioned: Path) -> str:
+    if not all(_contains_bytes(binary, name) for name in (
         b"Chromium Framework.framework",
         b"Chromium Framework",
-        b"Chromium Helper.app/Contents/MacOS/Chromium Helper",
-    )
-    if not all(_contains_bytes(binary, name) for name in expected):
+    )):
         raise VerifyError("runtime_bundle_name_mismatch")
+    matched_prefixes = [
+        prefix for prefix in HELPER_PREFIXES
+        if _contains_bytes(
+            binary,
+            f"{prefix}.app/Contents/MacOS/{prefix}".encode("ascii"),
+        )
+    ]
+    if len(matched_prefixes) != 1:
+        raise VerifyError("runtime_bundle_name_mismatch")
+    helper_prefix = matched_prefixes[0]
     framework_binary = versioned / "Chromium Framework"
-    helper_binary = versioned / "Helpers/Chromium Helper.app/Contents/MacOS/Chromium Helper"
+    helper_binary = versioned / f"Helpers/{helper_prefix}.app/Contents/MacOS/{helper_prefix}"
     if not framework_binary.is_file() or not helper_binary.is_file():
         raise VerifyError("runtime_bundle_artifact_missing")
     if not _contains_bytes(helper_binary, b"../../../../Chromium Framework"):
         raise VerifyError("runtime_helper_framework_name_mismatch")
+    return helper_prefix
 
 
-def _bundle_metadata(app: Path) -> tuple[Path, Path, list[tuple[Path, str]]]:
+def _bundle_metadata(app: Path) -> tuple[Path, Path, list[tuple[Path, str]], str]:
     owner = os.getuid()
     try:
         app_info = app.lstat()
@@ -423,7 +450,8 @@ def _bundle_metadata(app: Path) -> tuple[Path, Path, list[tuple[Path, str]]]:
     _contained_framework_links(framework)
     _check_bundle_tree(app, framework, owner)
     versioned = framework / "Versions" / os.readlink(framework / "Versions/Current")
-    _check_runtime_bundle_names(versioned / "Chromium Framework", versioned)
+    helper_prefix = _check_runtime_bundle_names(versioned / "Chromium Framework", versioned)
+    expected_helpers, alert_service_helpers = _helpers_for_prefix(helper_prefix)
     framework_plist = _read_regular(versioned / "Resources/Info.plist", MAX_METADATA_BYTES, owner)
     try:
         engine_info = plistlib.loads(framework_plist)
@@ -438,9 +466,9 @@ def _bundle_metadata(app: Path) -> tuple[Path, Path, list[tuple[Path, str]]]:
     _check_dir(helper_root, owner)
     helper_paths: list[tuple[Path, str]] = []
     actual = {p.name for p in helper_root.iterdir() if p.name.endswith(".app")}
-    if actual != set(HELPERS):
+    if actual != set(expected_helpers):
         raise VerifyError("helper_set_mismatch")
-    for name, (identifier, executable_name) in sorted(HELPERS.items()):
+    for name, (identifier, executable_name) in sorted(expected_helpers.items()):
         helper = helper_root / name
         _check_dir(helper, owner)
         _check_dir(helper / "Contents", owner)
@@ -450,7 +478,7 @@ def _bundle_metadata(app: Path) -> tuple[Path, Path, list[tuple[Path, str]]]:
             values = plistlib.loads(helper_info)
         except (plistlib.InvalidFileException, ValueError) as error:
             raise VerifyError("helper_plist_invalid") from error
-        alert_identifier = ALERT_SERVICE_HELPERS.get(name)
+        alert_identifier = alert_service_helpers.get(name)
         if alert_identifier is not None and identifier != alert_identifier:
             raise VerifyError("helper_identity_mismatch")
         alert_service = alert_identifier is not None
@@ -467,7 +495,7 @@ def _bundle_metadata(app: Path) -> tuple[Path, Path, list[tuple[Path, str]]]:
             raise VerifyError("helper_icon_mismatch")
         _check_regular(helper / "Contents/MacOS" / executable_name, 512 * 1024 * 1024, owner)
         helper_paths.append((helper, identifier))
-    return framework, executable, helper_paths
+    return framework, executable, helper_paths, helper_prefix
 
 
 def _resource_seal(payload, framework: Path, inventory: dict, root: str, nested: dict) -> dict:
@@ -513,8 +541,10 @@ def _widevine_additions(payload, framework: Path, inventory: dict, base: str) ->
     return expected
 
 
-def _signed_packaging(payload, framework: Path, version: str, nested: dict):
+def _signed_packaging(payload, framework: Path, version: str, nested: dict,
+                      helper_prefix: str = "Shaar Helper"):
     """Replay rebrand-engine-framework.py and bundle-app.sh's Alerts customization."""
+    expected_helpers, alert_service_helpers = _helpers_for_prefix(helper_prefix)
     inventory = payload._framework_inventory(framework)
     base = f"Versions/{version}"
     additions = _widevine_additions(payload, framework, inventory, base)
@@ -529,11 +559,11 @@ def _signed_packaging(payload, framework: Path, version: str, nested: dict):
         files[f"{base}/Resources/ThirdPartyNotices/{name}"] = _read_regular(
             SCRIPT_REPO / "ThirdParty/ChromiumEngine/notices" / name, MAX_METADATA_BYTES)
     roots = [base]
-    for name, (identifier, executable) in HELPERS.items():
+    for name, (identifier, executable) in expected_helpers.items():
         contents = f"{base}/Helpers/{name}/Contents"
         roots.append(contents)
         resources = f"{contents}/Resources"
-        alert = name in ALERT_SERVICE_HELPERS
+        alert = name in alert_service_helpers
         helper_name = executable.replace("Chromium", "Shaar", 1)
         display_name = "Shaar" if alert else helper_name
         icon_name = "app.icns" if alert else "Shaar.icns"
@@ -599,7 +629,7 @@ def verify(repo: Path, app: Path, archive: Path) -> dict[str, Any]:
             license_hashes[name] = hashlib.sha256(source).hexdigest()
         report["licenseSha256"] = dict(sorted(license_hashes.items()))
         report["packagedLicensesVerified"] = True
-        framework, executable, helpers = _bundle_metadata(app)
+        framework, executable, helpers, helper_prefix = _bundle_metadata(app)
         report["bundleIdentityVerified"] = True
         payload_module = _load_payload_module(SCRIPT_REPO)
         archive_hash = _hash_regular(archive, payload_module.MAX_ARCHIVE_SIZE, os.getuid())
@@ -650,7 +680,7 @@ def verify(repo: Path, app: Path, archive: Path) -> dict[str, Any]:
             report["signatureIdentitiesSha256"], sort_keys=True, separators=(",", ":")
         ).encode()).hexdigest()
         try:
-            packaging = _signed_packaging(payload_module, framework, version, nested)
+            packaging = _signed_packaging(payload_module, framework, version, nested, helper_prefix)
         except payload_module.PayloadError as error:
             raise VerifyError("payload_mismatch") from error
         report["signatureVerified"] = True

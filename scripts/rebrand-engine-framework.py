@@ -14,16 +14,26 @@ from pathlib import Path
 FRAMEWORK_ID = "com.arcusis.shaar.framework"
 SHAAR_ICON = Path(__file__).resolve().parents[1] / "Resources/Branding/Shaar.icns"
 COCOA_NOTICES = Path(__file__).resolve().parents[1] / "ThirdParty/ChromiumEngine/notices"
+HELPER_PREFIXES = ("Shaar Helper", "Chromium Helper")
 HELPER_IDS = {
-    "Chromium Helper.app": "com.arcusis.shaar.helper",
-    "Chromium Helper (GPU).app": "com.arcusis.shaar.helper.gpu",
-    "Chromium Helper (Renderer).app": "com.arcusis.shaar.helper.renderer",
-    "Chromium Helper (Alerts).app": "com.arcusis.shaar.helper.alerts",
-    "Chromium Helper (Aperitif).app": "com.arcusis.shaar.helper.aperitif",
-    "Chromium Helper (Aperitif GPU).app": "com.arcusis.shaar.helper.aperitif.gpu",
-    "Chromium Helper (Aperitif Renderer).app": "com.arcusis.shaar.helper.aperitif.renderer",
-    "Chromium Helper (Aperitif Alerts).app": "com.arcusis.shaar.helper.aperitif.alerts",
+    "Shaar Helper.app": "com.arcusis.shaar.helper",
+    "Shaar Helper (GPU).app": "com.arcusis.shaar.helper.gpu",
+    "Shaar Helper (Renderer).app": "com.arcusis.shaar.helper.renderer",
+    "Shaar Helper (Alerts).app": "com.arcusis.shaar.helper.alerts",
+    "Shaar Helper (Aperitif).app": "com.arcusis.shaar.helper.aperitif",
+    "Shaar Helper (Aperitif GPU).app": "com.arcusis.shaar.helper.aperitif.gpu",
+    "Shaar Helper (Aperitif Renderer).app": "com.arcusis.shaar.helper.aperitif.renderer",
+    "Shaar Helper (Aperitif Alerts).app": "com.arcusis.shaar.helper.aperitif.alerts",
 }
+
+
+def helper_ids_for_prefix(prefix: str) -> dict[str, str]:
+    if prefix == "Shaar Helper":
+        return dict(HELPER_IDS)
+    return {
+        name.replace("Shaar Helper", prefix, 1): identifier
+        for name, identifier in HELPER_IDS.items()
+    }
 
 
 def set_identity(path: Path, identifier: str, display_name: str) -> None:
@@ -56,16 +66,24 @@ def rebrand(framework: Path) -> None:
     versioned = current_version(framework)
     helpers = versioned / "Helpers"
     actual = {path.name for path in helpers.glob("*.app")}
-    if actual != set(HELPER_IDS):
+    expected_helpers = next(
+        (
+            candidate
+            for prefix in HELPER_PREFIXES
+            if actual == set(candidate := helper_ids_for_prefix(prefix))
+        ),
+        None,
+    )
+    if expected_helpers is None:
         raise ValueError("Unexpected Chromium helper set")
-    if any((helpers / name).is_symlink() or not (helpers / name).is_dir() for name in HELPER_IDS):
+    if any((helpers / name).is_symlink() or not (helpers / name).is_dir() for name in expected_helpers):
         raise ValueError("Chromium helper bundles must be real directories")
     set_identity(versioned / "Resources/Info.plist", FRAMEWORK_ID, "Shaar Engine")
     notices = versioned / "Resources/ThirdPartyNotices"
     notices.mkdir(exist_ok=True)
     for name in ("cocoa-display-LICENSE", "cocoa-display-NOTICE"):
         shutil.copyfile(COCOA_NOTICES / name, notices / name)
-    for name, identifier in HELPER_IDS.items():
+    for name, identifier in expected_helpers.items():
         helper = helpers / name / "Contents"
         display_name = name.removesuffix(".app").replace("Chromium", "Shaar", 1)
         info_path = helper / "Info.plist"

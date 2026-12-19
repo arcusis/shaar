@@ -183,9 +183,9 @@ def main() -> int:
     base = (event.get("pull_request", {}).get("base", {}).get("sha")
             or event.get("merge_group", {}).get("base_sha") or event.get("before")
             or os.environ["GITHUB_SHA"])
-    if name == "workflow_dispatch":
-        base = subprocess.check_output(["git", "rev-parse", "origin/production"], text=True).strip()
-    if name == "push" and base == "0" * 40:
+    # A branch is compared with the commit it left production at. Comparing it with the current tip
+    # reports production's newer tests and code as a regression of the branch.
+    if name == "workflow_dispatch" or name == "push" and base == "0" * 40:
         base = subprocess.check_output(
             ["git", "merge-base", "origin/production", "HEAD"], text=True).strip()
     paths = None

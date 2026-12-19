@@ -79,7 +79,11 @@ class LocalizationCrashEvidenceTests(unittest.TestCase):
             report = root / "probe.json"
             report.write_text('{"passed": true}\n', encoding="utf-8")
             crash_name = "ShaarVerification-2026-11-06-120000.ips"
-            (root / crash_name).write_text("crash stack", encoding="utf-8")
+            (root / crash_name).write_text(json.dumps({"app_name": "ShaarVerification"}) + "\n" + json.dumps({
+                "pid": 4242, "procName": "ShaarVerification", "crashReporterKey": "machine-key",
+                "procPath": "/Users/someone/ShaarVerification",
+                "exception": {"type": "EXC_BAD_ACCESS"},
+            }), encoding="utf-8")
             completed = subprocess.CompletedProcess([], -11, "", "token sk-abcdefghijklmnop")
             with (
                 patch.object(FIXTURE.engine_fixture, "CRASH_REPORT_DIRECTORY", root),
@@ -104,7 +108,12 @@ class LocalizationCrashEvidenceTests(unittest.TestCase):
             self.assertEqual(
                 (artifact / "hebrew-restart-probe.json").read_text(), report.read_text()
             )
-            self.assertEqual((artifact / "hebrew-restart-crash-1.ips").read_text(), "crash stack")
+            self.assertEqual(receipt["crashReports"], [crash_name])
+            self.assertEqual(list(artifact.glob("*.ips")), [])
+            published = (artifact / "hebrew-restart-crash-1.json").read_text()
+            self.assertEqual(json.loads(published)["exception"], {"type": "EXC_BAD_ACCESS"})
+            self.assertNotIn("machine-key", published)
+            self.assertNotIn("someone", published)
 
 
 if __name__ == "__main__":

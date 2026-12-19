@@ -42,6 +42,7 @@ VISUAL_SHARDS = {
 ENGINE_MODES = ("baseline", "dev-mode", "private-multitab", "private-window", "quit-exit", "session-recovery")
 MINIMUM_REPETITIONS = {"private-window": 3, "quit-exit": 3}
 SWIFT_TEST_CRASH_PROCESSES = ("swiftpm-testing-helper", "ArcusisBrowserPackageTests")
+SWIFT_TEST_CRASH_SETTLE_SECONDS = 5
 # A healthy hosted run goes at most about a minute without printing. A run silent for five minutes
 # is deadlocked: sample its threads and fail now instead of at the 30-minute job timeout.
 SWIFT_TEST_STALL_SECONDS = 300
@@ -72,7 +73,7 @@ def run_swift_tests(checks: Commands, name: str, arguments: list[str], *, cwd: P
         status = checks.run(name, arguments, cwd=cwd, env=env, stall_seconds=SWIFT_TEST_STALL_SECONDS,
                             on_stall=lambda process: sample_stalled_tests(checks.directory, process))
     if status and "unexpected signal code" in (checks.directory / f"{name}.log").read_text():
-        copy_swift_test_crash_reports(checks.directory, started)
+        save_swift_test_crash_reports(checks.directory, name, started)
     reports = checks.run("test-reports", [sys.executable, str(ROOT / "scripts/ci-swift-reports.py"),
                         "--log", str(checks.directory / f"{name}.log"),
                         "--directory", str(checks.directory)])
@@ -95,34 +96,12 @@ def sample_stalled_tests(directory: Path, process: subprocess.Popen) -> None:
         print(f"Thread sample of stalled test process {pid}: {sample.name}", flush=True)
 
 
-def copy_swift_test_crash_reports(directory: Path, started: float) -> None:
-    report_root = Path.home() / "Library/Logs/DiagnosticReports"
-    deadline = time.monotonic() + 5
-    reports = []
-    while time.monotonic() < deadline:
-        candidates = [path for folder in (report_root, report_root / "Retired")
-                      for process in SWIFT_TEST_CRASH_PROCESSES
-                      for path in folder.glob(f"{process}-*.ips")
-                      if not path.is_symlink() and path.is_file()]
-        for path in sorted(candidates):
-            try:
-                if path.stat().st_mtime >= started:
-                    reports.append(path)
-            except OSError:
-                continue
-        if reports:
-            break
-        time.sleep(0.25)
-    copied = 0
-    for index, path in enumerate(reports[:4], start=1):
-        try:
-            if path.is_symlink() or not path.is_file():
-                continue
-            shutil.copyfile(path, directory / f"swift-test-crash-{index}.ips")
-            copied += 1
-        except OSError:
-            continue
-    print(f"Swift Testing crash reports captured: {copied}", flush=True)
+def save_swift_test_crash_reports(directory: Path, name: str, started: float) -> None:
+    """Several Swift test passes share one evidence directory, so each names its own reports."""
+    collector = CrashReportCollector(directory, prefixes=SWIFT_TEST_CRASH_PROCESSES, since=started,
+                                     label=f"{name}-crash-report")
+    collector.settle([], SWIFT_TEST_CRASH_SETTLE_SECONDS)
+    print(f"Swift Testing crash reports captured: {len(collector.entries)}", flush=True)
 
 
 # SwiftUI focus in a hidden window needs its own AppKit process; every invocation still counts.

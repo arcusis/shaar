@@ -56,6 +56,8 @@ A helper can crash while its probe shuts down and be reported during the next pr
 
 Artifacts of this repository are public, and a raw `.ips` file holds the home folder (`procPath`, image paths), machine identifiers (`crashReporterKey`, boot and sleep UUIDs, device identifier, model), the responsible app, registers and memory. Only an allowlist of fields is published, and URLs, paths and email addresses are removed from the remaining text. A field added by a later macOS stays out until it is listed. Frames keep their image offset and UUID, so they can still be symbolicated.
 
+The other jobs that collect crash reports use the same filter (#3851): the first-tab job runs `scripts/ci_crash_reports.py` with the time its command started, the Swift test stages write `<pass>-crash-report-<n>.json`, and the localization probe writes `<case>-crash-<n>.json`. No CI job uploads a raw `.ips` file. The localization probe still uploads the Crashpad minidumps of its own disposable profile when it crashes.
+
 Recording does not change a verdict: a fixture mode still passes when only a helper crashes. `quit-exit` and the standalone runners keep their own crash checks.
 
 ### Runners that join, and why

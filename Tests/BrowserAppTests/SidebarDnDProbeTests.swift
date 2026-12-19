@@ -798,15 +798,15 @@ extension SidebarDnDProbeTests {
     let topItem = store.beginTabDrag(tabs[2], spaceID: space, fromSplitPane: false)
     try await mounted.settle()
     let firstRow = try firstRowReceiver()
-    #expect(
-      try await mounted.drop(
-        topItem, on: firstRow, hold: .milliseconds(150),
-        point: CGPoint(x: firstRow.bounds.midX, y: 4),
-        duringHover: {
-          try await mounted.settle()
-          let painted = try await mounted.renderedText()
-          #expect(!painted.contains("Split with"), "top edge must not show Split with: \(painted)")
-        }))
+    let topDropped = try await mounted.drop(
+      topItem, on: firstRow, hold: .milliseconds(150),
+      point: CGPoint(x: firstRow.bounds.midX, y: 4),
+      duringHover: {
+        try await mounted.settle()
+        let painted = try await mounted.renderedText()
+        #expect(!painted.contains("Split with"), "top edge must not show Split with: \(painted)")
+      })
+    #expect(topDropped)
     #expect(store.session.selectedSpace.tabs.map(\.id) == [tabs[2], tabs[0], tabs[1]])
     #expect(store.session.selectedSpace.splits.isEmpty)
 
@@ -814,16 +814,16 @@ extension SidebarDnDProbeTests {
     let bottomItem = store.beginTabDrag(tabs[1], spaceID: space, fromSplitPane: false)
     try await mounted.settle()
     let topRowAfterMove = try firstRowReceiver()
-    #expect(
-      try await mounted.drop(
-        bottomItem, on: topRowAfterMove, hold: .milliseconds(150),
-        point: CGPoint(x: topRowAfterMove.bounds.midX, y: 30),
-        duringHover: {
-          try await mounted.settle()
-          let painted = try await mounted.renderedText()
-          #expect(
-            !painted.contains("Split with"), "bottom edge must not show Split with: \(painted)")
-        }))
+    let bottomDropped = try await mounted.drop(
+      bottomItem, on: topRowAfterMove, hold: .milliseconds(150),
+      point: CGPoint(x: topRowAfterMove.bounds.midX, y: 30),
+      duringHover: {
+        try await mounted.settle()
+        let painted = try await mounted.renderedText()
+        #expect(
+          !painted.contains("Split with"), "bottom edge must not show Split with: \(painted)")
+      })
+    #expect(bottomDropped)
     #expect(store.session.selectedSpace.tabs.map(\.id) == [tabs[2], tabs[1], tabs[0]])
     #expect(store.session.selectedSpace.splits.isEmpty)
 
@@ -831,15 +831,15 @@ extension SidebarDnDProbeTests {
     let splitItem = store.beginTabDrag(tabs[0], spaceID: space, fromSplitPane: false)
     try await mounted.settle()
     let splitTarget = try firstRowReceiver()
-    #expect(
-      try await mounted.drop(
-        splitItem, on: splitTarget, hold: .milliseconds(150),
-        point: CGPoint(x: splitTarget.bounds.midX, y: 17),
-        duringHover: {
-          try await mounted.settle()
-          let painted = try await mounted.renderedText()
-          #expect(painted.contains("Split with"), "middle band must show Split with: \(painted)")
-        }))
+    let splitDropped = try await mounted.drop(
+      splitItem, on: splitTarget, hold: .milliseconds(150),
+      point: CGPoint(x: splitTarget.bounds.midX, y: 17),
+      duringHover: {
+        try await mounted.settle()
+        let painted = try await mounted.renderedText()
+        #expect(painted.contains("Split with"), "middle band must show Split with: \(painted)")
+      })
+    #expect(splitDropped)
     #expect(store.session.selectedSpace.splits.count == 1)
     #expect(store.session.selectedSpace.splits[0].tabIDs == [tabs[2], tabs[0]])
   }
@@ -865,18 +865,18 @@ extension SidebarDnDProbeTests {
         })
     let transfer = SidebarTransfer.tab(
       sessionID: store.dragSessionID, sourceSpaceID: space, tabID: second)
-    #expect(
-      try await mounted.drop(
-        transfer, on: target, hold: .milliseconds(750),
-        point: CGPoint(x: target.bounds.midX, y: 4),
-        duringHover: {
-          try await mounted.settle()
-          let painted = try await mounted.renderedText()
-          #expect(!painted.contains("Split with"), "top edge must not show Split with: \(painted)")
-          #expect(
-            !painted.contains("Create folder"),
-            "top edge must not trigger folder creation: \(painted)")
-        }))
+    let pinnedDropped = try await mounted.drop(
+      transfer, on: target, hold: .milliseconds(750),
+      point: CGPoint(x: target.bounds.midX, y: 4),
+      duringHover: {
+        try await mounted.settle()
+        let painted = try await mounted.renderedText()
+        #expect(!painted.contains("Split with"), "top edge must not show Split with: \(painted)")
+        #expect(
+          !painted.contains("Create folder"),
+          "top edge must not trigger folder creation: \(painted)")
+      })
+    #expect(pinnedDropped)
     #expect(store.session.selectedSpace.folders.isEmpty)
     #expect(store.session.selectedSpace.splits.isEmpty)
     #expect(store.session.selectedSpace.tabs.map(\.id) == [second, first])

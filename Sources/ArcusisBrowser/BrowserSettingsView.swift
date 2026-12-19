@@ -84,14 +84,75 @@ struct BrowserSettingsChoice: Identifiable {
   let title: String
 }
 
+@MainActor
+struct BrowserSettingsAIAgentsConfiguration {
+  let aiAgentsEngineSupported: Bool
+  #if !SHAAR_APPSTORE
+    let model: SettingsAIAgentsModel?
+    let activityLog: (@MainActor () -> AnyView)?
+
+    init(
+      aiAgentsEngineSupported: Bool = false,
+      model: SettingsAIAgentsModel? = nil,
+      activityLog: (@MainActor () -> AnyView)? = nil
+    ) {
+      self.aiAgentsEngineSupported = aiAgentsEngineSupported
+      self.model = model
+      self.activityLog = activityLog
+    }
+  #else
+    init(aiAgentsEngineSupported: Bool = false) {
+      self.aiAgentsEngineSupported = aiAgentsEngineSupported
+    }
+  #endif
+}
+
 enum BrowserSettingsSection: String, CaseIterable, Identifiable {
   case general
   case appearance
   case privacy
   case profiles
   case extensions
+  case aiAgents = "aiAgents"
   case shortcuts
   case about
+
+  static var allCases: [BrowserSettingsSection] {
+    visibleSections(for: .current, engineSupported: false)
+  }
+
+  static func showsAIAgentsSection(
+    channelIncludesAIControl: Bool = DistributionChannel.current.includesAIControl,
+    engineSupported: Bool
+  ) -> Bool {
+    channelIncludesAIControl && engineSupported
+  }
+
+  static func visibleSections(
+    for channel: DistributionChannel = .current,
+    engineSupported: Bool = false
+  ) -> [BrowserSettingsSection] {
+    var sections: [BrowserSettingsSection] = [
+      .general, .appearance, .privacy, .profiles, .extensions,
+    ]
+    if showsAIAgentsSection(
+      channelIncludesAIControl: channel.includesAIControl,
+      engineSupported: engineSupported)
+    {
+      sections.append(.aiAgents)
+    }
+    sections.append(contentsOf: [.shortcuts, .about])
+    return sections
+  }
+
+  static func resolvedSection(
+    _ requested: BrowserSettingsSection,
+    for channel: DistributionChannel = .current,
+    engineSupported: Bool = false
+  ) -> BrowserSettingsSection {
+    visibleSections(for: channel, engineSupported: engineSupported).contains(requested)
+      ? requested : .general
+  }
 
   var id: Self { self }
 
@@ -102,6 +163,12 @@ enum BrowserSettingsSection: String, CaseIterable, Identifiable {
     case .privacy: SettingsL10n.string("Privacy & Security")
     case .profiles: SettingsL10n.string("Profiles")
     case .extensions: SettingsL10n.string("Extensions")
+    case .aiAgents:
+      #if !SHAAR_APPSTORE
+        SettingsAIAgentsStrings.sectionTitle
+      #else
+        SettingsL10n.string("AI agents")
+      #endif
     case .shortcuts: SettingsL10n.string("Shortcuts")
     case .about: SettingsL10n.string("About")
     }
@@ -114,6 +181,7 @@ enum BrowserSettingsSection: String, CaseIterable, Identifiable {
     case .privacy: "hand.raised"
     case .profiles: "person.crop.circle"
     case .extensions: "puzzlepiece.extension"
+    case .aiAgents: "sparkles"
     case .shortcuts: "command"
     case .about: "info.circle"
     }
@@ -181,6 +249,11 @@ struct BrowserSettingsView: View {
   let profileBackend: (any ProfileSettingsBackend)?
   let httpsOnlyModeEnabled: (UUID) -> Bool
   let onSetHttpsOnlyMode: (UUID, Bool) -> Bool
+  let distributionChannel: DistributionChannel
+  let aiAgentsConfiguration: BrowserSettingsAIAgentsConfiguration
+  #if !SHAAR_APPSTORE
+    @State private var defaultAIAgentsModel = SettingsAIAgentsModel.passive()
+  #endif
   @State private var httpsOnlyMode = true
   @State private var httpsOnlyAppliesNextOpen = false
   @State private var deletingProfile: BrowserSettingsProfile?
@@ -217,7 +290,9 @@ struct BrowserSettingsView: View {
     httpsOnlyModeEnabled: @escaping (UUID) -> Bool,
     onSetHttpsOnlyMode: @escaping (UUID, Bool) -> Bool,
     initialSection: BrowserSettingsSection = .general,
-    confirmsClearHistoryOnAppear: Bool = false
+    confirmsClearHistoryOnAppear: Bool = false,
+    distributionChannel: DistributionChannel = .current,
+    aiAgentsConfiguration: BrowserSettingsAIAgentsConfiguration = .init()
   ) {
     self.profiles = profiles
     self.searchEngines = searchEngines
@@ -247,8 +322,29 @@ struct BrowserSettingsView: View {
     self.profileBackend = profileBackend
     self.httpsOnlyModeEnabled = httpsOnlyModeEnabled
     self.onSetHttpsOnlyMode = onSetHttpsOnlyMode
-    _selectedSection = State(initialValue: initialSection)
+    self.distributionChannel = distributionChannel
+    self.aiAgentsConfiguration = aiAgentsConfiguration
+    _selectedSection = State(
+      initialValue: BrowserSettingsSection.resolvedSection(
+        initialSection,
+        for: distributionChannel,
+        engineSupported: aiAgentsConfiguration.aiAgentsEngineSupported))
     _confirmHistory = State(initialValue: confirmsClearHistoryOnAppear)
+  }
+
+  nonisolated static func showsAIAgentsSection(
+    channelIncludesAIControl: Bool = DistributionChannel.current.includesAIControl,
+    engineSupported: Bool
+  ) -> Bool {
+    BrowserSettingsSection.showsAIAgentsSection(
+      channelIncludesAIControl: channelIncludesAIControl,
+      engineSupported: engineSupported)
+  }
+
+  private var showsAIAgents: Bool {
+    Self.showsAIAgentsSection(
+      channelIncludesAIControl: distributionChannel.includesAIControl,
+      engineSupported: aiAgentsConfiguration.aiAgentsEngineSupported)
   }
 
   static func historyClearFailure(language: BrowserLanguage = .currentLaunchLanguage) -> String {
@@ -272,6 +368,16 @@ struct BrowserSettingsView: View {
           profilesContent
         case .extensions:
           extensionsContent
+        case .aiAgents:
+          #if !SHAAR_APPSTORE
+            if showsAIAgents {
+              aiAgentsContent
+            } else {
+              generalContent
+            }
+          #else
+            generalContent
+          #endif
         case .shortcuts:
           SettingsShortcutsPane()
         case .about:
@@ -300,7 +406,11 @@ struct BrowserSettingsView: View {
 
   private var categoryBar: some View {
     VStack(alignment: .leading, spacing: 3) {
-      ForEach(BrowserSettingsSection.allCases) { section in
+      ForEach(
+        BrowserSettingsSection.visibleSections(
+          for: distributionChannel,
+          engineSupported: aiAgentsConfiguration.aiAgentsEngineSupported)
+      ) { section in
         Button {
           selectedSection = section
         } label: {
@@ -339,6 +449,7 @@ struct BrowserSettingsView: View {
     case .privacy: .blue
     case .profiles: .purple
     case .extensions: .teal
+    case .aiAgents: .orange
     case .shortcuts: .indigo
     case .about: .gray
     }
@@ -814,6 +925,27 @@ struct BrowserSettingsView: View {
       pageOrigin: pageOrigin, selectedTabID: selectedTabID,
       onAddExtensions: onAddExtensions, onLoadUnpacked: onLoadUnpacked)
   }
+
+  #if !SHAAR_APPSTORE
+    @ViewBuilder
+    private var aiAgentsContent: some View {
+      let resolvedModel = aiAgentsConfiguration.model ?? defaultAIAgentsModel
+      if let activityLog = aiAgentsConfiguration.activityLog {
+        SettingsAIAgentsPane(
+          profiles: profiles,
+          model: resolvedModel,
+          sharedExtensions: sharedExtensions,
+          extensionManager: extensionManager,
+          activityLog: activityLog)
+      } else {
+        SettingsAIAgentsPane(
+          profiles: profiles,
+          model: resolvedModel,
+          sharedExtensions: sharedExtensions,
+          extensionManager: extensionManager)
+      }
+    }
+  #endif
 
   private func profileNameBinding(_ profile: BrowserSettingsProfile) -> Binding<String> {
     Binding(

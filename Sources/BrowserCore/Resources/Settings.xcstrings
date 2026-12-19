@@ -147,6 +147,772 @@
 
     "Copy for AI": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Copy for AI"}},"he":{"stringUnit":{"state":"translated","value":"העתקה ל-AI"}}}},
     "Developer Tools": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Developer Tools"}},"he":{"stringUnit":{"state":"translated","value":"כלים למפתחים"}}}},
+    "\"Ask before sensitive actions\" cannot recognize every send or purchase button. Other software running as the same macOS user could also imitate an approved agent.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"Ask before sensitive actions\" cannot recognize every send or purchase button. Other software running as the same macOS user could also imitate an approved agent."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"בקשת אישור לפני פעולות רגישות\" אינה יכולה לזהות כל כפתור שליחה או רכישה. תוכנה אחרת שפועלת תחת אותו משתמש macOS עלולה גם היא להתחזות לסוכן מאושר."
+          }
+        }
+      }
+    },
+    "%d activity entries": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "1 activity entry"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d activity entries"
+                }
+              }
+            }
+          }
+        },
+        "he": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "רשומת פעילות אחת"
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "שתי רשומות פעילות"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%d רשומות פעילות"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%d ms": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d ms"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d מ״ש"
+          }
+        }
+      }
+    },
+    "Actions taken by connected AI agents will appear here, showing only hostnames without query strings or form values.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actions taken by connected AI agents will appear here, showing only hostnames without query strings or form values."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "פעולות שמבצעים סוכני AI מחוברים יופיעו כאן, עם שמות מארחים בלבד וללא פרמטרים של שאילתות או ערכי טפסים."
+          }
+        }
+      }
+    },
+    "Activity": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activity"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "פעילות"
+          }
+        }
+      }
+    },
+    "Add shaar to PATH": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add shaar to PATH"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הוספת \u2066shaar\u2069 ל-\u2066PATH\u2069"
+          }
+        }
+      }
+    },
+    "Agent": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agent"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "סוכן"
+          }
+        }
+      }
+    },
+    "AI Agent Activity": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI Agent Activity"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "פעילות סוכני AI"
+          }
+        }
+      }
+    },
+    "AI agent control is off for every profile by default. Turn on only the profiles you want local agents to access.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI agent control is off for every profile by default. Turn on only the profiles you want local agents to access."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שליטת סוכני AI כבויה בכל הפרופילים כברירת מחדל. יש להפעיל רק את הפרופילים שבהם רוצים לאפשר גישה לסוכנים מקומיים."
+          }
+        }
+      }
+    },
+    "AI Agents": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI Agents"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "סוכני AI"
+          }
+        }
+      }
+    },
+    "AI agents": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI agents"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "סוכני AI"
+          }
+        }
+      }
+    },
+    "All Agents": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All Agents"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כל הסוכנים"
+          }
+        }
+      }
+    },
+    "All agents": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All agents"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כל הסוכנים"
+          }
+        }
+      }
+    },
+    "All Outcomes": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All Outcomes"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כל התוצאות"
+          }
+        }
+      }
+    },
+    "All outcomes": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All outcomes"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כל התוצאות"
+          }
+        }
+      }
+    },
+    "All Profiles": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All Profiles"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כל הפרופילים"
+          }
+        }
+      }
+    },
+    "All profiles": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All profiles"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כל הפרופילים"
+          }
+        }
+      }
+    },
+    "Allow AI agents": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow AI agents"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הפעלת סוכני AI"
+          }
+        }
+      }
+    },
+    "Always": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Always"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "תמיד"
+          }
+        }
+      }
+    },
+    "Another shaar command already exists": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Another shaar command already exists"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כבר קיימת פקודת \u2066shaar\u2069 אחרת"
+          }
+        }
+      }
+    },
+    "Another shaar command already exists at %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Another shaar command already exists at %@"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "פקודת \u2066shaar\u2069 אחרת כבר קיימת בנתיב \u2068%@\u2069"
+          }
+        }
+      }
+    },
+    "Apple system tool": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple system tool"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כלי מערכת של Apple"
+          }
+        }
+      }
+    },
+    "Approval duration": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approval duration"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "משך האישור"
+          }
+        }
+      }
+    },
+    "Approval duration for %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approval duration for %@"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "משך האישור עבור \u2068%@\u2069"
+          }
+        }
+      }
+    },
+    "Approved Agents": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approved Agents"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "סוכנים מאושרים"
+          }
+        }
+      }
+    },
+    "Approved agents": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approved agents"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "סוכנים מאושרים"
+          }
+        }
+      }
+    },
+    "Ask before sensitive actions": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask before sensitive actions"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "בקשת אישור לפני פעולות רגישות"
+          }
+        }
+      }
+    },
+    "Clear": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ניקוי"
+          }
+        }
+      }
+    },
+    "Clear activity": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear activity"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ניקוי יומן הפעילות"
+          }
+        }
+      }
+    },
+    "Clear Activity Log": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear Activity Log"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ניקוי יומן הפעילות"
+          }
+        }
+      }
+    },
+    "Command line binary unavailable in this build": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Command line binary unavailable in this build"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "קובץ ההרצה של שורת הפקודה אינו זמין בגרסת הבנייה הזו"
+          }
+        }
+      }
+    },
+    "Command Line Tool": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Command Line Tool"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כלי שורת פקודה"
+          }
+        }
+      }
+    },
+    "Command line tool": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Command line tool"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כלי שורת פקודה"
+          }
+        }
+      }
+    },
+    "Copied": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copied"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הועתק"
+          }
+        }
+      }
+    },
+    "Copy command": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy command"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "העתקת פקודה"
+          }
+        }
+      }
+    },
+    "Copy MCP config": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy MCP config"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "העתקת הגדרות \u2066MCP\u2069"
+          }
+        }
+      }
+    },
+    "Copy PATH snippet": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy PATH snippet"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "העתקת פקודת \u2066PATH\u2069"
+          }
+        }
+      }
+    },
+    "Copy Shaar from the disk image to your Applications folder and reopen it before adding shaar to PATH.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Shaar from the disk image to your Applications folder and reopen it before adding shaar to PATH."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "יש להעתיק את Shaar מקובץ הדמות לתיקיית היישומים ולפתוח אותו מחדש לפני הוספת \u2066shaar\u2069 ל-\u2066PATH\u2069."
+          }
+        }
+      }
+    },
+    "Could not add shaar to PATH. Check folder permissions and try again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not add shaar to PATH. Check folder permissions and try again."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לא ניתן להוסיף את \u2066shaar\u2069 ל-\u2066PATH\u2069. יש לבדוק את הרשאות התיקייה ולנסות שוב."
+          }
+        }
+      }
+    },
+    "Could not remove shaar from PATH. Check folder permissions and try again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not remove shaar from PATH. Check folder permissions and try again."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לא ניתן להסיר את \u2066shaar\u2069 מ-\u2066PATH\u2069. יש לבדוק את הרשאות התיקייה ולנסות שוב."
+          }
+        }
+      }
+    },
+    "Could not update AI agent settings. Try again.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not update AI agent settings. Try again."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לא ניתן לעדכן את הגדרות סוכני AI. כדאי לנסות שוב."
+          }
+        }
+      }
+    },
+    "Denied": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Denied"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נדחה"
+          }
+        }
+      }
+    },
+    "Engine update required": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Engine update required"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נדרש עדכון מנוע"
+          }
+        }
+      }
+    },
+    "Error": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Error"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שגיאה"
+          }
+        }
+      }
+    },
+    "Extensions with access to all sites are active in this profile and can read or change pages alongside agents.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extensions with access to all sites are active in this profile and can read or change pages alongside agents."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "תוספים בעלי גישה לכל האתרים פעילים בפרופיל הזה ועשויים לקרוא או לשנות דפים לצד סוכנים."
+          }
+        }
+      }
+    },
+    "Full control": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Full control"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שליטה מלאה"
+          }
+        }
+      }
+    },
     "General": {
       "localizations": {
         "he": {
@@ -163,6 +929,358 @@
           "stringUnit": {
             "state": "translated",
             "value": "מראה"
+          }
+        }
+      }
+    },
+    "Global extensions active warning": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Global extensions are active in this profile and run across profiles. They may see or modify pages while an AI agent is working."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "תוספים גלובליים פעילים בפרופיל הזה ופועלים גם בפרופילים אחרים. הם עשויים לראות או לשנות דפים בזמן שסוכן AI פועל."
+          }
+        }
+      }
+    },
+    "Global extensions and all-sites extensions are active in this profile. Global extensions share storage across profiles, and all-sites extensions can read or change pages alongside agents.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Global extensions and all-sites extensions are active in this profile. Global extensions share storage across profiles, and all-sites extensions can read or change pages alongside agents."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "תוספים גלובליים ותוספים בעלי גישה לכל האתרים פעילים בפרופיל הזה. תוספים גלובליים משתפים אחסון בין פרופילים, ותוספים לכל האתרים עשויים לקרוא או לשנות דפים לצד סוכנים."
+          }
+        }
+      }
+    },
+    "Global extensions are active in this profile and share storage across profiles.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Global extensions are active in this profile and share storage across profiles."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "תוספים גלובליים פעילים בפרופיל הזה ומשתפים אחסון בין פרופילים."
+          }
+        }
+      }
+    },
+    "How long this approval stays active": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "How long this approval stays active"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "למשך כמה זמן אישור זה יישאר פעיל"
+          }
+        }
+      }
+    },
+    "Installed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installed"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מותקן"
+          }
+        }
+      }
+    },
+    "Installed at %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installed at %@"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מותקן בנתיב \u2068%@\u2069"
+          }
+        }
+      }
+    },
+    "Local CLI / Terminal": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local CLI / Terminal"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שורת פקודה מקומית / מסוף"
+          }
+        }
+      }
+    },
+    "MCP configuration": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MCP configuration"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הגדרות \u2066MCP\u2069"
+          }
+        }
+      }
+    },
+    "Move Shaar to Applications first": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move Shaar to Applications first"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "יש להעביר תחילה את Shaar לתיקיית היישומים"
+          }
+        }
+      }
+    },
+    "Move Shaar to your Applications folder and reopen it before adding shaar to PATH.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move Shaar to your Applications folder and reopen it before adding shaar to PATH."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "יש להעביר את Shaar לתיקיית היישומים ולפתוח אותו מחדש לפני הוספת \u2066shaar\u2069 ל-\u2066PATH\u2069."
+          }
+        }
+      }
+    },
+    "No activity yet": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No activity yet"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "עדיין אין פעילות"
+          }
+        }
+      }
+    },
+    "No agents have been approved yet.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No agents have been approved yet."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "עדיין לא אושרו סוכנים."
+          }
+        }
+      }
+    },
+    "No AI agent activity yet": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No AI agent activity yet"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "עדיין אין פעילות של סוכני AI"
+          }
+        }
+      }
+    },
+    "No approved agents": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No approved agents"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אין סוכנים מאושרים"
+          }
+        }
+      }
+    },
+    "No matching activity": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No matching activity"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אין פעילות תואמת"
+          }
+        }
+      }
+    },
+    "No profiles available.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No profiles available."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אין פרופילים זמינים."
+          }
+        }
+      }
+    },
+    "Outcome": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outcome"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "תוצאה"
+          }
+        }
+      }
+    },
+    "Outdated link": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outdated link"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "קישור לא עדכני"
+          }
+        }
+      }
+    },
+    "Path conflict": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Path conflict"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "התנגשות בנתיב"
+          }
+        }
+      }
+    },
+    "Paused": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paused"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מושהה"
+          }
+        }
+      }
+    },
+    "Permission level": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permission level"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "רמת הרשאה"
+          }
+        }
+      }
+    },
+    "Permission level for %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permission level for %@"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "רמת הרשאה עבור \u2068%@\u2069"
           }
         }
       }
@@ -192,6 +1310,214 @@
           "stringUnit": {
             "state": "translated",
             "value": "פרופילים"
+          }
+        }
+      }
+    },
+    "Read only": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read only"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "קריאה בלבד"
+          }
+        }
+      }
+    },
+    "Remains allowed across restarts until you revoke it.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remains allowed across restarts until you revoke it."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נשאר מאושר גם לאחר הפעלה מחדש עד לביטול הגישה."
+          }
+        }
+      }
+    },
+    "Remove all recorded AI agent activity entries from this device?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove all recorded AI agent activity entries from this device?"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "להסיר מהמכשיר הזה את כל רשומות הפעילות המתועדות של סוכני AI?"
+          }
+        }
+      }
+    },
+    "Remove from PATH": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove from PATH"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הסרה מ-\u2066PATH\u2069"
+          }
+        }
+      }
+    },
+    "Reset Filters": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset Filters"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "איפוס מסננים"
+          }
+        }
+      }
+    },
+    "Revoke": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revoke"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ביטול גישה"
+          }
+        }
+      }
+    },
+    "Revoke all": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revoke all"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ביטול כל ההרשאות"
+          }
+        }
+      }
+    },
+    "Revoked": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revoked"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "בוטל"
+          }
+        }
+      }
+    },
+    "Search activity": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search activity"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "חיפוש בפעילות"
+          }
+        }
+      }
+    },
+    "Security limits footnote": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask mode cannot recognize every send, purchase, or delete button. Other software running as the same macOS user could imitate an approved agent."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מצב בקשת אישור אינו יכול לזהות כל כפתור שליחה, רכישה או מחיקה. תוכנה אחרת שפועלת תחת אותו משתמש macOS עלולה להתחזות לסוכן מאושר."
+          }
+        }
+      }
+    },
+    "Shaar is running from a temporary folder. Move Shaar to your Applications folder and reopen it before adding shaar to PATH.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shaar is running from a temporary folder. Move Shaar to your Applications folder and reopen it before adding shaar to PATH."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shaar פועל מתיקייה זמנית. יש להעביר את Shaar לתיקיית היישומים ולפתוח אותו מחדש לפני הוספת \u2066shaar\u2069 ל-\u2066PATH\u2069."
+          }
+        }
+      }
+    },
+    "Shaar will not overwrite the existing file at %@. Remove or rename it first if you want to link Shaar there.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shaar will not overwrite the existing file at %@. Remove or rename it first if you want to link Shaar there."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shaar לא ידרוס את הקובץ הקיים בנתיב \u2068%@\u2069. יש להסיר אותו או לשנות את שמו תחילה כדי לקשר לשם את Shaar."
+          }
+        }
+      }
+    },
+    "Shared command line tools keep access only until Shaar quits unless you choose Always.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shared command line tools keep access only until Shaar quits unless you choose Always."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כלי שורת פקודה משותפים שומרים על גישה רק עד ליציאה מ-Shaar, אלא אם נבחרה האפשרות תמיד."
           }
         }
       }
@@ -266,6 +1592,54 @@
         }
       }
     },
+    "Show More": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show More"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הצגת פריטים נוספים"
+          }
+        }
+      }
+    },
+    "Show more": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show more"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הצגת פריטים נוספים"
+          }
+        }
+      }
+    },
+    "Showing %d of %d": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Showing %d of %d"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מוצגות %d מתוך %d"
+          }
+        }
+      }
+    },
     "Startup": {
       "localizations": {
         "he": {
@@ -322,6 +1696,198 @@
           "stringUnit": {
             "state": "translated",
             "value": "הגדרה כברירת מחדל"
+          }
+        }
+      }
+    },
+    "Status": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Status"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מצב"
+          }
+        }
+      }
+    },
+    "Stopped": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stopped"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הופסק"
+          }
+        }
+      }
+    },
+    "This approval persists across restarts and covers local scripts in this shared CLI bucket.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This approval persists across restarts and covers local scripts in this shared CLI bucket."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אישור זה נשאר בתוקף גם לאחר הפעלה מחדש וחל גם על סקריפטים מקומיים בקבוצת שורת הפקודה המשותפת הזו."
+          }
+        }
+      }
+    },
+    "This shared command line tool stays allowed across restarts and covers local scripts in the same group.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This shared command line tool stays allowed across restarts and covers local scripts in the same group."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כלי שורת פקודה משותף זה נשאר מאושר גם לאחר הפעלה מחדש ומכסה סקריפטים מקומיים באותה קבוצה."
+          }
+        }
+      }
+    },
+    "Try clearing your search or changing the active filters.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try clearing your search or changing the active filters."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ניתן לנקות את החיפוש או לשנות את המסננים הפעילים."
+          }
+        }
+      }
+    },
+    "Unknown profile": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unknown profile"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "פרופיל לא ידוע"
+          }
+        }
+      }
+    },
+    "Until Shaar quits": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Until Shaar quits"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "עד ליציאה מ-Shaar"
+          }
+        }
+      }
+    },
+    "Unverified local tool": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unverified local tool"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כלי מקומי לא מאומת"
+          }
+        }
+      }
+    },
+    "Update needed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update needed"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נדרש עדכון"
+          }
+        }
+      }
+    },
+    "Update needed at %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update needed at %@"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נדרש עדכון בנתיב \u2068%@\u2069"
+          }
+        }
+      }
+    },
+    "Update PATH link": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update PATH link"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "עדכון קישור \u2066PATH\u2069"
+          }
+        }
+      }
+    },
+    "Verified app": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verified app"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "יישום מאומת"
           }
         }
       }
@@ -502,6 +2068,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "ההיסטוריה נמחקה."
+          }
+        }
+      }
+    },
+    "~/.local/bin is not currently on your PATH. Add this line to your shell profile:": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "~/.local/bin is not currently on your PATH. Add this line to your shell profile:"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הנתיב \u2066~/.local/bin\u2069 אינו כלול כרגע ב-\u2066PATH\u2069. יש להוסיף את השורה הזו לפרופיל המעטפת:"
           }
         }
       }

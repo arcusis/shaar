@@ -311,6 +311,22 @@
     "Tabs in this space will close%@. Its profile is kept.": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"הלשוניות במרחב הזה%@ ייסגרו. הפרופיל שלו יישמר."}}}},
     "Saved session could not be restored. The original file is preserved; changes in this window will not be saved.": {"localizations":{"he":{"stringUnit":{"state":"translated","value":"לא ניתן לשחזר את ההפעלה השמורה. הקובץ המקורי נשמר; השינויים בחלון הזה לא יישמרו."}}}},
     "⌘T": {"comment":"Keyboard shortcut glyph; retain unchanged.","localizations":{"he":{"stringUnit":{"state":"translated","value":"⌘T"}}}},
+    "%1$@ · %2$@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\u2068%1$@\u2069 · \u2068%2$@\u2069"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\u2068%1$@\u2069 · \u2068%2$@\u2069"
+          }
+        }
+      }
+    },
     "%@ Support": {
       "localizations": {
         "en": {
@@ -453,6 +469,438 @@
         }
       }
     },
+    "Act across this profile without per-action prompts.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Act across this profile without per-action prompts."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ביצוע פעולות בכל הפרופיל הזה ללא בקשת אישור לכל פעולה."
+          }
+        }
+      }
+    },
+    "Agent": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agent"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "סוכן"
+          }
+        }
+      }
+    },
+    "Agent — %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agent — %@"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "סוכן — \u2068%@\u2069"
+          }
+        }
+      }
+    },
+    "AI agent working": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI agent working"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "סוכן AI פועל"
+          }
+        }
+      }
+    },
+    "Allow agent access?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow agent access?"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לאפשר גישה לסוכן?"
+          }
+        }
+      }
+    },
+    "Allow AI agent access?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow AI agent access?"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לאפשר גישה לסוכן AI?"
+          }
+        }
+      }
+    },
+    "Allow Once": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow Once"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אישור חד־פעמי"
+          }
+        }
+      }
+    },
+    "Allow once": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow once"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אישור חד־פעמי"
+          }
+        }
+      }
+    },
+    "Always": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Always"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "תמיד"
+          }
+        }
+      }
+    },
+    "Apple system tool": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple system tool"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כלי מערכת של Apple"
+          }
+        }
+      }
+    },
+    "Applies to all tabs and spaces in this profile.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Applies to all tabs and spaces in this profile."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "חל על כל הלשוניות והמרחבים בפרופיל הזה."
+          }
+        }
+      }
+    },
+    "Approval duration": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approval duration"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "משך האישור"
+          }
+        }
+      }
+    },
+    "Approval duration for %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approval duration for %@"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "משך האישור עבור \u2068%@\u2069"
+          }
+        }
+      }
+    },
+    "Approve": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approve"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אישור"
+          }
+        }
+      }
+    },
+    "Ask": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "בקשת אישור"
+          }
+        }
+      }
+    },
+    "Ask before sensitive actions": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask before sensitive actions"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "בקשת אישור לפני פעולות רגישות"
+          }
+        }
+      }
+    },
+    "Ask mode": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask mode"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מצב בקשת אישור"
+          }
+        }
+      }
+    },
+    "Browse and interact, but ask before sensitive actions.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Browse and interact, but ask before sensitive actions."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "גלישה ואינטראקציה, עם בקשת אישור לפני פעולות רגישות."
+          }
+        }
+      }
+    },
+    "Confirm sensitive action": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirm sensitive action"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אישור פעולה רגישה"
+          }
+        }
+      }
+    },
+    "Confirm sensitive action?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirm sensitive action?"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לאשר פעולה רגישה?"
+          }
+        }
+      }
+    },
+    "Controlled by %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controlled by %@"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "בשליטת \u2068%@\u2069"
+          }
+        }
+      }
+    },
+    "Cross-origin action": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cross-origin action"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "פעולה חוצת־מקור"
+          }
+        }
+      }
+    },
+    "Deny": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deny"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "דחייה"
+          }
+        }
+      }
+    },
+    "Destination": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Destination"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "יעד"
+          }
+        }
+      }
+    },
+    "Destructive action": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Destructive action"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "פעולה הרסנית"
+          }
+        }
+      }
+    },
+    "Ends automatically when Shaar quits.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ends automatically when Shaar quits."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מסתיים אוטומטית עם היציאה מ-Shaar."
+          }
+        }
+      }
+    },
+    "Ends when Shaar quits. Any local program in this shared CLI bucket shares access until quit.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ends when Shaar quits. Any local program in this shared CLI bucket shares access until quit."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מסתיים עם היציאה מ-Shaar. כל תוכנה מקומית בקבוצת שורת פקודה משותפת זו חולקת את הגישה עד לסגירה."
+          }
+        }
+      }
+    },
     "Favorites are full (12). Remove one to add another.": {
       "localizations": {
         "en": {
@@ -497,6 +945,692 @@
           "stringUnit": {
             "state": "translated",
             "value": "לשונית שמורה כבר משויכת לחלון אחר."
+          }
+        }
+      }
+    },
+    "File upload": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File upload"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "העלאת קובץ"
+          }
+        }
+      }
+    },
+    "Files to upload": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Files to upload"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "קבצים להעלאה"
+          }
+        }
+      }
+    },
+    "Full": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Full"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מלא"
+          }
+        }
+      }
+    },
+    "Full control": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Full control"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שליטה מלאה"
+          }
+        }
+      }
+    },
+    "Full control mode": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Full control mode"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מצב שליטה מלאה"
+          }
+        }
+      }
+    },
+    "Global extensions active": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Global extensions active"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "תוספים גלובליים פעילים"
+          }
+        }
+      }
+    },
+    "Global extensions active warning": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Global extensions are active in this profile and run across profiles. They may see or modify pages while an AI agent is working."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "תוספים גלובליים פעילים בפרופיל הזה ופועלים גם בפרופילים אחרים. הם עשויים לראות או לשנות דפים בזמן שסוכן AI פועל."
+          }
+        }
+      }
+    },
+    "Global extensions share browser storage across profiles. Allowing an agent in this profile may expose data shared by active global extensions: %@.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Global extensions share browser storage across profiles. Allowing an agent in this profile may expose data shared by active global extensions: %@."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "תוספים גלובליים משתפים אחסון דפדפן בין פרופילים. מתן גישה לסוכן בפרופיל הזה עלול לחשוף נתונים המשותפים לתוספים גלובליים פעילים: \u2068%@\u2069."
+          }
+        }
+      }
+    },
+    "How long this approval stays active": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "How long this approval stays active"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "למשך כמה זמן אישור זה יישאר פעיל"
+          }
+        }
+      }
+    },
+    "Inspect pages, tabs, and logs without clicking or typing.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inspect pages, tabs, and logs without clicking or typing."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "בדיקת דפים, לשוניות ויומנים ללא לחיצה או הקלדה."
+          }
+        }
+      }
+    },
+    "Label": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Label"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "תווית"
+          }
+        }
+      }
+    },
+    "Local CLI / Terminal": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local CLI / Terminal"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שורת פקודה מקומית / מסוף"
+          }
+        }
+      }
+    },
+    "Password / payment": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Password / payment"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "סיסמה / תשלום"
+          }
+        }
+      }
+    },
+    "Password or payment": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Password or payment"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "סיסמה או תשלום"
+          }
+        }
+      }
+    },
+    "Pause notice": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agent paused after 3 denied actions in a row. Review the page or resume from Settings."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הסוכן הושהה אחרי 3 פעולות שנדחו ברצף. ניתן לבדוק את הדף או לחדש את הפעילות מההגדרות."
+          }
+        }
+      }
+    },
+    "Permission level": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permission level"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "רמת הרשאה"
+          }
+        }
+      }
+    },
+    "Persists across launches until you revoke access.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Persists across launches until you revoke access."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נשאר בתוקף בין הפעלות עד לביטול הגישה."
+          }
+        }
+      }
+    },
+    "Profile": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Profile"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "פרופיל"
+          }
+        }
+      }
+    },
+    "Profile: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Profile: %@"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "פרופיל: \u2068%@\u2069"
+          }
+        }
+      }
+    },
+    "Purchase": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Purchase"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "רכישה"
+          }
+        }
+      }
+    },
+    "Read only": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read only"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "קריאה בלבד"
+          }
+        }
+      }
+    },
+    "Read only mode": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read only mode"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מצב קריאה בלבד"
+          }
+        }
+      }
+    },
+    "Remains allowed across restarts until you revoke it.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remains allowed across restarts until you revoke it."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נשאר מאושר גם לאחר הפעלה מחדש עד לביטול הגישה."
+          }
+        }
+      }
+    },
+    "Reported label:": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reported label:"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "תווית מדווחת:"
+          }
+        }
+      }
+    },
+    "Reported label: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reported label: \u2068%@\u2069"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "תווית מדווחת: \u2068%@\u2069"
+          }
+        }
+      }
+    },
+    "Review details before approving.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review details before approving."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "יש לבדוק את הפרטים לפני אישור."
+          }
+        }
+      }
+    },
+    "Role": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Role"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "תפקיד"
+          }
+        }
+      }
+    },
+    "Security warning": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Security warning"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אזהרת אבטחה"
+          }
+        }
+      }
+    },
+    "Send": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שליחה"
+          }
+        }
+      }
+    },
+    "Shared command line tools keep access only until Shaar quits unless you choose Always.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shared command line tools keep access only until Shaar quits unless you choose Always."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כלי שורת פקודה משותפים שומרים על גישה רק עד ליציאה מ-Shaar, אלא אם נבחרה האפשרות תמיד."
+          }
+        }
+      }
+    },
+    "Stop": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "עצירה"
+          }
+        }
+      }
+    },
+    "Stop agent session": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop agent session"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "עצירת פעילות הסוכן"
+          }
+        }
+      }
+    },
+    "Take Over": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Take Over"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נטילת שליטה"
+          }
+        }
+      }
+    },
+    "Take over": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Take over"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נטילת שליטה"
+          }
+        }
+      }
+    },
+    "Target": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Target"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "יעד"
+          }
+        }
+      }
+    },
+    "Target element": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Target element"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אלמנט היעד"
+          }
+        }
+      }
+    },
+    "This action will run once on the page shown above.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This action will run once on the page shown above."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הפעולה הזו תופעל פעם אחת בדף המוצג למעלה."
+          }
+        }
+      }
+    },
+    "This agent was denied %d times in a row. Review the request carefully before approving.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "This agent was just denied. Review the request carefully before approving."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "This agent was denied %d times in a row. Review the request carefully before approving."
+                }
+              }
+            }
+          }
+        },
+        "he": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "בקשת הסוכן נדחתה זה עתה. יש לבדוק את הבקשה בקפידה לפני האישור."
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "בקשת הסוכן נדחתה פעמיים ברצף. יש לבדוק את הבקשה בקפידה לפני האישור."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "בקשת הסוכן נדחתה %d פעמים ברצף. יש לבדוק את הבקשה בקפידה לפני האישור."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "This agent was just denied. Review the request carefully before approving.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This agent was just denied. Review the request carefully before approving."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הבקשה הקודמת של הסוכן הזה נדחתה כעת. יש לבדוק את הבקשה בקפידה לפני אישור."
+          }
+        }
+      }
+    },
+    "This control has no accessible label. Verify the preview and location before allowing.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This control has no accessible label. Verify the preview and location before allowing."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לפקד הזה אין תווית נגישות. יש לאמת את התצוגה המקדימה והמיקום לפני אישור."
+          }
+        }
+      }
+    },
+    "This shared command line tool stays allowed across restarts and covers local scripts in the same group.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This shared command line tool stays allowed across restarts and covers local scripts in the same group."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כלי שורת פקודה משותף זה נשאר מאושר גם לאחר הפעלה מחדש ומכסה סקריפטים מקומיים באותה קבוצה."
           }
         }
       }
@@ -2521,6 +3655,150 @@
           "stringUnit": {
             "state": "translated",
             "value": "יציאה מ-%@"
+          }
+        }
+      }
+    },
+    "Unknown local process": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unknown local process"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "תהליך מקומי לא ידוע"
+          }
+        }
+      }
+    },
+    "Unlabeled control": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unlabeled control"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "פקד ללא תווית"
+          }
+        }
+      }
+    },
+    "Unlabeled control warning": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This control has no accessible label. Check the target element before allowing the action."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לפקד הזה אין תווית נגישות. יש לבדוק את אלמנט היעד לפני אישור הפעולה."
+          }
+        }
+      }
+    },
+    "Unlabeled icon/control": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unlabeled icon/control"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "סמל או פקד ללא תווית"
+          }
+        }
+      }
+    },
+    "Until Shaar quits": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Until Shaar quits"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "עד ליציאה מ-Shaar"
+          }
+        }
+      }
+    },
+    "Unverified local tool": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unverified local tool"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כלי מקומי לא מאומת"
+          }
+        }
+      }
+    },
+    "Unverified local tools and terminal sessions run under your macOS user account. Other processes under the same user account may be able to reuse this connection.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unverified local tools and terminal sessions run under your macOS user account. Other processes under the same user account may be able to reuse this connection."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כלים מקומיים לא מאומתים והפעלות מסוף רצים תחת חשבון המשתמש הנוכחי ב-macOS. תהליכים אחרים תחת אותו חשבון משתמש עשויים להשתמש מחדש בחיבור הזה."
+          }
+        }
+      }
+    },
+    "Verified app": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verified app"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "יישום מאומת"
+          }
+        }
+      }
+    },
+    "Waiting for agent navigation": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for agent navigation"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ממתין לניווט של הסוכן"
           }
         }
       }

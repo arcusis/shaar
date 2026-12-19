@@ -19,6 +19,9 @@ final class BrowserSettingsState {
   let runtime: ARCChromiumRuntime?
   let sharedExtensions: SharedExtensionSettingsModel?
   let profileBackend: (any ProfileSettingsBackend)?
+  #if !SHAAR_APPSTORE
+    var aiAgentsLiveBridge: SettingsAIAgentsLiveBridge?
+  #endif
   private(set) var deletingProfileID: UUID?
   private(set) var selectedProfileID: UUID?
   private(set) var downloadDirectoryRevision = 0
@@ -454,6 +457,11 @@ private struct BrowserSettingsRoot: View {
   var confirmsClearHistoryOnAppear = false
 
   var body: some View {
+    #if !SHAAR_APPSTORE
+      let aiAgentsConfiguration = state.aiAgentsConfiguration
+    #else
+      let aiAgentsConfiguration = BrowserSettingsAIAgentsConfiguration()
+    #endif
     BrowserSettingsView(
       profiles: state.profiles, searchEngines: state.searchEngines,
       selectedProfileID: Binding(
@@ -491,7 +499,8 @@ private struct BrowserSettingsRoot: View {
         guard let runtime = state.runtime as? ARCShaarRuntime else { return false }
         return runtime.setHttpsOnlyModeEnabled(enabled, forProfileID: profileID.uuidString)
       }, initialSection: initialSection,
-      confirmsClearHistoryOnAppear: confirmsClearHistoryOnAppear)
+      confirmsClearHistoryOnAppear: confirmsClearHistoryOnAppear,
+      aiAgentsConfiguration: aiAgentsConfiguration)
   }
 }
 

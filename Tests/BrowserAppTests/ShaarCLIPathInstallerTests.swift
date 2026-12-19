@@ -1,0 +1,882 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import AppKit
+import BrowserCore
+import Darwin
+import Foundation
+import SwiftUI
+import Testing
+
+@testable import ArcusisBrowser
+
+@Test @MainActor func aiAgentsSettingsSectionRequiresDeveloperIDChannelAndEngineSupport() {
+  #expect(!DistributionChannel.appStore.includesAIControl)
+  #expect(DistributionChannel.developerID.includesAIControl)
+  #expect(!BrowserSettingsAIAgentsConfiguration().aiAgentsEngineSupported)
+
+  #expect(
+    !BrowserSettingsView.showsAIAgentsSection(
+      channelIncludesAIControl: true, engineSupported: false))
+  #expect(
+    !BrowserSettingsView.showsAIAgentsSection(
+      channelIncludesAIControl: false, engineSupported: true))
+  #expect(
+    !BrowserSettingsView.showsAIAgentsSection(
+      channelIncludesAIControl: false, engineSupported: false))
+  #expect(
+    BrowserSettingsView.showsAIAgentsSection(
+      channelIncludesAIControl: true, engineSupported: true))
+
+  #expect(
+    !BrowserSettingsSection.visibleSections(for: .appStore, engineSupported: true).contains(
+      .aiAgents))
+  #expect(
+    !BrowserSettingsSection.visibleSections(for: .developerID, engineSupported: false).contains(
+      .aiAgents))
+  #expect(!BrowserSettingsSection.visibleSections(for: .developerID).contains(.aiAgents))
+  #expect(
+    BrowserSettingsSection.visibleSections(for: .developerID, engineSupported: true).contains(
+      .aiAgents))
+
+  #expect(
+    BrowserSettingsSection.resolvedSection(.aiAgents, for: .developerID, engineSupported: false)
+      == .general)
+  #expect(
+    BrowserSettingsSection.resolvedSection(.aiAgents, for: .appStore, engineSupported: true)
+      == .general)
+  #expect(
+    BrowserSettingsSection.resolvedSection(.aiAgents, for: .developerID, engineSupported: true)
+      == .aiAgents)
+}
+
+#if !SHAAR_APPSTORE
+  private struct TemporaryCLIFixture {
+    let rootURL: URL
+    let homeURL: URL
+    let bundleURL: URL
+    let bundleCLIURL: URL
+    let usrLocalBinURL: URL
+    let homebrewBinURL: URL
+    let etcPathsURL: URL
+    let etcPathsDirURL: URL
+
+    init() throws {
+      rootURL =
+        FileManager.default.temporaryDirectory
+        .appending(path: "shaar-cli-installer-\(UUID().uuidString)", directoryHint: .isDirectory)
+        .standardizedFileURL
+      homeURL = rootURL.appending(path: "home", directoryHint: .isDirectory)
+      bundleURL = rootURL.appending(path: "Applications/Shaar.app", directoryHint: .isDirectory)
+      bundleCLIURL = bundleURL.appending(path: "Contents/MacOS/shaar")
+      usrLocalBinURL = rootURL.appending(path: "usr-local-bin", directoryHint: .isDirectory)
+      homebrewBinURL = rootURL.appending(path: "opt-homebrew-bin", directoryHint: .isDirectory)
+      etcPathsURL = rootURL.appending(path: "etc/paths")
+      etcPathsDirURL = rootURL.appending(path: "etc/paths.d", directoryHint: .isDirectory)
+
+      try FileManager.default.createDirectory(at: homeURL, withIntermediateDirectories: true)
+      try FileManager.default.createDirectory(
+        at: bundleCLIURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try FileManager.default.createDirectory(
+        at: etcPathsDirURL, withIntermediateDirectories: true)
+      try createExecutable(at: bundleCLIURL)
+    }
+
+    func cleanup() {
+      try? FileManager.default.removeItem(at: rootURL)
+    }
+
+    func createExecutable(at url: URL) throws {
+      try FileManager.default.createDirectory(
+        at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try Data("#!/bin/sh\nexit 0\n".utf8).write(to: url)
+      try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+    }
+
+    var localBinCLIPath: String {
+      homeURL.appending(path: ".local/bin/shaar").standardizedFileURL.path
+    }
+
+    var usrLocalCLIPath: String {
+      usrLocalBinURL.appending(path: "shaar").standardizedFileURL.path
+    }
+
+    var homebrewCLIPath: String {
+      homebrewBinURL.appending(path: "shaar").standardizedFileURL.path
+    }
+
+    func makeInstaller(
+      bundleURL: URL? = nil,
+      candidates: [ShaarCLIPathCandidate]? = nil,
+      environmentPATH: String? = "/usr/bin:/bin",
+      allowTemporaryBundlePathForTesting: Bool = true,
+      fileSystem: any ShaarCLIFileSystem = POSIXShaarCLIFileSystem()
+    ) -> ShaarCLIPathInstaller {
+      let defaultCandidates = [
+        ShaarCLIPathCandidate(path: usrLocalCLIPath, requiresExistingDirectory: true),
+        ShaarCLIPathCandidate(path: homebrewCLIPath, requiresExistingDirectory: true),
+        ShaarCLIPathCandidate(
+          path: localBinCLIPath, requiresExistingDirectory: false,
+          relativeDirectoryComponents: [".local", "bin"]),
+      ]
+      return ShaarCLIPathInstaller(
+        bundleURL: bundleURL ?? self.bundleURL,
+        homeDirectoryURL: homeURL,
+        candidates: candidates ?? defaultCandidates,
+        environmentPATH: environmentPATH,
+        etcPathsFile: etcPathsURL.path,
+        etcPathsDirectory: etcPathsDirURL.path,
+        allowTemporaryBundlePathForTesting: allowTemporaryBundlePathForTesting,
+        fileSystem: fileSystem)
+    }
+  }
+
+  /// Wraps `POSIXShaarCLIFileSystem` to inject a `renameItem` failure and verify temp cleanup.
+  private struct FailingRenameFileSystem: ShaarCLIFileSystem {
+    private let base = POSIXShaarCLIFileSystem()
+
+    private struct FailingRenameDirectory: ShaarCLIDirectoryOperations {
+      let inner: any ShaarCLIDirectoryOperations
+      var directoryPath: String { inner.directoryPath }
+      func entry(named name: String) -> ShaarCLIPathEntry { inner.entry(named: name) }
+      func createSymlink(named name: String, toDestination target: String) throws {
+        try inner.createSymlink(named: name, toDestination: target)
+      }
+      func renameItem(from sourceName: String, to destinationName: String) throws {
+        let from = URL(fileURLWithPath: directoryPath).appending(path: sourceName).path
+        let to = URL(fileURLWithPath: directoryPath).appending(path: destinationName).path
+        throw ShaarCLIPathInstallerError.renameFailed(from: from, to: to, errnoCode: EIO)
+      }
+      func unlinkItem(named name: String) throws {
+        try inner.unlinkItem(named: name)
+      }
+    }
+
+    func entry(atPath path: String) -> ShaarCLIPathEntry { base.entry(atPath: path) }
+    func isExecutableRegularFile(atPath path: String) -> Bool {
+      base.isExecutableRegularFile(atPath: path)
+    }
+    func isWritableDirectory(atPath path: String) -> Bool {
+      base.isWritableDirectory(atPath: path)
+    }
+    func withExistingDirectory<T>(
+      atPath directoryPath: String, requireWritable: Bool,
+      _ body: (any ShaarCLIDirectoryOperations) throws -> T
+    ) throws -> T {
+      try base.withExistingDirectory(
+        atPath: directoryPath, requireWritable: requireWritable
+      ) { dir in
+        try body(FailingRenameDirectory(inner: dir))
+      }
+    }
+    func withOwnedSubdirectory<T>(
+      under baseDirectoryPath: String, components: [String], createIfMissing: Bool,
+      _ body: (any ShaarCLIDirectoryOperations) throws -> T
+    ) throws -> T {
+      try base.withOwnedSubdirectory(
+        under: baseDirectoryPath, components: components, createIfMissing: createIfMissing
+      ) { dir in
+        try body(FailingRenameDirectory(inner: dir))
+      }
+    }
+    func readRegularFile(atPath path: String, maxBytes: Int) -> String? {
+      base.readRegularFile(atPath: path, maxBytes: maxBytes)
+    }
+    func listDirectory(atPath path: String) -> [String] { base.listDirectory(atPath: path) }
+  }
+
+  /// Controlled async installer for testing overlapping `installCLI()` / `refreshCLIStatus()` calls.
+  private actor ControlledCLIInstaller: ShaarCLIPathInstalling {
+    var inspectResult: ShaarCLIInspection
+    var installResult: ShaarCLIInspection
+    var removeError: (any Error)?
+    private var installGate: CheckedContinuation<Void, Never>?
+    private var waitingInstallStarted: CheckedContinuation<Void, Never>?
+    private var installStarted = false
+
+    init(
+      inspectResult: ShaarCLIInspection,
+      installResult: ShaarCLIInspection,
+      removeError: (any Error)? = nil
+    ) {
+      self.inspectResult = inspectResult
+      self.installResult = installResult
+      self.removeError = removeError
+    }
+
+    func waitUntilInstallStarts() async {
+      if installStarted { return }
+      await withCheckedContinuation { continuation in
+        waitingInstallStarted = continuation
+      }
+    }
+
+    func resumeInstall() {
+      installGate?.resume()
+      installGate = nil
+    }
+
+    func inspect() async -> ShaarCLIInspection {
+      inspectResult
+    }
+
+    func install() async throws -> ShaarCLIInspection {
+      installStarted = true
+      waitingInstallStarted?.resume()
+      waitingInstallStarted = nil
+      await withCheckedContinuation { continuation in
+        installGate = continuation
+      }
+      inspectResult = installResult
+      return installResult
+    }
+
+    func remove() async throws -> ShaarCLIInspection {
+      if let removeError {
+        throw removeError
+      }
+      return inspectResult
+    }
+  }
+
+  @Suite struct ShaarCLIPathInstallerTests {
+    @Test func installCreatesAtomicSymlinkAndPrefersWritableCandidatesInOrder() async throws {
+      let fixture = try TemporaryCLIFixture()
+      defer { fixture.cleanup() }
+
+      // Neither usr-local-bin nor opt-homebrew-bin exists yet -> falls back to ~/.local/bin.
+      let fallbackInstaller = fixture.makeInstaller()
+      let initial = await fallbackInstaller.inspect()
+      #expect(initial.status == .notInstalled)
+      #expect(!initial.hasRemovableShaarSymlink)
+
+      let installed = try await fallbackInstaller.install()
+      #expect(installed.status == .installed(path: fixture.localBinCLIPath))
+      #expect(installed.hasRemovableShaarSymlink)
+      #expect(installed.needsLocalBinPathHint)
+      #expect(installed.shellPathSnippet == #"export PATH="$HOME/.local/bin:$PATH""#)
+
+      let fs = POSIXShaarCLIFileSystem()
+      #expect(
+        fs.entry(atPath: fixture.localBinCLIPath) == .symlink(target: fixture.bundleCLIURL.path))
+      let leftovers = fs.listDirectory(
+        atPath: fixture.homeURL.appending(path: ".local/bin").path
+      ).filter { $0.hasPrefix(".shaar.") }
+      #expect(leftovers.isEmpty)
+
+      // Remove, then create writable /opt/homebrew/bin equivalent -> installer picks it first.
+      let removed = try await fallbackInstaller.remove()
+      #expect(removed.status == .notInstalled)
+
+      try FileManager.default.createDirectory(
+        at: fixture.homebrewBinURL, withIntermediateDirectories: true)
+      let homebrewInstalled = try await fallbackInstaller.install()
+      #expect(homebrewInstalled.status == .installed(path: fixture.homebrewCLIPath))
+      #expect(!homebrewInstalled.needsLocalBinPathHint)
+      #expect(
+        fs.entry(atPath: fixture.homebrewCLIPath) == .symlink(target: fixture.bundleCLIURL.path))
+    }
+
+    @Test func reinstallUpdatesOutdatedSymlinkCleanly() async throws {
+      let fixture = try TemporaryCLIFixture()
+      defer { fixture.cleanup() }
+
+      try FileManager.default.createDirectory(
+        at: fixture.usrLocalBinURL, withIntermediateDirectories: true)
+      let firstInstaller = fixture.makeInstaller()
+      let installed = try await firstInstaller.install()
+      #expect(installed.status == .installed(path: fixture.usrLocalCLIPath))
+
+      let movedBundle = fixture.rootURL.appending(
+        path: "Applications/ShaarMoved.app", directoryHint: .isDirectory)
+      let movedCLI = movedBundle.appending(path: "Contents/MacOS/shaar")
+      try fixture.createExecutable(at: movedCLI)
+
+      let movedInstaller = fixture.makeInstaller(bundleURL: movedBundle)
+      let outdated = await movedInstaller.inspect()
+      #expect(
+        outdated.status
+          == .outdated(path: fixture.usrLocalCLIPath, currentTarget: fixture.bundleCLIURL.path))
+
+      let updated = try await movedInstaller.install()
+      #expect(updated.status == .installed(path: fixture.usrLocalCLIPath))
+      #expect(
+        POSIXShaarCLIFileSystem().entry(atPath: fixture.usrLocalCLIPath)
+          == .symlink(target: movedCLI.standardizedFileURL.path))
+    }
+
+    @Test func renameFailureCleansUpTemporarySymlink() async throws {
+      let fixture = try TemporaryCLIFixture()
+      defer { fixture.cleanup() }
+
+      try FileManager.default.createDirectory(
+        at: fixture.usrLocalBinURL, withIntermediateDirectories: true)
+      let staleTarget = "/Applications/OldShaar.app/Contents/MacOS/shaar"
+      #expect(Darwin.symlink(staleTarget, fixture.usrLocalCLIPath) == 0)
+
+      let installer = fixture.makeInstaller(fileSystem: FailingRenameFileSystem())
+      do {
+        _ = try await installer.install()
+        Issue.record("Expected rename failure to throw")
+      } catch ShaarCLIPathInstallerError.renameFailed {
+        // Expected.
+      }
+
+      let fs = POSIXShaarCLIFileSystem()
+      let leftovers = fs.listDirectory(atPath: fixture.usrLocalBinURL.path)
+        .filter { $0.hasPrefix(".shaar.") }
+      #expect(leftovers.isEmpty)
+      #expect(fs.entry(atPath: fixture.usrLocalCLIPath) == .symlink(target: staleTarget))
+    }
+
+    @Test func foreignRegularFileIsNeverOverwrittenOrRemoved() async throws {
+      let fixture = try TemporaryCLIFixture()
+      defer { fixture.cleanup() }
+
+      try FileManager.default.createDirectory(
+        at: fixture.usrLocalBinURL, withIntermediateDirectories: true)
+      let foreignData = Data("foreign-binary-contents".utf8)
+      try foreignData.write(to: URL(fileURLWithPath: fixture.usrLocalCLIPath))
+
+      let installer = fixture.makeInstaller()
+      #expect(await installer.inspect().status == .conflict(path: fixture.usrLocalCLIPath))
+
+      let afterInstall = try await installer.install()
+      #expect(afterInstall.status == .conflict(path: fixture.usrLocalCLIPath))
+      #expect(try Data(contentsOf: URL(fileURLWithPath: fixture.usrLocalCLIPath)) == foreignData)
+
+      let afterRemove = try await installer.remove()
+      #expect(afterRemove.status == .conflict(path: fixture.usrLocalCLIPath))
+      #expect(try Data(contentsOf: URL(fileURLWithPath: fixture.usrLocalCLIPath)) == foreignData)
+    }
+
+    @Test func relativeNonBundleAndTemporarySymlinksAreRefusedAsConflicts() async throws {
+      let fixture = try TemporaryCLIFixture()
+      defer { fixture.cleanup() }
+
+      try FileManager.default.createDirectory(
+        at: fixture.usrLocalBinURL, withIntermediateDirectories: true)
+
+      // Strict target validation unit checks.
+      #expect(!ShaarCLIPathInstaller.isShaarManagedTarget("../Contents/MacOS/shaar"))
+      #expect(!ShaarCLIPathInstaller.isShaarManagedTarget("/Contents/MacOS/shaar"))
+      #expect(
+        !ShaarCLIPathInstaller.isShaarManagedTarget("/Applications/Shaar.app/Contents/MacOS/shaar/")
+      )
+      #expect(!ShaarCLIPathInstaller.isShaarManagedTarget("/opt/not-a-bundle/Contents/MacOS/shaar"))
+      #expect(
+        !ShaarCLIPathInstaller.isShaarManagedTarget("/Applications/.app/Contents/MacOS/shaar"))
+      #expect(!ShaarCLIPathInstaller.isShaarManagedTarget("/tmp/Evil.app/Contents/MacOS/shaar"))
+      #expect(
+        !ShaarCLIPathInstaller.isShaarManagedTarget("/private/tmp/Evil.app/Contents/MacOS/shaar"))
+      #expect(!ShaarCLIPathInstaller.isShaarManagedTarget("/var/tmp/Evil.app/Contents/MacOS/shaar"))
+      #expect(
+        !ShaarCLIPathInstaller.isShaarManagedTarget(
+          "/var/folders/aa/bb/Evil.app/Contents/MacOS/shaar"))
+      #expect(
+        ShaarCLIPathInstaller.isShaarManagedTarget("/Applications/Shaar.app/Contents/MacOS/shaar"))
+
+      for target in [
+        "../Contents/MacOS/shaar",
+        "/opt/other-tool/Contents/MacOS/shaar",
+        fixture.rootURL.appending(path: "other-tool/bin/shaar").path,
+      ] {
+        _ = Darwin.unlink(fixture.usrLocalCLIPath)
+        #expect(Darwin.symlink(target, fixture.usrLocalCLIPath) == 0)
+
+        let installer = fixture.makeInstaller()
+        #expect(await installer.inspect().status == .conflict(path: fixture.usrLocalCLIPath))
+
+        let afterInstall = try await installer.install()
+        #expect(afterInstall.status == .conflict(path: fixture.usrLocalCLIPath))
+        #expect(
+          POSIXShaarCLIFileSystem().entry(atPath: fixture.usrLocalCLIPath)
+            == .symlink(target: target))
+
+        let afterRemove = try await installer.remove()
+        #expect(afterRemove.status == .conflict(path: fixture.usrLocalCLIPath))
+        #expect(
+          POSIXShaarCLIFileSystem().entry(atPath: fixture.usrLocalCLIPath)
+            == .symlink(target: target))
+      }
+    }
+
+    @Test func symlinkedLocalDirectoryIsRefusedDuringInstall() async throws {
+      let fixture = try TemporaryCLIFixture()
+      defer { fixture.cleanup() }
+
+      let outsideDir = fixture.rootURL.appending(path: "outside", directoryHint: .isDirectory)
+      try FileManager.default.createDirectory(at: outsideDir, withIntermediateDirectories: true)
+      let localDir = fixture.homeURL.appending(path: ".local").path
+      #expect(Darwin.symlink(outsideDir.path, localDir) == 0)
+
+      let installer = fixture.makeInstaller()
+      let inspection = await installer.inspect()
+      #expect(inspection.status == .conflict(path: fixture.localBinCLIPath))
+
+      let afterInstall = try await installer.install()
+      #expect(afterInstall.status == .conflict(path: fixture.localBinCLIPath))
+      #expect(
+        POSIXShaarCLIFileSystem().entry(
+          atPath: outsideDir.appending(path: "bin/shaar").path) == .missing)
+    }
+
+    @Test func brokenShaarSymlinkIsDetectedAsOutdatedAndRemovable() async throws {
+      let fixture = try TemporaryCLIFixture()
+      defer { fixture.cleanup() }
+
+      try FileManager.default.createDirectory(
+        at: fixture.usrLocalBinURL, withIntermediateDirectories: true)
+      let staleTarget = "/Applications/DeletedShaar.app/Contents/MacOS/shaar"
+      #expect(Darwin.symlink(staleTarget, fixture.usrLocalCLIPath) == 0)
+      // `fileExists` returns false for broken symlinks; fstatat(AT_SYMLINK_NOFOLLOW) detects it.
+      #expect(!FileManager.default.fileExists(atPath: fixture.usrLocalCLIPath))
+
+      let installer = fixture.makeInstaller()
+      let inspection = await installer.inspect()
+      #expect(
+        inspection.status
+          == .outdated(path: fixture.usrLocalCLIPath, currentTarget: staleTarget))
+      #expect(inspection.hasRemovableShaarSymlink)
+
+      let afterRemove = try await installer.remove()
+      #expect(afterRemove.status == .notInstalled)
+      #expect(!afterRemove.hasRemovableShaarSymlink)
+      #expect(POSIXShaarCLIFileSystem().entry(atPath: fixture.usrLocalCLIPath) == .missing)
+    }
+
+    @Test func appTranslocationDiskImageAndTemporaryVolumesRefuseInstall() async throws {
+      let fixture = try TemporaryCLIFixture()
+      defer { fixture.cleanup() }
+
+      try FileManager.default.createDirectory(
+        at: fixture.usrLocalBinURL, withIntermediateDirectories: true)
+
+      let translocatedBundle = URL(
+        fileURLWithPath: "/private/var/folders/aa/bb/T/AppTranslocation/1234/d/Shaar.app")
+      let translocatedInstaller = fixture.makeInstaller(
+        bundleURL: translocatedBundle, allowTemporaryBundlePathForTesting: false)
+      let translocatedResult = try await translocatedInstaller.install()
+      #expect(
+        translocatedResult.status
+          == .moveToApplicationsRequired(
+            path: translocatedBundle.standardizedFileURL.path, reason: .appTranslocation))
+      #expect(POSIXShaarCLIFileSystem().entry(atPath: fixture.usrLocalCLIPath) == .missing)
+
+      let dmgBundle = URL(fileURLWithPath: "/Volumes/Shaar/Shaar.app")
+      let dmgInstaller = fixture.makeInstaller(
+        bundleURL: dmgBundle, allowTemporaryBundlePathForTesting: false)
+      let dmgResult = try await dmgInstaller.install()
+      #expect(
+        dmgResult.status
+          == .moveToApplicationsRequired(
+            path: dmgBundle.standardizedFileURL.path, reason: .diskImageVolume))
+      #expect(POSIXShaarCLIFileSystem().entry(atPath: fixture.usrLocalCLIPath) == .missing)
+
+      let tempBundle = URL(fileURLWithPath: "/tmp/Shaar.app")
+      let tempInstaller = fixture.makeInstaller(
+        bundleURL: tempBundle, allowTemporaryBundlePathForTesting: false)
+      let tempResult = try await tempInstaller.install()
+      #expect(
+        tempResult.status
+          == .moveToApplicationsRequired(
+            path: tempBundle.standardizedFileURL.path, reason: .temporaryLocation))
+      #expect(POSIXShaarCLIFileSystem().entry(atPath: fixture.usrLocalCLIPath) == .missing)
+    }
+
+    @Test func higherPriorityConflictStillAllowsRemovingLowerPriorityShaarSymlink() async throws {
+      let fixture = try TemporaryCLIFixture()
+      defer { fixture.cleanup() }
+
+      try FileManager.default.createDirectory(
+        at: fixture.usrLocalBinURL, withIntermediateDirectories: true)
+      let localBinDir = fixture.homeURL.appending(path: ".local/bin")
+      try FileManager.default.createDirectory(at: localBinDir, withIntermediateDirectories: true)
+
+      let foreignBytes = Data("foreign-shaar".utf8)
+      try foreignBytes.write(to: URL(fileURLWithPath: fixture.usrLocalCLIPath))
+      #expect(Darwin.symlink(fixture.bundleCLIURL.path, fixture.localBinCLIPath) == 0)
+
+      let installer = fixture.makeInstaller()
+      let inspection = await installer.inspect()
+      #expect(inspection.status == .conflict(path: fixture.usrLocalCLIPath))
+      #expect(inspection.hasRemovableShaarSymlink)
+
+      let afterRemove = try await installer.remove()
+      #expect(afterRemove.status == .conflict(path: fixture.usrLocalCLIPath))
+      #expect(!afterRemove.hasRemovableShaarSymlink)
+      #expect(POSIXShaarCLIFileSystem().entry(atPath: fixture.localBinCLIPath) == .missing)
+      #expect(try Data(contentsOf: URL(fileURLWithPath: fixture.usrLocalCLIPath)) == foreignBytes)
+    }
+
+    @Test func mcpConfigJSONHandlesQuotesBackslashesAndUsesAbsolutePath() async throws {
+      let fixture = try TemporaryCLIFixture()
+      defer { fixture.cleanup() }
+
+      try FileManager.default.createDirectory(
+        at: fixture.usrLocalBinURL, withIntermediateDirectories: true)
+      let installer = fixture.makeInstaller()
+
+      let beforeInstall = await installer.inspect()
+      let beforeConfig = try parseMCPConfig(beforeInstall.mcpConfigJSON)
+      #expect(beforeConfig.command == fixture.bundleCLIURL.path)
+      #expect(beforeConfig.command.hasPrefix("/"))
+      #expect(beforeConfig.args == ["mcp"])
+
+      let afterInstall = try await installer.install()
+      let afterConfig = try parseMCPConfig(afterInstall.mcpConfigJSON)
+      #expect(afterConfig.command == fixture.usrLocalCLIPath)
+      #expect(afterConfig.command.hasPrefix("/"))
+      #expect(afterConfig.args == ["mcp"])
+
+      let trickyPath = #"/Applications/Shaar "Beta" \1.app/Contents/MacOS/shaar"#
+      let trickyJSON = ShaarCLIPathInstaller.mcpConfigJSON(executablePath: trickyPath)
+      let trickyConfig = try parseMCPConfig(trickyJSON)
+      #expect(trickyConfig.command == trickyPath)
+      #expect(trickyConfig.args == ["mcp"])
+    }
+
+    @Test func pathDetectionRequiresAbsolutePathsAndWordBoundedShellRules() async throws {
+      let fixture = try TemporaryCLIFixture()
+      defer { fixture.cleanup() }
+
+      let localBinAbsolute = fixture.homeURL.appending(path: ".local/bin").path
+
+      // Not present anywhere -> false, and no dotfiles created.
+      let missingInstaller = fixture.makeInstaller(environmentPATH: "/usr/bin:/bin")
+      #expect(!missingInstaller.isLocalBinOnPATH())
+      #expect(
+        !FileManager.default.fileExists(atPath: fixture.homeURL.appending(path: ".zshrc").path))
+
+      // Relative PATH entry does not count.
+      let relativeEnvInstaller = fixture.makeInstaller(environmentPATH: ".local/bin:/usr/bin")
+      #expect(!relativeEnvInstaller.isLocalBinOnPATH())
+
+      // Exact absolute environment PATH entry counts.
+      let envInstaller = fixture.makeInstaller(environmentPATH: "/usr/bin:\(localBinAbsolute)")
+      #expect(envInstaller.isLocalBinOnPATH())
+
+      // /etc/paths.d/* ignores unexpanded $HOME and matches literal absolute paths.
+      let pathsDEntry = fixture.etcPathsDirURL.appending(path: "local-bin")
+      try Data("$HOME/.local/bin\n".utf8).write(to: pathsDEntry)
+      #expect(!missingInstaller.isLocalBinOnPATH())
+      try Data("\(localBinAbsolute)\n".utf8).write(to: pathsDEntry)
+      #expect(missingInstaller.isLocalBinOnPATH())
+      try FileManager.default.removeItem(at: pathsDEntry)
+
+      // .zshrc ignores PYTHONPATH and echo lines, and matches real PATH export read-only.
+      let zshrc = fixture.homeURL.appending(path: ".zshrc")
+      let noisyZshrc = """
+        export PYTHONPATH="$HOME/.local/bin:$PYTHONPATH"
+        echo 'export PATH="$HOME/.local/bin:$PATH"'
+        """
+      try Data(noisyZshrc.utf8).write(to: zshrc)
+      #expect(!missingInstaller.isLocalBinOnPATH())
+
+      let validZshrc = "export PATH=\"$HOME/.local/bin:$PATH\"\n"
+      try Data(validZshrc.utf8).write(to: zshrc)
+      #expect(missingInstaller.isLocalBinOnPATH())
+      #expect(try String(contentsOf: zshrc, encoding: .utf8) == validZshrc)
+    }
+
+    private func parseMCPConfig(_ json: String) throws -> (command: String, args: [String]) {
+      let data = try #require(json.data(using: .utf8))
+      let root = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+      let servers = try #require(root["mcpServers"] as? [String: Any])
+      let shaar = try #require(servers["shaar"] as? [String: Any])
+      let command = try #require(shaar["command"] as? String)
+      let args = try #require(shaar["args"] as? [String])
+      return (command, args)
+    }
+  }
+
+  @Suite @MainActor
+  struct SettingsAIAgentsModelTests {
+    @Test func profilesDefaultOffSyncExternallyAndManageApprovals() throws {
+      let personalID = UUID()
+      let workID = UUID()
+      let approvalA = AIAgentApprovalRecord(
+        id: "agent-a",
+        agentID: "com.example.agentA",
+        displayName: "Agent Alpha",
+        trustTier: .verifiedApp,
+        profileID: personalID,
+        permissionLevel: .readOnly)
+      let approvalB = AIAgentApprovalRecord(
+        id: "agent-b",
+        agentID: "cli-terminal",
+        displayName: "Terminal",
+        trustTier: .localCLI,
+        profileID: workID,
+        permissionLevel: .askBeforeSensitive)
+
+      let store = InMemorySettingsAIAgentsStore(approvals: [approvalA, approvalB])
+      let pasteboard = NoOpSettingsAIAgentsPasteboard()
+      let model = SettingsAIAgentsModel(
+        store: store,
+        cliInstaller: PassiveShaarCLIPathInstaller(),
+        pasteboard: pasteboard,
+        profileIDs: [personalID, workID],
+        refreshesCLIStatusOnAppear: false)
+
+      // Profiles default to off.
+      #expect(!model.isProfileEnabled(personalID))
+      #expect(!model.isProfileEnabled(workID))
+
+      // Toggle profile on and verify external store disable is not masked by stale cache.
+      model.setProfileEnabled(true, for: personalID)
+      #expect(model.isProfileEnabled(personalID))
+      try store.setProfileEnabled(false, for: personalID)
+      model.syncFromStore(profileIDs: [personalID, workID])
+      #expect(!model.isProfileEnabled(personalID))
+
+      // Default durations: verified apps default to Always, shared CLI buckets to Until Shaar quits.
+      #expect(approvalA.duration == .always)
+      #expect(approvalB.duration == .untilQuit)
+
+      // Switch approval duration.
+      model.setApprovalDuration(.untilQuit, for: approvalA.id)
+      #expect(
+        model.approvedAgents.first(where: { $0.id == approvalA.id })?.duration == .untilQuit)
+      model.setApprovalDuration(.always, for: approvalB.id)
+      #expect(model.approvedAgents.first(where: { $0.id == approvalB.id })?.duration == .always)
+
+      // Switch permission level.
+      model.setPermissionLevel(.fullControl, for: approvalA.id)
+      #expect(
+        model.approvedAgents.first(where: { $0.id == approvalA.id })?.permissionLevel
+          == .fullControl)
+      model.setPermissionLevel(.askBeforeSensitive, for: approvalA.id)
+      #expect(
+        model.approvedAgents.first(where: { $0.id == approvalA.id })?.permissionLevel
+          == .askBeforeSensitive)
+
+      // Revoke one approval, then all approvals.
+      model.revokeApproval(id: approvalA.id)
+      #expect(model.approvedAgents.map(\.id) == [approvalB.id])
+      model.revokeAllApprovals()
+      #expect(model.approvedAgents.isEmpty)
+
+      // Copy helpers write via injected pasteboard only.
+      model.copyShellPathSnippet()
+      model.copyMCPConfigJSON()
+      #expect(pasteboard.copiedStrings.count == 2)
+      #expect(pasteboard.copiedStrings[0] == ShaarCLIPathInstaller.localBinShellSnippet)
+      #expect(pasteboard.copiedStrings[1].contains("\"mcp\""))
+    }
+
+    @Test func overlappingRefreshAndInstallDoesNotDeadlockAndResetsCopiedState() async {
+      let initial = ShaarCLIPathInstaller.passiveInspection()
+      let installed = ShaarCLIInspection(
+        status: .installed(path: "/usr/local/bin/shaar"),
+        bundleCLIPath: initial.bundleCLIPath,
+        localBinDirectory: initial.localBinDirectory,
+        localBinOnPATH: true,
+        hasRemovableShaarSymlink: true,
+        shellPathSnippet: initial.shellPathSnippet,
+        mcpConfigJSON: ShaarCLIPathInstaller.mcpConfigJSON(executablePath: "/usr/local/bin/shaar"))
+
+      let controller = ControlledCLIInstaller(inspectResult: initial, installResult: installed)
+      let model = SettingsAIAgentsModel(
+        cliInstaller: controller,
+        pasteboard: NoOpSettingsAIAgentsPasteboard(),
+        initialInspection: initial)
+
+      model.copyShellPathSnippet()
+      model.copyMCPConfigJSON()
+      #expect(model.copiedPathHint)
+      #expect(model.copiedMCPConfig)
+
+      let installTask = Task { await model.installCLI() }
+      await controller.waitUntilInstallStarts()
+      #expect(model.isWorkingOnCLI)
+      #expect(!model.canInstallCLI)
+
+      // Overlapping refresh while install is active must not steal request ID or deadlock.
+      await model.refreshCLIStatus()
+      #expect(model.isWorkingOnCLI)
+
+      await controller.resumeInstall()
+      await installTask.value
+
+      #expect(!model.isWorkingOnCLI)
+      #expect(model.cliInspection.status == .installed(path: "/usr/local/bin/shaar"))
+      #expect(model.canRemoveCLI)
+      #expect(!model.copiedPathHint)
+      #expect(!model.copiedMCPConfig)
+    }
+
+    @Test func removeCLIErrorReinspectsPartialStateAndClearsWorkingFlag() async {
+      let installed = ShaarCLIInspection(
+        status: .installed(path: "/usr/local/bin/shaar"),
+        bundleCLIPath: "/Applications/Shaar.app/Contents/MacOS/shaar",
+        localBinDirectory: "/var/empty/.local/bin",
+        localBinOnPATH: true,
+        hasRemovableShaarSymlink: true,
+        shellPathSnippet: ShaarCLIPathInstaller.localBinShellSnippet,
+        mcpConfigJSON: ShaarCLIPathInstaller.mcpConfigJSON(executablePath: "/usr/local/bin/shaar"))
+      let afterPartialRemove = ShaarCLIInspection(
+        status: .conflict(path: "/usr/local/bin/shaar"),
+        bundleCLIPath: installed.bundleCLIPath,
+        localBinDirectory: installed.localBinDirectory,
+        localBinOnPATH: true,
+        hasRemovableShaarSymlink: false,
+        shellPathSnippet: installed.shellPathSnippet,
+        mcpConfigJSON: installed.mcpConfigJSON)
+
+      let controller = ControlledCLIInstaller(
+        inspectResult: afterPartialRemove,
+        installResult: installed,
+        removeError: ShaarCLIPathInstallerError.unlinkFailed(
+          path: "/usr/local/bin/shaar", errnoCode: EACCES))
+      let model = SettingsAIAgentsModel(
+        cliInstaller: controller,
+        pasteboard: NoOpSettingsAIAgentsPasteboard(),
+        initialInspection: installed)
+
+      await model.removeCLI()
+      #expect(!model.isWorkingOnCLI)
+      #expect(model.cliError == SettingsAIAgentsStrings.cliRemoveFailure)
+      #expect(model.cliInspection == afterPartialRemove)
+      #expect(!model.canRemoveCLI)
+    }
+
+    @Test func mcpCopyDisabledWhenMovedOrUnavailableAndConflictWarningIsolatesPath() {
+      let movedInspection = ShaarCLIInspection(
+        status: .moveToApplicationsRequired(
+          path: "/Volumes/Shaar/Shaar.app", reason: .diskImageVolume),
+        bundleCLIPath: "/Volumes/Shaar/Shaar.app/Contents/MacOS/shaar",
+        localBinDirectory: "/var/empty/.local/bin",
+        localBinOnPATH: false,
+        hasRemovableShaarSymlink: false,
+        shellPathSnippet: ShaarCLIPathInstaller.localBinShellSnippet,
+        mcpConfigJSON: "{}")
+      let pasteboard = NoOpSettingsAIAgentsPasteboard()
+      let model = SettingsAIAgentsModel(
+        pasteboard: pasteboard,
+        initialInspection: movedInspection)
+
+      #expect(!model.canCopyMCPConfig)
+      model.copyMCPConfigJSON()
+      #expect(pasteboard.copiedStrings.isEmpty)
+
+      let warning = SettingsAIAgentsStrings.conflictWarning(path: "/usr/local/bin/shaar")
+      #expect(warning.contains("\u{2066}/usr/local/bin/shaar\u{2069}"))
+    }
+
+    @Test func extensionAuditDetectsBroadHostPatternsAndSiteAccess() {
+      let profileID = UUID()
+      let disabledAllURLs = ManagedExtension(
+        id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        name: "Disabled Helper",
+        version: "1.0",
+        description: "Disabled",
+        enabled: false,
+        mayDisable: true,
+        permissions: [],
+        hostPermissions: ["<all_urls>"])
+      let enabledSchemeWildcard = ManagedExtension(
+        id: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        name: "Page Reader",
+        version: "1.0",
+        description: "Reads pages",
+        enabled: true,
+        mayDisable: true,
+        permissions: [],
+        hostPermissions: ["https://*/"])
+      let enabledSiteAccess = ManagedExtension(
+        id: "cccccccccccccccccccccccccccccccc",
+        name: "All Sites Access",
+        version: "1.0",
+        description: "All sites",
+        enabled: true,
+        mayDisable: true,
+        permissions: [],
+        hostPermissions: [],
+        siteAccess: ExtensionSiteAccess.onAllSites.rawValue)
+
+      let disabledManager = ExtensionManagerModel(
+        profileID: profileID, extensions: [disabledAllURLs])
+      #expect(
+        !SettingsAIAgentsExtensionAudit.warning(
+          for: profileID, extensionManager: disabledManager, sharedExtensions: nil
+        ).hasAnyWarning)
+
+      for ext in [enabledSchemeWildcard, enabledSiteAccess] {
+        let manager = ExtensionManagerModel(profileID: profileID, extensions: [ext])
+        let warning = SettingsAIAgentsExtensionAudit.warning(
+          for: profileID, extensionManager: manager, sharedExtensions: nil)
+        #expect(warning.hasActiveAllURLsExtensions)
+        #expect(!warning.hasActiveGlobalExtensions)
+        #expect(warning.message != nil)
+      }
+
+      #expect(SettingsAIAgentsExtensionAudit.isBroadHostPattern("http://*/"))
+      #expect(SettingsAIAgentsExtensionAudit.isBroadHostPattern("https://*/"))
+      #expect(SettingsAIAgentsExtensionAudit.isBroadHostPattern("*://*/"))
+      #expect(SettingsAIAgentsExtensionAudit.isBroadHostPattern("<all_urls>"))
+    }
+
+    @Test func aiAgentsSettingsPaneAndActivitySlotLayOutWithoutSideEffects() {
+      let profileID = UUID()
+      let profile = BrowserSettingsProfile(
+        id: profileID,
+        name: "Work",
+        color: ProfileColorChoice(tint: .lavender),
+        symbol: "briefcase",
+        spaces: [],
+        accounts: [
+          ConnectedAccount(
+            provider: .google, email: "alex@example.com", name: "Alex", photoURL: nil,
+            photoData: nil)
+        ])
+      let store = InMemorySettingsAIAgentsStore(
+        enabledProfiles: [profileID],
+        approvals: [
+          AIAgentApprovalRecord(
+            id: "approval-1",
+            agentID: "com.example.verified",
+            displayName: "Verified Client",
+            trustTier: .verifiedApp,
+            profileID: profileID,
+            permissionLevel: .askBeforeSensitive),
+          AIAgentApprovalRecord(
+            id: "approval-2",
+            agentID: "cli-terminal",
+            displayName: "Terminal",
+            trustTier: .localCLI,
+            profileID: profileID,
+            permissionLevel: .readOnly,
+            duration: .always),
+        ])
+      let model = SettingsAIAgentsModel(
+        store: store,
+        cliInstaller: PassiveShaarCLIPathInstaller(),
+        pasteboard: NoOpSettingsAIAgentsPasteboard(),
+        profileIDs: [profileID],
+        refreshesCLIStatusOnAppear: false)
+
+      let view = BrowserSettingsView(
+        profiles: [profile],
+        searchEngines: [BrowserSettingsChoice(id: "google", title: "Google")],
+        selectedProfileID: .constant(profileID),
+        sidebarInitiallyVisible: .constant(true),
+        selectedSearchEngine: .constant("google"),
+        httpsOnlyModeEnabled: { _ in true },
+        onSetHttpsOnlyMode: { _, _ in true },
+        initialSection: .aiAgents,
+        aiAgentsConfiguration: BrowserSettingsAIAgentsConfiguration(
+          aiAgentsEngineSupported: true,
+          model: model,
+          activityLog: { AnyView(Section("Recent activity") { Text("No activity yet.") }) }))
+
+      let host = NSHostingView(rootView: view)
+      host.frame = NSRect(x: 0, y: 0, width: 720, height: 560)
+      host.layoutSubtreeIfNeeded()
+      #expect(host.bounds.size == NSSize(width: 720, height: 560))
+      #expect(host.fittingSize.width >= 600)
+      #expect(host.fittingSize.height >= 440)
+    }
+  }
+#endif

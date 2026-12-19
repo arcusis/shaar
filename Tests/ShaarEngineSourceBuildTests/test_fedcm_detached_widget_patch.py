@@ -32,11 +32,11 @@ class FedCmDetachedWidgetPatchTests(unittest.TestCase):
 
     def test_lifecycle_disables_fedcm_alongside_https_first_dialog_ui(self):
         self.assertIn(
-            'arguments.push_back("--disable-features=HttpsFirstDialogUi,FedCm");',
+            '"--disable-features=HttpsFirstDialogUi,FedCm,EnableOopPrintDrivers"',
             LIFECYCLE.read_text(),
         )
         self.assertIn(
-            '"--disable-features=HttpsFirstDialogUi,FedCm"',
+            '"--disable-features=HttpsFirstDialogUi,FedCm,EnableOopPrintDrivers"',
             LIFECYCLE_TEST.read_text(),
         )
 

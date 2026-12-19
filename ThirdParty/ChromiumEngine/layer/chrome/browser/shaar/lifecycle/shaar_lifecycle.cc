@@ -251,8 +251,12 @@ std::vector<std::string> ChromeMainArguments(
   // Chromium 157 shows an HTTPS-only warning and FedCM account picker as Views
   // dialogs. Shaar has no Views dialog host on its native NSWindow, so keep
   // Chromium's HTTPS-only interstitial and let sites fall back to standard
-  // OAuth popups instead of FedCM.
-  arguments.push_back("--disable-features=HttpsFirstDialogUi,FedCm");
+  // OAuth popups instead of FedCM. Also keep printing in-process inside Shaar
+  // so macOS NSPrintPanel and document output share Shaar's bundle identity
+  // instead of spawning an unsandboxed PrintBackendService helper after Save
+  // as PDF (#3997).
+  arguments.push_back(
+      "--disable-features=HttpsFirstDialogUi,FedCm,EnableOopPrintDrivers");
   if (testing) {
     arguments.push_back("--use-mock-keychain");
     // Two fake cameras (and Chromium's two fake microphones) let media probes

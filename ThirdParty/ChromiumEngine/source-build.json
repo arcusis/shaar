@@ -49,7 +49,7 @@
   },
   "layer": {
     "path": "ThirdParty/ChromiumEngine/layer",
-    "sha256": "43a3f26ac1c0b5a1df2c829d4b6835adf86324fd442c46d32cb28c0147b3d508",
+    "sha256": "b822dae779d17492319a541abab99aeb9789c1bcf686cdc6ff90419eb72ce1e3",
     "files": {
       "chrome/browser/shaar/BUILD.gn": "389b011969cf13bd2606c9445fef589edf5e1c0c0acc85eee105fc233424b897",
       "chrome/browser/shaar/bookmarks/shaar_bookmarks.cc": "da94500fa2d7b3106d58dcf3afc2f46072c6cc57a6e1868d1cdd132cafa714fd",
@@ -112,10 +112,10 @@
       "chrome/browser/shaar/javascript_dialogs/shaar_javascript_dialogs.cc": "4b0146a9eb543d68c2d8456d468b7cdfcbe9eb77047ef47c715ebdcec966ef9e",
       "chrome/browser/shaar/javascript_dialogs/shaar_javascript_dialogs.h": "9f6c2b0045538b206fa22dd37c95e089d4c98df93e211080bd69036232d24d60",
       "chrome/browser/shaar/javascript_dialogs/shaar_javascript_dialogs_unittest.cc": "670e75fdcb6b9aa9857e81e74670d9f23b48d4c50679180f92fb01e3320e976a",
-      "chrome/browser/shaar/lifecycle/shaar_lifecycle.cc": "c341ba66ced04ef77ead405f823afc4b55591dd0821d635435d69b30fdf430d0",
+      "chrome/browser/shaar/lifecycle/shaar_lifecycle.cc": "cd293d366603b91853847acd4e4dcf9699c4a797f50ea15c7a68cc77f768adf4",
       "chrome/browser/shaar/lifecycle/shaar_lifecycle.h": "e6315ae65bfc275e9a98c0e0ce3c7fdd31d46c9f1ac23ced25d09b0042f31af1",
       "chrome/browser/shaar/lifecycle/shaar_module_registry.cc": "1ea015d4fed69f8cc07fcb7265eeade0c0defad71a54e730a30b486c9bc65fb8",
-      "chrome/browser/shaar/lifecycle/shaar_module_registry_unittest.cc": "8733bc3204514a5eaae155fb01803e389df134378c13e50aa3ac62c8a1017216",
+      "chrome/browser/shaar/lifecycle/shaar_module_registry_unittest.cc": "69c7771b7792284150ae6b9dd6c28d6bc88a6f4d7fdede0ddf695a843b665bc6",
       "chrome/browser/shaar/login/shaar_login.cc": "8ba8e74d6057021ccc157119ffd217906f078dc986853ddb228fdb981bcaab93",
       "chrome/browser/shaar/login/shaar_login.h": "f345720f80053af0e25d7c334bf688d44bb56ef0719a44237a108647faa3fb6f",
       "chrome/browser/shaar/login/shaar_login_unittest.cc": "5f51087b45d2cf3a56b6ea895a39a615c7feb2235ebcd24405f88f30201795a9",

@@ -130,6 +130,7 @@ final class BrowserEngine {
     let privateTabID: UUID?
   }
   @ObservationIgnored private var approvedSessionPermissions: Set<ApprovedPermissionKey> = []
+  @ObservationIgnored private var blockedSessionPermissions: Set<ApprovedPermissionKey> = []
   @ObservationIgnored private var pendingPermissionRequests: [String: WebsitePermissionRequest] =
     [:]
   private(set) var favicons: [UUID: NSImage] = [:]
@@ -490,14 +491,22 @@ final class BrowserEngine {
       store?.receiveFindResult(
         tabID: tabID, requestID: requestID, count: Int(count), active: Int(active), final: final)
     }
-    store.onWebsitePermissionDecision = { [weak self] id, accepted in
+    store.onWebsitePermissionDecision = { [weak self] id, decision in
       guard let self else { return }
       let request = self.pendingPermissionRequests.removeValue(forKey: id)
-      let devices = accepted ? request.flatMap { self.store?.grantedMediaDevices(for: $0) } : nil
+      let devices =
+        decision == .allow ? request.flatMap { self.store?.grantedMediaDevices(for: $0) } : nil
       self.events.resolveMedia(
-        id, windowID: self.windowID, accepted: accepted, devices: devices ?? MediaDeviceChoice())
-      guard accepted, let request, let store = self.store else { return }
-      self.recordApprovedWebsitePermission(request, in: store)
+        id, windowID: self.windowID, decision: decision, devices: devices ?? MediaDeviceChoice())
+      guard let request, let store = self.store else { return }
+      switch decision {
+      case .allow:
+        self.recordApprovedWebsitePermission(request, in: store)
+      case .block:
+        self.recordBlockedWebsitePermission(request, in: store)
+      case .dismiss:
+        break
+      }
     }
     store.onSavePromptDecision = { [weak self] id, decision in
       guard let self else { return }
@@ -1731,7 +1740,7 @@ final class BrowserEngine {
   private func requestWebsitePermission(_ payload: [String: Any]) {
     guard let id = payload["id"] as? String else { return }
     guard let store else {
-      events.resolveMedia(id, windowID: windowID, accepted: false)
+      events.resolveMedia(id, windowID: windowID, decision: .dismiss)
       return
     }
     extensionPanel = nil
@@ -1745,16 +1754,20 @@ final class BrowserEngine {
     case .ignoreDuplicate:
       return
     case .deny:
-      events.resolveMedia(id, windowID: windowID, accepted: false)
+      events.resolveMedia(id, windowID: windowID, decision: .dismiss)
       notice = ShellL10n.string(
         "This permission request is unavailable for the current page and profile.")
       return
     case .show(let shown):
       request = shown
     }
+    if isAlreadyBlockedInSession(request, isPrivate: store.isPrivate) {
+      events.resolveMedia(id, windowID: windowID, decision: .block)
+      return
+    }
     if isAlreadyApprovedInSession(request, isPrivate: store.isPrivate) {
       events.resolveMedia(
-        id, windowID: windowID, accepted: true, devices: store.grantedMediaDevices(for: request))
+        id, windowID: windowID, decision: .allow, devices: store.grantedMediaDevices(for: request))
       return
     }
     if let frameID = request.frameID {
@@ -1765,7 +1778,7 @@ final class BrowserEngine {
     guard store.requestWebsitePermission(request) else {
       pendingPermissionRequests.removeValue(forKey: id)
       store.forgetPermissionFrame(request.tabID, matching: request.frameID)
-      events.resolveMedia(id, windowID: windowID, accepted: false)
+      events.resolveMedia(id, windowID: windowID, decision: .dismiss)
       notice = ShellL10n.string(
         "This permission request is unavailable for the current page and profile.")
       return
@@ -1791,13 +1804,23 @@ final class BrowserEngine {
     }
   }
 
+  private func isAlreadyBlockedInSession(
+    _ request: WebsitePermissionRequest, isPrivate: Bool
+  ) -> Bool {
+    guard !request.kinds.isEmpty else { return false }
+    return request.kinds.contains { kind in
+      blockedSessionPermissions.contains(permissionKey(request, kind: kind, isPrivate: isPrivate))
+    }
+  }
+
   private func recordApprovedWebsitePermission(
     _ request: WebsitePermissionRequest, in store: BrowserStore
   ) {
     let origin = request.requestingOrigin.absoluteString
     for kind in request.kinds {
-      approvedSessionPermissions.insert(
-        permissionKey(request, kind: kind, isPrivate: store.isPrivate))
+      let key = permissionKey(request, kind: kind, isPrivate: store.isPrivate)
+      approvedSessionPermissions.insert(key)
+      blockedSessionPermissions.remove(key)
       if !store.isPrivate && (kind == .camera || kind == .microphone) {
         runtime.setSiteSetting(
           kind.rawValue, value: "allow", origin: origin, profileID: request.profileID.uuidString
@@ -1808,7 +1831,44 @@ final class BrowserEngine {
       queued.id != request.id && isAlreadyApprovedInSession(queued, isPrivate: store.isPrivate)
     }
     for queued in matchingQueued {
-      store.resolveWebsitePermission(queued.id, accepted: true)
+      store.resolveWebsitePermission(queued.id, decision: .allow)
+    }
+  }
+
+  private func recordBlockedWebsitePermission(
+    _ request: WebsitePermissionRequest, in store: BrowserStore
+  ) {
+    let origin = request.requestingOrigin.absoluteString
+    for kind in request.kinds {
+      let key = permissionKey(request, kind: kind, isPrivate: store.isPrivate)
+      blockedSessionPermissions.insert(key)
+      approvedSessionPermissions.remove(key)
+      if !store.isPrivate && (kind == .camera || kind == .microphone) {
+        runtime.setSiteSetting(
+          kind.rawValue, value: "block", origin: origin, profileID: request.profileID.uuidString
+        ) { _ in }
+      }
+    }
+    let matchingQueued = store.websitePermissionRequests.filter { queued in
+      queued.id != request.id && isAlreadyBlockedInSession(queued, isPrivate: store.isPrivate)
+    }
+    for queued in matchingQueued {
+      store.resolveWebsitePermission(queued.id, decision: .block)
+    }
+  }
+
+  func syncSessionPermission(
+    _ permission: SitePermission, allowed: Bool, origin: String, profileID: UUID
+  ) {
+    guard let kind = permission.websitePermissionKind else { return }
+    let key = ApprovedPermissionKey(
+      profileID: profileID, origin: origin, kind: kind, privateTabID: nil)
+    if allowed {
+      approvedSessionPermissions.insert(key)
+      blockedSessionPermissions.remove(key)
+    } else {
+      blockedSessionPermissions.insert(key)
+      approvedSessionPermissions.remove(key)
     }
   }
 

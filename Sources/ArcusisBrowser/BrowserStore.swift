@@ -254,7 +254,8 @@ final class BrowserStore {
   @ObservationIgnored var launcherActions: LauncherActions?
   @ObservationIgnored private var commandSectionsCache: CommandSectionsCache?
   @ObservationIgnored var onInstallDecision: ((String, Bool) -> Void)?
-  @ObservationIgnored var onWebsitePermissionDecision: ((String, Bool) -> Void)?
+  @ObservationIgnored
+  var onWebsitePermissionDecision: ((String, WebsitePermissionDecision) -> Void)?
   @ObservationIgnored var onDesktopCaptureDecision: ((String, String?) -> Void)?
   @ObservationIgnored var onWebShareDecision: ((String, WebShareOutcome) -> Void)?
   @ObservationIgnored var onPrintDecision: ((String, Bool) -> Void)?

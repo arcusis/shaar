@@ -89,6 +89,14 @@ FOUNDATION_EXPORT NSDictionary<NSString *, id> *ARCWebsiteMediaDecisionPayload(
     NSString *requestID, BOOL accepted, NSString *_Nullable audioDeviceID,
     NSString *_Nullable videoDeviceID, BOOL deviceChoiceSupported);
 
+/// SHAAR_OP_MEDIA_PERMISSION_DECISION arguments with an explicit decision ("allow", "dismiss", or
+/// "block"). `decision` is included only when the engine accepts it (ABI minor 27); older engines
+/// reject unknown fields.
+FOUNDATION_EXPORT NSDictionary<NSString *, id> *ARCWebsitePermissionDecisionPayload(
+    NSString *requestID, NSString *decision, NSString *_Nullable audioDeviceID,
+    NSString *_Nullable videoDeviceID, BOOL deviceChoiceSupported,
+    BOOL decisionSupported);
+
 /// All methods and callbacks run on the main thread. The engine owns the AppKit run loop.
 @protocol ARCBrowserCoreBackend <NSObject>
 - (int)runWithDataDirectory:(NSURL *)directory testing:(BOOL)testing;
@@ -318,6 +326,11 @@ FOUNDATION_EXPORT NSDictionary<NSString *, id> *ARCWebsiteMediaDecisionPayload(
 - (void)resolveWebsiteMediaRequestID:(NSString *)requestID accepted:(BOOL)accepted
                        audioDeviceID:(nullable NSString *)audioDeviceID
                        videoDeviceID:(nullable NSString *)videoDeviceID;
+/// Resolves a website permission request with `"allow"`, `"dismiss"` ("Not now"), or `"block"`.
+/// Engines before ABI minor 27 receive only `accepted` (and chosen devices from ABI minor 21).
+- (void)resolveWebsitePermissionRequestID:(NSString *)requestID decision:(NSString *)decision
+                            audioDeviceID:(nullable NSString *)audioDeviceID
+                            videoDeviceID:(nullable NSString *)videoDeviceID;
 /// Whether the loaded engine grants the camera and microphone chosen in Shaar.
 @property(nonatomic, readonly) BOOL websiteMediaDeviceChoiceSupported;
 /// Whether the loaded engine ends an ignored card or address offer without a decline strike.

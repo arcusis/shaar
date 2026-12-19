@@ -103,7 +103,7 @@ struct NativeTabSelectionTests {
         pageURL: first.url, requestingOrigin: URL(string: "https://example.com")!, kinds: [.camera])
     )
     var decisions: [Bool] = []
-    store.onWebsitePermissionDecision = { _, accepted in decisions.append(accepted) }
+    store.onWebsitePermissionDecision = { _, decision in decisions.append(decision.isAllowed) }
     #expect(store.requestWebsitePermission(consent))
     #expect(store.nativeTabActivated(second, profileID: profile))
     store.resolveWebsitePermission(consent.id, accepted: true)

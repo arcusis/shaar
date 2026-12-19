@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 #define SHAAR_ENGINE_ABI_MAJOR 1u
-#define SHAAR_ENGINE_ABI_MINOR 25u
+#define SHAAR_ENGINE_ABI_MINOR 27u
 #define SHAAR_EXPORT __attribute__((visibility("default")))
 
 typedef struct shaar_engine shaar_engine;
@@ -302,7 +302,9 @@ typedef enum {
   /* args {schemaVersion, id, accepted}. ABI 1.21 adds optional audioDeviceID
      and videoDeviceID: raw capture device IDs the user chose. They apply when
      the page's constraints allow that device; otherwise Chromium's choice
-     stands. Older engines reject the extra fields. */
+     stands. ABI 1.27 adds optional decision ("allow", "dismiss", or "block")
+     so "Not now" dismisses without saving a block while "Block" persists one.
+     Older engines reject the extra fields. */
   SHAAR_OP_MEDIA_PERMISSION_DECISION = 1108,
   /* ABI 1.22: regular profile scope with no window or tab, args
      {schemaVersion, promptID}. Cancels that profile's pending screen-sharing

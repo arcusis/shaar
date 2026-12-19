@@ -60,7 +60,7 @@ index f14537cc91..59cfc05a8a 100644
  };
  
 diff --git a/device/bluetooth/bluetooth_adapter_mac.mm b/device/bluetooth/bluetooth_adapter_mac.mm
-index 8940cda1ea..192223da05 100644
+index 8940cda1ea..372d5fa9cb 100644
 --- a/device/bluetooth/bluetooth_adapter_mac.mm
 +++ b/device/bluetooth/bluetooth_adapter_mac.mm
 @@ -4,6 +4,12 @@
@@ -177,8 +177,8 @@ index 8940cda1ea..192223da05 100644
 +  // Read CBManager.authorization and the responsible bundle's Bluetooth usage
 +  // description before a CBCentralManager or IOBluetoothDeviceInquiry exists.
 +  // Callers require a non-null adapter. A refused process gets an object that
-+  // never creates either one.
-+  ShaarMaybeTriggerBluetoothPermissionPrompt();
++  // never creates either one. Pages reach this while they load, so it must not
++  // make macOS ask for Bluetooth: LazyInitialize() does, as in Chromium.
 +  const bool blocked = ShaarBluetoothIOIsBlocked();
 +  auto adapter = base::WrapRefCounted(new BluetoothAdapterMac());
 +  if (blocked && !ShaarBluetoothPermissionIsUndetermined())
@@ -294,7 +294,7 @@ index 8940cda1ea..192223da05 100644
    return true;
  }
  
-@@ -409,25 +516,29 @@ bool IsDeviceSystemPaired(const std::string& device_address) {
+@@ -409,25 +516,25 @@ bool IsDeviceSystemPaired(const std::string& device_address) {
  }
  
  void BluetoothAdapterMac::TriggerSystemPermissionPrompt() {
@@ -305,13 +305,7 @@ index 8940cda1ea..192223da05 100644
 -  base::ThreadPool::PostTask(
 -      FROM_HERE, {base::TaskPriority::BEST_EFFORT, base::MayBlock()},
 -      base::BindOnce([] { [IOBluetoothDevice pairedDevices]; }));
-+  // pairedDevices can block while a permission prompt is visible. Skip it
-+  // unless a background thread is allowed to call IOBluetooth.
-+  ShaarPostIOBluetooth(base::BindOnce([] {
-+    if (!device::ShaarMayCallIOBluetooth())
-+      return;
-+    [IOBluetoothDevice pairedDevices];
-+  }));
++  ShaarMaybeTriggerBluetoothPermissionPrompt();
  }
  
  void BluetoothAdapterMac::LazyInitialize() {
@@ -327,7 +321,9 @@ index 8940cda1ea..192223da05 100644
    classic_discovery_manager_.reset(
        BluetoothDiscoveryManagerMac::CreateClassic(this));
 +  if (ShaarBluetoothIOIsBlocked()) {
-+    if (!ShaarBluetoothPermissionIsUndetermined())
++    if (ShaarBluetoothPermissionIsUndetermined())
++      ShaarMaybeTriggerBluetoothPermissionPrompt();
++    else
 +      lazy_initialized_ = true;
 +    PollAdapter();
 +    return;
@@ -335,7 +331,7 @@ index 8940cda1ea..192223da05 100644
    BluetoothLowEnergyAdapterApple::LazyInitialize();
    connect_listener_bridge_ =
        base::MakeRefCounted<BluetoothDevicesConnectListenerBridge>(
-@@ -448,8 +559,10 @@ bool IsDeviceSystemPaired(const std::string& device_address) {
+@@ -448,8 +555,10 @@ bool IsDeviceSystemPaired(const std::string& device_address) {
  }
  
  BluetoothAdapterMac::HostControllerState
@@ -347,7 +343,7 @@ index 8940cda1ea..192223da05 100644
    IOBluetoothHostController* controller =
        [IOBluetoothHostController defaultController];
    if (controller != nil) {
-@@ -462,6 +575,17 @@ bool IsDeviceSystemPaired(const std::string& device_address) {
+@@ -462,6 +571,17 @@ bool IsDeviceSystemPaired(const std::string& device_address) {
    return state;
  }
  
@@ -365,7 +361,7 @@ index 8940cda1ea..192223da05 100644
  void BluetoothAdapterMac::SetPresentForTesting(bool present) {
    is_present_for_testing_ = present;
  }
-@@ -473,6 +597,7 @@ bool IsDeviceSystemPaired(const std::string& device_address) {
+@@ -473,6 +593,7 @@ bool IsDeviceSystemPaired(const std::string& device_address) {
  
  void BluetoothAdapterMac::SetPowerStateFunctionForTesting(
      SetControllerPowerStateFunction power_state_function) {
@@ -373,7 +369,7 @@ index 8940cda1ea..192223da05 100644
    power_state_function_ = std::move(power_state_function);
  }
  
-@@ -602,18 +727,103 @@ bool IsDeviceSystemPaired(const std::string& device_address) {
+@@ -602,18 +723,103 @@ bool IsDeviceSystemPaired(const std::string& device_address) {
  }
  
  void BluetoothAdapterMac::AddPairedDevices() {
@@ -488,7 +484,7 @@ index 8940cda1ea..192223da05 100644
      BLUETOOTH_LOG(DEBUG) << "Paired devices: " << count;
      paired_count_ = count;
 diff --git a/device/bluetooth/bluetooth_adapter_mac_unittest.mm b/device/bluetooth/bluetooth_adapter_mac_unittest.mm
-index 3083f6804e..fdbecd090a 100644
+index 3083f6804e..db8d805253 100644
 --- a/device/bluetooth/bluetooth_adapter_mac_unittest.mm
 +++ b/device/bluetooth/bluetooth_adapter_mac_unittest.mm
 @@ -4,16 +4,24 @@
@@ -617,8 +613,8 @@ index 3083f6804e..fdbecd090a 100644
 +};
 +
 +TEST_F(ShaarBluetoothGateTest, RefusedProcessDoesNotCreateTheAdapter) {
-+  ShaarSetBluetoothGateForTesting(/*authorization_allowed=*/false,
-+                                 /*has_usage_description=*/false);
++  ShaarSetBluetoothGateForTesting(BluetoothAdapter::PermissionStatus::kDenied,
++                                  /*has_usage_description=*/false);
 +  auto adapter = BluetoothAdapterMac::CreateAdapter();
 +  EXPECT_TRUE(adapter->GetAddress().empty());
 +  EXPECT_FALSE(adapter->IsPowered());
@@ -633,8 +629,8 @@ index 3083f6804e..fdbecd090a 100644
 +}
 +
 +TEST_F(ShaarBluetoothGateTest, AuthorizedInquiryStaysOffTheMainThread) {
-+  ShaarSetBluetoothGateForTesting(/*authorization_allowed=*/true,
-+                                 /*has_usage_description=*/true);
++  ShaarSetBluetoothGateForTesting(BluetoothAdapter::PermissionStatus::kAllowed,
++                                  /*has_usage_description=*/true);
 +  EXPECT_TRUE(ShaarAllocateDeviceInquiry(nil) == nil);
 +  EXPECT_EQ(0, g_inquiry_inits);
 +
@@ -648,8 +644,8 @@ index 3083f6804e..fdbecd090a 100644
 +}
 +
 +TEST_F(ShaarBluetoothGateTest, MissingUsageDescriptionRefusesTheInquiry) {
-+  ShaarSetBluetoothGateForTesting(/*authorization_allowed=*/true,
-+                                 /*has_usage_description=*/false);
++  ShaarSetBluetoothGateForTesting(BluetoothAdapter::PermissionStatus::kAllowed,
++                                  /*has_usage_description=*/false);
 +  RunOffMainThread([] {
 +    EXPECT_TRUE(ShaarAllocateDeviceInquiry(nil) == nil);
 +  });
@@ -1418,10 +1414,10 @@ index abdc9a18ce..6649796227 100644
    scoped_refptr<BluetoothSocketMac> client_socket =
 diff --git a/device/bluetooth/shaar_bluetooth_io_gate.h b/device/bluetooth/shaar_bluetooth_io_gate.h
 new file mode 100644
-index 0000000000..338bb69c75
+index 0000000000..e2eca26c10
 --- /dev/null
 +++ b/device/bluetooth/shaar_bluetooth_io_gate.h
-@@ -0,0 +1,64 @@
+@@ -0,0 +1,71 @@
 +// Copyright 2026 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -1432,6 +1428,7 @@ index 0000000000..338bb69c75
 +#include <optional>
 +
 +#include "base/functional/callback.h"
++#include "device/bluetooth/bluetooth_adapter.h"
 +#include "device/bluetooth/bluetooth_export.h"
 +
 +#if defined(__OBJC__)
@@ -1464,6 +1461,10 @@ index 0000000000..338bb69c75
 +    bool has_usage_description) {
 +  return authorization_undetermined && has_usage_description;
 +}
++// Makes macOS ask for Bluetooth, once per process and off the UI thread. Call it
++// only where a person started something that needs Bluetooth, never because an
++// adapter was created: getAvailability() and getClientCapabilities() create one
++// while a page loads.
 +DEVICE_BLUETOOTH_EXPORT bool ShaarMaybeTriggerBluetoothPermissionPrompt();
 +
 +// Runs |task| now when this thread may call IOBluetooth. Posts it to a
@@ -1472,9 +1473,11 @@ index 0000000000..338bb69c75
 +void ShaarPostIOBluetooth(base::OnceClosure task);
 +
 +// Tests pass nullopt to read the real process. Production calls pass nothing.
++// Also forgets that macOS was asked.
 +DEVICE_BLUETOOTH_EXPORT void ShaarSetBluetoothGateForTesting(
-+    std::optional<bool> authorization_allowed,
++    std::optional<BluetoothAdapter::PermissionStatus> authorization,
 +    std::optional<bool> has_usage_description);
++DEVICE_BLUETOOTH_EXPORT bool ShaarBluetoothPromptWasTriggeredForTesting();
 +
 +#if defined(__OBJC__)
 +// Allocates IOBluetoothDeviceInquiry only when this thread may call
@@ -1488,10 +1491,10 @@ index 0000000000..338bb69c75
 +#endif  // DEVICE_BLUETOOTH_SHAAR_BLUETOOTH_IO_GATE_H_
 diff --git a/device/bluetooth/shaar_bluetooth_io_gate.mm b/device/bluetooth/shaar_bluetooth_io_gate.mm
 new file mode 100644
-index 0000000000..c40de5b10a
+index 0000000000..7921e16e9c
 --- /dev/null
 +++ b/device/bluetooth/shaar_bluetooth_io_gate.mm
-@@ -0,0 +1,161 @@
+@@ -0,0 +1,168 @@
 +// Copyright 2026 The Chromium Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -1524,8 +1527,9 @@ index 0000000000..c40de5b10a
 +  return runner;
 +}
 +
-+std::optional<bool> g_authorization_override;
++std::optional<BluetoothAdapter::PermissionStatus> g_authorization_override;
 +std::optional<bool> g_usage_override;
++std::atomic_bool g_prompt_triggered{false};
 +
 +using ResponsiblePIDFunction = pid_t (*)(pid_t);
 +
@@ -1578,16 +1582,18 @@ index 0000000000..c40de5b10a
 +  return has_description;
 +}
 +
++BluetoothAdapter::PermissionStatus Authorization() {
++  return g_authorization_override.has_value()
++             ? *g_authorization_override
++             : GetMacBluetoothPermissionStatus();
++}
++
 +bool AuthorizationAllowed() {
-+  if (g_authorization_override.has_value())
-+    return *g_authorization_override;
-+  return GetMacBluetoothPermissionStatus() ==
-+         BluetoothAdapter::PermissionStatus::kAllowed;
++  return Authorization() == BluetoothAdapter::PermissionStatus::kAllowed;
 +}
 +
 +bool AuthorizationUndetermined() {
-+  return GetMacBluetoothPermissionStatus() ==
-+         BluetoothAdapter::PermissionStatus::kUndetermined;
++  return Authorization() == BluetoothAdapter::PermissionStatus::kUndetermined;
 +}
 +
 +}  // namespace
@@ -1607,8 +1613,7 @@ index 0000000000..c40de5b10a
 +          AuthorizationUndetermined(), ResponsibleProcessHasUsageDescription())) {
 +    return false;
 +  }
-+  static std::atomic_bool requested{false};
-+  if (requested.exchange(true, std::memory_order_acq_rel))
++  if (g_prompt_triggered.exchange(true, std::memory_order_acq_rel))
 +    return false;
 +  BluetoothIOTaskRunner()->PostTask(FROM_HERE, base::BindOnce([] {
 +    if (AuthorizationUndetermined() &&
@@ -1640,10 +1645,15 @@ index 0000000000..c40de5b10a
 +}
 +
 +void ShaarSetBluetoothGateForTesting(
-+    std::optional<bool> authorization_allowed,
++    std::optional<BluetoothAdapter::PermissionStatus> authorization,
 +    std::optional<bool> has_usage_description) {
-+  g_authorization_override = authorization_allowed;
++  g_authorization_override = authorization;
 +  g_usage_override = has_usage_description;
++  g_prompt_triggered = false;
++}
++
++bool ShaarBluetoothPromptWasTriggeredForTesting() {
++  return g_prompt_triggered.load(std::memory_order_acquire);
 +}
 +
 +IOBluetoothDeviceInquiry* ShaarAllocateDeviceInquiry(id delegate) {

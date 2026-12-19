@@ -57,7 +57,9 @@ def extension_list(steps: Steps) -> None:
 def install(steps: Steps) -> bool:
     browser = steps.browser
     browser.enter_address(STORE)
-    add = find(browser, "Add to ", "AXButton", prefix=True, timeout=40)
+    add = find(browser, "Add to Chrome", "AXButton", timeout=40)
+    if find(browser, "No thanks", "AXButton", timeout=5):  # The store's advert covers its own button.
+        press(browser, "No thanks", "AXButton")
     steps.shoot("store")
     if not add:
         steps.not_tested("install", "the store showed no Add button")
@@ -74,7 +76,7 @@ def install(steps: Steps) -> bool:
     steps.check("control: Cancel installs nothing", find(browser, "No Extensions", timeout=5))
     browser.desktop.key("escape")
     time.sleep(1)
-    press(browser, "Add to ", "AXButton", prefix=True, timeout=20)
+    press(browser, "Add to Chrome", "AXButton", timeout=20)
     press(browser, CONSENT, "AXButton", timeout=30)
     time.sleep(8)
     steps.shoot("installed")

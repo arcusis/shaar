@@ -24,7 +24,7 @@ from evidence import Evidence
 from site_server import Handler
 
 
-KEY_CODES = {"comma": 43, "n": 45, "r": 15, "y": 16}
+KEY_CODES = {"comma": 43, "m": 46, "n": 45, "r": 15, "s": 1, "y": 16}
 TAB = "sidebar-tab-select-"
 RESTORE = "Restore Session"
 SLEEP_SETTING = "settings-sleep-inactive-tabs"

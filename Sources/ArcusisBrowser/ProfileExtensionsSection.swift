@@ -398,6 +398,13 @@ private struct ExtensionInstallStatus: View {
 
 struct ExtensionDetails: View {
   static let detailsHeadingTraits: AccessibilityTraits = .isHeader
+
+  static func privateWindowsStatusSummary(
+    language: BrowserLanguage = .currentLaunchLanguage
+  ) -> String {
+    BrowserLocalization.string(
+      "Extensions are disabled in private windows.", table: "Settings", language: language)
+  }
   let model: ExtensionManagerModel
   let item: ManagedExtension
   let pageOrigin: () -> String?
@@ -491,14 +498,22 @@ struct ExtensionDetails: View {
 
           Divider()
 
-          Toggle(
-            SettingsL10n.string("Allow in private windows"),
-            isOn: Binding(
-              get: { item.incognitoEnabled == true },
-              set: { model.setIncognitoEnabled(item.id, enabled: $0) })
-          )
-          .toggleStyle(.checkbox)
-          .disabled(!item.mayDisable)
+          HStack(alignment: .center, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+              Text(SettingsL10n.string("Private Windows"))
+                .font(.callout.weight(.medium))
+                .accessibilityAddTraits(Self.detailsHeadingTraits)
+              Text(Self.privateWindowsStatusSummary())
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            Text(SettingsL10n.string("Disabled"))
+              .font(.caption.weight(.medium))
+              .foregroundStyle(.secondary)
+          }
+          .accessibilityElement(children: .combine)
           .accessibilityIdentifier("settings.extensions.privateWindows")
         }
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -220,8 +220,32 @@ def notify(case: PromptCase, page: str, button: str, title: str, shown_event: st
     case.shoot("clicked")
     case.check("the site learns of the click", clicked)
     state = case.site.state(page, timeout=3)
-    case.check("the click brings the sending tab to the front", state and not state["hidden"] and state["focused"],
-               state and {"hidden": state["hidden"], "focused": state["focused"]})
+    case.check("the click brings the sending tab to the front", state and not state["hidden"])
+    keyboard = keyboard_after_click(case, page, title)
+    case.check("the tab has the keyboard after the click", keyboard["right after the click"], keyboard)
+
+
+def keyboard_after_click(case: PromptCase, page: str, title: str) -> dict[str, bool]:
+    """Whether a typed key reaches the page, and if not, what gives the keyboard back."""
+    def typed() -> bool:
+        started = time.time()
+        case.desktop.type("k")
+        return bool(case.site.wait(page, "keydown", since=started, timeout=2))
+
+    found = {"right after the click": typed(), "banner still on screen": bool(banner(case, title))}
+    front = next((item["owner"] for item in case.desktop.windows() if item["layer"] == 0), None)
+    case.evidence.save(case.case, "after-click.json", {
+        "session": case.desktop.session(), "front window": front, "page": case.site.state(page),
+        "windows": [[item["owner"], item["layer"], item["frame"]] for item in case.desktop.windows()]})
+    if not found["right after the click"]:
+        time.sleep(5)
+        found["5 seconds later"] = typed()
+        close_alerts(case)
+        found["after closing the banner"] = typed()
+        case.browser.give_keyboard_back()
+        found["after a click on the page"] = typed()
+    close_alerts(case)
+    return found
 
 
 def run(browser: Browser, evidence: Evidence) -> None:

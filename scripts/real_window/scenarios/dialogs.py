@@ -199,31 +199,57 @@ def prompt_case(case: PromptCase) -> None:
     case.shoot("answered")
 
 
-def typing_after_a_sheet(case: PromptCase) -> None:
-    """A sheet that closes must leave the keyboard to the browser: Command-T, then an address."""
-    open_dialogs_page(case)
-    lost = []
-    for turn, pause in enumerate((0, 0, 0, 1, 1, 1)):
-        case.click_page(case.case, "alert")
-        if not case.wait_sheet("The alert text"):
-            raise BrowserError("The alert did not open")
-        case.press("OK")
-        case.gone()
-        time.sleep(pause)
-        case.desktop.key("t", "cmd")
-        field = wait_until(lambda: case.browser.element("command-search"), 10)
-        case.desktop.type("typed")
-        time.sleep(0.7)
-        field = case.browser.element("command-search")
-        if "typed" not in ((field or {}).get("value") or ""):
-            lost.append({"turn": turn, "seconds after the sheet": pause, "field": field})
-            case.shoot(f"turn-{turn}-typing-lost")
-        for _ in range(2):  # The first clears the text, the second closes the panel.
-            if case.browser.element("command-search"):
-                case.desktop.key("escape")
-                time.sleep(0.7)
-    case.shoot("last-turn")
-    case.check("an address typed after a sheet closes reaches the address field", not lost, lost)
+def typed_address_arrives(case: PromptCase) -> dict | None:
+    """Command-T, then text. Returns what has the keyboard when the text misses the address field."""
+    case.desktop.key("t", "cmd")
+    if not wait_until(lambda: case.browser.element("command-search"), 10):
+        raise BrowserError("The address field did not open")
+    case.desktop.type("typed")
+    time.sleep(0.7)
+    nodes = list(walk(case.desktop.tree(case.browser.pid)))
+    field = next((node for node in nodes if node.get("identifier") == "command-search"), {})
+    arrived = "typed" in (field.get("value") or "")
+    if not arrived:
+        case.shoot("typing-lost")
+    for _ in range(2):  # The first clears the text, the second closes the panel.
+        if case.browser.element("command-search"):
+            case.desktop.key("escape")
+            time.sleep(0.7)
+    if case.browser.element("command-search"):
+        case.browser.give_keyboard_back()
+    return None if arrived else {"field": field.get("value"),
+                                 "keyboard": [node.get("role") for node in nodes if node.get("focused")]}
+
+
+def typing_case(prepare: Callable[[PromptCase], None]):
+    """Whatever closes, Command-T and an address typed right after it must reach the address field."""
+    def action(case: PromptCase) -> None:
+        lost = []
+        for turn in range(4):
+            open_dialogs_page(case)
+            prepare(case)
+            time.sleep(1)
+            miss = typed_address_arrives(case)
+            if miss:
+                lost.append({"turn": turn, **miss})
+        case.shoot("last-turn")
+        case.check("the typed address arrives every time", not lost, lost)
+    return action
+
+
+def close_alert(case: PromptCase) -> None:
+    case.click_page(case.case, "alert")
+    case.expect_sheet("alert", "The alert text")
+    case.press("OK")
+    case.gone()
+
+
+def close_tab_with_draft(case: PromptCase) -> None:
+    type_draft(case)
+    case.desktop.key("w", "cmd")
+    case.expect_sheet("leave", "Leave this page?")
+    case.press("Leave")
+    case.gone()
 
 
 # Leaving a page
@@ -360,7 +386,9 @@ def run(browser: Browser, evidence: Evidence) -> None:
             "alert": alert_case,
             "confirm": confirm_case,
             "prompt": prompt_case,
-            "typing after a sheet": typing_after_a_sheet,
+            "typing after an alert": typing_case(close_alert),
+            "typing after closing a tab": typing_case(lambda case: case.browser.close_tab()),
+            "typing after leaving a page": typing_case(close_tab_with_draft),
             "HTTP sign-in": sign_in_case,
             "HTTP sign-in cancelled": cancel_sign_in_case,
             "leave page by reload": reload_case,

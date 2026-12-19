@@ -117,6 +117,7 @@ def share_screen(case: PromptCase) -> None:
         case.press("Cancel")
         return
     started = case.press(screens[0])
+    case.evidence.save(case.case, "macos.json", allow_system_prompt(case, "screen", 8))
     shared = case.site.wait(PAGE, "shared", since=started, timeout=8)
     case.shoot("shared")
     case.check("the page receives a stream", shared, (shared or {}).get("data"))

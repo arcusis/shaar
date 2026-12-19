@@ -116,7 +116,10 @@ def open_at(case: PromptCase, origin: str, page: str) -> None:
 def permission_case(name: str):
     def action(case: PromptCase) -> None:
         if name == "geolocation":
+            if not case.browser.quit():
+                raise BrowserError("The app did not quit")
             switch_location_services_on()
+            case.browser.launch()
         refused = f"{name}-refused"
         open_at(case, case.site.other_origin, refused)
         if name == "camera" and not capture_devices()["SPCameraDataType"]:

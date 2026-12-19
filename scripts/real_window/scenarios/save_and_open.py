@@ -16,7 +16,6 @@ from browser import Browser, BrowserError
 from desktop import center, wait_until
 from evidence import Evidence
 from site_server import PAGES
-from scenarios.upload import FOLDER as UPLOADS
 from steps import Case, app_nodes, go_to, run_cases, save_in_panel, wait_for_control, wait_for_file
 
 
@@ -134,14 +133,41 @@ def write_pages(folder: Path, pages: dict[str, str]) -> Path:
     return folder / next(iter(pages))
 
 
+def open_panel_chrome(tree: dict) -> tuple[list[str], list[str]]:
+    """Buttons and upload-worded title, prompt or button text from the open panel chrome only."""
+    panel = next(
+        (child for child in tree.get("children", [])
+         if child.get("identifier") == "open-panel" or child.get("subrole") == "AXDialog"),
+        None,
+    )
+    if not panel:
+        return [], []
+    buttons: list[str] = []
+    upload: list[str] = []
+
+    def inspect(node: dict) -> None:
+        role = node.get("role")
+        if role in ("AXBrowser", "AXOutline"):
+            return
+        if role == "AXButton" and node.get("title"):
+            buttons.append(node["title"])
+        if role in ("AXWindow", "AXSheet", "AXDialog", "AXButton", "AXStaticText"):
+            for text in (node.get("title"), node.get("value")):
+                if isinstance(text, str) and "upload" in text.lower():
+                    upload.append(text)
+        for child in node.get("children", []):
+            inspect(child)
+
+    inspect(panel)
+    return buttons, upload
+
+
 def open_one_file(case: Case) -> None:
     case.browser.open("/plain.html?name=before-one", "before-one")
     case.check("control: the page before has another colour", not shows_colour(case, LOCAL_COLOUR, "before"))
     tabs = tab_count(case)
     choose_files(case, write_pages(FOLDER / "one", {"first.html": LOCAL_PAGES["first.html"]}))
-    buttons = [node["title"] for node in app_nodes(case) if node.get("role") == "AXButton" and node.get("title")]
-    upload = [text for node in app_nodes(case) for text in (node.get("value"), node.get("title"))
-              if text and "upload" in text.lower() and text != UPLOADS.name]
+    buttons, upload = open_panel_chrome(case.desktop.tree(case.browser.pid))
     case.check("the panel offers to open, not to upload", "Open" in buttons and not upload,
                {"buttons": buttons, "upload": upload})
     case.desktop.key("return")

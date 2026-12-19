@@ -29,6 +29,7 @@ import run as runner
 import select_runs
 import site_server
 import steps
+from scenarios import save_and_open
 
 
 class VerdictTests(unittest.TestCase):
@@ -109,6 +110,59 @@ class SiteTests(unittest.TestCase):
         for page in pages:
             with self.subTest(page=page.name):
                 self.assertIn('src="/report.js"', page.read_text(encoding="utf-8"))
+
+
+class OpenPanelChromeTests(unittest.TestCase):
+    def panel_tree(self, title="Open File", ok_title="Open", prompt=None):
+        children = [
+            {
+                "role": "AXBrowser",
+                "children": [{"role": "AXTextField", "value": "Shaar upload files"}],
+            },
+            {
+                "role": "AXOutline",
+                "children": [{"role": "AXStaticText", "value": "Upload folder"}],
+            },
+            {"role": "AXButton", "identifier": "CancelButton", "title": "Cancel"},
+            {"role": "AXButton", "identifier": "OKButton", "title": ok_title},
+        ]
+        if prompt is not None:
+            children.insert(0, {"role": "AXStaticText", "value": prompt})
+        return {
+            "role": "AXApplication",
+            "children": [
+                {
+                    "role": "AXWindow",
+                    "subrole": "AXDialog",
+                    "identifier": "open-panel",
+                    "title": title,
+                    "children": [{"role": "AXSplitGroup", "children": children}],
+                },
+                {
+                    "role": "AXWindow",
+                    "subrole": "AXStandardWindow",
+                    "title": "Upload",
+                    "children": [],
+                },
+            ],
+        }
+
+    def test_ignores_file_browser_and_sidebar_entries(self):
+        buttons, upload = save_and_open.open_panel_chrome(self.panel_tree())
+        self.assertEqual(buttons, ["Cancel", "Open"])
+        self.assertEqual(upload, [])
+
+    def test_catches_upload_in_button_title_or_prompt(self):
+        buttons, upload = save_and_open.open_panel_chrome(self.panel_tree(ok_title="Upload"))
+        self.assertEqual(buttons, ["Cancel", "Upload"])
+        self.assertEqual(upload, ["Upload"])
+
+        _, title_upload = save_and_open.open_panel_chrome(self.panel_tree(title="Upload File"))
+        self.assertEqual(title_upload, ["Upload File"])
+
+        _, prompt_upload = save_and_open.open_panel_chrome(
+            self.panel_tree(prompt="Choose files to upload"))
+        self.assertEqual(prompt_upload, ["Choose files to upload"])
 
 
 class PrintedPageTests(unittest.TestCase):

@@ -25,6 +25,7 @@ STYLESHEET_COLOUR, LOCAL_COLOUR = (40, 160, 90), (40, 80, 200)
 SINGLE_FILE, HTML_ONLY = "Web Page, Single File", "Web Page, HTML Only"
 LOCAL_PAGES = {"first.html": "First local page", "second.html": "Second local page"}
 HEBREW_PAGE = {"עמוד מקומי.html": "Local page with a Hebrew name"}
+OPEN_FAILURE_NOTICE = "This tab could not be opened. Try reloading it."
 
 
 def open_save_panel(case: Case) -> None:
@@ -162,6 +163,37 @@ def open_panel_chrome(tree: dict) -> tuple[list[str], list[str]]:
     return buttons, upload
 
 
+def check_notice_clears_on_switch(case: Case, tab_label: str) -> None:
+    """When a file tab fails to open, switching to a working tab clears the tab-scoped notice."""
+    if not case.browser.element(OPEN_FAILURE_NOTICE):
+        return
+    target = next(
+        (node for node in case.browser.elements("sidebar-tab-select-")
+         if node.get("label") == tab_label and node.get("frame")),
+        None,
+    )
+    if not target:
+        case.check("a failed-tab notice clears when switching to another tab", False,
+                   f"tab {tab_label!r} not found")
+        return
+    case.desktop.click(*center(target["frame"]))
+    cleared = wait_until(lambda: not case.browser.element(OPEN_FAILURE_NOTICE), 3, 0.3)
+    time.sleep(0.5)
+    case.look("switched-from-failed-tab")
+    case.check("a failed-tab notice clears when switching to another tab", bool(cleared))
+
+
+def check_notice_clears_on_close(case: Case) -> None:
+    """When a file tab fails to open, closing that tab clears the tab-scoped notice."""
+    if not case.browser.element(OPEN_FAILURE_NOTICE):
+        return
+    case.desktop.key("w", "cmd")
+    cleared = wait_until(lambda: not case.browser.element(OPEN_FAILURE_NOTICE), 3, 0.3)
+    time.sleep(0.5)
+    case.look("closed-failed-tab")
+    case.check("a failed-tab notice clears when closing the failed tab", bool(cleared))
+
+
 def open_one_file(case: Case) -> None:
     case.browser.open("/plain.html?name=before-one", "before-one")
     case.check("control: the page before has another colour", not shows_colour(case, LOCAL_COLOUR, "before"))
@@ -173,6 +205,7 @@ def open_one_file(case: Case) -> None:
     case.desktop.key("return")
     check_file_page(case, LOCAL_PAGES["first.html"], LOCAL_COLOUR)
     case.check("the file gets a tab", tab_count(case) == tabs + 1, [tabs, tab_count(case)])
+    check_notice_clears_on_switch(case, "Plain page")
 
 
 def open_two_files(case: Case) -> None:
@@ -189,6 +222,7 @@ def open_hebrew_name(case: Case) -> None:
     choose_files(case, write_pages(FOLDER / "hebrew", HEBREW_PAGE))
     case.desktop.key("return")
     check_file_page(case, next(iter(HEBREW_PAGE.values())), LOCAL_COLOUR)
+    check_notice_clears_on_close(case)
 
 
 def open_saved_page(case: Case) -> None:

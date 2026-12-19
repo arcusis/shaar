@@ -141,6 +141,7 @@ struct FirstRunSetupView: View {
             ? Color.white.opacity(0.08) : Color.black.opacity(0.08)
         )
         .frame(width: 1)
+        .ignoresSafeArea(.container, edges: .top)
       VStack(alignment: .leading, spacing: 0) {
         progress
         VStack(alignment: .leading, spacing: 18) {
@@ -206,59 +207,71 @@ struct FirstRunSetupView: View {
     .accessibilityHidden(true)
   }
 
-  private var brandPanel: some View {
-    ZStack {
-      LinearGradient(
-        colors: [Self.brandDeepTop, Self.brandDeepBottom],
-        startPoint: .topLeading, endPoint: .bottomTrailing)
-      RadialGradient(
-        colors: [activeAccent.opacity(0.36), activeAccent.opacity(0.08), .clear],
-        center: UnitPoint(x: 0.36, y: 0.32),
-        startRadius: 8, endRadius: 210)
-      RadialGradient(
-        colors: [Color.white.opacity(0.08), .clear],
-        center: .topLeading,
-        startRadius: 0, endRadius: 180)
-      VStack(alignment: .leading, spacing: 0) {
-        Spacer().frame(height: 52)
-        ZStack {
-          Circle()
-            .fill(activeAccent.opacity(0.24))
-            .frame(width: 96, height: 96)
-            .blur(radius: 18)
-          Image(nsImage: Self.brandIcon)
-            .resizable()
-            .interpolation(.high)
-            .frame(width: 78, height: 78)
-            .shadow(color: Color.black.opacity(0.42), radius: 16, x: 0, y: 10)
-            .shadow(color: activeAccent.opacity(0.25), radius: 22, x: 0, y: 2)
-        }
-        .accessibilityHidden(true)
-        if step == .space {
-          liveSpacePreview
-            .padding(.top, 26)
-            .transition(.opacity)
-        }
-        Spacer()
-        VStack(alignment: .leading, spacing: 6) {
-          Text(verbatim: "שער")
-            .font(.system(size: 46, weight: .semibold, design: .rounded))
-            .foregroundStyle(
-              LinearGradient(
-                colors: [.white, Color.white.opacity(0.84)],
-                startPoint: .top, endPoint: .bottom))
-          Text(SettingsL10n.string("A gateway to your web."))
-            .font(.system(size: 15, weight: .regular))
-            .foregroundStyle(.white.opacity(0.76))
-        }
+  /// Reaches the window's top edge, behind the title bar. The glow stays behind the icon, which
+  /// starts below the title bar.
+  private var brandBackdrop: some View {
+    GeometryReader { panel in
+      let titleBar = panel.safeAreaInsets.top
+      let glowCenter = UnitPoint(
+        x: 0.36, y: (titleBar + panel.size.height * 0.32) / (titleBar + panel.size.height))
+      ZStack {
+        LinearGradient(
+          colors: [Self.brandDeepTop, Self.brandDeepBottom],
+          startPoint: .topLeading, endPoint: .bottomTrailing)
+        RadialGradient(
+          colors: [activeAccent.opacity(0.36), activeAccent.opacity(0.08), .clear],
+          center: glowCenter,
+          startRadius: 8, endRadius: 210)
+        RadialGradient(
+          colors: [Color.white.opacity(0.08), .clear],
+          center: .topLeading,
+          startRadius: 0, endRadius: 180)
       }
-      .padding(.horizontal, 30)
-      .padding(.bottom, 30)
-      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+      .ignoresSafeArea(.container, edges: .top)
     }
+  }
+
+  private var brandPanel: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      Spacer().frame(height: 52)
+      ZStack {
+        Circle()
+          .fill(activeAccent.opacity(0.24))
+          .frame(width: 96, height: 96)
+          .blur(radius: 18)
+        Image(nsImage: Self.brandIcon)
+          .resizable()
+          .interpolation(.high)
+          .frame(width: 78, height: 78)
+          .shadow(color: Color.black.opacity(0.42), radius: 16, x: 0, y: 10)
+          .shadow(color: activeAccent.opacity(0.25), radius: 22, x: 0, y: 2)
+      }
+      .accessibilityHidden(true)
+      if step == .space {
+        liveSpacePreview
+          .padding(.top, 26)
+          .transition(.opacity)
+      }
+      Spacer()
+      VStack(alignment: .leading, spacing: 6) {
+        Text(verbatim: "שער")
+          .font(.system(size: 46, weight: .semibold, design: .rounded))
+          .foregroundStyle(
+            LinearGradient(
+              colors: [.white, Color.white.opacity(0.84)],
+              startPoint: .top, endPoint: .bottom))
+        Text(SettingsL10n.string("A gateway to your web."))
+          .font(.system(size: 15, weight: .regular))
+          .foregroundStyle(.white.opacity(0.76))
+      }
+    }
+    .padding(.horizontal, 30)
+    .padding(.bottom, 30)
+    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     .frame(width: 280)
     .frame(maxHeight: .infinity)
     .clipped()
+    .background { brandBackdrop }
   }
 
   private var liveSpacePreview: some View {

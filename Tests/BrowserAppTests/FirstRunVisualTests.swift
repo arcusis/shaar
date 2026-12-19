@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import AppKit
+import BrowserCore
 import XCTest
 
 @testable import ArcusisBrowser
@@ -49,5 +50,31 @@ final class FirstRunVisualTests: XCTestCase {
       size: NSSize(width: 760, height: 500), appearance: .aqua, to: destination)
     XCTAssertEqual(image.pixelsWide, 760)
     XCTAssertGreaterThan(try Data(contentsOf: destination).count, 50_000)
+  }
+
+  func testBrandPanelFillsTheTitleBar() throws {
+    let output = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: output) }
+    for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+      let window = FirstRunSetupWindow(
+        store: BrowserStore.preview(showCommand: false), marker: output, location: .installed
+      ).window
+      window.appearance = NSAppearance(named: appearance)
+      defer { window.close() }
+      let host = try XCTUnwrap(window.contentView)
+      host.layoutSubtreeIfNeeded()
+      RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+      host.layoutSubtreeIfNeeded()
+      XCTAssertGreaterThan(host.safeAreaInsets.top, 0, "The window has a title bar to fill")
+
+      let image = try VisualCapture.render(host, to: output)
+      let panelColumn = BrowserLanguage.currentLaunchLanguage.isRightToLeft ? 620 : 140
+      for row in [2, Int(host.safeAreaInsets.top) - 2, Int(host.safeAreaInsets.top) + 2] {
+        let color = try XCTUnwrap(
+          image.colorAt(x: panelColumn, y: row)?.usingColorSpace(.deviceRGB))
+        XCTAssertLessThan(color.redComponent, 0.25, "\(appearance.rawValue), row \(row)")
+        XCTAssertGreaterThan(color.greenComponent, color.redComponent + 0.05)
+      }
+    }
   }
 }

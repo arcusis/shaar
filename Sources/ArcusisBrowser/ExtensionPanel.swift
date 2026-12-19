@@ -453,3 +453,16 @@ final class ExtensionPopupContainerView: NSView {
     }
   }
 }
+
+extension ExtensionPopupContainerView: NSMenuItemValidation {
+  @objc func pasteAsPlainText(_ sender: Any?) {
+    PasteAndMatchStyleBridge.perform(inside: self, from: sender)
+  }
+
+  func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+    if menuItem.action == PasteAndMatchStyleBridge.pasteAsPlainTextSelector {
+      return PasteAndMatchStyleBridge.validate(menuItem, inside: self)
+    }
+    return menuItem.isEnabled
+  }
+}

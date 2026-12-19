@@ -306,6 +306,61 @@ enum KeyboardLayoutKey {
   }
 }
 
+/// Bridges AppKit's `pasteAsPlainText:` Edit menu item to Chromium's `pasteAndMatchStyle:`
+/// responder action so menu validation and keyboard shortcuts work in web pages while native
+/// `NSTextView` fields continue handling `pasteAsPlainText:` directly.
+@MainActor
+enum PasteAndMatchStyleBridge {
+  static let pasteAsPlainTextSelector = NSSelectorFromString("pasteAsPlainText:")
+  static let pasteAndMatchStyleSelector = NSSelectorFromString("pasteAndMatchStyle:")
+
+  static func target(inside container: NSView, from firstResponder: NSResponder? = nil)
+    -> NSResponder?
+  {
+    var match: NSResponder?
+    var current = firstResponder ?? container.window?.firstResponder
+    while let candidate = current {
+      if candidate === container {
+        return match
+      }
+      if match == nil, candidate.responds(to: pasteAndMatchStyleSelector) {
+        match = candidate
+      }
+      current = candidate.nextResponder
+    }
+    return nil
+  }
+
+  static func validateTarget(_ target: NSObject, action: Selector, item: NSMenuItem) -> Bool {
+    let validationItem: NSMenuItem
+    if item.action == action {
+      validationItem = item
+    } else {
+      let proxy = NSMenuItem(title: item.title, action: action, keyEquivalent: item.keyEquivalent)
+      proxy.tag = item.tag
+      validationItem = proxy
+    }
+    if let validator = target as? NSMenuItemValidation {
+      return validator.validateMenuItem(validationItem)
+    }
+    if let validator = target as? NSUserInterfaceValidations {
+      return validator.validateUserInterfaceItem(validationItem)
+    }
+    return true
+  }
+
+  static func validate(_ menuItem: NSMenuItem, inside container: NSView) -> Bool {
+    guard let target = target(inside: container) else { return false }
+    return validateTarget(target, action: pasteAndMatchStyleSelector, item: menuItem)
+  }
+
+  @discardableResult
+  static func perform(inside container: NSView, from sender: Any?) -> Bool {
+    guard let target = target(inside: container) else { return false }
+    return NSApp.sendAction(pasteAndMatchStyleSelector, to: target, from: sender)
+  }
+}
+
 @MainActor
 enum ShortcutPageRouting {
   static func route(_ event: NSEvent, menu: NSMenu, responder: NSResponder?) -> Bool {
@@ -344,10 +399,14 @@ enum ShortcutPageRouting {
         else { continue }
         // isEnabled dates from AppKit's last look at the menu, so a target that can answer is asked.
         // A wrong refusal is final while a picture-in-picture window has the keyboard, because
-        // Chromium keeps the event from AppKit's menus (#3986).
-        guard
-          (item.target as? NSMenuItemValidation)?.validateMenuItem(item) ?? item.isEnabled
-        else { continue }
+        // Chromium keeps the event from AppKit's menus (#3986). Auto-enabled responder items
+        // (target == nil) may likewise carry a stale isEnabled == false before focus moves into a
+        // page or text field, so they are validated live against the responder chain below (#4034).
+        let responderAutoEnabled = item.target == nil && section.autoenablesItems
+        let itemAvailable =
+          (item.target as? NSMenuItemValidation)?.validateMenuItem(item)
+          ?? (item.isEnabled || responderAutoEnabled)
+        guard itemAvailable else { continue }
         guard let action = item.action else { return false }
         if let target = item.target {
           return NSApp.sendAction(action, to: target, from: item)
@@ -355,9 +414,9 @@ enum ShortcutPageRouting {
         if dispatchResponderAction(action, responder: responder, from: item) {
           return true
         }
-        if action == NSSelectorFromString("pasteAsPlainText:") {
+        if action == PasteAndMatchStyleBridge.pasteAsPlainTextSelector {
           return dispatchResponderAction(
-            NSSelectorFromString("pasteAndMatchStyle:"), responder: responder, from: item)
+            PasteAndMatchStyleBridge.pasteAndMatchStyleSelector, responder: responder, from: item)
         }
         return false
       }
@@ -368,17 +427,36 @@ enum ShortcutPageRouting {
   private static func dispatchResponderAction(
     _ action: Selector, responder: NSResponder?, from sender: Any?
   ) -> Bool {
-    if NSApp.sendAction(action, to: nil, from: sender) {
-      return true
+    if let target = responderTarget(for: action, responder: responder) {
+      if let item = sender as? NSMenuItem,
+        !PasteAndMatchStyleBridge.validateTarget(target, action: action, item: item)
+      {
+        return false
+      }
+      return NSApp.sendAction(action, to: target, from: sender)
     }
+    if let target = NSApp.target(forAction: action, to: nil, from: sender) as? NSObject {
+      if let item = sender as? NSMenuItem,
+        !PasteAndMatchStyleBridge.validateTarget(target, action: action, item: item)
+      {
+        return false
+      }
+      return NSApp.sendAction(action, to: target, from: sender)
+    }
+    return false
+  }
+
+  private static func responderTarget(
+    for action: Selector, responder: NSResponder?
+  ) -> NSResponder? {
     var current = responder
     while let candidate = current {
       if candidate.responds(to: action) {
-        return NSApp.sendAction(action, to: candidate, from: sender)
+        return candidate
       }
       current = candidate.nextResponder
     }
-    return false
+    return nil
   }
 }
 

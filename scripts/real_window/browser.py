@@ -10,6 +10,7 @@ from pathlib import Path
 import os
 import plistlib
 import shutil
+import signal
 import subprocess
 import time
 
@@ -64,6 +65,18 @@ class Browser:
         self.desktop.key("q", "cmd")
         stopped = wait_until(lambda: not self.running(), 20)
         return bool(stopped)
+
+    def start_clean(self) -> None:
+        """A new profile after a failed check, whatever state the app was left in.
+
+        A failed fullscreen can leave the app without the keyboard, so it no longer hears Command-Q.
+        """
+        if self.running() and not self.quit():
+            os.kill(self.pid, signal.SIGKILL)
+            wait_until(lambda: not self.running(), 20)
+        self.reset_profile()
+        self.launch()
+        self.skip_first_run()
 
     # Windows and controls
 

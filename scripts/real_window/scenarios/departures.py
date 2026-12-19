@@ -195,7 +195,4 @@ def run(browser: Browser, evidence: Evidence) -> None:
         except (BrowserError, DesktopError) as error:
             departure.view.shoot("9-stopped")
             departure.view.check("the case runs to its end", False, str(error))
-        browser.quit()
-        browser.reset_profile()
-        browser.launch()
-        browser.skip_first_run()
+        browser.start_clean()

@@ -96,6 +96,7 @@ class Rounds:
         self.fullscreen = FullscreenCase(browser, self.details, place.player)
         self.fullscreen.case = self.case
         self.entries = self.failures = 0
+        self.stopped = False
 
     def entry(self, number: int, label: str, leave) -> bool:
         """Enters, holds and leaves. Passes only if every check of it passed."""
@@ -120,10 +121,7 @@ class Rounds:
 
     def start_again(self) -> None:
         """After a failure the keyboard and stray windows are in an unknown state."""
-        self.browser.quit()
-        self.browser.reset_profile()
-        self.browser.launch()
-        self.browser.skip_first_run()
+        self.browser.start_clean()
         self.start()
 
     def run(self) -> None:
@@ -140,12 +138,12 @@ class Rounds:
         except (BrowserError, DesktopError) as error:
             self.fullscreen.shoot("9-stopped")
             self.evidence.check(self.case, "the case runs to its end", False, str(error))
-            self.failures += 1
+            self.stopped = True
         finally:
             self.evidence.save(self.case, "page-events.json", self.fullscreen.page_events())
             self.evidence.check(
                 self.case, f"{ROUNDS} rounds in a row without a failure",
-                not self.failures and self.entries == ROUNDS * len(ways),
+                not self.failures and not self.stopped and self.entries == ROUNDS * len(ways),
                 f"{self.entries - self.failures} of {self.entries} entries passed")
 
     def close(self) -> None:
@@ -162,10 +160,7 @@ def run(browser: Browser, evidence: Evidence) -> None:
         rounds = Rounds(browser, evidence, place)
         with busy_machine() if place.busy else contextlib.nullcontext():
             rounds.run()
-        if rounds.failures:
-            browser.quit()
-            browser.reset_profile()
-            browser.launch()
-            browser.skip_first_run()
+        if rounds.failures or rounds.stopped:
+            browser.start_clean()
         else:
             rounds.close()

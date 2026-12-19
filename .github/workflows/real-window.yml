@@ -28,7 +28,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: real-window-${{ github.event_name }}-${{ github.ref }}
+  group: real-window-${{ github.event_name }}-${{ github.ref }}-${{ inputs.candidate_run }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

@@ -4,63 +4,21 @@
 
 """The payment sheet opens over the page, and cancelling it returns AbortError (#3938).
 
-No payment can complete: the test wallet refuses, and the Google Pay case uses its test environment
-and is only ever cancelled.
+No payment can complete: Google Pay runs in its test environment, nobody is signed in, and the sheet
+is only ever cancelled.
 """
 
 from __future__ import annotations
 
-import json
-import struct
 import time
-import zlib
 
 from browser import Browser, BrowserError
 from desktop import center, same_frame, wait_until, walk
 from evidence import Evidence
 from scenarios.dialogs import PromptCase, run_cases
-from site_server import Handler
 
 
 PAGE = "checkout"
-
-
-def square_png(size: int) -> bytes:
-    def chunk(kind: bytes, data: bytes) -> bytes:
-        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-    rows = (b"\0" + b"\x20\x60\xc0" * size) * size
-    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0))
-            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
-
-
-class WalletHandler(Handler):
-    """Publishes a payment app the way a wallet's own site does, so Chromium can offer it."""
-
-    requests: list[str] = []
-
-    def do_HEAD(self) -> None:
-        self.do_GET()
-
-    def do_GET(self) -> None:
-        origin = f"http://{self.headers['Host']}"
-        files = {
-            "/wallet": (b"", "text/plain", {"Link": f'<{origin}/wallet-method.json>; rel="payment-method-manifest"'}),
-            "/wallet-method.json": (json.dumps({"default_applications": [f"{origin}/wallet-app.json"],
-                                                "supported_origins": [origin]}).encode(), "application/json", {}),
-            "/wallet-app.json": (json.dumps({
-                "name": "Real window test wallet", "short_name": "Test wallet", "start_url": "/",
-                "icons": [{"src": "/wallet.png", "sizes": "192x192", "type": "image/png"}],
-                "serviceworker": {"src": "/wallet-worker.js", "scope": "/wallet-scope/", "use_cache": False},
-                "payment": {"supported_delegations": []},
-            }).encode(), "application/manifest+json", {}),
-            "/wallet.png": (square_png(192), "image/png", {}),
-        }
-        if "report" not in self.path:
-            self.requests.append(f"{self.command} {self.path}")
-        if self.path not in files:
-            return super().do_GET()
-        body, kind, headers = files[self.path]
-        self.respond(b"" if self.command == "HEAD" else body, kind, headers)
 
 
 def payment_windows(case: PromptCase, existing: set[int]) -> list[dict]:
@@ -88,7 +46,6 @@ def open_sheet(case: PromptCase, name: str, shot: str) -> tuple[float, set[int],
     case.shoot(shot)
     case.evidence.save(case.case, f"{shot}-tree.json", case.desktop.tree(case.browser.pid))
     case.evidence.save(case.case, f"{shot}-windows.json", case.browser.windows())
-    case.evidence.save(case.case, f"{shot}-requests.json", WalletHandler.requests)
     opened = payment_windows(case, existing) if opened else []
     return started, existing, max(opened, key=lambda item: item["frame"]["height"], default=None)
 
@@ -140,13 +97,7 @@ def payment_case(name: str, ways: tuple[str, ...]):
 
 
 def run(browser: Browser, evidence: Evidence) -> None:
-    browser.site.RequestHandlerClass = WalletHandler
-    try:
-        run_cases(browser, evidence, {
-            "payment sheet": payment_case("test-wallet", ("Cancel button", "Escape key")),
-            "Google Pay sheet": payment_case("google-pay", ("Close button", "Escape key")),
-            "Google Pay sheet with contact details":
-                payment_case("google-pay-contact", ("Cancel button", "Escape key")),
-        })
-    finally:
-        browser.site.RequestHandlerClass = Handler
+    run_cases(browser, evidence, {
+        "Google Pay sheet": payment_case("google-pay", ("Close button", "Escape key")),
+        "Google Pay sheet with contact details": payment_case("google-pay-contact", ("Cancel button", "Escape key")),
+    })

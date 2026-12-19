@@ -8,7 +8,6 @@
   body { margin: 16px; background: #f4ecd8; font: 16px system-ui; }
   button { display: block; width: 240px; height: 36px; margin: 8px 0; }
 </style>
-<button id="test-wallet" type="button">Pay with the test wallet</button>
 <button id="google-pay" type="button">Google Pay, test environment</button>
 <button id="google-pay-contact" type="button">Google Pay with an email address</button>
 <p id="result">No answer yet</p>
@@ -29,8 +28,6 @@
     transactionInfo: { totalPriceStatus: 'FINAL', totalPrice: '1.00', currencyCode: 'USD', countryCode: 'US' },
   };
   const requests = {
-    'test-wallet': () => new PaymentRequest(
-      [{ supportedMethods: `${location.origin}/wallet` }], total, { requestPayerEmail: true }),
     'google-pay': () => new PaymentRequest(
       [{ supportedMethods: 'https://google.com/pay', data: googlePay }], total),
     'google-pay-contact': () => new PaymentRequest(

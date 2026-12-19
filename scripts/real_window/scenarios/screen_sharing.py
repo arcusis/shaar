@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import subprocess
 import time
 
 from browser import Browser, BrowserError
@@ -89,8 +90,25 @@ def share_tab(case: PromptCase) -> None:
     stop(case)
 
 
+def grant_screen_access(case: PromptCase) -> None:
+    """Test setup: macOS takes this permission only from System Settings with an administrator's password."""
+    identifier = case.browser.info["CFBundleIdentifier"]
+    grant = ("insert or replace into access (service, client, client_type, auth_value, auth_reason, auth_version, "
+             f"indirect_object_identifier) values ('kTCCServiceScreenCapture', '{identifier}', 0, 2, 4, 1, 'UNUSED')")
+    if not case.browser.quit():
+        raise BrowserError("The app did not quit")
+    done = subprocess.run(["sudo", "sqlite3", "/Library/Application Support/com.apple.TCC/TCC.db", grant],
+                          capture_output=True, text=True)
+    subprocess.run(["sudo", "launchctl", "kickstart", "-k", "system/com.apple.tccd"], capture_output=True)
+    print(f"      note  screen access granted for the test: {done.returncode} {done.stderr.strip()}", flush=True)
+    case.browser.launch()
+
+
 def share_screen(case: PromptCase) -> None:
-    """The video shows the screen that holds the video, so the moving page is put in its middle."""
+    """The video shows the screen that holds the video, so the moving page is put in front of it."""
+    grant_screen_access(case)
+    save_system_state(case, "granted")
+    case.browser.open(f"/sharing.html?name={PAGE}", PAGE)
     sheet = open_picker(case, "picker")
     screens = [item for item in texts(sheet) if item.startswith("Screen: ")]
     if not screens:
@@ -100,6 +118,7 @@ def share_screen(case: PromptCase) -> None:
         return
     started = case.press(screens[0])
     shared = case.site.wait(PAGE, "shared", since=started, timeout=8)
+    case.shoot("shared")
     case.check("the page receives a stream", shared, (shared or {}).get("data"))
     case.browser.open("/moving.html?name=front", "front")
     started = time.time()

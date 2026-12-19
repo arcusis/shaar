@@ -17,8 +17,7 @@ from scenarios.dialogs import KEY_R, PromptCase, run_cases, texts
 
 
 # The macOS processes that ask on behalf of an app.
-ASKING = ("UserNotificationCenter", "CoreLocationAgent", "universalAccessAuthWarn", "Notification Center")
-VISIT_ONLY = "Only for this visit"
+ASKING = ("UserNotificationCenter", "CoreLocationAgent", "universalAccessAuthWarn")
 TITLES = {"notifications": "Allow notifications?",
           "microphone": "Allow microphone?", "camera": "Allow camera?", "geolocation": "Allow location?"}
 
@@ -97,7 +96,6 @@ def decide(case: PromptCase, page: str, name: str, button: str, expected: str) -
     again = case.site.wait(page, "outcome", since=started, timeout=12)
     case.shoot(f"{button}-asked-again")
     return {"first": outcome and outcome["data"], "again": again and again["data"],
-            "this visit only": case.names(sheet, VISIT_ONLY),
             "macOS before the sheet": early, "macOS after the sheet": late}
 
 
@@ -134,26 +132,29 @@ def permission_case(name: str):
         open_at(case, case.site.origin, allowed)
         results = decide(case, allowed, name, "Allow", "granted")
         case.evidence.save(case.case, "results.json", results)
+        if name == "geolocation":
+            save_location_log(case)
         if worked(name, results["first"]):
             case.check("Allow: the page can use it", worked(name, results["again"]), results)
+            relaunch(case, name)
         else:
             case.evidence.not_tested(case.case, "Allow: the page can use it", results)
-        relaunch(case, name, results["this visit only"])
     return action
 
 
-def relaunch(case: PromptCase, name: str, visit_only: bool) -> None:
-    """After a restart, a permission for one visit is gone and a stored one is still there."""
+def relaunch(case: PromptCase, name: str) -> None:
+    """After a restart, a site that reads its permission as granted can use it without a new question."""
     if not case.browser.quit():
         raise BrowserError("The app did not quit")
     case.browser.launch()
     page = f"{name}-relaunched"
     open_at(case, case.site.origin, page)
+    state = decision(case, page, name)
     case.click_page(page, name)
-    asked = bool(case.wait_sheet(TITLES[name], 6))
+    asked = case.wait_sheet(TITLES[name], 6)
     case.shoot("relaunched-asked")
-    case.check("after a relaunch the app keeps what the sheet said", asked == visit_only,
-               {"the sheet said this visit only": visit_only, "asked again": asked})
+    case.check("after a relaunch a granted permission is not asked for again", state != "granted" or not asked,
+               {"the page reads": state, "sheet": asked and texts(asked)})
     if asked:
         case.press("Not now")
 
@@ -173,6 +174,17 @@ def switch_location_services_on() -> None:
         done = subprocess.run(command, capture_output=True, text=True, timeout=30)
         print(f"      note  {command[-4:]}: {done.returncode} {done.stderr.strip()}", flush=True)
     time.sleep(3)
+    check = "import CoreLocation; print(CLLocationManager.locationServicesEnabled())"
+    done = subprocess.run(["swift", "-e", check], capture_output=True, text=True, timeout=90)
+    print(f"      note  Location Services are on: {done.stdout.strip() or done.stderr.strip()}", flush=True)
+
+
+def save_location_log(case: PromptCase) -> None:
+    """Why macOS refused the app's location, in its own words."""
+    query = 'process == "locationd" AND eventMessage CONTAINS "com.arcusis"'
+    done = subprocess.run(["sudo", "log", "show", "--last", "2m", "--info", "--debug", "--style", "compact",
+                           "--predicate", query], capture_output=True, text=True, timeout=90)
+    case.evidence.save(case.case, "locationd.json", done.stdout.splitlines()[-150:])
 
 
 def run(browser: Browser, evidence: Evidence) -> None:

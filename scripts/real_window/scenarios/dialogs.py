@@ -15,7 +15,7 @@ import time
 from urllib.parse import quote
 
 from browser import Browser, BrowserError
-from desktop import DesktopError, center, same_frame, wait_until, walk
+from desktop import PROMPT_OWNERS, DesktopError, center, same_frame, wait_until, walk
 from evidence import Evidence
 from site_server import Handler
 
@@ -88,8 +88,15 @@ class PromptCase:
         raise BrowserError(f"No click reached {name!r}: {pressed and pressed['data']}")
 
     def refuse_system_prompts(self) -> None:
-        """macOS asks for Bluetooth and more on its own. Such a prompt would take the next keys."""
+        """macOS asks for Bluetooth and more on its own. Such a prompt would take the next keys.
+
+        A prompt behind the app's window is left alone: a click on it would land in the app.
+        """
         for _ in range(3):
+            windows = self.desktop.windows()
+            front = next((item for item in windows if item["layer"] == 0 or item["owner"] in PROMPT_OWNERS), None)
+            if not front or front["owner"] not in PROMPT_OWNERS:
+                return
             asked = self.desktop.dismiss_system_prompt()
             if asked is None:
                 return
@@ -190,6 +197,33 @@ def prompt_case(case: PromptCase) -> None:
            "typed answer")
     dialog(case, "prompt", "click Cancel", question, lambda: type_and(lambda: case.press("Cancel")), None)
     case.shoot("answered")
+
+
+def typing_after_a_sheet(case: PromptCase) -> None:
+    """A sheet that closes must leave the keyboard to the browser: Command-T, then an address."""
+    open_dialogs_page(case)
+    lost = []
+    for turn, pause in enumerate((0, 0, 0, 1, 1, 1)):
+        case.click_page(case.case, "alert")
+        if not case.wait_sheet("The alert text"):
+            raise BrowserError("The alert did not open")
+        case.press("OK")
+        case.gone()
+        time.sleep(pause)
+        case.desktop.key("t", "cmd")
+        field = wait_until(lambda: case.browser.element("command-search"), 10)
+        case.desktop.type("typed")
+        time.sleep(0.7)
+        field = case.browser.element("command-search")
+        if "typed" not in ((field or {}).get("value") or ""):
+            lost.append({"turn": turn, "seconds after the sheet": pause, "field": field})
+            case.shoot(f"turn-{turn}-typing-lost")
+        for _ in range(2):  # The first clears the text, the second closes the panel.
+            if case.browser.element("command-search"):
+                case.desktop.key("escape")
+                time.sleep(0.7)
+    case.shoot("last-turn")
+    case.check("an address typed after a sheet closes reaches the address field", not lost, lost)
 
 
 # Leaving a page
@@ -326,6 +360,7 @@ def run(browser: Browser, evidence: Evidence) -> None:
             "alert": alert_case,
             "confirm": confirm_case,
             "prompt": prompt_case,
+            "typing after a sheet": typing_after_a_sheet,
             "HTTP sign-in": sign_in_case,
             "HTTP sign-in cancelled": cancel_sign_in_case,
             "leave page by reload": reload_case,

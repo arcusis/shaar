@@ -16,7 +16,6 @@ from browser import Browser, BrowserError
 from desktop import center, wait_until, walk
 from evidence import Evidence
 from scenarios.dialogs import PromptCase, run_cases, texts
-from scenarios.permissions import allow_system_prompt
 
 
 PAGE = "notifier"
@@ -63,6 +62,73 @@ def banner(case: PromptCase, title: str) -> dict | None:
     return found[-1] if found else None
 
 
+def alerts(case: PromptCase) -> list[dict]:
+    """Everything that lies at the top right of the screen, notifications and macOS questions alike."""
+    window = next((item for item in case.desktop.windows() if item["owner"] == "Notification Center"), None)
+    nodes = walk(case.desktop.tree(window["pid"])) if window else []
+    return [node for node in nodes if (node.get("subrole") or "").startswith("AXNotificationCenter")]
+
+
+def question_title(alert: dict) -> str | None:
+    """The app name in a question such as: "Shaar" Notifications."""
+    title = next((text for text in texts(alert) if text.endswith("\u201d Notifications")), None)
+    return title and title.removeprefix("\u201c").removesuffix("\u201d Notifications")
+
+
+def menu_item(case: PromptCase, title: str) -> dict | None:
+    window = next((item for item in case.desktop.windows() if item["owner"] == "Notification Center"), None)
+    nodes = walk(case.desktop.tree(window["pid"])) if window else []
+    return next((node for node in nodes if "frame" in node and node.get("role") in ("AXMenuItem", "AXButton")
+                 and title in (node.get("title"), node.get("label")) and node["frame"]["width"] > 0), None)
+
+
+def allow_question(case: PromptCase, name: str) -> None:
+    """Points at the question, opens its Options menu and clicks Allow, as a person does."""
+    alert = next(item for item in alerts(case) if question_title(item) == name)
+    frame = alert["frame"]
+    case.desktop.move(*center(frame))
+    time.sleep(1)
+    options = menu_item(case, "Options")
+    corner = frame["x"] + frame["width"] - 51, frame["y"] + frame["height"] - 17
+    case.desktop.click(*(center(options["frame"]) if options else corner))
+    time.sleep(1)
+    case.shoot(f"{name}-options")
+    allow = menu_item(case, "Allow")
+    if not allow:
+        window = next(item for item in case.desktop.windows() if item["owner"] == "Notification Center")
+        case.evidence.save(case.case, f"{name}-options.json", case.desktop.tree(window["pid"]))
+        case.desktop.key("escape")
+        raise BrowserError(f"The macOS question about {name} shows no Allow")
+    case.desktop.click(*center(allow["frame"]))
+    time.sleep(1)
+
+
+def allow_questions(case: PromptCase, owner: str) -> list[str]:
+    """Allows the macOS notification questions of one app. Returns the names macOS shows."""
+    asked = []
+    for _ in range(4):
+        names = [name for name in map(question_title, alerts(case)) if name and name.startswith(owner)]
+        if not names:
+            break
+        asked.append(names[0])
+        allow_question(case, names[0])
+    return asked
+
+
+def close_alerts(case: PromptCase) -> None:
+    """Closes what is left at the top right, which would cover the page's and the sheets' controls."""
+    for _ in range(6):
+        left = alerts(case)
+        if not left:
+            return
+        frame = left[0]["frame"]
+        case.desktop.move(*center(frame))
+        time.sleep(0.7)
+        case.desktop.click(frame["x"] + 3, frame["y"] + 5)
+        time.sleep(1)
+    case.shoot("alerts-left")
+
+
 def system_log(case: PromptCase, name: str, minutes: int = 1) -> None:
     """The notification services' own messages about this app."""
     query = ('(process == "usernoted" OR process == "NotificationCenter" OR process BEGINSWITH "Shaar" '
@@ -103,12 +169,13 @@ def control(case: PromptCase) -> None:
     subprocess.run(["codesign", "--force", "--sign", "-", app], check=True)
     log = build / "control.log"
     subprocess.run(["open", "-g", "--stdout", log, "--stderr", log, app], check=True)
-    asked = allow_system_prompt(case, "control", 10)
+    wait_until(lambda: any(question_title(item) == "Control" for item in alerts(case)), 10, 0.5)
+    case.shoot("macos-questions")
+    asked = allow_questions(case, "Control")
     shown = wait_until(lambda: banner(case, CONTROL_TITLE), 10, 0.3)
     case.shoot("control-banner")
     case.evidence.save(case.case, "control.json", {
-        "asked": asked, "said": log.read_text().splitlines(),
-        "windows": [item for item in case.desktop.windows() if item["layer"] > 0]})
+        "asked": asked, "said": log.read_text().splitlines(), "alerts": [texts(item) for item in alerts(case)]})
     system_log(case, "control")
     if not shown:
         case.evidence.not_tested(case.case, "another app's banner appears on this runner",
@@ -120,13 +187,15 @@ def allow(case: PromptCase) -> None:
     started = case.click_page(PAGE, "ask")
     case.expect_sheet("asked", "Allow notifications?")
     case.press("Allow")
-    asked = allow_system_prompt(case, "allow", 8)
     given = case.site.wait(PAGE, "permission", since=started, timeout=10)
     case.shoot("allowed")
-    system_log(case, "allowed")
+    asked = allow_questions(case, "Shaar")
     case.check("the site may show notifications", given and given["data"]["permission"] == "granted",
                given and given["data"])
-    case.evidence.save(case.case, "macos.json", asked)
+    case.check("macOS asks about the app by its own name", asked and set(asked) == {"Shaar"}, asked)
+    close_alerts(case)
+    case.shoot("macos-answered")
+    system_log(case, "allowed")
 
 
 def notify(case: PromptCase, page: str, button: str, title: str, shown_event: str, clicks: tuple[str, str]) -> None:

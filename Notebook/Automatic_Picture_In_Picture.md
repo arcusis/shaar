@@ -10,6 +10,8 @@ When a page with a playing, audible video leaves the screen, Shaar asks the page
 - the macOS Space changes (`NSWorkspace.activeSpaceDidChangeNotification`; Shaar re-checks 150 ms later) or the window is minimized or fully occluded;
 - the user switches to another application and Shaar is on a single display, so its window is no longer key.
 
+A native fullscreen transition is not a departure (#3955). macOS moves the window to its own Space, so it can briefly report that it is covered or on another Space. Opening picture-in-picture then would end the fullscreen the page just asked for, because Chromium's `PictureInPictureControllerImpl` exits fullscreen when the video that fills the fullscreen element moves to picture-in-picture. Shaar keeps treating the page as on screen while `BrowserStore.isFullscreenTransitioning` is true and checks again 150 ms after the transition ends.
+
 With more than one display, losing key status alone does not open a window, because Shaar can still be visible on another screen. `AutoPictureInPicture` makes the decision, and `BrowserEngine.handOffPictureInPicture()` collects the window state through `visiblePagesForAutomaticPictureInPicture` (#3766).
 
 A page with camera, microphone or screen capture active, such as a Google Meet or Microsoft Teams call, qualifies even without a playing, audible video. Pages that register `enterpictureinpicture` use Chromium's own automatic picture-in-picture under its content setting, which the engine allows by default; Shaar does not request a second window for them.

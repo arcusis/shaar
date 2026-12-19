@@ -460,6 +460,18 @@ final class AutoPictureInPictureTests: XCTestCase {
         [page], windowVisible: true, key: false, miniaturized: false,
         occlusionVisible: true, isOnActiveSpace: false, multiScreen: true), [],
       "window on another macOS Space still triggers automatic PiP")
+    for (occlusionVisible, isOnActiveSpace) in [(false, true), (true, false)] {
+      XCTAssertEqual(
+        BrowserEngine.visiblePagesForAutomaticPictureInPicture(
+          [page], windowVisible: true, key: false, miniaturized: false,
+          occlusionVisible: occlusionVisible, isOnActiveSpace: isOnActiveSpace,
+          fullscreenTransition: true), [page],
+        "entering native fullscreen does not leave the screen")
+    }
+    XCTAssertEqual(
+      BrowserEngine.visiblePagesForAutomaticPictureInPicture(
+        [page], windowVisible: true, key: true, miniaturized: true, fullscreenTransition: true), [],
+      "a minimized window is off screen whatever it was doing")
   }
 
   func testActiveMeetingCaptureEntersPictureInPictureWhenLeavingTab() {

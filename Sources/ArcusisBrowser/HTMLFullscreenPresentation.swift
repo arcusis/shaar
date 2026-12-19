@@ -72,6 +72,7 @@ final class HTMLFullscreenPresentation: NSObject, NSWindowDelegate {
   private var state = HTMLFullscreenState()
   var onDismiss: (() -> Void)?
   var onPresented: (() -> Void)?
+  var onTransitionEnded: (() -> Void)?
   var transitioning: Bool { state.transition != nil }
   var restoreFrame: NSRect? { state.restoreFrame }
 
@@ -86,6 +87,7 @@ final class HTMLFullscreenPresentation: NSObject, NSWindowDelegate {
     window = nil
     onDismiss = nil
     onPresented = nil
+    onTransitionEnded = nil
   }
 
   func request(_ active: Bool) {
@@ -134,21 +136,20 @@ final class HTMLFullscreenPresentation: NSObject, NSWindowDelegate {
     state.willTransition(.exiting)
     if requested && !state.requested { onDismiss?() }
   }
-  func windowDidEnterFullScreen(_ notification: Notification) {
-    state.didTransition()
-    scheduleUpdate()
-  }
-  func windowDidExitFullScreen(_ notification: Notification) {
-    state.didTransition()
-    scheduleUpdate()
-  }
+  func windowDidEnterFullScreen(_ notification: Notification) { transitionEnded() }
+  func windowDidExitFullScreen(_ notification: Notification) { transitionEnded() }
   func windowDidFailToEnterFullScreen(_ window: NSWindow) { transitionFailed() }
   func windowDidFailToExitFullScreen(_ window: NSWindow) { transitionFailed() }
 
   private func transitionFailed() {
     let requested = state.requested
-    state.didTransition(failed: true)
+    transitionEnded(failed: true)
     if requested { onDismiss?() }
+  }
+
+  private func transitionEnded(failed: Bool = false) {
+    state.didTransition(failed: failed)
     scheduleUpdate()
+    onTransitionEnded?()
   }
 }

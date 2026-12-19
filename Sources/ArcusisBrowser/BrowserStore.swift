@@ -129,11 +129,18 @@ final class BrowserStore {
   private(set) var htmlFullscreenTabID: UUID?
   private(set) var htmlFullscreenPresented = false
   var isHTMLFullscreen: Bool { htmlFullscreenTabID != nil }
+  @ObservationIgnored private weak var fullscreenPresentation: HTMLFullscreenPresentation?
+  /// macOS is animating this window into or out of native fullscreen.
+  var isFullscreenTransitioning: Bool { fullscreenPresentation?.transitioning ?? false }
 
   func bindHTMLFullscreen(_ presentation: HTMLFullscreenPresentation) {
     onHTMLFullscreenChanged = { [weak presentation] in presentation?.request($0) }
     presentation.onDismiss = { [weak self] in self?.exitHTMLFullscreen() }
     presentation.onPresented = { [weak self] in self?.htmlFullscreenPresented = true }
+    fullscreenPresentation = presentation
+    presentation.onTransitionEnded = { [weak self] in
+      self?.engine?.handOffPictureInPictureAfterSettling()
+    }
   }
 
   func receiveHTMLFullscreen(_ id: UUID, active: Bool) {

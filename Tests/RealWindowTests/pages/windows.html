@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<!-- Opens each kind of extra window, and a download, from a real click. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Windows</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 16px; background: #dfe6ee; font: 16px system-ui; }
+  button, a { display: inline-block; width: 200px; height: 36px; margin: 4px 0; }
+  video { display: block; width: 320px; height: 180px; background: #000; }
+</style>
+<button id="placed" type="button">Popup with a position</button>
+<button id="unplaced" type="button">Popup with a size</button><br>
+<button id="document-pip" type="button">Document PiP</button>
+<button id="video-pip" type="button">Video PiP</button><br>
+<a id="download" href="/download">Download a file</a>
+<video id="clip" src="/audible-clip.webm" loop playsinline></video>
+<script src="/report.js"></script>
+<script>
+  const clip = document.getElementById('clip');
+  const on = (id, action) => document.getElementById(id).addEventListener('click', action);
+  const popup = (name, features) => {
+    const opened = window.open('/popup.html?name=' + name, '_blank', features);
+    report('popup', { opened: Boolean(opened) });
+  };
+
+  on('clip', () => clip.paused && clip.play());
+  on('placed', () => popup('placed-popup', 'width=360,height=400,left=140,top=160'));
+  on('unplaced', () => popup('unplaced-popup', 'width=420,height=300'));
+  on('video-pip', () =>
+    document.pictureInPictureElement ? document.exitPictureInPicture() : clip.requestPictureInPicture());
+
+  let floating = null;
+  on('document-pip', async () => {
+    if (floating) return floating.close();
+    floating = await documentPictureInPicture.requestWindow({ width: 320, height: 240 });
+    floating.document.title = 'Floating document';
+    floating.document.body.style.cssText = 'margin:0;background:rgb(224,96,16)';
+    floating.document.body.textContent = 'Floating document';
+    const size = () => ({ width: floating.innerWidth, height: floating.innerHeight });
+    const timer = setInterval(() => floating && report('document-pip', size()), 250);
+    floating.addEventListener('pagehide', () => {
+      clearInterval(timer);
+      floating = null;
+      report('document-pip-closed');
+    });
+  });
+</script>
+</html>

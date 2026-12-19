@@ -1,0 +1,114 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""The loopback web site with the test pages, and what those pages report."""
+
+from __future__ import annotations
+
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+from pathlib import Path
+import re
+import threading
+import time
+from urllib.parse import urlsplit
+
+
+ROOT = Path(__file__).resolve().parents[2]
+PAGES = ROOT / "Tests/RealWindowTests/pages"
+TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".webm": "video/webm"}
+DOWNLOAD_NAME = "real-window-download.bin"
+DOWNLOAD = b"Shaar real window download\n" * 4096
+
+
+def byte_range(header: str | None, size: int) -> tuple[int, int] | None:
+    match = re.fullmatch(r"bytes=(\d+)-(\d*)", header or "")
+    if not match or int(match[1]) >= size:
+        return None
+    return int(match[1]), min(int(match[2] or size - 1), size - 1)
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    server: Site
+
+    def do_POST(self) -> None:
+        message = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.server.receive(message)
+        self.respond(b"")
+
+    def do_GET(self) -> None:
+        path = urlsplit(self.path).path
+        if path == "/download":
+            self.respond(DOWNLOAD, "application/octet-stream",
+                         {"Content-Disposition": f'attachment; filename="{DOWNLOAD_NAME}"'})
+            return
+        file = PAGES / Path(path).name
+        if not file.is_file():
+            self.send_error(404)
+            return
+        self.respond(file.read_bytes(), TYPES[file.suffix])
+
+    def respond(self, body: bytes, content_type: str = "text/plain", headers: dict | None = None) -> None:
+        part = byte_range(self.headers.get("Range"), len(body)) if self.command == "GET" else None
+        self.send_response(206 if part else 200)
+        if part:
+            self.send_header("Content-Range", f"bytes {part[0]}-{part[1]}/{len(body)}")
+            body = body[part[0]:part[1] + 1]
+        for name, value in {"Content-Type": content_type, "Content-Length": str(len(body)),
+                            "Accept-Ranges": "bytes", "Cache-Control": "no-store", **(headers or {})}.items():
+            self.send_header(name, value)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format: str, *arguments: object) -> None:
+        pass
+
+
+class Site(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self) -> None:
+        super().__init__(("127.0.0.1", 0), Handler)
+        self.reports: list[dict] = []
+        self.changed = threading.Condition()
+        threading.Thread(target=self.serve_forever, daemon=True).start()
+
+    @property
+    def origin(self) -> str:
+        return f"http://127.0.0.1:{self.server_port}"
+
+    @property
+    def other_origin(self) -> str:
+        """The same server under a name that Chromium treats as another site."""
+        return f"http://localhost:{self.server_port}"
+
+    def handle_error(self, request: object, client_address: object) -> None:
+        pass  # A page that closes mid-request is normal here.
+
+    def receive(self, message: dict) -> None:
+        with self.changed:
+            self.reports.append({**message, "received": time.time()})
+            self.changed.notify_all()
+
+    def events(self, page: str, event: str | None = None, since: float = 0) -> list[dict]:
+        with self.changed:
+            return [item for item in self.reports if item["page"] == page and item["received"] >= since
+                    and event in (None, item["event"])]
+
+    def wait(self, page: str, event: str, since: float = 0, timeout: float = 10) -> dict | None:
+        """The first matching report, or None when it did not arrive in time."""
+        deadline = time.monotonic() + timeout
+        while True:
+            found = self.events(page, event, since)
+            remaining = deadline - time.monotonic()
+            if found or remaining <= 0:
+                return found[0] if found else None
+            with self.changed:
+                self.changed.wait(min(remaining, 0.25))
+
+    def state(self, page: str, timeout: float = 5) -> dict | None:
+        """What the page reports from now on, or None when it has stopped reporting."""
+        fresh = self.wait(page, "state", since=time.time(), timeout=timeout)
+        return fresh and fresh["state"]

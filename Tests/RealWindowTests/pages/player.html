@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<!-- A video player. ?target= selects what its button makes fullscreen: player, page or video. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Player</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 0; background: #20242c; color: #fff; font: 16px system-ui; }
+  #player { position: relative; width: 480px; height: 270px; background: #000; }
+  #clip { display: block; width: 100%; height: 100%; }
+  #toggle { position: absolute; left: 12px; bottom: 12px; width: 120px; height: 36px; }
+  .native #toggle { display: none; }
+  #player:fullscreen, :root:fullscreen #player { width: 100vw; height: 100vh; }
+</style>
+<div id="player">
+  <video id="clip" src="/audible-clip.webm" loop playsinline></video>
+  <button id="toggle" type="button">Fullscreen</button>
+</div>
+<p>Audible test clip</p>
+<script src="/report.js"></script>
+<script>
+  const clip = document.getElementById('clip');
+  const options = new URLSearchParams(location.search).get('options') || '';
+  clip.disablePictureInPicture = options === 'no-picture-in-picture';
+  clip.muted = options === 'muted';
+  if (options === 'own-handler') {
+    navigator.mediaSession.setActionHandler('enterpictureinpicture', () => report('own picture-in-picture handler'));
+  }
+  const target = new URLSearchParams(location.search).get('target') || 'player';
+  if (target === 'video') {
+    clip.controls = true;
+    document.body.classList.add('native');
+  } else {
+    // A click on the picture starts playback, as on most sites.
+    clip.addEventListener('click', () => clip.paused && clip.play());
+  }
+  document.getElementById('toggle').addEventListener('click', () => {
+    if (document.fullscreenElement) return document.exitFullscreen();
+    return (target === 'page' ? document.documentElement : document.getElementById('player'))
+      .requestFullscreen();
+  });
+</script>
+</html>

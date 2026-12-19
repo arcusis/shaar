@@ -15,7 +15,8 @@ import time
 
 
 HELPER_SOURCE = Path(__file__).with_name("desktop.swift")
-KEYS = {"return": 36, "tab": 48, "space": 49, "escape": 53, "a": 0, "f": 3, "l": 37, "q": 12, "t": 17, "w": 13}
+KEYS = {"return": 36, "tab": 48, "space": 49, "escape": 53, "a": 0, "f": 3, "l": 37, "q": 12, "t": 17, "w": 13,
+        "n": 45, "m": 46, "left": 123, "right": 124}
 
 PROMPT_OWNERS = ("UserNotificationCenter", "CoreServicesUIAgent", "universalAccessAuthWarn")
 REFUSALS = ("Don\u2019t Allow", "Don't Allow", "Deny", "Cancel")
@@ -117,6 +118,17 @@ class Desktop:
         subprocess.run(["screencapture", "-x", path], check=True, timeout=30)
         if not path.is_file():
             raise DesktopError("screencapture wrote no image")
+
+    @contextlib.contextmanager
+    def other_app(self, mode: str) -> Iterator[None]:
+        """Another app's window in front of everything, gone at the end. See showOtherApp."""
+        app = subprocess.Popen([self.helper, "other-app", mode])
+        try:
+            time.sleep(2)
+            yield
+        finally:
+            app.terminate()
+            app.wait(10)
 
     @contextlib.contextmanager
     def watch(self, pid: int, log: Path) -> Iterator[None]:

@@ -26,6 +26,9 @@
   if (options === 'own-handler') {
     navigator.mediaSession.setActionHandler('enterpictureinpicture', () => report('own picture-in-picture handler'));
   }
+  if (options === 'pause-when-hidden') {
+    document.addEventListener('visibilitychange', () => document.hidden ? clip.pause() : clip.play());
+  }
   const target = new URLSearchParams(location.search).get('target') || 'player';
   if (target === 'video') {
     clip.controls = true;

@@ -131,6 +131,8 @@ func click(_ point: CGPoint, count: Int) throws {
 func modifierFlags(_ names: String) throws -> CGEventFlags {
   let known: [String: CGEventFlags] = [
     "cmd": .maskCommand, "shift": .maskShift, "ctrl": .maskControl, "alt": .maskAlternate,
+    // Arrow keys carry this flag on a keyboard, and the Space shortcuts require it.
+    "fn": .maskSecondaryFn,
   ]
   return try names.split(separator: "+").reduce(into: []) { flags, name in
     guard let flag = known[String(name)] else { throw Failure(description: "Unknown modifier \(name)") }
@@ -323,6 +325,34 @@ final class Watcher {
   }
 }
 
+// MARK: - Another app
+
+/// A window of another app, in front of everything:
+/// - cover: fills the screen and leaves the keyboard where it is;
+/// - corner: a small window in the bottom right corner, to be clicked;
+/// - space: a window in a fullscreen Space of its own.
+func showOtherApp(_ mode: String) throws {
+  guard let screen = NSScreen.screens.first else { throw Failure(description: "No screen") }
+  let app = NSApplication.shared
+  app.setActivationPolicy(.regular)
+  let area = screen.visibleFrame
+  let frame =
+    mode == "corner" ? NSRect(x: area.maxX - 260, y: area.minY, width: 260, height: 160) : area
+  let window = NSWindow(
+    contentRect: NSWindow.contentRect(forFrameRect: frame, styleMask: [.titled, .resizable]),
+    styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+  window.title = "Another app"
+  window.backgroundColor = .systemTeal
+  window.collectionBehavior = .fullScreenPrimary
+  window.orderFrontRegardless()
+  if mode == "space" {
+    app.activate(ignoringOtherApps: true)
+    window.makeKeyAndOrderFront(nil)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { window.toggleFullScreen(nil) }
+  }
+  withExtendedLifetime(window) { app.run() }
+}
+
 // MARK: - Command line
 
 func number(_ text: String) throws -> Double {
@@ -360,6 +390,7 @@ func run(_ arguments: [String]) throws {
   case ("activate", 2):
     let application = NSRunningApplication(processIdentifier: try process(arguments[1]))
     try printJSON(["activated": application?.activate() ?? false])
+  case ("other-app", 2): try showOtherApp(arguments[1])
   case ("watch", 2):
     setvbuf(stdout, nil, _IOLBF, 0)
     Watcher(pid: try process(arguments[1])).run()

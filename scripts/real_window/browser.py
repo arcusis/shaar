@@ -29,6 +29,7 @@ class Browser:
         self.app, self.desktop, self.site = app, desktop, site
         self.info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
         self.pid = 0
+        self.window_id: int | None = None  # The window to drive; None means the largest one.
 
     # Life cycle
 
@@ -52,6 +53,7 @@ class Browser:
         subprocess.run(["defaults", "delete", self.info["CFBundleIdentifier"]], capture_output=True)
 
     def launch(self) -> None:
+        self.window_id = None
         subprocess.run(["open", "-a", self.app], check=True)
         self.pid = wait_until(self.running, 30)
         if not self.pid or not wait_until(self.window, 60):
@@ -69,8 +71,10 @@ class Browser:
         return [item for item in self.desktop.windows(self.pid) if item["alpha"] > 0]
 
     def window(self) -> dict | None:
-        """The app's largest ordinary window."""
+        """The chosen window, or the app's largest ordinary one."""
         ordinary = [item for item in self.windows() if item["layer"] == 0]
+        if self.window_id:
+            return next((item for item in ordinary if item["id"] == self.window_id), None)
         return max(ordinary, key=lambda item: item["frame"]["width"] * item["frame"]["height"], default=None)
 
     def element(self, text: str) -> dict | None:
@@ -89,6 +93,17 @@ class Browser:
         if not node:
             raise BrowserError(f"No control named {text!r}")
         self.desktop.click(*center(node["frame"]))
+
+    def open_window(self, modifiers: str) -> None:
+        """Opens a window with Command-N plus these modifiers, and drives it from now on."""
+        before = {item["id"] for item in self.windows()}
+        self.desktop.key("n", modifiers)
+        opened = wait_until(lambda: [item for item in self.windows()
+                                     if item["id"] not in before and item["layer"] == 0], 10)
+        if not opened:
+            raise BrowserError(f"{modifiers} and N opened no window")
+        time.sleep(1)
+        self.window_id = opened[0]["id"]
 
     def skip_first_run(self) -> None:
         self.click_control("Skip Setup")

@@ -91,15 +91,20 @@ struct HTMLFullscreenTests {
     var key = true
     override var isVisible: Bool { true }
     override var isKeyWindow: Bool { key }
+    override func makeKey() { key = true }
     override var isOnActiveSpace: Bool { !isElsewhere }
     override var occlusionState: NSWindow.OcclusionState { covered ? [] : .visible }
   }
 
   private final class PlayingRuntime: ARCChromiumRuntime {
     var nativeWindow: NSWindow?
+    var pictureInPictureWindow: NSWindow?
     var pictureInPictureRequests: [String] = []
     var pictureInPictureExits: [String] = []
     override func window(forID windowID: String) -> NSWindow? { nativeWindow }
+    override func pictureInPictureVideoWindow(forTabID tabID: String) -> NSWindow? {
+      pictureInPictureWindow
+    }
     override func enterPictureInPicture(
       inTabID tabID: String, completion: @escaping (Bool) -> Void
     ) {
@@ -226,6 +231,39 @@ struct HTMLFullscreenTests {
     playing.report(covered: true)
     await playing.settle()
     #expect(playing.runtime.pictureInPictureRequests == [playing.id.uuidString])
+  }
+
+  /// The app in the other Space quits: macOS activates Shaar first and shows this Space later, so
+  /// the picture-in-picture window, which is on every Space, gets the keyboard.
+  @Test func returningToTheSpaceTakesTheKeyboardFromPictureInPicture() throws {
+    let playing = try PlayingWindow()
+    defer { playing.stop() }
+    playing.report(covered: true, onActiveSpace: false, key: false)
+    playing.engine.autoPictureInPicture.pictureInPictureChanged(playing.id, active: true)
+    let floating = OnScreenWindow()
+    playing.runtime.pictureInPictureWindow = floating
+
+    playing.engine.activeSpaceChanged()
+    #expect(!playing.window.key, "the user went to a third Space")
+
+    playing.report(covered: false, onActiveSpace: true, key: false)
+    #expect(!playing.window.key, "a click on picture-in-picture keeps the keyboard there")
+    playing.engine.activeSpaceChanged()
+    #expect(playing.window.key)
+    #expect(playing.runtime.pictureInPictureExits == [playing.id.uuidString])
+  }
+
+  @Test func anotherAppKeepsTheKeyboardWhenTheSpaceChanges() throws {
+    let playing = try PlayingWindow()
+    defer { playing.stop() }
+    playing.report(covered: true, onActiveSpace: false, key: false)
+    playing.engine.autoPictureInPicture.pictureInPictureChanged(playing.id, active: true)
+    let floating = OnScreenWindow()
+    floating.key = false
+    playing.runtime.pictureInPictureWindow = floating
+    playing.window.isElsewhere = false
+    playing.engine.activeSpaceChanged()
+    #expect(!playing.window.key)
   }
 
   /// Leaving a fullscreen video opens picture-in-picture, Chromium then ends the fullscreen, and

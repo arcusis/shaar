@@ -58,6 +58,22 @@ extension BrowserEngine {
     handOffPictureInPicture()
   }
 
+  func activeSpaceChanged() {
+    takeKeyboardFromPictureInPicture()
+    handOffPictureInPicture()
+  }
+
+  /// When the app in another Space quits, macOS activates Shaar before it shows this window's
+  /// Space. Picture-in-picture is on every Space, so it can get the keyboard instead.
+  private func takeKeyboardFromPictureInPicture() {
+    guard let window = runtime.window(forID: windowID), window.isVisible, window.isOnActiveSpace,
+      autoPictureInPicture.openPages.contains(where: {
+        runtime.pictureInPictureVideoWindow(forTabID: $0.uuidString)?.isKeyWindow == true
+      })
+    else { return }
+    window.makeKey()
+  }
+
   /// macOS does not report that a window is still covered, so ask again.
   private func scheduleWindowPresenceRecheck() {
     windowPresenceRecheck?.cancel()

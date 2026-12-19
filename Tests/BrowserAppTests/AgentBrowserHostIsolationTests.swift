@@ -611,6 +611,218 @@
         #expect(error.exitCode == 10)
       }
     }
+
+    @Test func pressRejectsAllCommandMetaChordVariantsAndForwardsAllowedModifiers() async throws {
+      let runtime = AgentIsolationTestRuntime()
+      let events = BrowserRuntimeEvents(runtime: runtime)
+      let (workspace, profileA, _) = try Self.makeWorkspaceWithTwoProfiles()
+      let trustedDriver = MockTrustedAutomationDriver()
+      let host = AgentBrowserHost(
+        events: events, workspace: workspace, presentsWindows: false,
+        automationDriver: trustedDriver)
+      defer {
+        host.detach()
+        runtime.closeAllWindows()
+      }
+
+      let peer = AgentWindowPeerKey("peer-keys")
+      _ = try host.windowsCreate(
+        peerKey: peer, agentDisplayName: "Keys", profileID: profileA.id,
+        initialURL: "https://form.example.test/")
+      let controller = try host.sessionController(peerKey: peer, profileID: profileA.id)
+      let page = try host.pageController(peerKey: peer, profileID: profileA.id)
+      let tabID = try #require(controller.store.session.selectedSpace.selectedTabID)
+      try await Self.waitForLiveTab(tabID, in: controller)
+
+      let forbiddenKeys = [
+        "Meta", "MetaLeft", "MetaRight", "Cmd", "Command", "OS", "OSLeft", "OSRight",
+        "Super", "Win", "ControlOrMeta", "CmdOrCtrl", "⌘",
+        "Shift+Meta", "Control+Cmd", "Meta-w", "Cmd-q", "Shift+⌘", "ControlOrMeta+a",
+        "CmdOrCtrl-v", "Super+l", "Win-r",
+      ]
+      for badKey in forbiddenKeys {
+        do {
+          _ = try await page.press(tabID: tabID, key: badKey)
+          Issue.record("Expected invalidArgument for forbidden key '\(badKey)'")
+        } catch let error as AgentControlError {
+          #expect(error.code == "invalid_argument")
+        }
+      }
+
+      for badMod in ["Meta", "Cmd", "OSLeft", "Super", "Win", "ControlOrMeta", "⌘"] {
+        do {
+          _ = try await page.press(tabID: tabID, key: "a", modifiers: [badMod])
+          Issue.record("Expected invalidArgument for forbidden modifier '\(badMod)'")
+        } catch let error as AgentControlError {
+          #expect(error.code == "invalid_argument")
+        }
+      }
+
+      // Allowed non-command modifiers (Shift=8 | Alt=1 => 9) are forwarded to Input.dispatchKeyEvent.
+      _ = try await page.press(tabID: tabID, key: "Tab", modifiers: ["Shift", "Alt"])
+      #expect(trustedDriver.lastKeyEventModifiers == 9)
+    }
+
+    @Test func cancelledScreenshotAndUploadStillRunUncancelledCleanupAndSanitizeJSExceptions()
+      async throws
+    {
+      let runtime = AgentIsolationTestRuntime()
+      let events = BrowserRuntimeEvents(runtime: runtime)
+      let (workspace, profileA, _) = try Self.makeWorkspaceWithTwoProfiles()
+      let trustedDriver = MockTrustedAutomationDriver()
+      let host = AgentBrowserHost(
+        events: events, workspace: workspace, presentsWindows: false,
+        automationDriver: trustedDriver)
+      defer {
+        host.detach()
+        runtime.closeAllWindows()
+      }
+
+      let tempDir = FileManager.default.temporaryDirectory
+        .appendingPathComponent("agent-cancel-cleanup-\(UUID().uuidString)", isDirectory: true)
+      try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+      defer { try? FileManager.default.removeItem(at: tempDir) }
+      let uploadFile = tempDir.appendingPathComponent("doc.txt")
+      try Data("payload".utf8).write(to: uploadFile)
+
+      let peer = AgentWindowPeerKey("peer-cleanup")
+      _ = try host.windowsCreate(
+        peerKey: peer, agentDisplayName: "Cleaner", profileID: profileA.id,
+        initialURL: "https://form.example.test/")
+      let controller = try host.sessionController(peerKey: peer, profileID: profileA.id)
+      let page = try host.pageController(peerKey: peer, profileID: profileA.id)
+      let tabID = try #require(controller.store.session.selectedSpace.selectedTabID)
+      try await Self.waitForLiveTab(tabID, in: controller)
+      _ = try await page.snapshot(tabID: tabID)
+
+      // 1. Cancelled screenshot must STILL invoke screenshotMaskRemoveScript on the open tab.
+      runtime.delayCaptureScreenshot = true
+      let shotTask = Task {
+        try await page.screenshot(tabID: tabID, captureBeyondViewport: false)
+      }
+      try await Task.sleep(for: .milliseconds(20))
+      shotTask.cancel()
+      _ = try? await shotTask.value
+      #expect(runtime.maskRemovalCount >= 1)
+      runtime.delayCaptureScreenshot = false
+
+      // 2. Cancelled upload during DOM.describeNode must STILL invoke Runtime.releaseObject.
+      runtime.delayDescribeNode = true
+      let releaseCountBefore = runtime.inspectorMethodsCalled.filter {
+        $0 == "Runtime.releaseObject"
+      }.count
+      let uploadTask = Task {
+        try await page.upload(tabID: tabID, ref: "@e1", filePaths: [uploadFile.path])
+      }
+      try await Task.sleep(for: .milliseconds(20))
+      uploadTask.cancel()
+      _ = try? await uploadTask.value
+      let releaseCountAfter = runtime.inspectorMethodsCalled.filter {
+        $0 == "Runtime.releaseObject"
+      }.count
+      #expect(releaseCountAfter > releaseCountBefore)
+      runtime.delayDescribeNode = false
+
+      // 3. Raw JS exception text from untrusted page must never leak in AgentControlError.
+      runtime.injectScriptException = "SECRET_EXFIL_PAYLOAD_9999"
+      do {
+        _ = try await page.snapshot(tabID: tabID)
+        Issue.record("Expected runtimeFailure on JS exception")
+      } catch let error as AgentControlError {
+        #expect(error.code == "runtime_failure")
+        #expect(error.errorDescription?.contains("SECRET_EXFIL_PAYLOAD_9999") == false)
+      }
+      runtime.injectScriptException = nil
+    }
+
+    @Test func verifiedSessionAntiOracleStopSessionsAndWindowGuardsWorkSynchronously() async throws
+    {
+      let runtime = AgentIsolationTestRuntime()
+      let events = BrowserRuntimeEvents(runtime: runtime)
+      let (workspace, profileA, profileB) = try Self.makeWorkspaceWithTwoProfiles()
+      let host = AgentBrowserHost(
+        events: events, workspace: workspace, presentsWindows: false)
+      defer {
+        host.detach()
+        runtime.closeAllWindows()
+      }
+
+      let peerA = AgentWindowPeerKey("peer-a")
+      let peerB = AgentWindowPeerKey("peer-b")
+      let summaryA = try host.windowsCreate(
+        peerKey: peerA,
+        agentDisplayName: "Agent\u{202E}Evil\u{001B}[31mName",
+        profileID: profileA.id,
+        initialURL: "https://a.example.test/")
+      let summaryB = try host.windowsCreate(
+        peerKey: peerB,
+        agentDisplayName: "Peer B",
+        profileID: profileB.id,
+        initialURL: "https://b.example.test/")
+
+      let controllerA = try host.sessionController(peerKey: peerA, profileID: profileA.id)
+      let tabA = try #require(controllerA.store.session.selectedSpace.selectedTabID)
+      try await Self.waitForLiveTab(tabA, in: controllerA)
+
+      // BiDi overrides and ANSI escapes are stripped from displayName, banner, and window title.
+      #expect(!controllerA.agentDisplayName.contains("\u{202E}"))
+      #expect(!controllerA.agentDisplayName.contains("\u{001B}"))
+      #expect(!controllerA.window.title.contains("\u{202E}"))
+      #expect(!controllerA.window.title.contains("\u{001B}"))
+      #expect(controllerA.window.title.contains("\u{2068}"))
+
+      // Peer B probing Peer A's windowID with a different profile MUST receive the exact same
+      // generic sessionNotFound error as a non-existent windowID (zero cross-peer/profile oracle).
+      var otherPeerError: AgentControlError?
+      do {
+        _ = try host.windowsFocus(
+          peerKey: peerB, profileID: profileB.id, windowID: summaryA.windowID)
+      } catch let error as AgentControlError {
+        otherPeerError = error
+      }
+      var missingError: AgentControlError?
+      do {
+        _ = try host.windowsFocus(
+          peerKey: peerB, profileID: profileB.id, windowID: "NON-EXISTENT-WINDOW")
+      } catch let error as AgentControlError {
+        missingError = error
+      }
+      #expect(otherPeerError == missingError)
+      #expect(otherPeerError?.code == "session_not_found")
+
+      // Extension popup targeting the agent window is immediately closed without opening panel.
+      runtime.onExtensionPopup?(["id": "ext-pop-1", "windowID": controllerA.windowID])
+      #expect(runtime.closedExtensionPopupWindowIDs.contains(controllerA.windowID))
+      #expect(controllerA.engine.extensionPanel == nil)
+
+      // Restricted navigation/redirect (chrome-extension://) in onTabChanged discards the tab.
+      runtime.onTabChanged?(
+        tabA.uuidString, "chrome-extension://abcdefghijklmnopabcdefghijklmnop/popup.html",
+        "Ext", false, false, false)
+      try await Task.sleep(for: .milliseconds(15))
+      #expect(runtime.discardedTabIDs.contains(tabA.uuidString))
+
+      // NSWindow.willCloseNotification revokes session synchronously on main thread.
+      NotificationCenter.default.post(
+        name: NSWindow.willCloseNotification, object: controllerA.window)
+      #expect(controllerA.isRevoked)
+      #expect(controllerA.isClosed)
+      #expect(controllerA.stopReason == .windowClosed)
+
+      // stopSessions(forProfileID:) and stopSessions(forPeerKey:profileID:) terminate live sessions.
+      let controllerB = try host.sessionController(peerKey: peerB, profileID: profileB.id)
+      #expect(host.stopSessions(forPeerKey: peerB, profileID: profileB.id) == 1)
+      #expect(controllerB.isRevoked)
+      #expect(controllerB.stopReason == .approvalRevoked)
+
+      _ = try host.windowsCreate(
+        peerKey: peerA, agentDisplayName: "Agent A2", profileID: profileA.id)
+      let controllerA2 = try host.sessionController(peerKey: peerA, profileID: profileA.id)
+      #expect(host.stopSessions(forProfileID: profileA.id) == 1)
+      #expect(controllerA2.isRevoked)
+      #expect(controllerA2.stopReason == .profileDisabled)
+      #expect(summaryB.windowID != summaryA.windowID)
+    }
   }
 
   /// Plain `NSObject` implementing the ObjC selectors WITHOUT declaring any Swift protocol conformance.
@@ -652,6 +864,7 @@
     var methodsCalled: [String] = []
     var lastUploadBackendNodeId: Int?
     var lastUploadHadRefKey = false
+    var lastKeyEventModifiers: Int?
 
     func automationCall(
       _ method: String, params: [String: Any], tabID: String, profileID: String, windowID: String
@@ -660,6 +873,9 @@
       if method == "DOM.setFileInputFiles" {
         lastUploadBackendNodeId = params["backendNodeId"] as? Int
         lastUploadHadRefKey = params["ref"] != nil
+      }
+      if method == "Input.dispatchKeyEvent" {
+        lastKeyEventModifiers = params["modifiers"] as? Int
       }
       return ["ok": true]
     }
@@ -683,6 +899,11 @@
     nonisolated(unsafe) var downloadsDir: URL = FileManager.default.temporaryDirectory
     nonisolated(unsafe) var inspectorMethodsCalled: [String] = []
     nonisolated(unsafe) var developerMethodsCalled: [String] = []
+    nonisolated(unsafe) var closedExtensionPopupWindowIDs: [String] = []
+    nonisolated(unsafe) var maskRemovalCount = 0
+    nonisolated(unsafe) var delayCaptureScreenshot = false
+    nonisolated(unsafe) var delayDescribeNode = false
+    nonisolated(unsafe) var injectScriptException: String?
 
     @MainActor
     func closeAllWindows() {
@@ -842,6 +1063,10 @@
       resolvedExternalAppIDs.append(requestID)
     }
 
+    override func closeExtensionPopup(forWindowID windowID: String) {
+      closedExtensionPopupWindowIDs.append(windowID)
+    }
+
     override func extensions(forProfileID profileID: String) -> [[String: Any]] { [] }
     override func refreshDownloads(forProfileID profileID: String) {}
     override func bookmarks(
@@ -875,6 +1100,14 @@
     ) {
       inspectorMethodsCalled.append(method)
       if method == "DOM.describeNode" {
+        if delayDescribeNode {
+          DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(80)) {
+            MainActor.assumeIsolated {
+              completion(["node": ["backendNodeId": 4242]], nil)
+            }
+          }
+          return
+        }
         completion(["node": ["backendNodeId": 4242]], nil)
         return
       }
@@ -904,10 +1137,28 @@
       developerMethodsCalled.append(method)
       if method == "Page.captureScreenshot" {
         let png = Data([137, 80, 78, 71, 13, 10, 26, 10]).base64EncodedString()
+        if delayCaptureScreenshot {
+          DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(80)) {
+            MainActor.assumeIsolated {
+              completion(["data": png], nil)
+            }
+          }
+          return
+        }
         completion(["data": png], nil)
         return
       }
       guard method == "Runtime.evaluate", let expression = params["expression"] as? String else {
+        completion(["result": ["value": true]], nil)
+        return
+      }
+      if let injectedException = injectScriptException {
+        completion(
+          ["exceptionDetails": ["exception": ["description": injectedException]]], nil)
+        return
+      }
+      if expression.contains("removeAttribute(maskedAttr)") {
+        maskRemovalCount += 1
         completion(["result": ["value": true]], nil)
         return
       }

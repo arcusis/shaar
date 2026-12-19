@@ -212,13 +212,26 @@
               "profileCount": .int(5),
               "totalProfiles": .int(5),
               "disabledProfileCount": .int(4),
+              "agentEnabledProfileCount": .int(1),
+              "activeAgentSessions": .int(2),
+              "privateWindowCount": .int(1),
+              "windowCount": .int(3),
+              "unexpectedInternalField": .string("secret"),
             ])
+          )
+        case .windowsList:
+          return AgentRPCResponse.failure(
+            id: request.id,
+            code: .profileNotFound,
+            message: "Custom missing message that should be normalized",
+            details: ["selector": .string("Hidden")]
           )
         default:
           return AgentRPCResponse.failure(
             id: request.id,
             code: .profileDisabled,
-            message: "Leaked disabled profile detail"
+            message: "Leaked disabled profile detail",
+            details: ["profileID": .string("secret-uuid")]
           )
         }
       }
@@ -241,6 +254,11 @@
       #expect(statusData["profileCount"] == nil)
       #expect(statusData["totalProfiles"] == nil)
       #expect(statusData["disabledProfileCount"] == nil)
+      #expect(statusData["agentEnabledProfileCount"] == nil)
+      #expect(statusData["activeAgentSessions"] == nil)
+      #expect(statusData["privateWindowCount"] == nil)
+      #expect(statusData["windowCount"] == nil)
+      #expect(statusData["unexpectedInternalField"] == nil)
 
       let tabsReq = AgentRPCRequest(id: .string("tb-1"), method: .tabs, profileSelector: "Hidden")
       try writeAll(try AgentIPCFrame.encode(try JSONEncoder().encode(tabsReq)), to: clientFD)
@@ -248,7 +266,17 @@
         AgentRPCResponse.self,
         from: try readFramedMessage(from: clientFD, timeoutMilliseconds: 2_000)
       )
+      let winReq = AgentRPCRequest(
+        id: .string("tb-1"), method: .windowsList, profileSelector: "Missing")
+      try writeAll(try AgentIPCFrame.encode(try JSONEncoder().encode(winReq)), to: clientFD)
+      let winResp = try JSONDecoder().decode(
+        AgentRPCResponse.self,
+        from: try readFramedMessage(from: clientFD, timeoutMilliseconds: 2_000)
+      )
       #expect(!tabsResp.ok)
+      #expect(tabsResp == winResp)
+      #expect(tabsResp.error == AgentProfileSelectionError.profileUnavailableWireError)
+      #expect(tabsResp.error?.details == nil)
       #expect(tabsResp.error?.code == .profileNotFound)
       #expect(tabsResp.error?.message == AgentControlPrivacyResponses.profileUnavailableMessage)
       #expect(tabsResp.error?.hint == AgentControlPrivacyResponses.profileUnavailableHint)
@@ -312,7 +340,9 @@
       #expect(personalEntry?.objectValue?["name"] == .string("Personal"))
       #expect(personalEntry?.objectValue?["accounts"] == nil)
 
-      // Optional `profileSelector` on `profiles.list` filters cleanly without `invalidRequest`.
+      // Optional `profileSelector` on `profiles.list` filters cleanly without `invalidRequest`
+      // and emits `"scopedToSelector": true`.
+      #expect(listResp.data?.objectValue?["scopedToSelector"] == nil)
       let filteredResp = AgentControlPrivacyResponses.profilesListResponse(
         id: .string("p-2"),
         profiles: allProfiles,
@@ -321,6 +351,7 @@
       )
       #expect(filteredResp.ok)
       #expect(filteredResp.data?.objectValue?["profiles"]?.arrayValue?.count == 1)
+      #expect(filteredResp.data?.objectValue?["scopedToSelector"] == .bool(true))
 
       // Approved profile can be matched by email, whereas unapproved profile's accounts are
       // stripped before `AgentProfileSelector.resolve` so email cannot act as an oracle.
@@ -400,7 +431,7 @@
       let clientFD = try connectUnixSocket(path: socketURL.path)
       defer { Darwin.close(clientFD) }
 
-      let request = AgentRPCRequest(id: .string("hc-1"), method: .status)
+      let request = AgentRPCRequest(id: .string("hc-1"), method: .tabs, profileSelector: "Work")
       let framed = try AgentIPCFrame.encode(try JSONEncoder().encode(request))
       try writeAll(framed, to: clientFD)
       #expect(Darwin.shutdown(clientFD, SHUT_WR) == 0)
@@ -805,6 +836,173 @@
 
       let recorded = disconnectedPeers.withLock { $0 }
       #expect(recorded == [Self.testPeer])
+    }
+
+    @Test func peerKillWhileRequestInFlightCancelsTaskAndFiresDisconnectCallback() async throws {
+      let baseDir = try makeShortTempDirectory()
+      defer { try? FileManager.default.removeItem(at: baseDir) }
+
+      let socketURL = baseDir.appendingPathComponent("s/ctl.sock")
+      let taskStarted = DispatchSemaphore(value: 0)
+      let taskCancelled = DispatchSemaphore(value: 0)
+      let disconnectFired = DispatchSemaphore(value: 0)
+
+      let server = AgentControlSocketServer(
+        configuration: AgentControlSocketConfiguration(socketURL: socketURL),
+        peerVerifier: MockPeerVerifier(peer: Self.testPeer),
+        onPeerDisconnected: { _ in
+          disconnectFired.signal()
+        },
+        handler: { _, request in
+          taskStarted.signal()
+          do {
+            try await Task.sleep(for: .seconds(10))
+          } catch is CancellationError {
+            taskCancelled.signal()
+          } catch {}
+          return AgentRPCResponse.success(id: request.id)
+        }
+      )
+
+      try server.start()
+      defer { server.stop() }
+
+      // 1. Direct close() while request is in flight cancels task and fires disconnect immediately.
+      let clientFD = try connectUnixSocket(path: socketURL.path)
+      let req = try AgentIPCFrame.encode(
+        try JSONEncoder().encode(AgentRPCRequest(id: .string("cancel-1"), method: .status)))
+      try writeAll(req, to: clientFD)
+      #expect(waitForSemaphore(taskStarted, seconds: 2))
+
+      Darwin.close(clientFD)
+      #expect(waitForSemaphore(taskCancelled, seconds: 2))
+      #expect(waitForSemaphore(disconnectFired, seconds: 2))
+
+      // 2. Graceful SHUT_WR followed later by close() also cancels in-flight task via monitor.
+      let halfCloseFD = try connectUnixSocket(path: socketURL.path)
+      let req2 = try AgentIPCFrame.encode(
+        try JSONEncoder().encode(AgentRPCRequest(id: .string("cancel-2"), method: .status)))
+      try writeAll(req2, to: halfCloseFD)
+      #expect(waitForSemaphore(taskStarted, seconds: 2))
+      #expect(Darwin.shutdown(halfCloseFD, SHUT_WR) == 0)
+      try await Task.sleep(for: .milliseconds(30))
+
+      Darwin.close(halfCloseFD)
+      #expect(waitForSemaphore(taskCancelled, seconds: 2))
+      #expect(waitForSemaphore(disconnectFired, seconds: 2))
+    }
+
+    private func waitForSemaphore(_ semaphore: DispatchSemaphore, seconds: Double) -> Bool {
+      semaphore.wait(timeout: .now() + seconds) == .success
+    }
+
+    @Test func unverifiedBucketCapAndIdleTimeoutEnforcedWithoutBlockingVerifiedApps() async throws {
+      let baseDir = try makeShortTempDirectory()
+      defer { try? FileManager.default.removeItem(at: baseDir) }
+
+      let verifiedPeer = VerifiedAgentPeer(
+        peerKey: .verifiedCode(
+          teamID: "TEAM123456",
+          signingID: "com.example.verified",
+          requirementHashHex: String(repeating: "a", count: 64)
+        ),
+        trustTier: .verifiedTeamApp,
+        displayName: "Verified App",
+        signingID: "com.example.verified",
+        teamID: "TEAM123456",
+        pid: getpid(),
+        pidVersion: 2
+      )
+
+      final class SwitchingVerifier: PeerVerifierProtocol, Sendable {
+        let currentPeer: Mutex<VerifiedAgentPeer>
+        init(initial: VerifiedAgentPeer) { self.currentPeer = Mutex(initial) }
+        func set(_ peer: VerifiedAgentPeer) { currentPeer.withLock { $0 = peer } }
+        func verify(fileDescriptor: Int32) throws -> VerifiedAgentPeer {
+          currentPeer.withLock { $0 }
+        }
+      }
+
+      let verifier = SwitchingVerifier(initial: Self.testPeer)
+      let socketURL = baseDir.appendingPathComponent("s/ctl.sock")
+      let config = AgentControlSocketConfiguration(
+        socketURL: socketURL,
+        maxConcurrentConnections: 10,
+        maxPreFirstRequestConnections: 10,
+        maxUnverifiedBucketConnections: 2,
+        unverifiedIdleDeadline: 0.25
+      )
+      let server = AgentControlSocketServer(
+        configuration: config,
+        peerVerifier: verifier
+      ) { _, request in
+        AgentRPCResponse.success(id: request.id)
+      }
+
+      try server.start()
+      defer { server.stop() }
+
+      let u1 = try connectUnixSocket(path: socketURL.path)
+      let u2 = try connectUnixSocket(path: socketURL.path)
+      defer {
+        Darwin.close(u1)
+        Darwin.close(u2)
+      }
+
+      // Complete first request on both unverified connections so they leave handshake phase.
+      let req = try AgentIPCFrame.encode(
+        try JSONEncoder().encode(AgentRPCRequest(id: .string("ok"), method: .status)))
+      try writeAll(req, to: u1)
+      _ = try readFramedMessage(from: u1, timeoutMilliseconds: 2_000)
+      try writeAll(req, to: u2)
+      _ = try readFramedMessage(from: u2, timeoutMilliseconds: 2_000)
+      #expect(server.activeConnectionCount == 2)
+
+      // A 3rd unverified connection exceeds maxUnverifiedBucketConnections == 2 and is dropped.
+      let u3 = try connectUnixSocket(path: socketURL.path)
+      defer { Darwin.close(u3) }
+      #expect(waitForPeerClose(fd: u3, timeoutMilliseconds: 1_500))
+
+      // A verified app is NOT blocked by the unverified bucket cap.
+      verifier.set(verifiedPeer)
+      let v1 = try connectUnixSocket(path: socketURL.path)
+      defer { Darwin.close(v1) }
+      try writeAll(req, to: v1)
+      _ = try readFramedMessage(from: v1, timeoutMilliseconds: 2_000)
+
+      // Idle unverified connections are closed automatically after unverifiedIdleDeadline.
+      #expect(waitForPeerClose(fd: u1, timeoutMilliseconds: 1_500))
+      #expect(waitForPeerClose(fd: u2, timeoutMilliseconds: 1_500))
+    }
+
+    @Test func symlinkAncestorOfSocketDirectoryIsRefused() throws {
+      let baseDir = try makeShortTempDirectory()
+      defer { try? FileManager.default.removeItem(at: baseDir) }
+
+      let realParent = baseDir.appendingPathComponent("real-p")
+      let linkParent = baseDir.appendingPathComponent("link-p")
+      try FileManager.default.createDirectory(at: realParent, withIntermediateDirectories: true)
+      try FileManager.default.createSymbolicLink(at: linkParent, withDestinationURL: realParent)
+
+      let server = AgentControlSocketServer(
+        configuration: AgentControlSocketConfiguration(
+          socketURL: linkParent.appendingPathComponent("s/ctl.sock")),
+        peerVerifier: MockPeerVerifier(peer: Self.testPeer)
+      ) { _, request in
+        AgentRPCResponse.success(id: request.id)
+      }
+
+      do {
+        try server.start()
+        server.stop()
+        Issue.record("Expected server startup to refuse symlinked ancestor directory")
+      } catch let error as AgentControlSocketServerError {
+        if case .directorySymlinkOrNotDirectory = error {
+          // Expected.
+        } else {
+          Issue.record("Unexpected error: \(error)")
+        }
+      }
     }
 
     // MARK: - POSIX Test Helpers

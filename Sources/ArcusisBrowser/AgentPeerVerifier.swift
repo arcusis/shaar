@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #if !SHAAR_APPSTORE
+  import BrowserCore
   import CryptoKit
   import Darwin
   import Foundation
@@ -344,8 +345,53 @@
     /// `com.arcusis.browser.cli` to enter the shared CLI bucket.
     public let expectedCLITeamID: String?
 
-    public init(expectedCLITeamID: String? = AgentPeerVerifier.currentProcessTeamID()) {
+    /// Release channel used to pin the shared CLI bucket strictly to this channel's CLI signing ID.
+    public let channel: AgentReleaseChannel
+
+    /// Canonical `.app` bundle path of the running host process, used strictly to recognize the
+    /// exact sibling `<ownBundle>/Contents/MacOS/shaar` binary in unsigned/ad-hoc local dev builds.
+    public let ownBundlePath: String?
+
+    public init(
+      expectedCLITeamID: String? = AgentPeerVerifier.currentProcessTeamID(),
+      channel: AgentReleaseChannel = AgentPeerVerifier.currentProcessChannel(),
+      ownBundlePath: String? = AgentPeerVerifier.currentProcessBundlePath()
+    ) {
       self.expectedCLITeamID = expectedCLITeamID
+      self.channel = channel
+      self.ownBundlePath = ownBundlePath
+    }
+
+    /// Returns the CLI signing identifier pinned to `channel`.
+    public static func expectedCLISigningID(for channel: AgentReleaseChannel) -> String {
+      switch channel {
+      case .stable:
+        return cliWrapperSigningID
+      case .preview:
+        return previewCLIWrapperSigningID
+      }
+    }
+
+    /// Returns the shared CLI bucket UUID pinned to `channel`.
+    public static func cliBucketID(for channel: AgentReleaseChannel) -> UUID {
+      switch channel {
+      case .stable:
+        return sharedCLIBucketID
+      case .preview:
+        return previewCLIBucketID
+      }
+    }
+
+    /// Returns the release channel for the current host process.
+    public static func currentProcessChannel() -> AgentReleaseChannel {
+      ProductIdentity.isEnginePreviewBundle ? .preview : .stable
+    }
+
+    /// Returns the current host `.app` bundle path when running from an app bundle, or `nil`.
+    public static func currentProcessBundlePath() -> String? {
+      let bundleURL = Bundle.main.bundleURL
+      guard bundleURL.pathExtension.lowercased() == "app" else { return nil }
+      return bundleURL.standardizedFileURL.path
     }
 
     /// Returns `true` when `peerKey` is one of the dedicated Shaar CLI shared bucket keys.
@@ -406,26 +452,39 @@
         pidVersion: pidVersion,
         expectedEUID: expectedEUID,
         expectedRUID: expectedRUID,
-        executablePath: executablePath
+        executablePath: executablePath,
+        ownBundlePath: ownBundlePath
       )
-      return Self.classify(snapshot, expectedCLITeamID: expectedCLITeamID)
+      return Self.classify(
+        snapshot,
+        expectedCLITeamID: expectedCLITeamID,
+        channel: channel,
+        ownBundlePath: ownBundlePath
+      )
     }
 
     /// Pure classification logic mapping a verified signature snapshot to a `VerifiedAgentPeer`.
     ///
     /// Authorization identities (`peerKey`) are strictly isolated across trust tiers:
     /// - `.verifiedTeamApp` receives `.verifiedCode(teamID:signingID:requirementHashHex:)`
-    /// - Authenticated Shaar CLI wrappers receive their channel's dedicated shared CLI bucket
+    /// - Authenticated Shaar CLI wrappers matching this host's `channel` and `expectedCLITeamID`
+    ///   receive their channel's dedicated shared CLI bucket
+    /// - Local ad-hoc dev sibling `<ownBundle>/Contents/MacOS/shaar` (when `expectedCLITeamID == nil`)
+    ///   receives `.cliWrapper` with a non-shared ephemeral `.pairedGrant(grantID: UUID())`
+    /// - Foreign-team impostors, cross-channel CLI binaries, and arbitrary path lookalikes NEVER
+    ///   receive `.cliWrapper`, `"Shaar CLI"`, or `.verifiedTeamApp`; impostors claiming Shaar's
+    ///   CLI signing ID fall directly to `.adHocOrUnsigned`
     /// - Every other unverified peer (`.applePlatformBinary`, `.interpreterOrShell`,
-    ///   `.terminalApp`, `.adHocOrUnsigned`, and unsigned/unauthenticated CLI paths) receives a
-    ///   unique ephemeral `.pairedGrant(grantID: UUID())` so approving one peer or tier NEVER
-    ///   silently grants ambient access to unrelated local processes.
+    ///   `.terminalApp`, `.adHocOrUnsigned`) receives a unique ephemeral `.pairedGrant(grantID: UUID())`
+    ///   so approving one peer or tier NEVER silently grants ambient access to unrelated local processes.
     ///
     /// All non-verified tiers share `rateLimitBucket = .localUnverifiedBucket` so spawning new
     /// short-lived processes cannot bypass per-profile denial backoff or auto-pause limits.
     public static func classify(
       _ snapshot: AgentPeerCodeSignatureSnapshot,
       expectedCLITeamID: String? = nil,
+      channel: AgentReleaseChannel = .stable,
+      ownBundlePath: String? = nil,
       reportedHint: String? = nil
     ) -> VerifiedAgentPeer {
       let sanitizedHint = sanitizeOptionalHint(reportedHint)
@@ -437,60 +496,89 @@
       let sanitizedBasename = sanitizeOptionalDisplayName(rawBasename)
 
       // 1. Shaar's own `shaar` CLI wrapper: never eligible for persistent code-identity trust.
-      // Only cryptographically authenticated Shaar CLI binaries enter the dedicated shared CLI
-      // bucket; unsigned/ad-hoc path matches receive a non-shared ephemeral key.
-      if isCLIWrapper(signingID: snapshot.signingID, executablePath: snapshot.executablePath) {
-        let claimsCLISigningID =
-          snapshot.signingID.map { cliWrapperSigningIDs.contains($0) } ?? false
-        // Fail closed when the host's own Team ID is unavailable (nil): never grant the shared
-        // CLI bucket unless the peer matches an explicit, non-nil expectedCLITeamID.
-        let teamMatchesExpected =
-          expectedCLITeamID != nil && snapshot.teamID == expectedCLITeamID
-        let isForeignTeamImpostor =
-          claimsCLISigningID && expectedCLITeamID != nil && snapshot.teamID != expectedCLITeamID
-          && snapshot.isSigned && !snapshot.isAdHoc
+      // Only cryptographically authenticated Shaar CLI binaries pinned to this host's `channel`
+      // and `expectedCLITeamID` enter the dedicated shared CLI bucket. For local unsigned/ad-hoc
+      // dev builds (`expectedCLITeamID == nil`), only the exact sibling `<ownBundle>/Contents/MacOS/shaar`
+      // is labeled `"Shaar CLI"` (with an ephemeral, non-shared key). Foreign-team impostors or
+      // cross-channel binaries claiming Shaar's CLI signing ID fall directly to `.adHocOrUnsigned`
+      // (never `.cliWrapper` and never `.verifiedTeamApp`).
+      let claimsAnyCLISigningID =
+        snapshot.signingID.map { cliWrapperSigningIDs.contains($0) } ?? false
+      let expectedSigningID = expectedCLISigningID(for: channel)
+      let claimsChannelCLISigningID = snapshot.signingID == expectedSigningID
+      let hasExpectedTeam = expectedCLITeamID.map { !$0.isEmpty } ?? false
+      let teamMatchesExpected = hasExpectedTeam && snapshot.teamID == expectedCLITeamID
 
-        if !isForeignTeamImpostor {
-          let isAuthenticatedCLI =
-            claimsCLISigningID
-            && snapshot.isSigned
-            && snapshot.isSignatureValid
-            && snapshot.isDynamicValid
-            && !snapshot.isDebugged
-            && !snapshot.isAdHoc
-            && !snapshot.isLinkerSigned
-            && snapshot.hasHardenedRuntime
-            && snapshot.hasAppleGenericAnchor
-            && snapshot.dangerousEntitlements.isEmpty
-            && (snapshot.teamID.map { !$0.isEmpty } ?? false)
-            && teamMatchesExpected
+      let isAuthenticatedCLI =
+        claimsChannelCLISigningID
+        && snapshot.isSigned
+        && snapshot.isSignatureValid
+        && snapshot.isDynamicValid
+        && !snapshot.isDebugged
+        && !snapshot.isAdHoc
+        && !snapshot.isLinkerSigned
+        && snapshot.hasHardenedRuntime
+        && snapshot.hasAppleGenericAnchor
+        && snapshot.dangerousEntitlements.isEmpty
+        && (snapshot.teamID.map { !$0.isEmpty } ?? false)
+        && teamMatchesExpected
 
-          let cliPeerKey: AgentPeerKey
-          if isAuthenticatedCLI {
-            let bucketID =
-              snapshot.signingID == previewCLIWrapperSigningID
-              ? previewCLIBucketID
-              : sharedCLIBucketID
-            cliPeerKey = .pairedGrant(grantID: bucketID)
-          } else {
-            cliPeerKey = .pairedGrant(grantID: UUID())
-          }
+      if isAuthenticatedCLI {
+        return VerifiedAgentPeer(
+          peerKey: .pairedGrant(grantID: cliBucketID(for: channel)),
+          trustTier: .cliWrapper,
+          rateLimitBucket: .localUnverifiedBucket,
+          displayName: "Shaar CLI",
+          signingID: snapshot.signingID,
+          teamID: snapshot.teamID,
+          cdHashHex: snapshot.cdHashHex,
+          executablePath: snapshot.executablePath,
+          pid: snapshot.pid,
+          pidVersion: snapshot.pidVersion,
+          reportedHint: sanitizedHint,
+          launcherDisplayName: sanitizedLauncher
+        )
+      }
 
-          return VerifiedAgentPeer(
-            peerKey: cliPeerKey,
-            trustTier: .cliWrapper,
-            rateLimitBucket: .localUnverifiedBucket,
-            displayName: "Shaar CLI",
-            signingID: snapshot.signingID,
-            teamID: snapshot.teamID,
-            cdHashHex: snapshot.cdHashHex,
-            executablePath: snapshot.executablePath,
-            pid: snapshot.pid,
-            pidVersion: snapshot.pidVersion,
-            reportedHint: sanitizedHint,
-            launcherDisplayName: sanitizedLauncher
-          )
-        }
+      let isLocalAdHocDevSibling =
+        !hasExpectedTeam
+        && !snapshot.isDebugged
+        && (!snapshot.isSigned || snapshot.isAdHoc || snapshot.teamID == nil)
+        && isLocalDevSiblingCLI(
+          executablePath: snapshot.executablePath, ownBundlePath: ownBundlePath)
+
+      if isLocalAdHocDevSibling {
+        return VerifiedAgentPeer(
+          peerKey: .pairedGrant(grantID: UUID()),
+          trustTier: .cliWrapper,
+          rateLimitBucket: .localUnverifiedBucket,
+          displayName: "Shaar CLI",
+          signingID: snapshot.signingID,
+          teamID: snapshot.teamID,
+          cdHashHex: snapshot.cdHashHex,
+          executablePath: snapshot.executablePath,
+          pid: snapshot.pid,
+          pidVersion: snapshot.pidVersion,
+          reportedHint: sanitizedHint,
+          launcherDisplayName: sanitizedLauncher
+        )
+      }
+
+      if claimsAnyCLISigningID {
+        return VerifiedAgentPeer(
+          peerKey: .pairedGrant(grantID: UUID()),
+          trustTier: .adHocOrUnsigned,
+          rateLimitBucket: .localUnverifiedBucket,
+          displayName: sanitizedBasename ?? fallbackDisplayName,
+          signingID: snapshot.signingID,
+          teamID: snapshot.teamID,
+          cdHashHex: snapshot.cdHashHex,
+          executablePath: snapshot.executablePath,
+          pid: snapshot.pid,
+          pidVersion: snapshot.pidVersion,
+          reportedHint: sanitizedHint,
+          launcherDisplayName: sanitizedLauncher
+        )
       }
 
       // 2. Shells, interpreters, and script runtimes: isolated ephemeral key + shared cooldown.
@@ -612,12 +700,26 @@
       )
     }
 
-    static func isCLIWrapper(signingID: String?, executablePath: String?) -> Bool {
-      if let signingID, cliWrapperSigningIDs.contains(signingID) { return true }
-      if let executablePath, executablePath.hasSuffix(cliWrapperExecutableSuffix) {
-        return true
+    static func isLocalDevSiblingCLI(executablePath: String?, ownBundlePath: String?) -> Bool {
+      guard let executablePath, !executablePath.isEmpty,
+        let ownBundlePath, !ownBundlePath.isEmpty
+      else {
+        return false
       }
-      return false
+      let normalizedBundle = URL(fileURLWithPath: ownBundlePath).standardizedFileURL.path
+      guard normalizedBundle.lowercased().hasSuffix(".app") else { return false }
+      let normalizedExec = URL(fileURLWithPath: executablePath).standardizedFileURL.path
+      let expectedSibling = normalizedBundle + cliWrapperExecutableSuffix
+      return normalizedExec == expectedSibling
+    }
+
+    static func isCLIWrapperCandidate(
+      signingID: String?,
+      executablePath: String?,
+      ownBundlePath: String?
+    ) -> Bool {
+      if let signingID, cliWrapperSigningIDs.contains(signingID) { return true }
+      return isLocalDevSiblingCLI(executablePath: executablePath, ownBundlePath: ownBundlePath)
     }
 
     static func isAppBundleExecutablePath(_ path: String?) -> Bool {
@@ -720,7 +822,8 @@
       pidVersion: Int32,
       expectedEUID: uid_t,
       expectedRUID: uid_t,
-      executablePath: String?
+      executablePath: String?,
+      ownBundlePath: String?
     ) throws -> AgentPeerCodeSignatureSnapshot {
       // Reject actively traced/debugged processes (including unsigned ones) via kernel flags.
       if isProcessTraced(pid: pid) {
@@ -762,7 +865,8 @@
           throw AgentPeerVerificationError.peerDebugged
         }
         let launcherName =
-          isCLIWrapper(signingID: nil, executablePath: executablePath)
+          isCLIWrapperCandidate(
+            signingID: nil, executablePath: executablePath, ownBundlePath: ownBundlePath)
           ? resolveLauncherDisplayName(
             startingAt: pid, expectedEUID: expectedEUID, expectedRUID: expectedRUID)
           : nil
@@ -849,7 +953,8 @@
       let bundlePackageType = plist?["CFBundlePackageType"] as? String
 
       let launcherDisplayName =
-        isCLIWrapper(signingID: signingID, executablePath: executablePath)
+        isCLIWrapperCandidate(
+          signingID: signingID, executablePath: executablePath, ownBundlePath: ownBundlePath)
         ? resolveLauncherDisplayName(
           startingAt: pid, expectedEUID: expectedEUID, expectedRUID: expectedRUID)
         : nil

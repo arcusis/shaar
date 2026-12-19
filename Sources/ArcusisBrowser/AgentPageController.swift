@@ -115,12 +115,18 @@
   final class AgentPageController {
     private static let pngMagic: [UInt8] = [137, 80, 78, 71, 13, 10, 26, 10]
     private static let maxScreenshotBase64Bytes = 44 * 1024 * 1024
+    private static let forbiddenCommandKeyTokens: Set<String> = [
+      "cmd", "command", "meta", "metaleft", "metaright",
+      "os", "osleft", "osright", "super", "win",
+      "controlormeta", "cmdorctrl", "⌘",
+    ]
 
     weak var session: AgentSessionWindowController?
     let boundProfileID: UUID
     private let isProfileDeleting: (UUID) -> Bool
     private let automationDriver: any AgentAutomationDriver
     private let onInteractionStateChanged: ((Bool) -> Void)?
+    private var tabOperationQueues: [UUID: TabOperationQueue] = [:]
     private(set) var refRegistry = AgentRefRegistry()
 
     init(
@@ -213,6 +219,32 @@
       } catch is CancellationError {
         throw AgentControlError.windowUnavailable("Operation cancelled because session stopped.")
       }
+    }
+
+    /// Serializes multi-step page operations per tab so concurrent screenshots cannot interfere
+    /// with each other's masks and concurrent clicks/presses cannot steal focus mid-sequence.
+    private func withSerializedTabOperation<T: Sendable>(
+      tabID: UUID,
+      _ body: @MainActor () async throws -> T
+    ) async throws -> T {
+      let queue: TabOperationQueue
+      if let existing = tabOperationQueues[tabID] {
+        queue = existing
+      } else {
+        let created = TabOperationQueue()
+        tabOperationQueues[tabID] = created
+        queue = created
+      }
+      try await queue.acquire()
+      defer {
+        queue.release()
+        if !queue.isActive && tabOperationQueues[tabID] === queue {
+          tabOperationQueues.removeValue(forKey: tabID)
+        }
+      }
+      try Task.checkCancellation()
+      _ = try verifySessionReady()
+      return try await body()
     }
 
     /// Verifies `(windowID, profileID, tabID, !isPrivate, !deleting, liveTabs, runtime.profileID)`.
@@ -330,7 +362,7 @@
       guard
         let created = session.store.session.selectedSpace.tabs.first(where: {
           !previousIDs.contains($0.id)
-        }) ?? session.store.session.selectedSpace.selectedTab
+        })
       else {
         throw AgentControlError.runtimeFailure("Failed to open a new tab in the agent window.")
       }
@@ -395,93 +427,105 @@
     ) async throws -> AgentSnapshotResult {
       try await runCancellableOperation { session in
         let targetTabID = try self.resolveTargetTabID(tabID)
-        let tab = try self.verifyTabOwnership(targetTabID)
-        _ = try AgentWindowURLPolicy.validateOpenURL(tab.url)
-        session.enforceNoHTMLFullscreen()
+        return try await self.withSerializedTabOperation(tabID: targetTabID) {
+          let tab = try self.verifyTabOwnership(targetTabID)
+          _ = try AgentWindowURLPolicy.validateOpenURL(tab.url)
+          session.enforceNoHTMLFullscreen()
 
-        let nextIDs = self.refRegistry.nextSnapshotIdentifiers(for: targetTabID)
-        let script = AgentSnapshotScript.snapshotScript(
-          sessionToken: session.sessionToken,
-          documentSequence: nextIDs.documentSequence,
-          snapshotGeneration: nextIDs.snapshotGeneration,
-          maxNodes: maxNodes,
-          includeCrossOriginFrames: includeCrossOriginFrames)
+          let nextIDs = self.refRegistry.nextSnapshotIdentifiers(for: targetTabID)
+          let script = AgentSnapshotScript.snapshotScript(
+            sessionToken: session.sessionToken,
+            documentSequence: nextIDs.documentSequence,
+            snapshotGeneration: nextIDs.snapshotGeneration,
+            maxNodes: maxNodes,
+            includeCrossOriginFrames: includeCrossOriginFrames)
 
-        let rawValue = try await self.evaluateScript(script, tabID: targetTabID)
-        guard let payload = rawValue as? [String: Any] else {
-          throw AgentControlError.runtimeFailure(
-            "Snapshot evaluation returned an invalid payload.")
+          let rawValue = try await self.evaluateScript(script, tabID: targetTabID)
+          guard let payload = rawValue as? [String: Any] else {
+            throw AgentControlError.runtimeFailure(
+              "Snapshot evaluation returned an invalid payload.")
+          }
+
+          // Re-verify session & tab ownership after async hop, and fail closed on invalid URLs (M2).
+          _ = try self.verifyTabOwnership(targetTabID)
+          guard let pageURL = payload["url"] as? String,
+            let parsed = URL(string: pageURL)
+          else {
+            throw AgentControlError.urlBlocked("Snapshot returned an invalid or missing page URL.")
+          }
+          _ = try AgentWindowURLPolicy.validateOpenURL(parsed)
+          let pageOrigin =
+            payload["origin"] as? String ?? AgentWindowURLPolicy.originString(for: parsed)
+          let pageTitle = AgentSnapshotScript.sanitizeAccessibleLabel(
+            payload["title"] as? String ?? tab.title, maxLength: 256)
+          let rawElements = payload["elements"] as? [[String: Any]] ?? []
+          let fingerprints: [AgentElementFingerprint] = rawElements.map { row in
+            let rectDict = row["rect"] as? [String: Any] ?? [:]
+            let rect = AgentElementRect(
+              x: Self.doubleValue(rectDict["x"]),
+              y: Self.doubleValue(rectDict["y"]),
+              width: Self.doubleValue(rectDict["width"]),
+              height: Self.doubleValue(rectDict["height"]))
+            return AgentElementFingerprint(
+              role: row["role"] as? String ?? "",
+              tag: row["tag"] as? String ?? "",
+              name: row["name"] as? String ?? "",
+              inputType: row["inputType"] as? String,
+              autocomplete: row["autocomplete"] as? String,
+              href: row["href"] as? String,
+              formAction: row["formAction"] as? String,
+              formMethod: row["formMethod"] as? String,
+              formRole: row["formRole"] as? String,
+              buttonType: row["buttonType"] as? String,
+              hasFileInputInForm: row["hasFileInputInForm"] as? Bool ?? false,
+              hasCredentialFieldInForm: row["hasCredentialFieldInForm"] as? Bool ?? false,
+              hasMultilineComposer: row["hasMultilineComposer"] as? Bool ?? false,
+              isInAlertDialog: row["isInAlertDialog"] as? Bool ?? false,
+              isDestructiveStyled: row["isDestructiveStyled"] as? Bool ?? false,
+              hasNonSearchInputsInForm: row["hasNonSearchInputsInForm"] as? Bool ?? false,
+              isSameOriginSearchForm: row["isSameOriginSearchForm"] as? Bool ?? false,
+              isSensitive: row["isSensitive"] as? Bool ?? false,
+              origin: row["origin"] as? String ?? pageOrigin,
+              frameOrigin: row["frameOrigin"] as? String ?? pageOrigin,
+              rect: rect,
+              siblingIndex: Self.intValue(row["siblingIndex"]),
+              domPath: row["domPath"] as? String ?? "")
+          }
+
+          let recorded = try self.refRegistry.recordSnapshot(
+            tabID: targetTabID,
+            items: fingerprints,
+            documentSequence: nextIDs.documentSequence,
+            snapshotGeneration: nextIDs.snapshotGeneration)
+
+          let visibleText = payload["visibleText"] as? String ?? ""
+          let elementLines = recorded.refs.map { item -> String in
+            let valueNote =
+              item.fingerprint.isSensitive
+              ? " \(AgentSnapshotScript.redactedSensitiveMarker)" : ""
+            return
+              "\(item.ref) [\(item.fingerprint.role)] \(item.fingerprint.name)\(valueNote)"
+          }
+          let combinedContent =
+            ([pageTitle] + elementLines + ["---", visibleText])
+            .filter { !$0.isEmpty }
+            .joined(separator: "\n")
+          let wrapped = AgentWindowUntrustedContent.wrap(combinedContent, origin: pageOrigin)
+
+          return AgentSnapshotResult(
+            tabID: targetTabID,
+            windowID: session.windowID,
+            profileID: self.boundProfileID,
+            url: pageURL,
+            origin: pageOrigin,
+            title: pageTitle,
+            documentSequence: recorded.documentSequence,
+            snapshotGeneration: recorded.snapshotGeneration,
+            refs: recorded.refs,
+            untrustedContent: wrapped,
+            skippedCrossOriginFrames: Self.intValue(payload["skippedCrossOriginFrames"]),
+            skippedExtensionFrames: Self.intValue(payload["skippedExtensionFrames"]))
         }
-
-        // Re-verify session & tab ownership after async hop, and fail closed on invalid URLs (M2).
-        _ = try self.verifyTabOwnership(targetTabID)
-        guard let pageURL = payload["url"] as? String,
-          let parsed = URL(string: pageURL)
-        else {
-          throw AgentControlError.urlBlocked("Snapshot returned an invalid or missing page URL.")
-        }
-        _ = try AgentWindowURLPolicy.validateOpenURL(parsed)
-        let pageOrigin =
-          payload["origin"] as? String ?? AgentWindowURLPolicy.originString(for: parsed)
-        let pageTitle = AgentSnapshotScript.sanitizeAccessibleLabel(
-          payload["title"] as? String ?? tab.title, maxLength: 256)
-        let rawElements = payload["elements"] as? [[String: Any]] ?? []
-        let fingerprints: [AgentElementFingerprint] = rawElements.map { row in
-          let rectDict = row["rect"] as? [String: Any] ?? [:]
-          let rect = AgentElementRect(
-            x: Self.doubleValue(rectDict["x"]),
-            y: Self.doubleValue(rectDict["y"]),
-            width: Self.doubleValue(rectDict["width"]),
-            height: Self.doubleValue(rectDict["height"]))
-          return AgentElementFingerprint(
-            role: row["role"] as? String ?? "",
-            tag: row["tag"] as? String ?? "",
-            name: row["name"] as? String ?? "",
-            inputType: row["inputType"] as? String,
-            href: row["href"] as? String,
-            formAction: row["formAction"] as? String,
-            buttonType: row["buttonType"] as? String,
-            isSensitive: row["isSensitive"] as? Bool ?? false,
-            origin: row["origin"] as? String ?? pageOrigin,
-            frameOrigin: row["frameOrigin"] as? String ?? pageOrigin,
-            rect: rect,
-            siblingIndex: Self.intValue(row["siblingIndex"]),
-            domPath: row["domPath"] as? String ?? "")
-        }
-
-        let recorded = self.refRegistry.recordSnapshot(
-          tabID: targetTabID,
-          items: fingerprints,
-          documentSequence: nextIDs.documentSequence,
-          snapshotGeneration: nextIDs.snapshotGeneration)
-
-        let visibleText = payload["visibleText"] as? String ?? ""
-        let elementLines = recorded.refs.map { item -> String in
-          let valueNote =
-            item.fingerprint.isSensitive
-            ? " \(AgentSnapshotScript.redactedSensitiveMarker)" : ""
-          return
-            "\(item.ref) [\(item.fingerprint.role)] \(item.fingerprint.name)\(valueNote)"
-        }
-        let combinedContent =
-          ([pageTitle] + elementLines + ["---", visibleText])
-          .filter { !$0.isEmpty }
-          .joined(separator: "\n")
-        let wrapped = AgentWindowUntrustedContent.wrap(combinedContent, origin: pageOrigin)
-
-        return AgentSnapshotResult(
-          tabID: targetTabID,
-          windowID: session.windowID,
-          profileID: self.boundProfileID,
-          url: pageURL,
-          origin: pageOrigin,
-          title: pageTitle,
-          documentSequence: recorded.documentSequence,
-          snapshotGeneration: recorded.snapshotGeneration,
-          refs: recorded.refs,
-          untrustedContent: wrapped,
-          skippedCrossOriginFrames: Self.intValue(payload["skippedCrossOriginFrames"]),
-          skippedExtensionFrames: Self.intValue(payload["skippedExtensionFrames"]))
       }
     }
 
@@ -490,76 +534,106 @@
     ) async throws -> AgentScreenshotResult {
       try await runCancellableOperation { session in
         let targetTabID = try self.resolveTargetTabID(tabID)
-        let tab = try self.verifyTabOwnership(targetTabID)
-        _ = try AgentWindowURLPolicy.validateOpenURL(tab.url)
-        session.enforceNoHTMLFullscreen()
+        return try await self.withSerializedTabOperation(tabID: targetTabID) {
+          let tab = try self.verifyTabOwnership(targetTabID)
+          _ = try AgentWindowURLPolicy.validateOpenURL(tab.url)
+          session.enforceNoHTMLFullscreen()
 
-        let maskID = UUID().uuidString
-        let maskResult = try await self.evaluateScript(
-          AgentSnapshotScript.screenshotMaskApplyScript(
-            sessionToken: session.sessionToken, maskID: maskID),
-          tabID: targetTabID)
-        guard let maskDict = maskResult as? [String: Any] else {
-          await self.removeScreenshotMask(maskID: maskID, tabID: targetTabID)
-          throw AgentControlError.screenshotMaskUnverified(
-            "Could not verify sensitive-field masking before screenshot capture.")
-        }
-
-        let maskedCount = Self.intValue(maskDict["maskedCount"])
-        let maskedCrossOriginFrames = Self.intValue(maskDict["maskedCrossOriginFrames"])
-        let fullPageVerified = maskDict["fullPageVerified"] as? Bool ?? false
-        let hasCrossOriginFrames = maskDict["hasCrossOriginFrames"] as? Bool ?? true
-        let hasUnverifiedTopLayerCrossOriginFrame =
-          maskDict["hasUnverifiedTopLayerCrossOriginFrame"] as? Bool ?? false
-
-        do {
-          // Refuse captureBeyondViewport whenever masking is not verified across the full page.
-          if captureBeyondViewport, !fullPageVerified || hasCrossOriginFrames {
-            throw AgentControlError.screenshotMaskUnverified(
-              "Refusing captureBeyondViewport because sensitive-field masking cannot be verified across the full page."
-            )
-          }
-          // On viewport screenshots, refuse if any top-layer or viewport cross-origin iframe
-          // could not be covered by an opaque top-layer overlay.
-          if hasUnverifiedTopLayerCrossOriginFrame
-            || (hasCrossOriginFrames && maskedCrossOriginFrames <= 0)
-          {
-            throw AgentControlError.screenshotMaskUnverified(
-              "Refusing screenshot because unmasked cross-origin iframes are present.")
-          }
-          _ = try self.verifyTabOwnership(targetTabID)
-          let reply = try await self.developerCall(
-            "Page.captureScreenshot",
-            params: ["format": "png", "captureBeyondViewport": captureBeyondViewport],
+          let maskID = UUID().uuidString
+          let maskResult = try await self.evaluateScript(
+            AgentSnapshotScript.screenshotMaskApplyScript(
+              sessionToken: session.sessionToken, maskID: maskID),
             tabID: targetTabID)
-          guard let encoded = reply["data"] as? String,
-            encoded.utf8.count <= Self.maxScreenshotBase64Bytes,
-            let pngData = Data(base64Encoded: encoded),
-            pngData.starts(with: Self.pngMagic)
-          else {
-            throw AgentControlError.runtimeFailure(
-              "Screenshot capture did not return valid PNG data.")
+          guard let maskDict = maskResult as? [String: Any] else {
+            await self.removeScreenshotMask(maskID: maskID, tabID: targetTabID)
+            throw AgentControlError.screenshotMaskUnverified(
+              "Could not verify sensitive-field masking before screenshot capture.")
           }
-          _ = try self.verifyTabOwnership(targetTabID)
-          await self.removeScreenshotMask(maskID: maskID, tabID: targetTabID)
-          return AgentScreenshotResult(
-            tabID: targetTabID,
-            windowID: session.windowID,
-            profileID: self.boundProfileID,
-            pngData: pngData,
-            maskedSensitiveFields: maskedCount,
-            maskedCrossOriginFrames: maskedCrossOriginFrames,
-            captureBeyondViewport: captureBeyondViewport)
-        } catch {
-          await self.removeScreenshotMask(maskID: maskID, tabID: targetTabID)
-          throw error
+
+          let maskedCount = Self.intValue(maskDict["maskedCount"])
+          let maskedCrossOriginFrames = Self.intValue(maskDict["maskedCrossOriginFrames"])
+          let fullPageVerified = maskDict["fullPageVerified"] as? Bool ?? false
+          let hasCrossOriginFrames = maskDict["hasCrossOriginFrames"] as? Bool ?? true
+          let hasUnverifiedTopLayerCrossOriginFrame =
+            maskDict["hasUnverifiedTopLayerCrossOriginFrame"] as? Bool ?? false
+
+          do {
+            // Refuse captureBeyondViewport whenever masking is not verified across the full page.
+            if captureBeyondViewport, !fullPageVerified || hasCrossOriginFrames {
+              throw AgentControlError.screenshotMaskUnverified(
+                "Refusing captureBeyondViewport because sensitive-field masking cannot be verified across the full page."
+              )
+            }
+            // On viewport screenshots, refuse if any top-layer or viewport cross-origin iframe
+            // could not be covered by an opaque top-layer overlay.
+            if hasUnverifiedTopLayerCrossOriginFrame
+              || (hasCrossOriginFrames && maskedCrossOriginFrames <= 0)
+            {
+              throw AgentControlError.screenshotMaskUnverified(
+                "Refusing screenshot because unmasked cross-origin iframes are present.")
+            }
+            _ = try self.verifyTabOwnership(targetTabID)
+            let reply = try await self.developerCall(
+              "Page.captureScreenshot",
+              params: ["format": "png", "captureBeyondViewport": captureBeyondViewport],
+              tabID: targetTabID)
+            guard let encoded = reply["data"] as? String,
+              encoded.utf8.count <= Self.maxScreenshotBase64Bytes,
+              let pngData = Data(base64Encoded: encoded),
+              pngData.starts(with: Self.pngMagic)
+            else {
+              throw AgentControlError.runtimeFailure(
+                "Screenshot capture did not return valid PNG data.")
+            }
+            _ = try self.verifyTabOwnership(targetTabID)
+            await self.removeScreenshotMask(maskID: maskID, tabID: targetTabID)
+            return AgentScreenshotResult(
+              tabID: targetTabID,
+              windowID: session.windowID,
+              profileID: self.boundProfileID,
+              pngData: pngData,
+              maskedSensitiveFields: maskedCount,
+              maskedCrossOriginFrames: maskedCrossOriginFrames,
+              captureBeyondViewport: captureBeyondViewport)
+          } catch {
+            await self.removeScreenshotMask(maskID: maskID, tabID: targetTabID)
+            throw error
+          }
         }
       }
     }
 
+    /// Runs screenshot mask removal without checking `Task.isCancelled` so task cancellation
+    /// never leaves permanent opaque overlays on the live page.
     private func removeScreenshotMask(maskID: String, tabID: UUID) async {
-      _ = try? await evaluateScript(
-        AgentSnapshotScript.screenshotMaskRemoveScript(maskID: maskID), tabID: tabID)
+      guard let session else { return }
+      let profileIDString = boundProfileID.uuidString
+      let tabIDString = tabID.uuidString
+      let script = AgentSnapshotScript.screenshotMaskRemoveScript(maskID: maskID)
+      let runtime = session.engine.runtime
+      let windowID = session.windowID
+      guard runtime.isWindowOpenID(windowID),
+        runtime.windowID(forTabID: tabIDString) == windowID
+      else {
+        return
+      }
+      let startedSession = runtime.beginDeveloperSession(
+        forTabID: tabIDString, profileID: profileIDString, windowID: windowID)
+      defer {
+        if startedSession {
+          runtime.endDeveloperSession(
+            forTabID: tabIDString, profileID: profileIDString, windowID: windowID)
+        }
+      }
+      await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+        runtime.developerCall(
+          "Runtime.evaluate",
+          params: ["expression": script, "returnByValue": true, "awaitPromise": false],
+          tabID: tabIDString, profileID: profileIDString, windowID: windowID
+        ) { _, _ in
+          continuation.resume()
+        }
+      }
     }
 
     // MARK: - Wait & Downloads
@@ -725,49 +799,54 @@
       try await runCancellableOperation(tracksInteraction: true) { session in
         try self.ensureNoConsentSheet(in: session)
         let targetTabID = try self.resolveTargetTabID(tabID)
-        let (resolved, probe) = try await self.resolveAndValidateRef(
-          tabID: targetTabID, ref: ref, action: .click,
-          expectedDocumentSequence: expectedDocumentSequence,
-          expectedSnapshotGeneration: expectedSnapshotGeneration)
+        return try await self.withSerializedTabOperation(tabID: targetTabID) {
+          try self.ensureNoConsentSheet(in: session)
+          let (resolved, probe) = try await self.resolveAndValidateRef(
+            tabID: targetTabID, ref: ref, action: .click,
+            expectedDocumentSequence: expectedDocumentSequence,
+            expectedSnapshotGeneration: expectedSnapshotGeneration)
 
-        if self.automationDriver.supportsTrustedAutomation {
-          let cx = probe.rect.centerX
-          let cy = probe.rect.centerY
-          try await self.trustedStep(
-            "Input.dispatchMouseEvent",
-            params: ["type": "mouseMoved", "x": cx, "y": cy],
-            tabID: targetTabID)
-          try await self.trustedStep(
-            "Input.dispatchMouseEvent",
-            params: ["type": "mousePressed", "x": cx, "y": cy, "button": "left", "clickCount": 1],
-            tabID: targetTabID)
-          try await self.trustedStep(
-            "Input.dispatchMouseEvent",
-            params: [
-              "type": "mouseReleased", "x": cx, "y": cy, "button": "left", "clickCount": 1,
-            ],
-            tabID: targetTabID)
+          if self.automationDriver.supportsTrustedAutomation {
+            let cx = probe.rect.centerX
+            let cy = probe.rect.centerY
+            try await self.trustedStep(
+              "Input.dispatchMouseEvent",
+              params: ["type": "mouseMoved", "x": cx, "y": cy],
+              tabID: targetTabID)
+            try await self.trustedStep(
+              "Input.dispatchMouseEvent",
+              params: [
+                "type": "mousePressed", "x": cx, "y": cy, "button": "left", "clickCount": 1,
+              ],
+              tabID: targetTabID)
+            try await self.trustedStep(
+              "Input.dispatchMouseEvent",
+              params: [
+                "type": "mouseReleased", "x": cx, "y": cy, "button": "left", "clickCount": 1,
+              ],
+              tabID: targetTabID)
+            return AgentInteractionResult(
+              action: .click, tabID: targetTabID, ref: resolved.ref, inputMode: .trustedEngine,
+              trustedEngineInputAvailable: true,
+              documentSequence: resolved.documentSequence,
+              snapshotGeneration: resolved.snapshotGeneration)
+          }
+
+          guard allowDomFallback else {
+            throw AgentControlError.unsupportedEngineCapability(
+              "Trusted click requires an engine with ABI >= 1.\(AgentEngineAutomationABI.minimumABIMinor)."
+            )
+          }
+
+          let script = AgentSnapshotScript.domFallbackClickScript(
+            sessionToken: session.sessionToken, ref: resolved)
+          try await self.runDomFallback(script, ref: resolved.ref, tabID: targetTabID)
           return AgentInteractionResult(
-            action: .click, tabID: targetTabID, ref: resolved.ref, inputMode: .trustedEngine,
-            trustedEngineInputAvailable: true,
+            action: .click, tabID: targetTabID, ref: resolved.ref, inputMode: .domFallback,
+            trustedEngineInputAvailable: false,
             documentSequence: resolved.documentSequence,
             snapshotGeneration: resolved.snapshotGeneration)
         }
-
-        guard allowDomFallback else {
-          throw AgentControlError.unsupportedEngineCapability(
-            "Trusted click requires an engine with ABI >= 1.\(AgentEngineAutomationABI.minimumABIMinor)."
-          )
-        }
-
-        let script = AgentSnapshotScript.domFallbackClickScript(
-          sessionToken: session.sessionToken, ref: resolved)
-        try await self.runDomFallback(script, ref: resolved.ref, tabID: targetTabID)
-        return AgentInteractionResult(
-          action: .click, tabID: targetTabID, ref: resolved.ref, inputMode: .domFallback,
-          trustedEngineInputAvailable: false,
-          documentSequence: resolved.documentSequence,
-          snapshotGeneration: resolved.snapshotGeneration)
       }
     }
 
@@ -779,66 +858,71 @@
       try await runCancellableOperation(tracksInteraction: true) { session in
         try self.ensureNoConsentSheet(in: session)
         let targetTabID = try self.resolveTargetTabID(tabID)
-        let (resolved, probe) = try await self.resolveAndValidateRef(
-          tabID: targetTabID, ref: ref, action: .fill,
-          expectedDocumentSequence: expectedDocumentSequence,
-          expectedSnapshotGeneration: expectedSnapshotGeneration)
+        return try await self.withSerializedTabOperation(tabID: targetTabID) {
+          try self.ensureNoConsentSheet(in: session)
+          let (resolved, probe) = try await self.resolveAndValidateRef(
+            tabID: targetTabID, ref: ref, action: .fill,
+            expectedDocumentSequence: expectedDocumentSequence,
+            expectedSnapshotGeneration: expectedSnapshotGeneration)
 
-        if resolved.fingerprint.isSensitive || probe.isSensitive {
-          throw AgentControlError.sensitiveFieldRefused(
-            "Refusing to fill sensitive field '\(resolved.ref)'.")
-        }
-
-        if self.automationDriver.supportsTrustedAutomation {
-          let cx = probe.rect.centerX
-          let cy = probe.rect.centerY
-          try await self.trustedStep(
-            "Input.dispatchMouseEvent",
-            params: ["type": "mousePressed", "x": cx, "y": cy, "button": "left", "clickCount": 1],
-            tabID: targetTabID)
-          try await self.trustedStep(
-            "Input.dispatchMouseEvent",
-            params: [
-              "type": "mouseReleased", "x": cx, "y": cy, "button": "left", "clickCount": 1,
-            ],
-            tabID: targetTabID)
-          // Re-verify focused element sensitivity after click before inserting text.
-          try await self.ensureActiveElementNotSensitive(tabID: targetTabID, session: session)
-          try await self.trustedStep(
-            "Input.insertText",
-            params: ["text": value],
-            tabID: targetTabID)
-          if submit {
-            try await self.trustedStep(
-              "Input.dispatchKeyEvent",
-              params: ["type": "keyDown", "key": "Enter"],
-              tabID: targetTabID)
-            try await self.trustedStep(
-              "Input.dispatchKeyEvent",
-              params: ["type": "keyUp", "key": "Enter"],
-              tabID: targetTabID)
+          if resolved.fingerprint.isSensitive || probe.isSensitive {
+            throw AgentControlError.sensitiveFieldRefused(
+              "Refusing to fill sensitive field '\(resolved.ref)'.")
           }
+
+          if self.automationDriver.supportsTrustedAutomation {
+            let cx = probe.rect.centerX
+            let cy = probe.rect.centerY
+            try await self.trustedStep(
+              "Input.dispatchMouseEvent",
+              params: [
+                "type": "mousePressed", "x": cx, "y": cy, "button": "left", "clickCount": 1,
+              ],
+              tabID: targetTabID)
+            try await self.trustedStep(
+              "Input.dispatchMouseEvent",
+              params: [
+                "type": "mouseReleased", "x": cx, "y": cy, "button": "left", "clickCount": 1,
+              ],
+              tabID: targetTabID)
+            // Re-verify focused element sensitivity after click before inserting text.
+            try await self.ensureActiveElementNotSensitive(tabID: targetTabID, session: session)
+            try await self.trustedStep(
+              "Input.insertText",
+              params: ["text": value],
+              tabID: targetTabID)
+            if submit {
+              try await self.trustedStep(
+                "Input.dispatchKeyEvent",
+                params: ["type": "keyDown", "key": "Enter"],
+                tabID: targetTabID)
+              try await self.trustedStep(
+                "Input.dispatchKeyEvent",
+                params: ["type": "keyUp", "key": "Enter"],
+                tabID: targetTabID)
+            }
+            return AgentInteractionResult(
+              action: .fill, tabID: targetTabID, ref: resolved.ref, inputMode: .trustedEngine,
+              trustedEngineInputAvailable: true,
+              documentSequence: resolved.documentSequence,
+              snapshotGeneration: resolved.snapshotGeneration)
+          }
+
+          guard allowDomFallback else {
+            throw AgentControlError.unsupportedEngineCapability(
+              "Trusted text input requires an engine with ABI >= 1.\(AgentEngineAutomationABI.minimumABIMinor)."
+            )
+          }
+
+          let script = AgentSnapshotScript.domFallbackFillScript(
+            sessionToken: session.sessionToken, ref: resolved, value: value, submit: submit)
+          try await self.runDomFallback(script, ref: resolved.ref, tabID: targetTabID)
           return AgentInteractionResult(
-            action: .fill, tabID: targetTabID, ref: resolved.ref, inputMode: .trustedEngine,
-            trustedEngineInputAvailable: true,
+            action: .fill, tabID: targetTabID, ref: resolved.ref, inputMode: .domFallback,
+            trustedEngineInputAvailable: false,
             documentSequence: resolved.documentSequence,
             snapshotGeneration: resolved.snapshotGeneration)
         }
-
-        guard allowDomFallback else {
-          throw AgentControlError.unsupportedEngineCapability(
-            "Trusted text input requires an engine with ABI >= 1.\(AgentEngineAutomationABI.minimumABIMinor)."
-          )
-        }
-
-        let script = AgentSnapshotScript.domFallbackFillScript(
-          sessionToken: session.sessionToken, ref: resolved, value: value, submit: submit)
-        try await self.runDomFallback(script, ref: resolved.ref, tabID: targetTabID)
-        return AgentInteractionResult(
-          action: .fill, tabID: targetTabID, ref: resolved.ref, inputMode: .domFallback,
-          trustedEngineInputAvailable: false,
-          documentSequence: resolved.documentSequence,
-          snapshotGeneration: resolved.snapshotGeneration)
       }
     }
 
@@ -853,73 +937,73 @@
         guard !trimmedKey.isEmpty, trimmedKey.count <= 32 else {
           throw AgentControlError.invalidArgument("Key must be a non-empty key name.")
         }
-        let commandModifiers: Set<String> = ["cmd", "command", "meta"]
-        let loweredKey = trimmedKey.lowercased()
-        let keyHasCommandModifier =
-          commandModifiers.contains(loweredKey)
-          || loweredKey.split(separator: "+").dropLast().contains {
-            commandModifiers.contains(String($0).trimmingCharacters(in: .whitespacesAndNewlines))
-          }
-        let listHasCommandModifier = modifiers.contains {
-          commandModifiers.contains($0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
-        }
-        if keyHasCommandModifier || listHasCommandModifier {
-          throw AgentControlError.invalidArgument(
-            "Command/Meta modifier key events are not supported; click the target button instead.")
-        }
+        let parsedModifiers = try Self.validatePressKeyAndModifiers(
+          key: trimmedKey, modifiers: modifiers)
+
         let targetTabID = try self.resolveTargetTabID(tabID)
-        var resolved: AgentSnapshotRef?
-        if let ref {
-          resolved = try await self.resolveAndValidateRef(
-            tabID: targetTabID, ref: ref, action: .press,
-            expectedDocumentSequence: expectedDocumentSequence,
-            expectedSnapshotGeneration: expectedSnapshotGeneration
-          ).0
-        }
-
-        // C4: Check activeElement sensitivity before ANY press (even untargeted press).
-        try await self.ensureActiveElementNotSensitive(tabID: targetTabID, session: session)
-
-        let docSeq =
-          resolved?.documentSequence ?? self.refRegistry.documentSequence(for: targetTabID)
-        let snapGen =
-          resolved?.snapshotGeneration ?? self.refRegistry.snapshotGeneration(for: targetTabID)
-
-        if self.automationDriver.supportsTrustedAutomation {
-          // C4: For ref-targeted press in trusted mode, explicitly focus verified ref first.
-          if let resolved {
-            let focusScript = AgentSnapshotScript.focusVerifiedRefScript(
-              sessionToken: session.sessionToken, ref: resolved)
-            try await self.runDomFallback(focusScript, ref: resolved.ref, tabID: targetTabID)
-            try await self.ensureActiveElementNotSensitive(tabID: targetTabID, session: session)
+        return try await self.withSerializedTabOperation(tabID: targetTabID) {
+          try self.ensureNoConsentSheet(in: session)
+          var resolved: AgentSnapshotRef?
+          if let ref {
+            resolved = try await self.resolveAndValidateRef(
+              tabID: targetTabID, ref: ref, action: .press,
+              expectedDocumentSequence: expectedDocumentSequence,
+              expectedSnapshotGeneration: expectedSnapshotGeneration
+            ).0
           }
-          try await self.trustedStep(
-            "Input.dispatchKeyEvent",
-            params: ["type": "keyDown", "key": trimmedKey],
-            tabID: targetTabID)
-          try await self.trustedStep(
-            "Input.dispatchKeyEvent",
-            params: ["type": "keyUp", "key": trimmedKey],
-            tabID: targetTabID)
+
+          // C4: Check activeElement sensitivity before ANY press (even untargeted press).
+          try await self.ensureActiveElementNotSensitive(tabID: targetTabID, session: session)
+
+          let docSeq =
+            resolved?.documentSequence ?? self.refRegistry.documentSequence(for: targetTabID)
+          let snapGen =
+            resolved?.snapshotGeneration ?? self.refRegistry.snapshotGeneration(for: targetTabID)
+
+          if self.automationDriver.supportsTrustedAutomation {
+            // C4: For ref-targeted press in trusted mode, explicitly focus verified ref first.
+            if let resolved {
+              let focusScript = AgentSnapshotScript.focusVerifiedRefScript(
+                sessionToken: session.sessionToken, ref: resolved)
+              try await self.runDomFallback(focusScript, ref: resolved.ref, tabID: targetTabID)
+              try await self.ensureActiveElementNotSensitive(tabID: targetTabID, session: session)
+            }
+            var keyDownParams: [String: Any] = ["type": "keyDown", "key": trimmedKey]
+            var keyUpParams: [String: Any] = ["type": "keyUp", "key": trimmedKey]
+            if parsedModifiers.cdpBitmask != 0 {
+              keyDownParams["modifiers"] = parsedModifiers.cdpBitmask
+              keyUpParams["modifiers"] = parsedModifiers.cdpBitmask
+            }
+            try await self.trustedStep(
+              "Input.dispatchKeyEvent",
+              params: keyDownParams,
+              tabID: targetTabID)
+            try await self.trustedStep(
+              "Input.dispatchKeyEvent",
+              params: keyUpParams,
+              tabID: targetTabID)
+            return AgentInteractionResult(
+              action: .press, tabID: targetTabID, ref: resolved?.ref, inputMode: .trustedEngine,
+              trustedEngineInputAvailable: true,
+              documentSequence: docSeq, snapshotGeneration: snapGen)
+          }
+
+          guard allowDomFallback else {
+            throw AgentControlError.unsupportedEngineCapability(
+              "Trusted key dispatch requires an engine with ABI >= 1.\(AgentEngineAutomationABI.minimumABIMinor)."
+            )
+          }
+
+          let script = AgentSnapshotScript.domFallbackPressScript(
+            sessionToken: session.sessionToken, ref: resolved, key: trimmedKey,
+            modifiers: parsedModifiers.normalizedNames)
+          try await self.runDomFallback(
+            script, ref: resolved?.ref ?? "document", tabID: targetTabID)
           return AgentInteractionResult(
-            action: .press, tabID: targetTabID, ref: resolved?.ref, inputMode: .trustedEngine,
-            trustedEngineInputAvailable: true,
+            action: .press, tabID: targetTabID, ref: resolved?.ref, inputMode: .domFallback,
+            trustedEngineInputAvailable: false,
             documentSequence: docSeq, snapshotGeneration: snapGen)
         }
-
-        guard allowDomFallback else {
-          throw AgentControlError.unsupportedEngineCapability(
-            "Trusted key dispatch requires an engine with ABI >= 1.\(AgentEngineAutomationABI.minimumABIMinor)."
-          )
-        }
-
-        let script = AgentSnapshotScript.domFallbackPressScript(
-          sessionToken: session.sessionToken, ref: resolved, key: trimmedKey)
-        try await self.runDomFallback(script, ref: resolved?.ref ?? "document", tabID: targetTabID)
-        return AgentInteractionResult(
-          action: .press, tabID: targetTabID, ref: resolved?.ref, inputMode: .domFallback,
-          trustedEngineInputAvailable: false,
-          documentSequence: docSeq, snapshotGeneration: snapGen)
       }
     }
 
@@ -934,48 +1018,53 @@
           throw AgentControlError.invalidArgument("Scroll deltas must be finite numbers.")
         }
         let targetTabID = try self.resolveTargetTabID(tabID)
-        var resolved: AgentSnapshotRef?
-        var probe: AgentRefLiveProbe?
-        if let ref {
-          let pair = try await self.resolveAndValidateRef(
-            tabID: targetTabID, ref: ref, action: .scroll,
-            expectedDocumentSequence: expectedDocumentSequence,
-            expectedSnapshotGeneration: expectedSnapshotGeneration)
-          resolved = pair.0
-          probe = pair.1
-        }
+        return try await self.withSerializedTabOperation(tabID: targetTabID) {
+          try self.ensureNoConsentSheet(in: session)
+          var resolved: AgentSnapshotRef?
+          var probe: AgentRefLiveProbe?
+          if let ref {
+            let pair = try await self.resolveAndValidateRef(
+              tabID: targetTabID, ref: ref, action: .scroll,
+              expectedDocumentSequence: expectedDocumentSequence,
+              expectedSnapshotGeneration: expectedSnapshotGeneration)
+            resolved = pair.0
+            probe = pair.1
+          }
 
-        let docSeq =
-          resolved?.documentSequence ?? self.refRegistry.documentSequence(for: targetTabID)
-        let snapGen =
-          resolved?.snapshotGeneration ?? self.refRegistry.snapshotGeneration(for: targetTabID)
+          let docSeq =
+            resolved?.documentSequence ?? self.refRegistry.documentSequence(for: targetTabID)
+          let snapGen =
+            resolved?.snapshotGeneration ?? self.refRegistry.snapshotGeneration(for: targetTabID)
 
-        if self.automationDriver.supportsTrustedAutomation {
-          let x = probe?.rect.centerX ?? 100
-          let y = probe?.rect.centerY ?? 100
-          try await self.trustedStep(
-            "Input.dispatchMouseEvent",
-            params: ["type": "mouseWheel", "x": x, "y": y, "deltaX": deltaX, "deltaY": deltaY],
-            tabID: targetTabID)
+          if self.automationDriver.supportsTrustedAutomation {
+            let x = probe?.rect.centerX ?? 100
+            let y = probe?.rect.centerY ?? 100
+            try await self.trustedStep(
+              "Input.dispatchMouseEvent",
+              params: [
+                "type": "mouseWheel", "x": x, "y": y, "deltaX": deltaX, "deltaY": deltaY,
+              ],
+              tabID: targetTabID)
+            return AgentInteractionResult(
+              action: .scroll, tabID: targetTabID, ref: resolved?.ref, inputMode: .trustedEngine,
+              trustedEngineInputAvailable: true,
+              documentSequence: docSeq, snapshotGeneration: snapGen)
+          }
+
+          guard allowDomFallback else {
+            throw AgentControlError.unsupportedEngineCapability(
+              "Trusted scroll input requires an engine with ABI >= 1.\(AgentEngineAutomationABI.minimumABIMinor)."
+            )
+          }
+
+          let script = AgentSnapshotScript.domFallbackScrollScript(
+            sessionToken: session.sessionToken, ref: resolved, deltaX: deltaX, deltaY: deltaY)
+          try await self.runDomFallback(script, ref: resolved?.ref ?? "window", tabID: targetTabID)
           return AgentInteractionResult(
-            action: .scroll, tabID: targetTabID, ref: resolved?.ref, inputMode: .trustedEngine,
-            trustedEngineInputAvailable: true,
+            action: .scroll, tabID: targetTabID, ref: resolved?.ref, inputMode: .domFallback,
+            trustedEngineInputAvailable: false,
             documentSequence: docSeq, snapshotGeneration: snapGen)
         }
-
-        guard allowDomFallback else {
-          throw AgentControlError.unsupportedEngineCapability(
-            "Trusted scroll input requires an engine with ABI >= 1.\(AgentEngineAutomationABI.minimumABIMinor)."
-          )
-        }
-
-        let script = AgentSnapshotScript.domFallbackScrollScript(
-          sessionToken: session.sessionToken, ref: resolved, deltaX: deltaX, deltaY: deltaY)
-        try await self.runDomFallback(script, ref: resolved?.ref ?? "window", tabID: targetTabID)
-        return AgentInteractionResult(
-          action: .scroll, tabID: targetTabID, ref: resolved?.ref, inputMode: .domFallback,
-          trustedEngineInputAvailable: false,
-          documentSequence: docSeq, snapshotGeneration: snapGen)
       }
     }
 
@@ -994,24 +1083,27 @@
           )
         }
         let targetTabID = try self.resolveTargetTabID(tabID)
-        let (resolved, _) = try await self.resolveAndValidateRef(
-          tabID: targetTabID, ref: ref, action: .upload,
-          expectedDocumentSequence: expectedDocumentSequence,
-          expectedSnapshotGeneration: expectedSnapshotGeneration)
+        return try await self.withSerializedTabOperation(tabID: targetTabID) {
+          try self.ensureNoConsentSheet(in: session)
+          let (resolved, _) = try await self.resolveAndValidateRef(
+            tabID: targetTabID, ref: ref, action: .upload,
+            expectedDocumentSequence: expectedDocumentSequence,
+            expectedSnapshotGeneration: expectedSnapshotGeneration)
 
-        // H7: Resolve backendNodeId matching patch 0190 (`DOM.setFileInputFiles`).
-        let backendNodeId = try await self.resolveBackendNodeID(
-          for: resolved, tabID: targetTabID, session: session)
+          // H7: Resolve backendNodeId matching patch 0190 (`DOM.setFileInputFiles`).
+          let backendNodeId = try await self.resolveBackendNodeID(
+            for: resolved, tabID: targetTabID, session: session)
 
-        try await self.trustedStep(
-          "DOM.setFileInputFiles",
-          params: ["files": validatedPaths, "backendNodeId": backendNodeId],
-          tabID: targetTabID)
-        return AgentInteractionResult(
-          action: .upload, tabID: targetTabID, ref: resolved.ref, inputMode: .trustedEngine,
-          trustedEngineInputAvailable: true,
-          documentSequence: resolved.documentSequence,
-          snapshotGeneration: resolved.snapshotGeneration)
+          try await self.trustedStep(
+            "DOM.setFileInputFiles",
+            params: ["files": validatedPaths, "backendNodeId": backendNodeId],
+            tabID: targetTabID)
+          return AgentInteractionResult(
+            action: .upload, tabID: targetTabID, ref: resolved.ref, inputMode: .trustedEngine,
+            trustedEngineInputAvailable: true,
+            documentSequence: resolved.documentSequence,
+            snapshotGeneration: resolved.snapshotGeneration)
+        }
       }
     }
 
@@ -1086,11 +1178,12 @@
           "Could not resolve live DOM node handle for '\(ref.ref)'.")
       }
 
+      var released = false
       do {
         let describe = try await rawInspectorCall(
           "DOM.describeNode", params: ["objectId": objectId], tabID: tabID)
-        _ = try? await rawInspectorCall(
-          "Runtime.releaseObject", params: ["objectId": objectId], tabID: tabID)
+        released = true
+        await releaseInspectorObject(objectId: objectId, tabID: tabID, session: session)
         guard let node = describe["node"] as? [String: Any],
           let backendNodeId = Self.optionalIntValue(node["backendNodeId"]),
           backendNodeId > 0
@@ -1100,10 +1193,87 @@
         }
         return backendNodeId
       } catch {
-        _ = try? await rawInspectorCall(
-          "Runtime.releaseObject", params: ["objectId": objectId], tabID: tabID)
+        if !released {
+          await releaseInspectorObject(objectId: objectId, tabID: tabID, session: session)
+        }
         throw error
       }
+    }
+
+    /// Releases a V8 `objectId` without checking `Task.isCancelled` so cancelled uploads never leak
+    /// remote object handles in Chromium's Inspector session.
+    private func releaseInspectorObject(
+      objectId: String, tabID: UUID, session: AgentSessionWindowController
+    ) async {
+      let profileIDString = boundProfileID.uuidString
+      let tabIDString = tabID.uuidString
+      let runtime = session.engine.runtime
+      let windowID = session.windowID
+      guard runtime.isWindowOpenID(windowID),
+        runtime.windowID(forTabID: tabIDString) == windowID
+      else {
+        return
+      }
+      await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+        runtime.inspectorCall(
+          "Runtime.releaseObject",
+          params: ["objectId": objectId],
+          tabID: tabIDString, profileID: profileIDString, windowID: windowID
+        ) { _, _ in
+          continuation.resume()
+        }
+      }
+    }
+
+    /// Validates `press` key names and modifier lists, rejecting ALL `+`/`-` chord tokens and
+    /// standalone command/meta/OS/super/win aliases, and maps allowed non-command modifiers to
+    /// CDP bitmask values (`Alt=1`, `Ctrl=2`, `Shift=8`).
+    private static func validatePressKeyAndModifiers(
+      key: String, modifiers: [String]
+    ) throws -> (cdpBitmask: Int, normalizedNames: [String]) {
+      let loweredKey = key.lowercased()
+      let keyTokens = loweredKey.split { $0 == "+" || $0 == "-" }.map {
+        String($0).trimmingCharacters(in: .whitespacesAndNewlines)
+      }
+      if loweredKey.contains("⌘")
+        || forbiddenCommandKeyTokens.contains(loweredKey)
+        || keyTokens.contains(where: { forbiddenCommandKeyTokens.contains($0) })
+      {
+        throw AgentControlError.invalidArgument(
+          "Command/Meta modifier key events are not supported; click the target button instead.")
+      }
+
+      var cdpBitmask = 0
+      var normalizedNames: [String] = []
+      for rawMod in modifiers {
+        let trimmed = rawMod.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { continue }
+        let lowered = trimmed.lowercased()
+        let modTokens = lowered.split { $0 == "+" || $0 == "-" }.map {
+          String($0).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if lowered.contains("⌘")
+          || forbiddenCommandKeyTokens.contains(lowered)
+          || modTokens.contains(where: { forbiddenCommandKeyTokens.contains($0) })
+        {
+          throw AgentControlError.invalidArgument(
+            "Command/Meta modifier key events are not supported; click the target button instead.")
+        }
+        switch lowered {
+        case "alt", "option", "opt", "altleft", "altright":
+          cdpBitmask |= 1
+          normalizedNames.append("alt")
+        case "ctrl", "control", "controlleft", "controlright":
+          cdpBitmask |= 2
+          normalizedNames.append("control")
+        case "shift", "shiftleft", "shiftright":
+          cdpBitmask |= 8
+          normalizedNames.append("shift")
+        default:
+          throw AgentControlError.invalidArgument("Unsupported key modifier.")
+        }
+      }
+      return (cdpBitmask, normalizedNames)
     }
 
     private func rawInspectorCall(
@@ -1227,9 +1397,11 @@
           "Reference '\(ref)' mutated right before interaction dispatch.")
       case "stale_ref":
         throw AgentControlError.staleRef("Reference '\(ref)' is stale.")
-      default:
+      case "not_editable":
         throw AgentControlError.runtimeFailure(
-          "Fallback interaction failed on '\(ref)': \(dict["error"] as? String ?? "unknown").")
+          "Fallback interaction failed on '\(ref)': not_editable.")
+      default:
+        throw AgentControlError.runtimeFailure("Fallback interaction failed on '\(ref)'.")
       }
     }
 
@@ -1242,11 +1414,10 @@
           "awaitPromise": false,
         ],
         tabID: tabID)
-      if let exception = result["exceptionDetails"] as? [String: Any] {
-        let detail =
-          (exception["exception"] as? [String: Any])?["description"] as? String
-          ?? exception["text"] as? String ?? "Unknown script error"
-        throw AgentControlError.runtimeFailure(String(detail.prefix(240)))
+      if result["exceptionDetails"] is [String: Any] {
+        // Never reflect raw untrusted page JS exception text into trusted error strings.
+        throw AgentControlError.runtimeFailure(
+          "Page script evaluation failed due to a JavaScript exception.")
       }
       return (result["result"] as? [String: Any])?["value"]
     }
@@ -1324,6 +1495,61 @@
       if let value = raw as? Int { return value }
       if let value = raw as? NSNumber { return value.intValue }
       return nil
+    }
+  }
+
+  /// FIFO `@MainActor` serialization gate for multi-step operations targeting the same tab.
+  @MainActor
+  private final class TabOperationQueue {
+    private var isBusy = false
+    private var waiters: [(id: UUID, continuation: CheckedContinuation<Void, any Error>)] = []
+
+    var isActive: Bool {
+      isBusy || !waiters.isEmpty
+    }
+
+    func acquire() async throws {
+      try Task.checkCancellation()
+      if !isBusy {
+        isBusy = true
+        return
+      }
+      let waiterID = UUID()
+      try await withTaskCancellationHandler {
+        try await withCheckedThrowingContinuation {
+          (continuation: CheckedContinuation<Void, Error>) in
+          if Task.isCancelled {
+            continuation.resume(throwing: CancellationError())
+            return
+          }
+          if !isBusy {
+            isBusy = true
+            continuation.resume()
+            return
+          }
+          waiters.append((id: waiterID, continuation: continuation))
+        }
+      } onCancel: {
+        Task { @MainActor [weak self] in
+          self?.cancelWaiter(id: waiterID)
+        }
+      }
+    }
+
+    func release() {
+      if !waiters.isEmpty {
+        let next = waiters.removeFirst()
+        next.continuation.resume()
+        return
+      }
+      isBusy = false
+    }
+
+    private func cancelWaiter(id: UUID) {
+      if let index = waiters.firstIndex(where: { $0.id == id }) {
+        let removed = waiters.remove(at: index)
+        removed.continuation.resume(throwing: CancellationError())
+      }
     }
   }
 #endif

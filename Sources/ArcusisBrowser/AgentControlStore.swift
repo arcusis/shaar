@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #if !SHAAR_APPSTORE
+  import BrowserCore
   import CryptoKit
   import Darwin
   import Foundation
@@ -55,15 +56,52 @@
   /// Production integrity provider backed by the macOS legacy Login Keychain
   /// (`kSecUseDataProtectionKeychain: false`) for Developer ID builds.
   public final class KeychainAgentIntegrityKeyProvider: AgentIntegrityKeyProvider, Sendable {
-    public static let defaultService = "com.arcusis.browser.ai-control.integrity"
+    public static let stableService = "com.arcusis.browser.ai-control.integrity"
+    public static let previewService = "com.arcusis.browser.engine-preview.ai-control.integrity"
     private static let keyAccount = "approvals-hmac-key"
     private static let anchorAccount = "approvals-anchor"
     private static let keyLength = 32
 
+    public static var defaultService: String {
+      serviceName(forBundleIdentifier: Bundle.main.bundleIdentifier)
+    }
+
+    public static func serviceName(for channel: AgentReleaseChannel) -> String {
+      switch channel {
+      case .stable:
+        return stableService
+      case .preview:
+        return previewService
+      }
+    }
+
+    public static func serviceName(forBundleIdentifier bundleIdentifier: String?) -> String {
+      guard let id = bundleIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines), !id.isEmpty
+      else {
+        return stableService
+      }
+      if id == ProductIdentity.enginePreviewBundleIdentifier {
+        return previewService
+      }
+      if id == "com.arcusis.browser" {
+        return stableService
+      }
+      if id.hasPrefix("com.arcusis.browser.") {
+        return "\(id).ai-control.integrity"
+      }
+      return stableService
+    }
+
     private let service: String
 
-    public init(service: String = defaultService) {
+    public var serviceName: String { service }
+
+    public init(service: String = KeychainAgentIntegrityKeyProvider.defaultService) {
       self.service = service
+    }
+
+    public convenience init(channel: AgentReleaseChannel) {
+      self.init(service: Self.serviceName(for: channel))
     }
 
     public func loadOrCreateKey(createIfMissing: Bool) throws -> Data {
@@ -668,8 +706,16 @@
             let updatedPersisted = store.persistedApprovals.filter {
               !($0.peerKey == approval.peerKey && $0.profileID == approval.profileID)
             }
+            store.sessionApprovals.removeAll {
+              $0.peerKey == approval.peerKey && $0.profileID == approval.profileID
+            }
             try persistApprovalsLocked(
-              &store, updatedApprovals: updatedPersisted, isRevocation: true)
+              &store,
+              updatedApprovals: updatedPersisted,
+              isRevocation: true,
+              removingSessionKey: AgentApprovalKey(
+                peerKey: approval.peerKey, profileID: approval.profileID)
+            )
           }
           store.sessionApprovals.removeAll {
             $0.peerKey == approval.peerKey && $0.profileID == approval.profileID
@@ -692,10 +738,12 @@
           }
           updated.append(approval)
           try persistApprovalsLocked(
-            &store, updatedApprovals: updated, isRevocation: isDowngrade)
-          store.sessionApprovals.removeAll {
-            $0.peerKey == approval.peerKey && $0.profileID == approval.profileID
-          }
+            &store,
+            updatedApprovals: updated,
+            isRevocation: isDowngrade,
+            removingSessionKey: AgentApprovalKey(
+              peerKey: approval.peerKey, profileID: approval.profileID)
+          )
         }
       }
     }
@@ -739,11 +787,15 @@
           // anchor so an attacker cannot replay the old `.always` file, then retain in memory.
           var updatedPersisted = store.persistedApprovals
           updatedPersisted.remove(at: persistedIndex)
-          try persistApprovalsLocked(
-            &store, updatedApprovals: updatedPersisted, isRevocation: true)
           store.sessionApprovals.removeAll {
             $0.peerKey == peerKey && $0.profileID == profileID
           }
+          try persistApprovalsLocked(
+            &store,
+            updatedApprovals: updatedPersisted,
+            isRevocation: true,
+            removingSessionKey: AgentApprovalKey(peerKey: peerKey, profileID: profileID)
+          )
           store.sessionApprovals.append(existing.withLifetime(.untilQuit, updatedAt: now))
           return
         }
@@ -763,10 +815,11 @@
           }
           updatedPersisted.append(promoted)
           try persistApprovalsLocked(
-            &store, updatedApprovals: updatedPersisted, isRevocation: false)
-          store.sessionApprovals.removeAll {
-            $0.peerKey == peerKey && $0.profileID == profileID
-          }
+            &store,
+            updatedApprovals: updatedPersisted,
+            isRevocation: false,
+            removingSessionKey: AgentApprovalKey(peerKey: peerKey, profileID: profileID)
+          )
         }
       }
     }
@@ -1028,91 +1081,62 @@
     private func persistApprovalsLocked(
       _ store: inout StoreState,
       updatedApprovals: [AgentPersistentApproval],
-      isRevocation: Bool
+      isRevocation: Bool,
+      removingSessionKey: AgentApprovalKey? = nil
     ) throws {
-      let dirFD = try ensureHardenedDirectory()
-      defer { Darwin.close(dirFD) }
-
-      try refuseIfSymlink(in: dirFD, name: Self.approvalsFilename)
-
-      let key: Data
-      let existingAnchor: AgentIntegrityAnchor?
-      do {
-        key = try keyProvider.loadOrCreateKey(createIfMissing: true)
-        existingAnchor = try keyProvider.loadAnchor()
-      } catch {
-        throw AgentControlStoreError.integrityProviderFailed(String(describing: error))
-      }
-
-      let committedGen = existingAnchor?.generation ?? 0
-      let committedDigest = existingAnchor?.digestHex ?? ""
-      let maxKnown = max(
-        store.currentGeneration,
-        max(committedGen, existingAnchor?.pendingGeneration ?? 0)
-      )
-      let (nextGeneration, overflow) = maxKnown.addingReportingOverflow(1)
-      guard !overflow else {
-        throw AgentControlStoreError.integrityProviderFailed("Approval generation counter overflow")
-      }
-
-      let payload = ApprovalsPayload(approvals: updatedApprovals)
-      let encoder = JSONEncoder()
-      encoder.outputFormatting = [.sortedKeys]
-
-      let payloadBytes: Data
-      do {
-        payloadBytes = try encoder.encode(payload)
-      } catch {
-        throw AgentControlStoreError.encodingFailed
-      }
-
-      let macInput = Self.makeMACInput(
-        version: Self.envelopeVersion,
-        generation: nextGeneration,
-        payloadBytes: payloadBytes
-      )
-      let mac = HMAC<SHA256>.authenticationCode(
-        for: macInput, using: SymmetricKey(data: key))
-      let envelope = ApprovalsEnvelope(
-        version: Self.envelopeVersion,
-        generation: nextGeneration,
-        payloadBase64: payloadBytes.base64EncodedString(),
-        hmacHex: Self.hexEncode(Data(mac))
-      )
-
-      let envelopeBytes: Data
-      do {
-        envelopeBytes = try encoder.encode(envelope)
-      } catch {
-        throw AgentControlStoreError.encodingFailed
-      }
-      let nextDigestHex = Self.sha256Hex(envelopeBytes)
-
-      // 1. Write and F_FULLFSYNC the temp file BEFORE touching Keychain.
-      let tempName = try stageTempRegularFile(
-        in: dirFD, name: Self.approvalsFilename, data: envelopeBytes)
-      var unlinkTemp = true
-      defer {
-        if unlinkTemp {
-          _ = Darwin.unlinkat(dirFD, tempName, 0)
+      // Fail-closed revocation invariant: apply revocations, profile disables, and permission /
+      // lifetime downgrades in memory immediately BEFORE any filesystem or Keychain call can fail.
+      if isRevocation {
+        store.persistedApprovals = updatedApprovals
+        if let removingSessionKey {
+          store.sessionApprovals.removeAll {
+            $0.peerKey == removingSessionKey.peerKey && $0.profileID == removingSessionKey.profileID
+          }
         }
       }
 
-      // 2. Update Keychain anchor before renameat().
-      // For revocations/downgrades, advance directly to (nextGeneration, nextDigestHex) with NO
-      // fallback to the old pre-revocation digest so a crash fails closed and can never resurrect
-      // a revoked grant.
-      if isRevocation {
-        let revokedAnchor = AgentIntegrityAnchor(
-          generation: nextGeneration,
-          digestHex: nextDigestHex
-        )
+      if !isRevocation {
+        // For additive grants, verify directory and leaf metadata before touching Keychain.
+        let dirFD = try ensureHardenedDirectory()
+        defer { Darwin.close(dirFD) }
+
+        try refuseIfSymlink(in: dirFD, name: Self.approvalsFilename)
+
+        let key: Data
+        let existingAnchor: AgentIntegrityAnchor?
         do {
-          try keyProvider.saveAnchor(revokedAnchor)
+          key = try keyProvider.loadOrCreateKey(createIfMissing: true)
+          existingAnchor = try keyProvider.loadAnchor()
         } catch {
           throw AgentControlStoreError.integrityProviderFailed(String(describing: error))
         }
-      } else {
+
+        let committedGen = existingAnchor?.generation ?? 0
+        let committedDigest = existingAnchor?.digestHex ?? ""
+        let maxKnown = max(
+          store.currentGeneration,
+          max(committedGen, existingAnchor?.pendingGeneration ?? 0)
+        )
+        let (nextGeneration, overflow) = maxKnown.addingReportingOverflow(1)
+        guard !overflow else {
+          throw AgentControlStoreError.integrityProviderFailed(
+            "Approval generation counter overflow")
+        }
+
+        let (envelopeBytes, nextDigestHex) = try Self.encodeSignedEnvelope(
+          approvals: updatedApprovals, generation: nextGeneration, key: key)
+
+        // 1. Write and F_FULLFSYNC the temp file BEFORE touching Keychain.
+        let tempName = try stageTempRegularFile(
+          in: dirFD, name: Self.approvalsFilename, data: envelopeBytes)
+        var unlinkTemp = true
+        defer {
+          if unlinkTemp {
+            _ = Darwin.unlinkat(dirFD, tempName, 0)
+          }
+        }
+
+        // 2. Phase 1: write prepared anchor with pending fields before renameat().
         let preparedAnchor = AgentIntegrityAnchor(
           generation: committedGen,
           digestHex: committedDigest,
@@ -1124,31 +1148,26 @@
         } catch {
           throw AgentControlStoreError.integrityProviderFailed(String(describing: error))
         }
-      }
 
-      // 3. Atomically publish staged approvals.json.
-      guard Darwin.renameat(dirFD, tempName, dirFD, Self.approvalsFilename) == 0 else {
-        let code = errno
-        if isRevocation {
-          // The direct Keychain anchor already advanced to nextGeneration without fallback;
-          // fail closed in memory immediately so revoked or downgraded grants cannot linger.
-          store.persistedApprovals = updatedApprovals
-          store.currentGeneration = nextGeneration
-          store.storageWarning =
-            "Saved AI control approvals could not be updated after revocation; revoked grants were cleared in memory."
+        // 3. Atomically publish staged approvals.json.
+        guard Darwin.renameat(dirFD, tempName, dirFD, Self.approvalsFilename) == 0 else {
+          throw AgentControlStoreError.fileOperationFailed(errno: errno)
         }
-        throw AgentControlStoreError.fileOperationFailed(errno: code)
-      }
-      unlinkTemp = false
-      _ = fsync(dirFD)
+        unlinkTemp = false
+        _ = fsync(dirFD)
 
-      // 4. Immediately synchronize in-memory state once renameat() succeeds (even if Phase 2 throws).
-      store.persistedApprovals = updatedApprovals
-      store.currentGeneration = nextGeneration
-      store.storageWarning = nil
+        // 4. Immediately synchronize in-memory state (and clear any promoted session entry) once
+        // renameat() succeeds so Phase 2 Keychain failures can never leave duplicate entries.
+        store.persistedApprovals = updatedApprovals
+        if let removingSessionKey {
+          store.sessionApprovals.removeAll {
+            $0.peerKey == removingSessionKey.peerKey && $0.profileID == removingSessionKey.profileID
+          }
+        }
+        store.currentGeneration = nextGeneration
+        store.storageWarning = nil
 
-      // 5. Phase 2 (additive grants only): clear pending fields now that renameat() committed.
-      if !isRevocation {
+        // 5. Phase 2: clear pending fields now that renameat() committed.
         let finalizedAnchor = AgentIntegrityAnchor(
           generation: nextGeneration,
           digestHex: nextDigestHex
@@ -1158,15 +1177,206 @@
         } catch {
           throw AgentControlStoreError.integrityProviderFailed(String(describing: error))
         }
+        return
       }
+
+      // Revocation / downgrade path (`isRevocation == true`):
+      // Compute the next anti-rollback anchor independently of filesystem state so a tampered
+      // leaf (symlink, FIFO, hardlink) or directory can NEVER block advancing the Keychain anchor.
+      let key: Data
+      let existingAnchor: AgentIntegrityAnchor?
+      do {
+        key = try keyProvider.loadOrCreateKey(createIfMissing: true)
+        existingAnchor = try keyProvider.loadAnchor()
+      } catch {
+        store.storageWarning =
+          "AI control integrity provider failed during revocation; revoked grants were cleared in memory."
+        throw AgentControlStoreError.integrityProviderFailed(String(describing: error))
+      }
+
+      let committedGen = existingAnchor?.generation ?? 0
+      let maxKnown = max(
+        store.currentGeneration,
+        max(committedGen, existingAnchor?.pendingGeneration ?? 0)
+      )
+      let (nextGeneration, overflow) = maxKnown.addingReportingOverflow(1)
+      guard !overflow else {
+        store.storageWarning =
+          "AI control approval generation counter overflowed; revoked grants were cleared in memory."
+        throw AgentControlStoreError.integrityProviderFailed("Approval generation counter overflow")
+      }
+
+      let encoded: (envelopeBytes: Data, digestHex: String)
+      do {
+        encoded = try Self.encodeSignedEnvelope(
+          approvals: updatedApprovals, generation: nextGeneration, key: key)
+      } catch {
+        store.storageWarning =
+          "Saved AI control approvals could not be encoded during revocation; revoked grants were cleared in memory."
+        throw error
+      }
+      let envelopeBytes = encoded.envelopeBytes
+      let nextDigestHex = encoded.digestHex
+
+      let revokedAnchor = AgentIntegrityAnchor(
+        generation: nextGeneration,
+        digestHex: nextDigestHex
+      )
+
+      // 1. Attempt to open hardened directory, check leaf metadata, and stage temp file first.
+      // If any filesystem check fails (e.g. symlink/FIFO/hardlink planted at approvals.json),
+      // STILL advance the Keychain revocation anchor so prior disk files can never be replayed.
+      let dirFD: Int32
+      let tempName: String
+      do {
+        let openedDirFD = try ensureHardenedDirectory()
+        do {
+          try refuseIfSymlink(in: openedDirFD, name: Self.approvalsFilename)
+          tempName = try stageTempRegularFile(
+            in: openedDirFD, name: Self.approvalsFilename, data: envelopeBytes)
+          dirFD = openedDirFD
+        } catch {
+          Darwin.close(openedDirFD)
+          throw error
+        }
+      } catch {
+        if (try? keyProvider.saveAnchor(revokedAnchor)) != nil {
+          store.currentGeneration = nextGeneration
+        }
+        store.storageWarning =
+          "Saved AI control approvals failed security checks during revocation; revoked grants were cleared in memory."
+        throw error
+      }
+      defer { Darwin.close(dirFD) }
+
+      var unlinkTemp = true
+      defer {
+        if unlinkTemp {
+          _ = Darwin.unlinkat(dirFD, tempName, 0)
+        }
+      }
+
+      // 2. Advance the Keychain anchor directly to (nextGeneration, nextDigestHex) with NO
+      // fallback to the prior pre-revocation digest.
+      do {
+        try keyProvider.saveAnchor(revokedAnchor)
+      } catch {
+        store.storageWarning =
+          "AI control integrity anchor could not be updated during revocation; revoked grants were cleared in memory."
+        throw AgentControlStoreError.integrityProviderFailed(String(describing: error))
+      }
+
+      // 3. Atomically publish staged approvals.json.
+      guard Darwin.renameat(dirFD, tempName, dirFD, Self.approvalsFilename) == 0 else {
+        let code = errno
+        store.currentGeneration = nextGeneration
+        store.storageWarning =
+          "Saved AI control approvals could not be updated after revocation; revoked grants were cleared in memory."
+        throw AgentControlStoreError.fileOperationFailed(errno: code)
+      }
+      unlinkTemp = false
+      _ = fsync(dirFD)
+
+      store.currentGeneration = nextGeneration
+      store.storageWarning = nil
+    }
+
+    private static func encodeSignedEnvelope(
+      approvals: [AgentPersistentApproval],
+      generation: UInt64,
+      key: Data
+    ) throws -> (envelopeBytes: Data, digestHex: String) {
+      let payload = ApprovalsPayload(approvals: approvals)
+      let encoder = JSONEncoder()
+      encoder.outputFormatting = [.sortedKeys]
+
+      let payloadBytes: Data
+      do {
+        payloadBytes = try encoder.encode(payload)
+      } catch {
+        throw AgentControlStoreError.encodingFailed
+      }
+
+      let macInput = makeMACInput(
+        version: envelopeVersion,
+        generation: generation,
+        payloadBytes: payloadBytes
+      )
+      let mac = HMAC<SHA256>.authenticationCode(
+        for: macInput, using: SymmetricKey(data: key))
+      let envelope = ApprovalsEnvelope(
+        version: envelopeVersion,
+        generation: generation,
+        payloadBase64: payloadBytes.base64EncodedString(),
+        hmacHex: hexEncode(Data(mac))
+      )
+
+      let envelopeBytes: Data
+      do {
+        envelopeBytes = try encoder.encode(envelope)
+      } catch {
+        throw AgentControlStoreError.encodingFailed
+      }
+      return (envelopeBytes, sha256Hex(envelopeBytes))
+    }
+
+    private static let allowedSystemRootSymlinks: Set<String> = [
+      "/tmp",
+      "/var",
+      "/etc",
+    ]
+
+    private static func rejectDisallowedSymlinkAncestors(
+      forPath rawPath: String,
+      requireAllExist: Bool
+    ) throws {
+      guard !rawPath.isEmpty, rawPath.hasPrefix("/"), !rawPath.utf8.contains(0) else {
+        throw AgentControlStoreError.directoryOpenFailed(errno: EINVAL)
+      }
+      let standardized = URL(fileURLWithPath: rawPath).standardizedFileURL.path
+      let parts = standardized.split(separator: "/").map(String.init)
+      var current = ""
+      for (index, part) in parts.enumerated() {
+        current += "/" + part
+        var st = stat()
+        if Darwin.lstat(current, &st) != 0 {
+          let code = errno
+          if code == ENOENT && !requireAllExist {
+            break
+          }
+          throw AgentControlStoreError.directoryOpenFailed(errno: code)
+        }
+        if (st.st_mode & S_IFMT) == S_IFLNK {
+          let normalized = current.precomposedStringWithCanonicalMapping.lowercased()
+          if index == 0 && allowedSystemRootSymlinks.contains(normalized) {
+            continue
+          }
+          throw AgentControlStoreError.symlinkRefused(current == standardized ? rawPath : current)
+        }
+      }
+    }
+
+    private static func expectedCanonicalDirectoryPath(for standardizedPath: String) -> String {
+      var trimmed = standardizedPath
+      while trimmed.count > 1 && trimmed.hasSuffix("/") {
+        trimmed.removeLast()
+      }
+      let lower = trimmed.precomposedStringWithCanonicalMapping.lowercased()
+      for rootLink in allowedSystemRootSymlinks {
+        if lower == rootLink || lower.hasPrefix(rootLink + "/") {
+          var st = stat()
+          if Darwin.lstat(rootLink, &st) == 0 && (st.st_mode & S_IFMT) == S_IFLNK {
+            let suffix = String(trimmed.dropFirst(rootLink.count))
+            return "/private" + rootLink + suffix
+          }
+        }
+      }
+      return trimmed
     }
 
     private func ensureHardenedDirectory() throws -> Int32 {
       let path = directoryURL.path
-      var linkStat = stat()
-      if Darwin.lstat(path, &linkStat) == 0 && (linkStat.st_mode & S_IFMT) == S_IFLNK {
-        throw AgentControlStoreError.symlinkRefused(path)
-      }
+      try Self.rejectDisallowedSymlinkAncestors(forPath: path, requireAllExist: false)
 
       let parentURL = directoryURL.deletingLastPathComponent()
       if !parentURL.path.isEmpty && !FileManager.default.fileExists(atPath: parentURL.path) {
@@ -1189,6 +1399,7 @@
 
     private func openExistingHardenedDirectoryIfPresent() throws -> Int32? {
       let path = directoryURL.path
+      try Self.rejectDisallowedSymlinkAncestors(forPath: path, requireAllExist: false)
       var linkStat = stat()
       if Darwin.lstat(path, &linkStat) != 0 {
         if errno == ENOENT { return nil }
@@ -1201,6 +1412,13 @@
     }
 
     private func openHardenedDirectoryFD(at path: String) throws -> Int32 {
+      let standardizedTarget = URL(fileURLWithPath: path).standardizedFileURL.path
+      let standardizedStoreDir = directoryURL.standardizedFileURL.path
+      guard standardizedTarget == standardizedStoreDir else {
+        throw AgentControlStoreError.symlinkRefused(path)
+      }
+      try Self.rejectDisallowedSymlinkAncestors(forPath: path, requireAllExist: true)
+
       let dirFD = Darwin.open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
       guard dirFD >= 0 else {
         let code = errno
@@ -1234,6 +1452,16 @@
         throw AgentControlStoreError.directoryOpenFailed(errno: code)
       }
 
+      // Re-verify no ancestor symlink was swapped in before/during open(), then compare the
+      // kernel canonical path against the expected path (rewriting only macOS root symlinks
+      // /tmp, /var, /etc — never calling Darwin.realpath on arbitrary user ancestors).
+      do {
+        try Self.rejectDisallowedSymlinkAncestors(forPath: path, requireAllExist: true)
+      } catch {
+        Darwin.close(dirFD)
+        throw error
+      }
+
       var pathBuffer = [UInt8](repeating: 0, count: Int(MAXPATHLEN))
       let (getPathResult, getPathErrno): (Int32, Int32) = pathBuffer.withUnsafeMutableBytes {
         rawBuffer in
@@ -1247,27 +1475,7 @@
       }
       let nulIndex = pathBuffer.firstIndex(of: 0) ?? pathBuffer.count
       let canonicalPath = String(decoding: pathBuffer[..<nulIndex], as: UTF8.self)
-      let parentPath = directoryURL.deletingLastPathComponent().standardizedFileURL.path
-      guard let resolvedParentC = Darwin.realpath(parentPath, nil) else {
-        let code = errno
-        Darwin.close(dirFD)
-        throw AgentControlStoreError.directoryOpenFailed(errno: code)
-      }
-      defer { Darwin.free(resolvedParentC) }
-      let resolvedParent = String(cString: resolvedParentC)
-      let leaf = directoryURL.lastPathComponent
-      let rawExpected: String
-      if leaf.isEmpty || leaf == "/" {
-        rawExpected = resolvedParent
-      } else if resolvedParent == "/" {
-        rawExpected = "/" + leaf
-      } else {
-        rawExpected = resolvedParent + "/" + leaf
-      }
-      let expectedCanonical =
-        rawExpected.count > 1 && rawExpected.hasSuffix("/")
-        ? String(rawExpected.dropLast())
-        : rawExpected
+      let expectedCanonical = Self.expectedCanonicalDirectoryPath(for: standardizedTarget)
       guard canonicalPath == expectedCanonical else {
         Darwin.close(dirFD)
         throw AgentControlStoreError.symlinkRefused(path)
@@ -1467,14 +1675,18 @@
         sanitizedHost = nil
       }
 
-      // Privacy invariant: never log a disabled profile's UUID or `.profileDisabled`.
+      // Privacy invariant: never log a disabled profile's or private window's UUID, origin host,
+      // or distinguishing error code (`.profileDisabled` / `.privateWindowRefused`).
+      let finalHost: String?
       let sanitizedProfileID: UUID?
       let sanitizedErrorCode: AgentErrorCode?
-      if record.errorCode == .profileDisabled {
+      if record.errorCode == .profileDisabled || record.errorCode == .privateWindowRefused {
         sanitizedProfileID = nil
+        finalHost = nil
         sanitizedErrorCode = .profileNotFound
       } else {
         sanitizedProfileID = record.profileID
+        finalHost = sanitizedHost
         sanitizedErrorCode = record.errorCode
       }
 
@@ -1485,7 +1697,7 @@
         agentDisplayName: record.agentDisplayName,
         profileID: sanitizedProfileID,
         action: record.action,
-        originHost: sanitizedHost,
+        originHost: finalHost,
         outcome: record.outcome,
         errorCode: sanitizedErrorCode,
         durationMs: record.durationMs

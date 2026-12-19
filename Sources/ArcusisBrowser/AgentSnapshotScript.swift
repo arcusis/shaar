@@ -39,6 +39,8 @@
       "passwd",
       "passcode",
       "passphrase",
+      "pin code",
+      "pincode",
       "secret",
       "cvv",
       "cvc",
@@ -78,15 +80,26 @@
       "ת.ז.",
     ]
 
-    /// Collapses whitespace, strips control and bidi override characters, and caps at 160 chars.
+    /// Applies NFKC normalization, strips control characters, bidi overrides/isolates, zero-width
+    /// characters (`U+200B..U+200D`, `U+FEFF`), invisible fillers (`U+2800`), Plane-14 Unicode
+    /// Tags (`U+E0000..U+E007F`), and Hebrew niqqud/cantillation (`U+0591..U+05C7`), collapses
+    /// whitespace, and caps at `maxLength` characters.
     static func sanitizeAccessibleLabel(_ raw: String, maxLength: Int = maxAriaLabelLength)
       -> String
     {
-      let filteredScalars = raw.unicodeScalars.filter { scalar in
+      let nfkc = raw.precomposedStringWithCompatibilityMapping
+      let filteredScalars = nfkc.unicodeScalars.filter { scalar in
         let v = scalar.value
-        if v < 0x20 || v == 0x7F { return v == 0x09 || v == 0x0A || v == 0x0D }
-        if (0x202A...0x202E).contains(v) || (0x2066...0x2069).contains(v)
-          || v == 0x061C || v == 0x200E || v == 0x200F
+        if v < 0x20 || v == 0x7F || (0x80...0x9F).contains(v) {
+          return v == 0x09 || v == 0x0A || v == 0x0D
+        }
+        if (0x0591...0x05C7).contains(v)
+          || (0x200B...0x200F).contains(v)
+          || (0x202A...0x202E).contains(v)
+          || (0x2066...0x2069).contains(v)
+          || (0xE0000...0xE007F).contains(v)
+          || v == 0x061C || v == 0x2800 || v == 0x3164 || v == 0xFFA0 || v == 0x115F
+          || v == 0x1160 || v == 0xFEFF
         {
           return false
         }
@@ -102,9 +115,9 @@
 
     /// Mirrors the JavaScript sensitive-field classifier for deterministic Swift unit testing.
     static func isSensitiveFieldMetadata(
-      type: String? = nil, autocomplete: String? = nil, name: String? = nil, id: String? = nil,
-      label: String? = nil, placeholder: String? = nil, webkitTextSecurity: String? = nil,
-      isSplitOTP: Bool = false, wasPassword: Bool = false
+      type: String? = nil, role: String? = nil, autocomplete: String? = nil, name: String? = nil,
+      id: String? = nil, label: String? = nil, placeholder: String? = nil,
+      webkitTextSecurity: String? = nil, isSplitOTP: Bool = false, wasPassword: Bool = false
     ) -> Bool {
       if wasPassword || isSplitOTP { return true }
       let normalizedType = type?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
@@ -125,12 +138,20 @@
         }
       }
 
-      let combined = [name, id, label, placeholder]
-        .compactMap { $0 }
-        .joined(separator: " ")
-        .lowercased()
+      let combined = sanitizeAccessibleLabel(
+        [name, id, label, placeholder]
+          .compactMap { $0 }
+          .joined(separator: " "),
+        maxLength: 1_024
+      ).lowercased()
       guard !combined.isEmpty else { return false }
-      return sensitiveKeywords.contains { combined.contains($0) }
+      if sensitiveKeywords.contains(where: { combined.contains($0) }) {
+        return true
+      }
+      let tokens = combined.split { ch in
+        !(ch.isASCII && (ch.isLetter || ch.isNumber))
+      }
+      return tokens.contains("pin")
     }
 
     /// Computes a deterministic SHA-256 semantic fingerprint for ref validation.
@@ -197,6 +218,11 @@
       const _elemsFromPoint = Document.prototype.elementsFromPoint;
       const _createTreeWalker = Document.prototype.createTreeWalker;
       const _arrayFrom = Array.from;
+      const _arrayPush = Array.prototype.push;
+      const _strNormalize = String.prototype.normalize;
+      function safePush(arr, item) {
+        return _apply(_arrayPush, arr, [item]);
+      }
 
       const MAX_LABEL = \(maxAriaLabelLength);
       const REDACTED = \(jsLiteral(redactedSensitiveMarker));
@@ -209,7 +235,7 @@
         'cc-number', 'cc-exp', 'cc-exp-month', 'cc-exp-year', 'cc-csc', 'cc-type'
       ]);
       const SENSITIVE_KEYWORDS = _freeze([
-        'password', 'passwd', 'passcode', 'passphrase', 'secret',
+        'password', 'passwd', 'passcode', 'passphrase', 'pin code', 'pincode', 'secret',
         'cvv', 'cvc', 'csc', 'security code', 'card number', 'credit card', 'debit card',
         'one-time', 'one time', 'otp', '2fa', 'mfa', 'totp',
         'verification code', 'auth code', 'recovery code', 'seed phrase',
@@ -226,6 +252,7 @@
         '\\u05ea\\u05e2\\u05d5\\u05d3\\u05ea \\u05d6\\u05d4\\u05d5\\u05ea',
         '\\u05ea.\\u05d6.'
       ]);
+      const PIN_WORD_RE = /(?:^|[^a-z0-9])pin(?:$|[^a-z0-9])/;
       if (!globalThis[PW_SYMBOL]) {
         _defineProperty(globalThis, PW_SYMBOL, {
           value: new _WeakSet(), enumerable: false, configurable: false, writable: false
@@ -251,8 +278,14 @@
       }
       function cleanText(raw, limit = MAX_LABEL) {
         if (!raw) return '';
-        const stripped = String(raw)
-          .replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F\\u061C\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]/g, '')
+        let normalized = String(raw);
+        try {
+          if (typeof _strNormalize === 'function') {
+            normalized = _apply(_strNormalize, normalized, ['NFKC']);
+          }
+        } catch (_) {}
+        const stripped = normalized
+          .replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F\\u0591-\\u05C7\\u061C\\u115F\\u1160\\u200B-\\u200F\\u202A-\\u202E\\u2066-\\u2069\\u2800\\u3164\\uFEFF\\uFFA0\\u{E0000}-\\u{E007F}]/gu, '')
           .replace(/\\s+/g, ' ')
           .trim();
         return stripped.length > limit ? stripped.slice(0, limit) : stripped;
@@ -417,7 +450,7 @@
               }
             } catch (_) {}
           }
-          out.push(node);
+          safePush(out, node);
         }
         for (const node of rootStack) expand(node, 0);
         return out;
@@ -544,14 +577,14 @@
           if (!parent || !isElementVisible(parent, true)) continue;
           if (isSensitiveElement(parent)) continue;
           const chunk = cleanText(node.nodeValue || '', MAX_LABEL);
-          if (chunk) parts.push(chunk);
+          if (chunk) safePush(parts, chunk);
         }
         return cleanText(parts.join(' '), MAX_LABEL);
       }
       function associatedLabelText(el) {
         const parts = [];
         const ariaLabel = safeAttr(el, 'aria-label');
-        if (ariaLabel) parts.push(ariaLabel);
+        if (ariaLabel) safePush(parts, ariaLabel);
         const labelledBy = safeAttr(el, 'aria-labelledby');
         if (labelledBy) {
           const root = el.getRootNode && el.getRootNode();
@@ -560,7 +593,7 @@
             const node = (root && root.getElementById ? root.getElementById(id) : null) || doc.getElementById(id);
             if (node && isElementVisible(node, true)) {
               const txt = visibleTextOfElement(node);
-              if (txt) parts.push(txt);
+              if (txt) safePush(parts, txt);
             }
           }
         }
@@ -568,7 +601,7 @@
           for (const lbl of _arrayFrom(el.labels)) {
             if (lbl && isElementVisible(lbl, true)) {
               const txt = visibleTextOfElement(lbl);
-              if (txt) parts.push(txt);
+              if (txt) safePush(parts, txt);
             }
           }
         }
@@ -613,16 +646,19 @@
           if (tok.startsWith('cc-') || SENSITIVE_AUTOCOMPLETE.has(tok)) return true;
         }
         if (isSplitOTPInput(el)) return true;
-        if (tag === 'input' || tag === 'textarea' || tag === 'select' || el.isContentEditable) {
-          const bag = [
+        const explicitRole = (safeAttr(el, 'role') || '').trim().toLowerCase();
+        const isEditableRole = explicitRole === 'textbox' || explicitRole === 'spinbutton';
+        if (tag === 'input' || tag === 'textarea' || tag === 'select' || el.isContentEditable || isEditableRole) {
+          const bag = cleanText([
             safeAttr(el, 'name') || '',
             el.id || '',
             safeAttr(el, 'placeholder') || '',
             associatedLabelText(el)
-          ].join(' ').toLowerCase();
+          ].join(' '), 1024).toLowerCase();
           for (const kw of SENSITIVE_KEYWORDS) {
             if (bag.includes(kw)) return true;
           }
+          if (PIN_WORD_RE.test(bag)) return true;
         }
         return false;
       }
@@ -684,6 +720,146 @@
         }
         return { href, formAction, buttonType };
       }
+      function isRedDestructiveColor(colorStr) {
+        if (!colorStr) return false;
+        const m = String(colorStr).trim().toLowerCase().match(/^rgba?\\(([^)]+)\\)$/);
+        if (!m) return false;
+        const parts = m[1].split(/[,/\\s]+/).filter(Boolean);
+        if (parts.length < 3) return false;
+        const r = _parseFloat(parts[0]);
+        const g = _parseFloat(parts[1]);
+        const b = _parseFloat(parts[2]);
+        const a = parts.length >= 4 ? (parts[3].endsWith('%') ? _parseFloat(parts[3]) / 100 : _parseFloat(parts[3])) : 1;
+        return _isFinite(r) && _isFinite(g) && _isFinite(b) && _isFinite(a)
+          && a >= 0.7 && r >= 180 && g <= 80 && b <= 80;
+      }
+      function computeFormContextMetadata(el, tag, role, name, inputType, meta, pageOrigin) {
+        const form = el.form || (el.closest && el.closest('form')) || null;
+        const searchLandmark = el.closest && el.closest('[role="search"], search');
+        const formMethodRaw = safeAttr(el, 'formmethod')
+          || (form ? (safeAttr(form, 'method') || form.method || '') : '');
+        const formMethod = formMethodRaw ? cleanText(formMethodRaw, 16).toUpperCase() : null;
+        const formRoleRaw = (form && safeAttr(form, 'role')) || (searchLandmark ? 'search' : '');
+        const formRole = formRoleRaw ? cleanText(formRoleRaw, 32).toLowerCase() : null;
+        const autocomplete = cleanText(safeAttr(el, 'autocomplete') || '', 64).toLowerCase() || null;
+
+        let hasFileInputInForm = false;
+        let hasCredentialFieldInForm = false;
+        let hasMultilineComposer = tag === 'textarea' || Boolean(el.isContentEditable)
+          || (role === 'textbox' && safeAttr(el, 'aria-multiline') === 'true');
+        let hasNonSearchInputsInForm = false;
+
+        if (form) {
+          const controls = _apply(_elQSA, form, ['input, textarea, select, [contenteditable="true"], [role="textbox"]']);
+          let searchLikeInputs = 0;
+          for (const ctrl of controls) {
+            const cTag = (ctrl.tagName || '').toLowerCase();
+            const cType = cTag === 'input' ? (safeAttr(ctrl, 'type') || ctrl.type || 'text').toLowerCase() : '';
+            if (cTag === 'input' && cType === 'file') {
+              hasFileInputInForm = true;
+            }
+            if (isSensitiveElement(ctrl)) {
+              hasCredentialFieldInForm = true;
+            }
+            if (cTag === 'textarea' || ctrl.isContentEditable
+                || (safeAttr(ctrl, 'role') === 'textbox' && safeAttr(ctrl, 'aria-multiline') === 'true')) {
+              hasMultilineComposer = true;
+            }
+            if (cTag === 'input' && (cType === 'hidden' || cType === 'submit' || cType === 'button' || cType === 'reset' || cType === 'image')) {
+              continue;
+            }
+            if (cTag === 'textarea' || cTag === 'select' || ctrl.isContentEditable) {
+              hasNonSearchInputsInForm = true;
+              continue;
+            }
+            if (cTag === 'input') {
+              const cRole = (safeAttr(ctrl, 'role') || '').trim().toLowerCase();
+              const cHint = cleanText([
+                safeAttr(ctrl, 'name') || '',
+                ctrl.id || '',
+                safeAttr(ctrl, 'placeholder') || '',
+                safeAttr(ctrl, 'aria-label') || ''
+              ].join(' '), 256).toLowerCase();
+              const isSearchCtrl = cType === 'search' || cRole === 'searchbox'
+                || (cType === 'text' && (formRole === 'search' || Boolean(searchLandmark)
+                    || /(?:^|[^a-z0-9])(q|query|search|find|filter|lookup)(?:$|[^a-z0-9])/.test(cHint)));
+              if (isSearchCtrl) {
+                searchLikeInputs++;
+                if (searchLikeInputs > 1) hasNonSearchInputsInForm = true;
+              } else {
+                hasNonSearchInputsInForm = true;
+              }
+            }
+          }
+        }
+
+        const isInAlertDialog = Boolean(
+          el.closest && el.closest('[role="alertdialog"], dialog[open], [role="dialog"][aria-modal="true"]')
+        );
+
+        let isDestructiveStyled = false;
+        const cls = (typeof el.className === 'string' ? el.className : (safeAttr(el, 'class') || '')).toLowerCase();
+        const variant = [
+          safeAttr(el, 'data-variant') || '',
+          safeAttr(el, 'data-intent') || '',
+          safeAttr(el, 'data-tone') || ''
+        ].join(' ').toLowerCase();
+        if (/(?:^|[^a-z0-9])(danger|destructive|btn-danger|is-danger|error-button)(?:$|[^a-z0-9])/.test(cls + ' ' + variant)) {
+          isDestructiveStyled = true;
+        } else if (tag === 'button' || role === 'button') {
+          try {
+            if (isRedDestructiveColor(styleFor(el).backgroundColor)) {
+              isDestructiveStyled = true;
+            }
+          } catch (_) {}
+        }
+
+        let actionSameOrigin = true;
+        if (meta.formAction) {
+          try {
+            const resolvedAction = new URL(meta.formAction, location.href);
+            actionSameOrigin = resolvedAction.origin === pageOrigin;
+          } catch (_) {
+            actionSameOrigin = false;
+          }
+        }
+        const selfSearchHint = cleanText([
+          safeAttr(el, 'name') || '',
+          el.id || '',
+          safeAttr(el, 'placeholder') || '',
+          name || ''
+        ].join(' '), 256).toLowerCase();
+        const hasSearchSignal = formRole === 'search'
+          || role === 'searchbox'
+          || inputType === 'search'
+          || Boolean(searchLandmark)
+          || /(?:^|[^a-z0-9])(search|find|filter|query|lookup)(?:$|[^a-z0-9])/.test(selfSearchHint);
+        const isSameOriginSearchForm = Boolean(
+          hasSearchSignal
+          && actionSameOrigin
+          && (!formMethod || formMethod === 'GET')
+          && !hasNonSearchInputsInForm
+          && !hasFileInputInForm
+          && !hasCredentialFieldInForm
+          && !hasMultilineComposer
+          && !isInAlertDialog
+          && !isDestructiveStyled
+          && !meta.href
+        );
+
+        return {
+          autocomplete,
+          formMethod,
+          formRole,
+          hasFileInputInForm,
+          hasCredentialFieldInForm,
+          hasMultilineComposer,
+          isInAlertDialog,
+          isDestructiveStyled,
+          hasNonSearchInputsInForm,
+          isSameOriginSearchForm
+        };
+      }
       function computeSiblingIndex(el) {
         if (!el.parentElement) return 0;
         let idx = 0;
@@ -700,7 +876,7 @@
         while (cur && cur.nodeType === 1 && depth < 12) {
           const tag = cur.tagName.toLowerCase();
           const idx = computeSiblingIndex(cur);
-          parts.push(tag + '[' + idx + ']');
+          safePush(parts, tag + '[' + idx + ']');
           cur = cur.parentElement;
           depth++;
         }
@@ -715,6 +891,7 @@
         const name = computeAccessibleName(el, sensitive);
         const inputType = tag === 'input' ? (el.type || 'text').toLowerCase() : null;
         const meta = computeActionMetadata(el);
+        const formCtx = computeFormContextMetadata(el, tag, role, name, inputType, meta, pageOrigin);
         let frameOrigin = pageOrigin;
         try {
           frameOrigin = (el.ownerDocument && el.ownerDocument.defaultView && el.ownerDocument.defaultView.location.origin) || pageOrigin;
@@ -726,9 +903,19 @@
           tag: tag,
           name: name,
           inputType: inputType,
+          autocomplete: formCtx.autocomplete,
           href: meta.href,
           formAction: meta.formAction,
+          formMethod: formCtx.formMethod,
+          formRole: formCtx.formRole,
           buttonType: meta.buttonType,
+          hasFileInputInForm: formCtx.hasFileInputInForm,
+          hasCredentialFieldInForm: formCtx.hasCredentialFieldInForm,
+          hasMultilineComposer: formCtx.hasMultilineComposer,
+          isInAlertDialog: formCtx.isInAlertDialog,
+          isDestructiveStyled: formCtx.isDestructiveStyled,
+          hasNonSearchInputsInForm: formCtx.hasNonSearchInputsInForm,
+          isSameOriginSearchForm: formCtx.isSameOriginSearchForm,
           isSensitive: sensitive,
           rect: { x: rect.left, y: rect.top, width: rect.width, height: rect.height },
           siblingIndex: computeSiblingIndex(el),
@@ -779,18 +966,30 @@
                 } else if (typeof el.value === 'string' && el.value.length > 0) {
                   valuePreview = cleanText(el.value, MAX_LABEL);
                 }
+              } else if (fields.isSensitive && (fields.role === 'textbox' || fields.role === 'spinbutton' || el.isContentEditable)) {
+                valuePreview = REDACTED;
               }
               const refId = '@e' + (elements.length + 1);
               refMap.set(refId, _WeakRef ? new _WeakRef(el) : el);
-              elements.push({
+              safePush(elements, {
                 ref: refId,
                 role: fields.role,
                 tag: fields.tag,
                 name: fields.name,
                 inputType: fields.inputType,
+                autocomplete: fields.autocomplete,
                 href: fields.href,
                 formAction: fields.formAction,
+                formMethod: fields.formMethod,
+                formRole: fields.formRole,
                 buttonType: fields.buttonType,
+                hasFileInputInForm: fields.hasFileInputInForm,
+                hasCredentialFieldInForm: fields.hasCredentialFieldInForm,
+                hasMultilineComposer: fields.hasMultilineComposer,
+                isInAlertDialog: fields.isInAlertDialog,
+                isDestructiveStyled: fields.isDestructiveStyled,
+                hasNonSearchInputsInForm: fields.hasNonSearchInputsInForm,
+                isSameOriginSearchForm: fields.isSameOriginSearchForm,
                 isSensitive: fields.isSensitive,
                 value: valuePreview,
                 origin: pageOrigin,
@@ -867,13 +1066,13 @@
             if (!isElementVisible(parent, true)) continue;
             if (checkOcclusion(parent).occluded) continue;
             if (isSensitiveElement(parent)) {
-              textChunks.push(REDACTED);
+              safePush(textChunks, REDACTED);
               textLength += REDACTED.length + 1;
               continue;
             }
             const chunk = cleanText(node.nodeValue || '', 512);
             if (!chunk) continue;
-            textChunks.push(chunk);
+            safePush(textChunks, chunk);
             textLength += chunk.length + 1;
           }
 
@@ -921,9 +1120,19 @@
           tag: fields.tag,
           name: fields.name,
           inputType: fields.inputType,
+          autocomplete: fields.autocomplete,
           href: fields.href,
           formAction: fields.formAction,
+          formMethod: fields.formMethod,
+          formRole: fields.formRole,
           buttonType: fields.buttonType,
+          hasFileInputInForm: fields.hasFileInputInForm,
+          hasCredentialFieldInForm: fields.hasCredentialFieldInForm,
+          hasMultilineComposer: fields.hasMultilineComposer,
+          isInAlertDialog: fields.isInAlertDialog,
+          isDestructiveStyled: fields.isDestructiveStyled,
+          hasNonSearchInputsInForm: fields.hasNonSearchInputsInForm,
+          isSameOriginSearchForm: fields.isSameOriginSearchForm,
           isSensitive: fields.isSensitive,
           rect: fields.rect,
           siblingIndex: fields.siblingIndex,
@@ -999,200 +1208,219 @@
     }
 
     /// Masks sensitive and autofilled fields (traversing open shadow roots, same-origin/`srcdoc`
-    /// iframes, top-layer `<dialog>`/`[popover]`, `contenteditable`, `<select>`, and computed
-    /// `-webkit-text-security`) AND unconditionally paints opaque `#808080` overlays over every
-    /// cross-origin `<iframe>` bounding rect before `Page.captureScreenshot`.
+    /// iframes, top-layer `<dialog>`/`[popover]`, `contenteditable`, `<select>`, `<div role="textbox">`,
+    /// and computed `-webkit-text-security`) AND unconditionally paints opaque `#808080` overlays
+    /// over every cross-origin `<iframe>` bounding rect before `Page.captureScreenshot`.
     static func screenshotMaskApplyScript(sessionToken: String, maskID: String) -> String {
-      """
-      (() => {
-        \(sharedHelpersJS(sessionToken: sessionToken))
-        const maskId = \(jsLiteral(maskID));
-        const maskRuleCSS = `
-          input[type="password"],
-          input[data-shaar-agent-masked="1"],
-          textarea[data-shaar-agent-masked="1"],
-          select[data-shaar-agent-masked="1"],
-          [data-shaar-agent-masked="1"],
-          input:-webkit-autofill,
-          textarea:-webkit-autofill,
-          select:-webkit-autofill {
-            background-color: #808080 !important;
-            background-image: none !important;
-            color: transparent !important;
-            -webkit-text-fill-color: transparent !important;
-            caret-color: transparent !important;
-            text-shadow: none !important;
-            box-shadow: 0 0 0 1000px #808080 inset !important;
-          }
-        `;
-
-        function injectStyle(targetRoot, doc) {
-          if (!targetRoot) return;
-          const styleEl = doc.createElement('style');
-          styleEl.setAttribute('data-shaar-agent-mask', maskId);
-          styleEl.textContent = maskRuleCSS;
-          targetRoot.appendChild(styleEl);
-        }
-
-        const overlayHost = document.createElement('div');
-        overlayHost.setAttribute('data-shaar-agent-mask-host', maskId);
-        overlayHost.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;margin:0;padding:0;border:0;background:transparent;pointer-events:none;z-index:2147483647;';
-        (document.body || document.documentElement).appendChild(overlayHost);
-        let overlayInTopLayer = false;
-        if (typeof overlayHost.showPopover === 'function') {
-          try {
-            overlayHost.popover = 'manual';
-            overlayHost.showPopover();
-            overlayInTopLayer = true;
-          } catch (_) {
-            overlayInTopLayer = false;
-          }
-        }
-
-        function paintOverlayRect(r) {
-          if (!r || !_isFinite(r.width) || !_isFinite(r.height) || r.width <= 0 || r.height <= 0) return;
-          const box = document.createElement('div');
-          box.style.cssText = `position:fixed;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;background:#808080;pointer-events:none;`;
-          overlayHost.appendChild(box);
-        }
-
-        let maskedCount = 0;
-        let maskedCrossOriginFrames = 0;
-        let hasCrossOriginFrames = false;
-        let hasTopLayerSensitive = false;
-        let hasUnverifiedTopLayerCrossOriginFrame = false;
-        const seenFrames = new _Set();
-        const pageOrigin = location.origin || 'null';
-
-        function isInsideTopLayer(el) {
-          let cur = el;
-          let guard = 0;
-          while (cur && guard < 16) {
-            guard++;
-            if (cur.closest && (cur.closest('dialog[open]') || cur.closest('[popover]'))) {
-              return true;
+      let safeMaskSuffix = sanitizeMaskAttributeSuffix(maskID)
+      let maskedAttr = "data-shaar-agent-mask-\(safeMaskSuffix)"
+      return """
+        (() => {
+          \(sharedHelpersJS(sessionToken: sessionToken))
+          const maskId = \(jsLiteral(maskID));
+          const maskedAttr = \(jsLiteral(maskedAttr));
+          const maskRuleCSS = `
+            input[type="password"],
+            input[${maskedAttr}="1"],
+            textarea[${maskedAttr}="1"],
+            select[${maskedAttr}="1"],
+            [${maskedAttr}="1"],
+            input:-webkit-autofill,
+            textarea:-webkit-autofill,
+            select:-webkit-autofill {
+              background-color: #808080 !important;
+              background-image: none !important;
+              color: transparent !important;
+              -webkit-text-fill-color: transparent !important;
+              caret-color: transparent !important;
+              text-shadow: none !important;
+              box-shadow: 0 0 0 1000px #808080 inset !important;
             }
-            cur = cur.getRootNode && cur.getRootNode().host;
-          }
-          return false;
-        }
+          `;
 
-        function inspectIframe(frame) {
-          if (!frame || seenFrames.has(frame)) return;
-          seenFrames.add(frame);
-          let accessible = false;
-          try {
-            const fWin = frame.contentWindow;
-            const fDoc = frame.contentDocument;
-            const fOrigin = fWin && fWin.location && fWin.location.origin;
-            const isSrcDoc = safeHasAttr(frame, 'srcdoc');
-            if (fDoc && (fOrigin === pageOrigin || (isSrcDoc && (!fOrigin || fOrigin === 'null' || fOrigin === pageOrigin)))) {
-              accessible = true;
-              scanDocument(fDoc);
-            }
-          } catch (_) {
-            accessible = false;
+          function injectStyle(targetRoot, doc) {
+            if (!targetRoot) return;
+            const styleEl = doc.createElement('style');
+            styleEl.setAttribute('data-shaar-agent-mask', maskId);
+            styleEl.textContent = maskRuleCSS;
+            targetRoot.appendChild(styleEl);
           }
-          if (!accessible) {
-            hasCrossOriginFrames = true;
-            if (isInsideTopLayer(frame) && !overlayInTopLayer) {
-              hasUnverifiedTopLayerCrossOriginFrame = true;
-            }
-            paintOverlayRect(topViewportRect(frame));
-            maskedCrossOriginFrames++;
-          }
-        }
 
-        function scanRoot(root, doc) {
-          if (!root) return;
-          const allNodes = root.querySelectorAll ? root.querySelectorAll('*') : [];
-          for (const el of allNodes) {
-            const tag = (el.tagName || '').toLowerCase();
-            if (tag === 'iframe') {
-              inspectIframe(el);
-              continue;
-            }
-            let isAutofilled = false;
-            try { isAutofilled = _apply(_matches, el, [':-webkit-autofill']); } catch (_) {}
-            let hasTextSecurity = false;
+          const overlayHost = document.createElement('div');
+          overlayHost.setAttribute('data-shaar-agent-mask-host', maskId);
+          overlayHost.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;margin:0;padding:0;border:0;background:transparent;pointer-events:none;z-index:2147483647;';
+          (document.body || document.documentElement).appendChild(overlayHost);
+          let overlayInTopLayer = false;
+          if (typeof overlayHost.showPopover === 'function') {
             try {
-              const ts = (styleFor(el).getPropertyValue('-webkit-text-security') || '').trim().toLowerCase();
-              hasTextSecurity = Boolean(ts && ts !== 'none');
-            } catch (_) {}
-            const isCandidate = tag === 'input' || tag === 'textarea' || tag === 'select'
-              || el.isContentEditable || hasTextSecurity || isAutofilled;
-            if (isCandidate && (isSensitiveElement(el) || isAutofilled || hasTextSecurity)) {
-              el.setAttribute('data-shaar-agent-masked', '1');
-              maskedCount++;
-              paintOverlayRect(topViewportRect(el));
-              if (isInsideTopLayer(el)) {
-                hasTopLayerSensitive = true;
-                const topParent = el.closest && (el.closest('dialog[open]') || el.closest('[popover]'));
-                if (topParent) injectStyle(topParent, doc);
+              overlayHost.popover = 'manual';
+              overlayHost.showPopover();
+              overlayInTopLayer = true;
+            } catch (_) {
+              overlayInTopLayer = false;
+            }
+          }
+
+          function paintOverlayRect(r) {
+            if (!r || !_isFinite(r.width) || !_isFinite(r.height) || r.width <= 0 || r.height <= 0) return;
+            const box = document.createElement('div');
+            box.style.cssText = `position:fixed;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;background:#808080;pointer-events:none;`;
+            overlayHost.appendChild(box);
+          }
+
+          let maskedCount = 0;
+          let maskedCrossOriginFrames = 0;
+          let hasCrossOriginFrames = false;
+          let hasTopLayerSensitive = false;
+          let hasUnverifiedTopLayerCrossOriginFrame = false;
+          const seenFrames = new _Set();
+          const pageOrigin = location.origin || 'null';
+
+          function isInsideTopLayer(el) {
+            let cur = el;
+            let guard = 0;
+            while (cur && guard < 16) {
+              guard++;
+              if (cur.closest && (cur.closest('dialog[open]') || cur.closest('[popover]'))) {
+                return true;
+              }
+              cur = cur.getRootNode && cur.getRootNode().host;
+            }
+            return false;
+          }
+
+          function inspectIframe(frame) {
+            if (!frame || seenFrames.has(frame)) return;
+            seenFrames.add(frame);
+            let accessible = false;
+            try {
+              const fWin = frame.contentWindow;
+              const fDoc = frame.contentDocument;
+              const fOrigin = fWin && fWin.location && fWin.location.origin;
+              const isSrcDoc = safeHasAttr(frame, 'srcdoc');
+              if (fDoc && (fOrigin === pageOrigin || (isSrcDoc && (!fOrigin || fOrigin === 'null' || fOrigin === pageOrigin)))) {
+                accessible = true;
+                scanDocument(fDoc);
+              }
+            } catch (_) {
+              accessible = false;
+            }
+            if (!accessible) {
+              hasCrossOriginFrames = true;
+              if (isInsideTopLayer(frame) && !overlayInTopLayer) {
+                hasUnverifiedTopLayerCrossOriginFrame = true;
+              }
+              paintOverlayRect(topViewportRect(frame));
+              maskedCrossOriginFrames++;
+            }
+          }
+
+          function scanRoot(root, doc) {
+            if (!root) return;
+            const allNodes = root.querySelectorAll ? root.querySelectorAll('*') : [];
+            for (const el of allNodes) {
+              const tag = (el.tagName || '').toLowerCase();
+              if (tag === 'iframe') {
+                inspectIframe(el);
+                continue;
+              }
+              let isAutofilled = false;
+              try { isAutofilled = _apply(_matches, el, [':-webkit-autofill']); } catch (_) {}
+              let hasTextSecurity = false;
+              try {
+                const ts = (styleFor(el).getPropertyValue('-webkit-text-security') || '').trim().toLowerCase();
+                hasTextSecurity = Boolean(ts && ts !== 'none');
+              } catch (_) {}
+              const explicitRole = (safeAttr(el, 'role') || '').trim().toLowerCase();
+              const isCandidate = tag === 'input' || tag === 'textarea' || tag === 'select'
+                || el.isContentEditable || explicitRole === 'textbox' || explicitRole === 'spinbutton'
+                || hasTextSecurity || isAutofilled;
+              if (isCandidate && (isSensitiveElement(el) || isAutofilled || hasTextSecurity)) {
+                el.setAttribute(maskedAttr, '1');
+                maskedCount++;
+                paintOverlayRect(topViewportRect(el));
+                if (isInsideTopLayer(el)) {
+                  hasTopLayerSensitive = true;
+                  const topParent = el.closest && (el.closest('dialog[open]') || el.closest('[popover]'));
+                  if (topParent) injectStyle(topParent, doc);
+                }
+              }
+              if (el.shadowRoot) {
+                injectStyle(el.shadowRoot, doc);
+                scanRoot(el.shadowRoot, doc);
               }
             }
-            if (el.shadowRoot) {
-              injectStyle(el.shadowRoot, doc);
-              scanRoot(el.shadowRoot, doc);
+          }
+
+          function scanDocument(doc) {
+            if (!doc) return;
+            injectStyle(doc.head || doc.documentElement, doc);
+            scanRoot(doc.body || doc.documentElement, doc);
+            const frames = _apply(_docQSA, doc, ['iframe']);
+            for (const frame of frames) {
+              inspectIframe(frame);
             }
           }
-        }
 
-        function scanDocument(doc) {
-          if (!doc) return;
-          injectStyle(doc.head || doc.documentElement, doc);
-          scanRoot(doc.body || doc.documentElement, doc);
-          const frames = _apply(_docQSA, doc, ['iframe']);
-          for (const frame of frames) {
-            inspectIframe(frame);
-          }
-        }
-
-        scanDocument(document);
-        const scrollHeight = _MathMax(document.documentElement.scrollHeight || 0, (document.body && document.body.scrollHeight) || 0);
-        const viewportHeight = window.innerHeight || document.documentElement.clientHeight || 0;
-        const fullPageVerified = !hasCrossOriginFrames && !hasTopLayerSensitive
-          && !hasUnverifiedTopLayerCrossOriginFrame
-          && (maskedCount === 0 || scrollHeight <= viewportHeight + 2);
-        return {
-          maskedCount: maskedCount,
-          maskedCrossOriginFrames: maskedCrossOriginFrames,
-          hasCrossOriginFrames: hasCrossOriginFrames,
-          overlayInTopLayer: overlayInTopLayer,
-          hasUnverifiedTopLayerCrossOriginFrame: hasUnverifiedTopLayerCrossOriginFrame,
-          fullPageVerified: fullPageVerified,
-          scrollHeight: scrollHeight,
-          viewportHeight: viewportHeight
-        };
-      })()
-      """
+          scanDocument(document);
+          const scrollHeight = _MathMax(document.documentElement.scrollHeight || 0, (document.body && document.body.scrollHeight) || 0);
+          const viewportHeight = window.innerHeight || document.documentElement.clientHeight || 0;
+          const fullPageVerified = !hasCrossOriginFrames && !hasTopLayerSensitive
+            && !hasUnverifiedTopLayerCrossOriginFrame
+            && (maskedCount === 0 || scrollHeight <= viewportHeight + 2);
+          return {
+            maskedCount: maskedCount,
+            maskedCrossOriginFrames: maskedCrossOriginFrames,
+            hasCrossOriginFrames: hasCrossOriginFrames,
+            overlayInTopLayer: overlayInTopLayer,
+            hasUnverifiedTopLayerCrossOriginFrame: hasUnverifiedTopLayerCrossOriginFrame,
+            fullPageVerified: fullPageVerified,
+            scrollHeight: scrollHeight,
+            viewportHeight: viewportHeight
+          };
+        })()
+        """
     }
 
-    /// Removes temporary screenshot mask styles and overlay containers across documents & shadow roots.
+    /// Removes temporary screenshot mask styles and overlay containers across documents & shadow
+    /// roots scoped strictly to `maskID` (`data-shaar-agent-mask-<maskID>`).
     static func screenshotMaskRemoveScript(maskID: String) -> String {
-      """
-      (() => {
-        const maskId = \(jsLiteral(maskID));
-        function cleanRoot(root) {
-          if (!root || !root.querySelectorAll) return;
-          root.querySelectorAll('[data-shaar-agent-mask="' + maskId + '"]').forEach(n => n.remove());
-          root.querySelectorAll('[data-shaar-agent-mask-host="' + maskId + '"]').forEach(n => n.remove());
-          root.querySelectorAll('[data-shaar-agent-masked="1"]').forEach(n => n.removeAttribute('data-shaar-agent-masked'));
-          root.querySelectorAll('*').forEach(el => {
-            if (el.shadowRoot) cleanRoot(el.shadowRoot);
-          });
-        }
-        function cleanDoc(doc) {
-          if (!doc) return;
-          cleanRoot(doc);
-          doc.querySelectorAll('iframe').forEach(frame => {
-            try { if (frame.contentDocument) cleanDoc(frame.contentDocument); } catch (_) {}
-          });
-        }
-        cleanDoc(document);
-        return true;
-      })()
-      """
+      let safeMaskSuffix = sanitizeMaskAttributeSuffix(maskID)
+      let maskedAttr = "data-shaar-agent-mask-\(safeMaskSuffix)"
+      return """
+        (() => {
+          const maskId = \(jsLiteral(maskID));
+          const maskedAttr = \(jsLiteral(maskedAttr));
+          function cleanRoot(root) {
+            if (!root || !root.querySelectorAll) return;
+            root.querySelectorAll('[data-shaar-agent-mask="' + maskId + '"]').forEach(n => n.remove());
+            root.querySelectorAll('[data-shaar-agent-mask-host="' + maskId + '"]').forEach(n => n.remove());
+            root.querySelectorAll('[' + maskedAttr + '="1"]').forEach(n => n.removeAttribute(maskedAttr));
+            root.querySelectorAll('*').forEach(el => {
+              if (el.shadowRoot) cleanRoot(el.shadowRoot);
+            });
+          }
+          function cleanDoc(doc) {
+            if (!doc) return;
+            cleanRoot(doc);
+            doc.querySelectorAll('iframe').forEach(frame => {
+              try { if (frame.contentDocument) cleanDoc(frame.contentDocument); } catch (_) {}
+            });
+          }
+          cleanDoc(document);
+          return true;
+        })()
+        """
+    }
+
+    private static func sanitizeMaskAttributeSuffix(_ maskID: String) -> String {
+      let filtered = maskID.lowercased().unicodeScalars.filter { scalar in
+        (scalar.value >= 0x30 && scalar.value <= 0x39)
+          || (scalar.value >= 0x61 && scalar.value <= 0x7A)
+          || scalar.value == 0x2D
+      }
+      let result = String(String.UnicodeScalarView(filtered.prefix(64)))
+      return result.isEmpty ? "default" : result
     }
 
     /// Phase 1 guarded `dom_fallback` click script (ABI < 28) with atomic inline fingerprint check.
@@ -1330,9 +1558,24 @@
     }
 
     /// Phase 1 guarded `dom_fallback` key press script (ABI < 28).
+    /// Descends open shadow roots and same-origin iframes for untargeted key presses and forwards
+    /// non-command modifiers (`altKey`, `ctrlKey`, `shiftKey`; always `metaKey: false`).
     static func domFallbackPressScript(
-      sessionToken: String, ref: AgentSnapshotRef?, key: String
+      sessionToken: String, ref: AgentSnapshotRef?, key: String, modifiers: [String] = []
     ) -> String {
+      let normalizedMods = Set(
+        modifiers.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() })
+      let altKey =
+        normalizedMods.contains("alt") || normalizedMods.contains("option")
+        || normalizedMods.contains("opt") || normalizedMods.contains("altleft")
+        || normalizedMods.contains("altright")
+      let ctrlKey =
+        normalizedMods.contains("ctrl") || normalizedMods.contains("control")
+        || normalizedMods.contains("controlleft") || normalizedMods.contains("controlright")
+      let shiftKey =
+        normalizedMods.contains("shift") || normalizedMods.contains("shiftleft")
+        || normalizedMods.contains("shiftright")
+
       let targetLookup: String
       if let ref {
         targetLookup = """
@@ -1350,7 +1593,31 @@
           """
       } else {
         targetLookup = """
-          const target = document.activeElement || document.body || document.documentElement;
+          let active = document.activeElement;
+          let guard = 0;
+          while (active && guard < 10) {
+            guard++;
+            if (active.shadowRoot && active.shadowRoot.activeElement) {
+              active = active.shadowRoot.activeElement;
+              continue;
+            }
+            if ((active.tagName || '').toLowerCase() === 'iframe') {
+              try {
+                const innerDoc = active.contentDocument;
+                if (!innerDoc) {
+                  return { ok: false, error: 'sensitive_field' };
+                }
+                if (innerDoc.activeElement) {
+                  active = innerDoc.activeElement;
+                  continue;
+                }
+              } catch (_) {
+                return { ok: false, error: 'sensitive_field' };
+              }
+            }
+            break;
+          }
+          const target = active || document.body || document.documentElement;
           if (isSensitiveElement(target)) return { ok: false, error: 'sensitive_field' };
           """
       }
@@ -1359,12 +1626,22 @@
           \(sharedHelpersJS(sessionToken: sessionToken))
           \(targetLookup)
           const keyName = \(jsLiteral(key));
-          const opts = { key: keyName, bubbles: true, cancelable: true };
-          const downAllowed = target.dispatchEvent(new KeyboardEvent('keydown', opts));
+          const targetWin = (target.ownerDocument && target.ownerDocument.defaultView) || window;
+          const KbdEvent = targetWin.KeyboardEvent || KeyboardEvent;
+          const opts = {
+            key: keyName,
+            bubbles: true,
+            cancelable: true,
+            altKey: \(altKey ? "true" : "false"),
+            ctrlKey: \(ctrlKey ? "true" : "false"),
+            shiftKey: \(shiftKey ? "true" : "false"),
+            metaKey: false
+          };
+          const downAllowed = target.dispatchEvent(new KbdEvent('keydown', opts));
           if (keyName === 'Enter' || keyName.length === 1) {
-            target.dispatchEvent(new KeyboardEvent('keypress', opts));
+            target.dispatchEvent(new KbdEvent('keypress', opts));
           }
-          target.dispatchEvent(new KeyboardEvent('keyup', opts));
+          target.dispatchEvent(new KbdEvent('keyup', opts));
           if (downAllowed && keyName === 'Enter' && target.form) {
             if (typeof target.form.requestSubmit === 'function') {
               target.form.requestSubmit();

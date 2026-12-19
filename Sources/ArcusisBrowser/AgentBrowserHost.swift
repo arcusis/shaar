@@ -329,7 +329,52 @@
       return false
     }
 
-    // MARK: - Profile Deletion Barrier & Teardown
+    // MARK: - Profile Deletion Barrier, Revocation & Teardown
+
+    /// Immediately terminates all active agent sessions bound to `profileID` (for example,
+    /// when AI agent control is disabled for that profile).
+    @discardableResult
+    func stopSessions(
+      forProfileID profileID: UUID,
+      reason: AgentStopReason = .profileDisabled
+    ) -> Int {
+      let affected = sessions.values.filter { $0.boundProfileID == profileID }
+      for controller in affected {
+        controller.stop(reason: reason)
+        removeSession(controller)
+      }
+      if !sessions.values.contains(where: { $0.boundProfileID == profileID }) {
+        activeInteractionCounts.removeValue(forKey: profileID)
+        recentInteractionDeadlines.removeValue(forKey: profileID)
+      }
+      return affected.count
+    }
+
+    /// Immediately terminates active agent sessions belonging to `peerKey` (scoped to `profileID`
+    /// when non-nil, or across all profiles when `nil`), such as on approval revocation.
+    @discardableResult
+    func stopSessions(
+      forPeerKey peerKey: AgentWindowPeerKey,
+      profileID: UUID? = nil,
+      reason: AgentStopReason = .approvalRevoked
+    ) -> Int {
+      let affected = sessions.values.filter { controller in
+        controller.peerKey == peerKey
+          && (profileID == nil || controller.boundProfileID == profileID)
+      }
+      let touchedProfiles = Set(affected.map(\.boundProfileID))
+      for controller in affected {
+        controller.stop(reason: reason)
+        removeSession(controller)
+      }
+      for touchedProfile in touchedProfiles {
+        if !sessions.values.contains(where: { $0.boundProfileID == touchedProfile }) {
+          activeInteractionCounts.removeValue(forKey: touchedProfile)
+          recentInteractionDeadlines.removeValue(forKey: touchedProfile)
+        }
+      }
+      return affected.count
+    }
 
     func prepareForProfileDeletion(_ profileID: UUID) async {
       deletingProfileIDs.insert(profileID)
@@ -365,22 +410,22 @@
       peerKey: AgentWindowPeerKey, profileID: UUID, windowID: String
     ) throws -> AgentSessionWindowController {
       _ = try resolveProfile(profileID)
-      if let owner = controllersByWindowID[windowID] {
-        guard owner.boundProfileID == profileID else {
-          throw AgentControlError.crossProfileAccessDenied(
-            requestedProfileID: owner.boundProfileID, boundProfileID: profileID)
-        }
-        guard owner.peerKey == peerKey else {
-          throw AgentControlError.sessionNotFound(
-            "Window \(windowID) does not belong to peer '\(peerKey.rawValue)'.")
-        }
-        guard !owner.store.isPrivate else {
-          throw AgentControlError.privateWindowForbidden
-        }
-        return owner
+      let genericNotFound = AgentControlError.sessionNotFound("Agent window was not found.")
+      guard let owner = controllersByWindowID[windowID],
+        !owner.isRevoked,
+        !owner.isClosed,
+        owner.peerKey == peerKey
+      else {
+        throw genericNotFound
       }
-      throw AgentControlError.sessionNotFound(
-        "Agent window \(windowID) was not found for profile \(profileID.uuidString).")
+      guard owner.boundProfileID == profileID else {
+        throw AgentControlError.crossProfileAccessDenied(
+          requestedProfileID: owner.boundProfileID, boundProfileID: profileID)
+      }
+      guard !owner.store.isPrivate else {
+        throw AgentControlError.privateWindowForbidden
+      }
+      return owner
     }
 
     private func removeSession(_ controller: AgentSessionWindowController) {

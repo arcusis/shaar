@@ -7,6 +7,7 @@
   import BrowserCore
   import ChromiumBridge
   import Observation
+  import ShaarAgentProtocol
   import SwiftUI
 
   /// Localization lookup backed directly by `BrowserLocalization` (`Shell.xcstrings`).
@@ -36,6 +37,7 @@
   @MainActor @Observable
   final class AgentSessionBannerModel {
     let profile: BrowserProfile
+    let profileDisplayName: String
     let agentDisplayName: String
     var permissionLevel: AgentWindowPermissionLevel
 
@@ -44,8 +46,17 @@
       permissionLevel: AgentWindowPermissionLevel
     ) {
       self.profile = profile
-      self.agentDisplayName = agentDisplayName
+      self.profileDisplayName = AgentStringSanitizer.sanitizeLabel(profile.name)
+      let sanitizedAgent = AgentStringSanitizer.sanitizeLabel(agentDisplayName)
+      self.agentDisplayName = sanitizedAgent.isEmpty ? "Agent" : sanitizedAgent
       self.permissionLevel = permissionLevel
+    }
+
+    /// Wraps an already-sanitized display string in Unicode First-Strong Isolate (`FSI`/`PDI`)
+    /// so mixed LTR/RTL agent and profile names never scramble adjacent punctuation or labels.
+    static func bidiIsolate(_ sanitized: String) -> String {
+      guard !sanitized.isEmpty else { return "" }
+      return "\u{2068}\(sanitized)\u{2069}"
     }
   }
 
@@ -72,7 +83,7 @@
             ProfileBadge(
               color: ProfileColorChoice(profile: model.profile).rgb,
               symbol: model.profile.displaySymbol, size: 20)
-            Text(model.profile.name)
+            Text(AgentSessionBannerModel.bidiIsolate(model.profileDisplayName))
               .font(.callout.weight(.medium))
               .lineLimit(1)
           }
@@ -81,7 +92,8 @@
 
           Text(
             AgentBannerL10n.format(
-              "Controlled by %@", arguments: [.string(model.agentDisplayName)])
+              "Controlled by %@",
+              arguments: [.string(AgentSessionBannerModel.bidiIsolate(model.agentDisplayName))])
           )
           .font(.callout)
           .foregroundStyle(.secondary)
@@ -311,7 +323,9 @@
       self.sessionToken = AgentWindowUntrustedContent.makeNonce()
       self.events = events
       self.peerKey = peerKey
-      self.agentDisplayName = agentDisplayName
+      let sanitizedAgent = AgentStringSanitizer.sanitizeLabel(agentDisplayName)
+      let resolvedAgentName = sanitizedAgent.isEmpty ? "Agent" : sanitizedAgent
+      self.agentDisplayName = resolvedAgentName
       self.boundProfile = profile
       self.presentsWindows = presentsWindows
       let initialTabs: [BrowserTab] = initialURL.map { [BrowserTab(url: $0)] } ?? []
@@ -377,10 +391,14 @@
 
       nativeWindow.setAccessibilityIdentifier("agent.session.window")
       nativeWindow.isReleasedWhenClosed = false
-      let baseTitle = AgentBannerL10n.format("Agent — %@", arguments: [.string(agentDisplayName)])
-      let trimmedProfile = profile.name.trimmingCharacters(in: .whitespacesAndNewlines)
+      let safeAgentTitleSegment = AgentSessionBannerModel.bidiIsolate(resolvedAgentName)
+      let baseTitle = AgentBannerL10n.format(
+        "Agent — %@", arguments: [.string(safeAgentTitleSegment)])
+      let safeProfileName = AgentStringSanitizer.sanitizeLabel(profile.name)
       nativeWindow.title =
-        trimmedProfile.isEmpty ? baseTitle : "\(baseTitle) (\(trimmedProfile))"
+        safeProfileName.isEmpty
+        ? baseTitle
+        : "\(baseTitle) (\(AgentSessionBannerModel.bidiIsolate(safeProfileName)))"
       nativeWindow.setContentSize(NSSize(width: 1120, height: 760))
       nativeWindow.minSize = NSSize(width: 640, height: 460)
       nativeWindow.collectionBehavior.remove(.fullScreenPrimary)
@@ -390,19 +408,20 @@
       }
 
       // Observe fullscreen & close via NotificationCenter because real Chromium windows
-      // already own `window.delegate`.
+      // already own `window.delegate`. Run synchronously on the main thread (no async Task hop)
+      // so closing the window revokes the session before any post-close call can slip in.
       let center = NotificationCenter.default
       let fsObserver = center.addObserver(
         forName: NSWindow.didEnterFullScreenNotification, object: nativeWindow, queue: .main
       ) { [weak self] _ in
-        Task { @MainActor [weak self] in
+        MainActor.assumeIsolated {
           self?.exitNativeFullscreenIfNeeded()
         }
       }
       let closeObserver = center.addObserver(
         forName: NSWindow.willCloseNotification, object: nativeWindow, queue: .main
       ) { [weak self] _ in
-        Task { @MainActor [weak self] in
+        MainActor.assumeIsolated {
           self?.stop(reason: .windowClosed)
         }
       }
@@ -611,6 +630,38 @@
           self.agentOwnedTabIDs.insert(parsedTabID)
         }
         engineNewTab?(identity, owner, address, opener, foreground)
+      }
+
+      // Extension surface & restricted redirect guards: never allow extension popups or
+      // restricted/extension tab navigations (e.g. chrome-extension://, chrome://, vaults,
+      // cloud metadata) to render inside an agent window.
+      client.onExtensionPopup = { [weak self] payload in
+        guard let self else { return }
+        if self.engine.extensionPanel != nil {
+          self.engine.extensionPanel = nil
+        }
+        let targetWindow = (payload["windowID"] as? String) ?? self.windowID
+        self.events.runtime.closeExtensionPopup(forWindowID: targetWindow)
+      }
+      client.onExtensionPopupClosed = { [weak self] _ in
+        if self?.engine.extensionPanel != nil {
+          self?.engine.extensionPanel = nil
+        }
+      }
+      client.onExtensionPopupSize = { _, _ in }
+
+      let engineTabChanged = client.onTabChanged
+      client.onTabChanged = { [weak self] identity, address, title, loading, back, forward in
+        guard let self, !self.isRevoked, !self.isClosed else { return }
+        let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty, !AgentWindowURLPolicy.isAllowedPopupURL(trimmed) {
+          if let tabID = UUID(uuidString: identity) {
+            self.onDocumentNavigated?(tabID)
+          }
+          self.deferDiscardTab(identity)
+          return
+        }
+        engineTabChanged?(identity, address, title, loading, back, forward)
       }
 
       // H4: Auto-dismiss JS dialogs and unrendered native prompts so the agent window never deadlocks.

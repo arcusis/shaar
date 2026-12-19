@@ -607,7 +607,7 @@
       #expect(!rawApprovals.contains(profileA.uuidString))
 
       // Even if revoking approvals for profileB fails (Keychain error), removeProfile MUST still
-      // scrub profileB's activity records.
+      // scrub profileB's activity records AND fail closed in memory for profileB's approvals.
       try store.appendActivity(
         AgentActivityRecord(
           agentID: "test",
@@ -625,7 +625,195 @@
       } catch {
         // Expected.
       }
+      #expect(store.approvals(for: profileB).isEmpty)
+      #expect(store.storageWarning != nil)
       #expect(try store.readActivity(profileID: profileB).isEmpty)
+    }
+
+    @Test func revocationFailsClosedInMemoryAndAdvancesKeychainAnchorEvenWhenLeafIsSymlink() throws
+    {
+      let directory = try makeTempDirectory()
+      defer { try? FileManager.default.removeItem(at: directory) }
+
+      let spy = SpyIntegrityKeyProvider()
+      let store = AgentControlStore(directoryURL: directory, keyProvider: spy)
+      let profileID = UUID()
+      let approvalsURL = directory.appendingPathComponent(AgentControlStore.approvalsFilename)
+
+      try store.grantApproval(
+        AgentPersistentApproval(
+          peerKey: Self.verifiedPeerKey,
+          profileID: profileID,
+          level: .full,
+          displayName: "Example Client",
+          lifetime: .always
+        )
+      )
+      let gen1Bytes = try Data(contentsOf: approvalsURL)
+      #expect(try spy.loadAnchor()?.generation == 1)
+
+      // Attacker swaps approvals.json with a symlink before user revokes the grant.
+      let decoyURL = directory.appendingPathComponent("decoy.json")
+      try Data("{}".utf8).write(to: decoyURL)
+      try FileManager.default.removeItem(at: approvalsURL)
+      try FileManager.default.createSymbolicLink(at: approvalsURL, withDestinationURL: decoyURL)
+
+      #expect(throws: AgentControlStoreError.symlinkRefused(AgentControlStore.approvalsFilename)) {
+        try store.revokeApproval(peerKey: Self.verifiedPeerKey, profileID: profileID)
+      }
+
+      // CRITICAL: Even though refuseIfSymlink threw, memory MUST immediately clear the revoked
+      // grant, set storageWarning, AND advance the Keychain anchor so gen 1 can never be replayed.
+      #expect(store.approval(for: Self.verifiedPeerKey, profileID: profileID) == nil)
+      #expect(store.approvals().isEmpty)
+      #expect(store.storageWarning != nil)
+      #expect(try spy.loadAnchor()?.generation == 2)
+      #expect(try spy.loadAnchor()?.pendingGeneration == nil)
+
+      // Restoring the previously valid gen 1 file must fail closed on reload.
+      try FileManager.default.removeItem(at: approvalsURL)
+      try gen1Bytes.write(to: approvalsURL)
+      let reloaded = AgentControlStore(directoryURL: directory, keyProvider: spy)
+      #expect(reloaded.approvals().isEmpty)
+      #expect(reloaded.storageWarning != nil)
+    }
+
+    @Test func phase2FailureNeverLeavesDuplicateSessionAndPersistedApprovals() throws {
+      let directory = try makeTempDirectory()
+      defer { try? FileManager.default.removeItem(at: directory) }
+
+      let spy = SpyIntegrityKeyProvider()
+      let store = AgentControlStore(directoryURL: directory, keyProvider: spy)
+      let profileID = UUID()
+
+      // Start with an in-memory `.untilQuit` grant for the shared CLI bucket.
+      try store.grantApproval(
+        AgentPersistentApproval(
+          peerKey: Self.sharedCLIBucketKey,
+          profileID: profileID,
+          level: .ask,
+          displayName: "Shaar CLI",
+          lifetime: .untilQuit
+        )
+      )
+      #expect(store.sessionApprovals().count == 1)
+      #expect(store.persistedApprovals().isEmpty)
+
+      // Allow Phase 1 anchor save (save #1), fail Phase 2 anchor save (save #2).
+      spy.setFailSaveAnchorAfterCount(1)
+      do {
+        try store.setLifetime(.always, peerKey: Self.sharedCLIBucketKey, profileID: profileID)
+        Issue.record("Expected Phase 2 Keychain failure to throw")
+      } catch let error as AgentControlStoreError {
+        if case .integrityProviderFailed = error {
+          // Expected.
+        } else {
+          Issue.record("Unexpected error: \(error)")
+        }
+      }
+
+      // Disk committed `.always`, so memory must have EXACTLY one entry (in persistedApprovals)
+      // and ZERO duplicate entries remaining in sessionApprovals.
+      #expect(store.persistedApprovals().count == 1)
+      #expect(store.sessionApprovals().isEmpty)
+      #expect(store.approvals().count == 1)
+      #expect(
+        store.approval(for: Self.sharedCLIBucketKey, profileID: profileID)?.lifetime == .always)
+
+      // Also verify grantApproval(.always) over an existing `.untilQuit` leaves no duplicates on Phase 2 failure.
+      let directory2 = try makeTempDirectory()
+      defer { try? FileManager.default.removeItem(at: directory2) }
+      let spy2 = SpyIntegrityKeyProvider()
+      let store2 = AgentControlStore(directoryURL: directory2, keyProvider: spy2)
+      let otherProfile = UUID()
+      try store2.grantApproval(
+        AgentPersistentApproval(
+          peerKey: Self.verifiedPeerKey,
+          profileID: otherProfile,
+          level: .read,
+          displayName: "Example Client",
+          lifetime: .untilQuit
+        )
+      )
+      spy2.setFailSaveAnchorAfterCount(1)
+      do {
+        try store2.grantApproval(
+          AgentPersistentApproval(
+            peerKey: Self.verifiedPeerKey,
+            profileID: otherProfile,
+            level: .ask,
+            displayName: "Example Client",
+            lifetime: .always
+          )
+        )
+        Issue.record("Expected Phase 2 Keychain failure to throw")
+      } catch is AgentControlStoreError {
+        // Expected.
+      }
+      #expect(store2.sessionApprovals().isEmpty)
+      #expect(store2.approvals(for: otherProfile).count == 1)
+      #expect(store2.approval(for: Self.verifiedPeerKey, profileID: otherProfile)?.level == .ask)
+    }
+
+    @Test func ancestorSymlinkIsRefusedWithoutRealpathTautology() throws {
+      let baseDir = try makeTempDirectory()
+      defer { try? FileManager.default.removeItem(at: baseDir) }
+
+      let attackerDir = baseDir.appendingPathComponent("attacker-target", isDirectory: true)
+      try FileManager.default.createDirectory(
+        at: attackerDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+      let symlinkedParent = baseDir.appendingPathComponent("Arcusis Browser")
+      try FileManager.default.createSymbolicLink(
+        at: symlinkedParent, withDestinationURL: attackerDir)
+
+      let storeDir = symlinkedParent.appendingPathComponent("ai-control", isDirectory: true)
+      let provider = InMemoryAgentIntegrityKeyProvider()
+      let store = AgentControlStore(directoryURL: storeDir, keyProvider: provider)
+      #expect(store.approvals().isEmpty)
+      #expect(store.storageWarning != nil)
+
+      do {
+        try store.grantApproval(
+          AgentPersistentApproval(
+            peerKey: Self.verifiedPeerKey,
+            profileID: UUID(),
+            level: .read,
+            displayName: "Example Client"
+          )
+        )
+        Issue.record("Expected symlinkRefused for symlinked ancestor directory")
+      } catch let error as AgentControlStoreError {
+        if case .symlinkRefused = error {
+          // Expected.
+        } else {
+          Issue.record("Unexpected error: \(error)")
+        }
+      }
+      #expect(
+        !FileManager.default.fileExists(
+          atPath: attackerDir.appendingPathComponent("ai-control").path))
+    }
+
+    @Test func keychainServiceNameIsScopedByChannelAndBundleIdentifier() {
+      #expect(
+        KeychainAgentIntegrityKeyProvider.serviceName(for: .stable)
+          == "com.arcusis.browser.ai-control.integrity")
+      #expect(
+        KeychainAgentIntegrityKeyProvider.serviceName(for: .preview)
+          == "com.arcusis.browser.engine-preview.ai-control.integrity")
+      #expect(
+        KeychainAgentIntegrityKeyProvider.serviceName(forBundleIdentifier: "com.arcusis.browser")
+          == "com.arcusis.browser.ai-control.integrity")
+      #expect(
+        KeychainAgentIntegrityKeyProvider.serviceName(
+          forBundleIdentifier: "com.arcusis.browser.engine-preview")
+          == "com.arcusis.browser.engine-preview.ai-control.integrity")
+      #expect(
+        KeychainAgentIntegrityKeyProvider.defaultService
+          == "com.arcusis.browser.ai-control.integrity")
+      #expect(
+        KeychainAgentIntegrityKeyProvider(channel: .preview).serviceName
+          == "com.arcusis.browser.engine-preview.ai-control.integrity")
     }
 
     @Test func symlinkApprovalsFileAndSymlinkDirectoryAreRefused() throws {
@@ -717,15 +905,29 @@
         try store.appendActivity(record)
       }
 
-      // Disabled profile error must NEVER log `.profileDisabled` or the disabled profile UUID.
+      // Disabled profile and private window errors must NEVER log profileID, originHost,
+      // `.profileDisabled`, or `.privateWindowRefused`.
+      let privateProfile = UUID()
       try store.appendActivity(
         AgentActivityRecord(
           agentID: "com.example.desktop-client",
           agentDisplayName: "Example Client",
           profileID: disabledProfile,
           action: AgentMethod.tabs.rawValue,
+          originHost: "https://disabled.example.test/secret",
           outcome: .denied,
           errorCode: .profileDisabled
+        )
+      )
+      try store.appendActivity(
+        AgentActivityRecord(
+          agentID: "com.example.desktop-client",
+          agentDisplayName: "Example Client",
+          profileID: privateProfile,
+          action: AgentMethod.tabs.rawValue,
+          originHost: "https://private-only.example.test/secret",
+          outcome: .blocked,
+          errorCode: .privateWindowRefused
         )
       )
 
@@ -745,13 +947,18 @@
         #expect(!raw.contains("?code="))
         #expect(!raw.contains("/oauth/callback"))
         #expect(!raw.contains(disabledProfile.uuidString))
+        #expect(!raw.contains(privateProfile.uuidString))
+        #expect(!raw.contains("disabled.example.test"))
+        #expect(!raw.contains("private-only.example.test"))
         #expect(!raw.contains(AgentErrorCode.profileDisabled.rawValue))
+        #expect(!raw.contains(AgentErrorCode.privateWindowRefused.rawValue))
       }
 
       let beforeTruncation = try store.readActivity()
       #expect(beforeTruncation.count >= 2)
       #expect(beforeTruncation.last?.errorCode == .profileNotFound)
       #expect(beforeTruncation.last?.profileID == nil)
+      #expect(beforeTruncation.last?.originHost == nil)
 
       // Append a crash-truncated trailing JSON fragment (no newline), then append a fresh record:
       // appendActivity must prepend '\n' so the new record is cleanly parsed instead of merged.

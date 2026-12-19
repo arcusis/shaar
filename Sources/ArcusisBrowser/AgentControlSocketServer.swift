@@ -15,27 +15,36 @@
   public enum AgentControlPrivacyResponses {
     /// Identical anti-enumeration error message returned for both unknown and AI-disabled profiles.
     public static let profileUnavailableMessage =
-      "Profile not found or AI agent control is not enabled for it."
+      AgentProfileSelectionError.profileUnavailableWireError.message
     /// Identical anti-enumeration hint returned for both unknown and AI-disabled profiles.
     public static let profileUnavailableHint =
-      "Enable AI Agent Control for the profile in Shaar Settings or run 'shaar profiles' to list available profiles."
+      AgentProfileSelectionError.profileUnavailableWireError.hint
+      ?? "Enable AI Agent Control for the profile in Shaar Settings or run 'shaar profiles' to list available profiles."
 
-    private static let forbiddenStatusKeys: Set<String> = [
-      "profileCount",
-      "totalProfiles",
-      "totalProfileCount",
-      "disabledProfileCount",
-      "disabledProfiles",
-      "enabledProfileCount",
+    /// Strict allowlist of wire fields permitted in `status` responses. Every other field
+    /// (including profile counts, enabled/disabled counts, active sessions, and window counts)
+    /// is stripped before encoding.
+    public static let allowedStatusKeys: Set<String> = [
+      "status",
+      "schemaVersion",
+      "protocolVersion",
+      "channel",
+      "appVersion",
+      "available",
+      "supportsTrustedAutomation",
+      "minimumTrustedAutomationABIMinor",
     ]
 
-    /// Wire-safe anti-enumeration error returned identically for disabled and unknown profiles.
+    /// Wire-safe anti-enumeration error returned identically for disabled and unknown profiles
+    /// (`AgentProfileSelectionError.profileUnavailableWireError`, `details: nil`).
     public static func profileUnavailableFailureResponse(id: JSONRPCID) -> AgentRPCResponse {
-      AgentRPCResponse.failure(
+      AgentRPCResponse(
+        schemaVersion: AgentProtocolConstants.schemaVersion,
         id: id,
-        code: .profileNotFound,
-        message: profileUnavailableMessage,
-        hint: profileUnavailableHint
+        ok: false,
+        data: nil,
+        untrusted: nil,
+        error: AgentProfileSelectionError.profileUnavailableWireError
       )
     }
 
@@ -73,6 +82,7 @@
     ) -> AgentRPCResponse {
       let enabledRegular = profiles.filter { $0.agentEnabled && !$0.isPrivate }
       let selectedProfiles: [AgentProfileCandidate]
+      let isScopedToSelector: Bool
 
       if let rawSelector = profileSelector,
         !rawSelector.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -98,15 +108,18 @@
         switch resolution {
         case .resolved(let matched):
           selectedProfiles = [matched]
+          isScopedToSelector = true
         case .profileDisabled, .notFound, .ambiguous, .privateRefused, .invalidSelector,
           .emptySelector:
           if let failure = profileResolutionFailureResponse(id: id, resolution: resolution) {
             return failure
           }
           selectedProfiles = []
+          isScopedToSelector = true
         }
       } else {
         selectedProfiles = enabledRegular
+        isScopedToSelector = false
       }
 
       let encodedProfiles: [JSONValue] = selectedProfiles.map { profile in
@@ -130,9 +143,14 @@
         return .object(entry)
       }
 
+      var responsePayload: [String: JSONValue] = ["profiles": .array(encodedProfiles)]
+      if isScopedToSelector {
+        responsePayload["scopedToSelector"] = .bool(true)
+      }
+
       return AgentRPCResponse.success(
         id: id,
-        data: .object(["profiles": .array(encodedProfiles)])
+        data: .object(responsePayload)
       )
     }
 
@@ -172,30 +190,27 @@
     }
 
     /// Defense-in-depth wire sanitizer applied to every outbound response before encoding:
-    /// - Never emits `error.code == .profileDisabled`; collapses to `.profileNotFound` with the
-    ///   generic anti-enumeration message and hint.
-    /// - Strips total/disabled profile count fields from `status` responses.
+    /// - Collapses both `.profileDisabled` and `.profileNotFound` identically to
+    ///   `AgentProfileSelectionError.profileUnavailableWireError` (`details: nil`).
+    /// - Filters `status` response payloads strictly through `allowedStatusKeys`.
     public static func sanitizeResponseForWire(
       _ response: AgentRPCResponse,
       method: AgentMethod
     ) -> AgentRPCResponse {
-      if let error = response.error, error.code == .profileDisabled {
+      if let error = response.error,
+        error.code == .profileDisabled || error.code == .profileNotFound
+      {
         return profileUnavailableFailureResponse(id: response.id)
       }
 
-      if method == .status, case .object(var dict) = response.data {
-        var stripped = false
-        for key in forbiddenStatusKeys {
-          if dict.removeValue(forKey: key) != nil {
-            stripped = true
-          }
-        }
-        if stripped {
+      if method == .status, case .object(let dict) = response.data {
+        let filtered = dict.filter { allowedStatusKeys.contains($0.key) }
+        if filtered.count != dict.count {
           return AgentRPCResponse(
             schemaVersion: response.schemaVersion,
             id: response.id,
             ok: response.ok,
-            data: .object(dict),
+            data: .object(filtered),
             untrusted: response.untrusted,
             error: response.error
           )
@@ -213,6 +228,8 @@
       AgentProtocolConstants.maxConcurrentConnections
     public static let defaultMaxPreFirstRequestConnections =
       AgentProtocolConstants.maxUnauthenticatedConnections
+    public static let defaultMaxUnverifiedBucketConnections =
+      AgentProtocolConstants.maxUnauthenticatedConnections
     public static let defaultMaxInFlightRequestsPerConnection = 16
     /// 16 MiB outbound queue cap so legitimate 4–8 MiB screenshot responses never overflow
     /// while stalled slow readers are still dropped cleanly.
@@ -223,6 +240,7 @@
       AgentProtocolConstants.frameTimeoutSeconds
     public static let defaultWriteProgressDeadline: TimeInterval =
       AgentProtocolConstants.writeTimeoutSeconds
+    public static let defaultUnverifiedIdleDeadline: TimeInterval = 30.0
     public static let defaultListenBacklog: Int32 = 16
 
     public let socketURL: URL
@@ -230,6 +248,7 @@
     public let channel: AgentReleaseChannel
     public let maxConcurrentConnections: Int
     public let maxPreFirstRequestConnections: Int
+    public let maxUnverifiedBucketConnections: Int
     public let maxInFlightRequestsPerConnection: Int
     public let maxFrameBytes: Int
     public let maxNestingDepth: Int
@@ -237,6 +256,7 @@
     public let handshakeDeadline: TimeInterval
     public let frameReadDeadline: TimeInterval
     public let writeProgressDeadline: TimeInterval
+    public let unverifiedIdleDeadline: TimeInterval
     public let listenBacklog: Int32
 
     public init(
@@ -245,6 +265,7 @@
       channel: AgentReleaseChannel = .stable,
       maxConcurrentConnections: Int = defaultMaxConcurrentConnections,
       maxPreFirstRequestConnections: Int = defaultMaxPreFirstRequestConnections,
+      maxUnverifiedBucketConnections: Int = defaultMaxUnverifiedBucketConnections,
       maxInFlightRequestsPerConnection: Int = defaultMaxInFlightRequestsPerConnection,
       maxFrameBytes: Int = AgentProtocolConstants.maxFrameBytes,
       maxNestingDepth: Int = AgentProtocolConstants.maxNestingDepth,
@@ -252,6 +273,7 @@
       handshakeDeadline: TimeInterval = defaultHandshakeDeadline,
       frameReadDeadline: TimeInterval = defaultFrameReadDeadline,
       writeProgressDeadline: TimeInterval = defaultWriteProgressDeadline,
+      unverifiedIdleDeadline: TimeInterval = defaultUnverifiedIdleDeadline,
       listenBacklog: Int32 = defaultListenBacklog
     ) {
       self.socketURL = socketURL
@@ -259,6 +281,7 @@
       self.channel = channel
       self.maxConcurrentConnections = maxConcurrentConnections
       self.maxPreFirstRequestConnections = maxPreFirstRequestConnections
+      self.maxUnverifiedBucketConnections = max(1, maxUnverifiedBucketConnections)
       self.maxInFlightRequestsPerConnection = max(1, maxInFlightRequestsPerConnection)
       self.maxFrameBytes = maxFrameBytes
       self.maxNestingDepth = maxNestingDepth
@@ -266,6 +289,7 @@
       self.handshakeDeadline = handshakeDeadline
       self.frameReadDeadline = frameReadDeadline
       self.writeProgressDeadline = writeProgressDeadline
+      self.unverifiedIdleDeadline = unverifiedIdleDeadline
       self.listenBacklog = listenBacklog
     }
   }
@@ -326,12 +350,12 @@
 
     public init(
       configuration: AgentControlSocketConfiguration,
-      peerVerifier: any PeerVerifierProtocol = AgentPeerVerifier(),
+      peerVerifier: (any PeerVerifierProtocol)? = nil,
       onPeerDisconnected: DisconnectHandler? = nil,
       handler: @escaping RequestHandler
     ) {
       self.configuration = configuration
-      self.peerVerifier = peerVerifier
+      self.peerVerifier = peerVerifier ?? AgentPeerVerifier(channel: configuration.channel)
       self.onPeerDisconnected = onPeerDisconnected
       self.handler = handler
       queue.setSpecific(key: queueKey, value: 1)
@@ -661,10 +685,21 @@
     }
 
     private func registerConnectionOnQueue(fileDescriptor: Int32, peer: VerifiedAgentPeer) {
-      // Check running state BEFORE creating any DispatchSource so we never drop a suspended
-      // source or leak `fileDescriptor`.
-      let isRunning = state.withLock { $0.isRunning }
-      guard isRunning else {
+      // Check running state and per-unverified-bucket slot cap BEFORE creating any DispatchSource
+      // so we never drop a suspended source or leak `fileDescriptor`.
+      let canAccept = state.withLock { server -> Bool in
+        guard server.isRunning else { return false }
+        if peer.rateLimitBucket == .localUnverifiedBucket {
+          let unverifiedCount = server.connections.values.reduce(0) { count, conn in
+            count + (conn.peer.rateLimitBucket == .localUnverifiedBucket ? 1 : 0)
+          }
+          guard unverifiedCount < configuration.maxUnverifiedBucketConnections else {
+            return false
+          }
+        }
+        return true
+      }
+      guard canAccept else {
         Darwin.close(fileDescriptor)
         return
       }
@@ -704,6 +739,14 @@
 
       let inserted = state.withLock { server -> Bool in
         guard server.isRunning else { return false }
+        if peer.rateLimitBucket == .localUnverifiedBucket {
+          let unverifiedCount = server.connections.values.reduce(0) { count, conn in
+            count + (conn.peer.rateLimitBucket == .localUnverifiedBucket ? 1 : 0)
+          }
+          guard unverifiedCount < configuration.maxUnverifiedBucketConnections else {
+            return false
+          }
+        }
         server.connections[connectionID] = connection
         return true
       }
@@ -856,7 +899,8 @@
         case drain(
           readSource: (any DispatchSourceRead)?,
           handshakeTimer: (any DispatchSourceTimer)?,
-          readFrameTimer: (any DispatchSourceTimer)?
+          readFrameTimer: (any DispatchSourceTimer)?,
+          idleTimer: (any DispatchSourceTimer)?
         )
       }
 
@@ -870,19 +914,29 @@
         if conn.inFlightTasks.isEmpty && conn.outboundBufferedBytes == 0 {
           return .closeImmediately
         }
-        // Otherwise keep the write side alive until in-flight handlers and outbound chunks drain.
+        // Distinguish full peer close/kill (`EPIPE` on 0-byte send) from graceful `SHUT_WR`
+        // half-close: if the peer's read side is already closed, close immediately so all
+        // in-flight tasks cancel and `onPeerDisconnected` fires without waiting for handlers.
+        if Self.isPeerWriteSideClosed(conn.fd) {
+          return .closeImmediately
+        }
+        // Peer performed a genuine `SHUT_WR` half-close: keep the write side alive until
+        // in-flight handlers and outbound chunks drain, while monitoring for subsequent close.
         conn.peerDidHalfClose = true
         let readSource = conn.readSource
         let handshakeTimer = conn.handshakeTimer
         let readFrameTimer = conn.readFrameTimer
+        let idleTimer = conn.idleTimer
         conn.readSource = nil
         conn.handshakeTimer = nil
         conn.readFrameTimer = nil
+        conn.idleTimer = nil
         server.connections[connectionID] = conn
         return .drain(
           readSource: readSource,
           handshakeTimer: handshakeTimer,
-          readFrameTimer: readFrameTimer
+          readFrameTimer: readFrameTimer,
+          idleTimer: idleTimer
         )
       }
 
@@ -891,10 +945,128 @@
         return
       case .closeImmediately:
         closeConnectionOnQueue(id: connectionID)
-      case .drain(let readSource, let handshakeTimer, let readFrameTimer):
+      case .drain(let readSource, let handshakeTimer, let readFrameTimer, let idleTimer):
         handshakeTimer?.cancel()
         readFrameTimer?.cancel()
+        idleTimer?.cancel()
         readSource?.cancel()
+        startHalfCloseDisconnectMonitorOnQueue(connectionID: connectionID)
+      }
+    }
+
+    private func startHalfCloseDisconnectMonitorOnQueue(connectionID: UUID) {
+      let shouldArm = state.withLock { server -> Bool in
+        guard let conn = server.connections[connectionID], !conn.isClosing, conn.peerDidHalfClose,
+          conn.halfCloseMonitorTimer == nil
+        else {
+          return false
+        }
+        return true
+      }
+      guard shouldArm else { return }
+
+      let monitor = DispatchSource.makeTimerSource(queue: queue)
+      monitor.schedule(deadline: .now() + .milliseconds(50), repeating: .milliseconds(50))
+      monitor.setEventHandler { [weak self] in
+        self?.pollHalfClosedPeerOnQueue(connectionID: connectionID)
+      }
+
+      let attached = state.withLock { server -> Bool in
+        guard var conn = server.connections[connectionID], !conn.isClosing, conn.peerDidHalfClose,
+          conn.halfCloseMonitorTimer == nil
+        else {
+          return false
+        }
+        conn.halfCloseMonitorTimer = monitor
+        server.connections[connectionID] = conn
+        return true
+      }
+      if attached {
+        monitor.resume()
+      } else {
+        Self.cancelUnresumed(monitor)
+      }
+    }
+
+    private func pollHalfClosedPeerOnQueue(connectionID: UUID) {
+      let fdToCheck = state.withLock { server -> Int32 in
+        guard let conn = server.connections[connectionID], !conn.isClosing, conn.peerDidHalfClose
+        else {
+          return -1
+        }
+        return conn.fd
+      }
+      guard fdToCheck >= 0 else { return }
+      if Self.isPeerWriteSideClosed(fdToCheck) {
+        closeConnectionOnQueue(id: connectionID)
+      }
+    }
+
+    private func armUnverifiedIdleTimerOnQueue(connectionID: UUID) {
+      let shouldArm = state.withLock { server -> Bool in
+        guard let conn = server.connections[connectionID],
+          !conn.isClosing,
+          !conn.peerDidHalfClose,
+          conn.peer.rateLimitBucket == .localUnverifiedBucket,
+          conn.inFlightTasks.isEmpty,
+          conn.outboundBufferedBytes == 0
+        else {
+          return false
+        }
+        return true
+      }
+      guard shouldArm else { return }
+
+      let newTimer = makeOneShotTimer(deadline: configuration.unverifiedIdleDeadline) {
+        [weak self] in
+        self?.handleUnverifiedIdleTimeout(connectionID: connectionID)
+      }
+
+      let outcome: (attached: Bool, previous: (any DispatchSourceTimer)?) = state.withLock {
+        server in
+        guard var conn = server.connections[connectionID],
+          !conn.isClosing,
+          !conn.peerDidHalfClose,
+          conn.peer.rateLimitBucket == .localUnverifiedBucket,
+          conn.inFlightTasks.isEmpty,
+          conn.outboundBufferedBytes == 0
+        else {
+          return (false, nil)
+        }
+        let old = conn.idleTimer
+        conn.idleTimer = newTimer
+        server.connections[connectionID] = conn
+        return (true, old)
+      }
+
+      if !outcome.attached {
+        Self.cancelUnresumed(newTimer)
+        return
+      }
+      outcome.previous?.cancel()
+      newTimer.resume()
+    }
+
+    private func cancelIdleTimerOnQueue(connectionID: UUID) {
+      let oldTimer: (any DispatchSourceTimer)? = state.withLock { server in
+        guard var conn = server.connections[connectionID] else { return nil }
+        let timer = conn.idleTimer
+        conn.idleTimer = nil
+        server.connections[connectionID] = conn
+        return timer
+      }
+      oldTimer?.cancel()
+    }
+
+    private func handleUnverifiedIdleTimeout(connectionID: UUID) {
+      let shouldClose = state.withLock { server -> Bool in
+        guard let conn = server.connections[connectionID], !conn.isClosing else { return false }
+        return conn.peer.rateLimitBucket == .localUnverifiedBucket
+          && conn.inFlightTasks.isEmpty
+          && conn.outboundBufferedBytes == 0
+      }
+      if shouldClose {
+        closeConnectionOnQueue(id: connectionID)
       }
     }
 
@@ -989,6 +1161,7 @@
       }
 
       let taskID = UUID()
+      cancelIdleTimerOnQueue(connectionID: connectionID)
       let requestHandler = handler
       let method = request.method
       let task = Task<Void, Never> { [weak self] in
@@ -1188,22 +1361,30 @@
         (
           writeSource: (any DispatchSourceWrite)?,
           timer: (any DispatchSourceTimer)?,
-          shouldCloseAfterHalfClose: Bool
+          shouldCloseAfterHalfClose: Bool,
+          shouldArmIdleTimer: Bool
         ) = state.withLock { server in
-          guard var conn = server.connections[connectionID] else { return (nil, nil, false) }
+          guard var conn = server.connections[connectionID] else {
+            return (nil, nil, false, false)
+          }
           let source = conn.writeSource
           let timer = conn.writeProgressTimer
           conn.writeSource = nil
           conn.writeProgressTimer = nil
-          let shouldClose =
-            conn.peerDidHalfClose && conn.inFlightTasks.isEmpty && conn.outboundBufferedBytes == 0
+          let isIdle = conn.inFlightTasks.isEmpty && conn.outboundBufferedBytes == 0
+          let shouldClose = conn.peerDidHalfClose && isIdle
+          let shouldArmIdle =
+            !conn.peerDidHalfClose && isIdle
+            && conn.peer.rateLimitBucket == .localUnverifiedBucket
           server.connections[connectionID] = conn
-          return (source, timer, shouldClose)
+          return (source, timer, shouldClose, shouldArmIdle)
         }
       result.writeSource?.cancel()
       result.timer?.cancel()
       if result.shouldCloseAfterHalfClose {
         closeConnectionOnQueue(id: connectionID)
+      } else if result.shouldArmIdleTimer {
+        armUnverifiedIdleTimerOnQueue(connectionID: connectionID)
       }
     }
 
@@ -1255,6 +1436,8 @@
       conn.handshakeTimer?.cancel()
       conn.readFrameTimer?.cancel()
       conn.writeProgressTimer?.cancel()
+      conn.idleTimer?.cancel()
+      conn.halfCloseMonitorTimer?.cancel()
       for task in conn.inFlightTasks.values {
         task.cancel()
       }
@@ -1304,12 +1487,77 @@
 
     // MARK: - Hardened POSIX Helpers
 
+    private static let allowedSystemRootSymlinks: Set<String> = [
+      "/tmp",
+      "/var",
+      "/etc",
+    ]
+
+    /// Probes whether the peer has closed its read end (`close(fd)` / process death) vs merely
+    /// calling `shutdown(fd, SHUT_WR)` on a Darwin `AF_UNIX` stream socket. With `SO_NOSIGPIPE`
+    /// configured, a 0-byte `send()` succeeds (`0`) on `SHUT_WR` and fails with `EPIPE` on close.
+    private static func isPeerWriteSideClosed(_ fd: Int32) -> Bool {
+      var dummy: UInt8 = 0
+      let rc = Darwin.send(fd, &dummy, 0, 0)
+      if rc < 0 {
+        let code = errno
+        return code == EPIPE || code == ECONNRESET || code == ENOTCONN || code == EBADF
+      }
+      return false
+    }
+
+    private static func rejectDisallowedSymlinkAncestors(
+      forPath rawPath: String,
+      requireAllExist: Bool
+    ) throws {
+      guard !rawPath.isEmpty, rawPath.hasPrefix("/"), !rawPath.utf8.contains(0) else {
+        throw AgentControlSocketServerError.directoryOpenFailed(errno: EINVAL)
+      }
+      let standardized = URL(fileURLWithPath: rawPath).standardizedFileURL.path
+      let parts = standardized.split(separator: "/").map(String.init)
+      var current = ""
+      for (index, part) in parts.enumerated() {
+        current += "/" + part
+        var st = stat()
+        if Darwin.lstat(current, &st) != 0 {
+          let code = errno
+          if code == ENOENT && !requireAllExist {
+            break
+          }
+          throw AgentControlSocketServerError.directoryOpenFailed(errno: code)
+        }
+        if (st.st_mode & S_IFMT) == S_IFLNK {
+          let normalized = current.precomposedStringWithCanonicalMapping.lowercased()
+          if index == 0 && allowedSystemRootSymlinks.contains(normalized) {
+            continue
+          }
+          throw AgentControlSocketServerError.directorySymlinkOrNotDirectory(errno: ELOOP)
+        }
+      }
+    }
+
+    private static func expectedCanonicalDirectoryPath(for standardizedPath: String) -> String {
+      var trimmed = standardizedPath
+      while trimmed.count > 1 && trimmed.hasSuffix("/") {
+        trimmed.removeLast()
+      }
+      let lower = trimmed.precomposedStringWithCanonicalMapping.lowercased()
+      for rootLink in allowedSystemRootSymlinks {
+        if lower == rootLink || lower.hasPrefix(rootLink + "/") {
+          var st = stat()
+          if Darwin.lstat(rootLink, &st) == 0 && (st.st_mode & S_IFMT) == S_IFLNK {
+            let suffix = String(trimmed.dropFirst(rootLink.count))
+            return "/private" + rootLink + suffix
+          }
+        }
+      }
+      return trimmed
+    }
+
     private static func openHardenedDirectory(at directoryURL: URL) throws -> (Int32, String) {
       let dirPath = directoryURL.path
-      var linkStat = stat()
-      if Darwin.lstat(dirPath, &linkStat) == 0 && (linkStat.st_mode & S_IFMT) == S_IFLNK {
-        throw AgentControlSocketServerError.directorySymlinkOrNotDirectory(errno: ELOOP)
-      }
+      let standardizedDirPath = directoryURL.standardizedFileURL.path
+      try rejectDisallowedSymlinkAncestors(forPath: dirPath, requireAllExist: false)
 
       let parentURL = directoryURL.deletingLastPathComponent()
       if !parentURL.path.isEmpty && !FileManager.default.fileExists(atPath: parentURL.path) {
@@ -1327,6 +1575,8 @@
       if Darwin.mkdir(dirPath, 0o700) != 0 && errno != EEXIST {
         throw AgentControlSocketServerError.directoryCreationFailed(errno: errno)
       }
+
+      try rejectDisallowedSymlinkAncestors(forPath: dirPath, requireAllExist: true)
 
       let dirFD = Darwin.open(dirPath, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
       guard dirFD >= 0 else {
@@ -1361,6 +1611,13 @@
         throw AgentControlSocketServerError.directoryPermissionFailed(errno: code)
       }
 
+      do {
+        try rejectDisallowedSymlinkAncestors(forPath: dirPath, requireAllExist: true)
+      } catch {
+        Darwin.close(dirFD)
+        throw error
+      }
+
       var pathBuffer = [UInt8](repeating: 0, count: Int(MAXPATHLEN))
       let (getPathResult, getPathErrno): (Int32, Int32) = pathBuffer.withUnsafeMutableBytes {
         rawBuffer in
@@ -1374,28 +1631,7 @@
       }
       let nulIndex = pathBuffer.firstIndex(of: 0) ?? pathBuffer.count
       let canonicalPath = String(decoding: pathBuffer[..<nulIndex], as: UTF8.self)
-
-      let parentPath = directoryURL.deletingLastPathComponent().standardizedFileURL.path
-      guard let resolvedParentC = Darwin.realpath(parentPath, nil) else {
-        let code = errno
-        Darwin.close(dirFD)
-        throw AgentControlSocketServerError.directoryCanonicalPathFailed(errno: code)
-      }
-      defer { Darwin.free(resolvedParentC) }
-      let resolvedParent = String(cString: resolvedParentC)
-      let leaf = directoryURL.lastPathComponent
-      let rawExpected: String
-      if leaf.isEmpty || leaf == "/" {
-        rawExpected = resolvedParent
-      } else if resolvedParent == "/" {
-        rawExpected = "/" + leaf
-      } else {
-        rawExpected = resolvedParent + "/" + leaf
-      }
-      let expectedCanonical =
-        rawExpected.count > 1 && rawExpected.hasSuffix("/")
-        ? String(rawExpected.dropLast())
-        : rawExpected
+      let expectedCanonical = expectedCanonicalDirectoryPath(for: standardizedDirPath)
       guard canonicalPath == expectedCanonical else {
         Darwin.close(dirFD)
         throw AgentControlSocketServerError.directoryPathMismatch(
@@ -1784,6 +2020,12 @@
     ) {
       let dirURL = endpointURL.deletingLastPathComponent()
       let name = endpointURL.lastPathComponent
+      guard
+        (try? rejectDisallowedSymlinkAncestors(forPath: dirURL.path, requireAllExist: true))
+          != nil
+      else {
+        return
+      }
       let dirFD = Darwin.open(dirURL.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
       guard dirFD >= 0 else { return }
       defer { Darwin.close(dirFD) }
@@ -1959,6 +2201,8 @@
     var handshakeTimer: (any DispatchSourceTimer)?
     var readFrameTimer: (any DispatchSourceTimer)?
     var writeProgressTimer: (any DispatchSourceTimer)?
+    var idleTimer: (any DispatchSourceTimer)?
+    var halfCloseMonitorTimer: (any DispatchSourceTimer)?
     var inFlightTasks: [UUID: Task<Void, Never>] = [:]
   }
 #endif

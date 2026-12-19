@@ -68,9 +68,12 @@
         hasAppleGenericAnchor: true
       )
 
-      let peer1 = AgentPeerVerifier.classify(firstRun, expectedCLITeamID: "TEAM123456")
-      let peer2 = AgentPeerVerifier.classify(secondRun, expectedCLITeamID: "TEAM123456")
-      let previewPeer = AgentPeerVerifier.classify(previewRun, expectedCLITeamID: "TEAM123456")
+      let peer1 = AgentPeerVerifier.classify(
+        firstRun, expectedCLITeamID: "TEAM123456", channel: .stable)
+      let peer2 = AgentPeerVerifier.classify(
+        secondRun, expectedCLITeamID: "TEAM123456", channel: .stable)
+      let previewPeer = AgentPeerVerifier.classify(
+        previewRun, expectedCLITeamID: "TEAM123456", channel: .preview)
 
       #expect(peer1.trustTier == .cliWrapper)
       #expect(peer1.peerKey == Self.stableCLIBucketKey)
@@ -92,7 +95,27 @@
       #expect(previewPeer.isSharedCLIBucket)
       #expect(previewPeer.defaultApprovalLifetime == .untilQuit)
 
-      // Unsigned path-only binary must NEVER hijack the authenticated Shaar CLI shared bucket.
+      // Channel-pinning: preview CLI must NOT enter the stable host's shared CLI bucket or spoof
+      // "Shaar CLI", and stable CLI must NOT enter the preview host's shared CLI bucket.
+      let previewOnStable = AgentPeerVerifier.classify(
+        previewRun, expectedCLITeamID: "TEAM123456", channel: .stable)
+      #expect(previewOnStable.trustTier == .adHocOrUnsigned)
+      #expect(previewOnStable.displayName != "Shaar CLI")
+      #expect(previewOnStable.peerKey != Self.stableCLIBucketKey)
+      #expect(previewOnStable.peerKey != Self.previewCLIBucketKey)
+      #expect(!previewOnStable.isSharedCLIBucket)
+      #expect(!previewOnStable.isEligibleForAlwaysApproval)
+
+      let stableOnPreview = AgentPeerVerifier.classify(
+        firstRun, expectedCLITeamID: "TEAM123456", channel: .preview)
+      #expect(stableOnPreview.trustTier == .adHocOrUnsigned)
+      #expect(stableOnPreview.displayName != "Shaar CLI")
+      #expect(stableOnPreview.peerKey != Self.stableCLIBucketKey)
+      #expect(stableOnPreview.peerKey != Self.previewCLIBucketKey)
+      #expect(!stableOnPreview.isSharedCLIBucket)
+
+      // Arbitrary unsigned path-only lookalike must NEVER spoof "Shaar CLI", `.cliWrapper`, or
+      // hijack the authenticated Shaar CLI shared bucket.
       let byPathOnly = AgentPeerCodeSignatureSnapshot(
         pid: 4243,
         pidVersion: 8,
@@ -105,9 +128,14 @@
         isAdHoc: true,
         hasHardenedRuntime: false
       )
-      let pathPeer1 = AgentPeerVerifier.classify(byPathOnly, expectedCLITeamID: "TEAM123456")
-      let pathPeer2 = AgentPeerVerifier.classify(byPathOnly, expectedCLITeamID: "TEAM123456")
-      #expect(pathPeer1.trustTier == .cliWrapper)
+      let pathPeer1 = AgentPeerVerifier.classify(
+        byPathOnly, expectedCLITeamID: "TEAM123456", channel: .stable,
+        ownBundlePath: "/Applications/Shaar.app")
+      let pathPeer2 = AgentPeerVerifier.classify(
+        byPathOnly, expectedCLITeamID: "TEAM123456", channel: .stable,
+        ownBundlePath: "/Applications/Shaar.app")
+      #expect(pathPeer1.trustTier == .adHocOrUnsigned)
+      #expect(pathPeer1.displayName != "Shaar CLI")
       #expect(pathPeer1.peerKey != Self.stableCLIBucketKey)
       #expect(pathPeer1.peerKey != Self.previewCLIBucketKey)
       #expect(pathPeer1.peerKey != pathPeer2.peerKey)
@@ -115,7 +143,8 @@
       #expect(!pathPeer1.isEligibleForAlwaysApproval)
       #expect(!pathPeer1.isEligibleForPersistentTrust)
 
-      // A third-party team claiming `com.arcusis.browser.cli` must be rejected from the CLI bucket.
+      // A third-party team claiming `com.arcusis.browser.cli` MUST fall down to `.adHocOrUnsigned`
+      // (NEVER `.verifiedTeamApp` and NEVER `.cliWrapper` / "Shaar CLI").
       let foreignTeamCLI = AgentPeerCodeSignatureSnapshot(
         pid: 4245,
         pidVersion: 10,
@@ -132,18 +161,56 @@
         hasAppleGenericAnchor: true,
         bundlePackageType: "APPL"
       )
-      let impostorPeer = AgentPeerVerifier.classify(foreignTeamCLI, expectedCLITeamID: "TEAM123456")
+      let impostorPeer = AgentPeerVerifier.classify(
+        foreignTeamCLI, expectedCLITeamID: "TEAM123456", channel: .stable)
+      #expect(impostorPeer.trustTier == .adHocOrUnsigned)
+      #expect(impostorPeer.displayName != "Shaar CLI")
       #expect(impostorPeer.peerKey != Self.stableCLIBucketKey)
       #expect(!impostorPeer.isSharedCLIBucket)
+      #expect(!impostorPeer.isEligibleForPersistentTrust)
+      #expect(!impostorPeer.isEligibleForAlwaysApproval)
 
-      // When the host's own Team ID is nil (unsigned host), CLI classification must fail closed
-      // and NEVER assign the shared CLI bucket.
+      // When the host's own Team ID is nil (unsigned local dev build), signed CLI binaries cannot
+      // enter the shared bucket, while only the exact sibling `<ownBundle>/Contents/MacOS/shaar`
+      // ad-hoc binary is labeled "Shaar CLI" (with an ephemeral, non-shared key).
       let unsignedHostPeer = AgentPeerVerifier.classify(firstRun, expectedCLITeamID: nil)
-      #expect(unsignedHostPeer.trustTier == .cliWrapper)
+      #expect(unsignedHostPeer.trustTier == .adHocOrUnsigned)
       #expect(unsignedHostPeer.peerKey != Self.stableCLIBucketKey)
       #expect(unsignedHostPeer.peerKey != Self.previewCLIBucketKey)
       #expect(!unsignedHostPeer.isSharedCLIBucket)
       #expect(!unsignedHostPeer.isEligibleForAlwaysApproval)
+
+      let localDevSibling = AgentPeerCodeSignatureSnapshot(
+        pid: 4246,
+        pidVersion: 11,
+        executablePath: "/opt/local/build/Shaar.app/Contents/MacOS/shaar",
+        signingID: nil,
+        teamID: nil,
+        isSigned: false,
+        isSignatureValid: false,
+        isDynamicValid: false,
+        isAdHoc: true,
+        hasHardenedRuntime: false
+      )
+      let siblingPeer = AgentPeerVerifier.classify(
+        localDevSibling,
+        expectedCLITeamID: nil,
+        channel: .stable,
+        ownBundlePath: "/opt/local/build/Shaar.app"
+      )
+      #expect(siblingPeer.trustTier == .cliWrapper)
+      #expect(siblingPeer.displayName == "Shaar CLI")
+      #expect(!siblingPeer.isSharedCLIBucket)
+      #expect(!siblingPeer.isEligibleForAlwaysApproval)
+
+      let nonSiblingDev = AgentPeerVerifier.classify(
+        byPathOnly,
+        expectedCLITeamID: nil,
+        channel: .stable,
+        ownBundlePath: "/opt/local/build/Shaar.app"
+      )
+      #expect(nonSiblingDev.trustTier == .adHocOrUnsigned)
+      #expect(nonSiblingDev.displayName != "Shaar CLI")
     }
 
     @Test func unverifiedTiersHaveIsolatedPeerKeysWhileSharingCooldownBucket() {

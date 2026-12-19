@@ -7,6 +7,7 @@
   import Darwin
   import Foundation
   import Security
+  import ShaarAgentProtocol
 
   /// Stable local identity for an authenticated AI agent client peer within the window layer.
   /// Prefixed to avoid symbol collisions with `ShaarAgentProtocol` types.
@@ -46,6 +47,8 @@
     case windowClosed = "window_closed"
     case closedByAgent = "closed_by_agent"
     case profileDeleted = "profile_deleted"
+    case profileDisabled = "profile_disabled"
+    case approvalRevoked = "approval_revoked"
     case hostDetached = "host_detached"
     case engineQuitting = "engine_quitting"
   }
@@ -154,12 +157,15 @@
       "vault.bitwarden.eu",
       "passwords.google.com",
       "passwords.icloud.com",
+      "dashlane.com",
       "vault.dashlane.com",
       "vault.proton.me",
       "pass.proton.me",
       "vault.keepersecurity.com",
       "keepersecurity.com",
       "1password.com",
+      "1password.eu",
+      "1password.ca",
       "my.1password.com",
       "lastpass.com",
       "vault.lastpass.com",
@@ -184,13 +190,22 @@
         throw AgentControlError.urlBlocked(
           "URL is empty, too long, or contains control characters.")
       }
-      guard let url = URL(string: trimmed) else {
-        throw AgentControlError.urlBlocked("URL could not be parsed.")
+      // Enforce shared protocol URL policy first (blocks non-http(s), credentials, cloud metadata
+      // 169.254.169.254 / fd00:ec2::254 / metadata.google.internal, link-local, unspecified IPs,
+      // vault hosts, and normalized Web Store paths while preserving loopback 127.0.0.1:<port>).
+      switch AgentURLPolicy.validateOpenURL(trimmed) {
+      case .allow(let validated):
+        return try validateExtraWindowRestrictions(validated)
+      case .block(_, _, let message):
+        throw AgentControlError.urlBlocked(message)
       }
-      return try validateOpenURL(url)
     }
 
     static func validateOpenURL(_ url: URL) throws -> URL {
+      try validateOpenURL(url.absoluteString)
+    }
+
+    private static func validateExtraWindowRestrictions(_ url: URL) throws -> URL {
       guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
         let scheme = components.scheme?.lowercased(),
         scheme == "http" || scheme == "https"
@@ -208,7 +223,7 @@
         throw AgentControlError.urlBlocked("URL must specify a valid host.")
       }
       let normalizedHost = normalizeHost(rawHost)
-      let normalizedPath = components.path.lowercased()
+      let normalizedPath = normalizePath(components.percentEncodedPath)
 
       if blockedExactHosts.contains(normalizedHost)
         || blockedHostSuffixes.contains(where: { normalizedHost.hasSuffix($0) })
@@ -216,10 +231,14 @@
         throw AgentControlError.urlBlocked(
           "Navigation to restricted host '\(normalizedHost)' is blocked.")
       }
-      if normalizedHost == "chrome.google.com", normalizedPath.hasPrefix("/webstore") {
+      if normalizedHost == "chrome.google.com",
+        pathHasPrefixSegment(normalizedPath, prefix: "/webstore")
+      {
         throw AgentControlError.urlBlocked("Navigation to the Chrome Web Store is blocked.")
       }
-      if normalizedHost == "microsoftedge.microsoft.com", normalizedPath.hasPrefix("/addons") {
+      if normalizedHost == "microsoftedge.microsoft.com",
+        pathHasPrefixSegment(normalizedPath, prefix: "/addons")
+      {
         throw AgentControlError.urlBlocked("Navigation to extension stores is blocked.")
       }
       return url
@@ -252,7 +271,32 @@
       while result.hasSuffix(".") {
         result.removeLast()
       }
+      if result.hasPrefix("[") && result.hasSuffix("]") {
+        result = String(result.dropFirst().dropLast())
+      }
       return result
+    }
+
+    private static func normalizePath(_ rawPercentEncodedPath: String) -> String {
+      let decoded = rawPercentEncodedPath.removingPercentEncoding ?? rawPercentEncodedPath
+      let lower = decoded.replacingOccurrences(of: "\\", with: "/").lowercased()
+      var segments: [String] = []
+      for part in lower.split(separator: "/", omittingEmptySubsequences: true) {
+        if part == "." {
+          continue
+        } else if part == ".." {
+          if !segments.isEmpty {
+            segments.removeLast()
+          }
+        } else {
+          segments.append(String(part))
+        }
+      }
+      return "/" + segments.joined(separator: "/")
+    }
+
+    private static func pathHasPrefixSegment(_ normalizedPath: String, prefix: String) -> Bool {
+      normalizedPath == prefix || normalizedPath.hasPrefix(prefix + "/")
     }
   }
 
@@ -399,7 +443,7 @@
         throw AgentControlError.invalidArgument(
           "Symlinks and symlinked ancestors are not permitted for file upload.")
       }
-      let fd = open(trimmed, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+      let fd = open(trimmed, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
       guard fd >= 0 else {
         let err = errno
         if err == ELOOP {
@@ -449,7 +493,7 @@
         throw AgentControlError.invalidArgument(
           "Download destination parent directory must not traverse symlinks.")
       }
-      let dirFD = open(parentRaw, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+      let dirFD = open(parentRaw, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
       guard dirFD >= 0 else {
         throw AgentControlError.invalidArgument(
           "Download destination parent directory does not exist or is a symlink.")

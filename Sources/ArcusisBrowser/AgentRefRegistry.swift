@@ -5,6 +5,7 @@
 #if !SHAAR_APPSTORE
   import CryptoKit
   import Foundation
+  import ShaarAgentProtocol
 
   /// Interaction types verified against a live element probe before dispatch.
   enum AgentInteractionKind: String, Codable, Sendable {
@@ -63,9 +64,19 @@
     let tag: String
     let name: String
     let inputType: String?
+    let autocomplete: String?
     let href: String?
     let formAction: String?
+    let formMethod: String?
+    let formRole: String?
     let buttonType: String?
+    let hasFileInputInForm: Bool
+    let hasCredentialFieldInForm: Bool
+    let hasMultilineComposer: Bool
+    let isInAlertDialog: Bool
+    let isDestructiveStyled: Bool
+    let hasNonSearchInputsInForm: Bool
+    let isSameOriginSearchForm: Bool
     let isSensitive: Bool
     let origin: String
     let frameOrigin: String
@@ -75,8 +86,13 @@
     let semanticHash: String
 
     init(
-      role: String, tag: String, name: String, inputType: String? = nil, href: String? = nil,
-      formAction: String? = nil, buttonType: String? = nil, isSensitive: Bool = false,
+      role: String, tag: String, name: String, inputType: String? = nil,
+      autocomplete: String? = nil, href: String? = nil, formAction: String? = nil,
+      formMethod: String? = nil, formRole: String? = nil, buttonType: String? = nil,
+      hasFileInputInForm: Bool = false, hasCredentialFieldInForm: Bool = false,
+      hasMultilineComposer: Bool = false, isInAlertDialog: Bool = false,
+      isDestructiveStyled: Bool = false, hasNonSearchInputsInForm: Bool = false,
+      isSameOriginSearchForm: Bool = false, isSensitive: Bool = false,
       origin: String, frameOrigin: String? = nil, rect: AgentElementRect, siblingIndex: Int = 0,
       domPath: String = "", semanticHash: String? = nil
     ) {
@@ -84,17 +100,30 @@
       let cleanTag = tag.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
       let cleanName = AgentSnapshotScript.sanitizeAccessibleLabel(name)
       let cleanInputType = Self.normalizeOptional(inputType, lowercase: true)
+      let cleanAutocomplete = Self.normalizeOptional(autocomplete, lowercase: true)
       let cleanHref = Self.normalizeOptional(href, lowercase: false)
       let cleanFormAction = Self.normalizeOptional(formAction, lowercase: false)
+      let cleanFormMethod = Self.normalizeOptional(formMethod, lowercase: false)?.uppercased()
+      let cleanFormRole = Self.normalizeOptional(formRole, lowercase: true)
       let cleanButtonType = Self.normalizeOptional(buttonType, lowercase: true)
       let resolvedFrameOrigin = frameOrigin ?? origin
       self.role = cleanRole
       self.tag = cleanTag
       self.name = cleanName
       self.inputType = cleanInputType
+      self.autocomplete = cleanAutocomplete
       self.href = cleanHref
       self.formAction = cleanFormAction
+      self.formMethod = cleanFormMethod
+      self.formRole = cleanFormRole
       self.buttonType = cleanButtonType
+      self.hasFileInputInForm = hasFileInputInForm
+      self.hasCredentialFieldInForm = hasCredentialFieldInForm
+      self.hasMultilineComposer = hasMultilineComposer
+      self.isInAlertDialog = isInAlertDialog
+      self.isDestructiveStyled = isDestructiveStyled
+      self.hasNonSearchInputsInForm = hasNonSearchInputsInForm
+      self.isSameOriginSearchForm = isSameOriginSearchForm
       self.isSensitive = isSensitive
       self.origin = origin
       self.frameOrigin = resolvedFrameOrigin
@@ -107,6 +136,31 @@
           role: cleanRole, tag: cleanTag, name: cleanName, inputType: cleanInputType,
           href: cleanHref, formAction: cleanFormAction, buttonType: cleanButtonType,
           origin: origin, frameOrigin: resolvedFrameOrigin, isSensitive: isSensitive)
+    }
+
+    /// Converts this snapshot fingerprint into an `AgentElementDescriptor` for policy classification
+    /// (including `AgentSensitiveActionClassifier.isStrictBenignSearchContext`).
+    func makeElementDescriptor() -> AgentElementDescriptor {
+      AgentElementDescriptor(
+        tagName: tag,
+        role: role.isEmpty ? nil : role,
+        inputType: inputType,
+        autocomplete: autocomplete,
+        hasBeenPasswordField: isSensitive && inputType == "password",
+        accessibleName: name.isEmpty ? nil : name,
+        href: href,
+        formAction: formAction,
+        formMethod: formMethod,
+        formRole: formRole,
+        hasFileInputInForm: hasFileInputInForm,
+        hasCredentialFieldInForm: hasCredentialFieldInForm,
+        hasMultilineComposer: hasMultilineComposer,
+        isInAlertDialog: isInAlertDialog,
+        isDestructiveStyled: isDestructiveStyled,
+        isCrossOriginSensitiveFrame: frameOrigin != origin,
+        isSameOriginSearchForm: isSameOriginSearchForm,
+        hasNonSearchInputsInForm: hasNonSearchInputsInForm
+      )
     }
 
     private static func normalizeOptional(_ value: String?, lowercase: Bool) -> String? {
@@ -231,17 +285,29 @@
     }
 
     /// Stores a new snapshot generation for `tabID`, invalidating all previous `@eN` refs.
+    /// Rejects stale snapshots whose `expectedSeq` or `expectedGen` lags behind the tab's current
+    /// monotonic sequence/generation instead of stamping stale DOM elements with newer IDs.
     mutating func recordSnapshot(
       tabID: UUID, items: [AgentElementFingerprint],
       documentSequence expectedSeq: UInt64? = nil,
       snapshotGeneration expectedGen: UInt64? = nil
-    ) -> (documentSequence: UInt64, snapshotGeneration: UInt64, refs: [AgentSnapshotRef]) {
+    ) throws -> (documentSequence: UInt64, snapshotGeneration: UInt64, refs: [AgentSnapshotRef]) {
       var state = tabs[tabID] ?? TabState()
+      if let expectedSeq, expectedSeq < state.documentSequence {
+        throw AgentControlError.staleRef(
+          "Refusing to record stale snapshot from document \(expectedSeq); current document is \(state.documentSequence)."
+        )
+      }
+      if let expectedGen, expectedGen < state.snapshotGeneration {
+        throw AgentControlError.staleRef(
+          "Refusing to record stale snapshot generation \(expectedGen); current generation is \(state.snapshotGeneration)."
+        )
+      }
       if let expectedSeq, expectedSeq > state.documentSequence {
         state.documentSequence = expectedSeq
       }
       if let expectedGen {
-        state.snapshotGeneration = max(state.snapshotGeneration, expectedGen)
+        state.snapshotGeneration = expectedGen
       } else {
         state.snapshotGeneration &+= 1
       }
@@ -352,11 +418,23 @@
             "Reference '\(ref.ref)' moved or resized beyond tolerance since the snapshot.")
         }
         guard !live.occluded else {
-          let blocker = live.occludingTag.map { " by <\($0)>" } ?? ""
+          let blocker = Self.sanitizedOccludingTag(live.occludingTag).map { " by <\($0)>" } ?? ""
           throw AgentControlError.elementOccluded(
             "Reference '\(ref.ref)' is occluded\(blocker) at its hit-test region.")
         }
       }
+    }
+
+    private static let allowedOccludingTagNames: Set<String> = [
+      "a", "aside", "button", "canvas", "dialog", "div", "footer", "form", "header",
+      "iframe", "img", "input", "label", "li", "main", "nav", "ol", "p", "section",
+      "span", "svg", "table", "ul", "viewport",
+    ]
+
+    private static func sanitizedOccludingTag(_ rawTag: String?) -> String? {
+      guard let rawTag else { return nil }
+      let normalized = rawTag.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+      return allowedOccludingTagNames.contains(normalized) ? normalized : nil
     }
   }
 #endif

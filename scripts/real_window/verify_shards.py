@@ -33,6 +33,8 @@ def load_checks(path: Path) -> list[Check]:
 
 
 def find_shard_result(artifacts: Path, build: str, shard: str) -> Path | None:
+    if not artifacts.is_dir():
+        return None
     prefix = f"real-window-{build}-{shard}-"
     matches = sorted(
         (entry / "results.json" for entry in artifacts.iterdir()

@@ -97,7 +97,7 @@ jobs:
   verify:
     name: Verify merged results
     needs: [select, test]
-    if: always() && needs.select.result == 'success'
+    if: ${{ !cancelled() && needs.select.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

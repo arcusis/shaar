@@ -252,6 +252,12 @@ class SelectionTests(unittest.TestCase):
             self.assertIn("shard files: missing results.json", issues)
             self.assertIn("missing / check: listed as a known failure but never checked", issues)
 
+    def test_verify_handles_absent_artifacts_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            absent = Path(directory) / "does-not-exist"
+            _, issues = verify_shards.verify_build(absent, "baseline", ["core"], {"known_failures": {}}, full_run=False)
+            self.assertIn("shard core: missing results.json", issues)
+
 
 class FirstRunTests(unittest.TestCase):
     """The first click is sometimes lost. The report must show that, and a dead window must still fail."""
@@ -348,6 +354,21 @@ class SafetyTests(unittest.TestCase):
         paths = [Path(f"ci-shipping-7-{n}/{install_build.CANDIDATE}") for n in (1, 10, 2, 9)]
         ordered = [path.parent.name for path in sorted(paths, key=install_build.attempt_number)]
         self.assertEqual(ordered, ["ci-shipping-7-1", "ci-shipping-7-2", "ci-shipping-7-9", "ci-shipping-7-10"])
+
+    def test_newest_production_run_skips_runs_without_shipping_artifact(self):
+        responses = {
+            ("run", "list"): json.dumps([{"databaseId": 200}, {"databaseId": 199}]),
+            ("api", "repos/owner/repo/actions/runs/200/artifacts"): json.dumps({"artifacts": []}),
+            ("api", "repos/owner/repo/actions/runs/199/artifacts"): json.dumps({
+                "artifacts": [{"name": "ci-shipping-199-1", "expired": False}],
+            }),
+        }
+
+        def fake_gh(*arguments):
+            return responses[(arguments[0], arguments[1])]
+
+        with patch.object(install_build, "gh", fake_gh):
+            self.assertEqual(install_build.newest_production_run("owner/repo"), 199)
 
 
 if __name__ == "__main__":

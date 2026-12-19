@@ -47,13 +47,22 @@ def download_release(repository: str, tag: str, directory: Path) -> Path:
     return image
 
 
+def has_shipping_artifact(repository: str, run: int) -> bool:
+    payload = json.loads(gh("api", f"repos/{repository}/actions/runs/{run}/artifacts"))
+    prefix = f"ci-shipping-{run}-"
+    return any(not item.get("expired") and item.get("name", "").startswith(prefix)
+               for item in payload.get("artifacts", []))
+
+
 def newest_production_run(repository: str) -> int:
     runs = json.loads(gh("run", "list", "-R", repository, "--workflow", "source-checks.yml", "--branch",
-                         "production", "--event", "push", "--status", "success", "--limit", "1",
+                         "production", "--event", "push", "--status", "success", "--limit", "10",
                          "--json", "databaseId"))
-    if not runs:
-        raise SystemExit("No successful production run to take the candidate from")
-    return runs[0]["databaseId"]
+    for entry in runs:
+        run_id = int(entry["databaseId"])
+        if has_shipping_artifact(repository, run_id):
+            return run_id
+    raise SystemExit("No recent successful production run uploaded a ci-shipping candidate artifact")
 
 
 def attempt_number(path: Path) -> int:

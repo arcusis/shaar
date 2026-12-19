@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<!-- H.264 with AAC, AAC alone, and a damaged file. The picture is green for 4 seconds, then magenta. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Media</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 16px; background: #dfe6ee; font: 16px system-ui; }
+  video { width: 320px; height: 180px; background: #000; }
+  button { width: 100px; height: 36px; }
+</style>
+<button id="video" type="button">Video</button>
+<button id="audio" type="button">Audio</button>
+<button id="broken" type="button">Broken</button><br>
+<video id="video-player" src="/h264-aac.mp4"></video>
+<video id="broken-player" src="/broken.mp4"></video>
+<audio id="audio-player" src="/aac.m4a" controls></audio>
+<script src="/report.js"></script>
+<script>
+  const players = ['video', 'audio', 'broken'];
+  for (const name of players) {
+    const player = document.getElementById(name + '-player');
+    document.getElementById(name).addEventListener('click', () =>
+      player.play().then(() => report('play-started', { name }), error => report('play-failed', { name, error: error.name })));
+  }
+  const measure = player => ({
+    time: player.currentTime, duration: player.duration, paused: player.paused, ended: player.ended,
+    error: player.error && player.error.code,
+    width: player.videoWidth, height: player.videoHeight,
+    frames: player.webkitDecodedFrameCount, videoBytes: player.webkitVideoDecodedByteCount,
+    audioBytes: player.webkitAudioDecodedByteCount,
+  });
+  setInterval(() => report('media', Object.fromEntries(
+    players.map(name => [name, measure(document.getElementById(name + '-player'))]))), 250);
+
+  // Decodes the whole AAC file and counts the waves, so silence or noise does not count as sound.
+  const decode = async () => {
+    const bytes = await (await fetch('/aac.m4a')).arrayBuffer();
+    const sound = await new OfflineAudioContext(1, 48000, 48000).decodeAudioData(bytes);
+    const samples = sound.getChannelData(0).slice(48000, 96000);
+    let crossings = 0;
+    for (let index = 1; index < samples.length; index++) {
+      if (samples[index - 1] < 0 && samples[index] >= 0) crossings++;
+    }
+    report('decoded', { hertz: crossings, peak: Math.max(...samples), seconds: sound.duration });
+  };
+  decode().catch(error => report('decoded', { error: String(error) }));
+</script>
+</html>

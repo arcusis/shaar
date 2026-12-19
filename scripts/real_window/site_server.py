@@ -16,8 +16,7 @@ from urllib.parse import urlsplit
 
 
 ROOT = Path(__file__).resolve().parents[2]
-PAGES = ROOT / "Tests/RealWindow/pages"
-CLIP = ROOT / "Tests/Fixtures/Media/audible-clip.webm"
+PAGES = ROOT / "Tests/RealWindowTests/pages"
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".webm": "video/webm"}
 DOWNLOAD_NAME = "real-window-download.bin"
 DOWNLOAD = b"Shaar real window download\n" * 4096
@@ -45,7 +44,7 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(DOWNLOAD, "application/octet-stream",
                          {"Content-Disposition": f'attachment; filename="{DOWNLOAD_NAME}"'})
             return
-        file = CLIP if path == "/audible-clip.webm" else PAGES / Path(path).name
+        file = PAGES / Path(path).name
         if not file.is_file():
             self.send_error(404)
             return

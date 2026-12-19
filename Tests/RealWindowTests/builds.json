@@ -1,0 +1,10 @@
+{
+  "baseline": {
+    "release": "v0.3.4",
+    "known_failures": {}
+  },
+  "candidate": {
+    "run": 50497596305,
+    "known_failures": {}
+  }
+}

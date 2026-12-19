@@ -1,0 +1,159 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""The shipping app, driven the way a person drives it."""
+
+from __future__ import annotations
+
+from pathlib import Path
+import os
+import plistlib
+import shutil
+import subprocess
+import time
+
+from desktop import Desktop, center, wait_until, walk
+from site_server import Site
+
+
+TEXT_ATTRIBUTES = ("title", "label", "value", "identifier")
+
+
+class BrowserError(RuntimeError):
+    """The app did not reach the state a scenario needs to start."""
+
+
+class Browser:
+    def __init__(self, app: Path, desktop: Desktop, site: Site):
+        self.app, self.desktop, self.site = app, desktop, site
+        self.info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+        self.pid = 0
+
+    # Life cycle
+
+    def running(self) -> int:
+        return (self.desktop.call("pid", self.info["CFBundleIdentifier"]) or [0])[0]
+
+    def data_directories(self) -> list[Path]:
+        library = Path.home() / "Library"
+        identifier = self.info["CFBundleIdentifier"]
+        return [library / "Application Support" / "Arcusis Browser", library / "Caches" / self.info["CFBundleName"],
+                library / "Caches" / identifier, library / "HTTPStorages" / identifier]
+
+    def reset_profile(self) -> None:
+        """Deletes the app's data. Only a disposable runner may do this."""
+        if os.environ.get("GITHUB_ACTIONS") != "true":
+            raise BrowserError("The profile is only reset on a GitHub Actions runner")
+        if self.running():
+            raise BrowserError("The app still runs")
+        for directory in self.data_directories():
+            shutil.rmtree(directory, ignore_errors=True)
+        subprocess.run(["defaults", "delete", self.info["CFBundleIdentifier"]], capture_output=True)
+
+    def launch(self) -> None:
+        subprocess.run(["open", "-a", self.app], check=True)
+        self.pid = wait_until(self.running, 30)
+        if not self.pid or not wait_until(self.window, 60):
+            raise BrowserError("The app showed no window")
+        time.sleep(2)
+
+    def quit(self) -> bool:
+        self.desktop.key("q", "cmd")
+        stopped = wait_until(lambda: not self.running(), 20)
+        return bool(stopped)
+
+    # Windows and controls
+
+    def windows(self) -> list[dict]:
+        return [item for item in self.desktop.windows(self.pid) if item["alpha"] > 0]
+
+    def window(self) -> dict | None:
+        """The app's largest ordinary window."""
+        ordinary = [item for item in self.windows() if item["layer"] == 0]
+        return max(ordinary, key=lambda item: item["frame"]["width"] * item["frame"]["height"], default=None)
+
+    def element(self, text: str) -> dict | None:
+        """The first control that carries exactly this text or identifier."""
+        for node in walk(self.desktop.tree(self.pid)):
+            if "frame" in node and text in (node.get(key) for key in TEXT_ATTRIBUTES):
+                return node
+        return None
+
+    def elements(self, identifier_prefix: str) -> list[dict]:
+        return [node for node in walk(self.desktop.tree(self.pid))
+                if node.get("identifier", "").startswith(identifier_prefix)]
+
+    def click_control(self, text: str, timeout: float = 10) -> None:
+        node = wait_until(lambda: self.element(text), timeout)
+        if not node:
+            raise BrowserError(f"No control named {text!r}")
+        self.desktop.click(*center(node["frame"]))
+
+    def skip_first_run(self) -> None:
+        self.click_control("Skip Setup")
+        if not wait_until(lambda: not self.element("Skip Setup"), 10):
+            raise BrowserError("The first-run window did not close")
+        time.sleep(1)
+
+    # Pages
+
+    def enter_address(self, url: str, shortcut: str = "t") -> None:
+        """Opens a new tab (t) or replaces the current page (l) through the command panel."""
+        self.desktop.key(shortcut, "cmd")
+        if not wait_until(lambda: self.element("command-search"), 10):
+            raise BrowserError("The address field did not open")
+        self.desktop.type(url)
+        time.sleep(0.3)
+        self.desktop.key("return")
+
+    def open(self, path: str, page: str, shortcut: str = "t") -> dict:
+        """Opens a test page and waits until it reports."""
+        started = time.time()
+        self.enter_address(self.site.origin + path, shortcut)
+        loaded = self.site.wait(page, "load", since=started, timeout=20)
+        if not loaded:
+            raise BrowserError(f"{page} did not load")
+        time.sleep(1)
+        return loaded["state"]
+
+    def origin(self, page: str, around: tuple[float, float]) -> tuple[float, float] | None:
+        """Where the page's top-left corner is on screen.
+
+        Found by moving the real mouse over the page and comparing the two positions, so it does
+        not trust the window position that the browser tells the page.
+        """
+        for step in range(4):
+            x, y = around[0] + 7 * step, around[1] + 5 * step
+            started = time.time()
+            self.desktop.move(x, y)
+            time.sleep(0.2)
+            moved = self.site.events(page, "mousemove", since=started)
+            if moved:
+                last = moved[-1]["data"]
+                return round(x - last["x"], 1), round(y - last["y"], 1)
+        return None
+
+    def box(self, page: str, name: str, host: str | None = None) -> dict:
+        """An element's frame on screen. For an embedded page, host is the page around it."""
+        window = self.window()
+        if not window:
+            raise BrowserError("The app has no window")
+        around = center(window["frame"])
+        if host:
+            embed = self.box(host, "embed")
+            around = center(embed)
+        origin = self.origin(page, around)
+        state = self.site.state(page)
+        if not origin or not state or name not in state["boxes"]:
+            raise BrowserError(f"{page} does not show {name} under the mouse")
+        local = state["boxes"][name]
+        return {**local, "x": local["x"] + origin[0], "y": local["y"] + origin[1]}
+
+    def click_page(self, page: str, name: str, host: str | None = None) -> float:
+        """A real click on the element. Returns when it was made."""
+        position = center(self.box(page, name, host))
+        time.sleep(0.3)
+        started = time.time()
+        self.desktop.click(*position)
+        return started

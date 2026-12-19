@@ -1,0 +1,90 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""Checks, screenshots and the verdict of a real-window run."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+import json
+from pathlib import Path
+
+
+PASS, FAIL, NOT_TESTED = "pass", "fail", "not tested"
+KNOWN_FAILURE, UNEXPECTED_PASS = "known failure", "unexpected pass"
+MARKS = {PASS: "pass", FAIL: "**FAIL**", NOT_TESTED: "not tested",
+         KNOWN_FAILURE: "fails, as known", UNEXPECTED_PASS: "**passes, listed as broken**"}
+
+
+@dataclass
+class Check:
+    case: str
+    name: str
+    status: str
+    detail: str = ""
+
+    @property
+    def key(self) -> str:
+        return f"{self.case} / {self.name}"
+
+
+@dataclass
+class Evidence:
+    """Collects what one build did. A check that could not run is never a pass."""
+
+    directory: Path
+    checks: list[Check] = field(default_factory=list)
+
+    def check(self, case: str, name: str, passed: bool, detail: object = "") -> bool:
+        self.record(case, name, PASS if passed else FAIL, detail)
+        return bool(passed)
+
+    def not_tested(self, case: str, name: str, reason: object) -> None:
+        self.record(case, name, NOT_TESTED, reason)
+
+    def record(self, case: str, name: str, status: str, detail: object) -> None:
+        text = detail if isinstance(detail, str) else json.dumps(detail, sort_keys=True)
+        self.checks.append(Check(case, name, status, text))
+        print(f"{status.upper():>10}  {case} / {name}  {text}", flush=True)
+
+    def path(self, case: str, name: str) -> Path:
+        return self.directory / case / name
+
+    def save(self, case: str, name: str, value: object) -> None:
+        path = self.path(case, name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(value, indent=1), encoding="utf-8")
+
+
+def apply_known_failures(checks: list[Check], known: dict[str, str]) -> list[Check]:
+    """Marks failures already recorded for this build, and passes that contradict the record.
+
+    The record proves that a check can fail: a listed check that passes means that the test no
+    longer sees the bug, so it counts against the run.
+    """
+    changes = {FAIL: KNOWN_FAILURE, PASS: UNEXPECTED_PASS}
+    return [Check(item.case, item.name, changes.get(item.status, item.status),
+                  f"{item.detail} ({known[item.key]})".strip()) if item.key in known else item
+            for item in checks]
+
+
+def problems(checks: list[Check], known: dict[str, str]) -> list[str]:
+    """Why the run must not count as a success."""
+    seen = {item.key for item in checks}
+    found = [f"{item.key}: {item.status}" for item in checks if item.status in (FAIL, UNEXPECTED_PASS)]
+    found += [f"{key}: listed as a known failure but never checked" for key in known if key not in seen]
+    return found if checks else ["No check ran"]
+
+
+def markdown(title: str, checks: list[Check]) -> str:
+    rows = [f"| {item.case} | {item.name} | {MARKS[item.status]} | {item.detail.replace('|', '/')[:300]} |"
+            for item in checks]
+    return "\n".join([f"## {title}", "", "| Case | Check | Result | Observed |", "| --- | --- | --- | --- |",
+                      *rows, ""])
+
+
+def write_report(directory: Path, build: dict, checks: list[Check]) -> None:
+    (directory / "results.json").write_text(
+        json.dumps({"build": build, "checks": [asdict(item) for item in checks]}, indent=1), encoding="utf-8")
+    (directory / "results.md").write_text(markdown(f"Real window: {build['name']}", checks), encoding="utf-8")

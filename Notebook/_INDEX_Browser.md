@@ -73,6 +73,7 @@
 - [[Shared_Extension_Home]]
 - [[Engine_Module_find]]
 - [[Engine_Module_devtools]]
+- [[AI_Agent_CLI_Research]]
 - [[Engine_Module_media]]
 - [[Engine_Module_storage-keychain]]
 - [[Quit_Exit_Verification]]

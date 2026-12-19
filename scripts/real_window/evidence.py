@@ -10,6 +10,8 @@ from dataclasses import asdict, dataclass, field
 import json
 from pathlib import Path
 
+from toolchain import format_toolchain_lines
+
 
 PASS, FAIL, NOT_TESTED = "pass", "fail", "not tested"
 KNOWN_FAILURE, UNEXPECTED_PASS = "known failure", "unexpected pass"
@@ -91,14 +93,21 @@ def problems(checks: list[Check], known: dict[str, str]) -> list[str]:
     return found
 
 
-def markdown(title: str, checks: list[Check]) -> str:
+def markdown(title: str, checks: list[Check], build: dict | None = None) -> str:
+    lines = [f"## {title}", ""]
+    if build is not None:
+        lines.extend(["### Build and toolchain", "", "| Field | Value |", "| --- | --- |"])
+        for field_name, value in format_toolchain_lines(build):
+            lines.append(f"| {field_name} | {str(value).replace('|', '/')} |")
+        lines.append("")
     rows = [f"| {item.case} | {item.name} | {MARKS[item.status]} | {item.detail.replace('|', '/')[:300]} |"
             for item in checks]
-    return "\n".join([f"## {title}", "", "| Case | Check | Result | Observed |", "| --- | --- | --- | --- |",
-                      *rows, ""])
+    lines.extend(["| Case | Check | Result | Observed |", "| --- | --- | --- | --- |", *rows, ""])
+    return "\n".join(lines)
 
 
 def write_report(directory: Path, build: dict, checks: list[Check]) -> None:
     (directory / "results.json").write_text(
         json.dumps({"build": build, "checks": [asdict(item) for item in checks]}, indent=1), encoding="utf-8")
-    (directory / "results.md").write_text(markdown(f"Real window: {build['name']}", checks), encoding="utf-8")
+    (directory / "results.md").write_text(
+        markdown(f"Real window: {build['name']}", checks, build=build), encoding="utf-8")

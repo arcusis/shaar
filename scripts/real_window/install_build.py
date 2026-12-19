@@ -21,7 +21,9 @@ import subprocess
 import tempfile
 
 
-BUILDS = Path(__file__).resolve().parents[2] / "Tests/RealWindowTests/builds.json"
+ROOT = Path(__file__).resolve().parents[2]
+BUILDS = ROOT / "Tests/RealWindowTests/builds.json"
+DEFAULT_META = ROOT / "build/real-window/install-meta.json"
 CANDIDATE = "Shaar-unsigned-candidate.zip"
 
 
@@ -106,11 +108,34 @@ def install(package: Path, applications: Path) -> Path:
     return target
 
 
+def read_artifact_metadata(archive: Path) -> dict[str, str]:
+    """Read optional metadata.json from the downloaded candidate artifact directory."""
+    meta_path = archive.with_name("metadata.json")
+    if not meta_path.is_file():
+        return {}
+    try:
+        raw = json.loads(meta_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    return {str(key): str(value) for key, value in raw.items()
+            if isinstance(value, (str, int, float)) and str(value).strip()}
+
+
+def write_install_meta(path: Path, meta: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build", required=True, help="a name in Tests/RealWindowTests/builds.json")
     parser.add_argument("--run", default="", help="take the candidate from this run instead")
     parser.add_argument("--applications", type=Path, default=Path("/Applications"))
+    parser.add_argument("--meta", type=Path,
+                        default=Path(os.environ.get("REAL_WINDOW_META", str(DEFAULT_META))),
+                        help="write install metadata JSON to this path")
     options = parser.parse_args()
     if os.environ.get("GITHUB_ACTIONS") != "true":
         parser.error("this installs into Applications; it runs on GitHub Actions only")
@@ -120,6 +145,7 @@ def main() -> None:
         if "release" in build:
             source = f"release {build['release']}"
             package = download_release(repository, build["release"], Path(directory))
+            meta: dict = {"build": options.build, "source": source, "release": build["release"]}
         else:
             run = int(options.run or build["run"] or newest_production_run(repository))
             metadata = candidate_metadata(repository, run)
@@ -128,7 +154,12 @@ def main() -> None:
             extra = f" (commit {sha}, branch {branch})" if sha else ""
             source = f"Source checks run {run}{extra}"
             package = download_candidate(repository, run, Path(directory))
-        print(f"Installed {install(package, options.applications)} from {source}")
+            meta = {"build": options.build, "source": source, "run": run, "headSha": sha, "headBranch": branch}
+            if artifact_meta := read_artifact_metadata(package):
+                meta["metadata"] = artifact_meta
+        installed = install(package, options.applications)
+        write_install_meta(options.meta, meta)
+        print(f"Installed {installed} from {source}")
 
 
 if __name__ == "__main__":

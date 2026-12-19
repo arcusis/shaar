@@ -316,9 +316,10 @@ enum KeyboardLayoutKey {
       if !keys.contains(typed) { keys.append(typed) }
     }
     if !isASCII(base), !isFunctionKey(base),
-      let ascii = asciiCharacter(forKeyCode: event.keyCode), !keys.contains(ascii)
+      let rawAscii = asciiCharacter(forKeyCode: event.keyCode)
     {
-      keys.append(ascii)
+      let ascii = canonicalKey(rawAscii)
+      if !keys.contains(ascii) { keys.append(ascii) }
     }
     return keys
   }

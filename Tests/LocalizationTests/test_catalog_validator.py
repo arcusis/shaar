@@ -132,6 +132,17 @@ class CatalogValidatorTests(unittest.TestCase):
             value,
             "אתרים שתאשרו יוכלו להתחבר להתקני Bluetooth, כמו מפתחות אבטחה וטלפונים המשמשים לאימות באמצעות מפתח גישה.",
         )
+
+    def test_local_network_permission_copy_names_shaar(self):
+        path = ROOT / "Resources/Localizations/InfoPlist.xcstrings"
+        strings = json.loads(path.read_text(encoding="utf-8"))["strings"]
+        entry = strings["NSLocalNetworkUsageDescription"]["localizations"]
+        self.assertIn("Shaar", entry["en"]["stringUnit"]["value"])
+        self.assertNotIn("Chromium", entry["en"]["stringUnit"]["value"])
+        self.assertEqual(
+            entry["he"]["stringUnit"]["value"],
+            "לאפשר ל-Shaar להתחבר להתקנים ולשירותים ברשת המקומית, כמו מדפסות ושרתי אינטרנט מקומיים.",
+        )
     def test_window_navigation_native_menu_has_hebrew_copy(self):
         expected = {"Next Window": "החלון הבא", "Previous Window": "החלון הקודם"}
         for table in ("Shell", "Settings"):

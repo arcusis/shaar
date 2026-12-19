@@ -825,6 +825,7 @@ class SignedPackaging(NamedTuple):
                 values.update(self.info[path])
                 if "CFBundleIconFile" in self.info[path]:
                     values.pop("CFBundleIconName", None)
+                    values.pop("NSLocalNetworkUsageDescription", None)
             else:
                 for key in ("CFBundleDisplayName", "CFBundleName"):
                     if key in values:

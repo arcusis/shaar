@@ -275,7 +275,10 @@ class EngineBundleVerifierTests(unittest.TestCase):
         shutil.rmtree(self.helpers / "Chromium Helper.app/Contents/Resources")
         info = plistlib.loads((contents / "Info.plist").read_bytes())
         info.update(CFBundleIdentifier="org.chromium.alerts", CFBundleName="Chromium",
-                    CFBundleIconName="Chromium", CFBundleIconFile="Shaar.icns")
+                    CFBundleIconName="Chromium", CFBundleIconFile="Shaar.icns",
+                    NSLocalNetworkUsageDescription=(
+                        "Chromium uses your local network to access websites and devices on your network."
+                    ))
         (contents / "Info.plist").write_bytes(plistlib.dumps(info))
         localized.write_bytes(plistlib.dumps({"CFBundleDisplayName": "Chromium", "keep": "value"}))
         for name in ("Assets.car", "app.icns", "Shaar.icns"):
@@ -310,6 +313,17 @@ class EngineBundleVerifierTests(unittest.TestCase):
                     path.unlink()
                 else:
                     path.write_bytes(original)
+
+    def test_helper_local_network_usage_description_fails(self):
+        self._seal_fixture()
+        info_path = self.helpers / "Chromium Helper (Aperitif).app/Contents/Info.plist"
+        info = plistlib.loads(info_path.read_bytes())
+        info["NSLocalNetworkUsageDescription"] = (
+            "Chromium uses your local network to access websites and devices on your network."
+        )
+        info_path.write_bytes(plistlib.dumps(info))
+        self._seal_fixture()
+        self.assertEqual(self.verify()["reason"], "helper_identity_mismatch")
 
     def test_signed_resource_seals_bind_every_hash_requirement_and_rule(self):
         seal = self.versioned / "_CodeSignature/CodeResources"

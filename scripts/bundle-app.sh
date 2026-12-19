@@ -398,6 +398,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>NSLocationUsageDescription</key><string>Allow websites you approve to use your location, such as maps and delivery sites.</string>
   <key>NSLocationWhenInUseUsageDescription</key><string>Allow websites you approve to use your location, such as maps and delivery sites.</string>
   <key>NSBluetoothAlwaysUsageDescription</key><string>Allow websites you approve to connect to Bluetooth devices, such as security keys and phones used for passkey sign-in.</string>
+  <key>NSLocalNetworkUsageDescription</key><string>Allow Shaar to connect to devices and services on your local network, such as printers and local web servers.</string>
 $update_keys
 $mock_keychain_key
 </dict></plist>

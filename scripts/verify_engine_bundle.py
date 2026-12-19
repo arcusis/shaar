@@ -462,6 +462,8 @@ def _bundle_metadata(app: Path) -> tuple[Path, Path, list[tuple[Path, str]]]:
             raise VerifyError("helper_identity_mismatch")
         if alert_service and values.get("CFBundleName") != display_name:
             raise VerifyError("helper_identity_mismatch")
+        if "NSLocalNetworkUsageDescription" in values:
+            raise VerifyError("helper_identity_mismatch")
         icon = helper / "Contents/Resources" / icon_name
         if _hash_regular(icon, 2 * 1024 * 1024, owner) != hashlib.sha256(SHAAR_ICON.read_bytes()).hexdigest():
             raise VerifyError("helper_icon_mismatch")

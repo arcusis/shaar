@@ -88,7 +88,12 @@ class RebrandEngineFrameworkTests(unittest.TestCase):
             })
             for path in info_paths:
                 path.parent.mkdir(parents=True)
-                path.write_bytes(plistlib.dumps({"CFBundleIdentifier": "com.ardia.browser"}))
+                path.write_bytes(plistlib.dumps({
+                    "CFBundleIdentifier": "com.ardia.browser",
+                    "NSLocalNetworkUsageDescription": (
+                        "Chromium uses your local network to access websites and devices on your network."
+                    ),
+                }))
                 if "Helpers" in path.parts:
                     localized = path.parent / "Resources/base.lproj/InfoPlist.strings"
                     localized.parent.mkdir(parents=True)
@@ -103,6 +108,7 @@ class RebrandEngineFrameworkTests(unittest.TestCase):
                 self.assertTrue(values["CFBundleDisplayName"].startswith("Shaar"))
                 if "Helpers" in path.parts:
                     self.assertEqual(values["CFBundleIconFile"], "Shaar.icns")
+                    self.assertNotIn("NSLocalNetworkUsageDescription", values)
                     resources = path.parent / "Resources"
                     self.assertEqual((resources / "Shaar.icns").read_bytes(),
                                      REBRAND.SHAAR_ICON.read_bytes())

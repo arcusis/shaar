@@ -73,6 +73,7 @@ def rebrand(framework: Path) -> None:
         info = plistlib.loads(info_path.read_bytes())
         info["CFBundleIconFile"] = "Shaar.icns"
         info.pop("CFBundleIconName", None)
+        info.pop("NSLocalNetworkUsageDescription", None)
         info_path.write_bytes(plistlib.dumps(info))
         resources = helper / "Resources"
         resources.mkdir(exist_ok=True)

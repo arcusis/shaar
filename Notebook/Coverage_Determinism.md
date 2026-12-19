@@ -20,7 +20,11 @@ Part of [#3851](https://github.com/arcusis/shaar/issues/3851). The coverage gate
 
 Laptop only: `BrowserStoreSplitView.swift` 138 and 156 run while a real mouse button is down (`NSEvent.pressedMouseButtons`); hosted runners have no mouse. Seen once and not yet fixed: `PrivatePageSleeping.swift` (30-second watch), `ExtensionManagement.swift` (main-queue reply delivery), `RecentDownloadsPopover.swift`, `BrowserStoreConsents.swift` 18-20, `InspectorDetailsView.swift` 206-207. No ShaarVerification line flipped.
 
-Not fixed, test not found: dispatch run 50338497437 covered 66 more ArcusisBrowser lines in its base than two other runs of the same commit. A sign-in watcher reached the Google account-list path (`ProfileAccountSignIn` `watchGoogle`, `evaluate`, `readPhoto`), with `BrowserEngine.navigateCurrentPage` and `DeveloperPageModel.update` 73-78. That base was built by the candidate's `test_commands`, so it already had atomic counters; lost increments do not explain it, and nothing here changes that path. No unit test puts a sign-in tab on a signed-in Google page, and several tests still create flows with the 500 ms default `pollInterval`, so this flip can still fail the gate after this change lands, on the base or the candidate. #3851 stays open for it.
+## A base that is not the branch's own
+
+Manual runs 50338497437, 50343549708 and 50343542301 failed the gate on the Google account-list path (`ProfileAccountSignIn` `watchGoogle`, `evaluate`, `readPhoto`, with `BrowserEngine.navigateCurrentPage` and `DeveloperPageModel.update` 73-78). This was first recorded as a flip by an unidentified test. It was not a flip. The test is `googleSignInReadsTheAccountListAndFinishesWithTheFirstAccount`, which #3935 added. Those branches left production before #3935, but the plan compared a manual run with the current production tip, so the base had the test and the candidate did not. The base job's log lists the test, and the two earlier runs of the same branch, planned before #3935 merged, used the older base and passed.
+
+`scripts/ci-plan.py` now uses `git merge-base origin/production HEAD` for manual runs. Pull requests do not run the coverage gate, and a merge group's base is the commit it is queued on, so merges were never affected. Read `CI_BASE_SHA` in both jobs before treating a difference between two runs as a flip.
 
 ## Rules
 

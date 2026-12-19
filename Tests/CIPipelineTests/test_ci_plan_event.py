@@ -57,6 +57,38 @@ class CIPlanEventTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("CI plan error", result.stderr)
 
+    def test_manual_run_compares_a_branch_with_the_commit_it_left_production_at(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root, repository = Path(temporary), Path(temporary) / "repository"
+            repository.mkdir()
+
+            def git(*arguments: str) -> str:
+                identity = ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                            "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"]
+                return subprocess.run(["git", *identity, *arguments], cwd=repository, check=True,
+                                      capture_output=True, text=True).stdout.strip()
+
+            git("init", "--quiet", "--initial-branch=production")
+            git("commit", "--quiet", "--allow-empty", "--message=branch point")
+            branch_point = git("rev-parse", "HEAD")
+            git("switch", "--quiet", "--create=feature")
+            git("commit", "--quiet", "--allow-empty", "--message=feature")
+            git("switch", "--quiet", "production")
+            git("commit", "--quiet", "--allow-empty", "--message=newer test on production")
+            git("update-ref", "refs/remotes/origin/production", "HEAD")
+
+            for branch, expected in (("feature", branch_point), ("production", git("rev-parse", "HEAD"))):
+                with self.subTest(branch=branch):
+                    git("switch", "--quiet", branch)
+                    (root / "event.json").write_text(json.dumps({"inputs": {}}), encoding="utf-8")
+                    output = root / f"{branch}-output"
+                    env = {"PATH": os.environ.get("PATH", ""), "GITHUB_EVENT_PATH": str(root / "event.json"),
+                           "GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_SHA": git("rev-parse", "HEAD"),
+                           "GITHUB_OUTPUT": str(output), "GITHUB_STEP_SUMMARY": str(root / "summary")}
+                    subprocess.run([sys.executable, str(ROOT / "scripts/ci-plan.py")], cwd=repository,
+                                   env=env, check=True, capture_output=True, text=True)
+                    self.assertIn(f"base={expected}\n", output.read_text())
+
     def test_main_reports_invalid_workflow_dispatch_inputs_without_traceback(self):
         cases = (
             ({"inputs": []}, "workflow_dispatch inputs must be an object"),

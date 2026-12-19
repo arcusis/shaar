@@ -172,7 +172,7 @@ A hidden private-window run on a Mac typed `alex` 72 times. It held the page's m
 | Input active, then 200 ms (the #3880 wait) | 6 of 6 `alex` | 6 of 6 `alex` | 6 of 6 `alex` |
 | After `first-contentful-paint` | 6 of 6 `alex` | 6 of 6 `alex` | 6 of 6 `alex` |
 
-Every lost key was sent before the page's first animation frame and every key sent after it arrived. With the main thread held for the same time after the first paint (18 more runs), keys arrived late but none was lost. `'lex'` is the failure CI reported. The probe now waits for the page's `first-contentful-paint` entry, which comes after that frame, instead of the fixed 200 ms. Not explained: the single `''` with `#username` active, seen once before #3880.
+Every lost key was sent before the page's first animation frame and every key sent after it arrived. With the main thread held for the same time after the first paint (18 more runs), keys arrived late but none was lost. `'lex'` is the failure CI reported. The probe now waits for the page's `first-contentful-paint` entry, which comes after that frame, instead of the fixed 200 ms. Not explained: `''` with `#username` as the active element, in 3 runs before #3880 (last on 15 December, [49537418916](https://github.com/arcusis/shaar/actions/runs/49537418916)). There the focus had moved away from the typing input.
 
 Rule for new coverage: a runner joins the required shards only after it has passed in the nightly three-iteration run. Any runner that fails twice for infrastructure reasons moves to nightly until its flake is fixed.
 

@@ -98,7 +98,9 @@ final class NativeBrowserContext {
 
 /// The same host manages production windows and hidden disposable test windows.
 @MainActor
-final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
+final class NativeBrowserHost:
+  NSObject, NSApplicationDelegate, NSMenuItemValidation, NSMenuDelegate
+{
   enum Presentation { case visible, hiddenProbe }
 
   let events: BrowserRuntimeEvents
@@ -131,9 +133,12 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
   private(set) var firstRunSetup: FirstRunSetupWindow?
   private let firstRunMarker: URL?
   private var awaitingWorkspaceReveal = false
-  private var pendingURLs: [URL] = []
+  private(set) var pendingURLs: [URL] = []
   private(set) var pendingFileURLs: [URL] = []
   private var claimedPrimary = false
+  private var applicationDelegateInstalled = false
+  private weak var installedApplication: NSApplication?
+  private weak var previousApplicationDelegate: (any NSApplicationDelegate)?
   private var reopenHandlerInstalled = false
   private var fileOpenHandlerInstalled = false
   private var started = false
@@ -1172,6 +1177,14 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
   }
 
   func detach() {
+    if applicationDelegateInstalled {
+      if installedApplication?.delegate === self {
+        installedApplication?.delegate = previousApplicationDelegate
+      }
+      installedApplication = nil
+      previousApplicationDelegate = nil
+      applicationDelegateInstalled = false
+    }
     if fileOpenHandlerInstalled {
       NSAppleEventManager.shared().removeEventHandler(
         forEventClass: AEEventClass(kCoreEventClass), andEventID: AEEventID(kAEOpenDocuments))
@@ -1328,6 +1341,19 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     }
   }
 
+  /// Claim `NSApp.delegate` after Chromium creates `NSApp` and before `finishLaunching` installs
+  /// AppKit's core Apple-event handler, so `kAEOpenDocuments` routes here instead of
+  /// `NSDocumentController`.
+  func installApplicationDelegate(on application: NSApplication? = NSApp) {
+    guard let application else { return }
+    if !applicationDelegateInstalled {
+      previousApplicationDelegate = application.delegate
+    }
+    application.delegate = self
+    installedApplication = application
+    applicationDelegateInstalled = true
+  }
+
   /// Install after Chromium starts so Dock reopen cannot create an unmanaged blank window.
   func installReopenHandler() {
     NSAppleEventManager.shared().setEventHandler(
@@ -1337,6 +1363,33 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
   }
 
   @objc func handleReopen(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
+    reopenApplication()
+  }
+
+  func applicationShouldHandleReopen(
+    _ sender: NSApplication, hasVisibleWindows flag: Bool
+  ) -> Bool {
+    reopenApplication()
+    return false
+  }
+
+  func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool {
+    false
+  }
+
+  func application(_ application: NSApplication, open urls: [URL]) {
+    guard !startupFailed, !events.runtime.isQuitting else { return }
+    for url in urls.prefix(IncomingFileOpenPolicy.maximumFiles) {
+      if url.isFileURL {
+        guard let fileURL = IncomingFileOpenPolicy.readableFileURL(url) else { continue }
+        receiveFileURL(fileURL)
+      } else if let webURL = IncomingURLPolicy.url(from: url.absoluteString) {
+        receiveExternalURL(webURL)
+      }
+    }
+  }
+
+  private func reopenApplication() {
     guard started, !startupFailed, !events.runtime.isQuitting else { return }
     do {
       let context: NativeBrowserContext
@@ -1362,6 +1415,18 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     guard let text = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue,
       let url = IncomingURLPolicy.url(from: text)
     else { return }
+    receiveExternalURL(url)
+  }
+
+  @objc func handleOpenDocuments(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
+    for url in IncomingFileOpenPolicy.fileURLs(
+      from: event.paramDescriptor(forKeyword: keyDirectObject))
+    {
+      receiveFileURL(url)
+    }
+  }
+
+  private func receiveExternalURL(_ url: URL) {
     if !started {
       pendingURLs.append(url)
       return
@@ -1369,15 +1434,11 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     openExternalURL(url)
   }
 
-  @objc func handleOpenDocuments(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
-    for url in IncomingFileOpenPolicy.fileURLs(
-      from: event.paramDescriptor(forKeyword: keyDirectObject))
-    {
-      if started {
-        openFileURL(url)
-      } else {
-        pendingFileURLs.append(url)
-      }
+  private func receiveFileURL(_ fileURL: URL) {
+    if started {
+      openFileURL(fileURL)
+    } else {
+      pendingFileURLs.append(fileURL)
     }
   }
 
@@ -1430,6 +1491,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     }
     context.store.perform(.open(fileURL))
     if presentation == .visible && !awaitingWorkspaceReveal {
+      if context.window.isMiniaturized { context.window.deminiaturize(nil) }
       context.window.makeKeyAndOrderFront(nil)
     }
   }
@@ -2263,6 +2325,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
           host?.installMainBundleUpdater()
         #endif
         do {
+          host?.installApplicationDelegate()
           try host?.restore()
           host?.installReopenHandler()
         } catch {

@@ -125,9 +125,7 @@ class CrashReportEvidenceTests(unittest.TestCase):
         collector = self.collector()
         self.write_report()
         log = self.collect(collector)
-        published = log + "".join(path.read_text() for path in self.evidence.iterdir())
-        for secret in SECRETS:
-            self.assertNotIn(secret, published)
+        self.assert_no_secrets(log)
         report = json.loads((self.evidence / self.index()[0]["evidence"]).read_text())
         self.assertEqual((report["procName"], report["parentProc"]), ("Chromium Helper", "ShaarVerification"))
         self.assertEqual(report["exception"]["type"], "EXC_BAD_ACCESS")
@@ -190,6 +188,54 @@ class CrashReportEvidenceTests(unittest.TestCase):
             collector.settle(COMMANDS)
         sleep.assert_called_once()
         self.assertEqual(self.index()[0]["report"], HELPER)
+
+    def assert_no_secrets(self, log: str = "") -> None:
+        published = log + "".join(path.read_text() for path in self.evidence.iterdir())
+        for secret in SECRETS:
+            self.assertNotIn(secret, published)
+
+    def test_late_collection_takes_only_reports_written_since_the_command_started(self):
+        self.write_report("Shaar-2026-01-01-000000.ips", written=999.0)
+        self.write_report(written=1030.0)
+        with redirect_stdout(io.StringIO()):
+            CRASHES.CrashReportCollector(self.evidence, self.reports, since=1000.0).settle([])
+        self.assertEqual([entry["report"] for entry in self.index()], [HELPER])
+
+    def test_first_tab_step_publishes_filtered_reports_only(self):
+        self.write_report()
+        arguments = ["ci_crash_reports.py", "--directory", str(self.evidence), "--since", "1000", "--seconds", "0"]
+        output = io.StringIO()
+        with (patch.object(CRASHES.CrashReportCollector.__init__, "__defaults__", (self.reports,)),
+              patch.object(sys, "argv", arguments), redirect_stdout(output)):
+            self.assertEqual(CRASHES.main(), 0)
+        self.assertIn("Crash reports captured: 1", output.getvalue())
+        self.assertEqual(self.index()[0]["report"], HELPER)
+        self.assert_no_secrets(output.getvalue())
+
+    def test_swift_test_crashes_are_filtered_and_passes_do_not_overwrite_each_other(self):
+        self.write_report("swiftpm-testing-helper-2026-01-02-030405.ips")
+        self.write_report("ArcusisBrowserPackageTests-2026-01-02-030405.ips")
+        self.write_report("Shaar-2026-01-02-030405.ips")
+        outside = self.write_report("OtherApp.ips")
+        (self.reports / "swiftpm-testing-helper-link.ips").symlink_to(outside)
+        output = io.StringIO()
+        with (patch.object(CRASHES.CrashReportCollector.__init__, "__defaults__", (self.reports,)),
+              patch.object(STAGES, "SWIFT_TEST_CRASH_SETTLE_SECONDS", 0), redirect_stdout(output)):
+            for name in ("tests", "isolated-focus"):
+                STAGES.save_swift_test_crash_reports(self.evidence, name, started=1000.0)
+        for name in ("tests", "isolated-focus"):
+            entries = json.loads((self.evidence / f"{name}-crash-reports.json").read_text())
+            self.assertEqual([(entry["report"], entry["evidence"]) for entry in entries], [
+                ("ArcusisBrowserPackageTests-2026-01-02-030405.ips", f"{name}-crash-report-1.json"),
+                ("swiftpm-testing-helper-2026-01-02-030405.ips", f"{name}-crash-report-2.json"),
+                ("swiftpm-testing-helper-link.ips", None)])
+        self.assert_no_secrets(output.getvalue())
+
+    def test_no_ci_job_copies_a_raw_crash_report(self):
+        workflows = "".join(path.read_text() for path in (ROOT / ".github").rglob("*.yml"))
+        self.assertNotIn("DiagnosticReports", workflows)
+        self.assertNotIn(".ips", workflows)
+        self.assertIn("scripts/ci_crash_reports.py --directory", workflows)
 
     def test_every_shard_collects_after_each_probe_and_settles_once(self):
         checks = SimpleNamespace(results=[], directory=self.evidence)

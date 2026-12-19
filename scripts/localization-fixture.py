@@ -22,6 +22,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import engine_fixture
+from ci_crash_reports import save_public_report
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -122,11 +123,8 @@ def record_failed_probe(case_name, output, completed, pid, started, artifact):
             engine_fixture.CRASH_REPORT_SETTLE_SECONDS,
         )
         reports = localization_crash_reports_for(pid, started)
-    for index, source in enumerate(reports):
-        try:
-            shutil.copyfile(source, artifact / f"{case_name}-crash-{index + 1}.ips")
-        except OSError:
-            continue
+    for index, source in enumerate(reports, start=1):
+        save_public_report(source, artifact / f"{case_name}-crash-{index}.json")
     crashpad_dumps = []
     if completed.returncode < 0:
         for index, source in enumerate(crashpad_dumps_for(output.parent, started), start=1):

@@ -177,7 +177,7 @@ private final class OffscreenSidebarMount {
   func drop(
     _ item: SidebarTransfer, on receiver: NSView, hold: Duration = .zero,
     busyMainActor: Bool = false, point: CGPoint? = nil,
-    duringHover: (() throws -> Void)? = nil
+    duringHover: (() async throws -> Void)? = nil
   ) async throws
     -> Bool
   {
@@ -194,7 +194,7 @@ private final class OffscreenSidebarMount {
       _ = receiver.draggingUpdated(info)
       try await Task.sleep(for: hold)
     }
-    try duringHover?()
+    try await duringHover?()
     let accepted =
       !operation.isEmpty && receiver.prepareForDragOperation(info)
       && receiver.performDragOperation(info)
@@ -202,6 +202,16 @@ private final class OffscreenSidebarMount {
     receiver.draggingExited(info)
     #expect(!window.isVisible && !window.isKeyWindow)
     return accepted
+  }
+
+  func renderedText() async throws -> String {
+    host.layoutSubtreeIfNeeded()
+    guard host.bounds.width > 1, host.bounds.height > 1,
+      let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)
+    else { throw VisualTextRecognitionError.unreadableImage }
+    host.cacheDisplay(in: host.bounds, to: bitmap)
+    guard let image = bitmap.cgImage else { throw VisualTextRecognitionError.unreadableImage }
+    return try await VisualTextRecognition.literalLines(in: image).joined(separator: "\n")
   }
 
   private static func blockMainActor() {
@@ -755,5 +765,114 @@ extension SidebarDnDProbeTests {
     try await mounted.settle()
     #expect(mounted.measurements.grid.ids == ids)
     #expect(store.session == before)
+  }
+
+  @Test func tabRowEdgeHoverMatchesReorderDropWithoutSplitOrFolder() async throws {
+    let store = BrowserStore()
+    let space = store.session.selectedSpaceID
+    let tabs = ["first", "second", "third"].map {
+      store.session.open(URL(string: "https://\($0).example")!)!
+    }
+    let mounted = OffscreenSidebarMount(store: store, reduced: true)
+    defer { mounted.close() }
+    try await mounted.settle()
+
+    func firstRowReceiver() throws -> NSView {
+      let receiver = mounted.receivers
+        .filter { abs($0.bounds.height - 34) < 1 }
+        .min {
+          $0.convert($0.bounds, to: mounted.host).minY
+            < $1.convert($1.bounds, to: mounted.host).minY
+        }
+      return try #require(receiver)
+    }
+
+    // Holding over the top edge (4pt below the edge) shows the reorder line, not "Split with",
+    // and releasing reorders without creating a split.
+    let topItem = store.beginTabDrag(tabs[2], spaceID: space, fromSplitPane: false)
+    try await mounted.settle()
+    let firstRow = try firstRowReceiver()
+    #expect(
+      try await mounted.drop(
+        topItem, on: firstRow, hold: .milliseconds(150),
+        point: CGPoint(x: firstRow.bounds.midX, y: 4),
+        duringHover: {
+          try await mounted.settle()
+          let painted = try await mounted.renderedText()
+          #expect(!painted.contains("Split with"), "top edge must not show Split with: \(painted)")
+        }))
+    #expect(store.session.selectedSpace.tabs.map(\.id) == [tabs[2], tabs[0], tabs[1]])
+    #expect(store.session.selectedSpace.splits.isEmpty)
+
+    // Holding over the bottom edge (30pt) also reorders without showing "Split with".
+    let bottomItem = store.beginTabDrag(tabs[1], spaceID: space, fromSplitPane: false)
+    try await mounted.settle()
+    let topRowAfterMove = try firstRowReceiver()
+    #expect(
+      try await mounted.drop(
+        bottomItem, on: topRowAfterMove, hold: .milliseconds(150),
+        point: CGPoint(x: topRowAfterMove.bounds.midX, y: 30),
+        duringHover: {
+          try await mounted.settle()
+          let painted = try await mounted.renderedText()
+          #expect(
+            !painted.contains("Split with"), "bottom edge must not show Split with: \(painted)")
+        }))
+    #expect(store.session.selectedSpace.tabs.map(\.id) == [tabs[2], tabs[1], tabs[0]])
+    #expect(store.session.selectedSpace.splits.isEmpty)
+
+    // Holding over the middle band (17pt) shows "Split with" and creates a split on drop.
+    let splitItem = store.beginTabDrag(tabs[0], spaceID: space, fromSplitPane: false)
+    try await mounted.settle()
+    let splitTarget = try firstRowReceiver()
+    #expect(
+      try await mounted.drop(
+        splitItem, on: splitTarget, hold: .milliseconds(150),
+        point: CGPoint(x: splitTarget.bounds.midX, y: 17),
+        duringHover: {
+          try await mounted.settle()
+          let painted = try await mounted.renderedText()
+          #expect(painted.contains("Split with"), "middle band must show Split with: \(painted)")
+        }))
+    #expect(store.session.selectedSpace.splits.count == 1)
+    #expect(store.session.selectedSpace.splits[0].tabIDs == [tabs[2], tabs[0]])
+  }
+
+  @Test func pinnedTabEdgeHoldDoesNotTriggerFolderCreation() async throws {
+    let store = BrowserStore()
+    let space = store.session.selectedSpaceID
+    let first = store.session.open(URL(string: "https://first.example")!)!
+    let second = store.session.open(URL(string: "https://second.example")!)!
+    store.togglePin(first)
+    store.togglePin(second)
+    store.tabDrag = TabDrag(tabID: second, fromSplitPane: false)
+    let mounted = OffscreenSidebarMount(store: store, reduced: true)
+    defer { mounted.close() }
+    try await mounted.settle()
+
+    let target = try #require(
+      mounted.receivers
+        .filter { abs($0.bounds.height - 34) < 1 }
+        .min {
+          $0.convert($0.bounds, to: mounted.host).minY
+            < $1.convert($1.bounds, to: mounted.host).minY
+        })
+    let transfer = SidebarTransfer.tab(
+      sessionID: store.dragSessionID, sourceSpaceID: space, tabID: second)
+    #expect(
+      try await mounted.drop(
+        transfer, on: target, hold: .milliseconds(750),
+        point: CGPoint(x: target.bounds.midX, y: 4),
+        duringHover: {
+          try await mounted.settle()
+          let painted = try await mounted.renderedText()
+          #expect(!painted.contains("Split with"), "top edge must not show Split with: \(painted)")
+          #expect(
+            !painted.contains("Create folder"),
+            "top edge must not trigger folder creation: \(painted)")
+        }))
+    #expect(store.session.selectedSpace.folders.isEmpty)
+    #expect(store.session.selectedSpace.splits.isEmpty)
+    #expect(store.session.selectedSpace.tabs.map(\.id) == [second, first])
   }
 }

@@ -121,6 +121,25 @@ struct SidebarDropTests {
     #expect(store.session.selectedSpace.items(isPinned: false) != before)
     try store.session.validate()
   }
+
+  @Test func tabDropIntentBandsMatchRowEdgesAndMiddle() {
+    #expect(SidebarTabDropIntent.at(0, joinsSplit: false) == .reorderBefore)
+    #expect(SidebarTabDropIntent.at(4, joinsSplit: false) == .reorderBefore)
+    #expect(SidebarTabDropIntent.at(7.9, joinsSplit: true) == .reorderBefore)
+    #expect(!SidebarTabDropIntent.at(4, joinsSplit: false).combinesTabs)
+
+    #expect(SidebarTabDropIntent.at(8, joinsSplit: false) == .split)
+    #expect(SidebarTabDropIntent.at(17, joinsSplit: false) == .split)
+    #expect(SidebarTabDropIntent.at(28, joinsSplit: false) == .split)
+    #expect(SidebarTabDropIntent.at(17, joinsSplit: true) == .addToSplit)
+    #expect(SidebarTabDropIntent.at(17, joinsSplit: false).combinesTabs)
+    #expect(SidebarTabDropIntent.at(17, joinsSplit: true).combinesTabs)
+
+    #expect(SidebarTabDropIntent.at(28.1, joinsSplit: false) == .reorderAfter)
+    #expect(SidebarTabDropIntent.at(30, joinsSplit: true) == .reorderAfter)
+    #expect(SidebarTabDropIntent.at(34, joinsSplit: false) == .reorderAfter)
+    #expect(!SidebarTabDropIntent.at(30, joinsSplit: false).combinesTabs)
+  }
 }
 
 @MainActor

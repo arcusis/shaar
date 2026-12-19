@@ -4,6 +4,7 @@
 
 import BrowserCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct FavoritePageIndex {
   private let pagesByFavoriteID: [UUID: BrowserFavoritePage]
@@ -53,7 +54,6 @@ struct BrowserSidebar: View {
   @State private var targetedFolder: UUID?
   @State private var folderHoverDelay = SidebarFolderHoverDelay()
   @State private var folderHoverTab: UUID?
-  @State private var folderHoverSession: DropSession.ID?
   @State private var folderHoverDeadline: ContinuousClock.Instant?
   @State private var folderDropReady: UUID?
   @State private var targetedTabIntent: SidebarTabDropIntent?
@@ -797,7 +797,6 @@ struct BrowserSidebar: View {
     folderHoverDelay.cancel()
     folderDropReady = nil
     folderHoverTab = nil
-    folderHoverSession = nil
     folderHoverDeadline = nil
   }
 
@@ -986,95 +985,125 @@ struct BrowserSidebar: View {
     }
   }
 
+  private func updateTabDropHover(
+    _ tab: BrowserTab, in space: BrowserSpace, at location: CGPoint
+  ) {
+    targetedTab = tab.id
+    let intent = SidebarTabDropIntent.at(
+      location.y,
+      joinsSplit: space.splits.contains(where: { $0.tabIDs.contains(tab.id) }))
+    targetedTabIntent = intent
+    if folderHoverTab != tab.id {
+      cancelFolderHover()
+      folderHoverTab = tab.id
+    }
+    if intent.combinesTabs {
+      scheduleFolderHover(tab, in: space)
+    } else {
+      cancelFolderHover()
+    }
+  }
+
+  private func exitTabDropHover(tabID: UUID) {
+    if targetedTab == tabID {
+      targetedTab = nil
+      targetedTabIntent = nil
+    }
+    if folderHoverTab == tabID {
+      cancelFolderHover()
+    }
+  }
+
+  private func shouldCreateFolderOnDrop(
+    onto tab: BrowserTab, in space: BrowserSpace, at point: CGPoint
+  ) -> Bool {
+    let joinsSplit = space.splits.contains(where: { $0.tabIDs.contains(tab.id) })
+    guard SidebarTabDropIntent.at(point.y, joinsSplit: joinsSplit).combinesTabs else {
+      return false
+    }
+    // A drop can reach the main actor before the hover task resumes after its deadline.
+    let heldOverTab =
+      folderHoverTab == tab.id
+      && folderHoverDeadline.map { ContinuousClock.now >= $0 } == true
+    return folderDropReady == tab.id || heldOverTab
+  }
+
+  private func handleTabRowDrop(
+    _ item: SidebarTransfer, onto tab: BrowserTab, in space: BrowserSpace,
+    index: SidebarTabIndex, at point: CGPoint, createFolder: Bool
+  ) -> Bool {
+    let sourceID: UUID
+    switch item {
+    case .tab(_, _, let id): sourceID = id
+    case .split(_, let source, let id):
+      guard
+        let leader = store.session.spaces.first(where: { $0.id == source })?
+          .splits.first(where: { $0.id == id })?.tabIDs.first
+      else {
+        return false
+      }
+      sourceID = leader
+    case .favorite, .url:
+      return store.acceptSidebarDrop(
+        item, into: space.id, before: tab.id, pinned: tab.isPinned, folderID: tab.folderID)
+    default: return false
+    }
+    if createFolder {
+      defer { cancelFolderHover() }
+      guard
+        let folder = store.createFolderFromDrop(
+          item, onto: tab.id, name: ShellL10n.string("Untitled"))
+      else { return false }
+      folderDraft = SidebarFolderDraft(
+        route: .edit(spaceID: space.id, folderID: folder), section: .pinned)
+      folderNameIsFocused = true
+      return true
+    }
+    if let split = space.splits.first(where: { $0.tabIDs.contains(tab.id) }),
+      split.tabIDs.contains(sourceID), sourceID != tab.id
+    {
+      return false
+    }
+    let joinsSplit = space.splits.contains(where: { $0.tabIDs.contains(tab.id) })
+    let intent = SidebarTabDropIntent.at(point.y, joinsSplit: joinsSplit)
+    if case .tab = item, sourceID != tab.id, intent.combinesTabs,
+      space.tabs.contains(where: { $0.id == sourceID })
+    {
+      return store.dropTabIntoSidebarSplit(item, target: tab.id)
+    }
+    guard let slot = index.dropSlot(targetID: tab.id, sourceID: sourceID, after: point.y >= 17)
+    else { return false }
+    let before: UUID?
+    switch slot {
+    case .before(let id): before = id
+    case .end: before = nil
+    }
+    return store.acceptSidebarDrop(
+      item, into: space.id, before: before, pinned: tab.isPinned, folderID: tab.folderID)
+  }
+
   private func tabRow(_ tab: BrowserTab, index: SidebarTabIndex) -> some View {
     let space = store.session.selectedSpace
     let boundary = index.boundary(for: tab.id)
     return tabRowContent(tab, in: space, index: index)
-      .dropDestination(for: SidebarTransfer.self) { items, point in
-        guard items.count == 1, let item = items.first else { return false }
-        let sourceID: UUID
-        switch item {
-        case .tab(_, _, let id): sourceID = id
-        case .split(_, let source, let id):
-          guard
-            let leader = store.session.spaces.first(where: { $0.id == source })?
-              .splits.first(where: { $0.id == id })?.tabIDs.first
-          else {
-            return false
+      .onDrop(
+        of: SidebarTabRowDropDelegate.acceptedTypes,
+        delegate: SidebarTabRowDropDelegate(
+          onHover: { location in
+            updateTabDropHover(tab, in: space, at: location)
+          },
+          onExit: {
+            exitTabDropHover(tabID: tab.id)
+          },
+          consumeFolderDropReady: { point in
+            shouldCreateFolderOnDrop(onto: tab, in: space, at: point)
+          },
+          onDrop: { item, point, createFolder in
+            handleTabRowDrop(
+              item, onto: tab, in: space, index: index, at: point, createFolder: createFolder)
           }
-          sourceID = leader
-        case .favorite, .url:
-          return store.acceptSidebarDrop(
-            item, into: space.id, before: tab.id, pinned: tab.isPinned, folderID: tab.folderID)
-        default: return false
-        }
-        // A drop can reach the main actor before the hover task resumes after its deadline.
-        let heldOverTab =
-          folderHoverTab == tab.id
-          && folderHoverDeadline.map { ContinuousClock.now >= $0 } == true
-        if folderDropReady == tab.id || heldOverTab {
-          defer { cancelFolderHover() }
-          guard
-            let folder = store.createFolderFromDrop(
-              item, onto: tab.id, name: ShellL10n.string("Untitled"))
-          else { return false }
-          folderDraft = SidebarFolderDraft(
-            route: .edit(spaceID: space.id, folderID: folder), section: .pinned)
-          folderNameIsFocused = true
-          return true
-        }
-        if let split = space.splits.first(where: { $0.tabIDs.contains(tab.id) }),
-          split.tabIDs.contains(sourceID), sourceID != tab.id
-        {
-          return false
-        }
-        let joinsSplit = space.splits.contains(where: { $0.tabIDs.contains(tab.id) })
-        let intent = SidebarTabDropIntent.at(point.y, joinsSplit: joinsSplit)
-        if case .tab = item, sourceID != tab.id, intent.combinesTabs,
-          space.tabs.contains(where: { $0.id == sourceID })
-        {
-          return store.dropTabIntoSidebarSplit(item, target: tab.id)
-        }
-        guard let slot = index.dropSlot(targetID: tab.id, sourceID: sourceID, after: point.y >= 17)
-        else { return false }
-        let before: UUID?
-        switch slot {
-        case .before(let id): before = id
-        case .end: before = nil
-        }
-        return store.acceptSidebarDrop(
-          item, into: space.id, before: before, pinned: tab.isPinned, folderID: tab.folderID)
-      } isTargeted: { targeted in
-        targetedTab = targetedTab.updatingTarget(tab.id, isActive: targeted)
-        if !targeted { targetedTabIntent = nil }
-      }
-      .onDropSessionUpdated { drop in
-        switch drop.phase {
-        case .entering, .active:
-          if folderHoverSession != drop.id || folderHoverTab != tab.id {
-            cancelFolderHover()
-            folderHoverSession = drop.id
-            folderHoverTab = tab.id
-          }
-          let intent = SidebarTabDropIntent.at(
-            drop.location.y,
-            joinsSplit: space.splits.contains(where: { $0.tabIDs.contains(tab.id) }))
-          targetedTabIntent = intent
-          if intent.combinesTabs {
-            scheduleFolderHover(tab, in: space)
-          } else {
-            cancelFolderHover()
-          }
-        case .exiting, .ended(.cancel), .ended(.forbidden), .dataTransferCompleted:
-          if folderHoverSession == drop.id, folderHoverTab == tab.id { cancelFolderHover() }
-        case .ended:
-          // Transfer decoding can finish after isTargeted becomes false. Keep the offer
-          // until the action consumes it, or this session completes/cancels.
-          break
-        @unknown default:
-          cancelFolderHover()
-        }
-      }
+        )
+      )
       .overlay(alignment: .top) {
         if folderDropReady == tab.id {
           SidebarDropHint(
@@ -1381,4 +1410,74 @@ enum SidebarTabDropIntent: Equatable {
   }
 
   var combinesTabs: Bool { self == .split || self == .addToSplit }
+}
+
+private struct SidebarTabRowDropDelegate: DropDelegate {
+  static let acceptedTypes: [UTType] = [SidebarTransfer.contentType, .url]
+
+  let onHover: @MainActor (CGPoint) -> Void
+  let onExit: @MainActor () -> Void
+  let consumeFolderDropReady: @MainActor (CGPoint) -> Bool
+  let onDrop: @MainActor (SidebarTransfer, CGPoint, Bool) -> Bool
+
+  func validateDrop(info: DropInfo) -> Bool {
+    info.itemProviders(for: Self.acceptedTypes).count == 1
+  }
+
+  func dropEntered(info: DropInfo) {
+    onHover(info.location)
+  }
+
+  func dropUpdated(info: DropInfo) -> DropProposal? {
+    onHover(info.location)
+    return DropProposal(operation: .move)
+  }
+
+  func dropExited(info: DropInfo) {
+    onExit()
+  }
+
+  func performDrop(info: DropInfo) -> Bool {
+    let providers = info.itemProviders(for: Self.acceptedTypes)
+    guard providers.count == 1, let provider = providers.first else {
+      onExit()
+      return false
+    }
+    let point = info.location
+    let createFolder = consumeFolderDropReady(point)
+    onExit()
+    if provider.hasItemConformingToTypeIdentifier(SidebarTransfer.contentType.identifier) {
+      let onDrop = onDrop
+      provider.loadDataRepresentation(forTypeIdentifier: SidebarTransfer.contentType.identifier) {
+        data, _ in
+        guard let data, let item = try? JSONDecoder().decode(SidebarTransfer.self, from: data)
+        else { return }
+        Task { @MainActor in
+          _ = onDrop(item, point, createFolder)
+        }
+      }
+      return true
+    }
+    if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
+      let onDrop = onDrop
+      provider.loadItem(forTypeIdentifier: UTType.url.identifier, options: nil) { raw, _ in
+        let url: URL?
+        if let direct = raw as? URL {
+          url = direct
+        } else if let data = raw as? Data, let string = String(data: data, encoding: .utf8) {
+          url = URL(string: string)
+        } else if let string = raw as? String {
+          url = URL(string: string)
+        } else {
+          url = nil
+        }
+        guard let url else { return }
+        Task { @MainActor in
+          _ = onDrop(.url(url), point, createFolder)
+        }
+      }
+      return true
+    }
+    return false
+  }
 }

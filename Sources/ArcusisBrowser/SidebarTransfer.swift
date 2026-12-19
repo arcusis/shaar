@@ -15,11 +15,12 @@ enum SidebarTransfer: Codable, Transferable, Equatable {
   case space(sessionID: UUID, spaceID: UUID)
   case folder(sessionID: UUID, sourceSpaceID: UUID, folderID: UUID)
 
+  static let contentType = UTType(
+    exportedAs: "com.arcusis.browser.sidebar-item", conformingTo: .data)
+
   static var transferRepresentation: some TransferRepresentation {
-    CodableRepresentation(
-      contentType: .init(exportedAs: "com.arcusis.browser.sidebar-item", conformingTo: .data)
-    )
-    .visibility(.ownProcess)
+    CodableRepresentation(contentType: contentType)
+      .visibility(.ownProcess)
     ProxyRepresentation(importing: { (url: URL) in SidebarTransfer.url(url) })
   }
 }

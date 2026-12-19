@@ -58,7 +58,7 @@ Limits: the engine must be App Sandbox safe before a package with the engine pas
 
 ## Release history and contract
 
-`scripts/release-config.sh` holds the app contract: **0.3.3 (build 10)**. Published releases:
+`scripts/release-config.sh` holds the app contract: **0.3.4 (build 11)**. Published releases:
 
 | Release | Build | Published | Engine |
 | --- | --- | --- | --- |
@@ -68,6 +68,7 @@ Limits: the engine must be App Sandbox safe before a package with the engine pas
 | v0.3.1 | 8 | 2026-12-13 | `engine-157.0.8103.51-shaar.59` |
 | v0.3.2 | 9 | 2026-12-13 | `engine-157.0.8103.51-shaar.61` |
 | v0.3.3 | 10 | 2026-12-17 | `engine-157.0.8103.51-shaar.63` |
+| v0.3.4 | 11 | 2026-12-18 | `engine-157.0.8103.51-shaar.67` |
 
 The engine tag in `ThirdParty/ChromiumEngine/pin.json` is separate from the app version. See [[Shaar_0.3_Releases]] for the 0.3 scope and limits. `website/src/content.ts` holds one version constant for the public download links and changes only after the release is public. `scripts/sparkle-fixture.json` stays on its pinned v0.1.0 update fixture. The bundle's Info.plist and appcast derive their values from `scripts/release-config.sh` rather than pinning another version.
 
@@ -109,7 +110,7 @@ English `<li>` lines are the input to `release.sh --notes`; the same text goes o
 | Need | Why |
 | --- | --- |
 | Developer ID Application certificate for team `F9Z784RA6D` in the release host's keychain | Release signing and hardened-runtime timestamp. Never place the certificate or private key in Git. |
-| `notarytool` keychain profile (`shaar-notary`, or `NOTARY_PROFILE`) | `--notarize` contacts Apple and staples the app and DMG. |
+| `notarytool` keychain profile (`shaar-notary`, or `NOTARY_PROFILE`) | `--notarize` contacts Apple and staples the app and DMG. `shaar-notary` is unreadable while the screen is locked ("No Keychain password item found"). `NOTARY_PROFILE=shaar-notary-api` is stored in the login keychain from the App Store Connect team API key and works when the screen is locked. |
 | Sparkle EdDSA private key in the login keychain, matching `SHAAR_SPARKLE_PUBLIC_ED_KEY` | Installed copies accept only updates signed by this key. Retrieve the backup if the key is missing. Never generate a replacement key for a release. |
 | GitHub release permissions and Pages configuration for `arcusis/shaar` | `gh` creates and uploads a draft and later publishes it. Actions' built-in `GITHUB_TOKEN` validates assets and Pages deploys under the `github-pages` tag rule `v*`. The workflow needs no custom signing secret. |
 

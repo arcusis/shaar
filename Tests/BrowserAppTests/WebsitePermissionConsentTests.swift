@@ -282,7 +282,7 @@ struct WebsitePermissionConsentTests {
           "The site keeps this permission in this profile until you change it."))
   }
 
-  private final class SavedMediaSettingsRuntime: ARCShaarRuntime, @unchecked Sendable {
+  private final class SavedMediaSettingsRuntime: ARCChromiumRuntime {
     typealias SettingsCompletion = @MainActor ([String: [AnyHashable: Any]]?, Error?) -> Void
     var resolved: [(id: String, accepted: Bool, audio: String?, video: String?)] = []
     var siteSettingsQueries: [(origin: String, profileID: String)] = []
@@ -292,14 +292,13 @@ struct WebsitePermissionConsentTests {
     var savedSettingsByOrigin: [String: [String: [AnyHashable: Any]]] = [:]
     var deferSiteSettings = false
     var pendingCompletions: [SettingsCompletion] = []
-    private let testWindowID = UUID().uuidString
     var ownedWindowID: String?
     var ownedProfileID: String?
 
-    override var primaryWindowID: String { testWindowID }
-    override func isWindowOpenID(_ windowID: String) -> Bool { true }
     override func windowID(forTabID tabID: String) -> String? { ownedWindowID }
     override func profileID(forTabID tabID: String) -> String? { ownedProfileID }
+    override func endDeveloperSession(forTabID tabID: String, profileID: String, windowID: String) {
+    }
 
     override func resolveWebsiteMediaRequestID(
       _ requestID: String, accepted: Bool, audioDeviceID: String?, videoDeviceID: String?

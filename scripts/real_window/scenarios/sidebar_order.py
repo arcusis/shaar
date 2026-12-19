@@ -42,8 +42,10 @@ def rehearse(case: Case) -> float:
 
     first = next(iter(before))
     frame = before[first]
+    window = case.browser.window()["frame"]
     x, y = center(frame)
-    outside = (frame["x"] + frame["width"] + 40, y)
+    # Empty sidebar space well below the tab list's footer drop target and clear of the web Split View drop zone.
+    outside = (x, window["y"] + window["height"] - 100)
     case.desktop.drag((x, y), outside, look)
     time.sleep(1.5)
     case.check("control: a tab let go outside the list stays in its place", list(rows(case)) == list(before),

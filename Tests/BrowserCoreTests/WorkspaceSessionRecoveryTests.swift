@@ -320,7 +320,8 @@ struct WorkspaceSessionRecoveryTests {
     // plus two unrestored tabs in window 2.
     var backup = base
     var backupW1 = try #require(backup.window(window1ID)?.session)
-    let pinnedID = try #require(backupW1.open(URL(string: "https://example.com/pinned")!))
+    let pinnedTab = backupW1.open(URL(string: "https://example.com/pinned")!)
+    let pinnedID = try #require(pinnedTab)
     backupW1.togglePin(pinnedID)
     _ = backupW1.open(URL(string: "https://example.com/unrestored-1")!)
     try backup.updateWindow(window1ID, session: backupW1)

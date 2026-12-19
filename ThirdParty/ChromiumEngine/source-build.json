@@ -49,9 +49,9 @@
   },
   "layer": {
     "path": "ThirdParty/ChromiumEngine/layer",
-    "sha256": "43a3f26ac1c0b5a1df2c829d4b6835adf86324fd442c46d32cb28c0147b3d508",
+    "sha256": "eecee1a62c0201eb3df7500052e2f53ae374605935d68d3c2c09ba3d56747c53",
     "files": {
-      "chrome/browser/shaar/BUILD.gn": "389b011969cf13bd2606c9445fef589edf5e1c0c0acc85eee105fc233424b897",
+      "chrome/browser/shaar/BUILD.gn": "5921e7fb87a7926fb243ebd6f207005e6a72fdf81d5f9cdf980e16dc814bc372",
       "chrome/browser/shaar/bookmarks/shaar_bookmarks.cc": "da94500fa2d7b3106d58dcf3afc2f46072c6cc57a6e1868d1cdd132cafa714fd",
       "chrome/browser/shaar/bookmarks/shaar_bookmarks.h": "15cd5f6fc6ee7c998f5c04e8e0bb9e6c9d5c276cd7ab810a22b83c6ef849cdb5",
       "chrome/browser/shaar/bookmarks/shaar_bookmarks_lifecycle_adapter.cc": "02f28526c3d8d14b9efc59973dd8269650d079613085f4d910c2901aba020de7",
@@ -137,6 +137,7 @@
       "chrome/browser/shaar/payments/shaar_payments.h": "7679d177f1520bde11cb8b5a5321960f4dbfa0fa348f381faf8147ca2e1bbd78",
       "chrome/browser/shaar/payments/shaar_payments.mm": "fb0032189788553e7a73fd68297063a9623139c2f81790f38545f79250d8173e",
       "chrome/browser/shaar/payments/shaar_payments_unittest.cc": "eaad1f2eb368d74e203ce4865273900506e8b710ccdd52fc0d38ce2d012e4839",
+      "chrome/browser/shaar/permissions/shaar_bluetooth_permission_unittest.mm": "518c23e13222352beeedd7c409c31a80844eebc31700c816aa6c3a5e9b027bcc",
       "chrome/browser/shaar/permissions/shaar_permission_prompt.cc": "255abe5f8dc8e72ae925f75502a375d26925988384c6b4b66e4f2b2f0e4ddf64",
       "chrome/browser/shaar/permissions/shaar_permission_prompt.h": "c8c4ec3ee8391a793606bf58420931929eb96589655b93595db54345c3cce961",
       "chrome/browser/shaar/permissions/shaar_permission_prompt_unittest.cc": "354083dcf177da9639269a75415a8065eb37b1a0288528edf7ea870389df1741",
@@ -543,7 +544,7 @@
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0068-shaar-bluetooth-gate.patch",
-      "sha256": "730013c0c543c71c0653553a7bafb3fc0ab06178ccac09ae2cdf8e54a81bf21a"
+      "sha256": "bf445eb254183947b278e663bffd645fececdc3a63a4e9dd1a0938051e70d13e"
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0069-shaar-device-chooser.patch",

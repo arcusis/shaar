@@ -8,7 +8,7 @@ not provide ongoing security updates.
 
 Report suspected vulnerabilities privately through
 [GitHub Security Advisories](https://github.com/arcusis/shaar/security/advisories/new).
-Include affected version or commit, impact, and reproducible steps when safe.
+Include the affected Shaar version (**Shaar → About Shaar**) or commit, impact, and reproducible steps when safe.
 Do not open a public issue for an unpatched vulnerability.
 
 The maintainers will review reports and coordinate a response through the

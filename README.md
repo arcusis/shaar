@@ -11,7 +11,7 @@
 <br>
 
 [![Source checks](https://github.com/arcusis/shaar/actions/workflows/source-checks.yml/badge.svg?branch=production)](https://github.com/arcusis/shaar/actions/workflows/source-checks.yml)
-[![Latest release](https://img.shields.io/github/v/release/arcusis/shaar?include_prereleases&label=release&color=45BC52)](https://github.com/arcusis/shaar/releases)
+[![Latest release](https://img.shields.io/github/v/release/arcusis/shaar?label=release&color=45BC52)](https://github.com/arcusis/shaar/releases/latest)
 [![Status: beta](https://img.shields.io/badge/status-beta-C8F736)](#status)
 [![License: MPL-2.0](https://img.shields.io/badge/license-MPL--2.0-026748)](LICENSE)
 <br>
@@ -21,7 +21,7 @@
 [![Chromium 157](https://img.shields.io/badge/Chromium-157-4285F4?logo=googlechrome&logoColor=white)](ThirdParty/ChromiumEngine)
 [![Open issues](https://img.shields.io/github/issues/arcusis/shaar?color=71E122)](https://github.com/arcusis/shaar/issues)
 
-[**Download**](https://github.com/arcusis/shaar/releases) ·
+[**Download**](https://github.com/arcusis/shaar/releases/latest) ·
 [**Handbook**](https://shaar.arcusis.com/handbook/) ·
 [Features](#features) ·
 [Build from source](#build-from-source) ·
@@ -99,11 +99,13 @@ Read the full [**Shaar Handbook**](https://shaar.arcusis.com/handbook/) for walk
 
 ## Install
 
-Download the latest `Shaar_<version>_aarch64.dmg` from [Releases](https://github.com/arcusis/shaar/releases), open it and drag Shaar to Applications. Releases are signed with Developer ID and notarized by Apple. Shaar checks for updates automatically; you can also choose **Shaar → Check for Updates…**.
+Download the latest `Shaar_<version>_aarch64.dmg` from the [latest release](https://github.com/arcusis/shaar/releases/latest), open it and drag Shaar to Applications. Releases are signed with Developer ID and notarized by Apple. Shaar checks for updates automatically; you can also choose **Shaar → Check for Updates…**.
+
+The full release list also contains engine builds, which only the build scripts use. [Versions](Notebook/Versions.md) explains the version numbers.
 
 ## Build from source
 
-You need Xcode 26 with Swift 6.2, plus `bash`, `curl`, `jq`, `rg` and Python 3.13 (see `.python-version`). The bundle, release and test scripts use the repository's `.venv/bin/python`, which `scripts/bootstrap.sh` creates once per checkout:
+You need Xcode 26 with Swift 6.2, plus `bash`, `curl`, `jq` and Python 3.13 (see `.python-version`). The bundle, release and test scripts use the repository's `.venv/bin/python`, which `scripts/bootstrap.sh` creates once per checkout:
 
 ```sh
 git clone https://github.com/arcusis/shaar.git
@@ -134,7 +136,7 @@ More detail, including building the engine from source, is in [Build and Run](No
 │      ├─ BrowserCore      sessions, profiles, search, links,  │
 │      │                   update feed — pure Swift, no UI     │
 │      └─ ChromiumBridge   Objective-C++ bridge to the engine  │
-│              └─ Chromium Framework (pinned Shaar build)  │
+│              └─ Chromium Framework (pinned Shaar build)      │
 └──────────────────────────────────────────────────────────────┘
 ShaarVerification — separate harness that drives the real engine in tests; never shipped
 ```
@@ -159,7 +161,7 @@ bash scripts/test-engine.sh                                 # real-engine probes
 .venv/bin/python scripts/test-python.py --pattern test_hooks # one Python test module
 ```
 
-Every pull request runs the same checks on GitHub-hosted macOS runners, including the engine probes against the pinned Chromium build, a release bundle build and visual captures. See [Test Coverage](Notebook/Test_Coverage.md) and the [Verification Harness](Notebook/Verification_Harness.md).
+Every pull request that changes code runs the same checks on GitHub-hosted runners, including the engine probes against the pinned Chromium build, a release bundle build and visual captures. Documentation-only changes skip the native build and tests. See [Test Coverage](Notebook/Test_Coverage.md) and the [Verification Harness](Notebook/Verification_Harness.md).
 
 ## Project layout
 
@@ -171,20 +173,21 @@ Every pull request runs the same checks on GitHub-hosted macOS runners, includin
 | `Branding/` | Logo, app icon and the [brand guide](Branding/DESIGN.md) |
 | `ThirdParty/` | Pinned upstream inputs with their licenses and notices |
 | `scripts/` | Build, bundle, release and verification tools |
+| `website/` | The public website and handbook |
+| `marketing/` | Sources for the App Store listing and preview |
 | `Notebook/` | Architecture, design and verification notes |
 
 ## Roadmap
 
-Planned work is tracked in [GitHub Issues](https://github.com/arcusis/shaar/issues). Highlights:
+Planned work is grouped into [GitHub milestones](https://github.com/arcusis/shaar/milestones):
 
-- Passkeys from iCloud Keychain in release builds
-- Built-in content blocking and tracker protection
-- Additional macOS navigation polish (two-finger swipe back/forward, rich tab context menus)
-- Expanded developer and AI inspection workflows
+- [Shaar 0.3.5](https://github.com/arcusis/shaar/milestone/6): bug fixes
+- [Shaar 0.4.0](https://github.com/arcusis/shaar/milestone/7): new features, including passkeys from iCloud Keychain in release builds ([#296](https://github.com/arcusis/shaar/issues/296))
+- [Mac App Store 1.0](https://github.com/arcusis/shaar/milestone/8): the Mac App Store edition
 
 ## Contributing
 
-Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) for the build, test and commit conventions, and the [Code of Conduct](CODE_OF_CONDUCT.md). Good places to start are issues labeled [`good first issue`](https://github.com/arcusis/shaar/labels/good%20first%20issue) and [`help wanted`](https://github.com/arcusis/shaar/labels/help%20wanted).
+Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) for the build, test and commit conventions, and the [Code of Conduct](CODE_OF_CONDUCT.md). Good places to start are the [open issues](https://github.com/arcusis/shaar/issues), in particular any labeled [`good first issue`](https://github.com/arcusis/shaar/labels/good%20first%20issue) or [`help wanted`](https://github.com/arcusis/shaar/labels/help%20wanted).
 
 ## Security
 

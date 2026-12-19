@@ -32,4 +32,4 @@ Root cause of the Sparkle checkout failure: Git exports `GIT_DIR` and `GIT_INDEX
 
 `scripts/test-python.py --jobs N` runs each test directory in its own interpreter (up to N at once), prints each directory's log whole when it finishes, and merges the per-directory JUnit reports into one. `--pattern` filters still apply inside each worker. A worker that dies before writing its report is recorded as an error. With one selected directory, or a symlinked test directory to report, it runs serially in-process as before. `BundleScriptTests` alone takes about 49 s of the 94 s of test time, so more than four jobs gains little. `ci-checks.py` and both hooks pass `--jobs 4` (`LOCAL_PYTHON_TEST_JOBS` in `scripts/ci_support.py`); the CI Python job stays serial.
 
-Not verified here: `swift test` and `bash scripts/test-engine.sh` (engine bundle and fixture, office Mac mini only). See [[Build_And_Run]], [[Commit_Gates]] and [[CI_Pipeline]].
+Not verified here: `swift test` and `bash scripts/test-engine.sh` (the engine bundle and fixture run on a separate test Mac). See [[Build_And_Run]], [[Commit_Gates]] and [[CI_Pipeline]].

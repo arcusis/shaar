@@ -1,5 +1,7 @@
 # Releasing
 
+[[Versions]] explains the Shaar version, build number, engine builds and the Mac App Store version.
+
 Shaar updates itself with Sparkle 2 (pinned in `Package.swift`). The update feed is an appcast served by GitHub Pages for `arcusis/shaar`, and the downloads are GitHub Release assets of the same repository. Sparkle reads both without credentials. Each release has three assets: `Shaar_<version>_aarch64.dmg`, the Sparkle update `Shaar-<version>-macos.zip`, and `appcast.xml`. The Release workflow publishes the feed through a Pages Actions deployment, so it needs no branch or directory in the repository.
 
 Versions, bundle id, feed URL, release repository and the Sparkle public key are constants in `scripts/release-config.sh`. `bundle-app.sh`, `release.sh`, `release_feed.py` and the Release workflow all read that file. `release_feed.py` validates it before any script sources it. Every value may use only letters, digits and `. _ : / + = -`.

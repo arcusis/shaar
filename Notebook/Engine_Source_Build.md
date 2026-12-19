@@ -14,7 +14,7 @@ The runner creates fresh Chromium, ungoogled-chromium and ungoogled-chromium-mac
 
 Facts that matter when running it:
 
-- Run source builds on a dedicated release or build host, not on a developer laptop. The manifest sets 4 sync jobs and 8 build jobs, and records a 100 GiB free-space floor; the runner itself refuses to start with less than 25 GiB free.
+- Run source builds on a dedicated release or build Mac, not on a development machine. The manifest sets 4 sync jobs and 8 build jobs, and records a 100 GiB free-space floor; the runner itself refuses to start with less than 25 GiB free.
 - Sync is shallow: the Chromium clone uses `--depth 1` and `gclient sync --no-history`.
 - The generated `args.gn` sets `shaar_enable_probe_exports = true`, so CI probe symbols such as `_shaar_tab_get_probe_state` are exported. The runner does not set `concurrent_links`; an earlier value of 1 conflicted with `use_thin_lto = true` (#3767).
 - Chromium 157 replaced `BrowserList` with `GlobalBrowserCollection` (`chrome/browser/ui/browser_window/public/global_browser_collection.h`). The layer observes it through `BrowserCollectionObserver`.

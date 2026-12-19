@@ -6,7 +6,7 @@ Issue #3917: Install and Relaunch left the old Shaar running, so Sparkle's insta
 
 Sparkle's installer quits the app with a system quit Apple event. It reaches `-[BrowserCrApplication terminate:]`, which patch 0013 routes straight to `shaar_engine_request_quit`. Unlike Cmd-Q's `-[ARCShaarRuntime quit]`, that route has no 3.5 s fail-safe exit.
 
-The December 18 runs on the office Mac mini showed that detaching the host before the quit was not the problem: with an ordinary session, production 0.3.3 quit 0.1–0.2 s after Install and Relaunch. The hang reproduced with a page whose beforeunload handler asks to stay and that the user clicked. `request_quit` calls `BeginEngineQuit`, after which `FindRegularTab` resolves no tab. The JavaScript dialog layer therefore cannot show the prompt and answers stay, and Chromium cancels the quit (`engine.quitCancelled` a few milliseconds after `engine.quitRequested`). Nobody is asked. The old app keeps running, idle in its run loop, and Sparkle keeps waiting.
+The December 18 runs on the probe host (a separate Mac used for hidden engine probes) showed that detaching the host before the quit was not the problem: with an ordinary session, production 0.3.3 quit 0.1–0.2 s after Install and Relaunch. The hang reproduced with a page whose beforeunload handler asks to stay and that the user clicked. `request_quit` calls `BeginEngineQuit`, after which `FindRegularTab` resolves no tab. The JavaScript dialog layer therefore cannot show the prompt and answers stay, and Chromium cancels the quit (`engine.quitCancelled` a few milliseconds after `engine.quitRequested`). Nobody is asked. The old app keeps running, idle in its run loop, and Sparkle keeps waiting.
 
 The same silent cancellation hits every quit: the probe logs show it for the runtime quit that Cmd-Q uses, and a Dock-style quit event hung the same way.
 
@@ -71,7 +71,7 @@ python3 scripts/probe-sparkle-relaunch.py --app build/Shaar.app [--new-app OTHER
 
 ## Results
 
-Runs on the mini (December 18, engine 63):
+Runs on the probe host (December 18, engine 63):
 
 | Build | plain | before-unload |
 |---|---|---|
@@ -81,7 +81,7 @@ Runs on the mini (December 18, engine 63):
 
 The first hosted run was workflow_dispatch 50306447633 on macos-26 (December 18). `plain` passed in 0.27 s with the cookie and the history visit kept. `before-unload` failed as expected and showed as a warning. The probe took about 1 min 50 s of the 9 min 40 s shipping job.
 
-With the update sheet, on the mini (December 18, engine 65; times from Install and Relaunch, or from the later quit for `not-now`):
+With the update sheet, on the probe host (December 18, engine 65; times from Install and Relaunch, or from the later quit for `not-now`):
 
 | Build | plain | before-unload | not-now |
 |---|---|---|---|
@@ -101,13 +101,13 @@ The hosted shipping stage runs the probe as `sparkle-relaunch`, after `sparkle-u
 
 Every case is report-only, so a failure shows as a warning. `before-unload` blocked for a while after #3939, but it failed in merge groups 50354773418 and 50358362841 (both #3939) and 50361739150 (#3942) with "Shaar's update sheet never asked about the beforeunload page", the old app quitting about 40 s after Install and Relaunch. It has to pass reliably on hosted runners before it blocks again (`--blocking before-unload`). Then drop `--report-only` for the others once they have several green hosted runs.
 
-On the mini:
+To run it by hand on the probe host:
 
 - Put the copy in its own checkout and use the pinned engine archive (`SHAAR_ENGINE_ARCHIVE_PATH`).
-- Bundle it with `bash scripts/bundle-app.sh --with-engine` through `shaar-heavy`.
-- Run the probe while holding the shared `~/.shaar-probe-lock` (a `mkdir` mutex).
+- Bundle it with `bash scripts/bundle-app.sh --with-engine`.
+- Run one probe at a time on that Mac.
 
-Never run it on a laptop: it launches the app and registers bundles with Launch Services, and unregisters them afterwards.
+Never run it on a Mac you use for work: it launches the app and registers bundles with Launch Services, and unregisters them afterwards.
 
 The probe cannot cover these:
 

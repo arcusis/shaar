@@ -54,19 +54,24 @@ def probe_directory(*, prefix: str) -> Iterator[Path]:
         _remove_probe_directory(root)
 
 
+def crash_paths(
+    crashes_dir: Path = DEFAULT_CRASHES_DIR,
+    prefixes: tuple[str, ...] = DEFAULT_CRASH_PREFIXES,
+) -> list[Path]:
+    return [
+        path
+        for directory in (crashes_dir, crashes_dir / "Retired")
+        if directory.is_dir()
+        for path in directory.iterdir()
+        if path.suffix in {".ips", ".crash"} and path.name.startswith(prefixes)
+    ]
+
+
 def crash_names(
     crashes_dir: Path = DEFAULT_CRASHES_DIR,
     prefixes: tuple[str, ...] = DEFAULT_CRASH_PREFIXES,
 ) -> set[str]:
-    names: set[str] = set()
-    for directory in (crashes_dir, crashes_dir / "Retired"):
-        if directory.is_dir():
-            names.update(
-                path.name
-                for path in directory.iterdir()
-                if path.suffix in {".ips", ".crash"} and path.name.startswith(prefixes)
-            )
-    return names
+    return {path.name for path in crash_paths(crashes_dir, prefixes)}
 
 
 def verification_app_path(value: str) -> Path:

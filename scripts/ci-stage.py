@@ -19,6 +19,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import NamedTuple
 
+from ci_crash_reports import CrashReportCollector
 from ci_support import Commands, ROOT, output_file
 from ci_engine import (
     BUNDLE_NAME, archive_bundle, engine_shards, restore_bundle, shard_modes, shard_runners,
@@ -438,10 +439,14 @@ def run_engine_shard(checks: Commands, shard: str, iterations: int, runners: lis
     if checks.run("verification-signature", ["codesign", "--verify", "--deep", "--strict", "--verbose=2",
                                             f"build/{BUNDLE_NAME}"]):
         return
+    crashes = CrashReportCollector(checks.directory)
     for mode, repetitions in modes:
         run_probe_iterations(checks, mode, repetitions)
+        crashes.collect(checks.results)
     for name in assigned_runners:
         run_probe_runner(checks, name)
+        crashes.collect(checks.results)
+    crashes.settle(checks.results)
 
 
 def run_visuals(checks: Commands, shard: str) -> None:

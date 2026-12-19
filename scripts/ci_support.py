@@ -166,7 +166,7 @@ class Commands:
         """With stall_seconds, a command that prints nothing for that long is handed to on_stall
         for diagnostics, then stopped with every process it started."""
         print(f"::group::{name}", flush=True)
-        started = time.monotonic()
+        started, started_at = time.monotonic(), time.time()
         log = output_file(self.directory / f"{name}.log")
         with log.open("w") as output:
             try:
@@ -182,6 +182,7 @@ class Commands:
             else:
                 status = follow(process, output, name, stall_seconds, on_stall)
         self.results.append(dict(name=name, command=arguments, status=status,
+                                 startedAt=round(started_at, 3),
                                  seconds=round(time.monotonic() - started, 3)))
         self.write_reports()
         print("::endgroup::", flush=True)

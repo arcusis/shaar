@@ -41,8 +41,22 @@ How it flows:
 2. `source-checks.yml` passes the list to `ci-engine.yml` as `runners`; each shard receives it as `--runners`.
 3. `ci_engine.shard_runners` places each runner on the shard with the least estimated load, after the fixture modes, so the existing balance (about 490 s per shard) is the baseline and runners fill the lighter shards. A runner failure never skips the next runner.
 4. Each runner writes its receipt, evidence or screenshots into the shard's `build/ci/engine-shard-<n>/` directory, which the evidence action uploads.
+5. `scripts/ci_crash_reports.py` saves every new `Shaar*`, `ArcusisBrowser*` or `Chromium*` crash report as evidence; see the next section.
 
 Shared triggers select every runner: the pinned engine (`pin.json`, `source-build.json`, `patches/`), the bridge and C ABI sources, the layer's engine, lifecycle, public and windows/tabs modules, the verification entry point, the bundle script and the CI files themselves. A test checks that every trigger names a real path, so a rename cannot silently stop a runner from being selected.
+
+### Crash reports as shard evidence
+
+Run [50370280566](https://github.com/arcusis/shaar/actions/runs/50370280566) failed `save-page` on a new `Chromium Helper` crash report, but only the file name was kept, so the process and stack were lost (#3953). Each shard now records the reports in `DiagnosticReports` before its first probe, checks again after every probe, and waits up to 30 seconds after the last one. Every new report adds:
+
+- `crash-report-<n>.json`: the process, parent, exception, termination reason, and the named threads with their frames and image UUIDs. Chromium names its main threads (`CrRendererMain`, `CrGpuMain`, `CrUtilityMain`), which gives the helper type.
+- An entry in `crash-reports.json` naming the probe that was running when the process launched, when it crashed and when macOS wrote the report. The log shows the same line as a warning.
+
+A helper can crash while its probe shuts down and be reported during the next probe, whose own before/after check then fails. The launch entry names the probe that owns the process. `commands.json` records `startedAt` for each command so the windows can be checked.
+
+Artifacts of this repository are public, and a raw `.ips` file holds the home folder (`procPath`, image paths), machine identifiers (`crashReporterKey`, boot and sleep UUIDs, device identifier, model), the responsible app, registers and memory. Only an allowlist of fields is published, and URLs, paths and email addresses are removed from the remaining text. A field added by a later macOS stays out until it is listed. Frames keep their image offset and UUID, so they can still be symbolicated.
+
+Recording does not change a verdict: a fixture mode still passes when only a helper crashes. `quit-exit` and the standalone runners keep their own crash checks.
 
 ### Runners that join, and why
 

@@ -27,6 +27,30 @@ struct WorkspaceSessionRecoveryTests {
     return try BrowserWorkspace(session: session)
   }
 
+  private func writeBackupFile(
+    to file: WorkspaceFile, workspace: BrowserWorkspace? = nil, timestamp: Date,
+    tabCount: Int, windowCount: Int = 1
+  ) throws -> String {
+    try FileManager.default.createDirectory(
+      at: file.backupsDirectoryURL, withIntermediateDirectories: true)
+    let epochMs = Int64((timestamp.timeIntervalSince1970 * 1000.0).rounded())
+    let name = "workspace-\(epochMs)-\(windowCount)w-\(tabCount)t.json"
+    let data =
+      try workspace.map { try JSONEncoder().encode($0) } ?? Data("not valid json".utf8)
+    try data.write(to: file.backupsDirectoryURL.appending(path: name))
+    return name
+  }
+
+  private func openTabs(_ urls: [String], in workspace: inout BrowserWorkspace, windowID: UUID)
+    throws
+  {
+    var session = try #require(workspace.window(windowID)?.session)
+    for url in urls {
+      _ = session.open(URL(string: url)!)
+    }
+    try workspace.updateWindow(windowID, session: session)
+  }
+
   @Test func rollingBackupSurvivesEmptyOverwriteAndOffersRecovery() throws {
     let (dir, file) = try makeTempWorkspaceFile()
     defer { try? FileManager.default.removeItem(at: dir) }
@@ -259,5 +283,227 @@ struct WorkspaceSessionRecoveryTests {
     let offer = try #require(file.bestRecoverableBackup(comparedTo: empty, now: now))
     #expect(offer.tabCount == 3)
     #expect(offer.restorableTabCount == 3)
+  }
+
+  @Test func sessionBackupRestorableTabCountDefaultsToTabCount() {
+    let url = FileManager.default.temporaryDirectory.appending(path: "workspace-1-1w-5t.json")
+    let now = Date()
+
+    let defaulted = WorkspaceFile.SessionBackup(
+      id: "defaulted", url: url, timestamp: now, windowCount: 1, tabCount: 5)
+    #expect(defaulted.restorableTabCount == 5)
+
+    let explicitNil = WorkspaceFile.SessionBackup(
+      id: "explicit-nil", url: url, timestamp: now, windowCount: 1, tabCount: 5,
+      restorableTabCount: nil)
+    #expect(explicitNil.restorableTabCount == 5)
+
+    let explicit = WorkspaceFile.SessionBackup(
+      id: "explicit", url: url, timestamp: now, windowCount: 1, tabCount: 5,
+      restorableTabCount: 2)
+    #expect(explicit.restorableTabCount == 2)
+  }
+
+  @Test func unrestoredTabCountExcludesPinnedOpenClosedAndFavoritePagesAcrossWindows() throws {
+    let base = try makeWorkspace(tabURLs: [
+      "https://example.com/open",
+      "https://example.com/closed",
+      "https://example.com/favorite",
+    ])
+    let window1ID = try #require(base.windows.first?.id)
+    let spaceID = try #require(base.window(window1ID)?.session.selectedSpaceID)
+    let baseTabs = try #require(base.window(window1ID)?.session.spaces.first?.tabs)
+    let closedID = baseTabs[1].id
+    let favoriteTabID = baseTabs[2].id
+
+    // Backup contains pinned, open, closed, favorite, and one unrestored tab in window 1,
+    // plus two unrestored tabs in window 2.
+    var backup = base
+    var backupW1 = try #require(backup.window(window1ID)?.session)
+    let pinnedID = try #require(backupW1.open(URL(string: "https://example.com/pinned")!))
+    backupW1.togglePin(pinnedID)
+    _ = backupW1.open(URL(string: "https://example.com/unrestored-1")!)
+    try backup.updateWindow(window1ID, session: backupW1)
+
+    let window2ID = try backup.addWindow(from: window1ID)
+    try openTabs(
+      ["https://example.com/unrestored-2", "https://example.com/unrestored-3"],
+      in: &backup, windowID: window2ID)
+
+    // Current holds open in space tabs, closed in closedTabs, and favorite in favoritePages.
+    var current = base
+    var currentW1 = try #require(current.window(window1ID)?.session)
+    currentW1.closeTab(closedID)
+    let promoted = currentW1.promoteTabToFavorite(favoriteTabID, in: spaceID)
+    #expect(promoted != nil)
+    try current.updateWindow(window1ID, session: currentW1)
+
+    #expect(current.unrestoredTabCount(in: backup) == 3)
+
+    // Empty workspace does not claim the pinned tab, verifying pinned tabs are excluded directly.
+    let empty = try makeWorkspace(tabURLs: [])
+    #expect(empty.unrestoredTabCount(in: backup) == 6)
+  }
+
+  @Test func bestRecoverableBackupReplacesBestWithMoreUnrestoredTabsAndSkipsWeakerLowerCount()
+    throws
+  {
+    let (dir, file) = try makeTempWorkspaceFile()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let now = Date()
+
+    let seed = try makeWorkspace(tabURLs: [
+      "https://example.com/open-1",
+      "https://example.com/open-2",
+      "https://example.com/closed-1",
+      "https://example.com/closed-2",
+      "https://example.com/closed-3",
+    ])
+    let windowID = try #require(seed.windows.first?.id)
+    let seedTabs = try #require(seed.window(windowID)?.session.spaces.first?.tabs)
+
+    var current = seed
+    var currentSession = try #require(current.window(windowID)?.session)
+    for tab in seedTabs.dropFirst(2) {
+      currentSession.closeTab(tab.id)
+    }
+    try current.updateWindow(windowID, session: currentSession)
+    #expect(current.totalTabCount == 2)
+
+    // 6 tabs, 1 unrestored: becomes initial best.
+    var first = seed
+    try openTabs(["https://example.com/u1"], in: &first, windowID: windowID)
+    _ = try writeBackupFile(
+      to: file, workspace: first, timestamp: now.addingTimeInterval(-60), tabCount: 6)
+
+    // 5 tabs, 1 unrestored, older: ties on unrestored count with older timestamp so keeps first.
+    var tieOlder = seed
+    var tieSession = try #require(tieOlder.window(windowID)?.session)
+    tieSession.closeTab(seedTabs[4].id)
+    _ = tieSession.open(URL(string: "https://example.com/u2")!)
+    try tieOlder.updateWindow(windowID, session: tieSession)
+    _ = try writeBackupFile(
+      to: file, workspace: tieOlder, timestamp: now.addingTimeInterval(-120), tabCount: 5)
+
+    // 4 tabs, 3 unrestored: beats first despite lower tabCount.
+    var better = current
+    var betterSession = try #require(better.window(windowID)?.session)
+    betterSession.closeTab(seedTabs[1].id)
+    for url in ["https://example.com/u3", "https://example.com/u4", "https://example.com/u5"] {
+      _ = betterSession.open(URL(string: url)!)
+    }
+    try better.updateWindow(windowID, session: betterSession)
+    let betterName = try writeBackupFile(
+      to: file, workspace: better, timestamp: now.addingTimeInterval(-180), tabCount: 4)
+
+    // 3 tabs, 1 unrestored, newer than better: passes early-break check but does not replace best.
+    var smaller = current
+    try openTabs(["https://example.com/u6"], in: &smaller, windowID: windowID)
+    _ = try writeBackupFile(
+      to: file, workspace: smaller, timestamp: now.addingTimeInterval(-10), tabCount: 3)
+
+    let offer = try #require(file.bestRecoverableBackup(comparedTo: current, now: now))
+    #expect(offer.id == betterName)
+    #expect(offer.tabCount == 4)
+    #expect(offer.restorableTabCount == 3)
+  }
+
+  @Test func bestRecoverableBackupReplacesBestOnNewerEqualUnrestoredAndBreaksOnEqualOrOlder()
+    throws
+  {
+    let (dir, file) = try makeTempWorkspaceFile()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let now = Date()
+
+    let seed = try makeWorkspace(tabURLs: [
+      "https://example.com/open",
+      "https://example.com/closed",
+    ])
+    let windowID = try #require(seed.windows.first?.id)
+    let closedID = try #require(
+      seed.window(windowID)?.session.spaces.first?.tabs.dropFirst().first?.id)
+
+    var current = seed
+    var currentSession = try #require(current.window(windowID)?.session)
+    currentSession.closeTab(closedID)
+    try current.updateWindow(windowID, session: currentSession)
+
+    // 5 tabs, 3 unrestored, older: becomes initial best.
+    var olderRicher = seed
+    try openTabs(
+      ["https://example.com/u1", "https://example.com/u2", "https://example.com/u3"],
+      in: &olderRicher, windowID: windowID)
+    _ = try writeBackupFile(
+      to: file, workspace: olderRicher, timestamp: now.addingTimeInterval(-120), tabCount: 5)
+
+    // 3 tabs, 3 unrestored, newer: matches tabCount == best.unrestored with newer timestamp,
+    // so it is loaded and replaces best.
+    let newerEqual = try makeWorkspace(tabURLs: [
+      "https://example.com/u4",
+      "https://example.com/u5",
+      "https://example.com/u6",
+    ])
+    let newerEqualName = try writeBackupFile(
+      to: file, workspace: newerEqual, timestamp: now.addingTimeInterval(-60), tabCount: 3)
+
+    // 3 tabs, 3 unrestored, older than newerEqual: sorted after newerEqual by timestamp tie-break,
+    // then hits the early-break condition (tabCount == best.unrestored && timestamp <= best).
+    let olderSameCount = try makeWorkspace(tabURLs: [
+      "https://example.com/u7",
+      "https://example.com/u8",
+      "https://example.com/u9",
+    ])
+    _ = try writeBackupFile(
+      to: file, workspace: olderSameCount, timestamp: now.addingTimeInterval(-90), tabCount: 3)
+
+    let offer = try #require(file.bestRecoverableBackup(comparedTo: current, now: now))
+    #expect(offer.id == newerEqualName)
+    #expect(offer.tabCount == 3)
+    #expect(offer.restorableTabCount == 3)
+  }
+
+  @Test func bestRecoverableBackupBreaksWhenRemainingTabCountIsBelowBestUnrestored() throws {
+    let (dir, file) = try makeTempWorkspaceFile()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let now = Date()
+
+    let rich = try makeWorkspace(tabURLs: (1...5).map { "https://example.com/r\($0)" })
+    let richName = try writeBackupFile(
+      to: file, workspace: rich, timestamp: now.addingTimeInterval(-60), tabCount: 5)
+
+    // tabCount (3) < best.unrestored (5): hits the early-break branch before loading this file.
+    let smaller = try makeWorkspace(tabURLs: (1...3).map { "https://example.com/s\($0)" })
+    _ = try writeBackupFile(
+      to: file, workspace: smaller, timestamp: now.addingTimeInterval(-10), tabCount: 3)
+
+    let empty = try makeWorkspace(tabURLs: [])
+    let offer = try #require(file.bestRecoverableBackup(comparedTo: empty, now: now))
+    #expect(offer.id == richName)
+    #expect(offer.tabCount == 5)
+    #expect(offer.restorableTabCount == 5)
+  }
+
+  @Test func bestRecoverableBackupStopsAtMaxRollingBackupsCandidates() throws {
+    let (dir, file) = try makeTempWorkspaceFile()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let now = Date()
+
+    for offset in 1...WorkspaceFile.maxRollingBackups {
+      _ = try writeBackupFile(
+        to: file, timestamp: now.addingTimeInterval(-Double(offset)), tabCount: 3)
+    }
+
+    let valid = try makeWorkspace(tabURLs: [
+      "https://example.com/v1",
+      "https://example.com/v2",
+    ])
+    _ = try writeBackupFile(
+      to: file, workspace: valid,
+      timestamp: now.addingTimeInterval(-Double(WorkspaceFile.maxRollingBackups + 10)),
+      tabCount: 2)
+
+    #expect(file.listBackups().count == WorkspaceFile.maxRollingBackups + 1)
+    let current = try makeWorkspace(tabURLs: ["https://example.com/open"])
+    #expect(file.bestRecoverableBackup(comparedTo: current, now: now) == nil)
   }
 }

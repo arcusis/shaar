@@ -147,6 +147,40 @@ func click(_ point: CGPoint, count: Int) throws {
   }
 }
 
+/// Holds the button down on the way, as a hand does, and rests before it lets go.
+func drag(from start: CGPoint, to target: CGPoint) throws {
+  try move(to: start)
+  usleep(200_000)
+  try mouse(.leftMouseDown, start)
+  usleep(400_000)
+  for step in 1...40 {
+    let part = Double(step) / 40
+    try mouse(
+      .leftMouseDragged,
+      CGPoint(x: start.x + (target.x - start.x) * part, y: start.y + (target.y - start.y) * part))
+    usleep(25_000)
+  }
+  // A hand is never quite still, and the target answers each movement before it accepts the drop.
+  for step in 1...30 {
+    try mouse(.leftMouseDragged, CGPoint(x: target.x + Double(step % 3), y: target.y))
+    usleep(50_000)
+  }
+  try mouse(.leftMouseUp, target)
+}
+
+/// Turns the wheel over a point. A negative amount moves down the page.
+func scroll(at point: CGPoint, pixels amount: Int) throws {
+  try move(to: point)
+  let step = 40
+  for _ in 0..<(abs(amount) / step) {
+    try post(
+      CGEvent(
+        scrollWheelEvent2Source: eventSource, units: .pixel, wheelCount: 1,
+        wheel1: Int32(amount < 0 ? -step : step), wheel2: 0, wheel3: 0))
+    usleep(16_000)
+  }
+}
+
 func modifierFlags(_ names: String) throws -> CGEventFlags {
   let known: [String: CGEventFlags] = [
     "cmd": .maskCommand, "shift": .maskShift, "ctrl": .maskControl, "alt": .maskAlternate,
@@ -210,7 +244,7 @@ func describe(_ element: AXUIElement) -> [String: Any] {
   if let text = value as? String, !text.isEmpty { result["value"] = String(text.prefix(300)) }
   for (key, name) in [
     ("focused", kAXFocusedAttribute), ("main", kAXMainAttribute), ("fullScreen", "AXFullScreen"),
-    ("enabled", kAXEnabledAttribute),
+    ("enabled", kAXEnabledAttribute), ("selected", kAXSelectedAttribute),
   ] {
     if let flag = attribute(element, name) as? Bool { result[key] = flag }
   }
@@ -377,6 +411,13 @@ func run(_ arguments: [String]) throws {
     try printJSON(["down": CGEventSource.buttonState(.combinedSessionState, button: .left)])
   case ("release", 1):
     try mouse(.leftMouseUp, CGEvent(source: nil)?.location ?? .zero)
+  case ("drag", 5):
+    try drag(
+      from: CGPoint(x: number(arguments[1]), y: number(arguments[2])),
+      to: CGPoint(x: number(arguments[3]), y: number(arguments[4])))
+  case ("scroll", 4):
+    try scroll(
+      at: CGPoint(x: number(arguments[1]), y: number(arguments[2])), pixels: Int(number(arguments[3])))
   case ("key", 3):
     try pressKey(CGKeyCode(number(arguments[1])), flags: modifierFlags(arguments[2]))
   case ("type", 2): try type(arguments[1])

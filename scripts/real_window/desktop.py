@@ -15,7 +15,8 @@ import time
 
 
 HELPER_SOURCE = Path(__file__).with_name("desktop.swift")
-KEYS = {"return": 36, "tab": 48, "space": 49, "escape": 53, "a": 0, "f": 3, "l": 37, "q": 12, "t": 17, "w": 13}
+KEYS = {"return": 36, "tab": 48, "space": 49, "escape": 53, "a": 0, "f": 3, "l": 37, "q": 12, "t": 17, "w": 13,
+        "g": 5, "j": 38, "o": 31, "p": 35, "r": 15, "s": 1, "0": 29, "=": 24, "-": 27, "end": 119, "down": 125}
 
 PROMPT_OWNERS = ("UserNotificationCenter", "CoreServicesUIAgent", "universalAccessAuthWarn")
 REFUSALS = ("Don\u2019t Allow", "Don't Allow", "Deny", "Cancel")
@@ -90,6 +91,19 @@ class Desktop:
         result = subprocess.run(["sudo", "-n", "sample", str(pid), "1", "-mayDie", "-file", "/dev/stdout"],
                                 capture_output=True, text=True, timeout=60)
         return result.stdout or result.stderr
+
+    def drag(self, start: tuple[float, float], target: tuple[float, float], during: Callable | None = None) -> None:
+        """Calls during while the button is down and the pointer rests on the target."""
+        hand = subprocess.Popen([self.helper, "drag", *map(str, (*start, *target))])
+        if during:
+            time.sleep(3)
+            during()
+        if hand.wait(30):
+            raise DesktopError("drag: the system refused the input")
+
+    def scroll(self, x: float, y: float, pixels: int) -> None:
+        """A negative amount moves down the page."""
+        self.call("scroll", x, y, pixels)
 
     def key(self, name: str, modifiers: str = "") -> None:
         self.call("key", KEYS[name], modifiers)

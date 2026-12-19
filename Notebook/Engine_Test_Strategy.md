@@ -140,6 +140,26 @@ No standalone runner failed on `production` or in the queue after #3880 joined t
 - DevTools close: the samples of run 50108361960 show the failing stage `settled` with `applying: true` and `dark: false`, while language, reduced motion and timezone held. Opening and closing the docked frontend resets `prefers-color-scheme`, and `DeveloperPageModel` repairs it by design (`observeDock` keeps four post-close checks every 500 ms). The probe waited for the model to settle once, then read the page and asserted `!applying`; a repair that started in between failed the check, and the earlier `restoring` wait ignored dark mode, so it could pass before the repair. The probe now requires dark mode in `restoring`, and the `settled` and `delayed` stages wait (up to 15 s) until the dock is closed, all four simulations are in effect, the model is idle and has no failure. A failure reported by the model still ends the wait at once, and a simulation the model never repairs still fails. Dispatch run [50260645884](https://github.com/arcusis/shaar/actions/runs/50260645884) (`probe_iterations=10`) passed all 40 executions (10 baseline and 10 private-window launches, two phases each); 21 of the 40 receipts show dark mode reset while DevTools was docked, so the repair path ran. This was hosted CI only, not a local Mac.
 - Sign-in typing: not fixed yet. A first attempt waited for the input's own `focus` event before typing, on the theory that Blink fires it only once the page is focused. In dispatch run [50255256145](https://github.com/arcusis/shaar/actions/runs/50255256145) (`probe_iterations=10`) the event never fired within 10 s in any of 20 launches, so the hidden sign-in window never gives the page focus and keys reach the focused input without it. That attempt is reverted; the #3880 wait (active element, then 200 ms) stays. The probe now records the input's `focus` and `blur` events and every `keydown` with its target, and a mismatch reports them with the active element, so the next occurrence shows whether the dropped key reached the page at all.
 
+### Private-window check, measured before it blocks merges (#3956)
+
+All merge-group, push and nightly runs of `Source checks` from 13 December to 19 December 10:47 UTC: 180 run attempts, 540 private-window repetitions (three per run). 60 repetitions failed in 34 runs.
+
+| Cause | Repetitions | Runs | Last seen | Verdict |
+| --- | ---: | ---: | --- | --- |
+| Extension popup blocked by a prompt left open after a cancelled quit (#3941) | 30 | 10 | 18 Dec, [50368724336](https://github.com/arcusis/shaar/actions/runs/50368724336) | Real regression, merged with #3932 while the stage was advisory. Every repetition of every affected run caught it, from [50326383940](https://github.com/arcusis/shaar/actions/runs/50326383940) on. Fixed by engine 67 (#3950). |
+| Inspector hover preview timed out | 16 | 11 | 13 Dec, [49137389160](https://github.com/arcusis/shaar/actions/runs/49137389160) | Probe flake, fixed by #3820. |
+| Sign-in typing lost its first key | 7 | 6 | 16 Dec, [49920580059](https://github.com/arcusis/shaar/actions/runs/49920580059) | Flake. Not seen since #3880 added a 200 ms wait, but the cause is not proven. |
+| DevTools close check sampled during a repair | 4 | 4 | 17 Dec, [50108361960](https://github.com/arcusis/shaar/actions/runs/50108361960) | Probe flake, fixed by #3914. |
+| MV3 popup evaluation lost its context | 2 | 2 | 13 Dec, [49145238273](https://github.com/arcusis/shaar/actions/runs/49145238273) | Probe flake, fixed by #3821. |
+| Space switch p95 169 ms over the 150 ms hosted budget | 1 | 1 | 18 Dec, [50316421817](https://github.com/arcusis/shaar/actions/runs/50316421817) | Runner stall: two of 20 samples took 169 and 281 ms, the median was 18 ms. |
+
+- After the last flake fix (#3914), leaving out the runs that carried the real regression, 1 of 30 repetitions failed: the runner stall.
+- Stall: 854 recorded phases since 14 December have a median p95 of 22 ms and a 99th percentile of 50 ms. The failure is the only one above 70 ms, so the 150 ms budget stays.
+- Sign-in typing: before #3880 it failed 4 times in about 580 phases of the same period; since then it passed in all 282 recorded phases, including the run below. At the old rate about two failures were expected, so this is good but not conclusive. The probe records every key, so another failure will show where the first one went.
+- Dispatch run [50479798083](https://github.com/arcusis/shaar/actions/runs/50479798083) (`probe_iterations=10`), with the blocking job in place: all 10 private-window repetitions, every other mode and every runner passed, and the new job reported all ten results.
+
+The check blocks merges since #3956. `scripts/ci_engine.py private-window-verdict` reads `commands.json` from the newest attempt of each shard and requires every repetition to have run and passed; see [[CI_Pipeline]]. The other engine modes and the runners stay advisory. If a listed flake returns, fix the probe. Do not raise a budget or drop a repetition.
+
 Rule for new coverage: a runner joins the required shards only after it has passed in the nightly three-iteration run. Any runner that fails twice for infrastructure reasons moves to nightly until its flake is fixed.
 
 ## Pruning the text tests

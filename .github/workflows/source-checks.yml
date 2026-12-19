@@ -416,6 +416,31 @@ jobs:
       shards: ${{ needs.engine-bundle.outputs.shards }}
       runners: ${{ needs.plan.outputs.engine_probes }}
 
+  private-window:
+    name: Private-window engine check
+    needs: [plan, engine]
+    # Reads the result the shards recorded, so it must run when a shard failed. A repetition that
+    # did not run counts as a failure.
+    if: ${{ !cancelled() && needs.plan.outputs.full == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Download the engine shard results
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: ci-engine-shard-*
+          path: build/ci/engine-shards
+      - name: Require every private-window repetition to pass
+        env:
+          CI_ITERATIONS: ${{ needs.plan.outputs.iterations || '1' }}
+        run: python3 scripts/ci_engine.py private-window-verdict build/ci/engine-shards --iterations "$CI_ITERATIONS"
+
   shaar-engine-simulation:
     name: Shaar engine simulation (first tab)
     needs: plan
@@ -640,7 +665,7 @@ jobs:
   required:
     name: CI required
     if: always()
-    needs: [plan, fast, python-tests, dependency-review, build, coverage, visuals, localization, localization-captures, engine, basic-browsing, shaar-engine-simulation, shipping, shipping-probe-guard, codeql, inspector-contracts, website, sanitizers, dead-code]
+    needs: [plan, fast, python-tests, dependency-review, build, coverage, visuals, localization, localization-captures, engine, private-window, basic-browsing, shaar-engine-simulation, shipping, shipping-probe-guard, codeql, inspector-contracts, website, sanitizers, dead-code]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

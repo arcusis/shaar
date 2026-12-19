@@ -975,17 +975,24 @@ public actor AgentMCPServer {
   }
 
   private static func isForbiddenPressKeyOrModifier(_ raw: String) -> Bool {
+    if raw.unicodeScalars.contains(where: {
+      $0 == "\u{2318}" || $0 == "\u{E03D}" || $0 == "\u{E053}"
+    }) {
+      return true
+    }
     let lowered = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    if lowered.contains("⌘") || forbiddenPressCommandModifiers.contains(lowered) {
+    if forbiddenPressCommandModifiers.contains(lowered) {
       return true
     }
     let tokens = lowered.split(
-      omittingEmptySubsequences: false,
-      whereSeparator: { $0 == "+" || $0 == "-" }
+      omittingEmptySubsequences: true,
+      whereSeparator: { character in
+        character == "+" || character == "-" || character == "_" || character == ","
+          || character.isWhitespace || character.isNewline
+      }
     )
     return tokens.contains { token in
-      let cleaned = String(token).trimmingCharacters(in: .whitespacesAndNewlines)
-      return forbiddenPressCommandModifiers.contains(cleaned)
+      forbiddenPressCommandModifiers.contains(String(token))
     }
   }
 
@@ -1042,14 +1049,29 @@ public actor AgentMCPServer {
       )
     }
 
-    let inlineImage = extractInlineScreenshotImage(toolName: toolName, response: response)
-    let remainingUntrusted = extractRemainingUntrustedPayload(
-      response: response,
-      stripInlineImageFields: inlineImage != nil
-    )
+    let isTopLevelPrivate =
+      response.data?.objectValue?["isPrivate"]?.boolValue == true
+      || response.untrusted?.objectValue?["isPrivate"]?.boolValue == true
+    let inlineImage =
+      isTopLevelPrivate
+      ? nil
+      : extractInlineScreenshotImage(toolName: toolName, response: response)
+    let remainingUntrusted =
+      isTopLevelPrivate
+      ? nil
+      : extractRemainingUntrustedPayload(
+        response: response,
+        stripInlineImageFields: inlineImage != nil
+      )
     let isScreenshotTool = toolName == "shaar_screenshot"
-    let effectiveData = filterPinnedProfilesDataIfNeeded(toolName: toolName, data: response.data)
-    let projectedData = projectTrustedData(toolName: toolName, data: effectiveData)
+    let effectiveData =
+      isTopLevelPrivate
+      ? nil
+      : filterPinnedProfilesDataIfNeeded(toolName: toolName, data: response.data)
+    let projectedData =
+      isTopLevelPrivate
+      ? [:]
+      : projectTrustedData(toolName: toolName, data: effectiveData)
 
     let boundaryNonce = remainingUntrusted != nil ? sanitizeNonce(nonceGenerator()) : nil
 
@@ -1057,7 +1079,7 @@ public actor AgentMCPServer {
       toolName: toolName,
       projectedData: projectedData,
       hasUntrustedText: remainingUntrusted != nil,
-      untrustedVisualContent: isScreenshotTool || inlineImage != nil,
+      untrustedVisualContent: !isTopLevelPrivate && (isScreenshotTool || inlineImage != nil),
       boundaryToken: boundaryNonce
     )
 
@@ -1134,6 +1156,9 @@ public actor AgentMCPServer {
     data: JSONValue?
   ) -> [String: JSONValue] {
     guard case .object(let dataObject) = data else { return [:] }
+    if dataObject["isPrivate"]?.boolValue == true {
+      return [:]
+    }
     var projected: [String: JSONValue] = [:]
 
     for (key, expectedKind) in Self.trustedHeaderKeyTypes {
@@ -1219,6 +1244,9 @@ public actor AgentMCPServer {
     data: JSONValue?
   ) -> JSONValue? {
     guard case .object(var object) = data else { return data }
+    if object["isPrivate"]?.boolValue == true {
+      return nil
+    }
 
     // Never expose raw profile counts or disabled profile counts.
     object.removeValue(forKey: "profileCount")
@@ -1348,20 +1376,109 @@ public actor AgentMCPServer {
     response: AgentRPCResponse,
     stripInlineImageFields: Bool
   ) -> JSONValue? {
+    if response.data?.objectValue?["isPrivate"]?.boolValue == true {
+      return nil
+    }
     guard let untrusted = response.untrusted, !untrusted.isNull else {
       return nil
     }
-    guard stripInlineImageFields else {
-      return untrusted
+    let privateIDs = Self.collectPrivateEntityIDs(from: response.data)
+    guard
+      let filteredUntrusted = Self.stripPrivateEntries(from: untrusted, privateIDs: privateIDs)
+    else {
+      return nil
     }
-    guard case .object(var dictionary) = untrusted else {
-      return untrusted
+    guard stripInlineImageFields else {
+      return filteredUntrusted
+    }
+    guard case .object(var dictionary) = filteredUntrusted else {
+      return filteredUntrusted
     }
     for key in Self.inlineScreenshotImageKeys {
       dictionary.removeValue(forKey: key)
     }
     dictionary.removeValue(forKey: "mimeType")
     return dictionary.isEmpty ? nil : .object(dictionary)
+  }
+
+  private static func collectPrivateEntityIDs(from value: JSONValue?) -> [String: Set<String>] {
+    guard let value else { return [:] }
+    var result: [String: Set<String>] = [:]
+    collectPrivateEntityIDs(from: value, into: &result)
+    return result
+  }
+
+  private static func collectPrivateEntityIDs(
+    from value: JSONValue,
+    into result: inout [String: Set<String>]
+  ) {
+    switch value {
+    case .object(let dict):
+      if dict["isPrivate"]?.boolValue == true {
+        if let id = dict["downloadId"]?.stringValue, !id.isEmpty {
+          result["downloadId", default: []].insert(id)
+        } else if let id = dict["tabId"]?.stringValue, !id.isEmpty {
+          result["tabId", default: []].insert(id)
+        } else if let id = dict["spaceId"]?.stringValue, !id.isEmpty {
+          result["spaceId", default: []].insert(id)
+        } else if let id = dict["windowId"]?.stringValue, !id.isEmpty {
+          result["windowId", default: []].insert(id)
+        } else {
+          if let id = dict["profileId"]?.stringValue, !id.isEmpty {
+            result["profileId", default: []].insert(id)
+            result["id", default: []].insert(id)
+          }
+          if let id = dict["id"]?.stringValue, !id.isEmpty {
+            result["id", default: []].insert(id)
+            result["profileId", default: []].insert(id)
+          }
+        }
+        return
+      }
+      for nested in dict.values {
+        collectPrivateEntityIDs(from: nested, into: &result)
+      }
+    case .array(let elements):
+      for element in elements {
+        collectPrivateEntityIDs(from: element, into: &result)
+      }
+    default:
+      break
+    }
+  }
+
+  private static func stripPrivateEntries(
+    from value: JSONValue,
+    privateIDs: [String: Set<String>]
+  ) -> JSONValue? {
+    switch value {
+    case .object(let dict):
+      if dict["isPrivate"]?.boolValue == true {
+        return nil
+      }
+      if !privateIDs.isEmpty {
+        for (key, ids) in privateIDs {
+          if let candidate = dict[key]?.stringValue, ids.contains(candidate) {
+            return nil
+          }
+        }
+      }
+      if dict.isEmpty {
+        return .object([:])
+      }
+      var filtered: [String: JSONValue] = [:]
+      filtered.reserveCapacity(dict.count)
+      for (key, child) in dict {
+        if let cleaned = stripPrivateEntries(from: child, privateIDs: privateIDs) {
+          filtered[key] = cleaned
+        }
+      }
+      return filtered.isEmpty ? nil : .object(filtered)
+    case .array(let elements):
+      return .array(elements.compactMap { stripPrivateEntries(from: $0, privateIDs: privateIDs) })
+    default:
+      return value
+    }
   }
 
   private static let inlineScreenshotImageKeys: [String] = [
@@ -1383,6 +1500,11 @@ public actor AgentMCPServer {
     response: AgentRPCResponse
   ) -> InlineScreenshotImage? {
     guard toolName == "shaar_screenshot" else { return nil }
+    if response.data?.objectValue?["isPrivate"]?.boolValue == true
+      || response.untrusted?.objectValue?["isPrivate"]?.boolValue == true
+    {
+      return nil
+    }
 
     let candidates: [[String: JSONValue]] = [
       response.untrusted?.objectValue,
@@ -1792,13 +1914,42 @@ public actor AgentMCPServer {
     "meta",
     "metaleft",
     "metaright",
+    "commandleft",
+    "commandright",
+    "cmdleft",
+    "cmdright",
+    "leftmeta",
+    "rightmeta",
+    "leftcommand",
+    "rightcommand",
+    "lmeta",
+    "rmeta",
+    "lcmd",
+    "rcmd",
+    "metakey",
+    "commandkey",
     "os",
     "osleft",
     "osright",
     "super",
+    "superleft",
+    "superright",
     "win",
+    "winleft",
+    "winright",
+    "windows",
     "controlormeta",
+    "ctrlormeta",
     "cmdorctrl",
+    "commandorcontrol",
+    "commandorctrl",
+    "cmdorcontrol",
+    "controlorcommand",
+    "controlorcmd",
+    "ctrlorcommand",
+    "ctrlorcmd",
+    "metaorcontrol",
+    "metaorctrl",
     "⌘",
   ]
 
@@ -2014,12 +2165,18 @@ public actor AgentMCPServer {
       return .string(sanitizeUntrustedText(text, boundaryToken: nil))
     }
     guard case .object(let dict) = account else { return nil }
+    if dict["isPrivate"]?.boolValue == true {
+      return nil
+    }
     let summary = projectAllowedKeys(from: dict, allowedKeys: trustedAccountKeys)
     return summary.isEmpty ? nil : .object(summary)
   }
 
   private static func extractTrustedSpaceSummary(_ space: JSONValue) -> JSONValue? {
     guard case .object(let dict) = space else { return nil }
+    if dict["isPrivate"]?.boolValue == true {
+      return nil
+    }
     let summary = projectAllowedKeys(from: dict, allowedKeys: trustedSpaceKeys)
     return summary.isEmpty ? nil : .object(summary)
   }

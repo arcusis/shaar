@@ -112,7 +112,7 @@ public final class POSIXFDWriter: Sendable {
         }
         return false
       }
-      if (descriptors[1].revents & Int16(POLLIN | POLLHUP | POLLERR)) != 0
+      if (descriptors[1].revents & Int16(POLLIN | POLLHUP | POLLERR | POLLNVAL)) != 0
         || isShutdown?() == true
       {
         return false
@@ -238,10 +238,10 @@ public enum AgentMCPCommand {
         let cancelWaiter = AsyncWaiter()
         let source = DispatchSource.makeSignalSource(signal: signalNumber, queue: queue)
         source.setEventHandler {
+          shutdownSignal.trigger()
           if options.verbose {
             _ = stderrWriter.writeLine("shaar mcp: received signal \(signalNumber), shutting down")
           }
-          shutdownSignal.trigger()
         }
         source.setCancelHandler {
           cancelWaiter.signal()

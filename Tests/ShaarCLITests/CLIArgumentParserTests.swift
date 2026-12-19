@@ -1303,5 +1303,52 @@ struct CLIArgumentParserTests {
     ])
     #expect(relExit == .ok)
     #expect(capturedSaveAs.withLock { $0 } == expectedCanonicalSaveAs)
+
+    // CLI download --wait --save-as materializes untrusted.dataBase64 and fails closed on malformed.
+    let writtenBytes = CaptureBox<Data?>(nil)
+    let untrustedRunner = ShaarCLIRunner(
+      environment: [:],
+      clientFactory: { _ in
+        FakeRPCClient { request, _ in
+          .success(
+            id: request.id,
+            data: .object(["downloadId": .string("dl-cli-u")]),
+            untrusted: .object([
+              "dataBase64": .string(Data("cli-untrusted-dl".utf8).base64EncodedString())
+            ]))
+        }
+      },
+      stdoutWriter: { _ in },
+      stderrWriter: { _ in },
+      downloadFileWriter: { data, _ in writtenBytes.withLock { $0 = data } })
+    let okDownloadExit = await untrustedRunner.run(arguments: [
+      "download", "--profile", "work", "--tab", "t1", "--wait", "--save-as",
+      tempDir.appendingPathComponent("untrusted.bin").path,
+    ])
+    #expect(okDownloadExit == .ok)
+    #expect(writtenBytes.withLock { $0 } == Data("cli-untrusted-dl".utf8))
+
+    let malformedDownloadStdout = CaptureBox<Data>(Data())
+    let malformedRunner = ShaarCLIRunner(
+      environment: [:],
+      clientFactory: { _ in
+        FakeRPCClient { request, _ in
+          .success(
+            id: request.id,
+            data: .object(["downloadId": .string("dl-cli-bad")]),
+            untrusted: .object(["dataBase64": .string("!!!bad-b64!!!")]))
+        }
+      },
+      stdoutWriter: { data in malformedDownloadStdout.withLock { $0.append(data) } },
+      stderrWriter: { _ in },
+      downloadFileWriter: { _, _ in Issue.record("Writer must not run on malformed base64") })
+    let badDownloadExit = await malformedRunner.run(arguments: [
+      "download", "--profile", "work", "--tab", "t1", "--wait", "--save-as",
+      tempDir.appendingPathComponent("malformed.bin").path,
+    ])
+    #expect(badDownloadExit == .internalError)
+    let badObj = try #require(
+      JSONSerialization.jsonObject(with: malformedDownloadStdout.withLock { $0 }) as? [String: Any])
+    #expect(badObj["ok"] as? Bool == false)
   }
 }

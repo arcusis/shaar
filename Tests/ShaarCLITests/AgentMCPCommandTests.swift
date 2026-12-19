@@ -445,4 +445,224 @@ struct AgentMCPCommandTests {
     #expect(code1 == 0)
     #expect(code2 == 0)
   }
+
+  @Test func mcpRunDefaultMCPDownloadMaterializesUntrustedAndDataAndFailsClosedOnMalformed()
+    async throws
+  {
+    struct MockRPCClient: ShaarRPCClient {
+      let handler: @Sendable (AgentRPCRequest, Duration) async throws -> AgentRPCResponse
+
+      func send(_ request: AgentRPCRequest, timeout: Duration) async throws -> AgentRPCResponse {
+        try await handler(request, timeout)
+      }
+    }
+
+    let tempDir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("shaar-mcp-dl-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    let outUntrusted = tempDir.appendingPathComponent("from-untrusted.bin").path
+    let outData = tempDir.appendingPathComponent("from-data.bin").path
+    let outMalformed = tempDir.appendingPathComponent("malformed.bin").path
+    let outNonString = tempDir.appendingPathComponent("non-string.bin").path
+    let outNonStringUntrusted = tempDir.appendingPathComponent("non-string-untrusted.bin").path
+
+    final class WrittenFilesBox: Sendable {
+      private let state = Mutex<[(path: String, data: Data)]>([])
+      func append(path: String, data: Data) {
+        state.withLock { $0.append((path: path, data: data)) }
+      }
+      func all() -> [(path: String, data: Data)] {
+        state.withLock { $0 }
+      }
+    }
+    let writtenFiles = WrittenFilesBox()
+
+    let stdinPipe = try PipePair.create()
+    let stdoutPipe = try PipePair.create()
+    let stderrPipe = try PipePair.create()
+    defer {
+      _ = Darwin.close(stdinPipe.readFD)
+      _ = Darwin.close(stdoutPipe.readFD)
+      _ = Darwin.close(stderrPipe.readFD)
+    }
+
+    func encodeJSONString(_ value: String) throws -> String {
+      String(decoding: try JSONEncoder().encode(value), as: UTF8.self)
+    }
+
+    let lines = [
+      "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\"}}",
+      "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
+      "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"shaar_wait_download\",\"arguments\":{\"tabId\":\"t-untrusted\",\"saveAs\":\(try encodeJSONString(outUntrusted))}}}",
+      "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"shaar_wait_download\",\"arguments\":{\"tabId\":\"t-data\",\"saveAs\":\(try encodeJSONString(outData))}}}",
+      "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"shaar_wait_download\",\"arguments\":{\"tabId\":\"t-malformed\",\"saveAs\":\(try encodeJSONString(outMalformed))}}}",
+      "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"shaar_wait_download\",\"arguments\":{\"tabId\":\"t-nonstring\",\"saveAs\":\(try encodeJSONString(outNonString))}}}",
+      "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\",\"params\":{\"name\":\"shaar_wait_download\",\"arguments\":{\"tabId\":\"t-nonstring-untrusted\",\"saveAs\":\(try encodeJSONString(outNonStringUntrusted))}}}",
+    ]
+    writeAllFD(stdinPipe.writeFD, lines.joined(separator: "\n") + "\n")
+    _ = Darwin.close(stdinPipe.writeFD)
+
+    let untrustedB64 = Data("hello-untrusted".utf8).base64EncodedString()
+    let dataB64 = Data("hello-data".utf8).base64EncodedString()
+
+    let exitCode = await ShaarCLIRunner.runDefaultMCP(
+      options: CLIMCPOptions(profileSelector: "work"),
+      clientFactory: {
+        MockRPCClient { request, _ in
+          switch request.params["tabId"]?.stringValue {
+          case "t-untrusted":
+            return .success(
+              id: request.id,
+              data: .object(["downloadId": .string("dl-u"), "state": .string("completed")]),
+              untrusted: .object([
+                "dataBase64": .string(untrustedB64),
+                "filename": .string("doc.bin"),
+              ]))
+          case "t-data":
+            return .success(
+              id: request.id,
+              data: .object([
+                "downloadId": .string("dl-d"),
+                "contentBase64": .string(dataB64),
+              ]))
+          case "t-malformed":
+            return .success(
+              id: request.id,
+              data: .object(["downloadId": .string("dl-bad")]),
+              untrusted: .object(["dataBase64": .string("!!!not-valid-base64!!!")]))
+          case "t-nonstring":
+            return .success(
+              id: request.id,
+              data: .object([
+                "downloadId": .string("dl-ns"),
+                "contentBase64": .int(12345),
+              ]))
+          case "t-nonstring-untrusted":
+            return .success(
+              id: request.id,
+              data: .object(["downloadId": .string("dl-nsu")]),
+              untrusted: .object(["dataBase64": .bool(true)]))
+          default:
+            return .success(id: request.id)
+          }
+        }
+      },
+      stderrWriter: { _ in },
+      inputFD: stdinPipe.readFD,
+      outputFD: stdoutPipe.writeFD,
+      errorFD: stderrPipe.writeFD,
+      installSignalHandlers: false,
+      downloadFileWriter: { data, path in
+        writtenFiles.append(path: path, data: data)
+      }
+    )
+    _ = Darwin.close(stdoutPipe.writeFD)
+    _ = Darwin.close(stderrPipe.writeFD)
+
+    #expect(exitCode == .ok)
+    let messages = try decodeNDJSONLines(readAllFD(stdoutPipe.readFD))
+    let byID = Dictionary(
+      uniqueKeysWithValues: messages.compactMap { msg -> (Int64, JSONValue)? in
+        guard let id = msg["id"]?.intValue else { return nil }
+        return (id, msg)
+      })
+
+    // 1) untrusted.dataBase64 materialized and stripped from untrusted content.
+    #expect(byID[2]?["result"]?["isError"] == .bool(false))
+    let untrustedBlock = try #require(byID[2]?["result"]?["content"]?[1]?["text"]?.stringValue)
+    #expect(untrustedBlock.contains("doc.bin"))
+    #expect(!untrustedBlock.contains(untrustedB64))
+
+    // 2) data.contentBase64 materialized.
+    #expect(byID[3]?["result"]?["isError"] == .bool(false))
+
+    // 3-5) Malformed and non-string base64 fail closed (isError == true, structuredContent.ok == false).
+    for failID: Int64 in [4, 5, 6] {
+      let result = try #require(byID[failID]?["result"])
+      #expect(result["isError"] == .bool(true), "Expected isError=true for id \(failID)")
+      #expect(
+        result["structuredContent"]?["ok"] == .bool(false),
+        "Expected ok=false for id \(failID)")
+    }
+
+    let files = writtenFiles.all()
+    #expect(files.count == 2)
+    #expect(files.contains { $0.data == Data("hello-untrusted".utf8) })
+    #expect(files.contains { $0.data == Data("hello-data".utf8) })
+  }
+
+  @Test func mcpExecuteMCPRequestUploadFailsClosedOnMissingNonArrayEmptyOrNonStringPaths()
+    async throws
+  {
+    final class BoolBox: Sendable {
+      private let state = Mutex<Bool>(false)
+      func set() { state.withLock { $0 = true } }
+      func value() -> Bool { state.withLock { $0 } }
+    }
+
+    struct FailIfCalledRPCClient: ShaarRPCClient {
+      let called: BoolBox
+      func send(_ request: AgentRPCRequest, timeout: Duration) async throws -> AgentRPCResponse {
+        called.set()
+        return .success(id: request.id)
+      }
+    }
+
+    let invalidParamsList: [[String: JSONValue]] = [
+      // Missing paths
+      ["tabId": .string("t1"), "ref": .string("@e1"), "snapshotGen": .string("g1")],
+      // Non-array paths
+      ["tabId": .string("t1"), "paths": .string("/tmp/file.txt")],
+      // Empty paths array
+      ["tabId": .string("t1"), "paths": .array([])],
+      // Non-string element inside paths array
+      ["tabId": .string("t1"), "paths": .array([.string("/tmp/ok.txt"), .int(99)])],
+    ]
+
+    for (index, params) in invalidParamsList.enumerated() {
+      let called = BoolBox()
+      let request = AgentRPCRequest(
+        id: .int(Int64(index + 1)),
+        method: .upload,
+        profileSelector: "work",
+        params: params)
+      let response = await ShaarCLIRunner.executeMCPRequest(
+        request,
+        clientFactory: { FailIfCalledRPCClient(called: called) },
+        pathCanonicalizer: { $0 })
+      #expect(response.ok == false, "Expected fail-closed response for case \(index)")
+      #expect(response.error?.code == .invalidArgument)
+      #expect(called.value() == false, "Server must not be called for invalid upload")
+    }
+
+    // Valid string paths canonicalize and forward cleanly.
+    final class PathsBox: Sendable {
+      private let state = Mutex<[JSONValue]>([])
+      func set(_ paths: [JSONValue]) { state.withLock { $0 = paths } }
+      func value() -> [JSONValue] { state.withLock { $0 } }
+    }
+    let forwardedPaths = PathsBox()
+    struct RecordingClient: ShaarRPCClient {
+      let forwardedPaths: PathsBox
+      func send(_ request: AgentRPCRequest, timeout: Duration) async throws -> AgentRPCResponse {
+        if case .array(let paths) = request.params["paths"] {
+          forwardedPaths.set(paths)
+        }
+        return .success(id: request.id)
+      }
+    }
+    let validReq = AgentRPCRequest(
+      id: .int(10),
+      method: .upload,
+      profileSelector: "work",
+      params: ["tabId": .string("t1"), "paths": .array([.string("relative.txt")])])
+    let okResp = await ShaarCLIRunner.executeMCPRequest(
+      validReq,
+      clientFactory: { RecordingClient(forwardedPaths: forwardedPaths) },
+      pathCanonicalizer: { "/canonical/\($0)" })
+    #expect(okResp.ok == true)
+    #expect(forwardedPaths.value() == [.string("/canonical/relative.txt")])
+  }
 }

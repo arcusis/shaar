@@ -48,6 +48,11 @@ private enum CLIScreenshotMaterializationError: Error {
   case missingOrInvalidBase64
 }
 
+/// Internal error when `download --wait --save-as` receives malformed inline base64 data.
+private enum CLIDownloadMaterializationError: Error {
+  case invalidBase64
+}
+
 /// Testable orchestrator for `shaar` CLI execution, stdin handling, safe file output, and JSON output.
 public struct ShaarCLIRunner: Sendable {
   public static let maxStdinBytes: Int = 1_048_576
@@ -60,6 +65,11 @@ public struct ShaarCLIRunner: Sendable {
     "dataBase64",
     "inlineBase64",
     "pngBase64",
+  ]
+
+  private static let downloadBase64Keys: [String] = [
+    "dataBase64",
+    "contentBase64",
   ]
 
   public typealias ClientFactory = @Sendable (SocketEndpointConfiguration) -> any ShaarRPCClient
@@ -115,31 +125,90 @@ public struct ShaarCLIRunner: Sendable {
       errorFD: errorFD,
       installSignalHandlers: installSignalHandlers
     ) { request in
-      var effectiveRequest = request
-      var canonicalSaveAs: String?
+      await executeMCPRequest(
+        request,
+        clientFactory: clientFactory,
+        pathCanonicalizer: pathCanonicalizer,
+        downloadFileWriter: downloadFileWriter)
+    }
+    return AgentExitCode(rawValue: exitCode) ?? .internalError
+  }
 
-      if request.method == .upload, case .array(let rawPaths) = request.params["paths"] {
-        var canonicalPaths: [JSONValue] = []
-        canonicalPaths.reserveCapacity(rawPaths.count)
-        for item in rawPaths {
-          guard case .string(let rawPath) = item else { continue }
-          do {
-            canonicalPaths.append(.string(try pathCanonicalizer(rawPath)))
-          } catch let error as CLIArgumentError {
-            return .failure(
-              id: request.id,
-              code: error.code,
-              message: error.message,
-              hint: error.hint)
-          } catch {
-            return .failure(
-              id: request.id,
-              code: .fileAccessRefused,
-              message: "Unable to validate upload file path.")
-          }
+  /// Validates and canonicalizes upload/download file paths, executes an MCP RPC request, and
+  /// materializes inline download bytes from either `untrusted` or `data` (failing closed on
+  /// malformed or non-string payloads).
+  internal static func executeMCPRequest(
+    _ request: AgentRPCRequest,
+    clientFactory: @escaping @Sendable () -> any ShaarRPCClient,
+    pathCanonicalizer: @escaping PathCanonicalizer = CLIPathCanonicalizer.canonicalizeUploadPath,
+    downloadFileWriter: @escaping FileWriter = { data, path in
+      try SafeFileWriter.writeNewFile(data, to: path, applyQuarantine: true)
+    }
+  ) async -> AgentRPCResponse {
+    var effectiveRequest = request
+    var canonicalSaveAs: String?
+
+    if request.method == .upload {
+      guard case .array(let rawPaths) = request.params["paths"] else {
+        return .failure(
+          id: request.id,
+          code: .invalidArgument,
+          message: "Parameter 'paths' must be an array of file paths.")
+      }
+      guard !rawPaths.isEmpty else {
+        return .failure(
+          id: request.id,
+          code: .invalidArgument,
+          message: "Parameter 'paths' must not be empty.")
+      }
+      var canonicalPaths: [JSONValue] = []
+      canonicalPaths.reserveCapacity(rawPaths.count)
+      for item in rawPaths {
+        guard case .string(let rawPath) = item else {
+          return .failure(
+            id: request.id,
+            code: .invalidArgument,
+            message: "Parameter 'paths' must contain only string file paths.")
         }
+        do {
+          canonicalPaths.append(.string(try pathCanonicalizer(rawPath)))
+        } catch let error as CLIArgumentError {
+          return .failure(
+            id: request.id,
+            code: error.code,
+            message: error.message,
+            hint: error.hint)
+        } catch {
+          return .failure(
+            id: request.id,
+            code: .fileAccessRefused,
+            message: "Unable to validate upload file path.")
+        }
+      }
+      var updatedParams = request.params
+      updatedParams["paths"] = .array(canonicalPaths)
+      effectiveRequest = AgentRPCRequest(
+        schemaVersion: request.schemaVersion,
+        id: request.id,
+        method: request.method,
+        profileSelector: request.profileSelector,
+        params: updatedParams,
+        clientHint: request.clientHint)
+    } else if request.method == .downloadWait,
+      let rawSaveAsValue = request.params["saveAs"],
+      !rawSaveAsValue.isNull
+    {
+      guard case .string(let rawSaveAs) = rawSaveAsValue else {
+        return .failure(
+          id: request.id,
+          code: .invalidArgument,
+          message: "Parameter 'saveAs' must be a string file path.")
+      }
+      do {
+        let resolved = try SafeFileWriter.canonicalizeNewOutputPath(rawSaveAs)
+        canonicalSaveAs = resolved
         var updatedParams = request.params
-        updatedParams["paths"] = .array(canonicalPaths)
+        updatedParams["saveAs"] = .string(resolved)
         effectiveRequest = AgentRPCRequest(
           schemaVersion: request.schemaVersion,
           id: request.id,
@@ -147,89 +216,65 @@ public struct ShaarCLIRunner: Sendable {
           profileSelector: request.profileSelector,
           params: updatedParams,
           clientHint: request.clientHint)
-      } else if request.method == .downloadWait,
-        case .string(let rawSaveAs) = request.params["saveAs"]
-      {
-        do {
-          let resolved = try SafeFileWriter.canonicalizeNewOutputPath(rawSaveAs)
-          canonicalSaveAs = resolved
-          var updatedParams = request.params
-          updatedParams["saveAs"] = .string(resolved)
-          effectiveRequest = AgentRPCRequest(
-            schemaVersion: request.schemaVersion,
-            id: request.id,
-            method: request.method,
-            profileSelector: request.profileSelector,
-            params: updatedParams,
-            clientHint: request.clientHint)
-        } catch let error as SafeFileWriteError {
-          return .failure(
-            id: request.id,
-            code: error.agentErrorCode,
-            message: error.message)
-        } catch {
-          return .failure(
-            id: request.id,
-            code: .fileAccessRefused,
-            message: "Unable to validate download output file path.")
-        }
-      }
-
-      let timeout: Duration
-      if let timeoutMs = effectiveRequest.params["timeoutMs"]?.intValue, timeoutMs > 0 {
-        timeout = .milliseconds(min(timeoutMs, 300_000)) + Self.serverWaitTransportMargin
-      } else {
-        timeout = ShaarSocketClient.defaultTimeout
-      }
-      do {
-        let response = try await clientFactory().send(effectiveRequest, timeout: timeout)
-        if let saveAs = canonicalSaveAs, response.ok,
-          case .object(var dataDict) = response.data
-        {
-          for key in ["dataBase64", "contentBase64"] {
-            if case .string(let encoded) = dataDict[key],
-              let decoded = Data(base64Encoded: encoded)
-            {
-              do {
-                try downloadFileWriter(decoded, saveAs)
-              } catch let error as SafeFileWriteError {
-                return .failure(
-                  id: request.id,
-                  code: error.agentErrorCode,
-                  message: error.message)
-              } catch {
-                return .failure(
-                  id: request.id,
-                  code: .internalError,
-                  message: "Failed to write download output file.")
-              }
-              dataDict.removeValue(forKey: key)
-              dataDict["outputFile"] = .string(saveAs)
-              return AgentRPCResponse(
-                schemaVersion: response.schemaVersion,
-                id: response.id,
-                ok: true,
-                data: .object(dataDict),
-                untrusted: response.untrusted,
-                error: nil)
-            }
-          }
-        }
-        return response
-      } catch let error as ShaarSocketClientError {
+      } catch let error as SafeFileWriteError {
         return .failure(
           id: request.id,
           code: error.agentErrorCode,
-          message: error.userMessage,
-          hint: error.hint)
+          message: error.message)
+      } catch {
+        return .failure(
+          id: request.id,
+          code: .fileAccessRefused,
+          message: "Unable to validate download output file path.")
+      }
+    }
+
+    let timeout: Duration
+    if let timeoutMs = effectiveRequest.params["timeoutMs"]?.intValue, timeoutMs > 0 {
+      timeout = .milliseconds(min(timeoutMs, 300_000)) + Self.serverWaitTransportMargin
+    } else {
+      timeout = ShaarSocketClient.defaultTimeout
+    }
+    let response: AgentRPCResponse
+    do {
+      response = try await clientFactory().send(effectiveRequest, timeout: timeout)
+    } catch let error as ShaarSocketClientError {
+      return .failure(
+        id: request.id,
+        code: error.agentErrorCode,
+        message: error.userMessage,
+        hint: error.hint)
+    } catch {
+      return .failure(
+        id: request.id,
+        code: .internalError,
+        message: "Unexpected transport error communicating with Shaar.")
+    }
+
+    if let saveAs = canonicalSaveAs, response.ok {
+      do {
+        return try Self.materializeDownloadOutput(
+          response: response,
+          saveAs: saveAs,
+          downloadFileWriter: downloadFileWriter)
+      } catch let error as SafeFileWriteError {
+        return .failure(
+          id: request.id,
+          code: error.agentErrorCode,
+          message: error.message)
+      } catch CLIDownloadMaterializationError.invalidBase64 {
+        return .failure(
+          id: request.id,
+          code: .internalError,
+          message: "Download response contained malformed inline base64 data.")
       } catch {
         return .failure(
           id: request.id,
           code: .internalError,
-          message: "Unexpected transport error communicating with Shaar.")
+          message: "Failed to write download output file.")
       }
     }
-    return AgentExitCode(rawValue: exitCode) ?? .internalError
+    return response
   }
 
   /// Maps an `AgentErrorCode` to a CLI process exit code while ensuring `profileDisabled`
@@ -467,6 +512,13 @@ public struct ShaarCLIRunner: Sendable {
         AgentRPCError(
           code: .internalError,
           message: "Screenshot response did not contain valid base64 image data for --out."),
+        pretty: pretty)
+      return .internalError
+    } catch CLIDownloadMaterializationError.invalidBase64 {
+      emitError(
+        AgentRPCError(
+          code: .internalError,
+          message: "Download response contained malformed inline base64 data for --save-as."),
         pretty: pretty)
       return .internalError
     } catch {
@@ -761,6 +813,110 @@ public struct ShaarCLIRunner: Sendable {
     return nil
   }
 
+  private enum ExtractedDownloadBase64 {
+    case absent
+    case valid(Data)
+    case invalid
+  }
+
+  private static func extractDownloadBase64(
+    from dict: [String: JSONValue]
+  ) -> ExtractedDownloadBase64 {
+    var matchedData: Data?
+    for key in downloadBase64Keys {
+      guard let rawValue = dict[key] else { continue }
+      guard case .string(let encoded) = rawValue,
+        let decoded = Data(base64Encoded: encoded)
+      else {
+        return .invalid
+      }
+      if matchedData == nil {
+        matchedData = decoded
+      }
+    }
+    if let matchedData {
+      return .valid(matchedData)
+    }
+    return .absent
+  }
+
+  /// Materializes inline download bytes (`dataBase64` / `contentBase64`) from either
+  /// `response.untrusted` or `response.data` into `saveAs` with `downloadFileWriter`.
+  /// Fails closed with `CLIDownloadMaterializationError.invalidBase64` on malformed or non-string
+  /// base64 values in either envelope.
+  private static func materializeDownloadOutput(
+    response: AgentRPCResponse,
+    saveAs: String,
+    downloadFileWriter: FileWriter
+  ) throws -> AgentRPCResponse {
+    guard response.ok else {
+      return response
+    }
+
+    var untrustedValue = response.untrusted
+    var dataDict: [String: JSONValue]
+    if case .object(let existing) = response.data {
+      dataDict = existing
+    } else {
+      dataDict = [:]
+    }
+
+    var decodedPayload: Data?
+    var untrustedHadPayload = false
+    var dataHadPayload = false
+
+    if case .object(let untrustedDict) = untrustedValue {
+      switch extractDownloadBase64(from: untrustedDict) {
+      case .valid(let data):
+        decodedPayload = data
+        untrustedHadPayload = true
+      case .invalid:
+        throw CLIDownloadMaterializationError.invalidBase64
+      case .absent:
+        break
+      }
+    }
+
+    switch extractDownloadBase64(from: dataDict) {
+    case .valid(let data):
+      if decodedPayload == nil {
+        decodedPayload = data
+      }
+      dataHadPayload = true
+    case .invalid:
+      throw CLIDownloadMaterializationError.invalidBase64
+    case .absent:
+      break
+    }
+
+    guard let bytes = decodedPayload else {
+      return response
+    }
+
+    try downloadFileWriter(bytes, saveAs)
+
+    if untrustedHadPayload, case .object(var untrustedDict) = untrustedValue {
+      for key in downloadBase64Keys {
+        untrustedDict.removeValue(forKey: key)
+      }
+      untrustedValue = untrustedDict.isEmpty ? nil : .object(untrustedDict)
+    }
+    if dataHadPayload {
+      for key in downloadBase64Keys {
+        dataDict.removeValue(forKey: key)
+      }
+    }
+    dataDict["outputFile"] = .string(saveAs)
+
+    return AgentRPCResponse(
+      schemaVersion: response.schemaVersion,
+      id: response.id,
+      ok: true,
+      data: .object(dataDict),
+      untrusted: untrustedValue,
+      error: nil)
+  }
+
   private func materializeDownloadOutputIfNeeded(
     response: AgentRPCResponse,
     command: CLICommand,
@@ -773,32 +929,10 @@ public struct ShaarCLIRunner: Sendable {
     }
 
     let saveAs = resolvedOutputPath ?? rawSaveAs
-    var dataDict: [String: JSONValue]
-    if case .object(let existing) = response.data {
-      dataDict = existing
-    } else {
-      return response
-    }
-
-    // If the server returned inline download bytes instead of writing directly, materialize
-    // locally with `com.apple.quarantine` applied on the open file descriptor.
-    for key in ["dataBase64", "contentBase64"] {
-      if case .string(let encoded) = dataDict[key],
-        let decoded = Data(base64Encoded: encoded)
-      {
-        try downloadFileWriter(decoded, saveAs)
-        dataDict.removeValue(forKey: key)
-        dataDict["outputFile"] = .string(saveAs)
-        return AgentRPCResponse(
-          schemaVersion: response.schemaVersion,
-          id: response.id,
-          ok: true,
-          data: .object(dataDict),
-          untrusted: response.untrusted,
-          error: nil)
-      }
-    }
-    return response
+    return try Self.materializeDownloadOutput(
+      response: response,
+      saveAs: saveAs,
+      downloadFileWriter: downloadFileWriter)
   }
 }
 

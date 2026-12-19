@@ -1920,3 +1920,299 @@ private func initializeServer(
   }
   #expect(recorder.all().count == 1)
 }
+
+@Test func mcpPressRejectsExpandedCommandMetaSeparatorsAliasesAndWebDriverPUA() async throws {
+  let sink = CaptureSink()
+  let recorder = RequestRecorder()
+  let server = AgentMCPServer(
+    configuration: AgentMCPConfiguration(pinnedProfile: "work"),
+    send: { sink.append($0) },
+    execute: { request in
+      recorder.record(request)
+      return .success(id: request.id)
+    }
+  )
+  _ = try await initializeServer(server, sink: sink)
+
+  let bypassKeys = [
+    // Expanded separators: _, ,, whitespace, newlines
+    "Command_Left+v",
+    "Meta_L",
+    "Cmd,Enter",
+    "Left Command",
+    "Meta\nEnter",
+    "Super\tA",
+    // Expanded modifier aliases
+    "CommandOrControl+v",
+    "CommandOrCtrl+v",
+    "CmdOrControl+v",
+    "ControlOrCommand+v",
+    "CtrlOrCmd+v",
+    "MetaOrControl+v",
+    "MetaOrCtrl+v",
+    "CommandLeft",
+    "CommandRight",
+    "CmdLeft",
+    "CmdRight",
+    "SuperLeft",
+    "SuperRight",
+    "WinLeft",
+    "WinRight",
+    "Windows",
+    "LMeta",
+    "RMeta",
+    "LCmd",
+    "RCmd",
+    "LeftMeta",
+    "RightMeta",
+    "LeftCommand",
+    "RightCommand",
+    "MetaKey",
+    "CommandKey",
+    // W3C WebDriver Meta PUA code points
+    "\u{E03D}",
+    "\u{E03D}v",
+    "\u{E053}",
+    "\u{E053}+Enter",
+  ]
+
+  for (offset, key) in bypassKeys.enumerated() {
+    let encodedKey = try String(decoding: JSONEncoder().encode(key), as: UTF8.self)
+    await server.handleLine(
+      "{\"jsonrpc\":\"2.0\",\"id\":\(10 + offset),\"method\":\"tools/call\",\"params\":{\"name\":\"shaar_press\",\"arguments\":{\"tabId\":\"t1\",\"key\":\(encodedKey)}}}"
+    )
+    let err = try sink.decodeLastJSON()["error"]
+    #expect(err?["code"] == .int(-32602), "Expected -32602 for key \(key)")
+    #expect(
+      err?["message"]?.stringValue?.contains("Command/Meta modifier key events are not supported")
+        == true,
+      "Expected Command/Meta rejection for key \(key)")
+  }
+
+  let bypassModifiers = [
+    "CommandOrControl",
+    "CommandLeft",
+    "SuperRight",
+    "Windows",
+    "Left_Meta",
+    "MetaKey",
+    "\u{E03D}",
+    "\u{E053}",
+  ]
+  for (offset, mod) in bypassModifiers.enumerated() {
+    let encodedMod = try String(decoding: JSONEncoder().encode(mod), as: UTF8.self)
+    await server.handleLine(
+      "{\"jsonrpc\":\"2.0\",\"id\":\(200 + offset),\"method\":\"tools/call\",\"params\":{\"name\":\"shaar_press\",\"arguments\":{\"tabId\":\"t1\",\"key\":\"a\",\"modifiers\":[\(encodedMod)]}}}"
+    )
+    let err = try sink.decodeLastJSON()["error"]
+    #expect(err?["code"] == .int(-32602), "Expected -32602 for modifier \(mod)")
+    #expect(
+      err?["message"]?.stringValue?.contains("Command/Meta modifier key events are not supported")
+        == true,
+      "Expected Command/Meta rejection for modifier \(mod)")
+  }
+
+  #expect(recorder.all().isEmpty)
+
+  // Non-command keys (including space and punctuation separators) remain allowed.
+  let allowedKeys = ["Enter", " ", "-", "+", "_", ",", "Control+Shift+k"]
+  for (offset, key) in allowedKeys.enumerated() {
+    let encodedKey = try String(decoding: JSONEncoder().encode(key), as: UTF8.self)
+    await server.handleLine(
+      "{\"jsonrpc\":\"2.0\",\"id\":\(300 + offset),\"method\":\"tools/call\",\"params\":{\"name\":\"shaar_press\",\"arguments\":{\"tabId\":\"t1\",\"key\":\(encodedKey)}}}"
+    )
+    let resp = try sink.decodeLastJSON()
+    #expect(resp["result"]?["isError"] == .bool(false), "Expected allowed key \(key)")
+  }
+  #expect(recorder.all().count == allowedKeys.count)
+}
+
+@Test func mcpRedactsTopLevelIsPrivateResponsesPrivateSpacesAndUntrustedPrivateEntries()
+  async throws
+{
+  let sink = CaptureSink()
+  let server = AgentMCPServer(
+    configuration: AgentMCPConfiguration(pinnedProfile: "work"),
+    send: { sink.append($0) },
+    execute: { request in
+      switch request.method {
+      case .downloadWait:
+        return .success(
+          id: request.id,
+          data: .object([
+            "downloadId": .string("dl-private-single"),
+            "tabId": .string("t-private-single"),
+            "state": .string("completed"),
+            "totalBytes": .int(1024),
+            "isPrivate": .bool(true),
+          ]),
+          untrusted: .object([
+            "filename": .string("private-tax-return.pdf"),
+            "url": .string("https://private.example/tax.pdf"),
+          ])
+        )
+      case .screenshot:
+        return .success(
+          id: request.id,
+          data: .object([
+            "tabId": .string("t-private-shot"),
+            "isPrivate": .bool(true),
+          ]),
+          untrusted: .object([
+            "inlineBase64": .string("iVBORw0KGgo="),
+            "mimeType": .string("image/png"),
+          ])
+        )
+      case .snapshot:
+        return .success(
+          id: request.id,
+          data: .object([
+            "tabId": .string("t-private-untrusted-flag"),
+            "generation": .string("gen-priv"),
+          ]),
+          untrusted: .object([
+            "isPrivate": .bool(true),
+            "title": .string("Secret Private Snapshot"),
+          ])
+        )
+      case .profiles:
+        return .success(
+          id: request.id,
+          data: .object([
+            "scopedToSelector": .bool(true),
+            "profiles": .array([
+              .object([
+                "id": .string("p-work"),
+                "name": .string("Work"),
+                "isPrivate": .bool(false),
+                "spaces": .array([
+                  .object([
+                    "spaceId": .string("s-regular"),
+                    "name": .string("Main Space"),
+                    "isPrivate": .bool(false),
+                  ]),
+                  .object([
+                    "spaceId": .string("s-private"),
+                    "name": .string("Private Space"),
+                    "isPrivate": .bool(true),
+                  ]),
+                ]),
+              ])
+            ]),
+          ])
+        )
+      case .tabs:
+        return .success(
+          id: request.id,
+          data: .object([
+            "tabs": .array([
+              .object([
+                "tabId": .string("t-regular"),
+                "windowId": .string("w-regular"),
+                "profileId": .string("p-work"),
+                "isPrivate": .bool(false),
+              ]),
+              .object([
+                "tabId": .string("t-private-correlated"),
+                "windowId": .string("w-private"),
+                "profileId": .string("p-work"),
+                "isPrivate": .bool(true),
+              ]),
+            ])
+          ]),
+          untrusted: .object([
+            "tabs": .array([
+              .object([
+                "tabId": .string("t-regular"),
+                "profileId": .string("p-work"),
+                "title": .string("Public Docs"),
+                "url": .string("https://docs.example"),
+              ]),
+              .object([
+                "tabId": .string("t-private-explicit"),
+                "title": .string("Explicit Private Tab"),
+                "url": .string("https://secret-explicit.example"),
+                "isPrivate": .bool(true),
+              ]),
+              .object([
+                "tabId": .string("t-private-correlated"),
+                "title": .string("Correlated Private Tab"),
+                "url": .string("https://secret-correlated.example"),
+              ]),
+            ])
+          ])
+        )
+      default:
+        return .success(id: request.id)
+      }
+    }
+  )
+  _ = try await initializeServer(server, sink: sink)
+
+  // 1) Top-level isPrivate: true single-object download response is completely redacted.
+  await server.handleLine(
+    "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"shaar_wait_download\",\"arguments\":{\"tabId\":\"t-private-single\"}}}"
+  )
+  let dlResp = try sink.decodeLastJSON()["result"]
+  let dlContent = try #require(dlResp?["content"]?.arrayValue)
+  #expect(dlContent.count == 1)
+  let dlHeader = try #require(dlContent[0]["text"]?.stringValue)
+  #expect(!dlHeader.contains("dl-private-single"))
+  #expect(!dlHeader.contains("t-private-single"))
+  #expect(!dlHeader.contains("private-tax-return.pdf"))
+  #expect(dlResp?["structuredContent"]?["data"] == nil)
+
+  // 2) Top-level isPrivate: true screenshot emits no image block and no private metadata.
+  await server.handleLine(
+    "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"shaar_screenshot\",\"arguments\":{\"tabId\":\"t-private-shot\"}}}"
+  )
+  let shotResp = try sink.decodeLastJSON()["result"]
+  let shotContent = try #require(shotResp?["content"]?.arrayValue)
+  #expect(shotContent.count == 1)
+  let shotHeader = try #require(shotContent[0]["text"]?.stringValue)
+  #expect(!shotHeader.contains("t-private-shot"))
+  #expect(!shotHeader.contains("iVBORw0KGgo="))
+  #expect(!shotHeader.contains("untrustedVisualContent"))
+  #expect(shotResp?["structuredContent"]?["data"] == nil)
+
+  // 3) Top-level isPrivate: true inside untrusted also redacts both data and untrusted.
+  await server.handleLine(
+    "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"shaar_snapshot\",\"arguments\":{\"tabId\":\"t-private-untrusted-flag\"}}}"
+  )
+  let snapResp = try sink.decodeLastJSON()["result"]
+  let snapContent = try #require(snapResp?["content"]?.arrayValue)
+  #expect(snapContent.count == 1)
+  let snapHeader = try #require(snapContent[0]["text"]?.stringValue)
+  #expect(!snapHeader.contains("t-private-untrusted-flag"))
+  #expect(!snapHeader.contains("Secret Private Snapshot"))
+  #expect(snapResp?["structuredContent"]?["data"] == nil)
+
+  // 4) Private spaces inside profiles are filtered out by extractTrustedSpaceSummary.
+  await server.handleLine(
+    "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"shaar_list_profiles\",\"arguments\":{}}}"
+  )
+  let profResp = try sink.decodeLastJSON()["result"]
+  let profHeader = try #require(profResp?["content"]?[0]?["text"]?.stringValue)
+  #expect(profHeader.contains("s-regular"))
+  #expect(!profHeader.contains("s-private"))
+  #expect(!profHeader.contains("Private Space"))
+  let spaces = try #require(
+    profResp?["structuredContent"]?["data"]?["profiles"]?[0]?["spaces"]?.arrayValue)
+  #expect(spaces.count == 1)
+  #expect(spaces[0]["spaceId"] == .string("s-regular"))
+
+  // 5) Untrusted payload filters both explicit isPrivate: true and correlated private entries,
+  // while preserving non-private entries sharing the same profileId.
+  await server.handleLine(
+    "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"shaar_list_tabs\",\"arguments\":{}}}"
+  )
+  let tabsResp = try sink.decodeLastJSON()["result"]
+  let tabsContent = try #require(tabsResp?["content"]?.arrayValue)
+  #expect(tabsContent.count == 2)
+  let untrustedText = try #require(tabsContent[1]["text"]?.stringValue)
+  #expect(untrustedText.contains("Public Docs"))
+  #expect(!untrustedText.contains("Explicit Private Tab"))
+  #expect(!untrustedText.contains("secret-explicit.example"))
+  #expect(!untrustedText.contains("Correlated Private Tab"))
+  #expect(!untrustedText.contains("secret-correlated.example"))
+}

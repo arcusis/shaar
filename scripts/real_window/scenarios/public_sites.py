@@ -101,10 +101,10 @@ class SiteCase:
         return (videos or areas or [self.browser.window()])[0]["frame"]
 
     def picture_moves(self) -> bool:
-        """Whether the middle of the player changes within a few seconds. Not every site labels its pause button."""
+        """Whether the player changes within a few seconds. Not every site labels its pause button."""
         frame = self.player_frame()
         points = [(frame["x"] + frame["width"] * column / 10, frame["y"] + frame["height"] * row / 10)
-                  for column in range(3, 8) for row in range(3, 8)]
+                  for column in range(1, 10) for row in range(1, 10)]
         image = self.evidence.path(self.case, "0-picture.png")
 
         def picture() -> list[list[int]]:

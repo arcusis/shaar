@@ -14,6 +14,7 @@
 <script>
   const query = new URLSearchParams(location.search);
   document.getElementById('embed').src =
+    query.get('src') ||
     (query.get('origin') || '') + '/player.html?name=' + encodeURIComponent(query.get('embed'));
 </script>
 </html>

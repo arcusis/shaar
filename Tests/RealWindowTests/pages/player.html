@@ -23,6 +23,9 @@
   const options = new URLSearchParams(location.search).get('options') || '';
   clip.disablePictureInPicture = options === 'no-picture-in-picture';
   clip.muted = options === 'muted';
+  if (options === 'own-handler') {
+    navigator.mediaSession.setActionHandler('enterpictureinpicture', () => report('own picture-in-picture handler'));
+  }
   const target = new URLSearchParams(location.search).get('target') || 'player';
   if (target === 'video') {
     clip.controls = true;

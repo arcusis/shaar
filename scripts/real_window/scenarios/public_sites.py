@@ -25,6 +25,7 @@ REFUSE = re.compile(r"^(reject|decline|refuse|deny)( all)?( cookies)?$|^(only|co
 PLAY = re.compile(r"^(play|play video|play clip|watch)\b", re.IGNORECASE)
 PAUSE = re.compile(r"^pause\b", re.IGNORECASE)
 UNMUTE = re.compile(r"^(unmute|tap to unmute|click to unmute|sound on)\b", re.IGNORECASE)
+MUTE = re.compile(r"^(mute|volume)\b", re.IGNORECASE)
 FULLSCREEN = re.compile(r"^(enter |toggle |view )?full ?-?screen\b", re.IGNORECASE)
 PRESSABLE = {"AXButton", "AXCheckBox", "AXLink", "AXMenuButton", "AXPopUpButton", "AXRadioButton"}
 CHROME = "browser.chrome.address"
@@ -38,7 +39,9 @@ class VideoSite:
 
 SITES = (
     VideoSite("YouTube", "https://www.youtube.com/watch?v=aqz-KE-bpKQ"),
-    VideoSite("Vimeo", "https://vimeo.com/76979871"),
+    VideoSite("YouTube embedded", "{origin}/frame.html?src=https%3A%2F%2Fwww.youtube.com%2Fembed%2Faqz-KE-bpKQ"),
+    VideoSite("Vimeo page", "https://vimeo.com/76979871"),
+    VideoSite("Vimeo player", "https://player.vimeo.com/video/76979871"),
     VideoSite("Dailymotion", "https://www.dailymotion.com/video/x7tgad0"),
     VideoSite("Internet Archive", "https://archive.org/details/BigBuckBunny_124"),
     VideoSite("TED", "https://www.ted.com/talks/tim_urban_inside_the_mind_of_a_master_procrastinator"),
@@ -101,9 +104,10 @@ class SiteCase:
         time.sleep(0.4)
 
     def run(self) -> None:
-        self.browser.enter_address(self.site.url, "t")
+        self.browser.enter_address(self.site.url.format(origin=self.browser.site.origin), "t")
         time.sleep(10)
         self.shoot("0-loaded")
+        prompt = self.desktop.dismiss_system_prompt()
         refused = self.press(REFUSE, wait=3)
         self.hover_player()
         played = None if self.button(PAUSE) else self.press(PLAY, wait=4)
@@ -113,7 +117,8 @@ class SiteCase:
         self.hover_player()
         control = wait_until(lambda: self.button(FULLSCREEN), 6, interval=0.5)
         self.shoot("1-before")
-        steps = {"consent": refused, "play": played, "unmute": unmuted, "fullscreen": control and text_of(control)}
+        sound = self.button(MUTE)
+        steps = {"system prompt": prompt, "sound": bool(sound), "consent": refused, "play": played, "unmute": unmuted, "fullscreen": control and text_of(control)}
         self.evidence.save(self.case, "steps.json", steps)
         self.evidence.save(self.case, "tree.json", self.desktop.tree(self.browser.pid))
         if not control:
@@ -162,7 +167,7 @@ def run(browser: Browser, evidence: Evidence) -> None:
         except (BrowserError, DesktopError) as error:
             case.shoot("9-stopped")
             evidence.not_tested(case.case, "fullscreen", f"the page could not be driven: {error}")
+        browser.desktop.dismiss_system_prompt()
         browser.desktop.key("escape")
         time.sleep(1)
-        browser.desktop.key("w", "cmd")
-        time.sleep(1)
+        browser.close_tab()

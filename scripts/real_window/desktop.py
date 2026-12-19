@@ -17,6 +17,9 @@ import time
 HELPER_SOURCE = Path(__file__).with_name("desktop.swift")
 KEYS = {"return": 36, "tab": 48, "space": 49, "escape": 53, "a": 0, "f": 3, "l": 37, "q": 12, "t": 17, "w": 13}
 
+PROMPT_OWNERS = ("UserNotificationCenter", "CoreServicesUIAgent", "universalAccessAuthWarn")
+REFUSALS = ("Don\u2019t Allow", "Don't Allow", "Deny", "Cancel")
+
 
 class DesktopError(RuntimeError):
     """macOS refused the request, so nothing can be concluded about the app."""
@@ -90,6 +93,21 @@ class Desktop:
         """The first accessibility element whose attributes equal all the wanted ones."""
         return next((node for node in walk(self.tree(pid))
                      if all(node.get(key) == value for key, value in wanted.items())), None)
+
+    def dismiss_system_prompt(self) -> str | None:
+        """Answers a macOS permission prompt with Don't Allow, and returns its text."""
+        for window in self.windows():
+            if window["owner"] not in PROMPT_OWNERS:
+                continue
+            nodes = list(walk(self.tree(window["pid"])))
+            refuse = next((node for node in nodes if node.get("role") == "AXButton" and "frame" in node
+                           and (node.get("title") or node.get("label") or "") in REFUSALS), None)
+            if refuse:
+                self.click(*center(refuse["frame"]))
+                time.sleep(1)
+                return " ".join(node["value"] for node in nodes
+                                if node.get("role") == "AXStaticText" and "value" in node)
+        return None
 
     def pixels(self, image: Path, points: list[tuple[float, float]]) -> list[list[int]]:
         return self.call("pixels", image, *(value for point in points for value in point))

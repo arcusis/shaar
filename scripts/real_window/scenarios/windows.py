@@ -101,6 +101,7 @@ def document_picture_in_picture(case: WindowCase) -> None:
     case.check("a floating window shows the document",
                len(floating) == 1 and case.shows_colour(image, floating[0]), case.new_windows())
     case.check("the document has the size it asked for", size == {"width": 320, "height": 240}, size)
+    case.check("Command-L still opens the address field", case.browser.address_field_opens())
     opener = case.site.state(PAGE)
     case.check("the page that asked stays on screen", bool(opener and not opener["hidden"]),
                opener and {"hidden": opener["hidden"]})
@@ -149,16 +150,6 @@ def download(case: WindowCase) -> None:
     case.check("no extra window reaches the screen", not stray, stray)
 
 
-def close_extra_windows(case: WindowCase) -> None:
-    """Clicks the page, so that its window has the keyboard again, and closes its tab."""
-    window = case.browser.window()
-    if window:
-        frame = window["frame"]
-        case.desktop.click(frame["x"] + frame["width"] - 40, frame["y"] + frame["height"] / 2)
-        time.sleep(0.5)
-        case.browser.close_tab()
-
-
 CASES = {
     "popup with a position": lambda case: sized_popup(case, "placed", (360, 400), (140, 160)),
     "popup with a size": lambda case: sized_popup(case, "unplaced", (420, 300), None),
@@ -178,5 +169,6 @@ def run(browser: Browser, evidence: Evidence) -> None:
             case.shoot("9-stopped")
             evidence.check(name, "the case runs to its end", False, str(error))
         evidence.save(name, "page-events.json", [item for item in browser.site.reports if item["event"] != "mousemove"])
-        browser.site.reports.clear()
-        close_extra_windows(case)
+        browser.site.reports.clear()  # The next case uses the same page name.
+        browser.give_keyboard_back()
+        browser.close_tab()

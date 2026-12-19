@@ -151,6 +151,24 @@ class Browser:
         local = state["boxes"][name]
         return {**local, "x": local["x"] + origin[0], "y": local["y"] + origin[1]}
 
+    def address_field_opens(self) -> bool:
+        """Whether Command-L reaches the browser window. Closes the field again."""
+        self.desktop.key("l", "cmd")
+        opened = bool(wait_until(lambda: self.element("command-search"), 4))
+        if opened:
+            self.desktop.key("escape")
+            wait_until(lambda: not self.element("command-search"), 4)
+        return opened
+
+    def give_keyboard_back(self) -> None:
+        """Clicks beside the page content, as a person would when another window has the keyboard."""
+        window = self.window()
+        if not window:
+            raise BrowserError("The app has no window")
+        frame = window["frame"]
+        self.desktop.click(frame["x"] + frame["width"] - 40, frame["y"] + frame["height"] / 2)
+        time.sleep(0.5)
+
     def close_tab(self) -> None:
         self.desktop.key("w", "cmd")
         time.sleep(1)

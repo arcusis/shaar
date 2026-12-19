@@ -56,6 +56,8 @@ PLAYERS = (
     # Controls: macOS does the same with these, but picture-in-picture cannot open.
     Player("control-picture-in-picture-disabled", options="no-picture-in-picture"),
     Player("control-muted", options="muted"),
+    # The page asks to open picture-in-picture itself, so the app leaves it alone.
+    Player("own-picture-in-picture-handler", options="own-handler"),
 )
 
 
@@ -87,6 +89,8 @@ class FullscreenCase:
             if self.enter("site button"):
                 self.leave("the site's button", self.press_fullscreen_button)
         self.evidence.save(self.case, "page-events.json", self.page_events())
+        self.check("Command-L opens the address field afterwards", self.browser.address_field_opens(),
+                   self.browser.desktop.session()["frontmost"])
 
     def page_events(self) -> list[dict]:
         pages = {self.player.page, self.player.host}
@@ -130,7 +134,7 @@ class FullscreenCase:
         self.check(f"a real click enters fullscreen ({label})",
                    bool(entered and entered["state"]["fullscreen"]),
                    entered["state"]["fullscreen"] if entered else self.refusal(started))
-        if not entered:
+        if not entered or not entered["state"]["fullscreen"]:
             return False
         time.sleep(max(0, started + HOLD_SECONDS - time.time()))
         image = self.shoot(f"3-{label}-after-{HOLD_SECONDS}s")
@@ -139,8 +143,13 @@ class FullscreenCase:
         kept = bool(state and state["fullscreen"]) and len(changes) == 1
         self.check(f"still fullscreen after {HOLD_SECONDS} seconds ({label})", kept,
                    {"fullscreen": state and state["fullscreen"], "changes": len(changes)})
-        self.check_presentation(label, image, state)
-        return bool(state and state["fullscreen"])
+        if kept:
+            self.check_presentation(label, image, state)
+        else:
+            self.evidence.not_tested(self.case, f"the screen and the way out ({label})", "fullscreen had already ended")
+            extra = [item["frame"] for item in self.browser.windows() if item["layer"] != 0]
+            self.check(f"the failed fullscreen leaves no floating window ({label})", not extra, extra)
+        return kept
 
     def refusal(self, since: float) -> list[str]:
         events = self.site.events(self.player.page, since=since)
@@ -191,4 +200,5 @@ def run(browser: Browser, evidence: Evidence) -> None:
         except (BrowserError, DesktopError) as error:
             case.shoot("9-stopped")
             evidence.check(case.case, "the case runs to its end", False, str(error))
+        browser.give_keyboard_back()
         browser.close_tab()  # A playing tab left behind would open picture-in-picture.

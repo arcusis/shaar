@@ -22,7 +22,8 @@ struct WindowFocusRestorationTests {
     window.keyState = true
 
     var session = BrowserSession.fresh()
-    let tabID = try #require(session.open(URL(string: "https://example.com/chat")!))
+    let openedTab = session.open(URL(string: "https://example.com/chat")!)
+    let tabID = try #require(openedTab)
     let store = BrowserStore(session: session)
     let events = BrowserRuntimeEvents(runtime: runtime)
     let engine = try BrowserEngine(
@@ -370,7 +371,8 @@ struct WindowFocusRestorationTests {
     window.keyState = true
 
     var session = BrowserSession.fresh()
-    let tabID = try #require(session.open(URL(string: "https://example.com/regular")!))
+    let openedTab = session.open(URL(string: "https://example.com/regular")!)
+    let tabID = try #require(openedTab)
     let store = BrowserStore(session: session)
     let engine = try BrowserEngine(
       events: BrowserRuntimeEvents(runtime: runtime), windowID: windowID, store: store,
@@ -540,7 +542,8 @@ struct WindowFocusRestorationTests {
     defer { runtime.windows[windowID]?.close() }
 
     var session = BrowserSession.fresh()
-    let tabID = try #require(session.open(URL(string: "https://maps.example/")!))
+    let openedTab = session.open(URL(string: "https://maps.example/")!)
+    let tabID = try #require(openedTab)
     let profileID = session.selectedSpace.profileID
     let store = BrowserStore(session: session)
     let events = BrowserRuntimeEvents(runtime: runtime)

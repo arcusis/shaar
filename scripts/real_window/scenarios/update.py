@@ -311,6 +311,9 @@ def save_and_quit_old_release(steps: Steps) -> None:
     for _ in DRAFT:
         press_key(steps.browser, "delete")
     steps.shoot("nothing-left-to-save")
+    draft_events = steps.site.events("unsaved", "draft")
+    last_draft = draft_events[-1]["data"]["value"] if draft_events else None
+    steps.check("clearing the draft field empties it before quitting", last_draft == "", last_draft)
     quit_old_release(steps, old)
 
 

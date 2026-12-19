@@ -33,7 +33,7 @@ Engines 63 to 68 ran the tests as follows:
 3. Gave the two WebUI test-data objects stand-in `webui_test_resources` grit files in the out directory.
 4. Ran the archive and link edges by hand, rebuilding their response files from `ninja -t compdb -x`.
 
-Result: 323 of 327 tests passed on engine 63, 325 of 329 on engine 64 and 328 of 332 on engine 65, 357 of 361 on engine 66 and 365 of 369 on engine 67. The 4 failures are keychain tests that expect the `Shaar Safe Storage` identity. Only the packed framework carries that name, because `rebrand-engine-framework.py` sets it; the raw test binary still reports `Chromium Safe Storage`.
+Result: 323 of 327 tests passed on engine 63, 325 of 329 on engine 64 and 328 of 332 on engine 65, 357 of 361 on engine 66, 365 of 369 on engine 67 and 378 of 382 on engine 68. The 4 failures are keychain tests that expect the `Shaar Safe Storage` identity. Only the packed framework carries that name, because `rebrand-engine-framework.py` sets it; the raw test binary still reports `Chromium Safe Storage`.
 
 ## Hardening notes
 

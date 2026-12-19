@@ -1,0 +1,142 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import Foundation
+import ShaarAgentProtocol
+import Testing
+
+@Suite("JSONValue and JSONRPCID")
+struct JSONValueTests {
+  @Test func jsonValueRoundTripsAllTypesAndAccessors() throws {
+    let original: JSONValue = .object([
+      "null": .null,
+      "flag": .bool(true),
+      "count": .int(42),
+      "ratio": .double(3.5),
+      "name": .string("shaar"),
+      "items": .array([.int(1), .string("two"), .bool(false)]),
+      "nested": .object(["key": .string("value")]),
+    ])
+
+    let encoded = try JSONEncoder().encode(original)
+    let decoded = try JSONDecoder().decode(JSONValue.self, from: encoded)
+    #expect(decoded == original)
+
+    #expect(decoded["null"]?.isNull == true)
+    #expect(decoded["flag"]?.boolValue == true)
+    #expect(decoded["flag"]?.intValue == nil)
+    #expect(decoded["count"]?.intValue == 42)
+    #expect(decoded["count"]?.doubleValue == 42.0)
+    #expect(decoded["count"]?.boolValue == nil)
+    #expect(decoded["ratio"]?.doubleValue == 3.5)
+    #expect(decoded["ratio"]?.intValue == nil)
+    #expect(decoded["name"]?.stringValue == "shaar")
+    #expect(decoded["items"]?[0]?.intValue == 1)
+    #expect(decoded["items"]?[1]?.stringValue == "two")
+    #expect(decoded["items"]?[2]?.boolValue == false)
+    #expect(decoded["items"]?[99] == nil)
+    #expect(decoded["items"]?[-1] == nil)
+    #expect(decoded["nested"]?["key"]?.stringValue == "value")
+    #expect(decoded["missing"] == nil)
+    #expect(decoded.objectValue?.count == 7)
+    #expect(decoded["items"]?.arrayValue?.count == 3)
+  }
+
+  @Test func jsonValueRejectsNonFiniteDoubles() {
+    #expect(throws: Error.self) {
+      _ = try JSONEncoder().encode(JSONValue.double(.nan))
+    }
+    #expect(throws: Error.self) {
+      _ = try JSONEncoder().encode(JSONValue.double(.infinity))
+    }
+  }
+
+  @Test func jsonRPCIDPreservesExactIntegerAndStringTypes() throws {
+    let intID = JSONRPCID.int(1)
+    let stringID = JSONRPCID.string("1")
+    #expect(intID != stringID)
+
+    let encodedInt = try JSONEncoder().encode(intID)
+    let encodedString = try JSONEncoder().encode(stringID)
+    #expect(String(decoding: encodedInt, as: UTF8.self) == "1")
+    #expect(String(decoding: encodedString, as: UTF8.self) == #""1""#)
+
+    let decodedInt = try JSONDecoder().decode(JSONRPCID.self, from: encodedInt)
+    let decodedString = try JSONDecoder().decode(JSONRPCID.self, from: encodedString)
+    #expect(decodedInt == .int(1))
+    #expect(decodedString == .string("1"))
+
+    let largeInt = JSONRPCID.int(9_007_199_254_740_991)
+    let roundTrippedLarge = try JSONDecoder().decode(
+      JSONRPCID.self, from: JSONEncoder().encode(largeInt))
+    #expect(roundTrippedLarge == largeInt)
+  }
+
+  @Test func jsonRPCIDRejectsBooleanAndNullValues() {
+    for invalid in ["true", "false", "null", "[]", "{}"] {
+      #expect(throws: Error.self) {
+        _ = try JSONDecoder().decode(JSONRPCID.self, from: Data(invalid.utf8))
+      }
+    }
+  }
+
+  @Test func nestingDepthAcceptsExactLimitAndRejectsDepthBombs() {
+    let depth32 = String(repeating: "[", count: 32) + String(repeating: "]", count: 32)
+    #expect(validateJSONNestingDepth(Data(depth32.utf8), maxDepth: 32))
+
+    let depth33 = String(repeating: "[", count: 33) + String(repeating: "]", count: 33)
+    #expect(!validateJSONNestingDepth(Data(depth33.utf8), maxDepth: 32))
+
+    let depthBombArrays = String(repeating: "[", count: 500) + String(repeating: "]", count: 500)
+    #expect(!validateJSONNestingDepth(Data(depthBombArrays.utf8)))
+
+    let depthBombObjects =
+      String(repeating: #"{"a":"#, count: 500) + "0" + String(repeating: "}", count: 500)
+    #expect(!validateJSONNestingDepth(Data(depthBombObjects.utf8)))
+  }
+
+  @Test func nestingDepthIgnoresBracesInsideStringsAndEscapes() {
+    let stringWithManyBraces =
+      #"{"text":"\#(String(repeating: "[{", count: 200))","escaped":"\"[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[","backslash":"\\","ok":true}"#
+    #expect(validateJSONNestingDepth(Data(stringWithManyBraces.utf8), maxDepth: 2))
+
+    // Escaped backslash immediately before closing quote ("\\") MUST terminate the string
+    // so subsequent nesting is still counted and depth bombs cannot bypass the scanner.
+    let bombAfterEscapedBackslash =
+      #"{"k":"\\","bomb":"# + String(repeating: "[", count: 500)
+      + String(repeating: "]", count: 500) + "}"
+    #expect(!validateJSONNestingDepth(Data(bombAfterEscapedBackslash.utf8), maxDepth: 32))
+
+    // Unbalanced leading closing brackets MUST fail immediately (no negative-depth bypass).
+    let negativeDepthBypass =
+      String(repeating: "]", count: 100) + String(repeating: "[", count: 40)
+      + String(repeating: "]", count: 40)
+    #expect(!validateJSONNestingDepth(Data(negativeDepthBypass.utf8), maxDepth: 32))
+    #expect(!validateJSONNestingDepth(Data("]]]]]][[[[[".utf8), maxDepth: 32))
+
+    // Raw NUL bytes anywhere in payload MUST be rejected.
+    #expect(!validateJSONNestingDepth(Data([0x7B, 0x00, 0x7D])))
+    #expect(!validateJSONNestingDepth(Data("{\"a\":\"\0\"}".utf8)))
+
+    // Unmatched brackets, unclosed strings, empty data, invalid UTF-8, and negative limits fail.
+    #expect(!validateJSONNestingDepth(Data("]".utf8)))
+    #expect(!validateJSONNestingDepth(Data("[[".utf8)))
+    #expect(!validateJSONNestingDepth(Data()))
+    #expect(!validateJSONNestingDepth(Data([0x7B, 0xFF, 0x7D])))
+    #expect(!validateJSONNestingDepth(Data("{}".utf8), maxDepth: -1))
+    #expect(!validateJSONNestingDepth(Data("{}".utf8), maxNodes: -1))
+  }
+
+  @Test func structuralNodeBudgetRejectsFlatArrayBomb() {
+    // 1 '[' + 5 '{' + 4 ',' = 10 structural nodes.
+    let smallFlat = Data("[{},{},{},{},{}]".utf8)
+    #expect(validateJSONNestingDepth(smallFlat, maxDepth: 32, maxNodes: 10))
+    #expect(!validateJSONNestingDepth(smallFlat, maxDepth: 32, maxNodes: 9))
+
+    // Exceeds default 65_536 node cap with shallow depth = 2 (flat-array throw-cascade DoS).
+    let flatBomb =
+      "[" + Array(repeating: "{}", count: 35_000).joined(separator: ",") + "]"
+    #expect(!validateJSONNestingDepth(Data(flatBomb.utf8)))
+  }
+}

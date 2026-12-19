@@ -46,7 +46,10 @@ SWIFT_TEST_CRASH_SETTLE_SECONDS = 5
 # A healthy hosted run goes at most about a minute without printing. A run silent for five minutes
 # is deadlocked: sample its threads and fail now instead of at the 30-minute job timeout.
 SWIFT_TEST_STALL_SECONDS = 300
-SPLIT_TEST_TARGETS = ("BrowserAppTests", "ShaarVerificationTests", "BrowserCoreTests", "ShaarEngineABITests")
+SPLIT_TEST_TARGETS = (
+    "BrowserAppTests", "ShaarVerificationTests", "BrowserCoreTests", "ShaarEngineABITests",
+    "ShaarAgentProtocolTests",
+)
 
 
 def require_hosted_mac() -> None:
@@ -143,7 +146,19 @@ TEST_PASSES = (
 )
 
 
-def test_commands(checks: Commands, *, cwd: Path = ROOT, scratch: str = ".build") -> int:
+def manifest_test_targets(root: Path) -> tuple[str, ...]:
+    """Read `.testTarget(name: ...)` declarations from `Package.swift` for coverage export."""
+    manifest = (root / "Package.swift").read_text(encoding="utf-8")
+    return tuple(re.findall(r'\.testTarget\(\s*name:\s*"([^"]+)"', manifest))
+
+
+def test_commands(
+    checks: Commands,
+    *,
+    cwd: Path = ROOT,
+    scratch: str = ".build",
+    split_targets: tuple[str, ...] = SPLIT_TEST_TARGETS,
+) -> int:
     flags = ["--scratch-path", scratch, "--jobs", "2", "--force-resolved-versions", "--enable-code-coverage",
              *ATOMIC_COVERAGE_COUNTERS]
     xunit = ["--xunit-output", str(checks.directory / "swift.xml")]
@@ -163,7 +178,7 @@ def test_commands(checks: Commands, *, cwd: Path = ROOT, scratch: str = ".build"
         if test_pass is not TEST_PASSES[-1]:
             earlier_profiles.append(checks.directory / f"{test_pass.name}.profdata")
             shutil.copyfile(coverage_path.parent / "default.profdata", earlier_profiles[-1])
-    merge_test_coverage(coverage_path, *earlier_profiles)
+    merge_test_coverage(coverage_path, *earlier_profiles, split_targets=split_targets)
     shutil.copyfile(coverage_path, checks.directory / "coverage.json")
     return checks.run("resolved-pins", ["git", "diff", "--exit-code", "--", "Package.resolved"])
 
@@ -180,11 +195,13 @@ def require_exact_test_cases(directory: Path, names: tuple[str, ...]) -> None:
         raise RuntimeError(f"Swift tests did not run exactly once each: {', '.join(names)}")
 
 
-def coverage_executables(products: Path) -> list[Path]:
+def coverage_executables(
+    products: Path, *, split_targets: tuple[str, ...] = SPLIT_TEST_TARGETS
+) -> list[Path]:
     # Swift Build produces one bundle per target, classic SwiftPM one per package.
     # Never silently export a subset of the targets or combine both layouts.
-    split = any((products / f"{name}.xctest").exists() for name in SPLIT_TEST_TARGETS)
-    targets = SPLIT_TEST_TARGETS if split else ("ArcusisBrowserPackageTests",)
+    split = any((products / f"{name}.xctest").exists() for name in split_targets)
+    targets = split_targets if split else ("ArcusisBrowserPackageTests",)
     executables = [products / f"{name}.xctest" / "Contents/MacOS" / name for name in targets]
     for executable in executables:
         if not executable.is_file():
@@ -192,10 +209,16 @@ def coverage_executables(products: Path) -> list[Path]:
     return executables
 
 
-def merge_test_coverage(coverage_path: Path, *earlier_profiles: Path) -> None:
+def merge_test_coverage(
+    coverage_path: Path,
+    *earlier_profiles: Path,
+    split_targets: tuple[str, ...] = SPLIT_TEST_TARGETS,
+) -> None:
     second_profile = coverage_path.parent / "default.profdata"
     merged_profile = coverage_path.parent / "combined.profdata"
-    executable, *additional = coverage_executables(coverage_path.parent.parent)
+    executable, *additional = coverage_executables(
+        coverage_path.parent.parent, split_targets=split_targets
+    )
     objects = [argument for path in additional for argument in ("-object", str(path))]
     subprocess.run(["xcrun", "llvm-profdata", "merge", "-sparse",
                     *map(str, earlier_profiles), str(second_profile), "-o", str(merged_profile)], check=True)
@@ -218,7 +241,12 @@ def build_base_coverage(checks: Commands) -> None:
     archive.unlink()
     repair_legacy_coverage_base(base)
     repair_async_popup_probe_yield(base)
-    if test_commands(checks, cwd=base, scratch=str(ROOT / "build/swiftpm/coverage-base")):
+    if test_commands(
+        checks,
+        cwd=base,
+        scratch=str(ROOT / "build/swiftpm/coverage-base"),
+        split_targets=manifest_test_targets(base),
+    ):
         raise RuntimeError("Baseline coverage build/tests failed")
 
 

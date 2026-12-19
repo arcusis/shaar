@@ -210,6 +210,38 @@
       "kind": "home-path",
       "value": "/home/runner",
       "reason": "Home directory of hosted CI runners"
+    },
+    {
+      "kind": "host",
+      "value": "example.local",
+      "reason": "Synthetic non-routable local-network suffix fixture for SSRF network-scope tests",
+      "paths": [
+        "Tests/ShaarAgentProtocolTests/AgentURLPolicyTests.swift"
+      ]
+    },
+    {
+      "kind": "host",
+      "value": "example.internal",
+      "reason": "Synthetic non-routable local-network suffix fixture for SSRF network-scope tests",
+      "paths": [
+        "Tests/ShaarAgentProtocolTests/AgentURLPolicyTests.swift"
+      ]
+    },
+    {
+      "kind": "host",
+      "value": "example.home.arpa",
+      "reason": "Synthetic non-routable local-network suffix fixture for SSRF network-scope tests",
+      "paths": [
+        "Tests/ShaarAgentProtocolTests/AgentURLPolicyTests.swift"
+      ]
+    },
+    {
+      "kind": "host",
+      "value": "example.lan",
+      "reason": "Synthetic non-routable local-network suffix fixture for SSRF network-scope tests",
+      "paths": [
+        "Tests/ShaarAgentProtocolTests/AgentURLPolicyTests.swift"
+      ]
     }
   ]
 }

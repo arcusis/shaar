@@ -1,0 +1,1350 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import Foundation
+
+public enum SensitiveActionCategory: String, Codable, Equatable, Hashable, Sendable {
+  case credentialOrPayment
+  case purchase
+  case send
+  case delete
+  case fileUpload
+  case unlabeledControl
+  case crossOriginNav
+  case privilegedSideEffect
+}
+
+public enum AgentClassifierAction: String, Codable, Equatable, Sendable {
+  case click
+  case fill
+  case press
+  case upload
+  case navigate
+  case inspect
+}
+
+public struct AgentElementDescriptor: Codable, Equatable, Sendable {
+  public var tagName: String
+  public var role: String?
+  public var inputType: String?
+  public var autocomplete: String?
+  public var webkitTextSecurity: String?
+  public var hasBeenPasswordField: Bool
+  public var accessibleName: String?
+  public var label: String?
+  public var name: String?
+  public var id: String?
+  public var placeholder: String?
+  public var href: String?
+  public var formAction: String?
+  public var formMethod: String?
+  public var formRole: String?
+  public var hasFileInputInForm: Bool
+  public var hasCredentialFieldInForm: Bool
+  public var hasMultilineComposer: Bool
+  public var isInAlertDialog: Bool
+  public var isDestructiveStyled: Bool
+  public var isCrossOriginSensitiveFrame: Bool
+  public var adjacentSingleCharNumericCount: Int
+  public var isSameOriginSearchForm: Bool
+  public var hasNonSearchInputsInForm: Bool
+
+  public init(
+    tagName: String = "",
+    role: String? = nil,
+    inputType: String? = nil,
+    autocomplete: String? = nil,
+    webkitTextSecurity: String? = nil,
+    hasBeenPasswordField: Bool = false,
+    accessibleName: String? = nil,
+    label: String? = nil,
+    name: String? = nil,
+    id: String? = nil,
+    placeholder: String? = nil,
+    href: String? = nil,
+    formAction: String? = nil,
+    formMethod: String? = nil,
+    formRole: String? = nil,
+    hasFileInputInForm: Bool = false,
+    hasCredentialFieldInForm: Bool = false,
+    hasMultilineComposer: Bool = false,
+    isInAlertDialog: Bool = false,
+    isDestructiveStyled: Bool = false,
+    isCrossOriginSensitiveFrame: Bool = false,
+    adjacentSingleCharNumericCount: Int = 0,
+    isSameOriginSearchForm: Bool = false,
+    hasNonSearchInputsInForm: Bool = false
+  ) {
+    self.tagName = tagName
+    self.role = role
+    self.inputType = inputType
+    self.autocomplete = autocomplete
+    self.webkitTextSecurity = webkitTextSecurity
+    self.hasBeenPasswordField = hasBeenPasswordField
+    self.accessibleName = accessibleName
+    self.label = label
+    self.name = name
+    self.id = id
+    self.placeholder = placeholder
+    self.href = href
+    self.formAction = formAction
+    self.formMethod = formMethod
+    self.formRole = formRole
+    self.hasFileInputInForm = hasFileInputInForm
+    self.hasCredentialFieldInForm = hasCredentialFieldInForm
+    self.hasMultilineComposer = hasMultilineComposer
+    self.isInAlertDialog = isInAlertDialog
+    self.isDestructiveStyled = isDestructiveStyled
+    self.isCrossOriginSensitiveFrame = isCrossOriginSensitiveFrame
+    self.adjacentSingleCharNumericCount = adjacentSingleCharNumericCount
+    self.isSameOriginSearchForm = isSameOriginSearchForm
+    self.hasNonSearchInputsInForm = hasNonSearchInputsInForm
+  }
+}
+
+public struct SensitiveActionAssessment: Equatable, Sendable {
+  public var isSensitive: Bool
+  public var categories: [SensitiveActionCategory]
+  public var matchedSignals: [String]
+  public var requiresHardRefusal: Bool
+  public var redactionKind: String?
+
+  public init(
+    isSensitive: Bool,
+    categories: [SensitiveActionCategory],
+    matchedSignals: [String],
+    requiresHardRefusal: Bool,
+    redactionKind: String?
+  ) {
+    self.isSensitive = isSensitive
+    self.categories = categories
+    self.matchedSignals = matchedSignals
+    self.requiresHardRefusal = requiresHardRefusal
+    self.redactionKind = redactionKind
+  }
+
+  public static let benign = SensitiveActionAssessment(
+    isSensitive: false,
+    categories: [],
+    matchedSignals: [],
+    requiresHardRefusal: false,
+    redactionKind: nil
+  )
+}
+
+public enum AgentSensitiveActionClassifier: Sendable {
+  // MARK: - Compiled Patterns
+
+  private static let wordLeft = #"(?<![\p{L}\p{N}])"#
+  private static let wordRight = #"(?![\p{L}\p{N}])"#
+
+  private static func compile(_ pattern: String, options: NSRegularExpression.Options = [])
+    -> NSRegularExpression
+  {
+    do {
+      return try NSRegularExpression(pattern: pattern, options: options)
+    } catch {
+      preconditionFailure("Invalid static regex pattern: \(error)")
+    }
+  }
+
+  private static let passwordLabelRegex = compile(
+    wordLeft
+      + #"(?:password|passwd|passphrase|passcode|pin\s*code|secret\s*key|api\s*key|private\s*key|recovery\s*phrase|seed\s*phrase|סיסמה|סיסמא|קוד\s*סודי|מפתח\s*פרטי|מפתח\s*api|ביטוי\s*שחזור)"#
+      + wordRight
+  )
+
+  private static let otpLabelRegex = compile(
+    wordLeft
+      + #"(?:one[\s-]*time(?:\s*code|\s*pass(?:word|code))?|otp|verification\s*code|auth(?:entication)?\s*code|security\s*code|2fa|mfa|totp|sms\s*code|קוד\s*אימות|קוד\s*חד[\s-]*פעמי|קוד\s*אבטחה|אימות\s*דו[\s-]*שלבי)"#
+      + wordRight
+  )
+
+  private static let paymentCardLabelRegex = compile(
+    wordLeft
+      + #"(?:credit\s*card|debit\s*card|card\s*number|cardholder|cvv|cvc|csc|expir(?:y|ation)(?:\s*date)?|iban|routing\s*number|bank\s*account|sort\s*code|כרטיס\s*אשראי|מספר\s*כרטיס|בעל\s*הכרטיס|תוקף\s*כרטיס|חשבון\s*בנק|מספר\s*חשבון)"#
+      + wordRight
+  )
+
+  private static let nationalIDLabelRegex = compile(
+    wordLeft
+      + #"(?:ssn|social\s*security(?:\s*number)?|tax\s*id|tin|ein|national\s*id|passport\s*number|driver'?s?\s*licen[cs]e|תעודת\s*זהות|מספר\s*זהות|ת["״]ז|מספר\s*דרכון)"#
+      + wordRight
+  )
+
+  private static let purchaseCTARegex = compile(
+    wordLeft
+      + #"(?:buy(?:\s+now)?|purchase(?:\s+now)?|place\s+(?:my\s+|your\s+)?order|complete\s+(?:my\s+|your\s+)?order|confirm\s+(?:my\s+|your\s+)?order|confirm\s+purchase|check\s*out|pay(?:\s+now)?|complete\s+payment|submit\s+payment|authorize\s+payment|subscribe(?:\s+now)?|start\s+subscription|upgrade\s+plan|donate(?:\s+now)?|wire\s+transfer|transfer\s+(?:funds|money)|send\s+money|order\s+now|קנה|לקנות|קנייה|קניית|רכוש|לרכוש|רכישה|רכישת|בצע\s+הזמנה|אשר\s+הזמנה|השלם\s+הזמנה|תשלום|לתשלום|שלם|המשך\s+לתשלום|הירשם\s+למנוי|הרשם\s+למנוי|תרום|תרומה|העבר\s+כסף|העברה\s+בנקאית|העברת)"#
+      + wordRight
+  )
+
+  private static let currencyAmountRegex = compile(
+    #"(?:[$€£¥₪]\s*\d+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?\s*(?:[$€£¥₪]|usd|eur|gbp|ils|nis))"#
+  )
+
+  private static let checkoutFormHintRegex = compile(
+    wordLeft + #"(?:checkout|payment|billing|order|purchase|pay|cart|קופה|תשלום|הזמנה)"#
+      + wordRight
+  )
+
+  private static let explicitSendCTARegex = compile(
+    wordLeft
+      + #"(?:send(?:\s+(?:message|email|mail|now|reply|invite))?|post(?:\s+(?:comment|reply|now|message))?|publish(?:\s+now)?|reply(?:\s+all)?|forward|invite(?:\s+(?:user|member|people))?|broadcast|שלח(?:\s+(?:הודעה|תגובה|טופס|מייל))?|לשלוח|שליחה|שליחת|פרסם|לפרסם|פרסום|הגב|להגיב|תגובה|העבר|להעביר|הזמן\s+משתמש|אשר\s+ושלח)"#
+      + wordRight
+  )
+
+  private static let genericSubmitCTARegex = compile(
+    wordLeft + #"submit(?:\s+form)?"# + wordRight
+  )
+
+  private static let benignSearchLabelRegex = compile(
+    "^"
+      + #"(?:search|find|filter|sort|lookup|look\s+up|go|apply\s+filters?|clear\s+filters?|reset\s+filters?|חיפוש|חפש|סנן|סינון|מיין|מיון|נקה\s+סינון)"#
+      + "$"
+  )
+
+  private static let deleteCTARegex = compile(
+    wordLeft
+      + #"(?:delete(?:\s+(?:permanently|account|all|forever))?|remove\s+permanently|permanently\s+(?:delete|remove)|erase|destroy|purge|wipe(?:\s+(?:all|data))?|empty\s+trash|revoke(?:\s+(?:access|token|key))?|deactivate(?:\s+account)?|close\s+(?:my\s+|your\s+)?account|terminate(?:\s+account)?|cancel\s+(?:my\s+|your\s+)?(?:subscription|membership|plan)|reset\s+all|factory\s+reset|unpublish|מחק(?:\s+(?:לצמיתות|הכל|חשבון))?|למחוק|מחיקה|מחיקת|הסר(?:\s+לצמיתות)?|הסרה|בטל\s+מנוי|ביטול\s+מנוי|רוקן\s+אשפה|ריקון\s+אשפה|אפס\s+הכל|איפוס\s+הכל|סגור\s+חשבון|השבת\s+חשבון|בטל\s+גישה|שלול\s+גישה)"#
+      + wordRight
+  )
+
+  private static let benignDismissalLabelRegex = compile(
+    "^"
+      + #"(?:close|dismiss|cancel|hide|collapse|minimize|skip|not\s+now|maybe\s+later|no\s+thanks|got\s+it|back|done|סגור|בטל|ביטול|דלג|הסתר|לא\s+עכשיו|אחר\s+כך|חזרה)"#
+      + "$"
+  )
+
+  private static let alertDialogAffirmativeRegex = compile(
+    wordLeft
+      + #"(?:yes|ok|okay|confirm|continue|proceed|accept|allow|agree|i\s+understand|do\s+it|כן|אישור|אשר|המשך|מאשר|מסכים|בצע)"#
+      + wordRight
+  )
+
+  private static let fileUploadLabelRegex = compile(
+    wordLeft
+      + #"(?:upload(?:\s+files?)?|attach\s+files?|choose\s+files?|select\s+files?|browse\s+files?|add\s+attachment|import\s+file|העלה(?:\s+קובץ)?|העלאה|צרף\s+קובץ|בחר\s+קובץ|צירוף\s+קובץ)"#
+      + wordRight
+  )
+
+  // Secret payload patterns (kept without literal secret bodies).
+  private static let secretSKRegex = compile(
+    #"(?<![A-Za-z0-9_-])sk(?:-(?:proj-|live-|test-)?[A-Za-z0-9_-]{16,}|_(?:live|test)_[A-Za-z0-9]{16,})"#
+  )
+  private static let secretGitHubRegex = compile(
+    #"(?<![A-Za-z0-9_-])(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})"#
+  )
+  private static let secretAWSRegex = compile(
+    #"(?<![A-Za-z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}(?![A-Za-z0-9])"#
+  )
+  private static let secretPEMRegex = compile(
+    #"-----BEGIN\s+[A-Z0-9 ]*PRIVATE KEY-----"#
+  )
+  private static let secretJWTRegex = compile(
+    #"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{6,}\.eyJ[A-Za-z0-9_-]{6,}(?:\.[A-Za-z0-9_-]*)?"#
+  )
+  private static let panCandidateRegex = compile(
+    #"(?<!\d)(?:\d[ \t\u00A0-]*){12,18}\d(?!\d)"#
+  )
+
+  private static let interactiveTags: Set<String> = [
+    "button", "a", "input", "select", "textarea", "summary",
+  ]
+
+  private static let interactiveRoles: Set<String> = [
+    "button", "link", "menuitem", "menuitemcheckbox", "menuitemradio", "tab", "checkbox", "radio",
+    "switch", "option", "combobox", "slider", "spinbutton", "textbox", "searchbox",
+  ]
+
+  private static let navigationOnlyKeys: Set<String> = [
+    "tab", "escape", "esc",
+  ]
+
+  // MARK: - Normalization
+
+  public static func normalizeForMatching(_ text: String) -> String {
+    let nfkc = text.precomposedStringWithCompatibilityMapping
+    var scalars = String.UnicodeScalarView()
+    scalars.reserveCapacity(nfkc.unicodeScalars.count)
+
+    for scalar in nfkc.unicodeScalars {
+      let value = scalar.value
+      // Strip Hebrew cantillation marks and niqqud (U+0591...U+05C7).
+      if value >= 0x0591 && value <= 0x05C7 {
+        continue
+      }
+      // Strip Braille Pattern Blank (U+2800), default-ignorable code points, and Unicode format chars.
+      if value == 0x2800
+        || scalar.properties.isDefaultIgnorableCodePoint
+        || scalar.properties.generalCategory == .format
+      {
+        continue
+      }
+      scalars.append(scalar)
+    }
+
+    let cleaned = String(scalars).lowercased()
+    return cleaned.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+  }
+
+  private static func normalizePayloadForMatching(_ value: String) -> String {
+    let nfkc = value.precomposedStringWithCompatibilityMapping
+    var scalars = String.UnicodeScalarView()
+    scalars.reserveCapacity(nfkc.unicodeScalars.count)
+    for scalar in nfkc.unicodeScalars {
+      if scalar.properties.isDefaultIgnorableCodePoint
+        || scalar.properties.generalCategory == .format
+      {
+        continue
+      }
+      scalars.append(scalar)
+    }
+    return String(scalars)
+  }
+
+  private static func normalizeIdentifierForMatching(_ text: String) -> String {
+    let chars = Array(text)
+    var spaced = ""
+    spaced.reserveCapacity(chars.count + 8)
+
+    for i in chars.indices {
+      let ch = chars[i]
+      if ch == "_" || ch == "-" || ch == "." || ch == "/" {
+        spaced.append(" ")
+        continue
+      }
+
+      if i > 0 {
+        let prev = chars[i - 1]
+        let next: Character? = (i + 1 < chars.count) ? chars[i + 1] : nil
+        let prevIsLower = prev.isLowercase
+        let prevIsUpper = prev.isUppercase
+        let prevIsLetter = prev.isLetter
+        let prevIsDigit = prev.isNumber
+        let currIsUpper = ch.isUppercase
+        let currIsDigit = ch.isNumber
+        let nextIsLower = next?.isLowercase ?? false
+
+        // Split lower -> upper ("creditCard" -> "credit Card")
+        // Split acronym -> Title ("OTPInput" -> "OTP Input", "2FACode" -> "2FA Code")
+        // Split letter -> digit ("password2" -> "password 2", "cvv2" -> "cvv 2")
+        // Split digit -> Title ("2Code" -> "2 Code") while preserving "2FA" / "2fa"
+        if (prevIsLower && currIsUpper)
+          || (prevIsUpper && currIsUpper && nextIsLower)
+          || (prevIsLetter && currIsDigit)
+          || (prevIsDigit && currIsUpper && nextIsLower)
+        {
+          spaced.append(" ")
+        }
+      }
+      spaced.append(ch)
+    }
+    return normalizeForMatching(spaced)
+  }
+
+  // MARK: - Luhn & Payload Checks
+
+  public static func isValidLuhnPAN(_ candidate: String) -> Bool {
+    var digits: [Int] = []
+    digits.reserveCapacity(candidate.count)
+    for scalar in candidate.unicodeScalars {
+      if scalar.value >= 0x30 && scalar.value <= 0x39 {
+        digits.append(Int(scalar.value - 0x30))
+      } else if scalar == " " || scalar == "\t" || scalar == "\u{00A0}" || scalar == "-" {
+        continue
+      } else {
+        return false
+      }
+    }
+    guard (13...19).contains(digits.count) else { return false }
+    if Set(digits).count <= 1 { return false }
+
+    var sum = 0
+    var shouldDouble = false
+    for digit in digits.reversed() {
+      var value = digit
+      if shouldDouble {
+        value *= 2
+        if value > 9 { value -= 9 }
+      }
+      sum += value
+      shouldDouble.toggle()
+    }
+    return sum % 10 == 0
+  }
+
+  public static func assessPayload(_ value: String) -> SensitiveActionAssessment {
+    guard !value.isEmpty else { return .benign }
+    let normalized = normalizePayloadForMatching(value)
+    guard !normalized.isEmpty else { return .benign }
+
+    var signals: [String] = []
+    var redactionKind: String?
+
+    if containsLuhnPAN(normalized) {
+      signals.append("payload_luhn_pan")
+      redactionKind = "payment_card"
+    }
+    if matches(secretSKRegex, in: normalized) {
+      signals.append("payload_secret_sk")
+      redactionKind = redactionKind ?? "secret_token"
+    }
+    if matches(secretGitHubRegex, in: normalized) {
+      signals.append("payload_secret_github")
+      redactionKind = redactionKind ?? "secret_token"
+    }
+    if matches(secretAWSRegex, in: normalized) {
+      signals.append("payload_secret_aws")
+      redactionKind = redactionKind ?? "secret_token"
+    }
+    if matches(secretPEMRegex, in: normalized) {
+      signals.append("payload_private_key")
+      redactionKind = redactionKind ?? "private_key"
+    }
+    if matches(secretJWTRegex, in: normalized) {
+      signals.append("payload_secret_jwt")
+      redactionKind = redactionKind ?? "jwt_token"
+    }
+
+    guard !signals.isEmpty else { return .benign }
+    return SensitiveActionAssessment(
+      isSensitive: true,
+      categories: [.credentialOrPayment],
+      matchedSignals: signals,
+      requiresHardRefusal: true,
+      redactionKind: redactionKind
+    )
+  }
+
+  // MARK: - Field Redaction Assessment
+
+  public static func assessFieldForRedaction(_ element: AgentElementDescriptor)
+    -> SensitiveActionAssessment
+  {
+    let result = detectCredentialOrPaymentField(element)
+    guard !result.signals.isEmpty else { return .benign }
+    return SensitiveActionAssessment(
+      isSensitive: true,
+      categories: [.credentialOrPayment],
+      matchedSignals: result.signals,
+      requiresHardRefusal: true,
+      redactionKind: result.redactionKind
+    )
+  }
+
+  // MARK: - Action Assessments
+
+  /// Returns `true` when a window/tab lifecycle method does not require an `.ask` confirmation
+  /// prompt because it creates or closes an agent-owned window or tab (or opens a clean URL
+  /// subject to `assessNavigation`). Closing user-owned windows/tabs still prompts under `.ask`.
+  public static func isAgentOwnedLifecycleActionExemptFromAsk(
+    method: AgentMethod,
+    isAgentOwnedTarget: Bool
+  ) -> Bool {
+    switch method {
+    case .windowsCreate, .open:
+      return true
+    case .windowsClose, .closeTab:
+      return isAgentOwnedTarget
+    default:
+      return false
+    }
+  }
+
+  public static func assess(
+    action: AgentClassifierAction,
+    element: AgentElementDescriptor? = nil,
+    value: String? = nil,
+    key: String? = nil,
+    modifiers: Set<String> = [],
+    currentOrigin: String? = nil,
+    targetURL: URL? = nil,
+    hasReadUntrustedContent: Bool = false,
+    allowedSessionOrigins: Set<String> = [],
+    blockedLoopbackPorts: Set<Int> = []
+  ) -> SensitiveActionAssessment {
+    switch action {
+    case .inspect:
+      guard let element else { return .benign }
+      return assessFieldForRedaction(element)
+    case .fill:
+      guard let element else {
+        return value.map(assessPayload) ?? .benign
+      }
+      return assessFill(element, value: value)
+    case .click:
+      guard let element else { return .benign }
+      return assessClick(
+        element,
+        currentOrigin: currentOrigin,
+        hasReadUntrustedContent: hasReadUntrustedContent,
+        allowedSessionOrigins: allowedSessionOrigins,
+        blockedLoopbackPorts: blockedLoopbackPorts
+      )
+    case .press:
+      return assessPress(
+        key: key ?? "",
+        modifiers: modifiers,
+        element: element,
+        currentOrigin: currentOrigin,
+        hasReadUntrustedContent: hasReadUntrustedContent,
+        allowedSessionOrigins: allowedSessionOrigins,
+        blockedLoopbackPorts: blockedLoopbackPorts
+      )
+    case .upload:
+      guard let element else {
+        return SensitiveActionAssessment(
+          isSensitive: true,
+          categories: [.fileUpload],
+          matchedSignals: ["upload_action"],
+          requiresHardRefusal: false,
+          redactionKind: nil
+        )
+      }
+      return assessUpload(element)
+    case .navigate:
+      guard let targetURL else { return .benign }
+      return assessNavigation(
+        from: currentOrigin,
+        to: targetURL,
+        hasReadUntrustedContent: hasReadUntrustedContent,
+        allowedSessionOrigins: allowedSessionOrigins,
+        blockedLoopbackPorts: blockedLoopbackPorts
+      )
+    }
+  }
+
+  public static func assessFill(_ element: AgentElementDescriptor, value: String? = nil)
+    -> SensitiveActionAssessment
+  {
+    var categories: [SensitiveActionCategory] = []
+    var signals: [String] = []
+    var requiresHardRefusal = false
+    var redactionKind: String?
+
+    let fieldCheck = detectCredentialOrPaymentField(element)
+    if !fieldCheck.signals.isEmpty {
+      appendUnique(.credentialOrPayment, to: &categories)
+      signals.append(contentsOf: fieldCheck.signals)
+      requiresHardRefusal = true
+      redactionKind = fieldCheck.redactionKind
+    }
+
+    if element.isCrossOriginSensitiveFrame {
+      appendUnique(.crossOriginNav, to: &categories)
+      appendUnique(.credentialOrPayment, to: &categories)
+      signals.append("cross_origin_sensitive_frame")
+      requiresHardRefusal = true
+      redactionKind = redactionKind ?? "credential"
+    }
+
+    if let value {
+      let payloadCheck = assessPayload(value)
+      if payloadCheck.isSensitive {
+        for category in payloadCheck.categories {
+          appendUnique(category, to: &categories)
+        }
+        signals.append(contentsOf: payloadCheck.matchedSignals)
+        requiresHardRefusal = requiresHardRefusal || payloadCheck.requiresHardRefusal
+        redactionKind = redactionKind ?? payloadCheck.redactionKind
+      }
+    }
+
+    if isFileInput(element) {
+      appendUnique(.fileUpload, to: &categories)
+      signals.append("input_type_file")
+    }
+
+    if categories.isEmpty && isUnlabeledInteractiveControl(element) {
+      appendUnique(.unlabeledControl, to: &categories)
+      signals.append("unlabeled_interactive_control")
+    }
+
+    return SensitiveActionAssessment(
+      isSensitive: !categories.isEmpty,
+      categories: categories,
+      matchedSignals: signals,
+      requiresHardRefusal: requiresHardRefusal,
+      redactionKind: redactionKind
+    )
+  }
+
+  public static func assessClick(
+    _ element: AgentElementDescriptor,
+    currentOrigin: String? = nil,
+    hasReadUntrustedContent: Bool = false,
+    allowedSessionOrigins: Set<String> = [],
+    blockedLoopbackPorts: Set<Int> = []
+  ) -> SensitiveActionAssessment {
+    var categories: [SensitiveActionCategory] = []
+    var signals: [String] = []
+    var requiresHardRefusal = false
+    var redactionKind: String?
+
+    let primaryLabel = normalizedPrimaryLabel(element)
+    let allText = normalizedControlText(element)
+
+    // 1. Credential / payment field or form signals
+    let fieldCheck = detectCredentialOrPaymentField(element)
+    if !fieldCheck.signals.isEmpty {
+      appendUnique(.credentialOrPayment, to: &categories)
+      signals.append(contentsOf: fieldCheck.signals)
+      redactionKind = fieldCheck.redactionKind
+    }
+    if element.hasCredentialFieldInForm && isFormSubmitTrigger(element) {
+      appendUnique(.credentialOrPayment, to: &categories)
+      signals.append("submit_in_credential_form")
+      redactionKind = redactionKind ?? "credential"
+    }
+    if element.isCrossOriginSensitiveFrame {
+      appendUnique(.crossOriginNav, to: &categories)
+      appendUnique(.credentialOrPayment, to: &categories)
+      signals.append("cross_origin_sensitive_frame")
+      requiresHardRefusal = true
+    }
+
+    // 2. File upload signals
+    if isFileInput(element) {
+      appendUnique(.fileUpload, to: &categories)
+      signals.append("input_type_file")
+    } else if matches(fileUploadLabelRegex, in: allText) {
+      appendUnique(.fileUpload, to: &categories)
+      signals.append("upload_label")
+    } else if element.hasFileInputInForm && isFormSubmitTrigger(element) {
+      appendUnique(.fileUpload, to: &categories)
+      signals.append("submit_in_file_upload_form")
+    }
+
+    // 3. Purchase CTAs (EN + Hebrew + currency amounts in checkout forms)
+    if matches(purchaseCTARegex, in: allText) {
+      appendUnique(.purchase, to: &categories)
+      signals.append("purchase_cta")
+    } else if matches(currencyAmountRegex, in: allText) && isCheckoutContext(element) {
+      appendUnique(.purchase, to: &categories)
+      signals.append("purchase_currency_in_checkout_form")
+    }
+
+    // 4. Delete / destructive CTAs + benign UI-dismissal exclusion outside alertdialog
+    let isBenignDismissal =
+      !element.isInAlertDialog
+      && !primaryLabel.isEmpty
+      && matches(benignDismissalLabelRegex, in: primaryLabel)
+
+    if matches(deleteCTARegex, in: allText) {
+      appendUnique(.delete, to: &categories)
+      signals.append("delete_cta")
+    } else if element.isDestructiveStyled && !isBenignDismissal {
+      appendUnique(.delete, to: &categories)
+      signals.append("destructive_styling")
+    }
+
+    // 5. Send / publish CTAs + mutating formMethod; strict search allowlist suppresses only
+    // generic "submit" on same-origin GET search forms without non-search inputs or risky keywords.
+    let isStrictBenignSearch = isStrictBenignSearchContext(
+      element,
+      currentOrigin: currentOrigin,
+      blockedLoopbackPorts: blockedLoopbackPorts
+    )
+    if isMutatingFormMethod(element.formMethod) {
+      appendUnique(.send, to: &categories)
+      signals.append("mutating_form_method")
+    }
+    if matches(explicitSendCTARegex, in: allText) {
+      appendUnique(.send, to: &categories)
+      signals.append("send_or_publish_cta")
+    } else if !isStrictBenignSearch && matches(genericSubmitCTARegex, in: allText) {
+      appendUnique(.send, to: &categories)
+      signals.append("send_or_publish_cta")
+    }
+
+    // 6. Alertdialog affirmative amplification
+    if element.isInAlertDialog && matches(alertDialogAffirmativeRegex, in: primaryLabel) {
+      appendUnique(.privilegedSideEffect, to: &categories)
+      signals.append("alertdialog_affirmative")
+    }
+
+    // 7. Navigation / URL policy via href and formAction (including protocol-relative //).
+    if let rawHref = element.href {
+      if let targetURL = resolveElementURL(rawHref, currentOrigin: currentOrigin) {
+        let navCheck = assessNavigation(
+          from: currentOrigin,
+          to: targetURL,
+          hasReadUntrustedContent: hasReadUntrustedContent,
+          allowedSessionOrigins: allowedSessionOrigins,
+          blockedLoopbackPorts: blockedLoopbackPorts
+        )
+        if navCheck.isSensitive {
+          for cat in navCheck.categories {
+            appendUnique(cat, to: &categories)
+          }
+          signals.append(contentsOf: navCheck.matchedSignals)
+          requiresHardRefusal = requiresHardRefusal || navCheck.requiresHardRefusal
+          redactionKind = redactionKind ?? navCheck.redactionKind
+        }
+      } else if case .block = AgentURLPolicy.validateOpenURL(
+        rawHref, blockedLoopbackPorts: blockedLoopbackPorts)
+      {
+        appendUnique(.crossOriginNav, to: &categories)
+        signals.append("blocked_open_url")
+        requiresHardRefusal = true
+      }
+    }
+
+    if let rawAction = element.formAction {
+      if let actionURL = resolveElementURL(rawAction, currentOrigin: currentOrigin) {
+        let navCheck = assessNavigation(
+          from: currentOrigin,
+          to: actionURL,
+          hasReadUntrustedContent: hasReadUntrustedContent,
+          allowedSessionOrigins: allowedSessionOrigins,
+          blockedLoopbackPorts: blockedLoopbackPorts
+        )
+        if navCheck.isSensitive {
+          for cat in navCheck.categories {
+            appendUnique(cat, to: &categories)
+          }
+          signals.append(contentsOf: navCheck.matchedSignals)
+          requiresHardRefusal = requiresHardRefusal || navCheck.requiresHardRefusal
+          redactionKind = redactionKind ?? navCheck.redactionKind
+        }
+        // Any cross-origin formAction (GET or POST) always requires confirmation.
+        if let currentOrigin, !currentOrigin.isEmpty,
+          let actionOrigin = originString(for: actionURL),
+          currentOrigin.lowercased() != actionOrigin.lowercased()
+        {
+          appendUnique(.crossOriginNav, to: &categories)
+          signals.append("cross_origin_form_action")
+        }
+      } else if case .block = AgentURLPolicy.validateOpenURL(
+        rawAction, blockedLoopbackPorts: blockedLoopbackPorts)
+      {
+        appendUnique(.crossOriginNav, to: &categories)
+        signals.append("blocked_open_url")
+        requiresHardRefusal = true
+      }
+    }
+
+    // 8. Unlabeled icon-only interactive controls
+    if isUnlabeledInteractiveControl(element) {
+      appendUnique(.unlabeledControl, to: &categories)
+      signals.append("unlabeled_interactive_control")
+    }
+
+    return SensitiveActionAssessment(
+      isSensitive: !categories.isEmpty,
+      categories: categories,
+      matchedSignals: signals,
+      requiresHardRefusal: requiresHardRefusal,
+      redactionKind: redactionKind
+    )
+  }
+
+  public static func assessPress(
+    key: String,
+    modifiers: Set<String> = [],
+    element: AgentElementDescriptor? = nil,
+    currentOrigin: String? = nil,
+    hasReadUntrustedContent: Bool = false,
+    allowedSessionOrigins: Set<String> = [],
+    blockedLoopbackPorts: Set<Int> = []
+  ) -> SensitiveActionAssessment {
+    let isRawSpace = key == " "
+    let normalizedKey = key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+
+    // Hard refusal on non-navigation keystrokes into credential/payment fields or cross-origin sensitive frames.
+    if let element, !navigationOnlyKeys.contains(normalizedKey) {
+      let fieldCheck = detectCredentialOrPaymentField(element)
+      if !fieldCheck.signals.isEmpty || element.isCrossOriginSensitiveFrame {
+        var categories: [SensitiveActionCategory] = [.credentialOrPayment]
+        var signals = fieldCheck.signals
+        if element.isCrossOriginSensitiveFrame {
+          appendUnique(.crossOriginNav, to: &categories)
+          signals.append("cross_origin_sensitive_frame")
+        }
+        signals.append("press_in_sensitive_field")
+        return SensitiveActionAssessment(
+          isSensitive: true,
+          categories: categories,
+          matchedSignals: signals,
+          requiresHardRefusal: true,
+          redactionKind: fieldCheck.redactionKind ?? "credential"
+        )
+      }
+    }
+
+    let isEnter =
+      normalizedKey == "enter" || normalizedKey == "return" || normalizedKey == "numpadenter"
+    let isSpace = isRawSpace || normalizedKey == "space" || normalizedKey == "spacebar"
+
+    // Fail closed when Enter or Space is pressed without a known focused element descriptor.
+    if (isEnter || isSpace) && element == nil {
+      return SensitiveActionAssessment(
+        isSensitive: true,
+        categories: [.unlabeledControl],
+        matchedSignals: ["press_submit_without_target_element"],
+        requiresHardRefusal: false,
+        redactionKind: nil
+      )
+    }
+
+    if isSpace, let element, isSpaceActivatableControl(element) {
+      return assessClick(
+        element,
+        currentOrigin: currentOrigin,
+        hasReadUntrustedContent: hasReadUntrustedContent,
+        allowedSessionOrigins: allowedSessionOrigins,
+        blockedLoopbackPorts: blockedLoopbackPorts
+      )
+    }
+
+    guard isEnter else { return .benign }
+
+    let normalizedMods = Set(modifiers.map { $0.trimmingCharacters(in: .whitespaces).lowercased() })
+    let hasSubmitModifier =
+      normalizedMods.contains("meta")
+      || normalizedMods.contains("cmd")
+      || normalizedMods.contains("command")
+      || normalizedMods.contains("control")
+      || normalizedMods.contains("ctrl")
+
+    var categories: [SensitiveActionCategory] = []
+    var signals: [String] = []
+    var requiresHardRefusal = false
+    var redactionKind: String?
+
+    if let element {
+      if element.hasMultilineComposer {
+        appendUnique(.send, to: &categories)
+        signals.append(
+          hasSubmitModifier
+            ? "press_modifier_enter_in_multiline_composer"
+            : "press_enter_in_multiline_composer"
+        )
+      }
+
+      if element.hasCredentialFieldInForm {
+        appendUnique(.credentialOrPayment, to: &categories)
+        signals.append(
+          hasSubmitModifier
+            ? "press_modifier_enter_in_credential_form"
+            : "press_enter_in_credential_form"
+        )
+        redactionKind = redactionKind ?? "credential"
+      }
+
+      if element.hasFileInputInForm {
+        appendUnique(.fileUpload, to: &categories)
+        signals.append("press_enter_in_file_upload_form")
+      }
+
+      let tag = element.tagName.trimmingCharacters(in: .whitespaces).lowercased()
+      let role = element.role?.trimmingCharacters(in: .whitespaces).lowercased()
+      let isStrictSearch = isStrictBenignSearchContext(
+        element,
+        currentOrigin: currentOrigin,
+        blockedLoopbackPorts: blockedLoopbackPorts
+      )
+
+      if tag == "input" {
+        if !isStrictSearch {
+          appendUnique(.send, to: &categories)
+          signals.append("press_enter_in_non_search_input")
+        }
+        if let rawAction = element.formAction, !rawAction.isEmpty {
+          if let actionURL = resolveElementURL(rawAction, currentOrigin: currentOrigin) {
+            let navCheck = assessNavigation(
+              from: currentOrigin,
+              to: actionURL,
+              hasReadUntrustedContent: hasReadUntrustedContent,
+              allowedSessionOrigins: allowedSessionOrigins,
+              blockedLoopbackPorts: blockedLoopbackPorts
+            )
+            if navCheck.isSensitive {
+              for cat in navCheck.categories {
+                appendUnique(cat, to: &categories)
+              }
+              signals.append(contentsOf: navCheck.matchedSignals)
+              requiresHardRefusal = requiresHardRefusal || navCheck.requiresHardRefusal
+              redactionKind = redactionKind ?? navCheck.redactionKind
+            }
+            if let currentOrigin, !currentOrigin.isEmpty,
+              let actionOrigin = originString(for: actionURL),
+              currentOrigin.lowercased() != actionOrigin.lowercased()
+            {
+              appendUnique(.crossOriginNav, to: &categories)
+              signals.append("cross_origin_form_action")
+            }
+          } else if case .block = AgentURLPolicy.validateOpenURL(
+            rawAction, blockedLoopbackPorts: blockedLoopbackPorts)
+          {
+            appendUnique(.crossOriginNav, to: &categories)
+            signals.append("blocked_open_url")
+            requiresHardRefusal = true
+          }
+        }
+      }
+
+      if tag == "button" || tag == "a" || role == "button" || role == "link"
+        || element.isInAlertDialog || isSpaceActivatableControl(element)
+      {
+        let clickCheck = assessClick(
+          element,
+          currentOrigin: currentOrigin,
+          hasReadUntrustedContent: hasReadUntrustedContent,
+          allowedSessionOrigins: allowedSessionOrigins,
+          blockedLoopbackPorts: blockedLoopbackPorts
+        )
+        for cat in clickCheck.categories {
+          appendUnique(cat, to: &categories)
+        }
+        signals.append(contentsOf: clickCheck.matchedSignals)
+        requiresHardRefusal = requiresHardRefusal || clickCheck.requiresHardRefusal
+        redactionKind = redactionKind ?? clickCheck.redactionKind
+      }
+    }
+
+    return SensitiveActionAssessment(
+      isSensitive: !categories.isEmpty,
+      categories: categories,
+      matchedSignals: signals,
+      requiresHardRefusal: requiresHardRefusal,
+      redactionKind: redactionKind
+    )
+  }
+
+  public static func assessUpload(_ element: AgentElementDescriptor) -> SensitiveActionAssessment {
+    var categories: [SensitiveActionCategory] = [.fileUpload]
+    var signals: [String] = ["upload_action"]
+    var requiresHardRefusal = false
+
+    if isFileInput(element) {
+      signals.append("input_type_file")
+    }
+    if element.isCrossOriginSensitiveFrame {
+      appendUnique(.crossOriginNav, to: &categories)
+      signals.append("cross_origin_sensitive_frame")
+      requiresHardRefusal = true
+    }
+
+    return SensitiveActionAssessment(
+      isSensitive: true,
+      categories: categories,
+      matchedSignals: signals,
+      requiresHardRefusal: requiresHardRefusal,
+      redactionKind: nil
+    )
+  }
+
+  public static func assessNavigation(
+    from currentOrigin: String?,
+    to targetURL: URL,
+    hasReadUntrustedContent: Bool = false,
+    allowedSessionOrigins: Set<String> = [],
+    blockedLoopbackPorts: Set<Int> = []
+  ) -> SensitiveActionAssessment {
+    var categories: [SensitiveActionCategory] = []
+    var signals: [String] = []
+    var requiresHardRefusal = false
+    var redactionKind: String?
+
+    if case .block = AgentURLPolicy.validateOpenURL(
+      targetURL.absoluteString, blockedLoopbackPorts: blockedLoopbackPorts)
+    {
+      appendUnique(.crossOriginNav, to: &categories)
+      signals.append("blocked_open_url")
+      requiresHardRefusal = true
+    }
+
+    // Inspect raw URL, single/double percent-decoded variants, and query '+'-as-space variants
+    // so percent-encoded PANs/tokens/JWTs cannot bypass payload detection.
+    var payloadCandidates: [String] = [targetURL.absoluteString]
+    if let decodedOnce = targetURL.absoluteString.removingPercentEncoding,
+      decodedOnce != targetURL.absoluteString
+    {
+      payloadCandidates.append(decodedOnce)
+      if let decodedTwice = decodedOnce.removingPercentEncoding, decodedTwice != decodedOnce {
+        payloadCandidates.append(decodedTwice)
+      }
+    }
+    let withPlusAsSpace = payloadCandidates.compactMap { candidate -> String? in
+      guard candidate.contains("+") else { return nil }
+      return candidate.replacingOccurrences(of: "+", with: " ")
+    }
+    payloadCandidates.append(contentsOf: withPlusAsSpace)
+
+    for candidate in payloadCandidates {
+      let payloadCheck = assessPayload(candidate)
+      if payloadCheck.isSensitive {
+        for cat in payloadCheck.categories {
+          appendUnique(cat, to: &categories)
+        }
+        for signal in payloadCheck.matchedSignals where !signals.contains(signal) {
+          signals.append(signal)
+        }
+        requiresHardRefusal = requiresHardRefusal || payloadCheck.requiresHardRefusal
+        redactionKind = redactionKind ?? payloadCheck.redactionKind
+      }
+    }
+
+    let targetOrigin = originString(for: targetURL)
+    let isCrossOrigin: Bool
+    if let currentOrigin, !currentOrigin.isEmpty, let targetOrigin {
+      isCrossOrigin = currentOrigin.lowercased() != targetOrigin.lowercased()
+    } else {
+      isCrossOrigin = false
+    }
+
+    if AgentURLPolicy.networkScope(for: targetURL) == .privateLAN {
+      appendUnique(.crossOriginNav, to: &categories)
+      signals.append("private_lan_ssrf")
+    }
+
+    if AgentURLPolicy.isAuthOrAccountFlowURL(targetURL) {
+      appendUnique(.crossOriginNav, to: &categories)
+      appendUnique(.credentialOrPayment, to: &categories)
+      signals.append("auth_or_account_flow_url")
+    } else if AgentURLPolicy.isOpenRedirectURL(targetURL) {
+      appendUnique(.crossOriginNav, to: &categories)
+      signals.append("open_redirect_url")
+    } else if AgentURLPolicy.isSensitiveOrigin(targetURL) {
+      appendUnique(.crossOriginNav, to: &categories)
+      appendUnique(.credentialOrPayment, to: &categories)
+      signals.append(isCrossOrigin ? "cross_origin_to_sensitive_origin" : "sensitive_origin_target")
+    } else if isCrossOrigin, let currentOrigin, let originURL = URL(string: currentOrigin),
+      AgentURLPolicy.isSensitiveOrigin(originURL)
+    {
+      appendUnique(.crossOriginNav, to: &categories)
+      signals.append("cross_origin_from_sensitive_origin")
+    } else if isCrossOrigin && AgentURLPolicy.hasCrossOriginExfilPayload(targetURL) {
+      appendUnique(.crossOriginNav, to: &categories)
+      signals.append("cross_origin_exfil_payload")
+    }
+
+    if hasReadUntrustedContent, let targetOrigin {
+      var allowed = Set(allowedSessionOrigins.map { $0.lowercased() })
+      if let currentOrigin, !currentOrigin.isEmpty {
+        allowed.insert(currentOrigin.lowercased())
+      }
+      if !allowed.contains(targetOrigin.lowercased()) {
+        appendUnique(.crossOriginNav, to: &categories)
+        signals.append("tainted_session_cross_origin_nav")
+      }
+    }
+
+    return SensitiveActionAssessment(
+      isSensitive: !categories.isEmpty,
+      categories: categories,
+      matchedSignals: signals,
+      requiresHardRefusal: requiresHardRefusal,
+      redactionKind: redactionKind
+    )
+  }
+
+  // MARK: - Internal Detectors
+
+  private static func detectCredentialOrPaymentField(_ element: AgentElementDescriptor) -> (
+    signals: [String], redactionKind: String?
+  ) {
+    var signals: [String] = []
+    var redactionKind: String?
+
+    if element.inputType?.trimmingCharacters(in: .whitespaces).lowercased() == "password" {
+      signals.append("input_type_password")
+      redactionKind = redactionKind ?? "password"
+    }
+
+    if element.hasBeenPasswordField {
+      signals.append("has_been_password_field")
+      redactionKind = redactionKind ?? "password"
+    }
+
+    if let securityStyle = element.webkitTextSecurity?
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+      .lowercased(),
+      !securityStyle.isEmpty, securityStyle != "none"
+    {
+      signals.append("webkit_text_security")
+      redactionKind = redactionKind ?? "password"
+    }
+
+    if let autocomplete = element.autocomplete {
+      let tokens = autocomplete.lowercased().split(whereSeparator: { $0.isWhitespace })
+      for token in tokens {
+        if token == "current-password" || token == "new-password" {
+          signals.append("autocomplete_password")
+          redactionKind = redactionKind ?? "password"
+        } else if token == "one-time-code" {
+          signals.append("autocomplete_otp")
+          redactionKind = redactionKind ?? "otp"
+        } else if token.hasPrefix("cc-") {
+          signals.append("autocomplete_payment")
+          redactionKind = redactionKind ?? "payment_card"
+        } else if token == "webauthn" {
+          signals.append("autocomplete_webauthn")
+          redactionKind = redactionKind ?? "credential"
+        }
+      }
+    }
+
+    if element.adjacentSingleCharNumericCount >= 4 {
+      signals.append("split_otp_boxes")
+      redactionKind = redactionKind ?? "otp"
+    }
+
+    let textSources = [
+      element.accessibleName.map(normalizeForMatching),
+      element.label.map(normalizeForMatching),
+      element.placeholder.map(normalizeForMatching),
+      element.name.map(normalizeIdentifierForMatching),
+      element.id.map(normalizeIdentifierForMatching),
+    ].compactMap { $0 }.filter { !$0.isEmpty }
+
+    let combined = textSources.joined(separator: " ")
+    if !combined.isEmpty {
+      if matches(passwordLabelRegex, in: combined) {
+        signals.append("label_password")
+        redactionKind = redactionKind ?? "password"
+      }
+      if matches(otpLabelRegex, in: combined) {
+        signals.append("label_otp")
+        redactionKind = redactionKind ?? "otp"
+      }
+      if matches(paymentCardLabelRegex, in: combined) {
+        signals.append("label_payment_card")
+        redactionKind = redactionKind ?? "payment_card"
+      }
+      if matches(nationalIDLabelRegex, in: combined) {
+        signals.append("label_national_id")
+        redactionKind = redactionKind ?? "national_id"
+      }
+    }
+
+    return (signals, redactionKind)
+  }
+
+  private static func isFileInput(_ element: AgentElementDescriptor) -> Bool {
+    element.tagName.lowercased() == "input"
+      && element.inputType?.trimmingCharacters(in: .whitespaces).lowercased() == "file"
+  }
+
+  private static func isFormSubmitTrigger(_ element: AgentElementDescriptor) -> Bool {
+    let tag = element.tagName.lowercased()
+    let inputType = element.inputType?.trimmingCharacters(in: .whitespaces).lowercased()
+    let role = element.role?.trimmingCharacters(in: .whitespaces).lowercased()
+    if tag == "button" && (inputType == nil || inputType == "submit" || inputType == "button") {
+      return true
+    }
+    if tag == "input" && (inputType == "submit" || inputType == "image" || inputType == "button") {
+      return true
+    }
+    if role == "button" { return true }
+    return false
+  }
+
+  private static func isSpaceActivatableControl(_ element: AgentElementDescriptor) -> Bool {
+    if element.isInAlertDialog { return true }
+    let tag = element.tagName.trimmingCharacters(in: .whitespaces).lowercased()
+    let role = element.role?.trimmingCharacters(in: .whitespaces).lowercased()
+    let inputType = element.inputType?.trimmingCharacters(in: .whitespaces).lowercased()
+    if tag == "button" || role == "button" {
+      return true
+    }
+    if tag == "input",
+      let inputType,
+      inputType == "submit" || inputType == "button" || inputType == "checkbox"
+        || inputType == "radio"
+    {
+      return true
+    }
+    return false
+  }
+
+  private static func isCheckoutContext(_ element: AgentElementDescriptor) -> Bool {
+    if element.hasCredentialFieldInForm || element.isCrossOriginSensitiveFrame {
+      return true
+    }
+    let hints = [element.formRole, element.formAction, element.href, element.id, element.name]
+      .compactMap { $0 }
+      .map(normalizeIdentifierForMatching)
+      .joined(separator: " ")
+    return matches(checkoutFormHintRegex, in: hints)
+  }
+
+  private static func isMutatingFormMethod(_ method: String?) -> Bool {
+    guard let method = method?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
+      !method.isEmpty
+    else {
+      return false
+    }
+    return method == "POST" || method == "PUT" || method == "DELETE" || method == "PATCH"
+  }
+
+  /// Strict benign search-form allowlist: permits `Enter` or generic `"Submit"` without an `.ask`
+  /// prompt ONLY for pure same-origin GET search forms with no non-search inputs, no anchor/link
+  /// hrefs, no mutating keywords across label/name/id/action, and no credential/upload/composer/
+  /// alertdialog signals.
+  public static func isStrictBenignSearchContext(
+    _ element: AgentElementDescriptor,
+    currentOrigin: String? = nil,
+    blockedLoopbackPorts: Set<Int> = []
+  ) -> Bool {
+    let tag = element.tagName.trimmingCharacters(in: .whitespaces).lowercased()
+    let role = element.role?.trimmingCharacters(in: .whitespaces).lowercased()
+    if tag == "a" || role == "link" || element.href != nil {
+      return false
+    }
+    if element.hasNonSearchInputsInForm || element.hasMultilineComposer
+      || element.hasCredentialFieldInForm || element.hasFileInputInForm || element.isInAlertDialog
+      || element.isDestructiveStyled || element.isCrossOriginSensitiveFrame
+    {
+      return false
+    }
+    if isMutatingFormMethod(element.formMethod) {
+      return false
+    }
+    if !detectCredentialOrPaymentField(element).signals.isEmpty || isFileInput(element) {
+      return false
+    }
+
+    let primaryLabel = normalizedPrimaryLabel(element)
+    let hasSearchSignal =
+      element.isSameOriginSearchForm
+      || element.formRole?.trimmingCharacters(in: .whitespaces).lowercased() == "search"
+      || role == "searchbox"
+      || element.inputType?.trimmingCharacters(in: .whitespaces).lowercased() == "search"
+      || (!primaryLabel.isEmpty && matches(benignSearchLabelRegex, in: primaryLabel))
+    guard hasSearchSignal else { return false }
+
+    if let rawAction = element.formAction, !rawAction.isEmpty {
+      guard let actionURL = resolveElementURL(rawAction, currentOrigin: currentOrigin) else {
+        return false
+      }
+      if case .block = AgentURLPolicy.validateOpenURL(
+        actionURL.absoluteString, blockedLoopbackPorts: blockedLoopbackPorts)
+      {
+        return false
+      }
+      if AgentURLPolicy.isAuthOrAccountFlowURL(actionURL)
+        || AgentURLPolicy.isOpenRedirectURL(actionURL)
+      {
+        return false
+      }
+      if let currentOrigin, !currentOrigin.isEmpty,
+        let actionOrigin = originString(for: actionURL),
+        currentOrigin.lowercased() != actionOrigin.lowercased()
+      {
+        return false
+      }
+    }
+
+    let riskText = [
+      normalizedControlText(element),
+      element.name.map(normalizeIdentifierForMatching),
+      element.id.map(normalizeIdentifierForMatching),
+      element.formAction.map(normalizeIdentifierForMatching),
+    ].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
+
+    if matches(explicitSendCTARegex, in: riskText) || matches(purchaseCTARegex, in: riskText)
+      || matches(deleteCTARegex, in: riskText) || matches(fileUploadLabelRegex, in: riskText)
+    {
+      return false
+    }
+
+    return true
+  }
+
+  private static func isUnlabeledInteractiveControl(_ element: AgentElementDescriptor) -> Bool {
+    let tag = element.tagName.trimmingCharacters(in: .whitespaces).lowercased()
+    let role = element.role?.trimmingCharacters(in: .whitespaces).lowercased()
+    let inputType = element.inputType?.trimmingCharacters(in: .whitespaces).lowercased()
+
+    if tag == "input" && inputType == "hidden" {
+      return false
+    }
+
+    let isInteractive =
+      interactiveTags.contains(tag) || (role.map(interactiveRoles.contains) ?? false)
+    guard isInteractive else { return false }
+
+    return normalizeForMatching(element.accessibleName ?? "").isEmpty
+      && normalizeForMatching(element.label ?? "").isEmpty
+  }
+
+  private static func normalizedPrimaryLabel(_ element: AgentElementDescriptor) -> String {
+    if let accName = element.accessibleName {
+      let normalized = normalizeForMatching(accName)
+      if !normalized.isEmpty { return normalized }
+    }
+    if let label = element.label {
+      let normalized = normalizeForMatching(label)
+      if !normalized.isEmpty { return normalized }
+    }
+    return ""
+  }
+
+  private static func normalizedControlText(_ element: AgentElementDescriptor) -> String {
+    let parts = [
+      element.accessibleName.map(normalizeForMatching),
+      element.label.map(normalizeForMatching),
+      element.placeholder.map(normalizeForMatching),
+    ].compactMap { $0 }.filter { !$0.isEmpty }
+    return parts.joined(separator: " ")
+  }
+
+  private static func resolveElementURL(_ rawURLString: String, currentOrigin: String?) -> URL? {
+    let trimmed = rawURLString.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return nil }
+    if trimmed.hasPrefix("//") {
+      let scheme =
+        currentOrigin.flatMap { URL(string: $0)?.scheme?.lowercased() } ?? "https"
+      return URL(string: "\(scheme):\(trimmed)")
+    }
+    if let direct = URL(string: trimmed), direct.scheme != nil {
+      return direct
+    }
+    if let currentOrigin, let base = URL(string: currentOrigin) {
+      return URL(string: trimmed, relativeTo: base)?.absoluteURL
+    }
+    return nil
+  }
+
+  private static func containsLuhnPAN(_ text: String) -> Bool {
+    let nsText = text as NSString
+    let range = NSRange(location: 0, length: nsText.length)
+    let matches = panCandidateRegex.matches(in: text, options: [], range: range)
+    for match in matches {
+      let candidate = nsText.substring(with: match.range)
+      if isValidLuhnPAN(candidate) {
+        return true
+      }
+    }
+    return false
+  }
+
+  private static func matches(_ regex: NSRegularExpression, in text: String) -> Bool {
+    guard !text.isEmpty else { return false }
+    let range = NSRange(text.startIndex..., in: text)
+    return regex.firstMatch(in: text, options: [], range: range) != nil
+  }
+
+  private static func originString(for url: URL) -> String? {
+    guard let scheme = url.scheme?.lowercased(), let host = url.host?.lowercased(), !host.isEmpty
+    else {
+      return nil
+    }
+    if let port = url.port {
+      return "\(scheme)://\(host):\(port)"
+    }
+    return "\(scheme)://\(host)"
+  }
+
+  private static func appendUnique(
+    _ category: SensitiveActionCategory,
+    to categories: inout [SensitiveActionCategory]
+  ) {
+    if !categories.contains(category) {
+      categories.append(category)
+    }
+  }
+}

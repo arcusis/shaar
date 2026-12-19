@@ -19,6 +19,7 @@ SHIPPING_SOURCE_ROOTS = (
     "Sources/ChromiumBridge",
     "Sources/CSQLite",
     "Sources/Shaar",
+    "Sources/ShaarAgentProtocol",
     "Sources/ShaarEngineABI",
     "Sources/ShaarEngineC",
 )

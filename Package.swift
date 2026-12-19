@@ -68,6 +68,7 @@ let package = Package(
       cxxSettings: chromiumBridgeCxxSettings,
       linkerSettings: [.linkedFramework("AppKit"), .linkedFramework("Security")]
     ),
+    .target(name: "ShaarAgentProtocol", swiftSettings: distributionSwiftSettings),
     .target(name: "ShaarEngineABI"),
     .target(name: "ShaarEngineC", publicHeadersPath: "include"),
     .target(
@@ -115,5 +116,9 @@ let package = Package(
         "ShaarEngineC", "ShaarVerification",
       ]),
     .testTarget(name: "ShaarEngineABITests", dependencies: ["ShaarEngineABI"]),
+    .testTarget(
+      name: "ShaarAgentProtocolTests",
+      dependencies: ["ShaarAgentProtocol"],
+      swiftSettings: distributionSwiftSettings),
   ]
 )

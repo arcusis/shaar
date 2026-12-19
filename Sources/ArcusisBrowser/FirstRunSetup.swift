@@ -188,7 +188,7 @@ struct FirstRunSetupView: View {
       LibraryPanel(
         store: store, profileID: store.session.selectedSpace.profileID, section: .bookmarks)
     }
-    .onAppear { defaultStatus = DefaultBrowserService.isDefault() }
+    .onAppear { refreshDefaultStatus() }
   }
 
   private var stepBadge: some View {
@@ -542,8 +542,13 @@ struct FirstRunSetupView: View {
       } catch {
         defaultError = Self.defaultBrowserFailure()
       }
-      defaultStatus = DefaultBrowserService.isDefault()
+      refreshDefaultStatus()
     }
+  }
+
+  private func refreshDefaultStatus() {
+    defaultStatus = DefaultBrowserService.isDefault()
+    if defaultStatus { defaultError = nil }
   }
 }
 

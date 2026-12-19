@@ -756,7 +756,7 @@ struct DesktopCaptureConsentTests {
 
 private final class MockAttachedStatusWindow: NSWindow {
   weak var mockParent: NSWindow?
-  override var parentWindow: NSWindow? {
+  override var parent: NSWindow? {
     get { mockParent }
     set { mockParent = newValue }
   }

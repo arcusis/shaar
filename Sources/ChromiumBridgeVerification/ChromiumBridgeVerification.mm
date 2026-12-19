@@ -9,6 +9,7 @@
 #import "../ChromiumBridge/ChromiumMediaSession.h"
 #import "../ChromiumBridge/ChromiumShaarActivation.h"
 #import "../ChromiumBridge/ChromiumShaarPrivateSupport.h"
+#import "../ChromiumBridge/ChromiumShaarRuntimeInternal.h"
 #import <objc/runtime.h>
 
 #include <cstdlib>
@@ -506,6 +507,49 @@ NSDictionary *ARCProbePrintEventDispatch(NSDictionary *payload, uint32_t abiMino
     @"replyID": [NSString stringWithUTF8String:gProbeShareReplyID.c_str()] ?: @"",
     @"replyOutcome": @(gProbeShareReplyOutcome),
   };
+}
+
+NSDictionary *ARCProbeTabActivationRequestDispatch(NSDictionary *payload, BOOL validOwner) {
+  ARCShaarRuntime *runtime = [ARCShaarRuntime new];
+  __block NSDictionary *received = nil;
+  runtime.onTabActivationRequest = ^(NSString *tabID, NSString *reason) {
+    received = @{@"tabID": tabID, @"reason": reason};
+  };
+  NSString *tabID = @"OWNED-TAB";
+  NSString *profileID = @"OWNED-PROFILE";
+  NSString *windowID = @"OWNED-WINDOW";
+  object_setIvar(runtime, class_getInstanceVariable(runtime.class, "_shaarTabs"),
+                 [@{tabID: [NSValue valueWithPointer:(void *)1]} mutableCopy]);
+  object_setIvar(runtime, class_getInstanceVariable(runtime.class, "_shaarTabProfiles"),
+                 [@{tabID: profileID} mutableCopy]);
+  object_setIvar(runtime, class_getInstanceVariable(runtime.class, "_shaarTabWindows"),
+                 [@{tabID: windowID} mutableCopy]);
+  NSMutableDictionary *eventPayload = [payload mutableCopy];
+  eventPayload[@"kind"] = @"activationRequested";
+  NSData *data = [NSJSONSerialization dataWithJSONObject:eventPayload options:0 error:nil];
+  NSString *eventWindow = validOwner ? windowID : @"FOREIGN-WINDOW";
+  shaar_event event = {};
+  event.size = sizeof(event);
+  event.kind = SHAAR_EVENT_TAB;
+  event.profile_id = {profileID.UTF8String, profileID.length};
+  event.window_id = {eventWindow.UTF8String, eventWindow.length};
+  event.tab_id = {tabID.UTF8String, tabID.length};
+  event.payload_json = {(const char *)data.bytes, data.length};
+  [runtime receiveEvent:&event];
+  return received ?: @{};
+}
+
+ARCRequestedWindowBounds *ARCProbeWindowRequestBounds(NSRect bounds, BOOL hasBounds,
+                                                      BOOL hasOrigin) {
+  shaar_window_request request = {};
+  request.size = sizeof(request);
+  request.has_bounds = hasBounds;
+  request.has_origin = hasOrigin;
+  request.x = static_cast<int32_t>(bounds.origin.x);
+  request.y = static_cast<int32_t>(bounds.origin.y);
+  request.width = static_cast<int32_t>(bounds.size.width);
+  request.height = static_cast<int32_t>(bounds.size.height);
+  return ARCWindowBoundsFromRequest(&request);
 }
 
 NSDictionary *ARCProbeShaarDevToolsURLDispatch(NSDictionary *payload, BOOL validOwner) {

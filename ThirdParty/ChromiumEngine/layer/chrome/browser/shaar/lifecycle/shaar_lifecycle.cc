@@ -253,6 +253,10 @@ std::vector<std::string> ChromeMainArguments(
   // Chromium's HTTPS-only interstitial and let sites fall back to standard
   // OAuth popups instead of FedCM.
   arguments.push_back("--disable-features=HttpsFirstDialogUi,FedCm");
+  // Chromium's default Document Picture-in-Picture window is a Browser, and
+  // Shaar keeps every Browser window hidden. The standalone host shows the same
+  // floating window without one.
+  arguments.push_back("--enable-features=DocumentPipStandaloneWindow");
   if (testing) {
     arguments.push_back("--use-mock-keychain");
     // Two fake cameras (and Chromium's two fake microphones) let media probes

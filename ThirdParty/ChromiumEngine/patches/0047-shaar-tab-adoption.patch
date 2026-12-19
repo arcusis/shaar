@@ -8,14 +8,23 @@
  #include "chrome/browser/file_select_helper.h"
  #include "chrome/browser/headless/headless_mode_util.h"
  #include "chrome/browser/media/webrtc/media_capture_devices_dispatcher.h"
-@@ -666,6 +667,10 @@
+@@ -666,6 +667,11 @@
      const blink::mojom::WindowFeatures& window_features,
      bool user_gesture,
      bool* was_blocked) {
 +  if (shaar::windows_tabs::AdoptPageWebContents(
-+          source, &new_contents, target_url, disposition, user_gesture)) {
++          source, &new_contents, target_url, disposition, window_features,
++          user_gesture)) {
 +    return nullptr;
 +  }
    FullscreenController* fullscreen_controller =
        exclusive_access_manager_->fullscreen_controller();
  #if BUILDFLAG(IS_MAC)
+@@ -745,6 +751,7 @@
+   }
+   browser_->GetTabStripModel()->ActivateTabAt(index);
+   window_->Activate();
++  shaar::windows_tabs::RequestPictureInPictureOpener(contents);
+ }
+ 
+ bool BrowserWebContentsDelegate::IsContentsActive(

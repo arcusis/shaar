@@ -282,7 +282,7 @@ struct WebsitePermissionConsentTests {
           "The site keeps this permission in this profile until you change it."))
   }
 
-  private final class SavedMediaSettingsRuntime: ARCChromiumRuntime {
+  private final class SavedMediaSettingsRuntime: ARCShaarRuntime, @unchecked Sendable {
     typealias SettingsCompletion = @MainActor ([String: [AnyHashable: Any]]?, Error?) -> Void
     var resolved: [(id: String, accepted: Bool, audio: String?, video: String?)] = []
     var siteSettingsQueries: [(origin: String, profileID: String)] = []

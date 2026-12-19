@@ -49,7 +49,7 @@
   },
   "layer": {
     "path": "ThirdParty/ChromiumEngine/layer",
-    "sha256": "c2791699536095ef4aa23de40bd32c0143806dff6b31f37dd5f2b2c91f583b70",
+    "sha256": "dcca3263b4a3cf5d64d95d67c9402618a63aadd08fe637cbeca9326e239e4bfa",
     "files": {
       "chrome/browser/shaar/BUILD.gn": "71e3f170f436fbcfa7cbfc23f3ab20beb2840fdaddbdcbeaf09a1d122f29a766",
       "chrome/browser/shaar/bookmarks/shaar_bookmarks.cc": "da94500fa2d7b3106d58dcf3afc2f46072c6cc57a6e1868d1cdd132cafa714fd",
@@ -191,7 +191,7 @@
       "chrome/browser/shaar/windows_tabs/shaar_windows_tabs_handlers.cc": "9c422c3e76bb33b1356c1475dc2a0b35090545afaf0f879de6e818cbc75488c8",
       "chrome/browser/shaar/windows_tabs/shaar_windows_tabs_handlers.h": "45f8a0713f1603f5c9d216e1db0a264964ac5dcc21b1f4869597772c3d1af35a",
       "chrome/browser/shaar/windows_tabs/shaar_windows_tabs_handlers_unittest.cc": "0349878ce4fcac58d8acea68fab5afdff20604a5f738e7edfa6c7e3e756538ff",
-      "chrome/browser/shaar/windows_tabs/shaar_windows_tabs_lifecycle.cc": "cf770ea5c4210335b7bace76c21861c2aa1e3f2b9cc559d03dfada93b24c11e3",
+      "chrome/browser/shaar/windows_tabs/shaar_windows_tabs_lifecycle.cc": "c23dacbab6aa5ffd90127602bddc9697714421131abfd5b74c93a4a03e260957",
       "chrome/browser/shaar/windows_tabs/shaar_windows_tabs_lifecycle_adapter.cc": "56570467d64b2b1856e3db592f0279799763f6474e868bb7a171519c63c1be58"
     },
     "moduleGroups": {
@@ -645,7 +645,7 @@
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0152-shaar-chromium-157-layer-compile.patch",
-      "sha256": "ad35be3c4bbd05827a76b987ab904227647906d0517916cf42eb92b464ff9c92"
+      "sha256": "43086078e9620f8aaa5486d93ce23d15494d54a35a3981760ac182337eb303f7"
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0153-shaar-private-otr-pref-isolation.patch",

@@ -128,7 +128,7 @@ bool IsAllowedLocalFileURL(const GURL& parsed) {
       parsed.has_query() || parsed.has_ref()) {
     return false;
   }
-  const std::string& path = parsed.path();
+  const std::string path(parsed.path());
   if (path.size() <= 1 || path.front() != '/' || path.back() == '/') {
     return false;
   }

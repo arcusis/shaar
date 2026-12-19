@@ -406,6 +406,9 @@ FOUNDATION_EXPORT NSDictionary<NSString *, id> *ARCWebsiteMediaDecisionPayload(
 - (BOOL)setMediaVolume:(double)volume tabID:(NSString *)tabID;
 @end
 
+/// Whether `window` is a picture-in-picture window of Chromium, for a video or a document.
+FOUNDATION_EXPORT BOOL ARCIsPictureInPictureWindow(NSWindow *window);
+
 /// Chromium's built-in video picture-in-picture, driven for automatic picture-in-picture and
 /// Shaar's own window controls.
 @interface ARCChromiumRuntime (PictureInPicture)

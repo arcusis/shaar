@@ -19,6 +19,19 @@ typedef NS_ENUM(NSInteger, ARCExtensionManagementOperation) {
   ARCExtensionManagementOperationDetails,
 };
 
+/// What a page asked for in `window.open`, in points from the primary display's top-left corner.
+NS_SWIFT_SENDABLE
+@interface ARCRequestedWindowBounds : NSObject
+/// The size of the page itself, without the window's own chrome.
+@property(nonatomic, readonly) NSSize contentSize;
+@property(nonatomic, readonly) BOOL hasOrigin;
+/// The window's outer top-left corner, y growing downwards. Meaningful only with `hasOrigin`.
+@property(nonatomic, readonly) NSPoint origin;
+- (instancetype)initWithContentSize:(NSSize)contentSize hasOrigin:(BOOL)hasOrigin
+                             origin:(NSPoint)origin NS_DESIGNATED_INITIALIZER;
+- (instancetype)init NS_UNAVAILABLE;
+@end
+
 /// Converts an engine extension-list response to rows shown in Shaar's UI.
 FOUNDATION_EXPORT NSArray<NSDictionary<NSString *, id> *> * _Nullable
 ARCVisibleShaarExtensionRows(NSString *json);
@@ -125,8 +138,11 @@ FOUNDATION_EXPORT NSDictionary<NSString *, id> *ARCWebsiteMediaDecisionPayload(
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onQuitCancelled)(void);
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onQuitRequested)(void);
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onWindowClosed)(NSString *windowID, BOOL quitting);
-/// Synchronous: return a newly created window before Chromium attaches its browser.
-@property(copy, nullable) NSString * _Nullable (NS_SWIFT_UI_ACTOR ^onWindowRequest)(NSString *profileID, NSString *type, BOOL userGesture);
+/// Synchronous: return a newly created window before Chromium attaches its browser. `bounds` is
+/// nil when the page named no size, or when the engine is older than ABI minor 25.
+@property(copy, nullable) NSString * _Nullable (NS_SWIFT_UI_ACTOR ^onWindowRequest)(
+    NSString *profileID, NSString *type, BOOL userGesture,
+    ARCRequestedWindowBounds * _Nullable bounds);
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onWindowShowRequest)(NSString *windowID, BOOL active);
 /// DevTools external navigation; the app validates source ownership before opening a tab.
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onDevToolsOpenURLRequest)(NSDictionary<NSString *, id> *request);
@@ -183,7 +199,7 @@ FOUNDATION_EXPORT NSDictionary<NSString *, id> *ARCWebsiteMediaDecisionPayload(
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onPictureInPictureChanged)(NSString *tabID, BOOL active);
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onTabFullscreenChanged)(NSString *tabID, BOOL active);
 /// The engine asks to show a tab, for example from the picture-in-picture window's Back to Tab
-/// button (`reason` is "pictureInPicture") or a page focusing itself ("page" or "window").
+/// button (`reason` is "pictureInPicture").
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onTabActivationRequest)(NSString *tabID, NSString *reason);
 @property(copy, nullable) void (^onFindResult)(NSString *tabID, NSString *requestID, int count, int active, BOOL final);
 @property(copy, nullable) void (^onDownloadChanged)(NSString *profileID, NSDictionary<NSString *, id> *download);

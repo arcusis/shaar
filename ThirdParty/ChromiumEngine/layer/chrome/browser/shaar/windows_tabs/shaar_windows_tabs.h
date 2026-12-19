@@ -16,7 +16,9 @@
 
 #include "base/files/file_path.h"
 #include "chrome/browser/shaar/engine/shaar_engine_context.h"
+#include "chrome/browser/shaar/engine/shaar_event_bridge.h"
 #include "content/public/browser/save_page_type.h"
+#include "third_party/blink/public/mojom/window_features/window_features.mojom-forward.h"
 #include "ui/base/window_open_disposition.h"
 
 class TabStripModel;
@@ -40,11 +42,27 @@ std::optional<content::SavePageType> ToSavePageType(
 // NUL, absolute, free of `..` and not a directory path; otherwise nothing.
 std::optional<base::FilePath> ValidSavePagePath(shaar_bytes path);
 
+// The bounds of a page's popup request. Nothing without both a width and a
+// height, which Chromium reads as "use the default size".
+std::optional<RequestedWindowBounds> PopupBounds(
+    WindowOpenDisposition disposition,
+    const blink::mojom::WindowFeatures& features);
+
+// Document Picture-in-Picture is not a tab. Chromium's own floating window
+// takes it, for regular and private openers alike.
+bool IsTabDisposition(WindowOpenDisposition disposition);
+
 bool AdoptPageWebContents(content::WebContents* source,
                           std::unique_ptr<content::WebContents>* contents,
                           const GURL& target_url,
                           WindowOpenDisposition disposition,
+                          const blink::mojom::WindowFeatures& window_features,
                           bool user_gesture);
+
+// Back to Tab in a Document Picture-in-Picture window activates the opener.
+// Chromium can only activate its hidden browser, so the app is asked to bring
+// the tab forward.
+void RequestPictureInPictureOpener(content::WebContents* contents);
 
 struct SelectedRegularTab {
   shaar_engine* engine;

@@ -118,8 +118,8 @@ final class PaymentProbe {
 
   private func observeWindowRequests() {
     let request = host.events.onWindowRequest
-    host.events.onWindowRequest = { [weak self] profile, type, userGesture in
-      let result = request?(profile, type, userGesture)
+    host.events.onWindowRequest = { [weak self] profile, type, userGesture, bounds in
+      let result = request?(profile, type, userGesture, bounds)
       self?.windowRequests.append([
         "type": type, "userGesture": userGesture, "accepted": result != nil,
       ])

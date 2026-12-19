@@ -35,6 +35,7 @@
 #include "base/time/time.h"
 #include "base/timer/timer.h"
 #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
+#include "chrome/browser/picture_in_picture/picture_in_picture_window_manager.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/shaar/engine/shaar_engine_context.h"
 #include "chrome/browser/shaar/engine/shaar_event_bridge.h"
@@ -1337,6 +1338,13 @@ shaar_error_code HandleMediaOperation(
     if (!HasOnlyKeys(*args, {"schemaVersion"}))
       return Fail(immediate_error, SHAAR_INVALID_ARGUMENT,
                   "PiP operation accepts no additional fields");
+    // Chromium shows one picture-in-picture window, so the app's automatic
+    // video request would close the document window the page opened.
+    if (operation == SHAAR_OP_MEDIA_ENTER_PIP &&
+        PictureInPictureWindowManager::GetInstance()->GetChildWebContents()) {
+      return Fail(immediate_error, SHAAR_CONFLICT,
+                  "a picture-in-picture document is open");
+    }
     return shaar::media::ApplyElementAction(
         contents, operation == SHAAR_OP_MEDIA_ENTER_PIP
                       ? SHAAR_MEDIA_PIP_ENTER : SHAAR_MEDIA_PIP_EXIT,

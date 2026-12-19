@@ -130,6 +130,12 @@ FOUNDATION_EXPORT NSDictionary *ARCProbeWebShareEventDispatch(
 FOUNDATION_EXPORT NSDictionary *ARCProbeWebShareWindowCloseDispatch(void);
 FOUNDATION_EXPORT NSDictionary *ARCProbePrintEventDispatch(
     NSDictionary *payload, uint32_t abiMinor, BOOL validOwner);
+/// Sends a tab activation request event and returns the callback's `tabID` and `reason`, if any.
+FOUNDATION_EXPORT NSDictionary *ARCProbeTabActivationRequestDispatch(
+    NSDictionary *payload, BOOL validOwner);
+/// What the app receives for an engine window request with these bounds.
+FOUNDATION_EXPORT ARCRequestedWindowBounds * _Nullable ARCProbeWindowRequestBounds(
+    NSRect bounds, BOOL hasBounds, BOOL hasOrigin);
 /// Injects a DevTools open-URL event and records its validated app callback.
 FOUNDATION_EXPORT NSDictionary *ARCProbeShaarDevToolsURLDispatch(
   NSDictionary *payload, BOOL validOwner);

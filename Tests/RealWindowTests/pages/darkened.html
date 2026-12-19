@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<!-- White, unless an extension changes it. Reports the colour that is really computed. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>White page</title>
+<link rel="icon" href="data:,">
+<style>body { margin: 24px; background: rgb(255, 255, 255); color: rgb(0, 0, 0); font: 24px system-ui; }</style>
+<p id="text">White page</p>
+<script src="/report.js"></script>
+<script>
+  setInterval(() => report('colour', {
+    background: getComputedStyle(document.body).backgroundColor,
+    scheme: document.documentElement.getAttribute('data-darkreader-scheme'),
+  }), 500);
+</script>
+</html>

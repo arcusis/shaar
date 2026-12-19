@@ -88,12 +88,12 @@ def several_files(case: Case) -> None:
     check_upload(case, "several", list(FILES))
 
 
-def finder_window(case: Case) -> tuple[int, tuple[float, float]]:
-    """Opens the folder below the drop area with every file selected. Returns where one file is."""
-    subprocess.run(["open", FOLDER], check=True)
+def finder_window(case: Case, folder: Path = FOLDER, file: str = "one photo.bin") -> tuple[int, tuple[float, float]]:
+    """Opens the folder below the drop area with every file selected. Returns where the named file is."""
+    subprocess.run(["open", folder], check=True)
     finder = case.desktop.call("pid", "com.apple.finder")[0]
     window = wait_until(lambda: next((item for item in case.desktop.windows(finder)
-                                      if item["title"] == FOLDER.name), None), 10)
+                                      if item["title"] == folder.name), None), 10)
     if not window:
         raise BrowserError("Finder did not open the folder")
     time.sleep(1.5)
@@ -106,7 +106,7 @@ def finder_window(case: Case) -> tuple[int, tuple[float, float]]:
     time.sleep(1)
     case.look("finder", finder)
     item = next((node for node in walk(case.desktop.tree(finder)) if "frame" in node
-                 and "one photo.bin" in (node.get("title"), node.get("value"), node.get("label"))), None)
+                 and file in (node.get("title"), node.get("value"), node.get("label"))), None)
     if not item:
         raise BrowserError("Finder does not show the file")
     return finder, center(item["frame"])

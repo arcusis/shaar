@@ -16,7 +16,7 @@ import time
 
 HELPER_SOURCE = Path(__file__).with_name("desktop.swift")
 KEYS = {"return": 36, "tab": 48, "space": 49, "escape": 53, "a": 0, "f": 3, "l": 37, "q": 12, "t": 17, "w": 13,
-        "g": 5, "j": 38, "o": 31, "p": 35, "r": 15, "s": 1, "0": 29, "=": 24, "-": 27, "end": 119, "down": 125}
+        "g": 5, "j": 38, "n": 45, "o": 31, "p": 35, "r": 15, "s": 1, "0": 29, "=": 24, "-": 27, "end": 119, "down": 125}
 
 PROMPT_OWNERS = ("UserNotificationCenter", "CoreServicesUIAgent", "universalAccessAuthWarn")
 REFUSALS = ("Don\u2019t Allow", "Don't Allow", "Deny", "Cancel")

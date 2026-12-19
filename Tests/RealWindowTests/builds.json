@@ -64,11 +64,12 @@
       "site Dailymotion / no floating window appears": "#3955",
       "site Wikimedia Commons / no floating window appears": "#3955",
       "site DW news / no floating window appears": "#3955",
-      "PDF printing / no question from macOS names Chromium": "#3997"
+      "PDF printing / no question from macOS names Chromium": "#3997",
+      "quit after a cancelled print / Command-Q quits the app after a cancelled print": "#4017"
     }
   },
   "candidate": {
-    "run": 50497596305,
+    "run": 50535525106,
     "known_failures": {}
   }
 }

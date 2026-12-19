@@ -26,6 +26,19 @@ public struct WebsitePermissionRequest: Identifiable, Equatable, Sendable {
   /// Chromium frame token for prompts that name a frame. Camera and microphone may omit it.
   public let frameID: String?
 
+  /// The top-level page's canonical `scheme://host[:port]` origin, or nil if not http(s).
+  public var pageOrigin: String? { SiteOrigin.string(for: pageURL) }
+
+  /// The requesting frame's canonical `scheme://host[:port]` origin, or nil if not http(s).
+  public var requestingOriginString: String? { SiteOrigin.string(for: requestingOrigin) }
+
+  /// True only when the requesting frame shares the exact origin of the top-level page.
+  /// Cross-origin embedded frames return false and must not inherit or persist site-wide grants.
+  public var isSameOriginWithPage: Bool {
+    guard let pageOrigin, let requestingOriginString else { return false }
+    return pageOrigin == requestingOriginString
+  }
+
   /// Returns whether an HTTP or HTTPS origin is potentially trustworthy for browser prompts.
   public static func isSecureWebOrigin(_ origin: URL) -> Bool {
     let scheme = origin.scheme?.lowercased()

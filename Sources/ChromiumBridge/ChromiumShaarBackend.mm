@@ -847,6 +847,17 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
                               event->kind == SHAAR_EVENT_BOOKMARK ? @"bookmarks" : @"history");
       }
       break;
+    case SHAAR_EVENT_SITE_DATA: {
+      int schemaVersion = 0;
+      if (_shaarProfiles[profileID] &&
+          [kind isEqualToString:@"settingsChanged"] &&
+          ARCReadJSONInteger(payload[@"schemaVersion"], &schemaVersion) &&
+          schemaVersion == 1 &&
+          self.onSiteSettingsChanged) {
+        self.onSiteSettingsChanged(profileID);
+      }
+      break;
+    }
     case SHAAR_EVENT_WINDOW:
     case SHAAR_EVENT_TAB:
       [self handleWindowAndTabEvent:event kind:kind payload:payload tabID:tabID profileID:profileID];

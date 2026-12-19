@@ -19,7 +19,7 @@ extension BrowserStore {
     guard let origin = SiteOrigin.string(for: request.requestingOrigin) else {
       return MediaDeviceChoice()
     }
-    if isPrivate {
+    if isPrivate || !request.isSameOriginWithPage {
       return visitMediaDeviceChoices[VisitMediaDeviceKey(tabID: request.tabID, origin: origin)]
         ?? MediaDeviceChoice()
     }
@@ -64,7 +64,7 @@ extension BrowserStore {
     guard let origin = SiteOrigin.string(for: request.requestingOrigin) else { return }
     let kinds = kinds.intersection(request.mediaCaptureKinds)
     let choice = savedMediaDeviceChoice(for: request).replacing(kinds, from: picked)
-    if isPrivate {
+    if isPrivate || !request.isSameOriginWithPage {
       visitMediaDeviceChoices[VisitMediaDeviceKey(tabID: request.tabID, origin: origin)] = choice
     } else {
       preferences.setMediaDeviceChoice(choice, on: origin, for: request.profileID)

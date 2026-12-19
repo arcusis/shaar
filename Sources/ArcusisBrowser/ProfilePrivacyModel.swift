@@ -76,6 +76,7 @@ struct EngineProfileSettings: ProfileSettingsBackend {
   }
   func resetPermissions(_ id: UUID, origin: String) async throws {
     try await runtime.resetSitePermissions(forOrigin: origin, profileID: id.uuidString)
+    runtime.onSiteSettingsChanged?(id.uuidString)
   }
   func thirdPartyCookiesBlocked(_ id: UUID) -> Bool? {
     runtime.thirdPartyCookiesBlocked(forProfileID: id.uuidString)?.boolValue

@@ -5,6 +5,8 @@
 import BrowserCore
 import ChromiumBridge
 import Foundation
+import ObjectiveC
+import ShaarEngineC
 import SwiftUI
 import Testing
 
@@ -284,9 +286,15 @@ struct WebsitePermissionConsentTests {
     typealias SettingsCompletion = @MainActor ([String: [AnyHashable: Any]]?, Error?) -> Void
     var resolved: [(id: String, accepted: Bool, audio: String?, video: String?)] = []
     var siteSettingsQueries: [(origin: String, profileID: String)] = []
+    var persistedSettings: [(type: String, value: String, origin: String, profileID: String)] = []
+    var resetOrigins: [(origin: String, profileID: String)] = []
     var savedSettings: [String: [AnyHashable: Any]] = [:]
+    var savedSettingsByOrigin: [String: [String: [AnyHashable: Any]]] = [:]
     var deferSiteSettings = false
     var pendingCompletions: [SettingsCompletion] = []
+    var ownedWindowID: String?
+
+    override func windowID(forTabID tabID: String) -> String? { ownedWindowID }
 
     override func resolveWebsiteMediaRequestID(
       _ requestID: String, accepted: Bool, audioDeviceID: String?, videoDeviceID: String?
@@ -302,8 +310,31 @@ struct WebsitePermissionConsentTests {
       if deferSiteSettings {
         pendingCompletions.append(completion)
       } else {
-        completion(savedSettings, nil)
+        completion(savedSettingsByOrigin[origin] ?? savedSettings, nil)
       }
+    }
+
+    override func setSiteSetting(
+      _ type: String, value: String, origin: String, profileID: String,
+      completion: @escaping @MainActor (Error?) -> Void
+    ) {
+      persistedSettings.append((type, value, origin, profileID))
+      var originSettings = savedSettingsByOrigin[origin] ?? savedSettings
+      originSettings[type] = ["value": value, "isDefault": false]
+      savedSettingsByOrigin[origin] = originSettings
+      completion(nil)
+    }
+
+    override func resetSitePermissions(
+      forOrigin origin: String, profileID: String,
+      completion: @escaping @MainActor (Error?) -> Void
+    ) {
+      resetOrigins.append((origin, profileID))
+      savedSettingsByOrigin[origin] = [
+        "camera": ["value": "ask", "isDefault": true],
+        "microphone": ["value": "ask", "isDefault": true],
+      ]
+      completion(nil)
     }
   }
 
@@ -473,5 +504,243 @@ struct WebsitePermissionConsentTests {
     #expect(runtime.siteSettingsQueries.isEmpty)
     #expect(store.sheet?.id == "permission-private-mic-1")
     #expect(runtime.resolved.isEmpty)
+
+    store.resolveWebsitePermission("private-mic-1", accepted: true)
+    #expect(runtime.persistedSettings.isEmpty)
+    #expect(runtime.resolved.count == 1)
+    #expect(runtime.resolved[0].id == "private-mic-1" && runtime.resolved[0].accepted == true)
+  }
+
+  @Test func crossOriginEmbeddedFrameAsksAgainEvenWhenFrameOriginHasSavedAndSessionAllow() throws {
+    let store = store()
+    let tab = try #require(store.session.selectedSpace.selectedTab)
+    let profileID = store.session.selectedSpace.profileID
+    let runtime = SavedMediaSettingsRuntime()
+    runtime.savedSettingsByOrigin["https://meet.google.com"] = [
+      "microphone": ["value": "allow", "isDefault": false]
+    ]
+    runtime.savedSettingsByOrigin["https://host.example"] = [
+      "microphone": ["value": "ask", "isDefault": true]
+    ]
+    let events = BrowserRuntimeEvents(runtime: runtime)
+    let engine = try BrowserEngine(events: events, store: store)
+    defer { engine.suspensionTask?.cancel() }
+    engine.memoryPressureSource?.cancel()
+    engine.memoryPressureSource = nil
+    engine.reconcile()
+    _ = events.router.bindTab(tab.id.uuidString, windowID: engine.windowID)
+
+    // Same-origin top-level request auto-approves from saved allow and populates session cache.
+    runtime.onWebsiteMediaRequest?([
+      "schemaVersion": 1,
+      "kind": "websiteMediaRequested",
+      "id": "top-1",
+      "windowID": engine.windowID,
+      "profileID": profileID.uuidString,
+      "tabID": tab.id.uuidString,
+      "pageURL": tab.url.absoluteString,
+      "origin": "https://meet.google.com/",
+      "permissions": ["microphone"],
+    ])
+    #expect(store.sheet == nil)
+    #expect(runtime.resolved.count == 1)
+    #expect(runtime.resolved[0].id == "top-1" && runtime.resolved[0].accepted == true)
+
+    // Embedding meet.google.com inside another origin must query the top-level origin and ask again.
+    let hostURL = URL(string: "https://host.example/embed")!
+    store.nativeTabChanged(tab.id, url: hostURL, title: "Host")
+    let makeEmbeddedPayload: (String) -> [String: Any] = { id in
+      [
+        "schemaVersion": 1,
+        "kind": "websiteMediaRequested",
+        "id": id,
+        "windowID": engine.windowID,
+        "profileID": profileID.uuidString,
+        "tabID": tab.id.uuidString,
+        "pageURL": hostURL.absoluteString,
+        "origin": "https://meet.google.com/",
+        "permissions": ["microphone"],
+      ]
+    }
+
+    runtime.onWebsiteMediaRequest?(makeEmbeddedPayload("embed-1"))
+    #expect(runtime.siteSettingsQueries.last?.origin == "https://host.example")
+    #expect(store.sheet?.id == "permission-embed-1")
+    #expect(runtime.resolved.count == 1)
+
+    // Approving an embedded frame must not persist site settings or cache silent approvals.
+    runtime.savedSettingsByOrigin["https://host.example"] = [
+      "microphone": ["value": "allow", "isDefault": false]
+    ]
+    store.resolveWebsitePermission("embed-1", accepted: true)
+    #expect(runtime.resolved.count == 2)
+    #expect(runtime.resolved[1].id == "embed-1" && runtime.resolved[1].accepted == true)
+    #expect(runtime.persistedSettings.isEmpty)
+
+    // A second request from the embedded frame must ask again even if top-level has saved allow.
+    runtime.onWebsiteMediaRequest?(makeEmbeddedPayload("embed-2"))
+    #expect(runtime.siteSettingsQueries.last?.origin == "https://host.example")
+    #expect(store.sheet?.id == "permission-embed-2")
+    #expect(runtime.resolved.count == 2)
+    let pending = try #require(store.websitePermissionRequests.first)
+    #expect(!pending.isSameOriginWithPage)
+  }
+
+  @Test func blockedGlobalDefaultAutoDeniesWithoutShowingSheet() throws {
+    let store = store()
+    let tab = try #require(store.session.selectedSpace.selectedTab)
+    let profileID = store.session.selectedSpace.profileID
+    let runtime = SavedMediaSettingsRuntime()
+    runtime.savedSettings = ["microphone": ["value": "block", "isDefault": true]]
+    let events = BrowserRuntimeEvents(runtime: runtime)
+    let engine = try BrowserEngine(events: events, store: store)
+    defer { engine.suspensionTask?.cancel() }
+    engine.memoryPressureSource?.cancel()
+    engine.memoryPressureSource = nil
+    engine.reconcile()
+    _ = events.router.bindTab(tab.id.uuidString, windowID: engine.windowID)
+
+    runtime.onWebsiteMediaRequest?([
+      "schemaVersion": 1,
+      "kind": "websiteMediaRequested",
+      "id": "default-block-same",
+      "windowID": engine.windowID,
+      "profileID": profileID.uuidString,
+      "tabID": tab.id.uuidString,
+      "pageURL": tab.url.absoluteString,
+      "origin": "https://meet.google.com/",
+      "permissions": ["microphone"],
+    ])
+    #expect(store.sheet == nil)
+    #expect(runtime.siteSettingsQueries.count == 1)
+    #expect(runtime.siteSettingsQueries[0].origin == "https://meet.google.com")
+    #expect(runtime.resolved.count == 1)
+    #expect(runtime.resolved[0].id == "default-block-same" && runtime.resolved[0].accepted == false)
+
+    // Blocked global default also denies a cross-origin embedded frame without prompting.
+    let hostURL = URL(string: "https://host.example/embed")!
+    store.nativeTabChanged(tab.id, url: hostURL, title: "Host")
+    runtime.onWebsiteMediaRequest?([
+      "schemaVersion": 1,
+      "kind": "websiteMediaRequested",
+      "id": "default-block-embed",
+      "windowID": engine.windowID,
+      "profileID": profileID.uuidString,
+      "tabID": tab.id.uuidString,
+      "pageURL": hostURL.absoluteString,
+      "origin": "https://meet.google.com/",
+      "permissions": ["microphone"],
+    ])
+    #expect(store.sheet == nil)
+    #expect(runtime.siteSettingsQueries.count == 2)
+    #expect(runtime.siteSettingsQueries[1].origin == "https://host.example")
+    #expect(runtime.resolved.count == 2)
+    #expect(
+      runtime.resolved[1].id == "default-block-embed" && runtime.resolved[1].accepted == false)
+  }
+
+  @Test func revokingPermissionWhilePageIsOpenClearsSessionApproval() async throws {
+    let store = store()
+    let tab = try #require(store.session.selectedSpace.selectedTab)
+    let profileID = store.session.selectedSpace.profileID
+    let runtime = SavedMediaSettingsRuntime()
+    runtime.savedSettingsByOrigin["https://meet.google.com"] = [
+      "microphone": ["value": "ask", "isDefault": true]
+    ]
+    let events = BrowserRuntimeEvents(runtime: runtime)
+    let engine = try BrowserEngine(events: events, store: store)
+    defer { engine.suspensionTask?.cancel() }
+    engine.memoryPressureSource?.cancel()
+    engine.memoryPressureSource = nil
+    engine.reconcile()
+    runtime.ownedWindowID = engine.windowID
+    engine.liveTabs.insert(tab.id)
+    _ = events.router.bindTab(tab.id.uuidString, windowID: engine.windowID)
+
+    let makePayload: (String) -> [String: Any] = { id in
+      [
+        "schemaVersion": 1,
+        "kind": "websiteMediaRequested",
+        "id": id,
+        "windowID": engine.windowID,
+        "profileID": profileID.uuidString,
+        "tabID": tab.id.uuidString,
+        "pageURL": tab.url.absoluteString,
+        "origin": "https://meet.google.com/",
+        "permissions": ["microphone"],
+      ]
+    }
+
+    runtime.onWebsiteMediaRequest?(makePayload("live-1"))
+    #expect(store.sheet?.id == "permission-live-1")
+    store.resolveWebsitePermission("live-1", accepted: true)
+    #expect(runtime.resolved.count == 1)
+    #expect(runtime.resolved[0].id == "live-1" && runtime.resolved[0].accepted == true)
+
+    // Follow-up request hits session cache while still allowed.
+    runtime.onWebsiteMediaRequest?(makePayload("live-2"))
+    #expect(store.sheet == nil)
+    #expect(runtime.siteSettingsQueries.count == 1)
+    #expect(runtime.resolved.count == 2)
+    #expect(runtime.resolved[1].id == "live-2" && runtime.resolved[1].accepted == true)
+
+    // Removing the permission via Settings resets site settings and clears session cache.
+    let settingsBackend = EngineProfileSettings(runtime: runtime) { _ in nil }
+    try await settingsBackend.resetPermissions(profileID, origin: "https://meet.google.com")
+    runtime.onWebsiteMediaRequest?(makePayload("live-3"))
+    #expect(runtime.siteSettingsQueries.count == 2)
+    #expect(store.sheet?.id == "permission-live-3")
+    #expect(runtime.resolved.count == 2)
+
+    // Re-approving caches again; blocking via Site Controls clears session cache and denies.
+    store.resolveWebsitePermission("live-3", accepted: true)
+    #expect(runtime.resolved.count == 3)
+    #expect(runtime.resolved[2].id == "live-3" && runtime.resolved[2].accepted == true)
+
+    let target = try #require(engine.siteControlTarget)
+    try await engine.setPermission(.microphone, allowed: false, for: target)
+    runtime.onWebsiteMediaRequest?(makePayload("live-4"))
+    #expect(runtime.siteSettingsQueries.count == 3)
+    #expect(store.sheet == nil)
+    #expect(runtime.resolved.count == 4)
+    #expect(runtime.resolved[3].id == "live-4" && runtime.resolved[3].accepted == false)
+  }
+
+  @Test func siteDataSettingsChangedEventNotifiesRuntimeCallback() {
+    let runtime = ARCShaarRuntime()
+    let profileID = UUID().uuidString
+    let profiles = NSMutableDictionary()
+    profiles[profileID] = NSValue(pointer: UnsafeMutableRawPointer(bitPattern: 1))
+    runtime.setValue(profiles, forKey: "_shaarProfiles")
+
+    var receivedProfiles: [String] = []
+    runtime.onSiteSettingsChanged = { profile in receivedProfiles.append(profile) }
+
+    func send(_ payload: [String: Any], profile: String = profileID.lowercased()) {
+      let data = try! JSONSerialization.data(withJSONObject: payload)
+      let profileBytes = Array(profile.utf8CString.dropLast())
+      let selector = NSSelectorFromString("receiveEvent:")
+      let method = class_getInstanceMethod(ARCShaarRuntime.self, selector)!
+      typealias Receiver = @convention(c) (AnyObject, Selector, UnsafePointer<shaar_event>) -> Void
+      let receive = unsafeBitCast(method_getImplementation(method), to: Receiver.self)
+      data.withUnsafeBytes { bytes in
+        profileBytes.withUnsafeBufferPointer { profileBuffer in
+          var event = shaar_event()
+          event.size = UInt32(MemoryLayout<shaar_event>.size)
+          event.kind = SHAAR_EVENT_SITE_DATA
+          event.profile_id = shaar_bytes(data: profileBuffer.baseAddress, size: profileBuffer.count)
+          event.payload_json = shaar_bytes(
+            data: bytes.baseAddress!.assumingMemoryBound(to: CChar.self), size: data.count)
+          receive(runtime, selector, &event)
+        }
+      }
+    }
+
+    send(["schemaVersion": 1, "kind": "settingsChanged"])
+    send(["schemaVersion": 2, "kind": "settingsChanged"])
+    send(["schemaVersion": true, "kind": "settingsChanged"])
+    send(["schemaVersion": 1, "kind": "clearCompleted"])
+    send(["schemaVersion": 1, "kind": "settingsChanged"], profile: UUID().uuidString)
+    #expect(receivedProfiles == [profileID])
   }
 }

@@ -202,3 +202,37 @@ private func permissionPayload(
     windowID: window, outstandingIDs: [], knownTabs: known)
   #expect(unknown == .deny)
 }
+
+@Test func websitePermissionRequestComparesCanonicalFrameAndPageOrigins() throws {
+  let profile = UUID()
+  let tab = UUID()
+  func make(page: String, origin: String) throws -> WebsitePermissionRequest {
+    try #require(
+      WebsitePermissionRequest(
+        id: "origin-check", profileID: profile, tabID: tab,
+        pageURL: URL(string: page)!, requestingOrigin: URL(string: origin)!,
+        kinds: [.microphone]))
+  }
+
+  let same = try make(
+    page: "https://meet.google.com/room/abc", origin: "https://MEET.GOOGLE.COM:443/")
+  #expect(same.pageOrigin == "https://meet.google.com")
+  #expect(same.requestingOriginString == "https://meet.google.com")
+  #expect(same.isSameOriginWithPage)
+
+  let differentHost = try make(
+    page: "https://host.example/embed", origin: "https://meet.google.com/")
+  #expect(!differentHost.isSameOriginWithPage)
+
+  let differentSubdomain = try make(
+    page: "https://meet.google.com/room", origin: "https://embed.meet.google.com/")
+  #expect(!differentSubdomain.isSameOriginWithPage)
+
+  let differentPort = try make(
+    page: "https://meet.google.com/room", origin: "https://meet.google.com:8443/")
+  #expect(!differentPort.isSameOriginWithPage)
+
+  let differentScheme = try make(
+    page: "http://127.0.0.1:8080/page", origin: "https://127.0.0.1:8080/")
+  #expect(!differentScheme.isSameOriginWithPage)
+}

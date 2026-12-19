@@ -65,7 +65,9 @@ struct WebsitePermissionConsent: View {
     .interactiveDismissDisabled()
   }
 
-  private var oneTime: Bool { request.kinds.allSatisfy(\.supportsOneTimeGrant) }
+  private var oneTime: Bool {
+    request.kinds.allSatisfy(\.supportsOneTimeGrant) || !request.isSameOriginWithPage
+  }
   /// Requested camera and microphone kinds with more than one device to choose from.
   var devicePickerKinds: [MediaCaptureKind] {
     request.mediaCaptureKinds.filter(store.mediaDevices.offersChoice)

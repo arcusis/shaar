@@ -4,6 +4,7 @@
 
 import BrowserCore
 import ChromiumBridge
+import Foundation
 
 /// Installs the shared runtime callbacks once, before any window client is created.
 @MainActor
@@ -332,6 +333,9 @@ final class BrowserRuntimeEvents {
         client.onLibraryError?(profile, section, message)
       }
     }
+    runtime.onSiteSettingsChanged = { [weak self] profile in
+      self?.notifySiteSettingsChanged(profileID: profile)
+    }
   }
 
   func windowClosed(_ id: String, quitting: Bool) {
@@ -435,6 +439,15 @@ final class BrowserRuntimeEvents {
         }
       }
       completion(error)
+    }
+  }
+
+  func notifySiteSettingsChanged(
+    profileID: String, origin: String? = nil, kind: WebsitePermissionKind? = nil
+  ) {
+    let normalized = UUID(uuidString: profileID)?.uuidString ?? profileID.uppercased()
+    for client in router.clients(forProfile: normalized) {
+      client.onSiteSettingsChanged?(normalized, origin, kind)
     }
   }
 

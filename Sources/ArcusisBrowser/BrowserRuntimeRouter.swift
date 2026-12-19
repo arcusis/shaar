@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import AppKit
+import BrowserCore
 
 /// One window's subscriptions. The dispatcher keeps this object weakly.
 @MainActor
@@ -43,6 +44,7 @@ final class BrowserRuntimeClient {
   var onDownloadsRestored: ((String, [[String: Any]]) -> Void)?
   var onLibraryChanged: ((String, String) -> Void)?
   var onLibraryError: ((String, String, String) -> Void)?
+  var onSiteSettingsChanged: ((String, String?, WebsitePermissionKind?) -> Void)?
   var onTabChanged: ((String, String, String, Bool, Bool, Bool) -> Void)?
   var onTabClosed: ((String, String) -> Void)?
   var onTabActivated: ((String, String) -> Void)?

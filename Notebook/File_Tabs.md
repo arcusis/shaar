@@ -16,8 +16,14 @@ File > Open File, Finder Open With and dropping a file on a window open the file
 
 A private window opens the file in a tab but never creates a bookmark, and private sessions are never written to a `SessionFile`, so the file is not remembered after the window closes.
 
+## External file drops
+
+A single `.externalBrowserDrop(store: store)` sits on the `SpaceChromeTint` background layer behind the `BrowserWindow` page card, sidebar and titlebar, so drops on empty Spaces, chrome and sidebars open the file while drops on a live web page reach Chromium's own file-input and drag handlers without an overlapping receiver in front. `SpacePager` sets `EnvironmentValues.isSpacePagerPageActive` so inactive Spaces omit sidebar drop destinations (`SidebarDropDestinationModifier`) instead of registering off-screen AppKit drag receivers that overlap the left edge of the live page.
+
+When a file dropped onto a plain web page is not consumed by the page and Chromium opens it as a new foreground tab (`onNewTab`), `BrowserStore.adoptedDroppedFileURL` admits the canonical readable local file only when opened in the foreground from a live `http`/`https` tab in the same profile (where Chromium blocks renderer-initiated `file:` requests) and mints a security-scoped `fileBookmark` via `BrowserStore.nativeTabOpened(..., allowLocalFile: true)` and `BrowserSession.insertNativeTab(..., allowLocalFile: true)`. Local-file popups from `file:` pages, `about:blank`, background tabs, directories or unknown openers remain rejected.
+
 ## Tests
 
-`FileTabSessionTests` (BrowserCore) covers validation, rejected schemes, the session file round trip, pins, closed tabs and transfer. `FileTabStoreTests` (BrowserApp) routes each entry point to an open tab, checks the private window, resolution, release and refresh.
+`FileTabSessionTests` (BrowserCore) covers validation, rejected schemes, the session file round trip, pins, closed tabs, transfer, and `insertNativeTab` local-file gating. `FileTabStoreTests` (BrowserApp) routes each entry point to an open tab, checks the private window, resolution, release and refresh. `EngineOpenedTabAdoptionTests` verifies that foreground dropped local files opened from a web tab are adopted with bookmarks while non-web openers, background tabs, directories and nil openers are discarded. `BrowserExternalDropTests` checks URL filtering (including trailing NUL/whitespace trimming), verifies that no external file drop receiver sits in front of a live page while a background receiver covers empty Spaces, and verifies that sidebar drop destinations follow Space switches without overlapping the live page.
 
 Related: [[Engine_MAS_Build]], [[Session_Durability]].

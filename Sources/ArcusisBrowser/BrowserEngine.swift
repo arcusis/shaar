@@ -836,14 +836,19 @@ final class BrowserEngine {
         self.discardAdoptedTabAfterEngineCallback(identity)
         return
       }
+      let openerID = opener.flatMap(UUID.init(uuidString:))
+      let droppedFileURL = self.store?.adoptedDroppedFileURL(
+        for: url, profileID: profile, openerID: openerID, foreground: foreground)
+      let adoptedURL = droppedFileURL ?? url
       self.liveTabs.insert(id)
       // nativeTabOpened saves, and that save reconciles. Doing it here calls
       // place-tabs while Chromium is still notifying the insertion.
       self.adoptingEngineTab = true
       let accepted =
         self.store?.nativeTabOpened(
-          BrowserTab(id: id, url: url), profileID: profile,
-          openerID: opener.flatMap(UUID.init(uuidString:)), foreground: foreground) ?? false
+          BrowserTab(id: id, url: adoptedURL), profileID: profile,
+          openerID: openerID, foreground: foreground,
+          allowLocalFile: droppedFileURL != nil) ?? false
       self.adoptingEngineTab = false
       if accepted {
         self.scheduleReconcileAfterEngineCallback()

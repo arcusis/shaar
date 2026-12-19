@@ -4,6 +4,7 @@
 
 import AppKit
 import Foundation
+import SwiftUI
 import UniformTypeIdentifiers
 
 enum BrowserExternalDrop {
@@ -39,7 +40,8 @@ enum BrowserExternalDrop {
   }
 
   private static func readableFileURL(_ url: URL) -> URL? {
-    let fileURL = url.resolvingSymlinksInPath().standardizedFileURL
+    let pathURL = (url as NSURL).filePathURL ?? url
+    let fileURL = pathURL.resolvingSymlinksInPath().standardizedFileURL
     guard FileManager.default.isReadableFile(atPath: fileURL.path),
       let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey]),
       values.isRegularFile == true
@@ -49,10 +51,27 @@ enum BrowserExternalDrop {
 
   private static func url(from item: NSSecureCoding?) -> URL? {
     if let url = item as? URL { return url }
-    if let string = item as? String { return URL(string: string) }
+    if let string = item as? String {
+      return URL(string: trimmedString(string))
+    }
     if let data = item as? Data, let string = String(data: data, encoding: .utf8) {
-      return URL(string: string)
+      return URL(string: trimmedString(string))
     }
     return nil
+  }
+
+  private static func trimmedString(_ raw: String) -> String {
+    raw.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(["\0"])))
+  }
+}
+
+extension View {
+  func externalBrowserDrop(store: BrowserStore) -> some View {
+    onDrop(
+      of: BrowserExternalDrop.typeIdentifiers, isTargeted: nil,
+      perform: { providers in
+        BrowserExternalDrop.receive(providers) { store.perform(.open($0)) }
+      }
+    )
   }
 }

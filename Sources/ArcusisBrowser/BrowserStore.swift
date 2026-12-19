@@ -1257,11 +1257,46 @@ final class BrowserStore {
     return true
   }
 
-  func nativeTabOpened(_ tab: BrowserTab, profileID: UUID, openerID: UUID?, foreground: Bool)
+  /// Returns a canonical readable local file URL only when a foreground `file:` tab is opened
+  /// from a live web (`http`/`https`) tab in the same profile. Chromium blocks web renderers from
+  /// requesting `file:` URLs, so this admits browser-authorized Finder drops onto plain web pages
+  /// while rejecting `window.open("file://...")` from local files, `about:blank`, background
+  /// popups, directories, or unknown openers.
+  func adoptedDroppedFileURL(
+    for url: URL, profileID: UUID, openerID: UUID?, foreground: Bool,
+    readableFileURL: (URL) -> URL? = IncomingFileOpenPolicy.readableFileURL
+  ) -> URL? {
+    guard foreground, NavigationInput.isLocalFileURL(url),
+      let openerID, session.profileID(forTabID: openerID) == profileID,
+      let openerURL = session.page(forTabID: openerID)?.tab.url,
+      NavigationInput.isWebURL(openerURL),
+      let resolved = readableFileURL(url),
+      NavigationInput.isLocalFileURL(resolved)
+    else { return nil }
+    return resolved
+  }
+
+  func nativeTabOpened(
+    _ tab: BrowserTab, profileID: UUID, openerID: UUID?, foreground: Bool,
+    allowLocalFile: Bool = false
+  )
     -> Bool
   {
-    guard NavigationInput.isWebURL(tab.url) || tab.url.absoluteString == "about:blank" else {
+    let isAllowedLocalFile = allowLocalFile && NavigationInput.isLocalFileURL(tab.url)
+    guard
+      NavigationInput.isWebURL(tab.url) || tab.url.absoluteString == "about:blank"
+        || isAllowedLocalFile
+    else {
       return false
+    }
+    let adoptedTab: BrowserTab
+    if isAllowedLocalFile {
+      adoptedTab = BrowserTab(
+        id: tab.id, url: tab.url, title: tab.title, isPinned: tab.isPinned,
+        folderID: tab.folderID, keepAlive: tab.keepAlive,
+        fileBookmark: tab.fileBookmark ?? persistentFileBookmark(for: tab.url))
+    } else {
+      adoptedTab = tab
     }
     let previousSpaceID = session.selectedSpaceID
     let mayForeground = foreground && session.selectedSpace.profileID == profileID
@@ -1278,8 +1313,9 @@ final class BrowserStore {
     if let favoriteOpenerSpace { session.selectSpace(favoriteOpenerSpace) }
     guard
       session.insertNativeTab(
-        tab, profileID: profileID,
-        openerID: favoriteOpenerSpace == nil ? openerID : nil, foreground: mayForeground)
+        adoptedTab, profileID: profileID,
+        openerID: favoriteOpenerSpace == nil ? openerID : nil, foreground: mayForeground,
+        allowLocalFile: isAllowedLocalFile)
         != nil
     else {
       if !mayForeground { session.selectSpace(previousSpaceID) }

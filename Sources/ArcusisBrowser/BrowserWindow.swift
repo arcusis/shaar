@@ -57,6 +57,7 @@ struct BrowserWindow: View {
   var body: some View {
     ZStack(alignment: .top) {
       SpaceChromeTint(space: store.session.selectedSpace).color(for: colorScheme)
+        .externalBrowserDrop(store: store)
       GeometryReader { geometry in
         let libraryIsOpen =
           !store.isHTMLFullscreen && store.libraryDrawerSection != nil && store.canUseLibraryDrawer
@@ -372,12 +373,6 @@ struct BrowserWindow: View {
         .fill(Color(nsColor: .textBackgroundColor))
         .shadow(color: .black.opacity(0.08), radius: 8, y: 3)
     }
-    .onDrop(
-      of: BrowserExternalDrop.typeIdentifiers, isTargeted: nil,
-      perform: { providers in
-        BrowserExternalDrop.receive(providers) { store.perform(.open($0)) }
-      }
-    )
     .overlay(
       RoundedRectangle(cornerRadius: radius)
         .strokeBorder(.black.opacity(store.isHTMLFullscreen ? 0 : 0.07))

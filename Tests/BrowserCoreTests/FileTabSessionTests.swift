@@ -153,6 +153,31 @@ struct FileTabSessionTests {
       session.insertNativeTab(popup, profileID: profile, openerID: nil, foreground: true) == nil)
   }
 
+  @Test func authorizedNativeLocalFileInsertsOnlyValidLocalFiles() throws {
+    var session = BrowserSession.fresh()
+    let profile = session.selectedSpace.profileID
+    let dropped = BrowserTab(url: file, fileBookmark: bookmark)
+    let insertedSpace = session.insertNativeTab(
+      dropped, profileID: profile, openerID: nil, foreground: true, allowLocalFile: true)
+    #expect(insertedSpace == session.selectedSpaceID)
+    let adopted = try #require(session.selectedSpace.tabs.first { $0.id == dropped.id })
+    #expect(adopted.url == file)
+    #expect(adopted.fileBookmark == bookmark)
+    #expect(session.selectedSpace.selectedTabID == dropped.id)
+
+    for rejected in [
+      "file:///tmp/folder/",
+      "file://remote.example/share/note.html",
+      "file:///tmp/note.html?x=1",
+      "javascript:alert(1)",
+    ] {
+      let bad = BrowserTab(url: try #require(URL(string: rejected)))
+      #expect(
+        session.insertNativeTab(
+          bad, profileID: profile, openerID: nil, foreground: true, allowLocalFile: true) == nil)
+    }
+  }
+
   @Test func closedFileTabReopensWithItsBookmark() throws {
     var session = BrowserSession.fresh()
     let opened = session.open(file, fileBookmark: bookmark)

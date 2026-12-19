@@ -789,11 +789,16 @@ public struct BrowserSession: Codable, Equatable, Sendable {
   }
 
   /// Popups and links inherit their engine profile. Unknown profiles are never reassigned.
+  /// Local files are rejected unless `allowLocalFile` is explicitly set for a verified user drop.
   @discardableResult
   public mutating func insertNativeTab(
-    _ tab: BrowserTab, profileID: UUID, openerID: UUID?, foreground: Bool
+    _ tab: BrowserTab, profileID: UUID, openerID: UUID?, foreground: Bool,
+    allowLocalFile: Bool = false
   ) -> UUID? {
-    guard Self.isPersistableURL(tab.url),
+    let allowedURL =
+      Self.isPersistableURL(tab.url)
+      || (allowLocalFile && NavigationInput.isLocalFileURL(tab.url))
+    guard allowedURL,
       !closedTabs.contains(where: { $0.id == tab.id }),
       !spaces.contains(where: { $0.tabs.contains { $0.id == tab.id } }),
       !favoritePages.contains(where: { $0.tab.id == tab.id })

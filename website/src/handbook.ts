@@ -58,7 +58,7 @@ export function handbookPage(): SitePage {
       ${figure("profiles.webp", "Settings showing the Work profile, theme color, search engine, download folder, and Spaces", "Settings → Profiles shows profile appearance, search, downloads, and assigned Spaces.")}
 
       <h3 id="split-view">Split view</h3>
-      <p>Choose <strong>Page → Split View</strong> or press <code>⌃⇧=</code> to open the tab you used last beside the current one. Use <strong>New Tab to the Right</strong> or <strong>New Tab Below</strong> in a pane's menu to add more panes, and <strong>Separate from Split</strong> to move a tab back to the sidebar. A click inside a pane makes it the active one; in fullscreen only the selected pane fills the screen.</p>
+      <p>Choose <strong>Tabs → Split View</strong> or press <code>⌃⇧=</code> to open the tab you used last beside the current one. Use <strong>New Tab to the Right</strong> or <strong>New Tab Below</strong> in a pane's menu to add more panes, and <strong>Separate from Split</strong> to move a tab back to the sidebar. A click inside a pane makes it the active one; in fullscreen only the selected pane fills the screen.</p>
 
       <h2 id="keyboard-and-nativ">2. Keyboard shortcuts &amp; ${commandInterfaceName}</h2>
       <p>Press <code>⌘T</code> anywhere to open <strong>${commandInterfaceName}</strong>, Shaar's keyboard-first launcher. Search open tabs, favorites, history, bookmarks, and browser commands from one bar. Use <code>⇧⌘C</code> to copy a clean link stripped of tracking parameters (<code>utm_*</code>, <code>fbclid</code>, <code>gclid</code>, X share codes) while preserving useful parameters like YouTube timestamps, or <code>⌥⇧⌘C</code> to copy structured page context for AI tools.</p>

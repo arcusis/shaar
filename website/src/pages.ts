@@ -61,15 +61,16 @@ export function Pages(license: string, notice: string, thirdPartyNotices: string
       heading: "Build Shaar from source",
       description:
         "Clone the repository, build the app with its Chromium engine, and run the checks.",
-      body: `<h2>Requirements</h2><ul><li>Apple silicon Mac with macOS 26 or later.</li><li>Xcode 26 or later and Swift 6.2 or newer.</li><li>Git. For the Chromium engine bundle: curl, jq, ripgrep and Python 3.</li></ul>
+      body: `<h2>Requirements</h2><ul><li>Apple silicon Mac with macOS 26 or later.</li><li>Xcode 26 or later and Swift 6.2 or newer.</li><li>Git, curl and jq.</li><li>Python 3.13, available as <code>python3.13</code>. The Python 3.9 in Apple's developer tools is too old. To use a newer version, set <code>BOOTSTRAP_PYTHON</code> to its path.</li><li>For this website only: Node.js 22.16 or later and pnpm.</li></ul>
         <h2>Get the source</h2><pre tabindex="0"><code>git clone https://github.com/arcusis/shaar.git
 cd shaar</code></pre>
+        <h2>Set up the checkout</h2><pre tabindex="0"><code>bash scripts/bootstrap.sh</code></pre><p>Run this once per clone. It creates <code>.venv</code> with the pinned Python packages and downloads the pinned check tools into <code>build/ci-tools</code>. The bundle script stops without it.</p>
         <h2>Build the browser with its engine</h2><pre tabindex="0"><code>bash scripts/bundle-app.sh --with-engine</code></pre><p>The result is <code>build/Shaar.app</code>, signed ad hoc for local development. The script downloads the pinned Chromium framework, checks its SHA-256 and verifies the extracted payload. This is a development build, not a notarized release.</p>
         <h2>Build the interface without the engine</h2><pre tabindex="0"><code>swift build
 swift run ArcusisBrowser</code></pre><p>This builds the UI-only preview without downloading Chromium. It does not render webpages. Development builds have no live update feed.</p>
         <h2>Run checks</h2><pre tabindex="0"><code>swift test --jobs 2
 swift format lint --strict --recursive Package.swift Sources Tests
-python3 scripts/check-license-headers.py</code></pre><p>Engine probes and Python tooling have additional setup. See the <a href="${source}/CONTRIBUTING.md">contributor guide</a> and <a href="${source}/Notebook/Build_And_Run.md">full build instructions</a>.</p>
+.venv/bin/python scripts/check-license-headers.py</code></pre><p>Engine probes and Python tooling have additional setup. See the <a href="${source}/CONTRIBUTING.md">contributor guide</a> and <a href="${source}/Notebook/Build_And_Run.md">full build instructions</a>.</p>
         <h2>Build this website</h2><pre tabindex="0"><code>cd website
 pnpm install --frozen-lockfile
 pnpm check

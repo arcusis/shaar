@@ -17,8 +17,10 @@ Part of [#3851](https://github.com/arcusis/shaar/issues/3851). The coverage gate
 | `ArcusisBrowser/BrowserEngine.swift` | closed-window guard in `scheduleDelayedRefreshes` | 12 | `windowClosedDuringADelaySkipsTheRemainingRefreshes` |
 | `ArcusisBrowser/BrowserStoreSplitView.swift` | drag cleanup 141-143, 160-162 | 8 | two `testDragCleanup…` tests with `dragCleanupDelay = .zero` |
 | `ArcusisBrowser/ProfileAccountSignIn.swift` | page poll in `watch()` | 1 (22 lines; failed merge queue run 50326387950 for #3935) | injected `pollInterval`; `watcherPollsUntilItsLimitAndFinishesWithoutAnAccount` runs every poll at zero interval |
+| `ArcusisBrowser/PrivatePageSleeping.swift` | 30-second watch and its lifecycle probe | 1 of 34 reports, 18 to 19 December (9 lines, 50479911264) | `startSleepingTabWatch(every:)`; `watchAsksTheEngineAboutIdleTabsUntilTheSessionCloses` runs it at zero interval |
+| `ArcusisBrowser/ProfileAccountSignIn.swift` | page shown in place of the loading cover, 368-377 | 1 of 34 reports, 18 to 19 December (6 lines, 50479798083) | `signInWindowReplacesTheLoadingCoverWithItsPage` waits for the page with a watcher that never polls |
 
-Laptop only: `BrowserStoreSplitView.swift` 138 and 156 run while a real mouse button is down (`NSEvent.pressedMouseButtons`); hosted runners have no mouse. Seen once and not yet fixed: `PrivatePageSleeping.swift` (30-second watch), `ExtensionManagement.swift` (main-queue reply delivery), `RecentDownloadsPopover.swift`, `BrowserStoreConsents.swift` 18-20, `InspectorDetailsView.swift` 206-207. No ShaarVerification line flipped.
+Laptop only: `BrowserStoreSplitView.swift` 138 and 156 run while a real mouse button is down (`NSEvent.pressedMouseButtons`); hosted runners have no mouse. Seen once and not yet fixed: `ExtensionManagement.swift` (main-queue reply delivery), `RecentDownloadsPopover.swift`, `BrowserStoreConsents.swift` 18-20, `InspectorDetailsView.swift` 206-207. No ShaarVerification line flipped.
 
 ## A base that is not the branch's own
 

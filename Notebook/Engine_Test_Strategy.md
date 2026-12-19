@@ -56,7 +56,9 @@ A helper can crash while its probe shuts down and be reported during the next pr
 
 Artifacts of this repository are public, and a raw `.ips` file holds the home folder (`procPath`, image paths), machine identifiers (`crashReporterKey`, boot and sleep UUIDs, device identifier, model), the responsible app, registers and memory. Only an allowlist of fields is published, and URLs, paths and email addresses are removed from the remaining text. A field added by a later macOS stays out until it is listed. Frames keep their image offset and UUID, so they can still be symbolicated.
 
-The other jobs that collect crash reports use the same filter (#3851): the first-tab job runs `scripts/ci_crash_reports.py` with the time its command started, the Swift test stages write `<pass>-crash-report-<n>.json`, and the localization probe writes `<case>-crash-<n>.json`. No CI job uploads a raw `.ips` file. The localization probe still uploads the Crashpad minidumps of its own disposable profile when it crashes.
+The other jobs that collect crash reports use the same filter (#3851): the first-tab job runs `scripts/ci_crash_reports.py` with the time its command started, the Swift test stages write `<pass>-crash-report-<n>.json`, and the localization probe writes `<case>-crash-<n>.json`. No CI job uploads a raw `.ips` file.
+
+A minidump (`.dmp`) holds raw memory and cannot be filtered, so none is published (#3971). When the localization probe crashes, `<case>-failure.json` records each Crashpad dump by case, size and time, next to the filtered crash report. As a second barrier, every step that uploads a directory first runs `scripts/ci_withhold_dumps.py`: it deletes minidumps, core files, raw `.ips` and `.crash` files, Crashpad databases and symbolic links, recognising dumps by content as well as by name, and lists what it deleted in `withheld-files.json`. The upload runs only if that step succeeded. It does not look inside archives; the two that CI uploads, the verification bundle and the shipping candidate, are packed from build output. `Tests/CIPipelineTests/test_published_memory_dumps.py` fails if a workflow uploads a directory without that step.
 
 Recording does not change a verdict: a fixture mode still passes when only a helper crashes. `quit-exit` and the standalone runners keep their own crash checks.
 
@@ -133,7 +135,7 @@ The 125 completed `push`, `merge_group` and `schedule` runs of `Source checks` f
 | Failure | Runs | Last seen | Cause |
 | --- | --- | --- | --- |
 | Closing built-in DevTools preserves active simulations | 6 | 17 Dec (merge group 50108361960) | Probe sampled during the model's own repair. See below. |
-| Sign-in typing: `'lex'` for `'alex'` (3), `''` with `#username` active (1) | 4 | 16 Dec | Not found yet. See below. |
+| Sign-in typing: `'lex'` for `'alex'` (3), `''` with `#username` active (1) | 4 | 16 Dec | Keys sent before the page's first frame. See "Sign-in typing" below. |
 | Inspector: hover previews the deepest element | 2 | 13 Dec | Not recurred since #3820. |
 | MV3 popup evaluation lost its context | 1 | 13 Dec | Not recurred since the retry change of 13 December. |
 | Coverage regression (line ratio drop) | 3 | 17 Dec | Real drops from the change under test (#3908 was one), not flakes. |
@@ -142,7 +144,7 @@ The 125 completed `push`, `merge_group` and `schedule` runs of `Source checks` f
 No standalone runner failed on `production` or in the queue after #3880 joined them; the `workflow_dispatch` failures of 16 and 17 December were the runners' first trials (#3898, #3899).
 
 - DevTools close: the samples of run 50108361960 show the failing stage `settled` with `applying: true` and `dark: false`, while language, reduced motion and timezone held. Opening and closing the docked frontend resets `prefers-color-scheme`, and `DeveloperPageModel` repairs it by design (`observeDock` keeps four post-close checks every 500 ms). The probe waited for the model to settle once, then read the page and asserted `!applying`; a repair that started in between failed the check, and the earlier `restoring` wait ignored dark mode, so it could pass before the repair. The probe now requires dark mode in `restoring`, and the `settled` and `delayed` stages wait (up to 15 s) until the dock is closed, all four simulations are in effect, the model is idle and has no failure. A failure reported by the model still ends the wait at once, and a simulation the model never repairs still fails. Dispatch run [50260645884](https://github.com/arcusis/shaar/actions/runs/50260645884) (`probe_iterations=10`) passed all 40 executions (10 baseline and 10 private-window launches, two phases each); 21 of the 40 receipts show dark mode reset while DevTools was docked, so the repair path ran. This was hosted CI only, not a local Mac.
-- Sign-in typing: not fixed yet. A first attempt waited for the input's own `focus` event before typing, on the theory that Blink fires it only once the page is focused. In dispatch run [50255256145](https://github.com/arcusis/shaar/actions/runs/50255256145) (`probe_iterations=10`) the event never fired within 10 s in any of 20 launches, so the hidden sign-in window never gives the page focus and keys reach the focused input without it. That attempt is reverted; the #3880 wait (active element, then 200 ms) stays. The probe now records the input's `focus` and `blur` events and every `keydown` with its target, and a mismatch reports them with the active element, so the next occurrence shows whether the dropped key reached the page at all.
+- Sign-in typing: not fixed by this change; the cause was found on 19 December (next section). A first attempt waited for the input's own `focus` event before typing, on the theory that Blink fires it only once the page is focused. In dispatch run [50255256145](https://github.com/arcusis/shaar/actions/runs/50255256145) (`probe_iterations=10`) the event never fired within 10 s in any of 20 launches, so the hidden sign-in window never gives the page focus and keys reach the focused input without it. That attempt is reverted; the #3880 wait (active element, then 200 ms) stays. The probe now records the input's `focus` and `blur` events and every `keydown` with its target, and a mismatch reports them with the active element, so the next occurrence shows whether the dropped key reached the page at all.
 
 ### Private-window check, measured before it blocks merges (#3956)
 
@@ -152,17 +154,31 @@ All merge-group, push and nightly runs of `Source checks` from 13 December to 19
 | --- | ---: | ---: | --- | --- |
 | Extension popup blocked by a prompt left open after a cancelled quit (#3941) | 30 | 10 | 18 Dec, [50368724336](https://github.com/arcusis/shaar/actions/runs/50368724336) | Real regression, merged with #3932 while the stage was advisory. Every repetition of every affected run caught it, from [50326383940](https://github.com/arcusis/shaar/actions/runs/50326383940) on. Fixed by engine 67 (#3950). |
 | Inspector hover preview timed out | 16 | 11 | 13 Dec, [49137389160](https://github.com/arcusis/shaar/actions/runs/49137389160) | Probe flake, fixed by #3820. |
-| Sign-in typing lost its first key | 7 | 6 | 16 Dec, [49920580059](https://github.com/arcusis/shaar/actions/runs/49920580059) | Flake. Not seen since #3880 added a 200 ms wait, but the cause is not proven. |
+| Sign-in typing lost its first key | 7 | 6 | 16 Dec, [49920580059](https://github.com/arcusis/shaar/actions/runs/49920580059) | Flake. Not seen since #3880 added a 200 ms wait. Cause below. |
 | DevTools close check sampled during a repair | 4 | 4 | 17 Dec, [50108361960](https://github.com/arcusis/shaar/actions/runs/50108361960) | Probe flake, fixed by #3914. |
 | MV3 popup evaluation lost its context | 2 | 2 | 13 Dec, [49145238273](https://github.com/arcusis/shaar/actions/runs/49145238273) | Probe flake, fixed by #3821. |
 | Space switch p95 169 ms over the 150 ms hosted budget | 1 | 1 | 18 Dec, [50316421817](https://github.com/arcusis/shaar/actions/runs/50316421817) | Runner stall: two of 20 samples took 169 and 281 ms, the median was 18 ms. |
 
 - After the last flake fix (#3914), leaving out the runs that carried the real regression, 1 of 30 repetitions failed: the runner stall.
 - Stall: 854 recorded phases since 14 December have a median p95 of 22 ms and a 99th percentile of 50 ms. The failure is the only one above 70 ms, so the 150 ms budget stays.
-- Sign-in typing: before #3880 it failed 4 times in about 580 phases of the same period; since then it passed in all 282 recorded phases, including the run below. At the old rate about two failures were expected, so this is good but not conclusive. The probe records every key, so another failure will show where the first one went.
+- Sign-in typing: before #3880 it failed 4 times in about 580 phases of the same period; since then it passed in all 282 recorded phases, including the run below. At the old rate about two failures were expected, so this is good but not conclusive. The fixed wait was replaced once the cause was known; see the next section.
 - Dispatch run [50479798083](https://github.com/arcusis/shaar/actions/runs/50479798083) (`probe_iterations=10`), with the blocking job in place: all 10 private-window repetitions, every other mode and every runner passed, and the new job reported all ten results.
 
 The check blocks merges since #3956. `scripts/ci_engine.py private-window-verdict` reads `commands.json` from the newest attempt of each shard and requires every repetition to have run and passed; see [[CI_Pipeline]]. The other engine modes and the runners stay advisory. If a listed flake returns, fix the probe. Do not raise a budget or drop a repetition.
+
+### Sign-in typing: the cause of the lost first key (#3851)
+
+Chromium 157 drops every input event except pointer moves while a page waits for its first frame (`WidgetInputHandlerManager`: "We don't want users interacting with stuff they can't see, so we drop it"). The sign-in page is hidden until the probe calls `probeSetRendererMetricsVisible`, so its first frame comes after that call, and a key sent in between is lost even though the input is already focused.
+
+A hidden private-window run on a Mac typed `alex` 72 times. It held the page's main thread busy for 0, 80 or 400 ms, either before the first frame or after it:
+
+| Typing starts | Main thread held before the first frame: 0 ms | 80 ms | 400 ms |
+| --- | --- | --- | --- |
+| At once | 6 of 6 `alex` | 6 of 6 `lex` | 6 of 6 empty |
+| Input active, then 200 ms (the #3880 wait) | 6 of 6 `alex` | 6 of 6 `alex` | 6 of 6 `alex` |
+| After `first-contentful-paint` | 6 of 6 `alex` | 6 of 6 `alex` | 6 of 6 `alex` |
+
+Every lost key was sent before the page's first animation frame and every key sent after it arrived. With the main thread held for the same time after the first paint (18 more runs), keys arrived late but none was lost. `'lex'` is the failure CI reported. The probe now waits for the page's `first-contentful-paint` entry, which comes after that frame, instead of the fixed 200 ms. Not explained: `''` with `#username` as the active element, in 3 runs before #3880 (last on 15 December, [49537418916](https://github.com/arcusis/shaar/actions/runs/49537418916)). There the focus had moved away from the typing input.
 
 Rule for new coverage: a runner joins the required shards only after it has passed in the nightly three-iteration run. Any runner that fails twice for infrastructure reasons moves to nightly until its flake is fixed.
 

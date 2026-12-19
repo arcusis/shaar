@@ -25,8 +25,16 @@ runs:
       env:
         CI_STAGE: ${{ inputs.stage }}
       run: .venv/bin/python scripts/ci-evidence.py --directory "build/ci/$CI_STAGE"
-    - name: Upload logs, reports and authored images
+    - name: Withhold raw memory dumps
+      id: withhold
       if: always()
+      shell: bash
+      env:
+        EVIDENCE: build/ci/${{ inputs.stage }}/
+        EXTRA_EVIDENCE: ${{ inputs.extra-path }}
+      run: python3 scripts/ci_withhold_dumps.py "$EVIDENCE" "$EXTRA_EVIDENCE"
+    - name: Upload logs, reports and authored images
+      if: always() && steps.withhold.outcome == 'success'
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
         name: ${{ inputs.artifact-name != '' && inputs.artifact-name || format('ci-{0}-{1}-{2}', inputs.stage, github.run_id, github.run_attempt) }}
@@ -36,7 +44,7 @@ runs:
         compression-level: ${{ inputs.compression-level }}
         overwrite: ${{ inputs.overwrite }}
     - name: Upload additional authored evidence separately
-      if: always() && inputs.extra-path != ''
+      if: always() && inputs.extra-path != '' && steps.withhold.outcome == 'success'
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
         name: ci-${{ inputs.stage }}-extra-${{ github.run_id }}-${{ github.run_attempt }}

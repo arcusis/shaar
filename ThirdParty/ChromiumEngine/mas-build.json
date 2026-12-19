@@ -30,7 +30,7 @@
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0174-shaar-mas-process-and-system-private-api.patch",
-      "sha256": "b625864b1427981546d297bcf801cdc08085af7c25aa4f15c0fa940a500b8a94"
+      "sha256": "f86b3ff8c7dccf8c54526ebca23fef0d72f4f01ab410a30c0962a0239d44bebb"
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0175-shaar-mas-launch-services-and-os-integration.patch",

@@ -430,6 +430,7 @@ test("shaar_layer_unittests") {
     "javascript_dialogs/shaar_javascript_dialogs_unittest.cc",
     "navigation/shaar_navigation_unittest.cc",
     "payments/shaar_payments_unittest.cc",
+    "permissions/shaar_bluetooth_permission_unittest.mm",
     "permissions/shaar_permission_prompt_unittest.cc",
     "permissions/shaar_protocol_handler_registry_unittest.cc",
     "private_sessions/shaar_private_sessions_unittest.cc",
@@ -445,7 +446,10 @@ test("shaar_layer_unittests") {
     "windows_tabs/shaar_page_view_host_unittest.mm",
   ]
   cflags_objcc = [ "-fobjc-arc" ]
-  frameworks = [ "AppKit.framework" ]
+  frameworks = [
+    "AppKit.framework",
+    "IOBluetooth.framework",
+  ]
   deps = [
     ":engine",
     "//base",
@@ -474,6 +478,7 @@ test("shaar_layer_unittests") {
     "//extensions:test_support",
     "//services/data_decoder/public/cpp:test_support",
     "//crypto",
+    "//device/bluetooth",
     "//mojo/core/embedder",
     "//testing/gmock",
     "//testing/gtest",

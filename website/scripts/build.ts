@@ -47,6 +47,7 @@ await copyFile(
 );
 for (const file of [
   "shaar.webp",
+  "shaar-small.webp",
   "arcusis-symbol-green.svg",
   "arcusis-symbol-white.svg",
   "arcusis-logo-green.svg",
@@ -94,6 +95,8 @@ await build({
   banner: { js: `/* ${notice} */` },
 });
 
+// Cloudflare injects its own scripts into HTML unless Cache-Control says no-transform. The same
+// directive turns off compression at the edge, so assets go back to the Cloudflare default.
 await writeAsset(
   "_headers",
   `/*
@@ -101,6 +104,11 @@ await writeAsset(
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=()
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
+
+/assets/*
+  ! Cache-Control
+  Cache-Control: public, max-age=0, must-revalidate
 `,
 );
 await writeAsset("robots.txt", `User-agent: *\nAllow: /\nSitemap: ${siteOrigin}/sitemap.xml\n`);

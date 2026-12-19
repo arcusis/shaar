@@ -41,11 +41,16 @@ function Horizon(): string {
   </svg>`;
 }
 
+// Phones get their own file by width. With srcset and sizes, a phone with a 3x screen would
+// still pick the desktop image, because the landscape is wider than the screen.
 export function Landscape(): string {
   return `<div class="landscape" data-landscape aria-hidden="true">
     <div class="landscape-world">
       <div class="meadow">
-        <img class="gateway" src="/assets/shaar.webp" width="2250" height="1050" alt="" fetchpriority="high">
+        <picture>
+          <source media="(max-width: 30rem)" srcset="/assets/shaar-small.webp" width="1440" height="672">
+          <img class="gateway" src="/assets/shaar.webp" width="2250" height="1050" alt="" fetchpriority="high">
+        </picture>
         ${Horizon()}
         <canvas class="scene-canvas" width="${SCENE_WIDTH}" height="${SCENE_HEIGHT - GRASS_TOP}"></canvas>
       </div>

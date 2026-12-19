@@ -17,7 +17,7 @@ pnpm check:links
 pnpm wrangler dev
 ```
 
-Wrangler's build hook generates `dist/` before serving at `http://localhost:8787` and rebuilds when source files change. With the server running, `pnpm check:served` checks page responses, assets, headers, clean-URL redirects, real 404s and the appcast boundary. To refresh other copied repository assets, run `pnpm build`. `pnpm check:a11y` runs axe-core in a local Chrome or Chromium (set `CHROME_PATH` if needed) against the same running server; CI runs it too.
+Wrangler's build hook generates `dist/` before serving at `http://localhost:8787` and rebuilds when source files change. With the server running, `pnpm check:served` checks page responses, assets, headers, clean-URL redirects, real 404s and the appcast boundary. It requests pages with browser headers and fails on any script that the build did not put there. To refresh other copied repository assets, run `pnpm build`. `pnpm check:a11y` runs axe-core in a local Chrome or Chromium (set `CHROME_PATH` if needed) against the same running server; CI runs it too.
 
 `pnpm check` combines typecheck, focused tests, lint, build and internal link checks. The link checker verifies local pages, fragments, CSS assets and image descriptions; external URLs are syntax-checked, not requested during PR builds. External links should be checked when their content changes. Geist Mono and its license are copied from the locked Fontsource package at build time. Arcusis Sans (variable WOFF2) and its SIL Open Font License are committed in `website/fonts/`. The build checks the font against the SHA-256 in `scripts/fonts.ts` and copies both files. Verify the license and update the pin together when replacing the font. Marketing image and video scripts use these same local font sources; they do not download fonts from the live site. No font downloads are needed during the build or from external origins in the browser.
 
@@ -27,7 +27,7 @@ Wrangler's build hook generates `dist/` before serving at `http://localhost:8787
 - `src/pages.ts`: supporting page content. License and notices are embedded verbatim from the repository during builds.
 - `src/content.ts`: the published release snapshot, download assets and immutable Sparkle feed URL. Update the snapshot after a release is published; verify filenames and release notes against GitHub Releases. An unreleased app version bump does not update the public download.
 - `Branding/shaar-logo.svg` and `.github/assets/`: existing repository artwork and screenshots. Build copies them without changing their visual content.
-- The hero layers the sky and animated grass over the Arcusis 2027 landscape in `art/shaar.webp`. `src/terrain.ts` maps the animated grass to the hillside and keeps the path clear in a 1600 × 900 coordinate system.
+- The hero layers the sky and animated grass over the Arcusis 2027 landscape in `art/shaar.webp`. Screens up to 30rem wide get `art/shaar-small.webp`, made with `cwebp -m 6 -q 82 -resize 1440 672 shaar.webp -o shaar-small.webp`; regenerate it when the landscape changes. `src/terrain.ts` maps the animated grass to the hillside and keeps the path clear in a 1600 × 900 coordinate system.
 
 Design decisions and accessibility behavior: [Public Website Design](../Notebook/Public_Website_Design.md).
 
@@ -36,6 +36,8 @@ For accessibility checks, start the local preview (`pnpm wrangler dev`), then ru
 ## CI and deployment
 
 `website-checks.yml` checks PRs and relevant production pushes on Linux, including real local Wrangler serving. It never deploys and has no cloud credentials. Website deployment is manual: from `website/`, run `pnpm wrangler deploy` in an authorized Cloudflare Wrangler session. After deployment, check the live site with `SITE_CHECK_ORIGIN=https://shaar.arcusis.com pnpm check:served`. This checks served pages, headers, assets, redirects, 404 responses and the appcast boundary.
+
+Cloudflare can add scripts to proxied HTML, such as the Web Analytics beacon and JavaScript detections. The build sends `Cache-Control: no-transform` with every page, which Cloudflare documents as an opt-out for [Web Analytics](https://developers.cloudflare.com/web-analytics/get-started/) and [JavaScript detections](https://developers.cloudflare.com/cloudflare-challenges/challenge-types/javascript-detections/). The same directive turns off compression at the edge, so `/assets/*` keeps the default header. Only the live site shows whether the opt-out works; a local server never adds these scripts.
 
 `wrangler.jsonc` binds `shaar.arcusis.com` as a custom domain for the Worker `shaar-website`; `workers_dev` and preview URLs are disabled. Use `pnpm wrangler dev` for local verification.
 

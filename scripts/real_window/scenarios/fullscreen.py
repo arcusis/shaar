@@ -186,6 +186,9 @@ class FullscreenCase:
                    {"before": self.before, "after": (self.browser.window() or {}).get("frame")})
         extra = [item["frame"] for item in self.browser.floating_windows()]
         self.check(f"{label} leaves no floating window", not extra, extra)
+        self.check(f"{label} gives the browser window the keyboard",
+                   bool(wait_until(self.browser.has_keyboard, 3)),
+                   {"keyboard": self.browser.keyboard_window(), "frontmost": self.desktop.session()["frontmost"]})
 
     def restored(self) -> bool:
         window = self.browser.window()

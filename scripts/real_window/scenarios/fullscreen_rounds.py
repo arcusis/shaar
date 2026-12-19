@@ -52,6 +52,7 @@ PLACES = (
     Place("whole page", Player("whole-page", target="page")),
     Place("same-origin iframe", Player("same-origin-iframe", embedded="same-origin")),
     Place("cross-origin iframe", CROSS_ORIGIN),
+    Place("own picture-in-picture handler", Player("own-handler", options="own-handler")),
     Place("Mini window, player div", DIV, "cmd+alt"),
     Place("Mini window, cross-origin iframe", CROSS_ORIGIN, "cmd+alt"),
     Place("private window, player div", DIV, "cmd+shift"),
@@ -145,6 +146,9 @@ class Rounds:
             self.start()
             with busy_machine() if self.place.busy else contextlib.nullcontext():
                 self.enter_and_leave(ways)
+            if "alt" not in self.place.modifiers:  # A Mini window has its own address field.
+                self.evidence.check(self.case, "Command-L opens the address field afterwards",
+                                    self.browser.address_field_opens(), self.browser.desktop.session()["frontmost"])
         except (BrowserError, DesktopError) as error:
             self.fullscreen.shoot("9-stopped")
             self.evidence.check(self.case, "the case runs to its end", False, str(error))

@@ -15,7 +15,7 @@ import signal
 import subprocess
 import time
 
-from desktop import Desktop, center, wait_until, walk
+from desktop import Desktop, center, same_frame, wait_until, walk
 from site_server import Site
 
 
@@ -109,6 +109,12 @@ class Browser:
     def keyboard_window(self) -> dict | None:
         """The app's window that has the keyboard, as macOS describes it."""
         return self.desktop.call("keyboard-window", self.pid)
+
+    def has_keyboard(self) -> bool:
+        """Whether the app is active and its browser window, not a floating one, has the keyboard."""
+        window, focused = self.window(), self.keyboard_window()
+        return bool(window and focused and "frame" in focused and same_frame(window["frame"], focused["frame"])
+                    and self.desktop.session()["frontmostPID"] == self.pid)
 
     def element(self, text: str) -> dict | None:
         """The first control that carries exactly this text or identifier."""

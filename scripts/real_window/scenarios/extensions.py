@@ -82,9 +82,17 @@ def install(steps: Steps) -> bool:
     steps.shoot("consent")
     if not steps.check("a click on the store's button shows the consent sheet", consent, text_of(add)):
         return False
-    warning = find(browser, "Browser engine did not provide", "AXStaticText", prefix=True, timeout=1)
-    if warning:
-        steps.check("the sheet shows its warning in full", warning["frame"]["height"] > 20, warning["frame"])
+    ack = find(browser, "I understand and want to continue", "AXCheckBox", timeout=1)
+    if ack or not consent.get("enabled"):
+        warning = find(browser, "Browser engine did not provide", "AXStaticText", prefix=True, timeout=1)
+        if steps.check("the sheet shows its unknown-access warning", warning, ack and ack["frame"]):
+            wframe = warning["frame"]
+            steps.check("the sheet shows its warning in full", wframe["height"] >= 28, wframe)
+            if ack:
+                aframe = ack["frame"]
+                steps.check("the warning does not overlap the confirmation checkbox",
+                            wframe["y"] + wframe["height"] <= aframe["y"],
+                            {"warning": wframe, "checkbox": aframe})
     press(browser, "Cancel", "AXButton")
     time.sleep(2)
     extension_list(steps)

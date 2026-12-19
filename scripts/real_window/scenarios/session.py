@@ -345,6 +345,20 @@ def kill_and_relaunch(steps: Steps, open_tabs: list[str]) -> None:
     steps.check("kill: it is a new process", browser.pid != old, {"before": old, "after": browser.pid})
 
 
+def richer_backups(browser: Browser, min_tabs: int) -> list[str]:
+    """Rolling backup files on disk that record strictly more tabs than `min_tabs`."""
+    directory = browser.data_directories()[0] / "workspace-backups"
+    if not directory.is_dir():
+        return []
+    found = []
+    for path in sorted(directory.glob("workspace-*.json")):
+        parts = path.stem.removeprefix("workspace-").split("-")
+        if len(parts) == 3 and parts[2].endswith("t") and parts[2][:-1].isdigit():
+            if int(parts[2][:-1]) > min_tabs:
+                found.append(path.name)
+    return found
+
+
 def open_more(browser: Browser) -> list[str]:
     for name in ("third", "fourth"):
         browser.open(f"/titled.html?name={name}", name)
@@ -363,6 +377,12 @@ def accept_offer(steps: Steps, full: list[str]) -> None:
     steps.check("control: the saved session has fewer tabs", len(left) < len(full), {"before": full, "now": left})
     if not steps.check("the app offers the previous session after a kill", browser.element(RESTORE)):
         return
+    missing = len(full) - len(left)
+    expected_banner = f"Previous session available ({missing} {'tab' if missing == 1 else 'tabs'})"
+    banner = find(browser, "Previous session available (", "AXStaticText", prefix=True, timeout=2)
+    steps.check("the offer counts only unrestored tabs",
+                banner is not None and text_of(banner) == expected_banner,
+                {"expected": expected_banner, "actual": banner and text_of(banner)})
     press(browser, RESTORE, "AXButton")
     time.sleep(4)
     steps.shoot("restored")
@@ -383,13 +403,21 @@ def offer_after_closed_window(steps: Steps) -> None:
 
 
 def offer_after_closed_tabs(steps: Steps) -> None:
-    """Two tabs are closed when the app dies. The offer counts them."""
+    """Two tabs are closed intentionally before the app dies. Only recently closed tabs differ, so no offer appears."""
     browser = steps.browser
     full = open_more(browser)
     browser.close_tab()
     browser.close_tab()
     time.sleep(3)
-    accept_offer(steps, full)
+    kill(browser)
+    browser.launch()
+    time.sleep(3)
+    left = tabs(browser)
+    steps.shoot("offer")
+    steps.check("control: the saved session has fewer tabs", len(left) < len(full), {"before": full, "now": left})
+    backups = richer_backups(browser, len(left))
+    steps.check("control: a richer rolling backup exists on disk", bool(backups), backups)
+    steps.check("no restore offer when only recently closed tabs are missing", not browser.element(RESTORE))
 
 
 def run(browser: Browser, evidence: Evidence) -> None:

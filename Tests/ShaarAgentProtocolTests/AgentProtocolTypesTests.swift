@@ -26,6 +26,18 @@ struct AgentProtocolTypesTests {
     #expect(AgentProtocolConstants.approvalArmingDelaySeconds == 0.6)
   }
 
+  @Test func engineAutomationABIGateChecksMinimumMinorAndCapabilityBit() {
+    #expect(AgentEngineAutomationABI.minimumABIMinor == 28)
+    #expect(AgentEngineAutomationABI.capabilityAutomation == 4)
+
+    #expect(!AgentEngineAutomationABI.isSupported(abiMinor: 27, capabilities: 4))
+    #expect(!AgentEngineAutomationABI.isSupported(abiMinor: 28, capabilities: 0))
+    #expect(!AgentEngineAutomationABI.isSupported(abiMinor: 28, capabilities: 3))
+    #expect(AgentEngineAutomationABI.isSupported(abiMinor: 28, capabilities: 4))
+    #expect(AgentEngineAutomationABI.isSupported(abiMinor: 28, capabilities: 7))
+    #expect(AgentEngineAutomationABI.isSupported(abiMinor: 29, capabilities: 4))
+  }
+
   @Test func permissionLevelDefaultsAndOrdering() {
     #expect(AgentPermissionLevel.defaultForNewAgent == .ask)
     #expect(AgentPermissionLevel.read.satisfies(.read))
@@ -214,25 +226,40 @@ struct AgentProtocolTypesTests {
       ],
       connectedAccounts: [
         AgentConnectedAccountSummary(service: "example.com", label: "alex@example.com")
-      ])
+      ],
+      permissionLevel: .ask,
+      approvalLifetime: .always)
 
     let encoded = try JSONEncoder().encode(profile)
     let decoded = try JSONDecoder().decode(AgentProfileSummary.self, from: encoded)
     #expect(decoded == profile)
+    #expect(decoded.permissionLevel == .ask)
+    #expect(decoded.approvalLifetime == .always)
 
-    // Unapproved summary omits accounts, spaces, openTabCount, isActive, and isDefault on the wire.
+    // Backwards-compatible decode without optional permissionLevel/approvalLifetime fields.
+    let legacyJSON = #"{"id":"\#(profile.id.uuidString)","name":"Work","slug":"work"}"#
+    let decodedLegacy = try JSONDecoder().decode(
+      AgentProfileSummary.self, from: Data(legacyJSON.utf8))
+    #expect(decodedLegacy.permissionLevel == nil)
+    #expect(decodedLegacy.approvalLifetime == nil)
+
+    // Unapproved summary omits accounts, spaces, openTabCount, isActive, isDefault, and grant metadata.
     let redacted = profile.redactingUnapprovedAccounts()
     #expect(redacted.connectedAccounts == nil)
     #expect(redacted.spaces == nil)
     #expect(redacted.openTabCount == nil)
     #expect(redacted.isActive == nil)
     #expect(redacted.isDefault == nil)
+    #expect(redacted.permissionLevel == nil)
+    #expect(redacted.approvalLifetime == nil)
     let redactedJSON = try String(
       decoding: JSONEncoder().encode(redacted), as: UTF8.self)
     #expect(!redactedJSON.contains("connectedAccounts"))
     #expect(!redactedJSON.contains("spaces"))
     #expect(!redactedJSON.contains("openTabCount"))
     #expect(!redactedJSON.contains("isActive"))
+    #expect(!redactedJSON.contains("permissionLevel"))
+    #expect(!redactedJSON.contains("approvalLifetime"))
     #expect(!redactedJSON.contains("agentControlEnabled"))
     #expect(!redactedJSON.contains("alex@example.com"))
 

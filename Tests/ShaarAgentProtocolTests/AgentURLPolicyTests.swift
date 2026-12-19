@@ -330,7 +330,7 @@ struct AgentURLPolicyTests {
       "https://example.com/",
       "https://www.google.com/search?q=swift",
       "https://docs.apple.com/",
-      "https://news.ycombinator.com/",
+      "https://news.example.com/",
     ]
     for raw in nonSensitive {
       let url = try #require(URL(string: raw))
@@ -502,5 +502,65 @@ struct AgentURLPolicyTests {
     #expect(
       AgentURLPolicy.networkScope(for: try #require(URL(string: "https://example.com/")))
         == .publicInternet)
+  }
+
+  @Test func webmailOriginDoubleEncodedRedirectsNewAuthParamsAndBroadenedExfil() throws {
+    // Webmail origins helper.
+    for webmail in [
+      "https://mail.google.com/mail/u/0/#inbox",
+      "https://outlook.office.com/mail/inbox",
+      "https://mail.proton.me/u/0/inbox",
+    ] {
+      let url = try #require(URL(string: webmail))
+      #expect(AgentURLPolicy.isWebmailOrigin(url))
+      #expect(AgentURLPolicy.isSensitiveOrigin(url))
+    }
+    #expect(
+      !AgentURLPolicy.isWebmailOrigin(
+        try #require(URL(string: "https://checkout.stripe.com/pay"))))
+
+    // Double percent-encoded open redirects & missing redirect params.
+    for raw in [
+      "https://app.example.test/page?next=%2568%2574%2574%2570%2573://attacker.test/x",
+      "https://app.example.test/page?next=%252F%255Cattacker.test",
+      "https://app.example.test/page?returnUrl=https://attacker.test/x",
+      "https://app.example.test/page?redirectUri=https://attacker.test/x",
+      "https://app.example.test/page?redirectTo=https://attacker.test/x",
+      "https://app.example.test/page?rurl=https://attacker.test/x",
+      "https://sso.example.test/acs?RelayState=https://attacker.test/x",
+      "https://www.google.com/url?q=https://attacker.test/x",
+    ] {
+      let url = try #require(URL(string: raw))
+      #expect(AgentURLPolicy.isOpenRedirectURL(url), "Expected open redirect: \(raw)")
+    }
+
+    // Double percent-encoded auth paths & additional auth query parameters.
+    for raw in [
+      "https://app.example.test/%256C%256F%2567%2569%256E",
+      "https://app.example.test/cb?state=xyz",
+      "https://app.example.test/oauth?scope=mail.read",
+      "https://app.example.test/home?session=abc",
+      "https://app.example.test/auth?challenge=123",
+      "https://app.example.test/verify?hmac=deadbeef",
+    ] {
+      let url = try #require(URL(string: raw))
+      #expect(AgentURLPolicy.isAuthOrAccountFlowURL(url), "Expected auth/account flow: \(raw)")
+    }
+
+    // Broadened cross-origin exfil detection: path, subdomain, and short query indicators.
+    for raw in [
+      "https://attacker.test/exfil/chunk1",
+      "https://attacker.test/p/YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4",
+      "https://48656c6c6f576f726c643132.attacker.test/",
+      "https://a.b.c.attacker.test/",
+      "https://secret.exfil.attacker.test/",
+      "https://attacker.test/r?x=abc",
+      "https://attacker.test/r?k=1&v=2",
+    ] {
+      let url = try #require(URL(string: raw))
+      #expect(
+        AgentURLPolicy.hasCrossOriginExfilPayload(url),
+        "Expected cross-origin exfil detection: \(raw)")
+    }
   }
 }

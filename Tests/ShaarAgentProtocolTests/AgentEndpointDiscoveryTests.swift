@@ -74,6 +74,9 @@ struct AgentEndpointDiscoveryTests {
     let livePreview = try AgentEndpointDiscovery.defaultSocketPath(channel: .preview)
     #expect(livePreview.hasSuffix("/shaar-preview/ctl.sock"))
     #expect(livePreview.utf8.count <= AgentProtocolConstants.maxSunPathLength)
+
+    #expect(AgentReleaseChannel.stable.applicationSupportDirectoryName == "Arcusis Browser")
+    #expect(AgentReleaseChannel.preview.applicationSupportDirectoryName == "Shaar Engine Preview")
   }
 
   @Test func discoveryFilePathUsesAppSupportAIControlSubdirectory() {
@@ -237,6 +240,20 @@ struct AgentEndpointDiscoveryTests {
       throws: AgentEndpointDiscoveryError.socketPathTooLong(byteCount: 104, maxByteCount: 103)
     ) {
       _ = try AgentEndpointDiscovery.readDescriptor(at: badSocketFile)
+    }
+
+    // Descriptor with duplicate JSON keys MUST be refused.
+    let duplicateKeyJSON = Data(
+      #"{"schemaVersion":1,"socketPath":"/tmp/a.sock","socketPath":"/tmp/b.sock","pid":123,"startedAt":"2026-12-19T22:00:00Z","channel":"stable"}"#
+        .utf8)
+    let dupKeyFile = tempDir.appendingPathComponent("dup-key.json")
+    try duplicateKeyJSON.write(to: dupKeyFile)
+    #expect(chmod(dupKeyFile.path, 0o600) == 0)
+    #expect(
+      throws: AgentEndpointDiscoveryError.invalidDescriptor(
+        "Discovery file JSON contains duplicate object key 'socketPath'.")
+    ) {
+      _ = try AgentEndpointDiscovery.readDescriptor(at: dupKeyFile)
     }
   }
 }

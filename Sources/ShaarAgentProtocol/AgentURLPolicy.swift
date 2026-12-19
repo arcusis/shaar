@@ -94,6 +94,15 @@ public enum AgentURLPolicy: Sendable {
     "pass.proton.me",
   ]
 
+  private static let webmailExactOrSubdomainHosts: [String] = [
+    "mail.google.com",
+    "outlook.office.com",
+    "outlook.office365.com",
+    "outlook.live.com",
+    "mail.proton.me",
+    "mail.yahoo.com",
+  ]
+
   private static let sensitiveOriginExactOrSubdomainHosts: [String] = [
     // Payment processors
     "stripe.com",
@@ -127,13 +136,6 @@ public enum AgentURLPolicy: Sendable {
     "auth0.com",
     "duosecurity.com",
     "duo.com",
-    // Webmail providers
-    "mail.google.com",
-    "outlook.office.com",
-    "outlook.office365.com",
-    "outlook.live.com",
-    "mail.proton.me",
-    "mail.yahoo.com",
     // Cloud consoles
     "console.aws.amazon.com",
     "console.cloud.google.com",
@@ -177,6 +179,17 @@ public enum AgentURLPolicy: Sendable {
     )
   }
 
+  public static func isWebmailOrigin(_ url: URL) -> Bool {
+    guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
+      return false
+    }
+    guard let rawHost = url.host, !rawHost.isEmpty else {
+      return false
+    }
+    let host = normalizeHost(rawHost)
+    return webmailExactOrSubdomainHosts.contains { hostMatchesDomain(host, domain: $0) }
+  }
+
   public static func isSensitiveOrigin(_ url: URL) -> Bool {
     guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
       return false
@@ -187,6 +200,9 @@ public enum AgentURLPolicy: Sendable {
     let host = normalizeHost(rawHost)
     if passwordManagerExactOrSubdomainHosts.contains(where: { hostMatchesDomain(host, domain: $0) })
     {
+      return true
+    }
+    if webmailExactOrSubdomainHosts.contains(where: { hostMatchesDomain(host, domain: $0) }) {
       return true
     }
     return sensitiveOriginExactOrSubdomainHosts.contains { hostMatchesDomain(host, domain: $0) }
@@ -221,7 +237,8 @@ public enum AgentURLPolicy: Sendable {
   private static let authQueryParameterNames: Set<String> = [
     "oauth", "oauth_token", "reset_token", "recovery_token", "magic_token", "magic_link",
     "login_token", "auth_token", "id_token", "access_token", "verification_token",
-    "password_reset_token", "token", "code", "ticket", "sig", "jwt", "nonce", "otp",
+    "password_reset_token", "token", "code", "ticket", "sig", "signature", "jwt", "nonce", "otp",
+    "state", "scope", "session", "session_id", "sessionid", "challenge", "code_challenge", "hmac",
   ]
 
   private static let openRedirectPathSegments: Set<String> = [
@@ -230,8 +247,10 @@ public enum AgentURLPolicy: Sendable {
   ]
 
   private static let openRedirectQueryParameterNames: Set<String> = [
-    "next", "url", "redirect", "redirect_url", "return", "return_to", "return_url",
-    "continue", "goto", "dest", "destination", "target", "to", "u", "r",
+    "next", "url", "redirect", "redirect_url", "redirecturi", "redirect_uri", "redirectto",
+    "redirect_to", "return", "return_to", "return_url", "returnurl", "rurl", "relaystate",
+    "relay_state", "continue", "goto", "dest", "destination", "target", "to", "u", "r",
+    "callback", "callback_url", "callbackurl", "forward", "forward_url",
   ]
 
   private static let privateLANDomainSuffixes: [String] = [
@@ -242,6 +261,17 @@ public enum AgentURLPolicy: Sendable {
     "body", "content", "data", "email", "message", "msg", "text", "subject", "payload",
     "token", "secret", "code", "key", "cookie", "session", "invoice", "exfil", "leak",
     "d", "p", "b64", "base64", "html", "note", "reply", "draft",
+    "q", "s", "v", "k", "c", "m", "t", "e", "x", "u", "a", "b",
+    "val", "value", "info", "raw", "chunk", "part", "hex", "enc", "encoded", "out",
+    "dump", "steal", "capture", "log",
+  ]
+
+  private static let exfilPathSegments: Set<String> = [
+    "exfil", "leak", "steal", "dump", "beacon", "collect", "harvest", "ingest", "drop", "capture",
+  ]
+
+  private static let exfilSubdomainLabels: Set<String> = [
+    "exfil", "leak", "steal", "beacon", "collect", "drop", "dump",
   ]
 
   /// Classifies the network scope of an `http`/`https` URL for SSRF protection.
@@ -293,12 +323,14 @@ public enum AgentURLPolicy: Sendable {
     }
 
     if let rawFragment = components?.percentEncodedFragment, !rawFragment.isEmpty {
-      let decodedFragment = (rawFragment.removingPercentEncoding ?? rawFragment).lowercased()
+      let decodedFragment = doublePercentDecode(rawFragment).lowercased()
       if containsAuthPathSignal(decodedFragment) {
         return true
       }
       if decodedFragment.contains("access_token=") || decodedFragment.contains("id_token=")
         || decodedFragment.contains("token=") || decodedFragment.contains("code=")
+        || decodedFragment.contains("state=") || decodedFragment.contains("session=")
+        || decodedFragment.contains("hmac=")
       {
         return true
       }
@@ -334,6 +366,13 @@ public enum AgentURLPolicy: Sendable {
       return true
     }
 
+    // Catch `/url?q=...` style redirectors (e.g. Google/webmail outbound redirect wrappers).
+    if pathSegments.contains("url")
+      && queryItems.contains(where: { $0.name.lowercased() == "q" && !($0.value ?? "").isEmpty })
+    {
+      return true
+    }
+
     for item in queryItems {
       let name = item.name.lowercased()
       guard openRedirectQueryParameterNames.contains(name),
@@ -341,60 +380,87 @@ public enum AgentURLPolicy: Sendable {
       else {
         continue
       }
-      let decoded = (rawValue.removingPercentEncoding ?? rawValue)
+      if name == "relaystate" || name == "relay_state" {
+        return true
+      }
+      let decodedOnce = (rawValue.removingPercentEncoding ?? rawValue)
         .trimmingCharacters(in: .whitespacesAndNewlines)
         .lowercased()
-      if decoded.hasPrefix("http://") || decoded.hasPrefix("https://") || decoded.hasPrefix("//")
-        || decoded.hasPrefix("/\\") || decoded.hasPrefix("\\/") || decoded.hasPrefix("\\\\")
-        || decoded.hasPrefix("javascript:") || decoded.hasPrefix("data:")
-        || containsAuthPathSignal(decoded)
-      {
-        return true
+      let decodedTwice = doublePercentDecode(rawValue)
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+        .lowercased()
+      for candidate in [decodedOnce, decodedTwice] {
+        if candidate.hasPrefix("http://") || candidate.hasPrefix("https://")
+          || candidate.hasPrefix("//") || candidate.hasPrefix("/\\") || candidate.hasPrefix("\\/")
+          || candidate.hasPrefix("\\\\") || candidate.hasPrefix("javascript:")
+          || candidate.hasPrefix("data:") || containsAuthPathSignal(candidate)
+        {
+          return true
+        }
       }
     }
     return false
+  }
+
+  private static func doublePercentDecode(_ raw: String) -> String {
+    let once = raw.removingPercentEncoding ?? raw
+    return once.removingPercentEncoding ?? once
   }
 
   private static func containsAuthPathSignal(_ pathOrFragment: String) -> Bool {
-    if pathOrFragment.contains("sign-in") || pathOrFragment.contains("log-in")
-      || pathOrFragment.contains("sign-out") || pathOrFragment.contains("log-out")
-      || pathOrFragment.contains("password_reset") || pathOrFragment.contains("password-reset")
-      || pathOrFragment.contains("reset-password") || pathOrFragment.contains("magic_link")
-      || pathOrFragment.contains("magic-link") || pathOrFragment.contains("oauth_callback")
-    {
-      return true
-    }
-    let tokens = pathOrFragment.split { ch in
-      ch == "/" || ch == "-" || ch == "_" || ch == "." || ch == "?" || ch == "&" || ch == "="
-        || ch == "#"
-    }
-    for token in tokens where authPathTokens.contains(String(token)) {
-      return true
+    let candidates = [
+      pathOrFragment.lowercased(),
+      doublePercentDecode(pathOrFragment).replacingOccurrences(of: "\\", with: "/").lowercased(),
+    ]
+    for candidate in candidates {
+      if candidate.contains("sign-in") || candidate.contains("log-in")
+        || candidate.contains("sign-out") || candidate.contains("log-out")
+        || candidate.contains("password_reset") || candidate.contains("password-reset")
+        || candidate.contains("reset-password") || candidate.contains("magic_link")
+        || candidate.contains("magic-link") || candidate.contains("oauth_callback")
+      {
+        return true
+      }
+      let tokens = candidate.split { ch in
+        ch == "/" || ch == "-" || ch == "_" || ch == "." || ch == "?" || ch == "&" || ch == "="
+          || ch == "#" || ch == "\\"
+      }
+      for token in tokens where authPathTokens.contains(String(token)) {
+        return true
+      }
     }
     return false
   }
 
-  /// Returns `true` when `url` carries a non-trivial query or fragment data payload that could
-  /// exfiltrate page or email content to a different origin.
+  /// Returns `true` when `url` carries a query, fragment, path, or subdomain data payload that
+  /// could exfiltrate page or email content to a different origin.
   public static func hasCrossOriginExfilPayload(_ url: URL) -> Bool {
     let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
     if let query = components?.percentEncodedQuery, !query.isEmpty {
-      if query.utf8.count >= 24 {
+      if query.utf8.count >= 16 {
         return true
       }
-      for item in components?.queryItems ?? [] {
+      if !query.contains("=") && query.utf8.count >= 8 {
+        return true
+      }
+      let queryItems = components?.queryItems ?? []
+      let nonEmptyCount = queryItems.filter { !($0.value ?? "").isEmpty }.count
+      if nonEmptyCount >= 2 {
+        return true
+      }
+      for item in queryItems {
         let name = item.name.lowercased()
         let value = item.value ?? ""
         if exfilQueryParameterNames.contains(name) && !value.isEmpty {
           return true
         }
-        if value.utf8.count >= 16 {
+        if value.utf8.count >= 12 {
           return true
         }
       }
     }
     if let fragment = components?.percentEncodedFragment, !fragment.isEmpty {
-      if fragment.utf8.count >= 24 {
+      if fragment.utf8.count >= 16 {
         return true
       }
       if fragment.contains("=") {
@@ -406,13 +472,93 @@ public enum AgentURLPolicy: Sendable {
           if exfilQueryParameterNames.contains(name) && !value.isEmpty {
             return true
           }
-          if value.utf8.count >= 16 {
+          if value.utf8.count >= 12 {
             return true
           }
         }
       }
     }
+
+    // Path-based exfiltration indicators (explicit exfil keywords or long encoded/hex segments).
+    let rawPath = components?.percentEncodedPath ?? url.path
+    if rawPath.utf8.count >= 128 {
+      return true
+    }
+    let decodedPath = doublePercentDecode(rawPath)
+    let pathSegments = decodedPath.split(separator: "/").map(String.init)
+    for segment in pathSegments {
+      let lower = segment.lowercased()
+      if exfilPathSegments.contains(lower) {
+        return true
+      }
+      if segment.utf8.count >= 64 || looksLikeEncodedExfilToken(segment) {
+        return true
+      }
+    }
+
+    // Subdomain-based DNS exfiltration indicators.
+    if let rawHost = url.host, !rawHost.isEmpty {
+      let host = normalizeHost(rawHost)
+      if !host.contains(":") && parseIPv4Address(host) == nil {
+        let labels = host.split(separator: ".").map(String.init)
+        if labels.count >= 5 {
+          return true
+        }
+        if labels.count >= 3 {
+          for label in labels.dropLast(2) {
+            if exfilSubdomainLabels.contains(label) {
+              return true
+            }
+            if label.utf8.count >= 24 || (label.utf8.count >= 20 && isAllHex(label)) {
+              return true
+            }
+          }
+        }
+      }
+    }
+
     return false
+  }
+
+  private static func isAllHex(_ text: String) -> Bool {
+    guard !text.isEmpty else { return false }
+    return text.unicodeScalars.allSatisfy { scalar in
+      let v = scalar.value
+      return (v >= 0x30 && v <= 0x39)
+        || (v >= 0x41 && v <= 0x46)
+        || (v >= 0x61 && v <= 0x66)
+    }
+  }
+
+  private static func looksLikeEncodedExfilToken(_ segment: String) -> Bool {
+    guard segment.utf8.count >= 20 else { return false }
+    if isAllHex(segment) {
+      return true
+    }
+    var hasUpper = false
+    var hasLower = false
+    var hasDigit = false
+    var hasPaddingOrSymbol = false
+    for scalar in segment.unicodeScalars {
+      let v = scalar.value
+      if v >= 0x41 && v <= 0x5A {
+        hasUpper = true
+      } else if v >= 0x61 && v <= 0x7A {
+        hasLower = true
+      } else if v >= 0x30 && v <= 0x39 {
+        hasDigit = true
+      } else if v == 0x3D || v == 0x2B || v == 0x5F {  // '=', '+', '_'
+        hasPaddingOrSymbol = true
+      } else if v == 0x2D {  // '-'
+        continue
+      } else {
+        return false
+      }
+    }
+    let classCount =
+      (hasUpper ? 1 : 0) + (hasLower ? 1 : 0) + (hasDigit ? 1 : 0)
+      + (hasPaddingOrSymbol ? 1 : 0)
+    return classCount >= 2
   }
 
   public static func redactedHrefForSnapshot(
@@ -941,7 +1087,7 @@ public enum AgentURLPolicy: Sendable {
   }
 
   private static func normalizePath(_ rawPercentEncodedPath: String) -> String {
-    let decoded = rawPercentEncodedPath.removingPercentEncoding ?? rawPercentEncodedPath
+    let decoded = doublePercentDecode(rawPercentEncodedPath)
     let lower = decoded.replacingOccurrences(of: "\\", with: "/").lowercased()
     var segments: [String] = []
     for part in lower.split(separator: "/", omittingEmptySubsequences: true) {

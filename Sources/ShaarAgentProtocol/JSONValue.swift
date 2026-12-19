@@ -211,56 +211,299 @@ private struct AnyCodingKey: CodingKey {
   }
 }
 
-/// Fast linear byte scan that rejects deeply nested or overly dense JSON payloads before handing
-/// them to `JSONDecoder`.
+/// Result of pre-decode JSON structural validation, including nesting depth, structural node
+/// budget, string literal well-formedness, and duplicate object-key rejection.
+public enum JSONStructureValidationResult: Equatable, Sendable {
+  case valid
+  case empty
+  case invalidUTF8
+  case malformedJSON(String)
+  case duplicateObjectKey(String)
+  case nestingTooDeep(maxDepth: Int)
+  case structuralNodeBudgetExceeded(maxNodes: Int)
+}
+
+private enum JSONStringScanOutcome {
+  case parsed(nextIndex: Int, decoded: String?)
+  case failed(JSONStructureValidationResult)
+}
+
+private struct JSONContainerScanFrame {
+  let isObject: Bool
+  var expectingKey: Bool
+  var seenKeys: Set<String>
+}
+
+/// Fast linear byte scan that rejects deeply nested, overly dense, malformed, or duplicate-key
+/// JSON payloads before handing them to `JSONDecoder`.
 ///
-/// Rejects empty payloads, invalid UTF-8, raw NUL bytes, unbalanced closing delimiters, nesting
-/// deeper than `maxDepth`, and structural token counts (`{`, `[`, `:`, `,`) exceeding `maxNodes`.
-/// Tracks backslash escapes per byte so `"\\"` closes string literals accurately.
+/// Rejects empty payloads, invalid UTF-8, raw NUL bytes, unbalanced or mismatched delimiters,
+/// duplicate object keys at any nesting level (after JSON string unescaping including `\uXXXX`
+/// escapes and UTF-16 surrogate pairs), nesting deeper than `maxDepth`, and structural token
+/// counts (`{`, `[`, `:`, `,`) exceeding `maxNodes`.
+public func validateJSONStructureAndNoDuplicateKeys(
+  _ data: Data,
+  maxDepth: Int = AgentProtocolConstants.maxNestingDepth,
+  maxNodes: Int = AgentProtocolConstants.maxJSONStructuralNodes
+) -> JSONStructureValidationResult {
+  guard !data.isEmpty else { return .empty }
+  guard maxDepth >= 0 else { return .nestingTooDeep(maxDepth: maxDepth) }
+  guard maxNodes >= 0 else { return .structuralNodeBudgetExceeded(maxNodes: maxNodes) }
+  guard String(data: data, encoding: .utf8) != nil else { return .invalidUTF8 }
+
+  return data.withUnsafeBytes { rawBuffer in
+    var stack: [JSONContainerScanFrame] = []
+    stack.reserveCapacity(min(maxDepth, 32))
+    var nodes = 0
+    var index = 0
+    let count = rawBuffer.count
+
+    while index < count {
+      let byte = rawBuffer[index]
+      if byte == 0x00 {
+        return .malformedJSON("Payload contains NUL byte.")
+      }
+
+      if let lastIndex = stack.indices.last,
+        stack[lastIndex].isObject && stack[lastIndex].expectingKey
+      {
+        switch byte {
+        case 0x20, 0x09, 0x0A, 0x0D:  // JSON whitespace
+          index += 1
+          continue
+        case 0x7D:  // '}'
+          stack.removeLast()
+          index += 1
+          continue
+        case 0x22:  // '"'
+          switch parseJSONStringToken(in: rawBuffer, startingAt: index, decodeKey: true) {
+          case .failed(let error):
+            return error
+          case .parsed(let nextIndex, let decoded):
+            guard let key = decoded else {
+              return .malformedJSON("Failed to decode JSON object key.")
+            }
+            if !stack[lastIndex].seenKeys.insert(key).inserted {
+              return .duplicateObjectKey(key)
+            }
+            stack[lastIndex].expectingKey = false
+            index = nextIndex
+            continue
+          }
+        default:
+          return .malformedJSON("Expected quoted object key.")
+        }
+      }
+
+      switch byte {
+      case 0x22:  // '"'
+        switch parseJSONStringToken(in: rawBuffer, startingAt: index, decodeKey: false) {
+        case .failed(let error):
+          return error
+        case .parsed(let nextIndex, _):
+          index = nextIndex
+        }
+      case 0x7B:  // '{'
+        if stack.count + 1 > maxDepth {
+          return .nestingTooDeep(maxDepth: maxDepth)
+        }
+        nodes += 1
+        if nodes > maxNodes {
+          return .structuralNodeBudgetExceeded(maxNodes: maxNodes)
+        }
+        stack.append(JSONContainerScanFrame(isObject: true, expectingKey: true, seenKeys: []))
+        index += 1
+      case 0x5B:  // '['
+        if stack.count + 1 > maxDepth {
+          return .nestingTooDeep(maxDepth: maxDepth)
+        }
+        nodes += 1
+        if nodes > maxNodes {
+          return .structuralNodeBudgetExceeded(maxNodes: maxNodes)
+        }
+        stack.append(JSONContainerScanFrame(isObject: false, expectingKey: false, seenKeys: []))
+        index += 1
+      case 0x3A:  // ':'
+        nodes += 1
+        if nodes > maxNodes {
+          return .structuralNodeBudgetExceeded(maxNodes: maxNodes)
+        }
+        index += 1
+      case 0x2C:  // ','
+        nodes += 1
+        if nodes > maxNodes {
+          return .structuralNodeBudgetExceeded(maxNodes: maxNodes)
+        }
+        if let lastIndex = stack.indices.last, stack[lastIndex].isObject {
+          stack[lastIndex].expectingKey = true
+        }
+        index += 1
+      case 0x7D:  // '}'
+        guard let top = stack.last, top.isObject else {
+          return .malformedJSON("Unbalanced or mismatched closing '}'.")
+        }
+        stack.removeLast()
+        index += 1
+      case 0x5D:  // ']'
+        guard let top = stack.last, !top.isObject else {
+          return .malformedJSON("Unbalanced or mismatched closing ']'.")
+        }
+        stack.removeLast()
+        index += 1
+      default:
+        index += 1
+      }
+    }
+
+    guard stack.isEmpty else {
+      return .malformedJSON("Unclosed JSON container.")
+    }
+    return .valid
+  }
+}
+
+/// Fast linear byte scan that rejects deeply nested, overly dense, malformed, or duplicate-key
+/// JSON payloads before handing them to `JSONDecoder`.
 public func validateJSONNestingDepth(
   _ data: Data,
   maxDepth: Int = AgentProtocolConstants.maxNestingDepth,
   maxNodes: Int = AgentProtocolConstants.maxJSONStructuralNodes
 ) -> Bool {
-  guard maxDepth >= 0, maxNodes >= 0, !data.isEmpty else { return false }
-  guard String(data: data, encoding: .utf8) != nil else { return false }
-  return data.withUnsafeBytes { rawBuffer in
-    var depth = 0
-    var nodes = 0
-    var inString = false
-    var escaped = false
-    for byte in rawBuffer {
+  validateJSONStructureAndNoDuplicateKeys(data, maxDepth: maxDepth, maxNodes: maxNodes) == .valid
+}
+
+private func parseJSONStringToken(
+  in rawBuffer: UnsafeRawBufferPointer,
+  startingAt quoteIndex: Int,
+  decodeKey: Bool
+) -> JSONStringScanOutcome {
+  let count = rawBuffer.count
+  var index = quoteIndex + 1
+
+  if !decodeKey {
+    while index < count {
+      let byte = rawBuffer[index]
       if byte == 0x00 {
-        return false
+        return .failed(.malformedJSON("Payload contains NUL byte."))
       }
-      if inString {
-        if escaped {
-          escaped = false
-        } else if byte == 0x5C {  // '\'
-          escaped = true
-        } else if byte == 0x22 {  // '"'
-          inString = false
+      if byte == 0x5C {  // '\'
+        index += 1
+        guard index < count else {
+          return .failed(.malformedJSON("Unterminated escape sequence in JSON string."))
         }
-      } else {
-        switch byte {
-        case 0x22:  // '"'
-          inString = true
-        case 0x7B, 0x5B:  // '{', '['
-          depth += 1
-          if depth > maxDepth { return false }
-          nodes += 1
-          if nodes > maxNodes { return false }
-        case 0x3A, 0x2C:  // ':', ','
-          nodes += 1
-          if nodes > maxNodes { return false }
-        case 0x7D, 0x5D:  // '}', ']'
-          depth -= 1
-          if depth < 0 { return false }
-        default:
-          break
+        if rawBuffer[index] == 0x00 {
+          return .failed(.malformedJSON("Payload contains NUL byte."))
         }
+        index += 1
+        continue
       }
+      if byte == 0x22 {  // '"'
+        return .parsed(nextIndex: index + 1, decoded: nil)
+      }
+      index += 1
     }
-    return depth == 0 && !inString
+    return .failed(.malformedJSON("Unterminated JSON string literal."))
   }
+
+  var decodedBytes: [UInt8] = []
+  while index < count {
+    let byte = rawBuffer[index]
+    if byte == 0x00 {
+      return .failed(.malformedJSON("Payload contains NUL byte."))
+    }
+    if byte == 0x22 {  // '"'
+      guard let key = String(bytes: decodedBytes, encoding: .utf8) else {
+        return .failed(.invalidUTF8)
+      }
+      return .parsed(nextIndex: index + 1, decoded: key)
+    }
+    if byte == 0x5C {  // '\'
+      index += 1
+      guard index < count else {
+        return .failed(.malformedJSON("Unterminated escape sequence in JSON object key."))
+      }
+      let escaped = rawBuffer[index]
+      switch escaped {
+      case 0x22:  // '"'
+        decodedBytes.append(0x22)
+        index += 1
+      case 0x5C:  // '\'
+        decodedBytes.append(0x5C)
+        index += 1
+      case 0x2F:  // '/'
+        decodedBytes.append(0x2F)
+        index += 1
+      case 0x62:  // 'b'
+        decodedBytes.append(0x08)
+        index += 1
+      case 0x66:  // 'f'
+        decodedBytes.append(0x0C)
+        index += 1
+      case 0x6E:  // 'n'
+        decodedBytes.append(0x0A)
+        index += 1
+      case 0x72:  // 'r'
+        decodedBytes.append(0x0D)
+        index += 1
+      case 0x74:  // 't'
+        decodedBytes.append(0x09)
+        index += 1
+      case 0x75:  // 'u'
+        index += 1
+        guard let highUnit = parseFourHexDigits(in: rawBuffer, at: index) else {
+          return .failed(.malformedJSON("Invalid \\uXXXX escape in JSON object key."))
+        }
+        index += 4
+        if (0xD800...0xDBFF).contains(highUnit) {
+          guard index + 6 <= count,
+            rawBuffer[index] == 0x5C,
+            rawBuffer[index + 1] == 0x75,
+            let lowUnit = parseFourHexDigits(in: rawBuffer, at: index + 2),
+            (0xDC00...0xDFFF).contains(lowUnit)
+          else {
+            return .failed(.malformedJSON("Unpaired UTF-16 surrogate in JSON object key."))
+          }
+          index += 6
+          let scalarValue = 0x10000 + ((highUnit - 0xD800) << 10) + (lowUnit - 0xDC00)
+          guard let scalar = Unicode.Scalar(scalarValue) else {
+            return .failed(.malformedJSON("Invalid Unicode scalar in JSON object key."))
+          }
+          decodedBytes.append(contentsOf: scalar.utf8)
+        } else if (0xDC00...0xDFFF).contains(highUnit) {
+          return .failed(.malformedJSON("Unpaired UTF-16 low surrogate in JSON object key."))
+        } else {
+          guard let scalar = Unicode.Scalar(highUnit) else {
+            return .failed(.malformedJSON("Invalid Unicode scalar in JSON object key."))
+          }
+          decodedBytes.append(contentsOf: scalar.utf8)
+        }
+      default:
+        return .failed(.malformedJSON("Invalid escape sequence in JSON object key."))
+      }
+      continue
+    }
+    decodedBytes.append(byte)
+    index += 1
+  }
+  return .failed(.malformedJSON("Unterminated JSON object key."))
+}
+
+private func parseFourHexDigits(in rawBuffer: UnsafeRawBufferPointer, at start: Int) -> UInt32? {
+  guard start + 4 <= rawBuffer.count else { return nil }
+  var value: UInt32 = 0
+  for offset in 0..<4 {
+    let byte = rawBuffer[start + offset]
+    let digit: UInt32
+    if byte >= 0x30 && byte <= 0x39 {
+      digit = UInt32(byte - 0x30)
+    } else if byte >= 0x41 && byte <= 0x46 {
+      digit = UInt32(byte - 0x41 + 10)
+    } else if byte >= 0x61 && byte <= 0x66 {
+      digit = UInt32(byte - 0x61 + 10)
+    } else {
+      return nil
+    }
+    value = (value << 4) | digit
+  }
+  return value
 }

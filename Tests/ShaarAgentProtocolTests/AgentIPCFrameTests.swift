@@ -168,4 +168,28 @@ struct AgentIPCFrameTests {
       _ = try reader.append(Data([0x00, 0x00, 0x00, 0x02, 0x7B, 0x7D]))
     }
   }
+
+  @Test func frameEncodeDecodeAndReaderRejectDuplicateObjectKeysAsMalformedJSON() {
+    let duplicateTop = Data(#"{"a":1,"a":2}"#.utf8)
+    let duplicateNested = Data(
+      #"{"schemaVersion":1,"id":1,"method":"click","params":{"ref":"e1","ref":"e2"}}"#.utf8)
+
+    #expect(throws: AgentIPCFrameError.malformedJSON("Duplicate JSON object key 'a'.")) {
+      _ = try AgentIPCFrame.encode(duplicateTop)
+    }
+    #expect(throws: AgentIPCFrameError.malformedJSON("Duplicate JSON object key 'ref'.")) {
+      _ = try AgentIPCFrame.decodeJSON(AgentRPCRequest.self, from: duplicateNested)
+    }
+
+    var length = UInt32(duplicateTop.count).bigEndian
+    var rawFrame = Data()
+    withUnsafeBytes(of: &length) { rawFrame.append(contentsOf: $0) }
+    rawFrame.append(duplicateTop)
+
+    var reader = AgentFrameReader(maxFrameBytes: 4096, maxNestingDepth: 32)
+    #expect(throws: AgentIPCFrameError.malformedJSON("Duplicate JSON object key 'a'.")) {
+      _ = try reader.append(rawFrame)
+    }
+    #expect(reader.isPoisoned)
+  }
 }

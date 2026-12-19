@@ -74,9 +74,18 @@ public struct UntrustedContentEnvelope: Codable, Equatable, Sendable {
 public enum AgentUntrustedContent: Sendable {
   public static let nonceByteCount = 16
   public static let nonceHexLength = 32
+  private static let openBracketMarkerASCII: [UInt8] = Array("<<<".utf8)
+  private static let closeBracketMarkerASCII: [UInt8] = Array(">>>".utf8)
   private static let boundaryMarkerASCII: [UInt8] = Array("shaar_untrusted".utf8)
+  private static let neutralizedBracketsBytes: [UInt8] = Array("[neutralized-brackets]".utf8)
   private static let neutralizedMarkerBytes: [UInt8] = Array("[neutralized-boundary]".utf8)
   private static let neutralizedNonceBytes: [UInt8] = Array("[neutralized-token]".utf8)
+
+  /// Generates a fresh CSPRNG-backed (`SecRandomCopyBytes`) boundary token of the form
+  /// `SHAAR_UNTRUSTED_<32-hex-chars>`, avoiding collisions with `content`.
+  public static func generateBoundaryToken(avoiding content: String = "") -> String {
+    "SHAAR_UNTRUSTED_\(generateNonce(avoiding: content))"
+  }
 
   public static func generateNonce(avoiding content: String = "") -> String {
     let hexTable: [UInt8] = Array("0123456789abcdef".utf8)
@@ -151,6 +160,32 @@ public enum AgentUntrustedContent: Sendable {
     UntrustedField(origin: origin, value: value)
   }
 
+  /// Recursively sanitizes all string values and object keys in `value`, stripping disallowed
+  /// scalars and neutralizing `<<<`, `>>>`, `SHAAR_UNTRUSTED`, and `activeNonce` (if provided).
+  public static func sanitizeJSONValue(
+    _ value: JSONValue,
+    activeNonce: String? = nil
+  ) -> JSONValue {
+    switch value {
+    case .null, .bool, .int, .double:
+      return value
+    case .string(let text):
+      return .string(sanitize(text, activeNonce: activeNonce).sanitized)
+    case .array(let elements):
+      return .array(elements.map { sanitizeJSONValue($0, activeNonce: activeNonce) })
+    case .object(let dictionary):
+      var sanitized: [String: JSONValue] = [:]
+      sanitized.reserveCapacity(dictionary.count)
+      for key in dictionary.keys.sorted() {
+        let safeKey = sanitize(key, activeNonce: activeNonce).sanitized
+        if let item = dictionary[key] {
+          sanitized[safeKey] = sanitizeJSONValue(item, activeNonce: activeNonce)
+        }
+      }
+      return .object(sanitized)
+    }
+  }
+
   // MARK: - Single-Pass O(N) Streaming Sanitizer & Neutralizer
 
   private static func sanitizeStreaming(
@@ -159,8 +194,17 @@ public enum AgentUntrustedContent: Sendable {
     maxBytes: Int?
   ) -> (sanitized: String, strippedControlChars: Int, truncated: Bool) {
     let limit = maxBytes.map { max(0, $0) }
-    let nonceLowerASCII: [UInt8]? = activeNonce.flatMap {
-      $0.isEmpty ? nil : Array($0.lowercased().utf8)
+    var nonceTargets: [[UInt8]] = []
+    if let activeNonce, !activeNonce.isEmpty {
+      let lower = activeNonce.lowercased()
+      nonceTargets.append(Array(lower.utf8))
+      let prefix = "shaar_untrusted_"
+      if lower.hasPrefix(prefix) {
+        let suffix = String(lower.dropFirst(prefix.count))
+        if !suffix.isEmpty {
+          nonceTargets.append(Array(suffix.utf8))
+        }
+      }
     }
 
     var output: [UInt8] = []
@@ -192,10 +236,16 @@ public enum AgentUntrustedContent: Sendable {
       }
       output.append(contentsOf: scalarBuffer)
 
-      // Single-pass O(N) tail check handles nested/overlapping markers without rescanning.
+      // Single-pass O(N) tail neutralization replaces angle-bracket triplets first with a
+      // non-empty placeholder so payloads like "SHAAR_UN<<<TRUSTED_" cannot collapse into
+      // "SHAAR_UNTRUSTED_", and handles nested/overlapping markers without rescanning.
+      neutralizeTail(
+        &output, targetLowerASCII: openBracketMarkerASCII, replacement: neutralizedBracketsBytes)
+      neutralizeTail(
+        &output, targetLowerASCII: closeBracketMarkerASCII, replacement: neutralizedBracketsBytes)
       neutralizeTail(
         &output, targetLowerASCII: boundaryMarkerASCII, replacement: neutralizedMarkerBytes)
-      if let nonceLowerASCII {
+      for nonceLowerASCII in nonceTargets {
         neutralizeTail(
           &output, targetLowerASCII: nonceLowerASCII, replacement: neutralizedNonceBytes)
       }
@@ -252,7 +302,7 @@ public enum AgentUntrustedContent: Sendable {
     buffer.removeSubrange(end..<buffer.count)
   }
 
-  private static func isDisallowedScalar(_ scalar: Unicode.Scalar) -> Bool {
+  public static func isDisallowedScalar(_ scalar: Unicode.Scalar) -> Bool {
     let v = scalar.value
 
     // Preserve ASCII tab (\t = 0x09) and newline (\n = 0x0A).
@@ -260,33 +310,11 @@ public enum AgentUntrustedContent: Sendable {
       return false
     }
 
-    // ASCII C0 controls, DEL, and C1 controls.
-    if v <= 0x1F || v == 0x7F || (v >= 0x80 && v <= 0x9F) {
-      return true
-    }
-
-    // Invisible format, joiner, soft-hyphen, Hangul/Mongolian fillers, and BiDi controls.
-    if v == 0x00AD
-      || v == 0x034F
-      || v == 0x061C
-      || v == 0x115F
-      || v == 0x1160
-      || v == 0x180E
-      || (v >= 0x200B && v <= 0x200F)
-      || (v >= 0x202A && v <= 0x202E)
-      || (v >= 0x2060 && v <= 0x206F)
-      || v == 0x3164
-      || v == 0xFEFF
-      || v == 0xFFA0
-    {
-      return true
-    }
-
-    // Plane-14 Unicode Tags and Variation Selectors Supplement.
-    if (v >= 0xE0000 && v <= 0xE007F) || (v >= 0xE0100 && v <= 0xE01EF) {
-      return true
-    }
-
-    return false
+    return AgentStringSanitizer.isC0OrC1Control(v)
+      || AgentStringSanitizer.isAlwaysStrippedInvisible(v)
+      || AgentStringSanitizer.isBiDiControl(v)
+      || AgentStringSanitizer.isZeroWidthOrInvisible(v)
+      || AgentStringSanitizer.isVariationSelector(v)
+      || (0x2060...0x206F).contains(v)
   }
 }

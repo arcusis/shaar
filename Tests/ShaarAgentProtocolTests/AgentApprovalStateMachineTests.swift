@@ -360,7 +360,7 @@ struct AgentApprovalStateMachineTests {
     #expect(res1 == .denied(cooldownUntil: now.addingTimeInterval(15), autoPaused: false))
     #expect(machine.denialStreak(for: peer) == 1)
 
-    // Blocked during 15s cooldown.
+    // Blocked during 15s cooldown with .approvalCooldown.
     if case .deny(let code, _) = machine.authorize(
       peerKey: peer,
       trustTier: .verifiedTeamApp,
@@ -371,9 +371,9 @@ struct AgentApprovalStateMachineTests {
       isSensitiveAction: true,
       now: now.addingTimeInterval(14)
     ) {
-      #expect(code == .rateLimited)
+      #expect(code == .approvalCooldown)
     } else {
-      Issue.record("Expected rateLimited during first cooldown")
+      Issue.record("Expected approvalCooldown during first cooldown")
     }
 
     // Advance 15s -> Denial 2 -> 60s cooldown, not paused.
@@ -413,31 +413,35 @@ struct AgentApprovalStateMachineTests {
       now: now
     )
     let res3 = machine.resolveConfirmation(requestID: req3, decision: .deny, now: now)
-    let expectedResumeAt = now.addingTimeInterval(300)
-    #expect(res3 == .denied(cooldownUntil: expectedResumeAt, autoPaused: true))
+    let expectedCooldownUntil = now.addingTimeInterval(300)
+    #expect(res3 == .denied(cooldownUntil: expectedCooldownUntil, autoPaused: true))
     #expect(machine.denialStreak(for: peer) == 3)
+    #expect(machine.denialStreak(for: peer, profileID: profileID) == 3)
     #expect(
       machine.grantState(for: peer, profileID: profileID)
-        == .paused(reason: .consecutiveDenials, resumeAt: expectedResumeAt)
+        == .paused(reason: .consecutiveDenials, resumeAt: nil)
     )
 
-    // Blocked as agentPaused while inside 300s pause window.
-    if case .deny(let code, _) = machine.authorize(
-      peerKey: peer,
-      trustTier: .verifiedTeamApp,
-      profileID: profileID,
-      profileEnabled: true,
-      isPrivate: false,
-      method: .tabs,
-      isSensitiveAction: false,
-      now: now.addingTimeInterval(299)
-    ) {
-      #expect(code == .agentPaused)
-    } else {
-      Issue.record("Expected agentPaused after 3 consecutive denials")
+    // Blocked as agentPaused while inside 300s pause window AND even after 300s (requires explicit resume).
+    for checkTime in [now.addingTimeInterval(299), expectedCooldownUntil.addingTimeInterval(600)] {
+      if case .deny(let code, _) = machine.authorize(
+        peerKey: peer,
+        trustTier: .verifiedTeamApp,
+        profileID: profileID,
+        profileEnabled: true,
+        isPrivate: false,
+        method: .tabs,
+        isSensitiveAction: false,
+        now: checkTime
+      ) {
+        #expect(code == .agentPaused)
+      } else {
+        Issue.record("Expected agentPaused until explicit user resume")
+      }
     }
 
-    // After 300s, timed pause lifts back to prior .ask level.
+    // Explicit user resume lifts pause back to prior .ask level.
+    #expect(machine.resume(peerKey: peer, profileID: profileID) == true)
     #expect(
       machine.authorize(
         peerKey: peer,
@@ -447,7 +451,7 @@ struct AgentApprovalStateMachineTests {
         isPrivate: false,
         method: .tabs,
         isSensitiveAction: false,
-        now: expectedResumeAt
+        now: expectedCooldownUntil
       ) == .allow
     )
   }
@@ -492,7 +496,7 @@ struct AgentApprovalStateMachineTests {
       Issue.record("Expected unverified2 to enqueue")
     }
 
-    // 3rd unverified peer hits unverified cap (max 2).
+    // 3rd unverified peer hits unverified cap (max 2) with .approvalQueueFull.
     if case .rejected(let code, _) = machine.enqueueInitialApproval(
       peerKey: unverified3,
       trustTier: .adHocOrUnsigned,
@@ -500,9 +504,9 @@ struct AgentApprovalStateMachineTests {
       summary: "Adhoc 3",
       now: baseTime
     ) {
-      #expect(code == .busy)
+      #expect(code == .approvalQueueFull)
     } else {
-      Issue.record("Expected 3rd unverified peer to be rejected with .busy")
+      Issue.record("Expected 3rd unverified peer to be rejected with .approvalQueueFull")
     }
 
     // Verified peers #1..#8 MUST ALL succeed; #7 and #8 evict the 2 unverified slots rather than starving.
@@ -538,7 +542,7 @@ struct AgentApprovalStateMachineTests {
     #expect(machine.grantState(for: unverified1, profileID: profileID) == .unapproved)
     #expect(machine.grantState(for: unverified2, profileID: profileID) == .unapproved)
 
-    // 9th verified peer hits global cap of 8 verified peers.
+    // 9th verified peer hits global cap of 8 verified peers with .approvalQueueFull.
     if case .rejected(let code, _) = machine.enqueueInitialApproval(
       peerKey: verifiedPeer(9),
       trustTier: .verifiedTeamApp,
@@ -546,9 +550,9 @@ struct AgentApprovalStateMachineTests {
       summary: "Verified 9",
       now: baseTime
     ) {
-      #expect(code == .busy)
+      #expect(code == .approvalQueueFull)
     } else {
-      Issue.record("Expected 9th verified peer to be rejected with .busy")
+      Issue.record("Expected 9th verified peer to be rejected with .approvalQueueFull")
     }
   }
 
@@ -732,9 +736,24 @@ struct AgentApprovalStateMachineTests {
     #expect(machine.generation == genAfterRevoke)
     #expect(machine.resume(peerKey: peer, profileID: profileID) == false)
 
-    // disableProfile() -> enableProfile() MUST NEVER un-revoke a revoked peer.
+    // While disabled, anti-enumeration reports .profileDisabled (not .revoked);
+    // re-enabling the profile MUST still preserve .revoked (never un-revokes).
     machine.disableProfile(profileID)
-    #expect(machine.grantState(for: peer, profileID: profileID) == .revoked)
+    #expect(machine.grantState(for: peer, profileID: profileID) == .profileDisabled)
+    if case .deny(let disabledCode, _) = machine.authorize(
+      peerKey: peer,
+      trustTier: .verifiedTeamApp,
+      profileID: profileID,
+      profileEnabled: false,
+      isPrivate: false,
+      method: .tabs,
+      isSensitiveAction: false,
+      now: baseTime.addingTimeInterval(600)
+    ) {
+      #expect(disabledCode == .profileNotFound)
+    } else {
+      Issue.record("Expected .profileNotFound while profile is disabled")
+    }
     machine.enableProfile(profileID)
     #expect(machine.grantState(for: peer, profileID: profileID) == .revoked)
     if case .deny(let code, _) = machine.authorize(
@@ -963,7 +982,7 @@ struct AgentApprovalStateMachineTests {
 
   @Test func approvalLifetimeDefaultsOverridesAndExpireUntilQuit() {
     #expect(AgentApprovalStateMachine.defaultLifetime(for: .verifiedTeamApp) == .always)
-    #expect(AgentApprovalStateMachine.defaultLifetime(for: .applePlatformBinary) == .always)
+    #expect(AgentApprovalStateMachine.defaultLifetime(for: .applePlatformBinary) == .untilQuit)
     #expect(AgentApprovalStateMachine.defaultLifetime(for: .cliWrapper) == .untilQuit)
     #expect(AgentApprovalStateMachine.defaultLifetime(for: .interpreterOrShell) == .untilQuit)
     #expect(AgentApprovalStateMachine.defaultLifetime(for: .terminalApp) == .untilQuit)
@@ -1067,9 +1086,9 @@ struct AgentApprovalStateMachineTests {
       now: baseTime.addingTimeInterval(1.0),
       cooldownBucket: sharedBucket)
     if case .deny(let code, _) = decisionShared {
-      #expect(code == .rateLimited)
+      #expect(code == .approvalCooldown)
     } else {
-      Issue.record("Expected sharedBucket cooldown to rate-limit peer B")
+      Issue.record("Expected sharedBucket cooldown to return approvalCooldown for peer B")
     }
 
     // Peer B under a distinct cooldown bucket is NOT throttled by sharedBucket.
@@ -1160,5 +1179,215 @@ struct AgentApprovalStateMachineTests {
     #expect(machine.pendingConfirmations(at: baseTime).isEmpty)
     #expect(!machine.hasReadUntrustedContent(peerKey: cliPeer, profileID: profileID))
     #expect(machine.allowedSessionOrigins(peerKey: cliPeer, profileID: profileID).isEmpty)
+  }
+
+  @Test func refusesAlwaysLifetimeForNonVerifiedAndApplePlatformBinaryTiers() {
+    var machine = AgentApprovalStateMachine()
+    let profileID = UUID()
+    let applePeer = pairedPeer()
+    let cliPeer = pairedPeer()
+
+    // Approving .applePlatformBinary with explicit lifetime: .always MUST clamp to .untilQuit.
+    let appleReq = UUID()
+    _ = machine.enqueueInitialApproval(
+      requestID: appleReq,
+      peerKey: applePeer,
+      trustTier: .applePlatformBinary,
+      profileID: profileID,
+      summary: "Apple platform tool",
+      now: baseTime)
+    #expect(
+      machine.resolveConfirmation(
+        requestID: appleReq,
+        decision: .approve(level: .ask, lifetime: .always),
+        now: baseTime.addingTimeInterval(1.0)
+      ) == .approvedInitial(level: .ask))
+    #expect(
+      machine.grant(for: applePeer, profileID: profileID)
+        == AgentApprovalGrant(level: .ask, lifetime: .untilQuit))
+
+    // setLifetime(.always) and setLevel(..., lifetime: .always) MUST be refused for paired/non-verified peers.
+    #expect(machine.setLifetime(.always, for: applePeer, profileID: profileID) == false)
+    #expect(machine.grantLifetime(for: applePeer, profileID: profileID) == .untilQuit)
+    #expect(
+      machine.setLevel(peerKey: cliPeer, profileID: profileID, level: .ask, lifetime: .always)
+        == false)
+    #expect(machine.grantState(for: cliPeer, profileID: profileID) == .unapproved)
+  }
+
+  @Test func thirdDenialAutoPausesSiblingPeersInSharedWrapperBucketAndRequiresExplicitResume() {
+    var machine = AgentApprovalStateMachine()
+    let profileID = UUID()
+    let siblingApproved = pairedPeer()
+    let attackerPeer = pairedPeer()
+    let freshSibling = pairedPeer()
+    let sharedBucket = AgentCooldownBucket.shared("cli:wrapper")
+
+    // Approve siblingApproved in the shared wrapper bucket first.
+    let sibReq = UUID()
+    _ = machine.enqueueInitialApproval(
+      requestID: sibReq,
+      peerKey: siblingApproved,
+      trustTier: .cliWrapper,
+      profileID: profileID,
+      summary: "Sibling",
+      now: baseTime,
+      cooldownBucket: sharedBucket)
+    #expect(
+      machine.resolveConfirmation(
+        requestID: sibReq,
+        decision: .approve(level: .ask),
+        now: baseTime.addingTimeInterval(1.0)
+      ) == .approvedInitial(level: .ask))
+
+    // Drive 3 consecutive denials through attackerPeer in the same shared wrapper bucket.
+    var now = baseTime.addingTimeInterval(10)
+    for i in 1...3 {
+      let reqID = UUID()
+      guard
+        case .enqueued = machine.enqueueInitialApproval(
+          requestID: reqID,
+          peerKey: attackerPeer,
+          trustTier: .cliWrapper,
+          profileID: profileID,
+          summary: "Attempt \(i)",
+          now: now,
+          cooldownBucket: sharedBucket)
+      else {
+        Issue.record("Expected attempt \(i) to enqueue")
+        return
+      }
+      let res = machine.resolveConfirmation(requestID: reqID, decision: .deny, now: now)
+      if case .denied(let until, let autoPaused) = res, let until {
+        #expect(autoPaused == (i == 3))
+        now = until
+      } else {
+        Issue.record("Expected denial at attempt \(i)")
+      }
+    }
+
+    // Both siblingApproved AND freshSibling in the shared wrapper bucket MUST be paused even well past 300s!
+    let farFuture = now.addingTimeInterval(3600)
+    #expect(
+      machine.grantState(for: siblingApproved, profileID: profileID)
+        == .paused(reason: .consecutiveDenials, resumeAt: nil))
+    for peer in [attackerPeer, siblingApproved, freshSibling] {
+      if case .deny(let code, _) = machine.authorize(
+        peerKey: peer,
+        trustTier: .cliWrapper,
+        profileID: profileID,
+        profileEnabled: true,
+        isPrivate: false,
+        method: .tabs,
+        isSensitiveAction: false,
+        now: farFuture,
+        cooldownBucket: sharedBucket)
+      {
+        #expect(code == .agentPaused)
+      } else {
+        Issue.record("Expected .agentPaused for sibling peer in shared wrapper bucket")
+      }
+    }
+
+    // Explicit user resume lifts the pause for the bucket and restores siblingApproved to .ask.
+    #expect(
+      machine.resume(peerKey: attackerPeer, profileID: profileID, cooldownBucket: sharedBucket)
+        == true)
+    #expect(
+      machine.grantState(for: siblingApproved, profileID: profileID) == .approved(level: .ask))
+    #expect(
+      machine.authorize(
+        peerKey: siblingApproved,
+        trustTier: .cliWrapper,
+        profileID: profileID,
+        profileEnabled: true,
+        isPrivate: false,
+        method: .tabs,
+        isSensitiveAction: false,
+        now: farFuture,
+        cooldownBucket: sharedBucket
+      ) == .allow)
+  }
+
+  @Test func defaultCooldownBucketIsScopedPerProfile() {
+    var machine = AgentApprovalStateMachine()
+    let peer = verifiedPeer(7)
+    let profileA = UUID()
+    let profileB = UUID()
+
+    // Two denials on Profile A build streak=2 on Profile A only.
+    var now = baseTime
+    for _ in 1...2 {
+      let reqA = UUID()
+      _ = machine.enqueueInitialApproval(
+        requestID: reqA,
+        peerKey: peer,
+        trustTier: .verifiedTeamApp,
+        profileID: profileA,
+        summary: "Profile A",
+        now: now)
+      if case .denied(let until, _) = machine.resolveConfirmation(
+        requestID: reqA, decision: .deny, now: now),
+        let until
+      {
+        now = until
+      }
+    }
+    #expect(machine.denialStreak(for: peer, profileID: profileA) == 2)
+    #expect(machine.denialStreak(for: peer, profileID: profileB) == 0)
+
+    // Profile B is NOT in cooldown and can be approved without wiping Profile A's streak.
+    let reqB = UUID()
+    guard
+      case .enqueued = machine.enqueueInitialApproval(
+        requestID: reqB,
+        peerKey: peer,
+        trustTier: .verifiedTeamApp,
+        profileID: profileB,
+        summary: "Profile B",
+        now: baseTime.addingTimeInterval(1.0))
+    else {
+      Issue.record("Expected Profile B to enqueue unaffected by Profile A cooldown")
+      return
+    }
+    #expect(
+      machine.resolveConfirmation(
+        requestID: reqB,
+        decision: .approve(level: .ask),
+        now: baseTime.addingTimeInterval(2.0)
+      ) == .approvedInitial(level: .ask))
+
+    // Profile A's denial streak MUST remain 2 (approving B did not wipe A's streak).
+    #expect(machine.denialStreak(for: peer, profileID: profileA) == 2)
+
+    // 3rd denial on Profile A pauses Profile A ONLY; Profile B stays .allow!
+    let reqA3 = UUID()
+    _ = machine.enqueueInitialApproval(
+      requestID: reqA3,
+      peerKey: peer,
+      trustTier: .verifiedTeamApp,
+      profileID: profileA,
+      summary: "Profile A 3",
+      now: now)
+    let resA3 = machine.resolveConfirmation(requestID: reqA3, decision: .deny, now: now)
+    if case .denied(_, let autoPaused) = resA3 {
+      #expect(autoPaused == true)
+    } else {
+      Issue.record("Expected 3rd denial on Profile A to auto-pause Profile A")
+    }
+    #expect(
+      machine.grantState(for: peer, profileID: profileA)
+        == .paused(reason: .consecutiveDenials, resumeAt: nil))
+    #expect(
+      machine.authorize(
+        peerKey: peer,
+        trustTier: .verifiedTeamApp,
+        profileID: profileB,
+        profileEnabled: true,
+        isPrivate: false,
+        method: .tabs,
+        isSensitiveAction: false,
+        now: now
+      ) == .allow)
   }
 }

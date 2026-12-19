@@ -19,6 +19,16 @@ public enum AgentReleaseChannel: String, Codable, CaseIterable, Equatable, Senda
       return "shaar-preview"
     }
   }
+
+  /// Directory name under `~/Library/Application Support/` holding profile data and `ai-control`.
+  public var applicationSupportDirectoryName: String {
+    switch self {
+    case .stable:
+      return "Arcusis Browser"
+    case .preview:
+      return "Shaar Engine Preview"
+    }
+  }
 }
 
 /// Discovery metadata published by the running browser host so local clients can locate its socket.
@@ -232,8 +242,18 @@ public enum AgentEndpointDiscovery {
     }
 
     let data = try readBoundedBytes(from: fd, maxBytes: effectiveMax)
-    guard validateJSONNestingDepth(data, maxDepth: AgentProtocolConstants.maxNestingDepth) else {
+    switch validateJSONStructureAndNoDuplicateKeys(
+      data, maxDepth: AgentProtocolConstants.maxNestingDepth)
+    {
+    case .valid:
+      break
+    case .nestingTooDeep, .structuralNodeBudgetExceeded:
       throw AgentEndpointDiscoveryError.invalidDescriptor("Discovery file JSON nesting too deep.")
+    case .duplicateObjectKey(let key):
+      throw AgentEndpointDiscoveryError.invalidDescriptor(
+        "Discovery file JSON contains duplicate object key '\(key)'.")
+    case .empty, .invalidUTF8, .malformedJSON:
+      throw AgentEndpointDiscoveryError.invalidDescriptor("Malformed endpoint descriptor JSON.")
     }
 
     let descriptor: AgentEndpointDescriptor

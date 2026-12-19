@@ -463,7 +463,7 @@ struct AgentSensitiveActionClassifierTests {
     #expect(protoRelResult.isSensitive)
     #expect(protoRelResult.categories.contains(.crossOriginNav))
 
-    // Multiline composer Enter and Cmd+Enter.
+    // Multiline composer Enter and Ctrl+Enter flag .send; Cmd+Enter hard-refuses.
     let composer = AgentElementDescriptor(
       tagName: "textarea",
       accessibleName: "Message",
@@ -472,13 +472,22 @@ struct AgentSensitiveActionClassifierTests {
     #expect(
       AgentSensitiveActionClassifier.assessPress(key: "Enter", element: composer).categories
         .contains(.send))
-    #expect(
-      AgentSensitiveActionClassifier.assessPress(
-        key: "Enter",
-        modifiers: ["Cmd"],
-        element: composer
-      ).categories.contains(.send)
+    let ctrlEnterComposer = AgentSensitiveActionClassifier.assessPress(
+      key: "Enter",
+      modifiers: ["Control"],
+      element: composer
     )
+    #expect(ctrlEnterComposer.categories.contains(.send))
+    #expect(!ctrlEnterComposer.requiresHardRefusal)
+
+    let cmdEnterComposer = AgentSensitiveActionClassifier.assessPress(
+      key: "Enter",
+      modifiers: ["Cmd"],
+      element: composer
+    )
+    #expect(cmdEnterComposer.isSensitive)
+    #expect(cmdEnterComposer.requiresHardRefusal)
+    #expect(cmdEnterComposer.matchedSignals.contains("forbidden_command_modifier"))
 
     let stripeURL = try #require(URL(string: "https://checkout.stripe.com/pay"))
     let navResult = AgentSensitiveActionClassifier.assessNavigation(
@@ -773,5 +782,182 @@ struct AgentSensitiveActionClassifierTests {
       from: "https://mailbox.example.test", to: encodedPANURL)
     #expect(encodedPANNav.isSensitive)
     #expect(encodedPANNav.requiresHardRefusal)
+  }
+
+  @Test func auditedClassifierHardeningCoversChordsSubmitCTAsConfusablesWebmailAndPinnedTabs()
+    throws
+  {
+    // 1. Command/Meta hard-refusal on ALL '+' and '-' chord tokens (including last token) and standalone keys.
+    let forbiddenChords: [(String, Set<String>)] = [
+      ("Meta", []),
+      ("MetaLeft", []),
+      ("MetaRight", []),
+      ("OS", []),
+      ("OSLeft", []),
+      ("OSRight", []),
+      ("Super", []),
+      ("Win", []),
+      ("⌘", []),
+      ("⌘Q", []),
+      ("Cmd+W", []),
+      ("Command-Q", []),
+      ("Shift+Meta", []),
+      ("Ctrl-Cmd", []),
+      ("CmdOrCtrl+S", []),
+      ("CommandOrControl+V", []),
+      ("a", ["Meta"]),
+      ("a", ["Shift+Command"]),
+    ]
+    for (key, mods) in forbiddenChords {
+      #expect(
+        containsForbiddenCommandModifier(key: key, modifiers: mods),
+        "Expected forbidden command modifier for key='\(key)' mods=\(mods)")
+      let res = AgentSensitiveActionClassifier.assessPress(key: key, modifiers: mods)
+      #expect(res.isSensitive)
+      #expect(res.requiresHardRefusal, "Expected hard refusal for key='\(key)' mods=\(mods)")
+    }
+    #expect(!containsForbiddenCommandModifier(key: "Control+Enter", modifiers: []))
+    #expect(!containsForbiddenCommandModifier(key: "Arrow-Left", modifiers: ["Shift"]))
+
+    // 2. Ctrl+Enter chord strings in `key` detected on textarea, contenteditable, and role="textbox".
+    let composerElements = [
+      AgentElementDescriptor(tagName: "textarea", accessibleName: "Message"),
+      AgentElementDescriptor(tagName: "div", accessibleName: "Message", isContentEditable: true),
+      AgentElementDescriptor(tagName: "div", role: "textbox", accessibleName: "Message"),
+    ]
+    for el in composerElements {
+      for chord in ["Ctrl+Enter", "Control+Return", "Control-Enter", "Ctrl+Shift+Enter"] {
+        let res = AgentSensitiveActionClassifier.assessPress(key: chord, element: el)
+        #expect(res.isSensitive, "Expected sensitive for chord '\(chord)' on \(el.tagName)")
+        #expect(res.categories.contains(.send))
+        #expect(!res.requiresHardRefusal)
+      }
+    }
+
+    // 3. "Go" alone is NOT exempted as a standalone search signal.
+    let goInput = AgentElementDescriptor(tagName: "input", inputType: "text", accessibleName: "Go")
+    #expect(!AgentSensitiveActionClassifier.isStrictBenignSearchContext(goInput))
+    #expect(AgentSensitiveActionClassifier.assessPress(key: "Enter", element: goInput).isSensitive)
+
+    let goSubmit = AgentElementDescriptor(
+      tagName: "button", inputType: "submit", accessibleName: "Go")
+    #expect(AgentSensitiveActionClassifier.assessClick(goSubmit).isSensitive)
+
+    // 4. <button type="submit"> and <input type="submit"> in non-search forms prompt under ask,
+    // while staying benign in a strict same-origin GET search form.
+    let nonSearchButtonSubmit = AgentElementDescriptor(
+      tagName: "button", inputType: "submit", accessibleName: "Continue")
+    let nonSearchInputSubmit = AgentElementDescriptor(
+      tagName: "input", inputType: "submit", accessibleName: "Continue")
+    #expect(
+      AgentSensitiveActionClassifier.assessClick(nonSearchButtonSubmit).categories.contains(.send))
+    #expect(
+      AgentSensitiveActionClassifier.assessClick(nonSearchInputSubmit).categories.contains(.send))
+
+    let benignSearchButtonSubmit = AgentElementDescriptor(
+      tagName: "button",
+      inputType: "submit",
+      accessibleName: "Search",
+      isSameOriginSearchForm: true)
+    #expect(!AgentSensitiveActionClassifier.assessClick(benignSearchButtonSubmit).isSensitive)
+
+    // 5. New EN/HE CTAs: השב, forwarding/rules/filters, plain Remove, and OAuth consent buttons.
+    let hebrewReply = AgentElementDescriptor(tagName: "button", accessibleName: "השב")
+    #expect(AgentSensitiveActionClassifier.assessClick(hebrewReply).categories.contains(.send))
+
+    for ruleLabel in [
+      "Forwarding",
+      "Auto-forward",
+      "Forwarding rule",
+      "Create filter",
+      "העברה אוטומטית",
+      "מסנן",
+      "כלל",
+    ] {
+      let btn = AgentElementDescriptor(tagName: "button", accessibleName: ruleLabel)
+      let res = AgentSensitiveActionClassifier.assessClick(btn)
+      #expect(res.isSensitive, "Expected sensitive for mail rule/forwarding CTA '\(ruleLabel)'")
+      #expect(res.categories.contains(.privilegedSideEffect))
+    }
+
+    let plainRemove = AgentElementDescriptor(tagName: "button", accessibleName: "Remove")
+    #expect(AgentSensitiveActionClassifier.assessClick(plainRemove).categories.contains(.delete))
+
+    for oauthLabel in ["Approve", "Grant", "Authorize", "אשר"] {
+      let btn = AgentElementDescriptor(tagName: "button", accessibleName: oauthLabel)
+      let res = AgentSensitiveActionClassifier.assessClick(btn)
+      #expect(res.isSensitive, "Expected sensitive for OAuth consent CTA '\(oauthLabel)'")
+      #expect(res.categories.contains(.privilegedSideEffect))
+    }
+
+    // 6. [tabindex] unlabeled elements are treated as interactive unlabeled controls.
+    let unlabeledTabIndexDiv = AgentElementDescriptor(tagName: "div", tabIndex: 0)
+    let tabIndexAssessment = AgentSensitiveActionClassifier.assessClick(unlabeledTabIndexDiv)
+    #expect(tabIndexAssessment.isSensitive)
+    #expect(tabIndexAssessment.categories.contains(.unlabeledControl))
+
+    // 7. Cyrillic / Greek confusable folding catches spoofed CTAs and credential labels.
+    let confusableSend = AgentElementDescriptor(tagName: "button", accessibleName: "S\u{0435}nd")
+    #expect(AgentSensitiveActionClassifier.assessClick(confusableSend).categories.contains(.send))
+    let confusableDelete = AgentElementDescriptor(
+      tagName: "button", accessibleName: "D\u{0435}l\u{0435}t\u{0435}")
+    #expect(
+      AgentSensitiveActionClassifier.assessClick(confusableDelete).categories.contains(.delete))
+    let confusablePay = AgentElementDescriptor(
+      tagName: "button", accessibleName: "\u{03A1}\u{0430}y")
+    #expect(
+      AgentSensitiveActionClassifier.assessClick(confusablePay).categories.contains(.purchase))
+    let confusableApprove = AgentElementDescriptor(
+      tagName: "button", accessibleName: "\u{0391}ppr\u{03BF}v\u{0435}")
+    #expect(
+      AgentSensitiveActionClassifier.assessClick(confusableApprove).categories.contains(
+        .privilegedSideEffect))
+
+    // 8. assessFill(submit: true) classifies submit forms.
+    let nonSearchField = AgentElementDescriptor(
+      tagName: "input", inputType: "text", accessibleName: "Recipient")
+    #expect(
+      !AgentSensitiveActionClassifier.assessFill(nonSearchField, value: "a@b.test").isSensitive)
+    let fillSubmit = AgentSensitiveActionClassifier.assessFill(
+      nonSearchField, value: "a@b.test", submit: true)
+    #expect(fillSubmit.isSensitive)
+    #expect(fillSubmit.categories.contains(.send))
+
+    let searchField = AgentElementDescriptor(
+      tagName: "input",
+      role: "searchbox",
+      inputType: "search",
+      accessibleName: "Search",
+      isSameOriginSearchForm: true)
+    #expect(
+      !AgentSensitiveActionClassifier.assessFill(searchField, value: "invoice", submit: true)
+        .isSensitive)
+
+    // 9. Benign same-origin webmail navigation is allowed; cross-origin and initial opens still prompt.
+    let gmailThread = try #require(URL(string: "https://mail.google.com/mail/u/0/#inbox/msg123"))
+    #expect(
+      !AgentSensitiveActionClassifier.assessNavigation(
+        from: "https://mail.google.com", to: gmailThread
+      ).isSensitive)
+    #expect(
+      AgentSensitiveActionClassifier.assessNavigation(from: nil, to: gmailThread).isSensitive)
+    #expect(
+      AgentSensitiveActionClassifier.assessNavigation(
+        from: "https://evil.example.test", to: gmailThread
+      ).isSensitive)
+    // Non-webmail sensitive origin (Stripe) still prompts even on same-origin navigation.
+    let stripeSameOrigin = try #require(URL(string: "https://checkout.stripe.com/c/pay/next"))
+    #expect(
+      AgentSensitiveActionClassifier.assessNavigation(
+        from: "https://checkout.stripe.com", to: stripeSameOrigin
+      ).isSensitive)
+
+    // 10. Pinned tabs are never exempt from ask on closeTab, even if agent-owned.
+    #expect(
+      AgentSensitiveActionClassifier.isAgentOwnedLifecycleActionExemptFromAsk(
+        method: .closeTab, isAgentOwnedTarget: true, isPinned: false))
+    #expect(
+      !AgentSensitiveActionClassifier.isAgentOwnedLifecycleActionExemptFromAsk(
+        method: .closeTab, isAgentOwnedTarget: true, isPinned: true))
   }
 }

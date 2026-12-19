@@ -327,16 +327,16 @@ public enum AgentStringSanitizer {
     return introducerEnd
   }
 
-  private static func isC0OrC1Control(_ value: UInt32) -> Bool {
+  static func isC0OrC1Control(_ value: UInt32) -> Bool {
     value <= 0x1F || value == 0x7F || (0x80...0x9F).contains(value)
   }
 
-  private static func isLineBreakOrTab(_ value: UInt32) -> Bool {
+  static func isLineBreakOrTab(_ value: UInt32) -> Bool {
     value == 0x09 || value == 0x0A || value == 0x0B || value == 0x0C || value == 0x0D
       || value == 0x85
   }
 
-  private static func isAlwaysStrippedInvisible(_ value: UInt32) -> Bool {
+  static func isAlwaysStrippedInvisible(_ value: UInt32) -> Bool {
     (0xE0000...0xE007F).contains(value)  // Unicode Tags
       || (0xE0100...0xE01EF).contains(value)  // Variation Selectors Supplement
       || value == 0x2028 || value == 0x2029  // Line / Paragraph Separators
@@ -348,19 +348,24 @@ public enum AgentStringSanitizer {
       || (0xFFF9...0xFFFB).contains(value)  // Interlinear annotation anchors
   }
 
-  private static func isBiDiControl(_ value: UInt32) -> Bool {
+  static func isBiDiControl(_ value: UInt32) -> Bool {
     value == 0x061C
       || (0x200E...0x200F).contains(value)
       || (0x202A...0x202E).contains(value)
       || (0x2066...0x2069).contains(value)
   }
 
-  private static func isZeroWidthOrInvisible(_ value: UInt32) -> Bool {
+  static func isZeroWidthOrInvisible(_ value: UInt32) -> Bool {
     value == 0x00AD
       || value == 0x034F
       || value == 0x180E
       || (0x200B...0x200D).contains(value)
       || value == 0x2060
       || value == 0xFEFF
+  }
+
+  static func isVariationSelector(_ value: UInt32) -> Bool {
+    (0xFE00...0xFE0F).contains(value)
+      || (0xE0100...0xE01EF).contains(value)
   }
 }

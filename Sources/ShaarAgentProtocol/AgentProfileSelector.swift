@@ -500,7 +500,7 @@ public struct AgentProfileSelector: Sendable {
     return caseFold(String(mapped))
   }
 
-  private static let confusableMap: [Unicode.Scalar: Unicode.Scalar] = [
+  static let confusableMap: [Unicode.Scalar: Unicode.Scalar] = [
     // Cyrillic lowercase lookalikes
     "\u{0430}": "a",
     "\u{0435}": "e",
@@ -512,6 +512,7 @@ public struct AgentProfileSelector: Sendable {
     "\u{0455}": "s",
     "\u{0456}": "i",
     "\u{0458}": "j",
+    "\u{0475}": "v",
     "\u{04BB}": "h",
     "\u{04CF}": "l",
     "\u{0501}": "d",
@@ -532,6 +533,7 @@ public struct AgentProfileSelector: Sendable {
     "\u{0421}": "C",
     "\u{0422}": "T",
     "\u{0425}": "X",
+    "\u{0474}": "V",
     "\u{04C0}": "I",
     "\u{051A}": "Q",
     "\u{051C}": "W",

@@ -276,8 +276,8 @@ struct RedTeamLocalAttackTests {
     // Zero-width, Braille blank, Plane-14 Tags, invisible math operators, and Hangul filler.
     #expect(
       AgentStringSanitizer.sanitizeLabel(
-        "Cl\u{200B}au\u{200C}de\u{200D}\u{FEFF}\u{2800}\u{E0041}Code") == "ClaudeCode")
-    #expect(AgentStringSanitizer.sanitizeLabel("Cl\u{2061}aude\u{3164}Code") == "ClaudeCode")
+        "Ag\u{200B}en\u{200C}tT\u{200D}\u{FEFF}\u{2800}\u{E0041}ool") == "AgentTool")
+    #expect(AgentStringSanitizer.sanitizeLabel("Ag\u{2061}ent\u{3164}Tool") == "AgentTool")
 
     // 100 KB flood must be bounded safely to defaultLabelMaxUTF8Bytes.
     let flood = String(repeating: "A", count: 102_400)
@@ -403,7 +403,7 @@ struct RedTeamLocalAttackTests {
       peerKey: unverified3, trustTier: .terminalApp, profileID: profileID, summary: "Terminal",
       now: t0)
     {
-      #expect(code == .busy)
+      #expect(code == .approvalQueueFull)
     } else {
       Issue.record("Expected 3rd unverified peer to hit unverified cap 2")
     }
@@ -425,7 +425,7 @@ struct RedTeamLocalAttackTests {
     }
 
     // Verified peers can fill all 8 global slots (evicting remaining unverified slot so unverified
-    // floods can never starve verified peers); 9th verified peer MUST hit global cap 8 with .busy.
+    // floods can never starve verified peers); 9th verified peer MUST hit global cap 8 with .approvalQueueFull.
     for idx in 0..<8 {
       let peer = AgentPeerKey.verifiedCode(
         teamID: "TEAM\(idx)", signingID: "com.example.app\(idx)", requirementHashHex: "\(idx)")
@@ -444,7 +444,7 @@ struct RedTeamLocalAttackTests {
       peerKey: overflowPeer, trustTier: .verifiedTeamApp, profileID: profileID,
       summary: "Overflow", now: t0)
     {
-      #expect(code == .busy)
+      #expect(code == .approvalQueueFull)
     } else {
       Issue.record("Expected 9th verified peer to hit global cap 8")
     }

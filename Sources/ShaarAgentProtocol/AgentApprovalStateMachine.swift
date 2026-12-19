@@ -28,9 +28,11 @@ public enum AgentPeerKey: Codable, Equatable, Hashable, Sendable {
 }
 
 /// Rate-limit / denial-cooldown bucket key, decoupled from authorization `AgentPeerKey` so shared
-/// CLI cooldown buckets never collide with distinct per-grant authorization records.
+/// CLI cooldown buckets never collide with distinct per-grant authorization records, while default
+/// per-peer cooldowns are scoped to `(peerKey, profileID)`.
 public enum AgentCooldownBucket: Codable, Equatable, Hashable, Sendable {
   case peer(AgentPeerKey)
+  case peerProfile(AgentPeerKey, profileID: UUID)
   case shared(String)
 }
 
@@ -154,20 +156,25 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
   public static let consecutiveDenialsAutoPauseThreshold: Int = 3
   public static let denialCooldownSchedule: [TimeInterval] = [15, 60, 300]
 
-  /// Returns the default grant lifetime for `trustTier`: `.always` for verified team apps (and
-  /// Apple platform binaries if explicitly granted), `.untilQuit` for unverified / shared CLI
-  /// buckets.
+  /// Returns the default grant lifetime for `trustTier`: `.always` exclusively for verified team
+  /// apps, `.untilQuit` for Apple platform binaries, CLI wrappers, interpreters/shells, terminal
+  /// apps, and ad-hoc/unsigned binaries.
   public static func defaultLifetime(for trustTier: AgentTrustTier) -> AgentApprovalLifetime {
     switch trustTier {
-    case .verifiedTeamApp, .applePlatformBinary:
+    case .verifiedTeamApp:
       return .always
-    case .cliWrapper, .interpreterOrShell, .terminalApp, .adHocOrUnsigned:
+    case .applePlatformBinary, .cliWrapper, .interpreterOrShell, .terminalApp, .adHocOrUnsigned:
       return .untilQuit
     }
   }
 
   private struct PeerProfileKey: Hashable, Sendable {
     let peerKey: AgentPeerKey
+    let profileID: UUID
+  }
+
+  private struct SharedBucketProfileKey: Hashable, Sendable {
+    let bucketName: String
     let profileID: UUID
   }
 
@@ -186,9 +193,12 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
   public private(set) var generation: UInt64
   private var grants: [PeerProfileKey: AgentGrantState]
   private var grantLifetimes: [PeerProfileKey: AgentApprovalLifetime]
+  private var grantTrustTiers: [PeerProfileKey: AgentTrustTier]
+  private var peerBuckets: [PeerProfileKey: AgentCooldownBucket]
   private var prePauseGrants: [PeerProfileKey: AgentGrantState]
   private var disabledProfiles: Set<UUID>
   private var denialStates: [AgentCooldownBucket: PeerDenialState]
+  private var pausedSharedBuckets: Set<SharedBucketProfileKey>
   private var pendingEntries: [PendingEntry]
   private var taintedSessions: Set<PeerProfileKey>
   private var allowedSessionOriginsBySession: [PeerProfileKey: Set<String>]
@@ -197,9 +207,12 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
     self.generation = initialGeneration
     self.grants = [:]
     self.grantLifetimes = [:]
+    self.grantTrustTiers = [:]
+    self.peerBuckets = [:]
     self.prePauseGrants = [:]
     self.disabledProfiles = []
     self.denialStates = [:]
+    self.pausedSharedBuckets = []
     self.pendingEntries = []
     self.taintedSessions = []
     self.allowedSessionOriginsBySession = [:]
@@ -212,13 +225,10 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
   }
 
   public func grantState(for peerKey: AgentPeerKey, profileID: UUID) -> AgentGrantState {
-    let key = PeerProfileKey(peerKey: peerKey, profileID: profileID)
-    if grants[key] == .revoked {
-      return .revoked
-    }
     if disabledProfiles.contains(profileID) {
       return .profileDisabled
     }
+    let key = PeerProfileKey(peerKey: peerKey, profileID: profileID)
     return grants[key] ?? .unapproved
   }
 
@@ -229,7 +239,13 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
       return nil
     }
     let key = PeerProfileKey(peerKey: peerKey, profileID: profileID)
-    let lifetime = grantLifetimes[key] ?? (peerKey.isVerifiedCodeIdentity ? .always : .untilQuit)
+    let fallback: AgentApprovalLifetime =
+      canPersistAlways(
+        peerKey: peerKey,
+        trustTier: grantTrustTiers[key],
+        cooldownBucket: peerBuckets[key]
+      ) ? .always : .untilQuit
+    let lifetime = grantLifetimes[key] ?? fallback
     return AgentApprovalGrant(level: level, lifetime: lifetime)
   }
 
@@ -239,16 +255,42 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
     return grantLifetimes[PeerProfileKey(peerKey: peerKey, profileID: profileID)]
   }
 
+  public func denialStreak(for peerKey: AgentPeerKey, profileID: UUID) -> Int {
+    denialStreak(for: .peerProfile(peerKey, profileID: profileID))
+  }
+
   public func denialStreak(for peerKey: AgentPeerKey) -> Int {
-    denialStreak(for: .peer(peerKey))
+    var best = denialStates[.peer(peerKey)]?.consecutiveDenials ?? 0
+    for (bucket, state) in denialStates {
+      if case .peerProfile(let bucketPeer, _) = bucket, bucketPeer == peerKey {
+        best = max(best, state.consecutiveDenials)
+      }
+    }
+    return best
   }
 
   public func denialStreak(for bucket: AgentCooldownBucket) -> Int {
     denialStates[bucket]?.consecutiveDenials ?? 0
   }
 
+  public func cooldownUntil(for peerKey: AgentPeerKey, profileID: UUID) -> Date? {
+    cooldownUntil(for: .peerProfile(peerKey, profileID: profileID))
+  }
+
   public func cooldownUntil(for peerKey: AgentPeerKey) -> Date? {
-    cooldownUntil(for: .peer(peerKey))
+    var latest = denialStates[.peer(peerKey)]?.cooldownUntil
+    for (bucket, state) in denialStates {
+      if case .peerProfile(let bucketPeer, _) = bucket, bucketPeer == peerKey,
+        let candidate = state.cooldownUntil
+      {
+        if let existing = latest {
+          latest = max(existing, candidate)
+        } else {
+          latest = candidate
+        }
+      }
+    }
+    return latest
   }
 
   public func cooldownUntil(for bucket: AgentCooldownBucket) -> Date? {
@@ -338,7 +380,7 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
     }
 
     let key = PeerProfileKey(peerKey: peerKey, profileID: profileID)
-    let bucket = cooldownBucket ?? .peer(peerKey)
+    let bucket = cooldownBucket ?? .peerProfile(peerKey, profileID: profileID)
     let effectiveState = effectiveGrantState(for: key, now: now)
 
     switch effectiveState {
@@ -361,12 +403,24 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
       )
 
     case .awaitingInitialApproval:
+      if isSharedBucketPaused(bucket, profileID: profileID) {
+        return .deny(
+          code: .agentPaused,
+          message: "Agent access is paused (\(AgentPauseReason.consecutiveDenials.rawValue))."
+        )
+      }
       return .requireInitialApproval
 
     case .unapproved:
+      if isSharedBucketPaused(bucket, profileID: profileID) {
+        return .deny(
+          code: .agentPaused,
+          message: "Agent access is paused (\(AgentPauseReason.consecutiveDenials.rawValue))."
+        )
+      }
       if let until = denialStates[bucket]?.cooldownUntil, now < until {
         return .deny(
-          code: .rateLimited,
+          code: .approvalCooldown,
           message: "Agent approval requests are in cooldown after denial."
         )
       }
@@ -376,6 +430,12 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
       return .requireInitialApproval
 
     case .approved(let grantedLevel):
+      if isSharedBucketPaused(bucket, profileID: profileID) {
+        return .deny(
+          code: .agentPaused,
+          message: "Agent access is paused (\(AgentPauseReason.consecutiveDenials.rawValue))."
+        )
+      }
       if levelRank(grantedLevel) < levelRank(requiredLevel) {
         return .deny(
           code: .permissionDenied,
@@ -387,7 +447,7 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
       if grantedLevel == .ask && isSensitiveAction {
         if let until = denialStates[bucket]?.cooldownUntil, now < until {
           return .deny(
-            code: .rateLimited,
+            code: .approvalCooldown,
             message: "Agent confirmation requests are in cooldown after denial."
           )
         }
@@ -432,7 +492,7 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
     }
 
     let key = PeerProfileKey(peerKey: peerKey, profileID: profileID)
-    let bucket = cooldownBucket ?? .peer(peerKey)
+    let bucket = cooldownBucket ?? .peerProfile(peerKey, profileID: profileID)
     let effectiveState = effectiveGrantState(for: key, now: now)
     switch effectiveState {
     case .profileDisabled:
@@ -456,6 +516,13 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
       break
     }
 
+    if isSharedBucketPaused(bucket, profileID: profileID) {
+      return .rejected(
+        code: .agentPaused,
+        message: "Agent access is paused (\(AgentPauseReason.consecutiveDenials.rawValue))."
+      )
+    }
+
     // Coalesce: at most one pending confirmation per peer.
     if let existing = pendingEntries.first(where: { $0.confirmation.peerKey == peerKey }) {
       if existing.isInitialApproval && existing.confirmation.profileID == profileID {
@@ -469,7 +536,7 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
 
     if let until = denialStates[bucket]?.cooldownUntil, now < until {
       return .rejected(
-        code: .rateLimited,
+        code: .approvalCooldown,
         message: "Agent approval requests are in cooldown after denial."
       )
     }
@@ -503,6 +570,8 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
       )
     )
     grants[key] = .awaitingInitialApproval(requestID: requestID)
+    grantTrustTiers[key] = trustTier
+    peerBuckets[key] = bucket
     prePauseGrants.removeValue(forKey: key)
     advanceGeneration()
     return .enqueued(confirmation)
@@ -556,7 +625,7 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
     }
 
     let key = PeerProfileKey(peerKey: peerKey, profileID: profileID)
-    let bucket = cooldownBucket ?? .peer(peerKey)
+    let bucket = cooldownBucket ?? .peerProfile(peerKey, profileID: profileID)
     let effectiveState = effectiveGrantState(for: key, now: now)
     switch effectiveState {
     case .profileDisabled:
@@ -591,6 +660,13 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
       }
     }
 
+    if isSharedBucketPaused(bucket, profileID: profileID) {
+      return .rejected(
+        code: .agentPaused,
+        message: "Agent access is paused (\(AgentPauseReason.consecutiveDenials.rawValue))."
+      )
+    }
+
     // Coalesce: at most one pending confirmation per peer.
     if let existing = pendingEntries.first(where: { $0.confirmation.peerKey == peerKey }) {
       let c = existing.confirmation
@@ -609,7 +685,7 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
 
     if let until = denialStates[bucket]?.cooldownUntil, now < until {
       return .rejected(
-        code: .rateLimited,
+        code: .approvalCooldown,
         message: "Agent confirmation requests are in cooldown after denial."
       )
     }
@@ -642,6 +718,8 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
         cooldownBucket: bucket
       )
     )
+    grantTrustTiers[key] = trustTier
+    peerBuckets[key] = bucket
     advanceGeneration()
     return .enqueued(confirmation)
   }
@@ -697,7 +775,20 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
           priorState = effectiveGrantState(for: key, now: now)
         }
         prePauseGrants[key] = priorState
-        grants[key] = .paused(reason: .consecutiveDenials, resumeAt: cooldownUntil)
+        // 3rd consecutive denial requires explicit user resume (never silently auto-resumes).
+        grants[key] = .paused(reason: .consecutiveDenials, resumeAt: nil)
+
+        if case .shared(let bucketName) = bucket {
+          pausedSharedBuckets.insert(
+            SharedBucketProfileKey(bucketName: bucketName, profileID: confirmation.profileID)
+          )
+          pauseSiblingPeersSharingBucket(
+            bucket,
+            on: confirmation.profileID,
+            excluding: key,
+            now: now
+          )
+        }
       } else if entry.isInitialApproval,
         case .awaitingInitialApproval(let pendingID) = grants[key],
         pendingID == requestID
@@ -799,9 +890,18 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
 
       if entry.isInitialApproval {
         let grantedLevel = requestedLevel ?? AgentPermissionLevel.defaultForNewAgent
-        let grantedLifetime = requestedLifetime ?? Self.defaultLifetime(for: entry.trustTier)
+        let desiredLifetime = requestedLifetime ?? Self.defaultLifetime(for: entry.trustTier)
+        let allowAlways = canPersistAlways(
+          peerKey: confirmation.peerKey,
+          trustTier: entry.trustTier,
+          cooldownBucket: entry.cooldownBucket
+        )
+        let grantedLifetime: AgentApprovalLifetime =
+          (desiredLifetime == .always && !allowAlways) ? .untilQuit : desiredLifetime
         grants[key] = .approved(level: grantedLevel)
         grantLifetimes[key] = grantedLifetime
+        grantTrustTiers[key] = entry.trustTier
+        peerBuckets[key] = entry.cooldownBucket
         prePauseGrants.removeValue(forKey: key)
         advanceGeneration()
         return .approvedInitial(level: grantedLevel)
@@ -939,10 +1039,35 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
   ) -> Bool {
     guard !disabledProfiles.contains(profileID) else { return false }
     let key = PeerProfileKey(peerKey: peerKey, profileID: profileID)
-    guard case .paused = grants[key] else { return false }
-    let restored = prePauseGrants.removeValue(forKey: key) ?? .unapproved
-    grants[key] = restored
-    denialStates.removeValue(forKey: cooldownBucket ?? .peer(peerKey))
+    let resolvedBucket =
+      cooldownBucket ?? peerBuckets[key] ?? .peerProfile(peerKey, profileID: profileID)
+
+    var didResume = false
+    if case .paused = grants[key] {
+      let restored = prePauseGrants.removeValue(forKey: key) ?? .unapproved
+      grants[key] = restored
+      didResume = true
+    }
+
+    if case .shared(let bucketName) = resolvedBucket {
+      let sharedKey = SharedBucketProfileKey(bucketName: bucketName, profileID: profileID)
+      if pausedSharedBuckets.remove(sharedKey) != nil {
+        didResume = true
+      }
+      for (siblingKey, siblingBucket) in peerBuckets
+      where siblingBucket == resolvedBucket && siblingKey.profileID == profileID
+        && siblingKey != key
+      {
+        if case .paused(reason: .consecutiveDenials, _) = grants[siblingKey] {
+          let restored = prePauseGrants.removeValue(forKey: siblingKey) ?? .unapproved
+          grants[siblingKey] = restored
+          didResume = true
+        }
+      }
+    }
+
+    guard didResume else { return false }
+    denialStates.removeValue(forKey: resolvedBucket)
     advanceGeneration()
     return true
   }
@@ -952,6 +1077,8 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
     let key = PeerProfileKey(peerKey: peerKey, profileID: profileID)
     prePauseGrants.removeValue(forKey: key)
     grantLifetimes.removeValue(forKey: key)
+    grantTrustTiers.removeValue(forKey: key)
+    peerBuckets.removeValue(forKey: key)
     taintedSessions.remove(key)
     allowedSessionOriginsBySession.removeValue(forKey: key)
     grants[key] = .revoked
@@ -968,21 +1095,39 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
   ) -> Bool {
     guard !disabledProfiles.contains(profileID) else { return false }
     let key = PeerProfileKey(peerKey: peerKey, profileID: profileID)
+    let effectiveBucket =
+      cooldownBucket ?? peerBuckets[key] ?? .peerProfile(peerKey, profileID: profileID)
+    let allowAlways = canPersistAlways(
+      peerKey: peerKey,
+      trustTier: grantTrustTiers[key],
+      cooldownBucket: effectiveBucket
+    )
+    if lifetime == .always && !allowAlways {
+      return false
+    }
     removePendingEntries(peerKey: peerKey, profileID: profileID)
     prePauseGrants.removeValue(forKey: key)
-    denialStates.removeValue(forKey: cooldownBucket ?? .peer(peerKey))
+    denialStates.removeValue(forKey: effectiveBucket)
+    if case .shared(let bucketName) = effectiveBucket {
+      pausedSharedBuckets.remove(
+        SharedBucketProfileKey(bucketName: bucketName, profileID: profileID)
+      )
+    }
+    if let cooldownBucket {
+      peerBuckets[key] = cooldownBucket
+    }
     grants[key] = .approved(level: level)
     if let lifetime {
       grantLifetimes[key] = lifetime
     } else if grantLifetimes[key] == nil {
-      grantLifetimes[key] = peerKey.isVerifiedCodeIdentity ? .always : .untilQuit
+      grantLifetimes[key] = allowAlways ? .always : .untilQuit
     }
     advanceGeneration()
     return true
   }
 
   /// Updates the grant lifetime (`untilQuit` vs `always`) for an approved (or paused-from-approved)
-  /// peer on `profileID`.
+  /// peer on `profileID`. Refuses `.always` for non-verified or shared-bucket tiers.
   @discardableResult
   public mutating func setLifetime(
     _ lifetime: AgentApprovalLifetime,
@@ -991,6 +1136,15 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
   ) -> Bool {
     guard !disabledProfiles.contains(profileID) else { return false }
     let key = PeerProfileKey(peerKey: peerKey, profileID: profileID)
+    if lifetime == .always
+      && !canPersistAlways(
+        peerKey: peerKey,
+        trustTier: grantTrustTiers[key],
+        cooldownBucket: peerBuckets[key]
+      )
+    {
+      return false
+    }
     switch grants[key] {
     case .approved:
       grantLifetimes[key] = lifetime
@@ -1015,6 +1169,8 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
     var removed = 0
     for (key, lifetime) in grantLifetimes where lifetime == .untilQuit {
       grantLifetimes.removeValue(forKey: key)
+      grantTrustTiers.removeValue(forKey: key)
+      peerBuckets.removeValue(forKey: key)
       prePauseGrants.removeValue(forKey: key)
       taintedSessions.remove(key)
       allowedSessionOriginsBySession.removeValue(forKey: key)
@@ -1042,10 +1198,13 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
     allowedSessionOriginsBySession = allowedSessionOriginsBySession.filter {
       $0.key.profileID != profileID
     }
+    pausedSharedBuckets = pausedSharedBuckets.filter { $0.profileID != profileID }
     for key in grants.keys where key.profileID == profileID {
       guard grants[key] != .revoked else { continue }
       grants[key] = .profileDisabled
       grantLifetimes.removeValue(forKey: key)
+      grantTrustTiers.removeValue(forKey: key)
+      peerBuckets.removeValue(forKey: key)
       prePauseGrants.removeValue(forKey: key)
     }
     advanceGeneration()
@@ -1066,7 +1225,16 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
     pendingEntries.removeAll { $0.confirmation.profileID == profileID }
     grants = grants.filter { $0.key.profileID != profileID }
     grantLifetimes = grantLifetimes.filter { $0.key.profileID != profileID }
+    grantTrustTiers = grantTrustTiers.filter { $0.key.profileID != profileID }
+    peerBuckets = peerBuckets.filter { $0.key.profileID != profileID }
     prePauseGrants = prePauseGrants.filter { $0.key.profileID != profileID }
+    pausedSharedBuckets = pausedSharedBuckets.filter { $0.profileID != profileID }
+    denialStates = denialStates.filter { bucket, _ in
+      if case .peerProfile(_, let bucketProfileID) = bucket {
+        return bucketProfileID != profileID
+      }
+      return true
+    }
     taintedSessions = taintedSessions.filter { $0.profileID != profileID }
     allowedSessionOriginsBySession = allowedSessionOriginsBySession.filter {
       $0.key.profileID != profileID
@@ -1075,6 +1243,70 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
   }
 
   // MARK: - Helpers
+
+  private func canPersistAlways(
+    peerKey: AgentPeerKey,
+    trustTier: AgentTrustTier?,
+    cooldownBucket: AgentCooldownBucket?
+  ) -> Bool {
+    guard peerKey.isVerifiedCodeIdentity else { return false }
+    if let trustTier, !trustTier.allowsPersistentCodeIdentityTrust {
+      return false
+    }
+    if case .shared = cooldownBucket {
+      return false
+    }
+    return true
+  }
+
+  private func isSharedBucketPaused(_ bucket: AgentCooldownBucket, profileID: UUID) -> Bool {
+    guard case .shared(let bucketName) = bucket else { return false }
+    return pausedSharedBuckets.contains(
+      SharedBucketProfileKey(bucketName: bucketName, profileID: profileID)
+    )
+  }
+
+  private mutating func pauseSiblingPeersSharingBucket(
+    _ bucket: AgentCooldownBucket,
+    on profileID: UUID,
+    excluding primaryKey: PeerProfileKey,
+    now: Date
+  ) {
+    var siblingKeys = Set<PeerProfileKey>()
+    for (candidateKey, candidateBucket) in peerBuckets
+    where candidateBucket == bucket && candidateKey.profileID == profileID
+      && candidateKey != primaryKey
+    {
+      siblingKeys.insert(candidateKey)
+    }
+    for entry in pendingEntries
+    where entry.cooldownBucket == bucket && entry.confirmation.profileID == profileID {
+      let entryKey = PeerProfileKey(
+        peerKey: entry.confirmation.peerKey,
+        profileID: entry.confirmation.profileID
+      )
+      if entryKey != primaryKey {
+        siblingKeys.insert(entryKey)
+        peerBuckets[entryKey] = bucket
+      }
+    }
+
+    for siblingKey in siblingKeys {
+      let current = effectiveGrantState(for: siblingKey, now: now)
+      switch current {
+      case .revoked, .profileDisabled:
+        continue
+      case .approved, .unapproved:
+        prePauseGrants[siblingKey] = current
+      case .awaitingInitialApproval:
+        prePauseGrants[siblingKey] = .unapproved
+      case .paused:
+        break
+      }
+      removePendingEntries(peerKey: siblingKey.peerKey, profileID: siblingKey.profileID)
+      grants[siblingKey] = .paused(reason: .consecutiveDenials, resumeAt: nil)
+    }
+  }
 
   private mutating func advanceGeneration() {
     if generation < UInt64.max {
@@ -1104,9 +1336,6 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
   }
 
   private func effectiveGrantState(for key: PeerProfileKey, now: Date) -> AgentGrantState {
-    if grants[key] == .revoked {
-      return .revoked
-    }
     if disabledProfiles.contains(key.profileID) {
       return .profileDisabled
     }
@@ -1122,8 +1351,8 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
       }
       return .unapproved
 
-    case .paused(_, let resumeAt):
-      if let resumeAt, now >= resumeAt {
+    case .paused(let reason, let resumeAt):
+      if reason != .consecutiveDenials, let resumeAt, now >= resumeAt {
         return prePauseGrants[key] ?? .unapproved
       }
       return stored
@@ -1150,7 +1379,7 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
       }.count
       if verifiedCount >= Self.globalPendingQueueCap {
         return .deny(
-          code: .busy,
+          code: .approvalQueueFull,
           message: "Approval queue is full (\(Self.globalPendingQueueCap) pending requests)."
         )
       }
@@ -1159,7 +1388,7 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
 
     if activeEntries.count >= Self.globalPendingQueueCap {
       return .deny(
-        code: .busy,
+        code: .approvalQueueFull,
         message: "Approval queue is full (\(Self.globalPendingQueueCap) pending requests)."
       )
     }
@@ -1168,7 +1397,7 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
     }.count
     if unverifiedCount >= Self.unverifiedPendingQueueCap {
       return .deny(
-        code: .busy,
+        code: .approvalQueueFull,
         message:
           "Unverified peer approval queue is full (\(Self.unverifiedPendingQueueCap) pending requests)."
       )
@@ -1200,14 +1429,14 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
         return nil
       }
       return .rejected(
-        code: .busy,
+        code: .approvalQueueFull,
         message: "Approval queue is full (\(Self.globalPendingQueueCap) pending requests)."
       )
     }
 
     if pendingEntries.count >= Self.globalPendingQueueCap {
       return .rejected(
-        code: .busy,
+        code: .approvalQueueFull,
         message: "Approval queue is full (\(Self.globalPendingQueueCap) pending requests)."
       )
     }
@@ -1216,7 +1445,7 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
     }.count
     if unverifiedCount >= Self.unverifiedPendingQueueCap {
       return .rejected(
-        code: .busy,
+        code: .approvalQueueFull,
         message:
           "Unverified peer approval queue is full (\(Self.unverifiedPendingQueueCap) pending requests)."
       )

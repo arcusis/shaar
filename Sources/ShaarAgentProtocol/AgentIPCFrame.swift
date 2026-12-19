@@ -9,6 +9,7 @@ public enum AgentIPCFrameError: Error, Equatable, Sendable {
   case emptyPayload
   case frameTooLarge(actual: Int, max: Int)
   case nestingTooDeep(maxDepth: Int)
+  case malformedJSON(String)
   case readerPoisoned
 }
 
@@ -32,9 +33,7 @@ public enum AgentIPCFrame {
     guard payload.count <= effectiveMax else {
       throw AgentIPCFrameError.frameTooLarge(actual: payload.count, max: effectiveMax)
     }
-    guard validateJSONNestingDepth(payload, maxDepth: maxNestingDepth) else {
-      throw AgentIPCFrameError.nestingTooDeep(maxDepth: maxNestingDepth)
-    }
+    try validatePayload(payload, maxNestingDepth: maxNestingDepth)
 
     var length = UInt32(payload.count).bigEndian
     var frame = Data(capacity: headerLength + payload.count)
@@ -54,17 +53,35 @@ public enum AgentIPCFrame {
     return try encode(payload, maxBytes: maxBytes, maxNestingDepth: maxNestingDepth)
   }
 
-  /// Validates nesting depth and decodes a JSON payload into `type`.
+  /// Validates nesting depth, JSON structure, and object-key uniqueness, then decodes `payload`
+  /// into `type`.
   public static func decodeJSON<T: Decodable>(
     _ type: T.Type,
     from payload: Data,
     maxNestingDepth: Int = AgentProtocolConstants.maxNestingDepth,
     decoder: JSONDecoder = JSONDecoder()
   ) throws -> T {
-    guard validateJSONNestingDepth(payload, maxDepth: maxNestingDepth) else {
-      throw AgentIPCFrameError.nestingTooDeep(maxDepth: maxNestingDepth)
-    }
+    try validatePayload(payload, maxNestingDepth: maxNestingDepth)
     return try decoder.decode(type, from: payload)
+  }
+
+  internal static func validatePayload(_ payload: Data, maxNestingDepth: Int) throws {
+    switch validateJSONStructureAndNoDuplicateKeys(payload, maxDepth: maxNestingDepth) {
+    case .valid:
+      return
+    case .empty:
+      throw AgentIPCFrameError.emptyPayload
+    case .nestingTooDeep(let limit):
+      throw AgentIPCFrameError.nestingTooDeep(maxDepth: limit)
+    case .structuralNodeBudgetExceeded:
+      throw AgentIPCFrameError.nestingTooDeep(maxDepth: maxNestingDepth)
+    case .duplicateObjectKey(let key):
+      throw AgentIPCFrameError.malformedJSON("Duplicate JSON object key '\(key)'.")
+    case .invalidUTF8:
+      throw AgentIPCFrameError.malformedJSON("Payload is not valid UTF-8.")
+    case .malformedJSON(let reason):
+      throw AgentIPCFrameError.malformedJSON(reason)
+    }
   }
 }
 
@@ -162,9 +179,11 @@ public struct AgentFrameReader: Sendable {
         buffer.removeAll(keepingCapacity: false)
         activePayloadLength = nil
 
-        guard validateJSONNestingDepth(payload, maxDepth: maxNestingDepth) else {
+        do {
+          try AgentIPCFrame.validatePayload(payload, maxNestingDepth: maxNestingDepth)
+        } catch {
           poison()
-          throw AgentIPCFrameError.nestingTooDeep(maxDepth: maxNestingDepth)
+          throw error
         }
         frames.append(payload)
       }

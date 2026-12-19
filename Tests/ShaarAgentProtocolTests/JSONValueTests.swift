@@ -139,4 +139,43 @@ struct JSONValueTests {
       "[" + Array(repeating: "{}", count: 35_000).joined(separator: ",") + "]"
     #expect(!validateJSONNestingDepth(Data(flatBomb.utf8)))
   }
+
+  @Test func duplicateObjectKeysAreRejectedAtTopLevelAndNestedLevels() {
+    // Top-level duplicate key.
+    let topLevelDup = Data(#"{"a":1,"a":2}"#.utf8)
+    #expect(!validateJSONNestingDepth(topLevelDup))
+    #expect(validateJSONStructureAndNoDuplicateKeys(topLevelDup) == .duplicateObjectKey("a"))
+
+    // Unicode-escaped duplicate key (`\u0061` == `"a"`).
+    let escapedDup = Data(#"{"a":1,"\u0061":2}"#.utf8)
+    #expect(!validateJSONNestingDepth(escapedDup))
+    #expect(validateJSONStructureAndNoDuplicateKeys(escapedDup) == .duplicateObjectKey("a"))
+
+    // Nested duplicate key inside object and inside array of objects.
+    let nestedDup = Data(#"{"outer":{"k":1,"k":2}}"#.utf8)
+    #expect(!validateJSONNestingDepth(nestedDup))
+    #expect(validateJSONStructureAndNoDuplicateKeys(nestedDup) == .duplicateObjectKey("k"))
+
+    let arrayNestedDup = Data(#"{"items":[{"x":1,"y":2},{"x":1,"x":3}]}"#.utf8)
+    #expect(!validateJSONNestingDepth(arrayNestedDup))
+    #expect(validateJSONStructureAndNoDuplicateKeys(arrayNestedDup) == .duplicateObjectKey("x"))
+
+    // Same key name at DIFFERENT nesting levels or sibling array objects MUST remain valid.
+    let sameNameDifferentScopes = Data(#"{"a":{"a":1},"list":[{"a":1},{"a":2}]}"#.utf8)
+    #expect(validateJSONNestingDepth(sameNameDifferentScopes))
+    #expect(validateJSONStructureAndNoDuplicateKeys(sameNameDifferentScopes) == .valid)
+
+    // Clear distinction between depth error and malformed/mismatched delimiters.
+    let deepBomb = Data(
+      (String(repeating: "[", count: 40) + String(repeating: "]", count: 40)).utf8)
+    #expect(
+      validateJSONStructureAndNoDuplicateKeys(deepBomb, maxDepth: 32)
+        == .nestingTooDeep(maxDepth: 32))
+    let mismatched = Data(#"{"a":1]"#.utf8)
+    if case .malformedJSON = validateJSONStructureAndNoDuplicateKeys(mismatched) {
+      // Expected
+    } else {
+      Issue.record("Expected malformedJSON for mismatched delimiters")
+    }
+  }
 }

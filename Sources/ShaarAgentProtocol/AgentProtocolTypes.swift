@@ -23,6 +23,18 @@ public enum AgentProtocolConstants {
   public static let approvalArmingDelaySeconds: Double = 0.6
 }
 
+/// Shared Shaar engine ABI gate for browser automation capabilities.
+public enum AgentEngineAutomationABI: Sendable {
+  public static let minimumABIMinor: UInt32 = 28
+  public static let capabilityAutomation: UInt = 4
+
+  /// Returns `true` when the engine reports at least `minimumABIMinor` and advertises
+  /// `capabilityAutomation` in its capability bitmask.
+  public static func isSupported(abiMinor: UInt32, capabilities: UInt) -> Bool {
+    abiMinor >= minimumABIMinor && (capabilities & capabilityAutomation) == capabilityAutomation
+  }
+}
+
 /// Permission tier granted to an AI agent for browser control actions.
 public enum AgentPermissionLevel: String, Codable, CaseIterable, Equatable, Sendable {
   case read
@@ -411,6 +423,8 @@ public struct AgentProfileSummary: Codable, Equatable, Sendable {
   public let openTabCount: Int?
   public let spaces: [AgentSpaceSummary]?
   public let connectedAccounts: [AgentConnectedAccountSummary]?
+  public let permissionLevel: AgentPermissionLevel?
+  public let approvalLifetime: AgentApprovalLifetime?
 
   public init(
     id: UUID,
@@ -420,7 +434,9 @@ public struct AgentProfileSummary: Codable, Equatable, Sendable {
     isActive: Bool? = nil,
     openTabCount: Int? = nil,
     spaces: [AgentSpaceSummary]? = nil,
-    connectedAccounts: [AgentConnectedAccountSummary]? = nil
+    connectedAccounts: [AgentConnectedAccountSummary]? = nil,
+    permissionLevel: AgentPermissionLevel? = nil,
+    approvalLifetime: AgentApprovalLifetime? = nil
   ) {
     self.id = id
     self.name = name
@@ -430,10 +446,12 @@ public struct AgentProfileSummary: Codable, Equatable, Sendable {
     self.openTabCount = openTabCount
     self.spaces = spaces
     self.connectedAccounts = connectedAccounts
+    self.permissionLevel = permissionLevel
+    self.approvalLifetime = approvalLifetime
   }
 
-  /// Returns a minimal discovery summary omitting accounts, spaces, tab counts, and active state
-  /// for callers that are not yet approved for this profile.
+  /// Returns a minimal discovery summary omitting accounts, spaces, tab counts, grant metadata,
+  /// and active state for callers that are not yet approved for this profile.
   public func redactingUnapprovedAccounts() -> AgentProfileSummary {
     AgentProfileSummary(
       id: id,
@@ -443,7 +461,9 @@ public struct AgentProfileSummary: Codable, Equatable, Sendable {
       isActive: nil,
       openTabCount: nil,
       spaces: nil,
-      connectedAccounts: nil
+      connectedAccounts: nil,
+      permissionLevel: nil,
+      approvalLifetime: nil
     )
   }
 }

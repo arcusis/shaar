@@ -70,13 +70,18 @@ def decide(case: PromptCase, page: str, name: str, button: str, expected: str) -
     started = case.click_page(page, name)
     # For the microphone macOS can ask before Shaar does. Without an answer the request stops there.
     early = None if case.wait_sheet(TITLES[name], 4) else allow_system_prompt(case, f"{button}-early")
+    case.check(f"{button}: macOS does not ask before Shaar's sheet", early is None, early)
     sheet = case.expect_sheet(f"{button}, asked", TITLES[name])
     origin = case.site.origin if page.endswith("allowed") else case.site.other_origin
-    case.check(f"{button}: the sheet names the site", case.names(sheet, origin), texts(sheet))
+    sheet_texts = texts(sheet)
+    case.check(f"{button}: the sheet names the site", case.names(sheet, origin), sheet_texts)
+    if button == "Allow":
+        ephemeral = [text for text in sheet_texts if "Allow this time" in text or "Only for this visit" in text]
+        case.check("Allow: the sheet offers a persistent grant", not ephemeral, sheet_texts)
     buttons = [item.get("title") or item.get("label") for item in walk(sheet) if item.get("role") == "AXButton"]
     case.press(next((item for item in buttons if item and item.startswith(button)), button))
     case.check(f"{button}: the sheet closes", case.gone())
-    late = allow_system_prompt(case, f"{button}-late") if expected == "granted" else None
+    late = allow_system_prompt(case, f"{button}-late", timeout=10) if expected == "granted" else None
     outcome = case.site.wait(page, "outcome", since=started, timeout=17)
     case.shoot(f"{button}-answered")
     if late:
@@ -85,6 +90,9 @@ def decide(case: PromptCase, page: str, name: str, button: str, expected: str) -
         if not keyboard:
             case.check(f"{button}: browser shortcuts work after the macOS prompt", case.browser.address_field_opens())
             case.browser.give_keyboard_back()
+    elif name == "geolocation" and expected == "granted":
+        case.evidence.not_tested(case.case, f"{button}: the page has the keyboard after the macOS prompt",
+                                 "macOS did not show a location prompt")
     save_system_state(case, button.lower())
     state = decision(case, page, name)
     case.check(f"{button}: the site's permission is {expected}", state == expected, state)
@@ -153,13 +161,17 @@ def relaunch(case: PromptCase, name: str) -> None:
     page = f"{name}-relaunched"
     case.open(f"{case.site.origin}/permissions.html?name={page}", page)
     state = decision(case, page, name)
-    case.click_page(page, name)
+    started = case.click_page(page, name)
     asked = case.wait_sheet(TITLES[name], 6)
     case.shoot("relaunched-asked")
     case.check("after a relaunch a granted permission is not asked for again", state == "granted" and not asked,
                {"the page reads": state, "sheet": asked and texts(asked)})
     if asked:
         case.press("Not now")
+    outcome = case.site.wait(page, "outcome", since=started, timeout=17)
+    if name != "geolocation":
+        case.check("after a relaunch the page can still use it",
+                   worked(name, outcome and outcome["data"]), outcome and outcome["data"])
 
 
 def capture_devices() -> dict[str, str]:

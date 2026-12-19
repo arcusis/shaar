@@ -8,14 +8,15 @@
 Two launches:
 
 - dom: a nested player and video enter and leave fullscreen through the page and the host.
-- transition: an unmuted playing video asks for fullscreen while the window reports that it is
-  covered, or on another Space, as it can during the macOS animation. The page must stay
-  fullscreen. A later departure that lasts must still open picture-in-picture and keep it open,
-  which shows that the video could have been taken out of fullscreen. Covers a player div, a
-  video element and a player in a cross-origin iframe.
+- transition: an unmuted playing video asks for fullscreen, and the window repeats the reports that
+  a real one gave: covered and on another Space during the macOS animation, and still covered for
+  14 ms, or for a second, after macOS has announced its end. The page must stay fullscreen. A later
+  departure that lasts must still open picture-in-picture and keep it open, which shows that the
+  video could have been taken out of fullscreen. Covers a player div, a video element and a player
+  in a cross-origin iframe.
 
-The window state and the native transition are simulated. Neither launch proves what macOS reports
-during a real transition.
+The window state and the native transition are simulated from one trace. Another display or Mac can
+report something else, so a fix is only proven by a real window.
 """
 
 import argparse

@@ -1632,11 +1632,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       NSWorkspace.shared.notificationCenter.addObserver(
         forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
       ) { [weak context] _ in
-        MainActor.assumeIsolated {
-          guard let context else { return }
-          context.engine.handOffPictureInPicture()
-          context.engine.handOffPictureInPictureAfterSettling()
-        }
+        MainActor.assumeIsolated { context?.engine.handOffPictureInPicture() }
       })
     for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
       context.observers.append(
@@ -1771,7 +1767,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     context.engine.onHTMLFullscreenChanged = nil
     context.geometryTask?.cancel()
     context.geometryTask = nil
-    context.engine.pictureInPictureSettleTask?.cancel()
+    context.engine.windowPresenceRecheck?.cancel()
     for observer in context.observers { NotificationCenter.default.removeObserver(observer) }
     context.observers.removeAll()
     let workspaceCenter = NSWorkspace.shared.notificationCenter

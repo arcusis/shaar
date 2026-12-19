@@ -5,32 +5,45 @@
 import AppKit
 import ObjectiveC
 
-/// What the window reports while macOS animates it into or out of fullscreen.
-enum SimulatedDeparture: String, CaseIterable {
+/// How a window leaves the screen for good. The window server draws neither kind.
+enum SimulatedDeparture: String {
   case covered
   case otherSpace
 }
 
+/// How long macOS takes to show the window after it has announced the end of the animation.
+enum SimulatedArrival: Int {
+  /// Measured on a hosted runner (#3955).
+  case measured = 14
+  /// Far longer than the app lets a window report settle.
+  case slow = 1000
+}
+
 /// Makes one hidden window answer AppKit as a key, on-screen window would, and replaces its
-/// native fullscreen animation with a timed report that the window is covered or on another
-/// Space. The real window is never ordered in, and the real toggle is never called.
+/// native fullscreen animation with the reports a real window gave, in the same order (#3955).
+/// The real window is never ordered in, and the real toggle is never called.
 @MainActor
 final class SimulatedFullscreenWindow {
   /// AppKit reads these on the main thread only, the thread that writes them.
   private final class State: @unchecked Sendable {
     var onScreen = false
     var departure: SimulatedDeparture?
+    /// The animation hides the window and moves it to another Space for a while.
+    var hiddenByAnimation = false
+    var movedByAnimation = false
     var fullscreen = false
+    var isDrawn: Bool { departure == nil && !hiddenByAnimation }
+    var isOnActiveSpace: Bool { departure != .otherSpace && !movedByAnimation }
   }
-
-  static let transitionMilliseconds = 300
 
   private let window: NSWindow
   private let state = State()
-  private(set) var isTransitioning = false
+  private var animation: Task<Void, Error>?
+  /// Runs past the end of the native transition, until macOS shows the window.
+  private(set) var isAnimating = false
+  private var isTransitioning = false
   private(set) var entries = 0
-  /// Reported during the next transitions.
-  var transitionDeparture = SimulatedDeparture.covered
+  var arrival = SimulatedArrival.measured
   var isFullscreen: Bool { state.fullscreen }
 
   init(_ window: NSWindow) throws {
@@ -47,36 +60,55 @@ final class SimulatedFullscreenWindow {
 
   /// Reports a departure, or the return from one, the way AppKit announces it.
   func report(_ departure: SimulatedDeparture?) {
-    let spaceChanged = (departure == .otherSpace) != (state.departure == .otherSpace)
+    let wasOnActiveSpace = state.isOnActiveSpace
     state.departure = departure
     postOcclusionChange()
-    guard spaceChanged else { return }
-    NSWorkspace.shared.notificationCenter.post(
-      name: NSWorkspace.activeSpaceDidChangeNotification, object: NSWorkspace.shared)
+    if state.isOnActiveSpace != wasOnActiveSpace { postSpaceChange() }
   }
 
   private func toggleFullScreen() {
     guard !isTransitioning else { return }
-    isTransitioning = true
+    animation?.cancel()
     let entering = !state.fullscreen
     if entering { entries += 1 }
+    isTransitioning = true
+    isAnimating = true
+    animation = Task { try await animate(entering: entering) }
+  }
+
+  /// The order and the pauses come from a trace of the shipping app entering fullscreen.
+  private func animate(entering: Bool) async throws {
     post(
       entering
         ? NSWindow.willEnterFullScreenNotification : NSWindow.willExitFullScreenNotification)
-    let before = state.departure
-    report(transitionDeparture)
-    Task {
-      try? await Task.sleep(for: .milliseconds(Self.transitionMilliseconds))
-      state.fullscreen = entering
-      isTransitioning = false
-      report(before)
-      post(
-        entering
-          ? NSWindow.didEnterFullScreenNotification : NSWindow.didExitFullScreenNotification)
-    }
+    try await Task.sleep(for: .milliseconds(177))
+    state.hiddenByAnimation = true
+    state.movedByAnimation = true
+    postOcclusionChange()
+    try await Task.sleep(for: .milliseconds(425))
+    state.movedByAnimation = false
+    postSpaceChange()
+    try await Task.sleep(for: .milliseconds(118))
+    state.fullscreen = entering
+    isTransitioning = false
+    post(
+      entering
+        ? NSWindow.didEnterFullScreenNotification : NSWindow.didExitFullScreenNotification)
+    try await Task.sleep(for: .milliseconds(8))
+    // The window is still hidden: this is the report that ended website fullscreen.
+    postOcclusionChange()
+    try await Task.sleep(for: .milliseconds(arrival.rawValue))
+    state.hiddenByAnimation = false
+    isAnimating = false
+    postOcclusionChange()
   }
 
   private func postOcclusionChange() { post(NSWindow.didChangeOcclusionStateNotification) }
+
+  private func postSpaceChange() {
+    NSWorkspace.shared.notificationCenter.post(
+      name: NSWorkspace.activeSpaceDidChangeNotification, object: NSWorkspace.shared)
+  }
 
   private func post(_ name: Notification.Name) {
     NotificationCenter.default.post(name: name, object: window)
@@ -91,11 +123,11 @@ final class SimulatedFullscreenWindow {
     try override(#selector(getter: NSWindow.isVisible)) { state.onScreen || $0 }
     try override(#selector(getter: NSWindow.isKeyWindow)) { state.onScreen || $0 }
     try override(#selector(getter: NSWindow.isOnActiveSpace)) {
-      state.onScreen ? state.departure != .otherSpace : $0
+      state.onScreen ? state.isOnActiveSpace : $0
     }
     try override(#selector(getter: NSWindow.occlusionState)) { (real: UInt) in
       guard state.onScreen else { return real }
-      return state.departure == .covered ? 0 : NSWindow.OcclusionState.visible.rawValue
+      return state.isDrawn ? NSWindow.OcclusionState.visible.rawValue : 0
     }
     try override(#selector(getter: NSWindow.styleMask)) { (real: UInt) in
       state.fullscreen ? real | NSWindow.StyleMask.fullScreen.rawValue : real

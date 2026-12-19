@@ -153,6 +153,7 @@ PROBE_RUNNERS: tuple[ProbeRunner, ...] = (
          f"{PROBES}/SimulatedFullscreenWindow.swift", f"{PROBES}/HiddenWindowOrderGuard.swift",
          "Sources/ArcusisBrowser/HTMLFullscreenPresentation.swift",
          "Sources/ArcusisBrowser/AutoPictureInPicture.swift",
+         "Sources/ArcusisBrowser/WindowPresence.swift",
          "Sources/ArcusisBrowser/BrowserEngineMedia.swift",
          "Sources/ArcusisBrowser/BrowserStore.swift",
          "Sources/ArcusisBrowser/NativeBrowserHost.swift", f"{LAYER}/media/"),

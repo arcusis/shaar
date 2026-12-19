@@ -41,21 +41,21 @@ def expected(names: list[str]) -> dict[str, str]:
     return {name: hashlib.sha256((FOLDER / name).read_bytes()).hexdigest() for name in names}
 
 
-def received(case: Case, batch: str) -> dict[str, str]:
-    """By name in composed form, because macOS file panels may write an accent as a separate character."""
-    return {unicodedata.normalize("NFC", item["name"]): item["sha256"]
-            for item in case.site.uploads if item["batch"] == batch}
+def received(case: Case, batch: str) -> list[tuple[str, str]]:
+    """By name in composed form, keeping duplicates so a file sent twice is noticed."""
+    return sorted((unicodedata.normalize("NFC", item["name"]), item["sha256"])
+                  for item in case.site.uploads if item["batch"] == batch)
 
 
 def check_upload(case: Case, batch: str, names: list[str]) -> None:
-    wanted = expected(names)
+    wanted = sorted(expected(names).items())
     wait_until(lambda: len(received(case, batch)) >= len(wanted), 15)
     time.sleep(1)
     got = received(case, batch)
     case.shoot("uploaded")
     case.evidence.save(case.name, "uploads.json", {"expected": wanted, "received": case.site.uploads})
     if case.check("the server receives the same files and bytes", got == wanted, {"expected": wanted, "got": got}):
-        damaged = {**wanted, names[0]: hashlib.sha256(b"another file").hexdigest()}
+        damaged = [(wanted[0][0], hashlib.sha256(b"another file").hexdigest()), *wanted[1:]]
         case.check("control: other bytes are noticed", got != damaged)
 
 
@@ -153,7 +153,7 @@ def drop_inside_page(case: Case) -> None:
 def safari_drop(case: Case) -> None:
     """The same movement onto the same page in Safari, to tell a fault of the test from one of the app."""
     page = "drop-safari"
-    started = time.time()
+    started = time.monotonic()
     subprocess.run(["open", "-a", "Safari", f"{case.site.origin}/upload.html?name={page}&batch={page}"], check=True)
     if not case.site.wait(page, "load", since=started, timeout=30):
         case.look("safari")
@@ -176,7 +176,8 @@ def safari_drop(case: Case) -> None:
                           lambda: case.shoot("held"))
         wait_until(lambda: len(received(case, page)) == len(FILES), 15)
         case.shoot("dropped")
-        case.check("control: the same drop works in Safari", received(case, page) == expected(list(FILES)))
+        case.check("control: the same drop works in Safari",
+                   received(case, page) == sorted(expected(list(FILES)).items()))
         close_finder(case, finder)
     case.desktop.activate(safari)
     time.sleep(0.5)
@@ -186,7 +187,7 @@ def safari_drop(case: Case) -> None:
 
 
 def cancelled(case: Case) -> None:
-    started = time.time()
+    started = time.monotonic()
     open_panel(case, "single")
     case.desktop.key("escape")
     case.check("the page hears that nothing was chosen",

@@ -21,9 +21,10 @@ from steps import Case, app_nodes, go_to, run_cases, save_in_panel, wait_for_con
 
 FOLDER = Path.home() / "Shaar saved pages"
 TEXT = "The kestrel waits by the harbour wall."
-STYLESHEET_COLOUR, LOCAL_COLOUR = (40, 160, 90), (40, 80, 200)
+STYLESHEET_COLOUR, LOCAL_COLOUR, SECOND_LOCAL_COLOUR = (40, 160, 90), (40, 80, 200), (180, 50, 140)
 SINGLE_FILE, HTML_ONLY = "Web Page, Single File", "Web Page, HTML Only"
 LOCAL_PAGES = {"first.html": "First local page", "second.html": "Second local page"}
+LOCAL_COLOURS = {"first.html": LOCAL_COLOUR, "second.html": SECOND_LOCAL_COLOUR}
 HEBREW_PAGE = {"עמוד מקומי.html": "Local page with a Hebrew name"}
 OPEN_FAILURE_NOTICE = "This tab could not be opened. Try reloading it."
 
@@ -55,7 +56,7 @@ def single_file(case: Case) -> None:
     case.check("the file holds the stylesheet", b"40, 160, 90" in files.get("text/css", b""))
     case.check("the file holds the same picture", files.get("image/png") == (PAGES / "save.png").read_bytes())
     case.check("control: text that is not on the page is not found",
-               b"another harbour" not in content and b"image/jpeg" not in content)
+               bool(content) and b"another harbour" not in content and b"image/jpeg" not in content)
 
 
 def html_only(case: Case) -> None:
@@ -68,8 +69,9 @@ def html_only(case: Case) -> None:
     time.sleep(1)
     case.check("the panel takes the other format", bool(case.browser.element(HTML_ONLY)))
     name = next((node for node in app_nodes(case) if node.get("identifier") == "saveAsNameTextField"), None)
-    if name:
-        case.desktop.click(*center(name["frame"]))
+    if not name:
+        raise BrowserError("Save panel has no file name field")
+    case.desktop.click(*center(name["frame"]))
     save_in_panel(case, FOLDER / "source")
     content = wait_for_file(FOLDER / "source.html")
     time.sleep(1)
@@ -116,10 +118,12 @@ def check_file_page(
     case: Case, text: str, colour: tuple[int, int, int], reload_on_failure: bool = True
 ) -> bool:
     """Waits longer than a slow start needs, then looks at the page itself."""
-    wait_until(lambda: case.browser.element(text), 12, 0.5)
+    found = wait_until(lambda: case.browser.element(text), 12, 0.5)
     time.sleep(1)
     case.look("opened")
-    opened = case.check(f"the file is on screen ({text})", shows_colour(case, colour, "colour"))
+    shown = shows_colour(case, colour, "colour")
+    opened = case.check(f"the file is on screen ({text})", bool(found) and shown,
+                        {"element found": bool(found), "colour matched": shown})
     if not opened and reload_on_failure:
         case.desktop.key("r", "cmd")
         time.sleep(5)
@@ -128,13 +132,15 @@ def check_file_page(
     return opened
 
 
-def write_pages(folder: Path, pages: dict[str, str]) -> Path:
-    """Local pages of one colour. Returns the first one."""
+def write_pages(folder: Path, pages: dict[str, str],
+                colours: dict[str, tuple[int, int, int]] | None = None) -> Path:
+    """Local pages with distinct colours when provided. Returns the first one."""
     folder.mkdir()
     for name, text in pages.items():
+        colour = (colours or {}).get(name, LOCAL_COLOUR)
         (folder / name).write_text(
             f"<!DOCTYPE html><meta charset=utf-8><title>{text}</title>"
-            f"<body style='background:rgb{LOCAL_COLOUR};font:24px system-ui'>{text}", encoding="utf-8")
+            f"<body style='background:rgb{colour};font:24px system-ui'>{text}", encoding="utf-8")
     return folder / next(iter(pages))
 
 
@@ -224,17 +230,19 @@ def open_one_file(case: Case) -> None:
 def open_two_files(case: Case) -> None:
     case.browser.open("/plain.html?name=before-two", "before-two")
     tabs = tab_count(case)
-    choose_files(case, write_pages(FOLDER / "two", LOCAL_PAGES), select_all=True)
+    choose_files(case, write_pages(FOLDER / "two", LOCAL_PAGES, LOCAL_COLOURS), select_all=True)
     case.desktop.key("return")
-    check_file_page(case, LOCAL_PAGES["second.html"], LOCAL_COLOUR)
+    check_file_page(case, LOCAL_PAGES["second.html"], SECOND_LOCAL_COLOUR)
     case.check("each file gets a tab", tab_count(case) == tabs + 2, [tabs, tab_count(case)])
 
 
 def open_hebrew_name(case: Case) -> None:
     case.browser.open("/plain.html?name=before-hebrew", "before-hebrew")
+    tabs = tab_count(case)
     choose_files(case, write_pages(FOLDER / "hebrew", HEBREW_PAGE))
     case.desktop.key("return")
     opened = check_file_page(case, next(iter(HEBREW_PAGE.values())), LOCAL_COLOUR, reload_on_failure=False)
+    case.check("the file gets a tab", tab_count(case) == tabs + 1, [tabs, tab_count(case)])
     check_notice_clears_on_close(case, opened)
 
 

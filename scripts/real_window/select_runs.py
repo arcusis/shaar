@@ -25,6 +25,17 @@ HARNESS = (".github/workflows/real-window.yml", "scripts/real_window/", "Tests/R
 SCENARIO = re.compile(r"scripts/real_window/scenarios/(\w+)\.py")
 PAGE = "Tests/RealWindowTests/pages/"
 
+# Fixed shards keep each macOS job well inside its 60-minute budget and isolate side effects:
+# screen_sharing runs last in prompts (tccd restart), and updates isolates app-bundle replacement.
+SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("core", ("fullscreen", "fullscreen_trace", "launch", "windows", "public_sites")),
+    ("prompts", ("dialogs", "payments", "permissions", "notifications", "screen_sharing")),
+    ("state", ("session", "profiles", "private_windows", "extensions")),
+    ("updates", ("update", "update_window")),
+    ("files", ("upload", "finder_drops", "downloads", "printing", "pdf_viewer",
+               "save_and_open", "certificate_and_media", "sidebar_order")),
+)
+
 
 def scenarios_for(changed: list[str], existing: set[str]) -> list[str]:
     """Scenario names to run, or an empty list for all of them."""
@@ -33,6 +44,25 @@ def scenarios_for(changed: list[str], existing: set[str]) -> list[str]:
     others = [path for path in harness if not SCENARIO.fullmatch(path) and not path.startswith(PAGE)]
     names = sorted({match[1] for path in harness if (match := SCENARIO.fullmatch(path))} & existing)
     return [] if others else names
+
+
+def shards_for(selected: list[str], available: set[str]) -> list[dict[str, str]]:
+    """Groups selected scenarios (or all available when empty) into ordered workflow shards."""
+    wanted = set(selected) if selected else set(available)
+    unknown = wanted - available
+    if unknown:
+        raise ValueError(f"unknown scenarios: {', '.join(sorted(unknown))}")
+    assigned: set[str] = set()
+    result: list[dict[str, str]] = []
+    for name, members in SHARDS:
+        chosen = [item for item in members if item in wanted]
+        if chosen:
+            result.append({"name": name, "scenarios": ",".join(chosen)})
+            assigned.update(chosen)
+    extra = sorted(wanted - assigned)
+    if extra:
+        result.append({"name": "extra", "scenarios": ",".join(extra)})
+    return result
 
 
 def changed_paths(base: str) -> list[str]:
@@ -48,10 +78,22 @@ def main() -> None:
     parser.add_argument("--build", default="")
     options = parser.parse_args()
     existing = {path.stem for path in (ROOT / "scripts/real_window/scenarios").glob("*.py")}
-    chosen = options.scenarios or (
-        ",".join(scenarios_for(changed_paths(options.base), existing)) if options.base else "")
+    if options.scenarios:
+        selected = [name.strip() for name in options.scenarios.split(",") if name.strip()]
+    elif options.base:
+        selected = scenarios_for(changed_paths(options.base), existing)
+    else:
+        selected = []
+    shards = shards_for(selected, existing)
+    chosen = ",".join(selected)
+    full_run = not selected or set(selected) == existing
     builds = [options.build] if options.build not in ("", "both") else list(json.loads(BUILDS.read_text()))
-    lines = [f"scenarios={chosen}", f"builds={json.dumps(builds)}"]
+    lines = [
+        f"scenarios={chosen}",
+        f"builds={json.dumps(builds)}",
+        f"shards={json.dumps(shards)}",
+        f"full_run={'true' if full_run else 'false'}",
+    ]
     print("\n".join(lines))
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         output.write("\n".join(lines) + "\n")

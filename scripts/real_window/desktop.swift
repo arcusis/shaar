@@ -35,6 +35,12 @@ func rectangle(_ rect: CGRect) -> [String: Double] {
 func sessionState() -> [String: Any] {
   let session = CGSessionCopyCurrentDictionary() as? [String: Any]
   let front = NSWorkspace.shared.frontmostApplication
+  let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
+  func quartz(_ rect: CGRect) -> [String: Double] {
+    rectangle(
+      CGRect(
+        x: rect.minX, y: primaryHeight - rect.maxY, width: rect.width, height: rect.height))
+  }
   return [
     "accessibility": AXIsProcessTrusted(),
     "screenCapture": CGPreflightScreenCaptureAccess(),
@@ -45,7 +51,7 @@ func sessionState() -> [String: Any] {
     "separateSpaces": NSScreen.screensHaveSeparateSpaces,
     "screens": NSScreen.screens.map {
       [
-        "frame": rectangle($0.frame), "visible": rectangle($0.visibleFrame),
+        "frame": quartz($0.frame), "visible": quartz($0.visibleFrame),
         "scale": $0.backingScaleFactor,
       ]
     },
@@ -99,10 +105,16 @@ func pixels(in path: String, at points: [CGPoint]) throws -> [[Int]] {
   else { throw Failure(description: "Cannot read the image \(path)") }
   context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
   let bytes = context.data!.assumingMemoryBound(to: UInt8.self)
-  let scale = Double(image.width) / screen.frame.width
-  return points.map { point in
-    let column = min(max(Int(point.x * scale), 0), image.width - 1)
-    let row = min(max(Int(point.y * scale), 0), image.height - 1)
+  let scaleX = Double(image.width) / screen.frame.width
+  let scaleY = Double(image.height) / screen.frame.height
+  return try points.map { point in
+    let column = Int(point.x * scaleX)
+    let row = Int(point.y * scaleY)
+    guard column >= 0, column < image.width, row >= 0, row < image.height else {
+      throw Failure(
+        description:
+          "Point (\(point.x), \(point.y)) is outside \(image.width)x\(image.height)")
+    }
     let offset = (row * image.width + column) * 4
     return (0..<3).map { Int(bytes[offset + $0]) }
   }
@@ -120,6 +132,8 @@ func post(_ event: CGEvent?) throws {
 func mouse(_ type: CGEventType, _ point: CGPoint, clicks: Int64 = 1) throws {
   let event = CGEvent(
     mouseEventSource: eventSource, mouseType: type, mouseCursorPosition: point, mouseButton: .left)
+  // After a shortcut with Control the event source still reports that key, which makes a right click.
+  event?.flags = []
   event?.setIntegerValueField(.mouseEventClickState, value: clicks)
   try post(event)
 }
@@ -148,7 +162,7 @@ func click(_ point: CGPoint, count: Int) throws {
 }
 
 /// Holds the button down on the way, as a hand does, and rests before it lets go.
-func drag(from start: CGPoint, to target: CGPoint) throws {
+func drag(from start: CGPoint, to target: CGPoint, waitForRelease: Bool = false) throws {
   try move(to: start)
   usleep(200_000)
   try mouse(.leftMouseDown, start)
@@ -164,6 +178,11 @@ func drag(from start: CGPoint, to target: CGPoint) throws {
   for step in 1...30 {
     try mouse(.leftMouseDragged, CGPoint(x: target.x + Double(step % 3), y: target.y))
     usleep(50_000)
+  }
+  if waitForRelease {
+    setvbuf(stdout, nil, _IOLBF, 0)
+    FileHandle.standardOutput.write(Data("held\n".utf8))
+    _ = FileHandle.standardInput.readDataToEndOfFile()
   }
   try mouse(.leftMouseUp, target)
 }
@@ -213,6 +232,8 @@ func type(_ text: String) throws {
       usleep(12_000)
     }
   }
+  // Give the HID event tap time to deliver the last keyUp before the event source is torn down.
+  usleep(50_000)
 }
 
 // MARK: - Accessibility
@@ -253,13 +274,44 @@ func describe(_ element: AXUIElement) -> [String: Any] {
 }
 
 /// Depth first. The budget stops a very large page from stalling the run.
-func tree(_ element: AXUIElement, depth: Int, budget: inout Int) -> [String: Any] {
+func tree(
+  _ element: AXUIElement, depth: Int, budget: inout Int, includeMenuBar: Bool = false
+) -> [String: Any] {
+  guard budget > 0 else { return [:] }
   budget -= 1
   var node = describe(element)
   guard depth > 0, budget > 0 else { return node }
-  let children = attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? []
+  let rawChildren = attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? []
+  let children =
+    includeMenuBar
+    ? rawChildren
+    : rawChildren.filter {
+      (attribute($0, kAXRoleAttribute) as? String) != kAXMenuBarRole as String
+    }
   if !children.isEmpty {
-    node["children"] = children.map { child in tree(child, depth: depth - 1, budget: &budget) }
+    if node["role"] as? String == kAXApplicationRole as String {
+      let windows = children.filter {
+        (attribute($0, kAXRoleAttribute) as? String) == kAXWindowRole as String
+      }
+      let perWindow = max(1000, budget / max(windows.count, 1))
+      var described: [[String: Any]] = []
+      for child in children {
+        let role = attribute(child, kAXRoleAttribute) as? String
+        var childBudget =
+          role == kAXWindowRole as String
+          ? perWindow : (role == kAXMenuBarRole as String ? 1500 : budget)
+        let entry = tree(
+          child, depth: depth - 1, budget: &childBudget, includeMenuBar: includeMenuBar)
+        if !entry.isEmpty { described.append(entry) }
+      }
+      if !described.isEmpty { node["children"] = described }
+    } else {
+      let described = children.compactMap { child -> [String: Any]? in
+        let entry = tree(child, depth: depth - 1, budget: &budget, includeMenuBar: includeMenuBar)
+        return entry.isEmpty ? nil : entry
+      }
+      if !described.isEmpty { node["children"] = described }
+    }
   }
   return node
 }
@@ -415,9 +467,14 @@ func run(_ arguments: [String]) throws {
     try drag(
       from: CGPoint(x: number(arguments[1]), y: number(arguments[2])),
       to: CGPoint(x: number(arguments[3]), y: number(arguments[4])))
+  case ("drag", 6) where arguments[5] == "hold":
+    try drag(
+      from: CGPoint(x: number(arguments[1]), y: number(arguments[2])),
+      to: CGPoint(x: number(arguments[3]), y: number(arguments[4])), waitForRelease: true)
   case ("scroll", 4):
     try scroll(
-      at: CGPoint(x: number(arguments[1]), y: number(arguments[2])), pixels: Int(number(arguments[3])))
+      at: CGPoint(x: number(arguments[1]), y: number(arguments[2])),
+      pixels: Int(number(arguments[3])))
   case ("key", 3):
     try pressKey(CGKeyCode(number(arguments[1])), flags: modifierFlags(arguments[2]))
   case ("type", 2): try type(arguments[1])
@@ -426,6 +483,12 @@ func run(_ arguments: [String]) throws {
     let application = AXUIElementCreateApplication(try process(arguments[1]))
     AXUIElementSetMessagingTimeout(application, 5)
     try printJSON(tree(application, depth: Int(number(arguments[2])), budget: &budget))
+  case ("tree", 4) where arguments[3] == "menu-bar":
+    var budget = 6000
+    let application = AXUIElementCreateApplication(try process(arguments[1]))
+    AXUIElementSetMessagingTimeout(application, 5)
+    try printJSON(
+      tree(application, depth: Int(number(arguments[2])), budget: &budget, includeMenuBar: true))
   case ("pixels", 4...) where arguments.count.isMultiple(of: 2):
     let values = try arguments.dropFirst(2).map(number)
     let points = stride(from: 0, to: values.count, by: 2).map {
@@ -435,6 +498,11 @@ func run(_ arguments: [String]) throws {
   case ("activate", 2):
     let application = NSRunningApplication(processIdentifier: try process(arguments[1]))
     try printJSON(["activated": application?.activate() ?? false])
+  case ("keyboard-window", 2):
+    let application = AXUIElementCreateApplication(try process(arguments[1]))
+    AXUIElementSetMessagingTimeout(application, 5)
+    let window = attribute(application, kAXFocusedWindowAttribute)
+    try printJSON(window.map { describe($0 as! AXUIElement) } ?? [:])
   case ("watch", 2):
     setvbuf(stdout, nil, _IOLBF, 0)
     Watcher(pid: try process(arguments[1])).run()

@@ -56,9 +56,20 @@ def newest_production_run(repository: str) -> int:
     return runs[0]["databaseId"]
 
 
+def attempt_number(path: Path) -> int:
+    """Extracts the numeric run-attempt suffix so attempt 10 sorts after attempt 9."""
+    suffix = path.parent.name.rsplit("-", 1)[-1]
+    return int(suffix) if suffix.isdigit() else -1
+
+
+def candidate_metadata(repository: str, run: int) -> dict[str, str]:
+    raw = gh("run", "view", str(run), "-R", repository, "--json", "headSha,headBranch")
+    return json.loads(raw) if raw.strip() else {}
+
+
 def download_candidate(repository: str, run: int, directory: Path) -> Path:
     gh("run", "download", str(run), "-R", repository, "--pattern", f"ci-shipping-{run}-*", "--dir", str(directory))
-    archives = sorted(directory.glob(f"*/{CANDIDATE}"))
+    archives = sorted(directory.glob(f"*/{CANDIDATE}"), key=attempt_number)
     if not archives:
         raise SystemExit(f"Run {run} has no {CANDIDATE}; its artifact may have expired")
     archive = archives[-1]
@@ -102,7 +113,11 @@ def main() -> None:
             package = download_release(repository, build["release"], Path(directory))
         else:
             run = int(options.run or build["run"] or newest_production_run(repository))
-            source = f"Source checks run {run}"
+            metadata = candidate_metadata(repository, run)
+            sha = metadata.get("headSha", "")
+            branch = metadata.get("headBranch", "")
+            extra = f" (commit {sha}, branch {branch})" if sha else ""
+            source = f"Source checks run {run}{extra}"
             package = download_candidate(repository, run, Path(directory))
         print(f"Installed {install(package, options.applications)} from {source}")
 

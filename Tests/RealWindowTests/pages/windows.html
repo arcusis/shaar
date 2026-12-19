@@ -31,9 +31,19 @@
     document.pictureInPictureElement ? document.exitPictureInPicture() : clip.requestPictureInPicture());
 
   let floating = null;
+  let inFlight = false;
   on('document-pip', async () => {
+    if (inFlight) return;
     if (floating) return floating.close();
-    floating = await documentPictureInPicture.requestWindow({ width: 320, height: 240 });
+    if (!('documentPictureInPicture' in window)) {
+      return report('error', { message: 'documentPictureInPicture is unavailable' });
+    }
+    inFlight = true;
+    try {
+      floating = await documentPictureInPicture.requestWindow({ width: 320, height: 240 });
+    } finally {
+      inFlight = false;
+    }
     floating.document.title = 'Floating document';
     floating.document.body.style.cssText = 'margin:0;background:rgb(224,96,16)';
     floating.document.body.textContent = 'Floating document';

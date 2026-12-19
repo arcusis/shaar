@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import time
@@ -170,26 +171,31 @@ def control(case: PromptCase) -> None:
         raise BrowserError("The app did not quit")
     start_notification_center(case)
     app = Path("/Applications/Control.app")
-    (app / "Contents/MacOS").mkdir(parents=True)
-    (app / "Contents/Info.plist").write_text(CONTROL_PLIST)
     build = Path(tempfile.mkdtemp())
-    source = build / "control.swift"
-    source.write_text(CONTROL_SOURCE)
-    subprocess.run(["swiftc", "-o", app / "Contents/MacOS/control", source], check=True)
-    subprocess.run(["codesign", "--force", "--sign", "-", app], check=True)
-    log = build / "control.log"
-    subprocess.run(["open", "-g", "--stdout", log, "--stderr", log, app], check=True)
-    wait_until(lambda: any(question_title(item) == "Control" for item in alerts(case)), 10, 0.5)
-    case.shoot("macos-questions")
-    asked = allow_questions(case, "Control")
-    shown = wait_until(lambda: banner(case, CONTROL_TITLE), 10, 0.3)
-    case.shoot("control-banner")
-    case.evidence.save(case.case, "control.json", {
-        "asked": asked, "said": log.read_text().splitlines(), "alerts": [texts(item) for item in alerts(case)]})
-    system_log(case, "control")
-    if not shown:
-        case.evidence.not_tested(case.case, "another app's banner appears on this runner",
-                                 {"macOS asked": asked, "the app said": log.read_text()})
+    try:
+        (app / "Contents/MacOS").mkdir(parents=True, exist_ok=True)
+        (app / "Contents/Info.plist").write_text(CONTROL_PLIST)
+        source = build / "control.swift"
+        source.write_text(CONTROL_SOURCE)
+        subprocess.run(["swiftc", "-o", app / "Contents/MacOS/control", source], check=True)
+        subprocess.run(["codesign", "--force", "--sign", "-", app], check=True)
+        log = build / "control.log"
+        subprocess.run(["open", "-g", "--stdout", log, "--stderr", log, app], check=True)
+        wait_until(lambda: any(question_title(item) == "Control" for item in alerts(case)), 10, 0.5)
+        case.shoot("macos-questions")
+        asked = allow_questions(case, "Control")
+        shown = wait_until(lambda: banner(case, CONTROL_TITLE), 10, 0.3)
+        case.shoot("control-banner")
+        case.evidence.save(case.case, "control.json", {
+            "asked": asked, "said": log.read_text().splitlines(),
+            "alerts": [texts(item) for item in alerts(case)]})
+        system_log(case, "control")
+        if not shown:
+            case.evidence.not_tested(case.case, "another app's banner appears on this runner",
+                                     {"macOS asked": asked, "the app said": log.read_text()})
+    finally:
+        shutil.rmtree(app, ignore_errors=True)
+        shutil.rmtree(build, ignore_errors=True)
     case.browser.launch()
 
 

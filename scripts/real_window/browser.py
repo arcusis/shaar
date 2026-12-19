@@ -15,7 +15,7 @@ import signal
 import subprocess
 import time
 
-from desktop import Desktop, center, wait_until, walk
+from desktop import Desktop, center, same_frame, wait_until, walk
 from site_server import Site
 
 
@@ -32,12 +32,16 @@ class Browser:
         self.app, self.desktop, self.site = app, desktop, site
         self.info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
         self.pid = 0
+        self.window_id: int | None = None  # The window to drive; None means the largest one.
         self.ignored_clicks: list[dict] = []
 
     # Life cycle
 
+    def pids(self) -> list[int]:
+        return list(self.desktop.call("pid", self.info["CFBundleIdentifier"]) or [])
+
     def running(self) -> int:
-        return (self.desktop.call("pid", self.info["CFBundleIdentifier"]) or [0])[0]
+        return (self.pids() or [0])[0]
 
     def data_directories(self) -> list[Path]:
         library = Path.home() / "Library"
@@ -51,25 +55,29 @@ class Browser:
             raise BrowserError("The profile is only reset on a GitHub Actions runner")
         if self.running():
             raise BrowserError("The app still runs")
+        self.window_id = None
         for directory in self.data_directories():
             shutil.rmtree(directory, ignore_errors=True)
         subprocess.run(["defaults", "delete", self.info["CFBundleIdentifier"]], capture_output=True)
 
     def launch(self) -> None:
+        self.window_id = None
         subprocess.run(["open", "-a", self.app], check=True)
         self.pid = wait_until(self.running, 30)
         if not self.pid or not wait_until(self.window, 60):
             raise BrowserError("The app showed no window")
         time.sleep(2)
 
-    def quit(self) -> bool:
+    def quit(self, require_frontmost: bool = True) -> bool:
+        if require_frontmost and self.desktop.session()["frontmostPID"] != self.pid:
+            return False
         self.desktop.key("q", "cmd")
         stopped = wait_until(lambda: not self.running(), 20)
         return bool(stopped)
 
     def stop(self) -> None:
-        """Ends an app that does not quit. Only this process, never by name."""
-        if pid := self.running():
+        """Ends an app that does not quit. Only its own processes, never by name."""
+        for pid in self.pids():
             with contextlib.suppress(ProcessLookupError):
                 os.kill(pid, signal.SIGKILL)
         if not wait_until(lambda: not self.running(), 20):
@@ -85,14 +93,36 @@ class Browser:
         return [item for item in self.windows() if item["layer"] not in (0, TOOLTIP_LAYER)]
 
     def window(self) -> dict | None:
-        """The app's largest ordinary window."""
+        """The chosen window, or the app's largest ordinary one."""
         ordinary = [item for item in self.windows() if item["layer"] == 0]
+        if self.window_id:
+            return next((item for item in ordinary if item["id"] == self.window_id), None)
         return max(ordinary, key=lambda item: item["frame"]["width"] * item["frame"]["height"], default=None)
 
+    def keyboard_window(self) -> dict | None:
+        """The app's window that has the keyboard, as macOS describes it."""
+        return self.desktop.call("keyboard-window", self.pid)
+
+    def has_keyboard(self) -> bool:
+        """Whether the app is active and its browser window, not a floating one, has the keyboard."""
+        window, focused = self.window(), self.keyboard_window()
+        return bool(window and focused and "frame" in focused and same_frame(window["frame"], focused["frame"])
+                    and self.desktop.session()["frontmostPID"] == self.pid)
+
+    @staticmethod
+    def _visible_nodes(node: dict):
+        if node.get("role") == "AXMenuBar":
+            return
+        yield node
+        for child in node.get("children", []):
+            yield from Browser._visible_nodes(child)
+
     def element(self, text: str) -> dict | None:
-        """The first control that carries exactly this text or identifier."""
-        for node in walk(self.desktop.tree(self.pid)):
-            if "frame" in node and text in (node.get(key) for key in TEXT_ATTRIBUTES):
+        """The first visible control outside the menu bar that carries exactly this text or identifier."""
+        for node in self._visible_nodes(self.desktop.tree(self.pid)):
+            frame = node.get("frame")
+            if frame and frame.get("width", 0) > 0 and frame.get("height", 0) > 0 \
+                    and text in (node.get(key) for key in TEXT_ATTRIBUTES):
                 return node
         return None
 
@@ -132,12 +162,15 @@ class Browser:
         if not wait_until(lambda: self.element("command-search"), 10):
             raise BrowserError("The address field did not open")
         self.desktop.type(url)
-        time.sleep(0.3)
+        matched = wait_until(lambda: (self.element("command-search") or {}).get("value") == url, 2)
+        if not matched:
+            got = (self.element("command-search") or {}).get("value")
+            raise BrowserError(f"command-search has {got!r}, expected {url!r}")
         self.desktop.key("return")
 
     def open(self, path: str, page: str, shortcut: str = "t") -> dict:
         """Opens a test page and waits until it reports."""
-        started = time.time()
+        started = time.monotonic()
         self.enter_address(self.site.origin + path, shortcut)
         loaded = self.site.wait(page, "load", since=started, timeout=20)
         if not loaded:
@@ -148,19 +181,25 @@ class Browser:
     def origin(self, page: str, around: tuple[float, float]) -> tuple[float, float] | None:
         """Where the page's top-left corner is on screen.
 
-        Found by moving the real mouse over the page and comparing the two positions, so it does
-        not trust the window position that the browser tells the page.
+        Found by moving the real mouse to two distinct points over the page and checking that both
+        yield the same screen-to-page offset, so a stale intermediate mousemove cannot mislead.
         """
-        for step in range(4):
+        previous: tuple[float, float] | None = None
+        for step in range(5):
             x, y = around[0] + 7 * step, around[1] + 5 * step
-            started = time.time()
             self.desktop.move(x, y)
-            time.sleep(0.2)
-            moved = self.site.events(page, "mousemove", since=started)
-            if moved:
-                last = moved[-1]["data"]
-                return round(x - last["x"], 1), round(y - last["y"], 1)
-        return None
+            settled = time.monotonic()
+            self.desktop.move(x + 1, y)
+            moved = self.site.wait(page, "mousemove", since=settled, timeout=0.6)
+            if not moved:
+                continue
+            time.sleep(0.1)
+            latest = self.site.events(page, "mousemove", since=settled)[-1]["data"]
+            candidate = (round(x + 1 - latest["x"], 1), round(y - latest["y"], 1))
+            if previous and max(abs(candidate[0] - previous[0]), abs(candidate[1] - previous[1])) <= 2:
+                return candidate
+            previous = candidate
+        return previous
 
     def box(self, page: str, name: str, host: str | None = None) -> dict:
         """An element's frame on screen. For an embedded page, host is the page around it."""
@@ -216,6 +255,6 @@ class Browser:
         """A real click on the element. Returns when it was made."""
         position = center(self.box(page, name, host))
         time.sleep(0.3)
-        started = time.time()
+        started = time.monotonic()
         self.desktop.click(*position)
         return started

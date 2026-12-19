@@ -11,6 +11,7 @@ import time
 from browser import Browser, BrowserError
 from desktop import center, wait_until, walk
 from evidence import Evidence
+from site_server import Handler
 from scenarios.session import (TAB, AccountHandler, Steps, account, find, history_shows, is_on, is_user, nodes,
                                open_account, press, press_key, sign_in)
 
@@ -48,7 +49,7 @@ def open_privately(steps: Steps, path: str, page: str, shortcut: str = "l",
     The page replaces the one in the open tab (l). In a new tab (t) it covers the whole window.
     """
     browser = steps.browser
-    started = time.time()
+    started = time.monotonic()
     browser.enter_address(browser.site.origin + path, shortcut)
     proceed = find(browser, "Continue with HTTP", "AXButton", timeout=5)
     if require_prompt:
@@ -148,7 +149,7 @@ def check_page_place(steps: Steps, name: str, expected_title: str | None = None,
 
 
 def private_account(steps: Steps, page: str) -> dict | None:
-    started = time.time()
+    started = time.monotonic()
     open_privately(steps, f"/account.html?name={page}", page)
     return account(steps.browser, page, started)
 
@@ -169,7 +170,7 @@ def allow_cookies(steps: Steps, page: str) -> None:
     steps.check(f"the cookie switch turns on ({page})", is_on(browser, steps.shoot("cookies-allowed"), switch))
     browser.desktop.key("escape")
     time.sleep(0.5)
-    started = time.time()
+    started = time.monotonic()
     press_key(browser, "r", "cmd")
     if not account(browser, page, started):
         raise BrowserError("The private page did not reload")
@@ -254,12 +255,15 @@ def regular_window_is_untouched(steps: Steps) -> None:
 
 def run(browser: Browser, evidence: Evidence) -> None:
     browser.site.RequestHandlerClass = AccountHandler
-    page_layout(Steps(browser, evidence, "private page layout"))
-    steps = Steps(browser, evidence, "private windows")
-    open_account(browser, "regular")
-    steps.check("the regular window signs in", is_user(sign_in(browser, "regular", "alice"), "alice"))
-    sign_in_privately(steps)
-    open_privately(steps, "/titled.html?name=private-visit", "private-visit")
-    closing_one_window(steps)
-    data_is_gone(steps)
-    regular_window_is_untouched(steps)
+    try:
+        page_layout(Steps(browser, evidence, "private page layout"))
+        steps = Steps(browser, evidence, "private windows")
+        open_account(browser, "regular")
+        steps.check("the regular window signs in", is_user(sign_in(browser, "regular", "alice"), "alice"))
+        sign_in_privately(steps)
+        open_privately(steps, "/titled.html?name=private-visit", "private-visit")
+        closing_one_window(steps)
+        data_is_gone(steps)
+        regular_window_is_untouched(steps)
+    finally:
+        browser.site.RequestHandlerClass = Handler

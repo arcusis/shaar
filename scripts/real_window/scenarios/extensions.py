@@ -31,7 +31,7 @@ WHITE = "rgb(255, 255, 255)"
 def page_colour(steps: Steps, page: str, settle: float = 3) -> dict | None:
     """The colour that the page computes, once the extension had time to act."""
     time.sleep(settle)
-    found = steps.site.wait(page, "colour", since=time.time(), timeout=5)
+    found = steps.site.wait(page, "colour", since=time.monotonic(), timeout=5)
     return found and found["data"]
 
 
@@ -205,6 +205,9 @@ def make_global(steps: Steps) -> None:
 def remove(steps: Steps) -> None:
     browser = steps.browser
     switch_space(steps, "Personal")
+    before = open_white_page(steps, "before-remove")
+    active_before = steps.check("control: the extension still darkens Personal before removal",
+                                is_dark(before), before)
     open_settings(browser, "extensions")
     press_in_settings(browser, f"Remove {NAME} from all profiles", "AXButton")
     steps.shoot("remove-question")
@@ -218,7 +221,11 @@ def remove(steps: Steps) -> None:
         switch_space(steps, space)
         state = open_white_page(steps, page)
         steps.shoot(page)
-        steps.check(f"it no longer runs in \u201c{space}\u201d", not is_dark(state), state)
+        if space == "Personal" and not active_before:
+            steps.not_tested(f"it no longer runs in \u201c{space}\u201d",
+                             "extension was not darkening pages before removal")
+        else:
+            steps.check(f"it no longer runs in \u201c{space}\u201d", not is_dark(state), state)
     steps.check("the app quits", browser.quit())
     browser.launch()
     state = open_white_page(steps, "removed-later")

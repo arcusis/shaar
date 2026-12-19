@@ -10,6 +10,7 @@ from collections.abc import Callable, Iterator
 import contextlib
 import json
 from pathlib import Path
+import select
 import subprocess
 import time
 
@@ -94,12 +95,46 @@ class Desktop:
 
     def drag(self, start: tuple[float, float], target: tuple[float, float], during: Callable | None = None) -> None:
         """Calls during while the button is down and the pointer rests on the target."""
-        hand = subprocess.Popen([self.helper, "drag", *map(str, (*start, *target))])
-        if during:
-            time.sleep(3)
+        command = [self.helper, "drag", *map(str, (*start, *target))]
+        if during is None:
+            hand = subprocess.Popen(command)
+            try:
+                if hand.wait(30):
+                    raise DesktopError("drag: the system refused the input")
+            except BaseException:
+                if hand.poll() is None:
+                    hand.terminate()
+                    with contextlib.suppress(subprocess.TimeoutExpired):
+                        hand.wait(5)
+                with contextlib.suppress(DesktopError):
+                    self.release()
+                raise
+            return
+
+        hand = subprocess.Popen([*command, "hold"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        try:
+            assert hand.stdout is not None and hand.stdin is not None
+            ready, _, _ = select.select([hand.stdout], [], [], 15)
+            line = hand.stdout.readline() if ready else ""
+            if line.strip() != "held":
+                raise DesktopError(f"drag: helper did not reach hold state ({line!r})")
             during()
-        if hand.wait(30):
-            raise DesktopError("drag: the system refused the input")
+            hand.stdin.close()
+            if hand.wait(30):
+                raise DesktopError("drag: the system refused the input")
+        except BaseException:
+            if hand.poll() is None:
+                hand.terminate()
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    hand.wait(5)
+            with contextlib.suppress(DesktopError):
+                self.release()
+            raise
+        finally:
+            if hand.stdin and not hand.stdin.closed:
+                hand.stdin.close()
+            if hand.stdout and not hand.stdout.closed:
+                hand.stdout.close()
 
     def scroll(self, x: float, y: float, pixels: int) -> None:
         """A negative amount moves down the page."""
@@ -114,7 +149,9 @@ class Desktop:
     def activate(self, pid: int) -> None:
         self.call("activate", pid)
 
-    def tree(self, pid: int, depth: int = 40) -> dict:
+    def tree(self, pid: int, depth: int = 40, include_menu_bar: bool = False) -> dict:
+        if include_menu_bar:
+            return self.call("tree", pid, depth, "menu-bar")
         return self.call("tree", pid, depth)
 
     def find(self, pid: int, **wanted: str) -> dict | None:

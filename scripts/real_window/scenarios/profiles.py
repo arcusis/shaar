@@ -11,6 +11,7 @@ import time
 from browser import Browser
 from desktop import wait_until
 from evidence import Evidence
+from site_server import Handler
 from scenarios.session import (AccountHandler, Steps, close_settings, find, is_user, open_account, open_settings,
                                press, sign_in, text_of)
 
@@ -150,8 +151,11 @@ def after_relaunch(steps: Steps) -> None:
 
 def run(browser: Browser, evidence: Evidence) -> None:
     browser.site.RequestHandlerClass = AccountHandler
-    first_run(Steps(browser, evidence, "first run"))
-    steps = Steps(browser, evidence, "profiles and Spaces")
-    create_profile(steps)
-    cookies_stay_apart(steps)
-    after_relaunch(steps)
+    try:
+        first_run(Steps(browser, evidence, "first run"))
+        steps = Steps(browser, evidence, "profiles and Spaces")
+        create_profile(steps)
+        cookies_stay_apart(steps)
+        after_relaunch(steps)
+    finally:
+        browser.site.RequestHandlerClass = Handler

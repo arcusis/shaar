@@ -28,7 +28,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: real-window-${{ github.event_name }}-${{ github.ref }}
+  group: real-window-${{ github.event_name }}-${{ github.ref }}-${{ inputs.candidate_run }}-${{ inputs.scenarios }}-${{ inputs.build }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -39,6 +39,8 @@ jobs:
     outputs:
       scenarios: ${{ steps.select.outputs.scenarios }}
       builds: ${{ steps.select.outputs.builds }}
+      shards: ${{ steps.select.outputs.shards }}
+      full_run: ${{ steps.select.outputs.full_run }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -51,7 +53,7 @@ jobs:
           BUILD: ${{ inputs.build }}
         run: python3 scripts/real_window/select_runs.py --base "$BASE" --scenarios "$SCENARIOS" --build "$BUILD"
   test:
-    name: Real window (${{ matrix.build }})
+    name: Real window (${{ matrix.build }} / ${{ matrix.shard.name }})
     needs: select
     runs-on: macos-26
     timeout-minutes: 60
@@ -62,6 +64,7 @@ jobs:
       fail-fast: false
       matrix:
         build: ${{ fromJSON(needs.select.outputs.builds) }}
+        shard: ${{ fromJSON(needs.select.outputs.shards) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -75,7 +78,7 @@ jobs:
       - name: Drive the app on the runner's screen
         env:
           BUILD: ${{ matrix.build }}
-          SCENARIOS: ${{ needs.select.outputs.scenarios }}
+          SCENARIOS: ${{ matrix.shard.scenarios }}
         run: python3 scripts/real_window/run.py --build "$BUILD" --scenarios "$SCENARIOS"
       - name: Withhold raw memory dumps
         id: withhold
@@ -87,7 +90,36 @@ jobs:
         if: always() && steps.withhold.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: real-window-${{ matrix.build }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: real-window-${{ matrix.build }}-${{ matrix.shard.name }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: build/real-window/
           if-no-files-found: error
           retention-days: 30
+  verify:
+    name: Verify merged results
+    needs: [select, test]
+    if: always() && needs.select.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Download shard artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: real-window-*
+          path: build/real-window-artifacts
+      - name: Verify merged shard results and known failures
+        env:
+          BUILDS: ${{ needs.select.outputs.builds }}
+          SHARDS: ${{ needs.select.outputs.shards }}
+          FULL_RUN: ${{ needs.select.outputs.full_run }}
+        run: >
+          python3 scripts/real_window/verify_shards.py
+          --artifacts build/real-window-artifacts
+          --builds "$BUILDS"
+          --shards "$SHARDS"
+          --full-run "$FULL_RUN"

@@ -61,7 +61,7 @@ def allow_system_prompt(case: PromptCase, name: str, timeout: float = 4) -> str 
 
 def decision(case: PromptCase, page: str, name: str) -> str | None:
     """The permission state the page reads now."""
-    fresh = case.site.wait(page, "permissions", since=time.time(), timeout=5)
+    fresh = case.site.wait(page, "permissions", since=time.monotonic(), timeout=5)
     return fresh and fresh["data"][name]
 
 
@@ -89,7 +89,7 @@ def decide(case: PromptCase, page: str, name: str, button: str, expected: str) -
     state = decision(case, page, name)
     case.check(f"{button}: the site's permission is {expected}", state == expected, state)
 
-    started = time.time()
+    started = time.monotonic()
     case.desktop.call("key", KEY_R, "cmd")
     if not case.site.wait(page, "load", since=started, timeout=10):
         raise BrowserError("The page did not reload")

@@ -4,7 +4,15 @@ The other engine and app checks run a verification bundle with hidden windows, a
 
 ## How a run works
 
-`.github/workflows/real-window.yml` starts one macOS job per build. Each job installs the app into `/Applications`, then `scripts/real_window/run.py` runs the scenarios. Each scenario starts with a deleted profile and the first-run window.
+`.github/workflows/real-window.yml` selects builds and splits the scenarios into five macOS shards per build so every job finishes well within its 60-minute limit and side effects stay isolated:
+
+- `core`: `fullscreen`, `fullscreen_trace`, `launch`, `windows`, `public_sites`
+- `prompts`: `dialogs`, `payments`, `permissions`, `notifications`, `screen_sharing` (`screen_sharing` runs last because it restarts `tccd`)
+- `state`: `session`, `profiles`, `private_windows`, `extensions`
+- `updates`: `update`, `update_window` (isolated because update cases swap the app bundle)
+- `files`: `upload`, `finder_drops`, `downloads`, `printing`, `pdf_viewer`, `save_and_open`, `certificate_and_media`, `sidebar_order`
+
+Each shard installs the app into `/Applications`, then `scripts/real_window/run.py` runs its scenarios. Each scenario starts with a reset loopback server, a deleted profile and the first-run window. After the macOS jobs finish, an Ubuntu `verify` job (`scripts/real_window/verify_shards.py`) downloads all shard artifacts and checks merged completeness across every build.
 
 - `baseline` is the last release, from its published disk image.
 - `candidate` is the shipping bundle of a "Source checks" run (`ci-shipping-*` artifact, kept for seven days). `Tests/RealWindowTests/builds.json` names the run; `null` means the newest successful production run. It has an ad-hoc signature, so signing, notarization and Gatekeeper are not covered.
@@ -42,7 +50,9 @@ Reading the accessibility tree switches on Chromium's accessibility mode, as a s
 
 ## Known failures
 
-`known_failures` in `builds.json` maps a check (`<case> / <check>`) to the issue that describes it. A listed check must fail: if it passes, the run fails. This keeps proof that a check can see its bug. Remove the entry when a build with the fix becomes the baseline.
+`known_failures` in `builds.json` maps a check (`<case> / <check>`) to the issue that describes it. A listed check must fail: if it passes, degrades to `not tested`, or is never checked on a full run, the run fails. On sharded full runs, the `verify` job enforces this completeness across the merged shard results for each build. This keeps proof that a check can see its bug. Remove the entry when a build with the fix becomes the baseline.
+
+A run where every check is `not tested` (zero passes and zero failures) also fails.
 
 A bug that does not happen every time goes in `intermittent_failures`, where a pass is accepted too. Use it for the baseline only. The candidate has no such record for a bug that must be fixed before release: its run stays red until the bug is gone.
 
@@ -52,7 +62,7 @@ Screenshots, window lists, page events and `results.md` are uploaded for 30 days
 
 ## Limits
 
-One 1024x768 display without a camera, microphone or speakers, and a virtual GPU. Several displays, a notch, real hardware and signed-in sites are not covered.
+One 1024x768 display with a virtual GPU and a virtual audio input (so `getUserMedia({ audio: true })` returns a live track), without a camera or physical speakers. Several displays, a notch, real hardware and signed-in sites are not covered.
 
 Files, printing and media:
 

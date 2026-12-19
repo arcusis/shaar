@@ -90,7 +90,7 @@ def text_of(node: dict) -> str:
 
 def nodes(browser: Browser) -> list[dict]:
     """Every element with a visible size, in the order of the accessibility tree."""
-    return [node for node in walk(browser.desktop.tree(browser.pid))
+    return [node for node in walk(browser.desktop.tree(browser.pid, include_menu_bar=True))
             if min(node.get("frame", {}).get(side, 0) for side in ("width", "height")) > 0]
 
 
@@ -191,7 +191,7 @@ def account(browser: Browser, page: str, since: float = 0, timeout: float = 10) 
 
 
 def open_account(browser: Browser, page: str, shortcut: str = "t") -> dict | None:
-    started = time.time()
+    started = time.monotonic()
     browser.open(f"/account.html?name={page}", page, shortcut)
     return account(browser, page, started)
 
@@ -271,7 +271,7 @@ def pin_tab(steps: Steps, title: str) -> None:
 def relaunched(steps: Steps, user: str, expected: list[str], how: str) -> None:
     """Launches again and compares what the person sees with what was open before."""
     browser = steps.browser
-    started = time.time()
+    started = time.monotonic()
     browser.launch()
     time.sleep(3)
     steps.shoot(f"relaunched-{how}")
@@ -415,16 +415,19 @@ def offer_after_closed_tabs(steps: Steps) -> None:
     left = tabs(browser)
     steps.shoot("offer")
     steps.check("control: the saved session has fewer tabs", len(left) < len(full), {"before": full, "now": left})
-    backups = richer_backups(browser, len(left))
+    backups = richer_backups(browser, len(full) - 1)
     steps.check("control: a richer rolling backup exists on disk", bool(backups), backups)
     steps.check("no restore offer when only recently closed tabs are missing", not browser.element(RESTORE))
 
 
 def run(browser: Browser, evidence: Evidence) -> None:
     browser.site.RequestHandlerClass = AccountHandler
-    steps = Steps(browser, evidence, "session")
-    open_tabs = quit_and_relaunch(steps)
-    kill_and_relaunch(steps, open_tabs)
-    for case, action in (("session offer after closed tabs", offer_after_closed_tabs),
-                         ("session offer after a closed window", offer_after_closed_window)):
-        action(Steps(browser, evidence, case))
+    try:
+        steps = Steps(browser, evidence, "session")
+        open_tabs = quit_and_relaunch(steps)
+        kill_and_relaunch(steps, open_tabs)
+        for case, action in (("session offer after closed tabs", offer_after_closed_tabs),
+                             ("session offer after a closed window", offer_after_closed_window)):
+            action(Steps(browser, evidence, case))
+    finally:
+        browser.site.RequestHandlerClass = Handler

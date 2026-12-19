@@ -51,7 +51,7 @@ class PromptCase:
 
     def open(self, url: str, page: str) -> None:
         """Opens a test page with Command-T. When the typed address is lost, the case says so and goes on."""
-        started = time.time()
+        started = time.monotonic()
         self.browser.enter_address(url)
         loaded = self.site.wait(page, "load", since=started, timeout=12)
         field = None if loaded else self.browser.element("command-search")
@@ -132,7 +132,7 @@ class PromptCase:
                      and title in (item.get(key) for key in keys)), None)
         if not node:
             raise BrowserError(f"The sheet has no {title!r}: {texts(sheet)}")
-        started = time.time()
+        started = time.monotonic()
         self.desktop.click(*center(node["frame"]))
         return started
 
@@ -142,7 +142,7 @@ class PromptCase:
 
 def keyboard_reaches(case: PromptCase, page: str) -> bool:
     """Whether a typed key arrives in the page."""
-    started = time.time()
+    started = time.monotonic()
     case.desktop.type("k")
     return bool(case.site.wait(page, "keydown", since=started, timeout=2))
 
@@ -298,7 +298,7 @@ def leave(case: PromptCase, action: str, trigger: Callable[[], object], left: Ca
     """Tries to leave twice: Cancel must keep the page and its text, Leave must leave."""
     open_dialogs_page(case)
     type_draft(case)
-    started = time.time()
+    started = time.monotonic()
     trigger()
     case.expect_sheet(f"{action}, first time", "Leave this page?")
     case.press("Cancel")
@@ -308,7 +308,7 @@ def leave(case: PromptCase, action: str, trigger: Callable[[], object], left: Ca
     case.check(f"{action}: Cancel keeps the page",
                case.site.state(case.case, timeout=3)
                and not case.site.events(case.case, "pagehide", since=started))
-    started = time.time()
+    started = time.monotonic()
     trigger()
     case.expect_sheet(f"{action}, second time", "Leave this page?")
     case.press("Leave")
@@ -358,7 +358,7 @@ class SignInHandler(Handler):
 
 def sign_in_case(case: PromptCase) -> None:
     SignInHandler.attempts.clear()
-    started = time.time()
+    started = time.monotonic()
     case.browser.enter_address(case.site.origin + "/protected/plain.html?name=protected")
     sheet = case.expect_sheet("sign in", "Sign in to")
     case.check("the sheet names the server and its realm",
@@ -387,14 +387,14 @@ def sign_in_case(case: PromptCase) -> None:
                [item[1].replace(PASSWORD, "right password") for item in SignInHandler.attempts])
     if not loaded:
         raise BrowserError("The protected page did not load")
-    started = time.time()
+    started = time.monotonic()
     case.desktop.call("key", KEY_R, "cmd")
     again = case.site.wait("protected", "load", since=started, timeout=8)
     case.check("a reload does not ask again", again and case.no_sheet())
 
 
 def cancel_sign_in_case(case: PromptCase) -> None:
-    started = time.time()
+    started = time.monotonic()
     case.browser.enter_address(case.site.origin + "/refused/plain.html?name=refused")
     case.expect_sheet("sign in", "Sign in to")
     case.press("Cancel")

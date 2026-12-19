@@ -58,6 +58,7 @@ def require_screen(desktop: Desktop) -> dict:
 def run_scenario(name: str, browser: Browser, evidence: Evidence) -> None:
     """Each scenario starts with a new profile and the first-run window."""
     browser.ignored_clicks = []
+    browser.site.reset()
     try:
         browser.reset_profile()
         browser.launch()
@@ -66,20 +67,38 @@ def run_scenario(name: str, browser: Browser, evidence: Evidence) -> None:
         importlib.import_module(f"scenarios.{name}").run(browser, evidence)
     except Exception as error:  # One broken scenario must not hide the others.
         traceback.print_exc()
-        browser.desktop.screenshot(evidence.path(name, "9-stopped.png"))
-        evidence.save(name, "9-stopped-tree.json", browser.desktop.tree(browser.pid) if browser.running() else {})
+        try:
+            browser.desktop.screenshot(evidence.path(name, "9-stopped.png"))
+        except Exception:
+            traceback.print_exc()
+        try:
+            tree = browser.desktop.tree(browser.pid) if browser.running() else {}
+            evidence.save(name, "9-stopped-tree.json", tree)
+        except Exception:
+            traceback.print_exc()
         evidence.check(name, "the scenario runs to its end", False, f"{type(error).__name__}: {error}")
     finally:
         if browser.ignored_clicks:
             evidence.save(name, "ignored-clicks.json", browser.ignored_clicks)
             evidence.not_tested(name, "first-run setup closes on the first click",
                                 "the first click did nothing and was repeated; see ignored-clicks.json")
-        if browser.running():
-            browser.bring_to_front()
-        if browser.running() and not browser.quit():
-            evidence.save(name, "9-did-not-quit.json", browser.desktop.stacks(browser.pid).splitlines())
-            evidence.check(name, "the app quits afterwards", False, browser.pid)
-            browser.stop()
+        try:
+            if browser.running():
+                browser.bring_to_front()
+            if browser.running() and not browser.quit():
+                try:
+                    evidence.save(name, "9-did-not-quit.json", browser.desktop.stacks(browser.pid).splitlines())
+                except Exception:
+                    traceback.print_exc()
+                evidence.check(name, "the app quits afterwards", False, browser.pid)
+                browser.stop()
+        except Exception as cleanup_error:
+            traceback.print_exc()
+            evidence.check(name, "the app quits afterwards", False, f"{type(cleanup_error).__name__}: {cleanup_error}")
+            try:
+                browser.stop()
+            except Exception:
+                traceback.print_exc()
 
 
 def main() -> int:

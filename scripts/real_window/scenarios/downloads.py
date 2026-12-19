@@ -100,12 +100,24 @@ def check_opened(case: Case, name: str, press) -> None:
     time.sleep(1)
 
 
+def downloads_container(case: Case) -> dict | None:
+    """The Downloads sheet or popover, never the page behind it."""
+    for node in walk(case.desktop.tree(case.browser.pid)):
+        if node.get("role") in ("AXSheet", "AXPopover"):
+            if any(child.get("label") == "Done" for child in walk(node)):
+                return node
+    return None
+
+
 def downloads_window(case: Case) -> None:
     case.desktop.key("j", "cmd+shift")
     time.sleep(2)
     case.look("list")
+    container = downloads_container(case)
+    texts = {text for node in walk(container or {}) for text in (node.get("value"), node.get("title"), node.get("label"))
+             if text}
     for name in CONTENT:
-        case.check(f"the list shows {name}", bool(case.browser.element(name)))
+        case.check(f"the list shows {name}", bool(container) and name in texts)
     for name in CONTENT:
         check_shown_in_finder(case, name, lambda: case.browser.click_control(f"Show {name} in Finder"))
         check_opened(case, name, lambda: case.browser.click_control(f"Open {name}"))

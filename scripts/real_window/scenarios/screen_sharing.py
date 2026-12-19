@@ -70,7 +70,7 @@ def stop(case: PromptCase) -> None:
 def cancel(case: PromptCase) -> None:
     case.browser.open("/moving.html?name=moving", "moving")
     case.browser.open(f"/sharing.html?name={PAGE}", PAGE)
-    started = time.time()
+    started = time.monotonic()
     open_picker(case, "picker")
     case.evidence.save(case.case, "macos.json", allow_system_prompt(case, "picker"))
     save_system_state(case, "picker")
@@ -131,7 +131,7 @@ def keyboard_while_sharing(case: PromptCase, label: str) -> None:
 
 def stop_from_the_bar(case: PromptCase, label: str) -> None:
     """The bar at the bottom of the screen belongs to the browser, so the page must be told."""
-    started = time.time()
+    started = time.monotonic()
     case.browser.click_control("Stop sharing")
     ended = case.site.wait(PAGE, "share-ended", since=started, timeout=5)
     case.shoot(f"{label}, stopped from the bar")
@@ -147,7 +147,7 @@ def share_screen(case: PromptCase) -> None:
     if not share_whole_screen(case, "first time"):
         return
     keyboard_while_sharing(case, "first time")
-    started = time.time()
+    started = time.monotonic()
     time.sleep(6)
     frames = [item["data"] for item in case.site.events(PAGE, "frame", since=started)]
     received = {colour_name(item["colour"]) for item in frames} - {None}

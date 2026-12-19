@@ -123,7 +123,11 @@ def search(case: Case) -> None:
     case.desktop.type("zebra")
     time.sleep(2.5)
     case.look("not-found")
-    case.check("control: a missing word is not found", not case.browser.element("1 of 1"), find_text(case))
+    current = find_text(case)
+    zero_matches = bool(case.browser.element("No matches") or case.browser.element("0 of 0"))
+    case.check("control: a missing word is not found",
+               current == "zebra" and zero_matches and not case.browser.element("1 of 1"),
+               {"field": current, "zero matches shown": zero_matches})
     case.desktop.key("escape")
 
 
@@ -160,10 +164,11 @@ def printing(case: Case) -> None:
     case.desktop.key("p", "cmd")
     print_panel(case)
     pages = print_to_pdf(case, Path.home() / "Shaar printed pages/viewer.pdf")
-    case.check("Command-P prints every sheet with its text", has_lines(pages, SHEETS), pages)
-    case.check("control: a missing sheet is noticed", not has_lines(pages, SHEETS[:4]))
-    case.check("no question from macOS names Chromium", not any("Chromium" in text for text in case.prompts),
-               case.prompts)
+    printed = case.check("Command-P prints every sheet with its text", has_lines(pages, SHEETS), pages)
+    if printed:
+        case.check("control: a missing sheet is noticed", not has_lines(pages[:-1], SHEETS))
+    else:
+        case.not_tested("control: a missing sheet is noticed", "all sheets did not print")
     button = next(node for node in app_nodes(case) if node.get("role") == "AXButton" and node.get("title") == "Print")
     case.desktop.click(*center(button["frame"]))
     time.sleep(6)
@@ -175,6 +180,9 @@ def printing(case: Case) -> None:
         print_panel(case)
         case.desktop.key("escape")
         time.sleep(1)
+    clear_system_prompt(case)
+    case.check("no question from macOS names Chromium", not any("Chromium" in text for text in case.prompts),
+               case.prompts)
 
 
 def download(case: Case) -> None:

@@ -11,9 +11,9 @@ function box(element) {
   return { x, y, width, height };
 }
 
-function pageState() {
+function pageState(includeBoxes = true) {
   const video = document.querySelector('video');
-  return {
+  const state = {
     fullscreen: document.fullscreenElement
       ? document.fullscreenElement.id || document.fullscreenElement.localName : null,
     pictureInPicture: Boolean(document.pictureInPictureElement),
@@ -24,13 +24,18 @@ function pageState() {
       paused: video.paused, muted: video.muted, volume: video.volume, time: video.currentTime,
       error: video.error && video.error.message,
     },
-    boxes: Object.fromEntries([...document.querySelectorAll('[id]')].map(e => [e.id, box(e)])),
   };
+  if (includeBoxes) {
+    state.boxes = Object.fromEntries([...document.querySelectorAll('[id]')].map(e => [e.id, box(e)]));
+  }
+  return state;
 }
 
 function report(event, data = {}) {
-  const body = JSON.stringify({ page: pageName, event, data, at: Date.now() / 1000, state: pageState() });
-  return fetch('/report', { method: 'POST', body, keepalive: true }).catch(() => {});
+  const body = JSON.stringify({
+    page: pageName, event, data, at: Date.now() / 1000, state: pageState(event !== 'mousemove'),
+  });
+  return fetch('/report', { method: 'POST', body, keepalive: event === 'pagehide' }).catch(() => {});
 }
 
 for (const type of ['mousemove', 'mousedown', 'mouseup', 'click', 'dblclick']) {

@@ -46,7 +46,8 @@ def run(browser: Browser, evidence: Evidence) -> None:
             browser.desktop.key("escape")
             time.sleep(3)
         events = browser.site.events(player.page, since=started)
-        lines = sorted(log.read_text().splitlines() + page_lines(events), key=lambda line: int(line.split()[0]))
+        raw_lines = [line for line in log.read_text().splitlines() + page_lines(events) if line.strip()]
+        lines = sorted(raw_lines, key=lambda line: int(line.split()[0]))
         evidence.path(name, "timeline.txt").write_text("\n".join(lines) + "\n")
         evidence.check(name, "the trace saw the native fullscreen transition",
                        any("NSWindowWillEnterFullScreen" in line for line in lines), f"{len(lines)} events")

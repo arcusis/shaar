@@ -79,20 +79,27 @@ def sized_popup(case: WindowCase, button: str, size: tuple[int, int], corner: tu
     case.check("the popup page has the size it asked for",
                bool(state and (state["innerWidth"], state["innerHeight"]) == size),
                {"asked": size, "got": state and [state["innerWidth"], state["innerHeight"]]})
-    window = next(iter(case.new_windows()), None)
-    case.check("the popup is drawn in a window of its own", case.shows_colour(image, window),
-               window and window["frame"])
+    opened = case.new_windows()
+    window = opened[0] if len(opened) == 1 else None
+    case.check("the popup is drawn in a window of its own",
+               len(opened) == 1 and case.shows_colour(image, window),
+               [item["frame"] for item in opened])
     if corner:
         at = window and (window["frame"]["x"], window["frame"]["y"])
         case.check("the popup is where the page asked",
                    bool(at and max(abs(at[0] - corner[0]), abs(at[1] - corner[1])) <= 2),
                    {"asked": corner, "got": at})
-    if state:
+    if state or opened:
+        closing = time.monotonic()
         case.desktop.key("w", "cmd")
-        closed = wait_until(lambda: not case.site.state(page, timeout=1), 8)
+        closed = bool(case.site.wait(page, "pagehide", since=closing, timeout=8))
+        if not closed:
+            closed = bool(wait_until(lambda: not case.site.state(page, timeout=1), 5))
         case.shoot("4-closed")
-        case.check("closing the popup leaves no window behind", bool(closed) and not case.new_windows(),
+        case.check("closing the popup leaves no window behind", bool(state and closed) and not case.new_windows(),
                    [item["frame"] for item in case.new_windows()])
+    else:
+        case.check("closing the popup leaves no window behind", False, "popup did not open")
 
 
 def document_picture_in_picture(case: WindowCase) -> None:
@@ -115,11 +122,14 @@ def document_picture_in_picture(case: WindowCase) -> None:
         time.sleep(1)
         case.shoot("4-closed")
         case.check("the page can close it", bool(closed) and not case.new_windows(), case.new_windows())
+    else:
+        case.check("the page can close it", False, "the page that asked did not stay on screen")
 
 
 def video_picture_in_picture(case: WindowCase) -> None:
-    case.browser.click_page(PAGE, "clip")
-    case.site.wait(PAGE, "playing", timeout=5)
+    play_started = case.browser.click_page(PAGE, "clip")
+    playing = bool(case.site.wait(PAGE, "playing", since=play_started, timeout=5))
+    case.check("the video plays before picture-in-picture", playing)
     started = case.click("video-pip")
     image = case.shoot("3-after")
     case.check("the page enters picture-in-picture",
@@ -127,15 +137,24 @@ def video_picture_in_picture(case: WindowCase) -> None:
     floating = [item for item in case.new_windows() if item["layer"] > 0]
     case.check("one floating window shows the video",
                len(distinct_frames(floating)) == 1 and case.shows_colour(image, floating[0]), case.new_windows())
-    first, second = case.site.state(PAGE), case.site.state(PAGE)
-    case.check("the video keeps playing",
-               bool(first and second and first["video"]["time"] != second["video"]["time"]),
-               second and second["video"])
+    first = case.site.state(PAGE)
+
+    def advanced() -> dict | None:
+        if not first:
+            return None
+        current = case.site.state(PAGE)
+        return current if current and current["video"]["time"] != first["video"]["time"] else None
+
+    second = wait_until(advanced, 5, interval=0.25)
+    case.check("the video keeps playing", bool(first and second), (second or first or {}).get("video"))
     if floating:
         case.desktop.click(*center(floating[0]["frame"]), count=1)
         time.sleep(0.5)
         case.check("Command-L still opens the address field after a click on the floating window",
                    case.browser.address_field_opens())
+    else:
+        case.check("Command-L still opens the address field after a click on the floating window",
+                   False, "no floating window opened")
     case.browser.click_page(PAGE, "video-pip")
     closed = case.site.wait(PAGE, "leavepictureinpicture", since=started, timeout=5)
     time.sleep(1)
@@ -177,7 +196,15 @@ def run(browser: Browser, evidence: Evidence) -> None:
         except (BrowserError, DesktopError) as error:
             case.shoot("9-stopped")
             evidence.check(name, "the case runs to its end", False, str(error))
-        evidence.save(name, "page-events.json", [item for item in browser.site.reports if item["event"] != "mousemove"])
-        browser.site.reports.clear()  # The next case uses the same page name.
-        browser.give_keyboard_back()
-        browser.close_tab()
+        finally:
+            evidence.save(name, "page-events.json",
+                          [item for item in browser.site.reports if item["event"] != "mousemove"])
+            browser.site.reports.clear()  # The next case uses the same page name.
+            for extra in case.new_windows():
+                if extra["layer"] == 0:
+                    browser.desktop.click(*center(extra["frame"]))
+                    time.sleep(0.3)
+                    browser.desktop.key("w", "cmd")
+                    time.sleep(0.5)
+            browser.give_keyboard_back()
+            browser.close_tab()

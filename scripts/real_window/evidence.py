@@ -79,10 +79,16 @@ def apply_known_failures(checks: list[Check], known: dict[str, str],
 
 def problems(checks: list[Check], known: dict[str, str]) -> list[str]:
     """Why the run must not count as a success."""
+    if not checks:
+        return ["No check ran"]
     seen = {item.key for item in checks}
     found = [f"{item.key}: {item.status}" for item in checks if item.status in (FAIL, UNEXPECTED_PASS)]
+    found += [f"{item.key}: listed as a known failure but not tested"
+              for item in checks if item.key in known and item.status == NOT_TESTED]
     found += [f"{key}: listed as a known failure but never checked" for key in known if key not in seen]
-    return found if checks else ["No check ran"]
+    if all(item.status == NOT_TESTED for item in checks):
+        found.append("Every check was not tested")
+    return found
 
 
 def markdown(title: str, checks: list[Check]) -> str:

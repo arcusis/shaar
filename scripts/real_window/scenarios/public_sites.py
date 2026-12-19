@@ -136,6 +136,9 @@ class SiteCase:
         self.hover_player()
         unmuted = self.press(UNMUTE)
         self.before = self.browser.window()["frame"]
+        if same_frame(self.before, self.screen):
+            self.evidence.check(self.case, "the window is not already fullscreen before clicking", False, self.before)
+            return
         self.hover_player()
         playing = bool(self.button(PAUSE)) or self.picture_moves()
         self.hover_player()
@@ -167,14 +170,16 @@ class SiteCase:
 
     def fullscreen(self, control: dict) -> None:
         check = lambda name, passed, detail="": self.evidence.check(self.case, name, passed, detail)
-        started = time.time()
+        started = time.monotonic()
         self.desktop.click(*center(control["frame"]))
         self.shoot("2-entering")
-        time.sleep(max(0, started + HOLD_SECONDS - time.time()))
+        time.sleep(max(0, started + HOLD_SECONDS - time.monotonic()))
         self.shoot(f"3-after-{HOLD_SECONDS}s")
         window = self.browser.window()
         tree = self.desktop.tree(self.browser.pid)
-        areas = self.web_areas(tree)
+        front = next((child for child in tree.get("children", [])
+                      if child.get("role") == "AXWindow" and child.get("main")), None) or tree
+        areas = self.web_areas(front)
         check("a real click enters fullscreen", self.filled_screen(), window and window["frame"])
         kept = self.fills_screen()
         check(f"still fullscreen after {HOLD_SECONDS} seconds", kept, window and window["frame"])
@@ -184,12 +189,12 @@ class SiteCase:
             self.evidence.not_tested(self.case, "the screen and the way out", "fullscreen had already ended")
             return
         check("the page fills the screen without browser controls",
-              bool(areas and same_frame(areas[0]["frame"], self.screen))
-              and not any(node.get("identifier") == CHROME for node in walk(tree)),
-              areas and areas[0]["frame"])
+              any(same_frame(area["frame"], self.screen) for area in areas)
+              and not any(node.get("identifier") == CHROME for node in walk(front)),
+              [area["frame"] for area in areas])
         self.desktop.key("escape")
-        restored = wait_until(lambda: same_frame((self.browser.window() or {"frame": self.screen})["frame"],
-                                                 self.before), 8, interval=0.25)
+        restored = wait_until(lambda: bool((w := self.browser.window()) and same_frame(w["frame"], self.before)),
+                              8, interval=0.25)
         time.sleep(1)
         self.shoot("4-after-escape")
         check("Escape restores the window", bool(restored),

@@ -41,7 +41,7 @@ def shows_document(case: Case, name: str) -> bool:
 
 def typed_text(case: Case, page: str) -> str | None:
     """What the field holds now, also while the page is behind another tab. None when the page is gone."""
-    report = case.site.wait(page, "text", since=time.time(), timeout=5)
+    report = case.site.wait(page, "text", since=time.monotonic(), timeout=5)
     return report and report["data"]["value"]
 
 
@@ -77,7 +77,7 @@ def plain_page(case: Case) -> None:
         tabs = tab_count(case)
         target = center(case.browser.box(page, "empty"))
         finder, start = finder_window(case, DOCUMENTS, DOCUMENT)
-        dropped = time.time()
+        dropped = time.monotonic()
         case.desktop.drag(start, target, lambda: case.shoot(f"held-{number}"))
         time.sleep(4)
         close_finder(case, finder)
@@ -103,7 +103,7 @@ def arrived(case: Case, page: str, since: float) -> list[tuple[str, str]]:
 def check_drop(case: Case, page: str, target: tuple[float, float], place: str, number: int, other: str) -> None:
     wanted = sorted(expected(list(FILES)).items())
     finder, start = finder_window(case)
-    dropped = time.time()
+    dropped = time.monotonic()
     case.desktop.drag(start, target, lambda: case.shoot(f"held-{place}-{number}"))
     wait_until(lambda: len(arrived(case, page, dropped)) >= len(wanted), 12)
     time.sleep(1.5)
@@ -160,7 +160,7 @@ def private_window(case: Case) -> None:
     if not wait_until(lambda: case.browser.elements("browser.private.marker"), 10):
         raise BrowserError("Shift-Command-N opened no private window")
     time.sleep(1)
-    started = time.time()
+    started = time.monotonic()
     case.browser.enter_address(f"{case.site.origin}/upload.html?name={page}&batch={page}", "l")
     if wait_until(lambda: case.browser.element("Continue with HTTP"), 5):
         case.browser.click_control("Continue with HTTP")

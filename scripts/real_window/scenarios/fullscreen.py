@@ -84,10 +84,11 @@ class FullscreenCase:
     def run(self) -> None:
         self.browser.open(self.player.path(self.browser), self.player.host or self.player.page)
         with self.desktop.watch(self.browser.pid, self.evidence.path(self.case, "system-events.jsonl")):
-            if self.start_video() and self.enter("escape"):
-                self.leave("Escape", lambda: self.desktop.key("escape"))
-            if self.enter("site button"):
-                self.leave("the site's button", self.press_fullscreen_button)
+            if self.start_video():
+                if self.enter("escape"):
+                    self.leave("Escape", lambda: self.desktop.key("escape"))
+                if wait_until(self.restored, 5, interval=0.25) and self.enter("site button"):
+                    self.leave("the site's button", self.press_fullscreen_button)
         self.evidence.save(self.case, "page-events.json", self.page_events())
         self.check("Command-L opens the address field afterwards", self.browser.address_field_opens(),
                    self.browser.desktop.session()["frontmost"])
@@ -122,7 +123,7 @@ class FullscreenCase:
         y = clip["y"] + clip["height"] - NATIVE_BUTTON[1]
         self.desktop.move(x, y)
         time.sleep(0.5)
-        started = time.time()
+        started = time.monotonic()
         self.desktop.click(x, y)
         return started
 
@@ -136,7 +137,7 @@ class FullscreenCase:
                    entered["state"]["fullscreen"] if entered else self.refusal(started))
         if not entered or not entered["state"]["fullscreen"]:
             return False
-        time.sleep(max(0, started + HOLD_SECONDS - time.time()))
+        time.sleep(max(0, started + HOLD_SECONDS - time.monotonic()))
         image = self.shoot(f"3-{label}-after-{HOLD_SECONDS}s")
         state = self.site.state(self.player.page)
         changes = self.site.events(self.player.page, "fullscreenchange", since=started)
@@ -174,7 +175,7 @@ class FullscreenCase:
         self.check(f"no other window of the app appears ({label})", not extra, extra)
 
     def leave(self, label: str, action) -> None:
-        started = time.time()
+        started = time.monotonic()
         action()
         left = wait_until(lambda: (self.site.state(self.player.page) or {"fullscreen": "?"})["fullscreen"] is None, 5)
         restored = wait_until(self.restored, 6, interval=0.25)

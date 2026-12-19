@@ -46,7 +46,8 @@ class Handler(BaseHTTPRequestHandler):
         return {key: values[-1] for key, values in parse_qs(urlsplit(self.path).query).items()}
 
     def do_POST(self) -> None:
-        body = self.rfile.read(int(self.headers["Content-Length"]))
+        length = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(length)
         if urlsplit(self.path).path == "/upload":
             self.server.receive_upload(self.query(), body)
         else:
@@ -66,7 +67,7 @@ class Handler(BaseHTTPRequestHandler):
         if not file.is_file():
             self.send_error(404)
             return
-        self.respond(file.read_bytes(), TYPES[file.suffix])
+        self.respond(file.read_bytes(), TYPES.get(file.suffix, "application/octet-stream"))
 
     def respond(self, body: bytes, content_type: str = "text/plain", headers: dict | None = None) -> None:
         part = byte_range(self.headers.get("Range"), len(body)) if self.command == "GET" else None
@@ -111,15 +112,23 @@ class Site(ThreadingHTTPServer):
     def handle_error(self, request: object, client_address: object) -> None:
         pass  # A page that closes mid-request is normal here.
 
+    def reset(self) -> None:
+        """Clears recorded traffic and restores the default request handler between scenarios."""
+        with self.changed:
+            self.reports.clear()
+            self.uploads.clear()
+            self.RequestHandlerClass = Handler
+            self.changed.notify_all()
+
     def receive(self, message: dict) -> None:
         with self.changed:
-            self.reports.append({**message, "received": time.time()})
+            self.reports.append({**message, "received": time.monotonic()})
             self.changed.notify_all()
 
     def receive_upload(self, query: dict[str, str], body: bytes) -> None:
         with self.changed:
             self.uploads.append({**query, "size": len(body), "sha256": hashlib.sha256(body).hexdigest(),
-                                 "received": time.time()})
+                                 "received": time.monotonic()})
             self.changed.notify_all()
 
     def events(self, page: str, event: str | None = None, since: float = 0) -> list[dict]:
@@ -130,15 +139,16 @@ class Site(ThreadingHTTPServer):
     def wait(self, page: str, event: str, since: float = 0, timeout: float = 10) -> dict | None:
         """The first matching report, or None when it did not arrive in time."""
         deadline = time.monotonic() + timeout
-        while True:
-            found = self.events(page, event, since)
-            remaining = deadline - time.monotonic()
-            if found or remaining <= 0:
-                return found[0] if found else None
-            with self.changed:
+        with self.changed:
+            while True:
+                found = [item for item in self.reports if item["page"] == page and item["received"] >= since
+                         and item["event"] == event]
+                remaining = deadline - time.monotonic()
+                if found or remaining <= 0:
+                    return found[0] if found else None
                 self.changed.wait(min(remaining, 0.25))
 
     def state(self, page: str, timeout: float = 5) -> dict | None:
         """What the page reports from now on, or None when it has stopped reporting."""
-        fresh = self.wait(page, "state", since=time.time(), timeout=timeout)
+        fresh = self.wait(page, "state", since=time.monotonic(), timeout=timeout)
         return fresh and fresh["state"]

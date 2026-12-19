@@ -41,8 +41,10 @@ def rehearse(case: Case) -> float:
         held.update(rows(case))
 
     first = next(iter(before))
-    x, y = center(before[first])
-    case.desktop.drag((x, y), (x + 4, y), look)
+    frame = before[first]
+    x, y = center(frame)
+    outside = (frame["x"] + frame["width"] + 40, y)
+    case.desktop.drag((x, y), outside, look)
     time.sleep(1.5)
     case.check("control: a tab let go outside the list stays in its place", list(rows(case)) == list(before),
                list(before))
@@ -53,11 +55,14 @@ def rehearse(case: Case) -> float:
 
 def move_last_to_top(case: Case, shift: float, name: str) -> None:
     """Drops on the upper edge of the first row. Its middle would make a folder or a split."""
-    before, held = rows(case), {}
+    before, held, split_hint = rows(case), {}, []
 
     def look() -> None:
         case.shoot(f"held-{name}")
         held.update(rows(case))
+        hint = case.browser.element("Split with") or case.browser.element("Add to Split")
+        if hint:
+            split_hint.append(hint.get("label") or hint.get("value") or hint.get("title") or "Split with")
 
     order = list(before)
     first, last = before[order[0]], before[order[-1]]
@@ -69,6 +74,8 @@ def move_last_to_top(case: Case, shift: float, name: str) -> None:
     if not 0 <= place <= 8:
         case.not_tested(f"the last tab moves to the top ({name})", f"the pointer was {place} points below the edge")
         return
+    case.check(f"the drop hint does not say Split with ({name})", not split_hint,
+               {"points below the edge": place, "hint": split_hint})
     now = list(rows(case))
     case.check(f"the last tab moves to the top ({name})", len(order) == 3 and now == [order[-1], *order[:-1]],
                {"before": order, "after": now, "points below the edge": place})
@@ -87,12 +94,15 @@ def reorder(case: Case) -> None:
     move_last_to_top(case, shift, "at rest")
     switch_to(case, "Work", WORK)
     move_last_to_top(case, shift, "right after switching to Work")
+    expected_work = [WORK[-1], *WORK[:-1]]
     work = list(rows(case))
     switch_to(case, "Personal", HOME)
     move_last_to_top(case, shift, "right after switching back")
     switch_to(case, "Work", WORK)
     time.sleep(1)
-    case.check("the order in the other Space stays", list(rows(case)) == work, [work, list(rows(case))])
+    now = list(rows(case))
+    case.check("the order in the other Space stays", work == expected_work and now == expected_work,
+               {"expected": expected_work, "before": work, "after": now})
 
 
 def run(browser: Browser, evidence: Evidence) -> None:

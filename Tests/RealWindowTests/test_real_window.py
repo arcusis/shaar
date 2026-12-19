@@ -29,6 +29,7 @@ import run as runner
 import select_runs
 import site_server
 import steps
+import verify_shards
 from scenarios import save_and_open
 
 
@@ -74,6 +75,16 @@ class VerdictTests(unittest.TestCase):
         self.assertIn("not tested", evidence.markdown("Build", self.evidence.checks))
         self.assertNotIn("| pass |", evidence.markdown("Build", self.evidence.checks))
 
+    def test_a_run_where_every_check_is_not_tested_is_a_problem(self):
+        self.evidence.not_tested("video site", "fullscreen", "consent dialog")
+        self.assertEqual(self.verdict({}), ["Every check was not tested"])
+
+    def test_a_known_failure_that_degrades_to_not_tested_is_a_problem(self):
+        self.evidence.check("popup", "opens", True)
+        self.evidence.not_tested("popup", "size", "skipped")
+        self.assertEqual(self.verdict({"popup / size": "#3949"}),
+                         ["popup / size: listed as a known failure but not tested"])
+
 
 class SiteTests(unittest.TestCase):
     def setUp(self):
@@ -85,8 +96,20 @@ class SiteTests(unittest.TestCase):
         body = json.dumps({"page": "player", "event": "click", "data": {}, "state": {}}).encode()
         urlopen(Request(self.site.origin + "/report", body)).close()
         self.assertTrue(self.site.wait("player", "click", timeout=2))
-        self.assertIsNone(self.site.wait("player", "click", since=time.time(), timeout=0.1))
+        self.assertIsNone(self.site.wait("player", "click", since=time.monotonic(), timeout=0.1))
         self.assertEqual(self.site.events("other"), [])
+
+    def test_reset_clears_traffic_and_restores_handler(self):
+        body = json.dumps({"page": "player", "event": "click", "data": {}, "state": {}}).encode()
+        urlopen(Request(self.site.origin + "/report", body)).close()
+        urlopen(Request(self.site.origin + "/upload?batch=b&name=f.bin", b"abc")).close()
+        class CustomHandler(site_server.Handler):
+            pass
+        self.site.RequestHandlerClass = CustomHandler
+        self.site.reset()
+        self.assertEqual(self.site.reports, [])
+        self.assertEqual(self.site.uploads, [])
+        self.assertIs(self.site.RequestHandlerClass, site_server.Handler)
 
     def test_video_is_served_in_ranges(self):
         request = Request(self.site.origin + "/audible-clip.webm", headers={"Range": "bytes=4-7"})
@@ -196,6 +219,39 @@ class SelectionTests(unittest.TestCase):
                 text = (runner.SCENARIOS / f"{name}.py").read_text(encoding="utf-8")
                 self.assertIn("def run(browser: Browser, evidence: Evidence) -> None:", text)
 
+    def test_full_run_splits_into_five_ordered_shards(self):
+        available = set(runner.available_scenarios())
+        shards = select_runs.shards_for([], available)
+        names = [item["name"] for item in shards]
+        self.assertEqual(names, ["core", "prompts", "state", "updates", "files"])
+        prompts = next(item["scenarios"].split(",") for item in shards if item["name"] == "prompts")
+        self.assertEqual(prompts[-1], "screen_sharing")
+        covered = {name for item in shards for name in item["scenarios"].split(",")}
+        self.assertEqual(covered, available)
+
+    def test_subset_selects_only_needed_shards(self):
+        available = set(runner.available_scenarios())
+        shards = select_runs.shards_for(["downloads", "launch"], available)
+        self.assertEqual(shards, [
+            {"name": "core", "scenarios": "launch"},
+            {"name": "files", "scenarios": "downloads"},
+        ])
+
+    def test_merged_shard_verification_enforces_completeness(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "real-window-baseline-core-10-1").mkdir()
+            (root / "real-window-baseline-core-10-1/results.json").write_text(json.dumps({
+                "checks": [
+                    {"case": "launch", "name": "opens", "status": evidence.PASS, "detail": ""},
+                    {"case": "popup", "name": "size", "status": evidence.KNOWN_FAILURE, "detail": "(#3949)"},
+                ],
+            }), encoding="utf-8")
+            record = {"known_failures": {"popup / size": "#3949", "missing / check": "#3999"}}
+            _, issues = verify_shards.verify_build(root, "baseline", ["core", "files"], record, full_run=True)
+            self.assertIn("shard files: missing results.json", issues)
+            self.assertIn("missing / check: listed as a known failure but never checked", issues)
+
 
 class FirstRunTests(unittest.TestCase):
     """The first click is sometimes lost. The report must show that, and a dead window must still fail."""
@@ -221,6 +277,40 @@ class FirstRunTests(unittest.TestCase):
     def test_a_window_that_ignores_both_clicks_fails(self):
         with self.assertRaises(browser.BrowserError):
             self.skip(3)
+
+
+class BrowserHelperTests(unittest.TestCase):
+    def test_element_excludes_menu_bar_and_zero_size_nodes(self):
+        tree = {
+            "role": "AXApplication",
+            "children": [
+                {"role": "AXMenuBar", "children": [
+                    {"role": "AXMenuItem", "title": "Target", "frame": {"x": 0, "y": 0, "width": 50, "height": 20}},
+                ]},
+                {"role": "AXWindow", "children": [
+                    {"role": "AXButton", "title": "Target", "frame": {"x": 10, "y": 10, "width": 0, "height": 20}},
+                    {"role": "AXButton", "title": "Target", "frame": {"x": 20, "y": 20, "width": 80, "height": 24}},
+                ]},
+            ],
+        }
+        desktop = mock.Mock(**{"tree.return_value": tree})
+        app = browser.Browser.__new__(browser.Browser)
+        app.desktop, app.pid = desktop, 7
+        found = app.element("Target")
+        self.assertIsNotNone(found)
+        self.assertEqual(found["frame"]["x"], 20)
+
+    def test_enter_address_fails_loudly_on_truncated_text(self):
+        desktop = mock.Mock()
+        app = browser.Browser.__new__(browser.Browser)
+        app.desktop, app.pid = desktop, 7
+        truncated = {"identifier": "command-search", "value": "http://127.0.0.1/Save-Page-cance",
+                     "frame": {"x": 10, "y": 10, "width": 200, "height": 24}}
+        with mock.patch.object(app, "element", return_value=truncated), \
+                mock.patch("browser.wait_until", lambda condition, timeout: condition()):
+            with self.assertRaisesRegex(browser.BrowserError, "command-search has"):
+                app.enter_address("http://127.0.0.1/Save-Page-cancelled")
+        desktop.key.assert_called_once_with("t", "cmd")
 
 
 @unittest.skipUnless(shutil.which("swiftc"), "needs the Swift compiler")
@@ -253,6 +343,11 @@ class SafetyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, patch.object(install_build, "gh", download):
             with self.assertRaises(SystemExit):
                 install_build.download_candidate("owner/repository", 7, Path(directory))
+
+    def test_attempt_directories_sort_numerically(self):
+        paths = [Path(f"ci-shipping-7-{n}/{install_build.CANDIDATE}") for n in (1, 10, 2, 9)]
+        ordered = [path.parent.name for path in sorted(paths, key=install_build.attempt_number)]
+        self.assertEqual(ordered, ["ci-shipping-7-1", "ci-shipping-7-2", "ci-shipping-7-9", "ci-shipping-7-10"])
 
 
 if __name__ == "__main__":

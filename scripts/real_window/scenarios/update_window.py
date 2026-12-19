@@ -26,8 +26,8 @@ from browser import Browser, BrowserError
 from desktop import center, wait_until, walk
 from evidence import Evidence
 from scenarios.session import Steps, choose_menu, find, press
-from scenarios.update import (Feed, forget_keychain_item, read_info, replaced_app, stop, update_window_is_visible,
-                              use_feed)
+from scenarios.update import (Feed, clear_feed, forget_keychain_item, read_info, replaced_app, stop,
+                              update_window_is_visible, use_feed)
 
 
 MENU_ITEM = "Check for Updates\u2026"
@@ -148,7 +148,7 @@ def cover_update_window(steps: Steps) -> None:
     frame, title = window["frame"], window["title"]
     places = {"page": (frame["x"] + frame["width"] - 30, center(frame)[1]),
               "toolbar": (frame["x"] + 290, frame["y"] + 16)}
-    started, clicked = time.time(), []
+    started, clicked = time.monotonic(), []
     for place, point in places.items():
         if update_window_is_visible(browser):
             browser.desktop.click(*point)
@@ -199,7 +199,7 @@ def check_keyboard(steps: Steps, page: str) -> None:
     browser = steps.browser
     address = f"{browser.site.origin}/titled.html?name={page}"
     if check_typing(steps, "after closing it, typing reaches the launcher", "t", address):
-        started = time.time()
+        started = time.monotonic()
         browser.desktop.key("return")
         steps.check("the typed address opens", browser.site.wait(page, "load", since=started, timeout=20))
         time.sleep(1)
@@ -268,15 +268,18 @@ WAYS = {"first run": (found_during_first_run, 5), "splash": (found_during_splash
 
 
 def run(browser: Browser, evidence: Evidence) -> None:
-    with tempfile.TemporaryDirectory() as name:
-        feed, public_key = make_feed(Path(name))
-        with app_with_feed(browser, public_key):
-            for way, (find_update, launches) in WAYS.items():
-                for number in range(1, launches + 1):
-                    steps = Steps(browser, evidence, f"update window, {way} {number}")
-                    try:
-                        find_update(steps, feed)
-                        rest_of_launch(steps, number, f"{way.replace(' ', '-')}-{number}")
-                    except BrowserError as error:
-                        steps.shoot("stopped")
-                        steps.check("the launch runs to its end", False, str(error))
+    try:
+        with tempfile.TemporaryDirectory() as name:
+            feed, public_key = make_feed(Path(name))
+            with app_with_feed(browser, public_key):
+                for way, (find_update, launches) in WAYS.items():
+                    for number in range(1, launches + 1):
+                        steps = Steps(browser, evidence, f"update window, {way} {number}")
+                        try:
+                            find_update(steps, feed)
+                            rest_of_launch(steps, number, f"{way.replace(' ', '-')}-{number}")
+                        except BrowserError as error:
+                            steps.shoot("stopped")
+                            steps.check("the launch runs to its end", False, str(error))
+    finally:
+        clear_feed(browser)

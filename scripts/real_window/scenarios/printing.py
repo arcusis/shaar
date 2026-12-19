@@ -26,7 +26,7 @@ SCREEN_ONLY = "Button that prints"
 def check_pdf(case: Case, pages: list[str]) -> None:
     case.check("the PDF has every page with its text", has_lines(pages, SHEETS), pages)
     case.check("the PDF leaves out what the page hides in print",
-               not any(SCREEN_ONLY in text for text in pages), pages)
+               bool(pages) and not any(SCREEN_ONLY in text for text in pages), pages)
     case.check("control: a missing line is noticed", not has_lines(pages, WRONG))
 
 
@@ -85,7 +85,14 @@ def cancelled(case: Case) -> None:
 
 
 def quit_after_cancel(case: Case) -> None:
-    """Command-Q a moment after the panel closed. When that fails, once more from a clicked page."""
+    """Opens and cancels the print panel itself, then presses Command-Q a moment later."""
+    open_page(case)
+    case.desktop.key("p", "cmd")
+    print_panel(case)
+    case.desktop.key("escape")
+    if not wait_until(lambda: not panel_is_open(case), 8):
+        case.check("Command-Q quits the app after a cancelled print", False, "print panel did not close")
+        return
     time.sleep(0.5)
     if not case.check("Command-Q quits the app after a cancelled print", case.browser.quit()):
         case.look("still-running")

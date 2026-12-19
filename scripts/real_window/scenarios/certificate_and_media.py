@@ -40,11 +40,12 @@ class SecureSite(Site):
 WARNING = "Your connection is not private"
 REFUSED = "/windows.html?name=secure"
 SAFE_COLOUR = (224, 96, 16)
+PROCEEDED_COLOUR = (223, 230, 238)
 GREEN, MAGENTA = (40, 160, 90), (200, 50, 180)
 
 
-def near(got: list[int], wanted: tuple[int, int, int]) -> bool:
-    return all(abs(first - second) <= 30 for first, second in zip(got, wanted))
+def near(got: list[int], wanted: tuple[int, int, int], tolerance: int = 30) -> bool:
+    return all(abs(first - second) <= tolerance for first, second in zip(got, wanted))
 
 
 def middle(case: Case, name: str) -> list[int]:
@@ -88,7 +89,8 @@ def warning(case: Case) -> None:
         case.look("new-tab-left")
         case.check("Back to safety leaves the warning in a new tab", not case.browser.element(WARNING))
         address = shown_address(case)
-        case.check("the address no longer names the refused page", bool(address) and REFUSED not in address, address)
+        case.check("the address no longer names the refused page",
+                   bool(address) and REFUSED not in address and "chrome://" not in address.lower(), address)
         case.check("the untrusted page was never loaded", not secure.events("secure"))
 
         visit(case, secure, "t")
@@ -96,9 +98,15 @@ def warning(case: Case) -> None:
         time.sleep(1)
         case.look("advanced")
         case.browser.click_control("Proceed to localhost (unsafe)")
-        case.check("only Proceed loads the page", bool(secure.wait("secure", "load", timeout=10)))
+        loaded = bool(secure.wait("secure", "load", timeout=10))
         time.sleep(1)
-        case.look("proceeded")
+        proceeded_shot = case.look("proceeded")
+        frame = case.browser.window()["frame"]
+        pixel = case.desktop.pixels(proceeded_shot, [(frame["x"] + frame["width"] - 100, center(frame)[1])])[0]
+        warning_gone = not case.browser.element(WARNING)
+        case.check("only Proceed loads the page",
+                   loaded and warning_gone and near(pixel, PROCEEDED_COLOUR, tolerance=12),
+                   {"loaded": loaded, "warning gone": warning_gone, "pixel": pixel})
         case.browser.click_control("Show site controls for this page")
         time.sleep(2)
         case.look("site-controls")
@@ -112,7 +120,7 @@ def open_media(case: Case, name: str) -> None:
 
 
 def player(case: Case, name: str) -> dict:
-    reports = case.site.wait(name, "media", since=time.time(), timeout=5)
+    reports = case.site.wait(name, "media", since=time.monotonic(), timeout=5)
     if not reports:
         raise BrowserError("The media page does not report")
     return reports["data"][name]

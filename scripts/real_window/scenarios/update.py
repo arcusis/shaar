@@ -84,10 +84,15 @@ def replaced_app(browser: Browser) -> Iterator[None]:
     try:
         yield
     finally:
-        stop(browser)
-        subprocess.run(["rm", "-rf", browser.app], check=True)
-        stored.rename(browser.app)
-        browser.info = read_info(browser)
+        try:
+            stop(browser)
+        except Exception:
+            with contextlib.suppress(Exception):
+                browser.stop()
+        if stored.exists():
+            subprocess.run(["rm", "-rf", browser.app], check=True)
+            stored.rename(browser.app)
+            browser.info = read_info(browser)
 
 
 class Feed:
@@ -105,7 +110,7 @@ class Feed:
                     time.sleep(feed.delay)
                 super().do_GET()
                 if offers:
-                    feed.answers.append(time.time())
+                    feed.answers.append(time.monotonic())
 
         handler = functools.partial(FeedHandler, directory=str(directory))
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
@@ -128,6 +133,10 @@ def forget_keychain_item() -> None:
 def use_feed(browser: Browser, feed: Feed) -> None:
     subprocess.run(["defaults", "write", browser.info["CFBundleIdentifier"], "SUFeedURL", "-string", feed.url],
                    check=True)
+
+
+def clear_feed(browser: Browser) -> None:
+    subprocess.run(["defaults", "delete", browser.info["CFBundleIdentifier"], "SUFeedURL"], capture_output=True)
 
 
 def start(browser: Browser, feed: Feed | None = None) -> None:
@@ -439,8 +448,12 @@ def update_installed_build(browser: Browser, evidence: Evidence, directory: Path
 
 
 def run(browser: Browser, evidence: Evidence) -> None:
-    with tempfile.TemporaryDirectory() as name:
-        directory = Path(name)
-        update_old_release(browser, evidence, directory)
-        browser.info = read_info(browser)
-        update_installed_build(browser, evidence, directory)
+    try:
+        with tempfile.TemporaryDirectory() as name:
+            directory = Path(name)
+            if "SUFeedURL" in browser.info:
+                update_old_release(browser, evidence, directory)
+                browser.info = read_info(browser)
+            update_installed_build(browser, evidence, directory)
+    finally:
+        clear_feed(browser)

@@ -297,6 +297,7 @@ struct WebsitePermissionConsentTests {
     var ownedProfileID: String?
 
     override var primaryWindowID: String { testWindowID }
+    override func isWindowOpenID(_ windowID: String) -> Bool { true }
     override func windowID(forTabID tabID: String) -> String? { ownedWindowID }
     override func profileID(forTabID tabID: String) -> String? { ownedProfileID }
 

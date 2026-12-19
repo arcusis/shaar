@@ -1,0 +1,44 @@
+name: Fullscreen candidate
+
+# Temporary: builds the shipping app and runs the hidden fullscreen probe for one branch (#3955).
+on:
+  push:
+    branches: ['test/fullscreen-*']
+permissions:
+  contents: read
+jobs:
+  shipping:
+    if: ${{ !endsWith(github.ref, '-production-probe') }}
+    permissions:
+      contents: read
+      attestations: write
+      id-token: write
+    uses: ./.github/workflows/ci-shipping.yml
+  probe:
+    name: Hidden fullscreen probe
+    if: ${{ !endsWith(github.ref, '-engine-67') }}
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ci-setup
+        with:
+          mode: verification
+          products: build/swiftpm/verification
+      - run: |
+          echo "CI_SOURCE_TREE=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_ENV"
+      - run: .venv/bin/python scripts/ci-stage.py engine-build --iterations 1
+      - run: |
+          tar -xzf build/ci/engine-build/verification.tar.gz -C build
+          for attempt in 1 2 3; do
+            .venv/bin/python scripts/test-fullscreen.py --receipt "build/fullscreen/receipt-$attempt.json" || failed=1
+          done
+          exit "${failed:-0}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: fullscreen-probe-${{ github.run_id }}
+          path: build/fullscreen/
+          if-no-files-found: warn

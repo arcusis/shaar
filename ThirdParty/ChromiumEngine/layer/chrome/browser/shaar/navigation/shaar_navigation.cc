@@ -107,6 +107,41 @@ shaar_error_code ValidateURL(const std::string& input,
   return SHAAR_OK;
 }
 
+shaar_error_code LoadCanonicalURL(content::WebContents* contents,
+                                  const std::string& canonical_url,
+                                  bool user_initiated) {
+  const GURL parsed(canonical_url);
+  if (!parsed.is_valid()) return SHAAR_INVALID_ARGUMENT;
+  content::NavigationController::LoadURLParams params{parsed};
+  params.transition_type =
+      user_initiated ? ui::PAGE_TRANSITION_TYPED : ui::PAGE_TRANSITION_LINK;
+  params.has_user_gesture = user_initiated;
+  contents->GetController().LoadURLWithParams(params);
+  return SHAAR_OK;
+}
+
+bool IsAllowedLocalFileURL(const GURL& parsed) {
+  if (!parsed.SchemeIsFile()) return false;
+  if (!parsed.host().empty() && parsed.host() != "localhost") return false;
+  if (parsed.has_username() || parsed.has_password() || parsed.has_port() ||
+      parsed.has_query() || parsed.has_ref()) {
+    return false;
+  }
+  const std::string& path = parsed.path();
+  return path.size() > 1 && path.front() == '/' && path.back() != '/';
+}
+
+shaar_error_code ValidateOpenTabURL(const std::string& input,
+                                    std::string* canonical_url) {
+  const shaar_error_code validation = ValidateURL(input, canonical_url);
+  if (validation != SHAAR_POLICY_BLOCKED || !canonical_url) return validation;
+  const GURL parsed(input);
+  if (!parsed.is_valid() || !IsAllowedLocalFileURL(parsed))
+    return SHAAR_POLICY_BLOCKED;
+  *canonical_url = parsed.spec();
+  return SHAAR_OK;
+}
+
 shaar_error_code Navigate(content::WebContents* contents,
                           const std::string& url, bool user_initiated) {
   if (!contents) return SHAAR_NOT_FOUND;
@@ -114,12 +149,17 @@ shaar_error_code Navigate(content::WebContents* contents,
   const shaar_error_code validation = ValidateURL(url, &canonical_url);
   if (validation != SHAAR_OK) return validation;
 
-  content::NavigationController::LoadURLParams params{GURL(canonical_url)};
-  params.transition_type =
-      user_initiated ? ui::PAGE_TRANSITION_TYPED : ui::PAGE_TRANSITION_LINK;
-  params.has_user_gesture = user_initiated;
-  contents->GetController().LoadURLWithParams(params);
-  return SHAAR_OK;
+  return LoadCanonicalURL(contents, canonical_url, user_initiated);
+}
+
+shaar_error_code OpenTabURL(content::WebContents* contents,
+                            const std::string& url) {
+  if (!contents) return SHAAR_NOT_FOUND;
+  std::string canonical_url;
+  const shaar_error_code validation = ValidateOpenTabURL(url, &canonical_url);
+  if (validation != SHAAR_OK) return validation;
+
+  return LoadCanonicalURL(contents, canonical_url, false);
 }
 
 shaar_error_code Go(content::NavigationController* controller, bool forward) {

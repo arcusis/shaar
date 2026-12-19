@@ -75,9 +75,15 @@ final class MediaPermissionProbe {
       if result["error"] != nil { throw MediaProbeFailure("Fake media was denied: \(result)") }
       try await Task.sleep(for: .milliseconds(100))
     }
-    try expect(
-      kinds == Set([.camera, .microphone]), "camera and microphone both pass through native consent"
-    )
+    if phase == "restart" {
+      try expect(
+        kinds.isEmpty,
+        "saved camera and microphone grant is reused after restart without re-prompting")
+    } else {
+      try expect(
+        kinds == Set([.camera, .microphone]),
+        "camera and microphone both pass through native consent")
+    }
     try expect(
       Self.hasExpectedTrackCounts(result),
       "allowing this visit creates fake audio and video tracks")

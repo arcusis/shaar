@@ -25,8 +25,8 @@ class PrintMenuCommandTests(unittest.TestCase):
         self.assertIn("_shaar_tab_print", exports)
         self.assertEqual(optional["symbols"]["shaar_tab_print"], "engine-157.0.8103.51-shaar.36")
         self.assertIn("browser->GetTabStripModel()->GetActiveWebContents() != contents", source)
-        self.assertIn("manager->BasicPrint(main_frame)", source)
-        self.assertIn("PrintViewManager::CreateForWebContents(contents)", source)
+        self.assertIn("printing::StartPrint(contents,", source)
+        self.assertIn("printing::PrintViewManager::CreateForWebContents(contents)", source)
         layer = manifest["layer"]
         for name in (
             "chrome/browser/shaar/public/shaar_engine.h",

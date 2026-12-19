@@ -169,7 +169,7 @@ final class LocationPromptWindowRestorer {
 
   private let authorizationStatus: () -> CLAuthorizationStatus
   private let startObservingAuthorization:
-    (@escaping @Sendable (CLAuthorizationStatus) -> Void) -> () -> Void
+    @MainActor (@escaping @Sendable (CLAuthorizationStatus) -> Void) -> () -> Void
   private let isAppActive: () -> Bool
   private let currentModalWindow: () -> NSWindow?
   private let frontmostApp: () -> FrontmostApplicationState?
@@ -192,7 +192,7 @@ final class LocationPromptWindowRestorer {
       CLLocationManager().authorizationStatus
     },
     startObservingAuthorization:
-      @escaping (@escaping @Sendable (CLAuthorizationStatus) -> Void) -> () -> Void =
+      @escaping @MainActor (@escaping @Sendable (CLAuthorizationStatus) -> Void) -> () -> Void =
       LocationPromptWindowRestorer.liveAuthorizationObserver,
     isAppActive: @escaping () -> Bool = { NSApp.isActive },
     currentModalWindow: @escaping () -> NSWindow? = { NSApp.modalWindow },

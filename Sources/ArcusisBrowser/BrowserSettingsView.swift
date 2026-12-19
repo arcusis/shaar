@@ -167,7 +167,7 @@ enum BrowserSettingsSection: String, CaseIterable, Identifiable {
       #if !SHAAR_APPSTORE
         SettingsAIAgentsStrings.sectionTitle
       #else
-        SettingsL10n.string("AI agents")
+        SettingsL10n.string("AI Agents")
       #endif
     case .shortcuts: SettingsL10n.string("Shortcuts")
     case .about: SettingsL10n.string("About")

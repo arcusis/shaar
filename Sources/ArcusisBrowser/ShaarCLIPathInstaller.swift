@@ -197,9 +197,13 @@
       defer { _ = Darwin.close(fd) }
       var st = stat()
       guard Darwin.fstat(fd, &st) == 0,
-        (st.st_mode & mode_t(S_IFMT)) == mode_t(S_IFDIR)
+        (st.st_mode & mode_t(S_IFMT)) == mode_t(S_IFDIR),
+        (st.st_mode & mode_t(S_IWOTH)) == 0
       else { return false }
-      return Darwin.access(path, W_OK) == 0
+      guard let actualPath = Self.canonicalPath(forFileDescriptor: fd),
+        Self.fdPathMatchesDirectory(actualPath, expectedDirectoryPath: path)
+      else { return false }
+      return Darwin.faccessat(fd, ".", W_OK, 0) == 0
     }
 
     func withExistingDirectory<T>(
@@ -222,10 +226,47 @@
       else {
         throw ShaarCLIPathInstallerError.directoryNotWritable(directoryPath)
       }
-      if requireWritable, Darwin.access(directoryPath, W_OK) != 0 {
+      guard let actualPath = Self.canonicalPath(forFileDescriptor: fd),
+        Self.fdPathMatchesDirectory(actualPath, expectedDirectoryPath: directoryPath)
+      else {
+        throw ShaarCLIPathInstallerError.symlinkDirectoryRefused(directoryPath)
+      }
+      guard (st.st_mode & mode_t(S_IWOTH)) == 0 else {
+        throw ShaarCLIPathInstallerError.unsafeDirectoryPermissions(directoryPath)
+      }
+      if requireWritable, Darwin.faccessat(fd, ".", W_OK, 0) != 0 {
         throw ShaarCLIPathInstallerError.directoryNotWritable(directoryPath)
       }
       return try body(POSIXPinnedDirectory(fd: fd, directoryPath: directoryPath))
+    }
+
+    private static func canonicalPath(forFileDescriptor fd: Int32) -> String? {
+      var pathBuffer = [UInt8](repeating: 0, count: Int(MAXPATHLEN))
+      let rc: Int32 = pathBuffer.withUnsafeMutableBytes { rawBuffer in
+        guard let base = rawBuffer.baseAddress else { return -1 }
+        return Darwin.fcntl(fd, F_GETPATH, base)
+      }
+      guard rc == 0 else { return nil }
+      let nulIndex = pathBuffer.firstIndex(of: 0) ?? pathBuffer.count
+      return String(decoding: pathBuffer[..<nulIndex], as: UTF8.self)
+    }
+
+    private static func fdPathMatchesDirectory(
+      _ actualPath: String,
+      expectedDirectoryPath: String
+    ) -> Bool {
+      let standardized = URL(fileURLWithPath: expectedDirectoryPath).standardizedFileURL.path
+      if actualPath == standardized {
+        return true
+      }
+      if standardized == "/var" || standardized.hasPrefix("/var/")
+        || standardized == "/tmp" || standardized.hasPrefix("/tmp/")
+        || standardized == "/etc" || standardized.hasPrefix("/etc/"),
+        actualPath == "/private" + standardized
+      {
+        return true
+      }
+      return false
     }
 
     func withOwnedSubdirectory<T>(
@@ -391,7 +432,8 @@
       environmentPATH: String? = ProcessInfo.processInfo.environment["PATH"],
       etcPathsFile: String = "/etc/paths",
       etcPathsDirectory: String = "/etc/paths.d",
-      shellDotfiles: [String] = ShaarCLIPathInstaller.defaultShellDotfiles,
+      loginShell: String? = nil,
+      shellDotfiles: [String]? = nil,
       allowTemporaryBundlePathForTesting: Bool = false,
       fileSystem: any ShaarCLIFileSystem = POSIXShaarCLIFileSystem()
     ) {
@@ -403,9 +445,42 @@
       self.environmentPATH = environmentPATH
       self.etcPathsFile = etcPathsFile
       self.etcPathsDirectory = etcPathsDirectory
-      self.shellDotfiles = shellDotfiles
+      self.shellDotfiles =
+        shellDotfiles
+        ?? Self.dotfiles(forLoginShell: loginShell ?? Self.currentLoginShell())
       self.allowTemporaryBundlePathForTesting = allowTemporaryBundlePathForTesting
       self.fileSystem = fileSystem
+    }
+
+    static func currentLoginShell(
+      environmentShell: String? = ProcessInfo.processInfo.environment["SHELL"]
+    ) -> String {
+      if let pw = Darwin.getpwuid(Darwin.geteuid()), let shellPtr = pw.pointee.pw_shell {
+        let shell = String(cString: shellPtr).trimmingCharacters(in: .whitespacesAndNewlines)
+        if !shell.isEmpty {
+          return shell
+        }
+      }
+      if let environmentShell {
+        let trimmed = environmentShell.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+          return trimmed
+        }
+      }
+      return "/bin/zsh"
+    }
+
+    static func dotfiles(forLoginShell loginShell: String) -> [String] {
+      switch URL(fileURLWithPath: loginShell).lastPathComponent.lowercased() {
+      case "zsh":
+        [".zshrc", ".zprofile", ".zshenv"]
+      case "bash":
+        [".bash_profile", ".bashrc", ".profile"]
+      case "fish":
+        [".config/fish/config.fish"]
+      default:
+        [".profile"]
+      }
     }
 
     var sourceBinaryURL: URL {
@@ -448,22 +523,102 @@
         mcpConfigJSON: mcpConfigJSON(executablePath: cliPath))
     }
 
+    /// Synchronous, side-effect-free initial inspection for live models using the actual app
+    /// bundle path so translocated/DMG/temp launches immediately report `moveToApplicationsRequired`.
+    static func initialLiveInspection(
+      bundleURL: URL = Bundle.main.bundleURL,
+      homeDirectoryURL: URL = FileManager.default.homeDirectoryForCurrentUser,
+      allowTemporaryBundlePathForTesting: Bool = false
+    ) -> ShaarCLIInspection {
+      let standardizedBundle = bundleURL.standardizedFileURL
+      let cliPath = standardizedBundle.appending(path: cliBinaryRelativePath)
+        .standardizedFileURL.path
+      let localBin = homeDirectoryURL.appending(path: ".local/bin").standardizedFileURL.path
+      let status: ShaarCLIPathStatus
+      if let reason = moveRequiredReason(
+        forBundlePath: standardizedBundle.path,
+        allowTemporaryBundlePathForTesting: allowTemporaryBundlePathForTesting)
+      {
+        status = .moveToApplicationsRequired(path: standardizedBundle.path, reason: reason)
+      } else {
+        status = .notInstalled
+      }
+      return ShaarCLIInspection(
+        status: status,
+        bundleCLIPath: cliPath,
+        localBinDirectory: localBin,
+        localBinOnPATH: false,
+        hasRemovableShaarSymlink: false,
+        shellPathSnippet: localBinShellSnippet,
+        mcpConfigJSON: mcpConfigJSON(executablePath: cliPath))
+    }
+
+    private static func realpathString(_ path: String) -> (path: String?, errnoCode: Int32) {
+      guard let resolved = Darwin.realpath(path, nil) else {
+        return (nil, errno)
+      }
+      defer { Darwin.free(resolved) }
+      return (String(cString: resolved), 0)
+    }
+
+    /// Resolves `path` via `Darwin.realpath`, walking up on `ENOENT`/`ENOTDIR` to the deepest
+    /// existing ancestor so symlinked prefixes are resolved even when the leaf does not exist yet.
+    /// Returns `nil` on symlink loops (`ELOOP`) or other non-missing errors so callers fail closed.
+    static func resolveCanonicalPath(_ path: String) -> String? {
+      var currentURL = URL(fileURLWithPath: path).standardizedFileURL
+      var trailingComponents: [String] = []
+      while true {
+        let result = realpathString(currentURL.path)
+        if let resolved = result.path {
+          var rebuilt = URL(fileURLWithPath: resolved)
+          for component in trailingComponents.reversed() {
+            rebuilt = rebuilt.appendingPathComponent(component)
+          }
+          return rebuilt.standardizedFileURL.path
+        }
+        guard result.errnoCode == ENOENT || result.errnoCode == ENOTDIR else {
+          return nil
+        }
+        let parent = currentURL.deletingLastPathComponent().standardizedFileURL
+        if parent.path == currentURL.path {
+          return URL(fileURLWithPath: path).standardizedFileURL.path
+        }
+        trailingComponents.append(currentURL.lastPathComponent)
+        currentURL = parent
+      }
+    }
+
     static func moveRequiredReason(
       forBundlePath path: String,
       allowTemporaryBundlePathForTesting: Bool = false
     ) -> ShaarCLIMoveReason? {
       let standardized = URL(fileURLWithPath: path).standardizedFileURL.path
-      let resolved = URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path
-      for candidate in [standardized.lowercased(), resolved.lowercased()] {
-        if candidate.contains("/apptranslocation/") {
-          return .appTranslocation
+      var rawCandidates = [standardized]
+      if let resolvedBundle = resolveCanonicalPath(standardized) {
+        rawCandidates.append(resolvedBundle)
+      }
+      if !standardized.hasSuffix(cliBinarySuffix) {
+        let fullBinaryPath = URL(fileURLWithPath: standardized)
+          .appending(path: cliBinaryRelativePath).standardizedFileURL.path
+        rawCandidates.append(fullBinaryPath)
+        if let resolvedBinary = resolveCanonicalPath(fullBinaryPath) {
+          rawCandidates.append(resolvedBinary)
         }
-        if candidate.hasPrefix("/volumes/") || candidate.hasPrefix("/private/volumes/") {
-          return .diskImageVolume
-        }
-        if !allowTemporaryBundlePathForTesting, isTemporaryLocation(candidate) {
-          return .temporaryLocation
-        }
+      }
+
+      let lowercasedCandidates = rawCandidates.map { $0.lowercased() }
+      if lowercasedCandidates.contains(where: { $0.contains("/apptranslocation/") }) {
+        return .appTranslocation
+      }
+      if lowercasedCandidates.contains(where: {
+        $0.hasPrefix("/volumes/") || $0.hasPrefix("/private/volumes/")
+      }) {
+        return .diskImageVolume
+      }
+      if !allowTemporaryBundlePathForTesting,
+        lowercasedCandidates.contains(where: isTemporaryLocation)
+      {
+        return .temporaryLocation
       }
       return nil
     }
@@ -473,8 +628,8 @@
     }
 
     /// Strict verification that a symlink target belongs to a Shaar `.app` bundle.
-    /// Rejects relative paths, trailing slashes, `..` traversal, non-`.app` directories, and
-    /// temporary locations (`/tmp`, `/var/tmp`, `/var/folders`).
+    /// Rejects relative paths, trailing slashes, `..` traversal, non-`.app` directories,
+    /// `/Volumes/`, `/AppTranslocation/`, and temporary locations (`/tmp`, `/var/tmp`, `/var/folders`).
     static func isShaarManagedTarget(
       _ rawTarget: String,
       allowTemporaryBundlePathForTesting: Bool = false
@@ -494,11 +649,25 @@
         return false
       }
 
-      if !allowTemporaryBundlePathForTesting {
-        let lowercasedBundle = bundlePath.lowercased()
-        let lowercasedResolved = URL(fileURLWithPath: bundlePath)
-          .resolvingSymlinksInPath().standardizedFileURL.path.lowercased()
-        if isTemporaryLocation(lowercasedBundle) || isTemporaryLocation(lowercasedResolved) {
+      guard let resolvedBundle = resolveCanonicalPath(bundlePath),
+        let resolvedTarget = resolveCanonicalPath(standardized)
+      else {
+        return false
+      }
+
+      for candidate in [
+        bundlePath.lowercased(),
+        resolvedBundle.lowercased(),
+        standardized.lowercased(),
+        resolvedTarget.lowercased(),
+      ] {
+        if candidate.contains("/apptranslocation/") {
+          return false
+        }
+        if candidate.hasPrefix("/volumes/") || candidate.hasPrefix("/private/volumes/") {
+          return false
+        }
+        if !allowTemporaryBundlePathForTesting, isTemporaryLocation(candidate) {
           return false
         }
       }
@@ -550,12 +719,6 @@
     func inspectSync() -> ShaarCLIInspection {
       let status = inspectStatusSync()
       let hasRemovable = hasAnyRemovableShaarSymlinkSync()
-      let executablePath: String
-      if case .installed(let installedPath) = status {
-        executablePath = installedPath
-      } else {
-        executablePath = sourceBinaryPath
-      }
       return ShaarCLIInspection(
         status: status,
         bundleCLIPath: sourceBinaryPath,
@@ -563,7 +726,7 @@
         localBinOnPATH: isLocalBinOnPATH(),
         hasRemovableShaarSymlink: hasRemovable,
         shellPathSnippet: Self.localBinShellSnippet,
-        mcpConfigJSON: Self.mcpConfigJSON(executablePath: executablePath))
+        mcpConfigJSON: Self.mcpConfigJSON(executablePath: sourceBinaryPath))
     }
 
     func installSync() throws -> ShaarCLIInspection {

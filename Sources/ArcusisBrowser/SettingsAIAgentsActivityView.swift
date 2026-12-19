@@ -7,6 +7,7 @@
   import Darwin
   import Foundation
   import Observation
+  import ShaarAgentProtocol
   import SwiftUI
 
   /// Locale-independent accessibility identifiers for the AI agent activity log.
@@ -57,7 +58,7 @@
     public static var noMatchesDescription: String {
       SettingsL10n.string("Try clearing your search or changing the active filters.")
     }
-    public static var resetFilters: String { SettingsL10n.string("Reset Filters") }
+    public static var resetFilters: String { SettingsL10n.string("Reset filters") }
     public static var showMore: String { SettingsL10n.string("Show more") }
 
     public static func showingCount(shown: Int, total: Int) -> String {
@@ -322,10 +323,24 @@
         || value == 0x2D
     }
 
-    /// Formats a non-negative millisecond duration as an LTR string such as `"123 ms"`.
+    /// Sanitizes untrusted display strings (action names, agent IDs, display names, profile names)
+    /// by stripping ANSI escapes, BiDi controls, zero-width fillers, and collapsing whitespace.
+    public static func sanitizedText(
+      _ raw: String,
+      maxUTF8Bytes: Int = AgentStringSanitizer.defaultLabelMaxUTF8Bytes
+    ) -> String {
+      AgentStringSanitizer.sanitize(
+        raw,
+        preserveNewlinesAndTabs: false,
+        stripZeroWidth: true,
+        collapseWhitespace: true,
+        maxUTF8Bytes: maxUTF8Bytes)
+    }
+
+    /// Formats a non-negative millisecond duration using the localized `"%d ms"` format string.
     public static func durationText(_ durationMs: Int?) -> String? {
       guard let durationMs, durationMs >= 0 else { return nil }
-      return "\(durationMs) ms"
+      return SettingsL10n.format("%d ms", .integer(durationMs))
     }
 
     /// Formats a timestamp relative to `referenceDate` for recent entries, or abbreviated date/time.
@@ -393,13 +408,20 @@
       errorCode: String? = nil,
       durationMs: Int? = nil
     ) {
+      let sanitizedAgentID = AgentActivityFormatting.sanitizedText(agentID)
+      let sanitizedAgentName = AgentActivityFormatting.sanitizedText(agentDisplayName)
+      let sanitizedProfileName =
+        profileName
+        .map { AgentActivityFormatting.sanitizedText($0) }
+        .flatMap { $0.isEmpty ? nil : $0 }
+      let sanitizedAction = AgentActivityFormatting.sanitizedText(action)
       self.id = id
       self.timestamp = timestamp
-      self.agentID = agentID.trimmingCharacters(in: .whitespacesAndNewlines)
-      self.agentDisplayName = agentDisplayName
+      self.agentID = sanitizedAgentID
+      self.agentDisplayName = sanitizedAgentName.isEmpty ? sanitizedAgentID : sanitizedAgentName
       self.profileID = profileID
-      self.profileName = profileName
-      self.action = action
+      self.profileName = sanitizedProfileName
+      self.action = sanitizedAction
       self.originHost = AgentActivityFormatting.sanitizedOriginHost(originHost)
       self.outcome = outcome
       self.errorCode = AgentActivityFormatting.sanitizedErrorCode(errorCode)
@@ -971,7 +993,6 @@
               .font(.caption.monospacedDigit())
               .foregroundStyle(.secondary)
               .lineLimit(1)
-              .environment(\.layoutDirection, .leftToRight)
           }
         }
       }

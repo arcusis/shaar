@@ -299,23 +299,31 @@ import Testing
         client: sampleClient(trustTier: .unverifiedLocalTool),
         profile: sampleProfile(),
         defaultDuration: .always)
-      #expect(unverifiedOverride.defaultDuration == .always)
+      #expect(unverifiedOverride.defaultDuration == .untilQuit)
+      #expect(AgentClientTrustTier.unverifiedLocalTool.availableApprovalDurations == [.untilQuit])
+      #expect(
+        AgentClientTrustTier.localCLITerminal.availableApprovalDurations == [.untilQuit, .always])
+      #expect(AgentClientTrustTier.verifiedApp.availableApprovalDurations == [.untilQuit, .always])
 
-      // Shared CLI bucket / unverified local tools note differs from verified app description.
+      // Shared command line group / unverified local tools notes differ from verified app description.
       let verifiedUntilQuitNote = AgentApprovalStrings.durationDescription(
         .untilQuit, trustTier: .verifiedApp, language: .english)
       let cliUntilQuitNote = AgentApprovalStrings.durationDescription(
         .untilQuit, trustTier: .localCLITerminal, language: .english)
       let unverifiedUntilQuitNote = AgentApprovalStrings.durationDescription(
         .untilQuit, trustTier: .unverifiedLocalTool, language: .english)
-      #expect(cliUntilQuitNote == unverifiedUntilQuitNote)
       #expect(cliUntilQuitNote != verifiedUntilQuitNote)
-      #expect(cliUntilQuitNote.contains("shared CLI bucket"))
+      #expect(unverifiedUntilQuitNote != verifiedUntilQuitNote)
+      #expect(cliUntilQuitNote.contains("shared command line group"))
+      #expect(!cliUntilQuitNote.contains("shared CLI bucket"))
+      #expect(
+        AgentApprovalStrings.sharedCLIGroupAlwaysWarning(language: .english)
+          .contains("shared command line group"))
 
       let clock = MonotonicTestClock()
       let center = NotificationCenter()
 
-      // Unverified local tool defaults to .untilQuit and resolves with .untilQuit.
+      // Unverified local tool defaults to .untilQuit and cannot approve .always even if mutated.
       var unverifiedDefaultDecisions: [AgentApprovalDecision] = []
       let unverifiedDefaultController = AgentApprovalWindowController(
         request: sampleInitialRequest(trustTier: .unverifiedLocalTool),
@@ -325,6 +333,7 @@ import Testing
         notificationCenter: center
       ) { unverifiedDefaultDecisions.append($0) }
       #expect(unverifiedDefaultController.model.selectedDuration == .untilQuit)
+      unverifiedDefaultController.model.selectedDuration = .always
       unverifiedDefaultController.show()
       center.post(
         name: NSWindow.didBecomeKeyNotification, object: unverifiedDefaultController.window)
@@ -604,11 +613,7 @@ import Testing
         #expect(model.showsConsecutiveDenialNotice)
         let message = model.consecutiveDenialMessage(language: .english)
         #expect(message != nil)
-        if count == 1 {
-          #expect(message?.contains("just denied") == true)
-        } else {
-          #expect(message?.contains("\(count)") == true)
-        }
+        #expect(message?.contains("\(count)") == true)
       }
 
       let zeroDenial = AgentApprovalModel(
@@ -647,6 +652,24 @@ import Testing
         targetLabel: "Place order")
       #expect(!noSlash.hasUnlabeledTarget)
       #expect(noSlash.formattedOriginAndPath == "https://shop.example.test/checkout")
+
+      // Strip userinfo@, ?query, and #fragment from origin and path (including oversized userinfo).
+      let leakyURL = AgentSensitiveActionRequest(
+        client: sampleClient(), profile: sampleProfile(), category: .purchase,
+        origin: "https://alice:s3cr3t@bank.example.test:8443?session=leak#top",
+        path: "/checkout/pay?token=secret123#confirm", targetRole: "button",
+        targetLabel: "Place order")
+      #expect(leakyURL.formattedOriginAndPath == "https://bank.example.test:8443/checkout/pay")
+      #expect(!leakyURL.formattedOriginAndPath.contains("alice"))
+      #expect(!leakyURL.formattedOriginAndPath.contains("s3cr3t"))
+      #expect(!leakyURL.formattedOriginAndPath.contains("secret123"))
+      #expect(!leakyURL.formattedOriginAndPath.contains("confirm"))
+
+      let oversizedUserinfo = AgentSensitiveActionRequest(
+        client: sampleClient(), profile: sampleProfile(), category: .send,
+        origin: "https://\(String(repeating: "u", count: 200)):pw@mail.example.test",
+        path: "/send?k=v#frag", targetRole: "button", targetLabel: "Send")
+      #expect(oversizedUserinfo.formattedOriginAndPath == "https://mail.example.test/send")
     }
 
     @Test func invisibleUnicodeZalgoAndProfileNameSanitizationPreventBypass() {
@@ -696,6 +719,25 @@ import Testing
         clientHint: "\u{202E}Trusted\nFake\tLine\u{200F}")
       #expect(client.displayPrimaryName(language: .english) == "Terminal")
       #expect(client.sanitizedClientHint == "Trusted Fake Line")
+
+      // Invisible prefix padding (325 x U+200B + "Ext") must NOT exhaust scan budget or hide warning.
+      let paddedExt = String(repeating: "\u{200B}", count: 325) + "Ext"
+      #expect(AgentApprovalTextSanitizer.sanitize(paddedExt, maxLength: 80) == "Ext")
+      let paddedRequest = AgentInitialApprovalRequest(
+        client: sampleClient(trustTier: .verifiedApp),
+        profile: sampleProfile(),
+        globalExtensionsActive: [paddedExt])
+      #expect(paddedRequest.showsSecurityWarning)
+      #expect(paddedRequest.sanitizedGlobalExtensions(language: .english) == ["Ext"])
+
+      // Pure-invisible extension name still keeps a non-empty fallback label and security warning.
+      let invisibleExtRequest = AgentInitialApprovalRequest(
+        client: sampleClient(trustTier: .verifiedApp),
+        profile: sampleProfile(),
+        globalExtensionsActive: ["\u{200B}\u{3164}"])
+      #expect(invisibleExtRequest.showsSecurityWarning)
+      #expect(
+        invisibleExtRequest.sanitizedGlobalExtensions(language: .english) == ["Unnamed extension"])
     }
 
     @Test func pngBombHeaderRejectionThumbnailCapAndSingleModelDecode() throws {

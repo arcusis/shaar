@@ -52,6 +52,8 @@ import Testing
 }
 
 #if !SHAAR_APPSTORE
+  import ShaarAgentProtocol
+
   private struct TemporaryCLIFixture {
     let rootURL: URL
     let homeURL: URL
@@ -110,6 +112,7 @@ import Testing
       bundleURL: URL? = nil,
       candidates: [ShaarCLIPathCandidate]? = nil,
       environmentPATH: String? = "/usr/bin:/bin",
+      loginShell: String? = "/bin/zsh",
       allowTemporaryBundlePathForTesting: Bool = true,
       fileSystem: any ShaarCLIFileSystem = POSIXShaarCLIFileSystem()
     ) -> ShaarCLIPathInstaller {
@@ -127,6 +130,7 @@ import Testing
         environmentPATH: environmentPATH,
         etcPathsFile: etcPathsURL.path,
         etcPathsDirectory: etcPathsDirURL.path,
+        loginShell: loginShell,
         allowTemporaryBundlePathForTesting: allowTemporaryBundlePathForTesting,
         fileSystem: fileSystem)
     }
@@ -375,6 +379,12 @@ import Testing
         !ShaarCLIPathInstaller.isShaarManagedTarget(
           "/var/folders/aa/bb/Evil.app/Contents/MacOS/shaar"))
       #expect(
+        !ShaarCLIPathInstaller.isShaarManagedTarget(
+          "/Volumes/Shaar/Shaar.app/Contents/MacOS/shaar"))
+      #expect(
+        !ShaarCLIPathInstaller.isShaarManagedTarget(
+          "/private/var/folders/aa/bb/T/AppTranslocation/1234/d/Shaar.app/Contents/MacOS/shaar"))
+      #expect(
         ShaarCLIPathInstaller.isShaarManagedTarget("/Applications/Shaar.app/Contents/MacOS/shaar"))
 
       for target in [
@@ -526,7 +536,7 @@ import Testing
 
       let afterInstall = try await installer.install()
       let afterConfig = try parseMCPConfig(afterInstall.mcpConfigJSON)
-      #expect(afterConfig.command == fixture.usrLocalCLIPath)
+      #expect(afterConfig.command == fixture.bundleCLIURL.path)
       #expect(afterConfig.command.hasPrefix("/"))
       #expect(afterConfig.args == ["mcp"])
 
@@ -578,6 +588,77 @@ import Testing
       try Data(validZshrc.utf8).write(to: zshrc)
       #expect(missingInstaller.isLocalBinOnPATH())
       #expect(try String(contentsOf: zshrc, encoding: .utf8) == validZshrc)
+
+      // Bash login shell ignores .zshrc and checks only bash dotfiles; fish checks config.fish.
+      let bashInstaller = fixture.makeInstaller(
+        environmentPATH: "/usr/bin:/bin", loginShell: "/bin/bash")
+      #expect(!bashInstaller.isLocalBinOnPATH())
+      let bashrc = fixture.homeURL.appending(path: ".bashrc")
+      try Data("export PATH=\"$HOME/.local/bin:$PATH\"\n".utf8).write(to: bashrc)
+      #expect(bashInstaller.isLocalBinOnPATH())
+
+      let fishInstaller = fixture.makeInstaller(
+        environmentPATH: "/usr/bin:/bin", loginShell: "/opt/homebrew/bin/fish")
+      #expect(!fishInstaller.isLocalBinOnPATH())
+      let fishConfig = fixture.homeURL.appending(path: ".config/fish/config.fish")
+      try FileManager.default.createDirectory(
+        at: fishConfig.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try Data("fish_add_path $HOME/.local/bin\n".utf8).write(to: fishConfig)
+      #expect(fishInstaller.isLocalBinOnPATH())
+    }
+
+    @Test func realpathCatchesSymlinkedContentsAndExistingDirectoryRejectsWorldWritableAndSymlinks()
+      throws
+    {
+      let fixture = try TemporaryCLIFixture()
+      defer { fixture.cleanup() }
+
+      // Bundle with Contents symlinked into /tmp must be caught by full-path realpath.
+      let fakeApp = fixture.rootURL.appending(
+        path: "Applications/Fake.app", directoryHint: .isDirectory)
+      try FileManager.default.createDirectory(at: fakeApp, withIntermediateDirectories: true)
+      let tmpTarget = FileManager.default.temporaryDirectory.appending(
+        path: "shaar-symlink-contents-\(UUID().uuidString)", directoryHint: .isDirectory)
+      try FileManager.default.createDirectory(
+        at: tmpTarget.appending(path: "MacOS", directoryHint: .isDirectory),
+        withIntermediateDirectories: true)
+      defer { try? FileManager.default.removeItem(at: tmpTarget) }
+      #expect(Darwin.symlink(tmpTarget.path, fakeApp.appending(path: "Contents").path) == 0)
+
+      let fakeBinaryPath = fakeApp.appending(path: "Contents/MacOS/shaar").path
+      #expect(
+        !ShaarCLIPathInstaller.isShaarManagedTarget(
+          fakeBinaryPath, allowTemporaryBundlePathForTesting: false))
+      #expect(
+        ShaarCLIPathInstaller.moveRequiredReason(
+          forBundlePath: fakeApp.path, allowTemporaryBundlePathForTesting: false)
+          == .temporaryLocation)
+
+      // World-writable directory is refused by withExistingDirectory and isWritableDirectory.
+      let worldWritableDir = fixture.rootURL.appending(
+        path: "world-writable", directoryHint: .isDirectory)
+      try FileManager.default.createDirectory(
+        at: worldWritableDir, withIntermediateDirectories: true)
+      #expect(Darwin.chmod(worldWritableDir.path, mode_t(0o777)) == 0)
+      let fs = POSIXShaarCLIFileSystem()
+      #expect(!fs.isWritableDirectory(atPath: worldWritableDir.path))
+      #expect(throws: ShaarCLIPathInstallerError.unsafeDirectoryPermissions(worldWritableDir.path))
+      {
+        try fs.withExistingDirectory(atPath: worldWritableDir.path, requireWritable: true) { _ in }
+      }
+
+      // Symlinked parent directory is caught by F_GETPATH in withExistingDirectory.
+      let realParent = fixture.rootURL.appending(
+        path: "real-parent/bin", directoryHint: .isDirectory)
+      try FileManager.default.createDirectory(at: realParent, withIntermediateDirectories: true)
+      let symlinkParent = fixture.rootURL.appending(path: "symlink-parent")
+      #expect(
+        Darwin.symlink(realParent.deletingLastPathComponent().path, symlinkParent.path) == 0)
+      let symlinkedBinPath = symlinkParent.appending(path: "bin").path
+      #expect(!fs.isWritableDirectory(atPath: symlinkedBinPath))
+      #expect(throws: ShaarCLIPathInstallerError.symlinkDirectoryRefused(symlinkedBinPath)) {
+        try fs.withExistingDirectory(atPath: symlinkedBinPath, requireWritable: true) { _ in }
+      }
     }
 
     private func parseMCPConfig(_ json: String) throws -> (command: String, args: [String]) {
@@ -877,6 +958,125 @@ import Testing
       #expect(host.bounds.size == NSSize(width: 720, height: 560))
       #expect(host.fittingSize.width >= 600)
       #expect(host.fittingSize.height >= 440)
+    }
+
+    @Test func liveModelStartsDisabledUntilRefreshAndSurfacesStorageWarningAndEligibility()
+      throws
+    {
+      let root = FileManager.default.temporaryDirectory.appending(
+        path: "shaar-live-settings-\(UUID().uuidString)", directoryHint: .isDirectory)
+      try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+      defer { try? FileManager.default.removeItem(at: root) }
+
+      let preferences = BrowserPreferencesStore(fileURL: root.appending(path: "prefs.json"))
+      let controlStore = AgentControlStore(
+        directoryURL: root.appending(path: "agent-control", directoryHint: .isDirectory),
+        keyProvider: InMemoryAgentIntegrityKeyProvider())
+      let profileID = UUID()
+      let verifiedPeer = AgentPeerKey.verifiedCode(
+        teamID: "TEAM123456",
+        signingID: "com.example.verified",
+        requirementHashHex: String(repeating: "a", count: 64))
+      let ephemeralPeer = AgentPeerKey.pairedGrant(grantID: UUID())
+      let fixedNow = Date(timeIntervalSince1970: 1_750_000_123)
+
+      try controlStore.grantApproval(
+        AgentPersistentApproval(
+          peerKey: verifiedPeer,
+          profileID: profileID,
+          level: .ask,
+          displayName: "Verified App",
+          lifetime: .untilQuit))
+      try controlStore.grantApproval(
+        AgentPersistentApproval(
+          peerKey: ephemeralPeer,
+          profileID: profileID,
+          level: .read,
+          displayName: "Ephemeral Script",
+          lifetime: .untilQuit))
+
+      // Unsupported engine blocks enabling/upgrades, but allows downgrades and revocations.
+      let unsupportedStore = LiveSettingsAIAgentsStore(
+        preferences: preferences,
+        controlStore: controlStore,
+        engineSupported: false,
+        now: { fixedNow })
+      let records = unsupportedStore.approvedAgents()
+      let verifiedRecord = try #require(records.first { $0.displayName == "Verified App" })
+      let ephemeralRecord = try #require(records.first { $0.displayName == "Ephemeral Script" })
+      #expect(verifiedRecord.isEligibleForAlwaysApproval)
+      #expect(!ephemeralRecord.isEligibleForAlwaysApproval)
+      #expect(ephemeralRecord.allowedDurations == [.untilQuit])
+
+      #expect(throws: Error.self) {
+        try unsupportedStore.setProfileEnabled(true, for: profileID)
+      }
+      #expect(throws: Error.self) {
+        try unsupportedStore.setPermissionLevel(.fullControl, for: verifiedRecord.id)
+      }
+      #expect(throws: Error.self) {
+        try unsupportedStore.setApprovalDuration(.always, for: verifiedRecord.id)
+      }
+      // Downgrade and revoke remain allowed when engine is unsupported.
+      try unsupportedStore.setPermissionLevel(.readOnly, for: verifiedRecord.id)
+      #expect(
+        unsupportedStore.approvedAgents().first { $0.id == verifiedRecord.id }?.permissionLevel
+          == .readOnly)
+
+      // Supported engine enables profile, passes `now` on lifetime update, and revokes on disable.
+      var approvalsChangedCount = 0
+      let supportedStore = LiveSettingsAIAgentsStore(
+        preferences: preferences,
+        controlStore: controlStore,
+        engineSupported: true,
+        now: { fixedNow },
+        onApprovalsChanged: { approvalsChangedCount += 1 })
+      try supportedStore.setProfileEnabled(true, for: profileID)
+      #expect(supportedStore.isProfileEnabled(profileID))
+      try supportedStore.setApprovalDuration(.always, for: verifiedRecord.id)
+      #expect(controlStore.approval(for: verifiedPeer, profileID: profileID)?.updatedAt == fixedNow)
+
+      // Live model using a DMG bundle immediately reports moveToApplicationsRequired and stays disabled until refresh.
+      let dmgInstaller = ShaarCLIPathInstaller(
+        bundleURL: URL(fileURLWithPath: "/Volumes/Shaar/Shaar.app"),
+        homeDirectoryURL: root,
+        allowTemporaryBundlePathForTesting: false)
+      let liveModel = SettingsAIAgentsModel.live(
+        store: supportedStore,
+        cliInstaller: dmgInstaller,
+        profileIDs: [profileID])
+      #expect(!liveModel.hasCompletedInitialCLIRefresh)
+      #expect(!liveModel.canInstallCLI)
+      #expect(!liveModel.canCopyMCPConfig)
+      if case .moveToApplicationsRequired(_, let reason) = liveModel.cliInspection.status {
+        #expect(reason == .diskImageVolume)
+      } else {
+        Issue.record("Expected moveToApplicationsRequired for DMG bundle")
+      }
+
+      // Disabling a profile revokes its approvals and refreshes model.approvedAgents.
+      liveModel.setProfileEnabled(false, for: profileID)
+      #expect(!liveModel.isProfileEnabled(profileID))
+      #expect(liveModel.approvedAgents.isEmpty)
+      #expect(approvalsChangedCount >= 2)
+
+      // Rejected profile mutation bumps storeRevision and targets profilesSection.
+      let unsupportedModel = SettingsAIAgentsModel(
+        store: unsupportedStore,
+        cliInstaller: PassiveShaarCLIPathInstaller(),
+        pasteboard: NoOpSettingsAIAgentsPasteboard(),
+        profileIDs: [profileID])
+      let revisionBefore = unsupportedModel.storeRevision
+      unsupportedModel.setProfileEnabled(true, for: profileID)
+      #expect(unsupportedModel.storeRevision > revisionBefore)
+      #expect(unsupportedModel.storeError == SettingsAIAgentsStrings.storeUpdateFailure)
+      #expect(unsupportedModel.storeErrorSection == .profiles)
+
+      // Storage warning surfaces through model.
+      let warnedStore = InMemorySettingsAIAgentsStore(
+        storageWarning: "Saved AI control approvals failed integrity verification.")
+      let warnedModel = SettingsAIAgentsModel(store: warnedStore)
+      #expect(warnedModel.storageWarning == warnedStore.storageWarning)
     }
   }
 #endif

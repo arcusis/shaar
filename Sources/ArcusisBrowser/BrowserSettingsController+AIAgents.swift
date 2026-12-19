@@ -97,6 +97,10 @@
       self.onApprovalsChanged = onApprovalsChanged
     }
 
+    var storageWarning: String? {
+      controlStore.storageWarning
+    }
+
     func isProfileEnabled(_ profileID: UUID) -> Bool {
       guard engineSupported else { return false }
       return preferences.aiControlEnabled(for: profileID)
@@ -107,19 +111,31 @@
         guard engineSupported else {
           throw CocoaError(.featureUnsupported)
         }
+        try preferences.persistAIControlEnabled(true, for: profileID)
+        onProfileEnabledChanged?(profileID, true)
+        return
       }
-      preferences.setAIControlEnabled(enabled, for: profileID)
-      let persistenceFailed =
-        preferences.storageNotice != nil || preferences.aiControlEnabled(for: profileID) != enabled
-      if persistenceFailed {
-        if enabled {
-          preferences.setAIControlEnabled(false, for: profileID)
-        } else {
-          onProfileEnabledChanged?(profileID, false)
+
+      var firstError: (any Error)?
+      do {
+        try preferences.persistAIControlEnabled(false, for: profileID)
+      } catch {
+        firstError = error
+      }
+      onProfileEnabledChanged?(profileID, false)
+
+      do {
+        try controlStore.disableProfile(profileID)
+      } catch {
+        if firstError == nil {
+          firstError = error
         }
-        throw CocoaError(.fileWriteNoPermission)
       }
-      onProfileEnabledChanged?(profileID, enabled)
+      onApprovalsChanged?()
+
+      if let firstError {
+        throw firstError
+      }
     }
 
     func approvedAgents() -> [AIAgentApprovalRecord] {
@@ -151,6 +167,11 @@
       let targetLevel = level.protocolLevel
       guard existing.level != targetLevel else { return }
       let isDowngrade = !targetLevel.satisfies(existing.level)
+      if !isDowngrade {
+        guard engineSupported else {
+          throw CocoaError(.featureUnsupported)
+        }
+      }
       let updated = AgentPersistentApproval(
         peerKey: existing.peerKey,
         profileID: existing.profileID,
@@ -181,9 +202,14 @@
       let targetLifetime = duration.protocolLifetime
       guard existing.lifetime != targetLifetime else { return }
       let isDowngrade = existing.lifetime == .always && targetLifetime == .untilQuit
+      if !isDowngrade {
+        guard engineSupported else {
+          throw CocoaError(.featureUnsupported)
+        }
+      }
       do {
         try controlStore.setLifetime(
-          targetLifetime, peerKey: existing.peerKey, profileID: existing.profileID)
+          targetLifetime, peerKey: existing.peerKey, profileID: existing.profileID, now: now())
       } catch {
         if isDowngrade {
           onApprovalsChanged?()
@@ -275,7 +301,9 @@
         trustTier: trustTier(for: approval.peerKey),
         profileID: approval.profileID,
         permissionLevel: AIAgentPermissionLevel(protocolLevel: approval.level),
-        duration: AIAgentApprovalDuration(protocolLifetime: approval.lifetime))
+        duration: AIAgentApprovalDuration(protocolLifetime: approval.lifetime),
+        isEligibleForAlwaysApproval: AgentControlStore.isEligibleForAlwaysLifetime(approval.peerKey)
+      )
     }
 
     private static func sha256Hex(domain: String, fields: [String]) -> String {
@@ -362,12 +390,22 @@
         })
       self.settingsStore = storeAdapter
 
+      let initialInspection: ShaarCLIInspection
+      if let installer = cliInstaller as? ShaarCLIPathInstaller {
+        initialInspection = ShaarCLIPathInstaller.initialLiveInspection(
+          bundleURL: installer.bundleURL,
+          homeDirectoryURL: installer.homeDirectoryURL,
+          allowTemporaryBundlePathForTesting: installer.allowTemporaryBundlePathForTesting)
+      } else {
+        initialInspection = ShaarCLIPathInstaller.initialLiveInspection()
+      }
+
       let profileIDs = workspace.workspace.catalog.profiles.map(\.id)
       self.settingsModel = SettingsAIAgentsModel(
         store: storeAdapter,
         cliInstaller: cliInstaller,
         pasteboard: pasteboard,
-        initialInspection: ShaarCLIPathInstaller.passiveInspection(),
+        initialInspection: initialInspection,
         profileIDs: profileIDs,
         refreshesCLIStatusOnAppear: refreshesCLIStatusOnAppear)
 
@@ -445,16 +483,22 @@
       from record: AgentActivityRecord,
       profileNames: [UUID: String]
     ) -> AgentActivityEntry {
+      let cleanedAgentID = LiveSettingsAIAgentsStore.sanitizedDisplayName(record.agentID)
       let cleanedAgentName = LiveSettingsAIAgentsStore.sanitizedDisplayName(
         record.agentDisplayName)
+      let cleanedProfileName = record.profileID
+        .flatMap { profileNames[$0] }
+        .map(LiveSettingsAIAgentsStore.sanitizedDisplayName)
+        .flatMap { $0.isEmpty ? nil : $0 }
+      let cleanedAction = LiveSettingsAIAgentsStore.sanitizedDisplayName(record.action)
       return AgentActivityEntry(
         id: record.id,
         timestamp: record.timestamp,
-        agentID: record.agentID,
-        agentDisplayName: cleanedAgentName.isEmpty ? record.agentID : cleanedAgentName,
+        agentID: cleanedAgentID,
+        agentDisplayName: cleanedAgentName.isEmpty ? cleanedAgentID : cleanedAgentName,
         profileID: record.profileID,
-        profileName: record.profileID.flatMap { profileNames[$0] },
-        action: record.action,
+        profileName: cleanedProfileName,
+        action: cleanedAction,
         originHost: record.originHost,
         outcome: AgentActivityEntryOutcome(protocolOutcome: record.outcome),
         errorCode: record.errorCode?.rawValue,

@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #if !SHAAR_APPSTORE
+  import BrowserCore
   import Foundation
   import Testing
 
@@ -335,8 +336,20 @@
     }
 
     @Test func sanitizedErrorCodeDurationAndZeroSecretLeakage() {
-      #expect(AgentActivityFormatting.durationText(0) == "0 ms")
-      #expect(AgentActivityFormatting.durationText(123) == "123 ms")
+      #expect(
+        AgentActivityFormatting.durationText(0)
+          == SettingsL10n.format("%d ms", .integer(0)))
+      #expect(
+        AgentActivityFormatting.durationText(123)
+          == SettingsL10n.format("%d ms", .integer(123)))
+      #expect(
+        BrowserLocalization.format(
+          "%d ms", table: "Settings", language: .english, arguments: [.integer(123)])
+          == "123 ms")
+      #expect(
+        BrowserLocalization.format(
+          "%d ms", table: "Settings", language: .hebrew, arguments: [.integer(123)])
+          == "123 מ״ש")
       #expect(AgentActivityFormatting.durationText(-5) == nil)
       #expect(AgentActivityFormatting.durationText(nil) == nil)
 
@@ -433,6 +446,35 @@
         relativeTo: baseDate,
         locale: Locale(identifier: "he_IL"))
       #expect(!older.isEmpty)
+    }
+
+    @Test func activityEntrySanitizesActionFallbackAgentIDAndProfileName() {
+      let entry = AgentActivityEntry(
+        timestamp: baseDate,
+        agentID: "agent\u{202E}.cli\nspoof",
+        agentDisplayName: "\u{200B}\u{202E}   ",
+        profileID: UUID(),
+        profileName: "\u{202E}Work\nFake\u{200B}Profile",
+        action: "page.click\u{202E}\n\u{0007}spoof",
+        outcome: .allowed)
+
+      #expect(!entry.agentID.contains("\u{202E}"))
+      #expect(!entry.agentID.contains("\n"))
+      #expect(entry.agentDisplayName == entry.agentID)
+      #expect(entry.profileName == "Work FakeProfile")
+      #expect(!entry.action.contains("\u{202E}"))
+      #expect(!entry.action.contains("\n"))
+      #expect(!entry.action.contains("\u{0007}"))
+
+      let blankProfileEntry = AgentActivityEntry(
+        timestamp: baseDate,
+        agentID: "agent.clean",
+        agentDisplayName: "Clean Agent",
+        profileID: UUID(),
+        profileName: "\u{200B}\u{202E}",
+        action: "tabs.list",
+        outcome: .allowed)
+      #expect(blankProfileEntry.profileName == nil)
     }
   }
 #endif

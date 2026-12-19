@@ -9,6 +9,7 @@
   import ImageIO
   import Observation
   import SwiftUI
+  import Synchronization
   import UniformTypeIdentifiers
 
   /// Locale-independent accessibility identifiers and view invariants for agent approval prompts.
@@ -20,6 +21,7 @@
     static let profile = "agent.approval.profile"
     static let permissionLevel = "agent.approval.permissionLevel"
     static let duration = "agent.approval.duration"
+    static let durationWarning = "agent.approval.durationWarning"
     static let approve = "agent.approval.approve"
     static let deny = "agent.approval.deny"
     static let takeOver = "agent.approval.takeOver"
@@ -129,6 +131,12 @@
         arguments: [.string(extensionsList)])
     }
 
+    static func unnamedExtension(
+      language: BrowserLanguage = BrowserLanguage.currentLaunchLanguage
+    ) -> String {
+      BrowserLocalization.string("Unnamed extension", table: "Shell", language: language)
+    }
+
     static func repeatedDenialsWarning(
       count: Int,
       language: BrowserLanguage = BrowserLanguage.currentLaunchLanguage
@@ -206,20 +214,39 @@
     ) -> String {
       switch duration {
       case .untilQuit:
-        if trustTier.requiresTrustWarning {
-          BrowserLocalization.string(
-            "Ends when Shaar quits. Any local program in this shared CLI bucket shares access until quit.",
-            table: "Shell", language: language)
-        } else {
+        switch trustTier {
+        case .verifiedApp:
           BrowserLocalization.string(
             "Ends automatically when Shaar quits.",
             table: "Shell", language: language)
+        case .localCLITerminal:
+          BrowserLocalization.string(
+            "Ends when Shaar quits. Other local command line tools in this shared command line group share access until quit.",
+            table: "Shell", language: language)
+        case .unverifiedLocalTool:
+          BrowserLocalization.string(
+            "Ends automatically when Shaar quits. Unverified local tools cannot stay approved across launches.",
+            table: "Shell", language: language)
         }
       case .always:
-        BrowserLocalization.string(
-          "Persists across launches until you revoke access.",
-          table: "Shell", language: language)
+        if trustTier == .localCLITerminal {
+          BrowserLocalization.string(
+            "Persists across launches and covers other local command line tools in this shared command line group until you revoke access.",
+            table: "Shell", language: language)
+        } else {
+          BrowserLocalization.string(
+            "Persists across launches until you revoke access.",
+            table: "Shell", language: language)
+        }
       }
+    }
+
+    static func sharedCLIGroupAlwaysWarning(
+      language: BrowserLanguage = BrowserLanguage.currentLaunchLanguage
+    ) -> String {
+      BrowserLocalization.string(
+        "Choosing Always persists this approval across launches and allows other local command line tools in this shared command line group to reuse it until you revoke access.",
+        table: "Shell", language: language)
     }
 
     static func actionCategoryTitle(
@@ -348,6 +375,7 @@
       "Security warning",
       "Unverified local tools and terminal sessions run under your macOS user account. Other processes under the same user account may be able to reuse this connection.",
       "Global extensions share browser storage across profiles. Allowing an agent in this profile may expose data shared by active global extensions: %@.",
+      "Unnamed extension",
       "This agent was denied %d times in a row. Review the request carefully before approving.",
       "Permission level",
       "Read only",
@@ -360,8 +388,11 @@
       "Until Shaar quits",
       "Always",
       "Ends automatically when Shaar quits.",
-      "Ends when Shaar quits. Any local program in this shared CLI bucket shares access until quit.",
+      "Ends when Shaar quits. Other local command line tools in this shared command line group share access until quit.",
+      "Ends automatically when Shaar quits. Unverified local tools cannot stay approved across launches.",
       "Persists across launches until you revoke access.",
+      "Persists across launches and covers other local command line tools in this shared command line group until you revoke access.",
+      "Choosing Always persists this approval across launches and allows other local command line tools in this shared command line group to reuse it until you revoke access.",
       "Send",
       "Purchase",
       "Delete",
@@ -393,27 +424,34 @@
 
     static func sanitize(_ raw: String, maxLength: Int = 120) -> String {
       guard maxLength > 0 else { return "" }
-      let scanBudget = maxLength * 4
+      let emittedBudget = maxLength * 4
+      let maxRawScalars = max(emittedBudget, 65_536)
       var scalars = String.UnicodeScalarView()
-      var scanned = 0
+      var emitted = 0
+      var rawScanned = 0
       var previousWasSpace = false
       var hasBaseScalar = false
       var combiningMarksForBase = 0
-      var hitScanBudget = false
+      var hitOutputBudget = false
 
       for scalar in raw.unicodeScalars {
-        if scanned >= scanBudget {
-          hitScanBudget = true
+        if rawScanned >= maxRawScalars {
+          hitOutputBudget = !scalars.isEmpty
           break
         }
-        scanned += 1
+        rawScanned += 1
 
         if isDisallowedScalar(scalar) {
           continue
         }
         if isWhitespaceScalar(scalar) {
           if !scalars.isEmpty && !previousWasSpace {
+            if emitted >= emittedBudget {
+              hitOutputBudget = true
+              break
+            }
             scalars.append(" ")
+            emitted += 1
             previousWasSpace = true
           }
           hasBaseScalar = false
@@ -424,13 +462,23 @@
           guard hasBaseScalar, combiningMarksForBase < maxCombiningMarksPerBase else {
             continue
           }
+          if emitted >= emittedBudget {
+            hitOutputBudget = true
+            break
+          }
           scalars.append(scalar)
+          emitted += 1
           combiningMarksForBase += 1
           previousWasSpace = false
           continue
         }
 
+        if emitted >= emittedBudget {
+          hitOutputBudget = true
+          break
+        }
         scalars.append(scalar)
+        emitted += 1
         previousWasSpace = false
         hasBaseScalar = true
         combiningMarksForBase = 0
@@ -442,7 +490,7 @@
         guard maxLength > 1 else { return "…" }
         return String(collapsed.prefix(maxLength - 1)).trimmingCharacters(in: .whitespaces) + "…"
       }
-      if hitScanBudget {
+      if hitOutputBudget {
         guard maxLength > 1 else { return "…" }
         let body =
           collapsed.count == maxLength
@@ -607,6 +655,17 @@
 
     var requiresTrustWarning: Bool {
       self != .verifiedApp
+    }
+
+    var allowsAlwaysDuration: Bool {
+      switch self {
+      case .verifiedApp, .localCLITerminal: true
+      case .unverifiedLocalTool: false
+      }
+    }
+
+    var availableApprovalDurations: [AgentApprovalDuration] {
+      allowsAlwaysDuration ? AgentApprovalDuration.allCases : [.untilQuit]
     }
 
     var defaultApprovalDuration: AgentApprovalDuration {
@@ -808,18 +867,26 @@
       self.profile = profile
       self.globalExtensionsActive = globalExtensionsActive
       self.consecutiveDenials = max(0, consecutiveDenials)
-      self.defaultDuration = defaultDuration ?? client.trustTier.defaultApprovalDuration
+      let requestedDefault = defaultDuration ?? client.trustTier.defaultApprovalDuration
+      self.defaultDuration = client.trustTier.allowsAlwaysDuration ? requestedDefault : .untilQuit
       self.timeout = min(timeout, Self.maxTimeout)
     }
 
     var sanitizedGlobalExtensions: [String] {
-      globalExtensionsActive.compactMap {
+      sanitizedGlobalExtensions()
+    }
+
+    func sanitizedGlobalExtensions(
+      language: BrowserLanguage = BrowserLanguage.currentLaunchLanguage
+    ) -> [String] {
+      globalExtensionsActive.map {
         AgentApprovalTextSanitizer.sanitizeOptional($0, maxLength: 80)
+          ?? AgentApprovalStrings.unnamedExtension(language: language)
       }
     }
 
     var showsSecurityWarning: Bool {
-      client.trustTier.requiresTrustWarning || !sanitizedGlobalExtensions.isEmpty
+      client.trustTier.requiresTrustWarning || !globalExtensionsActive.isEmpty
     }
   }
 
@@ -886,8 +953,8 @@
     }
 
     var formattedOriginAndPath: String {
-      let cleanOrigin = AgentApprovalTextSanitizer.sanitize(origin, maxLength: 160)
-      let cleanPath = AgentApprovalTextSanitizer.sanitize(path, maxLength: 200)
+      let cleanOrigin = Self.sanitizedOrigin(origin)
+      let cleanPath = Self.sanitizedPath(path)
       guard !cleanPath.isEmpty else { return cleanOrigin }
       var base = cleanOrigin
       while base.hasSuffix("/") && !base.hasSuffix("://") {
@@ -899,6 +966,49 @@
       }
       guard !relative.isEmpty else { return base + "/" }
       return base + "/" + relative
+    }
+
+    private static func stripQueryAndFragment(_ raw: String) -> String {
+      if let cut = raw.firstIndex(where: { $0 == "?" || $0 == "#" }) {
+        return String(raw[..<cut])
+      }
+      return raw
+    }
+
+    private static func stripUserinfoFromOrigin(_ raw: String) -> String {
+      let withoutQuery = stripQueryAndFragment(raw)
+      if let schemeRange = withoutQuery.range(of: "://") {
+        let prefix = withoutQuery[..<schemeRange.upperBound]
+        let rest = withoutQuery[schemeRange.upperBound...]
+        let authorityEnd = rest.firstIndex(of: "/") ?? rest.endIndex
+        let authority = rest[..<authorityEnd]
+        let tail = rest[authorityEnd...]
+        if let atIndex = authority.lastIndex(of: "@") {
+          let hostPort = authority[authority.index(after: atIndex)...]
+          return String(prefix) + String(hostPort) + String(tail)
+        }
+        return withoutQuery
+      }
+      let authorityEnd = withoutQuery.firstIndex(of: "/") ?? withoutQuery.endIndex
+      let authority = withoutQuery[..<authorityEnd]
+      let tail = withoutQuery[authorityEnd...]
+      if let atIndex = authority.lastIndex(of: "@") {
+        let hostPort = authority[authority.index(after: atIndex)...]
+        return String(hostPort) + String(tail)
+      }
+      return withoutQuery
+    }
+
+    private static func sanitizedOrigin(_ raw: String) -> String {
+      let strippedRaw = stripUserinfoFromOrigin(raw)
+      let sanitized = AgentApprovalTextSanitizer.sanitize(strippedRaw, maxLength: 160)
+      return stripUserinfoFromOrigin(sanitized)
+    }
+
+    private static func sanitizedPath(_ raw: String) -> String {
+      let strippedRaw = stripQueryAndFragment(raw)
+      let sanitized = AgentApprovalTextSanitizer.sanitize(strippedRaw, maxLength: 200)
+      return stripQueryAndFragment(sanitized)
     }
   }
 
@@ -1124,11 +1234,13 @@
       guard isEligibleToApprove(at: instant) else { return false }
       isArmed = true
       switch request {
-      case .initial:
+      case .initial(let initial):
+        let effectiveDuration: AgentApprovalDuration =
+          initial.client.trustTier.allowsAlwaysDuration ? selectedDuration : .untilQuit
         return resolve(
           .approvedInitial(
             permissionLevel: selectedPermissionLevel,
-            duration: selectedDuration))
+            duration: effectiveDuration))
       case .action:
         return resolve(.allowedOnce)
       }
@@ -1274,8 +1386,24 @@
     let window: NSWindow
     let presentsWindows: Bool
 
+    private final class NotificationSequence: Sendable {
+      private let latest = Mutex<UInt64>(0)
+
+      func next() -> UInt64 {
+        latest.withLock { value in
+          value &+= 1
+          return value
+        }
+      }
+
+      func isCurrent(_ token: UInt64) -> Bool {
+        latest.withLock { $0 == token }
+      }
+    }
+
     private let panelWindow: AgentApprovalPanelWindow
     private let notificationCenter: NotificationCenter
+    private let notificationSequence = NotificationSequence()
     private var observers: [NSObjectProtocol] = []
     private var onDecision: ((AgentApprovalDecision) -> Void)?
 
@@ -1351,7 +1479,7 @@
         if !window.isVisible { window.center() }
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
-        if window.isKeyWindow && !model.isWindowKey {
+        if window.isKeyWindow && window.occlusionState.contains(.visible) && !model.isWindowKey {
           model.handleDidBecomeKey()
         }
       }
@@ -1392,6 +1520,10 @@
     }
 
     func handleDidBecomeKey() {
+      if presentsWindows, !window.occlusionState.contains(.visible) {
+        model.handleDidResignKey()
+        return
+      }
       model.handleDidBecomeKey()
     }
 
@@ -1403,6 +1535,8 @@
       guard presentsWindows else { return }
       if !window.occlusionState.contains(.visible) {
         model.handleDidResignKey()
+      } else if window.isKeyWindow {
+        model.handleDidBecomeKey()
       }
     }
 
@@ -1416,46 +1550,63 @@
       _ = deny()
     }
 
+    private nonisolated static func makeNotificationObserver(
+      controller: AgentApprovalWindowController,
+      sequence: NotificationSequence,
+      action: @escaping @MainActor @Sendable (AgentApprovalWindowController) -> Void
+    ) -> @Sendable (Notification) -> Void {
+      { [weak controller] _ in
+        let token = sequence.next()
+        if Thread.isMainThread {
+          MainActor.assumeIsolated {
+            guard let controller, sequence.isCurrent(token) else { return }
+            action(controller)
+          }
+        } else {
+          DispatchQueue.main.async { [weak controller] in
+            MainActor.assumeIsolated {
+              guard let controller, sequence.isCurrent(token) else { return }
+              action(controller)
+            }
+          }
+        }
+      }
+    }
+
     private func installWindowObservers() {
+      let sequence = notificationSequence
+
       let becomeKey = notificationCenter.addObserver(
-        forName: NSWindow.didBecomeKeyNotification, object: window, queue: nil
-      ) { [weak self] _ in
-        if Thread.isMainThread {
-          MainActor.assumeIsolated { self?.model.handleDidBecomeKey() }
-        } else {
-          Task { @MainActor [weak self] in self?.model.handleDidBecomeKey() }
-        }
-      }
+        forName: NSWindow.didBecomeKeyNotification, object: window, queue: nil,
+        using: Self.makeNotificationObserver(controller: self, sequence: sequence) { controller in
+          if controller.presentsWindows {
+            guard controller.window.isKeyWindow,
+              controller.window.occlusionState.contains(.visible)
+            else {
+              controller.model.handleDidResignKey()
+              return
+            }
+          }
+          controller.model.handleDidBecomeKey()
+        })
       let resignKey = notificationCenter.addObserver(
-        forName: NSWindow.didResignKeyNotification, object: window, queue: nil
-      ) { [weak self] _ in
-        if Thread.isMainThread {
-          MainActor.assumeIsolated { self?.model.handleDidResignKey() }
-        } else {
-          Task { @MainActor [weak self] in self?.model.handleDidResignKey() }
-        }
-      }
+        forName: NSWindow.didResignKeyNotification, object: window, queue: nil,
+        using: Self.makeNotificationObserver(controller: self, sequence: sequence) { controller in
+          controller.model.handleDidResignKey()
+        })
       let miniaturize = notificationCenter.addObserver(
-        forName: NSWindow.didMiniaturizeNotification, object: window, queue: nil
-      ) { [weak self] _ in
-        if Thread.isMainThread {
-          MainActor.assumeIsolated { self?.model.handleDidResignKey() }
-        } else {
-          Task { @MainActor [weak self] in self?.model.handleDidResignKey() }
-        }
-      }
+        forName: NSWindow.didMiniaturizeNotification, object: window, queue: nil,
+        using: Self.makeNotificationObserver(controller: self, sequence: sequence) { controller in
+          controller.model.handleDidResignKey()
+        })
       observers = [becomeKey, resignKey, miniaturize]
 
       if presentsWindows {
         let occlusion = notificationCenter.addObserver(
-          forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: nil
-        ) { [weak self] _ in
-          if Thread.isMainThread {
-            MainActor.assumeIsolated { self?.handleOcclusionChange() }
-          } else {
-            Task { @MainActor [weak self] in self?.handleOcclusionChange() }
-          }
-        }
+          forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: nil,
+          using: Self.makeNotificationObserver(controller: self, sequence: sequence) { controller in
+            controller.handleOcclusionChange()
+          })
         observers.append(occlusion)
       }
     }
@@ -1601,7 +1752,7 @@
         if request.showsSecurityWarning {
           AgentSecurityWarningCallout(
             trustTier: request.client.trustTier,
-            globalExtensions: request.sanitizedGlobalExtensions,
+            globalExtensions: request.sanitizedGlobalExtensions(language: language),
             language: language)
         }
 
@@ -2139,7 +2290,7 @@
           .fixedSize(horizontal: false, vertical: true)
           .accessibilityAddTraits(AgentApprovalAccessibility.headingTraits)
 
-        ForEach(AgentApprovalDuration.allCases) { duration in
+        ForEach(trustTier.availableApprovalDurations) { duration in
           let isSelected = selection == duration
           Button {
             selection = duration
@@ -2183,6 +2334,25 @@
           .buttonStyle(.plain)
           .accessibilityIdentifier(AgentApprovalAccessibility.durationOption(duration))
           .accessibilityAddTraits(isSelected ? .isSelected : [])
+        }
+
+        if trustTier == .localCLITerminal && selection == .always {
+          Label {
+            Text(AgentApprovalStrings.sharedCLIGroupAlwaysWarning(language: language))
+              .font(.caption)
+              .fixedSize(horizontal: false, vertical: true)
+          } icon: {
+            Image(systemName: "exclamationmark.triangle.fill")
+              .foregroundStyle(.orange)
+          }
+          .padding(10)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .background(.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+          .overlay(
+            RoundedRectangle(cornerRadius: 8).stroke(.orange.opacity(0.35), lineWidth: 1)
+          )
+          .accessibilityElement(children: .contain)
+          .accessibilityIdentifier(AgentApprovalAccessibility.durationWarning)
         }
       }
       .accessibilityElement(children: .contain)

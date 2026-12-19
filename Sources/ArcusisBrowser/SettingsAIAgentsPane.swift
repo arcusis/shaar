@@ -11,9 +11,9 @@
   import Observation
   import SwiftUI
 
-  /// Centralized localization keys for Settings -> AI agents.
+  /// Centralized localization keys for Settings -> AI Agents.
   enum SettingsAIAgentsStrings {
-    static var sectionTitle: String { SettingsL10n.string("AI agents") }
+    static var sectionTitle: String { SettingsL10n.string("AI Agents") }
     static var cliSectionHeader: String { SettingsL10n.string("Command line tool") }
     static var cliStatusLabel: String { SettingsL10n.string("Status") }
     static var cliStatusInstalled: String { SettingsL10n.string("Installed") }
@@ -108,7 +108,7 @@
     }
     static var sharedCLIBucketAlwaysWarning: String {
       SettingsL10n.string(
-        "This approval persists across restarts and covers local scripts in this shared CLI bucket."
+        "This approval persists across restarts and covers other local command line tools in this shared command line group."
       )
     }
     static var unknownProfile: String { SettingsL10n.string("Unknown profile") }
@@ -181,6 +181,11 @@
     let profileID: UUID
     var permissionLevel: AIAgentPermissionLevel
     var duration: AIAgentApprovalDuration
+    let isEligibleForAlwaysApproval: Bool
+
+    var allowedDurations: [AIAgentApprovalDuration] {
+      isEligibleForAlwaysApproval ? AIAgentApprovalDuration.allCases : [.untilQuit]
+    }
 
     static func defaultDuration(for trustTier: AIAgentTrustTier) -> AIAgentApprovalDuration {
       switch trustTier {
@@ -196,7 +201,8 @@
       trustTier: AIAgentTrustTier,
       profileID: UUID,
       permissionLevel: AIAgentPermissionLevel,
-      duration: AIAgentApprovalDuration? = nil
+      duration: AIAgentApprovalDuration? = nil,
+      isEligibleForAlwaysApproval: Bool = true
     ) {
       self.id = id
       self.agentID = agentID
@@ -204,7 +210,10 @@
       self.trustTier = trustTier
       self.profileID = profileID
       self.permissionLevel = permissionLevel
-      self.duration = duration ?? Self.defaultDuration(for: trustTier)
+      self.isEligibleForAlwaysApproval = isEligibleForAlwaysApproval
+      let defaultChoice: AIAgentApprovalDuration =
+        isEligibleForAlwaysApproval ? Self.defaultDuration(for: trustTier) : .untilQuit
+      self.duration = duration ?? defaultChoice
     }
   }
 
@@ -277,6 +286,7 @@
   /// Backing store protocol for profile enablement and approved agent permissions.
   @MainActor
   protocol SettingsAIAgentsStore: AnyObject {
+    var storageWarning: String? { get }
     func isProfileEnabled(_ profileID: UUID) -> Bool
     func setProfileEnabled(_ enabled: Bool, for profileID: UUID) throws
     func approvedAgents() -> [AIAgentApprovalRecord]
@@ -286,18 +296,25 @@
     func revokeAllApprovals() throws
   }
 
+  extension SettingsAIAgentsStore {
+    var storageWarning: String? { nil }
+  }
+
   /// In-memory store with every profile disabled by default.
   @MainActor
   final class InMemorySettingsAIAgentsStore: SettingsAIAgentsStore {
+    var storageWarning: String?
     private var enabledProfiles: Set<UUID>
     private var approvals: [AIAgentApprovalRecord]
 
     init(
       enabledProfiles: Set<UUID> = [],
-      approvals: [AIAgentApprovalRecord] = []
+      approvals: [AIAgentApprovalRecord] = [],
+      storageWarning: String? = nil
     ) {
       self.enabledProfiles = enabledProfiles
       self.approvals = approvals
+      self.storageWarning = storageWarning
     }
 
     func isProfileEnabled(_ profileID: UUID) -> Bool {
@@ -323,6 +340,9 @@
 
     func setApprovalDuration(_ duration: AIAgentApprovalDuration, for id: String) throws {
       guard let index = approvals.firstIndex(where: { $0.id == id }) else { return }
+      if duration == .always, !approvals[index].isEligibleForAlwaysApproval {
+        throw CocoaError(.featureUnsupported)
+      }
       approvals[index].duration = duration
     }
 
@@ -359,6 +379,11 @@
 
   @MainActor @Observable
   final class SettingsAIAgentsModel {
+    enum StoreErrorSection: Equatable, Sendable {
+      case profiles
+      case approvals
+    }
+
     private let store: any SettingsAIAgentsStore
     private let cliInstaller: any ShaarCLIPathInstalling
     private let pasteboard: any SettingsAIAgentsPasteboard
@@ -366,9 +391,12 @@
     var extensionWarningOverride: (@MainActor (UUID) -> AIAgentProfileExtensionWarning)?
 
     private(set) var cliInspection: ShaarCLIInspection
+    private(set) var hasCompletedInitialCLIRefresh: Bool
     private var activeCLIMutations = 0
     private(set) var cliError: String?
     private(set) var storeError: String?
+    private(set) var storeErrorSection: StoreErrorSection?
+    private(set) var storageWarning: String?
     private(set) var copiedPathHint = false
     private(set) var copiedMCPConfig = false
     private(set) var approvedAgents: [AIAgentApprovalRecord] = []
@@ -390,6 +418,7 @@
       self.pasteboard = pasteboard
       self.cliInspection = initialInspection
       self.refreshesCLIStatusOnAppear = refreshesCLIStatusOnAppear
+      self.hasCompletedInitialCLIRefresh = !refreshesCLIStatusOnAppear
       syncFromStore(profileIDs: profileIDs)
     }
 
@@ -410,17 +439,26 @@
       cliInstaller: any ShaarCLIPathInstalling = ShaarCLIPathInstaller(),
       profileIDs: [UUID] = []
     ) -> SettingsAIAgentsModel {
-      SettingsAIAgentsModel(
+      let initialInspection: ShaarCLIInspection
+      if let installer = cliInstaller as? ShaarCLIPathInstaller {
+        initialInspection = ShaarCLIPathInstaller.initialLiveInspection(
+          bundleURL: installer.bundleURL,
+          homeDirectoryURL: installer.homeDirectoryURL,
+          allowTemporaryBundlePathForTesting: installer.allowTemporaryBundlePathForTesting)
+      } else {
+        initialInspection = ShaarCLIPathInstaller.initialLiveInspection()
+      }
+      return SettingsAIAgentsModel(
         store: store,
         cliInstaller: cliInstaller,
         pasteboard: SystemSettingsAIAgentsPasteboard(),
-        initialInspection: ShaarCLIPathInstaller.passiveInspection(),
+        initialInspection: initialInspection,
         profileIDs: profileIDs,
         refreshesCLIStatusOnAppear: true)
     }
 
     var canInstallCLI: Bool {
-      guard !isWorkingOnCLI else { return false }
+      guard hasCompletedInitialCLIRefresh, !isWorkingOnCLI else { return false }
       switch cliInspection.status {
       case .notInstalled, .outdated:
         return true
@@ -430,10 +468,11 @@
     }
 
     var canRemoveCLI: Bool {
-      !isWorkingOnCLI && cliInspection.hasRemovableShaarSymlink
+      hasCompletedInitialCLIRefresh && !isWorkingOnCLI && cliInspection.hasRemovableShaarSymlink
     }
 
     var canCopyMCPConfig: Bool {
+      guard hasCompletedInitialCLIRefresh else { return false }
       switch cliInspection.status {
       case .moveToApplicationsRequired, .bundleUnavailable:
         return false
@@ -471,6 +510,7 @@
     func syncFromStore(profileIDs: [UUID] = []) {
       _ = profileIDs
       approvedAgents = store.approvedAgents()
+      storageWarning = store.storageWarning
       storeRevision &+= 1
     }
 
@@ -482,10 +522,17 @@
     func setProfileEnabled(_ enabled: Bool, for profileID: UUID) {
       do {
         try store.setProfileEnabled(enabled, for: profileID)
+        approvedAgents = store.approvedAgents()
+        storageWarning = store.storageWarning
         storeRevision &+= 1
         storeError = nil
+        storeErrorSection = nil
       } catch {
+        approvedAgents = store.approvedAgents()
+        storageWarning = store.storageWarning
+        storeRevision &+= 1
         storeError = SettingsAIAgentsStrings.storeUpdateFailure
+        storeErrorSection = .profiles
       }
     }
 
@@ -493,10 +540,16 @@
       do {
         try store.setPermissionLevel(level, for: approvalID)
         approvedAgents = store.approvedAgents()
+        storageWarning = store.storageWarning
         storeRevision &+= 1
         storeError = nil
+        storeErrorSection = nil
       } catch {
+        approvedAgents = store.approvedAgents()
+        storageWarning = store.storageWarning
+        storeRevision &+= 1
         storeError = SettingsAIAgentsStrings.storeUpdateFailure
+        storeErrorSection = .approvals
       }
     }
 
@@ -504,10 +557,16 @@
       do {
         try store.setApprovalDuration(duration, for: id)
         approvedAgents = store.approvedAgents()
+        storageWarning = store.storageWarning
         storeRevision &+= 1
         storeError = nil
+        storeErrorSection = nil
       } catch {
+        approvedAgents = store.approvedAgents()
+        storageWarning = store.storageWarning
+        storeRevision &+= 1
         storeError = SettingsAIAgentsStrings.storeUpdateFailure
+        storeErrorSection = .approvals
       }
     }
 
@@ -515,10 +574,16 @@
       do {
         try store.revokeApproval(id: approvalID)
         approvedAgents = store.approvedAgents()
+        storageWarning = store.storageWarning
         storeRevision &+= 1
         storeError = nil
+        storeErrorSection = nil
       } catch {
+        approvedAgents = store.approvedAgents()
+        storageWarning = store.storageWarning
+        storeRevision &+= 1
         storeError = SettingsAIAgentsStrings.storeUpdateFailure
+        storeErrorSection = .approvals
       }
     }
 
@@ -526,10 +591,16 @@
       do {
         try store.revokeAllApprovals()
         approvedAgents = store.approvedAgents()
+        storageWarning = store.storageWarning
         storeRevision &+= 1
         storeError = nil
+        storeErrorSection = nil
       } catch {
+        approvedAgents = store.approvedAgents()
+        storageWarning = store.storageWarning
+        storeRevision &+= 1
         storeError = SettingsAIAgentsStrings.storeUpdateFailure
+        storeErrorSection = .approvals
       }
     }
 
@@ -613,6 +684,7 @@
 
     private func applyInspection(_ inspection: ShaarCLIInspection) {
       cliInspection = inspection
+      hasCompletedInitialCLIRefresh = true
       copiedPathHint = false
       copiedMCPConfig = false
     }
@@ -777,6 +849,14 @@
             profileRow(profile)
           }
         }
+
+        if model.storeErrorSection == .profiles, let storeError = model.storeError {
+          Text(storeError)
+            .font(.caption)
+            .foregroundStyle(.red)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("settings.agentControl.profileStoreError")
+        }
       } header: {
         Text(SettingsAIAgentsStrings.profilesSectionHeader)
       } footer: {
@@ -818,6 +898,11 @@
 
     private var approvedAgentsSection: some View {
       Section {
+        if let storageWarning = model.storageWarning, !storageWarning.isEmpty {
+          warningCallout(storageWarning)
+            .accessibilityIdentifier("settings.agentControl.storageWarning")
+        }
+
         if model.approvedAgents.isEmpty {
           Text(SettingsAIAgentsStrings.noApprovedAgents)
             .foregroundStyle(.secondary)
@@ -827,11 +912,12 @@
           }
         }
 
-        if let storeError = model.storeError {
+        if model.storeErrorSection == .approvals, let storeError = model.storeError {
           Text(storeError)
             .font(.caption)
             .foregroundStyle(.red)
             .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("settings.agentControl.storeError")
         }
 
         HStack {
@@ -889,11 +975,12 @@
             SettingsAIAgentsStrings.approvalDurationLabel,
             selection: approvalDurationBinding(for: record)
           ) {
-            ForEach(AIAgentApprovalDuration.allCases) { duration in
+            ForEach(record.allowedDurations) { duration in
               Text(duration.title).tag(duration)
             }
           }
           .labelsHidden()
+          .disabled(!record.isEligibleForAlwaysApproval && record.duration == .untilQuit)
           .accessibilityLabel(
             SettingsAIAgentsStrings.approvalDurationAccessibilityLabel(
               agentName: record.displayName)
@@ -951,7 +1038,8 @@
     {
       Binding(
         get: {
-          model.approvedAgents.first(where: { $0.id == record.id })?.permissionLevel
+          _ = model.storeRevision
+          return model.approvedAgents.first(where: { $0.id == record.id })?.permissionLevel
             ?? record.permissionLevel
         },
         set: { model.setPermissionLevel($0, for: record.id) })
@@ -962,7 +1050,9 @@
     {
       Binding(
         get: {
-          model.approvedAgents.first(where: { $0.id == record.id })?.duration ?? record.duration
+          _ = model.storeRevision
+          return model.approvedAgents.first(where: { $0.id == record.id })?.duration
+            ?? record.duration
         },
         set: { model.setApprovalDuration($0, for: record.id) })
     }

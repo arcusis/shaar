@@ -20,6 +20,14 @@ An original vector landscape opens the home page: layered green hills, a winding
 
 The same file defines the two public limitations: `streamingNotice` (this build does not include Google Widevine, so some protected audio and video may not play) and `passkeyNotice` (the Bitwarden extension can open its own passkey prompt, but iCloud Keychain passkeys are not supported). The download page, the changelog and the handbook reuse them, and site tests cover the published links and this guidance. After a deploy, verify the public pages, release links and the desktop and mobile layouts. See [[Shaar_0.3_Releases]].
 
+## Page headers and Cloudflare
+
+Cloudflare can add scripts to the HTML it proxies: the Web Analytics beacon and JavaScript detections. The content policy blocks both, but each page then logs errors and contradicts the site's "no analytics scripts" statement (#3976). `_headers` therefore sends `Cache-Control: no-transform` with every page, which Cloudflare documents as an opt-out for both. It also stops edge compression, so pages are sent uncompressed (the home page is 42 KB instead of 9 KB) while `/assets/*` keeps the default header and stays compressed. `pnpm check:served` requests pages as a browser does and fails on any script the build did not add. Plain requests do not receive the beacon.
+
+## Narrow screens
+
+Tables on the legal pages keep words whole on phones and tablets and scroll sideways inside their own area, with an edge shadow while columns are hidden. Screens up to 30rem wide get `art/shaar-small.webp` through a `<picture>` element (#3978). `srcset` with `sizes` would not help phones with a 3x screen, because the landscape is wider than the screen and they would still choose the desktop file.
+
 ## Mac App Store status
 
 `appStore` in `website/src/content.ts` holds the store status shown on the home hero, the download page and the handbook. Apple's App Store badge may only link to an app that is live (before release Apple only offers a pre-order badge), so while Shaar is in App Review the site shows a plain text pill, "Coming soon to the Mac App Store", with no Apple logo. After approval, replace it with Apple's official "Download on the Mac App Store" badge linking to the app page; a site test guards against an early badge or store link. See [[App_Store_Listing]].

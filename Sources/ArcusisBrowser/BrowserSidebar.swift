@@ -282,9 +282,9 @@ struct BrowserSidebar: View {
     .zIndex(1)
     .onChange(of: store.session.selectedSpaceID) { _, _ in
       folderDraft = nil
-      cancelFolderHover()
+      clearDropTargets()
     }
-    .onDisappear { cancelFolderHover() }
+    .onDisappear { clearDropTargets() }
     .onAppear {
       if folderDraft != nil { folderNameIsFocused = true }
     }
@@ -800,6 +800,14 @@ struct BrowserSidebar: View {
     folderHoverDeadline = nil
   }
 
+  private func clearDropTargets() {
+    targetedTab = nil
+    targetedTabIntent = nil
+    targetedSection = nil
+    targetedFolder = nil
+    cancelFolderHover()
+  }
+
   private func folderDraftRow(depth: Int) -> some View {
     let cancelLabel = folderDraft?.cancelAccessibilityLabel ?? ShellL10n.string("Cancel")
     return HStack(spacing: 8) {
@@ -1101,6 +1109,9 @@ struct BrowserSidebar: View {
           onDrop: { item, point, createFolder in
             handleTabRowDrop(
               item, onto: tab, in: space, index: index, at: point, createFolder: createFolder)
+          },
+          onFileDrop: { providers in
+            BrowserExternalDrop.receive(providers) { store.perform(.open($0)) }
           }
         )
       )
@@ -1413,22 +1424,39 @@ enum SidebarTabDropIntent: Equatable {
 }
 
 private struct SidebarTabRowDropDelegate: DropDelegate {
-  static let acceptedTypes: [UTType] = [SidebarTransfer.contentType, .url]
+  static let acceptedTypes: [UTType] = [SidebarTransfer.contentType, .url, .fileURL]
 
   let onHover: @MainActor (CGPoint) -> Void
   let onExit: @MainActor () -> Void
   let consumeFolderDropReady: @MainActor (CGPoint) -> Bool
   let onDrop: @MainActor (SidebarTransfer, CGPoint, Bool) -> Bool
+  let onFileDrop: @MainActor ([NSItemProvider]) -> Bool
+
+  private static func isFileOnlyDrop(_ info: DropInfo) -> Bool {
+    info.hasItemsConforming(to: [.fileURL])
+      && !info.hasItemsConforming(to: [SidebarTransfer.contentType])
+  }
 
   func validateDrop(info: DropInfo) -> Bool {
-    info.itemProviders(for: Self.acceptedTypes).count == 1
+    if Self.isFileOnlyDrop(info) {
+      return BrowserExternalDrop.canReceive(info.itemProviders(for: [.fileURL]))
+    }
+    return info.itemProviders(for: Self.acceptedTypes).count == 1
   }
 
   func dropEntered(info: DropInfo) {
+    if Self.isFileOnlyDrop(info) {
+      onExit()
+      return
+    }
     onHover(info.location)
   }
 
   func dropUpdated(info: DropInfo) -> DropProposal? {
+    if Self.isFileOnlyDrop(info) {
+      onExit()
+      return DropProposal(operation: .copy)
+    }
     onHover(info.location)
     return DropProposal(operation: .move)
   }
@@ -1438,6 +1466,11 @@ private struct SidebarTabRowDropDelegate: DropDelegate {
   }
 
   func performDrop(info: DropInfo) -> Bool {
+    if Self.isFileOnlyDrop(info) {
+      let providers = info.itemProviders(for: [.fileURL])
+      onExit()
+      return onFileDrop(providers)
+    }
     let providers = info.itemProviders(for: Self.acceptedTypes)
     guard providers.count == 1, let provider = providers.first else {
       onExit()

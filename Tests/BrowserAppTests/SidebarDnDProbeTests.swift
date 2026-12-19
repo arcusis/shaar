@@ -113,6 +113,12 @@ private final class OffscreenSidebarDrag: NSObject, NSDraggingInfo {
       forType: NSPasteboard.PasteboardType("com.arcusis.browser.sidebar-item"))
   }
 
+  init(window: NSWindow, fileURL: URL) {
+    draggingDestinationWindow = window
+    super.init()
+    draggingPasteboard.writeObjects([fileURL as NSURL])
+  }
+
   func slideDraggedImage(to point: NSPoint) {}
   nonisolated override func namesOfPromisedFilesDropped(atDestination destination: URL) -> [String]?
   { nil }
@@ -874,5 +880,92 @@ extension SidebarDnDProbeTests {
     #expect(store.session.selectedSpace.folders.isEmpty)
     #expect(store.session.selectedSpace.splits.isEmpty)
     #expect(store.session.selectedSpace.tabs.map(\.id) == [second, first])
+  }
+
+  @Test func fileURLDropOnTabRowCopiesAndOpensWithoutSplitHover() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let file = root.appending(path: "dropped.html")
+    try Data("<h1>Dropped</h1>".utf8).write(to: file)
+    let expectedURL = file.resolvingSymlinksInPath().standardizedFileURL
+
+    let store = BrowserStore()
+    let existing = store.session.open(URL(string: "https://existing.example")!)!
+    store.togglePin(existing)
+    let mounted = OffscreenSidebarMount(store: store, reduced: true)
+    defer { mounted.close() }
+    try await mounted.settle()
+
+    let target = try #require(
+      mounted.receivers
+        .filter { abs($0.bounds.height - 34) < 1 }
+        .min {
+          $0.convert($0.bounds, to: mounted.host).minY
+            < $1.convert($1.bounds, to: mounted.host).minY
+        })
+
+    let info = OffscreenSidebarDrag(window: mounted.window, fileURL: file)
+    info.location = target.convert(CGPoint(x: target.bounds.midX, y: 17), to: nil)
+    let entered = target.draggingEntered(info)
+    let updated = target.draggingUpdated(info)
+    try await Task.sleep(for: .milliseconds(750))
+    try await mounted.settle()
+    let painted = try await mounted.renderedText()
+    #expect(!entered.isEmpty && !entered.contains(.move))
+    #expect(updated == .copy)
+    #expect(!painted.contains("Split with"), "file drop must not show Split with: \(painted)")
+    #expect(
+      !painted.contains("Create folder"),
+      "file drop must not trigger folder creation: \(painted)")
+
+    let prepared = target.prepareForDragOperation(info)
+    let performed = prepared && target.performDragOperation(info)
+    try await Task.sleep(for: .milliseconds(250))
+    target.draggingExited(info)
+    #expect(performed)
+    #expect(store.session.selectedSpace.folders.isEmpty)
+    #expect(store.session.selectedSpace.splits.isEmpty)
+    #expect(store.session.selectedSpace.tabs.count == 2)
+    #expect(store.session.selectedSpace.tabs.contains { $0.id == existing })
+    #expect(store.session.selectedSpace.tabs.contains { $0.url == expectedURL })
+  }
+
+  @Test func switchingSpacesClearsTabRowDropIndicator() async throws {
+    let store = BrowserStore()
+    let initialSpace = store.session.selectedSpaceID
+    let otherSpace = try #require(store.session.spaces.first { $0.id != initialSpace })
+    _ = store.session.open(URL(string: "https://first.example")!)
+    let second = try #require(store.session.open(URL(string: "https://second.example")!))
+    let mounted = OffscreenSidebarMount(store: store, reduced: true)
+    defer { mounted.close() }
+    try await mounted.settle()
+
+    let target = try #require(
+      mounted.receivers
+        .filter { abs($0.bounds.height - 34) < 1 }
+        .min {
+          $0.convert($0.bounds, to: mounted.host).minY
+            < $1.convert($1.bounds, to: mounted.host).minY
+        })
+
+    let transfer = store.beginTabDrag(second, spaceID: initialSpace, fromSplitPane: false)
+    let info = try OffscreenSidebarDrag(window: mounted.window, item: transfer)
+    info.location = target.convert(CGPoint(x: target.bounds.midX, y: 17), to: nil)
+    #expect(!target.draggingEntered(info).isEmpty)
+    _ = target.draggingUpdated(info)
+    try await mounted.settle()
+    let hovered = try await mounted.renderedText()
+    #expect(hovered.contains("Split with"), "hover must show Split with before switching spaces")
+
+    store.perform(.space(otherSpace.id))
+    try await mounted.settle()
+    store.perform(.space(initialSpace))
+    try await mounted.settle()
+    let afterSwitch = try await mounted.renderedText()
+    #expect(
+      !afterSwitch.contains("Split with"),
+      "switching spaces must clear stuck Split with indicator: \(afterSwitch)")
+    target.draggingExited(info)
   }
 }

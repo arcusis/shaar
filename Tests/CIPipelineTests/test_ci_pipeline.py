@@ -729,7 +729,7 @@ class PipelineGateTests(unittest.TestCase):
         results = {name: {"result": "success"} for name in ("plan", "fast", "dependency-review")}
         results.update({name: {"result": native} for name in (
             "python-tests", "build", "coverage", "visuals", "localization", "localization-captures", "engine",
-            "shipping", "codeql", "inspector-contracts", "basic-browsing",
+            "private-window", "shipping", "codeql", "inspector-contracts", "basic-browsing",
             "shaar-engine-simulation",
         )})
         results.update({name: {"result": nightly} for name in ("sanitizers", "dead-code")})
@@ -737,8 +737,8 @@ class PipelineGateTests(unittest.TestCase):
         return results
 
     def test_full_pipeline_rejects_failed_cancelled_skipped_or_missing_stage(self):
-        for stage in ("engine", "shaar-engine-simulation", "localization", "localization-captures",
-                      "inspector-contracts", "basic-browsing"):
+        for stage in ("engine", "private-window", "shaar-engine-simulation", "localization",
+                      "localization-captures", "inspector-contracts", "basic-browsing"):
             for result in ("failure", "cancelled", "skipped", None):
                 with self.subTest(stage=stage, result=result):
                     needs = self.results()
@@ -757,7 +757,7 @@ class PipelineGateTests(unittest.TestCase):
         self.assertEqual(GATE.advisory_stages(None), set())
 
     def test_core_stages_can_never_be_advisory(self):
-        for stage in ("fast", "dependency-review", "codeql", "build"):
+        for stage in ("fast", "dependency-review", "codeql", "build", "private-window"):
             with self.subTest(stage=stage):
                 needs = self.results()
                 needs[stage]["result"] = "failure"

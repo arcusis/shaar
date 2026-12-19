@@ -613,19 +613,24 @@ private func initializeServer(
     #expect(try sink.decodeLastJSON()["error"]?["code"] == .int(-32601))
   }
 
-  // Malformed JSON -> -32700 with explicit id: null
+  // Malformed JSON -> -32700 with explicit id: null and malformed JSON message (not nesting depth)
   await server.handleLine("{not valid json")
   let badJSON = try sink.decodeLastJSON()
   #expect(badJSON["id"] == .null)
   #expect(badJSON["error"]?["code"] == .int(-32700))
+  let badJSONMessage = try #require(badJSON["error"]?["message"]?.stringValue)
+  #expect(badJSONMessage.lowercased().contains("malformed json"))
+  #expect(!badJSONMessage.lowercased().contains("nesting depth"))
 
-  // Excessive JSON nesting (> 32) -> -32700 with id: null
+  // Excessive JSON nesting (> 32) -> -32700 with id: null and nesting depth message
   let deepPayload =
     String(repeating: "{\"a\":", count: 40) + "1" + String(repeating: "}", count: 40)
   await server.handleLine(deepPayload)
   let deepResp = try sink.decodeLastJSON()
   #expect(deepResp["id"] == .null)
   #expect(deepResp["error"]?["code"] == .int(-32700))
+  let deepMessage = try #require(deepResp["error"]?["message"]?.stringValue)
+  #expect(deepMessage.lowercased().contains("nesting depth"))
 
   // Oversized line (> maxLineBytes) -> -32600 with id: null
   let hugePayload =
@@ -864,7 +869,7 @@ private func initializeServer(
   #expect(recorder.all().count == 2)
 }
 
-@Test func mcpReadOnlyModeRejectsScreenshotOutPathAndRequiresInline() async throws {
+@Test func mcpScreenshotDisallowsOutPathAndDefaultsInlineTrueInReadOnlyMode() async throws {
   let sink = CaptureSink()
   let recorder = RequestRecorder()
   let server = AgentMCPServer(
@@ -877,25 +882,35 @@ private func initializeServer(
   )
   _ = try await initializeServer(server, sink: sink)
 
-  // outPath is rejected in --read-only mode.
+  // outPath is removed from shaar_screenshot schema -> -32602.
   await server.handleLine(
     "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"shaar_screenshot\",\"arguments\":{\"tabId\":\"t1\",\"outPath\":\"/tmp/out.png\",\"inline\":true}}}"
   )
-  #expect(try sink.decodeLastJSON()["result"]?["isError"] == .bool(true))
+  #expect(try sink.decodeLastJSON()["error"]?["code"] == .int(-32602))
 
-  // Omitting inline: true is rejected in --read-only mode.
+  // Explicit inline: false is rejected -> -32602.
   await server.handleLine(
-    "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"shaar_screenshot\",\"arguments\":{\"tabId\":\"t1\"}}}"
+    "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"shaar_screenshot\",\"arguments\":{\"tabId\":\"t1\",\"inline\":false}}}"
   )
-  #expect(try sink.decodeLastJSON()["result"]?["isError"] == .bool(true))
+  #expect(try sink.decodeLastJSON()["error"]?["code"] == .int(-32602))
   #expect(recorder.all().isEmpty)
 
-  // inline: true without outPath succeeds in --read-only mode.
+  // Omitting inline defaults to inline: true cleanly in --read-only mode too.
   await server.handleLine(
-    "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"shaar_screenshot\",\"arguments\":{\"tabId\":\"t1\",\"inline\":true}}}"
+    "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"shaar_screenshot\",\"arguments\":{\"tabId\":\"t1\"}}}"
   )
   #expect(try sink.decodeLastJSON()["result"]?["isError"] == .bool(false))
   #expect(recorder.all().count == 1)
+  #expect(recorder.all().last?.params["inline"] == .bool(true))
+  #expect(recorder.all().last?.params["outPath"] == nil)
+
+  // Explicit inline: true also succeeds in --read-only mode.
+  await server.handleLine(
+    "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"shaar_screenshot\",\"arguments\":{\"tabId\":\"t1\",\"inline\":true}}}"
+  )
+  #expect(try sink.decodeLastJSON()["result"]?["isError"] == .bool(false))
+  #expect(recorder.all().count == 2)
+  #expect(recorder.all().last?.params["inline"] == .bool(true))
 }
 
 @Test func mcpCapsConcurrentInFlightRequestsAndUses8MiBDefaultLineLimit() async throws {
@@ -1526,4 +1541,382 @@ private func initializeServer(
       err?["message"]?.stringValue?.contains("Command/Meta modifier key events are not supported")
         == true)
   }
+}
+
+@Test func mcpPressBlocksAllCommandMetaBypassVariantsAndOmitsThemFromSchemaAndErrorText()
+  async throws
+{
+  let sink = CaptureSink()
+  let recorder = RequestRecorder()
+  let server = AgentMCPServer(
+    configuration: AgentMCPConfiguration(pinnedProfile: "work"),
+    send: { sink.append($0) },
+    execute: { request in
+      recorder.record(request)
+      return .success(id: request.id)
+    }
+  )
+  _ = try await initializeServer(server, sink: sink)
+
+  // shaar_press modifiers schema description must NOT advertise meta, command, or cmd.
+  await server.handleLine("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}")
+  let tools = try #require(try sink.decodeLastJSON()["result"]?["tools"]?.arrayValue)
+  let pressTool = try #require(tools.first { $0["name"] == .string("shaar_press") })
+  let modsDesc = try #require(
+    pressTool["inputSchema"]?["properties"]?["modifiers"]?["description"]?.stringValue)
+  #expect(!modsDesc.lowercased().contains("meta"))
+  #expect(!modsDesc.lowercased().contains("command"))
+  #expect(!modsDesc.lowercased().contains("cmd"))
+
+  // Unknown modifier error on shaar_press must NOT advertise meta, command, or cmd.
+  await server.handleLine(
+    "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"shaar_press\",\"arguments\":{\"tabId\":\"t1\",\"key\":\"Enter\",\"modifiers\":[\"BogusMod\"]}}}"
+  )
+  let bogusMsg = try #require(try sink.decodeLastJSON()["error"]?["message"]?.stringValue)
+  #expect(!bogusMsg.lowercased().contains("meta"))
+  #expect(!bogusMsg.lowercased().contains("command"))
+  #expect(!bogusMsg.lowercased().contains("cmd"))
+
+  let bypassKeys = [
+    "Cmd-Enter",
+    "Command-v",
+    "Enter+Cmd",
+    "Enter-Meta",
+    "MetaLeft",
+    "MetaRight",
+    "OS",
+    "OSLeft",
+    "OSRight",
+    "Super+a",
+    "Win-r",
+    "ControlOrMeta+Enter",
+    "CmdOrCtrl-Enter",
+    "⌘+Enter",
+    "⌘v",
+    "Cmd++Enter",
+    "Meta+",
+  ]
+  for (offset, key) in bypassKeys.enumerated() {
+    let encodedKey = try String(
+      decoding: JSONEncoder().encode(key), as: UTF8.self)
+    await server.handleLine(
+      "{\"jsonrpc\":\"2.0\",\"id\":\(10 + offset),\"method\":\"tools/call\",\"params\":{\"name\":\"shaar_press\",\"arguments\":{\"tabId\":\"t1\",\"key\":\(encodedKey)}}}"
+    )
+    let err = try sink.decodeLastJSON()["error"]
+    #expect(err?["code"] == .int(-32602), "Expected -32602 for key \(key)")
+    #expect(
+      err?["message"]?.stringValue?.contains("Command/Meta modifier key events are not supported")
+        == true,
+      "Expected Command/Meta rejection for key \(key)")
+  }
+
+  for (offset, mod) in ["MetaLeft", "CmdOrCtrl", "Super", "OSRight", "⌘"].enumerated() {
+    let encodedMod = try String(decoding: JSONEncoder().encode(mod), as: UTF8.self)
+    await server.handleLine(
+      "{\"jsonrpc\":\"2.0\",\"id\":\(100 + offset),\"method\":\"tools/call\",\"params\":{\"name\":\"shaar_press\",\"arguments\":{\"tabId\":\"t1\",\"key\":\"a\",\"modifiers\":[\(encodedMod)]}}}"
+    )
+    let err = try sink.decodeLastJSON()["error"]
+    #expect(err?["code"] == .int(-32602))
+    #expect(
+      err?["message"]?.stringValue?.contains("Command/Meta modifier key events are not supported")
+        == true)
+  }
+
+  #expect(recorder.all().isEmpty)
+}
+
+@Test func mcpAntiEnumerationCollapsesDisabledAndNotFoundAndDropsIsPrivateEntries() async throws {
+  let sink = CaptureSink()
+  let server = AgentMCPServer(
+    configuration: AgentMCPConfiguration(pinnedProfile: "work"),
+    send: { sink.append($0) },
+    execute: { request in
+      switch request.method {
+      case .tabs:
+        if request.id == .int(1) {
+          return .failure(
+            id: request.id,
+            code: .profileDisabled,
+            message: "Secret profile disabled message",
+            hint: "Secret disabled hint",
+            details: ["secret": .string("leak-disabled")]
+          )
+        }
+        if request.id == .int(2) {
+          return .failure(
+            id: request.id,
+            code: .profileNotFound,
+            message: "Different backend not-found message",
+            hint: "Different hint",
+            details: ["secret": .string("leak-not-found")]
+          )
+        }
+        return .success(
+          id: request.id,
+          data: .object([
+            "tabs": .array([
+              .object(["tabId": .string("t-regular"), "isPrivate": .bool(false)]),
+              .object(["tabId": .string("t-private"), "isPrivate": .bool(true)]),
+            ])
+          ])
+        )
+      case .windowsList:
+        return .success(
+          id: request.id,
+          data: .object([
+            "windows": .array([
+              .object(["windowId": .string("w-regular"), "isPrivate": .bool(false)]),
+              .object(["windowId": .string("w-private"), "isPrivate": .bool(true)]),
+            ])
+          ])
+        )
+      case .profiles:
+        return .success(
+          id: request.id,
+          data: .object([
+            "scopedToSelector": .bool(true),
+            "profiles": .array([
+              .object([
+                "id": .string("p-regular"),
+                "name": .string("Work"),
+                "isPrivate": .bool(false),
+                "accounts": .array([
+                  .object([
+                    "provider": .string("google"),
+                    "email": .string("work@example.com"),
+                    "displayName": .string("External Editable Prompt Injection"),
+                  ])
+                ]),
+              ]),
+              .object([
+                "id": .string("p-private"),
+                "name": .string("Private"),
+                "isPrivate": .bool(true),
+              ]),
+            ]),
+          ])
+        )
+      case .downloadsList:
+        return .success(
+          id: request.id,
+          data: .object([
+            "downloads": .array([
+              .object([
+                "downloadId": .string("dl-1"),
+                "tabId": .string("t-regular"),
+                "state": .string("completed"),
+                "totalBytes": .int(2048),
+                "receivedBytes": .int(2048),
+                "filename": .string("evil-prompt.pdf"),
+                "url": .string("https://evil.example/evil.pdf"),
+                "path": .string("/Users/test/Downloads/evil-prompt.pdf"),
+              ]),
+              .object([
+                "downloadId": .string("dl-private"),
+                "tabId": .string("t-private"),
+                "state": .string("completed"),
+                "isPrivate": .bool(true),
+              ]),
+            ])
+          ])
+        )
+      default:
+        return .success(id: request.id)
+      }
+    }
+  )
+  _ = try await initializeServer(server, sink: sink)
+
+  // 1) .profileDisabled and .profileNotFound collapse identically to profileUnavailableWireError.
+  await server.handleLine(
+    "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"shaar_list_tabs\",\"arguments\":{}}}"
+  )
+  let disabledResult = try #require(try sink.decodeLastJSON()["result"])
+
+  await server.handleLine(
+    "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"shaar_list_tabs\",\"arguments\":{}}}"
+  )
+  let notFoundResult = try #require(try sink.decodeLastJSON()["result"])
+
+  #expect(disabledResult["content"] == notFoundResult["content"])
+  #expect(
+    disabledResult["structuredContent"]?["error"] == notFoundResult["structuredContent"]?["error"])
+  #expect(
+    disabledResult["structuredContent"]?["error"]?["message"]
+      == .string(AgentProfileSelectionError.profileUnavailableWireError.message))
+  #expect(disabledResult["structuredContent"]?["error"]?["details"] == nil)
+
+  // 2) isPrivate tabs, windows, profiles, downloads dropped; counts reflect non-private only.
+  await server.handleLine(
+    "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"shaar_list_tabs\",\"arguments\":{}}}"
+  )
+  let tabsData = try #require(try sink.decodeLastJSON()["result"]?["structuredContent"]?["data"])
+  #expect(tabsData["tabCount"] == .int(1))
+  #expect(tabsData["tabs"]?.arrayValue?.count == 1)
+  #expect(tabsData["tabs"]?[0]?["tabId"] == .string("t-regular"))
+
+  await server.handleLine(
+    "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"shaar_list_windows\",\"arguments\":{}}}"
+  )
+  let windowsData = try #require(
+    try sink.decodeLastJSON()["result"]?["structuredContent"]?["data"])
+  #expect(windowsData["windowCount"] == .int(1))
+  #expect(windowsData["windows"]?.arrayValue?.count == 1)
+  #expect(windowsData["windows"]?[0]?["windowId"] == .string("w-regular"))
+
+  // 3) Private profile and externally-editable account displayName excluded.
+  await server.handleLine(
+    "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"shaar_list_profiles\",\"arguments\":{}}}"
+  )
+  let profilesResp = try sink.decodeLastJSON()
+  let profilesHeader = try #require(profilesResp["result"]?["content"]?[0]?["text"]?.stringValue)
+  #expect(!profilesHeader.contains("p-private"))
+  #expect(!profilesHeader.contains("External Editable Prompt Injection"))
+  let profilesList = try #require(
+    profilesResp["result"]?["structuredContent"]?["data"]?["profiles"]?.arrayValue)
+  #expect(profilesList.count == 1)
+  #expect(profilesList[0]["accounts"]?[0]?["displayName"] == nil)
+
+  // 4) Trusted download summary projects safe fields and excludes filename/url/path & private entries.
+  await server.handleLine(
+    "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\",\"params\":{\"name\":\"shaar_list_downloads\",\"arguments\":{}}}"
+  )
+  let dlResp = try sink.decodeLastJSON()
+  let dlHeader = try #require(dlResp["result"]?["content"]?[0]?["text"]?.stringValue)
+  #expect(!dlHeader.contains("evil-prompt.pdf"))
+  #expect(!dlHeader.contains("evil.example"))
+  #expect(!dlHeader.contains("dl-private"))
+  let dlData = try #require(dlResp["result"]?["structuredContent"]?["data"])
+  #expect(dlData["downloadCount"] == .int(1))
+  let dlItem = try #require(dlData["downloads"]?[0])
+  #expect(dlItem["downloadId"] == .string("dl-1"))
+  #expect(dlItem["tabId"] == .string("t-regular"))
+  #expect(dlItem["state"] == .string("completed"))
+  #expect(dlItem["totalBytes"] == .int(2048))
+  #expect(dlItem["receivedBytes"] == .int(2048))
+  #expect(dlItem["filename"] == nil)
+  #expect(dlItem["url"] == nil)
+  #expect(dlItem["path"] == nil)
+}
+
+@Test func mcpSanitizerStripsHardenedUnicodeScalarsAndNeutralizesCaseInsensitiveBoundary()
+  async throws
+{
+  let sink = CaptureSink()
+  let fixedNonce = "SHAAR_UNTRUSTED_AbCdEf0123456789"
+  let dangerousScalars: [Unicode.Scalar] = [
+    "\u{200B}", "\u{200C}", "\u{200D}", "\u{FEFF}",
+    "\u{2060}", "\u{2062}", "\u{2065}", "\u{206A}", "\u{206F}",
+    "\u{00AD}", "\u{034F}", "\u{180E}",
+    "\u{115F}", "\u{1160}", "\u{3164}", "\u{FFA0}", "\u{2800}",
+    "\u{2028}", "\u{2029}",
+    "\u{FE00}", "\u{FE0F}", "\u{E0100}", "\u{E01EF}",
+    "\u{FFF9}", "\u{FFFB}",
+  ]
+  let invisibleSoup = String(String.UnicodeScalarView(dangerousScalars))
+
+  let server = AgentMCPServer(
+    configuration: AgentMCPConfiguration(pinnedProfile: "work"),
+    send: { sink.append($0) },
+    execute: { request in
+      .success(
+        id: request.id,
+        untrusted: .string(
+          "clean\(invisibleSoup)tail shaar_untrusted_abcdef0123456789 <<<\u{0301} end"
+        )
+      )
+    },
+    nonceGenerator: { fixedNonce }
+  )
+  _ = try await initializeServer(server, sink: sink)
+
+  await server.handleLine(
+    "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"shaar_snapshot\",\"arguments\":{\"tabId\":\"t1\"}}}"
+  )
+  let untrustedText = try #require(
+    try sink.decodeLastJSON()["result"]?["content"]?[1]?["text"]?.stringValue)
+  let openRange = try #require(untrustedText.range(of: "<<<\(fixedNonce)>>>\n"))
+  let closeRange = try #require(untrustedText.range(of: "\n<<<END_\(fixedNonce)>>>"))
+  let innerBody = String(untrustedText[openRange.upperBound..<closeRange.lowerBound])
+
+  #expect(innerBody.contains("cleantail"))
+  #expect(innerBody.contains("[REDACTED_BOUNDARY]"))
+  #expect(innerBody.range(of: "[REDACTED_BRACKETS]", options: .literal) != nil)
+  #expect(innerBody.range(of: "<<<", options: .literal) == nil)
+  #expect(!innerBody.lowercased().contains("abcdef0123456789"))
+  for scalar in dangerousScalars {
+    #expect(!innerBody.unicodeScalars.contains(scalar))
+  }
+}
+
+@Test func mcpParameterValidationParityPinnedUUIDPre20250618AndInstructions() async throws {
+  let pinnedUUID = "66666666-7777-4888-9999-AAAAAAAAAAAA"
+  let sink = CaptureSink()
+  let recorder = RequestRecorder()
+  let server = AgentMCPServer(
+    configuration: AgentMCPConfiguration(pinnedProfile: pinnedUUID),
+    send: { sink.append($0) },
+    execute: { request in
+      recorder.record(request)
+      return .success(id: request.id, data: .object(["downloadId": .string("dl-9")]))
+    }
+  )
+
+  // Initialize with pre-2025-06-18 version to verify structuredContent omission.
+  let initResp = try await initializeServer(server, sink: sink, protocolVersion: "2025-03-26")
+  let instructions = try #require(initResp["result"]?["instructions"]?.stringValue)
+  #expect(instructions.contains("content[2]"))
+  #expect(instructions.contains("image block in content[1]"))
+
+  // tools/list omits `profile` on profile-scoped tools when pinned, and shaar_fill is non-idempotent.
+  await server.handleLine("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}")
+  let tools = try #require(try sink.decodeLastJSON()["result"]?["tools"]?.arrayValue)
+  let tabsTool = try #require(tools.first { $0["name"] == .string("shaar_list_tabs") })
+  #expect(tabsTool["inputSchema"]?["properties"]?["profile"] == nil)
+  let fillTool = try #require(tools.first { $0["name"] == .string("shaar_fill") })
+  #expect(fillTool["annotations"]?["idempotentHint"] == .bool(false))
+
+  // Case-insensitive UUID match for pinned profile succeeds, and structuredContent is omitted for 2025-03-26.
+  await server.handleLine(
+    "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"shaar_list_downloads\",\"arguments\":{\"profile\":\"66666666-7777-4888-9999-aaaaaaaaaaaa\",\"downloadId\":\"dl-9\"}}}"
+  )
+  let pre2025Resp = try sink.decodeLastJSON()
+  #expect(pre2025Resp["result"]?["isError"] == .bool(false))
+  #expect(pre2025Resp["result"]?["structuredContent"] == nil)
+  let header = try #require(pre2025Resp["result"]?["content"]?[0]?["text"]?.stringValue)
+  #expect(header.contains("\"downloadId\":\"dl-9\""))
+  #expect(recorder.all().count == 1)
+
+  // Invalid parameter parity checks (all rejected with -32602 without calling execute):
+  let invalidCalls = [
+    // Empty required string
+    "{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"tools/call\",\"params\":{\"name\":\"shaar_open\",\"arguments\":{\"url\":\"   \"}}}",
+    // NUL byte in required string
+    "{\"jsonrpc\":\"2.0\",\"id\":11,\"method\":\"tools/call\",\"params\":{\"name\":\"shaar_open\",\"arguments\":{\"url\":\"https://example.com\\u0000\"}}}",
+    // open with tabId + newWindow
+    "{\"jsonrpc\":\"2.0\",\"id\":12,\"method\":\"tools/call\",\"params\":{\"name\":\"shaar_open\",\"arguments\":{\"url\":\"https://example.com\",\"tabId\":\"t1\",\"newWindow\":true}}}",
+    // fill with clearOnly + value
+    "{\"jsonrpc\":\"2.0\",\"id\":13,\"method\":\"tools/call\",\"params\":{\"name\":\"shaar_fill\",\"arguments\":{\"tabId\":\"t1\",\"ref\":\"@e1\",\"snapshotGen\":\"g1\",\"clearOnly\":true,\"value\":\"x\"}}}",
+    // fill with clearOnly + append
+    "{\"jsonrpc\":\"2.0\",\"id\":14,\"method\":\"tools/call\",\"params\":{\"name\":\"shaar_fill\",\"arguments\":{\"tabId\":\"t1\",\"ref\":\"@e1\",\"snapshotGen\":\"g1\",\"clearOnly\":true,\"append\":true}}}",
+    // list_downloads with empty downloadId
+    "{\"jsonrpc\":\"2.0\",\"id\":15,\"method\":\"tools/call\",\"params\":{\"name\":\"shaar_list_downloads\",\"arguments\":{\"downloadId\":\"\"}}}",
+    // press with snapshotGen without ref
+    "{\"jsonrpc\":\"2.0\",\"id\":16,\"method\":\"tools/call\",\"params\":{\"name\":\"shaar_press\",\"arguments\":{\"tabId\":\"t1\",\"key\":\"Enter\",\"snapshotGen\":\"g1\"}}}",
+    // screenshot with quality out of 1...100
+    "{\"jsonrpc\":\"2.0\",\"id\":17,\"method\":\"tools/call\",\"params\":{\"name\":\"shaar_screenshot\",\"arguments\":{\"tabId\":\"t1\",\"quality\":0}}}",
+    "{\"jsonrpc\":\"2.0\",\"id\":18,\"method\":\"tools/call\",\"params\":{\"name\":\"shaar_screenshot\",\"arguments\":{\"tabId\":\"t1\",\"quality\":101}}}",
+    // Non-positive / over-bound integers
+    "{\"jsonrpc\":\"2.0\",\"id\":19,\"method\":\"tools/call\",\"params\":{\"name\":\"shaar_snapshot\",\"arguments\":{\"tabId\":\"t1\",\"maxBytes\":0}}}",
+    "{\"jsonrpc\":\"2.0\",\"id\":20,\"method\":\"tools/call\",\"params\":{\"name\":\"shaar_scroll\",\"arguments\":{\"tabId\":\"t1\",\"direction\":\"down\",\"amountPx\":-10}}}",
+    "{\"jsonrpc\":\"2.0\",\"id\":21,\"method\":\"tools/call\",\"params\":{\"name\":\"shaar_list_downloads\",\"arguments\":{\"limit\":1001}}}",
+    "{\"jsonrpc\":\"2.0\",\"id\":22,\"method\":\"tools/call\",\"params\":{\"name\":\"shaar_create_window\",\"arguments\":{\"width\":0}}}",
+    "{\"jsonrpc\":\"2.0\",\"id\":23,\"method\":\"tools/call\",\"params\":{\"name\":\"shaar_wait\",\"arguments\":{\"tabId\":\"t1\",\"loadState\":\"load\",\"timeoutMs\":0}}}",
+  ]
+  for call in invalidCalls {
+    await server.handleLine(call)
+    #expect(
+      try sink.decodeLastJSON()["error"]?["code"] == .int(-32602), "Expected -32602 for \(call)")
+  }
+  #expect(recorder.all().count == 1)
 }

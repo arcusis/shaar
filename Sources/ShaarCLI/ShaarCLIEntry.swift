@@ -83,22 +83,139 @@ public struct ShaarCLIRunner: Sendable {
     clientFactory: @escaping @Sendable () -> any ShaarRPCClient,
     stderrWriter: @escaping StderrWriter
   ) async -> AgentExitCode {
+    await runDefaultMCP(
+      options: options,
+      clientFactory: clientFactory,
+      stderrWriter: stderrWriter,
+      inputFD: STDIN_FILENO,
+      outputFD: STDOUT_FILENO,
+      errorFD: STDERR_FILENO,
+      installSignalHandlers: true)
+  }
+
+  /// Testable `shaar mcp` adapter with injectable POSIX file descriptors and signal-handler flag.
+  public static func runDefaultMCP(
+    options: CLIMCPOptions,
+    clientFactory: @escaping @Sendable () -> any ShaarRPCClient,
+    stderrWriter: @escaping StderrWriter,
+    inputFD: Int32,
+    outputFD: Int32,
+    errorFD: Int32,
+    installSignalHandlers: Bool,
+    pathCanonicalizer: @escaping PathCanonicalizer = CLIPathCanonicalizer.canonicalizeUploadPath,
+    downloadFileWriter: @escaping FileWriter = { data, path in
+      try SafeFileWriter.writeNewFile(data, to: path, applyQuarantine: true)
+    }
+  ) async -> AgentExitCode {
     _ = stderrWriter
-    let mcpOptions = AgentMCPOptions(
-      profile: options.profileSelector,
-      readOnly: options.readOnly,
-      socketPath: options.socketPath,
-      channel: options.channel.rawValue,
-      verbose: options.verbose)
-    let exitCode = await AgentMCPCommand.run(options: mcpOptions) { request in
+    let exitCode = await AgentMCPCommand.run(
+      options: options,
+      inputFD: inputFD,
+      outputFD: outputFD,
+      errorFD: errorFD,
+      installSignalHandlers: installSignalHandlers
+    ) { request in
+      var effectiveRequest = request
+      var canonicalSaveAs: String?
+
+      if request.method == .upload, case .array(let rawPaths) = request.params["paths"] {
+        var canonicalPaths: [JSONValue] = []
+        canonicalPaths.reserveCapacity(rawPaths.count)
+        for item in rawPaths {
+          guard case .string(let rawPath) = item else { continue }
+          do {
+            canonicalPaths.append(.string(try pathCanonicalizer(rawPath)))
+          } catch let error as CLIArgumentError {
+            return .failure(
+              id: request.id,
+              code: error.code,
+              message: error.message,
+              hint: error.hint)
+          } catch {
+            return .failure(
+              id: request.id,
+              code: .fileAccessRefused,
+              message: "Unable to validate upload file path.")
+          }
+        }
+        var updatedParams = request.params
+        updatedParams["paths"] = .array(canonicalPaths)
+        effectiveRequest = AgentRPCRequest(
+          schemaVersion: request.schemaVersion,
+          id: request.id,
+          method: request.method,
+          profileSelector: request.profileSelector,
+          params: updatedParams,
+          clientHint: request.clientHint)
+      } else if request.method == .downloadWait,
+        case .string(let rawSaveAs) = request.params["saveAs"]
+      {
+        do {
+          let resolved = try SafeFileWriter.canonicalizeNewOutputPath(rawSaveAs)
+          canonicalSaveAs = resolved
+          var updatedParams = request.params
+          updatedParams["saveAs"] = .string(resolved)
+          effectiveRequest = AgentRPCRequest(
+            schemaVersion: request.schemaVersion,
+            id: request.id,
+            method: request.method,
+            profileSelector: request.profileSelector,
+            params: updatedParams,
+            clientHint: request.clientHint)
+        } catch let error as SafeFileWriteError {
+          return .failure(
+            id: request.id,
+            code: error.agentErrorCode,
+            message: error.message)
+        } catch {
+          return .failure(
+            id: request.id,
+            code: .fileAccessRefused,
+            message: "Unable to validate download output file path.")
+        }
+      }
+
       let timeout: Duration
-      if let timeoutMs = request.params["timeoutMs"]?.intValue, timeoutMs > 0 {
+      if let timeoutMs = effectiveRequest.params["timeoutMs"]?.intValue, timeoutMs > 0 {
         timeout = .milliseconds(min(timeoutMs, 300_000)) + Self.serverWaitTransportMargin
       } else {
         timeout = ShaarSocketClient.defaultTimeout
       }
       do {
-        return try await clientFactory().send(request, timeout: timeout)
+        let response = try await clientFactory().send(effectiveRequest, timeout: timeout)
+        if let saveAs = canonicalSaveAs, response.ok,
+          case .object(var dataDict) = response.data
+        {
+          for key in ["dataBase64", "contentBase64"] {
+            if case .string(let encoded) = dataDict[key],
+              let decoded = Data(base64Encoded: encoded)
+            {
+              do {
+                try downloadFileWriter(decoded, saveAs)
+              } catch let error as SafeFileWriteError {
+                return .failure(
+                  id: request.id,
+                  code: error.agentErrorCode,
+                  message: error.message)
+              } catch {
+                return .failure(
+                  id: request.id,
+                  code: .internalError,
+                  message: "Failed to write download output file.")
+              }
+              dataDict.removeValue(forKey: key)
+              dataDict["outputFile"] = .string(saveAs)
+              return AgentRPCResponse(
+                schemaVersion: response.schemaVersion,
+                id: response.id,
+                ok: true,
+                data: .object(dataDict),
+                untrusted: response.untrusted,
+                error: nil)
+            }
+          }
+        }
+        return response
       } catch let error as ShaarSocketClientError {
         return .failure(
           id: request.id,

@@ -868,17 +868,46 @@ struct CLIArgumentParserTests {
     #expect(capturedStdout.withLock { $0 }.isEmpty)
     #expect(capturedStderr.withLock { $0 }.contains("mcp-hook-ran"))
 
-    // Default MCP runner is linked in this build and exits cleanly on EOF without stderr errors
-    let defaultStdout = CaptureBox<Data>(Data())
-    let defaultStderr = CaptureBox<String>("")
+    // Default MCP adapter is linked and exits cleanly on closed pipe EOF without touching live
+    // STDIN_FILENO or process-global signal handlers.
+    let _: ShaarCLIRunner.MCPRunner = ShaarCLIRunner.defaultMCPRunner
+    var stdinFDs: [Int32] = [-1, -1]
+    var stdoutFDs: [Int32] = [-1, -1]
+    var stderrFDs: [Int32] = [-1, -1]
+    #expect(Darwin.pipe(&stdinFDs) == 0)
+    #expect(Darwin.pipe(&stdoutFDs) == 0)
+    #expect(Darwin.pipe(&stderrFDs) == 0)
+    defer {
+      if stdinFDs[0] >= 0 { _ = Darwin.close(stdinFDs[0]) }
+      if stdoutFDs[0] >= 0 { _ = Darwin.close(stdoutFDs[0]) }
+      if stderrFDs[0] >= 0 { _ = Darwin.close(stderrFDs[0]) }
+    }
+    // Close write end of stdin pipe immediately to deliver deterministic EOF.
+    _ = Darwin.close(stdinFDs[1])
+
+    let inputFD = stdinFDs[0]
+    let outputFD = stdoutFDs[1]
+    let errorFD = stderrFDs[1]
     let defaultRunner = ShaarCLIRunner(
       environment: [:],
-      stdoutWriter: { data in defaultStdout.withLock { $0.append(data) } },
-      stderrWriter: { msg in defaultStderr.withLock { $0.append(msg) } })
+      mcpRunner: { options, factory, stderr in
+        await ShaarCLIRunner.runDefaultMCP(
+          options: options,
+          clientFactory: factory,
+          stderrWriter: stderr,
+          inputFD: inputFD,
+          outputFD: outputFD,
+          errorFD: errorFD,
+          installSignalHandlers: false)
+      })
     let defaultExit = await defaultRunner.run(arguments: ["mcp"])
+    _ = Darwin.close(stdoutFDs[1])
+    _ = Darwin.close(stderrFDs[1])
     #expect(defaultExit == .ok)
-    #expect(defaultStdout.withLock { $0 }.isEmpty)
-    #expect(defaultStderr.withLock { $0 }.isEmpty)
+
+    var probeByte: UInt8 = 0
+    #expect(Darwin.read(stdoutFDs[0], &probeByte, 1) == 0)
+    #expect(Darwin.read(stderrFDs[0], &probeByte, 1) == 0)
   }
 
   // MARK: - Profile Required, Duration Parsing, Invalid Flags, Formatting

@@ -1,0 +1,95 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import importlib.util
+from pathlib import Path
+import sys
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[2]
+SPEC = importlib.util.spec_from_file_location("fullscreen_probe", ROOT / "scripts/test-fullscreen.py")
+PROBE = importlib.util.module_from_spec(SPEC)
+sys.modules[SPEC.name] = PROBE
+SPEC.loader.exec_module(PROBE)
+
+
+def case(player, departure, **changes):
+    return {
+        "player": player, "departure": departure, "eligible": True, "granted": True,
+        "transitioned": True, "appFullscreen": True, "windowFullscreen": True,
+        "afterTransition": {"fullscreen": True, "events": ["enter"]},
+        "departureOpensPictureInPicture": True,
+        "afterDeparture": {"fullscreen": False, "events": ["enter", "exit", "pip-open"]}, **changes,
+    }
+
+
+def report(**changes):
+    cases = [case(player, departure) for player in PROBE.PLAYERS for departure in PROBE.DEPARTURES]
+    return {"cases": cases, "onScreenWindows": 0, **changes}
+
+
+def failed(value):
+    return {name for name, passed in PROBE.transition_checks(value).items() if not passed}
+
+
+class FullscreenTransitionVerdictTests(unittest.TestCase):
+    def test_every_case_that_stays_fullscreen_passes(self):
+        self.assertEqual(failed(report()), set())
+
+    def test_page_thrown_out_by_picture_in_picture_fails(self):
+        value = report()
+        value["cases"][0] = case(
+            "div", "covered", appFullscreen=False, windowFullscreen=False,
+            afterTransition={"fullscreen": False, "events": ["enter", "pip-open", "exit"]},
+            departureOpensPictureInPicture=None, afterDeparture=None)
+        self.assertEqual(failed(value), {
+            "div/covered/pageStaysFullscreen", "div/covered/appStaysFullscreen",
+            "div/covered/departureOpensPictureInPicture",
+            "div/covered/departureKeepsPictureInPicture"})
+
+    def test_picture_in_picture_that_flashes_without_ending_fullscreen_fails(self):
+        value = report()
+        value["cases"][0]["afterTransition"]["events"] = ["enter", "pip-open", "pip-close"]
+        self.assertEqual(failed(value), {"div/covered/pageStaysFullscreen"})
+
+    def test_video_that_cannot_open_picture_in_picture_proves_nothing_and_fails(self):
+        value = report()
+        value["cases"][-1]["departureOpensPictureInPicture"] = False
+        self.assertEqual(failed(value), {"iframe/otherSpace/departureOpensPictureInPicture"})
+
+    def test_native_exit_that_closes_picture_in_picture_fails(self):
+        value = report()
+        value["cases"][0]["afterDeparture"]["events"] = ["enter", "exit", "pip-open", "pip-close"]
+        self.assertEqual(failed(value), {"div/covered/departureKeepsPictureInPicture"})
+
+    def test_missing_case_window_on_screen_or_probe_error_fails(self):
+        value = report(onScreenWindows=1, error="Timed out.")
+        value["cases"].pop()
+        failures = failed(value)
+        self.assertLessEqual({"completed", "noWindowOnScreen"}, failures)
+        self.assertEqual(len([name for name in failures if name.startswith("iframe/otherSpace/")]), 7)
+
+    def test_missing_report_fails(self):
+        self.assertIn("completed", failed({}))
+        self.assertFalse(any(PROBE.dom_checks({}).values()))
+
+
+class FullscreenPageTests(unittest.TestCase):
+    def test_iframe_player_is_cross_site_and_receives_the_click_by_delegation(self):
+        page = PROBE.transition_page("iframe", "iframe-covered", 4242)
+        self.assertIn('src="http://localhost:4242/embedded-player"', page)
+        self.assertIn("delegate: 'fullscreen'", page)
+        self.assertNotIn('id="video"', page)
+        self.assertIn('id="video"', PROBE.EMBED_PAGE)
+
+    def test_top_level_players_are_in_the_page(self):
+        for player in ("div", "video"):
+            page = PROBE.transition_page(player, f"{player}-covered", 4242)
+            self.assertIn(f"actions[action]('{player}')", page)
+            self.assertNotIn("<iframe", page)
+
+
+if __name__ == "__main__":
+    unittest.main()

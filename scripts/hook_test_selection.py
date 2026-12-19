@@ -139,6 +139,7 @@ RULES = (
           "scripts/test-server-log.py", "scripts/test-global-extension-install.py",
           "scripts/test-payment-request.py"),
          python=("CIPipelineTests",)),
+    Rule(("scripts/test-fullscreen.py",), python=("CIPipelineTests", "BundleScriptTests")),
     Rule((".github/*",), python=("CIPipelineTests", "ReleaseFeedTests", "EngineMigrationTests")),
     Rule(("ThirdParty/ChromiumEngine/*.json",),
          python=(SOURCE_BUILD, "EnginePatchTests", "EngineBundleTests", "FetchEngineTests",

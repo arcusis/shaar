@@ -17,7 +17,10 @@ struct FullscreenProbe {
   let store: BrowserStore
   let fixture: URL
 
-  /// A legacy backing BrowserView can take a real Space even with its window ordered out.
+  /// Engine 58 is the first that keeps a page's fullscreen inside the hidden window. An older
+  /// backing BrowserView can take a real Space even with its window ordered out.
+  private static let minimumEngine = 58
+
   /// Verify the candidate before loading Chromium, including direct executable invocations.
   static func prepare() throws -> HiddenWindowOrderGuard {
     try verifyCandidate(
@@ -37,15 +40,20 @@ struct FullscreenProbe {
       let pin = try JSONSerialization.jsonObject(
         with: Data(contentsOf: resources.appending(path: "ChromiumEngine/pin.json"))
       ) as? [String: Any],
-      pin["releaseTag"] as? String == "engine-157.0.8103.51-shaar.67",
-      environment["SHAAR_FULLSCREEN_PATCH_SHA256"]
-        == "5b8ff58af9ae71d8c8450734cc1cef88f65fa1e6a0edda45d3359028874b188e"
+      let tag = pin["releaseTag"] as? String, let engine = engineNumber(tag),
+      engine >= minimumEngine
     else { throw Failure("Expected the verified embedded fullscreen engine candidate.") }
     let binary = frameworks.appending(path: "Chromium Framework.framework/Chromium Framework")
     let digest = SHA256.hash(data: try Data(contentsOf: binary, options: .alwaysMapped))
     guard digest.map({ String(format: "%02x", $0) }).joined() == expected else {
       throw Failure("Fullscreen candidate binary changed.")
     }
+  }
+
+  static func engineNumber(_ tag: String) -> Int? {
+    let parts = tag.components(separatedBy: "-shaar.")
+    guard parts.count == 2, parts[0].hasPrefix("engine-") else { return nil }
+    return Int(parts[1])
   }
 
   static func evaluationValue(_ reply: [String: Any]) throws -> String {

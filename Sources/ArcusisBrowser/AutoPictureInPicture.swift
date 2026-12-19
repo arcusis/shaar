@@ -35,7 +35,7 @@ final class AutoPictureInPicture {
   private var awaitingMedia: [UUID: Departure] = [:]
   /// Overlapping enters for one document compete for the same PiP window.
   private var automaticRequests: [UUID: AutomaticRequest] = [:]
-  private var visiblePages: Set<UUID> = []
+  private(set) var visiblePages: Set<UUID> = []
 
   init(engine: Engine) {
     self.engine = engine

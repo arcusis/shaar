@@ -219,6 +219,14 @@ func pressKey(_ code: CGKeyCode, flags: CGEventFlags) throws {
     try post(event)
     usleep(50_000)
   }
+  if !flags.isEmpty {
+    // Clear sticky modifier flags on the HID event source so later clicks are not modified.
+    let reset = CGEvent(keyboardEventSource: eventSource, virtualKey: 0, keyDown: false)
+    reset?.type = .flagsChanged
+    reset?.flags = []
+    try post(reset)
+    usleep(20_000)
+  }
 }
 
 func type(_ text: String) throws {

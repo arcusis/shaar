@@ -1,6 +1,6 @@
 # Shaar 0.3 releases
 
-Shaar 0.3.0 (build 4) was published on 2026-12-09 and Shaar 0.3.1 (build 8) on 2026-12-13. Both run on Chromium 157.0.8103.51 with the Shaar engine layer. The release process is in [[Releasing]]; the engine build is in [[Engine_Source_Build]].
+Shaar 0.3.0 (build 4) was published on 2026-12-09 and Shaar 0.3.1 (build 8) on 2026-12-13. Both run on Chromium 157.0.8103.51 with the Shaar engine layer. This note covers those two releases. The table in [[Releasing]] lists the later ones, and their notes are on [GitHub Releases](https://github.com/arcusis/shaar/releases). The release process is in [[Releasing]]; the engine build is in [[Engine_Source_Build]].
 
 ## Engine tags
 

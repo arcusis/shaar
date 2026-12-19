@@ -4,11 +4,17 @@ Contributions should be focused, documented where needed, and include tests for
 behavior changes. Open an issue to discuss substantial changes before starting
 work.
 
+Bug fixes go into 0.3.x releases and new features into 0.4.0. See
+[Versions](Notebook/Versions.md) for the version numbers and the
+[milestones](https://github.com/arcusis/shaar/milestones) for planned work.
+
 ## Requirements
 
 - macOS 26 or later on Apple silicon
 - Xcode 26 and Swift 6.2 or later
 - Python 3.13 for Python tooling (`.python-version`); stock macOS Python 3.9 cannot import the hook support code
+- `curl` and `jq` for the script that downloads the engine
+- pnpm for the website and the Inspector renderer contracts only
 
 ## Build and test
 
@@ -54,12 +60,13 @@ contracts look for it. Run it with Node 22, as CI does: Playwright 1.58 hangs wh
 browser on Node 26, so the script refuses Node 25 and later. The contracts themselves run on any
 current Node.
 
-Optional tooling has its own hash-pinned
-requirements: `Resources/Installer/requirements.txt` (DMG layout), `marketing/requirements.txt` (website
-screenshots) and `marketing/appstore/requirements.txt` (App Store preview fonts). Install one with the same `pip install --require-hashes --only-binary=:all: -r <file>` command.
+Optional tooling has its own hash-pinned requirements: `Resources/Installer/requirements.txt` (DMG layout), `marketing/requirements.txt` (website
+screenshots) and `marketing/appstore/requirements.txt` (App Store preview fonts). Install one with
+`.venv/bin/python -m pip install --require-hashes --only-binary=:all: -r <file>`.
 
-The engine test requires the pinned engine bundle. Use
-`bash scripts/bundle-app.sh --with-engine` to build an app with that engine.
+`bash scripts/test-engine.sh` downloads the pinned engine and builds its own
+verification app. To build the browser with that engine, use
+`bash scripts/bundle-app.sh --with-engine`.
 Read [Build and Run](Notebook/Build_And_Run.md) and
 [Source and Native Verification](Notebook/Source_And_Native_Verification.md)
 for setup and verification boundaries. Do not include private profiles,
@@ -140,6 +147,13 @@ feat: add profile export
 fix: preserve tab selection on restore
 docs: clarify local engine build
 ```
+
+Commits must be signed. GitHub explains
+[how to sign commits](https://docs.github.com/en/authentication/managing-commit-signature-verification/signing-commits).
+
+Open pull requests against `production`, the default branch. The `CI required`
+check must pass. Pull requests then merge through a merge queue, which runs the
+checks again and squashes the commits into one.
 
 Keep each change reviewable. Describe user-visible behavior, relevant tests, and
 known verification limits in the pull request.

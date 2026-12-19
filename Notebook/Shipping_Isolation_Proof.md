@@ -5,7 +5,7 @@ Two security claims need proof on a bundle shaped like the one users install, no
 - A page cannot navigate to `file:`, `chrome:`, `devtools:` or `javascript:` URLs.
 - A closed private window leaves no browsing data on disk.
 
-`bash scripts/prove-shipping-isolation.sh` proves both on the probe host (the office mini). Run it from a clean checkout of the release commit; it refuses local changes because the receipt names one commit. It also refuses `SHAAR_TEST_SHAAR_ENGINE` and `SHAAR_DISTRIBUTION`, which would switch `bundle-app.sh` to another engine or bundle.
+`bash scripts/prove-shipping-isolation.sh` proves both on the probe host, a separate Mac used for hidden engine probes. Run it from a clean checkout of the release commit; it refuses local changes because the receipt names one commit. It also refuses `SHAAR_TEST_SHAAR_ENGINE` and `SHAAR_DISTRIBUTION`, which would switch `bundle-app.sh` to another engine or bundle.
 
 1. Builds `build/Shaar Verification.app` with `bundle-app.sh --configuration release --with-engine --verification` ([[Verification_Harness]]). This is not `Shaar.app`: it is the release Swift configuration built with `-enable-testing` and `SHAAR_PACKAGE_VERIFICATION_BUILD=1`, with the `ShaarVerification` executable, its own bundle identifier (`com.arcusis.browser.verification`), no update feed and `--mock-keychain`. It embeds the pinned engine and the app's resources.
 2. Copies it to `build/isolation-proof/` and signs the copy with the release signing functions in `scripts/release-signing.sh`, which `release.sh` also uses: inside out, hardened runtime on every bundle and Mach-O file, each Chromium helper with its pinned upstream entitlements, and the app with `Resources/Signing/Shaar.entitlements`. `assert_release_signed` checks every piece of code, as the release does.
@@ -19,15 +19,15 @@ Two security claims need proof on a bundle shaped like the one users install, no
 
 ## Limits
 
-- The mini has no Developer ID certificate, so the proof signs ad hoc. An ad hoc signature has no Team ID, and the hardened runtime's library validation refuses to load the bundle's own frameworks into such a process (`mapping process and mapped file (non-platform) have different Team IDs`). For ad hoc signing only, `release-signing.sh` adds `com.apple.security.cs.disable-library-validation` to the app and each helper. A Developer ID release never takes that path. `SIGN_IDENTITY` selects another identity on a host that has one.
+- The probe host has no Developer ID certificate, so the proof signs ad hoc. An ad hoc signature has no Team ID, and the hardened runtime's library validation refuses to load the bundle's own frameworks into such a process (`mapping process and mapped file (non-platform) have different Team IDs`). For ad hoc signing only, `release-signing.sh` adds `com.apple.security.cs.disable-library-validation` to the app and each helper. A Developer ID release never takes that path. `SIGN_IDENTITY` selects another identity on a host that has one.
 - The executable is `ShaarVerification`, not `Shaar`: the shipping executable contains no probe code. Both link the same `ArcusisBrowser` library and engine, built in the release configuration.
-- The proof always uses the mock keychain, as every probe on the mini does (`SHAAR_MOCK_KEYCHAIN=1` in its `~/.zshenv`): an ad hoc app that reads the login keychain shows a permission prompt, and the proof must stay hidden. The keychain only holds the key that encrypts the persistent profile's cookies and passwords; a private window writes neither. The receipt records `mockKeychain`.
+- The proof always uses the mock keychain, as every probe on that Mac does (its shell sets `SHAAR_MOCK_KEYCHAIN=1`): an ad hoc app that reads the login keychain shows a permission prompt, and the proof must stay hidden. The keychain only holds the key that encrypts the persistent profile's cookies and passwords; a private window writes neither. The receipt records `mockKeychain`.
 - The signed app carries no passkey entitlements or provisioning profile; they need Apple's profile and do not affect navigation or private storage.
 - The disk audit covers the user's writable locations that the app and engine use. It does not cover system-wide logs, such as the unified log.
 
 ## Production receipt
 
-2026-12-18, office mini, fresh clone of production `6f98d262` (PR #3931, includes #3913 and #3928), Shaar 0.3.3 (build 10), engine `engine-157.0.8103.51-shaar.64`. `bash scripts/prove-shipping-isolation.sh` passed in about 8 minutes under the probe lock, and `shipping_isolation.py check` accepted the receipt for that commit, version and build ("signing: ad hoc signature, hardened runtime, library validation off").
+2026-12-18, probe host, fresh clone of production `6f98d262` (PR #3931, includes #3913 and #3928), Shaar 0.3.3 (build 10), engine `engine-157.0.8103.51-shaar.64`. `bash scripts/prove-shipping-isolation.sh` passed in about 8 minutes, and `shipping_isolation.py check` accepted the receipt for that commit, version and build ("signing: ad hoc signature, hardened runtime, library validation off").
 
 | Part | Result |
 | --- | --- |
@@ -38,13 +38,13 @@ Two security claims need proof on a bundle shaped like the one users install, no
 | Post-exit disk audit | Pass: 3145 files, four markers, no match, none unreadable |
 | New crash reports | None |
 
-The receipt is kept on the mini as `~/shaar-isolation-receipts/receipt-6f98d262.json` (SHA-256 `3c984c14f2ac7c27762023175ee6e83f236883068495cc94fb55a4b719cde4ec`), with the two fixture logs beside it. It closes [issue #3793](https://github.com/arcusis/shaar/issues/3793), but `release.sh --upload` only accepts it for a release tagged at `6f98d262` with version 0.3.3 (build 10), which has already shipped. Every release runs the proof again from a clean checkout of its own tag commit (step 4 of [[Releasing]]) and passes that receipt with `--isolation-receipt`.
+The receipt is kept on the probe host as `receipt-6f98d262.json` (SHA-256 `3c984c14f2ac7c27762023175ee6e83f236883068495cc94fb55a4b719cde4ec`), with the two fixture logs beside it. It closes [issue #3793](https://github.com/arcusis/shaar/issues/3793), but `release.sh --upload` only accepts it for a release tagged at `6f98d262` with version 0.3.3 (build 10), which has already shipped. Every release runs the proof again from a clean checkout of its own tag commit (step 4 of [[Releasing]]) and passes that receipt with `--isolation-receipt`.
 
 ## Pre-merge trial runs (not release receipts)
 
 These runs came before #3913 and #3928 were on production and do not count as a receipt for any commit.
 
-2026-12-18, office mini, Shaar 0.3.3 (build 10), engine `engine-157.0.8103.51-shaar.63`. Source: production `f334c5d6` with the first version of this change, plus the color-profile fix to `InspectorAICopyProbe.isMaskedPixel` from PR #3913 applied locally. Without that fix the private-window fixture's composed baseline fails on the mini's 1080p display ("Form control pixels were not masked": the capture stores CSS `#808080` as 117 in the display profile), before the restart phase runs. The fix only touches that probe check.
+2026-12-18, probe host, Shaar 0.3.3 (build 10), engine `engine-157.0.8103.51-shaar.63`. Source: production `f334c5d6` with the first version of this change, plus the color-profile fix to `InspectorAICopyProbe.isMaskedPixel` from PR #3913 applied locally. Without that fix the private-window fixture's composed baseline fails on the probe host's 1080p display ("Form control pixels were not masked": the capture stores CSS `#808080` as 117 in the display profile), before the restart phase runs. The fix only touches that probe check.
 
 | Part | Result |
 | --- | --- |
@@ -56,8 +56,8 @@ These runs came before #3913 and #3928 were on production and do not count as a 
 
 The first audit run found a private page path in the verification bundle's `Cache.db-wal` in the user cache directory. It came from the probe itself: `PrivateWindowProbe` asked the fixture server for its request count through `URLSession.shared`, whose disk cache stored the query URL. The probe now uses an ephemeral session, and the rerun above found nothing. The product's private browsing wrote no marker anywhere.
 
-A second trial ran the reviewed script (`a78718bb`) merged with #3913 (`33c4ed30`) in a clean clone on the mini, as local merge commit `4398b508`, on 2026-12-18. It passed end to end in 8 minutes: the embedded engine UUID matched the shaar.63 framework (`4C4C44E6-5555-3144-A124-F874F0260F43`), unsafe navigation and the private window (run `2EBDC297-B097-44BE-A9E2-D353A0EFCF4F`) passed, the audit searched 3090 files across the probe roots, `HOME`, the user cache and the files changed in the user temporary directory with no match and none unreadable, and there were no new crash reports. `check` accepted the receipt for that commit. It is still not a release receipt.
+A second trial ran the reviewed script (`a78718bb`) merged with #3913 (`33c4ed30`) in a clean clone on the probe host, as local merge commit `4398b508`, on 2026-12-18. It passed end to end in 8 minutes: the embedded engine UUID matched the shaar.63 framework (`4C4C44E6-5555-3144-A124-F874F0260F43`), unsafe navigation and the private window (run `2EBDC297-B097-44BE-A9E2-D353A0EFCF4F`) passed, the audit searched 3090 files across the probe roots, `HOME`, the user cache and the files changed in the user temporary directory with no match and none unreadable, and there were no new crash reports. `check` accepted the receipt for that commit. It is still not a release receipt.
 
-The private-window fixture cannot pass on the mini without #3913.
+The private-window fixture cannot pass on the probe host without #3913.
 
 Related: [[Releasing]], [[Verification_Harness]], [[Security_Posture]].

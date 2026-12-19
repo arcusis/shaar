@@ -6,6 +6,8 @@ labels: bug
 assignees: ""
 ---
 
+Report security vulnerabilities [privately](https://github.com/arcusis/shaar/security/advisories/new), not in a public issue.
+
 ## Summary
 
 Describe what happened.
@@ -22,10 +24,10 @@ Describe what you expected.
 
 ## Environment
 
-- Shaar version or commit:
+- Shaar version (Shaar → About Shaar):
 - macOS version:
-- Mac architecture:
-- Engine build, if applicable:
+- Mac model:
+- Commit, if you built Shaar from source:
 
 ## Logs or screenshots
 

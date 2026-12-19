@@ -730,6 +730,10 @@
     {
       "file": "ThirdParty/ChromiumEngine/patches/0188-shaar-no-download-windows.patch",
       "sha256": "fd6d77b3825989b3f5b268bf8df621db8c407dbe0817fec6f80b75dd0c6a8b84"
+    },
+    {
+      "file": "ThirdParty/ChromiumEngine/patches/0189-shaar-request-print-preview-native-panel.patch",
+      "sha256": "c10faec55cb65049f1c29b0dc856a5ffbd782d3c97656b58ee2c2375ff6f0dd5"
     }
   ],
   "devtoolsFrontend157": {

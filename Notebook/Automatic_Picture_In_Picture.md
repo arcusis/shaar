@@ -7,12 +7,35 @@ Introduced in [PR #329](https://github.com/arcusis/shaar/pull/329) and extended 
 When a page with a playing, audible video leaves the screen, Shaar asks the page, with a user gesture, to open Chromium's own video picture-in-picture window for its largest playing video. The request runs before the native selection changes. A page counts as off screen when:
 
 - another tab, Shaar Space or split selection replaces it;
-- the macOS Space changes (`NSWorkspace.activeSpaceDidChangeNotification`; Shaar re-checks 150 ms later) or the window is minimized or fully occluded;
-- the user switches to another application and Shaar is on a single display, so its window is no longer key.
+- the window is minimized, or the user switches to another application and Shaar is on a single display, so its window is no longer key. These count at once;
+- the window is fully covered or on another macOS Space, and still is 150 ms later.
 
-A native fullscreen transition is not a departure (#3955). macOS moves the window to its own Space, so it can briefly report that it is covered or on another Space. Opening picture-in-picture then would end the fullscreen the page just asked for, because Chromium's `PictureInPictureControllerImpl` exits fullscreen when the video that fills the fullscreen element moves to picture-in-picture. While `BrowserStore.isFullscreenTransitioning` is true, a page that was on screen stays on screen and a page that had left stays away. Shaar checks again 150 ms after the transition ends. The second half matters when the user leaves a fullscreen video: picture-in-picture opens, Chromium ends the fullscreen, and the native exit that follows must not count as a return and close the window (#3961).
+`WindowPresence` holds these rules and is the only place that decides whether a window has left. `BrowserEngine.handOffPictureInPicture()` gives it the window's current state (`WindowReport`) after every key, minimize, occlusion and Space notification, at the end of a fullscreen transition, and on every media report and selection change. `AutoPictureInPicture` then decides what to do with the pages. With more than one display, losing key status alone does not count, because Shaar can still be visible on another screen (#3766).
 
-With more than one display, losing key status alone does not open a window, because Shaar can still be visible on another screen. `AutoPictureInPicture` makes the decision, and `BrowserEngine.handOffPictureInPicture()` collects the window state through `visiblePagesForAutomaticPictureInPicture` (#3766).
+### Native fullscreen is not a departure (#3955)
+
+Opening picture-in-picture for a video that fills the fullscreen element ends the fullscreen, because Chromium's `PictureInPictureControllerImpl` exits it. So a window that macOS is moving into fullscreen must not count as gone.
+
+Measured in the shipping app on a macOS 26 runner, entering fullscreen:
+
+| Time | What AppKit says about the window |
+|---:|---|
+| 0 ms | `toggleFullScreen:` |
+| 351 ms | covered, and on another Space |
+| 776 ms | on the active Space, still covered |
+| 894 ms | `NSWindowDidEnterFullScreenNotification` |
+| 902 ms | occlusion change, **still covered** |
+| 916 ms | occlusion change, visible |
+
+Leaving fullscreen gives the same order. The gap after the end of the transition has no fixed length, so no delay is long enough to be safe. The rules are:
+
+- While the transition runs (`BrowserStore.isFullscreenTransitioning`), nothing changes: a window that was on screen stays on screen, and one that had left stays away.
+- After it, a window that was on screen stays on screen until macOS has shown it once, however long that takes. The wait ends early only if the window loses the keyboard, which means that the user left during the animation.
+- The second half of the first rule matters when the user leaves a fullscreen video. Picture-in-picture opens, Chromium ends the fullscreen, and the native exit that follows must not count as a return and close the window (#3961).
+
+The first fix (#3959) ignored the window only until `NSWindowDidEnterFullScreenNotification`, and its tests let the simulated window become visible before that. It moved the failure from the animation to the 22 ms after it.
+
+Not covered: a user who moves to another Space with the trackpad in the moment between the end of the animation and the first drawing of the window, while Shaar keeps the keyboard. Picture-in-picture then opens at the next departure.
 
 A page with camera, microphone or screen capture active, such as a Google Meet or Microsoft Teams call, qualifies even without a playing, audible video. Pages that register `enterpictureinpicture` use Chromium's own automatic picture-in-picture under its content setting, which the engine allows by default; Shaar does not request a second window for them.
 
@@ -41,6 +64,6 @@ Engine 59 (#3787) separates picture-in-picture polling from the deadline for a s
 
 ## Verification
 
-`AutoPictureInPictureTests` and `SiteSettingKeyTests` cover state and host-key normalization. `MediaSessionProbe` checks tab and Space departure and return, per-site opt-out, rapid tab switches and engine picture-in-picture events against silent loopback media, and compares the fixture video, Chromium's report and the native controls. These checks use controlled pages. Physical multi-display transitions, a visible system picture-in-picture panel and signed-in streaming or meeting services are not covered. The visible per-site toggle lives in [[Site_Control_Center]].
+`AutoPictureInPictureTests` and `SiteSettingKeyTests` cover state and host-key normalization, and `WindowPresenceTests` covers when a window has left. `MediaSessionProbe` checks tab and Space departure and return, per-site opt-out, rapid tab switches and engine picture-in-picture events against silent loopback media, and compares the fixture video, Chromium's report and the native controls. These checks use controlled pages. Physical multi-display transitions, a visible system picture-in-picture panel and signed-in streaming or meeting services are not covered. The visible per-site toggle lives in [[Site_Control_Center]].
 
 Related: [[Media_Playback]], [[Picture_In_Picture_Controls]], [[Profile_Space_Isolation]], [[Media_Consent]], [[Shaar_0.3_Releases]].

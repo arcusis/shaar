@@ -121,12 +121,13 @@ struct ChromiumNewTabInterstitialRecoveryTests {
   @Test func backToSafetyInFavoriteClosesLivePageWithoutRemovingFavorite() async throws {
     var session = BrowserSession.fresh()
     let profileID = session.selectedSpace.profileID
-    let favoriteID = try #require(
-      session.addFavorite(
-        profileID: profileID, originalURL: URL(string: "https://untrusted.example/")!,
-        title: "Saved Favorite"))
+    let addedFavorite = session.addFavorite(
+      profileID: profileID, originalURL: URL(string: "https://untrusted.example/")!,
+      title: "Saved Favorite")
+    let favoriteID = try #require(addedFavorite)
     let pageID = try #require(session.favoritePages.first { $0.favoriteID == favoriteID }?.tab.id)
-    #expect(session.selectFavorite(favoriteID, in: session.selectedSpaceID))
+    let selectedFavorite = session.selectFavorite(favoriteID, in: session.selectedSpaceID)
+    #expect(selectedFavorite)
     let store = BrowserStore(session: session)
     let runtime = InterstitialRecoveryRuntime()
     let engine = try BrowserEngine(
@@ -276,12 +277,13 @@ struct ChromiumNewTabInterstitialRecoveryTests {
   @Test func favoriteNavigationCancelsQueuedChromiumNewTabClose() async throws {
     var session = BrowserSession.fresh()
     let profileID = session.selectedSpace.profileID
-    let favoriteID = try #require(
-      session.addFavorite(
-        profileID: profileID, originalURL: URL(string: "https://untrusted.example/")!,
-        title: "Saved Favorite"))
+    let addedFavorite = session.addFavorite(
+      profileID: profileID, originalURL: URL(string: "https://untrusted.example/")!,
+      title: "Saved Favorite")
+    let favoriteID = try #require(addedFavorite)
     let pageID = try #require(session.favoritePages.first { $0.favoriteID == favoriteID }?.tab.id)
-    #expect(session.selectFavorite(favoriteID, in: session.selectedSpaceID))
+    let selectedFavorite = session.selectFavorite(favoriteID, in: session.selectedSpaceID)
+    #expect(selectedFavorite)
     let store = BrowserStore(session: session)
     let runtime = InterstitialRecoveryRuntime()
     let events = BrowserRuntimeEvents(runtime: runtime)

@@ -24,10 +24,27 @@ var sparklePackages: [Package.Dependency] = [
   .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.1")
 ]
 var sparkleProducts: [Target.Dependency] = [.product(name: "Sparkle", package: "Sparkle")]
+var packageProducts: [Product] = [
+  .executable(name: "ArcusisBrowser", targets: ["Shaar"]),
+  .executable(name: "shaar", targets: ["ShaarCLI"]),
+]
+var cliTargets: [Target] = [
+  .executableTarget(
+    name: "ShaarCLI",
+    dependencies: ["ShaarAgentProtocol"],
+    swiftSettings: distributionSwiftSettings,
+    linkerSettings: [.linkedFramework("Security"), .linkedLibrary("bsm")]),
+  .testTarget(
+    name: "ShaarCLITests",
+    dependencies: ["ShaarAgentProtocol", "ShaarCLI"],
+    swiftSettings: distributionSwiftSettings),
+]
 if appStoreDistribution {
   distributionSwiftSettings.append(.define("SHAAR_APPSTORE"))
   sparklePackages = []
   sparkleProducts = []
+  packageProducts = [.executable(name: "ArcusisBrowser", targets: ["Shaar"])]
+  cliTargets = []
 }
 
 let appDependencies: [Target.Dependency] =
@@ -44,7 +61,7 @@ let package = Package(
   name: "ArcusisBrowser",
   defaultLocalization: "en",
   platforms: [.macOS("26.0")],
-  products: [.executable(name: "ArcusisBrowser", targets: ["Shaar"])],
+  products: packageProducts,
   dependencies: sparklePackages,
   targets: [
     .target(
@@ -120,5 +137,5 @@ let package = Package(
       name: "ShaarAgentProtocolTests",
       dependencies: ["ShaarAgentProtocol"],
       swiftSettings: distributionSwiftSettings),
-  ]
+  ] + cliTargets
 )

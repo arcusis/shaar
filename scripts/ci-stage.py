@@ -48,7 +48,7 @@ SWIFT_TEST_CRASH_SETTLE_SECONDS = 5
 SWIFT_TEST_STALL_SECONDS = 300
 SPLIT_TEST_TARGETS = (
     "BrowserAppTests", "ShaarVerificationTests", "BrowserCoreTests", "ShaarEngineABITests",
-    "ShaarAgentProtocolTests",
+    "ShaarAgentProtocolTests", "ShaarCLITests",
 )
 
 

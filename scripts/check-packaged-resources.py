@@ -20,6 +20,7 @@ SHIPPING_SOURCE_ROOTS = (
     "Sources/CSQLite",
     "Sources/Shaar",
     "Sources/ShaarAgentProtocol",
+    "Sources/ShaarCLI",
     "Sources/ShaarEngineABI",
     "Sources/ShaarEngineC",
 )

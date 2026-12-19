@@ -227,6 +227,33 @@ struct ProfileAccountSignInTests {
     #expect(!events.router.owns(.savePrompt, id: "105"))
   }
 
+  /// The watcher never polls here, so it cannot cover the page before the window shows it.
+  @Test func signInWindowReplacesTheLoadingCoverWithItsPage() async throws {
+    let runtime = SignInWindowTestRuntime()
+    let events = BrowserRuntimeEvents(runtime: runtime)
+    let flow = try ProfileAccountSignIn(
+      events: events, profile: BrowserProfile(id: UUID(), name: "Work"),
+      provider: .google, purpose: .signIn, visible: false, pollInterval: .seconds(3_600))
+    flow.store.library.onLoad = nil
+    defer { flow.cancel() }
+    let host = try #require(flow.window.contentView?.subviews.first)
+    let pageIndex = try #require(
+      host.subviews.firstIndex { $0 is ChromiumPageContainerView })
+    let pageContainer = host.subviews[pageIndex]
+    let cover = host.subviews[pageIndex + 1]
+    #expect(pageContainer.isHidden)
+    #expect(!cover.isHidden)
+
+    let tab = try #require(flow.store.session.selectedSpace.selectedTab)
+    await waitForTabOwner(events.router, tabID: tab.id, windowID: flow.engine.windowID)
+    runtime.onTabChanged?(
+      tab.id.uuidString, tab.url.absoluteString, "Sign in", false, false, false)
+    await waitUntil { !pageContainer.isHidden }
+
+    #expect(!pageContainer.isHidden)
+    #expect(cover.isHidden)
+  }
+
   /// Drives the watcher's real polls, so its coverage does not depend on how long other
   /// tests happen to keep a sign-in window alive.
   @Test func googleSignInReadsTheAccountListAndFinishesWithTheFirstAccount() async throws {

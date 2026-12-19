@@ -71,4 +71,49 @@ struct PrivatePageSleepingTests {
     page.applyLifecycle(selected, state: "frozen", audible: false, capturing: false)
     #expect(store.sleepingTabIDs.isEmpty)
   }
+
+  /// The 30-second watch otherwise runs only when another test keeps a session alive that long.
+  @Test func watchAsksTheEngineAboutIdleTabsUntilTheSessionCloses() async throws {
+    let firstTabID = UUID()
+    let store = BrowserStore(
+      privateSession: try BrowserSession.privateWindow(
+        sourceProfileID: UUID(), firstTabID: firstTabID))
+    let runtime = LifecycleProbeTestRuntime()
+    let page = PrivatePageSession(
+      runtime: runtime, contextID: UUID().uuidString,
+      windowID: UUID().uuidString, firstTabID: firstTabID, store: store)
+    page.stopSleepingTabWatch()
+    page.sleepingTabs.policy = {
+      SleepingTabsPolicy(enabled: true, timeout: 300, neverSleepHosts: [])
+    }
+
+    let probedTabID = await withCheckedContinuation { continuation in
+      runtime.onProbe = { continuation.resume(returning: $0) }
+      page.startSleepingTabWatch(every: .zero)
+    }
+    #expect(probedTabID == firstTabID.uuidString)
+    #expect(page.sleepingTabs.capability == .capable)
+
+    let watch = try #require(page.suspensionTask)
+    page.retireInspectors()
+    await watch.value
+    #expect(page.suspensionTask == nil)
+    #expect(page.memoryPressureSource == nil)
+  }
+}
+
+private final class LifecycleProbeTestRuntime: ARCChromiumRuntime {
+  nonisolated(unsafe) var onProbe: (@MainActor (String) -> Void)?
+
+  override func probePrivateTabLifecycle(
+    forTabID tabID: String, windowID: String, contextID: String,
+    completion: @escaping @MainActor @Sendable (Bool) -> Void
+  ) {
+    MainActor.assumeIsolated {
+      completion(true)
+      let notify = onProbe
+      onProbe = nil
+      notify?(tabID)
+    }
+  }
 }

@@ -9,7 +9,7 @@ import Testing
 
 @Suite @MainActor
 struct FullscreenProbeTests {
-  @Test func candidateRequiresVerificationIdentityPinPatchAndExactBinary() throws {
+  @Test func candidateRequiresVerificationIdentityFullscreenEngineAndExactBinary() throws {
     let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     let pin = root.appending(path: "Resources/ChromiumEngine/pin.json")
     let binary = root.appending(path: "Frameworks/Chromium Framework.framework/Chromium Framework")
@@ -21,8 +21,6 @@ struct FullscreenProbeTests {
     try Data("abc".utf8).write(to: binary)
     let environment = [
       "SHAAR_ENGINE_TESTING": "1",
-      "SHAAR_FULLSCREEN_PATCH_SHA256":
-        "5b8ff58af9ae71d8c8450734cc1cef88f65fa1e6a0edda45d3359028874b188e",
       "SHAAR_FULLSCREEN_FRAMEWORK_SHA256":
         "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
     ]
@@ -33,12 +31,14 @@ struct FullscreenProbeTests {
         bundleIdentifier: bundle, environment: env, resources: root.appending(path: "Resources"),
         frameworks: root.appending(path: "Frameworks"))
     }
-    try Data(#"{"releaseTag":"engine-157.0.8103.51-shaar.56"}"#.utf8).write(to: pin)
-    #expect(throws: (any Error).self) { try verify(environment) }
-    try Data(#"{"releaseTag":"engine-157.0.8103.51-shaar.58"}"#.utf8).write(to: pin)
-    #expect(throws: (any Error).self) { try verify(environment) }
-    try Data(#"{"releaseTag":"engine-157.0.8103.51-shaar.67"}"#.utf8).write(to: pin)
-    try verify(environment)
+    for tag in ["engine-157.0.8103.51-shaar.57", "engine-157.0.8103.51-mas.60", "shaar.67", ""] {
+      try Data(#"{"releaseTag":"\#(tag)"}"#.utf8).write(to: pin)
+      #expect(throws: (any Error).self) { try verify(environment) }
+    }
+    for tag in ["engine-157.0.8103.51-shaar.58", "engine-158.0.1.2-shaar.100"] {
+      try Data(#"{"releaseTag":"\#(tag)"}"#.utf8).write(to: pin)
+      try verify(environment)
+    }
     #expect(throws: (any Error).self) { try verify(environment, bundle: "com.arcusis.browser") }
     for key in environment.keys {
       var missing = environment

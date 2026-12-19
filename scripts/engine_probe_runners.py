@@ -147,6 +147,16 @@ PROBE_RUNNERS: tuple[ProbeRunner, ...] = (
         (f"{PROBES}/ServerLogProbe.swift",
          "ThirdParty/ChromiumEngine/devtools-frontend/front_end/panels/shaar/server-log/"),
         output="receipt"),
+    ProbeRunner(
+        "fullscreen", "test-fullscreen.py", 75,
+        (f"{PROBES}/FullscreenProbe.swift", f"{PROBES}/FullscreenTransitionProbe.swift",
+         f"{PROBES}/SimulatedFullscreenWindow.swift", f"{PROBES}/HiddenWindowOrderGuard.swift",
+         "Sources/ArcusisBrowser/HTMLFullscreenPresentation.swift",
+         "Sources/ArcusisBrowser/AutoPictureInPicture.swift",
+         "Sources/ArcusisBrowser/BrowserEngineMedia.swift",
+         "Sources/ArcusisBrowser/BrowserStore.swift",
+         "Sources/ArcusisBrowser/NativeBrowserHost.swift", f"{LAYER}/media/"),
+        output="receipt"),
 )
 
 RUNNERS_BY_NAME = {runner.name: runner for runner in PROBE_RUNNERS}

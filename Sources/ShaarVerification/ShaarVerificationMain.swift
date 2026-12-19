@@ -91,6 +91,9 @@ enum ShaarVerificationMain {
     if CommandLine.arguments.contains("--probe-payments") {
       exit(PaymentProbe.run(arguments: CommandLine.arguments))
     }
+    if CommandLine.arguments.contains("--probe-fullscreen-transition") {
+      exit(FullscreenTransitionProbe.run(arguments: CommandLine.arguments))
+    }
     if CommandLine.arguments.contains("--probe-web-share") {
       exit(WebShareProbe.run(arguments: CommandLine.arguments))
     }

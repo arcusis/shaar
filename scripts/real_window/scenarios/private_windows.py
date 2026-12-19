@@ -199,6 +199,68 @@ def page_layout(steps: Steps) -> None:
     close_window(steps)
 
 
+def sibling_tab_survives_http_prompt(steps: Steps) -> None:
+    """Opening an unconfirmed HTTP tab must not discard or reload an existing private sibling tab (#4029)."""
+    browser = steps.browser
+    sentinel = "keep-private-4029"
+    open_private_window(steps)
+    try:
+        open_privately(steps, "/note.html?name=private-keep", "private-keep", require_prompt=True)
+        loads_before = len(browser.site.events("private-keep", "load"))
+        field = find(browser, "Note text", "AXTextArea", timeout=5)
+        target = field["frame"] if field else browser.box("private-keep", "text")
+        browser.desktop.click(*center(target))
+        time.sleep(0.3)
+        browser.desktop.type(sentinel)
+        typed = wait_until(
+            lambda: next((item for item in reversed(browser.site.events("private-keep", "text"))
+                          if item["data"].get("value") == sentinel), None),
+            5,
+        )
+        steps.check("control: typed text is in the first private tab", typed is not None, typed and typed["data"])
+
+        # Open a second private tab to a distinct HTTP origin so the HTTP warning prompt is guaranteed to appear.
+        browser.enter_address(browser.site.other_origin + "/titled.html?name=private-pending-http", "t")
+        prompt = find(browser, "Continue with HTTP", "AXButton", timeout=5)
+        steps.shoot("pending-http")
+        pending_loads = browser.site.events("private-pending-http", "load")
+        steps.check("second private tab shows the HTTP warning prompt",
+                    prompt is not None and not pending_loads,
+                    {"prompt": prompt is not None, "pending loads": len(pending_loads)})
+
+        # Switch back to the first private tab while the HTTP prompt is still showing.
+        window = target_window(browser, private=True)
+        parts = [node for node in walk(window) if "frame" in node] if window else []
+        sibling = next(
+            (node for node in parts
+             if node.get("identifier", "").startswith(TAB)
+             and "private-keep" in (node.get("label") or node.get("title") or "")),
+            None,
+        )
+        if sibling:
+            browser.desktop.click(*center(sibling["frame"]))
+        else:
+            steps.desktop.key("tab", "ctrl+shift")
+        time.sleep(1)
+        after_switch = time.monotonic()
+        steps.shoot("sibling-kept")
+        after = browser.site.wait("private-keep", "text", since=after_switch, timeout=5)
+        steps.check(
+            "sibling private tab keeps its typed text while another tab awaits HTTP confirmation",
+            after is not None and not after["state"].get("hidden") and after["data"].get("value") == sentinel,
+            after and {"data": after["data"], "hidden": after["state"].get("hidden")},
+        )
+        loads_after = len(browser.site.events("private-keep", "load"))
+        steps.check(
+            "sibling private tab did not reload",
+            loads_after == loads_before,
+            {"before": loads_before, "after": loads_after},
+        )
+    finally:
+        if private_windows(browser) > 0:
+            close_window(steps)
+
+
 def sign_in_privately(steps: Steps) -> None:
     browser = steps.browser
     open_private_window(steps)
@@ -257,6 +319,7 @@ def run(browser: Browser, evidence: Evidence) -> None:
     browser.site.RequestHandlerClass = AccountHandler
     try:
         page_layout(Steps(browser, evidence, "private page layout"))
+        sibling_tab_survives_http_prompt(Steps(browser, evidence, "private sibling tab retention"))
         steps = Steps(browser, evidence, "private windows")
         open_account(browser, "regular")
         steps.check("the regular window signs in", is_user(sign_in(browser, "regular", "alice"), "alice"))

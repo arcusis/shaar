@@ -152,10 +152,10 @@ def press_key(browser: Browser, name: str, modifiers: str = "") -> None:
     time.sleep(0.8)
 
 
-def choose_menu(browser: Browser, menu: str, item: str, prefix: bool = False) -> None:
+def choose_menu(browser: Browser, menu: str, item: str) -> None:
     """Opens a menu in the menu bar with the mouse and clicks an item."""
     press(browser, menu, "AXMenuBarItem")
-    press(browser, item, "AXMenuItem", prefix=prefix)
+    press(browser, item, "AXMenuItem")
 
 
 class Point(ctypes.Structure):

@@ -33,8 +33,8 @@ from browser import Browser, BrowserError
 from desktop import center, same_frame, wait_until
 from evidence import Evidence
 from install_build import install, require_digest
-from scenarios.session import (Steps, choose_menu, close_settings, find, kill, nodes, open_settings, press, press_key,
-                               tabs, text_of)
+from scenarios.session import (Steps, choose_menu, close_settings, find, is_alive, kill, nodes, open_settings,
+                               press, press_key, tabs, text_of)
 
 
 RELEASES = "https://github.com/arcusis/shaar/releases"
@@ -234,50 +234,67 @@ def open_unsaved_page(browser: Browser) -> None:
     time.sleep(1)
 
 
-def quits_without_unsaved_page(steps: Steps) -> bool:
-    """The release note tells users of the old release to save the page and then quit."""
-    browser = steps.browser
-    if steps.check("once the page has nothing to save, Command-Q quits", browser.quit()):
-        return True
-    choose_menu(browser, browser.info["CFBundleName"], "Quit ", prefix=True)
-    return steps.check("once the page has nothing to save, Quit in the menu quits",
-                       wait_until(lambda: not browser.running(), 20))
-
-
-def old_release_with_unsaved_page(steps: Steps) -> None:
-    """What users of the old release see (#3917), and whether its release note helps them."""
+def stays_open(steps: Steps) -> int:
+    """Install and Relaunch in the old release with an unsaved page open (#3917). Returns the process."""
     browser = steps.browser
     open_unsaved_page(browser)
     accept_update(steps)
     old = browser.running()
     press(browser, RELAUNCH, "AXButton")
     before = {item["id"] for item in browser.windows()}
-    for wait in (3, 12, 30):
+    for wait in (3, 12):
         time.sleep(wait)
         steps.shoot(f"waiting-{wait}s")
-    stayed = browser.running() == old
     asks = find(browser, "Leave", "AXButton", timeout=1)
-    steps.check(f"{OLD} stays open after Install and Relaunch, as its release note says (#3917)", stayed,
+    steps.check(f"{OLD} stays open after Install and Relaunch, as the release note says (#3917)",
+                browser.running() == old,
                 {"old": old, "now": browser.running(), "asks": bool(asks),
                  "new windows": [item for item in browser.windows() if item["id"] not in before]})
-    if not stayed:
-        return
-    browser.quit()
-    steps.shoot("quit-with-page-open")
-    steps.check(f"{OLD} also ignores Command-Q while the page is open (#3930)", browser.running() == old)
-    browser.close_tab()
-    asks = find(browser, "Leave", "AXButton", timeout=5)
-    steps.shoot("closing-the-page")
-    steps.check(f"{OLD} also ignores Command-W on that page", not asks and tabs(browser), tabs(browser))
-    browser.click_page("unsaved", "draft")
-    press_key(browser, "right", "cmd")
-    for _ in DRAFT:
-        press_key(browser, "delete")
-    steps.shoot("nothing-left-to-save")
-    if not quits_without_unsaved_page(steps):
+    return old
+
+
+def quit_old_release(steps: Steps, old: int) -> None:
+    """Command-Q, then Quit in the menu, then Force Quit, until the waiting update can install."""
+    browser = steps.browser
+    stopped = steps.check("then Command-Q quits", browser.quit())
+    if not stopped:
+        press(browser, browser.info["CFBundleName"], "AXMenuBarItem")
+        item = find(browser, "Quit ", "AXMenuItem", prefix=True, timeout=3)
+        steps.shoot("menu")
+        if item:
+            browser.desktop.click(*center(item["frame"]))
+        stopped = steps.check("then Quit in the menu quits", item and wait_until(lambda: not is_alive(old), 20),
+                              "the menu shows Quit" if item else "the menu shows no Quit")
+    if not stopped:
+        browser.desktop.key("escape")
         steps.shoot("force-quit")
         kill(browser)
     check_new_app(steps, old, wait_for_new_app(browser, old), None)
+
+
+def save_and_quit_old_release(steps: Steps) -> None:
+    """The release note's first advice: save the page, then quit."""
+    old = stays_open(steps)
+    steps.browser.click_page("unsaved", "draft")
+    press_key(steps.browser, "right", "cmd")
+    for _ in DRAFT:
+        press_key(steps.browser, "delete")
+    steps.shoot("nothing-left-to-save")
+    quit_old_release(steps, old)
+
+
+def close_and_quit_old_release(steps: Steps) -> None:
+    """The release note's second advice: close the page, then quit."""
+    browser = steps.browser
+    old = stays_open(steps)
+    browser.close_tab()
+    if find(browser, "Leave", "AXButton", timeout=5):
+        steps.shoot("page-question")
+        press(browser, "Leave", "AXButton")
+        time.sleep(1)
+    steps.shoot("closing-the-page")
+    steps.check("then Command-W closes the page", not tabs(browser), tabs(browser))
+    quit_old_release(steps, old)
 
 
 def update_sheet(steps: Steps) -> dict | None:
@@ -355,7 +372,8 @@ def run_case(browser: Browser, evidence: Evidence, case: str, action, feed: Feed
 def update_old_release(browser: Browser, evidence: Evidence, directory: Path) -> None:
     image = download(OLD_IMAGE, directory)
     for case, action in ((f"update {OLD} to {NEW}", plain_update),
-                         (f"update {OLD} with an unsaved page", old_release_with_unsaved_page)):
+                         (f"update {OLD}, save the page and quit", save_and_quit_old_release),
+                         (f"update {OLD}, close the page and quit", close_and_quit_old_release)):
         with replaced_app(browser):
             install(image, browser.app.parent)
             run_case(browser, evidence, case, action)

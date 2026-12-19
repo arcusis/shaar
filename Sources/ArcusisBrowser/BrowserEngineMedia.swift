@@ -50,18 +50,32 @@ extension BrowserEngine {
       miniaturized: window?.isMiniaturized ?? false,
       occlusionVisible: window?.occlusionState.contains(.visible) ?? true,
       isOnActiveSpace: window?.isOnActiveSpace ?? true,
-      multiScreen: NSScreen.screens.count > 1)
+      multiScreen: NSScreen.screens.count > 1,
+      fullscreenTransition: store.isFullscreenTransitioning)
     let capturing = Set(mediaAccess.compactMap { $0.value.isCapturing ? $0.key : nil })
     autoPictureInPicture.visiblePagesChanged(
       to: visible, sessions: store.media.sessions, capturingPages: capturing,
       allowed: { store.automaticPictureInPictureAllowed(forTab: $0) })
   }
 
+  /// macOS reports Space and occlusion changes late; check again once they settle.
+  func handOffPictureInPictureAfterSettling() {
+    pictureInPictureSettleTask?.cancel()
+    pictureInPictureSettleTask = Task { [weak self] in
+      do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+      self?.handOffPictureInPicture()
+    }
+  }
+
   static func visiblePagesForAutomaticPictureInPicture(
     _ selected: Set<UUID>, windowVisible: Bool, key: Bool, miniaturized: Bool,
-    occlusionVisible: Bool = true, isOnActiveSpace: Bool = true, multiScreen: Bool = false
+    occlusionVisible: Bool = true, isOnActiveSpace: Bool = true, multiScreen: Bool = false,
+    fullscreenTransition: Bool = false
   ) -> Set<UUID> {
     if miniaturized { return [] }
+    // Native fullscreen moves the window to its own Space, so it briefly looks covered or
+    // elsewhere. Picture-in-picture here makes Chromium drop the fullscreen just requested.
+    if fullscreenTransition { return selected }
     if windowVisible && (!isOnActiveSpace || !occlusionVisible) { return [] }
     if windowVisible && !key && !multiScreen { return [] }
     return selected

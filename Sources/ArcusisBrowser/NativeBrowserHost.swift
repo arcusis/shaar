@@ -81,7 +81,6 @@ final class NativeBrowserContext {
   var observers: [NSObjectProtocol] = []
   var workspaceObservers: [NSObjectProtocol] = []
   var geometryTask: Task<Void, Never>?
-  var spaceChangePiPTask: Task<Void, Never>?
 
   init(
     id: UUID, nativeID: String, window: NSWindow, store: BrowserStore, engine: BrowserEngine,
@@ -1636,13 +1635,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
         MainActor.assumeIsolated {
           guard let context else { return }
           context.engine.handOffPictureInPicture()
-          context.spaceChangePiPTask?.cancel()
-          context.spaceChangePiPTask = Task { @MainActor [weak context] in
-            do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
-            guard let context else { return }
-            context.spaceChangePiPTask = nil
-            context.engine.handOffPictureInPicture()
-          }
+          context.engine.handOffPictureInPictureAfterSettling()
         }
       })
     for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
@@ -1664,8 +1657,6 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
   private func saveGeometry(_ context: NativeBrowserContext) {
     context.geometryTask?.cancel()
     context.geometryTask = nil
-    context.spaceChangePiPTask?.cancel()
-    context.spaceChangePiPTask = nil
     guard !context.window.isMiniaturized, !context.window.styleMask.contains(.fullScreen),
       !context.htmlFullscreen.transitioning,
       workspace.workspace.window(context.id) != nil
@@ -1780,8 +1771,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     context.engine.onHTMLFullscreenChanged = nil
     context.geometryTask?.cancel()
     context.geometryTask = nil
-    context.spaceChangePiPTask?.cancel()
-    context.spaceChangePiPTask = nil
+    context.engine.pictureInPictureSettleTask?.cancel()
     for observer in context.observers { NotificationCenter.default.removeObserver(observer) }
     context.observers.removeAll()
     let workspaceCenter = NSWorkspace.shared.notificationCenter

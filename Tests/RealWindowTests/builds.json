@@ -37,6 +37,7 @@
       "screen sharing of the screen / second time: browser shortcuts work after a click on the page": "#4024",
       "private page layout / http page in a new tab: the page leaves the sidebar and toolbar visible": "#3988",
       "session offer after closed tabs / no restore offer when only recently closed tabs are missing": "#3990",
+      "session offer after a closed window / the offer counts only unrestored tabs": "#3990",
       "extension install / the sheet shows its warning in full": "#3991",
       "extension in a private window / Settings turns private use on": "#4001",
       "update 0.3.3 to 0.3.4 / the automatic update notice is visible": "#3989",

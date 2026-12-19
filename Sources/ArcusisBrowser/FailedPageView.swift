@@ -31,5 +31,7 @@ struct FailedPageView: View {
     }
     .padding(32).frame(maxWidth: 440)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .contentShape(Rectangle())
+    .externalBrowserDrop(store: store)
   }
 }

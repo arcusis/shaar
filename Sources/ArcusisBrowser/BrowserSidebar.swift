@@ -990,7 +990,7 @@ struct BrowserSidebar: View {
     let space = store.session.selectedSpace
     let boundary = index.boundary(for: tab.id)
     return tabRowContent(tab, in: space, index: index)
-      .dropDestination(for: SidebarTransfer.self) { items, point in
+      .sidebarDropDestination { items, point in
         guard items.count == 1, let item = items.first else { return false }
         let sourceID: UUID
         switch item {
@@ -1192,7 +1192,7 @@ struct BrowserSidebar: View {
           Capsule().fill(Color.accentColor).frame(height: 2)
         }
       }
-      .dropDestination(for: SidebarTransfer.self) { items, _ in
+      .sidebarDropDestination { items, _ in
         guard items.count == 1, let item = items.first else { return false }
         return store.acceptSidebarDrop(item, into: space, pinned: pinned)
       } isTargeted: { targeted in
@@ -1273,7 +1273,7 @@ struct BrowserSidebar: View {
         .folder(
           sessionID: store.dragSessionID, sourceSpaceID: space.id, folderID: folder.id))
     )
-    .dropDestination(for: SidebarTransfer.self) { items, _ in
+    .sidebarDropDestination { items, _ in
       guard items.count == 1, let item = items.first else { return false }
       return store.acceptSidebarDrop(
         item, into: space.id, pinned: folder.isPinned, folderID: folder.id)
@@ -1381,4 +1381,27 @@ enum SidebarTabDropIntent: Equatable {
   }
 
   var combinesTabs: Bool { self == .split || self == .addToSplit }
+}
+
+private struct SidebarDropDestinationModifier: ViewModifier {
+  @Environment(\.isSpacePagerPageActive) private var isActive
+  let action: ([SidebarTransfer], CGPoint) -> Bool
+  let isTargeted: (Bool) -> Void
+
+  func body(content: Content) -> some View {
+    if isActive {
+      content.dropDestination(for: SidebarTransfer.self, action: action, isTargeted: isTargeted)
+    } else {
+      content
+    }
+  }
+}
+
+extension View {
+  fileprivate func sidebarDropDestination(
+    action: @escaping ([SidebarTransfer], CGPoint) -> Bool,
+    isTargeted: @escaping (Bool) -> Void = { _ in }
+  ) -> some View {
+    modifier(SidebarDropDestinationModifier(action: action, isTargeted: isTargeted))
+  }
 }

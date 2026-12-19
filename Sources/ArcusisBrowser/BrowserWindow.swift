@@ -259,6 +259,7 @@ struct BrowserWindow: View {
       }
       if !store.isHTMLFullscreen, let find = store.pageFind {
         PageFindBar(store: store, state: find)
+          .externalBrowserDrop(store: store)
         Divider().opacity(0.4)
       }
       ZStack {
@@ -270,7 +271,10 @@ struct BrowserWindow: View {
             PrivateInspectorPage(session: privatePage, tabID: id)
               .overlay { SplitDropZone(store: store, targetID: id) }
               .overlay {
-                if store.showsStartPage { PrivateStartPage(store: store) }
+                if store.showsStartPage {
+                  PrivateStartPage(store: store)
+                    .externalBrowserDrop(store: store)
+                }
               }
           }
           if let failure = privatePage.failure {
@@ -290,6 +294,9 @@ struct BrowserWindow: View {
               .overlay { SplitDropZone(store: store, targetID: id) }
           } else {
             ProgressView(ShellL10n.string("Loading profile…"))
+              .frame(maxWidth: .infinity, maxHeight: .infinity)
+              .contentShape(Rectangle())
+              .externalBrowserDrop(store: store)
           }
         } else {
           VStack(spacing: 18) {
@@ -326,6 +333,9 @@ struct BrowserWindow: View {
               .foregroundStyle(.tertiary)
           }
           .padding(32)
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+          .contentShape(Rectangle())
+          .externalBrowserDrop(store: store)
         }
       }
       .focusable()
@@ -345,7 +355,9 @@ struct BrowserWindow: View {
         SessionRecoveryBanner(
           backup: backup,
           onRestore: { store.onRestoreSessionBackup?(backup) },
-          onDismiss: { store.onDismissSessionRecovery?() })
+          onDismiss: { store.onDismissSessionRecovery?() }
+        )
+        .externalBrowserDrop(store: store)
       }
       if let notice = store.storageNotice {
         Text(notice)
@@ -353,9 +365,11 @@ struct BrowserWindow: View {
           .foregroundStyle(.orange)
           .padding(12)
           .frame(maxWidth: .infinity, alignment: .leading)
+          .externalBrowserDrop(store: store)
       }
       if let notice = store.engine?.notice {
         Text(notice).font(.caption).foregroundStyle(.orange).padding(12)
+          .externalBrowserDrop(store: store)
       }
     }
     .id(store.session.selectedSpaceID)
@@ -372,12 +386,6 @@ struct BrowserWindow: View {
         .fill(Color(nsColor: .textBackgroundColor))
         .shadow(color: .black.opacity(0.08), radius: 8, y: 3)
     }
-    .onDrop(
-      of: BrowserExternalDrop.typeIdentifiers, isTargeted: nil,
-      perform: { providers in
-        BrowserExternalDrop.receive(providers) { store.perform(.open($0)) }
-      }
-    )
     .overlay(
       RoundedRectangle(cornerRadius: radius)
         .strokeBorder(.black.opacity(store.isHTMLFullscreen ? 0 : 0.07))
@@ -413,6 +421,7 @@ struct BrowserWindow: View {
           }
           HStack(spacing: 0) {
             BrowserSidebar(store: store, pagerState: spacePagerState)
+              .externalBrowserDrop(store: store)
               .frame(width: BrowserChromeLayout.sidebarWidth)
               .modifier(SidebarHiddenOffset(isHidden: sidebarVisibility == .hidden))
               .allowsHitTesting(sidebarVisibility != .hidden)

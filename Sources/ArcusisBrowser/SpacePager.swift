@@ -85,6 +85,17 @@ enum SpacePagerDecision {
   }
 }
 
+private struct SpacePagerPageActiveKey: EnvironmentKey {
+  static let defaultValue = true
+}
+
+extension EnvironmentValues {
+  var isSpacePagerPageActive: Bool {
+    get { self[SpacePagerPageActiveKey.self] }
+    set { self[SpacePagerPageActiveKey.self] = newValue }
+  }
+}
+
 struct SpacePager<Content: View>: View {
   let store: BrowserStore
   let state: SpacePagerState
@@ -99,6 +110,7 @@ struct SpacePager<Content: View>: View {
         ForEach(spaces) { space in
           content(space)
             .frame(width: geometry.size.width)
+            .environment(\.isSpacePagerPageActive, space.id == store.session.selectedSpaceID)
             .allowsHitTesting(space.id == store.session.selectedSpaceID)
             .accessibilityHidden(space.id != store.session.selectedSpaceID)
         }

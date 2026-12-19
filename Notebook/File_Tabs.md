@@ -16,8 +16,12 @@ File > Open File, Finder Open With and dropping a file on a window open the file
 
 A private window opens the file in a tab but never creates a bookmark, and private sessions are never written to a `SessionFile`, so the file is not remembered after the window closes.
 
+## External file drops
+
+`.externalBrowserDrop(store:)` is attached to non-page surfaces (chrome, empty Spaces, loading and failure views, sidebars, notices and the find bar), never over a live web page card, so Finder drags reach Chromium's own file-input and drag handlers. `SpacePager` sets `EnvironmentValues.isSpacePagerPageActive` so inactive Spaces omit sidebar drop destinations (`SidebarDropDestinationModifier`) instead of registering off-screen AppKit drag receivers that overlap the left edge of the live page.
+
 ## Tests
 
-`FileTabSessionTests` (BrowserCore) covers validation, rejected schemes, the session file round trip, pins, closed tabs and transfer. `FileTabStoreTests` (BrowserApp) routes each entry point to an open tab, checks the private window, resolution, release and refresh.
+`FileTabSessionTests` (BrowserCore) covers validation, rejected schemes, the session file round trip, pins, closed tabs and transfer. `FileTabStoreTests` (BrowserApp) routes each entry point to an open tab, checks the private window, resolution, release and refresh. `BrowserExternalDropTests` checks URL filtering (including trailing NUL/whitespace trimming) and verifies that live pages have no overlapping external file drop receiver while empty Spaces keep one.
 
 Related: [[Engine_MAS_Build]], [[Session_Durability]].

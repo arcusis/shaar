@@ -72,6 +72,7 @@ struct BrowserChromeSurface: View {
       value: SpaceChromeTint(space: store.session.selectedSpace)
     )
     .buttonStyle(.plain)
+    .externalBrowserDrop(store: store)
   }
 
   private var controls: some View {

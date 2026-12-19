@@ -114,6 +114,8 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
   private let floatingPages = FloatingPageWindows()
   private let screens: () -> [NSRect]
   private let runOpenFilePanel: (NSOpenPanel) -> NSApplication.ModalResponse
+  private let deferReveal: (@escaping () -> Void) -> Void
+  private let presentFirstRunSetup: (FirstRunSetupWindow) -> Void
   /// Save offers that browser and mini windows show; follows the Settings switch.
   private let savePromptKinds: SavePromptKindsProvider
   let preferences: BrowserPreferencesStore
@@ -123,10 +125,12 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
   private var privateHost: PrivateBrowserHost?
   var privateWindowOwners: [PrivateBrowserHost.Owner] { privateHost?.ownedWindows ?? [] }
   private(set) var miniWindows: [String: MiniBrowserController] = [:]
+  private var miniWindowOrder: [String] = []
   private(set) var accountSignIns: [String: ProfileAccountSignIn] = [:]
   private(set) var profileOnboarding: ProfileOnboardingWindow?
   private(set) var firstRunSetup: FirstRunSetupWindow?
   private let firstRunMarker: URL?
+  private var awaitingWorkspaceReveal = false
   private var pendingURLs: [URL] = []
   private(set) var pendingFileURLs: [URL] = []
   private var claimedPrimary = false
@@ -161,7 +165,11 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     runOpenFilePanel: @escaping (NSOpenPanel) -> NSApplication.ModalResponse = { $0.runModal() },
     savePromptKinds: @escaping SavePromptKindsProvider = {
       SavePromptPreferences.browserWindowKinds()
-    }
+    },
+    deferReveal: @escaping (@escaping () -> Void) -> Void = {
+      LaunchExperience.shared.deferReveal($0)
+    },
+    presentFirstRunSetup: @escaping (FirstRunSetupWindow) -> Void = { $0.show() }
   ) {
     self.events = events
     self.savePromptKinds = savePromptKinds
@@ -179,6 +187,8 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     self.keyWindow = keyWindow
     self.screens = screens
     self.runOpenFilePanel = runOpenFilePanel
+    self.deferReveal = deferReveal
+    self.presentFirstRunSetup = presentFirstRunSetup
     super.init()
     floatingPages.owners = { [weak self] in self?.floatingPageOwners ?? [] }
     self.lastClosedWindowSnapshot = workspace.loadLastClosedWindow()
@@ -461,13 +471,25 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     installMenus()
     if presentation == .visible {
       floatingPages.start()
+      awaitingWorkspaceReveal = true
       let showBrowserWindows = { [weak self] in
         guard let self else { return }
-        for context in self.contexts.values where context.id != focused {
-          context.window.orderFront(nil)
+        self.awaitingWorkspaceReveal = false
+        let focusedWindow = (focused.flatMap { self.contexts[$0] } ?? self.contexts.values.first)?
+          .window
+        let backgroundBrowserWindows = self.contexts.values
+          .filter { $0.window !== focusedWindow }
+          .map(\.window)
+        let openMiniWindows = self.miniWindowOrder.compactMap { id -> NSWindow? in
+          guard let mini = self.miniWindows[id], !mini.engine.isClosed else { return nil }
+          return mini.window
         }
-        (focused.flatMap { self.contexts[$0] } ?? self.contexts.values.first)?.window
-          .makeKeyAndOrderFront(nil)
+        Self.revealLaunchWindows(
+          backgroundBrowserWindows: backgroundBrowserWindows,
+          focusedBrowserWindow: focusedWindow,
+          miniWindows: openMiniWindows,
+          orderFront: { $0.orderFront(nil) },
+          makeKeyAndOrderFront: { $0.makeKeyAndOrderFront(nil) })
       }
       let revealWorkspace = { [weak self] in
         guard let self else { return }
@@ -482,12 +504,12 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
             showBrowserWindows()
           }
           self.firstRunSetup = setup
-          setup.show()
+          self.presentFirstRunSetup(setup)
         } else {
           showBrowserWindows()
         }
       }
-      LaunchExperience.shared.deferReveal(revealWorkspace)
+      deferReveal(revealWorkspace)
     }
     for url in pendingURLs { openExternalURL(url) }
     pendingURLs.removeAll()
@@ -799,6 +821,24 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
   ) {
     windows.forEach(orderFront)
     if let keyWindow, windows.contains(where: { $0 === keyWindow }) { makeKey(keyWindow) }
+  }
+
+  /// Orders restored browser windows behind any Mini windows opened during launch.
+  static func revealLaunchWindows(
+    backgroundBrowserWindows: [NSWindow],
+    focusedBrowserWindow: NSWindow?,
+    miniWindows: [NSWindow],
+    orderFront: (NSWindow) -> Void,
+    makeKeyAndOrderFront: (NSWindow) -> Void
+  ) {
+    for window in backgroundBrowserWindows { orderFront(window) }
+    if let keyMini = miniWindows.last {
+      if let focusedBrowserWindow { orderFront(focusedBrowserWindow) }
+      for window in miniWindows.dropLast() { orderFront(window) }
+      makeKeyAndOrderFront(keyMini)
+    } else if let focusedBrowserWindow {
+      makeKeyAndOrderFront(focusedBrowserWindow)
+    }
   }
 
   private func restoreWindow(_ closedWindow: WorkspaceWindow) throws -> UUID {
@@ -1358,7 +1398,9 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       }
     }
     context.store.perform(.open(fileURL))
-    if presentation == .visible { context.window.makeKeyAndOrderFront(nil) }
+    if presentation == .visible && !awaitingWorkspaceReveal {
+      context.window.makeKeyAndOrderFront(nil)
+    }
   }
 
   private func openExternalURL(_ url: URL) {
@@ -1393,7 +1435,9 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     case .main(let url):
       if let destination { context.store.perform(.space(destination)) }
       context.store.perform(.open(url))
-      if presentation == .visible { context.window.makeKeyAndOrderFront(nil) }
+      if presentation == .visible && !awaitingWorkspaceReveal {
+        context.window.makeKeyAndOrderFront(nil)
+      }
     case .mini(let url):
       openMiniWindow(url: url, context: context, destination: destination)
     }
@@ -1409,10 +1453,15 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       let mini = try MiniBrowserController(
         events: events, target: target.store, targetWindow: target.window, url: url,
         destination: destination, presentsWindow: presentation == .visible,
+        showWindowOnInit: !awaitingWorkspaceReveal,
         savePromptKinds: savePromptKinds)
       let id = mini.engine.windowID
       miniWindows[id] = mini
-      mini.onClosed = { [weak self] in self?.miniWindows[id] = nil }
+      miniWindowOrder.append(id)
+      mini.onClosed = { [weak self] in
+        self?.miniWindows[id] = nil
+        self?.miniWindowOrder.removeAll { $0 == id }
+      }
       mini.onProfileChange = { [weak self, weak mini] destination, currentURL in
         guard let self, let mini,
           let target = self.contexts.values.first(where: { $0.store === mini.target })

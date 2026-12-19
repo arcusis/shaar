@@ -156,13 +156,13 @@ class WithholdDumpsTests(unittest.TestCase):
                       if not path.is_dir() or path.is_symlink())
 
     def test_dumps_are_removed_by_name_and_by_content(self):
-        secret = b"secret-stack-memory"
-        mach_core = b"\xcf\xfa\xed\xfe" + bytes(8) + (4).to_bytes(4, "little") + secret
-        elf_core = b"\x7fELF" + bytes(12) + (4).to_bytes(2, "little") + secret
+        stack = b"fake-stack-memory"
+        mach_core = b"\xcf\xfa\xed\xfe" + bytes(8) + (4).to_bytes(4, "little") + stack
+        elf_core = b"\x7fELF" + bytes(12) + (4).to_bytes(2, "little") + stack
         dumps = {
-            "a.dmp": secret, "nested/B.DMP": secret, "renamed.log": b"MDMP" + secret,
-            "core.1": mach_core, "core.2": elf_core, "app.ips": secret, "old.crash": secret,
-            "Chromium/Crashpad/completed/dump.meta": secret,
+            "a.dmp": stack, "nested/B.DMP": stack, "renamed.log": b"MDMP" + stack,
+            "core.1": mach_core, "core.2": elf_core, "app.ips": stack, "old.crash": stack,
+            "Chromium/Crashpad/completed/dump.meta": stack,
         }
         for name, content in dumps.items():
             self.write(name, content)
@@ -173,11 +173,11 @@ class WithholdDumpsTests(unittest.TestCase):
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertEqual(self.files(), ["helper", "report.json", "withheld-files.json"])
         record = (self.evidence / "withheld-files.json").read_text()
-        self.assertNotIn("secret", record + completed.stdout)
+        self.assertNotIn("fake-stack-memory", record + completed.stdout)
         entries = {item["file"]: item for item in json.loads(record)}
         self.assertEqual(set(entries), set(dumps))
         self.assertEqual(entries["a.dmp"], {
-            "file": "a.dmp", "reason": "raw crash file", "bytes": len(secret),
+            "file": "a.dmp", "reason": "raw crash file", "bytes": len(stack),
             "modifiedAt": "2001-09-09T01:46:40+00:00",
         })
 

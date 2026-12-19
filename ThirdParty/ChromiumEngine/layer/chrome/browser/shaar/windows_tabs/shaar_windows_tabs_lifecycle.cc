@@ -1129,7 +1129,7 @@ extern "C" SHAAR_EXPORT shaar_error_code shaar_tab_open(
     if (pending_node_frontend) {
       target = requested.spec();
     } else {
-      const shaar_error_code validation = shaar::navigation::ValidateURL(
+      const shaar_error_code validation = shaar::navigation::ValidateOpenTabURL(
           std::string(url.data, url.size), &target);
       if (validation != SHAAR_OK)
         return Result(validation, error);
@@ -1217,7 +1217,16 @@ extern "C" SHAAR_EXPORT shaar_error_code shaar_tab_open(
         return Result(SHAAR_CHROMIUM_ERROR, error);
       }
     } else {
-      shaar::navigation::Navigate(raw_contents, target, false);
+      const shaar_error_code nav_status =
+          shaar::navigation::OpenTabURL(raw_contents, target);
+      if (nav_status != SHAAR_OK) {
+        const int index = browser->GetTabStripModel()->GetIndexOfWebContents(
+            raw_contents);
+        if (index >= 0)
+          browser->GetTabStripModel()->CloseWebContentsAt(index, 0);
+        *out = nullptr;
+        return Result(nav_status, error);
+      }
     }
   }
   return Result(SHAAR_OK, error);

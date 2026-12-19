@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<!-- Opens a floating document with a text field, or a floating video, from a real click. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Floating</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 16px; background: #dfe6ee; font: 16px system-ui; }
+  button { width: 200px; height: 36px; margin: 4px 0; }
+  video { display: block; width: 320px; height: 180px; background: #000; }
+</style>
+<button id="document-pip" type="button">Document PiP</button>
+<button id="video-pip" type="button">Video PiP</button>
+<video id="clip" src="/audible-clip.webm" loop playsinline></video>
+<script src="/report.js"></script>
+<script>
+  document.title = 'Page ' + pageName;
+  const on = (id, action) => document.getElementById(id).addEventListener('click', action);
+
+  // Regular windows leave a mark in their storage. A private window must not see it.
+  let mark;
+  try {
+    mark = localStorage.getItem('mark');
+    if (new URLSearchParams(location.search).has('mark')) localStorage.setItem('mark', 'regular');
+  } catch (error) { mark = error.name; }
+  addEventListener('load', () => report('storage', { mark }));
+
+  on('clip', () => clip.paused && clip.play());
+  on('video-pip', () =>
+    document.pictureInPictureElement ? document.exitPictureInPicture() : clip.requestPictureInPicture());
+
+  on('document-pip', async () => {
+    const floating = await documentPictureInPicture.requestWindow({ width: 320, height: 240 });
+    const body = floating.document.body;
+    body.style.cssText = 'margin:0;background:rgb(224,96,16)';
+    const field = floating.document.createElement('input');
+    field.style.cssText = 'position:absolute;left:20px;top:80px;width:200px;height:32px;font-size:18px';
+    body.append(field);
+    const state = () => ({
+      height: floating.innerHeight, field: box(field), value: field.value,
+      focused: floating.document.hasFocus(),
+    });
+    const timer = setInterval(() => report('floating', state()), 200);
+    // "close" and Return: the page closes its window a little later, without another click.
+    field.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && field.value === 'close') setTimeout(() => floating.close(), 4000);
+    });
+    floating.addEventListener('pagehide', () => {
+      clearInterval(timer);
+      report('floating-closed', { value: field.value });
+    });
+  });
+</script>
+</html>

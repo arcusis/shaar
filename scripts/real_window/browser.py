@@ -179,6 +179,13 @@ class Browser:
         local = state["boxes"][name]
         return {**local, "x": local["x"] + origin[0], "y": local["y"] + origin[1]}
 
+    def bring_to_front(self) -> None:
+        """Makes the app active again when macOS gave that place to another one, such as Finder."""
+        if self.desktop.session()["frontmostPID"] == self.pid:
+            return
+        subprocess.run(["open", "-a", self.app], check=True)
+        wait_until(lambda: self.desktop.session()["frontmostPID"] == self.pid, 5)
+
     def address_field_opens(self) -> bool:
         """Whether Command-L reaches the browser window. Closes the field again."""
         self.desktop.key("l", "cmd")
@@ -189,7 +196,11 @@ class Browser:
         return opened
 
     def give_keyboard_back(self) -> None:
-        """Clicks beside the page content, as a person would when another window has the keyboard."""
+        """Brings the browser window back after a case, whatever took the keyboard from it.
+
+        Only for cleaning up: check the keyboard first, or a lost keyboard goes unseen.
+        """
+        self.bring_to_front()
         window = self.window()
         if not window:
             raise BrowserError("The app has no window")

@@ -47,7 +47,13 @@
       "fullscreen cross-origin-iframe / Command-L opens the address field afterwards": "#3955",
       "fullscreen own-picture-in-picture-handler / the failed fullscreen leaves no floating window (escape)": "#3955",
       "fullscreen own-picture-in-picture-handler / the failed fullscreen leaves no floating window (site button)": "#3955",
-      "fullscreen own-picture-in-picture-handler / Command-L opens the address field afterwards": "#3955"
+      "fullscreen own-picture-in-picture-handler / Command-L opens the address field afterwards": "#3955",
+      "site Vimeo player / still fullscreen after 5 seconds": "#3955",
+      "site Vimeo player / no floating window appears": "#3955",
+      "site TED / no floating window appears": "#3955",
+      "site Dailymotion / no floating window appears": "#3955",
+      "site Wikimedia Commons / no floating window appears": "#3955",
+      "site DW news / no floating window appears": "#3955"
     }
   },
   "candidate": {

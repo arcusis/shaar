@@ -93,13 +93,34 @@ class SiteCase:
         time.sleep(wait)
         return text_of(node)
 
-    def hover_player(self) -> None:
-        """Players hide their controls until the pointer moves over the picture."""
+    def player_frame(self) -> dict:
+        """The video, or the whole page when the site does not mark its video."""
         areas = self.web_areas(self.desktop.tree(self.browser.pid))
         videos = [node for node in walk(areas[0]) if node.get("role") in ("AXVideo", "AXGroup")
-                  and node.get("subrole") == "AXVideo"] if areas else []
-        frame = (videos or areas or [self.browser.window()])[0]["frame"]
-        x, y = center(frame)
+                  and node.get("subrole") == "AXVideo" and "frame" in node] if areas else []
+        return (videos or areas or [self.browser.window()])[0]["frame"]
+
+    def picture_moves(self) -> bool:
+        """Whether the middle of the player changes within a few seconds. Not every site labels its pause button."""
+        frame = self.player_frame()
+        points = [(frame["x"] + frame["width"] * column / 10, frame["y"] + frame["height"] * row / 10)
+                  for column in range(3, 8) for row in range(3, 8)]
+        image = self.evidence.path(self.case, "0-picture.png")
+
+        def picture() -> list[list[int]]:
+            self.desktop.screenshot(image)
+            return self.desktop.pixels(image, points)
+
+        def changed(before: list[list[int]]) -> bool:
+            moved = [max(abs(a - b) for a, b in zip(old, new)) > 12 for old, new in zip(before, picture())]
+            return sum(moved) >= 3
+
+        first = picture()
+        return bool(wait_until(lambda: changed(first), 6, interval=1))
+
+    def hover_player(self) -> None:
+        """Players hide their controls until the pointer moves over the picture."""
+        x, y = center(self.player_frame())
         self.desktop.move(x - 30, y - 20)
         self.desktop.move(x, y)
         time.sleep(0.4)
@@ -116,11 +137,13 @@ class SiteCase:
         unmuted = self.press(UNMUTE)
         self.before = self.browser.window()["frame"]
         self.hover_player()
-        playing = bool(self.button(PAUSE))
+        playing = bool(self.button(PAUSE)) or self.picture_moves()
+        self.hover_player()
         control = wait_until(lambda: self.button(FULLSCREEN), 6, interval=0.5)
         self.shoot("1-before")
         sound = self.button(MUTE)
-        steps = {"system prompt": prompt, "playing": playing, "sound": bool(sound), "consent": refused, "play": played, "unmute": unmuted, "fullscreen": control and text_of(control)}
+        steps = {"system prompt": prompt, "playing": playing, "sound": bool(sound), "consent": refused,
+                 "play": played, "unmute": unmuted, "fullscreen": control and text_of(control)}
         self.evidence.save(self.case, "steps.json", steps)
         self.evidence.save(self.case, "tree.json", self.desktop.tree(self.browser.pid))
         if not control or not playing:

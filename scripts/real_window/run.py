@@ -74,6 +74,8 @@ def run_scenario(name: str, browser: Browser, evidence: Evidence) -> None:
             evidence.save(name, "ignored-clicks.json", browser.ignored_clicks)
             evidence.not_tested(name, "first-run setup closes on the first click",
                                 "the first click did nothing and was repeated; see ignored-clicks.json")
+        if browser.running():
+            browser.bring_to_front()
         if browser.running() and not browser.quit():
             evidence.save(name, "9-did-not-quit.json", browser.desktop.stacks(browser.pid).splitlines())
             evidence.check(name, "the app quits afterwards", False, browser.pid)

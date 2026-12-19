@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<!-- Shows what getDisplayMedia delivers and reports the colour in the middle of each new frame. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Sharing</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 16px; background: #e6e6f2; font: 16px system-ui; }
+  button { width: 160px; height: 36px; margin: 4px 8px 4px 0; }
+  video { display: block; width: 480px; height: 270px; margin-top: 8px; background: #000; }
+  #block { position: fixed; left: calc(50% - 240px); top: calc(50% - 80px); width: 300px; height: 160px; z-index: 1; }
+</style>
+<button id="share" type="button">Share</button><button id="stop" type="button">Stop</button>
+<p id="result">Nothing shared</p>
+<div id="block" hidden></div>
+<video id="shared" muted autoplay playsinline></video>
+<script src="/report.js"></script>
+<script>
+  const shared = document.getElementById('shared');
+  const pixel = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true });
+  const show = text => { document.getElementById('result').textContent = text; };
+
+  // The middle of the screen changes colour, for a check of the shared screen from this same page.
+  const block = document.getElementById('block');
+  let turn = 0;
+  setInterval(() => { block.style.background = ['#dc1e1e', '#1ea01e', '#1e1edc'][turn++ % 3]; }, 1000);
+
+  function middle() {
+    const { videoWidth: width, videoHeight: height } = shared;
+    pixel.drawImage(shared, width / 2, height / 2, 1, 1, 0, 0, 1, 1);
+    return { width, height, colour: [...pixel.getImageData(0, 0, 1, 1).data.slice(0, 3)] };
+  }
+  function nextFrame() {
+    shared.requestVideoFrameCallback((now, frame) => {
+      report('frame', { ...middle(), frames: frame.presentedFrames });
+      setTimeout(nextFrame, 200);
+    });
+  }
+
+  document.getElementById('share').addEventListener('click', async () => {
+    try {
+      const stream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+      const [track] = stream.getVideoTracks();
+      track.addEventListener('ended', () => report('share-ended'));
+      shared.srcObject = stream;
+      block.hidden = track.getSettings().displaySurface !== 'monitor';
+      show(`Sharing: ${track.label}`);
+      report('shared', { surface: track.getSettings().displaySurface, state: track.readyState });
+      nextFrame();
+    } catch (error) {
+      show(`${error.name}: ${error.message}`);
+      report('share-refused', { error: error.name, message: error.message });
+    }
+  });
+  document.getElementById('stop').addEventListener('click', () => {
+    shared.srcObject?.getTracks().forEach(track => track.stop());
+    shared.srcObject = null;
+    show('Stopped');
+    report('share-stopped');
+  });
+</script>
+</html>

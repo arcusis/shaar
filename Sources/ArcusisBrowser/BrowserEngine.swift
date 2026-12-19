@@ -1769,20 +1769,22 @@ final class BrowserEngine {
     if !store.isPrivate && Self.usesSavedMediaSiteSettings(request),
       let topOrigin = request.pageOrigin
     {
-      guard store.websitePermissionIsCurrent(request) else {
+      guard request.matches(store.session), store.rendererFailures[request.tabID] == nil else {
         events.resolveMedia(id, windowID: windowID, accepted: false)
         notice = ShellL10n.string(
           "This permission request is unavailable for the current page and profile.")
         return
       }
-      resolveWithSavedMediaSiteSettings(request, topOrigin: topOrigin)
+      let documentID = pages[request.tabID]?.documentID
+      resolveWithSavedMediaSiteSettings(request, topOrigin: topOrigin, documentID: documentID)
       return
     }
     presentWebsitePermissionRequest(request, in: store)
   }
 
   private func resolveWithSavedMediaSiteSettings(
-    _ request: WebsitePermissionRequest, topOrigin: String, retried: Bool = false
+    _ request: WebsitePermissionRequest, topOrigin: String, documentID: UUID?,
+    retried: Bool = false
   ) {
     let id = request.id
     let revision = siteSettingsRevision
@@ -1792,13 +1794,16 @@ final class BrowserEngine {
       guard let self, !self.isClosed, self.inFlightPermissionLookups.remove(id) != nil,
         let store = self.store
       else { return }
-      guard store.websitePermissionIsCurrent(request) else {
+      guard request.matches(store.session), store.rendererFailures[request.tabID] == nil,
+        self.pages[request.tabID]?.documentID == documentID
+      else {
         self.events.resolveMedia(id, windowID: self.windowID, accepted: false)
         return
       }
       if self.siteSettingsRevision != revision {
         if !retried {
-          self.resolveWithSavedMediaSiteSettings(request, topOrigin: topOrigin, retried: true)
+          self.resolveWithSavedMediaSiteSettings(
+            request, topOrigin: topOrigin, documentID: documentID, retried: true)
         } else {
           self.presentWebsitePermissionRequest(request, in: store)
         }

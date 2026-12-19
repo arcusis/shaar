@@ -293,8 +293,10 @@ struct WebsitePermissionConsentTests {
     var deferSiteSettings = false
     var pendingCompletions: [SettingsCompletion] = []
     var ownedWindowID: String?
+    var ownedProfileID: String?
 
     override func windowID(forTabID tabID: String) -> String? { ownedWindowID }
+    override func profileID(forTabID tabID: String) -> String? { ownedProfileID }
 
     override func resolveWebsiteMediaRequestID(
       _ requestID: String, accepted: Bool, audioDeviceID: String?, videoDeviceID: String?
@@ -471,6 +473,154 @@ struct WebsitePermissionConsentTests {
     #expect(store.sheet == nil)
     #expect(runtime.resolved.count == 1)
     #expect(runtime.resolved[0].id == "stale-1" && runtime.resolved[0].accepted == false)
+  }
+
+  @Test func framedMediaRequestAutoApprovesAndPresentsConsentSheet() throws {
+    let frameID = "0123456789abcdef0123456789abcdef"
+
+    // Saved allow auto-approves a media request carrying a frameID without recording the frame.
+    let allowStore = store()
+    let allowTab = try #require(allowStore.session.selectedSpace.selectedTab)
+    let allowProfileID = allowStore.session.selectedSpace.profileID
+    let allowRuntime = SavedMediaSettingsRuntime()
+    allowRuntime.savedSettings = [
+      "camera": ["value": "allow", "isDefault": false],
+      "microphone": ["value": "allow", "isDefault": false],
+    ]
+    let allowEvents = BrowserRuntimeEvents(runtime: allowRuntime)
+    let allowEngine = try BrowserEngine(events: allowEvents, store: allowStore)
+    defer { allowEngine.suspensionTask?.cancel() }
+    allowEngine.memoryPressureSource?.cancel()
+    allowEngine.memoryPressureSource = nil
+    allowEngine.reconcile()
+    _ = allowEvents.router.bindTab(allowTab.id.uuidString, windowID: allowEngine.windowID)
+
+    allowRuntime.onWebsiteMediaRequest?([
+      "schemaVersion": 1,
+      "kind": "websiteMediaRequested",
+      "id": "framed-allow",
+      "windowID": allowEngine.windowID,
+      "profileID": allowProfileID.uuidString,
+      "tabID": allowTab.id.uuidString,
+      "pageURL": allowTab.url.absoluteString,
+      "origin": "https://meet.google.com",
+      "permissions": ["camera", "microphone"],
+      "frameID": frameID,
+    ])
+    #expect(allowStore.sheet == nil)
+    #expect(allowRuntime.siteSettingsQueries.count == 1)
+    #expect(allowRuntime.resolved.count == 1)
+    #expect(allowRuntime.resolved[0].id == "framed-allow" && allowRuntime.resolved[0].accepted)
+    #expect(allowStore.permissionFrames[allowTab.id] == nil)
+
+    // Saved ask presents the consent sheet and records the frame so approval succeeds.
+    let askStore = store()
+    let askTab = try #require(askStore.session.selectedSpace.selectedTab)
+    let askProfileID = askStore.session.selectedSpace.profileID
+    let askRuntime = SavedMediaSettingsRuntime()
+    askRuntime.savedSettings = [
+      "camera": ["value": "ask", "isDefault": true],
+      "microphone": ["value": "ask", "isDefault": true],
+    ]
+    let askEvents = BrowserRuntimeEvents(runtime: askRuntime)
+    let askEngine = try BrowserEngine(events: askEvents, store: askStore)
+    defer { askEngine.suspensionTask?.cancel() }
+    askEngine.memoryPressureSource?.cancel()
+    askEngine.memoryPressureSource = nil
+    askEngine.reconcile()
+    _ = askEvents.router.bindTab(askTab.id.uuidString, windowID: askEngine.windowID)
+
+    askRuntime.onWebsiteMediaRequest?([
+      "schemaVersion": 1,
+      "kind": "websiteMediaRequested",
+      "id": "framed-ask",
+      "windowID": askEngine.windowID,
+      "profileID": askProfileID.uuidString,
+      "tabID": askTab.id.uuidString,
+      "pageURL": askTab.url.absoluteString,
+      "origin": "https://meet.google.com",
+      "permissions": ["camera", "microphone"],
+      "frameID": frameID,
+    ])
+    #expect(askRuntime.siteSettingsQueries.count == 1)
+    #expect(askStore.sheet?.id == "permission-framed-ask")
+    let pending = try #require(askStore.websitePermissionRequests.first)
+    #expect(pending.frameID == frameID)
+    #expect(askStore.permissionFrames[askTab.id] == frameID)
+    #expect(askStore.websitePermissionIsCurrent(pending))
+    askStore.resolveWebsitePermission("framed-ask", accepted: true)
+    #expect(askRuntime.resolved.count == 1)
+    #expect(askRuntime.resolved[0].id == "framed-ask" && askRuntime.resolved[0].accepted)
+  }
+
+  @Test func framedMediaRequestDeniedWhenDocumentChangesMidLookup() throws {
+    let store = store()
+    let tab = try #require(store.session.selectedSpace.selectedTab)
+    let profileID = store.session.selectedSpace.profileID
+    let frameID = "0123456789abcdef0123456789abcdef"
+    let runtime = SavedMediaSettingsRuntime()
+    runtime.deferSiteSettings = true
+    let events = BrowserRuntimeEvents(runtime: runtime)
+    let engine = try BrowserEngine(events: events, store: store)
+    defer { engine.suspensionTask?.cancel() }
+    engine.memoryPressureSource?.cancel()
+    engine.memoryPressureSource = nil
+    engine.reconcile()
+    runtime.ownedWindowID = engine.windowID
+    runtime.ownedProfileID = profileID.uuidString
+    _ = events.router.bindTab(tab.id.uuidString, windowID: engine.windowID)
+
+    runtime.onTabChanged?(
+      tab.id.uuidString, tab.url.absoluteString, "Meet", false, false, false)
+    runtime.onDocumentCommitted?(tab.id.uuidString, profileID.uuidString, false)
+    let initialDocumentID = try #require(engine.pages[tab.id]?.documentID)
+
+    let makePayload: (String) -> [String: Any] = { id in
+      [
+        "schemaVersion": 1,
+        "kind": "websiteMediaRequested",
+        "id": id,
+        "windowID": engine.windowID,
+        "profileID": profileID.uuidString,
+        "tabID": tab.id.uuidString,
+        "pageURL": tab.url.absoluteString,
+        "origin": "https://meet.google.com",
+        "permissions": ["camera", "microphone"],
+        "frameID": frameID,
+      ]
+    }
+
+    // Cross-document commit (even at the same URL) changes documentID and denies the request.
+    runtime.onWebsiteMediaRequest?(makePayload("framed-stale-doc"))
+    #expect(runtime.pendingCompletions.count == 1)
+    runtime.onDocumentCommitted?(tab.id.uuidString, profileID.uuidString, false)
+    #expect(engine.pages[tab.id]?.documentID != initialDocumentID)
+    runtime.pendingCompletions.removeFirst()(
+      [
+        "camera": ["value": "allow"],
+        "microphone": ["value": "allow"],
+      ], nil)
+    #expect(store.sheet == nil)
+    #expect(runtime.resolved.count == 1)
+    #expect(runtime.resolved[0].id == "framed-stale-doc" && !runtime.resolved[0].accepted)
+
+    // Same-document commit keeps documentID intact and allows the lookup to auto-approve.
+    let updatedDocumentID = engine.pages[tab.id]?.documentID
+    let secondFrameID = String(repeating: "b", count: 32)
+    var sameDocPayload = makePayload("framed-same-doc")
+    sameDocPayload["frameID"] = secondFrameID
+    runtime.onWebsiteMediaRequest?(sameDocPayload)
+    #expect(runtime.pendingCompletions.count == 1)
+    runtime.onDocumentCommitted?(tab.id.uuidString, profileID.uuidString, true)
+    #expect(engine.pages[tab.id]?.documentID == updatedDocumentID)
+    runtime.pendingCompletions.removeFirst()(
+      [
+        "camera": ["value": "allow"],
+        "microphone": ["value": "allow"],
+      ], nil)
+    #expect(store.sheet == nil)
+    #expect(runtime.resolved.count == 2)
+    #expect(runtime.resolved[1].id == "framed-same-doc" && runtime.resolved[1].accepted)
   }
 
   @Test func privateWindowDoesNotReadSavedMediaSiteSettings() throws {

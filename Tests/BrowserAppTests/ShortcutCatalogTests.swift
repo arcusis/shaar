@@ -596,3 +596,100 @@ private func shortcutEvent(for item: NSMenuItem) -> NSEvent {
   #expect(target.invoked == ["Copy URL"])
   #expect(page.invokedActions.isEmpty)
 }
+
+@Test @MainActor func staleDisabledQuitMenuItemRoutesAfterModalPanelCloses() {
+  @MainActor final class ValidatingMenuTarget: NSObject, NSMenuItemValidation {
+    var allowQuit = true
+    var invoked: [String] = []
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+      guard let raw = item.representedObject as? String, raw == BrowserMenuCommand.quit.rawValue
+      else { return true }
+      return allowQuit
+    }
+
+    @objc func menuAction(_ sender: NSMenuItem) {
+      invoked.append(sender.representedObject as? String ?? sender.title)
+    }
+  }
+
+  _ = NSApplication.shared
+  let target = ValidatingMenuTarget()
+  let menu = NativeBrowserHost.makeMenu(target: target)
+  let appSection = menu.items.first?.submenu
+  let quitItem = appSection?.items.first {
+    ($0.representedObject as? String) == BrowserMenuCommand.quit.rawValue
+  }
+  #expect(appSection?.autoenablesItems == true)
+  #expect(quitItem != nil)
+
+  // AppKit disables menu items while NSPrintPanel is modal and can leave isEnabled false
+  // after the panel closes until the next NSMenu.update().
+  quitItem?.isEnabled = false
+
+  let commandQ = NSEvent.keyEvent(
+    with: .keyDown, location: .zero, modifierFlags: .command,
+    timestamp: 0, windowNumber: 0, context: nil,
+    characters: "q", charactersIgnoringModifiers: "q",
+    isARepeat: false, keyCode: 12)!
+
+  #expect(
+    ShortcutPageRouting.route(commandQ, menu: menu, responder: NSView(), hasModalWindow: false))
+  #expect(target.invoked == [BrowserMenuCommand.quit.rawValue])
+
+  target.invoked.removeAll()
+  target.allowQuit = false
+  #expect(
+    !ShortcutPageRouting.route(commandQ, menu: menu, responder: NSView(), hasModalWindow: false))
+  #expect(target.invoked.isEmpty)
+
+  target.allowQuit = true
+  appSection?.autoenablesItems = false
+  quitItem?.isEnabled = false
+  #expect(
+    !ShortcutPageRouting.route(commandQ, menu: menu, responder: NSView(), hasModalWindow: false))
+  #expect(target.invoked.isEmpty)
+}
+
+@Test @MainActor func shortcutRoutingYieldsWhileModalWindowIsOpen() {
+  @MainActor final class QuitTarget: NSObject, NSMenuItemValidation {
+    var invoked: [String] = []
+    func validateMenuItem(_ item: NSMenuItem) -> Bool { true }
+    @objc func menuAction(_ sender: NSMenuItem) {
+      invoked.append(sender.representedObject as? String ?? sender.title)
+    }
+  }
+
+  _ = NSApplication.shared
+  let target = QuitTarget()
+  let menu = NativeBrowserHost.makeMenu(target: target)
+  let commandQ = NSEvent.keyEvent(
+    with: .keyDown, location: .zero, modifierFlags: .command,
+    timestamp: 0, windowNumber: 0, context: nil,
+    characters: "q", charactersIgnoringModifiers: "q",
+    isARepeat: false, keyCode: 12)!
+
+  #expect(
+    !ShortcutPageRouting.route(commandQ, menu: menu, responder: NSView(), hasModalWindow: true))
+  #expect(target.invoked.isEmpty)
+}
+
+@Test @MainActor func staleDisabledStandardEditItemRoutesWhenAutoenabled() {
+  _ = NSApplication.shared
+  let menu = NativeBrowserHost.makeMenu(target: NSApplication.shared)
+  let editSection = menu.items.compactMap(\.submenu).first { $0.identifier?.rawValue == "Edit" }
+  let pasteItem = editSection?.items.first { $0.identifier?.rawValue == "Paste" }
+  #expect(editSection?.autoenablesItems == true)
+  #expect(pasteItem?.target == nil)
+  pasteItem?.isEnabled = false
+
+  let page = ShortcutEditablePageView()
+  let commandV = NSEvent.keyEvent(
+    with: .keyDown, location: .zero, modifierFlags: .command,
+    timestamp: 0, windowNumber: 0, context: nil,
+    characters: "v", charactersIgnoringModifiers: "v",
+    isARepeat: false, keyCode: 9)!
+
+  #expect(ShortcutPageRouting.route(commandV, menu: menu, responder: page, hasModalWindow: false))
+  #expect(page.invokedActions == ["paste:"])
+}

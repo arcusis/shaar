@@ -308,8 +308,11 @@ enum KeyboardLayoutKey {
 
 @MainActor
 enum ShortcutPageRouting {
-  static func route(_ event: NSEvent, menu: NSMenu, responder: NSResponder?) -> Bool {
-    guard event.type == .keyDown else { return false }
+  static func route(
+    _ event: NSEvent, menu: NSMenu, responder: NSResponder?,
+    hasModalWindow: Bool = NSApp.modalWindow != nil
+  ) -> Bool {
+    guard !hasModalWindow, event.type == .keyDown else { return false }
     let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
       .intersection([.command, .option, .control, .shift])
     // Typing (no command, control or option) always belongs to the focused field. AppKit's
@@ -342,13 +345,26 @@ enum ShortcutPageRouting {
           !itemKey.isEmpty
             && ((keyMatches && itemFlags == flags) || searchAlias || zoomInAlias)
         else { continue }
-        // isEnabled dates from AppKit's last look at the menu, so a target that can answer is asked.
-        // A wrong refusal is final while a picture-in-picture window has the keyboard, because
-        // Chromium keeps the event from AppKit's menus (#3986).
-        guard
-          (item.target as? NSMenuItemValidation)?.validateMenuItem(item) ?? item.isEnabled
-        else { continue }
-        guard let action = item.action else { return false }
+        // isEnabled dates from AppKit's last look at the menu (for example, while a modal panel
+        // such as NSPrintPanel is open, or while a picture-in-picture window has the keyboard and
+        // Chromium keeps events from AppKit's menus). Auto-enabled items must therefore consult
+        // NSMenuItemValidation directly instead of trusting a stale item.isEnabled (#3986, #4017).
+        guard let action = item.action else { continue }
+        if let validator = item.target as? NSMenuItemValidation {
+          if !section.autoenablesItems && !item.isEnabled { continue }
+          guard validator.validateMenuItem(item) else { continue }
+        } else if item.target != nil {
+          guard item.isEnabled else { continue }
+        } else {
+          if !section.autoenablesItems && !item.isEnabled { continue }
+          if section.autoenablesItems,
+            let validator = NSApp.target(forAction: action, to: nil, from: item)
+              as? NSMenuItemValidation,
+            !validator.validateMenuItem(item)
+          {
+            continue
+          }
+        }
         if let target = item.target {
           return NSApp.sendAction(action, to: target, from: item)
         }

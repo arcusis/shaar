@@ -22,4 +22,8 @@ Command-W and Shift-Command-W close only the floating window, as in Chrome. They
 
 `FloatingPageWindows` decides which window is the owner; [[Native_Window_Ownership]] has the rules.
 
+## While a modal panel is open (#4017)
+
+`NativeBrowserHost`'s local key-down shortcut monitor and `ShortcutPageRouting.route` yield while an AppKit modal window (`NSApp.modalWindow != nil`, such as `NSPrintPanel`, `NSOpenPanel`, `NSSavePanel`, or `NSAlert`) is open. Once a modal panel closes, AppKit can leave cached `NSMenuItem.isEnabled` flags set to `false` until the next `NSMenu.update()`; `ShortcutPageRouting.route` therefore validates auto-enabled menu items directly through `NSMenuItemValidation` (and standard responder-chain items through the active responder target) instead of skipping them on a stale `isEnabled == false`.
+
 Related: [[Find_In_Page]], [[Library_Drawer]], [[Native_Window_Ownership]].

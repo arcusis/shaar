@@ -33,8 +33,11 @@
     'google-pay-contact': () => new PaymentRequest(
       [{ supportedMethods: 'https://google.com/pay', data: googlePay }], total, { requestPayerEmail: true }),
   };
+  let inFlight = false;
   for (const [name, create] of Object.entries(requests)) {
     document.getElementById(name).addEventListener('click', async () => {
+      if (inFlight) return;
+      inFlight = true;
       report('paying', { name });
       let outcome;
       try {
@@ -43,6 +46,8 @@
         response.complete('fail');
       } catch (error) {
         outcome = { error: error.name, message: error.message };
+      } finally {
+        inFlight = false;
       }
       document.getElementById('result').textContent = `${name}: ${JSON.stringify(outcome)}`;
       report('payment', { name, ...outcome });

@@ -140,12 +140,6 @@ import Testing
   #expect(
     BrowserLocalization.string("Open File…", table: "Settings", language: .hebrew)
       == "פתיחת קובץ…")
-  #expect(
-    NativeBrowserHost.fileUploadPanelCopy(language: .english).title == "Choose files to upload")
-  #expect(NativeBrowserHost.fileUploadPanelCopy(language: .english).prompt == "Upload")
-  #expect(
-    NativeBrowserHost.fileUploadPanelCopy(language: .hebrew).title == "בחירת קבצים להעלאה")
-  #expect(NativeBrowserHost.fileUploadPanelCopy(language: .hebrew).prompt == "העלאה")
 }
 
 @Test @MainActor func reopenClosedShortcutPrefersATabThenFallsBackToAWindow() {
@@ -632,12 +626,9 @@ private func commandRawValues(in menu: NSMenu) -> Set<String> {
 
   let panel = try #require(capturedPanel)
   let expected = NativeBrowserHost.openFilePanelCopy(language: .currentLaunchLanguage)
-  let upload = NativeBrowserHost.fileUploadPanelCopy(language: .currentLaunchLanguage)
   #expect(!panel.isVisible)
   #expect(panel.title == expected.title)
   #expect(panel.prompt == expected.prompt)
-  #expect(panel.title != upload.title)
-  #expect(panel.prompt != upload.prompt)
   #expect(!panel.title.localizedCaseInsensitiveContains("upload"))
   #expect(!panel.prompt.localizedCaseInsensitiveContains("upload"))
   #expect((panel.message ?? "").isEmpty)

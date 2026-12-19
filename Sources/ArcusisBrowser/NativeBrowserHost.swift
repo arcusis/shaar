@@ -1297,15 +1297,6 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     panel.allowsMultipleSelection = true
   }
 
-  static func fileUploadPanelCopy(
-    language: BrowserLanguage = .currentLaunchLanguage
-  ) -> (title: String, prompt: String) {
-    (
-      BrowserLocalization.string("Choose files to upload", table: "Shell", language: language),
-      BrowserLocalization.string("Upload", table: "Shell", language: language)
-    )
-  }
-
   private func openReadableFileURL(_ fileURL: URL) {
     let context: NativeBrowserContext
     if let existing = activeContext ?? workspace.workspace.focusedWindowID.flatMap({ contexts[$0] })

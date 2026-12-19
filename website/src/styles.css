@@ -1878,7 +1878,7 @@ html:not([data-enhanced]) :is(.workbench-panel, .craft-panel) + article {
   border-block-end: 1px solid var(--line);
 }
 
-.callout h2 {
+.callout :is(h2, h3) {
   margin: 0 0 0.375rem;
   font-size: 1.25rem;
 }

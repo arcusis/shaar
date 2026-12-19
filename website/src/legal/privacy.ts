@@ -43,6 +43,11 @@ const editionTable = legalTable(
       "Chromium's crash handler is included. It writes crash dumps to your Mac only and cannot upload them",
       "Removed",
     ],
+    [
+      "AI agents",
+      "Optional local <code>shaar</code> CLI and MCP tool, off by default per profile (Section 6.10)",
+      "Omitted",
+    ],
   ],
 );
 
@@ -285,7 +290,7 @@ function rightsAndClosing(): string {
     <p>To exercise a right, email ${mailLink()}. We may ask for information necessary to verify your identity, and we will respond within the period required by applicable law. An authorized agent may submit a request on your behalf if we receive proof of the agent's authority. Because we do not hold the data that Shaar stores on your Mac, requests regarding that data are fulfilled by you directly, as described in Section 13.</p>
 
     <h2 id="deletion">13. Controlling and deleting data on your Mac</h2>
-    <p>You can clear browsing data, remove a site's data and revoke site permissions in Shaar's settings and site controls, and delete a profile together with its data. To remove all data stored by Shaar, quit Shaar and delete the folders listed for your edition in Section 3. You may also delete the “Shaar Safe Storage” item in the Keychain Access app. Removing that item makes the passwords, payment cards and cookies that Shaar saved unreadable.</p>
+    <p>You can clear browsing data, remove a site's data and revoke site permissions in Shaar's settings and site controls, and delete a profile together with its data. In the Website Download Edition, you can turn off AI agents or revoke approved agents in <strong>Settings → AI agents</strong>. To remove all data stored by Shaar, quit Shaar and delete the folders listed for your edition in Section 3. You may also delete the “Shaar Safe Storage” item and, in the Website Download Edition, the AI agent integrity key (<code>com.arcusis.browser.ai-control.integrity</code>) in the Keychain Access app. Removing “Shaar Safe Storage” makes the passwords, payment cards and cookies that Shaar saved unreadable.</p>
 
     <h2 id="children">14. Children</h2>
     <p>The Services are not directed to children under the age of 13, or a higher age where required by the law of your country. We do not knowingly collect personal data from children. If you believe that a child has provided personal data to us, please contact us and we will delete it.</p>

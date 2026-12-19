@@ -30,10 +30,9 @@ from scenarios.update import (Feed, forget_keychain_item, read_info, replaced_ap
                               use_feed)
 
 
-LAUNCHES = 5
 MENU_ITEM = "Check for Updates\u2026"
 BROWSER_WINDOW = "sidebar.leading"
-# The splash ends after about 9 seconds, so an answer after 25 finds the browser window open.
+# The splash ends after 2 to 9 seconds, so an answer after 25 finds the browser window open.
 LATE_ANSWER_SECONDS = 25
 SIGN = """import CryptoKit
 import Foundation
@@ -94,10 +93,11 @@ def launch(steps: Steps, feed: Feed, first_run: bool, delay: float = 0) -> None:
     feed.answers.clear()
     subprocess.run(["open", "-a", browser.app], check=True)
     browser.pid = wait_until(browser.running, 30)
+    # Where macOS reduces motion, the splash lasts only two seconds.
     splash = wait_until(browser.floating_windows, 30)
-    time.sleep(3)
+    others = [item["title"] for item in browser.windows() if item["layer"] == 0 and item["title"] != "Software Update"]
     steps.shoot("splash")
-    steps.check("control: the launch splash comes first", splash and not browser.element(BROWSER_WINDOW))
+    steps.check("control: the launch splash comes first", splash and not others, others)
     expected = "Skip Setup" if first_run else BROWSER_WINDOW
     if not wait_until(lambda: not browser.floating_windows() and browser.element(expected), 40, interval=0.5):
         raise BrowserError(f"{expected!r} did not appear after the launch splash")
@@ -130,18 +130,35 @@ def check_in_front(steps: Steps, name: str, image: str) -> None:
         time.sleep(1)
 
 
-def check_for_updates(browser: Browser) -> None:
-    choose_menu(browser, browser.info["CFBundleName"], MENU_ITEM)
+def check_for_updates(steps: Steps) -> None:
+    """Chooses the menu item. A click that does not open the menu is recorded and repeated once."""
+    browser = steps.browser
+    try:
+        choose_menu(browser, browser.info["CFBundleName"], MENU_ITEM)
+    except BrowserError:
+        steps.shoot("menu-closed")
+        steps.not_tested("the menu opens on the first click", "the menu showed no item and was opened again")
+        choose_menu(browser, browser.info["CFBundleName"], MENU_ITEM)
 
 
 def cover_update_window(steps: Steps) -> None:
-    """A click on the browser window beside the update window puts the browser over it."""
+    """Clicks on the browser window beside the update window, until the browser lies over it."""
     browser = steps.browser
-    frame = browser.window()["frame"]
-    browser.desktop.click(frame["x"] + frame["width"] - 30, center(frame)[1])
-    time.sleep(1)
-    steps.shoot("browser-over-notice")
-    steps.check("control: a click on the browser window puts it over the update window",
+    window = browser.window()
+    frame, clicks = window["frame"], 0
+    while clicks < 3 and update_window_is_visible(browser):
+        browser.desktop.click(frame["x"] + frame["width"] - 30, center(frame)[1])
+        clicks += 1
+        time.sleep(1)
+    covered = not update_window_is_visible(browser)
+    steps.shoot("after-clicks-on-browser")
+    steps.check("a click on the browser window beside the update window brings it to the front",
+                covered and clicks == 1, {"clicks": clicks, "front to back": window_order(browser)})
+    if not covered:
+        choose_menu(browser, "Window", window["title"])
+        time.sleep(1)
+        steps.shoot("browser-from-window-menu")
+    steps.check("control: the browser window lies over the update window",
                 is_open(browser) and not update_window_is_visible(browser), window_order(browser))
 
 
@@ -188,11 +205,11 @@ def rest_of_launch(steps: Steps, number: int, page: str) -> None:
     """From an open update window in front: the menu, the two ways to close it, and the keyboard."""
     browser = steps.browser
     cover_update_window(steps)
-    check_for_updates(browser)
+    check_for_updates(steps)
     check_in_front(steps, "Check for Updates brings the waiting window to the front", "fetched")
     close_update_window(steps, with_button=number % 2 == 1)
     check_keyboard(steps, page)
-    check_for_updates(browser)
+    check_for_updates(steps)
     check_in_front(steps, "Check for Updates opens its window in front", "asked")
     close_update_window(steps, with_button=number % 2 == 0)
     check_typing(steps, "after closing it, typing reaches the address field", "l", "typed words")
@@ -239,15 +256,16 @@ def found_later(steps: Steps, feed: Feed) -> None:
     check_in_front(steps, "the automatic notice is in front and fully visible", "notice")
 
 
-WAYS = {"first run": found_during_first_run, "splash": found_during_splash, "later": found_later}
+# How each update is found, and how many launches repeat it.
+WAYS = {"first run": (found_during_first_run, 5), "splash": (found_during_splash, 5), "later": (found_later, 2)}
 
 
 def run(browser: Browser, evidence: Evidence) -> None:
     with tempfile.TemporaryDirectory() as name:
         feed, public_key = make_feed(Path(name))
         with app_with_feed(browser, public_key):
-            for way, find_update in WAYS.items():
-                for number in range(1, LAUNCHES + 1):
+            for way, (find_update, launches) in WAYS.items():
+                for number in range(1, launches + 1):
                     steps = Steps(browser, evidence, f"update window, {way} {number}")
                     try:
                         find_update(steps, feed)

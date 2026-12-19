@@ -550,6 +550,8 @@ static const uint32_t kShaarIgnoredSaveOfferABIMinor = 22;
 static const uint32_t kShaarUnroutedCaptureCancelABIMinor = 22;
 // Engines from ABI 1.23 show a page's beforeunload prompt during a quit and take quit options.
 static const uint32_t kShaarQuitOptionsABIMinor = 23;
+// Patch 0190 adds the regular-tab automation capability (4) and commands 82..89 at ABI minor 28.
+static const uint32_t kShaarAutomationABIMinor = 28;
 
 /// The decision string the engine accepts. Unknown values fall back to "dismiss", and "ignore"
 /// becomes "dismiss" for an engine before ABI minor 22.
@@ -1837,6 +1839,10 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
 
 - (BOOL)nativeGlobalExtensionsSupported {
   return _symbols.abi_minor() >= 20;
+}
+
+- (BOOL)automationSupported {
+  return _symbols.abi_minor != nullptr && _symbols.abi_minor() >= kShaarAutomationABIMinor;
 }
 
 - (BOOL)exitFullscreenForTabID:(NSString *)tabID windowID:(NSString *)windowID

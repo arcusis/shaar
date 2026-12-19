@@ -142,6 +142,12 @@ FOUNDATION_EXPORT NSDictionary<NSString *, id> *ARCWebsitePermissionDecisionPayl
 - (void)inspectorCall:(NSString *)method params:(NSDictionary *)params tabID:(NSString *)tabID
            profileID:(NSString *)profileID windowID:(NSString *)windowID
           completion:(void (NS_SWIFT_UI_ACTOR ^)(NSDictionary<NSString *, id> * _Nullable, NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
+/// Whether the loaded engine supports regular-tab automation commands (ABI minor 28).
+@property(nonatomic, readonly) BOOL automationSupported;
+/// Regular-tab automation commands (`SHAAR_DEVTOOLS_CAPABILITY_AUTOMATION`). No private counterpart exists.
+- (void)automationCall:(NSString *)method params:(NSDictionary *)params tabID:(NSString *)tabID
+             profileID:(NSString *)profileID windowID:(NSString *)windowID
+            completion:(void (NS_SWIFT_UI_ACTOR ^)(NSDictionary<NSString *, id> * _Nullable, NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
 @property(copy, nullable) void (^onReady)(void);
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onQuitCancelled)(void);
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onQuitRequested)(void);

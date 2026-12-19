@@ -50,11 +50,15 @@ class WindowCase:
         return started
 
     def shows_colour(self, image: Path, window: dict | None) -> bool:
-        """Whether the page is really drawn there: its colour is in the window's lower half."""
+        """Whether the page is really drawn there: its colour is just above the bottom edge.
+
+        Chromium shades the rest of a floating video while the pointer is near.
+        """
         if not window:
             return False
-        x, y = center(window["frame"])
-        return is_clip(self.desktop.pixels(image, [(x, y + window["frame"]["height"] / 4)])[0])
+        frame = window["frame"]
+        point = (center(frame)[0], frame["y"] + frame["height"] * 0.95)
+        return is_clip(self.desktop.pixels(image, [point])[0])
 
 
 def distinct_frames(windows: list[dict]) -> list[dict]:

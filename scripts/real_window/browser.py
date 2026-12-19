@@ -17,6 +17,7 @@ from desktop import Desktop, center, wait_until, walk
 from site_server import Site
 
 
+TOOLTIP_LAYER = 103
 TEXT_ATTRIBUTES = ("title", "label", "value", "identifier")
 
 
@@ -67,6 +68,10 @@ class Browser:
 
     def windows(self) -> list[dict]:
         return [item for item in self.desktop.windows(self.pid) if item["alpha"] > 0]
+
+    def floating_windows(self) -> list[dict]:
+        """Windows above the ordinary ones, such as picture-in-picture. Tooltips do not count."""
+        return [item for item in self.windows() if item["layer"] not in (0, TOOLTIP_LAYER)]
 
     def window(self) -> dict | None:
         """The app's largest ordinary window."""

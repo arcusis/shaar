@@ -10,7 +10,6 @@ struct PageFindBar: View {
 
   let store: BrowserStore
   let state: PageFindState
-  @FocusState private var queryIsFocused: Bool
 
   var body: some View {
     let prompt = PanelsL10n.string("Find in page")
@@ -27,14 +26,12 @@ struct PageFindBar: View {
       .textFieldStyle(.roundedBorder)
       .accessibilityLabel(prompt)
       .accessibilityIdentifier(Self.queryFieldIdentifier)
-      .focused($queryIsFocused)
       .background(
         WindowTextFieldFocusAnchor(
           focusRequest: state.focusRequest,
           identifier: Self.queryFieldIdentifier,
           label: prompt,
-          canFocus: { [store, state] in Self.canFocus(store: store, state: state) },
-          onFocused: { queryIsFocused = true }
+          canFocus: { [store, state] in Self.canFocus(store: store, state: state) }
         )
       )
       .onSubmit { move(forward: true) }
@@ -68,11 +65,6 @@ struct PageFindBar: View {
     .controlSize(.small)
     .padding(.horizontal, 14).padding(.vertical, 8)
     .background(.bar)
-    .task(id: state.focusRequest) {
-      await Task.yield()
-      guard !Task.isCancelled, Self.canFocus(store: store, state: state) else { return }
-      queryIsFocused = true
-    }
   }
 
   private var isCurrent: Bool { store.pageFind?.id == state.id && state.matches(store.session) }

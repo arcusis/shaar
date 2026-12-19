@@ -42,12 +42,6 @@ struct CommandPanel: View {
         .strokeBorder(Color(nsColor: .separatorColor).opacity(0.55), lineWidth: 1)
     }
     .shadow(color: .black.opacity(0.18), radius: 30, y: 16)
-    .task(id: store.commandFocusRequest) {
-      await Task.yield()
-      guard !Task.isCancelled, Self.canFocus(store: store) else { return }
-      focusedFilter = nil
-      searchIsFocused = true
-    }
     .onChange(of: store.commandQuery) { _, _ in
       movedSelection = false
     }
@@ -134,8 +128,7 @@ struct CommandPanel: View {
               store.commandEditsCurrentURL ? store.commandQuery : nil
             },
             onFocused: {
-              focusedFilter = nil
-              searchIsFocused = true
+              if focusedFilter != nil { focusedFilter = nil }
             }
           )
         )

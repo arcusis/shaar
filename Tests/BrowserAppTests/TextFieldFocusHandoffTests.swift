@@ -145,6 +145,21 @@ import Testing
     let field = try await waitForFocusedField(
       in: window, host: fixture.host, placeholder: CommandPanel.searchPrompt)
     #expect(field.placeholderString == CommandPanel.searchPrompt)
+
+    // Same sheet deferral applies to PageFindBar.
+    fixture.store.dismissCommand()
+    await pumpRunLoop(host: fixture.host)
+    #expect(window.makeFirstResponder(fixture.pageView))
+    window.simulatedAttachedSheet = sheet
+    fixture.store.showPageFind()
+    await pumpRunLoop(host: fixture.host)
+    #expect(window.firstResponder === fixture.pageView)
+
+    window.simulatedAttachedSheet = nil
+    NotificationCenter.default.post(name: NSWindow.didEndSheetNotification, object: window)
+    let findField = try await waitForFocusedField(
+      in: window, host: fixture.host, placeholder: PanelsL10n.string("Find in page"))
+    #expect(findField.placeholderString == PanelsL10n.string("Find in page"))
   }
 
   @Test func sameTurnSurfaceSwitchesKeepWinningFieldFocused() async throws {

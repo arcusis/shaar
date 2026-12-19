@@ -153,13 +153,17 @@ class SiteCase:
         tree = self.desktop.tree(self.browser.pid)
         areas = self.web_areas(tree)
         check("a real click enters fullscreen", self.filled_screen(), window and window["frame"])
-        check(f"still fullscreen after {HOLD_SECONDS} seconds", self.fills_screen(), window and window["frame"])
+        kept = self.fills_screen()
+        check(f"still fullscreen after {HOLD_SECONDS} seconds", kept, window and window["frame"])
+        extra = [item["frame"] for item in self.browser.floating_windows()]
+        check("no floating window appears", not extra, extra)
+        if not kept:
+            self.evidence.not_tested(self.case, "the screen and the way out", "fullscreen had already ended")
+            return
         check("the page fills the screen without browser controls",
               bool(areas and same_frame(areas[0]["frame"], self.screen))
               and not any(node.get("identifier") == CHROME for node in walk(tree)),
               areas and areas[0]["frame"])
-        extra = [item["frame"] for item in self.browser.floating_windows()]
-        check("no floating window appears", not extra, extra)
         self.desktop.key("escape")
         restored = wait_until(lambda: same_frame((self.browser.window() or {"frame": self.screen})["frame"],
                                                  self.before), 8, interval=0.25)

@@ -57,16 +57,24 @@ class Evidence:
         path.write_text(json.dumps(value, indent=1), encoding="utf-8")
 
 
-def apply_known_failures(checks: list[Check], known: dict[str, str]) -> list[Check]:
+def apply_known_failures(checks: list[Check], known: dict[str, str],
+                         intermittent: dict[str, str] | None = None) -> list[Check]:
     """Marks failures already recorded for this build, and passes that contradict the record.
 
     The record proves that a check can fail: a listed check that passes means that the test no
-    longer sees the bug, so it counts against the run.
+    longer sees the bug, so it counts against the run. A bug that does not happen every time goes
+    in the intermittent record, where only its failures are marked.
     """
-    changes = {FAIL: KNOWN_FAILURE, PASS: UNEXPECTED_PASS}
-    return [Check(item.case, item.name, changes.get(item.status, item.status),
-                  f"{item.detail} ({known[item.key]})".strip()) if item.key in known else item
-            for item in checks]
+    always = {FAIL: KNOWN_FAILURE, PASS: UNEXPECTED_PASS}
+    sometimes = {FAIL: KNOWN_FAILURE}
+
+    def judged(item: Check) -> Check:
+        record, changes = (known, always) if item.key in known else (intermittent or {}, sometimes)
+        if item.key not in record or item.status not in changes:
+            return item
+        return Check(item.case, item.name, changes[item.status], f"{item.detail} ({record[item.key]})".strip())
+
+    return [judged(item) for item in checks]
 
 
 def problems(checks: list[Check], known: dict[str, str]) -> list[str]:

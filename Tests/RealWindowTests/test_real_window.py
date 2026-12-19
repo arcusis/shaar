@@ -51,6 +51,15 @@ class VerdictTests(unittest.TestCase):
         self.evidence.check("popup", "size", True)
         self.assertEqual(self.verdict({"popup / size": "#3949"}), ["popup / size: unexpected pass"])
 
+    def test_an_intermittent_failure_may_pass_and_other_checks_may_not_fail(self):
+        self.evidence.check("iframe", "stays", False)
+        self.evidence.check("iframe", "enters", False)
+        checks = evidence.apply_known_failures(self.evidence.checks, {}, {"iframe / stays": "#3955"})
+        self.assertEqual(evidence.problems(checks, {}), ["iframe / enters: fail"])
+        self.evidence.checks[0].status = evidence.PASS
+        checks = evidence.apply_known_failures(self.evidence.checks[:1], {}, {"iframe / stays": "#3955"})
+        self.assertEqual(evidence.problems(checks, {}), [])
+
     def test_a_known_failure_that_was_never_checked_is_a_problem(self):
         self.evidence.check("popup", "opens", True)
         self.assertEqual(len(self.verdict({"popup / size": "#3949"})), 1)

@@ -88,7 +88,8 @@ def main() -> int:
         chosen = selected_scenarios(options.scenarios, available)
     except ValueError as error:
         parser.error(str(error))
-    known = json.loads(BUILDS.read_text())[options.build]["known_failures"]
+    record = json.loads(BUILDS.read_text())[options.build]
+    known = record["known_failures"]
 
     desktop = Desktop(ROOT / "build/real-window-tools")
     evidence = Evidence(options.output)
@@ -100,7 +101,7 @@ def main() -> int:
         for name in chosen:
             run_scenario(name, browser, evidence)
     finally:
-        checks = apply_known_failures(evidence.checks, known)
+        checks = apply_known_failures(evidence.checks, known, record.get("intermittent_failures"))
         write_report(options.output, build, checks)
         if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
             with open(summary, "a", encoding="utf-8") as output:

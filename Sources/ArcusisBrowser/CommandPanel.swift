@@ -8,6 +8,7 @@ import SwiftUI
 
 struct CommandPanel: View {
   static let displayName = "Nativ"
+  static let searchFieldIdentifier = "command-search"
   static var localizedDisplayName: String { ShellL10n.string(displayName) }
   static var searchPrompt: String {
     "\(localizedDisplayName) · \(ShellL10n.string("Search or enter address"))"
@@ -41,16 +42,11 @@ struct CommandPanel: View {
         .strokeBorder(Color(nsColor: .separatorColor).opacity(0.55), lineWidth: 1)
     }
     .shadow(color: .black.opacity(0.18), radius: 30, y: 16)
-    .task {
+    .task(id: store.commandFocusRequest) {
       await Task.yield()
-      guard !Task.isCancelled, store.commandIsOpen else { return }
+      guard !Task.isCancelled, Self.canFocus(store: store) else { return }
+      focusedFilter = nil
       searchIsFocused = true
-      if store.commandEditsCurrentURL {
-        await Task.yield()
-        if searchIsFocused, let editor = NSApp.keyWindow?.firstResponder as? NSTextView {
-          editor.selectAll(nil)
-        }
-      }
     }
     .onChange(of: store.commandQuery) { _, _ in
       movedSelection = false
@@ -128,13 +124,37 @@ struct CommandPanel: View {
           return .handled
         }
         .focused($searchIsFocused)
+        .background(
+          WindowTextFieldFocusAnchor(
+            focusRequest: store.commandFocusRequest,
+            identifier: Self.searchFieldIdentifier,
+            label: Self.searchPrompt,
+            canFocus: { [store] in Self.canFocus(store: store) },
+            selectAllIfMatching: { [store] in
+              store.commandEditsCurrentURL ? store.commandQuery : nil
+            },
+            onFocused: {
+              focusedFilter = nil
+              searchIsFocused = true
+            }
+          )
+        )
         .onSubmit { acceptCommand() }
         .accessibilityLabel(Self.searchPrompt)
-        .accessibilityIdentifier("command-search")
+        .accessibilityIdentifier(Self.searchFieldIdentifier)
       filterButtons
     }
     .padding(.horizontal, 16)
     .frame(height: BrowserChromeLayout.commandSearchHeight)
+  }
+
+  static func canFocus(store: BrowserStore) -> Bool {
+    store.commandIsOpen
+      && store.sheet == nil
+      && store.libraryDrawerSection == nil
+      && store.savePrompt == nil
+      && store.spacePendingDeletion == nil
+      && store.privatePage?.pendingHTTP == nil
   }
 
   private var filterButtons: some View {

@@ -235,9 +235,16 @@ struct BrowserWindow: View {
         }
       }
     }
-    .onChange(of: store.pageFind?.id) { _, newValue in
+    .onChange(of: store.commandFocusRequest) { _, _ in
+      if store.commandIsOpen {
+        store.engine?.extensionPanel = nil
+        pageIsFocused = false
+      }
+    }
+    .onChange(of: store.pageFind?.focusRequest) { _, newValue in
       if newValue != nil {
         store.engine?.extensionPanel = nil
+        pageIsFocused = false
       }
     }
     .onExitCommand {

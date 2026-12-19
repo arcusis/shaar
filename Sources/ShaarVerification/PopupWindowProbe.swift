@@ -34,6 +34,7 @@ final class PopupWindowProbe {
   ]
   private var details: [String: Any] = [:]
   private var activationRequests: [String] = []
+  private let closedWindows = NSHashTable<NSWindow>.weakObjects()
   private var step = "launch"
   private var error: String?
   private var finished = false
@@ -84,6 +85,7 @@ final class PopupWindowProbe {
       do {
         try self.host.restore()
         self.observeActivationRequests()
+        self.observeClosedWindows()
         Task { await self.scenario() }
       } catch {
         self.finish("Browser host restore failed: \(error)")
@@ -128,8 +130,7 @@ final class PopupWindowProbe {
     if let popup = await openWindow("sized", from: tab) {
       let size = await pageSize(popup, expecting: NSSize(width: 360, height: 600))
       checks["popupSize"] = size == NSSize(width: 360, height: 600)
-      let top = (NSScreen.screens.first?.frame.maxY ?? 0) - popup.window.frame.maxY
-      checks["popupPosition"] = popup.window.frame.minX == 200 && top == 150
+      checks["popupPosition"] = isAtRequestedCorner(popup.window.frame)
       checks["popupWithoutSidebar"] = !popup.store.sidebarIsVisible
       record("sized", popup, size: size)
       checks["popupOpenerAndMessage"] = await wait {
@@ -168,6 +169,13 @@ final class PopupWindowProbe {
       record("unsized", popup, size: nil)
       await close(popup)
     }
+  }
+
+  /// The page asks for (200, 150) from the top left. A screen too short for that moves it up.
+  private func isAtRequestedCorner(_ frame: NSRect) -> Bool {
+    guard let screen = NSScreen.screens.first else { return false }
+    let top = max(screen.frame.maxY - 150, screen.visibleFrame.minY + frame.height)
+    return frame.minX == 200 && frame.maxY == top
   }
 
   private func openWindow(_ action: String, from tab: UUID) async -> NativeBrowserContext? {
@@ -260,6 +268,10 @@ final class PopupWindowProbe {
     }
     let closed = await wait { self.floatingWindows.isEmpty }
     checks["pipCloseReturnsDocument"] = returned && closed
+    details["pipClose"] = [
+      "documentReturned": returned, "windowClosed": closed,
+      "closedWindowsStillListed": NSApp.windows.filter(closedWindows.contains).count,
+    ]
     await checkOpenerLeaving(tab)
   }
 
@@ -312,11 +324,21 @@ final class PopupWindowProbe {
     }
   }
 
-  /// Chromium's picture-in-picture windows: borderless widgets that float on every Space.
+  /// Chromium's open picture-in-picture windows: borderless widgets that float on every Space.
   private var floatingWindows: [NSWindow] {
     NSApp.windows.filter {
       NSStringFromClass(type(of: $0)).hasPrefix("NativeWidgetMac") && $0.level == .floating
-        && $0.collectionBehavior.contains(.canJoinAllSpaces)
+        && $0.collectionBehavior.contains(.canJoinAllSpaces) && !closedWindows.contains($0)
+    }
+  }
+
+  /// AppKit lists a closed window for as long as anything retains it, so note each real close.
+  private func observeClosedWindows() {
+    NotificationCenter.default.addObserver(
+      forName: NSWindow.willCloseNotification, object: nil, queue: nil
+    ) { [weak self] note in
+      nonisolated(unsafe) let window = note.object as? NSWindow
+      MainActor.assumeIsolated { self?.closedWindows.add(window) }
     }
   }
 

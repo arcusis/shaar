@@ -38,7 +38,7 @@
       "session offer after closed tabs / no restore offer when only recently closed tabs are missing": "#3990",
       "session offer after a closed window / the offer counts only unrestored tabs": "#3990",
       "extension install / the sheet shows its warning in full": "#3991",
-      "extension in a private window / Settings turns private use on": "#4001",
+      "extension in a private window / Settings shows that extensions are disabled in private windows instead of a toggle": "#4001",
       "update 0.3.3 to 0.3.4 / the automatic update notice is visible": "#3989",
       "update the installed build / the automatic update notice is visible": "#3989",
       "update window, first run 1 / the automatic notice is in front and fully visible": "#3989",

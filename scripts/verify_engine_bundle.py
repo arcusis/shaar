@@ -39,6 +39,10 @@ HEX64 = re.compile(r"^[0-9a-f]{64}$")
 APP_ID = "com.arcusis.browser"
 APP_EXECUTABLE = "ArcusisBrowser"
 FRAMEWORK_ID = "com.arcusis.shaar.framework"
+LOCAL_NETWORK_USAGE_DESCRIPTION = (
+    "Allow Shaar to connect to devices and services on your local network, "
+    "such as printers and local web servers."
+)
 SHAAR_ICON = SCRIPT_REPO / "Resources/Branding/Shaar.icns"
 HELPERS = {
     "Chromium Helper.app": ("com.arcusis.shaar.helper", "Chromium Helper"),
@@ -463,12 +467,30 @@ def _bundle_metadata(app: Path) -> tuple[Path, Path, list[tuple[Path, str]]]:
         if alert_service and values.get("CFBundleName") != display_name:
             raise VerifyError("helper_identity_mismatch")
         local_network = values.get("NSLocalNetworkUsageDescription")
-        if local_network is not None and (
-            local_network
-            != "Allow Shaar to connect to devices and services on your local network, "
-            "such as printers and local web servers."
-        ):
+        if local_network is not None and local_network != LOCAL_NETWORK_USAGE_DESCRIPTION:
             raise VerifyError("helper_identity_mismatch")
+        resources = helper / "Contents/Resources"
+        if resources.exists() or resources.is_symlink():
+            _check_dir(resources, owner)
+            for lproj in sorted(resources.glob("*.lproj")):
+                strings_path = lproj / "InfoPlist.strings"
+                if not strings_path.exists() and not strings_path.is_symlink():
+                    continue
+                _check_dir(lproj, owner)
+                strings_raw = _read_regular(strings_path, MAX_METADATA_BYTES, owner)
+                try:
+                    localized = plistlib.loads(strings_raw)
+                except (plistlib.InvalidFileException, ValueError) as error:
+                    raise VerifyError("helper_plist_invalid") from error
+                if not isinstance(localized, dict):
+                    raise VerifyError("helper_plist_invalid")
+                localized_local_network = localized.get("NSLocalNetworkUsageDescription")
+                if localized_local_network is not None and (
+                    not isinstance(localized_local_network, str)
+                    or "Chromium" in localized_local_network
+                    or localized_local_network != LOCAL_NETWORK_USAGE_DESCRIPTION
+                ):
+                    raise VerifyError("helper_identity_mismatch")
         icon = helper / "Contents/Resources" / icon_name
         if _hash_regular(icon, 2 * 1024 * 1024, owner) != hashlib.sha256(SHAAR_ICON.read_bytes()).hexdigest():
             raise VerifyError("helper_icon_mismatch")

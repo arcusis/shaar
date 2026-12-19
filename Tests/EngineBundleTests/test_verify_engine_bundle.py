@@ -262,7 +262,6 @@ class EngineBundleVerifierTests(unittest.TestCase):
 
     def test_only_signed_packaging_can_rebrand_pinned_archive(self):
         contents = self.helpers / "Chromium Helper (Alerts).app/Contents"
-        contents = self.helpers / "Chromium Helper (Alerts).app/Contents"
         alerts_info = plistlib.loads((contents / "Info.plist").read_bytes())
         alerts_info["NSLocalNetworkUsageDescription"] = (
             "Allow Shaar to connect to devices and services on your local network, "
@@ -331,6 +330,49 @@ class EngineBundleVerifierTests(unittest.TestCase):
         info_path.write_bytes(plistlib.dumps(info))
         self._seal_fixture()
         self.assertEqual(self.verify()["reason"], "helper_identity_mismatch")
+
+    def test_helper_localized_local_network_usage_description_fails(self):
+        localized = (
+            self.helpers
+            / "Chromium Helper (Alerts).app/Contents/Resources/en.lproj/InfoPlist.strings"
+        )
+        localized.parent.mkdir(parents=True, exist_ok=True)
+        localized.write_bytes(
+            plistlib.dumps(
+                {
+                    "CFBundleDisplayName": "Shaar Helper (Alerts)",
+                    "NSLocalNetworkUsageDescription": (
+                        "Chromium uses your local network to access websites and devices on your network."
+                    ),
+                }
+            )
+        )
+        self._seal_fixture()
+        self.assertEqual(self.verify()["reason"], "helper_identity_mismatch")
+        localized.write_bytes(
+            plistlib.dumps(
+                {
+                    "CFBundleDisplayName": "Shaar Helper (Alerts)",
+                    "NSLocalNetworkUsageDescription": "Wrong local network description.",
+                }
+            )
+        )
+        self._seal_fixture()
+        self.assertEqual(self.verify()["reason"], "helper_identity_mismatch")
+        localized.write_bytes(
+            plistlib.dumps(
+                {
+                    "CFBundleDisplayName": "Shaar Helper (Alerts)",
+                    "NSLocalNetworkUsageDescription": verifier.LOCAL_NETWORK_USAGE_DESCRIPTION,
+                }
+            )
+        )
+        self._seal_fixture()
+        pin = json.loads(self.pin_path.read_text())
+        self._write_archive(pin)
+        self.pin_path.write_text(json.dumps(pin))
+        (self.packaged / "pin.json").write_bytes(self.pin_path.read_bytes())
+        self.assertEqual(self.verify()["verification"], "passed")
 
     def test_signed_resource_seals_bind_every_hash_requirement_and_rule(self):
         seal = self.versioned / "_CodeSignature/CodeResources"

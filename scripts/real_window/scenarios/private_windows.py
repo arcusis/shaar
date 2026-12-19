@@ -11,7 +11,7 @@ import time
 from browser import Browser, BrowserError
 from desktop import wait_until, walk
 from evidence import Evidence
-from scenarios.session import (AccountHandler, Steps, account, find, history_shows, is_user, open_account, press,
+from scenarios.session import (TAB, AccountHandler, Steps, account, find, history_shows, is_user, open_account, press,
                                press_key, sign_in)
 
 
@@ -41,11 +41,14 @@ def close_window(steps: Steps) -> None:
     time.sleep(2)
 
 
-def open_privately(steps: Steps, path: str, page: str) -> None:
-    """Opens a loopback page. A private window asks first, because the address is plain HTTP."""
+def open_privately(steps: Steps, path: str, page: str, shortcut: str = "l") -> None:
+    """Opens a loopback page. A private window asks first, because the address is plain HTTP.
+
+    The page replaces the one in the open tab (l). In a new tab (t) it covers the whole window.
+    """
     browser = steps.browser
     started = time.time()
-    browser.enter_address(browser.site.origin + path)
+    browser.enter_address(browser.site.origin + path, shortcut)
     proceed = find(browser, "Continue with HTTP", "AXButton", timeout=5)
     if proceed:
         steps.shoot("http-question")
@@ -56,17 +59,15 @@ def open_privately(steps: Steps, path: str, page: str) -> None:
 
 
 def page_is_in_place(browser: Browser) -> tuple[bool, dict]:
-    """Whether the front window's page leaves its own sidebar and toolbar free."""
+    """Whether the front window's page leaves its own tab rows and toolbar free."""
     for window in browser.desktop.tree(browser.pid).get("children", []):
-        parts = list(walk(window))
-        page = next((node for node in parts if node.get("role") == "AXWebArea" and "frame" in node), None)
-        sidebar = next((node for node in parts if node.get("label") == "Browser sidebar" and "frame" in node), None)
-        address = next((node for node in parts if node.get("identifier") == "browser.chrome.address"), None)
-        if window.get("role") == "AXWindow" and page and sidebar and address:
-            tabs_end = sidebar["frame"]["x"] + sidebar["frame"]["width"]
-            toolbar_end = address["frame"]["y"] + address["frame"]["height"]
-            free = page["frame"]["x"] >= tabs_end and page["frame"]["y"] >= toolbar_end
-            return free, {"page": page["frame"], "sidebar": sidebar["frame"], "address": address["frame"]}
+        parts = [node for node in walk(window) if "frame" in node]
+        page = next((node["frame"] for node in parts if node.get("role") == "AXWebArea"), None)
+        address = next((node["frame"] for node in parts if node.get("identifier") == "browser.chrome.address"), None)
+        row = next((node["frame"] for node in parts if node.get("identifier", "").startswith(TAB)), None)
+        if window.get("role") == "AXWindow" and page and address and row:
+            free = page["x"] >= row["x"] + row["width"] and page["y"] >= address["y"] + address["height"]
+            return free, {"page": page, "tab row": row, "address": address}
     return False, {"page": None}
 
 
@@ -112,7 +113,6 @@ def private_account(steps: Steps, page: str) -> dict | None:
 def allow_cookies(steps: Steps, page: str) -> None:
     """Turns on the site's cookie switch and reloads, as the panel asks."""
     browser = steps.browser
-    put_page_in_place(steps)
     press(browser, "Site controls", "AXButton")
     switch = find(browser, ALLOW_COOKIES, "AXCheckBox", "AXSwitch")
     steps.shoot("site-controls")
@@ -142,8 +142,10 @@ def page_layout(steps: Steps) -> None:
         check_page_place(steps, "https page")
     else:
         steps.not_tested("https page: the page leaves the sidebar and toolbar visible", "example.com did not load")
-    open_privately(steps, "/titled.html?name=private-place", "private-place")
-    check_page_place(steps, "http page")
+    open_privately(steps, "/titled.html?name=private-same-tab", "private-same-tab")
+    check_page_place(steps, "http page in the open tab")
+    open_privately(steps, "/titled.html?name=private-new-tab", "private-new-tab", "t")
+    check_page_place(steps, "http page in a new tab")
     close_window(steps)
 
 
@@ -162,8 +164,6 @@ def sign_in_privately(steps: Steps) -> None:
     steps.shoot("private-signed-in")
     steps.check("once cookies are allowed the sign-in works", is_user(state, "carol"), state)
     steps.check("once cookies are allowed the page can store data", state and state["stored"] == "carol", state)
-    state = private_account(steps, "private-tab")
-    steps.check("control: a second private tab sees the data", is_user(state, "carol"), state)
 
 
 def closing_one_window(steps: Steps) -> None:

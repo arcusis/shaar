@@ -76,6 +76,8 @@ class Steps:
         self.count += 1
         stem = f"{self.count:02}-{name}"
         path = self.evidence.path(self.case, f"{stem}.png")
+        if prompt := self.desktop.dismiss_system_prompt():
+            print(f"Closed a macOS prompt: {prompt}", flush=True)
         self.desktop.screenshot(path)
         if self.browser.running():
             self.evidence.save(self.case, f"{stem}.json", self.desktop.tree(self.browser.running()))
@@ -301,38 +303,51 @@ def kill_and_relaunch(steps: Steps, open_tabs: list[str]) -> None:
     steps.check("kill: it is a new process", browser.pid != old, {"before": old, "after": browser.pid})
 
 
-def restore_offer(steps: Steps) -> None:
-    """Two tabs are gone from the saved session when the app dies, so an older one has more."""
-    browser = steps.browser
-    if browser.element(RESTORE):
-        press(browser, "Dismiss", "AXButton")
+def open_more(browser: Browser) -> list[str]:
     for name in ("third", "fourth"):
         browser.open(f"/titled.html?name={name}", name)
     time.sleep(3)
-    full = tabs(browser)
-    browser.close_tab()
-    browser.close_tab()
-    time.sleep(3)
-    left = tabs(browser)
-    steps.check("control: two tabs are closed", len(left) == len(full) - 2, {"before": full, "after": left})
+    return tabs(browser)
+
+
+def accept_offer(steps: Steps, full: list[str]) -> None:
+    """Kills the app, launches it and takes the offer. The tabs it promises have to appear."""
+    browser = steps.browser
     kill(browser)
     browser.launch()
     time.sleep(3)
+    left = tabs(browser)
     steps.shoot("offer")
-    offered = browser.element(RESTORE)
-    steps.check("the app offers the previous session after a kill", offered, tabs(browser))
-    if not offered:
+    steps.check("control: the saved session has fewer tabs", len(left) < len(full), {"before": full, "now": left})
+    if not steps.check("the app offers the previous session after a kill", browser.element(RESTORE)):
         return
-    started = time.time()
     press(browser, RESTORE, "AXButton")
-    time.sleep(3)
+    time.sleep(4)
     steps.shoot("restored")
-    back = [name for name in ("third", "fourth") if browser.site.wait(name, "load", since=started, timeout=5)]
     shown = tabs(browser)
-    steps.check("Restore Session brings the closed tabs back",
-                all(any(row.startswith(f"Page {name}") for row in shown) for name in ("third", "fourth")),
-                {"before": full, "after": shown, "loaded": back})
+    steps.check("Restore Session brings back the missing tabs", set(full) <= set(shown),
+                {"before": full, "after": shown})
     steps.check("the offer closes", not browser.element(RESTORE))
+
+
+def offer_after_closed_window(steps: Steps) -> None:
+    """The window with all tabs is closed when the app dies."""
+    browser = steps.browser
+    full = open_more(browser)
+    browser.desktop.key("w", "cmd+shift")
+    time.sleep(3)
+    steps.shoot("window-closed")
+    accept_offer(steps, full)
+
+
+def offer_after_closed_tabs(steps: Steps) -> None:
+    """Two tabs are closed when the app dies. The offer counts them."""
+    browser = steps.browser
+    full = open_more(browser)
+    browser.close_tab()
+    browser.close_tab()
+    time.sleep(3)
+    accept_offer(steps, full)
 
 
 def run(browser: Browser, evidence: Evidence) -> None:
@@ -340,4 +355,6 @@ def run(browser: Browser, evidence: Evidence) -> None:
     steps = Steps(browser, evidence, "session")
     open_tabs = quit_and_relaunch(steps)
     kill_and_relaunch(steps, open_tabs)
-    restore_offer(Steps(browser, evidence, "session restore offer"))
+    for case, action in (("session offer after closed tabs", offer_after_closed_tabs),
+                         ("session offer after a closed window", offer_after_closed_window)):
+        action(Steps(browser, evidence, case))

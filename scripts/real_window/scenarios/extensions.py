@@ -51,15 +51,27 @@ def open_white_page(steps: Steps, page: str) -> dict | None:
 
 
 def extension_list(steps: Steps) -> None:
+    """Opens the toolbar's list of extensions, or closes it."""
     press(steps.browser, "Extensions for ", "AXButton", prefix=True)
+
+
+def accept_consent(steps: Steps) -> None:
+    """Ticks the box that the sheet asks for, when it has one, and adds the extension."""
+    browser = steps.browser
+    consent = find(browser, CONSENT, "AXButton", timeout=30)
+    if consent and not consent.get("enabled"):
+        press(browser, "I understand and want to continue")
+    steps.shoot("consent-ticked")
+    press(browser, CONSENT, "AXButton")
 
 
 def install(steps: Steps) -> bool:
     browser = steps.browser
     browser.enter_address(STORE)
     add = find(browser, "Add to Chrome", "AXButton", timeout=40)
-    if find(browser, "No thanks", "AXButton", timeout=5):  # The store's advert covers its own button.
-        press(browser, "No thanks", "AXButton")
+    for refusal in ("No thanks", "Don't use Chrome"):  # The store's advert covers its own button.
+        if find(browser, refusal, "AXButton", timeout=3):
+            press(browser, refusal, "AXButton")
     steps.shoot("store")
     if not add:
         steps.not_tested("install", "the store showed no Add button")
@@ -69,22 +81,23 @@ def install(steps: Steps) -> bool:
     steps.shoot("consent")
     if not steps.check("a click on the store's button shows the consent sheet", consent, text_of(add)):
         return False
+    warning = find(browser, "Browser engine did not provide", "AXStaticText", prefix=True, timeout=1)
+    if warning:
+        steps.check("the sheet shows its warning in full", warning["frame"]["height"] > 20, warning["frame"])
     press(browser, "Cancel", "AXButton")
     time.sleep(2)
     extension_list(steps)
     steps.shoot("after-cancel")
     steps.check("control: Cancel installs nothing", find(browser, "No Extensions", timeout=5))
-    browser.desktop.key("escape")
-    time.sleep(1)
+    extension_list(steps)
     press(browser, "Add to Chrome", "AXButton", timeout=20)
-    press(browser, CONSENT, "AXButton", timeout=30)
+    accept_consent(steps)
     time.sleep(8)
     steps.shoot("installed")
     extension_list(steps)
     listed = find(browser, NAME, timeout=20)
     steps.shoot("extension-list")
-    browser.desktop.key("escape")
-    time.sleep(1)
+    extension_list(steps)
     return steps.check("Add extension installs it", listed)
 
 

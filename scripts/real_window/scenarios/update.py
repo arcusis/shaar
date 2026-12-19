@@ -30,7 +30,7 @@ import time
 from urllib.request import urlopen
 
 from browser import Browser, BrowserError
-from desktop import wait_until
+from desktop import center, same_frame, wait_until
 from evidence import Evidence
 from install_build import install, require_digest
 from scenarios.session import (Steps, choose_menu, close_settings, find, kill, nodes, open_settings, press, tabs,
@@ -105,6 +105,8 @@ class Feed:
 def start(browser: Browser, feed: Feed | None = None) -> None:
     stop(browser)
     browser.reset_profile()
+    # A candidate has another signature than a release, so macOS would ask for the keychain password.
+    subprocess.run(["security", "delete-generic-password", "-s", "Chromium Safe Storage"], capture_output=True)
     browser.info = read_info(browser)
     if feed:
         subprocess.run(["defaults", "write", browser.info["CFBundleIdentifier"], "SUFeedURL", "-string", feed.url],
@@ -117,16 +119,43 @@ def visible_text(browser: Browser) -> list[str]:
     return [text_of(node) for node in nodes(browser) if node.get("role") in ("AXStaticText", "AXButton", "AXHeading")]
 
 
+def update_window_is_visible(browser: Browser) -> bool:
+    """Whether no other window of the app lies over the middle of the update window."""
+    update = find(browser, "SUUpdateAlert", "AXWindow", timeout=0)
+    if not update:
+        return False
+    x, y = center(update["frame"])
+    for window in browser.windows():
+        frame = window["frame"]
+        if same_frame(frame, update["frame"]):
+            return True
+        if window["layer"] == 0 and 0 < x - frame["x"] < frame["width"] and 0 < y - frame["y"] < frame["height"]:
+            return False
+    return False
+
+
+def automatic_notice(steps: Steps) -> None:
+    """The app looks for updates by itself. A notice behind the browser window tells nobody."""
+    browser = steps.browser
+    if not find(browser, INSTALL, "AXButton", timeout=120):
+        steps.not_tested("the automatic update notice is visible", "no notice came within two minutes")
+        return
+    time.sleep(2)
+    steps.shoot("automatic-notice")
+    steps.check("the automatic update notice is visible", update_window_is_visible(browser),
+                [{key: item[key] for key in ("title", "layer", "frame")} for item in browser.windows()])
+
+
 def accept_update(steps: Steps) -> None:
     """From the menu to the button that replaces the app. Does not click it."""
     browser = steps.browser
-    if not find(browser, INSTALL, "AXButton", timeout=1):
-        choose_menu(browser, browser.info["CFBundleName"], "Check for Updates\u2026")
+    choose_menu(browser, browser.info["CFBundleName"], "Check for Updates\u2026")
     offered = find(browser, INSTALL, "AXButton", timeout=40)
+    time.sleep(1)
     steps.shoot("offer")
-    steps.check("the update window offers the new version", offered
-                and any(NEW in text for text in visible_text(browser)),
-                [text for text in visible_text(browser) if NEW in text])
+    steps.check("Check for Updates shows the new version in a visible window", offered
+                and update_window_is_visible(browser) and any(NEW in text for text in visible_text(browser)),
+                [text for text in visible_text(browser) if NEW in text][:2])
     press(browser, INSTALL, "AXButton")
     time.sleep(2)
     steps.shoot("downloading")
@@ -175,6 +204,7 @@ def plain_update(steps: Steps) -> None:
     open_settings(browser, "about")
     steps.check("control: About shows the installed version first", find(browser, before, "AXStaticText"), before)
     close_settings(browser)
+    automatic_notice(steps)
     accept_update(steps)
     old = browser.running()
     press(browser, RELAUNCH, "AXButton")
@@ -266,6 +296,7 @@ def refuse_changed_archive(steps: Steps) -> None:
     old, installed = browser.running(), read_info(browser)["CFBundleVersion"]
     choose_menu(browser, browser.info["CFBundleName"], "Check for Updates\u2026")
     press(browser, INSTALL, "AXButton", timeout=40)
+    steps.shoot("accepted")
     refused = wait_until(lambda: next((text for text in visible_text(browser) if "improperly signed" in text), None),
                          DOWNLOAD_SECONDS, interval=1)
     steps.shoot("refused")

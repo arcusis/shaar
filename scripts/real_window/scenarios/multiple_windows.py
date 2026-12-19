@@ -121,30 +121,35 @@ def contains_point(frame: dict, x: float, y: float) -> bool:
     return frame["x"] <= x <= frame["x"] + frame["width"] and frame["y"] <= y <= frame["y"] + frame["height"]
 
 
-def uncovered_point(target: dict, cover: dict) -> tuple[float, float] | None:
-    """Finds a clickable point inside target that is not obscured by cover."""
-    margin = 18.0
-    xs = [
-        target["x"] + margin,
-        target["x"] + target["width"] - margin,
-        target["x"] + target["width"] * 0.25,
-        target["x"] + target["width"] * 0.75,
-        target["x"] + target["width"] * 0.5,
-    ]
-    ys = [
-        target["y"] + target["height"] - margin,
-        target["y"] + target["height"] * 0.5,
-        target["y"] + target["height"] * 0.25,
-        target["y"] + 80.0,
-    ]
+def visible_screen_cg(browser: Browser) -> dict[str, float]:
+    """Converts macOS AppKit visibleFrame (bottom-left origin) to CG top-left screen coordinates."""
+    screen = browser.desktop.session()["screens"][0]
+    full, visible = screen["frame"], screen["visible"]
+    top = full["height"] - (visible["y"] + visible["height"])
+    bottom = full["height"] - visible["y"]
+    return {
+        "x": visible["x"],
+        "y": top,
+        "width": visible["width"],
+        "height": max(0.0, bottom - top),
+    }
+
+
+def uncovered_point(target: dict, cover: dict, visible: dict) -> tuple[float, float] | None:
+    """Finds a clickable point inside target, strictly within the visible screen above the Dock, and outside cover."""
+    margin = 20.0
+    left = max(target["x"], visible["x"]) + margin
+    right = min(target["x"] + target["width"], visible["x"] + visible["width"]) - margin
+    top = max(target["y"] + 80.0, visible["y"] + margin)
+    bottom = min(target["y"] + target["height"], visible["y"] + visible["height"] - 12.0) - margin
+    if left >= right or top >= bottom:
+        return None
+    xs = [left, right, (left + right) * 0.5, left + (right - left) * 0.25, left + (right - left) * 0.75]
+    ys = [(top + bottom) * 0.5, top + (bottom - top) * 0.25, top + (bottom - top) * 0.75, top, bottom]
     for y in ys:
-        if not (target["y"] + 12 <= y <= target["y"] + target["height"] - 12):
-            continue
         for x in xs:
-            if not (target["x"] + 12 <= x <= target["x"] + target["width"] - 12):
-                continue
             if not contains_point(cover, x, y):
-                return x, y
+                return round(x, 1), round(y, 1)
     return None
 
 
@@ -181,14 +186,15 @@ def drag_mouse(start: tuple[float, float], end: tuple[float, float]) -> None:
     time.sleep(0.3)
 
 
-def offset_front_window(browser: Browser, target_id: int) -> bool:
-    """Drags the front window's empty titlebar area slightly if it sits identically on top of another."""
+def offset_front_window(browser: Browser, target_id: int, dx: float = 140.0, dy: float = 0.0) -> bool:
+    """Drags the front window's empty titlebar area horizontally so overlapping windows expose clickable regions."""
     before = next((w["frame"] for w in ordinary_windows(browser) if w["id"] == target_id), None)
     if not before:
         return False
-    for offset_x, offset_y in ((before["width"] - 140.0, 18.0), (220.0, 18.0)):
+    # Empty titlebar pockets verified in AX tree: x=220..260 (between Reload and address pill) and x=815 (before Dev Mode).
+    for offset_x, offset_y in ((235.0, 16.0), (815.0, 16.0)):
         start = (before["x"] + offset_x, before["y"] + offset_y)
-        drag_mouse(start, (start[0] + 70.0, start[1] + 45.0))
+        drag_mouse(start, (start[0] + dx, start[1] + dy))
         after = next((w["frame"] for w in ordinary_windows(browser) if w["id"] == target_id), None)
         if after and not same_frame(before, after, tolerance=6):
             return True
@@ -435,19 +441,21 @@ def check_window_switching(case: MultiWindowCase, ids: dict[str, int]) -> None:
     )
     time.sleep(0.5)
 
-    # 2. Switch between windows via real mouse clicks on uncovered window regions.
+    # 2. Switch between windows via real mouse clicks on uncovered window regions above the Dock.
+    visible = visible_screen_cg(case.browser)
     wins = {w["id"]: w for w in ordinary_windows(case.browser)}
     if ids["a"] not in wins or ids["b"] not in wins:
         raise BrowserError(f"Expected both windows before mouse switch: {list(wins)}")
     frame_a, frame_b = wins[ids["a"]]["frame"], wins[ids["b"]]["frame"]
-    point_b = uncovered_point(frame_b, frame_a)
+    point_b = uncovered_point(frame_b, frame_a, visible)
     if not point_b:
-        moved = offset_front_window(case.browser, ids["a"])
+        # Drag Window A left so Window B's right side is exposed within the visible screen above the Dock.
+        moved = offset_front_window(case.browser, ids["a"], dx=-140.0, dy=0.0)
         wins = {w["id"]: w for w in ordinary_windows(case.browser)}
         frame_a, frame_b = wins[ids["a"]]["frame"], wins[ids["b"]]["frame"]
-        point_b = uncovered_point(frame_b, frame_a)
+        point_b = uncovered_point(frame_b, frame_a, visible)
         case.check("overlapping front window can be repositioned to expose Window B", moved and bool(point_b),
-                   {"a": frame_a, "b": frame_b})
+                   {"a": frame_a, "b": frame_b, "visible": visible})
 
     if point_b:
         case.desktop.click(*point_b)
@@ -459,7 +467,7 @@ def check_window_switching(case: MultiWindowCase, ids: dict[str, int]) -> None:
             bool(clicked_b),
             {"clicked_at": point_b, "order": [w["id"] for w in ordinary_windows(case.browser)]},
         )
-        point_a = uncovered_point(frame_a, frame_b)
+        point_a = uncovered_point(frame_a, frame_b, visible)
         if point_a:
             case.desktop.click(*point_a)
             clicked_a = wait_until(lambda: front_window_id(case.browser) == ids["a"], 6)
@@ -477,9 +485,9 @@ def check_window_switching(case: MultiWindowCase, ids: dict[str, int]) -> None:
                 {**focus_detail, "front": front_window_id(case.browser), "expected": ids["a"]},
             )
         else:
-            case.check("an uncovered region of Window A is clickable", False, {"a": frame_a, "b": frame_b})
+            case.check("an uncovered region of Window A is clickable", False, {"a": frame_a, "b": frame_b, "visible": visible})
     else:
-        case.check("an uncovered region of Window B is clickable", False, {"a": frame_a, "b": frame_b})
+        case.check("an uncovered region of Window B is clickable", False, {"a": frame_a, "b": frame_b, "visible": visible})
 
 
 def verify_restored_window_renders(case: MultiWindowCase, prefix: str) -> None:

@@ -15,7 +15,17 @@
       "popup with a size / the popup page has the size it asked for": "#3949",
       "document picture-in-picture / a floating window shows the document": "#3947",
       "document picture-in-picture / the document has the size it asked for": "#3947",
-      "document picture-in-picture / the page that asked stays on screen": "#3947"
+      "document picture-in-picture / the page that asked stays on screen": "#3947",
+      "upload a drop from Finder / the server receives the same files and bytes": "#3992",
+      "upload a drop from Finder / the page gets one real drop": "#3992",
+      "Open File / the file is on screen (First local page)": "#3993",
+      "Open File with two files / the file is on screen (Second local page)": "#3993",
+      "Open File with a Hebrew name / the file is on screen (Local page with a Hebrew name)": "#3993",
+      "Open File with a saved page / the file is on screen (The kestrel waits by the harbour wall.)": "#3993",
+      "PDF printing / Command-P prints every sheet with its text": "#3995",
+      "PDF printing / the viewer's Print button opens the print panel": "#3996",
+      "Open File / the panel offers to open, not to upload": "#3998",
+      "certificate warning / the address no longer names the refused page": "#4003"
     },
     "intermittent_failures": {
       "fullscreen same-origin-iframe / still fullscreen after 5 seconds (escape)": "#3955",
@@ -53,7 +63,8 @@
       "site TED / no floating window appears": "#3955",
       "site Dailymotion / no floating window appears": "#3955",
       "site Wikimedia Commons / no floating window appears": "#3955",
-      "site DW news / no floating window appears": "#3955"
+      "site DW news / no floating window appears": "#3955",
+      "PDF printing / no question from macOS names Chromium": "#3997"
     }
   },
   "candidate": {

@@ -29,7 +29,7 @@ import threading
 import time
 from urllib.request import urlopen
 
-from browser import Browser, BrowserError
+from browser import TOOLTIP_LAYER, Browser, BrowserError
 from desktop import center, same_frame, wait_until
 from evidence import Evidence
 from install_build import install, require_digest
@@ -91,10 +91,23 @@ def replaced_app(browser: Browser) -> Iterator[None]:
 
 
 class Feed:
-    """A loopback appcast for an archive with a release signature."""
+    """A loopback appcast that offers an archive as a newer build. `delay` holds each answer back."""
 
     def __init__(self, directory: Path, archive: Path, signature: str):
-        handler = functools.partial(SimpleHTTPRequestHandler, directory=str(directory))
+        self.delay = 0.0
+        self.answers: list[float] = []
+        feed = self
+
+        class FeedHandler(SimpleHTTPRequestHandler):
+            def do_GET(self) -> None:
+                offers = self.path.startswith("/appcast.xml")
+                if offers:
+                    time.sleep(feed.delay)
+                super().do_GET()
+                if offers:
+                    feed.answers.append(time.time())
+
+        handler = functools.partial(FeedHandler, directory=str(directory))
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         origin = f"http://127.0.0.1:{self.server.server_port}"
         self.url = f"{origin}/appcast.xml"
@@ -107,15 +120,23 @@ class Feed:
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
 
+def forget_keychain_item() -> None:
+    """macOS asks for the keychain password when an app with another signature made the item."""
+    subprocess.run(["security", "delete-generic-password", "-s", "Chromium Safe Storage"], capture_output=True)
+
+
+def use_feed(browser: Browser, feed: Feed) -> None:
+    subprocess.run(["defaults", "write", browser.info["CFBundleIdentifier"], "SUFeedURL", "-string", feed.url],
+                   check=True)
+
+
 def start(browser: Browser, feed: Feed | None = None) -> None:
     stop(browser)
     browser.reset_profile()
-    # A candidate has another signature than a release, so macOS would ask for the keychain password.
-    subprocess.run(["security", "delete-generic-password", "-s", "Chromium Safe Storage"], capture_output=True)
+    forget_keychain_item()
     browser.info = read_info(browser)
     if feed:
-        subprocess.run(["defaults", "write", browser.info["CFBundleIdentifier"], "SUFeedURL", "-string", feed.url],
-                       check=True)
+        use_feed(browser, feed)
     browser.launch()
     browser.skip_first_run()
 
@@ -124,17 +145,27 @@ def visible_text(browser: Browser) -> list[str]:
     return [text_of(node) for node in nodes(browser) if node.get("role") in ("AXStaticText", "AXButton", "AXHeading")]
 
 
+def overlap(first: dict, second: dict) -> bool:
+    return (first["x"] < second["x"] + second["width"] and second["x"] < first["x"] + first["width"]
+            and first["y"] < second["y"] + second["height"] and second["y"] < first["y"] + first["height"])
+
+
 def update_window_is_visible(browser: Browser) -> bool:
-    """Whether no other window of the app lies over the middle of the update window."""
+    """Whether the whole update window is on screen and no window of any app lies over a part of it."""
     update = find(browser, "SUUpdateAlert", "AXWindow", timeout=0)
     if not update:
         return False
-    x, y = center(update["frame"])
-    for window in browser.windows():
-        frame = window["frame"]
-        if same_frame(frame, update["frame"]):
+    frame, screen = update["frame"], browser.desktop.screen()
+    if (frame["x"] < 0 or frame["y"] < 0 or frame["x"] + frame["width"] > screen["width"]
+            or frame["y"] + frame["height"] > screen["height"]):
+        return False
+    for window in browser.desktop.windows():
+        own = window["pid"] == browser.pid
+        if own and same_frame(window["frame"], frame):
             return True
-        if window["layer"] == 0 and 0 < x - frame["x"] < frame["width"] and 0 < y - frame["y"] < frame["height"]:
+        # The menu bar, the Dock and tooltips have layers of their own.
+        counts = window["layer"] != TOOLTIP_LAYER if own else window["layer"] == 0
+        if counts and window["alpha"] > 0 and overlap(window["frame"], frame):
             return False
     return False
 

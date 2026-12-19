@@ -17,7 +17,8 @@ from desktop import center, wait_until, walk
 from evidence import Evidence
 from scenarios.private_windows import close_window, open_private_window, open_privately
 from scenarios.profiles import SECOND_PROFILE, SECOND_SPACE, create_profile, create_space, switch_space
-from scenarios.session import Steps, close_settings, find, nodes, open_settings, press, text_of
+from scenarios.session import (Steps, close_settings, find, is_on, nodes, open_settings, press, press_in_settings,
+                               reveal, text_of)
 
 
 NAME = "Dark Reader"
@@ -139,7 +140,7 @@ def use_popup(steps: Steps) -> None:
 
 def open_details(steps: Steps) -> None:
     open_settings(steps.browser, "extensions")
-    press(steps.browser, f"Details for {NAME}", "AXButton")
+    press_in_settings(steps.browser, f"Details for {NAME}", "AXButton")
 
 
 def private_use(steps: Steps) -> None:
@@ -152,9 +153,12 @@ def private_use(steps: Steps) -> None:
     close_window(steps)
 
     open_details(steps)
-    press(browser, PRIVATE_SWITCH, "AXCheckBox", "AXSwitch")
-    time.sleep(1)
-    steps.shoot("private-allowed")
+    box = reveal(browser, PRIVATE_SWITCH, "AXCheckBox")["frame"]
+    steps.check("control: private use is off at first", not is_on(browser, steps.shoot("private-off"), box))
+    box = press_in_settings(browser, PRIVATE_SWITCH, "AXCheckBox")["frame"]
+    browser.desktop.move(box["x"], box["y"] - 20)
+    time.sleep(2)
+    steps.check("Settings turns private use on", is_on(browser, steps.shoot("private-allowed"), box))
     close_settings(browser)
     open_private_window(steps)
     open_privately(steps, "/darkened.html?name=private-after", "private-after")
@@ -176,10 +180,10 @@ def make_global(steps: Steps) -> None:
     switch_space(steps, "Personal")
     open_settings(browser, "extensions")
     steps.shoot("settings-extensions")
-    press(browser, f"Make {NAME} global", "AXButton")
+    press_in_settings(browser, f"Make {NAME} global")
     time.sleep(15)
     steps.shoot("made-global")
-    steps.check("Settings shows it as global", find(browser, f"Make {NAME} profile-only", "AXButton"))
+    steps.check("Settings shows it as global", find(browser, f"Make {NAME} profile-only"))
     close_settings(browser)
     switch_space(steps, SECOND_SPACE)
     state = open_white_page(steps, "second-after")
@@ -191,7 +195,7 @@ def remove(steps: Steps) -> None:
     browser = steps.browser
     switch_space(steps, "Personal")
     open_settings(browser, "extensions")
-    press(browser, f"Remove {NAME} from all profiles", "AXButton")
+    press_in_settings(browser, f"Remove {NAME} from all profiles", "AXButton")
     steps.shoot("remove-question")
     press(browser, "Remove from All Profiles", "AXButton")
     time.sleep(4)

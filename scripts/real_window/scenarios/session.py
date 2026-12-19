@@ -24,7 +24,7 @@ from evidence import Evidence
 from site_server import Handler
 
 
-KEY_CODES = {"comma": 43, "m": 46, "n": 45, "r": 15, "s": 1, "y": 16}
+KEY_CODES = {"comma": 43, "delete": 51, "m": 46, "n": 45, "r": 15, "s": 1, "y": 16}
 TAB = "sidebar-tab-select-"
 RESTORE = "Restore Session"
 SLEEP_SETTING = "settings-sleep-inactive-tabs"
@@ -92,6 +92,40 @@ def nodes(browser: Browser) -> list[dict]:
     """Every element with a visible size, in the order of the accessibility tree."""
     return [node for node in walk(browser.desktop.tree(browser.pid))
             if min(node.get("frame", {}).get(side, 0) for side in ("width", "height")) > 0]
+
+
+def scroll(desktop: Desktop, x: float, y: float, lines: int) -> None:
+    """Turns the wheel at a point. Negative moves the content up."""
+    graphics = ctypes.CDLL(ctypes.util.find_library("ApplicationServices"))
+    graphics.CGEventCreateScrollWheelEvent2.restype = ctypes.c_void_p
+    graphics.CGEventCreateScrollWheelEvent2.argtypes = [ctypes.c_void_p, *[ctypes.c_uint32] * 2, *[ctypes.c_int32] * 3]
+    graphics.CGEventPost.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
+    graphics.CFRelease.argtypes = [ctypes.c_void_p]
+    desktop.move(x, y)
+    event = graphics.CGEventCreateScrollWheelEvent2(None, 1, 1, lines, 0, 0)  # 1: kCGScrollEventUnitLine
+    graphics.CGEventPost(0, event)
+    graphics.CFRelease(event)
+    time.sleep(0.5)
+
+
+def reveal(browser: Browser, text: str, *roles: str) -> dict:
+    """Scrolls the Settings window until a control is inside it."""
+    for _ in range(20):
+        node = find(browser, text, *roles)
+        window = find(browser, "Settings", "AXWindow")
+        if not node or not window:
+            raise BrowserError(f"Settings shows no control named {text!r}")
+        frame = window["frame"]
+        if center(node["frame"])[1] < frame["y"] + frame["height"] - 24:
+            return node
+        scroll(browser.desktop, frame["x"] + frame["width"] * 0.6, frame["y"] + frame["height"] * 0.6, -4)
+    raise BrowserError(f"Scrolling did not reach {text!r}")
+
+
+def press_in_settings(browser: Browser, text: str, *roles: str) -> dict:
+    browser.desktop.click(*center(reveal(browser, text, *roles)["frame"]))
+    time.sleep(0.6)
+    return reveal(browser, text, *roles) if find(browser, text, *roles, timeout=0.5) else {}
 
 
 def find(browser: Browser, text: str, *roles: str, timeout: float = 8, prefix: bool = False) -> dict | None:
@@ -203,6 +237,14 @@ def switch_state(steps: Steps, identifier: str, name: str) -> bool:
     return is_on(steps.browser, steps.shoot(name), node["frame"])
 
 
+def is_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
 def kill(browser: Browser) -> int:
     """Ends exactly the process that this run started, as a crash or a power cut would."""
     pid = browser.running()
@@ -210,7 +252,7 @@ def kill(browser: Browser) -> int:
         raise BrowserError(f"Process {pid} is not the one this run started ({browser.pid})")
     print(f"Sending SIGKILL to process {pid}", flush=True)
     os.kill(pid, signal.SIGKILL)
-    if not wait_until(lambda: not browser.running(), 10):
+    if not wait_until(lambda: not is_alive(pid), 10):
         raise BrowserError(f"Process {pid} still runs after SIGKILL")
     time.sleep(2)
     return pid

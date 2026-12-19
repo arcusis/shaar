@@ -33,8 +33,8 @@ from browser import Browser, BrowserError
 from desktop import center, same_frame, wait_until
 from evidence import Evidence
 from install_build import install, require_digest
-from scenarios.session import (Steps, choose_menu, close_settings, find, kill, nodes, open_settings, press, tabs,
-                               text_of)
+from scenarios.session import (Steps, choose_menu, close_settings, find, kill, nodes, open_settings, press, press_key,
+                               tabs, text_of)
 
 
 RELEASES = "https://github.com/arcusis/shaar/releases"
@@ -64,10 +64,15 @@ def read_info(browser: Browser) -> dict:
 
 
 def stop(browser: Browser) -> None:
-    """Quits, and ends the exact process if a page still holds the quit."""
-    browser.pid = browser.running()
-    if browser.pid and not browser.quit():
-        kill(browser)
+    """Quits, and ends the exact process if a page still holds the quit. A waiting update opens the app again."""
+    for _ in range(3):
+        browser.pid = browser.running()
+        if not browser.pid:
+            return
+        if not browser.quit():
+            kill(browser)
+        time.sleep(8)
+    raise BrowserError("The app keeps opening again")
 
 
 @contextlib.contextmanager
@@ -251,12 +256,16 @@ def old_release_with_unsaved_page(steps: Steps) -> None:
     steps.shoot("quit-with-page-open")
     steps.check(f"{OLD} also ignores Command-Q while the page is open (#3930)", browser.running() == old)
     browser.close_tab()
-    leave = find(browser, "Leave", "AXButton", timeout=5)
+    asks = find(browser, "Leave", "AXButton", timeout=5)
     steps.shoot("closing-the-page")
-    if leave:
-        press(browser, "Leave", "AXButton")
-    time.sleep(2)
-    steps.check("the app quits once the page is closed", browser.quit())
+    steps.check(f"{OLD} also ignores Command-W on that page", not asks and tabs(browser), tabs(browser))
+    browser.click_page("unsaved", "draft")
+    browser.desktop.key("a", "cmd")
+    press_key(browser, "delete")
+    steps.shoot("nothing-left-to-save")
+    if not steps.check("once the page has nothing to save, the app quits", browser.quit()):
+        steps.shoot("force-quit")
+        kill(browser)
     check_new_app(steps, old, wait_for_new_app(browser, old), None)
 
 
@@ -293,6 +302,11 @@ def postpone_with_unsaved_page(steps: Steps) -> None:
     steps.shoot("postponed")
     steps.check("Not Now keeps the app and the page open", browser.running() == old
                 and browser.site.state("unsaved"), {"old": old, "now": browser.running()})
+    browser.close_tab()
+    asks = find(browser, "Leave", "AXButton", timeout=5)
+    steps.shoot("closing-the-page")
+    if steps.check("after Not Now, Command-W shows the page's question", asks, tabs(browser)):
+        press(browser, "Cancel", "AXButton")
     browser.desktop.key("q", "cmd")
     leave = find(browser, "Leave", "AXButton", timeout=10)
     steps.shoot("later-quit")

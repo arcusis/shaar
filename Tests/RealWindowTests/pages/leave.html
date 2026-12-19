@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Asks before it closes, once it was clicked, as a page with unsaved changes does. -->
+<!-- Asks before it closes while its field holds text, as a page with unsaved changes does. -->
 <html lang="en">
 <meta charset="utf-8">
 <title>Unsaved page</title>
@@ -8,5 +8,11 @@
 <h1>Unsaved changes</h1>
 <input id="draft" aria-label="Draft">
 <script src="/report.js"></script>
-<script>addEventListener('beforeunload', event => { report('beforeunload'); event.preventDefault(); });</script>
+<script>
+const draft = document.querySelector('#draft');
+const ask = event => { report('beforeunload'); event.preventDefault(); };
+draft.addEventListener('input', () => {
+  if (draft.value) addEventListener('beforeunload', ask); else removeEventListener('beforeunload', ask);
+});
+</script>
 </html>

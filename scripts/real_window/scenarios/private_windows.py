@@ -9,10 +9,10 @@ from __future__ import annotations
 import time
 
 from browser import Browser, BrowserError
-from desktop import wait_until, walk
+from desktop import center, wait_until, walk
 from evidence import Evidence
-from scenarios.session import (TAB, AccountHandler, Steps, account, find, history_shows, is_user, open_account, press,
-                               press_key, sign_in)
+from scenarios.session import (TAB, AccountHandler, Steps, account, find, history_shows, is_on, is_user, nodes,
+                               open_account, press, press_key, sign_in)
 
 
 MARKER = "browser.private.marker"
@@ -114,14 +114,16 @@ def allow_cookies(steps: Steps, page: str) -> None:
     """Turns on the site's cookie switch and reloads, as the panel asks."""
     browser = steps.browser
     press(browser, "Site controls", "AXButton")
-    switch = find(browser, ALLOW_COOKIES, "AXCheckBox", "AXSwitch")
+    label = find(browser, ALLOW_COOKIES, "AXStaticText")
     steps.shoot("site-controls")
-    if not switch:
+    panel = next((node for node in nodes(browser) if node.get("role") == "AXPopover"), {})
+    switch = next((node["frame"] for node in walk(panel) if node.get("role") == "AXCheckBox"), None)
+    if not label or not switch:
         raise BrowserError("The private site controls show no cookie switch")
-    frame = switch["frame"]
-    browser.desktop.click(frame["x"] + frame["width"] - 14, frame["y"] + frame["height"] / 2)
-    time.sleep(1)
-    steps.shoot("cookies-allowed")
+    browser.desktop.click(*center(switch))
+    browser.desktop.move(switch["x"], switch["y"] - 20)
+    time.sleep(1.5)
+    steps.check(f"the cookie switch turns on ({page})", is_on(browser, steps.shoot("cookies-allowed"), switch))
     browser.desktop.key("escape")
     time.sleep(0.5)
     started = time.time()

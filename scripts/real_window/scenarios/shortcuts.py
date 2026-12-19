@@ -155,10 +155,28 @@ class Bench:
                 time.sleep(0.6)
                 return
 
+    def dismiss_alert(self) -> str:
+        """Closes an alert of the app itself and returns its text."""
+        for window in self.view().tree.get("children", []):
+            nodes = list(walk(window))
+            button = next((node for node in nodes if node.get("title") == "OK" and "frame" in node), None)
+            if window.get("subrole") == "AXDialog" and button:
+                self.desktop.click(*center(button["frame"]))
+                time.sleep(0.8)
+                return " ".join(node["value"] for node in nodes if node.get("role") == "AXStaticText" and "value" in node)
+        return ""
+
+    def stop_app(self) -> None:
+        if not self.browser.running():
+            return
+        while self.dismiss_alert():
+            pass
+        if not self.browser.quit():
+            raise BrowserError("The app did not quit")
+
     def build(self) -> None:
         """A new profile with the nine tabs."""
-        if self.browser.running() and not self.browser.quit():
-            raise BrowserError("The app did not quit")
+        self.stop_app()
         self.browser.reset_profile()
         self.browser.launch()
         self.browser.skip_first_run()
@@ -188,6 +206,7 @@ class Bench:
 
     def put_back(self) -> dict:
         self.desktop.dismiss_system_prompt()
+        self.dismiss_alert()
         view = self.view()
         if not view.windows:
             subprocess.run(["open", "-a", self.browser.app], check=True)

@@ -47,8 +47,7 @@ class LinkCase(Bench):
 
     def start(self) -> None:
         """A new profile with one open page."""
-        if self.browser.running() and not self.browser.quit():
-            raise BrowserError("The app did not quit")
+        self.stop_app()
         self.browser.reset_profile()
         self.browser.launch()
         self.browser.skip_first_run()
@@ -88,10 +87,12 @@ class LinkCase(Bench):
         self.check(f"{page}: Shaar is the active app", front == self.browser.pid, [front, self.browser.pid])
 
     def check_document(self, title: str, tabs: int) -> None:
-        wait_until(lambda: title in self.view().tabs, 15)
+        wait_until(lambda: title in self.view().tabs, 10)
         time.sleep(2)
+        self.shoot(f"document {tabs}")
+        alert = self.dismiss_alert()
+        self.check(f"{title}: no error appears", not alert, alert)
         view = self.view()
-        self.shoot(title)
         self.check(f"{title}: opens one tab", view.tabs.count(title) == 1 and len(view.tabs) == tabs, view.tabs)
         image = self.evidence.path(self.case, "document.png")
         self.desktop.screenshot(image)
@@ -142,10 +143,12 @@ def own_mini_window(case: LinkCase) -> None:
     case.check_link("typed-address")
     frame = next(item["frame"] for item in case.view().windows if item["title"] == "Mini window")
     case.close_window(frame)
-    gone = wait_until(lambda: not case.view().titled("Mini window"), 5)
-    closed = wait_until(lambda: "typed-address" not in case.view().pages, 5)
-    case.check("typed-address: the red button closes the Mini window and its page", bool(gone and closed),
-               case.view().visible)
+    wait_until(lambda: not case.view().titled("Mini window"), 5)
+    case.check("typed-address: the red button closes the Mini window", not case.view().titled("Mini window"))
+    wait_until(lambda: "typed-address" not in case.view().pages, 10)
+    case.check("typed-address: the page of the closed window ends", "typed-address" not in case.view().pages,
+               {"still reports": list(case.view().pages), "tabs": case.view().tabs})
+    case.shoot("Mini window closed")
 
 
 def while_hidden(case: LinkCase) -> None:
@@ -235,8 +238,7 @@ def link_on_first_run(case: LinkCase) -> None:
 
 def quit_app(case: LinkCase) -> None:
     time.sleep(1.5)
-    if not case.browser.quit():
-        raise BrowserError("The app did not quit")
+    case.stop_app()
     case.site.reports.clear()
 
 
@@ -273,4 +275,5 @@ def run(browser: Browser, evidence: Evidence) -> None:
         except (BrowserError, DesktopError) as error:
             case.shoot("stopped")
             evidence.check(name, "the case runs to its end", False, str(error))
+        case.dismiss_alert()
         browser.site.reports.clear()

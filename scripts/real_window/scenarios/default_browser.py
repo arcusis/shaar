@@ -158,3 +158,4 @@ def run(browser: Browser, evidence: Evidence) -> None:
         except (BrowserError, DesktopError) as error:
             case.shoot(f"{name} stopped")
             case.check(f"{name} runs to its end", False, str(error))
+        case.dismiss_alert()

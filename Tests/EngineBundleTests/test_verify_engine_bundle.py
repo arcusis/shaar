@@ -114,6 +114,7 @@ class EngineBundleVerifierTests(unittest.TestCase):
             "CFBundleIdentifier": verifier.APP_ID, "CFBundleExecutable": verifier.APP_EXECUTABLE,
         }))
         (contents / "MacOS/ArcusisBrowser").write_bytes(b"fixture executable")
+        (contents / "MacOS" / verifier.CLI_EXECUTABLE).write_bytes(b"fixture cli")
         self.helper_map = {}
         for name in verifier.STANDALONE_HELPERS:
             (self.helpers / name).write_bytes(b"standalone helper")
@@ -399,7 +400,7 @@ class EngineBundleVerifierTests(unittest.TestCase):
         self.assertTrue(first["bundleIdentityVerified"])
         self.assertTrue(first["payloadMatch"])
         self.assertEqual(first["signatureKind"], "adhoc")
-        self.assertEqual(len(first["signatureIdentitiesSha256"]), 13)
+        self.assertEqual(len(first["signatureIdentitiesSha256"]), 14)
         self.assertFalse(first["sourceProvenanceVerified"])
         self.assertFalse(first["notarizationVerified"])
         self.assertFalse(first["releaseReady"])
@@ -507,7 +508,9 @@ class EngineBundleVerifierTests(unittest.TestCase):
                 return 0, b""
             path = Path(argv[-1])
             expected = (verifier.APP_ID if path == self.app else
-                        verifier.FRAMEWORK_ID if path == self.framework else self.helper_map.get(path.name, path.name))
+                        verifier.FRAMEWORK_ID if path == self.framework else
+                        verifier.CLI_ID if path == self.app / "Contents/MacOS" / verifier.CLI_EXECUTABLE else
+                        self.helper_map.get(path.name, path.name))
             details = valid.replace(b"Identifier=com.arcusis.browser", f"Identifier={expected}".encode())
             return 0, details + f'\ndesignated => identifier "{expected}"\n'.encode()
         with patch.object(verifier, "_bounded_run", side_effect=result):
@@ -521,7 +524,6 @@ class EngineBundleVerifierTests(unittest.TestCase):
 
     def test_bundled_cli_requires_exact_identifier_uniform_signer_and_regular_file(self):
         cli = self.app / "Contents/MacOS" / verifier.CLI_EXECUTABLE
-        cli.write_bytes(b"fixture cli")
 
         passed = self.verify()
         self.assertEqual(passed["verification"], "passed", passed)
@@ -553,6 +555,10 @@ class EngineBundleVerifierTests(unittest.TestCase):
         cli.unlink()
         cli.symlink_to("ArcusisBrowser")
         self.assertEqual(self.verify()["reason"], "input_not_supported")
+
+    def test_missing_bundled_cli_fails(self):
+        (self.app / "Contents/MacOS" / verifier.CLI_EXECUTABLE).unlink()
+        self.assertEqual(self.verify()["reason"], "input_unavailable_or_unsafe")
 
     def test_report_is_private_atomic_and_replaces_stale_pass(self):
         report = self.root / "report.json"

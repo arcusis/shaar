@@ -3,6 +3,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import os
+import plistlib
 import subprocess
 import sys
 import tempfile
@@ -177,6 +178,8 @@ class ReleaseScriptOptionTests(unittest.TestCase):
             cli = app / "Contents/MacOS/shaar"
             cli.parent.mkdir(parents=True)
             cli.write_text("stub cli")
+            info_plist = app / "Contents/Info.plist"
+            info_plist.write_bytes(plistlib.dumps({"CFBundleIdentifier": "com.arcusis.browser"}))
             entitlements_dir = root / "entitlements"
             entitlements_dir.mkdir()
 
@@ -213,6 +216,28 @@ class ReleaseScriptOptionTests(unittest.TestCase):
             self.assertEqual(cli_lines, [expected_cli_line])
             self.assertNotIn("--entitlements", cli_lines[0])
             self.assertNotIn("--preserve-metadata", cli_lines[0])
+
+            # Preview bundles derive the preview CLI signing identifier from CFBundleIdentifier.
+            info_plist.write_bytes(
+                plistlib.dumps({"CFBundleIdentifier": "com.arcusis.browser.engine-preview"})
+            )
+            log.unlink()
+            preview_result = subprocess.run(
+                ["bash", "-c", script, "sign-nested-preview", str(entitlements_dir), str(upstream), str(app)],
+                cwd=REPO,
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(preview_result.returncode, 0, preview_result.stderr)
+            preview_cli_line = (
+                "--force --options runtime --timestamp --sign TEST_DEVELOPER_ID "
+                f"--identifier com.arcusis.browser.engine-preview.cli {cli}"
+            )
+            preview_lines = log.read_text().splitlines()
+            self.assertIn(preview_cli_line, preview_lines)
+            self.assertEqual([line for line in preview_lines if str(cli) in line], [preview_cli_line])
+            info_plist.write_bytes(plistlib.dumps({"CFBundleIdentifier": "com.arcusis.browser"}))
 
             # Bundles without Contents/MacOS/shaar (such as the verification harness) skip CLI signing.
             cli.unlink()
@@ -280,19 +305,27 @@ class ReleaseScriptOptionTests(unittest.TestCase):
             cli = app / "Contents/MacOS/shaar"
             cli.parent.mkdir(parents=True)
             cli.write_text("stub cli")
+            info_plist = app / "Contents/Info.plist"
+            info_plist.write_bytes(plistlib.dumps({"CFBundleIdentifier": "com.arcusis.browser"}))
 
             codesign = stub_bin / "codesign"
             codesign.write_text(
                 "#!/bin/bash\n"
                 "set -euo pipefail\n"
+                "if [[ $1 == --verify && $2 == --strict ]]; then\n"
+                "  exit \"${TEST_CLI_VERIFY_STATUS:-0}\"\n"
+                "fi\n"
                 "if [[ $1 == -dvv ]]; then\n"
                 "  target=$2\n"
                 "  if [[ $target == */Contents/MacOS/shaar ]]; then\n"
                 "    printf 'Identifier=%s\\n' \"$TEST_CLI_ID\"\n"
                 "  else\n"
-                "    printf 'Identifier=com.arcusis.browser\\n'\n"
+                "    printf 'Identifier=%s\\n' \"$TEST_APP_ID\"\n"
                 "  fi\n"
                 "  printf '%s\\n' \"$TEST_IDENTITY_LINE\"\n"
+                "  if [[ -n ${TEST_TIMESTAMP_LINE:-} ]]; then\n"
+                "    printf '%s\\n' \"$TEST_TIMESTAMP_LINE\"\n"
+                "  fi\n"
                 "  printf 'CodeDirectory v=20500 size=248 flags=0x10000(runtime) hashes=2+2\\n'\n"
                 "  exit 0\n"
                 "fi\n"
@@ -317,13 +350,28 @@ class ReleaseScriptOptionTests(unittest.TestCase):
                 "assert_release_signed \"$1\" \"$2\"\n"
             )
 
-            def invoke(team, cli_id="com.arcusis.browser.cli", entitlements=""):
+            def invoke(
+                team,
+                app_id="com.arcusis.browser",
+                cli_id=None,
+                entitlements="",
+                timestamp=None,
+                cli_verify_status=0,
+            ):
+                info_plist.write_bytes(plistlib.dumps({"CFBundleIdentifier": app_id}))
                 identity_line = "Signature=adhoc" if team == "-" else f"TeamIdentifier={team}"
+                if cli_id is None:
+                    cli_id = f"{app_id}.cli"
+                if timestamp is None:
+                    timestamp = "" if team == "-" else "Timestamp=Dec 19, 2026 at 12:00:00 PM"
                 env = os.environ | {
                     "PATH": f"{stub_bin}:{os.environ['PATH']}",
+                    "TEST_APP_ID": app_id,
                     "TEST_CLI_ID": cli_id,
                     "TEST_IDENTITY_LINE": identity_line,
                     "TEST_CLI_ENTITLEMENTS": entitlements,
+                    "TEST_TIMESTAMP_LINE": timestamp,
+                    "TEST_CLI_VERIFY_STATUS": str(cli_verify_status),
                 }
                 return subprocess.run(
                     ["bash", "-c", run_check, "assert-signed", str(app), team],
@@ -332,10 +380,27 @@ class ReleaseScriptOptionTests(unittest.TestCase):
 
             self.assertEqual(invoke("F9Z784RA6D").returncode, 0)
             self.assertEqual(invoke("-").returncode, 0)
+            self.assertEqual(invoke("F9Z784RA6D", app_id="com.arcusis.browser.engine-preview").returncode, 0)
+
+            missing_timestamp = invoke("F9Z784RA6D", timestamp="")
+            self.assertNotEqual(missing_timestamp.returncode, 0)
+            self.assertIn("secure timestamp", missing_timestamp.stderr)
+
+            failed_strict_verify = invoke("F9Z784RA6D", cli_verify_status=1)
+            self.assertNotEqual(failed_strict_verify.returncode, 0)
+            self.assertIn("codesign --verify --strict", failed_strict_verify.stderr)
 
             wrong_id = invoke("F9Z784RA6D", cli_id="shaar-deadbeef")
             self.assertNotEqual(wrong_id.returncode, 0)
             self.assertIn("Identifier=com.arcusis.browser.cli", wrong_id.stderr)
+
+            wrong_preview_id = invoke(
+                "F9Z784RA6D",
+                app_id="com.arcusis.browser.engine-preview",
+                cli_id="com.arcusis.browser.cli",
+            )
+            self.assertNotEqual(wrong_preview_id.returncode, 0)
+            self.assertIn("Identifier=com.arcusis.browser.engine-preview.cli", wrong_preview_id.stderr)
 
             entitled = invoke("F9Z784RA6D", entitlements="<plist><dict/></plist>")
             self.assertNotEqual(entitled.returncode, 0)

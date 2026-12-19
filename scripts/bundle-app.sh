@@ -426,7 +426,7 @@ fi
 if $bundle_cli; then
   # Sign sibling Mach-O binaries before the .app bundle: codesign on an app bundle signs only
   # CFBundleExecutable, and install_name_tool invalidates linker ad-hoc signatures on arm64.
-  adhoc_sign --identifier com.arcusis.browser.cli "$app/Contents/MacOS/shaar"
+  adhoc_sign --identifier "${bundle_identifier}.cli" "$app/Contents/MacOS/shaar"
 fi
 adhoc_sign "$app"
 codesign --verify --deep --strict "$app"

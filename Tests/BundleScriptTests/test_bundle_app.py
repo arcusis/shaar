@@ -145,7 +145,8 @@ class BundleAppTests(unittest.TestCase):
             "codesign",
             "if [[ $# -eq 5 && $1 == --force && $2 == --timestamp=none && $3 == --sign && $4 == - ]] || "
             "[[ $# -eq 7 && $1 == --force && $2 == --timestamp=none && $3 == --sign && $4 == - && "
-            "$5 == --identifier && $6 == com.arcusis.browser.cli ]] || "
+            "$5 == --identifier && ( $6 == com.arcusis.browser.cli || "
+            "$6 == com.arcusis.browser.engine-preview.cli ) ]] || "
             "[[ $# -eq 4 && $1 == --verify && $2 == --deep && $3 == --strict ]]; then\n"
             "  printf 'codesign %s\\n' \"$*\" >> \"$BUNDLE_TEST_LOG\"\n"
             "else printf 'unexpected codesign arguments\\n' >&2; exit 97; fi\n",
@@ -346,7 +347,16 @@ class BundleAppTests(unittest.TestCase):
                 self.log.unlink(missing_ok=True)
 
     def test_developer_id_bundles_stage_strip_and_sign_shaar_cli_before_app(self):
-        for args, app_path in (((), "build/Shaar Shell.app"), (("--with-engine",), "build/Shaar.app")):
+        cases = (
+            ((), "build/Shaar Shell.app", "com.arcusis.browser.cli"),
+            (("--with-engine",), "build/Shaar.app", "com.arcusis.browser.cli"),
+            (
+                ("--with-engine", "--preview-shaar-engine"),
+                "build/Shaar Engine Preview.app",
+                "com.arcusis.browser.engine-preview.cli",
+            ),
+        )
+        for args, app_path, cli_id in cases:
             with self.subTest(args=args):
                 self.log.unlink(missing_ok=True)
                 result = self._run(*args)
@@ -363,7 +373,7 @@ class BundleAppTests(unittest.TestCase):
                 )
                 sign_cli = (
                     "codesign --force --timestamp=none --sign - "
-                    f"--identifier com.arcusis.browser.cli {app_path}/Contents/MacOS/shaar\n"
+                    f"--identifier {cli_id} {app_path}/Contents/MacOS/shaar\n"
                 )
                 sign_app = f"codesign --force --timestamp=none --sign - {app_path}\n"
                 verify_app = f"codesign --verify --deep --strict {app_path}\n"

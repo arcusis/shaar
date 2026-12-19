@@ -621,9 +621,8 @@ def verify(repo: Path, app: Path, archive: Path) -> dict[str, Any]:
         helper_root = framework / "Versions" / version / "Helpers"
         signed = [(app, APP_ID), (framework, FRAMEWORK_ID), *helpers]
         cli = app / "Contents/MacOS" / CLI_EXECUTABLE
-        if cli.exists() or cli.is_symlink():
-            _check_regular(cli, 512 * 1024 * 1024, os.getuid())
-            signed.append((cli, CLI_ID))
+        _check_regular(cli, 512 * 1024 * 1024, os.getuid())
+        signed.append((cli, CLI_ID))
         for name in STANDALONE_HELPERS:
             _check_regular(helper_root / name, 512 * 1024 * 1024, os.getuid())
             signed.append((helper_root / name, name))

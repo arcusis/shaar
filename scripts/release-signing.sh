@@ -65,6 +65,15 @@ sign_like_upstream() {
   fi
 }
 
+read_bundle_identifier() {
+  local app="$1" bundle_identifier
+  bundle_identifier=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist" 2>/dev/null || true)
+  if [[ ! $bundle_identifier =~ ^[A-Za-z0-9.-]+$ ]]; then
+    return 1
+  fi
+  printf '%s\n' "$bundle_identifier"
+}
+
 # sign_release_nested_code <app> signs the engine framework, Sparkle, and any bundled CLI binary.
 # The caller signs the app.
 sign_release_nested_code() {
@@ -88,9 +97,14 @@ sign_release_nested_code() {
   sign "$sparkle/Versions/B/Updater.app"
   sign "$sparkle"
   if [[ -f "$cli" && ! -L "$cli" ]]; then
+    local bundle_identifier
+    if ! bundle_identifier=$(read_bundle_identifier "$app"); then
+      echo "error: unable to read CFBundleIdentifier from $app/Contents/Info.plist." >&2
+      return 1
+    fi
     # Sign the standalone CLI binary with hardened runtime and zero entitlements: applying app
     # entitlements (such as passkeys) to a bare Mach-O causes AMFI to reject it at launch.
-    sign --identifier com.arcusis.browser.cli "$cli"
+    sign --identifier "${bundle_identifier}.cli" "$cli"
   elif [[ -e "$cli" || -L "$cli" ]]; then
     echo "error: $cli must be a regular file, not a symlink or directory." >&2
     return 1
@@ -114,8 +128,9 @@ assert_release_signed() {
       continue
     fi
     if ! grep -Fxq "$identity" <<< "$details" \
-      || ! grep -Eq 'flags=0x[0-9a-f]+\([^)]*runtime' <<< "$details"; then
-      echo "  !! ${item#"$app"/} lacks $identity or the hardened runtime" >&2
+      || ! grep -Eq 'flags=0x[0-9a-f]+\([^)]*runtime' <<< "$details" \
+      || { [[ $team != - ]] && ! grep -Eq '^Timestamp=' <<< "$details"; }; then
+      echo "  !! ${item#"$app"/} lacks $identity, the hardened runtime, or a secure timestamp" >&2
       unsigned=1
     fi
   done < <(
@@ -128,14 +143,25 @@ assert_release_signed() {
       echo "  !! Contents/MacOS/shaar is not a regular file" >&2
       unsigned=1
     else
-      details=$(codesign -dvv "$cli" 2>&1 || true)
-      if ! grep -Fxq "$identity" <<< "$details" \
-        || ! grep -Eq 'flags=0x[0-9a-f]+\([^)]*runtime' <<< "$details"; then
-        echo "  !! Contents/MacOS/shaar lacks $identity or the hardened runtime" >&2
+      local bundle_identifier=''
+      if ! bundle_identifier=$(read_bundle_identifier "$app"); then
+        echo "  !! unable to read CFBundleIdentifier from Contents/Info.plist" >&2
         unsigned=1
       fi
-      if ! grep -Fxq 'Identifier=com.arcusis.browser.cli' <<< "$details"; then
-        echo "  !! Contents/MacOS/shaar lacks Identifier=com.arcusis.browser.cli" >&2
+      if ! codesign --verify --strict "$cli" 2>/dev/null; then
+        echo "  !! Contents/MacOS/shaar failed codesign --verify --strict" >&2
+        unsigned=1
+      fi
+      details=$(codesign -dvv "$cli" 2>&1 || true)
+      if ! grep -Fxq "$identity" <<< "$details" \
+        || ! grep -Eq 'flags=0x[0-9a-f]+\([^)]*runtime' <<< "$details" \
+        || { [[ $team != - ]] && ! grep -Eq '^Timestamp=' <<< "$details"; }; then
+        echo "  !! Contents/MacOS/shaar lacks $identity, the hardened runtime, or a secure timestamp" >&2
+        unsigned=1
+      fi
+      if [[ -n "$bundle_identifier" ]] \
+        && ! grep -Fxq "Identifier=${bundle_identifier}.cli" <<< "$details"; then
+        echo "  !! Contents/MacOS/shaar lacks Identifier=${bundle_identifier}.cli" >&2
         unsigned=1
       fi
       local cli_entitlements

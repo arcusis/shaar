@@ -411,39 +411,91 @@ enum ShortcutPageRouting {
         if let target = item.target {
           return NSApp.sendAction(action, to: target, from: item)
         }
-        if dispatchResponderAction(action, responder: responder, from: item) {
+        switch dispatchNilTargetAction(action, responder: responder, from: item) {
+        case .handled:
           return true
+        case .rejected, .noTarget:
+          continue
         }
-        if action == PasteAndMatchStyleBridge.pasteAsPlainTextSelector {
-          return dispatchResponderAction(
-            PasteAndMatchStyleBridge.pasteAndMatchStyleSelector, responder: responder, from: item)
-        }
-        return false
       }
     }
     return false
   }
 
-  private static func dispatchResponderAction(
+  private enum DispatchOutcome {
+    case handled
+    case rejected
+    case noTarget
+  }
+
+  private static func dispatchNilTargetAction(
     _ action: Selector, responder: NSResponder?, from sender: Any?
-  ) -> Bool {
-    if let target = responderTarget(for: action, responder: responder) {
-      if let item = sender as? NSMenuItem,
-        !PasteAndMatchStyleBridge.validateTarget(target, action: action, item: item)
-      {
-        return false
-      }
-      return NSApp.sendAction(action, to: target, from: sender)
+  ) -> DispatchOutcome {
+    switch dispatchResponderTarget(action, responder: responder, from: sender) {
+    case .handled:
+      return .handled
+    case .rejected:
+      return .rejected
+    case .noTarget:
+      break
     }
-    if let target = NSApp.target(forAction: action, to: nil, from: sender) as? NSObject {
-      if let item = sender as? NSMenuItem,
-        !PasteAndMatchStyleBridge.validateTarget(target, action: action, item: item)
+
+    if action == PasteAndMatchStyleBridge.pasteAsPlainTextSelector {
+      switch dispatchResponderTarget(
+        PasteAndMatchStyleBridge.pasteAndMatchStyleSelector, responder: responder, from: sender)
       {
-        return false
+      case .handled:
+        return .handled
+      case .rejected:
+        return .rejected
+      case .noTarget:
+        break
       }
-      return NSApp.sendAction(action, to: target, from: sender)
     }
-    return false
+
+    switch dispatchApplicationTarget(action, from: sender) {
+    case .handled:
+      return .handled
+    case .rejected:
+      return .rejected
+    case .noTarget:
+      break
+    }
+
+    if action == PasteAndMatchStyleBridge.pasteAsPlainTextSelector {
+      return dispatchApplicationTarget(
+        PasteAndMatchStyleBridge.pasteAndMatchStyleSelector, from: sender)
+    }
+    return .noTarget
+  }
+
+  private static func dispatchResponderTarget(
+    _ action: Selector, responder: NSResponder?, from sender: Any?
+  ) -> DispatchOutcome {
+    guard let target = responderTarget(for: action, responder: responder) else {
+      return .noTarget
+    }
+    return validateAndSend(action, to: target, from: sender)
+  }
+
+  private static func dispatchApplicationTarget(
+    _ action: Selector, from sender: Any?
+  ) -> DispatchOutcome {
+    guard let target = NSApp.target(forAction: action, to: nil, from: sender) as? NSObject else {
+      return .noTarget
+    }
+    return validateAndSend(action, to: target, from: sender)
+  }
+
+  private static func validateAndSend(
+    _ action: Selector, to target: NSObject, from sender: Any?
+  ) -> DispatchOutcome {
+    if let item = sender as? NSMenuItem,
+      !PasteAndMatchStyleBridge.validateTarget(target, action: action, item: item)
+    {
+      return .rejected
+    }
+    return NSApp.sendAction(action, to: target, from: sender) ? .handled : .rejected
   }
 
   private static func responderTarget(

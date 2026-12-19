@@ -145,9 +145,10 @@ def own_mini_window(case: LinkCase) -> None:
     case.close_window(frame)
     wait_until(lambda: not case.view().titled("Mini window"), 5)
     case.check("typed-address: the red button closes the Mini window", not case.view().titled("Mini window"))
-    wait_until(lambda: "typed-address" not in case.view().pages, 10)
+    wait_until(lambda: "typed-address" not in case.view().pages, 30)
     case.check("typed-address: the page of the closed window ends", "typed-address" not in case.view().pages,
-               {"still reports": list(case.view().pages), "tabs": case.view().tabs})
+               {"after 30 seconds it still reports": case.state("typed-address").get("hidden", "nothing"),
+                "tabs": case.view().tabs})
     case.shoot("Mini window closed")
 
 

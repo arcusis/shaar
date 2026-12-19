@@ -9,10 +9,10 @@ from __future__ import annotations
 import time
 
 from browser import Browser, BrowserError
-from desktop import DesktopError, center, wait_until
+from desktop import DesktopError, center, wait_until, walk
 from evidence import Evidence
 from scenarios.shortcuts import Bench, HOME, PAGE, PAGES, find_status, space
-from view import View, changes
+from view import TAB, View, changes
 
 
 SITE_CONTROLS = "Show site controls for this page"
@@ -35,10 +35,19 @@ class MouseCase(Bench):
 
     def choose(self, menu: str, item: str) -> None:
         """Opens a menu of the menu bar and clicks an item in it."""
-        self.click(menu)
+        self.click_in_menu_bar("AXMenuBarItem", menu)
         time.sleep(0.6)
         self.shoot(f"menu {menu}")
-        self.click(item)
+        self.click_in_menu_bar("AXMenuItem", item, menu)
+
+    def click_in_menu_bar(self, role: str, title: str, menu: str = "") -> None:
+        bar = next((node for node in self.view().tree.get("children", []) if node.get("role") == "AXMenuBar"), {})
+        below = next((node for node in bar.get("children", []) if node.get("title") == menu), bar)
+        item = next((node for node in walk(below) if node.get("role") == role and node.get("title") == title
+                     and "frame" in node), None)
+        if not item:
+            raise BrowserError(f"The menu bar has no {title!r}")
+        self.desktop.click(*center(item["frame"]))
 
     def after(self, name: str, condition, timeout: float = 5) -> View:
         """Waits for the result, then long enough for an unwanted second one."""
@@ -120,7 +129,8 @@ def tabs(case: MouseCase) -> None:
 
 def close_tab(case: MouseCase, name: str) -> None:
     """The button appears only while the mouse is over the row."""
-    row = case.view().node(name)
+    row = next(node for node in case.view().nodes
+               if node.get("identifier", "").startswith(TAB) and node.get("label") == name)
     case.desktop.move(*center(row["frame"]))
     button = wait_until(lambda: case.view().node(f"Close {name}"), 3)
     case.shoot(f"hover {name}")
@@ -155,7 +165,7 @@ def panels(case: MouseCase) -> None:
         view = case.after(name, lambda view: view.shows(sign))
         case.check(f"the {name} button opens its panel", view.shows(sign), sign)
         if name == "site controls":
-            case.check("site controls name the site", view.shows("127.0.0.1"))
+            case.check("site controls say that the connection is not encrypted", view.shows("Not Secure"))
         if name == "library":
             case.click("Close Library")
         else:

@@ -74,9 +74,18 @@ def refuse(case: DefaultCase, own: str) -> None:
     case.check("macOS asks, and a refusal changes nothing", bool(asked) and case.handlers() == before,
                {"questions": asked, "default": case.handlers()})
     case.check("Settings still says Not default", "Not default" in case.status(), case.status())
+    case.press("cmd+w")  # A new Settings window shows no message from this refusal.
+    wait_until(lambda: not case.view().titled("Settings"), 5)
 
 
 def accept(case: DefaultCase, own: str) -> None:
+    quit_app(case)
+    case.browser.launch()
+    case.wait_for_app()
+    wait_until(lambda: case.view().windows, 20)
+    time.sleep(2)
+    case.open_settings()
+    case.check("Settings shows no error before the next try", case.status() == ["Not default"], case.status())
     case.browser.click_control("Make Default")
     asked = case.answer("Use")
     done = wait_until(lambda: case.handlers() == [own, own], 10)

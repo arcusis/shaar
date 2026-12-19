@@ -39,9 +39,12 @@ class TextCase(Bench):
         """Closes what a stopped case left open."""
         for _ in range(3):
             view = self.view()
-            if view.address_field() is None and not view.shows("Find in page"):
+            if view.shows("Find in page"):
+                self.browser.click_control("Done")
+            elif view.address_field() is not None:
+                self.press("escape")
+            else:
                 return
-            self.press("escape")
             time.sleep(0.5)
 
     def empty(self, place: str) -> None:
@@ -53,6 +56,8 @@ class TextCase(Bench):
             if not wait_until(lambda: self.view().shows("Find in page"), 5):
                 raise BrowserError("The find bar did not open")
             time.sleep(0.4)
+            # Whether Command-F moves the keyboard here is checked on its own in find_bar_focus.
+            self.browser.click_control("Find in page")
         else:
             self.click_page(place)
         self.press("cmd+a")
@@ -72,8 +77,7 @@ class TextCase(Bench):
 
     def leave(self, place: str) -> None:
         if place in ("address field", "find bar"):
-            self.press("escape")
-            time.sleep(0.5)
+            self.rest_text()
 
     def compositions(self, started: float) -> list[str]:
         return [item["data"]["data"] for item in self.site.events(HOME, "compositionend", started)]
@@ -105,7 +109,9 @@ def kanji(case: TextCase, place: str) -> None:
     case.press("space")
     time.sleep(0.6)
     case.shoot(f"Japanese being converted, {place}")
-    case.press("return")
+    case.press("return")  # Takes the word from the list.
+    time.sleep(0.4)
+    case.press("return")  # Ends the composition.
 
 
 def typed(case: TextCase, language: str, action: Callable[[TextCase, str], None], expected: str) -> None:
@@ -127,6 +133,22 @@ def typed(case: TextCase, language: str, action: Callable[[TextCase, str], None]
         except (BrowserError, DesktopError) as error:
             case.shoot(f"{name} stopped")
             case.check(name, False, f"not reached: {error}")
+
+
+def find_bar_focus(case: TextCase) -> None:
+    """Command-F while a field of the page has the keyboard, as after typing in a form."""
+    case.rest_text()
+    case.empty("field")
+    case.press("cmd+f")
+    wait_until(lambda: case.view().shows("Find in page"), 5)
+    time.sleep(1)
+    case.desktop.type("needle")
+    time.sleep(0.7)
+    case.shoot("typing after Command-F")
+    typed_texts = {"find bar": case.text("find bar"), "page": case.text("field")}
+    case.check("after Command-F the typed text goes to the find bar", typed_texts == {"find bar": "needle", "page": ""},
+               typed_texts)
+    case.rest_text()
 
 
 def copy_and_paste(case: TextCase) -> None:
@@ -210,7 +232,7 @@ def run(browser: Browser, evidence: Evidence) -> None:
     except DesktopError as error:
         evidence.not_tested(case.case, "Japanese", error)
     try:
-        case.rest_text()
+        find_bar_focus(case)
         copy_and_paste(case)
     except (BrowserError, DesktopError) as error:
         case.shoot("copy and paste stopped")

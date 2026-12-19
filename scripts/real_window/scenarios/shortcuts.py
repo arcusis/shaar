@@ -3,7 +3,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 """Every shortcut of the app as a real key press, from the page and from the address field, with a
-US and a Hebrew keyboard layout. Each action must happen exactly once."""
+US keyboard layout. Each action must happen exactly once. `shortcuts_hebrew` repeats it in Hebrew."""
 
 from __future__ import annotations
 
@@ -18,13 +18,14 @@ import time
 from browser import Browser, BrowserError
 from desktop import DesktopError, center, wait_until, walk
 from evidence import Evidence
-from keyboard import HEBREW, US, input_source, pasteboard, press, write_pasteboard
+from keyboard import US, input_source, pasteboard, press, write_pasteboard
 from view import View, changes
 
 
 PAGES = [f"p{number}" for number in range(1, 10)]
 HOME = "p5"
 PAGE, ADDRESS = "page", "address field"
+FILE_PANEL = "CancelButton"  # macOS gives this identifier to Cancel in its open and save panels.
 SETTLE_SECONDS = 0.7  # Long enough for a second, unwanted action to show.
 
 
@@ -171,6 +172,7 @@ class Bench:
             return
         while self.dismiss_alert():
             pass
+        self.browser.bring_to_front()
         if not self.browser.quit():
             raise BrowserError("The app did not quit")
 
@@ -191,15 +193,18 @@ class Bench:
         view = self.view()
         state = view.pages.get(HOME) or {}
         return {"windows": len(view.windows), "visible": view.visible, "open sheets": view.sheets(),
-                "address field": view.address_field() is not None, "find bar": view.shows("Find in page"),
+                "file panel": view.shows(FILE_PANEL), "tabs": view.tabs,
+                "popover": any(node.get("role") == "AXPopover" for node in view.nodes), "address field": view.address_field() is not None, "find bar": view.shows("Find in page"),
                 "size": [state.get("innerWidth"), state.get("innerHeight")], "step": state.get("step")}
 
     def rest(self) -> None:
         """Back to the state that `build` made, with ordinary clicks and the Escape key."""
         if not self.browser.running():
             self.browser.launch()
+        self.desktop.dismiss_system_prompt()
+        self.browser.bring_to_front()
         for _ in range(3):
-            if self.put_back() == self.home:
+            if self.resting() == self.home or self.put_back() == self.home:
                 return
         print(f"REBUILD    {self.case}: {self.resting()} instead of {self.home}", flush=True)
         self.build()
@@ -213,7 +218,7 @@ class Bench:
             wait_until(lambda: self.view().windows, 8)
             time.sleep(0.5)
             view = self.view()
-        if view.address_field() is not None or view.sheets() or len(view.windows) > 1 \
+        if view.address_field() is not None or view.sheets() or view.shows(FILE_PANEL) or len(view.windows) > 1 \
                 or any(node.get("role") == "AXPopover" for node in view.nodes):
             self.press("escape")
             time.sleep(0.5)
@@ -340,6 +345,11 @@ def with_text(bench: Bench) -> None:
     bench.press("cmd+v")
 
 
+def with_selection(bench: Bench) -> None:
+    with_text(bench)
+    bench.press("cmd+a")
+
+
 def with_empty_field(bench: Bench) -> None:
     bench.focus_editor()
     write_pasteboard(bench.desktop, "Z9")
@@ -355,6 +365,8 @@ def with_find(bench: Bench) -> None:
     if not wait_until(lambda: bench.view().shows("Find in page"), 5):
         raise BrowserError("The find bar did not open")
     time.sleep(0.4)
+    # Whether Command-F moves the keyboard here is its own case; this one needs matches.
+    bench.browser.click_control("Find in page")
     bench.desktop.type("needle")
     if not wait_until(lambda: find_status(bench, bench.view()), 5):
         raise BrowserError("The find bar shows no count")
@@ -436,8 +448,8 @@ CLOSES_FIND = "opening the address field closes the find bar"
 EDITING = [
     Shortcut("Undo", "cmd+z", typed_text, lambda before, after: before == "one two" and after == "one", with_text),
     Shortcut("Cut", "cmd+x", lambda bench, view: [typed_text(bench, view), *copied(bench, view)],
-             lambda before, after: after[0] == "" and after[2] == "one two", with_text),
-    Shortcut("Copy", "cmd+c", copied, lambda before, after: before[1] != after[1] == "one two", with_text),
+             lambda before, after: after[0] == "" and after[2] == "one two", with_selection),
+    Shortcut("Copy", "cmd+c", copied, lambda before, after: before[1] != after[1] == "one two", with_selection),
     Shortcut("Paste", "cmd+v", typed_text, becomes("Z9"), with_empty_field),
     Shortcut("Paste and Match Style", "cmd+alt+shift+v", rich_text, becomes("Z9"), with_empty_rich_field),
 ]
@@ -452,7 +464,7 @@ SHORTCUTS = [
              lambda before, after: after == [before[0] + 1, True]),
     Shortcut("New Mini Window", "cmd+alt+n", lambda bench, view: view.titled("Mini window"), becomes(1)),
     Shortcut("New Window", "cmd+n", windows, one_more),
-    Shortcut("Open File…", "cmd+o", windows, one_more),
+    Shortcut("Open File…", "cmd+o", lambda bench, view: view.shows(FILE_PANEL), becomes(True)),
     Shortcut("New tab", "cmd+t", lambda bench, view: view.address_field(), becomes("")),
     Shortcut("Search or enter address", "cmd+l", lambda bench, view: view.address_field() or "",
              lambda before, after: not before and f"name={HOME}" in after),
@@ -640,17 +652,17 @@ def run_controls(bench: Bench) -> None:
             attempt(bench, press_twice, item, f"control: {item.name} pressed twice is not taken for once")
 
 
-LAYOUTS = {"US": US, "Hebrew": HEBREW}
+def run_layout(browser: Browser, evidence: Evidence, layout: str, identifier: str, controls: bool = False) -> None:
+    for place in (PAGE, ADDRESS):
+        bench = Bench(browser, evidence, f"shortcuts {layout}, {place}", place)
+        bench.build()
+        if controls and place == PAGE:
+            run_controls(bench)
+        with input_source(browser.desktop, identifier) as current:
+            evidence.check(bench.case, "the keyboard layout is selected", current == identifier, current)
+            run_all(bench)
 
 
 def run(browser: Browser, evidence: Evidence) -> None:
     evidence.save("shortcuts", "menus.json", browser.desktop.call("menu-shortcuts", browser.pid))
-    for layout, identifier in LAYOUTS.items():
-        for place in (PAGE, ADDRESS):
-            bench = Bench(browser, evidence, f"shortcuts {layout}, {place}", place)
-            bench.build()
-            if (layout, place) == ("US", PAGE):
-                run_controls(bench)
-            with input_source(browser.desktop, identifier) as current:
-                evidence.check(bench.case, "the keyboard layout is selected", current == identifier, current)
-                run_all(bench)
+    run_layout(browser, evidence, "US", US, controls=True)

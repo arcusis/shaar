@@ -15,9 +15,14 @@ on:
         type: string
         default: ''
       scenarios:
-        description: Comma separated scenarios (empty runs all)
+        description: Comma separated file names from scripts/real_window/scenarios (empty runs all)
         type: string
         default: ''
+      build:
+        description: Which build to test
+        type: choice
+        options: [both, baseline, candidate]
+        default: both
 
 permissions:
   contents: read
@@ -27,8 +32,27 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  select:
+    name: Select scenarios and builds
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      scenarios: ${{ steps.select.outputs.scenarios }}
+      builds: ${{ steps.select.outputs.builds }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: select
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          SCENARIOS: ${{ inputs.scenarios }}
+          BUILD: ${{ inputs.build }}
+        run: python3 scripts/real_window/select_runs.py --base "$BASE" --scenarios "$SCENARIOS" --build "$BUILD"
   test:
     name: Real window (${{ matrix.build }})
+    needs: select
     runs-on: macos-26
     timeout-minutes: 60
     permissions:
@@ -37,7 +61,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        build: [baseline, candidate]
+        build: ${{ fromJSON(needs.select.outputs.builds) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -51,7 +75,7 @@ jobs:
       - name: Drive the app on the runner's screen
         env:
           BUILD: ${{ matrix.build }}
-          SCENARIOS: ${{ inputs.scenarios }}
+          SCENARIOS: ${{ needs.select.outputs.scenarios }}
         run: python3 scripts/real_window/run.py --build "$BUILD" --scenarios "$SCENARIOS"
       - name: Withhold raw memory dumps
         id: withhold

@@ -20,6 +20,8 @@ SCRIPTS = ROOT / "scripts/real_window"
 sys.path.insert(0, str(SCRIPTS))
 import evidence
 import install_build
+import run as runner
+import select_runs
 import site_server
 
 
@@ -81,6 +83,30 @@ class SiteTests(unittest.TestCase):
         for page in pages:
             with self.subTest(page=page.name):
                 self.assertIn('src="/report.js"', page.read_text(encoding="utf-8"))
+
+
+class SelectionTests(unittest.TestCase):
+    SCENARIOS = "scripts/real_window/scenarios/"
+
+    def test_a_change_to_one_scenario_runs_only_that_one(self):
+        paths = [self.SCENARIOS + "downloads.py", "Tests/RealWindowTests/pages/a.html", "Notebook/A.md"]
+        self.assertEqual(select_runs.scenarios_for(paths, {"downloads", "launch"}), ["downloads"])
+
+    def test_a_change_to_shared_code_runs_everything(self):
+        paths = [self.SCENARIOS + "downloads.py", "scripts/real_window/browser.py"]
+        self.assertEqual(select_runs.scenarios_for(paths, {"downloads", "launch"}), [])
+
+    def test_an_unknown_scenario_is_an_error(self):
+        self.assertEqual(runner.selected_scenarios("", ["a", "b"]), ["a", "b"])
+        self.assertEqual(runner.selected_scenarios("b", ["a", "b"]), ["b"])
+        with self.assertRaises(ValueError):
+            runner.selected_scenarios("b,typo", ["a", "b"])
+
+    def test_every_scenario_file_has_a_run_function(self):
+        for name in runner.available_scenarios():
+            with self.subTest(scenario=name):
+                text = (runner.SCENARIOS / f"{name}.py").read_text(encoding="utf-8")
+                self.assertIn("def run(browser: Browser, evidence: Evidence) -> None:", text)
 
 
 class SafetyTests(unittest.TestCase):

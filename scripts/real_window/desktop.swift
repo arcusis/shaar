@@ -304,7 +304,8 @@ final class Watcher {
         ]
         report(id, details)
       }
-      if (window["alpha"] as? Double ?? 1) > 0.99 { front.append(rect) }
+      // The Dock and the menu bar keep clear windows of their own in front of everything.
+      if layer == 0, (window["alpha"] as? Double ?? 1) > 0.99 { front.append(rect) }
     }
     for id in previous.keys where !seen.contains(id) {
       previous[id] = nil
@@ -313,7 +314,9 @@ final class Watcher {
   }
 
   private func report(_ id: Int, _ details: [String: Any]) {
-    let state = "\(details["frame"]!)|\(details["layer"]!)|\(details["alpha"]!)|\(details["uncovered"]!)"
+    let frame = details["frame"] as? [String: Double] ?? [:]
+    let place = ["x", "y", "width", "height"].map { frame[$0] ?? 0 }
+    let state = "\(place)|\(details["layer"]!)|\(details["alpha"]!)|\(details["uncovered"]!)"
     guard previous[id] != state else { return }
     emit(previous[id] == nil ? "window on screen" : "window changed", details)
     previous[id] = state

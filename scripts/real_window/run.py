@@ -28,7 +28,22 @@ from site_server import Site
 
 ROOT = Path(__file__).resolve().parents[2]
 BUILDS = ROOT / "Tests/RealWindowTests/builds.json"
-SCENARIOS = ("launch", "fullscreen", "windows", "public_sites")
+SCENARIOS = ROOT / "scripts/real_window/scenarios"
+# The order for a full run. A scenario file that is not named here runs after these.
+FIRST = ("fullscreen", "launch", "windows", "public_sites")
+
+
+def available_scenarios() -> list[str]:
+    names = sorted(path.stem for path in SCENARIOS.glob("*.py"))
+    return sorted(names, key=lambda name: FIRST.index(name) if name in FIRST else len(FIRST))
+
+
+def selected_scenarios(requested: str, available: list[str]) -> list[str]:
+    """All scenarios for an empty request. An unknown name is an error, never a silent skip."""
+    names = [name.strip() for name in requested.split(",") if name.strip()]
+    if unknown := set(names) - set(available):
+        raise ValueError(f"unknown scenarios: {', '.join(sorted(unknown))}")
+    return names or available
 
 
 def require_screen(desktop: Desktop) -> dict:
@@ -68,9 +83,11 @@ def main() -> int:
     options = parser.parse_args()
     if os.environ.get("GITHUB_ACTIONS") != "true":
         parser.error("this drives the real screen and deletes the profile; it runs on GitHub Actions only")
-    chosen = [name for name in options.scenarios.split(",") if name] or list(SCENARIOS)
-    if unknown := set(chosen) - set(SCENARIOS):
-        parser.error(f"unknown scenarios: {', '.join(sorted(unknown))}")
+    available = available_scenarios()
+    try:
+        chosen = selected_scenarios(options.scenarios, available)
+    except ValueError as error:
+        parser.error(str(error))
     known = json.loads(BUILDS.read_text())[options.build]["known_failures"]
 
     desktop = Desktop(ROOT / "build/real-window-tools")
@@ -88,7 +105,7 @@ def main() -> int:
         if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
             with open(summary, "a", encoding="utf-8") as output:
                 output.write(markdown(f"Real window: {options.build}", checks))
-    complete = known if len(chosen) == len(SCENARIOS) else {}
+    complete = known if chosen == available else {}
     failures = problems(checks, complete)
     print("\n".join(["Problems:", *failures] if failures else ["All checks gave the expected result."]))
     return bool(failures)

@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<!-- Opens the payment sheet from a real click. Nothing here can complete a payment. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Checkout</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 16px; background: #f4ecd8; font: 16px system-ui; }
+  button { display: block; width: 240px; height: 36px; margin: 8px 0; }
+</style>
+<button id="test-wallet" type="button">Pay with the test wallet</button>
+<button id="google-pay" type="button">Google Pay, test environment</button>
+<p id="result">No answer yet</p>
+<script src="/report.js"></script>
+<script>
+  const total = { total: { label: 'Real window test', amount: { currency: 'USD', value: '1.00' } } };
+  const googlePay = {
+    environment: 'TEST', apiVersion: 2, apiVersionMinor: 0,
+    merchantInfo: { merchantName: 'Real window test' },
+    allowedPaymentMethods: [{
+      type: 'CARD',
+      parameters: { allowedAuthMethods: ['PAN_ONLY'], allowedCardNetworks: ['VISA'] },
+      tokenizationSpecification: {
+        type: 'PAYMENT_GATEWAY',
+        parameters: { gateway: 'example', gatewayMerchantId: 'exampleGatewayMerchantId' },
+      },
+    }],
+    transactionInfo: { totalPriceStatus: 'FINAL', totalPrice: '1.00', currencyCode: 'USD', countryCode: 'US' },
+  };
+  const requests = {
+    'test-wallet': () => new PaymentRequest(
+      [{ supportedMethods: `${location.origin}/wallet` }], total, { requestPayerEmail: true }),
+    'google-pay': () => new PaymentRequest(
+      [{ supportedMethods: 'https://google.com/pay', data: googlePay }], total),
+  };
+  for (const [name, create] of Object.entries(requests)) {
+    document.getElementById(name).addEventListener('click', async () => {
+      report('paying', { name });
+      let outcome;
+      try {
+        const response = await create().show();
+        outcome = { resolved: response.methodName };
+        response.complete('fail');
+      } catch (error) {
+        outcome = { error: error.name, message: error.message };
+      }
+      document.getElementById('result').textContent = `${name}: ${JSON.stringify(outcome)}`;
+      report('payment', { name, ...outcome });
+    });
+  }
+</script>
+</html>

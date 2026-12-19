@@ -71,6 +71,50 @@ import Testing
   #expect(runtime.nativeView.superview != nil)
 }
 
+@MainActor @Test func pendingPrivateHTTPDoesNotEvictSiblingLiveTab() throws {
+  let firstTabID = UUID()
+  let session = try BrowserSession.privateWindow(
+    sourceProfileID: UUID(), firstTabID: firstTabID)
+  let store = BrowserStore(privateSession: session)
+  let runtime = PrivateHTTPRuntime()
+  runtime.openedTabIDs.append(firstTabID.uuidString)
+  let page = PrivatePageSession(
+    runtime: runtime, contextID: UUID().uuidString,
+    windowID: UUID().uuidString, firstTabID: firstTabID, store: store)
+  defer { page.stopSleepingTabWatch() }
+  let httpURL = try #require(URL(string: "http://example.test/pending"))
+
+  let window = NSWindow(
+    contentRect: NSRect(x: 0, y: 0, width: 640, height: 480),
+    styleMask: [], backing: .buffered, defer: false)
+  window.isReleasedWhenClosed = false
+  window.orderOut(nil)
+  defer { window.close() }
+  let host = NSHostingView(rootView: PrivateInspectorPage(session: page, tabID: firstTabID))
+  window.contentView = host
+  host.layoutSubtreeIfNeeded()
+  window.displayIfNeeded()
+
+  let container = try #require(runtime.nativeView.superview as? ChromiumPageContainerView)
+  #expect(!runtime.nativeView.isHidden)
+  #expect(container.pageView === runtime.nativeView)
+
+  store.perform(.open(httpURL))
+  let pendingTabID = try #require(store.session.selectedPage?.tab.id)
+  #expect(pendingTabID != firstTabID)
+  #expect(page.liveTabs.contains(firstTabID))
+  #expect(!page.liveTabs.contains(pendingTabID))
+
+  host.rootView = PrivateInspectorPage(session: page, tabID: pendingTabID)
+  RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+  host.layoutSubtreeIfNeeded()
+  window.displayIfNeeded()
+
+  #expect(runtime.nativeView.superview === container)
+  #expect(runtime.nativeView.isHidden)
+  #expect(container.pageView == nil)
+}
+
 @MainActor
 private final class PrivateHTTPRuntime: ARCChromiumRuntime {
   let nativeView = NSView(frame: NSRect(x: 0, y: 0, width: 100, height: 100))

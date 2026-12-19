@@ -441,7 +441,7 @@ struct PrivateBrowserPage: NSViewRepresentable {
         forPrivateTabID: tabID.uuidString, windowID: session.windowID,
         contextID: session.contextID) : nil
     _ = Self.selectPage(
-      native, tabID: tabID, liveTabs: isLive ? session.liveTabs : [], in: view, inSplit: inSplit)
+      native, tabID: tabID, liveTabs: session.liveTabs, in: view, inSplit: inSplit)
   }
 
   @discardableResult

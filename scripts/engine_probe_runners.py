@@ -123,6 +123,11 @@ PROBE_RUNNERS: tuple[ProbeRunner, ...] = (
          f"{LAYER}/payments/"),
         output="receipt"),
     ProbeRunner(
+        "download-bubble", "test-download-bubble.py", 60,
+        (f"{PROBES}/DownloadBubbleProbe.swift", f"{PROBES}/ProbeSurfaceGuard.swift",
+         f"{LAYER}/downloads/"),
+        output="receipt", blocked_by="#3948"),
+    ProbeRunner(
         "favicon", "test-shaar-favicon.py", 60,
         (f"{PROBES}/ShaarFirstTabProbe.swift", "Sources/ArcusisBrowser/FaviconCache.swift",
          "Sources/ArcusisBrowser/BrowserStoreFavicons.swift")),

@@ -500,6 +500,24 @@ private final class InterstitialRecoveryRuntime: ARCChromiumRuntime, @unchecked 
     _ tabIDs: [String], pinnedIDs: [String], profileID: String, windowID: String
   ) -> Bool { true }
 
+  override func extensions(forProfileID profileID: String) -> [[String: Any]] { [] }
+
+  override func refreshDownloads(forProfileID profileID: String) {}
+
+  override func bookmarks(
+    forProfileID profileID: String,
+    completion: @escaping @MainActor @Sendable ([AnyHashable: Any]?, Error?) -> Void
+  ) {
+    completion([:], nil)
+  }
+
+  override func history(
+    forProfileID profileID: String, limit: Int,
+    completion: @escaping @MainActor @Sendable ([[AnyHashable: Any]]?, Error?) -> Void
+  ) {
+    completion([], nil)
+  }
+
   override func reloadTabID(_ tabID: String, profileID: String, mode: ARCPageReloadMode) -> Bool {
     reloadedTabs.append(tabID)
     return true
@@ -516,6 +534,13 @@ private final class InterstitialRecoveryRuntime: ARCChromiumRuntime, @unchecked 
     _ requestID: String, accepted: Bool, audioDeviceID: String?, videoDeviceID: String?
   ) {
     resolvedMedia.append((requestID, accepted))
+  }
+
+  override func siteSettings(
+    forOrigin origin: String, profileID: String,
+    completion: @escaping @MainActor ([String: [AnyHashable: Any]]?, Error?) -> Void
+  ) {
+    completion(nil, nil)
   }
 
   override func setSiteSetting(

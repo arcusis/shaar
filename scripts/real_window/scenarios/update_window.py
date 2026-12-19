@@ -142,20 +142,27 @@ def check_for_updates(steps: Steps) -> None:
 
 
 def cover_update_window(steps: Steps) -> None:
-    """Clicks on the browser window beside the update window, until the browser lies over it."""
+    """Clicks on the browser window beside the update window, in the page and then in an empty part of the toolbar."""
     browser = steps.browser
     window = browser.window()
-    frame, clicks = window["frame"], 0
-    while clicks < 3 and update_window_is_visible(browser):
-        browser.desktop.click(frame["x"] + frame["width"] - 30, center(frame)[1])
-        clicks += 1
-        time.sleep(1)
+    frame, title = window["frame"], window["title"]
+    places = {"page": (frame["x"] + frame["width"] - 30, center(frame)[1]),
+              "toolbar": (frame["x"] + 290, frame["y"] + 16)}
+    started, clicked = time.time(), []
+    for place, point in places.items():
+        if update_window_is_visible(browser):
+            browser.desktop.click(*point)
+            clicked.append(place)
+            time.sleep(1.5)
     covered = not update_window_is_visible(browser)
     steps.shoot("after-clicks-on-browser")
     steps.check("a click on the browser window beside the update window brings it to the front",
-                covered and clicks == 1, {"clicks": clicks, "front to back": window_order(browser)})
+                covered and len(clicked) == 1,
+                {"clicked": clicked, "covered": covered, "front to back": window_order(browser),
+                 "clicks the page got": len(browser.site.events(title.removeprefix("Page "), "mousedown", since=started)),
+                 "app is frontmost": browser.desktop.session()["frontmostPID"] == browser.pid})
     if not covered:
-        choose_menu(browser, "Window", window["title"])
+        choose_menu(browser, "Window", title)
         time.sleep(1)
         steps.shoot("browser-from-window-menu")
     steps.check("control: the browser window lies over the update window",

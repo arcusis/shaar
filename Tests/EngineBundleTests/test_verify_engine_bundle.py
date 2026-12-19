@@ -60,12 +60,13 @@ class EngineBundleVerifierTests(unittest.TestCase):
                         path.write_bytes(original)
 
     def test_swapped_helper_signatures_are_rejected(self):
-        first = "Chromium Helper (GPU).app"
-        second = "Chromium Helper (Aperitif GPU).app"
+        first = "Shaar Helper (GPU).app"
+        second = "Shaar Helper (Aperitif GPU).app"
         self.helper_map[first], self.helper_map[second] = self.helper_map[second], self.helper_map[first]
         self.assertEqual(self.verify()["reason"], "signature_identifier_mismatch")
 
-    def setUp(self):
+    def setUp(self, helper_prefix: str = "Shaar Helper"):
+        self.helper_prefix = helper_prefix
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
         self.repo = self.root / "repo"
@@ -99,7 +100,7 @@ class EngineBundleVerifierTests(unittest.TestCase):
         (self.versioned / "Resources/Info.plist").write_bytes(self.engine_plist)
         (self.versioned / "Chromium Framework").write_bytes(
             b"Chromium Framework.framework\0Chromium Framework\0"
-            b"Chromium Helper.app/Contents/MacOS/Chromium Helper\0"
+            + f"{helper_prefix}.app/Contents/MacOS/{helper_prefix}\0".encode("ascii")
         )
         for name, target in {
             "Chromium Framework": "Versions/Current/Chromium Framework",
@@ -117,11 +118,11 @@ class EngineBundleVerifierTests(unittest.TestCase):
         self.helper_map = {}
         for name in verifier.STANDALONE_HELPERS:
             (self.helpers / name).write_bytes(b"standalone helper")
-        for name, (identifier, executable) in verifier.HELPERS.items():
+        expected_helpers, alert_service_helpers = verifier._helpers_for_prefix(helper_prefix)
+        for name, (identifier, executable) in expected_helpers.items():
             helper = self.helpers / name
             (helper / "Contents/MacOS").mkdir(parents=True)
-            alert_service = name in (
-                "Chromium Helper (Alerts).app", "Chromium Helper (Aperitif Alerts).app")
+            alert_service = name in alert_service_helpers
             icon_name = "app.icns" if alert_service else "Shaar.icns"
             info = {
                 "CFBundleIdentifier": identifier, "CFBundleExecutable": executable,
@@ -137,7 +138,7 @@ class EngineBundleVerifierTests(unittest.TestCase):
             helper_binary = helper / "Contents/MacOS" / executable
             helper_binary.write_bytes(
                 b"../../../../Chromium Framework"
-                if name == "Chromium Helper.app"
+                if name == f"{helper_prefix}.app"
                 else b"helper fixture"
             )
             self.helper_map[name] = identifier
@@ -233,13 +234,13 @@ class EngineBundleVerifierTests(unittest.TestCase):
         with patch.object(verifier, "_bounded_run", side_effect=self._codesign_result):
             return verifier.verify(self.repo, self.app, self.archive)
 
-    def reset(self):
+    def reset(self, helper_prefix: str = "Shaar Helper"):
         self.temp.cleanup()
-        self.setUp()
+        self.setUp(helper_prefix=helper_prefix)
 
     def test_packaged_alert_services_require_exact_product_identity(self):
         self.assertEqual(self.verify()["verification"], "passed")
-        for name in ("Chromium Helper (Alerts).app", "Chromium Helper (Aperitif Alerts).app"):
+        for name in ("Shaar Helper (Alerts).app", "Shaar Helper (Aperitif Alerts).app"):
             with self.subTest(helper=name):
                 contents = self.helpers / name / "Contents"
                 info_path = contents / "Info.plist"
@@ -261,7 +262,7 @@ class EngineBundleVerifierTests(unittest.TestCase):
                 shutil.copy2(verifier.SHAAR_ICON, icon)
 
     def test_only_signed_packaging_can_rebrand_pinned_archive(self):
-        contents = self.helpers / "Chromium Helper (Alerts).app/Contents"
+        contents = self.helpers / "Shaar Helper (Alerts).app/Contents"
         resources = contents / "Resources"
         localized = resources / "base.lproj/InfoPlist.strings"
         localized.parent.mkdir()
@@ -272,7 +273,7 @@ class EngineBundleVerifierTests(unittest.TestCase):
         for signature in list(self.versioned.rglob("_CodeSignature")):
             shutil.rmtree(signature)
         shutil.rmtree(self.versioned / "Resources/ThirdPartyNotices")
-        shutil.rmtree(self.helpers / "Chromium Helper.app/Contents/Resources")
+        shutil.rmtree(self.helpers / "Shaar Helper.app/Contents/Resources")
         info = plistlib.loads((contents / "Info.plist").read_bytes())
         info.update(CFBundleIdentifier="org.chromium.alerts", CFBundleName="Chromium",
                     CFBundleIconName="Chromium", CFBundleIconFile="Shaar.icns")
@@ -316,8 +317,8 @@ class EngineBundleVerifierTests(unittest.TestCase):
         original = seal.read_bytes()
         for section, path, key, changed in (
             ("rules2", "^Resources/", "weight", 1.0),
-            ("files2", "Helpers/Chromium Helper.app", "cdhash", b"x" * 20),
-            ("files2", "Helpers/Chromium Helper (Alerts).app", "requirement", "always"),
+            ("files2", "Helpers/Shaar Helper.app", "cdhash", b"x" * 20),
+            ("files2", "Helpers/Shaar Helper (Alerts).app", "requirement", "always"),
             ("files2", "Helpers/app_mode_loader", "requirement", "always"),
             ("files2", "Resources/data.bin", "hash2", b"x" * 32),
         ):
@@ -428,19 +429,19 @@ class EngineBundleVerifierTests(unittest.TestCase):
         (self.packaged / "LICENSE").write_text("substituted")
         self.assertEqual(self.verify()["reason"], "packaged_license_mismatch")
         self.reset()
-        (self.helpers / "Chromium Helper.app/Contents/Info.plist").write_bytes(plistlib.dumps({
-            "CFBundleIdentifier": "com.attacker.helper", "CFBundleExecutable": "Chromium Helper",
+        (self.helpers / "Shaar Helper.app/Contents/Info.plist").write_bytes(plistlib.dumps({
+            "CFBundleIdentifier": "com.attacker.helper", "CFBundleExecutable": "Shaar Helper",
         }))
         self.assertEqual(self.verify()["reason"], "helper_identity_mismatch")
 
     def test_chromium_helper_name_and_icon_fail(self):
-        helper = self.helpers / "Chromium Helper.app/Contents"
+        helper = self.helpers / "Shaar Helper.app/Contents"
         info = plistlib.loads((helper / "Info.plist").read_bytes())
         info["CFBundleDisplayName"] = "Chromium Helper"
         (helper / "Info.plist").write_bytes(plistlib.dumps(info))
         self.assertEqual(self.verify()["reason"], "helper_identity_mismatch")
         self.reset()
-        helper = self.helpers / "Chromium Helper.app/Contents"
+        helper = self.helpers / "Shaar Helper.app/Contents"
         (helper / "Resources/Shaar.icns").write_bytes(b"not the Shaar icon")
         self.assertEqual(self.verify()["reason"], "helper_icon_mismatch")
 
@@ -448,12 +449,24 @@ class EngineBundleVerifierTests(unittest.TestCase):
         (self.versioned / "Chromium Framework").write_bytes(b"Shaar Framework.framework")
         self.assertEqual(self.verify()["reason"], "runtime_bundle_name_mismatch")
         self.reset()
-        helper = self.helpers / "Chromium Helper.app/Contents/MacOS/Chromium Helper"
+        helper = self.helpers / "Shaar Helper.app/Contents/MacOS/Shaar Helper"
         helper.write_bytes(b"../../../../Shaar Framework")
         self.assertEqual(self.verify()["reason"], "runtime_helper_framework_name_mismatch")
         self.reset()
-        (self.versioned / "Helpers/Chromium Helper.app/Contents/MacOS/Chromium Helper").unlink()
+        (self.versioned / "Helpers/Shaar Helper.app/Contents/MacOS/Shaar Helper").unlink()
         self.assertEqual(self.verify()["reason"], "runtime_bundle_artifact_missing")
+        self.reset()
+        (self.versioned / "Chromium Framework").write_bytes(
+            b"Chromium Framework.framework\0Chromium Framework\0"
+            b"Chromium Helper.app/Contents/MacOS/Chromium Helper\0"
+        )
+        self.assertEqual(self.verify()["reason"], "runtime_bundle_artifact_missing")
+
+    def test_legacy_chromium_helper_set_passes_and_mixed_sets_fail(self):
+        self.reset(helper_prefix="Chromium Helper")
+        self.assertEqual(self.verify()["verification"], "passed")
+        (self.helpers / "Chromium Helper (GPU).app").rename(self.helpers / "Shaar Helper (GPU).app")
+        self.assertEqual(self.verify()["reason"], "helper_set_mismatch")
 
     def test_verifier_checks_the_shipping_identifier_and_rejects_the_harness_identifier(self):
         config = release_feed.load_config(REPO / "scripts/release-config.sh")
@@ -465,10 +478,10 @@ class EngineBundleVerifierTests(unittest.TestCase):
         self.assertEqual(self.verify()["reason"], "bundle_identity_mismatch")
 
     def test_missing_helper_and_escaping_framework_link_fail(self):
-        shutil.rmtree(self.helpers / "Chromium Helper.app")
+        shutil.rmtree(self.helpers / "Shaar Helper.app")
         self.assertEqual(self.verify()["reason"], "runtime_bundle_artifact_missing")
         self.reset()
-        shutil.rmtree(self.helpers / "Chromium Helper (GPU).app")
+        shutil.rmtree(self.helpers / "Shaar Helper (GPU).app")
         self.assertEqual(self.verify()["reason"], "helper_set_mismatch")
         self.reset()
         (self.framework / "Resources").unlink()

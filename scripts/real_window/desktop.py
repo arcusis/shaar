@@ -1,0 +1,114 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""The screen, mouse and keyboard of a logged-in Mac, through the compiled desktop.swift helper."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator
+import contextlib
+import json
+from pathlib import Path
+import subprocess
+import time
+
+
+HELPER_SOURCE = Path(__file__).with_name("desktop.swift")
+KEYS = {"return": 36, "tab": 48, "space": 49, "escape": 53, "a": 0, "f": 3, "l": 37, "q": 12, "t": 17, "w": 13}
+
+
+class DesktopError(RuntimeError):
+    """macOS refused the request, so nothing can be concluded about the app."""
+
+
+def wait_until(condition: Callable, timeout: float, interval: float = 0.1):
+    """The condition's first true value, or its last value once the time is up."""
+    deadline = time.monotonic() + timeout
+    while True:
+        value = condition()
+        if value or time.monotonic() >= deadline:
+            return value
+        time.sleep(interval)
+
+
+def center(frame: dict) -> tuple[float, float]:
+    return frame["x"] + frame["width"] / 2, frame["y"] + frame["height"] / 2
+
+
+def same_frame(first: dict, second: dict, tolerance: float = 2) -> bool:
+    return all(abs(first[key] - second[key]) <= tolerance for key in ("x", "y", "width", "height"))
+
+
+def walk(node: dict) -> Iterator[dict]:
+    yield node
+    for child in node.get("children", []):
+        yield from walk(child)
+
+
+class Desktop:
+    def __init__(self, build_directory: Path):
+        build_directory.mkdir(parents=True, exist_ok=True)
+        self.helper = build_directory / "desktop"
+        subprocess.run(["swiftc", "-O", "-swift-version", "5", "-o", self.helper, HELPER_SOURCE], check=True)
+
+    def call(self, *arguments: object):
+        done = subprocess.run([self.helper, *map(str, arguments)], capture_output=True, text=True, timeout=60)
+        if done.returncode:
+            raise DesktopError(f"{arguments[0]}: {done.stderr.strip()}")
+        return json.loads(done.stdout) if done.stdout else None
+
+    def session(self) -> dict:
+        return self.call("session")
+
+    def screen(self) -> dict:
+        return self.session()["screens"][0]["frame"]
+
+    def windows(self, pid: int | None = None) -> list[dict]:
+        """Windows on screen, front to back."""
+        return [item for item in self.call("windows") if pid is None or item["pid"] == pid]
+
+    def click(self, x: float, y: float, count: int = 1) -> None:
+        self.call("click", x, y, count)
+
+    def move(self, x: float, y: float) -> None:
+        self.call("move", x, y)
+
+    def key(self, name: str, modifiers: str = "") -> None:
+        self.call("key", KEYS[name], modifiers)
+
+    def type(self, text: str) -> None:
+        self.call("type", text)
+
+    def activate(self, pid: int) -> None:
+        self.call("activate", pid)
+
+    def tree(self, pid: int, depth: int = 40) -> dict:
+        return self.call("tree", pid, depth)
+
+    def find(self, pid: int, **wanted: str) -> dict | None:
+        """The first accessibility element whose attributes equal all the wanted ones."""
+        return next((node for node in walk(self.tree(pid))
+                     if all(node.get(key) == value for key, value in wanted.items())), None)
+
+    def pixels(self, image: Path, points: list[tuple[float, float]]) -> list[list[int]]:
+        return self.call("pixels", image, *(value for point in points for value in point))
+
+    def screenshot(self, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["screencapture", "-x", path], check=True, timeout=30)
+        if not path.is_file():
+            raise DesktopError("screencapture wrote no image")
+
+    @contextlib.contextmanager
+    def watch(self, pid: int, log: Path) -> Iterator[None]:
+        """Records what macOS reports about the app, one JSON object per line."""
+        log.parent.mkdir(parents=True, exist_ok=True)
+        with log.open("w") as output:
+            watcher = subprocess.Popen([self.helper, "watch", str(pid)], stdout=output)
+            try:
+                wait_until(lambda: log.stat().st_size > 0, 5)
+                yield
+            finally:
+                watcher.terminate()
+                watcher.wait(10)

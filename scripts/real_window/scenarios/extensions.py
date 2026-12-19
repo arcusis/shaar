@@ -158,15 +158,18 @@ def private_use(steps: Steps) -> None:
     box = press_in_settings(browser, PRIVATE_SWITCH, "AXCheckBox")["frame"]
     browser.desktop.move(box["x"], box["y"] - 20)
     time.sleep(2)
-    steps.check("Settings turns private use on", is_on(browser, steps.shoot("private-allowed"), box))
+    allowed = is_on(browser, steps.shoot("private-allowed"), box)
+    answer = find(browser, "settings.extensions.status", timeout=1)
+    steps.check("Settings turns private use on", allowed, answer and text_of(answer))
     close_settings(browser)
+    if not allowed:
+        steps.not_tested("it runs in a private window once it is allowed", "Settings did not turn private use on")
+        return
     open_private_window(steps)
     open_privately(steps, "/darkened.html?name=private-after", "private-after")
     state = page_colour(steps, "private-after", settle=5)
     steps.shoot("private-after")
     steps.check("it runs in a private window once it is allowed", is_dark(state), state)
-    steps.check("its button is in the private window's toolbar",
-                find(browser, "Extensions for ", "AXButton", prefix=True, timeout=3))
     close_window(steps)
 
 

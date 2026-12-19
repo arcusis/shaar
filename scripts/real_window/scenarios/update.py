@@ -234,6 +234,16 @@ def open_unsaved_page(browser: Browser) -> None:
     time.sleep(1)
 
 
+def quits_without_unsaved_page(steps: Steps) -> bool:
+    """The release note tells users of the old release to save the page and then quit."""
+    browser = steps.browser
+    if steps.check("once the page has nothing to save, Command-Q quits", browser.quit()):
+        return True
+    choose_menu(browser, browser.info["CFBundleName"], "Quit ", prefix=True)
+    return steps.check("once the page has nothing to save, Quit in the menu quits",
+                       wait_until(lambda: not browser.running(), 20))
+
+
 def old_release_with_unsaved_page(steps: Steps) -> None:
     """What users of the old release see (#3917), and whether its release note helps them."""
     browser = steps.browser
@@ -260,10 +270,11 @@ def old_release_with_unsaved_page(steps: Steps) -> None:
     steps.shoot("closing-the-page")
     steps.check(f"{OLD} also ignores Command-W on that page", not asks and tabs(browser), tabs(browser))
     browser.click_page("unsaved", "draft")
-    browser.desktop.key("a", "cmd")
-    press_key(browser, "delete")
+    press_key(browser, "right", "cmd")
+    for _ in DRAFT:
+        press_key(browser, "delete")
     steps.shoot("nothing-left-to-save")
-    if not steps.check("once the page has nothing to save, the app quits", browser.quit()):
+    if not quits_without_unsaved_page(steps):
         steps.shoot("force-quit")
         kill(browser)
     check_new_app(steps, old, wait_for_new_app(browser, old), None)

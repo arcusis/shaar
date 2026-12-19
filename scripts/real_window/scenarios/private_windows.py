@@ -169,12 +169,9 @@ def sign_in_privately(steps: Steps) -> None:
 
 
 def closing_one_window(steps: Steps) -> None:
-    """The data lives as long as any private window does."""
-    browser = steps.browser
+    """The data lives as long as any private window does. The cookie switch covers both windows."""
     open_private_window(steps)
-    private_account(steps, "other-window")
-    allow_cookies(steps, "other-window")
-    state = browser.site.events("other-window", "account")[-1]["data"]
+    state = private_account(steps, "other-window")
     steps.shoot("second-private-window")
     steps.check("control: a second private window sees the data", is_user(state, "carol"), state)
     close_window(steps)

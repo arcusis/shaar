@@ -24,7 +24,7 @@ from evidence import Evidence
 from site_server import Handler
 
 
-KEY_CODES = {"comma": 43, "delete": 51, "m": 46, "n": 45, "r": 15, "s": 1, "y": 16}
+KEY_CODES = {"comma": 43, "delete": 51, "m": 46, "n": 45, "r": 15, "right": 124, "s": 1, "y": 16}
 TAB = "sidebar-tab-select-"
 RESTORE = "Restore Session"
 SLEEP_SETTING = "settings-sleep-inactive-tabs"
@@ -152,10 +152,10 @@ def press_key(browser: Browser, name: str, modifiers: str = "") -> None:
     time.sleep(0.8)
 
 
-def choose_menu(browser: Browser, menu: str, item: str) -> None:
+def choose_menu(browser: Browser, menu: str, item: str, prefix: bool = False) -> None:
     """Opens a menu in the menu bar with the mouse and clicks an item."""
     press(browser, menu, "AXMenuBarItem")
-    press(browser, item, "AXMenuItem")
+    press(browser, item, "AXMenuItem", prefix=prefix)
 
 
 class Point(ctypes.Structure):

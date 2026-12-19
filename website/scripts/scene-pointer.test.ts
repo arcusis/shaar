@@ -29,6 +29,9 @@ test("the foreground is available before scripts run, without exposing inert sky
   const gateway = document.querySelector("img.gateway");
   assert.ok(gateway);
   assert.equal(gateway.getAttribute("src"), "/assets/shaar.webp");
+  const phone = gateway.closest("picture")?.querySelector("source");
+  assert.equal(phone?.getAttribute("srcset"), "/assets/shaar-small.webp");
+  assert.equal(phone?.getAttribute("media"), "(max-width: 30rem)");
   assert.ok(gateway.closest('[aria-hidden="true"]'));
   assert.equal(gateway.getAttribute("fetchpriority"), "high");
   assert.notEqual(gateway.getAttribute("loading"), "lazy");

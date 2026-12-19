@@ -2003,6 +2003,36 @@ html:not([data-enhanced]) :is(.workbench-panel, .craft-panel) + article {
   color: var(--ink);
 }
 
+/* The edge shadow shows only while more columns are hidden on that side. */
+.legal-table-scroll {
+  margin-block: 1.5rem 2rem;
+  overflow-x: auto;
+  background:
+    linear-gradient(to right, var(--canvas) 40%, transparent) left / 2.5rem 100% no-repeat local,
+    linear-gradient(to left, var(--canvas) 40%, transparent) right / 2.5rem 100% no-repeat local,
+    linear-gradient(to right, var(--line), transparent) left / 1rem 100% no-repeat scroll,
+    linear-gradient(to left, var(--line), transparent) right / 1rem 100% no-repeat scroll;
+}
+
+.legal-table-scroll .legal-table {
+  margin-block: 0;
+}
+
+/* On phones and tablets, keep words whole. Tables with several columns scroll sideways if needed. */
+@container (max-width: 45rem) {
+  .legal-table th,
+  .legal-table td {
+    overflow-wrap: break-word;
+    hyphens: manual;
+  }
+  .legal-table td:not(:last-child) code {
+    overflow-wrap: anywhere;
+  }
+  .legal-table:has(th:nth-child(3)) {
+    min-inline-size: 40rem;
+  }
+}
+
 /* Keep whole labels visible at the edges of the horizontally scrolling lists. */
 @container (max-width: 72rem) {
   .tour-selector {

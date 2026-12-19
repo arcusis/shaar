@@ -34,7 +34,7 @@ export function legalTable(headers: string[], rows: string[][]): string {
   const body = rows
     .map((row) => `<tr>${row.map((cell) => `<td>${cell}</td>`).join("")}</tr>`)
     .join("");
-  return `<table class="legal-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+  return `<div class="legal-table-scroll" tabindex="0"><table class="legal-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
 }
 
 export function relatedLinks(links: [href: string, label: string][]): string {

@@ -390,6 +390,44 @@ struct CLIArgumentParserTests {
       ["press", "Win-r", "--profile", "work", "--tab", "t1"],
       ["press", "⌘+v", "--profile", "work", "--tab", "t1"],
       ["press", "⌘-Enter", "--profile", "work", "--tab", "t1"],
+      ["press", "CommandOrControl", "--profile", "work", "--tab", "t1"],
+      ["press", "CommandOrControl+c", "--profile", "work", "--tab", "t1"],
+      ["press", "CommandOrCtrl", "--profile", "work", "--tab", "t1"],
+      ["press", "CommandOrCtrl-v", "--profile", "work", "--tab", "t1"],
+      ["press", "CmdOrControl", "--profile", "work", "--tab", "t1"],
+      ["press", "CmdOrControl+a", "--profile", "work", "--tab", "t1"],
+      ["press", "ControlOrCommand", "--profile", "work", "--tab", "t1"],
+      ["press", "ControlOrCommand+s", "--profile", "work", "--tab", "t1"],
+      ["press", "CtrlOrCmd", "--profile", "work", "--tab", "t1"],
+      ["press", "CtrlOrCmd+z", "--profile", "work", "--tab", "t1"],
+      ["press", "MetaOrControl", "--profile", "work", "--tab", "t1"],
+      ["press", "MetaOrControl+x", "--profile", "work", "--tab", "t1"],
+      ["press", "CommandLeft", "--profile", "work", "--tab", "t1"],
+      ["press", "CommandRight", "--profile", "work", "--tab", "t1"],
+      ["press", "SuperLeft", "--profile", "work", "--tab", "t1"],
+      ["press", "SuperRight", "--profile", "work", "--tab", "t1"],
+      ["press", "WinLeft", "--profile", "work", "--tab", "t1"],
+      ["press", "WinRight", "--profile", "work", "--tab", "t1"],
+      ["press", "Windows", "--profile", "work", "--tab", "t1"],
+      ["press", "LeftMeta", "--profile", "work", "--tab", "t1"],
+      ["press", "RightMeta", "--profile", "work", "--tab", "t1"],
+      ["press", "LeftCommand", "--profile", "work", "--tab", "t1"],
+      ["press", "RightCommand", "--profile", "work", "--tab", "t1"],
+      ["press", "MetaKey", "--profile", "work", "--tab", "t1"],
+      ["press", "CommandKey", "--profile", "work", "--tab", "t1"],
+      ["press", "Meta_L", "--profile", "work", "--tab", "t1"],
+      ["press", "Super_R", "--profile", "work", "--tab", "t1"],
+      ["press", "Cmd,Enter", "--profile", "work", "--tab", "t1"],
+      ["press", "Command Enter", "--profile", "work", "--tab", "t1"],
+      ["press", "Meta\tc", "--profile", "work", "--tab", "t1"],
+      ["press", "\u{E03D}", "--profile", "work", "--tab", "t1"],
+      ["press", "\u{E053}", "--profile", "work", "--tab", "t1"],
+      ["press", "\u{E03D}+c", "--profile", "work", "--tab", "t1"],
+      ["press", "\u{E053}-v", "--profile", "work", "--tab", "t1"],
+      ["press", "\u{E03D}c", "--profile", "work", "--tab", "t1"],
+      ["press", "Enter", "--profile", "work", "--tab", "t1", "--modifiers", "CommandOrControl"],
+      ["press", "Enter", "--profile", "work", "--tab", "t1", "--modifiers", "Left_Meta"],
+      ["press", "Enter", "--profile", "work", "--tab", "t1", "--modifiers", "\u{E03D}"],
     ] {
       do {
         _ = try parser.parse(rejected)
@@ -412,7 +450,7 @@ struct CLIArgumentParserTests {
       #expect(hint == "Allowed modifiers: shift, control, ctrl, alt, option.")
     }
 
-    // Literal "+" and "-" keys remain valid.
+    // Literal "+", "-", "_", ",", and space keys remain valid.
     let plusParsed = try parser.parse(["press", "+", "--profile", "work", "--tab", "t1"])
     #expect(
       plusParsed.command
@@ -421,6 +459,14 @@ struct CLIArgumentParserTests {
     #expect(
       minusParsed.command
         == .press(key: "-", tabId: "t1", modifiers: [], ref: nil, snapshotGen: nil))
+    for literalKey in ["_", ",", " "] {
+      let literalParsed = try parser.parse([
+        "press", literalKey, "--profile", "work", "--tab", "t1",
+      ])
+      #expect(
+        literalParsed.command
+          == .press(key: literalKey, tabId: "t1", modifiers: [], ref: nil, snapshotGen: nil))
+    }
   }
 
   @Test func scrollCommandSupportsDirectionAndElementRef() throws {
@@ -541,6 +587,8 @@ struct CLIArgumentParserTests {
       "Library/Application Support/Arcusis Browser",
       "Library/Application Support/Shaar Engine Preview",
       "Library/Application Support/1Password",
+      "Library/Application Support/1Password 4",
+      "Library/Application Support/1Password 7",
       "Library/Mail",
       "Library/Messages",
     ]
@@ -569,7 +617,7 @@ struct CLIArgumentParserTests {
         #expect(error.code == .fileAccessRefused)
       }
     }
-    for envName in [".env", ".env.local", ".env.production"] {
+    for envName in [".env", ".env.local", ".env.production", ".envrc", ".envrc.local"] {
       let envFile = tempDir.appendingPathComponent(envName)
       try Data("API_KEY=secret".utf8).write(to: envFile)
       do {
@@ -587,10 +635,16 @@ struct CLIArgumentParserTests {
     for nonexistentRestricted in [
       fakeHome.appendingPathComponent(".ssh/does-not-exist-key").path,
       fakeHome.appendingPathComponent("Library/Application Support/1Password/missing.sqlite").path,
+      fakeHome.appendingPathComponent("Library/Application Support/1Password 4/missing.sqlite")
+        .path,
+      fakeHome.appendingPathComponent("Library/Application Support/1Password 7/missing.sqlite")
+        .path,
       fakeHome.appendingPathComponent("Library/Mail/V10/missing.emlx").path,
       fakeHome.appendingPathComponent("Library/Messages/missing-chat.db").path,
       tempDir.appendingPathComponent("nonexistent-project/.env").path,
       tempDir.appendingPathComponent("nonexistent-project/.env.staging").path,
+      tempDir.appendingPathComponent("nonexistent-project/.envrc").path,
+      fakeHome.appendingPathComponent(".zsh_history/x/y").path,
     ] {
       do {
         _ = try CLIPathCanonicalizer.canonicalizeUploadPath(
@@ -601,6 +655,43 @@ struct CLIArgumentParserTests {
         #expect(error.exitCode == .policyRefused)
       }
     }
+
+    // No `..` traversal existence oracle on restricted files or dotfiles:
+    // both existing and non-existent intermediate targets fail identically upfront before lstat/open.
+    let fakeTmp = fakeHome.appendingPathComponent("tmp", isDirectory: true)
+    try FileManager.default.createDirectory(at: fakeTmp, withIntermediateDirectories: true)
+    let decoyExisting = fakeTmp.appendingPathComponent("existing.txt")
+    try Data("decoy".utf8).write(to: decoyExisting)
+    let idRSA = fakeHome.appendingPathComponent(".ssh/id_rsa")
+    try Data("private-key".utf8).write(to: idRSA)
+
+    for traversalPath in [
+      "\(fakeHome.path)/.ssh/id_rsa/x/../../../tmp/existing.txt",
+      "\(fakeHome.path)/.ssh/nonexistent_key/x/../../../tmp/existing.txt",
+      "\(fakeHome.path)/.zsh_history/x/../../tmp/existing.txt",
+      "\(fakeHome.path)/.missing_history/x/../../tmp/existing.txt",
+      "\(nestedDir.path)/../invoice.txt",
+      "../invoice.txt",
+    ] {
+      do {
+        _ = try CLIPathCanonicalizer.canonicalizeUploadPath(
+          traversalPath, homeDirectoryPath: fakeHome.path)
+        Issue.record("Expected upfront '..' traversal rejection for \(traversalPath)")
+      } catch let error as CLIArgumentError {
+        #expect(error.code == .invalidArgument)
+        #expect(error.exitCode == .usageError)
+      }
+      #expect(throws: SafeFileWriteError.invalidPath(traversalPath)) {
+        try SafeFileWriter.validateNewOutputPath(traversalPath, homeDirectoryPath: fakeHome.path)
+      }
+    }
+
+    // Filenames containing literal ".." inside a single path component remain valid.
+    let doubleDotFile = tempDir.appendingPathComponent("report..v2.txt")
+    try Data("report".utf8).write(to: doubleDotFile)
+    let canonicalDoubleDot = try CLIPathCanonicalizer.canonicalizeUploadPath(
+      doubleDotFile.path, homeDirectoryPath: fakeHome.path)
+    #expect(canonicalDoubleDot.hasSuffix("/report..v2.txt"))
 
     // Case-variant APFS path bypass attempt (e.g. .SSH) is also refused.
     let upperSSHPath = fakeHome.appendingPathComponent(".SSH/secret.dat").path
@@ -834,10 +925,13 @@ struct CLIArgumentParserTests {
       fakeHome.appendingPathComponent(".python_history").path,
       fakeHome.appendingPathComponent(".git-credentials").path,
       fakeHome.appendingPathComponent("Library/Application Support/1Password/vault.db").path,
+      fakeHome.appendingPathComponent("Library/Application Support/1Password 4/vault.db").path,
+      fakeHome.appendingPathComponent("Library/Application Support/1Password 7/vault.db").path,
       fakeHome.appendingPathComponent("Library/Mail/message.emlx").path,
       fakeHome.appendingPathComponent("Library/Messages/chat.db").path,
       tempDir.appendingPathComponent(".env").path,
       tempDir.appendingPathComponent(".env.local").path,
+      tempDir.appendingPathComponent(".envrc").path,
       fakeGitHooks.appendingPathComponent("pre-commit").path,
     ]
     for target in restrictedTargets {
@@ -1456,6 +1550,27 @@ struct CLIArgumentParserTests {
     #expect(notFoundExit == disabledExit)
     #expect(disabledStdout.withLock { $0 } == notFoundStdout.withLock { $0 })
 
+    // Defense-in-depth: direct CLIOutputFormatter calls also normalize `.profileDisabled`.
+    let rawDisabledError = AgentRPCError(
+      code: .profileDisabled,
+      message: "Direct disabled message",
+      hint: "Direct leaked hint",
+      details: ["profileId": .string("direct-secret")])
+    let directDisabledErrorBytes = try CLIOutputFormatter.formatError(
+      rawDisabledError, pretty: false)
+    let directNotFoundErrorBytes = try CLIOutputFormatter.formatError(
+      AgentProfileSelectionError.profileUnavailableWireError, pretty: false)
+    #expect(directDisabledErrorBytes == directNotFoundErrorBytes)
+
+    let rawDisabledResponse = AgentRPCResponse(
+      schemaVersion: AgentProtocolConstants.schemaVersion,
+      id: .int(1),
+      ok: false,
+      error: rawDisabledError)
+    let directDisabledResponseBytes = try CLIOutputFormatter.formatResponse(
+      rawDisabledResponse, pretty: false)
+    #expect(directDisabledResponseBytes == directNotFoundErrorBytes)
+
     // Relative download --save-as is canonicalized to an absolute path before RPC
     let tempDir = FileManager.default.temporaryDirectory
       .appendingPathComponent("shaar-cli-rel-\(UUID().uuidString)", isDirectory: true)
@@ -1657,6 +1772,23 @@ struct CLIArgumentParserTests {
       } catch let error as CLIArgumentError {
         #expect(error.code == .invalidArgument)
         #expect(error.exitCode == .usageError)
+      }
+    }
+
+    for badHelp in [
+      ["--help=foo"],
+      ["-h=foo"],
+      ["status", "--help=foo"],
+      ["click", "-h=bar"],
+      ["--version", "--help=foo"],
+    ] {
+      do {
+        _ = try parser.parse(badHelp)
+        Issue.record("Expected invalidArgument for \(badHelp)")
+      } catch let error as CLIArgumentError {
+        #expect(error.code == .invalidArgument)
+        #expect(error.exitCode == .usageError)
+        #expect(error.message.contains("does not accept a value"))
       }
     }
 

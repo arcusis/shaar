@@ -344,9 +344,10 @@ public enum CLIDurationParser {
 
 /// Path validation and kernel `F_GETPATH` canonicalization helpers for file upload arguments.
 public enum CLIPathCanonicalizer {
-  /// Validates a local upload path (rejecting empty, NUL, symlinks, non-system symlinked
-  /// ancestors, non-regular files, and restricted directories/dotfiles) and returns its canonical
-  /// kernel path via `O_RDONLY | O_NOFOLLOW | O_CLOEXEC`, `fstat`, and `fcntl(fd, F_GETPATH, ...)`.
+  /// Validates a local upload path (rejecting empty, NUL, `..` parent traversal, symlinks,
+  /// non-system symlinked ancestors, non-regular files, and restricted directories/dotfiles) and
+  /// returns its canonical kernel path via `O_RDONLY | O_NOFOLLOW | O_CLOEXEC`, `fstat`, and
+  /// `fcntl(fd, F_GETPATH, ...)`.
   public static func canonicalizeUploadPath(_ rawPath: String) throws -> String {
     try canonicalizeUploadPath(
       rawPath,
@@ -370,6 +371,8 @@ public enum CLIPathCanonicalizer {
         message: "Upload path must not contain NUL bytes.")
     }
 
+    // Split and reject `..` traversal components upfront before any realpath()/lstat()/open()
+    // so paths like `~/.ssh/id_rsa/x/../../../tmp/existing.txt` cannot act as an existence oracle.
     let (rawParent, leafName): (String, String)
     do {
       (rawParent, leafName) = try SafeFileWriter.splitAndValidatePathComponents(rawPath)
@@ -561,6 +564,8 @@ public enum SafeFileWriter {
     "Library/Application Support/Google/Chrome",
     "Library/Application Support/Firefox",
     "Library/Application Support/1Password",
+    "Library/Application Support/1Password 4",
+    "Library/Application Support/1Password 7",
     "Library/Safari",
     "Library/Mail",
     "Library/Messages",
@@ -894,6 +899,10 @@ public enum SafeFileWriter {
     guard !path.isEmpty, !path.utf8.contains(0), !path.hasSuffix("/") else {
       throw SafeFileWriteError.invalidPath(path)
     }
+    let rawComponents = path.split(separator: "/", omittingEmptySubsequences: true)
+    guard !rawComponents.contains("..") else {
+      throw SafeFileWriteError.invalidPath(path)
+    }
     let nsPath = path as NSString
     let leafName = nsPath.lastPathComponent
     guard !leafName.isEmpty, leafName != ".", leafName != "..", !leafName.contains("/") else {
@@ -927,10 +936,7 @@ public enum SafeFileWriter {
         continue
       }
       if component == ".." {
-        if !resolvedComponents.isEmpty {
-          resolvedComponents.removeLast()
-        }
-        continue
+        throw SafeFileWriteError.invalidPath(originalPath)
       }
 
       resolvedComponents.append(component)
@@ -1055,11 +1061,18 @@ public enum SafeFileWriter {
       }
 
       for normalizedHome in authoritativeHomes {
-        if candidateParent == normalizedHome, restrictedHomeDotfiles.contains(normalizedLeaf) {
-          throw SafeFileWriteError.restrictedDirectoryRefused(rawPath)
+        for dotfile in restrictedHomeDotfiles {
+          let restrictedDotfile =
+            normalizedHome == "/" ? "/\(dotfile)" : "\(normalizedHome)/\(dotfile)"
+          if isSameOrDescendant(path: candidateParent, of: restrictedDotfile)
+            || isSameOrDescendant(path: candidateFullPath, of: restrictedDotfile)
+          {
+            throw SafeFileWriteError.restrictedDirectoryRefused(rawPath)
+          }
         }
         for relative in restrictedHomeRelativeDirectories {
-          let restrictedDir = "\(normalizedHome)/\(relative)"
+          let restrictedDir =
+            normalizedHome == "/" ? "/\(relative)" : "\(normalizedHome)/\(relative)"
           if isSameOrDescendant(path: candidateParent, of: restrictedDir)
             || isSameOrDescendant(path: candidateFullPath, of: restrictedDir)
           {
@@ -1071,7 +1084,10 @@ public enum SafeFileWriter {
   }
 
   private static func isRestrictedEnvComponent(_ normalizedComponent: String) -> Bool {
-    normalizedComponent == ".env" || normalizedComponent.hasPrefix(".env.")
+    normalizedComponent == ".env"
+      || normalizedComponent == ".envrc"
+      || normalizedComponent.hasPrefix(".env.")
+      || normalizedComponent.hasPrefix(".envrc.")
   }
 
   private static func mapFileIOError(_ err: Int32, path: String) -> SafeFileWriteError {
@@ -1168,8 +1184,16 @@ public enum CLIOutputFormatter {
     let envelope = ErrorEnvelope(
       ok: false,
       schemaVersion: schemaVersion,
-      error: error)
+      error: normalizeErrorForOutput(error))
     return try encode(envelope, pretty: pretty)
+  }
+
+  /// Normalizes `.profileDisabled` errors to `AgentProfileSelectionError.profileUnavailableWireError`
+  /// (`code: .profileNotFound`, fixed message/hint, `details: nil`) for anti-enumeration parity.
+  internal static func normalizeErrorForOutput(_ error: AgentRPCError) -> AgentRPCError {
+    error.code == .profileDisabled
+      ? AgentProfileSelectionError.profileUnavailableWireError
+      : error
   }
 
   /// Formats a success payload directly as a UTF-8 JSON envelope.
@@ -1216,29 +1240,67 @@ public struct CLIArgumentParser: Sendable {
   private static let allowedModifiers: Set<String> = nonCommandModifiers.union(commandModifiers)
   private static let disallowedCommandKeyTokens: Set<String> = [
     "cmd",
+    "cmdleft",
+    "cmdright",
     "command",
+    "commandleft",
+    "commandright",
+    "commandkey",
+    "leftcmd",
+    "rightcmd",
+    "leftcommand",
+    "rightcommand",
     "meta",
     "metaleft",
     "metaright",
+    "metakey",
+    "leftmeta",
+    "rightmeta",
     "os",
     "osleft",
     "osright",
+    "leftos",
+    "rightos",
     "super",
+    "superleft",
+    "superright",
+    "leftsuper",
+    "rightsuper",
     "win",
+    "winleft",
+    "winright",
+    "leftwin",
+    "rightwin",
+    "windows",
     "controlormeta",
+    "ctrlormeta",
+    "metaorcontrol",
+    "metaorctrl",
+    "commandorcontrol",
+    "commandorctrl",
+    "cmdorcontrol",
     "cmdorctrl",
+    "controlorcommand",
+    "controlorcmd",
+    "ctrlorcmd",
     "⌘",
+    "\u{E03D}",
+    "\u{E053}",
   ]
 
   private static func containsDisallowedCommandKey(_ rawKey: String) -> Bool {
     let lowered = rawKey.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    if lowered.contains("⌘") || disallowedCommandKeyTokens.contains(lowered) {
+    if lowered.contains("⌘")
+      || lowered.unicodeScalars.contains(where: { $0.value == 0xE03D || $0.value == 0xE053 })
+      || disallowedCommandKeyTokens.contains(lowered)
+    {
       return true
     }
-    let tokens = lowered.split(whereSeparator: { $0 == "+" || $0 == "-" })
+    let tokens = lowered.split(whereSeparator: {
+      $0 == "+" || $0 == "-" || $0 == "_" || $0 == "," || $0.isWhitespace || $0.isNewline
+    })
     return tokens.contains { token in
-      disallowedCommandKeyTokens.contains(
-        String(token).trimmingCharacters(in: .whitespacesAndNewlines))
+      disallowedCommandKeyTokens.contains(String(token))
     }
   }
 
@@ -1567,10 +1629,16 @@ public struct CLIArgumentParser: Sendable {
         return CLIParsedInvocation(
           global: globalBuilder.buildLenient(), command: .help(command: nil))
       }
+      let topFlagName = flagName(of: token)
+      if topFlagName == "--help" || topFlagName == "-h" {
+        throw CLIArgumentError(
+          code: .invalidArgument,
+          message: "Flag '\(topFlagName)' does not accept a value.")
+      }
       if token == "--version" {
         return try parseVersionTail(Array(arguments[(index + 1)...]), global: &globalBuilder)
       }
-      if flagName(of: token) == "--version" {
+      if topFlagName == "--version" {
         throw CLIArgumentError(
           code: .invalidArgument,
           message: "Flag '--version' does not accept a value.")
@@ -1695,6 +1763,10 @@ public struct CLIArgumentParser: Sendable {
       }
       let (name, inlineValue) = splitFlagToken(token)
       switch name {
+      case "--help", "-h":
+        throw CLIArgumentError(
+          code: .invalidArgument,
+          message: "Flag '\(name)' does not accept a value.")
       case "--pretty":
         if inlineValue != nil {
           throw CLIArgumentError(
@@ -2684,6 +2756,12 @@ public struct CLIArgumentParser: Sendable {
       if token == "--help" || token == "-h" {
         throw ScannerControlFlow.helpRequested
       }
+      let scannedFlagName = flagName(of: token)
+      if scannedFlagName == "--help" || scannedFlagName == "-h" {
+        throw CLIArgumentError(
+          code: .invalidArgument,
+          message: "Flag '\(scannedFlagName)' does not accept a value.")
+      }
       // Single "-" is treated as a positional argument (for example, `fill @e1 - --value-stdin`).
       if token == "-" || !token.hasPrefix("-") {
         result.positionals.append(token)
@@ -2874,7 +2952,7 @@ public struct CLIArgumentParser: Sendable {
       : "Allowed modifiers: shift, control, ctrl, alt, option."
     for part in parts {
       if !allowCommandModifiers
-        && (Self.commandModifiers.contains(part) || Self.disallowedCommandKeyTokens.contains(part))
+        && (Self.commandModifiers.contains(part) || Self.containsDisallowedCommandKey(part))
       {
         throw CLIArgumentError(
           code: .invalidArgument,

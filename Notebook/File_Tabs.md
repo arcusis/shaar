@@ -18,10 +18,10 @@ A private window opens the file in a tab but never creates a bookmark, and priva
 
 ## External file drops
 
-`.externalBrowserDrop(store:)` is attached to non-page surfaces (chrome, empty Spaces, loading and failure views, sidebars, notices and the find bar), never over a live web page card, so Finder drags reach Chromium's own file-input and drag handlers. `SpacePager` sets `EnvironmentValues.isSpacePagerPageActive` so inactive Spaces omit sidebar drop destinations (`SidebarDropDestinationModifier`) instead of registering off-screen AppKit drag receivers that overlap the left edge of the live page.
+A single `.externalBrowserDrop(store: store)` sits on the `SpaceChromeTint` background layer behind the `BrowserWindow` page card, sidebar and titlebar, so drops on empty Spaces, chrome and sidebars open the file while drops on a live web page reach Chromium's own file-input and drag handlers without an overlapping receiver in front. `SpacePager` sets `EnvironmentValues.isSpacePagerPageActive` so inactive Spaces omit sidebar drop destinations (`SidebarDropDestinationModifier`) instead of registering off-screen AppKit drag receivers that overlap the left edge of the live page.
 
 ## Tests
 
-`FileTabSessionTests` (BrowserCore) covers validation, rejected schemes, the session file round trip, pins, closed tabs and transfer. `FileTabStoreTests` (BrowserApp) routes each entry point to an open tab, checks the private window, resolution, release and refresh. `BrowserExternalDropTests` checks URL filtering (including trailing NUL/whitespace trimming) and verifies that live pages have no overlapping external file drop receiver while empty Spaces keep one.
+`FileTabSessionTests` (BrowserCore) covers validation, rejected schemes, the session file round trip, pins, closed tabs and transfer. `FileTabStoreTests` (BrowserApp) routes each entry point to an open tab, checks the private window, resolution, release and refresh. `BrowserExternalDropTests` checks URL filtering (including trailing NUL/whitespace trimming), verifies that no external file drop receiver sits in front of a live page while a background receiver covers empty Spaces, and verifies that sidebar drop destinations follow Space switches without overlapping the live page.
 
 Related: [[Engine_MAS_Build]], [[Session_Durability]].

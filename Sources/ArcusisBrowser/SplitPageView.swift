@@ -298,9 +298,6 @@ struct BrowserSplitPageView: View {
         .overlay { SplitDropZone(store: store, targetID: id) }
       } else {
         ProgressView(ShellL10n.string("Loading profile…"))
-          .frame(maxWidth: .infinity, maxHeight: .infinity)
-          .contentShape(Rectangle())
-          .externalBrowserDrop(store: store)
       }
     }
     .padding(2)

@@ -93,11 +93,113 @@ struct BrowserExternalDropTests {
     let pageRect = pageContainer.convert(pageContainer.bounds, to: host)
     #expect(pageRect.width > 100 && pageRect.height > 100)
 
-    let overlapping = externalFileDropReceivers(
-      in: host, excluding: pageContainer, intersecting: pageRect, relativeTo: host)
+    let inFront = externalFileDropReceiversInFront(
+      of: pageContainer, in: host, intersecting: pageRect, relativeTo: host)
     #expect(
-      overlapping.isEmpty,
-      "External file drop receivers overlap live page \(pageRect): \(overlapping)")
+      inFront.isEmpty,
+      "External file drop receivers sit in front of live page \(pageRect): \(inFront)")
+
+    let allReceivers = externalFileDropReceivers(
+      in: host, excluding: pageContainer, intersecting: pageRect, relativeTo: host)
+    #expect(!allReceivers.isEmpty, "Expected background drop receiver behind page area")
+  }
+
+  @Test func sidebarDropReceiversFollowSpaceSwitchWithoutOverlappingLivePage() throws {
+    var session = BrowserSession.fresh()
+    #expect(session.spaces.count >= 2)
+    let firstSpaceID = session.spaces[0].id
+    let secondSpaceID = session.spaces[1].id
+    let maybeFirstTabID = session.open(URL(string: "https://first.example")!)
+    let firstTabID = try #require(maybeFirstTabID)
+    session.selectSpace(secondSpaceID)
+    let maybeSecondTabID = session.open(URL(string: "https://second.example")!)
+    let secondTabID = try #require(maybeSecondTabID)
+    session.selectSpace(firstSpaceID)
+
+    let store = BrowserStore(session: session)
+    let runtime = LiveDropTestRuntime(
+      tabs: [
+        firstTabID: session.spaces[0].profileID,
+        secondTabID: session.spaces[1].profileID,
+      ])
+    let engine = try BrowserEngine(
+      events: BrowserRuntimeEvents(runtime: runtime),
+      windowID: "drop-test-window", store: store)
+    defer { engine.suspensionTask?.cancel() }
+    for (tabID, url) in [
+      (firstTabID, "https://first.example"), (secondTabID, "https://second.example"),
+    ] {
+      engine.liveTabs.insert(tabID)
+      #expect(engine.events.router.bindTab(tabID.uuidString, windowID: "drop-test-window"))
+      let client = try #require(
+        engine.events.router.client(
+          forTab: tabID.uuidString, nativeWindowID: "drop-test-window"))
+      client.onTabChanged?(tabID.uuidString, url, "Tab", false, false, false)
+    }
+
+    let size = NSSize(width: 1024, height: 700)
+    let host = NSHostingView(rootView: BrowserWindow(store: store))
+    host.frame = NSRect(origin: .zero, size: size)
+    let window = NSWindow(
+      contentRect: NSRect(origin: .zero, size: size),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.orderOut(nil)
+    window.contentView = host
+    defer {
+      window.contentView = nil
+      window.close()
+    }
+    let sidebarRect = NSRect(x: 0, y: 0, width: 200, height: 700)
+
+    func settle(expectedMinX: CGFloat? = nil) {
+      let deadline = Date().addingTimeInterval(1.5)
+      while true {
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        host.layoutSubtreeIfNeeded()
+        let containers = findSubviews(of: ChromiumPageContainerView.self, in: host)
+        if let expectedMinX {
+          if containers.count == 1,
+            abs(containers[0].convert(containers[0].bounds, to: host).minX - expectedMinX) < 2
+          {
+            // Give SwiftUI one more tick to finish tearing down outgoing drop destinations.
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+            host.layoutSubtreeIfNeeded()
+            return
+          }
+        } else if containers.count == 1 {
+          return
+        }
+        if Date() >= deadline { return }
+      }
+    }
+
+    settle()
+    let firstContainer = try #require(findSubview(of: ChromiumPageContainerView.self, in: host))
+    let firstPageRect = firstContainer.convert(firstContainer.bounds, to: host)
+    #expect(
+      !externalFileDropReceivers(
+        in: host, excluding: firstContainer, intersecting: sidebarRect, relativeTo: host
+      ).isEmpty)
+    #expect(
+      externalFileDropReceiversInFront(
+        of: firstContainer, in: host, intersecting: firstPageRect, relativeTo: host
+      ).isEmpty)
+
+    store.cycleSpace(by: 1)
+    #expect(store.session.selectedSpaceID == secondSpaceID)
+    settle(expectedMinX: firstPageRect.minX)
+    let secondContainer = try #require(findSubview(of: ChromiumPageContainerView.self, in: host))
+    let secondPageRect = secondContainer.convert(secondContainer.bounds, to: host)
+    #expect(
+      !externalFileDropReceivers(
+        in: host, excluding: secondContainer, intersecting: sidebarRect, relativeTo: host
+      ).isEmpty)
+    #expect(
+      externalFileDropReceiversInFront(
+        of: secondContainer, in: host, intersecting: secondPageRect, relativeTo: host
+      ).isEmpty)
   }
 
   @Test func emptySpaceStillExposesExternalFileDropReceiver() {
@@ -126,11 +228,48 @@ struct BrowserExternalDropTests {
   }
 
   private func findSubview<T: NSView>(of type: T.Type, in root: NSView) -> T? {
-    if let match = root as? T { return match }
+    findSubviews(of: type, in: root).first
+  }
+
+  private func findSubviews<T: NSView>(of type: T.Type, in root: NSView) -> [T] {
+    var result: [T] = []
+    if let match = root as? T { result.append(match) }
     for child in root.subviews {
-      if let found = findSubview(of: type, in: child) { return found }
+      result.append(contentsOf: findSubviews(of: type, in: child))
     }
-    return nil
+    return result
+  }
+
+  private func externalFileDropReceiversInFront(
+    of targetView: NSView, in root: NSView, intersecting target: NSRect,
+    relativeTo reference: NSView
+  ) -> [String] {
+    var matches: [String] = []
+    var reachedTarget = false
+    func walkFrontToBack(_ view: NSView) {
+      if reachedTarget { return }
+      if view === targetView {
+        reachedTarget = true
+        return
+      }
+      if view.isHiddenOrHasHiddenAncestor { return }
+      // In AppKit, later subviews render in front of earlier subviews.
+      for child in view.subviews.reversed() {
+        walkFrontToBack(child)
+        if reachedTarget { return }
+      }
+      let frame = view.convert(view.bounds, to: reference)
+      let types = view.registeredDraggedTypes
+      let acceptsFileDrop = types.contains { pasteboardType in
+        guard let utType = UTType(pasteboardType.rawValue) else { return false }
+        return UTType.fileURL.conforms(to: utType)
+      }
+      if acceptsFileDrop && frame.intersects(target) {
+        matches.append("\(Swift.type(of: view)) frame=\(frame) types=\(types.map(\.rawValue))")
+      }
+    }
+    walkFrontToBack(root)
+    return matches
   }
 
   private func externalFileDropReceivers(
@@ -163,13 +302,22 @@ struct BrowserExternalDropTests {
 
 @MainActor
 private final class LiveDropTestRuntime: ARCChromiumRuntime {
-  let tabID: UUID
-  let profileID: UUID
-  let pageView = NSView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
+  let tabs: [UUID: UUID]
+  let pageViews: [UUID: NSView]
 
-  init(tabID: UUID, profileID: UUID) {
-    self.tabID = tabID
-    self.profileID = profileID
+  convenience init(tabID: UUID, profileID: UUID) {
+    self.init(tabs: [tabID: profileID])
+  }
+
+  init(tabs: [UUID: UUID]) {
+    self.tabs = tabs
+    var views: [UUID: NSView] = [:]
+    for tabID in tabs.keys {
+      let view = NSView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
+      view.registerForDraggedTypes([.fileURL])
+      views[tabID] = view
+    }
+    self.pageViews = views
     super.init()
   }
 
@@ -178,15 +326,18 @@ private final class LiveDropTestRuntime: ARCChromiumRuntime {
   }
 
   override func windowID(forTabID tabID: String) -> String? {
-    tabID == self.tabID.uuidString ? "drop-test-window" : nil
+    guard let id = UUID(uuidString: tabID), tabs[id] != nil else { return nil }
+    return "drop-test-window"
   }
 
   override func profileID(forTabID tabID: String) -> String? {
-    tabID == self.tabID.uuidString ? profileID.uuidString : nil
+    guard let id = UUID(uuidString: tabID), let profileID = tabs[id] else { return nil }
+    return profileID.uuidString
   }
 
   override func view(forTabID tabID: String) -> NSView? {
-    tabID == self.tabID.uuidString ? pageView : nil
+    guard let id = UUID(uuidString: tabID) else { return nil }
+    return pageViews[id]
   }
 
   override func endDeveloperSession(forTabID tabID: String, profileID: String, windowID: String) {}

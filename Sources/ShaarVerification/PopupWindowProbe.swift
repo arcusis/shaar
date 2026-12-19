@@ -29,7 +29,7 @@ final class PopupWindowProbe {
     "pipFloatingWindow": false, "pipSize": false, "pipLeavesTabsAlone": false,
     "pipRefusesAutomaticVideo": false, "pipFocusesOpener": false,
     "pipCloseReturnsDocument": false, "pipClosesWithNavigation": false,
-    "pipClosesWithTab": false, "windowsHidden": false,
+    "pipClosesWithTab": false, "pipOpenAtQuit": false, "windowsHidden": false,
   ]
   private var details: [String: Any] = [:]
   private var activationRequests: [String] = []
@@ -116,6 +116,7 @@ final class PopupWindowProbe {
     await checkPopups(from: tab)
     await checkLink(from: tab, in: opener)
     await checkDocumentPictureInPicture(from: tab)
+    checks["pipOpenAtQuit"] = await opensDocumentInNewTab()
     checks["windowsHidden"] = NSApp.windows.allSatisfy { !$0.isVisible }
     finish(nil)
   }
@@ -286,6 +287,16 @@ final class PopupWindowProbe {
     else { return }
     store.closeTab(tab)
     checks["pipClosesWithTab"] = await wait { self.floatingWindows.isEmpty }
+  }
+
+  /// Leaves a document window open, so the quit that follows has to take it down with its tab.
+  private func opensDocumentInNewTab() async -> Bool {
+    store.perform(.open(pageURL))
+    guard let tab = store.session.selectedSpace.selectedTabID,
+      await wait({ await self.evaluate(tab, "window.__ready === true") as? Bool == true }),
+      await openDocument(from: tab)
+    else { return false }
+    return await wait { self.floatingWindows.count == 1 }
   }
 
   private func openDocument(from tab: UUID) async -> Bool {

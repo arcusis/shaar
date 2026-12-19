@@ -37,7 +37,7 @@ struct FullscreenProbeTests {
     #expect(throws: (any Error).self) { try verify(environment) }
     try Data(#"{"releaseTag":"engine-157.0.8103.51-shaar.58"}"#.utf8).write(to: pin)
     #expect(throws: (any Error).self) { try verify(environment) }
-    try Data(#"{"releaseTag":"engine-157.0.8103.51-shaar.67"}"#.utf8).write(to: pin)
+    try Data(#"{"releaseTag":"engine-157.0.8103.51-shaar.68"}"#.utf8).write(to: pin)
     try verify(environment)
     #expect(throws: (any Error).self) { try verify(environment, bundle: "com.arcusis.browser") }
     for key in environment.keys {

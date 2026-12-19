@@ -42,6 +42,13 @@ class PopupBoundsAndDocumentPictureInPictureTests(unittest.TestCase):
         lifecycle = (LAYER / "lifecycle/shaar_lifecycle.cc").read_text()
         self.assertIn('"--enable-features=DocumentPipStandaloneWindow"', lifecycle)
 
+    def test_test_features_join_the_document_window_feature(self):
+        switches = (ENGINE / "patches/0079-shaar-testing-switches.patch").read_text()
+        rejected = switches.index("for (const std::string& existing : arguments) {")
+        self.assertLess(switches.index('if (name == "enable-features")'), rejected)
+        self.assertIn("AppendTestingFeatures(arguments, features);", switches)
+        self.assertIn("TestFeaturesJoinTheEngineFeatures", switches)
+
     def test_automatic_video_request_cannot_close_the_document(self):
         media = (LAYER / "media/shaar_media.cc").read_text()
         guard = media.index("operation == SHAAR_OP_MEDIA_ENTER_PIP &&")

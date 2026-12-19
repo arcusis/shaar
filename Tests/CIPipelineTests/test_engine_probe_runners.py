@@ -86,13 +86,13 @@ def active_runners() -> list[str]:
 class RunnerSelectionTests(unittest.TestCase):
     def test_blocked_runners_name_their_issue_and_are_never_selected(self):
         blocked = [runner for runner in RUNNERS.PROBE_RUNNERS if runner.blocked_by]
-        self.assertEqual({runner.name for runner in blocked}, {"download-bubble"})
+        self.assertEqual({runner.name for runner in blocked}, set())
         for runner in blocked:
             with self.subTest(runner=runner.name):
                 self.assertRegex(runner.blocked_by, r"^#\d+$")
                 self.assertNotIn(runner.name, RUNNERS.runners_for_paths([runner.script_path]))
                 self.assertNotIn(runner.name, RUNNERS.runners_for_paths(None))
-        self.assertEqual(RUNNERS.blocked_runners(), ["download-bubble (#3948)"])
+        self.assertEqual(RUNNERS.blocked_runners(), [])
 
     def test_no_diff_selects_every_runner(self):
         self.assertEqual(
@@ -117,6 +117,8 @@ class RunnerSelectionTests(unittest.TestCase):
             "ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/javascript_dialogs/"
             "shaar_javascript_dialogs.cc": ["beforeunload-quit"],
             "Sources/ArcusisBrowser/SavePageCommand.swift": ["save-page"],
+            "Sources/ShaarVerification/DownloadBubbleProbe.swift": ["download-bubble"],
+            "Sources/ArcusisBrowser/NativeWindowPlacement.swift": ["popup-windows"],
             "ThirdParty/ChromiumEngine/devtools-frontend/front_end/panels/shaar/server-log/"
             "server-log.ts": ["server-log"],
         }
@@ -171,7 +173,7 @@ class RunnerSelectionTests(unittest.TestCase):
             self.assertEqual(
                 published["engine_probes"], ",".join(active_runners()))
             self.assertIn("Standalone probe runners", summary.read_text())
-            self.assertIn("Blocked by known bugs: **download-bubble (#3948)**",
+            self.assertIn("Blocked by known bugs: **none**",
                           summary.read_text())
 
 

@@ -68,7 +68,7 @@ def main() -> None:
     app = options.app.resolve()
     if options.music_candidate:
         pin = json.loads((app / "Contents/Resources/ChromiumEngine/pin.json").read_text())
-        if pin.get("releaseTag") != "engine-157.0.8103.51-shaar.67":
+        if pin.get("releaseTag") != "engine-157.0.8103.51-shaar.68":
             parser.error("Music controls require the engine-65 verification bundle")
         framework = app / "Contents/Frameworks/Chromium Framework.framework/Chromium Framework"
         digest = hashlib.sha256()

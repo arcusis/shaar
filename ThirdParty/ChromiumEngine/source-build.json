@@ -569,7 +569,7 @@
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0079-shaar-testing-switches.patch",
-      "sha256": "b2fe5ebd4b419eb929579b78f6bde7bfe77b931c52cb393da8f48b699705a679"
+      "sha256": "799955b6e51f50bcbe36cf15e6dec90e6cb51482fad57a1a47d3b5f943c523b5"
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0076-shaar-web-store-fit-test-host.patch",

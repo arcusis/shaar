@@ -427,6 +427,11 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
         }
         (focused.flatMap { self.contexts[$0] } ?? self.contexts.values.first)?.window
           .makeKeyAndOrderFront(nil)
+        #if !SHAAR_APPSTORE
+          if !self.events.runtime.isQuitting {
+            self.updater?.markBrowserWindowVisible()
+          }
+        #endif
       }
       let revealWorkspace = { [weak self] in
         guard let self else { return }

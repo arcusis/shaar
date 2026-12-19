@@ -12,6 +12,7 @@
 const draft = document.querySelector('#draft');
 const ask = event => { report('beforeunload'); event.preventDefault(); };
 draft.addEventListener('input', () => {
+  report('draft', { value: draft.value });
   if (draft.value) addEventListener('beforeunload', ask); else removeEventListener('beforeunload', ask);
 });
 </script>

@@ -36,7 +36,7 @@ def page_colour(steps: Steps, page: str, settle: float = 3) -> dict | None:
 
 
 def is_dark(state: dict | None) -> bool:
-    return state is not None and state["background"] != WHITE
+    return state is not None and state["background"] != WHITE and state.get("scheme") == "dark"
 
 
 def drawn_dark(steps: Steps, name: str) -> bool:

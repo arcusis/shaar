@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 #define SHAAR_ENGINE_ABI_MAJOR 1u
-#define SHAAR_ENGINE_ABI_MINOR 25u
+#define SHAAR_ENGINE_ABI_MINOR 26u
 #define SHAAR_EXPORT __attribute__((visibility("default")))
 
 typedef struct shaar_engine shaar_engine;
@@ -575,6 +575,10 @@ SHAAR_EXPORT shaar_error_code shaar_window_chrome_id(
 SHAAR_EXPORT void *shaar_window_host_view(shaar_window *); /* borrowed NSView* */
 SHAAR_EXPORT void *shaar_window_native_window(shaar_window *); /* borrowed NSWindow* */
 SHAAR_EXPORT shaar_error_code shaar_tab_open(
+    shaar_scope, shaar_window *, shaar_bytes tab_id, shaar_bytes url,
+    int foreground, shaar_tab **out, shaar_error *error);
+/* Opens a local file:// regular file explicitly requested by the host. */
+SHAAR_EXPORT shaar_error_code shaar_tab_open_file(
     shaar_scope, shaar_window *, shaar_bytes tab_id, shaar_bytes url,
     int foreground, shaar_tab **out, shaar_error *error);
 /* Resolve a tab identity previously emitted by a Shaar tab-opened event. */

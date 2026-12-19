@@ -229,11 +229,39 @@ TEST(ShaarNavigationHandlerTest, OpenTabURLAllowsOnlySafeLocalFiles) {
             SHAAR_POLICY_BLOCKED);
   EXPECT_EQ(ValidateOpenTabURL("file://u:p@localhost/a.html", &canonical),
             SHAAR_POLICY_BLOCKED);
+  EXPECT_EQ(ValidateOpenTabURL("file://u@/a.html", &canonical),
+            SHAAR_POLICY_BLOCKED);
+  EXPECT_EQ(ValidateOpenTabURL("file://127.0.0.1/a.html", &canonical),
+            SHAAR_POLICY_BLOCKED);
+  EXPECT_EQ(ValidateOpenTabURL("file://[::1]/a.html", &canonical),
+            SHAAR_POLICY_BLOCKED);
+  EXPECT_EQ(ValidateOpenTabURL("file://localhost:8080/a.html", &canonical),
+            SHAAR_POLICY_BLOCKED);
+  EXPECT_EQ(ValidateOpenTabURL("file:///Users/example/a%00.html", &canonical),
+            SHAAR_POLICY_BLOCKED);
+  EXPECT_EQ(ValidateOpenTabURL("file:///Users/example/../etc/passwd", &canonical),
+            SHAAR_POLICY_BLOCKED);
+  EXPECT_EQ(ValidateOpenTabURL("file:///Users/example/%2e%2e/etc/passwd", &canonical),
+            SHAAR_POLICY_BLOCKED);
+  EXPECT_EQ(ValidateOpenTabURL("file:///Users/example/sub%2f..%2fa.html", &canonical),
+            SHAAR_POLICY_BLOCKED);
+  EXPECT_EQ(ValidateOpenTabURL("FILE://remote.example/a.html", &canonical),
+            SHAAR_POLICY_BLOCKED);
+  EXPECT_EQ(ValidateOpenTabURL("FILE:///Users/example/a.html", &canonical),
+            SHAAR_OK);
   EXPECT_EQ(ValidateOpenTabURL("javascript:alert(1)", &canonical),
             SHAAR_POLICY_BLOCKED);
+  EXPECT_EQ(ValidateOpenTabURL("data:text/html,hi", &canonical),
+            SHAAR_POLICY_BLOCKED);
+  EXPECT_EQ(ValidateOpenTabURL("chrome://settings", &canonical),
+            SHAAR_POLICY_BLOCKED);
+  EXPECT_EQ(ValidateOpenTabURL("devtools://devtools/bundled/inspector.html", &canonical),
+            SHAAR_POLICY_BLOCKED);
 
-  // Navigation command keeps blocking file: URLs.
+  // Navigation command and default shaar_tab_open keep blocking file: URLs.
   EXPECT_EQ(ValidateURL("file:///Users/example/page.html", &canonical),
+            SHAAR_POLICY_BLOCKED);
+  EXPECT_EQ(ValidateURL("FILE:///Users/example/page.html", &canonical),
             SHAAR_POLICY_BLOCKED);
 }
 

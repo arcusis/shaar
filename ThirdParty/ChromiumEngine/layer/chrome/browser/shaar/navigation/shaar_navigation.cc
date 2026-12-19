@@ -16,6 +16,7 @@
 
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
+#include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/version_info/version_info.h"
 #include "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.h"
@@ -128,7 +129,29 @@ bool IsAllowedLocalFileURL(const GURL& parsed) {
     return false;
   }
   const std::string& path = parsed.path();
-  return path.size() > 1 && path.front() == '/' && path.back() != '/';
+  if (path.size() <= 1 || path.front() != '/' || path.back() == '/') {
+    return false;
+  }
+  const std::string lower = base::ToLowerASCII(path);
+  if (lower.find("%00") != std::string::npos ||
+      lower.find("%2e") != std::string::npos ||
+      lower.find("%2f") != std::string::npos ||
+      lower.find("%5c") != std::string::npos ||
+      lower.find('\\') != std::string::npos) {
+    return false;
+  }
+  size_t pos = 0;
+  while (pos < path.size()) {
+    const size_t next = path.find('/', pos);
+    const std::string_view segment =
+        next == std::string::npos
+            ? std::string_view(path).substr(pos)
+            : std::string_view(path).substr(pos, next - pos);
+    if (segment == "..") return false;
+    if (next == std::string::npos) break;
+    pos = next + 1;
+  }
+  return true;
 }
 
 shaar_error_code ValidateOpenTabURL(const std::string& input,

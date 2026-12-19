@@ -30,6 +30,7 @@ _shaar_window_close
 _shaar_window_chrome_id
 _shaar_tab_find
 _shaar_tab_open
+_shaar_tab_open_file
 _shaar_tab_close
 _shaar_tab_print
 _shaar_tab_save_page

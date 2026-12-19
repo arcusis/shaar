@@ -1095,14 +1095,31 @@ extern "C" SHAAR_EXPORT shaar_error_code shaar_tab_find(
   return Result(SHAAR_NOT_FOUND, error);
 }
 
-extern "C" SHAAR_EXPORT shaar_error_code shaar_tab_open(
-    shaar_scope scope,
-    shaar_window* window,
-    shaar_bytes tab_id,
-    shaar_bytes url,
-    int foreground,
-    shaar_tab** out,
-    shaar_error* error) {
+static void CleanupFailedOpenTab(shaar_tab* raw,
+                                 Browser* browser,
+                                 content::WebContents* raw_contents) {
+  auto found = TabHandles().find(raw);
+  if (found != TabHandles().end()) {
+    found->second->favicon_observation.Reset();
+    found->second->navigation.reset();
+    found->second->media.reset();
+    found->second->RetargetWebContents(nullptr);
+  }
+  const int index =
+      browser->GetTabStripModel()->GetIndexOfWebContents(raw_contents);
+  if (index >= 0)
+    browser->GetTabStripModel()->CloseWebContentsAt(index, 0);
+  TabHandles().erase(raw);
+}
+
+static shaar_error_code OpenTabInternal(shaar_scope scope,
+                                        shaar_window* window,
+                                        shaar_bytes tab_id,
+                                        shaar_bytes url,
+                                        int foreground,
+                                        bool allow_local_file,
+                                        shaar_tab** out,
+                                        shaar_error* error) {
   if (out)
     *out = nullptr;
   if (!pthread_main_np() || !window || !out)
@@ -1129,8 +1146,11 @@ extern "C" SHAAR_EXPORT shaar_error_code shaar_tab_open(
     if (pending_node_frontend) {
       target = requested.spec();
     } else {
-      const shaar_error_code validation = shaar::navigation::ValidateOpenTabURL(
-          std::string(url.data, url.size), &target);
+      const std::string requested_url(url.data, url.size);
+      const shaar_error_code validation =
+          allow_local_file
+              ? shaar::navigation::ValidateOpenTabURL(requested_url, &target)
+              : shaar::navigation::ValidateURL(requested_url, &target);
       if (validation != SHAAR_OK)
         return Result(validation, error);
     }
@@ -1209,27 +1229,46 @@ extern "C" SHAAR_EXPORT shaar_error_code shaar_tab_open(
     if (pending_node_frontend) {
       if (!shaar::devtools::OpenPendingNodeFrontend(raw_contents, profile,
                                                     GURL(target))) {
-        const int index = browser->GetTabStripModel()->GetIndexOfWebContents(
-            raw_contents);
-        if (index >= 0)
-          browser->GetTabStripModel()->CloseWebContentsAt(index, 0);
+        CleanupFailedOpenTab(raw, browser, raw_contents);
         *out = nullptr;
         return Result(SHAAR_CHROMIUM_ERROR, error);
       }
     } else {
       const shaar_error_code nav_status =
-          shaar::navigation::OpenTabURL(raw_contents, target);
+          allow_local_file ? shaar::navigation::OpenTabURL(raw_contents, target)
+                           : shaar::navigation::Navigate(raw_contents, target, false);
       if (nav_status != SHAAR_OK) {
-        const int index = browser->GetTabStripModel()->GetIndexOfWebContents(
-            raw_contents);
-        if (index >= 0)
-          browser->GetTabStripModel()->CloseWebContentsAt(index, 0);
+        CleanupFailedOpenTab(raw, browser, raw_contents);
         *out = nullptr;
         return Result(nav_status, error);
       }
     }
   }
   return Result(SHAAR_OK, error);
+}
+
+extern "C" SHAAR_EXPORT shaar_error_code shaar_tab_open(
+    shaar_scope scope,
+    shaar_window* window,
+    shaar_bytes tab_id,
+    shaar_bytes url,
+    int foreground,
+    shaar_tab** out,
+    shaar_error* error) {
+  return OpenTabInternal(scope, window, tab_id, url, foreground,
+                         /*allow_local_file=*/false, out, error);
+}
+
+extern "C" SHAAR_EXPORT shaar_error_code shaar_tab_open_file(
+    shaar_scope scope,
+    shaar_window* window,
+    shaar_bytes tab_id,
+    shaar_bytes url,
+    int foreground,
+    shaar_tab** out,
+    shaar_error* error) {
+  return OpenTabInternal(scope, window, tab_id, url, foreground,
+                         /*allow_local_file=*/true, out, error);
 }
 
 extern "C" SHAAR_EXPORT shaar_error_code shaar_tab_close(

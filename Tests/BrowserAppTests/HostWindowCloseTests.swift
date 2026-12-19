@@ -295,7 +295,7 @@ struct HostWindowCloseTests {
     #expect(closedIDs.isEmpty)
     #expect(entry["closing"] as? Bool == false)
     #expect(windows[windowID] != nil)
-    windows.removeObjectForKey(windowID)
+    windows.removeObject(forKey: windowID)
   }
 }
 

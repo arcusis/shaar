@@ -47,6 +47,8 @@ struct BrowserChromeSurface: View {
   /// Set when the row shares the window titlebar with the traffic lights; nil keeps it inside
   /// the page card.
   var titlebar: TitlebarInsets? = nil
+  /// Shows only the address, capture state and site controls, like Chromium's popup windows.
+  var isCompact = false
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.colorScheme) private var colorScheme
@@ -76,12 +78,12 @@ struct BrowserChromeSurface: View {
 
   private var controls: some View {
     HStack(spacing: 4) {
-      if titlebar != nil || !store.sidebarIsVisible {
+      if !isCompact, titlebar != nil || !store.sidebarIsVisible {
         chromeButton("sidebar.leading", label: sidebarToggleLabel) {
           store.sidebarIsVisible.toggle()
         }
       }
-      if store.selectedSplit == nil {
+      if !isCompact, store.selectedSplit == nil {
         PageNavigationButtons(store: store, engine: engine)
       }
       if store.isPrivate {
@@ -117,11 +119,15 @@ struct BrowserChromeSurface: View {
       HStack(spacing: 4) {
         MediaCaptureIndicator(store: store, engine: engine)
           .fixedSize()
-        DeveloperSimulationBadge(engine: engine)
-        DevelopmentModeButton(engine: engine)
+        if !isCompact {
+          DeveloperSimulationBadge(engine: engine)
+          DevelopmentModeButton(engine: engine)
+        }
         SiteControlsButton(engine: engine, store: store)
-        ExtensionToolbar(engine: engine, store: store)
-          .frame(width: 28, height: 28)
+        if !isCompact {
+          ExtensionToolbar(engine: engine, store: store)
+            .frame(width: 28, height: 28)
+        }
       }
     } else if let page = store.privatePage {
       PrivateSiteControlsButton(store: store, runtime: page.runtime)

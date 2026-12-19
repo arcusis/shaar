@@ -56,6 +56,7 @@
 #include "content/public/browser/save_page_type.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_observer.h"
+#include "third_party/blink/public/mojom/window_features/window_features.mojom.h"
 #include "ui/gfx/image/image.h"
 #include "url/gurl.h"
 
@@ -546,7 +547,7 @@ Browser* CreateEngineRequestedBrowser(Profile* profile,
         services->ProfileID(source->engine, source->profile);
     std::string native_id;
     if (!shaar::RequestAppWindow(source->engine, profile_id, request_type,
-                                 user_gesture, &native_id))
+                                 user_gesture, std::nullopt, &native_id))
       return nullptr;
     shaar_window* window = WindowForNativeID(source->engine, native_id);
     if (!window)
@@ -663,6 +664,19 @@ void AdoptEngineCreatedTab(Browser* browser, content::WebContents* contents) {
   }
 }
 
+// The live tab, regular or private, that shows `contents`.
+shaar_tab* FindPageTab(content::WebContents* contents) {
+  for (const auto& [candidate, handle] : TabHandles()) {
+    if (LiveTab(candidate) && candidate->web_contents() == contents &&
+        candidate->window &&
+        (candidate->window->kind == SHAAR_WINDOW_REGULAR ||
+         candidate->window->kind == SHAAR_WINDOW_PRIVATE)) {
+      return candidate;
+    }
+  }
+  return nullptr;
+}
+
 void RegisterEngineRequestedWindowHandler() {
   SetEngineRequestedWindowHandler(base::BindRepeating(
       [](Profile* profile, BrowserWindowInterface::Type type,
@@ -705,23 +719,35 @@ shaar_error_code ValidateSelectedTabScope(shaar_engine* engine,
   return SHAAR_OK;
 }
 
+void RequestPictureInPictureOpener(content::WebContents* contents) {
+  if (!contents || !contents->HasPictureInPictureDocument())
+    return;
+  shaar_tab* opener = FindPageTab(contents);
+  if (!opener)
+    return;
+  base::DictValue payload;
+  payload.Set("kind", "activationRequested");
+  payload.Set("schemaVersion", 1);
+  payload.Set("reason", "pictureInPicture");
+  std::string json;
+  base::JSONWriter::Write(base::Value(std::move(payload)), &json);
+  shaar::EmitEvent(opener->engine, SHAAR_EVENT_TAB,
+                   {opener->profile_id.data(), opener->profile_id.size()},
+                   {opener->session_id.data(), opener->session_id.size()},
+                   {opener->window_id.data(), opener->window_id.size()},
+                   {opener->tab_id.data(), opener->tab_id.size()},
+                   {json.data(), json.size()});
+}
+
 bool AdoptPageWebContents(content::WebContents* source,
                           std::unique_ptr<content::WebContents>* contents,
                           const GURL& target_url,
                           WindowOpenDisposition disposition,
+                          const blink::mojom::WindowFeatures& window_features,
                           bool user_gesture) {
-  if (!source || !contents || !*contents)
+  if (!source || !contents || !*contents || !IsTabDisposition(disposition))
     return false;
-  shaar_tab* opener = nullptr;
-  for (const auto& [candidate, handle] : TabHandles()) {
-    if (LiveTab(candidate) && candidate->web_contents() == source &&
-        candidate->window &&
-        (candidate->window->kind == SHAAR_WINDOW_REGULAR ||
-         candidate->window->kind == SHAAR_WINDOW_PRIVATE)) {
-      opener = candidate;
-      break;
-    }
-  }
+  shaar_tab* opener = FindPageTab(source);
   if (!opener)
     return false;
 
@@ -754,7 +780,9 @@ bool AdoptPageWebContents(content::WebContents* source,
         disposition == WindowOpenDisposition::NEW_WINDOW ? "normal" : "popup";
     std::string native_id;
     if (!shaar::RequestAppWindow(opener->engine, opener->profile_id,
-                                 request_type, user_gesture, &native_id)) {
+                                 request_type, user_gesture,
+                                 PopupBounds(disposition, window_features),
+                                 &native_id)) {
       contents->reset();
       return true;
     }

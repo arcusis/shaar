@@ -14,6 +14,9 @@ static constexpr shaar_operation kShaarOpTabExitFullscreen = static_cast<shaar_o
 static NSString *const kShaarLegacyFullscreenExit =
     @"if (document.fullscreenElement) void document.exitFullscreen()";
 
+/// Nil when the engine sent no usable size.
+ARCRequestedWindowBounds *ARCWindowBoundsFromRequest(const shaar_window_request *request);
+
 @interface ARCShaarRuntime (RuntimeInternal)
 - (BOOL)nativeFullscreenExitSupported;
 - (shaar_engine *)shaarEngineHandle;

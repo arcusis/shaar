@@ -22,12 +22,34 @@
 #include "chrome/browser/ui/browser_window/public/desktop_browser_window_capabilities.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
+#include "third_party/blink/public/mojom/window_features/window_features.mojom.h"
+#include "ui/gfx/geometry/rect.h"
 
 namespace shaar::windows_tabs {
 
 bool ShouldEmitTabActivation(const TabStripSelectionChange& selection) {
   return selection.active_tab_changed() && !selection.selected_tabs_were_removed &&
          selection.new_contents;
+}
+
+std::optional<RequestedWindowBounds> PopupBounds(
+    WindowOpenDisposition disposition,
+    const blink::mojom::WindowFeatures& features) {
+  const gfx::Rect& bounds = features.bounds;
+  if (disposition != WindowOpenDisposition::NEW_POPUP || bounds.IsEmpty())
+    return std::nullopt;
+  // Chromium's popup rule: (0, 0) is a position only when the page named it.
+  const bool named_origin = features.has_x && features.has_y;
+  return RequestedWindowBounds{
+      .x = bounds.x(),
+      .y = bounds.y(),
+      .width = bounds.width(),
+      .height = bounds.height(),
+      .has_origin = named_origin || !bounds.origin().IsOrigin()};
+}
+
+bool IsTabDisposition(WindowOpenDisposition disposition) {
+  return disposition != WindowOpenDisposition::NEW_PICTURE_IN_PICTURE;
 }
 
 namespace {

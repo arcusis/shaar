@@ -49,7 +49,8 @@ TEST(ShaarLifecycleProbeTest, BackgroundSwitchesAreVerificationOnly) {
             verification.end());
   for (const auto& arguments : {production, verification}) {
     for (const char* option : {"--shaar-embedder", "--no-first-run",
-                               "--disable-features=HttpsFirstDialogUi,FedCm"}) {
+                               "--disable-features=HttpsFirstDialogUi,FedCm",
+                               "--enable-features=DocumentPipStandaloneWindow"}) {
       EXPECT_NE(std::find(arguments.begin(), arguments.end(), option),
                 arguments.end());
     }

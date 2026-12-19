@@ -6,6 +6,17 @@ Engine-created normal-profile windows now enter the managed native host. Page `w
 
 Engine-requested popup windows, including OAuth sign-in popups such as "Sign in with Google", are brought to the front once adopted (`makeKeyAndOrderFront`) when the host presents visible windows (#3766). Earlier they could stay invisible off screen. A hidden verification host keeps restoring the previous focus, so probes still preserve `focusedWindowID` (#3768).
 
+## Popup size and position (#3949)
+
+A `window.open` popup that names a size opens with a page of exactly that size. Until engine ABI minor 25 the requested bounds were dropped in patch 0047, and every popup copied its opener's window.
+
+- The engine passes the bounds Chromium already checked through `shaar_config.on_bounded_window_request`. An engine or app that only knows `on_window_request` still opens the popup, without a size. `popup` without a size, and extension windows, also arrive without one.
+- `BrowserChromeLayout.popupChromeSize` is the space Shaar draws around the page, and `NativeWindowPlacement.popupFrame` adds it, converts the corner the page named from Chromium's top-left origin, and keeps the whole window on one screen. Without a position the popup opens 22 points right of and below its opener, as in Chromium.
+- A sized popup opens with its sidebar hidden, because Chromium's popup has no tab strip. Below `compactTitlebarRowWidth` (600 points, narrower than any normal window) the titlebar row shows only the address, capture state and site controls, so the address stays readable. Neither the row nor the sidebar may widen the page.
+- The size of a popup below 760 by 520 is not saved, because Shaar does not restore windows that small.
+
+`scripts/test-popup-windows.py` proves this and [[Automatic_Picture_In_Picture]]'s document window on a real engine, in hidden windows. Popups from private windows still open as a tab, and account sign-in popups keep their own fixed size.
+
 ## Mini window routing
 
 External links from command-line tools, MCP servers and other apps open in a Mini window. `MiniLinkRouter` (#3766) picks the destination Space in this order and falls back to the last active Space when none applies or the match is ambiguous:

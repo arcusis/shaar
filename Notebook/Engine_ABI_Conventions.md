@@ -9,6 +9,8 @@ Shared contract for the 14 engine module specs in issue #418. This note fixes th
 - `shaar_config`, `shaar_scope`, `shaar_error`, `shaar_result`, and `shaar_event` carry a `uint32_t size` field. The caller supplies its known size; the engine checks the minimum known prefix and writes no more than the supplied size. Negotiate major/minor at engine creation before any handle is used. Reject an unsupported major with `SHAAR_UNSUPPORTED_ABI`; gate newer operations and fields by negotiated minor.
 - All strings and JSON are UTF-8, length-delimited `shaar_bytes` with no reliance on NUL termination. Define per-operation JSON schemas and `schemaVersion` for payloads. Unknown fields that could change authorization, ownership or persistence must fail validation. Keep an explicit C enum dispatch or typed C function for each capability; do not use dynamic method-name strings.
 
+- Minor 25 appends `on_bounded_window_request` to `shaar_config`. The engine reads it only when `size` covers it, and otherwise calls `on_window_request`; an older engine ignores it. The app sets both, so app and engine can ship in either order.
+
 ## Handles and scope
 
 - A process owns one `shaar_engine`; it owns many regular `shaar_profile` handles. Each profile is bound to one canonical directory and one Shaar UUID for its lifetime. Opening the same directory under a different ID, or rebinding an ID to a different directory, is a typed conflict. There is no default-profile fallback.

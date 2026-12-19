@@ -94,6 +94,9 @@ enum ShaarVerificationMain {
     if CommandLine.arguments.contains("--probe-download-bubble") {
       exit(DownloadBubbleProbe.run(arguments: CommandLine.arguments))
     }
+    if CommandLine.arguments.contains("--probe-popup-windows") {
+      exit(PopupWindowProbe.run(arguments: CommandLine.arguments))
+    }
     if CommandLine.arguments.contains("--probe-web-share") {
       exit(WebShareProbe.run(arguments: CommandLine.arguments))
     }

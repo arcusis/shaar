@@ -146,16 +146,27 @@ def automatic_notice(steps: Steps) -> None:
                 [{key: item[key] for key in ("title", "layer", "frame")} for item in browser.windows()])
 
 
-def accept_update(steps: Steps) -> None:
-    """From the menu to the button that replaces the app. Does not click it."""
+def open_offer(steps: Steps) -> None:
+    """Asks for updates in the menu. A hidden answer is recorded, then fetched from the Window menu."""
     browser = steps.browser
     choose_menu(browser, browser.info["CFBundleName"], "Check for Updates\u2026")
     offered = find(browser, INSTALL, "AXButton", timeout=40)
     time.sleep(1)
     steps.shoot("offer")
-    steps.check("Check for Updates shows the new version in a visible window", offered
-                and update_window_is_visible(browser) and any(NEW in text for text in visible_text(browser)),
+    visible = update_window_is_visible(browser)
+    steps.check("Check for Updates shows the new version in a visible window",
+                offered and visible and any(NEW in text for text in visible_text(browser)),
                 [text for text in visible_text(browser) if NEW in text][:2])
+    if offered and not visible:
+        choose_menu(browser, "Window", "Software Update")
+        time.sleep(1)
+        steps.shoot("offer-from-window-menu")
+
+
+def accept_update(steps: Steps) -> None:
+    """From the menu to the button that replaces the app. Does not click it."""
+    browser = steps.browser
+    open_offer(steps)
     press(browser, INSTALL, "AXButton")
     time.sleep(2)
     steps.shoot("downloading")
@@ -294,8 +305,8 @@ def postpone_with_unsaved_page(steps: Steps) -> None:
 def refuse_changed_archive(steps: Steps) -> None:
     browser = steps.browser
     old, installed = browser.running(), read_info(browser)["CFBundleVersion"]
-    choose_menu(browser, browser.info["CFBundleName"], "Check for Updates\u2026")
-    press(browser, INSTALL, "AXButton", timeout=40)
+    open_offer(steps)
+    press(browser, INSTALL, "AXButton")
     steps.shoot("accepted")
     refused = wait_until(lambda: next((text for text in visible_text(browser) if "improperly signed" in text), None),
                          DOWNLOAD_SECONDS, interval=1)

@@ -216,6 +216,250 @@ struct ChromiumNewTabInterstitialRecoveryTests {
     #expect(store.session.selectedPage?.tab.title != "Privacy error")
   }
 
+  @Test func reloadCancelsQueuedChromiumNewTabClose() async throws {
+    let profile = BrowserProfile(name: "Work")
+    let untrusted = BrowserTab(url: URL(string: "https://untrusted.example/")!)
+    let space = BrowserSpace(
+      profileID: profile.id, name: "Work", symbol: "globe", tint: .ocean,
+      tabs: [untrusted], selectedTabID: untrusted.id)
+    let store = BrowserStore(
+      session: try BrowserSession(
+        profiles: [profile], spaces: [space], selectedSpaceID: space.id))
+    let runtime = InterstitialRecoveryRuntime()
+    let engine = try BrowserEngine(
+      events: BrowserRuntimeEvents(runtime: runtime), windowID: "main-window", store: store,
+      presentsNativePanels: false)
+    defer { engine.suspensionTask?.cancel() }
+    store.library.onLoad = nil
+    engine.reconcile()
+    try await waitUntilReady(engine, tabID: untrusted.id)
+
+    let tabID = untrusted.id.uuidString
+    runtime.onTabChanged?(tabID, "chrome://newtab/", "New Tab", false, false, false)
+    #expect(store.onReloadPage?(untrusted.id, profile.id, .normal) == true)
+    try await Task.sleep(for: .milliseconds(50))
+
+    #expect(runtime.reloadedTabs == [tabID])
+    #expect(runtime.closedTabs.isEmpty)
+    #expect(store.session.page(forTabID: untrusted.id) != nil)
+  }
+
+  @Test func navigationCancelsQueuedChromiumNewTabClose() async throws {
+    let profile = BrowserProfile(name: "Work")
+    let untrusted = BrowserTab(url: URL(string: "https://untrusted.example/")!)
+    let space = BrowserSpace(
+      profileID: profile.id, name: "Work", symbol: "globe", tint: .ocean,
+      tabs: [untrusted], selectedTabID: untrusted.id)
+    let store = BrowserStore(
+      session: try BrowserSession(
+        profiles: [profile], spaces: [space], selectedSpaceID: space.id))
+    let runtime = InterstitialRecoveryRuntime()
+    let engine = try BrowserEngine(
+      events: BrowserRuntimeEvents(runtime: runtime), windowID: "main-window", store: store,
+      presentsNativePanels: false)
+    defer { engine.suspensionTask?.cancel() }
+    store.library.onLoad = nil
+    engine.reconcile()
+    try await waitUntilReady(engine, tabID: untrusted.id)
+
+    let destination = URL(string: "https://safe.example/")!
+    runtime.onTabChanged?(
+      untrusted.id.uuidString, "chrome://newtab/", "New Tab", false, false, false)
+    #expect(engine.navigateCurrentPage(to: destination))
+    try await Task.sleep(for: .milliseconds(50))
+
+    #expect(runtime.navigatedURLs == [destination.absoluteString])
+    #expect(runtime.closedTabs.isEmpty)
+    #expect(store.session.page(forTabID: untrusted.id) != nil)
+  }
+
+  @Test func favoriteNavigationCancelsQueuedChromiumNewTabClose() async throws {
+    var session = BrowserSession.fresh()
+    let profileID = session.selectedSpace.profileID
+    let favoriteID = try #require(
+      session.addFavorite(
+        profileID: profileID, originalURL: URL(string: "https://untrusted.example/")!,
+        title: "Saved Favorite"))
+    let pageID = try #require(session.favoritePages.first { $0.favoriteID == favoriteID }?.tab.id)
+    #expect(session.selectFavorite(favoriteID, in: session.selectedSpaceID))
+    let store = BrowserStore(session: session)
+    let runtime = InterstitialRecoveryRuntime()
+    let events = BrowserRuntimeEvents(runtime: runtime)
+    let engine = try BrowserEngine(
+      events: events, windowID: "main-window", store: store,
+      presentsNativePanels: false)
+    defer { engine.suspensionTask?.cancel() }
+    store.library.onLoad = nil
+    engine.reconcile()
+    try await waitUntilReady(engine, tabID: pageID)
+    _ = events.router.bindTab(pageID.uuidString, windowID: engine.windowID)
+
+    let destination = URL(string: "https://safe.example/")!
+    runtime.onTabChanged?(pageID.uuidString, "chrome://newtab/", "New Tab", false, false, false)
+    #expect(store.onNavigatePage?(pageID, profileID, destination) == true)
+    try await Task.sleep(for: .milliseconds(50))
+
+    #expect(runtime.navigatedURLs == [destination.absoluteString])
+    #expect(runtime.closedTabs.isEmpty)
+    #expect(store.session.favoritePage(for: favoriteID) != nil)
+  }
+
+  @Test func nonNewTabChangedCancelsQueuedChromiumNewTabClose() async throws {
+    let profile = BrowserProfile(name: "Work")
+    let untrusted = BrowserTab(url: URL(string: "https://untrusted.example/")!)
+    let space = BrowserSpace(
+      profileID: profile.id, name: "Work", symbol: "globe", tint: .ocean,
+      tabs: [untrusted], selectedTabID: untrusted.id)
+    let store = BrowserStore(
+      session: try BrowserSession(
+        profiles: [profile], spaces: [space], selectedSpaceID: space.id))
+    let runtime = InterstitialRecoveryRuntime()
+    let engine = try BrowserEngine(
+      events: BrowserRuntimeEvents(runtime: runtime), windowID: "main-window", store: store,
+      presentsNativePanels: false)
+    defer { engine.suspensionTask?.cancel() }
+    store.library.onLoad = nil
+    engine.reconcile()
+    try await waitUntilReady(engine, tabID: untrusted.id)
+
+    let tabID = untrusted.id.uuidString
+    runtime.onTabChanged?(tabID, "chrome://newtab/", "New Tab", false, false, false)
+    runtime.onTabChanged?(tabID, "https://safe.example/", "Safe", false, false, false)
+    try await Task.sleep(for: .milliseconds(50))
+
+    #expect(runtime.closedTabs.isEmpty)
+    #expect(store.session.page(forTabID: untrusted.id)?.tab.title == "Safe")
+  }
+
+  @Test func permissionRequestIsDeniedWhileTabIsClosingFromChromiumNewTab() async throws {
+    let profile = BrowserProfile(name: "Work")
+    let tab = BrowserTab(url: URL(string: "https://meet.example/")!)
+    let space = BrowserSpace(
+      profileID: profile.id, name: "Work", symbol: "globe", tint: .ocean,
+      tabs: [tab], selectedTabID: tab.id)
+    let store = BrowserStore(
+      session: try BrowserSession(
+        profiles: [profile], spaces: [space], selectedSpaceID: space.id))
+    let runtime = InterstitialRecoveryRuntime()
+    let events = BrowserRuntimeEvents(runtime: runtime)
+    let engine = try BrowserEngine(
+      events: events, windowID: "main-window", store: store,
+      presentsNativePanels: false)
+    defer { engine.suspensionTask?.cancel() }
+    store.library.onLoad = nil
+    engine.reconcile()
+    try await waitUntilReady(engine, tabID: tab.id)
+    #expect(events.router.bindTab(tab.id.uuidString, windowID: engine.windowID))
+
+    func mediaPayload(_ id: String) -> [String: Any] {
+      [
+        "schemaVersion": 1,
+        "kind": "websiteMediaRequested",
+        "id": id,
+        "windowID": engine.windowID,
+        "profileID": profile.id.uuidString,
+        "tabID": tab.id.uuidString,
+        "pageURL": tab.url.absoluteString,
+        "origin": "https://meet.example",
+        "permissions": ["microphone"],
+      ]
+    }
+
+    // Approve once first so this also verifies the closing-tab check runs before session auto-approval.
+    runtime.onWebsiteMediaRequest?(mediaPayload("call-approved"))
+    #expect(store.sheet?.id == "permission-call-approved")
+    store.resolveWebsitePermission("call-approved", accepted: true)
+    #expect(runtime.resolvedMedia.contains { $0.id == "call-approved" && $0.accepted })
+
+    runtime.onTabChanged?(tab.id.uuidString, "chrome://newtab/", "New Tab", false, false, false)
+    runtime.onWebsiteMediaRequest?(mediaPayload("call-closing"))
+
+    #expect(runtime.resolvedMedia.contains { $0.id == "call-closing" && !$0.accepted })
+    #expect(store.sheet == nil)
+    #expect(store.websitePermissionRequests.isEmpty)
+    #expect(engine.notice == nil)
+
+    for _ in 0..<40 where store.session.page(forTabID: tab.id) != nil {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(runtime.closedTabs == [tab.id.uuidString])
+  }
+
+  @Test func privateNavigationCancelsQueuedChromiumNewTabReplacement() async throws {
+    let tabID = UUID()
+    let store = BrowserStore(
+      privateSession: try BrowserSession.privateWindow(
+        sourceProfileID: UUID(), firstTabID: tabID))
+    let runtime = PrivateInterstitialRecoveryRuntime()
+    let page = PrivatePageSession(
+      runtime: runtime, contextID: UUID().uuidString,
+      windowID: UUID().uuidString, firstTabID: tabID, store: store)
+    defer { page.stopSleepingTabWatch() }
+
+    let destination = URL(string: "https://safe.example/")!
+    page.tabChanged(
+      tabID, url: "chrome://newtab/", title: "New Tab", loading: false, back: false, forward: false)
+    #expect(page.navigate(tabID, to: destination))
+    try await Task.sleep(for: .milliseconds(50))
+
+    #expect(runtime.navigatedURLs == [destination.absoluteString])
+  }
+
+  @Test func privateFailedBlankNavigateCleansPendingReplacementSoRetryRuns() async throws {
+    let tabID = UUID()
+    let store = BrowserStore(
+      privateSession: try BrowserSession.privateWindow(
+        sourceProfileID: UUID(), firstTabID: tabID))
+    let runtime = PrivateInterstitialRecoveryRuntime()
+    runtime.rejectNavigate = true
+    let page = PrivatePageSession(
+      runtime: runtime, contextID: UUID().uuidString,
+      windowID: UUID().uuidString, firstTabID: tabID, store: store)
+    defer { page.stopSleepingTabWatch() }
+
+    page.tabChanged(
+      tabID, url: "chrome://newtab/", title: "New Tab", loading: false, back: false, forward: false)
+    for _ in 0..<40 where runtime.navigatedURLs.isEmpty {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(runtime.navigatedURLs == ["about:blank"])
+
+    runtime.rejectNavigate = false
+    page.tabChanged(
+      tabID, url: "chrome://newtab/", title: "New Tab", loading: false, back: false, forward: false)
+    for _ in 0..<40 where runtime.navigatedURLs.count < 2 {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(runtime.navigatedURLs == ["about:blank", "about:blank"])
+  }
+
+  @Test func privateNonLiveTabCleansPendingReplacementSoLaterLiveTabRecovers() async throws {
+    let tabID = UUID()
+    let store = BrowserStore(
+      privateSession: try BrowserSession.privateWindow(
+        sourceProfileID: UUID(), firstTabID: tabID))
+    let runtime = PrivateInterstitialRecoveryRuntime()
+    let page = PrivatePageSession(
+      runtime: runtime, contextID: UUID().uuidString,
+      windowID: UUID().uuidString, firstTabID: UUID(), store: store)
+    defer { page.stopSleepingTabWatch() }
+
+    page.tabChanged(
+      tabID, url: "chrome://newtab/", title: "New Tab", loading: false, back: false, forward: false)
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(runtime.navigatedURLs.isEmpty)
+
+    page.reconcile()
+    #expect(page.liveTabs.contains(tabID))
+
+    page.tabChanged(
+      tabID, url: "chrome://newtab/", title: "New Tab", loading: false, back: false, forward: false)
+    for _ in 0..<40 where runtime.navigatedURLs.isEmpty {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(runtime.navigatedURLs == ["about:blank"])
+  }
+
   private func waitUntilReady(_ engine: BrowserEngine, tabID: UUID) async throws {
     for _ in 0..<40 where !engine.liveTabs.contains(tabID) {
       try await Task.sleep(for: .milliseconds(10))
@@ -228,6 +472,9 @@ private final class InterstitialRecoveryRuntime: ARCChromiumRuntime, @unchecked 
   nonisolated(unsafe) var tabWindows: [String: String] = [:]
   nonisolated(unsafe) var tabProfiles: [String: String] = [:]
   nonisolated(unsafe) var closedTabs: [String] = []
+  nonisolated(unsafe) var reloadedTabs: [String] = []
+  nonisolated(unsafe) var navigatedURLs: [String] = []
+  nonisolated(unsafe) var resolvedMedia: [(id: String, accepted: Bool)] = []
   nonisolated(unsafe) var insideEngineEvent = false
   nonisolated(unsafe) var reentrantCloses = 0
 
@@ -251,6 +498,31 @@ private final class InterstitialRecoveryRuntime: ARCChromiumRuntime, @unchecked 
     _ tabIDs: [String], pinnedIDs: [String], profileID: String, windowID: String
   ) -> Bool { true }
 
+  override func reloadTabID(_ tabID: String, profileID: String, mode: ARCPageReloadMode) -> Bool {
+    reloadedTabs.append(tabID)
+    return true
+  }
+
+  override func navigateTabID(
+    _ tabID: String, profileID: String, windowID: String, url: String
+  ) -> Bool {
+    navigatedURLs.append(url)
+    return true
+  }
+
+  override func resolveWebsiteMediaRequestID(
+    _ requestID: String, accepted: Bool, audioDeviceID: String?, videoDeviceID: String?
+  ) {
+    resolvedMedia.append((requestID, accepted))
+  }
+
+  override func setSiteSetting(
+    _ type: String, value: String, origin: String, profileID: String,
+    completion: @escaping @MainActor (Error?) -> Void
+  ) {
+    completion(nil)
+  }
+
   override func closeTabID(_ tabID: String) {
     if insideEngineEvent { reentrantCloses += 1 }
     closedTabs.append(tabID)
@@ -262,11 +534,27 @@ private final class InterstitialRecoveryRuntime: ARCChromiumRuntime, @unchecked 
 
 private final class PrivateInterstitialRecoveryRuntime: ARCChromiumRuntime, @unchecked Sendable {
   nonisolated(unsafe) var navigatedURLs: [String] = []
+  nonisolated(unsafe) var rejectNavigate = false
+
+  override func openPrivateTabID(
+    _ tabID: String, windowID: String, contextID: String, url: String
+  ) throws {}
+
+  override func selectPrivateTabID(_ tabID: String, windowID: String, contextID: String) -> Bool {
+    true
+  }
+
+  override func closePrivateTabID(
+    _ tabID: String, windowID: String, contextID: String,
+    completion: @escaping @MainActor @Sendable (Bool) -> Void
+  ) {
+    MainActor.assumeIsolated { completion(true) }
+  }
 
   override func navigatePrivateTabID(
     _ tabID: String, windowID: String, contextID: String, url: String
   ) -> Bool {
     navigatedURLs.append(url)
-    return true
+    return !rejectNavigate
   }
 }

@@ -225,9 +225,13 @@ final class BrowserEngine {
       liveTabs.contains(page.tab.id),
       runtime.windowID(forTabID: page.tab.id.uuidString) == windowID
     else { return false }
-    return runtime.navigateTabID(
+    let navigated = runtime.navigateTabID(
       page.tab.id.uuidString, profileID: profile.uuidString, windowID: windowID,
       url: url.absoluteString)
+    if navigated && !NavigationInput.isChromiumNewTabURL(url) {
+      tabsClosingChromiumNewTab.remove(page.tab.id)
+    }
+    return navigated
   }
 
   @discardableResult
@@ -283,9 +287,13 @@ final class BrowserEngine {
         self.events.router.client(forTab: tab.uuidString, nativeWindowID: self.windowID)
           === self.callbacks
       else { return false }
-      return self.runtime.navigateTabID(
+      let navigated = self.runtime.navigateTabID(
         tab.uuidString, profileID: profile.uuidString, windowID: self.windowID,
         url: url.absoluteString)
+      if navigated && !NavigationInput.isChromiumNewTabURL(url) {
+        self.tabsClosingChromiumNewTab.remove(tab)
+      }
+      return navigated
     }
     callbacks.onWindowClosed = { [weak self] quitting in
       guard let self else { return }
@@ -729,6 +737,7 @@ final class BrowserEngine {
         self.closeChromiumNewTabAfterEngineCallback(id)
         return
       }
+      self.tabsClosingChromiumNewTab.remove(id)
       let documentHost = document?.host?.lowercased()
       let startedLoading = loading && self.pages[id]?.loading != true
       if startedLoading && self.store?.pageFind?.tabID == id {
@@ -1069,7 +1078,7 @@ final class BrowserEngine {
       if pages[tab]?.loading == true, mode == .normal,
         let destination = store?.session.page(forTabID: tab)?.tab.url
       {
-        return Self.restartPendingNavigation(
+        let restarted = Self.restartPendingNavigation(
           stop: {
             self.runtime.stopTabID(tab.uuidString, profileID: profile.uuidString)
           },
@@ -1078,12 +1087,15 @@ final class BrowserEngine {
               tab.uuidString, profileID: profile.uuidString, windowID: self.windowID,
               url: destination.absoluteString)
           })
+        if restarted { tabsClosingChromiumNewTab.remove(tab) }
+        return restarted
       }
       if mode == .newRenderer {
         // Engine reload only accepts normal and bypass-cache. Closing the
         // native document and opening this same tab releases the renderer
         // without dropping the session entry or its site data.
         if lastActivatedTabID == tab { lastActivatedTabID = nil }
+        tabsClosingChromiumNewTab.remove(tab)
         tabsRestartingRenderer.insert(tab)
         tabsAwaitingReload.insert(tab)
         runtime.closeTabID(tab.uuidString)
@@ -1092,15 +1104,19 @@ final class BrowserEngine {
       if runtime.reloadTabID(
         tab.uuidString, profileID: profile.uuidString, mode: mode.engineMode)
       {
+        tabsClosingChromiumNewTab.remove(tab)
         return true
       }
       // WebContentsDestroyed unbinds the document immediately and posts the
       // closed event later. Reload in that gap still sees a live tab and the
       // native call fails. Recreate once the close event drops the stale target.
       guard store?.rendererFailures[tab] != nil else { return false }
+      tabsClosingChromiumNewTab.remove(tab)
       return recreateAfterRejectedReload(tab)
     }
-    return openRetainedDocument(tab, profile: profile)
+    let opened = openRetainedDocument(tab, profile: profile)
+    if opened { tabsClosingChromiumNewTab.remove(tab) }
+    return opened
   }
 
   static func restartPendingNavigation(stop: () -> Bool, navigate: () -> Bool) -> Bool {
@@ -1165,7 +1181,7 @@ final class BrowserEngine {
     guard tabsClosingChromiumNewTab.insert(id).inserted else { return }
     DispatchQueue.main.async { [weak self] in
       guard let self, !self.isClosed else { return }
-      self.tabsClosingChromiumNewTab.remove(id)
+      guard self.tabsClosingChromiumNewTab.remove(id) != nil else { return }
       guard self.store?.session.page(forTabID: id) != nil else { return }
       self.store?.closeTab(id)
     }
@@ -1769,6 +1785,10 @@ final class BrowserEngine {
       return
     case .show(let shown):
       request = shown
+    }
+    guard !tabsClosingChromiumNewTab.contains(request.tabID) else {
+      events.resolveMedia(id, windowID: windowID, accepted: false)
+      return
     }
     if isAlreadyApprovedInSession(request, isPrivate: store.isPrivate) {
       events.resolveMedia(

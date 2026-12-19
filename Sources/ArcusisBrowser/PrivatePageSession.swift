@@ -166,9 +166,13 @@ final class PrivatePageSession {
   func navigate(_ id: UUID, to url: URL) -> Bool {
     guard liveTabs.contains(id), allow(url, for: id) else { return false }
     failure = nil
-    return runtime.navigatePrivateTabID(
+    let navigated = runtime.navigatePrivateTabID(
       id.uuidString, windowID: windowID,
       contextID: contextID, url: url.absoluteString)
+    if navigated, url.absoluteString != "about:blank" {
+      tabsReplacingChromiumNewTab.remove(id)
+    }
+    return navigated
   }
 
   func canReloadTab(_ id: UUID) -> Bool {
@@ -247,10 +251,14 @@ final class PrivatePageSession {
   private func replaceChromiumNewTabAfterEngineCallback(_ id: UUID) {
     guard tabsReplacingChromiumNewTab.insert(id).inserted else { return }
     DispatchQueue.main.async { [weak self] in
-      guard let self, !self.isClosed, self.liveTabs.contains(id),
-        let blank = URL(string: "about:blank")
-      else { return }
-      _ = self.navigate(id, to: blank)
+      guard let self, !self.isClosed, self.tabsReplacingChromiumNewTab.contains(id) else { return }
+      guard self.liveTabs.contains(id), let blank = URL(string: "about:blank") else {
+        self.tabsReplacingChromiumNewTab.remove(id)
+        return
+      }
+      if !self.navigate(id, to: blank) {
+        self.tabsReplacingChromiumNewTab.remove(id)
+      }
     }
   }
 

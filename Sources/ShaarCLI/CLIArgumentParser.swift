@@ -131,7 +131,7 @@ public struct CLIMCPOptions: Equatable, Sendable {
 
 /// Parsed CLI subcommand and its validated arguments.
 public enum CLICommand: Equatable, Sendable {
-  case help
+  case help(command: String? = nil)
   case version
   case status
   case profiles
@@ -207,6 +207,17 @@ public enum CLICommand: Equatable, Sendable {
   case download(CLIDownloadAction)
   case close(tabId: String, force: Bool)
   case mcp(CLIMCPOptions)
+
+  /// Whether this subcommand operates on a specific browser profile and requires `--profile`.
+  public var requiresProfile: Bool {
+    switch self {
+    case .help, .version, .status, .profiles, .mcp:
+      return false
+    case .tabs, .windows, .open, .snapshot, .click, .fill, .press, .scroll, .wait, .upload,
+      .screenshot, .download, .close:
+      return true
+    }
+  }
 }
 
 /// Complete parsed command-line invocation combining global options and subcommand.
@@ -366,6 +377,20 @@ public enum CLIPathCanonicalizer {
       throw CLIArgumentError(
         code: .invalidArgument,
         message: "Invalid upload path: \(rawPath)")
+    }
+
+    // Check restricted-path denylist BEFORE any lstat()/open() so callers cannot distinguish
+    // ENOENT vs fileAccessRefused as an existence oracle for sensitive paths.
+    do {
+      try SafeFileWriter.validateNotInRestrictedDirectory(
+        rawPath: rawPath,
+        parentPath: rawParent,
+        leafName: leafName,
+        homeDirectoryPath: homeDirectoryPath)
+    } catch {
+      throw CLIArgumentError(
+        code: .fileAccessRefused,
+        message: "Refusing upload from restricted path: \(rawPath)")
     }
 
     let walkedParent: String
@@ -535,7 +560,10 @@ public enum SafeFileWriter {
     "Library/Application Support/Shaar Engine Preview",
     "Library/Application Support/Google/Chrome",
     "Library/Application Support/Firefox",
+    "Library/Application Support/1Password",
     "Library/Safari",
+    "Library/Mail",
+    "Library/Messages",
   ].map(normalizePathForComparison)
 
   private static let restrictedHomeDotfiles: Set<String> = Set(
@@ -545,10 +573,13 @@ public enum SafeFileWriter {
       ".zprofile",
       ".zlogin",
       ".zlogout",
+      ".zsh_history",
       ".bashrc",
       ".bash_profile",
       ".bash_login",
       ".bash_logout",
+      ".bash_history",
+      ".python_history",
       ".profile",
       ".netrc",
       ".npmrc",
@@ -974,7 +1005,7 @@ public enum SafeFileWriter {
     return stripTrailingSlash(kernelParent)
   }
 
-  private static func validateNotInRestrictedDirectory(
+  internal static func validateNotInRestrictedDirectory(
     rawPath: String,
     parentPath: String,
     leafName: String,
@@ -1010,11 +1041,16 @@ public enum SafeFileWriter {
       }
 
       for component in candidateParent.split(separator: "/") {
-        if restrictedPathComponents.contains(normalizePathForComparison(String(component))) {
+        let normalizedComponent = normalizePathForComparison(String(component))
+        if restrictedPathComponents.contains(normalizedComponent)
+          || isRestrictedEnvComponent(normalizedComponent)
+        {
           throw SafeFileWriteError.restrictedDirectoryRefused(rawPath)
         }
       }
-      if restrictedPathComponents.contains(normalizedLeaf) {
+      if restrictedPathComponents.contains(normalizedLeaf)
+        || isRestrictedEnvComponent(normalizedLeaf)
+      {
         throw SafeFileWriteError.restrictedDirectoryRefused(rawPath)
       }
 
@@ -1032,6 +1068,10 @@ public enum SafeFileWriter {
         }
       }
     }
+  }
+
+  private static func isRestrictedEnvComponent(_ normalizedComponent: String) -> Bool {
+    normalizedComponent == ".env" || normalizedComponent.hasPrefix(".env.")
   }
 
   private static func mapFileIOError(_ err: Int32, path: String) -> SafeFileWriteError {
@@ -1169,10 +1209,38 @@ public struct CLIArgumentParser: Sendable {
   private let environment: [String: String]
   private let pathCanonicalizer: @Sendable (String) throws -> String
 
-  private static let allowedModifiers: Set<String> = [
-    "shift", "control", "ctrl", "alt", "option", "meta", "command", "cmd",
+  private static let nonCommandModifiers: Set<String> = [
+    "shift", "control", "ctrl", "alt", "option",
   ]
   private static let commandModifiers: Set<String> = ["meta", "command", "cmd"]
+  private static let allowedModifiers: Set<String> = nonCommandModifiers.union(commandModifiers)
+  private static let disallowedCommandKeyTokens: Set<String> = [
+    "cmd",
+    "command",
+    "meta",
+    "metaleft",
+    "metaright",
+    "os",
+    "osleft",
+    "osright",
+    "super",
+    "win",
+    "controlormeta",
+    "cmdorctrl",
+    "⌘",
+  ]
+
+  private static func containsDisallowedCommandKey(_ rawKey: String) -> Bool {
+    let lowered = rawKey.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    if lowered.contains("⌘") || disallowedCommandKeyTokens.contains(lowered) {
+      return true
+    }
+    let tokens = lowered.split(whereSeparator: { $0 == "+" || $0 == "-" })
+    return tokens.contains { token in
+      disallowedCommandKeyTokens.contains(
+        String(token).trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+  }
 
   private enum ScannerControlFlow: Error {
     case helpRequested
@@ -1192,35 +1260,291 @@ public struct CLIArgumentParser: Sendable {
     Usage: shaar [global-flags] <command> [command-flags] [args...]
 
     Global flags:
-      --profile <selector>      Target browser profile (env: SHAAR_PROFILE)
-      --timeout <duration>      Command timeout, e.g. 500ms, 5s, 2m (env: SHAAR_TIMEOUT)
-      --socket <path>           Explicit Unix socket path (env: SHAAR_SOCKET)
-      --channel <stable|preview> Release channel (env: SHAAR_CHANNEL)
-      --json                    Emit JSON output (default)
-      --pretty                  Pretty-print JSON output
-      --no-prompt               Fail instead of presenting an interactive approval sheet
-      --verbose                 Write diagnostic messages to stderr
-      --version                 Print CLI version metadata as JSON
-      -h, --help                Show this help text
+      --profile <selector>        Target browser profile (env: SHAAR_PROFILE)
+      --timeout <duration>        Command timeout, e.g. 500ms, 5s, 2m (env: SHAAR_TIMEOUT)
+      --socket <path>             Explicit Unix socket path (env: SHAAR_SOCKET)
+      --channel <stable|preview>  Release channel (env: SHAAR_CHANNEL)
+      --json                      Emit JSON output (default)
+      --pretty                    Pretty-print JSON output
+      --no-prompt                 Fail instead of presenting an interactive approval sheet
+      --verbose                   Write diagnostic messages to stderr
+      --version                   Print CLI version metadata as JSON (supports --pretty)
+      -h, --help                  Show this help text (or run 'shaar <command> --help')
 
     Commands:
-      status                    Show Shaar host metadata (no --profile required)
-      profiles                  List profiles (no --profile required)
-      tabs                      List tabs in a profile
-      windows [list|create|focus|close]  Inspect or control windows
-      open <url>                Open a URL in a tab or window
-      snapshot                  Capture an accessibility snapshot of a tab
-      click <ref>               Click an element reference
-      fill <ref> [<value>]      Fill an input (prefer --value-stdin for sensitive text)
-      press <key>               Press a keyboard key
-      scroll <target>           Scroll a direction or to an @ref
-      wait                      Wait for a selector, text, URL, or load state
-      upload <ref> <path...>    Attach local files to a file input
-      screenshot                Capture a tab or element screenshot
-      download                  List, inspect, or wait for downloads
-      close                     Close a tab
-      mcp                       Run the MCP stdio server
+      status
+          Show Shaar host metadata (no --profile required)
+      profiles
+          List enabled profiles (no --profile required)
+      tabs [--window <id>] [--agent-owned]
+          List tabs in a profile (requires --profile)
+      windows [list]
+      windows create [--url <url>] [--width <px>] [--height <px>]
+      windows focus --window <id>
+      windows close --window <id> [--force]
+          Inspect or control windows (requires --profile)
+      open <url> [--tab <id> | --new-window | --window <id>] [--space <id>] [--background]
+           [--wait-until <none|commit|domcontentloaded|load|networkidle>]
+          Open a URL in a tab or window (requires --profile)
+      snapshot --tab <id> [--max-bytes <n>] [--interactive-only] [--include-iframes]
+          Capture an accessibility snapshot of a tab (requires --profile)
+      click <ref> --tab <id> --snapshot-gen <gen> [--button <left|right|middle>] [--double]
+            [--modifiers <shift,control,ctrl,alt,option>]
+          Click an element reference (requires --profile)
+      fill <ref> [<value> | --value-stdin | --clear-only] --tab <id> --snapshot-gen <gen>
+           [--append]
+          Fill an input (requires --profile; sensitive inputs like passwords are refused;
+          --value-stdin reads raw stdin preserving trailing newlines, prefer printf '%s')
+      press <key> --tab <id> [--modifiers <shift,control,ctrl,alt,option>]
+            [--ref <ref> --snapshot-gen <gen>]
+          Press a keyboard key (requires --profile; Command/Meta chords are not supported)
+      scroll <up|down|left|right|top|bottom|@ref> --tab <id> [--amount <px>]
+             [--snapshot-gen <gen>]
+          Scroll a direction or to an @ref (--snapshot-gen required for @ref; requires --profile)
+      wait --tab <id> [--selector <css>] [--text <text>] [--url <pattern>]
+           [--load-state <commit|domcontentloaded|load|networkidle>]
+           [--state <attached|detached|visible|hidden>]
+          Wait for at least one condition (requires --profile)
+      upload <ref> <path...> --tab <id> --snapshot-gen <gen>
+          Attach local files to a file input (requires --profile)
+      screenshot --tab <id> [--out <path>] [--full-page] [--ref <ref> --snapshot-gen <gen>]
+                 [--format <png|jpeg>] [--quality <1-100>] [--inline]
+          Capture a tab or element screenshot (--quality is JPEG-only; requires --profile)
+      download --list [--tab <id>] [--limit <n>]
+      download --id <id>
+      download --wait --tab <id> [--save-as <path>]
+          List, inspect, or wait for downloads (requires --profile)
+      close --tab <id> [--force]
+          Close a tab (requires --profile)
+      mcp [--profile <selector>] [--read-only] [--socket <path>] [--channel <stable|preview>]
+          [--verbose]
+          Run the MCP stdio server (--profile is optional)
     """
+
+  /// Returns subcommand-specific usage text for `shaar <command> --help`, or global `usageText`
+  /// when `command` is `nil` or unrecognized.
+  public static func usageText(for command: String?) -> String {
+    guard let command else {
+      return usageText
+    }
+    switch command {
+    case "status":
+      return """
+        Usage: shaar [global-flags] status
+
+        Show Shaar host availability and protocol metadata. Does not require --profile.
+
+        Global flags: --socket, --channel, --timeout, --json, --pretty, --verbose
+        """
+    case "profiles":
+      return """
+        Usage: shaar [global-flags] profiles
+
+        List profiles with AI Agent Control enabled. Does not require --profile.
+
+        Global flags: --socket, --channel, --timeout, --json, --pretty, --verbose
+        """
+    case "tabs":
+      return """
+        Usage: shaar tabs --profile <selector> [--window <id>] [--agent-owned]
+
+        List open tabs in the selected profile.
+
+        Flags:
+          --window <id>               Filter tabs to a specific window ID
+          --agent-owned               Return only tabs opened by AI agent control
+        """
+    case "windows":
+      return """
+        Usage:
+          shaar windows [list] --profile <selector>
+          shaar windows create --profile <selector> [--url <url>] [--width <px>] [--height <px>]
+          shaar windows focus --profile <selector> --window <id>
+          shaar windows close --profile <selector> --window <id> [--force]
+
+        Inspect or control browser windows in the selected profile.
+
+        Flags:
+          --url <url>                 Initial URL for 'windows create'
+          --width <px>                Window width in pixels for 'windows create'
+          --height <px>               Window height in pixels for 'windows create'
+          --window <id>               Target window ID (required for 'focus' and 'close')
+          --force                     Force close without prompt for 'windows close'
+        """
+    case "open":
+      return """
+        Usage: shaar open <url> --profile <selector> [--tab <id> | --new-window | --window <id>]
+               [--space <id>] [--background]
+               [--wait-until <none|commit|domcontentloaded|load|networkidle>]
+
+        Open or navigate to a URL in the selected profile.
+
+        Flags:
+          --tab <id>                  Navigate an existing tab (mutually exclusive with --new-window, --window)
+          --new-window                Open in a new window (mutually exclusive with --tab, --window)
+          --window <id>               Open in a specific window (mutually exclusive with --tab, --new-window)
+          --space <id>                Target workspace/space ID
+          --background                Open without activating the tab or window
+          --wait-until <state>        Wait for load state: none, commit, domcontentloaded, load, networkidle
+        """
+    case "snapshot":
+      return """
+        Usage: shaar snapshot --profile <selector> --tab <id> [--max-bytes <n>]
+               [--interactive-only] [--include-iframes]
+
+        Capture an accessibility snapshot and element references for a tab.
+
+        Flags:
+          --tab <id>                  Target tab ID (required)
+          --max-bytes <n>             Maximum snapshot payload size in bytes
+          --interactive-only          Include only interactive elements
+          --include-iframes           Include accessible content from iframes
+        """
+    case "click":
+      return """
+        Usage: shaar click <ref> --profile <selector> --tab <id> --snapshot-gen <gen>
+               [--button <left|right|middle>] [--double]
+               [--modifiers <shift,control,ctrl,alt,option>]
+
+        Click a verified element reference from a snapshot.
+
+        Flags:
+          --tab <id>                  Target tab ID (required)
+          --snapshot-gen <gen>        Snapshot generation for <ref> (required)
+          --button <button>           Mouse button: left, right, middle
+          --double                    Perform a double-click
+          --modifiers <list>          Comma-separated modifiers: shift, control, ctrl, alt, option
+        """
+    case "fill":
+      return """
+        Usage: shaar fill <ref> [<value> | --value-stdin | --clear-only] --profile <selector>
+               --tab <id> --snapshot-gen <gen> [--append]
+
+        Fill text into an editable element reference.
+        Sensitive inputs (such as passwords or payment fields) are refused by Shaar.
+
+        Flags:
+          --tab <id>                  Target tab ID (required)
+          --snapshot-gen <gen>        Snapshot generation for <ref> (required)
+          --value-stdin               Read value from raw stdin (optional '-' placeholder); preserves
+                                      trailing newlines, so prefer printf '%s' over echo
+          --clear-only                Clear the field without inserting text (mutually exclusive with --append)
+          --append                    Append to existing field value instead of replacing
+        """
+    case "press":
+      return """
+        Usage: shaar press <key> --profile <selector> --tab <id>
+               [--modifiers <shift,control,ctrl,alt,option>] [--ref <ref> --snapshot-gen <gen>]
+
+        Press a keyboard key in a tab. Command/Meta keys and chords are not supported.
+
+        Flags:
+          --tab <id>                  Target tab ID (required)
+          --modifiers <list>          Comma-separated modifiers: shift, control, ctrl, alt, option
+          --ref <ref>                 Optional target element reference (requires --snapshot-gen)
+          --snapshot-gen <gen>        Snapshot generation for --ref (requires --ref)
+        """
+    case "scroll":
+      return """
+        Usage: shaar scroll <up|down|left|right|top|bottom|@ref> --profile <selector> --tab <id>
+               [--amount <px>] [--snapshot-gen <gen>]
+
+        Scroll by direction or bring an @ref element into view.
+
+        Flags:
+          --tab <id>                  Target tab ID (required)
+          --amount <px>               Scroll distance in pixels
+          --snapshot-gen <gen>        Snapshot generation (required when target is an @ref)
+        """
+    case "wait":
+      return """
+        Usage: shaar wait --profile <selector> --tab <id> [--selector <css>] [--text <text>]
+               [--url <pattern>] [--load-state <commit|domcontentloaded|load|networkidle>]
+               [--state <attached|detached|visible|hidden>]
+
+        Wait for at least one condition (--selector, --text, --url, or --load-state).
+
+        Flags:
+          --tab <id>                  Target tab ID (required)
+          --selector <css>            CSS selector to wait for
+          --text <text>               Page text substring to wait for
+          --url <pattern>             URL pattern to wait for
+          --load-state <state>        Load state: commit, domcontentloaded, load, networkidle
+          --state <element-state>     Element state: attached, detached, visible, hidden
+        """
+    case "upload":
+      return """
+        Usage: shaar upload <ref> <path...> --profile <selector> --tab <id> --snapshot-gen <gen>
+
+        Attach one or more local regular files to a file input element.
+
+        Flags:
+          --tab <id>                  Target tab ID (required)
+          --snapshot-gen <gen>        Snapshot generation for <ref> (required)
+        """
+    case "screenshot":
+      return """
+        Usage: shaar screenshot --profile <selector> --tab <id> [--out <path>] [--full-page]
+               [--ref <ref> --snapshot-gen <gen>] [--format <png|jpeg>] [--quality <1-100>]
+               [--inline]
+
+        Capture a screenshot of a tab or specific element reference.
+
+        Flags:
+          --tab <id>                  Target tab ID (required)
+          --out <path>                Write image locally to a new private file (mode 0600)
+          --full-page                 Capture the full scrollable page
+          --ref <ref>                 Capture a specific element (requires --snapshot-gen)
+          --snapshot-gen <gen>        Snapshot generation for --ref (requires --ref)
+          --format <png|jpeg>         Image format: png or jpeg
+          --quality <1-100>           JPEG quality (1-100; not valid with --format png)
+          --inline                    Keep base64 image data in stdout JSON
+        """
+    case "download":
+      return """
+        Usage:
+          shaar download --profile <selector> --list [--tab <id>] [--limit <n>]
+          shaar download --profile <selector> --id <id>
+          shaar download --profile <selector> --wait --tab <id> [--save-as <path>]
+
+        List, inspect, or wait for browser downloads (choose exactly one mode).
+
+        Flags:
+          --list                      List downloads in the selected profile
+          --id <id>                   Inspect a specific download ID
+          --wait                      Wait for a download to finish (requires --tab)
+          --tab <id>                  Filter for --list, or target tab (required for --wait)
+          --limit <n>                 Maximum items returned by --list
+          --save-as <path>            Destination file path for --wait
+        """
+    case "close":
+      return """
+        Usage: shaar close --profile <selector> --tab <id> [--force]
+
+        Close a tab in the selected profile.
+
+        Flags:
+          --tab <id>                  Target tab ID (required)
+          --force                     Force close without unload prompt
+        """
+    case "mcp":
+      return """
+        Usage: shaar mcp [--profile <selector>] [--read-only] [--socket <path>]
+               [--channel <stable|preview>] [--verbose]
+
+        Run the Model Context Protocol (MCP) stdio server over standard input/output.
+
+        Flags:
+          --profile <selector>        Optional default browser profile (env: SHAAR_PROFILE)
+          --read-only                 Expose read-only browser tools only
+          --socket <path>             Explicit Unix socket path (env: SHAAR_SOCKET)
+          --channel <stable|preview>  Release channel (env: SHAAR_CHANNEL)
+          --verbose                   Write diagnostic messages to stderr
+        """
+    default:
+      return usageText
+    }
+  }
 
   /// Parses raw CLI arguments (excluding `argv[0]`) into a validated invocation.
   public func parse(_ arguments: [String]) throws -> CLIParsedInvocation {
@@ -1231,7 +1555,7 @@ public struct CLIArgumentParser: Sendable {
         hint: "Run 'shaar --help' to list available commands.")
     }
 
-    var globalBuilder = try GlobalOptionBuilder(environment: environment)
+    var globalBuilder = GlobalOptionBuilder(environment: environment)
     var index = 0
     var subcommandName: String?
     var sawEndOfOptionsBeforeCommand = false
@@ -1240,10 +1564,16 @@ public struct CLIArgumentParser: Sendable {
     while index < arguments.count {
       let token = arguments[index]
       if token == "--help" || token == "-h" {
-        return CLIParsedInvocation(global: try globalBuilder.build(), command: .help)
+        return CLIParsedInvocation(
+          global: globalBuilder.buildLenient(), command: .help(command: nil))
       }
       if token == "--version" {
-        return CLIParsedInvocation(global: try globalBuilder.build(), command: .version)
+        return try parseVersionTail(Array(arguments[(index + 1)...]), global: &globalBuilder)
+      }
+      if flagName(of: token) == "--version" {
+        throw CLIArgumentError(
+          code: .invalidArgument,
+          message: "Flag '--version' does not accept a value.")
       }
       if token == "--" {
         sawEndOfOptionsBeforeCommand = true
@@ -1337,11 +1667,12 @@ public struct CLIArgumentParser: Sendable {
           hint: "Run 'shaar --help' to list available commands.")
       }
     } catch ScannerControlFlow.helpRequested {
-      return CLIParsedInvocation(global: try globalBuilder.build(), command: .help)
+      return CLIParsedInvocation(
+        global: globalBuilder.buildLenient(), command: .help(command: commandName))
     }
 
     let global = try globalBuilder.build()
-    if commandRequiresProfile(command) {
+    if command.requiresProfile {
       guard let profile = global.profileSelector,
         !profile.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
       else {
@@ -1353,6 +1684,51 @@ public struct CLIArgumentParser: Sendable {
     }
 
     return CLIParsedInvocation(global: global, command: command)
+  }
+
+  private func parseVersionTail(
+    _ tail: [String], global: inout GlobalOptionBuilder
+  ) throws -> CLIParsedInvocation {
+    for token in tail {
+      if token == "--help" || token == "-h" {
+        return CLIParsedInvocation(global: global.buildLenient(), command: .help(command: nil))
+      }
+      let (name, inlineValue) = splitFlagToken(token)
+      switch name {
+      case "--pretty":
+        if inlineValue != nil {
+          throw CLIArgumentError(
+            code: .invalidArgument,
+            message: "Flag '--pretty' does not accept a value.")
+        }
+        global.pretty = true
+      case "--json":
+        if inlineValue != nil {
+          throw CLIArgumentError(
+            code: .invalidArgument,
+            message: "Flag '--json' does not accept a value.")
+        }
+        global.jsonOutput = true
+      case "--verbose":
+        if inlineValue != nil {
+          throw CLIArgumentError(
+            code: .invalidArgument,
+            message: "Flag '--verbose' does not accept a value.")
+        }
+        global.verbose = true
+      default:
+        if token.hasPrefix("-") {
+          throw CLIArgumentError(
+            code: .invalidArgument,
+            message: "Flag '\(name)' is not valid with '--version'.",
+            hint: "Supported flags with '--version': --json, --pretty, --verbose.")
+        }
+        throw CLIArgumentError(
+          code: .invalidArgument,
+          message: "Unexpected argument '\(token)' for '--version'.")
+      }
+    }
+    return CLIParsedInvocation(global: global.buildLenient(), command: .version)
   }
 
   /// Maps a parsed CLI invocation (excluding `.help`, `.version`, and `.mcp`) to an `AgentRPCRequest`.
@@ -1697,10 +2073,21 @@ public struct CLIArgumentParser: Sendable {
 
     let tabId = try nonEmptyOptional(parsed.value(for: "--tab"), flag: "--tab")
     let newWindow = parsed.hasFlag("--new-window")
+    let windowId = try nonEmptyOptional(parsed.value(for: "--window"), flag: "--window")
     if tabId != nil && newWindow {
       throw CLIArgumentError(
         code: .invalidArgument,
         message: "Flags --tab and --new-window are mutually exclusive.")
+    }
+    if newWindow && windowId != nil {
+      throw CLIArgumentError(
+        code: .invalidArgument,
+        message: "Flags --new-window and --window are mutually exclusive.")
+    }
+    if tabId != nil && windowId != nil {
+      throw CLIArgumentError(
+        code: .invalidArgument,
+        message: "Flags --tab and --window are mutually exclusive.")
     }
 
     let waitUntil: CLILoadState?
@@ -1720,7 +2107,7 @@ public struct CLIArgumentParser: Sendable {
       url: url,
       tabId: tabId,
       newWindow: newWindow,
-      windowId: try nonEmptyOptional(parsed.value(for: "--window"), flag: "--window"),
+      windowId: windowId,
       spaceId: try nonEmptyOptional(parsed.value(for: "--space"), flag: "--space"),
       background: parsed.hasFlag("--background"),
       waitUntil: waitUntil)
@@ -1785,7 +2172,12 @@ public struct CLIArgumentParser: Sendable {
       button = nil
     }
 
-    let modifiers = try parseModifiers(parsed.value(for: "--modifiers"))
+    let modifiers = try parseModifiers(
+      parsed.value(for: "--modifiers"),
+      allowCommandModifiers: false,
+      commandModifierErrorMessage:
+        "Command/Meta modifiers are not supported on 'click'; use 'shaar open' to open links in a new tab.",
+      commandModifierHint: "Allowed modifiers: shift, control, ctrl, alt, option.")
     return .click(
       ref: ref,
       tabId: tabId,
@@ -1859,7 +2251,9 @@ public struct CLIArgumentParser: Sendable {
       throw CLIArgumentError(
         code: .invalidArgument,
         message: "Command 'fill' requires a value, --value-stdin, or --clear-only.",
-        hint: "Pipe text via --value-stdin so sensitive inputs do not appear in process arguments.")
+        hint:
+          "Pass an inline value, --clear-only, or pipe raw stdin via --value-stdin (preserves trailing newlines, so prefer printf '%s'; sensitive fields like passwords are refused)."
+      )
     }
 
     return .fill(
@@ -1891,14 +2285,7 @@ public struct CLIArgumentParser: Sendable {
     guard !key.isEmpty, !key.utf8.contains(0) else {
       throw CLIArgumentError(code: .invalidArgument, message: "Key argument must not be empty.")
     }
-    let loweredKey = key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    if Self.commandModifiers.contains(loweredKey)
-      || loweredKey.hasPrefix("cmd+") || loweredKey.hasPrefix("command+")
-      || loweredKey.hasPrefix("meta+")
-      || loweredKey.split(separator: "+").dropLast().contains(where: {
-        Self.commandModifiers.contains(String($0).trimmingCharacters(in: .whitespacesAndNewlines))
-      })
-    {
+    if Self.containsDisallowedCommandKey(key) {
       throw CLIArgumentError(
         code: .invalidArgument,
         message:
@@ -1907,14 +2294,8 @@ public struct CLIArgumentParser: Sendable {
     }
     let tabId = try requireNonEmptyValue(
       parsed.value(for: "--tab"), flag: "--tab", command: "press")
-    let modifiers = try parseModifiers(parsed.value(for: "--modifiers"))
-    if modifiers.contains(where: { Self.commandModifiers.contains($0) }) {
-      throw CLIArgumentError(
-        code: .invalidArgument,
-        message:
-          "Command/Meta modifier key events are not supported; click the target button instead.",
-        hint: "Use 'shaar click' on the target control (such as the Send button).")
-    }
+    let modifiers = try parseModifiers(
+      parsed.value(for: "--modifiers"), allowCommandModifiers: false)
     let (ref, snapshotGen) = try parseOptionalRefAndGeneration(
       rawRef: parsed.value(for: "--ref"),
       rawGen: parsed.value(for: "--snapshot-gen"),
@@ -1958,7 +2339,8 @@ public struct CLIArgumentParser: Sendable {
       guard let snapshotGen = rawGen else {
         throw CLIArgumentError(
           code: .invalidArgument,
-          message: "Scrolling to an element reference requires --snapshot-gen <gen>.")
+          message: "Scrolling to an element reference requires --snapshot-gen <gen>.",
+          hint: Self.missingFlagHint(for: "--snapshot-gen"))
       }
       target = .ref(ref, snapshotGen: snapshotGen)
     } else if let direction = CLIScrollDirection(rawValue: rawTarget.lowercased()) {
@@ -2143,6 +2525,13 @@ public struct CLIArgumentParser: Sendable {
       quality = nil
     }
 
+    if quality != nil && format == .png {
+      throw CLIArgumentError(
+        code: .invalidArgument,
+        message: "Flag --quality is not valid when --format is png.",
+        hint: "Use '--format jpeg' with '--quality <1-100>', or omit '--quality' for PNG output.")
+    }
+
     return .screenshot(
       tabId: tabId,
       outPath: outPath,
@@ -2212,7 +2601,8 @@ public struct CLIArgumentParser: Sendable {
     guard let waitTabId = tabId else {
       throw CLIArgumentError(
         code: .invalidArgument,
-        message: "Flag --wait requires --tab <id>.")
+        message: "Flag --wait requires --tab <id>.",
+        hint: Self.missingFlagHint(for: "--tab"))
     }
     return .download(.wait(tabId: waitTabId, saveAs: saveAs))
   }
@@ -2353,20 +2743,16 @@ public struct CLIArgumentParser: Sendable {
 
   private static func validateSpaceSeparatedFlagValue(_ value: String, flag: String) throws {
     if value == "--" || value.hasPrefix("-") {
+      if flag == "--profile" {
+        throw CLIArgumentError(
+          code: .invalidArgument,
+          message: "Flag '--profile' requires a value that does not start with '-'.",
+          hint: "Use '--profile=<selector>' if the profile selector intentionally starts with '-'.")
+      }
       throw CLIArgumentError(
         code: .invalidArgument,
         message: "Flag '\(flag)' requires a value (got '\(value)').",
         hint: "Use '\(flag)=\(value)' if the value intentionally starts with '-'.")
-    }
-  }
-
-  private func commandRequiresProfile(_ command: CLICommand) -> Bool {
-    switch command {
-    case .help, .version, .status, .profiles, .mcp:
-      return false
-    case .tabs, .windows, .open, .snapshot, .click, .fill, .press, .scroll, .wait, .upload,
-      .screenshot, .download, .close:
-      return true
     }
   }
 
@@ -2411,9 +2797,24 @@ public struct CLIArgumentParser: Sendable {
     guard let checked = try nonEmptyOptional(value, flag: flag) else {
       throw CLIArgumentError(
         code: .invalidArgument,
-        message: "Command '\(command)' requires \(flag) <value>.")
+        message: "Command '\(command)' requires \(flag) <value>.",
+        hint: Self.missingFlagHint(for: flag))
     }
     return checked
+  }
+
+  private static func missingFlagHint(for flag: String) -> String? {
+    switch flag {
+    case "--tab":
+      return "Run 'shaar tabs --profile <selector>' to list open tab IDs."
+    case "--snapshot-gen":
+      return
+        "Run 'shaar snapshot --profile <selector> --tab <id>' to obtain the current snapshotGen."
+    case "--window":
+      return "Run 'shaar windows list --profile <selector>' to list window IDs."
+    default:
+      return nil
+    }
   }
 
   private func requireNonEmptyRef(_ raw: String, command: String) throws -> String {
@@ -2453,18 +2854,38 @@ public struct CLIArgumentParser: Sendable {
     return true
   }
 
-  private func parseModifiers(_ raw: String?) throws -> [String] {
+  private func parseModifiers(
+    _ raw: String?,
+    allowCommandModifiers: Bool = false,
+    commandModifierErrorMessage: String =
+      "Command/Meta modifier key events are not supported; click the target button instead.",
+    commandModifierHint: String? =
+      "Use 'shaar click' on the target control (such as the Send button)."
+  ) throws -> [String] {
     guard let raw else { return [] }
     let parts = raw.split(separator: ",", omittingEmptySubsequences: false).map {
       $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
     guard !parts.isEmpty else { return [] }
+    let allowed = allowCommandModifiers ? Self.allowedModifiers : Self.nonCommandModifiers
+    let allowedHint =
+      allowCommandModifiers
+      ? "Allowed modifiers: shift, control, ctrl, alt, option, meta, command, cmd."
+      : "Allowed modifiers: shift, control, ctrl, alt, option."
     for part in parts {
-      guard !part.isEmpty, Self.allowedModifiers.contains(part) else {
+      if !allowCommandModifiers
+        && (Self.commandModifiers.contains(part) || Self.disallowedCommandKeyTokens.contains(part))
+      {
+        throw CLIArgumentError(
+          code: .invalidArgument,
+          message: commandModifierErrorMessage,
+          hint: commandModifierHint)
+      }
+      guard !part.isEmpty, allowed.contains(part) else {
         throw CLIArgumentError(
           code: .invalidArgument,
           message: "Invalid modifier '\(part)'.",
-          hint: "Allowed modifiers: shift, control, ctrl, alt, option, meta, command, cmd.")
+          hint: allowedHint)
       }
     }
     return parts
@@ -2478,7 +2899,8 @@ public struct CLIArgumentParser: Sendable {
     if ref != nil && gen == nil {
       throw CLIArgumentError(
         code: .invalidArgument,
-        message: "Flag --ref requires --snapshot-gen <gen> on '\(command)'.")
+        message: "Flag --ref requires --snapshot-gen <gen> on '\(command)'.",
+        hint: Self.missingFlagHint(for: "--snapshot-gen"))
     }
     if ref == nil && gen != nil {
       throw CLIArgumentError(
@@ -2510,14 +2932,11 @@ public struct CLIArgumentParser: Sendable {
     var verbose: Bool = false
     private var explicitValueFlags: Set<String> = []
 
-    init(environment: [String: String]) throws {
+    init(environment: [String: String]) {
       if let envProfile = environment["SHAAR_PROFILE"], !envProfile.isEmpty {
-        guard !envProfile.utf8.contains(0) else {
-          throw CLIArgumentError(
-            code: .invalidArgument,
-            message: "SHAAR_PROFILE must not contain NUL bytes.")
-        }
-        if !envProfile.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if envProfile.utf8.contains(0)
+          || !envProfile.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        {
           profileSelector = envProfile
         }
       }
@@ -2637,6 +3056,24 @@ public struct CLIArgumentParser: Sendable {
         profileSelector: profileSelector,
         timeout: timeout,
         socketPath: socketPath,
+        channel: channel,
+        jsonOutput: jsonOutput,
+        pretty: pretty,
+        noPrompt: noPrompt,
+        verbose: verbose)
+    }
+
+    /// Best-effort non-throwing builder used for local `--help` / `--version` so malformed
+    /// environment variables (such as `SHAAR_TIMEOUT=bad`) do not block help or version output.
+    func buildLenient() -> CLIGlobalOptions {
+      let timeout = rawTimeout.flatMap { try? CLIDurationParser.parse($0) }
+      let channel = rawChannel.flatMap { AgentReleaseChannel(rawValue: $0.lowercased()) } ?? .stable
+      let validProfile = profileSelector.flatMap { $0.utf8.contains(0) ? nil : $0 }
+      let validSocket = socketPath.flatMap { (!$0.isEmpty && !$0.utf8.contains(0)) ? $0 : nil }
+      return CLIGlobalOptions(
+        profileSelector: validProfile,
+        timeout: timeout,
+        socketPath: validSocket,
         channel: channel,
         jsonOutput: jsonOutput,
         pretty: pretty,

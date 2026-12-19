@@ -37,7 +37,6 @@ public struct VerifiedPeerCodeSignature: Equatable, Sendable {
   public let injectionEntitlements: Set<String>
   public let meetsAppleTrustAnchor: Bool
   public let executablePath: String?
-  public let matchesSameBundleAdHocSibling: Bool
 
   public init(
     signingIdentifier: String?,
@@ -51,8 +50,7 @@ public struct VerifiedPeerCodeSignature: Equatable, Sendable {
     isAdHoc: Bool = false,
     injectionEntitlements: Set<String> = [],
     meetsAppleTrustAnchor: Bool = true,
-    executablePath: String? = nil,
-    matchesSameBundleAdHocSibling: Bool = false
+    executablePath: String? = nil
   ) {
     self.signingIdentifier = signingIdentifier
     self.teamIdentifier = teamIdentifier
@@ -66,7 +64,6 @@ public struct VerifiedPeerCodeSignature: Equatable, Sendable {
     self.injectionEntitlements = injectionEntitlements
     self.meetsAppleTrustAnchor = meetsAppleTrustAnchor
     self.executablePath = executablePath
-    self.matchesSameBundleAdHocSibling = matchesSameBundleAdHocSibling
   }
 }
 
@@ -342,21 +339,6 @@ public struct SecurityFrameworkCodeSignatureInspector: CodeSignatureInspector, S
     let teamIdentifier = info[kSecCodeInfoTeamIdentifier as String] as? String
     let peerExecutablePath = Self.canonicalExecutablePath(from: info, auditToken: auditToken)
 
-    let matchesSameBundleAdHocSibling: Bool
-    if selfIdentity.isAdHocWithoutTeamIdentifier,
-      isValid,
-      isAdHoc,
-      (teamIdentifier ?? "").isEmpty,
-      signingIdentifier == policy.expectedSigningIdentifier,
-      let expectedSiblingPath = selfIdentity.expectedSiblingServerExecutablePath,
-      let peerExecutablePath,
-      peerExecutablePath == expectedSiblingPath
-    {
-      matchesSameBundleAdHocSibling = true
-    } else {
-      matchesSameBundleAdHocSibling = false
-    }
-
     return VerifiedPeerCodeSignature(
       signingIdentifier: signingIdentifier,
       teamIdentifier: teamIdentifier,
@@ -369,8 +351,7 @@ public struct SecurityFrameworkCodeSignatureInspector: CodeSignatureInspector, S
       isAdHoc: isAdHoc,
       injectionEntitlements: presentInjectionEntitlements,
       meetsAppleTrustAnchor: meetsAppleTrustAnchor,
-      executablePath: peerExecutablePath,
-      matchesSameBundleAdHocSibling: matchesSameBundleAdHocSibling)
+      executablePath: peerExecutablePath)
   }
 
   /// Extracts the parsed entitlements dictionary, failing closed if raw `kSecCodeInfoEntitlements`
@@ -1021,18 +1002,24 @@ private final class SocketCancellationToken: Sendable {
 /// Zero-dependency Unix domain socket RPC client with pre-send mutual server verification.
 public struct ShaarSocketClient: ShaarRPCClient, Sendable {
   public static let defaultTimeout: Duration = .seconds(30)
+  /// Fast cap on Unix socket `connect()` so long interactive RPC timeouts do not stall connect.
+  public static let defaultConnectTimeout: Duration = .seconds(5)
+  /// Default interactive timeout covering the 120s approval window plus transport margin.
+  public static let defaultInteractiveApprovalTimeout: Duration = .seconds(125)
 
   public let endpoint: SocketEndpointConfiguration
   public let peerVerifier: any ServerPeerVerifier
   public let expectedSocketUID: uid_t
   public let maxFrameBytes: Int
+  public let connectTimeout: Duration
   private let ioQueue: DispatchQueue
 
   public init(
     endpoint: SocketEndpointConfiguration = SocketEndpointConfiguration(),
     peerVerifier: (any ServerPeerVerifier)? = nil,
     expectedSocketUID: uid_t = Darwin.geteuid(),
-    maxFrameBytes: Int = AgentProtocolConstants.maxFrameBytes
+    maxFrameBytes: Int = AgentProtocolConstants.maxFrameBytes,
+    connectTimeout: Duration = ShaarSocketClient.defaultConnectTimeout
   ) {
     self.endpoint = endpoint
     let defaultRUID = expectedSocketUID == Darwin.geteuid() ? Darwin.getuid() : expectedSocketUID
@@ -1044,6 +1031,7 @@ public struct ShaarSocketClient: ShaarRPCClient, Sendable {
         expectedRUID: defaultRUID)
     self.expectedSocketUID = expectedSocketUID
     self.maxFrameBytes = maxFrameBytes
+    self.connectTimeout = connectTimeout
     self.ioQueue = DispatchQueue(label: "com.arcusis.shaar.cli.socket", qos: .userInitiated)
   }
 
@@ -1092,9 +1080,11 @@ public struct ShaarSocketClient: ShaarRPCClient, Sendable {
     let socketPath = try endpoint.resolveSocketPath(expectedUID: expectedSocketUID)
     try validateSocketFilesystemEntry(at: socketPath)
 
-    let deadline = ContinuousClock.now.advanced(by: timeout)
+    let now = ContinuousClock.now
+    let deadline = now.advanced(by: timeout)
+    let connectDeadline = now.advanced(by: min(timeout, connectTimeout))
     let fd = try openAndConnectSocket(
-      path: socketPath, deadline: deadline, cancellationToken: cancellationToken)
+      path: socketPath, deadline: connectDeadline, cancellationToken: cancellationToken)
     defer { _ = Darwin.close(fd) }
 
     try checkNotCancelled(cancellationToken)

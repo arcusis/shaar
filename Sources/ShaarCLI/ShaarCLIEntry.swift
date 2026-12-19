@@ -6,7 +6,7 @@ import Darwin
 import Foundation
 import ShaarAgentProtocol
 
-/// Errors raised while reading sensitive fill values from standard input.
+/// Errors raised while reading fill values from standard input.
 public enum CLIStdinError: Error, Equatable, Sendable {
   case tooLarge(maxBytes: Int)
   case invalidUTF8
@@ -48,6 +48,11 @@ private enum CLIScreenshotMaterializationError: Error {
   case missingOrInvalidBase64
 }
 
+/// Internal error when `download --save-as` receives an inline payload with malformed base64.
+private enum CLIDownloadMaterializationError: Error {
+  case invalidBase64
+}
+
 /// Testable orchestrator for `shaar` CLI execution, stdin handling, safe file output, and JSON output.
 public struct ShaarCLIRunner: Sendable {
   public static let maxStdinBytes: Int = 1_048_576
@@ -60,6 +65,11 @@ public struct ShaarCLIRunner: Sendable {
     "dataBase64",
     "inlineBase64",
     "pngBase64",
+  ]
+
+  private static let downloadBase64Keys: [String] = [
+    "dataBase64",
+    "contentBase64",
   ]
 
   public typealias ClientFactory = @Sendable (SocketEndpointConfiguration) -> any ShaarRPCClient
@@ -171,8 +181,8 @@ public struct ShaarCLIRunner: Sendable {
     let pretty = invocation.global.pretty
 
     switch invocation.command {
-    case .help:
-      stdoutWriter(Data((CLIArgumentParser.usageText + "\n").utf8))
+    case .help(let command):
+      stdoutWriter(Data((CLIArgumentParser.usageText(for: command) + "\n").utf8))
       return .ok
 
     case .version:
@@ -327,6 +337,13 @@ public struct ShaarCLIRunner: Sendable {
           message: "Screenshot response did not contain valid base64 image data for --out."),
         pretty: pretty)
       return .internalError
+    } catch CLIDownloadMaterializationError.invalidBase64 {
+      emitError(
+        AgentRPCError(
+          code: .internalError,
+          message: "Download response contained invalid base64 data for --save-as."),
+        pretty: pretty)
+      return .internalError
     } catch {
       emitError(
         AgentRPCError(
@@ -335,8 +352,10 @@ public struct ShaarCLIRunner: Sendable {
       return .internalError
     }
 
+    let outputResponse = Self.normalizeResponseForOutput(finalResponse)
+
     do {
-      let jsonBytes = try CLIOutputFormatter.formatResponse(finalResponse, pretty: pretty)
+      let jsonBytes = try CLIOutputFormatter.formatResponse(outputResponse, pretty: pretty)
       writeJSONLine(jsonBytes)
     } catch {
       emitError(
@@ -345,22 +364,16 @@ public struct ShaarCLIRunner: Sendable {
       return .internalError
     }
 
-    if finalResponse.ok {
+    if outputResponse.ok {
       return .ok
     }
-    guard let errorCode = finalResponse.error?.code else {
+    guard let errorCode = outputResponse.error?.code else {
       return .internalError
     }
     return Self.exitCode(for: errorCode)
   }
 
   // MARK: - Default I/O Helpers
-
-  /// Reads UTF-8 bytes from `STDIN_FILENO` with a strict size limit, NUL check, and poll timeout.
-  public static func defaultStdinReader() throws -> String {
-    let deadline = ContinuousClock.now.advanced(by: ShaarSocketClient.defaultTimeout)
-    return try defaultStdinReader(deadline: deadline)
-  }
 
   /// Reads UTF-8 bytes from `STDIN_FILENO` bounded by `deadline`, rejecting >1 MiB, NUL, and bad UTF-8.
   public static func defaultStdinReader(deadline: ContinuousClock.Instant) throws -> String {
@@ -473,13 +486,33 @@ public struct ShaarCLIRunner: Sendable {
   }
 
   private func emitError(_ error: AgentRPCError, pretty: Bool) {
-    if let encoded = try? CLIOutputFormatter.formatError(error, pretty: pretty) {
+    let normalizedError =
+      error.code == .profileDisabled
+      ? AgentProfileSelectionError.profileUnavailableWireError
+      : error
+    if let encoded = try? CLIOutputFormatter.formatError(normalizedError, pretty: pretty) {
       writeJSONLine(encoded)
       return
     }
     let fallback =
       #"{"ok":false,"schemaVersion":\#(AgentProtocolConstants.schemaVersion),"error":{"code":"internalError","message":"Failed to format error response.","retryable":false}}"#
     writeJSONLine(Data(fallback.utf8))
+  }
+
+  /// Normalizes any `.profileDisabled` error response to `AgentProfileSelectionError.profileUnavailableWireError`
+  /// (`code: .profileNotFound`, fixed message/hint, `details: nil`) before serializing stdout JSON.
+  internal static func normalizeResponseForOutput(_ response: AgentRPCResponse) -> AgentRPCResponse
+  {
+    guard !response.ok, response.error?.code == .profileDisabled else {
+      return response
+    }
+    return AgentRPCResponse(
+      schemaVersion: response.schemaVersion,
+      id: response.id,
+      ok: false,
+      data: nil,
+      untrusted: nil,
+      error: AgentProfileSelectionError.profileUnavailableWireError)
   }
 
   private func hasPrettyFlagBeforeSentinel(_ arguments: [String]) -> Bool {
@@ -491,15 +524,22 @@ public struct ShaarCLIRunner: Sendable {
   }
 
   internal static func effectiveTransportTimeout(for invocation: CLIParsedInvocation) -> Duration {
+    let defaultBase: Duration =
+      if invocation.command.requiresProfile && !invocation.global.noPrompt {
+        ShaarSocketClient.defaultInteractiveApprovalTimeout
+      } else {
+        ShaarSocketClient.defaultTimeout
+      }
+
     switch invocation.command {
     case .wait(_, _, _, _, _, _, let waitTimeout):
-      let base = waitTimeout ?? invocation.global.timeout ?? ShaarSocketClient.defaultTimeout
+      let base = waitTimeout ?? invocation.global.timeout ?? defaultBase
       return base + serverWaitTransportMargin
-    case .open, .download(.wait):
-      let base = invocation.global.timeout ?? ShaarSocketClient.defaultTimeout
+    case .open, .click, .download(.wait):
+      let base = invocation.global.timeout ?? defaultBase
       return base + serverWaitTransportMargin
     default:
-      return invocation.global.timeout ?? ShaarSocketClient.defaultTimeout
+      return invocation.global.timeout ?? defaultBase
     }
   }
 
@@ -631,32 +671,61 @@ public struct ShaarCLIRunner: Sendable {
     }
 
     let saveAs = resolvedOutputPath ?? rawSaveAs
+    var untrustedValue = response.untrusted
     var dataDict: [String: JSONValue]
     if case .object(let existing) = response.data {
       dataDict = existing
     } else {
-      return response
+      dataDict = [:]
     }
 
-    // If the server returned inline download bytes instead of writing directly, materialize
-    // locally with `com.apple.quarantine` applied on the open file descriptor.
-    for key in ["dataBase64", "contentBase64"] {
-      if case .string(let encoded) = dataDict[key],
-        let decoded = Data(base64Encoded: encoded)
-      {
-        try downloadFileWriter(decoded, saveAs)
-        dataDict.removeValue(forKey: key)
-        dataDict["outputFile"] = .string(saveAs)
-        return AgentRPCResponse(
-          schemaVersion: response.schemaVersion,
-          id: response.id,
-          ok: true,
-          data: .object(dataDict),
-          untrusted: response.untrusted,
-          error: nil)
-      }
+    // If the server returned inline download bytes (under `untrusted` or `data`) instead of
+    // writing directly, materialize locally with `com.apple.quarantine` applied on the open fd.
+    if case .object(var untrustedDict) = untrustedValue,
+      let (key, decoded) = try extractDownloadBase64(from: untrustedDict)
+    {
+      try downloadFileWriter(decoded, saveAs)
+      untrustedDict.removeValue(forKey: key)
+      untrustedValue = untrustedDict.isEmpty ? nil : .object(untrustedDict)
+      dataDict["outputFile"] = .string(saveAs)
+      return AgentRPCResponse(
+        schemaVersion: response.schemaVersion,
+        id: response.id,
+        ok: true,
+        data: .object(dataDict),
+        untrusted: untrustedValue,
+        error: nil)
     }
+
+    if let (key, decoded) = try extractDownloadBase64(from: dataDict) {
+      try downloadFileWriter(decoded, saveAs)
+      dataDict.removeValue(forKey: key)
+      dataDict["outputFile"] = .string(saveAs)
+      return AgentRPCResponse(
+        schemaVersion: response.schemaVersion,
+        id: response.id,
+        ok: true,
+        data: .object(dataDict),
+        untrusted: untrustedValue,
+        error: nil)
+    }
+
     return response
+  }
+
+  private func extractDownloadBase64(
+    from dict: [String: JSONValue]
+  ) throws -> (key: String, data: Data)? {
+    for key in Self.downloadBase64Keys {
+      guard let value = dict[key] else { continue }
+      guard case .string(let encoded) = value,
+        let decoded = Data(base64Encoded: encoded)
+      else {
+        throw CLIDownloadMaterializationError.invalidBase64
+      }
+      return (key, decoded)
+    }
+    return nil
   }
 }
 

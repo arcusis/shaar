@@ -955,6 +955,10 @@ struct ShaarSocketClientTests {
     #expect(
       ShaarSocketClientError.socketNotFound("/tmp/missing.sock").hint
         == "Launch Shaar and verify the local agent control socket is available.")
+
+    #expect(ShaarSocketClient.defaultConnectTimeout == .seconds(5))
+    #expect(ShaarSocketClient.defaultInteractiveApprovalTimeout == .seconds(125))
+    #expect(client.connectTimeout == ShaarSocketClient.defaultConnectTimeout)
   }
 
   @Test func selfAnchoredMutualAuthCaseAAndCaseBOverRealUnixSocket() async throws {

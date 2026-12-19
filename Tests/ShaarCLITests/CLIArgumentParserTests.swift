@@ -161,6 +161,16 @@ struct CLIArgumentParserTests {
         "open", "https://example.com", "--profile", "work", "--tab", "t1", "--new-window",
       ])
     }
+    #expect(throws: CLIArgumentError.self) {
+      _ = try parser.parse([
+        "open", "https://example.com", "--profile", "work", "--new-window", "--window", "w1",
+      ])
+    }
+    #expect(throws: CLIArgumentError.self) {
+      _ = try parser.parse([
+        "open", "https://example.com", "--profile", "work", "--tab", "t1", "--window", "w1",
+      ])
+    }
   }
 
   @Test func snapshotCommandMapsAllOptions() throws {
@@ -185,7 +195,7 @@ struct CLIArgumentParserTests {
     let parser = makeParser()
     let parsed = try parser.parse([
       "click", "@e14", "--profile", "work", "--tab", "tab-1", "--snapshot-gen", "d3-12",
-      "--button", "right", "--double", "--modifiers", "shift,meta",
+      "--button", "right", "--double", "--modifiers", "shift,alt",
     ])
     #expect(
       parsed.command
@@ -195,14 +205,28 @@ struct CLIArgumentParserTests {
           snapshotGen: "d3-12",
           button: .right,
           doubleClick: true,
-          modifiers: ["shift", "meta"]))
+          modifiers: ["shift", "alt"]))
     let request = try CLIArgumentParser.buildRPCRequest(from: parsed)
     #expect(request.method == .click)
     #expect(request.params["ref"] == .string("@e14"))
     #expect(request.params["snapshotGen"] == .string("d3-12"))
     #expect(request.params["button"] == .string("right"))
     #expect(request.params["doubleClick"] == .bool(true))
-    #expect(request.params["modifiers"] == .array([.string("shift"), .string("meta")]))
+    #expect(request.params["modifiers"] == .array([.string("shift"), .string("alt")]))
+
+    // Command/Meta modifiers are consistently rejected on click as well.
+    for mod in ["meta", "command", "cmd", "shift,meta"] {
+      do {
+        _ = try parser.parse([
+          "click", "@e14", "--profile", "work", "--tab", "tab-1", "--snapshot-gen", "d3-12",
+          "--modifiers", mod,
+        ])
+        Issue.record("Expected Command/Meta rejection on click for \(mod)")
+      } catch let error as CLIArgumentError {
+        #expect(error.code == .invalidArgument)
+        #expect(error.hint?.contains("meta") == false)
+      }
+    }
   }
 
   @Test func fillCommandSupportsInlineValueStdinAndClearOnly() throws {
@@ -273,6 +297,10 @@ struct CLIArgumentParserTests {
       Issue.record("Expected missing fill value error")
     } catch let error as CLIArgumentError {
       #expect(error.exitCode == .usageError)
+      let hint = try #require(error.hint)
+      #expect(!hint.lowercased().contains("sensitive text"))
+      #expect(hint.contains("printf '%s'"))
+      #expect(hint.lowercased().contains("refused"))
     }
   }
 
@@ -331,9 +359,37 @@ struct CLIArgumentParserTests {
       ["press", "Enter", "--profile", "work", "--tab", "t1", "--modifiers", "cmd"],
       ["press", "Enter", "--profile", "work", "--tab", "t1", "--modifiers", "command,shift"],
       ["press", "Enter", "--profile", "work", "--tab", "t1", "--modifiers", "meta"],
+      ["press", "Enter", "--profile", "work", "--tab", "t1", "--modifiers", "super"],
+      ["press", "Enter", "--profile", "work", "--tab", "t1", "--modifiers", "⌘"],
+      ["press", "Cmd", "--profile", "work", "--tab", "t1"],
+      ["press", "Command", "--profile", "work", "--tab", "t1"],
+      ["press", "Meta", "--profile", "work", "--tab", "t1"],
+      ["press", "MetaLeft", "--profile", "work", "--tab", "t1"],
+      ["press", "MetaRight", "--profile", "work", "--tab", "t1"],
+      ["press", "OS", "--profile", "work", "--tab", "t1"],
+      ["press", "OSLeft", "--profile", "work", "--tab", "t1"],
+      ["press", "OSRight", "--profile", "work", "--tab", "t1"],
+      ["press", "Super", "--profile", "work", "--tab", "t1"],
+      ["press", "Win", "--profile", "work", "--tab", "t1"],
+      ["press", "ControlOrMeta", "--profile", "work", "--tab", "t1"],
+      ["press", "CmdOrCtrl", "--profile", "work", "--tab", "t1"],
+      ["press", "⌘", "--profile", "work", "--tab", "t1"],
       ["press", "Cmd+Enter", "--profile", "work", "--tab", "t1"],
       ["press", "Command+Enter", "--profile", "work", "--tab", "t1"],
       ["press", "Meta+Enter", "--profile", "work", "--tab", "t1"],
+      ["press", "Shift+Meta", "--profile", "work", "--tab", "t1"],
+      ["press", "Enter+Cmd", "--profile", "work", "--tab", "t1"],
+      ["press", "Cmd-Enter", "--profile", "work", "--tab", "t1"],
+      ["press", "Command-c", "--profile", "work", "--tab", "t1"],
+      ["press", "Meta-Enter", "--profile", "work", "--tab", "t1"],
+      ["press", "Shift-MetaRight", "--profile", "work", "--tab", "t1"],
+      ["press", "ControlOrMeta+c", "--profile", "work", "--tab", "t1"],
+      ["press", "CmdOrCtrl-Enter", "--profile", "work", "--tab", "t1"],
+      ["press", "Super+l", "--profile", "work", "--tab", "t1"],
+      ["press", "OSLeft-k", "--profile", "work", "--tab", "t1"],
+      ["press", "Win-r", "--profile", "work", "--tab", "t1"],
+      ["press", "⌘+v", "--profile", "work", "--tab", "t1"],
+      ["press", "⌘-Enter", "--profile", "work", "--tab", "t1"],
     ] {
       do {
         _ = try parser.parse(rejected)
@@ -343,6 +399,28 @@ struct CLIArgumentParserTests {
         #expect(error.message.contains("Command/Meta modifier key events are not supported"))
       }
     }
+
+    // Invalid modifier hint on `press` lists only non-command modifiers (never meta/command/cmd).
+    do {
+      _ = try parser.parse([
+        "press", "Enter", "--profile", "work", "--tab", "t1", "--modifiers", "bogus",
+      ])
+      Issue.record("Expected invalid modifier rejection")
+    } catch let error as CLIArgumentError {
+      #expect(error.code == .invalidArgument)
+      let hint = try #require(error.hint)
+      #expect(hint == "Allowed modifiers: shift, control, ctrl, alt, option.")
+    }
+
+    // Literal "+" and "-" keys remain valid.
+    let plusParsed = try parser.parse(["press", "+", "--profile", "work", "--tab", "t1"])
+    #expect(
+      plusParsed.command
+        == .press(key: "+", tabId: "t1", modifiers: [], ref: nil, snapshotGen: nil))
+    let minusParsed = try parser.parse(["press", "--profile", "work", "--tab", "t1", "--", "-"])
+    #expect(
+      minusParsed.command
+        == .press(key: "-", tabId: "t1", modifiers: [], ref: nil, snapshotGen: nil))
   }
 
   @Test func scrollCommandSupportsDirectionAndElementRef() throws {
@@ -462,6 +540,9 @@ struct CLIArgumentParserTests {
       "Library/Group Containers/group.example",
       "Library/Application Support/Arcusis Browser",
       "Library/Application Support/Shaar Engine Preview",
+      "Library/Application Support/1Password",
+      "Library/Mail",
+      "Library/Messages",
     ]
     for relative in restrictedDirs {
       let dir = fakeHome.appendingPathComponent(relative, isDirectory: true)
@@ -477,14 +558,48 @@ struct CLIArgumentParserTests {
         #expect(error.exitCode == .policyRefused)
       }
     }
-    let netrcFile = fakeHome.appendingPathComponent(".netrc")
-    try Data("machine example.test".utf8).write(to: netrcFile)
-    do {
-      _ = try CLIPathCanonicalizer.canonicalizeUploadPath(
-        netrcFile.path, homeDirectoryPath: fakeHome.path)
-      Issue.record("Expected upload refusal for .netrc")
-    } catch let error as CLIArgumentError {
-      #expect(error.code == .fileAccessRefused)
+    for dotfile in [".netrc", ".zsh_history", ".bash_history", ".python_history"] {
+      let file = fakeHome.appendingPathComponent(dotfile)
+      try Data("secret-history".utf8).write(to: file)
+      do {
+        _ = try CLIPathCanonicalizer.canonicalizeUploadPath(
+          file.path, homeDirectoryPath: fakeHome.path)
+        Issue.record("Expected upload refusal for \(dotfile)")
+      } catch let error as CLIArgumentError {
+        #expect(error.code == .fileAccessRefused)
+      }
+    }
+    for envName in [".env", ".env.local", ".env.production"] {
+      let envFile = tempDir.appendingPathComponent(envName)
+      try Data("API_KEY=secret".utf8).write(to: envFile)
+      do {
+        _ = try CLIPathCanonicalizer.canonicalizeUploadPath(
+          envFile.path, homeDirectoryPath: fakeHome.path)
+        Issue.record("Expected upload refusal for \(envName)")
+      } catch let error as CLIArgumentError {
+        #expect(error.code == .fileAccessRefused)
+        #expect(error.exitCode == .policyRefused)
+      }
+    }
+
+    // No existence oracle: non-existent files in restricted directories/dotfiles/env files
+    // MUST fail with fileAccessRefused BEFORE lstat/open (never ENOENT / invalidArgument).
+    for nonexistentRestricted in [
+      fakeHome.appendingPathComponent(".ssh/does-not-exist-key").path,
+      fakeHome.appendingPathComponent("Library/Application Support/1Password/missing.sqlite").path,
+      fakeHome.appendingPathComponent("Library/Mail/V10/missing.emlx").path,
+      fakeHome.appendingPathComponent("Library/Messages/missing-chat.db").path,
+      tempDir.appendingPathComponent("nonexistent-project/.env").path,
+      tempDir.appendingPathComponent("nonexistent-project/.env.staging").path,
+    ] {
+      do {
+        _ = try CLIPathCanonicalizer.canonicalizeUploadPath(
+          nonexistentRestricted, homeDirectoryPath: fakeHome.path)
+        Issue.record("Expected pre-open restricted refusal for \(nonexistentRestricted)")
+      } catch let error as CLIArgumentError {
+        #expect(error.code == .fileAccessRefused)
+        #expect(error.exitCode == .policyRefused)
+      }
     }
 
     // Case-variant APFS path bypass attempt (e.g. .SSH) is also refused.
@@ -559,6 +674,17 @@ struct CLIArgumentParserTests {
     #expect(request.params["format"] == .string("jpeg"))
     #expect(request.params["quality"] == .int(85))
     #expect(request.params["inline"] == .bool(true))
+
+    // --quality is rejected when --format png is specified
+    do {
+      _ = try parser.parse([
+        "screenshot", "--profile", "work", "--tab", "t1", "--format", "png", "--quality", "80",
+      ])
+      Issue.record("Expected rejection for --format png --quality 80")
+    } catch let error as CLIArgumentError {
+      #expect(error.code == .invalidArgument)
+      #expect(error.exitCode == .usageError)
+    }
 
     // Real filesystem symlink refusal test (both live symlink and dangling symlink)
     let tempDir = FileManager.default.temporaryDirectory
@@ -703,7 +829,15 @@ struct CLIArgumentParserTests {
       fakeHome.appendingPathComponent(".ZLOGOUT").path,
       fakeHome.appendingPathComponent(".bash_login").path,
       fakeHome.appendingPathComponent(".bash_logout").path,
+      fakeHome.appendingPathComponent(".zsh_history").path,
+      fakeHome.appendingPathComponent(".bash_history").path,
+      fakeHome.appendingPathComponent(".python_history").path,
       fakeHome.appendingPathComponent(".git-credentials").path,
+      fakeHome.appendingPathComponent("Library/Application Support/1Password/vault.db").path,
+      fakeHome.appendingPathComponent("Library/Mail/message.emlx").path,
+      fakeHome.appendingPathComponent("Library/Messages/chat.db").path,
+      tempDir.appendingPathComponent(".env").path,
+      tempDir.appendingPathComponent(".env.local").path,
       fakeGitHooks.appendingPathComponent("pre-commit").path,
     ]
     for target in restrictedTargets {
@@ -1072,6 +1206,16 @@ struct CLIArgumentParserTests {
       }
     }
 
+    // Raw `--profile -secret` value is NEVER echoed in error message or hint.
+    do {
+      _ = try parser.parse(["tabs", "--profile", "-secret-profile-name"])
+      Issue.record("Expected rejection for space-separated dash profile")
+    } catch let error as CLIArgumentError {
+      #expect(error.code == .invalidArgument)
+      #expect(!error.message.contains("-secret-profile-name"))
+      #expect(!(error.hint ?? "").contains("-secret-profile-name"))
+    }
+
     // Inline --flag=-value works cleanly and does NOT trigger help on `-h`
     let literalDashWait = try parser.parse([
       "wait", "--profile=-dash-profile", "--tab", "t1", "--text=-h",
@@ -1222,29 +1366,95 @@ struct CLIArgumentParserTests {
       "--timeout", "4s", "open", "https://example.com", "--profile", "work",
     ])
     _ = await runner.run(arguments: [
+      "--timeout", "4s", "click", "@e1", "--profile", "work", "--tab", "t1", "--snapshot-gen", "g1",
+    ])
+    _ = await runner.run(arguments: [
       "--timeout", "5s", "download", "--profile", "work", "--tab", "t1", "--wait",
     ])
     _ = await runner.run(arguments: ["--timeout", "3s", "status"])
+    // Interactive profile-scoped commands without --timeout allow >= 125s for 120s approval prompts
+    _ = await runner.run(arguments: ["tabs", "--profile", "work"])
+    _ = await runner.run(arguments: [
+      "click", "@e1", "--profile", "work", "--tab", "t1", "--snapshot-gen", "g1",
+    ])
+    // --no-prompt and non-profile-scoped commands keep the 30s default (+2s margin where applicable)
+    _ = await runner.run(arguments: ["tabs", "--profile", "work", "--no-prompt"])
+    _ = await runner.run(arguments: [
+      "click", "@e1", "--profile", "work", "--tab", "t1", "--snapshot-gen", "g1", "--no-prompt",
+    ])
+    _ = await runner.run(arguments: ["status"])
 
     let recorded = observedTimeouts.withLock { $0 }
-    #expect(recorded == [.seconds(5), .seconds(6), .seconds(7), .seconds(3)])
+    #expect(
+      recorded == [
+        .seconds(5),
+        .seconds(6),
+        .seconds(6),
+        .seconds(7),
+        .seconds(3),
+        .seconds(125),
+        .seconds(127),
+        .seconds(30),
+        .seconds(32),
+        .seconds(30),
+      ])
 
-    // Anti-enumeration: profileDisabled maps to exit 4 (.notFound), identical to profileNotFound.
+    // Anti-enumeration: profileDisabled maps to exit 4 (.notFound) AND normalizes stdout JSON
+    // to AgentProfileSelectionError.profileUnavailableWireError (code: profileNotFound, fixed
+    // message/hint, details: nil), identical to profileNotFound.
     #expect(ShaarCLIRunner.exitCode(for: .profileDisabled) == .notFound)
     #expect(ShaarCLIRunner.exitCode(for: .profileNotFound) == .notFound)
 
+    let disabledStdout = CaptureBox<Data>(Data())
     let disabledRunner = ShaarCLIRunner(
       environment: [:],
       clientFactory: { _ in
         FakeRPCClient { request, _ in
-          .failure(id: request.id, code: .profileDisabled, message: "Profile not found.")
+          .failure(
+            id: request.id,
+            code: .profileDisabled,
+            message: "Profile 'hidden' is disabled in settings.",
+            hint: "Leaked internal hint",
+            details: ["profileId": .string("secret-uuid")])
         }
       },
-      stdoutWriter: { _ in },
+      stdoutWriter: { data in disabledStdout.withLock { $0.append(data) } },
       stderrWriter: { _ in })
     let disabledExit = await disabledRunner.run(arguments: ["tabs", "--profile", "hidden"])
     #expect(disabledExit == .notFound)
     #expect(disabledExit.rawValue == 4)
+
+    let disabledJSON = try #require(
+      JSONSerialization.jsonObject(with: disabledStdout.withLock { $0 }) as? [String: Any])
+    #expect(disabledJSON["ok"] as? Bool == false)
+    let disabledError = try #require(disabledJSON["error"] as? [String: Any])
+    #expect(disabledError["code"] as? String == AgentErrorCode.profileNotFound.rawValue)
+    #expect(
+      disabledError["message"] as? String
+        == AgentProfileSelectionError.profileUnavailableWireError.message)
+    #expect(
+      disabledError["hint"] as? String
+        == AgentProfileSelectionError.profileUnavailableWireError.hint)
+    #expect(disabledError["retryable"] as? Bool == false)
+    #expect(disabledError["details"] == nil)
+
+    let notFoundStdout = CaptureBox<Data>(Data())
+    let notFoundRunner = ShaarCLIRunner(
+      environment: [:],
+      clientFactory: { _ in
+        FakeRPCClient { request, _ in
+          AgentRPCResponse(
+            schemaVersion: AgentProtocolConstants.schemaVersion,
+            id: request.id,
+            ok: false,
+            error: AgentProfileSelectionError.profileUnavailableWireError)
+        }
+      },
+      stdoutWriter: { data in notFoundStdout.withLock { $0.append(data) } },
+      stderrWriter: { _ in })
+    let notFoundExit = await notFoundRunner.run(arguments: ["tabs", "--profile", "missing"])
+    #expect(notFoundExit == disabledExit)
+    #expect(disabledStdout.withLock { $0 } == notFoundStdout.withLock { $0 })
 
     // Relative download --save-as is canonicalized to an absolute path before RPC
     let tempDir = FileManager.default.temporaryDirectory
@@ -1272,5 +1482,201 @@ struct CLIArgumentParserTests {
     ])
     #expect(relExit == .ok)
     #expect(capturedSaveAs.withLock { $0 } == expectedCanonicalSaveAs)
+  }
+
+  @Test func downloadMaterializationInspectsUntrustedAndDataAndFailsClosedOnBadBase64() async throws
+  {
+    let tempDir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("shaar-cli-dl-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+
+    // 1. Valid inline base64 in `response.untrusted` materializes quarantined file & strips payload
+    let untrustedOut = tempDir.appendingPathComponent("from-untrusted.csv").path
+    let expectedUntrustedCanonical = try SafeFileWriter.canonicalizeNewOutputPath(untrustedOut)
+    let csvBytes = Data("a,b\n1,2\n".utf8)
+    let untrustedStdout = CaptureBox<Data>(Data())
+    let untrustedRunner = ShaarCLIRunner(
+      environment: [:],
+      clientFactory: { _ in
+        FakeRPCClient { request, _ in
+          .success(
+            id: request.id,
+            data: .object(["filename": .string("from-untrusted.csv")]),
+            untrusted: .object([
+              "dataBase64": .string(csvBytes.base64EncodedString())
+            ]))
+        }
+      },
+      stdoutWriter: { data in untrustedStdout.withLock { $0.append(data) } },
+      stderrWriter: { _ in })
+    let untrustedExit = await untrustedRunner.run(arguments: [
+      "download", "--profile", "work", "--tab", "t1", "--wait", "--save-as", untrustedOut,
+    ])
+    #expect(untrustedExit == .ok)
+    #expect(try Data(contentsOf: URL(fileURLWithPath: untrustedOut)) == csvBytes)
+    let untrustedJSON = try #require(
+      JSONSerialization.jsonObject(with: untrustedStdout.withLock { $0 }) as? [String: Any])
+    let untrustedData = try #require(untrustedJSON["data"] as? [String: Any])
+    #expect(untrustedData["outputFile"] as? String == expectedUntrustedCanonical)
+    #expect(untrustedJSON["untrusted"] == nil)
+
+    // 2. Valid inline `contentBase64` in `response.data` also materializes cleanly
+    let dataOut = tempDir.appendingPathComponent("from-data.txt").path
+    let txtBytes = Data("hello download".utf8)
+    let dataStdout = CaptureBox<Data>(Data())
+    let dataRunner = ShaarCLIRunner(
+      environment: [:],
+      clientFactory: { _ in
+        FakeRPCClient { request, _ in
+          .success(
+            id: request.id,
+            data: .object(["contentBase64": .string(txtBytes.base64EncodedString())]))
+        }
+      },
+      stdoutWriter: { data in dataStdout.withLock { $0.append(data) } },
+      stderrWriter: { _ in })
+    let dataExit = await dataRunner.run(arguments: [
+      "download", "--profile", "work", "--tab", "t1", "--wait", "--save-as", dataOut,
+    ])
+    #expect(dataExit == .ok)
+    #expect(try Data(contentsOf: URL(fileURLWithPath: dataOut)) == txtBytes)
+
+    // 3. Malformed base64 in `response.untrusted` fails closed with .internalError
+    let badUntrustedOut = tempDir.appendingPathComponent("bad-untrusted.bin").path
+    let badUntrustedStdout = CaptureBox<Data>(Data())
+    let badUntrustedRunner = ShaarCLIRunner(
+      environment: [:],
+      clientFactory: { _ in
+        FakeRPCClient { request, _ in
+          .success(
+            id: request.id,
+            data: .object([:]),
+            untrusted: .object(["dataBase64": .string("!!!not-valid-base64!!!")]))
+        }
+      },
+      stdoutWriter: { data in badUntrustedStdout.withLock { $0.append(data) } },
+      stderrWriter: { _ in })
+    let badUntrustedExit = await badUntrustedRunner.run(arguments: [
+      "download", "--profile", "work", "--tab", "t1", "--wait", "--save-as", badUntrustedOut,
+    ])
+    #expect(badUntrustedExit == .internalError)
+    #expect(!FileManager.default.fileExists(atPath: badUntrustedOut))
+    let badUntrustedJSON = try #require(
+      JSONSerialization.jsonObject(with: badUntrustedStdout.withLock { $0 }) as? [String: Any])
+    #expect((badUntrustedJSON["error"] as? [String: Any])?["code"] as? String == "internalError")
+
+    // 4. Malformed base64 in `response.data` fails closed with .internalError
+    let badDataOut = tempDir.appendingPathComponent("bad-data.bin").path
+    let badDataRunner = ShaarCLIRunner(
+      environment: [:],
+      clientFactory: { _ in
+        FakeRPCClient { request, _ in
+          .success(
+            id: request.id,
+            data: .object(["contentBase64": .string("***malformed***")]))
+        }
+      },
+      stdoutWriter: { _ in },
+      stderrWriter: { _ in })
+    let badDataExit = await badDataRunner.run(arguments: [
+      "download", "--profile", "work", "--tab", "t1", "--wait", "--save-as", badDataOut,
+    ])
+    #expect(badDataExit == .internalError)
+    #expect(!FileManager.default.fileExists(atPath: badDataOut))
+  }
+
+  @Test func helpUsageVersionPrettyBadEnvVarsAndMissingFlagHints() async throws {
+    // 1. Global usageText documents subcommand flags and avoids misleading "sensitive text" wording
+    #expect(!CLIArgumentParser.usageText.lowercased().contains("sensitive text"))
+    #expect(CLIArgumentParser.usageText.contains("printf '%s'"))
+    #expect(CLIArgumentParser.usageText.contains("--snapshot-gen"))
+    #expect(CLIArgumentParser.usageText.contains("--read-only"))
+
+    // 2. Subcommand --help prints subcommand-specific flags (including mcp & fill)
+    let mcpHelpOut = CaptureBox<Data>(Data())
+    let helpRunner = ShaarCLIRunner(
+      environment: [
+        "SHAAR_TIMEOUT": "bad-duration",
+        "SHAAR_CHANNEL": "invalid-channel",
+        "SHAAR_PROFILE": "bad\0profile",
+      ],
+      stdoutWriter: { data in mcpHelpOut.withLock { $0.append(data) } },
+      stderrWriter: { _ in })
+
+    let mcpHelpExit = await helpRunner.run(arguments: ["mcp", "--help"])
+    #expect(mcpHelpExit == .ok)
+    let mcpHelpText = try #require(String(data: mcpHelpOut.withLock { $0 }, encoding: .utf8))
+    #expect(mcpHelpText.contains("--profile"))
+    #expect(mcpHelpText.contains("--read-only"))
+    #expect(mcpHelpText.contains("--verbose"))
+
+    let fillHelpOut = CaptureBox<Data>(Data())
+    let fillHelpRunner = ShaarCLIRunner(
+      environment: ["SHAAR_TIMEOUT": "not-a-duration"],
+      stdoutWriter: { data in fillHelpOut.withLock { $0.append(data) } },
+      stderrWriter: { _ in })
+    let fillHelpExit = await fillHelpRunner.run(arguments: ["fill", "--help"])
+    #expect(fillHelpExit == .ok)
+    let fillHelpText = try #require(String(data: fillHelpOut.withLock { $0 }, encoding: .utf8))
+    #expect(!fillHelpText.lowercased().contains("sensitive text"))
+    #expect(fillHelpText.contains("printf '%s'"))
+    #expect(fillHelpText.lowercased().contains("refused"))
+
+    // 3. Global --help and --version --pretty work even with bad env vars
+    let versionOut = CaptureBox<Data>(Data())
+    let versionRunner = ShaarCLIRunner(
+      environment: ["SHAAR_TIMEOUT": "bad", "SHAAR_CHANNEL": "bad"],
+      stdoutWriter: { data in versionOut.withLock { $0.append(data) } },
+      stderrWriter: { _ in })
+    let versionExit = await versionRunner.run(arguments: ["--version", "--pretty"])
+    #expect(versionExit == .ok)
+    let versionText = try #require(String(data: versionOut.withLock { $0 }, encoding: .utf8))
+    #expect(versionText.contains("\n  "))
+    let versionObj = try #require(
+      JSONSerialization.jsonObject(with: versionOut.withLock { $0 }) as? [String: Any])
+    #expect(versionObj["ok"] as? Bool == true)
+
+    // 4. --version rejects trailing invalid flags and extra arguments
+    let parser = makeParser(environment: ["SHAAR_TIMEOUT": "bad"])
+    #expect(try parser.parse(["--help"]).command == .help(command: nil))
+    #expect(try parser.parse(["click", "--help"]).command == .help(command: "click"))
+    let prettyVersion = try parser.parse(["--version", "--pretty"])
+    #expect(prettyVersion.command == .version)
+    #expect(prettyVersion.global.pretty)
+
+    for badVersion in [
+      ["--version", "--bogus"],
+      ["--version", "status"],
+      ["--version", "--pretty=true"],
+      ["--version=1"],
+    ] {
+      do {
+        _ = try parser.parse(badVersion)
+        Issue.record("Expected invalidArgument for \(badVersion)")
+      } catch let error as CLIArgumentError {
+        #expect(error.code == .invalidArgument)
+        #expect(error.exitCode == .usageError)
+      }
+    }
+
+    // 5. Missing --tab and --snapshot-gen errors include actionable hints
+    let cleanParser = makeParser()
+    for missingFlagArgs in [
+      ["snapshot", "--profile", "work"],
+      ["click", "@e1", "--profile", "work", "--tab", "t1"],
+      ["scroll", "@e1", "--profile", "work", "--tab", "t1"],
+      ["press", "Enter", "--profile", "work", "--tab", "t1", "--ref", "@e1"],
+      ["download", "--profile", "work", "--wait"],
+    ] {
+      do {
+        _ = try cleanParser.parse(missingFlagArgs)
+        Issue.record("Expected missing flag error for \(missingFlagArgs)")
+      } catch let error as CLIArgumentError {
+        #expect(error.code == .invalidArgument)
+        let hint = try #require(error.hint)
+        #expect(!hint.isEmpty)
+      }
+    }
   }
 }

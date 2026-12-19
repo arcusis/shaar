@@ -112,13 +112,15 @@ def tab_count(case: Case) -> int:
     return len(case.browser.elements("sidebar-tab-select-"))
 
 
-def check_file_page(case: Case, text: str, colour: tuple[int, int, int]) -> bool:
+def check_file_page(
+    case: Case, text: str, colour: tuple[int, int, int], reload_on_failure: bool = True
+) -> bool:
     """Waits longer than a slow start needs, then looks at the page itself."""
     wait_until(lambda: case.browser.element(text), 12, 0.5)
     time.sleep(1)
     case.look("opened")
     opened = case.check(f"the file is on screen ({text})", shows_colour(case, colour, "colour"))
-    if not opened:
+    if not opened and reload_on_failure:
         case.desktop.key("r", "cmd")
         time.sleep(5)
         case.look("reloaded")
@@ -176,7 +178,7 @@ def check_notice_clears_on_switch(case: Case, tab_label: str, file_opened: bool)
         return
     target = next(
         (node for node in case.browser.elements("sidebar-tab-select-")
-         if node.get("label") == tab_label and node.get("frame")),
+         if (node.get("label") or "").startswith(tab_label) and node.get("frame")),
         None,
     )
     if not target:
@@ -214,7 +216,7 @@ def open_one_file(case: Case) -> None:
     case.check("the panel offers to open, not to upload", "Open" in buttons and not upload,
                {"buttons": buttons, "upload": upload})
     case.desktop.key("return")
-    opened = check_file_page(case, LOCAL_PAGES["first.html"], LOCAL_COLOUR)
+    opened = check_file_page(case, LOCAL_PAGES["first.html"], LOCAL_COLOUR, reload_on_failure=False)
     case.check("the file gets a tab", tab_count(case) == tabs + 1, [tabs, tab_count(case)])
     check_notice_clears_on_switch(case, "Plain page", opened)
 
@@ -232,7 +234,7 @@ def open_hebrew_name(case: Case) -> None:
     case.browser.open("/plain.html?name=before-hebrew", "before-hebrew")
     choose_files(case, write_pages(FOLDER / "hebrew", HEBREW_PAGE))
     case.desktop.key("return")
-    opened = check_file_page(case, next(iter(HEBREW_PAGE.values())), LOCAL_COLOUR)
+    opened = check_file_page(case, next(iter(HEBREW_PAGE.values())), LOCAL_COLOUR, reload_on_failure=False)
     check_notice_clears_on_close(case, opened)
 
 

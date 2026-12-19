@@ -54,4 +54,11 @@ Screenshots, window lists, page events and `results.md` are uploaded for 30 days
 
 One 1024x768 display without a camera, microphone or speakers, and a virtual GPU. Several displays, a notch, real hardware and signed-in sites are not covered.
 
+Files, printing and media:
+
+- The runner has no printer. Printing is checked through Save as PDF in the system's panel, and through the text of the saved pages. The print test page uses Arial, because macOS turns the system font into shapes when it writes a PDF.
+- There is no sound device. Sound is checked by decoded bytes, a rising `currentTime` and the frequency of the decoded file, not by ear.
+- Each drop from Finder has two controls: the same drop in Safari, and a drop of an element inside the page.
+- The first print makes macOS ask about the local network. The helper refuses the question and keeps a picture of it.
+
 Related: [[HTML5_Fullscreen_Video]], [[Engine_Test_Strategy]], [[CI_Pipeline]].

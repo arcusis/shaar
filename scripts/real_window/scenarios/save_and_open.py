@@ -1,0 +1,185 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""Save Page and Open File through their shortcuts and panels."""
+
+from __future__ import annotations
+
+import email
+import email.policy
+from pathlib import Path
+import shutil
+import time
+
+from browser import Browser, BrowserError
+from desktop import center, wait_until
+from evidence import Evidence
+from site_server import PAGES
+from steps import Case, app_nodes, go_to, run_cases, save_in_panel, wait_for_control, wait_for_file
+
+
+FOLDER = Path.home() / "Shaar saved pages"
+TEXT = "The kestrel waits by the harbour wall."
+STYLESHEET_COLOUR, LOCAL_COLOUR = (40, 160, 90), (40, 80, 200)
+SINGLE_FILE, HTML_ONLY = "Web Page, Single File", "Web Page, HTML Only"
+LOCAL_PAGES = {"first.html": "First local page", "second.html": "Second local page"}
+HEBREW_PAGE = {"עמוד מקומי.html": "Local page with a Hebrew name"}
+
+
+def open_save_panel(case: Case) -> None:
+    page = case.name.replace(" ", "-")
+    case.browser.open(f"/save.html?name={page}", page)
+    case.desktop.key("s", "cmd+ctrl")
+    wait_for_control(case, SINGLE_FILE)
+    time.sleep(1)
+    case.look("panel")
+
+
+def parts(content: bytes) -> dict[str, bytes]:
+    """The files inside a saved single-file page, by type."""
+    message = email.message_from_bytes(content, policy=email.policy.default)
+    return {part.get_content_type(): part.get_payload(decode=True) for part in message.walk()
+            if not part.is_multipart()}
+
+
+def single_file(case: Case) -> None:
+    open_save_panel(case)
+    save_in_panel(case, FOLDER / "single")
+    content = wait_for_file(FOLDER / "single.mht")
+    time.sleep(1)
+    case.look("saved")
+    files = parts(content)
+    case.check("the file holds the page's text", TEXT.encode() in files.get("text/html", b""), sorted(files))
+    case.check("the file holds the stylesheet", b"40, 160, 90" in files.get("text/css", b""))
+    case.check("the file holds the same picture", files.get("image/png") == (PAGES / "save.png").read_bytes())
+    case.check("control: text that is not on the page is not found",
+               b"another harbour" not in content and b"image/jpeg" not in content)
+
+
+def html_only(case: Case) -> None:
+    open_save_panel(case)
+    case.browser.click_control(SINGLE_FILE)
+    time.sleep(1)
+    case.shoot("formats")
+    case.desktop.type(HTML_ONLY)
+    case.desktop.key("return")
+    time.sleep(1)
+    case.check("the panel takes the other format", bool(case.browser.element(HTML_ONLY)))
+    name = next((node for node in app_nodes(case) if node.get("identifier") == "saveAsNameTextField"), None)
+    if name:
+        case.desktop.click(*center(name["frame"]))
+    save_in_panel(case, FOLDER / "source")
+    content = wait_for_file(FOLDER / "source.html")
+    time.sleep(1)
+    case.look("saved")
+    case.check("the file is the page's own HTML", content == (PAGES / "save.html").read_bytes(), len(content))
+
+
+def cancelled(case: Case) -> None:
+    before = sorted(path.name for path in FOLDER.iterdir())
+    open_save_panel(case)
+    case.desktop.key("escape")
+    closed = wait_until(lambda: not case.browser.element(SINGLE_FILE), 5)
+    time.sleep(1)
+    case.shoot("cancelled")
+    case.check("Cancel closes the panel and saves nothing",
+               bool(closed) and before == sorted(path.name for path in FOLDER.iterdir()), before)
+
+
+def shows_colour(case: Case, colour: tuple[int, int, int], name: str) -> bool:
+    frame = case.browser.window()["frame"]
+    got = case.desktop.pixels(case.shoot(name), [(frame["x"] + frame["width"] - 60, center(frame)[1])])[0]
+    return all(abs(first - second) <= 12 for first, second in zip(got, colour))
+
+
+def choose_files(case: Case, path: Path, select_all: bool = False) -> None:
+    """Command-O, then one file, or every file beside it."""
+    before = {item["id"] for item in case.desktop.windows()}
+    case.desktop.key("o", "cmd")
+    if not wait_until(lambda: {item["id"] for item in case.desktop.windows()} - before, 10):
+        raise BrowserError("No open panel appeared")
+    time.sleep(2)
+    go_to(case, path)
+    if select_all:
+        case.desktop.key("a", "cmd")
+        time.sleep(1)
+    case.look("panel")
+
+
+def tab_count(case: Case) -> int:
+    return len(case.browser.elements("sidebar-tab-select-"))
+
+
+def check_file_page(case: Case, text: str, colour: tuple[int, int, int]) -> None:
+    """Waits longer than a slow start needs, then looks at the page itself."""
+    wait_until(lambda: case.browser.element(text), 12, 0.5)
+    time.sleep(1)
+    case.look("opened")
+    if not case.check(f"the file is on screen ({text})", shows_colour(case, colour, "colour")):
+        case.desktop.key("r", "cmd")
+        time.sleep(5)
+        case.look("reloaded")
+        print(f"After Reload the file is on screen: {shows_colour(case, colour, 'reloaded-colour')}", flush=True)
+
+
+def write_pages(folder: Path, pages: dict[str, str]) -> Path:
+    """Local pages of one colour. Returns the first one."""
+    folder.mkdir()
+    for name, text in pages.items():
+        (folder / name).write_text(
+            f"<!DOCTYPE html><meta charset=utf-8><title>{text}</title>"
+            f"<body style='background:rgb{LOCAL_COLOUR};font:24px system-ui'>{text}", encoding="utf-8")
+    return folder / next(iter(pages))
+
+
+def open_one_file(case: Case) -> None:
+    case.browser.open("/plain.html?name=before-one", "before-one")
+    case.check("control: the page before has another colour", not shows_colour(case, LOCAL_COLOUR, "before"))
+    tabs = tab_count(case)
+    choose_files(case, write_pages(FOLDER / "one", {"first.html": LOCAL_PAGES["first.html"]}))
+    buttons = [node["title"] for node in app_nodes(case) if node.get("role") == "AXButton" and node.get("title")]
+    upload = [text for node in app_nodes(case) for text in (node.get("value"), node.get("title"))
+              if text and "upload" in text.lower()]
+    case.check("the panel offers to open, not to upload", "Open" in buttons and not upload,
+               {"buttons": buttons, "upload": upload})
+    case.desktop.key("return")
+    check_file_page(case, LOCAL_PAGES["first.html"], LOCAL_COLOUR)
+    case.check("the file gets a tab", tab_count(case) == tabs + 1, [tabs, tab_count(case)])
+
+
+def open_two_files(case: Case) -> None:
+    case.browser.open("/plain.html?name=before-two", "before-two")
+    tabs = tab_count(case)
+    choose_files(case, write_pages(FOLDER / "two", LOCAL_PAGES), select_all=True)
+    case.desktop.key("return")
+    check_file_page(case, LOCAL_PAGES["second.html"], LOCAL_COLOUR)
+    case.check("each file gets a tab", tab_count(case) == tabs + 2, [tabs, tab_count(case)])
+
+
+def open_hebrew_name(case: Case) -> None:
+    case.browser.open("/plain.html?name=before-hebrew", "before-hebrew")
+    choose_files(case, write_pages(FOLDER / "hebrew", HEBREW_PAGE))
+    case.desktop.key("return")
+    check_file_page(case, next(iter(HEBREW_PAGE.values())), LOCAL_COLOUR)
+
+
+def open_saved_page(case: Case) -> None:
+    """The saved copy has to look the same without the server."""
+    if not (FOLDER / "single.mht").is_file():
+        case.not_tested("the saved page opens", "no page was saved")
+        return
+    case.browser.open("/plain.html?name=before-saved", "before-saved")
+    case.check("control: the page before has another colour", not shows_colour(case, STYLESHEET_COLOUR, "before"))
+    choose_files(case, FOLDER / "single.mht")
+    case.desktop.key("return")
+    check_file_page(case, TEXT, STYLESHEET_COLOUR)
+
+
+def run(browser: Browser, evidence: Evidence) -> None:
+    shutil.rmtree(FOLDER, ignore_errors=True)
+    FOLDER.mkdir()
+    run_cases(browser, evidence, {
+        "Save Page as a single file": single_file, "Save Page as HTML only": html_only,
+        "Save Page cancelled": cancelled, "Open File": open_one_file, "Open File with two files": open_two_files,
+        "Open File with a Hebrew name": open_hebrew_name, "Open File with a saved page": open_saved_page})

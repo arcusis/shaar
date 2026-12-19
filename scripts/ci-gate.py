@@ -13,6 +13,11 @@ from pathlib import Path
 from ci_support import output_file
 
 
+# These block whatever CI_ADVISORY_STAGES says. The private-window check reads its result out of the
+# engine shards, so it blocks while the rest of the engine stage stays advisory (#3956).
+ALWAYS_BLOCKING = frozenset({"plan", "fast", "dependency-review", "codeql", "build", "private-window"})
+
+
 def advisory_stages(raw: str | None) -> set[str]:
     """Stages named in the CI_ADVISORY_STAGES repository variable report but do not block."""
     return {name.strip() for name in (raw or "").split(",") if name.strip()}
@@ -40,7 +45,7 @@ def gate_errors(needs: dict, full: bool, nightly: bool, website: bool = False,
     expected = {"plan", "codeql"} if queue_verified else {"plan", "fast", "dependency-review", "codeql"}
     native = {
         "python-tests", "build", "coverage", "visuals", "localization", "localization-captures",
-        "engine", "shaar-engine-simulation", "shipping", "inspector-contracts",
+        "engine", "private-window", "shaar-engine-simulation", "shipping", "inspector-contracts",
     }
     if full:
         expected |= native
@@ -56,7 +61,7 @@ def gate_errors(needs: dict, full: bool, nightly: bool, website: bool = False,
         expected |= {"sanitizers", "dead-code"}
     optional = (native | {"fast", "dependency-review", "basic-browsing", "sanitizers", "dead-code",
                           "website", "shipping-probe-guard"}) - expected
-    advisory = (advisory or set()) - {"plan", "fast", "dependency-review", "codeql", "build"}
+    advisory = (advisory or set()) - ALWAYS_BLOCKING
     errors = [f"{name}: {needs.get(name, {}).get('result', 'missing')}"
               for name in sorted(expected - advisory) if needs.get(name, {}).get("result") != "success"]
     errors += [f"{name}: {item.get('result', 'missing')}"

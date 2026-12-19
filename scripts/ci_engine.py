@@ -8,15 +8,18 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import sys
 import tarfile
 
-from ci_support import file_sha256
+from ci_support import file_sha256, output_file
 from engine_probe_runners import RUNNERS_BY_NAME
 
 
 BUNDLE_NAME = "Shaar Verification.app"
 ENGINE_SHARD_COUNT = 4
+# The artifact name the ci-evidence action gives a shard: stage, run, attempt.
+SHARD_EVIDENCE = re.compile(r"ci-engine-shard-(?P<shard>engine-[0-9]+)-[0-9]+-(?P<attempt>[0-9]+)")
 
 # Average observed job runtimes, in seconds, across the three recent full engine
 # runs. These are scheduling hints only; every requested probe iteration is
@@ -49,6 +52,52 @@ def matching_pr_bundle_run_id(response: dict, pr_number: int, repository_full_na
     return str(max(runs, key=lambda run: run.get("run_number", 0))["id"])
 
 
+def private_window_checks(iterations: int) -> list[str]:
+    """Names of every private-window repetition the shards must run, as commands.json records them."""
+    return sorted(f"{mode}-{index}" for probes in _engine_shard_assignments(iterations).values()
+                  for mode, index in probes if mode == "private-window")
+
+
+def latest_shard_commands(evidence: Path) -> list[dict]:
+    """Command results of each shard's newest attempt; a re-run replaces that shard's earlier result."""
+    latest: dict[str, tuple[int, Path]] = {}
+    for directory in evidence.iterdir() if evidence.is_dir() else ():
+        match = SHARD_EVIDENCE.fullmatch(directory.name)
+        if match and int(match["attempt"]) > latest.get(match["shard"], (0, directory))[0]:
+            latest[match["shard"]] = (int(match["attempt"]), directory)
+    commands = []
+    for _, directory in latest.values():
+        try:
+            recorded = json.loads((directory / "commands.json").read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError) as error:
+            print(f"Unreadable shard results in {directory.name}: {error}", file=sys.stderr)
+            continue
+        commands += [item for item in recorded if isinstance(item, dict)] if isinstance(recorded, list) else []
+    return commands
+
+
+def private_window_results(evidence: Path, iterations: int) -> dict[str, str]:
+    """passed, failed or missing for every required repetition. Anything but passed blocks the merge."""
+    statuses: dict[str, list] = {name: [] for name in private_window_checks(iterations)}
+    for command in latest_shard_commands(evidence):
+        if command.get("name") in statuses:
+            statuses[command["name"]].append(command.get("status"))
+    return {name: "missing" if not found else "passed" if found == [0] else "failed"
+            for name, found in statuses.items()}
+
+
+def private_window_verdict(evidence: Path, iterations: int) -> int:
+    results = private_window_results(evidence, iterations)
+    lines = [f"| {name} | {result} |" for name, result in results.items()]
+    print("\n".join(lines))
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with output_file(Path(summary)).open("a") as output:
+            output.write("### Private-window engine check\n\n| Repetition | Result |\n| --- | --- |\n"
+                         + "\n".join(lines) + "\n")
+    return int(any(result != "passed" for result in results.values()))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -56,7 +105,12 @@ def main(argv: list[str] | None = None) -> int:
     select.add_argument("runs_file", type=Path)
     select.add_argument("pr_number", type=int)
     select.add_argument("repository_full_name")
+    verdict = subparsers.add_parser("private-window-verdict")
+    verdict.add_argument("evidence", type=Path, help="directory holding the downloaded shard artifacts")
+    verdict.add_argument("--iterations", type=int, choices=range(1, 11), default=1)
     arguments = parser.parse_args(argv)
+    if arguments.command == "private-window-verdict":
+        return private_window_verdict(arguments.evidence, arguments.iterations)
     if arguments.command == "select-pr-bundle-run":
         response = json.loads(arguments.runs_file.read_text())
         print(

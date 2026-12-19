@@ -2143,11 +2143,16 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
           UserDefaults.standard.string(forKey: "settingsAppearance") ?? "system")
         LaunchExperience.shared.present()
         #if !SHAAR_APPSTORE
-          host?.updater = AppUpdater.forMainBundle { [weak host] in
-            host?.prepareForUpdateRelaunch()
-          } updateCycleEnded: { [weak host] in
-            host?.updateCycleEnded()
-          }
+          host?.updater = AppUpdater.forMainBundle(
+            willRelaunch: { [weak host] in
+              host?.prepareForUpdateRelaunch()
+            },
+            updateCycleEnded: { [weak host] in
+              host?.updateCycleEnded()
+            },
+            isQuitting: { [weak host] in
+              host.map { $0.events.runtime.isQuitting || $0.events.router.isQuitting } ?? true
+            })
         #endif
         do {
           try host?.restore()

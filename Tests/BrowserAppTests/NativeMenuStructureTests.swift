@@ -613,3 +613,53 @@ private func commandRawValues(in menu: NSMenu) -> Set<String> {
   #expect(store.toast == nil)
   #expect(store.toastTask == nil)
 }
+
+@Test @MainActor func openFileCommandConfiguresOpenPanelNotUploadPanel() throws {
+  _ = NSApplication.shared
+  let runtime = ARCChromiumRuntime()
+  let workspace = try BrowserWorkspaceStore()
+  var capturedPanel: NSOpenPanel?
+  let host = NativeBrowserHost(
+    events: BrowserRuntimeEvents(runtime: runtime), workspace: workspace,
+    presentation: .hiddenProbe, usesPrimaryWindow: false, keyWindow: { nil },
+    runOpenFilePanel: { panel in
+      capturedPanel = panel
+      return .cancel
+    })
+  defer { host.detach() }
+
+  host.perform(.openFile)
+
+  let panel = try #require(capturedPanel)
+  let expected = NativeBrowserHost.openFilePanelCopy(language: .currentLaunchLanguage)
+  let upload = NativeBrowserHost.fileUploadPanelCopy(language: .currentLaunchLanguage)
+  #expect(!panel.isVisible)
+  #expect(panel.title == expected.title)
+  #expect(panel.prompt == expected.prompt)
+  #expect(panel.title != upload.title)
+  #expect(panel.prompt != upload.prompt)
+  #expect(!panel.title.localizedCaseInsensitiveContains("upload"))
+  #expect(!panel.prompt.localizedCaseInsensitiveContains("upload"))
+  #expect((panel.message ?? "").isEmpty)
+  #expect(panel.canChooseFiles)
+  #expect(!panel.canChooseDirectories)
+  #expect(panel.allowsMultipleSelection)
+
+  let englishOpen = NSOpenPanel()
+  NativeBrowserHost.configureOpenFilePanel(englishOpen, language: .english)
+  #expect(englishOpen.title == "Open File")
+  #expect(englishOpen.prompt == "Open")
+  #expect((englishOpen.message ?? "").isEmpty)
+  #expect(englishOpen.canChooseFiles)
+  #expect(!englishOpen.canChooseDirectories)
+  #expect(englishOpen.allowsMultipleSelection)
+
+  let hebrewOpen = NSOpenPanel()
+  NativeBrowserHost.configureOpenFilePanel(hebrewOpen, language: .hebrew)
+  #expect(hebrewOpen.title == "פתיחת קובץ")
+  #expect(hebrewOpen.prompt == "פתיחה")
+  #expect((hebrewOpen.message ?? "").isEmpty)
+  #expect(hebrewOpen.canChooseFiles)
+  #expect(!hebrewOpen.canChooseDirectories)
+  #expect(hebrewOpen.allowsMultipleSelection)
+}

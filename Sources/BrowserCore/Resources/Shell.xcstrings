@@ -102,6 +102,7 @@
     "Log": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Log"}},"he":{"stringUnit":{"state":"translated","value":"יומן"}}}},
     "Error": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Error"}},"he":{"stringUnit":{"state":"translated","value":"שגיאה"}}}},
     "Open source": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Open source"}},"he":{"stringUnit":{"state":"translated","value":"פתיחת קוד המקור"}}}},
+    "Open File": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Open File"}},"he":{"stringUnit":{"state":"translated","value":"פתיחת קובץ"}}}},
     "Open File…": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Open File…"}},"he":{"stringUnit":{"state":"translated","value":"פתיחת קובץ…"}}}},
     "Choose files to upload": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Choose files to upload"}},"he":{"stringUnit":{"state":"translated","value":"בחירת קבצים להעלאה"}}}},
     "Upload": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Upload"}},"he":{"stringUnit":{"state":"translated","value":"העלאה"}}}},

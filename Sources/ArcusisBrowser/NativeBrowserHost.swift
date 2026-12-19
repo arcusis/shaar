@@ -473,7 +473,9 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       floatingPages.start()
       awaitingWorkspaceReveal = true
       let showBrowserWindows = { [weak self] in
-        guard let self else { return }
+        guard let self, !self.events.runtime.isQuitting, !self.events.router.isQuitting else {
+          return
+        }
         self.awaitingWorkspaceReveal = false
         let focusedWindow = (focused.flatMap { self.contexts[$0] } ?? self.contexts.values.first)?
           .window
@@ -492,7 +494,9 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
           makeKeyAndOrderFront: { $0.makeKeyAndOrderFront(nil) })
       }
       let revealWorkspace = { [weak self] in
-        guard let self else { return }
+        guard let self, !self.events.runtime.isQuitting, !self.events.router.isQuitting else {
+          return
+        }
         if let firstRunMarker = self.firstRunMarker,
           let context = focused.flatMap({ self.contexts[$0] }) ?? self.contexts.values.first
         {
@@ -1165,6 +1169,9 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     for flow in Array(accountSignIns.values) { flow.cancel() }
     profileOnboarding?.close()
     profileOnboarding = nil
+    firstRunSetup?.onClose = nil
+    firstRunSetup?.window.close()
+    firstRunSetup = nil
     events.onWindowRequest = nil
     events.onWindowShowRequest = nil
     events.onDevToolsOpenURLRequest = nil

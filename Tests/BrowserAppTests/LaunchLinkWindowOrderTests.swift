@@ -120,6 +120,132 @@ struct LaunchLinkWindowOrderTests {
         .makeKeyAndOrderFront(focusedWindow),
       ])
   }
+
+  @Test func runtimeQuitSuppressesDeferredWorkspaceReveal() throws {
+    let fixture = try LaunchOrderFixture()
+    defer { fixture.cleanUp() }
+
+    try fixture.host.restore()
+    fixture.runtime.quittingForTest = true
+
+    try fixture.runDeferredReveal()
+
+    #expect(fixture.events.isEmpty)
+  }
+
+  @Test func routerQuitSuppressesDeferredWorkspaceReveal() throws {
+    let fixture = try LaunchOrderFixture()
+    defer { fixture.cleanUp() }
+
+    try fixture.host.restore()
+    fixture.host.events.router.prepareForQuit()
+
+    try fixture.runDeferredReveal()
+
+    #expect(fixture.events.isEmpty)
+  }
+
+  @Test func runtimeQuitSuppressesShowBrowserWindowsWhenFirstRunSetupCloses() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: "first-run-\(UUID())")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let marker = try #require(try FirstRunState.pendingMarker(in: root))
+
+    let fixture = try LaunchOrderFixture(firstRunMarker: marker)
+    defer { fixture.cleanUp() }
+
+    try fixture.host.restore()
+    try fixture.runDeferredReveal()
+    let setup = try #require(fixture.presentedFirstRunSetup)
+    #expect(fixture.events.isEmpty)
+
+    fixture.runtime.quittingForTest = true
+    setup.window.close()
+
+    #expect(fixture.host.firstRunSetup == nil)
+    #expect(fixture.events.isEmpty)
+  }
+
+  @Test func routerQuitSuppressesShowBrowserWindowsWhenFirstRunSetupCloses() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: "first-run-\(UUID())")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let marker = try #require(try FirstRunState.pendingMarker(in: root))
+
+    let fixture = try LaunchOrderFixture(firstRunMarker: marker)
+    defer { fixture.cleanUp() }
+
+    try fixture.host.restore()
+    try fixture.runDeferredReveal()
+    let setup = try #require(fixture.presentedFirstRunSetup)
+    #expect(fixture.events.isEmpty)
+
+    fixture.host.events.router.prepareForQuit()
+    setup.window.close()
+
+    #expect(fixture.host.firstRunSetup == nil)
+    #expect(fixture.events.isEmpty)
+  }
+
+  @Test func runtimeQuitSuppressesDeferredFirstRunPresentation() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: "first-run-\(UUID())")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let marker = try #require(try FirstRunState.pendingMarker(in: root))
+
+    let fixture = try LaunchOrderFixture(firstRunMarker: marker)
+    defer { fixture.cleanUp() }
+
+    try fixture.host.restore()
+    fixture.runtime.quittingForTest = true
+
+    try fixture.runDeferredReveal()
+
+    #expect(fixture.presentedFirstRunSetup == nil)
+    #expect(fixture.host.firstRunSetup == nil)
+    #expect(fixture.events.isEmpty)
+  }
+
+  @Test func routerQuitSuppressesDeferredFirstRunPresentation() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: "first-run-\(UUID())")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let marker = try #require(try FirstRunState.pendingMarker(in: root))
+
+    let fixture = try LaunchOrderFixture(firstRunMarker: marker)
+    defer { fixture.cleanUp() }
+
+    try fixture.host.restore()
+    fixture.host.events.router.prepareForQuit()
+
+    try fixture.runDeferredReveal()
+
+    #expect(fixture.presentedFirstRunSetup == nil)
+    #expect(fixture.host.firstRunSetup == nil)
+    #expect(fixture.events.isEmpty)
+  }
+
+  @Test func detachClearsFirstRunSetupOnCloseAndDoesNotRevealWindows() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: "first-run-\(UUID())")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let marker = try #require(try FirstRunState.pendingMarker(in: root))
+
+    let fixture = try LaunchOrderFixture(firstRunMarker: marker)
+    defer { fixture.cleanUp() }
+
+    try fixture.host.restore()
+    try fixture.runDeferredReveal()
+    let setup = try #require(fixture.presentedFirstRunSetup)
+    #expect(setup.onClose != nil)
+    #expect(fixture.host.firstRunSetup === setup)
+
+    fixture.host.detach()
+
+    #expect(setup.onClose == nil)
+    #expect(fixture.host.firstRunSetup == nil)
+    #expect(fixture.events.isEmpty)
+  }
 }
 
 private enum WindowOrderEvent: Equatable {
@@ -219,6 +345,9 @@ private final class LaunchOrderRecordingWindow: NSWindow {
 private final class LaunchOrderRuntime: ARCShaarRuntime, @unchecked Sendable {
   var windows: [String: LaunchOrderRecordingWindow] = [:]
   var events: [WindowOrderEvent] = []
+  nonisolated(unsafe) var quittingForTest = false
+
+  override var isQuitting: Bool { quittingForTest }
 
   override func loadProfileID(_ profileID: String, completion: @escaping (Error?) -> Void) {}
 

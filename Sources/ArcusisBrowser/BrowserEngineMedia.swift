@@ -51,7 +51,8 @@ extension BrowserEngine {
       occlusionVisible: window?.occlusionState.contains(.visible) ?? true,
       isOnActiveSpace: window?.isOnActiveSpace ?? true,
       multiScreen: NSScreen.screens.count > 1,
-      fullscreenTransition: store.isFullscreenTransitioning)
+      onScreenBeforeTransition: store.isFullscreenTransitioning
+        ? autoPictureInPicture.visiblePages : nil)
     let capturing = Set(mediaAccess.compactMap { $0.value.isCapturing ? $0.key : nil })
     autoPictureInPicture.visiblePagesChanged(
       to: visible, sessions: store.media.sessions, capturingPages: capturing,
@@ -70,12 +71,14 @@ extension BrowserEngine {
   static func visiblePagesForAutomaticPictureInPicture(
     _ selected: Set<UUID>, windowVisible: Bool, key: Bool, miniaturized: Bool,
     occlusionVisible: Bool = true, isOnActiveSpace: Bool = true, multiScreen: Bool = false,
-    fullscreenTransition: Bool = false
+    onScreenBeforeTransition: Set<UUID>? = nil
   ) -> Set<UUID> {
     if miniaturized { return [] }
     // Native fullscreen moves the window to its own Space, so it briefly looks covered or
     // elsewhere. Picture-in-picture here makes Chromium drop the fullscreen just requested.
-    if fullscreenTransition { return selected }
+    // Nor does a transition bring back a page that had already left: leaving a fullscreen video
+    // opens picture-in-picture, which ends the fullscreen and starts this animation.
+    if let onScreenBeforeTransition { return selected.intersection(onScreenBeforeTransition) }
     if windowVisible && (!isOnActiveSpace || !occlusionVisible) { return [] }
     if windowVisible && !key && !multiScreen { return [] }
     return selected

@@ -465,12 +465,19 @@ final class AutoPictureInPictureTests: XCTestCase {
         BrowserEngine.visiblePagesForAutomaticPictureInPicture(
           [page], windowVisible: true, key: false, miniaturized: false,
           occlusionVisible: occlusionVisible, isOnActiveSpace: isOnActiveSpace,
-          fullscreenTransition: true), [page],
+          onScreenBeforeTransition: [page]), [page],
         "entering native fullscreen does not leave the screen")
+      XCTAssertEqual(
+        BrowserEngine.visiblePagesForAutomaticPictureInPicture(
+          [page], windowVisible: true, key: false, miniaturized: false,
+          occlusionVisible: occlusionVisible, isOnActiveSpace: isOnActiveSpace,
+          onScreenBeforeTransition: []), [],
+        "a transition does not bring back a page that had left the screen")
     }
     XCTAssertEqual(
       BrowserEngine.visiblePagesForAutomaticPictureInPicture(
-        [page], windowVisible: true, key: true, miniaturized: true, fullscreenTransition: true), [],
+        [page], windowVisible: true, key: true, miniaturized: true,
+        onScreenBeforeTransition: [page]), [],
       "a minimized window is off screen whatever it was doing")
   }
 

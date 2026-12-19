@@ -10,7 +10,7 @@ When a page with a playing, audible video leaves the screen, Shaar asks the page
 - the macOS Space changes (`NSWorkspace.activeSpaceDidChangeNotification`; Shaar re-checks 150 ms later) or the window is minimized or fully occluded;
 - the user switches to another application and Shaar is on a single display, so its window is no longer key.
 
-A native fullscreen transition is not a departure (#3955). macOS moves the window to its own Space, so it can briefly report that it is covered or on another Space. Opening picture-in-picture then would end the fullscreen the page just asked for, because Chromium's `PictureInPictureControllerImpl` exits fullscreen when the video that fills the fullscreen element moves to picture-in-picture. Shaar keeps treating the page as on screen while `BrowserStore.isFullscreenTransitioning` is true and checks again 150 ms after the transition ends.
+A native fullscreen transition is not a departure (#3955). macOS moves the window to its own Space, so it can briefly report that it is covered or on another Space. Opening picture-in-picture then would end the fullscreen the page just asked for, because Chromium's `PictureInPictureControllerImpl` exits fullscreen when the video that fills the fullscreen element moves to picture-in-picture. While `BrowserStore.isFullscreenTransitioning` is true, a page that was on screen stays on screen and a page that had left stays away. Shaar checks again 150 ms after the transition ends. The second half matters when the user leaves a fullscreen video: picture-in-picture opens, Chromium ends the fullscreen, and the native exit that follows must not count as a return and close the window (#3961).
 
 With more than one display, losing key status alone does not open a window, because Shaar can still be visible on another screen. `AutoPictureInPicture` makes the decision, and `BrowserEngine.handOffPictureInPicture()` collects the window state through `visiblePagesForAutomaticPictureInPicture` (#3766).
 
@@ -24,7 +24,7 @@ The setting is per site (lowercased http or https host) and per profile, on by d
 
 ## Eligibility and scope
 
-Muted, zero-volume, paused and audio-only media do not qualify. The automatic request covers main-frame videos; cross-origin iframe videos are outside its scope.
+Muted, zero-volume, paused and audio-only media do not qualify. The automatic request goes to the document that owns the playing video, so it covers players in cross-origin iframes as well as main-frame videos. `scripts/test-fullscreen.py` checks both; see [[HTML5_Fullscreen_Video]].
 
 ## Request ownership
 

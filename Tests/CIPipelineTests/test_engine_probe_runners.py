@@ -121,6 +121,8 @@ class RunnerSelectionTests(unittest.TestCase):
             "Sources/ArcusisBrowser/NativeWindowPlacement.swift": ["popup-windows"],
             "ThirdParty/ChromiumEngine/devtools-frontend/front_end/panels/shaar/server-log/"
             "server-log.ts": ["server-log"],
+            "Sources/ArcusisBrowser/HTMLFullscreenPresentation.swift": ["fullscreen"],
+            "Sources/ArcusisBrowser/BrowserEngineMedia.swift": ["fullscreen"],
         }
         for path, expected in cases.items():
             with self.subTest(path=path):

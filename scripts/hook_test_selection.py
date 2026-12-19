@@ -140,6 +140,7 @@ RULES = (
           "scripts/test-payment-request.py", "scripts/test-download-bubble.py",
           "scripts/test-popup-windows.py"),
          python=("CIPipelineTests",)),
+    Rule(("scripts/test-fullscreen.py",), python=("CIPipelineTests", "BundleScriptTests")),
     Rule((".github/*",), python=("CIPipelineTests", "ReleaseFeedTests", "EngineMigrationTests")),
     Rule(("ThirdParty/ChromiumEngine/*.json",),
          python=(SOURCE_BUILD, "EnginePatchTests", "EngineBundleTests", "FetchEngineTests",

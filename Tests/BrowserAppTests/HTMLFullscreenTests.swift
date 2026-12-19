@@ -96,6 +96,7 @@ struct HTMLFullscreenTests {
   private final class PlayingRuntime: ARCChromiumRuntime {
     var nativeWindow: NSWindow?
     var pictureInPictureRequests: [String] = []
+    var pictureInPictureExits: [String] = []
     override func window(forID windowID: String) -> NSWindow? { nativeWindow }
     override func enterPictureInPicture(
       inTabID tabID: String, completion: @escaping (Bool) -> Void
@@ -103,51 +104,88 @@ struct HTMLFullscreenTests {
       pictureInPictureRequests.append(tabID)
       completion(true)
     }
+    override func exitPictureInPicture(inTabID tabID: String) {
+      pictureInPictureExits.append(tabID)
+    }
+  }
+
+  /// A tab that plays an eligible video in a window that answers as if it were on screen.
+  @MainActor
+  private struct PlayingWindow {
+    let store = BrowserStore()
+    let runtime = PlayingRuntime()
+    let window = OnScreenWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: .titled,
+      backing: .buffered, defer: true)
+    let presentation = HTMLFullscreenPresentation()
+    let engine: BrowserEngine
+    let id: UUID
+    static let occlusionChange = Notification(name: NSWindow.didChangeOcclusionStateNotification)
+
+    init() throws {
+      store.perform(.open(URL(string: "https://video.example")!))
+      id = try #require(store.session.selectedPage?.tab.id)
+      runtime.nativeWindow = window
+      engine = try BrowserEngine(events: BrowserRuntimeEvents(runtime: runtime), store: store)
+      store.engine = engine
+      engine.liveTabs.insert(id)
+      store.media.update(
+        id, state: MediaSessionState(playbackState: .playing, actions: [.pause], hasVideo: true))
+      store.bindHTMLFullscreen(presentation)
+      engine.handOffPictureInPicture()
+    }
+
+    func stop() {
+      engine.suspensionTask?.cancel()
+      engine.memoryPressureSource?.cancel()
+    }
   }
 
   /// Chromium exits fullscreen when its video moves to picture-in-picture, so a window that looks
   /// covered while macOS animates it must not open one (#3955).
   @Test(arguments: [true, false])
   func nativeFullscreenTransitionIsNotLeavingThePage(entering: Bool) async throws {
-    let store = BrowserStore()
-    store.perform(.open(URL(string: "https://video.example")!))
-    let id = try #require(store.session.selectedPage?.tab.id)
-    let runtime = PlayingRuntime()
-    let window = OnScreenWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: .titled,
-      backing: .buffered, defer: true)
-    runtime.nativeWindow = window
-    let engine = try BrowserEngine(events: BrowserRuntimeEvents(runtime: runtime), store: store)
-    store.engine = engine
-    engine.liveTabs.insert(id)
-    defer {
-      engine.suspensionTask?.cancel()
-      engine.memoryPressureSource?.cancel()
-    }
-    store.media.update(
-      id, state: MediaSessionState(playbackState: .playing, actions: [.pause], hasVideo: true))
-    let presentation = HTMLFullscreenPresentation()
-    store.bindHTMLFullscreen(presentation)
-    engine.handOffPictureInPicture()
-
-    let notification = Notification(name: NSWindow.didChangeOcclusionStateNotification)
+    let playing = try PlayingWindow()
+    defer { playing.stop() }
+    let presentation = playing.presentation
     if entering {
-      presentation.windowWillEnterFullScreen(notification)
+      presentation.windowWillEnterFullScreen(PlayingWindow.occlusionChange)
     } else {
-      presentation.windowWillExitFullScreen(notification)
+      presentation.windowWillExitFullScreen(PlayingWindow.occlusionChange)
     }
-    window.covered = true
-    engine.handOffPictureInPicture()
-    #expect(runtime.pictureInPictureRequests.isEmpty)
+    playing.window.covered = true
+    playing.engine.handOffPictureInPicture()
+    #expect(playing.runtime.pictureInPictureRequests.isEmpty)
 
     // A window that is still covered once the animation is over has really left the screen.
     if entering {
-      presentation.windowDidEnterFullScreen(notification)
+      presentation.windowDidEnterFullScreen(PlayingWindow.occlusionChange)
     } else {
-      presentation.windowDidExitFullScreen(notification)
+      presentation.windowDidExitFullScreen(PlayingWindow.occlusionChange)
     }
-    await engine.pictureInPictureSettleTask?.value
-    #expect(runtime.pictureInPictureRequests == [id.uuidString])
+    await playing.engine.pictureInPictureSettleTask?.value
+    #expect(playing.runtime.pictureInPictureRequests == [playing.id.uuidString])
+  }
+
+  /// Leaving a fullscreen video opens picture-in-picture, Chromium then ends the fullscreen, and
+  /// the native exit that follows must not close the window the user just got.
+  @Test func nativeExitAfterLeavingKeepsPictureInPictureOpen() async throws {
+    let playing = try PlayingWindow()
+    defer { playing.stop() }
+    playing.window.covered = true
+    playing.engine.handOffPictureInPicture()
+    #expect(playing.runtime.pictureInPictureRequests == [playing.id.uuidString])
+    playing.engine.autoPictureInPicture.pictureInPictureChanged(playing.id, active: true)
+
+    playing.presentation.windowWillExitFullScreen(PlayingWindow.occlusionChange)
+    playing.engine.handOffPictureInPicture()
+    playing.presentation.windowDidExitFullScreen(PlayingWindow.occlusionChange)
+    await playing.engine.pictureInPictureSettleTask?.value
+    #expect(playing.runtime.pictureInPictureExits.isEmpty)
+
+    playing.window.covered = false
+    playing.engine.handOffPictureInPicture()
+    #expect(playing.runtime.pictureInPictureExits == [playing.id.uuidString])
   }
 
   @Test func dismissalCannotFollowSelectionChangeDuringChromeRestore() throws {

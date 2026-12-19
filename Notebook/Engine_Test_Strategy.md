@@ -75,6 +75,7 @@ Recording does not change a verdict: a fixture mode still passes when only a hel
 | `popup-windows` | `--probe-popup-windows` | One launch: `window.open` popups get the size and position the page named (#3949), and Document Picture-in-Picture opens a floating window that closes with its document, its tab and the app (#3947). An engine older than 68 fails it. See [[Native_Window_Ownership]] and [[Automatic_Picture_In_Picture]]. |
 | `save-page` | `--probe-save-page` | Two launches (English, Hebrew): the File menu item and Control-Command-S, both save formats on disk and in the Download Library (#2994). See [[Save_Page]]. |
 | `server-log` | `--probe-server-log` | One launch: the DevTools Server log panel tails a log into the Console of the engine's own frontend (#1594). See [[Shaar_DevTools_Server_Log]]. |
+| `fullscreen` | `--probe-fullscreen-only`, `--probe-fullscreen-transition` | Two launches: DOM fullscreen entry and exit, and a page that stays fullscreen while the window reports it is covered or on another Space during the native transition (#3955, #3961), for a player `div`, a `video` and a cross-origin iframe. The window state is simulated. See [[HTML5_Fullscreen_Video]]. |
 
 A runner whose probe found a real product bug carries `blocked_by` with the issue. CI skips it, and the plan's step summary lists it, until the fix lands; the script still runs locally. The first runs against engine 62 blocked `website-permission` (#3898: a registered `web+` handler is never used) and `save-prompt` (#3899: browser windows declined every save offer, not only passwords; see [[Save_Offers]]). Clear `blocked_by` in the fixing pull request so the runner proves the fix: #3899 cleared it for `save-prompt`, and engine 63 cleared it for `website-permission` and `extension-update`.
 
@@ -84,7 +85,6 @@ Estimated runtimes in the registry are planning numbers taken from each script's
 
 | Runner | Reason | Next step |
 | --- | --- | --- |
-| `test-shaar-fullscreen.py` | Needs the release candidate's `applied-patches.json`, framework digest and a hard-coded engine tag. It is a release gate, not a PR check. | Keep in the release flow. Derive the tag from `pin.json`. |
 | `test-shaar-media.py`, `test-shaar-page-context.py` | Hard-code `engine-157.0.8103.51-shaar.61`; the next engine pin bump would fail them. | Compare against the pinned tag from `pin.json` instead of a literal, then join. |
 | `test-browsing-qa.py`, `test-browsing-edge-probe.py` | Memory-measuring and up to 660 s. Too expensive and too environment-sensitive for a PR shard. | Nightly only, when a stable budget exists. |
 | `test-shaar-devtools-route.py`, `test-shaar-system-quit.py` | Need extra fixtures or a Node inspector (`--with-node-inspector`, `--fixture-url`). | Join after the first wave shows the harness is stable. |

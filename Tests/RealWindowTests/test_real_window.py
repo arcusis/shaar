@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "scripts/real_window"
 sys.path.insert(0, str(SCRIPTS))
 import browser
-from desktop import Desktop
+from desktop import Desktop, DesktopError
 import evidence
 import install_build
 import run as runner
@@ -350,6 +350,131 @@ class HelperTests(unittest.TestCase):
             result = Desktop(Path(directory)).call("json-check")
         self.assertEqual(result["list"], ["inf", "-inf", "nan", 1.5])
         self.assertIs(result["nested"][0]["flag"], True)
+
+    def test_modifiers_command_returns_hid_and_combined_lists(self):
+        with tempfile.TemporaryDirectory() as directory:
+            result = Desktop(Path(directory)).modifiers()
+        self.assertEqual(set(result), {"hid", "combined"})
+        valid = {"alt", "cmd", "ctrl", "shift"}
+        for source in ("hid", "combined"):
+            self.assertIsInstance(result[source], list)
+            self.assertTrue(set(result[source]).issubset(valid))
+            self.assertEqual(result[source], sorted(result[source]))
+
+
+class ModifierGuardTests(unittest.TestCase):
+    def make_desktop(self, responses):
+        desktop = Desktop.__new__(Desktop)
+        if isinstance(responses, list):
+            desktop.call = mock.Mock(side_effect=responses)
+        else:
+            desktop.call = mock.Mock(return_value=responses)
+        return desktop
+
+    def test_assert_no_modifiers_passes_when_both_sources_are_empty(self):
+        desktop = self.make_desktop({"hid": [], "combined": []})
+        desktop.assert_no_modifiers("at start")
+        desktop.call.assert_called_once_with("modifiers")
+
+    def test_assert_no_modifiers_fails_loudly_on_stuck_hid_or_combined(self):
+        hid_only = self.make_desktop({"hid": ["shift", "cmd"], "combined": []})
+        with self.assertRaises(DesktopError) as caught:
+            hid_only.assert_no_modifiers("before step")
+        self.assertIn("before step", str(caught.exception))
+        self.assertIn("'hid': ['cmd', 'shift']", str(caught.exception))
+        self.assertNotIn("combined", str(caught.exception))
+
+        combined_only = self.make_desktop({"hid": [], "combined": ["ctrl"]})
+        with self.assertRaises(DesktopError) as caught:
+            combined_only.assert_no_modifiers("after step")
+        self.assertIn("after step", str(caught.exception))
+        self.assertIn("'combined': ['ctrl']", str(caught.exception))
+        self.assertNotIn("hid", str(caught.exception))
+
+        both = self.make_desktop({"hid": ["alt"], "combined": ["cmd"]})
+        with self.assertRaises(DesktopError) as caught:
+            both.assert_no_modifiers("between steps")
+        self.assertIn("'hid': ['alt']", str(caught.exception))
+        self.assertIn("'combined': ['cmd']", str(caught.exception))
+
+        malformed = self.make_desktop({"hid": []})
+        with self.assertRaisesRegex(DesktopError, "Unexpected modifier state"):
+            malformed.assert_no_modifiers("at start")
+
+    def test_run_cases_reports_stuck_modifiers_without_masking_case_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            ev = evidence.Evidence(Path(directory))
+            desktop = mock.Mock(spec=Desktop)
+            desktop.windows.return_value = []
+            desktop.tree.return_value = {}
+            app = mock.Mock(desktop=desktop, pid=7)
+            desktop.assert_no_modifiers.side_effect = [
+                None,
+                DesktopError("Modifier keys still held at the end of broken: {'hid': ['cmd']}"),
+                DesktopError("Modifier keys still held at the start of blocked: {'combined': ['ctrl']}"),
+                None,
+            ]
+
+            def failing_case(case):
+                raise browser.BrowserError("real app failure")
+
+            ran_blocked = []
+            with mock.patch("steps.time.sleep"):
+                steps.run_cases(app, ev, {
+                    "broken": failing_case,
+                    "blocked": lambda case: ran_blocked.append(True),
+                })
+
+            self.assertEqual(ran_blocked, [])
+            recorded = [(c.case, c.name, c.status, c.detail) for c in ev.checks]
+            self.assertIn(("broken", "the case runs to its end", evidence.FAIL, "real app failure"), recorded)
+            self.assertTrue(any(
+                (case_name, check_name, status) == ("broken", "no modifier keys are held afterwards", evidence.FAIL)
+                and "cmd" in detail
+                for case_name, check_name, status, detail in recorded
+            ))
+            self.assertTrue(any(
+                (case_name, check_name, status) == ("blocked", "the case runs to its end", evidence.FAIL)
+                and "ctrl" in detail
+                for case_name, check_name, status, detail in recorded
+            ))
+
+    def test_run_scenario_reports_stuck_modifiers_at_start_and_end_without_masking_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            ev = evidence.Evidence(Path(directory))
+            desktop = mock.Mock(spec=Desktop)
+            desktop.tree.return_value = {}
+            app = mock.Mock(desktop=desktop, pid=7, ignored_clicks=[])
+            app.running.return_value = False
+            desktop.assert_no_modifiers.side_effect = [
+                None,
+                DesktopError("Modifier keys still held at the end of demo: {'combined': ['shift']}"),
+                DesktopError("Modifier keys still held at the start of blocked: {'hid': ['cmd']}"),
+                None,
+                None,
+            ]
+            fake_module = mock.Mock()
+            fake_module.run.side_effect = browser.BrowserError("scenario boom")
+            with mock.patch.object(runner.importlib, "import_module", return_value=fake_module):
+                runner.run_scenario("demo", app, ev)
+                runner.run_scenario("blocked", app, ev)
+
+            recorded = [(c.case, c.name, c.status, c.detail) for c in ev.checks]
+            self.assertTrue(any(
+                (case_name, check_name, status) == ("demo", "the scenario runs to its end", evidence.FAIL)
+                and "scenario boom" in detail
+                for case_name, check_name, status, detail in recorded
+            ))
+            self.assertTrue(any(
+                (case_name, check_name, status) == ("demo", "no modifier keys are held afterwards", evidence.FAIL)
+                and "shift" in detail
+                for case_name, check_name, status, detail in recorded
+            ))
+            self.assertTrue(any(
+                (case_name, check_name, status) == ("blocked", "the scenario runs to its end", evidence.FAIL)
+                and "cmd" in detail
+                for case_name, check_name, status, detail in recorded
+            ))
 
 
 class SafetyTests(unittest.TestCase):

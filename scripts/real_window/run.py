@@ -61,6 +61,7 @@ def run_scenario(name: str, browser: Browser, evidence: Evidence) -> None:
     browser.ignored_clicks = []
     browser.site.reset()
     try:
+        browser.desktop.assert_no_modifiers(f"at the start of scenario {name}")
         browser.reset_profile()
         browser.launch()
         browser.desktop.screenshot(evidence.path(name, "0-first-run.png"))
@@ -79,6 +80,12 @@ def run_scenario(name: str, browser: Browser, evidence: Evidence) -> None:
             traceback.print_exc()
         evidence.check(name, "the scenario runs to its end", False, f"{type(error).__name__}: {error}")
     finally:
+        modifiers_stuck = False
+        try:
+            browser.desktop.assert_no_modifiers(f"at the end of scenario {name}")
+        except DesktopError as modifier_error:
+            modifiers_stuck = True
+            evidence.check(name, "no modifier keys are held afterwards", False, str(modifier_error))
         if browser.ignored_clicks:
             evidence.save(name, "ignored-clicks.json", browser.ignored_clicks)
             evidence.not_tested(name, "first-run setup closes on the first click",
@@ -100,6 +107,11 @@ def run_scenario(name: str, browser: Browser, evidence: Evidence) -> None:
                 browser.stop()
             except Exception:
                 traceback.print_exc()
+        if not modifiers_stuck:
+            try:
+                browser.desktop.assert_no_modifiers(f"after quitting scenario {name}")
+            except DesktopError as modifier_error:
+                evidence.check(name, "no modifier keys are held afterwards", False, str(modifier_error))
 
 
 def load_install_meta(output: Path) -> dict | None:

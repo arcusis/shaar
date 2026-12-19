@@ -152,6 +152,7 @@ def run_cases(browser: Browser, evidence: Evidence, cases: dict[str, Callable[[P
     for name, action in cases.items():
         case = PromptCase(browser, evidence, name)
         try:
+            browser.desktop.assert_no_modifiers(f"at the start of {name}")
             action(case)
         except (BrowserError, DesktopError) as error:
             case.shoot("stopped")
@@ -160,6 +161,11 @@ def run_cases(browser: Browser, evidence: Evidence, cases: dict[str, Callable[[P
             case.refuse_system_prompts()
             browser.desktop.key("escape")  # A sheet left open would swallow the next case's input.
             time.sleep(1)
+        finally:
+            try:
+                browser.desktop.assert_no_modifiers(f"at the end of {name}")
+            except DesktopError as modifier_error:
+                case.check("no modifier keys are held afterwards", False, str(modifier_error))
         case.refuse_system_prompts()
         evidence.save(name, "page-events.json", [item for item in browser.site.reports
                                                  if item["event"] not in ("mousemove", "state", "permissions")])

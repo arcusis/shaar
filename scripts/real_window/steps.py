@@ -71,6 +71,7 @@ def run_cases(browser: Browser, evidence: Evidence, cases: dict[str, Callable[[C
     for name, action in cases.items():
         case = Case(browser, evidence, name)
         try:
+            browser.desktop.assert_no_modifiers(f"at the start of {name}")
             clear_system_prompt(case)
             action(case)
         except (BrowserError, DesktopError) as error:
@@ -78,6 +79,11 @@ def run_cases(browser: Browser, evidence: Evidence, cases: dict[str, Callable[[C
             case.check("the case runs to its end", False, str(error))
             browser.desktop.key("escape")
             time.sleep(1)
+        finally:
+            try:
+                browser.desktop.assert_no_modifiers(f"at the end of {name}")
+            except DesktopError as modifier_error:
+                case.check("no modifier keys are held afterwards", False, str(modifier_error))
 
 
 def go_to(case: Case, path: Path) -> None:

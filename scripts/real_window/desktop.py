@@ -66,6 +66,25 @@ class Desktop:
     def session(self) -> dict:
         return self.call("session")
 
+    def modifiers(self) -> dict[str, list[str]]:
+        """Modifier keys currently reported as held by macOS HID and combined session state."""
+        return self.call("modifiers")
+
+    def assert_no_modifiers(self, when: str) -> None:
+        """Fails loudly if macOS still reports any modifier key held."""
+        state = self.modifiers()
+        if not isinstance(state, dict) or not {"hid", "combined"}.issubset(state):
+            raise DesktopError(f"Unexpected modifier state {when}: {state!r}")
+        held: dict[str, list[str]] = {}
+        for source in ("hid", "combined"):
+            keys = state[source]
+            if not isinstance(keys, list):
+                raise DesktopError(f"Unexpected modifier state {when}: {state!r}")
+            if keys:
+                held[source] = sorted(str(key) for key in keys)
+        if held:
+            raise DesktopError(f"Modifier keys still held {when}: {held}")
+
     def screen(self) -> dict:
         return self.session()["screens"][0]["frame"]
 

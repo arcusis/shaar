@@ -32,6 +32,20 @@ func rectangle(_ rect: CGRect) -> [String: Double] {
 
 // MARK: - Session and windows
 
+func heldModifiers(_ flags: CGEventFlags) -> [String] {
+  let checks: [(String, CGEventFlags)] = [
+    ("alt", .maskAlternate), ("cmd", .maskCommand), ("ctrl", .maskControl), ("shift", .maskShift),
+  ]
+  return checks.compactMap { name, mask in flags.contains(mask) ? name : nil }
+}
+
+func modifierState() -> [String: [String]] {
+  [
+    "hid": heldModifiers(CGEventSource.flagsState(.hidSystemState)),
+    "combined": heldModifiers(CGEventSource.flagsState(.combinedSessionState)),
+  ]
+}
+
 func sessionState() -> [String: Any] {
   let session = CGSessionCopyCurrentDictionary() as? [String: Any]
   let front = NSWorkspace.shared.frontmostApplication
@@ -57,6 +71,7 @@ func sessionState() -> [String: Any] {
     },
     "frontmost": front?.localizedName ?? "",
     "frontmostPID": front?.processIdentifier ?? 0,
+    "modifiers": modifierState(),
   ]
 }
 
@@ -457,6 +472,7 @@ func run(_ arguments: [String]) throws {
     let odd: [Double] = [.infinity, -.infinity, .nan, 1.5]
     try printJSON(["list": odd, "nested": [["frame": rectangle(.infinite), "flag": true]]])
   case ("session", 1): try printJSON(sessionState())
+  case ("modifiers", 1): try printJSON(modifierState())
   case ("display-modes", 1): try printJSON(displayModes())
   case ("pid", 2):
     let running = NSRunningApplication.runningApplications(withBundleIdentifier: arguments[1])

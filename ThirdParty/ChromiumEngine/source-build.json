@@ -49,9 +49,9 @@
   },
   "layer": {
     "path": "ThirdParty/ChromiumEngine/layer",
-    "sha256": "c2791699536095ef4aa23de40bd32c0143806dff6b31f37dd5f2b2c91f583b70",
+    "sha256": "da93467d578285279281dbc1b9c3cda5bf388645d42a8f2c86c52df4ea7e7e4a",
     "files": {
-      "chrome/browser/shaar/BUILD.gn": "71e3f170f436fbcfa7cbfc23f3ab20beb2840fdaddbdcbeaf09a1d122f29a766",
+      "chrome/browser/shaar/BUILD.gn": "b97e39de74fb9ead02c3adf1fcf84491bead59d69be76c6028c5d4422a0237bf",
       "chrome/browser/shaar/bookmarks/shaar_bookmarks.cc": "da94500fa2d7b3106d58dcf3afc2f46072c6cc57a6e1868d1cdd132cafa714fd",
       "chrome/browser/shaar/bookmarks/shaar_bookmarks.h": "15cd5f6fc6ee7c998f5c04e8e0bb9e6c9d5c276cd7ab810a22b83c6ef849cdb5",
       "chrome/browser/shaar/bookmarks/shaar_bookmarks_lifecycle_adapter.cc": "02f28526c3d8d14b9efc59973dd8269650d079613085f4d910c2901aba020de7",
@@ -180,6 +180,7 @@
       "chrome/browser/shaar/testing/shaar_test_main.cc": "b7cd3540b4d5850e5be72203538e5cf17c8362343d8ba89171faf016a08bdfcc",
       "chrome/browser/shaar/webshare/shaar_webshare.cc": "7bc5a6a630253986a3d6763f9cda971db8d8050b5b67d24965b9e07064bbff8e",
       "chrome/browser/shaar/webshare/shaar_webshare.h": "43b2e7a399143b1df8597dfa205029eca14cd33459a3d79261a07877a3db0061",
+      "chrome/browser/shaar/windows_tabs/shaar_finder_drop_unittest.mm": "e565056d6ea41646ff85ef820800388ebaaaab41186428ba757263a4e9300bbf",
       "chrome/browser/shaar/windows_tabs/shaar_page_view_binding.h": "41177ab917b6f53e36e72fa738c03d8dceabb0b87d566cdec738cb86d54b5b1a",
       "chrome/browser/shaar/windows_tabs/shaar_page_view_binding.mm": "8a6d76eb408e18cf2e62f36219eb3c6ca59b4cab5177c2aea5f1fc7511868674",
       "chrome/browser/shaar/windows_tabs/shaar_page_view_host.h": "5a3e891308a4132654c9a0fa8ddd5db275612634147bc3255d9b942a72855859",
@@ -730,6 +731,10 @@
     {
       "file": "ThirdParty/ChromiumEngine/patches/0188-shaar-no-download-windows.patch",
       "sha256": "fd6d77b3825989b3f5b268bf8df621db8c407dbe0817fec6f80b75dd0c6a8b84"
+    },
+    {
+      "file": "ThirdParty/ChromiumEngine/patches/0192-shaar-finder-drop-handling.patch",
+      "sha256": "6a23a232cf4ae87cf9ad93c560be38bb103e71f19ece21c5143a098603286da8"
     }
   ],
   "devtoolsFrontend157": {

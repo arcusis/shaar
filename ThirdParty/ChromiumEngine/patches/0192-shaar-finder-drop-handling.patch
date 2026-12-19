@@ -1,0 +1,126 @@
+diff --git a/chrome/browser/ui/cocoa/tab_contents/web_drag_bookmark_handler_mac.mm b/chrome/browser/ui/cocoa/tab_contents/web_drag_bookmark_handler_mac.mm
+index 580178f..7b9ebd1 100644
+--- a/chrome/browser/ui/cocoa/tab_contents/web_drag_bookmark_handler_mac.mm
++++ b/chrome/browser/ui/cocoa/tab_contents/web_drag_bookmark_handler_mac.mm
+@@ -4,6 +4,9 @@
+ 
+ #include "chrome/browser/ui/cocoa/tab_contents/web_drag_bookmark_handler_mac.h"
+ 
++#import <AppKit/AppKit.h>
++
++#include "base/command_line.h"
+ #include "base/functional/callback_helpers.h"
+ #include "chrome/browser/ui/bookmarks/bookmark_tab_helper.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+@@ -60,6 +63,22 @@
+           bookmark_drag_data_);
+     }
+ 
++    // Shaar hosts each tab in its own NSWindow while keeping Chromium's
++    // BrowserWindow hidden. Never call BrowserWindow::Show() on the hidden
++    // Chromium window; only bring a visible host window forward.
++    if (base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder")) {
++      NSView* native_view =
++          web_contents_ ? web_contents_->GetNativeView().GetNativeNSView()
++                        : nil;
++      NSWindow* host_window = native_view.window;
++      if (host_window && host_window.isVisible &&
++          !host_window.isMiniaturized) {
++        [NSApp activateIgnoringOtherApps:YES];
++        [host_window makeKeyAndOrderFront:nil];
++      }
++      return;
++    }
++
+     // Focus the target browser.
+     BrowserWindowInterface* browser =
+         GlobalBrowserCollection::GetInstance()->FindBrowserWithTab(
+diff --git a/chrome/browser/ui/views/tab_contents/chrome_web_contents_view_delegate_views_mac.mm b/chrome/browser/ui/views/tab_contents/chrome_web_contents_view_delegate_views_mac.mm
+index d48fe43..7326316 100644
+--- a/chrome/browser/ui/views/tab_contents/chrome_web_contents_view_delegate_views_mac.mm
++++ b/chrome/browser/ui/views/tab_contents/chrome_web_contents_view_delegate_views_mac.mm
+@@ -25,6 +25,7 @@
+ #include "content/public/browser/render_frame_host.h"
+ #include "content/public/browser/render_widget_host_view.h"
+ #include "content/public/browser/web_contents.h"
++#include "content/public/browser/web_contents_delegate.h"
+ #include "content/public/common/drop_data.h"
+ #include "ui/base/base_window.h"
+ #include "ui/base/clipboard/clipboard.h"
+@@ -167,7 +168,17 @@
+ void ChromeWebContentsViewDelegateViewsMac::OnPerformingDrop(
+     const content::DropData& drop_data,
+     DropCompletionCallback callback) {
+-  if (!callback.is_null()) std::move(callback).Run(std::move(drop_data));
++  if (web_contents_ && web_contents_->GetDelegate()) {
++    web_contents_->GetDelegate()->HandleDragEnded();
++  }
++  if (!callback.is_null()) {
++    content::DropData resolved_drop_data = drop_data;
++    // Content analysis is disabled in ungoogled/Shaar builds; match upstream
++    // HandleOnPerformingDrop so Blink never forces a default action over a
++    // page's drop handler.
++    resolved_drop_data.document_is_handling_drag = true;
++    std::move(callback).Run(std::move(resolved_drop_data));
++  }
+ }
+ 
+ std::unique_ptr<RenderViewContextMenuBase>
+diff --git a/content/browser/web_contents/web_drag_dest_mac.mm b/content/browser/web_contents/web_drag_dest_mac.mm
+index 809513f..87ff243 100644
+--- a/content/browser/web_contents/web_drag_dest_mac.mm
++++ b/content/browser/web_contents/web_drag_dest_mac.mm
+@@ -689,6 +689,12 @@ - (void)dropHitTestDidCompleteForView:
+                                  /*modifier_flags=*/GetModifierFlags(),
+                                  /*target_rwh=*/targetRWH->GetWeakPtr());
+     content::DropData dropData = context.drop_data;
++    // Clear cached drag state before invoking the delegate so a synchronous
++    // drop callback or reentrant window activation cannot trigger a stale
++    // DragTargetDragLeave.
++    _dropDataUnfiltered.reset();
++    _dropDataFiltered.reset();
++    _pendingDropInfo.reset();
+     // _dropInProgress already set in performDragOperation.
+     webContentsViewDelegate->OnPerformingDrop(
+         std::move(dropData),
+@@ -699,15 +705,18 @@ - (void)dropHitTestDidCompleteForView:
+     _dropInProgress = false;
+     base::ScopedClosureRunner endDragRunner(std::move(_endDragRunner));
+ 
+-    if (_delegate) {
+-      _delegate->OnDrop();
+-    }
+-    // For drops with data, send to renderer.
++    // For drops with data, send to renderer before notifying the delegate.
+     if (_dropDataFiltered) {
+       targetRWH->DragTargetDrop(*_dropDataFiltered, transformedPoint,
+                                 info->location_in_screen, GetModifierFlags(),
+                                 base::DoNothing());
+     }
++    _dropDataUnfiltered.reset();
++    _dropDataFiltered.reset();
++    _pendingDropInfo.reset();
++    if (_delegate) {
++      _delegate->OnDrop();
++    }
+   }
+ 
+   _dropDataUnfiltered.reset();
+@@ -721,12 +730,14 @@ - (void)finishDropWithData:(std::optional<content::DropData>)dropData
+   base::ScopedClosureRunner endDragRunner(std::move(_endDragRunner));
+ 
+   if (dropData.has_value()) {
+-    if (_delegate) {
+-      _delegate->OnDrop();
+-    }
++    // Queue DragTargetDrop before notifying the delegate so window activation
++    // inside OnDrop() cannot race ahead of the renderer drop IPC.
+     context.target_rwh->DragTargetDrop(
+         dropData.value(), context.client_pt, context.screen_pt,
+         context.modifier_flags, base::DoNothing());
++    if (_delegate) {
++      _delegate->OnDrop();
++    }
+   } else {
+     if (_delegate) {
+       _delegate->OnDragLeave();

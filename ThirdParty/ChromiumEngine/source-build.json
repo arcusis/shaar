@@ -49,9 +49,9 @@
   },
   "layer": {
     "path": "ThirdParty/ChromiumEngine/layer",
-    "sha256": "43a3f26ac1c0b5a1df2c829d4b6835adf86324fd442c46d32cb28c0147b3d508",
+    "sha256": "f26bc6e1a8df51ecb3b9dd9ac8c672389a00ce89f926bcc32c3c263a79b3a575",
     "files": {
-      "chrome/browser/shaar/BUILD.gn": "389b011969cf13bd2606c9445fef589edf5e1c0c0acc85eee105fc233424b897",
+      "chrome/browser/shaar/BUILD.gn": "bd69da1ff088d47199fe7ed6af3077cf7eeeb2b45f84efa724340ab74b2e1020",
       "chrome/browser/shaar/bookmarks/shaar_bookmarks.cc": "da94500fa2d7b3106d58dcf3afc2f46072c6cc57a6e1868d1cdd132cafa714fd",
       "chrome/browser/shaar/bookmarks/shaar_bookmarks.h": "15cd5f6fc6ee7c998f5c04e8e0bb9e6c9d5c276cd7ab810a22b83c6ef849cdb5",
       "chrome/browser/shaar/bookmarks/shaar_bookmarks_lifecycle_adapter.cc": "02f28526c3d8d14b9efc59973dd8269650d079613085f4d910c2901aba020de7",
@@ -66,6 +66,7 @@
       "chrome/browser/shaar/devtools/shaar_devtools_unittest.cc": "17e67a9c6857b58a0d7d692a068b2014c546a30e86438a2305c8c5ff74a4d788",
       "chrome/browser/shaar/devtools/shaar_devtools_viewports.cc": "962917acc421f701cf23590454637ee5a6a97c8a7927c9afaf38b36fd5003341",
       "chrome/browser/shaar/devtools/shaar_devtools_viewports.h": "cf85d27c8520d63b230bdce4ca850bc28250743d624d1aa19d64969f5d1a2e4c",
+      "chrome/browser/shaar/downloads/shaar_download_bubble_unittest.cc": "7be2512e2d6113623b205ec3c6f2f05fa30c66db10d2084bfdb02aa444d327a5",
       "chrome/browser/shaar/downloads/shaar_downloads.cc": "7a3ce6cb80fcfb212e872a59baab7ea36d854d18bdd9391cbb2765e66abe030c",
       "chrome/browser/shaar/downloads/shaar_downloads.h": "ded1259fa54d5b1b47872dd8e7e855060596a082eee36ea4536aac59dec570eb",
       "chrome/browser/shaar/downloads/shaar_downloads_lifecycle_adapter.cc": "7454e60730ba1bf4ba34212a33c8fd289237ae0e47412b1732d1de5cbf245e76",
@@ -239,6 +240,7 @@
         "chrome/browser/shaar/navigation/shaar_navigation_unittest.cc"
       ],
       "downloads": [
+        "chrome/browser/shaar/downloads/shaar_download_bubble_unittest.cc",
         "chrome/browser/shaar/downloads/shaar_downloads.cc",
         "chrome/browser/shaar/downloads/shaar_downloads.h",
         "chrome/browser/shaar/downloads/shaar_downloads_lifecycle_adapter.cc",
@@ -724,6 +726,10 @@
     {
       "file": "ThirdParty/ChromiumEngine/patches/0187-shaar-devtools-dialog-answer-manager.patch",
       "sha256": "cd4ea1a5f194b34922ff73a8fd615414e2d3850b5d5ab328ca6b6b761c6ae510"
+    },
+    {
+      "file": "ThirdParty/ChromiumEngine/patches/0188-shaar-no-download-windows.patch",
+      "sha256": "fd6d77b3825989b3f5b268bf8df621db8c407dbe0817fec6f80b75dd0c6a8b84"
     }
   ],
   "devtoolsFrontend157": {
@@ -869,6 +875,7 @@
       ],
       "layerFiles": [
         "chrome/browser/shaar/BUILD.gn",
+        "chrome/browser/shaar/downloads/shaar_download_bubble_unittest.cc",
         "chrome/browser/shaar/downloads/shaar_downloads.cc",
         "chrome/browser/shaar/downloads/shaar_downloads.h",
         "chrome/browser/shaar/downloads/shaar_downloads_lifecycle_adapter.cc",

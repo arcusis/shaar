@@ -415,6 +415,7 @@ test("shaar_layer_unittests") {
     "bookmarks/shaar_bookmarks_unittest.cc",
     "devtools/shaar_devtools_unittest.cc",
     "downloads/shaar_downloads_unittest.cc",
+    "downloads/shaar_download_bubble_unittest.cc",
     "extensions/shaar_extensions_unittest.cc",
     "extensions/shaar_global_extension_storage_unittest.cc",
     "extensions/shaar_shared_extension_install_unittest.cc",

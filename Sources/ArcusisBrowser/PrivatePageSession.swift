@@ -30,6 +30,9 @@ final class PrivatePageSession {
   private(set) var pendingHTTP: URL?
   @ObservationIgnored private var pendingHTTPTabID: UUID?
   @ObservationIgnored private var approvedHTTP: Set<UUID> = []
+  /// Tabs being redirected to `about:blank` after Chromium navigated them to its internal New Tab
+  /// page (for example, "Back to safety" on an interstitial with no earlier history entry).
+  @ObservationIgnored private var tabsReplacingChromiumNewTab: Set<UUID> = []
   @ObservationIgnored private(set) weak var store: BrowserStore?
   @ObservationIgnored private(set) var liveTabs: Set<UUID>
   @ObservationIgnored let sleepingTabs = SleepingTabScheduler()
@@ -204,6 +207,11 @@ final class PrivatePageSession {
     back: Bool, forward: Bool
   ) {
     guard liveTabs.contains(id) || store?.session.page(forTabID: id) != nil else { return }
+    if let parsed = URL(string: url), NavigationInput.isChromiumNewTabURL(parsed) {
+      replaceChromiumNewTabAfterEngineCallback(id)
+      return
+    }
+    tabsReplacingChromiumNewTab.remove(id)
     if let parsed = URL(string: url) {
       inspectors[id]?.documentChanged(
         url: parsed, committed: loading && pages[id]?.loading == false)
@@ -236,6 +244,16 @@ final class PrivatePageSession {
     restoreSelectedPageAfterActivation(id)
   }
 
+  private func replaceChromiumNewTabAfterEngineCallback(_ id: UUID) {
+    guard tabsReplacingChromiumNewTab.insert(id).inserted else { return }
+    DispatchQueue.main.async { [weak self] in
+      guard let self, !self.isClosed, self.liveTabs.contains(id),
+        let blank = URL(string: "about:blank")
+      else { return }
+      _ = self.navigate(id, to: blank)
+    }
+  }
+
   private func restoreSelectedPageAfterActivation(_ selected: UUID) {
     DispatchQueue.main.async { [weak self] in
       guard let self, !self.isClosed,
@@ -258,6 +276,7 @@ final class PrivatePageSession {
 
   func tabClosed(_ id: UUID) {
     sleepingTabs.forget(id)
+    tabsReplacingChromiumNewTab.remove(id)
     store?.noteTabAwake(id)
     mediaAccess[id] = nil
     privateDeveloperTools.remove(id)

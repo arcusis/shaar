@@ -87,6 +87,9 @@ final class BrowserEngine {
   @ObservationIgnored var liveTabs: Set<UUID> = []
   /// Tabs whose close call is on the stack.
   @ObservationIgnored private var closesInFlight: Set<UUID> = []
+  /// Tabs being closed after Chromium navigated them to its internal New Tab page
+  /// (for example, "Back to safety" on an interstitial with no earlier history entry).
+  @ObservationIgnored private var tabsClosingChromiumNewTab: Set<UUID> = []
   /// Reassigned tabs must wait for Chromium to release their old profile ownership.
   @ObservationIgnored private var tabsAwaitingProfileReassignment: Set<UUID> = []
   /// Tabs moved from another window stay in the workspace while Chromium closes the old owner.
@@ -722,6 +725,10 @@ final class BrowserEngine {
         ownerProfile == profile.uuidString
       else { return }
       let document = URL(string: address)
+      if let url = document, NavigationInput.isChromiumNewTabURL(url) {
+        self.closeChromiumNewTabAfterEngineCallback(id)
+        return
+      }
       let documentHost = document?.host?.lowercased()
       let startedLoading = loading && self.pages[id]?.loading != true
       if startedLoading && self.store?.pageFind?.tabID == id {
@@ -767,6 +774,7 @@ final class BrowserEngine {
         self.events.router.tabOwnerWindowID(for: identity) == nil,
         let id = UUID(uuidString: identity)
       else { return }
+      self.tabsClosingChromiumNewTab.remove(id)
       self.store?.dismissHTTPAuth(forTabID: id)
       self.store?.receiveHTMLFullscreen(id, active: false)
       if self.lastActivatedTabID == id { self.lastActivatedTabID = nil }
@@ -1150,6 +1158,16 @@ final class BrowserEngine {
     DispatchQueue.main.async { [weak self] in
       guard let self, !self.isClosed else { return }
       self.runtime.discardTabID(identity)
+    }
+  }
+
+  private func closeChromiumNewTabAfterEngineCallback(_ id: UUID) {
+    guard tabsClosingChromiumNewTab.insert(id).inserted else { return }
+    DispatchQueue.main.async { [weak self] in
+      guard let self, !self.isClosed else { return }
+      self.tabsClosingChromiumNewTab.remove(id)
+      guard self.store?.session.page(forTabID: id) != nil else { return }
+      self.store?.closeTab(id)
     }
   }
 

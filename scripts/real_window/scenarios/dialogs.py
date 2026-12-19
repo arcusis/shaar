@@ -266,7 +266,7 @@ def close_alert(case: PromptCase) -> None:
     case.click_page(case.case, "alert")
     case.expect_sheet("alert", "The alert text")
     case.press("OK")
-    case.gone()
+    case.check("alert: the sheet closes", case.gone())
 
 
 def leave_draft(code: int) -> Callable[[PromptCase], None]:
@@ -277,7 +277,7 @@ def leave_draft(code: int) -> Callable[[PromptCase], None]:
             case.desktop.call("key", code, "cmd")
             case.expect_sheet(answer_button, "Leave this page?")
             case.press(answer_button)
-            case.gone()
+            case.check(f"{answer_button}: the sheet closes", case.gone())
             time.sleep(1)
     return prepare
 

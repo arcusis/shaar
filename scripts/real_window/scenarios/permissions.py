@@ -137,8 +137,10 @@ def permission_case(name: str):
         case.evidence.save(case.case, "results.json", results)
         if worked(name, results["first"]):
             case.check("Allow: the page can use it", worked(name, results["again"]), results)
-        else:  # A hosted Mac has no way to find out where it is.
+        elif name == "geolocation":  # A hosted Mac has no way to find out where it is.
             case.evidence.not_tested(case.case, "Allow: the page can use it", results)
+        else:
+            case.check("Allow: the page can use it", False, results)
         relaunch(case, name)
     return action
 
@@ -154,7 +156,7 @@ def relaunch(case: PromptCase, name: str) -> None:
     case.click_page(page, name)
     asked = case.wait_sheet(TITLES[name], 6)
     case.shoot("relaunched-asked")
-    case.check("after a relaunch a granted permission is not asked for again", state != "granted" or not asked,
+    case.check("after a relaunch a granted permission is not asked for again", state == "granted" and not asked,
                {"the page reads": state, "sheet": asked and texts(asked)})
     if asked:
         case.press("Not now")

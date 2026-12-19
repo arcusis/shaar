@@ -191,8 +191,10 @@ def control(case: PromptCase) -> None:
 def allow(case: PromptCase) -> None:
     case.browser.open(f"/notifications.html?name={PAGE}", PAGE)
     started = case.click_page(PAGE, "ask")
-    case.expect_sheet("asked", "Allow notifications?")
+    sheet = case.expect_sheet("asked", "Allow notifications?")
+    case.check("the sheet names the site", case.names(sheet, case.site.origin), texts(sheet))
     case.press("Allow")
+    case.check("the sheet closes", case.gone())
     given = case.site.wait(PAGE, "permission", since=started, timeout=10)
     case.shoot("allowed")
     wait_until(lambda: any((question_title(item) or "").startswith("Shaar") for item in alerts(case)), 10, 0.5)
@@ -212,7 +214,7 @@ def notify(case: PromptCase, page: str, button: str, title: str, shown_event: st
     started = case.click_page(page, button)
     case.browser.open("/plain.html?name=other", "other")
     behind = case.site.state(page, timeout=2)
-    case.check("the sending tab is behind another one", not behind or behind["hidden"])
+    case.check("the sending tab is behind another one", behind is not None and behind["hidden"], behind)
     shown = wait_until(lambda: banner(case, title), 15, 0.3)
     case.shoot("banner")
     case.check("the site is told that the notification is shown",

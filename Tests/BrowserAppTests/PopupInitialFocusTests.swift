@@ -272,7 +272,10 @@ struct PopupInitialFocusTests {
 
   private func makeEngineFixture(appActive: Bool, mountPage: Bool = true) throws -> EngineFixture {
     var session = BrowserSession.fresh()
-    let tab = try #require(session.open(URL(string: "https://signin.example/login")!))
+    let opened = session.open(URL(string: "https://signin.example/login")!)
+    let tabID = try #require(opened)
+    let tab = try #require(session.selectedPage?.tab)
+    #expect(tab.id == tabID)
     let store = BrowserStore(session: session)
     store.library.onLoad = nil
     let runtime = PopupFocusRuntime()
@@ -304,7 +307,8 @@ struct PopupInitialFocusTests {
       url: root.appending(path: "workspace.json"),
       legacySessionURL: root.appending(path: "session.json"))
     var session = BrowserSession.fresh()
-    _ = try #require(session.open(URL(string: "https://app.example/")!))
+    let opened = session.open(URL(string: "https://app.example/")!)
+    _ = try #require(opened)
     let workspace = try BrowserWorkspaceStore(file: file, initialSession: session)
     let runtime = PopupFocusRuntime()
     let box = HostFixture(

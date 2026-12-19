@@ -32,6 +32,7 @@
 #include "components/favicon/content/content_favicon_driver.h"
 #include "components/favicon/core/favicon_driver_observer.h"
 #include "chrome/browser/printing/print_view_manager.h"
+#include "chrome/browser/printing/print_view_manager_common.h"
 #include "chrome/browser/shaar/engine/shaar_engine_context.h"
 #include "chrome/browser/shaar/engine/shaar_event_bridge.h"
 #include "chrome/browser/shaar/devtools/shaar_devtools.h"
@@ -1232,13 +1233,16 @@ extern "C" SHAAR_EXPORT shaar_error_code shaar_tab_print(
       browser->GetTabStripModel()->GetActiveWebContents() != contents) {
     return Result(SHAAR_NOT_READY, error);
   }
-  auto* manager = PrintViewManager::FromWebContents(contents);
+  auto* manager = printing::PrintViewManager::FromWebContents(contents);
   if (!manager) {
-    PrintViewManager::CreateForWebContents(contents);
-    manager = PrintViewManager::FromWebContents(contents);
+    printing::PrintViewManager::CreateForWebContents(contents);
+    manager = printing::PrintViewManager::FromWebContents(contents);
   }
   content::RenderFrameHost* main_frame = contents->GetPrimaryMainFrame();
-  if (!manager || !main_frame || !manager->BasicPrint(main_frame))
+  if (!manager || !main_frame ||
+      !printing::StartPrint(contents,
+                            /*print_preview_disabled=*/true,
+                            /*has_selection=*/false))
     return Result(SHAAR_NOT_READY, error);
   return Result(SHAAR_OK, error);
 }

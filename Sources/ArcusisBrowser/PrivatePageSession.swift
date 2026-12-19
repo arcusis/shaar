@@ -31,7 +31,7 @@ final class PrivatePageSession {
   @ObservationIgnored private var pendingHTTPTabID: UUID?
   @ObservationIgnored private var approvedHTTP: Set<UUID> = []
   @ObservationIgnored private(set) weak var store: BrowserStore?
-  @ObservationIgnored private(set) var liveTabs: Set<UUID>
+  private(set) var liveTabs: Set<UUID>
   @ObservationIgnored let sleepingTabs = SleepingTabScheduler()
   @ObservationIgnored var mediaAccess: [UUID: MediaAccessState] = [:]
   @ObservationIgnored var privateDeveloperTools: Set<UUID> = []
@@ -377,10 +377,13 @@ final class PrivatePageSession {
           id.uuidString, windowID: windowID,
           contextID: contextID, url: destination.absoluteString)
         liveTabs.insert(id)
-        _ = runtime.selectPrivateTabID(
+        if runtime.selectPrivateTabID(
           id.uuidString, windowID: windowID,
           contextID: contextID)
-        selectedTabID = id
+        {
+          selectedTabID = id
+          restoreSelectedPageAfterActivation(id)
+        }
       } catch { failure = ShellL10n.string("Could not open the private tab. Try again.") }
     }
   }
@@ -399,6 +402,7 @@ final class PrivatePageSession {
 struct PrivateBrowserPage: NSViewRepresentable {
   let session: PrivatePageSession
   let tabID: UUID
+  let isLive: Bool
   var inSplit = false
 
   func makeNSView(context: Context) -> ChromiumPageContainerView {
@@ -431,11 +435,13 @@ struct PrivateBrowserPage: NSViewRepresentable {
         return PageContextActions(session: session, tabID: tabID, source: source)
       }
     )
-    let native = session.runtime.view(
-      forPrivateTabID: tabID.uuidString, windowID: session.windowID,
-      contextID: session.contextID)
+    let native =
+      isLive
+      ? session.runtime.view(
+        forPrivateTabID: tabID.uuidString, windowID: session.windowID,
+        contextID: session.contextID) : nil
     _ = Self.selectPage(
-      native, tabID: tabID, liveTabs: session.liveTabs, in: view, inSplit: inSplit)
+      native, tabID: tabID, liveTabs: isLive ? session.liveTabs : [], in: view, inSplit: inSplit)
   }
 
   @discardableResult

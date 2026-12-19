@@ -55,4 +55,6 @@ Private windows leave no trace outside the window. They never advertise the curr
 
 Physical focus, real-site compatibility, global cookie denial, tracker blocking, WebRTC behavior, referrer trimming, extension-disable enforcement, and signed release behavior are not established by these probes.
 
+`PrivatePageSession.liveTabs` is observable so confirming an HTTP navigation prompt updates `PrivateInspectorPage` and attaches the native view to `PrivateBrowserPage` immediately (`isLive` passed explicitly), and `confirmHTTP` gates `selectedTabID` on `selectPrivateTabID` returning `true` before restoring the selected page (#3988).
+
 Related: [[Site_Control_Center]], [[Engine_Interop_Boundary]], [[Source_And_Native_Verification]].

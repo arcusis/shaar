@@ -13,12 +13,14 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 from unittest.mock import patch
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "scripts/real_window"
 sys.path.insert(0, str(SCRIPTS))
+import browser
 from desktop import Desktop
 import evidence
 import install_build
@@ -118,6 +120,32 @@ class SelectionTests(unittest.TestCase):
             with self.subTest(scenario=name):
                 text = (runner.SCENARIOS / f"{name}.py").read_text(encoding="utf-8")
                 self.assertIn("def run(browser: Browser, evidence: Evidence) -> None:", text)
+
+
+class FirstRunTests(unittest.TestCase):
+    """The first click is sometimes lost. The report must show that, and a dead window must still fail."""
+
+    def skip(self, clicks_needed):
+        desktop = mock.Mock(**{"button_down.return_value": True, "stacks.return_value": "main thread"})
+        app = browser.Browser.__new__(browser.Browser)
+        app.desktop, app.pid, app.ignored_clicks = desktop, 7, []
+        still_open = lambda text: {"frame": dict(x=0, y=0, width=2, height=2)} if (
+            desktop.click.call_count < clicks_needed) else None
+        with mock.patch.object(app, "element", still_open), mock.patch("browser.time.sleep"), \
+                mock.patch("browser.wait_until", lambda condition, timeout: condition()):
+            app.skip_first_run()
+        return app
+
+    def test_a_first_click_that_works_leaves_no_note(self):
+        self.assertEqual(self.skip(1).ignored_clicks, [])
+
+    def test_a_lost_first_click_is_repeated_and_noted(self):
+        self.assertEqual(self.skip(2).ignored_clicks,
+                         [{"control": "Skip Setup", "buttonDown": True, "stacks": ["main thread"]}])
+
+    def test_a_window_that_ignores_both_clicks_fails(self):
+        with self.assertRaises(browser.BrowserError):
+            self.skip(3)
 
 
 @unittest.skipUnless(shutil.which("swiftc"), "needs the Swift compiler")

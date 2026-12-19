@@ -6,10 +6,12 @@
 
 from __future__ import annotations
 
-from pathlib import Path
+import contextlib
 import os
+from pathlib import Path
 import plistlib
 import shutil
+import signal
 import subprocess
 import time
 
@@ -30,6 +32,7 @@ class Browser:
         self.app, self.desktop, self.site = app, desktop, site
         self.info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
         self.pid = 0
+        self.ignored_clicks: list[dict] = []
 
     # Life cycle
 
@@ -64,6 +67,14 @@ class Browser:
         stopped = wait_until(lambda: not self.running(), 20)
         return bool(stopped)
 
+    def stop(self) -> None:
+        """Ends an app that does not quit. Only this process, never by name."""
+        if pid := self.running():
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
+        if not wait_until(lambda: not self.running(), 20):
+            raise BrowserError("The app could not be stopped, so the next scenario cannot start clean")
+
     # Windows and controls
 
     def windows(self) -> list[dict]:
@@ -95,10 +106,22 @@ class Browser:
             raise BrowserError(f"No control named {text!r}")
         self.desktop.click(*center(node["frame"]))
 
-    def skip_first_run(self) -> None:
+    def first_run_closes(self) -> bool:
         self.click_control("Skip Setup")
-        if not wait_until(lambda: not self.element("Skip Setup"), 10):
-            raise BrowserError("The first-run window did not close")
+        return bool(wait_until(lambda: not self.element("Skip Setup"), 10))
+
+    def skip_first_run(self) -> None:
+        """Leaves first-run setup. A click that does nothing is kept in `ignored_clicks`, then repeated once.
+
+        It happens on some cold starts. The cause is not known, so the report must show it.
+        """
+        if not self.first_run_closes():
+            self.ignored_clicks.append({"control": "Skip Setup", "buttonDown": self.desktop.button_down(),
+                                        "stacks": self.desktop.stacks(self.pid).splitlines()})
+            self.desktop.release()
+            time.sleep(1)
+            if self.element("Skip Setup") and not self.first_run_closes():
+                raise BrowserError("The first-run window did not close")
         time.sleep(1)
 
     # Pages

@@ -28,6 +28,8 @@ The scripts take over the screen and delete the app's profile, so they refuse to
 
 When a website makes macOS ask for a permission, `desktop.dismiss_system_prompt()` answers Don't Allow. An open prompt takes the keyboard, and every later step would fail.
 
+On some cold starts the first click on Skip Setup does nothing. The helper repeats it once and reports "first-run setup closes on the first click" as not tested, with the app's thread stacks in `ignored-clicks.json`. The cause is not known. An app that does not quit fails its scenario and is then stopped, so the next scenario still runs.
+
 Reading the accessibility tree switches on Chromium's accessibility mode, as a screen reader does.
 
 ## Add a scenario

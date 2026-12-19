@@ -361,6 +361,10 @@ func run(_ arguments: [String]) throws {
   case ("click", 4):
     try click(
       CGPoint(x: number(arguments[1]), y: number(arguments[2])), count: Int(number(arguments[3])))
+  case ("button", 1):
+    try printJSON(["down": CGEventSource.buttonState(.combinedSessionState, button: .left)])
+  case ("release", 1):
+    try mouse(.leftMouseUp, CGEvent(source: nil)?.location ?? .zero)
   case ("key", 3):
     try pressKey(CGKeyCode(number(arguments[1])), flags: modifierFlags(arguments[2]))
   case ("type", 2): try type(arguments[1])

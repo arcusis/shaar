@@ -202,5 +202,40 @@ TEST(ShaarNavigationHandlerTest, ChromeBrandIsScopedToWebStoreOrigin) {
   EXPECT_NE(override.ua_string_override.find("Chrome/"), std::string::npos);
 }
 
+TEST(ShaarNavigationHandlerTest, OpenTabURLAllowsOnlySafeLocalFiles) {
+  std::string canonical;
+  EXPECT_EQ(ValidateOpenTabURL("file:///Users/example/page.html", &canonical),
+            SHAAR_OK);
+  EXPECT_EQ(canonical, "file:///Users/example/page.html");
+  EXPECT_EQ(ValidateOpenTabURL("file:///Users/example/single.mht", &canonical),
+            SHAAR_OK);
+  EXPECT_EQ(
+      ValidateOpenTabURL(
+          "file:///Users/example/%D7%A2%D7%9E%D7%95%D7%93%20%D7%9E%D7%A7%D7%95%D7%9E%D7%99.html",
+          &canonical),
+      SHAAR_OK);
+  EXPECT_EQ(
+      ValidateOpenTabURL("file://localhost/Users/example/page.html", &canonical),
+      SHAAR_OK);
+
+  EXPECT_EQ(ValidateOpenTabURL("file:///", &canonical), SHAAR_POLICY_BLOCKED);
+  EXPECT_EQ(ValidateOpenTabURL("file:///Users/example/", &canonical),
+            SHAAR_POLICY_BLOCKED);
+  EXPECT_EQ(ValidateOpenTabURL("file://remote.example/share/a.html", &canonical),
+            SHAAR_POLICY_BLOCKED);
+  EXPECT_EQ(ValidateOpenTabURL("file:///Users/example/a.html?x=1", &canonical),
+            SHAAR_POLICY_BLOCKED);
+  EXPECT_EQ(ValidateOpenTabURL("file:///Users/example/a.html#top", &canonical),
+            SHAAR_POLICY_BLOCKED);
+  EXPECT_EQ(ValidateOpenTabURL("file://u:p@localhost/a.html", &canonical),
+            SHAAR_POLICY_BLOCKED);
+  EXPECT_EQ(ValidateOpenTabURL("javascript:alert(1)", &canonical),
+            SHAAR_POLICY_BLOCKED);
+
+  // Navigation command keeps blocking file: URLs.
+  EXPECT_EQ(ValidateURL("file:///Users/example/page.html", &canonical),
+            SHAAR_POLICY_BLOCKED);
+}
+
 }  // namespace
 }  // namespace shaar::navigation

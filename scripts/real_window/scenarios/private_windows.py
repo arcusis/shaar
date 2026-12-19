@@ -41,7 +41,8 @@ def close_window(steps: Steps) -> None:
     time.sleep(2)
 
 
-def open_privately(steps: Steps, path: str, page: str, shortcut: str = "l") -> None:
+def open_privately(steps: Steps, path: str, page: str, shortcut: str = "l",
+                   require_prompt: bool = False) -> None:
     """Opens a loopback page. A private window asks first, because the address is plain HTTP.
 
     The page replaces the one in the open tab (l). In a new tab (t) it covers the whole window.
@@ -50,6 +51,8 @@ def open_privately(steps: Steps, path: str, page: str, shortcut: str = "l") -> N
     started = time.time()
     browser.enter_address(browser.site.origin + path, shortcut)
     proceed = find(browser, "Continue with HTTP", "AXButton", timeout=5)
+    if require_prompt:
+        steps.check(f"{page}: private window prompts before loading HTTP", proceed is not None)
     if proceed:
         steps.shoot("http-question")
         press(browser, "Continue with HTTP", "AXButton")
@@ -58,17 +61,40 @@ def open_privately(steps: Steps, path: str, page: str, shortcut: str = "l") -> N
     time.sleep(1)
 
 
-def page_is_in_place(browser: Browser) -> tuple[bool, dict]:
-    """Whether the front window's page leaves its own tab rows and toolbar free."""
+def target_window(browser: Browser, private: bool = True) -> dict | None:
+    """The first AXWindow matching the private/regular kind."""
     for window in browser.desktop.tree(browser.pid).get("children", []):
-        parts = [node for node in walk(window) if "frame" in node]
-        page = next((node["frame"] for node in parts if node.get("role") == "AXWebArea"), None)
-        address = next((node["frame"] for node in parts if node.get("identifier") == "browser.chrome.address"), None)
-        row = next((node["frame"] for node in parts if node.get("identifier", "").startswith(TAB)), None)
-        if window.get("role") == "AXWindow" and page and address and row:
-            free = page["x"] >= row["x"] + row["width"] and page["y"] >= address["y"] + address["height"]
-            return free, {"page": page, "tab row": row, "address": address}
-    return False, {"page": None}
+        if window.get("role") != "AXWindow":
+            continue
+        is_private = any(node.get("identifier") == MARKER for node in walk(window))
+        if is_private == private:
+            return window
+    return None
+
+
+def page_is_in_place(browser: Browser, private: bool = True, expected_title: str | None = None) -> tuple[bool, dict]:
+    """Whether the target window's page leaves its own tab rows and toolbar free."""
+    window = target_window(browser, private=private)
+    if not window:
+        return False, {"window": None, "private": private}
+    parts = [node for node in walk(window) if "frame" in node]
+    web_areas = [node for node in parts if node.get("role") == "AXWebArea"]
+    if expected_title:
+        page_node = next((node for node in web_areas if expected_title in (node.get("title") or "")), None)
+    else:
+        page_node = web_areas[0] if web_areas else None
+    address_node = next((node for node in parts if node.get("identifier") == "browser.chrome.address"), None)
+    row_nodes = [node for node in parts if node.get("identifier", "").startswith(TAB)]
+    if page_node and address_node and row_nodes:
+        page, address, row = page_node["frame"], address_node["frame"], row_nodes[0]["frame"]
+        free = (page["width"] > 0 and page["height"] > 0
+                and page["x"] >= row["x"] + row["width"]
+                and page["y"] >= address["y"] + address["height"])
+        return free, {"page": page, "page title": page_node.get("title"),
+                      "tab row": row, "address": address, "private": private}
+    return False, {"page": page_node and page_node.get("frame"),
+                   "web areas": [node.get("title") for node in web_areas],
+                   "private": private}
 
 
 def put_page_in_place(steps: Steps) -> str:
@@ -86,22 +112,39 @@ def put_page_in_place(steps: Steps) -> str:
                 "switching tabs with Control-Tab": next_and_previous_tab,
                 "zooming the window": lambda: press_key(steps.browser, "m", "cmd+ctrl")}
     for name, action in attempts.items():
-        if page_is_in_place(steps.browser)[0]:
+        if page_is_in_place(steps.browser, private=True)[0]:
             break
         action()
         time.sleep(1.5)
         steps.shoot("after-" + name.replace(" ", "-"))
-        if page_is_in_place(steps.browser)[0]:
+        if page_is_in_place(steps.browser, private=True)[0]:
             return name
     return "nothing"
 
 
-def check_page_place(steps: Steps, name: str) -> None:
+def check_page_place(steps: Steps, name: str, expected_title: str | None = None,
+                     expected_url: str | None = None) -> None:
     """A page over the toolbar also hides the private window's controls, so the rest needs a way back."""
-    in_place, frames = page_is_in_place(steps.browser)
+    browser = steps.browser
+    in_place, frames = page_is_in_place(browser, private=True, expected_title=expected_title)
     steps.shoot("page-place")
     if not steps.check(f"{name}: the page leaves the sidebar and toolbar visible", in_place, frames):
         steps.evidence.save(steps.case, f"{name}-recovery.json", put_page_in_place(steps))
+    if expected_url or expected_title:
+        window = target_window(browser, private=True)
+        parts = [node for node in walk(window) if "frame" in node] if window else []
+        if expected_url:
+            address_node = next((node for node in parts if node.get("identifier") == "browser.chrome.address"), None)
+            addr_text = address_node and (address_node.get("label") or address_node.get("value") or "")
+            steps.check(f"{name}: address bar shows the confirmed URL",
+                        bool(addr_text and expected_url in addr_text),
+                        {"expected": expected_url, "actual": addr_text})
+        if expected_title:
+            tab_labels = [node.get("label") or node.get("title") or ""
+                          for node in parts if node.get("identifier", "").startswith(TAB)]
+            steps.check(f"{name}: sidebar lists the tab",
+                        any(expected_title in label for label in tab_labels),
+                        {"expected": expected_title, "tabs": tab_labels})
 
 
 def private_account(steps: Steps, page: str) -> dict | None:
@@ -136,18 +179,22 @@ def page_layout(steps: Steps) -> None:
     """An HTTPS page opens at once; an HTTP page opens after a question. Both belong in the page area."""
     browser = steps.browser
     browser.open("/titled.html?name=regular-place", "regular-place")
-    in_place, frames = page_is_in_place(browser)
+    in_place, frames = page_is_in_place(browser, private=False, expected_title="Page regular-place")
     steps.check("control: a regular window's page leaves the sidebar and toolbar visible", in_place, frames)
     open_private_window(steps)
     browser.enter_address("https://example.com/")
     if find(browser, "Example Domain", "AXWebArea", timeout=15):
-        check_page_place(steps, "https page")
+        check_page_place(steps, "https page", expected_title="Example Domain")
     else:
         steps.not_tested("https page: the page leaves the sidebar and toolbar visible", "example.com did not load")
-    open_privately(steps, "/titled.html?name=private-same-tab", "private-same-tab")
-    check_page_place(steps, "http page in the open tab")
-    open_privately(steps, "/titled.html?name=private-new-tab", "private-new-tab", "t")
-    check_page_place(steps, "http page in a new tab")
+    same_path = "/titled.html?name=private-same-tab"
+    open_privately(steps, same_path, "private-same-tab", require_prompt=True)
+    check_page_place(steps, "http page in the open tab", expected_title="Page private-same-tab",
+                     expected_url=browser.site.origin + same_path)
+    new_path = "/titled.html?name=private-new-tab"
+    open_privately(steps, new_path, "private-new-tab", "t", require_prompt=True)
+    check_page_place(steps, "http page in a new tab", expected_title="Page private-new-tab",
+                     expected_url=browser.site.origin + new_path)
     close_window(steps)
 
 

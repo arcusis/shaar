@@ -130,7 +130,7 @@ final class NativeBrowserHost:
   private var miniWindowOrder: [String] = []
   private(set) var accountSignIns: [String: ProfileAccountSignIn] = [:]
   private(set) var profileOnboarding: ProfileOnboardingWindow?
-  private(set) var firstRunSetup: FirstRunSetupWindow?
+  var firstRunSetup: FirstRunSetupWindow?
   private let firstRunMarker: URL?
   private var awaitingWorkspaceReveal = false
   private(set) var pendingURLs: [URL] = []
@@ -1369,6 +1369,11 @@ final class NativeBrowserHost:
   func applicationShouldHandleReopen(
     _ sender: NSApplication, hasVisibleWindows flag: Bool
   ) -> Bool {
+    if firstRunSetup != nil || LaunchExperience.shared.isPresenting {
+      reopenApplication()
+      return false
+    }
+    guard !flag else { return true }
     reopenApplication()
     return false
   }
@@ -1389,8 +1394,24 @@ final class NativeBrowserHost:
     }
   }
 
+  static func presentWindowForReopen(
+    _ window: NSWindow, presentation: Presentation,
+    deminiaturize: (NSWindow) -> Void = { $0.deminiaturize(nil) },
+    makeKeyAndOrderFront: (NSWindow) -> Void = { $0.makeKeyAndOrderFront(nil) }
+  ) {
+    guard presentation == .visible else { return }
+    if window.isMiniaturized { deminiaturize(window) }
+    makeKeyAndOrderFront(window)
+  }
+
   private func reopenApplication() {
     guard started, !startupFailed, !events.runtime.isQuitting else { return }
+    if firstRunSetup != nil || LaunchExperience.shared.isPresenting {
+      if let setup = firstRunSetup {
+        Self.presentWindowForReopen(setup.window, presentation: presentation)
+      }
+      return
+    }
     do {
       let context: NativeBrowserContext
       if let existing = workspace.workspace.focusedWindowID.flatMap({ contexts[$0] })
@@ -1404,10 +1425,7 @@ final class NativeBrowserHost:
         // Ignore the retired new-window preference when recovering the main window.
         context.store.sidebarIsVisible = true
       }
-      if presentation == .visible {
-        if context.window.isMiniaturized { context.window.deminiaturize(nil) }
-        context.window.makeKeyAndOrderFront(nil)
-      }
+      Self.presentWindowForReopen(context.window, presentation: presentation)
     } catch { report(error) }
   }
 

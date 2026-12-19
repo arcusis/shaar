@@ -44,7 +44,10 @@ func sessionState() -> [String: Any] {
     "locked": session?["CGSSessionScreenIsLocked"] as? Bool ?? false,
     "separateSpaces": NSScreen.screensHaveSeparateSpaces,
     "screens": NSScreen.screens.map {
-      ["frame": rectangle($0.frame), "visible": rectangle($0.visibleFrame), "scale": $0.backingScaleFactor]
+      [
+        "frame": rectangle($0.frame), "visible": rectangle($0.visibleFrame),
+        "scale": $0.backingScaleFactor,
+      ]
     },
     "frontmost": front?.localizedName ?? "",
     "frontmostPID": front?.processIdentifier ?? 0,
@@ -55,7 +58,10 @@ func displayModes() -> [[String: Int]] {
   let options = [kCGDisplayShowDuplicateLowResolutionModes: true] as CFDictionary
   let modes = CGDisplayCopyAllDisplayModes(CGMainDisplayID(), options) as? [CGDisplayMode] ?? []
   return modes.map {
-    ["width": $0.width, "height": $0.height, "pixelWidth": $0.pixelWidth, "pixelHeight": $0.pixelHeight]
+    [
+      "width": $0.width, "height": $0.height, "pixelWidth": $0.pixelWidth,
+      "pixelHeight": $0.pixelHeight,
+    ]
   }
 }
 
@@ -82,7 +88,9 @@ func windowList(onScreen: Bool) -> [[String: Any]] {
 
 /// sRGB values at points given in screen coordinates of a full-screen capture.
 func pixels(in path: String, at points: [CGPoint]) throws -> [[Int]] {
-  guard let image = NSImage(contentsOfFile: path)?.cgImage(forProposedRect: nil, context: nil, hints: nil),
+  guard
+    let image = NSImage(contentsOfFile: path)?.cgImage(
+      forProposedRect: nil, context: nil, hints: nil),
     let screen = NSScreen.screens.first,
     let context = CGContext(
       data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
@@ -144,7 +152,9 @@ func modifierFlags(_ names: String) throws -> CGEventFlags {
     "cmd": .maskCommand, "shift": .maskShift, "ctrl": .maskControl, "alt": .maskAlternate,
   ]
   return try names.split(separator: "+").reduce(into: []) { flags, name in
-    guard let flag = known[String(name)] else { throw Failure(description: "Unknown modifier \(name)") }
+    guard let flag = known[String(name)] else {
+      throw Failure(description: "Unknown modifier \(name)")
+    }
     flags.insert(flag)
   }
 }
@@ -242,7 +252,8 @@ final class Watcher {
   func run() {
     watchWorkspace()
     watchAccessibility()
-    Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] _ in self?.poll() }
+    Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] _ in self?.poll()
+    }
     emit("watching", ["pid": Int(pid)])
     RunLoop.main.run()
   }
@@ -251,7 +262,8 @@ final class Watcher {
     let center = NSWorkspace.shared.notificationCenter
     for name in [
       NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification,
-      NSWorkspace.didDeactivateApplicationNotification, NSWorkspace.didLaunchApplicationNotification,
+      NSWorkspace.didDeactivateApplicationNotification,
+      NSWorkspace.didLaunchApplicationNotification,
       NSWorkspace.didTerminateApplicationNotification,
     ] {
       center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
@@ -375,7 +387,9 @@ func run(_ arguments: [String]) throws {
     try printJSON(tree(application, depth: Int(number(arguments[2])), budget: &budget))
   case ("pixels", 4...) where arguments.count.isMultiple(of: 2):
     let values = try arguments.dropFirst(2).map(number)
-    let points = stride(from: 0, to: values.count, by: 2).map { CGPoint(x: values[$0], y: values[$0 + 1]) }
+    let points = stride(from: 0, to: values.count, by: 2).map {
+      CGPoint(x: values[$0], y: values[$0 + 1])
+    }
     try printJSON(pixels(in: arguments[1], at: points))
   case ("activate", 2):
     let application = NSRunningApplication(processIdentifier: try process(arguments[1]))

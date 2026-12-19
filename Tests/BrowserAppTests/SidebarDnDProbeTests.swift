@@ -936,7 +936,8 @@ extension SidebarDnDProbeTests {
     let initialSpace = store.session.selectedSpaceID
     let otherSpace = try #require(store.session.spaces.first { $0.id != initialSpace })
     _ = store.session.open(URL(string: "https://first.example")!)
-    let second = try #require(store.session.open(URL(string: "https://second.example")!))
+    let openedSecond = store.session.open(URL(string: "https://second.example")!)
+    let second = try #require(openedSecond)
     let mounted = OffscreenSidebarMount(store: store, reduced: true)
     defer { mounted.close() }
     try await mounted.settle()

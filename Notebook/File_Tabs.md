@@ -20,8 +20,16 @@ Default `shaar_tab_open` keeps calling `shaar::navigation::ValidateURL` and `Nav
 
 Private windows reject `file:` URLs at the bridge boundary (`ChromiumPrivateBrowsing.mm`) and in `SHAAR_OP_TAB_NAVIGATE`, so local files are never opened inside private windows.
 
+## Engine Finder drop handling
+
+Patch `0192-shaar-finder-drop-handling.patch` aligns Chromium 157's macOS drop pipeline with Shaar's embedded window model ([#3992](https://github.com/arcusis/shaar/issues/3992)):
+
+- Restores `document_is_handling_drag = true` and `WebContentsDelegate::HandleDragEnded()` in `ChromeWebContentsViewDelegateViewsMac::OnPerformingDrop`, which `ungoogled-chromium`'s `fix-building-without-safebrowsing.patch` stripped when removing `HandleOnPerformingDrop`. Without `document_is_handling_drag = true`, `DropDataToDragData` sets `force_default_action = true` and Blink skips DOM `drop`.
+- Stops `WebDragBookmarkHandlerMac::OnDrop()` from calling `BrowserWindow::Show()` on Chromium's hidden `BrowserNativeWidgetWindow` under `--shaar-embedder`, activating only a visible, non-miniaturized host `NSWindow` of the `WebContents` instead.
+- Resets cached drop state in `WebDragDest` before invoking `OnPerformingDrop` and queues `RenderWidgetHostImpl::DragTargetDrop` before `WebDragDestDelegate::OnDrop()` so window activation cannot race ahead of the renderer drop IPC.
+
 ## Tests
 
-`FileTabSessionTests` (BrowserCore) covers validation, rejected schemes, the session file round trip, pins, closed tabs and transfer. `FileTabStoreTests` (BrowserApp) routes each entry point to an open tab, checks the private window, resolution, release and refresh.
+`FileTabSessionTests` (BrowserCore) covers validation, rejected schemes, the session file round trip, pins, closed tabs and transfer. `FileTabStoreTests` (BrowserApp) routes each entry point to an open tab, checks the private window, resolution, release and refresh. `ShaarFinderDropTest` (`shaar_layer_unittests`) and `Tests/ShaarEngineSourceBuildTests/test_finder_drop_handling_patch.py` cover the engine patch and manifest invariants.
 
 Related: [[Engine_MAS_Build]], [[Session_Durability]].

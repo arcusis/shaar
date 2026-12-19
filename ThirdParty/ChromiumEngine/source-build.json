@@ -49,9 +49,9 @@
   },
   "layer": {
     "path": "ThirdParty/ChromiumEngine/layer",
-    "sha256": "43ead9576b3b9eda4f7fc45aa04ab39d28d46393cb71f0324cdf2699bddc43f0",
+    "sha256": "2eb68056135191503d285d030f6ca8505a04a0de21aa99c6e4e4462bc7ebcfa6",
     "files": {
-      "chrome/browser/shaar/BUILD.gn": "b630f6f10d1817cb2f2c7dd3b4423d7118b50ec08251d6ff79a0bde1c2a5ef2e",
+      "chrome/browser/shaar/BUILD.gn": "75dd7ec2ce80be202d397ac9681121b36447885036a273dba3223d5a7c46f830",
       "chrome/browser/shaar/bookmarks/shaar_bookmarks.cc": "da94500fa2d7b3106d58dcf3afc2f46072c6cc57a6e1868d1cdd132cafa714fd",
       "chrome/browser/shaar/bookmarks/shaar_bookmarks.h": "15cd5f6fc6ee7c998f5c04e8e0bb9e6c9d5c276cd7ab810a22b83c6ef849cdb5",
       "chrome/browser/shaar/bookmarks/shaar_bookmarks_lifecycle_adapter.cc": "02f28526c3d8d14b9efc59973dd8269650d079613085f4d910c2901aba020de7",
@@ -181,6 +181,7 @@
       "chrome/browser/shaar/testing/shaar_test_main.cc": "b7cd3540b4d5850e5be72203538e5cf17c8362343d8ba89171faf016a08bdfcc",
       "chrome/browser/shaar/webshare/shaar_webshare.cc": "7bc5a6a630253986a3d6763f9cda971db8d8050b5b67d24965b9e07064bbff8e",
       "chrome/browser/shaar/webshare/shaar_webshare.h": "43b2e7a399143b1df8597dfa205029eca14cd33459a3d79261a07877a3db0061",
+      "chrome/browser/shaar/windows_tabs/shaar_finder_drop_unittest.mm": "e565056d6ea41646ff85ef820800388ebaaaab41186428ba757263a4e9300bbf",
       "chrome/browser/shaar/windows_tabs/shaar_page_view_binding.h": "41177ab917b6f53e36e72fa738c03d8dceabb0b87d566cdec738cb86d54b5b1a",
       "chrome/browser/shaar/windows_tabs/shaar_page_view_binding.mm": "8a6d76eb408e18cf2e62f36219eb3c6ca59b4cab5177c2aea5f1fc7511868674",
       "chrome/browser/shaar/windows_tabs/shaar_page_view_host.h": "5a3e891308a4132654c9a0fa8ddd5db275612634147bc3255d9b942a72855859",
@@ -739,6 +740,10 @@
     {
       "file": "ThirdParty/ChromiumEngine/patches/0191-shaar-mic-channels-without-audio-unit.patch",
       "sha256": "8e8261c521fc90b7f90f74085df5b666dccee80c73dab6f291ad396bb462b829"
+    },
+    {
+      "file": "ThirdParty/ChromiumEngine/patches/0192-shaar-finder-drop-handling.patch",
+      "sha256": "6a23a232cf4ae87cf9ad93c560be38bb103e71f19ece21c5143a098603286da8"
     }
   ],
   "devtoolsFrontend157": {

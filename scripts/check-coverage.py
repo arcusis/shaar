@@ -47,6 +47,8 @@ UNIT_COVERAGE_EXCLUDES = {
     ("ShaarVerification", "GlobalExtensionInstallProbe.swift"),
     # Payment sheets need a staged engine, a loopback checkout page and an invisible surface.
     ("ShaarVerification", "PaymentProbe.swift"),
+    # Popup bounds and Document Picture-in-Picture need an engine with ABI minor 25.
+    ("ShaarVerification", "PopupWindowProbe.swift"),
     # The surface guard swizzles AppKit window ordering for a whole hidden engine run.
     ("ShaarVerification", "ProbeSurfaceGuard.swift"),
     # The screen-sharing picker and unrouted-cancel proof needs a staged engine (ABI minor 22).

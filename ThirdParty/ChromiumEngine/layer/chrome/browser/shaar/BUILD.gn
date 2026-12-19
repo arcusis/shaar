@@ -218,6 +218,7 @@ source_set("engine") {
     # END storage_keychain
     "//content/public/browser",
     # BEGIN media
+    "//chrome/browser/picture_in_picture",
     "//services/media_session/public/cpp",
     "//services/media_session/public/mojom",
     # END media

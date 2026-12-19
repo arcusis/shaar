@@ -7,8 +7,10 @@
 #include "chrome/browser/shaar/engine/shaar_event_bridge.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
 
+#include <cstddef>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <memory>
 #include <unordered_map>
 #include <vector>
@@ -16,6 +18,8 @@
 #include "base/files/file_path.h"
 #include "content/public/browser/save_page_type.h"
 #include "testing/gtest/include/gtest/gtest.h"
+#include "third_party/blink/public/mojom/window_features/window_features.mojom.h"
+#include "ui/gfx/geometry/rect.h"
 #include "url/gurl.h"
 
 namespace shaar::windows_tabs {
@@ -799,6 +803,171 @@ TEST(ShaarWindowsTabsHandlersTest, SavePageRejectsBadArgumentsBeforeLookup) {
                                 SHAAR_SAVE_PAGE_SINGLE_FILE, &error),
             SHAAR_INVALID_ARGUMENT);
   EXPECT_EQ(error.code, SHAAR_INVALID_ARGUMENT);
+}
+
+blink::mojom::WindowFeatures Features(const gfx::Rect& bounds,
+                                      bool names_origin) {
+  blink::mojom::WindowFeatures features;
+  features.bounds = bounds;
+  features.has_x = names_origin;
+  features.has_y = names_origin;
+  features.has_width = true;
+  features.has_height = true;
+  features.is_popup = true;
+  return features;
+}
+
+struct SeenWindowRequest {
+  int legacy_calls = 0;
+  int bounded_calls = 0;
+  std::string type;
+  shaar_window_request request = {};
+};
+
+shaar_error_code ReplyWithWindow(char* buffer, size_t capacity, size_t* size) {
+  static constexpr std::string_view kWindow = "window-a";
+  if (capacity < kWindow.size())
+    return SHAAR_INVALID_ARGUMENT;
+  kWindow.copy(buffer, kWindow.size());
+  *size = kWindow.size();
+  return SHAAR_OK;
+}
+
+shaar_error_code SeeLegacyRequest(void* context, shaar_bytes, shaar_bytes type,
+                                  int, char* buffer, size_t capacity,
+                                  size_t* size) {
+  auto* seen = static_cast<SeenWindowRequest*>(context);
+  ++seen->legacy_calls;
+  seen->type.assign(type.data, type.size);
+  return ReplyWithWindow(buffer, capacity, size);
+}
+
+shaar_error_code SeeBoundedRequest(void* context,
+                                   const shaar_window_request* request,
+                                   char* buffer, size_t capacity,
+                                   size_t* size) {
+  auto* seen = static_cast<SeenWindowRequest*>(context);
+  ++seen->bounded_calls;
+  seen->type.assign(request->request_type.data, request->request_type.size);
+  seen->request = *request;
+  return ReplyWithWindow(buffer, capacity, size);
+}
+
+TEST(ShaarWindowsTabsHandlersTest, PopupBoundsKeepTheSizeAndPositionOfThePage) {
+  const auto bounds =
+      PopupBounds(WindowOpenDisposition::NEW_POPUP,
+                  Features(gfx::Rect(40, 60, 360, 600), true));
+  ASSERT_TRUE(bounds.has_value());
+  EXPECT_EQ(bounds->x, 40);
+  EXPECT_EQ(bounds->y, 60);
+  EXPECT_EQ(bounds->width, 360);
+  EXPECT_EQ(bounds->height, 600);
+  EXPECT_TRUE(bounds->has_origin);
+}
+
+TEST(ShaarWindowsTabsHandlersTest, PopupOriginCountsOnlyWhenThePageNamedIt) {
+  const gfx::Rect at_corner(0, 0, 360, 600);
+  EXPECT_FALSE(PopupBounds(WindowOpenDisposition::NEW_POPUP,
+                           Features(at_corner, false))->has_origin);
+  EXPECT_TRUE(PopupBounds(WindowOpenDisposition::NEW_POPUP,
+                          Features(at_corner, true))->has_origin);
+  EXPECT_TRUE(PopupBounds(WindowOpenDisposition::NEW_POPUP,
+                          Features(gfx::Rect(0, 25, 360, 600), false))
+                  ->has_origin);
+}
+
+TEST(ShaarWindowsTabsHandlersTest, OnlySizedPopupsCarryBounds) {
+  const auto features = Features(gfx::Rect(40, 60, 360, 600), true);
+  for (const auto disposition :
+       {WindowOpenDisposition::NEW_WINDOW, WindowOpenDisposition::SINGLETON_TAB,
+        WindowOpenDisposition::NEW_FOREGROUND_TAB,
+        WindowOpenDisposition::NEW_BACKGROUND_TAB}) {
+    EXPECT_FALSE(PopupBounds(disposition, features).has_value());
+  }
+  for (const gfx::Rect& unsized :
+       {gfx::Rect(), gfx::Rect(40, 60, 360, 0), gfx::Rect(40, 60, 0, 600)}) {
+    EXPECT_FALSE(PopupBounds(WindowOpenDisposition::NEW_POPUP,
+                             Features(unsized, true)).has_value());
+  }
+}
+
+TEST(ShaarWindowsTabsHandlersTest, PictureInPictureDocumentsAreNotTabs) {
+  EXPECT_FALSE(IsTabDisposition(WindowOpenDisposition::NEW_PICTURE_IN_PICTURE));
+  for (const auto disposition :
+       {WindowOpenDisposition::NEW_FOREGROUND_TAB,
+        WindowOpenDisposition::NEW_BACKGROUND_TAB,
+        WindowOpenDisposition::NEW_POPUP, WindowOpenDisposition::NEW_WINDOW,
+        WindowOpenDisposition::SINGLETON_TAB}) {
+    EXPECT_TRUE(IsTabDisposition(disposition));
+  }
+}
+
+TEST(ShaarWindowsTabsHandlersTest, AppWindowRequestDeliversBounds) {
+  const EngineHandle engine = MakeEngineHandle();
+  SeenWindowRequest seen;
+  engine->window_request_context = &seen;
+  engine->on_window_request = SeeLegacyRequest;
+  engine->on_bounded_window_request = SeeBoundedRequest;
+
+  std::string window;
+  const RequestedWindowBounds bounds = {40, 60, 360, 600, true};
+  ASSERT_TRUE(RequestAppWindow(engine.get(), "profile-a", "popup", true, bounds,
+                               &window));
+  EXPECT_EQ(window, "window-a");
+  EXPECT_EQ(seen.bounded_calls, 1);
+  EXPECT_EQ(seen.legacy_calls, 0);
+  EXPECT_EQ(seen.type, "popup");
+  EXPECT_EQ(seen.request.size, sizeof(shaar_window_request));
+  EXPECT_EQ(seen.request.user_gesture, 1);
+  EXPECT_EQ(seen.request.has_bounds, 1);
+  EXPECT_EQ(seen.request.has_origin, 1);
+  EXPECT_EQ(seen.request.x, 40);
+  EXPECT_EQ(seen.request.y, 60);
+  EXPECT_EQ(seen.request.width, 360);
+  EXPECT_EQ(seen.request.height, 600);
+
+  ASSERT_TRUE(RequestAppWindow(engine.get(), "profile-a", "normal", true,
+                               std::nullopt, &window));
+  EXPECT_EQ(seen.request.has_bounds, 0);
+  EXPECT_FALSE(RequestAppWindow(engine.get(), "profile-a", "popup", false,
+                                bounds, &window));
+  EXPECT_EQ(seen.bounded_calls, 2);
+}
+
+TEST(ShaarWindowsTabsHandlersTest, AppWithoutBoundedCallbackStillGetsRequests) {
+  const EngineHandle engine = MakeEngineHandle();
+  SeenWindowRequest seen;
+  engine->window_request_context = &seen;
+  std::string window;
+  const RequestedWindowBounds bounds = {40, 60, 360, 600, true};
+  EXPECT_FALSE(RequestAppWindow(engine.get(), "profile-a", "popup", true,
+                                bounds, &window));
+  engine->on_window_request = SeeLegacyRequest;
+  ASSERT_TRUE(RequestAppWindow(engine.get(), "profile-a", "popup", true, bounds,
+                               &window));
+  EXPECT_EQ(window, "window-a");
+  EXPECT_EQ(seen.legacy_calls, 1);
+}
+
+TEST(ShaarWindowsTabsHandlersTest, OlderConfigLeavesBoundedCallbackUnset) {
+  static constexpr char kDataRoot[] = ".";
+  shaar_config config = {};
+  config.size = offsetof(shaar_config, on_bounded_window_request);
+  config.requested_major = SHAAR_ENGINE_ABI_MAJOR;
+  config.data_root = {kDataRoot, sizeof(kDataRoot) - 1};
+  config.on_event = [](void*, const shaar_event*) {};
+  config.on_window_request = SeeLegacyRequest;
+  config.on_bounded_window_request = SeeBoundedRequest;
+  for (const bool covers_field : {false, true}) {
+    if (covers_field)
+      config.size = sizeof(config);
+    shaar_engine* engine = nullptr;
+    shaar_error error = {.size = sizeof(shaar_error)};
+    ASSERT_EQ(shaar_engine_create(&config, &engine, &error), SHAAR_OK);
+    EXPECT_EQ(engine->on_window_request, SeeLegacyRequest);
+    EXPECT_EQ(engine->on_bounded_window_request != nullptr, covers_field);
+    shaar_engine_release(engine);
+  }
 }
 
 }  // namespace

@@ -8,6 +8,7 @@
 #include <stdint.h>
 
 #include <deque>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -27,6 +28,7 @@ struct shaar_engine {
   void* event_context = nullptr;
   shaar_window_request_fn on_window_request = nullptr;
   void* window_request_context = nullptr;
+  shaar_bounded_window_request_fn on_bounded_window_request = nullptr;
   std::string data_root;
   std::string locale;
   uint64_t next_sequence = 0;
@@ -52,10 +54,24 @@ shaar_error_code EmitEvent(shaar_engine* engine,
                            shaar_bytes window_id,
                            shaar_bytes tab_id,
                            shaar_bytes payload_json);
+
+// What a page asked for in window.open(): its content size, and the window's
+// outer top-left corner when it named one.
+struct RequestedWindowBounds {
+  int x = 0;
+  int y = 0;
+  int width = 0;
+  int height = 0;
+  bool has_origin = false;
+};
+
+// Asks the app for a managed window. An app without the bounded callback still
+// gets the request, without its bounds.
 bool RequestAppWindow(shaar_engine* engine,
                       std::string_view profile_id,
                       std::string_view request_type,
                       bool user_gesture,
+                      const std::optional<RequestedWindowBounds>& bounds,
                       std::string* window_id);
 
 }  // namespace shaar

@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 #define SHAAR_ENGINE_ABI_MAJOR 1u
-#define SHAAR_ENGINE_ABI_MINOR 24u
+#define SHAAR_ENGINE_ABI_MINOR 25u
 #define SHAAR_EXPORT __attribute__((visibility("default")))
 
 typedef struct shaar_engine shaar_engine;
@@ -111,6 +111,31 @@ typedef shaar_error_code (*shaar_window_request_fn)(
     size_t buffer_capacity,
     size_t *window_id_size);
 
+/* ABI minor 25: a window request with the bounds a page gave window.open().
+ * Bounds are density-independent pixels in Chromium's screen coordinates: the
+ * origin is the primary display's top-left corner and y grows downwards. */
+typedef struct {
+  uint32_t size;
+  shaar_bytes profile_id;
+  shaar_bytes request_type;
+  int user_gesture;
+  int has_bounds;    /* width and height are the page's content size */
+  int has_origin;    /* x and y are the window's outer top-left corner */
+  int32_t x;
+  int32_t y;
+  int32_t width;
+  int32_t height;
+} shaar_window_request;
+
+/* Same contract as shaar_window_request_fn. The request and its strings are
+ * borrowed until the callback returns. */
+typedef shaar_error_code (*shaar_bounded_window_request_fn)(
+    void *context,
+    const shaar_window_request *request,
+    char *window_id_buffer,
+    size_t buffer_capacity,
+    size_t *window_id_size);
+
 typedef struct {
   uint32_t size;
   uint32_t requested_major;
@@ -122,6 +147,9 @@ typedef struct {
   /* ABI minor 13: optional embedder callback for user-initiated windows. */
   shaar_window_request_fn on_window_request;
   void *window_request_context;
+  /* ABI minor 25: optional, replaces on_window_request when set. It receives
+   * window_request_context too. */
+  shaar_bounded_window_request_fn on_bounded_window_request;
 } shaar_config;
 
 /* Exactly one pointer is set for a scoped operation. */

@@ -37,6 +37,15 @@ Each automatic request belongs to one document of one tab (#3784):
 
 Engine 59 (#3787) separates picture-in-picture polling from the deadline for a stalled browser thread, and Chromium reports the native window state as soon as it changes, even when the element sample is stale. Shaar keeps a confirmed automatic request alive long enough to see a paused player report its window, and still invalidates it on closure and navigation. On engine 58, browser delays of 2.2 and 2.3 seconds left an automatic window open after the user returned to the tab; engine 59 closes it.
 
+## Document Picture-in-Picture (#3947)
+
+`documentPictureInPicture.requestWindow()` opens Chromium's standalone floating window, with its origin bar, Back to Tab and Close. Tab adoption used to take the document's WebContents first and show it as a blank tab.
+
+- The engine turns on Chromium's `DocumentPipStandaloneWindow` feature (`shaar_lifecycle.cc`). Chromium's default window for these documents is a `Browser` window, which Shaar never shows. The feature is off by default upstream, so check it on every Chromium update.
+- Back to Tab, and `window.focus()` from the page, send a tab `activationRequested` event. The bridge delivers it to `onTabActivationRequest`, the same path the video window uses. Private tabs do not handle it yet, so Back to Tab does not bring a private window forward.
+- Chromium keeps one picture-in-picture window at a time. While a document window is open, the engine refuses `SHAAR_OP_MEDIA_ENTER_PIP` with `SHAAR_CONFLICT`, so an automatic video request cannot close it.
+- A tab with a document window stays awake.
+
 ## Verification
 
 `AutoPictureInPictureTests` and `SiteSettingKeyTests` cover state and host-key normalization. `MediaSessionProbe` checks tab and Space departure and return, per-site opt-out, rapid tab switches and engine picture-in-picture events against silent loopback media, and compares the fixture video, Chromium's report and the native controls. These checks use controlled pages. Physical multi-display transitions, a visible system picture-in-picture panel and signed-in streaming or meeting services are not covered. The visible per-site toggle lives in [[Site_Control_Center]].

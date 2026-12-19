@@ -41,6 +41,26 @@ typedef shaar_error_code (*ShaarShareReplyFunction)(const char *request_id, int 
 typedef shaar_error_code (*ShaarPrintReplyFunction)(const char *request_id, int accepted);
 typedef shaar_error_code (*ShaarExternalAppReplyFunction)(const char *request_id, int accepted);
 
+@implementation ARCRequestedWindowBounds
+- (instancetype)initWithContentSize:(NSSize)contentSize hasOrigin:(BOOL)hasOrigin
+                             origin:(NSPoint)origin {
+  if ((self = [super init])) {
+    _contentSize = contentSize;
+    _hasOrigin = hasOrigin;
+    _origin = origin;
+  }
+  return self;
+}
+@end
+
+ARCRequestedWindowBounds *ARCWindowBoundsFromRequest(const shaar_window_request *request) {
+  if (!request->has_bounds || request->width <= 0 || request->height <= 0) return nil;
+  return [[ARCRequestedWindowBounds alloc]
+      initWithContentSize:NSMakeSize(request->width, request->height)
+                hasOrigin:request->has_origin != 0
+                   origin:NSMakePoint(request->x, request->y)];
+}
+
 namespace {
 
 using ShaarSendEventIMP = void (*)(id, SEL, NSEvent *);
@@ -171,11 +191,12 @@ static NSError *ShaarResultError(const shaar_result *result, NSString *failure) 
   return [NSError errorWithDomain:@"org.arcusis.shaar.engine" code:code userInfo:info];
 }
 
-shaar_error_code ShaarWindowRequestCallback(
+shaar_error_code RequestAppWindow(
     void *context,
     shaar_bytes profile_id,
     shaar_bytes request_type,
     int user_gesture,
+    ARCRequestedWindowBounds *bounds,
     char *window_id_buffer,
     size_t buffer_capacity,
     size_t *window_id_size) {
@@ -186,12 +207,30 @@ shaar_error_code ShaarWindowRequestCallback(
   ARCShaarRuntime *runtime = (__bridge ARCShaarRuntime *)context;
   if (!runtime.onWindowRequest) return SHAAR_CANCELLED;
   NSString *windowID = runtime.onWindowRequest(
-      String(profile_id), String(request_type), YES);
+      String(profile_id), String(request_type), YES, bounds);
   NSData *bytes = [windowID dataUsingEncoding:NSUTF8StringEncoding];
   if (!bytes.length || bytes.length > buffer_capacity) return SHAAR_CANCELLED;
   std::memcpy(window_id_buffer, bytes.bytes, bytes.length);
   *window_id_size = bytes.length;
   return SHAAR_OK;
+}
+
+// Engines before ABI minor 25 call this one and send no bounds.
+shaar_error_code ShaarWindowRequestCallback(
+    void *context, shaar_bytes profile_id, shaar_bytes request_type, int user_gesture,
+    char *window_id_buffer, size_t buffer_capacity, size_t *window_id_size) {
+  return RequestAppWindow(context, profile_id, request_type, user_gesture, nil,
+                          window_id_buffer, buffer_capacity, window_id_size);
+}
+
+shaar_error_code ShaarBoundedWindowRequestCallback(
+    void *context, const shaar_window_request *request, char *window_id_buffer,
+    size_t buffer_capacity, size_t *window_id_size) {
+  if (window_id_size) *window_id_size = 0;
+  if (!request || request->size < sizeof(*request)) return SHAAR_INVALID_ARGUMENT;
+  return RequestAppWindow(context, request->profile_id, request->request_type,
+                          request->user_gesture, ARCWindowBoundsFromRequest(request),
+                          window_id_buffer, buffer_capacity, window_id_size);
 }
 
 shaar_error EmptyError() {
@@ -733,6 +772,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   config.event_context = (__bridge void *)self;
   config.on_window_request = ShaarWindowRequestCallback;
   config.window_request_context = (__bridge void *)self;
+  config.on_bounded_window_request = ShaarBoundedWindowRequestCallback;
   shaar_error error = EmptyError();
   // Verification builds alone enable the engine's mock keychain and test fixtures.
 #if defined(SHAAR_VERIFICATION)
@@ -1241,6 +1281,15 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
         CFGetTypeID((__bridge CFTypeRef)active) == CFBooleanGetTypeID() &&
         self.onTabFullscreenChanged)
       self.onTabFullscreenChanged(tabID, [active boolValue]);
+    return;
+  }
+  if ([kind isEqualToString:@"activationRequested"]) {
+    NSString *reason = payload[@"reason"];
+    if ([payload[@"schemaVersion"] isEqual:@1] && _shaarTabs[tabID] &&
+        [profileID isEqualToString:_shaarTabProfiles[tabID]] &&
+        [String(event->window_id) isEqualToString:_shaarTabWindows[tabID]] &&
+        [reason isKindOfClass:NSString.class] && self.onTabActivationRequest)
+      self.onTabActivationRequest(tabID, reason);
     return;
   }
   if ([kind isEqualToString:@"lifecycle"]) {

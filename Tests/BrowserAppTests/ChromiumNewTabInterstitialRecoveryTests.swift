@@ -504,6 +504,8 @@ private final class InterstitialRecoveryRuntime: ARCChromiumRuntime, @unchecked 
 
   override func refreshDownloads(forProfileID profileID: String) {}
 
+  override func endDeveloperSession(forTabID tabID: String, profileID: String, windowID: String) {}
+
   override func bookmarks(
     forProfileID profileID: String,
     completion: @escaping @MainActor @Sendable ([AnyHashable: Any]?, Error?) -> Void

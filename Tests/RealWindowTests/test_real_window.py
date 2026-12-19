@@ -241,6 +241,14 @@ class SelectionTests(unittest.TestCase):
             {"name": "files", "scenarios": "downloads"},
         ])
 
+    def test_runner_defaults_to_macos_26_and_validates_choices(self):
+        self.assertEqual(select_runs.runner_for(""), "macos-26")
+        self.assertEqual(select_runs.runner_for("  "), "macos-26")
+        self.assertEqual(select_runs.runner_for("macos-26"), "macos-26")
+        self.assertEqual(select_runs.runner_for("xcode-27"), "xcode-27")
+        with self.assertRaises(ValueError):
+            select_runs.runner_for("macos-15")
+
     def test_merged_shard_verification_enforces_completeness(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

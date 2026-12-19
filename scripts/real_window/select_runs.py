@@ -24,6 +24,8 @@ BUILDS = ROOT / "Tests/RealWindowTests/builds.json"
 HARNESS = (".github/workflows/real-window.yml", "scripts/real_window/", "Tests/RealWindowTests/")
 SCENARIO = re.compile(r"scripts/real_window/scenarios/(\w+)\.py")
 PAGE = "Tests/RealWindowTests/pages/"
+DEFAULT_RUNNER = "macos-26"
+ALLOWED_RUNNERS = ("macos-26", "xcode-27")
 
 # Fixed shards keep each macOS job well inside its 60-minute budget and isolate side effects:
 # notifications runs before permissions (so Notification Center starts before permission tests),
@@ -67,6 +69,14 @@ def shards_for(selected: list[str], available: set[str]) -> list[dict[str, str]]
     return result
 
 
+def runner_for(requested: str) -> str:
+    """Validates the runner label, defaulting empty (pull_request) input to macos-26."""
+    label = requested.strip() or DEFAULT_RUNNER
+    if label not in ALLOWED_RUNNERS:
+        raise ValueError(f"unknown runner {label!r}; expected one of {', '.join(ALLOWED_RUNNERS)}")
+    return label
+
+
 def changed_paths(base: str) -> list[str]:
     output = subprocess.run(["git", "diff", "--name-only", "-z", f"{base}...HEAD"], cwd=ROOT,
                             check=True, capture_output=True, text=True).stdout
@@ -78,6 +88,7 @@ def main() -> None:
     parser.add_argument("--base", default="")
     parser.add_argument("--scenarios", default="")
     parser.add_argument("--build", default="")
+    parser.add_argument("--runner", default="")
     options = parser.parse_args()
     existing = {path.stem for path in (ROOT / "scripts/real_window/scenarios").glob("*.py")}
     if options.scenarios:
@@ -89,12 +100,14 @@ def main() -> None:
     shards = shards_for(selected, existing)
     chosen = ",".join(selected)
     full_run = not selected or set(selected) == existing
+    runner = runner_for(options.runner)
     builds = [options.build] if options.build not in ("", "both") else list(json.loads(BUILDS.read_text()))
     lines = [
         f"scenarios={chosen}",
         f"builds={json.dumps(builds)}",
         f"shards={json.dumps(shards)}",
         f"full_run={'true' if full_run else 'false'}",
+        f"runner={runner}",
     ]
     print("\n".join(lines))
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:

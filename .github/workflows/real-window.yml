@@ -23,12 +23,17 @@ on:
         type: choice
         options: [both, baseline, candidate]
         default: both
+      runner:
+        description: macOS runner label for the test shards
+        type: choice
+        options: [macos-26, xcode-27]
+        default: macos-26
 
 permissions:
   contents: read
 
 concurrency:
-  group: real-window-${{ github.event_name }}-${{ github.ref }}-${{ inputs.candidate_run }}-${{ inputs.scenarios }}-${{ inputs.build }}
+  group: real-window-${{ github.event_name }}-${{ github.ref }}-${{ inputs.candidate_run }}-${{ inputs.scenarios }}-${{ inputs.build }}-${{ inputs.runner }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -41,6 +46,7 @@ jobs:
       builds: ${{ steps.select.outputs.builds }}
       shards: ${{ steps.select.outputs.shards }}
       full_run: ${{ steps.select.outputs.full_run }}
+      runner: ${{ steps.select.outputs.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -51,11 +57,12 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           SCENARIOS: ${{ inputs.scenarios }}
           BUILD: ${{ inputs.build }}
-        run: python3 scripts/real_window/select_runs.py --base "$BASE" --scenarios "$SCENARIOS" --build "$BUILD"
+          RUNNER: ${{ inputs.runner }}
+        run: python3 scripts/real_window/select_runs.py --base "$BASE" --scenarios "$SCENARIOS" --build "$BUILD" --runner "$RUNNER"
   test:
     name: Real window (${{ matrix.build }} / ${{ matrix.shard.name }})
     needs: select
-    runs-on: macos-26
+    runs-on: ${{ needs.select.outputs.runner }}
     timeout-minutes: 60
     permissions:
       contents: read

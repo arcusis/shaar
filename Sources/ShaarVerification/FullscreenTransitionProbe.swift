@@ -11,9 +11,9 @@ import Foundation
 @testable import ArcusisBrowser
 
 /// Website fullscreen while macOS animates the window (#3955). An unmuted playing video asks for
-/// fullscreen, and the window reports that it is covered or on another Space during the native
-/// transition. The page must stay fullscreen. A later, real departure must still open
-/// picture-in-picture, which proves the video was eligible all along.
+/// fullscreen, and the window reports what a real one did: it is covered and on another Space during
+/// the native transition, and still covered for a moment after it. The page must stay fullscreen. A
+/// later, real departure must still open picture-in-picture, which proves the video was eligible.
 ///
 /// The page, Chromium, the browser host, its window observers and its fullscreen presentation are
 /// real. The window's AppKit state and its transition are simulated, because a hidden window
@@ -21,6 +21,9 @@ import Foundation
 @MainActor
 final class FullscreenTransitionProbe {
   private static let players = ["div", "video", "iframe"]
+  private static let cases: [(departure: SimulatedDeparture, arrival: SimulatedArrival)] = [
+    (.covered, .measured), (.otherSpace, .slow),
+  ]
   /// Longer than the 150 ms the app lets window reports settle, plus the time a page needs to
   /// open picture-in-picture.
   private static let settle = Duration.seconds(2)
@@ -115,8 +118,9 @@ final class FullscreenTransitionProbe {
     store.bindHTMLFullscreen(context.htmlFullscreen)
     let window = try SimulatedFullscreenWindow(context.window)
     for player in Self.players {
-      for departure in SimulatedDeparture.allCases {
+      for (departure, arrival) in Self.cases {
         step = "\(player)-\(departure.rawValue)"
+        window.arrival = arrival
         results.append(try await exercise(player, departure, window: window))
       }
     }
@@ -125,18 +129,20 @@ final class FullscreenTransitionProbe {
   private func exercise(
     _ player: String, _ departure: SimulatedDeparture, window: SimulatedFullscreenWindow
   ) async throws -> [String: Any] {
-    var report: [String: Any] = ["player": player, "departure": departure.rawValue]
+    var report: [String: Any] = [
+      "player": player, "departure": departure.rawValue,
+      "arrivalMilliseconds": window.arrival.rawValue,
+    ]
     let tab = try await open(player, name: step)
     try await click(tab, "start playback")
     report["eligible"] = await wait(seconds: 15) { self.isEligible(tab) }
 
-    window.transitionDeparture = departure
     let entries = window.entries
     try await click(tab, "enter fullscreen")
     report["granted"] = await wait(seconds: 10) { self.store.isHTMLFullscreen }
     window.setOnScreen(true)
     report["transitioned"] = await wait(seconds: 5) {
-      window.entries == entries + 1 && !window.isTransitioning
+      window.entries == entries + 1 && !window.isAnimating
     }
     try await Task.sleep(for: Self.settle)
     let held = await page(tab)
@@ -175,7 +181,7 @@ final class FullscreenTransitionProbe {
   /// Returns the window to the state the next case starts from, and stops this page's video.
   private func restore(_ tab: UUID, window: SimulatedFullscreenWindow) async throws {
     store.exitHTMLFullscreen()
-    let left = await wait(seconds: 10) { !window.isTransitioning && !window.isFullscreen }
+    let left = await wait(seconds: 10) { !window.isAnimating && !window.isFullscreen }
     guard left else { throw Failure("The window did not leave fullscreen.") }
     _ = await evaluate(tab, "(()=>{window.stopPlayback();return true})()")
     window.setOnScreen(false)
@@ -244,7 +250,6 @@ final class FullscreenTransitionProbe {
   private func writeReport() {
     var report: [String: Any] = [
       "probeMode": "fullscreen-transition",
-      "transitionMilliseconds": SimulatedFullscreenWindow.transitionMilliseconds,
       "cases": results,
       "onScreenWindows": onScreenWindows,
       "step": step,

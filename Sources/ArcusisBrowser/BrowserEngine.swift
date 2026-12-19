@@ -41,7 +41,8 @@ final class BrowserEngine {
   let windowID: String
   private let callbacks: BrowserRuntimeClient
   let autoPictureInPicture: AutoPictureInPicture
-  @ObservationIgnored var pictureInPictureSettleTask: Task<Void, Never>?
+  @ObservationIgnored var windowPresence = WindowPresence()
+  @ObservationIgnored var windowPresenceRecheck: Task<Void, Never>?
   let pictureInPictureEnterGate = PictureInPictureEnterGate()
   let pictureInPictureControls = PictureInPictureControls()
   let savePromptPresenter = SavePromptPresenter()
@@ -297,7 +298,7 @@ final class BrowserEngine {
       self.savePromptPresenter.close()
       self.isClosed = true
       self.suspensionTask?.cancel()
-      self.pictureInPictureSettleTask?.cancel()
+      self.windowPresenceRecheck?.cancel()
       self.memoryPressureSource?.cancel()
       self.memoryPressureSource = nil
       self.cancelDelayedRefreshes()

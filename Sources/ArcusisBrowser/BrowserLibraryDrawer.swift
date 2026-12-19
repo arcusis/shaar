@@ -124,7 +124,7 @@ struct BrowserLibraryDrawer: View {
       engine.runtime.window(forID: engine.windowID)?.isKeyWindow == true,
       let id = store.session.selectedPage?.tab.id
     else { return }
-    engine.runtime.focusTabID(id.uuidString)
+    engine.focusPage(id)
   }
 
   private var spacesContent: some View {

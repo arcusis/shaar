@@ -112,6 +112,8 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
   private let usesPrimaryWindow: Bool
   private let keyWindow: () -> NSWindow?
   private let floatingPages = FloatingPageWindows()
+  let appActivationRestorer = AppActivationKeyWindowRestorer()
+  private let locationPromptRestorer = LocationPromptWindowRestorer()
   private let screens: () -> [NSRect]
   private let runOpenFilePanel: (NSOpenPanel) -> NSApplication.ModalResponse
   /// Save offers that browser and mini windows show; follows the Settings switch.
@@ -188,6 +190,20 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     events.onQuitRequested = { [weak self] in self?.quitRequested() }
     events.onQuitCancelled = { [weak self] in self?.quitCancelled() }
     events.isUpdateRelaunchPending = { [weak self] in self?.updateRelaunchPending == true }
+    appActivationRestorer.candidateWindow = { [weak self] in
+      guard let self, !self.events.runtime.isQuitting else { return nil }
+      let managed =
+        self.contexts.values.map(\.window)
+        + self.miniWindows.values.map(\.window)
+        + self.privateWindowOwners.map(\.window)
+      let recent = self.appActivationRestorer.recentWindows(matching: managed)
+      let focused = self.workspace.workspace.focusedWindowID.flatMap { self.contexts[$0]?.window }
+      return AppActivationKeyWindowRestorer.selectCandidate(
+        preferred: focused, recent: recent, others: managed)
+    }
+    locationPromptRestorer.onWindowRestored = { [weak self] window in
+      self?.restorePageFocus(in: window)
+    }
   }
 
   isolated deinit {
@@ -398,6 +414,9 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
         self?.privateWindowSourceProfileID()
       })
     self.privateHost = privateHost
+    privateHost.onWindowDidBecomeKey = { [weak self] window in
+      self?.appActivationRestorer.recordKeyWindow(window)
+    }
     privateHost.installCallbacks()
     events.onWindowRequest = { [weak self] profile, type, userGesture in
       self?.requestedWindow(profile: profile, type: type, userGesture: userGesture)
@@ -461,6 +480,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     installMenus()
     if presentation == .visible {
       floatingPages.start()
+      appActivationRestorer.start()
       let showBrowserWindows = { [weak self] in
         guard let self else { return }
         for context in self.contexts.values where context.id != focused {
@@ -1116,6 +1136,8 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     }
     events.onQuitRequested = nil
     events.onQuitCancelled = nil
+    appActivationRestorer.stop()
+    locationPromptRestorer.cancel()
     if let shortcutMonitor { NSEvent.removeMonitor(shortcutMonitor) }
     shortcutMonitor = nil
     floatingPages.stop()
@@ -1409,9 +1431,18 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       let mini = try MiniBrowserController(
         events: events, target: target.store, targetWindow: target.window, url: url,
         destination: destination, presentsWindow: presentation == .visible,
-        savePromptKinds: savePromptKinds)
+        savePromptKinds: savePromptKinds,
+        onWindowDidBecomeKey: { [weak self] window in
+          self?.appActivationRestorer.recordKeyWindow(window)
+        })
       let id = mini.engine.windowID
       miniWindows[id] = mini
+      if presentation == .visible {
+        mini.engine.onLocationPermissionApproved = { [weak self, weak mini] in
+          guard let self, let window = mini?.window else { return }
+          self.locationPromptRestorer.arm(for: window)
+        }
+      }
       mini.onClosed = { [weak self] in self?.miniWindows[id] = nil }
       mini.onProfileChange = { [weak self, weak mini] destination, currentURL in
         guard let self, let mini,
@@ -1498,6 +1529,10 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       }
     }
     if presentation == .visible {
+      engine.onLocationPermissionApproved = { [weak self, weak window] in
+        guard let self, let window else { return }
+        self.locationPromptRestorer.arm(for: window)
+      }
       context.htmlFullscreen.attach(to: window)
       store.bindHTMLFullscreen(context.htmlFullscreen)
     }
@@ -1662,7 +1697,9 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
         MainActor.assumeIsolated {
           guard let self, let context else { return }
           do { try self.workspace.focusWindow(context.id) } catch { self.report(error) }
+          self.appActivationRestorer.recordKeyWindow(context.window)
           context.engine.handOffPictureInPicture()
+          context.engine.restorePageFocusIfNeeded()
         }
       })
     for name in [
@@ -1813,9 +1850,20 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     }
   }
 
+  private func restorePageFocus(in window: NSWindow) {
+    if let context = contexts.values.first(where: { $0.window === window }) {
+      context.engine.restorePageFocusIfNeeded()
+    } else if let mini = miniWindows.values.first(where: { $0.window === window }) {
+      mini.engine.restorePageFocusIfNeeded()
+    } else if let owner = privateWindowOwners.first(where: { $0.window === window }) {
+      owner.page.restorePageFocusIfNeeded()
+    }
+  }
+
   private func stopObserving(_ context: NativeBrowserContext) {
     context.htmlFullscreen.detach()
     context.engine.onHTMLFullscreenChanged = nil
+    context.engine.onLocationPermissionApproved = nil
     context.geometryTask?.cancel()
     context.geometryTask = nil
     context.engine.pictureInPictureSettleTask?.cancel()

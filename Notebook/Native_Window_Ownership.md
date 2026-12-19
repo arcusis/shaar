@@ -44,3 +44,11 @@ Picture-in-picture windows are Chromium's own and match no managed window, so ev
 The engine does not name the owner of a floating document, hence steps 2 and 3. If several windows could be the owner, there is none and page commands stay refused: a guess could open a private window's command in a regular profile.
 
 When a floating window closes while it has the keyboard, its owner gets it back, only if Shaar is the active app and the owner is visible in the current Space. See [[Keyboard_Commands]] for what each shortcut does.
+
+## Returning keyboard focus after notifications and system prompts (#4016, #4025)
+
+Chromium's outer `WebContentsViewCocoa` container does not accept first responder; its visible `RenderWidgetHostViewCocoa` child owns keyboard input. `PageFocusTarget` resolves that focusable descendant so `BrowserEngine.focusPage` and `PrivatePageSession.focusPage` move AppKit first responder directly to the page view rather than stalling on the non-focusable container.
+
+When Chromium activates an existing tab (such as after a notification click via `window.focus()` or `clients.focus()`), view reattachment in `restoreSelectedPageAfterActivation` and window reactivation on `NSWindow.didBecomeKeyNotification` restore first responder to the selected page when no overlay (`CommandPanel`, `PageFindBar`, sheet, library drawer, save prompt, extension popup, pending space deletion, pending private HTTP confirmation) or active non-page control (such as a sidebar text field or DevTools view) owns focus (#4016).
+
+When macOS activates Shaar with no key or modal window (`NSApplication.didBecomeActiveNotification`), `AppActivationKeyWindowRestorer` makes the most recently key eligible browser, Mini, or Private window on the active Space key, falling back to `workspace.focusedWindowID` and then any other eligible managed window. When a user approves a site's location request while macOS location authorization is `.notDetermined`, `LocationPromptWindowRestorer` observes CoreLocation's authorization transition and reactivates the requesting visible window once the system prompt completes, skipping restoration when a modal window is active and cancelling immediately if the user switches to another regular app (#4025). `WindowFocusRestorationTests` covers each path offscreen.

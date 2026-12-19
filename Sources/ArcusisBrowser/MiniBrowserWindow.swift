@@ -14,6 +14,8 @@ final class MiniBrowserController {
   private(set) var target: BrowserStore
   private(set) var targetWindow: NSWindow
   private let htmlFullscreen = HTMLFullscreenPresentation()
+  private var keyObserver: NSObjectProtocol?
+  private var onWindowDidBecomeKey: ((NSWindow) -> Void)?
   let profileID: UUID
   var destinationID: UUID
   private var moved = false
@@ -25,10 +27,12 @@ final class MiniBrowserController {
     destination: UUID? = nil, presentsWindow: Bool = true,
     savePromptKinds: @escaping SavePromptKindsProvider = {
       SavePromptPreferences.browserWindowKinds()
-    }
+    },
+    onWindowDidBecomeKey: ((NSWindow) -> Void)? = nil
   ) throws {
     self.target = target
     self.targetWindow = targetWindow
+    self.onWindowDidBecomeKey = onWindowDidBecomeKey
     let selected =
       target.session.spaces.first { $0.id == destination } ?? target.session.selectedSpace
     profileID = selected.profileID
@@ -65,8 +69,23 @@ final class MiniBrowserController {
       htmlFullscreen.attach(to: window)
       store.bindHTMLFullscreen(htmlFullscreen)
     }
+    keyObserver = NotificationCenter.default.addObserver(
+      forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated {
+        guard let self else { return }
+        self.onWindowDidBecomeKey?(self.window)
+        self.engine.restorePageFocusIfNeeded()
+      }
+    }
     engine.onClosed = { [weak self] _ in
       guard let self else { return }
+      if let keyObserver = self.keyObserver {
+        NotificationCenter.default.removeObserver(keyObserver)
+        self.keyObserver = nil
+      }
+      self.onWindowDidBecomeKey = nil
+      self.engine.onLocationPermissionApproved = nil
       self.htmlFullscreen.detach()
       self.store.onHTMLFullscreenChanged = nil
       if !self.moved,
@@ -84,6 +103,10 @@ final class MiniBrowserController {
       window.makeKeyAndOrderFront(nil)
     }
     initialized = true
+  }
+
+  isolated deinit {
+    if let keyObserver { NotificationCenter.default.removeObserver(keyObserver) }
   }
 
   var destinations: [BrowserSpace] {

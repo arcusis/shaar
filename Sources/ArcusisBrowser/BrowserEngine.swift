@@ -119,6 +119,7 @@ final class BrowserEngine {
   @ObservationIgnored var suspensionTask: Task<Void, Never>?
   @ObservationIgnored private var delayedRefreshTasks: [UUID: Task<Void, Never>] = [:]
   @ObservationIgnored var onProfileLoaded: ((UUID) -> Void)?
+  @ObservationIgnored var onLocationPermissionApproved: (() -> Void)?
   var onHTMLFullscreenChanged: ((Bool) -> Void)? {
     get { store?.onHTMLFullscreenChanged }
     set { store?.onHTMLFullscreenChanged = newValue }
@@ -204,16 +205,31 @@ final class BrowserEngine {
   func focusPage(_ tabID: UUID) {
     guard !isClosed, let store, !store.commandIsOpen, store.sheet == nil,
       store.pageFind == nil, store.libraryDrawerSection == nil, store.savePrompt == nil,
+      store.spacePendingDeletion == nil, store.privatePage?.pendingHTTP == nil,
+      extensionPanel == nil,
       store.session.selectedPage?.tab.id == tabID,
       runtime.windowID(forTabID: tabID.uuidString) == windowID,
       let view = runtime.view(forTabID: tabID.uuidString), let window = view.window,
-      window.isKeyWindow
+      window.isKeyWindow, window.attachedSheet == nil
     else { return }
-    let responderView = window.firstResponder as? NSView
-    if responderView?.isDescendant(of: view) != true {
-      window.makeFirstResponder(view)
-    }
     runtime.focusTabID(tabID.uuidString)
+    _ = PageFocusTarget.focus(view, in: window)
+  }
+
+  /// Restores keyboard focus to the selected page when the window is key with no active control
+  /// holding first responder (for example after a notification click or returning from another app).
+  func restorePageFocusIfNeeded() {
+    guard !isClosed, let store, !store.commandIsOpen, store.sheet == nil,
+      store.pageFind == nil, store.libraryDrawerSection == nil, store.savePrompt == nil,
+      store.spacePendingDeletion == nil, store.privatePage?.pendingHTTP == nil,
+      extensionPanel == nil,
+      let selected = store.session.selectedPage?.tab.id,
+      runtime.windowID(forTabID: selected.uuidString) == windowID,
+      let view = runtime.view(forTabID: selected.uuidString),
+      let window = view.window,
+      PageFocusTarget.shouldRestorePageFocus(in: window, pageView: view)
+    else { return }
+    focusPage(selected)
   }
 
   func navigateCurrentPage(to url: URL) -> Bool {
@@ -494,6 +510,9 @@ final class BrowserEngine {
       guard let self else { return }
       let request = self.pendingPermissionRequests.removeValue(forKey: id)
       let devices = accepted ? request.flatMap { self.store?.grantedMediaDevices(for: $0) } : nil
+      if accepted, request?.kinds.contains(.location) == true {
+        self.onLocationPermissionApproved?()
+      }
       self.events.resolveMedia(
         id, windowID: self.windowID, accepted: accepted, devices: devices ?? MediaDeviceChoice())
       guard accepted, let request, let store = self.store else { return }
@@ -1463,6 +1482,7 @@ final class BrowserEngine {
         let window = self.runtime.window(forID: self.windowID)
       else { return }
       _ = ChromiumPageContainerView.restoreSelectedPage(view, tabID: selected, in: window)
+      self.restorePageFocusIfNeeded()
     }
   }
 

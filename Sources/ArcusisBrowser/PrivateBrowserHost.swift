@@ -35,6 +35,8 @@ final class PrivateBrowserHost {
   private var contextsAwaitingRelease: Set<String> = []
   private var contextReleaseAttempts: [String: Int] = [:]
   private var contextReleaseRetryTask: Task<Void, Never>?
+  private var keyObservers: [String: NSObjectProtocol] = [:]
+  var onWindowDidBecomeKey: ((NSWindow) -> Void)?
   private var isDetached = false
 
   init(
@@ -197,6 +199,7 @@ final class PrivateBrowserHost {
       return
     }
     isDetached = true
+    onWindowDidBecomeKey = nil
     contextReleaseRetryTask?.cancel()
     contextReleaseRetryTask = nil
     runtime.onPrivateNavigationFailed = nil
@@ -231,6 +234,9 @@ final class PrivateBrowserHost {
   }
 
   private func retire(_ owner: Owner) {
+    if let observer = keyObservers.removeValue(forKey: owner.windowID) {
+      NotificationCenter.default.removeObserver(observer)
+    }
     owner.htmlFullscreen.detach()
     owner.store.onHTMLFullscreenChanged = nil
     owner.page.retireInspectors()
@@ -516,6 +522,14 @@ final class PrivateBrowserHost {
       htmlFullscreen: HTMLFullscreenPresentation(),
       hosting: hosting)
     owners[window] = owner
+    keyObservers[window] = NotificationCenter.default.addObserver(
+      forName: NSWindow.didBecomeKeyNotification, object: nativeWindow, queue: .main
+    ) { [weak self, weak page, weak nativeWindow] _ in
+      MainActor.assumeIsolated {
+        if let nativeWindow { self?.onWindowDidBecomeKey?(nativeWindow) }
+        page?.restorePageFocusIfNeeded()
+      }
+    }
     windowsByContext[context, default: []].insert(window)
     page.onEmpty = { [weak self] in
       guard let self, let owner = self.owners[window] else { return }

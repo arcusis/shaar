@@ -147,17 +147,31 @@ final class PrivatePageSession {
   }
 
   func focusPage(_ id: UUID) {
-    guard let store, !store.commandIsOpen, store.sheet == nil, store.pageFind == nil,
+    guard !isClosed, let store, !store.commandIsOpen, store.sheet == nil, store.pageFind == nil,
+      store.libraryDrawerSection == nil, store.savePrompt == nil,
+      store.spacePendingDeletion == nil, store.privatePage?.pendingHTTP == nil,
       store.session.selectedPage?.tab.id == id,
       let view = runtime.view(
         forPrivateTabID: id.uuidString, windowID: windowID, contextID: contextID),
-      let window = view.window, window.isKeyWindow
+      let window = view.window, window.isKeyWindow, window.attachedSheet == nil
     else { return }
-    let responderView = window.firstResponder as? NSView
-    if responderView?.isDescendant(of: view) != true {
-      window.makeFirstResponder(view)
-    }
     _ = runtime.focusPrivateTabID(id.uuidString, windowID: windowID, contextID: contextID)
+    _ = PageFocusTarget.focus(view, in: window)
+  }
+
+  /// Restores keyboard focus to the selected private page when the window is key with no active
+  /// control holding first responder.
+  func restorePageFocusIfNeeded() {
+    guard !isClosed, let store, !store.commandIsOpen, store.sheet == nil, store.pageFind == nil,
+      store.libraryDrawerSection == nil, store.savePrompt == nil,
+      store.spacePendingDeletion == nil, store.privatePage?.pendingHTTP == nil,
+      let selected = store.session.selectedPage?.tab.id,
+      let view = runtime.view(
+        forPrivateTabID: selected.uuidString, windowID: windowID, contextID: contextID),
+      let window = view.window,
+      PageFocusTarget.shouldRestorePageFocus(in: window, pageView: view)
+    else { return }
+    focusPage(selected)
   }
 
   func navigate(_ id: UUID, to url: URL) -> Bool {
@@ -249,6 +263,7 @@ final class PrivatePageSession {
           forPrivateWindowID: self.windowID, contextID: self.contextID)
       else { return }
       _ = ChromiumPageContainerView.restoreSelectedPage(view, tabID: selected, in: window)
+      self.restorePageFocusIfNeeded()
     }
   }
 

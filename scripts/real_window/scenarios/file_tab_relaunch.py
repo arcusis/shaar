@@ -95,7 +95,11 @@ def current_address(browser: Browser) -> dict[str, str]:
     browser.desktop.key("l", "cmd")
     field = wait_until(lambda: browser.element("command-search"), 5)
     if field:
-        full = field.get("value", "")
+        populated = wait_until(
+            lambda: (node := browser.element("command-search")) and node.get("value", ""),
+            2.0,
+        )
+        full = populated if isinstance(populated, str) else field.get("value", "")
         browser.desktop.key("escape")
         wait_until(lambda: not browser.element("command-search"), 4)
     return {"full": full, "toolbar": toolbar}
@@ -161,10 +165,36 @@ class RelaunchCase:
         return True
 
 
+def dismiss_app_alerts(browser: Browser) -> list[str]:
+    """Dismisses modal AppKit alerts (such as #4030) so subsequent steps and Command-Q are not blocked."""
+    dismissed: list[str] = []
+    for _ in range(3):
+        if not browser.running():
+            break
+        tree = browser.desktop.tree(browser.pid, depth=12)
+        dialog = next(
+            (child for child in tree.get("children", []) if child.get("subrole") == "AXDialog"),
+            None,
+        )
+        if not dialog:
+            break
+        texts = [n.get("value") or n.get("title") or "" for n in walk(dialog) if n.get("role") == "AXStaticText"]
+        buttons = [n for n in walk(dialog) if n.get("role") == "AXButton" and "frame" in n]
+        button = next((b for b in buttons if b.get("title") in ("OK", "Close", "Cancel")), buttons[0] if buttons else None)
+        if not button:
+            browser.desktop.key("escape")
+            time.sleep(0.5)
+            break
+        browser.desktop.click(*center(button["frame"]))
+        dismissed.append(" ".join(t for t in texts if t) or dialog.get("title", "dialog"))
+        time.sleep(0.5)
+    return dismissed
+
+
 def open_local_file(browser: Browser, path: Path) -> None:
     before = len(tab_nodes(browser))
     subprocess.run(["open", "-a", str(browser.app), str(path)], check=True)
-    wait_until(lambda: len(tab_nodes(browser)) > before, 15, 0.25)
+    wait_until(lambda: len(tab_nodes(browser)) > before or bool(dismiss_app_alerts(browser)), 15, 0.25)
     time.sleep(1.5)
 
 
@@ -281,13 +311,13 @@ def relaunch_after_quit(case: RelaunchCase, expected_tabs: list[str]) -> None:
         "Command-Q relaunch shows no Restore Session offer",
         not case.browser.element("Restore Session"),
     )
+    verify_live_tabs(case, "Command-Q", vanish_deleted=False)
     after_tabs = tab_titles(case.browser)
     case.check(
         "Command-Q relaunch keeps the exact tab order",
         after_tabs == expected_tabs,
         {"before": expected_tabs, "after": after_tabs},
     )
-    verify_live_tabs(case, "Command-Q", vanish_deleted=False)
     time.sleep(3.0)  # Flush session state before the kill phase.
 
 

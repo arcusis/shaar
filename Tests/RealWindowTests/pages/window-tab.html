@@ -22,12 +22,12 @@
   document.getElementById('heading').textContent = title;
   document.getElementById('marker').textContent = `Search marker: ${marker}`;
 
-  const box = document.getElementById('typing-box');
-  box.addEventListener('input', () => {
-    report('typed', { value: box.value });
+  const inputBox = document.getElementById('typing-box');
+  inputBox.addEventListener('input', () => {
+    report('typed', { value: inputBox.value });
   });
-  box.addEventListener('focus', () => {
-    report('box-focus', { value: box.value });
+  inputBox.addEventListener('focus', () => {
+    report('box-focus', { value: inputBox.value });
   });
 </script>
 </html>

@@ -122,9 +122,10 @@ def cross_origin_signin(case: SignInCase) -> None:
         {"asked": POPUP_SIZE, "got": got_inner},
     )
     frame = popup_window["frame"] if popup_window else None
+    # Shaar wraps the popup viewport in 8px left/right border padding (+16px width) and a title strip.
     native_ok = bool(
         frame
-        and abs(frame["width"] - POPUP_SIZE[0]) <= 12
+        and POPUP_SIZE[0] <= frame["width"] <= POPUP_SIZE[0] + 24
         and POPUP_SIZE[1] <= frame["height"] <= POPUP_SIZE[1] + 90
     )
     case.check(
@@ -167,6 +168,23 @@ def cross_origin_signin(case: SignInCase) -> None:
         not opener_leaks and not opener_keys,
         {"opener_inputs": [ev["data"] for ev in opener_leaks], "opener_keys": [ev["data"] for ev in opener_keys]},
     )
+
+    # If initial focus failed (already recorded as FAIL above), click the popup input so the
+    # independent postMessage, window.close(), and focus-return checks still produce signal.
+    if not typed_event and popup_window:
+        click_popup_input(case, popup_page, popup_window)
+        retry_at = time.time()
+        case.desktop.type(nonce_popup)
+        wait_until(
+            lambda: next(
+                (ev for ev in reversed(case.site.events(popup_page, "code-input", since=retry_at))
+                 if ev["data"].get("value") == nonce_popup),
+                None,
+            ),
+            5,
+        )
+        time.sleep(0.3)
+        case.shoot("typed-after-click")
 
     # Submit the popup form by pressing Return: sends postMessage to opener and calls window.close().
     submitted_at = time.time()
@@ -250,7 +268,12 @@ def noopener_control(case: SignInCase) -> None:
     )
 
     # Attempt to type and submit: verify the form actually submitted with hasOpener === false,
-    # and confirm no postMessage reaches the opener.
+    # and confirm no postMessage reaches the opener. Click the control popup input if it lacks
+    # initial focus so this negative control isolates window.opener === null.
+    control_state = case.site.state(popup_page, timeout=3)
+    control_window = next((item for item in ordinary_windows(case.browser) if item["id"] not in existing_ids), None)
+    if (not control_state or not control_state.get("focused")) and control_window:
+        click_popup_input(case, popup_page, control_window)
     submit_at = time.time()
     case.desktop.type("blocked-nonce")
     time.sleep(0.3)
@@ -272,6 +295,17 @@ def noopener_control(case: SignInCase) -> None:
     # Clean up any extra popup window or tab opened by the control.
     close_extra_windows(case.browser, existing_ids)
     case.shoot("closed")
+
+
+def click_popup_input(case: SignInCase, popup_page: str, popup_window: dict) -> None:
+    """Clicks #code inside a specific popup window using real mouse coordinates."""
+    frame = popup_window["frame"]
+    origin = case.browser.origin(popup_page, center(frame))
+    state = case.site.state(popup_page, timeout=3)
+    if origin and state and "code" in state["boxes"]:
+        local = state["boxes"]["code"]
+        case.desktop.click(origin[0] + local["x"] + local["width"] / 2, origin[1] + local["y"] + local["height"] / 2)
+        time.sleep(0.3)
 
 
 def close_extra_windows(browser: Browser, existing_ids: set[int]) -> None:

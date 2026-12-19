@@ -186,13 +186,38 @@ def offset_front_window(browser: Browser, target_id: int) -> bool:
     before = next((w["frame"] for w in ordinary_windows(browser) if w["id"] == target_id), None)
     if not before:
         return False
-    for offset_x, offset_y in ((before["width"] * 0.5, 10.0), (95.0, 14.0)):
+    for offset_x, offset_y in ((before["width"] - 140.0, 18.0), (220.0, 18.0)):
         start = (before["x"] + offset_x, before["y"] + offset_y)
         drag_mouse(start, (start[0] + 70.0, start[1] + 45.0))
         after = next((w["frame"] for w in ordinary_windows(browser) if w["id"] == target_id), None)
         if after and not same_frame(before, after, tolerance=6):
             return True
     return False
+
+
+def address_field_opens_in_window(browser: Browser, tab_fragment: str) -> tuple[bool, dict]:
+    """Verifies Command-L opens the address field strictly inside the targeted window's AX subtree."""
+    press_key(browser, "l", "cmd")
+    opened_global = bool(wait_until(lambda: browser.element("command-search"), 4))
+    in_target = False
+    in_other = False
+    if opened_global:
+        for win_node in ax_windows(browser):
+            has_search = any(n.get("identifier") == "command-search" for n in walk(win_node))
+            if not has_search:
+                continue
+            tabs = tabs_in_ax_window(win_node)
+            if any(tab_fragment in title for title in tabs):
+                in_target = True
+            else:
+                in_other = True
+        press_key(browser, "escape")
+        wait_until(lambda: not browser.element("command-search"), 4)
+    return in_target and not in_other, {
+        "opened_global": opened_global,
+        "in_target": in_target,
+        "in_other": in_other,
+    }
 
 
 class MultiWindowCase:
@@ -445,10 +470,11 @@ def check_window_switching(case: MultiWindowCase, ids: dict[str, int]) -> None:
                 bool(clicked_a),
                 {"clicked_at": point_a, "order": [w["id"] for w in ordinary_windows(case.browser)]},
             )
+            focused_in_a, focus_detail = address_field_opens_in_window(case.browser, "WinA Tab1")
             case.check(
                 "after clicking Window A, keyboard focus is in Window A",
-                case.browser.address_field_opens() and front_window_id(case.browser) == ids["a"],
-                {"front": front_window_id(case.browser), "expected": ids["a"]},
+                focused_in_a and front_window_id(case.browser) == ids["a"],
+                {**focus_detail, "front": front_window_id(case.browser), "expected": ids["a"]},
             )
         else:
             case.check("an uncovered region of Window A is clickable", False, {"a": frame_a, "b": frame_b})
@@ -457,7 +483,7 @@ def check_window_switching(case: MultiWindowCase, ids: dict[str, int]) -> None:
 
 
 def verify_restored_window_renders(case: MultiWindowCase, prefix: str) -> None:
-    """Brings each restored window to front and verifies its restored tab really renders."""
+    """Brings each restored window to front and polls until its restored tab renders."""
     seen: dict[str, tuple[bool, list[int]]] = {}
     for step in range(2):
         front = next(iter(ordinary_windows(case.browser)), None)
@@ -465,15 +491,30 @@ def verify_restored_window_renders(case: MultiWindowCase, prefix: str) -> None:
             break
         frame = front["frame"]
         point = (frame["x"] + frame["width"] - 90, center(frame)[1])
-        time.sleep(1.5)
-        image = case.shoot(f"{prefix}-window-{step + 1}")
-        pixel = case.desktop.pixels(image, [point])[0]
         ax_main = next((w for w in window_tab_map(case.browser) if w.get("main")), None)
         tabs = ax_main["tabs"] if ax_main else []
         if any("WinA" in t for t in tabs):
-            seen["A"] = (near_any_colour(pixel, WIN_A_COLOURS), pixel)
+            label, expected = "A", WIN_A_COLOURS
         elif any("WinB" in t for t in tabs):
-            seen["B"] = (near_any_colour(pixel, WIN_B_COLOURS), pixel)
+            label, expected = "B", WIN_B_COLOURS
+        else:
+            label, expected = None, ()
+
+        pixel: list[int] = []
+        matched = False
+        deadline = time.monotonic() + 8.0
+        probe = case.evidence.path(case.name, f"_probe-{prefix}-{step + 1}.png")
+        while True:
+            case.desktop.screenshot(probe)
+            pixel = case.desktop.pixels(probe, [point])[0]
+            matched = bool(expected) and near_any_colour(pixel, expected)
+            if matched or time.monotonic() >= deadline:
+                break
+            time.sleep(0.5)
+        probe.unlink(missing_ok=True)
+        case.shoot(f"{prefix}-window-{step + 1}")
+        if label:
+            seen[label] = (matched, pixel)
         if step == 0:
             press_key(case.browser, "grave", "cmd")
             time.sleep(1.0)

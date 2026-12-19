@@ -36,7 +36,7 @@ HTML_MULTI_COLOUR = (142, 64, 188)
 
 HTML_HIDDEN_NAME = "open-with-hidden.html"
 HTML_HIDDEN_TITLE = "Hidden Open With Page"
-HTML_HIDDEN_COLOUR = (210, 110, 20)
+HTML_HIDDEN_COLOUR = (30, 175, 195)
 
 HTML_COLD_NAME = "cold launch עמוד 2.html"
 HTML_COLD_TITLE = "Cold Launch Hebrew Page"
@@ -197,11 +197,37 @@ def has_error_dialog(browser: Browser) -> list[str]:
     found: list[str] = []
     if not browser.running():
         return found
-    for child in browser.desktop.tree(browser.pid).get("children", []):
+    for child in browser.desktop.tree(browser.pid, depth=12).get("children", []):
         if child.get("subrole") == "AXDialog" or child.get("role") == "AXSheet":
             texts = [n.get("value") or n.get("title") or "" for n in walk(child) if n.get("role") == "AXStaticText"]
             found.append(" ".join(t for t in texts if t) or child.get("title", "dialog"))
     return found
+
+
+def dismiss_app_alerts(browser: Browser) -> list[str]:
+    """Dismisses modal AppKit alerts (such as #4030) after checks finish so later cases and Cmd-Q are not blocked."""
+    dismissed: list[str] = []
+    for _ in range(3):
+        if not browser.running():
+            break
+        tree = browser.desktop.tree(browser.pid, depth=12)
+        dialog = next(
+            (child for child in tree.get("children", []) if child.get("subrole") == "AXDialog"),
+            None,
+        )
+        if not dialog:
+            break
+        texts = [n.get("value") or n.get("title") or "" for n in walk(dialog) if n.get("role") == "AXStaticText"]
+        buttons = [n for n in walk(dialog) if n.get("role") == "AXButton" and "frame" in n]
+        button = next((b for b in buttons if b.get("title") in ("OK", "Close", "Cancel")), buttons[0] if buttons else None)
+        if not button:
+            press_key(browser, "escape")
+            time.sleep(0.5)
+            break
+        browser.desktop.click(*center(button["frame"]))
+        dismissed.append(" ".join(t for t in texts if t) or dialog.get("title", "dialog"))
+        time.sleep(0.6)
+    return dismissed
 
 
 def content_point(window: dict) -> tuple[float, float]:
@@ -226,7 +252,11 @@ def current_address(browser: Browser) -> dict[str, str]:
     press_key(browser, "l", "cmd")
     field = wait_until(lambda: browser.element("command-search"), 5)
     if field:
-        full = field.get("value", "")
+        populated = wait_until(
+            lambda: (node := browser.element("command-search")) and node.get("value", ""),
+            2.0,
+        )
+        full = populated if isinstance(populated, str) else field.get("value", "")
         press_key(browser, "escape")
         wait_until(lambda: not browser.element("command-search"), 4)
     return {"full": full, "toolbar": toolbar}
@@ -562,6 +592,13 @@ def cold_launch_pdf(case: OpenWithCase, fixtures: dict[str, Path]) -> None:
                {"pixel": pixel, "page_number": page_num})
 
 
+def dismiss_finder_menus(browser: Browser) -> None:
+    """Presses Escape twice so both a nested submenu (Open With) and its parent menu (File) close."""
+    for _ in range(2):
+        press_key(browser, "escape")
+        time.sleep(0.25)
+
+
 def finder_gui_open_with(case: OpenWithCase, fixtures: dict[str, Path]) -> None:
     """Attempts real Finder GUI File -> Open With submenu on the local HTML file."""
     target_file = fixtures["html_finder"]
@@ -573,10 +610,11 @@ def finder_gui_open_with(case: OpenWithCase, fixtures: dict[str, Path]) -> None:
         return
     case.desktop.activate(finder_pid)
     time.sleep(1.5)
-    case.look("finder-revealed", pid=finder_pid)
+    case.shoot("finder-revealed")
 
     try:
-        finder_tree = case.desktop.tree(finder_pid, depth=12)
+        # Keep AX depth shallow while interacting with Finder's menu bar to avoid modal menu-tracking timeouts.
+        finder_tree = case.desktop.tree(finder_pid, depth=5)
         file_menu = next(
             (n for n in walk(finder_tree) if n.get("role") == "AXMenuBarItem" and n.get("title") == "File" and "frame" in n),
             None,
@@ -585,35 +623,55 @@ def finder_gui_open_with(case: OpenWithCase, fixtures: dict[str, Path]) -> None:
             case.not_tested("Finder GUI Open With submenu opens Shaar", "Finder File menu bar item not found in AX tree")
             return
         case.desktop.click(*center(file_menu["frame"]))
-        time.sleep(1.0)
+        time.sleep(0.8)
         open_with_item = next(
-            (n for n in walk(case.desktop.tree(finder_pid, depth=14))
+            (n for n in walk(case.desktop.tree(finder_pid, depth=7))
              if n.get("role") == "AXMenuItem" and n.get("title") == "Open With" and "frame" in n),
             None,
         )
         if not open_with_item:
-            press_key(case.browser, "escape")
+            dismiss_finder_menus(case.browser)
             case.not_tested("Finder GUI Open With submenu opens Shaar", "Finder File -> Open With menu item not available")
             return
+        if open_with_item.get("enabled") is False:
+            dismiss_finder_menus(case.browser)
+            case.not_tested("Finder GUI Open With submenu opens Shaar", "Finder File -> Open With menu item is disabled")
+            return
 
-        case.desktop.move(*center(open_with_item["frame"]))
-        time.sleep(2.5)
-        case.look("finder-open-with-menu", pid=finder_pid)
+        open_with_center = center(open_with_item["frame"])
+        case.desktop.move(*open_with_center)
 
-        submenu_tree = case.desktop.tree(finder_pid, depth=18)
-        submenu_node = next(
-            (n for n in walk(submenu_tree) if n.get("role") == "AXMenuItem" and n.get("title") == "Open With"),
-            None,
-        )
-        submenu_items = [
-            n for n in walk(submenu_node or {})
-            if n.get("role") == "AXMenuItem" and n is not submenu_node and n.get("title")
-        ]
-        titles = [n["title"] for n in submenu_items]
+        def submenu_entries() -> tuple[list[dict], list[str]]:
+            menu_tree = case.desktop.tree(finder_pid, depth=9)
+            submenu_node = next(
+                (n for n in walk(menu_tree) if n.get("role") == "AXMenuItem" and n.get("title") == "Open With"),
+                None,
+            )
+            items = [
+                n for n in walk(submenu_node or {})
+                if n.get("role") == "AXMenuItem" and n is not submenu_node and n.get("title")
+            ]
+            return items, [n["title"] for n in items]
+
+        def populated(names: list[str]) -> bool:
+            placeholders = {"Other…", "Other...", "App Store…", "App Store..."}
+            return bool(names) and not all("fetching" in name.lower() or name in placeholders for name in names)
+
+        submenu_items: list[dict] = []
+        titles: list[str] = []
+        deadline = time.monotonic() + 6.0
+        while True:
+            time.sleep(0.5)
+            submenu_items, titles = submenu_entries()
+            if populated(titles) or time.monotonic() >= deadline:
+                break
+
+        # Screenshot only while Finder menu is open (avoid depth-40 AX walk during modal menu tracking).
+        case.shoot("finder-open-with-menu")
         case.evidence.save(case.name, "finder-open-with-items.json", titles)
 
-        if not titles or all("fetching" in t.lower() or t in ("Other…", "Other...", "App Store…", "App Store...") for t in titles):
-            press_key(case.browser, "escape")
+        if not populated(titles):
+            dismiss_finder_menus(case.browser)
             case.not_tested(
                 "Finder GUI Open With submenu opens Shaar",
                 f"Finder Open With submenu did not populate on the runner: {titles}",
@@ -622,10 +680,15 @@ def finder_gui_open_with(case: OpenWithCase, fixtures: dict[str, Path]) -> None:
 
         shaar_item = next((n for n in submenu_items if "shaar" in n["title"].lower() and "frame" in n), None)
         if not case.check("Finder Open With submenu lists Shaar", bool(shaar_item), titles):
-            press_key(case.browser, "escape")
+            dismiss_finder_menus(case.browser)
             return
 
-        case.desktop.click(*center(shaar_item["frame"]))
+        # Move horizontally into the submenu first (L-shaped path) so diagonal movement does not cross
+        # sibling items in the File menu and dismiss Open With before the click lands.
+        shaar_x, shaar_y = center(shaar_item["frame"])
+        case.desktop.move(shaar_x, open_with_center[1])
+        time.sleep(0.15)
+        case.desktop.click(shaar_x, shaar_y)
         wait_until(lambda: case.desktop.session()["frontmostPID"] == case.browser.pid, 10)
         wait_until(lambda: len(tab_titles(case.browser)) > len(before_tabs), 12)
         time.sleep(2.0)
@@ -637,11 +700,11 @@ def finder_gui_open_with(case: OpenWithCase, fixtures: dict[str, Path]) -> None:
             {"pixel": pixel, "tabs": tab_titles(case.browser)},
         )
     finally:
-        # Close Finder window and return focus to Shaar.
+        # Close any open Finder menus, close the Finder window, and return focus to Shaar.
         if finder_pid:
             case.desktop.activate(finder_pid)
             time.sleep(0.4)
-            press_key(case.browser, "escape")
+            dismiss_finder_menus(case.browser)
             press_key(case.browser, "w", "cmd")
             time.sleep(0.5)
         if case.browser.running():
@@ -674,5 +737,8 @@ def run(browser: Browser, evidence: Evidence) -> None:
                         browser.launch()
                     else:
                         browser.bring_to_front()
+                finally:
+                    if dismissed := dismiss_app_alerts(browser):
+                        evidence.save(name, "dismissed-alerts.json", dismissed)
     finally:
         shutil.rmtree(FOLDER, ignore_errors=True)

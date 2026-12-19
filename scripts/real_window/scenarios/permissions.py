@@ -18,8 +18,8 @@ from scenarios.dialogs import KEY_R, PromptCase, run_cases, texts
 
 # The macOS processes that ask on behalf of an app.
 ASKING = ("UserNotificationCenter", "CoreLocationAgent", "universalAccessAuthWarn", "Notification Center")
-TITLES = {"notifications": "Allow notifications?", "geolocation": "Allow location?",
-          "microphone": "Allow microphone?", "camera": "Allow camera?"}
+TITLES = {"notifications": "Allow notifications?",
+          "microphone": "Allow microphone?", "camera": "Allow camera?", "geolocation": "Allow location?"}
 
 
 def system_prompts(case: PromptCase) -> list[dict]:
@@ -112,6 +112,8 @@ def open_at(case: PromptCase, origin: str, page: str) -> None:
 
 def permission_case(name: str):
     def action(case: PromptCase) -> None:
+        if name == "geolocation":
+            switch_location_services_on()
         refused = f"{name}-refused"
         open_at(case, case.site.other_origin, refused)
         results = decide(case, refused, name, "Not now", "denied")
@@ -139,12 +141,11 @@ def switch_location_services_on() -> None:
                      "LocationServicesEnabled", "-int", "1"],
                     ["sudo", "defaults", "write", settings, "LocationServicesEnabled", "-int", "1"],
                     ["sudo", "launchctl", "kickstart", "-k", "system/com.apple.locationd"]):
-        done = subprocess.run(command, capture_output=True, text=True)
+        done = subprocess.run(command, capture_output=True, text=True, timeout=30)
         print(f"      note  {command[-4:]}: {done.returncode} {done.stderr.strip()}", flush=True)
     time.sleep(3)
 
 
 def run(browser: Browser, evidence: Evidence) -> None:
-    switch_location_services_on()
     evidence.save("permissions", "devices.json", capture_devices())
     run_cases(browser, evidence, {f"permission {name}": permission_case(name) for name in TITLES})

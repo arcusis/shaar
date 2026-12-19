@@ -9,7 +9,7 @@ from __future__ import annotations
 import time
 
 from browser import Browser, BrowserError
-from desktop import center, wait_until
+from desktop import center
 from evidence import Evidence
 from scenarios.dialogs import PromptCase, run_cases, texts
 from scenarios.permissions import allow_system_prompt, save_system_state

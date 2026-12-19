@@ -89,7 +89,10 @@ class PromptCase:
 
     def refuse_system_prompts(self) -> None:
         """macOS asks for Bluetooth and more on its own. Such a prompt would take the next keys."""
-        while asked := self.desktop.dismiss_system_prompt():
+        for _ in range(3):
+            asked = self.desktop.dismiss_system_prompt()
+            if asked is None:
+                return
             print(f"      note  {self.case}: refused a macOS prompt: {asked}", flush=True)
 
     def no_sheet(self, seconds: float = QUIET_SECONDS) -> bool:

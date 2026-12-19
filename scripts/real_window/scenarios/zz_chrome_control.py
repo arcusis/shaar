@@ -14,7 +14,7 @@ from desktop import center, wait_until, walk
 from evidence import Evidence
 from scenarios.dialogs import PromptCase, run_cases
 from scenarios.payments import WalletHandler
-from scenarios.permissions import switch_location_services_on, system_prompts
+from scenarios.permissions import system_prompts
 
 
 def probe(page: str, button: str):
@@ -22,8 +22,10 @@ def probe(page: str, button: str):
         browser = case.browser
         name = f"chrome-{button}"
         data = tempfile.mkdtemp()
-        subprocess.run(["open", "-na", "Google Chrome", "--args", f"--user-data-dir={data}", "--no-first-run",
-                        "--no-default-browser-check", f"{case.site.origin}/{page}?name={name}"], check=True)
+        print(f"      note  start {case.case}", flush=True)
+        subprocess.Popen([browser.app / "Contents/MacOS/Google Chrome", f"--user-data-dir={data}", "--no-first-run",
+                          "--no-default-browser-check", f"{case.site.origin}/{page}?name={name}"],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         case.site.wait(name, "load", timeout=30)
         browser.pid = wait_until(browser.running, 20)
         time.sleep(4)
@@ -46,7 +48,6 @@ def probe(page: str, button: str):
 
 
 def run(browser: Browser, evidence: Evidence) -> None:
-    switch_location_services_on()
     chrome = Browser(Path("/Applications/Google Chrome.app"), browser.desktop, browser.site)
     browser.site.RequestHandlerClass = WalletHandler
     run_cases(chrome, evidence, {
@@ -55,5 +56,3 @@ def run(browser: Browser, evidence: Evidence) -> None:
         "chrome notifications": probe("notifications.html", "ask"),
         "chrome wallet": probe("payments.html", "test-wallet"),
     })
-    subprocess.run(["open", "-a", browser.app], check=True)
-    time.sleep(2)

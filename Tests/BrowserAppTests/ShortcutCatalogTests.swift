@@ -52,6 +52,39 @@ import Testing
   #expect(target.invoked.isEmpty)
 }
 
+@MainActor private final class ValidatingShortcutTarget: NSObject, NSMenuItemValidation {
+  var isAvailable = true
+  var invocations = 0
+  @objc func invoke(_ sender: NSMenuItem?) { invocations += 1 }
+  func validateMenuItem(_ menuItem: NSMenuItem) -> Bool { isAvailable }
+}
+
+/// AppKit refreshes isEnabled only when it looks at the menu, so the state can be out of date.
+@Test @MainActor func shortcutsFollowTheirTargetAndNotAnOldMenuState() {
+  _ = NSApplication.shared
+  let target = ValidatingShortcutTarget()
+  let section = NSMenu(title: "View")
+  let item = section.addItem(
+    withTitle: "Reload", action: #selector(ValidatingShortcutTarget.invoke(_:)), keyEquivalent: "r")
+  item.target = target
+  let menu = NSMenu()
+  menu.addItem(NSMenuItem())
+  menu.items[0].submenu = section
+  let event = NSEvent.keyEvent(
+    with: .keyDown, location: .zero, modifierFlags: .command,
+    timestamp: 0, windowNumber: 0, context: nil, characters: "r", charactersIgnoringModifiers: "r",
+    isARepeat: false, keyCode: 15)!
+
+  item.isEnabled = false
+  #expect(ShortcutPageRouting.route(event, menu: menu, responder: nil))
+  #expect(target.invocations == 1)
+
+  item.isEnabled = true
+  target.isAvailable = false
+  #expect(!ShortcutPageRouting.route(event, menu: menu, responder: nil))
+  #expect(target.invocations == 1)
+}
+
 private final class ShortcutFocusableView: NSView {
   override var acceptsFirstResponder: Bool { true }
 }

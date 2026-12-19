@@ -339,14 +339,15 @@ enum ShortcutPageRouting {
           && (candidateKeys.contains("=") || typedKey == "+") && flags == [.command, .shift]
         let keyMatches = candidateKeys.contains(itemKey) || shiftedSymbol
         guard
-          item.isEnabled && !itemKey.isEmpty
+          !itemKey.isEmpty
             && ((keyMatches && itemFlags == flags) || searchAlias || zoomInAlias)
         else { continue }
-        if let validator = item.target as? NSMenuItemValidation,
-          !validator.validateMenuItem(item)
-        {
-          return false
-        }
+        // isEnabled dates from AppKit's last look at the menu, so a target that can answer is asked.
+        // A wrong refusal is final while a picture-in-picture window has the keyboard, because
+        // Chromium keeps the event from AppKit's menus (#3986).
+        guard
+          (item.target as? NSMenuItemValidation)?.validateMenuItem(item) ?? item.isEnabled
+        else { continue }
         guard let action = item.action else { return false }
         if let target = item.target {
           return NSApp.sendAction(action, to: target, from: item)

@@ -22,7 +22,8 @@ final class PopupWindowProbe {
   private let output: URL
   private let dataRoot: URL
   private var checks: [String: Bool] = [
-    "popupSize": false, "popupPosition": false, "popupWithoutSidebar": false,
+    "popupSize": false, "popupPosition": false, "popupBesideOpener": false,
+    "popupWithoutSidebar": false,
     "popupOpenerAndMessage": false, "popupClosesItself": false, "emptyPopupSize": false,
     "tinyPopupSize": false,
     "hugePopupFillsScreen": false, "unsizedPopupIsFullWindow": false, "linkOpensTab": false,
@@ -113,7 +114,7 @@ final class PopupWindowProbe {
       let tab = store.session.selectedSpace.selectedTabID,
       await wait({ await self.evaluate(tab, "window.__ready === true") as? Bool == true })
     else { return finish("The fixture page did not load.") }
-    await checkPopups(from: tab)
+    await checkPopups(from: tab, in: opener)
     await checkLink(from: tab, in: opener)
     await checkDocumentPictureInPicture(from: tab)
     checks["pipOpenAtQuit"] = await opensDocumentInNewTab()
@@ -123,7 +124,7 @@ final class PopupWindowProbe {
 
   // MARK: Popups
 
-  private func checkPopups(from tab: UUID) async {
+  private func checkPopups(from tab: UUID, in opener: NativeBrowserContext) async {
     if let popup = await openWindow("sized", from: tab) {
       let size = await pageSize(popup, expecting: NSSize(width: 360, height: 600))
       checks["popupSize"] = size == NSSize(width: 360, height: 600)
@@ -142,6 +143,9 @@ final class PopupWindowProbe {
     if let popup = await openWindow("empty", from: tab) {
       let size = await pageSize(popup, expecting: NSSize(width: 480, height: 400))
       checks["emptyPopupSize"] = size == NSSize(width: 480, height: 400)
+      let (popupFrame, openerFrame) = (popup.window.frame, opener.window.frame)
+      checks["popupBesideOpener"] =
+        popupFrame.minX == openerFrame.minX + 22 && popupFrame.maxY == openerFrame.maxY - 22
       record("empty", popup, size: size)
       await close(popup)
     }
@@ -291,6 +295,7 @@ final class PopupWindowProbe {
 
   /// Leaves a document window open, so the quit that follows has to take it down with its tab.
   private func opensDocumentInNewTab() async -> Bool {
+    guard floatingWindows.isEmpty else { return false }
     store.perform(.open(pageURL))
     guard let tab = store.session.selectedSpace.selectedTabID,
       await wait({ await self.evaluate(tab, "window.__ready === true") as? Bool == true }),

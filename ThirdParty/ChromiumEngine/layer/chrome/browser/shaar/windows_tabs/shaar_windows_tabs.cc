@@ -38,14 +38,14 @@ std::optional<RequestedWindowBounds> PopupBounds(
   const gfx::Rect& bounds = features.bounds;
   if (disposition != WindowOpenDisposition::NEW_POPUP || bounds.IsEmpty())
     return std::nullopt;
-  // Chromium's popup rule: (0, 0) is a position only when the page named it.
-  const bool named_origin = features.has_x && features.has_y;
+  // Chromium has already moved the bounds onto the screen, below the menu bar,
+  // so only the page's own flags tell a position from the default.
   return RequestedWindowBounds{
       .x = bounds.x(),
       .y = bounds.y(),
       .width = bounds.width(),
       .height = bounds.height(),
-      .has_origin = named_origin || !bounds.origin().IsOrigin()};
+      .has_origin = features.has_x || features.has_y};
 }
 
 bool IsTabDisposition(WindowOpenDisposition disposition) {

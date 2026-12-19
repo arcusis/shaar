@@ -871,9 +871,14 @@ TEST(ShaarWindowsTabsHandlersTest, PopupOriginCountsOnlyWhenThePageNamedIt) {
                            Features(at_corner, false))->has_origin);
   EXPECT_TRUE(PopupBounds(WindowOpenDisposition::NEW_POPUP,
                           Features(at_corner, true))->has_origin);
-  EXPECT_TRUE(PopupBounds(WindowOpenDisposition::NEW_POPUP,
-                          Features(gfx::Rect(0, 25, 360, 600), false))
-                  ->has_origin);
+  // An unnamed corner that Chromium moved below the menu bar.
+  const gfx::Rect below_menu_bar(0, 25, 360, 600);
+  EXPECT_FALSE(PopupBounds(WindowOpenDisposition::NEW_POPUP,
+                           Features(below_menu_bar, false))->has_origin);
+  auto only_left = Features(below_menu_bar, false);
+  only_left.has_x = true;
+  EXPECT_TRUE(
+      PopupBounds(WindowOpenDisposition::NEW_POPUP, only_left)->has_origin);
 }
 
 TEST(ShaarWindowsTabsHandlersTest, OnlySizedPopupsCarryBounds) {

@@ -17,7 +17,7 @@ from desktop import center, wait_until, walk
 from evidence import Evidence
 from scenarios.private_windows import close_window, open_private_window, open_privately
 from scenarios.profiles import SECOND_PROFILE, SECOND_SPACE, create_profile, create_space, switch_space
-from scenarios.session import (Steps, close_settings, find, is_on, nodes, open_settings, press, press_in_settings,
+from scenarios.session import (Steps, close_settings, find, nodes, open_settings, press, press_in_settings,
                                reveal, text_of)
 
 
@@ -157,28 +157,21 @@ def private_use(steps: Steps) -> None:
     open_privately(steps, "/darkened.html?name=private-before", "private-before")
     state = page_colour(steps, "private-before")
     steps.shoot("private-before")
-    steps.check("it does not run in a private window before it is allowed", not is_dark(state), state)
+    steps.check("it does not run in a private window", not is_dark(state), state)
     close_window(steps)
 
     open_details(steps)
-    box = reveal(browser, PRIVATE_SWITCH, "AXCheckBox")["frame"]
-    steps.check("control: private use is off at first", not is_on(browser, steps.shoot("private-off"), box))
-    box = press_in_settings(browser, PRIVATE_SWITCH, "AXCheckBox")["frame"]
-    browser.desktop.move(box["x"], box["y"] - 20)
-    time.sleep(2)
-    allowed = is_on(browser, steps.shoot("private-allowed"), box)
-    answer = find(browser, "settings.extensions.status", timeout=1)
-    steps.check("Settings turns private use on", allowed, answer and text_of(answer))
+    row = reveal(browser, PRIVATE_SWITCH)
+    steps.shoot("private-settings")
+    is_checkbox = row.get("role") == "AXCheckBox"
+    label = " ".join(text_of(node) for node in walk(row) if text_of(node))
+    steps.check("Settings shows that extensions are disabled in private windows instead of a toggle",
+                not is_checkbox
+                and "Extensions are disabled in private windows." in label
+                and "Disabled" in label
+                and "Allow in private windows" not in label,
+                {"role": row.get("role"), "text": label})
     close_settings(browser)
-    if not allowed:
-        steps.not_tested("it runs in a private window once it is allowed", "Settings did not turn private use on")
-        return
-    open_private_window(steps)
-    open_privately(steps, "/darkened.html?name=private-after", "private-after")
-    state = page_colour(steps, "private-after", settle=5)
-    steps.shoot("private-after")
-    steps.check("it runs in a private window once it is allowed", is_dark(state), state)
-    close_window(steps)
 
 
 def make_global(steps: Steps) -> None:

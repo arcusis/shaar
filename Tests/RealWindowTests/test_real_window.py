@@ -225,7 +225,10 @@ class SelectionTests(unittest.TestCase):
         names = [item["name"] for item in shards]
         self.assertEqual(names, ["core", "prompts", "state", "updates", "files"])
         prompts = next(item["scenarios"].split(",") for item in shards if item["name"] == "prompts")
+        self.assertLess(prompts.index("notifications"), prompts.index("permissions"))
         self.assertEqual(prompts[-1], "screen_sharing")
+        files = next(item["scenarios"].split(",") for item in shards if item["name"] == "files")
+        self.assertLess(files.index("pdf_viewer"), files.index("printing"))
         covered = {name for item in shards for name in item["scenarios"].split(",")}
         self.assertEqual(covered, available)
 
@@ -317,6 +320,18 @@ class BrowserHelperTests(unittest.TestCase):
             with self.assertRaisesRegex(browser.BrowserError, "command-search has"):
                 app.enter_address("http://127.0.0.1/Save-Page-cancelled")
         desktop.key.assert_called_once_with("t", "cmd")
+
+    def test_enter_address_without_verify_allows_empty_field_for_dialog_check(self):
+        desktop = mock.Mock()
+        app = browser.Browser.__new__(browser.Browser)
+        app.desktop, app.pid = desktop, 7
+        empty = {"identifier": "command-search", "value": "",
+                 "frame": {"x": 10, "y": 10, "width": 200, "height": 24}}
+        with mock.patch.object(app, "element", return_value=empty), \
+                mock.patch("browser.wait_until", lambda condition, timeout: condition()), \
+                mock.patch("browser.time.sleep"):
+            app.enter_address("http://127.0.0.1/dialogs.html", verify=False)
+        self.assertEqual(desktop.key.call_args_list, [mock.call("t", "cmd"), mock.call("return")])
 
 
 @unittest.skipUnless(shutil.which("swiftc"), "needs the Swift compiler")

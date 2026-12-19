@@ -7,10 +7,10 @@ The other engine and app checks run a verification bundle with hidden windows, a
 `.github/workflows/real-window.yml` selects builds and splits the scenarios into five macOS shards per build so every job finishes well within its 60-minute limit and side effects stay isolated:
 
 - `core`: `fullscreen`, `fullscreen_trace`, `launch`, `windows`, `public_sites`
-- `prompts`: `dialogs`, `payments`, `permissions`, `notifications`, `screen_sharing` (`screen_sharing` runs last because it restarts `tccd`)
+- `prompts`: `dialogs`, `payments`, `notifications`, `permissions`, `screen_sharing` (`notifications` runs before `permissions`; `screen_sharing` runs last because it restarts `tccd`)
 - `state`: `session`, `profiles`, `private_windows`, `extensions`
 - `updates`: `update`, `update_window` (isolated because update cases swap the app bundle)
-- `files`: `upload`, `finder_drops`, `downloads`, `printing`, `pdf_viewer`, `save_and_open`, `certificate_and_media`, `sidebar_order`
+- `files`: `upload`, `finder_drops`, `downloads`, `pdf_viewer`, `printing`, `save_and_open`, `certificate_and_media`, `sidebar_order` (`pdf_viewer` runs before `printing` so the one-time local-network prompt is checked there first)
 
 Each shard installs the app into `/Applications`, then `scripts/real_window/run.py` runs its scenarios. Each scenario starts with a reset loopback server, a deleted profile and the first-run window. After the macOS jobs finish, an Ubuntu `verify` job (`scripts/real_window/verify_shards.py`) downloads all shard artifacts and checks merged completeness across every build.
 

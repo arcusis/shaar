@@ -156,16 +156,19 @@ class Browser:
 
     # Pages
 
-    def enter_address(self, url: str, shortcut: str = "t") -> None:
+    def enter_address(self, url: str, shortcut: str = "t", verify: bool = True) -> None:
         """Opens a new tab (t) or replaces the current page (l) through the command panel."""
         self.desktop.key(shortcut, "cmd")
         if not wait_until(lambda: self.element("command-search"), 10):
             raise BrowserError("The address field did not open")
         self.desktop.type(url)
-        matched = wait_until(lambda: (self.element("command-search") or {}).get("value") == url, 2)
-        if not matched:
-            got = (self.element("command-search") or {}).get("value")
-            raise BrowserError(f"command-search has {got!r}, expected {url!r}")
+        if verify:
+            matched = wait_until(lambda: (self.element("command-search") or {}).get("value") == url, 2)
+            if not matched:
+                got = (self.element("command-search") or {}).get("value")
+                raise BrowserError(f"command-search has {got!r}, expected {url!r}")
+        else:
+            time.sleep(0.3)
         self.desktop.key("return")
 
     def open(self, path: str, page: str, shortcut: str = "t") -> dict:

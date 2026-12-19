@@ -52,7 +52,7 @@ class PromptCase:
     def open(self, url: str, page: str) -> None:
         """Opens a test page with Command-T. When the typed address is lost, the case says so and goes on."""
         started = time.monotonic()
-        self.browser.enter_address(url)
+        self.browser.enter_address(url, verify=False)
         loaded = self.site.wait(page, "load", since=started, timeout=12)
         field = None if loaded else self.browser.element("command-search")
         lost = field and not field.get("value")

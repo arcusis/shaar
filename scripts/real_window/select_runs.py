@@ -26,13 +26,15 @@ SCENARIO = re.compile(r"scripts/real_window/scenarios/(\w+)\.py")
 PAGE = "Tests/RealWindowTests/pages/"
 
 # Fixed shards keep each macOS job well inside its 60-minute budget and isolate side effects:
-# screen_sharing runs last in prompts (tccd restart), and updates isolates app-bundle replacement.
+# notifications runs before permissions (so Notification Center starts before permission tests),
+# screen_sharing runs last in prompts (tccd restart), pdf_viewer runs before printing (so the
+# one-time local-network prompt #3997 is observed in pdf_viewer), and updates isolates bundle swaps.
 SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("core", ("fullscreen", "fullscreen_trace", "launch", "windows", "public_sites")),
-    ("prompts", ("dialogs", "payments", "permissions", "notifications", "screen_sharing")),
+    ("prompts", ("dialogs", "payments", "notifications", "permissions", "screen_sharing")),
     ("state", ("session", "profiles", "private_windows", "extensions")),
     ("updates", ("update", "update_window")),
-    ("files", ("upload", "finder_drops", "downloads", "printing", "pdf_viewer",
+    ("files", ("upload", "finder_drops", "downloads", "pdf_viewer", "printing",
                "save_and_open", "certificate_and_media", "sidebar_order")),
 )
 

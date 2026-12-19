@@ -22,7 +22,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import engine_fixture
-from ci_crash_reports import save_public_report
+from ci_crash_reports import save_public_report, utc
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -61,6 +61,7 @@ def run_engine_probe(arguments, environment):
 
 
 def crashpad_dumps_for(profile_root, since):
+    """Sizes and times of this probe's minidumps. The files hold raw memory and are never copied."""
     marker = profile_root / MARKER
     try:
         if marker.read_text(encoding="utf-8") != "arcusis-localization-probe-v1\n":
@@ -81,8 +82,8 @@ def crashpad_dumps_for(profile_root, since):
             if not source.is_relative_to(database) or not (0 < details.st_size <= 20_000_000):
                 continue
             if details.st_mtime >= since:
-                candidates.append((details.st_mtime, source))
-    return [path for _, path in sorted(candidates, reverse=True)[:4]]
+                candidates.append((details.st_mtime, details.st_size))
+    return sorted(candidates, reverse=True)[:4]
 
 
 def localization_crash_reports_for(pid, since):
@@ -127,12 +128,8 @@ def record_failed_probe(case_name, output, completed, pid, started, artifact):
         save_public_report(source, artifact / f"{case_name}-crash-{index}.json")
     crashpad_dumps = []
     if completed.returncode < 0:
-        for index, source in enumerate(crashpad_dumps_for(output.parent, started), start=1):
-            try:
-                shutil.copyfile(source, artifact / f"{case_name}-crashpad-{index}.dmp")
-                crashpad_dumps.append(source.name)
-            except OSError:
-                continue
+        crashpad_dumps = [{"case": case_name, "bytes": size, "writtenAt": utc(written)}
+                          for written, size in crashpad_dumps_for(output.parent, started)]
     if output.exists():
         shutil.copyfile(output, artifact / f"{case_name}-probe.json")
     (artifact / f"{case_name}-stderr.log").write_text(

@@ -220,11 +220,11 @@ class SelectionTests(unittest.TestCase):
                 text = (runner.SCENARIOS / f"{name}.py").read_text(encoding="utf-8")
                 self.assertIn("def run(browser: Browser, evidence: Evidence) -> None:", text)
 
-    def test_full_run_splits_into_five_ordered_shards(self):
+    def test_full_run_splits_into_six_ordered_shards(self):
         available = set(runner.available_scenarios())
         shards = select_runs.shards_for([], available)
         names = [item["name"] for item in shards]
-        self.assertEqual(names, ["core", "prompts", "state", "updates", "files"])
+        self.assertEqual(names, ["core", "prompts", "state", "updates", "files", "windows"])
         prompts = next(item["scenarios"].split(",") for item in shards if item["name"] == "prompts")
         self.assertLess(prompts.index("notifications"), prompts.index("permissions"))
         self.assertEqual(prompts[-1], "screen_sharing")

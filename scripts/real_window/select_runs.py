@@ -38,6 +38,7 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("updates", ("update", "update_window")),
     ("files", ("upload", "finder_drops", "downloads", "pdf_viewer", "printing",
                "save_and_open", "certificate_and_media", "sidebar_order")),
+    ("windows", ("finder_open_with", "file_tab_relaunch", "signin_popups", "multiple_windows")),
 )
 
 

@@ -177,12 +177,16 @@ def drag_mouse(start: tuple[float, float], end: tuple[float, float]) -> None:
     post(5, start[0], start[1])
     time.sleep(0.08)
     post(1, start[0], start[1])
-    time.sleep(0.08)
-    for step in range(1, 13):
-        frac = step / 12.0
-        post(6, start[0] + (end[0] - start[0]) * frac, start[1] + (end[1] - start[1]) * frac)
-        time.sleep(0.02)
-    post(2, end[0], end[1])
+    last = start
+    try:
+        time.sleep(0.08)
+        for step in range(1, 13):
+            frac = step / 12.0
+            last = (start[0] + (end[0] - start[0]) * frac, start[1] + (end[1] - start[1]) * frac)
+            post(6, last[0], last[1])
+            time.sleep(0.02)
+    finally:
+        post(2, last[0], last[1])
     time.sleep(0.3)
 
 
@@ -249,7 +253,7 @@ class MultiWindowCase:
 
     def open_tab(self, page: str, title: str, colour: str, marker: str, shortcut: str = "t") -> None:
         query = urlencode({"name": page, "title": title, "colour": colour, "marker": marker})
-        started = time.time()
+        started = time.monotonic()
         self.browser.enter_address(f"{self.site.origin}/window-tab.html?{query}", shortcut=shortcut)
         if not self.site.wait(page, "load", since=started, timeout=20):
             raise BrowserError(f"{page} did not load")
@@ -267,7 +271,7 @@ class MultiWindowCase:
         if not origin or not state or element_id not in state["boxes"]:
             raise BrowserError(f"{page} does not expose {element_id} in front window")
         local = state["boxes"][element_id]
-        started = time.time()
+        started = time.monotonic()
         self.desktop.click(origin[0] + local["x"] + local["width"] / 2, origin[1] + local["y"] + local["height"] / 2)
         return started
 
@@ -335,7 +339,7 @@ def check_shortcut_routing(case: MultiWindowCase, ids: dict[str, int]) -> None:
     # Typing reaches B2 only, never A2.
     case.click_in_front_window("b2", "typing-box")
     time.sleep(0.3)
-    typed_at = time.time()
+    typed_at = time.monotonic()
     case.desktop.type("only-in-b")
     b_typed = wait_until(
         lambda: next(

@@ -142,7 +142,7 @@ def cross_origin_signin(case: SignInCase) -> None:
     )
 
     nonce_popup = f"oauth-{int(time.time() * 10) % 100000}"
-    typed_at = time.time()
+    typed_at = time.monotonic()
     case.desktop.type(nonce_popup)
     typed_event = wait_until(
         lambda: next(
@@ -173,7 +173,7 @@ def cross_origin_signin(case: SignInCase) -> None:
     # independent postMessage, window.close(), and focus-return checks still produce signal.
     if not typed_event and popup_window:
         click_popup_input(case, popup_page, popup_window)
-        retry_at = time.time()
+        retry_at = time.monotonic()
         case.desktop.type(nonce_popup)
         wait_until(
             lambda: next(
@@ -187,7 +187,7 @@ def cross_origin_signin(case: SignInCase) -> None:
         case.shoot("typed-after-click")
 
     # Submit the popup form by pressing Return: sends postMessage to opener and calls window.close().
-    submitted_at = time.time()
+    submitted_at = time.monotonic()
     case.desktop.key("return")
     post_msg = case.site.wait(opener_page, "postmessage", since=submitted_at, timeout=10)
     popup_gone = wait_until(
@@ -217,7 +217,7 @@ def cross_origin_signin(case: SignInCase) -> None:
 
     # Verify focus returns to the opener without clicking it first.
     nonce_opener = f"return-{int(time.time() * 10) % 100000}"
-    return_typed_at = time.time()
+    return_typed_at = time.monotonic()
     case.desktop.type(nonce_opener)
     opener_typed = wait_until(
         lambda: next(
@@ -274,7 +274,7 @@ def noopener_control(case: SignInCase) -> None:
     control_window = next((item for item in ordinary_windows(case.browser) if item["id"] not in existing_ids), None)
     if (not control_state or not control_state.get("focused")) and control_window:
         click_popup_input(case, popup_page, control_window)
-    submit_at = time.time()
+    submit_at = time.monotonic()
     case.desktop.type("blocked-nonce")
     time.sleep(0.3)
     case.desktop.key("return")

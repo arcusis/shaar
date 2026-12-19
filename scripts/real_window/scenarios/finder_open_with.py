@@ -614,7 +614,7 @@ def finder_gui_open_with(case: OpenWithCase, fixtures: dict[str, Path]) -> None:
 
     try:
         # Keep AX depth shallow while interacting with Finder's menu bar to avoid modal menu-tracking timeouts.
-        finder_tree = case.desktop.tree(finder_pid, depth=5)
+        finder_tree = case.desktop.tree(finder_pid, depth=5, include_menu_bar=True)
         file_menu = next(
             (n for n in walk(finder_tree) if n.get("role") == "AXMenuBarItem" and n.get("title") == "File" and "frame" in n),
             None,
@@ -625,7 +625,7 @@ def finder_gui_open_with(case: OpenWithCase, fixtures: dict[str, Path]) -> None:
         case.desktop.click(*center(file_menu["frame"]))
         time.sleep(0.8)
         open_with_item = next(
-            (n for n in walk(case.desktop.tree(finder_pid, depth=7))
+            (n for n in walk(case.desktop.tree(finder_pid, depth=7, include_menu_bar=True))
              if n.get("role") == "AXMenuItem" and n.get("title") == "Open With" and "frame" in n),
             None,
         )
@@ -642,7 +642,7 @@ def finder_gui_open_with(case: OpenWithCase, fixtures: dict[str, Path]) -> None:
         case.desktop.move(*open_with_center)
 
         def submenu_entries() -> tuple[list[dict], list[str]]:
-            menu_tree = case.desktop.tree(finder_pid, depth=9)
+            menu_tree = case.desktop.tree(finder_pid, depth=9, include_menu_bar=True)
             submenu_node = next(
                 (n for n in walk(menu_tree) if n.get("role") == "AXMenuItem" and n.get("title") == "Open With"),
                 None,

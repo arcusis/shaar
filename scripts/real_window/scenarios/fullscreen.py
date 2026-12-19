@@ -20,7 +20,7 @@ HOLD_SECONDS = 5
 CLIP_COLOUR = (224, 96, 16)
 COLOUR_TOLERANCE = 40
 # Distance of the fullscreen button of Chromium's own controls from the video's bottom-right corner.
-NATIVE_BUTTON = (64, 42)
+NATIVE_BUTTON = (72, 48)
 
 
 @dataclass(frozen=True)
@@ -30,6 +30,7 @@ class Player:
     name: str
     target: str = "player"
     embedded: str = ""
+    options: str = ""
 
     @property
     def page(self) -> str:
@@ -41,7 +42,7 @@ class Player:
 
     def path(self, browser: Browser) -> str:
         if not self.embedded:
-            return "/player.html?" + urlencode({"name": self.page, "target": self.target})
+            return "/player.html?" + urlencode({"name": self.page, "target": self.target, "options": self.options})
         origin = browser.site.other_origin if self.embedded == "cross-origin" else ""
         return "/frame.html?" + urlencode({"name": self.host, "embed": self.page, "origin": origin})
 
@@ -52,6 +53,9 @@ PLAYERS = (
     Player("whole-page", target="page"),
     Player("same-origin-iframe", embedded="same-origin"),
     Player("cross-origin-iframe", embedded="cross-origin"),
+    # Controls: macOS does the same with these, but picture-in-picture cannot open.
+    Player("control-picture-in-picture-disabled", options="no-picture-in-picture"),
+    Player("control-muted", options="muted"),
 )
 
 
@@ -94,7 +98,7 @@ class FullscreenCase:
         playing = wait_until(self.playing, 10)
         self.before = self.browser.window()["frame"]
         self.shoot("1-before")
-        return self.check("video plays with sound before fullscreen", bool(playing), self.video())
+        return self.check("the video plays before fullscreen", bool(playing), self.video())
 
     def video(self) -> dict | None:
         state = self.site.state(self.player.page)
@@ -103,7 +107,7 @@ class FullscreenCase:
     def playing(self) -> bool:
         first, second = self.video(), self.video()
         return bool(first and second and second["time"] != first["time"]
-                    and not second["muted"] and not second["paused"])
+                    and not second["paused"] and second["muted"] == (self.player.options == "muted"))
 
     def press_fullscreen_button(self) -> float:
         """A real click on the control that the site, or Chromium's video controls, shows."""
@@ -156,7 +160,7 @@ class FullscreenCase:
         edges = self.desktop.pixels(image, [(3, height / 2), (width - 4, height / 2)])
         self.check(f"the video reaches both screen edges, no browser controls ({label})",
                    all(map(is_clip, edges)), edges)
-        self.check(f"the video keeps playing with sound ({label})", self.playing(), self.video())
+        self.check(f"the video keeps playing ({label})", self.playing(), self.video())
         extra = [item["frame"] for item in windows if item["id"] != (window or {}).get("id")]
         self.check(f"no other window of the app appears ({label})", not extra, extra)
 
@@ -187,3 +191,4 @@ def run(browser: Browser, evidence: Evidence) -> None:
         except (BrowserError, DesktopError) as error:
             case.shoot("9-stopped")
             evidence.check(case.case, "the case runs to its end", False, str(error))
+        browser.close_tab()  # A playing tab left behind would open picture-in-picture.

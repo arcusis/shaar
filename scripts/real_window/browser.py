@@ -139,16 +139,21 @@ class Browser:
         window = self.window()
         if not window:
             raise BrowserError("The app has no window")
-        around = center(window["frame"])
-        if host:
-            embed = self.box(host, "embed")
-            around = center(embed)
-        origin = self.origin(page, around)
+        frame = window["frame"]
+        origin = self.origin(page, center(frame))
+        if not origin and host:
+            origin = self.origin(page, center(self.box(host, "embed")))
+        if not origin:  # The middle can belong to an embedded page; the right edge does not.
+            origin = self.origin(page, (frame["x"] + frame["width"] - 60, center(frame)[1]))
         state = self.site.state(page)
         if not origin or not state or name not in state["boxes"]:
             raise BrowserError(f"{page} does not show {name} under the mouse")
         local = state["boxes"][name]
         return {**local, "x": local["x"] + origin[0], "y": local["y"] + origin[1]}
+
+    def close_tab(self) -> None:
+        self.desktop.key("w", "cmd")
+        time.sleep(1)
 
     def click_page(self, page: str, name: str, host: str | None = None) -> float:
         """A real click on the element. Returns when it was made."""

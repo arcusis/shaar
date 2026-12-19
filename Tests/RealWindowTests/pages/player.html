@@ -20,6 +20,9 @@
 <script src="/report.js"></script>
 <script>
   const clip = document.getElementById('clip');
+  const options = new URLSearchParams(location.search).get('options') || '';
+  clip.disablePictureInPicture = options === 'no-picture-in-picture';
+  clip.muted = options === 'muted';
   const target = new URLSearchParams(location.search).get('target') || 'player';
   if (target === 'video') {
     clip.controls = true;

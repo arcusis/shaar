@@ -57,6 +57,15 @@ class WindowCase:
         return is_clip(self.desktop.pixels(image, [(x, y + window["frame"]["height"] / 4)])[0])
 
 
+def distinct_frames(windows: list[dict]) -> list[dict]:
+    """Picture-in-picture draws its controls in a second window exactly on top of the first."""
+    frames: list[dict] = []
+    for item in windows:
+        if item["frame"] not in frames:
+            frames.append(item["frame"])
+    return frames
+
+
 def sized_popup(case: WindowCase, button: str, size: tuple[int, int], corner: tuple[int, int] | None) -> None:
     page = f"{button}-popup"
     case.click(button)
@@ -112,7 +121,7 @@ def video_picture_in_picture(case: WindowCase) -> None:
                bool(case.site.events(PAGE, "enterpictureinpicture", since=started)))
     floating = [item for item in case.new_windows() if item["layer"] > 0]
     case.check("one floating window shows the video",
-               len(floating) == 1 and case.shows_colour(image, floating[0]), case.new_windows())
+               len(distinct_frames(floating)) == 1 and case.shows_colour(image, floating[0]), case.new_windows())
     first, second = case.site.state(PAGE), case.site.state(PAGE)
     case.check("the video keeps playing",
                bool(first and second and first["video"]["time"] != second["video"]["time"]),
@@ -140,6 +149,16 @@ def download(case: WindowCase) -> None:
     case.check("no extra window reaches the screen", not stray, stray)
 
 
+def close_extra_windows(case: WindowCase) -> None:
+    """Clicks the page, so that its window has the keyboard again, and closes its tab."""
+    window = case.browser.window()
+    if window:
+        frame = window["frame"]
+        case.desktop.click(frame["x"] + frame["width"] - 40, frame["y"] + frame["height"] / 2)
+        time.sleep(0.5)
+        case.browser.close_tab()
+
+
 CASES = {
     "popup with a position": lambda case: sized_popup(case, "placed", (360, 400), (140, 160)),
     "popup with a size": lambda case: sized_popup(case, "unplaced", (420, 300), None),
@@ -158,3 +177,6 @@ def run(browser: Browser, evidence: Evidence) -> None:
         except (BrowserError, DesktopError) as error:
             case.shoot("9-stopped")
             evidence.check(name, "the case runs to its end", False, str(error))
+        evidence.save(name, "page-events.json", [item for item in browser.site.reports if item["event"] != "mousemove"])
+        browser.site.reports.clear()
+        close_extra_windows(case)

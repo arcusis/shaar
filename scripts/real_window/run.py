@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parents[2]
 BUILDS = ROOT / "Tests/RealWindowTests/builds.json"
 SCENARIOS = ROOT / "scripts/real_window/scenarios"
 # The order for a full run. A scenario file that is not named here runs after these.
-FIRST = ("fullscreen", "launch", "windows", "public_sites")
+FIRST = ("fullscreen", "fullscreen_trace", "launch", "windows", "public_sites")
 
 
 def available_scenarios() -> list[str]:

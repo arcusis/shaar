@@ -12,7 +12,7 @@ from browser import Browser, BrowserError
 from desktop import center, wait_until
 from evidence import Evidence
 from scenarios.dialogs import PromptCase, run_cases, texts
-from scenarios.permissions import answer_system_prompt, save_system_state
+from scenarios.permissions import allow_system_prompt, save_system_state
 
 
 PAGE, MOVING = "sharing", "Moving"
@@ -27,7 +27,7 @@ def colour_name(rgb: list[int]) -> str | None:
 
 
 def open_picker(case: PromptCase, shot: str) -> dict:
-    case.browser.click_page(PAGE, "share")
+    case.click_page(PAGE, "share")
     sheet = case.expect_sheet(shot, PICKER)
     case.evidence.save(case.case, f"{shot}-picker.json", texts(sheet))
     return sheet
@@ -61,7 +61,7 @@ def expect_moving_frames(case: PromptCase, label: str, started: float) -> None:
 
 
 def stop(case: PromptCase) -> None:
-    started = case.browser.click_page(PAGE, "stop")
+    started = case.click_page(PAGE, "stop")
     case.check("the page can stop sharing", case.site.wait(PAGE, "share-stopped", since=started, timeout=5))
     case.shoot("stopped")
 
@@ -71,7 +71,7 @@ def cancel(case: PromptCase) -> None:
     case.browser.open(f"/sharing.html?name={PAGE}", PAGE)
     started = time.time()
     open_picker(case, "picker")
-    answer_system_prompt(case, "picker")
+    case.evidence.save(case.case, "macos.json", allow_system_prompt(case, "picker"))
     save_system_state(case, "picker")
     case.press("Cancel")
     case.check("the picker closes", case.gone())

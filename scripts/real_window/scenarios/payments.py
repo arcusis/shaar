@@ -36,6 +36,8 @@ def square_png(size: int) -> bytes:
 class WalletHandler(Handler):
     """Publishes a payment app the way a wallet's own site does, so Chromium can offer it."""
 
+    requests: list[str] = []
+
     def do_HEAD(self) -> None:
         self.do_GET()
 
@@ -53,6 +55,8 @@ class WalletHandler(Handler):
             }).encode(), "application/manifest+json", {}),
             "/wallet.png": (square_png(192), "image/png", {}),
         }
+        if "report" not in self.path:
+            self.requests.append(f"{self.command} {self.path}")
         if self.path not in files:
             return super().do_GET()
         body, kind, headers = files[self.path]
@@ -78,12 +82,13 @@ def cancel_button(case: PromptCase) -> dict | None:
 
 def open_sheet(case: PromptCase, name: str, shot: str) -> tuple[float, set[int], dict | None]:
     existing = {item["id"] for item in case.browser.windows()}
-    started = case.browser.click_page(PAGE, name)
+    started = case.click_page(PAGE, name)
     opened = wait_until(lambda: payment_windows(case, existing), 10)
     time.sleep(3)
     case.shoot(shot)
     case.evidence.save(case.case, f"{shot}-tree.json", case.desktop.tree(case.browser.pid))
     case.evidence.save(case.case, f"{shot}-windows.json", case.browser.windows())
+    case.evidence.save(case.case, f"{shot}-requests.json", WalletHandler.requests)
     opened = payment_windows(case, existing) if opened else []
     return started, existing, max(opened, key=lambda item: item["frame"]["height"], default=None)
 
@@ -104,44 +109,44 @@ def over_page(sheet: dict, window: dict) -> bool:
     return frame["x"] + 200 < x < frame["x"] + frame["width"] and frame["y"] + 40 < y < frame["y"] + frame["height"]
 
 
-def test_wallet(case: PromptCase) -> None:
-    case.browser.open(f"/payments.html?name={PAGE}", PAGE)
-    for way in ("Cancel button", "Escape key"):
-        window = case.browser.window()
-        started, existing, sheet = open_sheet(case, "test-wallet", way)
-        refused = case.site.events(PAGE, "payment", since=started)
-        case.check(f"{way}: the payment sheet opens over the page", sheet and over_page(sheet, window) and not refused,
-                   {"sheet": sheet and sheet["frame"], "answer": [item["data"] for item in refused]})
-        if not sheet:
-            raise BrowserError("There is no payment sheet to cancel")
-        case.check(f"{way}: the page waits for the sheet", not refused)
-        button = cancel_button(case)
-        if way == "Cancel button":
-            case.check("the sheet has a Cancel button", button)
-            if not button:
-                raise BrowserError("No Cancel button")
-            case.desktop.click(*center(button["frame"]))
-        else:
-            case.desktop.key("escape")
-        expect_cancelled(case, way, started, existing)
-
-
-def google_pay(case: PromptCase) -> None:
-    """The real Google Pay app, from Google's servers, in its test environment."""
-    case.browser.open(f"/payments.html?name={PAGE}", PAGE)
-    started, existing, sheet = open_sheet(case, "google-pay", "google-pay")
+def cancel_payment(case: PromptCase, name: str, way: str) -> None:
+    """Opens the sheet, cancels it in one way, and expects the page to be told."""
+    window = case.browser.window()
+    started, existing, sheet = open_sheet(case, name, way)
+    case.refuse_system_prompts()  # Google's sign-in page looks for passkeys on nearby phones.
     refused = [item["data"] for item in case.site.events(PAGE, "payment", since=started)]
-    case.check("Google Pay opens over the page", sheet and over_page(sheet, case.browser.window()) and not refused,
+    case.check(f"{way}: the payment sheet opens over the page", sheet and over_page(sheet, window) and not refused,
                {"sheet": sheet and sheet["frame"], "answer": refused})
     if not sheet:
-        raise BrowserError("There is no Google Pay sheet to cancel")
-    case.desktop.key("escape")
-    expect_cancelled(case, "Escape key", started, existing)
+        raise BrowserError("There is no payment sheet to cancel")
+    if way == "Escape key":
+        case.desktop.key("escape")
+    else:
+        button = cancel_button(case)
+        case.check(f"{way}: the sheet has one", button)
+        if not button:
+            raise BrowserError(f"The sheet has no {way}")
+        case.desktop.click(*center(button["frame"]))
+    expect_cancelled(case, way, started, existing)
+
+
+def payment_case(name: str, ways: tuple[str, ...]):
+    def action(case: PromptCase) -> None:
+        case.browser.open(f"/payments.html?name={PAGE}", PAGE)
+        for way in ways:
+            cancel_payment(case, name, way)
+        case.check("the address field still opens", case.browser.address_field_opens())
+    return action
 
 
 def run(browser: Browser, evidence: Evidence) -> None:
     browser.site.RequestHandlerClass = WalletHandler
     try:
-        run_cases(browser, evidence, {"payment sheet": test_wallet, "Google Pay sheet": google_pay})
+        run_cases(browser, evidence, {
+            "payment sheet": payment_case("test-wallet", ("Cancel button", "Escape key")),
+            "Google Pay sheet": payment_case("google-pay", ("Close button", "Escape key")),
+            "Google Pay sheet with contact details":
+                payment_case("google-pay-contact", ("Cancel button", "Escape key")),
+        })
     finally:
         browser.site.RequestHandlerClass = Handler

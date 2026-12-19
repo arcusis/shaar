@@ -6,16 +6,50 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+import subprocess
+import tempfile
 import time
 
 from browser import Browser, BrowserError
 from desktop import center, wait_until, walk
 from evidence import Evidence
 from scenarios.dialogs import PromptCase, run_cases, texts
-from scenarios.permissions import answer_system_prompt, save_system_state
+from scenarios.permissions import allow_system_prompt
 
 
 PAGE = "notifier"
+CONTROL_TITLE = "Real window control note"
+# Another app that asks for and posts a notification through the same macOS interface as Chromium.
+CONTROL_SOURCE = f"""
+import AppKit
+import UserNotifications
+
+let center = UNUserNotificationCenter.current()
+center.requestAuthorization(options: [.alert, .sound, .badge]) {{ granted, error in
+  print("granted", granted, error.map(String.init(describing:)) ?? "")
+  let content = UNMutableNotificationContent()
+  content.title = "{CONTROL_TITLE}"
+  content.body = "Sent by the control app"
+  center.add(UNNotificationRequest(identifier: "control", content: content, trigger: nil)) {{ error in
+    print("added", error.map(String.init(describing:)) ?? "")
+  }}
+}}
+let app = NSApplication.shared
+app.setActivationPolicy(.accessory)
+DispatchQueue.main.asyncAfter(deadline: .now() + 40) {{ app.terminate(nil) }}
+app.run()
+"""
+CONTROL_PLIST = """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>com.arcusis.realwindow.control</string>
+<key>CFBundleName</key><string>Control</string>
+<key>CFBundleExecutable</key><string>control</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>LSUIElement</key><true/>
+</dict></plist>
+"""
 
 
 def banner(case: PromptCase, title: str) -> dict | None:
@@ -28,52 +62,87 @@ def banner(case: PromptCase, title: str) -> dict | None:
     return found[-1] if found else None
 
 
+def system_log(case: PromptCase, name: str, minutes: int = 1) -> None:
+    """The notification services' own messages about this app."""
+    query = ('(process == "usernoted" OR process == "NotificationCenter" OR process BEGINSWITH "Shaar" '
+             'OR process BEGINSWITH "Chromium") AND (eventMessage CONTAINS[c] "com.arcusis" '
+             'OR subsystem CONTAINS "com.apple.UserNotifications")')
+    done = subprocess.run(["log", "show", "--last", f"{minutes}m", "--info", "--debug", "--style", "compact",
+                           "--predicate", query], capture_output=True, text=True, timeout=90)
+    case.evidence.save(case.case, f"{name}-system-log.json", done.stdout.splitlines()[-400:])
+
+
+def control(case: PromptCase) -> None:
+    """Proves that this runner can show a banner, so that a missing one says something about the app."""
+    app = Path(tempfile.mkdtemp()) / "Control.app"
+    (app / "Contents/MacOS").mkdir(parents=True)
+    (app / "Contents/Info.plist").write_text(CONTROL_PLIST)
+    source = app.with_suffix(".swift")
+    source.write_text(CONTROL_SOURCE)
+    subprocess.run(["swiftc", "-o", app / "Contents/MacOS/control", source], check=True)
+    subprocess.run(["codesign", "--force", "--sign", "-", app], check=True)
+    log = app.with_suffix(".log")
+    subprocess.run(["open", "-g", "--stdout", log, "--stderr", log, app], check=True)
+    asked = allow_system_prompt(case, "control", 10)
+    shown = wait_until(lambda: banner(case, CONTROL_TITLE), 10, 0.3)
+    case.shoot("control-banner")
+    case.evidence.save(case.case, "control.json", {"asked": asked, "said": log.read_text().splitlines()})
+    system_log(case, "control")
+    if not shown:
+        case.evidence.not_tested(case.case, "another app's banner appears on this runner",
+                                 {"macOS asked": asked, "the app said": log.read_text()})
+
+
 def allow(case: PromptCase) -> None:
     case.browser.open(f"/notifications.html?name={PAGE}", PAGE)
-    started = case.browser.click_page(PAGE, "ask")
+    started = case.click_page(PAGE, "ask")
     case.expect_sheet("asked", "Allow notifications?")
     case.press("Allow")
-    system = answer_system_prompt(case, "allow")
+    asked = allow_system_prompt(case, "allow", 8)
     given = case.site.wait(PAGE, "permission", since=started, timeout=10)
     case.shoot("allowed")
-    save_system_state(case, "allowed")
+    system_log(case, "allowed")
     case.check("the site may show notifications", given and given["data"]["permission"] == "granted",
                given and given["data"])
-    case.evidence.save(case.case, "macos.json", system)
+    case.evidence.save(case.case, "macos.json", asked)
 
 
-def notify(case: PromptCase, button: str, title: str, page: str, clicked_event: str) -> None:
-    started = case.browser.click_page(PAGE, button)
+def notify(case: PromptCase, page: str, button: str, title: str, shown_event: str, clicks: tuple[str, str]) -> None:
+    """Sends a notification from a tab that has been left, and clicks the banner."""
+    case.browser.open(f"/notifications.html?name={page}", page)
+    started = case.click_page(page, button)
     case.browser.open("/plain.html?name=other", "other")
-    behind = case.site.state(PAGE, timeout=2)
+    behind = case.site.state(page, timeout=2)
     case.check("the sending tab is behind another one", not behind or behind["hidden"])
     shown = wait_until(lambda: banner(case, title), 10, 0.3)
     case.shoot("banner")
-    save_system_state(case, "banner")
-    sent = case.site.wait(PAGE, "note-show" if button == "from-page" else "worker-note-show", since=started, timeout=2)
-    case.evidence.save(case.case, "sent.json", {"sent": bool(sent), "errors": case.site.events(PAGE, "note-error")})
+    case.check("the site is told that the notification is shown",
+               case.site.wait(page, shown_event, since=started, timeout=2), case.site.events(page, "note-error"))
+    if not shown:
+        system_log(case, "banner")
     case.check("the banner is on screen", shown, texts(shown) if shown else "no banner")
     if not shown:
         raise BrowserError("There is no banner to click")
     case.desktop.click(*center(shown["frame"]))
-    clicked = case.site.wait(page, clicked_event, since=started, timeout=8)
+    clicked = case.site.wait(*clicks, since=started, timeout=8)
     time.sleep(1.5)
     case.shoot("clicked")
     case.check("the site learns of the click", clicked)
-    state = case.site.state(PAGE, timeout=3)
+    state = case.site.state(page, timeout=3)
     case.check("the click brings the sending tab to the front", state and not state["hidden"] and state["focused"],
                state and {"hidden": state["hidden"], "focused": state["focused"]})
 
 
 def run(browser: Browser, evidence: Evidence) -> None:
     def from_page(case: PromptCase) -> None:
-        notify(case, "from-page", "Real window page note", PAGE, "note-click")
+        notify(case, "page-sender", "from-page", "Real window page note", "note-show", ("page-sender", "note-click"))
 
     def from_worker(case: PromptCase) -> None:
-        case.browser.open(f"/notifications.html?name={PAGE}", PAGE, shortcut="l")
-        notify(case, "from-worker", "Real window worker note", "worker", "worker-note-click")
+        notify(case, "worker-sender", "from-worker", "Real window worker note", "worker-note-show",
+               ("worker", "worker-note-click"))
 
     run_cases(browser, evidence, {
+        "notification control": control,
         "notification permission": allow,
         "notification from a page": from_page,
         "notification from a worker": from_worker,

@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 from collections.abc import Callable
 import time
+from urllib.parse import quote
 
 from browser import Browser, BrowserError
 from desktop import DesktopError, center, same_frame, wait_until, walk
@@ -19,13 +20,11 @@ from evidence import Evidence
 from site_server import Handler
 
 
-PAGE = "dialogs"
 KEY_R = 15
 QUIET_SECONDS = 3
 REALM = "Real window test"
 USER, PASSWORD = "tester", "loopback-only"
-REFUSED_PAGE = "sign-in refused"
-REFUSED = (f"<!DOCTYPE html><title>{REFUSED_PAGE}</title><h1>401: sign-in is needed</h1>"
+REFUSED = ("<!DOCTYPE html><title>Sign-in refused</title><h1>401: sign-in is needed</h1>"
            '<script src="/report.js"></script>').encode()
 
 
@@ -79,6 +78,20 @@ class PromptCase:
     def names(sheet: dict, text: str) -> bool:
         return any(text in item for item in texts(sheet))
 
+    def click_page(self, page: str, name: str) -> float:
+        """A real click that the page confirms. A click that lands beside its target is made again."""
+        for _ in range(3):
+            started = self.browser.click_page(page, name)
+            pressed = self.site.wait(page, "mousedown", since=started, timeout=3)
+            if pressed and pressed["data"]["target"] == name:
+                return started
+        raise BrowserError(f"No click reached {name!r}: {pressed and pressed['data']}")
+
+    def refuse_system_prompts(self) -> None:
+        """macOS asks for Bluetooth and more on its own. Such a prompt would take the next keys."""
+        while asked := self.desktop.dismiss_system_prompt():
+            print(f"      note  {self.case}: refused a macOS prompt: {asked}", flush=True)
+
     def no_sheet(self, seconds: float = QUIET_SECONDS) -> bool:
         """Whether no sheet appears at all during this time."""
         return not wait_until(self.sheet, seconds, 0.3)
@@ -109,22 +122,25 @@ def run_cases(browser: Browser, evidence: Evidence, cases: dict[str, Callable[[P
             case.shoot("stopped")
             evidence.save(name, "stopped-tree.json", browser.desktop.tree(browser.pid) if browser.running() else {})
             case.check("the case runs to its end", False, str(error))
+            case.refuse_system_prompts()
             browser.desktop.key("escape")  # A sheet left open would swallow the next case's input.
             time.sleep(1)
+        case.refuse_system_prompts()
         evidence.save(name, "page-events.json", [item for item in browser.site.reports
                                                  if item["event"] not in ("mousemove", "state", "permissions")])
+        browser.site.reports.clear()
 
 
 # JavaScript dialogs
 
 def answer(case: PromptCase, since: float, timeout: float = 5) -> dict | None:
-    found = case.site.wait(PAGE, "answer", since=since, timeout=timeout)
+    found = case.site.wait(case.case, "answer", since=since, timeout=timeout)
     return found and found["data"]
 
 
 def dialog(case: PromptCase, kind: str, label: str, text: str, respond: Callable[[], object],
            expected: object) -> None:
-    started = case.browser.click_page(PAGE, kind)
+    started = case.click_page(case.case, kind)
     sheet = case.expect_sheet(label, text)
     case.check(f"{label}: the sheet names the site", case.names(sheet, case.site.origin), texts(sheet))
     case.check(f"{label}: the page waits for the answer", not answer(case, started, 1))
@@ -136,7 +152,8 @@ def dialog(case: PromptCase, kind: str, label: str, text: str, respond: Callable
 
 
 def open_dialogs_page(case: PromptCase) -> None:
-    case.browser.open(f"/dialogs.html?name={PAGE}", PAGE)
+    """Every case names its page after itself, because the tabs of earlier cases stay open."""
+    case.browser.open(f"/dialogs.html?name={quote(case.case)}", case.case)
 
 
 def alert_case(case: PromptCase) -> None:
@@ -175,10 +192,10 @@ def prompt_case(case: PromptCase) -> None:
 # Leaving a page
 
 def type_draft(case: PromptCase) -> None:
-    started = case.browser.click_page(PAGE, "draft")
+    started = case.click_page(case.case, "draft")
     time.sleep(0.3)
     case.desktop.type("unsaved")
-    written = wait_until(lambda: [item for item in case.site.events(PAGE, "draft", since=started)
+    written = wait_until(lambda: [item for item in case.site.events(case.case, "draft", since=started)
                                   if item["data"]["value"] == "unsaved"], 5)
     if not written:
         raise BrowserError("The page did not receive the typed text")
@@ -196,7 +213,8 @@ def leave(case: PromptCase, action: str, trigger: Callable[[], object], left: Ca
     time.sleep(QUIET_SECONDS)
     case.shoot("stayed")
     case.check(f"{action}: Cancel keeps the page",
-               case.site.state(PAGE, timeout=3) and not case.site.events(PAGE, "pagehide", since=started))
+               case.site.state(case.case, timeout=3)
+               and not case.site.events(case.case, "pagehide", since=started))
     started = time.time()
     trigger()
     case.expect_sheet(f"{action}, second time", "Leave this page?")
@@ -208,12 +226,12 @@ def leave(case: PromptCase, action: str, trigger: Callable[[], object], left: Ca
 
 def reload_case(case: PromptCase) -> None:
     leave(case, "reload", lambda: case.desktop.call("key", KEY_R, "cmd"),
-          lambda since: case.site.wait(PAGE, "load", since=since, timeout=8))
+          lambda since: case.site.wait(case.case, "load", since=since, timeout=8))
 
 
 def close_tab_case(case: PromptCase) -> None:
     leave(case, "close tab", lambda: case.desktop.key("w", "cmd"),
-          lambda since: wait_until(lambda: not case.site.state(PAGE, timeout=1.5), 8))
+          lambda since: wait_until(lambda: not case.site.state(case.case, timeout=1.5), 8))
 
 
 def quit_case(case: PromptCase) -> None:
@@ -288,7 +306,7 @@ def cancel_sign_in_case(case: PromptCase) -> None:
     case.expect_sheet("sign in", "Sign in to")
     case.press("Cancel")
     case.check("Cancel closes the sheet", case.gone())
-    body = case.site.wait(REFUSED_PAGE, "load", since=started, timeout=8)
+    body = case.site.wait("refused", "load", since=started, timeout=8)
     time.sleep(1)
     case.shoot("cancelled")
     case.check("the server's 401 page is shown after Cancel", body)

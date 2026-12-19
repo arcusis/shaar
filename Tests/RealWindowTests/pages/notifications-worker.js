@@ -12,7 +12,8 @@ addEventListener('activate', event => event.waitUntil(clients.claim()));
 addEventListener('notificationclick', event => {
   event.notification.close();
   event.waitUntil((async () => {
-    const [page] = await clients.matchAll({ type: 'window' });
+    const pages = await clients.matchAll({ type: 'window' });
+    const page = pages.find(item => item.url.includes('name=worker-sender'));
     await report('worker-note-click', { pages: page ? 1 : 0 });
     try {
       await page.focus();

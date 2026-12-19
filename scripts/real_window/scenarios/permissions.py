@@ -27,10 +27,7 @@ def system_prompts(case: PromptCase) -> list[dict]:
 
 
 def save_system_state(case: PromptCase, name: str) -> None:
-    """What macOS itself asks, and what it has decided for this app."""
-    prompts = system_prompts(case)
-    case.evidence.save(case.case, f"{name}-macos-prompts.json",
-                       [{**item, "tree": case.desktop.tree(item["pid"])} for item in prompts])
+    """What macOS has decided for this app."""
     identifier = case.browser.info["CFBundleIdentifier"]
     rows = {}
     for label, path in (("user", Path.home() / "Library/Application Support/com.apple.TCC/TCC.db"),
@@ -41,23 +38,23 @@ def save_system_state(case: PromptCase, name: str) -> None:
     case.evidence.save(case.case, f"{name}-macos-decisions.json", rows)
 
 
-def answer_system_prompt(case: PromptCase, name: str) -> str:
-    """Clicks Allow in a macOS prompt, if there is one. Returns what happened."""
-    prompts = wait_until(lambda: system_prompts(case), 4)
+def allow_system_prompt(case: PromptCase, name: str, timeout: float = 4) -> str | None:
+    """Clicks Allow in a macOS prompt, as a person does. Returns the prompt's text, or None without one."""
+    prompts = wait_until(lambda: system_prompts(case), timeout)
     if not prompts:
-        return "macOS showed no prompt"
+        return None
     time.sleep(1)
     case.shoot(f"{name}-macos-prompt")
-    save_system_state(case, f"{name}-before")
-    for prompt in prompts:
-        for node in walk(case.desktop.tree(prompt["pid"])):
-            if {"Allow", "OK"} & {node.get("title"), node.get("label")} and "frame" in node:
-                case.desktop.click(*center(node["frame"]))
-                time.sleep(1.5)
-                case.shoot(f"{name}-macos-prompt-clicked")
-                left = system_prompts(case)
-                return "macOS prompt still open after a click on Allow" if left else "macOS prompt allowed"
-    return "the macOS prompt shows no Allow button"
+    nodes = list(walk(case.desktop.tree(prompts[0]["pid"])))
+    case.evidence.save(case.case, f"{name}-macos-prompt.json", nodes[:1])
+    allow = next((node for node in nodes if node.get("role") == "AXButton" and "frame" in node
+                  and {"Allow", "OK"} & {node.get("title"), node.get("label")}), None)
+    if not allow:
+        return f"no Allow button: {texts(nodes[0])}"
+    case.desktop.click(*center(allow["frame"]))
+    if not wait_until(lambda: not system_prompts(case), 5):
+        return f"still open after a click on Allow: {texts(nodes[0])}"
+    return " ".join(node["value"] for node in nodes if node.get("role") == "AXStaticText" and "value" in node)
 
 
 def decision(case: PromptCase, page: str, name: str) -> str | None:
@@ -68,14 +65,16 @@ def decision(case: PromptCase, page: str, name: str) -> str | None:
 
 def decide(case: PromptCase, page: str, name: str, button: str, expected: str) -> dict | None:
     """Asks, answers in the sheet, then reloads and asks again."""
-    started = case.browser.click_page(page, name)
+    started = case.click_page(page, name)
+    # For the microphone macOS can ask before Shaar does. Without an answer the request stops there.
+    early = None if case.wait_sheet(TITLES[name], 4) else allow_system_prompt(case, f"{button}-early")
     sheet = case.expect_sheet(f"{button}, asked", TITLES[name])
     origin = case.site.origin if page.endswith("allowed") else case.site.other_origin
     case.check(f"{button}: the sheet names the site", case.names(sheet, origin), texts(sheet))
     buttons = [item.get("title") or item.get("label") for item in walk(sheet) if item.get("role") == "AXButton"]
     case.press(next((item for item in buttons if item and item.startswith(button)), button))
     case.check(f"{button}: the sheet closes", case.gone())
-    system = answer_system_prompt(case, button.lower()) if expected == "granted" else ""
+    late = allow_system_prompt(case, f"{button}-late") if expected == "granted" else None
     outcome = case.site.wait(page, "outcome", since=started, timeout=17)
     case.shoot(f"{button}-answered")
     save_system_state(case, button.lower())
@@ -89,11 +88,12 @@ def decide(case: PromptCase, page: str, name: str, button: str, expected: str) -
     time.sleep(1)
     state = decision(case, page, name)
     case.check(f"{button}: still {expected} after a reload", state == expected, state)
-    started = case.browser.click_page(page, name)
+    started = case.click_page(page, name)
     case.check(f"{button}: asking again after a reload shows no second sheet", case.no_sheet(5))
     again = case.site.wait(page, "outcome", since=started, timeout=12)
     case.shoot(f"{button}-asked-again")
-    return {"first": outcome and outcome["data"], "again": again and again["data"], "macOS": system}
+    return {"first": outcome and outcome["data"], "again": again and again["data"],
+            "macOS before the sheet": early, "macOS after the sheet": late}
 
 
 def worked(name: str, outcome: dict | None) -> bool:
@@ -132,6 +132,19 @@ def capture_devices() -> dict[str, str]:
             for kind in ("SPAudioDataType", "SPCameraDataType")}
 
 
+def switch_location_services_on() -> None:
+    """Runners have Location Services off for the whole Mac, which refuses every app."""
+    settings = "/var/db/locationd/Library/Preferences/ByHost/com.apple.locationd"
+    for command in (["sudo", "-u", "_locationd", "defaults", "-currentHost", "write", "com.apple.locationd",
+                     "LocationServicesEnabled", "-int", "1"],
+                    ["sudo", "defaults", "write", settings, "LocationServicesEnabled", "-int", "1"],
+                    ["sudo", "launchctl", "kickstart", "-k", "system/com.apple.locationd"]):
+        done = subprocess.run(command, capture_output=True, text=True)
+        print(f"      note  {command[-4:]}: {done.returncode} {done.stderr.strip()}", flush=True)
+    time.sleep(3)
+
+
 def run(browser: Browser, evidence: Evidence) -> None:
+    switch_location_services_on()
     evidence.save("permissions", "devices.json", capture_devices())
     run_cases(browser, evidence, {f"permission {name}": permission_case(name) for name in TITLES})

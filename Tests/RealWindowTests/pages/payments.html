@@ -10,6 +10,7 @@
 </style>
 <button id="test-wallet" type="button">Pay with the test wallet</button>
 <button id="google-pay" type="button">Google Pay, test environment</button>
+<button id="google-pay-contact" type="button">Google Pay with an email address</button>
 <p id="result">No answer yet</p>
 <script src="/report.js"></script>
 <script>
@@ -32,6 +33,8 @@
       [{ supportedMethods: `${location.origin}/wallet` }], total, { requestPayerEmail: true }),
     'google-pay': () => new PaymentRequest(
       [{ supportedMethods: 'https://google.com/pay', data: googlePay }], total),
+    'google-pay-contact': () => new PaymentRequest(
+      [{ supportedMethods: 'https://google.com/pay', data: googlePay }], total, { requestPayerEmail: true }),
   };
   for (const [name, create] of Object.entries(requests)) {
     document.getElementById(name).addEventListener('click', async () => {

@@ -12,6 +12,10 @@ from pathlib import Path
 
 
 FRAMEWORK_ID = "com.arcusis.shaar.framework"
+LOCAL_NETWORK_USAGE_DESCRIPTION = (
+    "Allow Shaar to connect to devices and services on your local network, "
+    "such as printers and local web servers."
+)
 SHAAR_ICON = Path(__file__).resolve().parents[1] / "Resources/Branding/Shaar.icns"
 COCOA_NOTICES = Path(__file__).resolve().parents[1] / "ThirdParty/ChromiumEngine/notices"
 HELPER_IDS = {
@@ -73,7 +77,8 @@ def rebrand(framework: Path) -> None:
         info = plistlib.loads(info_path.read_bytes())
         info["CFBundleIconFile"] = "Shaar.icns"
         info.pop("CFBundleIconName", None)
-        info.pop("NSLocalNetworkUsageDescription", None)
+        if "NSLocalNetworkUsageDescription" in info:
+            info["NSLocalNetworkUsageDescription"] = LOCAL_NETWORK_USAGE_DESCRIPTION
         info_path.write_bytes(plistlib.dumps(info))
         resources = helper / "Resources"
         resources.mkdir(exist_ok=True)

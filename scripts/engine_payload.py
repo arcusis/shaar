@@ -825,7 +825,11 @@ class SignedPackaging(NamedTuple):
                 values.update(self.info[path])
                 if "CFBundleIconFile" in self.info[path]:
                     values.pop("CFBundleIconName", None)
-                    values.pop("NSLocalNetworkUsageDescription", None)
+                    if "NSLocalNetworkUsageDescription" in values:
+                        values["NSLocalNetworkUsageDescription"] = (
+                            "Allow Shaar to connect to devices and services on your local network, "
+                            "such as printers and local web servers."
+                        )
             else:
                 for key in ("CFBundleDisplayName", "CFBundleName"):
                     if key in values:

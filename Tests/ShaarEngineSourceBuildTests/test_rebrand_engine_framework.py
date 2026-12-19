@@ -108,7 +108,11 @@ class RebrandEngineFrameworkTests(unittest.TestCase):
                 self.assertTrue(values["CFBundleDisplayName"].startswith("Shaar"))
                 if "Helpers" in path.parts:
                     self.assertEqual(values["CFBundleIconFile"], "Shaar.icns")
-                    self.assertNotIn("NSLocalNetworkUsageDescription", values)
+                    self.assertEqual(
+                        values["NSLocalNetworkUsageDescription"],
+                        REBRAND.LOCAL_NETWORK_USAGE_DESCRIPTION,
+                    )
+                    self.assertNotIn("Chromium", values["NSLocalNetworkUsageDescription"])
                     resources = path.parent / "Resources"
                     self.assertEqual((resources / "Shaar.icns").read_bytes(),
                                      REBRAND.SHAAR_ICON.read_bytes())

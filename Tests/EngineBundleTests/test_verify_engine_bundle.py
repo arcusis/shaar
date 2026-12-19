@@ -262,6 +262,13 @@ class EngineBundleVerifierTests(unittest.TestCase):
 
     def test_only_signed_packaging_can_rebrand_pinned_archive(self):
         contents = self.helpers / "Chromium Helper (Alerts).app/Contents"
+        contents = self.helpers / "Chromium Helper (Alerts).app/Contents"
+        alerts_info = plistlib.loads((contents / "Info.plist").read_bytes())
+        alerts_info["NSLocalNetworkUsageDescription"] = (
+            "Allow Shaar to connect to devices and services on your local network, "
+            "such as printers and local web servers."
+        )
+        (contents / "Info.plist").write_bytes(plistlib.dumps(alerts_info))
         resources = contents / "Resources"
         localized = resources / "base.lproj/InfoPlist.strings"
         localized.parent.mkdir()

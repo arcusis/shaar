@@ -43,3 +43,15 @@ Reopen Last Closed Window is recorded only for a normal window that still has ta
 `NativeBrowserHost.recoverLostWindow` rebuilds a managed window around the same store when its engine window is gone but nobody asked to close it: a window-closed event for a window whose selected tab has a failed page, or Reload finding the engine window missing (`BrowserEngine.ensureLiveWindow`). Since #3726 a window the runtime marks as closing is closed for good, even under a failed page. The bridge marks every close that way: `closeWindowID` before `window_close`, and `NSWindowWillCloseNotification` for closes Chromium starts (user, extension). So a real Chromium close never takes the recovery path; only a window-closed event without the closing mark does.
 
 The `engine_fixture.py --reload-window` mode proves both sides in hidden windows. It simulates a lost window with `retireClosedWindowID`, which reports the close without marking it, and requires the host to rehome the failed pinned tab into a hidden replacement on Reload. It then closes the window through `closeWindowID` under a failed page and requires the window to stay closed and Reload to be refused. Before #3910 the mode used `closeWindowID` for the lost-window case, which #3726 had turned into a deliberate close, so it failed on 0.3.2 and 0.3.3 with "No replacement window". The simulated loss leaves the retired Chromium window open, hidden, until the probe quits; the mode does not prove what makes a real engine window disappear without a close.
+
+## Floating windows (#3986)
+
+Picture-in-picture windows are Chromium's own and match no managed window, so every page command was refused while one had the keyboard. `FloatingPageWindows` finds the browser window behind it:
+
+1. A floating video: the window whose tab the engine reports (regular and Mini windows).
+2. Otherwise the browser window that had the keyboard when the floating window appeared. A page needs a click to open one.
+3. The floating document carries the title of its page. If the window from step 2 has no tab with that title and exactly one other window does, that one is the owner.
+
+The engine does not name the owner of a floating document, hence steps 2 and 3. If several windows could be the owner, there is none and page commands stay refused: a guess could open a private window's command in a regular profile.
+
+When a floating window closes while it has the keyboard, its owner gets it back, only if Shaar is the active app and the owner is visible in the current Space. See [[Keyboard_Commands]] for what each shortcut does.

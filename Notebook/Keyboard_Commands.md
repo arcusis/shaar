@@ -12,4 +12,12 @@ Opening and closing use a ~180 ms spring scale-and-fade anchored on the panel, t
 
 A typed query with no chip returns at most ten results, always keeping one slot for Open when input can navigate. Return runs the first row, so the first row is chosen deliberately (issue #351). A typed address (`google.com`, `https://…`, `localhost:3000`) puts Open first, unless a tab, Favorite, bookmark or history entry is already at that exact address; then that row leads and switches to it. "Exact" ignores scheme and host case, default ports, a root slash and the fragment (`example.com/doc` matches an open `example.com/doc#intro`), but not the query. `CommandText.pageKey` is the one normaliser; Most Visited uses it too to skip open pages. Typed text puts Search first, unless a result's site (host without `www.`) or title starts with the text, as `gith` does for an open GitHub tab; then that result leads, up to three matching Actions (word-prefix match) follow the hits, and Open comes last. A URL-substring match alone never leads, so `google.com` no longer opens a `mail.google.com` Favorite. Typed search and the chips share one field-matching and one domain helper. Candidate traversal stops when that prefix is full; selected-Space priority, query matching and profile-scoped bookmark/history behavior remain unchanged. Space sorting and the current Space's ordered-tab array still occur before traversal; this does not establish constant-time search or a measured latency guarantee.
 
+## While a floating window has the keyboard (#3986)
+
+A picture-in-picture document or video is a window of Chromium. It can be the key window but has no tabs, so a command pressed there acts on the browser window that owns it, and that window gets the keyboard. This covers new tab, address bar, tab switching, reload and Settings, and it follows the rules of the owner: a private window still refuses Settings, a Mini window still ignores Command-T. Copy, paste, select all and typing stay in the floating window.
+
+Command-W and Shift-Command-W close only the floating window, as in Chrome. They never close the tab or window behind it. A video keeps playing in its tab, except in a private window, where the engine closes the window itself and pauses it.
+
+`FloatingPageWindows` decides which window is the owner; [[Native_Window_Ownership]] has the rules.
+
 Related: [[Find_In_Page]], [[Library_Drawer]], [[Native_Window_Ownership]].

@@ -544,7 +544,7 @@
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0068-shaar-bluetooth-gate.patch",
-      "sha256": "bf445eb254183947b278e663bffd645fececdc3a63a4e9dd1a0938051e70d13e"
+      "sha256": "ca1c3478f54cce1bfa46dd6f07e0d9a2ef7c9d0cbe48cca2cecd7d21d2ea82d0"
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0069-shaar-device-chooser.patch",

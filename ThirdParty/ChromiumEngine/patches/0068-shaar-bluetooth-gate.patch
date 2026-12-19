@@ -294,7 +294,7 @@ index 8940cda1ea..372d5fa9cb 100644
    return true;
  }
  
-@@ -409,25 +516,25 @@ bool IsDeviceSystemPaired(const std::string& device_address) {
+@@ -409,25 +516,30 @@ bool IsDeviceSystemPaired(const std::string& device_address) {
  }
  
  void BluetoothAdapterMac::TriggerSystemPermissionPrompt() {
@@ -321,17 +321,22 @@ index 8940cda1ea..372d5fa9cb 100644
    classic_discovery_manager_.reset(
        BluetoothDiscoveryManagerMac::CreateClassic(this));
 +  if (ShaarBluetoothIOIsBlocked()) {
++    if (!ui_task_runner_ &&
++        base::SingleThreadTaskRunner::HasCurrentDefault()) {
++      ui_task_runner_ = base::SingleThreadTaskRunner::GetCurrentDefault();
++    }
 +    if (ShaarBluetoothPermissionIsUndetermined())
 +      ShaarMaybeTriggerBluetoothPermissionPrompt();
 +    else
 +      lazy_initialized_ = true;
-+    PollAdapter();
++    if (ui_task_runner_)
++      PollAdapter();
 +    return;
 +  }
    BluetoothLowEnergyAdapterApple::LazyInitialize();
    connect_listener_bridge_ =
        base::MakeRefCounted<BluetoothDevicesConnectListenerBridge>(
-@@ -448,8 +555,10 @@ bool IsDeviceSystemPaired(const std::string& device_address) {
+@@ -448,8 +560,10 @@ bool IsDeviceSystemPaired(const std::string& device_address) {
  }
  
  BluetoothAdapterMac::HostControllerState
@@ -343,7 +348,7 @@ index 8940cda1ea..372d5fa9cb 100644
    IOBluetoothHostController* controller =
        [IOBluetoothHostController defaultController];
    if (controller != nil) {
-@@ -462,6 +571,17 @@ bool IsDeviceSystemPaired(const std::string& device_address) {
+@@ -462,6 +576,17 @@ bool IsDeviceSystemPaired(const std::string& device_address) {
    return state;
  }
  
@@ -361,7 +366,7 @@ index 8940cda1ea..372d5fa9cb 100644
  void BluetoothAdapterMac::SetPresentForTesting(bool present) {
    is_present_for_testing_ = present;
  }
-@@ -473,6 +593,7 @@ bool IsDeviceSystemPaired(const std::string& device_address) {
+@@ -473,6 +598,7 @@ bool IsDeviceSystemPaired(const std::string& device_address) {
  
  void BluetoothAdapterMac::SetPowerStateFunctionForTesting(
      SetControllerPowerStateFunction power_state_function) {
@@ -369,7 +374,7 @@ index 8940cda1ea..372d5fa9cb 100644
    power_state_function_ = std::move(power_state_function);
  }
  
-@@ -602,18 +723,103 @@ bool IsDeviceSystemPaired(const std::string& device_address) {
+@@ -602,18 +728,103 @@ bool IsDeviceSystemPaired(const std::string& device_address) {
  }
  
  void BluetoothAdapterMac::AddPairedDevices() {

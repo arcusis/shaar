@@ -49,7 +49,7 @@
   },
   "layer": {
     "path": "ThirdParty/ChromiumEngine/layer",
-    "sha256": "12fcda0ca5337f3b08801e56c5c829f9c2c1188fccb59602d1e3769da67101e0",
+    "sha256": "75ec931acc55c852d63f460b7441c603794959b24f6076e788b27826b771021b",
     "files": {
       "chrome/browser/shaar/BUILD.gn": "b630f6f10d1817cb2f2c7dd3b4423d7118b50ec08251d6ff79a0bde1c2a5ef2e",
       "chrome/browser/shaar/bookmarks/shaar_bookmarks.cc": "da94500fa2d7b3106d58dcf3afc2f46072c6cc57a6e1868d1cdd132cafa714fd",
@@ -192,7 +192,7 @@
       "chrome/browser/shaar/windows_tabs/shaar_windows_tabs_handlers.cc": "9c422c3e76bb33b1356c1475dc2a0b35090545afaf0f879de6e818cbc75488c8",
       "chrome/browser/shaar/windows_tabs/shaar_windows_tabs_handlers.h": "45f8a0713f1603f5c9d216e1db0a264964ac5dcc21b1f4869597772c3d1af35a",
       "chrome/browser/shaar/windows_tabs/shaar_windows_tabs_handlers_unittest.cc": "0349878ce4fcac58d8acea68fab5afdff20604a5f738e7edfa6c7e3e756538ff",
-      "chrome/browser/shaar/windows_tabs/shaar_windows_tabs_lifecycle.cc": "f702d4638664a4b34e737cdb6416bfff50d15c311e07c6727804dfaab7d9a6d5",
+      "chrome/browser/shaar/windows_tabs/shaar_windows_tabs_lifecycle.cc": "321278bebd4cf662aa22143f27559704a4a1ead6cc195d40cc2606d46ab1f31a",
       "chrome/browser/shaar/windows_tabs/shaar_windows_tabs_lifecycle_adapter.cc": "56570467d64b2b1856e3db592f0279799763f6474e868bb7a171519c63c1be58"
     },
     "moduleGroups": {
@@ -646,7 +646,7 @@
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0152-shaar-chromium-157-layer-compile.patch",
-      "sha256": "ad35be3c4bbd05827a76b987ab904227647906d0517916cf42eb92b464ff9c92"
+      "sha256": "43086078e9620f8aaa5486d93ce23d15494d54a35a3981760ac182337eb303f7"
     },
     {
       "file": "ThirdParty/ChromiumEngine/patches/0153-shaar-private-otr-pref-isolation.patch",
@@ -731,6 +731,10 @@
     {
       "file": "ThirdParty/ChromiumEngine/patches/0188-shaar-no-download-windows.patch",
       "sha256": "fd6d77b3825989b3f5b268bf8df621db8c407dbe0817fec6f80b75dd0c6a8b84"
+    },
+    {
+      "file": "ThirdParty/ChromiumEngine/patches/0189-shaar-request-print-preview-native-panel.patch",
+      "sha256": "c10faec55cb65049f1c29b0dc856a5ffbd782d3c97656b58ee2c2375ff6f0dd5"
     }
   ],
   "devtoolsFrontend157": {

@@ -31,6 +31,16 @@ public enum NavigationInput {
       .contains(url.path())
   }
 
+  /// Chromium's internal New Tab page, reached when a security interstitial's "Back to safety"
+  /// action has no earlier history entry to return to.
+  public static func isChromiumNewTabURL(_ url: URL) -> Bool {
+    guard url.scheme?.lowercased() == "chrome",
+      let host = url.host()?.lowercased(),
+      url.user == nil, url.password == nil, url.port == nil
+    else { return false }
+    return ["newtab", "new-tab-page", "new-tab-page-third-party"].contains(host)
+  }
+
   /// The input as a web address (`https://…`, `example.com`, `localhost:3000`), or nil when
   /// it is text to search for or uses an unsupported scheme.
   public static func address(for input: String) -> URL? {

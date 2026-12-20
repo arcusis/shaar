@@ -2,7 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import AppKit
 import BrowserCore
+import ChromiumBridge
 import Foundation
 import Testing
 
@@ -710,5 +712,52 @@ struct DesktopCaptureConsentTests {
     let sameProfileRequest = try request(sameProfileStore, id: UUID().uuidString)
     sameProfileStore.perform(.open(URL(string: "https://meet.google.com/another")!))
     #expect(!sameProfileRequest.matches(sameProfileStore.session))
+  }
+
+  @Test func screenSharingStatusBarFocusIsSuppressedWithoutAffectingOtherWindows() {
+    let sharingBar = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 320, height: 48),
+      styleMask: [.borderless], backing: .buffered, defer: true)
+    sharingBar.level = .statusBar
+    #expect(ARCShaarShouldSuppressStatusSurfaceFocus(sharingBar))
+
+    let floatingWindow = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 320, height: 180),
+      styleMask: [.borderless], backing: .buffered, defer: true)
+    floatingWindow.level = .floating
+    #expect(!ARCShaarShouldSuppressStatusSurfaceFocus(floatingWindow))
+
+    let normalBorderless = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 320, height: 180),
+      styleMask: [.borderless], backing: .buffered, defer: true)
+    normalBorderless.level = .normal
+    #expect(!ARCShaarShouldSuppressStatusSurfaceFocus(normalBorderless))
+
+    let titledStatus = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 320, height: 48),
+      styleMask: [.titled], backing: .buffered, defer: true)
+    titledStatus.level = .statusBar
+    #expect(!ARCShaarShouldSuppressStatusSurfaceFocus(titledStatus))
+
+    let browserWindow = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 800, height: 600),
+      styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: true)
+    browserWindow.level = .normal
+    #expect(!ARCShaarShouldSuppressStatusSurfaceFocus(browserWindow))
+
+    let attachedStatus = MockAttachedStatusWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 320, height: 48),
+      styleMask: [.borderless], backing: .buffered, defer: true)
+    attachedStatus.level = .statusBar
+    attachedStatus.mockParent = browserWindow
+    #expect(!ARCShaarShouldSuppressStatusSurfaceFocus(attachedStatus))
+  }
+}
+
+private final class MockAttachedStatusWindow: NSWindow {
+  weak var mockParent: NSWindow?
+  override var parent: NSWindow? {
+    get { mockParent }
+    set { mockParent = newValue }
   }
 }

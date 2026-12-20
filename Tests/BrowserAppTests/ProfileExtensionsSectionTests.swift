@@ -157,6 +157,59 @@ final class ProfileExtensionsSectionTests: XCTestCase {
     }
   }
 
+  func testExtensionDetailsShowsPrivateWindowsDisabledStatusInBothLanguages() {
+    XCTAssertEqual(
+      ExtensionDetails.privateWindowsStatusSummary(language: .english),
+      "Extensions are disabled in private windows.")
+    XCTAssertEqual(
+      ExtensionDetails.privateWindowsStatusSummary(language: .hebrew),
+      "תוספים מושבתים בחלונות פרטיים.")
+  }
+
+  func testExtensionDetailsShowsInlinePrivateWindowsDisabledStatusWithoutToggle() async throws {
+    let profileID = UUID()
+    let item = ManagedExtension(
+      id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", name: "Dark Reader", version: "4.9.100",
+      description: "Dark mode for every website", enabled: true, mayDisable: true,
+      permissions: ["storage"], hostPermissions: ["<all_urls>"],
+      incognitoEnabled: false)
+    let model = ExtensionManagerModel(profileID: profileID, extensions: [item])
+    let output = FileManager.default.temporaryDirectory.appending(
+      path: "extension-details-private-status-\(UUID())", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: output) }
+    let view = ExtensionDetails(
+      model: model, item: item,
+      pageOrigin: { "https://example.com" },
+      selectedTabID: { UUID() },
+      back: {}
+    )
+    .frame(width: 440, height: 480, alignment: .topLeading)
+    .background(Color(nsColor: .windowBackgroundColor))
+
+    for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+      let image = output.appending(path: "extension-details-\(name).png")
+      let bitmap = try VisualCapture.renderOffscreen(
+        view, size: NSSize(width: 440, height: 480), appearance: appearance, to: image)
+      XCTAssertGreaterThan(bitmap.pixelsWide, 0)
+      let visibleText = try await VisualTextRecognition.lines(in: image).joined(separator: " ")
+      XCTAssertTrue(
+        visibleText.localizedCaseInsensitiveContains("Private Windows"),
+        "Private Windows heading was not visible in the \(name) render: \(visibleText)")
+      XCTAssertTrue(
+        visibleText.localizedCaseInsensitiveContains(
+          ExtensionDetails.privateWindowsStatusSummary(language: .english)),
+        "Private Windows status summary was not visible in the \(name) render: \(visibleText)")
+      XCTAssertTrue(
+        visibleText.localizedCaseInsensitiveContains("Disabled"),
+        "Disabled status was not visible in the \(name) render: \(visibleText)")
+      XCTAssertFalse(
+        visibleText.localizedCaseInsensitiveContains("Allow in private windows"),
+        "Broken Allow in private windows toggle was still visible in the \(name) render: \(visibleText)"
+      )
+    }
+  }
+
   func testExtensionDetailsRendersOffscreenWithHostSummaryAndPermissions() {
     let profileID = UUID()
     let allSitesItem = ManagedExtension(

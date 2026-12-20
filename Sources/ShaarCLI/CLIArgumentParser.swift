@@ -250,8 +250,9 @@ public struct CLIArgumentError: Error, Equatable, Sendable {
 
 /// Duration parsing helpers for `--timeout` and `SHAAR_TIMEOUT` (`1500ms`, `5s`, `2m`).
 public enum CLIDurationParser {
-  /// Maximum accepted timeout duration (24 hours) to prevent integer overflow in milliseconds.
-  public static let maxDurationMilliseconds: Int64 = 86_400_000
+  /// Maximum accepted timeout duration (5 minutes = 300,000 ms), matching protocol
+  /// `AgentParameterLimits.maxTimeoutMs`.
+  public static let maxDurationMilliseconds: Int64 = 300_000
 
   /// Parses a positive duration string with `ms`, `s`, or `m` suffix.
   public static func parse(_ raw: String) throws -> Duration {
@@ -300,10 +301,15 @@ public enum CLIDurationParser {
     else {
       throw CLIArgumentError(
         code: .invalidArgument,
-        message: "Duration '\(raw)' is out of supported range (1ms to 24h).")
+        message: "Duration '\(raw)' is out of supported range (1ms to 5m).")
     }
 
     let roundedMilliseconds = Int64(totalMilliseconds.rounded())
+    guard roundedMilliseconds >= 1, roundedMilliseconds <= maxDurationMilliseconds else {
+      throw CLIArgumentError(
+        code: .invalidArgument,
+        message: "Duration '\(raw)' is out of supported range (1ms to 5m).")
+    }
     return .milliseconds(roundedMilliseconds)
   }
 
@@ -1224,11 +1230,18 @@ public enum CLIOutputFormatter {
 
 /// Pure, zero-dependency parser for the `shaar` CLI and RPC request builder.
 public struct CLIArgumentParser: Sendable {
-  /// Sanity upper bounds for positive integer CLI flags.
+  /// Sanity upper bounds for positive integer and string CLI flags.
   public static let maxSnapshotBytesLimit: Int = AgentProtocolConstants.maxFrameBytes
   public static let maxWindowDimensionLimit: Int = 16_384
   public static let maxScrollAmountLimit: Int = 100_000
   public static let maxDownloadsListLimit: Int = 1_000
+  /// Maximum UTF-8 byte length accepted for `fill` values (1 MiB, matching protocol
+  /// `AgentParameterLimits.maxFillValueUTF8Bytes` and `ShaarCLIRunner.maxStdinBytes`).
+  public static let maxFillValueUTF8Bytes: Int = 1_048_576
+  /// Maximum UTF-8 byte lengths accepted for `wait` condition arguments.
+  public static let maxWaitSelectorUTF8Bytes: Int = 4_096
+  public static let maxWaitTextUTF8Bytes: Int = 4_096
+  public static let maxWaitURLUTF8Bytes: Int = AgentURLPolicy.maxURLLength
 
   private let environment: [String: String]
   private let pathCanonicalizer: @Sendable (String) throws -> String
@@ -1242,6 +1255,8 @@ public struct CLIArgumentParser: Sendable {
     "cmd",
     "cmdleft",
     "cmdright",
+    "lcmd",
+    "rcmd",
     "command",
     "commandleft",
     "commandright",
@@ -1250,12 +1265,16 @@ public struct CLIArgumentParser: Sendable {
     "rightcmd",
     "leftcommand",
     "rightcommand",
+    "lcommand",
+    "rcommand",
     "meta",
     "metaleft",
     "metaright",
     "metakey",
     "leftmeta",
     "rightmeta",
+    "lmeta",
+    "rmeta",
     "os",
     "osleft",
     "osright",
@@ -1266,11 +1285,15 @@ public struct CLIArgumentParser: Sendable {
     "superright",
     "leftsuper",
     "rightsuper",
+    "lsuper",
+    "rsuper",
     "win",
     "winleft",
     "winright",
     "leftwin",
     "rightwin",
+    "lwin",
+    "rwin",
     "windows",
     "controlormeta",
     "ctrlormeta",
@@ -1282,21 +1305,101 @@ public struct CLIArgumentParser: Sendable {
     "cmdorctrl",
     "controlorcommand",
     "controlorcmd",
+    "ctrlorcommand",
     "ctrlorcmd",
     "⌘",
     "\u{E03D}",
     "\u{E053}",
   ]
 
+  private static func isC0OrC1Control(_ value: UInt32) -> Bool {
+    value <= 0x1F || value == 0x7F || (0x80...0x9F).contains(value)
+  }
+
+  private static func isBiDiControl(_ value: UInt32) -> Bool {
+    value == 0x061C
+      || (0x200E...0x200F).contains(value)
+      || (0x202A...0x202E).contains(value)
+      || (0x2066...0x2069).contains(value)
+  }
+
+  private static func isZeroWidthOrInvisible(_ value: UInt32) -> Bool {
+    value == 0x00AD
+      || value == 0x034F
+      || value == 0x180E
+      || (0x200B...0x200D).contains(value)
+      || value == 0x2060
+      || value == 0xFEFF
+  }
+
+  private static func isAlwaysStrippedInvisible(_ value: UInt32) -> Bool {
+    (0xE0000...0xE007F).contains(value)
+      || (0xE0100...0xE01EF).contains(value)
+      || value == 0x2028 || value == 0x2029
+      || value == 0x2800
+      || value == 0x3164 || value == 0xFFA0
+      || value == 0x115F || value == 0x1160
+      || (0x2061...0x2064).contains(value)
+      || (0x206A...0x206F).contains(value)
+      || (0xFFF9...0xFFFB).contains(value)
+  }
+
+  private static func isVariationSelector(_ value: UInt32) -> Bool {
+    (0xFE00...0xFE0F).contains(value) || (0xE0100...0xE01EF).contains(value)
+  }
+
+  private static func containsDisallowedControlOrBiDiScalar(_ text: String) -> Bool {
+    text.unicodeScalars.contains { scalar in
+      let v = scalar.value
+      return isC0OrC1Control(v) || isBiDiControl(v) || v == 0x2028 || v == 0x2029
+    }
+  }
+
+  private static func containsForbiddenCommandScalar(_ text: String) -> Bool {
+    text.unicodeScalars.contains { scalar in
+      scalar == "\u{2318}" || scalar == "\u{E03D}" || scalar == "\u{E053}"
+    }
+  }
+
+  private static func stripZeroWidthAndIgnorables(_ text: String) -> String {
+    var view = String.UnicodeScalarView()
+    view.reserveCapacity(text.unicodeScalars.count)
+    for scalar in text.unicodeScalars {
+      let v = scalar.value
+      // Preserve WebDriver Meta private-use scalars U+E03D / U+E053.
+      if v == 0xE03D || v == 0xE053 {
+        view.append(scalar)
+        continue
+      }
+      if isZeroWidthOrInvisible(v)
+        || isBiDiControl(v)
+        || isAlwaysStrippedInvisible(v)
+        || isVariationSelector(v)
+        || scalar.properties.isDefaultIgnorableCodePoint
+        || scalar.properties.generalCategory == .format
+      {
+        continue
+      }
+      view.append(scalar)
+    }
+    return String(view)
+  }
+
   private static func containsDisallowedCommandKey(_ rawKey: String) -> Bool {
-    let lowered = rawKey.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    if lowered.contains("⌘")
-      || lowered.unicodeScalars.contains(where: { $0.value == 0xE03D || $0.value == 0xE053 })
-      || disallowedCommandKeyTokens.contains(lowered)
-    {
+    if containsForbiddenCommandScalar(rawKey) {
       return true
     }
-    let tokens = lowered.split(whereSeparator: {
+    let stripped = stripZeroWidthAndIgnorables(rawKey)
+    let nfkc = stripZeroWidthAndIgnorables(stripped.precomposedStringWithCompatibilityMapping)
+    if containsForbiddenCommandScalar(nfkc) {
+      return true
+    }
+    let normalized = nfkc.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    guard !normalized.isEmpty else { return false }
+    if disallowedCommandKeyTokens.contains(normalized) {
+      return true
+    }
+    let tokens = normalized.split(whereSeparator: {
       $0 == "+" || $0 == "-" || $0 == "_" || $0 == "," || $0.isWhitespace || $0.isNewline
     })
     return tokens.contains { token in
@@ -1894,11 +1997,7 @@ public struct CLIArgumentParser: Sendable {
       if append { params["append"] = .bool(true) }
       switch valueSource {
       case .inline(let value):
-        guard !value.utf8.contains(0) else {
-          throw CLIArgumentError(
-            code: .invalidArgument,
-            message: "Fill value must not contain NUL bytes.")
-        }
+        try Self.validateFillValue(value)
         params["value"] = .string(value)
       case .stdin:
         guard let stdinValue else {
@@ -1906,11 +2005,7 @@ public struct CLIArgumentParser: Sendable {
             code: .invalidArgument,
             message: "Expected fill value from stdin when --value-stdin is set.")
         }
-        guard !stdinValue.utf8.contains(0) else {
-          throw CLIArgumentError(
-            code: .invalidArgument,
-            message: "Fill value must not contain NUL bytes.")
-        }
+        try Self.validateFillValue(stdinValue)
         params["value"] = .string(stdinValue)
       case .clearOnly:
         params["clearOnly"] = .bool(true)
@@ -1942,9 +2037,21 @@ public struct CLIArgumentParser: Sendable {
     case .wait(let tabId, let selector, let text, let url, let loadState, let state, let timeout):
       method = .wait
       params["tabId"] = .string(tabId)
-      if let selector { params["selector"] = .string(selector) }
-      if let text { params["text"] = .string(text) }
-      if let url { params["url"] = .string(url) }
+      if let selector = try Self.validateWaitArgument(
+        selector, flag: "--selector", maxUTF8Bytes: Self.maxWaitSelectorUTF8Bytes)
+      {
+        params["selector"] = .string(selector)
+      }
+      if let text = try Self.validateWaitArgument(
+        text, flag: "--text", maxUTF8Bytes: Self.maxWaitTextUTF8Bytes)
+      {
+        params["text"] = .string(text)
+      }
+      if let url = try Self.validateWaitArgument(
+        url, flag: "--url", maxUTF8Bytes: Self.maxWaitURLUTF8Bytes)
+      {
+        params["url"] = .string(url)
+      }
       if let loadState { params["loadState"] = .string(loadState.rawValue) }
       if let state { params["state"] = .string(state.rawValue) }
       if let effectiveTimeout = timeout ?? invocation.global.timeout {
@@ -2313,11 +2420,7 @@ public struct CLIArgumentParser: Sendable {
       }
       valueSource = .stdin
     } else if let positionalValue {
-      guard !positionalValue.utf8.contains(0) else {
-        throw CLIArgumentError(
-          code: .invalidArgument,
-          message: "Fill value must not contain NUL bytes.")
-      }
+      try Self.validateFillValue(positionalValue)
       valueSource = .inline(positionalValue)
     } else {
       throw CLIArgumentError(
@@ -2445,9 +2548,18 @@ public struct CLIArgumentParser: Sendable {
 
     let tabId = try requireNonEmptyValue(
       parsed.value(for: "--tab"), flag: "--tab", command: "wait")
-    let selector = try nonEmptyOptional(parsed.value(for: "--selector"), flag: "--selector")
-    let text = try nonEmptyOptional(parsed.value(for: "--text"), flag: "--text")
-    let url = try nonEmptyOptional(parsed.value(for: "--url"), flag: "--url")
+    let selector = try Self.validateWaitArgument(
+      try nonEmptyOptional(parsed.value(for: "--selector"), flag: "--selector"),
+      flag: "--selector",
+      maxUTF8Bytes: Self.maxWaitSelectorUTF8Bytes)
+    let text = try Self.validateWaitArgument(
+      try nonEmptyOptional(parsed.value(for: "--text"), flag: "--text"),
+      flag: "--text",
+      maxUTF8Bytes: Self.maxWaitTextUTF8Bytes)
+    let url = try Self.validateWaitArgument(
+      try nonEmptyOptional(parsed.value(for: "--url"), flag: "--url"),
+      flag: "--url",
+      maxUTF8Bytes: Self.maxWaitURLUTF8Bytes)
 
     let loadState: CLILoadState?
     if let rawLoadState = parsed.value(for: "--load-state") {
@@ -2852,6 +2964,39 @@ public struct CLIArgumentParser: Sendable {
           message: "Flag '\(flag)' is not valid for '\(context)'.")
       }
     }
+  }
+
+  private static func validateFillValue(_ value: String) throws {
+    guard !value.utf8.contains(0) else {
+      throw CLIArgumentError(
+        code: .invalidArgument,
+        message: "Fill value must not contain NUL bytes.")
+    }
+    guard value.utf8.count <= Self.maxFillValueUTF8Bytes else {
+      throw CLIArgumentError(
+        code: .invalidArgument,
+        message:
+          "Fill value exceeded maximum allowed size (\(Self.maxFillValueUTF8Bytes) bytes).")
+    }
+  }
+
+  private static func validateWaitArgument(
+    _ value: String?,
+    flag: String,
+    maxUTF8Bytes: Int
+  ) throws -> String? {
+    guard let value else { return nil }
+    guard value.utf8.count <= maxUTF8Bytes else {
+      throw CLIArgumentError(
+        code: .invalidArgument,
+        message: "Flag '\(flag)' exceeded maximum allowed size (\(maxUTF8Bytes) bytes).")
+    }
+    guard !containsDisallowedControlOrBiDiScalar(value) else {
+      throw CLIArgumentError(
+        code: .invalidArgument,
+        message: "Flag '\(flag)' must not contain control or BiDi override characters.")
+    }
+    return value
   }
 
   private func nonEmptyOptional(_ value: String?, flag: String) throws -> String? {

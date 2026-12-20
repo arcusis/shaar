@@ -55,7 +55,7 @@ private enum CLIDownloadMaterializationError: Error {
 
 /// Testable orchestrator for `shaar` CLI execution, stdin handling, safe file output, and JSON output.
 public struct ShaarCLIRunner: Sendable {
-  public static let maxStdinBytes: Int = 1_048_576
+  public static let maxStdinBytes: Int = CLIArgumentParser.maxFillValueUTF8Bytes
   /// Extra client-side transport margin added on top of server wait/open/download timeouts so
   /// structured server timeout responses arrive before the client closes the socket.
   public static let serverWaitTransportMargin: Duration = .seconds(2)
@@ -221,6 +221,9 @@ public struct ShaarCLIRunner: Sendable {
         let value = try timedStdinReader(stdinDeadline)
         if value.utf8.contains(0) {
           throw CLIStdinError.containsNULByte
+        }
+        if value.utf8.count > Self.maxStdinBytes {
+          throw CLIStdinError.tooLarge(maxBytes: Self.maxStdinBytes)
         }
         stdinValue = value
       } catch let error as CLIStdinError {

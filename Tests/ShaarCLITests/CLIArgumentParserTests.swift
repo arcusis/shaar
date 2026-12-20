@@ -1163,14 +1163,21 @@ struct CLIArgumentParserTests {
   }
 
   @Test func durationParserHandlesValidAndInvalidInputs() throws {
+    #expect(CLIDurationParser.maxDurationMilliseconds == 300_000)
+    #expect(try CLIDurationParser.parse("1ms") == .milliseconds(1))
     #expect(try CLIDurationParser.parse("1500ms") == .milliseconds(1500))
     #expect(try CLIDurationParser.parse("5s") == .milliseconds(5000))
     #expect(try CLIDurationParser.parse("1.5s") == .milliseconds(1500))
     #expect(try CLIDurationParser.parse("2m") == .milliseconds(120_000))
+    #expect(try CLIDurationParser.parse("300000ms") == .milliseconds(300_000))
+    #expect(try CLIDurationParser.parse("300s") == .milliseconds(300_000))
+    #expect(try CLIDurationParser.parse("5m") == .milliseconds(300_000))
+    #expect(CLIDurationParser.milliseconds(of: .seconds(600)) == 300_000)
 
     for invalid in [
-      "", "0s", "-5s", "10", "10h", "NaNs", "infs", "+5s", "999999999m",
-      "0x1p3s", "1e3s", "1E2ms", ".5s", "5.s", "1_000ms",
+      "", "0s", "0.5ms", "-5s", "10", "10h", "NaNs", "infs", "+5s",
+      "300001ms", "300.1s", "301s", "5.01m", "6m", "1440m", "86400s", "86400000ms",
+      "999999999m", "0x1p3s", "1e3s", "1E2ms", ".5s", "5.s", "1_000ms",
     ] {
       do {
         _ = try CLIDurationParser.parse(invalid)
@@ -1179,6 +1186,29 @@ struct CLIArgumentParserTests {
         #expect(error.code == .invalidArgument)
         #expect(error.exitCode == .usageError)
       }
+    }
+
+    // Exceeding 5m via CLI --timeout or SHAAR_TIMEOUT fails with invalidArgument.
+    let parser = makeParser()
+    #expect(
+      try parser.parse(["--timeout", "5m", "status"]).global.timeout == .milliseconds(300_000))
+    for overCapArgs in [
+      ["--timeout", "6m", "status"],
+      ["--timeout", "301s", "status"],
+      ["wait", "--profile", "work", "--tab", "t1", "--text", "ok", "--timeout", "300001ms"],
+    ] {
+      do {
+        _ = try parser.parse(overCapArgs)
+        Issue.record("Expected over-cap timeout rejection for \(overCapArgs)")
+      } catch let error as CLIArgumentError {
+        #expect(error.code == .invalidArgument)
+        #expect(error.exitCode == .usageError)
+        #expect(error.message.contains("1ms to 5m"))
+      }
+    }
+    let envOverCapParser = makeParser(environment: ["SHAAR_TIMEOUT": "6m"])
+    #expect(throws: CLIArgumentError.self) {
+      _ = try envOverCapParser.parse(["status"])
     }
   }
 
@@ -1809,6 +1839,275 @@ struct CLIArgumentParserTests {
         let hint = try #require(error.hint)
         #expect(!hint.isEmpty)
       }
+    }
+  }
+
+  @Test func fillEnforcesMaxUTF8ByteCapOnInlineAndStdinValues() async throws {
+    #expect(CLIArgumentParser.maxFillValueUTF8Bytes == 1_048_576)
+    #expect(ShaarCLIRunner.maxStdinBytes == CLIArgumentParser.maxFillValueUTF8Bytes)
+
+    let parser = makeParser()
+    let exactLimitValue = String(repeating: "a", count: CLIArgumentParser.maxFillValueUTF8Bytes)
+    let exactParsed = try parser.parse([
+      "fill", "@e10", exactLimitValue,
+      "--profile", "work", "--tab", "t1", "--snapshot-gen", "g1",
+    ])
+    let exactRequest = try CLIArgumentParser.buildRPCRequest(from: exactParsed)
+    #expect(exactRequest.params["value"] == .string(exactLimitValue))
+
+    // One byte over the 1 MiB limit rejected during parsing.
+    let overASCII = String(repeating: "a", count: CLIArgumentParser.maxFillValueUTF8Bytes + 1)
+    do {
+      _ = try parser.parse([
+        "fill", "@e10", overASCII,
+        "--profile", "work", "--tab", "t1", "--snapshot-gen", "g1",
+      ])
+      Issue.record("Expected inline fill byte cap rejection")
+    } catch let error as CLIArgumentError {
+      #expect(error.code == .invalidArgument)
+      #expect(error.exitCode == .usageError)
+    }
+
+    // Multi-byte UTF-8 value with fewer than 1 MiB characters but > 1 MiB UTF-8 bytes is rejected.
+    let overMultiByte = String(
+      repeating: "é", count: (CLIArgumentParser.maxFillValueUTF8Bytes / 2) + 1)
+    #expect(overMultiByte.count < CLIArgumentParser.maxFillValueUTF8Bytes)
+    #expect(overMultiByte.utf8.count > CLIArgumentParser.maxFillValueUTF8Bytes)
+    do {
+      _ = try parser.parse([
+        "fill", "@e10", overMultiByte,
+        "--profile", "work", "--tab", "t1", "--snapshot-gen", "g1",
+      ])
+      Issue.record("Expected multi-byte UTF-8 inline fill rejection")
+    } catch let error as CLIArgumentError {
+      #expect(error.code == .invalidArgument)
+      #expect(error.exitCode == .usageError)
+    }
+
+    // Defense-in-depth: buildRPCRequest enforces the 1 MiB cap on both .inline and .stdin.
+    let manualInline = CLIParsedInvocation(
+      global: CLIGlobalOptions(profileSelector: "work"),
+      command: .fill(
+        ref: "@e10", tabId: "t1", snapshotGen: "g1", valueSource: .inline(overASCII),
+        append: false))
+    #expect(throws: CLIArgumentError.self) {
+      _ = try CLIArgumentParser.buildRPCRequest(from: manualInline)
+    }
+
+    let manualStdin = CLIParsedInvocation(
+      global: CLIGlobalOptions(profileSelector: "work"),
+      command: .fill(
+        ref: "@e10", tabId: "t1", snapshotGen: "g1", valueSource: .stdin, append: false))
+    #expect(throws: CLIArgumentError.self) {
+      _ = try CLIArgumentParser.buildRPCRequest(from: manualStdin, stdinValue: overASCII)
+    }
+
+    // Defense-in-depth: ShaarCLIRunner enforces maxStdinBytes on custom stdinReader too.
+    let runner = ShaarCLIRunner(
+      environment: [:],
+      clientFactory: { _ in
+        FakeRPCClient { request, _ in .success(id: request.id, data: .object([:])) }
+      },
+      stdinReader: { overASCII },
+      stdoutWriter: { _ in },
+      stderrWriter: { _ in })
+    let runnerExit = await runner.run(arguments: [
+      "fill", "@e10", "--value-stdin", "--profile", "work", "--tab", "t1", "--snapshot-gen", "g1",
+    ])
+    #expect(runnerExit == .usageError)
+  }
+
+  @Test func waitRejectsControlCharsBiDiOverridesAndOversizedArguments() throws {
+    let parser = makeParser()
+
+    // Valid selectors, Unicode text (including Hebrew/Arabic/CJK), and URL patterns remain accepted.
+    let validParsed = try parser.parse([
+      "wait", "--profile", "work", "--tab", "t1",
+      "--selector", "div.card > button[data-testid='submit']:not([disabled])",
+      "--text", "שלום مرحبا 完了 Complete",
+      "--url", "https://example.com/search?q=hello%20world&page=2#results",
+    ])
+    let validRequest = try CLIArgumentParser.buildRPCRequest(from: validParsed)
+    #expect(validRequest.method == .wait)
+
+    // Exact boundary lengths accepted.
+    let maxSelector = String(repeating: "a", count: CLIArgumentParser.maxWaitSelectorUTF8Bytes)
+    let maxText = String(repeating: "b", count: CLIArgumentParser.maxWaitTextUTF8Bytes)
+    let maxURL =
+      "https://example.com/"
+      + String(
+        repeating: "c", count: CLIArgumentParser.maxWaitURLUTF8Bytes - 20)
+    #expect(maxURL.utf8.count == CLIArgumentParser.maxWaitURLUTF8Bytes)
+    _ = try parser.parse([
+      "wait", "--profile", "work", "--tab", "t1",
+      "--selector", maxSelector, "--text", maxText, "--url", maxURL,
+    ])
+
+    // Oversized selector, text, and url rejected.
+    let oversizedCases: [[String]] = [
+      [
+        "wait", "--profile", "work", "--tab", "t1",
+        "--selector", String(repeating: "a", count: CLIArgumentParser.maxWaitSelectorUTF8Bytes + 1),
+      ],
+      [
+        "wait", "--profile", "work", "--tab", "t1",
+        "--text", String(repeating: "b", count: CLIArgumentParser.maxWaitTextUTF8Bytes + 1),
+      ],
+      [
+        "wait", "--profile", "work", "--tab", "t1",
+        "--url", String(repeating: "c", count: CLIArgumentParser.maxWaitURLUTF8Bytes + 1),
+      ],
+    ]
+    for args in oversizedCases {
+      do {
+        _ = try parser.parse(args)
+        Issue.record("Expected length cap rejection for wait flag")
+      } catch let error as CLIArgumentError {
+        #expect(error.code == .invalidArgument)
+        #expect(error.exitCode == .usageError)
+      }
+    }
+
+    // C0/C1 control characters and BiDi overrides/isolates/marks rejected across --selector, --text, --url.
+    let badPayloads: [String] = [
+      "ok\rbad",
+      "ok\nbad",
+      "ok\tbad",
+      "ok\u{1B}[31mbad",
+      "ok\u{7F}bad",
+      "ok\u{85}bad",
+      "ok\u{9B}31mbad",
+      "ok\u{2028}bad",
+      "ok\u{2029}bad",
+      "ok\u{202E}bad",
+      "ok\u{202D}bad",
+      "ok\u{202A}bad",
+      "ok\u{202B}bad",
+      "ok\u{202C}bad",
+      "ok\u{2066}bad",
+      "ok\u{2067}bad",
+      "ok\u{2068}bad",
+      "ok\u{2069}bad",
+      "ok\u{200E}bad",
+      "ok\u{200F}bad",
+      "ok\u{061C}bad",
+      "\u{202E}",
+    ]
+    for flag in ["--selector", "--text", "--url"] {
+      for payload in badPayloads {
+        do {
+          _ = try parser.parse([
+            "wait", "--profile", "work", "--tab", "t1", flag, payload,
+          ])
+          Issue.record(
+            "Expected control/BiDi rejection for \(flag) payload \(payload.debugDescription)")
+        } catch let error as CLIArgumentError {
+          #expect(error.code == .invalidArgument)
+          #expect(error.exitCode == .usageError)
+        }
+      }
+    }
+
+    // Defense-in-depth: buildRPCRequest rejects control/BiDi/oversized wait fields directly.
+    let manualBadWait = CLIParsedInvocation(
+      global: CLIGlobalOptions(profileSelector: "work"),
+      command: .wait(
+        tabId: "t1", selector: "#done\u{202E}", text: nil, url: nil, loadState: nil, state: nil,
+        timeout: nil))
+    #expect(throws: CLIArgumentError.self) {
+      _ = try CLIArgumentParser.buildRPCRequest(from: manualBadWait)
+    }
+  }
+
+  @Test func commandModifierCheckStripsZeroWidthAndAppliesNFKC() throws {
+    let parser = makeParser()
+
+    let bypassedPressInvocations: [[String]] = [
+      // Zero-width and invisible character smuggling inside key tokens
+      ["press", "M\u{200B}eta+Enter", "--profile", "work", "--tab", "t1"],
+      ["press", "C\u{00AD}md+c", "--profile", "work", "--tab", "t1"],
+      ["press", "Com\u{FEFF}mand+v", "--profile", "work", "--tab", "t1"],
+      ["press", "M\u{200C}e\u{200D}t\u{2060}a", "--profile", "work", "--tab", "t1"],
+      ["press", "C\u{202E}md+Enter", "--profile", "work", "--tab", "t1"],
+      ["press", "M\u{FE0F}eta", "--profile", "work", "--tab", "t1"],
+      ["press", "Cmd\u{E0020}+q", "--profile", "work", "--tab", "t1"],
+      ["press", "M\u{034F}eta", "--profile", "work", "--tab", "t1"],
+      ["press", "C\u{00AD}ontrolOrM\u{200B}eta+c", "--profile", "work", "--tab", "t1"],
+      ["press", "Ctrl\u{200D}OrMeta+v", "--profile", "work", "--tab", "t1"],
+      ["press", "L\u{200B}Cmd+q", "--profile", "work", "--tab", "t1"],
+      ["press", "R\u{200B}Meta+w", "--profile", "work", "--tab", "t1"],
+      // NFKC fullwidth, mathematical alphanumeric, superscript, and fullwidth separators
+      ["press", "Ｍｅｔａ+Enter", "--profile", "work", "--tab", "t1"],
+      ["press", "Ｃｍｄ＋c", "--profile", "work", "--tab", "t1"],
+      ["press", "Ｍｅｔａ－Enter", "--profile", "work", "--tab", "t1"],
+      ["press", "Ｃｏｍｍａｎｄ＿L", "--profile", "work", "--tab", "t1"],
+      ["press", "Ｍｅｔａ，Enter", "--profile", "work", "--tab", "t1"],
+      ["press", "𝐂𝐨𝐧𝐭𝐫𝐨𝐥𝐎𝐫𝐌𝐞𝐭𝐚+c", "--profile", "work", "--tab", "t1"],
+      ["press", "𝐌𝐞𝐭𝐚+v", "--profile", "work", "--tab", "t1"],
+      ["press", "ᶜᵐᵈ+c", "--profile", "work", "--tab", "t1"],
+      ["press", "Ｍ\u{200B}ｅｔａ＋Enter", "--profile", "work", "--tab", "t1"],
+      // Abbreviated left/right tokens matching PR 1 + CLI extensions
+      ["press", "LCmd+q", "--profile", "work", "--tab", "t1"],
+      ["press", "RCmd+w", "--profile", "work", "--tab", "t1"],
+      ["press", "LMeta+a", "--profile", "work", "--tab", "t1"],
+      ["press", "RMeta+s", "--profile", "work", "--tab", "t1"],
+      ["press", "CtrlOrMeta+c", "--profile", "work", "--tab", "t1"],
+      ["press", "CtrlOrCommand+v", "--profile", "work", "--tab", "t1"],
+      // Zero-width and NFKC obfuscation in --modifiers on press
+      ["press", "Enter", "--profile", "work", "--tab", "t1", "--modifiers", "m\u{200B}eta"],
+      ["press", "Enter", "--profile", "work", "--tab", "t1", "--modifiers", "Ｍｅｔａ"],
+      ["press", "Enter", "--profile", "work", "--tab", "t1", "--modifiers", "shift,c\u{00AD}md"],
+      ["press", "Enter", "--profile", "work", "--tab", "t1", "--modifiers", "shift\u{FF0C}meta"],
+      ["press", "Enter", "--profile", "work", "--tab", "t1", "--modifiers", "ＣｔｒｌＯｒＭｅｔａ"],
+    ]
+
+    for args in bypassedPressInvocations {
+      do {
+        _ = try parser.parse(args)
+        Issue.record("Expected Command/Meta rejection for \(args)")
+      } catch let error as CLIArgumentError {
+        #expect(error.code == .invalidArgument)
+        #expect(error.exitCode == .usageError)
+        #expect(error.message.contains("Command/Meta modifier key events are not supported"))
+      }
+    }
+
+    // Zero-width and NFKC obfuscation in --modifiers on click
+    let bypassedClickInvocations: [[String]] = [
+      [
+        "click", "@e1", "--profile", "work", "--tab", "t1", "--snapshot-gen", "g1",
+        "--modifiers", "c\u{00AD}md",
+      ],
+      [
+        "click", "@e1", "--profile", "work", "--tab", "t1", "--snapshot-gen", "g1",
+        "--modifiers", "Ｍｅｔａ",
+      ],
+      [
+        "click", "@e1", "--profile", "work", "--tab", "t1", "--snapshot-gen", "g1",
+        "--modifiers", "shift\u{FF0C}cmd",
+      ],
+      [
+        "click", "@e1", "--profile", "work", "--tab", "t1", "--snapshot-gen", "g1",
+        "--modifiers", "ＣｔｒｌＯｒＭｅｔａ",
+      ],
+    ]
+    for args in bypassedClickInvocations {
+      do {
+        _ = try parser.parse(args)
+        Issue.record("Expected click Command/Meta rejection for \(args)")
+      } catch let error as CLIArgumentError {
+        #expect(error.code == .invalidArgument)
+        #expect(error.exitCode == .usageError)
+        #expect(error.message.contains("Command/Meta modifiers are not supported on 'click'"))
+      }
+    }
+
+    // Legitimate non-command chords remain accepted.
+    for allowedKey in ["Control+Enter", "Arrow-Left", "Shift+Tab"] {
+      let parsed = try parser.parse(["press", allowedKey, "--profile", "work", "--tab", "t1"])
+      #expect(
+        parsed.command
+          == .press(key: allowedKey, tabId: "t1", modifiers: [], ref: nil, snapshotGen: nil))
     }
   }
 }

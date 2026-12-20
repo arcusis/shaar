@@ -92,8 +92,9 @@ private final class PrivateHostLifecycleRuntime: ARCChromiumRuntime {
       failedWindowCreations -= 1
       throw NSError(domain: "PrivateHostLifecycleRuntime", code: 1)
     }
+    let useSilent = useSilentWindows
     let window: NSWindow = MainActor.assumeIsolated {
-      if self.useSilentWindows {
+      if useSilent {
         return SilentPrivateTestWindow(
           contentRect: NSRect(x: 0, y: 0, width: 800, height: 600),
           styleMask: [.titled, .closable], backing: .buffered, defer: false)

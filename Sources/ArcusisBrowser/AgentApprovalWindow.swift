@@ -516,6 +516,7 @@
     ) -> (text: String, hitLimit: Bool) {
       var scalars = String.UnicodeScalarView()
       var rawScanned = 0
+      var lastWasURLPunctuation = false
       for scalar in raw.unicodeScalars {
         if rawScanned >= maxRawScalars {
           return (String(scalars), true)
@@ -524,14 +525,31 @@
         if isDisallowedScalar(scalar) {
           continue
         }
-        if stripURLControlWhitespace,
-          scalar.value == 0x0009 || scalar.value == 0x000A || scalar.value == 0x000D
-        {
-          continue
+        if stripURLControlWhitespace {
+          if scalar.properties.generalCategory == .control
+            || (0x0000...0x001F).contains(scalar.value)
+            || scalar.value == 0x007F
+            || scalar.value == 0x0085
+          {
+            continue
+          }
+          if isCombiningMark(scalar), scalars.isEmpty || lastWasURLPunctuation {
+            continue
+          }
+          lastWasURLPunctuation = isURLStructuralPunctuation(scalar)
         }
         scalars.append(scalar)
       }
       return (String(scalars), false)
+    }
+
+    private static func isURLStructuralPunctuation(_ scalar: Unicode.Scalar) -> Bool {
+      switch scalar.value {
+      case 0x0023, 0x002F, 0x003A, 0x003F, 0x0040, 0x005C:  // '#', '/', ':', '?', '@', '\\'
+        return true
+      default:
+        return false
+      }
     }
 
     private static func isDisallowedScalar(_ scalar: Unicode.Scalar) -> Bool {
@@ -555,7 +573,7 @@
       }
     }
 
-    private static func isCombiningMark(_ scalar: Unicode.Scalar) -> Bool {
+    static func isCombiningMark(_ scalar: Unicode.Scalar) -> Bool {
       switch scalar.properties.generalCategory {
       case .nonspacingMark, .spacingMark, .enclosingMark:
         return true
@@ -564,7 +582,7 @@
       }
     }
 
-    private static func isWhitespaceScalar(_ scalar: Unicode.Scalar) -> Bool {
+    static func isWhitespaceScalar(_ scalar: Unicode.Scalar) -> Bool {
       switch scalar.value {
       case 0x0009...0x000D, 0x0020, 0x0085, 0x00A0, 0x2028, 0x2029:
         return true
@@ -995,53 +1013,101 @@
       return base + "/" + relative
     }
 
+    private static let specialNetworkSchemes: Set<String> = [
+      "http", "https", "ws", "wss", "ftp",
+    ]
+
+    private static func isSlashScalar(_ scalar: Unicode.Scalar) -> Bool {
+      scalar == "/" || scalar == "\\"
+    }
+
+    private static func isASCIILetter(_ scalar: Unicode.Scalar) -> Bool {
+      (0x41...0x5A).contains(scalar.value) || (0x61...0x7A).contains(scalar.value)
+    }
+
+    private static func isSchemeBodyScalar(_ scalar: Unicode.Scalar) -> Bool {
+      isASCIILetter(scalar)
+        || (0x30...0x39).contains(scalar.value)
+        || scalar == "+" || scalar == "-" || scalar == "."
+    }
+
     private static func stripQueryAndFragment(_ raw: String) -> String {
-      if let cut = raw.firstIndex(where: { $0 == "?" || $0 == "#" }) {
-        return String(raw[..<cut])
+      let scalars = raw.unicodeScalars
+      if let cut = scalars.firstIndex(where: { $0 == "?" || $0 == "#" }) {
+        return String(scalars[..<cut])
       }
       return raw
     }
 
-    private static func schemeDelimiterRange(in text: String) -> Range<String.Index>? {
-      var index = text.startIndex
-      while let colon = text[index...].firstIndex(of: ":") {
-        let firstSlash = text.index(after: colon)
-        guard firstSlash < text.endIndex else { return nil }
-        let secondSlash = text.index(after: firstSlash)
-        guard secondSlash < text.endIndex else { return nil }
-        let c1 = text[firstSlash]
-        let c2 = text[secondSlash]
-        if (c1 == "/" || c1 == "\\") && (c2 == "/" || c2 == "\\") {
-          return colon..<text.index(after: secondSlash)
-        }
-        index = firstSlash
+    private static func schemeDelimiterRange(
+      in scalars: Substring.UnicodeScalarView
+    ) -> Range<String.UnicodeScalarView.Index>? {
+      guard let first = scalars.first, isASCIILetter(first) else { return nil }
+      var index = scalars.index(after: scalars.startIndex)
+      while index < scalars.endIndex, isSchemeBodyScalar(scalars[index]) {
+        index = scalars.index(after: index)
       }
-      return nil
+      guard index < scalars.endIndex, scalars[index] == ":" else { return nil }
+      let colon = index
+      let scheme = String(scalars[..<colon]).lowercased()
+      var slashEnd = scalars.index(after: colon)
+      var slashCount = 0
+      while slashEnd < scalars.endIndex, isSlashScalar(scalars[slashEnd]) {
+        slashEnd = scalars.index(after: slashEnd)
+        slashCount += 1
+      }
+      if specialNetworkSchemes.contains(scheme) {
+        return colon..<slashEnd
+      }
+      guard slashCount >= 2 else { return nil }
+      return colon..<slashEnd
     }
 
     private static func stripUserinfoFromOrigin(_ raw: String) -> String {
       let withoutQuery = stripQueryAndFragment(raw)
-      if let schemeRange = schemeDelimiterRange(in: withoutQuery) {
-        let prefix = withoutQuery[..<schemeRange.upperBound]
-        let rest = withoutQuery[schemeRange.upperBound...]
-        let authorityEnd = rest.firstIndex(where: { $0 == "/" || $0 == "\\" }) ?? rest.endIndex
-        let authority = rest[..<authorityEnd]
-        let tail = rest[authorityEnd...]
-        if let atIndex = authority.lastIndex(of: "@") {
-          let hostPort = authority[authority.index(after: atIndex)...]
-          return String(prefix) + String(hostPort) + String(tail)
+      var scalars = withoutQuery[...].unicodeScalars
+      while let first = scalars.first, AgentApprovalTextSanitizer.isWhitespaceScalar(first) {
+        scalars = scalars[scalars.index(after: scalars.startIndex)...]
+      }
+      while let last = scalars.last, AgentApprovalTextSanitizer.isWhitespaceScalar(last) {
+        scalars = scalars[..<scalars.index(before: scalars.endIndex)]
+      }
+
+      let prefix: Substring.UnicodeScalarView
+      let rest: Substring.UnicodeScalarView
+      if let schemeRange = schemeDelimiterRange(in: scalars) {
+        prefix = scalars[..<schemeRange.upperBound]
+        rest = scalars[schemeRange.upperBound...]
+      } else {
+        var leadingSlashesEnd = scalars.startIndex
+        var slashCount = 0
+        while leadingSlashesEnd < scalars.endIndex, isSlashScalar(scalars[leadingSlashesEnd]) {
+          leadingSlashesEnd = scalars.index(after: leadingSlashesEnd)
+          slashCount += 1
         }
-        return withoutQuery
+        if slashCount >= 2 {
+          prefix = scalars[..<leadingSlashesEnd]
+          rest = scalars[leadingSlashesEnd...]
+        } else {
+          prefix = scalars[..<scalars.startIndex]
+          rest = scalars
+        }
       }
-      let authorityEnd =
-        withoutQuery.firstIndex(where: { $0 == "/" || $0 == "\\" }) ?? withoutQuery.endIndex
-      let authority = withoutQuery[..<authorityEnd]
-      let tail = withoutQuery[authorityEnd...]
+
+      let authorityEnd = rest.firstIndex(where: isSlashScalar) ?? rest.endIndex
+      let authority = rest[..<authorityEnd]
+      let tail = rest[authorityEnd...]
       if let atIndex = authority.lastIndex(of: "@") {
-        let hostPort = authority[authority.index(after: atIndex)...]
-        return String(hostPort) + String(tail)
+        var hostStart = authority.index(after: atIndex)
+        while hostStart < authority.endIndex,
+          AgentApprovalTextSanitizer.isCombiningMark(authority[hostStart])
+        {
+          hostStart = authority.index(after: hostStart)
+        }
+        let hostPort = authority[hostStart...]
+        return String(prefix) + String(hostPort) + String(tail)
       }
-      return withoutQuery
+      return String(scalars)
     }
 
     private static func sanitizedOrigin(_ raw: String) -> String {
@@ -1605,15 +1671,6 @@
 
     func handleDidResignKey() {
       model.handleDidResignKey()
-    }
-
-    func handleOcclusionChange() {
-      guard presentsWindows else { return }
-      if !window.occlusionState.contains(.visible) {
-        model.handleDidResignKey()
-      } else if window.isKeyWindow {
-        model.handleDidBecomeKey()
-      }
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {

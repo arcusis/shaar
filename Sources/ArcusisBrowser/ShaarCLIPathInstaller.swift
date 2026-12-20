@@ -110,6 +110,7 @@
       under baseDirectoryPath: String,
       components: [String],
       createIfMissing: Bool,
+      requireWritable: Bool,
       _ body: (any ShaarCLIDirectoryOperations) throws -> T
     ) throws -> T
     func readRegularFile(atPath path: String, maxBytes: Int) -> String?
@@ -279,6 +280,7 @@
       under baseDirectoryPath: String,
       components: [String],
       createIfMissing: Bool,
+      requireWritable: Bool,
       _ body: (any ShaarCLIDirectoryOperations) throws -> T
     ) throws -> T {
       var currentPath = URL(fileURLWithPath: baseDirectoryPath).standardizedFileURL.path
@@ -320,11 +322,14 @@
           throw ShaarCLIPathInstallerError.symlinkDirectoryRefused(nextPath)
         }
         guard st.st_uid == expectedUID,
-          (st.st_mode & mode_t(S_IWOTH)) == 0,
-          (st.st_mode & mode_t(S_IWUSR)) != 0
+          (st.st_mode & mode_t(S_IWOTH)) == 0
         else {
           _ = Darwin.close(nextFD)
           throw ShaarCLIPathInstallerError.unsafeDirectoryPermissions(nextPath)
+        }
+        if requireWritable, (st.st_mode & mode_t(S_IWUSR)) == 0 {
+          _ = Darwin.close(nextFD)
+          throw ShaarCLIPathInstallerError.directoryNotWritable(nextPath)
         }
         _ = Darwin.close(currentFD)
         currentFD = nextFD
@@ -736,6 +741,18 @@
       else {
         return false
       }
+      guard resolvedTarget.hasSuffix(cliBinarySuffix) else {
+        return false
+      }
+      let resolvedTargetBundlePath = String(resolvedTarget.dropLast(cliBinarySuffix.count))
+      let resolvedTargetBundleName = URL(fileURLWithPath: resolvedTargetBundlePath)
+        .lastPathComponent
+      guard resolvedTargetBundlePath.hasPrefix("/"),
+        resolvedTargetBundleName.count > 4,
+        resolvedTargetBundleName.lowercased().hasSuffix(".app")
+      else {
+        return false
+      }
 
       for candidate in [
         bundlePath.lowercased(),
@@ -833,8 +850,18 @@
     }
 
     func removeSync() throws -> ShaarCLIInspection {
+      var firstError: (any Error)?
       for candidate in candidates {
-        try removeCandidateIfShaarSymlink(candidate)
+        do {
+          try removeCandidateIfShaarSymlink(candidate)
+        } catch {
+          if firstError == nil {
+            firstError = error
+          }
+        }
+      }
+      if let firstError {
+        throw firstError
       }
       return inspectSync()
     }
@@ -1027,6 +1054,7 @@
           under: homeDirectoryURL.path,
           components: relativeComponents,
           createIfMissing: createIfMissing,
+          requireWritable: requireWritable,
           body)
       }
       return try fileSystem.withExistingDirectory(

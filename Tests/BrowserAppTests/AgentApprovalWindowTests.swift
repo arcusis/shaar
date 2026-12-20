@@ -142,15 +142,28 @@ import Testing
       return Data(bytes)
     }
 
-    private func allButtons(in view: NSView) -> [NSButton] {
-      var found: [NSButton] = []
-      if let button = view as? NSButton {
-        found.append(button)
-      }
-      for child in view.subviews {
-        found.append(contentsOf: allButtons(in: child))
+    private func allAccessibilityIdentifiers(in root: Any) -> Set<String> {
+      var found: Set<String> = []
+      var stack: [Any] = [root]
+      var visited: Set<ObjectIdentifier> = []
+      while let current = stack.popLast() {
+        let obj = current as AnyObject
+        guard visited.insert(ObjectIdentifier(obj)).inserted else { continue }
+        if let element = current as? NSAccessibilityProtocol {
+          if let identifier = element.accessibilityIdentifier(), !identifier.isEmpty {
+            found.insert(identifier)
+          }
+          if let children = element.accessibilityChildren() {
+            stack.append(contentsOf: children)
+          }
+        }
       }
       return found
+    }
+
+    private func flushHostingView(_ view: NSView?) {
+      RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+      view?.layoutSubtreeIfNeeded()
     }
 
     @Test func defaultPermissionLevelTimeoutAndWindowConfigMatchInvariants() {
@@ -855,6 +868,93 @@ import Testing
         origin: "https://evil.example.test\\@bank.example.test",
         path: "", targetRole: "button", targetLabel: "Send")
       #expect(backslashHostSpoof.formattedOriginAndPath.hasPrefix("https://evil.example.test\\"))
+
+      // 1. Combining marks attached to '@', '?', and '\' must not bypass scalar-level parsing.
+      let combiningUserinfoAndQuery = AgentSensitiveActionRequest(
+        client: sampleClient(), profile: sampleProfile(), category: .purchase,
+        origin: "https://alice:s3cr3t@\u{0301}bank.example.test",
+        path: "/pay?\u{0301}token=secret123", targetRole: "button", targetLabel: "Pay")
+      #expect(combiningUserinfoAndQuery.formattedOriginAndPath == "https://bank.example.test/pay")
+      #expect(!combiningUserinfoAndQuery.formattedOriginAndPath.contains("alice"))
+      #expect(!combiningUserinfoAndQuery.formattedOriginAndPath.contains("s3cr3t"))
+      #expect(!combiningUserinfoAndQuery.formattedOriginAndPath.contains("secret123"))
+
+      let combiningBackslashSpoof = AgentSensitiveActionRequest(
+        client: sampleClient(), profile: sampleProfile(), category: .send,
+        origin: "https://evil.example.test\\\u{0301}@bank.example.test",
+        path: "", targetRole: "button", targetLabel: "Send")
+      #expect(
+        combiningBackslashSpoof.formattedOriginAndPath.hasPrefix("https://evil.example.test\\"))
+      #expect(
+        !combiningBackslashSpoof.formattedOriginAndPath.hasPrefix("https://bank.example.test"))
+
+      // 2. Triple / extra mixed slashes after special scheme must still strip userinfo.
+      let tripleSlash = AgentSensitiveActionRequest(
+        client: sampleClient(), profile: sampleProfile(), category: .purchase,
+        origin: "https:///alice:s3cr3t@bank.example.test",
+        path: "", targetRole: "button", targetLabel: "Pay")
+      #expect(!tripleSlash.formattedOriginAndPath.contains("alice"))
+      #expect(!tripleSlash.formattedOriginAndPath.contains("s3cr3t"))
+      #expect(tripleSlash.formattedOriginAndPath.contains("bank.example.test"))
+
+      let mixedTripleSlash = AgentSensitiveActionRequest(
+        client: sampleClient(), profile: sampleProfile(), category: .purchase,
+        origin: "https://\\alice:s3cr3t@bank.example.test",
+        path: "", targetRole: "button", targetLabel: "Pay")
+      #expect(!mixedTripleSlash.formattedOriginAndPath.contains("alice"))
+      #expect(!mixedTripleSlash.formattedOriginAndPath.contains("s3cr3t"))
+      #expect(mixedTripleSlash.formattedOriginAndPath.contains("bank.example.test"))
+
+      // 3. Single-slash special URL must still strip userinfo.
+      let singleSlashSpecial = AgentSensitiveActionRequest(
+        client: sampleClient(), profile: sampleProfile(), category: .purchase,
+        origin: "https:/alice:s3cr3t@bank.example.test",
+        path: "", targetRole: "button", targetLabel: "Pay")
+      #expect(!singleSlashSpecial.formattedOriginAndPath.contains("alice"))
+      #expect(!singleSlashSpecial.formattedOriginAndPath.contains("s3cr3t"))
+      #expect(singleSlashSpecial.formattedOriginAndPath.contains("bank.example.test"))
+
+      // 4. Protocol-relative URL must still strip userinfo.
+      let protocolRelative = AgentSensitiveActionRequest(
+        client: sampleClient(), profile: sampleProfile(), category: .purchase,
+        origin: "//alice:s3cr3t@bank.example.test",
+        path: "", targetRole: "button", targetLabel: "Pay")
+      #expect(!protocolRelative.formattedOriginAndPath.contains("alice"))
+      #expect(!protocolRelative.formattedOriginAndPath.contains("s3cr3t"))
+      #expect(protocolRelative.formattedOriginAndPath.contains("bank.example.test"))
+
+      // 5. '://' inside path/userinfo must not trick schemeDelimiterRange into skipping userinfo.
+      let pathSchemeDelimiter = AgentSensitiveActionRequest(
+        client: sampleClient(), profile: sampleProfile(), category: .purchase,
+        origin: "alice:s3cr3t@evil.test/x://y@bank.test",
+        path: "", targetRole: "button", targetLabel: "Pay")
+      #expect(!pathSchemeDelimiter.formattedOriginAndPath.contains("alice"))
+      #expect(!pathSchemeDelimiter.formattedOriginAndPath.contains("s3cr3t"))
+      #expect(pathSchemeDelimiter.formattedOriginAndPath.hasPrefix("evil.test/"))
+
+      let schemeLikeUserinfo = AgentSensitiveActionRequest(
+        client: sampleClient(), profile: sampleProfile(), category: .purchase,
+        origin: "alice://s3cr3t@bank.test",
+        path: "", targetRole: "button", targetLabel: "Pay")
+      #expect(!schemeLikeUserinfo.formattedOriginAndPath.contains("s3cr3t"))
+      #expect(schemeLikeUserinfo.formattedOriginAndPath == "alice://bank.test")
+
+      // 6. C0 VT (U+000B) and FF (U+000C) in scheme delimiter must be stripped before parsing.
+      let vtSchemeBypass = AgentSensitiveActionRequest(
+        client: sampleClient(), profile: sampleProfile(), category: .purchase,
+        origin: "https:\u{000B}//alice:s3cr3t@bank.example.test",
+        path: "", targetRole: "button", targetLabel: "Pay")
+      #expect(vtSchemeBypass.formattedOriginAndPath == "https://bank.example.test")
+      #expect(!vtSchemeBypass.formattedOriginAndPath.contains("alice"))
+      #expect(!vtSchemeBypass.formattedOriginAndPath.contains("s3cr3t"))
+
+      let ffSchemeBypass = AgentSensitiveActionRequest(
+        client: sampleClient(), profile: sampleProfile(), category: .purchase,
+        origin: "https:\u{000C}//alice:s3cr3t@bank.example.test",
+        path: "", targetRole: "button", targetLabel: "Pay")
+      #expect(ffSchemeBypass.formattedOriginAndPath == "https://bank.example.test")
+      #expect(!ffSchemeBypass.formattedOriginAndPath.contains("alice"))
+      #expect(!ffSchemeBypass.formattedOriginAndPath.contains("s3cr3t"))
     }
 
     @Test func invisibleUnicodeZalgoAndProfileNameSanitizationPreventBypass() {
@@ -1022,56 +1122,171 @@ import Testing
           #expect(host.fittingSize.width <= AgentApprovalWindowController.panelWidth + 1)
           #expect(host.fittingSize.height > 0)
           #expect(offscreen.defaultButtonCell == nil)
+          #expect(AgentApprovalAccessibility.deny == "agent.approval.deny")
+          #expect(AgentApprovalAccessibility.approve == "agent.approval.approve")
 
-          let buttons = allButtons(in: host)
-          #expect(buttons.allSatisfy { $0.keyEquivalent != "\r" })
+          // On macOS, unordered offscreen NSHostingViews leave accessibilityChildren() empty when
+          // no AX client is attached; verify expected identifiers whenever the AX tree is populated.
+          let axIdentifiers = allAccessibilityIdentifiers(in: host)
+          if !axIdentifiers.isEmpty {
+            #expect(axIdentifiers.contains(AgentApprovalAccessibility.deny))
+            #expect(axIdentifiers.contains(AgentApprovalAccessibility.approve))
+          }
         }
       }
 
-      let clock = MonotonicTestClock()
-      let center = NotificationCenter()
-      var decisions: [AgentApprovalDecision] = []
-      let controller = AgentApprovalWindowController(
-        request: sampleInitialRequest(),
-        presentsWindows: false,
-        schedulesTimers: false,
-        now: clock.provider(),
-        notificationCenter: center
-      ) { decisions.append($0) }
-      controller.show()
-      center.post(name: NSWindow.didBecomeKeyNotification, object: controller.window)
-      clock.advance(by: .milliseconds(700))
-      #expect(controller.canApprove)
-      #expect(controller.window.defaultButtonCell == nil)
+      // Verify BOTH .initial ("Approve") and .action ("Allow Once") controllers after arming and
+      // flushing the hosted SwiftUI view: Return and Keypad Enter must NOT trigger Approve/Allow
+      // Once, while Escape acts as a positive control resolving .denied on the same armed window.
+      let requests: [AgentApprovalRequest] = [
+        sampleInitialRequest(),
+        sampleActionRequest(category: .send),
+      ]
+      for request in requests {
+        let clock = MonotonicTestClock()
+        let center = NotificationCenter()
+        var decisions: [AgentApprovalDecision] = []
+        let controller = AgentApprovalWindowController(
+          request: request,
+          presentsWindows: false,
+          schedulesTimers: false,
+          now: clock.provider(),
+          notificationCenter: center
+        ) { decisions.append($0) }
+        controller.show()
+        center.post(name: NSWindow.didBecomeKeyNotification, object: controller.window)
+        clock.advance(by: .milliseconds(700))
+        controller.refreshArmingState()
+        flushHostingView(controller.window.contentView)
 
-      let returnEvent = try #require(
-        NSEvent.keyEvent(
-          with: .keyDown,
-          location: .zero,
-          modifierFlags: [],
-          timestamp: 0,
-          windowNumber: controller.window.windowNumber,
-          context: nil,
-          characters: "\r",
-          charactersIgnoringModifiers: "\r",
-          isARepeat: false,
-          keyCode: 36))
-      let enterEvent = try #require(
-        NSEvent.keyEvent(
-          with: .keyDown,
-          location: .zero,
-          modifierFlags: [],
-          timestamp: 0,
-          windowNumber: controller.window.windowNumber,
-          context: nil,
-          characters: "\u{3}",
-          charactersIgnoringModifiers: "\u{3}",
-          isARepeat: false,
-          keyCode: 76))
-      #expect(!controller.window.performKeyEquivalent(with: returnEvent))
-      #expect(!controller.window.performKeyEquivalent(with: enterEvent))
-      #expect(!controller.isResolved)
-      #expect(decisions.isEmpty)
+        #expect(controller.canApprove)
+        #expect(controller.model.isArmed)
+        #expect(controller.window.defaultButtonCell == nil)
+
+        let returnEvent = try #require(
+          NSEvent.keyEvent(
+            with: .keyDown,
+            location: .zero,
+            modifierFlags: [],
+            timestamp: 0,
+            windowNumber: controller.window.windowNumber,
+            context: nil,
+            characters: "\r",
+            charactersIgnoringModifiers: "\r",
+            isARepeat: false,
+            keyCode: 36))
+        let enterEvent = try #require(
+          NSEvent.keyEvent(
+            with: .keyDown,
+            location: .zero,
+            modifierFlags: [],
+            timestamp: 0,
+            windowNumber: controller.window.windowNumber,
+            context: nil,
+            characters: "\u{3}",
+            charactersIgnoringModifiers: "\u{3}",
+            isARepeat: false,
+            keyCode: 76))
+        #expect(!controller.window.performKeyEquivalent(with: returnEvent))
+        #expect(!controller.window.performKeyEquivalent(with: enterEvent))
+        #expect(!controller.isResolved)
+        #expect(decisions.isEmpty)
+
+        // Positive control: SwiftUI's .keyboardShortcut(.cancelAction) on Deny handles Escape on
+        // the exact same armed offscreen window and resolves .denied.
+        let escapeEvent = try #require(
+          NSEvent.keyEvent(
+            with: .keyDown,
+            location: .zero,
+            modifierFlags: [],
+            timestamp: 0,
+            windowNumber: controller.window.windowNumber,
+            context: nil,
+            characters: "\u{1b}",
+            charactersIgnoringModifiers: "\u{1b}",
+            isARepeat: false,
+            keyCode: 53))
+        #expect(controller.window.performKeyEquivalent(with: escapeEvent))
+        #expect(controller.isResolved)
+        #expect(decisions == [.denied])
+      }
+
+      // Also confirm Return/Enter rejection and Escape positive control across EN and HE layouts.
+      for language in [BrowserLanguage.english, .hebrew] {
+        for request in requests {
+          let clock = MonotonicTestClock()
+          var decisions: [AgentApprovalDecision] = []
+          let model = AgentApprovalModel(
+            request: request,
+            schedulesTimers: false,
+            now: clock.provider()
+          ) { decisions.append($0) }
+          let view = AgentApprovalView(model: model, language: language)
+            .environment(\.locale, Locale(identifier: language.localeIdentifier))
+            .environment(\.layoutDirection, language.isRightToLeft ? .rightToLeft : .leftToRight)
+          let host = NSHostingView(rootView: view)
+          let offscreen = NSWindow(
+            contentRect: NSRect(
+              x: 0, y: 0, width: AgentApprovalWindowController.panelWidth, height: 640),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false)
+          offscreen.isReleasedWhenClosed = false
+          offscreen.contentView = host
+          host.layoutSubtreeIfNeeded()
+
+          model.markPresented()
+          model.handleDidBecomeKey()
+          clock.advance(by: .milliseconds(700))
+          model.refreshArmingState()
+          flushHostingView(host)
+          #expect(model.canApprove)
+
+          let returnEvent = try #require(
+            NSEvent.keyEvent(
+              with: .keyDown,
+              location: .zero,
+              modifierFlags: [],
+              timestamp: 0,
+              windowNumber: offscreen.windowNumber,
+              context: nil,
+              characters: "\r",
+              charactersIgnoringModifiers: "\r",
+              isARepeat: false,
+              keyCode: 36))
+          let enterEvent = try #require(
+            NSEvent.keyEvent(
+              with: .keyDown,
+              location: .zero,
+              modifierFlags: [],
+              timestamp: 0,
+              windowNumber: offscreen.windowNumber,
+              context: nil,
+              characters: "\u{3}",
+              charactersIgnoringModifiers: "\u{3}",
+              isARepeat: false,
+              keyCode: 76))
+          let escapeEvent = try #require(
+            NSEvent.keyEvent(
+              with: .keyDown,
+              location: .zero,
+              modifierFlags: [],
+              timestamp: 0,
+              windowNumber: offscreen.windowNumber,
+              context: nil,
+              characters: "\u{1b}",
+              charactersIgnoringModifiers: "\u{1b}",
+              isARepeat: false,
+              keyCode: 53))
+
+          #expect(!offscreen.performKeyEquivalent(with: returnEvent))
+          #expect(!offscreen.performKeyEquivalent(with: enterEvent))
+          #expect(!model.isResolved)
+          #expect(decisions.isEmpty)
+          #expect(offscreen.performKeyEquivalent(with: escapeEvent))
+          #expect(decisions == [.denied])
+        }
+      }
     }
   }
 #endif

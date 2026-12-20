@@ -176,10 +176,12 @@ import Testing
     }
     func withOwnedSubdirectory<T>(
       under baseDirectoryPath: String, components: [String], createIfMissing: Bool,
+      requireWritable: Bool,
       _ body: (any ShaarCLIDirectoryOperations) throws -> T
     ) throws -> T {
       try base.withOwnedSubdirectory(
-        under: baseDirectoryPath, components: components, createIfMissing: createIfMissing
+        under: baseDirectoryPath, components: components, createIfMissing: createIfMissing,
+        requireWritable: requireWritable
       ) { dir in
         try body(FailingRenameDirectory(inner: dir))
       }
@@ -817,6 +819,137 @@ import Testing
       #expect(
         !ShaarCLIPathInstaller.isShaarManagedTarget(
           loopBinary, allowTemporaryBundlePathForTesting: true))
+    }
+
+    @Test
+    func removeStillCleansLowerPriorityLocalBinWhenHigherPriorityDirIsSymlinkedOrWorldWritable()
+      async throws
+    {
+      // Case 1: Symlinked /usr/local/bin contains a Shaar symlink AND ~/.local/bin/shaar exists.
+      let symlinkFixture = try TemporaryCLIFixture()
+      defer { symlinkFixture.cleanup() }
+
+      let realUsrLocal = symlinkFixture.rootURL.appending(
+        path: "real-usr-local-bin", directoryHint: .isDirectory)
+      try FileManager.default.createDirectory(at: realUsrLocal, withIntermediateDirectories: true)
+      #expect(Darwin.symlink(realUsrLocal.path, symlinkFixture.usrLocalBinURL.path) == 0)
+      #expect(
+        Darwin.symlink(
+          symlinkFixture.bundleCLIURL.path, realUsrLocal.appending(path: "shaar").path) == 0)
+
+      let localBinDir = symlinkFixture.homeURL.appending(path: ".local/bin")
+      try FileManager.default.createDirectory(at: localBinDir, withIntermediateDirectories: true)
+      #expect(Darwin.symlink(symlinkFixture.bundleCLIURL.path, symlinkFixture.localBinCLIPath) == 0)
+
+      let symInstaller = symlinkFixture.makeInstaller()
+      do {
+        _ = try await symInstaller.remove()
+        Issue.record("Expected symlinkDirectoryRefused error from higher-priority dir")
+      } catch ShaarCLIPathInstallerError.symlinkDirectoryRefused(let path) {
+        #expect(path == symlinkFixture.usrLocalBinURL.path)
+      }
+      // Lower-priority ~/.local/bin/shaar must NOT be stranded.
+      let fs = POSIXShaarCLIFileSystem()
+      #expect(fs.entry(atPath: symlinkFixture.localBinCLIPath) == .missing)
+      // Symlinked directory's entry must remain untouched.
+      #expect(
+        fs.entry(atPath: realUsrLocal.appending(path: "shaar").path)
+          == .symlink(target: symlinkFixture.bundleCLIURL.path))
+
+      // Case 2: World-writable (0777) /usr/local/bin contains a Shaar symlink AND ~/.local/bin/shaar exists.
+      let wwFixture = try TemporaryCLIFixture()
+      defer { wwFixture.cleanup() }
+
+      try FileManager.default.createDirectory(
+        at: wwFixture.usrLocalBinURL, withIntermediateDirectories: true)
+      #expect(Darwin.symlink(wwFixture.bundleCLIURL.path, wwFixture.usrLocalCLIPath) == 0)
+      #expect(Darwin.chmod(wwFixture.usrLocalBinURL.path, mode_t(0o777)) == 0)
+
+      let wwLocalBinDir = wwFixture.homeURL.appending(path: ".local/bin")
+      try FileManager.default.createDirectory(at: wwLocalBinDir, withIntermediateDirectories: true)
+      #expect(Darwin.symlink(wwFixture.bundleCLIURL.path, wwFixture.localBinCLIPath) == 0)
+
+      let wwInstaller = wwFixture.makeInstaller()
+      do {
+        _ = try await wwInstaller.remove()
+        Issue.record("Expected unsafeDirectoryPermissions error from 0777 higher-priority dir")
+      } catch ShaarCLIPathInstallerError.unsafeDirectoryPermissions(let path) {
+        #expect(path == wwFixture.usrLocalBinURL.path)
+      }
+      #expect(fs.entry(atPath: wwFixture.localBinCLIPath) == .missing)
+      #expect(
+        fs.entry(atPath: wwFixture.usrLocalCLIPath)
+          == .symlink(target: wwFixture.bundleCLIURL.path))
+    }
+
+    @Test func readOnlyEmptyLocalBinReportsNotInstalledInsteadOfFalseConflict() async throws {
+      let fixture = try TemporaryCLIFixture()
+      let localBinDir = fixture.homeURL.appending(path: ".local/bin")
+      defer {
+        _ = Darwin.chmod(localBinDir.path, mode_t(0o755))
+        fixture.cleanup()
+      }
+
+      try FileManager.default.createDirectory(at: localBinDir, withIntermediateDirectories: true)
+      #expect(Darwin.chmod(localBinDir.path, mode_t(0o555)) == 0)
+
+      let installer = fixture.makeInstaller()
+      let inspection = await installer.inspect()
+      #expect(inspection.status == .notInstalled)
+      #expect(!inspection.hasRemovableShaarSymlink)
+
+      do {
+        _ = try await installer.install()
+        Issue.record("Expected directoryNotWritable when installing into 0555 ~/.local/bin")
+      } catch ShaarCLIPathInstallerError.directoryNotWritable(let path) {
+        #expect(path == localBinDir.standardizedFileURL.path)
+      }
+    }
+
+    @Test func isShaarManagedTargetRejectsResolvedTargetOutsideBundleBinarySuffix() async throws {
+      let fixture = try TemporaryCLIFixture()
+      defer { fixture.cleanup() }
+
+      // Bundle whose Contents/MacOS/shaar itself symlinks to /bin/sh must be rejected.
+      let decoyApp = fixture.rootURL.appending(
+        path: "Applications/Decoy.app", directoryHint: .isDirectory)
+      let decoyMacOS = decoyApp.appending(path: "Contents/MacOS", directoryHint: .isDirectory)
+      try FileManager.default.createDirectory(at: decoyMacOS, withIntermediateDirectories: true)
+      let decoyCLI = decoyMacOS.appending(path: "shaar")
+      #expect(Darwin.symlink("/bin/sh", decoyCLI.path) == 0)
+
+      #expect(
+        !ShaarCLIPathInstaller.isShaarManagedTarget(
+          decoyCLI.path, allowTemporaryBundlePathForTesting: true))
+
+      try FileManager.default.createDirectory(
+        at: fixture.usrLocalBinURL, withIntermediateDirectories: true)
+      #expect(Darwin.symlink(decoyCLI.path, fixture.usrLocalCLIPath) == 0)
+
+      let installer = fixture.makeInstaller()
+      #expect(await installer.inspect().status == .conflict(path: fixture.usrLocalCLIPath))
+      let afterRemove = try await installer.remove()
+      #expect(afterRemove.status == .conflict(path: fixture.usrLocalCLIPath))
+      #expect(
+        POSIXShaarCLIFileSystem().entry(atPath: fixture.usrLocalCLIPath)
+          == .symlink(target: decoyCLI.path))
+
+      // Bundle whose Contents symlinks to a non-.app directory must also be rejected.
+      let nonAppRoot = fixture.rootURL.appending(
+        path: "other-tool/Contents/MacOS", directoryHint: .isDirectory)
+      try FileManager.default.createDirectory(at: nonAppRoot, withIntermediateDirectories: true)
+      try fixture.createExecutable(at: nonAppRoot.appending(path: "shaar"))
+      let redirectApp = fixture.rootURL.appending(
+        path: "Applications/Redirect.app", directoryHint: .isDirectory)
+      try FileManager.default.createDirectory(at: redirectApp, withIntermediateDirectories: true)
+      #expect(
+        Darwin.symlink(
+          fixture.rootURL.appending(path: "other-tool/Contents").path,
+          redirectApp.appending(path: "Contents").path) == 0)
+      #expect(
+        !ShaarCLIPathInstaller.isShaarManagedTarget(
+          redirectApp.appending(path: "Contents/MacOS/shaar").path,
+          allowTemporaryBundlePathForTesting: true))
     }
 
     private func parseMCPConfig(_ json: String) throws -> (command: String, args: [String]) {

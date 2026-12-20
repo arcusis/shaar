@@ -186,6 +186,39 @@ import Testing
     #expect(findField.placeholderString == findPrompt)
   }
 
+  @Test func reclaimsFocusIfSameTurnTeardownResetsFirstResponderToWindow() async throws {
+    let window = TeardownResetTestWindow(
+      contentRect: NSRect(origin: .zero, size: NSSize(width: 900, height: 600)),
+      styleMask: .borderless, backing: .buffered, defer: false)
+    let fixture = makeFixture(window: window)
+    defer { fixture.cleanUp() }
+
+    #expect(window.makeFirstResponder(fixture.pageView))
+    window.resetOnceOnNextFieldFocus = true
+    fixture.store.showCommand()
+    for _ in 0..<80 where !window.didResetToWindow {
+      fixture.host.layoutSubtreeIfNeeded()
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(window.didResetToWindow)
+    let field = try await waitForFocusedField(
+      in: window, host: fixture.host, placeholder: CommandPanel.searchPrompt)
+    #expect(field.placeholderString == CommandPanel.searchPrompt)
+  }
+
+  @Test func doesNotStealFocusIfAnotherViewClaimsFirstResponderAfterFocus() async throws {
+    let fixture = makeFixture()
+    defer { fixture.cleanUp() }
+
+    #expect(fixture.window.makeFirstResponder(fixture.pageView))
+    fixture.store.showCommand()
+    _ = try await waitForFocusedField(
+      in: fixture.window, host: fixture.host, placeholder: CommandPanel.searchPrompt)
+    #expect(fixture.window.makeFirstResponder(fixture.pageView))
+    await pumpRunLoop(host: fixture.host)
+    #expect(fixture.window.firstResponder === fixture.pageView)
+  }
+
   private struct Fixture {
     let store: BrowserStore
     let host: NSHostingView<BrowserWindow>
@@ -227,7 +260,7 @@ import Testing
   private func waitForFocusedField(
     in window: NSWindow, host: NSView, placeholder: String
   ) async throws -> NSTextField {
-    for _ in 0..<60 {
+    for _ in 0..<160 {
       host.layoutSubtreeIfNeeded()
       if let editor = window.firstResponder as? NSTextView,
         let field = editor.delegate as? NSTextField,
@@ -279,4 +312,22 @@ private final class AttachedSheetTestWindow: FocusHandoffTestWindow {
   var simulatedAttachedSheet: NSWindow?
 
   override var attachedSheet: NSWindow? { simulatedAttachedSheet }
+}
+
+private final class TeardownResetTestWindow: FocusHandoffTestWindow {
+  var resetOnceOnNextFieldFocus = false
+  var didResetToWindow = false
+
+  override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+    let accepted = super.makeFirstResponder(responder)
+    if accepted, responder is NSTextField, resetOnceOnNextFieldFocus {
+      resetOnceOnNextFieldFocus = false
+      DispatchQueue.main.async { [weak self] in
+        guard let self else { return }
+        self.didResetToWindow = true
+        _ = self.makeFirstResponder(nil)
+      }
+    }
+    return accepted
+  }
 }

@@ -58,7 +58,7 @@ struct WindowTextFieldFocusAnchor: NSViewRepresentable {
 
   @MainActor
   final class Coordinator {
-    private static let maxRetryAttempts = 20
+    private static let maxRetryAttempts = 120
     private static let retryInterval: Duration = .milliseconds(16)
 
     private var pendingFocusRequest: UUID?
@@ -69,6 +69,7 @@ struct WindowTextFieldFocusAnchor: NSViewRepresentable {
     private var selectAllIfMatching: (@MainActor () -> String?)?
     private var onFocused: (@MainActor () -> Void)?
     private var retryTask: Task<Void, Never>?
+    private var confirmTask: Task<Void, Never>?
     private weak var anchorView: AnchorView?
     private weak var observedWindow: NSWindow?
     private var windowObservers: [NSObjectProtocol] = []
@@ -96,6 +97,8 @@ struct WindowTextFieldFocusAnchor: NSViewRepresentable {
 
       guard handledFocusRequest != focusRequest else { return }
       if pendingFocusRequest != focusRequest {
+        confirmTask?.cancel()
+        confirmTask = nil
         pendingFocusRequest = focusRequest
         scheduleFocusAttempt(from: view, attempt: 0)
       } else if retryTask == nil {
@@ -116,6 +119,8 @@ struct WindowTextFieldFocusAnchor: NSViewRepresentable {
     func cancel() {
       retryTask?.cancel()
       retryTask = nil
+      confirmTask?.cancel()
+      confirmTask = nil
       detachWindowObservers()
       pendingFocusRequest = nil
       canFocus = nil
@@ -162,6 +167,8 @@ struct WindowTextFieldFocusAnchor: NSViewRepresentable {
         return
       }
       retryTask?.cancel()
+      confirmTask?.cancel()
+      confirmTask = nil
       retryTask = Task { @MainActor [weak self, weak view] in
         if attempt == 0 {
           await Task.yield()
@@ -220,6 +227,36 @@ struct WindowTextFieldFocusAnchor: NSViewRepresentable {
       handledFocusRequest = activeRequest
       pendingFocusRequest = nil
       onFocused?()
+      scheduleTeardownConfirmation(for: activeRequest, from: view, field: field)
+    }
+
+    private func scheduleTeardownConfirmation(
+      for request: UUID, from view: AnchorView, field: NSTextField
+    ) {
+      confirmTask?.cancel()
+      confirmTask = Task { @MainActor [weak self, weak view, weak field] in
+        await Task.yield()
+        do { try await Task.sleep(for: Self.retryInterval) } catch { return }
+        guard !Task.isCancelled, let self, let view else { return }
+        self.confirmTask = nil
+        guard self.pendingFocusRequest == request || self.handledFocusRequest == request,
+          self.canFocus?() == true,
+          let window = view.window,
+          window.attachedSheet == nil,
+          NSApp?.modalWindow == nil
+        else { return }
+        if let field, Self.isFocused(field, in: window) { return }
+        // Only reclaim when AppKit reset first responder to the window during teardown.
+        // Never steal focus if another view claimed it intentionally.
+        guard window.firstResponder === window,
+          let reclaimed = Self.findField(
+            near: view, in: window, identifier: self.identifier, label: self.label)
+        else { return }
+        guard window.makeFirstResponder(reclaimed), Self.isFocused(reclaimed, in: window) else {
+          return
+        }
+        self.applySelectionIfNeeded(to: reclaimed)
+      }
     }
 
     private func applySelectionIfNeeded(to field: NSTextField) {

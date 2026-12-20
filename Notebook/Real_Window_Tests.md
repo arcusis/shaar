@@ -17,10 +17,10 @@ Each shard installs the app into `/Applications`, then `scripts/real_window/run.
 - `baseline` is the last release, from its published disk image.
 - `candidate` is the shipping bundle of a "Source checks" run (`ci-shipping-*` artifact, kept for seven days). `Tests/RealWindowTests/builds.json` names the run; `null` means the newest successful production run. It has an ad-hoc signature, so signing, notarization and Gatekeeper are not covered.
 
-The workflow runs for a pull request that changes its own files, and by hand. A pull request that changes only scenario files runs only those scenarios; a change to shared code runs all. A manual run chooses the scenarios, the build and the candidate run:
+The workflow runs for a pull request that changes its own files, and by hand. A pull request that changes only scenario files runs only those scenarios; a change to shared code runs all. A manual run chooses the scenarios, the build, the candidate run and the runner (`macos-26`, the default, or `xcode-27`):
 
 ```sh
-gh workflow run real-window.yml -f scenarios=fullscreen,windows -f build=candidate -f candidate_run=<run id>
+gh workflow run real-window.yml -f scenarios=fullscreen,windows -f build=candidate -f candidate_run=<run id> -f runner=macos-26
 ```
 
 It is not part of `CI required`. Run it before each release.
@@ -42,7 +42,7 @@ Reading the accessibility tree switches on Chromium's accessibility mode, as a s
 
 ## Add a scenario
 
-1. Add `scripts/real_window/scenarios/<name>.py` with `def run(browser: Browser, evidence: Evidence) -> None`. The file name is the scenario name; nothing else needs to be registered.
+1. Add `scripts/real_window/scenarios/<name>.py` with `def run(browser: Browser, evidence: Evidence) -> None`, register it in `SHARDS` in `scripts/real_window/select_runs.py`, and update the shard test in `Tests/RealWindowTests/test_real_window.py`.
 2. Put test pages in `Tests/RealWindowTests/pages/` and include `/report.js`, which reports clicks, keys, focus, size and fullscreen.
 3. Use `browser.open`, `browser.click_page` and `browser.click_control` to act, and `evidence.check` to record a result. Take a screenshot before, during and after.
 4. Add a control: the same steps in a case where the bug cannot happen. It shows that the check can pass.
@@ -58,7 +58,7 @@ A bug that does not happen every time goes in `intermittent_failures`, where a p
 
 ## Evidence
 
-Screenshots, window lists, page events and `results.md` are uploaded for 30 days. The artifacts are public: use test pages and public sites only. Raw memory dumps are removed before the upload; see [[Engine_Test_Strategy]].
+Screenshots, window lists, page events and `results.md` are uploaded for 30 days. Reports start with a `### Build and toolchain` table (and a merged `## Builds and toolchains` comparison table in the workflow summary), and the harness fails any step or scenario that leaves modifier keys held down. The artifacts are public: use test pages and public sites only. Raw memory dumps are removed before the upload; see [[Engine_Test_Strategy]].
 
 ## Limits
 
@@ -67,7 +67,7 @@ One 1024x768 display with a virtual GPU and a virtual audio input (so `getUserMe
 Files, printing and media:
 
 - The runner has no printer. Printing is checked through Save as PDF in the system's panel, and through the text of the saved pages. The print test page uses Arial, because macOS turns the system font into shapes when it writes a PDF.
-- There is no sound device. Sound is checked by decoded bytes, a rising `currentTime` and the frequency of the decoded file, not by ear.
+- There are no physical speakers. Sound is checked by decoded bytes, a rising `currentTime` and the frequency of the decoded file, not by ear.
 - Each drop from Finder has two controls: the same drop in Safari, and a drop of an element inside the page.
 - `finder_drops` judges "the page and its typed text are kept" apart from "the file is shown in a new tab", because a page that was never asked to open a file also keeps its text.
 - While a tab is held, places to drop on appear at the top of the sidebar and push the list down. `sidebar_order` first measures that distance, and reports a drop that misses the edge of the row as not tested.

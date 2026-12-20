@@ -31,7 +31,7 @@ import site_server
 import steps
 import toolchain
 import verify_shards
-from scenarios import save_and_open
+from scenarios import private_windows, save_and_open
 
 
 class VerdictTests(unittest.TestCase):
@@ -709,6 +709,34 @@ TeamIdentifier=not set
             self.assertIn("| Field | baseline | candidate |", table)
             self.assertIn("minos 26.0, sdk 26.0, ld 27200.0", table)
             self.assertIn("| Signing | Developer ID Application: Arcusis LTD (F9Z784RA6D) | unknown |", table)
+
+    def test_dismiss_http_prompt_cancels_only_when_open(self):
+        fake = object()
+        state = {"open": False, "pressed": []}
+
+        def fake_nodes(_browser):
+            if not state["open"]:
+                return []
+            return [
+                {"role": "AXButton", "label": "Continue with HTTP", "frame": {"x": 10, "y": 10, "width": 20, "height": 20}},
+                {"role": "AXButton", "label": "Cancel", "frame": {"x": 10, "y": 40, "width": 20, "height": 20}},
+            ]
+
+        def fake_press(_browser, text, *roles, **_kwargs):
+            state["pressed"].append((text, roles))
+            state["open"] = False
+            return {}
+
+        with patch.object(private_windows, "nodes", side_effect=fake_nodes), \
+                patch.object(private_windows, "find", side_effect=lambda _b, text, *_r, **_k: next(
+                    (node for node in fake_nodes(_b) if node.get("label") == text), None)), \
+                patch.object(private_windows, "press", side_effect=fake_press):
+            self.assertTrue(private_windows.dismiss_http_prompt(fake))
+            self.assertEqual(state["pressed"], [])
+
+            state["open"] = True
+            self.assertTrue(private_windows.dismiss_http_prompt(fake))
+            self.assertEqual(state["pressed"], [("Cancel", ("AXButton",))])
 
 
 if __name__ == "__main__":

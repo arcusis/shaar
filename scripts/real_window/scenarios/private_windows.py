@@ -199,6 +199,25 @@ def page_layout(steps: Steps) -> None:
     close_window(steps)
 
 
+def http_prompt_open(browser: Browser) -> bool:
+    """Whether the private-window HTTP warning sheet is currently visible."""
+    return any(
+        node.get("role") == "AXButton"
+        and any(node.get(key, "") == "Continue with HTTP" for key in ("label", "title", "value", "identifier"))
+        for node in nodes(browser)
+    )
+
+
+def dismiss_http_prompt(browser: Browser) -> bool:
+    """Dismisses an open private-window HTTP warning sheet via Cancel; returns True when absent."""
+    if not http_prompt_open(browser):
+        return True
+    if not find(browser, "Cancel", "AXButton", timeout=2):
+        return False
+    press(browser, "Cancel", "AXButton", timeout=2)
+    return bool(wait_until(lambda: not http_prompt_open(browser), 5, interval=0.3))
+
+
 def sibling_tab_survives_http_prompt(steps: Steps) -> None:
     """Opening an unconfirmed HTTP tab must not discard or reload an existing private sibling tab (#4029)."""
     browser = steps.browser
@@ -228,7 +247,25 @@ def sibling_tab_survives_http_prompt(steps: Steps) -> None:
                     prompt is not None and not pending_loads,
                     {"prompt": prompt is not None, "pending loads": len(pending_loads)})
 
-        # Switch back to the first private tab while the HTTP prompt is still showing.
+        # While the window-modal HTTP sheet is open, AppKit blocks tab switching, so check retention in place.
+        while_open = time.monotonic()
+        bg = browser.site.wait("private-keep", "text", since=while_open, timeout=5)
+        steps.check(
+            "sibling private tab retains its typed text while HTTP prompt is open",
+            bg is not None and bg["data"].get("value") == sentinel,
+            bg and {"data": bg["data"], "hidden": bg["state"].get("hidden")},
+        )
+        loads_during = len(browser.site.events("private-keep", "load"))
+        steps.check(
+            "sibling private tab did not reload while HTTP prompt is open",
+            loads_during == loads_before,
+            {"before": loads_before, "during": loads_during},
+        )
+
+        # Dismiss the window-modal HTTP sheet, then switch back to the first private tab.
+        dismissed = dismiss_http_prompt(browser) if prompt else True
+        if prompt:
+            steps.check("HTTP warning prompt closes on Cancel", dismissed)
         window = target_window(browser, private=True)
         parts = [node for node in walk(window) if "frame" in node] if window else []
         sibling = next(
@@ -246,7 +283,7 @@ def sibling_tab_survives_http_prompt(steps: Steps) -> None:
         steps.shoot("sibling-kept")
         after = browser.site.wait("private-keep", "text", since=after_switch, timeout=5)
         steps.check(
-            "sibling private tab keeps its typed text while another tab awaits HTTP confirmation",
+            "sibling private tab keeps its typed text after dismissing HTTP prompt",
             after is not None and not after["state"].get("hidden") and after["data"].get("value") == sentinel,
             after and {"data": after["data"], "hidden": after["state"].get("hidden")},
         )
@@ -258,6 +295,7 @@ def sibling_tab_survives_http_prompt(steps: Steps) -> None:
         )
     finally:
         if private_windows(browser) > 0:
+            dismiss_http_prompt(browser)
             close_window(steps)
 
 

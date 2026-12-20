@@ -20,7 +20,7 @@ final class MediaPermissionProbe {
   let store: BrowserStore
   let root: URL
   let phase: String
-  private var checks: [String] = []
+  private(set) var checks: [String] = []
   private var previewWindow: NSWindow?
 
   init(
@@ -268,7 +268,7 @@ final class MediaPermissionProbe {
     throw MediaProbeFailure("The isolated media fixture did not load.")
   }
 
-  private func checkPrivateWindowStillAsks(sourceProfileID: UUID, url: URL) throws {
+  func checkPrivateWindowStillAsks(sourceProfileID: UUID, url: URL) throws {
     guard let origin = SiteOrigin.string(for: url) else {
       throw MediaProbeFailure("Profile A fixture URL has no origin.")
     }
@@ -320,7 +320,7 @@ final class MediaPermissionProbe {
       "dismissing the private media request clears the private prompt queue")
   }
 
-  private func waitForResultWithoutPrompt(_ tab: UUID) async throws -> [String: Any] {
+  func waitForResultWithoutPrompt(_ tab: UUID) async throws -> [String: Any] {
     for _ in 0..<80 {
       if store.websitePermissionRequests.contains(where: { $0.tabID == tab }) {
         throw MediaProbeFailure("Blocked site unexpectedly prompted for native consent.")

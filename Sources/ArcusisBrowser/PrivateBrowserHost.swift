@@ -23,6 +23,7 @@ final class PrivateBrowserHost {
   private let runtime: ARCChromiumRuntime
   private let keyWindow: () -> NSWindow?
   private let toggleFullScreen: (NSWindow) -> Void
+  private let raiseWindow: (NSWindow) -> Void
   private let sourceProfileID: () -> String?
   private let presentsWindows: Bool
   private let preferences: BrowserPreferencesStore
@@ -41,6 +42,7 @@ final class PrivateBrowserHost {
     runtime: ARCChromiumRuntime, presentsWindows: Bool = true,
     keyWindow: @escaping () -> NSWindow? = { NSApp.keyWindow ?? NSApp.mainWindow },
     toggleFullScreen: @escaping (NSWindow) -> Void = { $0.toggleFullScreen(nil) },
+    raiseWindow: @escaping (NSWindow) -> Void = { PrivateBrowserHost.raiseWindow($0) },
     preferences: BrowserPreferencesStore = BrowserPreferencesStore(),
     profileIsDownloading: @escaping (UUID) -> Bool = { _ in false },
     reportError: @escaping (Error) -> Void = { NSApp.presentError($0) },
@@ -50,6 +52,7 @@ final class PrivateBrowserHost {
     self.presentsWindows = presentsWindows
     self.keyWindow = keyWindow
     self.toggleFullScreen = toggleFullScreen
+    self.raiseWindow = raiseWindow
     self.preferences = preferences
     self.profileIsDownloading = profileIsDownloading
     self.reportError = reportError
@@ -118,6 +121,9 @@ final class PrivateBrowserHost {
       else { return }
       owner.page.tabSelected(id)
     }
+    runtime.onPrivateTabActivationRequest = { [weak self] context, window, tab, _ in
+      self?.showRequestedTab(context: context, window: window, tab: tab)
+    }
     runtime.onPrivateFindResult = {
       [weak self] context, window, tab, request, count, active, final in
       guard let owner = self?.owner(context: context, window: window),
@@ -178,6 +184,23 @@ final class PrivateBrowserHost {
     return owner
   }
 
+  static func raiseWindow(_ window: NSWindow, activate: () -> Void = { NSApp.activate() }) {
+    if window.isMiniaturized { window.deminiaturize(nil) }
+    activate()
+    window.makeKeyAndOrderFront(nil)
+  }
+
+  private func showRequestedTab(context: String, window: String, tab: String) {
+    guard !isDetached,
+      let owner = owner(context: context, window: window),
+      let tabID = UUID(uuidString: tab),
+      owner.page.showRequestedTab(tabID)
+    else { return }
+    // Offscreen windows, such as hidden verification probes, are never ordered on screen.
+    guard presentsWindows, owner.window.isVisible || owner.window.isMiniaturized else { return }
+    raiseWindow(owner.window)
+  }
+
   func openDevToolsRequestedURL(_ request: DevToolsOpenURLRequest) {
     guard let contextID = request.contextID,
       let owner = owner(context: contextID, window: request.windowID),
@@ -203,6 +226,7 @@ final class PrivateBrowserHost {
     runtime.onPrivateTabChanged = nil
     runtime.onPrivateDocumentCommitted = nil
     runtime.onPrivateTabSelected = nil
+    runtime.onPrivateTabActivationRequest = nil
     runtime.onPrivateFindResult = nil
     runtime.onPrivateTabClosed = nil
     runtime.onPrivateTabFullscreenChanged = nil

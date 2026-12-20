@@ -95,9 +95,37 @@ struct PrivatePageSessionTests {
     page.retireInspectors()
     page.reconcile()
     page.tabSelected(tabID)
+    #expect(!page.showRequestedTab(tabID))
 
     #expect(page.isClosed)
     #expect(!page.ownsLiveTab(tabID, profileID: store.session.selectedSpace.profileID))
+  }
+
+  @Test func showRequestedTabSelectsOnlyLiveOwnedPrivateTabs() throws {
+    let firstTab = UUID()
+    let store = BrowserStore(
+      privateSession: try BrowserSession.privateWindow(
+        sourceProfileID: UUID(), firstTabID: firstTab))
+    let runtime = PrivateSelectionRuntime()
+    let page = PrivatePageSession(
+      runtime: runtime, contextID: UUID().uuidString,
+      windowID: UUID().uuidString, firstTabID: firstTab, store: store)
+    defer { page.stopSleepingTabWatch() }
+
+    store.openTab()
+    let secondTab = try #require(store.session.selectedPage?.tab.id)
+    #expect(secondTab != firstTab)
+    #expect(!page.showRequestedTab(UUID()))
+    #expect(store.session.selectedPage?.tab.id == secondTab)
+
+    #expect(page.showRequestedTab(firstTab))
+    #expect(store.session.selectedPage?.tab.id == firstTab)
+
+    page.tabClosed(secondTab)
+    #expect(!page.showRequestedTab(secondTab))
+
+    page.retireInspectors()
+    #expect(!page.showRequestedTab(firstTab))
   }
 
   @Test func failureRemainsVisibleUntilANonBlankURLArrives() throws {
@@ -141,5 +169,15 @@ private final class PrivatePrintRequestRuntime: ARCChromiumRuntime {
 
   override func resolvePrintRequestID(_ requestID: String, accepted: Bool) {
     printDecisions.append((requestID, accepted))
+  }
+}
+
+private final class PrivateSelectionRuntime: ARCChromiumRuntime {
+  override func openPrivateTabID(
+    _ tabID: String, windowID: String, contextID: String, url: String
+  ) throws {}
+
+  override func selectPrivateTabID(_ tabID: String, windowID: String, contextID: String) -> Bool {
+    true
   }
 }

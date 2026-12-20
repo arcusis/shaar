@@ -211,6 +211,9 @@ FOUNDATION_EXPORT NSDictionary<NSString *, id> *ARCWebsiteMediaDecisionPayload(
     NSString *windowID, NSString *tabID, BOOL sameDocument);
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onPrivateTabSelected)(NSString *contextID, NSString *windowID,
     NSString *tabID);
+/// The engine asks to show a private tab, such as Back to Tab from Document Picture-in-Picture.
+@property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onPrivateTabActivationRequest)(NSString *contextID,
+    NSString *windowID, NSString *tabID, NSString *reason);
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onPrivateFindResult)(NSString *contextID, NSString *windowID,
     NSString *tabID, NSString *requestID, int count, int active, BOOL final);
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onPrivateNavigationFailed)(NSString *contextID, NSString *windowID, NSString *tabID, NSString *message);

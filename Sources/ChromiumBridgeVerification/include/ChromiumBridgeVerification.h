@@ -119,6 +119,13 @@ FOUNDATION_EXPORT NSDictionary *ARCProbeShaarMediaEventDispatch(
   NSDictionary *payload, BOOL validOwner);
 FOUNDATION_EXPORT NSDictionary *ARCProbePrivateShaarMediaEventDispatch(
   NSDictionary *payload);
+/// Injects a private-session tab activation request event through `receiveEvent:` without
+/// starting the engine. Fixture owns PRIVATE-CONTEXT (PRIVATE-WINDOW/PRIVATE-TAB,
+/// SECOND-PRIVATE-WINDOW/SECOND-PRIVATE-TAB), OTHER-CONTEXT (OTHER-WINDOW/OTHER-TAB), and
+/// regular tab REGULAR-TAB.
+FOUNDATION_EXPORT NSDictionary<NSString *, id> *ARCProbePrivateTabActivationRequestDispatch(
+  NSDictionary *payload, NSString *sessionID, NSString *profileID,
+  NSString *windowID, NSString *tabID, BOOL closingTab, BOOL closingWindow);
 /// Injects save-prompt events for fixture tab OWNED-TAB. `abiReady` stands in for minor 12.
 FOUNDATION_EXPORT NSDictionary *ARCProbeShaarSavePromptDispatch(
   NSArray<NSDictionary *> *payloads, NSString *tabID, BOOL abiReady);

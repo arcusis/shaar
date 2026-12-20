@@ -236,6 +236,17 @@ final class PrivatePageSession {
     restoreSelectedPageAfterActivation(id)
   }
 
+  /// Back to Tab from Document Picture-in-Picture, or a private page requesting activation.
+  @discardableResult
+  func showRequestedTab(_ id: UUID) -> Bool {
+    guard !isClosed, liveTabs.contains(id), let store,
+      store.session.page(forTabID: id) != nil
+    else { return false }
+    if pendingHTTPTabID != id { cancelHTTP() }
+    store.selectPage(id)
+    return true
+  }
+
   private func restoreSelectedPageAfterActivation(_ selected: UUID) {
     DispatchQueue.main.async { [weak self] in
       guard let self, !self.isClosed,

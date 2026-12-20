@@ -741,6 +741,17 @@ void PrivateLifecycleFinish(void (^completion)(BOOL), BOOL accepted) {
     }
     return;
   }
+  if (event->kind == SHAAR_EVENT_TAB && [payload[@"kind"] isEqual:@"activationRequested"]) {
+    NSString *reason = payload[@"reason"];
+    if ([self privateTabOwned:tabID windowID:windowID contextID:contextID] &&
+        [payload[@"schemaVersion"] isEqual:@1] &&
+        !PrivateIsJSONBoolean(payload[@"schemaVersion"]) &&
+        [reason isKindOfClass:NSString.class] && reason.length &&
+        self.onPrivateTabActivationRequest) {
+      self.onPrivateTabActivationRequest(contextID, windowID, tabID, reason);
+    }
+    return;
+  }
   if (event->kind == SHAAR_EVENT_TAB && [payload[@"kind"] isEqual:@"lifecycle"]) {
     if ([self privateTabOwned:tabID windowID:windowID contextID:contextID] &&
         self.onPrivateTabLifecycle) {

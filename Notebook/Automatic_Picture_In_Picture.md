@@ -41,7 +41,7 @@ Also not covered: when the app in another fullscreen Space quits, macOS brings t
 
 A page with camera, microphone or screen capture active, such as a Google Meet or Microsoft Teams call, qualifies even without a playing, audible video. Pages that register `enterpictureinpicture` take the same path: since the change to the Shaar engine, `engineHandlesAutoPictureInPictureForTabID:` always answers no, and in a real window the page's handler was never called (#3955). The rules above therefore cover these pages too.
 
-Returning to the page closes a window that Shaar opened automatically. A window the user opened stays open. Back to Tab selects the owning tab and Space. Private tabs keep their own activation path.
+Returning to the page closes a window that Shaar opened automatically. A window the user opened stays open. Back to Tab selects the owning tab and Space. Private tabs keep their own activation path: private `activationRequested` events validate session, window, and tab ownership in `ChromiumPrivateBrowsing.mm` and route through `onPrivateTabActivationRequest` to `PrivateBrowserHost` and `PrivatePageSession.showRequestedTab(_:)`, selecting the private tab and raising the private window only when visible.
 
 ## Setting
 

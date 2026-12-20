@@ -290,6 +290,107 @@ NSDictionary *ARCProbePrivateShaarMediaEventDispatch(NSDictionary *payload) {
   return @{@"accessCount": @(accessCount)};
 }
 
+NSDictionary<NSString *, id> *ARCProbePrivateTabActivationRequestDispatch(
+    NSDictionary *payload, NSString *sessionID, NSString *profileID,
+    NSString *windowID, NSString *tabID, BOOL closingTab, BOOL closingWindow) {
+  ARCPrivateMediaProbeRuntime *runtime = [ARCPrivateMediaProbeRuntime new];
+  __block NSDictionary *received = nil;
+  __block NSUInteger regularCount = 0;
+  runtime.onPrivateTabActivationRequest = ^(NSString *receivedContextID,
+                                            NSString *receivedWindowID,
+                                            NSString *receivedTabID,
+                                            NSString *reason) {
+    received = @{
+      @"contextID": receivedContextID,
+      @"windowID": receivedWindowID,
+      @"tabID": receivedTabID,
+      @"reason": reason,
+    };
+  };
+  runtime.onTabActivationRequest = ^(NSString *receivedTabID, NSString *reason) {
+    regularCount += 1;
+  };
+  NSString *ownedContext = @"PRIVATE-CONTEXT";
+  NSString *ownedProfile = @"PRIVATE-PROFILE";
+  NSString *ownedWindow = @"PRIVATE-WINDOW";
+  NSString *secondWindow = @"SECOND-PRIVATE-WINDOW";
+  NSString *ownedTab = @"PRIVATE-TAB";
+  NSString *secondTab = @"SECOND-PRIVATE-TAB";
+  NSString *otherContext = @"OTHER-CONTEXT";
+  NSString *otherWindow = @"OTHER-WINDOW";
+  NSString *otherTab = @"OTHER-TAB";
+  NSString *regularTab = @"REGULAR-TAB";
+  object_setIvar(runtime, class_getInstanceVariable(runtime.class, "_shaarTabs"),
+                 [@{regularTab: [NSValue valueWithPointer:(void *)1]} mutableCopy]);
+  object_setIvar(runtime, class_getInstanceVariable(runtime.class, "_shaarTabProfiles"),
+                 [@{regularTab: ownedProfile} mutableCopy]);
+  object_setIvar(runtime, class_getInstanceVariable(runtime.class, "_shaarTabWindows"),
+                 [@{regularTab: @"REGULAR-WINDOW"} mutableCopy]);
+  NSMutableDictionary *state = ARCPrivateShaarState(runtime);
+  state[@"contexts"] = [@{
+    ownedContext: @{
+      @"sourceProfileID": ownedProfile,
+      @"windows": [NSMutableSet setWithObjects:ownedWindow, secondWindow, nil],
+      @"session": [NSValue valueWithPointer:(void *)1],
+    },
+    otherContext: @{
+      @"sourceProfileID": ownedProfile,
+      @"windows": [NSMutableSet setWithObject:otherWindow],
+      @"session": [NSValue valueWithPointer:(void *)2],
+    },
+  } mutableCopy];
+  state[@"windows"] = [@{
+    ownedWindow: @{
+      @"contextID": ownedContext,
+      @"tabs": [NSMutableSet setWithObject:ownedTab],
+      @"closing": @(closingWindow),
+    },
+    secondWindow: @{
+      @"contextID": ownedContext,
+      @"tabs": [NSMutableSet setWithObject:secondTab],
+      @"closing": @NO,
+    },
+    otherWindow: @{
+      @"contextID": otherContext,
+      @"tabs": [NSMutableSet setWithObject:otherTab],
+      @"closing": @NO,
+    },
+  } mutableCopy];
+  state[@"tabs"] = [@{
+    ownedTab: @{
+      @"contextID": ownedContext,
+      @"windowID": ownedWindow,
+      @"closing": @(closingTab),
+    },
+    secondTab: @{
+      @"contextID": ownedContext,
+      @"windowID": secondWindow,
+      @"closing": @NO,
+    },
+    otherTab: @{
+      @"contextID": otherContext,
+      @"windowID": otherWindow,
+      @"closing": @NO,
+    },
+  } mutableCopy];
+  NSMutableDictionary *eventPayload = [payload mutableCopy];
+  if (!eventPayload[@"kind"]) eventPayload[@"kind"] = @"activationRequested";
+  NSData *data = [NSJSONSerialization dataWithJSONObject:eventPayload options:0 error:nil];
+  shaar_event event = {};
+  event.size = sizeof(event);
+  event.kind = SHAAR_EVENT_TAB;
+  event.profile_id = ARCPrivateShaarBytes(profileID);
+  event.session_id = ARCPrivateShaarBytes(sessionID);
+  event.window_id = ARCPrivateShaarBytes(windowID);
+  event.tab_id = ARCPrivateShaarBytes(tabID);
+  event.payload_json = {(const char *)data.bytes, data.length};
+  [runtime receiveEvent:&event];
+  return @{
+    @"received": received ?: @{},
+    @"regularCount": @(regularCount),
+  };
+}
+
 NSDictionary *ARCProbeShaarSavePromptDispatch(
     NSArray<NSDictionary *> *payloads, NSString *tabID, BOOL abiReady) {
   ARCShaarRuntime *runtime = [ARCShaarRuntime new];

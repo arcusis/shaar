@@ -26,17 +26,17 @@ struct LocalFileTabProbeConfiguration: Equatable {
     guard let executableURL,
       ShaarFirstTabProbe.isBundledFramework(framework, for: executableURL)
     else { throw Failure("The probe requires Shaar Verification.app and its bundled engine.") }
-    let htmlURL = URL(filePath: try value(after: "--probe-html"))
-      .resolvingSymlinksInPath().standardizedFileURL
-    let pdfURL = URL(filePath: try value(after: "--probe-pdf"))
-      .resolvingSymlinksInPath().standardizedFileURL
-    let unicodeHTMLURL = URL(filePath: try value(after: "--probe-unicode-html"))
-      .resolvingSymlinksInPath().standardizedFileURL
-    for fileURL in [htmlURL, pdfURL, unicodeHTMLURL] {
-      guard NavigationInput.isLocalFileURL(fileURL) else {
-        throw Failure("Invalid local file fixture URL: \(fileURL.absoluteString)")
+    func fixtureURL(after flag: String) throws -> URL {
+      let rawURL = URL(filePath: try value(after: flag))
+      let resolved = rawURL.resolvingSymlinksInPath().standardizedFileURL
+      guard NavigationInput.isLocalFileURL(rawURL), NavigationInput.isLocalFileURL(resolved) else {
+        throw Failure("Invalid local file fixture URL: \(rawURL.absoluteString)")
       }
+      return resolved
     }
+    let htmlURL = try fixtureURL(after: "--probe-html")
+    let pdfURL = try fixtureURL(after: "--probe-pdf")
+    let unicodeHTMLURL = try fixtureURL(after: "--probe-unicode-html")
     return LocalFileTabProbeConfiguration(
       frameworkURL: framework,
       outputURL: URL(filePath: try value(after: "--probe-output")),

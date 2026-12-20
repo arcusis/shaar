@@ -106,6 +106,13 @@ final class PrivateBrowserHost {
         id, url: url, title: title, loading: loading,
         back: back, forward: forward)
     }
+    runtime.onPrivateTabOpened = { [weak self] context, window, tab, url, opener, foreground in
+      guard let owner = self?.owner(context: context, window: window),
+        let id = UUID(uuidString: tab)
+      else { return false }
+      return owner.page.tabOpened(
+        id, url: url, openerID: opener.flatMap(UUID.init(uuidString:)), foreground: foreground)
+    }
     runtime.onPrivateDocumentCommitted = { [weak self] context, window, tab, sameDocument in
       guard let owner = self?.owner(context: context, window: window),
         let id = UUID(uuidString: tab)
@@ -201,6 +208,7 @@ final class PrivateBrowserHost {
     contextReleaseRetryTask = nil
     runtime.onPrivateNavigationFailed = nil
     runtime.onPrivateTabChanged = nil
+    runtime.onPrivateTabOpened = nil
     runtime.onPrivateDocumentCommitted = nil
     runtime.onPrivateTabSelected = nil
     runtime.onPrivateFindResult = nil

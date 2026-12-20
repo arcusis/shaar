@@ -207,6 +207,9 @@ FOUNDATION_EXPORT NSDictionary<NSString *, id> *ARCWebsiteMediaDecisionPayload(
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onTabActivated)(NSString *tabID, NSString *profileID);
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onPrivateTabChanged)(NSString *contextID, NSString *windowID,
     NSString *tabID, NSString *url, NSString *title, BOOL loading, BOOL canGoBack, BOOL canGoForward);
+/// A page opened in a private window; return YES to show it as a private tab.
+@property(copy, nullable) BOOL (NS_SWIFT_UI_ACTOR ^onPrivateTabOpened)(NSString *contextID, NSString *windowID,
+    NSString *tabID, NSString *url, NSString * _Nullable openerTabID, BOOL foreground);
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onPrivateDocumentCommitted)(NSString *contextID,
     NSString *windowID, NSString *tabID, BOOL sameDocument);
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onPrivateTabSelected)(NSString *contextID, NSString *windowID,

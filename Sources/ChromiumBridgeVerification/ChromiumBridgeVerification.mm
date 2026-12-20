@@ -65,6 +65,28 @@ NSDictionary *ARCProbeShaarPayloadObjectForTesting(NSData *payload) {
 }
 @end
 
+@interface ARCPrivateTabOpenedProbeRuntime : ARCShaarRuntime
+@property(nonatomic, copy) NSString *ownedProfileID;
+@property(nonatomic) BOOL tabFound;
+@property(nonatomic) NSUInteger closedHandleCount;
+@end
+
+@implementation ARCPrivateTabOpenedProbeRuntime
+- (shaar_engine *)privateEngineHandle { return (shaar_engine *)1; }
+- (shaar_profile *)privateProfileHandleForID:(NSString *)profileID {
+  return [profileID isEqualToString:self.ownedProfileID] ? (shaar_profile *)1 : nullptr;
+}
+- (shaar_tab *)findPrivateTabHandleForWindowID:(NSString *)windowID tabID:(NSString *)tabID {
+  if (!self.tabFound || !windowID.length || !tabID.length) return nullptr;
+  return (shaar_tab *)0x200;
+}
+- (BOOL)closeNativePrivateTabHandle:(shaar_tab *)tab {
+  if (!tab) return NO;
+  self.closedHandleCount += 1;
+  return YES;
+}
+@end
+
 @interface ARCShaarRuntime (MediaEventProbe)
 - (void)receiveEvent:(const shaar_event *)event;
 @end
@@ -288,6 +310,103 @@ NSDictionary *ARCProbePrivateShaarMediaEventDispatch(NSDictionary *payload) {
   event.payload_json = {(const char *)data.bytes, data.length};
   [runtime receivePrivateEvent:&event payload:payload];
   return @{@"accessCount": @(accessCount)};
+}
+
+NSDictionary<NSString *, id> *ARCProbePrivateShaarTabOpenedDispatch(
+    NSDictionary<NSString *, id> *payload,
+    NSString *eventContextID,
+    NSString *eventProfileID,
+    NSString *eventWindowID,
+    NSString *eventTabID,
+    BOOL windowClosing,
+    BOOL tabAlreadyRetired,
+    BOOL tabFound,
+    BOOL installCallback,
+    BOOL callbackResult) {
+  ARCPrivateTabOpenedProbeRuntime *runtime = [ARCPrivateTabOpenedProbeRuntime new];
+  NSString *ownedContextID = NSUUID.UUID.UUIDString;
+  NSString *ownedProfileID = NSUUID.UUID.UUIDString;
+  NSString *ownedWindowID = NSUUID.UUID.UUIDString;
+  NSString *ownedOpenerTabID = NSUUID.UUID.UUIDString;
+  runtime.ownedProfileID = ownedProfileID;
+  runtime.tabFound = tabFound;
+
+  NSString *contextID = eventContextID ?: ownedContextID;
+  NSString *profileID = eventProfileID ?: ownedProfileID;
+  NSString *windowID = eventWindowID ?: ownedWindowID;
+  NSString *tabID = [eventTabID isEqualToString:@"OPENER"]
+      ? ownedOpenerTabID
+      : (eventTabID ?: NSUUID.UUID.UUIDString);
+
+  NSMutableDictionary *state = ARCPrivateShaarState(runtime);
+  state[@"contexts"][ownedContextID] = [@{
+    @"sourceProfileID": ownedProfileID,
+    @"windows": [NSMutableSet setWithObject:ownedWindowID],
+    @"session": [NSValue valueWithPointer:(void *)1],
+  } mutableCopy];
+  state[@"windows"][ownedWindowID] = [@{
+    @"contextID": ownedContextID,
+    @"handle": [NSValue valueWithPointer:(void *)2],
+    @"tabs": [NSMutableSet setWithObject:ownedOpenerTabID],
+    @"closing": @(windowClosing),
+  } mutableCopy];
+  state[@"tabs"][ownedOpenerTabID] = [@{
+    @"contextID": ownedContextID,
+    @"windowID": ownedWindowID,
+    @"handle": [NSValue valueWithPointer:(void *)0x100],
+    @"url": @"https://opener.example/",
+  } mutableCopy];
+  if (tabAlreadyRetired && tabID.length) {
+    [state[@"retired"] addObject:tabID];
+  }
+
+  NSMutableDictionary *resolvedPayload = [payload mutableCopy];
+  if ([resolvedPayload[@"openerTabID"] isEqual:@"OPENER"]) {
+    resolvedPayload[@"openerTabID"] = ownedOpenerTabID;
+  }
+
+  __block NSUInteger callbackCount = 0;
+  __block BOOL registeredDuringCallback = NO;
+  __block NSString *callbackURL = @"";
+  __block NSString *callbackOpener = @"";
+  __block BOOL callbackForeground = NO;
+  if (installCallback) {
+    runtime.onPrivateTabOpened = ^BOOL(NSString *cbContext, NSString *cbWindow, NSString *cbTab,
+                                       NSString *cbURL, NSString *cbOpener, BOOL cbForeground) {
+      callbackCount += 1;
+      registeredDuringCallback =
+          state[@"tabs"][cbTab] != nil && [state[@"windows"][cbWindow][@"tabs"] containsObject:cbTab];
+      callbackURL = cbURL ?: @"";
+      callbackOpener = cbOpener ?: @"";
+      callbackForeground = cbForeground;
+      return callbackResult;
+    };
+  }
+
+  NSData *data = [NSJSONSerialization dataWithJSONObject:resolvedPayload options:0 error:nil];
+  shaar_event event = {};
+  event.size = sizeof(event);
+  event.kind = SHAAR_EVENT_TAB;
+  event.profile_id = {profileID.UTF8String, profileID.length};
+  event.session_id = {contextID.UTF8String, contextID.length};
+  event.window_id = {windowID.UTF8String, windowID.length};
+  event.tab_id = {tabID.UTF8String, tabID.length};
+  event.payload_json = {(const char *)data.bytes, data.length};
+  [runtime receivePrivateEvent:&event payload:resolvedPayload];
+
+  return @{
+    @"callbackCount": @(callbackCount),
+    @"closedCount": @(runtime.closedHandleCount),
+    @"registeredInTabs": @(state[@"tabs"][tabID] != nil),
+    @"registeredInWindow": @([state[@"windows"][ownedWindowID][@"tabs"] containsObject:tabID]),
+    @"retired": @([state[@"retired"] containsObject:tabID]),
+    @"registeredDuringCallback": @(registeredDuringCallback),
+    @"callbackURL": callbackURL,
+    @"callbackOpener": callbackOpener,
+    @"callbackForeground": @(callbackForeground),
+    @"ownedOpenerTabID": ownedOpenerTabID,
+    @"openerStillLive": @(state[@"tabs"][ownedOpenerTabID] != nil),
+  };
 }
 
 NSDictionary *ARCProbeShaarSavePromptDispatch(

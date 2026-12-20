@@ -668,7 +668,87 @@ void PrivateLifecycleFinish(void (^completion)(BOOL), BOOL accepted) {
   if (completion) completion(YES);
 }
 
+- (void)adoptOpenedPrivateTabFromEvent:(const shaar_event *)event
+                               payload:(NSDictionary *)payload {
+  NSString *contextID = PrivateString(event->session_id);
+  NSString *profileID = PrivateString(event->profile_id);
+  NSString *windowID = PrivateString(event->window_id);
+  NSString *tabID = PrivateString(event->tab_id);
+  NSMutableDictionary *state = ARCPrivateShaarState(self);
+  if (!windowID.length || !tabID.length || state[@"tabs"][tabID] ||
+      [self windowIDForTabID:tabID]) {
+    return;
+  }
+  shaar_tab *tab = [self findPrivateTabHandleForWindowID:windowID tabID:tabID];
+  if (!tab) return;
+
+  auto closeRejected = ^{
+    [self closeNativePrivateTabHandle:tab];
+  };
+
+  id schemaVersion = payload[@"schemaVersion"];
+  if (![schemaVersion isKindOfClass:NSNumber.class] ||
+      PrivateIsJSONBoolean(schemaVersion) || ![schemaVersion isEqual:@1]) {
+    closeRejected();
+    return;
+  }
+  if (!contextID.length || !ARCIsCanonicalID(tabID) ||
+      [self privateIdentityOccupied:tabID]) {
+    closeRejected();
+    return;
+  }
+  NSDictionary *context = state[@"contexts"][contextID];
+  if (!context ||
+      [context[@"sourceProfileID"] caseInsensitiveCompare:profileID] != NSOrderedSame ||
+      ![self privateWindowContextOwned:contextID windowID:windowID]) {
+    closeRejected();
+    return;
+  }
+  id rawURL = payload[@"url"];
+  if (![rawURL isKindOfClass:NSString.class]) {
+    closeRejected();
+    return;
+  }
+  NSString *url = ((NSString *)rawURL).length ? (NSString *)rawURL : @"about:blank";
+  if (![self privateURLIsAllowed:url] || !self.onPrivateTabOpened) {
+    closeRejected();
+    return;
+  }
+  NSString *openerTabID = [payload[@"openerTabID"] isKindOfClass:NSString.class]
+      ? payload[@"openerTabID"] : nil;
+  if (!openerTabID.length ||
+      ![self privateTabOwned:openerTabID windowID:windowID contextID:contextID]) {
+    openerTabID = nil;
+  }
+  BOOL foreground = PrivateIsJSONBoolean(payload[@"foreground"]) &&
+      [payload[@"foreground"] boolValue];
+
+  NSMutableDictionary *window = state[@"windows"][windowID];
+  state[@"tabs"][tabID] = [@{
+    @"contextID": contextID,
+    @"windowID": windowID,
+    @"handle": [NSValue valueWithPointer:tab],
+    @"url": url,
+    @"loading": @NO,
+    @"requestedURL": url,
+  } mutableCopy];
+  [window[@"tabs"] addObject:tabID];
+  if (!self.onPrivateTabOpened(contextID, windowID, tabID, url, openerTabID, foreground)) {
+    NSMutableDictionary *currentWindow = state[@"windows"][windowID];
+    [currentWindow[@"tabs"] removeObject:tabID];
+    if ([currentWindow[@"selectedTabID"] isEqualToString:tabID])
+      [currentWindow removeObjectForKey:@"selectedTabID"];
+    [state[@"tabs"] removeObjectForKey:tabID];
+    [state[@"retired"] addObject:tabID];
+    closeRejected();
+  }
+}
+
 - (void)receivePrivateEvent:(const shaar_event *)event payload:(NSDictionary *)payload {
+  if (event->kind == SHAAR_EVENT_TAB && [payload[@"kind"] isEqual:@"opened"]) {
+    [self adoptOpenedPrivateTabFromEvent:event payload:payload];
+    return;
+  }
   NSString *contextID = PrivateString(event->session_id);
   NSString *profileID = PrivateString(event->profile_id);
   NSString *windowID = PrivateString(event->window_id);

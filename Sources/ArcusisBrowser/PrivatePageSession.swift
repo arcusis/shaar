@@ -199,6 +199,27 @@ final class PrivatePageSession {
     runtime.closePrivateTabID(id.uuidString, windowID: windowID, contextID: contextID) { _ in }
   }
 
+  /// Shows a page opened in this private window as a private tab.
+  @discardableResult
+  func tabOpened(_ id: UUID, url address: String, openerID: UUID?, foreground: Bool) -> Bool {
+    guard !isClosed, !runtime.isQuitting, let store, !liveTabs.contains(id) else { return false }
+    let normalizedAddress = address.isEmpty ? "about:blank" : address
+    guard let url = URL(string: normalizedAddress),
+      NavigationInput.isWebURL(url) || url.absoluteString == "about:blank"
+    else { return false }
+    let profileID = store.session.selectedSpace.profileID
+    let validOpener = openerID.flatMap { liveTabs.contains($0) ? $0 : nil }
+    liveTabs.insert(id)
+    let accepted = store.nativeTabOpened(
+      BrowserTab(id: id, url: url), profileID: profileID,
+      openerID: validOpener, foreground: foreground)
+    if !accepted {
+      liveTabs.remove(id)
+      return false
+    }
+    return true
+  }
+
   func tabChanged(
     _ id: UUID, url: String, title: String, loading: Bool,
     back: Bool, forward: Bool

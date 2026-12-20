@@ -10,6 +10,8 @@
 - (shaar_engine *)privateEngineHandle;
 - (uint64_t)nextPrivateDevToolsRequestID;
 - (shaar_profile *)privateProfileHandleForID:(NSString *)profileID;
+- (shaar_tab *)findPrivateTabHandleForWindowID:(NSString *)windowID tabID:(NSString *)tabID;
+- (BOOL)closeNativePrivateTabHandle:(shaar_tab *)tab;
 - (BOOL)privateIdentityOccupied:(NSString *)identity;
 - (BOOL)isPrivateIdentity:(NSString *)identity;
 - (BOOL)privateTabOwned:(NSString *)tabID windowID:(NSString *)windowID

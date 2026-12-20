@@ -119,6 +119,18 @@ FOUNDATION_EXPORT NSDictionary *ARCProbeShaarMediaEventDispatch(
   NSDictionary *payload, BOOL validOwner);
 FOUNDATION_EXPORT NSDictionary *ARCProbePrivateShaarMediaEventDispatch(
   NSDictionary *payload);
+/// Injects a private tab "opened" event into a runtime without creating an engine or window.
+FOUNDATION_EXPORT NSDictionary<NSString *, id> *ARCProbePrivateShaarTabOpenedDispatch(
+  NSDictionary<NSString *, id> *payload,
+  NSString * _Nullable eventContextID,
+  NSString * _Nullable eventProfileID,
+  NSString * _Nullable eventWindowID,
+  NSString * _Nullable eventTabID,
+  BOOL windowClosing,
+  BOOL tabAlreadyRetired,
+  BOOL tabFound,
+  BOOL installCallback,
+  BOOL callbackResult);
 /// Injects save-prompt events for fixture tab OWNED-TAB. `abiReady` stands in for minor 12.
 FOUNDATION_EXPORT NSDictionary *ARCProbeShaarSavePromptDispatch(
   NSArray<NSDictionary *> *payloads, NSString *tabID, BOOL abiReady);

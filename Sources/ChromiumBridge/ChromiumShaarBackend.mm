@@ -1451,6 +1451,19 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
 - (shaar_profile *)privateProfileHandleForID:(NSString *)profileID {
   return _shaarEngine ? (shaar_profile *)_shaarProfiles[profileID].pointerValue : nullptr;
 }
+- (shaar_tab *)findPrivateTabHandleForWindowID:(NSString *)windowID tabID:(NSString *)tabID {
+  if (!_symbols.tab_find || !_shaarEngine || !windowID.length || !tabID.length) return nullptr;
+  shaar_tab *tab = nullptr;
+  shaar_error error = EmptyError();
+  if (_symbols.tab_find(_shaarEngine, Bytes(windowID), Bytes(tabID), &tab, &error) != SHAAR_OK)
+    return nullptr;
+  return tab;
+}
+- (BOOL)closeNativePrivateTabHandle:(shaar_tab *)tab {
+  if (!_symbols.tab_close || !tab) return NO;
+  shaar_error error = EmptyError();
+  return _symbols.tab_close(tab, &error) == SHAAR_OK;
+}
 
 - (NSString *)primaryWindowID { return _shaarPrimaryWindowID; }
 - (BOOL)isQuitting { return _shaarQuitting; }

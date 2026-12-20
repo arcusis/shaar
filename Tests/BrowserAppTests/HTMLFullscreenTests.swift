@@ -87,9 +87,11 @@ struct HTMLFullscreenTests {
   /// Reports itself on screen without ever being ordered there.
   private final class OnScreenWindow: NSWindow {
     var covered = false
+    var isElsewhere = false
+    var key = true
     override var isVisible: Bool { true }
-    override var isKeyWindow: Bool { true }
-    override var isOnActiveSpace: Bool { true }
+    override var isKeyWindow: Bool { key }
+    override var isOnActiveSpace: Bool { !isElsewhere }
     override var occlusionState: NSWindow.OcclusionState { covered ? [] : .visible }
   }
 
@@ -120,7 +122,7 @@ struct HTMLFullscreenTests {
     let presentation = HTMLFullscreenPresentation()
     let engine: BrowserEngine
     let id: UUID
-    static let occlusionChange = Notification(name: NSWindow.didChangeOcclusionStateNotification)
+    private static let transition = Notification(name: NSWindow.willEnterFullScreenNotification)
 
     init() throws {
       store.perform(.open(URL(string: "https://video.example")!))
@@ -135,35 +137,94 @@ struct HTMLFullscreenTests {
       engine.handOffPictureInPicture()
     }
 
+    /// Changes what the window answers, then reports it as the window's observers do.
+    func report(covered: Bool, onActiveSpace: Bool = true, key: Bool = true) {
+      window.covered = covered
+      window.isElsewhere = !onActiveSpace
+      window.key = key
+      engine.handOffPictureInPicture()
+    }
+
+    func beginTransition(entering: Bool) {
+      if entering {
+        presentation.windowWillEnterFullScreen(Self.transition)
+      } else {
+        presentation.windowWillExitFullScreen(Self.transition)
+      }
+    }
+
+    func endTransition(entering: Bool) {
+      if entering {
+        presentation.windowDidEnterFullScreen(Self.transition)
+      } else {
+        presentation.windowDidExitFullScreen(Self.transition)
+      }
+    }
+
+    /// Everything macOS reports until just after the animation, in the order measured in a real
+    /// window (#3955). The window is still covered when this returns.
+    func animate(entering: Bool) {
+      beginTransition(entering: entering)
+      report(covered: true, onActiveSpace: false)
+      report(covered: true)
+      endTransition(entering: entering)
+      report(covered: true)
+    }
+
+    /// Waits until a report that stays true counts.
+    func settle() async { await engine.windowPresenceRecheck?.value }
+
     func stop() {
+      engine.windowPresenceRecheck?.cancel()
       engine.suspensionTask?.cancel()
       engine.memoryPressureSource?.cancel()
     }
   }
 
-  /// Chromium exits fullscreen when its video moves to picture-in-picture, so a window that looks
-  /// covered while macOS animates it must not open one (#3955).
-  @Test(arguments: [true, false])
-  func nativeFullscreenTransitionIsNotLeavingThePage(entering: Bool) async throws {
+  /// Longer than any report has to stay true before the app believes it.
+  private nonisolated static let longerThanSettling = Duration.milliseconds(400)
+
+  /// Chromium exits fullscreen when its video moves to picture-in-picture. macOS still reports the
+  /// window as covered after the animation has ended, for a time that differs between machines, so
+  /// neither a short nor a long wait may count as leaving (#3955).
+  @Test(arguments: [true, false], [Duration.zero, longerThanSettling])
+  func windowThatMacOSHasNotShownYetIsNotLeavingThePage(
+    entering: Bool, wait: Duration
+  ) async throws {
     let playing = try PlayingWindow()
     defer { playing.stop() }
-    let presentation = playing.presentation
-    if entering {
-      presentation.windowWillEnterFullScreen(PlayingWindow.occlusionChange)
-    } else {
-      presentation.windowWillExitFullScreen(PlayingWindow.occlusionChange)
-    }
-    playing.window.covered = true
+    playing.animate(entering: entering)
+    try await Task.sleep(for: wait)
     playing.engine.handOffPictureInPicture()
+    playing.report(covered: false)
     #expect(playing.runtime.pictureInPictureRequests.isEmpty)
 
-    // A window that is still covered once the animation is over has really left the screen.
-    if entering {
-      presentation.windowDidEnterFullScreen(PlayingWindow.occlusionChange)
-    } else {
-      presentation.windowDidExitFullScreen(PlayingWindow.occlusionChange)
-    }
-    await playing.engine.pictureInPictureSettleTask?.value
+    // The same window leaves for another Space, and this time it stays away.
+    playing.report(covered: true, onActiveSpace: false)
+    await playing.settle()
+    #expect(playing.runtime.pictureInPictureRequests == [playing.id.uuidString])
+  }
+
+  @Test func switchingToAnotherAppDuringTheAnimationIsLeavingThePage() async throws {
+    let playing = try PlayingWindow()
+    defer { playing.stop() }
+    playing.animate(entering: true)
+    #expect(playing.runtime.pictureInPictureRequests.isEmpty)
+    playing.report(covered: true, onActiveSpace: false, key: false)
+    await playing.settle()
+    #expect(playing.runtime.pictureInPictureRequests == [playing.id.uuidString])
+  }
+
+  @Test func reportThatDoesNotLastIsNotLeavingThePage() async throws {
+    let playing = try PlayingWindow()
+    defer { playing.stop() }
+    playing.report(covered: true)
+    playing.report(covered: false)
+    try await Task.sleep(for: Self.longerThanSettling)
+    #expect(playing.runtime.pictureInPictureRequests.isEmpty)
+
+    playing.report(covered: true)
+    await playing.settle()
     #expect(playing.runtime.pictureInPictureRequests == [playing.id.uuidString])
   }
 
@@ -172,19 +233,16 @@ struct HTMLFullscreenTests {
   @Test func nativeExitAfterLeavingKeepsPictureInPictureOpen() async throws {
     let playing = try PlayingWindow()
     defer { playing.stop() }
-    playing.window.covered = true
-    playing.engine.handOffPictureInPicture()
+    playing.report(covered: true, onActiveSpace: false)
+    await playing.settle()
     #expect(playing.runtime.pictureInPictureRequests == [playing.id.uuidString])
     playing.engine.autoPictureInPicture.pictureInPictureChanged(playing.id, active: true)
 
-    playing.presentation.windowWillExitFullScreen(PlayingWindow.occlusionChange)
-    playing.engine.handOffPictureInPicture()
-    playing.presentation.windowDidExitFullScreen(PlayingWindow.occlusionChange)
-    await playing.engine.pictureInPictureSettleTask?.value
+    playing.animate(entering: false)
+    try await Task.sleep(for: Self.longerThanSettling)
     #expect(playing.runtime.pictureInPictureExits.isEmpty)
 
-    playing.window.covered = false
-    playing.engine.handOffPictureInPicture()
+    playing.report(covered: false)
     #expect(playing.runtime.pictureInPictureExits == [playing.id.uuidString])
   }
 

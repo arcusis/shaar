@@ -21,12 +21,16 @@ static NSString *const ARCExitPictureInPictureScript =
   @"(()=>{if(document.pictureInPictureElement)document.exitPictureInPicture().catch(()=>{});"
    "return {};})()";
 
-// Chromium's video picture-in-picture window is a frameless views widget that floats on
-// every Space. Shaar's own windows and Chromium's bubbles do not combine these traits.
-static BOOL ARCIsPictureInPictureVideoWindow(NSWindow *window) {
-  return [NSStringFromClass(window.class) hasPrefix:@"NativeWidgetMac"] && window.isVisible
+// Chromium's picture-in-picture windows are frameless views widgets that float on every Space.
+// Shaar's own windows and Chromium's bubbles do not combine these traits.
+BOOL ARCIsPictureInPictureWindow(NSWindow *window) {
+  return [NSStringFromClass(window.class) hasPrefix:@"NativeWidgetMac"]
     && window.level == NSFloatingWindowLevel
     && (window.collectionBehavior & NSWindowCollectionBehaviorCanJoinAllSpaces) != 0;
+}
+
+static BOOL ARCIsPictureInPictureVideoWindow(NSWindow *window) {
+  return window.isVisible && ARCIsPictureInPictureWindow(window);
 }
 
 static std::atomic<ARCPictureInPictureWindowObserver> gPiPWindowObserver{nullptr};

@@ -429,58 +429,6 @@ final class AutoPictureInPictureTests: XCTestCase {
     }
   }
 
-  func testBackgroundWindowMakesItsSelectedPageEligibleForAutomaticPiP() {
-    let page = UUID()
-    XCTAssertEqual(
-      BrowserEngine.visiblePagesForAutomaticPictureInPicture(
-        [page], windowVisible: true, key: false, miniaturized: false), [])
-    XCTAssertEqual(
-      BrowserEngine.visiblePagesForAutomaticPictureInPicture(
-        [page], windowVisible: true, key: true, miniaturized: false), [page])
-    XCTAssertEqual(
-      BrowserEngine.visiblePagesForAutomaticPictureInPicture(
-        [page], windowVisible: true, key: true, miniaturized: true), [])
-    XCTAssertEqual(
-      BrowserEngine.visiblePagesForAutomaticPictureInPicture(
-        [page], windowVisible: false, key: false, miniaturized: false), [page],
-      "hidden verification windows keep tab-switch semantics without ordering on screen")
-    XCTAssertEqual(
-      BrowserEngine.visiblePagesForAutomaticPictureInPicture(
-        [page], windowVisible: true, key: false, miniaturized: false,
-        occlusionVisible: true, isOnActiveSpace: true, multiScreen: true), [page],
-      "multi-screen visible window stays on screen when switching to another app on another display"
-    )
-    XCTAssertEqual(
-      BrowserEngine.visiblePagesForAutomaticPictureInPicture(
-        [page], windowVisible: true, key: false, miniaturized: false,
-        occlusionVisible: false, isOnActiveSpace: true, multiScreen: true), [],
-      "multi-screen occluded window still triggers automatic PiP")
-    XCTAssertEqual(
-      BrowserEngine.visiblePagesForAutomaticPictureInPicture(
-        [page], windowVisible: true, key: false, miniaturized: false,
-        occlusionVisible: true, isOnActiveSpace: false, multiScreen: true), [],
-      "window on another macOS Space still triggers automatic PiP")
-    for (occlusionVisible, isOnActiveSpace) in [(false, true), (true, false)] {
-      XCTAssertEqual(
-        BrowserEngine.visiblePagesForAutomaticPictureInPicture(
-          [page], windowVisible: true, key: false, miniaturized: false,
-          occlusionVisible: occlusionVisible, isOnActiveSpace: isOnActiveSpace,
-          onScreenBeforeTransition: [page]), [page],
-        "entering native fullscreen does not leave the screen")
-      XCTAssertEqual(
-        BrowserEngine.visiblePagesForAutomaticPictureInPicture(
-          [page], windowVisible: true, key: false, miniaturized: false,
-          occlusionVisible: occlusionVisible, isOnActiveSpace: isOnActiveSpace,
-          onScreenBeforeTransition: []), [],
-        "a transition does not bring back a page that had left the screen")
-    }
-    XCTAssertEqual(
-      BrowserEngine.visiblePagesForAutomaticPictureInPicture(
-        [page], windowVisible: true, key: true, miniaturized: true,
-        onScreenBeforeTransition: [page]), [],
-      "a minimized window is off screen whatever it was doing")
-  }
-
   func testActiveMeetingCaptureEntersPictureInPictureWhenLeavingTab() {
     let pip = controller()
     let meeting = UUID()

@@ -22,7 +22,7 @@ final class MiniBrowserController {
 
   init(
     events: BrowserRuntimeEvents, target: BrowserStore, targetWindow: NSWindow, url: URL?,
-    destination: UUID? = nil, presentsWindow: Bool = true,
+    destination: UUID? = nil, presentsWindow: Bool = true, showWindowOnInit: Bool = true,
     savePromptKinds: @escaping SavePromptKindsProvider = {
       SavePromptPreferences.browserWindowKinds()
     }
@@ -81,7 +81,9 @@ final class MiniBrowserController {
     engine.reconcile()
     if presentsWindow {
       window.center()
-      window.makeKeyAndOrderFront(nil)
+      if showWindowOnInit {
+        window.makeKeyAndOrderFront(nil)
+      }
     }
     initialized = true
   }

@@ -42,8 +42,8 @@ final class BrowserWorkspaceStore {
     }
     // A store that cannot save leaves the marker alone, so a crash stays visible on the next launch.
     if maySave { previousExitWasUnclean = file?.markSessionActive() ?? false }
-    if maySave, let candidate = file?.bestRecoverableBackup(comparedTo: workspace),
-      previousExitWasUnclean || workspace.totalTabCount == 0
+    if maySave, previousExitWasUnclean || workspace.totalTabCount == 0,
+      let candidate = file?.bestRecoverableBackup(comparedTo: workspace)
     {
       recoverableSessionBackup = candidate
     }

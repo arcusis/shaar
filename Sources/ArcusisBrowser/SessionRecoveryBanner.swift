@@ -20,7 +20,7 @@ struct SessionRecoveryBanner: View {
       Image(systemName: "clock.arrow.circlepath")
         .foregroundStyle(.secondary)
         .accessibilityHidden(true)
-      Text(Self.message(tabCount: backup.tabCount))
+      Text(Self.message(tabCount: backup.restorableTabCount))
         .font(.callout)
         .lineLimit(1)
       Spacer(minLength: 8)

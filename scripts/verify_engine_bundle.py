@@ -462,7 +462,23 @@ def _bundle_metadata(app: Path) -> tuple[Path, Path, list[tuple[Path, str]]]:
             raise VerifyError("helper_identity_mismatch")
         if alert_service and values.get("CFBundleName") != display_name:
             raise VerifyError("helper_identity_mismatch")
-        icon = helper / "Contents/Resources" / icon_name
+        resources_dir = helper / "Contents/Resources"
+        for lproj in sorted(resources_dir.glob("*.lproj")):
+            localized_path = lproj / "InfoPlist.strings"
+            if not localized_path.exists() and not localized_path.is_symlink():
+                continue
+            _check_dir(lproj, owner)
+            localized_raw = _read_regular(localized_path, MAX_METADATA_BYTES, owner)
+            try:
+                localized_values = plistlib.loads(localized_raw)
+            except (plistlib.InvalidFileException, ValueError) as error:
+                raise VerifyError("helper_plist_invalid") from error
+            if not isinstance(localized_values, dict):
+                raise VerifyError("helper_plist_invalid")
+            for key in ("CFBundleDisplayName", "CFBundleName"):
+                if key in localized_values and localized_values[key] != display_name:
+                    raise VerifyError("helper_identity_mismatch")
+        icon = resources_dir / icon_name
         if _hash_regular(icon, 2 * 1024 * 1024, owner) != hashlib.sha256(SHAAR_ICON.read_bytes()).hexdigest():
             raise VerifyError("helper_icon_mismatch")
         _check_regular(helper / "Contents/MacOS" / executable_name, 512 * 1024 * 1024, owner)
@@ -548,7 +564,7 @@ def _signed_packaging(payload, framework: Path, version: str, nested: dict):
         for path in inventory:
             if path.startswith(resources + "/") and re.fullmatch(
                     r"[^/]+\.lproj/InfoPlist\.strings", path.removeprefix(resources + "/")):
-                localized[path] = helper_name
+                localized[path] = display_name
     # CodeResources may be new (unsigned input) or replaced. Bind the exact
     # bytes only after checking all rules, resource hashes and nested signatures.
     for root in roots:

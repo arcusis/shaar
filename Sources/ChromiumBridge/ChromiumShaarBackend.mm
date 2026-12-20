@@ -95,6 +95,61 @@ void InstallHiddenBrowserWindowSuppressionGuard(void) {
   });
 }
 
+using ShaarCanBecomeKeyOrMainIMP = BOOL (*)(id, SEL);
+ShaarCanBecomeKeyOrMainIMP gOriginalNativeWidgetCanBecomeKey = nullptr;
+ShaarCanBecomeKeyOrMainIMP gOriginalNativeWidgetCanBecomeMain = nullptr;
+
+BOOL ShaarNativeWidgetCanBecomeKey(id self, SEL _cmd) {
+  if ([self isKindOfClass:NSWindow.class] &&
+      ARCShaarShouldSuppressStatusSurfaceFocus((NSWindow *)self)) {
+    return NO;
+  }
+  return gOriginalNativeWidgetCanBecomeKey
+             ? gOriginalNativeWidgetCanBecomeKey(self, _cmd)
+             : NO;
+}
+
+BOOL ShaarNativeWidgetCanBecomeMain(id self, SEL _cmd) {
+  if ([self isKindOfClass:NSWindow.class] &&
+      ARCShaarShouldSuppressStatusSurfaceFocus((NSWindow *)self)) {
+    return NO;
+  }
+  return gOriginalNativeWidgetCanBecomeMain
+             ? gOriginalNativeWidgetCanBecomeMain(self, _cmd)
+             : NO;
+}
+
+void InstallStatusSurfaceFocusGuard(void) {
+  Class nativeWidgetClass = NSClassFromString(@"NativeWidgetMacNSWindow");
+  if (!nativeWidgetClass) return;
+  static dispatch_once_t onceToken;
+  dispatch_once(&onceToken, ^{
+    SEL keySel = @selector(canBecomeKeyWindow);
+    Method keyMethod = class_getInstanceMethod(nativeWidgetClass, keySel);
+    if (keyMethod) {
+      gOriginalNativeWidgetCanBecomeKey =
+          reinterpret_cast<ShaarCanBecomeKeyOrMainIMP>(method_getImplementation(keyMethod));
+      const char *types = method_getTypeEncoding(keyMethod);
+      if (!class_addMethod(nativeWidgetClass, keySel,
+                           reinterpret_cast<IMP>(ShaarNativeWidgetCanBecomeKey), types)) {
+        method_setImplementation(keyMethod, reinterpret_cast<IMP>(ShaarNativeWidgetCanBecomeKey));
+      }
+    }
+    SEL mainSel = @selector(canBecomeMainWindow);
+    Method mainMethod = class_getInstanceMethod(nativeWidgetClass, mainSel);
+    if (mainMethod) {
+      gOriginalNativeWidgetCanBecomeMain =
+          reinterpret_cast<ShaarCanBecomeKeyOrMainIMP>(method_getImplementation(mainMethod));
+      const char *types = method_getTypeEncoding(mainMethod);
+      if (!class_addMethod(nativeWidgetClass, mainSel,
+                           reinterpret_cast<IMP>(ShaarNativeWidgetCanBecomeMain), types)) {
+        method_setImplementation(mainMethod,
+                                 reinterpret_cast<IMP>(ShaarNativeWidgetCanBecomeMain));
+      }
+    }
+  });
+}
+
 void ShaarPageHostWindowSendEvent(id self, SEL _cmd, NSEvent *event) {
   if ([self isKindOfClass:NSWindow.class] &&
       ARCShaarShouldDropRedispatchedKeyEvent((NSWindow *)self, event)) {
@@ -756,6 +811,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   }
   _shaarTesting = testing;
   InstallHiddenBrowserWindowSuppressionGuard();
+  InstallStatusSurfaceFocusGuard();
   const shaar_error_code result = _symbols.run(_shaarEngine, &error);
 #if defined(SHAAR_VERIFICATION)
   unsetenv("SHAAR_ENGINE_TESTING");
@@ -1482,6 +1538,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   if (nativeWindow) {
     InstallShaarPageHostWindowRedispatchGuard(nativeWindow);
     InstallHiddenBrowserWindowSuppressionGuard();
+    InstallStatusSurfaceFocusGuard();
     [self observeHostWindowClose:nativeWindow windowID:windowID];
   }
   return YES;
@@ -2907,4 +2964,10 @@ BOOL ARCShaarShouldDropRedispatchedKeyEvent(NSWindow *receiver, NSEvent *event) 
 
 BOOL ARCShaarShouldSuppressHiddenBrowserOrder(NSWindowOrderingMode place) {
   return place != NSWindowOut;
+}
+
+BOOL ARCShaarShouldSuppressStatusSurfaceFocus(NSWindow *window) {
+  if (!window || window.parentWindow != nil) return NO;
+  return window.styleMask == NSWindowStyleMaskBorderless &&
+         window.level == NSStatusWindowLevel;
 }

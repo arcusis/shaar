@@ -41,7 +41,8 @@ final class BrowserEngine {
   let windowID: String
   private let callbacks: BrowserRuntimeClient
   let autoPictureInPicture: AutoPictureInPicture
-  @ObservationIgnored var pictureInPictureSettleTask: Task<Void, Never>?
+  @ObservationIgnored var windowPresence = WindowPresence()
+  @ObservationIgnored var windowPresenceRecheck: Task<Void, Never>?
   let pictureInPictureEnterGate = PictureInPictureEnterGate()
   let pictureInPictureControls = PictureInPictureControls()
   let savePromptPresenter = SavePromptPresenter()
@@ -60,6 +61,7 @@ final class BrowserEngine {
   let downloads: DownloadsModel
   private(set) var pages: [UUID: PageState] = [:]
   private(set) var notice: String?
+  private var noticeTabID: UUID?
   private(set) var mediaAccess: [UUID: MediaAccessState] = [:]
   private(set) var extensions: [BrowserExtension] = []
   private(set) var extensionPopupSize = CGSize(width: 480, height: 560)
@@ -87,6 +89,9 @@ final class BrowserEngine {
   @ObservationIgnored var liveTabs: Set<UUID> = []
   /// Tabs whose close call is on the stack.
   @ObservationIgnored private var closesInFlight: Set<UUID> = []
+  /// Tabs being closed after Chromium navigated them to its internal New Tab page
+  /// (for example, "Back to safety" on an interstitial with no earlier history entry).
+  @ObservationIgnored private var tabsClosingChromiumNewTab: Set<UUID> = []
   /// Reassigned tabs must wait for Chromium to release their old profile ownership.
   @ObservationIgnored private var tabsAwaitingProfileReassignment: Set<UUID> = []
   /// Tabs moved from another window stay in the workspace while Chromium closes the old owner.
@@ -222,9 +227,13 @@ final class BrowserEngine {
       liveTabs.contains(page.tab.id),
       runtime.windowID(forTabID: page.tab.id.uuidString) == windowID
     else { return false }
-    return runtime.navigateTabID(
+    let navigated = runtime.navigateTabID(
       page.tab.id.uuidString, profileID: profile.uuidString, windowID: windowID,
       url: url.absoluteString)
+    if navigated && !NavigationInput.isChromiumNewTabURL(url) {
+      tabsClosingChromiumNewTab.remove(page.tab.id)
+    }
+    return navigated
   }
 
   @discardableResult
@@ -246,7 +255,6 @@ final class BrowserEngine {
   ) throws {
     let runtime = events.runtime
     self.runtime = runtime
-    notice = runtime.startupNotice
     self.events = events
     self.downloadDirectoryApplier = downloadDirectoryApplier
     self.windowID = windowID ?? runtime.primaryWindowID
@@ -263,6 +271,7 @@ final class BrowserEngine {
     self.presentsNativePanels = presentsNativePanels
     allowedSavePromptKinds = savePromptKinds
     self.lazyPinnedTabs = lazyPinnedTabs
+    setWindowNotice(runtime.startupNotice)
     try events.router.register(callbacks)
     store.engine = self
     store.onReloadPage = { [weak self] tab, profile, mode in
@@ -280,9 +289,13 @@ final class BrowserEngine {
         self.events.router.client(forTab: tab.uuidString, nativeWindowID: self.windowID)
           === self.callbacks
       else { return false }
-      return self.runtime.navigateTabID(
+      let navigated = self.runtime.navigateTabID(
         tab.uuidString, profileID: profile.uuidString, windowID: self.windowID,
         url: url.absoluteString)
+      if navigated && !NavigationInput.isChromiumNewTabURL(url) {
+        self.tabsClosingChromiumNewTab.remove(tab)
+      }
+      return navigated
     }
     callbacks.onWindowClosed = { [weak self] quitting in
       guard let self else { return }
@@ -297,7 +310,7 @@ final class BrowserEngine {
       self.savePromptPresenter.close()
       self.isClosed = true
       self.suspensionTask?.cancel()
-      self.pictureInPictureSettleTask?.cancel()
+      self.windowPresenceRecheck?.cancel()
       self.memoryPressureSource?.cancel()
       self.memoryPressureSource = nil
       self.cancelDelayedRefreshes()
@@ -322,6 +335,7 @@ final class BrowserEngine {
       self.autoPictureInPicture.forgetAll()
       self.pictureInPictureControls.detach()
       self.favicons.removeAll()
+      self.clearTabNotice()
       self.onClosed?(quitting)
     }
     callbacks.onRendererGone = { [weak self] identity, owner, status, code in
@@ -447,7 +461,7 @@ final class BrowserEngine {
       else { return }
       store.library.serviceFailed(profile, section: section, message: message)
     }
-    callbacks.onNotice = { [weak self] message in self?.notice = message }
+    callbacks.onNotice = { [weak self] message in self?.setWindowNotice(message) }
     downloads.onCommand = { [weak self] action, id, profile, completion in
       guard let self, !self.isClosed else {
         completion(PanelsL10n.string("Download controls are unavailable."))
@@ -706,6 +720,7 @@ final class BrowserEngine {
     }
     store.onCloseTab = { [weak self] id in
       guard let self else { return }
+      self.clearTabNotice(for: id)
       if self.liveTabs.contains(id) {
         self.closesInFlight.insert(id)
         self.runtime.closeTabID(id.uuidString)
@@ -722,6 +737,11 @@ final class BrowserEngine {
         ownerProfile == profile.uuidString
       else { return }
       let document = URL(string: address)
+      if let url = document, NavigationInput.isChromiumNewTabURL(url) {
+        self.closeChromiumNewTabAfterEngineCallback(id)
+        return
+      }
+      self.tabsClosingChromiumNewTab.remove(id)
       let documentHost = document?.host?.lowercased()
       let startedLoading = loading && self.pages[id]?.loading != true
       if startedLoading && self.store?.pageFind?.tabID == id {
@@ -767,7 +787,9 @@ final class BrowserEngine {
         self.events.router.tabOwnerWindowID(for: identity) == nil,
         let id = UUID(uuidString: identity)
       else { return }
+      self.tabsClosingChromiumNewTab.remove(id)
       self.store?.dismissHTTPAuth(forTabID: id)
+      self.clearTabNotice(for: id)
       self.store?.receiveHTMLFullscreen(id, active: false)
       if self.lastActivatedTabID == id { self.lastActivatedTabID = nil }
       if self.tabsAwaitingProfileReassignment.remove(id) != nil {
@@ -886,6 +908,7 @@ final class BrowserEngine {
     var awaitingClose: [UUID] = []
     for id in profileTabs {
       if lastActivatedTabID == id { lastActivatedTabID = nil }
+      clearTabNotice(for: id)
       failedTabs.remove(id)
       tabsAwaitingProfileReassignment.remove(id)
       sleepingTabs.forget(id)
@@ -938,6 +961,7 @@ final class BrowserEngine {
   func discardReassignedTabs(_ ids: Set<UUID>) {
     for id in ids {
       if lastActivatedTabID == id { lastActivatedTabID = nil }
+      clearTabNotice(for: id)
       failedTabs.remove(id)
       sleepingTabs.forget(id)
       store?.noteTabAwake(id)
@@ -972,8 +996,8 @@ final class BrowserEngine {
       }
       guard let self, self.tabsAwaitingProfileReassignment.remove(id) != nil else { return }
       self.failedTabs.insert(id)
-      self.notice = ShellL10n.string(
-        "This tab could not be reopened after its profile changed.")
+      self.setTabNotice(
+        ShellL10n.string("This tab could not be reopened after its profile changed."), for: id)
     }
   }
 
@@ -996,7 +1020,7 @@ final class BrowserEngine {
       }
       guard let self, self.tabsAwaitingWindowTransfer.remove(id) != nil else { return }
       self.failedTabs.insert(id)
-      self.notice = ShellL10n.string("This tab could not be moved to this window.")
+      self.setTabNotice(ShellL10n.string("This tab could not be moved to this window."), for: id)
     }
   }
 
@@ -1009,7 +1033,7 @@ final class BrowserEngine {
     else { return }
     guard events.router.bindTab(id.uuidString, windowID: windowID) else {
       failedTabs.insert(id)
-      notice = ShellL10n.string("A saved tab already belongs to another window.")
+      setTabNotice(ShellL10n.string("A saved tab already belongs to another window."), for: id)
       return
     }
     liveTabs.insert(id)
@@ -1017,11 +1041,12 @@ final class BrowserEngine {
       try runtime.openTabID(
         id.uuidString, profileID: profile.uuidString, windowID: windowID,
         url: store.launchURL(for: tab).absoluteString)
+      clearTabNotice(for: id)
     } catch {
       events.router.forgetTab(id.uuidString, windowID: windowID)
       liveTabs.remove(id)
       failedTabs.insert(id)
-      notice = ShellL10n.string("This tab could not be opened. Try reloading it.")
+      setTabNotice(ShellL10n.string("This tab could not be opened. Try reloading it."), for: id)
     }
   }
 
@@ -1059,9 +1084,10 @@ final class BrowserEngine {
     guard ensureLiveWindow() else { return false }
     if liveTabs.contains(tab) {
       if pages[tab]?.loading == true, mode == .normal,
-        let destination = store?.session.page(forTabID: tab)?.tab.url
+        let destination = store?.session.page(forTabID: tab)?.tab.url,
+        NavigationInput.isWebURL(destination) || destination.absoluteString == "about:blank"
       {
-        return Self.restartPendingNavigation(
+        let restarted = Self.restartPendingNavigation(
           stop: {
             self.runtime.stopTabID(tab.uuidString, profileID: profile.uuidString)
           },
@@ -1070,12 +1096,15 @@ final class BrowserEngine {
               tab.uuidString, profileID: profile.uuidString, windowID: self.windowID,
               url: destination.absoluteString)
           })
+        if restarted { tabsClosingChromiumNewTab.remove(tab) }
+        return restarted
       }
       if mode == .newRenderer {
         // Engine reload only accepts normal and bypass-cache. Closing the
         // native document and opening this same tab releases the renderer
         // without dropping the session entry or its site data.
         if lastActivatedTabID == tab { lastActivatedTabID = nil }
+        tabsClosingChromiumNewTab.remove(tab)
         tabsRestartingRenderer.insert(tab)
         tabsAwaitingReload.insert(tab)
         runtime.closeTabID(tab.uuidString)
@@ -1084,15 +1113,19 @@ final class BrowserEngine {
       if runtime.reloadTabID(
         tab.uuidString, profileID: profile.uuidString, mode: mode.engineMode)
       {
+        tabsClosingChromiumNewTab.remove(tab)
         return true
       }
       // WebContentsDestroyed unbinds the document immediately and posts the
       // closed event later. Reload in that gap still sees a live tab and the
       // native call fails. Recreate once the close event drops the stale target.
       guard store?.rendererFailures[tab] != nil else { return false }
+      tabsClosingChromiumNewTab.remove(tab)
       return recreateAfterRejectedReload(tab)
     }
-    return openRetainedDocument(tab, profile: profile)
+    let opened = openRetainedDocument(tab, profile: profile)
+    if opened { tabsClosingChromiumNewTab.remove(tab) }
+    return opened
   }
 
   static func restartPendingNavigation(stop: () -> Bool, navigate: () -> Bool) -> Bool {
@@ -1153,6 +1186,16 @@ final class BrowserEngine {
     }
   }
 
+  private func closeChromiumNewTabAfterEngineCallback(_ id: UUID) {
+    guard tabsClosingChromiumNewTab.insert(id).inserted else { return }
+    DispatchQueue.main.async { [weak self] in
+      guard let self, !self.isClosed else { return }
+      guard self.tabsClosingChromiumNewTab.remove(id) != nil else { return }
+      guard self.store?.session.page(forTabID: id) != nil else { return }
+      self.store?.closeTab(id)
+    }
+  }
+
   func reconcile() {
     guard !isClosed, !runtime.isQuitting, !reconciling, !receivingNativeSelection, let store
     else { return }
@@ -1172,6 +1215,11 @@ final class BrowserEngine {
     }
     let wantedTabs = Set(
       session.spaces.flatMap { $0.tabs.map(\.id) } + session.favoritePages.map { $0.tab.id })
+    if let noticeTabID,
+      !wantedTabs.contains(noticeTabID) || !store.visiblePageIDs.contains(noticeTabID)
+    {
+      clearTabNotice()
+    }
     for removed in liveTabs.subtracting(wantedTabs) {
       // Ordinary tab close waits for Chromium's beforeunload decision. This path
       // handles confirmed space removal; profile files are deliberately retained.
@@ -1321,7 +1369,7 @@ final class BrowserEngine {
   ) -> Bool {
     guard events.router.bindTab(tab.id.uuidString, windowID: windowID) else {
       failedTabs.insert(tab.id)
-      notice = duplicateWindowNotice
+      setTabNotice(duplicateWindowNotice, for: tab.id)
       return true
     }
     liveTabs.insert(tab.id)
@@ -1329,12 +1377,13 @@ final class BrowserEngine {
       try runtime.openTabID(
         tab.id.uuidString, profileID: profileID.uuidString, windowID: windowID,
         url: (store?.launchURL(for: tab) ?? tab.url).absoluteString)
+      clearTabNotice(for: tab.id)
     } catch {
       if recoverMissingWindow() { return false }
       events.router.forgetTab(tab.id.uuidString, windowID: windowID)
       liveTabs.remove(tab.id)
       failedTabs.insert(tab.id)
-      notice = ShellL10n.string("This tab could not be opened. Try reloading it.")
+      setTabNotice(ShellL10n.string("This tab could not be opened. Try reloading it."), for: tab.id)
     }
     return true
   }
@@ -1471,7 +1520,7 @@ final class BrowserEngine {
     guard !isClosed else { return }
     if error != nil {
       failedProfiles.insert(profile)
-      notice = ShellL10n.string("Could not load this profile. Try again.")
+      setWindowNotice(ShellL10n.string("Could not load this profile. Try again."))
     } else {
       do {
         if let directory = store?.preferences.downloadDirectory(for: profile),
@@ -1499,7 +1548,7 @@ final class BrowserEngine {
         }
       } catch {
         failedProfiles.insert(profile)
-        notice = ShellL10n.string("Could not load this profile. Try again.")
+        setWindowNotice(ShellL10n.string("Could not load this profile. Try again."))
       }
     }
     DispatchQueue.main.async { [weak self] in self?.reconcile() }
@@ -1573,10 +1622,32 @@ final class BrowserEngine {
   /// Matches the exhausted download-list notice from ChromiumEngineServices.
   static let downloadListUnavailableNotice = "Downloads could not be restored."
 
-  func reportNotice(_ message: String) { notice = message }
+  func reportNotice(_ message: String) { setWindowNotice(message) }
 
   private func clearRecoveredDownloadListNotice() {
     guard notice == Self.downloadListUnavailableNotice else { return }
+    setWindowNotice(nil)
+  }
+
+  private func setWindowNotice(_ message: String?) {
+    noticeTabID = nil
+    notice = message
+  }
+
+  private func setTabNotice(_ message: String, for tabID: UUID) {
+    noticeTabID = tabID
+    notice = message
+  }
+
+  private func clearTabNotice(for tabID: UUID) {
+    guard noticeTabID == tabID else { return }
+    noticeTabID = nil
+    notice = nil
+  }
+
+  private func clearTabNotice() {
+    guard noticeTabID != nil else { return }
+    noticeTabID = nil
     notice = nil
   }
 
@@ -1635,7 +1706,7 @@ final class BrowserEngine {
     guard let tab = store?.session.selectedPage?.tab.id else { return }
     extensionPanel = nil
     do { try runtime.executeExtensionID(id, tabID: tab.uuidString) } catch {
-      notice = PanelsL10n.string("Could not run the extension. Try again.")
+      setWindowNotice(PanelsL10n.string("Could not run the extension. Try again."))
     }
   }
 
@@ -1691,8 +1762,9 @@ final class BrowserEngine {
       store.requestInstallation(request)
     else {
       events.resolveInstall(id, windowID: windowID, accepted: false)
-      notice = ShellL10n.string(
-        "The extension request could not be verified for this page and profile.")
+      setWindowNotice(
+        ShellL10n.string(
+          "The extension request could not be verified for this page and profile."))
       return
     }
   }
@@ -1746,11 +1818,16 @@ final class BrowserEngine {
       return
     case .deny:
       events.resolveMedia(id, windowID: windowID, accepted: false)
-      notice = ShellL10n.string(
-        "This permission request is unavailable for the current page and profile.")
+      setWindowNotice(
+        ShellL10n.string(
+          "This permission request is unavailable for the current page and profile."))
       return
     case .show(let shown):
       request = shown
+    }
+    guard !tabsClosingChromiumNewTab.contains(request.tabID) else {
+      events.resolveMedia(id, windowID: windowID, accepted: false)
+      return
     }
     if isAlreadyApprovedInSession(request, isPrivate: store.isPrivate) {
       events.resolveMedia(
@@ -1766,8 +1843,9 @@ final class BrowserEngine {
       pendingPermissionRequests.removeValue(forKey: id)
       store.forgetPermissionFrame(request.tabID, matching: request.frameID)
       events.resolveMedia(id, windowID: windowID, accepted: false)
-      notice = ShellL10n.string(
-        "This permission request is unavailable for the current page and profile.")
+      setWindowNotice(
+        ShellL10n.string(
+          "This permission request is unavailable for the current page and profile."))
       return
     }
   }

@@ -164,18 +164,27 @@ struct LocalFileTabProbeTests {
   }
 
   @Test func verdictRequiresAllChecksZeroExitAndNoError() {
-    #expect(
-      LocalFileTabProbeEvaluation.passed(
-        checks: ["htmlLoaded": true, "pdfLoaded": true], error: nil, exitCode: 0))
-    #expect(
-      !LocalFileTabProbeEvaluation.passed(
-        checks: ["htmlLoaded": true, "pdfLoaded": false], error: nil, exitCode: 0))
-    #expect(
-      !LocalFileTabProbeEvaluation.passed(
-        checks: ["htmlLoaded": true], error: "failed", exitCode: 0))
-    #expect(
-      !LocalFileTabProbeEvaluation.passed(
-        checks: ["htmlLoaded": true], error: nil, exitCode: 1))
+    let allPassed = Dictionary(
+      uniqueKeysWithValues: LocalFileTabProbeEvaluation.allCheckNames.map { ($0, true) })
+    #expect(LocalFileTabProbeEvaluation.failedChecks(checks: allPassed).isEmpty)
+    #expect(LocalFileTabProbeEvaluation.notRunChecks(checks: allPassed).isEmpty)
+    #expect(LocalFileTabProbeEvaluation.passed(checks: allPassed, error: nil, exitCode: 0))
+
+    var oneFailed = allPassed
+    oneFailed["pdfLoaded"] = false
+    #expect(LocalFileTabProbeEvaluation.failedChecks(checks: oneFailed) == ["pdfLoaded"])
+    #expect(LocalFileTabProbeEvaluation.notRunChecks(checks: oneFailed).isEmpty)
+    #expect(!LocalFileTabProbeEvaluation.passed(checks: oneFailed, error: nil, exitCode: 0))
+
+    var oneNotRun = allPassed
+    oneNotRun.removeValue(forKey: "sleepWakeLoaded")
+    oneNotRun["pdfLoaded"] = false
+    #expect(LocalFileTabProbeEvaluation.failedChecks(checks: oneNotRun) == ["pdfLoaded"])
+    #expect(LocalFileTabProbeEvaluation.notRunChecks(checks: oneNotRun) == ["sleepWakeLoaded"])
+    #expect(!LocalFileTabProbeEvaluation.passed(checks: oneNotRun, error: nil, exitCode: 0))
+
+    #expect(!LocalFileTabProbeEvaluation.passed(checks: allPassed, error: "failed", exitCode: 0))
+    #expect(!LocalFileTabProbeEvaluation.passed(checks: allPassed, error: nil, exitCode: 1))
     #expect(!LocalFileTabProbeEvaluation.passed(checks: [:], error: nil, exitCode: 0))
   }
 }

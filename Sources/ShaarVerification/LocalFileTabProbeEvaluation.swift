@@ -57,6 +57,19 @@ enum LocalFileTabProbeEvaluation {
   static let expectedHTMLTitle = "Local HTML Proof"
   static let expectedUnicodeTitle = "Hebrew Space Proof"
   static let expectedPDFMetadataTitle = "Local PDF Proof"
+  static let allCheckNames: [String] = [
+    "supportsOpenFileTab",
+    "htmlLoaded",
+    "htmlReloaded",
+    "pdfLoaded",
+    "pdfReloaded",
+    "unicodeLoaded",
+    "duplicateLoaded",
+    "reopenClosedLoaded",
+    "sleepWakeLoaded",
+    "privateWindowRejectedFile",
+    "windowsHidden",
+  ]
 
   static func matchesLoadedDocument(
     tabURL: URL?, requested: URL, title: String?, documentTitle: String?,
@@ -95,7 +108,15 @@ enum LocalFileTabProbeEvaluation {
       && contentType == "application/pdf"
   }
 
+  static func failedChecks(checks: [String: Bool]) -> [String] {
+    allCheckNames.filter { checks[$0] == false }
+  }
+
+  static func notRunChecks(checks: [String: Bool]) -> [String] {
+    allCheckNames.filter { checks[$0] == nil }
+  }
+
   static func passed(checks: [String: Bool], error: String?, exitCode: Int32) -> Bool {
-    error == nil && exitCode == 0 && !checks.isEmpty && checks.values.allSatisfy { $0 }
+    error == nil && exitCode == 0 && allCheckNames.allSatisfy { checks[$0] == true }
   }
 }

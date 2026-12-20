@@ -19,22 +19,11 @@ final class LocalFileTabProbe {
   private let host: NativeBrowserHost
   private let workspace: BrowserWorkspaceStore
   private let store: BrowserStore
-  private var checks: [String: Bool] = [
-    "supportsOpenFileTab": false,
-    "htmlLoaded": false,
-    "htmlReloaded": false,
-    "pdfLoaded": false,
-    "pdfReloaded": false,
-    "unicodeLoaded": false,
-    "duplicateLoaded": false,
-    "reopenClosedLoaded": false,
-    "sleepWakeLoaded": false,
-    "privateWindowRejectedFile": false,
-    "windowsHidden": false,
-  ]
+  private var checks: [String: Bool] = [:]
   private var details: [String: Any] = [:]
   private var visibleWindows: [[String: String]] = []
   private var step = "launch"
+  private var errors: [String] = []
   private var error: String?
   private var finished = false
 
@@ -107,7 +96,7 @@ final class LocalFileTabProbe {
 
     step = "capability"
     checks["supportsOpenFileTab"] = runtime.supportsOpenFileTab
-    checks["windowsHidden"] = windowsHidden()
+    recordWindowsHidden()
     guard runtime.supportsOpenFileTab else {
       return finish("Loaded engine does not support shaar_tab_open_file (ABI minor 26+).")
     }
@@ -115,125 +104,179 @@ final class LocalFileTabProbe {
     // 1. Open local HTML file and read rendered document.title.
     step = "html-open"
     store.perform(.open(config.htmlURL))
-    guard let htmlTab = store.session.selectedPage?.tab.id else {
-      return finish("HTML file tab was not created in store.")
-    }
-    engine.reconcile()
-    let htmlReady = await waitForHTML(
-      tabID: htmlTab, requested: config.htmlURL,
-      expectedTitle: LocalFileTabProbeEvaluation.expectedHTMLTitle,
-      context: context, profileID: profileID, key: "html")
-    checks["htmlLoaded"] = htmlReady
-    guard htmlReady else {
-      return finish("Local HTML file failed to load (notice=\(engine.notice ?? "none")).")
-    }
+    let htmlTab = store.session.selectedPage?.tab.id
+    if let htmlTab {
+      engine.reconcile()
+      let htmlReady = await waitForHTML(
+        tabID: htmlTab, requested: config.htmlURL,
+        expectedTitle: LocalFileTabProbeEvaluation.expectedHTMLTitle,
+        context: context, profileID: profileID, key: "html")
+      checks["htmlLoaded"] = htmlReady
+      if !htmlReady {
+        recordError("Local HTML file failed to load (notice=\(engine.notice ?? "none")).")
+      }
 
-    // 1b. Reload HTML file and confirm it stays loaded with no notice.
-    step = "html-reload"
-    let htmlDocBefore = engine.pages[htmlTab]?.documentID
-    guard store.reloadTab(htmlTab) else { return finish("HTML reload was rejected.") }
-    _ = await wait(seconds: 10) { engine.pages[htmlTab]?.documentID != htmlDocBefore }
-    let htmlReloaded = await waitForHTML(
-      tabID: htmlTab, requested: config.htmlURL,
-      expectedTitle: LocalFileTabProbeEvaluation.expectedHTMLTitle,
-      context: context, profileID: profileID, key: "htmlReload")
-    checks["htmlReloaded"] = htmlReloaded
-    checks["windowsHidden"] = checks["windowsHidden"] == true && windowsHidden()
+      // 1b. Reload HTML file and confirm it stays loaded with no notice.
+      step = "html-reload"
+      let htmlDocBefore = engine.pages[htmlTab]?.documentID
+      if store.reloadTab(htmlTab) {
+        _ = await wait(seconds: 10) { engine.pages[htmlTab]?.documentID != htmlDocBefore }
+        let htmlReloaded = await waitForHTML(
+          tabID: htmlTab, requested: config.htmlURL,
+          expectedTitle: LocalFileTabProbeEvaluation.expectedHTMLTitle,
+          context: context, profileID: profileID, key: "htmlReload")
+        checks["htmlReloaded"] = htmlReloaded
+        if !htmlReloaded {
+          recordError("Local HTML file failed to reload (notice=\(engine.notice ?? "none")).")
+        }
+      } else {
+        checks["htmlReloaded"] = false
+        recordError("HTML reload was rejected.")
+      }
+      recordWindowsHidden()
+    } else {
+      checks["htmlLoaded"] = false
+      recordError("HTML file tab was not created in store.")
+    }
 
     // 2. Open local PDF file and confirm Chromium's PDF viewer renders it with no downloads.
     step = "pdf-open"
     store.perform(.open(config.pdfURL))
-    guard let pdfTab = store.session.selectedPage?.tab.id else {
-      return finish("PDF file tab was not created in store.")
-    }
-    engine.reconcile()
-    let pdfReady = await waitForPDF(
-      tabID: pdfTab, requested: config.pdfURL, context: context, profileID: profileID, key: "pdf")
-    checks["pdfLoaded"] = pdfReady
-    guard pdfReady else {
-      return finish("Local PDF file failed to load (notice=\(engine.notice ?? "none")).")
-    }
+    let pdfTab = store.session.selectedPage?.tab.id
+    if let pdfTab {
+      engine.reconcile()
+      let pdfReady = await waitForPDF(
+        tabID: pdfTab, requested: config.pdfURL, context: context, profileID: profileID, key: "pdf")
+      checks["pdfLoaded"] = pdfReady
+      if !pdfReady {
+        recordError("Local PDF file failed to load (notice=\(engine.notice ?? "none")).")
+      }
 
-    // 2b. Reload PDF file and confirm it stays rendered with no notice.
-    step = "pdf-reload"
-    guard store.reloadTab(pdfTab) else { return finish("PDF reload was rejected.") }
-    try? await Task.sleep(for: .milliseconds(300))
-    let pdfReloaded = await waitForPDF(
-      tabID: pdfTab, requested: config.pdfURL, context: context, profileID: profileID,
-      key: "pdfReload")
-    checks["pdfReloaded"] = pdfReloaded
-    checks["windowsHidden"] = checks["windowsHidden"] == true && windowsHidden()
+      // 2b. Reload PDF file and confirm it stays rendered with no notice.
+      step = "pdf-reload"
+      if store.reloadTab(pdfTab) {
+        try? await Task.sleep(for: .milliseconds(300))
+        let pdfReloaded = await waitForPDF(
+          tabID: pdfTab, requested: config.pdfURL, context: context, profileID: profileID,
+          key: "pdfReload")
+        checks["pdfReloaded"] = pdfReloaded
+        if !pdfReloaded {
+          recordError("Local PDF file failed to reload (notice=\(engine.notice ?? "none")).")
+        }
+      } else {
+        checks["pdfReloaded"] = false
+        recordError("PDF reload was rejected.")
+      }
+      recordWindowsHidden()
+    } else {
+      checks["pdfLoaded"] = false
+      recordError("PDF file tab was not created in store.")
+    }
 
     // 3. Open local HTML file with Hebrew + space filename.
     step = "unicode-open"
     store.perform(.open(config.unicodeHTMLURL))
-    guard let unicodeTab = store.session.selectedPage?.tab.id else {
-      return finish("Unicode file tab was not created in store.")
+    let unicodeTab = store.session.selectedPage?.tab.id
+    if let unicodeTab {
+      engine.reconcile()
+      let unicodeReady = await waitForHTML(
+        tabID: unicodeTab, requested: config.unicodeHTMLURL,
+        expectedTitle: LocalFileTabProbeEvaluation.expectedUnicodeTitle,
+        context: context, profileID: profileID, key: "unicode")
+      checks["unicodeLoaded"] = unicodeReady
+      if !unicodeReady {
+        recordError("Unicode local HTML file failed to load (notice=\(engine.notice ?? "none")).")
+      }
+      recordWindowsHidden()
+    } else {
+      checks["unicodeLoaded"] = false
+      recordError("Unicode file tab was not created in store.")
     }
-    engine.reconcile()
-    let unicodeReady = await waitForHTML(
-      tabID: unicodeTab, requested: config.unicodeHTMLURL,
-      expectedTitle: LocalFileTabProbeEvaluation.expectedUnicodeTitle,
-      context: context, profileID: profileID, key: "unicode")
-    checks["unicodeLoaded"] = unicodeReady
-    checks["windowsHidden"] = checks["windowsHidden"] == true && windowsHidden()
 
     // 4. Duplicate local HTML tab.
-    step = "duplicate"
-    guard let duplicateTab = store.duplicateTab(htmlTab, in: spaceID) else {
-      return finish("Duplicating the local HTML tab returned nil.")
+    var duplicateTab: UUID?
+    if let htmlTab {
+      step = "duplicate"
+      duplicateTab = store.duplicateTab(htmlTab, in: spaceID)
+      if let duplicateTab {
+        engine.reconcile()
+        let duplicateReady = await waitForHTML(
+          tabID: duplicateTab, requested: config.htmlURL,
+          expectedTitle: LocalFileTabProbeEvaluation.expectedHTMLTitle,
+          context: context, profileID: profileID, key: "duplicate")
+        checks["duplicateLoaded"] = duplicateReady
+        if !duplicateReady {
+          recordError(
+            "Duplicated local HTML file failed to load (notice=\(engine.notice ?? "none")).")
+        }
+      } else {
+        checks["duplicateLoaded"] = false
+        recordError("Duplicating the local HTML tab returned nil.")
+      }
     }
-    engine.reconcile()
-    let duplicateReady = await waitForHTML(
-      tabID: duplicateTab, requested: config.htmlURL,
-      expectedTitle: LocalFileTabProbeEvaluation.expectedHTMLTitle,
-      context: context, profileID: profileID, key: "duplicate")
-    checks["duplicateLoaded"] = duplicateReady
 
     // 5. Close and reopen the duplicated local file tab.
-    step = "reopen-closed"
-    store.closeTab(duplicateTab)
-    let closed = await wait(seconds: 15) {
-      !engine.liveTabs.contains(duplicateTab) && store.session.page(forTabID: duplicateTab) == nil
+    if let duplicateTab {
+      step = "reopen-closed"
+      store.closeTab(duplicateTab)
+      let closed = await wait(seconds: 15) {
+        !engine.liveTabs.contains(duplicateTab)
+          && store.session.page(forTabID: duplicateTab) == nil
+      }
+      if closed, store.reopenLastClosedTab(),
+        let reopenedTab = store.session.selectedPage?.tab.id, reopenedTab != duplicateTab
+      {
+        engine.reconcile()
+        let reopenedReady = await waitForHTML(
+          tabID: reopenedTab, requested: config.htmlURL,
+          expectedTitle: LocalFileTabProbeEvaluation.expectedHTMLTitle,
+          context: context, profileID: profileID, key: "reopenClosed")
+        checks["reopenClosedLoaded"] = reopenedReady
+        if !reopenedReady {
+          recordError(
+            "Reopened local HTML file failed to load (notice=\(engine.notice ?? "none")).")
+        }
+      } else {
+        checks["reopenClosedLoaded"] = false
+        recordError("Could not close and reopen the duplicated local file tab.")
+      }
     }
-    guard closed, store.reopenLastClosedTab(),
-      let reopenedTab = store.session.selectedPage?.tab.id, reopenedTab != duplicateTab
-    else {
-      return finish("Could not close and reopen the duplicated local file tab.")
-    }
-    engine.reconcile()
-    let reopenedReady = await waitForHTML(
-      tabID: reopenedTab, requested: config.htmlURL,
-      expectedTitle: LocalFileTabProbeEvaluation.expectedHTMLTitle,
-      context: context, profileID: profileID, key: "reopenClosed")
-    checks["reopenClosedLoaded"] = reopenedReady
 
     // 6. Sleep and wake the background HTML file tab.
-    step = "sleep-wake"
-    store.session.selectTab(pdfTab, in: spaceID)
-    engine.reconcile()
-    let now = Date()
-    engine.suspendInactiveTabs(now: now)
-    engine.suspendInactiveTabs(now: now.addingTimeInterval(Self.idleGap))
-    let slept = await wait(seconds: 15) { store.sleepingTabIDs.contains(htmlTab) }
-    store.session.selectTab(htmlTab, in: spaceID)
-    engine.reconcile()
-    engine.wakeIfSleeping(htmlTab)
-    let woke = await wait(seconds: 15) { !store.sleepingTabIDs.contains(htmlTab) }
-    let wokeReady = await waitForHTML(
-      tabID: htmlTab, requested: config.htmlURL,
-      expectedTitle: LocalFileTabProbeEvaluation.expectedHTMLTitle,
-      context: context, profileID: profileID, key: "sleepWake")
-    checks["sleepWakeLoaded"] = slept && woke && wokeReady
-    details["sleepWake"] = ["slept": slept, "woke": woke, "loaded": wokeReady]
-    checks["windowsHidden"] = checks["windowsHidden"] == true && windowsHidden()
+    if let htmlTab, let backgroundTab = pdfTab ?? unicodeTab {
+      step = "sleep-wake"
+      store.session.selectTab(backgroundTab, in: spaceID)
+      engine.reconcile()
+      let now = Date()
+      engine.suspendInactiveTabs(now: now)
+      engine.suspendInactiveTabs(now: now.addingTimeInterval(Self.idleGap))
+      let slept = await wait(seconds: 15) { store.sleepingTabIDs.contains(htmlTab) }
+      store.session.selectTab(htmlTab, in: spaceID)
+      engine.reconcile()
+      engine.wakeIfSleeping(htmlTab)
+      let woke = await wait(seconds: 15) { !store.sleepingTabIDs.contains(htmlTab) }
+      let wokeReady = await waitForHTML(
+        tabID: htmlTab, requested: config.htmlURL,
+        expectedTitle: LocalFileTabProbeEvaluation.expectedHTMLTitle,
+        context: context, profileID: profileID, key: "sleepWake")
+      checks["sleepWakeLoaded"] = slept && woke && wokeReady
+      details["sleepWake"] = ["slept": slept, "woke": woke, "loaded": wokeReady]
+      if !(slept && woke && wokeReady) {
+        recordError(
+          "Sleep/wake local HTML check failed (slept=\(slept), woke=\(woke), loaded=\(wokeReady)).")
+      }
+      recordWindowsHidden()
+    }
 
     // 7. Verify private windows reject local file URLs.
     step = "private-reject"
-    checks["privateWindowRejectedFile"] = await verifyPrivateWindowRejectsFile(
-      profileID: profileID)
-    checks["windowsHidden"] = checks["windowsHidden"] == true && windowsHidden()
-    finish(nil)
+    let privateRejected = await verifyPrivateWindowRejectsFile(profileID: profileID)
+    checks["privateWindowRejectedFile"] = privateRejected
+    if !privateRejected {
+      recordError("Private window did not reject local file URLs.")
+    }
+    recordWindowsHidden()
+    finish(errors.isEmpty ? nil : errors.joined(separator: " | "))
   }
 
   private func waitForHTML(
@@ -383,6 +426,15 @@ final class LocalFileTabProbe {
     return condition()
   }
 
+  private func recordError(_ message: String) {
+    errors.append(message)
+  }
+
+  private func recordWindowsHidden() {
+    let hidden = windowsHidden()
+    checks["windowsHidden"] = (checks["windowsHidden"] ?? true) && hidden
+  }
+
   private func windowsHidden() -> Bool {
     let visible = NSApp.windows.filter(\.isVisible)
     for window in visible {
@@ -408,6 +460,8 @@ final class LocalFileTabProbe {
       "probeMode": "local-file-tabs",
       "passed": passed,
       "checks": checks,
+      "failedChecks": LocalFileTabProbeEvaluation.failedChecks(checks: checks),
+      "notRunChecks": LocalFileTabProbeEvaluation.notRunChecks(checks: checks),
       "details": details,
       "visibleWindows": visibleWindows,
       "step": step,

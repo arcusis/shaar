@@ -146,13 +146,19 @@ def main():
         parser.error(f"Missing verification app: {executable}")
     before = crash_names()
     result = run_probe(executable, framework)
-    checks = (result["report"] or {}).get("checks", {})
-    failed = sorted(name for name, value in checks.items() if not value)
+    report = result["report"] or {}
+    checks = report.get("checks", {})
+    failed = report.get("failedChecks")
+    if failed is None:
+        failed = sorted(name for name, value in checks.items() if value is False)
+    not_run = report.get("notRunChecks")
+    if not_run is None:
+        not_run = []
     print(
         f"local-file-tabs: {'pass' if result['passed'] else 'FAIL'} exit={result['exitCode']}"
         f" {result['seconds']}s"
         + (
-            f" failed={failed} error={result['report'].get('error')}"
+            f" failed={failed} notRun={not_run} error={report.get('error')}"
             if result["report"] and not result["passed"]
             else ""
         ),
@@ -172,6 +178,7 @@ def main():
             {
                 "passed": receipt["passed"],
                 "failedChecks": failed,
+                "notRunChecks": not_run,
                 "crashReports": crashes,
             },
             indent=2,

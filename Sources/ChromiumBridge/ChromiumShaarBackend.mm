@@ -383,10 +383,6 @@ BOOL ARCIsAllowedLocalFileURL(NSString *url) {
   if (decodedPath.length <= 1 || ![decodedPath hasPrefix:@"/"] || [decodedPath hasSuffix:@"/"]) {
     return NO;
   }
-  NSString *decodedLower = decodedPath.lowercaseString;
-  for (NSString *forbidden in @[@"%00", @"%2e", @"%2f", @"%5c", @"\\"]) {
-    if ([decodedLower containsString:forbidden]) return NO;
-  }
   for (NSString *segment in [decodedPath componentsSeparatedByString:@"/"]) {
     if ([segment isEqualToString:@"."] || [segment isEqualToString:@".."]) return NO;
   }

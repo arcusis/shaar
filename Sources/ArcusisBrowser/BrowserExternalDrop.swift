@@ -16,7 +16,10 @@ enum BrowserExternalDrop {
   static func canReceive(_ providers: [NSItemProvider], allowFiles: Bool = true) -> Bool {
     let accepted = typeIdentifiers(allowFiles: allowFiles)
     return providers.contains { provider in
-      accepted.contains { provider.hasItemConformingToTypeIdentifier($0) }
+      if !allowFiles && provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+        return false
+      }
+      return accepted.contains { provider.hasItemConformingToTypeIdentifier($0) }
     }
   }
 

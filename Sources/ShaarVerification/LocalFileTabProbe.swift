@@ -196,12 +196,14 @@ final class LocalFileTabProbe {
     let closed = await wait(seconds: 15) {
       !engine.liveTabs.contains(duplicateTab) && store.session.page(forTabID: duplicateTab) == nil
     }
-    guard closed, store.reopenLastClosedTab() else {
+    guard closed, store.reopenLastClosedTab(),
+      let reopenedTab = store.session.selectedPage?.tab.id, reopenedTab != duplicateTab
+    else {
       return finish("Could not close and reopen the duplicated local file tab.")
     }
     engine.reconcile()
     let reopenedReady = await waitForHTML(
-      tabID: duplicateTab, requested: config.htmlURL,
+      tabID: reopenedTab, requested: config.htmlURL,
       expectedTitle: LocalFileTabProbeEvaluation.expectedHTMLTitle,
       context: context, profileID: profileID, key: "reopenClosed")
     checks["reopenClosedLoaded"] = reopenedReady

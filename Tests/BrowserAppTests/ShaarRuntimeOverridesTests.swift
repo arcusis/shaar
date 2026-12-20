@@ -84,6 +84,27 @@ final class ShaarRuntimeOverridesTests: XCTestCase {
         UUID().uuidString, profileID: UUID().uuidString, windowID: "w",
         url: "file:///tmp/page.html"))
 
+    let hebrewWithMarks = "\u{05E9}\u{05C1}\u{05B8}\u{05DC}\u{05D5}\u{05B9}\u{05DD}"
+    let hebrewNFC = hebrewWithMarks.precomposedStringWithCanonicalMapping
+    let hebrewNFD = hebrewWithMarks.decomposedStringWithCanonicalMapping
+    let mixedUnicode = "שלום-caf\u{00E9}"
+    let mixedNFC = mixedUnicode.precomposedStringWithCanonicalMapping
+    let mixedNFD = mixedUnicode.decomposedStringWithCanonicalMapping
+    XCTAssertNotEqual(Array(mixedNFC.utf8), Array(mixedNFD.utf8))
+    let allowedFileNames = [
+      "report%2Epdf",
+      "a%2Fb.html",
+      "100%report.html",
+      "note#1.html",
+      "question?.html",
+      "a+b.html",
+      "quote\"and'page.html",
+      "doc-\u{1F4C4}-\u{1F600}.html",
+      "\(hebrewNFC).html",
+      "\(hebrewNFD).html",
+      "\(mixedNFC).html",
+      "\(mixedNFD).html",
+    ]
     for allowed in [
       "file:///tmp/page.html",
       "FILE:///tmp/report.pdf",
@@ -91,10 +112,14 @@ final class ShaarRuntimeOverridesTests: XCTestCase {
       "file://LOCALHOST/tmp/.hidden.html",
       "file:///tmp/my%20page.html",
       "file:///tmp/%D7%A9%D7%9C%D7%95%D7%9D%20page.html",
+      "file:///tmp/report%252Epdf",
+      "file:///tmp/a%252Fb.html",
       "file:///tmp/100%25report.html",
       "file:///tmp/note%231.html",
       "file:///tmp/question%3F.html",
-    ] {
+      "file:///tmp/a+b.html",
+      "file:///tmp/quote%22and'page.html",
+    ] + allowedFileNames.map({ URL(fileURLWithPath: "/tmp/\($0)").absoluteString }) {
       XCTAssertTrue(ARCIsAllowedLocalFileURL(allowed), allowed)
     }
     for rejected in [
@@ -114,11 +139,9 @@ final class ShaarRuntimeOverridesTests: XCTestCase {
       "file:///tmp/../etc/passwd",
       "file:///tmp/%2e/page.html",
       "file:///tmp/%2e%2e/etc/passwd",
-      "file:///tmp/%252e%252e/etc/passwd",
       "file:///tmp/a%2fb.html",
       "file:///tmp/a%5cb.html",
       "file:///tmp/a%00.html",
-      "file:///tmp/a%2500.html",
       "file:///tmp/a\\b.html",
       "file:///tmp/space name.html",
       "file:///tmp/line\nbreak.html",

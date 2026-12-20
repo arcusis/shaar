@@ -26,9 +26,12 @@ struct LocalFileTabProbeConfiguration: Equatable {
     guard let executableURL,
       ShaarFirstTabProbe.isBundledFramework(framework, for: executableURL)
     else { throw Failure("The probe requires Shaar Verification.app and its bundled engine.") }
-    let htmlURL = URL(filePath: try value(after: "--probe-html")).standardizedFileURL
-    let pdfURL = URL(filePath: try value(after: "--probe-pdf")).standardizedFileURL
-    let unicodeHTMLURL = URL(filePath: try value(after: "--probe-unicode-html")).standardizedFileURL
+    let htmlURL = URL(filePath: try value(after: "--probe-html"))
+      .resolvingSymlinksInPath().standardizedFileURL
+    let pdfURL = URL(filePath: try value(after: "--probe-pdf"))
+      .resolvingSymlinksInPath().standardizedFileURL
+    let unicodeHTMLURL = URL(filePath: try value(after: "--probe-unicode-html"))
+      .resolvingSymlinksInPath().standardizedFileURL
     for fileURL in [htmlURL, pdfURL, unicodeHTMLURL] {
       guard NavigationInput.isLocalFileURL(fileURL) else {
         throw Failure("Invalid local file fixture URL: \(fileURL.absoluteString)")
@@ -59,7 +62,10 @@ enum LocalFileTabProbeEvaluation {
     tabURL: URL?, requested: URL, title: String?, documentTitle: String?,
     expectedTitle: String, loading: Bool?, notice: String?
   ) -> Bool {
-    guard let tabURL, tabURL.standardizedFileURL == requested.standardizedFileURL else {
+    guard let tabURL,
+      tabURL.resolvingSymlinksInPath().standardizedFileURL
+        == requested.resolvingSymlinksInPath().standardizedFileURL
+    else {
       return false
     }
     return loading == false && notice == nil && title == expectedTitle
@@ -73,7 +79,10 @@ enum LocalFileTabProbeEvaluation {
     tabURL: URL?, requested: URL, tabTitle: String?, contentType: String?, hasEmbed: Bool,
     loading: Bool?, notice: String?, downloadCount: Int
   ) -> Bool {
-    guard let tabURL, tabURL.standardizedFileURL == requested.standardizedFileURL else {
+    guard let tabURL,
+      tabURL.resolvingSymlinksInPath().standardizedFileURL
+        == requested.resolvingSymlinksInPath().standardizedFileURL
+    else {
       return false
     }
     let cleanTitle = (tabTitle ?? "").trimmingCharacters(in: .whitespacesAndNewlines)

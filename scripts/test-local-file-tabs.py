@@ -76,7 +76,7 @@ def build_minimal_pdf(title: str) -> bytes:
 
 def run_probe(executable: Path, framework: Path) -> dict:
     with tempfile.TemporaryDirectory(prefix="arcusis-local-file-probe-") as temporary:
-        root = Path(temporary)
+        root = Path(temporary).resolve()
         marker = root / ".arcusis-probe"
         marker.write_text("arcusis-engine-probe-v1\n")
         marker.chmod(0o600)

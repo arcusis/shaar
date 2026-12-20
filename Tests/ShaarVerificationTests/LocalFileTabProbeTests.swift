@@ -61,6 +61,23 @@ struct LocalFileTabProbeTests {
       _ = try LocalFileTabProbeConfiguration.parse(
         arguments: missingPDF, executableURL: bundledExecutable)
     }
+
+    let directoryFixture = [
+      "ShaarVerification", "--probe-local-file-tabs",
+      "--probe-framework", bundledFramework,
+      "--probe-output", "/tmp/report.json",
+      "--probe-data-dir", "/tmp/data",
+      "--probe-html", "/tmp/dir/",
+      "--probe-pdf", "/tmp/a.pdf",
+      "--probe-unicode-html", "/tmp/b.html",
+    ]
+    do {
+      _ = try LocalFileTabProbeConfiguration.parse(
+        arguments: directoryFixture, executableURL: bundledExecutable)
+      Issue.record("Directory fixture path must be rejected")
+    } catch {
+      #expect(error.localizedDescription.contains("Invalid local file fixture URL"))
+    }
   }
 
   @Test func evaluationRequiresCleanLoadedHTMLAndRenderedTitle() {
@@ -85,6 +102,16 @@ struct LocalFileTabProbeTests {
         tabURL: htmlURL, requested: htmlURL, title: "Local HTML Proof",
         documentTitle: "Local HTML Proof", expectedTitle: "Local HTML Proof",
         loading: true, notice: nil))
+    #expect(
+      !LocalFileTabProbeEvaluation.matchesLoadedDocument(
+        tabURL: nil, requested: htmlURL, title: "Local HTML Proof",
+        documentTitle: "Local HTML Proof", expectedTitle: "Local HTML Proof",
+        loading: false, notice: nil))
+    #expect(
+      !LocalFileTabProbeEvaluation.matchesLoadedDocument(
+        tabURL: URL(fileURLWithPath: "/tmp/other.html"), requested: htmlURL,
+        title: "Local HTML Proof", documentTitle: "Local HTML Proof",
+        expectedTitle: "Local HTML Proof", loading: false, notice: nil))
   }
 
   @Test func evaluationChecksPDFViewerContentTypeEmbedTitleAndZeroDownloads() {
@@ -119,6 +146,16 @@ struct LocalFileTabProbeTests {
         tabURL: pdfURL, requested: pdfURL, tabTitle: "Local PDF Proof",
         contentType: "application/pdf", hasEmbed: true, loading: false,
         notice: "This tab could not be opened. Try reloading it.", downloadCount: 0))
+    #expect(
+      !LocalFileTabProbeEvaluation.matchesLoadedPDF(
+        tabURL: nil, requested: pdfURL, tabTitle: "Local PDF Proof",
+        contentType: "application/pdf", hasEmbed: true, loading: false, notice: nil,
+        downloadCount: 0))
+    #expect(
+      !LocalFileTabProbeEvaluation.matchesLoadedPDF(
+        tabURL: URL(fileURLWithPath: "/tmp/other.pdf"), requested: pdfURL,
+        tabTitle: "Local PDF Proof", contentType: "application/pdf", hasEmbed: true,
+        loading: false, notice: nil, downloadCount: 0))
   }
 
   @Test func verdictRequiresAllChecksZeroExitAndNoError() {

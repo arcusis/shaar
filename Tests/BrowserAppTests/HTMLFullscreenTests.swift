@@ -190,6 +190,7 @@ struct HTMLFullscreenTests {
     func stop() {
       engine.windowPresenceRecheck?.cancel()
       engine.spaceReturnRecheck?.cancel()
+      engine.frontWindowRecheck?.cancel()
       engine.suspensionTask?.cancel()
       engine.memoryPressureSource?.cancel()
     }
@@ -348,6 +349,58 @@ struct HTMLFullscreenTests {
     #expect(
       playing.engine.needsFrontWindowCheck(visibleLive: [otherID], capturing: []),
       "an open PiP window enables the front-window check")
+  }
+
+  /// A newly launched app can activate before its normal window commits to WindowServer. One
+  /// bounded 150 ms recheck catches that window and opens automatic picture-in-picture (#4039).
+  @Test func delayedFrontWindowAfterAppActivationOpensAutomaticPiP() async throws {
+    let playing = try PlayingWindow()
+    defer { playing.stop() }
+    playing.window.key = false
+    playing.window.normalWindowInFront = false
+
+    playing.engine.windowResignedKey()
+    let firstTask = try #require(playing.engine.frontWindowRecheck)
+    playing.engine.spaceOrActivationChanged(appActivated: true)
+    let secondTask = try #require(playing.engine.frontWindowRecheck)
+    #expect(firstTask != secondTask, "second notification cancels and reschedules one recheck")
+    #expect(playing.runtime.pictureInPictureRequests.isEmpty)
+
+    // The newly launched app's window commits before the 150 ms recheck fires.
+    playing.window.normalWindowInFront = true
+    await secondTask.value
+    #expect(playing.runtime.pictureInPictureRequests == [playing.id.uuidString])
+    #expect(playing.engine.frontWindowRecheck == nil)
+  }
+
+  /// Activating the empty Finder desktop leaves no normal window in front even after the 150 ms
+  /// recheck, so the browser stays on screen without opening picture-in-picture (#4039).
+  @Test func emptyFinderDesktopAfterActivationStaysOnScreenWithoutPiP() async throws {
+    let playing = try PlayingWindow()
+    defer { playing.stop() }
+    playing.window.key = false
+    playing.window.normalWindowInFront = false
+
+    playing.engine.spaceOrActivationChanged(appActivated: true)
+    await playing.engine.frontWindowRecheck?.value
+    #expect(playing.engine.windowPresence.isOnScreen)
+    #expect(playing.runtime.pictureInPictureRequests.isEmpty)
+    #expect(playing.engine.frontWindowRecheck == nil)
+  }
+
+  /// Regaining key focus before the 150 ms recheck cancels it immediately (#4039).
+  @Test func becomingKeyCancelsPendingFrontWindowRecheck() throws {
+    let playing = try PlayingWindow()
+    defer { playing.stop() }
+    playing.window.key = false
+    playing.window.normalWindowInFront = false
+
+    playing.engine.windowResignedKey()
+    #expect(playing.engine.frontWindowRecheck != nil)
+
+    playing.report(covered: false, onActiveSpace: true, key: true, normalWindowInFront: false)
+    #expect(playing.engine.frontWindowRecheck == nil)
+    #expect(playing.runtime.pictureInPictureRequests.isEmpty)
   }
 
   @Test func dismissalCannotFollowSelectionChangeDuringChromeRestore() throws {

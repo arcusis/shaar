@@ -157,25 +157,32 @@ final class WindowPresenceObservers {
   init(window: NSWindow, engine: BrowserEngine) {
     let center = NotificationCenter.default
     for name in [
-      NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification,
-      NSWindow.didMiniaturizeNotification, NSWindow.didDeminiaturizeNotification,
-      NSWindow.didChangeOcclusionStateNotification,
+      NSWindow.didBecomeKeyNotification, NSWindow.didMiniaturizeNotification,
+      NSWindow.didDeminiaturizeNotification, NSWindow.didChangeOcclusionStateNotification,
     ] {
       windowObservers.append(
         center.addObserver(forName: name, object: window, queue: .main) { [weak engine] _ in
           MainActor.assumeIsolated { engine?.handOffPictureInPicture() }
         })
     }
+    windowObservers.append(
+      center.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main) {
+        [weak engine] _ in
+        MainActor.assumeIsolated { engine?.windowResignedKey() }
+      })
     let workspaceCenter = NSWorkspace.shared.notificationCenter
-    for name in [
-      NSWorkspace.activeSpaceDidChangeNotification,
-      NSWorkspace.didActivateApplicationNotification,
-    ] {
-      workspaceObservers.append(
-        workspaceCenter.addObserver(forName: name, object: nil, queue: .main) { [weak engine] _ in
-          MainActor.assumeIsolated { engine?.spaceOrActivationChanged() }
-        })
-    }
+    workspaceObservers.append(
+      workspaceCenter.addObserver(
+        forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
+      ) { [weak engine] _ in
+        MainActor.assumeIsolated { engine?.spaceOrActivationChanged(appActivated: false) }
+      })
+    workspaceObservers.append(
+      workspaceCenter.addObserver(
+        forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+      ) { [weak engine] _ in
+        MainActor.assumeIsolated { engine?.spaceOrActivationChanged(appActivated: true) }
+      })
   }
 
   isolated deinit {

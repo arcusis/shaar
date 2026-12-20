@@ -428,9 +428,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
         (focused.flatMap { self.contexts[$0] } ?? self.contexts.values.first)?.window
           .makeKeyAndOrderFront(nil)
         #if !SHAAR_APPSTORE
-          if !self.events.runtime.isQuitting {
-            self.updater?.markBrowserWindowVisible()
-          }
+          self.notifyUpdaterBrowserWindowVisible()
         #endif
       }
       let revealWorkspace = { [weak self] in
@@ -1046,6 +1044,27 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
   func updateCycleEnded() {
     updateRelaunchPending = false
   }
+
+  #if !SHAAR_APPSTORE
+    func installMainBundleUpdater() {
+      updater = AppUpdater.forMainBundle(
+        willRelaunch: { [weak self] in
+          self?.prepareForUpdateRelaunch()
+        },
+        updateCycleEnded: { [weak self] in
+          self?.updateCycleEnded()
+        },
+        isQuitting: { [weak self] in
+          guard let self else { return true }
+          return self.events.runtime.isQuitting || self.events.router.isQuitting
+        })
+    }
+
+    func notifyUpdaterBrowserWindowVisible() {
+      guard !events.runtime.isQuitting else { return }
+      updater?.markBrowserWindowVisible()
+    }
+  #endif
 
   private func quitRequested() {
     persistQuitSnapshot()
@@ -2143,16 +2162,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
           UserDefaults.standard.string(forKey: "settingsAppearance") ?? "system")
         LaunchExperience.shared.present()
         #if !SHAAR_APPSTORE
-          host?.updater = AppUpdater.forMainBundle(
-            willRelaunch: { [weak host] in
-              host?.prepareForUpdateRelaunch()
-            },
-            updateCycleEnded: { [weak host] in
-              host?.updateCycleEnded()
-            },
-            isQuitting: { [weak host] in
-              host.map { $0.events.runtime.isQuitting || $0.events.router.isQuitting } ?? true
-            })
+          host?.installMainBundleUpdater()
         #endif
         do {
           try host?.restore()

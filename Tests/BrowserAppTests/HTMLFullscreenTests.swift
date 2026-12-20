@@ -351,56 +351,151 @@ struct HTMLFullscreenTests {
       "an open PiP window enables the front-window check")
   }
 
-  /// A newly launched app can activate before its normal window commits to WindowServer. One
-  /// bounded 150 ms recheck catches that window and opens automatic picture-in-picture (#4039).
-  @Test func delayedFrontWindowAfterAppActivationOpensAutomaticPiP() async throws {
+  /// When another app's normal window is already in front on key resignation or activation,
+  /// automatic picture-in-picture opens immediately without an extra settle wait or recheck (#4039).
+  @Test func immediateFrontWindowOpensPiPWithoutSettleWait() throws {
     let playing = try PlayingWindow()
     defer { playing.stop() }
     playing.window.key = false
-    playing.window.normalWindowInFront = false
+    playing.window.normalWindowInFront = true
 
     playing.engine.windowResignedKey()
-    let firstTask = try #require(playing.engine.frontWindowRecheck)
-    playing.engine.spaceOrActivationChanged(appActivated: true)
-    let secondTask = try #require(playing.engine.frontWindowRecheck)
-    #expect(firstTask != secondTask, "second notification cancels and reschedules one recheck")
-    #expect(playing.runtime.pictureInPictureRequests.isEmpty)
-
-    // The newly launched app's window commits before the 150 ms recheck fires.
-    playing.window.normalWindowInFront = true
-    await secondTask.value
-    #expect(playing.runtime.pictureInPictureRequests == [playing.id.uuidString])
+    #expect(!playing.engine.windowPresence.isOnScreen)
+    #expect(playing.engine.windowPresenceRecheck == nil)
     #expect(playing.engine.frontWindowRecheck == nil)
+    #expect(playing.runtime.pictureInPictureRequests == [playing.id.uuidString])
   }
 
-  /// Activating the empty Finder desktop leaves no normal window in front even after the 150 ms
-  /// recheck, so the browser stays on screen without opening picture-in-picture (#4039).
+  /// A newly launched app can activate before its normal window commits to WindowServer. Short
+  /// 50 ms steps catch delayed commits (e.g. 200 ms and 400 ms), open automatic picture-in-picture
+  /// immediately without an extra settle wait, and stop checking at once (#4039).
+  @Test func delayedFrontWindowAfterAppActivationOpensAutomaticPiP() async throws {
+    for commitStep in [4, 8] {
+      let playing = try PlayingWindow()
+      defer { playing.stop() }
+      playing.window.key = false
+      playing.window.normalWindowInFront = false
+      var checks = 0
+      let baseReport = try #require(playing.engine.windowReport)
+      playing.engine.windowReport = { window in
+        checks += 1
+        // Call 1 is windowResignedKey, call 2 is spaceOrActivationChanged, then steps 1...commitStep.
+        if checks == commitStep + 2 { playing.window.normalWindowInFront = true }
+        return baseReport(window)
+      }
+
+      playing.engine.windowResignedKey()
+      let firstTask = try #require(playing.engine.frontWindowRecheck)
+      playing.engine.spaceOrActivationChanged(appActivated: true)
+      let secondTask = try #require(playing.engine.frontWindowRecheck)
+      #expect(firstTask != secondTask, "second notification cancels and reschedules one recheck")
+      #expect(playing.runtime.pictureInPictureRequests.isEmpty)
+
+      await secondTask.value
+      #expect(checks == commitStep + 2, "stops on the exact step the front window commits")
+      #expect(playing.runtime.pictureInPictureRequests == [playing.id.uuidString])
+      #expect(playing.engine.windowPresenceRecheck == nil, "no extra settle double-wait")
+      #expect(playing.engine.frontWindowRecheck == nil)
+    }
+  }
+
+  /// Activating the empty Finder desktop leaves no normal window in front; short-step checks stop
+  /// at the 600 ms upper bound (12 x 50 ms) without opening picture-in-picture (#4039).
   @Test func emptyFinderDesktopAfterActivationStaysOnScreenWithoutPiP() async throws {
+    #expect(WindowPresence.frontWindowRecheckInterval == .milliseconds(50))
+    #expect(WindowPresence.frontWindowRecheckMaxSteps == 12)
     let playing = try PlayingWindow()
     defer { playing.stop() }
     playing.window.key = false
     playing.window.normalWindowInFront = false
+    var checks = 0
+    let baseReport = try #require(playing.engine.windowReport)
+    playing.engine.windowReport = { window in
+      checks += 1
+      return baseReport(window)
+    }
 
     playing.engine.spaceOrActivationChanged(appActivated: true)
-    await playing.engine.frontWindowRecheck?.value
+    let task = try #require(playing.engine.frontWindowRecheck)
+    await task.value
+    #expect(
+      checks == 1 + WindowPresence.frontWindowRecheckMaxSteps,
+      "runs one immediate check plus at most 12 bounded 50 ms steps (600 ms)")
     #expect(playing.engine.windowPresence.isOnScreen)
     #expect(playing.runtime.pictureInPictureRequests.isEmpty)
     #expect(playing.engine.frontWindowRecheck == nil)
   }
 
-  /// Regaining key focus before the 150 ms recheck cancels it immediately (#4039).
-  @Test func becomingKeyCancelsPendingFrontWindowRecheck() throws {
+  /// Short-step checks stop immediately if the page becomes hidden (window occluded, moved to
+  /// another Space, or tab switched away) (#4039).
+  @Test func frontWindowRecheckStopsImmediatelyWhenPageBecomesHidden() async throws {
+    // 1. Window becomes occluded during the short-step checks.
+    let occluded = try PlayingWindow()
+    defer { occluded.stop() }
+    occluded.window.key = false
+    occluded.window.normalWindowInFront = false
+    var checks = 0
+    let baseReport = try #require(occluded.engine.windowReport)
+    occluded.engine.windowReport = { window in
+      checks += 1
+      if checks == 3 { occluded.window.covered = true }
+      return baseReport(window)
+    }
+    occluded.engine.spaceOrActivationChanged(appActivated: true)
+    let task = try #require(occluded.engine.frontWindowRecheck)
+    await task.value
+    #expect(checks == 3, "stops on the exact step the page becomes hidden")
+    #expect(occluded.runtime.pictureInPictureRequests == [occluded.id.uuidString])
+    #expect(occluded.engine.windowPresenceRecheck == nil)
+    #expect(occluded.engine.frontWindowRecheck == nil)
+
+    // 2. Active tab switches away so the playing page is no longer visible.
+    let switched = try PlayingWindow()
+    defer { switched.stop() }
+    switched.window.key = false
+    switched.window.normalWindowInFront = false
+    switched.engine.windowResignedKey()
+    #expect(switched.engine.frontWindowRecheck != nil)
+    switched.store.perform(.open(URL(string: "https://other.example")!))
+    let otherID = try #require(switched.store.session.selectedPage?.tab.id)
+    switched.engine.liveTabs.insert(otherID)
+    switched.engine.handOffPictureInPicture()
+    #expect(switched.engine.frontWindowRecheck == nil)
+  }
+
+  /// Regaining key focus, departing to another Space, or closing the window cancels pending
+  /// short-step front-window checks immediately (#4039).
+  @Test func becomingKeyDepartingOrClosingCancelsPendingFrontWindowRecheck() async throws {
+    // 1. Regaining key focus.
     let playing = try PlayingWindow()
     defer { playing.stop() }
     playing.window.key = false
     playing.window.normalWindowInFront = false
-
     playing.engine.windowResignedKey()
     #expect(playing.engine.frontWindowRecheck != nil)
-
     playing.report(covered: false, onActiveSpace: true, key: true, normalWindowInFront: false)
     #expect(playing.engine.frontWindowRecheck == nil)
     #expect(playing.runtime.pictureInPictureRequests.isEmpty)
+
+    // 2. Departing to another Space.
+    playing.window.key = false
+    playing.window.normalWindowInFront = false
+    playing.engine.windowResignedKey()
+    #expect(playing.engine.frontWindowRecheck != nil)
+    playing.report(covered: false, onActiveSpace: false, key: false, normalWindowInFront: false)
+    #expect(playing.engine.frontWindowRecheck == nil)
+
+    // 3. Closing the window.
+    let closing = try PlayingWindow()
+    defer { closing.stop() }
+    closing.window.key = false
+    closing.window.normalWindowInFront = false
+    closing.engine.windowResignedKey()
+    let closingTask = try #require(closing.engine.frontWindowRecheck)
+    closing.runtime.onWindowClosed?(closing.engine.windowID, false)
+    #expect(closing.engine.frontWindowRecheck == nil)
+    await closingTask.value
+    #expect(closing.runtime.pictureInPictureRequests.isEmpty)
   }
 
   @Test func dismissalCannotFollowSelectionChangeDuringChromeRestore() throws {

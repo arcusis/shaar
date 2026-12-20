@@ -108,6 +108,11 @@ struct WindowPresence {
   /// Bounded recheck after Space or app activation changes; macOS can activate Finder or Shaar
   /// ~240 ms before showing the browser window's Space.
   static let spaceReturnRecheckDelay = Duration.milliseconds(350)
+  /// Short step between bounded front-window checks after key resignation or app activation while
+  /// waiting for a newly launched app's window to commit to WindowServer.
+  static let frontWindowRecheckInterval = Duration.milliseconds(50)
+  /// Maximum number of short-step front-window checks (12 x 50 ms = 600 ms).
+  static let frontWindowRecheckMaxSteps = 12
 
   private(set) var isOnScreen = true
   /// Native fullscreen moved the window, and macOS has not shown it again yet.

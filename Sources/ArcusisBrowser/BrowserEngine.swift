@@ -45,6 +45,7 @@ final class BrowserEngine {
   @ObservationIgnored var windowPresenceRecheck: Task<Void, Never>?
   @ObservationIgnored var spaceReturnRecheck: Task<Void, Never>?
   @ObservationIgnored var frontWindowRecheck: Task<Void, Never>?
+  @ObservationIgnored var frontWindowRecheckGeneration: UInt64 = 0
   @ObservationIgnored var windowReport: ((NSWindow?) -> WindowReport)?
   let pictureInPictureEnterGate = PictureInPictureEnterGate()
   let pictureInPictureControls = PictureInPictureControls()
@@ -304,7 +305,7 @@ final class BrowserEngine {
       self.suspensionTask?.cancel()
       self.windowPresenceRecheck?.cancel()
       self.spaceReturnRecheck?.cancel()
-      self.frontWindowRecheck?.cancel()
+      self.cancelFrontWindowRecheck()
       self.memoryPressureSource?.cancel()
       self.memoryPressureSource = nil
       self.cancelDelayedRefreshes()

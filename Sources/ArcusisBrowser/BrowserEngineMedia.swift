@@ -44,8 +44,12 @@ extension BrowserEngine {
     _ = evaluateWindowPresence()
   }
 
-  private func evaluateWindowPresence() -> WindowReport? {
-    guard !isClosed, let store else { return nil }
+  @discardableResult
+  private func evaluateWindowPresence() -> Bool {
+    guard !isClosed, let store else {
+      cancelFrontWindowRecheck()
+      return false
+    }
     let visibleLive = store.visiblePageIDs.intersection(liveTabs)
     let capturing = Set(mediaAccess.compactMap { $0.value.isCapturing ? $0.key : nil })
     let checkFrontWindow = needsFrontWindowCheck(visibleLive: visibleLive, capturing: capturing)
@@ -58,15 +62,33 @@ extension BrowserEngine {
       spaceReturnRecheck?.cancel()
       spaceReturnRecheck = nil
     }
-    if !windowPresence.isOnScreen || report.isKey || report.hasOtherDisplays {
-      frontWindowRecheck?.cancel()
-      frontWindowRecheck = nil
+    let canContinueRecheck = shouldContinueFrontWindowRecheck(
+      after: report, visibleLive: visibleLive, capturing: capturing)
+    if !canContinueRecheck {
+      cancelFrontWindowRecheck()
     }
     autoPictureInPicture.visiblePagesChanged(
       to: windowPresence.isOnScreen ? visibleLive : [],
       sessions: store.media.sessions, capturingPages: capturing,
       allowed: { store.automaticPictureInPictureAllowed(forTab: $0) })
-    return report
+    return canContinueRecheck
+  }
+
+  func cancelFrontWindowRecheck() {
+    frontWindowRecheckGeneration &+= 1
+    frontWindowRecheck?.cancel()
+    frontWindowRecheck = nil
+  }
+
+  private func shouldContinueFrontWindowRecheck(
+    after report: WindowReport, visibleLive: Set<UUID>, capturing: Set<UUID>
+  ) -> Bool {
+    guard !isClosed, windowPresence.isOnScreen,
+      report.isOrderedIn, !report.isMiniaturized, !report.isKey,
+      report.isDrawn, report.isOnActiveSpace,
+      !report.hasOtherDisplays, !report.hasNormalWindowInFront
+    else { return false }
+    return needsFrontWindowCheck(visibleLive: visibleLive, capturing: capturing)
   }
 
   /// Only inspect WindowServer z-order when picture-in-picture is open or a currently visible
@@ -81,20 +103,20 @@ extension BrowserEngine {
     }
   }
 
-  /// Handles `NSWindow.didResignKeyNotification`, scheduling one bounded recheck when a newly
-  /// activated app's window may not yet be committed to WindowServer.
+  /// Handles `NSWindow.didResignKeyNotification`, scheduling bounded short-step rechecks when a
+  /// newly activated app's window may not yet be committed to WindowServer.
   func windowResignedKey() {
-    guard let report = evaluateWindowPresence() else { return }
-    scheduleFrontWindowRecheck(after: report)
+    if evaluateWindowPresence() { scheduleFrontWindowRecheck() }
   }
 
   /// Handles Space and active-application changes, with one bounded recheck when an automatic
   /// picture-in-picture window is open and macOS has not yet revealed this window's Space, or
-  /// when another app just activated before committing its normal window to WindowServer.
+  /// bounded short-step rechecks when another app just activated before committing its normal
+  /// window to WindowServer.
   func spaceOrActivationChanged(appActivated: Bool = false) {
-    let report = evaluateWindowPresence()
+    let canContinueRecheck = evaluateWindowPresence()
     scheduleSpaceReturnRecheck()
-    if appActivated, let report { scheduleFrontWindowRecheck(after: report) }
+    if appActivated, canContinueRecheck { scheduleFrontWindowRecheck() }
   }
 
   func fullscreenTransitionEnded() {
@@ -129,21 +151,22 @@ extension BrowserEngine {
   }
 
   /// macOS can deliver `didResignKeyNotification` and `didActivateApplicationNotification` before
-  /// a newly launched app's normal window commits to WindowServer. Check once more after
-  /// `settleTime` while this single-display window is still on screen and inactive.
-  private func scheduleFrontWindowRecheck(after report: WindowReport) {
-    frontWindowRecheck?.cancel()
-    frontWindowRecheck = nil
-    guard !isClosed, let store, windowPresence.isOnScreen, report.isOrderedIn,
-      !report.isMiniaturized, !report.isKey, !report.hasOtherDisplays
-    else { return }
-    let visibleLive = store.visiblePageIDs.intersection(liveTabs)
-    let capturing = Set(mediaAccess.compactMap { $0.value.isCapturing ? $0.key : nil })
-    guard needsFrontWindowCheck(visibleLive: visibleLive, capturing: capturing) else { return }
+  /// a newly launched app's normal window commits to WindowServer. Check on short 50 ms steps up
+  /// to 600 ms (12 steps), stopping immediately as soon as a front window appears, the page is
+  /// hidden, or this window regains key, departs or closes.
+  private func scheduleFrontWindowRecheck() {
+    cancelFrontWindowRecheck()
+    let generation = frontWindowRecheckGeneration
     frontWindowRecheck = Task { [weak self] in
-      do { try await Task.sleep(for: WindowPresence.settleTime) } catch { return }
-      self?.frontWindowRecheck = nil
-      self?.handOffPictureInPicture()
+      for _ in 0..<WindowPresence.frontWindowRecheckMaxSteps {
+        do { try await Task.sleep(for: WindowPresence.frontWindowRecheckInterval) } catch { return }
+        guard let self, !Task.isCancelled, self.frontWindowRecheckGeneration == generation
+        else { return }
+        guard self.evaluateWindowPresence() else { break }
+      }
+      if let self, self.frontWindowRecheckGeneration == generation {
+        self.frontWindowRecheck = nil
+      }
     }
   }
 

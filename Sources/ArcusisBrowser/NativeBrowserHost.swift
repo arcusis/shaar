@@ -1801,7 +1801,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     context.geometryTask = nil
     context.engine.windowPresenceRecheck?.cancel()
     context.engine.spaceReturnRecheck?.cancel()
-    context.engine.frontWindowRecheck?.cancel()
+    context.engine.cancelFrontWindowRecheck()
     context.windowPresenceObservers?.stop()
     context.windowPresenceObservers = nil
     for observer in context.observers { NotificationCenter.default.removeObserver(observer) }

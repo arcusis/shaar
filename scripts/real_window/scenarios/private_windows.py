@@ -263,9 +263,14 @@ def sibling_tab_survives_http_prompt(steps: Steps) -> None:
         )
 
         # Dismiss the window-modal HTTP sheet, then switch back to the first private tab.
+        # Decouple #4029 from #3988: if Cancel leaves the blank tab covering the sidebar, restore chrome first.
         dismissed = dismiss_http_prompt(browser) if prompt else True
         if prompt:
             steps.check("HTTP warning prompt closes on Cancel", dismissed)
+        in_place = page_is_in_place(browser, private=True)[0]
+        if not in_place:
+            put_page_in_place(steps)
+            in_place = page_is_in_place(browser, private=True)[0]
         window = target_window(browser, private=True)
         parts = [node for node in walk(window) if "frame" in node] if window else []
         sibling = next(
@@ -274,7 +279,7 @@ def sibling_tab_survives_http_prompt(steps: Steps) -> None:
              and "private-keep" in (node.get("label") or node.get("title") or "")),
             None,
         )
-        if sibling:
+        if sibling and in_place:
             browser.desktop.click(*center(sibling["frame"]))
         else:
             steps.desktop.key("tab", "ctrl+shift")

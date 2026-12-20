@@ -32,9 +32,7 @@
       "screen sharing of the screen / first time: browser shortcuts work": "#4024",
       "screen sharing of the screen / first time: browser shortcuts work after sharing": "#3986",
       "screen sharing of the screen / second time: browser shortcuts work": "#4024",
-      "screen sharing of the screen / second time: browser shortcuts work after sharing": "#3986",
       "private page layout / http page in a new tab: the page leaves the sidebar and toolbar visible": "#3988",
-      "private page layout / http page in a new tab: address bar shows the confirmed URL": "#3988",
       "session offer after closed tabs / no restore offer when only recently closed tabs are missing": "#3990",
       "session offer after a closed window / the offer counts only unrestored tabs": "#3990",
       "extension install / the sheet shows its warning in full": "#3991",
@@ -121,7 +119,9 @@
       "permission camera / Command-T: the typed address is not lost": "#4026",
       "permission microphone / Command-T: the typed address is not lost": "#4026",
       "permission geolocation / Command-T: the typed address is not lost": "#4026",
-      "permission notifications / Command-T: the typed address is not lost": "#4026"
+      "permission notifications / Command-T: the typed address is not lost": "#4026",
+      "screen sharing of the screen / second time: browser shortcuts work after sharing": "#3986",
+      "private page layout / http page in a new tab: address bar shows the confirmed URL": "#3988"
     }
   },
   "candidate": {

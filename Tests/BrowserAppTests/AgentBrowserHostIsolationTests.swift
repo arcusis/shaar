@@ -645,6 +645,9 @@
         "Shift+Meta", "Control+Cmd", "Meta-w", "Cmd-q", "Shift+⌘", "ControlOrMeta+a",
         "CmdOrCtrl-v", "Super+l", "Win-r",
         "Meta_w", "Cmd,q", "Super l", "CommandOrControl_a", "Win,r",
+        // NFKC and zero-width / invisible obfuscations of Command/Meta and chords.
+        "M\u{200B}e\u{00AD}t\u{2060}a", "C\u{E0100}m\u{180E}d", "Ｍｅｔａ", "Ｃｍｄ＋ｑ",
+        "Shift\u{FF0B}Tab", "  ", "\u{200B}",
         // Non-command chords in `key` are also rejected; use `--modifiers` instead.
         "Shift+Tab", "Control-c", "Alt_x", "Ctrl,a", "Shift Tab",
       ]
@@ -663,6 +666,7 @@
         "MetaOrControl", "MetaOrCtrl", "SuperLeft", "WinRight", "LeftMeta", "Windows",
         "LMeta", "RCmd", "MetaKey", "CommandKey", "\u{E03D}", "\u{E053}",
         "Shift_Meta", "Alt,Cmd", "Ctrl Super",
+        "M\u{200B}eta", "Ｍｅｔａ", "C\u{E0100}md", "\u{200B}",
       ] {
         do {
           _ = try await page.press(tabID: tabID, key: "a", modifiers: [badMod])
@@ -672,13 +676,38 @@
         }
       }
 
-      // Single-character punctuation keys and allowed non-command modifiers still succeed.
-      for singleKey in ["+", "-", "_", ","] {
+      // Single-character punctuation keys and literal spacebar `" "` still succeed.
+      for singleKey in [" ", "+", "-", "_", ","] {
         _ = try await page.press(tabID: tabID, key: singleKey)
       }
+      #expect(trustedDriver.dispatchedKeys.contains(" "))
       // Allowed non-command modifiers (Shift=8 | Alt=1 => 9) are forwarded to Input.dispatchKeyEvent.
       _ = try await page.press(tabID: tabID, key: "Tab", modifiers: ["Shift", "Alt"])
       #expect(trustedDriver.lastKeyEventModifiers == 9)
+
+      // Engine 69 ABI 28 contract: Enter includes windowsVirtualKeyCode=13 & text="\r" on keyDown.
+      _ = try await page.press(tabID: tabID, key: "Enter")
+      #expect(trustedDriver.lastKeyDownParams?["key"] as? String == "Enter")
+      #expect(trustedDriver.lastKeyDownParams?["windowsVirtualKeyCode"] as? Int == 13)
+      #expect(trustedDriver.lastKeyDownParams?["text"] as? String == "\r")
+      #expect(trustedDriver.lastKeyUpParams?["windowsVirtualKeyCode"] as? Int == 13)
+
+      // Engine 69 ABI 28 contract: fill(value: "") skips Input.insertText, fill(submit: true)
+      // includes Enter key metadata, and fill > 65536 UTF-8 bytes fails cleanly.
+      _ = try await page.snapshot(tabID: tabID)
+      let insertCountBeforeEmpty = trustedDriver.insertTextCallCount
+      _ = try await page.fill(tabID: tabID, ref: "@e1", value: "", submit: true)
+      #expect(trustedDriver.insertTextCallCount == insertCountBeforeEmpty)
+      #expect(trustedDriver.lastKeyDownParams?["windowsVirtualKeyCode"] as? Int == 13)
+      #expect(trustedDriver.lastKeyDownParams?["text"] as? String == "\r")
+
+      do {
+        let oversized = String(repeating: "a", count: AgentPageController.maxFillValueUTF8Bytes + 1)
+        _ = try await page.fill(tabID: tabID, ref: "@e1", value: oversized)
+        Issue.record("Expected invalidArgument for oversized fill value")
+      } catch let error as AgentControlError {
+        #expect(error.code == "invalid_argument")
+      }
     }
 
     @Test func cancelledScreenshotAndUploadStillRunUncancelledCleanupAndSanitizeJSExceptions()
@@ -857,12 +886,22 @@
 
       // Restricted navigation/redirect (chrome-extension://) in onTabChanged synchronously blocks
       // the tab BEFORE deferred discard runs so verifyTabOwnership immediately rejects it.
+      #expect(AgentBrowserHost.recentInteractionGraceWindow >= .seconds(6))
       let pageA = try host.pageController(peerKey: peerA, profileID: profileA.id)
       runtime.onTabChanged?(
         tabA.uuidString, "chrome-extension://abcdefghijklmnopabcdefghijklmnop/popup.html",
         "Ext", false, false, false)
       #expect(controllerA.isTabBlocked(tabA))
       #expect(controllerA.blockedTabIDs.contains(tabA.uuidString))
+
+      // A blocked tab ID must NEVER be re-adopted or re-added to agentOwnedTabIDs via onNewTab.
+      let clientA = try #require(
+        events.router.clients.first(where: { $0.windowID == controllerA.windowID }))
+      clientA.onNewTab?(
+        tabA.uuidString, profileA.id.uuidString, "https://a.example.test/reappear", nil, true)
+      #expect(controllerA.isTabBlocked(tabA))
+      #expect(!controllerA.isAgentOwnedTab(tabA))
+
       do {
         _ = try pageA.verifyTabOwnership(tabA)
         Issue.record("Expected verifyTabOwnership to immediately reject blocked tab before discard")
@@ -870,6 +909,9 @@
         #expect(error.code == "url_blocked")
         #expect(error.exitCode == 5)
       }
+      // Verify AgentDOMLoadState is wired for wait conditions without colliding with PR 1 symbols.
+      let loadCondition = AgentWaitCondition.loadState(AgentDOMLoadState.complete)
+      #expect(loadCondition == .loadState(.complete))
       try await Task.sleep(for: .milliseconds(15))
       #expect(runtime.discardedTabIDs.contains(tabA.uuidString))
 
@@ -936,6 +978,10 @@
     var lastUploadBackendNodeId: Int?
     var lastUploadHadRefKey = false
     var lastKeyEventModifiers: Int?
+    var dispatchedKeys: [String] = []
+    var lastKeyDownParams: [String: Any]?
+    var lastKeyUpParams: [String: Any]?
+    var insertTextCallCount = 0
 
     func automationCall(
       _ method: String, params: [String: Any], tabID: String, profileID: String, windowID: String
@@ -945,8 +991,19 @@
         lastUploadBackendNodeId = params["backendNodeId"] as? Int
         lastUploadHadRefKey = params["ref"] != nil
       }
+      if method == "Input.insertText" {
+        insertTextCallCount += 1
+      }
       if method == "Input.dispatchKeyEvent" {
         lastKeyEventModifiers = params["modifiers"] as? Int
+        if let key = params["key"] as? String {
+          dispatchedKeys.append(key)
+        }
+        if params["type"] as? String == "keyDown" {
+          lastKeyDownParams = params
+        } else if params["type"] as? String == "keyUp" {
+          lastKeyUpParams = params
+        }
       }
       return ["ok": true]
     }

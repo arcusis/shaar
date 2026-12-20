@@ -1039,6 +1039,35 @@
         !FileManager.default.fileExists(atPath: victimRoot.appendingPathComponent("esc").path))
     }
 
+    @Test func fifoAtLockFileFailsImmediatelyWithoutBlocking() throws {
+      let baseDir = try makeShortTempDirectory()
+      defer { try? FileManager.default.removeItem(at: baseDir) }
+
+      let lockPath = baseDir.appendingPathComponent("ipc.lock").path
+      #expect(Darwin.mkfifo(lockPath, 0o600) == 0)
+
+      let server = AgentControlSocketServer(
+        configuration: AgentControlSocketConfiguration(
+          socketURL: baseDir.appendingPathComponent("ctl.sock")),
+        peerVerifier: MockPeerVerifier(peer: Self.testPeer)
+      ) { _, request in
+        AgentRPCResponse.success(id: request.id)
+      }
+
+      do {
+        try server.start()
+        server.stop()
+        Issue.record("Expected server startup to refuse FIFO at ipc.lock without blocking")
+      } catch let error as AgentControlSocketServerError {
+        switch error {
+        case .lockFileInvalidMetadata, .lockFileOpenFailed:
+          break
+        default:
+          Issue.record("Unexpected error for FIFO ipc.lock: \(error)")
+        }
+      }
+    }
+
     // MARK: - POSIX Test Helpers
 
     private func makeShortTempDirectory() throws -> URL {

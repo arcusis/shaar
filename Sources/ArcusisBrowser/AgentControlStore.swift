@@ -1449,11 +1449,6 @@
         throw AgentControlStoreError.directoryOwnershipMismatch(
           expected: expectedUID, actual: dirStat.st_uid)
       }
-      guard fchmod(dirFD, 0o700) == 0 else {
-        let code = errno
-        Darwin.close(dirFD)
-        throw AgentControlStoreError.directoryOpenFailed(errno: code)
-      }
 
       // Re-verify no ancestor symlink was swapped in before/during open(), then compare the
       // kernel canonical path against the expected path (rewriting only macOS root symlinks
@@ -1482,6 +1477,12 @@
       guard canonicalPath == expectedCanonical else {
         Darwin.close(dirFD)
         throw AgentControlStoreError.symlinkRefused(path)
+      }
+
+      guard fchmod(dirFD, 0o700) == 0 else {
+        let code = errno
+        Darwin.close(dirFD)
+        throw AgentControlStoreError.directoryOpenFailed(errno: code)
       }
 
       return dirFD

@@ -45,7 +45,9 @@
     private var pageControllers: [UUID: AgentPageController] = [:]
     private var activeInteractionCounts: [UUID: Int] = [:]
     private var recentInteractionDeadlines: [UUID: ContinuousClock.Instant] = [:]
-    private static let recentInteractionGraceWindow: Duration = .seconds(2)
+    /// Exceeds Blink's 5-second `UserActivationV2` expiry window so delayed agent-triggered
+    /// `window.open(..., "popup,noopener")` requests cannot escape into persistent user windows.
+    static let recentInteractionGraceWindow: Duration = .seconds(6)
     private(set) var isDetached = false
 
     init(
@@ -103,7 +105,7 @@
         available: !isDetached && !events.runtime.isQuitting,
         protocolVersion: Self.protocolVersion,
         supportsTrustedAutomation: automationDriver.supportsTrustedAutomation,
-        minimumTrustedAutomationABIMinor: AgentEngineAutomationABI.minimumABIMinor)
+        minimumTrustedAutomationABIMinor: AgentWindowAutomationABI.minimumABIMinor)
     }
 
     // MARK: - Window Operations

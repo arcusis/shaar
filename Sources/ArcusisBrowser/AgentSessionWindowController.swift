@@ -645,6 +645,7 @@
       client.onNewTab = { [weak self] identity, owner, address, opener, foreground in
         guard let self else { return }
         guard !self.isRevoked, !self.isClosed,
+          !self.isTabBlocked(identity),
           let parsedProfile = UUID(uuidString: owner),
           parsedProfile == self.boundProfileID,
           AgentWindowURLPolicy.isAllowedPopupURL(address)

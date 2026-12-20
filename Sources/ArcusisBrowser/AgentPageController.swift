@@ -46,8 +46,9 @@
     let captureBeyondViewport: Bool
   }
 
-  /// Load states supported by `wait`.
-  enum AgentLoadState: String, Codable, Sendable {
+  /// DOM `document.readyState` load states supported by `wait`.
+  /// Named `AgentDOMLoadState` to avoid symbol collisions with `ShaarAgentProtocol.AgentLoadState`.
+  enum AgentDOMLoadState: String, Codable, Sendable {
     case loading
     case interactive
     case complete
@@ -59,7 +60,7 @@
     case text(String)
     case urlContains(String)
     case urlEquals(String)
-    case loadState(AgentLoadState)
+    case loadState(AgentDOMLoadState)
   }
 
   /// Result returned when a `wait` predicate matches.
@@ -115,6 +116,7 @@
   final class AgentPageController {
     private static let pngMagic: [UInt8] = [137, 80, 78, 71, 13, 10, 26, 10]
     private static let maxScreenshotBase64Bytes = 44 * 1024 * 1024
+    static let maxFillValueUTF8Bytes = 65_536
     private static let defaultTeardownTimeout: Duration = .seconds(2)
     private static let forbiddenCommandKeyTokens: Set<String> = [
       "cmd", "command", "meta", "metaleft", "metaright",
@@ -621,7 +623,7 @@
     /// Runs screenshot mask removal without checking `Task.isCancelled` so task cancellation
     /// never leaves permanent opaque overlays on the live page.
     private func removeScreenshotMask(maskID: String, tabID: UUID) async {
-      guard let session else { return }
+      guard let session, !session.isTabBlocked(tabID) else { return }
       let profileIDString = boundProfileID.uuidString
       let tabIDString = tabID.uuidString
       let script = AgentSnapshotScript.screenshotMaskRemoveScript(maskID: maskID)
@@ -659,17 +661,18 @@
     ) async {
       let gate = CancellableContinuation<Void, Never>()
       let timeout = teardownCallbackTimeout
-      let timer = Task.detached(priority: .utility) {
-        do {
-          try await Task.sleep(for: timeout)
-          gate.resume(returning: ())
-        } catch {
-          // Cancelled because cleanup completed before timeout.
-        }
-      }
-      defer { timer.cancel() }
+      var timer: Task<Void, Never>?
+      defer { timer?.cancel() }
       await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
         gate.install(continuation)
+        timer = Task.detached(priority: .utility) {
+          do {
+            try await Task.sleep(for: timeout)
+            gate.resume(returning: ())
+          } catch {
+            // Cancelled because cleanup completed before timeout.
+          }
+        }
         start {
           gate.resume(returning: ())
         }
@@ -720,6 +723,7 @@
               tabID: targetTabID) as? [String: Any],
               dict["matched"] as? Bool == true
             {
+              _ = try self.verifyTabOwnership(targetTabID)
               return AgentWaitResult(
                 matched: true, tabID: targetTabID,
                 url: dict["url"] as? String ?? tab.url.absoluteString,
@@ -733,6 +737,7 @@
               tabID: targetTabID) as? [String: Any],
               dict["matched"] as? Bool == true
             {
+              _ = try self.verifyTabOwnership(targetTabID)
               return AgentWaitResult(
                 matched: true, tabID: targetTabID,
                 url: dict["url"] as? String ?? tab.url.absoluteString,
@@ -746,6 +751,7 @@
               tabID: targetTabID) as? [String: Any],
               dict["matched"] as? Bool == true
             {
+              _ = try self.verifyTabOwnership(targetTabID)
               return AgentWaitResult(
                 matched: true, tabID: targetTabID,
                 url: dict["url"] as? String ?? tab.url.absoluteString,
@@ -874,7 +880,7 @@
 
           guard allowDomFallback else {
             throw AgentControlError.unsupportedEngineCapability(
-              "Trusted click requires an engine with ABI >= 1.\(AgentEngineAutomationABI.minimumABIMinor)."
+              "Trusted click requires an engine with ABI >= 1.\(AgentWindowAutomationABI.minimumABIMinor)."
             )
           }
 
@@ -897,6 +903,10 @@
     ) async throws -> AgentInteractionResult {
       try await runCancellableOperation(tracksInteraction: true) { session in
         try self.ensureNoConsentSheet(in: session)
+        guard value.utf8.count <= Self.maxFillValueUTF8Bytes else {
+          throw AgentControlError.invalidArgument(
+            "Fill value exceeds maximum length of \(Self.maxFillValueUTF8Bytes) UTF-8 bytes.")
+        }
         let targetTabID = try self.resolveTargetTabID(tabID)
         return try await self.withSerializedTabOperation(tabID: targetTabID) {
           try self.ensureNoConsentSheet(in: session)
@@ -925,20 +935,29 @@
                 "type": "mouseReleased", "x": cx, "y": cy, "button": "left", "clickCount": 1,
               ],
               tabID: targetTabID)
-            // Re-verify focused element sensitivity after click before inserting text.
+            // Re-verify focused element sensitivity after click before modifying text.
             try await self.ensureActiveElementNotSensitive(tabID: targetTabID, session: session)
-            try await self.trustedStep(
-              "Input.insertText",
-              params: ["text": value],
-              tabID: targetTabID)
+            if value.isEmpty {
+              // Engine ABI 1.28 rejects empty `Input.insertText`; clear via verified DOM script.
+              let clearScript = AgentSnapshotScript.domFallbackFillScript(
+                sessionToken: session.sessionToken, ref: resolved, value: "", submit: false)
+              try await self.runDomFallback(clearScript, ref: resolved.ref, tabID: targetTabID)
+            } else {
+              try await self.trustedStep(
+                "Input.insertText",
+                params: ["text": value],
+                tabID: targetTabID)
+            }
             if submit {
               try await self.trustedStep(
                 "Input.dispatchKeyEvent",
-                params: ["type": "keyDown", "key": "Enter"],
+                params: [
+                  "type": "keyDown", "key": "Enter", "windowsVirtualKeyCode": 13, "text": "\r",
+                ],
                 tabID: targetTabID)
               try await self.trustedStep(
                 "Input.dispatchKeyEvent",
-                params: ["type": "keyUp", "key": "Enter"],
+                params: ["type": "keyUp", "key": "Enter", "windowsVirtualKeyCode": 13],
                 tabID: targetTabID)
             }
             return AgentInteractionResult(
@@ -950,7 +969,7 @@
 
           guard allowDomFallback else {
             throw AgentControlError.unsupportedEngineCapability(
-              "Trusted text input requires an engine with ABI >= 1.\(AgentEngineAutomationABI.minimumABIMinor)."
+              "Trusted text input requires an engine with ABI >= 1.\(AgentWindowAutomationABI.minimumABIMinor)."
             )
           }
 
@@ -973,12 +992,9 @@
     ) async throws -> AgentInteractionResult {
       try await runCancellableOperation(tracksInteraction: true) { session in
         try self.ensureNoConsentSheet(in: session)
-        let trimmedKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedKey.isEmpty, trimmedKey.count <= 32 else {
-          throw AgentControlError.invalidArgument("Key must be a non-empty key name.")
-        }
-        let parsedModifiers = try Self.validatePressKeyAndModifiers(
-          key: trimmedKey, modifiers: modifiers)
+        let parsedPress = try Self.validatePressKeyAndModifiers(
+          key: key, modifiers: modifiers)
+        let normalizedKey = parsedPress.key
 
         let targetTabID = try self.resolveTargetTabID(tabID)
         return try await self.withSerializedTabOperation(tabID: targetTabID) {
@@ -1008,11 +1024,16 @@
               try await self.runDomFallback(focusScript, ref: resolved.ref, tabID: targetTabID)
               try await self.ensureActiveElementNotSensitive(tabID: targetTabID, session: session)
             }
-            var keyDownParams: [String: Any] = ["type": "keyDown", "key": trimmedKey]
-            var keyUpParams: [String: Any] = ["type": "keyUp", "key": trimmedKey]
-            if parsedModifiers.cdpBitmask != 0 {
-              keyDownParams["modifiers"] = parsedModifiers.cdpBitmask
-              keyUpParams["modifiers"] = parsedModifiers.cdpBitmask
+            var keyDownParams: [String: Any] = ["type": "keyDown", "key": normalizedKey]
+            var keyUpParams: [String: Any] = ["type": "keyUp", "key": normalizedKey]
+            if normalizedKey == "Enter" {
+              keyDownParams["windowsVirtualKeyCode"] = 13
+              keyDownParams["text"] = "\r"
+              keyUpParams["windowsVirtualKeyCode"] = 13
+            }
+            if parsedPress.cdpBitmask != 0 {
+              keyDownParams["modifiers"] = parsedPress.cdpBitmask
+              keyUpParams["modifiers"] = parsedPress.cdpBitmask
             }
             try await self.trustedStep(
               "Input.dispatchKeyEvent",
@@ -1030,13 +1051,13 @@
 
           guard allowDomFallback else {
             throw AgentControlError.unsupportedEngineCapability(
-              "Trusted key dispatch requires an engine with ABI >= 1.\(AgentEngineAutomationABI.minimumABIMinor)."
+              "Trusted key dispatch requires an engine with ABI >= 1.\(AgentWindowAutomationABI.minimumABIMinor)."
             )
           }
 
           let script = AgentSnapshotScript.domFallbackPressScript(
-            sessionToken: session.sessionToken, ref: resolved, key: trimmedKey,
-            modifiers: parsedModifiers.normalizedNames)
+            sessionToken: session.sessionToken, ref: resolved, key: normalizedKey,
+            modifiers: parsedPress.normalizedNames)
           try await self.runDomFallback(
             script, ref: resolved?.ref ?? "document", tabID: targetTabID)
           return AgentInteractionResult(
@@ -1093,7 +1114,7 @@
 
           guard allowDomFallback else {
             throw AgentControlError.unsupportedEngineCapability(
-              "Trusted scroll input requires an engine with ABI >= 1.\(AgentEngineAutomationABI.minimumABIMinor)."
+              "Trusted scroll input requires an engine with ABI >= 1.\(AgentWindowAutomationABI.minimumABIMinor)."
             )
           }
 
@@ -1119,7 +1140,7 @@
         // Strictly unsupported on engines older than ABI 1.28; never use DOM fallback for uploads.
         guard self.automationDriver.supportsTrustedAutomation else {
           throw AgentControlError.unsupportedEngineCapability(
-            "File upload requires an engine with ABI >= 1.\(AgentEngineAutomationABI.minimumABIMinor)."
+            "File upload requires an engine with ABI >= 1.\(AgentWindowAutomationABI.minimumABIMinor)."
           )
         }
         let targetTabID = try self.resolveTargetTabID(tabID)
@@ -1167,7 +1188,7 @@
       _ = try await automationDriver.automationCall(
         method, params: params, tabID: tabID.uuidString, profileID: boundProfileID.uuidString,
         windowID: session.windowID)
-      _ = try verifySessionReady()
+      _ = try verifyTabOwnership(tabID)
     }
 
     private func ensureActiveElementNotSensitive(
@@ -1245,6 +1266,7 @@
     private func releaseInspectorObject(
       objectId: String, tabID: UUID, session: AgentSessionWindowController
     ) async {
+      guard !session.isTabBlocked(tabID) else { return }
       let profileIDString = boundProfileID.uuidString
       let tabIDString = tabID.uuidString
       let runtime = session.engine.runtime
@@ -1279,23 +1301,44 @@
       value.split(whereSeparator: isKeyChordSeparator).map(String.init)
     }
 
-    /// Validates `press` key names and modifier lists, rejecting ALL command/meta/OS/super/win
-    /// aliases (including WebDriver PUA Meta scalars `\u{E03D}`/`\u{E053}`), rejecting chords in
-    /// `key` (split on `+`, `-`, `_`, `,`, whitespace), and mapping allowed non-command modifiers
-    /// passed via `--modifiers` to CDP bitmask values (`Alt=1`, `Ctrl=2`, `Shift=8`).
+    private static func normalizePressToken(_ raw: String, allowSingleSpace: Bool) -> String {
+      if allowSingleSpace && raw == " " {
+        return " "
+      }
+      let nfkc = raw.precomposedStringWithCompatibilityMapping
+      let filteredScalars = nfkc.unicodeScalars.filter {
+        !AgentSnapshotScript.isStrippedInvisibleScalar($0, stripHebrewMarks: false)
+      }
+      let stripped = String(String.UnicodeScalarView(filteredScalars))
+      return stripped.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Validates `press` key names and modifier lists, normalizing NFKC + stripping zero-width and
+    /// invisible scalars, allowing literal single spacebar `" "`, rejecting ALL command/meta/OS/
+    /// super/win aliases (including WebDriver PUA Meta scalars `\u{E03D}`/`\u{E053}`), rejecting
+    /// chords in `key` (split on `+`, `-`, `_`, `,`, whitespace), and mapping allowed non-command
+    /// modifiers passed via `--modifiers` to CDP bitmask values (`Alt=1`, `Ctrl=2`, `Shift=8`).
     private static func validatePressKeyAndModifiers(
-      key: String, modifiers: [String]
-    ) throws -> (cdpBitmask: Int, normalizedNames: [String]) {
-      let loweredKey = key.lowercased()
+      key rawKey: String, modifiers: [String]
+    ) throws -> (key: String, cdpBitmask: Int, normalizedNames: [String]) {
+      if containsForbiddenCommandScalar(rawKey) {
+        throw AgentControlError.invalidArgument(
+          "Command/Meta modifier key events are not supported; click the target button instead.")
+      }
+      let normalizedKey = normalizePressToken(rawKey, allowSingleSpace: true)
+      guard !normalizedKey.isEmpty, normalizedKey.count <= 32 else {
+        throw AgentControlError.invalidArgument("Key must be a non-empty key name.")
+      }
+      let loweredKey = normalizedKey.lowercased()
       let keyTokens = splitKeyTokens(loweredKey)
-      if containsForbiddenCommandScalar(key)
+      if containsForbiddenCommandScalar(normalizedKey)
         || forbiddenCommandKeyTokens.contains(loweredKey)
         || keyTokens.contains(where: { forbiddenCommandKeyTokens.contains($0) })
       {
         throw AgentControlError.invalidArgument(
           "Command/Meta modifier key events are not supported; click the target button instead.")
       }
-      if key.count > 1, key.contains(where: isKeyChordSeparator) {
+      if normalizedKey.count > 1, normalizedKey.contains(where: isKeyChordSeparator) {
         throw AgentControlError.invalidArgument(
           "Key chords are not supported in 'key'; pass a single key name and use '--modifiers' for allowed non-command modifiers."
         )
@@ -1304,11 +1347,17 @@
       var cdpBitmask = 0
       var normalizedNames: [String] = []
       for rawMod in modifiers {
-        let trimmed = rawMod.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { continue }
-        let lowered = trimmed.lowercased()
+        if containsForbiddenCommandScalar(rawMod) {
+          throw AgentControlError.invalidArgument(
+            "Command/Meta modifier key events are not supported; click the target button instead.")
+        }
+        let normalizedMod = normalizePressToken(rawMod, allowSingleSpace: false)
+        guard !normalizedMod.isEmpty else {
+          throw AgentControlError.invalidArgument("Unsupported key modifier.")
+        }
+        let lowered = normalizedMod.lowercased()
         let modTokens = splitKeyTokens(lowered)
-        if containsForbiddenCommandScalar(trimmed)
+        if containsForbiddenCommandScalar(normalizedMod)
           || forbiddenCommandKeyTokens.contains(lowered)
           || modTokens.contains(where: { forbiddenCommandKeyTokens.contains($0) })
         {
@@ -1329,7 +1378,7 @@
           throw AgentControlError.invalidArgument("Unsupported key modifier.")
         }
       }
-      return (cdpBitmask, normalizedNames)
+      return (normalizedKey, cdpBitmask, normalizedNames)
     }
 
     private func rawInspectorCall(
@@ -1370,7 +1419,7 @@
       } onCancel: {
         gate.resume(throwing: CancellationError())
       }
-      _ = try verifySessionReady()
+      _ = try verifyTabOwnership(tabID)
       guard
         let decoded = try? JSONSerialization.jsonObject(with: encoded) as? [String: Any]
       else {
@@ -1534,7 +1583,7 @@
       } onCancel: {
         gate.resume(throwing: CancellationError())
       }
-      _ = try verifySessionReady()
+      _ = try verifyTabOwnership(tabID)
       guard
         let decoded = try? JSONSerialization.jsonObject(with: encoded) as? [String: Any]
       else {

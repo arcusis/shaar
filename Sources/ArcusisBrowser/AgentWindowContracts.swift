@@ -152,6 +152,8 @@
     private static let blockedExactHosts: Set<String> = [
       "chromewebstore.google.com",
       "clients2.google.com",
+      "clients2.googleusercontent.com",
+      "update.googleapis.com",
       "addons.mozilla.org",
       "vault.bitwarden.com",
       "vault.bitwarden.eu",
@@ -374,13 +376,20 @@
       ".netrc",
       ".env",
       ".zshrc",
+      ".zshenv",
+      ".zprofile",
+      ".zsh_history",
       ".bashrc",
+      ".bash_profile",
+      ".bash_history",
       ".profile",
       ".npmrc",
       ".gitconfig",
       ".git-credentials",
       "library/keychains",
       "library/cookies",
+      "library/mail",
+      "library/messages",
       "library/safari",
       "library/launchagents",
       "library/launchdaemons",
@@ -435,7 +444,7 @@
 
     static func validateSingleUploadPath(_ raw: String) throws -> String {
       let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-      guard !trimmed.isEmpty, !trimmed.contains("\0"), (trimmed as NSString).isAbsolutePath else {
+      guard !trimmed.isEmpty, !trimmed.contains("\0"), trimmed.hasPrefix("/") else {
         throw AgentControlError.invalidArgument(
           "Upload path must be a non-empty absolute path without NUL bytes.")
       }
@@ -478,7 +487,7 @@
         throw AgentControlError.invalidArgument("Download destination must be a file URL.")
       }
       let rawPath = destinationURL.path
-      guard !rawPath.isEmpty, !rawPath.contains("\0"), (rawPath as NSString).isAbsolutePath else {
+      guard !rawPath.isEmpty, !rawPath.contains("\0"), rawPath.hasPrefix("/") else {
         throw AgentControlError.invalidArgument("Download destination path is invalid.")
       }
       guard !rawPath.split(separator: "/").contains("..") else {
@@ -594,6 +603,9 @@
     }
 
     private static func hasDisallowedSymlinkAncestor(_ path: String) -> Bool {
+      guard path.hasPrefix("/") else {
+        return true
+      }
       if path.split(separator: "/").contains("..") {
         return true
       }
@@ -621,7 +633,8 @@
   }
 
   /// Engine ABI >= 28 capability constants for trusted input automation.
-  enum AgentEngineAutomationABI {
+  /// Prefixed to avoid symbol collisions with `ShaarAgentProtocol.AgentEngineAutomationABI`.
+  enum AgentWindowAutomationABI {
     static let minimumABIMinor: UInt32 = 28
     /// Matches `SHAAR_DEVTOOLS_CAPABILITY_AUTOMATION` in engine ABI 1.28.
     static let automationCapabilityID: UInt32 = 4
@@ -688,7 +701,7 @@
         let imp = target.method(for: Self.callSelector)
       else {
         throw AgentControlError.unsupportedEngineCapability(
-          "Trusted engine automation (\(method)) requires an engine with ABI >= 1.\(AgentEngineAutomationABI.minimumABIMinor)."
+          "Trusted engine automation (\(method)) requires an engine with ABI >= 1.\(AgentWindowAutomationABI.minimumABIMinor)."
         )
       }
       let fn = unsafeBitCast(imp, to: AutomationCallIMP.self)

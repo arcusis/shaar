@@ -80,35 +80,46 @@
       "ת.ז.",
     ]
 
+    /// Returns `true` for control, format, zero-width, bidi, variation-selector, invisible filler,
+    /// Plane-14 tag, or (optionally) Hebrew niqqud/cantillation scalars stripped during sanitization.
+    static func isStrippedInvisibleScalar(
+      _ scalar: Unicode.Scalar,
+      stripHebrewMarks: Bool = true
+    ) -> Bool {
+      let v = scalar.value
+      if v < 0x20 || v == 0x7F || (0x80...0x9F).contains(v) {
+        return v != 0x09 && v != 0x0A && v != 0x0D
+      }
+      if stripHebrewMarks && (0x0591...0x05C7).contains(v) {
+        return true
+      }
+      return v == 0x00AD
+        || v == 0x034F
+        || (0x17B4...0x17B5).contains(v)
+        || (0x180B...0x180F).contains(v)
+        || (0x200B...0x200F).contains(v)
+        || (0x2028...0x202E).contains(v)
+        || (0x2060...0x206F).contains(v)
+        || (0xFE00...0xFE0F).contains(v)
+        || (0xFFF9...0xFFFB).contains(v)
+        || (0xE0000...0xE007F).contains(v)
+        || (0xE0100...0xE01EF).contains(v)
+        || v == 0x061C || v == 0x2800 || v == 0x3164 || v == 0xFFA0 || v == 0x115F
+        || v == 0x1160 || v == 0xFEFF
+    }
+
     /// Applies NFKC normalization, strips control characters, Soft Hyphen (`U+00AD`), CGJ
-    /// (`U+034F`), bidi overrides/isolates, Word Joiner (`U+2060`), zero-width characters
-    /// (`U+200B..U+200F`, `U+FEFF`), Variation Selectors (`U+FE00..U+FE0F`), invisible fillers
-    /// (`U+2800`), Plane-14 Unicode Tags (`U+E0000..U+E007F`), and Hebrew niqqud/cantillation
-    /// (`U+0591..U+05C7`), collapses whitespace, and caps at `maxLength` characters.
+    /// (`U+034F`), Khmer/Mongolian invisible format scalars (`U+17B4..U+17B5`, `U+180B..U+180F`),
+    /// line/paragraph separators (`U+2028`/`U+2029`), bidi overrides/isolates, Word Joiner
+    /// (`U+2060`), zero-width characters (`U+200B..U+200F`, `U+FEFF`), Variation Selectors
+    /// (`U+FE00..U+FE0F`, `U+E0100..U+E01EF`), interlinear annotations (`U+FFF9..U+FFFB`),
+    /// invisible fillers (`U+2800`), Plane-14 Unicode Tags (`U+E0000..U+E007F`), and Hebrew
+    /// niqqud/cantillation (`U+0591..U+05C7`), collapses whitespace, and caps at `maxLength` chars.
     static func sanitizeAccessibleLabel(_ raw: String, maxLength: Int = maxAriaLabelLength)
       -> String
     {
       let nfkc = raw.precomposedStringWithCompatibilityMapping
-      let filteredScalars = nfkc.unicodeScalars.filter { scalar in
-        let v = scalar.value
-        if v < 0x20 || v == 0x7F || (0x80...0x9F).contains(v) {
-          return v == 0x09 || v == 0x0A || v == 0x0D
-        }
-        if v == 0x00AD
-          || v == 0x034F
-          || (0x0591...0x05C7).contains(v)
-          || (0x200B...0x200F).contains(v)
-          || (0x202A...0x202E).contains(v)
-          || (0x2060...0x206F).contains(v)
-          || (0xFE00...0xFE0F).contains(v)
-          || (0xE0000...0xE007F).contains(v)
-          || v == 0x061C || v == 0x2800 || v == 0x3164 || v == 0xFFA0 || v == 0x115F
-          || v == 0x1160 || v == 0xFEFF
-        {
-          return false
-        }
-        return true
-      }
+      let filteredScalars = nfkc.unicodeScalars.filter { !isStrippedInvisibleScalar($0) }
       let collapsed = String(String.UnicodeScalarView(filteredScalars))
         .components(separatedBy: .whitespacesAndNewlines)
         .filter { !$0.isEmpty }
@@ -120,7 +131,7 @@
     /// Mirrors the JavaScript sensitive-field classifier for deterministic Swift unit testing.
     static func isSensitiveFieldMetadata(
       type: String? = nil, role: String? = nil, autocomplete: String? = nil, name: String? = nil,
-      id: String? = nil, label: String? = nil, placeholder: String? = nil,
+      id: String? = nil, label: String? = nil, placeholder: String? = nil, title: String? = nil,
       webkitTextSecurity: String? = nil, isSplitOTP: Bool = false, wasPassword: Bool = false
     ) -> Bool {
       if wasPassword || isSplitOTP { return true }
@@ -143,7 +154,7 @@
       }
 
       let combined = sanitizeAccessibleLabel(
-        [name, id, label, placeholder]
+        [name, id, label, placeholder, title]
           .compactMap { $0 }
           .joined(separator: " "),
         maxLength: 1_024
@@ -289,7 +300,7 @@
           }
         } catch (_) {}
         const stripped = normalized
-          .replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u0591-\\u05C7\\u061C\\u115F\\u1160\\u200B-\\u200F\\u202A-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\u{E0000}-\\u{E007F}]/gu, '')
+          .replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F\\u00AD\\u034F\\u0591-\\u05C7\\u061C\\u115F\\u1160\\u17B4-\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u2800\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF9-\\uFFFB\\u{E0000}-\\u{E007F}\\u{E0100}-\\u{E01EF}]/gu, '')
           .replace(/\\s+/g, ' ')
           .trim();
         return stripped.length > limit ? stripped.slice(0, limit) : stripped;
@@ -586,6 +597,27 @@
         }
         return cleanText(parts.join(' '), MAX_LABEL);
       }
+      function rawLabelTextOfNode(node) {
+        if (!node) return '';
+        if (node.nodeType === 3) return cleanText(node.nodeValue || '', MAX_LABEL);
+        if (node.nodeType !== 1) return '';
+        const doc = node.ownerDocument || document;
+        const walker = _apply(_createTreeWalker, doc, [node, NodeFilter.SHOW_TEXT]);
+        const parts = [];
+        let cur;
+        while ((cur = walker.nextNode())) {
+          const p = cur.parentElement;
+          if (!p) continue;
+          const pTag = (p.tagName || '').toLowerCase();
+          if (pTag === 'script' || pTag === 'style' || pTag === 'noscript' || pTag === 'template') continue;
+          if (isEditableContentElement(p) || pTag === 'textarea' || pTag === 'select') continue;
+          const chunk = cleanText(cur.nodeValue || '', MAX_LABEL);
+          if (chunk) safePush(parts, chunk);
+        }
+        const joined = cleanText(parts.join(' '), MAX_LABEL);
+        if (joined) return joined;
+        return cleanText(safeAttr(node, 'aria-label') || '', MAX_LABEL);
+      }
       function associatedLabelText(el) {
         const parts = [];
         const ariaLabel = safeAttr(el, 'aria-label');
@@ -595,22 +627,62 @@
           const root = el.getRootNode && el.getRootNode();
           const doc = el.ownerDocument || document;
           for (const id of labelledBy.split(/\\s+/)) {
+            if (!id) continue;
             const node = (root && root.getElementById ? root.getElementById(id) : null) || doc.getElementById(id);
-            if (node && isElementVisible(node, true)) {
-              const txt = visibleTextOfElement(node);
+            if (node) {
+              const txt = rawLabelTextOfNode(node);
               if (txt) safePush(parts, txt);
             }
           }
         }
         if (el.labels && el.labels.length) {
           for (const lbl of _arrayFrom(el.labels)) {
-            if (lbl && isElementVisible(lbl, true)) {
-              const txt = visibleTextOfElement(lbl);
+            if (lbl) {
+              const txt = rawLabelTextOfNode(lbl);
               if (txt) safePush(parts, txt);
             }
           }
         }
         return cleanText(parts.join(' '));
+      }
+      function composedParent(el) {
+        if (!el) return null;
+        if (el.assignedSlot) return el.assignedSlot;
+        if (el.parentElement) return el.parentElement;
+        const root = el.getRootNode && el.getRootNode();
+        return (root && root.host) || null;
+      }
+      function ancestorEditableLabels(el) {
+        const parts = [];
+        let cur = composedParent(el);
+        let guard = 0;
+        const visited = new _Set();
+        while (cur && cur.nodeType === 1 && guard < 8) {
+          if (visited.has(cur)) break;
+          visited.add(cur);
+          guard++;
+          const ancTag = (cur.tagName || '').toLowerCase();
+          if (ancTag === 'body' || ancTag === 'html' || ancTag === 'main' || ancTag === 'nav' || ancTag === 'article') {
+            break;
+          }
+          const ancAriaLabel = safeAttr(cur, 'aria-label');
+          if (ancAriaLabel) safePush(parts, ancAriaLabel);
+          const ancLabelledBy = safeAttr(cur, 'aria-labelledby');
+          if (ancLabelledBy) {
+            const root = cur.getRootNode && cur.getRootNode();
+            const doc = cur.ownerDocument || document;
+            for (const id of ancLabelledBy.split(/\\s+/)) {
+              if (!id) continue;
+              const node = (root && root.getElementById ? root.getElementById(id) : null) || doc.getElementById(id);
+              if (node) {
+                const txt = rawLabelTextOfNode(node);
+                if (txt) safePush(parts, txt);
+              }
+            }
+          }
+          cur = composedParent(cur);
+        }
+        return parts.join(' ');
       }
       function isSplitOTPInput(el) {
         if (!el || (el.tagName || '').toUpperCase() !== 'INPUT') return false;
@@ -667,9 +739,11 @@
           if (tag === 'input' || tag === 'textarea' || tag === 'select' || isEditableContentElement(el) || isEditableRole) {
             const bag = cleanText([
               safeAttr(el, 'name') || '',
-              el.id || '',
+              safeAttr(el, 'id') || (typeof el.id === 'string' ? el.id : ''),
               safeAttr(el, 'placeholder') || '',
-              associatedLabelText(el)
+              safeAttr(el, 'title') || '',
+              associatedLabelText(el),
+              ancestorEditableLabels(el)
             ].join(' '), 1024).toLowerCase();
             for (const kw of SENSITIVE_KEYWORDS) {
               if (bag.includes(kw)) return true;
@@ -684,10 +758,13 @@
       function isInsideSensitiveSubtree(el) {
         let cur = el;
         let guard = 0;
-        while (cur && cur.nodeType === 1 && guard < 32) {
+        const visited = new _Set();
+        while (cur && cur.nodeType === 1 && guard < 64) {
+          if (visited.has(cur)) break;
+          visited.add(cur);
           guard++;
           if (isSensitiveElement(cur)) return true;
-          cur = cur.parentElement || (cur.getRootNode && cur.getRootNode().host) || null;
+          cur = composedParent(cur);
         }
         return false;
       }
@@ -802,6 +879,20 @@
         }
         return null;
       }
+      function resolveActionURLValue(rawAttr, propValue) {
+        if (rawAttr !== null) {
+          const trimmed = String(rawAttr).trim();
+          try {
+            return cleanText(new URL(trimmed, location.href).href, 512) || null;
+          } catch (_) {
+            return cleanText(trimmed, 512) || null;
+          }
+        }
+        if (typeof propValue === 'string' && propValue) {
+          return cleanText(propValue, 512) || null;
+        }
+        return null;
+      }
       function computeActionMetadata(el) {
         const tag = (el.tagName || '').toLowerCase();
         let href = null;
@@ -810,11 +901,12 @@
         }
         const owningForm = resolveOwningForm(el);
         let formAction = null;
-        const fa = safeAttr(el, 'formaction');
-        if (fa) {
-          formAction = cleanText(el.formAction || fa, 512) || null;
+        if (safeHasAttr(el, 'formaction')) {
+          formAction = resolveActionURLValue(safeAttr(el, 'formaction'), el.formAction);
         } else if (owningForm) {
-          formAction = cleanText(owningForm.action || safeAttr(owningForm, 'action') || '', 512) || null;
+          // Read the content attribute BEFORE property access so `<input name="action">` cannot DOM-clobber `owningForm.action`.
+          const ownActionAttr = safeAttr(owningForm, 'action');
+          formAction = resolveActionURLValue(ownActionAttr, owningForm.action);
         }
         let buttonType = null;
         if (tag === 'button') {
@@ -842,7 +934,7 @@
         const form = resolveOwningForm(el);
         const searchLandmark = el.closest && el.closest('[role="search"], search');
         const formMethodRaw = safeAttr(el, 'formmethod')
-          || (form ? (safeAttr(form, 'method') || form.method || '') : '');
+          || (form ? (safeAttr(form, 'method') || (typeof form.method === 'string' ? form.method : '')) : '');
         let formMethod = formMethodRaw ? cleanText(formMethodRaw, 16).toLowerCase() : null;
         let effectiveFormAction = meta.formAction;
         let hasDefaultSubmitOverride = false;
@@ -858,9 +950,9 @@
               }
             }
           }
-          const defaultActionAttr = safeAttr(defaultSubmitBtn, 'formaction');
-          if (defaultActionAttr !== null && defaultActionAttr.trim() !== '') {
-            effectiveFormAction = cleanText(defaultSubmitBtn.formAction || defaultActionAttr, 512) || effectiveFormAction;
+          if (safeHasAttr(defaultSubmitBtn, 'formaction')) {
+            const defaultActionAttr = safeAttr(defaultSubmitBtn, 'formaction');
+            effectiveFormAction = resolveActionURLValue(defaultActionAttr, defaultSubmitBtn.formAction) || effectiveFormAction;
             hasDefaultSubmitOverride = true;
           }
         } else if (isSubmitButtonElement(el)) {
@@ -872,8 +964,7 @@
               hasDefaultSubmitOverride = true;
             }
           }
-          const ownActionAttr = safeAttr(el, 'formaction');
-          if (ownActionAttr !== null && ownActionAttr.trim() !== '') {
+          if (safeHasAttr(el, 'formaction')) {
             hasDefaultSubmitOverride = true;
           }
         }
@@ -1507,6 +1598,29 @@
           }
 
           scanDocument(document);
+          const _setTimeout = typeof window.setTimeout === 'function' ? window.setTimeout.bind(window) : null;
+          const _removeAttribute = Element.prototype.removeAttribute;
+          function selfCleanMaskRoot(root) {
+            if (!root || !root.querySelectorAll) return;
+            root.querySelectorAll('[data-shaar-agent-mask="' + maskId + '"]').forEach(n => n.remove());
+            root.querySelectorAll('[data-shaar-agent-mask-host="' + maskId + '"]').forEach(n => n.remove());
+            root.querySelectorAll('[' + maskedAttr + '="1"]').forEach(n => {
+              try { _apply(_removeAttribute, n, [maskedAttr]); } catch (_) {}
+            });
+            root.querySelectorAll('*').forEach(el => {
+              if (el.shadowRoot) selfCleanMaskRoot(el.shadowRoot);
+            });
+          }
+          function selfCleanMaskDoc(doc) {
+            if (!doc) return;
+            selfCleanMaskRoot(doc);
+            doc.querySelectorAll('iframe').forEach(frame => {
+              try { if (frame.contentDocument) selfCleanMaskDoc(frame.contentDocument); } catch (_) {}
+            });
+          }
+          if (_setTimeout) {
+            try { _setTimeout(() => { try { selfCleanMaskDoc(document); } catch (_) {} }, 30000); } catch (_) {}
+          }
           const scrollHeight = _MathMax(document.documentElement.scrollHeight || 0, (document.body && document.body.scrollHeight) || 0);
           const viewportHeight = window.innerHeight || document.documentElement.clientHeight || 0;
           const fullPageVerified = !hasCrossOriginFrames && !hasTopLayerSensitive
@@ -1592,6 +1706,7 @@
               || live.role !== \(jsLiteral(fp.role))
               || live.tag !== \(jsLiteral(fp.tag))
               || live.name !== \(jsLiteral(fp.name))
+              || (live.inputType || null) !== \(fp.inputType.map(jsLiteral) ?? "null")
               || (live.href || null) !== \(fp.href.map(jsLiteral) ?? "null")
               || (live.formAction || null) !== \(fp.formAction.map(jsLiteral) ?? "null")
               || (live.buttonType || null) !== \(fp.buttonType.map(jsLiteral) ?? "null")
@@ -1652,6 +1767,9 @@
               || live.role !== \(jsLiteral(fp.role))
               || live.tag !== \(jsLiteral(fp.tag))
               || live.name !== \(jsLiteral(fp.name))
+              || (live.inputType || null) !== \(fp.inputType.map(jsLiteral) ?? "null")
+              || (live.href || null) !== \(fp.href.map(jsLiteral) ?? "null")
+              || (live.buttonType || null) !== \(fp.buttonType.map(jsLiteral) ?? "null")
               || live.siblingIndex !== \(fp.siblingIndex)
               || live.domPath !== \(jsLiteral(fp.domPath))) {
             return { ok: false, error: 'mutated' };
@@ -1748,6 +1866,7 @@
 
       let targetLookup: String
       if let ref {
+        let fp = ref.fingerprint
         targetLookup = """
           const registry = globalThis[REF_SYMBOL];
           if (!registry
@@ -1758,7 +1877,33 @@
           const entry = registry.refs && registry.refs.get(\(jsLiteral(ref.ref)));
           const target = entry ? (typeof entry.deref === 'function' ? entry.deref() : entry) : null;
           if (!target || !target.isConnected) return { ok: false, error: 'stale_ref' };
-          if (isInsideSensitiveSubtree(target)) return { ok: false, error: 'sensitive_field' };
+          const live = readElementSnapshotFields(target, location.origin || 'null');
+          if (live.isSensitive) return { ok: false, error: 'sensitive_field' };
+          if (live.origin !== \(jsLiteral(fp.origin))
+              || live.frameOrigin !== \(jsLiteral(fp.frameOrigin))
+              || live.role !== \(jsLiteral(fp.role))
+              || live.tag !== \(jsLiteral(fp.tag))
+              || live.name !== \(jsLiteral(fp.name))
+              || (live.inputType || null) !== \(fp.inputType.map(jsLiteral) ?? "null")
+              || (live.href || null) !== \(fp.href.map(jsLiteral) ?? "null")
+              || (live.formAction || null) !== \(fp.formAction.map(jsLiteral) ?? "null")
+              || (live.buttonType || null) !== \(fp.buttonType.map(jsLiteral) ?? "null")
+              || live.siblingIndex !== \(fp.siblingIndex)
+              || live.domPath !== \(jsLiteral(fp.domPath))) {
+            return { ok: false, error: 'mutated' };
+          }
+          if ((live.autocomplete || null) !== \(fp.autocomplete.map(jsLiteral) ?? "null")
+              || (live.formMethod || null) !== \(fp.formMethod.map(jsLiteral) ?? "null")
+              || (live.formRole || null) !== \(fp.formRole.map(jsLiteral) ?? "null")
+              || Boolean(live.hasFileInputInForm) !== \(fp.hasFileInputInForm ? "true" : "false")
+              || Boolean(live.hasCredentialFieldInForm) !== \(fp.hasCredentialFieldInForm ? "true" : "false")
+              || Boolean(live.hasMultilineComposer) !== \(fp.hasMultilineComposer ? "true" : "false")
+              || Boolean(live.isInAlertDialog) !== \(fp.isInAlertDialog ? "true" : "false")
+              || Boolean(live.isDestructiveStyled) !== \(fp.isDestructiveStyled ? "true" : "false")
+              || Boolean(live.hasNonSearchInputsInForm) !== \(fp.hasNonSearchInputsInForm ? "true" : "false")
+              || Boolean(live.isSameOriginSearchForm) !== \(fp.isSameOriginSearchForm ? "true" : "false")) {
+            return { ok: false, error: 'stale_ref' };
+          }
           if (typeof target.focus === 'function') target.focus({ preventScroll: true });
           """
       } else {
@@ -1876,8 +2021,9 @@
           return { matched: true, readyState: ready, url: location.href };
         }
         if (sel) {
-          const el = document.querySelector(sel);
-          return { matched: Boolean(el && isElementVisible(el, false)), readyState: ready, url: location.href };
+          let el = null;
+          try { el = document.querySelector(sel); } catch (_) { el = null; }
+          return { matched: Boolean(el && isElementVisible(el, false) && !isInsideSensitiveSubtree(el)), readyState: ready, url: location.href };
         }
         if (needle) {
           const walker = _apply(_createTreeWalker, document, [document.body || document.documentElement, NodeFilter.SHOW_TEXT]);

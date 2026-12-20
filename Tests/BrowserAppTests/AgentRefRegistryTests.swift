@@ -392,7 +392,13 @@
           type: "text", label: "Pass\u{00AD}w\u{2060}o\u{034F}r\u{FE0F}d"))
       #expect(
         AgentSnapshotScript.isSensitiveFieldMetadata(
+          type: "text",
+          label: "P\u{E0100}a\u{180E}s\u{17B4}s\u{2028}w\u{FFF9}o\u{E01EF}rd"))
+      #expect(
+        AgentSnapshotScript.isSensitiveFieldMetadata(
           type: "text", autocomplete: "current-\u{00AD}pass\u{2060}word"))
+      #expect(AgentSnapshotScript.isSensitiveFieldMetadata(type: "text", title: "Account Password"))
+      #expect(AgentSnapshotScript.isSensitiveFieldMetadata(type: "text", title: "Card CVV"))
       #expect(AgentSnapshotScript.isSensitiveFieldMetadata(type: "text", label: "Enter PIN"))
 
       #expect(
@@ -488,7 +494,7 @@
 
     @Test func ariaLabelSanitizerCapsAt160CharsAndStripsBidiOverridesAndFormatChars() {
       let malicious =
-        "\u{202E}Con\u{00AD}fi\u{2060}r\u{034F}m\u{FE0E}\u{202C}   "
+        "\u{202E}Con\u{00AD}fi\u{2060}r\u{034F}m\u{FE0E}\u{E0100}\u{180E}\u{17B4}\u{2028}\u{2029}\u{FFF9}\u{FFFB}\u{202C}   "
         + String(repeating: "a", count: 220)
       let clean = AgentSnapshotScript.sanitizeAccessibleLabel(malicious)
       #expect(clean.count == 160)
@@ -498,6 +504,13 @@
       #expect(!clean.contains("\u{2060}"))
       #expect(!clean.contains("\u{034F}"))
       #expect(!clean.contains("\u{FE0E}"))
+      #expect(!clean.contains("\u{E0100}"))
+      #expect(!clean.contains("\u{180E}"))
+      #expect(!clean.contains("\u{17B4}"))
+      #expect(!clean.contains("\u{2028}"))
+      #expect(!clean.contains("\u{2029}"))
+      #expect(!clean.contains("\u{FFF9}"))
+      #expect(!clean.contains("\u{FFFB}"))
       #expect(clean.hasPrefix("Confirm a"))
     }
 
@@ -522,6 +535,8 @@
         "mailto:user@example.com",
         "https://user:pass@example.test/",
         "https://chromewebstore.google.com/detail/test",
+        "https://update.googleapis.com/service/update2/crx",
+        "https://clients2.googleusercontent.com/crx/blobs/abc",
         "https://chrome.google.com/webstore/category/extensions",
         "https://chrome.google.com//webstore/category/extensions",
         "https://chrome.google.com/foo/../webstore/detail/test",
@@ -611,7 +626,11 @@
         _ = try AgentFilePathPolicy.validateDownloadDestination(symlinkFile)
       }
       #expect(throws: AgentControlError.self) {
-        _ = try AgentFilePathPolicy.validateDownloadDestination(URL(filePath: "/etc/out.txt"))
+        _ = try AgentFilePathPolicy.validateUploadPaths(["~/report.txt"])
+      }
+      #expect(throws: AgentControlError.self) {
+        _ = try AgentFilePathPolicy.validateDownloadDestination(
+          URL(fileURLWithPath: "/etc/out.txt"))
       }
 
       // Expanded denylist & APFS case-insensitivity + .git component check.
@@ -627,6 +646,13 @@
       #expect(AgentFilePathPolicy.isInSensitiveDirectory(path: "/tmp/repo/.GIT/config"))
       let home = FileManager.default.homeDirectoryForCurrentUser.path
       #expect(AgentFilePathPolicy.isInSensitiveDirectory(path: "\(home)/.zshrc"))
+      #expect(AgentFilePathPolicy.isInSensitiveDirectory(path: "\(home)/.zshenv"))
+      #expect(AgentFilePathPolicy.isInSensitiveDirectory(path: "\(home)/.zprofile"))
+      #expect(AgentFilePathPolicy.isInSensitiveDirectory(path: "\(home)/.zsh_history"))
+      #expect(AgentFilePathPolicy.isInSensitiveDirectory(path: "\(home)/.bash_profile"))
+      #expect(AgentFilePathPolicy.isInSensitiveDirectory(path: "\(home)/.bash_history"))
+      #expect(AgentFilePathPolicy.isInSensitiveDirectory(path: "\(home)/Library/Mail/V10/inbox"))
+      #expect(AgentFilePathPolicy.isInSensitiveDirectory(path: "\(home)/Library/Messages/chat.db"))
       #expect(AgentFilePathPolicy.isInSensitiveDirectory(path: "\(home)/.config/gh/hosts.yml"))
       #expect(
         AgentFilePathPolicy.isInSensitiveDirectory(
@@ -651,6 +677,8 @@
       #expect(maskJS.contains("hasUnverifiedTopLayerCrossOriginFrame"))
       #expect(maskJS.contains("inspectIframe(el)"))
       #expect(maskJS.contains("data-shaar-agent-mask-mask-1"))
+      #expect(maskJS.contains("selfCleanMaskDoc"))
+      #expect(maskJS.contains("30000"))
 
       let removeMaskJS = AgentSnapshotScript.screenshotMaskRemoveScript(maskID: "mask-1")
       #expect(removeMaskJS.contains("data-shaar-agent-mask-mask-1"))
@@ -667,6 +695,29 @@
       #expect(pressFallbackJS.contains("altKey: true"))
       #expect(pressFallbackJS.contains("metaKey: false"))
 
+      let sampleRef = AgentSnapshotRef(
+        ref: "@e1",
+        tabID: UUID(),
+        documentSequence: 1,
+        snapshotGeneration: 1,
+        fingerprint: Self.makeFingerprint(
+          role: "textbox", tag: "input", name: "Search", inputType: "text", buttonType: nil))
+      let pressRefFallbackJS = AgentSnapshotScript.domFallbackPressScript(
+        sessionToken: token, ref: sampleRef, key: "Enter")
+      #expect(pressRefFallbackJS.contains("live.inputType"))
+      #expect(pressRefFallbackJS.contains("live.isSameOriginSearchForm"))
+      #expect(pressRefFallbackJS.contains("live.hasNonSearchInputsInForm"))
+      #expect(pressRefFallbackJS.contains("live.hasCredentialFieldInForm"))
+      #expect(pressRefFallbackJS.contains("live.isInAlertDialog"))
+
+      let clickFallbackJS = AgentSnapshotScript.domFallbackClickScript(
+        sessionToken: token, ref: sampleRef)
+      #expect(clickFallbackJS.contains("live.inputType"))
+
+      let fillFallbackJS = AgentSnapshotScript.domFallbackFillScript(
+        sessionToken: token, ref: sampleRef, value: "hi", submit: false)
+      #expect(fillFallbackJS.contains("live.inputType"))
+
       let snapshotJS = AgentSnapshotScript.snapshotScript(
         sessionToken: token, documentSequence: 3, snapshotGeneration: 7)
       #expect(snapshotJS.contains("[REDACTED:sensitive]"))
@@ -682,6 +733,13 @@
       #expect(snapshotJS.contains("collectFormControls"))
       #expect(snapshotJS.contains("isEditableContentElement"))
       #expect(snapshotJS.contains("isInsideSensitiveSubtree"))
+      #expect(snapshotJS.contains("el.assignedSlot"))
+      #expect(snapshotJS.contains("guard < 64"))
+      #expect(snapshotJS.contains("ancestorEditableLabels"))
+      #expect(snapshotJS.contains("rawLabelTextOfNode"))
+      #expect(snapshotJS.contains("safeAttr(el, 'title')"))
+      #expect(snapshotJS.contains("safeHasAttr(el, 'formaction')"))
+      #expect(snapshotJS.contains("safeAttr(owningForm, 'action')"))
       #expect(snapshotJS.contains("formMethod === 'get'"))
       #expect(snapshotJS.contains("hasDefaultSubmitOverride"))
       #expect(snapshotJS.contains("button[type=\"submit\"]"))
@@ -691,8 +749,13 @@
       #expect(snapshotJS.contains("[contenteditable]:not([contenteditable=\"false\"])"))
       #expect(snapshotJS.contains("\\u00AD"))
       #expect(snapshotJS.contains("\\u034F"))
+      #expect(snapshotJS.contains("\\u17B4-\\u17B5"))
+      #expect(snapshotJS.contains("\\u180B-\\u180F"))
+      #expect(snapshotJS.contains("\\u2028-\\u202E"))
       #expect(snapshotJS.contains("\\u2060-\\u206F"))
       #expect(snapshotJS.contains("\\uFE00-\\uFE0F"))
+      #expect(snapshotJS.contains("\\uFFF9-\\uFFFB"))
+      #expect(snapshotJS.contains("\\u{E0100}-\\u{E01EF}"))
       #expect(snapshotJS.contains("PIN_WORD_RE"))
       #expect(snapshotJS.contains("documentSequence: 3"))
       #expect(snapshotJS.contains("snapshotGeneration: 7"))
@@ -700,8 +763,10 @@
       #expect(!snapshotJS.contains("__shaarAgentRefsV1"))
       #expect(!snapshotJS.contains("hit.contains(el)"))
 
-      let waitJS = AgentSnapshotScript.waitConditionScript(sessionToken: token, text: "secret")
+      let waitJS = AgentSnapshotScript.waitConditionScript(
+        sessionToken: token, selector: "input", text: "secret")
       #expect(waitJS.contains("isInsideSensitiveSubtree(p)"))
+      #expect(waitJS.contains("!isInsideSensitiveSubtree(el)"))
     }
   }
 #endif

@@ -1611,11 +1611,6 @@
         throw AgentControlSocketServerError.directoryOwnershipMismatch(
           expected: expectedUID, actual: dirStat.st_uid)
       }
-      guard fchmod(dirFD, 0o700) == 0 else {
-        let code = errno
-        Darwin.close(dirFD)
-        throw AgentControlSocketServerError.directoryPermissionFailed(errno: code)
-      }
 
       do {
         try rejectDisallowedSymlinkAncestors(forPath: dirPath, requireAllExist: true)
@@ -1644,16 +1639,23 @@
           expected: expectedCanonical, actual: canonicalPath)
       }
 
+      guard fchmod(dirFD, 0o700) == 0 else {
+        let code = errno
+        Darwin.close(dirFD)
+        throw AgentControlSocketServerError.directoryPermissionFailed(errno: code)
+      }
+
       return (dirFD, canonicalPath)
     }
 
     private static func acquireLockFile(in dirFD: Int32) throws -> Int32 {
       let lockFD = Darwin.openat(
-        dirFD, lockFilename, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        dirFD, lockFilename, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, 0o600)
       guard lockFD >= 0 else {
         throw AgentControlSocketServerError.lockFileOpenFailed(errno: errno)
       }
 
+      let expectedUID = geteuid()
       var lockStat = stat()
       guard fstat(lockFD, &lockStat) == 0 else {
         let code = errno
@@ -1662,7 +1664,25 @@
       }
       guard (lockStat.st_mode & S_IFMT) == S_IFREG,
         lockStat.st_nlink == 1,
-        lockStat.st_uid == geteuid()
+        lockStat.st_uid == expectedUID
+      else {
+        Darwin.close(lockFD)
+        throw AgentControlSocketServerError.lockFileInvalidMetadata
+      }
+      guard flock(lockFD, LOCK_EX | LOCK_NB) == 0 else {
+        Darwin.close(lockFD)
+        throw AgentControlSocketServerError.lockFileBusy
+      }
+
+      // Re-verify the directory entry still refers to the locked inode after flock() so an
+      // unlink/replace race cannot leave us holding a lock on an orphaned file.
+      var currentStat = stat()
+      guard fstatat(dirFD, lockFilename, &currentStat, AT_SYMLINK_NOFOLLOW) == 0,
+        (currentStat.st_mode & S_IFMT) == S_IFREG,
+        currentStat.st_nlink == 1,
+        currentStat.st_uid == expectedUID,
+        currentStat.st_dev == lockStat.st_dev,
+        currentStat.st_ino == lockStat.st_ino
       else {
         Darwin.close(lockFD)
         throw AgentControlSocketServerError.lockFileInvalidMetadata
@@ -1671,10 +1691,6 @@
         let code = errno
         Darwin.close(lockFD)
         throw AgentControlSocketServerError.lockFileOpenFailed(errno: code)
-      }
-      guard flock(lockFD, LOCK_EX | LOCK_NB) == 0 else {
-        Darwin.close(lockFD)
-        throw AgentControlSocketServerError.lockFileBusy
       }
       return lockFD
     }

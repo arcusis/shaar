@@ -352,6 +352,12 @@
     /// exact sibling `<ownBundle>/Contents/MacOS/shaar` binary in unsigned/ad-hoc local dev builds.
     public let ownBundlePath: String?
 
+    /// Process-ephemeral key assigned to this verifier instance's local ad-hoc dev sibling CLI
+    /// (`<ownBundle>/Contents/MacOS/shaar` when `expectedCLITeamID == nil`). Stable across CLI
+    /// invocations within one host launch so `.untilQuit` approvals work in local dev builds,
+    /// while never equal to `sharedCLIBucketID`/`previewCLIBucketID` so `.always` stays forbidden.
+    private let adHocDevSiblingKey = UUID()
+
     public init(
       expectedCLITeamID: String? = AgentPeerVerifier.currentProcessTeamID(),
       channel: AgentReleaseChannel = AgentPeerVerifier.currentProcessChannel(),
@@ -455,11 +461,22 @@
         executablePath: executablePath,
         ownBundlePath: ownBundlePath
       )
-      return Self.classify(
+      return classify(snapshot)
+    }
+
+    /// Classifies a verified signature snapshot using this verifier instance's channel, expected
+    /// CLI team ID, own bundle path, and per-launch ephemeral `adHocDevSiblingKey`.
+    public func classify(
+      _ snapshot: AgentPeerCodeSignatureSnapshot,
+      reportedHint: String? = nil
+    ) -> VerifiedAgentPeer {
+      Self.classify(
         snapshot,
         expectedCLITeamID: expectedCLITeamID,
         channel: channel,
-        ownBundlePath: ownBundlePath
+        ownBundlePath: ownBundlePath,
+        reportedHint: reportedHint,
+        adHocDevSiblingKey: adHocDevSiblingKey
       )
     }
 
@@ -470,7 +487,8 @@
     /// - Authenticated Shaar CLI wrappers matching this host's `channel` and `expectedCLITeamID`
     ///   receive their channel's dedicated shared CLI bucket
     /// - Local ad-hoc dev sibling `<ownBundle>/Contents/MacOS/shaar` (when `expectedCLITeamID == nil`)
-    ///   receives `.cliWrapper` with a non-shared ephemeral `.pairedGrant(grantID: UUID())`
+    ///   receives `.cliWrapper` with the verifier's per-launch ephemeral `adHocDevSiblingKey`
+    ///   (never equal to `sharedCLIBucketID`/`previewCLIBucketID`, so `.always` stays forbidden)
     /// - Foreign-team impostors, cross-channel CLI binaries, and arbitrary path lookalikes NEVER
     ///   receive `.cliWrapper`, `"Shaar CLI"`, or `.verifiedTeamApp`; impostors claiming Shaar's
     ///   CLI signing ID fall directly to `.adHocOrUnsigned`
@@ -485,7 +503,8 @@
       expectedCLITeamID: String? = nil,
       channel: AgentReleaseChannel = .stable,
       ownBundlePath: String? = nil,
-      reportedHint: String? = nil
+      reportedHint: String? = nil,
+      adHocDevSiblingKey: UUID = UUID()
     ) -> VerifiedAgentPeer {
       let sanitizedHint = sanitizeOptionalHint(reportedHint)
       let sanitizedLauncher = sanitizeOptionalDisplayName(snapshot.launcherDisplayName)
@@ -548,8 +567,10 @@
           executablePath: snapshot.executablePath, ownBundlePath: ownBundlePath)
 
       if isLocalAdHocDevSibling {
+        let ephemeralSiblingKey =
+          sharedCLIBucketIDs.contains(adHocDevSiblingKey) ? UUID() : adHocDevSiblingKey
         return VerifiedAgentPeer(
-          peerKey: .pairedGrant(grantID: UUID()),
+          peerKey: .pairedGrant(grantID: ephemeralSiblingKey),
           trustTier: .cliWrapper,
           rateLimitBucket: .localUnverifiedBucket,
           displayName: "Shaar CLI",

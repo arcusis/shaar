@@ -667,6 +667,91 @@
       #expect(withHint.reportedHint?.contains("\u{0007}") == false)
     }
 
+    @Test func adHocDevSiblingUsesStablePerLaunchEphemeralKeyAndNeverEntersSharedBucket() {
+      let localDevSiblingA = AgentPeerCodeSignatureSnapshot(
+        pid: 4301,
+        pidVersion: 1,
+        executablePath: "/opt/local/build/Shaar.app/Contents/MacOS/shaar",
+        signingID: nil,
+        teamID: nil,
+        isSigned: false,
+        isSignatureValid: false,
+        isDynamicValid: false,
+        isAdHoc: true,
+        hasHardenedRuntime: false
+      )
+      let localDevSiblingB = AgentPeerCodeSignatureSnapshot(
+        pid: 4302,
+        pidVersion: 2,
+        executablePath: "/opt/local/build/Shaar.app/Contents/MacOS/shaar",
+        signingID: nil,
+        teamID: nil,
+        isSigned: false,
+        isSignatureValid: false,
+        isDynamicValid: false,
+        isAdHoc: true,
+        hasHardenedRuntime: false
+      )
+
+      let launchOneVerifier = AgentPeerVerifier(
+        expectedCLITeamID: nil,
+        channel: .stable,
+        ownBundlePath: "/opt/local/build/Shaar.app"
+      )
+      let peer1 = launchOneVerifier.classify(localDevSiblingA)
+      let peer2 = launchOneVerifier.classify(localDevSiblingB)
+
+      // Within one host launch, sibling CLI invocations share one ephemeral `.pairedGrant` key
+      // so `.untilQuit` approvals persist across commands, while `.always` remains forbidden.
+      #expect(peer1.trustTier == .cliWrapper)
+      #expect(peer1.displayName == "Shaar CLI")
+      #expect(peer1.peerKey == peer2.peerKey)
+      #expect(peer1.peerKey != Self.stableCLIBucketKey)
+      #expect(peer1.peerKey != Self.previewCLIBucketKey)
+      #expect(!peer1.isSharedCLIBucket)
+      #expect(!peer1.isEligibleForAlwaysApproval)
+      #expect(!peer1.isEligibleForPersistentTrust)
+
+      // Across launches (new verifier instance), the ephemeral key rotates.
+      let launchTwoVerifier = AgentPeerVerifier(
+        expectedCLITeamID: nil,
+        channel: .stable,
+        ownBundlePath: "/opt/local/build/Shaar.app"
+      )
+      let peerNextLaunch = launchTwoVerifier.classify(localDevSiblingA)
+      #expect(peerNextLaunch.trustTier == .cliWrapper)
+      #expect(peerNextLaunch.peerKey != peer1.peerKey)
+      #expect(!peerNextLaunch.isSharedCLIBucket)
+      #expect(!peerNextLaunch.isEligibleForAlwaysApproval)
+
+      // Defensive invariant: even if a caller passes a shared bucket UUID, ad-hoc dev siblings
+      // can NEVER receive `sharedCLIBucketID` or `previewCLIBucketID`.
+      for bucketID in AgentPeerVerifier.sharedCLIBucketIDs {
+        let guarded = AgentPeerVerifier.classify(
+          localDevSiblingA,
+          expectedCLITeamID: nil,
+          channel: .stable,
+          ownBundlePath: "/opt/local/build/Shaar.app",
+          adHocDevSiblingKey: bucketID
+        )
+        #expect(guarded.trustTier == .cliWrapper)
+        #expect(!guarded.isSharedCLIBucket)
+        #expect(!guarded.isEligibleForAlwaysApproval)
+        #expect(guarded.peerKey != Self.stableCLIBucketKey)
+        #expect(guarded.peerKey != Self.previewCLIBucketKey)
+      }
+
+      // Developer ID host (`expectedCLITeamID != nil`) never grants dev-sibling status.
+      let developerIDVerifier = AgentPeerVerifier(
+        expectedCLITeamID: "TEAM123456",
+        channel: .stable,
+        ownBundlePath: "/opt/local/build/Shaar.app"
+      )
+      let devIDResult = developerIDVerifier.classify(localDevSiblingA)
+      #expect(devIDResult.trustTier == .adHocOrUnsigned)
+      #expect(devIDResult.displayName != "Shaar CLI")
+    }
+
     @Test func localPeerTokenVerificationFailsClosedOnBadFileDescriptors() throws {
       let verifier = AgentPeerVerifier()
 

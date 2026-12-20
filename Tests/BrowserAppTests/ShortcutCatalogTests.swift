@@ -322,8 +322,11 @@ private func shortcutEvent(for item: NSMenuItem) -> NSEvent {
   let key = item.keyEquivalent
   var modifiers = item.keyEquivalentModifierMask
   if key != key.lowercased() { modifiers.insert(.shift) }
-  let characters = modifiers.contains(.shift) ? key.uppercased() : key
-  let charactersIgnoringModifiers = key.lowercased()
+  // macOS sends U+007F (NSDeleteCharacter) with keyCode 51 for the Delete key even though menu
+  // items declare U+0008 (NSBackspaceCharacter).
+  let isDeleteKey = key == "\u{8}"
+  let characters = isDeleteKey ? "\u{7f}" : (modifiers.contains(.shift) ? key.uppercased() : key)
+  let charactersIgnoringModifiers = isDeleteKey ? "\u{7f}" : key.lowercased()
   let keyCode: UInt16 =
     switch key.lowercased() {
     case "a": 0
@@ -352,6 +355,7 @@ private func shortcutEvent(for item: NSMenuItem) -> NSEvent {
     case ",": 43
     case "?": 44
     case "=": 24
+    case "\u{8}": 51
     case "←": 123
     case "→": 124
     default: 0
@@ -595,4 +599,77 @@ private func shortcutEvent(for item: NSMenuItem) -> NSEvent {
   #expect(ShortcutPageRouting.route(event, menu: menu, responder: window.firstResponder))
   #expect(target.invoked == ["Copy URL"])
   #expect(page.invokedActions.isEmpty)
+}
+
+@Test @MainActor func shiftCommandDeleteRoutesClearHistoryWithPageFocus() {
+  _ = NSApplication.shared
+  let target = NewWindowMenuTarget()
+  let menu = NativeBrowserHost.makeMenu(target: target)
+  let container = ChromiumPageContainerView()
+  let page = ShortcutFocusableView()
+  container.attach(page)
+  let window = NSWindow(
+    contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
+    styleMask: [.titled], backing: .buffered, defer: false)
+  window.isReleasedWhenClosed = false
+  window.contentView = container
+  #expect(window.makeFirstResponder(page))
+
+  // macOS Delete (keyCode 51) sends U+007F while Clear History declares U+0008 (#4033).
+  let deleteChord = NSEvent.keyEvent(
+    with: .keyDown, location: .zero, modifierFlags: [.command, .shift],
+    timestamp: 0, windowNumber: 0, context: nil,
+    characters: "\u{7f}", charactersIgnoringModifiers: "\u{7f}",
+    isARepeat: false, keyCode: 51)!
+  #expect(ShortcutPageRouting.route(deleteChord, menu: menu, responder: window.firstResponder))
+  #expect(target.invoked == ["clearHistory"])
+
+  // Command-Delete without Shift and plain Delete stay with the web page.
+  target.invoked.removeAll()
+  let commandDelete = NSEvent.keyEvent(
+    with: .keyDown, location: .zero, modifierFlags: .command,
+    timestamp: 0, windowNumber: 0, context: nil,
+    characters: "\u{7f}", charactersIgnoringModifiers: "\u{7f}",
+    isARepeat: false, keyCode: 51)!
+  #expect(!ShortcutPageRouting.route(commandDelete, menu: menu, responder: window.firstResponder))
+  #expect(target.invoked.isEmpty)
+
+  let plainDelete = NSEvent.keyEvent(
+    with: .keyDown, location: .zero, modifierFlags: [],
+    timestamp: 0, windowNumber: 0, context: nil,
+    characters: "\u{7f}", charactersIgnoringModifiers: "\u{7f}",
+    isARepeat: false, keyCode: 51)!
+  #expect(!ShortcutPageRouting.route(plainDelete, menu: menu, responder: window.firstResponder))
+  #expect(target.invoked.isEmpty)
+
+  // Forward Delete (keyCode 117, NSDeleteFunctionKey) is distinct from Delete.
+  let forwardDelete = NSEvent.keyEvent(
+    with: .keyDown, location: .zero, modifierFlags: [.command, .shift, .function],
+    timestamp: 0, windowNumber: 0, context: nil,
+    characters: "\u{f728}", charactersIgnoringModifiers: "\u{f728}",
+    isARepeat: false, keyCode: 117)!
+  #expect(!ShortcutPageRouting.route(forwardDelete, menu: menu, responder: window.firstResponder))
+  #expect(target.invoked.isEmpty)
+}
+
+@Test @MainActor func deleteMenuEquivalentMatchesBackspaceEvent() {
+  _ = NSApplication.shared
+  let target = ShortcutTestTarget()
+  let section = NSMenu(title: "History")
+  let item = NSMenuItem(
+    title: "Clear", action: #selector(ShortcutTestTarget.invoke(_:)), keyEquivalent: "\u{7f}")
+  item.keyEquivalentModifierMask = [.command, .shift]
+  item.target = target
+  section.addItem(item)
+  let menu = NSMenu()
+  menu.addItem(NSMenuItem())
+  menu.items[0].submenu = section
+
+  let backspaceEvent = NSEvent.keyEvent(
+    with: .keyDown, location: .zero, modifierFlags: [.command, .shift],
+    timestamp: 0, windowNumber: 0, context: nil,
+    characters: "\u{8}", charactersIgnoringModifiers: "\u{8}",
+    isARepeat: false, keyCode: 51)!
+  #expect(ShortcutPageRouting.route(backspaceEvent, menu: menu, responder: NSView()))
+  #expect(target.invoked == ["Clear"])
 }

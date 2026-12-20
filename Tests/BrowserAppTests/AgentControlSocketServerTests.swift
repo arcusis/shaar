@@ -1005,6 +1005,40 @@
       }
     }
 
+    @Test func dotDotTraversalThroughSymlinkAncestorRefusesBeforeCreateDirectory() throws {
+      let baseDir = try makeShortTempDirectory()
+      defer { try? FileManager.default.removeItem(at: baseDir) }
+
+      let victimRoot = baseDir.appendingPathComponent("v")
+      let victimSub = victimRoot.appendingPathComponent("sub")
+      try FileManager.default.createDirectory(
+        at: victimSub, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+      let evilSymlink = baseDir.appendingPathComponent("lnk")
+      try FileManager.default.createSymbolicLink(at: evilSymlink, withDestinationURL: victimSub)
+
+      let traversedSocketURL = URL(fileURLWithPath: "\(evilSymlink.path)/../esc/ctl.sock")
+      let server = AgentControlSocketServer(
+        configuration: AgentControlSocketConfiguration(socketURL: traversedSocketURL),
+        peerVerifier: MockPeerVerifier(peer: Self.testPeer)
+      ) { _, request in
+        AgentRPCResponse.success(id: request.id)
+      }
+
+      do {
+        try server.start()
+        server.stop()
+        Issue.record("Expected server startup to refuse '..' traversal through symlink ancestor")
+      } catch let error as AgentControlSocketServerError {
+        if case .directorySymlinkOrNotDirectory = error {
+          // Expected.
+        } else {
+          Issue.record("Unexpected error: \(error)")
+        }
+      }
+      #expect(
+        !FileManager.default.fileExists(atPath: victimRoot.appendingPathComponent("esc").path))
+    }
+
     // MARK: - POSIX Test Helpers
 
     private func makeShortTempDirectory() throws -> URL {

@@ -103,7 +103,7 @@
       let cleanAutocomplete = Self.normalizeOptional(autocomplete, lowercase: true)
       let cleanHref = Self.normalizeOptional(href, lowercase: false)
       let cleanFormAction = Self.normalizeOptional(formAction, lowercase: false)
-      let cleanFormMethod = Self.normalizeOptional(formMethod, lowercase: false)?.uppercased()
+      let cleanFormMethod = Self.normalizeOptional(formMethod, lowercase: true)
       let cleanFormRole = Self.normalizeOptional(formRole, lowercase: true)
       let cleanButtonType = Self.normalizeOptional(buttonType, lowercase: true)
       let resolvedFrameOrigin = frameOrigin ?? origin
@@ -189,9 +189,19 @@
     let tag: String
     let name: String
     let inputType: String?
+    let autocomplete: String?
     let href: String?
     let formAction: String?
+    let formMethod: String?
+    let formRole: String?
     let buttonType: String?
+    let hasFileInputInForm: Bool
+    let hasCredentialFieldInForm: Bool
+    let hasMultilineComposer: Bool
+    let isInAlertDialog: Bool
+    let isDestructiveStyled: Bool
+    let hasNonSearchInputsInForm: Bool
+    let isSameOriginSearchForm: Bool
     let isSensitive: Bool
     let rect: AgentElementRect
     let siblingIndex: Int
@@ -201,10 +211,14 @@
 
     init(
       connected: Bool, origin: String, frameOrigin: String? = nil, role: String, tag: String,
-      name: String, inputType: String? = nil, href: String? = nil, formAction: String? = nil,
-      buttonType: String? = nil, isSensitive: Bool = false, rect: AgentElementRect,
-      siblingIndex: Int = 0, domPath: String = "", occluded: Bool = false,
-      occludingTag: String? = nil
+      name: String, inputType: String? = nil, autocomplete: String? = nil, href: String? = nil,
+      formAction: String? = nil, formMethod: String? = nil, formRole: String? = nil,
+      buttonType: String? = nil, hasFileInputInForm: Bool = false,
+      hasCredentialFieldInForm: Bool = false, hasMultilineComposer: Bool = false,
+      isInAlertDialog: Bool = false, isDestructiveStyled: Bool = false,
+      hasNonSearchInputsInForm: Bool = false, isSameOriginSearchForm: Bool = false,
+      isSensitive: Bool = false, rect: AgentElementRect, siblingIndex: Int = 0,
+      domPath: String = "", occluded: Bool = false, occludingTag: String? = nil
     ) {
       self.connected = connected
       self.origin = origin
@@ -213,9 +227,19 @@
       self.tag = tag.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
       self.name = AgentSnapshotScript.sanitizeAccessibleLabel(name)
       self.inputType = Self.normalizeOptional(inputType, lowercase: true)
+      self.autocomplete = Self.normalizeOptional(autocomplete, lowercase: true)
       self.href = Self.normalizeOptional(href, lowercase: false)
       self.formAction = Self.normalizeOptional(formAction, lowercase: false)
+      self.formMethod = Self.normalizeOptional(formMethod, lowercase: true)
+      self.formRole = Self.normalizeOptional(formRole, lowercase: true)
       self.buttonType = Self.normalizeOptional(buttonType, lowercase: true)
+      self.hasFileInputInForm = hasFileInputInForm
+      self.hasCredentialFieldInForm = hasCredentialFieldInForm
+      self.hasMultilineComposer = hasMultilineComposer
+      self.isInAlertDialog = isInAlertDialog
+      self.isDestructiveStyled = isDestructiveStyled
+      self.hasNonSearchInputsInForm = hasNonSearchInputsInForm
+      self.isSameOriginSearchForm = isSameOriginSearchForm
       self.isSensitive = isSensitive
       self.rect = rect
       self.siblingIndex = siblingIndex
@@ -400,6 +424,21 @@
       else {
         throw AgentControlError.elementMutated(
           "Reference '\(ref.ref)' changed label, role, link target, form action, or element identity since the snapshot."
+        )
+      }
+      guard live.autocomplete == ref.fingerprint.autocomplete,
+        live.formMethod == ref.fingerprint.formMethod,
+        live.formRole == ref.fingerprint.formRole,
+        live.isSameOriginSearchForm == ref.fingerprint.isSameOriginSearchForm,
+        live.hasNonSearchInputsInForm == ref.fingerprint.hasNonSearchInputsInForm,
+        live.hasFileInputInForm == ref.fingerprint.hasFileInputInForm,
+        live.hasCredentialFieldInForm == ref.fingerprint.hasCredentialFieldInForm,
+        live.hasMultilineComposer == ref.fingerprint.hasMultilineComposer,
+        live.isInAlertDialog == ref.fingerprint.isInAlertDialog,
+        live.isDestructiveStyled == ref.fingerprint.isDestructiveStyled
+      else {
+        throw AgentControlError.staleRef(
+          "Reference '\(ref.ref)' form or dialog context mutated since the snapshot. Take a fresh snapshot."
         )
       }
       guard live.siblingIndex == ref.fingerprint.siblingIndex,

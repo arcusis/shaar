@@ -400,6 +400,9 @@
       }
 
       let rawPath = configuration.socketURL.path
+      if rawPath.split(separator: "/").contains("..") {
+        throw AgentControlSocketServerError.directorySymlinkOrNotDirectory(errno: ELOOP)
+      }
       let rawByteCount = rawPath.utf8.count
       guard rawByteCount <= AgentControlSocketConfiguration.maxSunPathBytes else {
         throw AgentControlSocketServerError.socketPathTooLong(
@@ -1512,6 +1515,9 @@
     ) throws {
       guard !rawPath.isEmpty, rawPath.hasPrefix("/"), !rawPath.utf8.contains(0) else {
         throw AgentControlSocketServerError.directoryOpenFailed(errno: EINVAL)
+      }
+      if rawPath.split(separator: "/").contains("..") {
+        throw AgentControlSocketServerError.directorySymlinkOrNotDirectory(errno: ELOOP)
       }
       let standardized = URL(fileURLWithPath: rawPath).standardizedFileURL.path
       let parts = standardized.split(separator: "/").map(String.init)

@@ -354,7 +354,7 @@
     @Test func weakSessionRefPreventsUAFAndStopCancelsInFlightOperations() async throws {
       let runtime = AgentIsolationTestRuntime()
       let events = BrowserRuntimeEvents(runtime: runtime)
-      let (workspace, profileA, _) = try Self.makeWorkspaceWithTwoProfiles()
+      let (_, profileA, _) = try Self.makeWorkspaceWithTwoProfiles()
 
       var page: AgentPageController?
       do {
@@ -637,8 +637,16 @@
       let forbiddenKeys = [
         "Meta", "MetaLeft", "MetaRight", "Cmd", "Command", "OS", "OSLeft", "OSRight",
         "Super", "Win", "ControlOrMeta", "CmdOrCtrl", "⌘",
+        "CommandOrControl", "CommandOrCtrl", "CmdOrControl", "ControlOrCommand", "CtrlOrCmd",
+        "MetaOrControl", "MetaOrCtrl", "SuperLeft", "SuperRight", "WinLeft", "WinRight",
+        "CmdLeft", "CmdRight", "CommandLeft", "CommandRight", "LeftMeta", "RightMeta",
+        "Windows", "LMeta", "RMeta", "LCmd", "RCmd", "MetaKey", "CommandKey",
+        "\u{E03D}", "\u{E053}", "\u{E03D}+a", "Shift+\u{E053}",
         "Shift+Meta", "Control+Cmd", "Meta-w", "Cmd-q", "Shift+⌘", "ControlOrMeta+a",
         "CmdOrCtrl-v", "Super+l", "Win-r",
+        "Meta_w", "Cmd,q", "Super l", "CommandOrControl_a", "Win,r",
+        // Non-command chords in `key` are also rejected; use `--modifiers` instead.
+        "Shift+Tab", "Control-c", "Alt_x", "Ctrl,a", "Shift Tab",
       ]
       for badKey in forbiddenKeys {
         do {
@@ -649,7 +657,13 @@
         }
       }
 
-      for badMod in ["Meta", "Cmd", "OSLeft", "Super", "Win", "ControlOrMeta", "⌘"] {
+      for badMod in [
+        "Meta", "Cmd", "OSLeft", "Super", "Win", "ControlOrMeta", "⌘",
+        "CommandOrControl", "CommandOrCtrl", "CmdOrControl", "ControlOrCommand", "CtrlOrCmd",
+        "MetaOrControl", "MetaOrCtrl", "SuperLeft", "WinRight", "LeftMeta", "Windows",
+        "LMeta", "RCmd", "MetaKey", "CommandKey", "\u{E03D}", "\u{E053}",
+        "Shift_Meta", "Alt,Cmd", "Ctrl Super",
+      ] {
         do {
           _ = try await page.press(tabID: tabID, key: "a", modifiers: [badMod])
           Issue.record("Expected invalidArgument for forbidden modifier '\(badMod)'")
@@ -658,6 +672,10 @@
         }
       }
 
+      // Single-character punctuation keys and allowed non-command modifiers still succeed.
+      for singleKey in ["+", "-", "_", ","] {
+        _ = try await page.press(tabID: tabID, key: singleKey)
+      }
       // Allowed non-command modifiers (Shift=8 | Alt=1 => 9) are forwarded to Input.dispatchKeyEvent.
       _ = try await page.press(tabID: tabID, key: "Tab", modifiers: ["Shift", "Alt"])
       #expect(trustedDriver.lastKeyEventModifiers == 9)
@@ -733,6 +751,48 @@
         #expect(error.errorDescription?.contains("SECRET_EXFIL_PAYLOAD_9999") == false)
       }
       runtime.injectScriptException = nil
+
+      // 4. Failure inside screenshotMaskApplyScript STILL invokes removeScreenshotMask.
+      let removalBeforeApplyFailure = runtime.maskRemovalCount
+      runtime.failMaskApplyOnce = true
+      do {
+        _ = try await page.screenshot(tabID: tabID, captureBeyondViewport: false)
+        Issue.record("Expected failure when screenshotMaskApplyScript throws")
+      } catch let error as AgentControlError {
+        #expect(error.code == "runtime_failure")
+      }
+      #expect(runtime.maskRemovalCount > removalBeforeApplyFailure)
+
+      // 5. Dropped Chromium callbacks during removeScreenshotMask / releaseInspectorObject time out
+      // without deadlocking TabOperationQueue. Refresh snapshot after step 3's failed snapshot.
+      _ = try await page.snapshot(tabID: tabID)
+      page.teardownCallbackTimeout = .milliseconds(50)
+      runtime.dropMaskRemoveCallback = true
+      let shotAfterDrop = try await page.screenshot(tabID: tabID, captureBeyondViewport: false)
+      #expect(shotAfterDrop.pngData.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]))
+      runtime.dropMaskRemoveCallback = false
+
+      runtime.dropReleaseObjectCallback = true
+      let uploadAfterDrop = try await page.upload(
+        tabID: tabID, ref: "@e1", filePaths: [uploadFile.path])
+      #expect(uploadAfterDrop.inputMode == .trustedEngine)
+      runtime.dropReleaseObjectCallback = false
+
+      // Subsequent operation on the same tab must NOT deadlock on TabOperationQueue.
+      let postTimeoutSnap = try await page.snapshot(tabID: tabID)
+      #expect(postTimeoutSnap.refs.count == 2)
+
+      // 6. Form-context TOCTOU mutation between snapshot and probe throws staleRef.
+      runtime.probeFormMethodOverride = "post"
+      do {
+        _ = try await page.click(tabID: tabID, ref: "@e1")
+        Issue.record("Expected staleRef when probe reports mutated formMethod")
+      } catch let error as AgentControlError {
+        #expect(error.code == "stale_ref")
+        #expect(error.exitCode == 8)
+        #expect(error.errorDescription?.contains("form or dialog context") == true)
+      }
+      runtime.probeFormMethodOverride = nil
     }
 
     @Test func verifiedSessionAntiOracleStopSessionsAndWindowGuardsWorkSynchronously() async throws
@@ -795,10 +855,21 @@
       #expect(runtime.closedExtensionPopupWindowIDs.contains(controllerA.windowID))
       #expect(controllerA.engine.extensionPanel == nil)
 
-      // Restricted navigation/redirect (chrome-extension://) in onTabChanged discards the tab.
+      // Restricted navigation/redirect (chrome-extension://) in onTabChanged synchronously blocks
+      // the tab BEFORE deferred discard runs so verifyTabOwnership immediately rejects it.
+      let pageA = try host.pageController(peerKey: peerA, profileID: profileA.id)
       runtime.onTabChanged?(
         tabA.uuidString, "chrome-extension://abcdefghijklmnopabcdefghijklmnop/popup.html",
         "Ext", false, false, false)
+      #expect(controllerA.isTabBlocked(tabA))
+      #expect(controllerA.blockedTabIDs.contains(tabA.uuidString))
+      do {
+        _ = try pageA.verifyTabOwnership(tabA)
+        Issue.record("Expected verifyTabOwnership to immediately reject blocked tab before discard")
+      } catch let error as AgentControlError {
+        #expect(error.code == "url_blocked")
+        #expect(error.exitCode == 5)
+      }
       try await Task.sleep(for: .milliseconds(15))
       #expect(runtime.discardedTabIDs.contains(tabA.uuidString))
 
@@ -904,6 +975,10 @@
     nonisolated(unsafe) var delayCaptureScreenshot = false
     nonisolated(unsafe) var delayDescribeNode = false
     nonisolated(unsafe) var injectScriptException: String?
+    nonisolated(unsafe) var failMaskApplyOnce = false
+    nonisolated(unsafe) var dropMaskRemoveCallback = false
+    nonisolated(unsafe) var dropReleaseObjectCallback = false
+    nonisolated(unsafe) var probeFormMethodOverride: String?
 
     @MainActor
     func closeAllWindows() {
@@ -1112,6 +1187,9 @@
         return
       }
       if method == "Runtime.releaseObject" {
+        if dropReleaseObjectCallback {
+          return
+        }
         completion([:], nil)
         return
       }
@@ -1159,6 +1237,9 @@
       }
       if expression.contains("removeAttribute(maskedAttr)") {
         maskRemovalCount += 1
+        if dropMaskRemoveCallback {
+          return
+        }
         completion(["result": ["value": true]], nil)
         return
       }
@@ -1201,6 +1282,13 @@
             ]
           ], nil)
       } else if expression.contains("data-shaar-agent-mask-host") {
+        if failMaskApplyOnce {
+          failMaskApplyOnce = false
+          completion(
+            ["exceptionDetails": ["exception": ["description": "Mask apply failed mid-overlay"]]],
+            nil)
+          return
+        }
         completion(
           [
             "result": [
@@ -1221,26 +1309,25 @@
           ], nil)
       } else if expression.contains("occludingTag: fields.occludingTag") {
         let isSecond = expression.contains("\"@e2\"")
-        completion(
-          [
-            "result": [
-              "value": [
-                "stale": false,
-                "connected": true,
-                "origin": "https://form.example.test",
-                "frameOrigin": "https://form.example.test",
-                "role": "textbox",
-                "tag": "input",
-                "name": isSecond ? "Password" : "Search",
-                "inputType": isSecond ? "password" : "text",
-                "isSensitive": isSecond,
-                "rect": ["x": 10.0, "y": isSecond ? 60.0 : 20.0, "width": 200.0, "height": 32.0],
-                "siblingIndex": isSecond ? 1 : 0,
-                "domPath": isSecond ? "body[0]/form[0]/input[1]" : "body[0]/form[0]/input[0]",
-                "occluded": false,
-              ]
-            ]
-          ], nil)
+        var probeValue: [String: Any] = [
+          "stale": false,
+          "connected": true,
+          "origin": "https://form.example.test",
+          "frameOrigin": "https://form.example.test",
+          "role": "textbox",
+          "tag": "input",
+          "name": isSecond ? "Password" : "Search",
+          "inputType": isSecond ? "password" : "text",
+          "isSensitive": isSecond,
+          "rect": ["x": 10.0, "y": isSecond ? 60.0 : 20.0, "width": 200.0, "height": 32.0],
+          "siblingIndex": isSecond ? 1 : 0,
+          "domPath": isSecond ? "body[0]/form[0]/input[1]" : "body[0]/form[0]/input[0]",
+          "occluded": false,
+        ]
+        if let overrideMethod = probeFormMethodOverride {
+          probeValue["formMethod"] = overrideMethod
+        }
+        completion(["result": ["value": probeValue]], nil)
       } else {
         completion(["result": ["value": ["ok": true]]], nil)
       }

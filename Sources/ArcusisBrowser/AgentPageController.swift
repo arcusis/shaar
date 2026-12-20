@@ -115,10 +115,18 @@
   final class AgentPageController {
     private static let pngMagic: [UInt8] = [137, 80, 78, 71, 13, 10, 26, 10]
     private static let maxScreenshotBase64Bytes = 44 * 1024 * 1024
+    private static let defaultTeardownTimeout: Duration = .seconds(2)
     private static let forbiddenCommandKeyTokens: Set<String> = [
       "cmd", "command", "meta", "metaleft", "metaright",
       "os", "osleft", "osright", "super", "win",
       "controlormeta", "cmdorctrl", "⌘",
+      "commandorcontrol", "commandorctrl", "cmdorcontrol", "controlorcommand", "ctrlorcmd",
+      "metaorcontrol", "metaorctrl",
+      "superleft", "superright", "winleft", "winright",
+      "cmdleft", "cmdright", "commandleft", "commandright",
+      "leftmeta", "rightmeta", "windows",
+      "lmeta", "rmeta", "lcmd", "rcmd",
+      "metakey", "commandkey",
     ]
 
     weak var session: AgentSessionWindowController?
@@ -128,6 +136,8 @@
     private let onInteractionStateChanged: ((Bool) -> Void)?
     private var tabOperationQueues: [UUID: TabOperationQueue] = [:]
     private(set) var refRegistry = AgentRefRegistry()
+    /// Bounded wait for teardown cleanup callbacks (`removeScreenshotMask`, `releaseInspectorObject`).
+    var teardownCallbackTimeout: Duration = defaultTeardownTimeout
 
     init(
       session: AgentSessionWindowController,
@@ -251,6 +261,10 @@
     @discardableResult
     func verifyTabOwnership(_ tabID: UUID) throws -> BrowserTab {
       let session = try verifySessionReady()
+      guard !session.isTabBlocked(tabID) else {
+        throw AgentControlError.urlBlocked(
+          "Tab \(tabID.uuidString) navigated to a restricted URL and has been blocked.")
+      }
       let runtime = session.engine.runtime
       let tabKey = tabID.uuidString
       let canonicalBoundProfile = boundProfileID.uuidString.uppercased()
@@ -315,7 +329,9 @@
       let runtime = session.engine.runtime
       let canonicalBoundProfile = boundProfileID.uuidString.uppercased()
       return session.store.session.selectedSpace.tabs.compactMap { tab in
-        guard session.store.session.profileID(forTabID: tab.id) == boundProfileID else {
+        guard !session.isTabBlocked(tab.id),
+          session.store.session.profileID(forTabID: tab.id) == boundProfileID
+        else {
           return nil
         }
         if let runtimeProfile = runtime.profileID(forTabID: tab.id.uuidString) {
@@ -540,24 +556,23 @@
           session.enforceNoHTMLFullscreen()
 
           let maskID = UUID().uuidString
-          let maskResult = try await self.evaluateScript(
-            AgentSnapshotScript.screenshotMaskApplyScript(
-              sessionToken: session.sessionToken, maskID: maskID),
-            tabID: targetTabID)
-          guard let maskDict = maskResult as? [String: Any] else {
-            await self.removeScreenshotMask(maskID: maskID, tabID: targetTabID)
-            throw AgentControlError.screenshotMaskUnverified(
-              "Could not verify sensitive-field masking before screenshot capture.")
-          }
-
-          let maskedCount = Self.intValue(maskDict["maskedCount"])
-          let maskedCrossOriginFrames = Self.intValue(maskDict["maskedCrossOriginFrames"])
-          let fullPageVerified = maskDict["fullPageVerified"] as? Bool ?? false
-          let hasCrossOriginFrames = maskDict["hasCrossOriginFrames"] as? Bool ?? true
-          let hasUnverifiedTopLayerCrossOriginFrame =
-            maskDict["hasUnverifiedTopLayerCrossOriginFrame"] as? Bool ?? false
-
           do {
+            let maskResult = try await self.evaluateScript(
+              AgentSnapshotScript.screenshotMaskApplyScript(
+                sessionToken: session.sessionToken, maskID: maskID),
+              tabID: targetTabID)
+            guard let maskDict = maskResult as? [String: Any] else {
+              throw AgentControlError.screenshotMaskUnverified(
+                "Could not verify sensitive-field masking before screenshot capture.")
+            }
+
+            let maskedCount = Self.intValue(maskDict["maskedCount"])
+            let maskedCrossOriginFrames = Self.intValue(maskDict["maskedCrossOriginFrames"])
+            let fullPageVerified = maskDict["fullPageVerified"] as? Bool ?? false
+            let hasCrossOriginFrames = maskDict["hasCrossOriginFrames"] as? Bool ?? true
+            let hasUnverifiedTopLayerCrossOriginFrame =
+              maskDict["hasUnverifiedTopLayerCrossOriginFrame"] as? Bool ?? false
+
             // Refuse captureBeyondViewport whenever masking is not verified across the full page.
             if captureBeyondViewport, !fullPageVerified || hasCrossOriginFrames {
               throw AgentControlError.screenshotMaskUnverified(
@@ -625,13 +640,38 @@
             forTabID: tabIDString, profileID: profileIDString, windowID: windowID)
         }
       }
-      await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+      await awaitBoundedCleanup { done in
         runtime.developerCall(
           "Runtime.evaluate",
           params: ["expression": script, "returnByValue": true, "awaitPromise": false],
           tabID: tabIDString, profileID: profileIDString, windowID: windowID
         ) { _, _ in
-          continuation.resume()
+          done()
+        }
+      }
+    }
+
+    /// Waits for a teardown cleanup callback without propagating parent task cancellation,
+    /// bounded by `teardownCallbackTimeout` so a dropped Chromium callback cannot deadlock
+    /// `TabOperationQueue` permanently.
+    private func awaitBoundedCleanup(
+      _ start: @MainActor (@escaping @Sendable () -> Void) -> Void
+    ) async {
+      let gate = CancellableContinuation<Void, Never>()
+      let timeout = teardownCallbackTimeout
+      let timer = Task.detached(priority: .utility) {
+        do {
+          try await Task.sleep(for: timeout)
+          gate.resume(returning: ())
+        } catch {
+          // Cancelled because cleanup completed before timeout.
+        }
+      }
+      defer { timer.cancel() }
+      await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+        gate.install(continuation)
+        start {
+          gate.resume(returning: ())
         }
       }
     }
@@ -1214,33 +1254,51 @@
       else {
         return
       }
-      await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+      await awaitBoundedCleanup { done in
         runtime.inspectorCall(
           "Runtime.releaseObject",
           params: ["objectId": objectId],
           tabID: tabIDString, profileID: profileIDString, windowID: windowID
         ) { _, _ in
-          continuation.resume()
+          done()
         }
       }
     }
 
-    /// Validates `press` key names and modifier lists, rejecting ALL `+`/`-` chord tokens and
-    /// standalone command/meta/OS/super/win aliases, and maps allowed non-command modifiers to
-    /// CDP bitmask values (`Alt=1`, `Ctrl=2`, `Shift=8`).
+    private static func containsForbiddenCommandScalar(_ value: String) -> Bool {
+      value.unicodeScalars.contains { scalar in
+        scalar.value == 0x2318 || scalar.value == 0xE03D || scalar.value == 0xE053
+      }
+    }
+
+    private static func isKeyChordSeparator(_ ch: Character) -> Bool {
+      ch == "+" || ch == "-" || ch == "_" || ch == "," || ch.isWhitespace
+    }
+
+    private static func splitKeyTokens(_ value: String) -> [String] {
+      value.split(whereSeparator: isKeyChordSeparator).map(String.init)
+    }
+
+    /// Validates `press` key names and modifier lists, rejecting ALL command/meta/OS/super/win
+    /// aliases (including WebDriver PUA Meta scalars `\u{E03D}`/`\u{E053}`), rejecting chords in
+    /// `key` (split on `+`, `-`, `_`, `,`, whitespace), and mapping allowed non-command modifiers
+    /// passed via `--modifiers` to CDP bitmask values (`Alt=1`, `Ctrl=2`, `Shift=8`).
     private static func validatePressKeyAndModifiers(
       key: String, modifiers: [String]
     ) throws -> (cdpBitmask: Int, normalizedNames: [String]) {
       let loweredKey = key.lowercased()
-      let keyTokens = loweredKey.split { $0 == "+" || $0 == "-" }.map {
-        String($0).trimmingCharacters(in: .whitespacesAndNewlines)
-      }
-      if loweredKey.contains("⌘")
+      let keyTokens = splitKeyTokens(loweredKey)
+      if containsForbiddenCommandScalar(key)
         || forbiddenCommandKeyTokens.contains(loweredKey)
         || keyTokens.contains(where: { forbiddenCommandKeyTokens.contains($0) })
       {
         throw AgentControlError.invalidArgument(
           "Command/Meta modifier key events are not supported; click the target button instead.")
+      }
+      if key.count > 1, key.contains(where: isKeyChordSeparator) {
+        throw AgentControlError.invalidArgument(
+          "Key chords are not supported in 'key'; pass a single key name and use '--modifiers' for allowed non-command modifiers."
+        )
       }
 
       var cdpBitmask = 0
@@ -1249,10 +1307,8 @@
         let trimmed = rawMod.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { continue }
         let lowered = trimmed.lowercased()
-        let modTokens = lowered.split { $0 == "+" || $0 == "-" }.map {
-          String($0).trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        if lowered.contains("⌘")
+        let modTokens = splitKeyTokens(lowered)
+        if containsForbiddenCommandScalar(trimmed)
           || forbiddenCommandKeyTokens.contains(lowered)
           || modTokens.contains(where: { forbiddenCommandKeyTokens.contains($0) })
         {
@@ -1359,9 +1415,19 @@
         tag: dict["tag"] as? String ?? "",
         name: dict["name"] as? String ?? "",
         inputType: dict["inputType"] as? String,
+        autocomplete: dict["autocomplete"] as? String,
         href: dict["href"] as? String,
         formAction: dict["formAction"] as? String,
+        formMethod: dict["formMethod"] as? String,
+        formRole: dict["formRole"] as? String,
         buttonType: dict["buttonType"] as? String,
+        hasFileInputInForm: dict["hasFileInputInForm"] as? Bool ?? false,
+        hasCredentialFieldInForm: dict["hasCredentialFieldInForm"] as? Bool ?? false,
+        hasMultilineComposer: dict["hasMultilineComposer"] as? Bool ?? false,
+        isInAlertDialog: dict["isInAlertDialog"] as? Bool ?? false,
+        isDestructiveStyled: dict["isDestructiveStyled"] as? Bool ?? false,
+        hasNonSearchInputsInForm: dict["hasNonSearchInputsInForm"] as? Bool ?? false,
+        isSameOriginSearchForm: dict["isSameOriginSearchForm"] as? Bool ?? false,
         isSensitive: dict["isSensitive"] as? Bool ?? false,
         rect: AgentElementRect(
           x: Self.doubleValue(rectDict["x"]),

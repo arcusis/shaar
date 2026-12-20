@@ -481,6 +481,10 @@
       guard !rawPath.isEmpty, !rawPath.contains("\0"), (rawPath as NSString).isAbsolutePath else {
         throw AgentControlError.invalidArgument("Download destination path is invalid.")
       }
+      guard !rawPath.split(separator: "/").contains("..") else {
+        throw AgentControlError.invalidArgument(
+          "Download destination path must not contain '..' traversal segments.")
+      }
       let filename = destinationURL.lastPathComponent
       guard !filename.isEmpty, filename != ".", filename != ".." else {
         throw AgentControlError.invalidArgument("Download destination filename is invalid.")
@@ -590,6 +594,9 @@
     }
 
     private static func hasDisallowedSymlinkAncestor(_ path: String) -> Bool {
+      if path.split(separator: "/").contains("..") {
+        return true
+      }
       let standardized = URL(filePath: path).standardizedFileURL.path
       let parts = standardized.split(separator: "/").map(String.init)
       var current = ""

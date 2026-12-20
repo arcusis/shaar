@@ -794,6 +794,44 @@
           atPath: attackerDir.appendingPathComponent("ai-control").path))
     }
 
+    @Test func dotDotTraversalThroughSymlinkAncestorRefusesBeforeCreateDirectory() throws {
+      let baseDir = try makeTempDirectory()
+      defer { try? FileManager.default.removeItem(at: baseDir) }
+
+      let victimRoot = baseDir.appendingPathComponent("victim-root", isDirectory: true)
+      let victimSub = victimRoot.appendingPathComponent("sub", isDirectory: true)
+      try FileManager.default.createDirectory(
+        at: victimSub, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+      let evilSymlink = baseDir.appendingPathComponent("evil_symlink")
+      try FileManager.default.createSymbolicLink(at: evilSymlink, withDestinationURL: victimSub)
+
+      let traversedURL = URL(
+        fileURLWithPath: "\(evilSymlink.path)/../escaped-store", isDirectory: true)
+      let provider = InMemoryAgentIntegrityKeyProvider()
+      let store = AgentControlStore(directoryURL: traversedURL, keyProvider: provider)
+
+      do {
+        try store.grantApproval(
+          AgentPersistentApproval(
+            peerKey: Self.verifiedPeerKey,
+            profileID: UUID(),
+            level: .read,
+            displayName: "Example Client"
+          )
+        )
+        Issue.record("Expected symlinkRefused for '..' traversal through symlink ancestor")
+      } catch let error as AgentControlStoreError {
+        if case .symlinkRefused = error {
+          // Expected.
+        } else {
+          Issue.record("Unexpected error: \(error)")
+        }
+      }
+      #expect(
+        !FileManager.default.fileExists(
+          atPath: victimRoot.appendingPathComponent("escaped-store").path))
+    }
+
     @Test func keychainServiceNameIsScopedByChannelAndBundleIdentifier() {
       #expect(
         KeychainAgentIntegrityKeyProvider.serviceName(for: .stable)

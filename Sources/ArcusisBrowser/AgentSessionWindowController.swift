@@ -291,6 +291,7 @@
     private var windowObservers: [NSObjectProtocol] = []
     private var activeOperationCancels: [UUID: () -> Void] = [:]
     private(set) var agentOwnedTabIDs: Set<UUID> = []
+    private(set) var blockedTabIDs: Set<String> = []
     private(set) var isClosed = false
     private(set) var isRevoked = false
     private(set) var stopReason: AgentStopReason?
@@ -496,6 +497,28 @@
       agentOwnedTabIDs.contains(tabID)
     }
 
+    func isTabBlocked(_ tabID: UUID) -> Bool {
+      let raw = tabID.uuidString
+      return blockedTabIDs.contains(raw) || blockedTabIDs.contains(raw.uppercased())
+    }
+
+    func isTabBlocked(_ tabIDString: String) -> Bool {
+      let trimmed = tabIDString.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !trimmed.isEmpty else { return false }
+      return blockedTabIDs.contains(trimmed) || blockedTabIDs.contains(trimmed.uppercased())
+    }
+
+    private func markTabBlocked(_ tabIDString: String) {
+      let trimmed = tabIDString.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !trimmed.isEmpty else { return }
+      blockedTabIDs.insert(trimmed)
+      blockedTabIDs.insert(trimmed.uppercased())
+      if let parsed = UUID(uuidString: trimmed) {
+        blockedTabIDs.insert(parsed.uuidString)
+        agentOwnedTabIDs.remove(parsed)
+      }
+    }
+
     /// Shows or raises the agent window without stealing keyboard focus or activating the app.
     func presentWithoutStealingFocus() {
       guard !isRevoked, !isClosed, presentsWindows else { return }
@@ -534,10 +557,12 @@
         parsedProfileID == boundProfileID,
         targetWindowID == windowID
       else {
+        markTabBlocked(tabID)
         deferDiscardTab(tabID)
         return false
       }
       if let urlString, !AgentWindowURLPolicy.isAllowedPopupURL(urlString) {
+        markTabBlocked(tabID)
         deferDiscardTab(tabID)
         return false
       }
@@ -607,6 +632,7 @@
       // C2: Suppress focus stealing on page self-focus / PiP Back-to-Tab requests.
       client.onTabActivationRequest = { [weak self] identity, _ in
         guard let self, !self.isRevoked, !self.isClosed,
+          !self.isTabBlocked(identity),
           let tabID = UUID(uuidString: identity),
           self.engine.liveTabs.contains(tabID),
           self.events.runtime.windowID(forTabID: identity) == self.windowID
@@ -623,6 +649,7 @@
           parsedProfile == self.boundProfileID,
           AgentWindowURLPolicy.isAllowedPopupURL(address)
         else {
+          self.markTabBlocked(identity)
           self.deferDiscardTab(identity)
           return
         }
@@ -653,8 +680,12 @@
       let engineTabChanged = client.onTabChanged
       client.onTabChanged = { [weak self] identity, address, title, loading, back, forward in
         guard let self, !self.isRevoked, !self.isClosed else { return }
+        if self.isTabBlocked(identity) {
+          return
+        }
         let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty, !AgentWindowURLPolicy.isAllowedPopupURL(trimmed) {
+          self.markTabBlocked(identity)
           if let tabID = UUID(uuidString: identity) {
             self.onDocumentNavigated?(tabID)
           }

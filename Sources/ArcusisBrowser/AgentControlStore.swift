@@ -1333,6 +1333,9 @@
       guard !rawPath.isEmpty, rawPath.hasPrefix("/"), !rawPath.utf8.contains(0) else {
         throw AgentControlStoreError.directoryOpenFailed(errno: EINVAL)
       }
+      if rawPath.split(separator: "/").contains("..") {
+        throw AgentControlStoreError.symlinkRefused(rawPath)
+      }
       let standardized = URL(fileURLWithPath: rawPath).standardizedFileURL.path
       let parts = standardized.split(separator: "/").map(String.init)
       var current = ""

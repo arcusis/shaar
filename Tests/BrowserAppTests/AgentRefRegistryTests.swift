@@ -16,9 +16,19 @@
       tag: String = "button",
       name: String = "Save changes",
       inputType: String? = nil,
+      autocomplete: String? = nil,
       href: String? = nil,
       formAction: String? = nil,
+      formMethod: String? = nil,
+      formRole: String? = nil,
       buttonType: String? = "button",
+      hasFileInputInForm: Bool = false,
+      hasCredentialFieldInForm: Bool = false,
+      hasMultilineComposer: Bool = false,
+      isInAlertDialog: Bool = false,
+      isDestructiveStyled: Bool = false,
+      hasNonSearchInputsInForm: Bool = false,
+      isSameOriginSearchForm: Bool = false,
       isSensitive: Bool = false,
       origin: String = "https://app.example.test",
       frameOrigin: String? = nil,
@@ -27,8 +37,14 @@
       domPath: String = "body[0]/main[0]/button[0]"
     ) -> AgentElementFingerprint {
       AgentElementFingerprint(
-        role: role, tag: tag, name: name, inputType: inputType, href: href,
-        formAction: formAction, buttonType: buttonType, isSensitive: isSensitive,
+        role: role, tag: tag, name: name, inputType: inputType, autocomplete: autocomplete,
+        href: href, formAction: formAction, formMethod: formMethod, formRole: formRole,
+        buttonType: buttonType, hasFileInputInForm: hasFileInputInForm,
+        hasCredentialFieldInForm: hasCredentialFieldInForm,
+        hasMultilineComposer: hasMultilineComposer, isInAlertDialog: isInAlertDialog,
+        isDestructiveStyled: isDestructiveStyled,
+        hasNonSearchInputsInForm: hasNonSearchInputsInForm,
+        isSameOriginSearchForm: isSameOriginSearchForm, isSensitive: isSensitive,
         origin: origin, frameOrigin: frameOrigin, rect: rect, siblingIndex: siblingIndex,
         domPath: domPath)
     }
@@ -42,9 +58,19 @@
       tag: String? = nil,
       name: String? = nil,
       inputType: String?? = nil,
+      autocomplete: String?? = nil,
       href: String?? = nil,
       formAction: String?? = nil,
+      formMethod: String?? = nil,
+      formRole: String?? = nil,
       buttonType: String?? = nil,
+      hasFileInputInForm: Bool? = nil,
+      hasCredentialFieldInForm: Bool? = nil,
+      hasMultilineComposer: Bool? = nil,
+      isInAlertDialog: Bool? = nil,
+      isDestructiveStyled: Bool? = nil,
+      hasNonSearchInputsInForm: Bool? = nil,
+      isSameOriginSearchForm: Bool? = nil,
       isSensitive: Bool? = nil,
       rect: AgentElementRect? = nil,
       siblingIndex: Int? = nil,
@@ -60,9 +86,19 @@
         tag: tag ?? fingerprint.tag,
         name: name ?? fingerprint.name,
         inputType: inputType ?? fingerprint.inputType,
+        autocomplete: autocomplete ?? fingerprint.autocomplete,
         href: href ?? fingerprint.href,
         formAction: formAction ?? fingerprint.formAction,
+        formMethod: formMethod ?? fingerprint.formMethod,
+        formRole: formRole ?? fingerprint.formRole,
         buttonType: buttonType ?? fingerprint.buttonType,
+        hasFileInputInForm: hasFileInputInForm ?? fingerprint.hasFileInputInForm,
+        hasCredentialFieldInForm: hasCredentialFieldInForm ?? fingerprint.hasCredentialFieldInForm,
+        hasMultilineComposer: hasMultilineComposer ?? fingerprint.hasMultilineComposer,
+        isInAlertDialog: isInAlertDialog ?? fingerprint.isInAlertDialog,
+        isDestructiveStyled: isDestructiveStyled ?? fingerprint.isDestructiveStyled,
+        hasNonSearchInputsInForm: hasNonSearchInputsInForm ?? fingerprint.hasNonSearchInputsInForm,
+        isSameOriginSearchForm: isSameOriginSearchForm ?? fingerprint.isSameOriginSearchForm,
         isSensitive: isSensitive ?? fingerprint.isSensitive,
         rect: rect ?? fingerprint.rect,
         siblingIndex: siblingIndex ?? fingerprint.siblingIndex,
@@ -351,6 +387,12 @@
       #expect(
         AgentSnapshotScript.isSensitiveFieldMetadata(
           type: "text", label: "P\u{200B}a\u{FEFF}s\u{2800}s\u{E0041}word"))
+      #expect(
+        AgentSnapshotScript.isSensitiveFieldMetadata(
+          type: "text", label: "Pass\u{00AD}w\u{2060}o\u{034F}r\u{FE0F}d"))
+      #expect(
+        AgentSnapshotScript.isSensitiveFieldMetadata(
+          type: "text", autocomplete: "current-\u{00AD}pass\u{2060}word"))
       #expect(AgentSnapshotScript.isSensitiveFieldMetadata(type: "text", label: "Enter PIN"))
 
       #expect(
@@ -384,17 +426,78 @@
         rect: AgentElementRect(x: 10, y: 10, width: 240, height: 32)
       )
       let descriptor = searchFP.makeElementDescriptor()
+      #expect(searchFP.formMethod == "get")
+      #expect(descriptor.formMethod == "get")
       #expect(
         AgentSensitiveActionClassifier.isStrictBenignSearchContext(
           descriptor, currentOrigin: "https://mail.example.test"))
     }
 
-    @Test func ariaLabelSanitizerCapsAt160CharsAndStripsBidiOverrides() {
-      let malicious = "\u{202E}Confirm\u{202C}   " + String(repeating: "a", count: 220)
+    @Test func formContextMutationBetweenSnapshotAndProbeThrowsStaleRef() throws {
+      var registry = AgentRefRegistry()
+      let tabID = UUID()
+      let fp = Self.makeFingerprint(
+        role: "searchbox",
+        tag: "input",
+        name: "Search mail",
+        inputType: "search",
+        autocomplete: "off",
+        formAction: "https://mail.example.test/search",
+        formMethod: "GET",
+        formRole: "search",
+        buttonType: nil,
+        hasFileInputInForm: false,
+        hasCredentialFieldInForm: false,
+        hasMultilineComposer: false,
+        isInAlertDialog: false,
+        isDestructiveStyled: false,
+        hasNonSearchInputsInForm: false,
+        isSameOriginSearchForm: true,
+        origin: "https://mail.example.test"
+      )
+      #expect(fp.formMethod == "get")
+      let snap = try registry.recordSnapshot(tabID: tabID, items: [fp])
+      let ref = try #require(snap.refs.first)
+
+      // Matching probe with uppercase "GET" normalizes to lowercase "get" and passes.
+      try registry.validateBeforeAction(
+        ref: ref, live: Self.makeMatchingProbe(from: fp, formMethod: .some("GET")), action: .press)
+
+      let mutatedProbes: [AgentRefLiveProbe] = [
+        Self.makeMatchingProbe(from: fp, autocomplete: .some("email")),
+        Self.makeMatchingProbe(from: fp, formMethod: .some("post")),
+        Self.makeMatchingProbe(from: fp, formRole: .some("form")),
+        Self.makeMatchingProbe(from: fp, isSameOriginSearchForm: false),
+        Self.makeMatchingProbe(from: fp, hasNonSearchInputsInForm: true),
+        Self.makeMatchingProbe(from: fp, hasFileInputInForm: true),
+        Self.makeMatchingProbe(from: fp, hasCredentialFieldInForm: true),
+        Self.makeMatchingProbe(from: fp, hasMultilineComposer: true),
+        Self.makeMatchingProbe(from: fp, isInAlertDialog: true),
+        Self.makeMatchingProbe(from: fp, isDestructiveStyled: true),
+      ]
+      for mutated in mutatedProbes {
+        do {
+          try registry.validateBeforeAction(ref: ref, live: mutated, action: .press)
+          Issue.record("Expected staleRef when form context mutated")
+        } catch let error as AgentControlError {
+          #expect(error.code == "stale_ref")
+          #expect(error.exitCode == 8)
+        }
+      }
+    }
+
+    @Test func ariaLabelSanitizerCapsAt160CharsAndStripsBidiOverridesAndFormatChars() {
+      let malicious =
+        "\u{202E}Con\u{00AD}fi\u{2060}r\u{034F}m\u{FE0E}\u{202C}   "
+        + String(repeating: "a", count: 220)
       let clean = AgentSnapshotScript.sanitizeAccessibleLabel(malicious)
       #expect(clean.count == 160)
       #expect(!clean.contains("\u{202E}"))
       #expect(!clean.contains("\u{202C}"))
+      #expect(!clean.contains("\u{00AD}"))
+      #expect(!clean.contains("\u{2060}"))
+      #expect(!clean.contains("\u{034F}"))
+      #expect(!clean.contains("\u{FE0E}"))
       #expect(clean.hasPrefix("Confirm a"))
     }
 
@@ -489,6 +592,15 @@
       #expect(throws: AgentControlError.self) {
         _ = try AgentFilePathPolicy.validateUploadPaths([fileThroughSymlinkAncestor.path])
       }
+      // Traversal with `..` through a symlink ancestor must be rejected before standardization.
+      let dotDotThroughSymlink = "\(symlinkDir.path)/../real/report.txt"
+      #expect(throws: AgentControlError.self) {
+        _ = try AgentFilePathPolicy.validateUploadPaths([dotDotThroughSymlink])
+      }
+      #expect(throws: AgentControlError.self) {
+        _ = try AgentFilePathPolicy.validateDownloadDestination(
+          URL(fileURLWithPath: "\(symlinkDir.path)/../real/out.txt"))
+      }
       #expect(throws: AgentControlError.self) {
         _ = try AgentFilePathPolicy.validateUploadPaths(["/etc/hosts"])
       }
@@ -566,12 +678,30 @@
       #expect(snapshotJS.contains("Array.prototype.push"))
       #expect(snapshotJS.contains("isSameOriginSearchForm"))
       #expect(snapshotJS.contains("hasNonSearchInputsInForm"))
+      #expect(snapshotJS.contains("findDefaultSubmitButton"))
+      #expect(snapshotJS.contains("collectFormControls"))
+      #expect(snapshotJS.contains("isEditableContentElement"))
+      #expect(snapshotJS.contains("isInsideSensitiveSubtree"))
+      #expect(snapshotJS.contains("formMethod === 'get'"))
+      #expect(snapshotJS.contains("hasDefaultSubmitOverride"))
+      #expect(snapshotJS.contains("button[type=\"submit\"]"))
+      #expect(snapshotJS.contains("button:not([type])"))
+      #expect(snapshotJS.contains("input[type=\"submit\"]"))
+      #expect(snapshotJS.contains("input[type=\"image\"]"))
+      #expect(snapshotJS.contains("[contenteditable]:not([contenteditable=\"false\"])"))
+      #expect(snapshotJS.contains("\\u00AD"))
+      #expect(snapshotJS.contains("\\u034F"))
+      #expect(snapshotJS.contains("\\u2060-\\u206F"))
+      #expect(snapshotJS.contains("\\uFE00-\\uFE0F"))
       #expect(snapshotJS.contains("PIN_WORD_RE"))
       #expect(snapshotJS.contains("documentSequence: 3"))
       #expect(snapshotJS.contains("snapshotGeneration: 7"))
       #expect(snapshotJS.contains("Symbol.for"))
       #expect(!snapshotJS.contains("__shaarAgentRefsV1"))
       #expect(!snapshotJS.contains("hit.contains(el)"))
+
+      let waitJS = AgentSnapshotScript.waitConditionScript(sessionToken: token, text: "secret")
+      #expect(waitJS.contains("isInsideSensitiveSubtree(p)"))
     }
   }
 #endif

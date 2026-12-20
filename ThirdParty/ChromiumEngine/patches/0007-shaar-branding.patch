@@ -30,10 +30,9 @@
      outputs = [ "$root_out_dir/MINIBRANCH" ]
    }
  } else if (is_mac) {
--  chrome_helper_name = chrome_product_full_name + " Helper"
+   chrome_helper_name = chrome_product_full_name + " Helper"
 -  chrome_framework_name = chrome_product_full_name + " Framework"
-+  # Keep the framework and helper binary paths stable for the Shaar loader.
-+  chrome_helper_name = "Chromium Helper"
++  # Keep the framework binary path stable for the Shaar loader.
 +  chrome_framework_name = "Chromium Framework"
    chrome_framework_version = chrome_version_full
  
@@ -41,26 +40,7 @@
 
 --- a/chrome/common/chrome_constants.cc
 +++ b/chrome/common/chrome_constants.cc
-@@ -39,7 +39,7 @@
- const base::FilePath::CharType kBrowserProcessExecutableName[] =
-     FPL(PRODUCT_FULLNAME_STRING);
- const base::FilePath::CharType kHelperProcessExecutableName[] =
--    FPL(PRODUCT_FULLNAME_STRING " Helper");
-+    FPL("Chromium Helper");
- #elif BUILDFLAG(IS_ANDROID)
- // NOTE: Keep it synced with the process names defined in AndroidManifest.xml.
- const base::FilePath::CharType kBrowserProcessExecutableName[] = FPL("chrome");
-@@ -69,8 +69,7 @@
- const base::FilePath::CharType kChromiumBrowserProcessExecutablePath[] =
-     FPL("Chromium.app/Contents/MacOS/Chromium");
- const base::FilePath::CharType kHelperProcessExecutablePath[] =
--    FPL(PRODUCT_FULLNAME_STRING
--        " Helper.app/Contents/MacOS/" PRODUCT_FULLNAME_STRING " Helper");
-+    FPL("Chromium Helper.app/Contents/MacOS/Chromium Helper");
- #elif BUILDFLAG(IS_ANDROID)
- const base::FilePath::CharType kBrowserProcessExecutablePath[] = FPL("chrome");
- const base::FilePath::CharType kHelperProcessExecutablePath[] = FPL("chrome");
-@@ -81,9 +80,9 @@
+@@ -81,9 +81,9 @@
  
  #if BUILDFLAG(IS_MAC)
  const base::FilePath::CharType kFrameworkName[] =

@@ -51,22 +51,22 @@ LOCAL_NETWORK_USAGE_DESCRIPTIONS = {
 }
 LOCAL_NETWORK_USAGE_DESCRIPTION = LOCAL_NETWORK_USAGE_DESCRIPTIONS["en"]
 SHAAR_ICON = SCRIPT_REPO / "Resources/Branding/Shaar.icns"
-HELPER_PREFIXES = ("Chromium Helper", "Shaar Helper")
+HELPER_PREFIXES = ("Shaar Helper", "Chromium Helper")
 HELPERS = {
-    "Chromium Helper.app": ("com.arcusis.shaar.helper", "Chromium Helper"),
-    "Chromium Helper (GPU).app": ("com.arcusis.shaar.helper.gpu", "Chromium Helper (GPU)"),
-    "Chromium Helper (Renderer).app": ("com.arcusis.shaar.helper.renderer", "Chromium Helper (Renderer)"),
-    "Chromium Helper (Alerts).app": ("com.arcusis.shaar.helper.alerts", "Chromium Helper (Alerts)"),
-    "Chromium Helper (Aperitif).app": ("com.arcusis.shaar.helper.aperitif", "Chromium Helper (Aperitif)"),
-    "Chromium Helper (Aperitif GPU).app": ("com.arcusis.shaar.helper.aperitif.gpu", "Chromium Helper (Aperitif GPU)"),
-    "Chromium Helper (Aperitif Renderer).app": ("com.arcusis.shaar.helper.aperitif.renderer", "Chromium Helper (Aperitif Renderer)"),
-    "Chromium Helper (Aperitif Alerts).app": ("com.arcusis.shaar.helper.aperitif.alerts", "Chromium Helper (Aperitif Alerts)"),
+    "Shaar Helper.app": ("com.arcusis.shaar.helper", "Shaar Helper"),
+    "Shaar Helper (GPU).app": ("com.arcusis.shaar.helper.gpu", "Shaar Helper (GPU)"),
+    "Shaar Helper (Renderer).app": ("com.arcusis.shaar.helper.renderer", "Shaar Helper (Renderer)"),
+    "Shaar Helper (Alerts).app": ("com.arcusis.shaar.helper.alerts", "Shaar Helper (Alerts)"),
+    "Shaar Helper (Aperitif).app": ("com.arcusis.shaar.helper.aperitif", "Shaar Helper (Aperitif)"),
+    "Shaar Helper (Aperitif GPU).app": ("com.arcusis.shaar.helper.aperitif.gpu", "Shaar Helper (Aperitif GPU)"),
+    "Shaar Helper (Aperitif Renderer).app": ("com.arcusis.shaar.helper.aperitif.renderer", "Shaar Helper (Aperitif Renderer)"),
+    "Shaar Helper (Aperitif Alerts).app": ("com.arcusis.shaar.helper.aperitif.alerts", "Shaar Helper (Aperitif Alerts)"),
 }
 # bundle-app.sh gives only these notification services the product name and app.icns.
 # The normal helper name/icon contract remains strict for every other bundle.
 ALERT_SERVICE_HELPERS = {
-    "Chromium Helper (Alerts).app": "com.arcusis.shaar.helper.alerts",
-    "Chromium Helper (Aperitif Alerts).app": "com.arcusis.shaar.helper.aperitif.alerts",
+    "Shaar Helper (Alerts).app": "com.arcusis.shaar.helper.alerts",
+    "Shaar Helper (Aperitif Alerts).app": "com.arcusis.shaar.helper.aperitif.alerts",
 }
 PLAIN_APERITIF_HELPERS = {
     "Chromium Helper (Aperitif).app",
@@ -75,17 +75,17 @@ PLAIN_APERITIF_HELPERS = {
 
 
 def _helpers_for_prefix(prefix: str) -> tuple[dict[str, tuple[str, str]], dict[str, str]]:
-    if prefix == "Chromium Helper":
+    if prefix == "Shaar Helper":
         return HELPERS, ALERT_SERVICE_HELPERS
     helpers = {
-        name.replace("Chromium Helper", prefix, 1): (
+        name.replace("Shaar Helper", prefix, 1): (
             identifier,
-            executable.replace("Chromium Helper", prefix, 1),
+            executable.replace("Shaar Helper", prefix, 1),
         )
         for name, (identifier, executable) in HELPERS.items()
     }
     alerts = {
-        name.replace("Chromium Helper", prefix, 1): identifier
+        name.replace("Shaar Helper", prefix, 1): identifier
         for name, identifier in ALERT_SERVICE_HELPERS.items()
     }
     return helpers, alerts
@@ -609,7 +609,7 @@ def _widevine_additions(payload, framework: Path, inventory: dict, base: str) ->
 
 
 def _signed_packaging(payload, framework: Path, version: str, nested: dict,
-                      helper_prefix: str = "Chromium Helper"):
+                      helper_prefix: str = "Shaar Helper"):
     """Replay rebrand-engine-framework.py and bundle-app.sh's Alerts customization."""
     expected_helpers, alert_service_helpers = _helpers_for_prefix(helper_prefix)
     inventory = payload._framework_inventory(framework)

@@ -40,5 +40,5 @@ Each Shaar panel lives in
 The macOS embedding path releases Chromium Views ownership before attaching a
 selected page to Shaar. `patches/0008-native-cocoa-display.patch` restores Cocoa
 compositing after that release; its [license and notices](notices/README.md) ship
-inside the framework. Helper display names and icons are Shaar branded while
-framework/helper binary paths stay stable for the loader.
+inside the framework. Helper bundles, display names and icons are Shaar branded
+while the framework binary path stays stable for the loader.

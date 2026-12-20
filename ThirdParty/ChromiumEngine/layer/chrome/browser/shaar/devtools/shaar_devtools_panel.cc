@@ -840,11 +840,15 @@ void ClosePanelLeaseForTab(content::WebContents* contents) {
 }
 
 void ClosePanelLeasesForEngine(shaar_engine* engine) {
-  for (auto it = Leases().begin(); it != Leases().end();) {
-    PanelClient* lease = it->second;
-    ++it;
+  std::vector<content::WebContents*> keys;
+  for (const auto& [contents, lease] : Leases()) {
     if (lease->engine() == engine)
-      lease->Close();
+      keys.push_back(contents);
+  }
+  for (content::WebContents* contents : keys) {
+    auto found = Leases().find(contents);
+    if (found != Leases().end() && found->second->engine() == engine)
+      found->second->Close();
   }
 }
 

@@ -19,7 +19,9 @@ final class BrowserRuntimeEvents {
   /// True while Sparkle's Install and Relaunch quits the app. Every window's engine reads it, so
   /// main, mini and sign-in windows all show Shaar's update sheet.
   var isUpdateRelaunchPending: () -> Bool = { false }
-  var onWindowRequest: (@MainActor @Sendable (String, String, Bool) -> String?)? {
+  var onWindowRequest:
+    (@MainActor @Sendable (String, String, Bool, ARCRequestedWindowBounds?) -> String?)?
+  {
     didSet { runtime.onWindowRequest = onWindowRequest }
   }
   var onWindowShowRequest: (@MainActor @Sendable (String, Bool) -> Void)? {
@@ -77,6 +79,13 @@ final class BrowserRuntimeEvents {
       }
       self.onNewTabWillAdopt?(id, profile, opener)
       client.onNewTab?(id, profile, address, opener, foreground)
+    }
+    runtime.onUnhandledFileDrop = { [weak self] windowID, tabID, urls, foreground in
+      guard let self, self.router.isQuitting == false else { return }
+      guard self.runtime.windowID(forTabID: tabID) == windowID,
+        let client = self.tabClient(tabID), client.windowID == windowID
+      else { return }
+      client.onUnhandledFileDrop?(windowID, tabID, urls, foreground)
     }
     runtime.onFindResult = { [weak self] id, token, count, active, final in
       self?.tabClient(id)?.onFindResult?(id, token, count, active, final)
@@ -366,11 +375,12 @@ final class BrowserRuntimeEvents {
 
   /// `devices` names the camera and microphone the site uses; nil IDs keep the system default.
   func resolveMedia(
-    _ id: String, windowID: String, accepted: Bool, devices: MediaDeviceChoice = MediaDeviceChoice()
+    _ id: String, windowID: String, decision: WebsitePermissionDecision,
+    devices: MediaDeviceChoice = MediaDeviceChoice()
   ) {
     guard router.consume(.media, id: id, windowID: windowID) else { return }
-    runtime.resolveWebsiteMediaRequestID(
-      id, accepted: accepted, audioDeviceID: devices.microphoneID,
+    runtime.resolveWebsitePermissionRequestID(
+      id, decision: decision.rawValue, audioDeviceID: devices.microphoneID,
       videoDeviceID: devices.cameraID)
   }
 

@@ -36,6 +36,8 @@ enum BrowserChromeLayout {
   static let toolbarRowHeight: CGFloat = 34
   /// Tallest toolbar control; a titlebar row is never shorter than this.
   static let toolbarControlHeight: CGFloat = 28
+  /// Below this width, which only popups reach, the titlebar row keeps room for the address.
+  static let compactTitlebarRowWidth: CGFloat = 600
   /// Space between the traffic lights and the first control of the titlebar row.
   static let trafficLightsClearance: CGFloat = 9
   /// The page toolbar row plus the divider beneath it, inside the page card.
@@ -109,6 +111,16 @@ enum BrowserChromeLayout {
     return CGRect(
       x: x, y: contentTop, width: max(0, size.width - sidebar - 2 * pageInset),
       height: max(0, size.height - contentTop - pageInset))
+  }
+
+  /// Everything around the web content of a window whose sidebar is hidden: the titlebar row and
+  /// the page card's insets. A window of this size plus a page's size shows the page at that size.
+  static func popupChromeSize(titlebarHeight: CGFloat) -> CGSize {
+    let contentTop = webContentTop(
+      placement: .titlebar,
+      titlebarRowOverflow: titlebarRowOverflow(titlebarHeight: titlebarHeight))
+    return CGSize(
+      width: 2 * pageCardInset, height: titlebarHeight + contentTop + pageCardInset)
   }
 
   /// Top of the web content below the titlebar safe area: the page card inset, plus whatever

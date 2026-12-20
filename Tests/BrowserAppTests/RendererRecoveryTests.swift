@@ -99,7 +99,7 @@ struct RendererRecoveryTests {
       )
     }
     var decisions: [Bool] = []
-    store.onWebsitePermissionDecision = { _, accepted in decisions.append(accepted) }
+    store.onWebsitePermissionDecision = { _, decision in decisions.append(decision.isAllowed) }
     for request in requests { #expect(store.requestWebsitePermission(request)) }
     store.nativeRendererGone(tab.id, profileID: space.profileID, status: "crashed", exitCode: 1)
     #expect(

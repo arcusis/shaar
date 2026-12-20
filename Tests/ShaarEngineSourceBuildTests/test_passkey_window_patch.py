@@ -26,6 +26,15 @@ class PasskeyWindowPatchTests(unittest.TestCase):
     def test_branding_patch_sets_the_engine_team_id(self):
         self.assertIn("-MAC_TEAM_ID=\n+MAC_TEAM_ID=F9Z784RA6D\n", BRANDING.read_text())
 
+    def test_branding_patch_uses_shaar_helper_bundles_and_keeps_framework_path(self):
+        source = BRANDING.read_text()
+        self.assertIn("+PRODUCT_FULLNAME=Shaar\n", source)
+        self.assertIn(' chrome_helper_name = chrome_product_full_name + " Helper"\n', source)
+        self.assertIn('+  chrome_framework_name = "Chromium Framework"\n', source)
+        self.assertNotIn('chrome_helper_name = "Chromium Helper"', source)
+        self.assertNotIn("kHelperProcessExecutableName", source)
+        self.assertNotIn("kHelperProcessExecutablePath", source)
+
 
 if __name__ == "__main__":
     unittest.main()

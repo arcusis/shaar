@@ -202,7 +202,9 @@ struct ExternalAppConsentTests {
         permissions: []))
     var accepted: [String] = []
     store.onExternalAppDecision = { id, allow in accepted.append("external:\(id):\(allow)") }
-    store.onWebsitePermissionDecision = { id, allow in accepted.append("media:\(id):\(allow)") }
+    store.onWebsitePermissionDecision = { id, decision in
+      accepted.append("media:\(id):\(decision.isAllowed)")
+    }
     store.onInstallDecision = { id, allow in accepted.append("install:\(id):\(allow)") }
     #expect(store.requestExternalApp(external))
     #expect(store.requestWebsitePermission(media))

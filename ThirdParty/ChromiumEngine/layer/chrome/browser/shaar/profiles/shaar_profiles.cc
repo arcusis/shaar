@@ -100,11 +100,7 @@ void CompleteProfileDeletion(shaar_engine* engine,
   auto found = profiles.find({engine, id});
   if (found == profiles.end() || !found->second->deleting)
     return;
-  const std::string payload = success
-                                  ? "{\"kind\":\"deleted\",\"schemaVersion\":1}"
-                                  : "{\"kind\":\"delete_failed\",\"schemaVersion\":1}";
-  shaar::EmitEvent(engine, SHAAR_EVENT_PROFILE, {id.data(), id.size()}, {}, {}, {},
-                   {payload.data(), payload.size()});
+  const std::string profile_id = id;
   if (success) {
     RetiredProfiles().push_back(std::move(found->second));
     profiles.erase(found);
@@ -113,6 +109,12 @@ void CompleteProfileDeletion(shaar_engine* engine,
     found->second->deleting = false;
     found->second->ready = found->second->native != nullptr;
   }
+  const std::string payload = success
+                                  ? "{\"kind\":\"deleted\",\"schemaVersion\":1}"
+                                  : "{\"kind\":\"delete_failed\",\"schemaVersion\":1}";
+  shaar::EmitEvent(engine, SHAAR_EVENT_PROFILE,
+                   {profile_id.data(), profile_id.size()}, {}, {}, {},
+                   {payload.data(), payload.size()});
 }
 
 bool TryDeleteProfileDirectoryOnce(const base::FilePath& path) {
@@ -188,6 +190,18 @@ class ProfileServicesImpl final : public shaar::ProfileServices {
                               shaar_profile* handle) override {
     return ResolveProfile(engine, handle) ? std::string_view(handle->id)
                                           : std::string_view();
+  }
+
+  shaar_profile* FindProfileByID(shaar_engine* engine,
+                                 std::string_view id) override {
+    if (!engine || id.empty())
+      return nullptr;
+    auto& profiles = Profiles();
+    auto found = profiles.find({engine, std::string(id)});
+    if (found == profiles.end())
+      return nullptr;
+    shaar_profile* handle = found->second.get();
+    return ResolveProfile(engine, handle) ? handle : nullptr;
   }
 
   KeyedService* GetKeyedService(shaar_engine* engine,
@@ -305,7 +319,9 @@ void OnProfileReady(shaar_profile* handle,
                      {handle->id.data(), handle->id.size()}, {}, {},
                      {}, {payload.data(), payload.size()});
     Reply(callback, context, request_id, SHAAR_CHROMIUM_ERROR, handle->id);
-    for (const auto& waiter : handle->waiters)
+    auto waiters = std::move(handle->waiters);
+    handle->waiters.clear();
+    for (const auto& waiter : waiters)
       Reply(waiter.callback, waiter.context, waiter.request_id,
             SHAAR_CHROMIUM_ERROR, handle->id);
     auto& profiles = Profiles();
@@ -328,7 +344,9 @@ void OnProfileReady(shaar_profile* handle,
     handle->native_observer.StopObserving();
     handle->native = nullptr;
     Reply(callback, context, request_id, SHAAR_NOT_READY, handle->id);
-    for (const auto& waiter : handle->waiters)
+    auto waiters = std::move(handle->waiters);
+    handle->waiters.clear();
+    for (const auto& waiter : waiters)
       Reply(waiter.callback, waiter.context, waiter.request_id,
             SHAAR_NOT_READY, handle->id);
     auto& profiles = Profiles();
@@ -358,9 +376,10 @@ void OnProfileReady(shaar_profile* handle,
   // Keep this below patch 0033's hunk. The reply is what the app waits on.
   ApplyDefaultHttpsOnlyMode(profile);
   Reply(callback, context, request_id, SHAAR_OK, handle->id);
-  for (const auto& waiter : handle->waiters)
-    Reply(waiter.callback, waiter.context, waiter.request_id, SHAAR_OK, handle->id);
+  auto waiters = std::move(handle->waiters);
   handle->waiters.clear();
+  for (const auto& waiter : waiters)
+    Reply(waiter.callback, waiter.context, waiter.request_id, SHAAR_OK, handle->id);
 }
 
 shaar_error_code ReserveAndLoad(shaar_engine* engine,
@@ -738,15 +757,17 @@ extern "C" SHAAR_EXPORT shaar_error_code shaar_profile_close(
   auto& profiles = Profiles();
   auto found = profiles.find({profile->engine, profile->id});
   if (found != profiles.end()) {
-    const std::string payload = "{\"kind\":\"closed\",\"schemaVersion\":1}";
-    shaar::EmitEvent(profile->engine, SHAAR_EVENT_PROFILE,
-                     {profile->id.data(), profile->id.size()}, {}, {},
-                     {}, {payload.data(), payload.size()});
+    shaar_engine* const engine = profile->engine;
+    const std::string profile_id = profile->id;
     found->second->native_observer.StopObserving();
     found->second->native = nullptr;
     found->second->keep_alive.reset();
     RetiredProfiles().push_back(std::move(found->second));
     profiles.erase(found);
+    const std::string payload = "{\"kind\":\"closed\",\"schemaVersion\":1}";
+    shaar::EmitEvent(engine, SHAAR_EVENT_PROFILE,
+                     {profile_id.data(), profile_id.size()}, {}, {},
+                     {}, {payload.data(), payload.size()});
   }
   return Fail(SHAAR_OK, "", error);
 }

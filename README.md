@@ -181,8 +181,8 @@ Every pull request that changes code runs the same checks on GitHub-hosted runne
 
 Planned work is grouped into [GitHub milestones](https://github.com/arcusis/shaar/milestones):
 
-- [Shaar 0.3.5](https://github.com/arcusis/shaar/milestone/6): bug fixes
-- [Shaar 0.4.0](https://github.com/arcusis/shaar/milestone/7): new features, including passkeys from iCloud Keychain in release builds ([#296](https://github.com/arcusis/shaar/issues/296))
+- [Shaar 0.3.5](https://github.com/arcusis/shaar/milestone/6): a large release with bug fixes and new features, including a built-in command line tool for AI agents ([#3999](https://github.com/arcusis/shaar/issues/3999))
+- [Shaar 0.3.6](https://github.com/arcusis/shaar/milestone/7): the release after it, including passkeys from iCloud Keychain in release builds ([#296](https://github.com/arcusis/shaar/issues/296))
 - [Mac App Store 1.0](https://github.com/arcusis/shaar/milestone/8): the Mac App Store edition
 
 ## Contributing

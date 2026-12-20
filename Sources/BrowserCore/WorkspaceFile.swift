@@ -21,13 +21,18 @@ public struct WorkspaceFile: Sendable {
     public let timestamp: Date
     public let windowCount: Int
     public let tabCount: Int
+    public let restorableTabCount: Int
 
-    public init(id: String, url: URL, timestamp: Date, windowCount: Int, tabCount: Int) {
+    public init(
+      id: String, url: URL, timestamp: Date, windowCount: Int, tabCount: Int,
+      restorableTabCount: Int? = nil
+    ) {
       self.id = id
       self.url = url
       self.timestamp = timestamp
       self.windowCount = windowCount
       self.tabCount = tabCount
+      self.restorableTabCount = restorableTabCount ?? tabCount
     }
   }
 
@@ -144,14 +149,51 @@ public struct WorkspaceFile: Sendable {
     return workspace
   }
 
-  /// Returns the richest recent backup that has strictly more open tabs than `current`.
+  /// Returns the recent backup with the most unrestored tabs that also had strictly more open
+  /// tabs than `current`; the newest wins a tie.
   public func bestRecoverableBackup(
     comparedTo current: BrowserWorkspace, maxAge: TimeInterval = recoveryWindow, now: Date = Date()
   ) -> SessionBackup? {
     let currentTabs = current.totalTabCount
     let cutoff = now.addingTimeInterval(-maxAge)
-    return Self.richest(
-      listBackups().filter { $0.timestamp >= cutoff && $0.tabCount > currentTabs })
+    let candidates =
+      listBackups()
+      .filter { $0.timestamp >= cutoff && $0.tabCount > currentTabs }
+      .sorted { lhs, rhs in
+        if lhs.tabCount != rhs.tabCount { return lhs.tabCount > rhs.tabCount }
+        return lhs.timestamp > rhs.timestamp
+      }
+      .prefix(Self.maxRollingBackups)
+    var best: (backup: SessionBackup, unrestored: Int)?
+    for backup in candidates {
+      // Because tabCount >= restorableTabCount, no remaining candidate can beat best.
+      if let currentBest = best {
+        if backup.tabCount < currentBest.unrestored
+          || (backup.tabCount == currentBest.unrestored
+            && backup.timestamp <= currentBest.backup.timestamp)
+        {
+          break
+        }
+      }
+      guard let workspace = try? loadBackup(at: backup.url) else { continue }
+      let unrestored = current.unrestoredTabCount(in: workspace)
+      guard unrestored > 0 else { continue }
+      if let currentBest = best {
+        if unrestored > currentBest.unrestored
+          || (unrestored == currentBest.unrestored
+            && backup.timestamp > currentBest.backup.timestamp)
+        {
+          best = (backup, unrestored)
+        }
+      } else {
+        best = (backup, unrestored)
+      }
+    }
+    guard let best else { return nil }
+    return SessionBackup(
+      id: best.backup.id, url: best.backup.url, timestamp: best.backup.timestamp,
+      windowCount: best.backup.windowCount, tabCount: best.backup.tabCount,
+      restorableTabCount: best.unrestored)
   }
 
   /// The backup with the most tabs; the newest wins a tie.

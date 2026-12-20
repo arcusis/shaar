@@ -128,6 +128,16 @@ class BundleAppTests(unittest.TestCase):
                 alert_resources.mkdir()
                 (alert_resources / "app.icns").write_bytes(b"Chromium placeholder icon")
                 (alert_resources / "Assets.car").write_bytes(b"Chromium placeholder assets")
+                localized = alert_resources / "base.lproj/InfoPlist.strings"
+                localized.parent.mkdir()
+                localized.write_bytes(plistlib.dumps(
+                    {
+                        "CFBundleDisplayName": name.removesuffix(".app"),
+                        "CFBundleName": name.removesuffix(".app"),
+                        "Unrelated": "preserved",
+                    },
+                    fmt=plistlib.FMT_BINARY,
+                ))
             (helper / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
             (helper / "Contents/MacOS/Helper").write_text("stub helper")
 
@@ -478,6 +488,11 @@ class BundleAppTests(unittest.TestCase):
                         self.assertEqual((contents / "Resources/app.icns").read_bytes(), ICON.read_bytes())
                         self.assertFalse((contents / "Resources/Shaar.icns").exists())
                         self.assertFalse((contents / "Resources/Assets.car").exists())
+                        localized = plistlib.loads(
+                            (contents / "Resources/base.lproj/InfoPlist.strings").read_bytes())
+                        self.assertEqual(localized.get("CFBundleDisplayName"), product_name)
+                        self.assertEqual(localized.get("CFBundleName"), product_name)
+                        self.assertEqual(localized.get("Unrelated"), "preserved")
 
     def test_preview_shaar_requires_engine_and_excludes_updates(self):
         for args in (("--preview-shaar-engine",),

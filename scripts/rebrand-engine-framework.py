@@ -12,12 +12,20 @@ from pathlib import Path
 
 
 FRAMEWORK_ID = "com.arcusis.shaar.framework"
-LOCAL_NETWORK_USAGE_DESCRIPTION = (
-    "Allow Shaar to connect to devices and services on your local network, "
-    "such as printers and local web servers."
-)
+LOCAL_NETWORK_USAGE_DESCRIPTIONS = {
+    "en": (
+        "Allow Shaar to connect to devices and services on your local network, "
+        "such as printers and local web servers."
+    ),
+    "he": (
+        "לאפשר ל-Shaar להתחבר להתקנים ולשירותים ברשת המקומית, "
+        "כמו מדפסות ושרתי אינטרנט מקומיים."
+    ),
+}
+LOCAL_NETWORK_USAGE_DESCRIPTION = LOCAL_NETWORK_USAGE_DESCRIPTIONS["en"]
 SHAAR_ICON = Path(__file__).resolve().parents[1] / "Resources/Branding/Shaar.icns"
 COCOA_NOTICES = Path(__file__).resolve().parents[1] / "ThirdParty/ChromiumEngine/notices"
+HELPER_PREFIXES = ("Chromium Helper", "Shaar Helper")
 HELPER_IDS = {
     "Chromium Helper.app": "com.arcusis.shaar.helper",
     "Chromium Helper (GPU).app": "com.arcusis.shaar.helper.gpu",
@@ -28,6 +36,25 @@ HELPER_IDS = {
     "Chromium Helper (Aperitif Renderer).app": "com.arcusis.shaar.helper.aperitif.renderer",
     "Chromium Helper (Aperitif Alerts).app": "com.arcusis.shaar.helper.aperitif.alerts",
 }
+PLAIN_APERITIF_HELPERS = {
+    "Chromium Helper (Aperitif).app",
+    "Shaar Helper (Aperitif).app",
+}
+
+
+def helper_ids_for_prefix(prefix: str) -> dict[str, str]:
+    if prefix == "Chromium Helper":
+        return dict(HELPER_IDS)
+    return {
+        name.replace("Chromium Helper", prefix, 1): identifier
+        for name, identifier in HELPER_IDS.items()
+    }
+
+
+def helper_display_name(name: str) -> str:
+    if name in PLAIN_APERITIF_HELPERS:
+        return "Shaar Helper"
+    return name.removesuffix(".app").replace("Chromium", "Shaar", 1)
 
 
 def set_identity(path: Path, identifier: str, display_name: str) -> None:
@@ -60,34 +87,74 @@ def rebrand(framework: Path) -> None:
     versioned = current_version(framework)
     helpers = versioned / "Helpers"
     actual = {path.name for path in helpers.glob("*.app")}
-    if actual != set(HELPER_IDS):
+    expected_helpers = next(
+        (
+            candidate
+            for prefix in HELPER_PREFIXES
+            if actual == set(candidate := helper_ids_for_prefix(prefix))
+        ),
+        None,
+    )
+    if expected_helpers is None:
         raise ValueError("Unexpected Chromium helper set")
-    if any((helpers / name).is_symlink() or not (helpers / name).is_dir() for name in HELPER_IDS):
+    if any((helpers / name).is_symlink() or not (helpers / name).is_dir() for name in expected_helpers):
         raise ValueError("Chromium helper bundles must be real directories")
     set_identity(versioned / "Resources/Info.plist", FRAMEWORK_ID, "Shaar Engine")
     notices = versioned / "Resources/ThirdPartyNotices"
     notices.mkdir(exist_ok=True)
     for name in ("cocoa-display-LICENSE", "cocoa-display-NOTICE"):
         shutil.copyfile(COCOA_NOTICES / name, notices / name)
-    for name, identifier in HELPER_IDS.items():
+    for name, identifier in expected_helpers.items():
         helper = helpers / name / "Contents"
-        display_name = name.removesuffix(".app").replace("Chromium", "Shaar", 1)
+        plain_aperitif = name in PLAIN_APERITIF_HELPERS
+        display_name = helper_display_name(name)
         info_path = helper / "Info.plist"
         set_identity(info_path, identifier, display_name)
         info = plistlib.loads(info_path.read_bytes())
         info["CFBundleIconFile"] = "Shaar.icns"
         info.pop("CFBundleIconName", None)
-        if "NSLocalNetworkUsageDescription" in info:
-            info["NSLocalNetworkUsageDescription"] = LOCAL_NETWORK_USAGE_DESCRIPTION
+        if plain_aperitif or "NSLocalNetworkUsageDescription" in info:
+            info["NSLocalNetworkUsageDescription"] = LOCAL_NETWORK_USAGE_DESCRIPTIONS["en"]
         info_path.write_bytes(plistlib.dumps(info))
         resources = helper / "Resources"
+        if resources.is_symlink():
+            raise ValueError(f"Helper resources must not be a symlink: {resources}")
         resources.mkdir(exist_ok=True)
-        for localized in resources.glob("*.lproj/InfoPlist.strings"):
+        for localized in sorted(resources.glob("*.lproj/InfoPlist.strings")):
+            if localized.parent.is_symlink() or localized.is_symlink():
+                raise ValueError(f"Helper localization must not be a symlink: {localized}")
             values = plistlib.loads(localized.read_bytes())
-            for key in ("CFBundleDisplayName", "CFBundleName"):
-                if key in values:
-                    values[key] = display_name
+            if not isinstance(values, dict):
+                raise ValueError(f"Helper localization must be a dictionary: {localized}")
+            lang = localized.parent.name.removesuffix(".lproj").lower()
+            if plain_aperitif:
+                values["CFBundleDisplayName"] = display_name
+                values["CFBundleName"] = display_name
+            else:
+                for key in ("CFBundleDisplayName", "CFBundleName"):
+                    if key in values:
+                        values[key] = display_name
+            if "NSLocalNetworkUsageDescription" in values:
+                values["NSLocalNetworkUsageDescription"] = LOCAL_NETWORK_USAGE_DESCRIPTIONS.get(
+                    lang, LOCAL_NETWORK_USAGE_DESCRIPTIONS["en"]
+                )
             localized.write_bytes(plistlib.dumps(values))
+        if plain_aperitif:
+            for lang, description in LOCAL_NETWORK_USAGE_DESCRIPTIONS.items():
+                lproj = resources / f"{lang}.lproj"
+                if lproj.is_symlink():
+                    raise ValueError(f"Helper localization must not be a symlink: {lproj}")
+                lproj.mkdir(exist_ok=True)
+                localized = lproj / "InfoPlist.strings"
+                if localized.is_symlink():
+                    raise ValueError(f"Helper localization must not be a symlink: {localized}")
+                values = plistlib.loads(localized.read_bytes()) if localized.exists() else {}
+                if not isinstance(values, dict):
+                    raise ValueError(f"Helper localization must be a dictionary: {localized}")
+                values["CFBundleDisplayName"] = display_name
+                values["CFBundleName"] = display_name
+                values["NSLocalNetworkUsageDescription"] = description
+                localized.write_bytes(plistlib.dumps(values))
         shutil.copyfile(SHAAR_ICON, resources / "Shaar.icns")
         (resources / "Assets.car").unlink(missing_ok=True)
 

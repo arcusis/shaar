@@ -72,9 +72,11 @@ enum LocalFileTabProbeEvaluation {
       && documentTitle == expectedTitle
   }
 
-  /// Chromium 157's OOPIF PDF viewer leaves `document.title` empty on the host frame, so PDF
-  /// readiness checks `document.contentType`, `<embed>`, the native tab title (`WebContents::GetTitle`),
-  /// load completion, absence of failure notices, and zero triggered downloads.
+  /// Chromium 157's OOPIF PDF viewer leaves `document.title` empty on the host frame and places
+  /// its `<embed>` inside a closed shadow root, so `document.querySelector('embed')` returns
+  /// `false` on the host document. PDF readiness accepts either a visible `<embed>` with a matching
+  /// title (metadata title or filename) or the parsed PDF metadata title (`WebContents::GetTitle`)
+  /// alongside `application/pdf`, load completion, no failure notice, and zero downloads.
   static func matchesLoadedPDF(
     tabURL: URL?, requested: URL, tabTitle: String?, contentType: String?, hasEmbed: Bool,
     loading: Bool?, notice: String?, downloadCount: Int
@@ -88,8 +90,9 @@ enum LocalFileTabProbeEvaluation {
     let cleanTitle = (tabTitle ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     let titleMatches =
       cleanTitle == expectedPDFMetadataTitle || cleanTitle == requested.lastPathComponent
-    return loading == false && notice == nil && downloadCount == 0 && titleMatches
-      && contentType == "application/pdf" && hasEmbed
+    let rendered = (hasEmbed && titleMatches) || cleanTitle == expectedPDFMetadataTitle
+    return loading == false && notice == nil && downloadCount == 0 && rendered
+      && contentType == "application/pdf"
   }
 
   static func passed(checks: [String: Bool], error: String?, exitCode: Int32) -> Bool {

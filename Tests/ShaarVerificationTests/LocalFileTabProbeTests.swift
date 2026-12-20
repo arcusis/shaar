@@ -132,8 +132,13 @@ struct LocalFileTabProbeTests {
         contentType: "text/html", hasEmbed: true, loading: false, notice: nil,
         downloadCount: 0))
     #expect(
-      !LocalFileTabProbeEvaluation.matchesLoadedPDF(
+      LocalFileTabProbeEvaluation.matchesLoadedPDF(
         tabURL: pdfURL, requested: pdfURL, tabTitle: "Local PDF Proof",
+        contentType: "application/pdf", hasEmbed: false, loading: false, notice: nil,
+        downloadCount: 0))
+    #expect(
+      !LocalFileTabProbeEvaluation.matchesLoadedPDF(
+        tabURL: pdfURL, requested: pdfURL, tabTitle: "local-proof.pdf",
         contentType: "application/pdf", hasEmbed: false, loading: false, notice: nil,
         downloadCount: 0))
     #expect(

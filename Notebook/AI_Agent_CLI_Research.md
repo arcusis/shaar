@@ -2,7 +2,7 @@
 
 Research notes for proposal [#3999](https://github.com/arcusis/shaar/issues/3999): bundling a signed `shaar` command line tool (with `shaar mcp` stdio mode) inside `Shaar.app` so AI agents can operate named Shaar profiles over a private local Unix socket.
 
-Status: proposal research only, no product code. Open questions in #3999 are analyzed with options and recommendations rather than decided here. Related: [[Engine_Module_devtools]], [[Native_Window_Ownership]], [[Engine_MAS_Build]], [[Engine_Test_Strategy]], [[Security_Posture]].
+Status: proposal research only, no product code; see [[AI_Agent_CLI_Design]] for the resolved engineering design. Open questions in #3999 are analyzed with options and recommendations rather than decided here. Related: [[Engine_Module_devtools]], [[Native_Window_Ownership]], [[Engine_MAS_Build]], [[Engine_Test_Strategy]], [[Security_Posture]].
 
 ## Summary findings
 

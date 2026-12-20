@@ -507,6 +507,33 @@
       return cleaned.isEmpty ? nil : cleaned
     }
 
+    /// Strips disallowed/invisible scalars without truncating to display length so structural URL
+    /// stripping (such as `userinfo@`) can run before final truncation.
+    static func stripInvisibleScalars(
+      _ raw: String,
+      stripURLControlWhitespace: Bool = false,
+      maxRawScalars: Int = 65_536
+    ) -> (text: String, hitLimit: Bool) {
+      var scalars = String.UnicodeScalarView()
+      var rawScanned = 0
+      for scalar in raw.unicodeScalars {
+        if rawScanned >= maxRawScalars {
+          return (String(scalars), true)
+        }
+        rawScanned += 1
+        if isDisallowedScalar(scalar) {
+          continue
+        }
+        if stripURLControlWhitespace,
+          scalar.value == 0x0009 || scalar.value == 0x000A || scalar.value == 0x000D
+        {
+          continue
+        }
+        scalars.append(scalar)
+      }
+      return (String(scalars), false)
+    }
+
     private static func isDisallowedScalar(_ scalar: Unicode.Scalar) -> Bool {
       if isWhitespaceScalar(scalar) {
         return false
@@ -975,12 +1002,29 @@
       return raw
     }
 
+    private static func schemeDelimiterRange(in text: String) -> Range<String.Index>? {
+      var index = text.startIndex
+      while let colon = text[index...].firstIndex(of: ":") {
+        let firstSlash = text.index(after: colon)
+        guard firstSlash < text.endIndex else { return nil }
+        let secondSlash = text.index(after: firstSlash)
+        guard secondSlash < text.endIndex else { return nil }
+        let c1 = text[firstSlash]
+        let c2 = text[secondSlash]
+        if (c1 == "/" || c1 == "\\") && (c2 == "/" || c2 == "\\") {
+          return colon..<text.index(after: secondSlash)
+        }
+        index = firstSlash
+      }
+      return nil
+    }
+
     private static func stripUserinfoFromOrigin(_ raw: String) -> String {
       let withoutQuery = stripQueryAndFragment(raw)
-      if let schemeRange = withoutQuery.range(of: "://") {
+      if let schemeRange = schemeDelimiterRange(in: withoutQuery) {
         let prefix = withoutQuery[..<schemeRange.upperBound]
         let rest = withoutQuery[schemeRange.upperBound...]
-        let authorityEnd = rest.firstIndex(of: "/") ?? rest.endIndex
+        let authorityEnd = rest.firstIndex(where: { $0 == "/" || $0 == "\\" }) ?? rest.endIndex
         let authority = rest[..<authorityEnd]
         let tail = rest[authorityEnd...]
         if let atIndex = authority.lastIndex(of: "@") {
@@ -989,7 +1033,8 @@
         }
         return withoutQuery
       }
-      let authorityEnd = withoutQuery.firstIndex(of: "/") ?? withoutQuery.endIndex
+      let authorityEnd =
+        withoutQuery.firstIndex(where: { $0 == "/" || $0 == "\\" }) ?? withoutQuery.endIndex
       let authority = withoutQuery[..<authorityEnd]
       let tail = withoutQuery[authorityEnd...]
       if let atIndex = authority.lastIndex(of: "@") {
@@ -1000,14 +1045,19 @@
     }
 
     private static func sanitizedOrigin(_ raw: String) -> String {
-      let strippedRaw = stripUserinfoFromOrigin(raw)
-      let sanitized = AgentApprovalTextSanitizer.sanitize(strippedRaw, maxLength: 160)
+      let cleaned = AgentApprovalTextSanitizer.stripInvisibleScalars(
+        raw, stripURLControlWhitespace: true)
+      guard !cleaned.hitLimit else { return "" }
+      let stripped = stripUserinfoFromOrigin(cleaned.text)
+      let sanitized = AgentApprovalTextSanitizer.sanitize(stripped, maxLength: 160)
       return stripUserinfoFromOrigin(sanitized)
     }
 
     private static func sanitizedPath(_ raw: String) -> String {
-      let strippedRaw = stripQueryAndFragment(raw)
-      let sanitized = AgentApprovalTextSanitizer.sanitize(strippedRaw, maxLength: 200)
+      let cleaned = AgentApprovalTextSanitizer.stripInvisibleScalars(
+        raw, stripURLControlWhitespace: true)
+      let stripped = stripQueryAndFragment(cleaned.text)
+      let sanitized = AgentApprovalTextSanitizer.sanitize(stripped, maxLength: 200)
       return stripQueryAndFragment(sanitized)
     }
   }
@@ -1387,17 +1437,43 @@
     let presentsWindows: Bool
 
     private final class NotificationSequence: Sendable {
-      private let latest = Mutex<UInt64>(0)
+      private struct State {
+        var latest: UInt64 = 0
+        var latestDisarm: UInt64 = 0
+        var appliedDisarm: UInt64 = 0
+      }
 
-      func next() -> UInt64 {
-        latest.withLock { value in
-          value &+= 1
-          return value
+      private let state = Mutex<State>(State())
+
+      func next(isDisarm: Bool) -> UInt64 {
+        state.withLock { value in
+          value.latest &+= 1
+          if isDisarm {
+            value.latestDisarm = value.latest
+          }
+          return value.latest
         }
       }
 
       func isCurrent(_ token: UInt64) -> Bool {
-        latest.withLock { $0 == token }
+        state.withLock { $0.latest == token }
+      }
+
+      func markDisarmApplied(for token: UInt64) {
+        state.withLock { value in
+          if token > value.appliedDisarm {
+            value.appliedDisarm = token
+          }
+        }
+      }
+
+      func consumePendingDisarm(upTo token: UInt64) -> Bool {
+        state.withLock { value in
+          let target = min(value.latestDisarm, token)
+          guard target > value.appliedDisarm else { return false }
+          value.appliedDisarm = target
+          return true
+        }
       }
     }
 
@@ -1553,20 +1629,21 @@
     private nonisolated static func makeNotificationObserver(
       controller: AgentApprovalWindowController,
       sequence: NotificationSequence,
-      action: @escaping @MainActor @Sendable (AgentApprovalWindowController) -> Void
+      isDisarm: Bool,
+      action: @escaping @MainActor @Sendable (AgentApprovalWindowController, UInt64, Bool) -> Void
     ) -> @Sendable (Notification) -> Void {
       { [weak controller] _ in
-        let token = sequence.next()
+        let token = sequence.next(isDisarm: isDisarm)
         if Thread.isMainThread {
           MainActor.assumeIsolated {
-            guard let controller, sequence.isCurrent(token) else { return }
-            action(controller)
+            guard let controller else { return }
+            action(controller, token, sequence.isCurrent(token))
           }
         } else {
           DispatchQueue.main.async { [weak controller] in
             MainActor.assumeIsolated {
-              guard let controller, sequence.isCurrent(token) else { return }
-              action(controller)
+              guard let controller else { return }
+              action(controller, token, sequence.isCurrent(token))
             }
           }
         }
@@ -1578,7 +1655,9 @@
 
       let becomeKey = notificationCenter.addObserver(
         forName: NSWindow.didBecomeKeyNotification, object: window, queue: nil,
-        using: Self.makeNotificationObserver(controller: self, sequence: sequence) { controller in
+        using: Self.makeNotificationObserver(
+          controller: self, sequence: sequence, isDisarm: false
+        ) { controller, token, isCurrent in
           if controller.presentsWindows {
             guard controller.window.isKeyWindow,
               controller.window.occlusionState.contains(.visible)
@@ -1587,16 +1666,26 @@
               return
             }
           }
+          guard isCurrent else { return }
+          if sequence.consumePendingDisarm(upTo: token) {
+            controller.model.handleDidResignKey()
+          }
           controller.model.handleDidBecomeKey()
         })
       let resignKey = notificationCenter.addObserver(
         forName: NSWindow.didResignKeyNotification, object: window, queue: nil,
-        using: Self.makeNotificationObserver(controller: self, sequence: sequence) { controller in
+        using: Self.makeNotificationObserver(
+          controller: self, sequence: sequence, isDisarm: true
+        ) { controller, token, _ in
+          sequence.markDisarmApplied(for: token)
           controller.model.handleDidResignKey()
         })
       let miniaturize = notificationCenter.addObserver(
         forName: NSWindow.didMiniaturizeNotification, object: window, queue: nil,
-        using: Self.makeNotificationObserver(controller: self, sequence: sequence) { controller in
+        using: Self.makeNotificationObserver(
+          controller: self, sequence: sequence, isDisarm: true
+        ) { controller, token, _ in
+          sequence.markDisarmApplied(for: token)
           controller.model.handleDidResignKey()
         })
       observers = [becomeKey, resignKey, miniaturize]
@@ -1604,8 +1693,18 @@
       if presentsWindows {
         let occlusion = notificationCenter.addObserver(
           forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: nil,
-          using: Self.makeNotificationObserver(controller: self, sequence: sequence) { controller in
-            controller.handleOcclusionChange()
+          using: Self.makeNotificationObserver(
+            controller: self, sequence: sequence, isDisarm: false
+          ) { controller, token, isCurrent in
+            if !controller.window.occlusionState.contains(.visible) {
+              sequence.markDisarmApplied(for: token)
+              controller.model.handleDidResignKey()
+            } else if isCurrent, controller.window.isKeyWindow {
+              if sequence.consumePendingDisarm(upTo: token) {
+                controller.model.handleDidResignKey()
+              }
+              controller.model.handleDidBecomeKey()
+            }
           })
         observers.append(occlusion)
       }

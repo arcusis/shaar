@@ -211,10 +211,14 @@
       requireWritable: Bool,
       _ body: (any ShaarCLIDirectoryOperations) throws -> T
     ) throws -> T {
-      let fd = Darwin.open(directoryPath, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+      let openFlags =
+        requireWritable
+        ? (O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        : (O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+      let fd = Darwin.open(directoryPath, openFlags)
       guard fd >= 0 else {
         let code = errno
-        if code == ELOOP || code == ENOTDIR {
+        if requireWritable, code == ELOOP || code == ENOTDIR {
           throw ShaarCLIPathInstallerError.symlinkDirectoryRefused(directoryPath)
         }
         throw ShaarCLIPathInstallerError.directoryNotWritable(directoryPath)
@@ -226,16 +230,18 @@
       else {
         throw ShaarCLIPathInstallerError.directoryNotWritable(directoryPath)
       }
-      guard let actualPath = Self.canonicalPath(forFileDescriptor: fd),
-        Self.fdPathMatchesDirectory(actualPath, expectedDirectoryPath: directoryPath)
-      else {
-        throw ShaarCLIPathInstallerError.symlinkDirectoryRefused(directoryPath)
-      }
-      guard (st.st_mode & mode_t(S_IWOTH)) == 0 else {
-        throw ShaarCLIPathInstallerError.unsafeDirectoryPermissions(directoryPath)
-      }
-      if requireWritable, Darwin.faccessat(fd, ".", W_OK, 0) != 0 {
-        throw ShaarCLIPathInstallerError.directoryNotWritable(directoryPath)
+      if requireWritable {
+        guard let actualPath = Self.canonicalPath(forFileDescriptor: fd),
+          Self.fdPathMatchesDirectory(actualPath, expectedDirectoryPath: directoryPath)
+        else {
+          throw ShaarCLIPathInstallerError.symlinkDirectoryRefused(directoryPath)
+        }
+        guard (st.st_mode & mode_t(S_IWOTH)) == 0 else {
+          throw ShaarCLIPathInstallerError.unsafeDirectoryPermissions(directoryPath)
+        }
+        if Darwin.faccessat(fd, ".", W_OK, 0) != 0 {
+          throw ShaarCLIPathInstallerError.directoryNotWritable(directoryPath)
+        }
       }
       return try body(POSIXPinnedDirectory(fd: fd, directoryPath: directoryPath))
     }
@@ -397,15 +403,6 @@
     static let cliBinaryRelativePath = "Contents/MacOS/shaar"
     static let cliBinarySuffix = "/Contents/MacOS/shaar"
     static let localBinShellSnippet = #"export PATH="$HOME/.local/bin:$PATH""#
-    static let defaultShellDotfiles = [
-      ".zshrc",
-      ".zprofile",
-      ".zshenv",
-      ".bash_profile",
-      ".bashrc",
-      ".profile",
-      ".config/fish/config.fish",
-    ]
     private static let temporaryPathPrefixes = [
       "/tmp/",
       "/private/tmp/",
@@ -452,14 +449,41 @@
       self.fileSystem = fileSystem
     }
 
+    static func loginShellFromPasswd(uid: uid_t = Darwin.geteuid()) -> String? {
+      let suggested = Darwin.sysconf(_SC_GETPW_R_SIZE_MAX)
+      var bufferSize = suggested > 0 ? max(1024, min(Int(suggested), 65_536)) : 16_384
+      while bufferSize <= 65_536 {
+        var pwd = passwd()
+        var result: UnsafeMutablePointer<passwd>?
+        var buffer = [CChar](repeating: 0, count: bufferSize)
+        var status: Int32 = 0
+        let shell: String? = buffer.withUnsafeMutableBufferPointer { rawBuffer in
+          guard let baseAddress = rawBuffer.baseAddress else {
+            status = ENOMEM
+            return nil
+          }
+          status = Darwin.getpwuid_r(uid, &pwd, baseAddress, rawBuffer.count, &result)
+          guard status == 0, let entry = result, let shellPtr = entry.pointee.pw_shell else {
+            return nil
+          }
+          let copied = String(cString: shellPtr).trimmingCharacters(in: .whitespacesAndNewlines)
+          return copied.isEmpty ? nil : copied
+        }
+        if status == ERANGE {
+          bufferSize *= 2
+          continue
+        }
+        return shell
+      }
+      return nil
+    }
+
     static func currentLoginShell(
+      uid: uid_t = Darwin.geteuid(),
       environmentShell: String? = ProcessInfo.processInfo.environment["SHELL"]
     ) -> String {
-      if let pw = Darwin.getpwuid(Darwin.geteuid()), let shellPtr = pw.pointee.pw_shell {
-        let shell = String(cString: shellPtr).trimmingCharacters(in: .whitespacesAndNewlines)
-        if !shell.isEmpty {
-          return shell
-        }
+      if let shell = loginShellFromPasswd(uid: uid) {
+        return shell
       }
       if let environmentShell {
         let trimmed = environmentShell.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -561,10 +585,31 @@
       return (String(cString: resolved), 0)
     }
 
+    private static func readSymlinkTarget(atPath path: String) -> (
+      target: String?, errnoCode: Int32
+    ) {
+      var buffer = [CChar](repeating: 0, count: Int(PATH_MAX) + 1)
+      let length = Darwin.readlink(path, &buffer, buffer.count - 1)
+      if length < 0 {
+        return (nil, errno)
+      }
+      guard length > 0, length < buffer.count - 1 else {
+        return (nil, ENAMETOOLONG)
+      }
+      let bytes = buffer.prefix(length).map { UInt8(bitPattern: $0) }
+      guard let target = String(bytes: bytes, encoding: .utf8) else {
+        return (nil, EILSEQ)
+      }
+      return (target, 0)
+    }
+
     /// Resolves `path` via `Darwin.realpath`, walking up on `ENOENT`/`ENOTDIR` to the deepest
-    /// existing ancestor so symlinked prefixes are resolved even when the leaf does not exist yet.
+    /// existing ancestor and following dangling symlinks via `Darwin.readlink` so symlinked
+    /// prefixes and dangling targets are resolved even when the leaf does not exist yet.
     /// Returns `nil` on symlink loops (`ELOOP`) or other non-missing errors so callers fail closed.
     static func resolveCanonicalPath(_ path: String) -> String? {
+      let maxSymlinkHops = 40
+      var symlinkHops = 0
       var currentURL = URL(fileURLWithPath: path).standardizedFileURL
       var trailingComponents: [String] = []
       while true {
@@ -579,9 +624,38 @@
         guard result.errnoCode == ENOENT || result.errnoCode == ENOTDIR else {
           return nil
         }
+
+        let link = readSymlinkTarget(atPath: currentURL.path)
+        if let target = link.target {
+          symlinkHops += 1
+          guard symlinkHops <= maxSymlinkHops else { return nil }
+          var expandedURL: URL
+          if target.hasPrefix("/") {
+            expandedURL = URL(fileURLWithPath: target)
+          } else {
+            let parentPath = currentURL.deletingLastPathComponent().standardizedFileURL.path
+            let parentResolved = realpathString(parentPath).path ?? parentPath
+            expandedURL = URL(fileURLWithPath: parentResolved).appendingPathComponent(target)
+          }
+          for component in trailingComponents.reversed() {
+            expandedURL = expandedURL.appendingPathComponent(component)
+          }
+          currentURL = expandedURL.standardizedFileURL
+          trailingComponents = []
+          continue
+        }
+        guard link.errnoCode == ENOENT || link.errnoCode == ENOTDIR || link.errnoCode == EINVAL
+        else {
+          return nil
+        }
+
         let parent = currentURL.deletingLastPathComponent().standardizedFileURL
         if parent.path == currentURL.path {
-          return URL(fileURLWithPath: path).standardizedFileURL.path
+          var rebuilt = currentURL
+          for component in trailingComponents.reversed() {
+            rebuilt = rebuilt.appendingPathComponent(component)
+          }
+          return rebuilt.standardizedFileURL.path
         }
         trailingComponents.append(currentURL.lastPathComponent)
         currentURL = parent
@@ -594,8 +668,11 @@
     ) -> ShaarCLIMoveReason? {
       let standardized = URL(fileURLWithPath: path).standardizedFileURL.path
       var rawCandidates = [standardized]
+      var resolutionFailed = false
       if let resolvedBundle = resolveCanonicalPath(standardized) {
         rawCandidates.append(resolvedBundle)
+      } else {
+        resolutionFailed = true
       }
       if !standardized.hasSuffix(cliBinarySuffix) {
         let fullBinaryPath = URL(fileURLWithPath: standardized)
@@ -603,6 +680,8 @@
         rawCandidates.append(fullBinaryPath)
         if let resolvedBinary = resolveCanonicalPath(fullBinaryPath) {
           rawCandidates.append(resolvedBinary)
+        } else {
+          resolutionFailed = true
         }
       }
 
@@ -618,6 +697,9 @@
       if !allowTemporaryBundlePathForTesting,
         lowercasedCandidates.contains(where: isTemporaryLocation)
       {
+        return .temporaryLocation
+      }
+      if resolutionFailed {
         return .temporaryLocation
       }
       return nil

@@ -661,6 +661,164 @@ import Testing
       }
     }
 
+    @Test func unsafeOrSymlinkedHigherPriorityDirectoryDoesNotMaskFallbackWhileInspectingEntries()
+      async throws
+    {
+      // World-writable (0777) empty /usr/local/bin must not report a fake conflict that masks
+      // /opt/homebrew/bin; install skips the unsafe directory and installs into homebrew.
+      let worldWritableFixture = try TemporaryCLIFixture()
+      defer { worldWritableFixture.cleanup() }
+      try FileManager.default.createDirectory(
+        at: worldWritableFixture.usrLocalBinURL, withIntermediateDirectories: true)
+      #expect(Darwin.chmod(worldWritableFixture.usrLocalBinURL.path, mode_t(0o777)) == 0)
+      try FileManager.default.createDirectory(
+        at: worldWritableFixture.homebrewBinURL, withIntermediateDirectories: true)
+
+      let wwInstaller = worldWritableFixture.makeInstaller()
+      #expect(await wwInstaller.inspect().status == .notInstalled)
+      let wwInstalled = try await wwInstaller.install()
+      #expect(wwInstalled.status == .installed(path: worldWritableFixture.homebrewCLIPath))
+      #expect(
+        POSIXShaarCLIFileSystem().entry(atPath: worldWritableFixture.usrLocalCLIPath) == .missing)
+      #expect(
+        await wwInstaller.inspect().status == .installed(path: worldWritableFixture.homebrewCLIPath)
+      )
+
+      // Symlinked empty /usr/local/bin must not mask ~/.local/bin, while a real entry inside the
+      // symlink target is still inspected as a conflict.
+      let symlinkFixture = try TemporaryCLIFixture()
+      defer { symlinkFixture.cleanup() }
+      let realTargetDir = symlinkFixture.rootURL.appending(
+        path: "custom-usr-local-bin", directoryHint: .isDirectory)
+      try FileManager.default.createDirectory(at: realTargetDir, withIntermediateDirectories: true)
+      #expect(Darwin.symlink(realTargetDir.path, symlinkFixture.usrLocalBinURL.path) == 0)
+
+      let symInstaller = symlinkFixture.makeInstaller()
+      #expect(await symInstaller.inspect().status == .notInstalled)
+      let symInstalled = try await symInstaller.install()
+      #expect(symInstalled.status == .installed(path: symlinkFixture.localBinCLIPath))
+      #expect(
+        POSIXShaarCLIFileSystem().entry(atPath: realTargetDir.appending(path: "shaar").path)
+          == .missing)
+
+      let foreignFile = realTargetDir.appending(path: "shaar")
+      try Data("foreign".utf8).write(to: foreignFile)
+      #expect(
+        await symInstaller.inspect().status == .conflict(path: symlinkFixture.usrLocalCLIPath))
+    }
+
+    @Test func loginShellFromPasswdUsesThreadSafeGetpwuidRAndFallsBackCleanly() async throws {
+      let currentUID = Darwin.geteuid()
+      let baseline = ShaarCLIPathInstaller.loginShellFromPasswd(uid: currentUID)
+      if let baseline {
+        #expect(baseline.hasPrefix("/"))
+      }
+
+      let concurrentResults = await withTaskGroup(of: String?.self) { group in
+        for _ in 0..<16 {
+          group.addTask {
+            ShaarCLIPathInstaller.loginShellFromPasswd(uid: currentUID)
+          }
+        }
+        var results: [String?] = []
+        for await value in group {
+          results.append(value)
+        }
+        return results
+      }
+      #expect(concurrentResults.count == 16)
+      #expect(concurrentResults.allSatisfy { $0 == baseline })
+
+      let nonexistentUID: uid_t = 987_654_321
+      #expect(ShaarCLIPathInstaller.loginShellFromPasswd(uid: nonexistentUID) == nil)
+      #expect(
+        ShaarCLIPathInstaller.currentLoginShell(
+          uid: nonexistentUID, environmentShell: "/bin/bash") == "/bin/bash")
+      #expect(
+        ShaarCLIPathInstaller.currentLoginShell(
+          uid: nonexistentUID, environmentShell: "   ") == "/bin/zsh")
+      #expect(
+        ShaarCLIPathInstaller.currentLoginShell(
+          uid: nonexistentUID, environmentShell: nil) == "/bin/zsh")
+    }
+
+    @Test func danglingSymlinkTargetsAndSymlinkLoopsFailClosed() throws {
+      let fixture = try TemporaryCLIFixture()
+      defer { fixture.cleanup() }
+
+      // Dangling symlink pointing into /Volumes/.
+      let volumesApp = fixture.rootURL.appending(
+        path: "Applications/DanglingVolumes.app", directoryHint: .isDirectory)
+      try FileManager.default.createDirectory(at: volumesApp, withIntermediateDirectories: true)
+      #expect(
+        Darwin.symlink(
+          "/Volumes/UnmountedShaar/Shaar.app/Contents",
+          volumesApp.appending(path: "Contents").path) == 0)
+      let volumesBinary = volumesApp.appending(path: "Contents/MacOS/shaar").path
+      #expect(
+        ShaarCLIPathInstaller.resolveCanonicalPath(volumesBinary)
+          == "/Volumes/UnmountedShaar/Shaar.app/Contents/MacOS/shaar")
+      #expect(
+        ShaarCLIPathInstaller.moveRequiredReason(
+          forBundlePath: volumesApp.path, allowTemporaryBundlePathForTesting: true)
+          == .diskImageVolume)
+      #expect(
+        !ShaarCLIPathInstaller.isShaarManagedTarget(
+          volumesBinary, allowTemporaryBundlePathForTesting: true))
+
+      // Dangling symlink pointing into /AppTranslocation/.
+      let translocatedApp = fixture.rootURL.appending(
+        path: "Applications/DanglingTranslocated.app", directoryHint: .isDirectory)
+      try FileManager.default.createDirectory(
+        at: translocatedApp, withIntermediateDirectories: true)
+      let translocatedTarget =
+        "/private/var/folders/aa/bb/T/AppTranslocation/deadbeef/d/Shaar.app/Contents"
+      #expect(
+        Darwin.symlink(translocatedTarget, translocatedApp.appending(path: "Contents").path) == 0)
+      let translocatedBinary = translocatedApp.appending(path: "Contents/MacOS/shaar").path
+      #expect(
+        ShaarCLIPathInstaller.moveRequiredReason(
+          forBundlePath: translocatedApp.path, allowTemporaryBundlePathForTesting: true)
+          == .appTranslocation)
+      #expect(
+        !ShaarCLIPathInstaller.isShaarManagedTarget(
+          translocatedBinary, allowTemporaryBundlePathForTesting: true))
+
+      // Dangling symlink pointing into /tmp/.
+      let tmpApp = fixture.rootURL.appending(
+        path: "Applications/DanglingTmp.app", directoryHint: .isDirectory)
+      try FileManager.default.createDirectory(at: tmpApp, withIntermediateDirectories: true)
+      let missingTmpTarget = "/tmp/nonexistent-shaar-\(UUID().uuidString)/Contents"
+      #expect(Darwin.symlink(missingTmpTarget, tmpApp.appending(path: "Contents").path) == 0)
+      let tmpBinary = tmpApp.appending(path: "Contents/MacOS/shaar").path
+      let resolvedTmpBinary = try #require(ShaarCLIPathInstaller.resolveCanonicalPath(tmpBinary))
+      #expect(
+        resolvedTmpBinary.hasPrefix("/tmp/") || resolvedTmpBinary.hasPrefix("/private/tmp/"))
+      #expect(
+        ShaarCLIPathInstaller.moveRequiredReason(
+          forBundlePath: tmpApp.path, allowTemporaryBundlePathForTesting: false)
+          == .temporaryLocation)
+      #expect(
+        !ShaarCLIPathInstaller.isShaarManagedTarget(
+          tmpBinary, allowTemporaryBundlePathForTesting: false))
+
+      // Symlink loop (ELOOP) must return nil from resolveCanonicalPath and fail closed in moveRequiredReason.
+      let loopApp = fixture.rootURL.appending(
+        path: "Applications/Loop.app", directoryHint: .isDirectory)
+      try FileManager.default.createDirectory(at: loopApp, withIntermediateDirectories: true)
+      #expect(Darwin.symlink("LoopB", loopApp.appending(path: "Contents").path) == 0)
+      #expect(Darwin.symlink("Contents", loopApp.appending(path: "LoopB").path) == 0)
+      let loopBinary = loopApp.appending(path: "Contents/MacOS/shaar").path
+      #expect(ShaarCLIPathInstaller.resolveCanonicalPath(loopBinary) == nil)
+      #expect(
+        ShaarCLIPathInstaller.moveRequiredReason(
+          forBundlePath: loopApp.path, allowTemporaryBundlePathForTesting: true)
+          == .temporaryLocation)
+      #expect(
+        !ShaarCLIPathInstaller.isShaarManagedTarget(
+          loopBinary, allowTemporaryBundlePathForTesting: true))
+    }
+
     private func parseMCPConfig(_ json: String) throws -> (command: String, args: [String]) {
       let data = try #require(json.data(using: .utf8))
       let root = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
@@ -1007,6 +1165,21 @@ import Testing
       #expect(verifiedRecord.isEligibleForAlwaysApproval)
       #expect(!ephemeralRecord.isEligibleForAlwaysApproval)
       #expect(ephemeralRecord.allowedDurations == [.untilQuit])
+      #expect(ephemeralRecord.pickerDurations == [.untilQuit])
+
+      // An ineligible record that still holds `.always` retains `.always` in pickerDurations
+      // so the Picker tag matches and the user can downgrade to `.untilQuit`.
+      let legacyIneligibleAlways = AIAgentApprovalRecord(
+        id: "legacy-always",
+        agentID: "legacy-ephemeral",
+        displayName: "Legacy Ephemeral",
+        trustTier: .localCLI,
+        profileID: profileID,
+        permissionLevel: .askBeforeSensitive,
+        duration: .always,
+        isEligibleForAlwaysApproval: false)
+      #expect(legacyIneligibleAlways.allowedDurations == [.untilQuit])
+      #expect(legacyIneligibleAlways.pickerDurations == [.untilQuit, .always])
 
       #expect(throws: Error.self) {
         try unsupportedStore.setProfileEnabled(true, for: profileID)

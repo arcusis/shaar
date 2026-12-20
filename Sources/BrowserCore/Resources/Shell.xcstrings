@@ -581,22 +581,6 @@
         }
       }
     },
-    "Approval duration for %@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Approval duration for %@"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "משך האישור עבור \u2068%@\u2069"
-          }
-        }
-      }
-    },
     "Approve": {
       "localizations": {
         "en": {

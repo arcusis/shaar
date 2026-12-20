@@ -187,6 +187,15 @@
       isEligibleForAlwaysApproval ? AIAgentApprovalDuration.allCases : [.untilQuit]
     }
 
+    /// Options displayed in the duration Picker so an ineligible record that currently holds
+    /// `.always` still renders a valid tagged selection and can be downgraded to `.untilQuit`.
+    var pickerDurations: [AIAgentApprovalDuration] {
+      if isEligibleForAlwaysApproval || duration == .always {
+        return AIAgentApprovalDuration.allCases
+      }
+      return [.untilQuit]
+    }
+
     static func defaultDuration(for trustTier: AIAgentTrustTier) -> AIAgentApprovalDuration {
       switch trustTier {
       case .verifiedApp: .always
@@ -975,7 +984,7 @@
             SettingsAIAgentsStrings.approvalDurationLabel,
             selection: approvalDurationBinding(for: record)
           ) {
-            ForEach(record.allowedDurations) { duration in
+            ForEach(record.pickerDurations) { duration in
               Text(duration.title).tag(duration)
             }
           }
@@ -1054,7 +1063,12 @@
           return model.approvedAgents.first(where: { $0.id == record.id })?.duration
             ?? record.duration
         },
-        set: { model.setApprovalDuration($0, for: record.id) })
+        set: { newDuration in
+          let current =
+            model.approvedAgents.first(where: { $0.id == record.id })?.duration ?? record.duration
+          guard newDuration != current else { return }
+          model.setApprovalDuration(newDuration, for: record.id)
+        })
     }
   }
 

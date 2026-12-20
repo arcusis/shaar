@@ -12,6 +12,10 @@ import Testing
 @testable import ArcusisBrowser
 
 #if !SHAAR_APPSTORE
+  private struct UncheckedSendableBox<Value>: @unchecked Sendable {
+    let value: Value
+  }
+
   private final class MonotonicTestClock: Sendable {
     private let current: Mutex<ContinuousClock.Instant>
 
@@ -227,6 +231,31 @@ import Testing
       #expect(decisions.count == 1)
     }
 
+    private func postNotificationsOffMainThread(
+      _ names: [Notification.Name],
+      center: NotificationCenter,
+      object: AnyObject
+    ) {
+      let centerBox = UncheckedSendableBox(value: center)
+      let objectBox = UncheckedSendableBox(value: object)
+      let done = DispatchSemaphore(value: 0)
+      DispatchQueue.global(qos: .userInitiated).async {
+        for name in names {
+          centerBox.value.post(name: name, object: objectBox.value)
+        }
+        done.signal()
+      }
+      done.wait()
+    }
+
+    private func drainMainQueue() async {
+      await withCheckedContinuation { continuation in
+        DispatchQueue.main.async {
+          continuation.resume()
+        }
+      }
+    }
+
     @Test func resignKeyNotificationResetsArmingDelay() {
       let clock = MonotonicTestClock()
       let center = NotificationCenter()
@@ -262,6 +291,128 @@ import Testing
       #expect(controller.canApprove)
       #expect(controller.approve())
       #expect(decisions == [.approvedInitial(permissionLevel: .readOnly, duration: .always)])
+    }
+
+    @Test func interveningDisarmBeforeBecomeKeyResetsArmingWindow() async throws {
+      let clock = MonotonicTestClock()
+      let center = NotificationCenter()
+
+      // Case 1: off-main didResignKey followed immediately by didBecomeKey must not drop disarm.
+      var resignDecisions: [AgentApprovalDecision] = []
+      let controller = AgentApprovalWindowController(
+        request: sampleInitialRequest(),
+        presentsWindows: false,
+        schedulesTimers: false,
+        now: clock.provider(),
+        notificationCenter: center
+      ) { resignDecisions.append($0) }
+
+      controller.show()
+      center.post(name: NSWindow.didBecomeKeyNotification, object: controller.window)
+      clock.advance(by: .milliseconds(700))
+      controller.refreshArmingState()
+      #expect(controller.canApprove)
+      let initialArmedSince = try #require(controller.model.armedSince)
+
+      clock.advance(by: .milliseconds(100))
+      postNotificationsOffMainThread(
+        [NSWindow.didResignKeyNotification, NSWindow.didBecomeKeyNotification],
+        center: center,
+        object: controller.window)
+      await drainMainQueue()
+
+      #expect(controller.model.isWindowKey)
+      #expect(controller.model.armedSince != nil)
+      #expect(controller.model.armedSince != initialArmedSince)
+      #expect(!controller.canApprove)
+      #expect(!controller.approve())
+
+      clock.advance(by: .milliseconds(500))
+      controller.refreshArmingState()
+      #expect(!controller.canApprove)
+      #expect(!controller.approve())
+
+      clock.advance(by: .milliseconds(100))
+      controller.refreshArmingState()
+      #expect(controller.canApprove)
+      #expect(controller.approve())
+      #expect(resignDecisions == [.approvedInitial(permissionLevel: .ask, duration: .always)])
+
+      // Case 2: off-main didMiniaturize followed immediately by didBecomeKey also resets arming.
+      let miniController = AgentApprovalWindowController(
+        request: sampleInitialRequest(),
+        presentsWindows: false,
+        schedulesTimers: false,
+        now: clock.provider(),
+        notificationCenter: center)
+      miniController.show()
+      center.post(name: NSWindow.didBecomeKeyNotification, object: miniController.window)
+      clock.advance(by: .milliseconds(700))
+      miniController.refreshArmingState()
+      #expect(miniController.canApprove)
+      let miniInitialArmedSince = try #require(miniController.model.armedSince)
+
+      clock.advance(by: .milliseconds(100))
+      postNotificationsOffMainThread(
+        [NSWindow.didMiniaturizeNotification, NSWindow.didBecomeKeyNotification],
+        center: center,
+        object: miniController.window)
+      await drainMainQueue()
+
+      #expect(miniController.model.armedSince != miniInitialArmedSince)
+      #expect(!miniController.canApprove)
+      #expect(!miniController.approve())
+      _ = miniController.deny()
+
+      // Case 3: stale arm event before disarm is still dropped.
+      let staleArmController = AgentApprovalWindowController(
+        request: sampleInitialRequest(),
+        presentsWindows: false,
+        schedulesTimers: false,
+        now: clock.provider(),
+        notificationCenter: center)
+      staleArmController.show()
+      postNotificationsOffMainThread(
+        [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification],
+        center: center,
+        object: staleArmController.window)
+      await drainMainQueue()
+
+      #expect(!staleArmController.model.isWindowKey)
+      #expect(staleArmController.model.armedSince == nil)
+      #expect(!staleArmController.canApprove)
+      _ = staleArmController.deny()
+
+      // Case 4: off-main disarm followed by synchronous main-thread becomeKey resets immediately
+      // and fails closed when the queued disarm drains.
+      let mixedController = AgentApprovalWindowController(
+        request: sampleInitialRequest(),
+        presentsWindows: false,
+        schedulesTimers: false,
+        now: clock.provider(),
+        notificationCenter: center)
+      mixedController.show()
+      center.post(name: NSWindow.didBecomeKeyNotification, object: mixedController.window)
+      clock.advance(by: .milliseconds(700))
+      mixedController.refreshArmingState()
+      #expect(mixedController.canApprove)
+      let mixedInitialArmedSince = try #require(mixedController.model.armedSince)
+
+      clock.advance(by: .milliseconds(100))
+      postNotificationsOffMainThread(
+        [NSWindow.didResignKeyNotification],
+        center: center,
+        object: mixedController.window)
+      center.post(name: NSWindow.didBecomeKeyNotification, object: mixedController.window)
+      #expect(mixedController.model.armedSince != mixedInitialArmedSince)
+      #expect(!mixedController.canApprove)
+      #expect(!mixedController.approve())
+
+      await drainMainQueue()
+      #expect(!mixedController.model.isWindowKey)
+      #expect(mixedController.model.armedSince == nil)
+      #expect(!mixedController.canApprove)
+      _ = mixedController.deny()
     }
 
     @Test func approvalDurationDefaultsOverridesAndSwitchingBeforeApprove() {
@@ -670,6 +821,40 @@ import Testing
         origin: "https://\(String(repeating: "u", count: 200)):pw@mail.example.test",
         path: "/send?k=v#frag", targetRole: "button", targetLabel: "Send")
       #expect(oversizedUserinfo.formattedOriginAndPath == "https://mail.example.test/send")
+
+      // Invisible scalar in scheme delimiter plus >160-char secret userinfo must not bypass stripping.
+      let zwspSecret = "s3cr3t" + String(repeating: "x", count: 180)
+      let zwspBypass = AgentSensitiveActionRequest(
+        client: sampleClient(), profile: sampleProfile(), category: .purchase,
+        origin: "https:\u{200B}//alice:\(zwspSecret)@bank.example.test",
+        path: "/transfer?tok=hidden#done", targetRole: "button", targetLabel: "Transfer")
+      #expect(zwspBypass.formattedOriginAndPath == "https://bank.example.test/transfer")
+      #expect(!zwspBypass.formattedOriginAndPath.contains("alice"))
+      #expect(!zwspBypass.formattedOriginAndPath.contains("s3cr3t"))
+
+      let mixedInvisibleBypass = AgentSensitiveActionRequest(
+        client: sampleClient(), profile: sampleProfile(), category: .purchase,
+        origin: "https:\u{FEFF}/\u{200B}/bob:\(zwspSecret)@vault.example.test:8443?q=1#f",
+        path: "/pay", targetRole: "button", targetLabel: "Pay")
+      #expect(mixedInvisibleBypass.formattedOriginAndPath == "https://vault.example.test:8443/pay")
+      #expect(!mixedInvisibleBypass.formattedOriginAndPath.contains("bob"))
+      #expect(!mixedInvisibleBypass.formattedOriginAndPath.contains("s3cr3t"))
+
+      // Backslash acts as an authority delimiter: strips userinfo before backslash and refuses
+      // host spoofing when '@' only appears after a backslash.
+      let backslashAuthorityEnd = AgentSensitiveActionRequest(
+        client: sampleClient(), profile: sampleProfile(), category: .send,
+        origin: "https://alice:pw@bank.example.test\\ignored",
+        path: "/send", targetRole: "button", targetLabel: "Send")
+      #expect(!backslashAuthorityEnd.formattedOriginAndPath.contains("alice"))
+      #expect(!backslashAuthorityEnd.formattedOriginAndPath.contains("pw"))
+      #expect(backslashAuthorityEnd.formattedOriginAndPath.hasPrefix("https://bank.example.test\\"))
+
+      let backslashHostSpoof = AgentSensitiveActionRequest(
+        client: sampleClient(), profile: sampleProfile(), category: .send,
+        origin: "https://evil.example.test\\@bank.example.test",
+        path: "", targetRole: "button", targetLabel: "Send")
+      #expect(backslashHostSpoof.formattedOriginAndPath.hasPrefix("https://evil.example.test\\"))
     }
 
     @Test func invisibleUnicodeZalgoAndProfileNameSanitizationPreventBypass() {

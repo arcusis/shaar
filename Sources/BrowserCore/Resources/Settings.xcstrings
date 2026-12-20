@@ -1348,22 +1348,6 @@
         }
       }
     },
-    "Unverified local tool": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unverified local tool"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "כלי מקומי לא מאומת"
-          }
-        }
-      }
-    },
     "Update needed": {
       "localizations": {
         "en": {

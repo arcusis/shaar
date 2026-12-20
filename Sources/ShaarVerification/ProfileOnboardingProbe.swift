@@ -98,23 +98,34 @@ final class ProfileOnboardingProbe {
 
   private func verifySignInTyping(flow: ProfileAccountSignIn, tab: UUID) async throws {
     _ = await value(tab, Self.typingInputScript)
+    let focusTypingTarget: @MainActor () -> Void = {
+      flow.engine.focusPage(tab)
+      if let pageView = self.runtime.view(forTabID: tab.uuidString) {
+        let target = Self.findRenderWidgetView(in: pageView) ?? pageView
+        _ = flow.window.makeFirstResponder(target)
+        self.runtime.focusTabID(tab.uuidString)
+      }
+    }
     runtime.probeSetRendererMetricsVisible(true, forTabID: tab.uuidString)
     defer { runtime.probeSetRendererMetricsVisible(false, forTabID: tab.uuidString) }
-    flow.engine.focusPage(tab)
-    if let pageView = runtime.view(forTabID: tab.uuidString) {
-      let target = Self.findRenderWidgetView(in: pageView) ?? pageView
-      _ = flow.window.makeFirstResponder(target)
-      runtime.focusTabID(tab.uuidString)
-    }
-    // Chromium drops key events until a page has drawn its first frame. The sign-in page is hidden
-    // until the call above, so a key sent at once can be lost. Wait for the first paint, not for a
-    // fixed delay. `document.hasFocus()` and the input's focus event cannot gate typing: the hidden
-    // window never gives the page focus, and keys reach the focused input without it.
-    try await wait("sign-in page first paint") {
-      let state = await self.value(tab, Self.typingStateScript)
-      return state?["active"] as? String == "shaar-typing-test"
-        && state?["painted"] as? Bool == true
-    }
+    focusTypingTarget()
+    // Chromium drops key events until a page has drawn its first frame, and
+    // PageViewHost::DidFinishNavigation calls RefreshVisibility(), which hides a
+    // hidden probe window again if a navigation commits after the call above.
+    // Re-assert visibility (and re-inject the test input if the document changed)
+    // inside the wait loop rather than extending the timeout.
+    try await Self.awaitFirstPaint(
+      setVisible: {
+        self.runtime.probeSetRendererMetricsVisible(true, forTabID: tab.uuidString)
+      },
+      injectInput: {
+        _ = await self.value(tab, Self.typingInputScript)
+      },
+      focusPage: focusTypingTarget,
+      readState: {
+        await self.value(tab, Self.typingStateScript)
+      }
+    )
     guard let responderView = flow.window.firstResponder as? NSView else {
       throw Failure(
         "Sign-in window did not focus Chromium page view (firstResponder=\(String(describing: flow.window.firstResponder)))"
@@ -196,12 +207,40 @@ final class ProfileOnboardingProbe {
     })()
     """
 
+  static func awaitFirstPaint(
+    attempts: Int = 100,
+    setVisible: @MainActor () -> Void,
+    injectInput: @MainActor () async -> Void,
+    focusPage: @MainActor () -> Void,
+    readState: @MainActor () async -> [String: Any]?,
+    sleep: @MainActor () async throws -> Void = { try await Task.sleep(for: .milliseconds(100)) }
+  ) async throws {
+    var lastState: [String: Any]?
+    for _ in 0..<attempts {
+      setVisible()
+      let state = await readState()
+      lastState = state
+      let active = state?["active"] as? String
+      let painted = state?["painted"] as? Bool == true
+      if active == "shaar-typing-test" && painted { return }
+      if active != "shaar-typing-test" {
+        await injectInput()
+        focusPage()
+      }
+      try await sleep()
+    }
+    throw Failure(
+      "Timed out: sign-in page first paint (lastState=\(lastState.map(describe) ?? "nil"))")
+  }
+
   private static let typingStateScript = """
     (()=>{
       const record=window.__shaarTyping||{focus:0,blur:0,keys:[]};
       const active=document.activeElement&&document.activeElement.id||'';
       return {value:(document.getElementById('shaar-typing-test')||{}).value||'',
         painted:performance.getEntriesByName('first-contentful-paint').length>0,
+        visibility:document.visibilityState,
+        ready:document.readyState,
         active,focus:record.focus,blur:record.blur,keys:record.keys};
     })()
     """

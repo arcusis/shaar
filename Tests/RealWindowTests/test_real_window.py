@@ -342,6 +342,65 @@ class BrowserHelperTests(unittest.TestCase):
             app.enter_address("http://127.0.0.1/dialogs.html", verify=False)
         self.assertEqual(desktop.key.call_args_list, [mock.call("t", "cmd"), mock.call("return")])
 
+    def test_address_field_opens_retries_escape_and_clicks_outside_to_close(self):
+        desktop = mock.Mock()
+        app = browser.Browser.__new__(browser.Browser)
+        app.desktop, app.pid = desktop, 7
+        state = {"open": False, "escapes": 0, "clicked_outside": False}
+
+        def fake_element(identifier):
+            if identifier != "command-search":
+                return None
+            return {"identifier": "command-search", "value": "http://127.0.0.1/sharing.html"} if state["open"] else None
+
+        def fake_key(key, *modifiers):
+            if (key, modifiers) == ("l", ("cmd",)):
+                state["open"] = True
+            elif key == "escape":
+                state["escapes"] += 1
+
+        def fake_give_keyboard_back():
+            state["clicked_outside"] = True
+            state["open"] = False
+
+        desktop.key.side_effect = fake_key
+        with mock.patch.object(app, "element", side_effect=fake_element), \
+                mock.patch.object(app, "give_keyboard_back", side_effect=fake_give_keyboard_back), \
+                mock.patch("browser.wait_until", lambda condition, timeout: condition()):
+            self.assertTrue(app.address_field_opens())
+        self.assertEqual(state["escapes"], 2)
+        self.assertTrue(state["clicked_outside"])
+        self.assertFalse(state["open"])
+
+    def test_address_field_opens_dismisses_stale_overlay_before_testing_shortcut(self):
+        desktop = mock.Mock()
+        app = browser.Browser.__new__(browser.Browser)
+        app.desktop, app.pid = desktop, 7
+        state = {"open": True, "reopen_on_cmd_l": False}
+
+        def fake_element(identifier):
+            if identifier != "command-search":
+                return None
+            return {"identifier": "command-search", "value": "stale"} if state["open"] else None
+
+        def fake_key(key, *modifiers):
+            if key == "escape":
+                state["open"] = False
+            elif (key, modifiers) == ("l", ("cmd",)):
+                state["open"] = state["reopen_on_cmd_l"]
+
+        desktop.key.side_effect = fake_key
+        with mock.patch.object(app, "element", side_effect=fake_element), \
+                mock.patch("browser.wait_until", lambda condition, timeout: condition()):
+            self.assertFalse(app.address_field_opens())
+            self.assertEqual(desktop.key.call_args_list, [mock.call("escape"), mock.call("l", "cmd")])
+
+            desktop.key.reset_mock()
+            state["open"] = True
+            with mock.patch.object(app, "close_address_field", return_value=False):
+                with self.assertRaisesRegex(browser.BrowserError, "already open"):
+                    app.address_field_opens()
+
 
 @unittest.skipUnless(shutil.which("swiftc"), "needs the Swift compiler")
 class HelperTests(unittest.TestCase):

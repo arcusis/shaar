@@ -228,13 +228,23 @@ class Browser:
         subprocess.run(["open", "-a", self.app], check=True)
         wait_until(lambda: self.desktop.session()["frontmostPID"] == self.pid, 5)
 
+    def close_address_field(self) -> bool:
+        """Closes command-search reliably (up to 2 Escapes, then click-outside fallback)."""
+        for _ in range(2):
+            self.desktop.key("escape")
+            if wait_until(lambda: not self.element("command-search"), 2):
+                return True
+        self.give_keyboard_back()
+        return bool(wait_until(lambda: not self.element("command-search"), 2))
+
     def address_field_opens(self) -> bool:
         """Whether Command-L reaches the browser window. Closes the field again."""
+        if self.element("command-search") and not self.close_address_field():
+            raise BrowserError("command-search was already open and did not close before Command-L")
         self.desktop.key("l", "cmd")
         opened = bool(wait_until(lambda: self.element("command-search"), 4))
-        if opened:
-            self.desktop.key("escape")
-            wait_until(lambda: not self.element("command-search"), 4)
+        if opened and not self.close_address_field():
+            raise BrowserError("command-search stayed open after Command-L check")
         return opened
 
     def give_keyboard_back(self) -> None:

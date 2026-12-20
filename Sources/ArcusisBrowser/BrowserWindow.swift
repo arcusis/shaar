@@ -373,9 +373,11 @@ struct BrowserWindow: View {
         .shadow(color: .black.opacity(0.08), radius: 8, y: 3)
     }
     .onDrop(
-      of: BrowserExternalDrop.typeIdentifiers, isTargeted: nil,
+      of: BrowserExternalDrop.typeIdentifiers(allowFiles: !store.isPrivate), isTargeted: nil,
       perform: { providers in
-        BrowserExternalDrop.receive(providers) { store.perform(.open($0)) }
+        BrowserExternalDrop.receive(providers, allowFiles: !store.isPrivate) {
+          store.perform(.open($0))
+        }
       }
     )
     .overlay(

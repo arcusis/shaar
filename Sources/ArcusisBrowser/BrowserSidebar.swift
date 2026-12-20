@@ -891,7 +891,7 @@ struct BrowserSidebar: View {
               Button(ShellL10n.string("Duplicate Tab")) {
                 _ = store.duplicateTab(id, in: space.id)
               }
-              .disabled(memberURL.map { !NavigationInput.isWebURL($0) } ?? true)
+              .disabled(memberURL.map { !store.canDuplicateTabURL($0) } ?? true)
               Button(ShellL10n.string("Copy URL")) {
                 _ = store.copyTabURL(id, in: space.id)
               }
@@ -1093,7 +1093,7 @@ struct BrowserSidebar: View {
         Button(ShellL10n.string("Duplicate Tab")) {
           _ = store.duplicateTab(tab.id, in: space.id)
         }
-        .disabled(!NavigationInput.isWebURL(tab.url))
+        .disabled(!store.canDuplicateTabURL(tab.url))
         Button(ShellL10n.string("Copy URL")) {
           _ = store.copyTabURL(tab.id, in: space.id)
         }

@@ -1,0 +1,89 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import BrowserCore
+import Foundation
+
+struct LocalFileTabProbeConfiguration: Equatable {
+  let frameworkURL: URL
+  let outputURL: URL
+  let dataRoot: URL
+  let htmlURL: URL
+  let pdfURL: URL
+  let unicodeHTMLURL: URL
+
+  @MainActor
+  static func parse(
+    arguments: [String], executableURL: URL?
+  ) throws -> LocalFileTabProbeConfiguration {
+    func value(after flag: String) throws -> String {
+      guard let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1)
+      else { throw Failure("Missing \(flag).") }
+      return arguments[index + 1]
+    }
+    let framework = URL(filePath: try value(after: "--probe-framework"))
+    guard let executableURL,
+      ShaarFirstTabProbe.isBundledFramework(framework, for: executableURL)
+    else { throw Failure("The probe requires Shaar Verification.app and its bundled engine.") }
+    let htmlURL = URL(filePath: try value(after: "--probe-html")).standardizedFileURL
+    let pdfURL = URL(filePath: try value(after: "--probe-pdf")).standardizedFileURL
+    let unicodeHTMLURL = URL(filePath: try value(after: "--probe-unicode-html")).standardizedFileURL
+    for fileURL in [htmlURL, pdfURL, unicodeHTMLURL] {
+      guard NavigationInput.isLocalFileURL(fileURL) else {
+        throw Failure("Invalid local file fixture URL: \(fileURL.absoluteString)")
+      }
+    }
+    return LocalFileTabProbeConfiguration(
+      frameworkURL: framework,
+      outputURL: URL(filePath: try value(after: "--probe-output")),
+      dataRoot: URL(filePath: try value(after: "--probe-data-dir"), directoryHint: .isDirectory),
+      htmlURL: htmlURL,
+      pdfURL: pdfURL,
+      unicodeHTMLURL: unicodeHTMLURL)
+  }
+
+  struct Failure: LocalizedError {
+    let message: String
+    init(_ message: String) { self.message = message }
+    var errorDescription: String? { message }
+  }
+}
+
+enum LocalFileTabProbeEvaluation {
+  static let expectedHTMLTitle = "Local HTML Proof"
+  static let expectedUnicodeTitle = "Hebrew Space Proof"
+  static let expectedPDFMetadataTitle = "Local PDF Proof"
+
+  static func matchesLoadedDocument(
+    tabURL: URL?, requested: URL, title: String?, documentTitle: String?,
+    expectedTitle: String, loading: Bool?, notice: String?
+  ) -> Bool {
+    guard let tabURL, tabURL.standardizedFileURL == requested.standardizedFileURL else {
+      return false
+    }
+    return loading == false && notice == nil && title == expectedTitle
+      && documentTitle == expectedTitle
+  }
+
+  /// Chromium 157's OOPIF PDF viewer leaves `document.title` empty on the host frame, so PDF
+  /// readiness checks `document.contentType`, `<embed>`, the native tab title (`WebContents::GetTitle`),
+  /// load completion, absence of failure notices, and zero triggered downloads.
+  static func matchesLoadedPDF(
+    tabURL: URL?, requested: URL, tabTitle: String?, contentType: String?, hasEmbed: Bool,
+    loading: Bool?, notice: String?, downloadCount: Int
+  ) -> Bool {
+    guard let tabURL, tabURL.standardizedFileURL == requested.standardizedFileURL else {
+      return false
+    }
+    let cleanTitle = (tabTitle ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    let titleMatches =
+      cleanTitle == expectedPDFMetadataTitle || cleanTitle == requested.lastPathComponent
+    return loading == false && notice == nil && downloadCount == 0 && titleMatches
+      && contentType == "application/pdf" && hasEmbed
+  }
+
+  static func passed(checks: [String: Bool], error: String?, exitCode: Int32) -> Bool {
+    error == nil && exitCode == 0 && !checks.isEmpty && checks.values.allSatisfy { $0 }
+  }
+}

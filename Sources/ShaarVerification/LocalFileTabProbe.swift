@@ -1,0 +1,424 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import AppKit
+import BrowserCore
+import ChromiumBridge
+import Foundation
+
+@testable import ArcusisBrowser
+
+/// Hidden proof that regular windows open, reload, duplicate, reopen, and wake local HTML and
+/// PDF files through `shaar_tab_open_file` (ABI minor 26+), while private windows reject `file:`.
+@MainActor
+final class LocalFileTabProbe {
+  private static let idleGap: TimeInterval = 3 * 60 * 60
+  private let config: LocalFileTabProbeConfiguration
+  private let runtime: ARCShaarRuntime
+  private let host: NativeBrowserHost
+  private let workspace: BrowserWorkspaceStore
+  private let store: BrowserStore
+  private var checks: [String: Bool] = [
+    "supportsOpenFileTab": false,
+    "htmlLoaded": false,
+    "htmlReloaded": false,
+    "pdfLoaded": false,
+    "pdfReloaded": false,
+    "unicodeLoaded": false,
+    "duplicateLoaded": false,
+    "reopenClosedLoaded": false,
+    "sleepWakeLoaded": false,
+    "privateWindowRejectedFile": false,
+    "windowsHidden": false,
+  ]
+  private var details: [String: Any] = [:]
+  private var visibleWindows: [[String: String]] = []
+  private var step = "launch"
+  private var error: String?
+  private var finished = false
+
+  private init(config: LocalFileTabProbeConfiguration) throws {
+    self.config = config
+    guard
+      let selected = try NativeBrowserHost.makeRuntime(frameworkURL: config.frameworkURL)
+        as? ARCShaarRuntime
+    else { throw LocalFileTabProbeConfiguration.Failure("Shaar runtime could not be created.") }
+    runtime = selected
+    workspace = try BrowserWorkspaceStore()
+    guard let window = workspace.workspace.windows.first,
+      let store = workspace.stores[window.id]
+    else { throw LocalFileTabProbeConfiguration.Failure("Fresh workspace has no window.") }
+    self.store = store
+    host = NativeBrowserHost(
+      events: BrowserRuntimeEvents(runtime: runtime), workspace: workspace,
+      presentation: .hiddenProbe)
+  }
+
+  static func run(arguments: [String]) -> Int32 {
+    do {
+      let config = try LocalFileTabProbeConfiguration.parse(
+        arguments: arguments, executableURL: Bundle.main.executableURL)
+      return try LocalFileTabProbe(config: config).run()
+    } catch {
+      FileHandle.standardError.write(
+        Data("Local file tab probe: \(error.localizedDescription)\n".utf8))
+      return 1
+    }
+  }
+
+  private func run() -> Int32 {
+    runtime.onReady = { [weak self] in
+      guard let self else { return }
+      NSApp.setActivationPolicy(.prohibited)
+      do {
+        try self.host.restore()
+        Task { await self.scenario() }
+      } catch {
+        self.finish("Browser host restore failed: \(error)")
+      }
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 90) { [weak self] in
+      guard let self, !self.finished else { return }
+      self.finish("Timed out at \(self.step).")
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 110) { [weak self] in
+      self?.writeReport(passed: false)
+      exit(1)
+    }
+    let result = runtime.run(
+      withDataDirectory: config.dataRoot.appending(path: "Chromium"), testing: true)
+    let passed = LocalFileTabProbeEvaluation.passed(checks: checks, error: error, exitCode: result)
+    writeReport(passed: passed)
+    host.detach()
+    return passed ? 0 : 1
+  }
+
+  private func scenario() async {
+    guard let context = host.contexts.values.first else {
+      return finish("The hidden host has no browser window.")
+    }
+    let engine = context.engine
+    let spaceID = store.session.selectedSpaceID
+    let profileID = store.session.selectedSpace.profileID
+    engine.sleepingTabs.policy = {
+      SleepingTabsPolicy(enabled: true, timeout: 2 * 60 * 60, neverSleepHosts: [])
+    }
+
+    step = "capability"
+    checks["supportsOpenFileTab"] = runtime.supportsOpenFileTab
+    checks["windowsHidden"] = windowsHidden()
+    guard runtime.supportsOpenFileTab else {
+      return finish("Loaded engine does not support shaar_tab_open_file (ABI minor 26+).")
+    }
+
+    // 1. Open local HTML file and read rendered document.title.
+    step = "html-open"
+    store.perform(.open(config.htmlURL))
+    guard let htmlTab = store.session.selectedPage?.tab.id else {
+      return finish("HTML file tab was not created in store.")
+    }
+    engine.reconcile()
+    let htmlReady = await waitForHTML(
+      tabID: htmlTab, requested: config.htmlURL,
+      expectedTitle: LocalFileTabProbeEvaluation.expectedHTMLTitle,
+      context: context, profileID: profileID, key: "html")
+    checks["htmlLoaded"] = htmlReady
+    guard htmlReady else {
+      return finish("Local HTML file failed to load (notice=\(engine.notice ?? "none")).")
+    }
+
+    // 1b. Reload HTML file and confirm it stays loaded with no notice.
+    step = "html-reload"
+    let htmlDocBefore = engine.pages[htmlTab]?.documentID
+    guard store.reloadTab(htmlTab) else { return finish("HTML reload was rejected.") }
+    _ = await wait(seconds: 10) { engine.pages[htmlTab]?.documentID != htmlDocBefore }
+    let htmlReloaded = await waitForHTML(
+      tabID: htmlTab, requested: config.htmlURL,
+      expectedTitle: LocalFileTabProbeEvaluation.expectedHTMLTitle,
+      context: context, profileID: profileID, key: "htmlReload")
+    checks["htmlReloaded"] = htmlReloaded
+    checks["windowsHidden"] = checks["windowsHidden"] == true && windowsHidden()
+
+    // 2. Open local PDF file and confirm Chromium's PDF viewer renders it with no downloads.
+    step = "pdf-open"
+    store.perform(.open(config.pdfURL))
+    guard let pdfTab = store.session.selectedPage?.tab.id else {
+      return finish("PDF file tab was not created in store.")
+    }
+    engine.reconcile()
+    let pdfReady = await waitForPDF(
+      tabID: pdfTab, requested: config.pdfURL, context: context, profileID: profileID, key: "pdf")
+    checks["pdfLoaded"] = pdfReady
+    guard pdfReady else {
+      return finish("Local PDF file failed to load (notice=\(engine.notice ?? "none")).")
+    }
+
+    // 2b. Reload PDF file and confirm it stays rendered with no notice.
+    step = "pdf-reload"
+    guard store.reloadTab(pdfTab) else { return finish("PDF reload was rejected.") }
+    try? await Task.sleep(for: .milliseconds(300))
+    let pdfReloaded = await waitForPDF(
+      tabID: pdfTab, requested: config.pdfURL, context: context, profileID: profileID,
+      key: "pdfReload")
+    checks["pdfReloaded"] = pdfReloaded
+    checks["windowsHidden"] = checks["windowsHidden"] == true && windowsHidden()
+
+    // 3. Open local HTML file with Hebrew + space filename.
+    step = "unicode-open"
+    store.perform(.open(config.unicodeHTMLURL))
+    guard let unicodeTab = store.session.selectedPage?.tab.id else {
+      return finish("Unicode file tab was not created in store.")
+    }
+    engine.reconcile()
+    let unicodeReady = await waitForHTML(
+      tabID: unicodeTab, requested: config.unicodeHTMLURL,
+      expectedTitle: LocalFileTabProbeEvaluation.expectedUnicodeTitle,
+      context: context, profileID: profileID, key: "unicode")
+    checks["unicodeLoaded"] = unicodeReady
+    checks["windowsHidden"] = checks["windowsHidden"] == true && windowsHidden()
+
+    // 4. Duplicate local HTML tab.
+    step = "duplicate"
+    guard let duplicateTab = store.duplicateTab(htmlTab, in: spaceID) else {
+      return finish("Duplicating the local HTML tab returned nil.")
+    }
+    engine.reconcile()
+    let duplicateReady = await waitForHTML(
+      tabID: duplicateTab, requested: config.htmlURL,
+      expectedTitle: LocalFileTabProbeEvaluation.expectedHTMLTitle,
+      context: context, profileID: profileID, key: "duplicate")
+    checks["duplicateLoaded"] = duplicateReady
+
+    // 5. Close and reopen the duplicated local file tab.
+    step = "reopen-closed"
+    store.closeTab(duplicateTab)
+    let closed = await wait(seconds: 15) {
+      !engine.liveTabs.contains(duplicateTab) && store.session.page(forTabID: duplicateTab) == nil
+    }
+    guard closed, store.reopenLastClosedTab() else {
+      return finish("Could not close and reopen the duplicated local file tab.")
+    }
+    engine.reconcile()
+    let reopenedReady = await waitForHTML(
+      tabID: duplicateTab, requested: config.htmlURL,
+      expectedTitle: LocalFileTabProbeEvaluation.expectedHTMLTitle,
+      context: context, profileID: profileID, key: "reopenClosed")
+    checks["reopenClosedLoaded"] = reopenedReady
+
+    // 6. Sleep and wake the background HTML file tab.
+    step = "sleep-wake"
+    store.session.selectTab(pdfTab, in: spaceID)
+    engine.reconcile()
+    let now = Date()
+    engine.suspendInactiveTabs(now: now)
+    engine.suspendInactiveTabs(now: now.addingTimeInterval(Self.idleGap))
+    let slept = await wait(seconds: 15) { store.sleepingTabIDs.contains(htmlTab) }
+    store.session.selectTab(htmlTab, in: spaceID)
+    engine.reconcile()
+    engine.wakeIfSleeping(htmlTab)
+    let woke = await wait(seconds: 15) { !store.sleepingTabIDs.contains(htmlTab) }
+    let wokeReady = await waitForHTML(
+      tabID: htmlTab, requested: config.htmlURL,
+      expectedTitle: LocalFileTabProbeEvaluation.expectedHTMLTitle,
+      context: context, profileID: profileID, key: "sleepWake")
+    checks["sleepWakeLoaded"] = slept && woke && wokeReady
+    details["sleepWake"] = ["slept": slept, "woke": woke, "loaded": wokeReady]
+    checks["windowsHidden"] = checks["windowsHidden"] == true && windowsHidden()
+
+    // 7. Verify private windows reject local file URLs.
+    step = "private-reject"
+    checks["privateWindowRejectedFile"] = await verifyPrivateWindowRejectsFile(
+      profileID: profileID)
+    checks["windowsHidden"] = checks["windowsHidden"] == true && windowsHidden()
+    finish(nil)
+  }
+
+  private func waitForHTML(
+    tabID: UUID, requested: URL, expectedTitle: String,
+    context: NativeBrowserContext, profileID: UUID, key: String
+  ) async -> Bool {
+    var lastDocTitle: String?
+    let ok = await wait(seconds: 20) {
+      guard context.engine.liveTabs.contains(tabID),
+        context.engine.pages[tabID]?.loading == false,
+        context.engine.notice == nil,
+        store.session.page(forTabID: tabID)?.tab.title == expectedTitle
+      else { return false }
+      return true
+    }
+    if ok {
+      lastDocTitle = await evaluateString(
+        "document.title", tabID: tabID, profileID: profileID, windowID: context.nativeID)
+    }
+    let matched = LocalFileTabProbeEvaluation.matchesLoadedDocument(
+      tabURL: store.session.page(forTabID: tabID)?.tab.url, requested: requested,
+      title: store.session.page(forTabID: tabID)?.tab.title, documentTitle: lastDocTitle,
+      expectedTitle: expectedTitle, loading: context.engine.pages[tabID]?.loading,
+      notice: context.engine.notice)
+    details[key] = [
+      "tabTitle": store.session.page(forTabID: tabID)?.tab.title ?? "",
+      "documentTitle": lastDocTitle ?? "",
+      "notice": context.engine.notice ?? "",
+      "live": context.engine.liveTabs.contains(tabID),
+    ]
+    return matched
+  }
+
+  private func waitForPDF(
+    tabID: UUID, requested: URL, context: NativeBrowserContext,
+    profileID: UUID, key: String
+  ) async -> Bool {
+    var contentType = ""
+    var hasEmbed = false
+    for _ in 0..<200 {
+      if context.engine.liveTabs.contains(tabID), context.engine.pages[tabID]?.loading == false,
+        context.engine.notice == nil
+      {
+        if let json = await evaluateString(
+          "JSON.stringify({contentType: document.contentType, hasEmbed: Boolean(document.querySelector('embed'))})",
+          tabID: tabID, profileID: profileID, windowID: context.nativeID),
+          let data = json.data(using: .utf8),
+          let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        {
+          contentType = parsed["contentType"] as? String ?? ""
+          hasEmbed = parsed["hasEmbed"] as? Bool ?? false
+        }
+        let downloads = context.engine.downloads.libraryItems(in: profileID).count
+        if LocalFileTabProbeEvaluation.matchesLoadedPDF(
+          tabURL: store.session.page(forTabID: tabID)?.tab.url, requested: requested,
+          tabTitle: store.session.page(forTabID: tabID)?.tab.title, contentType: contentType,
+          hasEmbed: hasEmbed, loading: context.engine.pages[tabID]?.loading,
+          notice: context.engine.notice, downloadCount: downloads)
+        {
+          details[key] = [
+            "tabTitle": store.session.page(forTabID: tabID)?.tab.title ?? "",
+            "contentType": contentType,
+            "hasEmbed": hasEmbed,
+            "downloads": downloads,
+            "notice": context.engine.notice ?? "",
+          ]
+          return true
+        }
+      }
+      try? await Task.sleep(for: .milliseconds(100))
+    }
+    let downloads = context.engine.downloads.libraryItems(in: profileID).count
+    details[key] = [
+      "tabTitle": store.session.page(forTabID: tabID)?.tab.title ?? "",
+      "contentType": contentType,
+      "hasEmbed": hasEmbed,
+      "downloads": downloads,
+      "notice": context.engine.notice ?? "",
+    ]
+    return false
+  }
+
+  private func verifyPrivateWindowRejectsFile(profileID: UUID) async -> Bool {
+    let contextID = UUID().uuidString
+    let created: Bool = await withCheckedContinuation { continuation in
+      runtime.createPrivateContextID(contextID, sourceProfileID: profileID.uuidString) { ok, _ in
+        continuation.resume(returning: ok)
+      }
+    }
+    guard created else { return false }
+    defer { _ = runtime.releasePrivateContextID(contextID) }
+
+    var createRejected = false
+    do {
+      try runtime.createPrivateWindowID(
+        UUID().uuidString, contextID: contextID, tabID: UUID().uuidString,
+        url: config.htmlURL.absoluteString)
+    } catch {
+      createRejected = true
+    }
+
+    let privateWindowID = UUID().uuidString
+    let initialTabID = UUID().uuidString
+    var openRejected = false
+    do {
+      try runtime.createPrivateWindowID(
+        privateWindowID, contextID: contextID, tabID: initialTabID, url: "about:blank")
+      do {
+        try runtime.openPrivateTabID(
+          UUID().uuidString, windowID: privateWindowID, contextID: contextID,
+          url: config.htmlURL.absoluteString)
+      } catch {
+        openRejected = true
+      }
+      let _: Bool = await withCheckedContinuation { continuation in
+        runtime.closePrivateWindowID(privateWindowID, contextID: contextID) { closed in
+          continuation.resume(returning: closed)
+        }
+      }
+    } catch {
+      return false
+    }
+    ProbeHiddenWindows.orderOutVisibleWindows()
+    details["privateWindow"] = [
+      "createWindowRejected": createRejected, "openTabRejected": openRejected,
+    ]
+    return createRejected && openRejected
+  }
+
+  private func evaluateString(
+    _ expression: String, tabID: UUID, profileID: UUID, windowID: String
+  ) async -> String? {
+    guard
+      let reply = try? await runtime.developerCall(
+        "Runtime.evaluate", params: ["expression": expression, "returnByValue": true],
+        tabID: tabID.uuidString, profileID: profileID.uuidString, windowID: windowID),
+      let result = reply["result"] as? [String: Any]
+    else { return nil }
+    return result["value"] as? String
+  }
+
+  private func wait(seconds: Double, _ condition: () -> Bool) async -> Bool {
+    for _ in 0..<Int(seconds * 10) {
+      if condition() { return true }
+      try? await Task.sleep(for: .milliseconds(100))
+    }
+    return condition()
+  }
+
+  private func windowsHidden() -> Bool {
+    let visible = NSApp.windows.filter(\.isVisible)
+    for window in visible {
+      visibleWindows.append([
+        "step": step, "class": String(describing: type(of: window)), "title": window.title,
+      ])
+    }
+    return visible.isEmpty
+  }
+
+  private func finish(_ message: String?) {
+    guard !finished else { return }
+    finished = true
+    error = message
+    writeReport(passed: false)
+    for context in host.contexts.values { _ = runtime.closeWindowID(context.nativeID) }
+    runtime.quit()
+  }
+
+  private func writeReport(passed: Bool) {
+    let report: [String: Any] = [
+      "schemaVersion": 1,
+      "probeMode": "local-file-tabs",
+      "passed": passed,
+      "checks": checks,
+      "details": details,
+      "visibleWindows": visibleWindows,
+      "step": step,
+      "error": error ?? "",
+    ]
+    do {
+      try FileManager.default.createDirectory(
+        at: config.outputURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+      let data = try JSONSerialization.data(
+        withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
+      try data.write(to: config.outputURL, options: .atomic)
+    } catch {
+      FileHandle.standardError.write(Data("Local file tab report failed: \(error)\n".utf8))
+    }
+  }
+}

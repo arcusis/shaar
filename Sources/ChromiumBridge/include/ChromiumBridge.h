@@ -68,6 +68,8 @@ FOUNDATION_EXPORT NSString *ARCBridgeLocalizedString(NSString *message);
 FOUNDATION_EXPORT BOOL ARCMockKeychainEnabled(BOOL requested, BOOL adHocSigned);
 /// True only for an ad-hoc signature with no certificate and no team identifier.
 FOUNDATION_EXPORT BOOL ARCBundleIsAdHocSigned(NSBundle *bundle);
+/// True when `url` is a safe local `file:` document URL eligible for `openFileTabID:`.
+FOUNDATION_EXPORT BOOL ARCIsAllowedLocalFileURL(NSString *url);
 
 /// SHAAR_OP_MEDIA_PERMISSION_DECISION arguments. The chosen device IDs are included only when
 /// the engine accepts them (ABI minor 21), the request is allowed and the ID is valid; older
@@ -86,6 +88,8 @@ FOUNDATION_EXPORT NSDictionary<NSString *, id> *ARCWebsiteMediaDecisionPayload(
 - (void)retireClosedWindowID:(NSString *)windowID;
 - (BOOL)openTabID:(NSString *)tabID profileID:(NSString *)profileID windowID:(NSString *)windowID
                url:(NSString *)url error:(NSError **)error;
+- (BOOL)openFileTabID:(NSString *)tabID profileID:(NSString *)profileID windowID:(NSString *)windowID
+                  url:(NSString *)url error:(NSError **)error;
 - (BOOL)navigateTabID:(NSString *)tabID profileID:(NSString *)profileID windowID:(NSString *)windowID
                  url:(NSString *)url;
 - (void)closeTabID:(NSString *)tabID;
@@ -248,6 +252,9 @@ FOUNDATION_EXPORT NSDictionary<NSString *, id> *ARCWebsiteMediaDecisionPayload(
 - (void)clearActiveTabInWindowID:(NSString *)windowID;
 - (void)activateProfileID:(NSString *)profileID windowID:(NSString *)windowID;
 - (BOOL)openTabID:(NSString *)tabID profileID:(NSString *)profileID windowID:(NSString *)windowID url:(NSString *)url error:(NSError **)error;
+- (BOOL)openFileTabID:(NSString *)tabID profileID:(NSString *)profileID windowID:(NSString *)windowID url:(NSString *)url error:(NSError **)error;
+/// Whether the loaded engine exports `shaar_tab_open_file` at ABI minor 26 or newer.
+@property(nonatomic, readonly) BOOL supportsOpenFileTab;
 - (BOOL)navigateTabID:(NSString *)tabID profileID:(NSString *)profileID windowID:(NSString *)windowID url:(NSString *)url
   NS_SWIFT_NAME(navigateTabID(_:profileID:windowID:url:));
 - (BOOL)placeTabIDs:(NSArray<NSString *> *)tabIDs pinnedIDs:(NSArray<NSString *> *)pinnedIDs profileID:(NSString *)profileID windowID:(NSString *)windowID;

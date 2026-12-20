@@ -2189,7 +2189,9 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       main.items.first(where: { $0.submenu?.identifier?.rawValue == "Help" })?.submenu
     NSApp.mainMenu = main
     shortcutMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-      guard let self, let menu = self.menu, NSApp.mainMenu === menu else { return event }
+      guard let self, let menu = self.menu, NSApp.mainMenu === menu, NSApp.modalWindow == nil else {
+        return event
+      }
       if let store = self.activeBrowserStore,
         NextTabShortcutRouting.route(event, store: store)
           || PreviousTabShortcutRouting.route(event, store: store)

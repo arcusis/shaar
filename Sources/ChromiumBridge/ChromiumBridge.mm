@@ -234,5 +234,17 @@ BOOL ARCReservedBrowserShortcut(NSString *key, NSEventModifierFlags modifiers) {
 
 - (NSDictionary<NSString *, id> *)securityInfoForTabID:(NSString *)tabID
                                               profileID:(NSString *)profileID { return nil; }
+- (void)siteSettingsForOrigin:(NSString *)origin profileID:(NSString *)profileID
+                   completion:(void (^)(NSDictionary<NSString *, NSDictionary *> *, NSError *))completion {
+  if (completion) completion(nil, ARCBridgeError(@"Shaar engine unavailable."));
+}
+- (void)setSiteSetting:(NSString *)type value:(NSString *)value origin:(NSString *)origin
+             profileID:(NSString *)profileID completion:(void (^)(NSError *))completion {
+  if (completion) completion(ARCBridgeError(@"Shaar engine unavailable."));
+}
+- (void)resetSitePermissionsForOrigin:(NSString *)origin profileID:(NSString *)profileID
+                           completion:(void (^)(NSError *))completion {
+  if (completion) completion(ARCBridgeError(@"Shaar engine unavailable."));
+}
 
 @end

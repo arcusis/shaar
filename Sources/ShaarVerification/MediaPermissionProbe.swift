@@ -20,7 +20,7 @@ final class MediaPermissionProbe {
   let store: BrowserStore
   let root: URL
   let phase: String
-  private var checks: [String] = []
+  private(set) var checks: [String] = []
   private var previewWindow: NSWindow?
 
   init(
@@ -75,9 +75,15 @@ final class MediaPermissionProbe {
       if result["error"] != nil { throw MediaProbeFailure("Fake media was denied: \(result)") }
       try await Task.sleep(for: .milliseconds(100))
     }
-    try expect(
-      kinds == Set([.camera, .microphone]), "camera and microphone both pass through native consent"
-    )
+    if phase == "restart" {
+      try expect(
+        kinds.isEmpty,
+        "saved camera and microphone grant is reused after restart without re-prompting")
+    } else {
+      try expect(
+        kinds == Set([.camera, .microphone]),
+        "camera and microphone both pass through native consent")
+    }
     try expect(
       Self.hasExpectedTrackCounts(result),
       "allowing this visit creates fake audio and video tracks")
@@ -86,18 +92,61 @@ final class MediaPermissionProbe {
       engine.mediaAccess[tabA]?.camera == true && engine.mediaAccess[tabA]?.microphone == true,
       "native capture state reports active camera and microphone")
 
+    try checkPrivateWindowStillAsks(sourceProfileID: a.profileID, url: a.selectedTab!.url)
+
     store.perform(.space(b.id))
-    try await start(tabB)
-    let denied = try await waitForRequest(tabB)
-    try expect(
-      denied.profileID == b.profileID, "profile B asks independently after profile A was allowed")
-    store.resolveWebsitePermission(denied.id, accepted: false)
-    store.sheetDidDismiss()
-    let denial = try await waitForResult(tabB)
-    try expect(
-      denial["error"] as? String == "NotAllowedError",
-      "denying B leaves its fake devices unavailable")
-    try expect(engine.mediaAccess[tabB]?.isCapturing != true, "denying B does not begin capture")
+    guard let originB = SiteOrigin.string(for: b.selectedTab!.url) else {
+      throw MediaProbeFailure("Profile B fixture URL has no origin.")
+    }
+    let targetB = SiteControlTarget(tabID: tabB, profileID: b.profileID, url: b.selectedTab!.url)
+    if phase == "restart" {
+      try await start(tabB)
+      let blockedAfterRestart = try await waitForResultWithoutPrompt(tabB)
+      try expect(
+        blockedAfterRestart["error"] as? String == "NotAllowedError",
+        "blocked site in profile B stays blocked after restart without prompting")
+      try expect(
+        engine.mediaAccess[tabB]?.isCapturing != true,
+        "blocked site after restart does not begin capture")
+
+      try await runtime.resetSitePermissions(forOrigin: originB, profileID: b.profileID.uuidString)
+      engine.events.notifySiteSettingsChanged(
+        profileID: b.profileID.uuidString, origin: originB, kind: nil)
+      try await start(tabB)
+      let afterReset = try await waitForRequest(tabB)
+      try expect(
+        afterReset.profileID == b.profileID
+          && Set(afterReset.kinds) == Set([.camera, .microphone]),
+        "resetting a blocked site makes profile B ask again")
+      store.resolveWebsitePermission(afterReset.id, accepted: false)
+      store.sheetDidDismiss()
+      let postResetDenial = try await waitForResult(tabB)
+      try expect(
+        postResetDenial["error"] as? String == "NotAllowedError",
+        "dismissing after reset leaves fake devices unavailable")
+    } else {
+      try await start(tabB)
+      let denied = try await waitForRequest(tabB)
+      try expect(
+        denied.profileID == b.profileID, "profile B asks independently after profile A was allowed")
+      store.resolveWebsitePermission(denied.id, accepted: false)
+      store.sheetDidDismiss()
+      let denial = try await waitForResult(tabB)
+      try expect(
+        denial["error"] as? String == "NotAllowedError",
+        "denying B leaves its fake devices unavailable")
+      try expect(engine.mediaAccess[tabB]?.isCapturing != true, "denying B does not begin capture")
+
+      try await engine.setPermission(.camera, allowed: false, for: targetB)
+      try await engine.setPermission(.microphone, allowed: false, for: targetB)
+      try await start(tabB)
+      let blocked = try await waitForResultWithoutPrompt(tabB)
+      try expect(
+        blocked["error"] as? String == "NotAllowedError",
+        "blocking profile B suppresses further prompts and denies media")
+      try expect(
+        engine.mediaAccess[tabB]?.isCapturing != true, "blocking profile B does not begin capture")
+    }
     try expect(
       engine.mediaAccess[tabA]?.isCapturing == true, "switching spaces retains A's active call")
 
@@ -217,6 +266,69 @@ final class MediaPermissionProbe {
       try await Task.sleep(for: .milliseconds(100))
     }
     throw MediaProbeFailure("The isolated media fixture did not load.")
+  }
+
+  func checkPrivateWindowStillAsks(sourceProfileID: UUID, url: URL) throws {
+    guard let origin = SiteOrigin.string(for: url) else {
+      throw MediaProbeFailure("Profile A fixture URL has no origin.")
+    }
+    let session = try BrowserSession.privateWindow(
+      sourceProfileID: sourceProfileID, firstTabID: UUID())
+    let privateStore = BrowserStore(privateSession: session)
+    privateStore.perform(.open(url))
+    guard let privateTab = privateStore.session.selectedPage?.tab else {
+      throw MediaProbeFailure("Could not open fixture tab in private probe window.")
+    }
+    let privateWindowID = "media-probe-private-\(UUID().uuidString)"
+    let privateEngine = try BrowserEngine(
+      events: engine.events, windowID: privateWindowID, store: privateStore,
+      presentsNativePanels: false)
+    defer {
+      privateEngine.suspensionTask?.cancel()
+      privateEngine.memoryPressureSource?.cancel()
+      privateEngine.memoryPressureSource = nil
+      engine.events.router.forgetTab(privateTab.id.uuidString, windowID: privateWindowID)
+      engine.events.router.windowClosed(privateWindowID, quitting: false)
+    }
+    guard engine.events.router.bindTab(privateTab.id.uuidString, windowID: privateWindowID) else {
+      throw MediaProbeFailure("Could not bind private probe tab to router.")
+    }
+    let requestID = "private-media-probe-\(UUID().uuidString)"
+    runtime.onWebsiteMediaRequest?([
+      "schemaVersion": 1,
+      "kind": "websiteMediaRequested",
+      "id": requestID,
+      "windowID": privateWindowID,
+      "profileID": sourceProfileID.uuidString,
+      "tabID": privateTab.id.uuidString,
+      "pageURL": privateTab.url.absoluteString,
+      "origin": origin,
+      "permissions": ["camera", "microphone"],
+    ])
+    let privateRequest = privateStore.websitePermissionRequests.first {
+      $0.id == requestID && $0.tabID == privateTab.id && $0.profileID == sourceProfileID
+    }
+    let privateMatches =
+      privateRequest.map { Set($0.kinds) == Set([.camera, .microphone]) } ?? false
+    try expect(
+      privateMatches && privateStore.sheet?.id == "permission-\(requestID)",
+      "private window still asks even when its normal source profile is allowed")
+    privateStore.resolveWebsitePermission(requestID, accepted: false)
+    privateStore.sheetDidDismiss()
+    try expect(
+      privateStore.websitePermissionRequests.isEmpty,
+      "dismissing the private media request clears the private prompt queue")
+  }
+
+  func waitForResultWithoutPrompt(_ tab: UUID) async throws -> [String: Any] {
+    for _ in 0..<80 {
+      if store.websitePermissionRequests.contains(where: { $0.tabID == tab }) {
+        throw MediaProbeFailure("Blocked site unexpectedly prompted for native consent.")
+      }
+      if let response = await state(tab) { return response }
+      try await Task.sleep(for: .milliseconds(100))
+    }
+    throw MediaProbeFailure("Blocked fake media request did not resolve.")
   }
 
   private func waitForResult(_ tab: UUID) async throws -> [String: Any] {

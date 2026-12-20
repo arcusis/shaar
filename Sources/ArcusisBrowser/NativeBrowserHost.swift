@@ -492,6 +492,9 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
           miniWindows: openMiniWindows,
           orderFront: { $0.orderFront(nil) },
           makeKeyAndOrderFront: { $0.makeKeyAndOrderFront(nil) })
+        #if !SHAAR_APPSTORE
+          self.notifyUpdaterBrowserWindowVisible()
+        #endif
       }
       let revealWorkspace = { [weak self] in
         guard let self, !self.events.runtime.isQuitting, !self.events.router.isQuitting else {
@@ -1131,6 +1134,27 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
   func updateCycleEnded() {
     updateRelaunchPending = false
   }
+
+  #if !SHAAR_APPSTORE
+    func installMainBundleUpdater() {
+      updater = AppUpdater.forMainBundle(
+        willRelaunch: { [weak self] in
+          self?.prepareForUpdateRelaunch()
+        },
+        updateCycleEnded: { [weak self] in
+          self?.updateCycleEnded()
+        },
+        isQuitting: { [weak self] in
+          guard let self else { return true }
+          return self.events.runtime.isQuitting || self.events.router.isQuitting
+        })
+    }
+
+    func notifyUpdaterBrowserWindowVisible() {
+      guard !events.runtime.isQuitting else { return }
+      updater?.markBrowserWindowVisible()
+    }
+  #endif
 
   private func quitRequested() {
     persistQuitSnapshot()
@@ -2234,11 +2258,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
           UserDefaults.standard.string(forKey: "settingsAppearance") ?? "system")
         LaunchExperience.shared.present()
         #if !SHAAR_APPSTORE
-          host?.updater = AppUpdater.forMainBundle { [weak host] in
-            host?.prepareForUpdateRelaunch()
-          } updateCycleEnded: { [weak host] in
-            host?.updateCycleEnded()
-          }
+          host?.installMainBundleUpdater()
         #endif
         do {
           try host?.restore()

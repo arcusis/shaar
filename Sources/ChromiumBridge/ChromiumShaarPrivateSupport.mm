@@ -36,6 +36,8 @@ void ARCClearPrivateShaarState(ARCShaarRuntime *runtime) {
   for (NSDictionary *window in [state[@"windows"] allValues]) {
     id observer = window[@"resizeObserver"];
     if (observer) [NSNotificationCenter.defaultCenter removeObserver:observer];
+    id closeObserver = window[@"closeObserver"];
+    if (closeObserver) [NSNotificationCenter.defaultCenter removeObserver:closeObserver];
   }
   objc_setAssociatedObject(runtime, &kPrivateStateKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }

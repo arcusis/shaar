@@ -408,6 +408,7 @@ NSDictionary<NSString *, id> *ARCWebsiteMediaDecisionPayload(
   NSMutableDictionary<NSString *, NSMutableArray *> *_shaarProfileWaiters;
   NSMutableDictionary<NSString *, id> *_shaarProfileDeleteWaiters;
   NSMutableDictionary<NSString *, NSValue *> *_shaarWindows;
+  NSMutableSet<NSString *> *_shaarClosingWindowIDs;
   NSMutableSet<NSString *> *_shaarRetiredWindowIDs;
   NSMutableDictionary<NSString *, NSValue *> *_shaarTabs;
   NSMutableDictionary<NSString *, NSString *> *_shaarTabWindows;
@@ -710,6 +711,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   _shaarProfileWaiters = [NSMutableDictionary dictionary];
   _shaarProfileDeleteWaiters = [NSMutableDictionary dictionary];
   _shaarWindows = [NSMutableDictionary dictionary];
+  _shaarClosingWindowIDs = [NSMutableSet set];
   _shaarRetiredWindowIDs = [NSMutableSet set];
   _shaarTabs = [NSMutableDictionary dictionary];
   _shaarTabWindows = [NSMutableDictionary dictionary];
@@ -826,6 +828,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   [_hostCloseObservers removeAllObjects];
   [_hostSizes removeAllObjects];
   [_shaarWindows removeAllObjects];
+  [_shaarClosingWindowIDs removeAllObjects];
   [_shaarTabs removeAllObjects];
   [self clearProfileHandlesForTeardown];
   [_shaarFindTokens removeAllObjects];
@@ -1536,23 +1539,52 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     InstallShaarPageHostWindowRedispatchGuard(nativeWindow);
     InstallHiddenBrowserWindowSuppressionGuard();
     InstallStatusSurfaceFocusGuard();
-    __weak ARCShaarRuntime *weakSelf = self;
-    _hostCloseObservers[windowID] = [NSNotificationCenter.defaultCenter
-        addObserverForName:NSWindowWillCloseNotification object:nativeWindow
-                     queue:nil usingBlock:^(NSNotification *notification) {
-      if (weakSelf.onWindowClosing) weakSelf.onWindowClosing(windowID, YES);
-      [weakSelf finishWindowID:windowID];
-    }];
+    [self observeHostWindowClose:nativeWindow windowID:windowID];
   }
   return YES;
+}
+
+- (void)observeHostWindowClose:(NSWindow *)nativeWindow windowID:(NSString *)windowID {
+  if (!nativeWindow || !windowID.length) return;
+  if (!_hostCloseObservers) _hostCloseObservers = [NSMutableDictionary dictionary];
+  NSString *key = [windowID copy];
+  id existing = _hostCloseObservers[key];
+  if (existing) {
+    [NSNotificationCenter.defaultCenter removeObserver:existing];
+    [_hostCloseObservers removeObjectForKey:key];
+  }
+  __weak ARCShaarRuntime *weakSelf = self;
+  _hostCloseObservers[key] = [NSNotificationCenter.defaultCenter
+      addObserverForName:NSWindowWillCloseNotification object:nativeWindow
+                   queue:nil usingBlock:^(NSNotification *notification) {
+    ARCShaarRuntime *owner = weakSelf;
+    if (!owner) return;
+    id closeObserver = owner->_hostCloseObservers[key];
+    if (closeObserver) {
+      [NSNotificationCenter.defaultCenter removeObserver:closeObserver];
+      [owner->_hostCloseObservers removeObjectForKey:key];
+    }
+    BOOL alreadyClosing = [owner->_shaarClosingWindowIDs containsObject:key];
+    BOOL notifiedClosing = alreadyClosing;
+    if (!alreadyClosing && !owner->_shaarQuitting) {
+      notifiedClosing = [owner closeWindowID:key];
+    }
+    if (!notifiedClosing && owner.onWindowClosing) {
+      owner.onWindowClosing(key, YES);
+    }
+    [owner finishWindowID:key];
+  }];
 }
 
 - (BOOL)closeWindowID:(NSString *)windowID {
   shaar_window *window = (shaar_window *)_shaarWindows[windowID].pointerValue;
   if (!window) return NO;
+  if (!_shaarClosingWindowIDs) _shaarClosingWindowIDs = [NSMutableSet set];
+  [_shaarClosingWindowIDs addObject:windowID];
   if (self.onWindowClosing) self.onWindowClosing(windowID, YES);
   shaar_error error = EmptyError();
   if (_symbols.window_close(window, &error) != SHAAR_OK) {
+    [_shaarClosingWindowIDs removeObject:windowID];
     if (self.onWindowClosing) self.onWindowClosing(windowID, NO);
     return NO;
   }
@@ -1570,6 +1602,7 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
 
 - (void)finishWindowID:(NSString *)windowID {
   if (!_shaarWindows[windowID]) return;
+  [_shaarClosingWindowIDs removeObject:windowID];
   [_shaarRetiredWindowIDs addObject:windowID];
   id observer = _hostResizeObservers[windowID];
   if (observer) [NSNotificationCenter.defaultCenter removeObserver:observer];

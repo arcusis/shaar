@@ -325,6 +325,61 @@ enum KeyboardLayoutKey {
   }
 }
 
+/// Bridges AppKit's `pasteAsPlainText:` Edit menu item to Chromium's `pasteAndMatchStyle:`
+/// responder action so menu validation and keyboard shortcuts work in web pages while native
+/// `NSTextView` fields continue handling `pasteAsPlainText:` directly.
+@MainActor
+enum PasteAndMatchStyleBridge {
+  static let pasteAsPlainTextSelector = NSSelectorFromString("pasteAsPlainText:")
+  static let pasteAndMatchStyleSelector = NSSelectorFromString("pasteAndMatchStyle:")
+
+  static func target(inside container: NSView, from firstResponder: NSResponder? = nil)
+    -> NSResponder?
+  {
+    var match: NSResponder?
+    var current = firstResponder ?? container.window?.firstResponder
+    while let candidate = current {
+      if candidate === container {
+        return match
+      }
+      if match == nil, candidate.responds(to: pasteAndMatchStyleSelector) {
+        match = candidate
+      }
+      current = candidate.nextResponder
+    }
+    return nil
+  }
+
+  static func validateTarget(_ target: NSObject, action: Selector, item: NSMenuItem) -> Bool {
+    let validationItem: NSMenuItem
+    if item.action == action {
+      validationItem = item
+    } else {
+      let proxy = NSMenuItem(title: item.title, action: action, keyEquivalent: item.keyEquivalent)
+      proxy.tag = item.tag
+      validationItem = proxy
+    }
+    if let validator = target as? NSMenuItemValidation {
+      return validator.validateMenuItem(validationItem)
+    }
+    if let validator = target as? NSUserInterfaceValidations {
+      return validator.validateUserInterfaceItem(validationItem)
+    }
+    return true
+  }
+
+  static func validate(_ menuItem: NSMenuItem, inside container: NSView) -> Bool {
+    guard let target = target(inside: container) else { return false }
+    return validateTarget(target, action: pasteAndMatchStyleSelector, item: menuItem)
+  }
+
+  @discardableResult
+  static func perform(inside container: NSView, from sender: Any?) -> Bool {
+    guard let target = target(inside: container) else { return false }
+    return NSApp.sendAction(pasteAndMatchStyleSelector, to: target, from: sender)
+  }
+}
+
 @MainActor
 enum ShortcutPageRouting {
   static func route(
@@ -367,53 +422,118 @@ enum ShortcutPageRouting {
         // isEnabled dates from AppKit's last look at the menu (for example, while a modal panel
         // such as NSPrintPanel is open, or while a picture-in-picture window has the keyboard and
         // Chromium keeps events from AppKit's menus). Auto-enabled items must therefore consult
-        // NSMenuItemValidation directly instead of trusting a stale item.isEnabled (#3986, #4017).
+        // NSMenuItemValidation or the focused responder chain live instead of trusting a stale
+        // item.isEnabled (#3986, #4017, #4034).
         guard let action = item.action else { continue }
         if let validator = item.target as? NSMenuItemValidation {
           if !section.autoenablesItems && !item.isEnabled { continue }
           guard validator.validateMenuItem(item) else { continue }
         } else if item.target != nil {
           guard item.isEnabled else { continue }
-        } else {
-          if !section.autoenablesItems && !item.isEnabled { continue }
-          if section.autoenablesItems,
-            let validator = NSApp.target(forAction: action, to: nil, from: item)
-              as? NSMenuItemValidation,
-            !validator.validateMenuItem(item)
-          {
-            continue
-          }
+        } else if !section.autoenablesItems && !item.isEnabled {
+          continue
         }
         if let target = item.target {
           return NSApp.sendAction(action, to: target, from: item)
         }
-        if dispatchResponderAction(action, responder: responder, from: item) {
+        switch dispatchNilTargetAction(action, responder: responder, from: item) {
+        case .handled:
           return true
+        case .rejected, .noTarget:
+          continue
         }
-        if action == NSSelectorFromString("pasteAsPlainText:") {
-          return dispatchResponderAction(
-            NSSelectorFromString("pasteAndMatchStyle:"), responder: responder, from: item)
-        }
-        return false
       }
     }
     return false
   }
 
-  private static func dispatchResponderAction(
+  private enum DispatchOutcome {
+    case handled
+    case rejected
+    case noTarget
+  }
+
+  private static func dispatchNilTargetAction(
     _ action: Selector, responder: NSResponder?, from sender: Any?
-  ) -> Bool {
-    if NSApp.sendAction(action, to: nil, from: sender) {
-      return true
+  ) -> DispatchOutcome {
+    switch dispatchResponderTarget(action, responder: responder, from: sender) {
+    case .handled:
+      return .handled
+    case .rejected:
+      return .rejected
+    case .noTarget:
+      break
     }
+
+    if action == PasteAndMatchStyleBridge.pasteAsPlainTextSelector {
+      switch dispatchResponderTarget(
+        PasteAndMatchStyleBridge.pasteAndMatchStyleSelector, responder: responder, from: sender)
+      {
+      case .handled:
+        return .handled
+      case .rejected:
+        return .rejected
+      case .noTarget:
+        break
+      }
+    }
+
+    switch dispatchApplicationTarget(action, from: sender) {
+    case .handled:
+      return .handled
+    case .rejected:
+      return .rejected
+    case .noTarget:
+      break
+    }
+
+    if action == PasteAndMatchStyleBridge.pasteAsPlainTextSelector {
+      return dispatchApplicationTarget(
+        PasteAndMatchStyleBridge.pasteAndMatchStyleSelector, from: sender)
+    }
+    return .noTarget
+  }
+
+  private static func dispatchResponderTarget(
+    _ action: Selector, responder: NSResponder?, from sender: Any?
+  ) -> DispatchOutcome {
+    guard let target = responderTarget(for: action, responder: responder) else {
+      return .noTarget
+    }
+    return validateAndSend(action, to: target, from: sender)
+  }
+
+  private static func dispatchApplicationTarget(
+    _ action: Selector, from sender: Any?
+  ) -> DispatchOutcome {
+    guard let target = NSApp.target(forAction: action, to: nil, from: sender) as? NSObject else {
+      return .noTarget
+    }
+    return validateAndSend(action, to: target, from: sender)
+  }
+
+  private static func validateAndSend(
+    _ action: Selector, to target: NSObject, from sender: Any?
+  ) -> DispatchOutcome {
+    if let item = sender as? NSMenuItem,
+      !PasteAndMatchStyleBridge.validateTarget(target, action: action, item: item)
+    {
+      return .rejected
+    }
+    return NSApp.sendAction(action, to: target, from: sender) ? .handled : .rejected
+  }
+
+  private static func responderTarget(
+    for action: Selector, responder: NSResponder?
+  ) -> NSResponder? {
     var current = responder
     while let candidate = current {
       if candidate.responds(to: action) {
-        return NSApp.sendAction(action, to: candidate, from: sender)
+        return candidate
       }
       current = candidate.nextResponder
     }
-    return false
+    return nil
   }
 }
 

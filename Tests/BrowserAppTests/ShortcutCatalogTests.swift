@@ -601,6 +601,385 @@ private func shortcutEvent(for item: NSMenuItem) -> NSEvent {
   #expect(page.invokedActions.isEmpty)
 }
 
+@Test @MainActor func shiftCommandDeleteRoutesClearHistoryWithPageFocus() {
+  _ = NSApplication.shared
+  let target = NewWindowMenuTarget()
+  let menu = NativeBrowserHost.makeMenu(target: target)
+  let container = ChromiumPageContainerView()
+  let page = ShortcutFocusableView()
+  container.attach(page)
+  let window = NSWindow(
+    contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
+    styleMask: [.titled], backing: .buffered, defer: false)
+  window.isReleasedWhenClosed = false
+  window.contentView = container
+  #expect(window.makeFirstResponder(page))
+
+  // macOS Delete (keyCode 51) sends U+007F while Clear History declares U+0008 (#4033).
+  let deleteChord = NSEvent.keyEvent(
+    with: .keyDown, location: .zero, modifierFlags: [.command, .shift],
+    timestamp: 0, windowNumber: 0, context: nil,
+    characters: "\u{7f}", charactersIgnoringModifiers: "\u{7f}",
+    isARepeat: false, keyCode: 51)!
+  #expect(ShortcutPageRouting.route(deleteChord, menu: menu, responder: window.firstResponder))
+  #expect(target.invoked == ["clearHistory"])
+
+  // Command-Delete without Shift and plain Delete stay with the web page.
+  target.invoked.removeAll()
+  let commandDelete = NSEvent.keyEvent(
+    with: .keyDown, location: .zero, modifierFlags: .command,
+    timestamp: 0, windowNumber: 0, context: nil,
+    characters: "\u{7f}", charactersIgnoringModifiers: "\u{7f}",
+    isARepeat: false, keyCode: 51)!
+  #expect(!ShortcutPageRouting.route(commandDelete, menu: menu, responder: window.firstResponder))
+  #expect(target.invoked.isEmpty)
+
+  let plainDelete = NSEvent.keyEvent(
+    with: .keyDown, location: .zero, modifierFlags: [],
+    timestamp: 0, windowNumber: 0, context: nil,
+    characters: "\u{7f}", charactersIgnoringModifiers: "\u{7f}",
+    isARepeat: false, keyCode: 51)!
+  #expect(!ShortcutPageRouting.route(plainDelete, menu: menu, responder: window.firstResponder))
+  #expect(target.invoked.isEmpty)
+
+  // Forward Delete (keyCode 117, NSDeleteFunctionKey) is distinct from Delete.
+  let forwardDelete = NSEvent.keyEvent(
+    with: .keyDown, location: .zero, modifierFlags: [.command, .shift, .function],
+    timestamp: 0, windowNumber: 0, context: nil,
+    characters: "\u{f728}", charactersIgnoringModifiers: "\u{f728}",
+    isARepeat: false, keyCode: 117)!
+  #expect(!ShortcutPageRouting.route(forwardDelete, menu: menu, responder: window.firstResponder))
+  #expect(target.invoked.isEmpty)
+}
+
+@Test @MainActor func deleteMenuEquivalentMatchesBackspaceEvent() {
+  _ = NSApplication.shared
+  let target = ShortcutTestTarget()
+  let section = NSMenu(title: "History")
+  let item = NSMenuItem(
+    title: "Clear", action: #selector(ShortcutTestTarget.invoke(_:)), keyEquivalent: "\u{7f}")
+  item.keyEquivalentModifierMask = [.command, .shift]
+  item.target = target
+  section.addItem(item)
+  let menu = NSMenu()
+  menu.addItem(NSMenuItem())
+  menu.items[0].submenu = section
+
+  let backspaceEvent = NSEvent.keyEvent(
+    with: .keyDown, location: .zero, modifierFlags: [.command, .shift],
+    timestamp: 0, windowNumber: 0, context: nil,
+    characters: "\u{8}", charactersIgnoringModifiers: "\u{8}",
+    isARepeat: false, keyCode: 51)!
+  #expect(ShortcutPageRouting.route(backspaceEvent, menu: menu, responder: NSView()))
+  #expect(target.invoked == ["Clear"])
+}
+
+@MainActor private final class ValidatingChromiumPageView: NSView, NSUserInterfaceValidations {
+  var canPaste = true
+  var validatedActions: [String] = []
+  var invokedActions: [String] = []
+  override var acceptsFirstResponder: Bool { true }
+
+  func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+    guard let action = item.action else { return false }
+    let name = NSStringFromSelector(action)
+    validatedActions.append(name)
+    if action == NSSelectorFromString("pasteAndMatchStyle:") {
+      return canPaste
+    }
+    return false
+  }
+
+  @objc func pasteAndMatchStyle(_ sender: Any?) {
+    invokedActions.append("pasteAndMatchStyle:")
+  }
+}
+
+@MainActor private func pasteAndMatchStyleMenuItem(in menu: NSMenu) -> NSMenuItem? {
+  menu.items.compactMap(\.submenu).flatMap(\.items).first {
+    $0.identifier?.rawValue == "Paste and Match Style"
+  }
+}
+
+@Test @MainActor func pasteAndMatchStyleMenuValidatesAndDispatchesThroughChromiumPageContainer() {
+  _ = NSApplication.shared
+  let menu = NativeBrowserHost.makeMenu(target: NSApplication.shared)
+  let item = pasteAndMatchStyleMenuItem(in: menu)!
+  let container = ChromiumPageContainerView()
+  let page = ValidatingChromiumPageView()
+  container.attach(page)
+  let window = NSWindow(
+    contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
+    styleMask: [.titled], backing: .buffered, defer: false)
+  window.isReleasedWhenClosed = false
+  window.contentView = container
+  #expect(window.makeFirstResponder(page))
+
+  #expect(container.responds(to: NSSelectorFromString("pasteAsPlainText:")))
+  #expect(container.validateMenuItem(item))
+  #expect(page.validatedActions == ["pasteAndMatchStyle:"])
+
+  container.pasteAsPlainText(item)
+  #expect(page.invokedActions == ["pasteAndMatchStyle:"])
+
+  page.canPaste = false
+  #expect(!container.validateMenuItem(item))
+
+  page.canPaste = true
+  #expect(window.makeFirstResponder(window))
+  #expect(!container.validateMenuItem(item))
+}
+
+@Test @MainActor func pasteAndMatchStyleRoutesAfterMenuUpdateDisablesItemAndOnHebrewLayout() {
+  _ = NSApplication.shared
+  let menu = NativeBrowserHost.makeMenu(target: NSApplication.shared)
+  let item = pasteAndMatchStyleMenuItem(in: menu)!
+  let container = ChromiumPageContainerView()
+  let page = ValidatingChromiumPageView()
+  container.attach(page)
+  let window = NSWindow(
+    contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
+    styleMask: [.titled], backing: .buffered, defer: false)
+  window.isReleasedWhenClosed = false
+  window.contentView = container
+  #expect(window.makeFirstResponder(page))
+
+  // Simulate an earlier NSMenu.update() that disabled the item while focus was elsewhere.
+  item.isEnabled = false
+
+  let usEvent = NSEvent.keyEvent(
+    with: .keyDown, location: .zero, modifierFlags: [.command, .option, .shift],
+    timestamp: 0, windowNumber: 0, context: nil,
+    characters: "◊", charactersIgnoringModifiers: "V",
+    isARepeat: false, keyCode: 9)!
+  #expect(ShortcutPageRouting.route(usEvent, menu: menu, responder: window.firstResponder))
+  #expect(page.invokedActions == ["pasteAndMatchStyle:"])
+
+  page.invokedActions.removeAll()
+  item.isEnabled = false
+  let hebrewEvent = NSEvent.keyEvent(
+    with: .keyDown, location: .zero, modifierFlags: [.command, .option, .shift],
+    timestamp: 0, windowNumber: 0, context: nil,
+    characters: "ה", charactersIgnoringModifiers: "ה",
+    isARepeat: false, keyCode: 9)!
+  #expect(ShortcutPageRouting.route(hebrewEvent, menu: menu, responder: window.firstResponder))
+  #expect(page.invokedActions == ["pasteAndMatchStyle:"])
+
+  page.invokedActions.removeAll()
+  page.canPaste = false
+  #expect(!ShortcutPageRouting.route(usEvent, menu: menu, responder: window.firstResponder))
+  #expect(page.invokedActions.isEmpty)
+}
+
+@Test @MainActor func extensionPopupContainerBridgesPasteAndMatchStyle() {
+  _ = NSApplication.shared
+  let menu = NativeBrowserHost.makeMenu(target: NSApplication.shared)
+  let item = pasteAndMatchStyleMenuItem(in: menu)!
+  let container = ExtensionPopupContainerView(frame: NSRect(x: 0, y: 0, width: 320, height: 480))
+  let page = ValidatingChromiumPageView(frame: container.bounds)
+  container.attach(page)
+  let window = NSWindow(
+    contentRect: NSRect(x: 0, y: 0, width: 320, height: 480),
+    styleMask: [.titled], backing: .buffered, defer: false)
+  window.isReleasedWhenClosed = false
+  window.contentView = container
+  #expect(window.makeFirstResponder(page))
+
+  #expect(container.responds(to: NSSelectorFromString("pasteAsPlainText:")))
+  #expect(container.validateMenuItem(item))
+  container.pasteAsPlainText(item)
+  #expect(page.invokedActions == ["pasteAndMatchStyle:"])
+
+  page.canPaste = false
+  #expect(!container.validateMenuItem(item))
+}
+
+@Test @MainActor func nativeTextResponderStillReceivesPasteAsPlainTextDirectly() {
+  _ = NSApplication.shared
+  let menu = NativeBrowserHost.makeMenu(target: NSApplication.shared)
+  let item = pasteAndMatchStyleMenuItem(in: menu)!
+  let field = ShortcutEditablePageView()
+  field.supportsPasteAsPlainText = true
+  let window = NSWindow(
+    contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
+    styleMask: [.titled], backing: .buffered, defer: false)
+  window.isReleasedWhenClosed = false
+  window.contentView = field
+  #expect(window.makeFirstResponder(field))
+
+  item.isEnabled = false
+  let event = NSEvent.keyEvent(
+    with: .keyDown, location: .zero, modifierFlags: [.command, .option, .shift],
+    timestamp: 0, windowNumber: 0, context: nil,
+    characters: "◊", charactersIgnoringModifiers: "V",
+    isARepeat: false, keyCode: 9)!
+  #expect(ShortcutPageRouting.route(event, menu: menu, responder: window.firstResponder))
+  #expect(field.invokedActions == ["pasteAsPlainText:"])
+}
+
+@MainActor
+private final class BackgroundPasteApplicationDelegate: NSObject,
+  NSApplicationDelegate, NSMenuItemValidation
+{
+  let target: ChromiumPageContainerView
+
+  init(target: ChromiumPageContainerView) {
+    self.target = target
+  }
+
+  @objc func pasteAsPlainText(_ sender: Any?) {
+    target.pasteAsPlainText(sender)
+  }
+
+  func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+    target.validateMenuItem(menuItem)
+  }
+}
+
+@MainActor private final class RejectingPlainTextPasteView: NSView, NSMenuItemValidation {
+  var validatedActions: [String] = []
+  var invokedActions: [String] = []
+  override var acceptsFirstResponder: Bool { true }
+
+  func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+    guard let action = menuItem.action else { return false }
+    validatedActions.append(NSStringFromSelector(action))
+    return action == PasteAndMatchStyleBridge.pasteAndMatchStyleSelector
+  }
+
+  @objc func pasteAsPlainText(_ sender: Any?) {
+    invokedActions.append("pasteAsPlainText:")
+  }
+
+  @objc func pasteAndMatchStyle(_ sender: Any?) {
+    invokedActions.append("pasteAndMatchStyle:")
+  }
+}
+
+@Test @MainActor func documentPiPPasteTargetsPiPResponderInsteadOfBackgroundWindow() {
+  _ = NSApplication.shared
+  let menu = NativeBrowserHost.makeMenu(target: NSApplication.shared)
+  let item = pasteAndMatchStyleMenuItem(in: menu)!
+
+  let pipPage = ValidatingChromiumPageView()
+  let pipWindow = NSWindow(
+    contentRect: NSRect(x: 0, y: 0, width: 320, height: 240),
+    styleMask: [.titled], backing: .buffered, defer: false)
+  pipWindow.isReleasedWhenClosed = false
+  pipWindow.contentView = pipPage
+  #expect(pipWindow.makeFirstResponder(pipPage))
+
+  let mainContainer = ChromiumPageContainerView()
+  let mainPage = ValidatingChromiumPageView()
+  mainContainer.attach(mainPage)
+  let mainWindow = NSWindow(
+    contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
+    styleMask: [.titled], backing: .buffered, defer: false)
+  mainWindow.isReleasedWhenClosed = false
+  mainWindow.contentView = mainContainer
+  #expect(mainWindow.makeFirstResponder(mainPage))
+
+  // Expose the background window's pasteAsPlainText: handler through NSApp.target(forAction:)
+  // deterministically without ordering windows on screen during unit tests.
+  let previousDelegate = NSApp.delegate
+  let appDelegate = BackgroundPasteApplicationDelegate(target: mainContainer)
+  NSApp.delegate = appDelegate
+  defer { NSApp.delegate = previousDelegate }
+  #expect(
+    (NSApp.target(
+      forAction: PasteAndMatchStyleBridge.pasteAsPlainTextSelector, to: nil, from: item)
+      as? NSObject) === appDelegate)
+
+  item.isEnabled = false
+  let event = NSEvent.keyEvent(
+    with: .keyDown, location: .zero, modifierFlags: [.command, .option, .shift],
+    timestamp: 0, windowNumber: 0, context: nil,
+    characters: "◊", charactersIgnoringModifiers: "V",
+    isARepeat: false, keyCode: 9)!
+  #expect(ShortcutPageRouting.route(event, menu: menu, responder: pipWindow.firstResponder))
+  #expect(pipPage.invokedActions == ["pasteAndMatchStyle:"])
+  #expect(mainPage.invokedActions.isEmpty)
+  #expect(mainPage.validatedActions.isEmpty)
+
+  pipPage.invokedActions.removeAll()
+  pipPage.canPaste = false
+  #expect(!ShortcutPageRouting.route(event, menu: menu, responder: pipWindow.firstResponder))
+  #expect(pipPage.invokedActions.isEmpty)
+  #expect(mainPage.invokedActions.isEmpty)
+  #expect(mainPage.validatedActions.isEmpty)
+}
+
+@Test @MainActor func rejectedPasteAsPlainTextDoesNotFallThrough() {
+  _ = NSApplication.shared
+  let menu = NativeBrowserHost.makeMenu(target: NSApplication.shared)
+  let item = pasteAndMatchStyleMenuItem(in: menu)!
+
+  let responderView = RejectingPlainTextPasteView()
+  let window = NSWindow(
+    contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
+    styleMask: [.titled], backing: .buffered, defer: false)
+  window.isReleasedWhenClosed = false
+  window.contentView = responderView
+  #expect(window.makeFirstResponder(responderView))
+
+  let mainContainer = ChromiumPageContainerView()
+  let mainPage = ValidatingChromiumPageView()
+  mainContainer.attach(mainPage)
+  let mainWindow = NSWindow(
+    contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
+    styleMask: [.titled], backing: .buffered, defer: false)
+  mainWindow.isReleasedWhenClosed = false
+  mainWindow.contentView = mainContainer
+  #expect(mainWindow.makeFirstResponder(mainPage))
+
+  let previousDelegate = NSApp.delegate
+  let appDelegate = BackgroundPasteApplicationDelegate(target: mainContainer)
+  NSApp.delegate = appDelegate
+  defer { NSApp.delegate = previousDelegate }
+  #expect(
+    (NSApp.target(
+      forAction: PasteAndMatchStyleBridge.pasteAsPlainTextSelector, to: nil, from: item)
+      as? NSObject) === appDelegate)
+
+  item.isEnabled = false
+  let event = NSEvent.keyEvent(
+    with: .keyDown, location: .zero, modifierFlags: [.command, .option, .shift],
+    timestamp: 0, windowNumber: 0, context: nil,
+    characters: "◊", charactersIgnoringModifiers: "V",
+    isARepeat: false, keyCode: 9)!
+  #expect(!ShortcutPageRouting.route(event, menu: menu, responder: window.firstResponder))
+  #expect(responderView.validatedActions == ["pasteAsPlainText:"])
+  #expect(responderView.invokedActions.isEmpty)
+  #expect(mainPage.validatedActions.isEmpty)
+  #expect(mainPage.invokedActions.isEmpty)
+}
+
+@Test @MainActor func disabledWebPagePasteValidatesOnce() {
+  _ = NSApplication.shared
+  let menu = NativeBrowserHost.makeMenu(target: NSApplication.shared)
+  let item = pasteAndMatchStyleMenuItem(in: menu)!
+  let container = ChromiumPageContainerView()
+  let page = ValidatingChromiumPageView()
+  page.canPaste = false
+  container.attach(page)
+  let window = NSWindow(
+    contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
+    styleMask: [.titled], backing: .buffered, defer: false)
+  window.isReleasedWhenClosed = false
+  window.contentView = container
+  #expect(window.makeFirstResponder(page))
+
+  item.isEnabled = false
+  let event = NSEvent.keyEvent(
+    with: .keyDown, location: .zero, modifierFlags: [.command, .option, .shift],
+    timestamp: 0, windowNumber: 0, context: nil,
+    characters: "◊", charactersIgnoringModifiers: "V",
+    isARepeat: false, keyCode: 9)!
+  #expect(!ShortcutPageRouting.route(event, menu: menu, responder: window.firstResponder))
+  #expect(page.validatedActions == ["pasteAndMatchStyle:"])
+  #expect(page.invokedActions.isEmpty)
+}
+
 @Test @MainActor func staleDisabledQuitMenuItemRoutesAfterModalPanelCloses() {
   @MainActor final class ValidatingMenuTarget: NSObject, NSMenuItemValidation {
     var allowQuit = true
@@ -696,77 +1075,4 @@ private func shortcutEvent(for item: NSMenuItem) -> NSEvent {
 
   #expect(ShortcutPageRouting.route(commandV, menu: menu, responder: page, hasModalWindow: false))
   #expect(page.invokedActions == ["paste:"])
-}
-
-@Test @MainActor func shiftCommandDeleteRoutesClearHistoryWithPageFocus() {
-  _ = NSApplication.shared
-  let target = NewWindowMenuTarget()
-  let menu = NativeBrowserHost.makeMenu(target: target)
-  let container = ChromiumPageContainerView()
-  let page = ShortcutFocusableView()
-  container.attach(page)
-  let window = NSWindow(
-    contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
-    styleMask: [.titled], backing: .buffered, defer: false)
-  window.isReleasedWhenClosed = false
-  window.contentView = container
-  #expect(window.makeFirstResponder(page))
-
-  // macOS Delete (keyCode 51) sends U+007F while Clear History declares U+0008 (#4033).
-  let deleteChord = NSEvent.keyEvent(
-    with: .keyDown, location: .zero, modifierFlags: [.command, .shift],
-    timestamp: 0, windowNumber: 0, context: nil,
-    characters: "\u{7f}", charactersIgnoringModifiers: "\u{7f}",
-    isARepeat: false, keyCode: 51)!
-  #expect(ShortcutPageRouting.route(deleteChord, menu: menu, responder: window.firstResponder))
-  #expect(target.invoked == ["clearHistory"])
-
-  // Command-Delete without Shift and plain Delete stay with the web page.
-  target.invoked.removeAll()
-  let commandDelete = NSEvent.keyEvent(
-    with: .keyDown, location: .zero, modifierFlags: .command,
-    timestamp: 0, windowNumber: 0, context: nil,
-    characters: "\u{7f}", charactersIgnoringModifiers: "\u{7f}",
-    isARepeat: false, keyCode: 51)!
-  #expect(!ShortcutPageRouting.route(commandDelete, menu: menu, responder: window.firstResponder))
-  #expect(target.invoked.isEmpty)
-
-  let plainDelete = NSEvent.keyEvent(
-    with: .keyDown, location: .zero, modifierFlags: [],
-    timestamp: 0, windowNumber: 0, context: nil,
-    characters: "\u{7f}", charactersIgnoringModifiers: "\u{7f}",
-    isARepeat: false, keyCode: 51)!
-  #expect(!ShortcutPageRouting.route(plainDelete, menu: menu, responder: window.firstResponder))
-  #expect(target.invoked.isEmpty)
-
-  // Forward Delete (keyCode 117, NSDeleteFunctionKey) is distinct from Delete.
-  let forwardDelete = NSEvent.keyEvent(
-    with: .keyDown, location: .zero, modifierFlags: [.command, .shift, .function],
-    timestamp: 0, windowNumber: 0, context: nil,
-    characters: "\u{f728}", charactersIgnoringModifiers: "\u{f728}",
-    isARepeat: false, keyCode: 117)!
-  #expect(!ShortcutPageRouting.route(forwardDelete, menu: menu, responder: window.firstResponder))
-  #expect(target.invoked.isEmpty)
-}
-
-@Test @MainActor func deleteMenuEquivalentMatchesBackspaceEvent() {
-  _ = NSApplication.shared
-  let target = ShortcutTestTarget()
-  let section = NSMenu(title: "History")
-  let item = NSMenuItem(
-    title: "Clear", action: #selector(ShortcutTestTarget.invoke(_:)), keyEquivalent: "\u{7f}")
-  item.keyEquivalentModifierMask = [.command, .shift]
-  item.target = target
-  section.addItem(item)
-  let menu = NSMenu()
-  menu.addItem(NSMenuItem())
-  menu.items[0].submenu = section
-
-  let backspaceEvent = NSEvent.keyEvent(
-    with: .keyDown, location: .zero, modifierFlags: [.command, .shift],
-    timestamp: 0, windowNumber: 0, context: nil,
-    characters: "\u{8}", charactersIgnoringModifiers: "\u{8}",
-    isARepeat: false, keyCode: 51)!
-  #expect(ShortcutPageRouting.route(backspaceEvent, menu: menu, responder: NSView()))
-  #expect(target.invoked == ["Clear"])
 }

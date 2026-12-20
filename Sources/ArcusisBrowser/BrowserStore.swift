@@ -98,11 +98,15 @@ final class BrowserStore {
   }
   var commandIsOpen = false {
     didSet {
-      if commandIsOpen && !oldValue && !isPrivate {
-        library.refreshIfDirty(session.selectedSpace.profileID, section: .history)
+      if commandIsOpen && !oldValue {
+        commandFocusRequest = UUID()
+        if !isPrivate {
+          library.refreshIfDirty(session.selectedSpace.profileID, section: .history)
+        }
       }
     }
   }
+  private(set) var commandFocusRequest = UUID()
 
   var commandQuery = "" {
     didSet {
@@ -401,7 +405,11 @@ final class BrowserStore {
     commandProviderKeyword = nil
     commandFilter = nil
     pendingSplitPlacement = nil
-    commandIsOpen = true
+    if commandIsOpen {
+      commandFocusRequest = UUID()
+    } else {
+      commandIsOpen = true
+    }
   }
 
   func showAddressEditor(tabID: UUID? = nil) {

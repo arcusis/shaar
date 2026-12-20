@@ -6,25 +6,34 @@ import SwiftUI
 
 struct PageFindBar: View {
   static let closeShortcut = KeyboardShortcut.cancelAction
+  static let queryFieldIdentifier = "page-find-query"
 
   let store: BrowserStore
   let state: PageFindState
-  @FocusState private var queryIsFocused: Bool
 
   var body: some View {
+    let prompt = PanelsL10n.string("Find in page")
     HStack(spacing: 10) {
       Image(systemName: "magnifyingglass")
         .foregroundStyle(.secondary)
         .accessibilityHidden(true)
       TextField(
-        PanelsL10n.string("Find in page"),
+        prompt,
         text: Binding(
           get: { isCurrent ? store.pageFind?.query ?? "" : "" },
           set: { updateQuery($0) })
       )
       .textFieldStyle(.roundedBorder)
-      .accessibilityLabel(PanelsL10n.string("Find in page"))
-      .focused($queryIsFocused)
+      .accessibilityLabel(prompt)
+      .accessibilityIdentifier(Self.queryFieldIdentifier)
+      .background(
+        WindowTextFieldFocusAnchor(
+          focusRequest: state.focusRequest,
+          identifier: Self.queryFieldIdentifier,
+          label: prompt,
+          canFocus: { [store, state] in Self.canFocus(store: store, state: state) }
+        )
+      )
       .onSubmit { move(forward: true) }
       .onExitCommand { close() }
       Text(state.status)
@@ -56,10 +65,22 @@ struct PageFindBar: View {
     .controlSize(.small)
     .padding(.horizontal, 14).padding(.vertical, 8)
     .background(.bar)
-    .task(id: state.focusRequest) { if isCurrent { queryIsFocused = true } }
   }
 
   private var isCurrent: Bool { store.pageFind?.id == state.id && state.matches(store.session) }
+
+  static func canFocus(store: BrowserStore, state: PageFindState) -> Bool {
+    store.pageFind?.id == state.id
+      && store.pageFind?.focusRequest == state.focusRequest
+      && state.matches(store.session)
+      && !store.commandIsOpen
+      && store.sheet == nil
+      && !store.isHTMLFullscreen
+      && store.libraryDrawerSection == nil
+      && store.savePrompt == nil
+      && store.spacePendingDeletion == nil
+      && store.privatePage?.pendingHTTP == nil
+  }
 
   func updateQuery(_ query: String) {
     guard isCurrent else { return }

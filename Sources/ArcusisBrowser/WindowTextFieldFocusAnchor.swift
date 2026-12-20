@@ -1,0 +1,337 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import AppKit
+import SwiftUI
+
+/// Hands AppKit first responder from non-SwiftUI views (such as Chromium's page view)
+/// back to a SwiftUI `TextField` when a new focus request arrives.
+struct WindowTextFieldFocusAnchor: NSViewRepresentable {
+  let focusRequest: UUID
+  let identifier: String
+  let label: String
+  let canFocus: @MainActor () -> Bool
+  var selectAllIfMatching: (@MainActor () -> String?)? = nil
+  var onFocused: (@MainActor () -> Void)? = nil
+
+  func makeCoordinator() -> Coordinator {
+    Coordinator()
+  }
+
+  func makeNSView(context: Context) -> AnchorView {
+    let view = AnchorView()
+    view.onMoveToWindow = { [weak coordinator = context.coordinator, weak view] in
+      guard let coordinator, let view else { return }
+      coordinator.windowChanged(for: view)
+    }
+    return view
+  }
+
+  func updateNSView(_ view: AnchorView, context: Context) {
+    context.coordinator.configure(
+      focusRequest: focusRequest,
+      identifier: identifier,
+      label: label,
+      canFocus: canFocus,
+      selectAllIfMatching: selectAllIfMatching,
+      onFocused: onFocused,
+      view: view
+    )
+  }
+
+  static func dismantleNSView(_ view: AnchorView, coordinator: Coordinator) {
+    view.onMoveToWindow = nil
+    coordinator.cancel()
+  }
+
+  final class AnchorView: NSView {
+    var onMoveToWindow: (@MainActor () -> Void)?
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func viewDidMoveToWindow() {
+      super.viewDidMoveToWindow()
+      onMoveToWindow?()
+    }
+  }
+
+  @MainActor
+  final class Coordinator {
+    private static let maxRetryAttempts = 120
+    private static let retryInterval: Duration = .milliseconds(16)
+
+    private var pendingFocusRequest: UUID?
+    private var handledFocusRequest: UUID?
+    private var identifier = ""
+    private var label = ""
+    private var canFocus: (@MainActor () -> Bool)?
+    private var selectAllIfMatching: (@MainActor () -> String?)?
+    private var onFocused: (@MainActor () -> Void)?
+    private var retryTask: Task<Void, Never>?
+    private var confirmTask: Task<Void, Never>?
+    private weak var anchorView: AnchorView?
+    private weak var observedWindow: NSWindow?
+    private var windowObservers: [NSObjectProtocol] = []
+
+    isolated deinit {
+      cancel()
+    }
+
+    func configure(
+      focusRequest: UUID,
+      identifier: String,
+      label: String,
+      canFocus: @escaping @MainActor () -> Bool,
+      selectAllIfMatching: (@MainActor () -> String?)?,
+      onFocused: (@MainActor () -> Void)?,
+      view: AnchorView
+    ) {
+      self.anchorView = view
+      self.identifier = identifier
+      self.label = label
+      self.canFocus = canFocus
+      self.selectAllIfMatching = selectAllIfMatching
+      self.onFocused = onFocused
+      attachWindowObserversIfNeeded(to: view.window)
+
+      guard handledFocusRequest != focusRequest else { return }
+      if pendingFocusRequest != focusRequest {
+        confirmTask?.cancel()
+        confirmTask = nil
+        pendingFocusRequest = focusRequest
+        scheduleFocusAttempt(from: view, attempt: 0)
+      } else if retryTask == nil {
+        scheduleFocusAttempt(from: view, attempt: 0)
+      }
+    }
+
+    func windowChanged(for view: AnchorView) {
+      anchorView = view
+      attachWindowObserversIfNeeded(to: view.window)
+      guard view.window != nil,
+        let request = pendingFocusRequest,
+        handledFocusRequest != request
+      else { return }
+      scheduleFocusAttempt(from: view, attempt: 0)
+    }
+
+    func cancel() {
+      retryTask?.cancel()
+      retryTask = nil
+      confirmTask?.cancel()
+      confirmTask = nil
+      detachWindowObservers()
+      pendingFocusRequest = nil
+      canFocus = nil
+      selectAllIfMatching = nil
+      onFocused = nil
+      anchorView = nil
+    }
+
+    private func attachWindowObserversIfNeeded(to window: NSWindow?) {
+      guard observedWindow !== window else { return }
+      detachWindowObservers()
+      guard let window else { return }
+      observedWindow = window
+      let center = NotificationCenter.default
+      for name in [NSWindow.didEndSheetNotification, NSWindow.didBecomeKeyNotification] {
+        windowObservers.append(
+          center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+              guard let self,
+                let view = self.anchorView,
+                let request = self.pendingFocusRequest,
+                self.handledFocusRequest != request
+              else { return }
+              self.scheduleFocusAttempt(from: view, attempt: 0)
+            }
+          }
+        )
+      }
+    }
+
+    private func detachWindowObservers() {
+      for observer in windowObservers {
+        NotificationCenter.default.removeObserver(observer)
+      }
+      windowObservers.removeAll()
+      observedWindow = nil
+    }
+
+    private func scheduleFocusAttempt(from view: AnchorView, attempt: Int) {
+      guard let request = pendingFocusRequest, handledFocusRequest != request else { return }
+      guard attempt < Self.maxRetryAttempts else {
+        retryTask?.cancel()
+        retryTask = nil
+        return
+      }
+      retryTask?.cancel()
+      confirmTask?.cancel()
+      confirmTask = nil
+      retryTask = Task { @MainActor [weak self, weak view] in
+        if attempt == 0 {
+          await Task.yield()
+        } else {
+          do { try await Task.sleep(for: Self.retryInterval) } catch { return }
+        }
+        guard !Task.isCancelled, let self, let view else { return }
+        self.retryTask = nil
+        self.attemptFocus(from: view, attempt: attempt)
+      }
+    }
+
+    private func attemptFocus(from view: AnchorView, attempt: Int) {
+      guard let activeRequest = pendingFocusRequest,
+        handledFocusRequest != activeRequest
+      else { return }
+      guard canFocus?() == true else {
+        pendingFocusRequest = nil
+        return
+      }
+      guard let window = view.window else {
+        scheduleFocusAttempt(from: view, attempt: attempt + 1)
+        return
+      }
+      attachWindowObserversIfNeeded(to: window)
+      if window.attachedSheet != nil {
+        // Wait for NSWindow.didEndSheetNotification rather than stealing focus from a sheet.
+        return
+      }
+      if NSApp?.modalWindow != nil {
+        scheduleFocusAttempt(from: view, attempt: attempt + 1)
+        return
+      }
+      guard
+        let field = Self.findField(
+          near: view, in: window, identifier: identifier, label: label)
+      else {
+        scheduleFocusAttempt(from: view, attempt: attempt + 1)
+        return
+      }
+
+      if Self.isFocused(field, in: window) {
+        applySelectionIfNeeded(to: field)
+        handledFocusRequest = activeRequest
+        pendingFocusRequest = nil
+        onFocused?()
+        return
+      }
+
+      let accepted = window.makeFirstResponder(field)
+      guard accepted, Self.isFocused(field, in: window) else {
+        scheduleFocusAttempt(from: view, attempt: attempt + 1)
+        return
+      }
+      applySelectionIfNeeded(to: field)
+      handledFocusRequest = activeRequest
+      pendingFocusRequest = nil
+      onFocused?()
+      scheduleTeardownConfirmation(for: activeRequest, from: view, field: field)
+    }
+
+    private func scheduleTeardownConfirmation(
+      for request: UUID, from view: AnchorView, field: NSTextField
+    ) {
+      confirmTask?.cancel()
+      confirmTask = Task { @MainActor [weak self, weak view, weak field] in
+        await Task.yield()
+        do { try await Task.sleep(for: Self.retryInterval) } catch { return }
+        guard !Task.isCancelled, let self, let view else { return }
+        self.confirmTask = nil
+        guard self.pendingFocusRequest == request || self.handledFocusRequest == request,
+          self.canFocus?() == true,
+          let window = view.window,
+          window.attachedSheet == nil,
+          NSApp?.modalWindow == nil
+        else { return }
+        if let field, Self.isFocused(field, in: window) { return }
+        // Only reclaim when AppKit reset first responder to the window during teardown.
+        // Never steal focus if another view claimed it intentionally.
+        guard window.firstResponder === window,
+          let reclaimed = Self.findField(
+            near: view, in: window, identifier: self.identifier, label: self.label)
+        else { return }
+        guard window.makeFirstResponder(reclaimed), Self.isFocused(reclaimed, in: window) else {
+          return
+        }
+        self.applySelectionIfNeeded(to: reclaimed)
+      }
+    }
+
+    private func applySelectionIfNeeded(to field: NSTextField) {
+      guard let expectedText = selectAllIfMatching?(), !expectedText.isEmpty,
+        let editor = field.currentEditor() as? NSTextView,
+        editor.string == expectedText
+      else { return }
+      let fullLength = (expectedText as NSString).length
+      if editor.selectedRange().length != fullLength {
+        editor.selectAll(nil)
+      }
+    }
+
+    static func isFocused(_ field: NSTextField, in window: NSWindow) -> Bool {
+      if window.firstResponder === field { return true }
+      if let editor = field.currentEditor(), window.firstResponder === editor { return true }
+      return false
+    }
+
+    static func findField(
+      near anchor: NSView, in window: NSWindow, identifier: String, label: String
+    ) -> NSTextField? {
+      let anchorFrame = anchor.convert(anchor.bounds, to: nil)
+      var container: NSView? = anchor.superview
+      while let current = container {
+        let matches = editableFields(in: current, identifier: identifier, label: label)
+        if let best = bestMatch(matches, near: anchorFrame) {
+          return best
+        }
+        if current === window.contentView { break }
+        container = current.superview
+      }
+      guard let contentView = window.contentView else { return nil }
+      return bestMatch(
+        editableFields(in: contentView, identifier: identifier, label: label),
+        near: anchorFrame)
+    }
+
+    private static func editableFields(
+      in root: NSView, identifier: String, label: String
+    ) -> [NSTextField] {
+      var results: [NSTextField] = []
+      var stack: [NSView] = [root]
+      while let current = stack.popLast() {
+        if let field = current as? NSTextField,
+          field.isEditable, field.acceptsFirstResponder, !field.isHiddenOrHasHiddenAncestor,
+          field.identifier?.rawValue == identifier
+            || field.accessibilityIdentifier() == identifier
+            || field.placeholderString == label
+            || field.accessibilityLabel() == label
+        {
+          results.append(field)
+        }
+        stack.append(contentsOf: current.subviews)
+      }
+      return results
+    }
+
+    private static func bestMatch(_ candidates: [NSTextField], near anchorFrame: NSRect)
+      -> NSTextField?
+    {
+      candidates.min { lhs, rhs in
+        score(lhs, near: anchorFrame) < score(rhs, near: anchorFrame)
+      }
+    }
+
+    private static func score(_ field: NSTextField, near anchorFrame: NSRect) -> CGFloat {
+      let frame = field.convert(field.bounds, to: nil)
+      let dx = frame.midX - anchorFrame.midX
+      let dy = frame.midY - anchorFrame.midY
+      let dw = frame.width - anchorFrame.width
+      let dh = frame.height - anchorFrame.height
+      let intersectsPenalty: CGFloat =
+        !anchorFrame.isEmpty && frame.intersects(anchorFrame) ? 0 : 1_000_000
+      return intersectsPenalty + hypot(dx, dy) + hypot(dw, dh)
+    }
+  }
+}

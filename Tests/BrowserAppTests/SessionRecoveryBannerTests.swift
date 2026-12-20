@@ -32,7 +32,7 @@ struct SessionRecoveryBannerTests {
   @MainActor @Test func bannerLaysOutOffscreenWithBothActions() throws {
     let backup = WorkspaceFile.SessionBackup(
       id: "backup", url: URL(filePath: "/tmp/backup.json"), timestamp: .now, windowCount: 1,
-      tabCount: 4)
+      tabCount: 4, restorableTabCount: 1)
     var restored = false
     var dismissed = false
     let banner = SessionRecoveryBanner(
@@ -47,6 +47,32 @@ struct SessionRecoveryBannerTests {
     banner.onRestore()
     banner.onDismiss()
     #expect(restored && dismissed)
+  }
+
+  @MainActor @Test func bannerDisplaysRestorableTabCountRatherThanBackupTotal() throws {
+    func render(_ backup: WorkspaceFile.SessionBackup) throws -> Data {
+      let banner = SessionRecoveryBanner(backup: backup, onRestore: {}, onDismiss: {})
+      let host = NSHostingView(rootView: banner)
+      let size = NSSize(width: 640, height: 48)
+      host.frame = NSRect(origin: .zero, size: size)
+      host.layoutSubtreeIfNeeded()
+      let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+      host.cacheDisplay(in: host.bounds, to: bitmap)
+      return try #require(bitmap.tiffRepresentation)
+    }
+
+    let partial = WorkspaceFile.SessionBackup(
+      id: "backup-partial", url: URL(filePath: "/tmp/backup-partial.json"), timestamp: .now,
+      windowCount: 2, tabCount: 5, restorableTabCount: 1)
+    let oneTab = WorkspaceFile.SessionBackup(
+      id: "backup-one", url: URL(filePath: "/tmp/backup-one.json"), timestamp: .now,
+      windowCount: 2, tabCount: 1, restorableTabCount: 1)
+    let fiveTabs = WorkspaceFile.SessionBackup(
+      id: "backup-five", url: URL(filePath: "/tmp/backup-five.json"), timestamp: .now,
+      windowCount: 2, tabCount: 5, restorableTabCount: 5)
+
+    #expect(try render(partial) == render(oneTab))
+    #expect(try render(partial) != render(fiveTabs))
   }
 }
 
@@ -124,6 +150,58 @@ struct SessionMarkerTests {
     #expect(store.stores.values.allSatisfy { $0.sessionRecoveryBackup == nil })
   }
 
+  @Test func crashedLaunchDoesNotOfferRecoveryWhenOnlyClosedTabsAreMissing() throws {
+    let (dir, file) = try makeFile()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let full = try makeWorkspace(tabs: 5)
+    let windowID = try #require(full.windows.first?.id)
+    file.saveRollingBackupNow(full)
+
+    var live = full
+    var session = try #require(live.window(windowID)?.session)
+    let firstTab = try #require(session.selectedSpace.tabs.first?.id)
+    let secondTab = try #require(session.selectedSpace.tabs.dropFirst().first?.id)
+    session.closeTab(firstTab)
+    session.closeTab(secondTab)
+    try live.updateWindow(windowID, session: session)
+    try file.save(live)
+    _ = file.markSessionActive()
+
+    let store = try BrowserWorkspaceStore(file: file)
+    #expect(store.previousExitWasUnclean)
+    #expect(store.recoverableSessionBackup == nil)
+    #expect(store.previousSessionBackup == nil)
+    #expect(store.stores.values.allSatisfy { $0.sessionRecoveryBackup == nil })
+  }
+
+  @Test func crashedLaunchOffersOnlyGenuinelyLostTabsWhenSomeAreRecentlyClosed() throws {
+    let (dir, file) = try makeFile()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    var full = try makeWorkspace(tabs: 0)
+    let survivorID = try #require(full.windows.first?.id)
+    var survivorSession = try #require(full.window(survivorID)?.session)
+    let maybeClosedID = survivorSession.open(URL(string: "https://example.com/closed")!)
+    let closedID = try #require(maybeClosedID)
+    _ = survivorSession.open(URL(string: "https://example.com/kept-1")!)
+    _ = survivorSession.open(URL(string: "https://example.com/kept-2")!)
+    try full.updateWindow(survivorID, session: survivorSession)
+    let lostID = try full.newWindowWithTab(from: survivorID)
+    file.saveRollingBackupNow(full)
+
+    // Close one tab in the surviving window and lose the other window in the crash.
+    var live = full
+    try live.removeWindow(lostID)
+    survivorSession.closeTab(closedID)
+    try live.updateWindow(survivorID, session: survivorSession)
+    try file.save(live)
+    _ = file.markSessionActive()
+
+    let store = try BrowserWorkspaceStore(file: file)
+    let offer = try #require(store.recoverableSessionBackup)
+    #expect(offer.tabCount == 4)
+    #expect(offer.restorableTabCount == 1)
+  }
+
   @Test func restoringReopensOnlyWindowsWithTabsAndEndsTheOffer() throws {
     let (dir, file) = try makeCrashedFile()
     defer { try? FileManager.default.removeItem(at: dir) }
@@ -153,6 +231,8 @@ struct SessionMarkerTests {
 
     let store = try BrowserWorkspaceStore(file: file)
     let offer = try #require(store.recoverableSessionBackup)
+    #expect(offer.tabCount == 3)
+    #expect(offer.restorableTabCount == 1)
     var opened: [WorkspaceWindow] = []
     try store.restoreSession(from: offer) {
       opened.append($0)

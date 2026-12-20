@@ -256,6 +256,23 @@ enum KeyboardLayoutKey {
     !text.isEmpty && text.unicodeScalars.allSatisfy(\.isASCII)
   }
 
+  /// AppKit reports function keys (arrows, F1-F35, Forward Delete) in the Unicode Private Use
+  /// Area U+F700...U+F8FF. `UCKeyTranslate` maps those keyCodes to unrelated ASCII control codes
+  /// (such as U+007F for Forward Delete), so they must not take the non-Latin ASCII fallback.
+  static func isFunctionKey(_ text: String) -> Bool {
+    guard text.unicodeScalars.count == 1, let scalar = text.unicodeScalars.first else {
+      return false
+    }
+    return (0xF700...0xF8FF).contains(scalar.value)
+  }
+
+  /// AppKit's Delete key (keyCode 51) sends U+007F (`NSDeleteCharacter`), while menu items such as
+  /// Clear History use U+0008 (`NSBackspaceCharacter`). Normalize both to U+0008 so shortcut
+  /// routing matches AppKit's menu equivalence (#4033).
+  static func canonicalKey(_ text: String) -> String {
+    text == "\u{7f}" ? "\u{8}" : text
+  }
+
   /// Translates `keyCode` using the current ASCII-capable macOS keyboard layout,
   /// falling back to the ANSI US key map.
   static func asciiCharacter(forKeyCode keyCode: UInt16) -> String? {
@@ -288,19 +305,21 @@ enum KeyboardLayoutKey {
   /// `charactersIgnoringModifiers`, and `characters` holds the Command-table ASCII key).
   static func candidateKeys(for event: NSEvent) -> [String] {
     var keys: [String] = []
-    let base = (event.charactersIgnoringModifiers ?? "").lowercased()
+    let base = canonicalKey((event.charactersIgnoringModifiers ?? "").lowercased())
     if !base.isEmpty { keys.append(base) }
     let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
     if flags.contains(.command),
-      let typed = event.characters?.lowercased(),
-      isASCII(typed),
-      !keys.contains(typed)
+      let rawTyped = event.characters?.lowercased(),
+      isASCII(rawTyped)
     {
-      keys.append(typed)
+      let typed = canonicalKey(rawTyped)
+      if !keys.contains(typed) { keys.append(typed) }
     }
-    if !isASCII(base), let ascii = asciiCharacter(forKeyCode: event.keyCode), !keys.contains(ascii)
+    if !isASCII(base), !isFunctionKey(base),
+      let rawAscii = asciiCharacter(forKeyCode: event.keyCode)
     {
-      keys.append(ascii)
+      let ascii = canonicalKey(rawAscii)
+      if !keys.contains(ascii) { keys.append(ascii) }
     }
     return keys
   }
@@ -327,7 +346,7 @@ enum ShortcutPageRouting {
           .command, .option, .control, .shift,
         ])
         if item.keyEquivalent != item.keyEquivalent.lowercased() { itemFlags.insert(.shift) }
-        let itemKey = item.keyEquivalent.lowercased()
+        let itemKey = KeyboardLayoutKey.canonicalKey(item.keyEquivalent.lowercased())
         // Punctuation such as ? is produced by Shift-/ on many keyboards. AppKit stores the
         // resulting symbol as the menu key equivalent, while this event's base key is /.
         let shiftedSymbol = flags.contains(.shift) && itemKey != baseKey && itemKey == typedKey

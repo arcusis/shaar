@@ -436,6 +436,7 @@ struct BrowserSettingsView: View {
   /// the path; development builds can exist at several paths with the same identifier.
   private func refreshDefaultStatus() {
     defaultStatus = DefaultBrowserService.isDefault()
+    if defaultStatus { defaultError = nil }
   }
 
   private func setDefaultBrowser() {

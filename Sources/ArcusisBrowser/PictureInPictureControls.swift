@@ -125,11 +125,13 @@ final class PictureInPictureControls {
     window.setFrame(frame, display: true)
   }
 
+  func close() { send(.close) }
+
   private func press(_ control: PictureInPictureControlsView.Control) {
     switch control {
     case .minimize: minimize()
     case .restore: restore()
-    case .close: send(.close)
+    case .close: close()
     case .backToTab: send(.backToTab)
     case .skipBack: send(.skip(-Self.skipInterval))
     case .skipForward: send(.skip(Self.skipInterval))

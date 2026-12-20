@@ -259,13 +259,25 @@ class EngineBundleVerifierTests(unittest.TestCase):
                 icon.write_bytes(b"wrong icon")
                 self.assertEqual(self.verify()["reason"], "helper_icon_mismatch")
                 shutil.copy2(verifier.SHAAR_ICON, icon)
+                localized = contents / "Resources/base.lproj/InfoPlist.strings"
+                localized.parent.mkdir(exist_ok=True)
+                helper_name = name.removesuffix(".app").replace("Chromium", "Shaar", 1)
+                for field in ("CFBundleDisplayName", "CFBundleName"):
+                    with self.subTest(localized_field=field):
+                        localized.write_bytes(plistlib.dumps({
+                            "CFBundleDisplayName": "Shaar",
+                            "CFBundleName": "Shaar",
+                            field: helper_name,
+                        }))
+                        self.assertEqual(self.verify()["reason"], "helper_identity_mismatch")
+                shutil.rmtree(localized.parent)
 
     def test_only_signed_packaging_can_rebrand_pinned_archive(self):
         contents = self.helpers / "Chromium Helper (Alerts).app/Contents"
         resources = contents / "Resources"
         localized = resources / "base.lproj/InfoPlist.strings"
         localized.parent.mkdir()
-        localized.write_bytes(plistlib.dumps({"CFBundleDisplayName": "Shaar Helper (Alerts)", "keep": "value"}))
+        localized.write_bytes(plistlib.dumps({"CFBundleDisplayName": "Shaar", "keep": "value"}))
         self._seal_fixture()
         signed = self.root / "signed"
         shutil.copytree(self.versioned, signed)
@@ -296,7 +308,7 @@ class EngineBundleVerifierTests(unittest.TestCase):
             (resources / "Shaar.icns", verifier.SHAAR_ICON.read_bytes()),
             (resources / "Assets.car", b"upstream"),
             (resources / "extra.icns", b"other"),
-            (localized, plistlib.dumps({"CFBundleDisplayName": "Shaar Helper (Alerts)", "keep": "changed"})),
+            (localized, plistlib.dumps({"CFBundleDisplayName": "Shaar", "keep": "changed"})),
             (self.versioned / "Resources/ThirdPartyNotices/cocoa-display-LICENSE", b"wrong"),
             (self.versioned / "Resources/ThirdPartyNotices/cocoa-display-NOTICE", b"wrong"),
             (self.versioned / "_CodeSignature/extra", b"not part of signing"),

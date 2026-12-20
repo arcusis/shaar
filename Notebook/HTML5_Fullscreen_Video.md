@@ -13,7 +13,7 @@ Engine 56 (#3767) bridges Chromium's `WebContentsObserver::DidToggleFullscreenMo
 - The page stays in the current AppKit window. Fullscreen creates no new window or tab view (#3775).
 - Native entry happens only when this document requested fullscreen. A fullscreen the user started with the window button is never owned, and a manual exit does not bounce back.
 - A transition in progress is never interrupted. An exit requested during entry, or an entry during exit, waits for the native completion callback.
-- Automatic picture-in-picture ignores the window while a transition runs; see [[Automatic_Picture_In_Picture]] (#3955).
+- Automatic picture-in-picture ignores the window from the start of a transition until macOS has shown the window again, which is later than the end of the transition; see [[Automatic_Picture_In_Picture]] (#3955).
 - A rejected toggle is not retried and does not claim a later entry.
 - `BrowserStore.exitHTMLFullscreen()` restores trusted chrome immediately when the user dismisses native fullscreen, even when the page ignores its exit request. It then asks the engine to exit fullscreen for the owning tab, after checking that the tab, window and profile still match. Private windows use their own page session.
 - Split view shows only the selected pane in fullscreen and keeps the layout.
@@ -27,24 +27,24 @@ When several displays share one macOS Space (`NSScreen.screensHaveSeparateSpaces
 
 - `HTMLFullscreenPresentationTests` covers the state machine: entry and exit races, user-owned fullscreen, failed toggles, shared-Space resize and exact frame restore, and deferred restore after minimization.
 - `HTMLFullscreenTests` covers chrome restore, selection changes during restore, split view and active-tab tracking.
-- `HTMLFullscreenTests` also checks that a covered window during a transition does not open picture-in-picture, that one still covered afterwards does, and that the native exit after leaving a fullscreen video keeps its picture-in-picture window open.
+- `HTMLFullscreenTests` also repeats the window reports measured during a real transition: no picture-in-picture opens, however long the window stays covered after the transition, a later departure does open it, and the native exit after leaving a fullscreen video keeps it open.
 - `scripts/test-fullscreen.py` (runner `fullscreen`, see [[Engine_Test_Strategy]]) launches the hidden verification bundle twice against loopback pages. It runs in the engine shards when a fullscreen, picture-in-picture or shared engine path changes, and uploads its receipt.
 
 ### The two launches
 
 `dom` runs `FullscreenProbe`: a nested player and video that each enter DOM fullscreen and exit through the site, a host exit while the page's exit method is blocked and elements are stacked, one browser entry and exit per session, and equal renderer and browser fullscreen state at every step. It confirms that no native transition, visible window or host frame change happens in the hidden window.
 
-`transition` runs `FullscreenTransitionProbe` for #3955. A player `div`, a `video` element and a player in a cross-origin iframe each play an unmuted video with an audio track and ask for fullscreen. During the native entry the window reports for 300 ms that it is covered, or that it is on another Space. Each of the six cases must show that:
+`transition` runs `FullscreenTransitionProbe` for #3955. A player `div`, a `video` element and a player in a cross-origin iframe each play an unmuted video with an audio track and ask for fullscreen. The window then gives the reports of a real transition in their measured order, including the one that it is still covered after `NSWindowDidEnterFullScreenNotification`. It becomes visible 14 ms after that report, as measured, or a second after it. Each of the six cases must show that:
 
 - the page and the app stay fullscreen and no picture-in-picture window opens;
 - a later departure that lasts does open picture-in-picture. Without this the first check could pass because the video was never eligible;
 - that window stays open through the native exit that follows.
 
-With the transition guard removed from `visiblePagesForAutomaticPictureInPicture`, all six cases lose fullscreen.
+Against the code before `WindowPresence`, all six cases lose fullscreen, in three runs of three.
 
 ### What is simulated
 
-The page, Chromium, the browser host, its window observers and `HTMLFullscreenPresentation` are real. `SimulatedFullscreenWindow` supplies the AppKit state: visible, key, occlusion, active Space, the fullscreen style mask and the transition itself, with its notifications. The real window is never ordered in and never enters a Space. **A real macOS transition is not covered**: the probe does not show which reports macOS sends, when, or for how long. Check that in a visible build.
+The page, Chromium, the browser host, its window observers and `HTMLFullscreenPresentation` are real. `SimulatedFullscreenWindow` supplies the AppKit state: visible, key, occlusion, active Space, the fullscreen style mask and the transition itself, with its notifications. The real window is never ordered in and never enters a Space. **A real macOS transition is not covered**: the order comes from one trace on one machine. An earlier version of this simulation made the window visible before the transition ended, so it passed while the shipping app failed (#3955). Check a change here in a real window (#3974) before relying on it.
 
 Chromium refuses fullscreen to a view without focus, and a hidden window is never key. The engine's trusted probe click gives the view focus, but only on `http://127.0.0.1/account/fullscreen`, in a hidden window, with `SHAAR_FULLSCREEN_FRAMEWORK_SHA256` set. A missing variable shows up as a "not granted" error from the page. The iframe case receives the click through capability delegation (`postMessage` with `delegate: 'fullscreen'`), because the trusted click reaches the top page only.
 

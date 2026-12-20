@@ -12,7 +12,7 @@ public enum AgentProtocolConstants {
   public static let maxFrameBytes: Int = 8 * 1024 * 1024
   public static let maxOutboundQueueBytes: Int = 16 * 1024 * 1024
   public static let maxNestingDepth: Int = 32
-  public static let maxJSONStructuralNodes: Int = 65_536
+  public static let maxJSONStructuralNodes: Int = 262_144
   public static let maxConcurrentConnections: Int = 32
   public static let maxUnauthenticatedConnections: Int = 4
   public static let maxSunPathLength: Int = 103

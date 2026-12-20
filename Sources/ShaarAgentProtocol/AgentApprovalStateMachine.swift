@@ -15,15 +15,48 @@ public enum AgentTrustTier: String, Codable, Equatable, Sendable {
   public var allowsPersistentCodeIdentityTrust: Bool {
     self == .verifiedTeamApp
   }
+
+  /// Whether this trust tier may ever hold a persisted `.always` approval (when paired with a
+  /// verified code identity or an authenticated shared CLI bucket peer key). Apple platform
+  /// binaries, interpreters/shells, terminal apps, and ad-hoc/unsigned peers are strictly
+  /// `.untilQuit`-only.
+  public var allowsPersistentAlwaysLifetime: Bool {
+    self == .verifiedTeamApp || self == .cliWrapper
+  }
 }
 
 public enum AgentPeerKey: Codable, Equatable, Hashable, Sendable {
   case verifiedCode(teamID: String, signingID: String, requirementHashHex: String)
   case pairedGrant(grantID: UUID)
 
+  /// Dedicated shared bucket UUID for authenticated stable Shaar CLI wrapper processes.
+  public static let stableSharedCLIBucketID = UUID(
+    uuidString: "00000000-0000-4000-8000-000000000001")!
+  /// Dedicated shared bucket UUID for authenticated preview Shaar CLI wrapper processes.
+  public static let previewSharedCLIBucketID = UUID(
+    uuidString: "00000000-0000-4000-8000-000000000002")!
+  /// Authenticated Shaar CLI shared bucket grant IDs permitted to opt into `.always` persistence.
+  public static let sharedCLIBucketIDs: Set<UUID> = [
+    stableSharedCLIBucketID,
+    previewSharedCLIBucketID,
+  ]
+
   public var isVerifiedCodeIdentity: Bool {
     if case .verifiedCode = self { return true }
     return false
+  }
+
+  public var isSharedCLIBucket: Bool {
+    if case .pairedGrant(let grantID) = self {
+      return Self.sharedCLIBucketIDs.contains(grantID)
+    }
+    return false
+  }
+
+  /// Returns `true` when this peer key is eligible for `.always` grant persistence
+  /// (verified code identity or authenticated Shaar CLI shared bucket).
+  public var isEligibleForAlwaysLifetime: Bool {
+    isVerifiedCodeIdentity || isSharedCLIBucket
   }
 }
 
@@ -188,12 +221,14 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
     let isInitialApproval: Bool
     let trustTier: AgentTrustTier
     let cooldownBucket: AgentCooldownBucket
+    let allowsPersistentAlwaysLifetime: Bool
   }
 
   public private(set) var generation: UInt64
   private var grants: [PeerProfileKey: AgentGrantState]
   private var grantLifetimes: [PeerProfileKey: AgentApprovalLifetime]
   private var grantTrustTiers: [PeerProfileKey: AgentTrustTier]
+  private var alwaysEligiblePeers: Set<PeerProfileKey>
   private var peerBuckets: [PeerProfileKey: AgentCooldownBucket]
   private var prePauseGrants: [PeerProfileKey: AgentGrantState]
   private var disabledProfiles: Set<UUID>
@@ -208,6 +243,7 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
     self.grants = [:]
     self.grantLifetimes = [:]
     self.grantTrustTiers = [:]
+    self.alwaysEligiblePeers = []
     self.peerBuckets = [:]
     self.prePauseGrants = [:]
     self.disabledProfiles = []
@@ -240,11 +276,12 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
     }
     let key = PeerProfileKey(peerKey: peerKey, profileID: profileID)
     let fallback: AgentApprovalLifetime =
-      canPersistAlways(
-        peerKey: peerKey,
-        trustTier: grantTrustTiers[key],
-        cooldownBucket: peerBuckets[key]
-      ) ? .always : .untilQuit
+      (peerKey.isVerifiedCodeIdentity
+        && canPersistAlways(
+          peerKey: peerKey,
+          trustTier: grantTrustTiers[key],
+          explicitlyEligible: alwaysEligiblePeers.contains(key)
+        )) ? .always : .untilQuit
     let lifetime = grantLifetimes[key] ?? fallback
     return AgentApprovalGrant(level: level, lifetime: lifetime)
   }
@@ -256,7 +293,12 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
   }
 
   public func denialStreak(for peerKey: AgentPeerKey, profileID: UUID) -> Int {
-    denialStreak(for: .peerProfile(peerKey, profileID: profileID))
+    let key = PeerProfileKey(peerKey: peerKey, profileID: profileID)
+    let perProfile = denialStreak(for: .peerProfile(peerKey, profileID: profileID))
+    if let mappedBucket = peerBuckets[key] {
+      return max(perProfile, denialStreak(for: mappedBucket))
+    }
+    return perProfile
   }
 
   public func denialStreak(for peerKey: AgentPeerKey) -> Int {
@@ -274,7 +316,19 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
   }
 
   public func cooldownUntil(for peerKey: AgentPeerKey, profileID: UUID) -> Date? {
-    cooldownUntil(for: .peerProfile(peerKey, profileID: profileID))
+    let key = PeerProfileKey(peerKey: peerKey, profileID: profileID)
+    let perProfile = cooldownUntil(for: .peerProfile(peerKey, profileID: profileID))
+    let mapped = peerBuckets[key].flatMap { cooldownUntil(for: $0) }
+    switch (perProfile, mapped) {
+    case (let a?, let b?):
+      return max(a, b)
+    case (let a?, nil):
+      return a
+    case (nil, let b?):
+      return b
+    case (nil, nil):
+      return nil
+    }
   }
 
   public func cooldownUntil(for peerKey: AgentPeerKey) -> Date? {
@@ -380,7 +434,7 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
     }
 
     let key = PeerProfileKey(peerKey: peerKey, profileID: profileID)
-    let bucket = cooldownBucket ?? .peerProfile(peerKey, profileID: profileID)
+    let bucket = cooldownBucket ?? peerBuckets[key] ?? .peerProfile(peerKey, profileID: profileID)
     let effectiveState = effectiveGrantState(for: key, now: now)
 
     switch effectiveState {
@@ -473,7 +527,8 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
     summary: String,
     now: Date,
     ttl: TimeInterval = AgentApprovalStateMachine.defaultConfirmationTTLSeconds,
-    cooldownBucket: AgentCooldownBucket? = nil
+    cooldownBucket: AgentCooldownBucket? = nil,
+    allowsPersistentAlwaysLifetime: Bool = false
   ) -> AgentEnqueueResult {
     _ = purgeExpired(now: now)
 
@@ -492,7 +547,7 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
     }
 
     let key = PeerProfileKey(peerKey: peerKey, profileID: profileID)
-    let bucket = cooldownBucket ?? .peerProfile(peerKey, profileID: profileID)
+    let bucket = cooldownBucket ?? peerBuckets[key] ?? .peerProfile(peerKey, profileID: profileID)
     let effectiveState = effectiveGrantState(for: key, now: now)
     switch effectiveState {
     case .profileDisabled:
@@ -566,11 +621,15 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
         confirmation: confirmation,
         isInitialApproval: true,
         trustTier: trustTier,
-        cooldownBucket: bucket
+        cooldownBucket: bucket,
+        allowsPersistentAlwaysLifetime: allowsPersistentAlwaysLifetime
       )
     )
     grants[key] = .awaitingInitialApproval(requestID: requestID)
     grantTrustTiers[key] = trustTier
+    if allowsPersistentAlwaysLifetime && trustTier.allowsPersistentAlwaysLifetime {
+      alwaysEligiblePeers.insert(key)
+    }
     peerBuckets[key] = bucket
     prePauseGrants.removeValue(forKey: key)
     advanceGeneration()
@@ -625,7 +684,7 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
     }
 
     let key = PeerProfileKey(peerKey: peerKey, profileID: profileID)
-    let bucket = cooldownBucket ?? .peerProfile(peerKey, profileID: profileID)
+    let bucket = cooldownBucket ?? peerBuckets[key] ?? .peerProfile(peerKey, profileID: profileID)
     let effectiveState = effectiveGrantState(for: key, now: now)
     switch effectiveState {
     case .profileDisabled:
@@ -715,7 +774,8 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
         confirmation: confirmation,
         isInitialApproval: false,
         trustTier: trustTier,
-        cooldownBucket: bucket
+        cooldownBucket: bucket,
+        allowsPersistentAlwaysLifetime: alwaysEligiblePeers.contains(key)
       )
     )
     grantTrustTiers[key] = trustTier
@@ -894,13 +954,17 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
         let allowAlways = canPersistAlways(
           peerKey: confirmation.peerKey,
           trustTier: entry.trustTier,
-          cooldownBucket: entry.cooldownBucket
+          explicitlyEligible: entry.allowsPersistentAlwaysLifetime
+            || alwaysEligiblePeers.contains(key)
         )
         let grantedLifetime: AgentApprovalLifetime =
           (desiredLifetime == .always && !allowAlways) ? .untilQuit : desiredLifetime
         grants[key] = .approved(level: grantedLevel)
         grantLifetimes[key] = grantedLifetime
         grantTrustTiers[key] = entry.trustTier
+        if entry.allowsPersistentAlwaysLifetime && allowAlways {
+          alwaysEligiblePeers.insert(key)
+        }
         peerBuckets[key] = entry.cooldownBucket
         prePauseGrants.removeValue(forKey: key)
         advanceGeneration()
@@ -1078,6 +1142,7 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
     prePauseGrants.removeValue(forKey: key)
     grantLifetimes.removeValue(forKey: key)
     grantTrustTiers.removeValue(forKey: key)
+    alwaysEligiblePeers.remove(key)
     peerBuckets.removeValue(forKey: key)
     taintedSessions.remove(key)
     allowedSessionOriginsBySession.removeValue(forKey: key)
@@ -1091,7 +1156,8 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
     profileID: UUID,
     level: AgentPermissionLevel,
     lifetime: AgentApprovalLifetime? = nil,
-    cooldownBucket: AgentCooldownBucket? = nil
+    cooldownBucket: AgentCooldownBucket? = nil,
+    allowsPersistentAlwaysLifetime: Bool = false
   ) -> Bool {
     guard !disabledProfiles.contains(profileID) else { return false }
     let key = PeerProfileKey(peerKey: peerKey, profileID: profileID)
@@ -1100,7 +1166,7 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
     let allowAlways = canPersistAlways(
       peerKey: peerKey,
       trustTier: grantTrustTiers[key],
-      cooldownBucket: effectiveBucket
+      explicitlyEligible: allowsPersistentAlwaysLifetime || alwaysEligiblePeers.contains(key)
     )
     if lifetime == .always && !allowAlways {
       return false
@@ -1116,42 +1182,53 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
     if let cooldownBucket {
       peerBuckets[key] = cooldownBucket
     }
+    if allowsPersistentAlwaysLifetime && allowAlways {
+      alwaysEligiblePeers.insert(key)
+    }
     grants[key] = .approved(level: level)
     if let lifetime {
       grantLifetimes[key] = lifetime
     } else if grantLifetimes[key] == nil {
-      grantLifetimes[key] = allowAlways ? .always : .untilQuit
+      grantLifetimes[key] = (peerKey.isVerifiedCodeIdentity && allowAlways) ? .always : .untilQuit
     }
     advanceGeneration()
     return true
   }
 
   /// Updates the grant lifetime (`untilQuit` vs `always`) for an approved (or paused-from-approved)
-  /// peer on `profileID`. Refuses `.always` for non-verified or shared-bucket tiers.
+  /// peer on `profileID`. Permits `.always` for verified code identities and authenticated shared
+  /// CLI bucket peers; refuses `.always` for unauthenticated peers and `.untilQuit`-only tiers
+  /// (`.applePlatformBinary`, `.interpreterOrShell`, `.terminalApp`, `.adHocOrUnsigned`).
   @discardableResult
   public mutating func setLifetime(
     _ lifetime: AgentApprovalLifetime,
     for peerKey: AgentPeerKey,
-    profileID: UUID
+    profileID: UUID,
+    allowsPersistentAlwaysLifetime: Bool = false
   ) -> Bool {
     guard !disabledProfiles.contains(profileID) else { return false }
     let key = PeerProfileKey(peerKey: peerKey, profileID: profileID)
-    if lifetime == .always
-      && !canPersistAlways(
-        peerKey: peerKey,
-        trustTier: grantTrustTiers[key],
-        cooldownBucket: peerBuckets[key]
-      )
-    {
+    let allowAlways = canPersistAlways(
+      peerKey: peerKey,
+      trustTier: grantTrustTiers[key],
+      explicitlyEligible: allowsPersistentAlwaysLifetime || alwaysEligiblePeers.contains(key)
+    )
+    if lifetime == .always && !allowAlways {
       return false
     }
     switch grants[key] {
     case .approved:
+      if allowsPersistentAlwaysLifetime && allowAlways {
+        alwaysEligiblePeers.insert(key)
+      }
       grantLifetimes[key] = lifetime
       advanceGeneration()
       return true
     case .paused:
       if case .approved = prePauseGrants[key] {
+        if allowsPersistentAlwaysLifetime && allowAlways {
+          alwaysEligiblePeers.insert(key)
+        }
         grantLifetimes[key] = lifetime
         advanceGeneration()
         return true
@@ -1170,6 +1247,7 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
     for (key, lifetime) in grantLifetimes where lifetime == .untilQuit {
       grantLifetimes.removeValue(forKey: key)
       grantTrustTiers.removeValue(forKey: key)
+      alwaysEligiblePeers.remove(key)
       peerBuckets.removeValue(forKey: key)
       prePauseGrants.removeValue(forKey: key)
       taintedSessions.remove(key)
@@ -1204,6 +1282,7 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
       grants[key] = .profileDisabled
       grantLifetimes.removeValue(forKey: key)
       grantTrustTiers.removeValue(forKey: key)
+      alwaysEligiblePeers.remove(key)
       peerBuckets.removeValue(forKey: key)
       prePauseGrants.removeValue(forKey: key)
     }
@@ -1226,6 +1305,7 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
     grants = grants.filter { $0.key.profileID != profileID }
     grantLifetimes = grantLifetimes.filter { $0.key.profileID != profileID }
     grantTrustTiers = grantTrustTiers.filter { $0.key.profileID != profileID }
+    alwaysEligiblePeers = alwaysEligiblePeers.filter { $0.profileID != profileID }
     peerBuckets = peerBuckets.filter { $0.key.profileID != profileID }
     prePauseGrants = prePauseGrants.filter { $0.key.profileID != profileID }
     pausedSharedBuckets = pausedSharedBuckets.filter { $0.profileID != profileID }
@@ -1247,16 +1327,18 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
   private func canPersistAlways(
     peerKey: AgentPeerKey,
     trustTier: AgentTrustTier?,
-    cooldownBucket: AgentCooldownBucket?
+    explicitlyEligible: Bool
   ) -> Bool {
-    guard peerKey.isVerifiedCodeIdentity else { return false }
-    if let trustTier, !trustTier.allowsPersistentCodeIdentityTrust {
+    if let trustTier, !trustTier.allowsPersistentAlwaysLifetime {
       return false
     }
-    if case .shared = cooldownBucket {
-      return false
+    if peerKey.isVerifiedCodeIdentity {
+      return trustTier == nil || trustTier == .verifiedTeamApp
     }
-    return true
+    if peerKey.isSharedCLIBucket || explicitlyEligible {
+      return trustTier == nil || trustTier == .cliWrapper || trustTier == .verifiedTeamApp
+    }
+    return false
   }
 
   private func isSharedBucketPaused(_ bucket: AgentCooldownBucket, profileID: UUID) -> Bool {

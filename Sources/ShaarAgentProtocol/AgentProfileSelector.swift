@@ -483,21 +483,24 @@ public struct AgentProfileSelector: Sendable {
   }
 
   private static func confusableSkeleton(_ raw: String) -> String {
-    // Map confusables both before and after NFKC so scalars like U+03F2 (Greek Lunate Sigma,
-    // which NFKC decomposes to U+03C2) are mapped to their Latin lookalikes accurately.
+    // Map confusables before NFKC, after NFKC (before caseFold), and again after caseFold so
+    // scalars that decompose under NFKC (e.g. U+03F2 -> U+03C2) or fold to lowercase confusables
+    // under caseFold are all mapped accurately to their Latin lookalikes.
     let stripped = stripIgnorableScalars(raw)
-    var preMapped = String.UnicodeScalarView()
-    preMapped.reserveCapacity(stripped.unicodeScalars.count)
-    for scalar in stripped.unicodeScalars {
-      preMapped.append(confusableMap[scalar] ?? scalar)
-    }
-    let comparable = normalizedComparableName(String(preMapped))
+    let preMapped = mapConfusables(stripped)
+    let comparable = normalizedComparableName(preMapped)
+    let postNFKC = mapConfusables(comparable)
+    let folded = caseFold(postNFKC)
+    return caseFold(mapConfusables(folded))
+  }
+
+  private static func mapConfusables(_ input: String) -> String {
     var mapped = String.UnicodeScalarView()
-    mapped.reserveCapacity(comparable.unicodeScalars.count)
-    for scalar in comparable.unicodeScalars {
+    mapped.reserveCapacity(input.unicodeScalars.count)
+    for scalar in input.unicodeScalars {
       mapped.append(confusableMap[scalar] ?? scalar)
     }
-    return caseFold(String(mapped))
+    return String(mapped)
   }
 
   static let confusableMap: [Unicode.Scalar: Unicode.Scalar] = [
@@ -532,9 +535,12 @@ public struct AgentProfileSelector: Sendable {
     "\u{0420}": "P",
     "\u{0421}": "C",
     "\u{0422}": "T",
+    "\u{0423}": "Y",
     "\u{0425}": "X",
     "\u{0474}": "V",
+    "\u{04BA}": "H",
     "\u{04C0}": "I",
+    "\u{0500}": "D",
     "\u{051A}": "Q",
     "\u{051C}": "W",
     // Greek lowercase lookalikes

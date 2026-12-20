@@ -134,9 +134,16 @@ struct JSONValueTests {
     #expect(validateJSONNestingDepth(smallFlat, maxDepth: 32, maxNodes: 10))
     #expect(!validateJSONNestingDepth(smallFlat, maxDepth: 32, maxNodes: 9))
 
-    // Exceeds default 65_536 node cap with shallow depth = 2 (flat-array throw-cascade DoS).
+    // A realistic ~4,000-node snapshot payload fits cleanly within the default 262_144 node budget.
+    let snapshotElement = #"{"ref":"e1","tag":"button","role":"button","name":"Open","x":1,"y":2}"#
+    let realisticSnapshot =
+      #"{"elements":["# + Array(repeating: snapshotElement, count: 4_000).joined(separator: ",")
+      + "]}"
+    #expect(validateJSONNestingDepth(Data(realisticSnapshot.utf8)))
+
+    // Exceeds default 262_144 node cap with shallow depth = 2 (flat-array throw-cascade DoS).
     let flatBomb =
-      "[" + Array(repeating: "{}", count: 35_000).joined(separator: ",") + "]"
+      "[" + Array(repeating: "{}", count: 132_000).joined(separator: ",") + "]"
     #expect(!validateJSONNestingDepth(Data(flatBomb.utf8)))
   }
 
@@ -176,6 +183,48 @@ struct JSONValueTests {
       // Expected
     } else {
       Issue.record("Expected malformedJSON for mismatched delimiters")
+    }
+  }
+
+  @Test func strictJSONValidatorRejectsWhitespaceOnlyNonJSONTrailingGarbageCommasAndMissingCommas()
+  {
+    let malformedCases: [String] = [
+      "   \t\r\n",
+      "foo",
+      "tru",
+      "NaN",
+      "01",
+      "1.",
+      "1e+",
+      "{}{}",
+      "{}foo",
+      "[1] 2",
+      #"{"a":1,}"#,
+      "[1,2,]",
+      "[,1]",
+      "[1,,2]",
+      #"{"a":1 "a":2}"#,
+      #"{"a":1"a":2}"#,
+      #"{"a" 1}"#,
+      #"{"a":}"#,
+      #"{"a":"\q"}"#,
+    ]
+
+    for raw in malformedCases {
+      let result = validateJSONStructureAndNoDuplicateKeys(Data(raw.utf8))
+      if case .malformedJSON = result {
+        // Expected
+      } else {
+        Issue.record("Expected .malformedJSON for '\(raw)', got \(result)")
+      }
+      #expect(!validateJSONNestingDepth(Data(raw.utf8)))
+    }
+
+    // Valid RFC 8259 primitives and containers remain accepted.
+    for valid in ["true", "false", "null", "0", "-42.5e+2", #""hello\u0020world""#, "[]", "{}"] {
+      #expect(
+        validateJSONStructureAndNoDuplicateKeys(Data(valid.utf8)) == .valid,
+        "Expected .valid for '\(valid)'")
     }
   }
 }

@@ -336,8 +336,8 @@ public enum AgentURLPolicy: Sendable {
       }
     }
 
-    let queryItems = components?.queryItems ?? []
-    let paramNames = Set(queryItems.map { $0.name.lowercased() })
+    let rawQueryItems = components?.percentEncodedQueryItems ?? []
+    let paramNames = Set(rawQueryItems.map { percentDecodeLossy($0.name).lowercased() })
     if !paramNames.isDisjoint(with: authQueryParameterNames) {
       return true
     }
@@ -358,23 +358,25 @@ public enum AgentURLPolicy: Sendable {
     let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
     let normalizedPath = normalizePath(components?.percentEncodedPath ?? url.path).lowercased()
     let pathSegments = normalizedPath.split(separator: "/").map(String.init)
-    let queryItems = components?.queryItems ?? []
+    let rawQueryItems = components?.percentEncodedQueryItems ?? []
 
     if pathSegments.contains(where: { openRedirectPathSegments.contains($0) })
-      && (!queryItems.isEmpty || !(components?.percentEncodedFragment ?? "").isEmpty)
+      && (!rawQueryItems.isEmpty || !(components?.percentEncodedFragment ?? "").isEmpty)
     {
       return true
     }
 
     // Catch `/url?q=...` style redirectors (e.g. Google/webmail outbound redirect wrappers).
     if pathSegments.contains("url")
-      && queryItems.contains(where: { $0.name.lowercased() == "q" && !($0.value ?? "").isEmpty })
+      && rawQueryItems.contains(where: {
+        percentDecodeLossy($0.name).lowercased() == "q" && !($0.value ?? "").isEmpty
+      })
     {
       return true
     }
 
-    for item in queryItems {
-      let name = item.name.lowercased()
+    for item in rawQueryItems {
+      let name = percentDecodeLossy(item.name).lowercased()
       guard openRedirectQueryParameterNames.contains(name),
         let rawValue = item.value, !rawValue.isEmpty
       else {
@@ -383,13 +385,14 @@ public enum AgentURLPolicy: Sendable {
       if name == "relaystate" || name == "relay_state" {
         return true
       }
-      let decodedOnce = (rawValue.removingPercentEncoding ?? rawValue)
-        .trimmingCharacters(in: .whitespacesAndNewlines)
-        .lowercased()
-      let decodedTwice = doublePercentDecode(rawValue)
-        .trimmingCharacters(in: .whitespacesAndNewlines)
-        .lowercased()
-      for candidate in [decodedOnce, decodedTwice] {
+      let pass1 = percentDecodeLossy(rawValue)
+      let pass2 = percentDecodeLossy(pass1)
+      let pass3 = percentDecodeLossy(pass2)
+      for rawCandidate in [pass1, pass2, pass3] {
+        let candidate =
+          rawCandidate
+          .trimmingCharacters(in: .whitespacesAndNewlines)
+          .lowercased()
         if candidate.hasPrefix("http://") || candidate.hasPrefix("https://")
           || candidate.hasPrefix("//") || candidate.hasPrefix("/\\") || candidate.hasPrefix("\\/")
           || candidate.hasPrefix("\\\\") || candidate.hasPrefix("javascript:")
@@ -402,15 +405,57 @@ public enum AgentURLPolicy: Sendable {
     return false
   }
 
-  private static func doublePercentDecode(_ raw: String) -> String {
-    let once = raw.removingPercentEncoding ?? raw
-    return once.removingPercentEncoding ?? once
+  /// Forgiving single-pass percent-decoder that decodes every valid `%XX` hex pair while leaving
+  /// lone or malformed `%` sequences intact, so trailing `%25` / `%` bytes cannot poison subsequent
+  /// decode passes into failing and returning `nil`.
+  internal static func percentDecodeLossy(_ raw: String) -> String {
+    let bytes = Array(raw.utf8)
+    guard bytes.contains(0x25) else { return raw }
+    var decoded: [UInt8] = []
+    decoded.reserveCapacity(bytes.count)
+    var index = 0
+    while index < bytes.count {
+      let byte = bytes[index]
+      if byte == 0x25,  // '%'
+        index + 2 < bytes.count,
+        let hi = hexNibble(bytes[index + 1]),
+        let lo = hexNibble(bytes[index + 2])
+      {
+        decoded.append((hi << 4) | lo)
+        index += 3
+      } else {
+        decoded.append(byte)
+        index += 1
+      }
+    }
+    return String(decoding: decoded, as: UTF8.self)
+  }
+
+  private static func hexNibble(_ byte: UInt8) -> UInt8? {
+    if byte >= 0x30 && byte <= 0x39 {
+      return byte - 0x30
+    }
+    if byte >= 0x41 && byte <= 0x46 {
+      return byte - 0x41 + 10
+    }
+    if byte >= 0x61 && byte <= 0x66 {
+      return byte - 0x61 + 10
+    }
+    return nil
+  }
+
+  internal static func doublePercentDecode(_ raw: String) -> String {
+    let once = percentDecodeLossy(raw)
+    return percentDecodeLossy(once)
   }
 
   private static func containsAuthPathSignal(_ pathOrFragment: String) -> Bool {
+    let once = percentDecodeLossy(pathOrFragment)
+    let twice = percentDecodeLossy(once)
     let candidates = [
       pathOrFragment.lowercased(),
-      doublePercentDecode(pathOrFragment).replacingOccurrences(of: "\\", with: "/").lowercased(),
+      once.replacingOccurrences(of: "\\", with: "/").lowercased(),
+      twice.replacingOccurrences(of: "\\", with: "/").lowercased(),
     ]
     for candidate in candidates {
       if candidate.contains("sign-in") || candidate.contains("log-in")
@@ -422,8 +467,7 @@ public enum AgentURLPolicy: Sendable {
         return true
       }
       let tokens = candidate.split { ch in
-        ch == "/" || ch == "-" || ch == "_" || ch == "." || ch == "?" || ch == "&" || ch == "="
-          || ch == "#" || ch == "\\"
+        !(ch.isLetter || ch.isNumber)
       }
       for token in tokens where authPathTokens.contains(String(token)) {
         return true

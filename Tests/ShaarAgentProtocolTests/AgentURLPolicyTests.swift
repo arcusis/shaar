@@ -563,4 +563,33 @@ struct AgentURLPolicyTests {
         "Expected cross-origin exfil detection: \(raw)")
     }
   }
+
+  @Test func trailingPercent25PoisonCannotBypassDoubleDecodeChecks() throws {
+    // Trailing `%25` decodes to a lone `%` on pass 1; lossy pass 2 MUST still decode `%XX` pairs.
+    let poisonedWebStore = "https://chrome.google.com/%2577ebstore/detail/abc/%25"
+    #expect(AgentURLPolicy.validateOpenURL(poisonedWebStore).blockReason == .webStoreOrigin)
+
+    let poisonedICloudVault = "https://www.icloud.com/%2570asswords/%25"
+    #expect(
+      AgentURLPolicy.validateOpenURL(poisonedICloudVault).blockReason == .passwordManagerVault)
+
+    let poisonedAuthPath = try #require(
+      URL(string: "https://app.example.test/%256C%256F%2567%2569%256E/%25"))
+    #expect(AgentURLPolicy.isAuthOrAccountFlowURL(poisonedAuthPath))
+
+    let poisonedAuthFragment = try #require(
+      URL(string: "https://app.example.test/app#%256C%256F%2567%2569%256E%25"))
+    #expect(AgentURLPolicy.isAuthOrAccountFlowURL(poisonedAuthFragment))
+
+    let poisonedOpenRedirect = try #require(
+      URL(
+        string:
+          "https://app.example.test/page?next=%2568%2574%2574%2570%2573%253A%252F%252Fattacker.test%252F%25"
+      ))
+    #expect(AgentURLPolicy.isOpenRedirectURL(poisonedOpenRedirect))
+
+    let poisonedRedirectToAuth = try #require(
+      URL(string: "https://app.example.test/page?next=%252F%256C%256F%2567%2569%256E%2525"))
+    #expect(AgentURLPolicy.isOpenRedirectURL(poisonedRedirectToAuth))
+  }
 }

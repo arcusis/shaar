@@ -681,3 +681,23 @@ private func makeProfile(
     ) == .resolved(namedLikeEmail)
   )
 }
+
+@Test func uppercaseCyrillicConfusablesAreDetectedAsAmbiguous() {
+  let pairs: [(String, String)] = [
+    ("Pay", "Pa\u{0423}"),  // Cyrillic Capital U (U+0423)
+    ("Home", "\u{04BA}ome"),  // Cyrillic Capital Shha (U+04BA)
+    ("Dev", "\u{0500}ev"),  // Cyrillic Capital Komi De (U+0500)
+  ]
+
+  for (latin, spoofed) in pairs {
+    let realProfile = makeProfile(name: latin)
+    let decoyProfile = makeProfile(name: spoofed)
+    let resolution = AgentProfileSelector.resolve(latin, in: [realProfile, decoyProfile])
+    if case .ambiguous(_, let candidates) = resolution {
+      #expect(candidates.count == 2)
+    } else {
+      Issue.record(
+        "Expected ambiguous collision between '\(latin)' and '\(spoofed)', got \(resolution)")
+    }
+  }
+}

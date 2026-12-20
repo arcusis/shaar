@@ -15,7 +15,7 @@ struct AgentProtocolTypesTests {
     #expect(AgentProtocolConstants.maxFrameBytes == 8 * 1024 * 1024)
     #expect(AgentProtocolConstants.maxOutboundQueueBytes == 16 * 1024 * 1024)
     #expect(AgentProtocolConstants.maxNestingDepth == 32)
-    #expect(AgentProtocolConstants.maxJSONStructuralNodes == 65_536)
+    #expect(AgentProtocolConstants.maxJSONStructuralNodes == 262_144)
     #expect(AgentProtocolConstants.maxConcurrentConnections == 32)
     #expect(AgentProtocolConstants.maxUnauthenticatedConnections == 4)
     #expect(AgentProtocolConstants.maxSunPathLength == 103)

@@ -21,9 +21,21 @@ struct AgentIPCFrameTests {
       _ = try AgentIPCFrame.encode(Data())
     }
 
-    let exactPayload = Data(repeating: UInt8(ascii: " "), count: 64)
+    let exactPayload = Data(("{" + String(repeating: " ", count: 62) + "}").utf8)
+    #expect(exactPayload.count == 64)
     #expect(throws: Never.self) {
       _ = try AgentIPCFrame.encode(exactPayload, maxBytes: 64)
+    }
+
+    // Whitespace-only payloads MUST be rejected as malformed JSON.
+    let whitespaceOnly = Data(repeating: UInt8(ascii: " "), count: 16)
+    do {
+      _ = try AgentIPCFrame.encode(whitespaceOnly, maxBytes: 64)
+      Issue.record("Expected malformedJSON rejection for whitespace-only payload")
+    } catch AgentIPCFrameError.malformedJSON {
+      // Expected
+    } catch {
+      Issue.record("Expected malformedJSON for whitespace-only payload, got \(error)")
     }
 
     let oversizedPayload = Data(repeating: UInt8(ascii: " "), count: 65)
@@ -191,5 +203,41 @@ struct AgentIPCFrameTests {
       _ = try reader.append(rawFrame)
     }
     #expect(reader.isPoisoned)
+
+    // Trailing garbage, non-JSON, trailing comma, and missing-comma duplicate keys are rejected.
+    let malformedPayloads: [String] = [
+      "   \t\r\n  ",
+      "not-json",
+      "{}{}",
+      "{}foo",
+      #"{"a":1,}"#,
+      "[1,2,]",
+      #"{"a":1 "a":2}"#,
+    ]
+    for raw in malformedPayloads {
+      let data = Data(raw.utf8)
+      do {
+        _ = try AgentIPCFrame.encode(data)
+        Issue.record("Expected malformedJSON encode rejection for '\(raw)'")
+      } catch AgentIPCFrameError.malformedJSON {
+        // Expected
+      } catch {
+        Issue.record("Expected malformedJSON encode error for '\(raw)', got \(error)")
+      }
+      var rawHeader = UInt32(data.count).bigEndian
+      var frame = Data()
+      withUnsafeBytes(of: &rawHeader) { frame.append(contentsOf: $0) }
+      frame.append(data)
+      var frameReader = AgentFrameReader(maxFrameBytes: 4096, maxNestingDepth: 32)
+      do {
+        _ = try frameReader.append(frame)
+        Issue.record("Expected malformedJSON reader rejection for '\(raw)'")
+      } catch AgentIPCFrameError.malformedJSON {
+        // Expected
+      } catch {
+        Issue.record("Expected malformedJSON reader error for '\(raw)', got \(error)")
+      }
+      #expect(frameReader.isPoisoned)
+    }
   }
 }

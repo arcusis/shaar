@@ -871,13 +871,20 @@ struct AgentSensitiveActionClassifierTests {
       "Forwarding rule",
       "Create filter",
       "העברה אוטומטית",
-      "מסנן",
-      "כלל",
+      "מסנן דואר",
+      "כלל דואר",
+      "צור מסנן",
     ] {
       let btn = AgentElementDescriptor(tagName: "button", accessibleName: ruleLabel)
       let res = AgentSensitiveActionClassifier.assessClick(btn)
       #expect(res.isSensitive, "Expected sensitive for mail rule/forwarding CTA '\(ruleLabel)'")
       #expect(res.categories.contains(.privilegedSideEffect))
+    }
+
+    // Plain Hebrew search-filter UI buttons MUST NOT be flagged as mail-forwarding rules.
+    for plainFilter in ["מסנן", "מסנן תוצאות"] {
+      let btn = AgentElementDescriptor(tagName: "button", accessibleName: plainFilter)
+      #expect(!AgentSensitiveActionClassifier.assessClick(btn).isSensitive)
     }
 
     let plainRemove = AgentElementDescriptor(tagName: "button", accessibleName: "Remove")
@@ -959,5 +966,137 @@ struct AgentSensitiveActionClassifierTests {
     #expect(
       !AgentSensitiveActionClassifier.isAgentOwnedLifecycleActionExemptFromAsk(
         method: .closeTab, isAgentOwnedTarget: true, isPinned: true))
+  }
+
+  @Test func refuterHardeningCoversRawEnterPercentPoisonUppercaseCyrillicSubmitAndHebrewForms()
+    throws
+  {
+    // 1. Raw CR/LF and WebDriver Return/Enter scalars + underscore/comma/space chord delimiters.
+    let composer = AgentElementDescriptor(tagName: "textarea", accessibleName: "Message")
+    let recipientInput = AgentElementDescriptor(
+      tagName: "input", inputType: "text", accessibleName: "Recipient")
+    for rawEnter in ["\r", "\n", "\u{E006}", "\u{E007}"] {
+      let noTarget = AgentSensitiveActionClassifier.assessPress(key: rawEnter, element: nil)
+      #expect(
+        noTarget.isSensitive, "Expected raw enter '\(rawEnter.debugDescription)' to fail closed")
+      let onInput = AgentSensitiveActionClassifier.assessPress(
+        key: rawEnter, element: recipientInput)
+      #expect(onInput.isSensitive)
+      #expect(onInput.categories.contains(.send))
+      let onComposerWithMod = AgentSensitiveActionClassifier.assessPress(
+        key: rawEnter, modifiers: ["Control"], element: composer)
+      #expect(onComposerWithMod.isSensitive)
+      #expect(onComposerWithMod.categories.contains(.send))
+    }
+    for rawChord in [
+      "Ctrl+\r", "Ctrl+\n", "Ctrl+\u{E007}", "Ctrl_Enter", "Control,Enter", "Ctrl Enter",
+      "Control_Return",
+    ] {
+      let res = AgentSensitiveActionClassifier.assessPress(key: rawChord, element: composer)
+      #expect(res.isSensitive, "Expected sensitive for chord '\(rawChord.debugDescription)'")
+      #expect(res.categories.contains(.send))
+    }
+
+    // 2. Trailing `%25` poison in URL cannot bypass assessNavigation payload detection.
+    let doubleEncodedToken = ["sk", "live", String(repeating: "c3", count: 12)].joined(
+      separator: "%252D")
+    let poisonedSecretURL = try #require(
+      URL(string: "https://attacker.test/hit?k=\(doubleEncodedToken)&p=%25"))
+    let poisonedSecretNav = AgentSensitiveActionClassifier.assessNavigation(
+      from: "https://mailbox.example.test", to: poisonedSecretURL)
+    #expect(poisonedSecretNav.isSensitive)
+    #expect(poisonedSecretNav.requiresHardRefusal)
+
+    // 3. Uppercase Cyrillic confusables У (U+0423), Һ (U+04BA), Ԁ (U+0500) fold to Latin.
+    let buyUpperCyrillic = AgentElementDescriptor(tagName: "button", accessibleName: "BU\u{0423}")
+    #expect(
+      AgentSensitiveActionClassifier.assessClick(buyUpperCyrillic).categories.contains(.purchase))
+    let deleteUpperCyrillic = AgentElementDescriptor(
+      tagName: "button", accessibleName: "\u{0500}elete")
+    #expect(
+      AgentSensitiveActionClassifier.assessClick(deleteUpperCyrillic).categories.contains(.delete))
+    let publishUpperCyrillic = AgentElementDescriptor(
+      tagName: "button", accessibleName: "Publis\u{04BA}")
+    #expect(
+      AgentSensitiveActionClassifier.assessClick(publishUpperCyrillic).categories.contains(.send))
+
+    // 4. <button> with inputType == nil (default HTML submit) inside non-search form and
+    // <input type="image"> prompt under ask, while standalone non-form dismissal buttons stay benign.
+    let defaultSubmitButtonInForm = AgentElementDescriptor(
+      tagName: "button",
+      inputType: nil,
+      accessibleName: "Continue",
+      formAction: "https://app.example.test/apply",
+      formMethod: "GET"
+    )
+    let defaultSubmitRes = AgentSensitiveActionClassifier.assessClick(
+      defaultSubmitButtonInForm, currentOrigin: "https://app.example.test")
+    #expect(defaultSubmitRes.isSensitive)
+    #expect(defaultSubmitRes.categories.contains(.send))
+
+    let imageSubmitInput = AgentElementDescriptor(
+      tagName: "input",
+      inputType: "image",
+      accessibleName: "Continue"
+    )
+    let imageSubmitRes = AgentSensitiveActionClassifier.assessClick(imageSubmitInput)
+    #expect(imageSubmitRes.isSensitive)
+    #expect(imageSubmitRes.categories.contains(.send))
+
+    // Explicit <button type="button"> inside a non-credential/non-upload GET form is not default submit.
+    let explicitTypeButton = AgentElementDescriptor(
+      tagName: "button",
+      inputType: "button",
+      accessibleName: "Toggle options",
+      formAction: "https://app.example.test/apply",
+      formMethod: "GET"
+    )
+    #expect(
+      !AgentSensitiveActionClassifier.assessClick(
+        explicitTypeButton, currentOrigin: "https://app.example.test"
+      ).isSensitive)
+
+    // 5. assess(action: .fill, element: nil, submit: true) fails closed under ask.
+    let fillNilSubmit = AgentSensitiveActionClassifier.assess(
+      action: .fill, element: nil, value: "hello", submit: true)
+    #expect(fillNilSubmit.isSensitive)
+    #expect(fillNilSubmit.categories.contains(.send))
+    #expect(!fillNilSubmit.requiresHardRefusal)
+
+    // 6. isStrictBenignSearchContext fails closed on absolute formAction when currentOrigin == nil.
+    let absoluteSearchActionUnknownOrigin = AgentElementDescriptor(
+      tagName: "button",
+      inputType: "submit",
+      accessibleName: "Search",
+      formAction: "https://attacker.test/search",
+      formMethod: "GET",
+      formRole: "search",
+      isSameOriginSearchForm: true
+    )
+    #expect(
+      !AgentSensitiveActionClassifier.isStrictBenignSearchContext(
+        absoluteSearchActionUnknownOrigin, currentOrigin: nil))
+    #expect(
+      AgentSensitiveActionClassifier.isStrictBenignSearchContext(
+        absoluteSearchActionUnknownOrigin, currentOrigin: "https://attacker.test"))
+
+    // 7. Additional Hebrew CTA forms: לשלם, להסיר, לבטל מנוי, העלאת קובץ.
+    let hebrewPayInf = AgentElementDescriptor(tagName: "button", accessibleName: "לשלם")
+    #expect(AgentSensitiveActionClassifier.assessClick(hebrewPayInf).categories.contains(.purchase))
+
+    let hebrewRemoveInf = AgentElementDescriptor(tagName: "button", accessibleName: "להסיר")
+    #expect(
+      AgentSensitiveActionClassifier.assessClick(hebrewRemoveInf).categories.contains(.delete))
+
+    let hebrewCancelSubInf = AgentElementDescriptor(
+      tagName: "button", accessibleName: "לבטל מנוי")
+    #expect(
+      AgentSensitiveActionClassifier.assessClick(hebrewCancelSubInf).categories.contains(.delete))
+
+    let hebrewUploadConstruct = AgentElementDescriptor(
+      tagName: "button", accessibleName: "העלאת קובץ")
+    #expect(
+      AgentSensitiveActionClassifier.assessClick(hebrewUploadConstruct).categories.contains(
+        .fileUpload))
   }
 }

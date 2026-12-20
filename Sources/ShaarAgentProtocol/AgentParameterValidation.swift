@@ -60,6 +60,8 @@ public enum AgentParameterLimits: Sendable {
   public static let maxFillValueUTF8Bytes: Int = 1_048_576
   public static let maxSelectorUTF8Bytes: Int = AgentProfileSelector.maxSelectorUTF8Bytes
   public static let maxWireErrorTextUTF8Bytes: Int = 512
+  public static let maxWireErrorDetailsEntries: Int = 32
+  public static let maxWireErrorDetailsDepth: Int = 4
 }
 
 /// Shared parameter validation helpers for keyboard chords and wire payloads.
@@ -68,22 +70,46 @@ public enum AgentParameterValidation: Sendable {
   public static let forbiddenCommandModifierTokens: Set<String> = [
     "cmd",
     "command",
+    "commandkey",
+    "cmdleft",
+    "cmdright",
+    "commandleft",
+    "commandright",
+    "lcmd",
+    "rcmd",
     "meta",
+    "metakey",
     "metaleft",
     "metaright",
+    "leftmeta",
+    "rightmeta",
+    "lmeta",
+    "rmeta",
     "os",
     "osleft",
     "osright",
     "super",
+    "superleft",
+    "superright",
     "win",
+    "windows",
+    "winleft",
+    "winright",
     "⌘",
     "cmdorctrl",
+    "cmdorcontrol",
+    "commandorctrl",
     "commandorcontrol",
+    "controlorcommand",
+    "ctrlorcmd",
+    "metaorcontrol",
+    "metaorctrl",
   ]
 
   /// Returns `true` when `key` or any entry in `modifiers` contains a forbidden Command/Meta/OS
-  /// key or chord token. Splits on both `+` and `-` (as well as whitespace) and checks ALL tokens
-  /// without dropping the final token, and detects standalone `⌘` characters anywhere in the input.
+  /// key or chord token. Applies zero-width stripping and NFKC normalization, detects Command/Meta
+  /// Unicode scalars (`⌘`, WebDriver `U+E03D`, `U+E053`), splits on `+`, `-`, `_`, `,`, and
+  /// whitespace, and checks ALL tokens without dropping the final token.
   public static func containsForbiddenCommandModifier(
     key: String,
     modifiers: [String] = []
@@ -107,17 +133,52 @@ public enum AgentParameterValidation: Sendable {
     return false
   }
 
+  private static func containsForbiddenCommandScalar(_ text: String) -> Bool {
+    text.unicodeScalars.contains { scalar in
+      scalar == "\u{2318}" || scalar == "\u{E03D}" || scalar == "\u{E053}"
+    }
+  }
+
+  private static func stripZeroWidthAndIgnorables(_ text: String) -> String {
+    var view = String.UnicodeScalarView()
+    view.reserveCapacity(text.unicodeScalars.count)
+    for scalar in text.unicodeScalars {
+      let v = scalar.value
+      // Preserve WebDriver Meta private-use scalars U+E03D / U+E053.
+      if v == 0xE03D || v == 0xE053 {
+        view.append(scalar)
+        continue
+      }
+      if AgentStringSanitizer.isZeroWidthOrInvisible(v)
+        || AgentStringSanitizer.isBiDiControl(v)
+        || AgentStringSanitizer.isAlwaysStrippedInvisible(v)
+        || AgentStringSanitizer.isVariationSelector(v)
+        || scalar.properties.isDefaultIgnorableCodePoint
+        || scalar.properties.generalCategory == .format
+      {
+        continue
+      }
+      view.append(scalar)
+    }
+    return String(view)
+  }
+
   private static func containsForbiddenToken(in raw: String) -> Bool {
-    if raw.contains("⌘") {
+    if containsForbiddenCommandScalar(raw) {
       return true
     }
-    let normalized = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    let stripped = stripZeroWidthAndIgnorables(raw)
+    let nfkc = stripZeroWidthAndIgnorables(stripped.precomposedStringWithCompatibilityMapping)
+    if containsForbiddenCommandScalar(nfkc) {
+      return true
+    }
+    let normalized = nfkc.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     guard !normalized.isEmpty else { return false }
     if forbiddenCommandModifierTokens.contains(normalized) {
       return true
     }
     let tokens = normalized.split { ch in
-      ch == "+" || ch == "-" || ch.isWhitespace
+      ch == "+" || ch == "-" || ch == "_" || ch == "," || ch.isWhitespace
     }
     for token in tokens where forbiddenCommandModifierTokens.contains(String(token)) {
       return true
@@ -219,8 +280,9 @@ extension AgentRPCError {
       return cleaned.isEmpty ? nil : cleaned
     }
 
-    let safeDetails: [String: JSONValue]? = details.map { dictionary in
-      Self.sanitizeWireDetails(dictionary)
+    let safeDetails: [String: JSONValue]? = details.flatMap { dictionary in
+      let cleaned = Self.sanitizeWireDetails(dictionary, depth: 0)
+      return cleaned.isEmpty ? nil : cleaned
     }
 
     return AgentRPCError(
@@ -233,38 +295,55 @@ extension AgentRPCError {
   }
 
   private static func sanitizeWireText(_ raw: String) -> String {
-    let stripped = AgentStringSanitizer.sanitize(
+    // Strip ANSI escapes, controls, zero-width, and BiDi first (with bounded pre-truncation
+    // budget), neutralize untrusted boundary markers BEFORE final truncation, then strictly enforce
+    // `maxWireErrorTextUTF8Bytes` so marker expansion can never exceed the 512-byte wire cap.
+    let preClean = AgentStringSanitizer.sanitize(
       raw,
       preserveNewlinesAndTabs: false,
       stripZeroWidth: true,
       collapseWhitespace: true,
-      maxUTF8Bytes: AgentParameterLimits.maxWireErrorTextUTF8Bytes
+      maxUTF8Bytes: AgentParameterLimits.maxWireErrorTextUTF8Bytes * 4
     )
-    return AgentUntrustedContent.sanitize(stripped).sanitized
+    let neutralized = AgentUntrustedContent.sanitize(preClean).sanitized
+    return AgentStringSanitizer.truncateUTF8(
+      neutralized,
+      maxBytes: AgentParameterLimits.maxWireErrorTextUTF8Bytes
+    ).trimmingCharacters(in: CharacterSet(charactersIn: " "))
   }
 
-  private static func sanitizeWireDetails(_ dictionary: [String: JSONValue]) -> [String: JSONValue]
-  {
+  private static func sanitizeWireDetails(
+    _ dictionary: [String: JSONValue],
+    depth: Int
+  ) -> [String: JSONValue] {
+    guard depth < AgentParameterLimits.maxWireErrorDetailsDepth else { return [:] }
+    let entryCap = AgentParameterLimits.maxWireErrorDetailsEntries
     var result: [String: JSONValue] = [:]
-    result.reserveCapacity(dictionary.count)
+    result.reserveCapacity(min(dictionary.count, entryCap))
     for key in dictionary.keys.sorted() {
+      guard result.count < entryCap else { break }
       let safeKey = sanitizeWireText(key)
       guard !safeKey.isEmpty, let value = dictionary[key] else { continue }
-      result[safeKey] = sanitizeWireJSONValue(value)
+      result[safeKey] = sanitizeWireJSONValue(value, depth: depth + 1)
     }
     return result
   }
 
-  private static func sanitizeWireJSONValue(_ value: JSONValue) -> JSONValue {
+  private static func sanitizeWireJSONValue(_ value: JSONValue, depth: Int) -> JSONValue {
     switch value {
     case .null, .bool, .int, .double:
       return value
     case .string(let text):
       return .string(sanitizeWireText(text))
     case .array(let elements):
-      return .array(elements.map(sanitizeWireJSONValue))
+      guard depth < AgentParameterLimits.maxWireErrorDetailsDepth else { return .array([]) }
+      return .array(
+        elements
+          .prefix(AgentParameterLimits.maxWireErrorDetailsEntries)
+          .map { sanitizeWireJSONValue($0, depth: depth + 1) }
+      )
     case .object(let dictionary):
-      return .object(sanitizeWireDetails(dictionary))
+      return .object(sanitizeWireDetails(dictionary, depth: depth))
     }
   }
 }

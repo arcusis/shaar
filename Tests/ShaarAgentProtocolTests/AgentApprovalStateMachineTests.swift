@@ -1390,4 +1390,169 @@ struct AgentApprovalStateMachineTests {
         now: now
       ) == .allow)
   }
+
+  @Test func allowsAlwaysLifetimeForAuthenticatedSharedCLIBucketsWhileBlockingIneligibleTiers() {
+    var machine = AgentApprovalStateMachine()
+    let profileID = UUID()
+    let stableCLIPeer = AgentPeerKey.pairedGrant(grantID: AgentPeerKey.stableSharedCLIBucketID)
+    let previewCLIPeer = AgentPeerKey.pairedGrant(grantID: AgentPeerKey.previewSharedCLIBucketID)
+    let customAuthenticatedCLIPeer = pairedPeer()
+    let unauthenticatedPeer = pairedPeer()
+    let sharedBucket = AgentCooldownBucket.shared("cli:wrapper")
+
+    #expect(stableCLIPeer.isSharedCLIBucket)
+    #expect(previewCLIPeer.isSharedCLIBucket)
+    #expect(stableCLIPeer.isEligibleForAlwaysLifetime)
+    #expect(!unauthenticatedPeer.isSharedCLIBucket)
+    #expect(!unauthenticatedPeer.isEligibleForAlwaysLifetime)
+
+    // 1. Authenticated stable shared CLI bucket peer defaults to .untilQuit, and can explicitly
+    // opt into .always on initial approval, setLifetime, and setLevel even with a .shared bucket.
+    let cliReq = UUID()
+    _ = machine.enqueueInitialApproval(
+      requestID: cliReq,
+      peerKey: stableCLIPeer,
+      trustTier: .cliWrapper,
+      profileID: profileID,
+      summary: "Shaar CLI",
+      now: baseTime,
+      cooldownBucket: sharedBucket)
+    #expect(
+      machine.resolveConfirmation(
+        requestID: cliReq,
+        decision: .approve(level: .ask, lifetime: .always),
+        now: baseTime.addingTimeInterval(1.0)
+      ) == .approvedInitial(level: .ask))
+    #expect(
+      machine.grant(for: stableCLIPeer, profileID: profileID)
+        == AgentApprovalGrant(level: .ask, lifetime: .always))
+    #expect(machine.setLifetime(.untilQuit, for: stableCLIPeer, profileID: profileID) == true)
+    #expect(machine.setLifetime(.always, for: stableCLIPeer, profileID: profileID) == true)
+    #expect(machine.grantLifetime(for: stableCLIPeer, profileID: profileID) == .always)
+
+    // 2. Preview shared CLI bucket peer succeeds on direct setLevel(..., lifetime: .always).
+    #expect(
+      machine.setLevel(
+        peerKey: previewCLIPeer,
+        profileID: profileID,
+        level: .ask,
+        lifetime: .always,
+        cooldownBucket: .shared("cli:preview")
+      ) == true)
+    #expect(
+      machine.grant(for: previewCLIPeer, profileID: profileID)
+        == AgentApprovalGrant(level: .ask, lifetime: .always))
+
+    // 3. Explicit allowsPersistentAlwaysLifetime flag works for .cliWrapper peers, while
+    // expireUntilQuitGrants preserves .always grants.
+    #expect(
+      machine.setLevel(
+        peerKey: customAuthenticatedCLIPeer,
+        profileID: profileID,
+        level: .read,
+        lifetime: .always,
+        allowsPersistentAlwaysLifetime: true
+      ) == true)
+    #expect(
+      machine.grant(for: customAuthenticatedCLIPeer, profileID: profileID)
+        == AgentApprovalGrant(level: .read, lifetime: .always))
+
+    // 4. Unauthenticated paired peers MUST remain refused for .always.
+    #expect(
+      machine.setLevel(
+        peerKey: unauthenticatedPeer,
+        profileID: profileID,
+        level: .ask,
+        lifetime: .always
+      ) == false)
+    #expect(machine.grantState(for: unauthenticatedPeer, profileID: profileID) == .unapproved)
+
+    // 5. .applePlatformBinary, .interpreterOrShell, .terminalApp, and .adHocOrUnsigned MUST remain
+    // strictly .untilQuit-only even when allowsPersistentAlwaysLifetime: true is passed.
+    let ineligibleTiers: [AgentTrustTier] = [
+      .applePlatformBinary,
+      .interpreterOrShell,
+      .terminalApp,
+      .adHocOrUnsigned,
+    ]
+    for tier in ineligibleTiers {
+      let peer = pairedPeer()
+      let req = UUID()
+      _ = machine.enqueueInitialApproval(
+        requestID: req,
+        peerKey: peer,
+        trustTier: tier,
+        profileID: profileID,
+        summary: "Ineligible \(tier.rawValue)",
+        now: baseTime,
+        allowsPersistentAlwaysLifetime: true)
+      #expect(
+        machine.resolveConfirmation(
+          requestID: req,
+          decision: .approve(level: .ask, lifetime: .always),
+          now: baseTime.addingTimeInterval(1.0)
+        ) == .approvedInitial(level: .ask))
+      #expect(
+        machine.grant(for: peer, profileID: profileID)
+          == AgentApprovalGrant(level: .ask, lifetime: .untilQuit),
+        "Tier \(tier.rawValue) must clamp .always to .untilQuit")
+      #expect(
+        machine.setLifetime(
+          .always, for: peer, profileID: profileID, allowsPersistentAlwaysLifetime: true) == false,
+        "Tier \(tier.rawValue) must reject setLifetime(.always)")
+      #expect(
+        machine.setLevel(
+          peerKey: peer,
+          profileID: profileID,
+          level: .ask,
+          lifetime: .always,
+          allowsPersistentAlwaysLifetime: true) == false,
+        "Tier \(tier.rawValue) must reject setLevel(..., lifetime: .always)")
+    }
+
+    // expireUntilQuitGrants removes the 4 ineligible-tier grants and retains the 3 .always grants.
+    #expect(machine.expireUntilQuitGrants() == ineligibleTiers.count)
+    #expect(
+      machine.grant(for: stableCLIPeer, profileID: profileID)
+        == AgentApprovalGrant(level: .ask, lifetime: .always))
+    #expect(
+      machine.grant(for: previewCLIPeer, profileID: profileID)
+        == AgentApprovalGrant(level: .ask, lifetime: .always))
+    #expect(
+      machine.grant(for: customAuthenticatedCLIPeer, profileID: profileID)
+        == AgentApprovalGrant(level: .read, lifetime: .always))
+  }
+
+  @Test func denialStreakAndCooldownQueriesRespectSharedPeerBuckets() {
+    var machine = AgentApprovalStateMachine()
+    let profileID = UUID()
+    let cliPeer = AgentPeerKey.pairedGrant(grantID: AgentPeerKey.stableSharedCLIBucketID)
+    let sharedBucket = AgentCooldownBucket.shared("cli:wrapper")
+
+    let reqID = UUID()
+    _ = machine.enqueueInitialApproval(
+      requestID: reqID,
+      peerKey: cliPeer,
+      trustTier: .cliWrapper,
+      profileID: profileID,
+      summary: "Shared bucket CLI",
+      now: baseTime,
+      cooldownBucket: sharedBucket)
+
+    let res = machine.resolveConfirmation(requestID: reqID, decision: .deny, now: baseTime)
+    guard case .denied(let expectedCooldown, let autoPaused) = res else {
+      Issue.record("Expected denial result")
+      return
+    }
+    #expect(autoPaused == false)
+    #expect(expectedCooldown != nil)
+
+    // Profile-scoped (peerKey, profileID) queries MUST reflect the mapped .shared bucket state,
+    // while the peer-only bucket query remains decoupled from shared buckets.
+    #expect(machine.denialStreak(for: sharedBucket) == 1)
+    #expect(machine.denialStreak(for: cliPeer, profileID: profileID) == 1)
+    #expect(machine.denialStreak(for: cliPeer) == 0)
+    #expect(machine.cooldownUntil(for: cliPeer, profileID: profileID) == expectedCooldown)
+    #expect(machine.cooldownUntil(for: cliPeer) == nil)
+  }
 }

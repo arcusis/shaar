@@ -168,4 +168,108 @@ struct AgentParameterValidationTests {
       .sanitizedForWire()
     #expect(disabledWire == AgentProfileSelectionError.profileUnavailableWireError)
   }
+
+  @Test func forbiddenCommandModifierBlocksExtendedAliasesDelimitersZeroWidthNFKCAndWebDriverKeys()
+  {
+    let extendedForbidden: [(String, [String])] = [
+      ("CommandOrCtrl+S", []),
+      ("CmdOrControl+W", []),
+      ("ControlOrCommand+Q", []),
+      ("CtrlOrCmd+T", []),
+      ("MetaOrControl+C", []),
+      ("MetaOrCtrl+V", []),
+      ("SuperLeft", []),
+      ("SuperRight", []),
+      ("WinLeft", []),
+      ("WinRight", []),
+      ("CmdLeft", []),
+      ("CmdRight", []),
+      ("CommandLeft", []),
+      ("CommandRight", []),
+      ("LeftMeta", []),
+      ("RightMeta", []),
+      ("Windows", []),
+      ("LMeta+Q", []),
+      ("RMeta+Q", []),
+      ("LCmd+W", []),
+      ("RCmd+W", []),
+      ("MetaKey", []),
+      ("CommandKey", []),
+      // Alternative delimiters: '_', ',', whitespace
+      ("Ctrl_Meta", []),
+      ("Shift,Command", []),
+      ("Super Q", []),
+      ("a", ["Control_Cmd"]),
+      ("a", ["Shift,Meta"]),
+      // Zero-width obfuscation and NFKC fullwidth characters
+      ("C\u{200B}md+W", []),
+      ("M\u{200D}eta", []),
+      ("\u{FF2D}\u{FF45}\u{FF54}\u{FF41}+Q", []),
+      ("\u{FF23}\u{FF4D}\u{FF44}", []),
+      // Unicode Command symbol and WebDriver Meta / RMeta scalars
+      ("\u{2318}", []),
+      ("\u{E03D}", []),
+      ("\u{E03D}q", []),
+      ("\u{E053}", []),
+      ("q", ["\u{E03D}"]),
+    ]
+
+    for (key, modifiers) in extendedForbidden {
+      #expect(
+        containsForbiddenCommandModifier(key: key, modifiers: modifiers),
+        "Expected forbidden command modifier for key='\(key)' modifiers=\(modifiers)")
+    }
+
+    // Benign underscore / comma / whitespace keys remain allowed.
+    for (key, modifiers) in [
+      ("Arrow_Left", ["Shift"]),
+      ("Control_Enter", []),
+      (",", []),
+      ("_", []),
+    ] {
+      #expect(
+        !containsForbiddenCommandModifier(key: key, modifiers: modifiers),
+        "Expected allowed key='\(key)' modifiers=\(modifiers)")
+    }
+  }
+
+  @Test func rpcErrorSanitizedForWireEnforcesByteCapAfterNeutralizationAndCollapsesEmptyDetails() {
+    // Marker expansion MUST happen BEFORE final 512-byte truncation so output never exceeds 512 bytes.
+    let markerFlood = String(repeating: "<<<", count: 200)
+    let floodedError = AgentRPCError(
+      code: .invalidArgument,
+      message: markerFlood,
+      hint: String(repeating: "SHAAR_UNTRUSTED ", count: 60),
+      details: ["blob": .string(markerFlood)]
+    ).sanitizedForWire()
+
+    #expect(floodedError.message.utf8.count <= AgentParameterLimits.maxWireErrorTextUTF8Bytes)
+    #expect(!floodedError.message.contains("<<<"))
+    #expect((floodedError.hint?.utf8.count ?? 0) <= AgentParameterLimits.maxWireErrorTextUTF8Bytes)
+    #expect(!(floodedError.hint ?? "").contains("SHAAR_UNTRUSTED"))
+    let cleanBlob = floodedError.details?["blob"]?.stringValue ?? ""
+    #expect(cleanBlob.utf8.count <= AgentParameterLimits.maxWireErrorTextUTF8Bytes)
+    #expect(!cleanBlob.contains("<<<"))
+
+    // Empty details and details whose keys sanitize to empty collapse to nil.
+    let emptyDetailsError = AgentRPCError(code: .invalidRequest, message: "bad", details: [:])
+      .sanitizedForWire()
+    #expect(emptyDetailsError.details == nil)
+
+    let strippedKeysDetailsError = AgentRPCError(
+      code: .invalidRequest,
+      message: "bad",
+      details: ["\u{200B}\u{202E}": .string("value")]
+    ).sanitizedForWire()
+    #expect(strippedKeysDetailsError.details == nil)
+
+    // Entry-count cap bounds oversized details dictionaries.
+    var manyDetails: [String: JSONValue] = [:]
+    for i in 0..<80 {
+      manyDetails["k\(String(format: "%03d", i))"] = .int(Int64(i))
+    }
+    let cappedError = AgentRPCError(code: .internalError, message: "many", details: manyDetails)
+      .sanitizedForWire()
+    #expect(cappedError.details?.count == AgentParameterLimits.maxWireErrorDetailsEntries)
+  }
 }

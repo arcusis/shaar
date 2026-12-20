@@ -62,6 +62,9 @@ public enum AgentParameterLimits: Sendable {
   public static let maxWireErrorTextUTF8Bytes: Int = 512
   public static let maxWireErrorDetailsEntries: Int = 32
   public static let maxWireErrorDetailsDepth: Int = 4
+  public static let maxWireErrorDetailsNodes: Int = 128
+  public static let maxWireErrorDetailsUTF8Bytes: Int = 16_384
+  public static let maxWireErrorDetailsScannedKeys: Int = 256
 }
 
 /// Shared parameter validation helpers for keyboard chords and wire payloads.
@@ -75,8 +78,14 @@ public enum AgentParameterValidation: Sendable {
     "cmdright",
     "commandleft",
     "commandright",
+    "leftcmd",
+    "rightcmd",
+    "leftcommand",
+    "rightcommand",
     "lcmd",
     "rcmd",
+    "lcommand",
+    "rcommand",
     "meta",
     "metakey",
     "metaleft",
@@ -86,22 +95,44 @@ public enum AgentParameterValidation: Sendable {
     "lmeta",
     "rmeta",
     "os",
+    "oskey",
     "osleft",
     "osright",
+    "leftos",
+    "rightos",
+    "los",
+    "ros",
     "super",
+    "superkey",
     "superleft",
     "superright",
+    "leftsuper",
+    "rightsuper",
+    "lsuper",
+    "rsuper",
     "win",
+    "winkey",
     "windows",
+    "windowskey",
     "winleft",
     "winright",
+    "leftwin",
+    "rightwin",
+    "lwin",
+    "rwin",
+    "leftwindows",
+    "rightwindows",
     "⌘",
     "cmdorctrl",
     "cmdorcontrol",
     "commandorctrl",
     "commandorcontrol",
     "controlorcommand",
+    "controlorcmd",
     "ctrlorcmd",
+    "ctrlorcommand",
+    "controlormeta",
+    "ctrlormeta",
     "metaorcontrol",
     "metaorctrl",
   ]
@@ -149,7 +180,9 @@ public enum AgentParameterValidation: Sendable {
         view.append(scalar)
         continue
       }
-      if AgentStringSanitizer.isZeroWidthOrInvisible(v)
+      if (v <= 0x1F && !scalar.properties.isWhitespace)
+        || v == 0x7F
+        || AgentStringSanitizer.isZeroWidthOrInvisible(v)
         || AgentStringSanitizer.isBiDiControl(v)
         || AgentStringSanitizer.isAlwaysStrippedInvisible(v)
         || AgentStringSanitizer.isVariationSelector(v)
@@ -281,7 +314,9 @@ extension AgentRPCError {
     }
 
     let safeDetails: [String: JSONValue]? = details.flatMap { dictionary in
-      let cleaned = Self.sanitizeWireDetails(dictionary, depth: 0)
+      var budget = WireDetailsBudget()
+      guard budget.consumeNode(bytes: 2) else { return nil }
+      let cleaned = Self.sanitizeWireDetails(dictionary, depth: 0, budget: &budget)
       return cleaned.isEmpty ? nil : cleaned
     }
 
@@ -292,6 +327,35 @@ extension AgentRPCError {
       hint: safeHint,
       details: safeDetails
     )
+  }
+
+  private struct WireDetailsBudget {
+    var remainingNodes: Int = AgentParameterLimits.maxWireErrorDetailsNodes
+    var remainingBytes: Int = AgentParameterLimits.maxWireErrorDetailsUTF8Bytes
+    var remainingScannedKeys: Int = AgentParameterLimits.maxWireErrorDetailsScannedKeys
+
+    mutating func consumeNode(bytes: Int) -> Bool {
+      guard remainingNodes > 0, bytes >= 0, remainingBytes >= bytes else {
+        return false
+      }
+      remainingNodes -= 1
+      remainingBytes -= bytes
+      return true
+    }
+
+    mutating func consumeBytes(_ bytes: Int) -> Bool {
+      guard bytes >= 0, remainingBytes >= bytes else {
+        return false
+      }
+      remainingBytes -= bytes
+      return true
+    }
+
+    mutating func consumeScannedKey() -> Bool {
+      guard remainingScannedKeys > 0 else { return false }
+      remainingScannedKeys -= 1
+      return true
+    }
   }
 
   private static func sanitizeWireText(_ raw: String) -> String {
@@ -314,36 +378,101 @@ extension AgentRPCError {
 
   private static func sanitizeWireDetails(
     _ dictionary: [String: JSONValue],
-    depth: Int
+    depth: Int,
+    budget: inout WireDetailsBudget
   ) -> [String: JSONValue] {
-    guard depth < AgentParameterLimits.maxWireErrorDetailsDepth else { return [:] }
+    guard depth < AgentParameterLimits.maxWireErrorDetailsDepth,
+      budget.remainingNodes > 0,
+      budget.remainingScannedKeys > 0
+    else {
+      return [:]
+    }
     let entryCap = AgentParameterLimits.maxWireErrorDetailsEntries
+    let candidateKeys: [String]
+    if dictionary.count <= budget.remainingScannedKeys {
+      candidateKeys = dictionary.keys.sorted()
+    } else {
+      candidateKeys = Array(dictionary.keys.prefix(budget.remainingScannedKeys)).sorted()
+    }
+
     var result: [String: JSONValue] = [:]
-    result.reserveCapacity(min(dictionary.count, entryCap))
-    for key in dictionary.keys.sorted() {
-      guard result.count < entryCap else { break }
+    result.reserveCapacity(min(candidateKeys.count, entryCap))
+    for key in candidateKeys {
+      guard result.count < entryCap, budget.remainingNodes > 0 else { break }
+      guard budget.consumeScannedKey() else { break }
       let safeKey = sanitizeWireText(key)
       guard !safeKey.isEmpty, let value = dictionary[key] else { continue }
-      result[safeKey] = sanitizeWireJSONValue(value, depth: depth + 1)
+      let savedNodes = budget.remainingNodes
+      let savedBytes = budget.remainingBytes
+      let keyOverhead = safeKey.utf8.count + 4
+      guard budget.consumeBytes(keyOverhead) else {
+        budget.remainingNodes = savedNodes
+        budget.remainingBytes = savedBytes
+        continue
+      }
+      guard let sanitizedValue = sanitizeWireJSONValue(value, depth: depth + 1, budget: &budget)
+      else {
+        budget.remainingNodes = savedNodes
+        budget.remainingBytes = savedBytes
+        continue
+      }
+      result[safeKey] = sanitizedValue
     }
     return result
   }
 
-  private static func sanitizeWireJSONValue(_ value: JSONValue, depth: Int) -> JSONValue {
+  private static func sanitizeWireJSONValue(
+    _ value: JSONValue,
+    depth: Int,
+    budget: inout WireDetailsBudget
+  ) -> JSONValue? {
     switch value {
-    case .null, .bool, .int, .double:
-      return value
+    case .null:
+      guard budget.consumeNode(bytes: 4) else { return nil }
+      return .null
+    case .bool(let flag):
+      guard budget.consumeNode(bytes: flag ? 4 : 5) else { return nil }
+      return .bool(flag)
+    case .int(let number):
+      guard budget.consumeNode(bytes: String(number).utf8.count) else { return nil }
+      return .int(number)
+    case .double(let number):
+      guard number.isFinite else { return nil }
+      guard budget.consumeNode(bytes: String(number).utf8.count) else { return nil }
+      return .double(number)
     case .string(let text):
-      return .string(sanitizeWireText(text))
+      let cleaned = sanitizeWireText(text)
+      guard budget.consumeNode(bytes: cleaned.utf8.count + 2) else { return nil }
+      return .string(cleaned)
     case .array(let elements):
-      guard depth < AgentParameterLimits.maxWireErrorDetailsDepth else { return .array([]) }
-      return .array(
-        elements
-          .prefix(AgentParameterLimits.maxWireErrorDetailsEntries)
-          .map { sanitizeWireJSONValue($0, depth: depth + 1) }
-      )
+      guard depth < AgentParameterLimits.maxWireErrorDetailsDepth else { return nil }
+      guard budget.consumeNode(bytes: 2) else { return nil }
+      var sanitizedElements: [JSONValue] = []
+      let cap = min(elements.count, AgentParameterLimits.maxWireErrorDetailsEntries)
+      sanitizedElements.reserveCapacity(cap)
+      for element in elements.prefix(AgentParameterLimits.maxWireErrorDetailsEntries) {
+        guard budget.remainingNodes > 0 else { break }
+        let savedNodes = budget.remainingNodes
+        let savedBytes = budget.remainingBytes
+        if !sanitizedElements.isEmpty && !budget.consumeBytes(1) {
+          budget.remainingNodes = savedNodes
+          budget.remainingBytes = savedBytes
+          break
+        }
+        guard
+          let cleanedElement = sanitizeWireJSONValue(element, depth: depth + 1, budget: &budget)
+        else {
+          budget.remainingNodes = savedNodes
+          budget.remainingBytes = savedBytes
+          continue
+        }
+        sanitizedElements.append(cleanedElement)
+      }
+      return .array(sanitizedElements)
     case .object(let dictionary):
-      return .object(sanitizeWireDetails(dictionary, depth: depth))
+      guard depth < AgentParameterLimits.maxWireErrorDetailsDepth else { return nil }
+      guard budget.consumeNode(bytes: 2) else { return nil }
+      return .object(sanitizeWireDetails(dictionary, depth: depth, budget: &budget))
     }
   }
 }

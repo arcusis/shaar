@@ -272,4 +272,118 @@ struct AgentParameterValidationTests {
       .sanitizedForWire()
     #expect(cappedError.details?.count == AgentParameterLimits.maxWireErrorDetailsEntries)
   }
+
+  @Test func forbiddenCommandModifierCoversExpandedAliasesAndStripsC0Controls() {
+    let expandedTokens = [
+      "ControlOrMeta+W",
+      "CtrlOrMeta+Q",
+      "CtrlOrCommand+S",
+      "ControlOrCmd+C",
+      "LeftCmd+W",
+      "RightCmd+W",
+      "LeftCommand+Q",
+      "RightCommand+Q",
+      "LCommand+T",
+      "RCommand+T",
+      "LeftSuper+L",
+      "RightSuper+L",
+      "LSuper+Q",
+      "RSuper+Q",
+      "SuperKey",
+      "LeftWin+R",
+      "RightWin+R",
+      "LWin+E",
+      "RWin+E",
+      "WinKey",
+      "WindowsKey",
+      "LeftWindows+D",
+      "RightWindows+D",
+      "LeftOS+Tab",
+      "RightOS+Tab",
+      "LOS+Q",
+      "ROS+Q",
+      "OSKey",
+      // Non-whitespace C0 controls embedded inside forbidden tokens.
+      "C\u{0000}md+W",
+      "M\u{0007}eta+Q",
+      "S\u{001F}uper+R",
+      "C\u{0001}ommand",
+    ]
+    for token in expandedTokens {
+      #expect(
+        containsForbiddenCommandModifier(key: token, modifiers: []),
+        "Expected forbidden command modifier for '\(token.debugDescription)'")
+    }
+  }
+
+  @Test func rpcErrorSanitizedForWireEnforcesGlobalNodeByteKeyScanBudgetsAndDropsNonFiniteDoubles()
+    throws
+  {
+    // 1. Non-finite doubles (.nan, .infinity, -.infinity) are dropped while finite doubles remain
+    // so JSONEncoder().encode always succeeds.
+    let nonFiniteError = AgentRPCError(
+      code: .internalError,
+      message: "metrics",
+      details: [
+        "nan": .double(.nan),
+        "posInf": .double(.infinity),
+        "negInf": .double(-.infinity),
+        "arr": .array([.double(.nan), .double(42.5), .double(.infinity)]),
+        "ok": .double(1.25),
+      ]
+    ).sanitizedForWire()
+
+    #expect(nonFiniteError.details?["nan"] == nil)
+    #expect(nonFiniteError.details?["posInf"] == nil)
+    #expect(nonFiniteError.details?["negInf"] == nil)
+    #expect(nonFiniteError.details?["ok"] == .double(1.25))
+    #expect(nonFiniteError.details?["arr"] == .array([.double(42.5)]))
+    let encodedNonFinite = try JSONEncoder().encode(nonFiniteError)
+    #expect(!encodedNonFinite.isEmpty)
+
+    // 2. Deep fan-out details are strictly bounded by global node budget (128) and byte budget (16_384).
+    let leafPayload = String(repeating: "x", count: 480)
+    var innerArray: [JSONValue] = []
+    for _ in 0..<32 {
+      innerArray.append(.string(leafPayload))
+    }
+    var midObject: [String: JSONValue] = [:]
+    for i in 0..<32 {
+      midObject["m\(String(format: "%02d", i))"] = .array(innerArray)
+    }
+    var outerDetails: [String: JSONValue] = [:]
+    for i in 0..<32 {
+      outerDetails["o\(String(format: "%02d", i))"] = .object(midObject)
+    }
+
+    let bounded = AgentRPCError(code: .internalError, message: "fanout", details: outerDetails)
+      .sanitizedForWire()
+    let encodedDetails = try JSONEncoder().encode(bounded.details ?? [:])
+    #expect(encodedDetails.count <= AgentParameterLimits.maxWireErrorDetailsUTF8Bytes)
+
+    func countNodes(_ value: JSONValue) -> Int {
+      switch value {
+      case .null, .bool, .int, .double, .string:
+        return 1
+      case .array(let elements):
+        return 1 + elements.reduce(0) { $0 + countNodes($1) }
+      case .object(let dict):
+        return 1 + dict.values.reduce(0) { $0 + countNodes($1) }
+      }
+    }
+    let totalNodes = countNodes(.object(bounded.details ?? [:]))
+    #expect(totalNodes <= AgentParameterLimits.maxWireErrorDetailsNodes)
+
+    // 3. Large dictionary full of invisible-only keys is bounded by scanned-key cap and collapses cleanly.
+    var invisibleKeys: [String: JSONValue] = [:]
+    for i in 1...600 {
+      invisibleKeys[String(repeating: "\u{200B}", count: i)] = .int(Int64(i))
+    }
+    let sanitizedInvisible = AgentRPCError(
+      code: .invalidRequest,
+      message: "empty keys",
+      details: invisibleKeys
+    ).sanitizedForWire()
+    #expect(sanitizedInvisible.details == nil)
+  }
 }

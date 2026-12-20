@@ -701,3 +701,31 @@ private func makeProfile(
     }
   }
 }
+
+@Test func expandedConfusablesAndNonspacingMarksCollideAsAmbiguous() {
+  let pairs: [(String, String)] = [
+    ("Work", "Wor\u{043A}"),  // Cyrillic small ka (U+043A)
+    ("Pay", "Pa\u{04AF}"),  // Cyrillic small straight u (U+04AF)
+    ("Pay", "Pa\u{04AE}"),  // Cyrillic capital straight u (U+04AE)
+    ("Inbox", "\u{0131}nbox"),  // Latin small dotless i (U+0131)
+    ("Inbox", "\u{0130}nbox"),  // Latin capital I with dot above (U+0130)
+    ("Alpha", "\u{0251}lpha"),  // IPA script alpha (U+0251)
+    ("Google", "\u{0261}oogle"),  // IPA script g (U+0261)
+    ("Work", "W\u{0585}rk"),  // Armenian small oh (U+0585)
+    ("User", "\u{057D}ser"),  // Armenian small seh (U+057D)
+    ("Work", "W\u{0307}ork"),  // Combining dot above (nonspacingMark)
+    ("Finance", "Fi\u{0301}nance"),  // Combining acute accent (nonspacingMark)
+  ]
+
+  for (latin, spoofed) in pairs {
+    let realProfile = makeProfile(name: latin)
+    let decoyProfile = makeProfile(name: spoofed)
+    let resolution = AgentProfileSelector.resolve(latin, in: [realProfile, decoyProfile])
+    if case .ambiguous(_, let candidates) = resolution {
+      #expect(candidates.count == 2)
+    } else {
+      Issue.record(
+        "Expected ambiguous collision between '\(latin)' and '\(spoofed)', got \(resolution)")
+    }
+  }
+}

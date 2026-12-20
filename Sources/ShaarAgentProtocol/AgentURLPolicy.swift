@@ -228,8 +228,9 @@ public enum AgentURLPolicy: Sendable {
   ]
 
   private static let authPathTokens: Set<String> = [
-    "login", "signin", "logout", "signout", "oauth", "oauth2", "authorize", "auth", "sso",
-    "saml", "oidc", "reset", "forgot", "recover", "recovery", "magic", "verify", "confirm",
+    "login", "signin", "logout", "signout", "oauth", "oauth2", "oauthcallback", "oauth2callback",
+    "authorize", "auth", "sso", "saml", "oidc", "reset", "resetpassword", "passwordreset",
+    "forgot", "forgotpassword", "recover", "recovery", "magic", "magiclink", "verify", "confirm",
     "activate", "unsubscribe", "callback", "consent", "grant", "invite", "2fa", "mfa",
     "passkey", "webauthn", "password",
   ]
@@ -323,21 +324,28 @@ public enum AgentURLPolicy: Sendable {
     }
 
     if let rawFragment = components?.percentEncodedFragment, !rawFragment.isEmpty {
-      let decodedFragment = doublePercentDecode(rawFragment).lowercased()
-      if containsAuthPathSignal(decodedFragment) {
-        return true
-      }
-      if decodedFragment.contains("access_token=") || decodedFragment.contains("id_token=")
-        || decodedFragment.contains("token=") || decodedFragment.contains("code=")
-        || decodedFragment.contains("state=") || decodedFragment.contains("session=")
-        || decodedFragment.contains("hmac=")
-      {
-        return true
+      for pass in percentDecodePasses(rawFragment, maxPasses: 3) {
+        let normalizedFragment = normalizeDecodedTextForPolicy(pass)
+        if containsAuthPathSignal(normalizedFragment) {
+          return true
+        }
+        if normalizedFragment.contains("access_token=") || normalizedFragment.contains("id_token=")
+          || normalizedFragment.contains("token=") || normalizedFragment.contains("code=")
+          || normalizedFragment.contains("state=") || normalizedFragment.contains("session=")
+          || normalizedFragment.contains("hmac=")
+        {
+          return true
+        }
+        for (paramName, _) in extractKeyValuePairs(from: pass) {
+          if authQueryParameterNames.contains(paramName) {
+            return true
+          }
+        }
       }
     }
 
     let rawQueryItems = components?.percentEncodedQueryItems ?? []
-    let paramNames = Set(rawQueryItems.map { percentDecodeLossy($0.name).lowercased() })
+    let paramNames = Set(rawQueryItems.map { normalizeDecodedQueryName($0.name) })
     if !paramNames.isDisjoint(with: authQueryParameterNames) {
       return true
     }
@@ -359,46 +367,60 @@ public enum AgentURLPolicy: Sendable {
     let normalizedPath = normalizePath(components?.percentEncodedPath ?? url.path).lowercased()
     let pathSegments = normalizedPath.split(separator: "/").map(String.init)
     let rawQueryItems = components?.percentEncodedQueryItems ?? []
+    let rawFragment = components?.percentEncodedFragment ?? ""
 
-    if pathSegments.contains(where: { openRedirectPathSegments.contains($0) })
-      && (!rawQueryItems.isEmpty || !(components?.percentEncodedFragment ?? "").isEmpty)
+    if pathSegments.contains(where: { isOpenRedirectPathSegment($0) })
+      && (!rawQueryItems.isEmpty || !rawFragment.isEmpty)
     {
       return true
     }
 
-    // Catch `/url?q=...` style redirectors (e.g. Google/webmail outbound redirect wrappers).
-    if pathSegments.contains("url")
+    // Catch `/url?q=...` and `/url.php?q=...` style redirectors (e.g. Google/webmail outbound wrappers).
+    if pathSegments.contains(where: { $0 == "url" || stripPathSegmentExtension($0) == "url" })
       && rawQueryItems.contains(where: {
-        percentDecodeLossy($0.name).lowercased() == "q" && !($0.value ?? "").isEmpty
+        normalizeDecodedQueryName($0.name) == "q" && !($0.value ?? "").isEmpty
       })
     {
       return true
     }
 
     for item in rawQueryItems {
-      let name = percentDecodeLossy(item.name).lowercased()
+      let name = normalizeDecodedQueryName(item.name)
       guard openRedirectQueryParameterNames.contains(name),
         let rawValue = item.value, !rawValue.isEmpty
       else {
         continue
       }
-      if name == "relaystate" || name == "relay_state" {
+      if isRedirectTargetValue(rawValue, paramName: name) {
         return true
       }
-      let pass1 = percentDecodeLossy(rawValue)
-      let pass2 = percentDecodeLossy(pass1)
-      let pass3 = percentDecodeLossy(pass2)
-      for rawCandidate in [pass1, pass2, pass3] {
-        let candidate =
-          rawCandidate
-          .trimmingCharacters(in: .whitespacesAndNewlines)
-          .lowercased()
-        if candidate.hasPrefix("http://") || candidate.hasPrefix("https://")
-          || candidate.hasPrefix("//") || candidate.hasPrefix("/\\") || candidate.hasPrefix("\\/")
-          || candidate.hasPrefix("\\\\") || candidate.hasPrefix("javascript:")
-          || candidate.hasPrefix("data:") || containsAuthPathSignal(candidate)
-        {
-          return true
+    }
+
+    // Inspect fragment-carried redirect parameters and SPA redirect routes (up to 3 decode passes).
+    if !rawFragment.isEmpty {
+      for pass in percentDecodePasses(rawFragment, maxPasses: 3) {
+        let normalizedFragment = normalizeDecodedTextForPolicy(pass)
+        let routePart =
+          normalizedFragment.split(separator: "?", maxSplits: 1).first.map(String.init) ?? ""
+        let routeSegments = routePart.replacingOccurrences(of: "\\", with: "/")
+          .split(separator: "/")
+          .map(String.init)
+        if normalizedFragment.contains("?") || normalizedFragment.contains("=") {
+          if routeSegments.contains(where: { isOpenRedirectPathSegment($0) }) {
+            return true
+          }
+        }
+        for (name, value) in extractKeyValuePairs(from: pass) {
+          guard !value.isEmpty else { continue }
+          if routeSegments.contains(where: { $0 == "url" || stripPathSegmentExtension($0) == "url" }
+          ) && name == "q" {
+            return true
+          }
+          if openRedirectQueryParameterNames.contains(name)
+            && isRedirectTargetValue(value, paramName: name)
+          {
+            return true
+          }
         }
       }
     }
@@ -449,20 +471,120 @@ public enum AgentURLPolicy: Sendable {
     return percentDecodeLossy(once)
   }
 
+  internal static func percentDecodeIterative(_ raw: String, maxPasses: Int = 3) -> String {
+    var current = raw
+    for _ in 0..<maxPasses {
+      let next = percentDecodeLossy(current)
+      if next == current {
+        break
+      }
+      current = next
+    }
+    return current
+  }
+
+  private static func percentDecodePasses(_ raw: String, maxPasses: Int = 3) -> [String] {
+    var passes: [String] = [raw]
+    var current = raw
+    for _ in 0..<maxPasses {
+      let next = percentDecodeLossy(current)
+      if next == current {
+        break
+      }
+      passes.append(next)
+      current = next
+    }
+    return passes
+  }
+
+  private static func stripC0ControlsAndInvisibles(_ text: String) -> String {
+    var view = String.UnicodeScalarView()
+    view.reserveCapacity(text.unicodeScalars.count)
+    for scalar in text.unicodeScalars {
+      let v = scalar.value
+      if v <= 0x1F || v == 0x7F || (v >= 0x80 && v <= 0x9F)
+        || isDisallowedInvisibleOrControlScalar(scalar)
+        || scalar.properties.isDefaultIgnorableCodePoint
+        || scalar.properties.generalCategory == .format
+      {
+        continue
+      }
+      view.append(scalar)
+    }
+    return String(view)
+  }
+
+  private static func normalizeDecodedTextForPolicy(_ raw: String) -> String {
+    let stripped = stripC0ControlsAndInvisibles(raw)
+    let nfkc = stripped.precomposedStringWithCompatibilityMapping
+    let postStripped = stripC0ControlsAndInvisibles(nfkc)
+    return postStripped.lowercased()
+  }
+
+  private static func normalizeDecodedQueryName(_ raw: String) -> String {
+    let decoded = percentDecodeIterative(raw, maxPasses: 3)
+    return normalizeDecodedTextForPolicy(decoded).trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
+  private static func stripPathSegmentExtension(_ segment: String) -> String {
+    if let dotIndex = segment.firstIndex(of: "."), dotIndex > segment.startIndex {
+      return String(segment[..<dotIndex])
+    }
+    return segment
+  }
+
+  private static func isOpenRedirectPathSegment(_ segment: String) -> Bool {
+    openRedirectPathSegments.contains(segment)
+      || openRedirectPathSegments.contains(stripPathSegmentExtension(segment))
+  }
+
+  private static func extractKeyValuePairs(from raw: String) -> [(name: String, value: String)] {
+    var pairs: [(name: String, value: String)] = []
+    let segments = raw.split { ch in
+      ch == "&" || ch == "?" || ch == ";" || ch == "#"
+    }
+    for segment in segments {
+      guard let eqIndex = segment.firstIndex(of: "=") else { continue }
+      let rawName = String(segment[..<eqIndex])
+      let rawValue = String(segment[segment.index(after: eqIndex)...])
+      let name = normalizeDecodedQueryName(rawName)
+      guard !name.isEmpty else { continue }
+      pairs.append((name: name, value: rawValue))
+    }
+    return pairs
+  }
+
+  private static func isRedirectTargetValue(_ rawValue: String, paramName: String) -> Bool {
+    if paramName == "relaystate" || paramName == "relay_state" {
+      return true
+    }
+    for pass in percentDecodePasses(rawValue, maxPasses: 3) {
+      let candidate = normalizeDecodedTextForPolicy(pass)
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+      if candidate.hasPrefix("http://") || candidate.hasPrefix("https://")
+        || candidate.hasPrefix("//") || candidate.hasPrefix("/\\") || candidate.hasPrefix("\\/")
+        || candidate.hasPrefix("\\\\") || candidate.hasPrefix("javascript:")
+        || candidate.hasPrefix("data:") || containsAuthPathSignal(candidate)
+      {
+        return true
+      }
+    }
+    return false
+  }
+
   private static func containsAuthPathSignal(_ pathOrFragment: String) -> Bool {
-    let once = percentDecodeLossy(pathOrFragment)
-    let twice = percentDecodeLossy(once)
-    let candidates = [
-      pathOrFragment.lowercased(),
-      once.replacingOccurrences(of: "\\", with: "/").lowercased(),
-      twice.replacingOccurrences(of: "\\", with: "/").lowercased(),
-    ]
-    for candidate in candidates {
+    for pass in percentDecodePasses(pathOrFragment, maxPasses: 3) {
+      let candidate = normalizeDecodedTextForPolicy(pass)
+        .replacingOccurrences(of: "\\", with: "/")
       if candidate.contains("sign-in") || candidate.contains("log-in")
         || candidate.contains("sign-out") || candidate.contains("log-out")
         || candidate.contains("password_reset") || candidate.contains("password-reset")
-        || candidate.contains("reset-password") || candidate.contains("magic_link")
-        || candidate.contains("magic-link") || candidate.contains("oauth_callback")
+        || candidate.contains("reset-password") || candidate.contains("reset_password")
+        || candidate.contains("resetpassword") || candidate.contains("passwordreset")
+        || candidate.contains("magic_link") || candidate.contains("magic-link")
+        || candidate.contains("magiclink") || candidate.contains("oauth_callback")
+        || candidate.contains("oauth-callback") || candidate.contains("oauth2_callback")
+        || candidate.contains("oauth2-callback") || candidate.contains("oauth2callback")
       {
         return true
       }
@@ -1131,8 +1253,9 @@ public enum AgentURLPolicy: Sendable {
   }
 
   private static func normalizePath(_ rawPercentEncodedPath: String) -> String {
-    let decoded = doublePercentDecode(rawPercentEncodedPath)
-    let lower = decoded.replacingOccurrences(of: "\\", with: "/").lowercased()
+    let decoded = percentDecodeIterative(rawPercentEncodedPath, maxPasses: 3)
+    let normalized = normalizeDecodedTextForPolicy(decoded)
+    let lower = normalized.replacingOccurrences(of: "\\", with: "/")
     var segments: [String] = []
     for part in lower.split(separator: "/", omittingEmptySubsequences: true) {
       if part == "." {
@@ -1165,6 +1288,20 @@ public enum AgentURLPolicy: Sendable {
     }
     if host == "clients2.google.com"
       && pathHasPrefixSegment(normalizedPath, prefix: "/service/update2")
+    {
+      return true
+    }
+    if hostMatchesDomain(host, domain: "update.googleapis.com") {
+      return true
+    }
+    if hostMatchesDomain(host, domain: "clients2.googleusercontent.com") {
+      return true
+    }
+    if hostMatchesDomain(host, domain: "addons.mozilla.org") {
+      return true
+    }
+    if hostMatchesDomain(host, domain: "microsoftedge.microsoft.com")
+      && pathHasPrefixSegment(normalizedPath, prefix: "/addons")
     {
       return true
     }

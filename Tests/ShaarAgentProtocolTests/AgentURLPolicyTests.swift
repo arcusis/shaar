@@ -592,4 +592,77 @@ struct AgentURLPolicyTests {
       URL(string: "https://app.example.test/page?next=%252F%256C%256F%2567%2569%256E%2525"))
     #expect(AgentURLPolicy.isOpenRedirectURL(poisonedRedirectToAuth))
   }
+
+  @Test
+  func hardeningCoversMultiDecodeQueryNamesC0RedirectsFragmentsFullwidthSlashAndExtensionHosts()
+    throws
+  {
+    // 1. Double-decoded query param names in auth & open-redirect checks.
+    for raw in [
+      "https://app.example.test/page?%2574oken=abc123",
+      "https://app.example.test/page?%2563ode=xyz",
+      "https://app.example.test/page?%2573ession=s1",
+    ] {
+      let url = try #require(URL(string: raw))
+      #expect(AgentURLPolicy.isAuthOrAccountFlowURL(url), "Expected auth URL: \(raw)")
+    }
+    for raw in [
+      "https://app.example.test/page?%256Eext=https://attacker.test/x",
+      "https://app.example.test/page?%2572edirect_url=https://attacker.test/x",
+      "https://www.google.com/url?%2571=https://attacker.test/x",
+    ] {
+      let url = try #require(URL(string: raw))
+      #expect(AgentURLPolicy.isOpenRedirectURL(url), "Expected open redirect URL: \(raw)")
+    }
+
+    // 2. Triple-decoded fragment auth tokens and redirect paths.
+    for raw in [
+      "https://app.example.test/app#%252561ccess_token=secret",
+      "https://app.example.test/app#%25256C%25256F%252567%252569%25256E",
+      "https://app.example.test/oauth2callback",
+      "https://app.example.test/resetpassword",
+      "https://app.example.test/magiclink",
+      "https://app.example.test/lo%E2%80%8Bgin",
+      "https://app.example.test/%EF%BC%AC%EF%BC%AF%EF%BC%A7%EF%BC%A9%EF%BC%AE",
+    ] {
+      let url = try #require(URL(string: raw))
+      #expect(AgentURLPolicy.isAuthOrAccountFlowURL(url), "Expected auth signal: \(raw)")
+    }
+
+    // 3. Triple-decoded redirect path, C0 controls in redirect values, fragment redirects,
+    // fullwidth slashes (%EF%BC%8F), and extension suffixes (/redirect.php).
+    for raw in [
+      "https://app.example.test/%252572edirect?u=1",
+      "https://app.example.test/redirect.php?id=42",
+      "https://app.example.test/out.aspx?target=1",
+      "https://app.example.test/page?next=%01https://attacker.test/x",
+      "https://app.example.test/page?next=ht%09tps://attacker.test/x",
+      "https://app.example.test/page?next=ht%0Atps://attacker.test/x",
+      "https://app.example.test/page?next=java%0Dscript:alert(1)",
+      "https://app.example.test/page?next=%2F%09%2Fattacker.test/x",
+      "https://app.example.test/page?next=%EF%BC%8F%EF%BC%8Fattacker.test/x",
+      "https://app.example.test/page?next=/%EF%BC%8Fattacker.test/x",
+      "https://app.example.test/app#next=https://attacker.test/x",
+      "https://app.example.test/app#/route?redirect_url=%2F%2Fattacker.test/x",
+      "https://app.example.test/app#/redirect.php?u=1",
+    ] {
+      let url = try #require(URL(string: raw))
+      #expect(AgentURLPolicy.isOpenRedirectURL(url), "Expected open redirect: \(raw)")
+    }
+
+    // 4. Blocked extension/update hosts.
+    for blockedExtURL in [
+      "https://update.googleapis.com/service/update2/crx",
+      "https://clients2.googleusercontent.com/crx/blobs/abc",
+      "https://addons.mozilla.org/en-US/firefox/addon/example/",
+      "https://microsoftedge.microsoft.com/addons/detail/example/abc",
+      "https://microsoftedge.microsoft.com/%5caddons/detail/example/abc",
+    ] {
+      #expect(
+        AgentURLPolicy.validateOpenURL(blockedExtURL).blockReason == .webStoreOrigin,
+        "Expected .webStoreOrigin block for \(blockedExtURL)")
+    }
+    #expect(
+      AgentURLPolicy.validateOpenURL("https://microsoftedge.microsoft.com/welcome").isAllowed)
+  }
 }

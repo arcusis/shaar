@@ -1141,12 +1141,16 @@ struct AgentApprovalStateMachineTests {
       Issue.record("Expected .profileNotFound rejection on disabled profile enqueue")
     }
 
-    // Session taint helpers track untrusted content reads and allowed origins per (peer, profile).
+    // Session taint helpers track untrusted content reads without auto-whitelisting the untrusted
+    // source origin as an allowed cross-origin navigation target.
     machine.enableProfile(profileID)
     #expect(!machine.hasReadUntrustedContent(peerKey: peer, profileID: profileID))
     machine.markReadUntrustedContent(
       peerKey: peer, profileID: profileID, sourceOrigin: "https://mailbox.example.test")
     #expect(machine.hasReadUntrustedContent(peerKey: peer, profileID: profileID))
+    #expect(machine.allowedSessionOrigins(peerKey: peer, profileID: profileID).isEmpty)
+    machine.registerAllowedSessionOrigin(
+      "https://mailbox.example.test", peerKey: peer, profileID: profileID)
     #expect(
       machine.allowedSessionOrigins(peerKey: peer, profileID: profileID)
         == ["https://mailbox.example.test"])
@@ -1163,6 +1167,8 @@ struct AgentApprovalStateMachineTests {
     machine.setLevel(peerKey: cliPeer, profileID: profileID, level: .ask, lifetime: .untilQuit)
     machine.markReadUntrustedContent(
       peerKey: cliPeer, profileID: profileID, sourceOrigin: "https://mailbox.example.test")
+    machine.registerAllowedSessionOrigin(
+      "https://mailbox.example.test", peerKey: cliPeer, profileID: profileID)
     _ = machine.enqueueActionConfirmation(
       peerKey: cliPeer,
       trustTier: .cliWrapper,
@@ -1430,7 +1436,9 @@ struct AgentApprovalStateMachineTests {
     #expect(machine.setLifetime(.always, for: stableCLIPeer, profileID: profileID) == true)
     #expect(machine.grantLifetime(for: stableCLIPeer, profileID: profileID) == .always)
 
-    // 2. Preview shared CLI bucket peer succeeds on direct setLevel(..., lifetime: .always).
+    // 2. Preview shared CLI bucket peer refuses direct setLevel(..., lifetime: .always) when
+    // trustTier == nil and not explicitly eligible, and succeeds when trustTier: .cliWrapper is
+    // supplied.
     #expect(
       machine.setLevel(
         peerKey: previewCLIPeer,
@@ -1438,6 +1446,16 @@ struct AgentApprovalStateMachineTests {
         level: .ask,
         lifetime: .always,
         cooldownBucket: .shared("cli:preview")
+      ) == false)
+    #expect(machine.grantState(for: previewCLIPeer, profileID: profileID) == .unapproved)
+    #expect(
+      machine.setLevel(
+        peerKey: previewCLIPeer,
+        profileID: profileID,
+        level: .ask,
+        lifetime: .always,
+        cooldownBucket: .shared("cli:preview"),
+        trustTier: .cliWrapper
       ) == true)
     #expect(
       machine.grant(for: previewCLIPeer, profileID: profileID)
@@ -1554,5 +1572,307 @@ struct AgentApprovalStateMachineTests {
     #expect(machine.denialStreak(for: cliPeer) == 0)
     #expect(machine.cooldownUntil(for: cliPeer, profileID: profileID) == expectedCooldown)
     #expect(machine.cooldownUntil(for: cliPeer) == nil)
+  }
+
+  @Test func hardeningEnforcesAlwaysEligibilitySharedCLITierCooldownPreservationAndPopupSpamLimits()
+  {
+    var machine = AgentApprovalStateMachine()
+    let profileID = UUID()
+
+    // 1. alwaysEligiblePeers is ONLY populated on `.approve` (never pre-populated on enqueue,
+    // and cleared on cancel / deny / expire / evict or allowsPersistentAlwaysLifetime == false).
+    let customPeer = pairedPeer()
+    let cancelReq = UUID()
+    _ = machine.enqueueInitialApproval(
+      requestID: cancelReq,
+      peerKey: customPeer,
+      trustTier: .cliWrapper,
+      profileID: profileID,
+      summary: "Cancelled always-eligible request",
+      now: baseTime,
+      allowsPersistentAlwaysLifetime: true)
+    #expect(machine.cancelPending(requestID: cancelReq, now: baseTime) == true)
+    // Subsequent setLevel without explicit allowsPersistentAlwaysLifetime MUST NOT inherit stale
+    // eligibility from the cancelled enqueue.
+    #expect(
+      machine.setLevel(
+        peerKey: customPeer,
+        profileID: profileID,
+        level: .ask,
+        lifetime: .always
+      ) == false)
+
+    // Re-enqueue with allowsPersistentAlwaysLifetime: false after expiry also clamps to .untilQuit.
+    let expPeer = pairedPeer()
+    let expReq = UUID()
+    _ = machine.enqueueInitialApproval(
+      requestID: expReq,
+      peerKey: expPeer,
+      trustTier: .cliWrapper,
+      profileID: profileID,
+      summary: "Expiring always-eligible request",
+      now: baseTime,
+      ttl: 10,
+      allowsPersistentAlwaysLifetime: true)
+    #expect(
+      machine.resolveConfirmation(
+        requestID: expReq,
+        decision: .approve(level: .ask, lifetime: .always),
+        now: baseTime.addingTimeInterval(15)
+      ) == .expired)
+    let secondReq = UUID()
+    _ = machine.enqueueInitialApproval(
+      requestID: secondReq,
+      peerKey: expPeer,
+      trustTier: .cliWrapper,
+      profileID: profileID,
+      summary: "Non-always retry",
+      now: baseTime.addingTimeInterval(20),
+      allowsPersistentAlwaysLifetime: false)
+    #expect(
+      machine.resolveConfirmation(
+        requestID: secondReq,
+        decision: .approve(level: .ask, lifetime: .always),
+        now: baseTime.addingTimeInterval(21)
+      ) == .approvedInitial(level: .ask))
+    #expect(
+      machine.grant(for: expPeer, profileID: profileID)
+        == AgentApprovalGrant(level: .ask, lifetime: .untilQuit))
+
+    // 2. Shared CLI bucket identity with ineligible trust tier MUST fail with .peerVerificationFailed
+    // across authorize, enqueueInitialApproval, and enqueueActionConfirmation.
+    let sharedCLIPeer = AgentPeerKey.pairedGrant(grantID: AgentPeerKey.stableSharedCLIBucketID)
+    for badTier in [
+      AgentTrustTier.applePlatformBinary,
+      .interpreterOrShell,
+      .terminalApp,
+      .adHocOrUnsigned,
+    ] {
+      if case .deny(let code, _) = machine.authorize(
+        peerKey: sharedCLIPeer,
+        trustTier: badTier,
+        profileID: profileID,
+        profileEnabled: true,
+        isPrivate: false,
+        method: .tabs,
+        isSensitiveAction: false,
+        now: baseTime)
+      {
+        #expect(code == .peerVerificationFailed)
+      } else {
+        Issue.record("Expected .peerVerificationFailed in authorize for \(badTier)")
+      }
+      if case .rejected(let code, _) = machine.enqueueInitialApproval(
+        peerKey: sharedCLIPeer,
+        trustTier: badTier,
+        profileID: profileID,
+        summary: "Spoofed shared CLI",
+        now: baseTime)
+      {
+        #expect(code == .peerVerificationFailed)
+      } else {
+        Issue.record("Expected .peerVerificationFailed in enqueueInitialApproval for \(badTier)")
+      }
+      if case .rejected(let code, _) = machine.enqueueActionConfirmation(
+        peerKey: sharedCLIPeer,
+        trustTier: badTier,
+        profileID: profileID,
+        tabID: nil,
+        origin: "https://example.test",
+        documentGeneration: 1,
+        actionDigestHex: "abcdef01",
+        category: "send",
+        summary: "Spoofed action",
+        now: baseTime)
+      {
+        #expect(code == .peerVerificationFailed)
+      } else {
+        Issue.record(
+          "Expected .peerVerificationFailed in enqueueActionConfirmation for \(badTier)")
+      }
+      #expect(
+        machine.setLevel(
+          peerKey: sharedCLIPeer,
+          profileID: profileID,
+          level: .ask,
+          lifetime: .always,
+          trustTier: badTier
+        ) == false)
+    }
+
+    // 3. setLevel with trustTier == nil refuses .always unless explicitly eligible (even for
+    // verified code identities with no attested grant trust tier).
+    let freshVerified = verifiedPeer(42)
+    #expect(
+      machine.setLevel(
+        peerKey: freshVerified,
+        profileID: profileID,
+        level: .ask,
+        lifetime: .always
+      ) == false)
+    #expect(
+      machine.setLevel(
+        peerKey: freshVerified,
+        profileID: profileID,
+        level: .ask,
+        lifetime: .always,
+        allowsPersistentAlwaysLifetime: true
+      ) == true)
+
+    // 4. Switching cooldownBucket or toggling disableProfile/enableProfile MUST NOT clear active
+    // denial cooldowns.
+    var cooldownMachine = AgentApprovalStateMachine()
+    let cdPeer = pairedPeer()
+    let bucketA = AgentCooldownBucket.shared("cli:a")
+    let bucketB = AgentCooldownBucket.shared("cli:b")
+    let denyReq = UUID()
+    _ = cooldownMachine.enqueueInitialApproval(
+      requestID: denyReq,
+      peerKey: cdPeer,
+      trustTier: .cliWrapper,
+      profileID: profileID,
+      summary: "Deny once",
+      now: baseTime,
+      cooldownBucket: bucketA)
+    _ = cooldownMachine.resolveConfirmation(requestID: denyReq, decision: .deny, now: baseTime)
+
+    // Switching to bucketB during cooldown MUST still return .approvalCooldown.
+    if case .deny(let code, _) = cooldownMachine.authorize(
+      peerKey: cdPeer,
+      trustTier: .cliWrapper,
+      profileID: profileID,
+      profileEnabled: true,
+      isPrivate: false,
+      method: .tabs,
+      isSensitiveAction: false,
+      now: baseTime.addingTimeInterval(5),
+      cooldownBucket: bucketB)
+    {
+      #expect(code == .approvalCooldown)
+    } else {
+      Issue.record("Expected switching cooldownBucket to remain in .approvalCooldown")
+    }
+    if case .rejected(let code, _) = cooldownMachine.enqueueInitialApproval(
+      peerKey: cdPeer,
+      trustTier: .cliWrapper,
+      profileID: profileID,
+      summary: "Switch bucket bypass",
+      now: baseTime.addingTimeInterval(5),
+      cooldownBucket: bucketB)
+    {
+      #expect(code == .approvalCooldown)
+    } else {
+      Issue.record(
+        "Expected enqueueInitialApproval on switched bucket to fail with .approvalCooldown")
+    }
+
+    // Toggling disableProfile + enableProfile MUST NOT clear active denial cooldown.
+    cooldownMachine.disableProfile(profileID)
+    cooldownMachine.enableProfile(profileID)
+    if case .deny(let code, _) = cooldownMachine.authorize(
+      peerKey: cdPeer,
+      trustTier: .cliWrapper,
+      profileID: profileID,
+      profileEnabled: true,
+      isPrivate: false,
+      method: .tabs,
+      isSensitiveAction: false,
+      now: baseTime.addingTimeInterval(5))
+    {
+      #expect(code == .approvalCooldown)
+    } else {
+      Issue.record("Expected active denial cooldown to survive disableProfile/enableProfile")
+    }
+
+    // 5. markReadUntrustedContent does NOT whitelist untrusted sourceOrigin for cross-origin nav.
+    var taintMachine = AgentApprovalStateMachine()
+    let taintPeer = verifiedPeer(77)
+    taintMachine.markReadUntrustedContent(
+      peerKey: taintPeer, profileID: profileID, sourceOrigin: "https://untrusted.example.test")
+    #expect(taintMachine.hasReadUntrustedContent(peerKey: taintPeer, profileID: profileID))
+    #expect(taintMachine.allowedSessionOrigins(peerKey: taintPeer, profileID: profileID).isEmpty)
+
+    // 6. Repeated disconnect/cancel and expiration popup spam is rate-limited with escalating cooldown.
+    var spamMachine = AgentApprovalStateMachine()
+    let spamPeer = pairedPeer()
+    let r1 = UUID()
+    guard
+      case .enqueued = spamMachine.enqueueInitialApproval(
+        requestID: r1,
+        peerKey: spamPeer,
+        trustTier: .cliWrapper,
+        profileID: profileID,
+        summary: "Popup 1",
+        now: baseTime)
+    else {
+      Issue.record("Expected first popup to enqueue")
+      return
+    }
+    #expect(spamMachine.cancelPending(requestID: r1, now: baseTime.addingTimeInterval(0.2)) == true)
+
+    // Immediate re-enqueue 1s later MUST be throttled by the 5s cancel cooldown.
+    if case .rejected(let code, _) = spamMachine.enqueueInitialApproval(
+      peerKey: spamPeer,
+      trustTier: .cliWrapper,
+      profileID: profileID,
+      summary: "Popup spam immediate",
+      now: baseTime.addingTimeInterval(1.0))
+    {
+      #expect(code == .approvalCooldown)
+    } else {
+      Issue.record("Expected immediate post-cancel re-enqueue to be throttled")
+    }
+
+    // After 5s cooldown passes, a 2nd popup can enqueue; letting it expire triggers 15s cooldown.
+    let r2 = UUID()
+    let t2 = baseTime.addingTimeInterval(6.0)
+    guard
+      case .enqueued = spamMachine.enqueueInitialApproval(
+        requestID: r2,
+        peerKey: spamPeer,
+        trustTier: .cliWrapper,
+        profileID: profileID,
+        summary: "Popup 2",
+        now: t2,
+        ttl: 10)
+    else {
+      Issue.record("Expected second popup to enqueue after 5s cooldown")
+      return
+    }
+    // At expiry (t2 + 10s), immediate re-enqueue purges r2 and enforces 15s abandonment cooldown.
+    if case .rejected(let code, _) = spamMachine.enqueueInitialApproval(
+      peerKey: spamPeer,
+      trustTier: .cliWrapper,
+      profileID: profileID,
+      summary: "Popup spam after expiry",
+      now: t2.addingTimeInterval(10.0))
+    {
+      #expect(code == .approvalCooldown)
+    } else {
+      Issue.record("Expected immediate post-expiry re-enqueue to be throttled")
+    }
+    // Still throttled at +14s past expiry, allowed at +15s past expiry.
+    if case .rejected(let code, _) = spamMachine.enqueueInitialApproval(
+      peerKey: spamPeer,
+      trustTier: .cliWrapper,
+      profileID: profileID,
+      summary: "Still throttled",
+      now: t2.addingTimeInterval(24.0))
+    {
+      #expect(code == .approvalCooldown)
+    } else {
+      Issue.record("Expected 2nd abandonment to enforce 15s cooldown")
+    }
+    if case .enqueued = spamMachine.enqueueInitialApproval(
+      peerKey: spamPeer,
+      trustTier: .cliWrapper,
+      profileID: profileID,
+      summary: "Allowed after 15s",
+      now: t2.addingTimeInterval(25.0))
+    {
+      // Expected.
+    } else {
+      Issue.record("Expected enqueue to succeed after 15s abandonment cooldown elapsed")
+    }
   }
 }

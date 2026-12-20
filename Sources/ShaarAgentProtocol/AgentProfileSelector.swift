@@ -483,15 +483,31 @@ public struct AgentProfileSelector: Sendable {
   }
 
   private static func confusableSkeleton(_ raw: String) -> String {
-    // Map confusables before NFKC, after NFKC (before caseFold), and again after caseFold so
-    // scalars that decompose under NFKC (e.g. U+03F2 -> U+03C2) or fold to lowercase confusables
-    // under caseFold are all mapped accurately to their Latin lookalikes.
+    // Map confusables before NFKC, after NFKC (before caseFold), and again after caseFold +
+    // canonical decomposition and `.nonspacingMark` stripping so Turkish `İ` (`U+0130` ->
+    // `i\u{0307}` -> `i`), combining diacritics, and NFKC/case-folded lookalikes all fold
+    // accurately to their base Latin skeleton.
     let stripped = stripIgnorableScalars(raw)
     let preMapped = mapConfusables(stripped)
     let comparable = normalizedComparableName(preMapped)
     let postNFKC = mapConfusables(comparable)
     let folded = caseFold(postNFKC)
-    return caseFold(mapConfusables(folded))
+    let decomposed = folded.decomposedStringWithCanonicalMapping
+    let withoutMarks = stripNonspacingMarks(decomposed)
+    let postMapped = mapConfusables(withoutMarks)
+    return stripNonspacingMarks(caseFold(postMapped).decomposedStringWithCanonicalMapping)
+  }
+
+  private static func stripNonspacingMarks(_ input: String) -> String {
+    var filtered = String.UnicodeScalarView()
+    filtered.reserveCapacity(input.unicodeScalars.count)
+    for scalar in input.unicodeScalars {
+      if scalar.properties.generalCategory == .nonspacingMark {
+        continue
+      }
+      filtered.append(scalar)
+    }
+    return String(filtered)
   }
 
   private static func mapConfusables(_ input: String) -> String {
@@ -507,6 +523,7 @@ public struct AgentProfileSelector: Sendable {
     // Cyrillic lowercase lookalikes
     "\u{0430}": "a",
     "\u{0435}": "e",
+    "\u{043A}": "k",
     "\u{043E}": "o",
     "\u{0440}": "p",
     "\u{0441}": "c",
@@ -516,6 +533,7 @@ public struct AgentProfileSelector: Sendable {
     "\u{0456}": "i",
     "\u{0458}": "j",
     "\u{0475}": "v",
+    "\u{04AF}": "y",
     "\u{04BB}": "h",
     "\u{04CF}": "l",
     "\u{0501}": "d",
@@ -538,6 +556,7 @@ public struct AgentProfileSelector: Sendable {
     "\u{0423}": "Y",
     "\u{0425}": "X",
     "\u{0474}": "V",
+    "\u{04AE}": "Y",
     "\u{04BA}": "H",
     "\u{04C0}": "I",
     "\u{0500}": "D",
@@ -571,6 +590,14 @@ public struct AgentProfileSelector: Sendable {
     "\u{03A5}": "Y",
     "\u{03A7}": "X",
     "\u{03F9}": "C",
+    // Latin dotless / IPA lookalikes
+    "\u{0131}": "i",
+    "\u{0251}": "a",
+    "\u{0261}": "g",
+    // Armenian lookalikes
+    "\u{0555}": "O",
+    "\u{057D}": "u",
+    "\u{0585}": "o",
   ]
 
   private static func echoedSelector(_ sanitized: String) -> String {

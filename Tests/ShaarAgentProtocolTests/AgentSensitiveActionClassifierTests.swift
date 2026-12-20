@@ -1099,4 +1099,163 @@ struct AgentSensitiveActionClassifierTests {
       AgentSensitiveActionClassifier.assessClick(hebrewUploadConstruct).categories.contains(
         .fileUpload))
   }
+
+  @Test
+  func hardeningCoversSpacesChordSmugglingC0ControlsDiacriticsHiddenInputsInteractivePressAndCTAs()
+  {
+    let buyButton = AgentElementDescriptor(tagName: "button", accessibleName: "Buy now")
+    let passwordField = AgentElementDescriptor(
+      tagName: "input", inputType: "password", accessibleName: "Password")
+    let composer = AgentElementDescriptor(tagName: "textarea", accessibleName: "Message")
+
+    // 1. Raw-space variants after normalization: ZWSP+space, NBSP, NNBSP, U+3000, "Shift+ ", U+E00D.
+    for spaceVariant in ["\u{200B} ", "\u{00A0}", "\u{202F}", "\u{3000}", "Shift+ ", "\u{E00D}"] {
+      let nilTarget = AgentSensitiveActionClassifier.assessPress(key: spaceVariant, element: nil)
+      #expect(
+        nilTarget.isSensitive,
+        "Expected raw space variant '\(spaceVariant.debugDescription)' to fail closed on nil target"
+      )
+      let onBuy = AgentSensitiveActionClassifier.assessPress(key: spaceVariant, element: buyButton)
+      #expect(
+        onBuy.isSensitive && onBuy.categories.contains(.purchase),
+        "Expected raw space variant '\(spaceVariant.debugDescription)' to activate Buy button")
+    }
+
+    // 2. Non-whitespace C0 controls stripped before key-token checks.
+    for c0Enter in ["E\u{0000}nter", "C\u{0007}trl+Enter"] {
+      let res = AgentSensitiveActionClassifier.assessPress(key: c0Enter, element: composer)
+      if c0Enter.contains("trl") {
+        #expect(res.isSensitive && res.categories.contains(.send))
+      } else {
+        let onInput = AgentSensitiveActionClassifier.assessPress(
+          key: c0Enter,
+          element: AgentElementDescriptor(tagName: "input", inputType: "text", accessibleName: "To")
+        )
+        #expect(onInput.isSensitive && onInput.categories.contains(.send))
+      }
+    }
+
+    // 3. Chord smuggling with extra non-modifier tokens MUST NOT downgrade to isNavigationOnly.
+    for smuggled in ["Enter+Tab", "Space+Tab", "a+Tab", "Shift+a+Tab"] {
+      let res = AgentSensitiveActionClassifier.assessPress(key: smuggled, element: passwordField)
+      #expect(
+        res.isSensitive && res.requiresHardRefusal,
+        "Expected smuggled chord '\(smuggled)' to hard-refuse in password field")
+    }
+
+    // 4. controlleft / controlright / lctrl / rctrl recognized as submit modifiers.
+    for mod in ["ControlLeft", "ControlRight", "LCtrl", "RCtrl"] {
+      let chordRes = AgentSensitiveActionClassifier.assessPress(
+        key: "\(mod)+Enter", element: composer)
+      #expect(chordRes.isSensitive && chordRes.categories.contains(.send))
+      let modSetRes = AgentSensitiveActionClassifier.assessPress(
+        key: "Enter", modifiers: [mod], element: composer)
+      #expect(modSetRes.isSensitive && modSetRes.categories.contains(.send))
+    }
+
+    // 5. General .nonspacingMark stripping + lowercasing before mark stripping (Turkish İ U+0130).
+    let turkishInstall = AgentElementDescriptor(
+      tagName: "button", accessibleName: "\u{0130}nstall extension")
+    #expect(
+      AgentSensitiveActionClassifier.assessClick(turkishInstall).categories.contains(
+        .privilegedSideEffect))
+    let turkishWire = AgentElementDescriptor(
+      tagName: "button", accessibleName: "W\u{0130}re $1000")
+    #expect(AgentSensitiveActionClassifier.assessClick(turkishWire).categories.contains(.purchase))
+    let combiningDelete = AgentElementDescriptor(
+      tagName: "button", accessibleName: "D\u{0301}e\u{0308}lete")
+    #expect(
+      AgentSensitiveActionClassifier.assessClick(combiningDelete).categories.contains(.delete))
+
+    // 6. Zero-width chars stripped BEFORE camelCase splitting in normalizeIdentifierForMatching.
+    let zwspCamelPassword = AgentElementDescriptor(
+      tagName: "input", inputType: "text", name: "user\u{200B}Password")
+    let zwspAssessment = AgentSensitiveActionClassifier.assessFieldForRedaction(zwspCamelPassword)
+    #expect(zwspAssessment.isSensitive && zwspAssessment.requiresHardRefusal)
+    #expect(zwspAssessment.categories.contains(.credentialOrPayment))
+
+    // 7. Extension-install CTA regexes (EN & HE).
+    for extCTA in [
+      "Install extension",
+      "Add to Chrome",
+      "Add to Shaar",
+      "התקן תוסף",
+      "הוסף לדפדפן",
+    ] {
+      let btn = AgentElementDescriptor(tagName: "button", accessibleName: extCTA)
+      let res = AgentSensitiveActionClassifier.assessClick(btn)
+      #expect(res.isSensitive, "Expected sensitive extension-install CTA for '\(extCTA)'")
+      #expect(res.categories.contains(.privilegedSideEffect))
+    }
+
+    // 8. Hidden form inputs or omitted formAction without explicit search form fails benign search.
+    let searchWithHidden = AgentElementDescriptor(
+      tagName: "input",
+      role: "searchbox",
+      inputType: "search",
+      accessibleName: "Search",
+      isSameOriginSearchForm: true,
+      hasHiddenInputsInForm: true
+    )
+    #expect(!AgentSensitiveActionClassifier.isStrictBenignSearchContext(searchWithHidden))
+    #expect(
+      AgentSensitiveActionClassifier.assessFill(searchWithHidden, value: "q", submit: true)
+        .isSensitive)
+
+    let bareSearchNoAction = AgentElementDescriptor(
+      tagName: "input",
+      inputType: "search",
+      accessibleName: "Search"
+    )
+    #expect(!AgentSensitiveActionClassifier.isStrictBenignSearchContext(bareSearchNoAction))
+
+    // 9. Enter and Space delegate to assessClick for menuitem, option, summary, and focusable divs.
+    let interactiveControls: [(AgentElementDescriptor, SensitiveActionCategory)] = [
+      (
+        AgentElementDescriptor(tagName: "div", role: "menuitem", accessibleName: "Move to trash"),
+        .delete
+      ),
+      (
+        AgentElementDescriptor(tagName: "li", role: "option", accessibleName: "Wire $1000"),
+        .purchase
+      ),
+      (
+        AgentElementDescriptor(tagName: "summary", accessibleName: "Delete account"),
+        .delete
+      ),
+      (
+        AgentElementDescriptor(tagName: "div", accessibleName: "Send message", tabIndex: 0),
+        .send
+      ),
+    ]
+    for (control, expectedCategory) in interactiveControls {
+      for activationKey in ["Enter", " "] {
+        let res = AgentSensitiveActionClassifier.assessPress(key: activationKey, element: control)
+        #expect(
+          res.isSensitive && res.categories.contains(expectedCategory),
+          "Expected '\(activationKey)' on \(control.tagName)/\(control.role ?? "nil") to flag \(expectedCategory)"
+        )
+      }
+    }
+
+    // 10. Broadened EN/HE transfer, send, and delete stems.
+    for transferCTA in ["Transfer $500", "Wire $1000", "בצע העברה"] {
+      let btn = AgentElementDescriptor(tagName: "button", accessibleName: transferCTA)
+      #expect(
+        AgentSensitiveActionClassifier.assessClick(btn).categories.contains(.purchase),
+        "Expected .purchase for '\(transferCTA)'")
+    }
+    for hebrewSendPlural in ["שלחו", "פרסמו", "פרסם"] {
+      let btn = AgentElementDescriptor(tagName: "button", accessibleName: hebrewSendPlural)
+      #expect(
+        AgentSensitiveActionClassifier.assessClick(btn).categories.contains(.send),
+        "Expected .send for '\(hebrewSendPlural)'")
+    }
+    for deleteCTA in ["מחקו", "Move to trash", "Discard draft"] {
+      let btn = AgentElementDescriptor(tagName: "button", accessibleName: deleteCTA)
+      #expect(
+        AgentSensitiveActionClassifier.assessClick(btn).categories.contains(.delete),
+        "Expected .delete for '\(deleteCTA)'")
+    }
+  }
 }

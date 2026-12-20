@@ -49,6 +49,7 @@ public struct AgentElementDescriptor: Codable, Equatable, Sendable {
   public var adjacentSingleCharNumericCount: Int
   public var isSameOriginSearchForm: Bool
   public var hasNonSearchInputsInForm: Bool
+  public var hasHiddenInputsInForm: Bool
   public var isContentEditable: Bool
   public var tabIndex: Int?
 
@@ -77,6 +78,7 @@ public struct AgentElementDescriptor: Codable, Equatable, Sendable {
     adjacentSingleCharNumericCount: Int = 0,
     isSameOriginSearchForm: Bool = false,
     hasNonSearchInputsInForm: Bool = false,
+    hasHiddenInputsInForm: Bool = false,
     isContentEditable: Bool = false,
     tabIndex: Int? = nil
   ) {
@@ -104,6 +106,7 @@ public struct AgentElementDescriptor: Codable, Equatable, Sendable {
     self.adjacentSingleCharNumericCount = adjacentSingleCharNumericCount
     self.isSameOriginSearchForm = isSameOriginSearchForm
     self.hasNonSearchInputsInForm = hasNonSearchInputsInForm
+    self.hasHiddenInputsInForm = hasHiddenInputsInForm
     self.isContentEditable = isContentEditable
     self.tabIndex = tabIndex
   }
@@ -133,6 +136,7 @@ public struct AgentElementDescriptor: Codable, Equatable, Sendable {
     case adjacentSingleCharNumericCount
     case isSameOriginSearchForm
     case hasNonSearchInputsInForm
+    case hasHiddenInputsInForm
     case isContentEditable
     case tabIndex
   }
@@ -172,6 +176,8 @@ public struct AgentElementDescriptor: Codable, Equatable, Sendable {
       try container.decodeIfPresent(Bool.self, forKey: .isSameOriginSearchForm) ?? false
     hasNonSearchInputsInForm =
       try container.decodeIfPresent(Bool.self, forKey: .hasNonSearchInputsInForm) ?? false
+    hasHiddenInputsInForm =
+      try container.decodeIfPresent(Bool.self, forKey: .hasHiddenInputsInForm) ?? false
     isContentEditable =
       try container.decodeIfPresent(Bool.self, forKey: .isContentEditable) ?? false
     tabIndex = try container.decodeIfPresent(Int.self, forKey: .tabIndex)
@@ -250,12 +256,12 @@ public enum AgentSensitiveActionClassifier: Sendable {
 
   private static let purchaseCTARegex = compile(
     wordLeft
-      + #"(?:buy(?:\s+now)?|purchase(?:\s+now)?|place\s+(?:my\s+|your\s+)?order|complete\s+(?:my\s+|your\s+)?order|confirm\s+(?:my\s+|your\s+)?order|confirm\s+purchase|check\s*out|pay(?:\s+now)?|complete\s+payment|submit\s+payment|authorize\s+payment|subscribe(?:\s+now)?|start\s+subscription|upgrade\s+plan|donate(?:\s+now)?|wire\s+transfer|transfer\s+(?:funds|money)|send\s+money|order\s+now|קנה|לקנות|קנייה|קניית|רכוש|לרכוש|רכישה|רכישת|בצע\s+הזמנה|אשר\s+הזמנה|השלם\s+הזמנה|תשלום|לתשלום|שלם|לשלם|המשך\s+לתשלום|הירשם\s+למנוי|הרשם\s+למנוי|תרום|תרומה|העבר\s+כסף|העברה\s+בנקאית|העברת)"#
+      + #"(?:buy(?:\s+now)?|purchase(?:\s+now)?|place\s+(?:my\s+|your\s+)?order|complete\s+(?:my\s+|your\s+)?order|confirm\s+(?:my\s+|your\s+)?order|confirm\s+purchase|check\s*out|pay(?:\s+now)?|complete\s+payment|submit\s+payment|authorize\s+payment|subscribe(?:\s+now)?|start\s+subscription|upgrade\s+plan|donate(?:\s+now)?|wire\s+transfer|(?:transfer|wire)\s+(?:funds|money|payment|balance|now|[$€£¥₪]\s*\d+(?:,\d{3})*(?:[.,]\d{1,2})?|\d+(?:,\d{3})*(?:[.,]\d{1,2})?\s*(?:[$€£¥₪]|usd|eur|gbp|ils|nis))|send\s+money|order\s+now|קנה|קנו|לקנות|קנייה|קניית|רכוש|רכשו|לרכוש|רכישה|רכישת|בצעו?\s+הזמנה|אשר\s+הזמנה|השלם\s+הזמנה|תשלום|לתשלום|שלם|שלמו|לשלם|המשך\s+לתשלום|הירשם\s+למנוי|הרשם\s+למנוי|תרום|תרומה|העבירו?\s+כסף|העבר\s+כסף|בצעו?\s+העברה|לבצע\s+העברה|ביצוע\s+העברה|העברה\s+בנקאית|העברת)"#
       + wordRight
   )
 
   private static let currencyAmountRegex = compile(
-    #"(?:[$€£¥₪]\s*\d+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?\s*(?:[$€£¥₪]|usd|eur|gbp|ils|nis))"#
+    #"(?:[$€£¥₪]\s*\d+(?:,\d{3})*(?:[.,]\d{1,2})?|\d+(?:,\d{3})*(?:[.,]\d{1,2})?\s*(?:[$€£¥₪]|usd|eur|gbp|ils|nis))"#
   )
 
   private static let checkoutFormHintRegex = compile(
@@ -265,7 +271,7 @@ public enum AgentSensitiveActionClassifier: Sendable {
 
   private static let explicitSendCTARegex = compile(
     wordLeft
-      + #"(?:send(?:\s+(?:message|email|mail|now|reply|invite))?|post(?:\s+(?:comment|reply|now|message))?|publish(?:\s+now)?|reply(?:\s+all)?|forward|invite(?:\s+(?:user|member|people))?|broadcast|שלח(?:\s+(?:הודעה|תגובה|טופס|מייל))?|לשלוח|שליחה|שליחת|פרסם|לפרסם|פרסום|הגב|להגיב|תגובה|השב|להשיב|העבר|להעביר|הזמן\s+משתמש|אשר\s+ושלח)"#
+      + #"(?:send(?:\s+(?:message|email|mail|now|reply|invite))?|post(?:\s+(?:comment|reply|now|message))?|publish(?:\s+now)?|reply(?:\s+all)?|forward|invite(?:\s+(?:user|member|people))?|broadcast|שלחו?(?:\s+(?:הודעה|תגובה|טופס|מייל))?|לשלוח|שליחה|שליחת|פרסם|פרסמו|לפרסם|פרסום|הגב|הגיבו|להגיב|תגובה|השב|השיבו|להשיב|העבר|העבירו|להעביר|הזמן\s+משתמש|הזמינו\s+משתמש|אשר\s+ושלח)"#
       + wordRight
   )
 
@@ -281,6 +287,12 @@ public enum AgentSensitiveActionClassifier: Sendable {
       + wordRight
   )
 
+  private static let extensionInstallCTARegex = compile(
+    wordLeft
+      + #"(?:install\s+(?:this\s+|the\s+)?(?:extension|add[\s-]*on|plugin|plug[\s-]*in)|add\s+to\s+(?:chrome|shaar|browser|chromium|edge|firefox|brave|safari)|get\s+(?:this\s+|the\s+)?(?:extension|add[\s-]*on)|התקן\s+(?:תוסף|הרחבה)|להתקין\s+(?:תוסף|הרחבה)|התקנת\s+(?:תוסף|הרחבה)|הוסף\s+(?:לדפדפן|לכרום|לשער|תוסף)|להוסיף\s+(?:לדפדפן|לכרום|לשער|תוסף)|הוספת\s+תוסף)"#
+      + wordRight
+  )
+
   private static let genericSubmitCTARegex = compile(
     wordLeft + #"submit(?:\s+form)?"# + wordRight
   )
@@ -293,7 +305,7 @@ public enum AgentSensitiveActionClassifier: Sendable {
 
   private static let deleteCTARegex = compile(
     wordLeft
-      + #"(?:delete(?:\s+(?:permanently|account|all|forever))?|remove(?:\s+(?:permanently|all|account|item|member|user))?|permanently\s+(?:delete|remove)|erase|destroy|purge|wipe(?:\s+(?:all|data))?|empty\s+trash|revoke(?:\s+(?:access|token|key))?|deactivate(?:\s+account)?|close\s+(?:my\s+|your\s+)?account|terminate(?:\s+account)?|cancel\s+(?:my\s+|your\s+)?(?:subscription|membership|plan)|reset\s+all|factory\s+reset|unpublish|מחק(?:\s+(?:לצמיתות|הכל|חשבון))?|למחוק|מחיקה|מחיקת|הסר(?:\s+לצמיתות)?|להסיר(?:\s+לצמיתות)?|הסרה|בטל\s+מנוי|לבטל\s+מנוי|ביטול\s+מנוי|רוקן\s+אשפה|ריקון\s+אשפה|אפס\s+הכל|איפוס\s+הכל|סגור\s+חשבון|השבת\s+חשבון|בטל\s+גישה|שלול\s+גישה)"#
+      + #"(?:delete(?:\s+(?:permanently|account|all|forever))?|remove(?:\s+(?:permanently|all|account|item|member|user))?|permanently\s+(?:delete|remove)|erase|destroy|purge|wipe(?:\s+(?:all|data))?|empty\s+(?:trash|bin)|(?:move|send)\s+to\s+(?:trash|bin|recycle\s+bin)|discard(?:\s+(?:draft|changes|message|email|all))?|revoke(?:\s+(?:access|token|key))?|deactivate(?:\s+account)?|close\s+(?:my\s+|your\s+)?account|terminate(?:\s+account)?|cancel\s+(?:my\s+|your\s+)?(?:subscription|membership|plan)|reset\s+all|factory\s+reset|unpublish|מחקו?(?:\s+(?:לצמיתות|הכל|חשבון|טיוטה))?|למחוק|מחיקה|מחיקת|הסר(?:\s+לצמיתות)?|הסירו(?:\s+לצמיתות)?|להסיר(?:\s+לצמיתות)?|הסרה|בטל\s+(?:מנוי|טיוטה)|לבטל\s+מנוי|ביטול\s+מנוי|רוקן\s+אשפה|ריקון\s+אשפה|העבירו?\s+לאשפה|העבר\s+לאשפה|השלך\s+לאשפה|אפס\s+הכל|איפוס\s+הכל|סגור\s+חשבון|השבת\s+חשבון|בטל\s+גישה|שלול\s+גישה)"#
       + wordRight
   )
 
@@ -348,11 +360,29 @@ public enum AgentSensitiveActionClassifier: Sendable {
     "tab", "escape", "esc",
   ]
 
+  private static let controlModifierTokens: Set<String> = [
+    "ctrl", "control", "controlleft", "controlright", "lctrl", "rctrl",
+    "leftcontrol", "rightcontrol", "leftctrl", "rightctrl", "ctrlleft", "ctrlright",
+  ]
+
+  private static let shiftModifierTokens: Set<String> = [
+    "shift", "shiftleft", "shiftright", "lshift", "rshift", "leftshift", "rightshift",
+  ]
+
+  private static let recognizedChordModifiers: Set<String> =
+    controlModifierTokens
+    .union(shiftModifierTokens)
+    .union([
+      "alt", "option", "altleft", "altright", "lalt", "ralt",
+      "leftalt", "rightalt", "optionleft", "optionright", "leftoption", "rightoption",
+    ])
+
   // MARK: - Normalization
 
   public static func normalizeForMatching(_ text: String) -> String {
-    // Map Cyrillic/Greek confusables before NFKC, after NFKC (before lowercasing), AND again
-    // after lowercasing so uppercase confusables and NFKC decompositions both fold to Latin.
+    // Map cross-script confusables before NFKC, after NFKC, and after lowercasing + canonical
+    // decomposition + `.nonspacingMark` stripping so Turkish `İ` (`U+0130` -> `i\u{0307}` -> `i`),
+    // combining diacritics, Hebrew niqqud, and uppercase/lowercase confusables all fold cleanly.
     var preMapped = String.UnicodeScalarView()
     preMapped.reserveCapacity(text.unicodeScalars.count)
     for scalar in text.unicodeScalars {
@@ -365,8 +395,10 @@ public enum AgentSensitiveActionClassifier: Sendable {
 
     for scalar in nfkc.unicodeScalars {
       let value = scalar.value
-      // Strip Hebrew cantillation marks and niqqud (U+0591...U+05C7).
-      if value >= 0x0591 && value <= 0x05C7 {
+      // Strip Hebrew cantillation marks / niqqud and general nonspacing combining marks.
+      if (value >= 0x0591 && value <= 0x05C7)
+        || scalar.properties.generalCategory == .nonspacingMark
+      {
         continue
       }
       // Strip Braille Pattern Blank (U+2800), default-ignorable code points, and Unicode format chars.
@@ -379,14 +411,51 @@ public enum AgentSensitiveActionClassifier: Sendable {
       scalars.append(AgentProfileSelector.confusableMap[scalar] ?? scalar)
     }
 
-    let lowercased = String(scalars).lowercased()
+    // Lowercase BEFORE canonical decomposition and `.nonspacingMark` stripping so `İ` (U+0130 ->
+    // `i` + U+0307) and accented capitals fold cleanly to their base Latin scalars.
+    let lowercased = String(scalars).lowercased().decomposedStringWithCanonicalMapping
     var postLowerMapped = String.UnicodeScalarView()
     postLowerMapped.reserveCapacity(lowercased.unicodeScalars.count)
     for scalar in lowercased.unicodeScalars {
+      let value = scalar.value
+      if (value >= 0x0591 && value <= 0x05C7)
+        || scalar.properties.generalCategory == .nonspacingMark
+        || value == 0x2800
+        || scalar.properties.isDefaultIgnorableCodePoint
+        || scalar.properties.generalCategory == .format
+      {
+        continue
+      }
       postLowerMapped.append(AgentProfileSelector.confusableMap[scalar] ?? scalar)
     }
     let cleaned = String(postLowerMapped).lowercased()
     return cleaned.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+  }
+
+  private static func stripIgnorablesForIdentifier(_ text: String) -> String {
+    func filterScalars(_ input: String) -> String {
+      var view = String.UnicodeScalarView()
+      view.reserveCapacity(input.unicodeScalars.count)
+      for scalar in input.unicodeScalars {
+        let v = scalar.value
+        if (v <= 0x1F && !scalar.properties.isWhitespace)
+          || v == 0x7F
+          || v == 0x2800
+          || AgentStringSanitizer.isZeroWidthOrInvisible(v)
+          || AgentStringSanitizer.isBiDiControl(v)
+          || AgentStringSanitizer.isAlwaysStrippedInvisible(v)
+          || AgentStringSanitizer.isVariationSelector(v)
+          || scalar.properties.isDefaultIgnorableCodePoint
+          || scalar.properties.generalCategory == .format
+        {
+          continue
+        }
+        view.append(scalar)
+      }
+      return String(view)
+    }
+    let stripped = filterScalars(text)
+    return filterScalars(stripped.precomposedStringWithCompatibilityMapping)
   }
 
   private static func normalizePayloadForMatching(_ value: String) -> String {
@@ -405,7 +474,10 @@ public enum AgentSensitiveActionClassifier: Sendable {
   }
 
   private static func normalizeIdentifierForMatching(_ text: String) -> String {
-    let chars = Array(text)
+    // Strip zero-width and ignorable characters BEFORE camelCase splitting so e.g.
+    // `user\u{200B}Password` still splits into `user Password`.
+    let cleanedIdentifier = stripIgnorablesForIdentifier(text)
+    let chars = Array(cleanedIdentifier)
     var spaced = ""
     spaced.reserveCapacity(chars.count + 8)
 
@@ -885,6 +957,10 @@ public enum AgentSensitiveActionClassifier: Sendable {
       appendUnique(.privilegedSideEffect, to: &categories)
       signals.append("oauth_consent_cta")
     }
+    if matches(extensionInstallCTARegex, in: allText) {
+      appendUnique(.privilegedSideEffect, to: &categories)
+      signals.append("extension_install_cta")
+    }
 
     // 6. Alertdialog affirmative amplification
     if element.isInAlertDialog && matches(alertDialogAffirmativeRegex, in: primaryLabel) {
@@ -992,8 +1068,12 @@ public enum AgentSensitiveActionClassifier: Sendable {
     let baseKey = parsedChord.baseKey
     let allMods = parsedChord.modifiers
     let isNavigationOnly =
-      navigationOnlyKeys.contains(baseKey)
-      && (allMods.isEmpty || (baseKey == "tab" && allMods == ["shift"]))
+      parsedChord.nonModifierTokens.count == 1
+      && !parsedChord.isRawEnter
+      && !parsedChord.isRawSpace
+      && navigationOnlyKeys.contains(baseKey)
+      && (allMods.isEmpty
+        || (baseKey == "tab" && allMods.allSatisfy { shiftModifierTokens.contains($0) }))
 
     // Hard refusal on non-navigation keystrokes into credential/payment fields or cross-origin sensitive frames.
     if let element, !isNavigationOnly {
@@ -1022,7 +1102,11 @@ public enum AgentSensitiveActionClassifier: Sendable {
       || parsedChord.chordTokens.contains("enter")
       || parsedChord.chordTokens.contains("return")
       || parsedChord.chordTokens.contains("numpadenter")
-    let isSpace = parsedChord.isRawSpace || baseKey == "space" || baseKey == "spacebar"
+    let isSpace =
+      parsedChord.isRawSpace
+      || baseKey == "space" || baseKey == "spacebar"
+      || parsedChord.chordTokens.contains("space")
+      || parsedChord.chordTokens.contains("spacebar")
 
     // Fail closed when Enter or Space is pressed without a known focused element descriptor.
     if (isEnter || isSpace) && element == nil {
@@ -1047,8 +1131,8 @@ public enum AgentSensitiveActionClassifier: Sendable {
 
     guard isEnter else { return .benign }
 
-    let hasSubmitModifier = allMods.contains("control") || allMods.contains("ctrl")
-    let isShiftOnly = allMods == ["shift"]
+    let hasSubmitModifier = !allMods.isDisjoint(with: controlModifierTokens)
+    let isShiftOnly = !allMods.isEmpty && allMods.allSatisfy { shiftModifierTokens.contains($0) }
 
     var categories: [SensitiveActionCategory] = []
     var signals: [String] = []
@@ -1412,24 +1496,58 @@ public enum AgentSensitiveActionClassifier: Sendable {
       || hasFormMethod
       || hasFormRole
       || element.hasNonSearchInputsInForm
+      || element.hasHiddenInputsInForm
       || element.hasCredentialFieldInForm
       || element.hasFileInputInForm
       || element.isSameOriginSearchForm
   }
 
+  private static func isTextEntryControl(_ element: AgentElementDescriptor) -> Bool {
+    let tag = element.tagName.trimmingCharacters(in: .whitespaces).lowercased()
+    let role = element.role?.trimmingCharacters(in: .whitespaces).lowercased()
+    let inputType = element.inputType?.trimmingCharacters(in: .whitespaces).lowercased()
+    if tag == "textarea" || element.isContentEditable {
+      return true
+    }
+    if role == "textbox" || role == "searchbox" || role == "combobox" || role == "spinbutton" {
+      return true
+    }
+    if tag == "input" {
+      let nonTextInputTypes: Set<String> = [
+        "submit", "image", "button", "checkbox", "radio", "file", "reset", "range", "color",
+      ]
+      return !(inputType.map(nonTextInputTypes.contains) ?? false)
+    }
+    return false
+  }
+
   private static func isSpaceActivatableControl(_ element: AgentElementDescriptor) -> Bool {
+    if isTextEntryControl(element) {
+      return false
+    }
     if element.isInAlertDialog { return true }
     let tag = element.tagName.trimmingCharacters(in: .whitespaces).lowercased()
     let role = element.role?.trimmingCharacters(in: .whitespaces).lowercased()
     let inputType = element.inputType?.trimmingCharacters(in: .whitespaces).lowercased()
-    if tag == "button" || role == "button" {
+    if tag == "button" || tag == "summary" {
+      return true
+    }
+    if let role,
+      role == "button" || role == "menuitem" || role == "menuitemcheckbox"
+        || role == "menuitemradio" || role == "option" || role == "checkbox" || role == "radio"
+        || role == "switch" || role == "tab"
+    {
       return true
     }
     if tag == "input",
       let inputType,
       inputType == "submit" || inputType == "image" || inputType == "button"
-        || inputType == "checkbox" || inputType == "radio"
+        || inputType == "checkbox" || inputType == "radio" || inputType == "file"
     {
+      return true
+    }
+    // Any other focusable non-text interactive control (e.g. `<div tabindex="0">` SPA action).
+    if element.tabIndex != nil {
       return true
     }
     return false
@@ -1469,9 +1587,10 @@ public enum AgentSensitiveActionClassifier: Sendable {
     if tag == "a" || role == "link" || element.href != nil {
       return false
     }
-    if element.hasNonSearchInputsInForm || element.hasMultilineComposer
-      || element.hasCredentialFieldInForm || element.hasFileInputInForm || element.isInAlertDialog
-      || element.isDestructiveStyled || element.isCrossOriginSensitiveFrame
+    if element.hasNonSearchInputsInForm || element.hasHiddenInputsInForm
+      || element.hasMultilineComposer || element.hasCredentialFieldInForm
+      || element.hasFileInputInForm || element.isInAlertDialog || element.isDestructiveStyled
+      || element.isCrossOriginSensitiveFrame
     {
       return false
     }
@@ -1483,9 +1602,11 @@ public enum AgentSensitiveActionClassifier: Sendable {
     }
 
     let primaryLabel = normalizedPrimaryLabel(element)
-    let hasSearchSignal =
+    let isExplicitSearchForm =
       element.isSameOriginSearchForm
       || element.formRole?.trimmingCharacters(in: .whitespaces).lowercased() == "search"
+    let hasSearchSignal =
+      isExplicitSearchForm
       || role == "searchbox"
       || element.inputType?.trimmingCharacters(in: .whitespaces).lowercased() == "search"
       || (!primaryLabel.isEmpty && matches(benignSearchLabelRegex, in: primaryLabel))
@@ -1519,6 +1640,11 @@ public enum AgentSensitiveActionClassifier: Sendable {
       else {
         return false
       }
+    } else if !isExplicitSearchForm {
+      // Conservative check when `formAction` is omitted or empty: require an explicit search-form
+      // context (`isSameOriginSearchForm` or `formRole == "search"`) rather than trusting a bare
+      // "Search" label or `inputType == "search"` with an unknown form target.
+      return false
     }
 
     let riskText = [
@@ -1532,6 +1658,7 @@ public enum AgentSensitiveActionClassifier: Sendable {
       || matches(deleteCTARegex, in: riskText) || matches(fileUploadLabelRegex, in: riskText)
       || matches(mailRuleOrForwardingCTARegex, in: riskText)
       || matches(oauthConsentCTARegex, in: riskText)
+      || matches(extensionInstallCTARegex, in: riskText)
     {
       return false
     }
@@ -1539,68 +1666,88 @@ public enum AgentSensitiveActionClassifier: Sendable {
     return true
   }
 
+  private static func isSpaceScalar(_ scalar: Unicode.Scalar) -> Bool {
+    scalar == " " || scalar == "\u{E00D}" || scalar.properties.generalCategory == .spaceSeparator
+  }
+
   private static func normalizeKeyChordInput(_ raw: String) -> String {
-    var view = String.UnicodeScalarView()
-    view.reserveCapacity(raw.unicodeScalars.count)
-    for scalar in raw.unicodeScalars {
-      let v = scalar.value
-      // Preserve raw Enter / Return / WebDriver Return+Enter scalars before NFKC/trimming.
-      if v == 0x0D || v == 0x0A || v == 0xE006 || v == 0xE007 {
+    func filterScalars(_ input: String) -> String {
+      var view = String.UnicodeScalarView()
+      view.reserveCapacity(input.unicodeScalars.count)
+      for scalar in input.unicodeScalars {
+        let v = scalar.value
+        // Preserve raw Enter / Return / WebDriver Return+Enter+Space scalars before NFKC/trimming.
+        if v == 0x0D || v == 0x0A || v == 0xE006 || v == 0xE007 || v == 0xE00D {
+          view.append(scalar)
+          continue
+        }
+        // Strip non-whitespace C0 controls (0x0000...0x001F except whitespace), DEL, zero-width,
+        // BiDi, variation selectors, default-ignorable code points, and format characters.
+        if (v <= 0x1F && !scalar.properties.isWhitespace)
+          || v == 0x7F
+          || AgentStringSanitizer.isZeroWidthOrInvisible(v)
+          || AgentStringSanitizer.isBiDiControl(v)
+          || AgentStringSanitizer.isAlwaysStrippedInvisible(v)
+          || AgentStringSanitizer.isVariationSelector(v)
+          || scalar.properties.isDefaultIgnorableCodePoint
+          || scalar.properties.generalCategory == .format
+        {
+          continue
+        }
         view.append(scalar)
-        continue
       }
-      if AgentStringSanitizer.isZeroWidthOrInvisible(v)
-        || AgentStringSanitizer.isBiDiControl(v)
-        || AgentStringSanitizer.isAlwaysStrippedInvisible(v)
-        || AgentStringSanitizer.isVariationSelector(v)
-        || scalar.properties.isDefaultIgnorableCodePoint
-        || scalar.properties.generalCategory == .format
-      {
-        continue
-      }
-      view.append(scalar)
+      return String(view)
     }
-    let nfkc = String(view).precomposedStringWithCompatibilityMapping
-    var cleaned = String.UnicodeScalarView()
-    cleaned.reserveCapacity(nfkc.unicodeScalars.count)
-    for scalar in nfkc.unicodeScalars {
-      let v = scalar.value
-      if v == 0x0D || v == 0x0A || v == 0xE006 || v == 0xE007 {
-        cleaned.append(scalar)
-        continue
-      }
-      if AgentStringSanitizer.isZeroWidthOrInvisible(v)
-        || AgentStringSanitizer.isBiDiControl(v)
-        || AgentStringSanitizer.isAlwaysStrippedInvisible(v)
-        || AgentStringSanitizer.isVariationSelector(v)
-        || scalar.properties.isDefaultIgnorableCodePoint
-        || scalar.properties.generalCategory == .format
-      {
-        continue
-      }
-      cleaned.append(scalar)
-    }
-    return String(cleaned)
+
+    let stripped = filterScalars(raw)
+    let nfkc = stripped.precomposedStringWithCompatibilityMapping
+    return filterScalars(nfkc)
   }
 
   private static func parseKeyChord(
     key: String,
     modifiers: Set<String>
   ) -> (
-    baseKey: String, modifiers: Set<String>, chordTokens: [String], isRawSpace: Bool,
+    baseKey: String,
+    modifiers: Set<String>,
+    chordTokens: [String],
+    nonModifierTokens: [String],
+    isRawSpace: Bool,
     isRawEnter: Bool
   ) {
-    let isRawSpace = key == " "
-    let isRawEnter = key.unicodeScalars.contains { scalar in
+    var cleanedKey = normalizeKeyChordInput(key)
+    let isRawEnter = cleanedKey.unicodeScalars.contains { scalar in
       scalar == "\r" || scalar == "\n" || scalar == "\u{E006}" || scalar == "\u{E007}"
     }
-    var cleanedKey = normalizeKeyChordInput(key)
-    if isRawEnter {
+
+    let isOnlySpace = !cleanedKey.isEmpty && cleanedKey.unicodeScalars.allSatisfy(isSpaceScalar)
+    let containsWebDriverSpace = cleanedKey.unicodeScalars.contains { $0 == "\u{E00D}" }
+    let trailingSpaceCount = cleanedKey.reversed().prefix(while: { ch in
+      ch.unicodeScalars.allSatisfy(isSpaceScalar)
+    }).count
+    let hasTrailingDelimiterSpace: Bool
+    if trailingSpaceCount > 0 {
+      let beforeTrailingSpaces = cleanedKey.dropLast(trailingSpaceCount)
+      if let lastChar = beforeTrailingSpaces.last,
+        lastChar == "+" || lastChar == "-" || lastChar == "_" || lastChar == ","
+      {
+        hasTrailingDelimiterSpace = true
+      } else {
+        hasTrailingDelimiterSpace = false
+      }
+    } else {
+      hasTrailingDelimiterSpace = false
+    }
+    let isRawSpace = isOnlySpace || containsWebDriverSpace || hasTrailingDelimiterSpace
+
+    if isRawEnter || containsWebDriverSpace {
       var expanded = ""
-      expanded.reserveCapacity(cleanedKey.count + 8)
+      expanded.reserveCapacity(cleanedKey.count + 16)
       for scalar in cleanedKey.unicodeScalars {
         if scalar == "\r" || scalar == "\n" || scalar == "\u{E006}" || scalar == "\u{E007}" {
           expanded.append(" enter ")
+        } else if scalar == "\u{E00D}" {
+          expanded.append(" space ")
         } else {
           expanded.unicodeScalars.append(scalar)
         }
@@ -1634,27 +1781,27 @@ public enum AgentSensitiveActionClassifier: Sendable {
         ch == "+" || ch == "-" || ch == "_" || ch == "," || ch.isWhitespace
       }
     if hasChordDelimiter {
-      let parts = normalizedKey.split { ch in
+      var parts = normalizedKey.split { ch in
         ch == "+" || ch == "-" || ch == "_" || ch == "," || ch.isWhitespace
       }.map(String.init).filter { !$0.isEmpty }
+      if isRawSpace && !parts.contains("space") && !parts.contains("spacebar") {
+        parts.append("space")
+      }
       chordTokens = parts
-      if parts.count >= 2 {
-        let recognizedModifiers: Set<String> = ["ctrl", "control", "shift", "alt", "option"]
-        for part in parts where recognizedModifiers.contains(part) {
-          combinedModifiers.insert(part)
-        }
-        let nonModifiers = parts.filter { !recognizedModifiers.contains($0) }
-        let base = nonModifiers.last ?? parts.last ?? normalizedKey
-        return (base, combinedModifiers, chordTokens, isRawSpace, isRawEnter)
+      for part in parts where recognizedChordModifiers.contains(part) {
+        combinedModifiers.insert(part)
       }
-      if let single = parts.first {
-        return (single, combinedModifiers, chordTokens, isRawSpace, isRawEnter)
-      }
+      let nonModifiers = parts.filter { !recognizedChordModifiers.contains($0) }
+      let base = nonModifiers.last ?? parts.last ?? normalizedKey
+      return (base, combinedModifiers, chordTokens, nonModifiers, isRawSpace, isRawEnter)
+    } else if isRawSpace {
+      let base = "space"
+      return (base, combinedModifiers, [base], [base], isRawSpace, isRawEnter)
     } else {
       chordTokens = normalizedKey.isEmpty ? [] : [normalizedKey]
+      let nonModifiers = chordTokens.filter { !recognizedChordModifiers.contains($0) }
+      return (normalizedKey, combinedModifiers, chordTokens, nonModifiers, isRawSpace, isRawEnter)
     }
-
-    return (normalizedKey, combinedModifiers, chordTokens, isRawSpace, isRawEnter)
   }
 
   private static func isUnlabeledInteractiveControl(_ element: AgentElementDescriptor) -> Bool {

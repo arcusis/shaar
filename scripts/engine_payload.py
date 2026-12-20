@@ -35,6 +35,20 @@ MAX_PATH_BYTES = 4096
 MAX_LOAD_COMMAND_BYTES = 16 * 1024 * 1024
 MAX_CODE_RESOURCES_SIZE = 16 * 1024 * 1024
 FRAMEWORK_NAME = "Chromium Framework.framework"
+PLAIN_APERITIF_HELPERS = (
+    "Chromium Helper (Aperitif).app",
+    "Shaar Helper (Aperitif).app",
+)
+LOCAL_NETWORK_USAGE_DESCRIPTIONS = {
+    "en": (
+        "Allow Shaar to connect to devices and services on your local network, "
+        "such as printers and local web servers."
+    ),
+    "he": (
+        "לאפשר ל-Shaar להתחבר להתקנים ולשירותים ברשת המקומית, "
+        "כמו מדפסות ושרתי אינטרנט מקומיים."
+    ),
+}
 MACHO64_MAGIC = b"\xcf\xfa\xed\xfe"
 MACHO_MAGICS = {
     b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf",
@@ -825,10 +839,21 @@ class SignedPackaging(NamedTuple):
                 values.update(self.info[path])
                 if "CFBundleIconFile" in self.info[path]:
                     values.pop("CFBundleIconName", None)
+                    if "NSLocalNetworkUsageDescription" in values:
+                        values["NSLocalNetworkUsageDescription"] = LOCAL_NETWORK_USAGE_DESCRIPTIONS["en"]
             else:
-                for key in ("CFBundleDisplayName", "CFBundleName"):
-                    if key in values:
-                        values[key] = self.localized_names[path]
+                if any(f"/Helpers/{name}/" in path for name in PLAIN_APERITIF_HELPERS):
+                    values["CFBundleDisplayName"] = self.localized_names[path]
+                    values["CFBundleName"] = self.localized_names[path]
+                else:
+                    for key in ("CFBundleDisplayName", "CFBundleName"):
+                        if key in values:
+                            values[key] = self.localized_names[path]
+                if "NSLocalNetworkUsageDescription" in values:
+                    lang = PurePosixPath(path).parent.name.removesuffix(".lproj").lower()
+                    values["NSLocalNetworkUsageDescription"] = LOCAL_NETWORK_USAGE_DESCRIPTIONS.get(
+                        lang, LOCAL_NETWORK_USAGE_DESCRIPTIONS["en"]
+                    )
             return plistlib.dumps(values)
         except (plistlib.InvalidFileException, TypeError, ValueError, OverflowError, RecursionError) as error:
             raise PayloadError("packaging plist is malformed") from error

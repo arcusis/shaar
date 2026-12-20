@@ -39,7 +39,19 @@ HEX64 = re.compile(r"^[0-9a-f]{64}$")
 APP_ID = "com.arcusis.browser"
 APP_EXECUTABLE = "ArcusisBrowser"
 FRAMEWORK_ID = "com.arcusis.shaar.framework"
+LOCAL_NETWORK_USAGE_DESCRIPTIONS = {
+    "en": (
+        "Allow Shaar to connect to devices and services on your local network, "
+        "such as printers and local web servers."
+    ),
+    "he": (
+        "לאפשר ל-Shaar להתחבר להתקנים ולשירותים ברשת המקומית, "
+        "כמו מדפסות ושרתי אינטרנט מקומיים."
+    ),
+}
+LOCAL_NETWORK_USAGE_DESCRIPTION = LOCAL_NETWORK_USAGE_DESCRIPTIONS["en"]
 SHAAR_ICON = SCRIPT_REPO / "Resources/Branding/Shaar.icns"
+HELPER_PREFIXES = ("Chromium Helper", "Shaar Helper")
 HELPERS = {
     "Chromium Helper.app": ("com.arcusis.shaar.helper", "Chromium Helper"),
     "Chromium Helper (GPU).app": ("com.arcusis.shaar.helper.gpu", "Chromium Helper (GPU)"),
@@ -56,6 +68,33 @@ ALERT_SERVICE_HELPERS = {
     "Chromium Helper (Alerts).app": "com.arcusis.shaar.helper.alerts",
     "Chromium Helper (Aperitif Alerts).app": "com.arcusis.shaar.helper.aperitif.alerts",
 }
+PLAIN_APERITIF_HELPERS = {
+    "Chromium Helper (Aperitif).app",
+    "Shaar Helper (Aperitif).app",
+}
+
+
+def _helpers_for_prefix(prefix: str) -> tuple[dict[str, tuple[str, str]], dict[str, str]]:
+    if prefix == "Chromium Helper":
+        return HELPERS, ALERT_SERVICE_HELPERS
+    helpers = {
+        name.replace("Chromium Helper", prefix, 1): (
+            identifier,
+            executable.replace("Chromium Helper", prefix, 1),
+        )
+        for name, (identifier, executable) in HELPERS.items()
+    }
+    alerts = {
+        name.replace("Chromium Helper", prefix, 1): identifier
+        for name, identifier in ALERT_SERVICE_HELPERS.items()
+    }
+    return helpers, alerts
+
+
+def _helper_display_name(name: str) -> str:
+    if name in PLAIN_APERITIF_HELPERS:
+        return "Shaar Helper"
+    return name.removesuffix(".app").replace("Chromium", "Shaar", 1)
 STANDALONE_HELPERS = ("app_mode_loader", "chrome_crashpad_handler", "web_app_shortcut_copier")
 COCOA_NOTICES = ("cocoa-display-LICENSE", "cocoa-display-NOTICE")
 # mac-arm64 component authenticated by stage-widevine-cdm.py's pinned Google
@@ -377,23 +416,32 @@ def _contains_bytes(path: Path, needle: bytes) -> bool:
     return False
 
 
-def _check_runtime_bundle_names(binary: Path, versioned: Path) -> None:
-    expected = (
+def _check_runtime_bundle_names(binary: Path, versioned: Path) -> str:
+    if not all(_contains_bytes(binary, name) for name in (
         b"Chromium Framework.framework",
         b"Chromium Framework",
-        b"Chromium Helper.app/Contents/MacOS/Chromium Helper",
-    )
-    if not all(_contains_bytes(binary, name) for name in expected):
+    )):
         raise VerifyError("runtime_bundle_name_mismatch")
+    matched_prefixes = [
+        prefix for prefix in HELPER_PREFIXES
+        if _contains_bytes(
+            binary,
+            f"{prefix}.app/Contents/MacOS/{prefix}".encode("ascii"),
+        )
+    ]
+    if len(matched_prefixes) != 1:
+        raise VerifyError("runtime_bundle_name_mismatch")
+    helper_prefix = matched_prefixes[0]
     framework_binary = versioned / "Chromium Framework"
-    helper_binary = versioned / "Helpers/Chromium Helper.app/Contents/MacOS/Chromium Helper"
+    helper_binary = versioned / f"Helpers/{helper_prefix}.app/Contents/MacOS/{helper_prefix}"
     if not framework_binary.is_file() or not helper_binary.is_file():
         raise VerifyError("runtime_bundle_artifact_missing")
     if not _contains_bytes(helper_binary, b"../../../../Chromium Framework"):
         raise VerifyError("runtime_helper_framework_name_mismatch")
+    return helper_prefix
 
 
-def _bundle_metadata(app: Path) -> tuple[Path, Path, list[tuple[Path, str]]]:
+def _bundle_metadata(app: Path) -> tuple[Path, Path, list[tuple[Path, str]], str]:
     owner = os.getuid()
     try:
         app_info = app.lstat()
@@ -423,7 +471,8 @@ def _bundle_metadata(app: Path) -> tuple[Path, Path, list[tuple[Path, str]]]:
     _contained_framework_links(framework)
     _check_bundle_tree(app, framework, owner)
     versioned = framework / "Versions" / os.readlink(framework / "Versions/Current")
-    _check_runtime_bundle_names(versioned / "Chromium Framework", versioned)
+    helper_prefix = _check_runtime_bundle_names(versioned / "Chromium Framework", versioned)
+    expected_helpers, alert_service_helpers = _helpers_for_prefix(helper_prefix)
     framework_plist = _read_regular(versioned / "Resources/Info.plist", MAX_METADATA_BYTES, owner)
     try:
         engine_info = plistlib.loads(framework_plist)
@@ -438,9 +487,9 @@ def _bundle_metadata(app: Path) -> tuple[Path, Path, list[tuple[Path, str]]]:
     _check_dir(helper_root, owner)
     helper_paths: list[tuple[Path, str]] = []
     actual = {p.name for p in helper_root.iterdir() if p.name.endswith(".app")}
-    if actual != set(HELPERS):
+    if actual != set(expected_helpers):
         raise VerifyError("helper_set_mismatch")
-    for name, (identifier, executable_name) in sorted(HELPERS.items()):
+    for name, (identifier, executable_name) in sorted(expected_helpers.items()):
         helper = helper_root / name
         _check_dir(helper, owner)
         _check_dir(helper / "Contents", owner)
@@ -450,40 +499,70 @@ def _bundle_metadata(app: Path) -> tuple[Path, Path, list[tuple[Path, str]]]:
             values = plistlib.loads(helper_info)
         except (plistlib.InvalidFileException, ValueError) as error:
             raise VerifyError("helper_plist_invalid") from error
-        alert_identifier = ALERT_SERVICE_HELPERS.get(name)
+        alert_identifier = alert_service_helpers.get(name)
         if alert_identifier is not None and identifier != alert_identifier:
             raise VerifyError("helper_identity_mismatch")
         alert_service = alert_identifier is not None
-        display_name = "Shaar" if alert_service else name.removesuffix(".app").replace("Chromium", "Shaar", 1)
+        plain_aperitif = name in PLAIN_APERITIF_HELPERS
+        display_name = "Shaar" if alert_service else _helper_display_name(name)
         icon_name = "app.icns" if alert_service else "Shaar.icns"
         if (values.get("CFBundleIdentifier"), values.get("CFBundleExecutable"),
-                values.get("CFBundleDisplayName"), values.get("CFBundleIconFile")) != (
-                identifier, executable_name, display_name, icon_name):
+                values.get("CFBundleDisplayName"), values.get("CFBundleName"),
+                values.get("CFBundleIconFile")) != (
+                identifier, executable_name, display_name, display_name, icon_name):
             raise VerifyError("helper_identity_mismatch")
-        if alert_service and values.get("CFBundleName") != display_name:
+        local_network = values.get("NSLocalNetworkUsageDescription")
+        if plain_aperitif:
+            if local_network != LOCAL_NETWORK_USAGE_DESCRIPTIONS["en"]:
+                raise VerifyError("helper_identity_mismatch")
+        elif local_network is not None and local_network != LOCAL_NETWORK_USAGE_DESCRIPTIONS["en"]:
             raise VerifyError("helper_identity_mismatch")
         resources_dir = helper / "Contents/Resources"
+        _check_dir(resources_dir, owner)
+        seen_lprojs: set[str] = set()
         for lproj in sorted(resources_dir.glob("*.lproj")):
-            localized_path = lproj / "InfoPlist.strings"
-            if not localized_path.exists() and not localized_path.is_symlink():
+            strings_path = lproj / "InfoPlist.strings"
+            if not strings_path.exists() and not strings_path.is_symlink():
                 continue
             _check_dir(lproj, owner)
-            localized_raw = _read_regular(localized_path, MAX_METADATA_BYTES, owner)
+            strings_raw = _read_regular(strings_path, MAX_METADATA_BYTES, owner)
             try:
-                localized_values = plistlib.loads(localized_raw)
+                localized_values = plistlib.loads(strings_raw)
             except (plistlib.InvalidFileException, ValueError) as error:
                 raise VerifyError("helper_plist_invalid") from error
             if not isinstance(localized_values, dict):
                 raise VerifyError("helper_plist_invalid")
-            for key in ("CFBundleDisplayName", "CFBundleName"):
-                if key in localized_values and localized_values[key] != display_name:
+            lang = lproj.name.removesuffix(".lproj").lower()
+            seen_lprojs.add(lang)
+            expected_local_network = LOCAL_NETWORK_USAGE_DESCRIPTIONS.get(
+                lang, LOCAL_NETWORK_USAGE_DESCRIPTIONS["en"]
+            )
+            if plain_aperitif:
+                if (localized_values.get("CFBundleDisplayName") != display_name
+                        or localized_values.get("CFBundleName") != display_name):
                     raise VerifyError("helper_identity_mismatch")
+            else:
+                for key in ("CFBundleDisplayName", "CFBundleName"):
+                    if key in localized_values and localized_values[key] != display_name:
+                        raise VerifyError("helper_identity_mismatch")
+            localized_local_network = localized_values.get("NSLocalNetworkUsageDescription")
+            if plain_aperitif and lang in LOCAL_NETWORK_USAGE_DESCRIPTIONS:
+                if localized_local_network != expected_local_network:
+                    raise VerifyError("helper_identity_mismatch")
+            elif localized_local_network is not None and (
+                not isinstance(localized_local_network, str)
+                or "Chromium" in localized_local_network
+                or localized_local_network != expected_local_network
+            ):
+                raise VerifyError("helper_identity_mismatch")
+        if plain_aperitif and not set(LOCAL_NETWORK_USAGE_DESCRIPTIONS).issubset(seen_lprojs):
+            raise VerifyError("helper_identity_mismatch")
         icon = resources_dir / icon_name
         if _hash_regular(icon, 2 * 1024 * 1024, owner) != hashlib.sha256(SHAAR_ICON.read_bytes()).hexdigest():
             raise VerifyError("helper_icon_mismatch")
         _check_regular(helper / "Contents/MacOS" / executable_name, 512 * 1024 * 1024, owner)
         helper_paths.append((helper, identifier))
-    return framework, executable, helper_paths
+    return framework, executable, helper_paths, helper_prefix
 
 
 def _resource_seal(payload, framework: Path, inventory: dict, root: str, nested: dict) -> dict:
@@ -529,8 +608,10 @@ def _widevine_additions(payload, framework: Path, inventory: dict, base: str) ->
     return expected
 
 
-def _signed_packaging(payload, framework: Path, version: str, nested: dict):
+def _signed_packaging(payload, framework: Path, version: str, nested: dict,
+                      helper_prefix: str = "Chromium Helper"):
     """Replay rebrand-engine-framework.py and bundle-app.sh's Alerts customization."""
+    expected_helpers, alert_service_helpers = _helpers_for_prefix(helper_prefix)
     inventory = payload._framework_inventory(framework)
     base = f"Versions/{version}"
     additions = _widevine_additions(payload, framework, inventory, base)
@@ -545,23 +626,36 @@ def _signed_packaging(payload, framework: Path, version: str, nested: dict):
         files[f"{base}/Resources/ThirdPartyNotices/{name}"] = _read_regular(
             SCRIPT_REPO / "ThirdParty/ChromiumEngine/notices" / name, MAX_METADATA_BYTES)
     roots = [base]
-    for name, (identifier, executable) in HELPERS.items():
+    for name, (identifier, executable) in expected_helpers.items():
         contents = f"{base}/Helpers/{name}/Contents"
         roots.append(contents)
         resources = f"{contents}/Resources"
-        alert = name in ALERT_SERVICE_HELPERS
-        helper_name = executable.replace("Chromium", "Shaar", 1)
+        alert = name in alert_service_helpers
+        plain_aperitif = name in PLAIN_APERITIF_HELPERS
+        helper_name = _helper_display_name(name)
         display_name = "Shaar" if alert else helper_name
         icon_name = "app.icns" if alert else "Shaar.icns"
-        info[f"{contents}/Info.plist"] = {
+        helper_plist_info = {
             "CFBundleIdentifier": identifier, "CFBundleName": display_name,
             "CFBundleDisplayName": display_name, "CFBundleIconFile": icon_name,
         }
+        if plain_aperitif:
+            helper_plist_info["NSLocalNetworkUsageDescription"] = LOCAL_NETWORK_USAGE_DESCRIPTIONS["en"]
+        info[f"{contents}/Info.plist"] = helper_plist_info
         files[f"{resources}/{icon_name}"] = icon
         removed.add(f"{resources}/Assets.car")
         if alert:
             removed.add(f"{resources}/Shaar.icns")
+        if plain_aperitif:
+            for lang, description in LOCAL_NETWORK_USAGE_DESCRIPTIONS.items():
+                files[f"{resources}/{lang}.lproj/InfoPlist.strings"] = plistlib.dumps({
+                    "CFBundleDisplayName": display_name,
+                    "CFBundleName": display_name,
+                    "NSLocalNetworkUsageDescription": description,
+                })
         for path in inventory:
+            if path in files:
+                continue
             if path.startswith(resources + "/") and re.fullmatch(
                     r"[^/]+\.lproj/InfoPlist\.strings", path.removeprefix(resources + "/")):
                 localized[path] = display_name
@@ -615,7 +709,7 @@ def verify(repo: Path, app: Path, archive: Path) -> dict[str, Any]:
             license_hashes[name] = hashlib.sha256(source).hexdigest()
         report["licenseSha256"] = dict(sorted(license_hashes.items()))
         report["packagedLicensesVerified"] = True
-        framework, executable, helpers = _bundle_metadata(app)
+        framework, executable, helpers, helper_prefix = _bundle_metadata(app)
         report["bundleIdentityVerified"] = True
         payload_module = _load_payload_module(SCRIPT_REPO)
         archive_hash = _hash_regular(archive, payload_module.MAX_ARCHIVE_SIZE, os.getuid())
@@ -666,7 +760,7 @@ def verify(repo: Path, app: Path, archive: Path) -> dict[str, Any]:
             report["signatureIdentitiesSha256"], sort_keys=True, separators=(",", ":")
         ).encode()).hexdigest()
         try:
-            packaging = _signed_packaging(payload_module, framework, version, nested)
+            packaging = _signed_packaging(payload_module, framework, version, nested, helper_prefix)
         except payload_module.PayloadError as error:
             raise VerifyError("payload_mismatch") from error
         report["signatureVerified"] = True

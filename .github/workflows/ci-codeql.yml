@@ -44,7 +44,7 @@ jobs:
         run: .venv/bin/python scripts/codeql-build.py prepare --scope "$CI_SWIFT_SCOPE"
       - name: Initialize CodeQL
         id: init
-        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.language == 'swift' && 'manual' || 'none' }}
@@ -58,7 +58,7 @@ jobs:
           fi
       - name: Analyze
         id: analyze
-        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         with:
           category: /language:${{ matrix.language }}
           # Merge-queue refs can disappear before GitHub accepts the SARIF

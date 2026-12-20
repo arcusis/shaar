@@ -408,6 +408,9 @@ FOUNDATION_EXPORT NSDictionary<NSString *, id> *ARCWebsiteMediaDecisionPayload(
 - (BOOL)setMediaVolume:(double)volume tabID:(NSString *)tabID;
 @end
 
+/// Whether `window` is a picture-in-picture window of Chromium, for a video or a document.
+FOUNDATION_EXPORT BOOL ARCIsPictureInPictureWindow(NSWindow *window);
+
 /// Chromium's built-in video picture-in-picture, driven for automatic picture-in-picture and
 /// Shaar's own window controls.
 @interface ARCChromiumRuntime (PictureInPicture)
@@ -546,5 +549,10 @@ FOUNDATION_EXPORT BOOL ARCShaarShouldDropRedispatchedKeyEvent(NSWindow *receiver
 /// onscreen (anything other than NSWindowOut). Shaar hosts all tabs in ShaarPageHostWindow
 /// and must never surface Chromium's chrome-framed browser window.
 FOUNDATION_EXPORT BOOL ARCShaarShouldSuppressHiddenBrowserOrder(NSWindowOrderingMode place);
+
+/// Returns YES when a borderless top-level Chromium status surface (such as the
+/// screen-sharing notification bar at NSStatusWindowLevel) must not become key or
+/// main window, so browser shortcuts and page typing stay with the browser window.
+FOUNDATION_EXPORT BOOL ARCShaarShouldSuppressStatusSurfaceFocus(NSWindow *window);
 
 NS_ASSUME_NONNULL_END

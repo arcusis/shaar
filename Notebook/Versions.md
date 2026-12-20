@@ -14,9 +14,9 @@ The examples date from Shaar 0.3.4. **Shaar → About Shaar** shows your version
 
 ## Shaar releases
 
-Download Shaar from the [latest release](https://github.com/arcusis/shaar/releases/latest). Starting with 0.3.5, 0.3.x releases contain fixes only. New features go to 0.4.0.
+Download Shaar from the [latest release](https://github.com/arcusis/shaar/releases/latest). Each release can contain both new features and fixes. The release after 0.3.5 is 0.3.6.
 
-Planned work is in the [GitHub milestones](https://github.com/arcusis/shaar/milestones): [Shaar 0.3.5](https://github.com/arcusis/shaar/milestone/6), [Shaar 0.4.0](https://github.com/arcusis/shaar/milestone/7) and [Mac App Store 1.0](https://github.com/arcusis/shaar/milestone/8).
+Planned work is in the [GitHub milestones](https://github.com/arcusis/shaar/milestones): [Shaar 0.3.5](https://github.com/arcusis/shaar/milestone/6), [Shaar 0.3.6](https://github.com/arcusis/shaar/milestone/7) and [Mac App Store 1.0](https://github.com/arcusis/shaar/milestone/8).
 
 ## Engine builds
 

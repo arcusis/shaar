@@ -347,10 +347,23 @@ public struct BrowserWorkspace: Codable, Equatable, Sendable {
     return id
   }
 
-  /// The ordinary tabs of a saved window that no window in this workspace has open.
+  /// The ordinary tabs of a saved window that no window in this workspace holds.
   public func unrestoredTabs(in window: WorkspaceWindow) -> [BrowserTab] {
-    let open = claimedTabIDs
-    return window.session.spaces.flatMap(\.tabs).filter { !$0.isPinned && !open.contains($0.id) }
+    unrestoredTabs(in: window, excluding: claimedTabIDs)
+  }
+
+  /// Total ordinary tabs across `backup` that no window in this workspace holds.
+  public func unrestoredTabCount(in backup: BrowserWorkspace) -> Int {
+    let claimed = claimedTabIDs
+    return backup.windows.reduce(0) { total, window in
+      total + unrestoredTabs(in: window, excluding: claimed).count
+    }
+  }
+
+  private func unrestoredTabs(in window: WorkspaceWindow, excluding claimed: Set<UUID>)
+    -> [BrowserTab]
+  {
+    window.session.spaces.flatMap(\.tabs).filter { !$0.isPinned && !claimed.contains($0.id) }
   }
 
   /// Every tab ID a window holds: open tabs, recently closed tabs and Favorite pages.

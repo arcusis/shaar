@@ -39,49 +39,34 @@ extension BrowserEngine {
   }
 
   /// Opens picture-in-picture for pages that leave the screen and closes it for pages that
-  /// return. Runs before native selection changes.
+  /// return. Runs before native selection changes and after every window report.
   func handOffPictureInPicture() {
     guard !isClosed, let store else { return }
-    let window = runtime.window(forID: windowID)
-    let visible = Self.visiblePagesForAutomaticPictureInPicture(
-      store.visiblePageIDs.intersection(liveTabs),
-      windowVisible: window?.isVisible ?? false,
-      key: window?.isKeyWindow ?? false,
-      miniaturized: window?.isMiniaturized ?? false,
-      occlusionVisible: window?.occlusionState.contains(.visible) ?? true,
-      isOnActiveSpace: window?.isOnActiveSpace ?? true,
-      multiScreen: NSScreen.screens.count > 1,
-      onScreenBeforeTransition: store.isFullscreenTransitioning
-        ? autoPictureInPicture.visiblePages : nil)
+    windowPresence.update(
+      WindowReport(runtime.window(forID: windowID)),
+      isTransitioning: store.isFullscreenTransitioning)
+    scheduleWindowPresenceRecheck()
     let capturing = Set(mediaAccess.compactMap { $0.value.isCapturing ? $0.key : nil })
     autoPictureInPicture.visiblePagesChanged(
-      to: visible, sessions: store.media.sessions, capturingPages: capturing,
+      to: windowPresence.isOnScreen ? store.visiblePageIDs.intersection(liveTabs) : [],
+      sessions: store.media.sessions, capturingPages: capturing,
       allowed: { store.automaticPictureInPictureAllowed(forTab: $0) })
   }
 
-  /// macOS reports Space and occlusion changes late; check again once they settle.
-  func handOffPictureInPictureAfterSettling() {
-    pictureInPictureSettleTask?.cancel()
-    pictureInPictureSettleTask = Task { [weak self] in
-      do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
-      self?.handOffPictureInPicture()
-    }
+  func fullscreenTransitionEnded() {
+    windowPresence.transitionEnded()
+    handOffPictureInPicture()
   }
 
-  static func visiblePagesForAutomaticPictureInPicture(
-    _ selected: Set<UUID>, windowVisible: Bool, key: Bool, miniaturized: Bool,
-    occlusionVisible: Bool = true, isOnActiveSpace: Bool = true, multiScreen: Bool = false,
-    onScreenBeforeTransition: Set<UUID>? = nil
-  ) -> Set<UUID> {
-    if miniaturized { return [] }
-    // Native fullscreen moves the window to its own Space, so it briefly looks covered or
-    // elsewhere. Picture-in-picture here makes Chromium drop the fullscreen just requested.
-    // Nor does a transition bring back a page that had already left: leaving a fullscreen video
-    // opens picture-in-picture, which ends the fullscreen and starts this animation.
-    if let onScreenBeforeTransition { return selected.intersection(onScreenBeforeTransition) }
-    if windowVisible && (!isOnActiveSpace || !occlusionVisible) { return [] }
-    if windowVisible && !key && !multiScreen { return [] }
-    return selected
+  /// macOS does not report that a window is still covered, so ask again.
+  private func scheduleWindowPresenceRecheck() {
+    windowPresenceRecheck?.cancel()
+    windowPresenceRecheck = nil
+    guard windowPresence.needsRecheck else { return }
+    windowPresenceRecheck = Task { [weak self] in
+      do { try await Task.sleep(for: WindowPresence.settleTime) } catch { return }
+      self?.handOffPictureInPicture()
+    }
   }
 
   func receivePictureInPicture(_ identity: String, active: Bool) {

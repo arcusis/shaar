@@ -76,14 +76,14 @@ class BrowsingQAReportTests(unittest.TestCase):
         def launch(_executable, _root, _page_url, scenario):
             return {"scenario": scenario, "result": "pass", "seconds": 0, "notes": ""}
 
-        stuck = PROBE.HelpersStillRunning("Helpers still running")
         with tempfile.TemporaryDirectory() as temporary, \
                 patch.object(PROBE, "prepare_root", return_value=Path(temporary)), \
                 patch.object(PROBE, "launch_scenario", side_effect=launch), \
-                patch.object(PROBE, "remove_probe_directory", side_effect=[stuck, None]) as remove:
+                patch.object(PROBE, "removal_error", side_effect=["Helpers still running", "", "Still there"]) as remove:
             rows = PROBE.run_suite(EXECUTABLE, ["dialogs", "churn"], "http://127.0.0.1:1234/")
-        self.assertEqual([(row["result"], row["notes"]) for row in rows],
-                         [("fail", "Helpers still running"), ("pass", "")])
+            seed = PROBE.run_suite(EXECUTABLE, ["restore-seed"], "http://127.0.0.1:1234/")
+        self.assertEqual([(row["result"], row["notes"]) for row in rows + seed],
+                         [("fail", "Helpers still running"), ("pass", ""), ("fail", "Still there")])
         remove.assert_called_with(Path(temporary), app=EXECUTABLE.parents[2])
 
     def test_main_rejects_colliding_report_paths_before_app_validation(self):

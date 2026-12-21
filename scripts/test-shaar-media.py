@@ -102,26 +102,26 @@ def main() -> None:
                                                        "stderr": str(error)}) + "\n")
                 raise
             evidence = json.loads(report.read_text()) if report.exists() else None
-            receipt = {"exitCode": process.returncode, "report": evidence,
-                       "stderrTail": process.stderr[-4000:]}
-            passed = not process.returncode and bool(evidence and evidence.get("passed"))
-            if options.music_candidate:
-                passed = (passed and evidence.get("fixtureStage") == "MusicSession"
-                          and evidence.get("probeMode") == "media-session-only"
-                          and evidence.get("localFixturesPassed") is True
-                          and evidence.get("allWindowsHidden") is True
-                          and "clean quit closes the normal window and engine client"
-                          in evidence.get("checks", []))
-                receipt.update(passed=passed, releaseTag=pin["releaseTag"],
-                               frameworkSHA256=digest.hexdigest())
-            options.receipt.parent.mkdir(parents=True, exist_ok=True)
-            options.receipt.write_text(json.dumps(receipt, indent=2) + "\n")
-            print(json.dumps({"exitCode": process.returncode,
-                              "passed": passed,
-                              "error": evidence.get("error") if evidence else "missing report"},
-                             indent=2))
-            if not passed:
-                raise SystemExit(1)
+        receipt = {"exitCode": process.returncode, "report": evidence,
+                   "stderrTail": process.stderr[-4000:]}
+        passed = not process.returncode and bool(evidence and evidence.get("passed"))
+        if options.music_candidate:
+            passed = (passed and evidence.get("fixtureStage") == "MusicSession"
+                      and evidence.get("probeMode") == "media-session-only"
+                      and evidence.get("localFixturesPassed") is True
+                      and evidence.get("allWindowsHidden") is True
+                      and "clean quit closes the normal window and engine client"
+                      in evidence.get("checks", []))
+            receipt.update(passed=passed, releaseTag=pin["releaseTag"],
+                           frameworkSHA256=digest.hexdigest())
+        options.receipt.parent.mkdir(parents=True, exist_ok=True)
+        options.receipt.write_text(json.dumps(receipt, indent=2) + "\n")
+        print(json.dumps({"exitCode": process.returncode,
+                          "passed": passed,
+                          "error": evidence.get("error") if evidence else "missing report"},
+                         indent=2))
+        if not passed:
+            raise SystemExit(1)
         server.shutdown()
 
 

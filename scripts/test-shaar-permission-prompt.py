@@ -24,9 +24,8 @@ import threading
 
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-from probe_runner import remove_probe_directory
+from probe_runner import crash_names, remove_probe_directory
 
-CRASHES = Path.home() / "Library/Logs/DiagnosticReports"
 BUTTON = (
     '<button id="plain" style="position:fixed;left:8px;top:8px;'
     'width:180px;height:48px">Run</button>'
@@ -162,12 +161,6 @@ def registered_protocol_handlers(data_root: Path):
     return handlers
 
 
-def crash_names():
-    if not CRASHES.is_dir():
-        return set()
-    return {item.name for item in CRASHES.iterdir() if "Shaar" in item.name or "shaar" in item.name}
-
-
 def evidence_directory(value: str) -> Path:
     path = Path(value)
     if path.is_symlink():
@@ -228,63 +221,63 @@ def main():
             (evidence / "stderr.txt").write_text(process.stderr[-8000:])
             payload = json.loads(report.read_text()) if report.exists() else {}
             handlers = registered_protocol_handlers(data)
-            new_crashes = sorted(crash_names() - before)
-            prompted = set(payload.get("prompts") or [])
-            required = {"geolocation", "notifications", "midi", "protocol"}
-            remembered = set(payload.get("rememberedPermissions") or [])
-            required_remembered = {"geolocation", "notifications", "midi"}
-            missing_prompts = required - prompted
-            missing_remembered = required_remembered - remembered
-            summary = {
-                "exitCode": process.returncode,
-                "passed": payload.get("passed"),
-                "mediaPrompted": payload.get("mediaPrompted"),
-                "mediaAllowPrompted": payload.get("mediaAllowPrompted"),
-                "mediaDenyPrompted": payload.get("mediaDenyPrompted"),
-                "mediaTracks": payload.get("mediaTracks"),
-                "mediaDenied": payload.get("mediaDenied"),
-                "allWindowsHidden": payload.get("allWindowsHidden"),
-                "prompts": sorted(prompted),
-                "missingPrompts": sorted(missing_prompts),
-                "rememberedPermissions": sorted(remembered),
-                "missingRememberedPermissions": sorted(missing_remembered),
-                "verdictFailed": (
-                    payload.get("passed") is not True or missing_prompts != set()
-                    or missing_remembered != set()
-                    or payload.get("mediaPrompted") is not True
-                    or payload.get("mediaTracks") is not True
-                    or payload.get("mediaDenied") is not True),
-                "openedProtocols": sorted(payload.get("openedProtocols") or []),
-                "handlerLinks": payload.get("handlerLinks") or [],
-                "registeredProtocolHandlers": handlers,
-                "unexpectedSurfaces": payload.get("unexpectedSurfaces") or [],
-                "newCrashes": new_crashes,
-                "error": payload.get("error", ""),
-            }
-            print(json.dumps(summary, indent=2))
-            completed = (
-                process.returncode in (0, 1) and not new_crashes
-                and payload.get("mediaPrompted") and payload.get("mediaTracks")
-                and payload.get("mediaDenied")
-                and payload.get("allWindowsHidden")
-                and not payload.get("unexpectedSurfaces")
-                and not payload.get("error") and payload.get("passed") is True
-                and not missing_prompts and not missing_remembered)
-            opened_protocols = set(payload.get("openedProtocols") or [])
-            # Chromium auto-allows mailto to the system handler before Shaar's
-            # custom protocol consent delegate; only web+shaarparity is evidence
-            # for the permission prompt exercised here.
-            expected_protocols = {"web+shaarparity"}
-            if not completed:
-                raise SystemExit(1)
-            if dishonest_protocol(payload.get("checks") or []):
-                raise SystemExit(1)
-            if expected_protocols - opened_protocols:
-                raise SystemExit(2)
         finally:
             remove_probe_directory(root, app=app)
             server.shutdown()
             thread.join(timeout=5)
+    new_crashes = sorted(crash_names() - before)
+    prompted = set(payload.get("prompts") or [])
+    required = {"geolocation", "notifications", "midi", "protocol"}
+    remembered = set(payload.get("rememberedPermissions") or [])
+    required_remembered = {"geolocation", "notifications", "midi"}
+    missing_prompts = required - prompted
+    missing_remembered = required_remembered - remembered
+    summary = {
+        "exitCode": process.returncode,
+        "passed": payload.get("passed"),
+        "mediaPrompted": payload.get("mediaPrompted"),
+        "mediaAllowPrompted": payload.get("mediaAllowPrompted"),
+        "mediaDenyPrompted": payload.get("mediaDenyPrompted"),
+        "mediaTracks": payload.get("mediaTracks"),
+        "mediaDenied": payload.get("mediaDenied"),
+        "allWindowsHidden": payload.get("allWindowsHidden"),
+        "prompts": sorted(prompted),
+        "missingPrompts": sorted(missing_prompts),
+        "rememberedPermissions": sorted(remembered),
+        "missingRememberedPermissions": sorted(missing_remembered),
+        "verdictFailed": (
+            payload.get("passed") is not True or missing_prompts != set()
+            or missing_remembered != set()
+            or payload.get("mediaPrompted") is not True
+            or payload.get("mediaTracks") is not True
+            or payload.get("mediaDenied") is not True),
+        "openedProtocols": sorted(payload.get("openedProtocols") or []),
+        "handlerLinks": payload.get("handlerLinks") or [],
+        "registeredProtocolHandlers": handlers,
+        "unexpectedSurfaces": payload.get("unexpectedSurfaces") or [],
+        "newCrashes": new_crashes,
+        "error": payload.get("error", ""),
+    }
+    print(json.dumps(summary, indent=2))
+    completed = (
+        process.returncode in (0, 1) and not new_crashes
+        and payload.get("mediaPrompted") and payload.get("mediaTracks")
+        and payload.get("mediaDenied")
+        and payload.get("allWindowsHidden")
+        and not payload.get("unexpectedSurfaces")
+        and not payload.get("error") and payload.get("passed") is True
+        and not missing_prompts and not missing_remembered)
+    opened_protocols = set(payload.get("openedProtocols") or [])
+    # Chromium auto-allows mailto to the system handler before Shaar's
+    # custom protocol consent delegate; only web+shaarparity is evidence
+    # for the permission prompt exercised here.
+    expected_protocols = {"web+shaarparity"}
+    if not completed:
+        raise SystemExit(1)
+    if dishonest_protocol(payload.get("checks") or []):
+        raise SystemExit(1)
+    if expected_protocols - opened_protocols:
+        raise SystemExit(2)
 
 
 if __name__ == "__main__":

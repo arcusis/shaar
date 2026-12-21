@@ -65,15 +65,22 @@ def remove_probe_directory(root: Path, *, app: Path) -> None:
             time.sleep(0.05)
 
 
+def removal_error(root: Path, *, app: Path) -> str:
+    """Remove a data folder. Returns why that failed, or nothing."""
+    try:
+        remove_probe_directory(root, app=app)
+    except (OSError, HelpersStillRunning) as error:
+        return str(error)
+    return ""
+
+
 @contextmanager
 def probe_directory(*, prefix: str, app: Path) -> Iterator[Path]:
     root = Path(tempfile.mkdtemp(prefix=prefix))
     try:
         yield root
     except BaseException:
-        try:
-            remove_probe_directory(root, app=app)
-        except (OSError, HelpersStillRunning) as error:
+        if error := removal_error(root, app=app):
             print(f"Failed to remove probe directory {root}: {error}", file=sys.stderr)
         raise
     else:

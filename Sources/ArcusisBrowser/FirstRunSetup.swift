@@ -77,6 +77,13 @@ enum FirstRunStep: Int, CaseIterable {
   }
 }
 
+extension View {
+  /// Accepts clicks up to `margin` points outside the view without changing its layout.
+  func hitMargin(_ margin: CGFloat) -> some View {
+    contentShape(Rectangle().inset(by: -margin))
+  }
+}
+
 struct FirstRunSetupView: View {
   static func progressAccessibilityLabel(for step: FirstRunStep) -> String {
     SettingsL10n.format(
@@ -84,6 +91,11 @@ struct FirstRunSetupView: View {
   }
 
   static let stepHeadingTraits: AccessibilityTraits = .isHeader
+
+  /// How far a click may miss a plain button. A miss drags the window instead.
+  private static let skipHitMargin: CGFloat = 8
+  /// Less than half the 12-point gap, so neighboring swatches never overlap.
+  private static let swatchHitMargin: CGFloat = 4
 
   private static let brandEmerald = Color(red: 0.16, green: 0.72, blue: 0.45)
   private static let brandDeepTop = Color(red: 0.03, green: 0.24, blue: 0.17)
@@ -430,6 +442,7 @@ struct FirstRunSetupView: View {
                 )
                 .shadow(color: selected ? swatch.opacity(0.55) : .clear, radius: 6)
                 .padding(2)
+                .hitMargin(Self.swatchHitMargin)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(tint.rawValue)
@@ -489,10 +502,13 @@ struct FirstRunSetupView: View {
 
   private var footer: some View {
     HStack(spacing: 10) {
-      Button(SettingsL10n.string("Skip Setup"), action: onFinish)
-        .buttonStyle(.plain)
-        .font(.callout)
-        .foregroundStyle(.secondary)
+      Button(action: onFinish) {
+        Text(SettingsL10n.string("Skip Setup"))
+          .hitMargin(Self.skipHitMargin)
+      }
+      .buttonStyle(.plain)
+      .font(.callout)
+      .foregroundStyle(.secondary)
       Spacer()
       if step != .welcome {
         Button(SettingsL10n.string("Back")) {
@@ -552,6 +568,11 @@ struct FirstRunSetupView: View {
   }
 }
 
+/// Setup can open behind another app. The click that activates it also presses the button.
+private final class FirstRunHostingView<Content: View>: NSHostingView<Content> {
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
 @MainActor
 final class FirstRunSetupWindow: NSObject, NSWindowDelegate {
   let window: NSWindow
@@ -570,7 +591,7 @@ final class FirstRunSetupWindow: NSObject, NSWindowDelegate {
     window.isMovableByWindowBackground = true
     window.backgroundColor = .clear
     window.isReleasedWhenClosed = false
-    window.contentView = NSHostingView(
+    window.contentView = FirstRunHostingView(
       rootView: FirstRunSetupView(store: store, location: location) { [weak self] in
         self?.finish()
       }.settingsLocalization())

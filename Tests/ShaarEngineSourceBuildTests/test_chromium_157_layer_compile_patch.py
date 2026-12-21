@@ -25,7 +25,6 @@ class Chromium157LayerCompilePatchTests(unittest.TestCase):
             "+    content::LoginDelegate::LoginAuthRequiredCallback callback) {",
             "+#include \"content/public/browser/render_process_host.h\"",
             "+void Expire(std::string id) { Finish(id, blink::mojom::ShareError::CANCELED); }",
-            "+  auto* manager = printing::PrintViewManager::FromWebContents(contents);",
         ):
             with self.subTest(correction=correction):
                 self.assertIn(correction, patch)

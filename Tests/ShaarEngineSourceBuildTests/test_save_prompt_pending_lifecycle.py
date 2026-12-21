@@ -24,16 +24,16 @@ class SavePromptPendingLifecycleTests(unittest.TestCase):
         start = self.source.index("void Expire(")
         end = self.source.index("void Supersede(", start)
         expire = self.source[start:end]
-        self.assertIn("EmitDismiss(found->second, request_id)", expire)
-        self.assertIn("Finish(request_id, QuietDecision(found->second.prompt.c_str()))", expire)
+        self.assertIn("EmitDismiss(pending, request_id)", expire)
+        self.assertIn("if (pending.decision)\n    std::move(pending.decision).Run(QuietDecision(pending.prompt.c_str()));", expire)
 
     def test_replacement_offer_dismisses_each_existing_request(self):
         start = self.source.index("void Supersede(")
         end = self.source.index("bool IsCurrent(", start)
         supersede = self.source[start:end]
         self.assertIn("pending.contents == contents", supersede)
-        self.assertIn("EmitDismiss(found->second, id)", supersede)
-        self.assertIn("Finish(id, QuietDecision(found->second.prompt.c_str()))", supersede)
+        self.assertIn("EmitDismiss(pending, id)", supersede)
+        self.assertIn("if (pending.decision)\n      std::move(pending.decision).Run(QuietDecision(pending.prompt.c_str()));", supersede)
 
     def test_delivery_failure_and_expiration_release_the_pending_entry(self):
         start = self.source.index("bool OfferSavePrompt(")

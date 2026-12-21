@@ -12,9 +12,13 @@ File > Open File, Finder Open With and dropping a file on a window open the file
 
 `FileTabAccess` (ArcusisBrowser) owns bookmark creation, resolution and the held access scope per tab. When the engine opens a restored tab, `BrowserStore.launchURL(for:)` resolves the bookmark, starts access and returns the current location, which follows a moved file. A stale bookmark is recreated on the next navigation event. Scopes are released when the tab leaves the session. `FileBookmarking` is injected, so tests need no sandbox.
 
+## Engine boundary
+
+Default `shaar_tab_open` keeps calling `shaar::navigation::ValidateURL` and `Navigate`, so `file:` URLs remain rejected for ordinary callers. Starting in engine ABI minor 26, a separate optional `shaar_tab_open_file` export uses `ValidateOpenTabURL` and `OpenTabURL` so only explicit host-initiated local file opens (empty or `localhost` host, no credentials, port, query, fragment, traversal segments, or encoded `%00`/`%2e`/`%2f`/`%5c` bytes, non-directory path) can open as tabs ([#3993](https://github.com/arcusis/shaar/issues/3993)). `SHAAR_OP_TAB_NAVIGATE` continues to reject `file:`. This layer change takes effect once a new engine archive is built and pinned.
+
 ## Private windows
 
-A private window opens the file in a tab but never creates a bookmark, and private sessions are never written to a `SessionFile`, so the file is not remembered after the window closes.
+Private windows reject `file:` URLs at the bridge boundary (`ChromiumPrivateBrowsing.mm`) and in `SHAAR_OP_TAB_NAVIGATE`, so local files are never opened inside private windows.
 
 ## Tests
 
@@ -26,4 +30,4 @@ Tab open/transfer failure notices in `BrowserEngine` are scoped to the failing t
 
 Regular-window local file tabs open through `ARCShaarRuntime.openFileTabID:profileID:windowID:url:error:`, which calls the optional `shaar_tab_open_file` export (ABI minor 26+, Engine 69) after validating the URL with `ARCIsAllowedLocalFileURL` and rejecting private identities. Older engines (`abi_minor < 26` or symbol absent) fail with `SHAAR_UNSUPPORTED_CAPABILITY` with no fallback to `shaar_tab_open`. `BrowserEngine.openNativeTab(id:profile:url:)` shares this routing across regular tab materialization, window transfers, reopen-closed-tab, duplicate, profile reassignment, and failed/restarted reloads. External file drops are disabled in private windows (`BrowserExternalDrop`, `BrowserWindow`), and `ChromiumPrivateBrowsing.mm` rejects `file:` URLs. `LocalFileTabProbe` (`scripts/test-local-file-tabs.py`) verifies HTML, PDF, Unicode filenames, reload, duplicate, reopen, sleeping-tab wake, and private-window rejection against Engine 69+.
 
-Related: [[Engine_MAS_Build]], [[Session_Durability]].
+Related: [[Dropped_File_Tab_Provenance]], [[Engine_MAS_Build]], [[Session_Durability]].

@@ -29,9 +29,12 @@ struct PrivateInspectorPage: View {
   let tabID: UUID
   var inSplit = false
   var body: some View {
+    let isLive = session.liveTabs.contains(tabID)
     InspectorPageLayout(
       model: session.store?.isHTMLFullscreen == true ? nil : session.inspectors[tabID],
-      page: { PrivateBrowserPage(session: session, tabID: tabID, inSplit: inSplit) }
+      page: {
+        PrivateBrowserPage(session: session, tabID: tabID, isLive: isLive, inSplit: inSplit)
+      }
     )
   }
 }

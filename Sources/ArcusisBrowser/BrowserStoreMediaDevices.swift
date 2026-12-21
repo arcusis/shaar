@@ -19,7 +19,7 @@ extension BrowserStore {
     guard let origin = SiteOrigin.string(for: request.requestingOrigin) else {
       return MediaDeviceChoice()
     }
-    if isPrivate {
+    if isPrivate || !request.isSameOriginWithPage {
       return visitMediaDeviceChoices[VisitMediaDeviceKey(tabID: request.tabID, origin: origin)]
         ?? MediaDeviceChoice()
     }
@@ -32,15 +32,26 @@ extension BrowserStore {
     mediaDevices.connected(savedMediaDeviceChoice(for: request), for: request.mediaCaptureKinds)
   }
 
-  /// Allows or denies the request. On Allow, the kinds the user picked are remembered first.
+  /// Allows, dismisses, or blocks the request. On Allow, the kinds the user picked are
+  /// remembered first.
+  func resolveWebsitePermission(
+    _ request: WebsitePermissionRequest, decision: WebsitePermissionDecision,
+    pickedDevices: MediaDeviceChoice, pickedKinds: Set<MediaCaptureKind>
+  ) {
+    if decision == .allow && !pickedKinds.isEmpty && websitePermissionIsCurrent(request) {
+      rememberMediaDevices(pickedDevices, kinds: pickedKinds, for: request)
+    }
+    resolveWebsitePermission(request.id, decision: decision)
+  }
+
+  /// Allows or dismisses the request. On Allow, the kinds the user picked are remembered first.
   func resolveWebsitePermission(
     _ request: WebsitePermissionRequest, accepted: Bool,
     pickedDevices: MediaDeviceChoice, pickedKinds: Set<MediaCaptureKind>
   ) {
-    if accepted && !pickedKinds.isEmpty && websitePermissionIsCurrent(request) {
-      rememberMediaDevices(pickedDevices, kinds: pickedKinds, for: request)
-    }
-    resolveWebsitePermission(request.id, accepted: accepted)
+    resolveWebsitePermission(
+      request, decision: accepted ? .allow : .dismiss, pickedDevices: pickedDevices,
+      pickedKinds: pickedKinds)
   }
 
   /// The saved choice Site Controls edits for a page's origin in its profile.
@@ -64,7 +75,7 @@ extension BrowserStore {
     guard let origin = SiteOrigin.string(for: request.requestingOrigin) else { return }
     let kinds = kinds.intersection(request.mediaCaptureKinds)
     let choice = savedMediaDeviceChoice(for: request).replacing(kinds, from: picked)
-    if isPrivate {
+    if isPrivate || !request.isSameOriginWithPage {
       visitMediaDeviceChoices[VisitMediaDeviceKey(tabID: request.tabID, origin: origin)] = choice
     } else {
       preferences.setMediaDeviceChoice(choice, on: origin, for: request.profileID)

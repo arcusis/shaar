@@ -38,7 +38,7 @@ def function_body(source, signature):
 class SavePromptIgnoreDecisionTests(unittest.TestCase):
     def test_abi_minor_22_documents_the_ignore_decision(self):
         header = HEADER.read_text()
-        self.assertIn("#define SHAAR_ENGINE_ABI_MINOR 24u", header)
+        self.assertIn("#define SHAAR_ENGINE_ABI_MINOR 27u", header)
         self.assertIn('ABI 1.22 adds "ignore"', header)
 
     def test_layer_maps_ignore_to_the_quiet_decision(self):

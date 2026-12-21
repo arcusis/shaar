@@ -53,13 +53,16 @@ void UpdateDockedDevTools(content::WebContents* inspected,
   if (!inspected)
     return;
   NSView* view = inspected->GetNativeView().GetNativeNSView();
-  auto it = SelectedOwners().find((__bridge void*)view);
+  void* key = (__bridge void*)view;
+  auto it = SelectedOwners().find(key);
   if (it != SelectedOwners().end()) {
     DevToolsContentsResizingStrategy strategy;
     if (frontend)
       DevToolsWindow::GetInTabWebContents(inspected, &strategy);
     it->second->SetDevToolsContents(frontend);
-    it->second->SetDevToolsPageBounds(strategy.bounds());
+    it = SelectedOwners().find(key);
+    if (it != SelectedOwners().end())
+      it->second->SetDevToolsPageBounds(strategy.bounds());
   }
 }
 

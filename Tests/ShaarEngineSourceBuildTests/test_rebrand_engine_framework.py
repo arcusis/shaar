@@ -62,7 +62,7 @@ class RebrandEngineFrameworkTests(unittest.TestCase):
             info.write_bytes(plistlib.dumps({"CFBundleIdentifier": "com.external.target"}))
             for name in REBRAND.HELPER_IDS:
                 path = helpers / name
-                if name == "Chromium Helper.app":
+                if name == "Shaar Helper.app":
                     path.symlink_to(target, target_is_directory=True)
                     continue
                 (path / "Contents").mkdir(parents=True)
@@ -78,39 +78,162 @@ class RebrandEngineFrameworkTests(unittest.TestCase):
             )
 
     def test_framework_and_helpers_have_shaar_bundle_ids(self):
+        for prefix in REBRAND.HELPER_PREFIXES:
+            with self.subTest(prefix=prefix), tempfile.TemporaryDirectory() as temporary:
+                framework = Path(temporary) / "Chromium Framework.framework"
+                version = framework / "Versions/Current"
+                helper_ids = REBRAND.helper_ids_for_prefix(prefix)
+                info_paths = {version / "Resources/Info.plist": REBRAND.FRAMEWORK_ID}
+                info_paths.update({
+                    version / "Helpers" / name / "Contents/Info.plist": identifier
+                    for name, identifier in helper_ids.items()
+                })
+                for path in info_paths:
+                    path.parent.mkdir(parents=True)
+                    payload = {
+                        "CFBundleIdentifier": "com.ardia.browser",
+                        "NSLocalNetworkUsageDescription": (
+                            "Chromium uses your local network to access websites and devices on your network."
+                        ),
+                    }
+                    if "Helpers" in path.parts:
+                        bundle_name = path.parents[1].name
+                        payload["CFBundleExecutable"] = bundle_name.removesuffix(".app")
+                    path.write_bytes(plistlib.dumps(payload))
+                    if "Helpers" in path.parts:
+                        localized = path.parent / "Resources/base.lproj/InfoPlist.strings"
+                        localized.parent.mkdir(parents=True)
+                        localized.write_bytes(plistlib.dumps(
+                            {
+                                "CFBundleDisplayName": "Chromium",
+                                "NSLocalNetworkUsageDescription": (
+                                    "Chromium uses your local network to access websites and devices on your network."
+                                ),
+                                "Unrelated": "preserved",
+                            },
+                            fmt=plistlib.FMT_BINARY))
+                REBRAND.rebrand(framework)
+                for path, identifier in info_paths.items():
+                    values = plistlib.loads(path.read_bytes())
+                    self.assertEqual(values["CFBundleIdentifier"], identifier)
+                    self.assertFalse(identifier.startswith("com.ardia."))
+                    self.assertTrue(values["CFBundleDisplayName"].startswith("Shaar"))
+                    if "Helpers" in path.parts:
+                        bundle_name = path.parents[1].name
+                        expected_name = REBRAND.helper_display_name(bundle_name)
+                        self.assertEqual(values["CFBundleExecutable"], bundle_name.removesuffix(".app"))
+                        self.assertEqual(values["CFBundleDisplayName"], expected_name)
+                        self.assertEqual(values["CFBundleName"], expected_name)
+                        self.assertEqual(values["CFBundleIconFile"], "Shaar.icns")
+                        self.assertEqual(
+                            values["NSLocalNetworkUsageDescription"],
+                            REBRAND.LOCAL_NETWORK_USAGE_DESCRIPTION,
+                        )
+                        self.assertNotIn("Chromium", values["NSLocalNetworkUsageDescription"])
+                        resources = path.parent / "Resources"
+                        self.assertEqual((resources / "Shaar.icns").read_bytes(),
+                                         REBRAND.SHAAR_ICON.read_bytes())
+                        self.assertFalse((resources / "Assets.car").exists())
+                        localized = plistlib.loads(
+                            (resources / "base.lproj/InfoPlist.strings").read_bytes())
+                        self.assertEqual(localized["CFBundleDisplayName"], expected_name)
+                        self.assertEqual(
+                            localized["NSLocalNetworkUsageDescription"],
+                            REBRAND.LOCAL_NETWORK_USAGE_DESCRIPTIONS["en"],
+                        )
+                        self.assertEqual(localized["Unrelated"], "preserved")
+                        if bundle_name in REBRAND.PLAIN_APERITIF_HELPERS:
+                            self.assertEqual(expected_name, "Shaar Helper")
+                            self.assertEqual(localized["CFBundleName"], "Shaar Helper")
+                            for lang, description in REBRAND.LOCAL_NETWORK_USAGE_DESCRIPTIONS.items():
+                                lang_strings = plistlib.loads(
+                                    (resources / f"{lang}.lproj/InfoPlist.strings").read_bytes()
+                                )
+                                self.assertEqual(lang_strings["CFBundleDisplayName"], "Shaar Helper")
+                                self.assertEqual(lang_strings["CFBundleName"], "Shaar Helper")
+                                self.assertEqual(lang_strings["NSLocalNetworkUsageDescription"], description)
+                        else:
+                            self.assertFalse((resources / "en.lproj/InfoPlist.strings").exists())
+                            self.assertFalse((resources / "he.lproj/InfoPlist.strings").exists())
+
+    def test_plain_aperitif_helper_display_name_preserves_other_helper_names(self):
+        for prefix in REBRAND.HELPER_PREFIXES:
+            with self.subTest(prefix=prefix), tempfile.TemporaryDirectory() as temporary:
+                framework = Path(temporary) / "Chromium Framework.framework"
+                version = framework / "Versions/Current"
+                (version / "Resources").mkdir(parents=True)
+                (version / "Resources/Info.plist").write_bytes(
+                    plistlib.dumps({"CFBundleIdentifier": "org.chromium.framework"})
+                )
+                helper_ids = REBRAND.helper_ids_for_prefix(prefix)
+                for name in helper_ids:
+                    contents = version / "Helpers" / name / "Contents"
+                    contents.mkdir(parents=True)
+                    (contents / "Info.plist").write_bytes(plistlib.dumps({
+                        "CFBundleIdentifier": "org.chromium.helper",
+                        "CFBundleExecutable": name.removesuffix(".app"),
+                        "CFBundleDisplayName": name.removesuffix(".app"),
+                        "CFBundleName": name.removesuffix(".app"),
+                    }))
+                aperitif_resources = version / "Helpers" / f"{prefix} (Aperitif).app/Contents/Resources"
+                for lang, stale in (
+                    ("en", "Chromium uses your local network."),
+                    ("he", "Chromium uses your local network in Hebrew."),
+                    ("fr", "Chromium uses your local network in French."),
+                ):
+                    strings_path = aperitif_resources / f"{lang}.lproj/InfoPlist.strings"
+                    strings_path.parent.mkdir(parents=True, exist_ok=True)
+                    strings_path.write_bytes(plistlib.dumps({
+                        "CFBundleDisplayName": f"{prefix} (Aperitif)",
+                        "NSLocalNetworkUsageDescription": stale,
+                    }))
+
+                REBRAND.rebrand(framework)
+
+                expected_display_names = {
+                    f"{prefix}.app": "Shaar Helper",
+                    f"{prefix} (GPU).app": "Shaar Helper (GPU)",
+                    f"{prefix} (Renderer).app": "Shaar Helper (Renderer)",
+                    f"{prefix} (Alerts).app": "Shaar Helper (Alerts)",
+                    f"{prefix} (Aperitif).app": "Shaar Helper",
+                    f"{prefix} (Aperitif GPU).app": "Shaar Helper (Aperitif GPU)",
+                    f"{prefix} (Aperitif Renderer).app": "Shaar Helper (Aperitif Renderer)",
+                    f"{prefix} (Aperitif Alerts).app": "Shaar Helper (Aperitif Alerts)",
+                }
+                for name, expected_display_name in expected_display_names.items():
+                    info = plistlib.loads((version / "Helpers" / name / "Contents/Info.plist").read_bytes())
+                    self.assertEqual(info["CFBundleIdentifier"], helper_ids[name])
+                    self.assertEqual(info["CFBundleExecutable"], name.removesuffix(".app"))
+                    self.assertEqual(info["CFBundleDisplayName"], expected_display_name)
+                    self.assertEqual(info["CFBundleName"], expected_display_name)
+
+                for lang in ("en", "he", "fr"):
+                    strings = plistlib.loads(
+                        (aperitif_resources / f"{lang}.lproj/InfoPlist.strings").read_bytes()
+                    )
+                    self.assertEqual(strings["CFBundleDisplayName"], "Shaar Helper")
+                    self.assertEqual(strings["CFBundleName"], "Shaar Helper")
+                    expected_desc = REBRAND.LOCAL_NETWORK_USAGE_DESCRIPTIONS.get(
+                        lang, REBRAND.LOCAL_NETWORK_USAGE_DESCRIPTIONS["en"]
+                    )
+                    self.assertEqual(strings["NSLocalNetworkUsageDescription"], expected_desc)
+
+    def test_rebrand_rejects_mixed_shaar_and_chromium_helper_bundles(self):
         with tempfile.TemporaryDirectory() as temporary:
             framework = Path(temporary) / "Chromium Framework.framework"
             version = framework / "Versions/Current"
-            info_paths = {version / "Resources/Info.plist": REBRAND.FRAMEWORK_ID}
-            info_paths.update({
-                version / "Helpers" / name / "Contents/Info.plist": identifier
-                for name, identifier in REBRAND.HELPER_IDS.items()
-            })
-            for path in info_paths:
-                path.parent.mkdir(parents=True)
-                path.write_bytes(plistlib.dumps({"CFBundleIdentifier": "com.ardia.browser"}))
-                if "Helpers" in path.parts:
-                    localized = path.parent / "Resources/base.lproj/InfoPlist.strings"
-                    localized.parent.mkdir(parents=True)
-                    localized.write_bytes(plistlib.dumps(
-                        {"CFBundleDisplayName": "Chromium", "Unrelated": "preserved"},
-                        fmt=plistlib.FMT_BINARY))
-            REBRAND.rebrand(framework)
-            for path, identifier in info_paths.items():
-                values = plistlib.loads(path.read_bytes())
-                self.assertEqual(values["CFBundleIdentifier"], identifier)
-                self.assertFalse(identifier.startswith("com.ardia."))
-                self.assertTrue(values["CFBundleDisplayName"].startswith("Shaar"))
-                if "Helpers" in path.parts:
-                    self.assertEqual(values["CFBundleIconFile"], "Shaar.icns")
-                    resources = path.parent / "Resources"
-                    self.assertEqual((resources / "Shaar.icns").read_bytes(),
-                                     REBRAND.SHAAR_ICON.read_bytes())
-                    self.assertFalse((resources / "Assets.car").exists())
-                    localized = plistlib.loads(
-                        (resources / "base.lproj/InfoPlist.strings").read_bytes())
-                    self.assertEqual(localized["CFBundleDisplayName"], values["CFBundleDisplayName"])
-                    self.assertEqual(localized["Unrelated"], "preserved")
+            (version / "Resources").mkdir(parents=True)
+            (version / "Resources/Info.plist").write_bytes(
+                plistlib.dumps({"CFBundleIdentifier": "com.ardia.browser"})
+            )
+            helpers = version / "Helpers"
+            for name in REBRAND.HELPER_IDS:
+                bundle_name = "Chromium Helper (GPU).app" if name == "Shaar Helper (GPU).app" else name
+                info = helpers / bundle_name / "Contents/Info.plist"
+                info.parent.mkdir(parents=True)
+                info.write_bytes(plistlib.dumps({"CFBundleIdentifier": "com.ardia.browser"}))
+            with self.assertRaisesRegex(ValueError, "Unexpected Chromium helper set"):
+                REBRAND.rebrand(framework)
 
 
 if __name__ == "__main__":

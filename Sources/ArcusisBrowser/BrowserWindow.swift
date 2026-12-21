@@ -23,12 +23,19 @@ struct BrowserWindow: View {
   @Environment(\.colorScheme) private var colorScheme
   @FocusState private var pageIsFocused: Bool
   @State private var webContentFrame: CGRect = .zero
-  @State private var sidebarVisibility: SidebarVisibility = .pinned
+  @State private var sidebarVisibility: SidebarVisibility
   @State private var isFullScreen = false
   @State private var spacePagerState = SpacePagerState()
   @State private var pageEntryEdge: Edge = .trailing
   @State private var titlebarHeight: CGFloat = 0
   @State private var titlebarInsets = TitlebarInsets.zero
+  @State private var titlebarRowIsCompact = false
+
+  init(store: BrowserStore) {
+    self.store = store
+    // A popup opens with its sidebar hidden, so it must not slide out of view first.
+    sidebarVisibility = store.sidebarIsVisible ? .pinned : .hidden
+  }
 
   static func reduceMotionEnabled(systemSetting: Bool, override: Bool?) -> Bool {
     systemSetting || override == true
@@ -128,6 +135,10 @@ struct BrowserWindow: View {
       .padding(.top, titlebarRowOverflow)
       if !store.isHTMLFullscreen {
         sidebarLayer
+          .frame(
+            minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity,
+            alignment: .topLeading
+          )
           .padding(.top, titlebarRowOverflow)
       }
       if chromePlacement == .titlebar {
@@ -158,6 +169,11 @@ struct BrowserWindow: View {
     .background { TitlebarInsetsObserver(insets: $titlebarInsets) }
     .onGeometryChange(for: CGFloat.self, of: { $0.safeAreaInsets.top }) { top in
       titlebarHeight = top
+    }
+    .onGeometryChange(
+      for: Bool.self, of: { $0.size.width < BrowserChromeLayout.compactTitlebarRowWidth }
+    ) { isCompact in
+      titlebarRowIsCompact = isCompact
     }
     .background {
       PrintDocumentTitleWindowBridge(pageTitle: store.session.selectedPage?.tab.title)
@@ -235,9 +251,16 @@ struct BrowserWindow: View {
         }
       }
     }
-    .onChange(of: store.pageFind?.id) { _, newValue in
+    .onChange(of: store.commandFocusRequest) { _, _ in
+      if store.commandIsOpen {
+        store.engine?.extensionPanel = nil
+        pageIsFocused = false
+      }
+    }
+    .onChange(of: store.pageFind?.focusRequest) { _, newValue in
       if newValue != nil {
         store.engine?.extensionPanel = nil
+        pageIsFocused = false
       }
     }
     .onExitCommand {
@@ -389,11 +412,16 @@ struct BrowserWindow: View {
 
   /// The page toolbar sharing the window titlebar row with the traffic lights. It ignores the
   /// titlebar safe area so it starts at the window's top edge.
+  /// The row may be cut off in a very narrow popup, but it never makes the page wider.
   private var titlebarRow: some View {
-    BrowserChromeSurface(store: store, engine: store.engine, titlebar: titlebarInsets)
-      .frame(height: BrowserChromeLayout.titlebarRowHeight(titlebarHeight: titlebarHeight))
-      .frame(maxHeight: .infinity, alignment: .top)
-      .ignoresSafeArea(.container, edges: .top)
+    BrowserChromeSurface(
+      store: store, engine: store.engine, titlebar: titlebarInsets,
+      isCompact: titlebarRowIsCompact
+    )
+    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+    .frame(height: BrowserChromeLayout.titlebarRowHeight(titlebarHeight: titlebarHeight))
+    .frame(maxHeight: .infinity, alignment: .top)
+    .ignoresSafeArea(.container, edges: .top)
   }
 
   /// An overlay, so it never affects window layout, that takes no clicks while the launcher is

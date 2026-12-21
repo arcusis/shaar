@@ -631,6 +631,22 @@
         }
       }
     },
+    "Block": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Block"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "חסימה"
+          }
+        }
+      }
+    },
     "Blocked": {
       "localizations": {
         "he": {

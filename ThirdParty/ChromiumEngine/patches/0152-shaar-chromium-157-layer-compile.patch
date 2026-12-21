@@ -138,8 +138,8 @@ diff --git a/chrome/browser/shaar/login/shaar_login.cc b/chrome/browser/shaar/lo
 --- a/chrome/browser/shaar/login/shaar_login.cc
 +++ b/chrome/browser/shaar/login/shaar_login.cc
 @@ -61,7 +61,7 @@
-       return;
-     const Pending& pending = found->second;
+     Pending pending = std::move(found->second);
+     Requests().erase(found);
      if (lifecycle::EngineIsReady(pending.engine)) {
 -      base::Value::Dict payload;
 +      base::DictValue payload;
@@ -242,7 +242,7 @@ diff --git a/chrome/browser/shaar/webshare/shaar_webshare.cc b/chrome/browser/sh
                         frame->GetNavigationId(), std::move(callback)});
    base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
        FROM_HERE, base::BindOnce(&Expire, id), base::Minutes(2));
-@@ -157,11 +158,11 @@
+@@ -157,10 +158,10 @@
    if (found == Pending().end())
      return SHAAR_NOT_FOUND;
    if (found->second.engine != engine || !IsCurrent(found->second)) {
@@ -255,21 +255,3 @@ diff --git a/chrome/browser/shaar/webshare/shaar_webshare.cc b/chrome/browser/sh
 +                            : blink::mojom::ShareError::CANCELED);
    return SHAAR_OK;
  }
- 
-diff --git a/chrome/browser/shaar/windows_tabs/shaar_windows_tabs_lifecycle.cc b/chrome/browser/shaar/windows_tabs/shaar_windows_tabs_lifecycle.cc
---- a/chrome/browser/shaar/windows_tabs/shaar_windows_tabs_lifecycle.cc
-+++ b/chrome/browser/shaar/windows_tabs/shaar_windows_tabs_lifecycle.cc
-@@ -1040,10 +1040,10 @@
-       browser->GetTabStripModel()->GetActiveWebContents() != contents) {
-     return Result(SHAAR_NOT_READY, error);
-   }
--  auto* manager = PrintViewManager::FromWebContents(contents);
-+  auto* manager = printing::PrintViewManager::FromWebContents(contents);
-   if (!manager) {
--    PrintViewManager::CreateForWebContents(contents);
--    manager = PrintViewManager::FromWebContents(contents);
-+    printing::PrintViewManager::CreateForWebContents(contents);
-+    manager = printing::PrintViewManager::FromWebContents(contents);
-   }
-   content::RenderFrameHost* main_frame = contents->GetPrimaryMainFrame();
-   if (!manager || !main_frame || !manager->BasicPrint(main_frame))

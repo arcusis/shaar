@@ -115,4 +115,6 @@ The probe cannot cover these:
 - a beforeunload page in a background tab, or several asking pages;
 - quits that stall in Chromium without a cancellation. The fail-safe covers those, but no case forces one.
 
+`AppUpdater` conforms to `SPUStandardUserDriverDelegate` so scheduled updates discovered during the launch splash or first-run setup wait until `markBrowserWindowVisible()` runs in `showBrowserWindows()`, and manual update windows opened before reveal are brought forward once the browser window appears (#3989). If the app is inactive when the browser window becomes visible, presentation waits for `NSApplication.didBecomeActiveNotification` instead of stealing focus, and stale asynchronous `WillHandle(false, ...)` callbacks are ignored when quitting or after the update cycle aborts or finishes.
+
 Related: [[Quit_Exit_Verification]], [[Session_Durability]], [[Releasing]].

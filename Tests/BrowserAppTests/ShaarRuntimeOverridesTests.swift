@@ -278,6 +278,7 @@ final class ShaarRuntimeOverridesTests: XCTestCase {
       "importHistoryRows:source:profileID:completion:",
       "nativeTabIDForID:",
       "resolveExternalAppRequestID:accepted:",
+      "resolveWebsitePermissionRequestID:decision:audioDeviceID:videoDeviceID:",
       "resolveDesktopCaptureRequestID:sourceID:",
       "resolveWebShareRequestID:outcome:",
     ] {

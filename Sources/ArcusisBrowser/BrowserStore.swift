@@ -98,11 +98,15 @@ final class BrowserStore {
   }
   var commandIsOpen = false {
     didSet {
-      if commandIsOpen && !oldValue && !isPrivate {
-        library.refreshIfDirty(session.selectedSpace.profileID, section: .history)
+      if commandIsOpen && !oldValue {
+        commandFocusRequest = UUID()
+        if !isPrivate {
+          library.refreshIfDirty(session.selectedSpace.profileID, section: .history)
+        }
       }
     }
   }
+  private(set) var commandFocusRequest = UUID()
 
   var commandQuery = "" {
     didSet {
@@ -254,7 +258,8 @@ final class BrowserStore {
   @ObservationIgnored var launcherActions: LauncherActions?
   @ObservationIgnored private var commandSectionsCache: CommandSectionsCache?
   @ObservationIgnored var onInstallDecision: ((String, Bool) -> Void)?
-  @ObservationIgnored var onWebsitePermissionDecision: ((String, Bool) -> Void)?
+  @ObservationIgnored
+  var onWebsitePermissionDecision: ((String, WebsitePermissionDecision) -> Void)?
   @ObservationIgnored var onDesktopCaptureDecision: ((String, String?) -> Void)?
   @ObservationIgnored var onWebShareDecision: ((String, WebShareOutcome) -> Void)?
   @ObservationIgnored var onPrintDecision: ((String, Bool) -> Void)?
@@ -401,7 +406,11 @@ final class BrowserStore {
     commandProviderKeyword = nil
     commandFilter = nil
     pendingSplitPlacement = nil
-    commandIsOpen = true
+    if commandIsOpen {
+      commandFocusRequest = UUID()
+    } else {
+      commandIsOpen = true
+    }
   }
 
   func showAddressEditor(tabID: UUID? = nil) {
@@ -1258,6 +1267,21 @@ final class BrowserStore {
     dismissPageFind()
     engine?.extensionPanel = nil
     save(deferred: true)
+    return true
+  }
+
+  @discardableResult
+  func openValidatedLocalFile(_ fileURL: URL, foreground: Bool = true) -> Bool {
+    guard !isPrivate, NavigationInput.isLocalFileURL(fileURL) else { return false }
+    if foreground {
+      perform(.open(fileURL))
+      return true
+    }
+    guard
+      session.open(fileURL, fileBookmark: persistentFileBookmark(for: fileURL), foreground: false)
+        != nil
+    else { return false }
+    save()
     return true
   }
 

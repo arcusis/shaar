@@ -13,6 +13,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 #include "base/files/file_path.h"
 #include "base/files/file_util.h"
@@ -186,7 +187,9 @@ std::optional<std::string> OpenPopup(shaar_engine* engine,
                 target_engine, target_profile, std::move(target_popup_id)));
       },
       engine, profile_handle, popup_id));
-  entry->second.host->CreateRendererSoon();
+  auto reopened = Popups().find(popup_id);
+  if (reopened != Popups().end() && reopened->second.host)
+    reopened->second.host->CreateRendererSoon();
   return popup_id;
 }
 
@@ -237,6 +240,7 @@ bool ClosePopup(shaar_engine* engine,
   if (entry == Popups().end() || entry->second.engine != engine ||
       entry->second.profile != profile)
     return false;
+  PopupHost removed = std::move(entry->second);
   Popups().erase(entry);
   return true;
 }
@@ -359,38 +363,50 @@ bool RegisterBundledFrameworkDevTools(Profile* profile, std::string* failure) {
 }
 
 void ClosePopupsForWindow(shaar_engine* engine, shaar_window* window) {
+  std::vector<PopupHost> removed;
   for (auto it = Popups().begin(); it != Popups().end();) {
-    if (it->second.engine == engine && it->second.window == window)
+    if (it->second.engine == engine && it->second.window == window) {
+      removed.push_back(std::move(it->second));
       it = Popups().erase(it);
-    else
+    } else {
       ++it;
+    }
   }
 }
 
 void ClosePopupsForTab(shaar_engine* engine, shaar_tab* tab) {
+  std::vector<PopupHost> removed;
   for (auto it = Popups().begin(); it != Popups().end();) {
-    if (it->second.engine == engine && it->second.owner_tab == tab)
+    if (it->second.engine == engine && it->second.owner_tab == tab) {
+      removed.push_back(std::move(it->second));
       it = Popups().erase(it);
-    else
+    } else {
       ++it;
+    }
   }
 }
 
 void ClosePopupsForBrowser(shaar_engine* engine, Browser* browser) {
+  std::vector<PopupHost> removed;
   for (auto it = Popups().begin(); it != Popups().end();) {
-    if (it->second.engine == engine && it->second.browser == browser)
+    if (it->second.engine == engine && it->second.browser == browser) {
+      removed.push_back(std::move(it->second));
       it = Popups().erase(it);
-    else
+    } else {
       ++it;
+    }
   }
 }
 
 void ClosePopupsForEngine(shaar_engine* engine) {
+  std::vector<PopupHost> removed;
   for (auto it = Popups().begin(); it != Popups().end();) {
-    if (it->second.engine == engine)
+    if (it->second.engine == engine) {
+      removed.push_back(std::move(it->second));
       it = Popups().erase(it);
-    else
+    } else {
       ++it;
+    }
   }
 }
 
@@ -442,6 +458,7 @@ extern "C" SHAAR_EXPORT void* shaar_extension_popup_view(shaar_engine* engine,
     return nullptr;
   shaar_tab* tab = entry->second.owner_tab;
   if (tab && shaar::windows_tabs::Registry().FindTabWindow(tab) != window) {
+    PopupHost removed = std::move(entry->second);
     Popups().erase(entry);
     return nullptr;
   }

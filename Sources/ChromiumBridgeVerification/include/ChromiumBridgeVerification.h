@@ -38,6 +38,9 @@ FOUNDATION_EXPORT BOOL ARCProbeLoopbackDocumentURL(NSString * _Nullable href);
 FOUNDATION_EXPORT BOOL ARCProbeShouldIgnoreHostTabActivationForTesting(
   NSString * _Nullable source, NSString * _Nullable tabID,
   NSString * _Nullable hostTargetTabID);
+/// Exposes private runtime state dictionaries to verification and unit tests.
+FOUNDATION_EXPORT NSMutableDictionary *ARCProbePrivateShaarStateForTesting(
+  ARCShaarRuntime *runtime);
 /// The JSON object an engine reply payload decodes to; nil for an empty, malformed or
 /// non-object payload, which bridge callers report as a failure.
 FOUNDATION_EXPORT NSDictionary * _Nullable ARCProbeShaarPayloadObjectForTesting(NSData *payload);
@@ -55,6 +58,10 @@ FOUNDATION_EXPORT BOOL ARCProbeNativeHoldAuditVisible(
 /// A canceled quit may still own the disposable probe hold; release it only for its live owner.
 FOUNDATION_EXPORT BOOL ARCProbeShouldReleaseCanceledQuitHold(
   BOOL runtimeQuitting, BOOL ownerCurrent);
+/// Drives the hidden-window visibility holds without an engine or a shown window.
+FOUNDATION_EXPORT NSInteger ARCProbeVisibilityHoldsForTesting(void);
+FOUNDATION_EXPORT void ARCProbeSetVisibilityHoldForTesting(NSWindow *window, BOOL visible);
+FOUNDATION_EXPORT void ARCProbeShowHeldWindowAgainForTesting(NSWindow *window);
 /// Trusted clicks are limited to authored fixture element ids.
 FOUNDATION_EXPORT BOOL ARCProbeTrustedClickElementAllowed(NSString * _Nullable elementID);
 /// Trusted wheel input is limited to the authored infinite-scroll fixture.
@@ -130,6 +137,12 @@ FOUNDATION_EXPORT NSDictionary *ARCProbeWebShareEventDispatch(
 FOUNDATION_EXPORT NSDictionary *ARCProbeWebShareWindowCloseDispatch(void);
 FOUNDATION_EXPORT NSDictionary *ARCProbePrintEventDispatch(
     NSDictionary *payload, uint32_t abiMinor, BOOL validOwner);
+/// Sends a tab activation request event and returns the callback's `tabID` and `reason`, if any.
+FOUNDATION_EXPORT NSDictionary *ARCProbeTabActivationRequestDispatch(
+    NSDictionary *payload, BOOL validOwner);
+/// What the app receives for an engine window request with these bounds.
+FOUNDATION_EXPORT ARCRequestedWindowBounds * _Nullable ARCProbeWindowRequestBounds(
+    NSRect bounds, BOOL hasBounds, BOOL hasOrigin);
 /// Injects a DevTools open-URL event and records its validated app callback.
 FOUNDATION_EXPORT NSDictionary *ARCProbeShaarDevToolsURLDispatch(
   NSDictionary *payload, BOOL validOwner);
@@ -180,7 +193,10 @@ FOUNDATION_EXPORT NSDictionary * _Nullable ARCProbeDevToolsDockAudit(
     NS_SWIFT_UI_ACTOR;
 /// Lets Chromium record paint and layout metrics for one off-screen sample.
 /// The window stays at alpha 0, off the desktop, and is not made key.
+/// YES takes a counted hold, so every YES needs exactly one NO.
 - (void)probeSetRendererMetricsVisible:(BOOL)visible forTabID:(NSString *)tabID;
+/// Posts the visibility change again for a tab whose window is already held. Takes no hold.
+- (void)probeShowRendererMetricsAgainForTabID:(NSString *)tabID;
 - (void)inspectorProbePointerInTabID:(NSString *)tabID selector:(NSString *)selector
                             frames:(NSArray<NSString *> *)frames click:(BOOL)click modifiers:(NSInteger)modifiers
                         completion:(void (NS_SWIFT_UI_ACTOR ^)(BOOL))completion NS_SWIFT_UI_ACTOR;
@@ -239,6 +255,11 @@ FOUNDATION_EXPORT NSDictionary * _Nullable ARCProbeDevToolsDockAudit(
 /// Chromium's keep-alive registry and quit state, for diagnosing a process that outlives Quit.
 /// Valid only while the engine loop runs.
 - (nullable NSString *)probeKeepAliveState;
+/// Numeric-only audit of off-the-record browser state, when exported by the loaded engine.
+/// Returns nil on engines without `shaar_test_private_runtime_audit` or outside a marked probe.
+- (nullable NSDictionary<NSString *, id> *)probePrivateRuntimeAudit;
+/// Loaded engine ABI minor version (`shaar_abi_minor()`), or 0 when unavailable.
+- (uint32_t)probeEngineABIMinor;
 @end
 
 NS_ASSUME_NONNULL_END

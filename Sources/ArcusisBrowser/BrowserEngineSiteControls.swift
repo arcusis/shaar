@@ -61,6 +61,10 @@ extension BrowserEngine: SiteControlBackend {
     try await runtime.setSiteSetting(
       name, value: allowed ? "allow" : "block", origin: origin,
       profileID: target.profileID.uuidString)
+    if let kind = WebsitePermissionKind(rawValue: name) {
+      events.notifySiteSettingsChanged(
+        profileID: target.profileID.uuidString, origin: origin, kind: kind)
+    }
   }
 
   func perform(_ action: SiteAction, for target: SiteControlTarget) async throws {
@@ -175,5 +179,18 @@ extension BrowserEngine: SiteControlBackend {
     let allowed =
       store?.automaticPictureInPictureAllowed(for: target.url, profileID: target.profileID) ?? true
     return allowed ? .allow : .block
+  }
+}
+
+extension SitePermission {
+  var websitePermissionKind: WebsitePermissionKind? {
+    switch self {
+    case .camera: .camera
+    case .microphone: .microphone
+    case .location: .location
+    case .notifications: .notifications
+    case .midi: .midi
+    case .popups, .sound, .autoPictureInPicture: nil
+    }
   }
 }

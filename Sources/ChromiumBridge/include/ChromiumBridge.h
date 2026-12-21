@@ -19,6 +19,19 @@ typedef NS_ENUM(NSInteger, ARCExtensionManagementOperation) {
   ARCExtensionManagementOperationDetails,
 };
 
+/// What a page asked for in `window.open`, in points from the primary display's top-left corner.
+NS_SWIFT_SENDABLE
+@interface ARCRequestedWindowBounds : NSObject
+/// The size of the page itself, without the window's own chrome.
+@property(nonatomic, readonly) NSSize contentSize;
+@property(nonatomic, readonly) BOOL hasOrigin;
+/// The window's outer top-left corner, y growing downwards. Meaningful only with `hasOrigin`.
+@property(nonatomic, readonly) NSPoint origin;
+- (instancetype)initWithContentSize:(NSSize)contentSize hasOrigin:(BOOL)hasOrigin
+                             origin:(NSPoint)origin NS_DESIGNATED_INITIALIZER;
+- (instancetype)init NS_UNAVAILABLE;
+@end
+
 /// Converts an engine extension-list response to rows shown in Shaar's UI.
 FOUNDATION_EXPORT NSArray<NSDictionary<NSString *, id> *> * _Nullable
 ARCVisibleShaarExtensionRows(NSString *json);
@@ -78,6 +91,23 @@ FOUNDATION_EXPORT NSDictionary<NSString *, id> *ARCWebsiteMediaDecisionPayload(
     NSString *requestID, BOOL accepted, NSString *_Nullable audioDeviceID,
     NSString *_Nullable videoDeviceID, BOOL deviceChoiceSupported);
 
+/// SHAAR_OP_MEDIA_PERMISSION_DECISION arguments with an explicit decision ("allow", "dismiss", or
+/// "block"). `decision` is included only when the engine accepts it (ABI minor 27); older engines
+/// reject unknown fields.
+FOUNDATION_EXPORT NSDictionary<NSString *, id> *ARCWebsitePermissionDecisionPayload(
+    NSString *requestID, NSString *decision, NSString *_Nullable audioDeviceID,
+    NSString *_Nullable videoDeviceID, BOOL deviceChoiceSupported,
+    BOOL decisionSupported);
+
+/// Validates an engine `unhandled_file_drop` tab event payload for ABI minor 29+,
+/// returning up to 64 non-empty URL strings, or nil when gated out or invalid.
+FOUNDATION_EXPORT NSArray<NSString *> * _Nullable ARCUnhandledFileDropURLsFromPayload(
+    NSDictionary<NSString *, id> *payload, uint32_t abiMinor, BOOL isPrivateSession);
+
+/// Returns the `foreground` flag from an `unhandled_file_drop` payload (defaults to YES).
+FOUNDATION_EXPORT BOOL ARCUnhandledFileDropForegroundFromPayload(
+    NSDictionary<NSString *, id> *payload);
+
 /// All methods and callbacks run on the main thread. The engine owns the AppKit run loop.
 @protocol ARCBrowserCoreBackend <NSObject>
 - (int)runWithDataDirectory:(NSURL *)directory testing:(BOOL)testing;
@@ -125,12 +155,21 @@ FOUNDATION_EXPORT NSDictionary<NSString *, id> *ARCWebsiteMediaDecisionPayload(
 - (void)inspectorCall:(NSString *)method params:(NSDictionary *)params tabID:(NSString *)tabID
            profileID:(NSString *)profileID windowID:(NSString *)windowID
           completion:(void (NS_SWIFT_UI_ACTOR ^)(NSDictionary<NSString *, id> * _Nullable, NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
+/// Whether the loaded engine supports regular-tab automation commands (ABI minor 28).
+@property(nonatomic, readonly) BOOL automationSupported;
+/// Regular-tab automation commands (`SHAAR_DEVTOOLS_CAPABILITY_AUTOMATION`). No private counterpart exists.
+- (void)automationCall:(NSString *)method params:(NSDictionary *)params tabID:(NSString *)tabID
+             profileID:(NSString *)profileID windowID:(NSString *)windowID
+            completion:(void (NS_SWIFT_UI_ACTOR ^)(NSDictionary<NSString *, id> * _Nullable, NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
 @property(copy, nullable) void (^onReady)(void);
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onQuitCancelled)(void);
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onQuitRequested)(void);
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onWindowClosed)(NSString *windowID, BOOL quitting);
-/// Synchronous: return a newly created window before Chromium attaches its browser.
-@property(copy, nullable) NSString * _Nullable (NS_SWIFT_UI_ACTOR ^onWindowRequest)(NSString *profileID, NSString *type, BOOL userGesture);
+/// Synchronous: return a newly created window before Chromium attaches its browser. `bounds` is
+/// nil when the page named no size, or when the engine is older than ABI minor 25.
+@property(copy, nullable) NSString * _Nullable (NS_SWIFT_UI_ACTOR ^onWindowRequest)(
+    NSString *profileID, NSString *type, BOOL userGesture,
+    ARCRequestedWindowBounds * _Nullable bounds);
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onWindowShowRequest)(NSString *windowID, BOOL active);
 /// DevTools external navigation; the app validates source ownership before opening a tab.
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onDevToolsOpenURLRequest)(NSDictionary<NSString *, id> *request);
@@ -187,7 +226,7 @@ FOUNDATION_EXPORT NSDictionary<NSString *, id> *ARCWebsiteMediaDecisionPayload(
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onPictureInPictureChanged)(NSString *tabID, BOOL active);
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onTabFullscreenChanged)(NSString *tabID, BOOL active);
 /// The engine asks to show a tab, for example from the picture-in-picture window's Back to Tab
-/// button (`reason` is "pictureInPicture") or a page focusing itself ("page" or "window").
+/// button (`reason` is "pictureInPicture").
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onTabActivationRequest)(NSString *tabID, NSString *reason);
 @property(copy, nullable) void (^onFindResult)(NSString *tabID, NSString *requestID, int count, int active, BOOL final);
 @property(copy, nullable) void (^onDownloadChanged)(NSString *profileID, NSDictionary<NSString *, id> *download);
@@ -195,6 +234,8 @@ FOUNDATION_EXPORT NSDictionary<NSString *, id> *ARCWebsiteMediaDecisionPayload(
 @property(copy, nullable) void (^onDownloadsRestored)(NSString *profileID, NSArray<NSDictionary<NSString *, id> *> *downloads);
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onLibraryChanged)(NSString *profileID, NSString *section);
 @property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onLibraryError)(NSString *profileID, NSString *section, NSString *message);
+/// Site settings changed or were reset for a regular profile.
+@property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onSiteSettingsChanged)(NSString *profileID);
 - (void)bookmarksForProfileID:(NSString *)profileID completion:(void (NS_SWIFT_UI_ACTOR ^)(NSDictionary * _Nullable, NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
 - (void)applyBookmarkOperation:(NSDictionary *)operation profileID:(NSString *)profileID completion:(void (NS_SWIFT_UI_ACTOR ^)(NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
 - (void)historyForProfileID:(NSString *)profileID limit:(NSInteger)limit completion:(void (NS_SWIFT_UI_ACTOR ^)(NSArray<NSDictionary *> * _Nullable, NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
@@ -235,6 +276,10 @@ FOUNDATION_EXPORT NSDictionary<NSString *, id> *ARCWebsiteMediaDecisionPayload(
     BOOL sameDocument);
 @property(copy, nullable) void (^onNewTab)(NSString *tabID, NSString *profileID, NSString *url,
                                          NSString * _Nullable openerID, BOOL foreground);
+/// Regular-window unhandled external OS file drop or local-file link open (ABI minor 29+).
+/// Never emitted for private sessions.
+@property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onUnhandledFileDrop)(
+    NSString *windowID, NSString *tabID, NSArray<NSString *> *urls, BOOL foreground);
 @property(readonly, nullable) NSWindow *window;
 @property(readonly, nullable) NSView *hostView;
 @property(readonly) NSString *chromiumVersion;
@@ -309,6 +354,11 @@ FOUNDATION_EXPORT NSDictionary<NSString *, id> *ARCWebsiteMediaDecisionPayload(
 - (void)resolveWebsiteMediaRequestID:(NSString *)requestID accepted:(BOOL)accepted
                        audioDeviceID:(nullable NSString *)audioDeviceID
                        videoDeviceID:(nullable NSString *)videoDeviceID;
+/// Resolves a website permission request with `"allow"`, `"dismiss"` ("Not now"), or `"block"`.
+/// Engines before ABI minor 27 receive only `accepted` (and chosen devices from ABI minor 21).
+- (void)resolveWebsitePermissionRequestID:(NSString *)requestID decision:(NSString *)decision
+                            audioDeviceID:(nullable NSString *)audioDeviceID
+                            videoDeviceID:(nullable NSString *)videoDeviceID;
 /// Whether the loaded engine grants the camera and microphone chosen in Shaar.
 @property(nonatomic, readonly) BOOL websiteMediaDeviceChoiceSupported;
 /// Whether the loaded engine ends an ignored card or address offer without a decline strike.

@@ -38,6 +38,8 @@ const char* TabSleepBlock(TabSleepSignals signals) {
     return "capturing tab stays awake";
   if (signals.form_entry)
     return "a tab with unsaved form entry stays awake";
+  if (signals.document_picture_in_picture)
+    return "a tab with a picture-in-picture document stays awake";
   return nullptr;
 }
 
@@ -369,6 +371,7 @@ shaar::tab_lifecycle::TabSleepSignals SignalsFor(content::WebContents* contents)
   }
   signals.capturing = IsCapturing(contents);
   signals.form_entry = FormEntry(contents);
+  signals.document_picture_in_picture = contents->HasPictureInPictureDocument();
   return signals;
 }
 

@@ -409,8 +409,9 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       })
     self.privateHost = privateHost
     privateHost.installCallbacks()
-    events.onWindowRequest = { [weak self] profile, type, userGesture in
-      self?.requestedWindow(profile: profile, type: type, userGesture: userGesture)
+    events.onWindowRequest = { [weak self] profile, type, userGesture, bounds in
+      self?.requestedWindow(
+        profile: profile, type: type, userGesture: userGesture, bounds: bounds)
     }
     events.onTabClosed = { [weak self] _, windowID in
       self?.closeEmptyAuthoredPopup(windowID: windowID)
@@ -492,6 +493,9 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
           miniWindows: openMiniWindows,
           orderFront: { $0.orderFront(nil) },
           makeKeyAndOrderFront: { $0.makeKeyAndOrderFront(nil) })
+        #if !SHAAR_APPSTORE
+          self.notifyUpdaterBrowserWindowVisible()
+        #endif
       }
       let revealWorkspace = { [weak self] in
         guard let self, !self.events.runtime.isQuitting, !self.events.router.isQuitting else {
@@ -1132,6 +1136,27 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     updateRelaunchPending = false
   }
 
+  #if !SHAAR_APPSTORE
+    func installMainBundleUpdater() {
+      updater = AppUpdater.forMainBundle(
+        willRelaunch: { [weak self] in
+          self?.prepareForUpdateRelaunch()
+        },
+        updateCycleEnded: { [weak self] in
+          self?.updateCycleEnded()
+        },
+        isQuitting: { [weak self] in
+          guard let self else { return true }
+          return self.events.runtime.isQuitting || self.events.router.isQuitting
+        })
+    }
+
+    func notifyUpdaterBrowserWindowVisible() {
+      guard !events.runtime.isQuitting else { return }
+      updater?.markBrowserWindowVisible()
+    }
+  #endif
+
   private func quitRequested() {
     persistQuitSnapshot()
     // Sparkle's quit event reaches the engine directly. The runtime's quit adds the fail-safe
@@ -1368,6 +1393,15 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     }
   }
 
+  static func openValidatedDroppedFiles(
+    _ fileURLs: [URL], isPrivate: Bool, foreground: Bool = true, in store: BrowserStore
+  ) {
+    guard !isPrivate, !store.isPrivate else { return }
+    for fileURL in fileURLs.prefix(IncomingFileOpenPolicy.maximumFiles) {
+      _ = store.openValidatedLocalFile(fileURL, foreground: foreground)
+    }
+  }
+
   static func openFilePanelCopy(
     language: BrowserLanguage = .currentLaunchLanguage
   ) -> (title: String, prompt: String) {
@@ -1486,12 +1520,15 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
   }
 
   private func attach(
-    _ id: UUID, source: NSRect?, reconcile: Bool = true, nativeWindowID: String? = nil
+    _ id: UUID, source: NSRect?, reconcile: Bool = true, nativeWindowID: String? = nil,
+    popupBounds: ARCRequestedWindowBounds? = nil
   ) throws {
     guard let store = workspace.stores[id], let record = workspace.workspace.window(id) else {
       throw WorkspaceError.unknownWindow
     }
     store.usePreferences(preferences)
+    // Chromium's popup has an address row and no tab strip; the sidebar is Shaar's tab strip.
+    if popupBounds != nil { store.sidebarIsVisible = false }
     store.sharedExtensions = sharedExtensions
     let runtime = events.runtime
     store.mediaDevices = MediaDeviceCatalog.forEngine(runtime)
@@ -1523,8 +1560,9 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     window.titlebarAppearsTransparent = true
     window.styleMask.insert(.fullSizeContentView)
     window.isMovable = true
-    let frame = NativeWindowPlacement.frame(
-      saved: record.geometry, source: source, screens: screens())
+    let frame =
+      popupBounds.map { popupFrame($0, window: window, source: source) }
+      ?? NativeWindowPlacement.frame(saved: record.geometry, source: source, screens: screens())
     window.minSize = NSSize(width: min(760, frame.width), height: min(520, frame.height))
     window.setFrame(frame, display: false)
     hosting.frame = content.bounds
@@ -1561,7 +1599,19 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     if reconcile { engine.reconcile() }
   }
 
-  private func requestedWindow(profile: String, type: String, userGesture: Bool) -> String? {
+  private func popupFrame(
+    _ bounds: ARCRequestedWindowBounds, window: NSWindow, source: NSRect?
+  ) -> NSRect {
+    let titlebarHeight = window.frame.height - window.contentLayoutRect.height
+    return NativeWindowPlacement.popupFrame(
+      bounds, chrome: BrowserChromeLayout.popupChromeSize(titlebarHeight: titlebarHeight),
+      source: source, screens: screens(),
+      primaryDisplayTop: NSScreen.screens.first?.frame.maxY ?? screens().first?.maxY ?? 0)
+  }
+
+  private func requestedWindow(
+    profile: String, type: String, userGesture: Bool, bounds: ARCRequestedWindowBounds?
+  ) -> String? {
     // Allow managed popup windows (for example extension passkey confirmation popups
     // opened by an MV3 service worker) even without a Blink user gesture.
     guard userGesture || type == "popup" else { return nil }
@@ -1591,7 +1641,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       workspace.stores[id]?.perform(.space(spaceID))
       // Do not prepare/open any profile here: Chromium attaches its new Browser
       // to this empty host only after the synchronous factory returns.
-      try attach(id, source: source?.window.frame, reconcile: false)
+      try attach(id, source: source?.window.frame, reconcile: false, popupBounds: bounds)
       let context = contexts[id]!
       engineRequestedWindows.insert(context.nativeID)
       authoredPopupWindows.insert(context.nativeID)
@@ -1761,11 +1811,11 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       workspace.workspace.window(context.id) != nil
     else { return }
     let frame = context.htmlFullscreen.restoreFrame ?? context.window.frame
-    do {
-      try workspace.setGeometry(
-        WorkspaceWindowGeometry(
-          x: frame.minX, y: frame.minY, width: frame.width, height: frame.height), for: context.id)
-    } catch { report(error) }
+    let geometry = WorkspaceWindowGeometry(
+      x: frame.minX, y: frame.minY, width: frame.width, height: frame.height)
+    // A popup can be smaller than the smallest window Shaar restores.
+    guard geometry.isValid else { return }
+    do { try workspace.setGeometry(geometry, for: context.id) } catch { report(error) }
   }
 
   private func closed(_ id: UUID, quitting: Bool) {
@@ -2165,7 +2215,9 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       main.items.first(where: { $0.submenu?.identifier?.rawValue == "Help" })?.submenu
     NSApp.mainMenu = main
     shortcutMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-      guard let self, let menu = self.menu, NSApp.mainMenu === menu else { return event }
+      guard let self, let menu = self.menu, NSApp.mainMenu === menu, NSApp.modalWindow == nil else {
+        return event
+      }
       if let store = self.activeBrowserStore,
         NextTabShortcutRouting.route(event, store: store)
           || PreviousTabShortcutRouting.route(event, store: store)
@@ -2234,11 +2286,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
           UserDefaults.standard.string(forKey: "settingsAppearance") ?? "system")
         LaunchExperience.shared.present()
         #if !SHAAR_APPSTORE
-          host?.updater = AppUpdater.forMainBundle { [weak host] in
-            host?.prepareForUpdateRelaunch()
-          } updateCycleEnded: { [weak host] in
-            host?.updateCycleEnded()
-          }
+          host?.installMainBundleUpdater()
         #endif
         do {
           try host?.restore()

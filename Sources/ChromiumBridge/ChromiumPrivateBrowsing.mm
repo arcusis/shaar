@@ -248,7 +248,15 @@ void PrivateLifecycleFinish(void (^completion)(BOOL), BOOL accepted) {
     [state[@"windows"] removeObjectForKey:windowID];
     return NO;
   }
-  if ([self selectPrivateTabID:tabID windowID:windowID contextID:contextID]) return YES;
+  if ([self selectPrivateTabID:tabID windowID:windowID contextID:contextID]) {
+    auto native = PrivateSymbol<decltype(&shaar_window_native_window)>(
+        "shaar_window_native_window");
+    NSWindow *nativeWindow = native ? (__bridge NSWindow *)native(window) : nil;
+    if (nativeWindow) {
+      [self observePrivateHostWindowClose:nativeWindow windowID:windowID contextID:contextID];
+    }
+    return YES;
+  }
   auto close = PrivateSymbol<decltype(&shaar_window_close)>("shaar_window_close");
   if (close) close(window, &nativeError);
   [state[@"tabs"] removeObjectForKey:tabID];
@@ -592,6 +600,49 @@ void PrivateLifecycleFinish(void (^completion)(BOOL), BOOL accepted) {
   return host ? (__bridge NSView *)host(PrivateTab(tab)) : nil;
 }
 
+- (void)observePrivateHostWindowClose:(NSWindow *)nativeWindow
+                             windowID:(NSString *)windowID
+                            contextID:(NSString *)contextID {
+  if (!nativeWindow || !windowID.length || !contextID.length) return;
+  NSMutableDictionary *state = ARCPrivateShaarState(self);
+  NSMutableDictionary *window = state[@"windows"][windowID];
+  if (!window || ![window[@"contextID"] isEqualToString:contextID]) return;
+  NSString *key = [windowID copy];
+  NSString *contextKey = [contextID copy];
+  id existing = window[@"closeObserver"];
+  if (existing) {
+    [NSNotificationCenter.defaultCenter removeObserver:existing];
+    [window removeObjectForKey:@"closeObserver"];
+  }
+  __weak ARCShaarRuntime *weakSelf = self;
+  window[@"closeObserver"] = [NSNotificationCenter.defaultCenter
+      addObserverForName:NSWindowWillCloseNotification object:nativeWindow
+                   queue:nil usingBlock:^(NSNotification *notification) {
+    (void)notification;
+    ARCShaarRuntime *owner = weakSelf;
+    if (!owner) return;
+    NSMutableDictionary *currentState = ARCPrivateShaarState(owner);
+    NSMutableDictionary *entry = currentState[@"windows"][key];
+    if (!entry || ![entry[@"contextID"] isEqualToString:contextKey]) return;
+    id closeObserver = entry[@"closeObserver"];
+    if (closeObserver) {
+      [NSNotificationCenter.defaultCenter removeObserver:closeObserver];
+      [entry removeObjectForKey:@"closeObserver"];
+    }
+    BOOL alreadyClosing = [entry[@"closing"] boolValue];
+    if (!alreadyClosing && !owner.isQuitting) {
+      entry[@"closing"] = @YES;
+      auto close = PrivateSymbol<decltype(&shaar_window_close)>("shaar_window_close");
+      shaar_window *handle = PrivateWindow(entry);
+      if (close && handle) {
+        shaar_error error = ARCPrivateShaarEmptyError();
+        close(handle, &error);
+      }
+    }
+    [owner finishPrivateWindowID:key];
+  }];
+}
+
 - (void)closePrivateWindowID:(NSString *)windowID contextID:(NSString *)contextID
                   completion:(void (^)(BOOL))completion {
   NSMutableDictionary *state = ARCPrivateShaarState(self);
@@ -660,6 +711,8 @@ void PrivateLifecycleFinish(void (^completion)(BOOL), BOOL accepted) {
   for (NSString *tabID in [entry[@"tabs"] allObjects]) [self finishPrivateTabID:tabID];
   id observer = entry[@"resizeObserver"];
   if (observer) [NSNotificationCenter.defaultCenter removeObserver:observer];
+  id closeObserver = entry[@"closeObserver"];
+  if (closeObserver) [NSNotificationCenter.defaultCenter removeObserver:closeObserver];
   [state[@"contexts"][contextID][@"windows"] removeObject:windowID];
   [state[@"windows"] removeObjectForKey:windowID];
   [state[@"retired"] addObject:windowID];

@@ -34,6 +34,10 @@ class ProfileServices {
                                   shaar_profile* handle) = 0;
   virtual std::string_view ProfileID(shaar_engine* engine,
                                      shaar_profile* handle) = 0;
+  virtual shaar_profile* FindProfileByID(shaar_engine* engine,
+                                         std::string_view id) {
+    return nullptr;
+  }
   virtual KeyedService* GetKeyedService(
       shaar_engine* engine,
       shaar_profile* handle,

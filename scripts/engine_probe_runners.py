@@ -123,6 +123,16 @@ PROBE_RUNNERS: tuple[ProbeRunner, ...] = (
          f"{LAYER}/payments/"),
         output="receipt"),
     ProbeRunner(
+        "download-bubble", "test-download-bubble.py", 60,
+        (f"{PROBES}/DownloadBubbleProbe.swift", f"{PROBES}/ProbeSurfaceGuard.swift",
+         f"{LAYER}/downloads/"),
+        output="receipt"),
+    ProbeRunner(
+        "popup-windows", "test-popup-windows.py", 60,
+        (f"{PROBES}/PopupWindowProbe.swift", "Sources/ArcusisBrowser/BrowserChromeLayout.swift",
+         "Sources/ArcusisBrowser/NativeWindowPlacement.swift", f"{LAYER}/media/"),
+        output="receipt"),
+    ProbeRunner(
         "favicon", "test-shaar-favicon.py", 60,
         (f"{PROBES}/ShaarFirstTabProbe.swift", "Sources/ArcusisBrowser/FaviconCache.swift",
          "Sources/ArcusisBrowser/BrowserStoreFavicons.swift")),
@@ -149,7 +159,7 @@ PROBE_RUNNERS: tuple[ProbeRunner, ...] = (
          "Sources/ArcusisBrowser/BrowserExternalDrop.swift",
          "Sources/ArcusisBrowser/IncomingFileOpenPolicy.swift",
          f"{LAYER}/navigation/"),
-        output="receipt", blocked_by="#3993"),
+        output="receipt"),
     ProbeRunner(
         "server-log", "test-server-log.py", 120,
         (f"{PROBES}/ServerLogProbe.swift",

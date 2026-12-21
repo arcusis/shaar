@@ -237,6 +237,9 @@ class BundleAppTests(unittest.TestCase):
         self.assertEqual(
             hebrew_info["NSBluetoothAlwaysUsageDescription"],
             "אתרים שתאשרו יוכלו להתחבר להתקני Bluetooth, כמו מפתחות אבטחה וטלפונים המשמשים לאימות באמצעות מפתח גישה.")
+        self.assertEqual(
+            hebrew_info["NSLocalNetworkUsageDescription"],
+            "לאפשר ל-Shaar להתחבר להתקנים ולשירותים ברשת המקומית, כמו מדפסות ושרתי אינטרנט מקומיים.")
         for name in ("LICENSE", "pin.json"):
             self.assertEqual(
                 (resources / "PublicSuffix" / name).read_bytes(),
@@ -250,6 +253,8 @@ class BundleAppTests(unittest.TestCase):
             plist = plistlib.load(plist_file)
         self.assertEqual(plist["CFBundleIconFile"], "Shaar.icns")
         self.assertIn("passkey", plist["NSBluetoothAlwaysUsageDescription"])
+        self.assertIn("Shaar", plist["NSLocalNetworkUsageDescription"])
+        self.assertNotIn("Chromium", plist["NSLocalNetworkUsageDescription"])
         self.assertEqual((contents / "Resources" / "Shaar.icns").read_bytes(), ICON.read_bytes())
         manager = contents / "Resources" / "ExtensionManager" / "manifest.json"
         self.assertEqual(manager.read_bytes(), (REPO / "Resources" / "ExtensionManager" / "manifest.json").read_bytes())

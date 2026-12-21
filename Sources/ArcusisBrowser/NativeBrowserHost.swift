@@ -404,6 +404,10 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
           context.engine.downloads.items(in: profileID).contains { $0.state == .downloading }
         } ?? false
       },
+      showSettings: { [weak self] in
+        // No profile: Settings receives nothing from the private window.
+        self?.settingsController?.show(for: nil)
+      },
       sourceProfileID: { [weak self] in
         self?.privateWindowSourceProfileID()
       })

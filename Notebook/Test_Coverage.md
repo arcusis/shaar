@@ -68,7 +68,7 @@ App tests live in `Tests/BrowserAppTests`, core tests in `Tests/BrowserCoreTests
 | Tidy tabs | `SidebarTidyTests` (site grouping fallback) | — |
 | Favorites | `BrowserFavoritesTests`, `WorkspaceFavoritesTests`, `WorkspaceCatalogTests`, `FavoriteCommandSearchTests`, `FavoriteConsentMatchingTests`, `FavoriteCommandActionTests`, `FavoriteSelectedPageTests`, `FavoriteStoreLifecycleTests`, `FavoriteWorkspaceStoreTests`, `ProfileFavoritesGridTests`, `SidebarFavoritesLayoutTests` | `NativeFavoritesProbe` |
 | Split view | `SessionSplitTests`, `SplitLayoutPresetTests`, `BrowserSplitStoreTests`, `SplitPageVisualTests` | — |
-| Command launcher and filters | `CommandLauncherTests`, `CommandSearchScaleTests`, `CommandSearchLimitTests`, `CommandLauncherStoreTests`, `CommandPanelSurfaceTests`, `CommandPanelVisualTests` | — |
+| Command launcher and filters | `CommandLauncherTests`, `CommandSearchScaleTests`, `CommandSearchLimitTests`, `CommandLauncherStoreTests`, `CommandPanelSurfaceTests`, `CommandPanelVisualTests`, `CommandPanelClickTests` | — |
 | Address input and search engines | `SearchEngineTests`, `BrowserPreferencesTests` | `NativeHostProbe` |
 | Copy clean link | `CleanLinkTests` | — |
 | Windows: placement, geometry, tab selection, drag region | `BrowserWorkspaceTests`, `BrowserWorkspaceStoreTests`, `NativeWindowPlacementTests`, `NativeTabSelectionTests`, `WindowDragRegionTests`, `ChromiumPageContainerHandoffTests` | `NativeWindowProbe`, `WindowClientProbe`, `NativeSelectionProbe` |

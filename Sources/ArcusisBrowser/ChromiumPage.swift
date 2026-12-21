@@ -134,6 +134,19 @@ final class ChromiumPageContainerView: NSView {
       .max { $0.selectionOrder < $1.selectionOrder }
   }
 
+  /// The tab whose page or docked developer tools contain `view`.
+  static func tabID(under view: NSView) -> UUID? {
+    sequence(first: view, next: \.superview).lazy
+      .compactMap { $0 as? ChromiumPageContainerView }.first?.shownTabID
+  }
+
+  static func dockedToolsHaveKeyboard(for tabID: UUID) -> Bool {
+    guard let container = latestLiveContainer(for: tabID), let page = container.pageView,
+      let responder = container.window?.firstResponder as? NSView
+    else { return false }
+    return responder.isDescendant(of: container) && !responder.isDescendant(of: page)
+  }
+
   private(set) weak var pageView: NSView?
   private var retainedPages: [UUID: NSView] = [:]
   private var shownTabID: UUID?

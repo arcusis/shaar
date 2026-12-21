@@ -60,6 +60,13 @@ The other jobs that collect crash reports use the same filter (#3851): the first
 
 A minidump (`.dmp`) holds raw memory and cannot be filtered, so none is published (#3971). When the localization probe crashes, `<case>-failure.json` records each Crashpad dump by case, size and time, next to the filtered crash report. As a second barrier, every step that uploads a directory first runs `scripts/ci_withhold_dumps.py`: it deletes minidumps, core files, raw `.ips` and `.crash` files, Crashpad databases and symbolic links, recognising dumps by content as well as by name, and lists what it deleted in `withheld-files.json`. The upload runs only if that step succeeded. It does not look inside archives; the two that CI uploads, the verification bundle and the shipping candidate, are packed from build output. `Tests/CIPipelineTests/test_published_memory_dumps.py` fails if a workflow uploads a directory without that step.
 
+A report has neither the arguments of the process nor the state of its folders, and the helper in #3953 dies before its threads are named. Two records fill that gap:
+
+- `returnAddress` of the crashed thread, as a position inside an image. The engine merges several checks into one trap, so the frames alone do not say which check failed. Disassemble the same engine build at that position to tell them apart.
+- In the receipt of `test-beforeunload-quit.py`, each case has `dataFolderRemoval` (when the test began and finished deleting its data folder) and `processesAfterRemoval` (type, parent, and whether the process was given a data folder). `crashedAt` inside the removal window means that the folder was disappearing at that moment.
+
+At quit the engine starts a helper, `--type=code-sign-clone-cleanup`, that deletes its temporary copy of the app. It is meant to outlive the app, writes its output to `/dev/null`, and is not given `--user-data-dir`. A runner that captures the app's output therefore does not wait for it, and a search for the data folder in the process list does not find it. It creates the default data folder under `HOME` if that is missing, which in most runners is inside the folder being deleted.
+
 Recording does not change a verdict: a fixture mode still passes when only a helper crashes. `quit-exit` and the standalone runners keep their own crash checks.
 
 ### Runners that join, and why

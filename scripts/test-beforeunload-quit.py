@@ -24,7 +24,8 @@ import time
 
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-from probe_runner import crash_names, receipt_output_path
+from ci_crash_reports import utc
+from probe_runner import crash_names, receipt_output_path, running_processes
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -121,6 +122,10 @@ def run_case(executable, framework, port, route, placement, locale, shots):
             shot = shots / locale / f"{route}-{placement}.png"
             shot.parent.mkdir(parents=True, exist_ok=True)
             shot.write_bytes(screenshot.read_bytes())
+        removal_started = time.time()
+    # A helper that outlives the app can meet this removal. Compare with crashedAt in the crash
+    # evidence (#3953). Processes are listed after it, so the check does not change the timing.
+    removal_ended = time.time()
     return {
         "route": route,
         "placement": placement,
@@ -131,6 +136,8 @@ def run_case(executable, framework, port, route, placement, locale, shots):
         "report": evidence,
         "screenshot": str(shot) if shot else None,
         "stderrTail": stderr[-2000:],
+        "dataFolderRemoval": {"startedAt": utc(removal_started), "endedAt": utc(removal_ended)},
+        "processesAfterRemoval": running_processes(executable.parents[2]),
         "passed": exit_code == 0 and bool(evidence and evidence.get("passed")) and shot is not None,
     }
 

@@ -11,7 +11,9 @@ from contextlib import contextmanager
 import errno
 import json
 from pathlib import Path
+import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -20,6 +22,7 @@ from typing import Iterator
 
 DEFAULT_CRASHES_DIR = Path.home() / "Library/Logs/DiagnosticReports"
 DEFAULT_CRASH_PREFIXES = ("Shaar", "ArcusisBrowser", "Chromium")
+PROCESS_TYPE = re.compile(r" --type=([a-z-]+)")
 
 
 def _remove_probe_directory(root: Path) -> None:
@@ -52,6 +55,22 @@ def probe_directory(*, prefix: str) -> Iterator[Path]:
         raise
     else:
         _remove_probe_directory(root)
+
+
+def running_processes(app: Path) -> list[dict]:
+    """The processes still running from this app bundle, without paths or other arguments."""
+    listing = subprocess.run(["ps", "-axww", "-o", "ppid=,command="], capture_output=True, text=True,
+                             errors="replace", check=False).stdout
+    processes = []
+    for line in listing.splitlines():
+        parent, _, command = line.strip().partition(" ")
+        if not command.lstrip().startswith(f"{app.resolve()}/"):
+            continue
+        process_type = PROCESS_TYPE.search(command)
+        processes.append({"type": process_type.group(1) if process_type else None,
+                          "hasDataFolderArgument": " --user-data-dir=" in command,
+                          "parentIsLaunchd": parent == "1"})
+    return processes
 
 
 def crash_paths(

@@ -33,7 +33,7 @@ allow_adhoc_libraries() {
 
 loads_cdm() {
   case "$(basename "$1")" in
-    "Chromium Helper.app"|"Chromium Helper (Aperitif).app") return 0 ;;
+    "Shaar Helper.app"|"Shaar Helper (Aperitif).app"|"Chromium Helper.app"|"Chromium Helper (Aperitif).app") return 0 ;;
     *) return 1 ;;
   esac
 }

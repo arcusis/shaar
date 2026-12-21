@@ -9,10 +9,25 @@
  #include "chrome/browser/chrome_browser_main.h"
  #include "chrome/browser/chrome_browser_main_extra_parts.h"
  #include "chrome/browser/chrome_content_browser_client.h"
-@@ -85,6 +87,46 @@
+@@ -92,6 +94,69 @@
+   std::string marker;
+   return base::ReadFileToString(root.Append(".arcusis-probe"), &marker) &&
           marker == "arcusis-engine-probe-v1\n";
- }
- 
++}
++
++// Chromium reads one --enable-features switch, so a test's features join the
++// engine's own list instead of replacing it.
++void AppendTestingFeatures(std::vector<std::string>& arguments,
++                           const std::string& features) {
++  for (std::string& existing : arguments) {
++    if (base::StartsWith(existing, "--enable-features=")) {
++      existing += "," + features;
++      return;
++    }
++  }
++  arguments.push_back("--enable-features=" + features);
++}
++
 +// SHAAR_ENGINE_TEST_SWITCHES is a whitespace-delimited list of switches. It is
 +// read only in verification mode and cannot override the engine's fixed args.
 +void AppendTestingSwitches(std::vector<std::string>& arguments) {
@@ -24,6 +39,7 @@
 +      raw_switches, " \t\r\n", base::TRIM_WHITESPACE,
 +      base::SPLIT_WANT_NONEMPTY);
 +  std::vector<std::string> validated_switches;
++  std::string features;
 +  for (const std::string& option : switches) {
 +    if (!base::StartsWith(option, "--") || option.size() <= 2)
 +      return;
@@ -33,6 +49,13 @@
 +                            "abcdefghijklmnopqrstuvwxyz0123456789-") !=
 +                            std::string::npos) {
 +      return;
++    }
++    if (name == "enable-features") {
++      if (!features.empty() || equals == std::string::npos ||
++          equals + 1 == option.size())
++        return;
++      features = option.substr(equals + 1);
++      continue;
 +    }
 +
 +    for (const std::string& existing : arguments) {
@@ -51,12 +74,12 @@
 +  }
 +  arguments.insert(arguments.end(), validated_switches.begin(),
 +                   validated_switches.end());
-+}
-+
++  if (!features.empty())
++    AppendTestingFeatures(arguments, features);
+ }
+ 
  shaar_error_code Fail(shaar_error_code code,
-                       const char* message,
-                       int32_t platform_code,
-@@ -251,6 +293,7 @@
+@@ -268,6 +333,7 @@
      // Private privacy fixtures use this synthetic tracker hostname with the
      // owned loopback server. Never send those requests to the public network.
      arguments.push_back("--host-resolver-rules=MAP trackertest.org 127.0.0.1");
@@ -66,16 +89,18 @@
      arguments.push_back("--lang=" + locale);
 --- a/chrome/browser/shaar/lifecycle/shaar_module_registry_unittest.cc
 +++ b/chrome/browser/shaar/lifecycle/shaar_module_registry_unittest.cc
-@@ -7,6 +7,8 @@
+@@ -6,7 +6,10 @@
+ #include "chrome/browser/shaar/lifecycle/shaar_lifecycle.h"
  
  #include <algorithm>
++#include <iterator>
  
 +#include "base/scoped_environment_variable_override.h"
 +#include "base/strings/string_util.h"
  #include "testing/gtest/include/gtest/gtest.h"
  #include "components/keep_alive_registry/keep_alive_registry.h"
  #include "components/keep_alive_registry/scoped_keep_alive.h"
-@@ -43,6 +45,40 @@
+@@ -67,6 +70,68 @@
    }
  }
  
@@ -111,6 +136,34 @@
 +                           return base::StartsWith(argument, "--vmodule=");
 +                         }),
 +            rejected.end());
++}
++
++TEST(ShaarLifecycleProbeTest, TestFeaturesJoinTheEngineFeatures) {
++  base::ScopedEnvironmentVariableOverride switches(
++      "SHAAR_ENGINE_TEST_SWITCHES",
++      "--enable-features=TestFeature:Delay/5s --enable-logging=stderr");
++  const auto production = shaar::lifecycle::ChromeMainArguments(
++      "/test/Shaar", "/tmp/prod", "en", false);
++  const auto verification = shaar::lifecycle::ChromeMainArguments(
++      "/test/Shaar", "/tmp/probe", "en", true);
++  const auto features = [](const std::vector<std::string>& arguments) {
++    std::vector<std::string> found;
++    std::copy_if(arguments.begin(), arguments.end(), std::back_inserter(found),
++                 [](const std::string& argument) {
++                   return base::StartsWith(argument, "--enable-features=");
++                 });
++    return found;
++  };
++  EXPECT_EQ(features(production),
++            std::vector<std::string>(
++                {"--enable-features=DocumentPipStandaloneWindow"}));
++  EXPECT_EQ(features(verification),
++            std::vector<std::string>(
++                {"--enable-features=DocumentPipStandaloneWindow,"
++                 "TestFeature:Delay/5s"}));
++  EXPECT_NE(std::find(verification.begin(), verification.end(),
++                      "--enable-logging=stderr"),
++            verification.end());
 +}
 +
  TEST(ShaarLifecycleProbeTest, ClosingDevToolsKeepsHostAliveUntilExplicitRelease) {

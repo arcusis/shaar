@@ -9,6 +9,7 @@
 #import "../ChromiumBridge/ChromiumMediaSession.h"
 #import "../ChromiumBridge/ChromiumShaarActivation.h"
 #import "../ChromiumBridge/ChromiumShaarPrivateSupport.h"
+#import "../ChromiumBridge/ChromiumShaarRuntimeInternal.h"
 #import <objc/runtime.h>
 
 #include <cstdlib>
@@ -512,6 +513,49 @@ NSDictionary *ARCProbePrintEventDispatch(NSDictionary *payload, uint32_t abiMino
   };
 }
 
+NSDictionary *ARCProbeTabActivationRequestDispatch(NSDictionary *payload, BOOL validOwner) {
+  ARCShaarRuntime *runtime = [ARCShaarRuntime new];
+  __block NSDictionary *received = nil;
+  runtime.onTabActivationRequest = ^(NSString *tabID, NSString *reason) {
+    received = @{@"tabID": tabID, @"reason": reason};
+  };
+  NSString *tabID = @"OWNED-TAB";
+  NSString *profileID = @"OWNED-PROFILE";
+  NSString *windowID = @"OWNED-WINDOW";
+  object_setIvar(runtime, class_getInstanceVariable(runtime.class, "_shaarTabs"),
+                 [@{tabID: [NSValue valueWithPointer:(void *)1]} mutableCopy]);
+  object_setIvar(runtime, class_getInstanceVariable(runtime.class, "_shaarTabProfiles"),
+                 [@{tabID: profileID} mutableCopy]);
+  object_setIvar(runtime, class_getInstanceVariable(runtime.class, "_shaarTabWindows"),
+                 [@{tabID: windowID} mutableCopy]);
+  NSMutableDictionary *eventPayload = [payload mutableCopy];
+  eventPayload[@"kind"] = @"activationRequested";
+  NSData *data = [NSJSONSerialization dataWithJSONObject:eventPayload options:0 error:nil];
+  NSString *eventWindow = validOwner ? windowID : @"FOREIGN-WINDOW";
+  shaar_event event = {};
+  event.size = sizeof(event);
+  event.kind = SHAAR_EVENT_TAB;
+  event.profile_id = {profileID.UTF8String, profileID.length};
+  event.window_id = {eventWindow.UTF8String, eventWindow.length};
+  event.tab_id = {tabID.UTF8String, tabID.length};
+  event.payload_json = {(const char *)data.bytes, data.length};
+  [runtime receiveEvent:&event];
+  return received ?: @{};
+}
+
+ARCRequestedWindowBounds *ARCProbeWindowRequestBounds(NSRect bounds, BOOL hasBounds,
+                                                      BOOL hasOrigin) {
+  shaar_window_request request = {};
+  request.size = sizeof(request);
+  request.has_bounds = hasBounds;
+  request.has_origin = hasOrigin;
+  request.x = static_cast<int32_t>(bounds.origin.x);
+  request.y = static_cast<int32_t>(bounds.origin.y);
+  request.width = static_cast<int32_t>(bounds.size.width);
+  request.height = static_cast<int32_t>(bounds.size.height);
+  return ARCWindowBoundsFromRequest(&request);
+}
+
 NSDictionary *ARCProbeShaarDevToolsURLDispatch(NSDictionary *payload, BOOL validOwner) {
   ARCShaarRuntime *runtime = [ARCShaarRuntime new];
   __block NSDictionary *received = nil;
@@ -869,11 +913,15 @@ static NSUInteger ProbeOcclusionState(id self, SEL _cmd) {
   return ((NSUInteger (*)(id, SEL))gOrigOcclusion)(self, _cmd);
 }
 
+static void ProbePostOcclusionChange(NSWindow *window) {
+  [NSNotificationCenter.defaultCenter
+      postNotificationName:NSWindowDidChangeOcclusionStateNotification object:window];
+}
+
 static void ProbeSetRendererVisible(NSWindow *window, BOOL visible) {
   if (!window || !gOrigIsVisible) return;
   gProbeForceVisible = visible;
-  [NSNotificationCenter.defaultCenter
-      postNotificationName:NSWindowDidChangeOcclusionStateNotification object:window];
+  ProbePostOcclusionChange(window);
 }
 
 static void ProbeActivateIgnoringOtherApps(id self, SEL _cmd, BOOL flag) {
@@ -937,6 +985,25 @@ static void ProbeEndHiddenInput(NSWindow *window) {
   gProbeKeepHidden = NO;
   gProbeHoldVisible = NO;
   ProbeHidePageWindow(window);
+}
+
+// Tells the engine again that the held window is visible. It takes no hold, so
+// callers can repeat it and still release once.
+static void ProbeShowHeldWindowAgain(NSWindow *window) {
+  if (gProbeVisibilityHolds <= 0 || !window || window != gProbeHiddenWindow) return;
+  gProbeForceVisible = YES;
+  ProbePostOcclusionChange(window);
+}
+
+NSInteger ARCProbeVisibilityHoldsForTesting(void) { return gProbeVisibilityHolds; }
+
+void ARCProbeSetVisibilityHoldForTesting(NSWindow *window, BOOL visible) {
+  if (visible) ProbeBeginHiddenInput(window);
+  else ProbeEndHiddenInput(window);
+}
+
+void ARCProbeShowHeldWindowAgainForTesting(NSWindow *window) {
+  ProbeShowHeldWindowAgain(window);
 }
 
 static void ProbeHostOrderWindow(id self, SEL _cmd, NSWindowOrderingMode place, NSInteger other) {
@@ -1547,6 +1614,13 @@ static void ProbePollPointer(ARCShaarRuntime *runtime, NSString *tabID, NSDictio
     ProbeSpin(0.05);
   }
 }
+- (void)probeShowRendererMetricsAgainForTabID:(NSString *)tabID {
+  if (![self isKindOfClass:ARCShaarRuntime.class] || !ProbeCaptureAllowed() || !tabID.length ||
+      !NSThread.isMainThread) {
+    return;
+  }
+  ProbeShowHeldWindowAgain([(ARCShaarRuntime *)self viewForTabID:tabID].window);
+}
 - (void)inspectorProbePointerInTabID:(NSString *)tabID selector:(NSString *)selector
                             frames:(NSArray<NSString *> *)frames click:(BOOL)click modifiers:(NSInteger)modifiers
                         completion:(void (^)(BOOL))completion {
@@ -2148,6 +2222,8 @@ static void ProbePollPointer(ARCShaarRuntime *runtime, NSString *tabID, NSDictio
 - (BOOL)supportsRendererCrashProbe { return NO; }
 - (BOOL)crashProbeTabID:(NSString *)tabID { return NO; }
 - (NSString *)probeKeepAliveState { return nil; }
+- (NSDictionary<NSString *, id> *)probePrivateRuntimeAudit { return nil; }
+- (uint32_t)probeEngineABIMinor { return 0; }
 @end
 
 static const NSInteger kProbePageDisableCommand = 62;
@@ -3226,5 +3302,32 @@ static void ProbeCancelNativeHold(ARCShaarRuntime *runtime, NSString *tabID,
   if (state(engine, &value, &native_error) != SHAAR_OK || !value.data) return nil;
   return [[NSString alloc] initWithBytes:value.data length:value.size
                                encoding:NSUTF8StringEncoding];
+}
+
+- (NSDictionary<NSString *, id> *)probePrivateRuntimeAudit {
+  if (!ProbeCaptureAllowed()) return nil;
+  void *library = ShaarProbeField<void *>(self, "_shaarLibrary");
+  shaar_engine *engine = ShaarProbeField<shaar_engine *>(self, "_shaarEngine");
+  if (!library || !engine) return nil;
+  using Audit = decltype(&shaar_test_private_runtime_audit);
+  Audit audit = reinterpret_cast<Audit>(dlsym(library, "shaar_test_private_runtime_audit"));
+  if (!audit) return nil;
+  shaar_bytes value = {};
+  shaar_error native_error = {};
+  native_error.size = sizeof(native_error);
+  if (audit(engine, &value, &native_error) != SHAAR_OK || !value.data || !value.size) return nil;
+  NSData *data = [NSData dataWithBytes:value.data length:value.size];
+  id parsed = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+  if (![parsed isKindOfClass:NSDictionary.class]) return nil;
+  NSDictionary *dict = parsed;
+  if (![dict[@"schemaVersion"] isEqual:@1]) return nil;
+  return dict;
+}
+
+- (uint32_t)probeEngineABIMinor {
+  void *library = ShaarProbeField<void *>(self, "_shaarLibrary");
+  if (!library) return 0;
+  auto minor = reinterpret_cast<decltype(&shaar_abi_minor)>(dlsym(library, "shaar_abi_minor"));
+  return minor ? minor() : 0;
 }
 @end

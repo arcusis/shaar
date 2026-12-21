@@ -17,12 +17,14 @@ namespace shaar::tab_lifecycle {
 
 // Facts the discard and freeze paths both refuse. Audible includes a tab
 // that played audio recently. Form entry is Chromium's HadFormInteraction
-// or HadUserEdits signal.
+// or HadUserEdits signal. Document picture-in-picture is a floating window the
+// page owns, which closes when its page sleeps.
 struct TabSleepSignals {
   bool visible = false;
   bool audible = false;
   bool capturing = false;
   bool form_entry = false;
+  bool document_picture_in_picture = false;
 };
 
 enum class TabDiscardReason {

@@ -37,14 +37,14 @@ final class EngineRequestedWindowProbe {
     -> (checks: [String], retained: UUID)
   {
     let request = host.events.onWindowRequest
-    host.events.onWindowRequest = { [weak self] profile, type, userGesture in
+    host.events.onWindowRequest = { [weak self] profile, type, userGesture, bounds in
       if self?.declineNextRequest == true {
         self?.declineNextRequest = false
         self?.declinedRequestSeen = true
         self?.observations.append(["declinedType": type, "userGesture": userGesture])
         return nil
       }
-      let result = request?(profile, type, userGesture)
+      let result = request?(profile, type, userGesture, bounds)
       self?.observations.append([
         "requestedType": type, "userGesture": userGesture,
         "managedWindow": result ?? "rejected",
@@ -74,9 +74,9 @@ final class EngineRequestedWindowProbe {
     let before = Set(host.contexts.keys)
     let snapshot = host.workspace.workspace
     try expect(
-      runtime.onWindowRequest?(UUID().uuidString, "normal", true) == nil
+      runtime.onWindowRequest?(UUID().uuidString, "normal", true, nil) == nil
         && runtime.onWindowRequest?(
-          alpha.store.session.selectedSpace.profileID.uuidString, "devtools", true)
+          alpha.store.session.selectedSpace.profileID.uuidString, "devtools", true, nil)
           == nil
         && host.workspace.workspace == snapshot,
       "managed window requests reject unknown profiles and unsupported types without model changes")

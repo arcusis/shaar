@@ -16,6 +16,15 @@ public enum WebsitePermissionKind: String, Sendable, CaseIterable {
   public var supportsOneTimeGrant: Bool { false }
 }
 
+/// User choice for a website permission sheet: allow, dismiss for now, or permanently block.
+public enum WebsitePermissionDecision: String, Equatable, Sendable {
+  case allow
+  case dismiss
+  case block
+
+  public var isAllowed: Bool { self == .allow }
+}
+
 public struct WebsitePermissionRequest: Identifiable, Equatable, Sendable {
   public let id: String
   public let profileID: UUID

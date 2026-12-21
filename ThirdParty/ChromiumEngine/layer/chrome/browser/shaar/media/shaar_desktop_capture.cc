@@ -97,8 +97,11 @@ void Cancel(std::string prompt_id) {
   if (found == Pending().end()) {
     return;
   }
-  NotifyDismissal(found->second, prompt_id);
-  Finish(prompt_id, base::unexpected(CaptureError::PERMISSION_DENIED_BY_USER));
+  PendingCapture pending = std::move(found->second);
+  Pending().erase(found);
+  NotifyDismissal(pending, prompt_id);
+  std::move(pending.callback)
+      .Run(base::unexpected(CaptureError::PERMISSION_DENIED_BY_USER));
 }
 
 bool IsCurrent(const PendingCapture& pending) {

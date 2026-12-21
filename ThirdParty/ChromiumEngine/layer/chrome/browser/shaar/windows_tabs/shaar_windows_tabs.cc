@@ -22,12 +22,131 @@
 #include "chrome/browser/ui/browser_window/public/desktop_browser_window_capabilities.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
+#include "third_party/blink/public/mojom/window_features/window_features.mojom.h"
+#include "ui/gfx/geometry/rect.h"
+#include "url/gurl.h"
+#include "url/url_constants.h"
 
 namespace shaar::windows_tabs {
 
 bool ShouldEmitTabActivation(const TabStripSelectionChange& selection) {
   return selection.active_tab_changed() && !selection.selected_tabs_were_removed &&
          selection.new_contents;
+}
+
+std::optional<RequestedWindowBounds> PopupBounds(
+    WindowOpenDisposition disposition,
+    const blink::mojom::WindowFeatures& features) {
+  const gfx::Rect& bounds = features.bounds;
+  if (disposition != WindowOpenDisposition::NEW_POPUP || bounds.IsEmpty())
+    return std::nullopt;
+  // Chromium has already moved the bounds onto the screen, below the menu bar,
+  // so only the page's own flags tell a position from the default.
+  return RequestedWindowBounds{
+      .x = bounds.x(),
+      .y = bounds.y(),
+      .width = bounds.width(),
+      .height = bounds.height(),
+      .has_origin = features.has_x || features.has_y};
+}
+
+bool IsTabDisposition(WindowOpenDisposition disposition) {
+  return disposition != WindowOpenDisposition::NEW_PICTURE_IN_PICTURE;
+}
+
+bool IsAllowedPrivateAdoptionURL(const GURL& url) {
+  if (url.is_empty())
+    return true;
+  if (!url.is_valid())
+    return false;
+  const std::string& spec = url.spec();
+  if (std::any_of(spec.begin(), spec.end(),
+                  [](unsigned char c) { return c <= 0x20 || c == 0x7f; })) {
+    return false;
+  }
+  if (url.SchemeIsHTTPOrHTTPS())
+    return !url.host().empty();
+  if (url.SchemeIs(url::kBlobScheme)) {
+    const GURL inner(url.GetContentPiece());
+    return inner.is_valid() && inner.SchemeIsHTTPOrHTTPS() &&
+           !inner.host().empty() && !inner.has_username() &&
+           !inner.has_password() && inner.path().size() > 1 &&
+           inner.path().front() == '/';
+  }
+  return spec == "about:blank";
+}
+
+TabAdoptionAction DecidePageAdoptionAction(shaar_window_kind kind,
+                                           WindowOpenDisposition disposition,
+                                           bool /*user_gesture*/,
+                                           const GURL& target_url,
+                                           const GURL& visible_url,
+                                           bool has_destination_browser,
+                                           bool has_event_callback) {
+  if (!IsTabDisposition(disposition))
+    return TabAdoptionAction::kLeaveToChromium;
+  if (!has_destination_browser || !has_event_callback)
+    return TabAdoptionAction::kCloseImmediately;
+  if (kind == SHAAR_WINDOW_PRIVATE &&
+      (!IsAllowedPrivateAdoptionURL(target_url) ||
+       !IsAllowedPrivateAdoptionURL(visible_url))) {
+    return TabAdoptionAction::kCloseImmediately;
+  }
+  return disposition == WindowOpenDisposition::NEW_BACKGROUND_TAB
+             ? TabAdoptionAction::kAdoptBackground
+             : TabAdoptionAction::kAdoptForeground;
+}
+
+TabAdoptionAction DecideEngineCreatedTabAction(
+    std::optional<shaar_window_kind> kind,
+    const GURL& visible_url,
+    const GURL& pending_url,
+    bool has_opener,
+    bool is_active_contents,
+    bool has_event_callback) {
+  if (!kind || !has_opener || !has_event_callback)
+    return TabAdoptionAction::kCloseImmediately;
+  if (*kind == SHAAR_WINDOW_PRIVATE &&
+      (!IsAllowedPrivateAdoptionURL(visible_url) ||
+       !IsAllowedPrivateAdoptionURL(pending_url))) {
+    return TabAdoptionAction::kCloseImmediately;
+  }
+  return is_active_contents ? TabAdoptionAction::kAdoptForeground
+                            : TabAdoptionAction::kAdoptBackground;
+}
+
+bool CanAdoptRegularEngineCreatedTab(bool has_opener, bool has_known_profile) {
+  return has_opener || has_known_profile;
+}
+
+bool TabStripWillBeEmptyAfterDestroy(const TabStripModel* model,
+                                     const content::WebContents* destroying) {
+  if (!model)
+    return true;
+  const int count = model->count();
+  if (count == 0)
+    return true;
+  return count == 1 && destroying && model->GetWebContentsAt(0) == destroying;
+}
+
+std::string FormatPrivateRuntimeAuditJSON(
+    const PrivateRuntimeAuditSnapshot& snapshot) {
+  std::string json = "{\"schemaVersion\":1,\"hasPrimaryOTR\":";
+  json += snapshot.has_primary_otr ? "true" : "false";
+  json += ",\"otrProfileCount\":";
+  json += std::to_string(snapshot.otr_profile_count);
+  json += ",\"otrBrowserCount\":";
+  json += std::to_string(snapshot.otr_browser_count);
+  json += ",\"otrTabStripWebContentsCount\":";
+  json += std::to_string(snapshot.otr_tab_strip_web_contents_count);
+  json += ",\"otrWebContentsCount\":";
+  json += std::to_string(snapshot.otr_web_contents_count);
+  json += ",\"otrRenderProcessHostCount\":";
+  json += std::to_string(snapshot.otr_render_process_host_count);
+  json += ",\"otrLiveRendererProcessCount\":";
+  json += std::to_string(snapshot.otr_live_renderer_process_count);
+  json += "}";
+  return json;
 }
 
 namespace {
@@ -131,13 +250,10 @@ void BrowserTabRegistryImpl::UnbindTab(shaar_engine* engine,
   });
 }
 
-void BrowserTabRegistryImpl::UnbindBrowser(shaar_engine* engine,
-                                           shaar_window* window,
-                                           Browser* browser) {
-  auto* state = FindWindowState(engine, window);
+void BrowserTabRegistryImpl::DetachBrowserBindings(WindowState* state,
+                                                   Browser* browser) {
   if (!state || !browser)
     return;
-  state->pending_closes.erase(browser);
   std::erase_if(state->browsers_by_profile,
                 [browser](const auto& entry) { return entry.second == browser; });
   if (state->browser == browser)
@@ -155,6 +271,43 @@ void BrowserTabRegistryImpl::UnbindBrowser(shaar_engine* engine,
       state->active_profile_id = id;
     }
   }
+}
+
+void BrowserTabRegistryImpl::UnbindBrowser(shaar_engine* engine,
+                                           shaar_window* window,
+                                           Browser* browser) {
+  auto* state = FindWindowState(engine, window);
+  if (!state || !browser)
+    return;
+  const bool retired = retired_browsers_.contains(browser);
+  if (retired) {
+    bool owned = state->browser == browser || state->active_browser == browser;
+    if (!owned) {
+      for (const auto& [id, registered] : state->browsers_by_profile) {
+        if (registered == browser) {
+          owned = true;
+          break;
+        }
+      }
+    }
+    if (owned)
+      state->draining_browsers.insert(browser);
+  } else {
+    state->pending_closes.erase(browser);
+    state->draining_browsers.erase(browser);
+  }
+  DetachBrowserBindings(state, browser);
+}
+
+void BrowserTabRegistryImpl::CompleteBrowserClose(shaar_engine* engine,
+                                                  shaar_window* window,
+                                                  Browser* browser) {
+  auto* state = FindWindowState(engine, window);
+  if (!state || !browser)
+    return;
+  state->pending_closes.erase(browser);
+  state->draining_browsers.erase(browser);
+  DetachBrowserBindings(state, browser);
 }
 
 void BrowserTabRegistryImpl::RetireClosingBrowser(Browser* browser) {
@@ -184,6 +337,21 @@ bool BrowserTabRegistryImpl::BrowserHasBoundTabs(Browser* browser) const {
     if (entry.browser == browser)
       return true;
   return false;
+}
+
+bool BrowserTabRegistryImpl::HasBoundTabForBrowser(
+    Browser* browser, content::WebContents* contents) const {
+  if (!browser || !contents)
+    return false;
+  for (const auto& entry : tabs_)
+    if (entry.browser == browser && entry.contents == contents)
+      return true;
+  return false;
+}
+
+bool BrowserTabRegistryImpl::ShouldRetireBrowserOnTabDestroy(
+    Browser* browser, bool tab_strip_empty) const {
+  return browser && !BrowserHasBoundTabs(browser) && tab_strip_empty;
 }
 
 bool BrowserTabRegistryImpl::IsClosingBrowser(Browser* browser) const {
@@ -241,6 +409,9 @@ bool BrowserTabRegistryImpl::BeginWindowClose(shaar_engine* engine,
   if (state->browser)
     state->pending_closes.insert(state->browser);
   for (const auto& [id, browser] : state->browsers_by_profile)
+    if (browser)
+      state->pending_closes.insert(browser);
+  for (Browser* browser : state->draining_browsers)
     if (browser)
       state->pending_closes.insert(browser);
   return true;
@@ -528,13 +699,13 @@ void BrowserTabRegistryImpl::BindTab(shaar_engine* engine,
 
 void BrowserTabRegistryImpl::UnbindWindow(shaar_engine* engine,
                                           shaar_window* window) {
-  ReleasePageHost(window);
   std::erase_if(tabs_, [engine, window](const TabEntry& entry) {
     return entry.engine == engine && entry.window == window;
   });
   std::erase_if(windows_, [engine, window](const WindowState& entry) {
     return entry.engine == engine && entry.handle == window;
   });
+  ReleasePageHost(window);
 }
 
 shaar_engine* BrowserTabRegistryImpl::FindWindowOwner(

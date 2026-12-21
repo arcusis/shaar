@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import ChromiumBridge
 import Testing
 
 @testable import ArcusisBrowser
@@ -38,4 +39,54 @@ import Testing
 
   #expect(secondary.contains(frame))
   #expect(frame == NSRect(x: 2300, y: 100, width: 900, height: 650))
+}
+
+private let popupChrome = NSSize(width: 16, height: 48)
+private let display = NSRect(x: 0, y: 80, width: 1600, height: 890)
+private let displayTop: CGFloat = 1000
+
+private func popupFrame(
+  _ width: CGFloat, _ height: CGFloat, at origin: NSPoint? = nil, source: NSRect? = nil,
+  screens: [NSRect] = [display]
+) -> NSRect {
+  NativeWindowPlacement.popupFrame(
+    ARCRequestedWindowBounds(
+      contentSize: NSSize(width: width, height: height), hasOrigin: origin != nil,
+      origin: origin ?? .zero),
+    chrome: popupChrome, source: source, screens: screens, primaryDisplayTop: displayTop)
+}
+
+@Test func popupGetsItsPageSizePlusWindowChromeAtTheCornerThePageNamed() {
+  let frame = popupFrame(360, 600, at: NSPoint(x: 200, y: 150))
+  #expect(frame == NSRect(x: 200, y: 1000 - 150 - 648, width: 376, height: 648))
+}
+
+@Test func popupWithoutAPositionOpensBesideTheWindowItCameFrom() {
+  let source = NSRect(x: 100, y: 150, width: 1200, height: 780)
+  let frame = popupFrame(480, 400, source: source)
+  #expect(frame.minX == 122 && frame.maxY == source.maxY - 22)
+  #expect(frame.size == NSSize(width: 496, height: 448))
+}
+
+@Test func popupWithoutAPositionOrSourceOpensAtTheScreenCorner() {
+  let frame = popupFrame(480, 400)
+  #expect(frame.minX == display.minX + 22 && frame.maxY == display.maxY - 22)
+}
+
+@Test func popupIsKeptWholeOnItsScreen() {
+  #expect(popupFrame(9000, 9000, at: .zero) == display)
+  let offscreen = popupFrame(360, 600, at: NSPoint(x: 5000, y: 5000))
+  #expect(display.contains(offscreen))
+  #expect(offscreen.size == NSSize(width: 376, height: 648))
+}
+
+@Test func popupOpensOnTheSecondDisplayThePageNamed() {
+  let second = NSRect(x: 1600, y: 0, width: 1200, height: 900)
+  let frame = popupFrame(360, 600, at: NSPoint(x: 1700, y: 200), screens: [display, second])
+  #expect(frame == NSRect(x: 1700, y: 152, width: 376, height: 648))
+}
+
+@Test func popupPlacementSurvivesMissingScreens() {
+  let frame = popupFrame(360, 600, screens: [])
+  #expect(frame.size == NSSize(width: 376, height: 648))
 }

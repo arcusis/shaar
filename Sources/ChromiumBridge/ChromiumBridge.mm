@@ -11,6 +11,7 @@
 #include <errno.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include "../../ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/public/shaar_engine.h"
 
 static NSBundle *ARCSelectedBridgeBundle;
 static NSString *ARCBridgeLanguage = @"en";
@@ -84,10 +85,27 @@ BOOL ARCReservedBrowserShortcut(NSString *key, NSEventModifierFlags modifiers) {
 - (void)resolveWebsiteMediaRequestID:(NSString *)requestID accepted:(BOOL)accepted
                        audioDeviceID:(NSString *)audioDeviceID
                        videoDeviceID:(NSString *)videoDeviceID {}
+- (void)resolveWebsitePermissionRequestID:(NSString *)requestID decision:(NSString *)decision
+                            audioDeviceID:(NSString *)audioDeviceID
+                            videoDeviceID:(NSString *)videoDeviceID {
+  [self resolveWebsiteMediaRequestID:requestID accepted:[decision isEqualToString:@"allow"]
+                       audioDeviceID:audioDeviceID videoDeviceID:videoDeviceID];
+}
 
 - (BOOL)websiteMediaDeviceChoiceSupported { return NO; }
 - (BOOL)ignoredSaveOffersSupported { return NO; }
 - (BOOL)quitWithoutBeforeUnloadPrompts { return NO; }
+- (BOOL)automationSupported { return NO; }
+
+- (void)automationCall:(NSString *)method params:(NSDictionary *)params tabID:(NSString *)tabID
+             profileID:(NSString *)profileID windowID:(NSString *)windowID
+            completion:(void (^)(NSDictionary<NSString *, id> *, NSError *))completion {
+  if (completion) {
+    completion(nil, [NSError errorWithDomain:@"org.arcusis.shaar.engine.devtools"
+                                        code:SHAAR_UNSUPPORTED_CAPABILITY
+                                    userInfo:@{NSLocalizedDescriptionKey: @"Automation is unavailable."}]);
+  }
+}
 
 - (void)discardTabID:(NSString *)tabID {}
 

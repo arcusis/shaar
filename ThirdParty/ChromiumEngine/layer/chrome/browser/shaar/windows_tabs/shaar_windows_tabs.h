@@ -16,7 +16,9 @@
 
 #include "base/files/file_path.h"
 #include "chrome/browser/shaar/engine/shaar_engine_context.h"
+#include "chrome/browser/shaar/engine/shaar_event_bridge.h"
 #include "content/public/browser/save_page_type.h"
+#include "third_party/blink/public/mojom/window_features/window_features.mojom-forward.h"
 #include "ui/base/window_open_disposition.h"
 
 class TabStripModel;
@@ -24,6 +26,7 @@ class Browser;
 class GURL;
 class Profile;
 namespace content {
+class RenderWidgetHost;
 class WebContents;
 }
 struct TabStripSelectionChange;
@@ -40,11 +43,176 @@ std::optional<content::SavePageType> ToSavePageType(
 // NUL, absolute, free of `..` and not a directory path; otherwise nothing.
 std::optional<base::FilePath> ValidSavePagePath(shaar_bytes path);
 
+// The bounds of a page's popup request. Nothing without both a width and a
+// height, which Chromium reads as "use the default size".
+std::optional<RequestedWindowBounds> PopupBounds(
+    WindowOpenDisposition disposition,
+    const blink::mojom::WindowFeatures& features);
+
+// Document Picture-in-Picture is not a tab. Chromium's own floating window
+// takes it, for regular and private openers alike.
+bool IsTabDisposition(WindowOpenDisposition disposition);
+
+// Web addresses (http, https, http/https-origin blob:, about:blank, or initial
+// empty URL) may be adopted as private tabs; local file, data, and other
+// non-web schemes are closed.
+bool IsAllowedPrivateAdoptionURL(const GURL& url);
+
+enum class TabAdoptionAction {
+  kAdoptForeground,
+  kAdoptBackground,
+  kCloseImmediately,
+  kLeaveToChromium,
+};
+
+// Decides how AdoptPageWebContents handles a page-created WebContents.
+// Chromium's PopupBlockerTabHelper enforces popup blocking before
+// AddNewContents, so pages reaching this point are adopted regardless of
+// `user_gesture`.
+TabAdoptionAction DecidePageAdoptionAction(shaar_window_kind kind,
+                                           WindowOpenDisposition disposition,
+                                           bool user_gesture,
+                                           const GURL& target_url,
+                                           const GURL& visible_url,
+                                           bool has_destination_browser,
+                                           bool has_event_callback);
+
+// Decides how AdoptEngineCreatedTab handles a WebContents inserted into a
+// managed Browser's TabStripModel.
+TabAdoptionAction DecideEngineCreatedTabAction(
+    std::optional<shaar_window_kind> kind,
+    const GURL& visible_url,
+    const GURL& pending_url,
+    bool has_opener,
+    bool is_active_contents,
+    bool has_event_callback);
+
+// True when a regular window can adopt an engine-created tab (either via a live
+// opener tab or via a known profile mapped to the Browser in an empty window).
+bool CanAdoptRegularEngineCreatedTab(bool has_opener, bool has_known_profile);
+
+// True when the TabStripModel has no remaining WebContents besides `destroying`.
+bool TabStripWillBeEmptyAfterDestroy(const TabStripModel* model,
+                                     const content::WebContents* destroying);
+
+// Numeric-only snapshot of off-the-record browser runtime counts.
+struct PrivateRuntimeAuditSnapshot {
+  bool has_primary_otr = false;
+  int otr_profile_count = 0;
+  int otr_browser_count = 0;
+  int otr_tab_strip_web_contents_count = 0;
+  int otr_web_contents_count = 0;
+  int otr_render_process_host_count = 0;
+  int otr_live_renderer_process_count = 0;
+};
+
+std::string FormatPrivateRuntimeAuditJSON(
+    const PrivateRuntimeAuditSnapshot& snapshot);
+
 bool AdoptPageWebContents(content::WebContents* source,
                           std::unique_ptr<content::WebContents>* contents,
                           const GURL& target_url,
                           WindowOpenDisposition disposition,
+                          const blink::mojom::WindowFeatures& window_features,
                           bool user_gesture);
+
+// Maximum number of external dropped file paths accepted per unhandled drop,
+// matching `IncomingFileOpenPolicy.maximumFiles`.
+inline constexpr size_t kMaxUnhandledFileDropCount = 64;
+
+// Classification for local file link opens (OpenURLFromTab / AddNewContents).
+enum class LocalFileLinkDecision {
+  kNotApplicable,
+  kAllowInCurrentTab,
+  kRouteToAppForeground,
+  kRouteToAppBackground,
+  kBlock,
+};
+
+LocalFileLinkDecision ClassifyLocalFileLinkOpen(
+    bool is_regular_non_otr,
+    const GURL& source_committed_url,
+    const GURL& target_url,
+    WindowOpenDisposition disposition,
+    GURL* normalized_target_url = nullptr);
+
+// Single-use, widget-bound, navigation/close-invalidated browser-side state
+// for an in-flight external OS file drop awaiting a renderer reply.
+class PendingExternalFileDropGate {
+ public:
+  PendingExternalFileDropGate();
+  PendingExternalFileDropGate(const PendingExternalFileDropGate&) = delete;
+  PendingExternalFileDropGate& operator=(const PendingExternalFileDropGate&) =
+      delete;
+  ~PendingExternalFileDropGate();
+
+  uint64_t Register(const void* target_widget,
+                    std::vector<base::FilePath> dropped_files);
+  void Invalidate();
+  // Invalidates pending state only when a navigation starts in the primary
+  // main frame or in the local root frame owning the widget that received the
+  // drop; same-process and unrelated subframe navigations leave the pending
+  // drop active.
+  void OnNavigationStarted(bool is_primary_main_frame,
+                           bool navigating_frame_is_local_root,
+                           const void* navigating_widget);
+  std::optional<std::vector<base::FilePath>> Consume(
+      const void* target_widget,
+      uint64_t drop_token,
+      bool unhandled_file_drop);
+  bool HasPending() const { return pending_.has_value(); }
+
+ private:
+  struct Entry {
+    uint64_t token = 0;
+    const void* target_widget = nullptr;
+    std::vector<base::FilePath> dropped_files;
+  };
+
+  uint64_t next_token_ = 0;
+  std::optional<Entry> pending_;
+};
+
+// Lexically validates browser-captured OS file paths (capped at
+// kMaxUnhandledFileDropCount) without blocking filesystem I/O on the UI thread,
+// keeping paths whose file:// URLs pass shaar::navigation::IsAllowedLocalFileURL.
+std::vector<std::string> FilterUnhandledExternalFileDropURLs(
+    const std::vector<base::FilePath>& dropped_files);
+
+// Serializes the SHAAR_EVENT_TAB payload for unhandled_file_drop, or returns
+// std::nullopt when no valid URLs remain.
+std::optional<std::string> BuildUnhandledFileDropPayload(
+    const std::vector<std::string>& urls,
+    bool foreground = true);
+
+// Emits one SHAAR_EVENT_TAB (`kind: "unhandled_file_drop"`) for an unhandled
+// external OS file drop on a live regular (non-private, non-OTR) Shaar tab.
+void HandleUnhandledExternalFileDrop(
+    content::WebContents* web_contents,
+    const std::vector<base::FilePath>& dropped_files);
+
+// Handles file: URL requests in BrowserWebContentsDelegate::OpenURLFromTab.
+// Returns true when Shaar handled or blocked the request (caller returns
+// nullptr), or false to allow an in-tab file: -> file: navigation.
+bool HandleFileOpenURLFromTab(content::WebContents* source,
+                              const GURL& target_url,
+                              WindowOpenDisposition disposition);
+
+// Browser-side lifecycle hooks called via WebContentsDelegate from WebDragDest.
+uint64_t RegisterPendingExternalFileDrop(
+    content::WebContents* web_contents,
+    content::RenderWidgetHost* target_rwh,
+    std::vector<base::FilePath> dropped_files);
+void CompletePendingExternalFileDrop(content::WebContents* web_contents,
+                                     content::RenderWidgetHost* target_rwh,
+                                     uint64_t drop_token,
+                                     bool unhandled_file_drop);
+void CancelPendingExternalFileDrop(content::WebContents* web_contents);
+
+// Back to Tab in a Document Picture-in-Picture window activates the opener.
+// Chromium can only activate its hidden browser, so the app is asked to bring
+// the tab forward.
+void RequestPictureInPictureOpener(content::WebContents* contents);
 
 struct SelectedRegularTab {
   shaar_engine* engine;
@@ -93,6 +261,7 @@ class BrowserTabRegistryImpl final : public shaar::BrowserTabRegistry {
     std::unordered_map<std::string, Browser*> browsers_by_profile;
     bool closing = false;
     std::unordered_set<Browser*> pending_closes;
+    std::unordered_set<Browser*> draining_browsers;
   };
   Browser* FindBrowser(shaar_engine*, shaar_window*) override;
   Browser* FindBrowserForProfile(shaar_engine*, shaar_window*,
@@ -135,9 +304,13 @@ class BrowserTabRegistryImpl final : public shaar::BrowserTabRegistry {
   bool ReserveTab(shaar_engine*, shaar_window*, shaar_tab*, std::string id);
   void UnbindTab(shaar_engine*, shaar_window*, shaar_tab*);
   void UnbindBrowser(shaar_engine*, shaar_window*, Browser*);
-  // Drops every window's reference. Pointer identity only: safe after free.
+  void CompleteBrowserClose(shaar_engine*, shaar_window*, Browser*);
+  // Drops every window's active reference while waiting for OnBrowserClosed.
+  // Pointer identity only: safe after free.
   void RetireClosingBrowser(Browser*);
   bool BrowserHasBoundTabs(Browser*) const;
+  bool HasBoundTabForBrowser(Browser*, content::WebContents*) const;
+  bool ShouldRetireBrowserOnTabDestroy(Browser*, bool tab_strip_empty) const;
   bool IsClosingBrowser(Browser*) const;
   // Retires a still-live cached Browser once unload has started. The first
   // call must happen while the object is alive; later calls only compare.
@@ -162,6 +335,7 @@ class BrowserTabRegistryImpl final : public shaar::BrowserTabRegistry {
   shaar_window* FindTabWindow(shaar_tab*) const;
 
  private:
+  void DetachBrowserBindings(WindowState* state, Browser* browser);
   struct TabEntry {
     shaar_engine* engine;
     shaar_window* window;
@@ -198,6 +372,15 @@ bool ApplyPlacement(TabStripModel* model,
                     const std::unordered_map<std::string,
                                              content::WebContents*>& current_tabs,
                     const std::vector<std::string>& pinned_ids);
+
+// Test hooks for verifying lifecycle cleanup re-entrancy without real windows.
+void SetWindowProfileIDForTesting(shaar_window* window, std::string profile_id);
+void FinalizeWindowForTesting(shaar_window* window);
+uint64_t RegisterTabForTesting(shaar_engine* engine,
+                               shaar_window* window,
+                               std::string profile_id,
+                               std::string tab_id);
+void CleanupTabForTesting(uint64_t serial);
 
 }  // namespace shaar::windows_tabs
 

@@ -46,6 +46,7 @@ final class PrivateWindowProbe {
   private var privateNavigationAudit: [String: Any] = [:]
   private var privateNavigationTrace: [[String: Any]] = []
   private var privateDiskArtifactAudit: [String: Any] = [:]
+  private var privateRuntimeAudit: [String: Any] = [:]
   private var privateWindowContexts: [String: String] = [:]
   private var privateContexts: [String] = []
   private var expectedPrivateCallbackOwners: [String: String] = [:]
@@ -471,11 +472,13 @@ final class PrivateWindowProbe {
     checks["normalSelectionUnchanged"] = normalSelectionRetained()
     checks["normalHistoryExcludesPrivateVisitsAfterClose"] = try await history(
       sourceA, excludes: "private-window-\(marker)", retaining: normalPath)
+    let fixtureRuntimeAuditCleared = await waitForPrivateRuntimeAuditCleared()
     checks["cleanupChildrenClosed"] = privateWindows.isEmpty && privateContexts.isEmpty
     checks["cleanupContextsRetired"] =
       runtime.privateProbeAudit(forContextID: contextA) == nil
       && runtime.privateProbeAudit(forContextID: contextB) == nil
       && runtime.privateProbeAudit(forContextID: contextC) == nil
+      && fixtureRuntimeAuditCleared
     let product = try await PrivateProductHostProbe(
       runtime: runtime, root: root, fixture: fixture, phase: phase,
       runID: runID, normalSession: normalSession, sourceA: sourceA, sourceB: sourceB
@@ -489,10 +492,12 @@ final class PrivateWindowProbe {
     productRendererCaptureOutcome = product.rendererCaptureOutcome
     productSmokeDiagnostics = product.smokeDiagnostics
     productLifecycleBlocker = product.lifecycleBlocker
+    let productRuntimeAuditCleared = await waitForPrivateRuntimeAuditCleared()
     checks["productPrivateWindowCloseLeavesNoData"] =
       checks["productNormalHistoryExcludesPrivateVisit"] == true
       && checks["productWorkspaceBytesUnchangedAfterClose"] == true
       && checks["productFinalCloseReleasesOwners"] == true
+      && productRuntimeAuditCleared
     privateDiskArtifactAudit = auditPrivateDiskArtifacts()
     checks["productPrivateWindowCloseLeavesNoData"] =
       checks["productPrivateWindowCloseLeavesNoData"] == true
@@ -504,6 +509,77 @@ final class PrivateWindowProbe {
       throw PrivateWindowFailure("Private window fixture failed required checks: \(failed).")
     }
     return Self.checkNames.map { "Private fixture: \($0)" }
+  }
+
+  static let privateRuntimeAuditRequiredABIMinor: UInt32 = 29
+
+  static func privateRuntimeAuditOutcome(
+    abiMinor: UInt32, audit: [String: Any]?
+  ) -> (passed: Bool, record: [String: Any]) {
+    guard let audit else {
+      let required = abiMinor >= privateRuntimeAuditRequiredABIMinor
+      return (
+        !required,
+        [
+          "available": false,
+          "required": required,
+          "engineABIMinor": Int(abiMinor),
+        ]
+      )
+    }
+    return (privateRuntimeAuditIsClear(audit), audit)
+  }
+
+  static func waitForPrivateRuntimeAuditCleared(
+    abiMinor: UInt32,
+    maxAttempts: Int = 40,
+    pollDelay: Duration = .milliseconds(50),
+    fetch: () -> [String: Any]?
+  ) async -> (passed: Bool, record: [String: Any]) {
+    guard let initial = fetch() else {
+      return privateRuntimeAuditOutcome(abiMinor: abiMinor, audit: nil)
+    }
+    var latest = initial
+    let attempts = max(1, maxAttempts)
+    for attempt in 0..<attempts {
+      if attempt > 0 {
+        try? await Task.sleep(for: pollDelay)
+        guard let next = fetch() else {
+          return privateRuntimeAuditOutcome(abiMinor: abiMinor, audit: nil)
+        }
+        latest = next
+      }
+      if privateRuntimeAuditIsClear(latest) {
+        return (true, latest)
+      }
+    }
+    return (privateRuntimeAuditIsClear(latest), latest)
+  }
+
+  private func waitForPrivateRuntimeAuditCleared() async -> Bool {
+    let abiMinor = runtime.probeEngineABIMinor()
+    let outcome = await Self.waitForPrivateRuntimeAuditCleared(abiMinor: abiMinor) {
+      runtime.probePrivateRuntimeAudit()
+    }
+    privateRuntimeAudit = outcome.record
+    return outcome.passed
+  }
+
+  static func privateRuntimeAuditIsClear(_ audit: [String: Any]) -> Bool {
+    guard let hasPrimary = audit["hasPrimaryOTR"] as? NSNumber,
+      CFGetTypeID(hasPrimary) == CFBooleanGetTypeID(),
+      !hasPrimary.boolValue
+    else { return false }
+    let countKeys = [
+      "otrProfileCount", "otrBrowserCount", "otrTabStripWebContentsCount",
+      "otrWebContentsCount", "otrRenderProcessHostCount", "otrLiveRendererProcessCount",
+    ]
+    return countKeys.allSatisfy { key in
+      guard let value = audit[key] as? NSNumber,
+        CFGetTypeID(value) != CFBooleanGetTypeID()
+      else { return false }
+      return value.intValue == 0
+    }
   }
 
   private func cleanupOwnedObjects() async {
@@ -1203,6 +1279,7 @@ final class PrivateWindowProbe {
       "productRendererCaptureOutcome": productRendererCaptureOutcome,
       "productSmokeDiagnostics": productSmokeDiagnostics,
       "privateDiskArtifactAudit": privateDiskArtifactAudit,
+      "privateRuntimeAudit": privateRuntimeAudit,
       "privateNavigationAudit": privateNavigationAudit,
       "productLifecycleBlocker": productLifecycleBlocker ?? "",
       "cleanup": [

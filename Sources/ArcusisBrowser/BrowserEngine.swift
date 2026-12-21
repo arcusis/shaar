@@ -51,6 +51,8 @@ final class BrowserEngine {
   var onNativeWindowLost: (() -> Void)?
   /// A page asks whether to leave while the app quits; the window should come forward.
   var onQuitPromptPresented: (() -> Void)?
+  /// Overrides default handling of unhandled external OS file drops on regular windows.
+  var onUnhandledFileDrop: (([URL], Bool) -> Void)?
   var inspectors: [UUID: InspectorModel] = [:]
   var developerModels: [UUID: DeveloperPageModel] = [:]
   var developmentPages: [UUID: DevelopmentPage] = [:]
@@ -123,6 +125,7 @@ final class BrowserEngine {
   @ObservationIgnored var memoryPressureSource: DispatchSourceMemoryPressure?
   @ObservationIgnored var suspensionTask: Task<Void, Never>?
   @ObservationIgnored private var delayedRefreshTasks: [UUID: Task<Void, Never>] = [:]
+  @ObservationIgnored private var unhandledFileDropTasks: [UUID: Task<Void, Never>] = [:]
   @ObservationIgnored var onProfileLoaded: ((UUID) -> Void)?
   var onHTMLFullscreenChanged: ((Bool) -> Void)? {
     get { store?.onHTMLFullscreenChanged }
@@ -135,6 +138,7 @@ final class BrowserEngine {
     let privateTabID: UUID?
   }
   @ObservationIgnored private var approvedSessionPermissions: Set<ApprovedPermissionKey> = []
+  @ObservationIgnored private var blockedSessionPermissions: Set<ApprovedPermissionKey> = []
   @ObservationIgnored private var pendingPermissionRequests: [String: WebsitePermissionRequest] =
     [:]
   @ObservationIgnored private var inFlightPermissionLookups: Set<String> = []
@@ -151,6 +155,7 @@ final class BrowserEngine {
     suspensionTask?.cancel()
     memoryPressureSource?.cancel()
     for task in delayedRefreshTasks.values { task.cancel() }
+    for task in unhandledFileDropTasks.values { task.cancel() }
     for task in developmentProbeTasks.values { task.cancel() }
   }
 
@@ -317,6 +322,8 @@ final class BrowserEngine {
       self.memoryPressureSource?.cancel()
       self.memoryPressureSource = nil
       self.cancelDelayedRefreshes()
+      for task in self.unhandledFileDropTasks.values { task.cancel() }
+      self.unhandledFileDropTasks.removeAll()
       for model in self.inspectors.values where model.isOpen { model.close() }
       self.inspectors.removeAll()
       for model in self.developerModels.values { model.close() }
@@ -511,14 +518,22 @@ final class BrowserEngine {
       store?.receiveFindResult(
         tabID: tabID, requestID: requestID, count: Int(count), active: Int(active), final: final)
     }
-    store.onWebsitePermissionDecision = { [weak self] id, accepted in
+    store.onWebsitePermissionDecision = { [weak self] id, decision in
       guard let self else { return }
       let request = self.pendingPermissionRequests.removeValue(forKey: id)
-      let devices = accepted ? request.flatMap { self.store?.grantedMediaDevices(for: $0) } : nil
+      let devices =
+        decision == .allow ? request.flatMap { self.store?.grantedMediaDevices(for: $0) } : nil
       self.events.resolveMedia(
-        id, windowID: self.windowID, accepted: accepted, devices: devices ?? MediaDeviceChoice())
-      guard accepted, let request, let store = self.store else { return }
-      self.recordApprovedWebsitePermission(request, in: store)
+        id, windowID: self.windowID, decision: decision, devices: devices ?? MediaDeviceChoice())
+      guard let request, let store = self.store else { return }
+      switch decision {
+      case .allow:
+        self.recordApprovedWebsitePermission(request, in: store)
+      case .block:
+        self.recordBlockedWebsitePermission(request, in: store)
+      case .dismiss:
+        break
+      }
     }
     store.onSavePromptDecision = { [weak self] id, decision in
       guard let self else { return }
@@ -880,6 +895,29 @@ final class BrowserEngine {
       } else {
         self.liveTabs.remove(id)
         self.discardAdoptedTabAfterEngineCallback(identity)
+      }
+    }
+    callbacks.onUnhandledFileDrop = { [weak self] droppedWindowID, tabID, urls, foreground in
+      guard let self, !self.isClosed, droppedWindowID == self.windowID,
+        self.runtime.windowID(forTabID: tabID) == self.windowID,
+        let store = self.store, !store.isPrivate
+      else { return }
+      let candidates = Array(urls.prefix(IncomingFileOpenPolicy.maximumFiles))
+      guard !candidates.isEmpty else { return }
+      let taskID = UUID()
+      self.unhandledFileDropTasks[taskID] = Task { @MainActor [weak self] in
+        defer { self?.unhandledFileDropTasks.removeValue(forKey: taskID) }
+        let fileURLs = await IncomingFileOpenPolicy.resolveReadableFileURLs(from: candidates)
+        guard !Task.isCancelled, let self, !self.isClosed,
+          self.runtime.windowID(forTabID: tabID) == self.windowID,
+          let store = self.store, !store.isPrivate, !fileURLs.isEmpty
+        else { return }
+        if let handler = self.onUnhandledFileDrop {
+          handler(fileURLs, foreground)
+        } else {
+          NativeBrowserHost.openValidatedDroppedFiles(
+            fileURLs, isPrivate: store.isPrivate, foreground: foreground, in: store)
+        }
       }
     }
     suspensionTask = Task { [weak self] in
@@ -1816,7 +1854,7 @@ final class BrowserEngine {
   private func requestWebsitePermission(_ payload: [String: Any]) {
     guard let id = payload["id"] as? String else { return }
     guard let store else {
-      events.resolveMedia(id, windowID: windowID, accepted: false)
+      events.resolveMedia(id, windowID: windowID, decision: .dismiss)
       return
     }
     extensionPanel = nil
@@ -1831,7 +1869,7 @@ final class BrowserEngine {
     case .ignoreDuplicate:
       return
     case .deny:
-      events.resolveMedia(id, windowID: windowID, accepted: false)
+      events.resolveMedia(id, windowID: windowID, decision: .dismiss)
       setWindowNotice(
         ShellL10n.string(
           "This permission request is unavailable for the current page and profile."))
@@ -1840,21 +1878,26 @@ final class BrowserEngine {
       request = shown
     }
     guard !tabsClosingChromiumNewTab.contains(request.tabID) else {
-      events.resolveMedia(id, windowID: windowID, accepted: false)
+      events.resolveMedia(id, windowID: windowID, decision: .dismiss)
+      return
+    }
+    if isAlreadyBlockedInSession(request, isPrivate: store.isPrivate) {
+      events.resolveMedia(id, windowID: windowID, decision: .block)
       return
     }
     if isAlreadyApprovedInSession(request, isPrivate: store.isPrivate) {
       events.resolveMedia(
-        id, windowID: windowID, accepted: true, devices: store.grantedMediaDevices(for: request))
+        id, windowID: windowID, decision: .allow, devices: store.grantedMediaDevices(for: request))
       return
     }
     if !store.isPrivate && Self.usesSavedMediaSiteSettings(request),
       let topOrigin = request.pageOrigin
     {
       guard request.matches(store.session), store.rendererFailures[request.tabID] == nil else {
-        events.resolveMedia(id, windowID: windowID, accepted: false)
-        notice = ShellL10n.string(
-          "This permission request is unavailable for the current page and profile.")
+        events.resolveMedia(id, windowID: windowID, decision: .dismiss)
+        setWindowNotice(
+          ShellL10n.string(
+            "This permission request is unavailable for the current page and profile."))
         return
       }
       let documentID = pages[request.tabID]?.documentID
@@ -1880,7 +1923,7 @@ final class BrowserEngine {
         request.matches(store.session), store.rendererFailures[request.tabID] == nil,
         self.pages[request.tabID]?.documentID == documentID
       else {
-        self.events.resolveMedia(id, windowID: self.windowID, accepted: false)
+        self.events.resolveMedia(id, windowID: self.windowID, decision: .dismiss)
         return
       }
       if self.siteSettingsRevision != revision {
@@ -1892,9 +1935,13 @@ final class BrowserEngine {
         }
         return
       }
+      if self.isAlreadyBlockedInSession(request, isPrivate: store.isPrivate) {
+        self.events.resolveMedia(id, windowID: self.windowID, decision: .block)
+        return
+      }
       if self.isAlreadyApprovedInSession(request, isPrivate: store.isPrivate) {
         self.events.resolveMedia(
-          id, windowID: self.windowID, accepted: true,
+          id, windowID: self.windowID, decision: .allow,
           devices: store.grantedMediaDevices(for: request))
         return
       }
@@ -1903,13 +1950,20 @@ final class BrowserEngine {
           for kind in request.kinds {
             if let key = self.permissionKey(request, kind: kind, isPrivate: store.isPrivate) {
               self.approvedSessionPermissions.insert(key)
+              self.blockedSessionPermissions.remove(key)
             }
           }
           self.events.resolveMedia(
-            id, windowID: self.windowID, accepted: true,
+            id, windowID: self.windowID, decision: .allow,
             devices: store.grantedMediaDevices(for: request))
         } else {
-          self.events.resolveMedia(id, windowID: self.windowID, accepted: false)
+          for kind in request.kinds {
+            if let key = self.permissionKey(request, kind: kind, isPrivate: store.isPrivate) {
+              self.blockedSessionPermissions.insert(key)
+              self.approvedSessionPermissions.remove(key)
+            }
+          }
+          self.events.resolveMedia(id, windowID: self.windowID, decision: .block)
         }
         return
       }
@@ -1943,7 +1997,7 @@ final class BrowserEngine {
     guard store.requestWebsitePermission(request) else {
       pendingPermissionRequests.removeValue(forKey: request.id)
       store.forgetPermissionFrame(request.tabID, matching: request.frameID)
-      events.resolveMedia(request.id, windowID: windowID, accepted: false)
+      events.resolveMedia(request.id, windowID: windowID, decision: .dismiss)
       setWindowNotice(
         ShellL10n.string(
           "This permission request is unavailable for the current page and profile."))
@@ -1984,6 +2038,24 @@ final class BrowserEngine {
       if let kind, key.kind != kind { return true }
       return false
     }
+    blockedSessionPermissions = blockedSessionPermissions.filter { key in
+      guard key.profileID == profileID, key.privateTabID == nil else { return true }
+      if let origin, key.origin != origin { return true }
+      if let kind, key.kind != kind { return true }
+      return false
+    }
+  }
+
+  private func isAlreadyBlockedInSession(
+    _ request: WebsitePermissionRequest, isPrivate: Bool
+  ) -> Bool {
+    guard request.isSameOriginWithPage, !request.kinds.isEmpty else { return false }
+    return request.kinds.contains { kind in
+      guard let key = permissionKey(request, kind: kind, isPrivate: isPrivate) else {
+        return false
+      }
+      return blockedSessionPermissions.contains(key)
+    }
   }
 
   private func recordApprovedWebsitePermission(
@@ -1993,6 +2065,7 @@ final class BrowserEngine {
     for kind in request.kinds {
       if let key = permissionKey(request, kind: kind, isPrivate: store.isPrivate) {
         approvedSessionPermissions.insert(key)
+        blockedSessionPermissions.remove(key)
       }
       if !store.isPrivate && (kind == .camera || kind == .microphone) {
         runtime.setSiteSetting(
@@ -2004,7 +2077,45 @@ final class BrowserEngine {
       queued.id != request.id && isAlreadyApprovedInSession(queued, isPrivate: store.isPrivate)
     }
     for queued in matchingQueued {
-      store.resolveWebsitePermission(queued.id, accepted: true)
+      store.resolveWebsitePermission(queued.id, decision: .allow)
+    }
+  }
+
+  private func recordBlockedWebsitePermission(
+    _ request: WebsitePermissionRequest, in store: BrowserStore
+  ) {
+    guard request.isSameOriginWithPage, let origin = request.pageOrigin else { return }
+    for kind in request.kinds {
+      if let key = permissionKey(request, kind: kind, isPrivate: store.isPrivate) {
+        blockedSessionPermissions.insert(key)
+        approvedSessionPermissions.remove(key)
+      }
+      if !store.isPrivate && (kind == .camera || kind == .microphone) {
+        runtime.setSiteSetting(
+          kind.rawValue, value: "block", origin: origin, profileID: request.profileID.uuidString
+        ) { _ in }
+      }
+    }
+    let matchingQueued = store.websitePermissionRequests.filter { queued in
+      queued.id != request.id && isAlreadyBlockedInSession(queued, isPrivate: store.isPrivate)
+    }
+    for queued in matchingQueued {
+      store.resolveWebsitePermission(queued.id, decision: .block)
+    }
+  }
+
+  func syncSessionPermission(
+    _ permission: SitePermission, allowed: Bool, origin: String, profileID: UUID
+  ) {
+    guard let kind = permission.websitePermissionKind else { return }
+    let key = ApprovedPermissionKey(
+      profileID: profileID, origin: origin, kind: kind, privateTabID: nil)
+    if allowed {
+      approvedSessionPermissions.insert(key)
+      blockedSessionPermissions.remove(key)
+    } else {
+      blockedSessionPermissions.insert(key)
+      approvedSessionPermissions.remove(key)
     }
   }
 

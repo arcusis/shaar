@@ -224,8 +224,11 @@ void Expire(std::string request_id) {
   auto found = Pending().find(request_id);
   if (found == Pending().end())
     return;
-  EmitDismiss(found->second, request_id);
-  Finish(request_id, QuietDecision(found->second.prompt.c_str()));
+  PendingPrompt pending = std::move(found->second);
+  Pending().erase(found);
+  EmitDismiss(pending, request_id);
+  if (pending.decision)
+    std::move(pending.decision).Run(QuietDecision(pending.prompt.c_str()));
 }
 
 void Supersede(content::WebContents* contents) {
@@ -238,8 +241,11 @@ void Supersede(content::WebContents* contents) {
     auto found = Pending().find(id);
     if (found == Pending().end())
       continue;
-    EmitDismiss(found->second, id);
-    Finish(id, QuietDecision(found->second.prompt.c_str()));
+    PendingPrompt pending = std::move(found->second);
+    Pending().erase(found);
+    EmitDismiss(pending, id);
+    if (pending.decision)
+      std::move(pending.decision).Run(QuietDecision(pending.prompt.c_str()));
   }
 }
 

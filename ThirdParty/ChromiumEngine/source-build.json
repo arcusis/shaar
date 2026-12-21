@@ -777,6 +777,10 @@
       "sha256": "48bf455b7c5a5f3050da8c4ab899ebcec0bb5228c6bc8634371cc52be5b26940"
     },
     {
+      "file": "ThirdParty/ChromiumEngine/patches/0197-shaar-quit-helper-without-data-folder.patch",
+      "sha256": "590acb870deafc8d4212f850638a5141b86587e1cddf0e95eca97556fe6ff692"
+    },
+    {
       "file": "ThirdParty/ChromiumEngine/patches/0198-shaar-page-visibility-owner.patch",
       "sha256": "65c94408cedd4fb5c1c92a9bba8f06a67f1be7a926841479e033c98945a75dc1"
     }

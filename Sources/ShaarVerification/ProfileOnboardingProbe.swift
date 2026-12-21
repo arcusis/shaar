@@ -10,6 +10,15 @@ import CoreFoundation
 
 @testable import ArcusisBrowser
 
+/// The counted hold that keeps a hidden page drawing, and the call that shows it again.
+@MainActor
+protocol RendererVisibility {
+  func probeSetRendererMetricsVisible(_ visible: Bool, forTabID tabID: String)
+  func probeShowRendererMetricsAgain(forTabID tabID: String)
+}
+
+extension ARCChromiumRuntime: RendererVisibility {}
+
 /// Real engine hosts, disposable profiles and authored popup callbacks. No credentials or OS input.
 @MainActor
 final class ProfileOnboardingProbe {
@@ -106,26 +115,26 @@ final class ProfileOnboardingProbe {
         self.runtime.focusTabID(tab.uuidString)
       }
     }
-    runtime.probeSetRendererMetricsVisible(true, forTabID: tab.uuidString)
-    defer { runtime.probeSetRendererMetricsVisible(false, forTabID: tab.uuidString) }
-    focusTypingTarget()
-    // Chromium drops key events until a page has drawn its first frame, and
-    // PageViewHost::DidFinishNavigation calls RefreshVisibility(), which hides a
-    // hidden probe window again if a navigation commits after the call above.
-    // Re-assert visibility (and re-inject the test input if the document changed)
-    // inside the wait loop rather than extending the timeout.
-    try await Self.awaitFirstPaint(
-      setVisible: {
-        self.runtime.probeSetRendererMetricsVisible(true, forTabID: tab.uuidString)
-      },
-      injectInput: {
-        _ = await self.value(tab, Self.typingInputScript)
-      },
-      focusPage: focusTypingTarget,
-      readState: {
-        await self.value(tab, Self.typingStateScript)
-      }
-    )
+    try await Self.withRendererVisible(runtime, tabID: tab.uuidString) { showAgain in
+      focusTypingTarget()
+      // Chromium drops key events until a page has drawn its first frame. Show the page again
+      // on every pass (and re-inject the test input if the document changed) rather than
+      // extending the timeout. Only the surrounding call holds the page visible.
+      try await Self.awaitFirstPaint(
+        showAgain: showAgain,
+        injectInput: {
+          _ = await self.value(tab, Self.typingInputScript)
+        },
+        focusPage: focusTypingTarget,
+        readState: {
+          await self.value(tab, Self.typingStateScript)
+        }
+      )
+      try await self.typeIntoSignInPage(flow: flow, tab: tab)
+    }
+  }
+
+  private func typeIntoSignInPage(flow: ProfileAccountSignIn, tab: UUID) async throws {
     guard let responderView = flow.window.firstResponder as? NSView else {
       throw Failure(
         "Sign-in window did not focus Chromium page view (firstResponder=\(String(describing: flow.window.firstResponder)))"
@@ -207,9 +216,20 @@ final class ProfileOnboardingProbe {
     })()
     """
 
+  /// Takes one visibility hold for `body` and releases it on every exit. `body` gets a call
+  /// that shows the page again without taking another hold.
+  static func withRendererVisible(
+    _ renderer: any RendererVisibility, tabID: String,
+    body: (_ showAgain: @MainActor () -> Void) async throws -> Void
+  ) async rethrows {
+    renderer.probeSetRendererMetricsVisible(true, forTabID: tabID)
+    defer { renderer.probeSetRendererMetricsVisible(false, forTabID: tabID) }
+    try await body { renderer.probeShowRendererMetricsAgain(forTabID: tabID) }
+  }
+
   static func awaitFirstPaint(
     attempts: Int = 100,
-    setVisible: @MainActor () -> Void,
+    showAgain: @MainActor () -> Void,
     injectInput: @MainActor () async -> Void,
     focusPage: @MainActor () -> Void,
     readState: @MainActor () async -> [String: Any]?,
@@ -217,7 +237,7 @@ final class ProfileOnboardingProbe {
   ) async throws {
     var lastState: [String: Any]?
     for _ in 0..<attempts {
-      setVisible()
+      showAgain()
       let state = await readState()
       lastState = state
       let active = state?["active"] as? String

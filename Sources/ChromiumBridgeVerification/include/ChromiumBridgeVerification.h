@@ -58,6 +58,10 @@ FOUNDATION_EXPORT BOOL ARCProbeNativeHoldAuditVisible(
 /// A canceled quit may still own the disposable probe hold; release it only for its live owner.
 FOUNDATION_EXPORT BOOL ARCProbeShouldReleaseCanceledQuitHold(
   BOOL runtimeQuitting, BOOL ownerCurrent);
+/// Drives the hidden-window visibility holds without an engine or a shown window.
+FOUNDATION_EXPORT NSInteger ARCProbeVisibilityHoldsForTesting(void);
+FOUNDATION_EXPORT void ARCProbeSetVisibilityHoldForTesting(NSWindow *window, BOOL visible);
+FOUNDATION_EXPORT void ARCProbeShowHeldWindowAgainForTesting(NSWindow *window);
 /// Trusted clicks are limited to authored fixture element ids.
 FOUNDATION_EXPORT BOOL ARCProbeTrustedClickElementAllowed(NSString * _Nullable elementID);
 /// Trusted wheel input is limited to the authored infinite-scroll fixture.
@@ -183,7 +187,10 @@ FOUNDATION_EXPORT NSDictionary * _Nullable ARCProbeDevToolsDockAudit(
     NS_SWIFT_UI_ACTOR;
 /// Lets Chromium record paint and layout metrics for one off-screen sample.
 /// The window stays at alpha 0, off the desktop, and is not made key.
+/// YES takes a counted hold, so every YES needs exactly one NO.
 - (void)probeSetRendererMetricsVisible:(BOOL)visible forTabID:(NSString *)tabID;
+/// Posts the visibility change again for a tab whose window is already held. Takes no hold.
+- (void)probeShowRendererMetricsAgainForTabID:(NSString *)tabID;
 - (void)inspectorProbePointerInTabID:(NSString *)tabID selector:(NSString *)selector
                             frames:(NSArray<NSString *> *)frames click:(BOOL)click modifiers:(NSInteger)modifiers
                         completion:(void (NS_SWIFT_UI_ACTOR ^)(BOOL))completion NS_SWIFT_UI_ACTOR;

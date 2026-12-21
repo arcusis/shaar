@@ -36,7 +36,7 @@ SCRIPTS = Path(__file__).resolve().parent
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 from engine_fixture import UNSAFE_NAVIGATION_CHECK  # noqa: E402
-from probe_runner import crash_names  # noqa: E402
+from probe_runner import crash_names, wait_for_helpers  # noqa: E402
 
 ROOT = SCRIPTS.parent
 # Schema 2 measures the engine and the signing mode instead of trusting the build arguments.
@@ -323,6 +323,7 @@ def run(options) -> int:
         'basic-browsing', app, home, evidence / 'basic-browsing.log')
     private_code, private_root = run_fixture(
         'private-window', app, home, evidence / 'private-window.log')
+    wait_for_helpers(app)
     navigation = unsafe_navigation_result(navigation_code, navigation_root)
     private, markers = private_window_result(private_code, private_root)
     probe_roots = [root for root in (navigation_root, private_root) if root]

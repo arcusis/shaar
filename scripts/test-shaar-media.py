@@ -11,10 +11,8 @@ import io
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 import wave
 from http.server import ThreadingHTTPServer
@@ -22,7 +20,7 @@ from http.server import ThreadingHTTPServer
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 from engine_fixture import Fixture
-from probe_runner import receipt_output_path, verification_app_path
+from probe_runner import probe_directory, receipt_output_path, verification_app_path
 
 
 class MusicFixture(Fixture):
@@ -79,9 +77,7 @@ def main() -> None:
     with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
-        temporary = tempfile.mkdtemp(prefix="arcusis-engine-probe-")
-        try:
-            root = Path(temporary)
+        with probe_directory(prefix="arcusis-engine-probe-", app=app) as root:
             marker = root / ".arcusis-probe"
             marker.write_text("arcusis-engine-probe-v1\n")
             marker.chmod(0o600)
@@ -126,8 +122,6 @@ def main() -> None:
                              indent=2))
             if not passed:
                 raise SystemExit(1)
-        finally:
-            shutil.rmtree(temporary, ignore_errors=True)
         server.shutdown()
 
 

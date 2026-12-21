@@ -15,15 +15,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-from probe_runner import crash_names
+from probe_runner import crash_names, probe_directory
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -111,8 +109,7 @@ def main():
     with ThreadingHTTPServer(("127.0.0.1", 0), Page) as server:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
-        root = Path(tempfile.mkdtemp(prefix="arcusis-engine-probe-"))
-        try:
+        with probe_directory(prefix="arcusis-engine-probe-", app=options.app) as root:
             marker = root / ".arcusis-probe"
             marker.write_text("arcusis-engine-probe-v1\n")
             marker.chmod(0o600)
@@ -128,8 +125,6 @@ def main():
                 env=environment, capture_output=True, text=True, timeout=90, check=False,
             )
             report = json.loads(report_path.read_text()) if report_path.is_file() else {}
-        finally:
-            shutil.rmtree(root, ignore_errors=True)
         server.shutdown()
     crashes = sorted(crash_names() - before)
     engine = {

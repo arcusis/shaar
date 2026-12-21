@@ -27,7 +27,9 @@ import time
 
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-from probe_runner import DEFAULT_CRASHES_DIR, crash_names as _crash_names, read_report
+from probe_runner import (
+    DEFAULT_CRASHES_DIR, crash_names as _crash_names, read_report, remove_probe_directory,
+)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -591,7 +593,7 @@ def main():
             "helperCrashReports": helper,
         }, indent=2))
         if root is not None:
-            shutil.rmtree(root, ignore_errors=True)
+            remove_probe_directory(root, app=options.app)
     if not gate:
         raise SystemExit(1)
 

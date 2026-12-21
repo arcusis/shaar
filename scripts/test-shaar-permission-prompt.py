@@ -12,16 +12,19 @@ Launch through shaar-heavy.
 """
 
 import argparse
-import errno
 import json
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
-import time
+
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+from probe_runner import remove_probe_directory
 
 CRASHES = Path.home() / "Library/Logs/DiagnosticReports"
 BUTTON = (
@@ -175,22 +178,6 @@ def evidence_directory(value: str) -> Path:
     return path
 
 
-def remove_probe_root(path: Path, *, attempts: int = 40, delay: float = 0.05) -> None:
-    """Retry transient ENOTEMPTY races while Chromium helper processes finish writes."""
-    for attempt in range(attempts):
-        try:
-            shutil.rmtree(path)
-            return
-        except FileNotFoundError:
-            return
-        except OSError as error:
-            if error.errno not in {errno.ENOTEMPTY, errno.EEXIST, errno.EBUSY}:
-                raise
-            if attempt + 1 == attempts:
-                raise
-            time.sleep(delay)
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app", required=True, type=Path)
@@ -295,7 +282,7 @@ def main():
             if expected_protocols - opened_protocols:
                 raise SystemExit(2)
         finally:
-            remove_probe_root(root)
+            remove_probe_directory(root, app=app)
             server.shutdown()
             thread.join(timeout=5)
 

@@ -137,6 +137,12 @@ FOUNDATION_EXPORT NSDictionary *ARCProbeWebShareEventDispatch(
 FOUNDATION_EXPORT NSDictionary *ARCProbeWebShareWindowCloseDispatch(void);
 FOUNDATION_EXPORT NSDictionary *ARCProbePrintEventDispatch(
     NSDictionary *payload, uint32_t abiMinor, BOOL validOwner);
+/// Sends a tab activation request event and returns the callback's `tabID` and `reason`, if any.
+FOUNDATION_EXPORT NSDictionary *ARCProbeTabActivationRequestDispatch(
+    NSDictionary *payload, BOOL validOwner);
+/// What the app receives for an engine window request with these bounds.
+FOUNDATION_EXPORT ARCRequestedWindowBounds * _Nullable ARCProbeWindowRequestBounds(
+    NSRect bounds, BOOL hasBounds, BOOL hasOrigin);
 /// Injects a DevTools open-URL event and records its validated app callback.
 FOUNDATION_EXPORT NSDictionary *ARCProbeShaarDevToolsURLDispatch(
   NSDictionary *payload, BOOL validOwner);
@@ -249,6 +255,11 @@ FOUNDATION_EXPORT NSDictionary * _Nullable ARCProbeDevToolsDockAudit(
 /// Chromium's keep-alive registry and quit state, for diagnosing a process that outlives Quit.
 /// Valid only while the engine loop runs.
 - (nullable NSString *)probeKeepAliveState;
+/// Numeric-only audit of off-the-record browser state, when exported by the loaded engine.
+/// Returns nil on engines without `shaar_test_private_runtime_audit` or outside a marked probe.
+- (nullable NSDictionary<NSString *, id> *)probePrivateRuntimeAudit;
+/// Loaded engine ABI minor version (`shaar_abi_minor()`), or 0 when unavailable.
+- (uint32_t)probeEngineABIMinor;
 @end
 
 NS_ASSUME_NONNULL_END

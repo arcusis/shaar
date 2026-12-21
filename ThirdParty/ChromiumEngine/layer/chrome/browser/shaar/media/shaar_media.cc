@@ -35,6 +35,7 @@
 #include "base/time/time.h"
 #include "base/timer/timer.h"
 #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
+#include "chrome/browser/picture_in_picture/picture_in_picture_window_manager.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/shaar/engine/shaar_engine_context.h"
 #include "chrome/browser/shaar/engine/shaar_event_bridge.h"
@@ -880,6 +881,7 @@ class MediaTracker final : public content::WebContentsObserver {
                            &MediaTracker::OnSampleTimeout);
     const auto* previous = SelectedElement(contents_);
     auto* owner = previous ? CurrentFrame(contents_, previous->owner) : nullptr;
+    const uint64_t previous_element_id = previous ? previous->element_id : 0;
     owner_pending_ = owner != nullptr;
     const bool audio_playing = std::any_of(
         players_.begin(), players_.end(), [](const auto& player) {
@@ -893,7 +895,7 @@ class MediaTracker final : public content::WebContentsObserver {
       frame->ExecuteJavaScriptInIsolatedWorld(
           frame == owner || video_only
               ? ElementActionScript(-1, 0, 0, false, false,
-                                    frame == owner ? previous->element_id : 0,
+                                    frame == owner ? previous_element_id : 0,
                                     video_only, audio_start)
               : script,
           base::BindOnce(&MediaTracker::OnFrameState,
@@ -1083,6 +1085,7 @@ shaar_error_code ApplyElementAction(content::WebContents* contents,
   // document receives a command or transient activation. Authored loopback
   // gestures are bound to the main document, including before playback.
   const auto* sample = SelectedElement(contents);
+  const uint64_t sample_element_id = sample ? sample->element_id : 0;
   auto* frame = probe ? contents->GetPrimaryMainFrame() : nullptr;
   if (!probe && sample)
     frame = CurrentFrame(contents, sample->owner);
@@ -1108,7 +1111,7 @@ shaar_error_code ApplyElementAction(content::WebContents* contents,
   }
   frame->ExecuteJavaScriptInIsolatedWorld(
       ElementActionScript(command, value, request->ticket, probe, probe_pip,
-                          sample ? sample->element_id : 0),
+                          sample_element_id),
       base::BindOnce(&ElementActionRequest::OnResult, request),
       ISOLATED_WORLD_ID_CHROME_INTERNAL);
   return SHAAR_OK;
@@ -1194,17 +1197,33 @@ shaar_error_code HandleMediaOperation(
     const auto accepted = args->FindBool("accepted");
     // ABI 1.21 adds the optional camera and microphone the user chose.
     const auto devices = shaar::media::ParseMediaDeviceChoice(*args);
-    if (!HasOnlyKeys(*args, {"schemaVersion", "id", "accepted",
+    // ABI 1.27 adds optional decision ("allow", "dismiss", or "block").
+    const base::Value* raw_decision = args->Find("decision");
+    std::optional<shaar::permissions::PermissionDecision> decision;
+    if (!raw_decision) {
+      if (accepted) {
+        decision = *accepted ? shaar::permissions::PermissionDecision::kAllow
+                             : shaar::permissions::PermissionDecision::kDismiss;
+      }
+    } else if (const std::string* text = raw_decision->GetIfString()) {
+      if (*text == "allow" && accepted && *accepted)
+        decision = shaar::permissions::PermissionDecision::kAllow;
+      else if (*text == "dismiss" && accepted && !*accepted)
+        decision = shaar::permissions::PermissionDecision::kDismiss;
+      else if (*text == "block" && accepted && !*accepted)
+        decision = shaar::permissions::PermissionDecision::kBlock;
+    }
+    if (!HasOnlyKeys(*args, {"schemaVersion", "id", "accepted", "decision",
                              "audioDeviceID", "videoDeviceID"}) ||
         !permission_id || permission_id->empty() || permission_id->size() > 128 ||
-        !accepted || !devices)
+        !accepted || !devices || !decision)
       return Fail(immediate_error, SHAAR_INVALID_ARGUMENT,
                   "invalid website media decision");
     std::optional<bool> allowed = shaar::media::ResolveWebsiteMediaPermission(
         engine, contents, *permission_id, *accepted, *devices);
     if (!allowed) {
       allowed = shaar::permissions::ResolveWebsitePermission(
-          engine, contents, *permission_id, *accepted);
+          engine, contents, *permission_id, *decision);
     }
     if (!allowed)
       return Fail(immediate_error, SHAAR_NOT_FOUND,
@@ -1337,6 +1356,13 @@ shaar_error_code HandleMediaOperation(
     if (!HasOnlyKeys(*args, {"schemaVersion"}))
       return Fail(immediate_error, SHAAR_INVALID_ARGUMENT,
                   "PiP operation accepts no additional fields");
+    // Chromium shows one picture-in-picture window, so the app's automatic
+    // video request would close the document window the page opened.
+    if (operation == SHAAR_OP_MEDIA_ENTER_PIP &&
+        PictureInPictureWindowManager::GetInstance()->GetChildWebContents()) {
+      return Fail(immediate_error, SHAAR_CONFLICT,
+                  "a picture-in-picture document is open");
+    }
     return shaar::media::ApplyElementAction(
         contents, operation == SHAAR_OP_MEDIA_ENTER_PIP
                       ? SHAAR_MEDIA_PIP_ENTER : SHAAR_MEDIA_PIP_EXIT,

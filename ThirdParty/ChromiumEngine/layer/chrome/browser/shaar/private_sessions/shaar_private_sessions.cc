@@ -21,13 +21,18 @@
 #include "base/strings/string_util.h"
 #include "base/supports_user_data.h"
 #include "chrome/common/pref_names.h"
+#include "chrome/browser/browser_process.h"
 #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
+#include "chrome/browser/profiles/profile_destroyer.h"
 #include "chrome/browser/shaar/engine/shaar_engine_context.h"
 #include "chrome/browser/shaar/engine/shaar_event_bridge.h"
 #include "chrome/browser/shaar/lifecycle/shaar_lifecycle.h"
+#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
 #include "components/content_settings/core/browser/host_content_settings_map.h"
 #include "components/content_settings/core/common/content_settings.h"
 #include "components/prefs/pref_service.h"
+#include "content/browser/web_contents/web_contents_impl.h"
 #include "url/gurl.h"
 #include "url/origin.h"
 
@@ -45,6 +50,31 @@ Profile* CurrentOTR(const PrivateSessionRegistry::Session& session) {
   if (!current || current != session.otr.get() || current->ShutdownStarted())
     return nullptr;
   return current;
+}
+
+bool HasLiveOTRBrowserOrWebContents(Profile* otr) {
+  if (!otr)
+    return false;
+  if (g_browser_process && g_browser_process->GetFeatures()) {
+    if (auto* collection = GlobalBrowserCollection::GetInstance()) {
+      bool has_browser = false;
+      collection->ForEach([&](BrowserWindowInterface* bwi) {
+        if (bwi && bwi->GetProfile() == otr) {
+          has_browser = true;
+          return false;
+        }
+        return true;
+      });
+      if (has_browser)
+        return true;
+    }
+  }
+  for (content::WebContentsImpl* wc :
+       content::WebContentsImpl::GetAllWebContents()) {
+    if (wc && wc->GetBrowserContext() == otr)
+      return true;
+  }
+  return false;
 }
 
 const int kPrivateAutofillPreferenceSnapshotKey = 0;
@@ -174,8 +204,8 @@ shaar_error_code PrivateSessionRegistry::Open(
   auto [inserted, ok] = sessions_.emplace(session_id, handle);
   CHECK(ok);
   parent_entry->second.insert(session_id);
-  Emit(*inserted->second, EventState::kOpened);
-  *out = inserted->second;
+  Emit(*handle, EventState::kOpened);
+  *out = handle;
   return SHAAR_OK;
 }
 
@@ -398,8 +428,13 @@ void PrivateSessionRegistry::MaybeRetire(Session* session) {
   if (session->otr && !HasOTRLease(session->otr.get())) {
     Profile* otr = CurrentOTR(*session);
     DetachOTR(session->otr.get());
-    if (otr)
-      parent->DestroyOffTheRecordProfile(otr);
+    if (otr) {
+      if (HasLiveOTRBrowserOrWebContents(otr)) {
+        ProfileDestroyer::DestroyOTRProfileWhenAppropriate(otr);
+      } else {
+        parent->DestroyOffTheRecordProfile(otr);
+      }
+    }
   }
   session->parent = nullptr;
   session->otr.reset();

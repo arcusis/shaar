@@ -8,6 +8,8 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
+#include <cstring>
 #include <memory>
 #include <optional>
 #include <string>
@@ -18,32 +20,40 @@
 #include <vector>
 
 #include "base/files/file_path.h"
+#include "base/files/file_util.h"
 #include "base/functional/bind.h"
 #include "base/uuid.h"
 #include "base/json/json_writer.h"
 #include "base/location.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/ref_counted_memory.h"
+#include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
+#include "base/process/process.h"
 #include "base/scoped_observation.h"
 #include "base/strings/string_util.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/values.h"
 #include "components/favicon/content/content_favicon_driver.h"
 #include "components/favicon/core/favicon_driver_observer.h"
+#include "chrome/browser/browser_process.h"
 #include "chrome/browser/printing/print_view_manager.h"
+#include "chrome/browser/printing/print_view_manager_common.h"
+#include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/profiles/profile_manager.h"
 #include "chrome/browser/shaar/engine/shaar_engine_context.h"
 #include "chrome/browser/shaar/engine/shaar_event_bridge.h"
 #include "chrome/browser/shaar/devtools/shaar_devtools.h"
 #include "chrome/browser/shaar/extensions/shaar_extensions.h"
+#include "chrome/browser/shaar/lifecycle/shaar_lifecycle.h"
 #include "chrome/browser/shaar/media/shaar_media.h"
 #include "chrome/browser/shaar/devtools/shaar_agent_bridge.h"
 #include "chrome/browser/shaar/private_sessions/shaar_private_sessions.h"
+#include "chrome/browser/shaar/navigation/shaar_local_file_url.h"
 #include "chrome/browser/shaar/navigation/shaar_navigation.h"
 #include "chrome/browser/shaar/tab_lifecycle/shaar_tab_lifecycle.h"
 #include "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.h"
 #include "chrome/browser/shaar/save_prompts/shaar_save_prompts.h"
-#include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser.h"
 #include "chrome/browser/ui/browser_window.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
@@ -53,11 +63,23 @@
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
 #include "components/sessions/core/session_id.h"
+#include "content/browser/web_contents/web_contents_impl.h"
+#include "content/public/browser/navigation_controller.h"
+#include "content/public/browser/navigation_entry.h"
+#include "content/public/browser/navigation_handle.h"
+#include "content/public/browser/render_process_host.h"
+#include "content/public/browser/browser_context.h"
+#include "content/public/browser/page.h"
+#include "content/public/browser/render_frame_host.h"
+#include "content/public/browser/render_widget_host.h"
 #include "content/public/browser/save_page_type.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_observer.h"
+#include "net/base/filename_util.h"
+#include "third_party/blink/public/mojom/window_features/window_features.mojom.h"
 #include "ui/gfx/image/image.h"
 #include "url/gurl.h"
+#include "url/url_constants.h"
 
 struct shaar_window {
   uint64_t generation;
@@ -70,6 +92,7 @@ struct shaar_window {
 };
 
 void CleanupTab(uint64_t serial);
+void PostCloseWebContents(content::WebContents* contents);
 struct shaar_tab;
 void RebindFavicon(shaar_tab* tab);
 void RetargetDiscardedTab(shaar_tab* tab, content::WebContents* new_contents);
@@ -82,7 +105,37 @@ struct shaar_tab : content::WebContentsObserver,
     Observe(contents);
   }
   void AboutToBeDiscarded(content::WebContents* new_contents) override {
+    pending_external_file_drop.Invalidate();
     RetargetDiscardedTab(this, new_contents);
+  }
+  void DidStartNavigation(content::NavigationHandle* handle) override {
+    if (!handle)
+      return;
+    content::RenderWidgetHost* navigating_widget = nullptr;
+    bool navigating_frame_is_local_root = false;
+    if (content::RenderFrameHost* previous =
+            content::RenderFrameHost::FromID(
+                handle->GetPreviousRenderFrameHostId())) {
+      navigating_widget = previous->GetRenderWidgetHost();
+      content::RenderFrameHost* parent = previous->GetParent();
+      navigating_frame_is_local_root =
+          navigating_widget != nullptr &&
+          (!parent || parent->GetRenderWidgetHost() != navigating_widget);
+    }
+    pending_external_file_drop.OnNavigationStarted(
+        handle->IsInPrimaryMainFrame(), navigating_frame_is_local_root,
+        navigating_widget);
+    if (engine_adopted_private && handle->IsInPrimaryMainFrame()) {
+      const GURL& url = handle->GetURL();
+      if (url.SchemeIsFile() ||
+          (url.SchemeIs(url::kBlobScheme) &&
+           !shaar::windows_tabs::IsAllowedPrivateAdoptionURL(url))) {
+        PostCloseWebContents(web_contents());
+      }
+    }
+  }
+  void PrimaryPageChanged(content::Page& /*page*/) override {
+    pending_external_file_drop.Invalidate();
   }
   void WasDiscarded() override {
     // Replace-path discard attaches tab helpers, including the favicon
@@ -92,6 +145,7 @@ struct shaar_tab : content::WebContentsObserver,
                                         window_id, tab_id, web_contents());
   }
   void WebContentsDestroyed() override {
+    pending_external_file_drop.Invalidate();
     shaar::save_prompts::DismissSavePromptsForDestroyedContents(
         web_contents());
     favicon_observation.Reset();
@@ -101,9 +155,14 @@ struct shaar_tab : content::WebContentsObserver,
     auto& registry = shaar::windows_tabs::Registry();
     registry.UnbindTab(engine, window, this);
     // WebContentsDestroyed runs before TabStripEmpty closes the Browser.
-    // Drop the raw pointer while the object is still alive.
-    if (closing && !registry.BrowserHasBoundTabs(closing))
+    // Retire the Browser binding only when its tab strip is also empty so
+    // closing the window closes every page in the strip.
+    if (closing && registry.ShouldRetireBrowserOnTabDestroy(
+                       closing,
+                       shaar::windows_tabs::TabStripWillBeEmptyAfterDestroy(
+                           closing->GetTabStripModel(), web_contents()))) {
       registry.RetireClosingBrowser(closing);
+    }
     base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
         FROM_HERE, base::BindOnce(&CleanupTab, serial));
   }
@@ -151,6 +210,9 @@ struct shaar_tab : content::WebContentsObserver,
                           favicon::FaviconDriverObserver>
       favicon_observation{this};
   std::string favicon_png;
+  bool claimed_by_host = true;
+  bool engine_adopted_private = false;
+  shaar::windows_tabs::PendingExternalFileDropGate pending_external_file_drop;
 };
 
 void RebindFavicon(shaar_tab* tab) {
@@ -277,7 +339,9 @@ class TabActivationObserver final : public TabStripModelObserver {
         content::WebContents* contents = inserted.contents;
         if (!contents || PendingNativeTabInsertions().contains(contents) ||
             shaar::windows_tabs::Registry().FindRegularTabForBrowser(browser_,
-                                                                       contents))
+                                                                       contents) ||
+            shaar::windows_tabs::Registry().HasBoundTabForBrowser(browser_,
+                                                                  contents))
           continue;
         AdoptEngineCreatedTab(browser_, contents);
       }
@@ -334,11 +398,16 @@ class LifecycleObserver final : public BrowserCollectionObserver {
     auto* browser = static_cast<Browser*>(closed);
     tab_observers_.erase(browser);
     auto& registry = shaar::windows_tabs::Registry();
-    for (const auto& [window, handle] : Windows())
-      shaar::extensions_host::ClosePopupsForBrowser(handle->engine, browser);
+    std::vector<shaar_engine*> engines;
+    for (const auto& [window, handle] : Windows()) {
+      if (std::ranges::find(engines, handle->engine) == engines.end())
+        engines.push_back(handle->engine);
+    }
+    for (shaar_engine* engine : engines)
+      shaar::extensions_host::ClosePopupsForBrowser(engine, browser);
     std::vector<shaar_window*> finished;
     for (const auto& [window, handle] : Windows()) {
-      registry.UnbindBrowser(handle->engine, window, browser);
+      registry.CompleteBrowserClose(handle->engine, window, browser);
       if (registry.WindowCloseReady(handle->engine, window))
         finished.push_back(window);
     }
@@ -375,19 +444,19 @@ void FinalizeWindow(shaar_window* window) {
   for (const auto& [tab, handle] : TabHandles())
     if (handle->window == window)
       return;
-  shaar_engine* engine = window->engine;
-  shaar::agent_bridge::RevokeForWindow(engine, window);
-  shaar::extensions_host::ClosePopupsForWindow(engine, window);
-  const std::string window_id = window->id;
-  const std::string profile_id = window->profile_id;
-  const std::string session_id = window->session_id;
-  shaar_private_session *private_session = window->private_session;
-  shaar::windows_tabs::Registry().UnbindWindow(engine, window);
+  shaar_engine* engine = found->second->engine;
+  const std::string window_id = found->second->id;
+  const std::string profile_id = found->second->profile_id;
+  const std::string session_id = found->second->session_id;
+  shaar_private_session* private_session = found->second->private_session;
   std::string().swap(found->second->id);
   std::string().swap(found->second->profile_id);
   std::string().swap(found->second->session_id);
   RetiredWindows().push_back(std::move(found->second));
   windows.erase(found);
+  shaar::agent_bridge::RevokeForWindow(engine, window);
+  shaar::extensions_host::ClosePopupsForWindow(engine, window);
+  shaar::windows_tabs::Registry().UnbindWindow(engine, window);
   static constexpr char kClosed[] = R"({"kind":"closed","schemaVersion":1})";
   if (!profile_id.empty()) {
     shaar::EmitEvent(engine, SHAAR_EVENT_WINDOW,
@@ -486,7 +555,7 @@ Browser* BrowserForScope(shaar_engine* engine,
                          Profile* profile) {
   auto& registry = shaar::windows_tabs::Registry();
   auto* state = registry.FindWindowState(engine, window);
-  if (!state)
+  if (!state || state->closing)
     return nullptr;
   if (window->kind == SHAAR_WINDOW_PRIVATE) {
     if (state->browser && !registry.ReleaseIfClosing(state->browser))
@@ -542,54 +611,279 @@ Browser* CreateEngineRequestedBrowser(Profile* profile,
       request_type = "popup";
     else if (type == BrowserWindowInterface::TYPE_APP)
       request_type = "app";
-    const std::string_view profile_id =
-        services->ProfileID(source->engine, source->profile);
+    shaar_engine* const source_engine = source->engine;
+    shaar_profile* const source_profile = source->profile;
+    const std::string profile_id(
+        services->ProfileID(source_engine, source_profile));
     std::string native_id;
-    if (!shaar::RequestAppWindow(source->engine, profile_id, request_type,
-                                 user_gesture, &native_id))
+    if (!shaar::RequestAppWindow(source_engine, profile_id, request_type,
+                                 user_gesture, std::nullopt, &native_id))
       return nullptr;
-    shaar_window* window = WindowForNativeID(source->engine, native_id);
+    shaar_window* window = WindowForNativeID(source_engine, native_id);
     if (!window)
       return nullptr;
-    shaar_scope scope = {sizeof(shaar_scope), source->profile, nullptr};
-    Profile* native_profile = services->ResolveProfile(source->engine,
-                                                        source->profile);
+    shaar_scope scope = {sizeof(shaar_scope), source_profile, nullptr};
+    Profile* native_profile =
+        services->ResolveProfile(source_engine, source_profile);
     return native_profile
-               ? BrowserForScope(source->engine, window, scope, native_profile)
+               ? BrowserForScope(source_engine, window, scope, native_profile)
                : nullptr;
   }
   return nullptr;
 }
 
+void CloseWebContentsNow(content::WebContents* contents) {
+  if (!contents)
+    return;
+  if (g_browser_process && g_browser_process->GetFeatures()) {
+    if (auto* collection = GlobalBrowserCollection::GetInstance()) {
+      if (BrowserWindowInterface* bwi =
+              collection->FindBrowserWithTab(contents)) {
+        if (TabStripModel* model = bwi->GetTabStripModel()) {
+          const int index = model->GetIndexOfWebContents(contents);
+          if (index >= 0) {
+            model->CloseWebContentsAt(index, 0);
+            return;
+          }
+        }
+      }
+    }
+  }
+  contents->Close();
+}
+
+void ClosePostedWebContents(base::WeakPtr<content::WebContents> weak_contents) {
+  CloseWebContentsNow(weak_contents.get());
+}
+
+void DetachAndRetireTabSilently(shaar_tab* tab) {
+  if (!tab)
+    return;
+  auto& tab_handles = TabHandles();
+  auto found = tab_handles.find(tab);
+  if (found == tab_handles.end())
+    return;
+  shaar::windows_tabs::Registry().UnbindTab(tab->engine, tab->window, tab);
+  tab->favicon_observation.Reset();
+  tab->navigation.reset();
+  tab->media.reset();
+  tab->RetargetWebContents(nullptr);
+  std::string().swap(tab->favicon_png);
+  std::string().swap(tab->profile_id);
+  std::string().swap(tab->session_id);
+  std::string().swap(tab->window_id);
+  std::string().swap(tab->tab_id);
+  RetiredTabs().push_back(std::move(found->second));
+  tab_handles.erase(found);
+}
+
+void CloseUnclaimedAdoptedTab(uint64_t serial) {
+  auto& tab_handles = TabHandles();
+  auto found = std::find_if(tab_handles.begin(), tab_handles.end(),
+                            [serial](const auto& item) {
+                              return item.second->serial == serial;
+                            });
+  if (found == tab_handles.end())
+    return;
+  shaar_tab* tab = found->first;
+  if (!LiveTab(tab) || tab->claimed_by_host)
+    return;
+  content::WebContents* contents = tab->web_contents();
+  DetachAndRetireTabSilently(tab);
+  CloseWebContentsNow(contents);
+}
+
+void PostCloseUnclaimedAdoptedTab(uint64_t serial) {
+  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE, base::BindOnce(&CloseUnclaimedAdoptedTab, serial));
+}
+
+GURL PendingURLForContents(content::WebContents* contents) {
+  if (!contents)
+    return GURL();
+  content::NavigationEntry* pending =
+      contents->GetController().GetPendingEntry();
+  return pending ? pending->GetURL() : GURL();
+}
+
+bool IsLiveBrowser(Browser* browser) {
+  if (!browser)
+    return false;
+  if (!g_browser_process || !g_browser_process->GetFeatures())
+    return true;
+  auto* collection = GlobalBrowserCollection::GetInstance();
+  if (!collection)
+    return true;
+  bool live = false;
+  collection->ForEach([&](BrowserWindowInterface* candidate) {
+    if (candidate == browser) {
+      live = true;
+      return false;
+    }
+    return true;
+  });
+  return live;
+}
+
 void AdoptEngineCreatedTab(Browser* browser, content::WebContents* contents) {
-  if (!browser || !contents || !browser->GetTabStripModel())
+  if (!contents)
     return;
-  auto* services = shaar::EngineContext().profile_services;
-  if (!services)
+  if (!browser || !browser->GetTabStripModel()) {
+    PostCloseWebContents(contents);
     return;
+  }
   auto& registry = shaar::windows_tabs::Registry();
+  const GURL visible_url = contents->GetVisibleURL();
+  const GURL pending_url = PendingURLForContents(contents);
+  content::WebContents* opener_contents =
+      content::WebContents::FromRenderFrameHost(contents->GetOpener());
+  content::WebContents* active_contents =
+      browser->GetTabStripModel()->GetActiveWebContents();
+  const bool is_active = active_contents == contents;
+
   for (const auto& [window, handle] : Windows()) {
-    if (window->kind != SHAAR_WINDOW_REGULAR || !LiveWindow(window))
+    if (!LiveWindow(window))
       continue;
     auto* state = registry.FindWindowState(handle->engine, window);
-    if (!state)
+    if (!state || state->closing)
+      continue;
+
+    if (window->kind == SHAAR_WINDOW_PRIVATE) {
+      if (state->browser != browser)
+        continue;
+      auto* private_sessions = shaar::EngineContext().private_sessions;
+      Profile* parent = nullptr;
+      Profile* otr = nullptr;
+      std::string_view profile_id;
+      std::string_view session_id;
+      if (!private_sessions || !window->private_session ||
+          !private_sessions->Resolve(handle->engine, window->private_session,
+                                     &parent, &otr, &profile_id, &session_id) ||
+          !otr || browser->GetProfile() != otr ||
+          contents->GetBrowserContext() != otr) {
+        PostCloseWebContents(contents);
+        return;
+      }
+      auto matches_private = [&](shaar_tab* candidate) {
+        return candidate && candidate->engine == handle->engine &&
+               candidate->window == window &&
+               candidate->private_session == window->private_session &&
+               LiveTab(candidate);
+      };
+      shaar_tab* opener = nullptr;
+      shaar_tab* active_opener = nullptr;
+      shaar_tab* same_window_opener = nullptr;
+      for (const auto& [candidate, candidate_handle] : TabHandles()) {
+        if (!matches_private(candidate))
+          continue;
+        if (opener_contents && opener_contents != contents &&
+            candidate->web_contents() == opener_contents) {
+          opener = candidate;
+          break;
+        }
+        if (!active_opener && active_contents && active_contents != contents &&
+            candidate->web_contents() == active_contents) {
+          active_opener = candidate;
+        }
+        if (!same_window_opener)
+          same_window_opener = candidate;
+      }
+      if (!opener)
+        opener = active_opener ? active_opener : same_window_opener;
+      const std::string opener_tab_id = opener ? opener->tab_id : std::string();
+      const auto action = shaar::windows_tabs::DecideEngineCreatedTabAction(
+          SHAAR_WINDOW_PRIVATE, visible_url, pending_url, opener != nullptr,
+          is_active, handle->engine && handle->engine->on_event != nullptr);
+      if (action == shaar::windows_tabs::TabAdoptionAction::kCloseImmediately) {
+        PostCloseWebContents(contents);
+        return;
+      }
+      const bool foreground =
+          action == shaar::windows_tabs::TabAdoptionAction::kAdoptForeground;
+      const std::string tab_id = base::ToUpperASCII(
+          base::Uuid::GenerateRandomV4().AsLowercaseString());
+      auto adopted = std::make_unique<shaar_tab>(contents, ++next_tab_serial);
+      adopted->engine = handle->engine;
+      adopted->window = window;
+      adopted->browser = browser;
+      adopted->profile = nullptr;
+      adopted->private_session = window->private_session;
+      adopted->profile_id = std::string(profile_id);
+      adopted->session_id = std::string(session_id);
+      adopted->window_id = window->id;
+      adopted->tab_id = tab_id;
+      adopted->claimed_by_host = false;
+      adopted->engine_adopted_private = true;
+      adopted->navigation =
+          std::make_unique<shaar::navigation::NavigationObserver>(
+              adopted->engine, contents, adopted->profile_id,
+              adopted->session_id, adopted->window_id, adopted->tab_id);
+      adopted->media = shaar::media::CreateMediaTracker(
+          adopted->engine, contents, adopted->profile_id, adopted->session_id,
+          adopted->window_id, adopted->tab_id);
+      if (auto* driver =
+              favicon::ContentFaviconDriver::FromWebContents(contents)) {
+        adopted->favicon_observation.Observe(driver);
+      }
+      shaar_tab* raw = adopted.get();
+      if (!registry.ReserveTab(raw->engine, window, raw, tab_id)) {
+        adopted->favicon_observation.Reset();
+        adopted->navigation.reset();
+        adopted->media.reset();
+        adopted->RetargetWebContents(nullptr);
+        PostCloseWebContents(contents);
+        return;
+      }
+      registry.BindTab(raw->engine, window, raw, tab_id, browser, contents);
+      const uint64_t serial = raw->serial;
+      TabHandles().emplace(raw, std::move(adopted));
+
+      base::DictValue payload;
+      payload.Set("kind", "opened");
+      payload.Set("schemaVersion", 1);
+      payload.Set("openerTabID", opener_tab_id);
+      payload.Set("url", visible_url.spec());
+      payload.Set("foreground", foreground);
+      std::string json;
+      if (!base::JSONWriter::Write(base::Value(std::move(payload)), &json)) {
+        DetachAndRetireTabSilently(raw);
+        PostCloseWebContents(contents);
+        return;
+      }
+      if (shaar::EmitEventWithAfterDelivery(
+              raw->engine, SHAAR_EVENT_TAB,
+              {raw->profile_id.data(), raw->profile_id.size()},
+              {raw->session_id.data(), raw->session_id.size()},
+              {raw->window_id.data(), raw->window_id.size()},
+              {raw->tab_id.data(), raw->tab_id.size()},
+              {json.data(), json.size()},
+              [serial]() { PostCloseUnclaimedAdoptedTab(serial); }) !=
+          SHAAR_OK) {
+        DetachAndRetireTabSilently(raw);
+        PostCloseWebContents(contents);
+        return;
+      }
+      return;
+    }
+
+    if (window->kind != SHAAR_WINDOW_REGULAR)
+      continue;
+    auto* services = shaar::EngineContext().profile_services;
+    if (!services)
       continue;
     auto browser_profile = std::find_if(
         state->browsers_by_profile.begin(), state->browsers_by_profile.end(),
         [browser](const auto& entry) { return entry.second == browser; });
     if (browser_profile == state->browsers_by_profile.end())
       continue;
+    const std::string browser_profile_id = browser_profile->first;
     auto matches_profile = [&](shaar_tab* candidate) {
       return candidate && candidate->engine == handle->engine &&
-             candidate->profile_id == browser_profile->first &&
+             candidate->profile_id == browser_profile_id &&
              candidate->profile && LiveTab(candidate) &&
              services->ResolveProfile(candidate->engine, candidate->profile) ==
                  browser->GetProfile();
     };
-    content::WebContents* opener_contents =
-        content::WebContents::FromRenderFrameHost(contents->GetOpener());
-    content::WebContents* active_contents =
-        browser->GetTabStripModel()->GetActiveWebContents();
     shaar_tab* opener = nullptr;
     shaar_tab* active_opener = nullptr;
     shaar_tab* same_window_opener = nullptr;
@@ -615,19 +909,43 @@ void AdoptEngineCreatedTab(Browser* browser, content::WebContents* contents) {
       opener = active_opener ? active_opener
                              : (same_window_opener ? same_window_opener
                                                    : profile_fallback);
-    if (!opener)
-      continue;
+    shaar_profile* profile_handle = opener ? opener->profile : nullptr;
+    std::string profile_id = opener ? opener->profile_id : std::string();
+    const bool has_opener = opener != nullptr;
+    const std::string opener_tab_id = opener ? opener->tab_id : std::string();
+    if (!has_opener && !browser_profile_id.empty()) {
+      shaar_profile* found =
+          services->FindProfileByID(handle->engine, browser_profile_id);
+      if (found &&
+          services->ResolveProfile(handle->engine, found) ==
+              browser->GetProfile()) {
+        profile_handle = found;
+        profile_id = browser_profile_id;
+      }
+    }
+    const bool has_owner = shaar::windows_tabs::CanAdoptRegularEngineCreatedTab(
+        has_opener, profile_handle != nullptr);
+    const auto action = shaar::windows_tabs::DecideEngineCreatedTabAction(
+        SHAAR_WINDOW_REGULAR, visible_url, pending_url, has_owner,
+        is_active, handle->engine && handle->engine->on_event != nullptr);
+    if (action == shaar::windows_tabs::TabAdoptionAction::kCloseImmediately) {
+      PostCloseWebContents(contents);
+      return;
+    }
+    const bool foreground =
+        action == shaar::windows_tabs::TabAdoptionAction::kAdoptForeground;
     const std::string tab_id = base::ToUpperASCII(
         base::Uuid::GenerateRandomV4().AsLowercaseString());
     auto adopted = std::make_unique<shaar_tab>(contents, ++next_tab_serial);
     adopted->engine = handle->engine;
     adopted->window = window;
     adopted->browser = browser;
-    adopted->profile = opener->profile;
+    adopted->profile = profile_handle;
     adopted->private_session = nullptr;
-    adopted->profile_id = opener->profile_id;
+    adopted->profile_id = profile_id;
     adopted->window_id = window->id;
     adopted->tab_id = tab_id;
+    adopted->claimed_by_host = false;
     adopted->navigation = std::make_unique<shaar::navigation::NavigationObserver>(
         adopted->engine, contents, adopted->profile_id, "", adopted->window_id,
         adopted->tab_id);
@@ -637,30 +955,60 @@ void AdoptEngineCreatedTab(Browser* browser, content::WebContents* contents) {
     if (auto* driver = favicon::ContentFaviconDriver::FromWebContents(contents))
       adopted->favicon_observation.Observe(driver);
     shaar_tab* raw = adopted.get();
-    if (!registry.ReserveTab(raw->engine, window, raw, tab_id))
+    if (!registry.ReserveTab(raw->engine, window, raw, tab_id)) {
+      adopted->favicon_observation.Reset();
+      adopted->navigation.reset();
+      adopted->media.reset();
+      adopted->RetargetWebContents(nullptr);
+      PostCloseWebContents(contents);
       return;
+    }
     registry.BindTab(raw->engine, window, raw, tab_id, browser, contents);
+    const uint64_t serial = raw->serial;
     TabHandles().emplace(raw, std::move(adopted));
     if (window->profile_id.empty())
-      window->profile_id = opener->profile_id;
+      window->profile_id = profile_id;
 
     base::DictValue payload;
     payload.Set("kind", "opened");
     payload.Set("schemaVersion", 1);
-    payload.Set("openerTabID", opener->tab_id);
-    payload.Set("url", contents->GetVisibleURL().spec());
-    payload.Set("foreground",
-                browser->GetTabStripModel()->GetActiveWebContents() == contents);
+    if (has_opener)
+      payload.Set("openerTabID", opener_tab_id);
+    payload.Set("url", visible_url.spec());
+    payload.Set("foreground", foreground);
     std::string json;
-    if (!base::JSONWriter::Write(base::Value(std::move(payload)), &json))
+    if (!base::JSONWriter::Write(base::Value(std::move(payload)), &json)) {
+      DetachAndRetireTabSilently(raw);
+      PostCloseWebContents(contents);
       return;
-    shaar::EmitEvent(raw->engine, SHAAR_EVENT_TAB,
-                     {raw->profile_id.data(), raw->profile_id.size()}, {},
-                     {raw->window_id.data(), raw->window_id.size()},
-                     {raw->tab_id.data(), raw->tab_id.size()},
-                     {json.data(), json.size()});
+    }
+    if (shaar::EmitEventWithAfterDelivery(
+            raw->engine, SHAAR_EVENT_TAB,
+            {raw->profile_id.data(), raw->profile_id.size()}, {},
+            {raw->window_id.data(), raw->window_id.size()},
+            {raw->tab_id.data(), raw->tab_id.size()},
+            {json.data(), json.size()},
+            [serial]() { PostCloseUnclaimedAdoptedTab(serial); }) != SHAAR_OK) {
+      DetachAndRetireTabSilently(raw);
+      PostCloseWebContents(contents);
+      return;
+    }
     return;
   }
+  PostCloseWebContents(contents);
+}
+
+// The live tab, regular or private, that shows `contents`.
+shaar_tab* FindPageTab(content::WebContents* contents) {
+  for (const auto& [candidate, handle] : TabHandles()) {
+    if (LiveTab(candidate) && candidate->web_contents() == contents &&
+        candidate->window &&
+        (candidate->window->kind == SHAAR_WINDOW_REGULAR ||
+         candidate->window->kind == SHAAR_WINDOW_PRIVATE)) {
+      return candidate;
+    }
+  }
+  return nullptr;
 }
 
 void RegisterEngineRequestedWindowHandler() {
@@ -705,31 +1053,323 @@ shaar_error_code ValidateSelectedTabScope(shaar_engine* engine,
   return SHAAR_OK;
 }
 
+LocalFileLinkDecision ClassifyLocalFileLinkOpen(
+    bool is_regular_non_otr,
+    const GURL& source_committed_url,
+    const GURL& target_url,
+    WindowOpenDisposition disposition,
+    GURL* normalized_target_url) {
+  if (normalized_target_url)
+    *normalized_target_url = GURL();
+  if (!target_url.SchemeIsFile())
+    return LocalFileLinkDecision::kNotApplicable;
+  if (!is_regular_non_otr || !source_committed_url.SchemeIsFile())
+    return LocalFileLinkDecision::kBlock;
+  if (disposition == WindowOpenDisposition::CURRENT_TAB)
+    return LocalFileLinkDecision::kAllowInCurrentTab;
+  if (disposition != WindowOpenDisposition::NEW_FOREGROUND_TAB &&
+      disposition != WindowOpenDisposition::NEW_BACKGROUND_TAB) {
+    return LocalFileLinkDecision::kBlock;
+  }
+  if (!target_url.is_valid())
+    return LocalFileLinkDecision::kBlock;
+  // For local file-to-file links only, strip query and fragment so links like
+  // chapter2.html#section open chapter2.html cleanly via shaar_tab_open_file
+  // while keeping IsAllowedLocalFileURL strict for drops and host opens.
+  GURL::Replacements strip_query_and_ref;
+  strip_query_and_ref.ClearQuery();
+  strip_query_and_ref.ClearRef();
+  const GURL stripped = target_url.ReplaceComponents(strip_query_and_ref);
+  if (!stripped.is_valid() ||
+      !shaar::navigation::IsAllowedLocalFileURL(stripped.spec(), stripped)) {
+    return LocalFileLinkDecision::kBlock;
+  }
+  if (normalized_target_url)
+    *normalized_target_url = stripped;
+  return disposition == WindowOpenDisposition::NEW_BACKGROUND_TAB
+             ? LocalFileLinkDecision::kRouteToAppBackground
+             : LocalFileLinkDecision::kRouteToAppForeground;
+}
+
+PendingExternalFileDropGate::PendingExternalFileDropGate() = default;
+PendingExternalFileDropGate::~PendingExternalFileDropGate() = default;
+
+uint64_t PendingExternalFileDropGate::Register(
+    const void* target_widget,
+    std::vector<base::FilePath> dropped_files) {
+  pending_.reset();
+  if (!target_widget || dropped_files.empty())
+    return 0;
+  if (dropped_files.size() > kMaxUnhandledFileDropCount)
+    dropped_files.resize(kMaxUnhandledFileDropCount);
+  if (++next_token_ == 0)
+    ++next_token_;
+  pending_ = Entry{next_token_, target_widget, std::move(dropped_files)};
+  return pending_->token;
+}
+
+void PendingExternalFileDropGate::Invalidate() {
+  pending_.reset();
+}
+
+void PendingExternalFileDropGate::OnNavigationStarted(
+    bool is_primary_main_frame,
+    bool navigating_frame_is_local_root,
+    const void* navigating_widget) {
+  if (!pending_)
+    return;
+  if (is_primary_main_frame ||
+      (navigating_frame_is_local_root && navigating_widget &&
+       pending_->target_widget == navigating_widget)) {
+    pending_.reset();
+  }
+}
+
+std::optional<std::vector<base::FilePath>> PendingExternalFileDropGate::Consume(
+    const void* target_widget,
+    uint64_t drop_token,
+    bool unhandled_file_drop) {
+  if (!pending_ || drop_token == 0 || pending_->token != drop_token)
+    return std::nullopt;
+  Entry entry = std::move(*pending_);
+  pending_.reset();
+  if (!unhandled_file_drop || !target_widget ||
+      entry.target_widget != target_widget) {
+    return std::nullopt;
+  }
+  return std::move(entry.dropped_files);
+}
+
+std::vector<std::string> FilterUnhandledExternalFileDropURLs(
+    const std::vector<base::FilePath>& dropped_files) {
+  std::vector<std::string> urls;
+  const size_t limit =
+      std::min(dropped_files.size(), kMaxUnhandledFileDropCount);
+  urls.reserve(limit);
+  for (size_t i = 0; i < limit; ++i) {
+    const base::FilePath& path = dropped_files[i];
+    if (path.empty() || !path.IsAbsolute() || path.ReferencesParent() ||
+        path.EndsWithSeparator()) {
+      continue;
+    }
+    const GURL url = net::FilePathToFileURL(path);
+    if (!url.is_valid() ||
+        !shaar::navigation::IsAllowedLocalFileURL(url.spec(), url)) {
+      continue;
+    }
+    urls.push_back(url.spec());
+  }
+  return urls;
+}
+
+std::optional<std::string> BuildUnhandledFileDropPayload(
+    const std::vector<std::string>& urls,
+    bool foreground) {
+  if (urls.empty())
+    return std::nullopt;
+  base::DictValue payload;
+  payload.Set("kind", "unhandled_file_drop");
+  payload.Set("schemaVersion", 1);
+  payload.Set("foreground", foreground);
+  base::ListValue url_list;
+  const size_t limit = std::min(urls.size(), kMaxUnhandledFileDropCount);
+  for (size_t i = 0; i < limit; ++i) {
+    url_list.Append(urls[i]);
+  }
+  payload.Set("urls", std::move(url_list));
+  std::string json;
+  if (!base::JSONWriter::Write(base::Value(std::move(payload)), &json) ||
+      json.empty()) {
+    return std::nullopt;
+  }
+  return json;
+}
+
+namespace {
+
+void EmitValidatedFileOpenEvent(shaar_tab* tab,
+                                const std::vector<std::string>& urls,
+                                bool foreground) {
+  if (!tab || !tab->engine)
+    return;
+  const std::optional<std::string> json =
+      BuildUnhandledFileDropPayload(urls, foreground);
+  if (!json)
+    return;
+  shaar::EmitEvent(tab->engine, SHAAR_EVENT_TAB,
+                   {tab->profile_id.data(), tab->profile_id.size()}, {},
+                   {tab->window_id.data(), tab->window_id.size()},
+                   {tab->tab_id.data(), tab->tab_id.size()},
+                   {json->data(), json->size()});
+}
+
+bool IsRegularNonOTRTab(shaar_tab* tab, content::WebContents* contents) {
+  if (!tab || !contents || !tab->window || !LiveWindow(tab->window))
+    return false;
+  if (tab->window->kind != SHAAR_WINDOW_REGULAR ||
+      tab->private_session != nullptr) {
+    return false;
+  }
+  content::BrowserContext* context = contents->GetBrowserContext();
+  return context && !context->IsOffTheRecord();
+}
+
+}  // namespace
+
+void HandleUnhandledExternalFileDrop(
+    content::WebContents* web_contents,
+    const std::vector<base::FilePath>& dropped_files) {
+  if (!web_contents || dropped_files.empty())
+    return;
+  shaar_tab* tab = FindPageTab(web_contents);
+  if (!IsRegularNonOTRTab(tab, web_contents))
+    return;
+  const std::vector<std::string> urls =
+      FilterUnhandledExternalFileDropURLs(dropped_files);
+  EmitValidatedFileOpenEvent(tab, urls, /*foreground=*/true);
+}
+
+bool HandleFileOpenURLFromTab(content::WebContents* source,
+                              const GURL& target_url,
+                              WindowOpenDisposition disposition) {
+  if (!target_url.SchemeIsFile())
+    return false;
+  if (!source)
+    return true;
+  shaar_tab* tab = FindPageTab(source);
+  GURL normalized_target;
+  const LocalFileLinkDecision decision = ClassifyLocalFileLinkOpen(
+      IsRegularNonOTRTab(tab, source), source->GetLastCommittedURL(),
+      target_url, disposition, &normalized_target);
+  switch (decision) {
+    case LocalFileLinkDecision::kNotApplicable:
+    case LocalFileLinkDecision::kAllowInCurrentTab:
+      return false;
+    case LocalFileLinkDecision::kRouteToAppForeground:
+      EmitValidatedFileOpenEvent(tab, {normalized_target.spec()},
+                                 /*foreground=*/true);
+      return true;
+    case LocalFileLinkDecision::kRouteToAppBackground:
+      EmitValidatedFileOpenEvent(tab, {normalized_target.spec()},
+                                 /*foreground=*/false);
+      return true;
+    case LocalFileLinkDecision::kBlock:
+      return true;
+  }
+  return true;
+}
+
+uint64_t RegisterPendingExternalFileDrop(
+    content::WebContents* web_contents,
+    content::RenderWidgetHost* target_rwh,
+    std::vector<base::FilePath> dropped_files) {
+  if (!web_contents)
+    return 0;
+  shaar_tab* tab = FindPageTab(web_contents);
+  if (!tab)
+    return 0;
+  tab->pending_external_file_drop.Invalidate();
+  if (!target_rwh || dropped_files.empty() ||
+      !IsRegularNonOTRTab(tab, web_contents)) {
+    return 0;
+  }
+  return tab->pending_external_file_drop.Register(target_rwh,
+                                                  std::move(dropped_files));
+}
+
+void CompletePendingExternalFileDrop(content::WebContents* web_contents,
+                                     content::RenderWidgetHost* target_rwh,
+                                     uint64_t drop_token,
+                                     bool unhandled_file_drop) {
+  if (!web_contents)
+    return;
+  shaar_tab* tab = FindPageTab(web_contents);
+  if (!tab)
+    return;
+  const std::optional<std::vector<base::FilePath>> files =
+      tab->pending_external_file_drop.Consume(target_rwh, drop_token,
+                                              unhandled_file_drop);
+  if (!files)
+    return;
+  HandleUnhandledExternalFileDrop(web_contents, *files);
+}
+
+void CancelPendingExternalFileDrop(content::WebContents* web_contents) {
+  if (!web_contents)
+    return;
+  if (shaar_tab* tab = FindPageTab(web_contents))
+    tab->pending_external_file_drop.Invalidate();
+}
+
+void RequestPictureInPictureOpener(content::WebContents* contents) {
+  if (!contents || !contents->HasPictureInPictureDocument())
+    return;
+  shaar_tab* opener = FindPageTab(contents);
+  if (!opener)
+    return;
+  base::DictValue payload;
+  payload.Set("kind", "activationRequested");
+  payload.Set("schemaVersion", 1);
+  payload.Set("reason", "pictureInPicture");
+  std::string json;
+  base::JSONWriter::Write(base::Value(std::move(payload)), &json);
+  shaar::EmitEvent(opener->engine, SHAAR_EVENT_TAB,
+                   {opener->profile_id.data(), opener->profile_id.size()},
+                   {opener->session_id.data(), opener->session_id.size()},
+                   {opener->window_id.data(), opener->window_id.size()},
+                   {opener->tab_id.data(), opener->tab_id.size()},
+                   {json.data(), json.size()});
+}
+
 bool AdoptPageWebContents(content::WebContents* source,
                           std::unique_ptr<content::WebContents>* contents,
                           const GURL& target_url,
                           WindowOpenDisposition disposition,
+                          const blink::mojom::WindowFeatures& window_features,
                           bool user_gesture) {
-  if (!source || !contents || !*contents)
+  if (!source || !contents || !*contents || !IsTabDisposition(disposition))
     return false;
-  shaar_tab* opener = nullptr;
-  for (const auto& [candidate, handle] : TabHandles()) {
-    if (LiveTab(candidate) && candidate->web_contents() == source &&
-        candidate->window &&
-        (candidate->window->kind == SHAAR_WINDOW_REGULAR ||
-         candidate->window->kind == SHAAR_WINDOW_PRIVATE)) {
-      opener = candidate;
-      break;
-    }
-  }
+  shaar_tab* opener = FindPageTab(source);
   if (!opener)
     return false;
 
-  const bool is_private = opener->window->kind == SHAAR_WINDOW_PRIVATE;
+  const GURL& effective_url =
+      !target_url.is_empty() ? target_url : (*contents)->GetVisibleURL();
+  if (effective_url.SchemeIsFile()) {
+    GURL normalized_target;
+    const LocalFileLinkDecision decision = ClassifyLocalFileLinkOpen(
+        IsRegularNonOTRTab(opener, source), source->GetLastCommittedURL(),
+        effective_url, disposition, &normalized_target);
+    contents->reset();
+    if (decision == LocalFileLinkDecision::kRouteToAppForeground ||
+        decision == LocalFileLinkDecision::kRouteToAppBackground) {
+      EmitValidatedFileOpenEvent(
+          opener, {normalized_target.spec()},
+          decision == LocalFileLinkDecision::kRouteToAppForeground);
+    }
+    return true;
+  }
+
+  shaar_engine* const opener_engine = opener->engine;
+  shaar_profile* const opener_profile = opener->profile;
+  shaar_private_session* const opener_private_session = opener->private_session;
+  const std::string opener_profile_id = opener->profile_id;
+  const std::string opener_session_id = opener->session_id;
+  const std::string opener_tab_id = opener->tab_id;
+  const shaar_window_kind opener_window_kind = opener->window->kind;
+  const bool is_private = opener_window_kind == SHAAR_WINDOW_PRIVATE;
+  const GURL visible_url = (*contents)->GetVisibleURL();
+  const GURL pending_url = PendingURLForContents(contents->get());
+  if (is_private && (!IsAllowedPrivateAdoptionURL(target_url) ||
+                     !IsAllowedPrivateAdoptionURL(visible_url) ||
+                     !IsAllowedPrivateAdoptionURL(pending_url))) {
+    contents->reset();
+    return true;
+  }
   shaar_window* destination = opener->window;
   Browser* browser = opener->browser;
   if (is_private) {
-    if (!opener->private_session ||
+    if (!opener_private_session ||
         !shaar::EngineContext().private_sessions) {
       contents->reset();
       return true;
@@ -739,38 +1379,54 @@ bool AdoptPageWebContents(content::WebContents* source,
     std::string_view profile_id;
     std::string_view session_id;
     if (!shaar::EngineContext().private_sessions->Resolve(
-            opener->engine, opener->private_session, &parent, &otr,
+            opener_engine, opener_private_session, &parent, &otr,
             &profile_id, &session_id) ||
         !otr || (*contents)->GetBrowserContext() != otr) {
       contents->reset();
       return true;
     }
-    shaar_scope scope = {sizeof(shaar_scope), nullptr, opener->private_session};
-    browser = BrowserForScope(opener->engine, destination, scope, otr);
-  } else if (disposition == WindowOpenDisposition::NEW_WINDOW ||
-             disposition == WindowOpenDisposition::NEW_POPUP ||
-             disposition == WindowOpenDisposition::SINGLETON_TAB) {
+    shaar_scope scope = {sizeof(shaar_scope), nullptr, opener_private_session};
+    browser = BrowserForScope(opener_engine, destination, scope, otr);
+  } else if (user_gesture &&
+             (disposition == WindowOpenDisposition::NEW_WINDOW ||
+              disposition == WindowOpenDisposition::NEW_POPUP ||
+              disposition == WindowOpenDisposition::SINGLETON_TAB)) {
     std::string request_type =
         disposition == WindowOpenDisposition::NEW_WINDOW ? "normal" : "popup";
     std::string native_id;
-    if (!shaar::RequestAppWindow(opener->engine, opener->profile_id,
-                                 request_type, user_gesture, &native_id)) {
+    if (!shaar::RequestAppWindow(opener_engine, opener_profile_id,
+                                 request_type, user_gesture,
+                                 PopupBounds(disposition, window_features),
+                                 &native_id)) {
       contents->reset();
       return true;
     }
-    destination = WindowForNativeID(opener->engine, native_id);
+    destination = WindowForNativeID(opener_engine, native_id);
     if (!destination) {
       contents->reset();
       return true;
     }
-    shaar_scope scope = {sizeof(shaar_scope), opener->profile, nullptr};
-    Profile* profile = shaar::EngineContext().profile_services->ResolveProfile(
-        opener->engine, opener->profile);
+    shaar_scope scope = {sizeof(shaar_scope), opener_profile, nullptr};
+    auto* services = shaar::EngineContext().profile_services;
+    Profile* profile = services
+                           ? services->ResolveProfile(opener_engine,
+                                                      opener_profile)
+                           : nullptr;
     browser = profile
-                  ? BrowserForScope(opener->engine, destination, scope, profile)
+                  ? BrowserForScope(opener_engine, destination, scope, profile)
                   : nullptr;
   }
-  if (!destination || !browser || !browser->GetTabStripModel()) {
+  auto* destination_state =
+      destination ? Registry().FindWindowState(opener_engine, destination)
+                  : nullptr;
+  const bool destination_ready = destination && destination_state &&
+                                 !destination_state->closing && browser &&
+                                 browser->GetTabStripModel() != nullptr;
+  const TabAdoptionAction action = DecidePageAdoptionAction(
+      opener_window_kind, disposition, user_gesture, target_url, visible_url,
+      destination_ready, opener_engine && opener_engine->on_event != nullptr);
+  if (action != TabAdoptionAction::kAdoptForeground &&
+      action != TabAdoptionAction::kAdoptBackground) {
     contents->reset();
     return true;
   }
@@ -780,23 +1436,25 @@ bool AdoptPageWebContents(content::WebContents* source,
   // lookups find the tab adopted from AddNewContents.
   const std::string tab_id = base::ToUpperASCII(
       base::Uuid::GenerateRandomV4().AsLowercaseString());
+  const std::string destination_id = destination->id;
   content::WebContents* raw_contents = contents->get();
-  const bool foreground =
-      disposition != WindowOpenDisposition::NEW_BACKGROUND_TAB;
+  const bool foreground = action == TabAdoptionAction::kAdoptForeground;
   PendingNativeTabInsertions().insert(raw_contents);
   browser->GetTabStripModel()->AppendWebContents(std::move(*contents),
                                                  foreground);
   PendingNativeTabInsertions().erase(raw_contents);
   auto handle = std::make_unique<shaar_tab>(raw_contents, ++next_tab_serial);
-  handle->engine = opener->engine;
+  handle->engine = opener_engine;
   handle->window = destination;
   handle->browser = browser;
-  handle->profile = opener->profile;
-  handle->private_session = opener->private_session;
-  handle->profile_id = opener->profile_id;
-  handle->session_id = opener->session_id;
-  handle->window_id = destination->id;
+  handle->profile = opener_profile;
+  handle->private_session = opener_private_session;
+  handle->profile_id = opener_profile_id;
+  handle->session_id = opener_session_id;
+  handle->window_id = destination_id;
   handle->tab_id = tab_id;
+  handle->claimed_by_host = false;
+  handle->engine_adopted_private = is_private;
   handle->navigation = std::make_unique<shaar::navigation::NavigationObserver>(
       handle->engine, raw_contents, handle->profile_id, handle->session_id,
       handle->window_id, handle->tab_id);
@@ -818,24 +1476,35 @@ bool AdoptPageWebContents(content::WebContents* source,
   }
   Registry().BindTab(adopted->engine, destination, adopted, tab_id, browser,
                      raw_contents);
+  const uint64_t serial = adopted->serial;
   TabHandles().emplace(adopted, std::move(handle));
   if (destination->profile_id.empty())
-    destination->profile_id = opener->profile_id;
+    destination->profile_id = opener_profile_id;
 
   base::DictValue payload;
   payload.Set("kind", "opened");
   payload.Set("schemaVersion", 1);
-  payload.Set("openerTabID", opener->tab_id);
+  payload.Set("openerTabID", opener_tab_id);
   payload.Set("url", target_url.spec());
   payload.Set("foreground", foreground);
   std::string json;
-  base::JSONWriter::Write(base::Value(std::move(payload)), &json);
-  shaar::EmitEvent(adopted->engine, SHAAR_EVENT_TAB,
-                   {adopted->profile_id.data(), adopted->profile_id.size()},
-                   {adopted->session_id.data(), adopted->session_id.size()},
-                   {adopted->window_id.data(), adopted->window_id.size()},
-                   {adopted->tab_id.data(), adopted->tab_id.size()},
-                   {json.data(), json.size()});
+  if (!base::JSONWriter::Write(base::Value(std::move(payload)), &json)) {
+    DetachAndRetireTabSilently(adopted);
+    CloseWebContentsNow(raw_contents);
+    return true;
+  }
+  if (shaar::EmitEventWithAfterDelivery(
+          adopted->engine, SHAAR_EVENT_TAB,
+          {adopted->profile_id.data(), adopted->profile_id.size()},
+          {adopted->session_id.data(), adopted->session_id.size()},
+          {adopted->window_id.data(), adopted->window_id.size()},
+          {adopted->tab_id.data(), adopted->tab_id.size()},
+          {json.data(), json.size()},
+          [serial]() { PostCloseUnclaimedAdoptedTab(serial); }) != SHAAR_OK) {
+    DetachAndRetireTabSilently(adopted);
+    CloseWebContentsNow(raw_contents);
+    return true;
+  }
   return true;
 }
 
@@ -850,7 +1519,15 @@ void StopObservingLifecycle() {
   if (shaar::lifecycle::DrainPendingRequests)
     shaar::lifecycle::DrainPendingRequests(nullptr);
   Observer().StopObserving();
-  for (const auto& [tab, handle] : TabHandles()) {
+  std::vector<shaar_tab*> tabs;
+  tabs.reserve(TabHandles().size());
+  for (const auto& [tab, handle] : TabHandles())
+    tabs.push_back(tab);
+  for (shaar_tab* tab : tabs) {
+    auto found = TabHandles().find(tab);
+    if (found == TabHandles().end())
+      continue;
+    shaar_tab* handle = found->second.get();
     handle->favicon_observation.Reset();
     handle->navigation.reset();
     handle->media.reset();
@@ -891,22 +1568,27 @@ bool RouteDevToolsOpenURL(content::WebContents* source,
   }
   if (!selected)
     return false;
+  shaar_engine* const engine = selected->engine;
+  const std::string profile_id = selected->profile_id;
+  const std::string session_id = selected->session_id;
+  const std::string window_id = selected->window_id;
+  const std::string tab_id = selected->tab_id;
   base::DictValue payload;
   payload.Set("schemaVersion", 1);
   payload.Set("kind", "openURLRequested");
-  payload.Set("sourceWindowID", selected->window_id);
-  payload.Set("sourceTabID", selected->tab_id);
-  payload.Set("profileID", selected->profile_id);
+  payload.Set("sourceWindowID", window_id);
+  payload.Set("sourceTabID", tab_id);
+  payload.Set("profileID", profile_id);
   payload.Set("url", url.spec());
   payload.Set("disposition", "newForegroundTab");
   std::string body;
   if (!base::JSONWriter::Write(base::Value(std::move(payload)), &body))
     return false;
-  shaar::EmitEvent(selected->engine, SHAAR_EVENT_DEVTOOLS,
-                   {selected->profile_id.data(), selected->profile_id.size()},
-                   {selected->session_id.data(), selected->session_id.size()},
-                   {selected->window_id.data(), selected->window_id.size()},
-                   {selected->tab_id.data(), selected->tab_id.size()},
+  shaar::EmitEvent(engine, SHAAR_EVENT_DEVTOOLS,
+                   {profile_id.data(), profile_id.size()},
+                   {session_id.data(), session_id.size()},
+                   {window_id.data(), window_id.size()},
+                   {tab_id.data(), tab_id.size()},
                    {body.data(), body.size()});
   return true;
 }
@@ -995,16 +1677,29 @@ extern "C" SHAAR_EXPORT shaar_error_code shaar_window_close(
     return Result(SHAAR_NOT_FOUND, error);
   if (!registry.BeginWindowClose(engine, window))
     return Result(SHAAR_CONFLICT, error);
-  shaar::extensions_host::ClosePopupsForWindow(engine, window);
   const std::vector<Browser*> pending(state->pending_closes.begin(),
                                       state->pending_closes.end());
+  shaar::extensions_host::ClosePopupsForWindow(engine, window);
   if (pending.empty()) {
     FinalizeWindow(window);
     return Result(SHAAR_OK, error);
   }
-  for (Browser* browser : pending)
-    if (browser && browser->GetWindow())
-      browser->GetWindow()->Close();
+  for (Browser* browser : pending) {
+    if (!IsLiveBrowser(browser)) {
+      registry.CompleteBrowserClose(engine, window, browser);
+      continue;
+    }
+    if (TabStripModel* model = browser->GetTabStripModel()) {
+      if (!model->empty())
+        model->CloseAllTabs();
+    }
+    if (IsLiveBrowser(browser) && !browser->IsDeleteScheduled()) {
+      if (ui::BaseWindow* native_window = browser->GetWindow())
+        native_window->Close();
+    }
+  }
+  if (registry.WindowCloseReady(engine, window))
+    FinalizeWindow(window);
   return Result(SHAAR_OK, error);
 }
 
@@ -1056,25 +1751,66 @@ extern "C" SHAAR_EXPORT shaar_error_code shaar_tab_find(
   if (!pthread_main_np() || !engine || !out || !ValidID(window_id) ||
       !ValidID(tab_id))
     return Result(SHAAR_INVALID_ARGUMENT, error);
+  if (!shaar::EngineIsLive(engine))
+    return Result(SHAAR_NOT_FOUND, error);
+  const std::string_view wanted_window(window_id.data, window_id.size);
+  const std::string_view wanted_tab(tab_id.data, tab_id.size);
+  auto& registry = shaar::windows_tabs::Registry();
   for (const auto& [tab, handle] : TabHandles()) {
     if (!LiveTab(tab) || tab->engine != engine ||
-        tab->window_id != std::string_view(window_id.data, window_id.size) ||
-        tab->tab_id != std::string_view(tab_id.data, tab_id.size))
+        tab->window_id != wanted_window || tab->tab_id != wanted_tab)
       continue;
+    shaar_window* owner = LiveWindow(tab->window);
+    if (!owner || owner->engine != engine || owner->id != wanted_window)
+      continue;
+    auto* state = registry.FindWindowState(engine, owner);
+    if (!state || state->closing)
+      continue;
+    if (owner->kind == SHAAR_WINDOW_PRIVATE) {
+      auto* private_sessions = shaar::EngineContext().private_sessions;
+      if (!private_sessions || !owner->private_session ||
+          tab->private_session != owner->private_session ||
+          tab->profile != nullptr || tab->session_id.empty() ||
+          tab->session_id != owner->session_id ||
+          !private_sessions->Resolve(engine, owner->private_session, nullptr,
+                                     nullptr, nullptr, nullptr)) {
+        continue;
+      }
+    } else if (tab->private_session != nullptr || !tab->profile) {
+      continue;
+    }
+    tab->claimed_by_host = true;
     *out = tab;
     return Result(SHAAR_OK, error);
   }
   return Result(SHAAR_NOT_FOUND, error);
 }
 
-extern "C" SHAAR_EXPORT shaar_error_code shaar_tab_open(
-    shaar_scope scope,
-    shaar_window* window,
-    shaar_bytes tab_id,
-    shaar_bytes url,
-    int foreground,
-    shaar_tab** out,
-    shaar_error* error) {
+static void CleanupFailedOpenTab(shaar_tab* raw,
+                                 Browser* browser,
+                                 content::WebContents* raw_contents) {
+  auto found = TabHandles().find(raw);
+  if (found != TabHandles().end()) {
+    found->second->favicon_observation.Reset();
+    found->second->navigation.reset();
+    found->second->media.reset();
+    found->second->RetargetWebContents(nullptr);
+  }
+  const int index =
+      browser->GetTabStripModel()->GetIndexOfWebContents(raw_contents);
+  if (index >= 0)
+    browser->GetTabStripModel()->CloseWebContentsAt(index, 0);
+  TabHandles().erase(raw);
+}
+
+static shaar_error_code OpenTabInternal(shaar_scope scope,
+                                        shaar_window* window,
+                                        shaar_bytes tab_id,
+                                        shaar_bytes url,
+                                        int foreground,
+                                        bool allow_local_file,
+                                        shaar_tab** out,
+                                        shaar_error* error) {
   if (out)
     *out = nullptr;
   if (!pthread_main_np() || !window || !out)
@@ -1101,8 +1837,11 @@ extern "C" SHAAR_EXPORT shaar_error_code shaar_tab_open(
     if (pending_node_frontend) {
       target = requested.spec();
     } else {
-      const shaar_error_code validation = shaar::navigation::ValidateURL(
-          std::string(url.data, url.size), &target);
+      const std::string requested_url(url.data, url.size);
+      const shaar_error_code validation =
+          allow_local_file
+              ? shaar::navigation::ValidateOpenTabURL(requested_url, &target)
+              : shaar::navigation::ValidateURL(requested_url, &target);
       if (validation != SHAAR_OK)
         return Result(validation, error);
     }
@@ -1181,18 +1920,46 @@ extern "C" SHAAR_EXPORT shaar_error_code shaar_tab_open(
     if (pending_node_frontend) {
       if (!shaar::devtools::OpenPendingNodeFrontend(raw_contents, profile,
                                                     GURL(target))) {
-        const int index = browser->GetTabStripModel()->GetIndexOfWebContents(
-            raw_contents);
-        if (index >= 0)
-          browser->GetTabStripModel()->CloseWebContentsAt(index, 0);
+        CleanupFailedOpenTab(raw, browser, raw_contents);
         *out = nullptr;
         return Result(SHAAR_CHROMIUM_ERROR, error);
       }
     } else {
-      shaar::navigation::Navigate(raw_contents, target, false);
+      const shaar_error_code nav_status =
+          allow_local_file ? shaar::navigation::OpenTabURL(raw_contents, target)
+                           : shaar::navigation::Navigate(raw_contents, target, false);
+      if (nav_status != SHAAR_OK) {
+        CleanupFailedOpenTab(raw, browser, raw_contents);
+        *out = nullptr;
+        return Result(nav_status, error);
+      }
     }
   }
   return Result(SHAAR_OK, error);
+}
+
+extern "C" SHAAR_EXPORT shaar_error_code shaar_tab_open(
+    shaar_scope scope,
+    shaar_window* window,
+    shaar_bytes tab_id,
+    shaar_bytes url,
+    int foreground,
+    shaar_tab** out,
+    shaar_error* error) {
+  return OpenTabInternal(scope, window, tab_id, url, foreground,
+                         /*allow_local_file=*/false, out, error);
+}
+
+extern "C" SHAAR_EXPORT shaar_error_code shaar_tab_open_file(
+    shaar_scope scope,
+    shaar_window* window,
+    shaar_bytes tab_id,
+    shaar_bytes url,
+    int foreground,
+    shaar_tab** out,
+    shaar_error* error) {
+  return OpenTabInternal(scope, window, tab_id, url, foreground,
+                         /*allow_local_file=*/true, out, error);
 }
 
 extern "C" SHAAR_EXPORT shaar_error_code shaar_tab_close(
@@ -1232,13 +1999,16 @@ extern "C" SHAAR_EXPORT shaar_error_code shaar_tab_print(
       browser->GetTabStripModel()->GetActiveWebContents() != contents) {
     return Result(SHAAR_NOT_READY, error);
   }
-  auto* manager = PrintViewManager::FromWebContents(contents);
+  auto* manager = printing::PrintViewManager::FromWebContents(contents);
   if (!manager) {
-    PrintViewManager::CreateForWebContents(contents);
-    manager = PrintViewManager::FromWebContents(contents);
+    printing::PrintViewManager::CreateForWebContents(contents);
+    manager = printing::PrintViewManager::FromWebContents(contents);
   }
   content::RenderFrameHost* main_frame = contents->GetPrimaryMainFrame();
-  if (!manager || !main_frame || !manager->BasicPrint(main_frame))
+  if (!manager || !main_frame ||
+      !printing::StartPrint(contents,
+                            /*print_preview_disabled=*/true,
+                            /*has_selection=*/false))
     return Result(SHAAR_NOT_READY, error);
   return Result(SHAAR_OK, error);
 }
@@ -1342,6 +2112,155 @@ extern "C" SHAAR_EXPORT shaar_error_code shaar_tab_favicon_png(
   return Result(SHAAR_OK, error);
 }
 
+void PostCloseWebContents(content::WebContents* contents) {
+  if (!contents)
+    return;
+  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE,
+      base::BindOnce(&ClosePostedWebContents, contents->GetWeakPtr()));
+}
+
+namespace {
+
+thread_local std::string g_private_runtime_audit_json;
+
+shaar_error_code FailAudit(shaar_error_code code,
+                           const char* message,
+                           shaar_error* error) {
+  if (!error)
+    return code;
+  const uint32_t supplied_size = error->size;
+  if (supplied_size >= offsetof(shaar_error, code) + sizeof(error->code))
+    error->code = code;
+  if (supplied_size >=
+      offsetof(shaar_error, platform_code) + sizeof(error->platform_code))
+    error->platform_code = 0;
+  if (supplied_size >= offsetof(shaar_error, message) + sizeof(error->message))
+    error->message = {message, std::strlen(message)};
+  return code;
+}
+
+bool TestingEnabled() {
+  const char* testing = std::getenv("SHAAR_ENGINE_TESTING");
+  return testing && std::strcmp(testing, "1") == 0;
+}
+
+bool MarkedProbeRoot(const shaar_engine* engine) {
+  if (!engine)
+    return false;
+  const base::FilePath data_root = base::MakeAbsoluteFilePath(
+      base::FilePath::FromUTF8Unsafe(engine->data_root));
+  if (data_root.empty())
+    return false;
+  const base::FilePath root = data_root.DirName();
+  if (data_root != root.Append("Chromium") ||
+      root.BaseName().value().rfind("arcusis-engine-probe-", 0) != 0)
+    return false;
+  std::string marker;
+  return base::ReadFileToString(root.Append(".arcusis-probe"), &marker) &&
+         marker == "arcusis-engine-probe-v1\n";
+}
+
+shaar_error_code EngineAcceptsProbe(shaar_engine* engine, shaar_error* error) {
+  if (!engine)
+    return FailAudit(SHAAR_INVALID_ARGUMENT, "missing engine", error);
+  if (!pthread_main_np())
+    return FailAudit(SHAAR_INVALID_ARGUMENT, "main thread required", error);
+  if (!shaar::EngineIsLive(engine) || !shaar::lifecycle::EngineIsReady(engine))
+    return FailAudit(SHAAR_NOT_READY, "engine is not ready", error);
+  if (!TestingEnabled())
+    return FailAudit(SHAAR_POLICY_BLOCKED, "verification mode required", error);
+  if (!MarkedProbeRoot(engine))
+    return FailAudit(SHAAR_POLICY_BLOCKED, "foreign probe root", error);
+  return SHAAR_OK;
+}
+
+}  // namespace
+
+extern "C" SHAAR_EXPORT shaar_error_code shaar_test_private_runtime_audit(
+    shaar_engine* engine,
+    shaar_bytes* out_json,
+    shaar_error* error) {
+  if (out_json)
+    *out_json = {};
+  if (!out_json)
+    return FailAudit(SHAAR_INVALID_ARGUMENT, "missing private runtime audit",
+                     error);
+  const shaar_error_code probe_status = EngineAcceptsProbe(engine, error);
+  if (probe_status != SHAAR_OK)
+    return probe_status;
+
+  shaar::windows_tabs::PrivateRuntimeAuditSnapshot snapshot;
+  if (g_browser_process && g_browser_process->profile_manager()) {
+    std::unordered_set<const Profile*> otr_profiles;
+    for (Profile* profile :
+         g_browser_process->profile_manager()->GetLoadedProfiles()) {
+      if (!profile)
+        continue;
+      if (profile->IsOffTheRecord()) {
+        otr_profiles.insert(profile);
+        if (profile->IsPrimaryOTRProfile())
+          snapshot.has_primary_otr = true;
+      } else {
+        if (Profile* primary =
+                profile->GetPrimaryOTRProfile(/*create_if_needed=*/false)) {
+          snapshot.has_primary_otr = true;
+          otr_profiles.insert(primary);
+        }
+        for (Profile* otr : profile->GetAllOffTheRecordProfiles()) {
+          if (otr)
+            otr_profiles.insert(otr);
+        }
+      }
+    }
+    snapshot.otr_profile_count = static_cast<int>(otr_profiles.size());
+  }
+
+  if (g_browser_process && g_browser_process->GetFeatures()) {
+    if (auto* collection = GlobalBrowserCollection::GetInstance()) {
+      collection->ForEach([&](BrowserWindowInterface* bwi) {
+        if (!bwi)
+          return true;
+        Profile* profile = bwi->GetProfile();
+        if (!profile || !profile->IsOffTheRecord())
+          return true;
+        ++snapshot.otr_browser_count;
+        if (TabStripModel* model = bwi->GetTabStripModel())
+          snapshot.otr_tab_strip_web_contents_count += model->count();
+        return true;
+      });
+    }
+  }
+
+  for (content::WebContentsImpl* wc :
+       content::WebContentsImpl::GetAllWebContents()) {
+    if (!wc)
+      continue;
+    content::BrowserContext* context = wc->GetBrowserContext();
+    if (context && context->IsOffTheRecord())
+      ++snapshot.otr_web_contents_count;
+  }
+
+  for (auto it = content::RenderProcessHost::AllHostsIterator(); !it.IsAtEnd();
+       it.Advance()) {
+    content::RenderProcessHost* host = it.GetCurrentValue();
+    if (!host)
+      continue;
+    content::BrowserContext* context = host->GetBrowserContext();
+    if (!context || !context->IsOffTheRecord())
+      continue;
+    ++snapshot.otr_render_process_host_count;
+    if (host->IsInitializedAndNotDead() && host->GetProcess().IsValid())
+      ++snapshot.otr_live_renderer_process_count;
+  }
+
+  g_private_runtime_audit_json =
+      shaar::windows_tabs::FormatPrivateRuntimeAuditJSON(snapshot);
+  *out_json = {g_private_runtime_audit_json.data(),
+               g_private_runtime_audit_json.size()};
+  return FailAudit(SHAAR_OK, "", error);
+}
+
 void CleanupTab(uint64_t serial) {
   auto& tab_handles = TabHandles();
   auto found = std::find_if(tab_handles.begin(), tab_handles.end(),
@@ -1351,24 +2270,25 @@ void CleanupTab(uint64_t serial) {
   if (found == tab_handles.end())
     return;
   shaar_tab* tab = found->first;
-  shaar::extensions_host::ClosePopupsForTab(tab->engine, tab);
-  const std::string profile_id = tab->profile_id;
-  const std::string session_id = tab->session_id;
-  const std::string window_id = tab->window_id;
-  const std::string tab_id = tab->tab_id;
-  shaar_engine* engine = tab->engine;
-  shaar_window* window = tab->window;
+  std::unique_ptr<shaar_tab> owned = std::move(found->second);
+  tab_handles.erase(found);
+  const std::string profile_id = owned->profile_id;
+  const std::string session_id = owned->session_id;
+  const std::string window_id = owned->window_id;
+  const std::string tab_id = owned->tab_id;
+  shaar_engine* engine = owned->engine;
+  shaar_window* window = owned->window;
+  std::string().swap(owned->favicon_png);
+  std::string().swap(owned->profile_id);
+  std::string().swap(owned->session_id);
+  std::string().swap(owned->window_id);
+  std::string().swap(owned->tab_id);
+  RetiredTabs().push_back(std::move(owned));
+  shaar::extensions_host::ClosePopupsForTab(engine, tab);
   tab->favicon_observation.Reset();
   tab->navigation.reset();
   tab->media.reset();
   tab->RetargetWebContents(nullptr);
-  std::string().swap(tab->favicon_png);
-  std::string().swap(tab->profile_id);
-  std::string().swap(tab->session_id);
-  std::string().swap(tab->window_id);
-  std::string().swap(tab->tab_id);
-  RetiredTabs().push_back(std::move(found->second));
-  tab_handles.erase(found);
   static constexpr char kClosed[] = R"({"kind":"closed","schemaVersion":1})";
   shaar::EmitEvent(engine, SHAAR_EVENT_TAB,
                    {profile_id.data(), profile_id.size()},
@@ -1379,3 +2299,41 @@ void CleanupTab(uint64_t serial) {
   if (shaar::windows_tabs::Registry().WindowCloseReady(engine, window))
     FinalizeWindow(window);
 }
+
+namespace shaar::windows_tabs {
+
+void SetWindowProfileIDForTesting(shaar_window* window,
+                                  std::string profile_id) {
+  auto found = Windows().find(window);
+  if (found != Windows().end())
+    found->second->profile_id = std::move(profile_id);
+}
+
+void FinalizeWindowForTesting(shaar_window* window) {
+  FinalizeWindow(window);
+}
+
+uint64_t RegisterTabForTesting(shaar_engine* engine,
+                               shaar_window* window,
+                               std::string profile_id,
+                               std::string tab_id) {
+  if (!engine || !window || !LiveWindow(window))
+    return 0;
+  auto handle = std::make_unique<shaar_tab>(nullptr, ++next_tab_serial);
+  handle->engine = engine;
+  handle->window = window;
+  handle->profile_id = std::move(profile_id);
+  handle->window_id = window->id;
+  handle->tab_id = std::move(tab_id);
+  shaar_tab* raw = handle.get();
+  const uint64_t serial = raw->serial;
+  Registry().ReserveTab(engine, window, raw, handle->tab_id);
+  TabHandles().emplace(raw, std::move(handle));
+  return serial;
+}
+
+void CleanupTabForTesting(uint64_t serial) {
+  CleanupTab(serial);
+}
+
+}  // namespace shaar::windows_tabs

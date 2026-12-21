@@ -31,6 +31,10 @@ TEST(TabLifecycleTest, FreezeBlocksVisibleAudibleCaptureAndFormEntry) {
   EXPECT_STREQ("a tab with unsaved form entry stays awake",
                TabSleepBlock(form_entry));
 
+  TabSleepSignals document;
+  document.document_picture_in_picture = true;
+  EXPECT_STREQ("a tab with a picture-in-picture document stays awake",
+               TabSleepBlock(document));
   EXPECT_EQ(nullptr, TabSleepBlock(TabSleepSignals()));
 }
 

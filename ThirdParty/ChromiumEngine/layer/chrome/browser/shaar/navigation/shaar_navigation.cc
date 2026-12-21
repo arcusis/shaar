@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "chrome/browser/shaar/navigation/shaar_navigation.h"
+#include "chrome/browser/shaar/navigation/shaar_local_file_url.h"
 
 #include <stddef.h>
 
@@ -16,6 +17,7 @@
 
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
+#include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/version_info/version_info.h"
 #include "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.h"
@@ -107,6 +109,105 @@ shaar_error_code ValidateURL(const std::string& input,
   return SHAAR_OK;
 }
 
+shaar_error_code LoadCanonicalURL(content::WebContents* contents,
+                                  const std::string& canonical_url,
+                                  bool user_initiated) {
+  const GURL parsed(canonical_url);
+  if (!parsed.is_valid()) return SHAAR_INVALID_ARGUMENT;
+  content::NavigationController::LoadURLParams params{parsed};
+  params.transition_type =
+      user_initiated ? ui::PAGE_TRANSITION_TYPED : ui::PAGE_TRANSITION_LINK;
+  params.has_user_gesture = user_initiated;
+  contents->GetController().LoadURLWithParams(params);
+  return SHAAR_OK;
+}
+
+bool IsAllowedLocalFileURL(std::string_view raw_input, const GURL& parsed) {
+  if (!parsed.SchemeIsFile()) return false;
+  if (!parsed.host().empty() && parsed.host() != "localhost") return false;
+  if (parsed.has_username() || parsed.has_password() || parsed.has_port() ||
+      parsed.has_query() || parsed.has_ref()) {
+    return false;
+  }
+  const std::string raw_lower = base::ToLowerASCII(raw_input);
+  if (!base::StartsWith(raw_lower, "file://")) return false;
+  const size_t raw_path_start = raw_lower.find('/', 7);
+  if (raw_path_start == std::string::npos) return false;
+  const std::string_view raw_path =
+      std::string_view(raw_lower).substr(raw_path_start);
+  if (raw_path.size() <= 1 || raw_path.front() != '/' ||
+      raw_path.back() == '/') {
+    return false;
+  }
+  if (raw_path.find("%00") != std::string_view::npos ||
+      raw_path.find("%2e") != std::string_view::npos ||
+      raw_path.find("%2f") != std::string_view::npos ||
+      raw_path.find("%5c") != std::string_view::npos ||
+      raw_path.find('\\') != std::string_view::npos ||
+      raw_path.find('?') != std::string_view::npos ||
+      raw_path.find('#') != std::string_view::npos) {
+    return false;
+  }
+  size_t raw_pos = 0;
+  while (raw_pos < raw_path.size()) {
+    const size_t next = raw_path.find('/', raw_pos);
+    const std::string_view segment =
+        next == std::string_view::npos
+            ? raw_path.substr(raw_pos)
+            : raw_path.substr(raw_pos, next - raw_pos);
+    if (segment == "..") return false;
+    if (next == std::string_view::npos) break;
+    raw_pos = next + 1;
+  }
+  const std::string path(parsed.path());
+  if (path.size() <= 1 || path.front() != '/' || path.back() == '/') {
+    return false;
+  }
+  const std::string lower = base::ToLowerASCII(path);
+  if (lower.find("%00") != std::string::npos ||
+      lower.find("%2e") != std::string::npos ||
+      lower.find("%2f") != std::string::npos ||
+      lower.find("%5c") != std::string::npos ||
+      lower.find('\\') != std::string::npos) {
+    return false;
+  }
+  size_t pos = 0;
+  while (pos < path.size()) {
+    const size_t next = path.find('/', pos);
+    const std::string_view segment =
+        next == std::string::npos
+            ? std::string_view(path).substr(pos)
+            : std::string_view(path).substr(pos, next - pos);
+    if (segment == "..") return false;
+    if (next == std::string::npos) break;
+    pos = next + 1;
+  }
+  return true;
+}
+
+shaar_error_code ValidateOpenTabURL(const std::string& input,
+                                    std::string* canonical_url) {
+  const shaar_error_code validation = ValidateURL(input, canonical_url);
+  if (validation == SHAAR_OK || !canonical_url) return validation;
+  if (validation == SHAAR_INVALID_ARGUMENT) {
+    if (input.empty() || input.size() > kMaximumURLBytes ||
+        std::any_of(input.begin(), input.end(),
+                    [](unsigned char c) { return c <= 0x20 || c == 0x7f; })) {
+      return SHAAR_INVALID_ARGUMENT;
+    }
+    if (base::StartsWith(input, "file:", base::CompareCase::INSENSITIVE_ASCII)) {
+      return SHAAR_POLICY_BLOCKED;
+    }
+    return SHAAR_INVALID_ARGUMENT;
+  }
+  if (validation != SHAAR_POLICY_BLOCKED) return validation;
+  const GURL parsed(input);
+  if (!parsed.is_valid() || !IsAllowedLocalFileURL(input, parsed))
+    return SHAAR_POLICY_BLOCKED;
+  *canonical_url = parsed.spec();
+  return SHAAR_OK;
+}
+
 shaar_error_code Navigate(content::WebContents* contents,
                           const std::string& url, bool user_initiated) {
   if (!contents) return SHAAR_NOT_FOUND;
@@ -114,12 +215,17 @@ shaar_error_code Navigate(content::WebContents* contents,
   const shaar_error_code validation = ValidateURL(url, &canonical_url);
   if (validation != SHAAR_OK) return validation;
 
-  content::NavigationController::LoadURLParams params{GURL(canonical_url)};
-  params.transition_type =
-      user_initiated ? ui::PAGE_TRANSITION_TYPED : ui::PAGE_TRANSITION_LINK;
-  params.has_user_gesture = user_initiated;
-  contents->GetController().LoadURLWithParams(params);
-  return SHAAR_OK;
+  return LoadCanonicalURL(contents, canonical_url, user_initiated);
+}
+
+shaar_error_code OpenTabURL(content::WebContents* contents,
+                            const std::string& url) {
+  if (!contents) return SHAAR_NOT_FOUND;
+  std::string canonical_url;
+  const shaar_error_code validation = ValidateOpenTabURL(url, &canonical_url);
+  if (validation != SHAAR_OK) return validation;
+
+  return LoadCanonicalURL(contents, canonical_url, false);
 }
 
 shaar_error_code Go(content::NavigationController* controller, bool forward) {

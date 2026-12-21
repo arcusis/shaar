@@ -308,7 +308,22 @@ extension BrowserStore {
   }
 
   func resolveWebsitePermission(_ id: String, accepted: Bool) {
-    resolveConsent("permission-\(id)", accepted: accepted)
+    resolveWebsitePermission(id, decision: accepted ? .allow : .dismiss)
+  }
+
+  func resolveWebsitePermission(_ id: String, decision: WebsitePermissionDecision) {
+    let sheetID = "permission-\(id)"
+    guard let request = consentRequests.first(where: { $0.id == sheetID }),
+      case .websitePermission(let permission) = request
+    else { return }
+    let presented = sheet?.id == sheetID && presentedConsentID == sheetID
+    consentRequests.removeAll { $0.id == sheetID }
+    if presentedConsentID == sheetID { presentedConsentID = nil }
+    if presented { sheet = nil }
+    let effective: WebsitePermissionDecision =
+      presented && websitePermissionIsCurrent(permission) ? decision : .dismiss
+    onWebsitePermissionDecision?(permission.id, effective)
+    presentNextConsent()
   }
 
   @discardableResult
@@ -508,7 +523,8 @@ extension BrowserStore {
     if case .externalApp(let external) = request { allow = allow && external.canOpen }
     switch request {
     case .extensionInstall(let request): onInstallDecision?(request.id, allow)
-    case .websitePermission(let request): onWebsitePermissionDecision?(request.id, allow)
+    case .websitePermission(let request):
+      onWebsitePermissionDecision?(request.id, allow ? .allow : .dismiss)
     case .desktopCapture(let request):
       desktopCaptureSources[request.id] = nil
       onDesktopCaptureDecision?(request.id, nil)

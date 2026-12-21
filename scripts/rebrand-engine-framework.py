@@ -25,16 +25,16 @@ LOCAL_NETWORK_USAGE_DESCRIPTIONS = {
 LOCAL_NETWORK_USAGE_DESCRIPTION = LOCAL_NETWORK_USAGE_DESCRIPTIONS["en"]
 SHAAR_ICON = Path(__file__).resolve().parents[1] / "Resources/Branding/Shaar.icns"
 COCOA_NOTICES = Path(__file__).resolve().parents[1] / "ThirdParty/ChromiumEngine/notices"
-HELPER_PREFIXES = ("Chromium Helper", "Shaar Helper")
+HELPER_PREFIXES = ("Shaar Helper", "Chromium Helper")
 HELPER_IDS = {
-    "Chromium Helper.app": "com.arcusis.shaar.helper",
-    "Chromium Helper (GPU).app": "com.arcusis.shaar.helper.gpu",
-    "Chromium Helper (Renderer).app": "com.arcusis.shaar.helper.renderer",
-    "Chromium Helper (Alerts).app": "com.arcusis.shaar.helper.alerts",
-    "Chromium Helper (Aperitif).app": "com.arcusis.shaar.helper.aperitif",
-    "Chromium Helper (Aperitif GPU).app": "com.arcusis.shaar.helper.aperitif.gpu",
-    "Chromium Helper (Aperitif Renderer).app": "com.arcusis.shaar.helper.aperitif.renderer",
-    "Chromium Helper (Aperitif Alerts).app": "com.arcusis.shaar.helper.aperitif.alerts",
+    "Shaar Helper.app": "com.arcusis.shaar.helper",
+    "Shaar Helper (GPU).app": "com.arcusis.shaar.helper.gpu",
+    "Shaar Helper (Renderer).app": "com.arcusis.shaar.helper.renderer",
+    "Shaar Helper (Alerts).app": "com.arcusis.shaar.helper.alerts",
+    "Shaar Helper (Aperitif).app": "com.arcusis.shaar.helper.aperitif",
+    "Shaar Helper (Aperitif GPU).app": "com.arcusis.shaar.helper.aperitif.gpu",
+    "Shaar Helper (Aperitif Renderer).app": "com.arcusis.shaar.helper.aperitif.renderer",
+    "Shaar Helper (Aperitif Alerts).app": "com.arcusis.shaar.helper.aperitif.alerts",
 }
 PLAIN_APERITIF_HELPERS = {
     "Chromium Helper (Aperitif).app",
@@ -42,19 +42,19 @@ PLAIN_APERITIF_HELPERS = {
 }
 
 
-def helper_ids_for_prefix(prefix: str) -> dict[str, str]:
-    if prefix == "Chromium Helper":
-        return dict(HELPER_IDS)
-    return {
-        name.replace("Chromium Helper", prefix, 1): identifier
-        for name, identifier in HELPER_IDS.items()
-    }
-
-
 def helper_display_name(name: str) -> str:
     if name in PLAIN_APERITIF_HELPERS:
         return "Shaar Helper"
     return name.removesuffix(".app").replace("Chromium", "Shaar", 1)
+
+
+def helper_ids_for_prefix(prefix: str) -> dict[str, str]:
+    if prefix == "Shaar Helper":
+        return dict(HELPER_IDS)
+    return {
+        name.replace("Shaar Helper", prefix, 1): identifier
+        for name, identifier in HELPER_IDS.items()
+    }
 
 
 def set_identity(path: Path, identifier: str, display_name: str) -> None:

@@ -412,8 +412,20 @@ class ViewportSession final : public content::WebContentsObserver {
     if (!IsPageURL(url))
       return false;
     synced_url_ = url;
+    auto weak = weak_factory_.GetWeakPtr();
+    std::vector<Viewport*> targets;
+    targets.reserve(viewports_.size());
     for (const auto& viewport : viewports_)
-      viewport->Navigate(url);
+      targets.push_back(viewport.get());
+    for (Viewport* target : targets) {
+      if (!weak)
+        return true;
+      auto found = std::ranges::find_if(
+          viewports_,
+          [target](const auto& entry) { return entry.get() == target; });
+      if (found != viewports_.end())
+        (*found)->Navigate(url);
+    }
     return true;
   }
 
@@ -421,9 +433,22 @@ class ViewportSession final : public content::WebContentsObserver {
     if (!IsPageURL(url) || url == synced_url_)
       return;
     synced_url_ = url;
-    for (const auto& viewport : viewports_)
+    auto weak = weak_factory_.GetWeakPtr();
+    std::vector<Viewport*> targets;
+    targets.reserve(viewports_.size());
+    for (const auto& viewport : viewports_) {
       if (viewport->id() != viewport_id && viewport->url() != url)
-        viewport->Navigate(url);
+        targets.push_back(viewport.get());
+    }
+    for (Viewport* target : targets) {
+      if (!weak)
+        return;
+      auto found = std::ranges::find_if(
+          viewports_,
+          [target](const auto& entry) { return entry.get() == target; });
+      if (found != viewports_.end() && (*found)->url() != url)
+        (*found)->Navigate(url);
+    }
   }
 
   void WebContentsDestroyed() override { CloseViewportLeaseForTab(source_); }
@@ -441,6 +466,7 @@ class ViewportSession final : public content::WebContentsObserver {
   int next_viewport_id_ = 1;
   GURL synced_url_;
   std::vector<std::unique_ptr<Viewport>> viewports_;
+  base::WeakPtrFactory<ViewportSession> weak_factory_{this};
 };
 
 void Viewport::DidFinishNavigation(content::NavigationHandle* navigation) {
@@ -467,11 +493,14 @@ void CloseViewportLeaseForTab(content::WebContents* contents) {
 }
 
 void CloseViewportLeasesForEngine(shaar_engine* engine) {
+  std::vector<std::unique_ptr<ViewportSession>> removed;
   for (auto it = Leases().begin(); it != Leases().end();) {
-    if (it->second->engine() == engine)
+    if (it->second->engine() == engine) {
+      removed.push_back(std::move(it->second));
       it = Leases().erase(it);
-    else
+    } else {
       ++it;
+    }
   }
 }
 

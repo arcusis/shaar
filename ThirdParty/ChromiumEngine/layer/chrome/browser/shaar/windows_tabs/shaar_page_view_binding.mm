@@ -160,8 +160,14 @@ void ActivatePageHost(shaar_window* window, Browser* browser,
 }
 
 void ReleasePageHost(shaar_window* window) {
-  if (pthread_main_np())
-    Hosts().erase(window);
+  if (!pthread_main_np())
+    return;
+  auto& hosts = Hosts();
+  auto found = hosts.find(window);
+  if (found == hosts.end())
+    return;
+  std::unique_ptr<PageViewHost> host = std::move(found->second);
+  hosts.erase(found);
 }
 }  // namespace shaar::windows_tabs
 

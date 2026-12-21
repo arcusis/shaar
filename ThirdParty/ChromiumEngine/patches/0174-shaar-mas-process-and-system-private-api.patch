@@ -485,15 +485,15 @@ index c40de5b..645a774 100644
  #include "device/bluetooth/bluetooth_adapter_mac_permission.h"
  
  #import <Foundation/Foundation.h>
-@@ -33,6 +34,7 @@
- std::optional<bool> g_authorization_override;
+@@ -34,6 +35,7 @@
  std::optional<bool> g_usage_override;
+ std::atomic_bool g_prompt_triggered{false};
  
 +#if !BUILDFLAG(IS_MAS_BUILD)
  using ResponsiblePIDFunction = pid_t (*)(pid_t);
  
  ResponsiblePIDFunction ResponsiblePID() {
-@@ -67,12 +69,21 @@ bool BundleHasUsageDescription(pid_t pid) {
+@@ -68,12 +70,21 @@ bool BundleHasUsageDescription(pid_t pid) {
    return [usage isKindOfClass:[NSString class]] && usage.length > 0;
  }
  
@@ -515,7 +515,7 @@ index c40de5b..645a774 100644
      ResponsiblePIDFunction function = ResponsiblePID();
      if (!function)
        return;
-@@ -80,6 +91,7 @@ bool ResponsibleProcessHasUsageDescription() {
+@@ -81,6 +92,7 @@ bool ResponsibleProcessHasUsageDescription() {
      if (responsible <= 0)
        return;
      has_description = BundleHasUsageDescription(responsible);

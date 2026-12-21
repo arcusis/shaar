@@ -59,6 +59,7 @@ source_set("engine") {
     "windows_tabs/shaar_page_view_host.mm",
     # END Shaar windows-tabs module.
     # BEGIN Shaar navigation module.
+    "navigation/shaar_local_file_url.h",
     "navigation/shaar_navigation_context.h",
     "navigation/shaar_navigation.cc",
     "navigation/shaar_navigation.h",
@@ -218,6 +219,7 @@ source_set("engine") {
     # END storage_keychain
     "//content/public/browser",
     # BEGIN media
+    "//chrome/browser/picture_in_picture",
     "//services/media_session/public/cpp",
     "//services/media_session/public/mojom",
     # END media
@@ -415,6 +417,7 @@ test("shaar_layer_unittests") {
     "bookmarks/shaar_bookmarks_unittest.cc",
     "devtools/shaar_devtools_unittest.cc",
     "downloads/shaar_downloads_unittest.cc",
+    "downloads/shaar_download_bubble_unittest.cc",
     "extensions/shaar_extensions_unittest.cc",
     "extensions/shaar_global_extension_storage_unittest.cc",
     "extensions/shaar_shared_extension_install_unittest.cc",
@@ -428,6 +431,7 @@ test("shaar_layer_unittests") {
     "javascript_dialogs/shaar_javascript_dialogs_unittest.cc",
     "navigation/shaar_navigation_unittest.cc",
     "payments/shaar_payments_unittest.cc",
+    "permissions/shaar_bluetooth_permission_unittest.mm",
     "permissions/shaar_permission_prompt_unittest.cc",
     "permissions/shaar_protocol_handler_registry_unittest.cc",
     "private_sessions/shaar_private_sessions_unittest.cc",
@@ -443,7 +447,10 @@ test("shaar_layer_unittests") {
     "windows_tabs/shaar_page_view_host_unittest.mm",
   ]
   cflags_objcc = [ "-fobjc-arc" ]
-  frameworks = [ "AppKit.framework" ]
+  frameworks = [
+    "AppKit.framework",
+    "IOBluetooth.framework",
+  ]
   deps = [
     ":engine",
     "//base",
@@ -472,6 +479,7 @@ test("shaar_layer_unittests") {
     "//extensions:test_support",
     "//services/data_decoder/public/cpp:test_support",
     "//crypto",
+    "//device/bluetooth",
     "//mojo/core/embedder",
     "//testing/gmock",
     "//testing/gtest",

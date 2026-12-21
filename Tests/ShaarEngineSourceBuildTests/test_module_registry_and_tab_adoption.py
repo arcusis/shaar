@@ -38,8 +38,8 @@ class ModuleRegistryAndTabAdoptionTests(unittest.TestCase):
         self.assertIn("SHAAR_WINDOW_PRIVATE", adopt_body)
         self.assertIn("private_sessions->Resolve(", adopt_body)
         self.assertIn("(*contents)->GetBrowserContext() != otr", adopt_body)
-        self.assertIn("handle->private_session = opener->private_session;", adopt_body)
-        self.assertIn("handle->session_id = opener->session_id;", adopt_body)
+        self.assertIn("handle->private_session = opener_private_session;", adopt_body)
+        self.assertIn("handle->session_id = opener_session_id;", adopt_body)
         self.assertIn("{adopted->session_id.data(), adopted->session_id.size()}", adopt_body)
 
     def test_engine_created_tab_prefers_actual_opener_then_active_tab(self):

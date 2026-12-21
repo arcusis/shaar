@@ -47,7 +47,12 @@ struct EngineOpenedTabAdoptionTests {
     #expect(runtime.placements.count == placesBefore + 1)
   }
 
-  @Test func rejectedEngineOpenedTabIsDiscardedAfterTheEventCallbackReturns() async throws {
+  @Test(arguments: [
+    "chrome-extension://nngceckbapebfimnlniiiahkandclblb/welcome.html",
+    "blob:null/550e8400", "blob:file:///Users/example/page.html",
+  ])
+  func rejectedEngineOpenedTabIsDiscardedAfterTheEventCallbackReturns(address: String) async throws
+  {
     let (store, opener) = try makeStore()
     let runtime = EngineOpenedTabRuntime()
     let engine = try BrowserEngine(
@@ -62,9 +67,8 @@ struct EngineOpenedTabAdoptionTests {
     runtime.owners[rejected.uuidString] = engine.windowID
     runtime.insideEngineEvent = true
     runtime.onNewTab?(
-      rejected.uuidString, store.session.selectedSpace.profileID.uuidString,
-      "chrome-extension://nngceckbapebfimnlniiiahkandclblb/welcome.html", opener.id.uuidString, true
-    )
+      rejected.uuidString, store.session.selectedSpace.profileID.uuidString, address,
+      opener.id.uuidString, true)
     runtime.insideEngineEvent = false
 
     #expect(runtime.reentrantDiscards == 0)
@@ -75,6 +79,61 @@ struct EngineOpenedTabAdoptionTests {
     }
     #expect(runtime.discards == [rejected.uuidString])
     #expect(runtime.reentrantDiscards == 0)
+  }
+
+  @Test(arguments: ["blob:https://shop.example/550e8400", "blob:http://localhost:3000/550e8400"])
+  func openedBlobPageStaysOpenAndIsNeverPutToSleep(address: String) async throws {
+    let (store, opener) = try makeStore()
+    let runtime = EngineOpenedTabRuntime()
+    let engine = try BrowserEngine(
+      events: BrowserRuntimeEvents(runtime: runtime), windowID: "blob-window", store: store,
+      presentsNativePanels: false)
+    defer { engine.suspensionTask?.cancel() }
+    store.library.onLoad = nil
+    engine.reconcile()
+    try await waitUntilReady(engine, runtime: runtime, opener: opener)
+
+    let page = UUID()
+    let profile = store.session.selectedSpace.profileID
+    runtime.owners[page.uuidString] = engine.windowID
+    runtime.onNewTab?(page.uuidString, profile.uuidString, address, opener.id.uuidString, true)
+
+    #expect(store.session.selectedPage?.tab.id == page)
+    #expect(store.session.selectedPage?.tab.url.absoluteString == address)
+    #expect(engine.liveTabs.contains(page))
+    let candidates = engine.sleepingCandidates(in: store)
+    #expect(candidates.first { $0.id == page }?.keepAlive == true)
+    #expect(candidates.first { $0.id == opener.id }?.keepAlive == false)
+
+    #expect(store.onReloadPage?(page, profile, .newRenderer) == false)
+    #expect(runtime.closes.isEmpty)
+    #expect(store.onReloadPage?(opener.id, profile, .newRenderer) == true)
+    #expect(runtime.closes == [opener.id.uuidString])
+  }
+
+  @Test func blankPageThatLoadsABlobAddressUpdatesItsTab() async throws {
+    let (store, opener) = try makeStore()
+    let runtime = EngineOpenedTabRuntime()
+    let engine = try BrowserEngine(
+      events: BrowserRuntimeEvents(runtime: runtime), windowID: "blob-window", store: store,
+      presentsNativePanels: false)
+    defer { engine.suspensionTask?.cancel() }
+    store.library.onLoad = nil
+    engine.reconcile()
+    try await waitUntilReady(engine, runtime: runtime, opener: opener)
+
+    let page = UUID()
+    let profile = store.session.selectedSpace.profileID.uuidString
+    runtime.owners[page.uuidString] = engine.windowID
+    runtime.profiles[page.uuidString] = profile
+    runtime.onNewTab?(page.uuidString, profile, "", opener.id.uuidString, true)
+    #expect(store.session.selectedPage?.tab.url.absoluteString == "about:blank")
+
+    let address = "blob:https://shop.example/550e8400"
+    runtime.onTabChanged?(page.uuidString, address, "Receipt", false, false, false)
+
+    #expect(store.session.selectedPage?.tab.url.absoluteString == address)
+    #expect(store.session.selectedPage?.tab.title == "Receipt")
   }
 
   /// A loaded profile with no live tab in the window has no engine browser there. Placing its
@@ -132,6 +191,8 @@ struct EngineOpenedTabAdoptionTests {
 
 private final class EngineOpenedTabRuntime: ARCChromiumRuntime, @unchecked Sendable {
   nonisolated(unsafe) var owners: [String: String] = [:]
+  nonisolated(unsafe) var profiles: [String: String] = [:]
+  nonisolated(unsafe) var closes: [String] = []
   nonisolated(unsafe) var placements: [[String]] = []
   nonisolated(unsafe) var placedProfiles: [String] = []
   nonisolated(unsafe) var loadedProfiles: Set<String> = []
@@ -153,6 +214,10 @@ private final class EngineOpenedTabRuntime: ARCChromiumRuntime, @unchecked Senda
   }
 
   override func windowID(forTabID tabID: String) -> String? { owners[tabID] }
+
+  override func profileID(forTabID tabID: String) -> String? { profiles[tabID] }
+
+  override func closeTabID(_ tabID: String) { closes.append(tabID) }
 
   override func placeTabIDs(
     _ tabIDs: [String], pinnedIDs: [String], profileID: String, windowID: String

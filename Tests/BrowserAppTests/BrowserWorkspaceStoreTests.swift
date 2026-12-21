@@ -36,6 +36,30 @@ struct BrowserWorkspaceStoreTests {
     try manager.workspace.validate()
   }
 
+  @Test func blobTabStaysInItsWindow() throws {
+    let manager = try BrowserWorkspaceStore(initialSession: fixture())
+    let sourceID = manager.workspace.windows[0].id
+    let destinationID = try manager.newWindow(from: sourceID)
+    let source = try #require(manager.stores[sourceID])
+    let destination = try #require(manager.stores[destinationID])
+    let page = BrowserTab(url: URL(string: "blob:https://shop.example/550e8400")!)
+    #expect(
+      source.nativeTabOpened(
+        page, profileID: source.session.selectedSpace.profileID, openerID: nil, foreground: true))
+    let transfer = SidebarTransfer.tab(
+      sessionID: source.dragSessionID, sourceSpaceID: source.session.selectedSpaceID,
+      tabID: page.id)
+
+    #expect(!destination.acceptSidebarDrop(transfer, into: destination.session.selectedSpaceID))
+    #expect(
+      destination.sidebarNotice
+        == ShellL10n.string("Temporary pages cannot move between windows."))
+
+    // A change in one window updates every other window from the shared workspace.
+    try manager.createProfile(name: "Work")
+    #expect(source.session.selectedPage?.tab.id == page.id)
+  }
+
   @Test func crossWindowTransferClearsSourceTransientTabState() throws {
     let manager = try BrowserWorkspaceStore(initialSession: fixture())
     let sourceID = manager.workspace.windows[0].id

@@ -65,10 +65,18 @@ extension WindowReport {
     let list =
       CGWindowListCopyWindowInfo([.optionOnScreenAboveWindow, .excludeDesktopElements], windowID)
       as? [[String: Any]]
-    var excluded = Set((window.childWindows ?? []).map(\.windowNumber))
-    if let sheet = window.attachedSheet { excluded.insert(sheet.windowNumber) }
-    return hasNormalWindowInFront(
-      in: list, excluding: excluded, ownPID: ProcessInfo.processInfo.processIdentifier)
+    return hasNormalWindowInFront(in: list, excluding: ownedWindowNumbers(of: window))
+  }
+
+  /// The sheet and child windows of `window`, and those that they show in turn.
+  @MainActor
+  static func ownedWindowNumbers(of window: NSWindow) -> Set<Int> {
+    var numbers = Set<Int>()
+    for owned in (window.childWindows ?? []) + [window.attachedSheet].compactMap({ $0 }) {
+      numbers.insert(owned.windowNumber)
+      numbers.formUnion(ownedWindowNumbers(of: owned))
+    }
+    return numbers
   }
 
   static func hasNormalWindowInFront(

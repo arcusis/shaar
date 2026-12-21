@@ -93,6 +93,43 @@ import Testing
       "Shaar's own modal panel does not count as another app")
   }
 
+  /// A window that is never ordered in and only answers which windows belong to it.
+  private final class OwnerWindow: NSWindow {
+    private let number: Int
+    private let shownSheet: NSWindow?
+    private let shownChildren: [NSWindow]
+    override var windowNumber: Int { number }
+    override var attachedSheet: NSWindow? { shownSheet }
+    override var childWindows: [NSWindow]? { shownChildren }
+
+    init(number: Int, sheet: NSWindow? = nil, children: [NSWindow] = []) {
+      self.number = number
+      shownSheet = sheet
+      shownChildren = children
+      super.init(
+        contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: .titled,
+        backing: .buffered, defer: true)
+      isReleasedWhenClosed = false
+    }
+  }
+
+  /// A question on top of a sheet, or a popover inside it, still belongs to the browser window.
+  @Test @MainActor func windowsNestedInASheetBelongToTheBrowserWindow() {
+    let question = OwnerWindow(number: 3)
+    let popover = OwnerWindow(number: 4)
+    let sheet = OwnerWindow(number: 2, sheet: question, children: [popover])
+    let toolbarPopover = OwnerWindow(number: 5)
+    let browser = OwnerWindow(number: 1, sheet: sheet, children: [toolbarPopover])
+    let owned = WindowReport.ownedWindowNumbers(of: browser)
+    #expect(owned == [2, 3, 4, 5])
+    #expect(
+      !WindowReport.hasNormalWindowInFront(
+        in: [3, 4, 2, 5].map { windowEntry(layer: 0, number: $0) }, excluding: owned))
+    #expect(
+      WindowReport.hasNormalWindowInFront(
+        in: [windowEntry(layer: 0, number: 6)], excluding: owned))
+  }
+
   @Test @MainActor func unorderedWindowWithoutServerIDFailsClosedSafely() {
     let window = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: .titled,

@@ -15,7 +15,7 @@ struct FailedPageView: View {
       Image(systemName: "arrow.clockwise.circle")
         .font(.system(size: 38, weight: .light)).foregroundStyle(.secondary)
         .accessibilityHidden(true)
-      Text(PanelsL10n.string("This page stopped working"))
+      Text(failure.title)
         .font(.system(size: 24, weight: .medium, design: .rounded))
         .accessibilityAddTraits(Self.headingTraits)
       Text(failure.pageURL.host() ?? PanelsL10n.string("This page"))

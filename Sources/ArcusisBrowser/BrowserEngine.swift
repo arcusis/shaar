@@ -61,6 +61,7 @@ final class BrowserEngine {
   var developmentProbeRequests: [UUID: UUID] = [:]
   var developmentProbeTasks: [UUID: Task<Void, Never>] = [:]
   let downloads: DownloadsModel
+  @ObservationIgnored let webKitTabs: WebKitTabs
   private(set) var pages: [UUID: PageState] = [:]
   private(set) var notice: String?
   private var noticeTabID: UUID?
@@ -213,22 +214,33 @@ final class BrowserEngine {
     persistedFaviconImages[id] = nil
   }
 
+  func setPage(_ state: PageState?, for tabID: UUID) {
+    if pages[tabID] != state { pages[tabID] = state }
+  }
+
+  func setMediaAccess(_ state: MediaAccessState?, for tabID: UUID) {
+    if mediaAccess[tabID] != state { mediaAccess[tabID] = state }
+  }
+
   func focusPage(_ tabID: UUID) {
     guard !isClosed, let store, !store.commandIsOpen, store.sheet == nil,
       store.pageFind == nil, store.libraryDrawerSection == nil, store.savePrompt == nil,
-      store.session.selectedPage?.tab.id == tabID,
-      runtime.windowID(forTabID: tabID.uuidString) == windowID,
-      let view = runtime.view(forTabID: tabID.uuidString), let window = view.window,
+      store.session.selectedPage?.tab.id == tabID, ownsPage(tabID),
+      let view = pageView(for: tabID), let window = view.window,
       window.isKeyWindow
     else { return }
     let responderView = window.firstResponder as? NSView
     if responderView?.isDescendant(of: view) != true {
       window.makeFirstResponder(view)
     }
-    runtime.focusTabID(tabID.uuidString)
+    focusTab(tabID)
   }
 
   func navigateCurrentPage(to url: URL) -> Bool {
+    if !isClosed, let page = webKitTabs.page(store?.session.selectedPage?.tab.id) {
+      page.load(url)
+      return true
+    }
     guard !isClosed, let store, let page = store.session.selectedPage,
       let profile = store.session.profileID(forTabID: page.tab.id),
       liveTabs.contains(page.tab.id),
@@ -246,10 +258,10 @@ final class BrowserEngine {
   @discardableResult
   func performPageZoomAction(_ action: String, tabID: UUID) -> Bool {
     guard !isClosed, let store, let page = store.session.selectedPage,
-      page.tab.id == tabID,
-      runtime.windowID(forTabID: page.tab.id.uuidString) == windowID,
+      page.tab.id == tabID, ownsPage(tabID),
       let profileID = store.session.profileID(forTabID: page.tab.id)
     else { return false }
+    if let page = webKitTabs.page(tabID) { return page.zoom(action) }
     return runtime.performPageZoomAction(
       action, tabID: page.tab.id.uuidString, profileID: profileID.uuidString)
   }
@@ -258,12 +270,14 @@ final class BrowserEngine {
     events: BrowserRuntimeEvents, windowID: String? = nil, store: BrowserStore,
     presentsNativePanels: Bool = true, lazyPinnedTabs: Bool = false,
     savePromptKinds: @escaping SavePromptKindsProvider = { Set(SavePromptRequest.Kind.allCases) },
-    downloadDirectoryApplier: ProfileDownloadDirectoryApplier? = nil
+    downloadDirectoryApplier: ProfileDownloadDirectoryApplier? = nil,
+    webKitTabs: WebKitTabs = WebKitTabs()
   ) throws {
     let runtime = events.runtime
     self.runtime = runtime
     self.events = events
     self.downloadDirectoryApplier = downloadDirectoryApplier
+    self.webKitTabs = webKitTabs
     self.windowID = windowID ?? runtime.primaryWindowID
     autoPictureInPicture = AutoPictureInPicture(
       engine: .chromium(runtime, gate: pictureInPictureEnterGate))
@@ -281,13 +295,18 @@ final class BrowserEngine {
     setWindowNotice(runtime.startupNotice)
     try events.router.register(callbacks)
     store.engine = self
+    connectWebKitTabs()
     store.onReloadPage = { [weak self] tab, profile, mode in
       self?.reloadPage(tab, profile: profile, mode: mode) ?? false
     }
     store.onStopPage = { [weak self] tab, profile in
-      self?.runtime.stopTabID(tab.uuidString, profileID: profile.uuidString) == true
+      self?.stopPage(tab, profileID: profile) == true
     }
     store.onNavigatePage = { [weak self] tab, profile, url in
+      if let page = self?.webKitTabs.page(tab) {
+        page.load(url)
+        return true
+      }
       guard let self, !self.isClosed, let store = self.store,
         self.liveTabs.contains(tab),
         self.runtime.windowID(forTabID: tab.uuidString) == self.windowID,
@@ -335,6 +354,7 @@ final class BrowserEngine {
       self.cancelDevelopmentProbeTasks()
       self.extensionPanel = nil
       self.store?.dismissPageFind()
+      self.webKitTabs.closeWindow()
       self.liveTabs.removeAll()
       self.lastActivatedProfileID = nil
       self.lastActivatedTabID = nil
@@ -481,6 +501,10 @@ final class BrowserEngine {
         completion(PanelsL10n.string("Download controls are unavailable."))
         return
       }
+      if self.webKitTabs.downloads.owns(id) {
+        self.performWebKitDownload(action, id: id, completion: completion)
+        return
+      }
       self.runtime.downloadCommand(action.rawValue, downloadID: id, profileID: profile.uuidString) {
         error in
         MainActor.assumeIsolated { completion(DownloadsModel.commandFailure(for: error)) }
@@ -501,15 +525,14 @@ final class BrowserEngine {
         self.store?.session.profiles.contains(where: { $0.id == profile }) == true
       else { return }
       self.downloads.restore(rows, profileID: profile)
+      self.webKitTabs.downloads.reportAgain(for: profile)
       self.clearRecoveredDownloadListNotice()
     }
     store.onFindRequest = { [weak self] request, forward in
-      self?.runtime.find(
-        inTabID: request.tabID.uuidString, profileID: request.profileID.uuidString,
-        requestID: request.requestID.uuidString, text: request.query, forward: forward) ?? false
+      self?.find(request, forward: forward) ?? false
     }
     store.onStopFinding = { [weak self] tabID in
-      self?.runtime.stopFinding(inTabID: tabID.uuidString)
+      self?.stopFinding(tabID)
     }
     callbacks.onFindResult = { [weak store] identity, token, count, active, final in
       guard let tabID = UUID(uuidString: identity), let requestID = UUID(uuidString: token) else {
@@ -523,8 +546,7 @@ final class BrowserEngine {
       let request = self.pendingPermissionRequests.removeValue(forKey: id)
       let devices =
         decision == .allow ? request.flatMap { self.store?.grantedMediaDevices(for: $0) } : nil
-      self.events.resolveMedia(
-        id, windowID: self.windowID, decision: decision, devices: devices ?? MediaDeviceChoice())
+      self.resolveMedia(id, decision: decision, devices: devices ?? MediaDeviceChoice())
       guard let request, let store = self.store else { return }
       switch decision {
       case .allow:
@@ -553,7 +575,8 @@ final class BrowserEngine {
       self.events.resolvePrint(id, windowID: self.windowID, accepted: accepted)
     }
     store.onJavaScriptDialogDecision = { [weak self] id, accepted, input in
-      guard let self else { return }
+      guard let self, !self.webKitTabs.answerDialog(id, accepted: accepted, text: input)
+      else { return }
       self.events.resolveJavaScriptDialog(
         id, windowID: self.windowID, accepted: accepted, input: input)
     }
@@ -744,6 +767,7 @@ final class BrowserEngine {
     store.onCloseTab = { [weak self] id in
       guard let self else { return }
       self.clearTabNotice(for: id)
+      self.webKitTabs.close(id)
       if self.liveTabs.contains(id) {
         self.closesInFlight.insert(id)
         self.runtime.closeTabID(id.uuidString)
@@ -933,6 +957,7 @@ final class BrowserEngine {
   /// Close all live tabs owned by a profile before Chromium deletes the profile.
   func prepareForProfileDeletion(_ profileID: UUID) async {
     deletingProfiles.insert(profileID)
+    await webKitTabs.endProfile(profileID)
     if lastActivatedProfileID == profileID { lastActivatedProfileID = nil }
     if lastExtensionsProfileID == profileID { lastExtensionsProfileID = nil }
     var profileTabs = Set<UUID>()
@@ -1006,6 +1031,7 @@ final class BrowserEngine {
   /// Drop documents before their saved tabs acquire a different engine profile.
   func discardReassignedTabs(_ ids: Set<UUID>) {
     for id in ids {
+      webKitTabs.close(id)
       if lastActivatedTabID == id { lastActivatedTabID = nil }
       clearTabNotice(for: id)
       failedTabs.remove(id)
@@ -1098,7 +1124,7 @@ final class BrowserEngine {
 
   func canReloadTab(_ id: UUID) -> Bool {
     guard !isClosed, !runtime.isQuitting else { return false }
-    if liveTabs.contains(id) { return true }
+    if shownTabs.contains(id) { return true }
     guard let store else { return false }
     if let space = store.session.spaces.first(where: { $0.tabs.contains(where: { $0.id == id }) }),
       let tab = space.tabs.first(where: { $0.id == id })
@@ -1127,6 +1153,10 @@ final class BrowserEngine {
   private func reloadPage(_ tab: UUID, profile: UUID, mode: PageReloadMode) -> Bool {
     guard !isClosed, !runtime.isQuitting, store?.session.profileID(forTabID: tab) == profile
     else { return false }
+    if let page = webKitTabs.page(tab) {
+      page.reload(bypassingCache: mode == .bypassingCache)
+      return true
+    }
     guard ensureLiveWindow() else { return false }
     if liveTabs.contains(tab) {
       if pages[tab]?.loading == true, mode == .normal,
@@ -1266,6 +1296,7 @@ final class BrowserEngine {
     {
       clearTabNotice()
     }
+    webKitTabs.closeAll(except: wantedTabs)
     for removed in liveTabs.subtracting(wantedTabs) {
       // Ordinary tab close waits for Chromium's beforeunload decision. This path
       // handles confirmed space removal; profile files are deliberately retained.
@@ -1304,7 +1335,7 @@ final class BrowserEngine {
     }
     for space in session.spaces
     where loadedProfiles.contains(space.profileID) && !deletingProfiles.contains(space.profileID) {
-      for tab in space.tabs where !failedTabs.contains(tab.id) {
+      for tab in space.tabs where !failedTabs.contains(tab.id) && webKitTabs.page(tab.id) == nil {
         guard !tabsAwaitingProfileReassignment.contains(tab.id) else { continue }
         let nativeOwner = runtime.windowID(forTabID: tab.id.uuidString)
         let routedOwner = events.router.tabOwnerWindowID(for: tab.id.uuidString)
@@ -1336,9 +1367,9 @@ final class BrowserEngine {
     where loadedProfiles.contains(favorite.profileID)
       && !deletingProfiles.contains(favorite.profileID)
     {
-      guard let page = favoritePages[favorite.id], !failedTabs.contains(page.tab.id) else {
-        continue
-      }
+      guard let page = favoritePages[favorite.id], !failedTabs.contains(page.tab.id),
+        webKitTabs.page(page.tab.id) == nil
+      else { continue }
       let decision = TabMaterializationPolicy.decision(
         isSelected: session.selectedSpace.selectedFavoriteID == favorite.id,
         isLive: liveTabs.contains(page.tab.id),
@@ -1499,7 +1530,7 @@ final class BrowserEngine {
       runtime.activateProfileID(profileID.uuidString, windowID: windowID)
       lastActivatedProfileID = profileLoaded ? profileID : nil
     }
-    if let selected = session.selectedPage?.tab.id {
+    if let selected = session.selectedPage?.tab.id, webKitTabs.page(selected) == nil {
       let isLive = liveTabs.contains(selected)
       if !isLive || lastActivatedTabID != selected {
         wakeIfSleeping(selected)
@@ -1846,10 +1877,10 @@ final class BrowserEngine {
       })
   }
 
-  private func requestWebsitePermission(_ payload: [String: Any]) {
+  func requestWebsitePermission(_ payload: [String: Any]) {
     guard let id = payload["id"] as? String else { return }
     guard let store else {
-      events.resolveMedia(id, windowID: windowID, decision: .dismiss)
+      resolveMedia(id, decision: .dismiss)
       return
     }
     extensionPanel = nil
@@ -1864,7 +1895,7 @@ final class BrowserEngine {
     case .ignoreDuplicate:
       return
     case .deny:
-      events.resolveMedia(id, windowID: windowID, decision: .dismiss)
+      resolveMedia(id, decision: .dismiss)
       setWindowNotice(
         ShellL10n.string(
           "This permission request is unavailable for the current page and profile."))
@@ -1873,23 +1904,22 @@ final class BrowserEngine {
       request = shown
     }
     guard !tabsClosingChromiumNewTab.contains(request.tabID) else {
-      events.resolveMedia(id, windowID: windowID, decision: .dismiss)
+      resolveMedia(id, decision: .dismiss)
       return
     }
     if isAlreadyBlockedInSession(request, isPrivate: store.isPrivate) {
-      events.resolveMedia(id, windowID: windowID, decision: .block)
+      resolveMedia(id, decision: .block)
       return
     }
     if isAlreadyApprovedInSession(request, isPrivate: store.isPrivate) {
-      events.resolveMedia(
-        id, windowID: windowID, decision: .allow, devices: store.grantedMediaDevices(for: request))
+      resolveMedia(id, decision: .allow, devices: store.grantedMediaDevices(for: request))
       return
     }
     if !store.isPrivate && Self.usesSavedMediaSiteSettings(request),
       let topOrigin = request.pageOrigin
     {
       guard request.matches(store.session), store.rendererFailures[request.tabID] == nil else {
-        events.resolveMedia(id, windowID: windowID, decision: .dismiss)
+        resolveMedia(id, decision: .dismiss)
         setWindowNotice(
           ShellL10n.string(
             "This permission request is unavailable for the current page and profile."))
@@ -1918,7 +1948,7 @@ final class BrowserEngine {
         request.matches(store.session), store.rendererFailures[request.tabID] == nil,
         self.pages[request.tabID]?.documentID == documentID
       else {
-        self.events.resolveMedia(id, windowID: self.windowID, decision: .dismiss)
+        self.resolveMedia(id, decision: .dismiss)
         return
       }
       if self.siteSettingsRevision != revision {
@@ -1931,12 +1961,12 @@ final class BrowserEngine {
         return
       }
       if self.isAlreadyBlockedInSession(request, isPrivate: store.isPrivate) {
-        self.events.resolveMedia(id, windowID: self.windowID, decision: .block)
+        self.resolveMedia(id, decision: .block)
         return
       }
       if self.isAlreadyApprovedInSession(request, isPrivate: store.isPrivate) {
-        self.events.resolveMedia(
-          id, windowID: self.windowID, decision: .allow,
+        self.resolveMedia(
+          id, decision: .allow,
           devices: store.grantedMediaDevices(for: request))
         return
       }
@@ -1948,8 +1978,8 @@ final class BrowserEngine {
               self.blockedSessionPermissions.remove(key)
             }
           }
-          self.events.resolveMedia(
-            id, windowID: self.windowID, decision: .allow,
+          self.resolveMedia(
+            id, decision: .allow,
             devices: store.grantedMediaDevices(for: request))
         } else {
           for kind in request.kinds {
@@ -1958,7 +1988,7 @@ final class BrowserEngine {
               self.approvedSessionPermissions.remove(key)
             }
           }
-          self.events.resolveMedia(id, windowID: self.windowID, decision: .block)
+          self.resolveMedia(id, decision: .block)
         }
         return
       }
@@ -1992,7 +2022,7 @@ final class BrowserEngine {
     guard store.requestWebsitePermission(request) else {
       pendingPermissionRequests.removeValue(forKey: request.id)
       store.forgetPermissionFrame(request.tabID, matching: request.frameID)
-      events.resolveMedia(request.id, windowID: windowID, decision: .dismiss)
+      resolveMedia(request.id, decision: .dismiss)
       setWindowNotice(
         ShellL10n.string(
           "This permission request is unavailable for the current page and profile."))
@@ -2112,6 +2142,15 @@ final class BrowserEngine {
       blockedSessionPermissions.insert(key)
       approvedSessionPermissions.remove(key)
     }
+  }
+
+  /// Answers the engine that asked.
+  private func resolveMedia(
+    _ id: String, decision: WebsitePermissionDecision,
+    devices: MediaDeviceChoice = MediaDeviceChoice()
+  ) {
+    if webKitTabs.answerPermission(id, allowed: decision.isAllowed) { return }
+    events.resolveMedia(id, windowID: windowID, decision: decision, devices: devices)
   }
 
   private func requestExternalApp(_ payload: [String: Any]) {

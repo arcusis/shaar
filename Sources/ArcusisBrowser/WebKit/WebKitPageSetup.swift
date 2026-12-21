@@ -1,0 +1,48 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import AppKit
+import WebKit
+
+/// Builds the configuration and the view of a WebKit page.
+@MainActor
+enum WebKitPageSetup {
+  /// The part of the user agent that WebKit leaves to the app. Streaming services choose the
+  /// protection they serve by it.
+  static let userAgentSuffix = "Version/\(systemBrowserVersion) Safari/605.1.15"
+  private static let fallbackBrowserVersion = "26.0"
+
+  private static var systemBrowserVersion: String {
+    let version =
+      NSWorkspace.shared
+      .urlForApplication(withBundleIdentifier: "com.apple.Safari")
+      .flatMap(Bundle.init(url:))?.infoDictionary?["CFBundleShortVersionString"] as? String
+    return version ?? fallbackBrowserVersion
+  }
+
+  static func configuration(
+    store: WKWebsiteDataStore, secureConnectionsOnly: Bool
+  ) -> WKWebViewConfiguration {
+    let configuration = WKWebViewConfiguration()
+    configuration.websiteDataStore = store
+    configuration.applicationNameForUserAgent = userAgentSuffix
+    configuration.preferences.isElementFullscreenEnabled = true
+    configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+    configuration.defaultWebpagePreferences.preferredHTTPSNavigationPolicy =
+      secureConnectionsOnly ? .userMediatedFallbackToHTTP : .keepAsRequested
+    return configuration
+  }
+}
+
+/// WebKit offers downloads in its page menu, but gives an app no way to receive them.
+final class WebKitPageView: WKWebView {
+  override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
+    super.willOpenMenu(menu, with: event)
+    menu.items.removeAll { Self.isDeadItem($0) }
+  }
+
+  static func isDeadItem(_ item: NSMenuItem) -> Bool {
+    item.identifier?.rawValue.hasPrefix("WKMenuItemIdentifierDownload") == true
+  }
+}

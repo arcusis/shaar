@@ -1,0 +1,166 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import BrowserCore
+import WebKit
+
+enum WebKitPageFailure: String {
+  /// The page's process ended.
+  case processEnded = "crashed"
+  /// The address could not be loaded, so there is no page to show.
+  case loadFailed = "load_failed"
+}
+
+/// What a WebKit page tells the window that shows it.
+@MainActor
+protocol WebKitPageDelegate: AnyObject {
+  /// The address, title, loading state, history or capture state changed.
+  func pageChanged(_ page: WebKitPage)
+  func pageCommittedDocument(_ page: WebKitPage)
+  func page(_ page: WebKitPage, failed failure: WebKitPageFailure)
+  func page(
+    _ page: WebKitPage, asks dialog: WebKitDialog,
+    reply: @escaping (_ accepted: Bool, String?) -> Void)
+  func page(
+    _ page: WebKitPage, requests kinds: [WebsitePermissionKind], for origin: String,
+    reply: @escaping (_ allowed: Bool) -> Void)
+  /// Returns the view of the new page, or nil when it may not open.
+  func page(
+    _ page: WebKitPage, opensPopup configuration: WKWebViewConfiguration
+  ) -> WKWebView?
+  func page(_ page: WebKitPage, started download: WKDownload)
+  func pageBlockedExternalLink(_ page: WebKitPage)
+  func pageAskedToClose(_ page: WebKitPage)
+}
+
+/// One tab's page, shown by WebKit instead of Chromium.
+@MainActor
+final class WebKitPage: NSObject {
+  static let zoomLevels: [CGFloat] = [
+    0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5,
+  ]
+
+  let tabID: UUID
+  let profileID: UUID
+  let view: WKWebView
+  weak var delegate: WebKitPageDelegate?
+  var findQuery: String?
+  private var observations: [NSKeyValueObservation] = []
+  private var lastAddress: URL
+  /// The address that could not be loaded. The view still holds the page before it, if any.
+  private(set) var failedAddress: URL?
+
+  init(
+    tabID: UUID, profileID: UUID, address: URL, configuration: WKWebViewConfiguration
+  ) {
+    self.tabID = tabID
+    self.profileID = profileID
+    lastAddress = address
+    view = WebKitPageView(frame: .zero, configuration: configuration)
+    super.init()
+    view.navigationDelegate = self
+    view.uiDelegate = self
+    view.allowsBackForwardNavigationGestures = true
+    observeView()
+  }
+
+  /// The address of what the tab shows. It outlives the page's process.
+  var address: URL { failedAddress ?? lastAddress }
+  var title: String { failedAddress == nil ? view.title ?? "" : "" }
+  var canGoBack: Bool { coversEarlierPage || view.canGoBack }
+  var canGoForward: Bool { view.canGoForward }
+  private var coversEarlierPage: Bool { failedAddress != nil && view.url != nil }
+
+  func load(_ url: URL) {
+    failedAddress = nil
+    lastAddress = url
+    view.load(URLRequest(url: url))
+    delegate?.pageChanged(self)
+  }
+
+  func reload(bypassingCache: Bool) {
+    guard failedAddress == nil, view.url != nil else { return load(address) }
+    _ = bypassingCache ? view.reloadFromOrigin() : view.reload()
+  }
+
+  func stop() { view.stopLoading() }
+
+  func goBack() {
+    guard coversEarlierPage else {
+      view.goBack()
+      return
+    }
+    failedAddress = nil
+    lastAddress = view.url ?? lastAddress
+    delegate?.pageCommittedDocument(self)
+    delegate?.pageChanged(self)
+  }
+
+  func goForward() { view.goForward() }
+
+  /// Accepts the same action names as the Chromium page. The level belongs to this tab.
+  func zoom(_ action: String) -> Bool {
+    guard let level = Self.zoomLevel(after: action, from: view.pageZoom) else { return false }
+    view.pageZoom = level
+    return true
+  }
+
+  static func zoomLevel(after action: String, from current: CGFloat) -> CGFloat? {
+    let margin = 0.001
+    switch action {
+    case "in": return zoomLevels.first { $0 > current + margin } ?? zoomLevels.last
+    case "out": return zoomLevels.last { $0 < current - margin } ?? zoomLevels.first
+    case "reset": return 1
+    default: return nil
+    }
+  }
+
+  func close() {
+    delegate = nil
+    observations.removeAll()
+    view.stopLoading()
+    view.navigationDelegate = nil
+    view.uiDelegate = nil
+    view.removeFromSuperview()
+  }
+
+  func showFailedLoad(of url: URL) {
+    failedAddress = url
+    delegate?.pageChanged(self)
+    delegate?.page(self, failed: .loadFailed)
+  }
+
+  func startedLoading() { failedAddress = nil }
+
+  private func observeView() {
+    observations = [
+      observe(\.url), observe(\.title), observe(\.isLoading), observe(\.canGoBack),
+      observe(\.canGoForward), observe(\.cameraCaptureState), observe(\.microphoneCaptureState),
+    ]
+  }
+
+  private func observe<Value>(_ key: KeyPath<WKWebView, Value>) -> NSKeyValueObservation {
+    view.observe(key) { [weak self] _, _ in
+      MainActor.assumeIsolated { self?.viewChanged() }
+    }
+  }
+
+  private func viewChanged() {
+    if let url = view.url, !view.isLoading || isSameSite(url) { lastAddress = url }
+    delegate?.pageChanged(self)
+  }
+
+  /// WebKit reports the next page's address while the current page still shows. Another site's
+  /// address waits for its page, or a site could show its own content under that address.
+  private func isSameSite(_ url: URL) -> Bool {
+    SiteOrigin.string(for: url) == SiteOrigin.string(for: lastAddress)
+  }
+
+  func committedDocument() {
+    findQuery = nil
+    lastAddress = view.url ?? lastAddress
+    delegate?.pageCommittedDocument(self)
+    delegate?.pageChanged(self)
+  }
+}

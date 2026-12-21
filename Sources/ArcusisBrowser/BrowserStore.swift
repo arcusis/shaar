@@ -602,6 +602,14 @@ final class BrowserStore {
     pageFind = current
   }
 
+  /// For a page that reports whether a match exists, but not how many there are.
+  func receiveFindMatch(tabID: UUID, requestID: UUID, found: Bool) {
+    guard pageFind?.requestID == requestID else { return }
+    pageFind?.countsMatches = false
+    receiveFindResult(
+      tabID: tabID, requestID: requestID, count: found ? 1 : 0, active: 0, final: true)
+  }
+
   func dismissPageFind() {
     guard let current = pageFind else { return }
     pageFind = nil

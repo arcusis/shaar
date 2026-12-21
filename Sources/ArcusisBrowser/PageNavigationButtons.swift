@@ -60,7 +60,7 @@ struct PageNavigationButtons: View {
     if let privatePage = store.privatePage {
       privatePage.goBack(id)
     } else {
-      engine?.runtime.goBack(inTabID: id.uuidString)
+      engine?.goBack(id)
     }
   }
 
@@ -70,7 +70,7 @@ struct PageNavigationButtons: View {
     if let privatePage = store.privatePage {
       privatePage.goForward(id)
     } else {
-      engine?.runtime.goForward(inTabID: id.uuidString)
+      engine?.goForward(id)
     }
   }
 

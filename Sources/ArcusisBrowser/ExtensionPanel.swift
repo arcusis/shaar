@@ -64,7 +64,7 @@ struct ExtensionToolbar: View {
           ExtensionActionHelp(
             model: extensionModel, item: pinned, tabID: store.session.selectedPage?.tab.id)
         )
-        .disabled(store.session.selectedPage == nil)
+        .disabled(!engine.selectedPageIsChromium)
       }
       Button {
         engine.showExtensionList()
@@ -182,7 +182,7 @@ struct ExtensionManagerPanel: View {
       .padding(.bottom, 10)
       Divider()
       ExtensionManagerList(
-        model: model, canRun: store.session.selectedPage != nil,
+        model: model, canRun: engine.selectedPageIsChromium,
         run: { engine.executeExtension($0) }, showDetails: { detailID = $0 })
       Divider()
       Button {

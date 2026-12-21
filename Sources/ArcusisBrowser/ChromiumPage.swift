@@ -6,6 +6,7 @@ import AppKit
 import BrowserCore
 import ChromiumBridge
 import SwiftUI
+import WebKit
 
 @MainActor
 struct ChromiumPageContextMenuActions {
@@ -37,7 +38,7 @@ struct ChromiumPage: NSViewRepresentable {
   func updateNSView(_ container: ChromiumPageContainerView, context: Context) {
     container.contextMenuActions = Self.contextMenuActions(engine: engine, tabID: tabID)
     if container.select(
-      engine.runtime.view(forTabID: tabID.uuidString), tabID: tabID, liveTabs: engine.liveTabs),
+      engine.pageView(for: tabID), tabID: tabID, liveTabs: engine.shownTabs),
       container.window?.isKeyWindow == true, autofocus
     {
       engine.focusPage(tabID)
@@ -53,9 +54,9 @@ struct ChromiumPage: NSViewRepresentable {
   ) -> ChromiumPageContextMenuActions {
     ChromiumPageContextMenuActions(
       canGoBack: { [weak engine] in engine?.pages[tabID]?.canGoBack == true },
-      goBack: { [weak engine] in engine?.runtime.goBack(inTabID: tabID.uuidString) },
+      goBack: { [weak engine] in engine?.goBack(tabID) },
       canGoForward: { [weak engine] in engine?.pages[tabID]?.canGoForward == true },
-      goForward: { [weak engine] in engine?.runtime.goForward(inTabID: tabID.uuidString) },
+      goForward: { [weak engine] in engine?.goForward(tabID) },
       canReload: { [weak engine] in
         guard let engine else { return false }
         return engine.store?.canReloadTab(tabID) ?? engine.liveTabs.contains(tabID)
@@ -187,7 +188,8 @@ final class ChromiumPageContainerView: NSView {
   func usesFallbackMenu(
     for page: NSView, lookup: (String) -> Protocol? = NSProtocolFromString
   ) -> Bool {
-    nativeMenuPage !== page && lookup("ShaarPageMenuExtension") == nil
+    !(page is WKWebView) && nativeMenuPage !== page
+      && lookup("ShaarPageMenuExtension") == nil
   }
 
   private func handlePotentialContextMenuClick(_ event: NSEvent) {

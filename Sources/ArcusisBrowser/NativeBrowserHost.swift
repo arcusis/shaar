@@ -703,15 +703,16 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       return Self.pasteAndGoDestination(for: store) != nil
     case .print:
       return Self.printCommandIsAvailable(
-        hasSelectedPage: store.session.selectedPage != nil,
+        hasSelectedPage: context.engine.selectedPageIsChromium,
         commandIsOpen: store.commandIsOpen,
         hasNativePrint: (context.engine.runtime as? ARCShaarRuntime)?.supportsNativePrint() == true
       )
     case .savePage:
-      return SavePageCommand.isAvailable(
-        pageURL: store.session.selectedPage?.tab.url, commandIsOpen: store.commandIsOpen,
-        engineSupportsSavePage: (context.engine.runtime as? ARCShaarRuntime)?.supportsSavePage()
-          == true)
+      return context.engine.selectedPageIsChromium
+        && SavePageCommand.isAvailable(
+          pageURL: store.session.selectedPage?.tab.url, commandIsOpen: store.commandIsOpen,
+          engineSupportsSavePage: (context.engine.runtime as? ARCShaarRuntime)?.supportsSavePage()
+            == true)
     case .addFavorite:
       return afterLauncher ? store.currentPageAllowsFavorite : store.canFavoriteCurrentPage
     default: return true
@@ -1014,12 +1015,12 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       let id = store.session.selectedPage?.tab.id
       _ = Self.routeBack(
         tabID: id, canGoBack: id.flatMap { context.engine.pages[$0]?.canGoBack } == true
-      ) { context.engine.runtime.goBack(inTabID: $0) }
+      ) { _ in if let id { context.engine.goBack(id) } }
     case .forward:
       let id = store.session.selectedPage?.tab.id
       _ = Self.routeForward(
         tabID: id, canGoForward: id.flatMap { context.engine.pages[$0]?.canGoForward } == true
-      ) { context.engine.runtime.goForward(inTabID: $0) }
+      ) { _ in if let id { context.engine.goForward(id) } }
     case .addFavorite: _ = store.addCurrentPageAsFavorite()
     case .closeWindow: requestCloseWindow(context)
     case .reopenClosed: store.reopenLastClosedTab()

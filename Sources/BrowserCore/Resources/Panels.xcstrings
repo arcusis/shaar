@@ -1,6 +1,46 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Found": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נמצא"
+          }
+        }
+      }
+    },
+    "This page cannot open links in other apps.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לא ניתן לפתוח מהדף הזה קישורים באפליקציות אחרות."
+          }
+        }
+      }
+    },
+    "This page could not be opened": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לא ניתן לפתוח את הדף"
+          }
+        }
+      }
+    },
+    "Check the address and your internet connection, then try again.": {
+      "localizations": {
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כדאי לבדוק את הכתובת ואת החיבור לאינטרנט ולנסות שוב."
+          }
+        }
+      }
+    },
     "Could not load Library data. Try again.": {
       "localizations": {
         "en": {

@@ -16,6 +16,19 @@ Opening and closing use a ~180 ms spring scale-and-fade anchored on the panel, t
 
 A typed query with no chip returns at most ten results, always keeping one slot for Open when input can navigate. Return runs the first row, so the first row is chosen deliberately (issue #351). A typed address (`google.com`, `https://…`, `localhost:3000`) puts Open first, unless a tab, Favorite, bookmark or history entry is already at that exact address; then that row leads and switches to it. "Exact" ignores scheme and host case, default ports, a root slash and the fragment (`example.com/doc` matches an open `example.com/doc#intro`), but not the query. `CommandText.pageKey` is the one normaliser; Most Visited uses it too to skip open pages. Typed text puts Search first, unless a result's site (host without `www.`) or title starts with the text, as `gith` does for an open GitHub tab; then that result leads, up to three matching Actions (word-prefix match) follow the hits, and Open comes last. A URL-substring match alone never leads, so `google.com` no longer opens a `mail.google.com` Favorite. Typed search and the chips share one field-matching and one domain helper. Candidate traversal stops when that prefix is full; selected-Space priority, query matching and profile-scoped bookmark/history behavior remain unchanged. Space sorting and the current Space's ordered-tab array still occur before traversal; this does not establish constant-time search or a measured latency guarantee.
 
+## Control-Tab (#4086)
+
+Control-Tab goes to the last used tab. `NativeBrowserHost`'s shortcut monitor is the only reader of the key (`ControlTabRouting`), so the result does not depend on the order in which AppKit calls event monitors. The tab switcher of the window only ends the switch, when Control is released or Escape is pressed. Command-Option-arrows and Shift-Command-brackets still walk the sidebar order.
+
+- Press and release Control-Tab: the last used tab. Pressing it again returns.
+- Hold Control and press Tab again: one tab further back in the order of use, then around to the start. The tab changes when Control is released. Escape cancels.
+- Control-Shift-Tab moves the other way. As the first press it starts from the tab that was used longest ago.
+- A closed tab leaves the order. The order covers the tabs and open Favorites of the current Space.
+- Every window has its own order, and only the window with the keyboard reacts. For a floating window it is the window that owns it.
+- The order is not saved. After a restart it is the restored tab, then the other tabs in sidebar order.
+- Pressed during the launch animation, it shows the window first and then follows the same rules (#4083).
+- Nothing switches while the launcher, the library drawer, a sheet or a modal panel is open.
+
 ## While a floating window has the keyboard (#3986)
 
 A picture-in-picture document or video is a window of Chromium. It can be the key window but has no tabs, so a command pressed there acts on the browser window that owns it, and that window gets the keyboard. This covers new tab, address bar, tab switching, reload and Settings, and it follows the rules of the owner: a private window still refuses Settings, a Mini window still ignores Command-T. Copy, paste, select all and typing stay in the floating window.

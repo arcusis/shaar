@@ -131,26 +131,32 @@ import Testing
   #expect(store.session.selectedPage?.tab.id == first)
 }
 
-@Test @MainActor func controlTabCyclesToTheNextTabAndWraps() throws {
+@Test @MainActor func sidebarShortcutsCycleThroughTabsAndWrap() throws {
   let store = BrowserStore()
   for index in 1...3 {
     store.perform(.open(URL(string: "https://cycle\(index).example")!))
   }
   let tabs = store.session.selectedSpace.tabs
-  store.selectTabByShortcutIndex(0)
 
-  let event = NSEvent.keyEvent(
-    with: .keyDown, location: .zero, modifierFlags: .control, timestamp: 0,
-    windowNumber: 0, context: nil, characters: "\t", charactersIgnoringModifiers: "\t",
-    isARepeat: false, keyCode: 48)!
-  #expect(NextTabShortcutRouting.route(event, store: store))
-  #expect(store.session.selectedSpace.selectedTabID == tabs[1].id)
-  store.selectTabByShortcutIndex(2)
-  #expect(NextTabShortcutRouting.route(event, store: store))
-  #expect(store.session.selectedSpace.selectedTabID == tabs[0].id)
+  func event(_ keyCode: UInt16, _ modifiers: NSEvent.ModifierFlags) -> NSEvent {
+    NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
+      windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "",
+      isARepeat: false, keyCode: keyCode)!
+  }
+
+  let arrows = (next: event(124, [.command, .option]), previous: event(123, [.command, .option]))
+  let brackets = (next: event(30, [.command, .shift]), previous: event(33, [.command, .shift]))
+  for keys in [arrows, brackets] {
+    store.selectTabByShortcutIndex(2)
+    #expect(NextTabShortcutRouting.route(keys.next, store: store))
+    #expect(store.session.selectedSpace.selectedTabID == tabs[0].id)
+    #expect(NextTabShortcutRouting.route(keys.previous, store: store))
+    #expect(store.session.selectedSpace.selectedTabID == tabs[2].id)
+  }
 }
 
-@Test @MainActor func controlTabFollowsNativeOrderAfterFolderMoves() throws {
+@Test @MainActor func adjacentTabFollowsNativeOrderAfterFolderMoves() throws {
   var session = BrowserSession.fresh()
   let spaceID = session.selectedSpaceID
   let first = session.open(URL(string: "https://cycle-folder-first.example")!)!
@@ -169,7 +175,7 @@ import Testing
   #expect(store.session.selectedPage?.tab.id == first)
 }
 
-@Test @MainActor func controlTabCyclesFromTheSelectedFavoritePage() throws {
+@Test @MainActor func adjacentTabCyclesFromTheSelectedFavoritePage() throws {
   var session = BrowserSession.fresh()
   let spaceID = session.selectedSpaceID
   let profileID = session.selectedSpace.profileID
@@ -191,66 +197,6 @@ import Testing
   #expect(store.session.selectedPage?.tab.id == second)
   #expect(store.selectAdjacentTab(by: 1))
   #expect(store.session.selectedPage?.tab.id == store.session.favoritePage(for: favorite)?.tab.id)
-}
-
-@Test @MainActor func controlTabRejectsAdditionalModifiersAndKeyUp() throws {
-  let store = BrowserStore()
-  store.perform(.open(URL(string: "https://next-one.example")!))
-  store.perform(.open(URL(string: "https://next-two.example")!))
-  let selected = store.session.selectedSpace.selectedTabID
-
-  func event(_ type: NSEvent.EventType, _ modifiers: NSEvent.ModifierFlags) -> NSEvent {
-    NSEvent.keyEvent(
-      with: type, location: .zero, modifierFlags: modifiers, timestamp: 0,
-      windowNumber: 0, context: nil, characters: "\t", charactersIgnoringModifiers: "\t",
-      isARepeat: false, keyCode: 48)!
-  }
-
-  for modifiers in [
-    NSEvent.ModifierFlags(), .control.union(.shift), .control.union(.option),
-    .control.union(.command),
-  ] {
-    #expect(!NextTabShortcutRouting.route(event(.keyDown, modifiers), store: store))
-  }
-  #expect(!NextTabShortcutRouting.route(event(.keyUp, .control), store: store))
-  #expect(store.session.selectedSpace.selectedTabID == selected)
-}
-
-@Test @MainActor func controlShiftTabCyclesToThePreviousTabAndWraps() throws {
-  let store = BrowserStore()
-  for index in 1...3 { store.perform(.open(URL(string: "https://previous\(index).example")!)) }
-  let tabs = store.session.selectedSpace.tabs
-  store.selectTabByShortcutIndex(0)
-  let event = NSEvent.keyEvent(
-    with: .keyDown, location: .zero, modifierFlags: [.control, .shift], timestamp: 0,
-    windowNumber: 0, context: nil, characters: "\t", charactersIgnoringModifiers: "\t",
-    isARepeat: false, keyCode: 48)!
-  #expect(PreviousTabShortcutRouting.route(event, store: store))
-  #expect(store.session.selectedSpace.selectedTabID == tabs[2].id)
-  store.selectTabByShortcutIndex(1)
-  #expect(PreviousTabShortcutRouting.route(event, store: store))
-  #expect(store.session.selectedSpace.selectedTabID == tabs[0].id)
-}
-
-@Test @MainActor func controlShiftTabRejectsAdditionalModifiersAndKeyUp() throws {
-  let store = BrowserStore()
-  store.perform(.open(URL(string: "https://previous-one.example")!))
-  store.perform(.open(URL(string: "https://previous-two.example")!))
-  let selected = store.session.selectedSpace.selectedTabID
-  func event(_ type: NSEvent.EventType, _ modifiers: NSEvent.ModifierFlags) -> NSEvent {
-    NSEvent.keyEvent(
-      with: type, location: .zero, modifierFlags: modifiers, timestamp: 0,
-      windowNumber: 0, context: nil, characters: "\t", charactersIgnoringModifiers: "\t",
-      isARepeat: false, keyCode: 48)!
-  }
-  for modifiers in [
-    NSEvent.ModifierFlags(), .control, .control.union(.command),
-    .control.union(.shift).union(.option),
-  ] {
-    #expect(!PreviousTabShortcutRouting.route(event(.keyDown, modifiers), store: store))
-  }
-  #expect(!PreviousTabShortcutRouting.route(event(.keyUp, [.control, .shift]), store: store))
-  #expect(store.session.selectedSpace.selectedTabID == selected)
 }
 
 @Test @MainActor func commandNumberRoutingRejectsModifiedVariantsAndKeyUp() throws {

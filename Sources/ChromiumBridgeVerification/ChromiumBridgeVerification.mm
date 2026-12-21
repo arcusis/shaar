@@ -869,11 +869,15 @@ static NSUInteger ProbeOcclusionState(id self, SEL _cmd) {
   return ((NSUInteger (*)(id, SEL))gOrigOcclusion)(self, _cmd);
 }
 
+static void ProbePostOcclusionChange(NSWindow *window) {
+  [NSNotificationCenter.defaultCenter
+      postNotificationName:NSWindowDidChangeOcclusionStateNotification object:window];
+}
+
 static void ProbeSetRendererVisible(NSWindow *window, BOOL visible) {
   if (!window || !gOrigIsVisible) return;
   gProbeForceVisible = visible;
-  [NSNotificationCenter.defaultCenter
-      postNotificationName:NSWindowDidChangeOcclusionStateNotification object:window];
+  ProbePostOcclusionChange(window);
 }
 
 static void ProbeActivateIgnoringOtherApps(id self, SEL _cmd, BOOL flag) {
@@ -937,6 +941,25 @@ static void ProbeEndHiddenInput(NSWindow *window) {
   gProbeKeepHidden = NO;
   gProbeHoldVisible = NO;
   ProbeHidePageWindow(window);
+}
+
+// Tells the engine again that the held window is visible. It takes no hold, so
+// callers can repeat it and still release once.
+static void ProbeShowHeldWindowAgain(NSWindow *window) {
+  if (gProbeVisibilityHolds <= 0 || !window || window != gProbeHiddenWindow) return;
+  gProbeForceVisible = YES;
+  ProbePostOcclusionChange(window);
+}
+
+NSInteger ARCProbeVisibilityHoldsForTesting(void) { return gProbeVisibilityHolds; }
+
+void ARCProbeSetVisibilityHoldForTesting(NSWindow *window, BOOL visible) {
+  if (visible) ProbeBeginHiddenInput(window);
+  else ProbeEndHiddenInput(window);
+}
+
+void ARCProbeShowHeldWindowAgainForTesting(NSWindow *window) {
+  ProbeShowHeldWindowAgain(window);
 }
 
 static void ProbeHostOrderWindow(id self, SEL _cmd, NSWindowOrderingMode place, NSInteger other) {
@@ -1546,6 +1569,13 @@ static void ProbePollPointer(ARCShaarRuntime *runtime, NSString *tabID, NSDictio
     ProbeSetRendererVisible(window, YES);
     ProbeSpin(0.05);
   }
+}
+- (void)probeShowRendererMetricsAgainForTabID:(NSString *)tabID {
+  if (![self isKindOfClass:ARCShaarRuntime.class] || !ProbeCaptureAllowed() || !tabID.length ||
+      !NSThread.isMainThread) {
+    return;
+  }
+  ProbeShowHeldWindowAgain([(ARCShaarRuntime *)self viewForTabID:tabID].window);
 }
 - (void)inspectorProbePointerInTabID:(NSString *)tabID selector:(NSString *)selector
                             frames:(NSArray<NSString *> *)frames click:(BOOL)click modifiers:(NSInteger)modifiers

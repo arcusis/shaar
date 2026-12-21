@@ -5,13 +5,23 @@
 #include "chrome/browser/shaar/extensions/shaar_extensions.h"
 #include "chrome/browser/shaar/extensions/shaar_extension_install.h"
 
+#include <memory>
+#include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "base/files/file_util.h"
 #include "base/files/scoped_temp_dir.h"
+#include "base/functional/bind.h"
 #include "base/json/json_reader.h"
 #include "base/strings/utf_string_conversions.h"
+#include "base/time/time.h"
+#include "base/values.h"
 #include "chrome/browser/shaar/engine/shaar_engine_context.h"
+#include "chrome/browser/shaar/engine/shaar_event_bridge.h"
+#include "content/public/test/browser_task_environment.h"
+#include "extensions/browser/extension_install_prompt_client.h"
 #include "extensions/browser/install_prompt_data.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/permissions/permissions_data.h"
@@ -556,6 +566,185 @@ TEST(ShaarExtensionsModuleTest, InstallPromptTypesMatchTheApp) {
   EXPECT_EQ(*repair, "repair");
   EXPECT_FALSE(InstallPromptEventType(13).has_value());
   EXPECT_FALSE(InstallPromptEventType(15).has_value());
+}
+
+using shaar::extensions_host::CheckInstallPrompt;
+using shaar::extensions_host::DeclinedInstall;
+using shaar::extensions_host::DeclineInstall;
+using shaar::extensions_host::InstallDecline;
+using shaar::extensions_host::InstallPromptFacts;
+using PromptClient = extensions::ExtensionInstallPromptClient;
+
+struct SeenEvent {
+  shaar_event_kind kind;
+  std::string profile_id;
+  std::string window_id;
+  std::string tab_id;
+  base::DictValue payload;
+};
+
+// Engine 70 ends each of these prompts without an event.
+class ShaarInstallDeclineTest : public testing::Test {
+ protected:
+  void SetUp() override {
+    static constexpr char kDataRoot[] = ".";
+    shaar_config config = {};
+    config.size = sizeof(config);
+    config.requested_major = SHAAR_ENGINE_ABI_MAJOR;
+    config.data_root = {kDataRoot, sizeof(kDataRoot) - 1};
+    config.on_event = &ShaarInstallDeclineTest::OnEvent;
+    config.event_context = this;
+    shaar_error error = {.size = sizeof(shaar_error)};
+    ASSERT_EQ(shaar_engine_create(&config, &engine_, &error), SHAAR_OK);
+  }
+
+  void TearDown() override { shaar_engine_release(engine_); }
+
+  static void OnEvent(void* context, const shaar_event* event) {
+    auto* test = static_cast<ShaarInstallDeclineTest*>(context);
+    auto payload = base::JSONReader::Read(
+        std::string(event->payload_json.data, event->payload_json.size),
+        base::JSON_PARSE_RFC);
+    ASSERT_TRUE(payload && payload->is_dict());
+    test->events_.push_back(
+        {event->kind,
+         std::string(event->profile_id.data, event->profile_id.size),
+         std::string(event->window_id.data, event->window_id.size),
+         std::string(event->tab_id.data, event->tab_id.size),
+         std::move(payload->GetDict())});
+    if (test->decline_during_event_) {
+      test->decline_during_event_ = false;
+      test->Decline(InstallDecline::kEventNotDelivered);
+    }
+  }
+
+  shaar::windows_tabs::SelectedRegularTab Tab() {
+    return {engine_, nullptr, nullptr, "profile-a", "window-a", "tab-a"};
+  }
+
+  PromptClient::DoneCallback Done() {
+    return base::BindOnce(
+        [](std::vector<PromptClient::Result>* results,
+           PromptClient::DoneCallbackPayload payload) {
+          results->push_back(payload.result);
+        },
+        &results_);
+  }
+
+  void Decline(InstallDecline reason) {
+    DeclinedInstall declined;
+    declined.tab = Tab();
+    declined.user_gesture = true;
+    DeclineInstall(reason, std::move(declined), Done());
+  }
+
+  content::BrowserTaskEnvironment task_environment_{
+      base::test::TaskEnvironment::TimeSource::MOCK_TIME};
+  shaar_engine* engine_ = nullptr;
+  std::vector<SeenEvent> events_;
+  std::vector<PromptClient::Result> results_;
+  bool decline_during_event_ = false;
+};
+
+TEST_F(ShaarInstallDeclineTest, EveryReasonCancelsThePromptAndReachesTheApp) {
+  const std::pair<InstallDecline, const char*> reasons[] = {
+      {InstallDecline::kNoCallback, "noCallback"},
+      {InstallDecline::kEngineNotReady, "engineNotReady"},
+      {InstallDecline::kInvalidMetadata, "invalidMetadata"},
+      {InstallDecline::kNoSelectedTab, "noSelectedTab"},
+      {InstallDecline::kPageNotAllowed, "pageNotAllowed"},
+      {InstallDecline::kTooManyPending, "tooManyPending"},
+      {InstallDecline::kSerializationFailed, "serializationFailed"},
+      {InstallDecline::kEventNotDelivered, "eventNotDelivered"},
+      {InstallDecline::kTimedOut, "timedOut"},
+  };
+  for (const auto& [reason, text] : reasons) {
+    SCOPED_TRACE(text);
+    events_.clear();
+    results_.clear();
+    Decline(reason);
+    task_environment_.RunUntilIdle();
+    EXPECT_EQ(results_, std::vector<PromptClient::Result>{
+                            PromptClient::Result::USER_CANCELED});
+    ASSERT_EQ(events_.size(), 1u);
+    EXPECT_EQ(events_[0].kind, SHAAR_EVENT_EXTENSION);
+    EXPECT_EQ(events_[0].profile_id, "profile-a");
+    EXPECT_EQ(events_[0].window_id, "window-a");
+    EXPECT_EQ(events_[0].tab_id, "tab-a");
+    // The whole payload: no address, title, extension or profile in it.
+    EXPECT_EQ(events_[0].payload, base::DictValue()
+                                      .Set("schemaVersion", 1)
+                                      .Set("kind", "installDeclined")
+                                      .Set("reason", text)
+                                      .Set("userGesture", true));
+  }
+}
+
+TEST_F(ShaarInstallDeclineTest, MissingCallbackStillReachesTheApp) {
+  DeclinedInstall declined;
+  declined.tab = Tab();
+  DeclineInstall(InstallDecline::kNoCallback, std::move(declined), {});
+  task_environment_.RunUntilIdle();
+  ASSERT_EQ(events_.size(), 1u);
+  EXPECT_EQ(events_[0].payload.FindBool("userGesture"), false);
+}
+
+TEST_F(ShaarInstallDeclineTest, UnansweredRequestTimesOutWithItsRequestID) {
+  shaar::extensions_host::AddPendingInstallForTesting("request-a", Tab(), true,
+                                                      Done());
+  task_environment_.FastForwardBy(base::Minutes(2) - base::Seconds(1));
+  EXPECT_TRUE(results_.empty());
+  EXPECT_TRUE(events_.empty());
+  task_environment_.FastForwardBy(base::Seconds(1));
+  EXPECT_EQ(results_.size(), 1u);
+  ASSERT_EQ(events_.size(), 1u);
+  const std::string* reason = events_[0].payload.FindString("reason");
+  const std::string* request_id = events_[0].payload.FindString("requestId");
+  ASSERT_TRUE(reason && request_id);
+  EXPECT_EQ(*reason, "timedOut");
+  EXPECT_EQ(*request_id, "request-a");
+  EXPECT_EQ(events_[0].payload.FindBool("userGesture"), true);
+}
+
+TEST_F(ShaarInstallDeclineTest, DeclineInsideAnotherEventIsStillDelivered) {
+  decline_during_event_ = true;
+  Decline(InstallDecline::kPageNotAllowed);
+  task_environment_.RunUntilIdle();
+  ASSERT_EQ(events_.size(), 2u);
+  const std::string* reason = events_[1].payload.FindString("reason");
+  ASSERT_TRUE(reason);
+  EXPECT_EQ(*reason, "eventNotDelivered");
+}
+
+TEST_F(ShaarInstallDeclineTest, NoTabOrNoEngineOnlyCancelsThePrompt) {
+  DeclineInstall(InstallDecline::kNoSelectedTab, DeclinedInstall(), Done());
+  Decline(InstallDecline::kEngineNotReady);
+  shaar_engine_release(engine_);
+  task_environment_.RunUntilIdle();
+  EXPECT_EQ(results_.size(), 2u);
+  EXPECT_TRUE(events_.empty());
+}
+
+TEST(ShaarExtensionsModuleTest, InstallPromptCheckNamesTheFirstProblem) {
+  InstallPromptFacts facts = {.has_callback = true,
+                              .engine_ready = true,
+                              .metadata_valid = true,
+                              .has_selected_tab = true,
+                              .page_allowed = true,
+                              .pending_count = 7};
+  EXPECT_EQ(CheckInstallPrompt(facts), std::nullopt);
+  facts.pending_count = 8;
+  EXPECT_EQ(CheckInstallPrompt(facts), InstallDecline::kTooManyPending);
+  facts.page_allowed = false;
+  EXPECT_EQ(CheckInstallPrompt(facts), InstallDecline::kPageNotAllowed);
+  facts.has_selected_tab = false;
+  EXPECT_EQ(CheckInstallPrompt(facts), InstallDecline::kNoSelectedTab);
+  facts.metadata_valid = false;
+  EXPECT_EQ(CheckInstallPrompt(facts), InstallDecline::kInvalidMetadata);
+  facts.engine_ready = false;
+  EXPECT_EQ(CheckInstallPrompt(facts), InstallDecline::kEngineNotReady);
+  facts.has_callback = false;
+  EXPECT_EQ(CheckInstallPrompt(facts), InstallDecline::kNoCallback);
 }
 
 }  // namespace

@@ -17,6 +17,7 @@
 #include "base/functional/bind.h"
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
+#include "base/logging.h"
 #include "base/no_destructor.h"
 #include "base/rand_util.h"
 #include "base/strings/string_number_conversions.h"
@@ -36,6 +37,7 @@
 #include "chrome/common/pref_names.h"
 #include "components/prefs/pref_service.h"
 #include "content/public/browser/browser_thread.h"
+#include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
 #include "crypto/sha2.h"
 #include "extensions/browser/extension_install_prompt_client.h"
@@ -57,6 +59,7 @@ constexpr size_t kMaxPendingInstalls = 8;
 constexpr size_t kMaxManifestBytes = 1024 * 1024;
 constexpr size_t kMaxListedPermissions = 128;
 constexpr size_t kMaxPermissionBytes = 8192;
+constexpr base::TimeDelta kInstallTimeout = base::Minutes(2);
 
 struct PendingInstall {
   enum class Kind { kDialog, kUnpacked };
@@ -71,6 +74,7 @@ struct PendingInstall {
   GURL page_url;
   base::FilePath unpacked_path;
   bool withhold_on_accept = false;
+  bool user_gesture = false;
   ExtensionInstallPrompt::DoneCallback done;
 };
 
@@ -219,13 +223,27 @@ void AcceptDialog(PendingInstall pending) {
           result));
 }
 
-void DropPending(std::string request_id) {
+void DeclinePending(std::string request_id, InstallDecline reason) {
   auto found = Pending().find(request_id);
   if (found == Pending().end())
     return;
   PendingInstall pending = std::move(found->second);
   Pending().erase(found);
-  Decline(std::move(pending.done));
+  DeclinedInstall declined;
+  declined.tab = windows_tabs::SelectedRegularTab{
+      pending.engine,    pending.window, pending.tab, pending.profile_id,
+      pending.window_id, pending.tab_id};
+  declined.request_id = std::move(request_id);
+  declined.user_gesture = pending.user_gesture;
+  DeclineInstall(reason, std::move(declined), std::move(pending.done));
+}
+
+void AddPending(const std::string& request_id, PendingInstall pending) {
+  Pending().emplace(request_id, std::move(pending));
+  base::SingleThreadTaskRunner::GetCurrentDefault()->PostDelayedTask(
+      FROM_HERE,
+      base::BindOnce(&DeclinePending, request_id, InstallDecline::kTimedOut),
+      kInstallTimeout);
 }
 
 struct ReadManifestResult {
@@ -332,17 +350,38 @@ bool RequestStillCurrent(ShaarEngineContext* context,
          contents->GetLastCommittedURL() == pending.page_url;
 }
 
+bool EmitForTab(const windows_tabs::SelectedRegularTab& tab,
+                const std::string& json) {
+  if (!shaar::EngineIsLive(tab.engine))
+    return false;
+  return shaar::EmitEvent(tab.engine, SHAAR_EVENT_EXTENSION,
+                          {tab.profile_id.data(), tab.profile_id.size()}, {},
+                          {tab.window_id.data(), tab.window_id.size()},
+                          {tab.tab_id.data(), tab.tab_id.size()},
+                          {json.data(), json.size()}) == SHAAR_OK;
+}
+
 bool EmitForEngine(shaar_engine* engine,
                    const windows_tabs::SelectedRegularTab& identity,
                    const std::string& json) {
-  if (engine != lifecycle::ActiveEngine())
-    return false;
-  return shaar::EmitEvent(
-             engine, SHAAR_EVENT_EXTENSION,
-             {identity.profile_id.data(), identity.profile_id.size()}, {},
-             {identity.window_id.data(), identity.window_id.size()},
-             {identity.tab_id.data(), identity.tab_id.size()},
-             {json.data(), json.size()}) == SHAAR_OK;
+  return engine == lifecycle::ActiveEngine() && EmitForTab(identity, json);
+}
+
+// The tab whose window shows the notice. It need not be the selected tab.
+std::optional<windows_tabs::SelectedRegularTab> TabForNotice(
+    shaar_engine* engine,
+    content::WebContents* contents) {
+  if (!engine || !contents)
+    return std::nullopt;
+  content::WebContents* owner = OwnerTabContentsForPopup(engine, contents);
+  return windows_tabs::Registry().FindRegularTab(engine,
+                                                 owner ? owner : contents);
+}
+
+// The browser's own record of a click or key press in the last few seconds.
+bool HasUserGesture(content::WebContents* contents) {
+  return contents &&
+         contents->GetPrimaryMainFrame()->HasTransientUserActivation();
 }
 
 void AddPermissionList(base::DictValue* payload,
@@ -431,6 +470,91 @@ std::optional<std::string_view> InstallPromptEventType(int prompt_type) {
     default:
       return std::nullopt;
   }
+}
+
+std::string_view InstallDeclineReason(InstallDecline reason) {
+  switch (reason) {
+    case InstallDecline::kNoCallback:
+      return "noCallback";
+    case InstallDecline::kEngineNotReady:
+      return "engineNotReady";
+    case InstallDecline::kInvalidMetadata:
+      return "invalidMetadata";
+    case InstallDecline::kNoSelectedTab:
+      return "noSelectedTab";
+    case InstallDecline::kPageNotAllowed:
+      return "pageNotAllowed";
+    case InstallDecline::kTooManyPending:
+      return "tooManyPending";
+    case InstallDecline::kSerializationFailed:
+      return "serializationFailed";
+    case InstallDecline::kEventNotDelivered:
+      return "eventNotDelivered";
+    case InstallDecline::kTimedOut:
+      return "timedOut";
+  }
+}
+
+std::optional<InstallDecline> CheckInstallPrompt(
+    const InstallPromptFacts& facts) {
+  if (!facts.has_callback)
+    return InstallDecline::kNoCallback;
+  if (!facts.engine_ready)
+    return InstallDecline::kEngineNotReady;
+  if (!facts.metadata_valid)
+    return InstallDecline::kInvalidMetadata;
+  if (!facts.has_selected_tab)
+    return InstallDecline::kNoSelectedTab;
+  if (!facts.page_allowed)
+    return InstallDecline::kPageNotAllowed;
+  if (facts.pending_count >= kMaxPendingInstalls)
+    return InstallDecline::kTooManyPending;
+  return std::nullopt;
+}
+
+void DeclineInstall(
+    InstallDecline reason,
+    DeclinedInstall declined,
+    extensions::ExtensionInstallPromptClient::DoneCallback done) {
+  const std::string_view text = InstallDeclineReason(reason);
+  // Release builds print errors only.
+  LOG(ERROR) << "Shaar extension install declined: " << text;
+  Decline(std::move(done));
+  if (!declined.tab)
+    return;
+  base::DictValue payload;
+  payload.Set("schemaVersion", 1);
+  payload.Set("kind", "installDeclined");
+  payload.Set("reason", text);
+  payload.Set("userGesture", declined.user_gesture);
+  if (!declined.request_id.empty())
+    payload.Set("requestId", declined.request_id);
+  std::string json;
+  if (!base::JSONWriter::Write(payload, &json))
+    return;
+  // A later task still gets through when this ran inside another event.
+  base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE, base::BindOnce(
+                     [](const windows_tabs::SelectedRegularTab& tab,
+                        const std::string& json) { EmitForTab(tab, json); },
+                     *std::move(declined.tab), std::move(json)));
+}
+
+void AddPendingInstallForTesting(
+    const std::string& request_id,
+    const windows_tabs::SelectedRegularTab& tab,
+    bool user_gesture,
+    extensions::ExtensionInstallPromptClient::DoneCallback done) {
+  PendingInstall pending;
+  pending.engine = tab.engine;
+  pending.window = tab.window;
+  pending.tab = tab.tab;
+  pending.profile_id = tab.profile_id;
+  pending.window_id = tab.window_id;
+  pending.tab_id = tab.tab_id;
+  pending.user_gesture = user_gesture;
+  pending.done = std::move(done);
+  AddPending(request_id, std::move(pending));
 }
 
 std::optional<InstallConsentDetails> BuildInstallConsentDetails(
@@ -601,11 +725,12 @@ shaar_error_code BeginUnpackedLoad(ShaarEngineContext* context,
   pending.page_url = contents->GetLastCommittedURL();
   pending.unpacked_path = unpacked;
   pending.manifest_sha256 = parsed_extension->manifest_sha256;
-  Pending().emplace(id, std::move(pending));
-  base::SingleThreadTaskRunner::GetCurrentDefault()->PostDelayedTask(
-      FROM_HERE, base::BindOnce(&DropPending, id), base::Minutes(2));
+  // The person picked this folder in the app.
+  pending.user_gesture = true;
+  AddPending(id, std::move(pending));
   if (!EmitForEngine(engine, *identity, json)) {
-    DropPending(id);
+    // The refused reply already tells the app.
+    Pending().erase(id);
     ReplyRefused(reply, reply_context, request_id, SHAAR_NOT_READY);
     return SHAAR_OK;
   }
@@ -737,8 +862,6 @@ void ShaarShowInstallPrompt(
     std::unique_ptr<ExtensionInstallPromptShowParams> params,
     ExtensionInstallPrompt::DoneCallback done_callback,
     std::unique_ptr<extensions::InstallPromptData> prompt) {
-  if (done_callback.is_null())
-    return;
   const extensions::Extension* extension =
       prompt ? prompt->extension() : nullptr;
   const std::optional<std::string_view> type =
@@ -764,10 +887,18 @@ void ShaarShowInstallPrompt(
   const bool named = extension && ExtensionIdIsAcceptable(extension->id()) &&
                      type && TextFits(extension->name(), 1024) &&
                      TextFits(extension->version().GetString(), 128);
-  if (!named || !identity || !allowed_page ||
-      !lifecycle::EngineIsReady(engine) ||
-      Pending().size() >= kMaxPendingInstalls) {
-    Decline(std::move(done_callback));
+  DeclinedInstall declined;
+  declined.tab = identity ? identity : TabForNotice(engine, contents);
+  declined.user_gesture = HasUserGesture(contents);
+  const std::optional<InstallDecline> problem = CheckInstallPrompt(
+      {.has_callback = !done_callback.is_null(),
+       .engine_ready = lifecycle::EngineIsReady(engine),
+       .metadata_valid = named,
+       .has_selected_tab = identity.has_value(),
+       .page_allowed = allowed_page,
+       .pending_count = Pending().size()});
+  if (problem) {
+    DeclineInstall(*problem, std::move(declined), std::move(done_callback));
     return;
   }
 
@@ -793,7 +924,8 @@ void ShaarShowInstallPrompt(
   AddPermissionList(&payload, "permissions", std::move(permissions));
   std::string json;
   if (!base::JSONWriter::Write(payload, &json)) {
-    Decline(std::move(done_callback));
+    DeclineInstall(InstallDecline::kSerializationFailed, std::move(declined),
+                   std::move(done_callback));
     return;
   }
 
@@ -808,12 +940,11 @@ void ShaarShowInstallPrompt(
   pending.page_url = page;
   pending.withhold_on_accept =
       prompt->ShouldWithheldPermissionsOnDialogAccept();
+  pending.user_gesture = declined.user_gesture;
   pending.done = std::move(done_callback);
-  Pending().emplace(id, std::move(pending));
-  base::SingleThreadTaskRunner::GetCurrentDefault()->PostDelayedTask(
-      FROM_HERE, base::BindOnce(&DropPending, id), base::Minutes(2));
+  AddPending(id, std::move(pending));
   if (!EmitForEngine(engine, *identity, json))
-    DropPending(id);
+    DeclinePending(id, InstallDecline::kEventNotDelivered);
 }
 
 }  // namespace shaar::extensions_host

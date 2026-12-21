@@ -376,7 +376,12 @@ test("shaar_extensions_unittests") {
     "extensions/shaar_extensions_unittest.cc",
     "extensions/shaar_global_extension_storage_unittest.cc",
   ]
-  deps = [ ":engine", "//base/test:test_support", "//testing/gtest" ]
+  deps = [
+    ":engine",
+    "//base/test:test_support",
+    "//content/test:test_support",
+    "//testing/gtest",
+  ]
 }
 # END extensions
 # BEGIN find

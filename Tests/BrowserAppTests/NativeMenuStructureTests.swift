@@ -9,10 +9,6 @@ import Testing
 
 @testable import ArcusisBrowser
 
-@Test @MainActor func printStaysUnavailableInPrivateWindowsUntilItsNativeRouteIsSupported() {
-  #expect(!PrivateBrowserHost.supportsPrivateCommand(.print))
-}
-
 @Test @MainActor func printCommandRequiresASelectedPageAndNativeSupport() {
   #expect(
     !NativeBrowserHost.printCommandIsAvailable(

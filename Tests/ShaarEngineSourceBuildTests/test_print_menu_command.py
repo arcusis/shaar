@@ -49,7 +49,14 @@ class PrintMenuCommandTests(unittest.TestCase):
 
         self.assertIn('add(.print, "Print…", to: file)', host)
         private_commands = private_host.split("func supportsPrivateCommand(", 1)[1].split("\n  }", 1)[0]
-        self.assertRegex(private_commands, r"\bcase\b[^:]*\.print\b[^:]*:\s*(?:return\s+)?false\b")
+        self.assertNotIn(".print", private_commands)
+        private_print = bridge.split("- (BOOL)printPrivateTabID:", 1)[1].split("\n}\n", 1)[0]
+        self.assertRegex(
+            private_print, r"selectedPrivateTabHandleForID:tabID windowID:windowID\s+contextID:contextID")
+        private_bridge = (ROOT / "Sources/ChromiumBridge/ChromiumPrivateBrowsing.mm").read_text()
+        selected = private_bridge.split("selectedPrivateTabHandleForID:", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("[self privateTabOwned:tabID windowID:windowID contextID:contextID]", selected)
+        self.assertIn('[@"selectedTabID"] isEqualToString:tabID]', selected)
         self.assertIn('ShellL10n.string("Could not open print panel")', host)
         error_localizations = strings["strings"]["Could not open print panel"]["localizations"]
         self.assertEqual(error_localizations["en"]["stringUnit"]["value"], "Could not open print panel")

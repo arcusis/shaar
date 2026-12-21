@@ -1961,9 +1961,18 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
 }
 
 - (BOOL)printTabID:(NSString *)tabID windowID:(NSString *)windowID profileID:(NSString *)profileID {
-  if (!_symbols.tab_print) return NO;
-  shaar_tab *tab = [self selectedTabHandleForID:tabID windowID:windowID profileID:profileID];
-  if (!tab) return NO;
+  return [self printTabHandle:[self selectedTabHandleForID:tabID windowID:windowID
+                                                 profileID:profileID]];
+}
+
+- (BOOL)printPrivateTabID:(NSString *)tabID windowID:(NSString *)windowID
+                contextID:(NSString *)contextID {
+  return [self printTabHandle:[self selectedPrivateTabHandleForID:tabID windowID:windowID
+                                                        contextID:contextID]];
+}
+
+- (BOOL)printTabHandle:(shaar_tab *)tab {
+  if (!_symbols.tab_print || !tab) return NO;
   shaar_error error = EmptyError();
   return _symbols.tab_print(tab, &error) == SHAAR_OK;
 }
@@ -1975,11 +1984,27 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
             profileID:(NSString *)profileID
                 toURL:(NSURL *)fileURL
                format:(ARCSavePageFormat)format {
-  if (!_symbols.tab_save_page || !fileURL.isFileURL ||
+  return [self savePageTabHandle:[self selectedTabHandleForID:tabID windowID:windowID
+                                                    profileID:profileID]
+                           toURL:fileURL format:format];
+}
+
+- (BOOL)savePagePrivateTabID:(NSString *)tabID
+                    windowID:(NSString *)windowID
+                   contextID:(NSString *)contextID
+                       toURL:(NSURL *)fileURL
+                      format:(ARCSavePageFormat)format {
+  return [self savePageTabHandle:[self selectedPrivateTabHandleForID:tabID windowID:windowID
+                                                           contextID:contextID]
+                           toURL:fileURL format:format];
+}
+
+- (BOOL)savePageTabHandle:(shaar_tab *)tab toURL:(NSURL *)fileURL
+                   format:(ARCSavePageFormat)format {
+  if (!_symbols.tab_save_page || !tab || !fileURL.isFileURL ||
       (format != ARCSavePageFormatHTMLOnly && format != ARCSavePageFormatSingleFile)) return NO;
-  shaar_tab *tab = [self selectedTabHandleForID:tabID windowID:windowID profileID:profileID];
   const char *path = fileURL.fileSystemRepresentation;
-  if (!tab || !path) return NO;
+  if (!path) return NO;
   shaar_error error = EmptyError();
   return _symbols.tab_save_page(tab, shaar_bytes{path, strlen(path)},
                                 static_cast<shaar_save_page_format>(format), &error) == SHAAR_OK;

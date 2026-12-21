@@ -399,6 +399,14 @@ FOUNDATION_EXPORT BOOL ARCUnhandledFileDropForegroundFromPayload(
                 toURL:(NSURL *)fileURL
                format:(ARCSavePageFormat)format
     NS_SWIFT_NAME(savePage(tabID:windowID:profileID:to:format:));
+/// The same two commands for the selected live tab of a private window.
+- (BOOL)printPrivateTabID:(NSString *)tabID windowID:(NSString *)windowID contextID:(NSString *)contextID;
+- (BOOL)savePagePrivateTabID:(NSString *)tabID
+                    windowID:(NSString *)windowID
+                   contextID:(NSString *)contextID
+                       toURL:(NSURL *)fileURL
+                      format:(ARCSavePageFormat)format
+    NS_SWIFT_NAME(savePage(privateTabID:windowID:contextID:to:format:));
 @end
 
 @interface ARCChromiumRuntime (Extensions)

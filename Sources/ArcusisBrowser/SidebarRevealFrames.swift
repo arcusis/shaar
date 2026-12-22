@@ -28,6 +28,8 @@ struct SidebarRevealFrames: Equatable {
   }
 }
 
+/// The selected row is measured from the top of the list and not of its visible part: a row that is
+/// built during a jump of the list keeps reporting the place it had on the screen before the jump.
 struct SidebarOrdinaryRevealFramesPreferenceKey: PreferenceKey {
   static let defaultValue = SidebarRevealFrames()
 

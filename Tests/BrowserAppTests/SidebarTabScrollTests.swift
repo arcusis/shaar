@@ -89,7 +89,7 @@ private final class OffscreenSidebar {
   /// Whether the selected tab stands in the list in full, clear of both faded edges.
   func showsInFull(_ tab: BrowserTab) -> Bool {
     host.layoutSubtreeIfNeeded()
-    let row = reported.frames.selected
+    let row = reported.frames.selected.offsetBy(dx: 0, dy: -offset)
     let clearance = SidebarScrollTracker.edgeClearance - 0.5
     return reported.frames.selectedID == tab.id && row.height == SidebarRowGroup.rowHeight
       && row.minY >= clearance && row.maxY <= viewportHeight - clearance

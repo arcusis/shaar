@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import BrowserTestSupport
 import ChromiumBridge
 import Testing
 
@@ -95,8 +96,7 @@ private final class PrivateInspectorRuntime: ARCChromiumRuntime {
     #expect(audit.busy)
 
     runtime.pendingAuditReplies[1](reply, nil)
-    try await Task.sleep(for: .milliseconds(10))
-    #expect(!audit.busy)
+    #expect(await eventually { !audit.busy })
     #expect(audit.report?.scope == "page")
     session.retireInspectors()
   }

@@ -36,5 +36,7 @@ Swift Testing starts every test at once by default. About 1900 of the 2800 tests
 - The times printed per test still include the wait for a place, because Swift Testing reports a test as started before it has one.
 - Do not repeat a durable save in a loop in a `@MainActor` test. Each `DurableFileWriter.replace` with a backup flushes to the disk three times; one test with 600 saves held the main actor for 8 to 10 seconds. Write the starting file directly and save once.
 - Wait for the event, not for a number of turns or a time. `TextFieldFocusHandoffTests` looks again each time the first responder of its window changes.
+- Everywhere else use `eventually { condition }` from `Tests/TestSupport/Eventually.swift`. It looks every 10 milliseconds and gives up after 30 seconds, so a slow machine only makes the test longer. `testObserverPublishesInsetsAfterJoiningAWindow` gave the run loop 0.1 seconds, and on a busy runner nothing ran in that time (merge queue run 50975511805).
+- Keep a fixed wait only before a check that something has *not* happened, or where the time itself is part of the test, like the hold of a dragged tab.
 
 Related: [[CI_Pipeline]], [[CI_Run_Time]], [[Test_Coverage]], [[Coverage_Determinism]].

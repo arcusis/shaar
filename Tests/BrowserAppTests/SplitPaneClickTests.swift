@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import BrowserTestSupport
 import ChromiumBridge
 import SwiftUI
 import Testing
@@ -59,8 +60,7 @@ struct SplitPaneClickTests {
         context: nil, eventNumber: 1, clickCount: 1, pressure: 0))
     NSApplication.shared.sendEvent(mouseUp)
     #expect(!ended)
-    try await Task.sleep(for: .milliseconds(50))
-    #expect(ended)
+    #expect(await eventually { ended })
   }
 }
 

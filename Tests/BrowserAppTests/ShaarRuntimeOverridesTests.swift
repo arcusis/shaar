@@ -364,7 +364,7 @@ final class ShaarRuntimeOverridesTests: XCTestCase {
       XCTAssertFalse(requested)
       picture.fulfill()
     }
-    wait(for: [site, picture], timeout: 1)
+    wait(for: [site, picture], timeout: 30)
   }
 
   func testSleepingTabOperationsOverrideTheBaseRuntime() {

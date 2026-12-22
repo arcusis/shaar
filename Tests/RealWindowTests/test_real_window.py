@@ -76,9 +76,9 @@ class ScenarioListTests(unittest.TestCase):
         names = [item["name"] for item in shards]
         self.assertEqual(names, ["core", "prompts", "state", "updates", "files", "opening", "windows", "tabs",
                                  "panels", "keyboard", "temporary_pages", "setup", "private_commands",
-                                 "engine", "floating_video", "departures", "fullscreen_rounds", "own_fullscreen_window",
-                                 "space_that_closes", "video_space_order", "loop_restart", "intermittent",
-                                 "popup_blank_repeats", "panel_click_rounds"])
+                                 "engine", "page_requests", "floating_video", "departures", "fullscreen_rounds",
+                                 "own_fullscreen_window", "space_that_closes", "video_space_order", "loop_restart",
+                                 "intermittent", "popup_blank_repeats", "panel_click_rounds"])
         prompts = next(item["scenarios"].split(",") for item in shards if item["name"] == "prompts")
         self.assertLess(prompts.index("notifications"), prompts.index("permissions"))
         self.assertEqual(prompts[-1], "screen_sharing")
@@ -93,7 +93,7 @@ class ScenarioListTests(unittest.TestCase):
         available = set(runner.available_scenarios()) - select_runs.ONLY_BY_NAME
         waiting = set(select_runs.NEEDS_ENGINE)
         self.assertLessEqual(waiting, available)
-        for engine, left_out in ((None, waiting), (70, waiting), (71, set()), (72, set())):
+        for engine, left_out in ((None, waiting), (70, waiting), (71, {"certificate_choice"}), (72, set())):
             with self.subTest(engine=engine):
                 chosen = select_runs.default_scenarios(available, engine)
                 self.assertEqual(available - set(chosen), left_out)
@@ -115,7 +115,7 @@ class ScenarioListTests(unittest.TestCase):
         available = set(runner.available_scenarios()) - select_runs.ONLY_BY_NAME
         waiting = set(select_runs.NEEDS_ENGINE)
         self.assertEqual(self.selection("engine-1.2.3-shaar.70"), (available - waiting, "true"))
-        self.assertEqual(self.selection("engine-1.2.3-shaar.71"), (available, "true"))
+        self.assertEqual(self.selection("engine-1.2.3-shaar.72"), (available, "true"))
         self.assertEqual(self.selection("engine-1.2.3-shaar.70", "--scenarios", "clear_history"),
                          ({"clear_history"}, "false"))
 

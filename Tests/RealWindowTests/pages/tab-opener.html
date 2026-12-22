@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<!-- Opens another tab and later asks for it to come forward: 4 seconds after the last click, while the click still
+     counts, or 15 seconds after it. "leave" only reports. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Page opener</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 24px; background: rgb(223, 230, 238); font: 16px system-ui; }
+  button { display: block; width: 260px; height: 36px; margin: 12px 0; font: 16px system-ui; }
+</style>
+<button id="open" type="button">Open another tab</button>
+<button id="soon" type="button">Bring it forward soon</button>
+<button id="late" type="button">Bring it forward late</button>
+<button id="leave" type="button">Do nothing later</button>
+<script src="/report.js"></script>
+<script>
+  const SOON = 4000;
+  const LATE = 15000;
+  let other;
+  const later = (wait, action) => setTimeout(() => {
+    const clicked = navigator.userActivation.isActive;
+    action();
+    report('later', { clicked, opened: Boolean(other && !other.closed) });
+  }, wait);
+  document.getElementById('open').addEventListener('click', () => { other = window.open('/titled.html?name=opened'); });
+  document.getElementById('soon').addEventListener('click', () => later(SOON, () => other.focus()));
+  document.getElementById('late').addEventListener('click', () => later(LATE, () => other.focus()));
+  document.getElementById('leave').addEventListener('click', () => later(SOON, () => {}));
+</script>
+</html>

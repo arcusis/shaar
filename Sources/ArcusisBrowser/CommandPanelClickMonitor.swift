@@ -7,7 +7,8 @@ import SwiftUI
 
 /// Sits behind the command panel, with the panel's size, and closes it on a click anywhere else in
 /// the window. The click itself goes on to the page, link or button under it (#4097). A click that
-/// brings the window forward, moves it or presses a window button leaves the panel open.
+/// brings the window forward, moves it or presses a window button leaves the panel open, with the
+/// keyboard.
 struct CommandPanelClickMonitor: NSViewRepresentable {
   let store: BrowserStore
 
@@ -68,9 +69,13 @@ final class CommandPanelClickMonitorView: NSView {
   func closePanel(for event: NSEvent) {
     guard let store, store.commandIsOpen, store.sheet == nil,
       let window, event.window === window, window.attachedSheet == nil, NSApp.modalWindow == nil,
-      wasInUse(window, at: event), !bounds.contains(convert(event.locationInWindow, from: nil)),
+      !bounds.contains(convert(event.locationInWindow, from: nil)),
       let hit = contentView(under: event, in: window)
     else { return }
+    guard wasInUse(window, at: event) else {
+      WindowTextFieldFocusAnchor.Coordinator.keepFocusThroughClick(in: window)
+      return
+    }
     store.dismissCommand()
     // The pane's own monitor may have run first, while the open panel still held it back.
     if let tab = ChromiumPageContainerView.tabID(under: hit) { store.focusVisibleSplitPane(tab) }

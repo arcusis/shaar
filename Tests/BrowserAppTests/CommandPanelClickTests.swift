@@ -114,6 +114,69 @@ struct CommandPanelClickTests {
     #expect(!fixture.store.commandIsOpen)
   }
 
+  /// The page takes the keyboard from the same click, so the open panel must take it back (#4097).
+  @Test(arguments: ReturnOrder.allCases)
+  func thePanelHasTheKeyboardAfterTheClickThatBringsTheWindowForward(_ order: ReturnOrder)
+    async throws
+  {
+    let fixture = try PanelClickFixture()
+    defer { fixture.window.close() }
+    let monitor = try await fixture.openPanel()
+    var typed = "abc"
+    try await fixture.searchEditor().insertText(
+      typed, replacementRange: NSRange(location: NSNotFound, length: 0))
+
+    for letter in ["d", "e"] {
+      fixture.window.hasKeyboard = false
+      try await fixture.clickPage(monitor, order: order)
+      let editor = try await fixture.searchEditor()
+      #expect(fixture.store.commandIsOpen)
+      #expect(editor.string == typed)
+      #expect(editor.selectedRange() == NSRange(location: typed.count, length: 0))
+
+      editor.insertText(letter, replacementRange: NSRange(location: NSNotFound, length: 0))
+      typed += letter
+      #expect(fixture.store.commandQuery == typed)
+    }
+  }
+
+  @Test func theFieldGetsTheKeyboardEvenIfItHadLostItBefore() async throws {
+    let fixture = try PanelClickFixture()
+    defer { fixture.window.close() }
+    let monitor = try await fixture.openPanel()
+    try await fixture.searchEditor().insertText(
+      "abc", replacementRange: NSRange(location: NSNotFound, length: 0))
+    #expect(fixture.window.makeFirstResponder(fixture.pages[1]))
+    try await Task.sleep(for: .milliseconds(20))
+    #expect(fixture.window.firstResponder === fixture.pages[1])
+
+    fixture.window.hasKeyboard = false
+    try await fixture.clickPage(monitor, order: .clickThenKey)
+    let editor = try await fixture.searchEditor()
+    #expect(editor.string == "abc")
+    #expect(editor.selectedRange() == NSRange(location: 3, length: 0))
+  }
+
+  @Test func theEmptySpaceAroundTheAddressIsTitleBar() async throws {
+    let fixture = try PanelClickFixture(isSplit: false)
+    defer { fixture.window.close() }
+    let monitor = try await fixture.openPanel()
+    let address = try #require(fixture.widestTitleBarControl())
+    // The address is short and centered in the space it can take.
+    for empty in [
+      NSPoint(x: address.midX - 200, y: address.midY),
+      NSPoint(x: address.midX, y: address.midY + 14),
+    ] {
+      #expect(fixture.hit(empty) is WindowDragView)
+      monitor.closePanel(for: try fixture.event(.leftMouseDown, at: empty))
+      #expect(fixture.store.commandIsOpen)
+    }
+
+    let middle = NSPoint(x: address.midX, y: address.midY)
+    monitor.closePanel(for: try fixture.event(.leftMouseDown, at: middle))
+    #expect(!fixture.store.commandIsOpen)
+  }
+
   @Test func theTitleBarAndTheWindowButtonsKeepThePanel() async throws {
     let fixture = try PanelClickFixture()
     defer { fixture.window.close() }
@@ -157,6 +220,16 @@ struct CommandPanelClickTests {
   }
 }
 
+/// What AppKit can do in which order for one click on a page of a window that is not in use.
+enum ReturnOrder: CaseIterable {
+  /// The other window of the app was in use.
+  case clickThenKey
+  /// Another app was in use, and the window is key before the click arrives.
+  case keyThenClick
+  /// Another app was in use, and the window becomes key after the click.
+  case clickThenKeyLater
+}
+
 /// A browser window with two pages side by side. It is never shown.
 @MainActor
 private final class PanelClickFixture {
@@ -169,14 +242,16 @@ private final class PanelClickFixture {
 
   var pages: [PanelClickPage] { tabs.compactMap { runtime.pages[$0.uuidString] } }
 
-  init() throws {
+  init(isSplit: Bool = true) throws {
     var browsing = BrowserSession.fresh()
     let opened = ["first", "second"].map {
       browsing.open(URL(string: "https://\($0).example")!)
     }
     tabs = opened.compactMap { $0 }
-    let didSplit = browsing.splitTabs(tabs[0], tabs[1], in: browsing.selectedSpaceID)
-    #expect(didSplit)
+    if isSplit {
+      let didSplit = browsing.splitTabs(tabs[0], tabs[1], in: browsing.selectedSpaceID)
+      #expect(didSplit)
+    }
     store = BrowserStore(session: browsing)
     for tab in tabs { runtime.pages[tab.uuidString] = PanelClickPage() }
     session = PrivatePageSession(
@@ -207,6 +282,37 @@ private final class PanelClickFixture {
     return try #require(window.contentView.flatMap(clickMonitor))
   }
 
+  /// The panel's text editor, once it has the keyboard.
+  func searchEditor() async throws -> NSTextView {
+    let deadline = ContinuousClock.now + .seconds(10)
+    while ContinuousClock.now < deadline, focusedSearchEditor == nil {
+      window.contentView?.layoutSubtreeIfNeeded()
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    return try #require(focusedSearchEditor)
+  }
+
+  private var focusedSearchEditor: NSTextView? {
+    guard let editor = window.firstResponder as? NSTextView,
+      (editor.delegate as? NSTextField)?.placeholderString == CommandPanel.searchPrompt
+    else { return nil }
+    return editor
+  }
+
+  func clickPage(_ monitor: CommandPanelClickMonitorView, order: ReturnOrder) async throws {
+    let page = pages[0]
+    let click = try event(.leftMouseDown, at: edge(of: page))
+    if order == .keyThenClick {
+      takeKeyboard()
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    monitor.closePanel(for: click)
+    if order == .clickThenKey { takeKeyboard() }
+    #expect(window.makeFirstResponder(page))
+    try await Task.sleep(for: .milliseconds(20))
+    if order == .clickThenKeyLater { takeKeyboard() }
+  }
+
   private func clickMonitor(in view: NSView) -> CommandPanelClickMonitorView? {
     (view as? CommandPanelClickMonitorView)
       ?? view.subviews.lazy.compactMap { self.clickMonitor(in: $0) }.first
@@ -225,6 +331,19 @@ private final class PanelClickFixture {
     let y = (window.contentLayoutRect.maxY + size.height) / 2
     return stride(from: 90, to: size.width - 20, by: 4).map { NSPoint(x: $0, y: y) }
       .filter { hit($0).map(matches) == true }
+  }
+
+  func widestTitleBarControl() -> NSRect? {
+    let points = titleBarPoints { !($0 is WindowDragView) }
+    var controls: [NSRect] = []
+    for point in points {
+      if let last = controls.last, point.x - last.maxX <= 4 {
+        controls[controls.count - 1].size.width = point.x - last.minX
+      } else {
+        controls.append(NSRect(origin: point, size: .zero))
+      }
+    }
+    return controls.max { $0.width < $1.width }
   }
 
   func takeKeyboard() {

@@ -26,7 +26,7 @@ from urllib.parse import urlsplit
 
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-from probe_runner import read_report
+from probe_runner import read_report, removal_error
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -353,6 +353,12 @@ def prepare_root() -> Path:
     return root
 
 
+def fail_for_cleanup(item: dict, error: str) -> None:
+    if error:
+        item["result"] = "fail"
+        item["notes"] = f"{item['notes']} {error}".strip()
+
+
 def probe_environment(root: Path) -> dict[str, str]:
     home = str(root / "home")
     environment = dict(os.environ)
@@ -648,6 +654,7 @@ def run_suite(
     executable: Path, scenarios: list[str], page_url: str, on_result=None,
     screenshot_dir: Path | None = None,
 ) -> list[dict]:
+    app = executable.parents[2]
     results = []
     samples: dict[int, int] = {}
     restore_root: Path | None = None
@@ -681,6 +688,7 @@ def run_suite(
                 continue
         root = None
         delete_after = False
+        cleanup_error = ""
         try:
             if scenario == "restore-check" and restore_root is not None:
                 root = restore_root
@@ -701,12 +709,14 @@ def run_suite(
             item["notes"] = str(error)
         finally:
             if delete_after and root is not None:
-                shutil.rmtree(root, ignore_errors=True)
+                cleanup_error = removal_error(root, app=app)
+        fail_for_cleanup(item, cleanup_error)
         record(item)
         if scenario.startswith("overload-") and item.get("peakRSSBytes"):
             samples[int(scenario.split("-", 1)[1])] = item["peakRSSBytes"]
     if restore_root is not None and "restore-check" not in scenarios:
-        shutil.rmtree(restore_root, ignore_errors=True)
+        seed = next(item for item in results if item["scenario"] == "restore-seed")
+        fail_for_cleanup(seed, removal_error(restore_root, app=app))
     return results
 
 

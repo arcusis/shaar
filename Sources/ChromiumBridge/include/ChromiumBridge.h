@@ -81,6 +81,8 @@ FOUNDATION_EXPORT NSString *ARCBridgeLocalizedString(NSString *message);
 FOUNDATION_EXPORT BOOL ARCMockKeychainEnabled(BOOL requested, BOOL adHocSigned);
 /// True only for an ad-hoc signature with no certificate and no team identifier.
 FOUNDATION_EXPORT BOOL ARCBundleIsAdHocSigned(NSBundle *bundle);
+/// True when `url` is a safe local `file:` document URL eligible for `openFileTabID:`.
+FOUNDATION_EXPORT BOOL ARCIsAllowedLocalFileURL(NSString *url);
 
 /// SHAAR_OP_MEDIA_PERMISSION_DECISION arguments. The chosen device IDs are included only when
 /// the engine accepts them (ABI minor 21), the request is allowed and the ID is valid; older
@@ -116,6 +118,8 @@ FOUNDATION_EXPORT BOOL ARCUnhandledFileDropForegroundFromPayload(
 - (void)retireClosedWindowID:(NSString *)windowID;
 - (BOOL)openTabID:(NSString *)tabID profileID:(NSString *)profileID windowID:(NSString *)windowID
                url:(NSString *)url error:(NSError **)error;
+- (BOOL)openFileTabID:(NSString *)tabID profileID:(NSString *)profileID windowID:(NSString *)windowID
+                  url:(NSString *)url error:(NSError **)error;
 - (BOOL)navigateTabID:(NSString *)tabID profileID:(NSString *)profileID windowID:(NSString *)windowID
                  url:(NSString *)url;
 - (void)closeTabID:(NSString *)tabID;
@@ -293,6 +297,9 @@ FOUNDATION_EXPORT BOOL ARCUnhandledFileDropForegroundFromPayload(
 - (void)clearActiveTabInWindowID:(NSString *)windowID;
 - (void)activateProfileID:(NSString *)profileID windowID:(NSString *)windowID;
 - (BOOL)openTabID:(NSString *)tabID profileID:(NSString *)profileID windowID:(NSString *)windowID url:(NSString *)url error:(NSError **)error;
+- (BOOL)openFileTabID:(NSString *)tabID profileID:(NSString *)profileID windowID:(NSString *)windowID url:(NSString *)url error:(NSError **)error;
+/// Whether the loaded engine exports `shaar_tab_open_file` at ABI minor 26 or newer.
+@property(nonatomic, readonly) BOOL supportsOpenFileTab;
 - (BOOL)navigateTabID:(NSString *)tabID profileID:(NSString *)profileID windowID:(NSString *)windowID url:(NSString *)url
   NS_SWIFT_NAME(navigateTabID(_:profileID:windowID:url:));
 - (BOOL)placeTabIDs:(NSArray<NSString *> *)tabIDs pinnedIDs:(NSArray<NSString *> *)pinnedIDs profileID:(NSString *)profileID windowID:(NSString *)windowID;
@@ -399,6 +406,14 @@ FOUNDATION_EXPORT BOOL ARCUnhandledFileDropForegroundFromPayload(
                 toURL:(NSURL *)fileURL
                format:(ARCSavePageFormat)format
     NS_SWIFT_NAME(savePage(tabID:windowID:profileID:to:format:));
+/// The same two commands for the selected live tab of a private window.
+- (BOOL)printPrivateTabID:(NSString *)tabID windowID:(NSString *)windowID contextID:(NSString *)contextID;
+- (BOOL)savePagePrivateTabID:(NSString *)tabID
+                    windowID:(NSString *)windowID
+                   contextID:(NSString *)contextID
+                       toURL:(NSURL *)fileURL
+                      format:(ARCSavePageFormat)format
+    NS_SWIFT_NAME(savePage(privateTabID:windowID:contextID:to:format:));
 @end
 
 @interface ARCChromiumRuntime (Extensions)
@@ -458,6 +473,10 @@ FOUNDATION_EXPORT BOOL ARCUnhandledFileDropForegroundFromPayload(
 
 /// Whether `window` is a picture-in-picture window of Chromium, for a video or a document.
 FOUNDATION_EXPORT BOOL ARCIsPictureInPictureWindow(NSWindow *window);
+
+/// Lets Chromium's video window appear above another app's fullscreen window.
+/// Not for picture-in-picture documents: a click on one must still activate Shaar.
+FOUNDATION_EXPORT void ARCShowVideoWindowOverFullscreenApps(NSWindow *window);
 
 /// Chromium's built-in video picture-in-picture, driven for automatic picture-in-picture and
 /// Shaar's own window controls.

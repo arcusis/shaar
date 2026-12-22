@@ -23,6 +23,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import engine_fixture
 from ci_crash_reports import save_public_report, utc
+from probe_runner import remove_probe_directory
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -367,7 +368,7 @@ def run():
         server.shutdown()
         server.server_close()
         subprocess.run(["defaults", "delete", domain], capture_output=True, check=False)
-        shutil.rmtree(isolated_app)
+        remove_probe_directory(isolated_app, app=isolated_app)
 
 
 if __name__ == "__main__":

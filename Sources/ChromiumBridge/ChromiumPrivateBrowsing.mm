@@ -352,6 +352,15 @@ void PrivateLifecycleFinish(void (^completion)(BOOL), BOOL accepted) {
   return YES;
 }
 
+- (shaar_tab *)selectedPrivateTabHandleForID:(NSString *)tabID windowID:(NSString *)windowID
+                                   contextID:(NSString *)contextID {
+  if (!NSThread.isMainThread ||
+      ![self privateTabOwned:tabID windowID:windowID contextID:contextID]) return nullptr;
+  NSDictionary *state = ARCPrivateShaarState(self);
+  if (![state[@"windows"][windowID][@"selectedTabID"] isEqualToString:tabID]) return nullptr;
+  return PrivateTab(state[@"tabs"][tabID]);
+}
+
 - (BOOL)performPrivatePageZoomAction:(NSString *)action tabID:(NSString *)tabID
                             windowID:(NSString *)windowID contextID:(NSString *)contextID {
   if (![@[@"in", @"out", @"reset"] containsObject:action]) return NO;

@@ -27,6 +27,7 @@ final class PrivateBrowserHost {
   private let presentsWindows: Bool
   private let preferences: BrowserPreferencesStore
   private let profileIsDownloading: (UUID) -> Bool
+  private let showSettings: () -> Void
   private let reportError: (Error) -> Void
   private var owners: [String: Owner] = [:]
   private var contextsBySource: [String: String] = [:]
@@ -43,6 +44,7 @@ final class PrivateBrowserHost {
     toggleFullScreen: @escaping (NSWindow) -> Void = { $0.toggleFullScreen(nil) },
     preferences: BrowserPreferencesStore = BrowserPreferencesStore(),
     profileIsDownloading: @escaping (UUID) -> Bool = { _ in false },
+    showSettings: @escaping () -> Void = {},
     reportError: @escaping (Error) -> Void = { NSApp.presentError($0) },
     sourceProfileID: @escaping () -> String?
   ) {
@@ -52,6 +54,7 @@ final class PrivateBrowserHost {
     self.toggleFullScreen = toggleFullScreen
     self.preferences = preferences
     self.profileIsDownloading = profileIsDownloading
+    self.showSettings = showSettings
     self.reportError = reportError
     self.sourceProfileID = sourceProfileID
   }
@@ -331,8 +334,8 @@ final class PrivateBrowserHost {
 
   static func supportsPrivateCommand(_ command: BrowserMenuCommand) -> Bool {
     switch command {
-    case .bookmarkPage, .bookmarks, .history, .downloads, .extensions, .settings,
-      .newMiniWindow, .checkForUpdates, .print, .savePage, .newSpace, .editSpace:
+    case .bookmarkPage, .bookmarks, .history, .downloads, .extensions,
+      .newMiniWindow, .checkForUpdates, .newSpace, .editSpace:
       false
     default: true
     }
@@ -378,6 +381,14 @@ final class PrivateBrowserHost {
       !store.commandIsOpen && NativeBrowserHost.shareURL(for: store) != nil
     case .pasteAndGo:
       PasteAndGoCommand.destination(in: pasteboard, searchEngine: searchEngine) != nil
+    case .print:
+      NativeBrowserHost.printCommandIsAvailable(
+        hasSelectedPage: store.session.selectedPage != nil, commandIsOpen: store.commandIsOpen,
+        hasNativePrint: store.privatePage?.pageOutputRuntime?.supportsNativePrint() == true)
+    case .savePage:
+      SavePageCommand.isAvailable(
+        pageURL: store.session.selectedPage?.tab.url, commandIsOpen: store.commandIsOpen,
+        engineSupportsSavePage: store.privatePage?.pageOutputRuntime?.supportsSavePage() == true)
     default: true
     }
   }
@@ -444,6 +455,8 @@ final class PrivateBrowserHost {
         in: NSPasteboard.general, store: store,
         searchEngine: preferences.searchEngine(for: store.session.selectedSpace.profileID),
         navigate: owner.page.navigateCurrentPage(to:))
+    case .print: printPage(in: owner)
+    case .savePage: savePage(in: owner)
     case .find: store.showPageFind()
     case .findNext: store.movePageFind(forward: true)
     case .findPrevious: store.movePageFind(forward: false)
@@ -461,8 +474,33 @@ final class PrivateBrowserHost {
     case .bringAllToFront:
       for item in owners.values { item.window.orderFront(nil) }
       owner.window.makeKeyAndOrderFront(nil)
+    case .settings: showSettings()
     default: break
     }
+  }
+
+  private func printPage(in owner: Owner) {
+    guard presentsWindows, let id = owner.store.session.selectedPage?.tab.id else { return }
+    if !owner.page.printPage(id) {
+      reportPageOutputFailure(ShellL10n.string("Could not open print panel"))
+    }
+  }
+
+  /// Asks where to save the selected page, then has the engine save that same tab.
+  private func savePage(in owner: Owner) {
+    guard presentsWindows, let tab = owner.store.session.selectedPage?.tab else { return }
+    SavePageCommand.present(pageTitle: tab.title, in: owner.window) { [weak page = owner.page] in
+      page?.savePage(tab.id, to: $0, format: $1) == true
+    } failed: { [weak self] in
+      self?.reportPageOutputFailure(SavePageCommand.failureMessage)
+    }
+  }
+
+  private func reportPageOutputFailure(_ message: String) {
+    reportError(
+      NSError(
+        domain: "com.arcusis.browser.page-output", code: 1,
+        userInfo: [NSLocalizedDescriptionKey: message]))
   }
 
   private func createWindow(context: String, source: String, window: String, tab: String) {
@@ -535,7 +573,8 @@ final class PrivateBrowserHost {
     guard owners[window] != nil else { return [] }
     return LauncherCommands.catalog.filter {
       guard let command = BrowserMenuCommand(rawValue: $0.id) else { return false }
-      return Self.supportsPrivateCommand(command)
+      // Print and Save Page belong to the menus, as in every other window.
+      return Self.supportsPrivateCommand(command) && ![.print, .savePage].contains(command)
     }
   }
 

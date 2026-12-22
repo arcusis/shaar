@@ -28,12 +28,11 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 import threading
 
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-from probe_runner import crash_names, read_report, receipt_output_path
+from probe_runner import crash_names, probe_directory, read_report, receipt_output_path
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -81,9 +80,7 @@ def verdict(report):
 
 
 def run_case(executable, framework, port, surface):
-    with tempfile.TemporaryDirectory(
-            prefix="arcusis-engine-probe-", ignore_cleanup_errors=True) as temporary:
-        root = Path(temporary)
+    with probe_directory(prefix="arcusis-engine-probe-", app=executable.parents[2]) as root:
         marker = root / ".arcusis-probe"
         marker.write_text("arcusis-engine-probe-v1\n")
         marker.chmod(0o600)

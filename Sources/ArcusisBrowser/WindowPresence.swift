@@ -14,9 +14,16 @@ struct WindowReport: Equatable {
   var isDrawn = true
   var isOnActiveSpace = true
   var hasOtherDisplays = false
+  /// Another normal window (or another app's modal panel) sits in front of this window on screen.
+  var hasNormalWindowInFront = true
 
-  /// The user turned to another window, and no other display can still show this one.
-  var lostKeyboard: Bool { isOrderedIn && !isKey && !hasOtherDisplays }
+  /// The user turned to another window on the only display: either another normal window or
+  /// another app's modal panel sits in front of this one, or this window is already covered or on
+  /// another Space without the keyboard.
+  var lostKeyboard: Bool {
+    isOrderedIn && !isKey && !hasOtherDisplays
+      && (hasNormalWindowInFront || !isDrawn || !isOnActiveSpace)
+  }
   var isOnScreen: Bool {
     guard !isMiniaturized else { return false }
     return !isOrderedIn || (isDrawn && isOnActiveSpace && !lostKeyboard)
@@ -25,15 +32,79 @@ struct WindowReport: Equatable {
 
 extension WindowReport {
   @MainActor
-  init(_ window: NSWindow?) {
+  init(_ window: NSWindow?, checkFrontWindow: Bool = true) {
     guard let window else {
       self.init(isOrderedIn: false)
       return
     }
+    let isOrderedIn = window.isVisible
+    let isMiniaturized = window.isMiniaturized
+    let isKey = window.isKeyWindow
+    let isDrawn = window.occlusionState.contains(.visible)
+    let isOnActiveSpace = window.isOnActiveSpace
+    let hasOtherDisplays = NSScreen.screens.count > 1
+    let needsFrontCheck =
+      checkFrontWindow && isOrderedIn && !isMiniaturized && !isKey && !hasOtherDisplays && isDrawn
+      && isOnActiveSpace
+    let hasNormalWindowInFront =
+      needsFrontCheck ? Self.hasNormalWindowInFront(of: window) : true
     self.init(
-      isOrderedIn: window.isVisible, isMiniaturized: window.isMiniaturized,
-      isKey: window.isKeyWindow, isDrawn: window.occlusionState.contains(.visible),
-      isOnActiveSpace: window.isOnActiveSpace, hasOtherDisplays: NSScreen.screens.count > 1)
+      isOrderedIn: isOrderedIn, isMiniaturized: isMiniaturized,
+      isKey: isKey, isDrawn: isDrawn,
+      isOnActiveSpace: isOnActiveSpace, hasOtherDisplays: hasOtherDisplays,
+      hasNormalWindowInFront: hasNormalWindowInFront)
+  }
+
+  /// Whether any visible normal-layer window (excluding this window's own sheet and child
+  /// windows) or another app's modal panel sits above `window` on screen. Fails closed to `true`
+  /// when the window has no WindowServer ID or the window list cannot be read.
+  @MainActor
+  static func hasNormalWindowInFront(of window: NSWindow) -> Bool {
+    guard let windowID = CGWindowID(exactly: window.windowNumber), windowID != kCGNullWindowID
+    else { return true }
+    let list =
+      CGWindowListCopyWindowInfo([.optionOnScreenAboveWindow, .excludeDesktopElements], windowID)
+      as? [[String: Any]]
+    return hasNormalWindowInFront(in: list, excluding: ownedWindowNumbers(of: window))
+  }
+
+  /// The sheet and child windows of `window`, and those that they show in turn.
+  @MainActor
+  static func ownedWindowNumbers(of window: NSWindow) -> Set<Int> {
+    var numbers = Set<Int>()
+    for owned in (window.childWindows ?? []) + [window.attachedSheet].compactMap({ $0 }) {
+      numbers.insert(owned.windowNumber)
+      numbers.formUnion(ownedWindowNumbers(of: owned))
+    }
+    return numbers
+  }
+
+  static func hasNormalWindowInFront(
+    in list: [[String: Any]]?, excluding ownWindowNumbers: Set<Int> = [],
+    ownPID: pid_t = ProcessInfo.processInfo.processIdentifier
+  ) -> Bool {
+    guard let list else { return true }
+    let modalPanelLayer = Int(CGWindowLevelForKey(.modalPanelWindow))
+    for entry in list {
+      if (entry[kCGWindowIsOnscreen as String] as? Bool) == false { continue }
+      let alpha = (entry[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1
+      guard alpha > 0 else { continue }
+      guard let bounds = entry[kCGWindowBounds as String] as? NSDictionary,
+        let rect = CGRect(dictionaryRepresentation: bounds),
+        rect.width > 1, rect.height > 1
+      else { continue }
+      guard let layer = (entry[kCGWindowLayer as String] as? NSNumber)?.intValue else { continue }
+      if layer == 0 {
+        let number = (entry[kCGWindowNumber as String] as? NSNumber)?.intValue
+        if let number, ownWindowNumbers.contains(number) { continue }
+        return true
+      }
+      if layer == modalPanelLayer {
+        let ownerPID = (entry[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value
+        if ownerPID != ownPID { return true }
+      }
+    }
+    return false
   }
 }
 
@@ -42,6 +113,14 @@ extension WindowReport {
 struct WindowPresence {
   /// How long a window must stay covered or on another Space before that counts.
   static let settleTime = Duration.milliseconds(150)
+  /// Bounded recheck after Space or app activation changes; macOS can activate Finder or Shaar
+  /// ~240 ms before showing the browser window's Space.
+  static let spaceReturnRecheckDelay = Duration.milliseconds(350)
+  /// Short step between bounded front-window checks after key resignation or app activation while
+  /// waiting for a newly launched app's window to commit to WindowServer.
+  static let frontWindowRecheckInterval = Duration.milliseconds(50)
+  /// Maximum number of short-step front-window checks (12 x 50 ms = 600 ms).
+  static let frontWindowRecheckMaxSteps = 12
 
   private(set) var isOnScreen = true
   /// Native fullscreen moved the window, and macOS has not shown it again yet.
@@ -78,5 +157,57 @@ struct WindowPresence {
     self.isOnScreen = isOnScreen
     awaitsArrival = false
     unseenSince = nil
+  }
+}
+
+/// Observes AppKit window and workspace notifications that affect whether a browser window's
+/// active page is on screen. Shared by main browser windows and Mini windows.
+@MainActor
+final class WindowPresenceObservers {
+  private var windowObservers: [NSObjectProtocol] = []
+  private var workspaceObservers: [NSObjectProtocol] = []
+
+  init(window: NSWindow, engine: BrowserEngine) {
+    let center = NotificationCenter.default
+    for name in [
+      NSWindow.didBecomeKeyNotification, NSWindow.didMiniaturizeNotification,
+      NSWindow.didDeminiaturizeNotification, NSWindow.didChangeOcclusionStateNotification,
+    ] {
+      windowObservers.append(
+        center.addObserver(forName: name, object: window, queue: .main) { [weak engine] _ in
+          MainActor.assumeIsolated { engine?.handOffPictureInPicture() }
+        })
+    }
+    windowObservers.append(
+      center.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main) {
+        [weak engine] _ in
+        MainActor.assumeIsolated { engine?.windowResignedKey() }
+      })
+    let workspaceCenter = NSWorkspace.shared.notificationCenter
+    workspaceObservers.append(
+      workspaceCenter.addObserver(
+        forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
+      ) { [weak engine] _ in
+        MainActor.assumeIsolated { engine?.spaceOrActivationChanged(appActivated: false) }
+      })
+    workspaceObservers.append(
+      workspaceCenter.addObserver(
+        forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+      ) { [weak engine] _ in
+        MainActor.assumeIsolated { engine?.spaceOrActivationChanged(appActivated: true) }
+      })
+  }
+
+  isolated deinit {
+    stop()
+  }
+
+  func stop() {
+    let center = NotificationCenter.default
+    for observer in windowObservers { center.removeObserver(observer) }
+    windowObservers.removeAll()
+    let workspaceCenter = NSWorkspace.shared.notificationCenter
+    for observer in workspaceObservers { workspaceCenter.removeObserver(observer) }
+    workspaceObservers.removeAll()
   }
 }

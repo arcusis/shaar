@@ -5,10 +5,14 @@
 import BrowserCore
 import ChromiumBridge
 import Foundation
+import os
 
 /// Installs the shared runtime callbacks once, before any window client is created.
 @MainActor
 final class BrowserRuntimeEvents {
+  private static let installLog = Logger(
+    subsystem: "com.arcusis.browser", category: "ExtensionInstall")
+
   let runtime: ARCChromiumRuntime
   let router = BrowserRuntimeRouter()
   var onWindowClosed: ((String, Bool) -> Void)?
@@ -134,14 +138,12 @@ final class BrowserRuntimeEvents {
       self?.router.client(for: .popup, id: id)?.onExtensionPopupSize?(id, size)
     }
     runtime.onInstallRequest = { [weak self] payload in
-      guard let self, let id = payload["requestId"] as? String else { return }
+      guard let self else { return }
+      let id = payload["requestId"] as? String ?? ""
       guard let client = self.router.claim(.installation, id: id, payload: payload),
         let receive = client.onInstallRequest
       else {
-        if let owner = self.router.client(for: .installation, id: id) {
-          _ = self.router.consume(.installation, id: id, windowID: owner.windowID)
-        }
-        self.runtime.resolveInstallRequestID(id, accepted: false)
+        self.dropInstall(payload, reason: "no window for this request")
         return
       }
       receive(payload)
@@ -371,6 +373,28 @@ final class BrowserRuntimeEvents {
 
   private func tabClient(_ id: String) -> BrowserRuntimeClient? {
     router.client(forTab: id, nativeWindowID: runtime.windowID(forTabID: id))
+  }
+
+  static var installFailedNotice: String {
+    ShellL10n.string("Couldn't start the installation. Try again.")
+  }
+
+  /// Ends an install request the app cannot ask about: declines it, tells the user and logs why.
+  func dropInstall(_ payload: [String: Any], reason: String) {
+    let id = payload["requestId"] as? String ?? ""
+    let tabID = payload["tabID"] as? String ?? ""
+    let windowID = payload["windowID"] as? String ?? ""
+    Self.installLog.error(
+      "Extension install request \(id, privacy: .public) dropped: \(reason, privacy: .public) (tab \(tabID, privacy: .public), window \(windowID, privacy: .public))"
+    )
+    if !id.isEmpty {
+      _ = router.client(for: .installation, id: id, removing: true)
+      runtime.resolveInstallRequestID(id, accepted: false)
+    }
+    let owner = router.clients.first { $0.windowID == windowID }
+    for client in owner.map({ [$0] }) ?? router.clients {
+      client.onNotice?(Self.installFailedNotice)
+    }
   }
 
   func resolveInstall(_ id: String, windowID: String, accepted: Bool) {

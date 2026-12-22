@@ -15,9 +15,10 @@ import fnmatch
 
 FULL = "full"
 
-CORE, APP, VERIFICATION, ABI = (
-    "BrowserCoreTests", "BrowserAppTests", "ShaarVerificationTests", "ShaarEngineABITests")
-SWIFT_SUITES = (CORE, APP, VERIFICATION, ABI)
+CORE, APP, VERIFICATION, ABI, PROTOCOL = (
+    "BrowserCoreTests", "BrowserAppTests", "ShaarVerificationTests", "ShaarEngineABITests",
+    "ShaarAgentProtocolTests")
+SWIFT_SUITES = (CORE, APP, VERIFICATION, ABI, PROTOCOL)
 
 PYTHON_SUITES = (
     "AccessibilityTests", "AppStoreListingTests", "BrowserResourcesTests", "BrowsingEdgeTests",
@@ -58,6 +59,7 @@ RULES = (
          python=("AccessibilityTests", "LocalizationTests", "BrowserResourcesTests", SOURCE_BUILD)),
     Rule(("Sources/ChromiumBridge/*", "Sources/ChromiumBridgeVerification/*"),
          swift=(APP, VERIFICATION), python=("EngineMigrationTests", SOURCE_BUILD)),
+    Rule(("Sources/ShaarAgentProtocol/*",), swift=(PROTOCOL,)),
     Rule(("Sources/ShaarEngineABI/*", "Sources/ShaarEngineC/*"), swift=(ABI, APP, VERIFICATION),
          python=("EngineMigrationTests", SOURCE_BUILD)),
     Rule(("Sources/ShaarVerification/*",), swift=(VERIFICATION,),
@@ -67,6 +69,7 @@ RULES = (
     Rule(("Tests/BrowserCoreTests/*",), swift=(CORE,)),
     Rule(("Tests/BrowserAppTests/*",), swift=(APP,)),
     Rule(("Tests/ShaarVerificationTests/*",), swift=(VERIFICATION,), python=("EngineMigrationTests",)),
+    Rule(("Tests/ShaarAgentProtocolTests/*",), swift=(PROTOCOL,)),
     Rule(("Tests/ShaarEngineABITests/*",), swift=(ABI,)),
     Rule(("Tests/TestSupport/*",), swift=(CORE, APP)),
     Rule(("Tests/Fixtures/*",), python=FULL, swift=(APP,)),
@@ -136,6 +139,7 @@ RULES = (
           "scripts/test-shaar-*.py", "scripts/test-devtools-f12-route.py",
           "scripts/test-inspector-idle-shipping.py", "scripts/test-platform-prompts.py",
           "scripts/test-beforeunload-quit.py", "scripts/test-save-page.py",
+          "scripts/test-local-file-tabs.py",
           "scripts/test-server-log.py", "scripts/test-global-extension-install.py",
           "scripts/test-payment-request.py", "scripts/test-download-bubble.py",
           "scripts/test-popup-windows.py"),

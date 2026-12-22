@@ -43,6 +43,10 @@ final class BrowserEngine {
   let autoPictureInPicture: AutoPictureInPicture
   @ObservationIgnored var windowPresence = WindowPresence()
   @ObservationIgnored var windowPresenceRecheck: Task<Void, Never>?
+  @ObservationIgnored var spaceReturnRecheck: Task<Void, Never>?
+  @ObservationIgnored var frontWindowRecheck: Task<Void, Never>?
+  @ObservationIgnored var frontWindowRecheckGeneration: UInt64 = 0
+  @ObservationIgnored var windowReport: ((NSWindow?) -> WindowReport)?
   let pictureInPictureEnterGate = PictureInPictureEnterGate()
   let pictureInPictureControls = PictureInPictureControls()
   let savePromptPresenter = SavePromptPresenter()
@@ -337,6 +341,8 @@ final class BrowserEngine {
       self.isClosed = true
       self.suspensionTask?.cancel()
       self.windowPresenceRecheck?.cancel()
+      self.spaceReturnRecheck?.cancel()
+      self.cancelFrontWindowRecheck()
       self.memoryPressureSource?.cancel()
       self.memoryPressureSource = nil
       self.cancelDelayedRefreshes()
@@ -1124,9 +1130,7 @@ final class BrowserEngine {
     }
     liveTabs.insert(id)
     do {
-      try runtime.openTabID(
-        id.uuidString, profileID: profile.uuidString, windowID: windowID,
-        url: store.launchURL(for: tab).absoluteString)
+      try openNativeTab(id: id, profile: profile, url: store.launchURL(for: tab))
       clearTabNotice(for: id)
     } catch {
       events.router.forgetTab(id.uuidString, windowID: windowID)
@@ -1190,6 +1194,11 @@ final class BrowserEngine {
         return restarted
       }
       if mode == .newRenderer {
+        // A blob page would be gone once its document closes, so it is never restarted.
+        if let url = store?.session.page(forTabID: tab)?.tab.url, NavigationInput.isWebBlobURL(url)
+        {
+          return false
+        }
         // Engine reload only accepts normal and bypass-cache. Closing the
         // native document and opening this same tab releases the renderer
         // without dropping the session entry or its site data.
@@ -1454,6 +1463,20 @@ final class BrowserEngine {
     return partition.pinned + partition.unpinned + favorites
   }
 
+  /// Opens a tab in the native runtime, routing validated local files to `openFileTabID` and
+  /// everything else to `openTabID` with no fallback between the two.
+  private func openNativeTab(id: UUID, profile: UUID, url: URL) throws {
+    if NavigationInput.isLocalFileURL(url) {
+      try runtime.openFileTabID(
+        id.uuidString, profileID: profile.uuidString, windowID: windowID,
+        url: url.absoluteString)
+    } else {
+      try runtime.openTabID(
+        id.uuidString, profileID: profile.uuidString, windowID: windowID,
+        url: url.absoluteString)
+    }
+  }
+
   /// Binds and opens a tab in the native runtime. Returns `false` if the window was missing
   /// and recovery was triggered (caller should abort `reconcile()`).
   private func openAndBindTab(
@@ -1467,9 +1490,7 @@ final class BrowserEngine {
     }
     liveTabs.insert(tab.id)
     do {
-      try runtime.openTabID(
-        tab.id.uuidString, profileID: profileID.uuidString, windowID: windowID,
-        url: (store?.launchURL(for: tab) ?? tab.url).absoluteString)
+      try openNativeTab(id: tab.id, profile: profileID, url: store?.launchURL(for: tab) ?? tab.url)
       clearTabNotice(for: tab.id)
     } catch {
       if recoverMissingWindow() { return false }
@@ -1825,41 +1846,47 @@ final class BrowserEngine {
   }
 
   private func requestInstallation(_ payload: [String: Any]) {
-    guard let id = payload["requestId"] as? String else { return }
-    let permissions = payload["permissions"] as? [String]
-    let hostPermissions = payload["hostPermissions"] as? [String]
-    guard payload["windowID"] as? String == windowID else {
-      events.resolveInstall(id, windowID: windowID, accepted: false)
+    guard payload["windowID"] as? String == windowID, let store else {
+      events.dropInstall(payload, reason: "window is not available")
       return
     }
     let kind = (payload["type"] as? String).flatMap(ExtensionInstallKind.init(rawValue:))
     if kind != .permissions {
       extensionPanel = nil
     }
-    guard let store,
+    guard let kind, let request = Self.installRequest(payload, kind: kind) else {
+      events.dropInstall(payload, reason: "invalid request details")
+      return
+    }
+    if let rejection = store.consentRejection(for: .extensionInstall(request)) {
+      events.dropInstall(payload, reason: rejection.rawValue)
+      return
+    }
+    if notice == BrowserRuntimeEvents.installFailedNotice { setWindowNotice(nil) }
+    store.requestInstallation(request)
+  }
+
+  private static func installRequest(
+    _ payload: [String: Any], kind: ExtensionInstallKind
+  ) -> ExtensionInstallRequest? {
+    let permissions = payload["permissions"] as? [String]
+    let hostPermissions = payload["hostPermissions"] as? [String]
+    guard let id = payload["requestId"] as? String,
       let profile = (payload["profileID"] as? String).flatMap(UUID.init(uuidString:)),
       let tab = (payload["tabID"] as? String).flatMap(UUID.init(uuidString:)),
       let source = (payload["sourceURL"] as? String).flatMap(URL.init(string:)),
       let extensionID = payload["id"] as? String, let name = payload["name"] as? String,
       let version = payload["version"] as? String,
       permissions?.allSatisfy({ $0.utf8.count <= 8192 }) != false,
-      let kind,
       hostPermissions?.allSatisfy({ $0.utf8.count <= 8192 }) != false,
-      let browserExtension = BrowserExtension(id: extensionID, name: name, version: version),
-      let request = ExtensionInstallRequest(
-        id: id, profileID: profile, tabID: tab, sourceURL: source,
-        browserExtension: browserExtension, kind: kind,
-        permissions: ExtensionConsentPermissions.displayValues(
-          permissions: permissions ?? [], hostPermissions: hostPermissions,
-          complete: permissions != nil && payload["permissionsComplete"] as? Bool == true)),
-      store.requestInstallation(request)
-    else {
-      events.resolveInstall(id, windowID: windowID, accepted: false)
-      setWindowNotice(
-        ShellL10n.string(
-          "The extension request could not be verified for this page and profile."))
-      return
-    }
+      let browserExtension = BrowserExtension(id: extensionID, name: name, version: version)
+    else { return nil }
+    return ExtensionInstallRequest(
+      id: id, profileID: profile, tabID: tab, sourceURL: source,
+      browserExtension: browserExtension, kind: kind,
+      permissions: ExtensionConsentPermissions.displayValues(
+        permissions: permissions ?? [], hostPermissions: hostPermissions,
+        complete: permissions != nil && payload["permissionsComplete"] as? Bool == true))
   }
 
   /// Every offer this window declines on its own ends without a user decision.

@@ -265,10 +265,8 @@ class UnhandledFileDropPatchTests(unittest.TestCase):
         native_opened = browser_store.split("func nativeTabOpened(", 1)[1].split(
             "func openDevToolsRequestedTab(", 1
         )[0]
-        self.assertIn(
-            'guard NavigationInput.isWebURL(tab.url) || tab.url.absoluteString == "about:blank" else {',
-            native_opened,
-        )
+        # UnhandledFileDropTests.nativeTabOpenedRemainsClosedToFileURLs checks the behaviour.
+        self.assertIn("NavigationInput.isWebURL(tab.url)", native_opened)
         self.assertNotIn("isLocalFileURL", native_opened)
 
 

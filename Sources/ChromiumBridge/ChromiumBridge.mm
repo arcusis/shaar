@@ -94,6 +94,7 @@ BOOL ARCReservedBrowserShortcut(NSString *key, NSEventModifierFlags modifiers) {
 
 - (BOOL)websiteMediaDeviceChoiceSupported { return NO; }
 - (BOOL)ignoredSaveOffersSupported { return NO; }
+- (BOOL)supportsOpenFileTab { return NO; }
 - (BOOL)quitWithoutBeforeUnloadPrompts { return NO; }
 - (BOOL)automationSupported { return NO; }
 
@@ -165,6 +166,11 @@ BOOL ARCReservedBrowserShortcut(NSString *key, NSEventModifierFlags modifiers) {
 - (void)clearActiveTabInWindowID:(NSString *)windowID {}
 - (BOOL)openTabID:(NSString *)tabID profileID:(NSString *)profileID windowID:(NSString *)windowID
              url:(NSString *)url error:(NSError **)error {
+  if (error) *error = ARCBridgeError(@"Shaar engine unavailable.");
+  return NO;
+}
+- (BOOL)openFileTabID:(NSString *)tabID profileID:(NSString *)profileID windowID:(NSString *)windowID
+                  url:(NSString *)url error:(NSError **)error {
   if (error) *error = ARCBridgeError(@"Shaar engine unavailable.");
   return NO;
 }

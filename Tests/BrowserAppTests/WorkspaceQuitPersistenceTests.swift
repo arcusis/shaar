@@ -260,6 +260,23 @@ struct WorkspaceQuitPersistenceTests {
     #expect(fixture.host.lastClosedWindowSnapshot?.id == context.id)
   }
 
+  @Test func reopeningAClosedWindowLeavesOutBlobTabs() throws {
+    let fixture = try QuitWorkspaceFixture(additionalWindow: true)
+    defer { fixture.cleanUp() }
+    let context = try #require(fixture.host.contexts.values.first)
+    let store = context.store
+    let page = BrowserTab(url: URL(string: "blob:https://shop.example/550e8400")!)
+    #expect(
+      store.nativeTabOpened(
+        page, profileID: store.session.selectedSpace.profileID, openerID: nil, foreground: true))
+    let remaining = store.session.spaces.flatMap(\.tabs).map(\.id).filter { $0 != page.id }
+
+    fixture.runtime.onWindowClosed?(context.nativeID, false)
+
+    let closed = try #require(fixture.host.lastClosedWindowSnapshot)
+    #expect(closed.session.spaces.flatMap(\.tabs).map(\.id) == remaining)
+  }
+
   @Test func popupsAndEmptyWindowsAreNotRecordedForReopen() throws {
     var session = BrowserSession.fresh()
     let opened = session.open(URL(string: "https://example.com/page")!)

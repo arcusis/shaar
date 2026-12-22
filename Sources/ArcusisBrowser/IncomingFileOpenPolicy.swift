@@ -10,8 +10,10 @@ enum IncomingFileOpenPolicy {
 
   static func fileURLs(from descriptor: NSAppleEventDescriptor?) -> [URL] {
     guard let descriptor else { return [] }
+    if descriptor.numberOfItems == 0 {
+      return descriptor.fileURLValue.flatMap(readableFileURL).map { [$0] } ?? []
+    }
     let count = min(descriptor.numberOfItems, maximumFiles)
-    guard count > 0 else { return [] }
     return (1...count).compactMap { descriptor.atIndex($0)?.fileURLValue }
       .compactMap(readableFileURL)
   }

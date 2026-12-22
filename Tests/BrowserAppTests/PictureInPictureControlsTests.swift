@@ -198,6 +198,44 @@ final class PictureInPictureControlsTests: XCTestCase {
     XCTAssertFalse(panel.isVisible)
   }
 
+  /// macOS looks at the window when its behavior changes, so it must be non-activating by then.
+  func testVideoWindowMayAppearOverAnotherAppsFullscreenWindow() throws {
+    let video = ChromiumVideoWindow()
+    defer { video.close() }
+    let controls = PictureInPictureControls()
+    controls.attach(to: video, tabID: UUID(), video: nil)
+    defer { controls.detach() }
+
+    let panel = try XCTUnwrap(controls.panel)
+    for behavior in [video.collectionBehavior, panel.collectionBehavior] {
+      XCTAssertTrue(behavior.isSuperset(of: [.canJoinAllSpaces, .fullScreenAuxiliary]))
+      XCTAssertFalse(behavior.contains(.fullScreenPrimary))
+    }
+    XCTAssertEqual(video.independentAtBehaviorChange, true)
+    XCTAssertTrue(video.canHide, "hiding Shaar still hides the video")
+    XCTAssertEqual(video.timesOrderedFront, 0)
+  }
+
+  func testVideoWindowThatOpensBehindAFullscreenAppIsOrderedInAgain() {
+    let video = ChromiumVideoWindow()
+    defer { video.close() }
+    video.openedOnAnotherSpace = true
+    let controls = PictureInPictureControls()
+    controls.attach(to: video, tabID: UUID(), video: nil)
+    defer { controls.detach() }
+    XCTAssertEqual(video.timesOrderedFront, 1)
+  }
+
+  func testWindowsOfOtherClassesKeepTheirBehavior() {
+    let window = transparentWindow()
+    defer { window.close() }
+    window.collectionBehavior = [.canJoinAllSpaces, .managed]
+    let controls = PictureInPictureControls()
+    controls.attach(to: window, tabID: UUID(), video: nil)
+    defer { controls.detach() }
+    XCTAssertEqual(window.collectionBehavior, [.canJoinAllSpaces, .managed])
+  }
+
   func testCaptureControlsOverVideo() throws {
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     let cases: [(String, PictureInPictureControlsView.Presentation, Int)] = [
@@ -272,4 +310,35 @@ final class PictureInPictureControlsTests: XCTestCase {
     }
     return count
   }
+}
+
+/// Behaves like Chromium's video window and is never on screen.
+private final class ChromiumVideoWindow: NSWindow {
+  var openedOnAnotherSpace = false
+  private(set) var timesOrderedFront = 0
+  private(set) var independentAtBehaviorChange: Bool?
+  private var isIndependent = false
+
+  init() {
+    super.init(
+      contentRect: NSRect(x: 1400, y: 120, width: 356, height: 200), styleMask: .borderless,
+      backing: .buffered, defer: true)
+    isReleasedWhenClosed = false
+    alphaValue = 0
+    level = .floating
+    collectionBehavior = [.canJoinAllSpaces, .managed, .fullScreenPrimary]
+  }
+
+  @objc func setActivationIndependence(_ independence: Bool) {
+    isIndependent = independence
+    canHide = !independence
+  }
+
+  override var collectionBehavior: NSWindow.CollectionBehavior {
+    didSet { independentAtBehaviorChange = isIndependent }
+  }
+
+  override var isVisible: Bool { openedOnAnotherSpace }
+  override var isOnActiveSpace: Bool { !openedOnAnotherSpace }
+  override func orderFrontRegardless() { timesOrderedFront += 1 }
 }

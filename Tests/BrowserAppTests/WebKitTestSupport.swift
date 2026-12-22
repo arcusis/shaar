@@ -140,7 +140,9 @@ final class LoopbackFileServer: Sendable {
       connection.start(queue: .global())
       connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { data, _, _, _ in
         // A slow site: the connection stays open without an answer.
-        guard data?.starts(with: Data("GET /silent".utf8)) != true else { return }
+        let path = String(decoding: data ?? Data(), as: UTF8.self).split(separator: " ").dropFirst()
+          .first
+        guard path?.hasSuffix("/silent") != true else { return }
         Self.answer(String(decoding: data ?? Data(), as: UTF8.self), on: connection)
       }
     }
@@ -155,6 +157,11 @@ final class LoopbackFileServer: Sendable {
   }
 
   private static func answer(_ request: String, on connection: NWConnection) {
+    if request.hasPrefix("GET /empty") {
+      let empty = Data("HTTP/1.1 204 No Content\r\n\r\n".utf8)
+      connection.send(content: empty, completion: .contentProcessed { _ in })
+      return
+    }
     let start = request.lowercased().components(separatedBy: "range: bytes=").dropFirst().first
       .flatMap { Int($0.prefix { $0.isNumber }) }
     let first = start ?? 0

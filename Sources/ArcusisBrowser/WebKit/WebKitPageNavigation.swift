@@ -17,6 +17,7 @@ extension WebKitPage: WKNavigationDelegate {
   func webView(
     _ webView: WKWebView, decidePolicyFor action: WKNavigationAction
   ) async -> WKNavigationActionPolicy {
+    if refusesStoppedLoad(action) { return .cancel }
     guard Self.opensInPage(action.request.url) else {
       let concernsUser =
         action.navigationType == .linkActivated || action.targetFrame?.isMainFrame != false
@@ -53,7 +54,7 @@ extension WebKitPage: WKNavigationDelegate {
   }
 
   func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-    startedLoading()
+    startedLoading(navigation)
   }
 
   func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
@@ -64,7 +65,7 @@ extension WebKitPage: WKNavigationDelegate {
     _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
     withError error: Error
   ) {
-    guard Self.isLoadFailure(error) else { return }
+    guard Self.isLoadFailure(error) else { return stoppedLoading(navigation) }
     let failed = (error as NSError).userInfo[NSURLErrorFailingURLErrorKey] as? URL
     showFailedLoad(of: failed ?? address)
   }

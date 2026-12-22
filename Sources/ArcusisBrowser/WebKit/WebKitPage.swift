@@ -47,7 +47,12 @@ final class WebKitPage: NSObject {
   weak var delegate: WebKitPageDelegate?
   var findQuery: String?
   private var observations: [NSKeyValueObservation] = []
-  private var lastAddress: URL
+  /// The address of the page on screen, or of the first one while it loads.
+  private var pageAddress: URL
+  /// The address that Shaar asked for, shown until its load ends or the page starts another one.
+  private var requested: (address: URL, load: WKNavigation?)?
+  /// A load that was stopped, maybe before WebKit began it. WebKit goes on with one that early.
+  private var stopped: (address: URL, load: WKNavigation?)?
   /// The address that could not be loaded. The view still holds the page before it, if any.
   private(set) var failedAddress: URL?
 
@@ -56,7 +61,7 @@ final class WebKitPage: NSObject {
   ) {
     self.tabID = tabID
     self.profileID = profileID
-    lastAddress = address
+    pageAddress = address
     view = WebKitPageView(frame: .zero, configuration: configuration)
     super.init()
     view.navigationDelegate = self
@@ -66,16 +71,17 @@ final class WebKitPage: NSObject {
   }
 
   /// The address of what the tab shows. It outlives the page's process.
-  var address: URL { failedAddress ?? lastAddress }
+  var address: URL { failedAddress ?? requested?.address ?? pageAddress }
   var title: String { failedAddress == nil ? view.title ?? "" : "" }
   var canGoBack: Bool { coversEarlierPage || view.canGoBack }
   var canGoForward: Bool { view.canGoForward }
+  var isLoading: Bool { view.isLoading && stopped == nil }
   private var coversEarlierPage: Bool { failedAddress != nil && view.url != nil }
 
   func load(_ url: URL) {
     failedAddress = nil
-    lastAddress = url
-    view.load(URLRequest(url: url))
+    stopped = nil
+    requested = (url, view.load(URLRequest(url: url)))
     delegate?.pageChanged(self)
   }
 
@@ -84,7 +90,12 @@ final class WebKitPage: NSObject {
     _ = bypassingCache ? view.reloadFromOrigin() : view.reload()
   }
 
-  func stop() { view.stopLoading() }
+  func stop() {
+    stopped = requested
+    requested = nil
+    view.stopLoading()
+    delegate?.pageChanged(self)
+  }
 
   func goBack() {
     guard coversEarlierPage else {
@@ -92,7 +103,7 @@ final class WebKitPage: NSObject {
       return
     }
     failedAddress = nil
-    lastAddress = view.url ?? lastAddress
+    pageAddress = view.url ?? pageAddress
     delegate?.pageCommittedDocument(self)
     delegate?.pageChanged(self)
   }
@@ -126,12 +137,35 @@ final class WebKitPage: NSObject {
   }
 
   func showFailedLoad(of url: URL) {
+    requested = nil
     failedAddress = url
     delegate?.pageChanged(self)
     delegate?.page(self, failed: .loadFailed)
   }
 
-  func startedLoading() { failedAddress = nil }
+  /// Whether this is the load that was stopped before WebKit asked about it. It is refused once.
+  func refusesStoppedLoad(_ action: WKNavigationAction) -> Bool {
+    guard let address = stopped?.address, action.targetFrame?.isMainFrame == true else {
+      return false
+    }
+    stopped = nil
+    return action.request.url == address
+  }
+
+  func startedLoading(_ load: WKNavigation?) {
+    if let load, load === stopped?.load { return view.stopLoading() }
+    stopped = nil
+    failedAddress = nil
+    if load !== requested?.load { requested = nil }
+    delegate?.pageChanged(self)
+  }
+
+  /// A load that ended without a page leaves the page before it on screen.
+  func stoppedLoading(_ load: WKNavigation?) {
+    if load === stopped?.load { stopped = nil }
+    if load === requested?.load { requested = nil }
+    delegate?.pageChanged(self)
+  }
 
   private func observeView() {
     observations = [
@@ -147,19 +181,21 @@ final class WebKitPage: NSObject {
   }
 
   private func viewChanged() {
-    if let url = view.url, !view.isLoading || isSameSite(url) { lastAddress = url }
+    if !view.isLoading { requested = nil }
+    if let url = view.url, !view.isLoading || isSameSite(url) { pageAddress = url }
     delegate?.pageChanged(self)
   }
 
   /// WebKit reports the next page's address while the current page still shows. Another site's
   /// address waits for its page, or a site could show its own content under that address.
   private func isSameSite(_ url: URL) -> Bool {
-    SiteOrigin.string(for: url) == SiteOrigin.string(for: lastAddress)
+    SiteOrigin.string(for: url) == SiteOrigin.string(for: pageAddress)
   }
 
   func committedDocument() {
     findQuery = nil
-    lastAddress = view.url ?? lastAddress
+    requested = nil
+    pageAddress = view.url ?? pageAddress
     delegate?.pageCommittedDocument(self)
     delegate?.pageChanged(self)
   }

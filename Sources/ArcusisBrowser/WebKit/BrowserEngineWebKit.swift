@@ -104,7 +104,7 @@ extension BrowserEngine {
 
   func webKitPageChanged(_ page: WebKitPage) {
     let id = page.tabID
-    let loading = page.view.isLoading
+    let loading = page.isLoading
     if loading, pages[id]?.loading != true, store?.pageFind?.tabID == id {
       store?.dismissPageFind()
     }

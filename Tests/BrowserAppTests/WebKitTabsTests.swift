@@ -9,8 +9,14 @@ import WebKit
 
 @testable import ArcusisBrowser
 
+private let dataPage = "data:text/html,<title>Data</title>"
+
 @Suite(.serialized) @MainActor
 struct WebKitTabsTests {
+  private let server: LoopbackFileServer
+
+  init() throws { server = try LoopbackFileServer() }
+
   // MARK: The switch and the choice of view
 
   @Test func nothingOpensWhileTheSwitchIsOff() throws {
@@ -124,6 +130,78 @@ struct WebKitTabsTests {
       fixture.engine.webKitTabs.page(fixture.store.session.selectedPage?.tab.id))
     try await waitUntil("The popup starts to load") { popup.view.url == slow }
     #expect(fixture.store.session.selectedPage?.tab.url.absoluteString == "about:blank")
+  }
+
+  /// Shows a page of `localhost`, then types the address of another site there.
+  private func typeAddress(_ path: String, in fixture: WebKitTabFixture) async throws -> WebKitPage
+  {
+    fixture.store.preferences.setHttpsOnlyMode(false, for: fixture.profileID)
+    let typed = try await server.url().deletingLastPathComponent().appending(path: path)
+    let page = try await fixture.open(
+      "<title>On screen</title>", at: "http://localhost:\(typed.port ?? 0)/")
+    #expect(fixture.engine.navigateCurrentPage(to: typed))
+    #expect(fixture.store.session.selectedPage?.tab.url == typed)
+    return page
+  }
+
+  private func waitForAddressOnScreen(in fixture: WebKitTabFixture) async throws {
+    try await waitUntil("The address of the page on screen is back") {
+      let tab = fixture.store.session.selectedPage?.tab
+      return tab?.url.host() == "localhost" && tab?.title == "On screen"
+    }
+    #expect(fixture.store.rendererFailures.isEmpty)
+  }
+
+  @Test func aPageCannotStopTheLoadOfATypedAddress() async throws {
+    let fixture = try WebKitTabFixture()
+    let page = try await typeAddress("silent", in: fixture)
+    _ = try await page.view.evaluateJavaScript("setInterval(() => window.stop(), 1); 0")
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(page.view.isLoading)
+    #expect(fixture.engine.stopPage(page.tabID, profileID: fixture.profileID))
+    try await waitForAddressOnScreen(in: fixture)
+  }
+
+  @Test func stopWorksBeforeTheTypedLoadHasBegun() async throws {
+    let fixture = try WebKitTabFixture()
+    let page = try await typeAddress("silent", in: fixture)
+    #expect(fixture.engine.stopPage(page.tabID, profileID: fixture.profileID))
+    try await waitForAddressOnScreen(in: fixture)
+    #expect(fixture.engine.pages[page.tabID]?.loading == false)
+    try await waitUntil("WebKit gives the load up") { !page.view.isLoading }
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(!page.view.isLoading)
+    #expect(page.address.host() == "localhost")
+    // The page itself may still open the address that was stopped.
+    let typed = try await server.url().deletingLastPathComponent().appending(path: "silent")
+    _ = try await page.view.evaluateJavaScript("location.href = '\(typed)'; 0")
+    try await waitUntil("The page's own load begins") {
+      page.view.url == typed && fixture.engine.pages[page.tabID]?.loading == true
+    }
+  }
+
+  @Test func aTypedAddressGoesAwayWhenThePageOnScreenLoadsSomethingElse() async throws {
+    let fixture = try WebKitTabFixture()
+    let page = try await typeAddress("silent", in: fixture)
+    _ = try await page.view.evaluateJavaScript("location.href = '/own/silent'; 0")
+    try await waitForAddressOnScreen(in: fixture)
+  }
+
+  @Test func aTypedAddressWithoutAPageGoesAway() async throws {
+    let fixture = try WebKitTabFixture()
+    _ = try await typeAddress("empty", in: fixture)
+    try await waitForAddressOnScreen(in: fixture)
+  }
+
+  @Test(arguments: ["location.href = '\(dataPage)'", "window.open('\(dataPage)', '_self')"])
+  func aSiteCannotShowADataPageUnderItsOwnAddress(_ script: String) async throws {
+    let fixture = try WebKitTabFixture()
+    let page = try await fixture.open()
+    _ = try await page.view.evaluateJavaScript("\(script); 0")
+    try await Task.sleep(for: .milliseconds(300))
+    #expect(page.view.title == "Player")
+    #expect(fixture.store.session.selectedPage?.tab.title == "Player")
+    #expect(page.view.url?.absoluteString == "https://player.example/")
   }
 
   @Test func focusReturnsToThePage() async throws {

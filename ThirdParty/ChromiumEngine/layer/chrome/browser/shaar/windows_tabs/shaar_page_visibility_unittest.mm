@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "base/test/task_environment.h"
+#include "chrome/browser/shaar/windows_tabs/shaar_page_view_binding.h"
 #include "chrome/browser/shaar/windows_tabs/shaar_page_view_host.h"
 #import "chrome/browser/shaar/windows_tabs/shaar_visibility_probe_window.h"
 #import "content/app_shim_remote_cocoa/web_contents_occlusion_checker_mac.h"
@@ -456,6 +457,7 @@ TEST_P(PageVisibilityTest, WindowChangeCountsWhileAPageHasNoPlace) {
   Changes changes(web_contents());
   [ViewOf(web_contents()) removeFromSuperview];
   [window_ probeMinimize];
+  EXPECT_THAT(changes.seen, ElementsAre(Visibility::HIDDEN));
   Wait(base::Seconds(1));
   EXPECT_THAT(changes.seen, ElementsAre(Visibility::HIDDEN));
 }
@@ -539,7 +541,50 @@ TEST_P(PageVisibilityTest, ClosedPaneHidesWithoutAnotherEvent) {
   EXPECT_EQ(pane->GetVisibility(), Visibility::HIDDEN);
 }
 
-// Developer tools.
+TEST_P(PageVisibilityTest, SettlingEndsTheWaitForAPlace) {
+  std::unique_ptr<content::WebContents> pane = CreateTestWebContents();
+  PageViewHost host(kFrame, window_);
+  ShowOnScreen(host, window_, web_contents());
+  PageVisibility::Own(pane.get());
+  [host.view() addSubview:ViewOf(pane.get())];
+  [ViewOf(pane.get()) removeFromSuperview];
+  // A tab that is put to sleep must not count as visible.
+  SettlePageVisibility(pane.get());
+  EXPECT_EQ(pane->GetVisibility(), Visibility::HIDDEN);
+}
+
+// Holds and developer tools.
+
+TEST_P(PageVisibilityTest, HoldKeepsAHiddenPageVisible) {
+  PageViewHost host(kFrame, window_);
+  Show(host, web_contents());
+  base::ScopedClosureRunner hold = HoldPageVisible(web_contents());
+  EXPECT_EQ(visibility(), Visibility::VISIBLE);
+  host.RefreshVisibility();
+  EXPECT_EQ(visibility(), Visibility::VISIBLE);
+  hold.RunAndReset();
+  EXPECT_EQ(visibility(), Visibility::HIDDEN);
+}
+
+TEST_P(PageVisibilityTest, EndOfAHoldDecidesFromTheWindowNow) {
+  PageViewHost host(kFrame, window_);
+  Show(host, web_contents());
+  base::ScopedClosureRunner hold = HoldPageVisible(web_contents());
+  [window_ probeOrderInReportedVisible:YES];
+  Changes changes(web_contents());
+  hold.RunAndReset();
+  EXPECT_THAT(changes.seen, IsEmpty());
+
+  hold = HoldPageVisible(web_contents());
+  [window_ probeReportVisible:NO];
+  EXPECT_EQ(visibility(), Visibility::VISIBLE);
+  hold.RunAndReset();
+  EXPECT_EQ(visibility(), Visibility::OCCLUDED);
+}
+
+TEST_P(PageVisibilityTest, HoldIsNullForAPageShaarDoesNotPresent) {
+  EXPECT_FALSE(HoldPageVisible(web_contents()));
+}
 
 TEST_P(PageVisibilityTest, DockedDeveloperToolsFollowTheWindowUntilUndocked) {
   std::unique_ptr<content::WebContents> tools = CreateTestWebContents();

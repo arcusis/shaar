@@ -135,19 +135,22 @@ bool HasTransparentVerificationPageHost(shaar_window* window,
 
 void ShowSelectedWebContents(content::WebContents* previous,
                              content::WebContents* selected) {
-  if (previous && previous != selected)
-    previous->UpdateWebContentsVisibility(content::Visibility::HIDDEN);
-  if (selected) {
-    NSWindow* window = selected->GetNativeView().GetNativeNSView().window;
-    content::Visibility visibility = content::Visibility::VISIBLE;
-    if (window && (!window.isVisible || window.isMiniaturized)) {
-      visibility = content::Visibility::HIDDEN;
-    } else if (window &&
-               !(window.occlusionState & NSWindowOcclusionStateVisible)) {
-      visibility = content::Visibility::OCCLUDED;
-    }
-    selected->UpdateWebContentsVisibility(visibility);
+  if (previous && previous != selected) {
+    if (PageVisibility* page = PageVisibility::Get(previous))
+      page->Dismiss();
+    else
+      previous->UpdateWebContentsVisibility(content::Visibility::HIDDEN);
   }
+  if (!selected)
+    return;
+  if (PageVisibility* page = PageVisibility::Get(selected)) {
+    page->SettlePlace();
+    return;
+  }
+  NSWindow* window = selected->GetNativeView().GetNativeNSView().window;
+  selected->UpdateWebContentsVisibility(
+      window ? WindowVisibility::DecideOnce(window)
+             : content::Visibility::VISIBLE);
 }
 
 void ActivatePageHost(shaar_window* window, Browser* browser,
@@ -160,6 +163,21 @@ void ActivatePageHost(shaar_window* window, Browser* browser,
   } else {
     ShowSelectedWebContents(previous, selected);
   }
+}
+
+void ExpectPopup(shaar_window* window, content::WebContents* contents) {
+  if (PageViewHost* host = FindHost(window, true))
+    host->ExpectPopup(contents);
+}
+
+base::ScopedClosureRunner HoldPageVisible(content::WebContents* contents) {
+  PageVisibility* page = PageVisibility::Get(contents);
+  return page ? page->Hold() : base::ScopedClosureRunner();
+}
+
+void SettlePageVisibility(content::WebContents* contents) {
+  if (PageVisibility* page = PageVisibility::Get(contents))
+    page->SettlePlace();
 }
 
 void ReleasePageHost(shaar_window* window) {

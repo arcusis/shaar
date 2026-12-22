@@ -13,7 +13,6 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from http.server import ThreadingHTTPServer
@@ -22,7 +21,7 @@ from urllib.request import Request, urlopen
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 from engine_fixture import Fixture
-from probe_runner import verification_app_path
+from probe_runner import probe_directory, verification_app_path
 
 NEXT_DEV_SERVER = (
     Path(__file__).resolve().parents[1] / "Tests/Fixtures/NodeInspector/next-dev-server.js"
@@ -121,10 +120,7 @@ def main() -> None:
     with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
-        with tempfile.TemporaryDirectory(
-            prefix="arcusis-engine-probe-", ignore_cleanup_errors=True
-        ) as temporary:
-            root = Path(temporary)
+        with probe_directory(prefix="arcusis-engine-probe-", app=app) as root:
             marker = root / ".arcusis-probe"
             marker.write_text("arcusis-engine-probe-v1\n")
             marker.chmod(0o600)
@@ -158,17 +154,17 @@ def main() -> None:
             evidence = json.loads(report.read_text()) if report.exists() else None
             detail_path = root / "initial-devtools-route.json"
             detail = json.loads(detail_path.read_text()) if detail_path.exists() else None
-            receipt = {"exitCode": process.returncode, "report": evidence,
-                       "devToolsRoute": detail, "nodeTarget": node_target,
-                       "stderrTail": process.stderr[-4000:]}
-            options.receipt.parent.mkdir(parents=True, exist_ok=True)
-            options.receipt.write_text(json.dumps(receipt, indent=2) + "\n")
-            print(json.dumps({"exitCode": process.returncode,
-                              "passed": evidence.get("passed") if evidence else False,
-                              "error": evidence.get("error") if evidence else "missing report"},
-                             indent=2))
-            if process.returncode or not evidence or not evidence.get("passed"):
-                raise SystemExit(1)
+        receipt = {"exitCode": process.returncode, "report": evidence,
+                   "devToolsRoute": detail, "nodeTarget": node_target,
+                   "stderrTail": process.stderr[-4000:]}
+        options.receipt.parent.mkdir(parents=True, exist_ok=True)
+        options.receipt.write_text(json.dumps(receipt, indent=2) + "\n")
+        print(json.dumps({"exitCode": process.returncode,
+                          "passed": evidence.get("passed") if evidence else False,
+                          "error": evidence.get("error") if evidence else "missing report"},
+                         indent=2))
+        if process.returncode or not evidence or not evidence.get("passed"):
+            raise SystemExit(1)
         server.shutdown()
 
 

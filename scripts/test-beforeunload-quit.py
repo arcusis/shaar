@@ -18,13 +18,13 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-from probe_runner import crash_names, receipt_output_path
+from ci_crash_reports import utc
+from probe_runner import crash_names, probe_directory, receipt_output_path, running_processes
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -86,8 +86,7 @@ class Fixture(BaseHTTPRequestHandler):
 
 def run_case(executable, framework, port, route, placement, locale, shots):
     """One launch: Stay then Leave on one route, placement and language."""
-    with tempfile.TemporaryDirectory(prefix="arcusis-engine-probe-") as temporary:
-        root = Path(temporary)
+    with probe_directory(prefix="arcusis-engine-probe-", app=executable.parents[2]) as root:
         marker = root / ".arcusis-probe"
         marker.write_text("arcusis-engine-probe-v1\n")
         marker.chmod(0o600)
@@ -121,6 +120,11 @@ def run_case(executable, framework, port, route, placement, locale, shots):
             shot = shots / locale / f"{route}-{placement}.png"
             shot.parent.mkdir(parents=True, exist_ok=True)
             shot.write_bytes(screenshot.read_bytes())
+        removal_started = time.time()
+    # The folder goes once the helpers that outlive the app are done, so the removal includes that
+    # wait and no helper should be listed after it. Compare with crashedAt in the crash evidence
+    # (#3953).
+    removal_ended = time.time()
     return {
         "route": route,
         "placement": placement,
@@ -131,6 +135,8 @@ def run_case(executable, framework, port, route, placement, locale, shots):
         "report": evidence,
         "screenshot": str(shot) if shot else None,
         "stderrTail": stderr[-2000:],
+        "dataFolderRemoval": {"startedAt": utc(removal_started), "endedAt": utc(removal_ended)},
+        "processesAfterRemoval": running_processes(executable.parents[2]),
         "passed": exit_code == 0 and bool(evidence and evidence.get("passed")) and shot is not None,
     }
 

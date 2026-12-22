@@ -13,9 +13,14 @@ from pathlib import Path
 import re
 import signal
 import subprocess
+import sys
 import tempfile
 import threading
 import time
+
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+from probe_runner import probe_directory
 
 
 class FixtureHandler(http.server.BaseHTTPRequestHandler):
@@ -283,8 +288,7 @@ def parse_main_thread_sample(text):
 def measure_case(
         executable, port, tab_count, sample_seconds, eager, inspector,
         sleeping=False, sample_copy=None):
-    with tempfile.TemporaryDirectory(prefix="arcusis-engine-probe-") as temporary:
-        root = Path(temporary)
+    with probe_directory(prefix="arcusis-engine-probe-", app=executable.parents[2]) as root:
         (root / ".arcusis-probe").write_text("arcusis-engine-probe-v1\n")
         report = root / "initial.json"
         command = [

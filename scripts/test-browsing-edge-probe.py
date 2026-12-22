@@ -27,7 +27,9 @@ import time
 
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-from probe_runner import DEFAULT_CRASHES_DIR, crash_names as _crash_names, read_report
+from probe_runner import (
+    DEFAULT_CRASHES_DIR, crash_names as _crash_names, read_report, removal_error,
+)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -345,6 +347,11 @@ def owned_crash(name, app_pid, launcher_pid):
     return crash_is_owned(crash_process(name), app_pid, launcher_pid)
 
 
+def late_helper_crash(name):
+    """A helper that outlived the app. Renderers crashed on purpose still have the app as parent."""
+    return "Helper" in name and crash_process(name).get("parentPid") == 1
+
+
 def browser_crash(name, app_pid, launcher_pid):
     if "Helper" in name:
         return False
@@ -531,6 +538,13 @@ def main():
             if process is not None:
                 stop(process)
             server.shutdown()
+        screenshot = root / "browsing-edge.png"
+        saved_screenshot = None
+        if options.screenshot_dir is not None and screenshot.is_file():
+            options.screenshot_dir.mkdir(parents=True, exist_ok=True)
+            saved_screenshot = options.screenshot_dir / screenshot.name
+            shutil.copy2(screenshot, saved_screenshot)
+        cleanup_error = removal_error(root, app=options.app)
         crashes = sorted(crash_names() - before)
         app_pid = process.pid if process is not None else None
         browser = [
@@ -539,8 +553,10 @@ def main():
         ]
         helper = [
             name for name in crashes
-            if name not in browser and "Helper" in name and owned_crash(name, app_pid, os.getpid())
+            if name not in browser and "Helper" in name
+            and (late_helper_crash(name) or owned_crash(name, app_pid, os.getpid()))
         ]
+        late = [name for name in helper if late_helper_crash(name)]
         product_rows = list(report.get("rows") or [])
         finished_report = report.get("complete") is True and not browser
         app_finished = process_stayed_up(finished_report, return_code, timed_out, quit_hung)
@@ -553,10 +569,16 @@ def main():
                 f"browser reports {len(browser)}, helper reports {len(helper)}"
             ),
         }
-        rows = product_rows + [harness_row]
+        cleanup_row = {
+            "name": "Helpers finished after quit",
+            "passed": not late and not cleanup_error,
+            "proven": True,
+            "detail": cleanup_error or f"late helper crash reports {len(late)}",
+        }
+        rows = product_rows + [harness_row, cleanup_row]
         gate = evaluate_gate(
             product_rows, report.get("dialogs") or [], harness_row,
-            report.get("dialogsTruncated") is True)
+            report.get("dialogsTruncated") is True) and row_accepted(cleanup_row)
         receipt = {
             "verificationExecutable": str(executable),
             "exitCode": return_code,
@@ -573,11 +595,8 @@ def main():
             "stderrTail": (stderr or "")[-4000:],
             "passed": gate,
         }
-        screenshot = root / "browsing-edge.png" if root is not None else None
-        if options.screenshot_dir is not None and screenshot and screenshot.is_file():
-            options.screenshot_dir.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(screenshot, options.screenshot_dir / screenshot.name)
-            receipt["screenshot"] = str(options.screenshot_dir / screenshot.name)
+        if saved_screenshot is not None:
+            receipt["screenshot"] = str(saved_screenshot)
         write_receipt(options.receipt, receipt, options.app)
         print(markdown_table(rows))
         print()
@@ -590,8 +609,6 @@ def main():
             "browserCrashReports": browser,
             "helperCrashReports": helper,
         }, indent=2))
-        if root is not None:
-            shutil.rmtree(root, ignore_errors=True)
     if not gate:
         raise SystemExit(1)
 

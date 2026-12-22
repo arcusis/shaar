@@ -16,12 +16,11 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 import time
 
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-from probe_runner import crash_names, receipt_output_path
+from probe_runner import crash_names, probe_directory, receipt_output_path
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -75,8 +74,8 @@ def build_minimal_pdf(title: str) -> bytes:
 
 
 def run_probe(executable: Path, framework: Path) -> dict:
-    with tempfile.TemporaryDirectory(prefix="arcusis-local-file-probe-") as temporary:
-        root = Path(temporary).resolve()
+    with probe_directory(prefix="arcusis-local-file-probe-", app=executable.parents[2]) as folder:
+        root = folder.resolve()
         marker = root / ".arcusis-probe"
         marker.write_text("arcusis-engine-probe-v1\n")
         marker.chmod(0o600)

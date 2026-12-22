@@ -251,4 +251,13 @@ struct AgentProtocolTypesTests {
       #expect(try JSONDecoder().decode(AgentApprovalLifetime.self, from: data) == lifetime)
     }
   }
+
+  @Test func aRequestBringsTheNumberOfItsConnectionBack() throws {
+    let request = AgentRPCRequest(id: .int(1), method: .tabs)
+    #expect(request.connectionNumber == nil)
+    let answering = request.answering(AgentGreeting(connectionNumber: "42"))
+    let frame = try JSONEncoder().encode(answering)
+    #expect(String(decoding: frame, as: UTF8.self).contains(#""connectionNumber":"42""#))
+    #expect(try JSONDecoder().decode(AgentRPCRequest.self, from: frame) == answering)
+  }
 }

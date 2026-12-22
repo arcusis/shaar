@@ -219,6 +219,16 @@ public enum AgentErrorCode: String, Codable, CaseIterable, Equatable, Sendable {
 }
 
 /// Wire request envelope sent from a client to the browser host.
+/// The first message on a connection comes from Shaar. Every request brings the number back, so a
+/// request counts only if it was written for this connection.
+public struct AgentGreeting: Codable, Equatable, Sendable {
+  public let connectionNumber: String
+
+  public init(connectionNumber: String) {
+    self.connectionNumber = connectionNumber
+  }
+}
+
 public struct AgentRPCRequest: Codable, Equatable, Sendable {
   public let schemaVersion: Int
   public let id: JSONRPCID
@@ -226,6 +236,8 @@ public struct AgentRPCRequest: Codable, Equatable, Sendable {
   public let profileSelector: String?
   public let params: [String: JSONValue]
   public let clientHint: String?
+  /// The number from the greeting of this connection.
+  public private(set) var connectionNumber: String?
 
   public init(
     schemaVersion: Int = AgentProtocolConstants.schemaVersion,
@@ -243,6 +255,12 @@ public struct AgentRPCRequest: Codable, Equatable, Sendable {
     self.clientHint = clientHint
   }
 
+  public func answering(_ greeting: AgentGreeting) -> AgentRPCRequest {
+    var request = self
+    request.connectionNumber = greeting.connectionNumber
+    return request
+  }
+
   private enum CodingKeys: String, CodingKey {
     case schemaVersion
     case id
@@ -250,6 +268,7 @@ public struct AgentRPCRequest: Codable, Equatable, Sendable {
     case profileSelector
     case params
     case clientHint
+    case connectionNumber
   }
 
   private struct UnknownKeyProbe: CodingKey {
@@ -280,6 +299,7 @@ public struct AgentRPCRequest: Codable, Equatable, Sendable {
     profileSelector = try container.decodeIfPresent(String.self, forKey: .profileSelector)
     params = try container.decodeIfPresent([String: JSONValue].self, forKey: .params) ?? [:]
     clientHint = try container.decodeIfPresent(String.self, forKey: .clientHint)
+    connectionNumber = try container.decodeIfPresent(String.self, forKey: .connectionNumber)
   }
 }
 

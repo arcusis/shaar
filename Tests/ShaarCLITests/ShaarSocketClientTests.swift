@@ -119,7 +119,8 @@ private final class LocalTestUnixServer: Sendable {
     self.queue = DispatchQueue(label: "com.arcusis.shaar.cli.test-server.\(token)")
   }
 
-  /// Accepts one connection on a background queue and invokes `handler` with the client fd.
+  /// Accepts one connection on a background queue, greets like Shaar and invokes `handler` with the
+  /// client fd.
   func acceptOne(_ handler: @escaping @Sendable (Int32) -> Void) -> DispatchSemaphore {
     let done = DispatchSemaphore(value: 0)
     let fd = listenFD
@@ -128,6 +129,8 @@ private final class LocalTestUnixServer: Sendable {
       let clientFD = Darwin.accept(fd, nil, nil)
       guard clientFD >= 0 else { return }
       defer { _ = Darwin.close(clientFD) }
+      signal(SIGPIPE, SIG_IGN)
+      if let frame = try? AgentIPCFrame.encodeJSON(greeting) { writeExact(frame, to: clientFD) }
       handler(clientFD)
     }
     return done
@@ -158,10 +161,14 @@ private func writeExact(_ data: Data, to fd: Int32) {
   }
 }
 
+private let greeting = AgentGreeting(connectionNumber: "the number of this connection")
+
+/// Does not answer a request without the number of the greeting.
 private func answerNextRequest(
   on fd: Int32, _ answer: (AgentRPCRequest) -> AgentRPCResponse
 ) {
   guard let request = try? readOneFramedRequest(from: fd),
+    request.connectionNumber == greeting.connectionNumber,
     let frame = try? AgentIPCFrame.encodeJSON(answer(request))
   else { return }
   writeExact(frame, to: fd)
@@ -246,6 +253,8 @@ private final class Impostor {
     alarm 20;
     select(undef, undef, undef, 0.01) until -e "$folder/checked";
     accept(my $client, $server) or die;
+    my $greeting = qq({"connectionNumber":"1"});
+    syswrite($client, pack("N", length $greeting) . $greeting);
     open(my $log, ">", "$folder/read"); $log->autoflush(1);
     while (sysread($client, my $header, 4) == 4) {
       sysread($client, my $request, unpack("N", $header)) or die;

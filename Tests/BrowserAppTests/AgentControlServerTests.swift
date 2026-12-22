@@ -1,0 +1,187 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#if !SHAAR_APPSTORE
+  import Darwin
+  import Foundation
+  import ShaarAgentProtocol
+  import Synchronization
+  import Testing
+
+  @testable import ArcusisBrowser
+
+  /// Callers connect inside this process. The test says who they are.
+  @Suite struct AgentControlServerTests {
+    typealias OtherEnd = AgentConnectionTests.OtherEnd
+
+    private static let proven = AgentConnectionTests.peer(proven: true)
+    private static let ourTool = VerifiedAgentPeer(
+      peerKey: .pairedGrant(grantID: AgentPeerVerifier.sharedCLIBucketID), trustTier: .cliWrapper,
+      displayName: "Shaar", pid: 1, pidVersion: 1)
+
+    /// Says who the next callers are.
+    private final class Verifier: PeerVerifierProtocol {
+      private let next = Mutex(AgentConnectionTests.peer())
+
+      func nextCallers(are peer: VerifiedAgentPeer) { next.withLock { $0 = peer } }
+
+      func verify(_ caller: AgentCallerToken) throws -> VerifiedAgentPeer { next.withLock { $0 } }
+    }
+
+    private final class Count: Sendable {
+      private let number = Mutex(0)
+      var value: Int { number.withLock { $0 } }
+      func add() { number.withLock { $0 += 1 } }
+    }
+
+    private final class Place {
+      let folder: URL
+      let verifier = Verifier()
+      let hungUp = Count()
+      private(set) var server: AgentControlServer!
+
+      init(
+        change: (inout AgentControlServer.Configuration) -> Void = { _ in },
+        handler: @escaping AgentConnection.Handler = { _, request, _ in .success(id: request.id) }
+      ) throws {
+        folder = URL(
+          fileURLWithPath: "/private/tmp/sh-\(UUID().uuidString.prefix(8).lowercased())")
+        var configuration = AgentControlServer.Configuration(
+          socketURL: folder.appendingPathComponent("s/ctl.sock"))
+        change(&configuration)
+        server = AgentControlServer(
+          configuration: configuration, verifier: verifier,
+          onHangUp: { [hungUp] _ in hungUp.add() }, handler: handler)
+        try server.start()
+      }
+
+      deinit {
+        server.stop()
+        try? FileManager.default.removeItem(at: folder)
+      }
+
+      func connect() throws -> OtherEnd {
+        let descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
+        try #require(descriptor >= 0)
+        let other = OtherEnd(descriptor)
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        let path = try #require(server.socketPath)
+        withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: path.utf8) }
+        let connected = withUnsafePointer(to: &address) {
+          $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+            Darwin.connect(descriptor, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+          }
+        }
+        try #require(connected == 0)
+        return other
+      }
+
+      /// `nil` if Shaar hung up without a greeting.
+      func enter() throws -> OtherEnd? {
+        let other = try connect()
+        guard let greeting = try other.read(AgentGreeting.self) else { return nil }
+        other.accept(greeting)
+        return other
+      }
+
+      func ask(_ other: OtherEnd) throws -> Bool {
+        try other.send(AgentRPCRequest(id: .int(1), method: .tabs))
+        return try other.read(AgentRPCResponse.self)?.ok == true
+      }
+
+      func eventually(_ holds: () -> Bool) -> Bool {
+        for _ in 0..<1_000 {
+          if holds() { return true }
+          usleep(5_000)
+        }
+        return false
+      }
+    }
+
+    @Test func aCallerIsAnsweredAndItsEndIsNoted() throws {
+      let place = try Place()
+      var other = try place.enter()
+      #expect(try place.ask(#require(other)))
+      #expect(place.server.connectionCount == 1)
+      #expect(place.hungUp.value == 0)
+      other = nil
+      #expect(place.eventually { place.server.connectionCount == 0 })
+      #expect(place.eventually { place.hungUp.value == 1 })
+    }
+
+    @Test func whoSaysNothingUsesOnlyAFewPlaces() throws {
+      let place = try Place { $0.silentConnections = 2 }
+      place.verifier.nextCallers(are: Self.proven)
+      let silent = [try place.enter(), try place.enter()]
+      #expect(try place.enter() == nil)
+      #expect(try place.ask(#require(silent[0])))
+      let next = try #require(try place.enter())
+      #expect(try place.ask(next))
+    }
+
+    @Test func callersWithoutAProvenNameDoNotShutOutOthers() throws {
+      let place = try Place { $0.unprovenConnections = 1 }
+      let first = try #require(try place.enter())
+      #expect(try place.ask(first))
+      #expect(try place.enter() == nil)
+      place.verifier.nextCallers(are: Self.proven)
+      let proven = try #require(try place.enter())
+      #expect(try place.ask(proven))
+    }
+
+    @Test func thereIsAMostForEverybody() throws {
+      let place = try Place { $0.connections = 2 }
+      place.verifier.nextCallers(are: Self.proven)
+      let guests = [try place.enter(), try place.enter()].compactMap { $0 }
+      #expect(guests.count == 2)
+      for guest in guests { #expect(try place.ask(guest)) }
+      #expect(try place.enter() == nil)
+    }
+
+    /// An MCP server opens a connection for each of the eight calls it makes at once.
+    @Test func eightCallsOfOurToolAtOnceAreCarriedOutTogether() throws {
+      let running = Count()
+      let place = try Place(handler: { _, request, _ in
+        running.add()
+        while running.value < 8, !Task.isCancelled {
+          try? await Task.sleep(for: .milliseconds(5))
+        }
+        return .success(id: request.id)
+      })
+      place.verifier.nextCallers(are: Self.ourTool)
+      let calls = try (1...8).map { _ in try place.connect() }
+      for (id, call) in calls.enumerated() {
+        let greeting = try call.read(AgentGreeting.self)
+        call.accept(try #require(greeting, "Call \(id + 1) was turned away"))
+      }
+      for call in calls { try call.send(AgentRPCRequest(id: .int(1), method: .tabs)) }
+      for call in calls { #expect(try call.read(AgentRPCResponse.self)?.ok == true) }
+      #expect(running.value == 8)
+    }
+
+    @Test func stoppingCutsEverybodyOffAtOnce() throws {
+      let started = DispatchSemaphore(value: 0)
+      let stopped = DispatchSemaphore(value: 0)
+      let place = try Place(handler: { _, request, isStillTheSame in
+        started.signal()
+        try? await Task.sleep(for: .seconds(60))
+        if Task.isCancelled, !isStillTheSame() { stopped.signal() }
+        return .success(id: request.id)
+      })
+      let working = try #require(try place.enter())
+      try working.send(AgentRPCRequest(id: .int(1), method: .tabs))
+      #expect(started.wait(timeout: .now() + 10) == .success)
+      let path = try #require(place.server.socketPath)
+      place.server.stop()
+      #expect(stopped.wait(timeout: .now() + 10) == .success)
+      #expect(try working.isClosed())
+      #expect(place.server.socketPath == nil)
+      #expect(!FileManager.default.fileExists(atPath: path))
+      #expect(place.eventually { place.server.connectionCount == 0 })
+      try place.server.start()
+      #expect(try place.enter() != nil)
+    }
+  }
+#endif

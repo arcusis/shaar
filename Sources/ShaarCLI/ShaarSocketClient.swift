@@ -414,14 +414,18 @@ public struct ShaarSocketClient: ShaarRPCClient, Sendable {
 
     // Nothing of the request is written before the other side is known.
     let shaar = try peerVerifier.verifyConnectedServer(socketFD: fd)
+    let greeting: AgentGreeting = try message(
+      from: fd, deadline: deadline, cancellationToken: cancellationToken)
     let question = AgentRPCRequest(id: .string(UUID().uuidString), method: .status)
     let proof = try exchange(
-      question, with: shaar, over: fd, deadline: deadline, cancellationToken: cancellationToken)
+      question.answering(greeting), with: shaar, over: fd, deadline: deadline,
+      cancellationToken: cancellationToken)
     guard proof.ok else {
       return AgentRPCResponse(id: request.id, ok: false, error: proof.error)
     }
     return try exchange(
-      request, with: shaar, over: fd, deadline: deadline, cancellationToken: cancellationToken)
+      request.answering(greeting), with: shaar, over: fd, deadline: deadline,
+      cancellationToken: cancellationToken)
   }
 
   /// Sends a request and takes the answer only from the process that was checked.
@@ -473,15 +477,8 @@ public struct ShaarSocketClient: ShaarRPCClient, Sendable {
 
     try writeAll(
       framedRequest, to: fd, deadline: deadline, cancellationToken: cancellationToken)
-    let responsePayload = try readOneFrame(
+    let response: AgentRPCResponse = try message(
       from: fd, deadline: deadline, cancellationToken: cancellationToken)
-
-    let response: AgentRPCResponse
-    do {
-      response = try AgentIPCFrame.decodeJSON(AgentRPCResponse.self, from: responsePayload)
-    } catch {
-      throw ShaarSocketClientError.protocolMismatch("Malformed RPC response JSON.")
-    }
 
     guard response.schemaVersion == AgentProtocolConstants.schemaVersion else {
       throw ShaarSocketClientError.protocolMismatch(
@@ -492,6 +489,18 @@ public struct ShaarSocketClient: ShaarRPCClient, Sendable {
         "Response id did not match request id.")
     }
     return response
+  }
+
+  private func message<Message: Decodable>(
+    from fd: Int32, deadline: ContinuousClock.Instant, cancellationToken: SocketCancellationToken?
+  ) throws -> Message {
+    let payload = try readOneFrame(
+      from: fd, deadline: deadline, cancellationToken: cancellationToken)
+    do {
+      return try AgentIPCFrame.decodeJSON(Message.self, from: payload)
+    } catch {
+      throw ShaarSocketClientError.protocolMismatch("Malformed RPC response JSON.")
+    }
   }
 
   // MARK: - Low-Level Socket Operations

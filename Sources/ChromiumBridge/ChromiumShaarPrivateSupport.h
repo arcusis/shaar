@@ -14,6 +14,9 @@
 - (BOOL)isPrivateIdentity:(NSString *)identity;
 - (BOOL)privateTabOwned:(NSString *)tabID windowID:(NSString *)windowID
              contextID:(NSString *)contextID;
+/// The live tab handle when `tabID` is the selected tab of its private window.
+- (shaar_tab *)selectedPrivateTabHandleForID:(NSString *)tabID windowID:(NSString *)windowID
+                                   contextID:(NSString *)contextID;
 - (void)receivePrivateEvent:(const shaar_event *)event payload:(NSDictionary *)payload;
 - (void)preparePrivateTabID:(NSString *)tabID windowID:(NSString *)windowID
                  contextID:(NSString *)contextID url:(NSString *)url;

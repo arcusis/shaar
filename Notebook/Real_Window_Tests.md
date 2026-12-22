@@ -202,7 +202,7 @@ A click in `command_panel_clicks` that failed is not repeated by the scenario. T
 
 `private_output` answers the questions of macOS before each key, and closes a panel that a case left open.
 
-`steps.py` holds `Case`, which names the checks and pictures of one case, and `run_cases`, which runs them one after the other so that a case that stops does not hide the next. `tabs.py` holds the steps that need to know which tab is on screen. `desktop.hold_control()` presses several keys while Control stays down.
+`steps.py` holds `Case`, which names the checks and pictures of one case, and `run_cases`, which runs them one after the other so that a case that stops does not hide the next. `tabs.py` holds the steps that need to know which tab is on screen. `site_controls.py` opens the panel of the site controls and clicks an entry in it. On a low screen the panel scrolls, so it first brings the entry into view, and it never clicks where the panel ends and the Dock begins. `desktop.hold_control()` presses several keys while Control stays down.
 
 ## Known failures
 

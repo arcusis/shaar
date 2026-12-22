@@ -61,14 +61,14 @@ class Evidence:
         path.write_text(json.dumps(value, indent=1), encoding="utf-8")
 
 
-def expected_failures(record: dict, engine: int | None) -> tuple[dict[str, str], dict[str, str]]:
+def expected_failures(record: dict, engine: int | None, release: bool = False) -> tuple[dict[str, str], dict[str, str]]:
     """What a build with this engine is known to fail: always, and only sometimes.
 
     "before_engine" holds the failures that a newer engine repairs. With that engine, or when the app does not
-    say which one it has, they are not excused.
+    say which one it has, they are not excused. A release run excuses none of them with any engine.
     """
     waiting = [failures for needed, failures in record.get("before_engine", {}).items()
-               if engine is not None and engine < int(needed)]
+               if not release and engine is not None and engine < int(needed)]
 
     def merged(name: str) -> dict[str, str]:
         return {key: issue for source in (record, *waiting) for key, issue in source.get(name, {}).items()}

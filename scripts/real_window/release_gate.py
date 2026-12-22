@@ -5,7 +5,7 @@
 
 """No release without a full real-window run of the same commit (#3974).
 
-release.sh calls this twice. `check` runs before the build. It reads the result file that the run's
+release.sh calls this three times. `check` runs before the build. It reads the result file that the run's
 verify job wrote, not the green mark, because GitHub accepts a skipped job as well. `compare` runs
 before anything is signed and compares the bundle that was just built with the one that was tested.
 
@@ -14,6 +14,9 @@ release unless Tests/RealWindowTests/not_tested.json names it. So does an entry 
 date or no longer needed. Only an entry for a public video site may be there without being needed,
 because the site decides whether it plays a video for a hosted runner. In return, fullscreen must
 have held on at least PROVEN_SITES different sites. A failure on any site stops the release.
+
+Only a run that was started with `release` counts. It runs every scenario, and nothing that waits for
+a newer engine is excused. `summary` names the known failures that stay in the release.
 """
 
 from __future__ import annotations
@@ -30,7 +33,7 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from evidence import round_n
 from install_build import download_candidate, gh, sha256
-from toolchain import UNKNOWN, inspect_bundle
+from toolchain import UNKNOWN, inspect_bundle, tested_engine
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -58,12 +61,15 @@ def result_problems(result: dict, run: dict, commit: str) -> list[str]:
     package = candidate.get("package", {})
     expected = {"commit": (result["commit"], commit), "run": (result["run"], run["id"]),
                 "attempt": (result["attempt"], run["run_attempt"]), "all scenarios": (result["full_run"], True),
+                "release run": (result["release"], True),
                 "test jobs": (result["test_jobs"], "success"),
                 "builds": (sorted(result["builds"]), ["baseline", "candidate"]),
                 "commit of the tested package": (package.get("headSha"), commit)}
     found = [f"{name}: {actual}, expected {wanted}" for name, (actual, wanted) in expected.items() if actual != wanted]
     if not package.get("sha256"):
         found.append("the SHA-256 of the tested package is not recorded")
+    if tested_engine(candidate) is None:
+        found.append("nobody knows which engine the tested app has")
     return found + [f"{name}: {problem}" for name, build in result["builds"].items() for problem in build["problems"]]
 
 
@@ -151,8 +157,10 @@ def check(repository: str, commit: str, number: int, today: datetime.date) -> tu
 def summary(result: dict) -> str:
     candidate = result["builds"]["candidate"]
     counts = ", ".join(f"{count} {status}" for status, count in candidate["counts"].items())
-    return (f"Real-window run {result['run']} allows the release of {result['commit']}: {counts}.\n"
-            f"Tested package: SHA-256 {candidate['package']['sha256']}")
+    stay = [f"  - {check} ({issue})" for check, issue in sorted(candidate["known_failures"].items())]
+    return "\n".join([f"Real-window run {result['run']} allows the release of {result['commit']}: {counts}.",
+                      f"Tested package: SHA-256 {candidate['package']['sha256']}",
+                      f"Known failures that stay in this release: {len(stay) or 'none'}", *stay])
 
 
 def report(problems: list[str], success: str) -> int:
@@ -172,6 +180,8 @@ def argument_parser() -> argparse.ArgumentParser:
     before.add_argument("--commit", required=True)
     before.add_argument("--run", type=int, required=True)
     before.add_argument("--save", type=Path, help="keep the result file here for compare")
+    last = commands.add_parser("summary", help="what the saved result of check says, for the person who publishes")
+    last.add_argument("--result", type=Path, required=True)
     after = commands.add_parser("compare", help="whether a bundle was built like the tested one")
     after.add_argument("--result", type=Path, required=True)
     after.add_argument("--app", type=Path, required=True)
@@ -179,6 +189,8 @@ def argument_parser() -> argparse.ArgumentParser:
 
 
 def run_command(options: argparse.Namespace) -> int:
+    if options.command == "summary":
+        return report([], summary(json.loads(options.result.read_text(encoding="utf-8"))))
     if options.command == "compare":
         tested = json.loads(options.result.read_text(encoding="utf-8"))["builds"]["candidate"]["toolchain"]
         return report(differences(tested, inspect_bundle(options.app)),

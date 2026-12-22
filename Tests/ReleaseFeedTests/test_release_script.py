@@ -181,6 +181,10 @@ class ReleaseScriptOptionTests(unittest.TestCase):
         self.assertLess(source.index('mv build/Shaar.app "$app"'), compared)
         self.assertLess(compared, source.index("echo '==> Signing nested code"))
 
+    def test_the_known_failures_are_shown_before_the_draft_is_created(self):
+        source = SCRIPT.read_text()
+        self.assertIn('release_gate.py summary --result "$real_window_result"\n  echo "==> Creating draft release', source)
+
     def test_nested_helpers_keep_only_their_upstream_entitlements(self):
         source = SIGNING.read_text()
         helper_signing = source[

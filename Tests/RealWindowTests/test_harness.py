@@ -229,6 +229,7 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(evidence.expected_failures(record, 70), (always, sometimes))
         for engine in (71, 72, None):
             self.assertEqual(evidence.expected_failures(record, engine), ({"pane / press": "#4127"}, {}))
+        self.assertEqual(evidence.expected_failures(record, 70, release=True), ({"pane / press": "#4127"}, {}))
 
     def test_the_engine_comes_from_the_tested_app(self):
         for tag, number in (("engine-157.0.8103.51-shaar.70", 70), ("engine-157.0.8103.51-shaar.7150", 71),

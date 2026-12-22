@@ -36,12 +36,13 @@ TOOLCHAIN = {"minos": "26.0", "sdk": "26.0", "linker": "27200.0", "libs": {"AppK
              "dt_xcode_build": "27C47", "dt_sdk_build": "26C57",
              "engine": "engine-1.2.3-shaar.70", "engine_uuid": "4C4C4490-5555-3144-A1D1-2F2B2B1A0001"}
 RESULT = {
-    "commit": COMMIT, "run": RUN, "attempt": 1, "full_run": True, "test_jobs": "success",
+    "commit": COMMIT, "run": RUN, "attempt": 1, "full_run": True, "release": True, "test_jobs": "success",
     "builds": {
         "baseline": {"package": {"release": "v0.3.4"}, "toolchain": {}, "counts": {}, "not_tested": {}, "problems": []},
         "candidate": {"package": {"run": SOURCE, "headSha": COMMIT, "sha256": hashlib.sha256(PACKAGE).hexdigest()},
                       "toolchain": TOOLCHAIN, "counts": {"pass": 2, "not tested": 1},
-                      "not_tested": {CAMERA: "no camera"}, "proven_sites": ["DW news", "TED", "Vimeo"],
+                      "not_tested": {CAMERA: "no camera"}, "known_failures": {},
+                      "proven_sites": ["DW news", "TED", "Vimeo"],
                       "problems": []}},
     "missing_from_candidate": []}
 ENTRY = {"reason": "No camera.", "issue": "#1", "person": "maintainer", "until": "2027-01-10", "checks": [CAMERA]}
@@ -113,9 +114,30 @@ class GateTests(unittest.TestCase):
 
     def test_a_result_of_something_else_stops(self):
         for key, value, reason in (("commit", OTHER, "commit: "), ("run", 8, "run: 8"), ("attempt", 2, "attempt: 2"),
-                                   ("full_run", False, "all scenarios: False")):
+                                   ("full_run", False, "all scenarios: False"),
+                                   ("release", False, "release run: False")):
             with self.subTest(key=key), mock.patch.dict(self.result, {key: value}):
                 self.assert_stops(reason)
+
+    def test_an_app_with_an_unknown_engine_stops(self):
+        for tag in (gate.UNKNOWN, "", "engine-1.2.3"):
+            with self.subTest(tag=tag):
+                self.candidate["toolchain"]["engine"] = tag
+                self.assert_stops("nobody knows which engine the tested app has")
+        del self.candidate["toolchain"]["engine"]
+        self.assert_stops("nobody knows which engine the tested app has")
+
+    def test_the_summary_names_every_known_failure_that_stays(self):
+        self.assertIn("Known failures that stay in this release: none", self.run_gate()[1])
+        self.candidate["known_failures"] = {"pane / press": "#4127", "link / opens": "#4113"}
+        status, checked = self.run_gate()
+        self.assertEqual(status, 0, checked)
+        self.assertIn("stay in this release: 2\n  - link / opens (#4113)\n  - pane / press (#4127)\n", checked)
+        with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()) as shown:
+            saved = Path(directory) / "result.json"
+            saved.write_text(json.dumps(self.result))
+            self.assertEqual(gate.main(["summary", "--result", str(saved)]), 0)
+        self.assertEqual(shown.getvalue(), checked)
 
     def test_a_missing_result_file_stops(self):
         self.result = None
@@ -271,7 +293,7 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(self.compare({**TOOLCHAIN, "signing": "Developer ID", "runner_macos": "27.2.1"})[0], 0)
 
     def test_another_engine_or_toolchain_stops(self):
-        for key in gate.COMPARED:
+        for key in TOOLCHAIN:
             with self.subTest(key=key):
                 status, errors = self.compare({**TOOLCHAIN, key: "other"})
                 self.assertEqual(status, 1)
@@ -285,11 +307,18 @@ class CompareTests(unittest.TestCase):
                 self.assertEqual(self.compare(unknown, unknown)[0], 1)
                 self.assertEqual(self.compare(without, without)[0], 1)
 
+    def test_a_bundle_says_everything_that_is_compared(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.assertLessEqual(set(gate.COMPARED), set(gate.inspect_bundle(Path(directory))))
+
 
 class ResultFileTests(unittest.TestCase):
     """What the verify job writes for the gate."""
 
     new = [Check("a", "works (round 9)", PASS), Check("a", "camera", NOT_TESTED, "no camera")]
+    released = {"known_failures": {"a / gone": "#2", "a / the case runs to its end": "#2"}}
+    record = {"known_failures": {}}
+    release = "true"
 
     def shard(self, root, build, name, checks, digest):
         directory = root / f"real-window-{build}-{name}-{RUN}-1"
@@ -306,11 +335,11 @@ class ResultFileTests(unittest.TestCase):
                 self.shard(root, "baseline", shard, old, "0")
                 self.shard(root, "candidate", shard, self.new, digest)
             records = root / "builds.json"
-            records.write_text(json.dumps({"baseline": {"known_failures": {}}, "candidate": {"known_failures": {}}}))
+            records.write_text(json.dumps({"baseline": self.released, "candidate": self.record}))
             output = root / "out/result.json"
             arguments = ["verify_shards.py", "--artifacts", str(root), "--builds", '["baseline", "candidate"]',
                          "--shards", '[{"name": "core"}, {"name": "files"}]', "--full-run", "true",
-                         "--test-jobs", "success", "--output", str(output)]
+                         "--release", self.release, "--test-jobs", "success", "--output", str(output)]
             environment = {"GITHUB_SHA": COMMIT, "GITHUB_RUN_ID": str(RUN), "GITHUB_RUN_ATTEMPT": "1",
                            "GITHUB_STEP_SUMMARY": ""}
             with mock.patch.object(sys, "argv", arguments), mock.patch.dict(os.environ, environment), \
@@ -322,13 +351,31 @@ class ResultFileTests(unittest.TestCase):
         status, result = self.verify()
         candidate = result["builds"]["candidate"]
         self.assertEqual(status, 0)
-        self.assertEqual({key: result[key] for key in ("commit", "run", "attempt", "full_run", "test_jobs")},
-                         {key: RESULT[key] for key in ("commit", "run", "attempt", "full_run", "test_jobs")})
+        self.assertEqual({key: result[key] for key in RESULT if key not in ("builds", "missing_from_candidate")},
+                         {key: RESULT[key] for key in RESULT if key not in ("builds", "missing_from_candidate")})
         self.assertEqual(candidate["package"], {"run": SOURCE, "headSha": COMMIT, "sha256": "1"})
         self.assertEqual(candidate["counts"], {PASS: 2, NOT_TESTED: 2})
         self.assertEqual(candidate["not_tested"], {"a / camera": "no camera"})
         self.assertEqual(result["missing_from_candidate"], ["a / gone"])
         self.assertEqual(gate.result_problems(result, {"id": RUN, "run_attempt": 1}, COMMIT), [])
+
+    def test_a_release_run_excuses_nothing_that_waits_for_a_newer_engine(self):
+        """Also when a shard did excuse it, because it was not told that this is a release run."""
+        later, popup = "link / opens", "popup / drawn (round n)"
+        self.record = {"known_failures": {"pane / press": "#4127"}, "before_engine": {"71": {
+            "known_failures": {later: "#4113"}, "intermittent_failures": {popup: "#4093"}}}}
+        self.new = [Check("pane", "press", KNOWN_FAILURE), Check("link", "opens", KNOWN_FAILURE),
+                    Check("popup", "drawn (round 3)", KNOWN_FAILURE)]
+        for self.release in ("false", ""):
+            status, result = self.verify()
+            self.assertEqual((status, result["release"]), (0, False))
+            self.assertEqual(result["builds"]["candidate"]["known_failures"],
+                             {"pane / press": "#4127", later: "#4113", popup: "#4093"})
+        self.release = "true"
+        status, result = self.verify()
+        self.assertEqual((status, result["release"]), (1, True))
+        self.assertEqual(result["builds"]["candidate"]["problems"],
+                         [f"{key}: excused without an entry for this run" for key in (later, popup)])
 
     def test_a_site_is_proven_when_fullscreen_was_entered_and_held(self):
         def visit(name, entered, held):
@@ -337,7 +384,7 @@ class ResultFileTests(unittest.TestCase):
         checks = [*visit("TED", PASS, PASS), *visit("DW news", PASS, FAIL), *visit("Dailymotion", FAIL, PASS),
                   *visit("Vimeo page", PASS, PASS), *visit("Vimeo player", PASS, PASS), *visit("unknown", PASS, PASS),
                   Check("site YouTube", "fullscreen", NOT_TESTED)]
-        self.assertEqual(verify_shards.build_result([], checks, [])["proven_sites"], ["TED", "Vimeo"])
+        self.assertEqual(verify_shards.build_result([], checks, {}, [])["proven_sites"], ["TED", "Vimeo"])
 
     def test_a_failure_on_a_site_becomes_a_problem(self):
         self.new = [Check("site TED", public_sites.ENTERS, PASS), Check("site TED", public_sites.HOLDS, FAIL)]
@@ -351,7 +398,7 @@ class ResultFileTests(unittest.TestCase):
         self.assertEqual(result["builds"]["candidate"]["problems"], ["the shards did not test the same package"])
 
     def test_a_failure_is_written_as_a_problem(self):
-        self.assertEqual(verify_shards.build_result([], [Check("a", "b", FAIL)], ["a / b: fail"])["problems"],
+        self.assertEqual(verify_shards.build_result([], [Check("a", "b", FAIL)], {}, ["a / b: fail"])["problems"],
                          ["a / b: fail"])
 
 

@@ -12,7 +12,7 @@ set -euo pipefail
 #   bash scripts/release.sh --notes notes.html --notarize --upload --isolation-receipt receipt.json \
 #     --real-window-run 123         # + draft GitHub Release (run from a clean checkout of the
 #                                   # pushed release tag; receipt from prove-shipping-isolation.sh,
-#                                   # full run of real-window.yml on this commit)
+#                                   # release run of real-window.yml on this commit)
 #   bash scripts/release.sh --real-window-run 123 --check-only
 #                                   # only show whether that run allows the release of this commit
 #   bash scripts/release.sh --notes notes.html --allow-unsigned-update
@@ -34,7 +34,7 @@ $usage_text
   --notarize                  notarize and staple; without it nothing is sent to Apple
   --upload                    create the draft GitHub release; needs --notarize and a clean checkout of the tag
   --isolation-receipt <file>  receipt from prove-shipping-isolation.sh; --upload requires it
-  --real-window-run <id>      full run of the real window tests on this commit; --upload requires it
+  --real-window-run <id>      release run of the real window tests on this commit; --upload requires it
   --check-only                show whether that run allows the release, then stop: no build, no signing
   --allow-unsigned-update     dry run without the Sparkle EdDSA key
   --allow-no-passkeys         build without a provisioning profile
@@ -119,7 +119,7 @@ if $upload && [[ -z "$isolation_receipt" ]]; then
   exit 2
 fi
 if $upload && [[ -z "$real_window_run" ]]; then
-  echo 'error: --upload requires --real-window-run, a full run of real-window.yml on the release commit.' >&2
+  echo 'error: --upload requires --real-window-run, a release run of real-window.yml on the release commit.' >&2
   exit 2
 fi
 if $upload && $allow_unsigned; then
@@ -344,6 +344,7 @@ else
 fi
 
 if $upload; then
+  "$python" scripts/real_window/release_gate.py summary --result "$real_window_result"
   echo "==> Creating draft release $release_tag in $SHAAR_RELEASE_REPOSITORY"
   gh release create "$release_tag" "$dmg" "$update_zip" "$appcast" --repo "$SHAAR_RELEASE_REPOSITORY" \
     --verify-tag --draft --title "Shaar $SHAAR_BUNDLE_VERSION" --notes-file "$notes"

@@ -62,7 +62,8 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("popup_blank_repeats", ("popup_blank_repeats",)),
 )
 
-# These test what a newer engine brings. A run of all scenarios leaves them out until pin.json names that engine.
+# These test what a newer engine brings. A run of all scenarios leaves them out until pin.json names that
+# engine. A release run never does.
 NEEDS_ENGINE = {"clear_history": 71, "clear_site_data": 71, "own_fullscreen_window": 71}
 
 
@@ -129,7 +130,11 @@ def main() -> None:
     parser.add_argument("--scenarios", default="")
     parser.add_argument("--build", default="")
     parser.add_argument("--runner", default="")
+    parser.add_argument("--release", default="")
     options = parser.parse_args()
+    release = options.release == "true"
+    if release and (options.scenarios or options.build not in ("", "both")):
+        parser.error("a release run needs all scenarios and both builds")
     existing = {path.stem for path in (ROOT / "scripts/real_window/scenarios").glob("*.py")}
     if options.scenarios:
         selected = [name.strip() for name in options.scenarios.split(",") if name.strip()]
@@ -137,7 +142,8 @@ def main() -> None:
         selected = scenarios_for(changed_paths(options.base), existing)
     else:
         selected = []
-    scenarios = selected or default_scenarios(existing, engine_number(engine_tag(ENGINE_PIN)))
+    everything = sorted(existing) if release else default_scenarios(existing, engine_number(engine_tag(ENGINE_PIN)))
+    scenarios = selected or everything
     shards = shards_for(scenarios, existing)
     if left_out := sorted(existing - set(scenarios)) if not selected else []:
         print(f"::notice::Not run, because the pinned engine is too old: {', '.join(left_out)}")

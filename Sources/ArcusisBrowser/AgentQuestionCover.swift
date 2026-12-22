@@ -12,6 +12,9 @@
     case app(String?)
     /// Another window of Shaar.
     case shaar
+    /// macOS shows the question at another place than Shaar put it, for example almost outside of the
+    /// screen while the user looks at the desktop. Its window does not hear about that.
+    case elsewhere
     /// macOS did not say what is there.
     case unknown
 
@@ -22,24 +25,41 @@
       }
       let windows = CGWindowListCopyWindowInfo(
         [.optionOnScreenAboveWindow, .optionIncludingWindow], number)
-      return find(in: windows as? [[String: Any]], over: number)
+      return find(
+        in: windows as? [[String: Any]], over: number,
+        at: place(of: question.frame, on: NSScreen.screens.first?.frame ?? .zero))
     }
 
-    /// - Parameter windows: The question and everything above it, as macOS describes them.
+    /// The list of windows counts from the upper edge of the first screen, a window from its lower
+    /// edge.
+    static func place(of frame: NSRect, on firstScreen: NSRect) -> CGRect {
+      CGRect(
+        x: frame.minX, y: firstScreen.maxY - frame.maxY, width: frame.width, height: frame.height)
+    }
+
+    /// - Parameters:
+    ///   - windows: The question and everything above it, as macOS describes them.
+    ///   - expected: Where Shaar put the question.
     static func find(
-      in windows: [[String: Any]]?, over question: CGWindowID, shaar: pid_t = getpid(),
+      in windows: [[String: Any]]?, over question: CGWindowID, at expected: CGRect,
+      shaar: pid_t = getpid(),
       program: (pid_t) -> String? = program(of:)
     ) -> Self? {
       let windows = windows?.map(Window.init) ?? []
       guard let place = windows.first(where: { $0.number == question })?.place else {
         return .unknown
       }
+      guard isSame(place, expected) else { return .elsewhere }
       let above = windows.first { window in
         window.number != question && window.canBeSeen && window.meets(place)
           && !isPartOfTheScreen(window, program)
       }
       guard let above else { return nil }
       return above.owner == shaar ? .shaar : .app(AgentShownText.clean(above.ownerName))
+    }
+
+    private static func isSame(_ one: CGRect, _ other: CGRect) -> Bool {
+      one.insetBy(dx: -1, dy: -1).contains(other) && other.insetBy(dx: -1, dy: -1).contains(one)
     }
 
     private struct Window {

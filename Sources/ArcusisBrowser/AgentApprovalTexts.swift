@@ -415,7 +415,7 @@
     /// Why "Allow" is not ready.
     func hint(_ obstacle: AgentApprovalModel.Obstacle?) -> String {
       switch obstacle {
-      case .notInFullView:
+      case .notInFullView, .covered(.elsewhere):
         ShellL10n.string("Move this window so that you can see all of it.", language: language)
       case .covered(.app):
         ShellL10n.string(

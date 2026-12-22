@@ -642,6 +642,7 @@
       let obstacles: [AgentApprovalModel.Obstacle] = [
         .notInFront, .notInFullView, .endNotSeen, .pageNotSeen, .pageHidden, .tooLong(1),
         .tooLong(2), .tooLong(3), .covered(.app("x")), .covered(.shaar), .covered(.unknown),
+        .covered(.elsewhere),
       ]
       return all + obstacles.map(texts.hint)
     }

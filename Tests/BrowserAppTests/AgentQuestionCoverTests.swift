@@ -36,7 +36,9 @@
     }
 
     private func cover(_ windows: [[String: Any]]?) -> AgentQuestionCover? {
-      AgentQuestionCover.find(in: windows, over: 1, shaar: Self.shaar) { Self.programs[$0] }
+      AgentQuestionCover.find(in: windows, over: 1, at: Self.place, shaar: Self.shaar) {
+        Self.programs[$0]
+      }
     }
 
     @Test func aWindowThatMeetsTheQuestionCoversIt() {
@@ -48,6 +50,25 @@
       #expect(cover([Self.window(2, owner: 20, alpha: 0), Self.question]) == nil)
       #expect(cover([Self.window(2, owner: 20, alpha: 0.01), Self.question]) != nil)
       #expect(cover([Self.window(2, owner: Self.shaar), Self.question]) == .shaar)
+    }
+
+    /// The numbers are the ones of a Mac on which the user looked at the desktop. Nothing lay over
+    /// the few points of the question that were still on the screen.
+    @Test func aQuestionThatMacOSMovedAsideCannotBeAllowed() {
+      let screen = CGRect(x: 0, y: 0, width: 1_024, height: 768)
+      let frame = CGRect(x: 544, y: 205, width: 480, height: 532)
+      let place = AgentQuestionCover.place(of: frame, on: screen)
+      #expect(place == CGRect(x: 544, y: 31, width: 480, height: 532))
+      func cover(at shown: CGRect) -> AgentQuestionCover? {
+        AgentQuestionCover.find(
+          in: [Self.window(1, owner: Self.shaar, at: shown)], over: 1, at: place,
+          shaar: Self.shaar)
+      }
+      #expect(cover(at: place) == nil)
+      #expect(cover(at: place.offsetBy(dx: 0.5, dy: -0.5)) == nil)
+      #expect(cover(at: CGRect(x: 1_012, y: -144, width: 480, height: 532)) == .elsewhere)
+      #expect(cover(at: place.insetBy(dx: 100, dy: 100)) == .elsewhere)
+      #expect(cover(at: place.insetBy(dx: -100, dy: -100)) == .elsewhere)
     }
 
     @Test func withoutAnAnswerOfMacOSTheQuestionCountsAsCovered() {

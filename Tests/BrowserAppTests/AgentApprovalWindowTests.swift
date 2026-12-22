@@ -219,6 +219,46 @@
       #expect(question.decisions == [.allowedOnce])
     }
 
+    /// macOS can move the question aside, and so can the user. After both a yes is possible again,
+    /// once there was time to read.
+    @Test func aMovedQuestionCanBeAllowedWhereItIsNow() {
+      let question = shown()
+      let window = question.window
+      func macOSShows(it frame: NSRect) {
+        let screen = NSRect(x: 0, y: 0, width: 1_440, height: 900)
+        let place = AgentQuestionCover.place(of: frame, on: screen)
+        let list: [String: Any] = [
+          kCGWindowNumber as String: 1, kCGWindowBounds as String: place.dictionaryRepresentation,
+        ]
+        question.cover = AgentQuestionCover.find(
+          in: [list], over: 1, at: AgentQuestionCover.place(of: window.frame, on: screen))
+        question.controller.update()
+      }
+      macOSShows(it: window.frame)
+      question.pass()
+      #expect(question.model.isReady)
+
+      macOSShows(it: window.frame.offsetBy(dx: 1_400, dy: 700))
+      question.pass()
+      #expect(!question.model.isReady && question.model.obstacle == .covered(.elsewhere))
+      macOSShows(it: window.frame)
+      #expect(!question.model.isReady, "the time to read starts again")
+      question.pass()
+      #expect(question.model.isReady)
+
+      let earlier = window.frame
+      window.setFrameOrigin(NSPoint(x: earlier.minX + 60, y: earlier.minY + 20))
+      macOSShows(it: earlier)
+      question.pass()
+      #expect(!question.model.isReady, "the list of macOS is late")
+      macOSShows(it: window.frame)
+      question.controller.allow()
+      #expect(question.decisions.isEmpty)
+      question.pass()
+      question.controller.allow()
+      #expect(question.decisions == [.allowedOnce])
+    }
+
     /// A moved or resized window puts "Allow" under a pointer that was meant for something else.
     @Test(arguments: [true, false])
     func aMovedOrResizedWindowIsReadAgain(moves: Bool) {
@@ -235,7 +275,7 @@
       #expect(question.model.isReady)
     }
 
-    @Test(arguments: [AgentQuestionCover.app("Example"), .shaar, .unknown])
+    @Test(arguments: [AgentQuestionCover.app("Example"), .shaar, .unknown, .elsewhere])
     func allowNeedsAQuestionWithNothingOverIt(cover: AgentQuestionCover) async throws {
       let question = shown()
       question.pass()

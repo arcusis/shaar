@@ -41,7 +41,8 @@ RESULT = {
         "baseline": {"package": {"release": "v0.3.4"}, "toolchain": {}, "counts": {}, "not_tested": {}, "problems": []},
         "candidate": {"package": {"run": SOURCE, "headSha": COMMIT, "sha256": hashlib.sha256(PACKAGE).hexdigest()},
                       "toolchain": TOOLCHAIN, "counts": {"pass": 2, "not tested": 1},
-                      "not_tested": {CAMERA: "no camera"}, "problems": []}},
+                      "not_tested": {CAMERA: "no camera"}, "proven_sites": ["DW news", "TED", "Vimeo"],
+                      "problems": []}},
     "missing_from_candidate": []}
 ENTRY = {"reason": "No camera.", "issue": "#1", "person": "maintainer", "until": "2027-01-10", "checks": [CAMERA]}
 
@@ -201,6 +202,31 @@ class GateTests(unittest.TestCase):
                 self.allowed = [ENTRY, {**ENTRY, "public_site": site, "checks": [check]}]
                 self.assert_stops(f"{check}: not a check of the public site {site}")
 
+    def mark_every_site(self):
+        self.allowed += [{**ENTRY, "public_site": site.name, "checks": [f"site {site.name} / fullscreen"]}
+                         for site in public_sites.SITES]
+
+    def test_a_day_when_no_site_plays_stops(self):
+        self.mark_every_site()
+        self.candidate["not_tested"] |= {f"site {site.name} / fullscreen": "no video" for site in public_sites.SITES}
+        self.candidate["proven_sites"] = []
+        self.assert_stops("fullscreen held on 0 public sites (none), expected at least 3")
+
+    def test_three_different_sites_must_prove_fullscreen(self):
+        self.mark_every_site()
+        self.assertEqual(self.run_gate()[0], 0)
+        for sites in (["TED", "Vimeo"], ["TED", "Vimeo", "Vimeo"]):
+            with self.subTest(sites=sites):
+                self.candidate["proven_sites"] = sites
+                self.assert_stops("fullscreen held on 2 public sites")
+
+    def test_a_failure_on_a_marked_site_stops(self):
+        self.mark_every_site()
+        for site in public_sites.SITES:
+            with self.subTest(site=site.name):
+                self.candidate["problems"] = [f"site {site.name} / {public_sites.HOLDS}: fail"]
+                self.assert_stops(f"candidate: site {site.name} / {public_sites.HOLDS}: fail")
+
     def test_a_marked_entry_still_ends_and_needs_every_field(self):
         marked = {**ENTRY, "public_site": "Vimeo page", "checks": [VIDEO]}
         self.allowed.append({**marked, "until": "2027-01-09"})
@@ -220,10 +246,14 @@ class GateTests(unittest.TestCase):
         self.assertEqual([gate.entry_problems(entry, datetime.date.min) for entry in entries], [[]] * len(entries))
         self.assertEqual(len(checks), len(set(checks)))
 
-    def test_the_mark_in_the_repository_names_sites_that_the_scenario_visits(self):
+    def test_the_list_in_the_repository_marks_every_site_that_the_scenario_visits(self):
         marked = [entry for entry in json.loads(gate.NOT_TESTED.read_text()) if "public_site" in entry]
         self.assertEqual([problem for entry in marked for problem in gate.site_problems(entry)], [])
-        self.assertLessEqual({entry["public_site"] for entry in marked}, {site.name for site in public_sites.SITES})
+        self.assertEqual([entry["public_site"] for entry in marked], [site.name for site in public_sites.SITES])
+        for entry in marked:
+            names = {check.split(" / ", 1)[1] for check in entry["checks"]}
+            self.assertLessEqual({"fullscreen", public_sites.ENTERS, public_sites.HOLDS}, names)
+            self.assertEqual(len(names), 6)
 
 
 class CompareTests(unittest.TestCase):
@@ -259,6 +289,8 @@ class CompareTests(unittest.TestCase):
 class ResultFileTests(unittest.TestCase):
     """What the verify job writes for the gate."""
 
+    new = [Check("a", "works (round 9)", PASS), Check("a", "camera", NOT_TESTED, "no camera")]
+
     def shard(self, root, build, name, checks, digest):
         directory = root / f"real-window-{build}-{name}-{RUN}-1"
         directory.mkdir()
@@ -270,10 +302,9 @@ class ResultFileTests(unittest.TestCase):
             root = Path(name)
             old = [Check("a", "works (round 1)", PASS), Check("a", "gone", KNOWN_FAILURE),
                    Check("a", "note", NOT_TESTED), Check("a", "the case runs to its end", KNOWN_FAILURE)]
-            new = [Check("a", "works (round 9)", PASS), Check("a", "camera", NOT_TESTED, "no camera")]
             for shard, digest in zip(("core", "files"), candidate_digests):
                 self.shard(root, "baseline", shard, old, "0")
-                self.shard(root, "candidate", shard, new, digest)
+                self.shard(root, "candidate", shard, self.new, digest)
             records = root / "builds.json"
             records.write_text(json.dumps({"baseline": {"known_failures": {}}, "candidate": {"known_failures": {}}}))
             output = root / "out/result.json"
@@ -298,6 +329,21 @@ class ResultFileTests(unittest.TestCase):
         self.assertEqual(candidate["not_tested"], {"a / camera": "no camera"})
         self.assertEqual(result["missing_from_candidate"], ["a / gone"])
         self.assertEqual(gate.result_problems(result, {"id": RUN, "run_attempt": 1}, COMMIT), [])
+
+    def test_a_site_is_proven_when_fullscreen_was_entered_and_held(self):
+        def visit(name, entered, held):
+            return [Check(f"site {name}", public_sites.ENTERS, entered), Check(f"site {name}", public_sites.HOLDS, held)]
+
+        checks = [*visit("TED", PASS, PASS), *visit("DW news", PASS, FAIL), *visit("Dailymotion", FAIL, PASS),
+                  *visit("Vimeo page", PASS, PASS), *visit("Vimeo player", PASS, PASS), *visit("unknown", PASS, PASS),
+                  Check("site YouTube", "fullscreen", NOT_TESTED)]
+        self.assertEqual(verify_shards.build_result([], checks, [])["proven_sites"], ["TED", "Vimeo"])
+
+    def test_a_failure_on_a_site_becomes_a_problem(self):
+        self.new = [Check("site TED", public_sites.ENTERS, PASS), Check("site TED", public_sites.HOLDS, FAIL)]
+        status, result = self.verify()
+        self.assertEqual(status, 1)
+        self.assertIn(f"site TED / {public_sites.HOLDS}: fail", result["builds"]["candidate"]["problems"])
 
     def test_two_packages_in_one_run_are_a_problem(self):
         status, result = self.verify(candidate_digests=("1", "2"))

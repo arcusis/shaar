@@ -32,7 +32,7 @@
   },
   {
     "public_site": "YouTube",
-    "reason": "YouTube often plays no video for a hosted runner. Fullscreen is tested on other public sites and on test pages.",
+    "reason": "The site decides whether it plays a video for a hosted runner. Fullscreen must hold on three sites.",
     "issue": "#3974",
     "person": "maintainer",
     "until": "2027-03-31",
@@ -47,7 +47,7 @@
   },
   {
     "public_site": "YouTube embedded",
-    "reason": "YouTube often plays no video for a hosted runner. Fullscreen is tested on other public sites and on test pages.",
+    "reason": "The site decides whether it plays a video for a hosted runner. Fullscreen must hold on three sites.",
     "issue": "#3974",
     "person": "maintainer",
     "until": "2027-03-31",
@@ -62,7 +62,7 @@
   },
   {
     "public_site": "Vimeo page",
-    "reason": "Vimeo often plays no video for a hosted runner. Fullscreen is tested on other public sites and on test pages.",
+    "reason": "The site decides whether it plays a video for a hosted runner. Fullscreen must hold on three sites.",
     "issue": "#3974",
     "person": "maintainer",
     "until": "2027-03-31",
@@ -73,6 +73,96 @@
       "site Vimeo page / no floating window appears",
       "site Vimeo page / the page fills the screen without browser controls",
       "site Vimeo page / Escape restores the window"
+    ]
+  },
+  {
+    "public_site": "Vimeo player",
+    "reason": "The site decides whether it plays a video for a hosted runner. Fullscreen must hold on three sites.",
+    "issue": "#3974",
+    "person": "maintainer",
+    "until": "2027-03-31",
+    "checks": [
+      "site Vimeo player / fullscreen",
+      "site Vimeo player / a real click enters fullscreen",
+      "site Vimeo player / still fullscreen after 5 seconds",
+      "site Vimeo player / no floating window appears",
+      "site Vimeo player / the page fills the screen without browser controls",
+      "site Vimeo player / Escape restores the window"
+    ]
+  },
+  {
+    "public_site": "Dailymotion",
+    "reason": "The site decides whether it plays a video for a hosted runner. Fullscreen must hold on three sites.",
+    "issue": "#3974",
+    "person": "maintainer",
+    "until": "2027-03-31",
+    "checks": [
+      "site Dailymotion / fullscreen",
+      "site Dailymotion / a real click enters fullscreen",
+      "site Dailymotion / still fullscreen after 5 seconds",
+      "site Dailymotion / no floating window appears",
+      "site Dailymotion / the page fills the screen without browser controls",
+      "site Dailymotion / Escape restores the window"
+    ]
+  },
+  {
+    "public_site": "Internet Archive",
+    "reason": "The site decides whether it plays a video for a hosted runner. Fullscreen must hold on three sites.",
+    "issue": "#3974",
+    "person": "maintainer",
+    "until": "2027-03-31",
+    "checks": [
+      "site Internet Archive / fullscreen",
+      "site Internet Archive / a real click enters fullscreen",
+      "site Internet Archive / still fullscreen after 5 seconds",
+      "site Internet Archive / no floating window appears",
+      "site Internet Archive / the page fills the screen without browser controls",
+      "site Internet Archive / Escape restores the window"
+    ]
+  },
+  {
+    "public_site": "TED",
+    "reason": "The site decides whether it plays a video for a hosted runner. Fullscreen must hold on three sites.",
+    "issue": "#3974",
+    "person": "maintainer",
+    "until": "2027-03-31",
+    "checks": [
+      "site TED / fullscreen",
+      "site TED / a real click enters fullscreen",
+      "site TED / still fullscreen after 5 seconds",
+      "site TED / no floating window appears",
+      "site TED / the page fills the screen without browser controls",
+      "site TED / Escape restores the window"
+    ]
+  },
+  {
+    "public_site": "Wikimedia Commons",
+    "reason": "The site decides whether it plays a video for a hosted runner. Fullscreen must hold on three sites.",
+    "issue": "#3974",
+    "person": "maintainer",
+    "until": "2027-03-31",
+    "checks": [
+      "site Wikimedia Commons / fullscreen",
+      "site Wikimedia Commons / a real click enters fullscreen",
+      "site Wikimedia Commons / still fullscreen after 5 seconds",
+      "site Wikimedia Commons / no floating window appears",
+      "site Wikimedia Commons / the page fills the screen without browser controls",
+      "site Wikimedia Commons / Escape restores the window"
+    ]
+  },
+  {
+    "public_site": "DW news",
+    "reason": "The site decides whether it plays a video for a hosted runner. Fullscreen must hold on three sites.",
+    "issue": "#3974",
+    "person": "maintainer",
+    "until": "2027-03-31",
+    "checks": [
+      "site DW news / fullscreen",
+      "site DW news / a real click enters fullscreen",
+      "site DW news / still fullscreen after 5 seconds",
+      "site DW news / no floating window appears",
+      "site DW news / the page fills the screen without browser controls",
+      "site DW news / Escape restores the window"
     ]
   },
   {

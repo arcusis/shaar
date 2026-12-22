@@ -22,7 +22,8 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from evidence import NOT_TESTED, Check, expected_failures, markdown, problems, round_n
+from evidence import NOT_TESTED, PASS, Check, expected_failures, markdown, problems, round_n
+from scenarios.public_sites import ENTERS, HOLDS, SITES
 from toolchain import UNKNOWN, format_toolchain_lines, tested_engine
 
 
@@ -63,12 +64,19 @@ def package_problems(infos: list[dict]) -> list[str]:
     return ["the shards did not test the same package"] if len(packages) > 1 else []
 
 
+def proven_sites(checks: list[Check]) -> list[str]:
+    """The different sites where a real click entered fullscreen and it held."""
+    passed = {item.key for item in checks if item.status == PASS}
+    return sorted({site.provider or site.name for site in SITES
+                   if {f"site {site.name} / {ENTERS}", f"site {site.name} / {HOLDS}"} <= passed})
+
+
 def build_result(infos: list[dict], checks: list[Check], issues: list[str]) -> dict:
     info = infos[0] if infos else {}
     return {"package": package_of(info), "toolchain": info.get("toolchain", {}),
             "counts": dict(Counter(item.status for item in checks)),
             "not_tested": {item.key: item.detail for item in checks if item.status == NOT_TESTED},
-            "problems": issues}
+            "proven_sites": proven_sites(checks), "problems": issues}
 
 
 def missing_checks(released: list[Check], candidate: list[Check]) -> list[str]:

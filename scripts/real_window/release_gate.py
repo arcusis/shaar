@@ -12,7 +12,8 @@ before anything is signed and compares the bundle that was just built with the o
 A check that was not tested, or that the last release has and the candidate has not, stops the
 release unless Tests/RealWindowTests/not_tested.json names it. So does an entry that is past its
 date or no longer needed. Only an entry for a public video site may be there without being needed,
-because the site decides whether it plays a video for a hosted runner.
+because the site decides whether it plays a video for a hosted runner. In return, fullscreen must
+have held on at least PROVEN_SITES different sites. A failure on any site stops the release.
 """
 
 from __future__ import annotations
@@ -37,6 +38,7 @@ NOT_TESTED = ROOT / "Tests/RealWindowTests/not_tested.json"
 REAL_WINDOW = ".github/workflows/real-window.yml"
 SOURCE_CHECKS = ".github/workflows/source-checks.yml"
 FIELDS = ("reason", "issue", "person", "until")
+PROVEN_SITES = 3
 # What must be the same in the tested and in the released bundle. The signature and the Mac differ.
 COMPARED = ("minos", "sdk", "linker", "libs", "dt_xcode_build", "dt_sdk_build", "engine", "engine_uuid")
 
@@ -83,6 +85,14 @@ def site_problems(entry: dict) -> list[str]:
             for check in entry.get("checks") or [] if not check.startswith(f"site {entry['public_site']} / ")]
 
 
+def proof_problems(sites: list[str]) -> list[str]:
+    """Without this, a day without network would pass as "not tested" on every site."""
+    if len(set(sites)) >= PROVEN_SITES:
+        return []
+    return [f"fullscreen held on {len(set(sites))} public sites ({', '.join(sites) or 'none'}), "
+            f"expected at least {PROVEN_SITES}"]
+
+
 def coverage_problems(result: dict, allowed: list[dict], today: datetime.date) -> list[str]:
     """Compares what the candidate run left out with the list of what it may leave out."""
     left_out = {round_n(key): f"not tested ({reason[:200]})"
@@ -91,6 +101,7 @@ def coverage_problems(result: dict, allowed: list[dict], today: datetime.date) -
     listed = {check for entry in allowed for check in entry.get("checks") or []}
     needed = {check for entry in allowed if "public_site" not in entry for check in entry.get("checks") or []}
     return [*(problem for entry in allowed for problem in [*entry_problems(entry, today), *site_problems(entry)]),
+            *proof_problems(result["builds"]["candidate"]["proven_sites"]),
             *(f"{key}: {why}" for key, why in left_out.items() if key not in listed),
             *(f"not_tested.json, {key}: no longer needed, remove it" for key in sorted(needed - set(left_out)))]
 

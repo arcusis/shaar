@@ -45,6 +45,7 @@ struct LaunchExperienceTests {
   }
 
   @Test func launchExperiencePresentAndDismissRespectSoundPreference() {
+    _ = NSApplication.shared  // The splash is shown while the app runs.
     let defaults = UserDefaults.standard
     let previous = defaults.object(forKey: "launchSoundEnabled")
     defer {

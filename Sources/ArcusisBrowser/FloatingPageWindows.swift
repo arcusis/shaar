@@ -32,7 +32,7 @@ final class FloatingPageWindows {
   init(
     owners: @escaping () -> [Owner] = { [] },
     notifications: NotificationCenter = .default,
-    isAppActive: @escaping () -> Bool = { NSApp.isActive },
+    isAppActive: @escaping () -> Bool = { NSApp?.isActive ?? false },
     giveKeyboard: @escaping (NSWindow) -> Void = { $0.makeKeyAndOrderFront(nil) }
   ) {
     self.owners = owners

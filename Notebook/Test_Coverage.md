@@ -74,8 +74,8 @@ App tests live in `Tests/BrowserAppTests`, core tests in `Tests/BrowserCoreTests
 | Windows: placement, geometry, tab selection, drag region | `BrowserWorkspaceTests`, `BrowserWorkspaceStoreTests`, `NativeWindowPlacementTests`, `NativeTabSelectionTests`, `WindowDragRegionTests`, `ChromiumPageContainerHandoffTests` | `NativeWindowProbe`, `WindowClientProbe`, `NativeSelectionProbe` |
 | Page chrome and layout | `BrowserChromeLayoutTests`, `PageChromeLayoutTests`, `ChromiumPageLayoutTests`, `PageResizeLayoutTests`, `TabMaterializationPolicyTests` | `NativeHostProbe` |
 | Mini browser window | `MiniBrowserTests` | — |
-| Private window | `PrivateBrowserStoreTests`, `PrivateBrowserHostTests`, `test_private_window_fixture.py` | `PrivateWindowProbe`, `PrivateProductHostProbe` |
-| Tab switcher and recency | `TabRecencyTests` | — |
+| Private window | `PrivateBrowserStoreTests`, `PrivateBrowserHostTests`, `PrivatePageOutputTests`, `test_private_window_fixture.py` | `PrivateWindowProbe`, `PrivateProductHostProbe` |
+| Tab switcher and recency | `TabRecencyTests`, `ControlTabTests` | — |
 | Recently closed tabs | `ClosedTabTests`, `ClosedTabStoreTests` | `ReopenProbe` |
 | Workspace persistence and restart recovery | `BrowserCoreTests`, `SnapshotFileTests`, `WorkspaceProcessLockTests`, `SnapshotSaveSchedulerTests`, `BrowserWorkspaceStoreTests`, `AbruptCheckpointTests`, `SavedTabCapacityTests` | `WorkspaceProbe`, `SavedTabCapacityProbe`, `SessionRecoveryProbe`, abrupt restart run |
 | Quit exit and background mode | `BackgroundModeLocalStateTests`, `QuitExitRunnerTests` | `QuitExitProbe` |

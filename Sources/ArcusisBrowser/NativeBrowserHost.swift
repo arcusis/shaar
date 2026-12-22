@@ -2322,7 +2322,7 @@ final class NativeBrowserHost:
     if TabNumberShortcutRouting.route(event, store: store) { return true }
     return TabSwitching.isAllowed(in: store, window: window)
       && (NextTabShortcutRouting.route(event, store: store)
-        || PreviousTabShortcutRouting.route(event, store: store))
+        || ControlTabRouting.route(event, store: store))
   }
 
   /// The launch animation still hides every browser window, so no window can take a shortcut.
@@ -2333,7 +2333,7 @@ final class NativeBrowserHost:
 
   private func needsBrowserWindow(_ event: NSEvent, menu: NSMenu) -> Bool {
     if NextTabShortcutRouting.offset(for: event) != nil
-      || PreviousTabShortcutRouting.matches(event)
+      || ControlTabRouting.matches(event)
       || TabNumberShortcutRouting.number(for: event) != nil
     {
       return true

@@ -293,13 +293,14 @@ class SwiftTestRunnerTests(RepositoryCase):
                 patch.object(hook_support.subprocess, "run", return_value=Mock(returncode=4)) as run:
             self.assertEqual(hook_support.run_swift_tests(self.root, chosen), 4)
         run.assert_called_once_with(["swift", "test", "--filter", r"^BrowserAppTests\.", "--filter", r"^BrowserCoreTests\.",
-                                     "--skip", hook_support.ISOLATED_FOCUS_TEST], cwd=self.root, env=ANY)
+                                     "--skip", hook_support.ISOLATED_FOCUS_TEST,
+                                     "--skip", hook_support.SERIAL_TIMING_FILTER], cwd=self.root, env=ANY)
 
-    def test_the_focus_test_still_runs_but_in_its_own_process(self):
-        alone = ["swift", "test", "--skip-build", "--filter", hook_support.ISOLATED_FOCUS_TEST]
-        cases = (({"swift_full": True}, True), ({"swift_suites": ("BrowserAppTests",)}, True),
-                 ({"swift_suites": ("BrowserCoreTests",)}, False))
-        for chosen, isolated in cases:
+    def test_focus_and_timing_tests_still_run_but_one_by_one_after_the_others(self):
+        focus, timing = hook_support.ISOLATED_FOCUS_TEST, hook_support.SERIAL_TIMING_FILTER
+        cases = (({"swift_full": True}, [focus, timing]), ({"swift_suites": ("BrowserAppTests",)}, [focus, timing]),
+                 ({"swift_suites": ("BrowserCoreTests",)}, [timing]), ({"swift_suites": ("ShaarEngineABITests",)}, []))
+        for chosen, separate in cases:
             with self.subTest(chosen=chosen):
                 selection = hook_test_selection.Selection(**chosen)
                 with patch.object(hook_support, "unstaged_swift_inputs", return_value=[]), \
@@ -308,8 +309,9 @@ class SwiftTestRunnerTests(RepositoryCase):
                         patch.object(hook_support.subprocess, "run", return_value=Mock(returncode=0)) as run:
                     self.assertEqual(hook_support.run_swift_tests(self.root, selection), 0)
                 main, *others = [call.args[0] for call in run.call_args_list]
-                self.assertEqual(others, [alone] if isolated else [])
-                self.assertEqual(hook_support.ISOLATED_FOCUS_TEST in main, isolated)
+                filters = [argument for name in separate for argument in ("--filter", name)]
+                self.assertEqual(others, [["swift", "test", "--skip-build", "--no-parallel", *filters]] if separate else [])
+                self.assertEqual([main[index + 1] for index, argument in enumerate(main) if argument == "--skip"], separate)
 
     @staticmethod
     def only_git_runs(arguments, **options):
@@ -322,11 +324,20 @@ class SwiftTestRunnerTests(RepositoryCase):
                 patch.object(hook_support.shutil, "which", return_value="/usr/bin/swift"), \
                 patch.object(hook_support, "unstaged_swift_inputs", return_value=[]), \
                 patch.object(hook_support.subprocess, "run", side_effect=self.only_git_runs) as run:
-            hook_support.run_swift_tests(self.root, hook_test_selection.Selection(swift_suites=("BrowserCoreTests",)))
-        self.assertEqual(run.call_args.args[0], ["swift", "test", "--filter", r"^BrowserCoreTests\."])
+            hook_support.run_swift_tests(self.root, hook_test_selection.Selection(swift_suites=("ShaarEngineABITests",)))
+        self.assertEqual(run.call_args.args[0], ["swift", "test", "--filter", r"^ShaarEngineABITests\."])
         environment = run.call_args.kwargs["env"]
         self.assertFalse({"GIT_DIR", "GIT_INDEX_FILE", "GIT_PREFIX"} & set(environment))
         self.assertEqual(environment["PATH"], hook_environment["PATH"])
+
+    def test_swift_tests_wait_for_a_place_like_the_unit_stage(self):
+        with patch.object(hook_support.shutil, "which", return_value="/usr/bin/swift"), \
+                patch.object(hook_support, "unstaged_swift_inputs", return_value=[]), \
+                patch.object(hook_support, "detached_environment", return_value={"PATH": "/usr/bin"}), \
+                patch.object(hook_support.subprocess, "run", return_value=Mock(returncode=0)) as run:
+            hook_support.run_swift_tests(self.root, hook_test_selection.Selection(swift_full=True))
+        for call in run.call_args_list:
+            self.assertEqual(call.kwargs["env"], {"PATH": "/usr/bin", **hook_support.PARALLEL_SWIFT_TESTS})
 
     def test_shared_swift_change_runs_the_whole_swift_suite(self):
         with patch.object(hook_support.shutil, "which", return_value="/usr/bin/swift"), \
@@ -334,7 +345,8 @@ class SwiftTestRunnerTests(RepositoryCase):
                 patch.object(hook_support, "detached_environment", return_value={}), \
                 patch.object(hook_support.subprocess, "run", return_value=Mock(returncode=0)) as run:
             hook_support.run_swift_tests(self.root, hook_test_selection.Selection(swift_full=True))
-        self.assertEqual(run.call_args_list[0].args[0], ["swift", "test", "--skip", hook_support.ISOLATED_FOCUS_TEST])
+        self.assertEqual(run.call_args_list[0].args[0], [
+            "swift", "test", "--skip", hook_support.ISOLATED_FOCUS_TEST, "--skip", hook_support.SERIAL_TIMING_FILTER])
 
     def test_unstaged_swift_edits_block_the_run(self):
         self.repository.commit("base", {"Sources/A.swift": "a\n", "Sources/B.swift": "b\n", "Tests/test_x.py": "x\n"})

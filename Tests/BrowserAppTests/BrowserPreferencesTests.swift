@@ -180,10 +180,16 @@ struct BrowserPreferencesTests {
   @Test func moreThan512ProfilesRemainReadableAfterSave() throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let file = directory.appending(path: "preferences.json")
     let profiles = (0..<600).map { _ in UUID() }
+    // Each save flushes to the disk, so 600 of them would hold the main actor for seconds.
+    let engines = profiles.dropLast().flatMap { [$0.uuidString, "duckDuckGo"] }
+    try JSONSerialization.data(withJSONObject: [
+      "version": 2, "sidebarInitiallyVisible": true, "profileSearchEngines": engines,
+    ]).write(to: file)
     let store = BrowserPreferencesStore(fileURL: file)
-    for id in profiles { store.setSearchEngine(.duckDuckGo, for: id) }
+    store.setSearchEngine(.duckDuckGo, for: try #require(profiles.last))
     let reloaded = BrowserPreferencesStore(fileURL: file)
     #expect(reloaded.storageNotice == nil)
     #expect(profiles.allSatisfy { reloaded.searchEngine(for: $0) == .duckDuckGo })

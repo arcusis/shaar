@@ -7,7 +7,6 @@
 from pathlib import Path
 import hashlib
 import json
-import re
 import unittest
 
 
@@ -77,14 +76,19 @@ class SavePageMenuCommandTests(unittest.TestCase):
         sheet_guard = window_commands.index("guard store.sheet == nil, context.window.attachedSheet == nil")
         self.assertLess(sheet_guard, window_commands.index("case .savePage:"))
         private_commands = private_host.split("func supportsPrivateCommand(", 1)[1].split("\n  }", 1)[0]
-        self.assertRegex(private_commands, r"\bcase\b[^:]*\.savePage\b[^:]*:\s*(?:return\s+)?false\b")
+        self.assertNotIn(".savePage", private_commands)
+        self.assertIn("SavePageCommand.present(pageTitle: tab.title, in: owner.window)", private_host)
         self.assertIn("decltype(&shaar_tab_save_page) tab_save_page = nullptr", bridge)
         self.assertIn("SHAAR_LOAD(tab_save_page, tab_save_page)", bridge)
         required_symbols = bridge.split("abi_minor &&", 1)[1].split(";", 1)[0]
         self.assertNotIn("tab_save_page", required_symbols)
         save = bridge.split("- (BOOL)savePageTabID:", 1)[1].split("\n}\n", 1)[0]
-        self.assertIn("selectedTabHandleForID:tabID windowID:windowID profileID:profileID", save)
-        self.assertTrue(re.search(r"fileURL\.isFileURL", save))
+        self.assertRegex(save, r"selectedTabHandleForID:tabID windowID:windowID\s+profileID:profileID")
+        private_save = bridge.split("- (BOOL)savePagePrivateTabID:", 1)[1].split("\n}\n", 1)[0]
+        self.assertRegex(
+            private_save, r"selectedPrivateTabHandleForID:tabID windowID:windowID\s+contextID:contextID")
+        checks = bridge.split("- (BOOL)savePageTabHandle:", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("!tab || !fileURL.isFileURL", checks)
 
     def test_strings_have_english_and_hebrew(self):
         strings = json.loads((ROOT / "Sources/BrowserCore/Resources/Shell.xcstrings").read_text())["strings"]

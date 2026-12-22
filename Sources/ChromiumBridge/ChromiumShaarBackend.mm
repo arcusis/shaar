@@ -1032,6 +1032,9 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     case SHAAR_EVENT_EXTENSION:
       if ([kind isEqualToString:@"installRequested"])
         [self receiveExtensionInstallEvent:event payload:payload profileID:profileID tabID:tabID];
+      else if ([kind isEqualToString:@"installDeclined"])
+        [self receiveExtensionInstallDeclined:payload profileID:profileID tabID:tabID
+                                     windowID:String(event->window_id)];
       else
         [self shaarSharedExtensionInstallEvent:kind payload:payload profileID:profileID];
       break;
@@ -2064,9 +2067,18 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
 }
 
 - (BOOL)printTabID:(NSString *)tabID windowID:(NSString *)windowID profileID:(NSString *)profileID {
-  if (!_symbols.tab_print) return NO;
-  shaar_tab *tab = [self selectedTabHandleForID:tabID windowID:windowID profileID:profileID];
-  if (!tab) return NO;
+  return [self printTabHandle:[self selectedTabHandleForID:tabID windowID:windowID
+                                                 profileID:profileID]];
+}
+
+- (BOOL)printPrivateTabID:(NSString *)tabID windowID:(NSString *)windowID
+                contextID:(NSString *)contextID {
+  return [self printTabHandle:[self selectedPrivateTabHandleForID:tabID windowID:windowID
+                                                        contextID:contextID]];
+}
+
+- (BOOL)printTabHandle:(shaar_tab *)tab {
+  if (!_symbols.tab_print || !tab) return NO;
   shaar_error error = EmptyError();
   return _symbols.tab_print(tab, &error) == SHAAR_OK;
 }
@@ -2078,11 +2090,27 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
             profileID:(NSString *)profileID
                 toURL:(NSURL *)fileURL
                format:(ARCSavePageFormat)format {
-  if (!_symbols.tab_save_page || !fileURL.isFileURL ||
+  return [self savePageTabHandle:[self selectedTabHandleForID:tabID windowID:windowID
+                                                    profileID:profileID]
+                           toURL:fileURL format:format];
+}
+
+- (BOOL)savePagePrivateTabID:(NSString *)tabID
+                    windowID:(NSString *)windowID
+                   contextID:(NSString *)contextID
+                       toURL:(NSURL *)fileURL
+                      format:(ARCSavePageFormat)format {
+  return [self savePageTabHandle:[self selectedPrivateTabHandleForID:tabID windowID:windowID
+                                                           contextID:contextID]
+                           toURL:fileURL format:format];
+}
+
+- (BOOL)savePageTabHandle:(shaar_tab *)tab toURL:(NSURL *)fileURL
+                   format:(ARCSavePageFormat)format {
+  if (!_symbols.tab_save_page || !tab || !fileURL.isFileURL ||
       (format != ARCSavePageFormatHTMLOnly && format != ARCSavePageFormatSingleFile)) return NO;
-  shaar_tab *tab = [self selectedTabHandleForID:tabID windowID:windowID profileID:profileID];
   const char *path = fileURL.fileSystemRepresentation;
-  if (!tab || !path) return NO;
+  if (!path) return NO;
   shaar_error error = EmptyError();
   return _symbols.tab_save_page(tab, shaar_bytes{path, strlen(path)},
                                 static_cast<shaar_save_page_format>(format), &error) == SHAAR_OK;
@@ -2869,6 +2897,23 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   request[@"tabID"] = tabID;
   request[@"windowID"] = windowID;
   self.onInstallRequest(request);
+}
+
+/// The engine ended a prompt before the app was asked, or before the user answered.
+- (void)receiveExtensionInstallDeclined:(NSDictionary *)payload profileID:(NSString *)profileID
+                                  tabID:(NSString *)tabID windowID:(NSString *)windowID {
+  NSString *reason = payload[@"reason"];
+  NSNumber *userGesture = payload[@"userGesture"];
+  NSString *requestID = payload[@"requestId"];
+  if (![payload[@"schemaVersion"] isEqual:@1] || ![reason isKindOfClass:NSString.class] ||
+      ![userGesture isKindOfClass:NSNumber.class] ||
+      (requestID && ![requestID isKindOfClass:NSString.class]) || !_shaarTabs[tabID] ||
+      ![profileID isEqualToString:_shaarTabProfiles[tabID]] ||
+      ![windowID isEqualToString:_shaarTabWindows[tabID]]) return;
+  os_log_error(ShaarRequestLog(), "Extension install declined by the engine: %{public}@", reason);
+  if (requestID) [_shaarInstallRequests removeObjectForKey:requestID];
+  if (self.onInstallDeclined)
+    self.onInstallDeclined(requestID, windowID, userGesture.boolValue);
 }
 
 /// The engine finds a declined request by ID and profile, so no tab is needed.

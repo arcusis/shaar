@@ -106,6 +106,70 @@ struct LocationQuestionTests {
     #expect(mac.returns.isEmpty)
   }
 
+  @Test(arguments: [0, 1, 2])
+  func aRepeatedStatusDoesNotClearTheAnswer(repetitions: Int) {
+    let mac = PretendMac()
+    defer { mac.cleanUp() }
+    for _ in 0...repetitions { mac.question.statusChanged(.denied) }
+    mac.question.cameForward(.question)
+    mac.shaarLeaves()
+    #expect(mac.returns == [mac.window])
+  }
+
+  /// macOS promises nothing when an app asks to become active.
+  @Test func shaarAsksThreeMoreTimesInTwoSecondsAndThenGivesUp() async {
+    let mac = PretendMac()
+    defer { mac.cleanUp() }
+    await mac.answer()
+    #expect(mac.returns == Array(repeating: mac.window, count: 4))
+    #expect(mac.pauses.count == 3)
+    #expect(mac.pauses.reduce(.zero, +) == .seconds(2))
+  }
+
+  @Test func aRepeatedStatusStartsNoSecondRow() async {
+    let mac = PretendMac()
+    defer { mac.cleanUp() }
+    await mac.answer { if $0 == 1 { mac.question.statusChanged(.denied) } }
+    #expect(mac.returns.count == 4)
+  }
+
+  enum End: CaseIterable {
+    case shaarIsActive, anotherAppIsActive, windowClosed, anotherSpace, newQuestion, quit
+    /// Shaar was active in between, and the question came forward again.
+    case shaarWasActive
+  }
+
+  @Test(arguments: End.allCases, [1, 2, 3])
+  func shaarAsksNoMoreOnce(end: End, pause: Int) async {
+    let mac = PretendMac()
+    defer { mac.cleanUp() }
+    await mac.answer { if $0 == pause { mac.happens(end) } }
+    #expect(mac.returns.count == pause)
+  }
+
+  /// A click goes elsewhere, and most shortcuts of macOS need a modifier key.
+  @Test(
+    arguments: [
+      CGEventType.leftMouseDown, .rightMouseDown, .otherMouseDown, .flagsChanged,
+    ], [1, 2, 3])
+  func shaarAsksNoMoreAfter(event: CGEventType, pause: Int) async {
+    let mac = PretendMac()
+    defer { mac.cleanUp() }
+    await mac.answer { if $0 == pause { mac.events[event, default: 0] += 1 } }
+    #expect(mac.returns.count == pause)
+  }
+
+  /// Somebody who types right after the answer is waiting for the keyboard.
+  @Test func typingDoesNotEndTheRequests() async {
+    let mac = PretendMac()
+    defer { mac.cleanUp() }
+    await mac.answer { _ in
+      mac.events[.keyDown, default: 0] += 1
+      mac.events[.keyUp, default: 0] += 1
+    }
+    #expect(mac.returns.count == 4)
+  }
+
   @Test func aDecisionFromEarlierIsNotAnAnswer() {
     let mac = PretendMac(status: .authorizedAlways)
     defer { mac.cleanUp() }
@@ -121,14 +185,23 @@ private final class PretendMac {
   let window = PretendWindow()
   private(set) var returns: [NSWindow] = []
   private(set) var question: LocationQuestion!
+  private(set) var pauses: [Duration] = []
+  var events: [CGEventType: UInt32] = [:]
   private let notifications = NotificationCenter()
   private var isActive = true
+  private var duringPause: (Int) -> Void = { _ in }
 
   init(status: CLAuthorizationStatus = .notDetermined) {
     question = LocationQuestion(
       notifications: notifications, isAppActive: { [unowned self] in isActive },
       keyWindow: { [unowned self] in isActive ? window : nil },
-      returnTo: { [unowned self] in returns.append($0) })
+      returnTo: { [unowned self] in returns.append($0) },
+      eventCount: { [unowned self] in events[$0, default: 0] },
+      pause: { [weak self] in
+        guard let self else { return }
+        pauses.append($0)
+        duringPause(pauses.count)
+      })
     question.observeShaar()
     question.statusChanged(status)
   }
@@ -137,6 +210,29 @@ private final class PretendMac {
     notifications.post(name: NSApplication.willResignActiveNotification, object: nil)
     isActive = false
     notifications.post(name: NSApplication.didResignActiveNotification, object: nil)
+  }
+
+  /// Answers the question and waits until Shaar asks no more. macOS never makes it active by itself.
+  func answer(duringPause: @escaping (Int) -> Void = { _ in }) async {
+    self.duringPause = duringPause
+    question.cameForward(.question)
+    shaarLeaves()
+    question.statusChanged(.denied)
+    await question.repeats?.value
+  }
+
+  func happens(_ end: LocationQuestionTests.End) {
+    switch end {
+    case .shaarIsActive: isActive = true
+    case .anotherAppIsActive: question.cameForward(.other)
+    case .windowClosed: window.onScreen = false
+    case .anotherSpace: window.onThisSpace = false
+    case .newQuestion: question.statusChanged(.notDetermined)
+    case .quit: question.stop()
+    case .shaarWasActive:
+      question.cameForward(.shaar)
+      question.cameForward(.question)
+    }
   }
 
   func shaarComesBack() {
@@ -152,6 +248,7 @@ private final class PretendMac {
 
 private final class PretendWindow: NSWindow {
   var onScreen = true
+  var onThisSpace = true
 
   init() {
     super.init(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
@@ -159,4 +256,5 @@ private final class PretendWindow: NSWindow {
   }
 
   override var isVisible: Bool { onScreen }
+  override var isOnActiveSpace: Bool { onThisSpace }
 }

@@ -320,6 +320,8 @@ final class BrowserEngine {
       }
       return navigated
     }
+    callbacks.onQuitRequested = { [weak self] in self?.saveWaitingVisits() }
+    callbacks.onHistoryClearing = { [weak self] in self?.forgetWaitingVisits(of: $0) }
     callbacks.onWindowClosed = { [weak self] quitting in
       guard let self else { return }
       for request in self.store?.externalAppRequests ?? [] {

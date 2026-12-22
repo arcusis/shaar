@@ -124,6 +124,8 @@ class WebKitTestRuntime: ARCChromiumRuntime {
     }
   }
 
+  override func quit() {}
+
   override func loadProfileID(_ profileID: String, completion: @escaping (Error?) -> Void) {
     completion(nil)
   }

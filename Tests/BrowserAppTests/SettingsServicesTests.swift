@@ -55,6 +55,23 @@ struct SettingsServicesTests {
 
     #expect(runtime.deletedURLs == ["https://one.example/"])
   }
+
+  @Test func theWindowsHearThatHistoryIsClearedBeforeItIsRead() async throws {
+    let runtime = HistoryClearRuntime(rows: [historyRow("https://one.example/")])
+    let state = BrowserSettingsState(
+      workspace: try BrowserWorkspaceStore(), preferences: BrowserPreferencesStore(),
+      runtime: runtime)
+    var heard: [(profileID: UUID, readBefore: Int)] = []
+    state.onClearHistory = { heard.append(($0, runtime.requestedLimits.count)) }
+    let profileID = UUID()
+
+    let clear = try #require(state.clearHistory)
+    try await clear(profileID)
+
+    #expect(heard.map(\.profileID) == [profileID])
+    #expect(heard.map(\.readBefore) == [0])
+    #expect(runtime.deletedURLs == ["https://one.example/"])
+  }
 }
 
 private func historyRow(_ address: String) -> [String: Any] {

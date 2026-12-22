@@ -46,6 +46,18 @@ struct WorkspaceQuitPersistenceTests {
     #expect(loaded?.windows.isEmpty == true)
   }
 
+  @Test func everyWindowHearsThatSettingsClearsTheHistory() throws {
+    let fixture = try QuitWorkspaceFixture()
+    defer { fixture.cleanUp() }
+    var heard: [UUID] = []
+    let window = BrowserRuntimeClient(windowID: "listener") { [] }
+    window.onHistoryClearing = { heard.append($0) }
+    try fixture.host.events.router.register(window)
+    let profileID = UUID()
+    try #require(fixture.host.settingsController).state.onClearHistory(profileID)
+    #expect(heard == [profileID])
+  }
+
   @Test func appKitCloseRetiresWindowBeforeSavedTabCanReload() throws {
     let fixture = try QuitWorkspaceFixture(additionalWindow: true)
     defer { fixture.cleanUp() }

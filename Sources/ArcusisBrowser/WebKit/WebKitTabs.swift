@@ -37,6 +37,7 @@ final class WebKitTabs {
   }
 
   var ids: Set<UUID> { Set(pages.keys) }
+  var openPages: [WebKitPage] { Array(pages.values) }
 
   func page(_ id: UUID?) -> WebKitPage? { id.flatMap { pages[$0] } }
 

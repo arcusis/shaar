@@ -478,6 +478,9 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
         }
         if deleted { self.removeWebKitStore(ofDeletedProfile: profileID) }
       })
+    settingsController?.setClearHistoryHandler { [weak self] in
+      self?.events.historyClearing(profileID: $0)
+    }
     settingsController?.setOpenSpaceHandler { [weak self] in self?.openSpaceFromSettings($0) }
     settingsController?.setAccountHandlers(
       connect: { [weak self] profile, option in

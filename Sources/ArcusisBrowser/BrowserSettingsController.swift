@@ -36,6 +36,7 @@ final class BrowserSettingsState {
   var onPrepareProfileDeletion: (UUID) async throws -> Void = { _ in }
   var onFinishProfileDeletion: (UUID, Bool) -> Void = { _, _ in }
   var onRestart: (() -> String?)?
+  var onClearHistory: (UUID) -> Void = { _ in }
 
   init(
     workspace: BrowserWorkspaceStore, preferences: BrowserPreferencesStore,
@@ -63,6 +64,14 @@ final class BrowserSettingsState {
     self.removeProfileDirectory = removeProfileDirectory
     self.downloadDirectorySettingsEnabled =
       downloadDirectorySettingsEnabled && applyDownloadDirectory != nil
+  }
+
+  var clearHistory: ((UUID) async throws -> Void)? {
+    guard let runtime else { return nil }
+    return { [onClearHistory] profileID in
+      onClearHistory(profileID)
+      try await SettingsHistory.clear(runtime: runtime, profileID: profileID)
+    }
   }
 
   var profiles: [BrowserSettingsProfile] {
@@ -482,9 +491,7 @@ private struct BrowserSettingsRoot: View {
       pageOrigin: { state.pageOrigin(for: $0) },
       selectedTabID: { state.selectedTabID(for: $0) },
       profileBackend: state.profileBackend,
-      clearHistory: state.runtime.map { runtime in
-        { profileID in try await SettingsHistory.clear(runtime: runtime, profileID: profileID) }
-      },
+      clearHistory: state.clearHistory,
       preferences: state.preferences,
       httpsOnlyModeEnabled: { state.preferences.httpsOnlyModeEnabled(for: $0) },
       onSetHttpsOnlyMode: { profileID, enabled in
@@ -559,6 +566,10 @@ final class BrowserSettingsController: NSObject {
 
   func setRestartHandler(_ handler: @escaping () -> String?) {
     state.onRestart = handler
+  }
+
+  func setClearHistoryHandler(_ handler: @escaping (UUID) -> Void) {
+    state.onClearHistory = handler
   }
 
   func setClosePrivateWindowsHandler(_ handler: @escaping (UUID) async throws -> Void) {

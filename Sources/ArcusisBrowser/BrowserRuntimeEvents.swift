@@ -361,7 +361,12 @@ final class BrowserRuntimeEvents {
   private func prepareForQuit() {
     guard !router.isQuitting else { return }
     router.prepareForQuit()
+    for client in router.clients { client.onQuitRequested?() }
     onQuitRequested?()
+  }
+
+  func historyClearing(profileID: UUID) {
+    for client in router.clients { client.onHistoryClearing?(profileID) }
   }
 
   private func tabClient(_ id: String) -> BrowserRuntimeClient? {

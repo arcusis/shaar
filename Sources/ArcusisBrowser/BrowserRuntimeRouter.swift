@@ -11,6 +11,10 @@ final class BrowserRuntimeClient {
   let windowID: String
   let profileIDs: () -> Set<String>
   var onWindowClosed: ((Bool) -> Void)?
+  /// Shaar is about to quit, and the engine still answers.
+  var onQuitRequested: (() -> Void)?
+  /// The history of this profile is about to be cleared.
+  var onHistoryClearing: ((UUID) -> Void)?
   var onNotice: ((String) -> Void)?
   var onInstallRequest: (([String: Any]) -> Void)?
   var onExtensionPopup: (([String: Any]) -> Void)?

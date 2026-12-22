@@ -136,6 +136,18 @@ extension BrowserEngine {
     }
   }
 
+  /// Once Shaar quits, the engine takes no more visits, and the pages close only after that.
+  func saveWaitingVisits() {
+    for page in webKitTabs.openPages { addToHistory(page.visits.takeWaiting(), of: page) }
+  }
+
+  /// A visit from before the history was cleared must not come back into it.
+  func forgetWaitingVisits(of profileID: UUID) {
+    for page in webKitTabs.openPages where page.profileID == profileID {
+      _ = page.visits.takeWaiting()
+    }
+  }
+
   /// Chromium keeps the history of both engines. Its import takes a visit with the time it had,
   /// and then Library and the address suggestions read the history again. The import needs one of
   /// its known sources, and the source does not show anywhere.

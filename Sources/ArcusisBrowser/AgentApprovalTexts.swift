@@ -249,6 +249,15 @@
       }
     }
 
+    func surroundings(_ surroundings: AgentTargetSurroundings) -> String {
+      let key =
+        switch surroundings.kind {
+        case .row: "In the row: “%@”"
+        case .dialog: "In the dialog: “%@”"
+        }
+      return ShellL10n.format(key, surroundings.text, language: language)
+    }
+
     func nameless(_ target: AgentActionTarget) -> String {
       target.role == "button"
         ? ShellL10n.string("A button without a name", language: language)

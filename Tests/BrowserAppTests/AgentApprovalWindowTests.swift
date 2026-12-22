@@ -438,6 +438,19 @@
       #expect(question.window.frame.height < 480)
     }
 
+    /// "Delete" alone does not say which mail.
+    @Test func theRowOfAButtonIsShown() {
+      func height(in surroundings: AgentTargetSurroundings?) -> CGFloat {
+        let target = AgentActionTarget(role: "button", label: "Delete", in: surroundings)
+        let question = shown(.action(Samples.action(.click, .delete, target: target)))
+        question.layOut()
+        return question.window.frame.height
+      }
+      let alone = height(in: nil)
+      #expect(height(in: AgentTargetSurroundings(.row, "Invoice")) > alone + 10)
+      #expect(height(in: AgentTargetSurroundings(.dialog, "Invoice")) > alone + 10)
+    }
+
     @Test func theSizeOfAFileKeepsItsOrder() {
       let file = AgentApprovalFileItem(path: "/Users/test/report.pdf", byteSize: 42_500)
       #expect(AgentApprovalTexts(language: .hebrew).size(file) == "\u{2068}42 kB\u{2069}")

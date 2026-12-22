@@ -131,6 +131,23 @@
             .fill, .credentialOrPayment, target: AgentActionTarget(role: "textbox", label: "Card")))
       ),
       ("13-many-files", manyFiles),
+      (
+        "14-row",
+        .action(
+          action(
+            .click, .delete,
+            target: AgentActionTarget(
+              role: "button", label: "Delete",
+              in: AgentTargetSurroundings(.row, "Dana Levi: Invoice for March, 12:40"))))
+      ),
+      (
+        "15-dialog",
+        .action(
+          action(
+            .click, .unlabeledControl, client: unverified,
+            target: AgentActionTarget(
+              role: "button", in: AgentTargetSurroundings(.dialog, "לעזוב את Example?"))))
+      ),
     ]
   }
 #endif

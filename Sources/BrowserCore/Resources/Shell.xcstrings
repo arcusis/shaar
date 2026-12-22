@@ -66,6 +66,8 @@
     "Link: “%@”": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Link: “⁨%@⁩”"}},"he":{"stringUnit":{"state":"translated","value":"קישור: ״⁨%@⁩״"}}}},
     "Field: “%@”": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Field: “⁨%@⁩”"}},"he":{"stringUnit":{"state":"translated","value":"שדה: ״⁨%@⁩״"}}}},
     "On the page: “%@”": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"On the page: “⁨%@⁩”"}},"he":{"stringUnit":{"state":"translated","value":"בדף: ״⁨%@⁩״"}}}},
+    "In the row: “%@”": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"In the row: “⁨%@⁩”"}},"he":{"stringUnit":{"state":"translated","value":"בשורה: ״⁨%@⁩״"}}}},
+    "In the dialog: “%@”": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"In the dialog: “⁨%@⁩”"}},"he":{"stringUnit":{"state":"translated","value":"בתיבת הדו־שיח: ״⁨%@⁩״"}}}},
     "A button without a name": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"A button without a name"}},"he":{"stringUnit":{"state":"translated","value":"כפתור ללא שם"}}}},
     "Something without a name": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Something without a name"}},"he":{"stringUnit":{"state":"translated","value":"משהו ללא שם"}}}},
     "Look at the page before you allow it.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Look at the page before you allow it."}},"he":{"stringUnit":{"state":"translated","value":"יש להסתכל בדף לפני האישור."}}}},

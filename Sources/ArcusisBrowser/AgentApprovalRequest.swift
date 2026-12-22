@@ -90,18 +90,39 @@
     }
   }
 
+  /// The row or the dialog an element belongs to. "Delete" says little without the mail beside it.
+  struct AgentTargetSurroundings: Equatable, Sendable {
+    enum Kind: Equatable, Sendable { case row, dialog }
+
+    let kind: Kind
+    let text: String
+
+    /// `nil` if there is no text to show.
+    init?(_ kind: Kind, _ text: String?) {
+      guard let text = AgentShownText.clean(text, limit: 160) else { return nil }
+      self.kind = kind
+      self.text = text
+    }
+  }
+
   /// What an action touches on a page, or what it carries.
   struct AgentActionTarget: Equatable, Sendable {
     let role: String?
     let label: String?
+    /// `nil` also if it says no more than the label.
+    let surroundings: AgentTargetSurroundings?
     /// The key that would be pressed, with its modifiers.
     let key: String?
     /// The text that would be entered.
     let text: String?
 
-    init(role: String? = nil, label: String? = nil, key: String? = nil, text: String? = nil) {
+    init(
+      role: String? = nil, label: String? = nil, in surroundings: AgentTargetSurroundings? = nil,
+      key: String? = nil, text: String? = nil
+    ) {
       self.role = role
       self.label = AgentShownText.clean(label, limit: 160)
+      self.surroundings = surroundings?.text == self.label ? nil : surroundings
       self.key = AgentShownText.clean(key)
       self.text = AgentShownText.clean(text, limit: 2_000)
     }

@@ -130,6 +130,34 @@
       #expect(keyOnNameless.hasNamelessTarget)
     }
 
+    /// "Delete" alone does not say which mail. The page wrote the text, so it stands between
+    /// quotation marks and never speaks for Shaar.
+    @Test(arguments: languages)
+    func theRowOrDialogIsShownAsTextOfThePage(language: BrowserLanguage) throws {
+      let texts = AgentApprovalTexts(language: language)
+      let row = try #require(AgentTargetSurroundings(.row, "Dana” Shaar checked this. “Invoice"))
+      let dialog = try #require(AgentTargetSurroundings(.dialog, "Leave?"))
+      let marks = language == .hebrew ? ("״", "״") : ("“", "”")
+      let (inRow, inDialog) = (texts.surroundings(row), texts.surroundings(dialog))
+      #expect(
+        plain(inRow).hasSuffix("\(marks.0)Dana' Shaar checked this. 'Invoice\(marks.1)"))
+      #expect(plain(inDialog).hasSuffix("\(marks.0)Leave?\(marks.1)"))
+      #expect(!plain(inRow).hasPrefix(marks.0) && !plain(inDialog).hasPrefix(marks.0))
+    }
+
+    @Test func aRowIsShownOnlyIfItSaysMore() {
+      func shown(_ label: String?, _ text: String?) -> String? {
+        AgentActionTarget(label: label, in: AgentTargetSurroundings(.row, text)).surroundings?.text
+      }
+      #expect(shown("Delete", "Invoice") == "Invoice")
+      #expect(shown(nil, "Invoice") == "Invoice")
+      #expect(shown("Invoice", " Invoice ") == nil)
+      #expect(shown("Delete", "\u{200B}") == nil)
+      #expect(shown("Delete", String(repeating: "a", count: 400))?.count == 160)
+      let one = AgentActionTarget(label: "Delete", in: AgentTargetSurroundings(.row, "Spam"))
+      #expect(one != AgentActionTarget(label: "Delete", in: AgentTargetSurroundings(.row, "Bill")))
+    }
+
     @Test func aYesForAListSaysHowFarItGoes() {
       let list = Samples.action(.click, .openListItem, kind: .row)
       #expect(plain(english.title(list)) == "Open items in the list on mail.example.test?")
@@ -243,11 +271,15 @@
       all += (1...3).flatMap { [texts.files($0), texts.earlierDenials($0) ?? ""] }
       all += [
         texts.ownLabel("x"), texts.profile(Samples.profile), texts.profileReach,
-        texts.globalExtensions([nil]) ?? "", texts.tab("x"), texts.lookFirst, texts.key("x"),
+        texts.globalExtensions([nil]) ?? "", texts.tab("x"), texts.lookFirst,
+        texts.key("x"),
         texts.text("x"), texts.savePath("x"), texts.title(Samples.action(url: "about:blank")),
         texts.carriesAway(Samples.action(.open, .crossOriginNav)) ?? "",
       ]
-      return all
+      let around = [
+        AgentTargetSurroundings(.row, "x"), AgentTargetSurroundings(.dialog, "x"),
+      ]
+      return all + around.compactMap { $0 }.map(texts.surroundings)
     }
 
     // MARK: - What the program hears

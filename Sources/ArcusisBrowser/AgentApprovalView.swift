@@ -250,6 +250,7 @@
       }
       Group {
         texts.element(request.target).map { Text($0).fontWeight(.semibold) }
+        request.target.surroundings.map { Text(texts.surroundings($0)) }
         request.target.key.map { Text(texts.key($0)) }
         request.target.text.map { Text(texts.text($0)) }
         request.savePath.map { Text(texts.savePath($0)) }

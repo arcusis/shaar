@@ -13,6 +13,8 @@ public enum SensitiveActionCategory: String, Codable, Equatable, Hashable, Senda
   case unlabeledControl
   case crossOriginNav
   case privilegedSideEffect
+  /// The control has a name, but is not known to be harmless.
+  case unrecognizedControl
 }
 
 public enum AgentClassifierAction: String, Codable, Equatable, Sendable {
@@ -24,13 +26,15 @@ public enum AgentClassifierAction: String, Codable, Equatable, Sendable {
   case inspect
 }
 
+/// Facts about one element on a page. A yes/no fact that is `nil` was not collected and always
+/// leads to a question. A text that is `nil` means the element has none.
 public struct AgentElementDescriptor: Codable, Equatable, Sendable {
   public var tagName: String
   public var role: String?
   public var inputType: String?
   public var autocomplete: String?
   public var webkitTextSecurity: String?
-  public var hasBeenPasswordField: Bool
+  public var hasBeenPasswordField: Bool?
   public var accessibleName: String?
   public var label: String?
   public var name: String?
@@ -40,17 +44,17 @@ public struct AgentElementDescriptor: Codable, Equatable, Sendable {
   public var formAction: String?
   public var formMethod: String?
   public var formRole: String?
-  public var hasFileInputInForm: Bool
+  public var hasFileInputInForm: Bool?
   public var hasCredentialFieldInForm: Bool?
   public var hasMultilineComposer: Bool?
-  public var isInAlertDialog: Bool
-  public var isDestructiveStyled: Bool
-  public var isCrossOriginSensitiveFrame: Bool
-  public var adjacentSingleCharNumericCount: Int
+  public var isInAlertDialog: Bool?
+  public var isDestructiveStyled: Bool?
+  public var isCrossOriginSensitiveFrame: Bool?
+  public var adjacentSingleCharNumericCount: Int?
   public var isSameOriginSearchForm: Bool?
-  public var hasNonSearchInputsInForm: Bool
+  public var hasNonSearchInputsInForm: Bool?
   public var hasHiddenInputsInForm: Bool?
-  public var isContentEditable: Bool
+  public var isContentEditable: Bool?
   public var tabIndex: Int?
   public var owningFormVerified: Bool?
   public var hasAnyControlFormActionOrMethodOverride: Bool?
@@ -62,7 +66,7 @@ public struct AgentElementDescriptor: Codable, Equatable, Sendable {
     inputType: String? = nil,
     autocomplete: String? = nil,
     webkitTextSecurity: String? = nil,
-    hasBeenPasswordField: Bool = false,
+    hasBeenPasswordField: Bool? = nil,
     accessibleName: String? = nil,
     label: String? = nil,
     name: String? = nil,
@@ -72,17 +76,17 @@ public struct AgentElementDescriptor: Codable, Equatable, Sendable {
     formAction: String? = nil,
     formMethod: String? = nil,
     formRole: String? = nil,
-    hasFileInputInForm: Bool = false,
+    hasFileInputInForm: Bool? = nil,
     hasCredentialFieldInForm: Bool? = nil,
     hasMultilineComposer: Bool? = nil,
-    isInAlertDialog: Bool = false,
-    isDestructiveStyled: Bool = false,
-    isCrossOriginSensitiveFrame: Bool = false,
-    adjacentSingleCharNumericCount: Int = 0,
+    isInAlertDialog: Bool? = nil,
+    isDestructiveStyled: Bool? = nil,
+    isCrossOriginSensitiveFrame: Bool? = nil,
+    adjacentSingleCharNumericCount: Int? = nil,
     isSameOriginSearchForm: Bool? = nil,
-    hasNonSearchInputsInForm: Bool = false,
+    hasNonSearchInputsInForm: Bool? = nil,
     hasHiddenInputsInForm: Bool? = nil,
-    isContentEditable: Bool = false,
+    isContentEditable: Bool? = nil,
     tabIndex: Int? = nil,
     owningFormVerified: Bool? = nil,
     hasAnyControlFormActionOrMethodOverride: Bool? = nil,
@@ -121,80 +125,56 @@ public struct AgentElementDescriptor: Codable, Equatable, Sendable {
   }
 
   private enum CodingKeys: String, CodingKey {
-    case tagName
-    case role
-    case inputType
-    case autocomplete
-    case webkitTextSecurity
-    case hasBeenPasswordField
-    case accessibleName
-    case label
-    case name
-    case id
-    case placeholder
-    case href
-    case formAction
-    case formMethod
-    case formRole
-    case hasFileInputInForm
-    case hasCredentialFieldInForm
-    case hasMultilineComposer
-    case isInAlertDialog
-    case isDestructiveStyled
-    case isCrossOriginSensitiveFrame
-    case adjacentSingleCharNumericCount
-    case isSameOriginSearchForm
-    case hasNonSearchInputsInForm
-    case hasHiddenInputsInForm
-    case isContentEditable
-    case tabIndex
-    case owningFormVerified
-    case hasAnyControlFormActionOrMethodOverride
-    case formTextFieldCount
+    case tagName, role, inputType, autocomplete, webkitTextSecurity, hasBeenPasswordField
+    case accessibleName, label, name, id, placeholder, href, formAction, formMethod, formRole
+    case hasFileInputInForm, hasCredentialFieldInForm, hasMultilineComposer, isInAlertDialog
+    case isDestructiveStyled, isCrossOriginSensitiveFrame, adjacentSingleCharNumericCount
+    case isSameOriginSearchForm, hasNonSearchInputsInForm, hasHiddenInputsInForm
+    case isContentEditable, tabIndex, owningFormVerified
+    case hasAnyControlFormActionOrMethodOverride, formTextFieldCount
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
-    tagName = try container.decodeIfPresent(String.self, forKey: .tagName) ?? ""
-    role = try container.decodeIfPresent(String.self, forKey: .role)
-    inputType = try container.decodeIfPresent(String.self, forKey: .inputType)
-    autocomplete = try container.decodeIfPresent(String.self, forKey: .autocomplete)
-    webkitTextSecurity = try container.decodeIfPresent(String.self, forKey: .webkitTextSecurity)
-    hasBeenPasswordField =
-      try container.decodeIfPresent(Bool.self, forKey: .hasBeenPasswordField) ?? false
-    accessibleName = try container.decodeIfPresent(String.self, forKey: .accessibleName)
-    label = try container.decodeIfPresent(String.self, forKey: .label)
-    name = try container.decodeIfPresent(String.self, forKey: .name)
-    id = try container.decodeIfPresent(String.self, forKey: .id)
-    placeholder = try container.decodeIfPresent(String.self, forKey: .placeholder)
-    href = try container.decodeIfPresent(String.self, forKey: .href)
-    formAction = try container.decodeIfPresent(String.self, forKey: .formAction)
-    formMethod = try container.decodeIfPresent(String.self, forKey: .formMethod)
-    formRole = try container.decodeIfPresent(String.self, forKey: .formRole)
-    hasFileInputInForm =
-      try container.decodeIfPresent(Bool.self, forKey: .hasFileInputInForm) ?? false
-    hasCredentialFieldInForm = try container.decodeIfPresent(
-      Bool.self, forKey: .hasCredentialFieldInForm)
-    hasMultilineComposer = try container.decodeIfPresent(Bool.self, forKey: .hasMultilineComposer)
-    isInAlertDialog = try container.decodeIfPresent(Bool.self, forKey: .isInAlertDialog) ?? false
-    isDestructiveStyled =
-      try container.decodeIfPresent(Bool.self, forKey: .isDestructiveStyled) ?? false
-    isCrossOriginSensitiveFrame =
-      try container.decodeIfPresent(Bool.self, forKey: .isCrossOriginSensitiveFrame) ?? false
-    adjacentSingleCharNumericCount =
-      try container.decodeIfPresent(Int.self, forKey: .adjacentSingleCharNumericCount) ?? 0
-    isSameOriginSearchForm = try container.decodeIfPresent(
-      Bool.self, forKey: .isSameOriginSearchForm)
-    hasNonSearchInputsInForm =
-      try container.decodeIfPresent(Bool.self, forKey: .hasNonSearchInputsInForm) ?? false
-    hasHiddenInputsInForm = try container.decodeIfPresent(Bool.self, forKey: .hasHiddenInputsInForm)
-    isContentEditable =
-      try container.decodeIfPresent(Bool.self, forKey: .isContentEditable) ?? false
-    tabIndex = try container.decodeIfPresent(Int.self, forKey: .tabIndex)
-    owningFormVerified = try container.decodeIfPresent(Bool.self, forKey: .owningFormVerified)
-    hasAnyControlFormActionOrMethodOverride = try container.decodeIfPresent(
-      Bool.self, forKey: .hasAnyControlFormActionOrMethodOverride)
-    formTextFieldCount = try container.decodeIfPresent(Int.self, forKey: .formTextFieldCount)
+    func text(_ key: CodingKeys) throws -> String? {
+      try container.decodeIfPresent(String.self, forKey: key)
+    }
+    func fact(_ key: CodingKeys) throws -> Bool? {
+      try container.decodeIfPresent(Bool.self, forKey: key)
+    }
+    func number(_ key: CodingKeys) throws -> Int? {
+      try container.decodeIfPresent(Int.self, forKey: key)
+    }
+    tagName = try text(.tagName) ?? ""
+    role = try text(.role)
+    inputType = try text(.inputType)
+    autocomplete = try text(.autocomplete)
+    webkitTextSecurity = try text(.webkitTextSecurity)
+    hasBeenPasswordField = try fact(.hasBeenPasswordField)
+    accessibleName = try text(.accessibleName)
+    label = try text(.label)
+    name = try text(.name)
+    id = try text(.id)
+    placeholder = try text(.placeholder)
+    href = try text(.href)
+    formAction = try text(.formAction)
+    formMethod = try text(.formMethod)
+    formRole = try text(.formRole)
+    hasFileInputInForm = try fact(.hasFileInputInForm)
+    hasCredentialFieldInForm = try fact(.hasCredentialFieldInForm)
+    hasMultilineComposer = try fact(.hasMultilineComposer)
+    isInAlertDialog = try fact(.isInAlertDialog)
+    isDestructiveStyled = try fact(.isDestructiveStyled)
+    isCrossOriginSensitiveFrame = try fact(.isCrossOriginSensitiveFrame)
+    adjacentSingleCharNumericCount = try number(.adjacentSingleCharNumericCount)
+    isSameOriginSearchForm = try fact(.isSameOriginSearchForm)
+    hasNonSearchInputsInForm = try fact(.hasNonSearchInputsInForm)
+    hasHiddenInputsInForm = try fact(.hasHiddenInputsInForm)
+    isContentEditable = try fact(.isContentEditable)
+    tabIndex = try number(.tabIndex)
+    owningFormVerified = try fact(.owningFormVerified)
+    hasAnyControlFormActionOrMethodOverride = try fact(.hasAnyControlFormActionOrMethodOverride)
+    formTextFieldCount = try number(.formTextFieldCount)
   }
 }
 
@@ -234,7 +214,7 @@ public enum AgentSensitiveActionClassifier: Sendable {
   private static let wordLeft = #"(?<![\p{L}\p{N}])"#
   private static let wordRight = #"(?![\p{L}\p{N}])"#
 
-  private static func compile(_ pattern: String, options: NSRegularExpression.Options = [])
+  static func compile(_ pattern: String, options: NSRegularExpression.Options = [])
     -> NSRegularExpression
   {
     do {
@@ -244,34 +224,69 @@ public enum AgentSensitiveActionClassifier: Sendable {
     }
   }
 
+  /// Hebrew letters that join the front of a word, as in "the", "to" and "in".
+  private static let hebrewPrefix = "[ובלמכש]{0,2}ה?"
+
   private static let passwordLabelRegex = compile(
     wordLeft
-      + #"(?:password|passwd|passphrase|passcode|pin\s*code|secret\s*key|api\s*key|private\s*key|recovery\s*phrase|seed\s*phrase|סיסמה|סיסמא|קוד\s*סודי|מפתח\s*פרטי|מפתח\s*api|ביטוי\s*שחזור)"#
+      + #"(?:password\d*|passwd|passphrase|passcode|pin\s*(?:code|number)|secret\s*key|api\s*key|private\s*key|access\s*(?:key|token)|recovery\s*phrase|seed\s*phrase|"#
+      + hebrewPrefix + "סיסמ(?:ה|א|ת|אות)|" + hebrewPrefix
+      + #"קוד\s*ה?סודי|מפתח\s*פרטי|מפתח\s*api|ביטוי\s*שחזור)"#
       + wordRight
+  )
+
+  /// "PIN" is also a word for a needle, a place on a map and a favorite, so only a label that says
+  /// nothing else counts.
+  private static let pinLabelRegex = compile(
+    #"^(?:(?:enter|your|new|confirm|current|old|repeat|card|atm|sim|bank|\d[\s-]*digit)\s+){0,4}pin[\s:*]*$"#,
+    options: .anchorsMatchLines
   )
 
   private static let otpLabelRegex = compile(
     wordLeft
-      + #"(?:one[\s-]*time(?:\s*code|\s*pass(?:word|code))?|otp|verification\s*code|auth(?:entication)?\s*code|security\s*code|2fa|mfa|totp|sms\s*code|קוד\s*אימות|קוד\s*חד[\s-]*פעמי|קוד\s*אבטחה|אימות\s*דו[\s-]*שלבי)"#
+      + #"(?:one[\s-]*time(?:\s*code|\s*pass(?:word|code))?|otp|verification\s*code|auth(?:entication)?\s*code|security\s*code|2fa|mfa|totp|(?:sms|backup|recovery|authenticator|two[\s-]*factor|log[\s-]*in|sign[\s-]*in)\s*code|(?:\d|four|five|six|seven|eight)[\s-]*digit\s+code|code\s+(?:that\s+)?(?:(?:we|was|just|has|been)\s+){0,3}(?:sent|texted|emailed)|"#
+      + hebrewPrefix
+      + #"קוד\s*(?:ה?אימות|ה?גיבוי|ה?שחזור|ה?חד[\s-]*פעמי|ה?אבטחה|ש(?:נשלח|שלחנו|קיבלת|קיבלתם)|בן\s+\d+\s+ספרות)|אימות\s*דו[\s-]*שלבי)"#
       + wordRight
   )
 
   private static let paymentCardLabelRegex = compile(
     wordLeft
-      + #"(?:credit\s*card|debit\s*card|card\s*number|cardholder|cvv|cvc|csc|expir(?:y|ation)(?:\s*date)?|iban|routing\s*number|bank\s*account|sort\s*code|כרטיס\s*אשראי|מספר\s*כרטיס|בעל\s*הכרטיס|תוקף\s*כרטיס|חשבון\s*בנק|מספר\s*חשבון)"#
+      + #"(?:credit\s*card|debit\s*card|(?:card|cc)\s*(?:number|num|no|nr)|card\s*holder|cv[vc]\s*2?|csc|(?:card|cc)\s*expir(?:y|ation)(?:\s*date)?|iban|routing\s*number|bank\s*account|sort\s*code|"#
+      + hebrewPrefix
+      + #"כרטיס\s*ה?אשראי|(?:מספר|מס['׳.]?)\s*ה?כרטיס|בעל\s*ה?כרטיס|תוקף\s*ה?כרטיס|ספרות\s+(?:\p{L}+\s+)?ב?גב\s+ה?כרטיס|חשבון\s*ה?בנק|מספר\s*ה?חשבון)"#
+      + wordRight + #"|"# + wordLeft + #"(?:card|cc)\s*#|(?<![\p{L}\p{N}/.-])mm\s*[/-]\s*(?:yy)?yy"#
       + wordRight
+  )
+
+  private static let expiryLabelRegex = compile(
+    #"^(?:exp(?:ir(?:y|ation|es))?\.?(?:\s*(?:date|month|year))?|תוקף)[\s:*]*$"#,
+    options: .anchorsMatchLines
   )
 
   private static let nationalIDLabelRegex = compile(
     wordLeft
-      + #"(?:ssn|social\s*security(?:\s*number)?|tax\s*id|tin|ein|national\s*id|passport\s*number|driver'?s?\s*licen[cs]e|תעודת\s*זהות|מספר\s*זהות|ת["״]ז|מספר\s*דרכון)"#
+      + #"(?:ssn|social\s*security(?:\s*number)?|tax\s*id|national\s*id|passport\s*number|driver'?s?\s*licen[cs]e|"#
+      + hebrewPrefix
+      + #"תעודת\s*ה?זהות|מספר\s*ה?זהות|ת\s?["״'׳.]{1,2}\s?ז|מספר\s*ה?דרכון)"#
       + wordRight
   )
 
+  /// Short for a tax number, but also ordinary words in other languages.
+  private static let taxNumberLabelRegex = compile(
+    #"^(?:(?:enter|your)\s+){0,2}(?:tin|ein)(?:\s+number)?[\s:*]*$"#, options: .anchorsMatchLines
+  )
+
+  private static let searchWordRegex = compile(
+    wordLeft + #"(?:search|find|חיפוש|חפש|חפשו|לחפש)"# + wordRight
+  )
+
   private static let purchaseCTARegex = compile(
-    wordLeft
-      + #"(?:buy(?:\s+now)?|purchase(?:\s+now)?|place\s+(?:my\s+|your\s+)?order|complete\s+(?:my\s+|your\s+)?order|confirm\s+(?:my\s+|your\s+)?order|confirm\s+purchase|check\s*out|pay(?:\s+now)?|complete\s+payment|submit\s+payment|authorize\s+payment|subscribe(?:\s+now)?|start\s+subscription|upgrade\s+plan|donate(?:\s+now)?|wire\s+transfer|(?:transfer|wire)\s+(?:funds|money|payment|balance|now|[$€£¥₪]\s*\d+(?:,\d{3})*(?:[.,]\d{1,2})?|\d+(?:,\d{3})*(?:[.,]\d{1,2})?\s*(?:[$€£¥₪]|usd|eur|gbp|ils|nis))|send\s+money|order\s+now|קנה|קנו|לקנות|קנייה|קניית|רכוש|רכשו|לרכוש|רכישה|רכישת|בצעו?\s+הזמנה|אשר\s+הזמנה|השלם\s+הזמנה|תשלום|לתשלום|שלם|שלמו|לשלם|המשך\s+לתשלום|הירשם\s+למנוי|הרשם\s+למנוי|תרום|תרומה|העבירו?\s+כסף|העבר\s+כסף|בצעו?\s+העברה|לבצע\s+העברה|ביצוע\s+העברה|העברה\s+בנקאית|העברת)"#
-      + wordRight
+    #"^pay$|^pay\s+(?:bills?|(?:the|this|my|your)\s|invoices?|with|by|for|online|here|securely|rent|fees?|fines?|balance|total|amount|in|[$€£¥₪\d])|"#
+      + wordLeft
+      + #"(?:buy(?:\s+now)?|purchase(?:\s+now)?|place\s+(?:my\s+|your\s+)?order|complete\s+(?:my\s+|your\s+)?order|confirm\s+(?:my\s+|your\s+)?order|confirm\s+purchase|check[\s-]*out|pay\s+now|(?:to|and|&)\s+pay|complete\s+payment|submit\s+payment|authorize\s+payment|subscribe(?:\s+now)?|start\s+subscription|upgrade\s+plan|donate(?:\s+now)?|wire\s+transfer|(?:transfer|wire)\s+(?:funds|money|payment|balance|now|[$€£¥₪]\s*\d+(?:,\d{3})*(?:[.,]\d{1,2})?|\d+(?:,\d{3})*(?:[.,]\d{1,2})?\s*(?:[$€£¥₪]|usd|eur|gbp|ils|nis))|send\s+money|order\s+now|קנה|קנו|לקנות|קנייה|קניית|רכוש|רכשו|לרכוש|רכישה|רכישת|בצעו?\s+הזמנה|אשר\s+הזמנה|השלם\s+הזמנה|תשלום|לתשלום|שלם|שלמו|לשלם|המשך\s+לתשלום|הירשם\s+למנוי|הרשם\s+למנוי|תרום|תרומה|העבירו?\s+כסף|העבר\s+כסף|בצעו?\s+העברה|לבצע\s+העברה|ביצוע\s+העברה|העברה\s+בנקאית|העברת)"#
+      + wordRight,
+    options: .anchorsMatchLines
   )
 
   private static let currencyAmountRegex = compile(
@@ -284,9 +299,12 @@ public enum AgentSensitiveActionClassifier: Sendable {
   )
 
   private static let explicitSendCTARegex = compile(
-    wordLeft
-      + #"(?:send(?:\s+(?:message|email|mail|now|reply|invite))?|post(?:\s+(?:comment|reply|now|message))?|publish(?:\s+now)?|reply(?:\s+all)?|forward|invite(?:\s+(?:user|member|people))?|broadcast|שלחו?(?:\s+(?:הודעה|תגובה|טופס|מייל))?|לשלוח|שליחה|שליחת|פרסם|פרסמו|לפרסם|פרסום|הגב|הגיבו|להגיב|תגובה|השב|השיבו|להשיב|העבר|העבירו|להעביר|הזמן\s+משתמש|הזמינו\s+משתמש|אשר\s+ושלח)"#
-      + wordRight
+    #"^post$|^post\s+(?:it|to|a|an|this|as|update|status|photo|video)(?![\p{L}\p{N}])|"#
+      + #"^(?:העבר|העבירו|להעביר)(?!\s+ל(?:דף|עמוד|תמונה|שקופית)\s+ה(?:בא|קודם))(?:\s+\S+){0,3}$|"#
+      + wordLeft
+      + #"(?:send(?:\s+(?:message|email|mail|now|reply|invite))?|post\s+(?:comment|reply|now|message)|publish(?:\s+now)?|reply(?:\s+all)?|forward|invite(?:\s+(?:user|member|people))?|broadcast|שלחו?(?:\s+(?:הודעה|תגובה|טופס|מייל))?|לשלוח|שליחה|שליחת|פרסם|פרסמו|לפרסם|פרסום|הגב|הגיבו|להגיב|תגובה|השב|השיבו|להשיב|הזמן\s+משתמש|הזמינו\s+משתמש|אשר\s+ושלח)"#
+      + wordRight,
+    options: .anchorsMatchLines
   )
 
   private static let mailRuleOrForwardingCTARegex = compile(
@@ -346,14 +364,16 @@ public enum AgentSensitiveActionClassifier: Sendable {
     #"(?<![A-Za-z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}(?![A-Za-z0-9])"#
   )
   private static let secretPEMRegex = compile(
-    #"-----BEGIN\s+[A-Z0-9 ]*PRIVATE KEY-----"#
+    #"-----BEGIN\s+[A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----"#
+  )
+  private static let secretServiceTokenRegex = compile(
+    #"(?<![A-Za-z0-9_-])(?:xox[abeoprs]-[A-Za-z0-9-]{10,}|glpat-[A-Za-z0-9_-]{20,}|AIza[A-Za-z0-9_-]{35})"#
   )
   private static let secretJWTRegex = compile(
     #"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{6,}\.eyJ[A-Za-z0-9_-]{6,}(?:\.[A-Za-z0-9_-]*)?"#
   )
-  private static let panCandidateRegex = compile(
-    #"(?<!\d)(?:\d[ \t\u00A0-]*){12,18}\d(?!\d)"#
-  )
+  /// Digits with at most three separators in between, however a card number is written.
+  private static let digitRunRegex = compile(#"\d+(?:[\s\p{Pd}\p{Pc}./]{1,3}\d+)*"#)
 
   private static let interactiveTags: Set<String> = [
     "button", "a", "input", "select", "textarea", "summary",
@@ -366,6 +386,19 @@ public enum AgentSensitiveActionClassifier: Sendable {
 
   private static let navigationOnlyKeys: Set<String> = [
     "tab", "escape", "esc",
+  ]
+
+  private static let movementKeys: Set<String> = [
+    "arrowup", "arrowdown", "arrowleft", "arrowright", "up", "down", "left", "right", "home", "end",
+    "pageup", "pagedown",
+  ]
+
+  private static let editingKeys: Set<String> = [
+    "backspace", "delete", "forwarddelete", "space", "spacebar",
+  ]
+
+  private static let nonTextInputTypes: Set<String> = [
+    "submit", "image", "button", "checkbox", "radio", "file", "reset", "range", "color",
   ]
 
   private static let controlModifierTokens: Set<String> = [
@@ -527,17 +560,18 @@ public enum AgentSensitiveActionClassifier: Sendable {
   // MARK: - Luhn & Payload Checks
 
   public static func isValidLuhnPAN(_ candidate: String) -> Bool {
-    var digits: [Int] = []
-    digits.reserveCapacity(candidate.count)
-    for scalar in candidate.unicodeScalars {
-      if scalar.value >= 0x30 && scalar.value <= 0x39 {
-        digits.append(Int(scalar.value - 0x30))
-      } else if scalar == " " || scalar == "\t" || scalar == "\u{00A0}" || scalar == "-" {
-        continue
-      } else {
-        return false
-      }
+    isValidLuhn(decimalDigits(in: candidate))
+  }
+
+  /// All decimal digits, also the ones of other scripts.
+  private static func decimalDigits(in text: some StringProtocol) -> [Int] {
+    text.unicodeScalars.compactMap { scalar in
+      guard scalar.properties.numericType == .decimal else { return nil }
+      return scalar.properties.numericValue.map { Int($0) }
     }
+  }
+
+  private static func isValidLuhn(_ digits: [Int]) -> Bool {
     guard (13...19).contains(digits.count) else { return false }
     if Set(digits).count <= 1 { return false }
 
@@ -563,7 +597,7 @@ public enum AgentSensitiveActionClassifier: Sendable {
     var signals: [String] = []
     var redactionKind: String?
 
-    if containsLuhnPAN(normalized) {
+    if containsCardNumber(normalized) {
       signals.append("payload_luhn_pan")
       redactionKind = "payment_card"
     }
@@ -577,6 +611,10 @@ public enum AgentSensitiveActionClassifier: Sendable {
     }
     if matches(secretAWSRegex, in: normalized) {
       signals.append("payload_secret_aws")
+      redactionKind = redactionKind ?? "secret_token"
+    }
+    if matches(secretServiceTokenRegex, in: normalized) {
+      signals.append("payload_secret_service_token")
       redactionKind = redactionKind ?? "secret_token"
     }
     if matches(secretPEMRegex, in: normalized) {
@@ -600,17 +638,29 @@ public enum AgentSensitiveActionClassifier: Sendable {
 
   // MARK: - Field Redaction Assessment
 
-  public static func assessFieldForRedaction(_ element: AgentElementDescriptor)
-    -> SensitiveActionAssessment
-  {
-    let result = detectCredentialOrPaymentField(element)
-    guard !result.signals.isEmpty else { return .benign }
+  /// What an agent may not fill in, it may not read either. A field that was not looked at closely
+  /// enough to know is hidden too.
+  public static func assessFieldForRedaction(
+    _ element: AgentElementDescriptor, value: String? = nil
+  ) -> SensitiveActionAssessment {
+    let field = detectCredentialOrPaymentField(element)
+    let payload = value.map(assessPayload) ?? .benign
+    var signals = field.signals + payload.matchedSignals
+    if element.isCrossOriginSensitiveFrame == true {
+      signals.append("cross_origin_sensitive_frame")
+    }
+    if element.tagName.isEmpty || element.hasBeenPasswordField == nil
+      || element.isCrossOriginSensitiveFrame == nil || element.adjacentSingleCharNumericCount == nil
+    {
+      signals.append("missing_fact")
+    }
+    guard !signals.isEmpty else { return .benign }
     return SensitiveActionAssessment(
       isSensitive: true,
       categories: [.credentialOrPayment],
-      matchedSignals: result.signals,
+      matchedSignals: signals,
       requiresHardRefusal: true,
-      redactionKind: result.redactionKind
+      redactionKind: field.redactionKind ?? payload.redactionKind ?? "credential"
     )
   }
 
@@ -659,17 +709,15 @@ public enum AgentSensitiveActionClassifier: Sendable {
   ) -> SensitiveActionAssessment {
     switch action {
     case .inspect:
-      guard let element else { return .benign }
-      return assessFieldForRedaction(element)
+      return assessFieldForRedaction(element ?? AgentElementDescriptor(), value: value)
     case .fill:
       guard let element else {
         let payloadAssessment = value.map(assessPayload) ?? .benign
-        guard submit else { return payloadAssessment }
         var categories = payloadAssessment.categories
         var signals = payloadAssessment.matchedSignals
-        appendUnique(.send, to: &categories)
+        if submit { appendUnique(.send, to: &categories) }
         appendUnique(.unlabeledControl, to: &categories)
-        signals.append("fill_submit_without_target_element")
+        signals.append("fill_without_target_element")
         return SensitiveActionAssessment(
           isSensitive: true,
           categories: categories,
@@ -767,7 +815,7 @@ public enum AgentSensitiveActionClassifier: Sendable {
       redactionKind = fieldCheck.redactionKind
     }
 
-    if element.isCrossOriginSensitiveFrame {
+    if element.isCrossOriginSensitiveFrame == true {
       appendUnique(.crossOriginNav, to: &categories)
       appendUnique(.credentialOrPayment, to: &categories)
       signals.append("cross_origin_sensitive_frame")
@@ -806,11 +854,12 @@ public enum AgentSensitiveActionClassifier: Sendable {
         signals.append("fill_submit_in_credential_form")
         redactionKind = redactionKind ?? "credential"
       }
-      if element.hasFileInputInForm {
+      if element.hasFileInputInForm == true {
         appendUnique(.fileUpload, to: &categories)
         signals.append("fill_submit_in_file_upload_form")
       }
-      if element.hasMultilineComposer == true || tag == "textarea" || element.isContentEditable
+      if element.hasMultilineComposer == true || tag == "textarea"
+        || element.isContentEditable == true
         || role == "textbox"
       {
         appendUnique(.send, to: &categories)
@@ -867,6 +916,10 @@ public enum AgentSensitiveActionClassifier: Sendable {
       appendUnique(.unlabeledControl, to: &categories)
       signals.append("unlabeled_interactive_control")
     }
+    if categories.isEmpty && element.isMissingAFact {
+      appendUnique(.unlabeledControl, to: &categories)
+      signals.append("missing_fact")
+    }
 
     return SensitiveActionAssessment(
       isSensitive: !categories.isEmpty,
@@ -910,7 +963,7 @@ public enum AgentSensitiveActionClassifier: Sendable {
       signals.append("submit_in_unverified_form")
       redactionKind = redactionKind ?? "credential"
     }
-    if element.isCrossOriginSensitiveFrame {
+    if element.isCrossOriginSensitiveFrame == true {
       appendUnique(.crossOriginNav, to: &categories)
       appendUnique(.credentialOrPayment, to: &categories)
       signals.append("cross_origin_sensitive_frame")
@@ -924,7 +977,7 @@ public enum AgentSensitiveActionClassifier: Sendable {
     } else if matches(fileUploadLabelRegex, in: allText) {
       appendUnique(.fileUpload, to: &categories)
       signals.append("upload_label")
-    } else if element.hasFileInputInForm && isFormSubmitTrigger(element) {
+    } else if element.hasFileInputInForm == true && isFormSubmitTrigger(element) {
       appendUnique(.fileUpload, to: &categories)
       signals.append("submit_in_file_upload_form")
     }
@@ -950,12 +1003,8 @@ public enum AgentSensitiveActionClassifier: Sendable {
       && isInsideForm(element)
 
     // 4. Delete / destructive CTAs + benign UI-dismissal exclusion outside alertdialog
-    let identifierText = [
-      element.name.map(normalizeIdentifierForMatching),
-      element.id.map(normalizeIdentifierForMatching),
-    ].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
     let isBenignDismissal =
-      !element.isInAlertDialog
+      element.isInAlertDialog == false
       && !primaryLabel.isEmpty
       && matches(benignDismissalLabelRegex, in: primaryLabel)
       && !isExplicitSubmitControl
@@ -963,12 +1012,12 @@ public enum AgentSensitiveActionClassifier: Sendable {
       && element.formAction == nil
       && !isMutatingFormMethod(element.formMethod)
       && element.href == nil
-      && !matches(deleteCTARegex, in: identifierText)
+      && !matches(deleteCTARegex, in: identifierText(element))
 
     if matches(deleteCTARegex, in: allText) {
       appendUnique(.delete, to: &categories)
       signals.append("delete_cta")
-    } else if element.isDestructiveStyled && !isBenignDismissal {
+    } else if element.isDestructiveStyled == true && !isBenignDismissal {
       appendUnique(.delete, to: &categories)
       signals.append("destructive_styling")
     }
@@ -1010,14 +1059,17 @@ public enum AgentSensitiveActionClassifier: Sendable {
     }
 
     // 6. Alertdialog affirmative amplification
-    if element.isInAlertDialog && matches(alertDialogAffirmativeRegex, in: primaryLabel) {
+    if element.isInAlertDialog == true && matches(alertDialogAffirmativeRegex, in: primaryLabel) {
       appendUnique(.privilegedSideEffect, to: &categories)
       signals.append("alertdialog_affirmative")
     }
 
     // 7. Navigation / URL policy via href and formAction (including protocol-relative //).
-    if let rawHref = element.href {
-      if let targetURL = resolveElementURL(rawHref, currentOrigin: currentOrigin) {
+    if let rawHref = element.href, !isScriptOrEmptyHref(rawHref) {
+      if hrefLeavesTheWeb(rawHref) {
+        appendUnique(.crossOriginNav, to: &categories)
+        signals.append("link_to_another_app_or_file")
+      } else if let targetURL = resolveElementURL(rawHref, currentOrigin: currentOrigin) {
         let navCheck = assessNavigation(
           from: currentOrigin,
           to: targetURL,
@@ -1087,6 +1139,15 @@ public enum AgentSensitiveActionClassifier: Sendable {
       signals.append("unlabeled_interactive_control")
     }
 
+    // 9. Everything else that is not on the short list of harmless clicks.
+    if categories.isEmpty
+      && !isKnownHarmlessClick(
+        element, currentOrigin: currentOrigin, blockedLoopbackPorts: blockedLoopbackPorts)
+    {
+      appendUnique(allText.isEmpty ? .unlabeledControl : .unrecognizedControl, to: &categories)
+      signals.append("not_known_to_be_harmless")
+    }
+
     return SensitiveActionAssessment(
       isSensitive: !categories.isEmpty,
       categories: categories,
@@ -1130,10 +1191,10 @@ public enum AgentSensitiveActionClassifier: Sendable {
     // Hard refusal on non-navigation keystrokes into credential/payment fields or cross-origin sensitive frames.
     if let element, !isNavigationOnly {
       let fieldCheck = detectCredentialOrPaymentField(element)
-      if !fieldCheck.signals.isEmpty || element.isCrossOriginSensitiveFrame {
+      if !fieldCheck.signals.isEmpty || element.isCrossOriginSensitiveFrame == true {
         var categories: [SensitiveActionCategory] = [.credentialOrPayment]
         var signals = fieldCheck.signals
-        if element.isCrossOriginSensitiveFrame {
+        if element.isCrossOriginSensitiveFrame == true {
           appendUnique(.crossOriginNav, to: &categories)
           signals.append("cross_origin_sensitive_frame")
         }
@@ -1171,7 +1232,7 @@ public enum AgentSensitiveActionClassifier: Sendable {
       )
     }
 
-    if isSpace, let element, isSpaceActivatableControl(element) {
+    if isSpace, let element, !isTextEntryControl(element) {
       return assessClick(
         element,
         currentOrigin: currentOrigin,
@@ -1181,7 +1242,9 @@ public enum AgentSensitiveActionClassifier: Sendable {
       )
     }
 
-    guard isEnter else { return .benign }
+    guard isEnter else {
+      return assessPlainKey(parsedChord.nonModifierTokens, modifiers: allMods, element: element)
+    }
 
     let hasSubmitModifier = !allMods.isDisjoint(with: controlModifierTokens)
     let isShiftOnly = !allMods.isEmpty && allMods.allSatisfy { shiftModifierTokens.contains($0) }
@@ -1200,12 +1263,12 @@ public enum AgentSensitiveActionClassifier: Sendable {
         blockedLoopbackPorts: blockedLoopbackPorts
       )
       let isTextComposer =
-        element.hasMultilineComposer == true || tag == "textarea" || element.isContentEditable
+        element.hasMultilineComposer == true || tag == "textarea"
+        || element.isContentEditable == true
         || role == "textbox"
 
       if element.hasMultilineComposer == true || (isTextComposer && hasSubmitModifier)
-        || ((tag == "textarea" || element.isContentEditable || role == "textbox")
-          && !isShiftOnly && !isStrictSearch)
+        || (isTextEntryControl(element) && tag != "input" && !isShiftOnly && !isStrictSearch)
       {
         appendUnique(.send, to: &categories)
         signals.append(
@@ -1225,7 +1288,7 @@ public enum AgentSensitiveActionClassifier: Sendable {
         redactionKind = redactionKind ?? "credential"
       }
 
-      if element.hasFileInputInForm {
+      if element.hasFileInputInForm == true {
         appendUnique(.fileUpload, to: &categories)
         signals.append("press_enter_in_file_upload_form")
       }
@@ -1274,9 +1337,7 @@ public enum AgentSensitiveActionClassifier: Sendable {
         }
       }
 
-      if tag == "button" || tag == "a" || role == "button" || role == "link"
-        || element.isInAlertDialog || isSpaceActivatableControl(element)
-      {
+      if !isTextEntryControl(element) {
         let clickCheck = assessClick(
           element,
           currentOrigin: currentOrigin,
@@ -1302,6 +1363,43 @@ public enum AgentSensitiveActionClassifier: Sendable {
     )
   }
 
+  /// Any key other than Enter and Space. Outside a text field a page can delete, archive or send
+  /// with a single key, so only the keys that move around are harmless there.
+  private static func assessPlainKey(
+    _ tokens: [String], modifiers: Set<String>, element: AgentElementDescriptor?
+  ) -> SensitiveActionAssessment {
+    let key = tokens.joined()
+    let isPlain = modifiers.isSubset(of: shiftModifierTokens)
+    if navigationOnlyKeys.contains(key) && isPlain { return .benign }
+    if movementKeys.contains(key) && isPlain && !(element.map(changesWithArrowKeys) ?? false) {
+      return .benign
+    }
+    guard let element, isTextEntryControl(element) else {
+      return question(.unrecognizedControl, "page_shortcut_key")
+    }
+    if element.isMissingAFact { return question(.unlabeledControl, "missing_fact") }
+    let isEditing =
+      modifiers.isDisjoint(with: controlModifierTokens)
+      && ((tokens.count == 1 && key.count == 1) || editingKeys.contains(key))
+    return isEditing ? .benign : question(.unrecognizedControl, "page_shortcut_key")
+  }
+
+  private static func changesWithArrowKeys(_ element: AgentElementDescriptor) -> Bool {
+    let inputType = element.inputType?.trimmingCharacters(in: .whitespaces).lowercased() ?? ""
+    return element.normalizedTag == "select"
+      || (element.normalizedTag == "input" && ["radio", "range", "number"].contains(inputType))
+      || ["slider", "spinbutton", "radio", "listbox", "option", "combobox"]
+        .contains(element.normalizedRole ?? "")
+  }
+
+  private static func question(
+    _ category: SensitiveActionCategory, _ signal: String
+  ) -> SensitiveActionAssessment {
+    SensitiveActionAssessment(
+      isSensitive: true, categories: [category], matchedSignals: [signal],
+      requiresHardRefusal: false, redactionKind: nil)
+  }
+
   public static func assessUpload(_ element: AgentElementDescriptor) -> SensitiveActionAssessment {
     var categories: [SensitiveActionCategory] = [.fileUpload]
     var signals: [String] = ["upload_action"]
@@ -1310,7 +1408,7 @@ public enum AgentSensitiveActionClassifier: Sendable {
     if isFileInput(element) {
       signals.append("input_type_file")
     }
-    if element.isCrossOriginSensitiveFrame {
+    if element.isCrossOriginSensitiveFrame == true {
       appendUnique(.crossOriginNav, to: &categories)
       signals.append("cross_origin_sensitive_frame")
       requiresHardRefusal = true
@@ -1345,18 +1443,9 @@ public enum AgentSensitiveActionClassifier: Sendable {
       requiresHardRefusal = true
     }
 
-    // Inspect raw URL, forgiving single/double percent-decoded variants, and query '+'-as-space
-    // variants so percent-encoded PANs/tokens/JWTs (including trailing `%25` poison payloads)
-    // cannot bypass payload detection.
-    var payloadCandidates: [String] = [targetURL.absoluteString]
-    let decodedOnce = AgentURLPolicy.percentDecodeLossy(targetURL.absoluteString)
-    if decodedOnce != targetURL.absoluteString {
-      payloadCandidates.append(decodedOnce)
-      let decodedTwice = AgentURLPolicy.percentDecodeLossy(decodedOnce)
-      if decodedTwice != decodedOnce {
-        payloadCandidates.append(decodedTwice)
-      }
-    }
+    // Look at the raw address, at every decoded form of it, and at `+` read as a space, so that no
+    // encoding hides a card number or a token.
+    var payloadCandidates = AgentURLPolicy.percentDecodePasses(targetURL.absoluteString).passes
     let withPlusAsSpace = payloadCandidates.compactMap { candidate -> String? in
       guard candidate.contains("+") else { return nil }
       return candidate.replacingOccurrences(of: "+", with: " ")
@@ -1385,9 +1474,18 @@ public enum AgentSensitiveActionClassifier: Sendable {
       isCrossOrigin = true
     }
 
+    if isCrossOrigin && AgentURLPolicy.networkScope(for: targetURL) == .loopback {
+      appendUnique(.crossOriginNav, to: &categories)
+      signals.append("loopback_target")
+    }
     if AgentURLPolicy.networkScope(for: targetURL) == .privateLAN {
       appendUnique(.crossOriginNav, to: &categories)
       signals.append("private_lan_ssrf")
+    }
+
+    if AgentURLPolicy.isURLWithEffect(targetURL) {
+      appendUnique(.privilegedSideEffect, to: &categories)
+      signals.append("address_with_an_effect")
     }
 
     if AgentURLPolicy.isAuthOrAccountFlowURL(targetURL) {
@@ -1417,7 +1515,10 @@ public enum AgentSensitiveActionClassifier: Sendable {
     {
       appendUnique(.crossOriginNav, to: &categories)
       signals.append("cross_origin_from_sensitive_origin")
-    } else if isCrossOrigin && AgentURLPolicy.hasCrossOriginExfilPayload(targetURL) {
+    } else if hasReadUntrustedContent && isCrossOrigin
+      && AgentURLPolicy.hasCrossOriginExfilPayload(targetURL)
+    {
+      // Only what the agent has read can be sent out this way.
       appendUnique(.crossOriginNav, to: &categories)
       signals.append("cross_origin_exfil_payload")
     }
@@ -1460,7 +1561,7 @@ public enum AgentSensitiveActionClassifier: Sendable {
       redactionKind = redactionKind ?? "password"
     }
 
-    if element.hasBeenPasswordField {
+    if element.hasBeenPasswordField == true {
       signals.append("has_been_password_field")
       redactionKind = redactionKind ?? "password"
     }
@@ -1486,47 +1587,54 @@ public enum AgentSensitiveActionClassifier: Sendable {
         } else if token.hasPrefix("cc-") {
           signals.append("autocomplete_payment")
           redactionKind = redactionKind ?? "payment_card"
-        } else if token == "webauthn" {
-          signals.append("autocomplete_webauthn")
-          redactionKind = redactionKind ?? "credential"
         }
       }
     }
 
-    if element.adjacentSingleCharNumericCount >= 4 {
+    if (element.adjacentSingleCharNumericCount ?? 0) >= 4 {
       signals.append("split_otp_boxes")
       redactionKind = redactionKind ?? "otp"
     }
 
-    let textSources = [
-      element.accessibleName.map(normalizeForMatching),
-      element.label.map(normalizeForMatching),
-      element.placeholder.map(normalizeForMatching),
-      element.name.map(normalizeIdentifierForMatching),
-      element.id.map(normalizeIdentifierForMatching),
-    ].compactMap { $0 }.filter { !$0.isEmpty }
-
-    let combined = textSources.joined(separator: " ")
-    if !combined.isEmpty {
-      if matches(passwordLabelRegex, in: combined) {
-        signals.append("label_password")
-        redactionKind = redactionKind ?? "password"
-      }
-      if matches(otpLabelRegex, in: combined) {
-        signals.append("label_otp")
-        redactionKind = redactionKind ?? "otp"
-      }
-      if matches(paymentCardLabelRegex, in: combined) {
-        signals.append("label_payment_card")
-        redactionKind = redactionKind ?? "payment_card"
-      }
-      if matches(nationalIDLabelRegex, in: combined) {
-        signals.append("label_national_id")
-        redactionKind = redactionKind ?? "national_id"
-      }
+    if isProvenSearchField(element) { return (signals, redactionKind) }
+    let visible = normalizedControlText(element)
+    let identifiers = identifierText(element)
+    let all = [visible, identifiers].filter { !$0.isEmpty }.joined(separator: "\n")
+    let shortWords = visible.isEmpty ? identifiers : visible
+    let checks: [(NSRegularExpression, String, signal: String, kind: String)] = [
+      (passwordLabelRegex, all, "label_password", "password"),
+      (pinLabelRegex, all, "label_password", "password"),
+      (otpLabelRegex, all, "label_otp", "otp"),
+      (paymentCardLabelRegex, all, "label_payment_card", "payment_card"),
+      (expiryLabelRegex, shortWords, "label_payment_card", "payment_card"),
+      (nationalIDLabelRegex, all, "label_national_id", "national_id"),
+      (taxNumberLabelRegex, shortWords, "label_national_id", "national_id"),
+    ]
+    for check in checks where !signals.contains(check.signal) && matches(check.0, in: check.1) {
+      signals.append(check.signal)
+      redactionKind = redactionKind ?? check.kind
     }
 
     return (signals, redactionKind)
+  }
+
+  /// A field that says it searches, alone in a form that only reads from the same site. People
+  /// search for "credit card offers", so the words in its label say nothing about a secret.
+  private static func isProvenSearchField(_ element: AgentElementDescriptor) -> Bool {
+    let inputType = element.inputType?.trimmingCharacters(in: .whitespaces).lowercased() ?? ""
+    return element.normalizedTag == "input" && ["text", "search", ""].contains(inputType)
+      && !element.isMissingAFact
+      && element.owningFormVerified == true && element.isSameOriginSearchForm == true
+      && element.hasCredentialFieldInForm == false && element.hasNonSearchInputsInForm == false
+      && element.hasFileInputInForm == false && element.formTextFieldCount == 1
+      && element.formMethod?.trimmingCharacters(in: .whitespaces).lowercased() == "get"
+      && matches(searchWordRegex, in: normalizedControlText(element))
+  }
+
+  /// A mail or phone link, or a file the page made itself. The user can allow these.
+  private static func hrefLeavesTheWeb(_ href: String) -> Bool {
+    let address = href.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    return ["mailto:", "tel:", "blob:"].contains { address.hasPrefix($0) }
   }
 
   private static func isFileInput(_ element: AgentElementDescriptor) -> Bool {
@@ -1561,68 +1669,34 @@ public enum AgentSensitiveActionClassifier: Sendable {
     return hasFormAction
       || hasFormMethod
       || hasFormRole
-      || element.hasNonSearchInputsInForm
+      || element.hasNonSearchInputsInForm == true
       || element.hasHiddenInputsInForm == true
       || element.hasCredentialFieldInForm == true
-      || element.hasFileInputInForm
+      || element.hasFileInputInForm == true
       || element.hasAnyControlFormActionOrMethodOverride == true
       || element.formTextFieldCount != nil
       || element.isSameOriginSearchForm == true
   }
 
-  private static func isTextEntryControl(_ element: AgentElementDescriptor) -> Bool {
-    let tag = element.tagName.trimmingCharacters(in: .whitespaces).lowercased()
-    let role = element.role?.trimmingCharacters(in: .whitespaces).lowercased()
-    let inputType = element.inputType?.trimmingCharacters(in: .whitespaces).lowercased()
-    if tag == "textarea" || element.isContentEditable {
+  /// The tag comes first: a button stays a button, whatever role the page gives it.
+  static func isTextEntryControl(_ element: AgentElementDescriptor) -> Bool {
+    if element.isContentEditable == true { return true }
+    let inputType = element.inputType?.trimmingCharacters(in: .whitespaces).lowercased() ?? "text"
+    switch element.normalizedTag {
+    case "textarea":
       return true
-    }
-    if role == "textbox" || role == "searchbox" || role == "combobox" || role == "spinbutton" {
-      return true
-    }
-    if tag == "input" {
-      let nonTextInputTypes: Set<String> = [
-        "submit", "image", "button", "checkbox", "radio", "file", "reset", "range", "color",
-      ]
-      return !(inputType.map(nonTextInputTypes.contains) ?? false)
-    }
-    return false
-  }
-
-  private static func isSpaceActivatableControl(_ element: AgentElementDescriptor) -> Bool {
-    if isTextEntryControl(element) {
+    case "input":
+      return !nonTextInputTypes.contains(inputType)
+    case "button", "a", "area", "summary", "select":
       return false
+    default:
+      return ["textbox", "searchbox", "combobox", "spinbutton"]
+        .contains(element.normalizedRole ?? "")
     }
-    if element.isInAlertDialog { return true }
-    let tag = element.tagName.trimmingCharacters(in: .whitespaces).lowercased()
-    let role = element.role?.trimmingCharacters(in: .whitespaces).lowercased()
-    let inputType = element.inputType?.trimmingCharacters(in: .whitespaces).lowercased()
-    if tag == "button" || tag == "summary" {
-      return true
-    }
-    if let role,
-      role == "button" || role == "menuitem" || role == "menuitemcheckbox"
-        || role == "menuitemradio" || role == "option" || role == "checkbox" || role == "radio"
-        || role == "switch" || role == "tab"
-    {
-      return true
-    }
-    if tag == "input",
-      let inputType,
-      inputType == "submit" || inputType == "image" || inputType == "button"
-        || inputType == "checkbox" || inputType == "radio" || inputType == "file"
-    {
-      return true
-    }
-    // Any other focusable non-text interactive control (e.g. `<div tabindex="0">` SPA action).
-    if element.tabIndex != nil {
-      return true
-    }
-    return false
   }
 
   private static func isCheckoutContext(_ element: AgentElementDescriptor) -> Bool {
-    if element.hasCredentialFieldInForm == true || element.isCrossOriginSensitiveFrame {
+    if element.hasCredentialFieldInForm == true || element.isCrossOriginSensitiveFrame == true {
       return true
     }
     let hints = [element.formRole, element.formAction, element.href, element.id, element.name]
@@ -1644,7 +1718,8 @@ public enum AgentSensitiveActionClassifier: Sendable {
   /// Strict benign search-form allowlist: permits `Enter` or generic `"Submit"` without an `.ask`
   /// prompt ONLY when the browser explicitly confirmed every exemption-gating fact:
   /// `owningFormVerified == true`, `formMethod == "get"`, `formAction` verified same-origin with
-  /// `currentOrigin`, `isSameOriginSearchForm == true`, `hasHiddenInputsInForm == false`,
+  /// `currentOrigin`, `isSameOriginSearchForm == true`, `hasHiddenInputsInForm` known (hidden
+  /// fields are common in search forms and cannot do harm in a GET request to the same site),
   /// `hasAnyControlFormActionOrMethodOverride == false`, `formTextFieldCount == 1`,
   /// `hasCredentialFieldInForm == false`, `hasMultilineComposer == false`,
   /// `isDestructiveStyled == false`, no non-search/file/alertdialog/cross-origin-frame/link/href
@@ -1665,7 +1740,7 @@ public enum AgentSensitiveActionClassifier: Sendable {
       element.isSameOriginSearchForm == true,
       element.hasCredentialFieldInForm == false,
       element.hasMultilineComposer == false,
-      element.hasHiddenInputsInForm == false,
+      element.hasHiddenInputsInForm != nil,
       element.hasAnyControlFormActionOrMethodOverride == false,
       element.formTextFieldCount == 1,
       let normalizedMethod = element.formMethod?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1674,12 +1749,10 @@ public enum AgentSensitiveActionClassifier: Sendable {
     else {
       return false
     }
-    if element.hasNonSearchInputsInForm || element.hasFileInputInForm
-      || element.isInAlertDialog || element.isDestructiveStyled
-      || element.isCrossOriginSensitiveFrame
-    {
-      return false
-    }
+    guard !element.isMissingAFact, element.hasNonSearchInputsInForm == false,
+      element.hasFileInputInForm == false, element.isInAlertDialog == false,
+      element.isDestructiveStyled == false, element.isCrossOriginSensitiveFrame == false
+    else { return false }
     if !detectCredentialOrPaymentField(element).signals.isEmpty || isFileInput(element) {
       return false
     }
@@ -1698,6 +1771,7 @@ public enum AgentSensitiveActionClassifier: Sendable {
     }
     if AgentURLPolicy.isAuthOrAccountFlowURL(actionURL)
       || AgentURLPolicy.isOpenRedirectURL(actionURL)
+      || AgentURLPolicy.isURLWithEffect(actionURL)
     {
       return false
     }
@@ -1712,23 +1786,27 @@ public enum AgentSensitiveActionClassifier: Sendable {
       return false
     }
 
-    let riskText = [
-      normalizedControlText(element),
-      element.name.map(normalizeIdentifierForMatching),
-      element.id.map(normalizeIdentifierForMatching),
-      element.formAction.map(normalizeIdentifierForMatching),
-    ].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
+    let riskText = [normalizedControlText(element), identifierText(element, with: \.formAction)]
+      .filter { !$0.isEmpty }.joined(separator: "\n")
+    return !hasEffectWord(in: riskText)
+  }
 
-    if matches(explicitSendCTARegex, in: riskText) || matches(purchaseCTARegex, in: riskText)
-      || matches(deleteCTARegex, in: riskText) || matches(fileUploadLabelRegex, in: riskText)
-      || matches(mailRuleOrForwardingCTARegex, in: riskText)
-      || matches(oauthConsentCTARegex, in: riskText)
-      || matches(extensionInstallCTARegex, in: riskText)
-    {
-      return false
-    }
+  private static func hasEffectWord(in text: String) -> Bool {
+    [
+      explicitSendCTARegex, purchaseCTARegex, deleteCTARegex, fileUploadLabelRegex,
+      mailRuleOrForwardingCTARegex, oauthConsentCTARegex, extensionInstallCTARegex,
+    ].contains { matches($0, in: text) }
+  }
 
-    return true
+  static func hasEffectWordInIdentifiers(_ element: AgentElementDescriptor) -> Bool {
+    hasEffectWord(in: identifierText(element))
+  }
+
+  private static func identifierText(
+    _ element: AgentElementDescriptor, with extra: KeyPath<AgentElementDescriptor, String?>? = nil
+  ) -> String {
+    [element.name, element.id, extra.flatMap { element[keyPath: $0] }].compactMap { $0 }
+      .map(normalizeIdentifierForMatching).filter { !$0.isEmpty }.joined(separator: "\n")
   }
 
   private static func isSpaceScalar(_ scalar: Unicode.Scalar) -> Bool {
@@ -1882,13 +1960,14 @@ public enum AgentSensitiveActionClassifier: Sendable {
       interactiveTags.contains(tag)
       || (role.map(interactiveRoles.contains) ?? false)
       || element.tabIndex != nil
-      || element.isContentEditable
+      || element.isContentEditable == true
     guard isInteractive else { return false }
 
     let hasAccessibleName = hasAlphanumericContent(
       normalizeForMatching(element.accessibleName ?? ""))
     let hasLabel = hasAlphanumericContent(normalizeForMatching(element.label ?? ""))
-    return !hasAccessibleName && !hasLabel
+    let isSign = isClosingSign(element.accessibleName) || isClosingSign(element.label)
+    return !hasAccessibleName && !hasLabel && !isSign
   }
 
   private static func hasAlphanumericContent(_ text: String) -> Bool {
@@ -1910,12 +1989,12 @@ public enum AgentSensitiveActionClassifier: Sendable {
   }
 
   private static func normalizedControlText(_ element: AgentElementDescriptor) -> String {
-    let parts = [
-      element.accessibleName.map(normalizeForMatching),
-      element.label.map(normalizeForMatching),
-      element.placeholder.map(normalizeForMatching),
-    ].compactMap { $0 }.filter { !$0.isEmpty }
-    return parts.joined(separator: " ")
+    var parts: [String] = []
+    for text in [element.accessibleName, element.label, element.placeholder].compactMap({ $0 }) {
+      let part = normalizeForMatching(text)
+      if !part.isEmpty && !parts.contains(part) { parts.append(part) }
+    }
+    return parts.joined(separator: "\n")
   }
 
   private static func resolveElementURL(_ rawURLString: String, currentOrigin: String?) -> URL? {
@@ -1935,20 +2014,44 @@ public enum AgentSensitiveActionClassifier: Sendable {
     return nil
   }
 
-  private static func containsLuhnPAN(_ text: String) -> Bool {
-    let nsText = text as NSString
-    let range = NSRange(location: 0, length: nsText.length)
-    let matches = panCandidateRegex.matches(in: text, options: [], range: range)
-    for match in matches {
-      let candidate = nsText.substring(with: match.range)
-      if isValidLuhnPAN(candidate) {
-        return true
+  private static func containsCardNumber(_ text: String) -> Bool {
+    let wholeText = text as NSString
+    return digitRunRegex.matches(in: text, range: NSRange(location: 0, length: wholeText.length))
+      .filter { $0.range.length >= 14 }
+      .contains { run in
+        let groups = wholeText.substring(with: run.range)
+          .split { !$0.isNumber }.map { decimalDigits(in: $0) }
+        return groups.indices.contains { startsCardNumber(groups[$0...]) }
       }
+  }
+
+  /// Looks at whole groups only, so that a card number is found next to a date or a code.
+  private static func startsCardNumber(_ groups: ArraySlice<[Int]>) -> Bool {
+    var digits: [Int] = []
+    for group in groups {
+      digits += group
+      if digits.count > 19 { return false }
+      if hasCardLengthAndPrefix(digits) && isValidLuhn(digits) { return true }
     }
     return false
   }
 
-  private static func matches(_ regex: NSRegularExpression, in text: String) -> Bool {
+  private static func hasCardLengthAndPrefix(_ digits: [Int]) -> Bool {
+    guard digits.count >= 14 else { return false }
+    let four = digits.prefix(4).reduce(0) { $0 * 10 + $1 }
+    let two = four / 100
+    switch digits.count {
+    case 14: return [36, 38, 39].contains(two) || (300...305).contains(four / 10)
+    case 15: return two == 34 || two == 37
+    case 16:
+      return four / 1000 == 4 || (51...55).contains(two) || (2221...2720).contains(four)
+        || four == 6011 || (3528...3589).contains(four) || (644...649).contains(four / 10)
+        || two == 65 || two == 62
+    default: return two == 62
+    }
+  }
+
+  static func matches(_ regex: NSRegularExpression, in text: String) -> Bool {
     guard !text.isEmpty else { return false }
     let range = NSRange(text.startIndex..., in: text)
     if regex.firstMatch(in: text, options: [], range: range) != nil {

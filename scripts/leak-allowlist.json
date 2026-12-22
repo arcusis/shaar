@@ -242,6 +242,14 @@
       "paths": [
         "Tests/ShaarAgentProtocolTests/AgentURLPolicyTests.swift"
       ]
+    },
+    {
+      "kind": "host",
+      "value": "example.corp",
+      "reason": "Synthetic non-routable local-network suffix fixture for SSRF network-scope tests",
+      "paths": [
+        "Tests/ShaarAgentProtocolTests/AgentAddressRulesTests.swift"
+      ]
     }
   ]
 }

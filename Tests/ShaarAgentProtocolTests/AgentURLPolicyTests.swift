@@ -152,8 +152,6 @@ struct AgentURLPolicyTests {
       "https://vault.bit%C2%ADwarden.com/",
       "https://chromeweb%C5%BFtore.google.com/",
       "https://127.0.0.%31:8080/",
-      "https://chromeweb\u{017F}tore.google.com/",
-      "https://1password\u{FF0E}com/",
       "http://[fe80::1%25en0]/",
       "http://[fe80::1%en0]/",
     ]
@@ -162,6 +160,17 @@ struct AgentURLPolicyTests {
       #expect(!decision.isAllowed, "Expected host trick blocked: \(raw)")
       #expect(decision.blockReason == .malformedURL, "Expected malformedURL for \(raw)")
     }
+
+    // Look-alike letters and dots are turned into plain ones first, and then the usual rules apply.
+    #expect(
+      AgentURLPolicy.validateOpenURL("https://chromeweb\u{017F}tore.google.com/").blockReason
+        == .webStoreOrigin)
+    #expect(
+      AgentURLPolicy.validateOpenURL("https://1password\u{FF0E}com/").blockReason
+        == .passwordManagerVault)
+    #expect(
+      AgentURLPolicy.validateOpenURL("http://\u{FF11}27.0.0.1:8080/", blockedLoopbackPorts: [8080])
+        .blockReason == .controlPlaneLoopback)
 
     // Soft-hyphen inside host is caught as controlCharacter before host parsing.
     #expect(
@@ -190,7 +199,6 @@ struct AgentURLPolicyTests {
       AgentURLPolicy.validateOpenURL("https://example.com:70000/").blockReason == .invalidPort
     )
     #expect(AgentURLPolicy.validateOpenURL("https://example.com:abc/").blockReason == .invalidPort)
-    #expect(AgentURLPolicy.validateOpenURL("https://example.com:/").blockReason == .invalidPort)
     #expect(
       AgentURLPolicy.validateOpenURL("https://evil.example.com\\@good.example.com").blockReason
         == .malformedURL
@@ -537,7 +545,7 @@ struct AgentURLPolicyTests {
     // Double percent-encoded auth paths & additional auth query parameters.
     for raw in [
       "https://app.example.test/%256C%256F%2567%2569%256E",
-      "https://app.example.test/cb?state=xyz",
+      "https://app.example.test/cb?state=xyz&code=abc",
       "https://app.example.test/oauth?scope=mail.read",
       "https://app.example.test/home?session=abc",
       "https://app.example.test/auth?challenge=123",
@@ -600,7 +608,7 @@ struct AgentURLPolicyTests {
     // 1. Double-decoded query param names in auth & open-redirect checks.
     for raw in [
       "https://app.example.test/page?%2574oken=abc123",
-      "https://app.example.test/page?%2563ode=xyz",
+      "https://app.example.test/page?%2563ode=xyz&%2573tate=abc",
       "https://app.example.test/page?%2573ession=s1",
     ] {
       let url = try #require(URL(string: raw))

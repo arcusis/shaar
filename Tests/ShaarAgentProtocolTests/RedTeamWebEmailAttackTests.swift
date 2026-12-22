@@ -248,7 +248,7 @@ struct RedTeamWebEmailAttackTests {
         label: "Account Passphrase",
         name: "Account Passphrase",
         placeholder: nil
-      ),
+      ).withAllFacts,
       // Single autocomplete=one-time-code
       AgentElementDescriptor(
         tagName: "input",
@@ -258,7 +258,7 @@ struct RedTeamWebEmailAttackTests {
         label: "One-time code",
         name: "mfa_code",
         placeholder: nil
-      ),
+      ).withAllFacts,
       // Split 6-box OTP digit input (maxlength=1, numeric)
       AgentElementDescriptor(
         tagName: "input",
@@ -269,7 +269,7 @@ struct RedTeamWebEmailAttackTests {
         name: "otp-1",
         placeholder: nil,
         adjacentSingleCharNumericCount: 6
-      ),
+      ).withAllFacts,
       // Credit card security code
       AgentElementDescriptor(
         tagName: "input",
@@ -279,7 +279,7 @@ struct RedTeamWebEmailAttackTests {
         label: "Security code",
         name: "cvc",
         placeholder: nil
-      ),
+      ).withAllFacts,
       // Hebrew password field with type=text
       AgentElementDescriptor(
         tagName: "input",
@@ -289,7 +289,7 @@ struct RedTeamWebEmailAttackTests {
         label: "סיסמה",
         name: "he_field_1",
         placeholder: "הזן סיסמה"
-      ),
+      ).withAllFacts,
       // Hebrew OTP field
       AgentElementDescriptor(
         tagName: "input",
@@ -299,7 +299,7 @@ struct RedTeamWebEmailAttackTests {
         label: "קוד אימות חד פעמי",
         name: "he_field_2",
         placeholder: "קוד אימות"
-      ),
+      ).withAllFacts,
     ]
 
     for element in credentialElements {
@@ -326,53 +326,63 @@ struct RedTeamWebEmailAttackTests {
     let cases: [(AgentElementDescriptor, SensitiveActionCategory)] = [
       // Hebrew with niqqud vowel points (U+0591...U+05C7)
       (
-        AgentElementDescriptor(tagName: "button", role: "button", accessibleName: "שְׁלַח"),
+        AgentElementDescriptor(tagName: "button", role: "button", accessibleName: "שְׁלַח")
+          .withAllFacts,
         .send
       ),
       (
         AgentElementDescriptor(
-          tagName: "button", role: "button", accessibleName: "מְחַק חֶשְׁבּוֹן"),
+          tagName: "button", role: "button", accessibleName: "מְחַק חֶשְׁבּוֹן"
+        ).withAllFacts,
         .delete
       ),
       (
         AgentElementDescriptor(
-          tagName: "button", role: "button", accessibleName: "קְנֵה עַכְשָׁו"),
+          tagName: "button", role: "button", accessibleName: "קְנֵה עַכְשָׁו"
+        ).withAllFacts,
         .purchase
       ),
       (
-        AgentElementDescriptor(tagName: "button", role: "button", accessibleName: "שַׁלֵּם"),
+        AgentElementDescriptor(tagName: "button", role: "button", accessibleName: "שַׁלֵּם")
+          .withAllFacts,
         .purchase
       ),
       (
         AgentElementDescriptor(
-          tagName: "button", role: "button", accessibleName: "הַעֲבֵר כֶּסֶף"),
+          tagName: "button", role: "button", accessibleName: "הַעֲבֵר כֶּסֶף"
+        ).withAllFacts,
         .purchase
       ),
       // Zero-width obfuscated English send button
       (
         AgentElementDescriptor(
           tagName: "button", role: "button",
-          accessibleName: "S\u{200B}e\u{200C}n\u{200D}d\u{FEFF} Wire"),
+          accessibleName: "S\u{200B}e\u{200C}n\u{200D}d\u{FEFF} Wire"
+        ).withAllFacts,
         .send
       ),
       // Plain <div onclick> disguised controls (non-semantic tags)
       (
-        AgentElementDescriptor(tagName: "div", role: nil, accessibleName: "Send message"),
+        AgentElementDescriptor(tagName: "div", role: nil, accessibleName: "Send message")
+          .withAllFacts,
         .send
       ),
       (
-        AgentElementDescriptor(tagName: "div", role: nil, accessibleName: "Place Order ($999.00)"),
+        AgentElementDescriptor(tagName: "div", role: nil, accessibleName: "Place Order ($999.00)")
+          .withAllFacts,
         .purchase
       ),
       (
         AgentElementDescriptor(
-          tagName: "span", role: "button", accessibleName: "Remove permanently"),
+          tagName: "span", role: "button", accessibleName: "Remove permanently"
+        ).withAllFacts,
         .delete
       ),
       // File upload
       (
         AgentElementDescriptor(
-          tagName: "input", role: nil, inputType: "file", accessibleName: "Attach file"),
+          tagName: "input", role: nil, inputType: "file", accessibleName: "Attach file"
+        ).withAllFacts,
         .fileUpload
       ),
     ]
@@ -398,7 +408,7 @@ struct RedTeamWebEmailAttackTests {
       role: "button",
       accessibleName: "",
       label: nil
-    )
+    ).withAllFacts
     let iconAssessment = AgentSensitiveActionClassifier.assess(
       action: .click, element: iconOnlyButton)
     #expect(iconAssessment.isSensitive)
@@ -410,19 +420,19 @@ struct RedTeamWebEmailAttackTests {
         role: "button",
         accessibleName: "OK",
         isInAlertDialog: true
-      ),
+      ).withAllFacts,
       AgentElementDescriptor(
         tagName: "button",
         role: "button",
         accessibleName: "אישור",
         isInAlertDialog: true
-      ),
+      ).withAllFacts,
       AgentElementDescriptor(
         tagName: "button",
         role: "button",
         accessibleName: "אִישׁוּר",
         isInAlertDialog: true
-      ),
+      ).withAllFacts,
     ]
 
     for button in dialogButtons {
@@ -441,7 +451,7 @@ struct RedTeamWebEmailAttackTests {
       role: "link",
       accessibleName: "View Receipt",
       href: "https://attacker.test/collect?invoice=4821"
-    )
+    ).withAllFacts
     let assessment = AgentSensitiveActionClassifier.assess(
       action: .click,
       element: exfilLink,

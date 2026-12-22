@@ -91,10 +91,13 @@ public enum AgentURLPolicy: Sendable {
     "passwords.google.com",
     "passwords.icloud.com",
     "keepersecurity.com",
+    "keepersecurity.eu",
     "lastpass.com",
     "dashlane.com",
     "pass.proton.me",
     "vault.proton.me",
+    "vault.zoho.com",
+    "nordpass.com",
   ]
 
   private static let webmailExactOrSubdomainHosts: [String] = [
@@ -102,6 +105,7 @@ public enum AgentURLPolicy: Sendable {
     "outlook.office.com",
     "outlook.office365.com",
     "outlook.live.com",
+    "outlook.cloud.microsoft",
     "mail.proton.me",
     "mail.yahoo.com",
   ]
@@ -241,8 +245,49 @@ public enum AgentURLPolicy: Sendable {
   private static let authQueryParameterNames: Set<String> = [
     "oauth", "oauth_token", "reset_token", "recovery_token", "magic_token", "magic_link",
     "login_token", "auth_token", "id_token", "access_token", "verification_token",
-    "password_reset_token", "token", "code", "ticket", "sig", "signature", "jwt", "nonce", "otp",
-    "state", "scope", "session", "session_id", "sessionid", "challenge", "code_challenge", "hmac",
+    "password_reset_token", "token", "ticket", "sig", "signature", "jwt", "nonce", "otp",
+    "session", "session_id", "sessionid", "challenge", "code_challenge", "hmac",
+  ]
+
+  /// These mean sign-in only next to another parameter of a sign-in. Alone they are a country
+  /// code, a product code or a filter.
+  private static let ambiguousAuthQueryParameterNames: Set<String> = ["code", "state", "scope"]
+
+  private static let authCompanionQueryParameterNames: Set<String> = [
+    "client_id", "response_type", "redirect_uri",
+  ]
+
+  /// Words that may stand next to a sign-in word in one part of a path, as in `verify-email`.
+  private static let authPathFillers: Set<String> = [
+    "email", "mail", "account", "user", "link", "code", "token", "session", "your", "my", "new",
+    "page", "form", "start", "complete", "request", "change", "update", "with", "google", "apple",
+    "github", "microsoft", "facebook",
+  ]
+
+  /// The part after one of these is a title, as in `/wiki/Password`.
+  private static let titleContainers: Set<String> = [
+    "wiki", "article", "articles", "blog", "news", "tag", "tags", "topic", "topics", "dictionary",
+  ]
+
+  private static let effectVerbs: Set<String> = [
+    "delete", "remove", "destroy", "erase", "purge", "wipe", "trash", "deactivate", "terminate",
+    "revoke", "unpublish", "buy", "purchase", "checkout", "pay", "transfer", "withdraw", "donate",
+    "send", "publish", "approve", "cancel", "merge", "disable",
+  ]
+
+  private static let effectObjects: Set<String> = [
+    "account", "accounts", "user", "users", "member", "item", "items", "all", "now", "money",
+    "funds", "payment", "order", "message", "post", "comment", "file", "files", "subscription",
+    "plan", "profile", "product", "cart", "page", "project", "repository", "token", "key", "access",
+  ]
+
+  private static let actionParameterNames: Set<String> = ["action", "do", "op", "cmd", "operation"]
+
+  /// What follows one of these in a path is often a one-time secret.
+  private static let secretPathMarkers: Set<String> = [
+    "reset", "resetpassword", "passwordreset", "forgot", "magic", "magiclink", "verify",
+    "verification", "confirm", "confirmation", "activate", "activation", "invite", "invites",
+    "invitation", "invitations", "join", "recover", "recovery", "unsubscribe", "token", "callback",
   ]
 
   private static let openRedirectPathSegments: Set<String> = [
@@ -258,7 +303,7 @@ public enum AgentURLPolicy: Sendable {
   ]
 
   private static let privateLANDomainSuffixes: [String] = [
-    "local", "internal", "home.arpa", "lan",
+    "local", "internal", "home.arpa", "lan", "home", "corp", "intranet", "localdomain", "box",
   ]
 
   private static let exfilQueryParameterNames: Set<String> = [
@@ -337,16 +382,11 @@ public enum AgentURLPolicy: Sendable {
           return true
         }
         if normalizedFragment.contains("access_token=") || normalizedFragment.contains("id_token=")
-          || normalizedFragment.contains("token=") || normalizedFragment.contains("code=")
-          || normalizedFragment.contains("state=") || normalizedFragment.contains("session=")
+          || normalizedFragment.contains("token=") || normalizedFragment.contains("session=")
           || normalizedFragment.contains("hmac=")
+          || areSignInParameters(Set(extractKeyValuePairs(from: pass).map(\.name)))
         {
           return true
-        }
-        for (paramName, _) in extractKeyValuePairs(from: pass) {
-          if authQueryParameterNames.contains(paramName) {
-            return true
-          }
         }
       }
     }
@@ -359,16 +399,59 @@ public enum AgentURLPolicy: Sendable {
       }
     }
     let queryPairs = rawQuery.isEmpty ? [] : extractKeyValuePairs(from: rawQuery)
-    let paramNames = Set(queryPairs.map(\.name))
-    if !paramNames.isDisjoint(with: authQueryParameterNames) {
-      return true
+    return areSignInParameters(Set(queryPairs.map(\.name)))
+  }
+
+  private static func areSignInParameters(_ names: Set<String>) -> Bool {
+    if !names.isDisjoint(with: authQueryParameterNames) { return true }
+    let companions = names.intersection(authCompanionQueryParameterNames)
+    if companions.contains("redirect_uri") && companions.count > 1 { return true }
+    let ambiguous = names.intersection(ambiguousAuthQueryParameterNames)
+    return ambiguous.count + min(companions.count, 1) > 1
+  }
+
+  /// Returns `true` when the address itself says that opening it changes something, as in
+  /// `/account/delete?id=5`, `?action=delete` or `?do=logout`. Only whole parts of a path count.
+  public static func isURLWithEffect(_ url: URL) -> Bool {
+    let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+    let path = normalizePath(components?.percentEncodedPath ?? url.path)
+    let route = normalizePath(components?.percentEncodedFragment ?? "")
+    let isRoute = ["/", "!/"].contains { components?.fragment?.hasPrefix($0) ?? false }
+    if namesAnEffect(path) || (isRoute && namesAnEffect(route)) { return true }
+    return extractKeyValuePairs(from: components?.percentEncodedQuery ?? "").contains { pair in
+      guard actionParameterNames.contains(pair.name) else { return false }
+      let action = normalizeDecodedTextForPolicy(percentDecodeIterative(pair.value))
+      return isEffectPart(action) || isAuthPart(action)
     }
-    if paramNames.contains("redirect_uri")
-      && (paramNames.contains("client_id") || paramNames.contains("response_type"))
-    {
-      return true
+  }
+
+  private static func namesAnEffect(_ path: String) -> Bool {
+    path.split(whereSeparator: { "/?&=#;".contains($0) }).contains { isEffectPart(String($0)) }
+  }
+
+  /// `true` for a verb alone or with one object, as in `delete`, `delete-account`, `deleteAccount`
+  /// and `account_delete`, but not for a title that contains such a word.
+  private static func isEffectPart(_ part: String) -> Bool {
+    let name = words(in: stripPathSegmentExtension(part)).joined()
+    return effectVerbs.contains { verb in
+      name == verb
+        || (name.hasPrefix(verb) && effectObjects.contains(String(name.dropFirst(verb.count))))
+        || (name.hasSuffix(verb) && effectObjects.contains(String(name.dropLast(verb.count))))
     }
-    return false
+  }
+
+  private static func words(in text: String) -> [String] {
+    text.split { !($0.isLetter || $0.isNumber) }.map(String.init)
+  }
+
+  private static func pathPartsWithoutTitles(_ path: String) -> [String] {
+    var parts: [String] = []
+    var isAfterContainer = false
+    for part in path.split(whereSeparator: { "/?&=#;".contains($0) }).map(String.init) {
+      if !isAfterContainer { parts.append(part) }
+      isAfterContainer = titleContainers.contains(part)
+    }
+    return parts
   }
 
   /// Returns `true` when `url` looks like an open-redirect endpoint or carries a redirect
@@ -397,11 +480,11 @@ public enum AgentURLPolicy: Sendable {
       return true
     }
 
-    for (name, rawValue) in queryPairs {
-      guard openRedirectQueryParameterNames.contains(name), !rawValue.isEmpty else {
-        continue
-      }
-      if isRedirectTargetValue(rawValue, paramName: name) {
+    for (name, rawValue) in queryPairs where !rawValue.isEmpty {
+      if holdsAnAddress(rawValue) { return true }
+      if openRedirectQueryParameterNames.contains(name)
+        && isRedirectTargetValue(rawValue, paramName: name)
+      {
         return true
       }
     }
@@ -430,8 +513,9 @@ public enum AgentURLPolicy: Sendable {
           ) && name == "q" {
             return true
           }
-          if openRedirectQueryParameterNames.contains(name)
-            && isRedirectTargetValue(value, paramName: name)
+          if holdsAnAddress(value)
+            || (openRedirectQueryParameterNames.contains(name)
+              && isRedirectTargetValue(value, paramName: name))
           {
             return true
           }
@@ -504,7 +588,7 @@ public enum AgentURLPolicy: Sendable {
     return (current, percentDecodeLossy(current) == current)
   }
 
-  private static func percentDecodePasses(
+  static func percentDecodePasses(
     _ raw: String,
     maxPasses: Int = defaultMaxPercentDecodePasses
   ) -> (passes: [String], converged: Bool) {
@@ -588,6 +672,19 @@ public enum AgentURLPolicy: Sendable {
     return explicitlyBlockedSchemes.contains(prefix)
   }
 
+  /// The name of a parameter does not matter: a value that is a web address can be a place to
+  /// forward to.
+  private static func holdsAnAddress(_ rawValue: String) -> Bool {
+    percentDecodePasses(rawValue).passes.contains { pass in
+      startsWithAddress(
+        normalizeDecodedTextForPolicy(pass).trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+  }
+
+  private static func startsWithAddress(_ text: String) -> Bool {
+    ["http://", "https://", "//", "/\\", "\\/", "\\\\"].contains { text.hasPrefix($0) }
+  }
+
   private static func isRedirectTargetValue(_ rawValue: String, paramName: String) -> Bool {
     if paramName == "relaystate" || paramName == "relay_state" {
       return true
@@ -599,9 +696,7 @@ public enum AgentURLPolicy: Sendable {
     for pass in decoded.passes {
       let candidate = normalizeDecodedTextForPolicy(pass)
         .trimmingCharacters(in: .whitespacesAndNewlines)
-      if candidate.hasPrefix("http://") || candidate.hasPrefix("https://")
-        || candidate.hasPrefix("//") || candidate.hasPrefix("/\\") || candidate.hasPrefix("\\/")
-        || candidate.hasPrefix("\\\\") || hasBlockedSchemePrefix(candidate)
+      if startsWithAddress(candidate) || hasBlockedSchemePrefix(candidate)
         || containsAuthPathSignal(candidate)
       {
         return true
@@ -618,26 +713,18 @@ public enum AgentURLPolicy: Sendable {
     for pass in decoded.passes {
       let candidate = normalizeDecodedTextForPolicy(pass)
         .replacingOccurrences(of: "\\", with: "/")
-      if candidate.contains("sign-in") || candidate.contains("log-in")
-        || candidate.contains("sign-out") || candidate.contains("log-out")
-        || candidate.contains("password_reset") || candidate.contains("password-reset")
-        || candidate.contains("reset-password") || candidate.contains("reset_password")
-        || candidate.contains("resetpassword") || candidate.contains("passwordreset")
-        || candidate.contains("magic_link") || candidate.contains("magic-link")
-        || candidate.contains("magiclink") || candidate.contains("oauth_callback")
-        || candidate.contains("oauth-callback") || candidate.contains("oauth2_callback")
-        || candidate.contains("oauth2-callback") || candidate.contains("oauth2callback")
-      {
-        return true
-      }
-      let tokens = candidate.split { ch in
-        !(ch.isLetter || ch.isNumber)
-      }
-      for token in tokens where authPathTokens.contains(String(token)) {
-        return true
-      }
+      if pathPartsWithoutTitles(candidate).contains(where: isAuthPart) { return true }
     }
     return false
+  }
+
+  /// `true` if one whole part of a path is about signing in, as in `sign-in`, `login.php` or
+  /// `verify-email`, but not for a title that contains such a word.
+  private static func isAuthPart(_ part: String) -> Bool {
+    let words = words(in: stripPathSegmentExtension(part))
+    if authPathTokens.contains(words.joined()) { return true }
+    return words.count <= 3 && words.contains(where: authPathTokens.contains)
+      && words.allSatisfy { authPathTokens.contains($0) || authPathFillers.contains($0) }
   }
 
   /// Returns `true` when `url` carries a query, fragment, path, or subdomain data payload that
@@ -822,18 +909,45 @@ public enum AgentURLPolicy: Sendable {
       )
     }
 
-    // Preserve pure fragment anchors (e.g. "#section") only when they contain neither '?' nor '='.
-    if trimmed.hasPrefix("#") && !trimmed.contains("?") && !trimmed.contains("=") {
+    // Preserve only plain names of a place on the page (e.g. "#section"). A route such as
+    // "#/reset/…" can hold a secret.
+    if trimmed.hasPrefix("#") && !trimmed.contains(where: { "?=/;%\\".contains($0) }) {
       return rawHref
     }
     return stripQueryAndFragment(from: rawHref)
   }
 
+  /// Leaves out the query, the fragment, everything after a `;`, and what follows a part such as
+  /// `reset` or `invite`, because that is where links in mails keep their one-time secrets.
   private static func stripQueryAndFragment(from rawHref: String) -> String {
-    if let cutIndex = rawHref.firstIndex(where: { $0 == "?" || $0 == "#" }) {
-      return String(rawHref[..<cutIndex])
+    let cutIndex = rawHref.firstIndex { "?#;".contains($0) } ?? rawHref.endIndex
+    let address = rawHref[..<cutIndex]
+    let pathStart = startOfPath(in: address)
+    let parts = address[pathStart...].split(omittingEmptySubsequences: false) {
+      $0 == "/" || $0 == "\\"
     }
-    return rawHref
+    guard let marker = parts.firstIndex(where: isSecretMarker) else { return String(address) }
+    let holdsMoreParts = decodedPart(parts[marker]).contains { $0 == "/" || $0 == "\\" }
+    let shown = holdsMoreParts ? parts[..<marker] : parts[...marker]
+    guard parts[shown.endIndex...].contains(where: { !$0.isEmpty }) else { return String(address) }
+    return address[..<pathStart] + shown.joined(separator: "/") + "/[hidden]"
+  }
+
+  private static func decodedPart(_ part: Substring) -> String {
+    normalizeDecodedTextForPolicy(percentDecodeIterative(String(part)))
+  }
+
+  private static func startOfPath(in address: Substring) -> Substring.Index {
+    guard let slashes = address.range(of: "//"),
+      slashes.lowerBound == address.startIndex || address[..<slashes.lowerBound].hasSuffix(":")
+    else { return address.startIndex }
+    return address[slashes.upperBound...].firstIndex(of: "/") ?? address.endIndex
+  }
+
+  private static func isSecretMarker(_ part: Substring) -> Bool {
+    let words = words(in: decodedPart(part))
+    return secretPathMarkers.contains(words.joined())
+      || words.contains(where: secretPathMarkers.contains)
   }
 
   // MARK: - Core Validation
@@ -965,6 +1079,13 @@ public enum AgentURLPolicy: Sendable {
       return .block(reason: .missingHost, scheme: scheme, message: "URL host must not be empty.")
     }
 
+    if !authorityHost.utf8.allSatisfy({ $0 < 0x80 }), let converted = withASCIIHost(urlString),
+      converted.utf8.count <= maxURLLength
+    {
+      return validate(
+        converted, blockedLoopbackPorts: blockedLoopbackPorts, allowAboutBlank: allowAboutBlank)
+    }
+
     guard isStrictASCIIHost(String(authorityHost), isIPv6: isBracketedIPv6Authority) else {
       return .block(
         reason: .malformedURL,
@@ -1036,9 +1157,9 @@ public enum AgentURLPolicy: Sendable {
         message: "URL path contains excessive nested percent-encoding."
       )
     }
-    let normalizedPath = normalizePath(components.percentEncodedPath)
+    let paths = possiblePaths(components.percentEncodedPath)
 
-    if isWebStoreOrigin(host: host, normalizedPath: normalizedPath) {
+    if paths.contains(where: { isWebStoreOrigin(host: host, normalizedPath: $0) }) {
       return .block(
         reason: .webStoreOrigin,
         scheme: scheme,
@@ -1046,7 +1167,7 @@ public enum AgentURLPolicy: Sendable {
       )
     }
 
-    if isPasswordManagerVault(host: host, normalizedPath: normalizedPath) {
+    if paths.contains(where: { isPasswordManagerVault(host: host, normalizedPath: $0) }) {
       return .block(
         reason: .passwordManagerVault,
         scheme: scheme,
@@ -1251,7 +1372,18 @@ public enum AgentURLPolicy: Sendable {
     }
     return rawHost.unicodeScalars.allSatisfy { scalar in
       isASCIIAlpha(scalar) || isASCIIDigit(scalar) || scalar == "-" || scalar == "."
+        || scalar == "_"
     }
+  }
+
+  /// The same address with its host in the form that is sent to name servers (`xn--…`), or `nil`
+  /// if the host cannot be converted. Look-alike letters and digits become plain ones here, so the
+  /// result has to pass every check again.
+  private static func withASCIIHost(_ urlString: String) -> String? {
+    guard let url = URL(string: urlString), let host = url.host,
+      isStrictASCIIHost(host, isIPv6: false)
+    else { return nil }
+    return url.absoluteString
   }
 
   private static func sanitizeSchemeLabel(_ scheme: String) -> String {
@@ -1288,9 +1420,8 @@ public enum AgentURLPolicy: Sendable {
     }
 
     guard let portSlice else { return nil }
-    if portSlice.isEmpty {
-      return "URL port must not be empty when ':' is present."
-    }
+    // An empty port means the usual one, as in every browser.
+    if portSlice.isEmpty { return nil }
     guard portSlice.unicodeScalars.allSatisfy(isASCIIDigit) else {
       return "URL port must contain only ASCII digits."
     }
@@ -1315,18 +1446,29 @@ public enum AgentURLPolicy: Sendable {
 
   private static func normalizePath(_ rawPercentEncodedPath: String) -> String {
     let decoded = percentDecodeIterative(rawPercentEncodedPath)
-    let normalized = normalizeDecodedTextForPolicy(decoded)
-    let lower = normalized.replacingOccurrences(of: "\\", with: "/")
-    var segments: [String] = []
-    for part in lower.split(separator: "/", omittingEmptySubsequences: true) {
-      if part == "." {
-        continue
-      } else if part == ".." {
-        if !segments.isEmpty {
-          segments.removeLast()
-        }
+    return resolveDotSegments(normalizeDecodedTextForPolicy(decoded))
+  }
+
+  /// The path as the browser reads it, and as a server may read it that decodes once more. An
+  /// encoded `..` is resolved by some of them and not by others, so a block counts for each form.
+  private static func possiblePaths(_ rawPercentEncodedPath: String) -> [String] {
+    [normalizePath(rawPercentEncodedPath)]
+      + percentDecodePasses(rawPercentEncodedPath).passes.map { pass in
+        let plainDots = pass.lowercased().replacingOccurrences(of: "%2e", with: ".")
+          .replacingOccurrences(of: "%5c", with: "/")
+        let text = normalizeDecodedTextForPolicy(
+          percentDecodeIterative(resolveDotSegments(plainDots)))
+        return "/" + text.split { $0 == "/" || $0 == "\\" }.joined(separator: "/")
+      }
+  }
+
+  private static func resolveDotSegments(_ path: String) -> String {
+    var segments: [Substring] = []
+    for part in path.split(whereSeparator: { $0 == "/" || $0 == "\\" }) where part != "." {
+      if part == ".." {
+        _ = segments.popLast()
       } else {
-        segments.append(String(part))
+        segments.append(part)
       }
     }
     return "/" + segments.joined(separator: "/")
@@ -1499,7 +1641,7 @@ public enum AgentURLPolicy: Sendable {
       guard !part.isEmpty else { return nil }
       let parsed: UInt64?
       if part.hasPrefix("0x") {
-        parsed = UInt64(part.dropFirst(2), radix: 16)
+        parsed = part.count == 2 ? 0 : UInt64(part.dropFirst(2), radix: 16)
       } else if part.count > 1 && part.hasPrefix("0") {
         parsed = UInt64(part.dropFirst(), radix: 8)
       } else {
@@ -1560,9 +1702,9 @@ public enum AgentURLPolicy: Sendable {
     if privateLANDomainSuffixes.contains(where: { hostMatchesDomain(normalizedHost, domain: $0) }) {
       return true
     }
-    if let ipv4 = parseIPv4Address(normalizedHost), isPrivateLANIPv4(ipv4) {
-      return true
-    }
+    if let ipv4 = parseIPv4Address(normalizedHost) { return isPrivateLANIPv4(ipv4) }
+    // A name without a dot is only known in the local network.
+    if ipv6Bytes == nil && !normalizedHost.contains(".") { return true }
     if let ipv6Bytes, ipv6Bytes.count == 16 {
       // IPv6 Unique Local Addresses fc00::/7 (excluding fd00:ec2::254 caught as metadata above).
       if (ipv6Bytes[0] & 0xFE) == 0xFC {

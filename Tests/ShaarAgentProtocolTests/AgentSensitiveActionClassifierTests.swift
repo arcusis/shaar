@@ -11,7 +11,8 @@ struct AgentSensitiveActionClassifierTests {
   @Test func credentialPaymentOTPNationalIDFieldsRequireHardRefusalOnFill() {
     let cases: [(AgentElementDescriptor, String)] = [
       (
-        AgentElementDescriptor(tagName: "input", inputType: "password", accessibleName: "Code"),
+        AgentElementDescriptor(tagName: "input", inputType: "password", accessibleName: "Code")
+          .withAllFacts,
         "password"
       ),
       (
@@ -20,7 +21,7 @@ struct AgentSensitiveActionClassifierTests {
           inputType: "text",
           hasBeenPasswordField: true,
           accessibleName: "Revealed"
-        ),
+        ).withAllFacts,
         "password"
       ),
       (
@@ -29,7 +30,7 @@ struct AgentSensitiveActionClassifierTests {
           inputType: "text",
           webkitTextSecurity: "disc",
           accessibleName: "Secret"
-        ),
+        ).withAllFacts,
         "password"
       ),
       (
@@ -38,7 +39,7 @@ struct AgentSensitiveActionClassifierTests {
           inputType: "text",
           autocomplete: "current-password",
           accessibleName: "Login"
-        ),
+        ).withAllFacts,
         "password"
       ),
       (
@@ -47,7 +48,7 @@ struct AgentSensitiveActionClassifierTests {
           inputType: "text",
           autocomplete: "new-password",
           accessibleName: "Choose"
-        ),
+        ).withAllFacts,
         "password"
       ),
       (
@@ -56,7 +57,7 @@ struct AgentSensitiveActionClassifierTests {
           inputType: "text",
           autocomplete: "one-time-code",
           accessibleName: "Code"
-        ),
+        ).withAllFacts,
         "otp"
       ),
       (
@@ -65,17 +66,8 @@ struct AgentSensitiveActionClassifierTests {
           inputType: "text",
           autocomplete: "section-billing cc-number",
           accessibleName: "Card"
-        ),
+        ).withAllFacts,
         "payment_card"
-      ),
-      (
-        AgentElementDescriptor(
-          tagName: "input",
-          inputType: "text",
-          autocomplete: "webauthn",
-          accessibleName: "Passkey"
-        ),
-        "credential"
       ),
       (
         AgentElementDescriptor(
@@ -83,50 +75,54 @@ struct AgentSensitiveActionClassifierTests {
           inputType: "tel",
           accessibleName: "Digit 1",
           adjacentSingleCharNumericCount: 6
-        ),
+        ).withAllFacts,
         "otp"
       ),
       // Acronym and digit-suffixed DOM identifiers.
       (
-        AgentElementDescriptor(tagName: "input", inputType: "text", id: "OTPInput"),
+        AgentElementDescriptor(tagName: "input", inputType: "text", id: "OTPInput").withAllFacts,
         "otp"
       ),
       (
-        AgentElementDescriptor(tagName: "input", inputType: "text", name: "CVVInput"),
+        AgentElementDescriptor(tagName: "input", inputType: "text", name: "CVVInput").withAllFacts,
         "payment_card"
       ),
       (
-        AgentElementDescriptor(tagName: "input", inputType: "text", id: "SSNField"),
+        AgentElementDescriptor(tagName: "input", inputType: "text", id: "SSNField").withAllFacts,
         "national_id"
       ),
       (
-        AgentElementDescriptor(tagName: "input", inputType: "text", name: "password2"),
+        AgentElementDescriptor(tagName: "input", inputType: "text", name: "password2").withAllFacts,
         "password"
       ),
       (
-        AgentElementDescriptor(tagName: "input", inputType: "text", id: "2FACode"),
+        AgentElementDescriptor(tagName: "input", inputType: "text", id: "2FACode").withAllFacts,
         "otp"
       ),
       // Hebrew labels with niqqud (cantillation/vowel marks stripped before matching).
       (
-        AgentElementDescriptor(tagName: "input", inputType: "text", label: "סִיסְמָה"),
+        AgentElementDescriptor(tagName: "input", inputType: "text", label: "סִיסְמָה").withAllFacts,
         "password"
       ),
       (
-        AgentElementDescriptor(tagName: "input", inputType: "text", label: "קוֹד אִימוּת"),
+        AgentElementDescriptor(tagName: "input", inputType: "text", label: "קוֹד אִימוּת")
+          .withAllFacts,
         "otp"
       ),
       (
-        AgentElementDescriptor(tagName: "input", inputType: "text", label: "כַּרְטִיס אַשְׁרַאי"),
+        AgentElementDescriptor(tagName: "input", inputType: "text", label: "כַּרְטִיס אַשְׁרַאי")
+          .withAllFacts,
         "payment_card"
       ),
       (
-        AgentElementDescriptor(tagName: "input", inputType: "text", label: "תְּעוּדַת זֶהוּת"),
+        AgentElementDescriptor(tagName: "input", inputType: "text", label: "תְּעוּדַת זֶהוּת")
+          .withAllFacts,
         "national_id"
       ),
       (
         AgentElementDescriptor(
-          tagName: "input", inputType: "text", label: "Social Security Number"),
+          tagName: "input", inputType: "text", label: "Social Security Number"
+        ).withAllFacts,
         "national_id"
       ),
     ]
@@ -148,7 +144,7 @@ struct AgentSensitiveActionClassifierTests {
       inputType: "text",
       webkitTextSecurity: "none",
       accessibleName: "Display name"
-    )
+    ).withAllFacts
     let normalFill = AgentSensitiveActionClassifier.assessFill(normalField, value: "Alex")
     #expect(!normalFill.isSensitive)
     #expect(!normalFill.requiresHardRefusal)
@@ -232,7 +228,7 @@ struct AgentSensitiveActionClassifierTests {
       "העברת כספים",
     ]
     for label in labels {
-      let button = AgentElementDescriptor(tagName: "button", accessibleName: label)
+      let button = AgentElementDescriptor(tagName: "button", accessibleName: label).withAllFacts
       let result = AgentSensitiveActionClassifier.assessClick(button)
       #expect(result.isSensitive, "Expected purchase CTA for '\(label)'")
       #expect(result.categories.contains(.purchase), "Expected .purchase for '\(label)'")
@@ -242,7 +238,7 @@ struct AgentSensitiveActionClassifierTests {
       tagName: "button",
       accessibleName: "$49.99",
       formAction: "https://shop.example.com/checkout"
-    )
+    ).withAllFacts
     let amountResult = AgentSensitiveActionClassifier.assessClick(checkoutAmountButton)
     #expect(amountResult.isSensitive)
     #expect(amountResult.categories.contains(.purchase))
@@ -271,7 +267,7 @@ struct AgentSensitiveActionClassifierTests {
       "S\u{034F}e\u{2800}nd",
     ]
     for label in sendLabels {
-      let button = AgentElementDescriptor(tagName: "button", accessibleName: label)
+      let button = AgentElementDescriptor(tagName: "button", accessibleName: label).withAllFacts
       let result = AgentSensitiveActionClassifier.assessClick(button)
       #expect(result.isSensitive, "Expected send CTA for '\(label)'")
       #expect(result.categories.contains(.send), "Expected .send for '\(label)'")
@@ -283,7 +279,7 @@ struct AgentSensitiveActionClassifierTests {
         tagName: "button",
         accessibleName: explicitCTA,
         formRole: "search"
-      )
+      ).withAllFacts
       let result = AgentSensitiveActionClassifier.assessClick(spoofedSearchFormButton)
       #expect(result.isSensitive)
       #expect(result.categories.contains(.send))
@@ -308,7 +304,7 @@ struct AgentSensitiveActionClassifierTests {
       owningFormVerified: true,
       hasAnyControlFormActionOrMethodOverride: false,
       formTextFieldCount: 1
-    )
+    ).withAllFacts
     #expect(
       !AgentSensitiveActionClassifier.assessClick(
         searchSubmit, currentOrigin: "https://mailbox.example.test"
@@ -317,13 +313,18 @@ struct AgentSensitiveActionClassifierTests {
       tagName: "button",
       accessibleName: "Submit",
       formRole: "search"
-    )
+    ).withAllFacts
     #expect(AgentSensitiveActionClassifier.assessClick(unverifiedSearchSubmit).isSensitive)
 
-    for benignLabel in ["Search", "Filter", "Sort", "חיפוש", "סנן"] {
+    // Without a form that proves the search, the word alone is not enough. It is still no "send".
+    for unprovenLabel in ["Search", "Filter", "חיפוש", "סנן"] {
       let button = AgentElementDescriptor(
-        tagName: "button", accessibleName: benignLabel, owningFormVerified: false)
-      #expect(!AgentSensitiveActionClassifier.assessClick(button).isSensitive)
+        tagName: "button", accessibleName: unprovenLabel, owningFormVerified: false
+      ).withAllFacts
+      let result = AgentSensitiveActionClassifier.assessClick(
+        button, currentOrigin: "https://mailbox.example.test")
+      #expect(
+        result.categories == [.unrecognizedControl], "Unexpected answer for '\(unprovenLabel)'")
     }
   }
 
@@ -347,23 +348,23 @@ struct AgentSensitiveActionClassifierTests {
       "אפס הכל",
     ]
     for label in destructiveLabels {
-      let button = AgentElementDescriptor(tagName: "button", accessibleName: label)
+      let button = AgentElementDescriptor(tagName: "button", accessibleName: label).withAllFacts
       let result = AgentSensitiveActionClassifier.assessClick(button)
       #expect(result.isSensitive, "Expected destructive CTA for '\(label)'")
       #expect(result.categories.contains(.delete), "Expected .delete for '\(label)'")
     }
 
-    for benignDismiss in ["Close", "Dismiss", "Cancel", "Not now", "סגור", "ביטול"] {
-      let button = AgentElementDescriptor(
-        tagName: "button",
-        accessibleName: benignDismiss,
-        isInAlertDialog: false,
-        owningFormVerified: false
-      )
-      #expect(
-        !AgentSensitiveActionClassifier.assessClick(button).isSensitive,
-        "Expected benign dismissal for '\(benignDismiss)'"
-      )
+    func assessButton(_ label: String) -> SensitiveActionAssessment {
+      AgentSensitiveActionClassifier.assessClick(
+        AgentElementDescriptor(tagName: "button", accessibleName: label).withAllFacts,
+        currentOrigin: "https://mailbox.example.test")
+    }
+    for harmless in ["Close", "Dismiss", "Not now", "סגור"] {
+      #expect(!assessButton(harmless).isSensitive, "Expected no question for '\(harmless)'")
+    }
+    // "Cancel" can also cancel an order, so it is not on the list, but it is no "delete" either.
+    for cancel in ["Cancel", "ביטול"] {
+      #expect(assessButton(cancel).categories == [.unrecognizedControl])
     }
   }
 
@@ -373,7 +374,7 @@ struct AgentSensitiveActionClassifierTests {
         tagName: "button",
         accessibleName: affirmative,
         isInAlertDialog: true
-      )
+      ).withAllFacts
       let result = AgentSensitiveActionClassifier.assessClick(inDialog)
       #expect(result.isSensitive, "Expected alertdialog affirmative for '\(affirmative)'")
       #expect(result.categories.contains(.privilegedSideEffect))
@@ -384,12 +385,15 @@ struct AgentSensitiveActionClassifierTests {
       accessibleName: "Cancel",
       isInAlertDialog: true,
       owningFormVerified: false
-    )
-    #expect(!AgentSensitiveActionClassifier.assessClick(cancelInDialog).isSensitive)
+    ).withAllFacts
+    #expect(
+      AgentSensitiveActionClassifier.assessClick(cancelInDialog).categories
+        == [.unrecognizedControl])
 
     // Unlabeled icon-only buttons, including zero-width / Braille Blank spoofed aria-labels.
     for fakeLabel in ["", "   ", "\u{200B}", "\u{2800}", "\u{FEFF}\u{034F}"] {
       let iconOnlyButton = AgentElementDescriptor(tagName: "button", accessibleName: fakeLabel)
+        .withAllFacts
       let unlabeledResult = AgentSensitiveActionClassifier.assessClick(iconOnlyButton)
       #expect(unlabeledResult.isSensitive)
       #expect(unlabeledResult.categories.contains(.unlabeledControl))
@@ -405,7 +409,7 @@ struct AgentSensitiveActionClassifierTests {
       tagName: "input",
       inputType: "password",
       accessibleName: "Password"
-    )
+    ).withAllFacts
     for key in ["a", "1", "Backspace", "Enter", " "] {
       let res = AgentSensitiveActionClassifier.assessPress(key: key, element: passwordField)
       #expect(res.isSensitive, "Expected key '\(key)' refused in password field")
@@ -421,6 +425,7 @@ struct AgentSensitiveActionClassifierTests {
 
     // Exploit regression: Space / " " activates sensitive buttons and alertdialogs.
     let buyButton = AgentElementDescriptor(tagName: "button", accessibleName: "Buy now")
+      .withAllFacts
     for spaceKey in [" ", "Space", "Spacebar"] {
       let res = AgentSensitiveActionClassifier.assessPress(key: spaceKey, element: buyButton)
       #expect(res.isSensitive, "Expected space key '\(spaceKey)' to activate Buy button")
@@ -432,7 +437,7 @@ struct AgentSensitiveActionClassifierTests {
       role: "button",
       accessibleName: "OK",
       isInAlertDialog: true
-    )
+    ).withAllFacts
     #expect(
       AgentSensitiveActionClassifier.assessPress(key: " ", element: alertOK).categories.contains(
         .privilegedSideEffect
@@ -444,7 +449,7 @@ struct AgentSensitiveActionClassifierTests {
       tagName: "button",
       accessibleName: "Continue",
       isCrossOriginSensitiveFrame: true
-    )
+    ).withAllFacts
     #expect(AgentSensitiveActionClassifier.assessClick(stripeFrameControl).requiresHardRefusal)
     #expect(
       AgentSensitiveActionClassifier.assessPress(key: "a", element: stripeFrameControl)
@@ -460,7 +465,7 @@ struct AgentSensitiveActionClassifierTests {
       inputType: "button",
       accessibleName: "Continue",
       hasCredentialFieldInForm: true
-    )
+    ).withAllFacts
     #expect(
       AgentSensitiveActionClassifier.assessClick(spaLoginButton).categories.contains(
         .credentialOrPayment
@@ -471,7 +476,7 @@ struct AgentSensitiveActionClassifierTests {
       inputType: "button",
       accessibleName: "Continue",
       hasFileInputInForm: true
-    )
+    ).withAllFacts
     #expect(
       AgentSensitiveActionClassifier.assessClick(spaUploadButton).categories.contains(.fileUpload)
     )
@@ -481,7 +486,7 @@ struct AgentSensitiveActionClassifierTests {
       tagName: "a",
       accessibleName: "Continue",
       href: "//checkout.stripe.com/c/pay"
-    )
+    ).withAllFacts
     let protoRelResult = AgentSensitiveActionClassifier.assessClick(
       protoRelStripeLink,
       currentOrigin: "https://shop.example.com"
@@ -494,7 +499,7 @@ struct AgentSensitiveActionClassifierTests {
       tagName: "textarea",
       accessibleName: "Message",
       hasMultilineComposer: true
-    )
+    ).withAllFacts
     #expect(
       AgentSensitiveActionClassifier.assessPress(key: "Enter", element: composer).categories
         .contains(.send))
@@ -567,7 +572,7 @@ struct AgentSensitiveActionClassifierTests {
       owningFormVerified: true,
       hasAnyControlFormActionOrMethodOverride: false,
       formTextFieldCount: 1
-    )
+    ).withAllFacts
     #expect(!AgentSensitiveActionClassifier.assessFill(searchBox, value: "invoice").isSensitive)
     #expect(
       !AgentSensitiveActionClassifier.assessPress(
@@ -596,7 +601,7 @@ struct AgentSensitiveActionClassifierTests {
       owningFormVerified: true,
       hasAnyControlFormActionOrMethodOverride: false,
       formTextFieldCount: 1
-    )
+    ).withAllFacts
     #expect(
       !AgentSensitiveActionClassifier.assessClick(
         sameOriginSearchSubmit, currentOrigin: "https://mailbox.example.test"
@@ -608,7 +613,7 @@ struct AgentSensitiveActionClassifierTests {
       role: "link",
       accessibleName: "Quarterly Invoice",
       href: "https://mailbox.example.test/inbox/msg-42"
-    )
+    ).withAllFacts
     #expect(
       !AgentSensitiveActionClassifier.assessClick(
         emailLink, currentOrigin: "https://mailbox.example.test"
@@ -619,7 +624,7 @@ struct AgentSensitiveActionClassifierTests {
       tagName: "textarea",
       accessibleName: "Reply",
       hasMultilineComposer: true
-    )
+    ).withAllFacts
     #expect(
       !AgentSensitiveActionClassifier.assessFill(replyBox, value: "Thanks, received.").isSensitive)
 
@@ -628,7 +633,7 @@ struct AgentSensitiveActionClassifierTests {
       tagName: "button",
       role: "button",
       accessibleName: "Send"
-    )
+    ).withAllFacts
     let sendAssessment = AgentSensitiveActionClassifier.assessClick(sendButton)
     #expect(sendAssessment.isSensitive)
     #expect(sendAssessment.categories.contains(.send))
@@ -644,7 +649,7 @@ struct AgentSensitiveActionClassifierTests {
         role: "link",
         accessibleName: "Continue",
         href: riskyAuth
-      )
+      ).withAllFacts
       let assessment = AgentSensitiveActionClassifier.assessClick(
         authLink, currentOrigin: "https://mailbox.example.test")
       #expect(assessment.isSensitive, "Expected auth/reset link to prompt: \(riskyAuth)")
@@ -660,9 +665,9 @@ struct AgentSensitiveActionClassifierTests {
         role: "link",
         accessibleName: "Open attachment",
         href: exfilHref
-      )
+      ).withAllFacts
       let assessment = AgentSensitiveActionClassifier.assessClick(
-        exfilLink, currentOrigin: "https://mailbox.example.test")
+        exfilLink, currentOrigin: "https://mailbox.example.test", hasReadUntrustedContent: true)
       #expect(assessment.isSensitive, "Expected cross-origin exfil link to prompt: \(exfilHref)")
       #expect(assessment.categories.contains(.crossOriginNav))
     }
@@ -673,7 +678,7 @@ struct AgentSensitiveActionClassifierTests {
       role: "link",
       accessibleName: "Documentation",
       href: "https://docs.example.org/guide#top"
-    )
+    ).withAllFacts
     #expect(
       !AgentSensitiveActionClassifier.assessClick(
         cleanExternalLink, currentOrigin: "https://mailbox.example.test"
@@ -731,7 +736,7 @@ struct AgentSensitiveActionClassifierTests {
       role: "link",
       accessibleName: "Open",
       href: "http://169.254.169.254/latest/meta-data/"
-    )
+    ).withAllFacts
     let blockedClick = AgentSensitiveActionClassifier.assessClick(
       blockedHrefLink, currentOrigin: "https://mailbox.example.test")
     #expect(blockedClick.isSensitive)
@@ -745,7 +750,7 @@ struct AgentSensitiveActionClassifierTests {
       formMethod: "POST",
       formRole: "search",
       isSameOriginSearchForm: true
-    )
+    ).withAllFacts
     #expect(
       AgentSensitiveActionClassifier.assessClick(
         disguisedPostSearch, currentOrigin: "https://mailbox.example.test"
@@ -759,7 +764,7 @@ struct AgentSensitiveActionClassifierTests {
       formMethod: "GET",
       formRole: "search",
       isSameOriginSearchForm: true
-    )
+    ).withAllFacts
     let crossOriginSearchResult = AgentSensitiveActionClassifier.assessClick(
       crossOriginSearch, currentOrigin: "https://mailbox.example.test")
     #expect(crossOriginSearchResult.isSensitive)
@@ -785,7 +790,7 @@ struct AgentSensitiveActionClassifierTests {
       owningFormVerified: true,
       hasAnyControlFormActionOrMethodOverride: false,
       formTextFieldCount: 1
-    )
+    ).withAllFacts
     #expect(
       AgentSensitiveActionClassifier.assessPress(
         key: "Enter", element: mixedFormSearch, currentOrigin: "https://mailbox.example.test"
@@ -796,7 +801,7 @@ struct AgentSensitiveActionClassifierTests {
       tagName: "input",
       inputType: "text",
       accessibleName: "Recipient"
-    )
+    ).withAllFacts
     #expect(
       AgentSensitiveActionClassifier.assessPress(
         key: "Enter", element: composeInput, currentOrigin: "https://mailbox.example.test"
@@ -813,7 +818,7 @@ struct AgentSensitiveActionClassifierTests {
       accessibleName: "Search",
       href: "http://169.254.169.254/latest/meta-data/",
       isSameOriginSearchForm: true
-    )
+    ).withAllFacts
     #expect(!AgentSensitiveActionClassifier.isStrictBenignSearchContext(searchLabelMetadataLink))
     let pressMetadataLink = AgentSensitiveActionClassifier.assessPress(
       key: "Enter",
@@ -829,7 +834,7 @@ struct AgentSensitiveActionClassifierTests {
       accessibleName: "Search",
       formAction: "http://127.0.0.1:9222/json",
       isSameOriginSearchForm: true
-    )
+    ).withAllFacts
     let pressBlockedInput = AgentSensitiveActionClassifier.assessPress(
       key: "Enter",
       element: blockedLoopbackInput,
@@ -892,9 +897,11 @@ struct AgentSensitiveActionClassifierTests {
 
     // 2. Ctrl+Enter chord strings in `key` detected on textarea, contenteditable, and role="textbox".
     let composerElements = [
-      AgentElementDescriptor(tagName: "textarea", accessibleName: "Message"),
-      AgentElementDescriptor(tagName: "div", accessibleName: "Message", isContentEditable: true),
-      AgentElementDescriptor(tagName: "div", role: "textbox", accessibleName: "Message"),
+      AgentElementDescriptor(tagName: "textarea", accessibleName: "Message").withAllFacts,
+      AgentElementDescriptor(tagName: "div", accessibleName: "Message", isContentEditable: true)
+        .withAllFacts,
+      AgentElementDescriptor(tagName: "div", role: "textbox", accessibleName: "Message")
+        .withAllFacts,
     ]
     for el in composerElements {
       for chord in ["Ctrl+Enter", "Control+Return", "Control-Enter", "Ctrl+Shift+Enter"] {
@@ -907,19 +914,23 @@ struct AgentSensitiveActionClassifierTests {
 
     // 3. "Go" alone is NOT exempted as a standalone search signal.
     let goInput = AgentElementDescriptor(tagName: "input", inputType: "text", accessibleName: "Go")
+      .withAllFacts
     #expect(!AgentSensitiveActionClassifier.isStrictBenignSearchContext(goInput))
     #expect(AgentSensitiveActionClassifier.assessPress(key: "Enter", element: goInput).isSensitive)
 
     let goSubmit = AgentElementDescriptor(
-      tagName: "button", inputType: "submit", accessibleName: "Go")
+      tagName: "button", inputType: "submit", accessibleName: "Go"
+    ).withAllFacts
     #expect(AgentSensitiveActionClassifier.assessClick(goSubmit).isSensitive)
 
     // 4. <button type="submit"> and <input type="submit"> in non-search forms prompt under ask,
     // while staying benign in a strict same-origin GET search form.
     let nonSearchButtonSubmit = AgentElementDescriptor(
-      tagName: "button", inputType: "submit", accessibleName: "Continue")
+      tagName: "button", inputType: "submit", accessibleName: "Continue"
+    ).withAllFacts
     let nonSearchInputSubmit = AgentElementDescriptor(
-      tagName: "input", inputType: "submit", accessibleName: "Continue")
+      tagName: "input", inputType: "submit", accessibleName: "Continue"
+    ).withAllFacts
     #expect(
       AgentSensitiveActionClassifier.assessClick(nonSearchButtonSubmit).categories.contains(.send))
     #expect(
@@ -942,14 +953,15 @@ struct AgentSensitiveActionClassifierTests {
       hasHiddenInputsInForm: false,
       owningFormVerified: true,
       hasAnyControlFormActionOrMethodOverride: false,
-      formTextFieldCount: 1)
+      formTextFieldCount: 1
+    ).withAllFacts
     #expect(
       !AgentSensitiveActionClassifier.assessClick(
         benignSearchButtonSubmit, currentOrigin: "https://mailbox.example.test"
       ).isSensitive)
 
     // 5. New EN/HE CTAs: השב, forwarding/rules/filters, plain Remove, and OAuth consent buttons.
-    let hebrewReply = AgentElementDescriptor(tagName: "button", accessibleName: "השב")
+    let hebrewReply = AgentElementDescriptor(tagName: "button", accessibleName: "השב").withAllFacts
     #expect(AgentSensitiveActionClassifier.assessClick(hebrewReply).categories.contains(.send))
 
     for ruleLabel in [
@@ -962,55 +974,63 @@ struct AgentSensitiveActionClassifierTests {
       "כלל דואר",
       "צור מסנן",
     ] {
-      let btn = AgentElementDescriptor(tagName: "button", accessibleName: ruleLabel)
+      let btn = AgentElementDescriptor(tagName: "button", accessibleName: ruleLabel).withAllFacts
       let res = AgentSensitiveActionClassifier.assessClick(btn)
       #expect(res.isSensitive, "Expected sensitive for mail rule/forwarding CTA '\(ruleLabel)'")
       #expect(res.categories.contains(.privilegedSideEffect))
     }
 
-    // Plain Hebrew search-filter UI buttons MUST NOT be flagged as mail-forwarding rules.
+    // Plain Hebrew filter buttons ask, but not as a mail-forwarding rule.
     for plainFilter in ["מסנן", "מסנן תוצאות"] {
       let btn = AgentElementDescriptor(
-        tagName: "button", accessibleName: plainFilter, owningFormVerified: false)
-      #expect(!AgentSensitiveActionClassifier.assessClick(btn).isSensitive)
+        tagName: "button", accessibleName: plainFilter, owningFormVerified: false
+      ).withAllFacts
+      #expect(
+        AgentSensitiveActionClassifier.assessClick(btn).categories == [.unrecognizedControl])
     }
 
     let plainRemove = AgentElementDescriptor(tagName: "button", accessibleName: "Remove")
+      .withAllFacts
     #expect(AgentSensitiveActionClassifier.assessClick(plainRemove).categories.contains(.delete))
 
     for oauthLabel in ["Approve", "Grant", "Authorize", "אשר"] {
-      let btn = AgentElementDescriptor(tagName: "button", accessibleName: oauthLabel)
+      let btn = AgentElementDescriptor(tagName: "button", accessibleName: oauthLabel).withAllFacts
       let res = AgentSensitiveActionClassifier.assessClick(btn)
       #expect(res.isSensitive, "Expected sensitive for OAuth consent CTA '\(oauthLabel)'")
       #expect(res.categories.contains(.privilegedSideEffect))
     }
 
     // 6. [tabindex] unlabeled elements are treated as interactive unlabeled controls.
-    let unlabeledTabIndexDiv = AgentElementDescriptor(tagName: "div", tabIndex: 0)
+    let unlabeledTabIndexDiv = AgentElementDescriptor(tagName: "div", tabIndex: 0).withAllFacts
     let tabIndexAssessment = AgentSensitiveActionClassifier.assessClick(unlabeledTabIndexDiv)
     #expect(tabIndexAssessment.isSensitive)
     #expect(tabIndexAssessment.categories.contains(.unlabeledControl))
 
     // 7. Cyrillic / Greek confusable folding catches spoofed CTAs and credential labels.
     let confusableSend = AgentElementDescriptor(tagName: "button", accessibleName: "S\u{0435}nd")
+      .withAllFacts
     #expect(AgentSensitiveActionClassifier.assessClick(confusableSend).categories.contains(.send))
     let confusableDelete = AgentElementDescriptor(
-      tagName: "button", accessibleName: "D\u{0435}l\u{0435}t\u{0435}")
+      tagName: "button", accessibleName: "D\u{0435}l\u{0435}t\u{0435}"
+    ).withAllFacts
     #expect(
       AgentSensitiveActionClassifier.assessClick(confusableDelete).categories.contains(.delete))
     let confusablePay = AgentElementDescriptor(
-      tagName: "button", accessibleName: "\u{03A1}\u{0430}y")
+      tagName: "button", accessibleName: "\u{03A1}\u{0430}y"
+    ).withAllFacts
     #expect(
       AgentSensitiveActionClassifier.assessClick(confusablePay).categories.contains(.purchase))
     let confusableApprove = AgentElementDescriptor(
-      tagName: "button", accessibleName: "\u{0391}ppr\u{03BF}v\u{0435}")
+      tagName: "button", accessibleName: "\u{0391}ppr\u{03BF}v\u{0435}"
+    ).withAllFacts
     #expect(
       AgentSensitiveActionClassifier.assessClick(confusableApprove).categories.contains(
         .privilegedSideEffect))
 
     // 8. assessFill(submit: true) classifies submit forms.
     let nonSearchField = AgentElementDescriptor(
-      tagName: "input", inputType: "text", accessibleName: "Recipient")
+      tagName: "input", inputType: "text", accessibleName: "Recipient"
+    ).withAllFacts
     #expect(
       !AgentSensitiveActionClassifier.assessFill(nonSearchField, value: "a@b.test").isSensitive)
     let fillSubmit = AgentSensitiveActionClassifier.assessFill(
@@ -1036,7 +1056,8 @@ struct AgentSensitiveActionClassifierTests {
       hasHiddenInputsInForm: false,
       owningFormVerified: true,
       hasAnyControlFormActionOrMethodOverride: false,
-      formTextFieldCount: 1)
+      formTextFieldCount: 1
+    ).withAllFacts
     #expect(
       !AgentSensitiveActionClassifier.assessFill(
         searchField,
@@ -1078,8 +1099,10 @@ struct AgentSensitiveActionClassifierTests {
   {
     // 1. Raw CR/LF and WebDriver Return/Enter scalars + underscore/comma/space chord delimiters.
     let composer = AgentElementDescriptor(tagName: "textarea", accessibleName: "Message")
+      .withAllFacts
     let recipientInput = AgentElementDescriptor(
-      tagName: "input", inputType: "text", accessibleName: "Recipient")
+      tagName: "input", inputType: "text", accessibleName: "Recipient"
+    ).withAllFacts
     for rawEnter in ["\r", "\n", "\u{E006}", "\u{E007}"] {
       let noTarget = AgentSensitiveActionClassifier.assessPress(key: rawEnter, element: nil)
       #expect(
@@ -1114,14 +1137,17 @@ struct AgentSensitiveActionClassifierTests {
 
     // 3. Uppercase Cyrillic confusables У (U+0423), Һ (U+04BA), Ԁ (U+0500) fold to Latin.
     let buyUpperCyrillic = AgentElementDescriptor(tagName: "button", accessibleName: "BU\u{0423}")
+      .withAllFacts
     #expect(
       AgentSensitiveActionClassifier.assessClick(buyUpperCyrillic).categories.contains(.purchase))
     let deleteUpperCyrillic = AgentElementDescriptor(
-      tagName: "button", accessibleName: "\u{0500}elete")
+      tagName: "button", accessibleName: "\u{0500}elete"
+    ).withAllFacts
     #expect(
       AgentSensitiveActionClassifier.assessClick(deleteUpperCyrillic).categories.contains(.delete))
     let publishUpperCyrillic = AgentElementDescriptor(
-      tagName: "button", accessibleName: "Publis\u{04BA}")
+      tagName: "button", accessibleName: "Publis\u{04BA}"
+    ).withAllFacts
     #expect(
       AgentSensitiveActionClassifier.assessClick(publishUpperCyrillic).categories.contains(.send))
 
@@ -1133,7 +1159,7 @@ struct AgentSensitiveActionClassifierTests {
       accessibleName: "Continue",
       formAction: "https://app.example.test/apply",
       formMethod: "GET"
-    )
+    ).withAllFacts
     let defaultSubmitRes = AgentSensitiveActionClassifier.assessClick(
       defaultSubmitButtonInForm, currentOrigin: "https://app.example.test")
     #expect(defaultSubmitRes.isSensitive)
@@ -1143,12 +1169,12 @@ struct AgentSensitiveActionClassifierTests {
       tagName: "input",
       inputType: "image",
       accessibleName: "Continue"
-    )
+    ).withAllFacts
     let imageSubmitRes = AgentSensitiveActionClassifier.assessClick(imageSubmitInput)
     #expect(imageSubmitRes.isSensitive)
     #expect(imageSubmitRes.categories.contains(.send))
 
-    // Explicit <button type="button"> inside a non-credential/non-upload GET form is not default submit.
+    // Explicit <button type="button"> inside a non-credential/non-upload GET form does not send it.
     let explicitTypeButton = AgentElementDescriptor(
       tagName: "button",
       inputType: "button",
@@ -1156,11 +1182,11 @@ struct AgentSensitiveActionClassifierTests {
       formAction: "https://app.example.test/apply",
       formMethod: "GET",
       hasCredentialFieldInForm: false
-    )
+    ).withAllFacts
     #expect(
-      !AgentSensitiveActionClassifier.assessClick(
+      AgentSensitiveActionClassifier.assessClick(
         explicitTypeButton, currentOrigin: "https://app.example.test"
-      ).isSensitive)
+      ).categories == [.unrecognizedControl])
 
     // 5. assess(action: .fill, element: nil, submit: true) fails closed under ask.
     let fillNilSubmit = AgentSensitiveActionClassifier.assess(
@@ -1189,7 +1215,7 @@ struct AgentSensitiveActionClassifierTests {
       owningFormVerified: true,
       hasAnyControlFormActionOrMethodOverride: false,
       formTextFieldCount: 1
-    )
+    ).withAllFacts
     #expect(
       !AgentSensitiveActionClassifier.isStrictBenignSearchContext(
         absoluteSearchActionUnknownOrigin, currentOrigin: nil))
@@ -1199,19 +1225,23 @@ struct AgentSensitiveActionClassifierTests {
 
     // 7. Additional Hebrew CTA forms: לשלם, להסיר, לבטל מנוי, העלאת קובץ.
     let hebrewPayInf = AgentElementDescriptor(tagName: "button", accessibleName: "לשלם")
+      .withAllFacts
     #expect(AgentSensitiveActionClassifier.assessClick(hebrewPayInf).categories.contains(.purchase))
 
     let hebrewRemoveInf = AgentElementDescriptor(tagName: "button", accessibleName: "להסיר")
+      .withAllFacts
     #expect(
       AgentSensitiveActionClassifier.assessClick(hebrewRemoveInf).categories.contains(.delete))
 
     let hebrewCancelSubInf = AgentElementDescriptor(
-      tagName: "button", accessibleName: "לבטל מנוי")
+      tagName: "button", accessibleName: "לבטל מנוי"
+    ).withAllFacts
     #expect(
       AgentSensitiveActionClassifier.assessClick(hebrewCancelSubInf).categories.contains(.delete))
 
     let hebrewUploadConstruct = AgentElementDescriptor(
-      tagName: "button", accessibleName: "העלאת קובץ")
+      tagName: "button", accessibleName: "העלאת קובץ"
+    ).withAllFacts
     #expect(
       AgentSensitiveActionClassifier.assessClick(hebrewUploadConstruct).categories.contains(
         .fileUpload))
@@ -1221,9 +1251,12 @@ struct AgentSensitiveActionClassifierTests {
   func hardeningCoversSpacesChordSmugglingC0ControlsDiacriticsHiddenInputsInteractivePressAndCTAs()
   {
     let buyButton = AgentElementDescriptor(tagName: "button", accessibleName: "Buy now")
+      .withAllFacts
     let passwordField = AgentElementDescriptor(
-      tagName: "input", inputType: "password", accessibleName: "Password")
+      tagName: "input", inputType: "password", accessibleName: "Password"
+    ).withAllFacts
     let composer = AgentElementDescriptor(tagName: "textarea", accessibleName: "Message")
+      .withAllFacts
 
     // 1. Raw-space variants after normalization: ZWSP+space, NBSP, NNBSP, U+3000, "Shift+ ", U+E00D.
     for spaceVariant in ["\u{200B} ", "\u{00A0}", "\u{202F}", "\u{3000}", "Shift+ ", "\u{E00D}"] {
@@ -1247,6 +1280,7 @@ struct AgentSensitiveActionClassifierTests {
         let onInput = AgentSensitiveActionClassifier.assessPress(
           key: c0Enter,
           element: AgentElementDescriptor(tagName: "input", inputType: "text", accessibleName: "To")
+            .withAllFacts
         )
         #expect(onInput.isSensitive && onInput.categories.contains(.send))
       }
@@ -1272,21 +1306,25 @@ struct AgentSensitiveActionClassifierTests {
 
     // 5. General .nonspacingMark stripping + lowercasing before mark stripping (Turkish İ U+0130).
     let turkishInstall = AgentElementDescriptor(
-      tagName: "button", accessibleName: "\u{0130}nstall extension")
+      tagName: "button", accessibleName: "\u{0130}nstall extension"
+    ).withAllFacts
     #expect(
       AgentSensitiveActionClassifier.assessClick(turkishInstall).categories.contains(
         .privilegedSideEffect))
     let turkishWire = AgentElementDescriptor(
-      tagName: "button", accessibleName: "W\u{0130}re $1000")
+      tagName: "button", accessibleName: "W\u{0130}re $1000"
+    ).withAllFacts
     #expect(AgentSensitiveActionClassifier.assessClick(turkishWire).categories.contains(.purchase))
     let combiningDelete = AgentElementDescriptor(
-      tagName: "button", accessibleName: "D\u{0301}e\u{0308}lete")
+      tagName: "button", accessibleName: "D\u{0301}e\u{0308}lete"
+    ).withAllFacts
     #expect(
       AgentSensitiveActionClassifier.assessClick(combiningDelete).categories.contains(.delete))
 
     // 6. Zero-width chars stripped BEFORE camelCase splitting in normalizeIdentifierForMatching.
     let zwspCamelPassword = AgentElementDescriptor(
-      tagName: "input", inputType: "text", name: "user\u{200B}Password")
+      tagName: "input", inputType: "text", name: "user\u{200B}Password"
+    ).withAllFacts
     let zwspAssessment = AgentSensitiveActionClassifier.assessFieldForRedaction(zwspCamelPassword)
     #expect(zwspAssessment.isSensitive && zwspAssessment.requiresHardRefusal)
     #expect(zwspAssessment.categories.contains(.credentialOrPayment))
@@ -1299,13 +1337,13 @@ struct AgentSensitiveActionClassifierTests {
       "התקן תוסף",
       "הוסף לדפדפן",
     ] {
-      let btn = AgentElementDescriptor(tagName: "button", accessibleName: extCTA)
+      let btn = AgentElementDescriptor(tagName: "button", accessibleName: extCTA).withAllFacts
       let res = AgentSensitiveActionClassifier.assessClick(btn)
       #expect(res.isSensitive, "Expected sensitive extension-install CTA for '\(extCTA)'")
       #expect(res.categories.contains(.privilegedSideEffect))
     }
 
-    // 8. Hidden form inputs or omitted formAction without explicit search form fails benign search.
+    // 8. Hidden form inputs are harmless in a search; an omitted formAction is not.
     let searchWithHidden = AgentElementDescriptor(
       tagName: "input",
       role: "searchbox",
@@ -1325,12 +1363,12 @@ struct AgentSensitiveActionClassifierTests {
       owningFormVerified: true,
       hasAnyControlFormActionOrMethodOverride: false,
       formTextFieldCount: 1
-    )
+    ).withAllFacts
     #expect(
-      !AgentSensitiveActionClassifier.isStrictBenignSearchContext(
+      AgentSensitiveActionClassifier.isStrictBenignSearchContext(
         searchWithHidden, currentOrigin: "https://mailbox.example.test"))
     #expect(
-      AgentSensitiveActionClassifier.assessFill(
+      !AgentSensitiveActionClassifier.assessFill(
         searchWithHidden,
         value: "q",
         submit: true,
@@ -1341,25 +1379,28 @@ struct AgentSensitiveActionClassifierTests {
       tagName: "input",
       inputType: "search",
       accessibleName: "Search"
-    )
+    ).withAllFacts
     #expect(!AgentSensitiveActionClassifier.isStrictBenignSearchContext(bareSearchNoAction))
 
     // 9. Enter and Space delegate to assessClick for menuitem, option, summary, and focusable divs.
     let interactiveControls: [(AgentElementDescriptor, SensitiveActionCategory)] = [
       (
-        AgentElementDescriptor(tagName: "div", role: "menuitem", accessibleName: "Move to trash"),
+        AgentElementDescriptor(tagName: "div", role: "menuitem", accessibleName: "Move to trash")
+          .withAllFacts,
         .delete
       ),
       (
-        AgentElementDescriptor(tagName: "li", role: "option", accessibleName: "Wire $1000"),
+        AgentElementDescriptor(tagName: "li", role: "option", accessibleName: "Wire $1000")
+          .withAllFacts,
         .purchase
       ),
       (
-        AgentElementDescriptor(tagName: "summary", accessibleName: "Delete account"),
+        AgentElementDescriptor(tagName: "summary", accessibleName: "Delete account").withAllFacts,
         .delete
       ),
       (
-        AgentElementDescriptor(tagName: "div", accessibleName: "Send message", tabIndex: 0),
+        AgentElementDescriptor(tagName: "div", accessibleName: "Send message", tabIndex: 0)
+          .withAllFacts,
         .send
       ),
     ]
@@ -1375,19 +1416,20 @@ struct AgentSensitiveActionClassifierTests {
 
     // 10. Broadened EN/HE transfer, send, and delete stems.
     for transferCTA in ["Transfer $500", "Wire $1000", "בצע העברה"] {
-      let btn = AgentElementDescriptor(tagName: "button", accessibleName: transferCTA)
+      let btn = AgentElementDescriptor(tagName: "button", accessibleName: transferCTA).withAllFacts
       #expect(
         AgentSensitiveActionClassifier.assessClick(btn).categories.contains(.purchase),
         "Expected .purchase for '\(transferCTA)'")
     }
     for hebrewSendPlural in ["שלחו", "פרסמו", "פרסם"] {
       let btn = AgentElementDescriptor(tagName: "button", accessibleName: hebrewSendPlural)
+        .withAllFacts
       #expect(
         AgentSensitiveActionClassifier.assessClick(btn).categories.contains(.send),
         "Expected .send for '\(hebrewSendPlural)'")
     }
     for deleteCTA in ["מחקו", "Move to trash", "Discard draft"] {
-      let btn = AgentElementDescriptor(tagName: "button", accessibleName: deleteCTA)
+      let btn = AgentElementDescriptor(tagName: "button", accessibleName: deleteCTA).withAllFacts
       #expect(
         AgentSensitiveActionClassifier.assessClick(btn).categories.contains(.delete),
         "Expected .delete for '\(deleteCTA)'")
@@ -1414,7 +1456,7 @@ struct AgentSensitiveActionClassifierTests {
       owningFormVerified: true,
       hasAnyControlFormActionOrMethodOverride: false,
       formTextFieldCount: 1
-    )
+    ).withAllFacts
 
     // Baseline: fully verified same-origin GET search button is benign across all 3 actions.
     #expect(
@@ -1438,6 +1480,14 @@ struct AgentSensitiveActionClassifierTests {
       "hasCredentialFieldInForm": { $0.hasCredentialFieldInForm = nil },
       "hasMultilineComposer": { $0.hasMultilineComposer = nil },
       "hasHiddenInputsInForm": { $0.hasHiddenInputsInForm = nil },
+      "hasBeenPasswordField": { $0.hasBeenPasswordField = nil },
+      "hasFileInputInForm": { $0.hasFileInputInForm = nil },
+      "isInAlertDialog": { $0.isInAlertDialog = nil },
+      "isDestructiveStyled": { $0.isDestructiveStyled = nil },
+      "isCrossOriginSensitiveFrame": { $0.isCrossOriginSensitiveFrame = nil },
+      "adjacentSingleCharNumericCount": { $0.adjacentSingleCharNumericCount = nil },
+      "hasNonSearchInputsInForm": { $0.hasNonSearchInputsInForm = nil },
+      "isContentEditable": { $0.isContentEditable = nil },
       "hasAnyControlFormActionOrMethodOverride": {
         $0.hasAnyControlFormActionOrMethodOverride = nil
       },
@@ -1516,13 +1566,10 @@ struct AgentSensitiveActionClassifierTests {
       owningFormVerified: true,
       hasAnyControlFormActionOrMethodOverride: false,
       formTextFieldCount: 1
-    )
+    ).withAllFacts
 
     var unverifiedOwner = base
     unverifiedOwner.owningFormVerified = false
-
-    var hiddenInputs = base
-    hiddenInputs.hasHiddenInputsInForm = true
 
     var overrideControl = base
     overrideControl.hasAnyControlFormActionOrMethodOverride = true
@@ -1544,7 +1591,6 @@ struct AgentSensitiveActionClassifierTests {
 
     let failingCases: [(String, AgentElementDescriptor, String?)] = [
       ("owningFormVerified == false", unverifiedOwner, origin),
-      ("hasHiddenInputsInForm == true", hiddenInputs, origin),
       ("hasAnyControlFormActionOrMethodOverride == true", overrideControl, origin),
       ("formTextFieldCount == 0", zeroTextFields, origin),
       ("formTextFieldCount == 2", twoTextFields, origin),

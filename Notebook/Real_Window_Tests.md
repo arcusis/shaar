@@ -21,7 +21,7 @@ The other engine and app checks run a verification bundle with hidden windows, a
 - `private_commands`: `private_settings`, `private_output`
 - `engine`: `page_menu`, `bluetooth_question`, `new_window_links`
 - `floating_video`: `pip_return_cases`, `floating_video_cases`
-- `departures`, `fullscreen_rounds`, `own_fullscreen_window`, `space_that_closes`, `video_space_order`: one scenario each, because their rounds take most of the time limit
+- `departures`, `fullscreen_rounds`, `own_fullscreen_window`, `space_that_closes`, `video_space_order`: one scenario each, because their rounds take most of the time limit. `space_that_closes` may take 120 minutes instead of 90: on some Macs macOS puts Finder in front after every return, the video of 0.3.4 then never closes, and each round takes 38 seconds instead of eight
 - `loop_restart`: `jumping_clip`, `loop_restart`
 - `intermittent`: `intermittent_rounds` (20 rounds of quitting after a cancelled print, #4017, and 20 rounds of typing an address after a dialog, #4026)
 - `popup_blank_repeats`: one scenario with 100 popups

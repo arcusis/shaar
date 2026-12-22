@@ -74,7 +74,8 @@ jobs:
     name: Real window (${{ matrix.build }} / ${{ matrix.shard.name }})
     needs: select
     runs-on: ${{ needs.select.outputs.runner }}
-    timeout-minutes: 90
+    # In 0.3.4 a floating video that stays open costs 38 seconds a round, so 160 of them need about 105 minutes.
+    timeout-minutes: ${{ matrix.shard.name == 'space_that_closes' && 120 || 90 }}
     permissions:
       contents: read
       actions: read

@@ -23,7 +23,7 @@ from desktop import wait_until
 from evidence import Evidence
 from scenarios.clear_history import close_every_tab
 from scenarios.session import close_settings, find, nodes, open_settings, press, press_in_settings, text_of
-from site_server import Handler
+from site_server import Handler, listed
 from steps import Case, run_cases, with_new_profile
 from tabs import quit_app, tab_count
 
@@ -47,8 +47,11 @@ class KeptHandler(Handler):
     def do_GET(self) -> None:
         path = urlsplit(self.path).path
         if path == "/keep":
-            self.respond(b"", headers={
-                "Set-Cookie": f"{COOKIE}={self.query()['value']}; Max-Age={WEEK}; HttpOnly; Path=/"})
+            value = listed(self.query().get("value"), (VALUE,))
+            if not value:
+                self.send_error(400)
+                return
+            self.respond(b"", headers={"Set-Cookie": f"{COOKIE}={value}; Max-Age={WEEK}; HttpOnly; Path=/"})
         elif path == "/kept-cookie":
             cookie = SimpleCookie(self.headers.get("Cookie", "")).get(COOKIE)
             self.respond(json.dumps({"cookie": cookie and cookie.value}).encode(), "application/json")

@@ -162,8 +162,8 @@ class SiteTests(unittest.TestCase):
                          [("one", "a.bin", 256, hashlib.sha256(content).hexdigest())])
 
     def test_a_named_download_has_its_own_content(self):
-        with urlopen(self.site.origin + "/download?name=a%20b.txt&text=tide") as response:
-            self.assertEqual(response.headers["Content-Disposition"], 'attachment; filename="a b.txt"')
+        with urlopen(self.site.origin + "/download?name=harbour%20notes.txt&text=tide") as response:
+            self.assertEqual(response.headers["Content-Disposition"], 'attachment; filename="harbour notes.txt"')
             self.assertEqual(response.read(), site_server.named_download("tide"))
 
     def test_every_page_reports(self):

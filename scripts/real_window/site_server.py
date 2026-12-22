@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -23,6 +24,7 @@ TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=u
          ".css": "text/css; charset=utf-8", ".png": "image/png", ".pdf": "application/pdf", ".mp4": "video/mp4",
          ".m4a": "audio/mp4"}
 DOWNLOAD_NAME = "real-window-download.bin"
+DOWNLOAD_NAMES = (DOWNLOAD_NAME, "harbour notes.txt")
 DOWNLOAD = b"Shaar real window download\n" * 4096
 
 
@@ -36,6 +38,11 @@ def byte_range(header: str | None, size: int) -> tuple[int, int] | None:
     if not match or int(match[1]) >= size:
         return None
     return int(match[1]), min(int(match[2] or size - 1), size - 1)
+
+
+def listed(text: str | None, names: Iterable[str]) -> str | None:
+    """The name in the list that equals this text of a request. Only the list's own names go into a header."""
+    return next((name for name in names if name == text), None)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -58,7 +65,10 @@ class Handler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path == "/download":
             query = self.query()
-            name = query.get("name", DOWNLOAD_NAME)
+            name = listed(query.get("name", DOWNLOAD_NAME), DOWNLOAD_NAMES)
+            if not name:
+                self.send_error(400)
+                return
             body = named_download(query["text"]) if "text" in query else DOWNLOAD
             self.respond(body, "application/octet-stream",
                          {"Content-Disposition": f'attachment; filename="{name}"'})

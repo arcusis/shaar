@@ -1,0 +1,141 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""Checks, screenshots and the verdict of a real-window run."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+import json
+from pathlib import Path
+import re
+
+from toolchain import format_toolchain_lines
+
+
+PASS, FAIL, NOT_TESTED = "pass", "fail", "not tested"
+KNOWN_FAILURE, UNEXPECTED_PASS = "known failure", "unexpected pass"
+ROUND = re.compile(r"\bround \d+")
+MARKS = {PASS: "pass", FAIL: "**FAIL**", NOT_TESTED: "not tested",
+         KNOWN_FAILURE: "fails, as known", UNEXPECTED_PASS: "**passes, listed as broken**"}
+
+
+@dataclass
+class Check:
+    case: str
+    name: str
+    status: str
+    detail: str = ""
+
+    @property
+    def key(self) -> str:
+        return f"{self.case} / {self.name}"
+
+
+@dataclass
+class Evidence:
+    """Collects what one build did. A check that could not run is never a pass."""
+
+    directory: Path
+    checks: list[Check] = field(default_factory=list)
+
+    def check(self, case: str, name: str, passed: bool, detail: object = "") -> bool:
+        self.record(case, name, PASS if passed else FAIL, detail)
+        return bool(passed)
+
+    def not_tested(self, case: str, name: str, reason: object) -> None:
+        self.record(case, name, NOT_TESTED, reason)
+
+    def record(self, case: str, name: str, status: str, detail: object) -> None:
+        text = detail if isinstance(detail, str) else json.dumps(detail, sort_keys=True)
+        self.checks.append(Check(case, name, status, text))
+        print(f"{status.upper():>10}  {case} / {name}  {text}", flush=True)
+
+    def path(self, case: str, name: str) -> Path:
+        return self.directory / case / name
+
+    def save(self, case: str, name: str, value: object) -> None:
+        path = self.path(case, name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(value, indent=1), encoding="utf-8")
+
+
+def expected_failures(record: dict, engine: int | None) -> tuple[dict[str, str], dict[str, str]]:
+    """What a build with this engine is known to fail: always, and only sometimes.
+
+    "before_engine" holds the failures that a newer engine repairs. With that engine, or when the app does not
+    say which one it has, they are not excused.
+    """
+    waiting = [failures for needed, failures in record.get("before_engine", {}).items()
+               if engine is not None and engine < int(needed)]
+
+    def merged(name: str) -> dict[str, str]:
+        return {key: issue for source in (record, *waiting) for key, issue in source.get(name, {}).items()}
+
+    return merged("known_failures"), merged("intermittent_failures")
+
+
+def round_n(key: str) -> str:
+    """The name that a record uses for this check in any round."""
+    return ROUND.sub("round n", key)
+
+
+def issue_for(item: Check, record: dict[str, str]) -> str | None:
+    return record.get(item.key) or record.get(round_n(item.key))
+
+
+def apply_known_failures(checks: list[Check], known: dict[str, str],
+                         intermittent: dict[str, str] | None = None) -> list[Check]:
+    """Marks failures already recorded for this build, and passes that contradict the record.
+
+    The record proves that a check can fail: a listed check that passes means that the test no
+    longer sees the bug, so it counts against the run. A bug that does not happen every time goes
+    in the intermittent record, where only its failures are marked. "round n" stands for any round:
+    every one fails in the first record, and nobody knows which one does in the second.
+    """
+    always = {FAIL: KNOWN_FAILURE, PASS: UNEXPECTED_PASS}
+    sometimes = {FAIL: KNOWN_FAILURE}
+
+    def judged(item: Check) -> Check:
+        record, changes = (known, always) if issue_for(item, known) else (intermittent or {}, sometimes)
+        issue = issue_for(item, record)
+        if not issue or item.status not in changes:
+            return item
+        return Check(item.case, item.name, changes[item.status], f"{item.detail} ({issue})".strip())
+
+    return [judged(item) for item in checks]
+
+
+def problems(checks: list[Check], known: dict[str, str]) -> list[str]:
+    """Why the run must not count as a success."""
+    if not checks:
+        return ["No check ran"]
+    seen = {key for item in checks for key in (item.key, round_n(item.key))}
+    found = [f"{item.key}: {item.status}" for item in checks if item.status in (FAIL, UNEXPECTED_PASS)]
+    found += [f"{item.key}: listed as a known failure but not tested"
+              for item in checks if issue_for(item, known) and item.status == NOT_TESTED]
+    found += [f"{key}: listed as a known failure but never checked" for key in known if key not in seen]
+    if all(item.status == NOT_TESTED for item in checks):
+        found.append("Every check was not tested")
+    return found
+
+
+def markdown(title: str, checks: list[Check], build: dict | None = None) -> str:
+    lines = [f"## {title}", ""]
+    if build is not None:
+        lines.extend(["### Build and toolchain", "", "| Field | Value |", "| --- | --- |"])
+        for field_name, value in format_toolchain_lines(build):
+            lines.append(f"| {field_name} | {str(value).replace('|', '/')} |")
+        lines.append("")
+    rows = [f"| {item.case} | {item.name} | {MARKS[item.status]} | {item.detail.replace('|', '/')[:300]} |"
+            for item in checks]
+    lines.extend(["| Case | Check | Result | Observed |", "| --- | --- | --- | --- |", *rows, ""])
+    return "\n".join(lines)
+
+
+def write_report(directory: Path, build: dict, checks: list[Check]) -> None:
+    (directory / "results.json").write_text(
+        json.dumps({"build": build, "checks": [asdict(item) for item in checks]}, indent=1), encoding="utf-8")
+    (directory / "results.md").write_text(
+        markdown(f"Real window: {build['name']}", checks, build=build), encoding="utf-8")

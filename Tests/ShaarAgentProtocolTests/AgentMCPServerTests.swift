@@ -80,6 +80,12 @@ private struct Session {
 
 private func problem(_ answer: JSONValue?) -> Int64? { answer?["error"]?["code"]?.intValue }
 
+/// The code of a refusal that the model gets to see.
+private func refusal(_ answer: JSONValue) -> String? {
+  guard answer["result"]?["isError"] == .bool(true) else { return nil }
+  return answer["result"]?["structuredContent"]?["error"]?["code"]?.stringValue
+}
+
 /// Keeps calls open until the test lets them go, for at most ten seconds.
 private final class Gate: Sendable {
   private let isOpen = Shared(false)
@@ -376,11 +382,18 @@ private final class Gate: Sendable {
     ("shaar_upload", #"{"tabId":"t","ref":"@e1","snapshotGen":"3","paths":[1]}"#),
     ("shaar_upload", #"{"tabId":"t","ref":"@e1","snapshotGen":"3","paths":"/a"}"#),
     ("shaar_close_window", #"{"windowId":"w","force":true}"#),
-    ("shaar_everything", "{}"),
-    ("shaar_status", "null"),
-    ("shaar_status", "[]"),
+    ("shaar_status", #"{"verbose":true}"#),
   ])
-  func aCallThatDoesNotFitIsNotSent(tool: String, arguments: String) async throws {
+  func aCallThatDoesNotFitIsAResultTheModelCanCorrect(tool: String, arguments: String) async throws
+  {
+    let session = Session(pinned: "Sample")
+    try await session.greet()
+    #expect(refusal(try await session.call(tool, arguments)) == "invalidArgument")
+    #expect(session.requests.value.isEmpty)
+  }
+
+  @Test(arguments: [("shaar_everything", "{}"), ("shaar_status", "null"), ("shaar_status", "[]")])
+  func aCallWithoutAToolOrArgumentsIsAnError(tool: String, arguments: String) async throws {
     let session = Session(pinned: "Sample")
     try await session.greet()
     #expect(problem(try await session.call(tool, arguments)) == -32602)
@@ -395,12 +408,13 @@ private final class Gate: Sendable {
     let session = Session(pinned: "Sample")
     try await session.greet()
     #expect(
-      problem(try await session.call("shaar_press", #"{"tabId":"t","key":"\#(key)"}"#)) == -32602)
+      refusal(try await session.call("shaar_press", #"{"tabId":"t","key":"\#(key)"}"#))
+        == "invalidArgument")
     #expect(session.requests.value.isEmpty)
   }
 
   @Test func anEmptyTextClearsAFieldAndALongOneIsRefused() async throws {
-    let session = Session(pinned: "Sample")
+    let session = Session(pinned: "Sample", maxLineBytes: 2_000_000)
     try await session.greet()
     func fill(_ value: String) async throws -> JSONValue {
       try await session.call(
@@ -409,19 +423,22 @@ private final class Gate: Sendable {
     _ = try await fill("")
     #expect(session.requests.value.last?.params["value"] == .string(""))
     let limit = AgentParameterLimits.maxFillValueUTF8Bytes
-    #expect(problem(try await fill(String(repeating: "a", count: limit + 1))) != nil)
+    #expect(
+      refusal(try await fill(String(repeating: "a", count: limit + 1))) == "invalidArgument")
     #expect(session.requests.value.count == 1)
   }
 
   @Test func anErrorShowsNoControlCharacters() async throws {
     let session = Session(pinned: "Sample")
     try await session.greet()
-    let answers = [
-      try await session.call("shaar_status", #"{"\u001b[2J\u202e":1}"#),
-      try await session.ask(#"\u001b[2J\u202e"#),
+    let result = try await session.call("shaar_status", #"{"\u001b[2J\u202e":1}"#)["result"]
+    let messages = [
+      result?["content"]?.arrayValue?.first?["text"],
+      result?["structuredContent"]?["error"]?["message"],
+      try await session.ask(#"\u001b[2J\u202e"#)["error"]?["message"],
     ]
-    for answer in answers {
-      let message = try #require(answer["error"]?["message"]?.stringValue)
+    for message in messages {
+      let message = try #require(message?.stringValue)
       #expect(!message.unicodeScalars.contains { $0 == "\u{1B}" || $0 == "\u{202E}" })
     }
   }

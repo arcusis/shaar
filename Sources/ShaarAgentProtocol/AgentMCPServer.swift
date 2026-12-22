@@ -206,9 +206,6 @@ extension AgentMCPServer {
     guard let arguments = (params["arguments"] ?? .object([:])).objectValue else {
       throw AgentMCPProblem(.invalidParams, "arguments must be an object.", id: id)
     }
-    if let problem = tool.problem(in: arguments) {
-      throw AgentMCPProblem(.invalidParams, problem, id: id)
-    }
     guard calls.count < configuration.maxCallsAtOnce else {
       throw AgentMCPProblem(.serverBusy, "Too many calls at once. Wait for one to end.", id: id)
     }
@@ -238,6 +235,10 @@ extension AgentMCPServer {
   private func request(
     for tool: AgentMCPTool, _ arguments: [String: JSONValue], id: JSONRPCID
   ) -> Result<AgentRPCRequest, Refusal> {
+    // The model sees the result of a tool, so it can correct its call.
+    if let problem = tool.problem(in: arguments) {
+      return .failure(Refusal(.invalidArgument, problem))
+    }
     guard tool.onlyReads || !configuration.readOnly else {
       return .failure(
         Refusal(.permissionDenied, "This server was started with --read-only."))

@@ -106,7 +106,9 @@ extension AgentMCPTool {
       "shaar_create_window", .windowsCreate, "Open a window for this agent.",
       effects: [.reachesPages], arguments: ["url": url("The http or https address to open in it.")]),
     AgentMCPTool(
-      "shaar_focus_window", .windowsFocus, "Bring a window to the front.", effects: [.repeatable],
+      "shaar_focus_window", .windowsFocus,
+      "Bring a window in front of the other windows of Shaar. The keyboard stays where it is.",
+      effects: [.repeatable],
       arguments: ["windowId": windowID], required: ["windowId"]),
     AgentMCPTool(
       "shaar_close_window", .windowsClose, "Close a window.", effects: [.destructive],

@@ -196,16 +196,16 @@
   extension AgentPeerKey {
     /// A program can call itself anything, also like our tool. So our tool has a fixed name here,
     /// and the badge says which one is ours.
-    fileprivate func settingsName(saved: String) -> String {
-      guard !isSharedCLIBucket else { return SettingsL10n.string("shaar command") }
+    static func settingsName(saved: String, isOurTool: Bool) -> String {
+      guard !isOurTool else { return SettingsL10n.string("shaar command") }
       let name = AgentStringSanitizer.sanitizeLabel(saved)
       return name.isEmpty ? SettingsL10n.string("Program without a name") : name
     }
 
-    /// The trust is what was proven when the user answered. The program is checked again whenever
-    /// it connects, so this says nothing about today.
-    func settingsBadge(_ trust: AgentTrustTier) -> String {
-      if isSharedCLIBucket { return SettingsL10n.string("Part of Shaar") }
+    /// The trust is what was proven when it was saved. The program is checked again whenever it
+    /// connects, so this says nothing about today.
+    static func settingsBadge(isOurTool: Bool, trust: AgentTrustTier) -> String {
+      if isOurTool { return SettingsL10n.string("Part of Shaar") }
       return SettingsL10n.string(
         trust == .verifiedTeamApp
           ? "Was signed by a developer known to Apple" : "Unverified local tool")
@@ -213,13 +213,21 @@
   }
 
   extension AgentApproval {
-    var settingsName: String { peerKey.settingsName(saved: displayName) }
-    var settingsBadge: String { peerKey.settingsBadge(trustTier) }
+    var settingsName: String {
+      AgentPeerKey.settingsName(saved: displayName, isOurTool: peerKey.isSharedCLIBucket)
+    }
+    var settingsBadge: String {
+      AgentPeerKey.settingsBadge(isOurTool: peerKey.isSharedCLIBucket, trust: trustTier)
+    }
   }
 
   extension AgentUserStop {
-    var settingsName: String { peerKey.settingsName(saved: displayName) }
-    var settingsBadge: String { peerKey.settingsBadge(trustTier) }
+    var settingsName: String {
+      AgentPeerKey.settingsName(saved: displayName, isOurTool: peerKey.isSharedCLIBucket)
+    }
+    var settingsBadge: String {
+      AgentPeerKey.settingsBadge(isOurTool: peerKey.isSharedCLIBucket, trust: trustTier)
+    }
 
     /// Our tool and an app with a proven name are recognized by their signature too.
     var limitText: String? {

@@ -3,13 +3,34 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import BrowserCore
+import ChromiumBridge
 import Foundation
 
 extension BrowserSettingsState {
-  /// No agent may work in a profile while its data is deleted.
-  func prepareAIControlForDeletion(of profileID: UUID) {
+  /// What agents did names sites that were visited, so it goes with the history.
+  func clearHistory(runtime: ARCChromiumRuntime, profileID: UUID) async throws {
+    try await SettingsHistory.clear(runtime: runtime, profileID: profileID)
+    try await clearAgentActivity(of: profileID)
+  }
+
+  /// No agent may work in a profile while its data is deleted. If the log cannot be cleared, the
+  /// profile is not deleted, so that the user can try again.
+  func prepareAIControlForDeletion(of profileID: UUID) async throws {
     #if !SHAAR_APPSTORE
       aiAgents?.turnOffBeforeDeletion(of: profileID)
+    #endif
+    try await clearAgentActivity(of: profileID)
+  }
+
+  /// An action that was still running could end while the engine deleted the profile. If this fails,
+  /// the page for AI control says so. The profile is gone, so nobody could try the deletion again.
+  func clearLateAgentActivity(of profileID: UUID) async {
+    try? await clearAgentActivity(of: profileID)
+  }
+
+  private func clearAgentActivity(of profileID: UUID) async throws {
+    #if !SHAAR_APPSTORE
+      try await aiAgentsActivity?.remove(profileID: profileID)
     #endif
   }
 
@@ -26,7 +47,7 @@ extension BrowserSettingsState {
     var aiAgentsPane: SettingsAIAgentsPane? {
       aiAgents.map { model in
         SettingsAIAgentsPane(
-          profiles: profiles, model: model,
+          profiles: profiles, model: model, activity: aiAgentsActivity,
           extensionWarnings: { [weak self] in self?.extensionWarnings(for: $0) ?? [] })
       }
     }

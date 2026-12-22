@@ -52,6 +52,35 @@
       try capture(SettingsAIAgentsModel(store: store), "newer", height: 200)
     }
 
+    func testActivity() async throws {
+      let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: folder) }
+      let log = AgentActivityLog(folder: folder)
+      let ourTool = AgentPeerKey.pairedGrant(grantID: AgentPeerVerifier.sharedCLIBucketID)
+      let editor = AgentPeerKey.pairedGrant(grantID: UUID())
+      let imitation = "shaar command · Part of Shaar · bank.example · Home · · · · · · · · · · ·"
+      for (index, (key, action, site, outcome)) in [
+        (ourTool, "open", "example.com", AgentActivityOutcome.allowed),
+        (ourTool, "fill", "example.com", .denied), (editor, "snapshot", "example.org", .allowed),
+        (editor, "click", "shop.example.org", .blocked),
+        (editor, AgentActivityRecord.stopAction, nil as String?, .stopped),
+      ].enumerated() {
+        try log.append(
+          AgentActivityRecord(
+            timestamp: Date(timeIntervalSince1970: 1_700_000_000 + Double(index) * 60),
+            agentID: key.activityID, agentDisplayName: index == 2 ? imitation : "Notes",
+            trustTier: index == 2 ? .adHocOrUnsigned : .verifiedTeamApp,
+            profileID: index < 2 ? home.id : work.id, action: action, originHost: site,
+            outcome: outcome))
+      }
+      let activity = SettingsAIAgentsActivityModel(log: log)
+      await activity.reload()
+      XCTAssertEqual(activity.records.count, 5)
+      let store = AgentControlStore(vault: vault, channel: .stable)
+      try capture(
+        SettingsAIAgentsModel(store: store), activity: activity, "activity", height: 900)
+    }
+
     private func usedModel() throws -> SettingsAIAgentsModel {
       let store = AgentControlStore(vault: vault, channel: .stable)
       let ourTool = AgentPeerKey.pairedGrant(grantID: AgentPeerVerifier.sharedCLIBucketID)
@@ -77,7 +106,8 @@
     }
 
     private func capture(
-      _ model: SettingsAIAgentsModel, _ name: String, height: CGFloat
+      _ model: SettingsAIAgentsModel, activity: SettingsAIAgentsActivityModel? = nil,
+      _ name: String, height: CGFloat
     ) throws {
       _ = NSApplication.shared
       let profiles = [home, work]
@@ -86,7 +116,7 @@
       for (suffix, scheme, appearance) in [
         ("light", ColorScheme.light, NSAppearance.Name.aqua), ("dark", .dark, .darkAqua),
       ] {
-        let pane = SettingsAIAgentsPane(profiles: profiles, model: model)
+        let pane = SettingsAIAgentsPane(profiles: profiles, model: model, activity: activity)
           .background(Color(nsColor: .windowBackgroundColor))
           .environment(\.colorScheme, scheme)
           .settingsLocalization()

@@ -75,7 +75,9 @@ public struct ShaarCLIRunner: Sendable {
   public typealias ClientFactory = @Sendable (SocketEndpointConfiguration) -> any ShaarRPCClient
   public typealias StdinReader = @Sendable () throws -> String
   public typealias TimedStdinReader = @Sendable (ContinuousClock.Instant) throws -> String
-  public typealias StdoutWriter = @Sendable (Data) -> Void
+  /// Throws if not everything could be written, so that the exit code never promises an output that
+  /// is not there.
+  public typealias StdoutWriter = @Sendable (Data) throws -> Void
   public typealias StderrWriter = @Sendable (String) -> Void
   public typealias PathCanonicalizer = @Sendable (String) throws -> String
   public typealias FileWriter = @Sendable (Data, String) throws -> Void
@@ -138,6 +140,21 @@ public struct ShaarCLIRunner: Sendable {
 
   /// Parses arguments, executes the requested command, writes JSON to stdout, and returns an exit code.
   public func run(arguments: [String]) async -> AgentExitCode {
+    let result = await result(of: arguments)
+    do {
+      try stdoutWriter(result.output)
+      return result.exitCode
+    } catch {
+      return .internalError
+    }
+  }
+
+  private struct RunResult {
+    let output: Data
+    let exitCode: AgentExitCode
+  }
+
+  private func result(of arguments: [String]) async -> RunResult {
     let fallbackPretty = hasPrettyFlagBeforeSentinel(arguments)
     let parser = CLIArgumentParser(
       environment: environment,
@@ -147,23 +164,21 @@ public struct ShaarCLIRunner: Sendable {
     do {
       invocation = try parser.parse(arguments)
     } catch let error as CLIArgumentError {
-      emitError(
+      return failure(
         AgentRPCError(code: error.code, message: error.message, hint: error.hint),
         pretty: fallbackPretty)
-      return Self.exitCode(for: error.code)
     } catch {
-      emitError(
+      return failure(
         AgentRPCError(code: .internalError, message: "Unexpected argument parsing failure."),
         pretty: fallbackPretty)
-      return .internalError
     }
 
     let pretty = invocation.global.pretty
 
     switch invocation.command {
     case .help(let command):
-      stdoutWriter(Data((CLIArgumentParser.usageText(for: command) + "\n").utf8))
-      return .ok
+      return RunResult(
+        output: Data((CLIArgumentParser.usageText(for: command) + "\n").utf8), exitCode: .ok)
 
     case .version:
       let payload: JSONValue = .object([
@@ -173,13 +188,11 @@ public struct ShaarCLIRunner: Sendable {
       ])
       do {
         let encoded = try CLIOutputFormatter.formatSuccess(data: payload, pretty: pretty)
-        writeJSONLine(encoded)
-        return .ok
+        return RunResult(output: Self.line(encoded), exitCode: .ok)
       } catch {
-        emitError(
+        return failure(
           AgentRPCError(code: .internalError, message: "Failed to encode version response."),
           pretty: pretty)
-        return .internalError
       }
 
     default:
@@ -200,15 +213,13 @@ public struct ShaarCLIRunner: Sendable {
         }
         stdinValue = value
       } catch let error as CLIStdinError {
-        emitError(
+        return failure(
           AgentRPCError(code: error.agentErrorCode, message: error.message),
           pretty: pretty)
-        return error.exitCode
       } catch {
-        emitError(
+        return failure(
           AgentRPCError(code: .internalError, message: "Failed to read value from stdin."),
           pretty: pretty)
-        return .internalError
       }
     }
 
@@ -226,16 +237,14 @@ public struct ShaarCLIRunner: Sendable {
         canonicalOutputPath = resolved
         effectiveInvocation = replacingTargetOutputPath(in: invocation, with: resolved)
       } catch let error as SafeFileWriteError {
-        emitError(
+        return failure(
           AgentRPCError(code: error.agentErrorCode, message: error.message),
           pretty: pretty)
-        return Self.exitCode(for: error.agentErrorCode)
       } catch {
-        emitError(
+        return failure(
           AgentRPCError(
             code: .fileAccessRefused, message: "Unable to validate output file path."),
           pretty: pretty)
-        return .policyRefused
       }
     }
 
@@ -246,15 +255,13 @@ public struct ShaarCLIRunner: Sendable {
         id: .int(1),
         stdinValue: stdinValue)
     } catch let error as CLIArgumentError {
-      emitError(
+      return failure(
         AgentRPCError(code: error.code, message: error.message, hint: error.hint),
         pretty: pretty)
-      return Self.exitCode(for: error.code)
     } catch {
-      emitError(
+      return failure(
         AgentRPCError(code: .internalError, message: "Failed to build RPC request."),
         pretty: pretty)
-      return .internalError
     }
 
     let endpoint = SocketEndpointConfiguration(
@@ -273,22 +280,22 @@ public struct ShaarCLIRunner: Sendable {
       response = try await client.send(request, timeout: timeout)
     } catch let error as ShaarSocketClientError {
       if effectiveInvocation.global.verbose {
-        stderrWriter("shaar: transport error: \(error.userMessage)\n")
+        let shown = AgentRPCError(code: error.agentErrorCode, message: error.userMessage)
+          .sanitizedForWire().message
+        stderrWriter("shaar: transport error: \(shown)\n")
       }
-      emitError(
+      return failure(
         AgentRPCError(
           code: error.agentErrorCode,
           message: error.userMessage,
           hint: error.hint),
         pretty: pretty)
-      return Self.exitCode(for: error.agentErrorCode)
     } catch {
-      emitError(
+      return failure(
         AgentRPCError(
           code: .internalError,
           message: "Unexpected transport error communicating with Shaar."),
         pretty: pretty)
-      return .internalError
     }
 
     let finalResponse: AgentRPCResponse
@@ -302,51 +309,43 @@ public struct ShaarCLIRunner: Sendable {
         command: effectiveInvocation.command,
         resolvedOutputPath: canonicalOutputPath)
     } catch let error as SafeFileWriteError {
-      emitError(
+      return failure(
         AgentRPCError(code: error.agentErrorCode, message: error.message),
         pretty: pretty)
-      return Self.exitCode(for: error.agentErrorCode)
     } catch CLIScreenshotMaterializationError.missingOrInvalidBase64 {
-      emitError(
+      return failure(
         AgentRPCError(
           code: .internalError,
           message: "Screenshot response did not contain valid base64 image data for --out."),
         pretty: pretty)
-      return .internalError
     } catch CLIDownloadMaterializationError.invalidBase64 {
-      emitError(
+      return failure(
         AgentRPCError(
           code: .internalError,
           message: "Download response contained malformed inline base64 data for --save-as."),
         pretty: pretty)
-      return .internalError
     } catch {
-      emitError(
+      return failure(
         AgentRPCError(
           code: .internalError, message: "Failed to write output file."),
         pretty: pretty)
-      return .internalError
     }
 
     let outputResponse = Self.normalizeResponseForOutput(finalResponse)
 
     do {
       let jsonBytes = try CLIOutputFormatter.formatResponse(outputResponse, pretty: pretty)
-      writeJSONLine(jsonBytes)
+      return RunResult(output: Self.line(jsonBytes), exitCode: Self.exitCode(of: outputResponse))
     } catch {
-      emitError(
+      return failure(
         AgentRPCError(code: .internalError, message: "Failed to encode JSON response."),
         pretty: pretty)
-      return .internalError
     }
+  }
 
-    if outputResponse.ok {
-      return .ok
-    }
-    guard let errorCode = outputResponse.error?.code else {
-      return .internalError
-    }
-    return Self.exitCode(for: errorCode)
+  private static func exitCode(of response: AgentRPCResponse) -> AgentExitCode {
+    guard !response.ok else { return .ok }
+    return response.error.map { exitCode(for: $0.code) } ?? .internalError
   }
 
   // MARK: - Default I/O Helpers
@@ -426,27 +425,28 @@ public struct ShaarCLIRunner: Sendable {
   }
 
   /// Writes bytes directly to `STDOUT_FILENO`, retrying on `EINTR` and partial writes.
-  public static func defaultStdoutWriter(_ data: Data) {
-    writeAllBestEffort(data, to: STDOUT_FILENO)
+  public static func defaultStdoutWriter(_ data: Data) throws {
+    try writeAll(data, to: STDOUT_FILENO)
   }
 
   /// Writes diagnostic text exclusively to `STDERR_FILENO` (never stdout).
   public static func defaultStderrWriter(_ message: String) {
-    writeAllBestEffort(Data(message.utf8), to: STDERR_FILENO)
+    try? writeAll(Data(message.utf8), to: STDERR_FILENO)
   }
 
-  private static func writeAllBestEffort(_ data: Data, to fd: Int32) {
-    data.withUnsafeBytes { rawBuffer in
+  internal static func writeAll(_ data: Data, to fd: Int32) throws {
+    try data.withUnsafeBytes { rawBuffer in
       guard let baseAddress = rawBuffer.baseAddress else { return }
       var offset = 0
       while offset < rawBuffer.count {
         let written = Darwin.write(fd, baseAddress.advanced(by: offset), rawBuffer.count - offset)
         if written > 0 {
           offset += written
-        } else if written < 0 && errno == EINTR {
-          continue
-        } else {
-          return
+        } else if written < 0 && errno == EAGAIN {
+          var waiting = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)
+          _ = Darwin.poll(&waiting, 1, -1)
+        } else if written == 0 || errno != EINTR {
+          throw SafeFileWriteError.ioFailure(errno: errno)
         }
       }
     }
@@ -454,25 +454,16 @@ public struct ShaarCLIRunner: Sendable {
 
   // MARK: - Internal Helpers
 
-  private func writeJSONLine(_ jsonBytes: Data) {
-    var output = Data(capacity: jsonBytes.count + 1)
-    output.append(jsonBytes)
-    output.append(0x0A)
-    stdoutWriter(output)
+  private static func line(_ json: Data) -> Data {
+    json + Data([0x0A])
   }
 
-  private func emitError(_ error: AgentRPCError, pretty: Bool) {
-    let normalizedError =
-      error.code == .profileDisabled
-      ? AgentProfileSelectionError.profileUnavailableWireError
-      : error
-    if let encoded = try? CLIOutputFormatter.formatError(normalizedError, pretty: pretty) {
-      writeJSONLine(encoded)
-      return
-    }
+  private func failure(_ error: AgentRPCError, pretty: Bool) -> RunResult {
     let fallback =
       #"{"ok":false,"schemaVersion":\#(AgentProtocolConstants.schemaVersion),"error":{"code":"internalError","message":"Failed to format error response.","retryable":false}}"#
-    writeJSONLine(Data(fallback.utf8))
+    let json = try? CLIOutputFormatter.formatError(error, pretty: pretty)
+    return RunResult(
+      output: Self.line(json ?? Data(fallback.utf8)), exitCode: Self.exitCode(for: error.code))
   }
 
   /// Normalizes error responses before serializing stdout JSON: collapses `.profileDisabled` and

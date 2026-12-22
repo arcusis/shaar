@@ -129,6 +129,22 @@ public enum CLIOutputFormatter {
       formatting.insert(.prettyPrinted)
     }
     encoder.outputFormatting = formatting
-    return try encoder.encode(value)
+    return escapingTerminalControls(in: try encoder.encode(value))
+  }
+
+  /// Titles and texts come from pages. The encoder leaves some characters as they are that a terminal
+  /// obeys or that turn the direction of a text. As `\uXXXX` they are only shown, and a program that
+  /// reads the JSON gets the same value.
+  private static func escapingTerminalControls(in json: Data) -> Data {
+    var text = ""
+    for scalar in String(decoding: json, as: UTF8.self).unicodeScalars {
+      switch scalar.value {
+      case 0x7F...0x9F, 0x061C, 0x200E...0x200F, 0x2028...0x202E, 0x2066...0x2069:
+        text += String(format: "\\u%04x", scalar.value)
+      default:
+        text.unicodeScalars.append(scalar)
+      }
+    }
+    return Data(text.utf8)
   }
 }

@@ -91,6 +91,13 @@ public enum CLIPathCanonicalizer {
         message: "Upload path must be a regular file: \(rawPath)")
     }
 
+    // The system reports only one of the names of a file. Another one may be in a refused place.
+    guard fileStat.st_nlink == 1 else {
+      throw CLIArgumentError(
+        code: .fileAccessRefused,
+        message: "Refusing a file that has more than one name (hard link): \(rawPath)")
+    }
+
     guard let canonical = AgentFilePlaceRule.realPath(of: fd),
       !canonical.isEmpty,
       canonical.hasPrefix("/"),

@@ -545,9 +545,10 @@ public struct SecurityFrameworkCodeSignatureInspector: CodeSignatureInspector, S
   }
 }
 
-/// Verifies the identity of a connected Unix socket server BEFORE any request bytes are sent.
+/// Checks who is on the other side of a connection, before anything is sent.
 public protocol ServerPeerVerifier: Sendable {
-  func verifyConnectedServer(socketFD: Int32) throws
+  /// The process that was checked. The caller has to make sure that this process also answers.
+  func verifyConnectedServer(socketFD: Int32) throws -> audit_token_t
 }
 
 /// Mutual peer-identity verifier checking `LOCAL_PEERTOKEN` ruid/euid and channel-pinned Shaar code signature.
@@ -639,7 +640,7 @@ public struct ShaarServerIdentityVerifier: ServerPeerVerifier, Sendable {
   }
 
   /// Extracts `LOCAL_PEERTOKEN`, checks peer effective and real UID, and validates Shaar's signature.
-  public func verifyConnectedServer(socketFD: Int32) throws {
+  public func verifyConnectedServer(socketFD: Int32) throws -> audit_token_t {
     let auditToken = try Self.extractPeerAuditToken(socketFD: socketFD)
     let peerEUID = audit_token_to_euid(auditToken)
     guard peerEUID == expectedEUID else {
@@ -657,6 +658,7 @@ public struct ShaarServerIdentityVerifier: ServerPeerVerifier, Sendable {
     let signature = try inspector.inspect(
       auditToken: auditToken, policy: policy, selfIdentity: selfIdentity)
     try Self.validate(signature: signature, against: policy, selfIdentity: selfIdentity)
+    return auditToken
   }
 
   /// Pure validation of extracted peer signature attributes against a channel-pinned policy

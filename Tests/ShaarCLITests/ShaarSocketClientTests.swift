@@ -42,8 +42,8 @@ private struct StubSelfCodeSignatureProvider: SelfCodeSignatureProvider {
 }
 
 private struct AlwaysAllowPeerVerifier: ServerPeerVerifier {
-  func verifyConnectedServer(socketFD: Int32) throws {
-    _ = socketFD
+  func verifyConnectedServer(socketFD: Int32) throws -> audit_token_t {
+    try ShaarServerIdentityVerifier.extractPeerAuditToken(socketFD: socketFD)
   }
 }
 
@@ -158,6 +158,29 @@ private func writeExact(_ data: Data, to fd: Int32) {
   }
 }
 
+private func answerNextRequest(
+  on fd: Int32, _ answer: (AgentRPCRequest) -> AgentRPCResponse
+) {
+  guard let request = try? readOneFramedRequest(from: fd),
+    let frame = try? AgentIPCFrame.encodeJSON(answer(request))
+  else { return }
+  writeExact(frame, to: fd)
+}
+
+/// Answers the question with which the tool lets the server prove itself.
+private func answerProof(on fd: Int32) {
+  answerNextRequest(on: fd) { .success(id: $0.id) }
+}
+
+/// Answers the proof and one request, and keeps the connection until the tool closes it.
+private func serveOneRequest(
+  on fd: Int32, _ answer: (AgentRPCRequest) -> AgentRPCResponse
+) {
+  answerProof(on: fd)
+  answerNextRequest(on: fd, answer)
+  _ = try? readOneFramedRequest(from: fd)
+}
+
 private func readOneFramedRequest(from fd: Int32) throws -> AgentRPCRequest? {
   var reader = AgentFrameReader()
   var buffer = [UInt8](repeating: 0, count: 4096)
@@ -178,6 +201,91 @@ private func readOneFramedRequest(from fd: Int32) throws -> AgentRPCRequest? {
     } else {
       return nil
     }
+  }
+}
+
+/// Checks the real signature of the process the system names: it has to be `sleep` from Apple.
+private struct SleepVerifier: ServerPeerVerifier {
+  let checked: String
+
+  func verifyConnectedServer(socketFD: Int32) throws -> audit_token_t {
+    let token = try ShaarServerIdentityVerifier.extractPeerAuditToken(socketFD: socketFD)
+    let attributes = [
+      kSecGuestAttributeAudit: withUnsafeBytes(of: token) { Data($0) }
+    ]
+    var code: SecCode?
+    var requirement: SecRequirement?
+    guard
+      SecCodeCopyGuestWithAttributes(nil, attributes as CFDictionary, [], &code) == errSecSuccess,
+      SecRequirementCreateWithString(
+        #"identifier "com.apple.sleep" and anchor apple"# as CFString, [], &requirement)
+        == errSecSuccess,
+      let code, SecCodeCheckValidity(code, [], requirement) == errSecSuccess
+    else { throw ShaarSocketClientError.serverVerificationFailed("Not the genuine program.") }
+    try Data().write(to: URL(fileURLWithPath: checked))
+    return token
+  }
+}
+
+/// A real program that listens in place of Shaar. Its child waits until the tool has checked the
+/// other side, then reads and answers every request correctly. The program itself becomes `program`
+/// and keeps its process number.
+private final class Impostor {
+  let socketPath: String
+  let checkedFile: String
+  private let folder: String
+  private let process = Process()
+
+  private static let script = #"""
+    use strict; use Socket; $^F = 255;
+    my ($folder, $program) = @ARGV;
+    socket(my $server, AF_UNIX, SOCK_STREAM, 0) or die;
+    bind($server, pack_sockaddr_un("$folder/s"))
+      && chmod(0600, "$folder/s") && listen($server, 1) or die;
+    if (fork()) { exec {$program} $program, "20" or die }
+    alarm 20;
+    select(undef, undef, undef, 0.01) until -e "$folder/checked";
+    accept(my $client, $server) or die;
+    open(my $log, ">", "$folder/read"); $log->autoflush(1);
+    while (sysread($client, my $header, 4) == 4) {
+      sysread($client, my $request, unpack("N", $header)) or die;
+      print $log "$request\n";
+      my ($id) = $request =~ /"id":("[^"]*"|\d+)/;
+      my $answer = qq({"schemaVersion":1,"id":$id,"ok":true,"data":{}});
+      syswrite($client, pack("N", length $answer) . $answer);
+    }
+    """#
+
+  init(becoming program: String) throws {
+    folder = "/private/tmp/shaar-cli-i-\(UInt32.random(in: 100_000...999_999))"
+    socketPath = "\(folder)/s"
+    checkedFile = "\(folder)/checked"
+    guard Darwin.mkdir(folder, 0o700) == 0 else {
+      throw ShaarSocketClientError.ioError(errno: errno)
+    }
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
+    process.arguments = ["-MIO::Handle", "-e", Self.script, folder, program]
+    try process.run()
+    let limit = ContinuousClock.now.advanced(by: .seconds(10))
+    while Self.program(of: process.processIdentifier) != program {
+      guard ContinuousClock.now < limit else { throw ShaarSocketClientError.timeout }
+      usleep(10_000)
+    }
+  }
+
+  func whatItRead() -> String {
+    (try? String(contentsOfFile: "\(folder)/read", encoding: .utf8)) ?? ""
+  }
+
+  func stop() {
+    process.terminate()
+    try? FileManager.default.removeItem(atPath: folder)
+  }
+
+  private static func program(of process: pid_t) -> String {
+    var buffer = [UInt8](repeating: 0, count: Int(MAXPATHLEN) * 4)
+    let length = proc_pidpath(process, &buffer, UInt32(buffer.count))
+    return String(decoding: buffer.prefix(Int(max(0, length))), as: UTF8.self)
   }
 }
 
@@ -240,7 +348,10 @@ struct ShaarSocketClientTests {
     #expect(bytesReceivedByRogueServer.value == 0)
   }
 
-  @Test func ruidMismatchRejectedBeforeAnyBytesAreSent() async throws {
+  @Test(arguments: [(0, 1), (1, 0)])
+  func aServerOfAnotherUserIsRejectedBeforeAnyBytesAreSent(
+    effectiveUser: uid_t, realUser: uid_t
+  ) async throws {
     let server = try LocalTestUnixServer()
     defer { server.stop() }
 
@@ -271,8 +382,8 @@ struct ShaarSocketClientTests {
           isAdHoc: false)))
     let verifier = ShaarServerIdentityVerifier(
       policy: .release(for: .stable),
-      expectedEUID: Darwin.geteuid(),
-      expectedRUID: Darwin.getuid() &+ 1,
+      expectedEUID: Darwin.geteuid() &+ effectiveUser,
+      expectedRUID: Darwin.getuid() &+ realUser,
       inspector: validInspector)
     let client = ShaarSocketClient(
       endpoint: SocketEndpointConfiguration(explicitSocketPath: server.socketPath),
@@ -280,7 +391,7 @@ struct ShaarSocketClientTests {
 
     do {
       _ = try await client.send(AgentRPCRequest(id: .int(1), method: .status), timeout: .seconds(5))
-      Issue.record("Expected serverVerificationFailed on RUID mismatch")
+      Issue.record("Expected serverVerificationFailed for another user")
     } catch let error as ShaarSocketClientError {
       guard case .serverVerificationFailed = error else {
         Issue.record("Expected serverVerificationFailed, got \(error)")
@@ -653,15 +764,13 @@ struct ShaarSocketClientTests {
     defer { server.stop() }
 
     let done = server.acceptOne { clientFD in
-      guard let incoming = try? readOneFramedRequest(from: clientFD) else { return }
-      let reply = AgentRPCResponse.success(
-        id: incoming.id,
-        data: .object([
-          "echoMethod": .string(incoming.method.rawValue),
-          "echoProfile": .string(incoming.profileSelector ?? ""),
-        ]))
-      if let frame = try? AgentIPCFrame.encodeJSON(reply) {
-        writeExact(frame, to: clientFD)
+      serveOneRequest(on: clientFD) { incoming in
+        .success(
+          id: incoming.id,
+          data: .object([
+            "echoMethod": .string(incoming.method.rawValue),
+            "echoProfile": .string(incoming.profileSelector ?? ""),
+          ]))
       }
     }
 
@@ -699,6 +808,7 @@ struct ShaarSocketClientTests {
     defer { server.stop() }
 
     let done = server.acceptOne { clientFD in
+      answerProof(on: clientFD)
       _ = try? readOneFramedRequest(from: clientFD)
       // Close immediately without replying (simulates Shaar restart/quit mid-request).
     }
@@ -726,6 +836,7 @@ struct ShaarSocketClientTests {
 
     let releaseServer = DispatchSemaphore(value: 0)
     let done = server.acceptOne { clientFD in
+      answerProof(on: clientFD)
       _ = try? readOneFramedRequest(from: clientFD)
       _ = releaseServer.wait(timeout: .now() + 5.0)
     }
@@ -756,11 +867,7 @@ struct ShaarSocketClientTests {
     defer { server.stop() }
 
     let done = server.acceptOne { clientFD in
-      _ = try? readOneFramedRequest(from: clientFD)
-      let wrongReply = AgentRPCResponse.success(id: .int(999), data: .object([:]))
-      if let frame = try? AgentIPCFrame.encodeJSON(wrongReply) {
-        writeExact(frame, to: clientFD)
-      }
+      serveOneRequest(on: clientFD) { _ in .success(id: .int(999), data: .object([:])) }
     }
 
     let client = ShaarSocketClient(
@@ -1005,6 +1112,7 @@ struct ShaarSocketClientTests {
 
     let releaseServer = DispatchSemaphore(value: 0)
     let done = server.acceptOne { clientFD in
+      answerProof(on: clientFD)
       _ = try? readOneFramedRequest(from: clientFD)
       _ = releaseServer.wait(timeout: .now() + 5.0)
     }
@@ -1055,6 +1163,100 @@ struct ShaarSocketClientTests {
     #expect(ShaarSocketClient.defaultConnectTimeout == .seconds(5))
     #expect(ShaarSocketClient.defaultInteractiveApprovalTimeout == .seconds(125))
     #expect(client.connectTimeout == ShaarSocketClient.defaultConnectTimeout)
+  }
+
+  // MARK: - The process that was checked has to answer
+
+  /// A program takes the place of Shaar, starts a child that keeps the connection and then becomes
+  /// the genuine program. The check sees the genuine program; the child reads and answers.
+  @Test func aProgramThatBorrowsAGenuineIdentityIsFoundOut() async throws {
+    let impostor = try Impostor(becoming: "/bin/sleep")
+    defer { impostor.stop() }
+    let verifier = SleepVerifier(checked: impostor.checkedFile)
+    let client = ShaarSocketClient(
+      endpoint: SocketEndpointConfiguration(explicitSocketPath: impostor.socketPath),
+      peerVerifier: verifier)
+    let request = AgentRPCRequest(
+      id: .int(1), method: .fill, profileSelector: "Sample",
+      params: ["value": .string("invented secret text")])
+
+    let error = await #expect(throws: ShaarSocketClientError.self) {
+      try await client.send(request, timeout: .seconds(10))
+    }
+
+    #expect(FileManager.default.fileExists(atPath: impostor.checkedFile))
+    #expect(
+      error == .serverVerificationFailed("Another process answered in place of Shaar."))
+    let read = impostor.whatItRead()
+    #expect(read.contains(#""method":"status""#))
+    #expect(!read.contains("invented"))
+    #expect(!read.contains("Sample"))
+  }
+
+  @Test func theQuestionCannotBeAnsweredInAdvance() async throws {
+    let questions = Mutex<[JSONRPCID]>([])
+    for _ in 0..<2 {
+      let server = try LocalTestUnixServer()
+      defer { server.stop() }
+      let done = server.acceptOne { clientFD in
+        answerNextRequest(on: clientFD) { question in
+          questions.withLock { $0.append(question.id) }
+          return .success(id: question.id)
+        }
+      }
+      let client = ShaarSocketClient(
+        endpoint: SocketEndpointConfiguration(explicitSocketPath: server.socketPath),
+        peerVerifier: AlwaysAllowPeerVerifier())
+      _ = try? await client.send(AgentRPCRequest(id: .int(1), method: .tabs), timeout: .seconds(5))
+      #expect(waitSemaphore(done) == .success)
+    }
+    let seen = questions.withLock { $0 }
+    #expect(seen.count == 2 && seen[0] != seen[1] && !seen.contains(.int(1)))
+  }
+
+  @Test func bytesAfterTheAnswerAreRefused() async throws {
+    let server = try LocalTestUnixServer()
+    defer { server.stop() }
+    let requests = AtomicIntBox()
+    let done = server.acceptOne { clientFD in
+      guard let question = try? readOneFramedRequest(from: clientFD),
+        let answer = try? AgentIPCFrame.encodeJSON(AgentRPCResponse.success(id: question.id))
+      else { return }
+      writeExact(answer + Data([0]), to: clientFD)
+      if (try? readOneFramedRequest(from: clientFD)) != nil { requests.add(1) }
+    }
+    let client = ShaarSocketClient(
+      endpoint: SocketEndpointConfiguration(explicitSocketPath: server.socketPath),
+      peerVerifier: AlwaysAllowPeerVerifier())
+
+    await #expect(throws: ShaarSocketClientError.self) {
+      try await client.send(AgentRPCRequest(id: .int(1), method: .tabs), timeout: .seconds(5))
+    }
+    #expect(waitSemaphore(done) == .success)
+    #expect(requests.value == 0)
+  }
+
+  @Test func anErrorOfShaarIsPassedOnWithoutSendingTheRequest() async throws {
+    let server = try LocalTestUnixServer()
+    defer { server.stop() }
+    let requests = AtomicIntBox()
+    let done = server.acceptOne { clientFD in
+      answerNextRequest(on: clientFD) {
+        .failure(id: $0.id, code: .busy, message: "Too many requests.")
+      }
+      if (try? readOneFramedRequest(from: clientFD)) != nil { requests.add(1) }
+    }
+    let client = ShaarSocketClient(
+      endpoint: SocketEndpointConfiguration(explicitSocketPath: server.socketPath),
+      peerVerifier: AlwaysAllowPeerVerifier())
+
+    let response = try await client.send(
+      AgentRPCRequest(id: .int(7), method: .tabs), timeout: .seconds(5))
+
+    #expect(waitSemaphore(done) == .success)
+    #expect(response.id == .int(7))
+    #expect(response.error?.code == .busy)
+    #expect(requests.value == 0)
   }
 
   @Test func selfAnchoredMutualAuthCaseAAndCaseBOverRealUnixSocket() async throws {
@@ -1110,10 +1312,8 @@ struct ShaarSocketClientTests {
 
     // Case B: Ad-hoc bundled CLI accepts exact sibling ArcusisBrowser and completes RPC.
     let doneB = server.acceptOne { clientFD in
-      guard let incoming = try? readOneFramedRequest(from: clientFD) else { return }
-      let reply = AgentRPCResponse.success(id: incoming.id, data: .object(["ok": .bool(true)]))
-      if let frame = try? AgentIPCFrame.encodeJSON(reply) {
-        writeExact(frame, to: clientFD)
+      serveOneRequest(on: clientFD) {
+        .success(id: $0.id, data: .object(["ok": .bool(true)]))
       }
     }
 

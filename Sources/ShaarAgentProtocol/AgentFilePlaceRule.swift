@@ -12,6 +12,8 @@ import Foundation
 /// with the path the system reports for the opened file (`realPath(of:)`), so that a link swapped in
 /// between does not help.
 ///
+/// Everything is refused when the home folder of the account is not known.
+///
 /// The app decides. The command line tool uses the same rule only to answer early.
 public struct AgentFilePlaceRule: Sendable {
   public enum Use: CaseIterable, Sendable {
@@ -30,8 +32,10 @@ public struct AgentFilePlaceRule: Sendable {
   private static let foldersOfPeople: Set<String> = ["users", "volumes", "tmp"]
 
   private static let endingsOfKeyFiles = [
-    ".pem", ".key", ".p12", ".pfx", ".kdbx", ".keychain-db", ".mobileprovision",
+    ".pem", ".key", ".p12", ".pfx", ".kdbx", ".keychain-db", ".mobileprovision", ".p8", ".ppk",
+    ".jks", ".keystore", ".keychain", ".kdb", ".ovpn", ".gpg", ".1pux", ".env",
   ]
+  private static let beginningsOfKeyFiles = ["id_rsa", "id_ed25519", "id_ecdsa"]
 
   private let homeFolders: [[String]]
   private let temporaryFolder: [String]
@@ -54,12 +58,15 @@ public struct AgentFilePlaceRule: Sendable {
 
   public func refuses(_ path: String, for use: Use) -> Bool {
     let parts = Self.parts(of: path)
-    guard path.hasPrefix("/"), let name = parts.last else { return true }
+    guard path.hasPrefix("/"), !homeFolders.isEmpty, let name = parts.last else { return true }
     if parts.contains(where: { $0.utf8.first == UInt8(ascii: ".") }) { return true }
-    if use == .upload, Self.endingsOfKeyFiles.contains(where: name.hasSuffix) { return true }
+    if use == .upload, Self.isKeyFile(name) { return true }
     let insideHome = homeFolders.compactMap { Self.rest(of: parts, below: $0) }
     guard insideHome.isEmpty else {
       return insideHome.contains { Self.refusesInHome($0, for: use) }
+    }
+    if parts.first == "users", Self.refusesInHome(Array(parts.dropFirst(2)), for: use) {
+      return true
     }
     return !isOpenOutsideHome(parts)
   }
@@ -70,6 +77,11 @@ public struct AgentFilePlaceRule: Sendable {
     guard Darwin.fcntl(descriptor, F_GETPATH, &buffer) == 0 else { return nil }
     let path = text(in: buffer)
     return path.isEmpty ? nil : path
+  }
+
+  private static func isKeyFile(_ name: String) -> Bool {
+    endingsOfKeyFiles.contains(where: name.hasSuffix)
+      || beginningsOfKeyFiles.contains(where: name.hasPrefix)
   }
 
   private static func refusesInHome(_ parts: [String], for use: Use) -> Bool {

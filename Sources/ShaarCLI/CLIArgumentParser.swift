@@ -78,9 +78,21 @@ public struct CLIArgumentParser: Sendable {
       --no-prompt                 Fail instead of presenting an interactive approval sheet
       --verbose                   Write diagnostic messages to stderr
       --version                   Print CLI version metadata as JSON (supports --pretty)
-      -h, --help                  Show this help text (or run 'shaar <command> --help')
+      -h, --help                  Show this help text (or run 'shaar help <command>')
+
+    Exit codes:
+      0  Done
+      1  Internal error, or the output could not be written
+      2  Wrong command or option
+      3  Not allowed by the user
+      4  Profile, window, tab or element not found
+      5  Time ran out
+      6  Refused by a safety rule
+      7  Shaar is not running or could not be verified
 
     Commands:
+      help [<command>]
+          Show this help text, or the help of one command
       status
           Show Shaar host metadata (no --profile required)
       profiles
@@ -228,6 +240,8 @@ public struct CLIArgumentParser: Sendable {
 
         Fill text into an editable element reference.
         Sensitive inputs (such as passwords or payment fields) are refused by Shaar.
+        A value on the command line can be seen by other programs while the command runs. Use
+        --value-stdin for a text that nobody else should see.
 
         Flags:
           --tab <id>                  Target tab ID (required)
@@ -283,6 +297,8 @@ public struct CLIArgumentParser: Sendable {
         Usage: shaar upload <ref> <path...> --profile <selector> --tab <id> --snapshot-gen <gen>
 
         Attach one or more local regular files to a file input element.
+        Refused are hidden files and folders, keys and passwords, the data of apps (Library), system
+        folders, links, and files that have more than one name.
 
         Flags:
           --tab <id>                  Target tab ID (required)
@@ -398,6 +414,12 @@ public struct CLIArgumentParser: Sendable {
       break
     }
 
+    if subcommandName == "help", !sawEndOfOptionsBeforeCommand {
+      let topic = index < arguments.count ? arguments[index] : nil
+      return CLIParsedInvocation(
+        global: globalBuilder.buildLenient(), command: .help(command: topic))
+    }
+
     guard let commandName = subcommandName else {
       throw CLIArgumentError(
         code: .invalidArgument,
@@ -458,7 +480,7 @@ public struct CLIArgumentParser: Sendable {
       default:
         throw CLIArgumentError(
           code: .invalidArgument,
-          message: "Unknown command '\(commandName)'.",
+          message: "Unknown command '\(Self.shown(commandName))'.",
           hint: "Run 'shaar --help' to list available commands.")
       }
     } catch ScannerControlFlow.helpRequested {
@@ -524,7 +546,7 @@ public struct CLIArgumentParser: Sendable {
         }
         throw CLIArgumentError(
           code: .invalidArgument,
-          message: "Unexpected argument '\(token)' for '--version'.")
+          message: "Unexpected argument '\(Self.shown(token))' for '--version'.")
       }
     }
     return CLIParsedInvocation(global: global.buildLenient(), command: .version)
@@ -810,7 +832,7 @@ public struct CLIArgumentParser: Sendable {
     if parsed.positionals.count > 1 {
       throw CLIArgumentError(
         code: .invalidArgument,
-        message: "Unexpected argument '\(parsed.positionals[1])' for 'windows'.")
+        message: "Unexpected argument '\(Self.shown(parsed.positionals[1]))' for 'windows'.")
     }
 
     let actionName = parsed.positionals.first ?? "list"
@@ -847,7 +869,7 @@ public struct CLIArgumentParser: Sendable {
     default:
       throw CLIArgumentError(
         code: .invalidArgument,
-        message: "Unknown windows action '\(actionName)'.",
+        message: "Unknown windows action '\(Self.shown(actionName))'.",
         hint: "Expected one of: list, create, focus, close.")
     }
   }
@@ -866,7 +888,7 @@ public struct CLIArgumentParser: Sendable {
         code: .invalidArgument,
         message: parsed.positionals.isEmpty
           ? "Command 'open' requires a <url> argument."
-          : "Unexpected argument '\(parsed.positionals[1])' for 'open'.")
+          : "Unexpected argument '\(Self.shown(parsed.positionals[1]))' for 'open'.")
     }
 
     let url = parsed.positionals[0]
@@ -953,7 +975,7 @@ public struct CLIArgumentParser: Sendable {
         code: .invalidArgument,
         message: parsed.positionals.isEmpty
           ? "Command 'click' requires a <ref> argument."
-          : "Unexpected argument '\(parsed.positionals[1])' for 'click'.")
+          : "Unexpected argument '\(Self.shown(parsed.positionals[1]))' for 'click'.")
     }
 
     let ref = try requireNonEmptyRef(parsed.positionals[0], command: "click")
@@ -997,7 +1019,14 @@ public struct CLIArgumentParser: Sendable {
       boolFlags: ["--value-stdin", "--append", "--clear-only"],
       valueFlags: ["--tab", "--snapshot-gen"],
       global: &global,
-      initialEndOfOptions: endOfOptions)
+      initialEndOfOptions: endOfOptions,
+      // What looks like a flag may be a password that starts with a dash.
+      unknownFlag: { _ in
+        CLIArgumentError(
+          code: .invalidArgument,
+          message: "Unknown flag for 'fill'.",
+          hint: "Put '--' before a value that starts with '-', or use --value-stdin.")
+      })
     guard !parsed.positionals.isEmpty else {
       throw CLIArgumentError(
         code: .invalidArgument,
@@ -1006,7 +1035,8 @@ public struct CLIArgumentParser: Sendable {
     if parsed.positionals.count > 2 {
       throw CLIArgumentError(
         code: .invalidArgument,
-        message: "Unexpected argument '\(parsed.positionals[2])' for 'fill'.")
+        message: "Command 'fill' takes one value.",
+        hint: "Put a value with spaces in quotes.")
     }
 
     let ref = try requireNonEmptyRef(parsed.positionals[0], command: "fill")
@@ -1076,7 +1106,7 @@ public struct CLIArgumentParser: Sendable {
         code: .invalidArgument,
         message: parsed.positionals.isEmpty
           ? "Command 'press' requires a <key> argument."
-          : "Unexpected argument '\(parsed.positionals[1])' for 'press'.")
+          : "Unexpected argument '\(Self.shown(parsed.positionals[1]))' for 'press'.")
     }
 
     let key = parsed.positionals[0]
@@ -1120,7 +1150,7 @@ public struct CLIArgumentParser: Sendable {
         code: .invalidArgument,
         message: parsed.positionals.isEmpty
           ? "Command 'scroll' requires a <target> argument (direction or @ref)."
-          : "Unexpected argument '\(parsed.positionals[1])' for 'scroll'.")
+          : "Unexpected argument '\(Self.shown(parsed.positionals[1]))' for 'scroll'.")
     }
 
     let rawTarget = parsed.positionals[0]
@@ -1449,7 +1479,13 @@ public struct CLIArgumentParser: Sendable {
     boolFlags: Set<String>,
     valueFlags: Set<String>,
     global: inout GlobalOptionBuilder,
-    initialEndOfOptions: Bool
+    initialEndOfOptions: Bool,
+    unknownFlag: (String) -> CLIArgumentError = {
+      CLIArgumentError(
+        code: .invalidArgument,
+        message: "Unknown flag '\($0)'.",
+        hint: "Run 'shaar --help' to inspect supported flags.")
+    }
   ) throws -> ScannedTokens {
     var result = ScannedTokens()
     var index = 0
@@ -1524,10 +1560,7 @@ public struct CLIArgumentParser: Sendable {
         continue
       }
 
-      throw CLIArgumentError(
-        code: .invalidArgument,
-        message: "Unknown flag '\(name)'.",
-        hint: "Run 'shaar --help' to inspect supported flags.")
+      throw unknownFlag(name)
     }
 
     return result
@@ -1543,16 +1576,26 @@ public struct CLIArgumentParser: Sendable {
       }
       throw CLIArgumentError(
         code: .invalidArgument,
-        message: "Flag '\(flag)' requires a value (got '\(value)').",
-        hint: "Use '\(flag)=\(value)' if the value intentionally starts with '-'.")
+        message: "Flag '\(flag)' requires a value that does not start with '-'.",
+        hint: "Use '\(flag)=<value>' if the value intentionally starts with '-'.")
     }
+  }
+
+  /// What an error repeats of an argument. Errors often end in logs, and an address can hold a
+  /// password or a key, so it is shown without user, query and fragment.
+  private static func shown(_ argument: String) -> String {
+    let address = argument.prefix { $0 != "?" && $0 != "#" }
+    guard let mark = address.range(of: "://") else { return String(address) }
+    let host = address[mark.upperBound...].prefix { $0 != "/" }
+    guard let user = host.lastIndex(of: "@") else { return String(address) }
+    return String(address[..<mark.upperBound] + address[address.index(after: user)...])
   }
 
   private func ensureNoExtraPositionals(_ positionals: [String], command: String) throws {
     if let extra = positionals.first {
       throw CLIArgumentError(
         code: .invalidArgument,
-        message: "Unexpected argument '\(extra)' for '\(command)'.")
+        message: "Unexpected argument '\(Self.shown(extra))' for '\(command)'.")
     }
   }
 

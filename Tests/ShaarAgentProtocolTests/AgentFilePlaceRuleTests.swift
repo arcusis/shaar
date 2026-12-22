@@ -107,12 +107,30 @@ struct AgentFilePlaceRuleTests {
 
   @Test(arguments: [
     "server.pem", "server.key", "identity.p12", "identity.PFX", "passwords.kdbx",
-    "login.keychain-db", "team.mobileprovision",
+    "login.keychain-db", "team.mobileprovision", "AuthKey_SAMPLE.p8", "server.ppk", "release.jks",
+    "release.keystore", "old.keychain", "passwords.kdb", "office.ovpn", "backup.gpg", "export.1pux",
+    "production.env", "id_rsa", "ID_ED25519", "id_ecdsa_office",
   ])
   func keyAndPasswordFilesAreRefusedOnlyForUploads(name: String) {
     #expect(Self.rule.refuses("/Users/example/Documents/\(name)", for: .upload))
     #expect(!Self.rule.refuses("/Users/example/Documents/\(name)", for: .write))
-    #expect(!Self.rule.refuses("/Users/example/Documents/\(name).txt", for: .upload))
+    #expect(!Self.rule.refuses("/Users/example/Documents/about \(name).txt", for: .upload))
+  }
+
+  @Test func theAppDataOfOtherAccountsIsRefused() {
+    for use in AgentFilePlaceRule.Use.allCases {
+      #expect(Self.rule.refuses("/Users/someone/Library/Keychains/login.db", for: use))
+      #expect(Self.rule.refuses("/Users/someone/Library", for: use))
+    }
+    #expect(Self.rule.refuses("/Users/someone/Applications/Any.app/a.txt", for: .write))
+  }
+
+  @Test func nothingIsOpenWhileTheHomeFolderIsNotKnown() {
+    let rule = AgentFilePlaceRule(homeFolder: "", temporaryFolder: "/var/t")
+    for path in ["/Users/example/Library/Keychains/login.db", "/tmp/a.txt", "/var/t/a.txt"] {
+      #expect(rule.refuses(path, for: .upload))
+      #expect(rule.refuses(path, for: .write))
+    }
   }
 
   @Test func aHomeFolderOutsideTheUsualPlaceKeepsItsOwnRule() {

@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import Darwin
+import Darwin.bsm.libbsm
 import Dispatch
 import Foundation
 import ShaarAgentProtocol
@@ -411,9 +412,56 @@ public struct ShaarSocketClient: ShaarRPCClient, Sendable {
 
     try checkNotCancelled(cancellationToken)
 
-    // CRITICAL SECURITY INVARIANT: verify server UID and code signature BEFORE writing any bytes.
-    try peerVerifier.verifyConnectedServer(socketFD: fd)
+    // Nothing of the request is written before the other side is known.
+    let shaar = try peerVerifier.verifyConnectedServer(socketFD: fd)
+    let question = AgentRPCRequest(id: .string(UUID().uuidString), method: .status)
+    let proof = try exchange(
+      question, with: shaar, over: fd, deadline: deadline, cancellationToken: cancellationToken)
+    guard proof.ok else {
+      return AgentRPCResponse(id: request.id, ok: false, error: proof.error)
+    }
+    return try exchange(
+      request, with: shaar, over: fd, deadline: deadline, cancellationToken: cancellationToken)
+  }
 
+  /// Sends a request and takes the answer only from the process that was checked.
+  ///
+  /// The system names the process that used the other end last, as it is now. Several processes can
+  /// hold that end, so a program could show Shaar there and answer itself. The first request is
+  /// therefore a harmless question with an id nobody can know before: whoever answers it becomes the
+  /// last user and is found out. Bytes that are still waiting would mean that somebody wrote after
+  /// the answer, to look like the one who gave it.
+  private func exchange(
+    _ request: AgentRPCRequest, with shaar: audit_token_t, over fd: Int32,
+    deadline: ContinuousClock.Instant, cancellationToken: SocketCancellationToken?
+  ) throws -> AgentRPCResponse {
+    let response = try answer(
+      to: request, over: fd, deadline: deadline, cancellationToken: cancellationToken)
+    let lastUser = try ShaarServerIdentityVerifier.extractPeerAuditToken(socketFD: fd)
+    guard Self.isSameProcess(shaar, lastUser), !Self.hasWaitingBytes(fd) else {
+      throw ShaarSocketClientError.serverVerificationFailed(
+        "Another process answered in place of Shaar.")
+    }
+    return response
+  }
+
+  /// Compares the whole token. It also holds a number that changes when a process becomes another
+  /// program or its process number is used again.
+  private static func isSameProcess(_ first: audit_token_t, _ second: audit_token_t) -> Bool {
+    withUnsafeBytes(of: first) { first in
+      withUnsafeBytes(of: second) { second in first.elementsEqual(second) }
+    }
+  }
+
+  private static func hasWaitingBytes(_ fd: Int32) -> Bool {
+    var byte: UInt8 = 0
+    return Darwin.recv(fd, &byte, 1, MSG_PEEK | MSG_DONTWAIT) > 0
+  }
+
+  private func answer(
+    to request: AgentRPCRequest, over fd: Int32, deadline: ContinuousClock.Instant,
+    cancellationToken: SocketCancellationToken?
+  ) throws -> AgentRPCResponse {
     let framedRequest: Data
     do {
       framedRequest = try AgentIPCFrame.encodeJSON(request, maxBytes: maxFrameBytes)
@@ -694,9 +742,11 @@ public struct ShaarSocketClient: ShaarRPCClient, Sendable {
       if ContinuousClock.now >= deadline {
         throw ShaarSocketClientError.timeout
       }
+      // Never more than this frame, so that anything sent after it stays visible in the connection.
+      let wanted = min(buffer.count, reader.missingByteCount)
       let bytesRead = buffer.withUnsafeMutableBytes { rawBuffer -> Int in
         guard let baseAddress = rawBuffer.baseAddress else { return -1 }
-        return Darwin.read(fd, baseAddress, rawBuffer.count)
+        return Darwin.read(fd, baseAddress, wanted)
       }
 
       if bytesRead > 0 {

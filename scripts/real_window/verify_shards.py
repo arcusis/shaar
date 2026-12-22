@@ -9,6 +9,9 @@ Each shard enforces per-shard failures and unexpected passes. On a full run, thi
 all shard results.json files per build and verifies that every expected shard reported and every
 failure that Tests/RealWindowTests/builds.json lists for the build and its engine was checked and failed.
 
+A candidate with another engine than the branch pins says nothing about that engine. The run says so at the top,
+and it fails unless somebody chose the candidate.
+
 It also writes the one result file that release_gate.py reads before a release.
 """
 
@@ -25,7 +28,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from evidence import (FAILED_FULLSCREEN, FIRST_CLICK, KNOWN_FAILURE, NOT_TESTED, PASS, Check, expected_failures,
                       issue_for, markdown, problems, round_n)
 from scenarios.public_sites import ENTERS, HOLDS, SITES
-from toolchain import UNKNOWN, format_toolchain_lines, tested_engine
+from select_runs import ENGINE_PIN
+from toolchain import UNKNOWN, engine_tag, format_toolchain_lines, tested_engine
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -65,6 +69,25 @@ def package_problems(infos: list[dict]) -> list[str]:
     """Every shard installs the build by itself, and a newer one can appear in between."""
     packages = {json.dumps(package_of(info), sort_keys=True) for info in infos}
     return ["the shards did not test the same package"] if len(packages) > 1 else []
+
+
+def engine_difference(candidate: dict | None, pinned: str) -> str:
+    """Why the run is no test of the engine that this branch pins. Empty when the candidate has that engine."""
+    if candidate is None:
+        return ""
+    tested = (candidate.get("toolchain") or {}).get("engine") or UNKNOWN
+    if tested == pinned:
+        return ""
+    return (f"This run does not test the engine of this branch. The branch pins {pinned}, the candidate has {tested}. "
+            "Start the workflow by hand on this branch, with the Source checks run of this branch as candidate_run.")
+
+
+def announce(difference: str, chosen: bool) -> str:
+    """Puts the difference at the top of the run, and returns it for the top of the summary."""
+    if not difference:
+        return ""
+    print(f"::{'warning' if chosen else 'error'} title=Another engine was tested::{difference}")
+    return f"> [!CAUTION]\n> {difference}\n"
 
 
 def proven_sites(checks: list[Check]) -> list[str]:
@@ -176,6 +199,8 @@ def main() -> int:
     parser.add_argument("--full-run", default="false")
     parser.add_argument("--release", default="", help="true excuses nothing that waits for a newer engine")
     parser.add_argument("--test-jobs", default="", help="how the test jobs ended together, as GitHub names it")
+    parser.add_argument("--candidate-run", default="",
+                        help="the Source checks run that somebody chose as the candidate")
     parser.add_argument("--output", type=Path, help="write the result file for the release here")
     options = parser.parse_args()
 
@@ -186,6 +211,7 @@ def main() -> int:
     records = json.loads(BUILDS.read_text(encoding="utf-8"))
 
     any_problem = False
+    difference = ""
     single_artifact = len(builds) == 1 and len(shard_names) == 1
     builds_info: dict[str, dict | None] = {}
     checks: dict[str, list[Check]] = {}
@@ -199,6 +225,9 @@ def main() -> int:
                                       single_artifact=single_artifact, engine=engine, release=release)
         excused = excused_failures(merged, records[build], engine, release)
         issues += package_problems(infos)
+        if build == "candidate":
+            difference = engine_difference(builds_info[build], engine_tag(ENGINE_PIN))
+            issues += [difference] if difference and not options.candidate_run else []
         issues += [f"{key}: excused without an entry for this run" for key, issue in excused.items() if not issue]
         checks[build], results[build] = merged, build_result(infos, merged, excused, issues)
         if issues:
@@ -216,7 +245,8 @@ def main() -> int:
             "attempt": int(os.environ["GITHUB_RUN_ATTEMPT"]), "full_run": full_run, "release": release,
             "test_jobs": options.test_jobs, "builds": results,
             "missing_from_candidate": missing_checks(checks.get("baseline", []), checks.get("candidate", []))})
-    summary_parts = [toolchain_comparison(builds_info), *check_sections]
+    summary_parts = [announce(difference, bool(options.candidate_run)), toolchain_comparison(builds_info),
+                     *check_sections]
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(summary, "a", encoding="utf-8") as output:
             output.write("\n".join(summary_parts))

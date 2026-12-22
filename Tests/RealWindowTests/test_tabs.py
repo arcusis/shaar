@@ -20,7 +20,7 @@ import evidence
 import run as runner
 from browser import AddressLost
 import reduce_motion
-from scenarios import (bluetooth_question, command_panel_clicks, launch_shortcuts, new_window_links,
+from scenarios import (bluetooth_question, clear_site_data, command_panel_clicks, launch_shortcuts, new_window_links,
                        open_from_other_apps, page_menu, panel_return, private_output, private_settings, setup_clicks)
 import steps
 import tabs
@@ -79,6 +79,17 @@ class TabTests(unittest.TestCase):
         case.browser.open_after_lost_address.assert_called_once_with("/titled.html?name=kestrel", "kestrel")
         self.assertEqual(self.statuses(case), [evidence.FAIL])
         self.assertIn("the field is empty", case.evidence.checks[0].detail)
+
+    def test_a_page_with_kept_data_reports_a_lost_address_too(self):
+        case = make_case(self.directory, **{"windows.return_value": [], "tree.return_value": {}})
+        case.site = mock.Mock(**{"wait.return_value": {"data": {"file": 6}}})
+        case.browser.open.side_effect = [None, AddressLost("the field is empty")]
+        self.assertEqual(clear_site_data.visit(case, "first", keep="heron"), {"file": 6})
+        self.assertEqual(clear_site_data.visit(case, "second"), {"file": 6})
+        case.browser.open_after_lost_address.assert_called_once_with("/kept.html?name=second", "second")
+        self.assertEqual([(item.name, item.status) for item in case.evidence.checks],
+                         [("the address panel takes every typed address", status)
+                          for status in (evidence.PASS, evidence.FAIL)])
 
 
 class ReduceMotionTests(unittest.TestCase):

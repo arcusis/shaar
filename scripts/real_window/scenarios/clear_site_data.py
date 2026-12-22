@@ -7,6 +7,9 @@
 In 0.3.4 Settings says that the data could not be cleared while no page is open. With a page open it reports
 success, but the app then only keeps the open tabs from using the cache for ten seconds. A new tab therefore
 looks at what is left. The site controls clear in another way, and there 0.3.4 has no known fault.
+
+In 0.3.4 the address panel sometimes opens without the keyboard after Settings closed. The typed address is
+lost then (#4026), which fails a check of its own.
 """
 
 from __future__ import annotations
@@ -25,7 +28,7 @@ from scenarios.clear_history import close_every_tab
 from scenarios.session import close_settings, find, nodes, open_settings, press, press_in_settings, text_of
 from site_server import Handler, listed
 from steps import Case, run_cases, with_new_profile
-from tabs import quit_app, tab_count
+from tabs import check_addresses, open_page, quit_app, tab_count
 
 
 VALUE = "heron"
@@ -71,7 +74,7 @@ def reported(case: Case, page: str, since: float) -> dict:
 def visit(case: Case, page: str, keep: str = "") -> dict:
     """Opens the page in a new tab. What the browser holds for the site then."""
     started = time.monotonic()
-    case.browser.open(f"/kept.html?name={page}" + (f"&keep={keep}" if keep else ""), page)
+    check_addresses(case, [open_page(case, f"/kept.html?name={page}" + (f"&keep={keep}" if keep else ""), page)])
     return reported(case, page, started)
 
 

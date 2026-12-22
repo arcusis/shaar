@@ -349,6 +349,7 @@
       "permission geolocation / Command-T: the typed address is not lost": "#4026",
       "permission notifications / Command-T: the typed address is not lost": "#4026",
       "launch shortcuts / the address panel takes every typed address": "#4026",
+      "clear with a page open / the address panel takes every typed address": "#4026",
       "rounds cross-origin iframe / round n, leaving by Escape": "#3955",
       "rounds cross-origin iframe / round n, leaving by the site's button": "#3955",
       "rounds cross-origin iframe / 10 rounds in a row without a failure": "#3955",

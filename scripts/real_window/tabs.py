@@ -53,26 +53,27 @@ def tab_count(browser: Browser) -> int:
     return len(browser.elements(ROW))
 
 
-def open_tab(case: Case, name: str, shortcut: str) -> str:
-    """Opens a titled page. When the typed address got lost, types it again and returns what was seen."""
-    path = f"/titled.html?name={name}"
+def open_page(case: Case, path: str, page: str, shortcut: str = "t") -> str:
+    """Opens a test page. When the typed address got lost, types it again and returns what was seen."""
     try:
-        case.browser.open(path, name, shortcut)
+        case.browser.open(path, page, shortcut)
     except AddressLost as lost:
         case.look("address-lost")
-        case.browser.open_after_lost_address(path, name)
+        case.browser.open_after_lost_address(path, page)
         return str(lost)
     return ""
 
 
-def open_tabs(case: Case, names: Iterable[str]) -> None:
-    """Opens one titled page per name. The first one replaces the empty tab of a new window.
-
-    A lost address is a fault of the app (#4026). It fails a check, and the case goes on.
-    """
-    seen = [open_tab(case, name, "t" if number else "l") for number, name in enumerate(names)]
+def check_addresses(case: Case, seen: Iterable[str]) -> None:
+    """A lost address is a fault of the app (#4026). It fails a check, and the case goes on."""
     lost = [text for text in seen if text]
     case.check("the address panel takes every typed address", not lost, lost)
+
+
+def open_tabs(case: Case, names: Iterable[str]) -> None:
+    """Opens one titled page per name. The first one replaces the empty tab of a new window."""
+    check_addresses(case, [open_page(case, f"/titled.html?name={name}", name, "t" if number else "l")
+                           for number, name in enumerate(names)])
 
 
 def row(case: Case, name: str) -> dict:

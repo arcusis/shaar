@@ -5,7 +5,9 @@
 """The harness of the real-window tests: verdicts, the choice of scenarios, installing and reporting."""
 
 import ast
+import contextlib
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -399,7 +401,10 @@ class BrowserHelperTests(unittest.TestCase):
                      "frame": {"x": 10, "y": 10, "width": 200, "height": 24}}
         with mock.patch.object(app, "element", return_value=truncated), \
                 mock.patch("browser.wait_until", lambda condition, timeout: condition()):
-            with self.assertRaisesRegex(browser.BrowserError, "command-search has"):
+            desktop.tree.return_value = {"role": "AXApplication", "children": [
+                {"role": "AXWindow", "title": "Page heron", "focused": True, "children": [
+                    {"role": "AXWebArea", "title": "Page heron", "focused": True}, {**truncated, "focused": False}]}]}
+            with self.assertRaisesRegex(browser.AddressLost, "command-search has .*AXWebArea Page heron"):
                 app.enter_address("http://127.0.0.1/Save-Page-cancelled")
         desktop.key.assert_called_once_with("t", "cmd")
 
@@ -886,6 +891,52 @@ TeamIdentifier=not set
             self.assertIn("| Field | baseline | candidate |", table)
             self.assertIn("minos 26.0, sdk 26.0, ld 27200.0", table)
             self.assertIn("| Signing | Developer ID Application: Arcusis LTD (F9Z784RA6D) | unknown |", table)
+
+    def verify_candidate(self, tested: str, pinned: str, *arguments: str) -> tuple[int, str, str, dict]:
+        """The verify job for a candidate with one engine on a branch that pins another one."""
+        with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()) as said:
+            root = Path(directory)
+            shard = root / "artifacts/real-window-candidate-core-10-1"
+            shard.mkdir(parents=True)
+            build = self.sample_build("candidate", "Source checks run 42", "26.5", "1267.0", "adhoc")
+            build["toolchain"] = {**build["toolchain"], "engine": tested}
+            (shard / "results.json").write_text(json.dumps({"build": build, "checks": [
+                {"case": "launch", "name": "opens", "status": evidence.PASS}]}), encoding="utf-8")
+            pin, summary, output = root / "pin.json", root / "summary.md", root / "result.json"
+            pin.write_text(json.dumps({"releaseTag": pinned}), encoding="utf-8")
+            command = ["verify_shards.py", "--artifacts", str(root / "artifacts"), "--builds", '["candidate"]',
+                       "--shards", '[{"name": "core"}]', "--output", str(output), *arguments]
+            environment = {"GITHUB_SHA": "abc", "GITHUB_RUN_ID": "10", "GITHUB_RUN_ATTEMPT": "1",
+                           "GITHUB_STEP_SUMMARY": str(summary)}
+            with (patch.object(sys, "argv", command), patch.dict(os.environ, environment),
+                  patch.object(verify_shards, "ENGINE_PIN", pin)):
+                code = verify_shards.main()
+            return code, said.getvalue(), summary.read_text(), json.loads(output.read_text())["builds"]["candidate"]
+
+    def test_a_candidate_with_another_engine_is_no_test_of_the_branch(self):
+        old, new = "engine-1.2.3-shaar.70", "engine-1.2.3-shaar.71"
+        code, said, summary, result = self.verify_candidate(old, new)
+        self.assertEqual(code, 1)
+        self.assertIn("::error title=Another engine was tested::", said)
+        self.assertTrue(summary.startswith("> [!CAUTION]\n> This run does not test the engine of this branch."),
+                        summary)
+        for text in (old, new, "with the Source checks run of this branch as candidate_run"):
+            self.assertIn(text, summary.splitlines()[1])
+            self.assertIn(text, result["problems"][0])
+        self.assertEqual(self.verify_candidate(toolchain.UNKNOWN, new)[0], 1)
+
+    def test_a_chosen_candidate_with_another_engine_only_warns(self):
+        code, said, summary, result = self.verify_candidate(
+            "engine-1.2.3-shaar.7112", "engine-1.2.3-shaar.71", "--candidate-run", "42")
+        self.assertEqual((code, result["problems"]), (0, []))
+        self.assertIn("::warning title=Another engine was tested::", said)
+        self.assertTrue(summary.startswith("> [!CAUTION]"), summary)
+
+    def test_a_candidate_with_the_engine_of_the_branch_says_nothing(self):
+        code, said, summary, result = self.verify_candidate("engine-1.2.3-shaar.71", "engine-1.2.3-shaar.71")
+        self.assertEqual((code, result["problems"]), (0, []))
+        self.assertNotIn("Another engine", said + summary)
+        self.assertNotIn("CAUTION", summary)
 
     def test_verify_shards_single_artifact_flat_fallback(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -37,6 +37,8 @@ The workflow runs for a pull request that changes its own files, and by hand. A 
 gh workflow run real-window.yml -f scenarios=fullscreen,windows -f build=candidate -f candidate_run=<run id> -f runner=macos-26
 ```
 
+The candidate can have another engine than the branch pins, for example in a pull request that changes `pin.json`: production has no build with the new engine yet. Such a run says nothing about the new engine. `verify` compares the two, says so at the top of the run and fails. Start the workflow by hand on that branch, with the Source checks run of the branch as `candidate_run`. When you choose a candidate with another engine on purpose, the run only warns.
+
 `CI required` does not wait for it. A release needs a run with `-f release=true`; see "Release gate".
 
 Some scenarios test what a newer engine brings. `NEEDS_ENGINE` in `select_runs.py` names that engine. A run of all scenarios leaves them out, and says so in a notice, until `ThirdParty/ChromiumEngine/pin.json` pins it. From then on they run without another change. A scenario that you name, or that a pull request changes alone, always runs, and a release run leaves out none. Before you pin the engine, run them against the last release and add what it fails to `builds.json`.

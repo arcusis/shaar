@@ -21,10 +21,11 @@ from desktop import wait_until
 from evidence import Evidence
 from scenarios.panel_typing import FIND, FIRST, field_text, open_field, open_page
 from scenarios.session import choose_menu, close_settings
-from steps import Case, run_cases, wait_for_control
+from steps import Case, run_cases, wait_for_control, with_new_profile
 
 
 PRIVACY = "settings.section.privacy"
+QUESTION = "Clear all history for this profile?"
 WORD = "heron"
 COPY_BOLD = """
 ObjC.import('AppKit');
@@ -37,12 +38,21 @@ function run(argv) {
 """
 
 
+def cancel_question(case: Case) -> None:
+    """The shortcut also asks whether to clear the history. Settings cannot close while the question is open."""
+    if wait_until(lambda: case.browser.element(QUESTION), 5):
+        case.browser.click_control("Cancel")
+        if not wait_until(lambda: not case.browser.element(QUESTION), 5):
+            raise BrowserError("Cancel did not close the question about the history")
+
+
 def opens_privacy(case: Case) -> bool:
     """Presses Shift-Command-Delete. Whether Settings opens at Privacy & Security. Closes it again."""
     case.desktop.key("backspace", "cmd+shift")
     opened = bool(wait_until(lambda: (case.browser.element(PRIVACY) or {}).get("selected"), 5))
     case.look("shift-command-delete")
     if case.browser.element(PRIVACY):
+        cancel_question(case)
         close_settings(case.browser)
     return opened
 
@@ -109,6 +119,6 @@ def find_again(case: Case) -> None:
 
 def run(browser: Browser, evidence: Evidence) -> None:
     run_cases(browser, evidence, {
-        "Clear History from a page": clear_history,
-        "Paste and Match Style in a page": paste,
-        "find bar that is already open": find_again})
+        "Clear History from a page": with_new_profile(clear_history),
+        "Paste and Match Style in a page": with_new_profile(paste),
+        "find bar that is already open": with_new_profile(find_again)})

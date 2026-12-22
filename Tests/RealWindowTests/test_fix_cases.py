@@ -15,6 +15,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "real_window"))
 
+from browser import BrowserError
 import evidence
 from desktop import Desktop
 from scenarios import links_and_mini_windows, open_from_other_apps, page_keyboard, setup_clicks, tab_order
@@ -57,9 +58,45 @@ class FixCaseTests(unittest.TestCase):
     def test_settings_at_another_section_is_not_privacy(self):
         for selected, expected in ((None, False), (True, True)):
             self.case.browser.element.return_value = {"identifier": page_keyboard.PRIVACY, "selected": selected}
-            with mock.patch.object(page_keyboard, "close_settings"), \
+            with mock.patch.multiple(page_keyboard, cancel_question=mock.DEFAULT, close_settings=mock.DEFAULT), \
                     mock.patch.object(page_keyboard, "wait_until", side_effect=lambda probe, *_: probe()):
                 self.assertEqual(page_keyboard.opens_privacy(self.case), expected)
+
+    def close_privacy(self, cancel_works=True):
+        """Settings with the question about the history in front. Command-W works only without the question."""
+        shown = {page_keyboard.PRIVACY, page_keyboard.QUESTION}
+
+        def click(name):
+            self.assertEqual(name, "Cancel")
+            if cancel_works:
+                shown.discard(page_keyboard.QUESTION)
+
+        def close_settings(_):
+            self.assertNotIn(page_keyboard.QUESTION, shown)
+            shown.clear()
+
+        self.case.browser.element.side_effect = lambda text: {"selected": True} if text in shown else None
+        self.case.browser.click_control.side_effect = click
+        with mock.patch.multiple(page_keyboard, close_settings=close_settings, wait_until=lambda probe, *_: probe()):
+            self.assertTrue(page_keyboard.opens_privacy(self.case))
+        return shown
+
+    def test_the_question_about_the_history_is_answered_before_settings_close(self):
+        self.assertEqual(self.close_privacy(), set())
+
+    def test_a_question_that_stays_open_stops_the_case(self):
+        with self.assertRaises(BrowserError):
+            self.close_privacy(cancel_works=False)
+
+    def test_each_keyboard_case_starts_with_a_new_profile(self):
+        with mock.patch.object(page_keyboard, "run_cases") as run_cases:
+            page_keyboard.run(self.case.browser, self.case.evidence)
+        cases = run_cases.call_args.args[2]
+        self.assertEqual(len(cases), 3)
+        for action in cases.values():
+            self.case.browser.start_clean.side_effect = BrowserError("started")
+            with self.assertRaisesRegex(BrowserError, "started"):
+                action(self.case)
 
     def test_a_paste_that_keeps_the_style_or_does_nothing_fails(self):
         plain, bold = ({"text": page_keyboard.WORD, "bold": value} for value in (False, True))

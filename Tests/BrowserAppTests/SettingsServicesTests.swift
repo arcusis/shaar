@@ -13,8 +13,8 @@ import Testing
 struct SettingsServicesTests {
   @Test func historyClearDeletesEveryDistinctURLAcrossBatches() async throws {
     let runtime = HistoryClearRuntime(rows: [
-      ["url": "https://one.example/"], ["url": "https://one.example/"],
-      ["url": "https://two.example/"],
+      historyRow("https://one.example/"), historyRow("https://one.example/"),
+      historyRow("https://two.example/"),
     ])
     let profileID = UUID()
 
@@ -35,6 +35,30 @@ struct SettingsServicesTests {
 
     #expect(runtime.deletedURLs.isEmpty)
   }
+
+  /// The rows of these tests have the form that Library reads from the engine.
+  @Test func theRowsOfTheseTestsAreRealHistoryRows() throws {
+    let entries = try LibraryHistoryRows.parse(
+      profileID: UUID(), rows: [historyRow("https://one.example/")])
+    #expect(entries.map(\.address) == ["https://one.example/"])
+  }
+
+  /// The engine refuses to delete an address that is not on the web.
+  @Test func historyClearDeletesTheWebAddressesAndThenReportsTheRest() async {
+    let runtime = HistoryClearRuntime(rows: [
+      historyRow("file:///tmp/page.html"), historyRow("https://one.example/"),
+    ])
+
+    await #expect(throws: CocoaError.self) {
+      try await SettingsHistory.clear(runtime: runtime, profileID: UUID())
+    }
+
+    #expect(runtime.deletedURLs == ["https://one.example/"])
+  }
+}
+
+private func historyRow(_ address: String) -> [String: Any] {
+  ["u": address, "t": "A page", "n": 1, "v": [1_700_000_000_000]]
 }
 
 @Test @MainActor func browserSettingsAppearanceMapsKnownAndUnknownValues() {
@@ -78,15 +102,15 @@ private final class HistoryClearRuntime: ARCChromiumRuntime {
   ) {
     deletedURLs.append(url)
     deletedProfiles.append(profileID)
-    rows.removeAll { $0["url"] as? String == url }
+    rows.removeAll { $0["u"] as? String == url }
     completion(nil)
   }
 }
 
 @Test @MainActor func settingsHistoryDeletesEveryBatchUntilTheStoreIsEmpty() async throws {
   let runtime = SettingsHistoryTestRuntime(batches: [
-    [["url": "https://example.com/one"], ["url": "https://example.com/two"]],
-    [["url": "https://example.com/three"]],
+    [historyRow("https://example.com/one"), historyRow("https://example.com/two")],
+    [historyRow("https://example.com/three")],
     [],
   ])
   let profileID = UUID()
@@ -102,7 +126,7 @@ private final class HistoryClearRuntime: ARCChromiumRuntime {
 }
 
 @Test @MainActor func settingsHistoryStopsWhenTheSameBatchRepeats() async {
-  let rows: [[String: Any]] = [["url": "https://example.com/one"]]
+  let rows = [historyRow("https://example.com/one")]
   let runtime = SettingsHistoryTestRuntime(batches: [rows, rows])
 
   do {

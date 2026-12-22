@@ -1084,9 +1084,7 @@ final class BrowserEngine {
     }
     liveTabs.insert(id)
     do {
-      try runtime.openTabID(
-        id.uuidString, profileID: profile.uuidString, windowID: windowID,
-        url: store.launchURL(for: tab).absoluteString)
+      try openNativeTab(id: id, profile: profile, url: store.launchURL(for: tab))
       clearTabNotice(for: id)
     } catch {
       events.router.forgetTab(id.uuidString, windowID: windowID)
@@ -1408,6 +1406,20 @@ final class BrowserEngine {
     return partition.pinned + partition.unpinned + favorites
   }
 
+  /// Opens a tab in the native runtime, routing validated local files to `openFileTabID` and
+  /// everything else to `openTabID` with no fallback between the two.
+  private func openNativeTab(id: UUID, profile: UUID, url: URL) throws {
+    if NavigationInput.isLocalFileURL(url) {
+      try runtime.openFileTabID(
+        id.uuidString, profileID: profile.uuidString, windowID: windowID,
+        url: url.absoluteString)
+    } else {
+      try runtime.openTabID(
+        id.uuidString, profileID: profile.uuidString, windowID: windowID,
+        url: url.absoluteString)
+    }
+  }
+
   /// Binds and opens a tab in the native runtime. Returns `false` if the window was missing
   /// and recovery was triggered (caller should abort `reconcile()`).
   private func openAndBindTab(
@@ -1420,9 +1432,7 @@ final class BrowserEngine {
     }
     liveTabs.insert(tab.id)
     do {
-      try runtime.openTabID(
-        tab.id.uuidString, profileID: profileID.uuidString, windowID: windowID,
-        url: (store?.launchURL(for: tab) ?? tab.url).absoluteString)
+      try openNativeTab(id: tab.id, profile: profileID, url: store?.launchURL(for: tab) ?? tab.url)
       clearTabNotice(for: tab.id)
     } catch {
       if recoverMissingWindow() { return false }

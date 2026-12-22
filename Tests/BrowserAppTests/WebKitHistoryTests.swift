@@ -22,7 +22,9 @@ struct WebKitHistoryTests {
     #expect(log.arrived(at: Self.first, time: Self.morning) == nil)
     log.titleChanged("One")
     log.titleChanged("")
-    let saved = log.settled(at: Self.first)
+    #expect(log.settled(at: Self.first) == Self.morning)
+    #expect(log.takeWaiting(from: .now) == nil)
+    let saved = log.takeWaiting(from: Self.morning)
     let visit = try #require(saved)
     #expect(visit == WebKitVisit(address: Self.first, time: Self.morning, title: "One"))
     #expect(visit.historyRow["u"] as? String == Self.first.absoluteString)
@@ -35,9 +37,9 @@ struct WebKitHistoryTests {
     var log = WebKitVisitLog()
     _ = log.arrived(at: Self.first)
     #expect(log.arrived(at: Self.first) == nil)
+    #expect(log.settled(at: Self.first) != nil)
     #expect(log.settled(at: Self.first) == nil)
-    log.titleChanged("One")
-    #expect(log.settled(at: Self.first)?.address == Self.first)
+    #expect(log.takeWaiting()?.address == Self.first)
     _ = log.arrived(at: Self.first)
     #expect(log.settled(at: Self.first) == nil)
     // The page moved inside itself, and then it was reloaded.
@@ -102,6 +104,14 @@ struct WebKitHistoryTests {
     try await fixture.expectVisits("/one", "/two")
   }
 
+  @Test func aTitleThatAScriptSetsAfterTheLoadCounts() async throws {
+    let fixture = try WebKitTabFixture()
+    let page = try await fixture.open("<title>Page</title>", at: "https://player.example/one")
+    _ = try await page.view.evaluateJavaScript("document.title = 'Page one'; 0")
+    try await fixture.expectVisits("/one")
+    #expect(fixture.runtime.visits.first?.row["t"] as? String == "Page one")
+  }
+
   @Test func aPageWithoutATitleIsAVisitToo() async throws {
     let fixture = try WebKitTabFixture()
     try await fixture.open("<p>No title</p>", at: "https://player.example/one")
@@ -130,7 +140,7 @@ struct WebKitHistoryTests {
 }
 
 extension WebKitTabFixture {
-  /// The title, and with it the visit, comes a moment after the page has loaded.
+  /// A visit is saved a second after its page has loaded.
   fileprivate func expectVisits(
     _ paths: String..., sourceLocation: SourceLocation = #_sourceLocation
   ) async throws {

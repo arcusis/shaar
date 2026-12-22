@@ -5,6 +5,7 @@
 import BrowserCore
 import ChromiumBridge
 import Foundation
+import SwiftUI
 import Testing
 import WebKit
 
@@ -95,6 +96,36 @@ struct PageEngineChoiceTests {
     #expect(runtime.opened.last == fixture.tab.id.uuidString)
     #expect(
       fixture.store.session.selectedSpace.tabs.map(\.id) == [fixture.tab.id, fixture.other.id])
+  }
+
+  /// SwiftUI updates the page's view only when something that it reads has changed.
+  @Test func theViewOnScreenFollowsTheEngine() async throws {
+    let (fixture, runtime) = try await fixture()
+    let id = fixture.tab.id
+    let host = NSHostingView(rootView: InspectorPage(engine: fixture.engine, tabID: id))
+    let window = NSWindow(
+      contentRect: .init(x: 0, y: 0, width: 400, height: 300), styleMask: .borderless,
+      backing: .buffered, defer: true)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    func shows(_ view: NSView?) -> Bool {
+      guard let view, let container = Self.pageContainer(in: host) else { return false }
+      return container.pageView === view && view.superview === container && !view.isHidden
+    }
+    try await waitUntil("The Chromium page shows") { shows(runtime.views[id.uuidString]) }
+
+    #expect(fixture.engine.navigateCurrentPage(to: Self.player))
+    let page = try await waitForWebKit(fixture)
+    try await waitUntil("The WebKit page shows") { shows(page.view) }
+
+    #expect(fixture.engine.navigateCurrentPage(to: Self.ordinary))
+    try await waitUntil("The new Chromium page shows") { shows(runtime.views[id.uuidString]) }
+    #expect(page.view.superview == nil)
+  }
+
+  private static func pageContainer(in view: NSView) -> ChromiumPageContainerView? {
+    view as? ChromiumPageContainerView
+      ?? view.subviews.lazy.compactMap { pageContainer(in: $0) }.first
   }
 
   @Test func aSplitKeepsBothTabsWhenOneChangesItsEngine() async throws {
@@ -473,6 +504,7 @@ struct PageEngineChoiceTests {
 private final class ChromiumTabsRuntime: WebKitTestRuntime, @unchecked Sendable {
   nonisolated(unsafe) var owners: [String: String] = [:]
   nonisolated(unsafe) var profiles: [String: String] = [:]
+  nonisolated(unsafe) var views: [String: NSView] = [:]
   nonisolated(unsafe) var navigated: [String] = []
   nonisolated(unsafe) var closed: [String] = []
   nonisolated(unsafe) var questions: [String] = []
@@ -504,7 +536,10 @@ private final class ChromiumTabsRuntime: WebKitTestRuntime, @unchecked Sendable 
     try super.openTabID(tabID, profileID: profileID, windowID: windowID, url: url)
     owners[tabID] = windowID
     profiles[tabID] = profileID
+    MainActor.assumeIsolated { views[tabID] = NSView() }
   }
+
+  override func view(forTabID tabID: String) -> NSView? { views[tabID] }
 
   override func navigateTabID(
     _ tabID: String, profileID: String, windowID: String, url: String
@@ -519,6 +554,7 @@ private final class ChromiumTabsRuntime: WebKitTestRuntime, @unchecked Sendable 
   }
 
   func close(_ id: UUID) {
+    views[id.uuidString] = nil
     let window = owners.removeValue(forKey: id.uuidString)
     if let window { onTabClosed?(id.uuidString, window) }
   }

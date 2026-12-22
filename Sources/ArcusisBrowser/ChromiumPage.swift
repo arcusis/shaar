@@ -30,6 +30,9 @@ struct ChromiumPage: NSViewRepresentable {
   let engine: BrowserEngine
   let tabID: UUID
   var autofocus = true
+  /// A tab keeps its place when it changes its engine. SwiftUI then replaces the page's view only
+  /// because this value is another one.
+  var isInWebKit = false
 
   func makeNSView(context: Context) -> ChromiumPageContainerView {
     ChromiumPageContainerView()

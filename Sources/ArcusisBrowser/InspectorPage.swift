@@ -17,7 +17,9 @@ struct InspectorPage: View {
           if let bridge = engine.developerModels[tabID]?.agentBridge, bridge.needsBanner {
             AgentBridgeBanner(model: bridge)
           }
-          ChromiumPage(engine: engine, tabID: tabID, autofocus: autofocus)
+          ChromiumPage(
+            engine: engine, tabID: tabID, autofocus: autofocus,
+            isInWebKit: engine.webKitTabs.page(tabID) != nil)
         }
       }
     )

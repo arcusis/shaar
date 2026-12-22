@@ -45,7 +45,7 @@ The first page of a service that opens in WebKit in a profile shows a bar above 
 
 ## The WebKit page
 
-`WebKitTabs` holds the WebKit pages of one window. `ChromiumPage` asks `BrowserEngine.pageView(for:)` for the view, which picks it by tab.
+`WebKitTabs` holds the WebKit pages of one window. `ChromiumPage` asks `BrowserEngine.pageView(for:)` for the view, which picks it by tab. SwiftUI asks again only when something it reads has changed, so `InspectorPage` reads whether WebKit has the tab and hands that on. Without it, a tab that changes its engine keeps an empty page.
 
 A WebKit tab is an ordinary tab in the session, but it is never in `BrowserEngine.liveTabs`. Whatever needs a live Chromium tab is therefore off for it without a check of its own: Inspector, developer tools, site controls, sleeping, automatic floating video and the media controls with mute. Extensions, printing and saving the page are disabled while it is selected. Find says only whether a match exists, because WebKit gives no count.
 
@@ -55,7 +55,7 @@ A WebKit tab is an ordinary tab in the session, but it is never in `BrowserEngin
 - WebKit reports the next page's address while the current page still shows. Another site's address reaches the window only when its page arrives, so a site cannot show its own content under that address. A popup starts as `about:blank` for the same reason.
 - WebKit requires an answer to every dialog and permission question. Questions that are open when a page navigates, fails or closes get a refusal.
 - Downloads use the profile's download folder, carry the `.part` extension until they finish, and are marked as coming from the web. They belong to the window that started them, so closing the window cancels them.
-- Chromium keeps the history of both engines. `WebKitVisitLog` gives each new document one visit with the time it arrived, and saves it once the page has loaded and its title is known. WebKit reports the title just after the end of the load, so a page without one is saved a second later. A reload adds nothing, and a move inside the page (`pushState`) adds nothing either, so the parts of a service that never load a new document are missing from History.
+- Chromium keeps the history of both engines. `WebKitVisitLog` gives each new document one visit with the time it arrived, and saves it a second after the page has loaded. WebKit reports the title just after the end of the load, and scripts often change it then. A reload adds nothing, and a move inside the page (`pushState`) adds nothing either, so the parts of a service that never load a new document are missing from History.
 - WebKit has no public interface for a page's icon or for muting a page. Loading the icon separately would mean decoding a file from the web outside the page's process, so the tab shows the icon that Chromium loaded for the site before, or the placeholder.
 - A page that cannot be loaded and a page whose process ended use the same recovery view, with different words.
 

@@ -3,11 +3,12 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import BrowserCore
+import Observation
 import WebKit
 
 /// The WebKit pages of one window. Their tabs never count as live Chromium tabs, so whatever asks
 /// for one of those is off for them.
-@MainActor
+@MainActor @Observable
 final class WebKitTabs {
   private struct PendingReply<Answer> {
     let tabID: UUID
@@ -19,10 +20,11 @@ final class WebKitTabs {
   let data: WebKitProfileData
   let stores: WebKitStores
   let downloads: WebKitDownloads
-  weak var engine: BrowserEngine?
+  @ObservationIgnored weak var engine: BrowserEngine?
   private var pages: [UUID: WebKitPage] = [:]
-  private var dialogs: [String: PendingReply<(accepted: Bool, text: String?)>] = [:]
-  private var permissions: [String: PendingReply<Bool>] = [:]
+  @ObservationIgnored private var dialogs: [String: PendingReply<(accepted: Bool, text: String?)>] =
+    [:]
+  @ObservationIgnored private var permissions: [String: PendingReply<Bool>] = [:]
 
   init(
     isEnabled: Bool = false, stores: WebKitStores = WebKitStores(),

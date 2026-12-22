@@ -128,17 +128,11 @@ extension BrowserEngine {
 
   private func noteVisit(of page: WebKitPage) {
     page.visits.titleChanged(page.title)
-    guard page.isSettled else { return }
-    addToHistory(page.visits.settled(at: page.address), of: page)
-    if let untitled = page.visits.waiting { addSoon(untitled, of: page) }
-  }
-
-  /// Some pages never get a title.
-  private func addSoon(_ visit: WebKitVisit, of page: WebKitPage) {
+    guard page.isSettled, let time = page.visits.settled(at: page.address) else { return }
     Task { [weak self, weak page] in
       try? await Task.sleep(for: .seconds(1))
-      guard let self, let page, page.visits.waiting == visit else { return }
-      addToHistory(page.visits.takeWaiting(), of: page)
+      guard let self, let page else { return }
+      addToHistory(page.visits.takeWaiting(from: time), of: page)
     }
   }
 

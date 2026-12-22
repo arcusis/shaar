@@ -4,6 +4,7 @@
 
 """What the cases about the moment after a drop in the other pane record, without an app."""
 
+import json
 from pathlib import Path
 import sys
 import tempfile
@@ -23,10 +24,13 @@ PLACES = {"pane-one": 1, "pane-two": 2}
 
 
 class FakeShaar:
-    """Two panes and a panel. "waits" is a build that selects the pane only some time after the drop."""
+    """Two panes and a panel. "waits" is a build that selects the pane only some time after the drop.
 
-    def __init__(self, waits=False, drags=True, key_ms=100):
-        self.waits, self.drags, self.key_ms = waits, drags, key_ms
+    macOS does not start the drags with the numbers in "lost".
+    """
+
+    def __init__(self, waits=False, lost=(), key_ms=100):
+        self.waits, self.lost, self.key_ms, self.drags = waits, lost, key_ms, 0
         self.shown, self.selected, self.panel, self.reports = [], None, None, []
 
     def open_split_view(self, case, file, missing):
@@ -41,7 +45,8 @@ class FakeShaar:
 
     def drop(self, start):
         page, released = next(page for page, place in PLACES.items() if place == start[0]), time.monotonic()
-        if self.drags:
+        self.drags += 1
+        if self.drags not in self.lost:
             self.reports += [(page, "dragstart", released), (page, "dropped", released + 0.02)]
         return page, released
 
@@ -98,8 +103,23 @@ class AfterDropsTests(unittest.TestCase):
         self.assertIn('"page saw the drop after ms": 20', checks[0].detail)
 
     def test_a_round_without_a_drag_or_with_a_late_key_is_not_tested(self):
-        for shaar in (FakeShaar(drags=False), FakeShaar(key_ms=clicks.KEY_LIMIT + 1)):
+        for shaar in (FakeShaar(lost=range(100)), FakeShaar(key_ms=clicks.KEY_LIMIT + 1)):
             self.assertEqual(self.statuses(clicks.close_after_drop, shaar), {NOT_TESTED})
+
+    def test_a_drag_that_did_not_start_is_repeated_twice_and_counted(self):
+        for scenario in (clicks.close_after_drop, clicks.address_after_drop):
+            with self.subTest(scenario=scenario.__name__):
+                shaar = FakeShaar(lost=(1, 2, 4, 6, 7, 8))
+                checks = self.run_case(scenario, shaar)
+                self.assertEqual([check.status for check in checks], [PASS, PASS, NOT_TESTED, PASS, PASS, PASS])
+                self.assertEqual([json.loads(check.detail)["drags that did not start"] for check in checks],
+                                 [2, 1, 3, 0, 0, 0])
+                self.assertEqual(shaar.drags, 11)
+
+    def test_a_drag_that_started_is_never_repeated(self):
+        for shaar, status in ((FakeShaar(waits=True), FAIL), (FakeShaar(key_ms=clicks.KEY_LIMIT + 1), NOT_TESTED)):
+            self.assertEqual(self.statuses(clicks.close_after_drop, shaar), {status})
+            self.assertEqual(shaar.drags, clicks.PANE_ROUNDS)
 
     def test_the_record_tells_never_selected_from_selected_and_put_back(self):
         def moments(*selected):

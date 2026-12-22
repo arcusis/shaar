@@ -27,6 +27,7 @@ PAGE, PRESS_PAGE = "controls", "panes"
 ROUNDS = 50
 PANES = ("pane-one", "pane-two")
 PANE_ROUNDS = 6  # Even, so that the last pane is clicked last.
+DRAG_TRIES = 3  # macOS does not start every drag.
 KEY_LIMIT = 200  # ms after a drop. Shaar may select the pane by itself from 250 ms on.
 SENTENCE = "The heron waits at the lock gate"
 POPUP_MENU_LAYER = 101
@@ -297,25 +298,41 @@ def after_drops(case: Case, what: str, drag: Callable[..., dict],
     """
     for number in range(1, PANE_ROUNDS + 1):
         page, other = PANES[number % 2], PANES[(number + 1) % 2]
-        if missing := [name for name in PANES if not pane_address(case, name)]:
-            open_split_view(case, PRESS_PAGE, missing)
-        ends = drag_ends(case, page)
-        case.desktop.click(*center(box_in_pane(case, other, "heading")))
-        time.sleep(1)
-        started = time.monotonic()
-        times = drag(*ends)
-        passed, seen = judge(page, times)
-        dropped = next((item["received"] for item in case.site.events(page, "dropped", since=started)), None)
-        key = after_ms(times, times.get("pressed"))
-        detail = {"dragged in": page, "page saw the drop after ms": after_ms(times, dropped), "key after ms": key,
-                  **seen}
+        lost, started, passed, seen = drop_that_started(lambda: drop(case, page, other, drag, judge))
+        detail = {"dragged in": page, "drags that did not start": lost, **seen}
         name = f"{what} (round {number})"
-        if not case.site.events(page, "dragstart", since=started):
+        if not started:
             case.not_tested(name, {"reason": "no drag started", **detail})
-        elif key is not None and key > KEY_LIMIT:
+        elif (detail["key after ms"] or 0) > KEY_LIMIT:
             case.not_tested(name, {"reason": "the key came too late", **detail})
         else:
             case.check(name, passed, detail)
+
+
+def drop_that_started(attempt: Callable[[], tuple[bool, bool, dict]]) -> tuple[int, bool, bool, dict]:
+    """Repeats a drag that macOS did not start, and nothing else: a drag that started counts, whatever came of it."""
+    for lost in range(DRAG_TRIES):
+        result = attempt()
+        if result[0]:
+            return lost, *result
+    return DRAG_TRIES, *result
+
+
+def drop(case: Case, page: str, other: str, drag: Callable[..., dict],
+         judge: Callable[[str, dict], tuple[bool, dict]]) -> tuple[bool, bool, dict]:
+    """Whether the drag started, whether what followed was right, and what was seen."""
+    if missing := [name for name in PANES if not pane_address(case, name)]:
+        open_split_view(case, PRESS_PAGE, missing)
+    ends = drag_ends(case, page)
+    case.desktop.click(*center(box_in_pane(case, other, "heading")))
+    time.sleep(1)
+    since = time.monotonic()
+    times = drag(*ends)
+    passed, seen = judge(page, times)
+    dropped = next((item["received"] for item in case.site.events(page, "dropped", since=since)), None)
+    return bool(case.site.events(page, "dragstart", since=since)), passed, {
+        "page saw the drop after ms": after_ms(times, dropped), "key after ms": after_ms(times, times.get("pressed")),
+        **seen}
 
 
 def after_ms(times: dict, moment: float | None) -> int | None:

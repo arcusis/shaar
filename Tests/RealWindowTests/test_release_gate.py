@@ -249,6 +249,23 @@ class GateTests(unittest.TestCase):
         self.allowed += [{**ENTRY, "public_site": site.name, "checks": [f"site {site.name} / fullscreen"]}
                          for site in public_sites.SITES]
 
+    def test_the_entry_for_the_second_swipe_may_be_needed_or_not(self):
+        swipes = "own window, two quick swipes / the page stays fullscreen"
+        self.allowed.append({**ENTRY, "needed": "sometimes", "checks": [swipes]})
+        self.assertEqual(self.run_gate()[0], 0)
+        self.candidate["not_tested"][swipes] = "the page is back in its window"
+        self.assertEqual(self.run_gate()[0], 0)
+        self.allowed[1]["until"] = "2027-01-09"
+        self.assert_stops("allowed until 2027-01-09 only")
+
+    def test_no_other_entry_may_be_needed_only_sometimes(self):
+        swipes = "own window, two quick swipes / the page stays fullscreen"
+        for needed, check in (("sometimes", CAMERA), ("sometimes", f"{swipes} (round n)"), ("sometimes", VIDEO),
+                              ("always", swipes), (True, swipes), (None, swipes)):
+            with self.subTest(needed=needed, check=check):
+                self.allowed = [ENTRY, {**ENTRY, "needed": needed, "checks": [check]}]
+                self.assert_stops(f"{check}: may not be marked as needed {needed}")
+
     def test_a_day_when_no_site_plays_stops(self):
         self.mark_every_site()
         self.candidate["not_tested"] |= {f"site {site.name} / fullscreen": "no video" for site in public_sites.SITES}
@@ -288,6 +305,9 @@ class GateTests(unittest.TestCase):
         checks = [check for entry in entries for check in entry["checks"]]
         self.assertEqual([gate.entry_problems(entry, datetime.date.min) for entry in entries], [[]] * len(entries))
         self.assertEqual(len(checks), len(set(checks)))
+        self.assertEqual([check for entry in entries if "needed" in entry for check in entry["checks"]],
+                         [gate.NEEDED_SOMETIMES])
+        self.assertEqual([problem for entry in entries for problem in gate.sometimes_problems(entry)], [])
 
     def test_the_list_in_the_repository_marks_every_site_that_the_scenario_visits(self):
         marked = [entry for entry in json.loads(gate.NOT_TESTED.read_text()) if "public_site" in entry]

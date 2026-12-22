@@ -80,6 +80,13 @@ jobs:
         env:
           CI_QUEUE_VERIFIED: ${{ steps.queue.outputs.verified }}
         run: python3 scripts/ci-plan.py
+      - name: Warn when the last nightly run did not pass
+        if: github.event_name == 'merge_group'
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci-nightly.py
 
   inspector-contracts:
     name: Headless Inspector renderer contracts

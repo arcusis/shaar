@@ -322,6 +322,43 @@ func scroll(at point: CGPoint, pixels amount: Int) throws {
   }
 }
 
+/// One finger movement or glide step on a trackpad. macOS numbers the phases of the two differently.
+func trackpadEvent(_ move: CGVector, phase: Int64 = 0, momentum: Int64 = 0) throws {
+  let event = CGEvent(
+    scrollWheelEvent2Source: eventSource, units: .pixel, wheelCount: 2, wheel1: Int32(move.dy),
+    wheel2: Int32(move.dx), wheel3: 0)
+  event?.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+  event?.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
+  event?.setIntegerValueField(.scrollWheelEventMomentumPhase, value: momentum)
+  try post(event)
+  usleep(12_000)
+}
+
+/// Moves two fingers over a point and lets the list glide on. Moves are written "dx:dy,dx:dy".
+func trackpad(at point: CGPoint, gestures: [(fingers: String, glide: String)]) throws {
+  func moves(_ text: String) throws -> [CGVector] {
+    try text.split(separator: ",").map { step in
+      let parts = try step.split(separator: ":").map { try number(String($0)) }
+      guard parts.count == 2 else { throw Failure(description: "Unknown movement \(step)") }
+      return CGVector(dx: parts[0], dy: parts[1])
+    }
+  }
+  let (began, changed, ended): (Int64, Int64, Int64) = (1, 2, 4)
+  let (glideBegan, glideChanged, glideEnded): (Int64, Int64, Int64) = (1, 2, 3)
+  try move(to: point)
+  for gesture in gestures {
+    for (index, step) in try moves(gesture.fingers).enumerated() {
+      try trackpadEvent(step, phase: index == 0 ? began : changed)
+    }
+    try trackpadEvent(.zero, phase: ended)
+    let glide = try moves(gesture.glide)
+    for (index, step) in glide.enumerated() {
+      try trackpadEvent(step, momentum: index == 0 ? glideBegan : glideChanged)
+    }
+    if !glide.isEmpty { try trackpadEvent(.zero, momentum: glideEnded) }
+  }
+}
+
 func modifierFlags(_ names: String) throws -> CGEventFlags {
   let known: [String: CGEventFlags] = [
     "cmd": .maskCommand, "shift": .maskShift, "ctrl": .maskControl, "alt": .maskAlternate,
@@ -841,6 +878,12 @@ func run(_ arguments: [String]) throws {
     try scroll(
       at: CGPoint(x: number(arguments[1]), y: number(arguments[2])),
       pixels: Int(number(arguments[3])))
+  case ("trackpad", 5...) where !arguments.count.isMultiple(of: 2):
+    try trackpad(
+      at: CGPoint(x: number(arguments[1]), y: number(arguments[2])),
+      gestures: stride(from: 3, to: arguments.count, by: 2).map {
+        (arguments[$0], arguments[$0 + 1])
+      })
   case ("key", 3):
     try pressKey(CGKeyCode(number(arguments[1])), flags: modifierFlags(arguments[2]))
   case ("keys", 4...):

@@ -24,6 +24,7 @@ KEYS = {
     "y": 16, "u": 32, "v": 9,
 }
 
+Moves = list[tuple[int, int]]
 PROMPT_OWNERS = ("UserNotificationCenter", "CoreServicesUIAgent", "universalAccessAuthWarn")
 REFUSALS = ("Don\u2019t Allow", "Don't Allow", "Deny", "Cancel")
 
@@ -239,6 +240,11 @@ class Desktop:
     def scroll(self, x: float, y: float, pixels: int) -> None:
         """A negative amount moves down the page."""
         self.call("scroll", x, y, pixels)
+
+    def trackpad(self, x: float, y: float, *gestures: tuple[Moves, Moves]) -> None:
+        """Gestures without a pause between them: the moves of two fingers, and the glide after they lift."""
+        self.call("trackpad", x, y, *(",".join(f"{dx}:{dy}" for dx, dy in moves)
+                                      for gesture in gestures for moves in gesture))
 
     def key(self, name: str, modifiers: str = "") -> None:
         self.before_key()

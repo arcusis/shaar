@@ -55,6 +55,25 @@
         true
       }
     }
+
+    /// Whether the user, by saying this later, took back a yes that is not saved yet. A stop leaves
+    /// a permission as it is, because the permission counts again after `letBackIn`.
+    func takesBack(_ yes: Self) -> Bool {
+      switch (self, yes) {
+      case (.turnOff(let profileID), .turnOn(let other)),
+        (.deleteProfile(let profileID), .turnOn(let other)):
+        profileID == other
+      case (.turnOff(let profileID), .allow(let approval)),
+        (.deleteProfile(let profileID), .allow(let approval)):
+        profileID == approval.profileID
+      case (.forget(let key), .allow(let approval)): key == approval.key
+      case (.allow(let new), .allow(let approval)): new.key == approval.key
+      case (.stop(let stop), .letBackIn(let key)):
+        stop.peerKey == key.peerKey && stop.profileID == key.profileID
+      case (.turnOffEverywhere, .turnOn), (.turnOffEverywhere, .allow), (.forgetAll, .allow): true
+      default: false
+      }
+    }
   }
 
   /// All that Shaar remembers about AI control after it quits.

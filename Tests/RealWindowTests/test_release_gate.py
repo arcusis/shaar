@@ -340,6 +340,7 @@ class ResultFileTests(unittest.TestCase):
     released = {"known_failures": {"a / gone": "#2", "a / the case runs to its end": "#2"}}
     record = {"known_failures": {}}
     release = "true"
+    test_jobs = "success"
 
     def shard(self, root, build, name, checks, digest):
         directory = root / f"real-window-{build}-{name}-{RUN}-1"
@@ -347,7 +348,7 @@ class ResultFileTests(unittest.TestCase):
         info = {"toolchain": TOOLCHAIN, "install": {"run": SOURCE, "headSha": COMMIT, "sha256": digest}}
         (directory / "results.json").write_text(json.dumps({"build": info, "checks": [vars(item) for item in checks]}))
 
-    def verify(self, candidate_digests=("1", "1")):
+    def verify(self, candidate_digests=("1", "1"), without_results=""):
         with tempfile.TemporaryDirectory() as name:
             root = Path(name)
             old = [Check("a", "works (round 1)", PASS), Check("a", "gone", KNOWN_FAILURE),
@@ -355,6 +356,8 @@ class ResultFileTests(unittest.TestCase):
             for shard, digest in zip(("core", "files"), candidate_digests):
                 self.shard(root, "baseline", shard, old, "0")
                 self.shard(root, "candidate", shard, self.new, digest)
+            if without_results:
+                (root / f"real-window-{without_results}-files-{RUN}-1/results.json").unlink()
             records = root / "builds.json"
             records.write_text(json.dumps({"baseline": self.released, "candidate": self.record}))
             pin = root / "pin.json"
@@ -362,7 +365,7 @@ class ResultFileTests(unittest.TestCase):
             output = root / "out/result.json"
             arguments = ["verify_shards.py", "--artifacts", str(root), "--builds", '["baseline", "candidate"]',
                          "--shards", '[{"name": "core"}, {"name": "files"}]', "--full-run", "true",
-                         "--release", self.release, "--test-jobs", "success", "--output", str(output)]
+                         "--release", self.release, "--test-jobs", self.test_jobs, "--output", str(output)]
             environment = {"GITHUB_SHA": COMMIT, "GITHUB_RUN_ID": str(RUN), "GITHUB_RUN_ATTEMPT": "1",
                            "GITHUB_STEP_SUMMARY": ""}
             with mock.patch.object(sys, "argv", arguments), mock.patch.dict(os.environ, environment), \
@@ -382,6 +385,27 @@ class ResultFileTests(unittest.TestCase):
         self.assertEqual(candidate["not_tested"], {"a / camera": "no camera"})
         self.assertEqual(result["missing_from_candidate"], ["a / gone"])
         self.assertEqual(gate.result_problems(result, {"id": RUN, "run_attempt": 1}, COMMIT), [])
+
+    def test_a_job_that_was_cut_off_never_counts_as_passed(self):
+        """It leaves its pictures without results, or the results of what it had finished, which can all be fine."""
+        run, lost = {"id": RUN, "run_attempt": 1}, "shard files: missing results.json"
+        for build in ("baseline", "candidate"):
+            with self.subTest(build=build):
+                status, result = self.verify(without_results=build)
+                self.assertEqual((status, result["builds"][build]["problems"][0]), (1, lost))
+                self.assertIn(f"{build}: {lost}", gate.result_problems(result, run, COMMIT))
+        for self.test_jobs in ("failure", "cancelled"):
+            with self.subTest(test_jobs=self.test_jobs):
+                self.assertEqual(gate.result_problems(self.verify()[1], run, COMMIT),
+                                 [f"test jobs: {self.test_jobs}, expected success"])
+
+    def test_the_workflow_says_how_the_jobs_ended(self):
+        workflow = (gate.ROOT / gate.REAL_WINDOW).read_text(encoding="utf-8")
+        test, verify = workflow.split("\n  test:\n", 1)[1].split("\n  verify:\n", 1)
+        self.assertNotIn("continue-on-error", test)
+        self.assertIn("needs: [select, test]\n    if: ${{ !cancelled() && ", verify)
+        self.assertIn("TEST_JOBS: ${{ needs.test.result }}\n", verify)
+        self.assertIn('--test-jobs "$TEST_JOBS"\n', verify)
 
     def test_a_release_run_excuses_nothing_that_waits_for_a_newer_engine(self):
         """Also when a shard did excuse it, because it was not told that this is a release run."""

@@ -44,15 +44,19 @@ A cancelled quit, an aborted update or a finished update cycle clears the relaun
 
 ## Probe
 
-`scripts/probe-sparkle-relaunch.py` (stdlib only) takes an engine-bundled `Shaar.app`:
+`scripts/probe-sparkle-relaunch.py` (stdlib only) runs a test app that `scripts/build-relaunch-test-app.sh` makes from `build/Shaar.app`:
 
 ```sh
-python3 scripts/probe-sparkle-relaunch.py --app build/Shaar.app [--new-app OTHER.app] \
+bash scripts/bundle-app.sh --with-engine
+bash scripts/build-relaunch-test-app.sh
+python3 scripts/probe-sparkle-relaunch.py [--app TEST.app] [--new-app OTHER_TEST.app] \
   [--case plain|before-unload|not-now] [--evidence DIR] [--case-timeout 180] [--budget 600] \
   [--report-only [--blocking CASE]]
 ```
 
-- It copies the bundle twice, as the old build 1 and the new build 2. Both copies get a fixture Ed25519 key, generated in pure Python, and `LSEnvironment` `SHAAR_ENGINE_TESTING=1` for the mock keychain. They use the engine-preview identity, the only one that honours `ShaarDataFolderName`, with a unique data folder.
+- The test app, `build/Shaar Relaunch Test.app`, is the same `ArcusisBrowser` product built with the bridge's verification setting (`SHAAR_PACKAGE_VERIFICATION_BUILD=1`), in the rest of the release bundle. Only that setting has the mock keychain. The app code, the engine and Sparkle are the same as in the release bundle.
+- The probe refuses any other app before it changes or starts anything, so it can never use a login keychain. It looks for `ShaarUseMockKeychain` and `SHAAR_ENGINE_TESTING` in the executable; only a bridge with the verification setting contains them.
+- It copies the bundle twice, as the old build 1 and the new build 2. Both copies get a fixture Ed25519 key, generated in pure Python, and `ShaarUseMockKeychain` in Info.plist. They use the engine-preview identity, the only one that honours `ShaarDataFolderName`, with a unique data folder.
 - It serves the signed archive from a loopback appcast. The Info.plist feed stays HTTPS for `UpdateFeed`; the preference domain points Sparkle at the loopback feed.
 - Before changing anything it writes a journal, `~/Library/Application Support/Shaar Relaunch Probe Recovery.json`. The journal holds a snapshot of the identity's preference domain and the folders the run creates. The run restores the whole domain at the end, which also drops keys the fixture app wrote, and the next run does so first if one was killed. It refuses to start while a Shaar Engine Preview is running.
 - It seeds two loopback tabs and turns on "Warn before quitting". Each tab sets a persistent cookie, then navigates to a visited page, which adds a history visit. Chromium commits cookies about every 30 s, so a cookie set seconds before the update survives only a clean shutdown.
@@ -97,20 +101,21 @@ Two more hosted workflow_dispatch runs followed the review fixes. In 50343330583
 
 ## Where it runs
 
-The hosted shipping stage runs the probe as `sparkle-relaunch`, after `sparkle-update`, on the candidate `build/Shaar.app`, with `--budget 480 --report-only`. Evidence goes to `build/ci/shipping/sparkle-relaunch/<case>/`.
+The hosted shipping stage runs the probe as `sparkle-relaunch`, after `sparkle-update` and `relaunch-test-build`, with `--budget 480 --report-only`. The test app is built when the candidate is already archived. It is built in the release products, so only the bridge compiles again, and the script puts the release products back afterwards. Evidence goes to `build/ci/shipping/sparkle-relaunch/<case>/`.
 
 Every case is report-only, so a failure shows as a warning. `before-unload` blocked for a while after #3939, but it failed in merge groups 50354773418 and 50358362841 (both #3939) and 50361739150 (#3942) with "Shaar's update sheet never asked about the beforeunload page", the old app quitting about 40 s after Install and Relaunch. It has to pass reliably on hosted runners before it blocks again (`--blocking before-unload`). Then drop `--report-only` for the others once they have several green hosted runs.
 
 To run it by hand on the probe host:
 
 - Put the copy in its own checkout and use the pinned engine archive (`SHAAR_ENGINE_ARCHIVE_PATH`).
-- Bundle it with `bash scripts/bundle-app.sh --with-engine`.
+- Bundle it with `bash scripts/bundle-app.sh --with-engine`, then `bash scripts/build-relaunch-test-app.sh`.
 - Run one probe at a time on that Mac.
 
 Never run it on a Mac you use for work: it launches the app and registers bundles with Launch Services, and unregisters them afterwards.
 
 The probe cannot cover these:
 
+- the release executable itself, which differs from the test app in the bridge's verification setting;
 - Developer ID signing, notarization and Gatekeeper on the relaunched copy;
 - a beforeunload page in a background tab, or several asking pages;
 - quits that stall in Chromium without a cancellation. The fail-safe covers those, but no case forces one.

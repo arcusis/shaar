@@ -20,7 +20,7 @@ import time
 from browser import Browser, BrowserError
 from desktop import DesktopError, center, same_frame, wait_until, walk
 from evidence import FAIL, Evidence
-from playback import goes_on, measure
+from playback import SPAN, goes_on, measure
 from scenarios.departures import VIDEO, Departure, another_space, open_again, open_editor_behind
 from scenarios.finder_drops import pane_address
 from scenarios.fullscreen import FullscreenCase, Player
@@ -44,7 +44,14 @@ SWIPE, EXIT_BUTTON = "a swipe to the browser window", "the button in the browser
 OUT_OF_SIGHT = (SWIPE, EXIT_BUTTON)
 DEPARTURE_ROUNDS = 3
 HOLD_SECONDS = 3
+SETTLE_SECONDS = 2  # The app looks for a covered window for up to 0.6 seconds after the page is back.
+# The zoom button in the title bar that macOS shows over a fullscreen window.
+GREEN_BUTTON = (62, 16)
+TITLE_BAR_HEIGHT = 40
+UNDER_ADDRESS = 150  # From the middle of a pane's address to a point on its page.
 ACTIVATION_SECONDS = 6  # A page may ask for fullscreen for five seconds after a click or a key.
+# Milliseconds between two quick swipes, on top of about 120 for the keys. Nobody knows what macOS still takes.
+SWIPE_PAUSES = (0, 150, 300)
 
 
 def swipe(browser: Browser, direction: str) -> None:
@@ -60,9 +67,23 @@ def node_in_window(browser: Browser, frame: dict, **wanted: str) -> dict | None:
                  and all(node.get(key) == value for key, value in wanted.items())), None)
 
 
+def floating_moments(log: list[dict], earlier: set[int]) -> list[dict]:
+    """Each time a floating video was shown.
+
+    The app keeps the window of the last video. It fades out off the screen, so a window that was there earlier
+    counts only on the screen.
+    """
+    return [item for item in log if item.get("title") == VIDEO_TITLE and is_shown(item)
+            and (item["onScreen"] or item["id"] not in earlier)]
+
+
 def text_in_window(browser: Browser, frame: dict, text: str) -> dict | None:
     found = (node_in_window(browser, frame, **{key: text}) for key in ("value", "label", "title"))
     return next(filter(None, found), None)
+
+
+def what_page_knows(state: dict | None) -> dict:
+    return {key: (state or {}).get(key) for key in ("focused", "focus", "hidden", "fullscreen", "userActive")}
 
 
 class OwnWindowCase(FullscreenCase):
@@ -72,7 +93,8 @@ class OwnWindowCase(FullscreenCase):
         super().__init__(browser, evidence, player, name)
         self.separate = SETTING in browser.hidden_settings
         self.home = self.page_window = 0
-        self.since = 0.0
+        self.since = self.plays_since = self.left_at = 0.0
+        self.log: list[dict] = []  # What macOS reported during the last way out.
 
     def start_video(self) -> bool:
         plays = super().start_video()
@@ -81,7 +103,7 @@ class OwnWindowCase(FullscreenCase):
 
     def enter(self, label: str) -> bool:
         self.browser.window_id = self.home
-        self.since = time.monotonic()
+        self.since = self.plays_since = time.monotonic()
         return super().enter(label)
 
     def check_presentation(self, label: str, image, state: dict | None) -> None:
@@ -95,7 +117,7 @@ class OwnWindowCase(FullscreenCase):
             self.check(f"the browser window keeps its size behind it ({label})", self.home_is_unchanged(),
                        {"before": self.before, "now": self.any_window(self.home)})
         super().check_presentation(label, image, state)
-        self.check(f"the page gets the keys ({label})", self.page_gets_keys())
+        self.check_keys(f"the page gets the keys ({label})")
 
     def any_window(self, number: int) -> dict | None:
         return next((item for item in self.browser.all_windows() if item["id"] == number), None)
@@ -107,10 +129,27 @@ class OwnWindowCase(FullscreenCase):
     def is_on_screen(self, number: int) -> bool:
         return any(item["id"] == number for item in self.browser.ordinary_windows())
 
-    def page_gets_keys(self) -> bool:
+    def check_keys(self, name: str) -> None:
         started = time.monotonic()
         self.desktop.key("a")
-        return bool(self.site.wait(self.player.page, "keydown", since=started, timeout=3))
+        arrived = self.site.wait(self.player.page, "keydown", since=started, timeout=3) or self.key_went_to_controls()
+        self.check(name, arrived, {"keyboard": self.browser.keyboard_window(), "page": self.told()})
+
+    def key_went_to_controls(self) -> bool:
+        """Whether the video's own controls got the key.
+
+        A click on one of them gives it the focus, and Chromium then keeps every key from the page. The page only
+        notices that the user is active, for five seconds after the last input. So look when the click is too long
+        ago and the key, at least SETTLE_SECONDS later, is not.
+        """
+        if self.player.target != "video":
+            return False
+        time.sleep(max(0, self.left_at + ACTIVATION_SECONDS - time.monotonic()))
+        return bool((self.site.state(self.player.page) or {}).get("userActive"))
+
+    def told(self) -> dict:
+        """What the page knows about its own place."""
+        return what_page_knows(self.site.state(self.player.page))
 
     def is_fullscreen(self) -> bool:
         return bool((self.site.state(self.player.page) or {}).get("fullscreen"))
@@ -122,20 +161,24 @@ class OwnWindowCase(FullscreenCase):
     @contextlib.contextmanager
     def no_floating_video(self, label: str) -> Iterator[None]:
         """Looks sixty times a second, because a video can float for a moment only."""
-        started = time.monotonic()
+        started, earlier = time.monotonic(), {item["id"] for item in self.browser.all_windows()}
         log = self.path(f"{self.shots:02}-{label}-macos.jsonl")
         with self.desktop.watch(self.browser.pid, log, everywhere=True):
             yield
-        windows = [item for item in read_log(log.read_text(encoding="utf-8"))
-                   if item.get("title") == VIDEO_TITLE and is_shown(item)]
+        self.log = read_log(log.read_text(encoding="utf-8"))
+        windows = floating_moments(self.log, earlier)
         asked = self.site.events(self.player.page, "enterpictureinpicture", since=started)
         self.check(f"no video floats, not even for a moment ({label})", not windows and not asked,
                    {"windows": windows[:3], "page": len(asked)})
 
     def leave(self, label: str, action: Callable) -> None:
+        """The browser window never changes its size, so only the end of the page's window tells that all is over."""
         def act() -> None:
             action()
+            self.left_at = time.monotonic()
             self.browser.window_id = self.home
+            wait_until(self.page_window_is_gone, 5)
+            time.sleep(SETTLE_SECONDS)
 
         with self.no_floating_video(label):
             super().leave(label, act)
@@ -143,19 +186,30 @@ class OwnWindowCase(FullscreenCase):
 
     def check_back(self, label: str) -> None:
         """The page is in the browser window as before, and nothing is left of its fullscreen."""
-        self.check(f"the browser window has the keyboard ({label})", wait_until(self.browser.has_keyboard, 4),
-                   {"frontmost": self.desktop.session()["frontmost"], "keyboard": self.browser.keyboard_window()})
-        self.check(f"the page gets the keys afterwards ({label})", self.page_gets_keys())
-        self.check(f"the page keeps its document ({label})", not self.reports("load", "pagehide"))
         if self.separate:
             self.check_window_gone(label)
-            if label not in OUT_OF_SIGHT:
-                self.check_never_hidden(label)
+        self.check(f"the browser window has the keyboard ({label})", wait_until(self.browser.has_keyboard, 4),
+                   {"frontmost": self.desktop.session()["frontmost"], "keyboard": self.browser.keyboard_window()})
+        self.check_keys(f"the page gets the keys afterwards ({label})")
+        self.check(f"the page keeps its document ({label})", not self.reports("load", "pagehide"))
+        if self.separate and label not in OUT_OF_SIGHT:
+            self.check_never_hidden(label)
         self.check_playback(label)
+        self.keep_page_events(label)
+
+    def keep_page_events(self, label: str) -> None:
+        """All that the page said since it was asked to go fullscreen, by its own clock."""
+        self.save(f"{label}-page.json", [
+            {"at": item["at"], "event": item["event"], "data": item["data"], **what_page_knows(item["state"])}
+            for item in self.site.events(self.player.page, since=self.since)
+            if item["event"] not in ("state", "mousemove")])
+
+    def page_window_is_gone(self) -> bool:
+        return self.page_window == self.home or not self.any_window(self.page_window)
 
     def check_window_gone(self, label: str) -> None:
-        gone = wait_until(lambda: self.page_window == self.home or not self.any_window(self.page_window), 5)
-        self.check(f"the page's window is gone ({label})", gone, self.any_window(self.page_window))
+        self.check(f"the page's window is gone ({label})", wait_until(self.page_window_is_gone, 5),
+                   self.any_window(self.page_window))
 
     def check_never_hidden(self, label: str) -> None:
         hidden = [item["event"] for item in self.site.events(self.player.page, since=self.since)
@@ -163,7 +217,8 @@ class OwnWindowCase(FullscreenCase):
         self.check(f"the page is never told that it is hidden ({label})", not hidden, hidden[:5])
 
     def check_playback(self, label: str) -> None:
-        found = measure(self.site.events(self.player.page, since=self.since))
+        time.sleep(max(0, self.plays_since + SPAN - time.monotonic()))
+        found = measure(self.site.events(self.player.page, since=self.plays_since))
         self.check(f"{GOES_ON} ({label})", goes_on(found), found)
 
 
@@ -183,15 +238,28 @@ def playing(view: OwnWindowCase) -> OwnWindowCase:
 # Ways out of fullscreen
 
 
+def title_bar(view: OwnWindowCase) -> dict | None:
+    """macOS shows the title bar of a fullscreen window in a window of its own, without accessible controls."""
+    return next((item["frame"] for item in view.browser.ordinary_windows() if item["id"] != view.page_window
+                 and item["frame"]["width"] == view.screen["width"] and item["frame"]["height"] <= TITLE_BAR_HEIGHT
+                 and item["frame"]["y"] >= 0), None)
+
+
 def press_green_button(view: OwnWindowCase) -> None:
-    """The title bar comes down when the pointer is at the top edge."""
+    """The title bar comes down when the pointer is at the top edge.
+
+    Afterwards the pointer goes away, as a hand does. The green button of the browser window is at the same place,
+    and macOS opens its window menu there, which takes the keys.
+    """
     view.desktop.move(view.screen["width"] / 2, 0)
-    button = wait_until(lambda: node_in_window(view.browser, view.screen, subrole="AXFullScreenButton"), 4)
-    if not button:
-        raise BrowserError("The fullscreen window shows no green button")
+    if not wait_until(lambda: title_bar(view), 4):
+        raise BrowserError("The fullscreen window shows no title bar")
     time.sleep(1)  # The title bar still moves.
-    button = node_in_window(view.browser, view.screen, subrole="AXFullScreenButton") or button
-    view.desktop.click(*center(button["frame"]))
+    frame = title_bar(view)
+    if not frame:
+        raise BrowserError("The title bar went away again")
+    view.desktop.click(frame["x"] + GREEN_BUTTON[0], frame["y"] + GREEN_BUTTON[1])
+    view.desktop.move(*center(view.screen))
 
 
 ESCAPE, SITE_BUTTON = "Escape", "the site's button"
@@ -252,12 +320,34 @@ def swipe_to_open_app(browser: Browser) -> Iterator[Callable]:
     yield lambda: swipe(browser, "left")
 
 
+def fullscreen_space(browser: Browser) -> int | None:
+    """The Space in front, if it belongs to a fullscreen window."""
+    return next((space["id"] for space in browser.desktop.call("spaces") if space["inFront"] and space["fullscreen"]),
+                None)
+
+
+@contextlib.contextmanager
+def another_app_space(browser: Browser) -> Iterator[Callable]:
+    """The page has a Space of its own too, and macOS can refuse the other app's while it leaves that one."""
+    page_space = fullscreen_space(browser)
+    with another_space(browser) as come_back:
+        if not wait_until(lambda: fullscreen_space(browser) not in (None, page_space), 8):
+            raise DesktopError("macOS gave the other app no Space of its own, so there is no way back to test")
+        yield come_back
+
+
 class OwnWindowDeparture(Departure):
     view_type = OwnWindowCase
 
     def check_away(self, label: str, since: float, leaving: str = "leaving") -> None:
         self.browser.window_id = self.view.home
+        # Under the pointer the floating video would show its controls, which darken the picture.
+        self.browser.desktop.move(self.view.screen["width"] / 4, self.view.screen["height"] / 2)
         super().check_away(label, since, leaving)
+        # Chromium shows the controls also while the video has the keyboard, wherever the pointer is.
+        keyboard = self.browser.keyboard_window() or {}
+        self.view.check(f"the floating video does not take the keyboard ({label})",
+                        keyboard.get("title") != VIDEO_TITLE, keyboard)
         opened = self.browser.site.events(self.player.page, "enterpictureinpicture", since=since)
         self.view.check(f"the video floats once ({label})", len(opened) == 1, self.events(since))
 
@@ -314,27 +404,47 @@ def page_without_floating_video(case: Case) -> None:
     button = text_in_window(case.browser, view.before, EXIT)
     if not button:
         raise BrowserError("The browser window has no button to end the fullscreen")
-    view.since = time.monotonic()  # The page was out of sight until now.
-    view.leave(EXIT_BUTTON, lambda: case.desktop.click(*center(button["frame"])))
+    view.since = time.monotonic()
+    view.leave(EXIT_BUTTON, partial(bring_page_back, view, center(button["frame"])))
+
+
+def bring_page_back(view: OwnWindowCase, button: tuple[float, float]) -> None:
+    """The browser may stop a silent video while its page is out of sight. It has to play once the page is back."""
+    view.desktop.click(*button)
+    wait_until(lambda: view.told()["hidden"] is False, 6)
+    view.plays_since = time.monotonic()
 
 
 def two_quick_swipes(case: Case) -> None:
-    """Away and back before macOS has settled. The hosted Mac decides whether the second swipe is early enough."""
-    view, name = started(case, DIV), "the page stays fullscreen"
-    if not view.enter("before the swipes"):
-        return
-    with view.no_floating_video("two quick swipes"):
-        swipe(case.browser, "left")
-        swipe(case.browser, "right")
-        time.sleep(HOLD_SECONDS)
-    case.look("after-two-swipes")
-    stayed = view.is_fullscreen()
-    if stayed:
-        case.check(name, True)
-    else:
-        case.not_tested(name, "the page was back in the browser window before the second swipe")
-    case.check("the user sees the page", view.is_on_screen(view.page_window if stayed else view.home))
-    view.check_playback("two quick swipes")
+    """Away and back before macOS has settled. The hosted Mac decides whether it still takes the second swipe."""
+    view, name, tried = started(case, DIV), "the page stays fullscreen", {}
+    for pause in SWIPE_PAUSES:
+        label = f"{pause} ms between the swipes"
+        if not view.is_fullscreen() and not view.enter(label):
+            return
+        with view.no_floating_video(label):
+            case.desktop.keys(("left", "right"), "ctrl+fn", pause)
+            time.sleep(HOLD_SECONDS)
+        case.look(f"after-{pause}-ms")
+        stayed, left = view.is_fullscreen(), home_was_shown(view)
+        case.check(f"the user sees the page ({label})", view.is_on_screen(view.page_window if stayed else view.home))
+        view.check_playback(label)
+        if stayed and left:
+            case.check(name, True, label)
+            return
+        tried[label] = {"page is fullscreen": stayed, "browser window was in sight": left, "Spaces": spaces_seen(view)}
+    case.not_tested(name, tried)
+
+
+def home_was_shown(view: OwnWindowCase) -> bool:
+    """Without this the first swipe did nothing, and a page that stays fullscreen proves nothing."""
+    return any(item.get("id") == view.home and item.get("onScreen") for item in view.log)
+
+
+def spaces_seen(view: OwnWindowCase) -> list[dict]:
+    """Which Space macOS had in front, in milliseconds since the first report."""
+    reports = [item for item in view.log if item["event"] == "Spaces"]
+    return [{"ms": round((item["time"] - reports[0]["time"]) * 1000), "Spaces": item["spaces"]} for item in reports]
 
 
 def run_command(player: Player, key: str, case: Case) -> None:
@@ -361,11 +471,16 @@ def run_command(player: Player, key: str, case: Case) -> None:
 
 
 def check_that_it_asked(view: OwnWindowCase, since: float) -> bool:
-    """Without a second request that reaches the app, the case says nothing about it."""
+    """Without a second request that reaches the app, the case says nothing about it.
+
+    One click allows one request. When the app ends the fullscreen again, the page asks once more, and the browser
+    itself refuses that.
+    """
     name = "the page asked for fullscreen again in between"
     asked = view.site.events(view.player.page, "asks for fullscreen again", since=since)
     refused = view.site.events(view.player.page, "fullscreen refused", since=since)
-    if asked and not refused:
+    view.keep_page_events("asks-again")
+    if len(asked) > len(refused):
         return view.check(name, True)
     view.not_tested(name, {"asked": len(asked), "refused by the browser": [item["data"] for item in refused]})
     return False
@@ -415,6 +530,17 @@ def pane_frames(case: Case, pages: tuple[str, ...]) -> list[dict]:
     return [node["frame"] for node in found if node and "frame" in node]
 
 
+def check_mouse_in_panes(case: Case, pages: dict[str, str]) -> None:
+    """A page that the browser treats as hidden gets no mouse, although its pane shows it."""
+    for name, page in pages.items():
+        x, y = center(pane_address(case, page)["frame"])
+        started, point = time.monotonic(), (x, y + UNDER_ADDRESS)
+        origin = case.browser.origin(page, point)
+        case.check(f"the page notices the mouse over its pane ({name})", origin, {
+            "point": point, **{other: {**what_page_knows(case.site.state(told)), "mouse moves": len(
+                case.site.events(told, "mousemove", since=started))} for other, told in pages.items()}})
+
+
 def split_view(ways: tuple[str, ...], case: Case) -> None:
     """The page comes back to its own pane, and the page beside it stays as it was."""
     browser, beside = case.browser, "page-beside"
@@ -426,6 +552,7 @@ def split_view(ways: tuple[str, ...], case: Case) -> None:
     if not wait_until(lambda: len(pane_frames(case, pages)) == 2, 8):
         raise BrowserError("Split View does not show both pages")
     time.sleep(1)
+    check_mouse_in_panes(case, {"player": place.video.page, "page beside it": beside})
     view = playing(OwnWindowCase(browser, case.evidence, place.video, case.name))
     panes, begun = pane_frames(case, pages), time.monotonic()
 
@@ -525,6 +652,7 @@ def many_rounds(rounds: int, modifiers: str, case: Case) -> None:
 
 OFF: dict[str, Callable[[Case], None]] = {
     "site player": partial(ways_out, DIV, (ESCAPE, SITE_BUTTON), ""),
+    "native controls": partial(ways_out, NATIVE, (SITE_BUTTON,), ""),
     "Mini window": partial(ways_out, DIV, (ESCAPE, SITE_BUTTON), MINI),
     "Command-W": command_w_closes_the_tab,
     "Command-Tab to another app": partial(departures, command_tab, ""),
@@ -540,9 +668,9 @@ ON: dict[str, Callable[[Case], None]] = {
     "cross-origin iframe": partial(ways_out, CROSS_ORIGIN, (ESCAPE, SITE_BUTTON, "Command-W", SWIPE), ""),
     "Mini window": partial(ways_out, DIV, tuple(WAYS), MINI),
     "Command-Tab to another app": partial(departures, command_tab, ""),
-    "another Space": partial(departures, another_space, ""),
+    "another Space": partial(departures, another_app_space, ""),
     "swipe to an open app": departures_to_open_app,
-    "Mini window to another Space": partial(departures, another_space, MINI),
+    "Mini window to another Space": partial(departures, another_app_space, MINI),
     "page without a floating video": page_without_floating_video,
     "two quick swipes": two_quick_swipes,
     "Command-L": partial(run_command, DIV, "l"),

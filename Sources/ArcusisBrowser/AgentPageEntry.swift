@@ -120,8 +120,8 @@
       let rows = rows(around: node)
       guard let nearest = rows.first else { return nil }
       let shown =
-        [text(ofNearest: nearest, besides: node)]
-        + zip(rows.dropFirst(), rows).map { text(in: $0, around: $1, for: node) }
+        [self.text(ofNearest: nearest, besides: node)]
+        + zip(rows.dropFirst(), rows).map { self.text(in: $0, around: $1, for: node) }
       let text = shown.filter { !$0.isEmpty }.joined(separator: ", ")
       guard !text.isEmpty else { return nil }
       return AgentTextBeside(

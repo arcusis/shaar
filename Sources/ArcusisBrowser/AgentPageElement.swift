@@ -42,7 +42,7 @@
       }
       let row = row(openedBy: node)
       guard row != nil || isOffered(node) else { return nil }
-      let facts = row.map { facts(ofRow: $0, openedBy: node) } ?? facts(of: node.index)
+      let facts = row.map { self.facts(ofRow: $0, openedBy: node) } ?? self.facts(of: node.index)
       let isNamedByIt = facts.nameMatchesVisibleText == true
       return AgentPageElement(
         backendNodeId: id, rootDocumentId: tree.rootDocumentId, origin: node.origin,

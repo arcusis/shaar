@@ -12,17 +12,9 @@ public enum CLIPathCanonicalizer {
   /// non-system symlinked ancestors, non-regular files, and restricted directories/dotfiles) and
   /// returns its canonical kernel path via `O_RDONLY | O_NOFOLLOW | O_CLOEXEC`, `fstat`, and
   /// `fcntl(fd, F_GETPATH, ...)`.
-  public static func canonicalizeUploadPath(_ rawPath: String) throws -> String {
-    try canonicalizeUploadPath(
-      rawPath,
-      homeDirectoryPath: FileManager.default.homeDirectoryForCurrentUser.path)
-  }
-
-  /// Validates a local upload path using `homeDirectoryPath` in addition to authoritative `getpwuid`
-  /// home directories so tests can exercise restricted-directory enforcement deterministically.
   public static func canonicalizeUploadPath(
     _ rawPath: String,
-    homeDirectoryPath: String
+    places: AgentFilePlaceRule = .currentUser
   ) throws -> String {
     guard !rawPath.isEmpty, !rawPath.hasSuffix("/") else {
       throw CLIArgumentError(
@@ -46,19 +38,9 @@ public enum CLIPathCanonicalizer {
         message: "Invalid upload path: \(rawPath)")
     }
 
-    // Check restricted-path denylist BEFORE any lstat()/open() so callers cannot distinguish
-    // ENOENT vs fileAccessRefused as an existence oracle for sensitive paths.
-    do {
-      try SafeFileWriter.validateNotInRestrictedDirectory(
-        rawPath: rawPath,
-        parentPath: rawParent,
-        leafName: leafName,
-        homeDirectoryPath: homeDirectoryPath)
-    } catch {
-      throw CLIArgumentError(
-        code: .fileAccessRefused,
-        message: "Refusing upload from restricted path: \(rawPath)")
-    }
+    // Judged before any lstat()/open(), so that the answer for a refused place is the same whether
+    // the file exists or not.
+    try refuseUpload(of: SafeFileWriter.absolutePath(rawPath), rawPath: rawPath, places: places)
 
     let walkedParent: String
     do {
@@ -109,7 +91,7 @@ public enum CLIPathCanonicalizer {
         message: "Upload path must be a regular file: \(rawPath)")
     }
 
-    guard let canonical = SafeFileWriter.kernelPath(for: fd),
+    guard let canonical = AgentFilePlaceRule.realPath(of: fd),
       !canonical.isEmpty,
       canonical.hasPrefix("/"),
       !canonical.utf8.contains(0)
@@ -128,18 +110,17 @@ public enum CLIPathCanonicalizer {
         message: "Refusing upload path with symbolic link ancestor: \(rawPath)")
     }
 
-    do {
-      try SafeFileWriter.validateExistingPathNotRestricted(
-        rawPath: rawPath,
-        canonicalPath: canonical,
-        homeDirectoryPath: homeDirectoryPath)
-    } catch {
-      throw CLIArgumentError(
-        code: .fileAccessRefused,
-        message: "Refusing upload from restricted path: \(rawPath)")
-    }
-
+    try refuseUpload(of: canonical, rawPath: rawPath, places: places)
     return canonical
+  }
+
+  private static func refuseUpload(
+    of path: String, rawPath: String, places: AgentFilePlaceRule
+  ) throws {
+    guard places.refuses(path, for: .upload) else { return }
+    throw CLIArgumentError(
+      code: .fileAccessRefused,
+      message: "\(AgentFilePlaceRule.refusal(of: .upload)) Path: \(rawPath)")
   }
 }
 
@@ -172,7 +153,7 @@ public enum SafeFileWriteError: Error, Equatable, Sendable {
     case .symlinkRefused(let path):
       return "Refusing to write output through symbolic link: \(path)"
     case .restrictedDirectoryRefused(let path):
-      return "Refusing to write output into restricted directory: \(path)"
+      return "\(AgentFilePlaceRule.refusal(of: .write)) Path: \(path)"
     case .fileAlreadyExists(let path):
       return "Refusing to overwrite existing output file: \(path)"
     case .notRegularFile(let path):
@@ -185,94 +166,9 @@ public enum SafeFileWriteError: Error, Equatable, Sendable {
   }
 }
 
-/// Safe file writer enforcing case/Unicode-normalized restricted-directory denylist,
-/// ancestor symlink checks, kernel `F_GETPATH` TOCTOU re-validation, and
-/// `O_CREAT | O_EXCL | O_NOFOLLOW` (`0600`).
+/// Safe file writer: asks `AgentFilePlaceRule` for the given path and again for the opened file,
+/// refuses symbolic links in the path, and creates with `O_CREAT | O_EXCL | O_NOFOLLOW` (`0600`).
 public enum SafeFileWriter {
-  private static let restrictedSystemRoots: [String] = [
-    "/System",
-    "/Library",
-    "/Applications",
-    "/usr",
-    "/bin",
-    "/sbin",
-    "/etc",
-    "/private/etc",
-    "/var/db",
-    "/private/var/db",
-    "/var/at",
-    "/private/var/at",
-    "/dev",
-  ].map(normalizePathForComparison)
-
-  private static let restrictedHomeRelativeDirectories: [String] = [
-    ".ssh",
-    ".gnupg",
-    ".aws",
-    ".kube",
-    ".docker",
-    ".config",
-    "Library/LaunchAgents",
-    "Library/LaunchDaemons",
-    "Library/Keychains",
-    "Library/Cookies",
-    "Library/Preferences",
-    "Library/Application Scripts",
-    "Library/Containers",
-    "Library/Group Containers",
-    "Library/Caches",
-    "Library/ScriptingAdditions",
-    "Library/Services",
-    "Library/Application Support/Arcusis Browser",
-    "Library/Application Support/Shaar Engine Preview",
-    "Library/Application Support/Google/Chrome",
-    "Library/Application Support/Firefox",
-    "Library/Application Support/1Password",
-    "Library/Application Support/1Password 4",
-    "Library/Application Support/1Password 7",
-    "Library/Safari",
-    "Library/Mail",
-    "Library/Messages",
-  ].map(normalizePathForComparison)
-
-  private static let restrictedHomeDotfiles: Set<String> = Set(
-    [
-      ".zshrc",
-      ".zshenv",
-      ".zprofile",
-      ".zlogin",
-      ".zlogout",
-      ".zsh_history",
-      ".bashrc",
-      ".bash_profile",
-      ".bash_login",
-      ".bash_logout",
-      ".bash_history",
-      ".python_history",
-      ".profile",
-      ".netrc",
-      ".npmrc",
-      ".gitconfig",
-      ".git-credentials",
-    ].map(normalizePathForComparison))
-
-  private static let restrictedPathComponents: Set<String> = Set(
-    [
-      ".ssh",
-      ".gnupg",
-      ".aws",
-      ".kube",
-      ".docker",
-      ".git",
-      "LaunchAgents",
-      "LaunchDaemons",
-      "Keychains",
-      "Cookies",
-      "ScriptingAdditions",
-      "Arcusis Browser",
-      "Shaar Engine Preview",
-    ].map(normalizePathForComparison))
-
   /// Unicode-normalizes (NFC) and lowercases a path or component for case-insensitive APFS matching.
   public static func normalizePathForComparison(_ path: String) -> String {
     stripTrailingSlash(path)
@@ -281,122 +177,22 @@ public enum SafeFileWriter {
       .precomposedStringWithCanonicalMapping
   }
 
-  /// Resolves the kernel canonical path of an open file descriptor via `fcntl(fd, F_GETPATH, ...)`.
-  public static func kernelPath(for fd: Int32) -> String? {
-    var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN))
-    guard Darwin.fcntl(fd, F_GETPATH, &buffer) == 0 else {
-      return nil
-    }
-    return buffer.withUnsafeBufferPointer { ptr -> String? in
-      guard let base = ptr.baseAddress else { return nil }
-      let path = String(cString: base)
-      return path.isEmpty ? nil : path
-    }
-  }
-
-  /// Collects authoritative home directories from re-entrant `getpwuid_r(getuid())`, `FileManager`,
-  /// and an optional explicit test path so `HOME` environment spoofing cannot bypass home denylists.
-  public static func authoritativeHomeDirectories(
-    additionalHomePath: String? = nil
-  ) -> [String] {
-    var rawHomes: [String] = []
-    if let passwdHome = passwdHomeDirectory() {
-      rawHomes.append(passwdHome)
-    }
-    let fmHome = FileManager.default.homeDirectoryForCurrentUser.path
-    if !fmHome.isEmpty {
-      rawHomes.append(fmHome)
-    }
-    if let additionalHomePath, !additionalHomePath.isEmpty {
-      rawHomes.append(additionalHomePath)
-    }
-
-    var normalizedHomes: [String] = []
-    var seen: Set<String> = []
-    for home in rawHomes {
-      let candidates: [String] = [
-        stripTrailingSlash((home as NSString).standardizingPath),
-        resolveCanonicalDirectory(home).map(stripTrailingSlash),
-      ].compactMap { $0 }
-      for candidate in candidates {
-        let normalized = normalizePathForComparison(candidate)
-        if !normalized.isEmpty && seen.insert(normalized).inserted {
-          normalizedHomes.append(normalized)
-        }
-      }
-    }
-    return normalizedHomes
-  }
-
-  private static func passwdHomeDirectory() -> String? {
-    let uid = Darwin.getuid()
-    let suggestedSize = Darwin.sysconf(_SC_GETPW_R_SIZE_MAX)
-    var bufferSize = suggestedSize > 0 ? min(max(Int(suggestedSize), 1024), 65_536) : 4096
-    while bufferSize <= 65_536 {
-      var pwd = passwd()
-      var result: UnsafeMutablePointer<passwd>?
-      var buffer = [CChar](repeating: 0, count: bufferSize)
-      let (rc, home): (Int32, String?) = buffer.withUnsafeMutableBufferPointer { bufPtr in
-        let status = Darwin.getpwuid_r(uid, &pwd, bufPtr.baseAddress, bufPtr.count, &result)
-        guard status == 0, result != nil, let dirPtr = pwd.pw_dir else {
-          return (status, nil)
-        }
-        let value = String(cString: dirPtr)
-        return (0, value.isEmpty ? nil : value)
-      }
-      if rc == 0 {
-        return home
-      }
-      if rc == ERANGE {
-        bufferSize *= 2
-        continue
-      }
-      return nil
-    }
-    return nil
-  }
-
-  /// Validates an existing path (such as an upload source) against the shared restricted-directory
-  /// and sensitive-dotfile denylist.
-  public static func validateExistingPathNotRestricted(
-    rawPath: String,
-    canonicalPath: String,
-    homeDirectoryPath: String = FileManager.default.homeDirectoryForCurrentUser.path
-  ) throws {
-    let (rawParent, rawLeaf) = try splitAndValidatePathComponents(rawPath)
-    let (canonicalParent, canonicalLeaf) = try splitAndValidatePathComponents(canonicalPath)
-    try validateNotInRestrictedDirectory(
-      rawPath: rawPath,
-      parentPath: rawParent,
-      leafName: rawLeaf,
-      homeDirectoryPath: homeDirectoryPath)
-    try validateNotInRestrictedDirectory(
-      rawPath: rawPath,
-      parentPath: canonicalParent,
-      leafName: canonicalLeaf,
-      homeDirectoryPath: homeDirectoryPath)
-  }
-
   /// Validates that `path` is outside restricted directories, has no non-system symlinked
   /// ancestors, and does not point to an existing file or symbolic link.
   public static func validateNewOutputPath(
     _ path: String,
-    homeDirectoryPath: String = FileManager.default.homeDirectoryForCurrentUser.path
+    places: AgentFilePlaceRule = .currentUser
   ) throws {
-    _ = try canonicalizeNewOutputPath(path, homeDirectoryPath: homeDirectoryPath)
+    _ = try canonicalizeNewOutputPath(path, places: places)
   }
 
   /// Validates a new output path and returns its canonical absolute path (`<kernelParent>/<leaf>`).
   public static func canonicalizeNewOutputPath(
     _ path: String,
-    homeDirectoryPath: String = FileManager.default.homeDirectoryForCurrentUser.path
+    places: AgentFilePlaceRule = .currentUser
   ) throws -> String {
     let (parentPath, leafName) = try splitAndValidatePathComponents(path)
-    try validateNotInRestrictedDirectory(
-      rawPath: path,
-      parentPath: parentPath,
-      leafName: leafName,
-      homeDirectoryPath: homeDirectoryPath)
+    try refuseWriting(to: absolutePath(path), rawPath: path, places: places)
 
     let walkedParent = try validateNoNonSystemSymlinkAncestors(
       parentPath: parentPath, originalPath: path)
@@ -405,11 +201,7 @@ public enum SafeFileWriter {
 
     let kernelParent = try requireVerifiedKernelParentPath(
       dirFD: dirFD, expectedWalkedParent: walkedParent, originalPath: path)
-    try validateNotInRestrictedDirectory(
-      rawPath: path,
-      parentPath: kernelParent,
-      leafName: leafName,
-      homeDirectoryPath: homeDirectoryPath)
+    try refuseWriting(to: "\(kernelParent)/\(leafName)", rawPath: path, places: places)
 
     var leafStat = stat()
     if Darwin.fstatat(dirFD, leafName, &leafStat, AT_SYMLINK_NOFOLLOW) == 0 {
@@ -439,15 +231,11 @@ public enum SafeFileWriter {
   public static func writeNewFile(
     _ data: Data,
     to path: String,
-    homeDirectoryPath: String = FileManager.default.homeDirectoryForCurrentUser.path,
+    places: AgentFilePlaceRule = .currentUser,
     applyQuarantine: Bool = false
   ) throws {
     let (parentPath, leafName) = try splitAndValidatePathComponents(path)
-    try validateNotInRestrictedDirectory(
-      rawPath: path,
-      parentPath: parentPath,
-      leafName: leafName,
-      homeDirectoryPath: homeDirectoryPath)
+    try refuseWriting(to: absolutePath(path), rawPath: path, places: places)
 
     let walkedParent = try validateNoNonSystemSymlinkAncestors(
       parentPath: parentPath, originalPath: path)
@@ -456,11 +244,7 @@ public enum SafeFileWriter {
 
     let kernelParent = try requireVerifiedKernelParentPath(
       dirFD: dirFD, expectedWalkedParent: walkedParent, originalPath: path)
-    try validateNotInRestrictedDirectory(
-      rawPath: path,
-      parentPath: kernelParent,
-      leafName: leafName,
-      homeDirectoryPath: homeDirectoryPath)
+    try refuseWriting(to: "\(kernelParent)/\(leafName)", rawPath: path, places: places)
 
     var existingStat = stat()
     if Darwin.fstatat(dirFD, leafName, &existingStat, AT_SYMLINK_NOFOLLOW) == 0 {
@@ -511,6 +295,11 @@ public enum SafeFileWriter {
         _ = Darwin.unlinkat(dirFD, leafName, 0)
       }
     }
+
+    guard let createdPath = AgentFilePlaceRule.realPath(of: fd) else {
+      throw mapFileIOError(errno, path: path)
+    }
+    try refuseWriting(to: createdPath, rawPath: path, places: places)
 
     try data.withUnsafeBytes { rawBuffer in
       guard let baseAddress = rawBuffer.baseAddress else { return }
@@ -583,15 +372,8 @@ public enum SafeFileWriter {
     parentPath: String,
     originalPath: String
   ) throws -> String {
-    let absoluteParent: String
-    if parentPath.hasPrefix("/") {
-      absoluteParent = parentPath
-    } else {
-      let cwd = FileManager.default.currentDirectoryPath
-      absoluteParent = parentPath == "." ? cwd : "\(cwd)/\(parentPath)"
-    }
-
-    let rawComponents = absoluteParent.split(separator: "/", omittingEmptySubsequences: true)
+    let rawComponents = absolutePath(parentPath).split(
+      separator: "/", omittingEmptySubsequences: true)
     var resolvedComponents: [String] = []
 
     for componentSub in rawComponents {
@@ -664,7 +446,7 @@ public enum SafeFileWriter {
     expectedWalkedParent: String,
     originalPath: String
   ) throws -> String {
-    guard let kernelParent = kernelPath(for: dirFD) else {
+    guard let kernelParent = AgentFilePlaceRule.realPath(of: dirFD) else {
       throw mapFileIOError(errno, path: originalPath)
     }
     if normalizePathForComparison(kernelParent)
@@ -675,83 +457,15 @@ public enum SafeFileWriter {
     return stripTrailingSlash(kernelParent)
   }
 
-  internal static func validateNotInRestrictedDirectory(
-    rawPath: String,
-    parentPath: String,
-    leafName: String,
-    homeDirectoryPath: String
-  ) throws {
-    let canonicalParent = resolveCanonicalDirectory(parentPath)
-    let normalizedLeaf = normalizePathForComparison(leafName)
-    let authoritativeHomes = authoritativeHomeDirectories(additionalHomePath: homeDirectoryPath)
-
-    let absoluteParent: String
-    if parentPath.hasPrefix("/") {
-      absoluteParent = parentPath
-    } else {
-      let cwd = FileManager.default.currentDirectoryPath
-      absoluteParent = parentPath == "." ? cwd : "\(cwd)/\(parentPath)"
-    }
-
-    let candidateParents: [String] = [
-      normalizePathForComparison((absoluteParent as NSString).standardizingPath),
-      canonicalParent.map(normalizePathForComparison),
-    ].compactMap { $0 }
-
-    for candidateParent in candidateParents {
-      let candidateFullPath =
-        candidateParent == "/" ? "/\(normalizedLeaf)" : "\(candidateParent)/\(normalizedLeaf)"
-
-      for systemRoot in restrictedSystemRoots {
-        if isSameOrDescendant(path: candidateParent, of: systemRoot)
-          || isSameOrDescendant(path: candidateFullPath, of: systemRoot)
-        {
-          throw SafeFileWriteError.restrictedDirectoryRefused(rawPath)
-        }
-      }
-
-      for component in candidateParent.split(separator: "/") {
-        let normalizedComponent = normalizePathForComparison(String(component))
-        if restrictedPathComponents.contains(normalizedComponent)
-          || isRestrictedEnvComponent(normalizedComponent)
-        {
-          throw SafeFileWriteError.restrictedDirectoryRefused(rawPath)
-        }
-      }
-      if restrictedPathComponents.contains(normalizedLeaf)
-        || isRestrictedEnvComponent(normalizedLeaf)
-      {
-        throw SafeFileWriteError.restrictedDirectoryRefused(rawPath)
-      }
-
-      for normalizedHome in authoritativeHomes {
-        for dotfile in restrictedHomeDotfiles {
-          let restrictedDotfile =
-            normalizedHome == "/" ? "/\(dotfile)" : "\(normalizedHome)/\(dotfile)"
-          if isSameOrDescendant(path: candidateParent, of: restrictedDotfile)
-            || isSameOrDescendant(path: candidateFullPath, of: restrictedDotfile)
-          {
-            throw SafeFileWriteError.restrictedDirectoryRefused(rawPath)
-          }
-        }
-        for relative in restrictedHomeRelativeDirectories {
-          let restrictedDir =
-            normalizedHome == "/" ? "/\(relative)" : "\(normalizedHome)/\(relative)"
-          if isSameOrDescendant(path: candidateParent, of: restrictedDir)
-            || isSameOrDescendant(path: candidateFullPath, of: restrictedDir)
-          {
-            throw SafeFileWriteError.restrictedDirectoryRefused(rawPath)
-          }
-        }
-      }
-    }
+  internal static func absolutePath(_ path: String) -> String {
+    path.hasPrefix("/") ? path : "\(FileManager.default.currentDirectoryPath)/\(path)"
   }
 
-  private static func isRestrictedEnvComponent(_ normalizedComponent: String) -> Bool {
-    normalizedComponent == ".env"
-      || normalizedComponent == ".envrc"
-      || normalizedComponent.hasPrefix(".env.")
-      || normalizedComponent.hasPrefix(".envrc.")
+  private static func refuseWriting(
+    to path: String, rawPath: String, places: AgentFilePlaceRule
+  ) throws {
+    guard places.refuses(path, for: .write) else { return }
+    throw SafeFileWriteError.restrictedDirectoryRefused(rawPath)
   }
 
   private static func mapFileIOError(_ err: Int32, path: String) -> SafeFileWriteError {
@@ -769,21 +483,11 @@ public enum SafeFileWriter {
     }
   }
 
-  private static func resolveCanonicalDirectory(_ path: String) -> String? {
-    guard let pointer = Darwin.realpath(path, nil) else { return nil }
-    defer { Darwin.free(pointer) }
-    return String(cString: pointer)
-  }
-
   private static func stripTrailingSlash(_ path: String) -> String {
     var value = path
     while value.count > 1 && value.hasSuffix("/") {
       value.removeLast()
     }
     return value
-  }
-
-  private static func isSameOrDescendant(path: String, of root: String) -> Bool {
-    path == root || path.hasPrefix(root + "/")
   }
 }

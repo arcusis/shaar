@@ -56,8 +56,9 @@ public struct CLIArgumentParser: Sendable {
 
   public init(
     environment: [String: String] = ProcessInfo.processInfo.environment,
-    pathCanonicalizer: @escaping @Sendable (String) throws -> String =
-      CLIPathCanonicalizer.canonicalizeUploadPath
+    pathCanonicalizer: @escaping @Sendable (String) throws -> String = {
+      try CLIPathCanonicalizer.canonicalizeUploadPath($0)
+    }
   ) {
     self.environment = environment
     self.pathCanonicalizer = pathCanonicalizer
@@ -1091,8 +1092,7 @@ public struct CLIArgumentParser: Sendable {
     }
     let tabId = try requireNonEmptyValue(
       parsed.value(for: "--tab"), flag: "--tab", command: "press")
-    let modifiers = try parseModifiers(
-      parsed.value(for: "--modifiers"))
+    let modifiers = try parseModifiers(parsed.value(for: "--modifiers"))
     let (ref, snapshotGen) = try parseOptionalRefAndGeneration(
       rawRef: parsed.value(for: "--ref"),
       rawGen: parsed.value(for: "--snapshot-gen"),

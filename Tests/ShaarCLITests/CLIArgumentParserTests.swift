@@ -574,6 +574,8 @@ struct CLIArgumentParserTests {
 
     // Shared restricted-directory and case-insensitive APFS denylist blocks sensitive uploads.
     let fakeHome = tempDir.appendingPathComponent("home", isDirectory: true)
+    let places = AgentFilePlaceRule(
+      homeFolder: fakeHome.path, temporaryFolder: FileManager.default.temporaryDirectory.path)
     let restrictedDirs = [
       ".ssh",
       ".gnupg",
@@ -599,7 +601,7 @@ struct CLIArgumentParserTests {
       try Data("secret".utf8).write(to: secretFile)
       do {
         _ = try CLIPathCanonicalizer.canonicalizeUploadPath(
-          secretFile.path, homeDirectoryPath: fakeHome.path)
+          secretFile.path, places: places)
         Issue.record("Expected upload refusal for restricted path \(relative)")
       } catch let error as CLIArgumentError {
         #expect(error.code == .fileAccessRefused)
@@ -611,7 +613,7 @@ struct CLIArgumentParserTests {
       try Data("secret-history".utf8).write(to: file)
       do {
         _ = try CLIPathCanonicalizer.canonicalizeUploadPath(
-          file.path, homeDirectoryPath: fakeHome.path)
+          file.path, places: places)
         Issue.record("Expected upload refusal for \(dotfile)")
       } catch let error as CLIArgumentError {
         #expect(error.code == .fileAccessRefused)
@@ -622,7 +624,7 @@ struct CLIArgumentParserTests {
       try Data("API_KEY=secret".utf8).write(to: envFile)
       do {
         _ = try CLIPathCanonicalizer.canonicalizeUploadPath(
-          envFile.path, homeDirectoryPath: fakeHome.path)
+          envFile.path, places: places)
         Issue.record("Expected upload refusal for \(envName)")
       } catch let error as CLIArgumentError {
         #expect(error.code == .fileAccessRefused)
@@ -648,7 +650,7 @@ struct CLIArgumentParserTests {
     ] {
       do {
         _ = try CLIPathCanonicalizer.canonicalizeUploadPath(
-          nonexistentRestricted, homeDirectoryPath: fakeHome.path)
+          nonexistentRestricted, places: places)
         Issue.record("Expected pre-open restricted refusal for \(nonexistentRestricted)")
       } catch let error as CLIArgumentError {
         #expect(error.code == .fileAccessRefused)
@@ -675,14 +677,14 @@ struct CLIArgumentParserTests {
     ] {
       do {
         _ = try CLIPathCanonicalizer.canonicalizeUploadPath(
-          traversalPath, homeDirectoryPath: fakeHome.path)
+          traversalPath, places: places)
         Issue.record("Expected upfront '..' traversal rejection for \(traversalPath)")
       } catch let error as CLIArgumentError {
         #expect(error.code == .invalidArgument)
         #expect(error.exitCode == .usageError)
       }
       #expect(throws: SafeFileWriteError.invalidPath(traversalPath)) {
-        try SafeFileWriter.validateNewOutputPath(traversalPath, homeDirectoryPath: fakeHome.path)
+        try SafeFileWriter.validateNewOutputPath(traversalPath, places: places)
       }
     }
 
@@ -690,7 +692,7 @@ struct CLIArgumentParserTests {
     let doubleDotFile = tempDir.appendingPathComponent("report..v2.txt")
     try Data("report".utf8).write(to: doubleDotFile)
     let canonicalDoubleDot = try CLIPathCanonicalizer.canonicalizeUploadPath(
-      doubleDotFile.path, homeDirectoryPath: fakeHome.path)
+      doubleDotFile.path, places: places)
     #expect(canonicalDoubleDot.hasSuffix("/report..v2.txt"))
 
     // Case-variant APFS path bypass attempt (e.g. .SSH) is also refused.
@@ -698,7 +700,7 @@ struct CLIArgumentParserTests {
     if FileManager.default.fileExists(atPath: upperSSHPath) {
       do {
         _ = try CLIPathCanonicalizer.canonicalizeUploadPath(
-          upperSSHPath, homeDirectoryPath: fakeHome.path)
+          upperSSHPath, places: places)
         Issue.record("Expected case-insensitive upload refusal for .SSH")
       } catch let error as CLIArgumentError {
         #expect(error.code == .fileAccessRefused)
@@ -887,6 +889,8 @@ struct CLIArgumentParserTests {
 
     // Restricted directories (including case variants and newly added entries) are refused
     let fakeHome = tempDir.appendingPathComponent("home", isDirectory: true)
+    let places = AgentFilePlaceRule(
+      homeFolder: fakeHome.path, temporaryFolder: FileManager.default.temporaryDirectory.path)
     let fakeSSH = fakeHome.appendingPathComponent(".ssh", isDirectory: true)
     let fakeDocker = fakeHome.appendingPathComponent(".docker", isDirectory: true)
     let fakeLaunchAgents = fakeHome.appendingPathComponent(
@@ -936,11 +940,11 @@ struct CLIArgumentParserTests {
     ]
     for target in restrictedTargets {
       #expect(throws: SafeFileWriteError.restrictedDirectoryRefused(target)) {
-        try SafeFileWriter.validateNewOutputPath(target, homeDirectoryPath: fakeHome.path)
+        try SafeFileWriter.validateNewOutputPath(target, places: places)
       }
       #expect(throws: SafeFileWriteError.restrictedDirectoryRefused(target)) {
         try SafeFileWriter.writeNewFile(
-          Data("blocked".utf8), to: target, homeDirectoryPath: fakeHome.path)
+          Data("blocked".utf8), to: target, places: places)
       }
     }
 

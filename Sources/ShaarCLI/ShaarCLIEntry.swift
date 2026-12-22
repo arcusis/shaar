@@ -108,7 +108,9 @@ public struct ShaarCLIRunner: Sendable {
     stdinReader: StdinReader? = nil,
     stdoutWriter: @escaping StdoutWriter = ShaarCLIRunner.defaultStdoutWriter,
     stderrWriter: @escaping StderrWriter = ShaarCLIRunner.defaultStderrWriter,
-    pathCanonicalizer: @escaping PathCanonicalizer = CLIPathCanonicalizer.canonicalizeUploadPath,
+    pathCanonicalizer: @escaping PathCanonicalizer = {
+      try CLIPathCanonicalizer.canonicalizeUploadPath($0)
+    },
     fileWriter: @escaping FileWriter = { data, path in
       try SafeFileWriter.writeNewFile(data, to: path, applyQuarantine: false)
     },

@@ -451,6 +451,9 @@ jobs:
   shaar-engine-simulation:
     name: Shaar engine simulation (first tab)
     needs: plan
+    concurrency:
+      group: source-checks-${{ github.event_name }}-${{ needs.plan.outputs.queue_pr || github.ref }}-shaar-engine-simulation
+      cancel-in-progress: ${{ github.event_name == 'merge_group' }}
     if: needs.plan.outputs.full == 'true'
     runs-on: macos-26
     timeout-minutes: 45

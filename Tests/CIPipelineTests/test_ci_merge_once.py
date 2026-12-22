@@ -233,6 +233,16 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertIn("!contains(needs.*.result, 'cancelled')", shipping)
         self.assertIn("CI_QUEUE_VERIFIED: ${{ needs.plan.outputs.queue_verified }}", workflow)
 
+    def test_replaced_queue_run_stops_each_of_its_macos_jobs(self):
+        workflow = self.source_checks()
+        for job in ("python-tests", "build", "basic-browsing", "visuals", "localization-captures", "localization",
+                    "engine-bundle", "engine", "shaar-engine-simulation", "shipping"):
+            section = workflow.split(f"\n  {job}:\n", 1)[1].split("\n\n  ", 1)[0]
+            with self.subTest(job=job):
+                self.assertIn("group: source-checks-${{ github.event_name }}-"
+                              f"${{{{ needs.plan.outputs.queue_pr || github.ref }}}}-{job}", section)
+                self.assertIn("cancel-in-progress: ${{ github.event_name == 'merge_group' }}", section)
+
     def test_codeql_and_attestation_still_run_on_production_pushes(self):
         workflow = self.source_checks()
         codeql = workflow.split("\n  codeql:\n", 1)[1].split("\n\n  ", 1)[0]

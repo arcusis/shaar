@@ -299,6 +299,56 @@ struct BrowserWorkspaceStoreTests {
     #expect(destinationEngine.notice != nil)
   }
 
+  /// Somebody can take longer to answer whether the page may be left.
+  @Test(arguments: LateRelease.allCases)
+  fileprivate func aTabThatIsReleasedLateStillOpensInItsNewWindow(then: LateRelease) async throws {
+    let manager = try BrowserWorkspaceStore(initialSession: fixture())
+    let sourceID = manager.workspace.windows[0].id
+    let destinationID = try manager.newWindow(from: sourceID)
+    let source = try #require(manager.stores[sourceID])
+    let destination = try #require(manager.stores[destinationID])
+    let tabID = try #require(source.session.selectedSpace.selectedTabID)
+    let runtime = WindowTransferRuntime()
+    let events = BrowserRuntimeEvents(runtime: runtime)
+    let engines = try [(sourceID, source), (destinationID, destination)].map { id, store in
+      try BrowserEngine(
+        events: events, windowID: id.uuidString, store: store, presentsNativePanels: false)
+    }
+    defer { for engine in engines { engine.suspensionTask?.cancel() } }
+    source.library.onLoad = nil
+    destination.library.onLoad = nil
+    engines[0].reconcile()
+    #expect(await eventually { runtime.windowID(forTabID: tabID.uuidString) != nil })
+    let transfer = SidebarTransfer.tab(
+      sessionID: source.dragSessionID, sourceSpaceID: source.session.selectedSpaceID, tabID: tabID)
+    #expect(destination.acceptSidebarDrop(transfer, into: destination.session.selectedSpaceID))
+    #expect(await eventually { engines[1].notice != nil })
+    #expect(!engines[1].liveTabs.contains(tabID))
+    switch then {
+    case .opens: break
+    case .tabClosed: destination.closeTab(tabID)
+    case .windowClosed: events.windowClosed(destinationID.uuidString, quitting: false)
+    }
+
+    runtime.owners[tabID.uuidString] = nil
+    runtime.deliverClosed(tabID, from: sourceID.uuidString)
+    let openings = { runtime.opened.filter { $0.tabID == tabID.uuidString }.map(\.windowID) }
+    guard then == .opens else {
+      // Longer than the time between two looks.
+      try await Task.sleep(for: .milliseconds(600))
+      #expect(openings() == [sourceID.uuidString])
+      #expect(then == .windowClosed || engines[1].notice == nil)
+      return
+    }
+    #expect(await eventually { openings() == [sourceID.uuidString, destinationID.uuidString] })
+    #expect(engines[1].liveTabs.contains(tabID))
+    #expect(!engines[0].liveTabs.contains(tabID))
+    #expect(events.router.tabOwnerWindowID(for: tabID.uuidString) == destinationID.uuidString)
+    #expect(engines[1].notice == nil)
+  }
+
+  fileprivate enum LateRelease: CaseIterable { case opens, tabClosed, windowClosed }
+
   @Test func removalImpactIncludesEveryManagedWindowBeforeGlobalDeletion() throws {
     let manager = try BrowserWorkspaceStore(initialSession: fixture())
     let first = manager.workspace.windows[0].id

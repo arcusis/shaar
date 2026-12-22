@@ -217,6 +217,10 @@ class Desktop:
         """Presses the keys in turn while Control stays down, then lets go of Control."""
         self.call("hold-control", *(KEYS[name] for name in names))
 
+    def hold_command(self, *names: str) -> None:
+        """The same with Command, as for changing the app with Command-Tab."""
+        self.call("hold-command", *(KEYS[name] for name in names))
+
     def type(self, text: str) -> None:
         self.before_key()
         self.call("type", text)

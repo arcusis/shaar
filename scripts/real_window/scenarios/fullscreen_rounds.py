@@ -89,12 +89,15 @@ def open_player(browser: Browser, place: Place) -> None:
 
 
 class Rounds(Case):
+    view_type = FullscreenCase
+    rounds = ROUNDS
+
     def __init__(self, browser: Browser, evidence: Evidence, place: Place):
         super().__init__(browser, evidence, f"rounds {place.name}")
         self.place = place
         # The checks of a round become one line of the report.
         self.details = Evidence(evidence.directory)
-        self.fullscreen = FullscreenCase(browser, self.details, place.video, self.name)
+        self.fullscreen = self.view_type(browser, self.details, place.video, self.name)
         self.entries = self.failures = 0
         self.stopped = False
 
@@ -125,7 +128,7 @@ class Rounds(Case):
         self.start()
 
     def enter_and_leave(self, ways: dict) -> None:
-        for number in range(1, ROUNDS + 1):
+        for number in range(1, self.rounds + 1):
             for label, leave in ways.items():
                 if self.entry(number, label, leave):
                     continue
@@ -149,8 +152,8 @@ class Rounds(Case):
             self.stopped = True
         finally:
             self.save("page-events.json", self.fullscreen.page_events())
-            self.check(f"{ROUNDS} rounds in a row without a failure",
-                       not self.failures and not self.stopped and self.entries == ROUNDS * len(ways),
+            self.check(f"{self.rounds} rounds in a row without a failure",
+                       not self.failures and not self.stopped and self.entries == self.rounds * len(ways),
                        f"{self.entries - self.failures} of {self.entries} entries passed")
 
 

@@ -23,6 +23,7 @@ function pageState(includeBoxes = true) {
     video: video && {
       paused: video.paused, muted: video.muted, volume: video.volume, time: video.currentTime,
       error: video.error && video.error.message,
+      frames: video.webkitDecodedFrameCount, audioBytes: video.webkitAudioDecodedByteCount,
     },
   };
   if (includeBoxes) {

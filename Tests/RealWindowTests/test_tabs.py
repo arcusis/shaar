@@ -359,6 +359,8 @@ class ScenarioTests(unittest.TestCase):
         desktop.call = mock.Mock()
         desktop.hold_control("tab", "escape")
         desktop.call.assert_called_once_with("hold-control", 48, 53)
+        desktop.hold_command("tab")
+        desktop.call.assert_called_with("hold-command", 48)
 
 
 if __name__ == "__main__":

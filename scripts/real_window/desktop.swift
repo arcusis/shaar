@@ -314,21 +314,21 @@ func pressKey(_ code: CGKeyCode, flags: CGEventFlags) throws {
   }
 }
 
-/// Holds Control while the other keys are pressed in turn, and lets go of it at the end.
-func holdControl(pressing codes: [CGKeyCode]) throws {
-  func control(down: Bool) throws {
-    let event = CGEvent(keyboardEventSource: eventSource, virtualKey: 59, keyDown: down)
+/// Holds the modifier while the other keys are pressed in turn, and lets go of it at the end.
+func hold(_ modifier: CGEventFlags, key: CGKeyCode, pressing codes: [CGKeyCode]) throws {
+  func press(down: Bool) throws {
+    let event = CGEvent(keyboardEventSource: eventSource, virtualKey: key, keyDown: down)
     event?.type = .flagsChanged
-    event?.flags = down ? .maskControl : []
+    event?.flags = down ? modifier : []
     try post(event)
     usleep(80_000)
   }
-  try control(down: true)
-  defer { try? control(down: false) }
+  try press(down: true)
+  defer { try? press(down: false) }
   for code in codes {
     for down in [true, false] {
       let event = CGEvent(keyboardEventSource: eventSource, virtualKey: code, keyDown: down)
-      event?.flags = .maskControl
+      event?.flags = modifier
       try post(event)
       usleep(60_000)
     }
@@ -697,6 +697,7 @@ func run(_ arguments: [String]) throws {
     let running = NSRunningApplication.runningApplications(withBundleIdentifier: arguments[1])
     try printJSON(running.map { Int($0.processIdentifier) })
   case ("windows", 1): try printJSON(windowList())
+  case ("windows", 2) where arguments[1] == "everywhere": try printJSON(windowList(.optionAll))
   case ("spaces", 1): try printJSON(spaceList())
   case ("move", 3): try move(to: CGPoint(x: number(arguments[1]), y: number(arguments[2])))
   case ("click", 4):
@@ -731,7 +732,11 @@ func run(_ arguments: [String]) throws {
   case ("key", 3):
     try pressKey(CGKeyCode(number(arguments[1])), flags: modifierFlags(arguments[2]))
   case ("hold-control", 2...):
-    try holdControl(pressing: arguments.dropFirst().map { CGKeyCode(try number($0)) })
+    try hold(
+      .maskControl, key: 59, pressing: arguments.dropFirst().map { CGKeyCode(try number($0)) })
+  case ("hold-command", 2...):
+    try hold(
+      .maskCommand, key: 55, pressing: arguments.dropFirst().map { CGKeyCode(try number($0)) })
   case ("type", 2): try type(arguments[1])
   case ("tree", 3):
     var budget = 6000

@@ -19,6 +19,7 @@ from browser import Browser, BrowserError
 from desktop import center, wait_until
 from evidence import FAIL, Check, Evidence
 from scenarios.fullscreen import FullscreenCase, Player, is_shaded_clip
+from space_order import off_screen, order, read_log
 from steps import Case, run_cases, with_new_profile
 
 
@@ -121,6 +122,14 @@ def document(browser: Browser) -> Path:
     return path
 
 
+def open_editor_behind(browser: Browser) -> None:
+    """Another app with a window behind the browser window."""
+    subprocess.run(["open", "-a", "TextEdit", document(browser)], check=True)
+    time.sleep(2)
+    open_again(browser)
+    time.sleep(1)
+
+
 def disturbs_the_next_round(checks: list[Check]) -> bool:
     """Whether a check failed that leaves the video open.
 
@@ -146,9 +155,11 @@ def repeat_rounds(browser: Browser, evidence: Evidence, start: Callable[[], Depa
 
 
 class Departure:
+    view_type = FullscreenCase
+
     def __init__(self, browser: Browser, evidence: Evidence, name: str, player: Player, fullscreen: bool):
         self.browser, self.player, self.fullscreen = browser, player, fullscreen
-        self.view = FullscreenCase(browser, evidence, player, f"departure {name}")
+        self.view = self.view_type(browser, evidence, player, f"departure {name}")
 
     def floating(self) -> list[dict]:
         return [item["frame"] for item in self.browser.floating_windows()]
@@ -198,13 +209,27 @@ class Departure:
                         {"events": self.events(since), "floating": self.floating()})
         self.check_drawn(label, image)
 
+    def record(self, label: str, since: float) -> dict:
+        """Keeps what macOS did, so that a video that is missing explains itself."""
+        log = read_log(self.log.read_text(encoding="utf-8"))
+        times = order(log, time.time() - (time.monotonic() - since))  # The watcher has the time of day.
+        found = {**times, "page": self.events(since)}
+        self.view.save(f"{label}-order.json", {**found, "off screen": off_screen(log)})
+        return found
+
     def round(self, number: int, leave: Callable) -> None:
+        self.log = self.view.path(f"round {number}-macos.jsonl")
+        with self.browser.desktop.watch(self.browser.pid, self.log, everywhere=True):
+            self.leave_and_return(number, leave)
+
+    def leave_and_return(self, number: int, leave: Callable) -> None:
         label = f"round {number}"
         if self.fullscreen and not self.view.enter(label):
             raise BrowserError("The page did not stay fullscreen")
         started = time.monotonic()
         with leave(self.browser) as come_back:
             self.check_away(label, started)
+            self.record(label, started)
             self.check_above_dock(label)
             away = self.browser.keyboard_window()
             returned = time.monotonic()
@@ -249,10 +274,7 @@ def ten_rounds(name: str, fullscreen: bool, leave: Callable) -> Callable[[Case],
         departure = Departure(case.browser, case.evidence, name, VIDEO, fullscreen)
         departure.start()
         if leave is desktop_space:  # It needs a window of another app; without one the browser window is all there is.
-            subprocess.run(["open", "-a", "TextEdit", document(case.browser)], check=True)
-            time.sleep(2)
-            open_again(case.browser)
-            time.sleep(1)
+            open_editor_behind(case.browser)
         for number in range(1, ROUNDS + 1):
             departure.round(number, leave)
     return action

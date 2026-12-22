@@ -209,7 +209,12 @@ def from_a_floating_video(case: Case) -> None:
     if opened:
         close_settings(case.browser)
     case.browser.give_keyboard_back()  # The first click on the page only takes the keyboard from the video.
-    case.browser.click_page(PAGE, "video-pip")  # The floating video would keep the keyboard (#3986).
+    stopped = case.browser.click_page(PAGE, "video-pip")
+    if not case.site.wait(PAGE, "leavepictureinpicture", since=stopped, timeout=5):
+        raise BrowserError("The floating video did not close")
+    case.check("the window has the keyboard after the floating video closed",
+               bool(wait_until(lambda: case.browser.window_is_front(window), 3)))
+    case.browser.give_keyboard_back()
     close_private_window(case, window)
 
 

@@ -248,6 +248,7 @@
       "upgrade retention v0.3.4 to candidate / microphone: page can still use microphone after upgrade": "#4007"
     },
     "intermittent_failures": {
+      "Settings from a floating video of a private window / the window has the keyboard after the floating video closed": "#3986",
       "fullscreen same-origin-iframe / still fullscreen after 5 seconds (escape)": "#3955",
       "fullscreen same-origin-iframe / still fullscreen after 5 seconds (site button)": "#3955",
       "fullscreen cross-origin-iframe / still fullscreen after 5 seconds (escape)": "#3955",

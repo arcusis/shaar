@@ -71,8 +71,8 @@ import XCTest
     let screen = NSRect(x: 0, y: 50, width: 1000, height: 600)
     let high = NSRect(x: 100, y: 580, width: 28, height: 28)
     let low = NSRect(x: 100, y: 150, width: 28, height: 28)
-    XCTAssertEqual(SiteControlsPanel.room(beside: high, on: screen), 530 - 24)
-    XCTAssertEqual(SiteControlsPanel.room(beside: low, on: screen), 472 - 24)
+    XCTAssertEqual(SiteControlsPanel.room(beside: high, on: screen), 530 - 30)
+    XCTAssertEqual(SiteControlsPanel.room(beside: low, on: screen), 472 - 30)
   }
 
   // MARK: - The panel

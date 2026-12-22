@@ -11,10 +11,17 @@ import SwiftUI
 struct SiteControlsButton: View {
   @Bindable var engine: BrowserEngine
   let store: BrowserStore
-  @State private var model: SiteControlsModel?
+  @State private var opened: Opened?
   /// In the window, from its upper left corner.
   @State private var frame = CGRect.zero
-  @State private var maxHeight = CGFloat.infinity
+
+  /// What one click opens. The room comes with the model: macOS makes the popover before a state
+  /// that nothing else reads has its new value.
+  private struct Opened: Identifiable {
+    let model: SiteControlsModel
+    let maxHeight: CGFloat
+    var id: UUID { model.id }
+  }
 
   private var extensionModel: ExtensionManagerModel {
     ExtensionManagerModel.shared(
@@ -36,41 +43,41 @@ struct SiteControlsButton: View {
     } action: {
       frame = $0
     }
-    .popover(item: engine.presentsNativePanels ? $model : .constant(nil), arrowEdge: .top) {
-      model in
+    .popover(item: engine.presentsNativePanels ? $opened : .constant(nil), arrowEdge: .top) {
+      opened in
       SiteControlsPanel(
-        model: model, extensions: extensionModel, profileName: store.profileName,
+        model: opened.model, extensions: extensionModel, profileName: store.profileName,
         actions: SiteControlsPanelActions(
           runExtension: { id in
-            self.model = nil
+            self.opened = nil
             engine.executeExtension(id)
           },
           addExtensions: {
-            self.model = nil
+            self.opened = nil
             store.perform(.open(BrowserExtension.storeCatalogURL))
           },
-          showCertificate: { showCertificate(model) },
+          showCertificate: { showCertificate(opened.model) },
           showDeveloperTools: {
-            self.model = nil
-            _ = engine.openChromiumDeveloperTools(for: model.target)
+            self.opened = nil
+            _ = engine.openChromiumDeveloperTools(for: opened.model.target)
           },
-          close: { self.model = nil },
+          close: { self.opened = nil },
           inspectElement: {
-            self.model = nil
-            engine.toggleInspector(for: model.target)
+            self.opened = nil
+            engine.toggleInspector(for: opened.model.target)
           }),
-        maxHeight: maxHeight)
+        maxHeight: opened.maxHeight)
     }
-    .onChange(of: store.session.selectedPage?.tab.id) { model = nil }
-    .onChange(of: store.session.selectedPage?.tab.url) { model = nil }
+    .onChange(of: store.session.selectedPage?.tab.id) { opened = nil }
+    .onChange(of: store.session.selectedPage?.tab.url) { opened = nil }
   }
 
   private func open() {
     guard store.sheet == nil, let target = engine.siteControlTarget else { return }
     engine.extensionPanel = nil
     store.dismissCommand()
-    maxHeight = roomOnScreen
-    model = SiteControlsModel(target: target, backend: engine)
+    opened = Opened(
+      model: SiteControlsModel(target: target, backend: engine), maxHeight: roomOnScreen)
   }
 
   private var roomOnScreen: CGFloat {
@@ -90,7 +97,7 @@ struct SiteControlsButton: View {
         engine.siteControlTarget == model.target,
         let window = engine.runtime.window(forID: engine.windowID)
       else { return }
-      self.model = nil
+      self.opened = nil
       SiteCertificateViewer.present(chain, in: window)
     }
   }
@@ -136,8 +143,9 @@ struct SiteControlsPanel: View {
   var maxHeight = CGFloat.infinity
   @Environment(\.siteControlsRefreshesOnAppear) private var refreshesOnAppear
 
-  /// For the arrow of the popover and a little space to the edge of the screen.
-  private static let margin: CGFloat = 24
+  /// macOS adds 26 points for the arrow and the edge of the popover. The rest is space to the edge
+  /// of the screen.
+  private static let margin: CGFloat = 30
 
   /// macOS opens the panel below the button, or above it if it does not fit there.
   static func room(beside button: NSRect, on screen: NSRect) -> CGFloat {

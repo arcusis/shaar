@@ -19,9 +19,10 @@ function pageState(includeBoxes = true) {
     pictureInPicture: Boolean(document.pictureInPictureElement),
     innerWidth, innerHeight, outerWidth, outerHeight,
     screenWidth: screen.width, screenHeight: screen.height,
-    focused: document.hasFocus(), hidden: document.hidden,
+    focused: document.hasFocus(), hidden: document.hidden, userActive: navigator.userActivation.isActive,
     video: video && {
       paused: video.paused, muted: video.muted, volume: video.volume, time: video.currentTime,
+      duration: video.duration, seeking: video.seeking, readyState: video.readyState,
       error: video.error && video.error.message,
       frames: video.webkitDecodedFrameCount, audioBytes: video.webkitAudioDecodedByteCount,
     },
@@ -52,7 +53,7 @@ addEventListener('unhandledrejection', event => report('error', { message: Strin
 document.addEventListener('visibilitychange', () => report('visibilitychange'));
 document.addEventListener('fullscreenchange', () => report('fullscreenchange'));
 document.addEventListener('fullscreenerror', () => report('fullscreenerror'));
-for (const type of ['enterpictureinpicture', 'leavepictureinpicture', 'playing', 'pause']) {
+for (const type of ['enterpictureinpicture', 'leavepictureinpicture', 'playing', 'pause', 'seeking', 'seeked', 'waiting']) {
   document.addEventListener(type, () => report(type), true);
 }
 addEventListener('load', () => report('load'));

@@ -22,6 +22,7 @@
 <script>
   const clip = document.getElementById('clip');
   const options = new URLSearchParams(location.search).get('options') || '';
+  if (options === 'short-clip') clip.src = '/audible-clip-10s.webm';
   clip.disablePictureInPicture = options === 'no-picture-in-picture';
   clip.muted = options === 'muted';
   if (options === 'own-handler') {
@@ -35,6 +36,14 @@
     // A click on the picture starts playback, as on most sites.
     clip.addEventListener('click', () => clip.paused && clip.play());
   }
+  // The browser asks for the floating video in the name of the user. A request that is refused before it reaches
+  // the video leaves the page active for some seconds. An accepted one can be too short to be seen here.
+  let userActive = navigator.userActivation.isActive;
+  setInterval(() => {
+    if (navigator.userActivation.isActive === userActive) return;
+    userActive = !userActive;
+    report('user activation', { active: userActive });
+  }, 20);
   // With the key P, the page opens its floating video itself and closes it again.
   addEventListener('keydown', event => {
     if (options !== 'floats-itself' || event.key !== 'p') return;

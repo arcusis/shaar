@@ -359,6 +359,12 @@
         "intermittent_failures": {
           "departure video with Stage Manager / it stays open and keeps playing (round n)": "#4111",
           "departure video with Stage Manager / the floating video is drawn on the screen (round n)": "#4111",
+          "departure another app, as the clip starts again / leaving opens picture-in-picture (round n)": "#4135",
+          "departure another app, as the clip starts again / it stays open and keeps playing (round n)": "#4135",
+          "departure another app, as the clip starts again / the floating video is drawn on the screen (round n)": "#4135",
+          "departure another Space that closes, as the clip starts again / leaving opens picture-in-picture (round n)": "#4135",
+          "departure another Space that closes, as the clip starts again / it stays open and keeps playing (round n)": "#4135",
+          "departure another Space that closes, as the clip starts again / the floating video is drawn on the screen (round n)": "#4135",
           "PDF printing / no question from macOS names Shaar Helper": "#3997",
           "popup blank repeats (position_over_opener) / position_over_opener: popup stays visible and drawn across 25 of 25 rounds": "#4093",
           "popup blank repeats (position_beside_opener) / position_beside_opener: popup stays visible and drawn across 25 of 25 rounds": "#4093",

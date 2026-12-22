@@ -45,7 +45,7 @@ class ScenarioListTests(unittest.TestCase):
         self.assertEqual(names, ["core", "prompts", "state", "updates", "files", "opening", "windows", "tabs",
                                  "panels", "keyboard", "temporary_pages", "setup", "private_commands",
                                  "engine", "floating_video", "departures", "fullscreen_rounds", "own_fullscreen_window",
-                                 "space_that_closes", "video_space_order", "intermittent",
+                                 "space_that_closes", "video_space_order", "loop_restart", "intermittent",
                                  "popup_blank_repeats"])
         prompts = next(item["scenarios"].split(",") for item in shards if item["name"] == "prompts")
         self.assertLess(prompts.index("notifications"), prompts.index("permissions"))

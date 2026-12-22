@@ -259,7 +259,8 @@ class SelectionTests(unittest.TestCase):
         _, known, intermittent = self.candidate_verdict(70)
         limit = [key for key, issue in known.items() if issue == "#4127"]
         self.assertEqual(len(limit), 1)
-        self.assertEqual({*known.values(), *intermittent.values()}, {"#4127", "#4111", "#4113", "#3997", "#4093"})
+        self.assertEqual({*known.values(), *intermittent.values()},
+                         {"#4127", "#4111", "#4113", "#3997", "#4093", "#4135"})
         self.assertEqual(self.candidate_verdict(70, *known, *intermittent)[0], [])
         self.assertEqual(self.candidate_verdict(70, *known)[0], [])
         self.assertEqual(self.candidate_verdict(71, *limit)[0], [])

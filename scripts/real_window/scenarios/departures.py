@@ -26,6 +26,7 @@ from steps import Case, run_cases, with_new_profile
 ROUNDS = 10
 OPEN_SPACE_ROUNDS = 3
 HOLD_SECONDS = 3
+SECONDS_BEFORE = 1  # What the page reported just before a departure is kept too.
 DRAWN = "the floating video is drawn on the screen"
 ABOVE_DOCK = "the whole video is above the Dock"
 STAYS_OPEN = "it stays open and keeps playing"
@@ -40,6 +41,12 @@ def click_window(browser: Browser) -> None:
         raise BrowserError("The browser window is not on screen")
     frame = window["frame"]
     browser.desktop.click(frame["x"] + frame["width"] / 2, frame["y"] + frame["height"] - 60)
+
+
+def place_in_the_corner(browser: Browser) -> tuple[float, float]:
+    """A point on the other app's window that `other_app("corner")` shows."""
+    area = browser.desktop.visible_area()
+    return area["x"] + area["width"] - 130, area["y"] + area["height"] - 80
 
 
 def open_again(browser: Browser) -> None:
@@ -67,8 +74,7 @@ def covered(browser: Browser) -> Iterator[Callable]:
 @contextlib.contextmanager
 def another_app(browser: Browser) -> Iterator[Callable]:
     with browser.desktop.other_app("corner"):
-        area = browser.desktop.visible_area()
-        browser.desktop.click(area["x"] + area["width"] - 130, area["y"] + area["height"] - 80)
+        browser.desktop.click(*place_in_the_corner(browser))
         yield lambda: click_window(browser)
 
 
@@ -212,10 +218,18 @@ class Departure:
     def record(self, label: str, since: float) -> dict:
         """Keeps what macOS did, so that a video that is missing explains itself."""
         log = read_log(self.log.read_text(encoding="utf-8"))
-        times = order(log, time.time() - (time.monotonic() - since))  # The watcher has the time of day.
-        found = {**times, "page": self.events(since)}
+        left = time.time() - (time.monotonic() - since)  # The watcher and the page have the time of day.
+        found = {**order(log, left), "page": self.events(since)}
         self.view.save(f"{label}-order.json", {**found, "off screen": off_screen(log)})
+        self.view.save(f"{label}-page.json", self.page_reports(left))
         return found
+
+    def page_reports(self, left: float) -> list[dict]:
+        """Everything that the page said, by its own clock in milliseconds after the departure."""
+        return [{"ms": round((item["at"] - left) * 1000), "event": item["event"], "data": item["data"],
+                 "state": {key: value for key, value in item["state"].items() if key != "boxes"}}
+                for item in self.browser.site.events(self.player.page)
+                if item["at"] >= left - SECONDS_BEFORE and item["event"] != "mousemove"]
 
     def round(self, number: int, leave: Callable) -> None:
         self.log = self.view.path(f"round {number}-macos.jsonl")

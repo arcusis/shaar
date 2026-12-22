@@ -57,6 +57,7 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("own_fullscreen_window", ("own_fullscreen_window",)),
     ("space_that_closes", ("space_that_closes",)),
     ("video_space_order", ("video_space_order",)),
+    ("loop_restart", ("loop_restart",)),
     ("intermittent", ("intermittent_rounds",)),
     ("popup_blank_repeats", ("popup_blank_repeats",)),
 )

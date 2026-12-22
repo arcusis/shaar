@@ -21,7 +21,7 @@ The other engine and app checks run a verification bundle with hidden windows, a
 - `private_commands`: `private_settings`, `private_output`
 - `engine`: `page_menu`, `bluetooth_question`, `new_window_links`
 - `floating_video`: `pip_return_cases`, `floating_video_cases`
-- `departures`, `fullscreen_rounds`, `own_fullscreen_window`, `space_that_closes`, `video_space_order`: one scenario each, because their rounds take most of the time limit
+- `departures`, `fullscreen_rounds`, `own_fullscreen_window`, `space_that_closes`, `video_space_order`, `loop_restart`: one scenario each, because their rounds take most of the time limit
 - `intermittent`: `intermittent_rounds` (20 rounds of quitting after a cancelled print, #4017, and 20 rounds of typing an address after a dialog, #4026)
 - `popup_blank_repeats`: one scenario with 100 popups
 
@@ -40,7 +40,7 @@ gh workflow run real-window.yml -f scenarios=fullscreen,windows -f build=candida
 
 Some scenarios test what a newer engine brings. `NEEDS_ENGINE` in `select_runs.py` names that engine. A run of all scenarios leaves them out, and says so in a notice, until `ThirdParty/ChromiumEngine/pin.json` pins it. From then on they run without another change. A scenario that you name, or that a pull request changes alone, always runs. Before you pin the engine, run them against the last release and add what it fails to `builds.json`.
 
-A full run of both builds has 42 macOS jobs and needs about eleven hours of runner time. When all jobs start at once, it ends after about 45 minutes, with the candidate's `fullscreen_rounds`.
+A full run of both builds has 44 macOS jobs and needs about twelve hours of runner time. When all jobs start at once, it ends after about 45 minutes, with the candidate's `fullscreen_rounds`.
 
 The scripts take over the screen and delete the app's profile, so they refuse to run outside GitHub Actions.
 
@@ -100,6 +100,7 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `new_window_links` | #4113 | A Shift-click on a link and Open Link in New Window show no window and no tab, but the page loads and keeps running. |
 | `departures`, `space_that_closes`, `pip_return_cases`, `floating_video_cases` | #4039 | After some returns the floating video stays open. This is rare. The video floats behind a sheet and when only Finder is active, and does not float for a mini window. |
 | `video_space_order` | #4111 | The floating video is never drawn on another app's fullscreen Space. When that Space exists before the video opens, the controls are missing too. |
+| `loop_restart` | #4135 | Not measured yet. By its code, no video floats when the user leaves while a looping video starts again. |
 | `popup_blank_repeats` | #4093 | Some pop-ups count as hidden while they are in front, and a few stay white. |
 | `fullscreen_rounds` | #3955 | Website fullscreen ends by itself within five seconds. |
 | `own_fullscreen_window` | #4094 | The page fills the browser window, and fullscreen ends by itself (#3955). There is no setting for a window of its own. |
@@ -107,6 +108,10 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 A floating window in the window list is no proof that the user sees the video. On another app's fullscreen Space the list can hold only Shaar's transparent controls, which have the frame of the video but no title. `Departure.check_drawn` therefore looks for the colour of the test clip in the picture of the screen, near the lower edge of that frame, where it is shaded least, and a little higher, because the Dock can cover the edge. `Departure.check_above_dock` then compares the video's lower edge with the visible screen area.
 
 Every round of a departure keeps `round n-macos.jsonl`, with the Spaces and all windows of the app on every Space, and `round n-order.json`, with the times in milliseconds after the departure: "Space exists", "Space in front", "video shown" and "video joined", which is when the video got the Space in front. "meaning" says in words why a video is or is not there. The Spaces come from functions of macOS that are not public, through `desktop.watch(everywhere=True)`. `space_order.py` reads them.
+
+`round n-page.json` has everything that the page reported from one second before the departure until the return, by the clock of the page. If a video is missing, look at three things there. `seeking`, `seeked` and `waiting` with `readyState` say whether the video had data. "user activation" says whether the browser asked: a request that is refused before it reaches the video leaves the page active for about five seconds. If the page never became active, the browser either did not ask, or Chromium took the request and turned it down before the page could notice. The page looks every 20 ms.
+
+`loop_restart` leaves while a clip of ten seconds is about to start again, 20 times to another app and 20 times to another Space. It waits for the clip instead of moving its position, because that would be a jump of its own, and it does not press a key, because that would make the page active. "the clip starts again 50 to 400 ms after leaving" counts as not tested when the round missed the moment. Its detail has the times of the new start, the first data, the floating video and the browser's request.
 
 `video_space_order` changes the order of these events. The first run compared 0.3.4 with a candidate of 0.3.5:
 

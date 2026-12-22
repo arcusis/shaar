@@ -133,6 +133,22 @@ class Desktop:
     def click(self, x: float, y: float, count: int = 1) -> None:
         self.call("click", x, y, count)
 
+    @contextlib.contextmanager
+    def prepared_click(self, x: float, y: float) -> Iterator[Callable]:
+        """Moves the pointer there at once and yields the click, which then comes without a delay."""
+        with subprocess.Popen([self.helper, "click-when-told", str(x), str(y)], text=True,
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE) as helper:
+            if helper.stdout.readline() != "ready\n":
+                raise DesktopError("The click could not be prepared")
+
+            def click() -> None:
+                helper.stdin.write("click\n")
+                helper.stdin.flush()
+
+            yield click
+        if helper.returncode:
+            raise DesktopError("The prepared click failed")
+
     def right_click(self, x: float, y: float) -> None:
         self.call("right-click", x, y)
         time.sleep(0.6)  # The menu opens.

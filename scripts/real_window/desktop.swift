@@ -207,6 +207,17 @@ func click(_ point: CGPoint, count: Int) throws {
   }
 }
 
+/// Waits with the pointer in place until a line arrives. Without one, it does not click.
+func clickWhenTold(_ point: CGPoint) throws {
+  try move(to: point)
+  print("ready")
+  fflush(stdout)
+  guard readLine() != nil else { return }
+  try mouse(.leftMouseDown, point)
+  usleep(60_000)
+  try mouse(.leftMouseUp, point)
+}
+
 func rightClick(_ point: CGPoint) throws {
   try move(to: point)
   usleep(80_000)
@@ -703,6 +714,8 @@ func run(_ arguments: [String]) throws {
   case ("click", 4):
     try click(
       CGPoint(x: number(arguments[1]), y: number(arguments[2])), count: Int(number(arguments[3])))
+  case ("click-when-told", 3):
+    try clickWhenTold(CGPoint(x: number(arguments[1]), y: number(arguments[2])))
   case ("right-click", 3):
     try rightClick(CGPoint(x: number(arguments[1]), y: number(arguments[2])))
   case ("shift-click", 3):

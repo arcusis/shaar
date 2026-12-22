@@ -1,0 +1,118 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""Leaving a looping video at the moment when it starts again.
+
+A video that starts again has no picture data for a few hundredths of a second (#4135). By the code of 0.3.4 the
+browser asks once for the floating video and is refused in that moment, so none opens. With a clip of a minute
+that is rare. Here each round leaves shortly before a clip of ten seconds ends, a little earlier than the last.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator
+import contextlib
+from functools import partial
+import time
+
+from browser import Browser, BrowserError
+from evidence import Evidence
+from scenarios.departures import (Departure, another_space_that_closes, click_window, place_in_the_corner,
+                                  repeat_rounds)
+from scenarios.fullscreen import Player
+from steps import Case, run_cases, with_new_profile
+
+
+ROUNDS = 20
+SHORT_CLIP = Player("loop-restart", options="short-clip")
+EARLIEST, LATEST = 50, 400  # Milliseconds from the departure to the new start of the clip.
+MARGIN = 25  # The Mac does not wake up at the exact millisecond.
+SOONEST, AHEAD = 0.3, 1.5  # Seconds before the departure in which the clip's position is read.
+PATIENCE = 40
+RESTARTS = f"the clip starts again {EARLIEST} to {LATEST} ms after leaving"
+
+
+def planned(number: int) -> float:
+    """Seconds from the departure to the end of the clip. The rounds spread them evenly."""
+    first, last = EARLIEST + MARGIN, LATEST - MARGIN
+    return (first + (last - first) * (number - 1) / (ROUNDS - 1)) / 1000
+
+
+def seconds_to_end(report: dict) -> float:
+    video = report["state"]["video"]
+    return report["at"] + video["duration"] - video["time"] - time.time()
+
+
+def first_time(reports: list[dict], event: str) -> int | None:
+    return next((item["ms"] for item in reports if item["event"] == event and item["ms"] >= 0), None)
+
+
+@contextlib.contextmanager
+def another_app(browser: Browser) -> Iterator[Callable]:
+    """Has the other app and the pointer ready, and yields the departure."""
+    with (browser.desktop.other_app("corner"),
+          browser.desktop.prepared_click(*place_in_the_corner(browser)) as click):
+        @contextlib.contextmanager
+        def leave(_: Browser) -> Iterator[Callable]:
+            click()
+            yield lambda: click_window(browser)
+
+        yield leave
+
+
+def space_that_closes(_: Browser) -> contextlib.AbstractContextManager[Callable]:
+    """Needs nothing in advance: the app in the other Space comes to the front when it starts."""
+    return contextlib.nullcontext(another_space_that_closes)
+
+
+class LoopDeparture(Departure):
+    """Leaves when the clip is about to start again."""
+
+    def leave_and_return(self, number: int, prepare: Callable) -> None:
+        with prepare(self.browser) as leave:
+            self.wait_until_before_the_end(planned(number))
+            super().leave_and_return(number, leave)
+
+    def wait_until_before_the_end(self, seconds: float) -> None:
+        """Waits for the last click to be forgotten too, so that only the browser's own request is recorded."""
+        deadline = time.monotonic() + PATIENCE
+        while time.monotonic() < deadline:
+            report = self.browser.site.wait(self.player.page, "state", since=time.monotonic(), timeout=5)
+            if not report or report["state"]["userActive"]:
+                continue
+            remaining = seconds_to_end(report) - seconds
+            if SOONEST < remaining < AHEAD:
+                time.sleep(remaining)
+                return
+        raise BrowserError("The clip did not come near its end")
+
+    def record(self, label: str, since: float) -> dict:
+        """Says when the clip started again. A round that missed the moment proves nothing."""
+        found = super().record(label, since)
+        reports = self.page_reports(time.time() - (time.monotonic() - since))
+        times = {name: first_time(reports, event) for name, event in (
+            ("clip starts again", "seeking"), ("clip has data again", "seeked"),
+            ("video floats", "enterpictureinpicture"), ("page became active", "user activation"))}
+        name = f"{RESTARTS} ({label})"
+        restarted = times["clip starts again"]
+        if restarted is not None and EARLIEST <= restarted <= LATEST:
+            self.view.check(name, True, times)
+        else:
+            self.view.not_tested(name, times)
+        return found
+
+
+def twenty_rounds(prepare: Callable, case: Case) -> None:
+    def start() -> LoopDeparture:
+        departure = LoopDeparture(case.browser, case.evidence, case.name.removeprefix("departure "), SHORT_CLIP, False)
+        departure.start()
+        return departure
+
+    repeat_rounds(case.browser, case.evidence, start, ROUNDS, prepare)
+
+
+def run(browser: Browser, evidence: Evidence) -> None:
+    ways = {"another app": another_app, "another Space that closes": space_that_closes}
+    cases = {f"departure {name}, as the clip starts again": partial(twenty_rounds, way) for name, way in ways.items()}
+    run_cases(browser, evidence, {name: with_new_profile(action) for name, action in cases.items()})

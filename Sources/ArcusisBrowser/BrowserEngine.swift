@@ -108,6 +108,9 @@ final class BrowserEngine: PageKeyboard {
   /// Restart Page closes the native document and opens the same tab again.
   /// Session selection stays, and the exiting renderer is not a page failure.
   @ObservationIgnored private var tabsRestartingRenderer: Set<UUID> = []
+  /// Tabs that the user muted in Shaar. The sound setting of a site and extensions mute a tab
+  /// inside Chromium and are not listed here.
+  @ObservationIgnored var tabsMutedByUser: Set<UUID> = []
   @ObservationIgnored private var reconciling = false
   @ObservationIgnored private var reconciliationGeneration: UInt64 = 0
   @ObservationIgnored private var receivingNativeSelection = false
@@ -859,6 +862,9 @@ final class BrowserEngine: PageKeyboard {
           store.nativeRendererGone(id, profileID: profile, status: "native_tab_closed", exitCode: 0)
         }
       }
+      if !self.tabsAwaitingReload.contains(id), self.store?.rendererFailures[id] == nil {
+        self.tabsMutedByUser.remove(id)
+      }
       self.scheduleReloadRecreation(id)
     }
     callbacks.onTabActivated = { [weak self] identity, owner in
@@ -1017,6 +1023,7 @@ final class BrowserEngine: PageKeyboard {
       guard liveTabs.remove(id) != nil else { continue }
       store?.receiveHTMLFullscreen(id, active: false)
       tabsAwaitingProfileReassignment.insert(id)
+      forgetOverriddenMute(id)
       pages[id] = nil
       if let inspector = inspectors.removeValue(forKey: id), inspector.isOpen { inspector.close() }
       developerModels.removeValue(forKey: id)?.close()
@@ -1157,6 +1164,7 @@ final class BrowserEngine: PageKeyboard {
         // without dropping the session entry or its site data.
         if lastActivatedTabID == tab { lastActivatedTabID = nil }
         tabsClosingChromiumNewTab.remove(tab)
+        forgetOverriddenMute(tab)
         tabsRestartingRenderer.insert(tab)
         tabsAwaitingReload.insert(tab)
         runtime.closeTabID(tab.uuidString)
@@ -1292,6 +1300,7 @@ final class BrowserEngine: PageKeyboard {
       cancelDevelopmentProbe(tabID: removed)
       mediaAccess[removed] = nil
       forgetMedia(removed)
+      tabsMutedByUser.remove(removed)
       store.receiveHTMLFullscreen(removed, active: false)
       clearFavicon(removed)
     }
@@ -1415,7 +1424,8 @@ final class BrowserEngine: PageKeyboard {
   }
 
   /// Opens a tab in the native runtime, routing validated local files to `openFileTabID` and
-  /// everything else to `openTabID` with no fallback between the two.
+  /// everything else to `openTabID` with no fallback between the two. Every new native document
+  /// of a tab starts here, so the user's mute is set here too.
   private func openNativeTab(id: UUID, profile: UUID, url: URL) throws {
     if NavigationInput.isLocalFileURL(url) {
       try runtime.openFileTabID(
@@ -1426,6 +1436,7 @@ final class BrowserEngine: PageKeyboard {
         id.uuidString, profileID: profile.uuidString, windowID: windowID,
         url: url.absoluteString)
     }
+    restoreUserMute(id)
   }
 
   /// Binds and opens a tab in the native runtime. Returns `false` if the window was missing

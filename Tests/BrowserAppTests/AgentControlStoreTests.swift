@@ -553,7 +553,6 @@
       var rounds = 0
       for _ in Self.manyTries {
         let vault = AgentTestVault()
-        try vault.lock().close()
         vault.afterRead { usleep(300) }
         let (first, second) = (stop(in: UUID()), stop(in: UUID()))
         async let one = Self.save(first, in: vault)
@@ -626,6 +625,63 @@
       store.reload()
       try store.stop(stop(in: home))
       #expect(open().stops.map(\.profileID) == [work, home])
+    }
+
+    /// Nobody can say then whether another copy of Shaar writes over it at the same moment.
+    @Test func aNoThatWasSavedWithoutTheLockCountsAsNotSaved() throws {
+      let store = try used()
+      let lock = try vault.lock()
+      try store.stop(stop(in: home))
+      let saved = try AgentControlEntry(saved: #require(vault.data))
+      #expect(saved.stops.map(\.profileID) == [work, home])
+      #expect(store.unsavedChangesText != nil)
+      #expect(FileManager.default.fileExists(atPath: markFile.path))
+      // The other copy still has the lock and could be about to write.
+      store.reload()
+      #expect(store.unsavedChangesText != nil)
+      try lock.close()
+      // The next look finds it.
+      store.reload()
+      #expect(store.unsavedChangesText == nil)
+      #expect(!FileManager.default.fileExists(atPath: markFile.path))
+      #expect(open().isOn(in: home) && open().stops.count == 2)
+    }
+
+    @Test(arguments: [true, false], 1...2)
+    func aNoThatWasLostWithoutTheLockIsNotForgotten(quits: Bool, changes: Int) throws {
+      let store = try used()
+      let (before, lock) = (vault.data, try vault.lock())
+      try store.stop(stop(in: home))
+      try lock.close()
+      // The other copy had read the entry before the stop was in it, and writes it now.
+      var other = try AgentControlEntry(saved: #require(before))
+      for _ in 0..<changes {
+        other.apply(.turnOn(UUID()))
+        other.countUp()
+      }
+      vault.data = try other.encoded()
+      if quits {
+        #expect(!open().isOn(in: home) && !open().isOn(in: work))
+      } else {
+        store.reload()
+        #expect(store.unsavedChangesText == nil)
+        #expect(open().stops.map(\.profileID) == [work, home])
+        #expect(open().isOn(in: home))
+      }
+    }
+
+    /// Otherwise a stopped program could make this copy write over what another one saves.
+    @Test func aQuestionOfAProgramWritesNothingWithoutTheLock() throws {
+      let store = open()
+      let program = Self.program(path: "/tmp/a", code: "aa")
+      try store.turnOn(in: home)
+      let lock = try vault.lock()
+      defer { try? lock.close() }
+      try store.stop(stop(program.peerKey, in: home, digests: program.programDigests))
+      let writes = vault.writes
+      #expect(store.isStopped(Self.program(path: "/tmp/b", code: "aa"), profileID: home))
+      #expect(vault.writes == writes)
+      #expect(store.unsavedChangesText != nil)
     }
 
     /// Otherwise a stopped program could make all others wait by connecting from new places.

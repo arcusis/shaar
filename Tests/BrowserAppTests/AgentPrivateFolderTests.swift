@@ -30,6 +30,24 @@
       try place.lock().close()
     }
 
+    /// macOS tells one of two programs that create a file at the same moment that there is none.
+    @Test func twoThatCreateTheFileAtTheSameMomentBothGetTheLock() async throws {
+      for _ in 0..<200 {
+        let place = Place()
+        async let first: Void = onOwnThread { try place.lock(.seconds(600)).close() }
+        async let second: Void = onOwnThread { try place.lock(.seconds(600)).close() }
+        _ = try await (first, second)
+      }
+    }
+
+    @Test func aFolderThatIsGoneIsAnErrorAtOnce() throws {
+      let folder = try AgentPrivateFolder(at: place.root)
+      try FileManager.default.removeItem(at: place.root)
+      #expect(throws: AgentPrivateFolderError.failed(errno: ENOENT)) {
+        try folder.lock("lock", patience: .seconds(600))
+      }
+    }
+
     /// Another program could otherwise block the lock for good with one byte.
     @Test func whatIsInTheFileOfTheLockDoesNotMatter() throws {
       try place.lock().close()

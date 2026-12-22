@@ -90,20 +90,10 @@
       let guestCode = try runningCode(of: caller)
 
       // Check `anchor apple generic` FIRST (strictly offline: no network OCSP/CRL fetches).
-      var hasAppleGenericAnchor = false
       let anchorRequirement = makeAppleGenericAnchorRequirement()
-      let validityStatus: OSStatus
-      if let anchorRequirement {
-        let anchorStatus = SecCodeCheckValidity(guestCode, [.noNetworkAccess], anchorRequirement)
-        if anchorStatus == errSecSuccess {
-          hasAppleGenericAnchor = true
-          validityStatus = errSecSuccess
-        } else if anchorStatus == errSecCSReqFailed {
-          validityStatus = SecCodeCheckValidity(guestCode, [.noNetworkAccess], nil)
-        } else {
-          validityStatus = anchorStatus
-        }
-      } else {
+      var validityStatus = SecCodeCheckValidity(guestCode, [.noNetworkAccess], anchorRequirement)
+      let hasAppleGenericAnchor = anchorRequirement != nil && validityStatus == errSecSuccess
+      if validityStatus == errSecCSReqFailed {
         validityStatus = SecCodeCheckValidity(guestCode, [.noNetworkAccess], nil)
       }
 
@@ -316,10 +306,12 @@
     /// Walks process ancestry purely for informational launcher display context on `.cliWrapper`.
     /// This value is NEVER used as an authorization primitive or peer identity key.
     static func resolveLauncherDisplayName(
-      startingAt childPID: pid_t
+      startingAt childPID: pid_t,
+      facts: (pid_t) -> proc_bsdinfo? = readBSDInfo,
+      path: (pid_t) -> String? = executablePath
     ) -> String? {
       let (expectedEUID, expectedRUID) = (geteuid(), getuid())
-      guard var childInfo = readBSDInfo(pid: childPID),
+      guard var childInfo = facts(childPID),
         childInfo.pbi_uid == expectedEUID,
         childInfo.pbi_ruid == expectedRUID
       else {
@@ -334,7 +326,7 @@
         guard parentPID > 1, parentPID != currentPID, !visited.contains(parentPID) else {
           break
         }
-        guard let parentInfo = readBSDInfo(pid: parentPID) else { break }
+        guard let parentInfo = facts(parentPID) else { break }
 
         // Require same-user ownership and non-exiting state to avoid crossing privilege boundaries.
         guard parentInfo.pbi_uid == expectedEUID,
@@ -354,9 +346,9 @@
         }
 
         visited.insert(parentPID)
-        if let path = executablePath(forPID: parentPID) {
+        if let path = path(parentPID) {
           // Re-verify parent metadata after proc_pidpath to close PID-reuse TOCTOU windows.
-          guard let verifiedParent = readBSDInfo(pid: parentPID),
+          guard let verifiedParent = facts(parentPID),
             verifiedParent.pbi_uid == parentInfo.pbi_uid,
             verifiedParent.pbi_ruid == parentInfo.pbi_ruid,
             verifiedParent.pbi_start_tvsec == parentInfo.pbi_start_tvsec,

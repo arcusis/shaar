@@ -36,6 +36,13 @@
     private(set) var labelTexts: [Int: String] = [:]
     /// Elements beside another one of the same kind.
     private(set) var twins: Set<Int> = []
+    /// Elements in which something is shown that can be a name of what is beside it.
+    private(set) var namesSomething: Set<Int> = []
+    /// For every node, everything that names something in it.
+    private(set) var contents: [AgentPageContent] = []
+    private(set) var titlesOfLongArticles: [Int: AgentArticleTitle] = [:]
+    /// What stands for a row that cannot be clicked itself, by the index of the row.
+    private(set) var textsForRows: [Int: Int] = [:]
     /// What the rules need to know about each form.
     private(set) var formSummaries: [Int: AgentFormSummary] = [:]
 
@@ -65,6 +72,10 @@
         isSecret[node.index] = isInside || holdsASecret(node)
         if isSecret[node.index] { noteValue(of: node) }
       }
+      namesSomething = findNames()
+      contents = findContents()
+      titlesOfLongArticles = findTitlesOfLongArticles()
+      textsForRows = findTextsForRows()
       formSummaries = forms.controls.mapValues { summary(of: $0.map { tree.nodes[$0] }) }
     }
 

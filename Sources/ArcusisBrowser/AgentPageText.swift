@@ -111,6 +111,20 @@
 
     // MARK: - Secrets in a text
 
+    /// The texts of the page itself that hold a secret, also where only the eyes can find it. What
+    /// is hidden can stand between the parts of a number, so the shown texts are checked alone too.
+    var secretTexts: Set<Int> {
+      let nodes = tree.nodes.filter { node in
+        node.place == .page && !node.isInUserAgentShadow
+          && (isShown[node.index] || !tree.isCode(node))
+      }
+      let shown = nodes.filter { isShown[$0.index] || $0.tag == "br" }
+      return [nodes, shown].reduce(into: []) { result, nodes in
+        let blocks = blocks(of: nodes)
+        for index in secretBlocks(blocks) { result.formUnion(blocks[index].map(\.index)) }
+      }
+    }
+
     func isSecretText(_ text: String) -> Bool {
       AgentSensitiveActionClassifier.assessPayload(text).isSensitive
         || secretValues.contains { text.contains($0) }

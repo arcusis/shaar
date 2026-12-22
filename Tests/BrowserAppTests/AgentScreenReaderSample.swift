@@ -100,6 +100,7 @@
       case "input", "textarea": return "textbox"
       case "iframe", "p", "ul", "ol", "li", "table", "dialog", "form": return node.tag
       case "summary": return "DisclosureTriangle"
+      case "img": return "image"
       default: return "generic"
       }
     }
@@ -120,7 +121,7 @@
       let names = [
         labelled.map(text).joined(separator: " "), node.attributes["aria-label"],
         labels.map(text).joined(separator: " "),
-        node.isField ? nil : node.attributes["value"],
+        node.isField ? nil : node.attributes["value"], node.attributes["alt"],
         isNamedByItsText ? text(in: node.index) : nil,
         node.attributes["title"], node.attributes["placeholder"],
       ]

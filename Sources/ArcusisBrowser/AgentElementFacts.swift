@@ -96,7 +96,9 @@
 
     /// What is written inside a node, cut if it is too long to be compared.
     func text(
-      in node: Node, besides isLeftOut: (Node) -> Bool = { _ in false },
+      in node: Node, atMost maxCharacters: Int = maxCharacters,
+      ofNodes maxVisitedNodes: Int = maxVisitedNodes,
+      besides isLeftOut: (Node) -> Bool = { _ in false },
       where isWanted: (Node) -> Bool = { _ in true }
     ) -> (text: String, isCut: Bool) {
       var text = ""
@@ -107,8 +109,8 @@
         guard !isLeftOut(next) else { continue }
         if let written = writtenText(next), isWanted(next) { text += " " + written }
         visited += 1
-        guard text.utf8.count < Self.maxCharacters, visited < Self.maxVisitedNodes else {
-          return (Self.clean(String(text.prefix(Self.maxCharacters))), true)
+        guard text.utf8.count < maxCharacters, visited < maxVisitedNodes else {
+          return (Self.clean(String(text.prefix(maxCharacters))), true)
         }
         guard !next.isInUserAgentShadow, !Self.tagsWithoutText.contains(next.tag) else { continue }
         waiting += shownChildren(of: next).reversed()

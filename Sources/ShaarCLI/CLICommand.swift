@@ -73,7 +73,6 @@ public enum CLIDownloadAction: Equatable, Sendable {
 
 /// What `shaar wait` waits for. Shaar looks at one condition at a time.
 public enum CLIWaitCondition: Equatable, Sendable {
-  case selector(String)
   case text(String)
   case url(String)
   case pageLoaded

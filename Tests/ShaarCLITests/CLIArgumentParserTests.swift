@@ -192,7 +192,7 @@ struct CLIArgumentParserTests {
       ],
       .scroll: [["scroll"] + ref, ["scroll", "down", "--tab", "t1", "--amount", "9"]],
       .wait: [
-        ["wait", "--tab", "t1", "--selector", "a"], ["wait", "--tab", "t1", "--text", "a"],
+        ["wait", "--tab", "t1", "--text", "a"],
         ["wait", "--tab", "t1", "--url", "a"],
         ["wait", "--tab", "t1", "--load-state", "complete", "--timeout", "2m"],
       ],
@@ -224,8 +224,9 @@ struct CLIArgumentParserTests {
     ["click", "@e1", "--tab", "t1", "--snapshot-gen", "g1", "--modifiers", "shift"],
     ["fill", "@e1", "a", "--tab", "t1", "--snapshot-gen", "g1", "--append"],
     ["scroll", "top", "--tab", "t1"], ["wait", "--tab", "t1", "--load-state", "networkidle"],
-    ["wait", "--tab", "t1", "--selector", "a", "--state", "hidden"],
-    ["wait", "--tab", "t1", "--selector", "a", "--text", "b"],
+    ["wait", "--tab", "t1", "--text", "a", "--state", "hidden"],
+    ["wait", "--tab", "t1", "--url", "a", "--text", "b"],
+    ["wait", "--tab", "t1", "--selector", "a"],
     ["screenshot", "--tab", "t1", "--format", "jpeg"], ["download", "--wait", "--tab", "t1"],
     ["download", "--list", "--save-as", "a.txt"], ["download", "--wait", "--limit", "9"],
   ])
@@ -512,7 +513,7 @@ struct CLIArgumentParserTests {
   @Test func waitCommandTakesOneConditionAndATime() throws {
     let parser = makeParser()
     let cases: [(flag: String, value: String, option: String)] = [
-      ("--selector", "#done", "selector"), ("--text", "Complete", "text"),
+      ("--text", "Complete", "text"),
       ("--url", "https://example.com/*", "url"), ("--load-state", "complete", "loadState"),
     ]
     for (flag, value, option) in cases {
@@ -1258,7 +1259,7 @@ struct CLIArgumentParserTests {
       ["tabs", "--profile", "--"],
       ["snapshot", "--profile", "work", "--tab", "--include-iframes"],
       ["screenshot", "--profile", "work", "--tab", "t1", "--out", "--full-page"],
-      ["wait", "--profile", "work", "--tab", "t1", "--selector", "--"],
+      ["wait", "--profile", "work", "--tab", "t1", "--text", "--"],
     ]
     for args in injectionCases {
       do {
@@ -1901,13 +1902,11 @@ struct CLIArgumentParserTests {
   @Test func waitRejectsControlCharsBiDiOverridesAndOversizedArguments() throws {
     let parser = makeParser()
 
-    // Ordinary selectors, texts in any language and addresses are accepted, up to the limit.
+    // Ordinary texts in any language and addresses are accepted, up to the limit.
     let maxURL = "https://example.com/" + String(repeating: "c", count: 100_000)
     let accepted: [(flag: String, value: String)] = [
-      ("--selector", "div.card > button[data-testid='submit']:not([disabled])"),
       ("--text", "שלום مرحبا 完了 Complete"),
       ("--url", "https://example.com/search?q=hello%20world&page=2#results"),
-      ("--selector", String(repeating: "a", count: CLIArgumentParser.maxWaitSelectorUTF8Bytes)),
       ("--text", String(repeating: "b", count: CLIArgumentParser.maxWaitTextUTF8Bytes)),
       ("--url", String(maxURL.prefix(CLIArgumentParser.maxWaitURLUTF8Bytes))),
     ]
@@ -1915,12 +1914,8 @@ struct CLIArgumentParserTests {
       _ = try parser.parse(["wait", "--profile", "work", "--tab", "t1", flag, value])
     }
 
-    // Oversized selector, text, and url rejected.
+    // Oversized text and url rejected.
     let oversizedCases: [[String]] = [
-      [
-        "wait", "--profile", "work", "--tab", "t1",
-        "--selector", String(repeating: "a", count: CLIArgumentParser.maxWaitSelectorUTF8Bytes + 1),
-      ],
       [
         "wait", "--profile", "work", "--tab", "t1",
         "--text", String(repeating: "b", count: CLIArgumentParser.maxWaitTextUTF8Bytes + 1),
@@ -1940,7 +1935,7 @@ struct CLIArgumentParserTests {
       }
     }
 
-    // C0/C1 control characters and BiDi overrides/isolates/marks rejected across --selector, --text, --url.
+    // C0/C1 control characters and BiDi overrides/isolates/marks rejected across --text and --url.
     let badPayloads: [String] = [
       "ok\rbad",
       "ok\nbad",
@@ -1965,7 +1960,7 @@ struct CLIArgumentParserTests {
       "ok\u{061C}bad",
       "\u{202E}",
     ]
-    for flag in ["--selector", "--text", "--url"] {
+    for flag in ["--text", "--url"] {
       for payload in badPayloads {
         do {
           _ = try parser.parse([

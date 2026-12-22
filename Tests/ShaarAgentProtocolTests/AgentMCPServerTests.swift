@@ -376,6 +376,7 @@ private final class Gate: Sendable {
     ("shaar_scroll", #"{"tabId":"t","amountPx":5,"ref":"@e1","snapshotGen":"3"}"#),
     ("shaar_scroll", #"{"tabId":"t","direction":"up","amountPx":0}"#),
     ("shaar_wait", #"{"tabId":"t"}"#),
+    ("shaar_wait", #"{"tabId":"t","selector":"a"}"#),
     ("shaar_wait", #"{"tabId":"t","text":"a","url":"b"}"#),
     ("shaar_wait", #"{"tabId":"t","loadState":"idle"}"#),
     ("shaar_wait", #"{"tabId":"t","text":"a","timeoutMs":120001}"#),

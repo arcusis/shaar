@@ -172,16 +172,15 @@ extension AgentMCPTool {
         .atMostOne(["amountPx", "ref"]),
       ]),
     AgentMCPTool(
-      "shaar_wait", .wait, "Wait for one thing: an element, a text, an address or a loaded page.",
+      "shaar_wait", .wait, "Wait for one thing: a text, an address or a loaded page.",
       effects: [.reachesPages],
       arguments: [
         "tabId": tabID,
-        "selector": .init(.line(maxBytes: 4_096), "Wait for an element with this CSS selector."),
         "text": .init(.line(maxBytes: 4_096), "Wait until the page shows this text."),
         "url": url("Wait until the address contains this."),
         "loadState": .init(.choice(["complete"]), "Wait until the page is loaded."),
         "timeoutMs": timeout,
-      ], required: ["tabId"], rules: [.exactlyOne(["selector", "text", "url", "loadState"])]),
+      ], required: ["tabId"], rules: [.exactlyOne(["text", "url", "loadState"])]),
     AgentMCPTool(
       "shaar_upload", .upload, "Put files of this Mac into a file field.",
       effects: [.destructive, .reachesPages],

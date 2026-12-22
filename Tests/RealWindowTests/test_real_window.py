@@ -57,6 +57,35 @@ class ScenarioListTests(unittest.TestCase):
         covered = {name for item in shards for name in item["scenarios"].split(",")}
         self.assertEqual(covered, available)
 
+    def test_scenarios_for_a_newer_engine_wait_until_it_is_pinned(self):
+        available = set(runner.available_scenarios())
+        waiting = set(select_runs.NEEDS_ENGINE)
+        self.assertLessEqual(waiting, available)
+        for engine, left_out in ((None, waiting), (70, waiting), (71, set()), (72, set())):
+            with self.subTest(engine=engine):
+                chosen = select_runs.default_scenarios(available, engine)
+                self.assertEqual(available - set(chosen), left_out)
+
+    def selection(self, tag, *arguments):
+        """What the workflow gets from select_runs.py while this engine is pinned."""
+        with tempfile.TemporaryDirectory() as directory:
+            pin, output = Path(directory) / "pin.json", Path(directory) / "output"
+            pin.write_text(json.dumps({"releaseTag": tag}), encoding="utf-8")
+            with (mock.patch.object(select_runs, "ENGINE_PIN", pin), mock.patch("builtins.print"),
+                  mock.patch.dict("os.environ", GITHUB_OUTPUT=str(output)),
+                  mock.patch("sys.argv", ["select_runs.py", *arguments])):
+                select_runs.main()
+            result = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
+        names = {name for item in json.loads(result["shards"]) for name in item["scenarios"].split(",")}
+        return names, result["full_run"]
+
+    def test_a_full_run_follows_the_pinned_engine_and_a_named_scenario_always_runs(self):
+        available, waiting = set(runner.available_scenarios()), set(select_runs.NEEDS_ENGINE)
+        self.assertEqual(self.selection("engine-1.2.3-shaar.70"), (available - waiting, "true"))
+        self.assertEqual(self.selection("engine-1.2.3-shaar.71"), (available, "true"))
+        self.assertEqual(self.selection("engine-1.2.3-shaar.70", "--scenarios", "clear_history"),
+                         ({"clear_history"}, "false"))
+
     def test_subset_selects_only_needed_shards(self):
         available = set(runner.available_scenarios())
         shards = select_runs.shards_for(["downloads", "launch"], available)

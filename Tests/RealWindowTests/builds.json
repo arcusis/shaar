@@ -253,7 +253,22 @@
       "permission geolocation / Block: the sheet offers a Block button": "#4008",
       "permission notifications / Block: the sheet offers a Block button": "#4008",
       "upgrade retention v0.3.4 to candidate / microphone: permission stays granted without a new Shaar sheet after upgrade": "#4007",
-      "upgrade retention v0.3.4 to candidate / microphone: page can still use microphone after upgrade": "#4007"
+      "upgrade retention v0.3.4 to candidate / microphone: page can still use microphone after upgrade": "#4007",
+      "typing in the other pane / a click in a field and typing right after it works in the other pane, in both directions": "#4114",
+      "selecting text in the other pane / selecting text works in the other pane, in both directions": "#4114",
+      "dragging in the other pane / dragging inside the page works in the other pane, in both directions": "#4114",
+      "fullscreen on a press with the panel open / the page goes fullscreen on the press that closes the panel": "#4097",
+      "fullscreen on a press in the other pane / fullscreen on a press works in the other pane, in both directions": "#4127",
+      "Shaar as the default browser / Settings shows no error after Shaar became the default browser": "#4035",
+      "green panel of setup / the green panel reaches the top edge (light)": "#4004",
+      "green panel of setup / the green panel reaches the top edge (dark)": "#4004",
+      "Control-Tab with a floating document / a click gives the floating document the keyboard": "#3947",
+      "Control-Tab with a floating document / with the floating document in use, the tab of its window changes": "#3947",
+      "closed Mini window / the page of a closed Mini window ends": "#4032",
+      "link that starts Shaar / a link that starts Shaar opens in front of the browser window": "#4031",
+      "link on the first run / a link that starts Shaar for the first time is in front after setup": "#4031",
+      "Clear History from a page / Shift-Command-Delete in a page opens Privacy & Security": "#4033",
+      "Paste and Match Style in a page / Paste and Match Style in the Edit menu pastes the word without its style": "#4034"
     },
     "intermittent_failures": {
       "Settings from a floating video of a private window / the window has the keyboard after the floating video closed": "#3986",
@@ -326,6 +341,30 @@
   },
   "candidate": {
     "run": null,
-    "known_failures": {}
+    "known_failures": {
+      "fullscreen on a press in the other pane / fullscreen on a press works in the other pane, in both directions": "#4127"
+    },
+    "before_engine": {
+      "71": {
+        "known_failures": {
+          "departure to an app that is already fullscreen / it stays open and keeps playing (round n)": "#4111",
+          "departure to an app that is already fullscreen / the floating video is drawn on the screen (round n)": "#4111",
+          "departure to an app that is already fullscreen, recorded / it stays open and keeps playing (round n)": "#4111",
+          "departure to an app that is already fullscreen, recorded / the floating video is drawn on the screen (round n)": "#4111",
+          "Shift-click on a link / what opens is a Shaar window or a Shaar tab": "#4113",
+          "Shift-click on a link / Command-W closes it": "#4113",
+          "Open Link in New Window / what opens is a Shaar window or a Shaar tab": "#4113",
+          "Open Link in New Window / Command-W closes it": "#4113"
+        },
+        "intermittent_failures": {
+          "departure video with Stage Manager / it stays open and keeps playing (round n)": "#4111",
+          "departure video with Stage Manager / the floating video is drawn on the screen (round n)": "#4111",
+          "PDF printing / no question from macOS names Shaar Helper": "#3997",
+          "popup blank repeats (position_over_opener) / position_over_opener: popup stays visible and drawn across 25 of 25 rounds": "#4093",
+          "popup blank repeats (position_beside_opener) / position_beside_opener: popup stays visible and drawn across 25 of 25 rounds": "#4093",
+          "popup blank repeats (size) / size: popup stays visible and drawn across 50 of 50 rounds": "#4093"
+        }
+      }
+    }
   }
 }

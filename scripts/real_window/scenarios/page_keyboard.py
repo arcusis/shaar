@@ -4,10 +4,10 @@
 
 """Shortcuts and menu commands while a web page has the keyboard (#4033, #4034, #3994).
 
-In 0.3.4 Shift-Command-Delete does nothing there, and Paste and Match Style is off. The first works from
-the address panel, and Paste works in the page: they are the controls. Command-F worked in 0.3.4, and a
-build between the releases lost it. pdf_viewer opens the find bar from a page and from a PDF; here the
-bar is already open and the page has the keyboard again.
+In 0.3.4 Shift-Command-Delete does nothing there, and Paste and Match Style in the Edit menu is off. The first
+works from the address panel, and Paste works in the page: they are the controls. The shortcut of Paste and
+Match Style and Command-F worked in 0.3.4. A build between the releases lost Command-F. pdf_viewer opens the
+find bar from a page and from a PDF; here the bar is already open and the page has the keyboard again.
 """
 
 from __future__ import annotations

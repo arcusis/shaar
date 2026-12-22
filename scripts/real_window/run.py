@@ -22,7 +22,7 @@ import traceback
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from browser import Browser
 from desktop import Desktop, DesktopError
-from evidence import Evidence, apply_known_failures, markdown, problems, write_report
+from evidence import Evidence, apply_known_failures, expected_failures, markdown, problems, write_report
 from select_runs import clicks_desktop_first
 from site_server import Site
 import toolchain
@@ -153,7 +153,6 @@ def main() -> int:
     except ValueError as error:
         parser.error(str(error))
     record = json.loads(BUILDS.read_text())[options.build]
-    known = record["known_failures"]
 
     desktop = Desktop(ROOT / "build/real-window-tools")
     evidence = Evidence(options.output)
@@ -167,6 +166,7 @@ def main() -> int:
     }
     if install_meta := load_install_meta(options.output):
         build["install"] = install_meta
+    known, intermittent = expected_failures(record, toolchain.tested_engine(build))
     desktop_first = clicks_desktop_first(options.build, chosen[0], int(os.environ.get("GITHUB_RUN_NUMBER", "0")))
     try:
         if desktop_first:
@@ -177,7 +177,7 @@ def main() -> int:
     finally:
         evidence.save("session", "first-clicks.json",
                       {"desktop clicked first": desktop_first, "clicks": browser.counted_clicks})
-        checks = apply_known_failures(evidence.checks, known, record.get("intermittent_failures"))
+        checks = apply_known_failures(evidence.checks, known, intermittent)
         write_report(options.output, build, checks)
         if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
             with open(summary, "a", encoding="utf-8") as output:

@@ -38,6 +38,10 @@ gh workflow run real-window.yml -f scenarios=fullscreen,windows -f build=candida
 
 `CI required` does not wait for it. Run it with all scenarios and both builds before each release.
 
+Some scenarios test what a newer engine brings. `NEEDS_ENGINE` in `select_runs.py` names that engine. A run of all scenarios leaves them out, and says so in a notice, until `ThirdParty/ChromiumEngine/pin.json` pins it. From then on they run without another change. A scenario that you name, or that a pull request changes alone, always runs. Before you pin the engine, run them against the last release and add what it fails to `builds.json`.
+
+A full run of both builds has 42 macOS jobs and needs about eleven hours of runner time. When all jobs start at once, it ends after about 45 minutes, with the candidate's `fullscreen_rounds`.
+
 The scripts take over the screen and delete the app's profile, so they refuse to run outside GitHub Actions.
 
 ## What is real
@@ -83,7 +87,7 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `panel_return` | #4097 | A click beside the open panel only closes it. After a return by a click, typing goes to the panel. Not known yet in 0.3.4: Escape right after the return, and moving the window by the space beside the address. |
 | `popup_keyboard` | #4063 | A popup that the user opened gets no typing until it is clicked. |
 | `location_answers` | #4025 | After Don't Allow in the macOS question about location, the keyboard is lost. |
-| `page_keyboard` | #4033, #4034, #3994 | Shift-Command-Delete does nothing while a page has the keyboard, and Paste and Match Style is off. Command-F works. |
+| `page_keyboard` | #4033, #4034, #3994 | Shift-Command-Delete does nothing while a page has the keyboard, and Paste and Match Style in the Edit menu is off. Its shortcut and Command-F work. |
 | `temporary_pages` | #4081 | The tab closes at once. |
 | `setup_clicks` | #4082, #4004 | A click a few points beside a button does nothing. One click on a control in the inactive window works. The green panel ends below the title bar. |
 | `install_notice` | #4085 | The open sheet and an ended request say nothing. |
@@ -153,7 +157,14 @@ In `command_panel_clicks`, the case with two panes makes the same clicks without
 
 A run where every check is `not tested` (zero passes and zero failures) also fails.
 
-A bug that does not happen every time goes in `intermittent_failures`, where a pass is accepted too. `round n` in a name stands for any round, in `known_failures` for every round. Use `intermittent_failures` for the baseline only. The candidate has no such record for a bug that must be fixed before release: its run stays red until the bug is gone.
+A bug that does not happen every time goes in `intermittent_failures`, where a pass is accepted too. `round n` in a name stands for any round, in `known_failures` for every round.
+
+The candidate is allowed to fail two things only:
+
+- A known limit that has its own issue and does not hold up a release goes in its `known_failures`, such as #4127. The run turns red when it starts to pass.
+- `before_engine` holds what a newer engine repairs, under the number of that engine. It counts only while the tested app has an older one. The app says which one it has in `Contents/Resources/ChromiumEngine/pin.json`. With the new engine, or when the app does not say, the same failures are red. Remove the block once that engine is pinned.
+
+Every other bug keeps the run of the candidate red until it is gone.
 
 How often 0.3.4 failed in the first full run of the suite, to compare a later build with:
 

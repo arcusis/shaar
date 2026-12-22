@@ -7,7 +7,7 @@
 
 Each shard enforces per-shard failures and unexpected passes. On a full run, this script merges
 all shard results.json files per build and verifies that every expected shard reported and every
-known_failures key in Tests/RealWindowTests/builds.json was checked and failed.
+failure that Tests/RealWindowTests/builds.json lists for the build and its engine was checked and failed.
 """
 
 from __future__ import annotations
@@ -19,8 +19,8 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from evidence import Check, markdown, problems
-from toolchain import UNKNOWN, format_toolchain_lines
+from evidence import Check, expected_failures, markdown, problems
+from toolchain import UNKNOWN, format_toolchain_lines, tested_engine
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -97,7 +97,8 @@ def find_shard_result(artifacts: Path, build: str, shard: str, single_artifact: 
 
 
 def verify_build(artifacts: Path, build: str, shard_names: list[str], record: dict,
-                 full_run: bool, single_artifact: bool = False) -> tuple[list[Check], list[str]]:
+                 full_run: bool, single_artifact: bool = False,
+                 engine: int | None = None) -> tuple[list[Check], list[str]]:
     merged: list[Check] = []
     missing: list[str] = []
     for shard in shard_names:
@@ -106,7 +107,7 @@ def verify_build(artifacts: Path, build: str, shard_names: list[str], record: di
             missing.append(f"shard {shard}: missing results.json")
             continue
         merged.extend(load_checks(result))
-    known = record.get("known_failures", {}) if full_run else {}
+    known = expected_failures(record, engine)[0] if full_run else {}
     issues = [*missing, *problems(merged, known)]
     return merged, issues
 
@@ -131,7 +132,7 @@ def main() -> int:
     for build in builds:
         builds_info[build] = find_build_info(options.artifacts, build, shard_names, single_artifact=single_artifact)
         merged, issues = verify_build(options.artifacts, build, shard_names, records[build], full_run,
-                                      single_artifact=single_artifact)
+                                      single_artifact=single_artifact, engine=tested_engine(builds_info[build]))
         if issues:
             any_problem = True
             print(f"[{build}] Problems:")

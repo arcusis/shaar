@@ -18,9 +18,12 @@ from pathlib import Path
 import re
 import subprocess
 
+from toolchain import engine_number, engine_tag
+
 
 ROOT = Path(__file__).resolve().parents[2]
 BUILDS = ROOT / "Tests/RealWindowTests/builds.json"
+ENGINE_PIN = ROOT / "ThirdParty/ChromiumEngine/pin.json"
 HARNESS = (".github/workflows/real-window.yml", "scripts/real_window/", "Tests/RealWindowTests/")
 SCENARIO = re.compile(r"scripts/real_window/scenarios/(\w+)\.py")
 PAGE = "Tests/RealWindowTests/pages/"
@@ -58,6 +61,9 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("popup_blank_repeats", ("popup_blank_repeats",)),
 )
 
+# These test what a newer engine brings. A run of all scenarios leaves them out until pin.json names that engine.
+NEEDS_ENGINE = {"clear_history": 71, "clear_site_data": 71, "own_fullscreen_window": 71}
+
 
 def scenarios_for(changed: list[str], existing: set[str]) -> list[str]:
     """Scenario names to run, or an empty list for all of them."""
@@ -66,6 +72,11 @@ def scenarios_for(changed: list[str], existing: set[str]) -> list[str]:
     others = [path for path in harness if not SCENARIO.fullmatch(path) and not path.startswith(PAGE)]
     names = sorted({match[1] for path in harness if (match := SCENARIO.fullmatch(path))} & existing)
     return [] if others else names
+
+
+def default_scenarios(existing: set[str], engine: int | None) -> list[str]:
+    """Everything that this engine can show. One that is left out still runs when it is named."""
+    return sorted(name for name in existing if (engine or 0) >= NEEDS_ENGINE.get(name, 0))
 
 
 def shards_for(selected: list[str], available: set[str]) -> list[dict[str, str]]:
@@ -125,7 +136,10 @@ def main() -> None:
         selected = scenarios_for(changed_paths(options.base), existing)
     else:
         selected = []
-    shards = shards_for(selected, existing)
+    scenarios = selected or default_scenarios(existing, engine_number(engine_tag(ENGINE_PIN)))
+    shards = shards_for(scenarios, existing)
+    if left_out := sorted(existing - set(scenarios)) if not selected else []:
+        print(f"::notice::Not run, because the pinned engine is too old: {', '.join(left_out)}")
     chosen = ",".join(selected)
     full_run = not selected or set(selected) == existing
     runner = runner_for(options.runner)

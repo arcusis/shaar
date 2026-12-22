@@ -222,6 +222,66 @@ class SelectionTests(unittest.TestCase):
             self.assertIn("shard files: missing results.json", issues)
             self.assertIn("missing / check: listed as a known failure but never checked", issues)
 
+    def test_a_failure_that_waits_for_an_engine_is_known_only_before_it(self):
+        record = {"known_failures": {"pane / press": "#4127"}, "before_engine": {"71": {
+            "known_failures": {"link / opens": "#4113"}, "intermittent_failures": {"popup / drawn": "#4093"}}}}
+        always, sometimes = {"pane / press": "#4127", "link / opens": "#4113"}, {"popup / drawn": "#4093"}
+        self.assertEqual(evidence.expected_failures(record, 70), (always, sometimes))
+        for engine in (71, 72, None):
+            self.assertEqual(evidence.expected_failures(record, engine), ({"pane / press": "#4127"}, {}))
+
+    def test_the_engine_comes_from_the_tested_app(self):
+        for tag, number in (("engine-157.0.8103.51-shaar.70", 70), ("engine-157.0.8103.51-shaar.7150", 71),
+                            ("engine-157.0.8103.51-shaar.110", 110), (toolchain.UNKNOWN, None), ("", None)):
+            self.assertEqual(toolchain.engine_number(tag), number, tag)
+        self.assertEqual(toolchain.tested_engine({"toolchain": {"engine": "engine-1.2.3-shaar.70"}}), 70)
+        self.assertIsNone(toolchain.tested_engine({"version": "0.3.4"}))
+        self.assertIsNone(toolchain.tested_engine(None))
+        with tempfile.TemporaryDirectory() as directory:
+            app = Path(directory)
+            self.assertEqual(toolchain.inspect_bundle(app)["engine"], toolchain.UNKNOWN)
+            pin = app / "Contents/Resources/ChromiumEngine/pin.json"
+            pin.parent.mkdir(parents=True)
+            pin.write_text('{"releaseTag": "engine-1.2.3-shaar.71"}', encoding="utf-8")
+            self.assertEqual(toolchain.inspect_bundle(app)["engine"], "engine-1.2.3-shaar.71")
+
+    def candidate_verdict(self, engine, *failing):
+        """The real record of the candidate, with an app that fails exactly these checks and passes the rest."""
+        record = json.loads(verify_shards.BUILDS.read_text(encoding="utf-8"))["candidate"]
+        everything = {key for item in (record, *record["before_engine"].values())
+                      for name in ("known_failures", "intermittent_failures") for key in item.get(name, {})}
+        checks = [evidence.Check(*key.split(" / ", 1), evidence.FAIL if key in failing else evidence.PASS)
+                  for key in sorted(everything)]
+        known, intermittent = evidence.expected_failures(record, engine)
+        return evidence.problems(evidence.apply_known_failures(checks, known, intermittent), known), known, intermittent
+
+    def test_the_record_of_the_candidate_turns_red_with_the_engine_that_repairs(self):
+        _, known, intermittent = self.candidate_verdict(70)
+        limit = [key for key, issue in known.items() if issue == "#4127"]
+        self.assertEqual(len(limit), 1)
+        self.assertEqual({*known.values(), *intermittent.values()}, {"#4127", "#4111", "#4113", "#3997", "#4093"})
+        self.assertEqual(self.candidate_verdict(70, *known, *intermittent)[0], [])
+        self.assertEqual(self.candidate_verdict(70, *known)[0], [])
+        self.assertEqual(self.candidate_verdict(71, *limit)[0], [])
+        self.assertEqual(len(self.candidate_verdict(71, *known, *intermittent)[0]), len(known) + len(intermittent) - 1)
+
+    def test_a_known_limit_that_starts_to_pass_is_a_problem(self):
+        problems = self.candidate_verdict(71)[0]
+        self.assertEqual(len(problems), 1)
+        self.assertTrue(problems[0].endswith("unexpected pass"), problems)
+
+    def test_verify_uses_the_engine_of_the_tested_app(self):
+        record = {"known_failures": {}, "before_engine": {"71": {"known_failures": {"link / opens": "#4113"}}}}
+        with tempfile.TemporaryDirectory() as directory:
+            shard = Path(directory) / "real-window-candidate-core-10-1"
+            shard.mkdir()
+            (shard / "results.json").write_text(json.dumps({
+                "checks": [{"case": "launch", "name": "opens", "status": evidence.PASS}]}), encoding="utf-8")
+            for engine, missing in ((70, 1), (71, 0)):
+                _, issues = verify_shards.verify_build(Path(directory), "candidate", ["core"], record, full_run=True,
+                                                       engine=engine)
+                self.assertEqual(len(issues), missing, issues)
+
     def test_verify_handles_absent_artifacts_directory(self):
         with tempfile.TemporaryDirectory() as directory:
             absent = Path(directory) / "does-not-exist"

@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 import plistlib
 import re
@@ -14,6 +15,28 @@ import subprocess
 
 UNKNOWN = "unknown"
 KEY_LIBS = ("AppKit", "SwiftUI", "Foundation", "libSystem")
+
+
+def engine_tag(pin: Path) -> str:
+    """The engine release that a pin.json names. The app carries the one it was built with."""
+    try:
+        return str(json.loads(pin.read_text(encoding="utf-8"))["releaseTag"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return UNKNOWN
+
+
+def engine_number(tag: str) -> int | None:
+    """70 for engine-157.0.8103.51-shaar.70. A test build has two more digits: 7150 belongs to engine 71."""
+    found = re.search(r"-shaar\.(\d+)$", tag)
+    if not found:
+        return None
+    number = int(found[1])
+    return number // 100 if number >= 1000 else number
+
+
+def tested_engine(build: dict | None) -> int | None:
+    """The engine number of a build that inspect_bundle described. None when it is not known."""
+    return engine_number(((build or {}).get("toolchain") or {}).get("engine", ""))
 
 
 def _run(command: list[str]) -> tuple[int, str, str]:
@@ -179,6 +202,7 @@ def inspect_bundle(app: Path) -> dict:
         "dt_xcode_build": helpers["dt_xcode_build"],
         "dt_sdk_build": helpers["dt_sdk_build"],
         "signing": signing,
+        "engine": engine_tag(app / "Contents/Resources/ChromiumEngine/pin.json"),
         "runner_macos": host["runner_macos"],
         "runner_macos_build": host["runner_macos_build"],
     }
@@ -208,6 +232,7 @@ def format_toolchain_lines(build: dict | None) -> list[tuple[str, str]]:
     rows: list[tuple[str, str]] = [
         ("Source", str(source)),
         ("Version", version_text),
+        ("Engine", str(tc.get("engine", UNKNOWN))),
         ("Runner macOS", runner_text),
         ("Build target", target_text),
         ("Linked frameworks", libs_text),

@@ -5,6 +5,7 @@
 import os
 import plistlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -15,6 +16,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts" / "release.sh"
 SIGNING = REPO / "scripts" / "release-signing.sh"
+REQUIREMENT = REPO / "Resources" / "Signing" / "Published.requirement"
 
 
 class ReleaseScriptOptionTests(unittest.TestCase):
@@ -150,6 +152,15 @@ class ReleaseScriptOptionTests(unittest.TestCase):
         self.assertIn("[[ $sign_identity == - ]] || return 0", helper)
         self.assertIn("com.apple.security.cs.disable-library-validation", helper)
         self.assertNotIn("disable-library-validation", SCRIPT.read_text())
+
+    def test_the_signed_app_is_compared_with_the_published_release_before_anything_is_sent(self):
+        source = SCRIPT.read_text()
+        check = source.index('assert_replaces_release "$app" "$published_requirement" || {')
+
+        self.assertLess(source.index('sign --entitlements "$app_entitlements" "$app"'), check)
+        self.assertLess(check, source.index("  notarize_and_staple "))
+        self.assertLess(check, source.index("gh release create"))
+        self.assertIn(f"published_requirement={REQUIREMENT.relative_to(REPO)}\n", source)
 
     def test_upload_checks_the_isolation_receipt_before_building(self):
         source = SCRIPT.read_text()
@@ -678,6 +689,54 @@ class ReleaseScriptOptionTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("signing identity not found", result.stderr)
         self.assertNotIn("Building engine bundle", result.stdout)
+
+
+class PublishedRequirementTests(unittest.TestCase):
+    """macOS keeps permissions only for an app that meets the requirement of the published one."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix="published-requirement-tests-")
+        self.addCleanup(temp.cleanup)
+        self.directory = Path(temp.name)
+        self.app = self.directory / "Shaar.app"
+        executable = self.app / "Contents" / "MacOS" / "Shaar"
+        executable.parent.mkdir(parents=True)
+        shutil.copy("/usr/bin/true", executable)
+        with (self.app / "Contents" / "Info.plist").open("wb") as file:
+            plistlib.dump({"CFBundleIdentifier": "com.arcusis.browser", "CFBundleExecutable": "Shaar"}, file)
+        subprocess.run(["codesign", "--force", "--sign", "-", self.app], check=True, capture_output=True)
+
+    def replaces_release(self, requirement):
+        return subprocess.run(
+            ["bash", "-c", f'set -euo pipefail; source "{SIGNING}"; assert_replaces_release "$1" "$2"', "_",
+             self.app, requirement],
+            capture_output=True, text=True, check=False,
+        )
+
+    def test_an_ad_hoc_app_does_not_replace_the_release(self):
+        result = self.replaces_release(REQUIREMENT)
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("failed to satisfy specified code requirement", result.stderr)
+
+    def test_an_app_that_meets_the_requirement_replaces_the_release(self):
+        requirement = self.directory / "identifier.requirement"
+        requirement.write_text('identifier "com.arcusis.browser"\n')
+
+        result = self.replaces_release(requirement)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_a_missing_requirement_is_not_a_pass(self):
+        self.assertNotEqual(self.replaces_release(self.directory / "missing").returncode, 0)
+
+    def test_the_recorded_requirement_names_the_app_its_certificate_type_and_team(self):
+        recorded = REQUIREMENT.read_text()
+
+        for part in ('identifier "com.arcusis.browser"', "anchor apple generic",
+                     "certificate leaf[field.1.2.840.113635.100.6.1.13]",
+                     "certificate leaf[subject.OU] = F9Z784RA6D"):
+            self.assertIn(part, recorded)
 
 
 if __name__ == "__main__":

@@ -662,6 +662,15 @@ class SafetyTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 install_build.download_candidate("owner/repository", 7, Path(directory))
 
+    def test_the_recorded_requirement_must_be_that_of_the_release(self):
+        recorded = install_build.REQUIREMENT.read_text().strip()
+        with patch.object(install_build.subprocess, "run") as codesign:
+            codesign.return_value.stdout = f"# designated => {recorded}\n"
+            install_build.require_recorded_requirement(Path("Shaar.app"))
+            codesign.return_value.stdout = '# designated => cdhash H"00"\n'
+            with self.assertRaisesRegex(SystemExit, "the release has cdhash"):
+                install_build.require_recorded_requirement(Path("Shaar.app"))
+
     def test_attempt_directories_sort_numerically(self):
         paths = [Path(f"ci-shipping-7-{n}/{install_build.CANDIDATE}") for n in (1, 10, 2, 9)]
         ordered = [path.parent.name for path in sorted(paths, key=install_build.attempt_number)]

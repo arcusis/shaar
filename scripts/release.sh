@@ -165,6 +165,7 @@ source scripts/engine-signing.sh
 source scripts/release-signing.sh
 signing_name="Developer ID Application: Arcusis LTD (F9Z784RA6D)"
 team_id="${TEAM_ID:-F9Z784RA6D}"
+published_requirement=Resources/Signing/Published.requirement
 notary_profile="${NOTARY_PROFILE:-shaar-notary}"
 sparkle_bin=build/swiftpm/default/artifacts/sparkle/Sparkle/bin
 out=build/release
@@ -285,6 +286,12 @@ echo '==> Verifying code signature'
 codesign --verify --deep --strict --verbose=2 "$app"
 echo "==> Asserting team $team_id and hardened runtime on all bundled code"
 assert_release_signed "$app" "$team_id" || { echo 'error: not all bundled code is release signed.' >&2; exit 1; }
+
+echo '==> Checking that macOS keeps the permissions of the published release'
+assert_replaces_release "$app" "$published_requirement" || {
+  echo "error: the app does not meet $published_requirement; an update would lose what people allowed." >&2
+  exit 1
+}
 
 notarize_and_staple() {
   echo "==> Notarizing $(basename "$1")"

@@ -25,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[2]
 BUILDS = ROOT / "Tests/RealWindowTests/builds.json"
 DEFAULT_META = ROOT / "build/real-window/install-meta.json"
 CANDIDATE = "Shaar-unsigned-candidate.zip"
+REQUIREMENT = ROOT / "Resources/Signing/Published.requirement"
 
 
 def gh(*arguments: str) -> str:
@@ -112,6 +113,19 @@ def install(package: Path, applications: Path) -> Path:
     return target
 
 
+def designated_requirement(app: Path) -> str:
+    """How macOS recognizes this app after an update."""
+    said = subprocess.run(["codesign", "-d", "-r-", app], check=True, capture_output=True, text=True).stdout
+    return next(line.split("designated => ", 1)[1] for line in said.splitlines() if "designated => " in line)
+
+
+def require_recorded_requirement(release: Path) -> None:
+    """release.sh compares a new app with the recorded requirement, so it must be that of the release."""
+    actual, recorded = designated_requirement(release), REQUIREMENT.read_text().strip()
+    if actual != recorded:
+        raise SystemExit(f"{REQUIREMENT.name} says {recorded}, the release has {actual}")
+
+
 def read_artifact_metadata(archive: Path) -> dict[str, str]:
     """Read optional metadata.json from the downloaded candidate artifact directory."""
     meta_path = archive.with_name("metadata.json")
@@ -163,6 +177,8 @@ def main() -> None:
                 meta["metadata"] = artifact_meta
         meta["sha256"] = sha256(package)
         installed = install(package, options.applications)
+        if "release" in build:
+            require_recorded_requirement(installed)
         write_install_meta(options.meta, meta)
         print(f"Installed {installed} from {source}")
 

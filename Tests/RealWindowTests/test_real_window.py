@@ -26,9 +26,9 @@ import evidence
 import run as runner
 import select_runs
 import site_server
-from scenarios import (clear_history, departures, dialogs, location_answers, multiple_windows, permissions,
-                       pip_return_cases, private_windows, public_sites, save_and_open, space_that_closes,
-                       upgrade_retention)
+from scenarios import (clear_history, clear_site_data, departures, dialogs, location_answers, multiple_windows,
+                       permissions, pip_return_cases, private_windows, public_sites, save_and_open,
+                       space_that_closes, upgrade_retention)
 
 
 class ScenarioListTests(unittest.TestCase):
@@ -335,6 +335,38 @@ class ScenarioHelperTests(unittest.TestCase):
         self.assertFalse(clear_history.is_empty("Page heron 10 recent pages", []))
         self.assertFalse(clear_history.is_empty("Page heron 0 recent pages", ["Page heron"]))
         self.assertTrue(clear_history.is_empty("History No matches 0 recent pages", ["Page heron"]))
+
+    def test_clear_site_data_handler_keeps_a_cookie_and_numbers_its_file(self):
+        site = site_server.Site()
+        self.addCleanup(site.server_close)
+        self.addCleanup(site.shutdown)
+        site.RequestHandlerClass = clear_site_data.KeptHandler
+        with urlopen(site.origin + "/keep?value=heron") as response:
+            cookie = response.headers["Set-Cookie"]
+        self.assertTrue(cookie.startswith("real_window_kept=heron; Max-Age=604800;"), cookie)
+        for headers, expected in (({}, None), ({"Cookie": "other=1; real_window_kept=heron"}, "heron")):
+            with urlopen(Request(site.origin + "/kept-cookie", headers=headers)) as response:
+                self.assertEqual(json.loads(response.read()), {"cookie": expected})
+        numbers = []
+        for _ in range(2):
+            with urlopen(site.origin + "/numbered-file") as response:
+                self.assertEqual(response.headers.get_all("Cache-Control"), ["max-age=604800"])
+                numbers.append(int(response.read()))
+        self.assertLess(numbers[0], numbers[1])
+
+    def test_clear_site_data_waits_for_the_answer_to_its_own_button(self):
+        def said(*texts):
+            frame = {"x": 0, "y": 0, "width": 100, "height": 20}
+            case = mock.MagicMock()
+            case.browser.desktop.tree.return_value = {"role": "AXApplication", "children": [
+                {"role": "AXStaticText", "value": text, "frame": frame} for text in texts]}
+            return clear_site_data.answer(case, "Clear Cache")
+
+        self.assertIsNone(said("Clear Cache…", "Clearing cache…", "Site data cleared."))
+        self.assertEqual(said("Site data cleared.", "Cache cleared."), "Cache cleared.")
+        for failure in ("Could not clear this profile's data. Try again.",
+                        "Shaar could not confirm that the data was cleared. It may still be clearing."):
+            self.assertEqual(said(failure), failure)
 
     def test_classify_unexpected_prompts_catches_bluetooth_and_microphone(self):
         self.assertEqual(permissions.classify_unexpected_prompts([]),

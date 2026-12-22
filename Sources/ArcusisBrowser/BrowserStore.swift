@@ -755,11 +755,15 @@ final class BrowserStore {
     for tab in space.tabs where !tab.isPinned { closeTab(tab.id) }
   }
 
+  func canDuplicateTabURL(_ url: URL) -> Bool {
+    NavigationInput.isWebURL(url) || (!isPrivate && NavigationInput.isLocalFileURL(url))
+  }
+
   @discardableResult
   func duplicateTab(_ id: UUID, in spaceID: UUID) -> UUID? {
     guard let space = session.spaces.first(where: { $0.id == spaceID }),
       let tab = space.tabs.first(where: { $0.id == id }),
-      NavigationInput.isWebURL(tab.url)
+      canDuplicateTabURL(tab.url)
     else { return nil }
     if session.selectedSpaceID != spaceID {
       session.selectSpace(spaceID)

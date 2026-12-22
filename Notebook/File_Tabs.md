@@ -26,4 +26,8 @@ Private windows reject `file:` URLs at the bridge boundary (`ChromiumPrivateBrow
 
 Tab open/transfer failure notices in `BrowserEngine` are scoped to the failing tab ID (`setTabNotice`/`clearTabNotice`) so they clear when switching away, closing, or opening the tab while window-level notices persist (#3993). Mid-load normal reload only restarts pending navigations for web URLs and `about:blank`, falling back to `reloadTabID` for local `file:` tabs (#3993).
 
+## Engine ABI and bridge routing
+
+Regular-window local file tabs open through `ARCShaarRuntime.openFileTabID:profileID:windowID:url:error:`, which calls the optional `shaar_tab_open_file` export (ABI minor 26+, Engine 69) after validating the URL with `ARCIsAllowedLocalFileURL` and rejecting private identities. Older engines (`abi_minor < 26` or symbol absent) fail with `SHAAR_UNSUPPORTED_CAPABILITY` with no fallback to `shaar_tab_open`. `BrowserEngine.openNativeTab(id:profile:url:)` shares this routing across regular tab materialization, window transfers, reopen-closed-tab, duplicate, profile reassignment, and failed/restarted reloads. External file drops are disabled in private windows (`BrowserExternalDrop`, `BrowserWindow`), and `ChromiumPrivateBrowsing.mm` rejects `file:` URLs. `LocalFileTabProbe` (`scripts/test-local-file-tabs.py`) verifies HTML, PDF, Unicode filenames, reload, duplicate, reopen, sleeping-tab wake, and private-window rejection against Engine 69+.
+
 Related: [[Dropped_File_Tab_Provenance]], [[Engine_MAS_Build]], [[Session_Durability]].

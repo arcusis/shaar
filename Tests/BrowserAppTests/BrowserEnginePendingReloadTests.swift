@@ -105,6 +105,8 @@ import Testing
       tabID.uuidString, fileURL.absoluteString, "example-3993.html", true, false, false)
 
     #expect(store.reloadTab(tabID))
+    #expect(runtime.openedFileURLs == [fileURL.absoluteString])
+    #expect(runtime.openedTabURLs.isEmpty)
     #expect(runtime.navigatedURLs.isEmpty)
     #expect(runtime.reloadedTabIDs == [tabID.uuidString])
   }
@@ -179,6 +181,8 @@ private final class OpenFailureRuntime: PendingReloadTestRuntimeBase {
 
 @MainActor
 private final class ReloadSpyRuntime: PendingReloadTestRuntimeBase {
+  var openedTabURLs: [String] = []
+  var openedFileURLs: [String] = []
   var navigatedURLs: [String] = []
   var reloadedTabIDs: [String] = []
 
@@ -189,6 +193,14 @@ private final class ReloadSpyRuntime: PendingReloadTestRuntimeBase {
   override func openTabID(
     _ tabID: String, profileID: String, windowID: String, url: String
   ) throws {
+    openedTabURLs.append(url)
+    tabOwners[tabID] = (windowID, profileID)
+  }
+
+  override func openFileTabID(
+    _ tabID: String, profileID: String, windowID: String, url: String
+  ) throws {
+    openedFileURLs.append(url)
     tabOwners[tabID] = (windowID, profileID)
   }
 

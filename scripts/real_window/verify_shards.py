@@ -22,7 +22,8 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from evidence import KNOWN_FAILURE, NOT_TESTED, PASS, Check, expected_failures, issue_for, markdown, problems, round_n
+from evidence import (FAILED_FULLSCREEN, FIRST_CLICK, KNOWN_FAILURE, NOT_TESTED, PASS, Check, expected_failures,
+                      issue_for, markdown, problems, round_n)
 from scenarios.public_sites import ENTERS, HOLDS, SITES
 from toolchain import UNKNOWN, format_toolchain_lines, tested_engine
 
@@ -30,6 +31,8 @@ from toolchain import UNKNOWN, format_toolchain_lines, tested_engine
 ROOT = Path(__file__).resolve().parents[2]
 BUILDS = ROOT / "Tests/RealWindowTests/builds.json"
 PACKAGE = ("source", "release", "run", "headSha", "headBranch", "sha256")
+# Only a case that went wrong has these, and it says so in another check as well.
+AFTER_A_FAILURE = (" runs to its end", FAILED_FULLSCREEN)
 
 
 def load_checks(path: Path) -> list[Check]:
@@ -86,14 +89,16 @@ def build_result(infos: list[dict], checks: list[Check], excused: dict[str, str 
             "known_failures": excused, "proven_sites": proven_sites(checks), "problems": issues}
 
 
-def missing_checks(released: list[Check], candidate: list[Check]) -> list[str]:
-    """What gave a result for the last release and is not even mentioned for the candidate.
+def compared_name(item: Check) -> str:
+    """Every scenario checks the first click, but the Mac loses some. One scenario of the candidate is enough."""
+    return FIRST_CLICK if item.name == FIRST_CLICK else round_n(item.key)
 
-    A case that runs to its end does not say so, thus only a stopped one has a check with that name.
-    """
-    present = {round_n(item.key) for item in candidate}
-    tested = {round_n(item.key) for item in released
-              if item.status != NOT_TESTED and not item.name.endswith(" runs to its end")}
+
+def missing_checks(released: list[Check], candidate: list[Check]) -> list[str]:
+    """What gave a result for the last release and is not even mentioned for the candidate."""
+    present = {compared_name(item) for item in candidate}
+    tested = {compared_name(item) for item in released
+              if item.status != NOT_TESTED and not any(text in item.name for text in AFTER_A_FAILURE)}
     return sorted(tested - present)
 
 

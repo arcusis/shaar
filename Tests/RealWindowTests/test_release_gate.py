@@ -20,6 +20,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/real_window"))
+import evidence
 from evidence import FAIL, KNOWN_FAILURE, NOT_TESTED, PASS, Check
 import release_gate as gate
 from scenarios import public_sites
@@ -396,6 +397,15 @@ class ResultFileTests(unittest.TestCase):
         status, result = self.verify(candidate_digests=("1", "2"))
         self.assertEqual(status, 1)
         self.assertEqual(result["builds"]["candidate"]["problems"], ["the shards did not test the same package"])
+
+    def test_only_checks_that_do_not_depend_on_chance_can_be_missing(self):
+        def click(scenario):
+            return Check(scenario, evidence.FIRST_CLICK, PASS)
+
+        released = [click("update"), Check("fullscreen", f"{evidence.FAILED_FULLSCREEN} (escape)", PASS),
+                    Check("update", "the scenario runs to its end", KNOWN_FAILURE), Check("update", "opens", PASS)]
+        self.assertEqual(verify_shards.missing_checks(released, [click("windows")]), ["update / opens"])
+        self.assertEqual(verify_shards.missing_checks(released, []), [evidence.FIRST_CLICK, "update / opens"])
 
     def test_a_failure_is_written_as_a_problem(self):
         self.assertEqual(verify_shards.build_result([], [Check("a", "b", FAIL)], {}, ["a / b: fail"])["problems"],

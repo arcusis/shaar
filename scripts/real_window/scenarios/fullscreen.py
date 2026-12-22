@@ -12,7 +12,7 @@ from urllib.parse import urlencode
 
 from browser import Browser
 from desktop import near_colour, same_frame, wait_until
-from evidence import Evidence
+from evidence import FAILED_FULLSCREEN, Evidence
 from steps import Case, run_cases
 
 
@@ -152,7 +152,7 @@ class FullscreenCase(Case):
         else:
             self.not_tested(f"the screen and the way out ({label})", "fullscreen had already ended")
             extra = [item["frame"] for item in self.browser.floating_windows()]
-            self.check(f"the failed fullscreen leaves no floating window ({label})", not extra, extra)
+            self.check(f"{FAILED_FULLSCREEN} ({label})", not extra, extra)
         return kept
 
     def refusal(self, since: float) -> list[str]:

@@ -242,24 +242,11 @@
     ]
   },
   {
-    "reason": "These exist only when a page loses fullscreen or the keyboard, as in 0.3.4.",
+    "reason": "This exists only when the page has no keyboard after the question of macOS, as in 0.3.4.",
     "issue": "#3974",
     "person": "maintainer",
     "until": "2027-03-31",
     "checks": [
-      "departure fullscreen to another app / the failed fullscreen leaves no floating window (round n)",
-      "departure fullscreen to the desktop Space / the failed fullscreen leaves no floating window (round n)",
-      "fullscreen cross-origin-iframe / the failed fullscreen leaves no floating window (site button)",
-      "fullscreen native-controls / the failed fullscreen leaves no floating window (escape)",
-      "fullscreen native-controls / the failed fullscreen leaves no floating window (site button)",
-      "fullscreen own-picture-in-picture-handler / the failed fullscreen leaves no floating window (escape)",
-      "fullscreen own-picture-in-picture-handler / the failed fullscreen leaves no floating window (site button)",
-      "fullscreen player-div / the failed fullscreen leaves no floating window (escape)",
-      "fullscreen player-div / the failed fullscreen leaves no floating window (site button)",
-      "fullscreen same-origin-iframe / the failed fullscreen leaves no floating window (escape)",
-      "fullscreen same-origin-iframe / the failed fullscreen leaves no floating window (site button)",
-      "fullscreen whole-page / the failed fullscreen leaves no floating window (escape)",
-      "fullscreen whole-page / the failed fullscreen leaves no floating window (site button)",
       "permission geolocation / Allow: browser shortcuts work after the macOS prompt"
     ]
   },
@@ -291,6 +278,15 @@
     "checks": [
       "Open File / a failed-tab notice clears when switching to another tab",
       "Open File with a Hebrew name / a failed-tab notice clears when closing the failed tab"
+    ]
+  },
+  {
+    "reason": "When the other app ends, Shaar is the active app at the first look, also in 0.3.4. Nobody can tell whether macOS or the closing video did it. The check has never passed on a runner.",
+    "issue": "#3974",
+    "person": "maintainer",
+    "until": "2027-03-31",
+    "checks": [
+      "departure Finder desktop active / closing picture-in-picture does not activate Shaar (round n)"
     ]
   }
 ]

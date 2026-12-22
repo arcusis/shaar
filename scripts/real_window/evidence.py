@@ -17,6 +17,8 @@ from toolchain import format_toolchain_lines
 PASS, FAIL, NOT_TESTED = "pass", "fail", "not tested"
 KNOWN_FAILURE, UNEXPECTED_PASS = "known failure", "unexpected pass"
 ROUND = re.compile(r"\bround \d+")
+FIRST_CLICK = "first-run setup closes on the first click that reaches the Mac"
+FAILED_FULLSCREEN = "the failed fullscreen leaves no floating window"
 MARKS = {PASS: "pass", FAIL: "**FAIL**", NOT_TESTED: "not tested",
          KNOWN_FAILURE: "fails, as known", UNEXPECTED_PASS: "**passes, listed as broken**"}
 

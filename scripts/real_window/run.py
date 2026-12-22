@@ -22,7 +22,8 @@ import traceback
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from browser import Browser
 from desktop import Desktop, DesktopError
-from evidence import Evidence, apply_known_failures, expected_failures, markdown, problems, write_report
+from evidence import (FIRST_CLICK, Evidence, apply_known_failures, expected_failures, markdown, problems,
+                      write_report)
 from select_runs import clicks_desktop_first
 from site_server import Site
 import toolchain
@@ -62,7 +63,7 @@ def judge_setup_clicks(name: str, browser: Browser, evidence: Evidence) -> None:
     lost = [item for item in browser.setup_clicks if not item["received"]]
     ignored = [item for item in browser.setup_clicks if item["received"] and not item["worked"]]
     if len(lost) < len(browser.setup_clicks):
-        evidence.check(name, "first-run setup closes on the first click that reaches the Mac", not ignored,
+        evidence.check(name, FIRST_CLICK, not ignored,
                        {"ignored by the app": ignored, "never counted by macOS": len(lost)})
 
 

@@ -634,23 +634,64 @@
       return question.window.frame.height
     }
 
-    /// Else "100" could read like another number.
-    @Test(arguments: ["b\u{353}\u{353}", "1\u{33C}\u{33C}\u{33C}", "b\u{345}\u{345}"])
-    func marksBelowALetterDoNotReachTheNextLine(marked: String) throws {
-      func picture(_ middle: String, _ last: String) throws -> NSBitmapImageRep {
-        let text = "111\n\(middle)\n\(last)"
-        let request = Samples.action(.fill, .send, target: AgentActionTarget(text: text))
+    /// Where two lines of a foreign text stand below each other.
+    enum Lines: CaseIterable {
+      case entered, wrapped, nameAboveFolder, folderBelowName
+
+      func request(_ marked: String, beside other: String) -> AgentSensitiveActionRequest {
+        let rest = String(repeating: "1", count: 48)
+        return switch self {
+        case .entered:
+          Samples.action(
+            .fill, .send, target: AgentActionTarget(text: "\(other)\n\(marked)\n\(other)"))
+        case .wrapped:
+          Samples.action(
+            target: AgentActionTarget(
+              role: "button", label: "\(other)\(rest) \(marked)\(rest) \(other)\(rest)"))
+        case .nameAboveFolder: Self.upload("/\(other)/\(marked)")
+        case .folderBelowName: Self.upload("/\(marked)/\(other)")
+        }
+      }
+
+      private static func upload(_ path: String) -> AgentSensitiveActionRequest {
+        Samples.action(
+          .upload, .fileUpload, files: [AgentApprovalFileItem(path: path, byteSize: 42_500)])
+      }
+    }
+
+    /// Else "100" could read like another number. An ordinary display needs more room than a Retina
+    /// display, because it draws the edge of a letter into the next row.
+    @Test(
+      arguments: Lines.allCases,
+      ["1\u{33C}\u{33C}\u{33C}", "b\u{353}\u{353}", "b\u{345}\u{345}", "\u{E1B}\u{E37}\u{E49}"])
+    func marksStayAwayFromTheLinesAroundThem(lines: Lines, marked: String) throws {
+      let letter = String(marked.unicodeScalars.prefix(1))
+      func question(_ middle: String, _ other: String) throws -> NSView {
+        let request = lines.request(middle, beside: other)
         #expect(request.missing == 0)
         let question = shown(.action(request))
         question.layOut()
-        return try question.picture()
+        return try #require(question.window.contentView)
       }
-      let letter = String(marked.unicodeScalars.prefix(1))
-      let plain = try picture(letter, "111 111")
-      let digits = plain.rows(thatDifferFrom: try picture(letter, "777 777"))
-      let marks = plain.rows(thatDifferFrom: try picture(marked, "111 111"))
-      #expect(!digits.isEmpty && !marks.isEmpty)
-      #expect(digits.isDisjoint(with: marks), "digits \(digits.sorted()), marks \(marks.sorted())")
+      let views = try [question(letter, "1"), question(letter, "7"), question(marked, "1")]
+      for scale in [1.0, 2.0] {
+        let pictures = try views.map { try VisualCapture.bitmap(of: $0, scale: scale) }
+        let digits = pictures[0].rows(thatDifferFrom: pictures[1])
+        let marks = pictures[0].rows(thatDifferFrom: pictures[2])
+        let gap = try #require(
+          digits.flatMap { digit in marks.map { abs($0 - digit) - 1 } }.min())
+        #expect(Double(gap) >= 2 * scale, "\(gap) empty rows at \(scale)x")
+      }
+    }
+
+    /// An address can have several lines too, but its letters are written so that none has a mark.
+    @Test(arguments: [true, false]) func anAddressHasNoMarks(isComplete: Bool) throws {
+      let mark = "1\u{33C}\u{33C}"
+      let url = try #require(URL(string: "https://\(mark).example.test/\(mark)?\(mark)#\(mark)"))
+      let address = AgentShownAddress(url, isComplete: isComplete)
+      let shown = try #require(address.site) + #require(address.rest)
+      let foreign = shown.filter { !$0.isASCII }
+      #expect(foreign.isEmpty, "\(shown)")
     }
 
     /// "Delete" alone does not say which mail.

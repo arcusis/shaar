@@ -22,9 +22,9 @@ enum VisualCapture {
     return bitmap
   }
 
-  /// Draws the view into memory.
+  /// Draws the view into memory. An ordinary display has a scale of 1, a Retina display one of 2.
   @MainActor
-  static func bitmap(of host: NSView) throws -> NSBitmapImageRep {
+  static func bitmap(of host: NSView, scale: CGFloat = scale) throws -> NSBitmapImageRep {
     let bounds = host.bounds
     guard
       let bitmap = NSBitmapImageRep(

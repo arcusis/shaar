@@ -395,14 +395,17 @@
     let lines: [String]
     let texts: AgentApprovalTexts
 
+    /// Marks below a letter would reach the next line without this room, first on a display that is
+    /// not a Retina display. `AgentEnteredText` limits how far they may reach.
+    private static let room: CGFloat = 6
+
     var body: some View {
-      VStack(alignment: .leading, spacing: 2) {
+      VStack(alignment: .leading, spacing: Self.room) {
         ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
           Text(line).accessibilityLabel(texts.readOut(line))
         }
       }
-      // Marks below a letter would reach the next line without this room.
-      .lineSpacing(3)
+      .lineSpacing(Self.room)
       .fixedSize(horizontal: false, vertical: true)
       .writingDirection(strategy: .contentBased)
       .padding(.horizontal, 8)

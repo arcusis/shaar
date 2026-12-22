@@ -756,6 +756,37 @@ class PipelineGateTests(unittest.TestCase):
         self.assertEqual(GATE.advisory_stages(" engine, ,visuals "), {"engine", "visuals"})
         self.assertEqual(GATE.advisory_stages(None), set())
 
+    def run_gate(self, needs, advisory):
+        """The exit status, the log and the summary of the gate for a full run."""
+        with tempfile.TemporaryDirectory() as directory:
+            summary = Path(directory) / "summary"
+            environment = {"CI_NEEDS": json.dumps(needs), "CI_FULL": "true", "CI_NIGHTLY": "false",
+                           "CI_ADVISORY_STAGES": advisory, "GITHUB_STEP_SUMMARY": str(summary)}
+            with patch.dict(os.environ, environment, clear=True), patch("sys.stdout", io.StringIO()) as log:
+                status = GATE.main()
+            return status, log.getvalue(), summary.read_text()
+
+    def test_advisory_stage_that_did_not_pass_is_a_warning(self):
+        for result in ("failure", "cancelled", "skipped"):
+            with self.subTest(result=result):
+                needs = self.results()
+                needs["engine"]["result"] = result
+                status, log, summary = self.run_gate(needs, "engine,visuals")
+                self.assertEqual(status, 0)
+                self.assertRegex(log, rf"\A::warning title=[^:]+::engine: {result}\..*\n\Z")
+                self.assertIn(f"[!WARNING]\n> Not passed, but not blocking: engine: {result}\n", summary)
+                self.assertNotIn("All selected stages passed", summary)
+
+    def test_gate_warns_of_nothing_without_a_failed_advisory_stage(self):
+        status, log, summary = self.run_gate(self.results(), "engine,visuals")
+        self.assertEqual((status, log), (0, ""))
+        self.assertNotIn("WARNING", summary)
+        blocked = self.results()
+        blocked["build"]["result"] = "failure"
+        status, log, summary = self.run_gate(blocked, "engine,build")
+        self.assertEqual((status, log), (1, "build: failure\n"))
+        self.assertNotIn("WARNING", summary)
+
     def test_core_stages_can_never_be_advisory(self):
         for stage in ("fast", "dependency-review", "codeql", "build", "private-window"):
             with self.subTest(stage=stage):

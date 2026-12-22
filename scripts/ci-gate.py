@@ -5,6 +5,7 @@
 
 """Fail the stable required check on failed, cancelled or unexpectedly skipped stages."""
 
+from functools import partial
 import json
 import os
 import sys
@@ -96,20 +97,27 @@ def main() -> int:
             print(f"CI required gate: {name} must be 'true' or 'false'", file=sys.stderr)
             return 2
 
-    errors = gate_errors(needs, os.environ["CI_FULL"] == "true", os.environ["CI_NIGHTLY"] == "true",
-                         os.environ.get("CI_WEBSITE") == "true",
-                         os.environ.get("CI_BROWSING") == "true",
-                         os.environ.get("CI_SHIPPING_GUARD") == "true",
-                         advisory_stages(os.environ.get("CI_ADVISORY_STAGES")),
-                         os.environ.get("CI_QUEUE_VERIFIED") == "true")
+    advisory = advisory_stages(os.environ.get("CI_ADVISORY_STAGES"))
+    problems = partial(gate_errors, needs, os.environ["CI_FULL"] == "true", os.environ["CI_NIGHTLY"] == "true",
+                       os.environ.get("CI_WEBSITE") == "true",
+                       os.environ.get("CI_BROWSING") == "true",
+                       os.environ.get("CI_SHIPPING_GUARD") == "true",
+                       queue_verified=os.environ.get("CI_QUEUE_VERIFIED") == "true")
+    errors = problems(advisory=advisory)
+    warnings = [problem for problem in problems() if problem not in errors]
     with output_file(Path(os.environ["GITHUB_STEP_SUMMARY"])).open("a") as output:
-        output.write("### CI required\n\n| Stage | Result |\n| --- | --- |\n")
+        output.write("### CI required\n\n")
+        if warnings:
+            output.write("> [!WARNING]\n> Not passed, but not blocking: " + ", ".join(warnings) + "\n\n")
+        output.write("| Stage | Result |\n| --- | --- |\n")
         for name, item in sorted(needs.items()):
             output.write(f"| {name} | {item['result']} |\n")
-        advisory = advisory_stages(os.environ.get("CI_ADVISORY_STAGES"))
         if advisory:
             output.write("\nAdvisory (reported, not blocking): " + ", ".join(sorted(advisory)) + "\n")
-        output.write("\n" + ("\n".join(errors) if errors else "All selected stages passed.") + "\n")
+        passed = "All blocking stages passed." if warnings else "All selected stages passed."
+        output.write("\n" + ("\n".join(errors) or passed) + "\n")
+    for warning in warnings:
+        print(f"::warning title=Advisory stage did not pass::{warning}. It does not block, so read its log.")
     for error in errors:
         print(error)
     return int(bool(errors))

@@ -15,6 +15,8 @@
     case profileIsOff
     /// The user said something else before this could be saved.
     case takenBack
+    /// The permission to change ended meanwhile, for example in another copy of Shaar.
+    case permissionIsGone
   }
 
   /// In which profiles AI control is on, what agents may do there, and which ones the user stopped.
@@ -61,6 +63,24 @@
         (entry.approvals + untilQuit).contains {
           $0.key == approval.key && !approval.level.satisfies($0.level)
         }
+      }
+
+      func isStopped(_ approval: AgentApproval) -> Bool {
+        entry.stops.contains { $0.covers(approval) }
+      }
+
+      /// What an edit makes of a permission as it is now. The one of a stopped agent does not count.
+      func edited(
+        _ key: AgentApprovalKey, _ level: AgentPermissionLevel?, _ lifetime: AgentApprovalLifetime?
+      ) throws -> AgentApproval {
+        guard var approval = (entry.approvals + untilQuit).first(where: { $0.key == key }),
+          !isStopped(approval)
+        else {
+          throw AgentControlStoreError.permissionIsGone
+        }
+        approval.level = level ?? approval.level
+        approval.lifetime = lifetime ?? approval.lifetime
+        return approval
       }
 
       /// The user says no now.
@@ -206,8 +226,8 @@
     private func approvals(ofStoppedAgents wantsStopped: Bool) -> [AgentApproval] {
       memory.withLock { memory in
         (memory.entry.approvals + memory.untilQuit).filter { approval in
-          let isStopped = memory.entry.stops.contains { $0.covers(approval) }
-          return isStopped == wantsStopped && memory.isOn(in: approval.profileID)
+          memory.isStopped(approval) == wantsStopped && memory.isOn(in: approval.profileID)
+            && !memory.waiting.values.contains { $0.lowers(approval) }
         }
       }
     }
@@ -215,13 +235,29 @@
     /// Replaces an earlier permission of the same agent in the same profile.
     func allow(_ approval: AgentApproval) throws {
       let lasts = approval.lifetime == .always
-      guard !lasts || approval.peerKey == ourTool else {
-        throw AgentControlStoreError.onlyForOurTool
-      }
-      guard !lasts || keepsPermissions else {
-        throw AgentControlStoreError.permissionsEndWithShaar
-      }
+      if lasts { try requireMayStay(approval.peerKey) }
       try inTurn(.allow(approval)) { try allowInTurn(approval, lasts: lasts, id: $0) }
+    }
+
+    /// Changes a permission as it is saved now. One that ended meanwhile does not come back.
+    func edit(
+      _ key: AgentApprovalKey, level: AgentPermissionLevel? = nil,
+      lifetime: AgentApprovalLifetime? = nil
+    ) throws {
+      if lifetime == .always { try requireMayStay(key.peerKey) }
+      let edit = AgentControlChange.edit(key, level: level, lifetime: lifetime)
+      do {
+        try change(edit)
+      } catch let problem as AgentControlProblem {
+        // Less is also a no. It counts even if it cannot be saved.
+        if approvals().contains(where: edit.lowers) { try? forget(key) }
+        throw problem
+      }
+    }
+
+    private func requireMayStay(_ agent: AgentPeerKey) throws {
+      guard agent == ourTool else { throw AgentControlStoreError.onlyForOurTool }
+      guard keepsPermissions else { throw AgentControlStoreError.permissionsEndWithShaar }
     }
 
     private func allowInTurn(_ approval: AgentApproval, lasts: Bool, id: UUID) throws {
@@ -349,8 +385,17 @@
     private func finish(
       _ yes: UUID?, in memory: inout Memory, mayWrite: Bool
     ) throws -> Bool {
-      let change = yes.flatMap { memory.waiting[$0] }
-      var (saved, entry) = try next(after: change, in: &memory)
+      var change = yes.flatMap { memory.waiting[$0] }
+      var (saved, entry) = try next(in: &memory)
+      if case .edit(let key, let level, let lifetime) = change {
+        change = .allow(try memory.edited(key, level, lifetime))
+      }
+      let allowed = change?.allowed
+      if let allowed, allowed.lifetime == .untilQuit {
+        entry.apply(.forget(allowed.key))
+      } else if let change {
+        entry.apply(change)
+      }
       if saved == nil ? !entry.isEmpty : entry != saved {
         guard mayWrite else { return false }
         entry.countUp()
@@ -362,8 +407,9 @@
       memory.unsaved = []
       memory.wasWithoutLock = false
       try? earlierPlace?.remove()
-      if case .allow(let approval) = change {
-        memory.untilQuit.removeAll { $0.key == approval.key }
+      if let allowed {
+        memory.untilQuit.removeAll { $0.key == allowed.key }
+        if allowed.lifetime == .untilQuit { memory.untilQuit.append(allowed) }
       }
       try removeMark(in: &memory)
       return true
@@ -389,7 +435,7 @@
 
     /// What is saved now, and what should be.
     private func next(
-      after yes: AgentControlChange?, in memory: inout Memory
+      in memory: inout Memory
     ) throws(AgentControlProblem) -> (saved: AgentControlEntry?, entry: AgentControlEntry) {
       do {
         let saved = try read(notOlderThan: memory.entry)
@@ -410,7 +456,6 @@
           memory.accept(entry)
         }
         memory.problem = nil
-        if let yes { entry.apply(yes) }
         return (saved, entry)
       } catch {
         memory.problem = error

@@ -1,0 +1,155 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import AppKit
+import SwiftUI
+
+/// A page in a window that is never on a screen, read the way a screen reader reads it.
+///
+/// Do not press what opens a menu or a question. macOS would put that on the screen.
+@MainActor final class UnseenPage {
+  struct Element {
+    fileprivate let node: any NSAccessibilityProtocol
+    let role: NSAccessibility.Role?
+    let text: String
+    let identifier: String?
+    let isEnabled: Bool
+    /// In points from the lower left corner of the page.
+    let frame: NSRect
+
+    @MainActor var value: Any? { node.accessibilityValue() }
+    @MainActor var isOn: Bool { (value as? NSNumber)?.boolValue == true }
+  }
+
+  private static let assistiveAccess = NSAccessibility.Attribute(
+    rawValue: "AXEnhancedUserInterface")
+  /// The sizes of text in Settings with the height of one line.
+  private static let fonts: [(size: CGFloat, line: CGFloat)] = [(13, 16), (11, 14), (10, 13)]
+
+  let host: NSView
+  private let window: NSWindow
+
+  init(_ view: some View, size: NSSize, appearance: NSAppearance.Name = .aqua) {
+    // SwiftUI describes its elements only while something asks for them.
+    NSApplication.shared.accessibilitySetValue(true, forAttribute: Self.assistiveAccess)
+    window = NSWindow(
+      contentRect: NSRect(origin: .zero, size: size), styleMask: [], backing: .buffered,
+      defer: false)
+    window.isReleasedWhenClosed = false
+    window.appearance = NSAppearance(named: appearance)
+    host = NSHostingView(rootView: view)
+    window.contentView = host
+    host.frame = NSRect(origin: .zero, size: size)
+    settle()
+  }
+
+  func close() {
+    window.contentView = nil
+    window.close()
+    NSApplication.shared.accessibilitySetValue(false, forAttribute: Self.assistiveAccess)
+  }
+
+  func settle() {
+    host.layoutSubtreeIfNeeded()
+    window.displayIfNeeded()
+    RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+    host.layoutSubtreeIfNeeded()
+  }
+
+  // MARK: - Reading
+
+  var elements: [Element] { elements(below: host) }
+
+  var texts: [String] {
+    elements.filter { $0.role == .staticText || $0.role?.rawValue == "AXHeading" }.map(\.text)
+  }
+
+  func has(_ text: String) -> Bool { texts.contains(text) }
+
+  func button(_ text: String) -> Element? {
+    elements.first { $0.role == .button && $0.text == text }
+  }
+
+  func element(_ identifier: String) -> Element? {
+    elements.first { $0.identifier == identifier }
+  }
+
+  func press(_ element: Element) {
+    // A switch answers "no" and changes all the same.
+    _ = element.node.accessibilityPerformPress()
+    settle()
+  }
+
+  private func elements(below parent: Any) -> [Element] {
+    guard let node = Self.node(parent) else { return [] }
+    let children = (node.accessibilityChildren() ?? []).flatMap(elements(below:))
+    let label = node.accessibilityLabel() ?? ""
+    let text = label.isEmpty ? node.accessibilityValue() as? String ?? "" : label
+    return [
+      Element(
+        node: node, role: node.accessibilityRole(), text: text,
+        identifier: node.accessibilityIdentifier(), isEnabled: node.isAccessibilityEnabled(),
+        frame: window.convertFromScreen(node.accessibilityFrame()))
+    ] + children
+  }
+
+  /// The elements of SwiftUI have all the methods, but do not declare the protocol.
+  private static func node(_ element: Any) -> (any NSAccessibilityProtocol)? {
+    if let node = element as? any NSAccessibilityProtocol { return node }
+    let object = element as AnyObject
+    guard object.responds(to: #selector(NSAccessibilityProtocol.accessibilityChildren)) else {
+      return nil
+    }
+    return unsafeBitCast(object, to: (any NSAccessibilityProtocol).self)
+  }
+
+  // MARK: - What a user could not read
+
+  /// Texts that have less room than they need, and everything that reaches over the edge.
+  var cutOffTexts: [String] {
+    let visible = elements.filter { !$0.text.isEmpty }
+    let outside = visible.filter { !host.bounds.insetBy(dx: -1, dy: -1).contains($0.frame) }
+    let cramped = visible.filter {
+      $0.role == .staticText && !Self.fits($0.text, in: $0.frame.size)
+    }
+    return (outside + cramped).map(\.text)
+  }
+
+  static func fits(_ text: String, in room: NSSize) -> Bool {
+    let possible = fonts.filter { font in
+      let lines = room.height / font.line
+      return lines > 0.9 && abs(lines - lines.rounded()) * font.line <= 1
+    }
+    return (possible.isEmpty ? [fonts[2]] : possible).contains { font in
+      let needed = (text as NSString).boundingRect(
+        with: NSSize(width: room.width + 2, height: .greatestFiniteMagnitude),
+        options: .usesLineFragmentOrigin, attributes: [.font: NSFont.systemFont(ofSize: font.size)])
+      return needed.height <= room.height + 3
+    }
+  }
+
+  /// Texts whose place in the picture has only one color.
+  func invisibleTexts(in picture: NSBitmapImageRep) -> [String] {
+    elements.filter { $0.role == .staticText && !Self.isDrawn(at: $0.frame, in: picture) }
+      .map(\.text)
+  }
+
+  private static func isDrawn(at frame: NSRect, in picture: NSBitmapImageRep) -> Bool {
+    guard let bytes = picture.bitmapData else { return false }
+    let place = NSRect(
+      x: frame.minX, y: CGFloat(picture.pixelsHigh) - frame.maxY, width: frame.width,
+      height: frame.height
+    ).integral.intersection(
+      NSRect(x: 0, y: 0, width: picture.pixelsWide, height: picture.pixelsHigh))
+    guard !place.isEmpty else { return false }
+    var (darkest, brightest) = (UInt8.max, UInt8.min)
+    for y in Int(place.minY)..<Int(place.maxY) {
+      for x in Int(place.minX)..<Int(place.maxX) {
+        let green = bytes[y * picture.bytesPerRow + x * picture.samplesPerPixel + 1]
+        (darkest, brightest) = (min(darkest, green), max(brightest, green))
+      }
+    }
+    return brightest > darkest && brightest - darkest > 40
+  }
+}

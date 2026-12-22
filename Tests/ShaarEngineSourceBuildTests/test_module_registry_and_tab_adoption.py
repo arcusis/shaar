@@ -50,7 +50,7 @@ class ModuleRegistryAndTabAdoptionTests(unittest.TestCase):
         adopt_end = lifecycle.index("void RegisterEngineRequestedWindowHandler() {", adopt_start)
         adopt_body = lifecycle[adopt_start:adopt_end]
 
-        self.assertIn("content::WebContents::FromRenderFrameHost(contents->GetOpener())", adopt_body)
+        self.assertIn("FindOpenerContents(browser->GetTabStripModel(), contents)", adopt_body)
         self.assertIn("browser->GetTabStripModel()->GetActiveWebContents()", adopt_body)
         self.assertIn("same_window_opener", adopt_body)
 

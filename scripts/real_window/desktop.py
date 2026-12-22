@@ -1,0 +1,340 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""The screen, mouse and keyboard of a logged-in Mac, through the compiled desktop.swift helper."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator
+import contextlib
+import json
+import os
+from pathlib import Path
+import select
+import subprocess
+import time
+
+
+HELPER_SOURCE = Path(__file__).with_name("desktop.swift")
+KEYS = {
+    "return": 36, "tab": 48, "space": 49, "backspace": 51, "escape": 53, "a": 0, "f": 3, "l": 37, "q": 12, "t": 17,
+    "w": 13, "g": 5, "h": 4, "j": 38, "n": 45, "o": 31, "p": 35, "r": 15, "s": 1, "0": 29, "=": 24, "-": 27,
+    "end": 119, "down": 125, "2": 19, "i": 34, "`": 50, "comma": 43, "m": 46, "left": 123, "right": 124, "[": 33,
+    "y": 16, "u": 32, "v": 9,
+}
+
+Moves = list[tuple[int, int]]
+PROMPT_OWNERS = ("UserNotificationCenter", "CoreServicesUIAgent", "universalAccessAuthWarn")
+REFUSALS = ("Don\u2019t Allow", "Don't Allow", "Deny", "Cancel")
+
+
+class DesktopError(RuntimeError):
+    """macOS refused the request, so nothing can be concluded about the app."""
+
+
+def require_hosted_runner() -> None:
+    """Settings of macOS may change on a Mac that is deleted after the run, and on no other."""
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        raise DesktopError("Settings of macOS are changed on GitHub Actions only")
+
+
+def wait_until(condition: Callable, timeout: float, interval: float = 0.1):
+    """The condition's first true value, or its last value once the time is up."""
+    deadline = time.monotonic() + timeout
+    while True:
+        value = condition()
+        if value or time.monotonic() >= deadline:
+            return value
+        time.sleep(interval)
+
+
+def center(frame: dict) -> tuple[float, float]:
+    return frame["x"] + frame["width"] / 2, frame["y"] + frame["height"] / 2
+
+
+def same_frame(first: dict, second: dict, tolerance: float = 2) -> bool:
+    return all(abs(first[key] - second[key]) <= tolerance for key in ("x", "y", "width", "height"))
+
+
+def near_colour(pixel: list[int], wanted: tuple[float, float, float], tolerance: float) -> bool:
+    return len(pixel) == 3 and all(abs(got - want) <= tolerance for got, want in zip(pixel, wanted))
+
+
+def overlap(first: dict, second: dict) -> bool:
+    """Whether two frames have a part in common. Frames that only touch do not."""
+    return (first["x"] < second["x"] + second["width"] and second["x"] < first["x"] + first["width"]
+            and first["y"] < second["y"] + second["height"] and second["y"] < first["y"] + first["height"])
+
+
+def walk(node: dict) -> Iterator[dict]:
+    yield node
+    for child in node.get("children", []):
+        yield from walk(child)
+
+
+def static_text(node: dict) -> str:
+    """What a dialog says, without the names of its buttons."""
+    said = (item.get("value") or item.get("title") or "" for item in walk(node) if item.get("role") == "AXStaticText")
+    return " ".join(text for text in said if text)
+
+
+class Desktop:
+    def __init__(self, build_directory: Path):
+        build_directory.mkdir(parents=True, exist_ok=True)
+        self.helper = build_directory / "desktop"
+        subprocess.run(["swiftc", "-O", "-swift-version", "5", "-o", self.helper, HELPER_SOURCE], check=True)
+
+    def before_key(self) -> None:
+        """Nothing. A case can put its own step here, such as answering a question of macOS."""
+
+    def call(self, *arguments: object):
+        done = subprocess.run([self.helper, *map(str, arguments)], capture_output=True, text=True, timeout=60)
+        if done.returncode:
+            raise DesktopError(f"{arguments[0]}: {done.stderr.strip()}")
+        return json.loads(done.stdout) if done.stdout else None
+
+    def session(self) -> dict:
+        return self.call("session")
+
+    def reduces_motion(self) -> bool:
+        """Whether macOS tells apps that start now to reduce motion."""
+        return self.call("reduce-motion")["on"]
+
+    def modifiers(self) -> dict[str, list[str]]:
+        """Modifier keys currently reported as held by macOS HID and combined session state."""
+        return self.call("modifiers")
+
+    def assert_no_modifiers(self, when: str) -> None:
+        """Fails loudly if macOS still reports any modifier key held."""
+        state = self.modifiers()
+        if not isinstance(state, dict) or not {"hid", "combined"}.issubset(state):
+            raise DesktopError(f"Unexpected modifier state {when}: {state!r}")
+        held: dict[str, list[str]] = {}
+        for source in ("hid", "combined"):
+            keys = state[source]
+            if not isinstance(keys, list):
+                raise DesktopError(f"Unexpected modifier state {when}: {state!r}")
+            if keys:
+                held[source] = sorted(str(key) for key in keys)
+        if held:
+            raise DesktopError(f"Modifier keys still held {when}: {held}")
+
+    def screen(self) -> dict:
+        return self.session()["screens"][0]["frame"]
+
+    def visible_area(self) -> dict:
+        """The screen without the menu bar and the Dock."""
+        return self.session()["screens"][0]["visible"]
+
+    def windows(self, pid: int | None = None) -> list[dict]:
+        """Windows on screen, front to back."""
+        return [item for item in self.call("windows") if pid is None or item["pid"] == pid]
+
+    def click(self, x: float, y: float, count: int = 1) -> None:
+        self.call("click", x, y, count)
+
+    @contextlib.contextmanager
+    def prepared_click(self, x: float, y: float) -> Iterator[Callable]:
+        """Moves the pointer there at once and yields the click, which then comes without a delay."""
+        with subprocess.Popen([self.helper, "click-when-told", str(x), str(y)], text=True,
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE) as helper:
+            if helper.stdout.readline() != "ready\n":
+                raise DesktopError("The click could not be prepared")
+
+            def click() -> None:
+                helper.stdin.write("click\n")
+                helper.stdin.flush()
+
+            yield click
+        if helper.returncode:
+            raise DesktopError("The prepared click failed")
+
+    def right_click(self, x: float, y: float) -> None:
+        self.call("right-click", x, y)
+        time.sleep(0.6)  # The menu opens.
+
+    def shift_click(self, x: float, y: float) -> None:
+        self.call("shift-click", x, y)
+
+    def click_and_key(self, x: float, y: float, name: str, modifiers: str = "") -> None:
+        """Presses the shortcut at the moment the click ends."""
+        self.call("click-key", x, y, KEYS[name], modifiers)
+
+    def move(self, x: float, y: float) -> None:
+        self.call("move", x, y)
+
+    def counted_click(self, control: str, x: float, y: float) -> dict:
+        """One click, with what macOS counted around it and whether it holds the button afterwards."""
+        before = self.call("click-counts")
+        self.click(x, y)
+        return {"control": control, "before": before, "after": self.call("click-counts"),
+                "buttonDown": self.button_down()}
+
+    def received(self, click: dict) -> bool:
+        """Whether macOS has counted the press and the release of this click by now."""
+        before, now = click["before"]["hid"], self.call("click-counts")["hid"]
+        return now["down"] > before["down"] and now["up"] > before["up"]
+
+    def button_down(self) -> bool:
+        """Whether macOS thinks the left mouse button is held."""
+        return self.call("button")["down"]
+
+    def release(self) -> None:
+        """Lets go of the left mouse button where the pointer is."""
+        self.call("release")
+
+    def stacks(self, pid: int) -> str:
+        """What the app's threads are doing, for a report about an app that does not react."""
+        result = subprocess.run(["sudo", "-n", "sample", str(pid), "1", "-mayDie", "-file", "/dev/stdout"],
+                                capture_output=True, text=True, timeout=60)
+        return result.stdout or result.stderr
+
+    def drag(self, start: tuple[float, float], target: tuple[float, float], during: Callable | None = None) -> None:
+        """Calls during while the button is down and the pointer rests on the target."""
+        command = [self.helper, "drag", *map(str, (*start, *target))]
+        with self._hand([*command, "hold"] if during else command) as hand:
+            if during:
+                ready, _, _ = select.select([hand.stdout], [], [], 15)
+                line = hand.stdout.readline() if ready else ""
+                if line.strip() != "held":
+                    raise DesktopError(f"drag: helper did not reach hold state ({line!r})")
+                during()
+                hand.stdin.close()
+            if hand.wait(30):
+                raise DesktopError("drag: the system refused the input")
+
+    def drag_then_key(self, start: tuple[float, float], target: tuple[float, float], name: str, modifiers: str) -> dict:
+        """Presses the shortcut 0.1 seconds after the drop. Returns when the button went up and the key went down."""
+        return self._drag_and_tell("drag-key", *start, *target, KEYS[name], modifiers)
+
+    def drag_and_watch(self, start: tuple[float, float], target: tuple[float, float], pid: int, *labels: str) -> dict:
+        """Notes for one second after the drop which of the app's buttons with these labels are selected."""
+        return self._drag_and_tell("drag-watch", *start, *target, pid, *labels)
+
+    def _drag_and_tell(self, *arguments: object) -> dict:
+        with self._hand([self.helper, *map(str, arguments)]) as hand:
+            said, _ = hand.communicate(timeout=60)
+            if hand.returncode:
+                raise DesktopError(f"{arguments[0]}: the system refused the input")
+        return json.loads(said)
+
+    @contextlib.contextmanager
+    def _hand(self, command: list) -> Iterator[subprocess.Popen]:
+        """A helper that holds the mouse button. When the drag fails, it ends and the button is let go."""
+        hand = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        try:
+            yield hand
+        except BaseException:
+            if hand.poll() is None:
+                hand.terminate()
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    hand.wait(5)
+            with contextlib.suppress(DesktopError):
+                self.release()
+            raise
+        finally:
+            hand.stdin.close()
+            hand.stdout.close()
+
+    def scroll(self, x: float, y: float, pixels: int) -> None:
+        """A negative amount moves down the page."""
+        self.call("scroll", x, y, pixels)
+
+    def trackpad(self, x: float, y: float, *gestures: tuple[Moves, Moves]) -> None:
+        """Gestures without a pause between them: the moves of two fingers, and the glide after they lift."""
+        self.call("trackpad", x, y, *(",".join(f"{dx}:{dy}" for dx, dy in moves)
+                                      for gesture in gestures for moves in gesture))
+
+    def key(self, name: str, modifiers: str = "") -> None:
+        self.before_key()
+        self.call("key", KEYS[name], modifiers)
+
+    def keys(self, names: tuple[str, ...], modifiers: str, pause: int) -> None:
+        """Presses the keys with only this many milliseconds between them."""
+        self.before_key()
+        self.call("keys", modifiers, pause, *(KEYS[name] for name in names))
+
+    def hold_control(self, *names: str) -> None:
+        """Presses the keys in turn while Control stays down, then lets go of Control."""
+        self.call("hold-control", *(KEYS[name] for name in names))
+
+    def hold_command(self, *names: str) -> None:
+        """The same with Command, as for changing the app with Command-Tab."""
+        self.call("hold-command", *(KEYS[name] for name in names))
+
+    def type(self, text: str) -> None:
+        self.before_key()
+        self.call("type", text)
+
+    def activate(self, pid: int) -> None:
+        self.call("activate", pid)
+
+    def raise_window(self, pid: int, frame: dict) -> bool:
+        """Asks macOS to bring the app's window with this frame to the front, even when it is covered."""
+        return self.call("raise", pid, frame["x"], frame["y"], frame["width"], frame["height"])["raised"]
+
+    def place_window(self, pid: int, frame: dict, target: dict) -> None:
+        """Gives the app's window with this frame another place and size, to prepare a case."""
+        self.call("place", pid, *(item[key] for item in (frame, target) for key in ("x", "y", "width", "height")))
+
+    def tree(self, pid: int, depth: int = 40, include_menu_bar: bool = False) -> dict:
+        if include_menu_bar:
+            return self.call("tree", pid, depth, "menu-bar")
+        return self.call("tree", pid, depth)
+
+    def find(self, pid: int, **wanted: str) -> dict | None:
+        """The first accessibility element whose attributes equal all the wanted ones."""
+        return next((node for node in walk(self.tree(pid))
+                     if all(node.get(key) == value for key, value in wanted.items())), None)
+
+    def dismiss_system_prompt(self) -> str | None:
+        """Answers a macOS permission prompt with Don't Allow, and returns its text."""
+        for window in self.windows():
+            if window["owner"] not in PROMPT_OWNERS:
+                continue
+            tree = self.tree(window["pid"])
+            refuse = next((node for node in walk(tree) if node.get("role") == "AXButton" and "frame" in node
+                           and (node.get("title") or node.get("label") or "") in REFUSALS), None)
+            if refuse:
+                self.click(*center(refuse["frame"]))
+                time.sleep(1)
+                return static_text(tree)
+        return None
+
+    def pixels(self, image: Path, points: list[tuple[float, float]]) -> list[list[int]]:
+        return self.call("pixels", image, *(value for point in points for value in point))
+
+    def screenshot(self, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["screencapture", "-x", path], check=True, timeout=30)
+        if not path.is_file():
+            raise DesktopError("screencapture wrote no image")
+
+    @contextlib.contextmanager
+    def other_app(self, mode: str, *fullscreen_delay: int) -> Iterator[subprocess.Popen]:
+        """Another app's window in front of everything, gone at the end. See showOtherApp.
+
+        The delay belongs to the mode "space". It is in milliseconds, and 500 without it.
+        """
+        app = subprocess.Popen([self.helper, "other-app", mode, *map(str, fullscreen_delay)])
+        try:
+            time.sleep(2)
+            yield app
+        finally:
+            app.terminate()
+            app.wait(10)
+
+    @contextlib.contextmanager
+    def watch(self, pid: int, log: Path, everywhere: bool = False) -> Iterator[None]:
+        """Records what macOS reports about the app, one JSON object per line. See Watcher."""
+        log.parent.mkdir(parents=True, exist_ok=True)
+        with log.open("w") as output:
+            watcher = subprocess.Popen([self.helper, "watch", str(pid), *["everywhere"] * everywhere],
+                                       stdout=output)
+            try:
+                wait_until(lambda: log.stat().st_size > 0, 5)
+                yield
+            finally:
+                watcher.terminate()
+                watcher.wait(10)

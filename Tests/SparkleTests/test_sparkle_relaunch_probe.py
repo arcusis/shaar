@@ -3,10 +3,14 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import base64
+import contextlib
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
+import plistlib
+import re
 import sqlite3
 import tempfile
 import time
@@ -62,7 +66,50 @@ class SparkleRelaunchProbeTests(unittest.TestCase):
                          ("Probe data", "Probe data"))
         self.assertTrue(info["SUFeedURL"].startswith("https://"))
         self.assertEqual(info["SUPublicEDKey"], "key")
-        self.assertEqual(info["LSEnvironment"], {"SHAAR_ENGINE_TESTING": "1"})
+        self.assertIs(info["ShaarUseMockKeychain"], True)
+        self.assertNotIn("LSEnvironment", info)
+
+    def engine_app(self, folder: Path, program: bytes) -> Path:
+        app = folder / "Shaar.app"
+        (app / "Contents/Frameworks/Chromium Framework.framework").mkdir(parents=True)
+        (app / "Contents/MacOS").mkdir()
+        (app / "Contents/MacOS/Browser").write_bytes(program)
+        (app / "Contents/Info.plist").write_bytes(plistlib.dumps({"CFBundleExecutable": "Browser"}))
+        return app
+
+    def test_an_app_without_the_mock_keychain_is_refused_before_anything_starts(self):
+        names = b"\0".join(probe.TEST_BUILD_NAMES)
+        refused = (b"", *probe.TEST_BUILD_NAMES)
+        for option in ("--app", "--new-app"):
+            for program in refused:
+                with self.subTest(option=option, program=program), \
+                        tempfile.TemporaryDirectory() as first, \
+                        tempfile.TemporaryDirectory() as second:
+                    apps = {"--app": self.engine_app(Path(first), names),
+                            "--new-app": self.engine_app(Path(second), names)}
+                    self.assertTrue(probe.uses_mock_keychain(apps[option]))
+                    probe.executable_path(apps[option]).write_bytes(program)
+                    arguments = ["probe", *(str(part) for pair in apps.items() for part in pair)]
+                    errors = io.StringIO()
+                    with mock.patch("sys.argv", arguments), \
+                            mock.patch.object(probe.subprocess, "run") as run, \
+                            mock.patch.object(probe, "RunJournal") as journal, \
+                            contextlib.redirect_stderr(errors), \
+                            self.assertRaises(SystemExit) as stopped:
+                        probe.main()
+                    self.assertEqual(stopped.exception.code, 2)
+                    self.assertIn("this app would use the login keychain", errors.getvalue())
+                    run.assert_not_called()
+                    journal.assert_not_called()
+
+    def test_the_names_mark_only_code_of_the_verification_setting(self):
+        bridge = (ROOT / "Sources/ChromiumBridge/ChromiumShaarBackend.mm").read_text()
+        test_code = "".join(re.findall(
+            r"^#if defined\(SHAAR_VERIFICATION\)\n(.*?)^#endif", bridge, re.DOTALL | re.MULTILINE))
+        for name in probe.TEST_BUILD_NAMES:
+            quoted = f'"{name.decode()}"'
+            self.assertIn(quoted, test_code)
+            self.assertEqual(bridge.count(quoted), test_code.count(quoted))
 
     def test_appcast_offers_the_new_build_with_its_signature(self):
         signature = base64.b64encode(b"s" * 64).decode()

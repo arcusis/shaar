@@ -33,10 +33,14 @@
       var waiting: [UUID: AgentControlChange] = [:]
       /// What this copy of Shaar wrote last, and what the user took away with it.
       var lastWrite: (entry: AgentControlEntry, changes: [AgentControlChange])?
+      /// Whether the last no was saved without the lock, so that another copy could have written
+      /// over it since.
+      var wasWithoutLock = false
       /// Whether this copy of Shaar left or found a mark that something was not saved.
       var hasMark = false
 
-      var hasUnsavedDecision: Bool { unsaved.contains(where: \.isDecision) }
+      /// Also `true` if nobody has looked yet whether it is really saved.
+      var hasUnsavedDecision: Bool { wasWithoutLock || unsaved.contains(where: \.isDecision) }
 
       func isOn(in profileID: UUID) -> Bool {
         turnedOn(in: profileID) != nil
@@ -351,13 +355,26 @@
       // A no that was never saved comes before the next yes.
       if isWaiting(yes), memory.withLock({ $0.hasMark || $0.hasUnsavedDecision }) { try save() }
       do {
-        if try memory.withLock({ try finish(yes, in: &$0, mayWrite: false) }) { return }
+        // Another copy that has the lock could still write over what was saved without it.
+        let isDone = try memory.withLock {
+          try !$0.wasWithoutLock && finish(yes, in: &$0, mayWrite: false)
+        }
+        if isDone { return }
         let lock = Result { () throws(AgentControlProblem) in try vault.lock(patience: patience) }
         defer { try? lock.get().close() }
-        // Another program could hold the lock so that a no is not saved. So a no does without it.
-        if isWaiting(yes) || !hasUnsavedChanges { _ = try lock.get() }
-        // Another copy of Shaar could have saved something before the lock was free.
-        _ = try memory.withLock { try finish(yes, in: &$0, mayWrite: true) }
+        // Another program could hold the lock so that a no is not saved. So a no does without it,
+        // but only when the user says it, and not each time an agent asks.
+        let mayDoWithout = !isWaiting(yes) && hasUnsavedChanges && patience > .zero
+        if !mayDoWithout { _ = try lock.get() }
+        try memory.withLock { memory in
+          // Another copy of Shaar could have saved something before the lock was free.
+          _ = try finish(yes, in: &memory, mayWrite: true)
+          guard case .failure = lock else { return }
+          // The next look at the entry shows whether it is still there. Until then Settings says
+          // that it could not be saved, and everything is off if Shaar quits.
+          memory.wasWithoutLock = true
+          leaveMark(in: &memory)
+        }
       } catch {
         memory.withLock { leaveMark(in: &$0) }
         throw error
@@ -388,6 +405,7 @@
       }
       memory.accept(entry)
       memory.unsaved = []
+      memory.wasWithoutLock = false
       try? earlierPlace?.remove()
       if let allowed {
         memory.untilQuit.removeAll { $0.key == allowed.key }
@@ -422,8 +440,9 @@
       do {
         let saved = try read(notOlderThan: memory.entry)
         // The same number with other content: another copy of Shaar wrote over what this one saved.
-        if let saved, let last = memory.lastWrite, saved.number == last.entry.number,
-          saved != last.entry
+        // Without the lock that can be true of a later number as well.
+        if let saved, let last = memory.lastWrite, saved != last.entry,
+          memory.wasWithoutLock || saved.number == last.entry.number
         {
           memory.unsaved = last.changes + memory.unsaved
           memory.lastWrite = nil

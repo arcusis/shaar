@@ -26,6 +26,17 @@ LOCAL_PYTHON_TEST_JOBS = ("--jobs", "4")
 # This test runs in its own process. All windows of a process share one text field editor, so another
 # focus test takes the keyboard from its window, and a window that is never key cannot take it back.
 ISOLATED_FOCUS_TEST = "BrowserWindowSidebarTests.openingPaneCommandMakesSearchFieldFirstResponderOffscreen"
+# These assert a time or compare two, so they run with nothing else beside them.
+SERIAL_TIMING_TESTS = (
+    "selectedFavoriteValidationScalesWithFavoritePages",
+    "favoritePageValidationScalesWithFavoritePagesAndSpaces",
+    "dropSlotLookupAvoidsPerTargetSiblingMaterialization",
+    "workspaceFavoritePageValidationScalesWithSpaces",
+    "workspaceSpaceDefinitionValidationScalesWithSpaces",
+    "htmlBookmarkScannerHandlesLargeAdversarialUnclosedInput",
+)
+SERIAL_TIMING_FILTER = "|".join(SERIAL_TIMING_TESTS)
+SERIAL_RUN = "--no-parallel"
 # Swift Testing starts every test at once by default. Most app tests need the main actor, so they
 # queued for up to a minute with their time limit running (#4115). With this set, a test waits for
 # one of these places first, and its limit starts when it gets one.

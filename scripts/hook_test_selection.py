@@ -25,7 +25,7 @@ PYTHON_SUITES = (
     "BrowsingQATests", "BundleScriptTests", "CIPipelineTests", "EngineBundleTests",
     "EngineFixtureTests", "EngineMigrationTests", "EnginePatchTests", "EnginePayloadTests",
     "FetchEngineTests", "HookTests", "LicenseHeaderTests", "LocalizationTests", "NotebookTests",
-    "PlatformParityTests", "PrivateAPIScanTests", "PrivateTrackerRulesTests", "ReleaseFeedTests",
+    "PlatformParityTests", "PrivateAPIScanTests", "PrivateTrackerRulesTests", "RealWindowTests", "ReleaseFeedTests",
     "ShaarEngineSourceBuildTests", "ShaarQuitProbeTests", "SparkleTests", "WidevineTests",
 )
 
@@ -97,7 +97,8 @@ RULES = (
     Rule(("scripts/release_feed.py",),
          python=("ReleaseFeedTests", "EngineBundleTests", "BundleScriptTests")),
     Rule(("scripts/sparkle_fixture.py", "scripts/sparkle-fixture.json", "scripts/ci-sparkle.py",
-          "scripts/probe-sparkle-relaunch.py", "scripts/sparkle_relaunch_driver.m"),
+          "scripts/probe-sparkle-relaunch.py", "scripts/sparkle_relaunch_driver.m",
+          "scripts/build-relaunch-test-app.sh"),
          python=("SparkleTests",)),
     Rule(("scripts/release-signing.sh", "scripts/shipping_isolation.py",
           "scripts/prove-shipping-isolation.sh"), python=("ReleaseFeedTests",)),
@@ -129,6 +130,7 @@ RULES = (
     Rule(("scripts/check-engine-abi-contract.py",), python=("CIPipelineTests", "EngineMigrationTests")),
     Rule(("scripts/test-browsing-edge-probe.py",), python=("BrowsingEdgeTests",)),
     Rule(("scripts/test-browsing-qa.py",), python=("BrowsingQATests",)),
+    Rule(("scripts/real_window/*",), python=("RealWindowTests",)),
     Rule(("scripts/probe-shaar-quit.py",), python=("ShaarQuitProbeTests",)),
     Rule(("scripts/stage-widevine-cdm.py",), python=("WidevineTests",)),
     Rule(("scripts/test-platform-parity.py",), python=("PlatformParityTests", "CIPipelineTests")),

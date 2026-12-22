@@ -60,6 +60,7 @@ struct WindowTextFieldFocusAnchor: NSViewRepresentable {
   final class Coordinator {
     private static let maxRetryAttempts = 120
     private static let retryInterval: Duration = .milliseconds(16)
+    private static let live = NSHashTable<Coordinator>.weakObjects()
 
     private var pendingFocusRequest: UUID?
     private var handledFocusRequest: UUID?
@@ -72,13 +73,28 @@ struct WindowTextFieldFocusAnchor: NSViewRepresentable {
     /// The field's text when it took the keyboard. Nil once another view has the keyboard.
     private var heldText: String?
     private var restoreTask: Task<Void, Never>?
+    /// The view under the current click may take the keyboard, but only for a moment.
+    private var takesFocusBack = false
     private weak var anchorView: AnchorView?
     private weak var observedWindow: NSWindow?
     private var windowObservers: [NSObjectProtocol] = []
     private var responderObservation: NSKeyValueObservation?
 
+    init() {
+      Self.live.add(self)
+    }
+
     isolated deinit {
       cancel()
+    }
+
+    /// Call before a click reaches a view that would take the keyboard from the window's open field.
+    static func keepFocusThroughClick(in window: NSWindow) {
+      for coordinator in live.allObjects
+      where coordinator.observedWindow === window && coordinator.canFocus?() == true {
+        coordinator.takesFocusBack = true
+        coordinator.scheduleRestore()
+      }
     }
 
     func configure(
@@ -228,6 +244,7 @@ struct WindowTextFieldFocusAnchor: NSViewRepresentable {
 
     private func stopHoldingFocus() {
       heldText = nil
+      takesFocusBack = false
       restoreTask?.cancel()
       restoreTask = nil
     }
@@ -235,7 +252,7 @@ struct WindowTextFieldFocusAnchor: NSViewRepresentable {
     /// Waits for the current change to finish. The window is briefly its own first responder each
     /// time the keyboard moves from one view to another.
     private func scheduleRestore() {
-      guard heldText != nil, restoreTask == nil else { return }
+      guard heldText != nil || takesFocusBack, restoreTask == nil else { return }
       restoreTask = Task { @MainActor [weak self] in
         guard !Task.isCancelled, let self else { return }
         self.restoreTask = nil
@@ -247,20 +264,26 @@ struct WindowTextFieldFocusAnchor: NSViewRepresentable {
     /// field editor, so a field in another window takes it out of this one (#4101). Only the key
     /// window may take it back; the others wait until they become key.
     private func restoreFocusIfLost() {
-      guard let heldText, let view = anchorView, let window = view.window else { return }
+      guard let view = anchorView, let window = view.window else { return }
       let field = Self.findField(near: view, in: window, identifier: identifier, label: label)
-      guard window.firstResponder === window else {
+      if field.map({ Self.isFocused($0, in: window) }) == true {
+        takesFocusBack = false
+        return
+      }
+      guard window.firstResponder === window || takesFocusBack else {
         // Another view has the keyboard, so leave it there from now on.
-        if field.map({ Self.isFocused($0, in: window) }) != true { stopHoldingFocus() }
+        stopHoldingFocus()
         return
       }
       guard window.isKeyWindow, canFocus?() == true, window.attachedSheet == nil,
         NSApp?.modalWindow == nil,
         let field, focus(field, in: window)
       else { return }
+      takesFocusBack = false
       if field.stringValue == heldText {
         applySelectionIfNeeded(to: field)
       } else {
+        heldText = heldText ?? ""
         // Focusing selects everything, and the next key would replace what was typed.
         field.currentEditor()?.selectedRange = NSRange(
           location: (field.stringValue as NSString).length, length: 0)

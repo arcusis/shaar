@@ -1,0 +1,470 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""How the real-window tests decide which tab is on screen. The app itself runs only in CI."""
+
+import importlib
+import os
+from pathlib import Path
+import sys
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts/real_window"))
+from desktop import Desktop
+import evidence
+import run as runner
+from browser import AddressLost
+import reduce_motion
+from scenarios import (bluetooth_question, clear_site_data, command_panel_clicks, launch_shortcuts, new_window_links,
+                       open_from_other_apps, page_menu, panel_return, private_output, private_settings, setup_clicks)
+import steps
+import tabs
+
+
+PAGE = [234, 234, 234]
+
+
+class Pages:
+    """Test pages that all report at once whether they are hidden."""
+
+    def __init__(self, visible):
+        self.visible = visible
+
+    def events(self, page, event, since):
+        return [{"state": {"hidden": True}}, {"state": {"hidden": page != self.visible}}]
+
+
+def make_case(directory, visible=None, **desktop):
+    app = mock.Mock(desktop=mock.Mock(spec=Desktop, **desktop), site=Pages(visible), pid=7)
+    return steps.Case(app, evidence.Evidence(Path(directory)), "tabs")
+
+
+class TabTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.directory = directory.name
+
+    def statuses(self, case):
+        return [item.status for item in case.evidence.checks]
+
+    def test_the_page_on_screen_is_the_one_whose_last_report_is_visible(self):
+        case = make_case(self.directory, "kestrel")
+        self.assertEqual(tabs.on_screen(case, ["harbour", "kestrel"], 0), "kestrel")
+        self.assertIsNone(tabs.on_screen(case, ["harbour"], 0))
+
+    def test_another_page_on_screen_fails_the_check_and_is_named(self):
+        case = make_case(self.directory, "kestrel")
+        with mock.patch.object(tabs, "comes_on_screen", return_value=False):
+            self.assertFalse(tabs.check_on_screen(case, "goes back", "harbour", ["harbour", "kestrel"]))
+        self.assertIn('"on screen": "kestrel"', case.evidence.checks[0].detail)
+
+    def test_a_tab_that_changes_fails_the_check_that_it_stays(self):
+        case = make_case(self.directory, "kestrel")
+        with mock.patch.object(tabs.time, "sleep"):
+            tabs.check_stays(case, "stays", "kestrel", ["harbour", "kestrel"])
+            tabs.check_stays(case, "stays", "harbour", ["harbour", "kestrel"])
+        self.assertEqual(self.statuses(case), [evidence.PASS, evidence.FAIL])
+
+
+    def test_a_lost_address_fails_a_check_and_is_typed_again(self):
+        case = make_case(self.directory, **{"windows.return_value": [], "tree.return_value": {}})
+        case.browser.open.side_effect = [None, AddressLost("the field is empty"), None]
+        tabs.open_tabs(case, ["harbour", "kestrel", "lantern"])
+        case.browser.open_after_lost_address.assert_called_once_with("/titled.html?name=kestrel", "kestrel")
+        self.assertEqual(self.statuses(case), [evidence.FAIL])
+        self.assertIn("the field is empty", case.evidence.checks[0].detail)
+
+    def test_a_page_with_kept_data_reports_a_lost_address_too(self):
+        case = make_case(self.directory, **{"windows.return_value": [], "tree.return_value": {}})
+        case.site = mock.Mock(**{"wait.return_value": {"data": {"file": 6}}})
+        case.browser.open.side_effect = [None, AddressLost("the field is empty")]
+        self.assertEqual(clear_site_data.visit(case, "first", keep="heron"), {"file": 6})
+        self.assertEqual(clear_site_data.visit(case, "second"), {"file": 6})
+        case.browser.open_after_lost_address.assert_called_once_with("/kept.html?name=second", "second")
+        self.assertEqual([(item.name, item.status) for item in case.evidence.checks],
+                         [("the address panel takes every typed address", status)
+                          for status in (evidence.PASS, evidence.FAIL)])
+
+
+class ReduceMotionTests(unittest.TestCase):
+    def setUp(self):
+        self.stored, self.takes_effect, self.commands = "1", True, []
+        self.desktop = mock.Mock(reduces_motion=lambda: self.stored == "1")
+        patches = (mock.patch.object(reduce_motion, "defaults", self.defaults),
+                   mock.patch.object(reduce_motion, "wait_until", lambda condition, *_: condition()),
+                   mock.patch.dict(os.environ, GITHUB_ACTIONS="true"))
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def defaults(self, action, *values):
+        self.commands.append((action, *values))
+        if action == "delete":
+            self.stored = None
+        if action == "write" and self.takes_effect:
+            self.stored = {"true": "1", "false": "0"}[values[-1]]
+        return mock.Mock(returncode=int(self.stored is None), stdout=f"{self.stored}\n")
+
+    def test_it_refuses_outside_a_hosted_runner(self):
+        with mock.patch.dict(os.environ, GITHUB_ACTIONS=""), self.assertRaises(reduce_motion.DesktopError):
+            with reduce_motion.reduce_motion(self.desktop, False):
+                self.fail("the setting was changed")
+        self.assertEqual(self.commands, [])
+
+    def test_it_is_off_inside_the_block_and_on_again_after_an_error(self):
+        with self.assertRaises(ValueError), reduce_motion.reduce_motion(self.desktop, False) as changed:
+            self.assertTrue(changed)
+            self.assertEqual(self.stored, "0")
+            raise ValueError
+        self.assertEqual(self.stored, "1")
+
+    def test_a_setting_that_was_never_stored_is_removed_again(self):
+        self.stored = None
+        with reduce_motion.reduce_motion(self.desktop, True) as changed:
+            self.assertTrue(changed)
+        self.assertEqual(self.commands[-1], ("delete",))
+
+    def test_it_says_when_macos_keeps_the_old_value(self):
+        self.takes_effect = False
+        with reduce_motion.reduce_motion(self.desktop, False) as changed:
+            self.assertFalse(changed)
+
+
+class EngineCheckTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.directory = directory.name
+
+    def results(self, titles):
+        case = make_case(self.directory)
+        page_menu.check_menu(case, titles, "View Frame Source", ("Back", "Reload Frame"))
+        return [item.status for item in case.evidence.checks]
+
+    def test_either_source_command_fails_the_menu_check(self):
+        usual = ["Back", "Reload", "Reload Frame", "Inspect"]
+        self.assertEqual(self.results(usual), ["pass", "pass"])
+        self.assertEqual(self.results([*usual, "View Page Source"]), ["fail", "pass"])
+        self.assertEqual(self.results([*usual, "View Frame Source"]), ["fail", "pass"])
+
+    def test_the_inspector_command_is_not_a_page_source_command(self):
+        self.assertEqual(page_menu.source_commands(["Open source", "View Page Source"]), ["View Page Source"])
+
+    def test_a_menu_without_its_usual_commands_is_no_proof(self):
+        self.assertEqual(self.results(["Back"]), ["pass", "fail"])
+
+    def test_the_bluetooth_answer_is_forgotten_on_hosted_runners_only(self):
+        with mock.patch.dict(os.environ, GITHUB_ACTIONS=""), mock.patch.object(
+                bluetooth_question.subprocess, "run") as command:
+            with self.assertRaises(reduce_motion.DesktopError):
+                bluetooth_question.forget_the_answer(mock.Mock())
+        command.assert_not_called()
+
+    def bluetooth_results(self, question, forgotten=True):
+        app = mock.Mock()
+        app.site.wait.return_value = {"data": [{"status": "fulfilled", "value": True}]}
+        record = evidence.Evidence(Path(self.directory))
+        case = bluetooth_question.PromptCase(app, record, "bluetooth")
+        with mock.patch.object(bluetooth_question, "forget_the_answer", return_value=forgotten), \
+                mock.patch.object(bluetooth_question, "visible_prompt_texts", return_value=question), \
+                mock.patch.object(bluetooth_question, "wait_until", lambda condition, *_: condition()), \
+                mock.patch.object(case, "open"), mock.patch.object(case, "refuse_system_prompts"):
+            bluetooth_question.page_that_asks("bluetooth")(case)
+        return [item.status for item in record.checks]
+
+    def test_a_question_fails_and_a_kept_answer_is_not_tested(self):
+        self.assertEqual(self.bluetooth_results(["\u201cShaar\u201d would like to use Bluetooth."]), ["fail", "pass"])
+        self.assertEqual(self.bluetooth_results([]), ["pass", "pass"])
+        self.assertEqual(self.bluetooth_results([], forgotten=False), ["not tested"])
+
+
+class QuestionTests(unittest.TestCase):
+    """Questions of macOS and panels that are in the way of the next keys."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.case = make_case(directory.name)
+        self.waiting = ["one", "two"]
+        self.case.desktop.tree.return_value = {}
+        self.case.desktop.windows.side_effect = lambda *_: [{"owner": "UserNotificationCenter"} for _ in self.waiting]
+        self.case.desktop.dismiss_system_prompt.side_effect = lambda: self.waiting.pop()
+
+    def test_every_waiting_question_is_answered(self):
+        steps.clear_system_prompt(self.case)
+        self.assertEqual((self.waiting, self.case.prompts), ([], ["two", "one"]))
+
+    def test_a_question_without_a_button_does_not_hold_the_case(self):
+        self.case.desktop.dismiss_system_prompt.side_effect = lambda: None
+        steps.clear_system_prompt(self.case)
+        self.assertEqual(self.case.prompts, [""])
+
+    def test_a_case_can_put_a_step_before_each_key(self):
+        with mock.patch.object(Desktop, "__init__", return_value=None), mock.patch.object(Desktop, "call") as call:
+            desktop = Desktop()
+            desktop.before_key = lambda: call("answer")
+            desktop.key("p", "cmd")
+            desktop.type("abc")
+        self.assertEqual([item.args[0] for item in call.call_args_list], ["answer", "key", "answer", "type"])
+
+    def test_a_panel_left_open_is_closed_after_a_case_that_stops(self):
+        def stops(case):
+            raise private_output.BrowserError("stopped")
+
+        with mock.patch.object(private_output, "a_panel_is_open", return_value=True), \
+                mock.patch.object(private_output, "close_panel") as close, \
+                self.assertRaises(private_output.BrowserError):
+            private_output.on_its_own(stops)(self.case)
+        close.assert_called_once_with(self.case)
+
+
+class PaneTests(unittest.TestCase):
+    def clicks(self, lost_first):
+        """The checks when the first click in another pane is lost, or not."""
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        case, selected = make_case(directory.name), ["pane-two"]
+
+        def click(_, page, place):
+            lost, selected[0] = lost_first and page != selected[0], page
+            return {"mousedown": ["press"], "mouseup": ["press"], "pressed": [] if lost else [None]}
+
+        with mock.patch.multiple(command_panel_clicks, click_in_pane=click, button_in_pane=mock.Mock(),
+                                 close_panel=mock.Mock(), address_in_panel=lambda _: selected[0]), \
+                mock.patch.object(case, "look"):
+            command_panel_clicks.click_other_panes(case, "without the panel", mock.Mock())
+        return [item.status for item in case.evidence.checks]
+
+    def test_a_lost_first_click_is_told_from_a_lost_second_one(self):
+        self.assertEqual(self.clicks(lost_first=False), ["pass", "pass", "pass"])
+        self.assertEqual(self.clicks(lost_first=True), ["fail", "pass", "pass"])
+
+
+class BothPanesTests(unittest.TestCase):
+    """What the cases for the other pane record when a page misses part of a press."""
+
+    def both(self, works, selects=True):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        case, used, clicks = make_case(directory.name), ["pane-two"], {"pane-one": 1, "pane-two": 2}
+        box = lambda _, page, name: {"x": clicks[page], "y": 0, "width": 0, "height": 0}
+
+        def act(page):
+            in_use, used[0] = used[0] == page, page if selects else used[0]
+            return {"started": True, "ended": works(page, in_use)}
+
+        with mock.patch.multiple(command_panel_clicks, box_in_pane=box, address_in_panel=lambda _: used[0]), \
+                mock.patch.object(command_panel_clicks.time, "sleep"), mock.patch.object(case, "look"):
+            command_panel_clicks.in_both_panes(case, "a press", act)
+        return [item.status for item in case.evidence.checks]
+
+    def test_each_pane_is_the_other_one_once_and_in_use_once(self):
+        seen = []
+        self.both(lambda page, in_use: seen.append((page, in_use)) or True)
+        self.assertEqual(seen, [("pane-one", False), ("pane-one", True), ("pane-two", False), ("pane-two", True)])
+
+    def test_a_fault_in_one_direction_fails_and_leaves_the_control_alone(self):
+        self.assertEqual(self.both(lambda page, in_use: True), ["pass", "pass", "pass"])
+        self.assertEqual(self.both(lambda page, in_use: in_use or page == "pane-one"), ["fail", "pass", "pass"])
+
+    def test_a_pane_that_is_not_selected_fails(self):
+        self.assertEqual(self.both(lambda *_: True, selects=False), ["pass", "fail", "pass"])
+
+
+class PressTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.case = make_case(directory.name)
+        self.case.browser.site = self.case.site = mock.Mock()
+        self.enterContext(mock.patch.multiple(command_panel_clicks, open_split_view=mock.DEFAULT,
+                                              box_in_pane=lambda *_: dict(x=0, y=0, width=100, height=20)))
+        self.enterContext(mock.patch.object(command_panel_clicks.time, "sleep"))
+
+    def result(self, scenario, reports):
+        """What the case says about a page that sends these reports."""
+        self.case.site.events = lambda page, event, since: [
+            {"data": data} for sender, kind, data in reports if (sender, kind) == (page, event)]
+        with mock.patch.object(command_panel_clicks, "in_both_panes") as both:
+            scenario(self.case)
+        return both.call_args.args[2]("pane-one")
+
+    def test_letters_in_the_page_left_behind_are_noticed(self):
+        typed = [("pane-one", "typed", {"value": "heron"[:count]}) for count in range(1, 6)]
+        click = ("pane-one", "click", {"target": "field"})
+        good = self.result(command_panel_clicks.type_in_other_pane, [click, *typed])
+        self.assertTrue(all(good.values()), good)
+        bad = self.result(command_panel_clicks.type_in_other_pane,
+                          [click, click, *typed[1:], ("pane-two", "keydown", {"key": "h"})])
+        self.assertFalse(any(bad.values()), bad)
+
+    def test_only_the_whole_sentence_counts_as_selected(self):
+        sentence = command_panel_clicks.SENTENCE
+        for texts, whole in (((sentence[:5], sentence), True), ((sentence, sentence[:5]), False), ((), False)):
+            with self.subTest(texts=texts):
+                reports = [("pane-one", "selection", {"text": text}) for text in texts]
+                self.assertEqual(self.result(command_panel_clicks.select_in_other_pane, reports),
+                                 {"whole sentence": whole})
+
+    def test_a_drag_that_ends_early_is_noticed(self):
+        reports = [("pane-one", "dragstart", {})]
+        self.assertEqual(self.result(command_panel_clicks.drag_in_other_pane, reports),
+                         {"started once": True, "dropped once": False})
+
+
+class WindowDragTests(unittest.TestCase):
+    START = {"x": 0, "y": 31, "width": 1024, "height": 677}
+
+    def drag(self, moves):
+        with tempfile.TemporaryDirectory() as directory:
+            case, frame = make_case(directory), dict(self.START)
+            case.browser.window.side_effect = lambda: {"frame": dict(frame)}
+            if moves:
+                case.desktop.drag.side_effect = lambda start, end: frame.update(
+                    x=frame["x"] + end[0] - start[0], y=frame["y"] + end[1] - start[1])
+            case.desktop.place_window.side_effect = lambda pid, now, target: frame.update(target)
+            with mock.patch.object(case, "look"), mock.patch.object(panel_return, "wait_until", lambda test, _: test()):
+                moved, _ = panel_return.drag_moves_window(case, (300, 47))
+            return moved, frame
+
+    def test_a_window_that_follows_the_drag_is_told_from_one_that_stays(self):
+        self.assertEqual(self.drag(moves=True), (True, self.START))
+        self.assertEqual(self.drag(moves=False), (False, self.START))
+
+
+class NewWindowTests(unittest.TestCase):
+    FRAMES = ({"x": 0, "y": 31, "width": 1024, "height": 677}, {"x": 40, "y": 80, "width": 420, "height": 300})
+    ADDRESS = {"role": "AXButton", "identifier": "browser.chrome.address"}
+
+    def described(self, controls):
+        """What is recorded about Shaar's window and a second one with these controls."""
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        shown = [{"role": "AXWindow", "title": "", "frame": frame, "children": children}
+                 for frame, children in zip(self.FRAMES, ([self.ADDRESS], controls))]
+        self.case = make_case(directory.name, **{"tree.return_value": {"children": shown}})
+        self.case.browser.windows.return_value = [
+            {"id": number, "title": "", "owner": "Shaar", "layer": 0, "frame": frame}
+            for number, frame in enumerate(self.FRAMES)]
+        self.case.browser.elements.return_value = []
+        return new_window_links.described(self.case)[1:]
+
+    def kind(self, opened):
+        new_window_links.check_kind(self.case, True, opened)
+        return self.case.evidence.checks[-1].status
+
+    def test_only_a_window_with_shaar_controls_is_one_of_shaars(self):
+        self.assertEqual(self.kind(self.described([self.ADDRESS])), "pass")
+        self.assertEqual(self.kind(self.described([{"role": "AXTabGroup"}])), "fail")
+
+    def test_a_page_that_nobody_can_see_passes_nothing(self):
+        self.described([])
+        self.case.site = mock.Mock()
+        self.assertEqual(self.kind([]), "fail")
+        new_window_links.check_close(self.case, [])
+        self.assertEqual(self.case.evidence.checks[-1].status, "fail")
+        new_window_links.check_new_tab(self.case, [])
+        self.assertEqual(self.case.evidence.checks[-1].status, "not tested")
+        self.case.desktop.key.assert_not_called()
+
+
+class AimTests(unittest.TestCase):
+    """Where a scenario clicks and what it reads there."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.directory = directory.name
+
+    def screen(self, **drawn):
+        """A case on a light page. drawn maps "left_right" columns to the color between them."""
+        def pixel(x, _):
+            return next((color for edges, color in drawn.items()
+                         if int(edges.split("_")[1]) <= x < int(edges.split("_")[2])), PAGE)
+
+        return make_case(self.directory, **{
+            "windows.return_value": [], "tree.return_value": {},
+            "pixels.side_effect": lambda _, points: [pixel(*point) for point in points]})
+
+    def test_the_click_beside_skip_setup_does_not_move_with_a_larger_button(self):
+        places = []
+        for x, width in ((445, 62), (437, 78)):
+            case = self.screen(text_446_506=[90, 90, 90])
+            case.browser.element.return_value = {"frame": {"x": x, "y": 561, "width": width, "height": 31}}
+            with mock.patch.multiple(setup_clicks, open_setup=mock.DEFAULT, closes=mock.Mock(return_value=True)):
+                setup_clicks.beside_skip(case)
+            places.append([item.args for item in case.desktop.click.call_args_list])
+        self.assertEqual(places, [[(443, 576.5), (441, 576.5), (439, 576.5)]] * 2)
+
+    def test_a_light_page_is_not_taken_for_the_ring_of_a_color(self):
+        color = {"x": 529, "y": 378, "width": 36, "height": 36}
+        plain, ringed = self.screen(circle_535_559=[207, 135, 156]), self.screen(circle_535_559=[250, 249, 253])
+        self.assertFalse(setup_clicks.is_ringed(plain, "picture", color))
+        self.assertFalse(setup_clicks.is_ringed(self.screen(), "picture", color))
+        self.assertTrue(setup_clicks.is_ringed(ringed, "picture", color))
+
+    def test_the_drawn_circle_is_found_inside_a_larger_button(self):
+        case = self.screen(circle_535_559=[207, 135, 156])
+        self.assertEqual(setup_clicks.drawn_edges(case, "picture", (547, 396), 19, 0), (535, 559))
+
+    def test_settings_in_the_launcher_is_the_action_and_not_the_web_search(self):
+        frame = {"x": 0, "y": 0, "width": 9, "height": 9}
+        rows = [{"role": "AXButton", "label": label, "frame": frame}
+                for label in ("Settings, Open in Private, Search Web", "Settings, Shaar · ⌘,")]
+        case = make_case(self.directory, **{"tree.return_value": {"children": rows}})
+        self.assertEqual(private_settings.settings_action(case), rows[1])
+
+    def test_only_mini_windows_are_closed_before_the_dock_icon_case(self):
+        button = {"role": "AXButton", "subrole": "AXCloseButton", "frame": {"x": 0, "y": 0, "width": 9, "height": 9}}
+        mini = [{"id": number, "title": "Mini window"} for number in (1, 2)]
+        shown = [*mini, {"id": 3, "title": "Page gull"}]
+        case = make_case(self.directory)
+        case.desktop.tree.side_effect = lambda _: {
+            "children": [{"title": item["title"], "children": [button]} for item in shown]}
+        case.desktop.click.side_effect = lambda *_: shown.pop(0)
+        case.browser.ordinary_windows.side_effect = lambda: list(shown)
+        open_from_other_apps.close_mini_windows(case)
+        self.assertEqual([item["id"] for item in shown], [3])
+
+
+class LaunchKeyTests(unittest.TestCase):
+    def press(self, early):
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.multiple(launch_shortcuts, click_tabs=mock.DEFAULT, quit_app=mock.DEFAULT,
+                                    wait_for_browser=mock.DEFAULT,
+                                    start_to_animation=mock.Mock(return_value=time.monotonic()),
+                                    key_is_early=mock.Mock(return_value=early)):
+            case = make_case(directory, **{"windows.return_value": [], "tree.return_value": {}})
+            ran = launch_shortcuts.restart_and_press(case, "tab", "ctrl")
+            return ran, [item.status for item in case.evidence.checks]
+
+    def test_a_key_that_came_too_late_is_not_tested(self):
+        self.assertEqual(self.press(early=False), (False, [evidence.NOT_TESTED]))
+
+    def test_a_key_during_the_animation_is_judged(self):
+        self.assertEqual(self.press(early=True), (True, [evidence.PASS]))
+
+
+class ScenarioTests(unittest.TestCase):
+    def test_every_scenario_can_be_imported(self):
+        for name in runner.available_scenarios():
+            with self.subTest(scenario=name):
+                self.assertTrue(callable(importlib.import_module(f"scenarios.{name}").run))
+
+    def test_control_is_held_around_all_keys(self):
+        desktop = Desktop.__new__(Desktop)
+        desktop.call = mock.Mock()
+        desktop.hold_control("tab", "escape")
+        desktop.call.assert_called_once_with("hold-control", 48, 53)
+        desktop.hold_command("tab")
+        desktop.call.assert_called_with("hold-command", 48)
+
+
+if __name__ == "__main__":
+    unittest.main()

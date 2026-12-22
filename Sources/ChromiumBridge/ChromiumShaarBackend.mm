@@ -655,6 +655,12 @@ static const uint32_t kShaarQuitOptionsABIMinor = 23;
 static const uint32_t kShaarAutomationABIMinor = 28;
 // Patch 0192 adds the regular-window unhandled external OS file drop tab event at ABI minor 29.
 static const uint32_t kShaarUnhandledFileDropABIMinor = 29;
+// Engines from ABI 1.30 decide whether a page is visible by the window that its view is in.
+static const uint32_t kShaarPageVisibilityOwnerABIMinor = 30;
+// SHAAR_OP_HISTORY_DELETE takes "all" and local files from ABI minor 30.
+static const uint32_t kShaarHistoryClearABIMinor = 30;
+// Engines before ABI minor 30 clear the cache and site data without an answer.
+static const uint32_t kShaarDataClearingAnswerABIMinor = 30;
 static const NSUInteger kShaarMaxUnhandledFileDropURLs = 64;
 
 NSArray<NSString *> *ARCUnhandledFileDropURLsFromPayload(
@@ -1032,6 +1038,9 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     case SHAAR_EVENT_EXTENSION:
       if ([kind isEqualToString:@"installRequested"])
         [self receiveExtensionInstallEvent:event payload:payload profileID:profileID tabID:tabID];
+      else if ([kind isEqualToString:@"installDeclined"])
+        [self receiveExtensionInstallDeclined:payload profileID:profileID tabID:tabID
+                                     windowID:String(event->window_id)];
       else
         [self shaarSharedExtensionInstallEvent:kind payload:payload profileID:profileID];
       break;
@@ -2082,6 +2091,10 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
 
 - (BOOL)supportsSavePage { return _symbols.tab_save_page != nullptr; }
 
+- (BOOL)supportsSeparatePageWindow {
+  return _symbols.abi_minor != nullptr && _symbols.abi_minor() >= kShaarPageVisibilityOwnerABIMinor;
+}
+
 - (BOOL)savePageTabID:(NSString *)tabID
              windowID:(NSString *)windowID
             profileID:(NSString *)profileID
@@ -2597,16 +2610,33 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
 
 - (void)deleteHistoryURL:(NSString *)url profileID:(NSString *)profileID
               completion:(void (^)(NSError *))completion {
-  NSURL *address = [NSURL URLWithString:url];
-  if (![@[@"http", @"https"] containsObject:address.scheme.lowercaseString]) {
+  if (!url.length) {
     completion(ShaarError(@"Invalid Shaar history address."));
     return;
   }
-  [self submitProfileID:profileID operation:SHAAR_OP_HISTORY_DELETE
-                payload:@{@"schemaVersion": @1, @"urls": @[url]}
+  [self deleteHistory:@{@"urls": @[url]} confirmedBy:@"deleted" profileID:profileID completion:completion];
+}
+
+- (BOOL)clearsWholeHistory {
+  return _symbols.abi_minor != nullptr && _symbols.abi_minor() >= kShaarHistoryClearABIMinor;
+}
+
+- (BOOL)answersDataClearing {
+  return _symbols.abi_minor != nullptr && _symbols.abi_minor() >= kShaarDataClearingAnswerABIMinor;
+}
+
+- (void)clearHistoryForProfileID:(NSString *)profileID completion:(void (^)(NSError *))completion {
+  [self deleteHistory:@{@"all": @YES} confirmedBy:@"all" profileID:profileID completion:completion];
+}
+
+- (void)deleteHistory:(NSDictionary *)what confirmedBy:(NSString *)key profileID:(NSString *)profileID
+           completion:(void (^)(NSError *))completion {
+  NSMutableDictionary *payload = [@{@"schemaVersion": @1} mutableCopy];
+  [payload addEntriesFromDictionary:what];
+  [self submitProfileID:profileID operation:SHAAR_OP_HISTORY_DELETE payload:payload
              completion:^(NSDictionary *result, NSError *error) {
     if (error) { completion(error); return; }
-    if (![result[@"deleted"] isKindOfClass:NSNumber.class]) {
+    if (![result[key] isKindOfClass:NSNumber.class]) {
       completion(ShaarError(@"Shaar did not confirm history deletion."));
       return;
     }
@@ -2894,6 +2924,23 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   request[@"tabID"] = tabID;
   request[@"windowID"] = windowID;
   self.onInstallRequest(request);
+}
+
+/// The engine ended a prompt before the app was asked, or before the user answered.
+- (void)receiveExtensionInstallDeclined:(NSDictionary *)payload profileID:(NSString *)profileID
+                                  tabID:(NSString *)tabID windowID:(NSString *)windowID {
+  NSString *reason = payload[@"reason"];
+  NSNumber *userGesture = payload[@"userGesture"];
+  NSString *requestID = payload[@"requestId"];
+  if (![payload[@"schemaVersion"] isEqual:@1] || ![reason isKindOfClass:NSString.class] ||
+      ![userGesture isKindOfClass:NSNumber.class] ||
+      (requestID && ![requestID isKindOfClass:NSString.class]) || !_shaarTabs[tabID] ||
+      ![profileID isEqualToString:_shaarTabProfiles[tabID]] ||
+      ![windowID isEqualToString:_shaarTabWindows[tabID]]) return;
+  os_log_error(ShaarRequestLog(), "Extension install declined by the engine: %{public}@", reason);
+  if (requestID) [_shaarInstallRequests removeObjectForKey:requestID];
+  if (self.onInstallDeclined)
+    self.onInstallDeclined(requestID, windowID, userGesture.boolValue);
 }
 
 /// The engine finds a declined request by ID and profile, so no tab is needed.

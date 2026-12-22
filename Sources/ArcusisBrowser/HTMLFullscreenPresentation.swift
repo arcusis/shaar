@@ -67,12 +67,18 @@ struct HTMLFullscreenState {
 }
 
 @MainActor
-final class HTMLFullscreenPresentation: NSObject, NSWindowDelegate {
+final class HTMLFullscreenPresentation: NSObject, NSWindowDelegate, HTMLFullscreenPresenting {
   private weak var window: NSWindow?
   private var state = HTMLFullscreenState()
   var onDismiss: (() -> Void)?
   var onPresented: (() -> Void)?
   var onTransitionEnded: (() -> Void)?
+  /// The page never leaves the browser window here, so these two are never called.
+  var onPlacementChanged: (() -> Void)?
+  var onLeft: (() -> Void)?
+  let fillsBrowserWindow = true
+  let pageWindow: NSWindow? = nil
+  let pageWindowTabID: UUID? = nil
   var transitioning: Bool { state.transition != nil }
   var restoreFrame: NSRect? { state.restoreFrame }
 
@@ -88,6 +94,8 @@ final class HTMLFullscreenPresentation: NSObject, NSWindowDelegate {
     onDismiss = nil
     onPresented = nil
     onTransitionEnded = nil
+    onPlacementChanged = nil
+    onLeft = nil
   }
 
   func request(_ active: Bool) {

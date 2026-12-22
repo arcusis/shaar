@@ -1,0 +1,389 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import AppKit
+import BrowserCore
+import Testing
+
+@testable import ArcusisBrowser
+
+/// The page's own fullscreen window (#4094), with windows that are never ordered in.
+@Suite @MainActor
+struct HTMLFullscreenWindowControllerTests {
+  @MainActor
+  private final class Scene {
+    let store = BrowserStore()
+    let tab: UUID
+    let browser = Scene.makeWindow(NSRect(x: 100, y: 100, width: 900, height: 600))
+    let own = Scene.makeWindow(.zero)
+    let page = NSView()
+    let home = ChromiumPageContainerView(frame: NSRect(x: 200, y: 0, width: 700, height: 560))
+    var opened = 0
+    var closed = 0
+    /// Whether the browser window was next for the keyboard when the page's window closed.
+    var wasNextAtClose = false
+    /// Its own center, because windows of other tests become key too.
+    let notifications = NotificationCenter()
+    var focused: [UUID] = []
+    var sharesSpace = false
+    /// Stands still, so a slow machine cannot run into a limit of the controller.
+    var time = ContinuousClock.now
+    private(set) var controller: HTMLFullscreenWindowController!
+
+    init() throws {
+      store.perform(.open(URL(string: "https://video.example")!))
+      let tab = try #require(store.session.selectedPage?.tab.id)
+      self.tab = tab
+      browser.contentView?.addSubview(home)
+      home.select(page, tabID: tab, liveTabs: [tab])
+      own.key = false
+      controller = HTMLFullscreenWindowController(
+        host: .init(
+          page: { [unowned self] in self.store.htmlFullscreenTabID.map { (self.page, $0) } },
+          openWindow: { [unowned self] in
+            self.opened += 1
+            return .init(window: self.own, content: self.own.contentView!) {
+              [unowned self] in
+              self.closed += 1
+              self.wasNextAtClose = self.browser.isNextKey && self.browser.isNextMain
+            }
+          },
+          hint: { NSView() }, focusPage: { [unowned self] in self.focused.append($0) }),
+        displaysShareSpace: { [unowned self] in self.sharesSpace },
+        now: { [unowned self] in self.time }, notifications: notifications)
+      controller.attach(to: browser)
+      store.bindHTMLFullscreen(controller)
+    }
+
+    private static func makeWindow(_ frame: NSRect) -> OnScreenWindowDouble {
+      let window = OnScreenWindowDouble(
+        contentRect: frame, styleMask: [.titled, .resizable, .closable], backing: .buffered,
+        defer: true)
+      window.isReleasedWhenClosed = false
+      window.contentView = NSView(frame: NSRect(origin: .zero, size: frame.size))
+      return window
+    }
+
+    func enter() async {
+      store.receiveHTMLFullscreen(tab, active: true)
+      await turn()
+    }
+
+    func leave() async {
+      store.receiveHTMLFullscreen(tab, active: false)
+      await turn()
+    }
+
+    /// The user swipes from the page to another app, or first uses another window of this one.
+    func goToAnotherApp(after window: NSWindow? = nil) async throws {
+      await enter()
+      own.finishEntry()
+      await turn()
+      try #require(store.htmlFullscreenPresented)
+      for used in [own, window].compactMap({ $0 }) {
+        notifications.post(name: NSWindow.didBecomeKeyNotification, object: used)
+      }
+      for window in [own, browser] {
+        window.key = false
+        window.drawn = false
+        window.elsewhere = true
+      }
+      own.report(NSWindow.didChangeOcclusionStateNotification)
+      await turn()
+    }
+
+    /// The controller acts on the next turns of the main queue.
+    func turn() async { await mainQueueTurns() }
+
+    func take(_ way: WayOut) async {
+      switch way {
+      case .exit:
+        await leave()
+        own.finishExit()
+      case .limitOfTheExit:
+        await leave()
+        await pass(.seconds(3))
+      case .limitOfTheReturn:
+        browser.drawn = false
+        await leave()
+        own.finishExit()
+        await turn()
+        await pass(.seconds(3))
+      case .closedTab:
+        store.closeTab(tab)
+        store.syncHTMLFullscreen()
+        await turn()
+        own.finishExit()
+      case .closedPageWindow: own.report(NSWindow.willCloseNotification)
+      case .closedBrowserWindow: browser.report(NSWindow.willCloseNotification)
+      case .detach: controller.detach()
+      }
+      await turn()
+    }
+
+    private func pass(_ time: Duration) async {
+      self.time += time
+      browser.report(NSWindow.didChangeOcclusionStateNotification)
+      await turn()
+    }
+
+    func end() {
+      controller.detach()
+      browser.close()
+    }
+  }
+
+  @Test func pageMovesToItsWindowAndTheBrowserWindowStays() async throws {
+    let scene = try Scene()
+    defer { scene.end() }
+    let frame = scene.browser.frame
+    let place = scene.browser.convertToScreen(scene.home.convert(scene.home.bounds, to: nil))
+    await scene.enter()
+    #expect(scene.page.window === scene.own)
+    #expect(scene.own.frame == place)
+    #expect(scene.own.toggles == 1)
+    #expect(scene.browser.toggles == 0)
+    #expect(scene.browser.frame == frame)
+    #expect(scene.store.pageWindowTabID == scene.tab)
+    #expect(!scene.store.htmlFullscreenFillsWindow)
+    #expect(scene.store.isFullscreenTransitioning)
+    #expect(!scene.store.htmlFullscreenPresented)
+
+    scene.own.finishEntry()
+    await scene.turn()
+    #expect(scene.store.htmlFullscreenPresented)
+    #expect(!scene.store.isFullscreenTransitioning)
+    #expect(scene.store.fullscreenPageWindow === scene.own)
+    #expect(scene.focused.last == scene.tab)
+  }
+
+  @Test func pageReturnsAfterTheAnimation() async throws {
+    let scene = try Scene()
+    defer { scene.end() }
+    var transitions = 0
+    let ended = scene.controller.onTransitionEnded
+    scene.controller.onTransitionEnded = {
+      transitions += 1
+      ended?()
+    }
+    await scene.enter()
+    scene.own.finishEntry()
+    await scene.turn()
+    #expect(transitions == 1)
+
+    scene.browser.drawn = false
+    await scene.leave()
+    #expect(scene.own.toggles == 2)
+    #expect(scene.page.window === scene.own)
+    scene.own.finishExit()
+    await scene.turn()
+    // The browser window is not drawn yet, so the video would stop there.
+    #expect(scene.page.window === scene.own)
+    #expect(scene.store.isFullscreenTransitioning)
+
+    scene.browser.drawn = true
+    scene.browser.report(NSWindow.didChangeOcclusionStateNotification)
+    await scene.turn()
+    #expect(scene.page.superview === scene.home)
+    #expect(scene.store.pageWindowTabID == nil)
+    #expect(scene.closed == 1)
+    #expect(transitions == 2)
+    #expect(!scene.store.isFullscreenTransitioning)
+    #expect(scene.opened == 1)
+  }
+
+  /// The user swiped to another app. macOS would give the keyboard of the closed window to the
+  /// floating video, which then shows its controls all the time.
+  @Test func pageThatReturnsBehindAnotherAppLeavesTheKeyboardToItsBrowserWindow() async throws {
+    let scene = try Scene()
+    defer { scene.end() }
+    try await scene.goToAnotherApp()
+    let order = scene.browser.keyOrder
+    await scene.leave()
+    #expect(scene.closed == 1)
+    #expect(scene.wasNextAtClose)
+    // It must not come in front of the other app.
+    #expect(scene.browser.keyOrder == order)
+  }
+
+  @Test func anotherWindowThatWasUsedLastStaysNext() async throws {
+    let scene = try Scene()
+    defer { scene.end() }
+    try await scene.goToAnotherApp(after: NSWindow())
+    await scene.leave()
+    #expect(scene.closed == 1)
+    #expect(!scene.browser.isNextKey)
+    #expect(!scene.browser.isNextMain)
+  }
+
+  @Test func fullscreenThatMacOSIgnoresEndsAtTheLimit() async throws {
+    let scene = try Scene()
+    defer { scene.end() }
+    await scene.enter()
+    #expect(scene.page.window === scene.own)
+    scene.time += .seconds(3)
+    scene.browser.report(NSWindow.didChangeOcclusionStateNotification)
+    await scene.turn()
+    #expect(scene.page.superview === scene.home)
+    #expect(scene.closed == 1)
+    #expect(!scene.store.isHTMLFullscreen)
+  }
+
+  @Test func fullscreenBrowserWindowKeepsThePage() async throws {
+    let scene = try Scene()
+    defer { scene.end() }
+    scene.browser.fullscreen = true
+    await scene.enter()
+    #expect(scene.opened == 0)
+    #expect(scene.page.superview === scene.home)
+    #expect(scene.store.htmlFullscreenFillsWindow)
+    #expect(scene.store.htmlFullscreenPresented)
+    await scene.leave()
+    #expect(!scene.store.htmlFullscreenFillsWindow)
+    #expect(scene.browser.toggles == 0)
+  }
+
+  @Test func sharedSpaceNeedsNoNativeFullscreen() async throws {
+    let scene = try Scene()
+    defer { scene.end() }
+    scene.sharesSpace = true
+    await scene.enter()
+    #expect(scene.page.window === scene.own)
+    #expect(scene.own.toggles == 0)
+    #expect(scene.store.htmlFullscreenPresented)
+    await scene.leave()
+    #expect(scene.page.superview === scene.home)
+    #expect(scene.closed == 1)
+  }
+
+  @Test func closeButtonEndsTheFullscreenAndKeepsTheTab() async throws {
+    let scene = try Scene()
+    defer { scene.end() }
+    await scene.enter()
+    scene.own.finishEntry()
+    #expect(!scene.controller.windowShouldClose(scene.own))
+    #expect(!scene.store.isHTMLFullscreen)
+    #expect(scene.store.session.selectedPage?.tab.id == scene.tab)
+    #expect(scene.controller.windowShouldClose(scene.browser))
+  }
+
+  @Test func greenButtonEndsThePagesFullscreen() async throws {
+    let scene = try Scene()
+    defer { scene.end() }
+    await scene.enter()
+    scene.own.finishEntry()
+    await scene.turn()
+    scene.own.finishExit()
+    #expect(!scene.store.isHTMLFullscreen)
+    await scene.turn()
+    #expect(scene.page.superview === scene.home)
+    // The exit came from macOS, so the app must not ask for a second one.
+    #expect(scene.own.toggles == 1)
+  }
+
+  @Test func questionInTheBrowserWindowEndsTheFullscreen() async throws {
+    let scene = try Scene()
+    defer { scene.end() }
+    await scene.enter()
+    scene.own.finishEntry()
+    scene.browser.report(NSWindow.willBeginSheetNotification)
+    #expect(!scene.store.isHTMLFullscreen)
+  }
+
+  @Test func closingTheBrowserWindowReturnsThePageFirst() async throws {
+    let scene = try Scene()
+    await scene.enter()
+    scene.own.finishEntry()
+    scene.browser.report(NSWindow.willCloseNotification)
+    #expect(scene.page.superview === scene.home)
+    #expect(scene.closed == 1)
+    #expect(!scene.store.isHTMLFullscreen)
+    scene.end()
+    #expect(scene.closed == 1)
+  }
+
+  @Test func windowClosedByTheEngineReturnsThePageOnce() async throws {
+    let scene = try Scene()
+    defer { scene.end() }
+    await scene.enter()
+    scene.own.finishEntry()
+    scene.own.report(NSWindow.willCloseNotification)
+    #expect(scene.page.superview === scene.home)
+    #expect(scene.closed == 0)
+    #expect(!scene.store.isHTMLFullscreen)
+  }
+
+  @Test func anotherTabTakesTheFullscreenAway() async throws {
+    let scene = try Scene()
+    defer { scene.end() }
+    await scene.enter()
+    scene.own.finishEntry()
+    await scene.turn()
+    scene.own.elsewhere = true
+    scene.store.perform(.open(URL(string: "https://second.example")!))
+    scene.store.syncHTMLFullscreen()
+    await scene.turn()
+    // The fullscreen Space is not in front, so its animation would pull the user back.
+    #expect(scene.own.toggles == 1)
+    #expect(scene.closed == 1)
+    #expect(scene.store.pageWindowTabID == nil)
+  }
+
+  @Test func backgroundWindowWaitsForTheKeyboard() async throws {
+    let scene = try Scene()
+    defer { scene.end() }
+    scene.browser.key = false
+    await scene.enter()
+    #expect(scene.opened == 0)
+    scene.browser.key = true
+    scene.browser.report(NSWindow.didBecomeKeyNotification)
+    await scene.turn()
+    #expect(scene.opened == 1)
+  }
+
+  @Test func workWaitsUntilThePageIsBack() async throws {
+    let scene = try Scene()
+    defer { scene.end() }
+    scene.sharesSpace = true
+    var runs = 0
+    scene.controller.whenPageIsBack { runs += 1 }
+    #expect(runs == 1)
+    await scene.enter()
+    scene.controller.whenPageIsBack { runs += 1 }
+    #expect(runs == 1)
+    await scene.leave()
+    #expect(runs == 2)
+  }
+
+  enum WayOut: CaseIterable {
+    case exit, limitOfTheExit, limitOfTheReturn, closedTab
+    case closedPageWindow, closedBrowserWindow, detach
+  }
+
+  /// Work that stays behind would refuse the page its fullscreen for good.
+  @Test(arguments: WayOut.allCases)
+  func pageMayEnterAgainAfterEveryWayOut(_ way: WayOut) async throws {
+    let scene = try Scene()
+    defer { scene.end() }
+    await scene.enter()
+    scene.own.finishEntry()
+    await scene.turn()
+    var runs = 0
+    var refusals = 0
+    scene.controller.whenPageIsBack { runs += 1 }
+    scene.controller.onDismiss = { refusals += 1 }
+    scene.controller.request(true)
+    #expect(refusals == 1)
+
+    await scene.take(way)
+    #expect(scene.page.window !== scene.own)
+    #expect(scene.controller.pageWindow == nil)
+    #expect(runs == (way == .detach ? 0 : 1))
+
+    refusals = 0
+    scene.controller.onDismiss = { refusals += 1 }
+    scene.controller.request(true)
+    #expect(refusals == 0)
+  }
+}

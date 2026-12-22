@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import BrowserTestSupport
 import ChromiumBridge
 import Foundation
 import Testing
@@ -40,11 +41,7 @@ struct BrowserEngineProfileLoadTests {
     defer { engine.suspensionTask?.cancel() }
 
     engine.reconcile()
-    for _ in 0..<100 {
-      if engine.notice != nil { break }
-      try await Task.sleep(for: .milliseconds(10))
-    }
-
+    #expect(await eventually { engine.notice != nil })
     #expect(engine.notice == ShellL10n.string("Could not load this profile. Try again."))
   }
 }

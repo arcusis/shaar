@@ -1,0 +1,40 @@
+diff --git a/chrome/browser/ui/views/overlay/video_overlay_window_native_widget_mac.h b/chrome/browser/ui/views/overlay/video_overlay_window_native_widget_mac.h
+--- a/chrome/browser/ui/views/overlay/video_overlay_window_native_widget_mac.h
++++ b/chrome/browser/ui/views/overlay/video_overlay_window_native_widget_mac.h
+@@ -26,6 +26,7 @@ class VideoOverlayWindowNativeWidgetMac : public views::NativeWidgetMac {
+   void PopulateCreateWindowParams(
+       const views::Widget::InitParams& widget_params,
+       remote_cocoa::mojom::CreateWindowParams* params) override;
++  void OnWindowInitialized() override;
+ };
+ 
+ #endif  // CHROME_BROWSER_UI_VIEWS_OVERLAY_VIDEO_OVERLAY_WINDOW_NATIVE_WIDGET_MAC_H_
+diff --git a/chrome/browser/ui/views/overlay/video_overlay_window_native_widget_mac.mm b/chrome/browser/ui/views/overlay/video_overlay_window_native_widget_mac.mm
+--- a/chrome/browser/ui/views/overlay/video_overlay_window_native_widget_mac.mm
++++ b/chrome/browser/ui/views/overlay/video_overlay_window_native_widget_mac.mm
+@@ -6,6 +6,7 @@
+ 
+ #import <Cocoa/Cocoa.h>
+ 
++#include "base/command_line.h"
+ #include "chrome/browser/ui/views/overlay/video_overlay_window_views.h"
+ #include "components/remote_cocoa/common/native_widget_ns_window.mojom.h"
+ 
+@@ -22,3 +23,17 @@
+   params->window_class = remote_cocoa::mojom::WindowClass::kFrameless;
+   params->style_mask = NSWindowStyleMaskFullSizeContentView;
+ }
++
++void VideoOverlayWindowNativeWidgetMac::OnWindowInitialized() {
++  if (!base::CommandLine::ForCurrentProcess()->HasSwitch("shaar-embedder")) {
++    return;
++  }
++  // macOS lets a window into another app's fullscreen Space only when it is
++  // non-activating and auxiliary. If that Space is already open, the window
++  // has to be both before it is shown.
++  SetActivationIndependence(true);
++  SetCanAppearInExistingFullscreenSpaces(true);
++  // Activation independence also keeps a window on screen while the app is
++  // hidden. Hiding Shaar hides the video.
++  GetNativeWindow().GetNativeNSWindow().canHide = YES;
++}

@@ -54,6 +54,11 @@ bool IsTabDisposition(WindowOpenDisposition disposition) {
   return disposition != WindowOpenDisposition::NEW_PICTURE_IN_PICTURE;
 }
 
+bool IsKeptOffScreen(BrowserWindowInterface::Type type) {
+  return type == BrowserWindowInterface::TYPE_NORMAL ||
+         type == BrowserWindowInterface::TYPE_APP;
+}
+
 bool IsAllowedPrivateAdoptionURL(const GURL& url) {
   if (url.is_empty())
     return true;
@@ -337,6 +342,16 @@ bool BrowserTabRegistryImpl::BrowserHasBoundTabs(Browser* browser) const {
     if (entry.browser == browser)
       return true;
   return false;
+}
+
+bool BrowserTabRegistryImpl::OwnsBrowser(Browser* browser) const {
+  return browser && std::ranges::any_of(windows_, [&](const WindowState& state) {
+    return state.browser == browser || state.pending_closes.contains(browser) ||
+           state.draining_browsers.contains(browser) ||
+           std::ranges::any_of(
+               state.browsers_by_profile,
+               [&](const auto& entry) { return entry.second == browser; });
+  });
 }
 
 bool BrowserTabRegistryImpl::HasBoundTabForBrowser(

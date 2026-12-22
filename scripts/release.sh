@@ -9,20 +9,43 @@ set -euo pipefail
 # Without flags this is a signing-only dry run: nothing is sent to Apple or GitHub.
 #   bash scripts/release.sh --notes notes.html                      # build + sign + verify
 #   bash scripts/release.sh --notes notes.html --notarize           # + notarize and staple
-#   bash scripts/release.sh --notes notes.html --notarize --upload --isolation-receipt receipt.json
-#                                   # + draft GitHub Release (run from a clean checkout of the
-#                                   # pushed release tag; receipt from prove-shipping-isolation.sh)
+#   bash scripts/release.sh --notes notes.html --notarize --upload --isolation-receipt receipt.json \
+#     --real-window-run 123         # + draft GitHub Release (run from a clean checkout of the
+#                                   # pushed release tag; receipt from prove-shipping-isolation.sh,
+#                                   # release run of real-window.yml on this commit)
+#   bash scripts/release.sh --real-window-run 123 --check-only
+#                                   # only show whether that run allows the release of this commit
 #   bash scripts/release.sh --notes notes.html --allow-unsigned-update
 #                                   # dry run without the Sparkle EdDSA key
 # Versions, feed and release repository: scripts/release-config.sh. Process: Notebook/Releasing.md.
 cd "$(dirname "$0")/.."
 
+usage_text='Usage: release.sh --notes <notes.html> [--notarize] [--upload --isolation-receipt <receipt.json> --real-window-run <id>] [--allow-unsigned-update] [--allow-no-passkeys] [--with-widevine-cdm]
+       release.sh --real-window-run <id> --check-only'
 usage() {
-  echo 'Usage: release.sh --notes <notes.html> [--notarize] [--upload --isolation-receipt <receipt.json>] [--allow-unsigned-update] [--allow-no-passkeys] [--with-widevine-cdm]' >&2
+  echo "$usage_text" >&2
   exit 2
+}
+show_help() {
+  cat <<HELP
+$usage_text
+
+  --notes <file>              release notes, HTML <li> lines
+  --notarize                  notarize and staple; without it nothing is sent to Apple
+  --upload                    create the draft GitHub release; needs --notarize and a clean checkout of the tag
+  --isolation-receipt <file>  receipt from prove-shipping-isolation.sh; --upload requires it
+  --real-window-run <id>      release run of the real window tests on this commit; --upload requires it
+  --check-only                show whether that run allows the release, then stop: no build, no signing
+  --allow-unsigned-update     dry run without the Sparkle EdDSA key
+  --allow-no-passkeys         build without a provisioning profile
+  --with-widevine-cdm         include the Widevine component
+HELP
 }
 notes=''
 isolation_receipt=''
+real_window_run=''
+check_only=false
+argument_count=$#
 notarize=false
 upload=false
 allow_unsigned=false
@@ -39,6 +62,20 @@ while (($#)); do
       if [[ -n "$isolation_receipt" ]] || (($# < 2)) || [[ "$2" == --* ]]; then usage; fi
       isolation_receipt="$2"
       shift 2
+      ;;
+    --real-window-run)
+      if [[ -n "$real_window_run" ]] || (($# < 2)) || [[ ! "$2" =~ ^[1-9][0-9]*$ ]]; then usage; fi
+      real_window_run="$2"
+      shift 2
+      ;;
+    --check-only)
+      if $check_only; then usage; fi
+      check_only=true
+      shift
+      ;;
+    --help)
+      show_help
+      exit 0
       ;;
     --notarize)
       if $notarize; then usage; fi
@@ -68,13 +105,21 @@ while (($#)); do
     *) usage ;;
   esac
 done
-[[ -n "$notes" ]] || usage
+if $check_only; then
+  if [[ -z "$real_window_run" ]] || ((argument_count != 3)); then usage; fi
+else
+  [[ -n "$notes" ]] || usage
+fi
 if $upload && ! $notarize; then
   echo 'error: --upload requires --notarize; GitHub must only receive notarized assets.' >&2
   exit 2
 fi
 if $upload && [[ -z "$isolation_receipt" ]]; then
   echo 'error: --upload requires --isolation-receipt from scripts/prove-shipping-isolation.sh.' >&2
+  exit 2
+fi
+if $upload && [[ -z "$real_window_run" ]]; then
+  echo 'error: --upload requires --real-window-run, a release run of real-window.yml on the release commit.' >&2
   exit 2
 fi
 if $upload && $allow_unsigned; then
@@ -86,7 +131,7 @@ if [[ ${SHAAR_DISTRIBUTION:-developerid} != developerid ]]; then
   echo 'error: release.sh builds the Developer ID release. Unset SHAAR_DISTRIBUTION.' >&2
   exit 1
 fi
-[[ -s "$notes" ]] || { echo "error: release notes file is missing or empty: $notes" >&2; exit 1; }
+$check_only || [[ -s "$notes" ]] || { echo "error: release notes file is missing or empty: $notes" >&2; exit 1; }
 # Agent hosts export this so ad-hoc bundles skip the login keychain. A release must not.
 case ${SHAAR_MOCK_KEYCHAIN:-} in
   ''|0|false|FALSE|no|NO) ;;
@@ -106,10 +151,21 @@ feed() { "$python" scripts/release_feed.py "$@"; }
 # Validate the shared release constants before bash sources them.
 release_names=$(feed describe)
 source scripts/release-config.sh
+real_window_result=build/real-window-release.json
+check_real_window_run() {
+  echo "==> Checking real-window run $real_window_run"
+  "$python" scripts/real_window/release_gate.py check --repository "$SHAAR_RELEASE_REPOSITORY" \
+    --commit "$(git rev-parse HEAD)" --run "$real_window_run" --save "$real_window_result"
+}
+if $check_only; then
+  check_real_window_run
+  exit 0
+fi
 source scripts/engine-signing.sh
 source scripts/release-signing.sh
 signing_name="Developer ID Application: Arcusis LTD (F9Z784RA6D)"
 team_id="${TEAM_ID:-F9Z784RA6D}"
+published_requirement=Resources/Signing/Published.requirement
 notary_profile="${NOTARY_PROFILE:-shaar-notary}"
 sparkle_bin=build/swiftpm/default/artifacts/sparkle/Sparkle/bin
 out=build/release
@@ -169,6 +225,11 @@ if [[ -n "$isolation_receipt" ]]; then
     --commit "$(git rev-parse HEAD)" --bundle-version "$SHAAR_BUNDLE_VERSION" \
     --build-version "$SHAAR_BUILD_VERSION"
 fi
+# The shipping app of this commit must have passed the tests in a real window
+# (Notebook/Real_Window_Tests.md, "Release gate").
+if [[ -n "$real_window_run" ]]; then
+  check_real_window_run
+fi
 
 rm -rf "$out"
 mkdir -p "$out/entitlements"
@@ -197,6 +258,11 @@ if ((leaks)); then
   exit 1
 fi
 
+if [[ -n "$real_window_run" ]]; then
+  echo '==> Comparing the bundle with the one that was tested'
+  "$python" scripts/real_window/release_gate.py compare --result "$real_window_result" --app "$app"
+fi
+
 echo '==> Signing nested code inside out (Developer ID + hardened runtime)'
 entitlements_dir="$out/entitlements"
 upstream_engine=$(bash scripts/fetch-engine.sh)
@@ -220,6 +286,12 @@ echo '==> Verifying code signature'
 codesign --verify --deep --strict --verbose=2 "$app"
 echo "==> Asserting team $team_id and hardened runtime on all bundled code"
 assert_release_signed "$app" "$team_id" || { echo 'error: not all bundled code is release signed.' >&2; exit 1; }
+
+echo '==> Checking that macOS keeps the permissions of the published release'
+assert_replaces_release "$app" "$published_requirement" || {
+  echo "error: the app does not meet $published_requirement; an update would lose what people allowed." >&2
+  exit 1
+}
 
 notarize_and_staple() {
   echo "==> Notarizing $(basename "$1")"
@@ -272,6 +344,7 @@ else
 fi
 
 if $upload; then
+  "$python" scripts/real_window/release_gate.py summary --result "$real_window_result"
   echo "==> Creating draft release $release_tag in $SHAAR_RELEASE_REPOSITORY"
   gh release create "$release_tag" "$dmg" "$update_zip" "$appcast" --repo "$SHAAR_RELEASE_REPOSITORY" \
     --verify-tag --draft --title "Shaar $SHAAR_BUNDLE_VERSION" --notes-file "$notes"

@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<!-- Every way for a page to open another page beside itself. ?target= names the page that opens. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Page</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 24px; background: #dfe6ee; font: 16px system-ui; }
+  a, button { display: block; box-sizing: border-box; width: 220px; height: 36px; margin: 12px 0; }
+</style>
+<a id="link">A link</a>
+<a id="blank" target="_blank">A link for a new tab</a>
+<button id="plain" type="button">Open without a size</button>
+<button id="sized" type="button">Open with a size</button>
+<script src="/report.js"></script>
+<script>
+  const target = '/titled.html?name=' + encodeURIComponent(new URLSearchParams(location.search).get('target'));
+  document.title = 'Page ' + pageName;
+  for (const id of ['link', 'blank']) document.getElementById(id).href = target;
+  document.getElementById('link').addEventListener('click', event => report('link', { shift: event.shiftKey }));
+  document.getElementById('plain').addEventListener('click', () => open(target, '_blank'));
+  document.getElementById('sized').addEventListener('click', () => open(target, '_blank', 'width=420,height=300'));
+</script>
+</html>

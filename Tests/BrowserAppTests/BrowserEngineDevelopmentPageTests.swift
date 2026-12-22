@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import BrowserCore
+import BrowserTestSupport
 import ChromiumBridge
 import Foundation
 import Testing
@@ -49,8 +50,7 @@ struct BrowserEngineDevelopmentPageTests {
       [
         "result": ["value": "{\"resourcePaths\":[\"/_next/static/app.js\"],\"documentMarkers\":[]}"]
       ], nil)
-    try await Task.sleep(for: .milliseconds(10))
-    #expect(engine.developmentPages[tabID]?.detectedFramework == .nextJS)
+    #expect(await eventually { engine.developmentPages[tabID]?.detectedFramework == .nextJS })
     engine.developerModels.removeValue(forKey: tabID)?.close()
     engine.cancelDevelopmentProbeTasks()
     engine.suspensionTask?.cancel()

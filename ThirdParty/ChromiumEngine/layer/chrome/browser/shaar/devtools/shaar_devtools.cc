@@ -1360,6 +1360,17 @@ base::ScopedClosureRunner StartHiddenProbeCapture(content::WebContents* contents
   auto capturer = contents->IncrementCapturerCount(
       gfx::Size(), /*stay_hidden=*/true, /*stay_awake=*/true,
       /*is_activity=*/false);
+  if (auto hold = shaar::windows_tabs::HoldPageVisible(weak_contents.get())) {
+    return base::ScopedClosureRunner(base::BindOnce(
+        [](uint64_t lease_id, base::ScopedClosureRunner hold,
+           base::ScopedClosureRunner capturer) {
+          hold.RunAndReset();
+          capturer.RunAndReset();
+          ReleaseProbeCaptureLease(lease_id);
+        },
+        *lease_id, std::move(hold), std::move(capturer)));
+  }
+  // Shaar does not present this page, for example an extension popup.
   // UpdateWebContentsVisibility handles the first shown transition even when
   // GetVisibility() already reports VISIBLE for a never-shown WebContents.
   if (weak_contents)

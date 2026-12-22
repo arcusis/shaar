@@ -28,6 +28,54 @@ struct ProfilePrivacyTests {
     #expect(!model.busy && model.busyMessage == nil)
   }
 
+  @Test func clearingWaitsForAnEngineThatAnswers() async throws {
+    let runtime = ClearingRuntime()
+    let clearing = Task { try await runtime.clearCache(forProfileID: UUID().uuidString) }
+    for _ in 0..<100 where runtime.answer == nil { await Task.yield() }
+    let answer = try #require(runtime.answer)
+
+    answer(["complete": true], nil)
+    try await clearing.value
+    #expect(runtime.requests == 1)
+    #expect(runtime.value(forKey: "shaarDataClearingLimit") as? TimeInterval == 60)
+  }
+
+  @Test func clearingWithoutAnAnswerIsNotConfirmed() async {
+    let runtime = ImpatientClearingRuntime()
+    await #expect(throws: ARCDataClearingError.self) {
+      try await runtime.clearCache(forProfileID: UUID().uuidString)
+    }
+    await #expect(throws: ARCDataClearingError.self) {
+      try await runtime.clearProfileSiteData(forProfileID: UUID().uuidString)
+    }
+    #expect(runtime.requests == 2)
+  }
+
+  /// An engine before 71 never answers, so the app goes through an open tab. There is none here.
+  @Test func clearingInAnOlderEngineStillTriesTheReplacement() async throws {
+    let runtime = ImpatientClearingRuntime()
+    runtime.answers = false
+    let error = await #expect(throws: (any Error).self) {
+      try await runtime.clearCache(forProfileID: UUID().uuidString)
+    }
+    #expect(try #require(error) is ARCDataClearingError == false)
+
+    let older = ClearingRuntime()
+    older.answers = false
+    #expect(older.value(forKey: "shaarDataClearingLimit") as? TimeInterval == 3)
+  }
+
+  @Test func settingsSayThatAClearingIsNotConfirmed() async {
+    let backend = ProfileSettingsStub()
+    backend.clearError = ARCDataClearingError(
+      .notConfirmed, userInfo: [NSLocalizedDescriptionKey: "not confirmed"])
+    let model = ProfilePrivacyModel(profileID: UUID(), backend: backend)
+
+    await model.clear(siteData: false)
+    #expect(model.failure == "not confirmed")
+    #expect(model.message == nil && !model.busy)
+  }
+
   @Test func sitePermissionsLoadingLabelHasHebrewTranslation() {
     #expect(
       BrowserLocalization.string("Loading site permissions…", table: "Settings", language: .hebrew)
@@ -515,8 +563,35 @@ private final class PendingProfileLoadRuntime: ARCChromiumRuntime {
   }
 }
 
+/// Takes the requests of the bridge and leaves the answer to the test.
+@MainActor
+private class ClearingRuntime: ARCShaarRuntime {
+  typealias Answer = (NSDictionary?, NSError?) -> Void
+  var answers = true
+  var requests = 0
+  var answer: Answer?
+
+  override var answersDataClearing: Bool { answers }
+
+  @objc(shaarSubmit:profileID:tabID:payload:completion:)
+  func submit(
+    _ operation: UInt32, profileID: String?, tabID: String?, payload: NSDictionary,
+    completion: Answer?
+  ) -> Bool {
+    requests += 1
+    answer = completion
+    return true
+  }
+}
+
+@MainActor
+private final class ImpatientClearingRuntime: ClearingRuntime {
+  @objc(shaarDataClearingLimit) func limit() -> TimeInterval { 0.05 }
+}
+
 @MainActor
 final class ProfileSettingsStub: ProfileSettingsBackend {
+  var clearError: ARCDataClearingError?
   var exceptions: [UUID: [String: [String: NSDictionary]]] = [:]
   var calls: [(String, UUID)] = []
   var failureAction: String?
@@ -539,7 +614,10 @@ final class ProfileSettingsStub: ProfileSettingsBackend {
     }
   }
   func clearSiteData(_ id: UUID) async throws { try record("data", id) }
-  func clearCache(_ id: UUID) async throws { try record("cache", id) }
+  func clearCache(_ id: UUID) async throws {
+    try record("cache", id)
+    if let clearError { throw clearError }
+  }
   func permissionOrigins(_ id: UUID) async throws -> [String] {
     try record("origins", id)
     return Array(exceptions[id, default: [:]].keys)

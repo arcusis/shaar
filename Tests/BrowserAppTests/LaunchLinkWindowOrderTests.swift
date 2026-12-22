@@ -265,6 +265,8 @@ struct LaunchLinkWindowOrderTests {
       #expect(fixture.skippedAnimations == 1)
       #expect(
         fixture.events == [.makeKeyAndOrderFront(try #require(fixture.mainWindow))])
+      // A restored window has no order of use yet: its selected tab leads the sidebar order.
+      store.tabSwitcher.commit(store: store)
       #expect(store.session.selectedPage?.tab.id == tabs[shortcut.selected])
 
       _ = fixture.host.routeShortcut(shortcut.event)
@@ -362,6 +364,7 @@ struct LaunchLinkWindowOrderTests {
     #expect(store.session.selectedPage?.tab.id == tabs[2])
 
     #expect(fixture.host.routeShortcut(controlTab))
+    store.tabSwitcher.commit(store: store)
     #expect(store.session.selectedPage?.tab.id == tabs[0])
   }
 

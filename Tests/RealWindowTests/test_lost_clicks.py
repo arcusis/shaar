@@ -13,8 +13,10 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/real_window"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from desktop import ClickNotCounted, Desktop
 import evidence
+from fake_desktop import fake_desktop
 import run as runner
 import steps
 
@@ -114,7 +116,7 @@ class ReportTests(unittest.TestCase):
         for error, expected in ((ClickNotCounted("lost"), evidence.NOT_TESTED), (steps.DesktopError("no"), evidence.FAIL)):
             self.evidence.checks.clear()
             with self.subTest(expected), mock.patch.object(steps.Case, "look"):
-                app = mock.Mock(desktop=mock.Mock(spec=Desktop))
+                app = mock.Mock(desktop=fake_desktop())
                 steps.run_cases(app, self.evidence, {"one": mock.Mock(side_effect=error)}, Quiet)
                 self.assertEqual(self.status(), [("the case runs to its end", expected)])
                 self.evidence.checks.clear()

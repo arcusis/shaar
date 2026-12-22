@@ -12,9 +12,11 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/real_window"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from browser import BrowserError
-from desktop import Desktop
+from desktop import Desktop, DesktopError
 import evidence
+from fake_desktop import fake_desktop
 from scenarios import long_sidebar
 import steps
 
@@ -45,6 +47,36 @@ class Sidebar:
         self.offset = min(self.end, max(0, self.offset - pixels))
 
 
+class JumpingSidebar:
+    """Answers like the helper of the real desktop, for a list of 60 tabs that jumps to its first or last one.
+
+    After a jump the element tree gives the rows a place that is wrong by `told` points.
+    """
+
+    def __init__(self, told, picture):
+        self.told, self.picture = told, picture
+        self.offset, self.selected, self.clicked = 0, None, []
+
+    def answer(self, *command):
+        match command:
+            case ("key", 18, "cmd"):
+                self.offset, self.selected = 18, 1
+            case ("key", 25, "cmd"):
+                self.offset, self.selected = 60 * 38 + 34 + 20 - 300, 60
+            case ("move", 450, 330):
+                pass
+            case ("click", 110, y, 1):
+                self.clicked.append((y - 117 + self.offset) / 38)
+                return {"down": 1, "up": 1}
+            case ("tree", 7, 40):
+                return tree(self.offset + (self.told if self.selected else 0), 60)
+            case ("pixels", image, *numbers):
+                row = (100 + self.selected * 38 - self.offset, 34, 27)
+                return self.picture(row)(image, list(zip(numbers[::2], numbers[1::2], strict=True)))
+            case _:
+                raise DesktopError(f"The helper does not know {command}")
+
+
 class LongSidebarTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -54,7 +86,7 @@ class LongSidebarTests(unittest.TestCase):
 
     def case(self, end=494):
         sidebar = Sidebar(end)
-        desktop = mock.Mock(spec=Desktop)
+        desktop = fake_desktop()
         desktop.tree.side_effect, desktop.scroll.side_effect = sidebar.tree, sidebar.scroll
         app = mock.Mock(desktop=desktop, pid=7)
         app.window.return_value = {"frame": {"x": 0, "y": 30, "width": 900, "height": 600}}
@@ -131,6 +163,45 @@ class LongSidebarTests(unittest.TestCase):
     def test_a_swipe_that_stays_in_its_space_proves_nothing(self):
         with self.assertRaisesRegex(BrowserError, "did not go to another Space"):
             long_sidebar.check_place_after_swipes(self.case(), [(-30, 0)], [(30, 0)])
+
+    def picture(self, *stretches):
+        """What the pixels beside the icons look like: plain, but for these (top, height, darkness)."""
+        def pixels(image, points):
+            return [next(([245 - much] * 3 for top, height, much in stretches if top <= y < top + height), [245] * 3)
+                    for _, y in points]
+        return pixels
+
+    def test_the_selected_row_is_found_in_the_picture(self):
+        area, case = frame(100, 300), self.case()
+        letters, under_the_pointer = (110, 9, 200), (262, 34, 12)
+        case.desktop.pixels.side_effect = self.picture(letters, (186, 34, 27), under_the_pointer)
+        self.assertEqual(long_sidebar.selected_row(case, Path("shot.png"), area), (186, 220))
+        case.desktop.pixels.side_effect = self.picture(letters, under_the_pointer)
+        with self.assertRaisesRegex(BrowserError, "no selected tab"):
+            long_sidebar.selected_row(case, Path("shot.png"), area)
+
+    def test_clicks_after_a_jump_go_where_the_picture_shows_the_rows(self):
+        """Everything of the real desktop runs but its helper and the screenshot, so it can refuse what it does."""
+        for told, status in ((0, "pass"), (1700, "fail")):
+            case, sidebar = self.case(), JumpingSidebar(told, self.picture)
+            case.desktop = case.browser.desktop = desktop = Desktop.__new__(Desktop)
+            desktop.call, desktop.screenshot, desktop.lost_clicks = sidebar.answer, mock.Mock(), []
+            with mock.patch.multiple(long_sidebar, start_with=mock.DEFAULT, comes_on_screen=mock.DEFAULT,
+                                     check_on_screen=mock.DEFAULT) as patched:
+                long_sidebar.click_after_jumps(case)
+            self.assertEqual(sidebar.clicked, [3, 58])
+            self.assertEqual([call.args[2] for call in patched["check_on_screen"].call_args_list],
+                             ["tab-003", "tab-058"])
+            self.assertEqual(self.statuses(case), [status, status])
+
+    def test_nothing_reads_the_rows_between_a_jump_and_its_click(self):
+        case = self.case()
+        with mock.patch.multiple(long_sidebar, start_with=mock.DEFAULT, comes_on_screen=mock.DEFAULT,
+                                 check_on_screen=mock.DEFAULT, selected_row=mock.Mock(return_value=(120, 154))), \
+                mock.patch.object(case, "shoot"):
+            long_sidebar.click_after_jumps(case)
+        used = [call[0] for call in case.desktop.method_calls if call[0] in ("key", "click", "tree")]
+        self.assertEqual(used, ["tree", "key", "key", "click", "key", "click", "key", "tree", "key", "tree"])
 
     def test_a_gesture_is_measured_by_a_row_that_both_pictures_show(self):
         before = long_sidebar.List(tree(0), 0)

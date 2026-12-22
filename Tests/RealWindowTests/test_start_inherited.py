@@ -16,9 +16,11 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/real_window"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from browser import Browser, BrowserError
-from desktop import Desktop, wait_until
+from desktop import wait_until
 import evidence
+from fake_desktop import fake_desktop
 from scenarios import start_inherited
 from scenarios.fullscreen import CLIP_COLOUR
 from steps import Case
@@ -39,7 +41,7 @@ class StartInheritedTests(unittest.TestCase):
         self.reports = self.folder / "reports"
         self.reports.mkdir()
         self.evidence = evidence.Evidence(self.folder / "evidence")
-        self.browser = mock.Mock(desktop=mock.MagicMock(spec=Desktop), pid=7, app=Path("/Applications/Shaar.app"),
+        self.browser = mock.Mock(desktop=fake_desktop(mock.MagicMock), pid=7, app=Path("/Applications/Shaar.app"),
                                  info={"CFBundleExecutable": "Shaar"})
         self.browser.running.return_value = 7
         self.case = Case(self.browser, self.evidence, "start")

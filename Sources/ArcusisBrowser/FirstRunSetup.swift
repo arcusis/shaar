@@ -77,10 +77,20 @@ enum FirstRunStep: Int, CaseIterable {
   }
 }
 
-extension View {
-  /// Accepts clicks up to `margin` points outside the view without changing its layout.
-  func hitMargin(_ margin: CGFloat) -> some View {
-    contentShape(Rectangle().inset(by: -margin))
+/// A plain button that accepts clicks up to `margin` points outside its label without changing the
+/// layout. A button on macOS takes no click outside its own bounds, whatever its content shape is,
+/// so the bounds have to grow.
+struct HitMarginButton<Label: View>: View {
+  let margin: CGFloat
+  let action: () -> Void
+  @ViewBuilder let label: Label
+
+  var body: some View {
+    Button(action: action) {
+      label.padding(margin).contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .padding(-margin)
   }
 }
 
@@ -429,7 +439,7 @@ struct FirstRunSetupView: View {
               red: Double(rgb.red) / 255.0, green: Double(rgb.green) / 255.0,
               blue: Double(rgb.blue) / 255.0)
             let selected = tint == spaceTint
-            Button {
+            HitMarginButton(margin: Self.swatchHitMargin) {
               spaceTint = tint
             } label: {
               Circle()
@@ -442,9 +452,7 @@ struct FirstRunSetupView: View {
                 )
                 .shadow(color: selected ? swatch.opacity(0.55) : .clear, radius: 6)
                 .padding(2)
-                .hitMargin(Self.swatchHitMargin)
             }
-            .buttonStyle(.plain)
             .accessibilityLabel(tint.rawValue)
           }
           Spacer()
@@ -502,11 +510,9 @@ struct FirstRunSetupView: View {
 
   private var footer: some View {
     HStack(spacing: 10) {
-      Button(action: onFinish) {
+      HitMarginButton(margin: Self.skipHitMargin, action: onFinish) {
         Text(SettingsL10n.string("Skip Setup"))
-          .hitMargin(Self.skipHitMargin)
       }
-      .buttonStyle(.plain)
       .font(.callout)
       .foregroundStyle(.secondary)
       Spacer()

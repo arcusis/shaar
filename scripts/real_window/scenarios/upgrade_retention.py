@@ -41,6 +41,9 @@ COOKIE_CHECK = "setup on v0.3.4: persistent session cookie is stored"
 NCPREFS_PATH = Path.home() / "Library/Preferences/com.apple.ncprefs.plist"
 CROSS_SIG_REASON = ("candidate is ad-hoc signed while v0.3.4 uses Developer ID; "
                     "macOS SecurityAgent/TCC csreq checks require matching release signatures")
+SCREEN_LISTED = "screen recording: picker still lists Screen after upgrade"
+SCREEN_NOT_ASKED = "screen recording: macOS does not re-prompt after upgrade"
+SCREEN_LIVE = "screen recording: page receives a live monitor stream after upgrade"
 
 
 def is_cross_signature_adhoc(v034_signing: str, candidate_signing: str) -> bool:
@@ -310,18 +313,20 @@ def verify_screen_recording_after_upgrade(case: PromptCase, shared_before: bool,
     """Verifies screen sharing still lists and captures the screen on candidate without re-prompting."""
     cross_sig = is_cross_signature_adhoc(signatures.get("v034", ""), signatures.get("candidate", ""))
     result = share_screen(case, "candidate")
-    if not case.check("screen recording: picker still lists Screen after upgrade", result is not None):
+    if result is None and cross_sig:
+        for name in (SCREEN_LISTED, SCREEN_NOT_ASKED, SCREEN_LIVE):
+            case.not_tested(name, CROSS_SIG_REASON)
+        return
+    if not case.check(SCREEN_LISTED, result is not None):
         return
     macos_prompt, received = result
     if not shared_before:
-        case.not_tested("screen recording: macOS does not re-prompt after upgrade",
-                        {"the screen was not shared on v0.3.4": macos_prompt})
+        case.not_tested(SCREEN_NOT_ASKED, {"the screen was not shared on v0.3.4": macos_prompt})
     elif macos_prompt is not None and cross_sig:
-        case.not_tested("screen recording: macOS does not re-prompt after upgrade",
-                        f"{CROSS_SIG_REASON} (observed: {macos_prompt})")
+        case.not_tested(SCREEN_NOT_ASKED, f"{CROSS_SIG_REASON} (observed: {macos_prompt})")
     else:
-        case.check("screen recording: macOS does not re-prompt after upgrade", macos_prompt is None, macos_prompt)
-    case.check("screen recording: page receives a live monitor stream after upgrade", is_live(result), received)
+        case.check(SCREEN_NOT_ASKED, macos_prompt is None, macos_prompt)
+    case.check(SCREEN_LIVE, is_live(result), received)
 
 
 def verify_ncprefs_after_upgrade(case: PromptCase, ncprefs: dict[str, object]) -> None:
@@ -386,8 +391,7 @@ def run(browser: Browser, evidence: Evidence) -> None:
             start_notification_center(case)
             screen_problem = allow_screen_access(browser)
             if screen_problem:
-                case.not_tested("screen recording: picker still lists Screen after upgrade",
-                                f"could not grant Screen Recording TCC on runner: {screen_problem}")
+                case.not_tested(SCREEN_LISTED, f"could not grant Screen Recording TCC on runner: {screen_problem}")
             browser.reset_profile()
             browser.launch()
             browser.skip_first_run()

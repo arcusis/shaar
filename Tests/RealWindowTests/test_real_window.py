@@ -27,7 +27,7 @@ import run as runner
 import select_runs
 import site_server
 from scenarios import (departures, dialogs, location_answers, multiple_windows, permissions, pip_return_cases,
-                       private_windows, save_and_open, space_that_closes, upgrade_retention)
+                       private_windows, public_sites, save_and_open, space_that_closes, upgrade_retention)
 
 
 class ScenarioListTests(unittest.TestCase):
@@ -404,18 +404,51 @@ class ScenarioHelperTests(unittest.TestCase):
             "Developer ID Application: Arcusis LTD (F9Z784RA6D)",
             "Developer ID Application: Arcusis LTD (F9Z784RA6D)"))
 
-    def screen_question(self, shared_before):
-        """The verdict when macOS asks about the screen after the upgrade."""
+    def after_the_upgrade(self, shared, shared_before=True, **signatures):
+        """The verdicts about the screen, by the name of the check."""
         with tempfile.TemporaryDirectory() as directory:
             noted = evidence.Evidence(Path(directory))
             case = dialogs.PromptCase(mock.MagicMock(), noted, "upgrade")
-            with mock.patch.object(upgrade_retention, "share_screen", return_value=("May it?", {"state": "live"})):
-                upgrade_retention.verify_screen_recording_after_upgrade(case, shared_before, {})
-        return next(item.status for item in noted.checks if "re-prompt" in item.name)
+            with mock.patch.object(upgrade_retention, "share_screen", return_value=shared):
+                upgrade_retention.verify_screen_recording_after_upgrade(case, shared_before, signatures)
+        return {item.name: item.status for item in noted.checks}
 
     def test_the_first_question_about_the_screen_is_not_blamed_on_the_upgrade(self):
-        self.assertEqual(self.screen_question(shared_before=False), "not tested")
-        self.assertEqual(self.screen_question(shared_before=True), "fail")
+        shared, name = ("May it?", {"state": "live"}), upgrade_retention.SCREEN_NOT_ASKED
+        self.assertEqual(self.after_the_upgrade(shared, shared_before=False)[name], "not tested")
+        self.assertEqual(self.after_the_upgrade(shared, shared_before=True)[name], "fail")
+
+    def test_a_lost_screen_is_excused_only_for_an_ad_hoc_app(self):
+        names = (upgrade_retention.SCREEN_LISTED, upgrade_retention.SCREEN_NOT_ASKED, upgrade_retention.SCREEN_LIVE)
+        release = "Developer ID Application: Arcusis LTD (F9Z784RA6D)"
+        self.assertEqual(self.after_the_upgrade(None, v034=release, candidate="adhoc"),
+                         dict.fromkeys(names, "not tested"))
+        for candidate in (release, "Developer ID Application: Someone else", "unknown"):
+            with self.subTest(candidate=candidate):
+                self.assertEqual(self.after_the_upgrade(None, v034=release, candidate=candidate),
+                                 {upgrade_retention.SCREEN_LISTED: "fail"})
+
+    def video_site(self, message):
+        """The verdicts for a player with all its buttons, and with this message over it."""
+        page = {"x": 0, "y": 0, "width": 1000, "height": 700}
+        buttons = [{"role": "AXButton", "title": title, "frame": {"x": 100, "y": 100, "width": 24, "height": 24}}
+                   for title in ("Pause", "Fullscreen")]
+        tree = {"role": "AXWebArea", "frame": page,
+                "children": [*buttons, {"role": "AXStaticText", "value": message}]}
+        browser = mock.MagicMock()
+        browser.desktop.tree.return_value, browser.window.return_value = tree, {"frame": page}
+        browser.desktop.screen.return_value = {**page, "height": 768}
+        browser.desktop.dismiss_system_prompt.return_value = None
+        with tempfile.TemporaryDirectory() as directory:
+            noted = evidence.Evidence(Path(directory))
+            case = public_sites.SiteCase(browser, noted, public_sites.VideoSite("Vimeo page", "https://example.com"))
+            with mock.patch.object(public_sites, "time"), mock.patch.object(case, "fullscreen") as clicked:
+                case.run()
+        return clicked.called, [item.status for item in noted.checks]
+
+    def test_a_player_that_refuses_playback_is_not_tested(self):
+        self.assertEqual(self.video_site(public_sites.REFUSAL), (False, ["not tested"]))
+        self.assertEqual(self.video_site("Rights issue"), (True, []))
 
     def test_dismiss_http_prompt_cancels_only_when_open(self):
         fake = object()

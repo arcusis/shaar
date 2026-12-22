@@ -16,7 +16,7 @@ import re
 import time
 
 from browser import Browser, BrowserError
-from desktop import DesktopError, center, same_frame, wait_until, walk
+from desktop import DesktopError, center, same_frame, static_text, wait_until, walk
 from evidence import Evidence
 from scenarios.session import text_of
 from steps import Case
@@ -30,6 +30,7 @@ PAUSE = re.compile(r"^pause\b", re.IGNORECASE)
 UNMUTE = re.compile(r"^(unmute|tap to unmute|click to unmute|sound on)\b", re.IGNORECASE)
 MUTE = re.compile(r"^(mute|volume)\b", re.IGNORECASE)
 FULLSCREEN = re.compile(r"^(enter |toggle |view )?full ?-?screen\b", re.IGNORECASE)
+REFUSAL = "We’re having trouble authorizing playback for this video."  # Vimeo lays this over its player.
 PRESSABLE = {"AXButton", "AXCheckBox", "AXLink", "AXMenuButton", "AXPopUpButton", "AXRadioButton"}
 CHROME = "browser.chrome.address"
 
@@ -94,6 +95,10 @@ class SiteCase(Case):
                   and node.get("subrole") == "AXVideo" and "frame" in node] if areas else []
         return (videos or areas or [self.browser.window()])[0]["frame"]
 
+    def refuses_playback(self) -> bool:
+        """The buttons of the player stay in the tree under the message, so the video would count as playing."""
+        return REFUSAL in static_text(self.desktop.tree(self.browser.pid))
+
     def picture_moves(self) -> bool:
         """Whether the player changes within a few seconds. Not every site labels its pause button."""
         frame = self.player_frame()
@@ -134,13 +139,15 @@ class SiteCase(Case):
             self.check("the window is not already fullscreen before clicking", False, self.before)
             return
         self.hover_player()
-        playing = bool(self.button(PAUSE)) or self.picture_moves()
+        refused_playback = self.refuses_playback()
+        playing = not refused_playback and (bool(self.button(PAUSE)) or self.picture_moves())
         self.hover_player()
         control = wait_until(lambda: self.button(FULLSCREEN), 6, interval=0.5)
         self.shoot("before")
         sound = self.button(MUTE)
-        steps = {"system prompt": prompt, "playing": playing, "sound": bool(sound), "consent": refused,
-                 "play": played, "unmute": unmuted, "fullscreen": control and text_of(control).strip()}
+        steps = {"system prompt": prompt, "refused by the site": refused_playback, "playing": playing,
+                 "sound": bool(sound), "consent": refused, "play": played, "unmute": unmuted,
+                 "fullscreen": control and text_of(control).strip()}
         self.save("steps.json", steps)
         self.save("tree.json", self.desktop.tree(self.browser.pid))
         if not control or not playing:

@@ -24,10 +24,32 @@ extension BrowserEngine {
     case .perform(let action, let seconds):
       return runtime.sendMediaSessionAction(action.bridgeAction, seconds: seconds, tabID: identity)
     case .setMuted(let muted):
-      return runtime.setMuted(muted, tabID: identity)
+      guard runtime.setMuted(muted, tabID: identity) else { return false }
+      if muted { tabsMutedByUser.insert(tabID) } else { tabsMutedByUser.remove(tabID) }
+      return true
     case .setVolume(let volume):
       return runtime.setMediaVolume(volume, tabID: identity)
     }
+  }
+
+  /// Mutes the new native document of a tab that the user muted. Runs in the same turn that
+  /// opened it, so its page cannot be heard before.
+  func restoreUserMute(_ tabID: UUID) {
+    guard tabsMutedByUser.contains(tabID) else { return }
+    _ = runtime.setMuted(true, tabID: tabID.uuidString)
+  }
+
+  /// The user's mute goes along when a tab moves to this window.
+  func takeOverUserMute(of tabID: UUID, from source: BrowserEngine?) {
+    source?.forgetOverriddenMute(tabID)
+    guard source?.tabsMutedByUser.remove(tabID) != nil else { return }
+    tabsMutedByUser.insert(tabID)
+  }
+
+  /// An extension can unmute the tab after the user. The next document then stays audible.
+  func forgetOverriddenMute(_ tabID: UUID) {
+    guard store?.media.sessions[tabID]?.muted == false else { return }
+    tabsMutedByUser.remove(tabID)
   }
 
   /// Drops a tab's playback and picture-in-picture state.

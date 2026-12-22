@@ -16,7 +16,6 @@
     public let signingID: String?
     public let teamID: String?
     public let cdHashHex: String?
-    public let requirementHashHex: String?
     public let isSigned: Bool
     public let isSignatureValid: Bool
     public let isDynamicValid: Bool
@@ -38,7 +37,6 @@
       signingID: String? = nil,
       teamID: String? = nil,
       cdHashHex: String? = nil,
-      requirementHashHex: String? = nil,
       isSigned: Bool,
       isSignatureValid: Bool,
       isDynamicValid: Bool,
@@ -59,7 +57,6 @@
       self.signingID = signingID
       self.teamID = teamID
       self.cdHashHex = cdHashHex
-      self.requirementHashHex = requirementHashHex
       self.isSigned = isSigned
       self.isSignatureValid = isSignatureValid
       self.isDynamicValid = isDynamicValid
@@ -315,18 +312,17 @@
 
     /// Says what kind of caller a checked program is, and what it may keep.
     ///
-    /// Only an app with a proven team, the hardened runtime and none of the entitlements that let
-    /// others in gets a lasting name. Our own tool has one shared name for each release channel.
-    /// Every other caller gets a new name for each connection, so a permission for one program is
-    /// never a permission for another. All of them share one limit for refused questions, so
-    /// starting a new program does not reset it.
+    /// Our own tool has one shared key for each release channel. Every other caller gets a new key
+    /// for each connection, so a permission for one program is never a permission for another. That
+    /// is also true for an app with a proven team: its name can be trusted, but often anyone can
+    /// start it with a script of their own.
     public static func classify(
       _ snapshot: AgentPeerCodeSignatureSnapshot,
       expectedCLITeamID: String? = nil,
       channel: AgentReleaseChannel = .stable,
       ownBundlePath: String? = nil,
       adHocDevSiblingKey: UUID? = nil,
-      allowAdHocDevSibling: Bool = true
+      allowAdHocDevSibling: Bool = false
     ) -> VerifiedAgentPeer {
       let bundleName = sanitizeOptionalDisplayName(snapshot.bundleDisplayName)
       let ownName = sanitizeOptionalDisplayName(
@@ -334,10 +330,12 @@
       let signingName = sanitizeOptionalDisplayName(snapshot.signingID)
 
       func caller(
-        _ tier: AgentTrustTier, key: AgentPeerKey = .pairedGrant(grantID: UUID()), name: String?
+        _ tier: AgentTrustTier, key: AgentPeerKey = .pairedGrant(grantID: UUID()),
+        limit: AgentRateLimitBucket = .localUnverifiedBucket, name: String?
       ) -> VerifiedAgentPeer {
         VerifiedAgentPeer(
-          peerKey: key, trustTier: tier, displayName: name ?? fallbackDisplayName,
+          peerKey: key, trustTier: tier, rateLimitBucket: limit,
+          displayName: name ?? fallbackDisplayName,
           signingID: snapshot.signingID, teamID: snapshot.teamID, cdHashHex: snapshot.cdHashHex,
           executablePath: snapshot.executablePath, pid: snapshot.pid,
           pidVersion: snapshot.pidVersion,
@@ -376,13 +374,10 @@
       }
       if snapshot.isProvenAndClosed, snapshot.bundlePackageType == "APPL",
         isAppBundleExecutablePath(snapshot.executablePath),
-        let teamID = snapshot.teamID, let signingID = snapshot.signingID, !signingID.isEmpty,
-        let requirement = snapshot.requirementHashHex, !requirement.isEmpty
+        let teamID = snapshot.teamID, let signingID = snapshot.signingID, !signingID.isEmpty
       {
         return caller(
-          .verifiedTeamApp,
-          key: .verifiedCode(
-            teamID: teamID, signingID: signingID, requirementHashHex: requirement),
+          .verifiedTeamApp, limit: .provenApp(teamID: teamID, signingID: signingID),
           name: bundleName ?? ownName ?? signingName)
       }
       return caller(.adHocOrUnsigned, name: ownName)

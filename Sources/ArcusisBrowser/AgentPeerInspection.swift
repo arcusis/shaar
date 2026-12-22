@@ -3,14 +3,9 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #if !SHAAR_APPSTORE
-  import CryptoKit
   import Darwin
   import Foundation
   import Security
-
-  // Note: Package.swift must add `.linkedLibrary("bsm")` to `ArcusisBrowser`'s `linkerSettings`
-  // so `audit_token_to_euid`, `audit_token_to_ruid`, `audit_token_to_pid`, and
-  // `audit_token_to_pidversion` link cleanly.
 
   extension AgentPeerVerifier {
     /// Inspects the current host process's code signature, distinguishing a valid Team ID,
@@ -92,14 +87,7 @@
         throw AgentPeerVerificationError.peerDebugged
       }
 
-      let attributes: [CFString: Any] = [kSecGuestAttributeAudit: caller.bytes]
-
-      var guestCode: SecCode?
-      let guestStatus = SecCodeCopyGuestWithAttributes(
-        nil, attributes as CFDictionary, [], &guestCode)
-      guard guestStatus == errSecSuccess, let guestCode else {
-        throw AgentPeerVerificationError.codeSignatureQueryFailed(guestStatus)
-      }
+      let guestCode = try runningCode(of: caller)
 
       // Check `anchor apple generic` FIRST (strictly offline: no network OCSP/CRL fetches).
       var hasAppleGenericAnchor = false
@@ -181,7 +169,6 @@
       let signingID = info[kSecCodeInfoIdentifier as String] as? String
       let teamID = info[kSecCodeInfoTeamIdentifier as String] as? String
       let cdHashHex = (info[kSecCodeInfoUnique as String] as? Data).map(hexEncode)
-      let requirementHashHex = extractRequirementHashHex(from: info)
 
       let flagsRaw = (info[kSecCodeInfoFlags as String] as? NSNumber)?.uint32Value ?? 0
       let combinedFlags = flagsRaw | liveRaw
@@ -224,6 +211,7 @@
         ? resolveLauncherDisplayName(startingAt: pid)
         : nil
 
+      try confirm(caller, runs: cdHashHex, fromApple: effectiveAppleGenericAnchor)
       return AgentPeerCodeSignatureSnapshot(
         pid: pid,
         pidVersion: pidVersion,
@@ -231,7 +219,6 @@
         signingID: signingID,
         teamID: teamID,
         cdHashHex: cdHashHex,
-        requirementHashHex: requirementHashHex,
         isSigned: signingID != nil,
         isSignatureValid: true,
         isDynamicValid: true,
@@ -246,6 +233,35 @@
         bundlePackageType: bundlePackageType,
         launcherDisplayName: launcherDisplayName
       )
+    }
+
+    static func runningCode(of caller: AgentCallerToken) throws -> SecCode {
+      let attributes: [CFString: Any] = [kSecGuestAttributeAudit: caller.bytes]
+      var code: SecCode?
+      let status = SecCodeCopyGuestWithAttributes(nil, attributes as CFDictionary, [], &code)
+      guard status == errSecSuccess, let code else {
+        throw AgentPeerVerificationError.codeSignatureQueryFailed(status)
+      }
+      return code
+    }
+
+    /// The last step. Name, team and entitlements were read from the file, so the process has to
+    /// run exactly this file now. The hash covers all three, because it is the hash of the part of
+    /// the signature that holds the name, the team and the hash of the entitlements.
+    static func confirm(
+      _ caller: AgentCallerToken, runs cdHashHex: String?, fromApple: Bool
+    ) throws {
+      let text = "cdhash H\"\(cdHashHex ?? "")\"" + (fromApple ? " and anchor apple generic" : "")
+      var requirement: SecRequirement?
+      let status = SecRequirementCreateWithString(text as CFString, [], &requirement)
+      guard status == errSecSuccess, let requirement else {
+        throw AgentPeerVerificationError.codeSignatureInvalid(status)
+      }
+      let result = SecCodeCheckValidity(
+        try runningCode(of: caller), [.noNetworkAccess], requirement)
+      guard result == errSecSuccess else {
+        throw AgentPeerVerificationError.codeSignatureInvalid(result)
+      }
     }
 
     static func readDynamicStatus(of code: SecCode) throws -> SecCodeStatus {
@@ -272,24 +288,6 @@
         "anchor apple generic" as CFString, [], &requirement)
       guard status == errSecSuccess else { return nil }
       return requirement
-    }
-
-    static func extractRequirementHashHex(from info: [String: Any]) -> String? {
-      if let rawRequirement = info[kSecCodeInfoDesignatedRequirement as String],
-        CFGetTypeID(rawRequirement as CFTypeRef) == SecRequirementGetTypeID()
-      {
-        let requirement = unsafeBitCast(rawRequirement as CFTypeRef, to: SecRequirement.self)
-        var dataCF: CFData?
-        if SecRequirementCopyData(requirement, [], &dataCF) == errSecSuccess,
-          let data = dataCF as Data?, !data.isEmpty
-        {
-          return sha256Hex(data)
-        }
-      }
-      if let text = info[kSecCodeInfoRequirements as String] as? String, !text.isEmpty {
-        return sha256Hex(Data(text.utf8))
-      }
-      return nil
     }
 
     static func isTruthyEntitlement(_ value: Any) -> Bool {
@@ -403,11 +401,6 @@
       guard length > 0 else { return nil }
       let clamped = min(Int(length), buffer.count)
       return String(decoding: buffer[..<clamped], as: UTF8.self)
-    }
-
-    static func sha256Hex(_ data: Data) -> String {
-      let digest = SHA256.hash(data: data)
-      return digest.map { String(format: "%02x", $0) }.joined()
     }
 
     static func hexEncode(_ data: Data) -> String {

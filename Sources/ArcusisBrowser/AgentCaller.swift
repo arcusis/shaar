@@ -41,14 +41,12 @@
     }
   }
 
-  /// Cooldown and denial-backoff bucket for a verified peer.
+  /// Who shares a limit for refused questions. It says nothing about permissions.
   ///
-  /// Non-verified peers (`.cliWrapper`, `.applePlatformBinary`, `.terminalApp`,
-  /// `.interpreterOrShell`, `.adHocOrUnsigned`) share a single per-profile `.localUnverifiedBucket`
-  /// so spawning fresh short-lived processes with new PIDs cannot bypass denial backoff or
-  /// auto-pause limits. This bucket is strictly separate from authorization identity (`peerKey`).
+  /// An app with a proven name has its own. All other programs share one, so starting a new one does
+  /// not reset it.
   public enum AgentRateLimitBucket: Codable, Equatable, Hashable, Sendable {
-    case verifiedCode(teamID: String, signingID: String, requirementHashHex: String)
+    case provenApp(teamID: String, signingID: String)
     case localUnverifiedBucket
   }
 
@@ -70,7 +68,7 @@
     public init(
       peerKey: AgentPeerKey,
       trustTier: AgentTrustTier,
-      rateLimitBucket: AgentRateLimitBucket? = nil,
+      rateLimitBucket: AgentRateLimitBucket = .localUnverifiedBucket,
       displayName: String,
       signingID: String? = nil,
       teamID: String? = nil,
@@ -83,16 +81,7 @@
     ) {
       self.peerKey = peerKey
       self.trustTier = trustTier
-      if let rateLimitBucket {
-        self.rateLimitBucket = rateLimitBucket
-      } else if trustTier == .verifiedTeamApp,
-        case .verifiedCode(let team, let signing, let reqHash) = peerKey
-      {
-        self.rateLimitBucket = .verifiedCode(
-          teamID: team, signingID: signing, requirementHashHex: reqHash)
-      } else {
-        self.rateLimitBucket = .localUnverifiedBucket
-      }
+      self.rateLimitBucket = rateLimitBucket
       self.displayName = displayName
       self.signingID = signingID
       self.teamID = teamID
@@ -104,36 +93,16 @@
       self.launcherDisplayName = launcherDisplayName
     }
 
-    /// Persistent code-identity trust is only permitted for hardened, Apple-anchored team-signed
-    /// desktop `.app` bundles without dangerous entitlements.
-    public var isEligibleForPersistentTrust: Bool {
-      trustTier.allowsPersistentCodeIdentityTrust && peerKey.isVerifiedCodeIdentity
-    }
-
     /// True when this peer is an authenticated Shaar CLI wrapper bound to a dedicated shared CLI
     /// approval bucket (distinct from arbitrary interpreters, terminals, and unsigned binaries).
     public var isSharedCLIBucket: Bool {
       trustTier == .cliWrapper && AgentPeerVerifier.isSharedCLIBucketKey(peerKey)
     }
 
-    /// True when the user may persist an `.always` grant across launches (verified desktop apps
-    /// by default, or the authenticated Shaar CLI shared bucket when explicitly selected).
-    public var isEligibleForAlwaysApproval: Bool {
-      isEligibleForPersistentTrust || isSharedCLIBucket
-    }
-
-    /// Default approval lifetime presented to the user: `.always` for verified team-signed `.app`
-    /// bundles, and `.untilQuit` for shared CLI buckets and all other local tools.
-    public var defaultApprovalLifetime: AgentApprovalLifetime {
-      isEligibleForPersistentTrust ? .always : .untilQuit
-    }
-
-    /// True for non-verified peers (`.cliWrapper`, `.applePlatformBinary`, `.terminalApp`,
-    /// `.interpreterOrShell`, and `.adHocOrUnsigned`) that share the per-profile unverified
-    /// cooldown bucket.
-    public var isUnverifiedLocalCLI: Bool {
-      !isEligibleForPersistentTrust
-    }
+    /// Whether the user may choose "always" for this program. That is only possible for our own
+    /// tool. A signed app can often be started with a script of anyone, which would then use the
+    /// permission of the app.
+    public var isEligibleForAlwaysApproval: Bool { isSharedCLIBucket }
 
     /// Deterministic per-profile cooldown key used for denial backoff and auto-pause enforcement.
     /// Never derived from PID so spawning fresh wrapper processes cannot reset cooldowns.
@@ -145,8 +114,8 @@
     public func cooldownScopeKey(for profileID: UUID) -> String {
       let profile = profileID.uuidString.lowercased()
       switch rateLimitBucket {
-      case .verifiedCode(let team, let signing, let reqHash):
-        return "verified:\(profile):\(team):\(signing):\(reqHash)"
+      case .provenApp(let team, let signing):
+        return "verified:\(profile):\(team):\(signing)"
       case .localUnverifiedBucket:
         return "unverified-local:\(profile)"
       }

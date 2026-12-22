@@ -98,6 +98,24 @@
       }
     }
 
+    /// The file may have been exchanged between the check of the process and the reading.
+    @Test func whatWasReadHasToBelongToTheRunningProgram() throws {
+      var pair: [Int32] = [-1, -1]
+      try #require(socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0)
+      defer { for descriptor in pair { Darwin.close(descriptor) } }
+      let own = try AgentCallerToken(ofConnection: pair[0])
+      let hash = try #require(
+        try AgentPeerVerifier.inspectCodeSignature(of: own, ownBundlePath: nil).cdHashHex)
+      let other = (hash.first == "0" ? "1" : "0") + hash.dropFirst()
+
+      try AgentPeerVerifier.confirm(own, runs: hash, fromApple: false)
+      for wrong in [other, "", nil] {
+        #expect(throws: AgentPeerVerificationError.self) {
+          try AgentPeerVerifier.confirm(own, runs: wrong, fromApple: false)
+        }
+      }
+    }
+
     @Test func verifyAuthenticatesLiveInProcessUnixSocketPeerAndEnforcesAdHocNonPersistence() throws
     {
       let baseDir = try makeShortTempDirectory()
@@ -144,11 +162,8 @@
         #expect(peer.trustTier == .adHocOrUnsigned)
         #expect(peer.teamID == nil)
         #expect(peer.rateLimitBucket == .localUnverifiedBucket)
-        #expect(!peer.isEligibleForPersistentTrust)
         #expect(!peer.isEligibleForAlwaysApproval)
         #expect(!peer.isSharedCLIBucket)
-        #expect(peer.isUnverifiedLocalCLI)
-        #expect(peer.defaultApprovalLifetime == .untilQuit)
         if case .pairedGrant(let grantID) = peer.peerKey {
           #expect(!AgentPeerVerifier.sharedCLIBucketIDs.contains(grantID))
         } else {
@@ -162,7 +177,6 @@
         #expect(secondPeer.trustTier == .adHocOrUnsigned)
         #expect(secondPeer.peerKey != peer.peerKey)
         #expect(!secondPeer.isEligibleForAlwaysApproval)
-        #expect(!secondPeer.isEligibleForPersistentTrust)
       }
 
       // Pointing `ownBundlePath` at the test binary's parent directory (non-`.app`) or an

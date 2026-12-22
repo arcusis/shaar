@@ -12,7 +12,6 @@
 
   @Suite
   struct AgentPeerVerifierTests {
-    private static let sampleRequirementHash = String(repeating: "a", count: 64)
     private static let sampleCDHash = String(repeating: "b", count: 40)
     private static let stableCLIBucketKey = AgentPeerKey.pairedGrant(
       grantID: AgentPeerVerifier.sharedCLIBucketID)
@@ -38,7 +37,6 @@
         signingID: AgentPeerVerifier.cliWrapperSigningID,
         teamID: "TEAM123456",
         cdHashHex: Self.sampleCDHash,
-        requirementHashHex: Self.sampleRequirementHash,
         isSigned: true,
         isSignatureValid: true,
         isDynamicValid: true,
@@ -54,7 +52,6 @@
         signingID: AgentPeerVerifier.cliWrapperSigningID,
         teamID: "TEAM123456",
         cdHashHex: Self.sampleCDHash,
-        requirementHashHex: Self.sampleRequirementHash,
         isSigned: true,
         isSignatureValid: true,
         isDynamicValid: true,
@@ -69,7 +66,6 @@
         signingID: AgentPeerVerifier.previewCLIWrapperSigningID,
         teamID: "TEAM123456",
         cdHashHex: Self.sampleCDHash,
-        requirementHashHex: Self.sampleRequirementHash,
         isSigned: true,
         isSignatureValid: true,
         isDynamicValid: true,
@@ -90,12 +86,9 @@
       #expect(peer2.peerKey == Self.stableCLIBucketKey)
       #expect(peer1.isSharedCLIBucket)
       #expect(peer1.isEligibleForAlwaysApproval)
-      #expect(peer1.defaultApprovalLifetime == .untilQuit)
       #expect(peer1.rateLimitBucket == .localUnverifiedBucket)
       #expect(peer2.rateLimitBucket == .localUnverifiedBucket)
       #expect(peer1.cooldownScopeKey(for: profileID) == peer2.cooldownScopeKey(for: profileID))
-      #expect(!peer1.isEligibleForPersistentTrust)
-      #expect(peer1.isUnverifiedLocalCLI)
       #expect(peer1.displayName == "Shaar CLI")
       #expect(peer1.launcherDisplayName == "Ghostty")
 
@@ -103,7 +96,6 @@
       #expect(previewPeer.peerKey == Self.previewCLIBucketKey)
       #expect(previewPeer.peerKey != peer1.peerKey)
       #expect(previewPeer.isSharedCLIBucket)
-      #expect(previewPeer.defaultApprovalLifetime == .untilQuit)
 
       // Channel-pinning: preview CLI must NOT enter the stable host's shared CLI bucket or spoof
       // "Shaar CLI", and stable CLI must NOT enter the preview host's shared CLI bucket.
@@ -151,7 +143,6 @@
       #expect(pathPeer1.peerKey != pathPeer2.peerKey)
       #expect(!pathPeer1.isSharedCLIBucket)
       #expect(!pathPeer1.isEligibleForAlwaysApproval)
-      #expect(!pathPeer1.isEligibleForPersistentTrust)
 
       // A third-party team claiming `com.arcusis.browser.cli` MUST fall down to `.adHocOrUnsigned`
       // (NEVER `.verifiedTeamApp` and NEVER `.cliWrapper` / "Shaar CLI").
@@ -162,7 +153,6 @@
         signingID: AgentPeerVerifier.cliWrapperSigningID,
         teamID: "EVIL999999",
         cdHashHex: Self.sampleCDHash,
-        requirementHashHex: Self.sampleRequirementHash,
         isSigned: true,
         isSignatureValid: true,
         isDynamicValid: true,
@@ -177,7 +167,6 @@
       #expect(impostorPeer.displayName != "Shaar CLI")
       #expect(impostorPeer.peerKey != Self.stableCLIBucketKey)
       #expect(!impostorPeer.isSharedCLIBucket)
-      #expect(!impostorPeer.isEligibleForPersistentTrust)
       #expect(!impostorPeer.isEligibleForAlwaysApproval)
 
       // When the host's own Team ID is nil (unsigned local dev build), signed CLI binaries cannot
@@ -206,7 +195,8 @@
         localDevSibling,
         expectedCLITeamID: nil,
         channel: .stable,
-        ownBundlePath: "/opt/local/build/Shaar.app"
+        ownBundlePath: "/opt/local/build/Shaar.app",
+        allowAdHocDevSibling: true
       )
       #expect(siblingPeer.trustTier == .cliWrapper)
       #expect(siblingPeer.displayName == "Shaar CLI")
@@ -217,8 +207,13 @@
         byPathOnly,
         expectedCLITeamID: nil,
         channel: .stable,
-        ownBundlePath: "/opt/local/build/Shaar.app"
+        ownBundlePath: "/opt/local/build/Shaar.app",
+        allowAdHocDevSibling: true
       )
+      #expect(
+        AgentPeerVerifier.classify(
+          localDevSibling, ownBundlePath: "/opt/local/build/Shaar.app"
+        ).trustTier == .adHocOrUnsigned, "only if it is said")
       #expect(nonSiblingDev.trustTier == .adHocOrUnsigned)
       #expect(nonSiblingDev.displayName != "Shaar CLI")
     }
@@ -314,10 +309,8 @@
       for peer in peers {
         #expect(peer.rateLimitBucket == .localUnverifiedBucket)
         #expect(peer.cooldownScopeKey(for: profileID) == expectedScope)
-        #expect(peer.defaultApprovalLifetime == .untilQuit)
       }
       #expect(platform.trustTier == .applePlatformBinary)
-      #expect(!platform.isEligibleForPersistentTrust)
       #expect(!platform.isEligibleForAlwaysApproval)
     }
 
@@ -374,7 +367,6 @@
           signingID: "com.example.runtime",
           teamID: "TEAM123456",
           cdHashHex: Self.sampleCDHash,
-          requirementHashHex: Self.sampleRequirementHash,
           isSigned: true,
           isSignatureValid: true,
           isDynamicValid: true,
@@ -389,8 +381,6 @@
         #expect(peer.peerKey != Self.previewCLIBucketKey)
         #expect(seenKeys.insert(peer.peerKey).inserted)
         #expect(peer.rateLimitBucket == .localUnverifiedBucket)
-        #expect(peer.isUnverifiedLocalCLI)
-        #expect(!peer.isEligibleForPersistentTrust)
         #expect(!peer.isEligibleForAlwaysApproval)
 
         let scope = peer.cooldownScopeKey(for: profileID)
@@ -427,7 +417,6 @@
           signingID: signingID,
           teamID: "TEAM123456",
           cdHashHex: Self.sampleCDHash,
-          requirementHashHex: Self.sampleRequirementHash,
           isSigned: true,
           isSignatureValid: true,
           isDynamicValid: true,
@@ -442,12 +431,11 @@
         #expect(peer.peerKey != Self.stableCLIBucketKey)
         #expect(seenKeys.insert(peer.peerKey).inserted)
         #expect(peer.rateLimitBucket == .localUnverifiedBucket)
-        #expect(!peer.isEligibleForPersistentTrust)
         #expect(!peer.isEligibleForAlwaysApproval)
       }
     }
 
-    @Test func hardenedAppleAnchoredTeamAppBundleEarnsVerifiedCodeIdentity() {
+    @Test func aSignedAppIsShownAsProvenAndKeepsNothing() {
       let profileID = UUID()
       let snapshot = AgentPeerCodeSignatureSnapshot(
         pid: 7000,
@@ -456,7 +444,6 @@
         signingID: "com.example.desktop-client",
         teamID: "ABCD123456",
         cdHashHex: Self.sampleCDHash,
-        requirementHashHex: Self.sampleRequirementHash,
         isSigned: true,
         isSignatureValid: true,
         isDynamicValid: true,
@@ -472,27 +459,15 @@
       )
 
       let peer = AgentPeerVerifier.classify(snapshot)
+      let again = AgentPeerVerifier.classify(snapshot)
       #expect(peer.trustTier == .verifiedTeamApp)
-      #expect(
-        peer.peerKey
-          == .verifiedCode(
-            teamID: "ABCD123456",
-            signingID: "com.example.desktop-client",
-            requirementHashHex: Self.sampleRequirementHash
-          )
-      )
+      #expect(!peer.peerKey.isVerifiedCodeIdentity)
+      #expect(peer.peerKey != again.peerKey, "a permission is for one connection only")
+      #expect(!peer.isEligibleForAlwaysApproval)
       #expect(
         peer.rateLimitBucket
-          == .verifiedCode(
-            teamID: "ABCD123456",
-            signingID: "com.example.desktop-client",
-            requirementHashHex: Self.sampleRequirementHash
-          )
-      )
-      #expect(peer.isEligibleForPersistentTrust)
-      #expect(peer.isEligibleForAlwaysApproval)
-      #expect(peer.defaultApprovalLifetime == .always)
-      #expect(!peer.isUnverifiedLocalCLI)
+          == .provenApp(teamID: "ABCD123456", signingID: "com.example.desktop-client"))
+      #expect(peer.cooldownScopeKey(for: profileID) == again.cooldownScopeKey(for: profileID))
       #expect(peer.displayName == "Example Client")
       #expect(peer.cooldownScopeKey(for: profileID).hasPrefix("verified:"))
     }
@@ -505,7 +480,6 @@
         executablePath: "/usr/local/bin/signed-cli",
         signingID: "com.example.signed-cli",
         teamID: "ABCD123456",
-        requirementHashHex: Self.sampleRequirementHash,
         isSigned: true,
         isSignatureValid: true,
         isDynamicValid: true,
@@ -522,7 +496,6 @@
         executablePath: "/Applications/FakeBundle.app/Contents/MacOS/FakeBundle",
         signingID: "com.example.fakebundle",
         teamID: "ABCD123456",
-        requirementHashHex: Self.sampleRequirementHash,
         isSigned: true,
         isSignatureValid: true,
         isDynamicValid: true,
@@ -539,7 +512,6 @@
         executablePath: "/Applications/LinkerApp.app/Contents/MacOS/LinkerApp",
         signingID: "com.example.linkerapp",
         teamID: "ABCD123456",
-        requirementHashHex: Self.sampleRequirementHash,
         isSigned: true,
         isSignatureValid: true,
         isDynamicValid: true,
@@ -557,7 +529,6 @@
         executablePath: "/opt/local/bin/custom-tool",
         signingID: "custom-tool",
         teamID: nil,
-        requirementHashHex: Self.sampleRequirementHash,
         isSigned: true,
         isSignatureValid: true,
         isDynamicValid: true,
@@ -567,7 +538,6 @@
       let adHocPeer = AgentPeerVerifier.classify(adHoc)
       #expect(adHocPeer.trustTier == .adHocOrUnsigned)
       #expect(adHocPeer.peerKey != Self.stableCLIBucketKey)
-      #expect(!adHocPeer.isEligibleForPersistentTrust)
       #expect(adHocPeer.displayName == "custom-tool")
 
       let unsignedNoPath = AgentPeerCodeSignatureSnapshot(
@@ -582,7 +552,6 @@
       )
       let unsignedPeer = AgentPeerVerifier.classify(unsignedNoPath)
       #expect(unsignedPeer.trustTier == .adHocOrUnsigned)
-      #expect(!unsignedPeer.isEligibleForPersistentTrust)
       #expect(unsignedPeer.displayName == AgentPeerVerifier.fallbackDisplayName)
 
       let noHardenedRuntime = AgentPeerCodeSignatureSnapshot(
@@ -591,7 +560,6 @@
         executablePath: "/Applications/Legacy.app/Contents/MacOS/Legacy",
         signingID: "com.example.legacy",
         teamID: "ABCD123456",
-        requirementHashHex: Self.sampleRequirementHash,
         isSigned: true,
         isSignatureValid: true,
         isDynamicValid: true,
@@ -608,7 +576,6 @@
         executablePath: "/Applications/SelfSigned.app/Contents/MacOS/SelfSigned",
         signingID: "com.example.selfsigned",
         teamID: "FAKE123456",
-        requirementHashHex: Self.sampleRequirementHash,
         isSigned: true,
         isSignatureValid: true,
         isDynamicValid: true,
@@ -619,7 +586,6 @@
       )
       let selfSignedPeer = AgentPeerVerifier.classify(selfSignedLocalCert)
       #expect(selfSignedPeer.trustTier == .adHocOrUnsigned)
-      #expect(!selfSignedPeer.isEligibleForPersistentTrust)
 
       #expect(AgentPeerVerifier.dangerousEntitlementKeys.contains("com.apple.security.cs.debugger"))
       #expect(
@@ -636,7 +602,6 @@
           executablePath: "/Applications/Debuggable.app/Contents/MacOS/Debuggable",
           signingID: "com.example.debuggable",
           teamID: "ABCD123456",
-          requirementHashHex: Self.sampleRequirementHash,
           isSigned: true,
           isSignatureValid: true,
           isDynamicValid: true,
@@ -650,7 +615,23 @@
         #expect(
           peer.trustTier == .adHocOrUnsigned,
           "Dangerous entitlement \(entitlement) must disqualify verifiedTeamApp")
-        #expect(!peer.isEligibleForPersistentTrust)
+      }
+    }
+
+    /// No list of languages is complete.
+    @Test func aSignedLanguageNobodyKnowsIsNotProvenAndKeepsNothing() {
+      for path in ["/usr/local/bin/newlang", "/opt/newlang/2.1/bin/newlang-2"] {
+        #expect(
+          !AgentPeerVerifier.isInterpreterOrShell(
+            signingID: "com.example.program",
+            executableBasename: URL(fileURLWithPath: path).lastPathComponent))
+        let peer = AgentPeerVerifier.classify(
+          AgentPeerCodeSignatureSnapshot(
+            pid: 1, pidVersion: 1, executablePath: path, signingID: "com.example.program",
+            teamID: "ABCD123456", isSigned: true, isSignatureValid: true, isDynamicValid: true,
+            hasHardenedRuntime: true, hasAppleGenericAnchor: true, bundlePackageType: "APPL"))
+        #expect(peer.trustTier == .adHocOrUnsigned)
+        #expect(!peer.isEligibleForAlwaysApproval)
       }
     }
 

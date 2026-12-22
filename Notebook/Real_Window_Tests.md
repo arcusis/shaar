@@ -121,6 +121,10 @@ Both groups use the checks of `fullscreen` and `departures`. On top of them they
 - A swipe to the browser window brings the page back there. Without the setting the video floats, which `departures` covers ("fullscreen to the desktop Space").
 - A page whose video cannot float stays fullscreen after that swipe, and the browser window shows a button to end it.
 
+Two cases do the same with and without the setting. In "Split View" the page has to return to its own pane, and the page in the other pane must not load again. With the setting on, that page must not even change its size, because the browser window keeps its layout. In "page that floats its video" the page calls `requestPictureInPicture` itself after a key. The engine then ends the fullscreen, and one video has to stay above the browser window until the page closes it. When the browser refuses the request, the case counts as not tested.
+
+Not covered are two displays, a page with docked developer tools, and a swipe on a real trackpad.
+
 `playback.py` measures sound and picture from the reports of the page, four times a second: by how much the video fell behind the clock within three seconds (at most 0.5 s), and how long nothing new was decoded (at most 1 s each for sound and picture). These limits are estimates; compare them with the values of the control in the first run. The runner has no speakers, so nobody hears whether the sound arrives.
 
 In "two quick swipes" the Mac may be too slow for the second swipe. The page is then back in the browser window, which is right too, and "the page stays fullscreen" counts as not tested. macOS has no public way to fake a trackpad, so a swipe is the keyboard shortcut for the next Space. The browser allows a second request for fullscreen only shortly after a click or a key. When it refuses one, that case counts as not tested.

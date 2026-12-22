@@ -35,6 +35,13 @@
     // A click on the picture starts playback, as on most sites.
     clip.addEventListener('click', () => clip.paused && clip.play());
   }
+  // With the key P, the page opens its floating video itself and closes it again.
+  addEventListener('keydown', event => {
+    if (options !== 'floats-itself' || event.key !== 'p') return;
+    const change = document.pictureInPictureElement
+      ? document.exitPictureInPicture() : clip.requestPictureInPicture();
+    change.catch(error => report('floating video refused', { message: String(error) }));
+  });
   // The browser allows this only shortly after a click or a key.
   document.addEventListener('fullscreenchange', () => {
     if (options !== 'asks-again' || document.fullscreenElement) return;

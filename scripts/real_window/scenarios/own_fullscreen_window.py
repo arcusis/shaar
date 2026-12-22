@@ -22,6 +22,7 @@ from desktop import DesktopError, center, same_frame, wait_until, walk
 from evidence import FAIL, Evidence
 from playback import goes_on, measure
 from scenarios.departures import VIDEO, Departure, another_space, open_again, open_editor_behind
+from scenarios.finder_drops import pane_address
 from scenarios.fullscreen import FullscreenCase, Player
 from scenarios.fullscreen_rounds import CROSS_ORIGIN, DIV, Place, Rounds, open_player
 from space_order import VIDEO_TITLE, is_shown, read_log
@@ -35,6 +36,7 @@ GOES_ON = "sound and picture go on all the time"
 NATIVE = Player("native-controls", target="video")
 MUTED = Player("muted", options="muted")
 ASKS_AGAIN = Player("asks-again", options="asks-again")
+FLOATS_ITSELF = Player("floats-itself", options="floats-itself")
 PLACEHOLDER, EXIT = "This page is in full screen", "Exit Full Screen"
 MINI = "cmd+alt"
 SWIPE, EXIT_BUTTON = "a swipe to the browser window", "the button in the browser window"
@@ -407,6 +409,69 @@ def two_windows(ways: tuple[str, ...], case: Case) -> None:
     case.check("the page in the first window notices nothing", not changed, changed)
 
 
+def pane_frames(case: Case, pages: tuple[str, ...]) -> list[dict]:
+    """Where the address of each page is, one for each pane. Without Split View only one page has an address."""
+    found = (pane_address(case, page) for page in pages)
+    return [node["frame"] for node in found if node and "frame" in node]
+
+
+def split_view(ways: tuple[str, ...], case: Case) -> None:
+    """The page comes back to its own pane, and the page beside it stays as it was."""
+    browser, beside = case.browser, "page-beside"
+    browser.open(f"/plain.html?name={beside}", beside)
+    place = Place(case.name, DIV)
+    open_player(browser, place)
+    pages = (beside, place.video.page)
+    case.desktop.key("=", "ctrl+shift")
+    if not wait_until(lambda: len(pane_frames(case, pages)) == 2, 8):
+        raise BrowserError("Split View does not show both pages")
+    time.sleep(1)
+    view = playing(OwnWindowCase(browser, case.evidence, place.video, case.name))
+    panes, begun = pane_frames(case, pages), time.monotonic()
+
+    def panes_are_back() -> bool:
+        now = pane_frames(case, pages)
+        return len(now) == 2 and all(map(same_frame, now, panes))
+
+    for label in ways:
+        if view.enter(label):
+            view.leave(label, partial(WAYS[label], view))
+        case.check(f"both panes are where they were ({label})", wait_until(panes_are_back, 5),
+                   {"before": panes, "after": pane_frames(case, pages)})
+    # Without the setting the other pane makes room for the fullscreen page, so its size may change.
+    noticed = ("load", "pagehide", "resize") if view.separate else ("load", "pagehide")
+    changed = [item["event"] for item in case.site.events(beside, since=begun) if item["event"] in noticed]
+    case.check("the page in the other pane notices nothing", not changed, changed)
+
+
+def page_that_floats_its_video(case: Case) -> None:
+    """The page opens a floating video itself. The engine ends the fullscreen of a video that floats."""
+    view, name = started(case, FLOATS_ITSELF), "the page's own floating video"
+    if not view.enter(name):
+        return
+    case.desktop.key("p")
+    opened = view.site.wait(view.player.page, "enterpictureinpicture", since=view.since, timeout=5)
+    refused = view.site.events(view.player.page, "floating video refused", since=view.since)
+    if refused:
+        case.not_tested("the page opens a floating video", [item["data"] for item in refused])
+        return
+    if not case.check("the page opens a floating video", opened):
+        return
+    case.browser.window_id = view.home
+    case.check("the page is no longer fullscreen", wait_until(lambda: not view.is_fullscreen(), 6))
+    case.check("the browser window is as it was before", wait_until(view.restored, 6), case.browser.window())
+    time.sleep(HOLD_SECONDS)
+    case.look("floating")
+    floating = [item for item in case.browser.floating_windows() if item["title"] == VIDEO_TITLE]
+    case.check("one video floats and stays", len(floating) == 1 and len(view.reports("enterpictureinpicture")) == 1,
+               {"windows": floating, "page": [item["event"] for item in view.reports(
+                   "enterpictureinpicture", "leavepictureinpicture", "fullscreenchange")]})
+    view.check_back(name)
+    case.desktop.key("p")
+    case.check("the page can close it again", wait_until(lambda: not case.browser.floating_windows(), 5),
+               case.browser.floating_windows())
+
+
 def quit_in_fullscreen(case: Case) -> None:
     view, browser = started(case, DIV), case.browser
     if not view.enter("before Command-Q"):
@@ -464,6 +529,8 @@ OFF: dict[str, Callable[[Case], None]] = {
     "Command-W": command_w_closes_the_tab,
     "Command-Tab to another app": partial(departures, command_tab, ""),
     "page that asks again": page_that_asks_again,
+    "page that floats its video": page_that_floats_its_video,
+    "Split View": partial(split_view, (ESCAPE,)),
     "two windows": partial(two_windows, (ESCAPE,)),
     "quit": quit_in_fullscreen,
 }
@@ -482,6 +549,8 @@ ON: dict[str, Callable[[Case], None]] = {
     "Command-T": partial(run_command, DIV, "t"),
     "Command-L while the page asks again": partial(run_command, ASKS_AGAIN, "l"),
     "page that asks again": page_that_asks_again,
+    "page that floats its video": page_that_floats_its_video,
+    "Split View": partial(split_view, (ESCAPE, SITE_BUTTON, SWIPE)),
     "two windows": partial(two_windows, (ESCAPE, "Command-W")),
     "browser window already fullscreen": browser_window_in_fullscreen,
     "quit": quit_in_fullscreen,

@@ -214,6 +214,26 @@ class FakeMac:
     def come_back(self):
         self.front, self.floats = PID, False
 
+    def float_or_close(self):
+        """What a page's own request does: the video floats, and the fullscreen ends."""
+        if "floating video refused" in self.faults:
+            return self.report("floating video refused")
+        if self.floats:
+            self.floats = "floating video stays" in self.faults
+            return self.report("leavepictureinpicture")
+        if "no floating video" in self.faults:
+            return None
+        if "fullscreen stays" not in self.faults:
+            self.go(False)
+        self.floats = "floating video closes" not in self.faults
+        return self.report("enterpictureinpicture")
+
+    def pane(self, _, page):
+        """The address of a page in Split View. Both panes are shown while no page fills the window."""
+        lost = "pane is lost" in self.faults and page != self.page and any(
+            item["event"] == "fullscreenchange" for item in self.reports)
+        return None if lost else {"frame": FRAME}
+
     def swipe(self, direction):
         """The other app is on the right of everything, and a muted video never floats."""
         if direction == "right" and self.at_home:
@@ -246,6 +266,8 @@ class FakeMac:
             self.swipe(name)
         elif name == "escape" and self.fullscreen:
             self.go(False)
+        elif name == "p" and self.options == "floats-itself":
+            self.float_or_close()
         elif name == "a" and "no keys" not in self.faults:
             self.report("keydown")
 
@@ -328,15 +350,17 @@ class OwnWindowTests(unittest.TestCase):
 class EveryCaseTests(unittest.TestCase):
     """Every case passes on a faked Mac whose app does what is expected of it."""
 
-    def run_case(self, action, setting):
+    def run_case(self, action, setting, *faults):
         mac = FakeMac(setting)
+        mac.faults = set(faults)
 
         def open_player(app, place):
             mac.page, mac.options = place.video.page, place.player.options
 
         with (tempfile.TemporaryDirectory() as directory, faked_browser(mac, setting) as app,
               mock.patch("subprocess.run"),
-              mock.patch.multiple(own, open_player=open_player, open_editor_behind=mock.DEFAULT),
+              mock.patch.multiple(own, open_player=open_player, open_editor_behind=mock.DEFAULT,
+                                  pane_address=mac.pane),
               mock.patch("scenarios.fullscreen_rounds.open_player", open_player),
               mock.patch.multiple(app, open=mock.DEFAULT, open_window=mock.DEFAULT, start_clean=mock.DEFAULT,
                                   bring_to_front=mock.DEFAULT, box=lambda *_: FRAME, running=lambda: PID,
@@ -356,6 +380,23 @@ class EveryCaseTests(unittest.TestCase):
                     late = {"the page stays fullscreen"} if name == "two quick swipes" else set()
                     self.assertEqual(set(failures), late, failures)
                     self.assertGreater(checks, 3)
+
+    def test_each_fault_of_a_page_that_floats_its_video(self):
+        opens = "the page opens a floating video"
+        for fault, expected in (("floating video refused", {opens}), ("no floating video", {opens}),
+                                ("fullscreen stays", {"the page is no longer fullscreen"}),
+                                ("floating video closes", {"one video floats and stays"}),
+                                ("floating video stays", {"the page can close it again"})):
+            for setting in (False, True):
+                with self.subTest(fault, setting=setting):
+                    failures, _ = self.run_case(own.page_that_floats_its_video, setting, fault)
+                    self.assertLessEqual(expected, set(failures))
+
+    def test_split_view_that_does_not_come_back(self):
+        for setting, cases in ((False, own.OFF), (True, own.ON)):
+            with self.subTest(setting=setting):
+                failures, _ = self.run_case(cases["Split View"], setting, "pane is lost")
+                self.assertIn("both panes are where they were (Escape)", failures)
 
 
 class ScenarioTests(unittest.TestCase):

@@ -12,8 +12,10 @@
   ///
   /// What is inside an `iframe` is the page that the frame shows, at the address in `shows` or else
   /// in `src`. A frame with `shows="nothing"` is one that the engine keeps in another process. An
-  /// element `shadow` is a shadow root of the element around it, of the kind in `kind`, and a `slot`
-  /// in it shows what the element around it has for it.
+  /// empty frame was filled by the page around it, or else by the one at the address in `filler`.
+  /// An element `shadow` is a shadow root of the element around it, of the kind in `kind`, and a
+  /// `slot` in it shows what the element around it has for it. The attributes `marker`, `before`
+  /// and `after` hold what a style sheet writes there.
   struct AgentPageSample {
     /// The answer to `DOM.getDocument`.
     let document: [String: Any]
@@ -38,8 +40,10 @@
         let shown = frame.attribute(forName: "shows")?.stringValue ?? source ?? "about:blank"
         guard shown != "nothing" else { return nil }
         let html = Self.element("html", id: nextID(), children, frame: "frame of \(shown)")
-        let address = shown.hasPrefix("/") ? site + shown : shown
-        return Self.document(at: address, id: nextID(), [html])
+        let filler = frame.attribute(forName: "filler")?.stringValue
+        return Self.document(
+          at: shown.hasPrefix("/") ? site + shown : shown,
+          base: filler ?? Self.base(of: frame, on: site) ?? address, id: nextID(), [html])
       }
       func node(_ item: XMLNode) -> [String: Any]? {
         let id = nextID()
@@ -61,6 +65,14 @@
             [$0.name ?? "", $0.stringValue ?? ""]
           },
         ]
+        let parts = ["marker", "before", "after"].filter {
+          element.attribute(forName: $0) != nil
+        }
+        if !parts.isEmpty {
+          result["pseudoElements"] = parts.map {
+            ["nodeType": 1, "localName": "::" + $0, "pseudoType": $0, "backendNodeId": nextID()]
+          }
+        }
         if tag == "shadow" {
           result["nodeType"] = 11
           result["shadowRootType"] = element.attribute(forName: "kind")?.stringValue ?? "open"
@@ -84,17 +96,28 @@
       }
       let html = try #require(page.rootElement())
       let root = try #require(node(html))
-      document = ["root": Self.document(at: address, id: rootNumber, [root])]
+      document = ["root": Self.document(at: address, base: address, id: rootNumber, [root])]
       nodes = found
     }
 
     private static func document(
-      at address: String, id: Int, _ children: [[String: Any]]
+      at address: String, base: String, id: Int, _ children: [[String: Any]]
     ) -> [String: Any] {
       [
         "nodeType": 9, "nodeName": "#document", "backendNodeId": id, "documentURL": address,
-        "baseURL": address, "childNodeCount": children.count, "children": children,
+        "baseURL": base, "childNodeCount": children.count, "children": children,
       ]
+    }
+
+    /// The address of the frame, or else of the next one around it that has one. `nil` if only the
+    /// page has one.
+    private static func base(of frame: XMLNode, on site: String) -> String? {
+      guard let element = frame as? XMLElement else { return nil }
+      let shown = ["shows", "src"].lazy.compactMap { element.attribute(forName: $0)?.stringValue }
+      if element.name == "iframe", let shown = shown.first, !shown.hasPrefix("about:") {
+        return shown.hasPrefix("/") ? site + shown : shown
+      }
+      return element.parent.flatMap { base(of: $0, on: site) }
     }
 
     private static func element(

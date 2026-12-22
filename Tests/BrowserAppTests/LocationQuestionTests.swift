@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import AppKit
+import ChromiumBridge
 import CoreLocation
 import Testing
 
@@ -11,6 +12,18 @@ import Testing
 /// #4025: macOS makes the process that shows the question the active app when the user clicks it.
 @Suite @MainActor
 struct LocationQuestionTests {
+  /// Shaar makes its browser host first. The engine makes the app object when it starts to run.
+  @Test func theBrowserHostNeedsNoAppObject() async {
+    await #expect(processExitsWith: .success) { @MainActor in
+      try #require(NSApp == nil)
+      let host = NativeBrowserHost(
+        events: BrowserRuntimeEvents(runtime: ARCChromiumRuntime()),
+        workspace: try BrowserWorkspaceStore())
+      try #require(NSApp == nil)
+      host.detach()
+    }
+  }
+
   enum Step { case questionComesForward, shaarLeaves, answer }
 
   /// The three reach Shaar within milliseconds, and nothing promises their order.

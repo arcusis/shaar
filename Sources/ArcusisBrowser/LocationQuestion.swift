@@ -22,13 +22,15 @@ final class LocationQuestion: NSObject {
   private let isAppActive: () -> Bool
   private let keyWindow: () -> NSWindow?
   private let returnTo: (NSWindow) -> Void
-  private var place: Place
+  private var place = Place.elsewhere
   private var isUndecided = false
   private var isAnswered = false
   private weak var window: NSWindow?
   private var manager: CLLocationManager?
   private var observers: [(center: NotificationCenter, token: NSObjectProtocol)] = []
 
+  /// The browser host makes this before the engine creates the app object, so nothing here may ask
+  /// AppKit or CoreLocation.
   init(
     notifications: NotificationCenter = .default,
     isAppActive: @escaping () -> Bool = { NSApp.isActive },
@@ -42,7 +44,6 @@ final class LocationQuestion: NSObject {
     self.isAppActive = isAppActive
     self.keyWindow = keyWindow
     self.returnTo = returnTo
-    place = isAppActive() ? .shaar : .elsewhere
   }
 
   isolated deinit { stop() }
@@ -61,6 +62,7 @@ final class LocationQuestion: NSObject {
   }
 
   func observeShaar() {
+    place = isAppActive() ? .shaar : .elsewhere
     observe(notifications, NSApplication.willResignActiveNotification) { question, _ in
       question.window = question.keyWindow()
     }

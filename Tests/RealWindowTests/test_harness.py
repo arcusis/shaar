@@ -400,6 +400,32 @@ class HelperTests(unittest.TestCase):
             self.assertTrue(set(result[source]).issubset(valid))
             self.assertEqual(result[source], sorted(result[source]))
 
+    def test_the_watcher_starts_with_the_spaces(self):
+        with tempfile.TemporaryDirectory() as directory:
+            helper, log = Desktop(Path(directory)), Path(directory) / "log.jsonl"
+            with_session = bool(helper.call("spaces"))
+            with helper.watch(os.getpid(), log, everywhere=True):
+                first = json.loads(log.read_text(encoding="utf-8").splitlines()[0])
+        self.assertEqual(first["event"], "Spaces" if with_session else "watching")
+        for space in first.get("spaces", []):
+            self.assertEqual(set(space), {"id", "fullscreen", "inFront"})
+            self.assertGreater(space["id"], 0)
+
+    def test_the_commands_for_the_other_app_and_the_watcher(self):
+        helper = Desktop.__new__(Desktop)
+        helper.helper = Path("desktop")
+        with tempfile.TemporaryDirectory() as directory, mock.patch("subprocess.Popen") as start, \
+                mock.patch("time.sleep"), mock.patch("desktop.wait_until"):
+            for options in ((), (0,), (300,)):
+                with helper.other_app("space", *options):
+                    pass
+            for options in ({}, {"everywhere": True}):
+                with helper.watch(5, Path(directory) / "log.jsonl", **options):
+                    pass
+        self.assertEqual([call.args[0][1:] for call in start.call_args_list], [
+            ["other-app", "space"], ["other-app", "space", "0"], ["other-app", "space", "300"],
+            ["watch", "5"], ["watch", "5", "everywhere"]])
+
 
 class ModifierGuardTests(unittest.TestCase):
     def make_desktop(self, responses):

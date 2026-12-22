@@ -261,9 +261,12 @@ class Desktop:
             raise DesktopError("screencapture wrote no image")
 
     @contextlib.contextmanager
-    def other_app(self, mode: str) -> Iterator[subprocess.Popen]:
-        """Another app's window in front of everything, gone at the end. See showOtherApp."""
-        app = subprocess.Popen([self.helper, "other-app", mode])
+    def other_app(self, mode: str, *fullscreen_delay: int) -> Iterator[subprocess.Popen]:
+        """Another app's window in front of everything, gone at the end. See showOtherApp.
+
+        The delay belongs to the mode "space". It is in milliseconds, and 500 without it.
+        """
+        app = subprocess.Popen([self.helper, "other-app", mode, *map(str, fullscreen_delay)])
         try:
             time.sleep(2)
             yield app
@@ -272,11 +275,12 @@ class Desktop:
             app.wait(10)
 
     @contextlib.contextmanager
-    def watch(self, pid: int, log: Path) -> Iterator[None]:
-        """Records what macOS reports about the app, one JSON object per line."""
+    def watch(self, pid: int, log: Path, everywhere: bool = False) -> Iterator[None]:
+        """Records what macOS reports about the app, one JSON object per line. See Watcher."""
         log.parent.mkdir(parents=True, exist_ok=True)
         with log.open("w") as output:
-            watcher = subprocess.Popen([self.helper, "watch", str(pid)], stdout=output)
+            watcher = subprocess.Popen([self.helper, "watch", str(pid), *["everywhere"] * everywhere],
+                                       stdout=output)
             try:
                 wait_until(lambda: log.stat().st_size > 0, 5)
                 yield

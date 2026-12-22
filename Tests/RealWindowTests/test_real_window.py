@@ -44,7 +44,8 @@ class ScenarioListTests(unittest.TestCase):
         self.assertEqual(names, ["core", "prompts", "state", "updates", "files", "opening", "windows", "tabs",
                                  "panels", "keyboard", "temporary_pages", "setup", "private_commands",
                                  "engine", "floating_video", "departures", "fullscreen_rounds",
-                                 "space_that_closes", "intermittent", "popup_blank_repeats"])
+                                 "space_that_closes", "video_space_order", "intermittent",
+                                 "popup_blank_repeats"])
         prompts = next(item["scenarios"].split(",") for item in shards if item["name"] == "prompts")
         self.assertLess(prompts.index("notifications"), prompts.index("permissions"))
         self.assertEqual(prompts[-1], "screen_sharing")
@@ -235,6 +236,7 @@ class FloatingVideoTests(unittest.TestCase):
     def test_only_a_failure_that_disturbs_the_next_round_starts_again(self):
         self.assertEqual(self.restarts(departures.DRAWN), 0)
         self.assertEqual(self.restarts(departures.ABOVE_DOCK), 0)
+        self.assertEqual(self.restarts(departures.STAYS_OPEN), 0)
         self.assertEqual(self.restarts("returning closes it"), 2)
 
 

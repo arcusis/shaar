@@ -41,6 +41,7 @@ final class FullscreenTransitionProbe {
   /// The page's own window, from its first fullscreen until it is closed.
   private var pageWindow: SimulatedFullscreenWindow?
   private var results: [[String: Any]] = []
+  private var returns: [[String: Any]] = []
   private var onScreenWindows = 0
   private var orderedInWindows = 0
   private var step = "launch"
@@ -132,7 +133,43 @@ final class FullscreenTransitionProbe {
         window.arrival = arrival
         results.append(try await exercise(player, departure, browser: window, in: context))
       }
+      if separatesWindow {
+        step = "\(player)-browserWindow"
+        returns.append(try await turnToBrowserWindow(player, browser: window, in: context))
+      }
     }
+  }
+
+  /// The user swipes from the page's own window to the browser window. The page has to come back
+  /// there without a floating video, although macOS draws the browser window a little later.
+  private func turnToBrowserWindow(
+    _ player: String, browser: SimulatedFullscreenWindow, in context: NativeBrowserContext
+  ) async throws -> [String: Any] {
+    let tab = try await open(player, name: step)
+    try await click(tab, "start playback")
+    var report: [String: Any] = ["player": player]
+    report["eligible"] = await wait(seconds: 15) { self.isEligible(tab) }
+    try await click(tab, "enter fullscreen")
+    _ = await wait(seconds: 10) { self.store.isHTMLFullscreen }
+    browser.setOnScreen(true)
+    report["transitioned"] = await wait(seconds: 5) {
+      self.pageWindow.map { $0.entries == 1 && !$0.isAnimating } == true
+    }
+    browser.report(.otherSpace)
+    try await Task.sleep(for: Self.settle)
+    report["beforeSwipe"] = await page(tab)
+
+    browser.report(.covered)
+    pageWindow?.report(.otherSpace)
+    try await Task.sleep(for: .milliseconds(400))
+    browser.report(nil)
+    report["returned"] = await wait(seconds: 5) { context.htmlFullscreen.pageWindow == nil }
+    try await Task.sleep(for: Self.settle)
+    report["afterSwipe"] = await page(tab)
+    report["appFullscreen"] = store.isHTMLFullscreen
+    report["pageIsBack"] = runtime.view(forTabID: tab.uuidString)?.window === context.window
+    try await restore(tab, browser: browser, context.htmlFullscreen)
+    return report
   }
 
   private func exercise(
@@ -312,6 +349,7 @@ final class FullscreenTransitionProbe {
       "probeMode": "fullscreen-transition",
       "separateWindow": separatesWindow,
       "cases": results,
+      "returns": returns,
       "onScreenWindows": onScreenWindows,
       "orderedInWindows": orderedInWindows,
       "step": step,

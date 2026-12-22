@@ -15,7 +15,8 @@ Three launches:
   video could have been taken out of fullscreen. Covers a player div, a video element and a player
   in a cross-origin iframe.
 - window: the same, with the page in a fullscreen window of its own. The page must also keep its
-  document, be visible there, and return to a browser window that did not change.
+  document, be visible there, and return to a browser window that did not change. Turning to the
+  browser window brings a playing page back without picture-in-picture.
 
 The window state and the native transition are simulated from one trace. Another display or Mac can
 report something else, so a fix is only proven by a real window.
@@ -253,12 +254,32 @@ def window_checks(case: dict) -> dict[str, bool]:
     }
 
 
+def return_checks(case: dict) -> dict[str, bool]:
+    """Whether turning to the browser window brought the page back, with nothing floating."""
+    before, after = case.get("beforeSwipe") or {}, case.get("afterSwipe") or {}
+    return {
+        "videoEligible": case.get("eligible") is True,
+        "fullscreenBefore": case.get("transitioned") is True and before.get("fullscreen") is True,
+        "nothingFloats": "events" in after and "pip-open" not in after["events"],
+        "pageLeavesFullscreen": after.get("fullscreen") is False
+        and case.get("appFullscreen") is False,
+        "pageIsBack": case.get("returned") is True and case.get("pageIsBack") is True
+        and after.get("visibility") == "visible",
+        "pageKeepsItsDocument": before.get("document") is not None
+        and before.get("document") == after.get("document"),
+    }
+
+
 def separate_window_checks(report: dict) -> dict[str, bool]:
     checks = transition_checks(report)
     checks["separateWindow"] = report.get("separateWindow") is True
     for case in report.get("cases", []):
         for name, passed in window_checks(case).items():
             checks[f"{case.get('player')}/{case.get('departure')}/{name}"] = passed
+    returns = {case.get("player"): case for case in report.get("returns", [])}
+    for player in PLAYERS:
+        for name, passed in return_checks(returns.get(player) or {}).items():
+            checks[f"{player}/browserWindow/{name}"] = passed
     return checks
 
 

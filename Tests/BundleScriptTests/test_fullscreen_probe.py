@@ -87,6 +87,13 @@ class SeparateWindowVerdictTests(unittest.TestCase):
             item["afterTransition"].update(document=7.5, visibility="visible")
             item.update(beforeEntry=dict(page), afterReturn=dict(page), pageIsBack=True,
                         browserWindowUntouched=True)
+        before = {"fullscreen": True, "document": 7.5, "events": ["enter"]}
+        after = {"fullscreen": False, "document": 7.5,
+                 "visibility": "visible"}
+        value["returns"] = [
+            {"player": player, "eligible": True, "transitioned": True, "returned": True,
+             "pageIsBack": True, "appFullscreen": False, "beforeSwipe": dict(before),
+             "afterSwipe": dict(after, events=["enter", "exit"])} for player in PROBE.PLAYERS]
         value["cases"][0].update(changes)
         return value
 
@@ -106,6 +113,21 @@ class SeparateWindowVerdictTests(unittest.TestCase):
         self.assertEqual(self.failed(value), {
             "div/covered/pageIsVisibleInItsWindow", "div/covered/pageReturns",
             "div/covered/browserWindowUntouched"})
+
+    def test_floating_video_after_turning_to_the_browser_window_fails(self):
+        value = self.report()
+        value["returns"][0]["afterSwipe"]["events"].append("pip-open")
+        self.assertEqual(self.failed(value), {"div/browserWindow/nothingFloats"})
+
+    def test_page_that_stays_in_its_window_fails(self):
+        value = self.report()
+        value["returns"][0].update(returned=False, pageIsBack=False)
+        self.assertEqual(self.failed(value), {"div/browserWindow/pageIsBack"})
+
+    def test_missing_return_fails(self):
+        value = self.report()
+        value["returns"].pop()
+        self.assertEqual({name.split("/")[0] for name in self.failed(value)}, {"iframe"})
 
     def test_run_without_the_separate_window_fails(self):
         value = self.report()

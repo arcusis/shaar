@@ -42,6 +42,7 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("windows", ("file_tab_relaunch", "signin_popups", "multiple_windows")),
     ("tabs", ("launch_shortcuts", "tab_order")),
     ("panels", ("command_panel_clicks", "panel_typing", "panel_return")),
+    ("keyboard", ("popup_keyboard", "location_answers")),
     ("temporary_pages", ("temporary_pages",)),
     ("setup", ("setup_clicks", "install_notice")),
     ("private_commands", ("private_settings", "private_output")),

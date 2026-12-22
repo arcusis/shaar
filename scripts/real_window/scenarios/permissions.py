@@ -18,6 +18,7 @@ from scenarios.dialogs import PromptCase, keyboard_reaches, run_prompt_cases, te
 
 # The macOS processes that ask on behalf of an app.
 ASKING = ("UserNotificationCenter", "CoreLocationAgent", "universalAccessAuthWarn")
+PERMITS = ("Allow", "OK")
 ALL_ASKING = tuple(dict.fromkeys((*ASKING, *PROMPT_OWNERS)))
 TITLES = {"notifications": "Allow notifications?",
           "microphone": "Allow microphone?", "camera": "Allow camera?", "geolocation": "Allow location?"}
@@ -70,24 +71,28 @@ def save_system_state(case: PromptCase, name: str) -> None:
 
 
 def allow_system_prompt(case: PromptCase, name: str, timeout: float = 4) -> str | None:
-    """Clicks Allow in a macOS prompt, as a person does. Returns the prompt's text, or None without one."""
+    return answer_system_prompt(case, name, PERMITS, timeout)
+
+
+def answer_system_prompt(case: PromptCase, name: str, answers: tuple[str, ...], timeout: float = 4) -> str | None:
+    """Clicks an answer in a macOS prompt, as a person does. Returns the prompt's text, or None without one."""
     def find() -> tuple[dict, dict] | None:
         for pid in {item["pid"] for item in system_prompts(case)}:
             tree = case.desktop.tree(pid)
-            allow = next((node for node in walk(tree) if node.get("role") == "AXButton" and "frame" in node
-                          and {"Allow", "OK"} & {node.get("title"), node.get("label")}), None)
-            if allow:
-                return tree, allow
+            button = next((node for node in walk(tree) if node.get("role") == "AXButton" and "frame" in node
+                           and {*answers} & {node.get("title"), node.get("label")}), None)
+            if button:
+                return tree, button
         return None
 
     if not wait_until(find, timeout, 0.3):
         return None
     time.sleep(1)
     case.shoot(f"{name}-macos-prompt")
-    tree, allow = find()
+    tree, button = find()
     said = static_text(tree)
-    case.desktop.click(*center(allow["frame"]))
-    return said if wait_until(lambda: not find(), 5) else f"still open after a click on Allow: {said}"
+    case.desktop.click(*center(button["frame"]))
+    return said if wait_until(lambda: not find(), 5) else f"still open after a click on {answers[0]}: {said}"
 
 
 def decision(case: PromptCase, page: str, name: str) -> str | None:
@@ -122,14 +127,14 @@ def record_keyboard(case: PromptCase, name: str, seconds: float = 3) -> None:
     case.save(f"{name}-keyboard.json", states)
 
 
-def answer_late_prompt(case: PromptCase, button: str) -> str | None:
+def answer_late_prompt(case: PromptCase, button: str, answers: tuple[str, ...] = PERMITS) -> str | None:
     """Answers the question that macOS asks after the sheet, and records where the keyboard goes."""
     log = case.path(f"{button}-system-events.jsonl")
     with case.desktop.watch(case.browser.pid, log):
         if not wait_until(lambda: system_prompts(case), 10, 0.3):
             return None
         record_keyboard(case, f"{button}-question", 1)
-        said = allow_system_prompt(case, f"{button}-late")
+        said = answer_system_prompt(case, f"{button}-late", answers)
         if said:
             record_keyboard(case, f"{button}-answered")
     return said

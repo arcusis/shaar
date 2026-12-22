@@ -7,6 +7,7 @@
 import ast
 import itertools
 import json
+import os
 from pathlib import Path
 import plistlib
 import sys
@@ -20,13 +21,13 @@ ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "scripts/real_window"
 sys.path.insert(0, str(SCRIPTS))
 import desktop
-from desktop import Desktop
+from desktop import REFUSALS, Desktop, DesktopError
 import evidence
 import run as runner
 import select_runs
 import site_server
-from scenarios import (departures, dialogs, multiple_windows, permissions, pip_return_cases, private_windows,
-                       save_and_open, space_that_closes, upgrade_retention)
+from scenarios import (departures, dialogs, location_answers, multiple_windows, permissions, pip_return_cases,
+                       private_windows, save_and_open, space_that_closes, upgrade_retention)
 
 
 class ScenarioListTests(unittest.TestCase):
@@ -41,9 +42,9 @@ class ScenarioListTests(unittest.TestCase):
         shards = select_runs.shards_for([], available)
         names = [item["name"] for item in shards]
         self.assertEqual(names, ["core", "prompts", "state", "updates", "files", "opening", "windows", "tabs",
-                                 "panels", "temporary_pages", "setup", "private_commands", "engine",
-                                 "floating_video", "departures", "fullscreen_rounds", "space_that_closes",
-                                 "intermittent", "popup_blank_repeats"])
+                                 "panels", "keyboard", "temporary_pages", "setup", "private_commands",
+                                 "engine", "floating_video", "departures", "fullscreen_rounds",
+                                 "space_that_closes", "intermittent", "popup_blank_repeats"])
         prompts = next(item["scenarios"].split(",") for item in shards if item["name"] == "prompts")
         self.assertLess(prompts.index("notifications"), prompts.index("permissions"))
         self.assertEqual(prompts[-1], "screen_sharing")
@@ -276,10 +277,10 @@ class LatePromptTests(unittest.TestCase):
         case.browser.keyboard_state.return_value = {"active": False}
         with mock.patch.object(permissions, "system_prompts", return_value=[{}] if asks else []), \
                 mock.patch.object(permissions, "wait_until", side_effect=lambda ready, *_: ready()), \
-                mock.patch.object(permissions, "allow_system_prompt", return_value="May it?") as allow, \
+                mock.patch.object(permissions, "answer_system_prompt", return_value="May it?") as answer, \
                 mock.patch.object(permissions.time, "sleep"), \
                 mock.patch.object(permissions.time, "monotonic", side_effect=itertools.count(step=0.25)):
-            return permissions.answer_late_prompt(case, "Allow"), allow.called
+            return permissions.answer_late_prompt(case, "Allow"), answer.called
 
     def test_the_active_app_is_noted_before_and_after_the_answer(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -291,6 +292,25 @@ class LatePromptTests(unittest.TestCase):
     def test_without_a_question_nothing_is_answered(self):
         with tempfile.TemporaryDirectory() as directory:
             self.assertEqual(self.answer(False, directory), (None, False))
+
+    def test_a_refusal_clicks_its_own_button(self):
+        def button(title, x):
+            return {"role": "AXButton", "title": title, "frame": {"x": x, "y": 0, "width": 10, "height": 10}}
+
+        case = mock.MagicMock()
+        case.desktop.tree.side_effect = [{"children": [button("Allow", 0), button("Don\u2019t Allow", 100)]}] * 2 + [{}]
+        with mock.patch.object(permissions, "system_prompts", return_value=[{"pid": 7}]), \
+                mock.patch.object(permissions, "wait_until", side_effect=lambda ready, *_: ready()), \
+                mock.patch.object(permissions.time, "sleep"):
+            self.assertEqual(permissions.answer_system_prompt(case, "refused", REFUSALS), "")
+        case.desktop.click.assert_called_once_with(105, 5)
+
+    def test_location_answers_are_only_forgotten_on_a_runner(self):
+        with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": ""}), \
+                mock.patch.object(location_answers.subprocess, "run") as command:
+            with self.assertRaises(DesktopError):
+                location_answers.forget_location_answers()
+        command.assert_not_called()
 
 
 class ScenarioHelperTests(unittest.TestCase):

@@ -14,7 +14,7 @@ import time
 from urllib.parse import urlencode
 
 from browser import Browser, BrowserError
-from desktop import center, same_frame, wait_until, walk
+from desktop import same_frame, wait_until, walk
 from evidence import Evidence
 from scenarios.finder_open_with import wait_for_colour
 from scenarios.session import RESTORE, kill
@@ -52,13 +52,7 @@ class TwoWindows(Case):
 
     def click_page(self, page: str, name: str, tab: str) -> None:
         """Both windows can have the same size, so the page is looked for in the window with this tab."""
-        x, y = center(window_of_tab(self.browser, tab)["frame"])
-        origin, state = self.browser.origin(page, (x, y)), self.site.state(page)
-        if not origin or not state:
-            raise BrowserError(f"{page} does not answer the mouse")
-        x, y = center(state["boxes"][name])
-        self.desktop.click(origin[0] + x, origin[1] + y)
-        time.sleep(0.3)
+        self.browser.click_in(window_of_tab(self.browser, tab), page, name)
 
     def end(self) -> None:
         self.save("page-events.json", [item for item in self.site.reports

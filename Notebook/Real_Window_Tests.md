@@ -15,6 +15,7 @@ The other engine and app checks run a verification bundle with hidden windows, a
 - `windows`: `file_tab_relaunch`, `signin_popups`, `multiple_windows`
 - `tabs`: `launch_shortcuts`, `tab_order`
 - `panels`: `command_panel_clicks`, `panel_typing`, `panel_return`
+- `keyboard`: `popup_keyboard`, `location_answers`
 - `temporary_pages`: one scenario, because it waits until other tabs go to sleep
 - `setup`: `setup_clicks`, `install_notice`
 - `private_commands`: `private_settings`, `private_output`
@@ -79,6 +80,8 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `command_panel_clicks` | #4097 | The first click only closes the command panel. |
 | `panel_typing` | #4101 | After a return to a window with an open field, typing goes nowhere. |
 | `panel_return` | #4097, #4101 | Not known. The first baseline run records it. |
+| `popup_keyboard` | #4063 | A popup that the user opened gets no typing until it is clicked. |
+| `location_answers` | #4025 | After Don't Allow in the macOS question about location, the keyboard is lost. |
 | `temporary_pages` | #4081 | The tab closes at once. |
 | `setup_clicks` | #4082 | A click a few points beside a button does nothing. One click on Skip Setup in the inactive window works. |
 | `install_notice` | #4085 | The open sheet and an ended request say nothing. |

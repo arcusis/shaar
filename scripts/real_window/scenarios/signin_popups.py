@@ -13,8 +13,8 @@ from pathlib import Path
 import time
 from urllib.parse import urlencode
 
-from browser import Browser, BrowserError
-from desktop import center, near_colour, wait_until
+from browser import Browser
+from desktop import near_colour, wait_until
 from evidence import Evidence
 from scenarios.windows import WindowCase
 from steps import Case, run_cases
@@ -55,14 +55,6 @@ class SignInCase(WindowCase):
         return bool(wait_until(lambda: any(item["data"].get("value") == text
                                            for item in self.site.events(page, event, since=started)), 6))
 
-    def click_code_field(self, popup: str, window: dict) -> None:
-        origin, state = self.browser.origin(popup, center(window["frame"])), self.site.state(popup, timeout=3)
-        if not origin or not state:
-            raise BrowserError("The sign-in window does not answer the mouse")
-        x, y = center(state["boxes"]["code"])
-        self.desktop.click(origin[0] + x, origin[1] + y)
-        time.sleep(0.3)
-
 
 def shows_popup(case: SignInCase, image: Path, window: dict | None) -> bool:
     """Looks near the lower right corner, away from the form."""
@@ -100,7 +92,7 @@ def check_first_typing(case: SignInCase, page: str, popup: str, code: str, state
     case.check("typing into the popup leaves the opener input empty", not leaked, leaked)
     window = case.popup()
     if not arrived and window:  # The message, the closing and the way back are questions of their own.
-        case.click_code_field(popup, window)
+        case.browser.click_in(window, popup, "code")
         case.typed(popup, "code-input", code)
 
 
@@ -148,7 +140,7 @@ def without_opener(case: SignInCase) -> None:
     case.check("control: noopener popup has window.opener === null", ready.get("hasOpener") is False, ready)
     state, window = case.site.state(popup, timeout=3), case.popup()
     if window and not (state and state["focused"]):
-        case.click_code_field(popup, window)
+        case.browser.click_in(window, popup, "code")
     started = time.monotonic()
     case.desktop.type("blocked-code")
     time.sleep(0.3)

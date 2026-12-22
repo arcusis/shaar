@@ -316,6 +316,15 @@ class Browser:
         local = state["boxes"][name]
         return {**local, "x": local["x"] + origin[0], "y": local["y"] + origin[1]}
 
+    def click_in(self, window: dict, page: str, name: str) -> None:
+        """A real click on the element in exactly this window, whichever one is larger."""
+        origin, state = self.origin(page, center(window["frame"])), self.site.state(page)
+        if not origin or not state:
+            raise BrowserError(f"{page} does not answer the mouse")
+        x, y = center(state["boxes"][name])
+        self.desktop.click(origin[0] + x, origin[1] + y)
+        time.sleep(0.3)
+
     def bring_to_front(self) -> None:
         """Makes the app active again when macOS gave that place to another one, such as Finder."""
         if self.desktop.session()["frontmostPID"] == self.pid:

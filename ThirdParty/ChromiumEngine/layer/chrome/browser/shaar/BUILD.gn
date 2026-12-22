@@ -322,7 +322,10 @@ test("shaar_profiles_unittests") {
 test("shaar_windows_tabs_unittests") {
   sources = [
     "windows_tabs/shaar_windows_tabs_handlers_unittest.cc",
+    "windows_tabs/shaar_page_place_unittest.mm",
     "windows_tabs/shaar_page_view_host_unittest.mm",
+    "windows_tabs/shaar_visibility_probe_window.h",
+    "windows_tabs/shaar_visibility_probe_window.mm",
   ]
   cflags_objcc = [ "-fobjc-arc" ]
   frameworks = [ "AppKit.framework" ]
@@ -444,7 +447,10 @@ test("shaar_layer_unittests") {
     "testing/shaar_test_link_stubs.cc",
     "testing/shaar_test_main.cc",
     "windows_tabs/shaar_windows_tabs_handlers_unittest.cc",
+    "windows_tabs/shaar_page_place_unittest.mm",
     "windows_tabs/shaar_page_view_host_unittest.mm",
+    "windows_tabs/shaar_visibility_probe_window.h",
+    "windows_tabs/shaar_visibility_probe_window.mm",
   ]
   cflags_objcc = [ "-fobjc-arc" ]
   frameworks = [

@@ -401,6 +401,8 @@
           Text(line).accessibilityLabel(texts.readOut(line))
         }
       }
+      // Marks below a letter would reach the next line without this room.
+      .lineSpacing(3)
       .fixedSize(horizontal: false, vertical: true)
       .writingDirection(strategy: .contentBased)
       .padding(.horizontal, 8)

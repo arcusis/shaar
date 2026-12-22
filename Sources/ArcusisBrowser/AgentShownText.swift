@@ -5,6 +5,7 @@
 #if !SHAAR_APPSTORE
   import AppKit
   import ShaarAgentProtocol
+  import Synchronization
 
   /// Text from a page or another program, made safe for a window the user has to trust.
   enum AgentShownText {
@@ -97,6 +98,8 @@
   /// can stay. Line breaks and tabs are shown as signs, because one can send a message.
   struct AgentEnteredText: Equatable, Sendable {
     private static let limit = 20_000
+    /// The font service of macOS can stop answering if many threads measure at the same time.
+    private static let measuring = Mutex(())
     /// They change how the letters beside them look.
     private static let joiners: Set<Unicode.Scalar> = [
       "\u{200C}", "\u{200D}", "\u{FE0E}", "\u{FE0F}",
@@ -142,8 +145,10 @@
         $0.properties.isWhitespace || AgentShownText.hasNoShape($0)
       }
       let rest = max(0, shown.count - Self.limit)
-      let lines = shown.dropLast(rest).split(separator: "\n", omittingEmptySubsequences: false)
-        .map(Self.withoutPiledMarks)
+      let shownLines = shown.dropLast(rest).split(
+        separator: "\n", omittingEmptySubsequences: false
+      ).map(String.init)
+      let lines = Self.measuring.withLock { _ in shownLines.map(Self.keptInItsLine) }
       let end = rest > 0 ? "…" : ""
       text = isBlank ? nil : lines.map(\.text).joined(separator: "\n") + end
       self.missing = missing + rest + lines.map(\.missing).reduce(0, +)
@@ -151,19 +156,17 @@
     }
 
     /// Marks that are piled up draw over the lines around them, so that a number there reads like
-    /// another one. A line with such marks is shown without its marks, and they are missing.
-    private static func withoutPiledMarks(
-      _ line: Substring.UnicodeScalarView
-    ) -> (text: String, missing: Int) {
-      let text = String(line)
-      let marks = line.count(where: AgentShownText.isMark)
-      guard marks > 0, !staysInItsLine(text) else { return (text, 0) }
-      let letters = line.filter { !AgentShownText.isMark($0) }
-      return (String(String.UnicodeScalarView(letters)), marks)
+    /// another one. A line with such marks is shown without its marks, and they are missing. Some
+    /// letters of old scripts reach as far without a mark, so at least one counts as missing.
+    private static func keptInItsLine(_ line: String) -> (text: String, missing: Int) {
+      guard !staysInItsLine(line) else { return (line, 0) }
+      let letters = line.unicodeScalars.filter { !AgentShownText.isMark($0) }
+      let marks = line.unicodeScalars.count - letters.count
+      return (String(String.UnicodeScalarView(letters)), max(1, marks))
     }
 
     /// Measured in the font of the frame. The limits leave room for the highest letters of Thai and
-    /// the lowest ones of Khmer.
+    /// the lowest ones of Khmer. The room between the lines of `AgentForeignLines` belongs to them.
     private static func staysInItsLine(_ text: String) -> Bool {
       let font = NSFont.preferredFont(forTextStyle: .body)
       let line = CTLineCreateWithAttributedString(

@@ -144,6 +144,13 @@
       }
     }
 
+    fileprivate func rows(thatDifferFrom other: NSBitmapImageRep) -> Set<Int> {
+      Set(
+        (0..<pixelsHigh).filter { y in
+          (0..<pixelsWide).contains { isInk($0, y) != other.isInk($0, y) }
+        })
+    }
+
     /// Black and grey text on a light ground. Symbols have a colour.
     private func isInk(_ x: Int, _ y: Int) -> Bool {
       guard let data = bitmapData else { return false }
@@ -625,6 +632,25 @@
       let question = shown(.action(request))
       question.layOut()
       return question.window.frame.height
+    }
+
+    /// Else "100" could read like another number.
+    @Test(arguments: ["b\u{353}\u{353}", "1\u{33C}\u{33C}\u{33C}", "b\u{345}\u{345}"])
+    func marksBelowALetterDoNotReachTheNextLine(marked: String) throws {
+      func picture(_ middle: String, _ last: String) throws -> NSBitmapImageRep {
+        let text = "111\n\(middle)\n\(last)"
+        let request = Samples.action(.fill, .send, target: AgentActionTarget(text: text))
+        #expect(request.missing == 0)
+        let question = shown(.action(request))
+        question.layOut()
+        return try question.picture()
+      }
+      let letter = String(marked.unicodeScalars.prefix(1))
+      let plain = try picture(letter, "111 111")
+      let digits = plain.rows(thatDifferFrom: try picture(letter, "777 777"))
+      let marks = plain.rows(thatDifferFrom: try picture(marked, "111 111"))
+      #expect(!digits.isEmpty && !marks.isEmpty)
+      #expect(digits.isDisjoint(with: marks), "digits \(digits.sorted()), marks \(marks.sorted())")
     }
 
     /// "Delete" alone does not say which mail.

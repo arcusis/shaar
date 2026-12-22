@@ -390,6 +390,28 @@
       #expect(shown.map { Array($0) } == Array(bare.unicodeScalars))
     }
 
+    /// Cuneiform and Javanese. They have no marks that could be left out.
+    @Test(arguments: ["\u{12031}", "\u{A98A}"])
+    func lettersThatLeaveTheirLineCanOnlyBeRefused(letter: String) {
+      let text = "pay 500\n\(letter)\n111"
+      let request = Samples.action(.fill, target: AgentActionTarget(text: text))
+      #expect(request.missing == 1)
+      #expect(request.target.text == "pay 500↵\n\(letter)↵\n111")
+    }
+
+    /// Threads that measure at the same time can wait for ever in a new process.
+    @Test func manyTextsCanBeMeasuredAtOnce() {
+      let done = DispatchSemaphore(value: 0)
+      for index in 0..<40 {
+        Thread.detachNewThread {
+          _ = AgentEnteredText(Self.ordinaryWords[index % Self.ordinaryWords.count])
+          done.signal()
+        }
+      }
+      let end = DispatchTime.now() + .seconds(60)
+      #expect((0..<40).allSatisfy { _ in done.wait(timeout: end) == .success })
+    }
+
     private static let ordinaryWords = [
       "שָׁלוֹם שִׁירָה הַשַּׁבָּת בְּרֵאשִׁית", "בְּרֵאשִׁ֖ית בָּרָ֣א אֱלֹהִ֑ים אֵ֥ת הַשָּׁמַ֖יִם וְאֵ֥ת הָאָֽרֶץ׃ הַשָּׁ֑מֶשׁ",
       "السَّلَامُ عَلَيْكُمْ مُحَمَّدٌ اللّٰهُ", "Nguyễn Thị Ngọc Ánh, Đường số 3", "ᾧ ᾅδης ᾳ",

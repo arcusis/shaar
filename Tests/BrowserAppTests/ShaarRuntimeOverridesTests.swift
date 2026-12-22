@@ -275,6 +275,7 @@ final class ShaarRuntimeOverridesTests: XCTestCase {
       "applyBookmarkOperation:profileID:completion:",
       "historyForProfileID:limit:completion:",
       "deleteHistoryURL:profileID:completion:",
+      "clearHistoryForProfileID:completion:",
       "importHistoryRows:source:profileID:completion:",
       "nativeTabIDForID:",
       "resolveExternalAppRequestID:accepted:",
@@ -284,6 +285,19 @@ final class ShaarRuntimeOverridesTests: XCTestCase {
     ] {
       assertShaarOverrides(selector)
     }
+  }
+
+  /// Without an engine, an address that gets past the bridge fails as an unavailable operation.
+  @MainActor func testDeletingFromHistoryPassesEveryAddressToTheEngine() {
+    let runtime = ARCShaarRuntime()
+    var answers: [String?] = []
+    for address in ["https://example.com/", "file:///tmp/page.html", "data:text/html,page", ""] {
+      runtime.deleteHistoryURL(address, profileID: UUID().uuidString) {
+        answers.append($0?.localizedDescription)
+      }
+    }
+    let passedOn = "Shaar profile operation is unavailable."
+    XCTAssertEqual(answers, [passedOn, passedOn, passedOn, "Invalid Shaar history address."])
   }
 
   func testShaarOverridesDevToolsAndInspector() {

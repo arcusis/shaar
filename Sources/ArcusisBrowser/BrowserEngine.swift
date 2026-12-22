@@ -33,7 +33,7 @@ typealias SavePromptKindsProvider = @MainActor () -> Set<SavePromptRequest.Kind>
 
 /// Owns one window's live tabs independently of its selected SwiftUI space.
 @MainActor @Observable
-final class BrowserEngine {
+final class BrowserEngine: PageKeyboard {
   static let extensionInstallRefreshDelaysMilliseconds = [250, 750, 1_500, 3_000, 4_500]
   let runtime: ARCChromiumRuntime
   let events: BrowserRuntimeEvents
@@ -217,19 +217,13 @@ final class BrowserEngine {
     persistedFaviconImages[id] = nil
   }
 
-  func focusPage(_ tabID: UUID) {
-    guard !isClosed, let store, !store.commandIsOpen, store.sheet == nil,
-      store.pageFind == nil, store.libraryDrawerSection == nil, store.savePrompt == nil,
-      store.session.selectedPage?.tab.id == tabID,
-      runtime.windowID(forTabID: tabID.uuidString) == windowID,
-      let view = runtime.view(forTabID: tabID.uuidString), let window = view.window,
-      window.isKeyWindow
-    else { return }
-    let responderView = window.firstResponder as? NSView
-    if responderView?.isDescendant(of: view) != true {
-      window.makeFirstResponder(view)
-    }
-    runtime.focusTabID(tabID.uuidString)
+  func pageView(for id: UUID) -> NSView? {
+    guard runtime.windowID(forTabID: id.uuidString) == windowID else { return nil }
+    return runtime.view(forTabID: id.uuidString)
+  }
+
+  func focusInEngine(_ id: UUID) {
+    runtime.focusTabID(id.uuidString)
   }
 
   func navigateCurrentPage(to url: URL) -> Bool {
@@ -1582,6 +1576,7 @@ final class BrowserEngine {
         let window = self.runtime.window(forID: self.windowID)
       else { return }
       _ = ChromiumPageContainerView.restoreSelectedPage(view, tabID: selected, in: window)
+      self.takeFreeKeyboard(for: selected)
     }
   }
 

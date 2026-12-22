@@ -86,6 +86,18 @@ struct AgentIPCFrameTests {
     #expect(try AgentIPCFrame.decodeJSON(AgentRPCRequest.self, from: remainder[0]) == request1)
   }
 
+  @Test func readerSaysHowManyBytesTheActiveFrameStillNeeds() throws {
+    let frame = try AgentIPCFrame.encode(Data(#"{"a":1}"#.utf8))
+    var reader = AgentFrameReader()
+    #expect(reader.missingByteCount == 4)
+    _ = try reader.append(frame.prefix(3))
+    #expect(reader.missingByteCount == 1)
+    _ = try reader.append(frame.dropFirst(3).prefix(3))
+    #expect(reader.missingByteCount == 5)
+    #expect(try reader.append(frame.dropFirst(6)).count == 1)
+    #expect(reader.missingByteCount == 4)
+  }
+
   @Test func readerRejectsZeroLengthHeader() {
     var reader = AgentFrameReader(maxFrameBytes: 1024)
     #expect(throws: AgentIPCFrameError.emptyPayload) {

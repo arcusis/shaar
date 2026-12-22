@@ -15,10 +15,10 @@ import fnmatch
 
 FULL = "full"
 
-CORE, APP, VERIFICATION, ABI, PROTOCOL = (
+CORE, APP, VERIFICATION, ABI, PROTOCOL, CLI = (
     "BrowserCoreTests", "BrowserAppTests", "ShaarVerificationTests", "ShaarEngineABITests",
-    "ShaarAgentProtocolTests")
-SWIFT_SUITES = (CORE, APP, VERIFICATION, ABI, PROTOCOL)
+    "ShaarAgentProtocolTests", "ShaarCLITests")
+SWIFT_SUITES = (CORE, APP, VERIFICATION, ABI, PROTOCOL, CLI)
 
 PYTHON_SUITES = (
     "AccessibilityTests", "AppStoreListingTests", "BrowserResourcesTests", "BrowsingEdgeTests",
@@ -59,7 +59,8 @@ RULES = (
          python=("AccessibilityTests", "LocalizationTests", "BrowserResourcesTests", SOURCE_BUILD)),
     Rule(("Sources/ChromiumBridge/*", "Sources/ChromiumBridgeVerification/*"),
          swift=(APP, VERIFICATION), python=("EngineMigrationTests", SOURCE_BUILD)),
-    Rule(("Sources/ShaarAgentProtocol/*",), swift=(PROTOCOL,)),
+    Rule(("Sources/ShaarAgentProtocol/*",), swift=(PROTOCOL, CLI)),
+    Rule(("Sources/ShaarCLI/*",), swift=(CLI,)),
     Rule(("Sources/ShaarEngineABI/*", "Sources/ShaarEngineC/*"), swift=(ABI, APP, VERIFICATION),
          python=("EngineMigrationTests", SOURCE_BUILD)),
     Rule(("Sources/ShaarVerification/*",), swift=(VERIFICATION,),
@@ -70,6 +71,7 @@ RULES = (
     Rule(("Tests/BrowserAppTests/*",), swift=(APP,)),
     Rule(("Tests/ShaarVerificationTests/*",), swift=(VERIFICATION,), python=("EngineMigrationTests",)),
     Rule(("Tests/ShaarAgentProtocolTests/*",), swift=(PROTOCOL,)),
+    Rule(("Tests/ShaarCLITests/*",), swift=(CLI,)),
     Rule(("Tests/ShaarEngineABITests/*",), swift=(ABI,)),
     Rule(("Tests/TestSupport/*",), swift=(CORE, APP)),
     Rule(("Tests/Fixtures/*",), python=FULL, swift=(APP,)),
@@ -95,7 +97,8 @@ RULES = (
     Rule(("scripts/release_feed.py",),
          python=("ReleaseFeedTests", "EngineBundleTests", "BundleScriptTests")),
     Rule(("scripts/sparkle_fixture.py", "scripts/sparkle-fixture.json", "scripts/ci-sparkle.py",
-          "scripts/probe-sparkle-relaunch.py", "scripts/sparkle_relaunch_driver.m"),
+          "scripts/probe-sparkle-relaunch.py", "scripts/sparkle_relaunch_driver.m",
+          "scripts/build-relaunch-test-app.sh"),
          python=("SparkleTests",)),
     Rule(("scripts/release-signing.sh", "scripts/shipping_isolation.py",
           "scripts/prove-shipping-isolation.sh"), python=("ReleaseFeedTests",)),

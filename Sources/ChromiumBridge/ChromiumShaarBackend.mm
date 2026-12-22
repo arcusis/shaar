@@ -655,6 +655,10 @@ static const uint32_t kShaarQuitOptionsABIMinor = 23;
 static const uint32_t kShaarAutomationABIMinor = 28;
 // Patch 0192 adds the regular-window unhandled external OS file drop tab event at ABI minor 29.
 static const uint32_t kShaarUnhandledFileDropABIMinor = 29;
+// SHAAR_OP_HISTORY_DELETE takes "all" and local files from ABI minor 30.
+static const uint32_t kShaarHistoryClearABIMinor = 30;
+// Engines before ABI minor 30 clear the cache and site data without an answer.
+static const uint32_t kShaarDataClearingAnswerABIMinor = 30;
 static const NSUInteger kShaarMaxUnhandledFileDropURLs = 64;
 
 NSArray<NSString *> *ARCUnhandledFileDropURLsFromPayload(
@@ -2600,16 +2604,33 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
 
 - (void)deleteHistoryURL:(NSString *)url profileID:(NSString *)profileID
               completion:(void (^)(NSError *))completion {
-  NSURL *address = [NSURL URLWithString:url];
-  if (![@[@"http", @"https"] containsObject:address.scheme.lowercaseString]) {
+  if (!url.length) {
     completion(ShaarError(@"Invalid Shaar history address."));
     return;
   }
-  [self submitProfileID:profileID operation:SHAAR_OP_HISTORY_DELETE
-                payload:@{@"schemaVersion": @1, @"urls": @[url]}
+  [self deleteHistory:@{@"urls": @[url]} confirmedBy:@"deleted" profileID:profileID completion:completion];
+}
+
+- (BOOL)clearsWholeHistory {
+  return _symbols.abi_minor != nullptr && _symbols.abi_minor() >= kShaarHistoryClearABIMinor;
+}
+
+- (BOOL)answersDataClearing {
+  return _symbols.abi_minor != nullptr && _symbols.abi_minor() >= kShaarDataClearingAnswerABIMinor;
+}
+
+- (void)clearHistoryForProfileID:(NSString *)profileID completion:(void (^)(NSError *))completion {
+  [self deleteHistory:@{@"all": @YES} confirmedBy:@"all" profileID:profileID completion:completion];
+}
+
+- (void)deleteHistory:(NSDictionary *)what confirmedBy:(NSString *)key profileID:(NSString *)profileID
+           completion:(void (^)(NSError *))completion {
+  NSMutableDictionary *payload = [@{@"schemaVersion": @1} mutableCopy];
+  [payload addEntriesFromDictionary:what];
+  [self submitProfileID:profileID operation:SHAAR_OP_HISTORY_DELETE payload:payload
              completion:^(NSDictionary *result, NSError *error) {
     if (error) { completion(error); return; }
-    if (![result[@"deleted"] isKindOfClass:NSNumber.class]) {
+    if (![result[key] isKindOfClass:NSNumber.class]) {
       completion(ShaarError(@"Shaar did not confirm history deletion."));
       return;
     }

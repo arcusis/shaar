@@ -51,7 +51,7 @@ SWIFT_TEST_CRASH_SETTLE_SECONDS = 5
 SWIFT_TEST_STALL_SECONDS = 300
 SPLIT_TEST_TARGETS = (
     "BrowserAppTests", "ShaarVerificationTests", "BrowserCoreTests", "ShaarEngineABITests",
-    "ShaarAgentProtocolTests",
+    "ShaarAgentProtocolTests", "ShaarCLITests",
 )
 
 
@@ -569,11 +569,14 @@ def main() -> int:
                     # Report-only until every case has several green hosted runs: before-unload
                     # (#3917) failed merge groups 50354773418, 50358362841 and 50361739150. The
                     # budget keeps the 40-minute shipping job safe. See
-                    # Notebook/Sparkle_Relaunch_Probe.md.
-                    checks.run("sparkle-relaunch", [
-                        sys.executable, "scripts/probe-sparkle-relaunch.py", "--app", "build/Shaar.app",
-                        "--evidence", str(checks.directory / "sparkle-relaunch"),
-                        "--budget", "480", "--report-only"])
+                    # Notebook/Sparkle_Relaunch_Probe.md. Its test app is built last, when the
+                    # candidate is already archived.
+                    if not checks.run("relaunch-test-build",
+                                      ["bash", "scripts/build-relaunch-test-app.sh"]):
+                        checks.run("sparkle-relaunch", [
+                            sys.executable, "scripts/probe-sparkle-relaunch.py",
+                            "--evidence", str(checks.directory / "sparkle-relaunch"),
+                            "--budget", "480", "--report-only"])
     except Exception as error:
         record_stage_error(checks, error)
         checks.finish()

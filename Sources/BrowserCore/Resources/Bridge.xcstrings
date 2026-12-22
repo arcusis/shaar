@@ -96,6 +96,7 @@
     "Invalid history address." : { "localizations" : { "he" : { "stringUnit" : { "state" : "translated", "value" : "כתובת ההיסטוריה אינה תקינה." } } } },
     "History deletion was not confirmed." : { "localizations" : { "he" : { "stringUnit" : { "state" : "translated", "value" : "מחיקת ההיסטוריה לא אושרה." } } } },
     "The site setting was not saved." : { "localizations" : { "he" : { "stringUnit" : { "state" : "translated", "value" : "הגדרת האתר לא נשמרה." } } } },
+    "Shaar could not confirm that the data was cleared. It may still be clearing." : { "localizations" : { "he" : { "stringUnit" : { "state" : "translated", "value" : "Shaar לא קיבל אישור שהנתונים נוקו. ייתכן שהניקוי עדיין נמשך." } } } },
     "The cache was not cleared." : { "localizations" : { "he" : { "stringUnit" : { "state" : "translated", "value" : "המטמון לא נוקה." } } } },
     "Component loading is restricted to disposable probe profiles." : { "localizations" : { "he" : { "stringUnit" : { "state" : "translated", "value" : "טעינת רכיבים מותרת רק בפרופילי בדיקה זמניים." } } } },
     "The MV3 probe extension could not be loaded." : { "localizations" : { "he" : { "stringUnit" : { "state" : "translated", "value" : "לא ניתן לטעון את הרחבת הבדיקה של MV3." } } } },

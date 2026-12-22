@@ -43,7 +43,30 @@ struct SettingsServicesTests {
     #expect(entries.map(\.address) == ["https://one.example/"])
   }
 
-  /// The engine refuses to delete an address that is not on the web.
+  /// Engine 71 deletes the visits that it does not list too, so the app must not go through the list.
+  @Test func historyClearAsksANewEngineOnceForEverything() async throws {
+    let runtime = HistoryClearRuntime(rows: [historyRow("file:///tmp/page.html")])
+    runtime.canClearWholeHistory = true
+    let profileID = UUID()
+
+    try await SettingsHistory.clear(runtime: runtime, profileID: profileID)
+
+    #expect(runtime.clearedProfiles == [profileID.uuidString])
+    #expect(runtime.requestedProfiles.isEmpty)
+    #expect(runtime.deletedURLs.isEmpty)
+  }
+
+  @Test func historyClearReportsAFailureOfANewEngine() async {
+    let runtime = HistoryClearRuntime(rows: [])
+    runtime.canClearWholeHistory = true
+    runtime.clearError = CocoaError(.fileWriteUnknown)
+
+    await #expect(throws: CocoaError.self) {
+      try await SettingsHistory.clear(runtime: runtime, profileID: UUID())
+    }
+  }
+
+  /// An engine before 71 refuses to delete an address that is not on the web.
   @Test func historyClearDeletesTheWebAddressesAndThenReportsTheRest() async {
     let runtime = HistoryClearRuntime(rows: [
       historyRow("file:///tmp/page.html"), historyRow("https://one.example/"),
@@ -81,10 +104,22 @@ private final class HistoryClearRuntime: ARCChromiumRuntime {
   var requestedLimits: [Int] = []
   var deletedURLs: [String] = []
   var deletedProfiles: [String] = []
+  var canClearWholeHistory = false
+  var clearedProfiles: [String] = []
+  var clearError: CocoaError?
 
   init(rows: [[AnyHashable: Any]]) {
     self.rows = rows
     super.init()
+  }
+
+  override var clearsWholeHistory: Bool { canClearWholeHistory }
+
+  override func clearHistory(
+    forProfileID profileID: String, completion: @escaping @MainActor @Sendable (Error?) -> Void
+  ) {
+    clearedProfiles.append(profileID)
+    completion(clearError)
   }
 
   override func history(

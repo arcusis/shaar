@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import BrowserCore
+import BrowserTestSupport
 import ChromiumBridge
 import Foundation
 import Testing
@@ -213,9 +214,7 @@ struct BrowserWorkspaceStoreTests {
     source.library.onLoad = nil
     destination.library.onLoad = nil
     sourceEngine.reconcile()
-    for _ in 0..<100 where runtime.windowID(forTabID: tabID.uuidString) == nil {
-      try await Task.sleep(for: .milliseconds(10))
-    }
+    #expect(await eventually { runtime.windowID(forTabID: tabID.uuidString) != nil })
     #expect(runtime.windowID(forTabID: tabID.uuidString) == sourceID.uuidString)
     let transfer = SidebarTransfer.tab(
       sessionID: source.dragSessionID, sourceSpaceID: source.session.selectedSpaceID, tabID: tabID)
@@ -242,16 +241,11 @@ struct BrowserWorkspaceStoreTests {
     runtime.deliverClosed(tabID, from: sourceID.uuidString)
     #expect(events.router.tabOwnerWindowID(for: tabID.uuidString) == nil)
     #expect(events.router.clients.contains { $0.windowID == destinationID.uuidString })
-    for _ in 0..<100
-    where !runtime.opened.contains(where: {
-      $0.tabID == tabID.uuidString && $0.windowID == destinationID.uuidString
-    }) {
-      try await Task.sleep(for: .milliseconds(10))
-    }
-
     #expect(
-      runtime.opened.contains {
-        $0.tabID == tabID.uuidString && $0.windowID == destinationID.uuidString
+      await eventually {
+        runtime.opened.contains {
+          $0.tabID == tabID.uuidString && $0.windowID == destinationID.uuidString
+        }
       })
     #expect(destinationEngine.notice == nil)
     #expect(destinationEngine.liveTabs.contains(tabID))
@@ -287,9 +281,7 @@ struct BrowserWorkspaceStoreTests {
     source.library.onLoad = nil
     destination.library.onLoad = nil
     sourceEngine.reconcile()
-    for _ in 0..<100 where runtime.windowID(forTabID: tabID.uuidString) == nil {
-      try await Task.sleep(for: .milliseconds(10))
-    }
+    #expect(await eventually { runtime.windowID(forTabID: tabID.uuidString) != nil })
     let transfer = SidebarTransfer.tab(
       sessionID: source.dragSessionID, sourceSpaceID: source.session.selectedSpaceID, tabID: tabID)
 

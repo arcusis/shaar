@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import BrowserTestSupport
 import ChromiumBridge
 import Foundation
 import Testing
@@ -303,9 +304,7 @@ struct ProfileAccountSignInTests {
   private func waitForTabOwner(
     _ router: BrowserRuntimeRouter, tabID: UUID, windowID: String
   ) async {
-    for _ in 0..<40 where router.tabOwnerWindowID(for: tabID.uuidString) != windowID {
-      try? await Task.sleep(for: .milliseconds(10))
-    }
+    #expect(await eventually { router.tabOwnerWindowID(for: tabID.uuidString) == windowID })
   }
 
   private func savePromptPayload(

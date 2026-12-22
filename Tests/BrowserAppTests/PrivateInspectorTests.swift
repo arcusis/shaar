@@ -164,12 +164,10 @@ private final class PrivateInspectorRuntime: ARCChromiumRuntime {
     model?.open()
     model?.close()
     model = nil
-    for _ in 0..<20 {
-      if released == nil && runtime.expressions.contains(where: { $0.contains(".stop()") }) {
-        break
-      }
-      try await Task.sleep(for: .milliseconds(5))
-    }
+    #expect(
+      await eventually {
+        released == nil && runtime.expressions.contains(where: { $0.contains(".stop()") })
+      })
     #expect(runtime.expressions.contains(where: { $0.contains(".stop()") }))
     #expect(released == nil)
   }

@@ -4,6 +4,7 @@
 
 /// Looks until the condition holds, and says whether it did. A slow machine only makes the wait
 /// longer. Use a fixed wait only before a check that something has not happened.
+/// The condition is not `async` on purpose: a plain closure would then leave the main actor.
 @MainActor
 public func eventually(
   within limit: Duration = .seconds(30), _ condition: () throws -> Bool

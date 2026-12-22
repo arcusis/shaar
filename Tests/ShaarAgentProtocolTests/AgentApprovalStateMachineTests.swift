@@ -962,19 +962,12 @@ struct AgentApprovalStateMachineTests {
   }
 
   @Test func approvalLifetimeDefaultsOverridesAndExpireUntilQuit() {
-    #expect(AgentApprovalStateMachine.defaultLifetime(for: .verifiedTeamApp) == .always)
-    #expect(AgentApprovalStateMachine.defaultLifetime(for: .applePlatformBinary) == .untilQuit)
-    #expect(AgentApprovalStateMachine.defaultLifetime(for: .cliWrapper) == .untilQuit)
-    #expect(AgentApprovalStateMachine.defaultLifetime(for: .interpreterOrShell) == .untilQuit)
-    #expect(AgentApprovalStateMachine.defaultLifetime(for: .terminalApp) == .untilQuit)
-    #expect(AgentApprovalStateMachine.defaultLifetime(for: .adHocOrUnsigned) == .untilQuit)
-
     var machine = AgentApprovalStateMachine()
     let profileID = UUID()
     let appPeer = verifiedPeer(1)
     let cliPeer = pairedPeer()
 
-    // Verified team app defaults to .always on initial approval.
+    // Without a choice of the user, a verified app keeps its permission only until Shaar quits.
     let appReq = UUID()
     _ = machine.enqueueInitialApproval(
       requestID: appReq,
@@ -991,7 +984,7 @@ struct AgentApprovalStateMachineTests {
       ) == .approvedInitial(level: .ask))
     #expect(
       machine.grant(for: appPeer, profileID: profileID)
-        == AgentApprovalGrant(level: .ask, lifetime: .always))
+        == AgentApprovalGrant(level: .ask, lifetime: .untilQuit))
 
     // CLI wrapper defaults to .untilQuit on initial approval.
     let cliReq = UUID()
@@ -1011,6 +1004,12 @@ struct AgentApprovalStateMachineTests {
     #expect(
       machine.grant(for: cliPeer, profileID: profileID)
         == AgentApprovalGrant(level: .read, lifetime: .untilQuit))
+
+    let otherApp = verifiedPeer(2)
+    machine.setLevel(
+      peerKey: otherApp, profileID: profileID, level: .ask, trustTier: .verifiedTeamApp)
+    #expect(machine.grantLifetime(for: otherApp, profileID: profileID) == .untilQuit)
+    machine.revoke(peerKey: otherApp, profileID: profileID)
 
     // Explicit setLifetime toggles persisted vs session lifetime.
     #expect(machine.setLifetime(.untilQuit, for: appPeer, profileID: profileID) == true)

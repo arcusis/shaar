@@ -112,6 +112,14 @@ final class BrowserStore {
   }
   private(set) var commandFocusRequest = UUID()
 
+  /// A tab was chosen while another Space was in front. Each time counts, also for a tab that was
+  /// the selected one of its Space already.
+  struct TabArrival: Equatable {
+    let spaceID: UUID
+    private let id = UUID()
+  }
+  private(set) var tabArrival: TabArrival?
+
   var commandQuery = "" {
     didSet {
       if let keyword = commandProviderKeyword,
@@ -524,7 +532,7 @@ final class BrowserStore {
         spaceID: spaceID, profileID: expectedProfileID, tabID: tabID, in: session)
     else { return false }
     closeLibraryDrawer()
-    session.selectTab(tabID, in: spaceID)
+    showTab(tabID, in: spaceID)
     save(deferred: true)
     return true
   }
@@ -709,7 +717,7 @@ final class BrowserStore {
       if session.spaces.first(where: { $0.id == space })?.tabs.contains(where: { $0.id == tab })
         == true
       {
-        session.selectTab(tab, in: space)
+        showTab(tab, in: space)
       } else if let selected = session.page(forTabID: tab),
         case .favorite(let page) = selected,
         session.spaces.first(where: { $0.id == space })?.profileID
@@ -737,6 +745,11 @@ final class BrowserStore {
     }
     dismissCommand()
     save()
+  }
+
+  private func showTab(_ tabID: UUID, in spaceID: UUID) {
+    if session.selectedSpaceID != spaceID { tabArrival = TabArrival(spaceID: spaceID) }
+    session.selectTab(tabID, in: spaceID)
   }
 
   var canCycleSpace: Bool { session.spaces.count > 1 }
@@ -1220,7 +1233,7 @@ final class BrowserStore {
       session.selectedSpaceID != owner.id || owner.selectedTabID != id
         || owner.selectedFavoriteID != nil
     else { return true }
-    session.selectTab(id, in: owner.id)
+    showTab(id, in: owner.id)
     save(deferred: true)
     return true
   }

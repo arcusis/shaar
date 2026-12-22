@@ -4,10 +4,11 @@
 
 """A sidebar with many tabs: the wheel reaches both ends, and the list does not move on its own (#4143).
 
-In 0.3.4 a trackpad gesture whose first point goes to the side is lost. The list also guesses its height. That
-stopped the wheel above the last tabs in an offscreen test, but not in a real window. With Reduce Motion, closing a
-tab builds the list again and takes it back to its start. Control-Tab does not always go to the last used tab
-there (#4086), so the checks that need it can fail in 0.3.4 as well.
+In 0.3.4 a trackpad gesture whose first point goes to the side is lost. After a swipe to another Space and back the
+list shows the selected tab and not the place where it was. The list also guesses its height. That stopped the wheel
+above the last tabs in an offscreen test, but not in a real window. With Reduce Motion, closing a tab builds the list
+again and takes it back to its start. Control-Tab does not always go to the last used tab there (#4086), so the checks
+that need it can fail in 0.3.4 as well.
 """
 
 from __future__ import annotations
@@ -188,6 +189,23 @@ def two_fingers(case: Case) -> None:
         case.shoot(f"gesture-{number}")
         case.check(f"a trackpad gesture {name} moves the list", moved(before, after) >= 100,
                    {"moved": moved(before, after), "rows": list(after.visible().items())[:2]})
+    check_place_after_swipes(case, swipe, back)
+
+
+def check_place_after_swipes(case: Case, *swipes: list[tuple[int, int]]) -> None:
+    """The gesture above starts before the list can move on its own. Here nothing follows the swipe back."""
+    place = center(look_at(case).frame)
+    case.desktop.scroll(*place, -2 * WHEEL)  # The selected tab at the start is out of view.
+    time.sleep(1)
+    before = look_at(case)
+    for swipe in swipes:
+        left = look_at(case)
+        case.desktop.trackpad(*place, (swipe, []))
+        time.sleep(1.5)
+        if look_at(case).visible().keys() & left.visible().keys():
+            raise BrowserError("The swipe did not go to another Space")
+    case.shoot("back-in-the-space")
+    check_unmoved(case, "a swipe to the next Space and back leaves the list where it is", before, look_at(case))
 
 
 def jump_and_turn(count: int, mixed: bool) -> Callable[[Case], None]:

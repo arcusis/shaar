@@ -138,10 +138,11 @@ final class SidebarScrollTracker {
   }
 }
 
-/// The scrolling part of the tab list. It shows the selected tab when the selection changes.
+/// The scrolling part of the tab list. It shows the selected tab when the selection changes, and when
+/// the person comes from another Space for a tab. A change of the Space alone leaves the list alone.
 struct SidebarTabScroll<Content: View>: View {
-  let selectionKey: String
   let selectedTabID: UUID?
+  let arrival: BrowserStore.TabArrival?
   let groups: [SidebarRowGroup]
   let reduceMotion: Bool
   @ViewBuilder let content: Content
@@ -162,7 +163,10 @@ struct SidebarTabScroll<Content: View>: View {
       }
       .onChange(of: groups, initial: true) { _, groups in tracker.groupsChanged(to: groups) }
       .onAppear { scheduleReveal(proxy) }
-      .onChange(of: selectionKey) { _, _ in scheduleReveal(proxy) }
+      .onChange(of: selectedTabID) { _, _ in scheduleReveal(proxy) }
+      .onChange(of: arrival) { _, arrival in
+        if arrival != nil { scheduleReveal(proxy) }
+      }
     }
   }
 

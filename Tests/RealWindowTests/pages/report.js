@@ -19,7 +19,9 @@ function pageState(includeBoxes = true) {
     pictureInPicture: Boolean(document.pictureInPictureElement),
     innerWidth, innerHeight, outerWidth, outerHeight,
     screenWidth: screen.width, screenHeight: screen.height,
-    focused: document.hasFocus(), hidden: document.hidden, userActive: navigator.userActivation.isActive,
+    focused: document.hasFocus(),
+    focus: document.activeElement && (document.activeElement.id || document.activeElement.localName),
+    hidden: document.hidden, userActive: navigator.userActivation.isActive,
     video: video && {
       paused: video.paused, muted: video.muted, volume: video.volume, time: video.currentTime,
       duration: video.duration, seeking: video.seeking, readyState: video.readyState,

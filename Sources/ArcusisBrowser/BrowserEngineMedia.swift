@@ -53,7 +53,7 @@ extension BrowserEngine {
     let visibleLive = store.visiblePageIDs.intersection(liveTabs)
     let capturing = Set(mediaAccess.compactMap { $0.value.isCapturing ? $0.key : nil })
     let checkFrontWindow = needsFrontWindowCheck(visibleLive: visibleLive, capturing: capturing)
-    let window = runtime.window(forID: windowID)
+    let window = pageWindow
     let report =
       windowReport?(window) ?? WindowReport(window, checkFrontWindow: checkFrontWindow)
     windowPresence.update(report, isTransitioning: store.isFullscreenTransitioning)
@@ -72,6 +72,11 @@ extension BrowserEngine {
       sessions: store.media.sessions, capturingPages: capturing,
       allowed: { store.automaticPictureInPictureAllowed(forTab: $0) })
     return canContinueRecheck
+  }
+
+  /// The window that shows the selected page: its own one in fullscreen, or the browser window.
+  private var pageWindow: NSWindow? {
+    store?.fullscreenPageWindow ?? runtime.window(forID: windowID)
   }
 
   func cancelFrontWindowRecheck() {
@@ -97,10 +102,18 @@ extension BrowserEngine {
     guard let store else { return false }
     if !autoPictureInPicture.openPages.isEmpty { return true }
     if !capturing.isDisjoint(with: visibleLive) { return true }
-    return visibleLive.contains { id in
-      guard let session = store.media.sessions[id] else { return false }
-      return session.prefersPlaybackControls && session.hasVideo && session.pictureInPicture == nil
-    }
+    return visibleLive.contains { hasVideoToFloat($0, in: store) }
+  }
+
+  /// Leaving this page would open picture-in-picture by itself.
+  func wouldFloat(_ tabID: UUID) -> Bool {
+    guard let store, store.automaticPictureInPictureAllowed(forTab: tabID) else { return false }
+    return mediaAccess[tabID]?.isCapturing == true || hasVideoToFloat(tabID, in: store)
+  }
+
+  private func hasVideoToFloat(_ tabID: UUID, in store: BrowserStore) -> Bool {
+    guard let session = store.media.sessions[tabID] else { return false }
+    return session.prefersPlaybackControls && session.hasVideo && session.pictureInPicture == nil
   }
 
   /// Handles `NSWindow.didResignKeyNotification`, scheduling bounded short-step rechecks when a
@@ -141,7 +154,7 @@ extension BrowserEngine {
     spaceReturnRecheck?.cancel()
     spaceReturnRecheck = nil
     guard !isClosed, !windowPresence.isOnScreen, !autoPictureInPicture.openPages.isEmpty,
-      let window = runtime.window(forID: windowID), window.isVisible, !window.isMiniaturized
+      let window = pageWindow, window.isVisible, !window.isMiniaturized
     else { return }
     spaceReturnRecheck = Task { [weak self] in
       do { try await Task.sleep(for: WindowPresence.spaceReturnRecheckDelay) } catch { return }

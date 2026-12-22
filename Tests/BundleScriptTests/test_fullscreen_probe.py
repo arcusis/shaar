@@ -27,7 +27,7 @@ def case(player, departure, **changes):
 
 def report(**changes):
     cases = [case(player, departure) for player in PROBE.PLAYERS for departure in PROBE.DEPARTURES]
-    return {"cases": cases, "onScreenWindows": 0, **changes}
+    return {"cases": cases, "onScreenWindows": 0, "orderedInWindows": 0, **changes}
 
 
 def failed(value):
@@ -71,9 +71,75 @@ class FullscreenTransitionVerdictTests(unittest.TestCase):
         self.assertLessEqual({"completed", "noWindowOnScreen"}, failures)
         self.assertEqual(len([name for name in failures if name.startswith("iframe/otherSpace/")]), 7)
 
+    def test_window_that_a_locked_screen_would_hide_fails(self):
+        self.assertEqual(failed(report(orderedInWindows=1)), {"noWindowOnScreen"})
+
     def test_missing_report_fails(self):
         self.assertIn("completed", failed({}))
         self.assertFalse(any(PROBE.dom_checks({}).values()))
+
+
+class SeparateWindowVerdictTests(unittest.TestCase):
+    def report(self, **changes):
+        page = {"document": 7.5, "fullscreen": False, "visibility": "visible"}
+        value = report(separateWindow=True, miniWindow=False)
+        for item in value["cases"]:
+            item["afterTransition"].update(document=7.5, visibility="visible")
+            item.update(beforeEntry=dict(page), afterReturn=dict(page), pageIsBack=True,
+                        browserWindowUntouched=True)
+        before = {"fullscreen": True, "document": 7.5, "events": ["enter"]}
+        after = {"fullscreen": False, "document": 7.5,
+                 "visibility": "visible"}
+        value["returns"] = [
+            {"player": player, "eligible": True, "transitioned": True, "returned": True,
+             "pageIsBack": True, "appFullscreen": False, "beforeSwipe": dict(before),
+             "afterSwipe": dict(after, events=["enter", "exit"])} for player in PROBE.PLAYERS]
+        value["cases"][0].update(changes)
+        return value
+
+    def failed(self, value):
+        return {name for name, ok in PROBE.separate_window_checks(value).items() if not ok}
+
+    def test_page_that_goes_and_returns_unchanged_passes(self):
+        self.assertEqual(self.failed(self.report()), set())
+
+    def test_reloaded_page_fails(self):
+        value = self.report(afterReturn={"document": 8.5, "fullscreen": False})
+        self.assertEqual(self.failed(value), {"div/covered/pageKeepsItsDocument"})
+
+    def test_hidden_page_lost_page_and_changed_browser_window_fail(self):
+        value = self.report(pageIsBack=False, browserWindowUntouched=False)
+        value["cases"][0]["afterTransition"]["visibility"] = "hidden"
+        self.assertEqual(self.failed(value), {
+            "div/covered/pageIsVisibleInItsWindow", "div/covered/pageReturns",
+            "div/covered/browserWindowUntouched"})
+
+    def test_floating_video_after_turning_to_the_browser_window_fails(self):
+        value = self.report()
+        value["returns"][0]["afterSwipe"]["events"].append("pip-open")
+        self.assertEqual(self.failed(value), {"div/browserWindow/nothingFloats"})
+
+    def test_page_that_stays_in_its_window_fails(self):
+        value = self.report()
+        value["returns"][0].update(returned=False, pageIsBack=False)
+        self.assertEqual(self.failed(value), {"div/browserWindow/pageIsBack"})
+
+    def test_missing_return_fails(self):
+        value = self.report()
+        value["returns"].pop()
+        self.assertEqual({name.split("/")[0] for name in self.failed(value)}, {"iframe"})
+
+    def test_run_with_the_other_kind_of_window_fails(self):
+        value = self.report()
+        checks = PROBE.separate_window_checks(value, mini=True)
+        self.assertEqual({name for name, ok in checks.items() if not ok}, {"expectedKindOfWindow"})
+        value["miniWindow"] = True
+        self.assertEqual(self.failed(value), {"expectedKindOfWindow"})
+
+    def test_run_without_the_separate_window_fails(self):
+        value = self.report()
+        value["separateWindow"] = False
+        self.assertEqual(self.failed(value), {"separateWindow"})
 
 
 class FullscreenPageTests(unittest.TestCase):

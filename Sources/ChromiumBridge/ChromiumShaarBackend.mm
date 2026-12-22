@@ -655,6 +655,8 @@ static const uint32_t kShaarQuitOptionsABIMinor = 23;
 static const uint32_t kShaarAutomationABIMinor = 28;
 // Patch 0192 adds the regular-window unhandled external OS file drop tab event at ABI minor 29.
 static const uint32_t kShaarUnhandledFileDropABIMinor = 29;
+// Engines from ABI 1.30 decide whether a page is visible by the window that its view is in.
+static const uint32_t kShaarPageVisibilityOwnerABIMinor = 30;
 // SHAAR_OP_HISTORY_DELETE takes "all" and local files from ABI minor 30.
 static const uint32_t kShaarHistoryClearABIMinor = 30;
 // Engines before ABI minor 30 clear the cache and site data without an answer.
@@ -2088,6 +2090,10 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
 }
 
 - (BOOL)supportsSavePage { return _symbols.tab_save_page != nullptr; }
+
+- (BOOL)supportsSeparatePageWindow {
+  return _symbols.abi_minor != nullptr && _symbols.abi_minor() >= kShaarPageVisibilityOwnerABIMinor;
+}
 
 - (BOOL)savePageTabID:(NSString *)tabID
              windowID:(NSString *)windowID

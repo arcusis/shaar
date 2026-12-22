@@ -414,6 +414,8 @@ FOUNDATION_EXPORT BOOL ARCUnhandledFileDropForegroundFromPayload(
 /// Opens Chromium's native print panel for the selected live tab when supported by the engine.
 - (BOOL)supportsNativePrint;
 - (BOOL)printTabID:(NSString *)tabID windowID:(NSString *)windowID profileID:(NSString *)profileID;
+/// Whether a page stays visible while its view is in another window than its browser window.
+- (BOOL)supportsSeparatePageWindow;
 /// Saves the selected live tab's page to a file the user chose, when supported by the engine.
 /// The save job then runs like a download.
 - (BOOL)supportsSavePage;

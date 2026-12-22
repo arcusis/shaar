@@ -279,5 +279,12 @@
       "Open File / a failed-tab notice clears when switching to another tab",
       "Open File with a Hebrew name / a failed-tab notice clears when closing the failed tab"
     ]
+  },
+  {
+    "reason": "The hosted Mac did not take the second swipe, with 0, 150 and 300 ms between them (run 51038641814).",
+    "issue": "#4094",
+    "person": "maintainer",
+    "until": "2027-01-31",
+    "checks": ["own window, two quick swipes / the page stays fullscreen"]
   }
 ]

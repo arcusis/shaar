@@ -77,7 +77,8 @@ final class NativeBrowserContext {
   let engine: BrowserEngine
   let hosting: NSHostingView<BrowserWindow>
   let contentView: NSView
-  let htmlFullscreen = HTMLFullscreenPresentation()
+  var htmlFullscreen: any HTMLFullscreenPresenting = HTMLFullscreenPresentation()
+  let pageWindows: FullscreenPageWindows
   var observers: [NSObjectProtocol] = []
   var windowPresenceObservers: WindowPresenceObservers?
   var geometryTask: Task<Void, Never>?
@@ -95,6 +96,7 @@ final class NativeBrowserContext {
     self.engine = engine
     self.hosting = hosting
     self.contentView = contentView
+    pageWindows = FullscreenPageWindows(store: store, engine: engine)
   }
 }
 
@@ -248,9 +250,15 @@ final class NativeBrowserHost:
     }
   }
 
-  /// The window that browser commands act on: the key window, or the owner of a key
-  /// picture-in-picture window.
-  private var commandWindow: NSWindow? { floatingPages.commandWindow(for: keyWindow()) }
+  /// The window that browser commands act on: the key window, or the browser window behind a key
+  /// picture-in-picture window or a page's own fullscreen window.
+  private var commandWindow: NSWindow? {
+    guard let window = floatingPages.commandWindow(for: keyWindow()) else { return nil }
+    let owner =
+      contexts.values.first { $0.htmlFullscreen.pageWindow === window }?.window
+      ?? miniWindows.values.first { $0.htmlFullscreen.pageWindow === window }?.window
+    return owner ?? window
+  }
 
   private var floatingPageOwners: [FloatingPageWindows.Owner] {
     func owner(_ window: NSWindow, _ store: BrowserStore, _ engine: BrowserEngine?)
@@ -620,10 +628,8 @@ final class NativeBrowserHost:
     if command == .newMiniWindow {
       return privateHost?.hasActiveWindow != true && miniWindowTarget != nil
     }
-    if command == .fullScreen, let mini = activeMiniWindow {
-      return MiniBrowserWindow.fullscreenExit(
-        in: mini.store, hasAttachedSheet: mini.window.attachedSheet != nil) != nil
-    }
+    if activeMiniWindow?.fullscreenExit(for: command) != nil { return true }
+    if command == .fullScreen, activeMiniWindow != nil { return false }
     if command == .nextWindow || command == .previousWindow {
       return Self.cycledWindow(
         from: keyWindow(), among: NSApp.windows.filter(\.isVisible),
@@ -759,11 +765,8 @@ final class NativeBrowserHost:
     }
     if performAppCommand(command) { return }
     bringFloatingOwnerForward()
-    if command == .fullScreen, let mini = activeMiniWindow {
-      MiniBrowserWindow.fullscreenExit(
-        in: mini.store, hasAttachedSheet: mini.window.attachedSheet != nil)?()
-      return
-    }
+    if let context = activeContext, leavePageFullscreen(for: command, in: context) { return }
+    if let exit = activeMiniWindow?.fullscreenExit(for: command) { return exit() }
     if privateHost?.hasActiveWindow == true {
       privateHost?.perform(command)
       return
@@ -786,6 +789,32 @@ final class NativeBrowserHost:
     }
     guard let context = activeContext else { return }
     perform(command, in: context)
+  }
+
+  /// Commands for the page itself. They work while it is in its own fullscreen window.
+  private static let fullscreenPageCommands: Set<BrowserMenuCommand> = [
+    .back, .forward, .reload, .hardReload, .stopLoading, .zoomIn, .zoomOut, .actualSize,
+    .fullScreen,
+  ]
+
+  /// Returns true when the command has to end a page's fullscreen, alone or before it runs (#4094).
+  private func leavePageFullscreen(
+    for command: BrowserMenuCommand, in context: NativeBrowserContext
+  ) -> Bool {
+    guard let fullscreen = context.htmlFullscreen as? HTMLFullscreenWindowController,
+      context.store.isHTMLFullscreen || fullscreen.pageWindow != nil
+    else { return false }
+    if command == .closeTab || command == .closeWindow {
+      context.store.exitHTMLFullscreen()
+      return true
+    }
+    // The browser window is behind the fullscreen one, so what a command shows there stays unseen.
+    guard fullscreen.pageWindow != nil, !Self.fullscreenPageCommands.contains(command) else {
+      return false
+    }
+    context.store.exitHTMLFullscreen()
+    fullscreen.whenPageIsBack { [weak self] in self?.perform(command) }
+    return true
   }
 
   /// Runs app-wide commands; returns false for commands that belong to a window.
@@ -1593,6 +1622,7 @@ final class NativeBrowserHost:
         events: events, target: target.store, targetWindow: target.window, url: url,
         destination: destination, presentsWindow: presentation == .visible,
         showWindowOnInit: !awaitingWorkspaceReveal,
+        separatesFullscreenWindow: FullscreenPageWindows.areEnabled(for: events.runtime),
         savePromptKinds: savePromptKinds)
       let id = mini.engine.windowID
       miniWindows[id] = mini
@@ -1689,7 +1719,14 @@ final class NativeBrowserHost:
         await sharedExtensions.reconcile(profileID: profileID)
       }
     }
+    context.pageWindows.onKey = { [weak self] in
+      guard let self else { return }
+      do { try self.workspace.focusWindow(id) } catch { self.report(error) }
+    }
     if presentation == .visible {
+      if FullscreenPageWindows.areEnabled(for: events.runtime) {
+        context.htmlFullscreen = HTMLFullscreenWindowController(host: context.pageWindows.host)
+      }
       context.htmlFullscreen.attach(to: window)
       store.bindHTMLFullscreen(context.htmlFullscreen)
     }
@@ -2010,6 +2047,7 @@ final class NativeBrowserHost:
     context.engine.cancelFrontWindowRecheck()
     context.windowPresenceObservers?.stop()
     context.windowPresenceObservers = nil
+    context.pageWindows.stop()
     for observer in context.observers { NotificationCenter.default.removeObserver(observer) }
     context.observers.removeAll()
   }

@@ -229,6 +229,11 @@ class Desktop:
         self.before_key()
         self.call("key", KEYS[name], modifiers)
 
+    def keys(self, names: tuple[str, ...], modifiers: str, pause: int) -> None:
+        """Presses the keys with only this many milliseconds between them."""
+        self.before_key()
+        self.call("keys", modifiers, pause, *(KEYS[name] for name in names))
+
     def hold_control(self, *names: str) -> None:
         """Presses the keys in turn while Control stays down, then lets go of Control."""
         self.call("hold-control", *(KEYS[name] for name in names))

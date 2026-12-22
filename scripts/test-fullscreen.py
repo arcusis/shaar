@@ -3,9 +3,9 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""Website fullscreen in the hidden verification bundle (#3955, #3961).
+"""Website fullscreen in the hidden verification bundle (#3955, #3961, #4094).
 
-Two launches:
+Four launches:
 
 - dom: a nested player and video enter and leave fullscreen through the page and the host.
 - transition: an unmuted playing video asks for fullscreen, and the window repeats the reports that
@@ -14,12 +14,17 @@ Two launches:
   departure that lasts must still open picture-in-picture and keep it open, which shows that the
   video could have been taken out of fullscreen. Covers a player div, a video element and a player
   in a cross-origin iframe.
+- window: the same, with the page in a fullscreen window of its own. The page must also keep its
+  document, be visible there, and return to a browser window that did not change. Turning to the
+  browser window brings a playing page back without picture-in-picture.
+- mini: the same as window, from a Mini window.
 
 The window state and the native transition are simulated from one trace. Another display or Mac can
 report something else, so a fix is only proven by a real window.
 """
 
 import argparse
+from functools import partial
 import hashlib
 from http.server import ThreadingHTTPServer
 import json
@@ -185,7 +190,8 @@ document.getElementById('parity-action').onclick = event => {{
 }};
 window.stopPlayback = () => act('stop');
 window.playerState = () => ({{...state, fullscreen: !!document.fullscreenElement,
-  element: document.fullscreenElement?.id || ''}});
+  element: document.fullscreenElement?.id || '', visibility: document.visibilityState,
+  document: performance.timeOrigin}});
 </script></html>"""
 
 
@@ -238,11 +244,54 @@ def case_checks(case: dict) -> dict[str, bool]:
     }
 
 
+def window_checks(case: dict) -> dict[str, bool]:
+    """Whether the page went to its own window and came back without a trace."""
+    stages = [case.get(stage) or {} for stage in ("beforeEntry", "afterTransition", "afterReturn")]
+    documents = {stage.get("document") for stage in stages}
+    return {
+        "pageKeepsItsDocument": len(documents) == 1 and None not in documents,
+        "pageIsVisibleInItsWindow": stages[1].get("visibility") == "visible",
+        "browserWindowUntouched": case.get("browserWindowUntouched") is True,
+        "pageReturns": case.get("pageIsBack") is True and stages[2].get("fullscreen") is False,
+    }
+
+
+def return_checks(case: dict) -> dict[str, bool]:
+    """Whether turning to the browser window brought the page back, with nothing floating."""
+    before, after = case.get("beforeSwipe") or {}, case.get("afterSwipe") or {}
+    return {
+        "videoEligible": case.get("eligible") is True,
+        "fullscreenBefore": case.get("transitioned") is True and before.get("fullscreen") is True,
+        "nothingFloats": "events" in after and "pip-open" not in after["events"],
+        "pageLeavesFullscreen": after.get("fullscreen") is False
+        and case.get("appFullscreen") is False,
+        "pageIsBack": case.get("returned") is True and case.get("pageIsBack") is True
+        and after.get("visibility") == "visible",
+        "pageKeepsItsDocument": before.get("document") is not None
+        and before.get("document") == after.get("document"),
+    }
+
+
+def separate_window_checks(report: dict, mini: bool = False) -> dict[str, bool]:
+    checks = transition_checks(report)
+    checks["separateWindow"] = report.get("separateWindow") is True
+    checks["expectedKindOfWindow"] = report.get("miniWindow") is mini
+    for case in report.get("cases", []):
+        for name, passed in window_checks(case).items():
+            checks[f"{case.get('player')}/{case.get('departure')}/{name}"] = passed
+    returns = {case.get("player"): case for case in report.get("returns", [])}
+    for player in PLAYERS:
+        for name, passed in return_checks(returns.get(player) or {}).items():
+            checks[f"{player}/browserWindow/{name}"] = passed
+    return checks
+
+
 def transition_checks(report: dict) -> dict[str, bool]:
     cases = {(case.get("player"), case.get("departure")): case
              for case in report.get("cases", [])}
     checks = {"completed": bool(cases) and not report.get("error"),
-              "noWindowOnScreen": report.get("onScreenWindows") == 0}
+              "noWindowOnScreen": report.get("onScreenWindows") == 0
+              and report.get("orderedInWindows") == 0}
     for player in PLAYERS:
         for departure in DEPARTURES:
             for name, passed in case_checks(cases.get((player, departure)) or {}).items():
@@ -299,11 +348,15 @@ def main() -> None:
     with ThreadingHTTPServer(("127.0.0.1", 0), FullscreenFixture) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         base = f"http://127.0.0.1:{server.server_port}"
+        transition = ["--probe-fullscreen-transition", "--probe-framework", str(framework),
+                      "--probe-url", f"{base}{PAGE_PATH}"]
         for name, mode, timeout, verdict in (
             ("dom", ["--probe-fullscreen-only", "--probe-phase", "initial",
                      "--probe-url", f"{base}/account"], 190, dom_checks),
-            ("transition", ["--probe-fullscreen-transition", "--probe-framework", str(framework),
-                            "--probe-url", f"{base}{PAGE_PATH}"], 230, transition_checks),
+            ("transition", transition, 230, transition_checks),
+            ("window", [*transition, "--probe-separate-window"], 230, separate_window_checks),
+            ("mini", [*transition, "--probe-mini-window"], 230,
+             partial(separate_window_checks, mini=True)),
         ):
             result = launch(app, framework_sha256, mode, timeout)
             checks = verdict(result["report"])

@@ -151,6 +151,43 @@ struct PageKeyboardTests {
     #expect(window.firstResponder === page.keyView)
   }
 
+  /// The page in its own fullscreen window (#4094). The displays share one Space here, so no
+  /// native fullscreen starts.
+  @Test func aPageInItsOwnWindowTakesAFreeKeyboardThereAndAfterItsReturn() async throws {
+    let fixture = try KeyboardFixture()
+    defer { fixture.cleanUp() }
+    let browser = try await fixture.browserWindow()
+    let (context, window) = browser
+    let page = try #require(context.store.session.selectedPage?.tab.id)
+    #expect(await reaches(browser) { fixture.shows(page) })
+    window.isOnScreen = true
+    window.comeIntoUse()
+    context.htmlFullscreen.detach()
+    let fullscreen = HTMLFullscreenWindowController(
+      host: context.pageWindows.host, displaysShareSpace: { true })
+    context.htmlFullscreen = fullscreen
+    fullscreen.attach(to: window)
+    context.store.bindHTMLFullscreen(fullscreen)
+    context.store.receiveHTMLFullscreen(page, active: true)
+    #expect(await reaches(browser) { fullscreen.pageWindow != nil })
+    let own = try #require(fullscreen.pageWindow as? KeyboardWindow)
+    #expect(own.firstResponder === fixture.keyView(of: page))
+
+    // The page loses the keyboard while another app is in use.
+    window.inUse = false
+    own.inUse = false
+    own.makeFirstResponder(nil)
+    own.comeIntoUse()
+    #expect(own.firstResponder === fixture.keyView(of: page))
+
+    context.store.exitHTMLFullscreen()
+    #expect(await reaches(browser) { fullscreen.pageWindow == nil && fixture.shows(page) })
+    window.inUse = false
+    window.makeFirstResponder(nil)
+    window.comeIntoUse()
+    #expect(window.firstResponder === fixture.keyView(of: page))
+  }
+
   /// Whether the state is reached. A busy Mac can need seconds, so the time only ends a failure.
   private func reaches(
     _ browser: (context: NativeBrowserContext, window: KeyboardWindow),
@@ -261,6 +298,7 @@ private final class PageStandIn: NSView {
 private final class KeyboardWindow: NSWindow {
   enum Showing { case withKeyboard, withoutKeyboard }
   var inUse = false
+  var isOnScreen = false
   private(set) var shown: [Showing] = []
 
   init() {
@@ -271,6 +309,9 @@ private final class KeyboardWindow: NSWindow {
   }
 
   override var isKeyWindow: Bool { inUse }
+  override var isVisible: Bool { isOnScreen }
+  override var isOnActiveSpace: Bool { isOnScreen }
+  override var occlusionState: NSWindow.OcclusionState { isOnScreen ? .visible : [] }
 
   func comeIntoUse() {
     inUse = true

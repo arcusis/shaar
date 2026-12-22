@@ -325,6 +325,14 @@ func pressKey(_ code: CGKeyCode, flags: CGEventFlags) throws {
   }
 }
 
+/// Presses the keys one after the other. A call of its own for each key would add an unknown wait.
+func pressKeys(_ codes: [CGKeyCode], flags: CGEventFlags, pause milliseconds: Double) throws {
+  for (index, code) in codes.enumerated() {
+    if index > 0 { usleep(UInt32(milliseconds * 1000)) }
+    try pressKey(code, flags: flags)
+  }
+}
+
 /// Holds the modifier while the other keys are pressed in turn, and lets go of it at the end.
 func hold(_ modifier: CGEventFlags, key: CGKeyCode, pressing codes: [CGKeyCode]) throws {
   func press(down: Bool) throws {
@@ -627,6 +635,16 @@ final class Watcher {
 
 // MARK: - Another app
 
+/// macOS ignores the request while it still leaves the Space of another fullscreen window.
+@MainActor
+func enterFullscreen(_ window: NSWindow, attempts: Int) {
+  guard attempts > 0, !window.styleMask.contains(.fullScreen) else { return }
+  window.toggleFullScreen(nil)
+  DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+    enterFullscreen(window, attempts: attempts - 1)
+  }
+}
+
 /// A window of another app, in front of everything:
 /// - cover: fills the screen and leaves the keyboard where it is;
 /// - corner: a small window in the bottom right corner, to be clicked;
@@ -679,7 +697,7 @@ func showOtherApp(_ mode: String, fullscreenDelay: TimeInterval) throws {
       app.activate(ignoringOtherApps: true)
       window.makeKeyAndOrderFront(nil)
       DispatchQueue.main.asyncAfter(deadline: .now() + fullscreenDelay) {
-        window.toggleFullScreen(nil)
+        enterFullscreen(window, attempts: 4)
       }
     }
   }
@@ -744,6 +762,10 @@ func run(_ arguments: [String]) throws {
       pixels: Int(number(arguments[3])))
   case ("key", 3):
     try pressKey(CGKeyCode(number(arguments[1])), flags: modifierFlags(arguments[2]))
+  case ("keys", 4...):
+    try pressKeys(
+      arguments.dropFirst(3).map { CGKeyCode(try number($0)) }, flags: modifierFlags(arguments[1]),
+      pause: Double(number(arguments[2])))
   case ("hold-control", 2...):
     try hold(
       .maskControl, key: 59, pressing: arguments.dropFirst().map { CGKeyCode(try number($0)) })

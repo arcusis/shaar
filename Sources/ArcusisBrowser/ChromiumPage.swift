@@ -117,7 +117,43 @@ final class ChromiumPageContainerView: NSView {
   private static let live = NSHashTable<ChromiumPageContainerView>.weakObjects()
   private static var nextSelectionOrder: UInt64 = 0
 
+  /// The containers that show a page in a window of its own (#4094). While a page is lent, no other
+  /// container may mount it, so an update of the browser window cannot take it back.
+  private static let borrowers = NSMapTable<NSUUID, ChromiumPageContainerView>.strongToWeakObjects()
+
+  /// Moves a page into `borrower` until `returnPage` gives it back.
+  static func lend(_ page: NSView, tabID: UUID, to borrower: ChromiumPageContainerView) {
+    let home = latestLiveContainer(for: tabID)
+    borrowers.setObject(borrower, forKey: tabID as NSUUID)
+    borrower.contextMenuActions = home?.contextMenuActions
+    borrower.offerKeyboard = home?.offerKeyboard
+    borrower.select(page, tabID: tabID, liveTabs: [tabID])
+    home?.forgetLentPage(tabID)
+  }
+
+  /// Gives a lent page to the newest container that shows its tab. Without one, the page waits
+  /// outside of any window until its tab is selected again.
+  static func returnPage(tabID: UUID) {
+    guard let borrower = borrowers.object(forKey: tabID as NSUUID) else { return }
+    borrowers.removeObject(forKey: tabID as NSUUID)
+    let page = borrower.pageView
+    live.remove(borrower)
+    if let page, let home = latestLiveContainer(for: tabID) {
+      home.select(
+        page, tabID: tabID, liveTabs: Set(home.retainedPages.keys).union([tabID]))
+    }
+    borrower.dismantle()
+  }
+
+  static func isLent(_ tabID: UUID) -> Bool {
+    borrowers.object(forKey: tabID as NSUUID) != nil
+  }
+
   static func restoreSelectedPage(_ page: NSView, tabID: UUID, in window: NSWindow) -> Bool {
+    if let borrower = borrowers.object(forKey: tabID as NSUUID) {
+      borrower.select(page, tabID: tabID, liveTabs: [tabID])
+      return page.superview === borrower
+    }
     guard
       let target = live.allObjects
         .filter({ $0.shownTabID == tabID && $0.window === window })
@@ -427,6 +463,8 @@ final class ChromiumPageContainerView: NSView {
 
   @discardableResult
   func select(_ page: NSView?, tabID: UUID, liveTabs: Set<UUID>) -> Bool {
+    let borrower = Self.borrowers.object(forKey: tabID as NSUUID)
+    let page = borrower == nil || borrower === self ? page : nil
     if let page,
       pageView === page,
       page.superview === self,
@@ -470,6 +508,11 @@ final class ChromiumPageContainerView: NSView {
     page.isHidden = false
     layoutSubtreeIfNeeded()
     return changed
+  }
+
+  private func forgetLentPage(_ tabID: UUID) {
+    if pageView === retainedPages[tabID] { pageView = nil }
+    retainedPages[tabID] = nil
   }
 
   func dismantle() {

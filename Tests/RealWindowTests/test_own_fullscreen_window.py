@@ -22,10 +22,15 @@ from scenarios import own_fullscreen_window as own
 from scenarios.fullscreen import CLIP_COLOUR
 
 
-PID, HOME, PAGE_WINDOW, VIDEO_WINDOW = 7, 10, 20, 30
+PID, HOME, PAGE_WINDOW, VIDEO_WINDOW, TITLE_BAR = 7, 10, 20, 30, 40
 SCREEN = {"x": 0, "y": 0, "width": 1024, "height": 768}
 FRAME = {"x": 0, "y": 31, "width": 1024, "height": 677}
 VIDEO_FRAME = {"x": 728, "y": 536, "width": 284, "height": 160}
+TITLE_BAR_FRAME = {"x": 0, "y": 30, "width": 1024, "height": 32}
+GREEN_BUTTON = (62, 46)
+DESKTOP_SPACE, PAGE_SPACE, APP_SPACE = 1, 2, 3
+CLOSING_SECONDS = 1  # The page's window goes this long after the page has left fullscreen.
+UNDER_CONTROLS = [30, 13, 2]
 
 
 def reports(*videos):
@@ -78,6 +83,10 @@ class PlaybackTests(unittest.TestCase):
         self.assertFalse(playback.goes_on(playback.measure(items)))
 
 
+def inside(frame, point):
+    return (0 <= point[0] - frame["x"] <= frame["width"]) and (0 <= point[1] - frame["y"] <= frame["height"])
+
+
 class FakeMac:
     """A desktop and a test site in one, with a page that plays. `separate` is what the app really does."""
 
@@ -89,6 +98,9 @@ class FakeMac:
         self.fullscreen = self.floats = self.hidden = self.page_exists = self.at_home = self.closed = False
         self.home_frame, self.front, self.field = dict(FRAME), PID, None
         self.log, self.page, self.reports = [], "", []
+        self.pointer, self.closes = browser.center(VIDEO_FRAME), None
+        self.active_until, self.controls_have_focus = 0.0, False
+        self.has_own_controls = False
 
     # Time
 
@@ -103,14 +115,23 @@ class FakeMac:
             if not ("video stops" in self.faults and self.fullscreen):
                 self.position += step
                 self.frames += 1
+            if self.closes and self.now >= self.closes:
+                self.page_window_closes()
             self.report("state")
+
+    def page_window_closes(self):
+        self.closes, self.page_exists = None, "window stays" in self.faults
+        if "video floats at the end" in self.faults:
+            self.report("enterpictureinpicture")
+            self.report("leavepictureinpicture")
 
     # The site
 
     def report(self, event):
-        state = {"fullscreen": "player" if self.fullscreen else None, "hidden": self.hidden,
-                 "pictureInPicture": self.floats, "innerWidth": 1024, "innerHeight": 768 if self.fullscreen else 600,
-                 "video": {"time": self.position, "paused": False, "muted": self.options == "muted",
+        state = {"fullscreen": "player" if self.fullscreen else None, "hidden": self.hidden or self.at_home,
+                 "pictureInPicture": self.floats, "userActive": self.now < self.active_until,
+                 "innerWidth": 1024, "innerHeight": 768 if self.fullscreen else 600,
+                 "video": {"time": self.position, "paused": self.at_home, "muted": self.options == "muted",
                            "frames": self.frames, "audioBytes": self.frames * 100}}
         if not self.closed:
             self.reports.append({"page": self.page, "event": event, "at": self.now, "received": self.now, "data": {},
@@ -152,25 +173,43 @@ class FakeMac:
     def windows(self, pid=None):
         filling = self.window(PAGE_WINDOW if self.separate else HOME, SCREEN)
         shown = filling if self.fullscreen and not self.at_home else self.window(HOME, self.home_frame)
-        return [shown] + [self.window(VIDEO_WINDOW, VIDEO_FRAME, own.VIDEO_TITLE, 3)] * self.floats
+        return ([shown] + [self.window(TITLE_BAR, TITLE_BAR_FRAME, "")] * self.title_bar_is_shown()
+                + [self.window(VIDEO_WINDOW, VIDEO_FRAME, own.VIDEO_TITLE, 3)] * self.floats)
+
+    def title_bar_is_shown(self):
+        return self.fullscreen and self.pointer[1] < 62 and "no title bar" not in self.faults
+
+    def spaces(self):
+        front = DESKTOP_SPACE
+        if self.front != PID and "no other Space" not in self.faults:
+            front = APP_SPACE
+        elif self.fullscreen and not self.at_home:
+            front = PAGE_SPACE
+        return [{"id": number, "fullscreen": number != DESKTOP_SPACE, "inFront": number == front}
+                for number in (DESKTOP_SPACE, PAGE_SPACE, APP_SPACE)]
 
     def call(self, name, *arguments):
         if name == "windows":
             page = [self.window(PAGE_WINDOW, SCREEN)] * self.page_exists
-            return [self.window(HOME, self.home_frame if self.separate else self.windows()[0]["frame"]), *page]
+            old = [self.window(VIDEO_WINDOW, VIDEO_FRAME, own.VIDEO_TITLE, 3)] * ("old video fades" in self.faults)
+            return [self.window(HOME, self.home_frame if self.separate else self.windows()[0]["frame"]), *page, *old]
+        if name == "spaces":
+            return self.spaces()
         if name == "keyboard-window":
+            if "video takes the keyboard" in self.faults and self.floats:
+                return self.window(VIDEO_WINDOW, VIDEO_FRAME, own.VIDEO_TITLE, 3)
             return {} if "no keyboard" in self.faults and not self.fullscreen else self.windows()[0]
         raise AssertionError(name)
 
     def tree(self, pid, depth=40, include_menu_bar=False):
         def controls(frame):
-            return [{"subrole": "AXFullScreenButton", "frame": frame}, {"value": own.PLACEHOLDER, "frame": frame},
-                    {"title": own.EXIT, "frame": frame}]
+            return [{"value": own.PLACEHOLDER, "frame": frame}, {"title": own.EXIT, "frame": frame}]
         return {"children": [{"role": "AXWindow", "frame": frame, "children": controls(frame)}
                              for frame in (SCREEN, FRAME)]}
 
     def pixels(self, image, points):
-        return [list(CLIP_COLOUR)] * len(points)
+        shaded = self.floats and inside(VIDEO_FRAME, self.pointer)
+        return [UNDER_CONTROLS if shaded and inside(VIDEO_FRAME, point) else list(CLIP_COLOUR) for point in points]
 
     def screenshot(self, path):
         pass
@@ -191,9 +230,14 @@ class FakeMac:
     def go(self, fullscreen):
         if not fullscreen and "short floating video" in self.faults:
             self.log.append({**self.window(VIDEO_WINDOW, FRAME, own.VIDEO_TITLE, 3), "onScreen": True})
+        if "old video fades" in self.faults:
+            self.log.append({**self.window(VIDEO_WINDOW, FRAME, own.VIDEO_TITLE, 3), "alpha": 0.01, "onScreen": False})
+        if self.at_home:
+            self.sleep(0.5)  # macOS needs a moment until the page is in sight again.
         self.hidden = "hidden for a moment" in self.faults
         self.fullscreen, self.at_home = fullscreen, False
-        self.page_exists = self.separate and (fullscreen or "window stays" in self.faults)
+        self.page_exists = self.separate
+        self.closes = None if fullscreen else self.now + CLOSING_SECONDS
         if not fullscreen and "smaller afterwards" in self.faults:
             self.home_frame["width"] -= 50
         if fullscreen and "browser window moves" in self.faults:
@@ -268,8 +312,23 @@ class FakeMac:
             self.go(False)
         elif name == "p" and self.options == "floats-itself":
             self.float_or_close()
-        elif name == "a" and "no keys" not in self.faults:
-            self.report("keydown")
+        elif name == "a" and "no keys" not in self.faults and not self.window_menu_is_open():
+            self.active_until = self.now + 5
+            if not self.controls_have_focus:
+                self.report("keydown")
+
+    def window_menu_is_open(self):
+        """macOS opens it while the pointer rests on the green button of the browser window."""
+        return self.pointer == GREEN_BUTTON and not self.fullscreen
+
+    def keys(self, names, modifiers, pause):
+        """The first swipe shows the browser window. The second one often comes to nothing."""
+        if "swipes do nothing" in self.faults:
+            return
+        self.log += [{**self.window(HOME, FRAME), "event": "window changed", "onScreen": True},
+                     {"event": "Spaces", "time": self.now, "spaces": self.spaces()}]
+        if "swipe back in time" not in self.faults:
+            self.go(False)
 
     def type(self, text):
         self.field += text
@@ -278,11 +337,16 @@ class FakeMac:
         self.come_back() if self.front != PID else self.go_to_other_app()
 
     def move(self, x, y):
-        pass
+        self.pointer = x, y
 
     def click(self, x, y):
         """On the button of the video's own controls, or on one that ends the fullscreen."""
-        self.go(not self.fullscreen)
+        if not self.title_bar_is_shown() or (x, y) == GREEN_BUTTON:
+            self.active_until = self.now + 5
+            self.go(not self.fullscreen)
+            # The controls fade while the page is fullscreen, and take the focus with them.
+            self.controls_have_focus = self.has_own_controls and not self.fullscreen
+        self.pointer = x, y
 
     def click_page(self, page, name, host=None):
         clicked = self.now
@@ -337,6 +401,8 @@ class OwnWindowTests(unittest.TestCase):
                 ("window stays", {"the page's window is gone"}),
                 ("hidden for a moment", {"the page is never told that it is hidden"}),
                 ("short floating video", {"no video floats, not even for a moment"}),
+                ("video floats at the end", {"no video floats, not even for a moment"}),
+                ("old video fades", set()),
                 ("page loads again", {"the page keeps its document"}),
                 ("no keyboard", {"the browser window has the keyboard"}),
                 ("no keys", {"the page gets the keys", "the page gets the keys afterwards"}),
@@ -356,6 +422,7 @@ class EveryCaseTests(unittest.TestCase):
 
         def open_player(app, place):
             mac.page, mac.options = place.video.page, place.player.options
+            mac.has_own_controls = place.player.target == "video"
 
         with (tempfile.TemporaryDirectory() as directory, faked_browser(mac, setting) as app,
               mock.patch("subprocess.run"),
@@ -364,6 +431,7 @@ class EveryCaseTests(unittest.TestCase):
               mock.patch("scenarios.fullscreen_rounds.open_player", open_player),
               mock.patch.multiple(app, open=mock.DEFAULT, open_window=mock.DEFAULT, start_clean=mock.DEFAULT,
                                   bring_to_front=mock.DEFAULT, box=lambda *_: FRAME, running=lambda: PID,
+                                  origin=lambda page, point: None if "no mouse" in mac.faults else point,
                                   address_field_opens=lambda: True,
                                   launch=lambda: setattr(app, "window_id", None), quit=lambda: not mac.go(False),
                                   element=lambda _: None if mac.field is None else {"value": mac.field})):
@@ -376,7 +444,7 @@ class EveryCaseTests(unittest.TestCase):
             for name, action in cases.items():
                 with self.subTest(name, setting=setting):
                     failures, checks = self.run_case(action, setting)
-                    # The faked Mac needs a moment for each swipe, so the second one is always too late.
+                    # The faked Mac ignores the second swipe.
                     late = {"the page stays fullscreen"} if name == "two quick swipes" else set()
                     self.assertEqual(set(failures), late, failures)
                     self.assertGreater(checks, 3)
@@ -397,6 +465,61 @@ class EveryCaseTests(unittest.TestCase):
             with self.subTest(setting=setting):
                 failures, _ = self.run_case(cases["Split View"], setting, "pane is lost")
                 self.assertIn("both panes are where they were (Escape)", failures)
+
+
+    def test_the_playback_is_measured_for_at_least_one_span(self):
+        mac, found = FakeMac(True), mock.Mock()
+        with faked_browser(mac, True) as app:
+            view = own.OwnWindowCase(app, found, own.DIV, "own window")
+            mac.page, view.plays_since = view.player.page, mac.now
+            view.check_playback("the button")
+        measured = found.check.call_args.args[-1]
+        self.assertGreaterEqual(measured["seconds"], playback.SPAN - 0.5)
+
+    def test_a_page_in_split_view_that_gets_no_mouse(self):
+        failures, _ = self.run_case(own.ON["Split View"], True, "no mouse")
+        self.assertEqual(set(failures), {f"the page notices the mouse over its pane ({name})"
+                                         for name in ("player", "page beside it")})
+        found = json.loads(failures["the page notices the mouse over its pane (player)"])
+        self.assertEqual(found["player"], {
+            "focused": None, "focus": None, "hidden": False, "fullscreen": None, "userActive": False,
+            "mouse moves": 0})
+
+    def test_a_key_that_does_not_reach_the_controls_of_the_video(self):
+        for setting, cases in ((False, own.OFF), (True, own.ON)):
+            with self.subTest(setting=setting):
+                failures, _ = self.run_case(cases["native controls"], setting, "no keys")
+                self.assertIn("the page gets the keys afterwards (the site's button)", failures)
+
+    def test_a_floating_video_that_takes_the_keyboard(self):
+        failures, _ = self.run_case(own.ON["swipe to an open app"], True, "video takes the keyboard")
+        self.assertEqual(set(failures), {f"the floating video does not take the keyboard (round {number})"
+                                         for number in range(1, own.DEPARTURE_ROUNDS + 1)})
+
+    def test_two_swipes_count_only_when_the_page_was_left(self):
+        for fault, fullscreen in (("swipe back in time", None), ("swipes do nothing", True), ("", False)):
+            with self.subTest(fault):
+                failures, _ = self.run_case(own.two_quick_swipes, True, fault)
+                tried = json.loads(failures.get("the page stays fullscreen", "{}"))
+                self.assertEqual([item["page is fullscreen"] for item in tried.values()],
+                                 [] if fullscreen is None else [fullscreen] * len(own.SWIPE_PAUSES))
+
+    def test_a_swipe_to_an_app_that_has_no_space_says_nothing(self):
+        with self.assertRaisesRegex(own.DesktopError, "no Space of its own"):
+            self.run_action("another Space", "no other Space")
+
+    def test_a_missing_title_bar_is_named(self):
+        with self.assertRaisesRegex(browser.BrowserError, "shows no title bar"):
+            self.run_action("site player", "no title bar")
+
+    def run_action(self, name, *faults):
+        """The error itself, which `run_cases` would turn into a line of the report."""
+        def raising(app, found, cases):
+            for name, action in cases.items():
+                action(own.Case(app, found, name))
+
+        with mock.patch.object(own, "run_cases", raising):
+            self.run_case(own.ON[name], True, *faults)
 
 
 class ScenarioTests(unittest.TestCase):
@@ -453,6 +576,11 @@ class ScenarioTests(unittest.TestCase):
     def test_a_request_that_the_browser_refused_says_nothing(self):
         asks, refused = "asks for fullscreen again", "fullscreen refused"
         self.assertEqual([self.asked(asks)[1], self.asked(asks, refused)[1], self.asked()[1]], [False, True, True])
+
+    def test_a_request_that_the_app_turned_down_counts(self):
+        """The app ends the fullscreen, the page asks once more, and only that is refused by the browser."""
+        asks, refused = "asks for fullscreen again", "fullscreen refused"
+        self.assertFalse(self.asked(asks, asks, refused)[1])
 
     def test_a_control_is_looked_for_in_one_window_only(self):
         button = {"role": "AXButton", "title": own.EXIT}

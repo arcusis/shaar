@@ -136,12 +136,15 @@ final class WebKitPage: NSObject {
     }
   }
 
+  /// WebKit ends a page only when its view is freed, and AppKit may hold the view longer than the
+  /// tab. An empty page ends the scripts and the video of this one at once.
   func close() {
     delegate = nil
     observations.removeAll()
     view.stopLoading()
     view.navigationDelegate = nil
     view.uiDelegate = nil
+    view.loadHTMLString("", baseURL: nil)
     view.removeFromSuperview()
   }
 

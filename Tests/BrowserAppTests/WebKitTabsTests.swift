@@ -466,6 +466,20 @@ struct WebKitTabsTests {
     #expect(page.view.navigationDelegate == nil)
   }
 
+  /// The window may hold the view for a while after its tab has closed.
+  @Test func aClosedPageRunsNoMoreScriptsWhileItsViewIsStillHeld() async throws {
+    let fixture = try WebKitTabFixture()
+    let view = try await fixture.open().view
+    _ = try await view.evaluateJavaScript("window.stillHere = true")
+    fixture.store.closeTab(fixture.tab.id)
+    var isGone = false
+    for _ in 0..<200 where !isGone {
+      try await Task.sleep(for: .milliseconds(10))
+      isGone = try await view.evaluateJavaScript("window.stillHere !== true") as? Bool == true
+    }
+    #expect(isGone)
+  }
+
   @Test func deletingAProfileClosesItsPages() async throws {
     let fixture = try WebKitTabFixture()
     try await fixture.open()

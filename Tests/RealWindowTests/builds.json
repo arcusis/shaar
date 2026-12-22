@@ -307,7 +307,8 @@
       "setting off, quit / still fullscreen after 5 seconds (before Command-Q)": "#3955",
       "departure another app, while the clip jumps / leaving opens picture-in-picture (round n)": "#4135",
       "departure another app, while the clip jumps / it stays open and keeps playing (round n)": "#4135",
-      "departure another app, while the clip jumps / the floating video is drawn on the screen (round n)": "#4135"
+      "departure another app, while the clip jumps / the floating video is drawn on the screen (round n)": "#4135",
+      "another app is in front / the app in front stays in front": "#4173"
     },
     "intermittent_failures": {
       "Settings from a floating video of a private window / the window has the keyboard after the floating video closed": "#3986",

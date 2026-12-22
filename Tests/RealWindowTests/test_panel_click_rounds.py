@@ -9,7 +9,6 @@ from pathlib import Path
 import sys
 import tempfile
 import threading
-import time
 import unittest
 from unittest import mock
 
@@ -21,22 +20,45 @@ import evidence
 from fake_desktop import fake_desktop
 from scenarios import command_panel_clicks as clicks
 from scenarios import panel_click_rounds
-from site_server import Site
+import site_server
 import steps
 
 
 PRESS = ("pointerdown", "mousedown", "pointerup", "mouseup", "click")
 
 
+class Clock:
+    """Time that passes only when somebody reads it or waits, so that a slow Mac changes nothing."""
+
+    def __init__(self):
+        self.now, self.planned = 1000.0, []
+
+    def monotonic(self):
+        self.now += 0.000001
+        return self.now
+
+    time = monotonic
+
+    def later(self, seconds, action):
+        self.planned.append((self.now + seconds, action))
+
+    def sleep(self, seconds):
+        end = self.now + seconds
+        while self.planned and self.planned[0][0] <= end:
+            self.now, action = self.planned.pop(0)
+            action()
+        self.now = max(self.now, end)
+
+
 class Page:
     """The controls page. It counts events the way report.js does, and can lose the report of one."""
 
-    def __init__(self, site):
-        self.site, self.counted = site, {}
+    def __init__(self, site, clock):
+        self.site, self.clock, self.counted = site, clock, {}
 
     def report(self, event):
-        self.site.receive({"page": clicks.PAGE, "event": event, "data": {"target": "press"}, "at": time.time(),
-                           "state": {"counted": dict(self.counted)}})
+        self.site.receive({"page": clicks.PAGE, "event": event, "data": {"target": "press"},
+                           "at": self.clock.time(), "state": {"counted": dict(self.counted)}})
 
     def get(self, *events, lost=()):
         for event in events:
@@ -49,23 +71,26 @@ class ClickTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        self.site = Site.__new__(Site)
+        self.clock = Clock()
+        for module in (clicks, site_server):
+            self.enterContext(mock.patch.object(module, "time", self.clock))
+        self.site = site_server.Site.__new__(site_server.Site)
         self.site.reports, self.site.changed = [], threading.Condition()
-        self.page, self.panel_open = Page(self.site), False
+        self.site.changed.wait = self.clock.sleep
+        self.page, self.panel_open = Page(self.site, self.clock), False
         self.page.report("load")
         self.desktop = fake_desktop()
         self.desktop.button_down.return_value = False
         app = mock.Mock(desktop=self.desktop, site=self.site)
         app.keyboard_state.return_value = {"active": True}
         self.case = steps.Case(app, evidence.Evidence(Path(directory.name)), "one click")
-        self.enterContext(mock.patch.multiple(clicks, REPORT_LIMIT=0.05, LATE_LIMIT=0.2,
-                                              panel_is_open=lambda _: self.panel_open))
+        self.enterContext(mock.patch.object(clicks, "panel_is_open", lambda _: self.panel_open))
         self.enterContext(mock.patch.object(self.case, "look"))
 
     def mac(self, action, lost=()):
         """The click of the desktop: what it does to the page, and what macOS did not count at first."""
         def click(*_):
-            now = time.time()
+            now = self.clock.time()
             action()
             return {"down": 1, "up": 1, "posted": {"down": [now], "up": [now + 0.06]}, "lost at first": list(lost)}
         return click
@@ -74,11 +99,6 @@ class ClickTests(unittest.TestCase):
         self.desktop.click.side_effect = self.mac(action, lost)
         return clicks.watched_click(self.case, (1, 2), "pressed", "round-1")
 
-    def later(self, action):
-        timer = threading.Timer(0.12, action)
-        timer.start()
-        self.addCleanup(timer.join)
-
     def test_a_click_that_works_is_not_looked_at_any_further(self):
         result = self.click(lambda: self.page.get("blur", "focus", *PRESS, "pressed"))
         self.assertEqual((result["worked"], result["arrived"], "what happened" in result), (True, 1, False))
@@ -86,10 +106,11 @@ class ClickTests(unittest.TestCase):
         self.case.look.assert_not_called()
 
     def test_a_late_report_is_told_and_still_fails(self):
-        result = self.click(lambda: self.later(lambda: self.page.get(*PRESS, "pressed")))
+        late = clicks.REPORT_LIMIT + 1
+        result = self.click(lambda: self.clock.later(late, lambda: self.page.get(*PRESS, "pressed")))
         self.assertEqual((result["worked"], result["arrived"], result["arrived later"]), (False, 0, 1))
         self.assertEqual(result["what happened"], "the report was late")
-        self.assertGreater(result["reports"][0]["in the page"], 0.05)
+        self.assertEqual((result["reports"][0]["in the page"], result["reports"][0]["arrived"]), (late, late))
 
     def test_each_way_to_fail_has_its_own_words(self):
         def nothing():
@@ -119,7 +140,7 @@ class ClickTests(unittest.TestCase):
 
     def test_only_what_the_page_counted_since_the_click_is_named(self):
         self.page.get(*PRESS)
-        time.sleep(0.01)
+        self.clock.sleep(0.01)
         self.assertEqual(self.click(lambda: self.page.report("state"))["page counted"], {})
 
     def test_an_old_report_that_arrives_last_hides_nothing(self):
@@ -158,7 +179,7 @@ class ClickTests(unittest.TestCase):
         self.assertLess(press, 1)
 
     def test_the_longest_silence_of_the_page_is_measured(self):
-        now = time.monotonic()
+        now = self.clock.monotonic()
         reports = [{"received": now - 9}, {"received": now - 8}, {"received": now - 3}, {"received": now}]
         self.assertAlmostEqual(clicks.longest_silence(now - 10, reports), 5, places=1)
 

@@ -19,7 +19,7 @@ struct PrivateBrowserTab: Identifiable, Equatable {
 
 /// Connects the normal browser model to Chromium's off-the-record tab API.
 @MainActor @Observable
-final class PrivatePageSession {
+final class PrivatePageSession: PageKeyboard {
   let runtime: ARCChromiumRuntime
   let contextID: String
   let windowID: String
@@ -149,17 +149,11 @@ final class PrivatePageSession {
     return navigate(id, to: url)
   }
 
-  func focusPage(_ id: UUID) {
-    guard let store, !store.commandIsOpen, store.sheet == nil, store.pageFind == nil,
-      store.session.selectedPage?.tab.id == id,
-      let view = runtime.view(
-        forPrivateTabID: id.uuidString, windowID: windowID, contextID: contextID),
-      let window = view.window, window.isKeyWindow
-    else { return }
-    let responderView = window.firstResponder as? NSView
-    if responderView?.isDescendant(of: view) != true {
-      window.makeFirstResponder(view)
-    }
+  func pageView(for id: UUID) -> NSView? {
+    runtime.view(forPrivateTabID: id.uuidString, windowID: windowID, contextID: contextID)
+  }
+
+  func focusInEngine(_ id: UUID) {
     _ = runtime.focusPrivateTabID(id.uuidString, windowID: windowID, contextID: contextID)
   }
 
@@ -294,6 +288,7 @@ final class PrivatePageSession {
           forPrivateWindowID: self.windowID, contextID: self.contextID)
       else { return }
       _ = ChromiumPageContainerView.restoreSelectedPage(view, tabID: selected, in: window)
+      self.takeFreeKeyboard(for: selected)
     }
   }
 
@@ -481,13 +476,17 @@ struct PrivateBrowserPage: NSViewRepresentable {
         return PageContextActions(session: session, tabID: tabID, source: source)
       }
     )
+    view.offerKeyboard = { [weak session] in session?.takeFreeKeyboard(for: tabID) }
     let native =
       isLive
       ? session.runtime.view(
         forPrivateTabID: tabID.uuidString, windowID: session.windowID,
         contextID: session.contextID) : nil
-    _ = Self.selectPage(
+    if Self.selectPage(
       native, tabID: tabID, liveTabs: session.liveTabs, in: view, inSplit: inSplit)
+    {
+      session.focusPage(tabID)
+    }
   }
 
   @discardableResult

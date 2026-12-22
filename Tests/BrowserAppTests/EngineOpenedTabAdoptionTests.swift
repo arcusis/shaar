@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import BrowserCore
+import BrowserTestSupport
 import ChromiumBridge
 import Foundation
 import Testing
@@ -37,9 +38,7 @@ struct EngineOpenedTabAdoptionTests {
     #expect(store.session.page(forTabID: welcome)?.tab.url.host() == "bitwarden.com")
     #expect(engine.liveTabs.contains(welcome))
 
-    for _ in 0..<40 where runtime.placements.count == placesBefore {
-      try await Task.sleep(for: .milliseconds(10))
-    }
+    #expect(await eventually { runtime.placements.count != placesBefore })
     #expect(runtime.reentrantPlaces == 0)
     let placed = try #require(runtime.placements.last)
     #expect(placed.contains(opener.id.uuidString))
@@ -74,9 +73,7 @@ struct EngineOpenedTabAdoptionTests {
     #expect(runtime.reentrantDiscards == 0)
     #expect(runtime.discards.isEmpty)
     #expect(store.session.page(forTabID: rejected) == nil)
-    for _ in 0..<40 where runtime.discards.isEmpty {
-      try await Task.sleep(for: .milliseconds(10))
-    }
+    #expect(await eventually { !runtime.discards.isEmpty })
     #expect(runtime.discards == [rejected.uuidString])
     #expect(runtime.reentrantDiscards == 0)
   }
@@ -155,9 +152,7 @@ struct EngineOpenedTabAdoptionTests {
     store.library.onLoad = nil
     engine.reconcile()
     try await waitUntilReady(engine, runtime: runtime, opener: opener)
-    for _ in 0..<40 where !runtime.loadedProfiles.contains(idle.id.uuidString) {
-      try await Task.sleep(for: .milliseconds(10))
-    }
+    #expect(await eventually { runtime.loadedProfiles.contains(idle.id.uuidString) })
     engine.reconcile()
 
     #expect(runtime.loadedProfiles.contains(idle.id.uuidString))
@@ -168,9 +163,7 @@ struct EngineOpenedTabAdoptionTests {
   private func waitUntilReady(
     _ engine: BrowserEngine, runtime: EngineOpenedTabRuntime, opener: BrowserTab
   ) async throws {
-    for _ in 0..<40 where !engine.liveTabs.contains(opener.id) || runtime.placements.isEmpty {
-      try await Task.sleep(for: .milliseconds(10))
-    }
+    #expect(await eventually { engine.liveTabs.contains(opener.id) && !runtime.placements.isEmpty })
     #expect(engine.liveTabs.contains(opener.id))
     #expect(!runtime.placements.isEmpty)
   }

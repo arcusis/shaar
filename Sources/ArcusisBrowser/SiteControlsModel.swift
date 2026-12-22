@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import BrowserCore
+import ChromiumBridge
 import Foundation
 import Observation
 import Security
@@ -232,6 +233,10 @@ final class SiteControlsModel: Identifiable {
       failure = nil
       return true
     } catch is CancellationError {
+      return false
+    } catch let error as ARCDataClearingError {
+      guard !Task.isCancelled else { return false }
+      failure = error.localizedDescription
       return false
     } catch {
       guard !Task.isCancelled else { return false }

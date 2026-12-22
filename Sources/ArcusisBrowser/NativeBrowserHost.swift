@@ -81,6 +81,8 @@ final class NativeBrowserContext {
   var observers: [NSObjectProtocol] = []
   var windowPresenceObservers: WindowPresenceObservers?
   var geometryTask: Task<Void, Never>?
+  /// False for a window that a page opened without a user gesture, until the user goes there.
+  var mayTakeKeyboard = true
 
   init(
     id: UUID, nativeID: String, window: NSWindow, store: BrowserStore, engine: BrowserEngine,
@@ -114,6 +116,7 @@ final class NativeBrowserHost:
   private let usesPrimaryWindow: Bool
   private let keyWindow: () -> NSWindow?
   private let floatingPages = FloatingPageWindows()
+  private let locationQuestion = LocationQuestion()
   private let screens: () -> [NSRect]
   private let runOpenFilePanel: (NSOpenPanel) -> NSApplication.ModalResponse
   private let deferReveal: (@escaping () -> Void) -> Void
@@ -490,6 +493,7 @@ final class NativeBrowserHost:
     installMenus()
     if presentation == .visible {
       floatingPages.start()
+      locationQuestion.start()
       awaitingWorkspaceReveal = true
       let showBrowserWindows = { [weak self] in
         guard let self, !self.events.runtime.isQuitting, !self.events.router.isQuitting else {
@@ -1214,6 +1218,7 @@ final class NativeBrowserHost:
     if let shortcutMonitor { NSEvent.removeMonitor(shortcutMonitor) }
     shortcutMonitor = nil
     floatingPages.stop()
+    locationQuestion.stop()
     privateHost?.detach()
     privateHost = nil
     profileOnboarding?.model.cancel()
@@ -1711,7 +1716,7 @@ final class NativeBrowserHost:
     if let requestedProfileID = UUID(uuidString: profile),
       let flow = accountSignIns.values.first(where: { $0.profileID == requestedProfileID })
     {
-      return flow.requestedWindow(type: type)
+      return flow.requestedWindow(type: type, userGesture: userGesture)
     }
     guard started, !events.runtime.isQuitting, ["normal", "popup", "app"].contains(type),
       let profileID = UUID(uuidString: profile),
@@ -1736,6 +1741,7 @@ final class NativeBrowserHost:
       // to this empty host only after the synchronous factory returns.
       try attach(id, source: source?.window.frame, reconcile: false, popupBounds: bounds)
       let context = contexts[id]!
+      context.mayTakeKeyboard = userGesture
       engineRequestedWindows.insert(context.nativeID)
       authoredPopupWindows.insert(context.nativeID)
       DispatchQueue.main.async { [weak self, weak context] in
@@ -1746,7 +1752,7 @@ final class NativeBrowserHost:
         }
         context.engine.reconcile()
         if self.presentation == .visible {
-          context.window.makeKeyAndOrderFront(nil)
+          context.window.showForPage(givingKeyboard: context.mayTakeKeyboard)
         }
       }
       return context.nativeID
@@ -1798,7 +1804,7 @@ final class NativeBrowserHost:
         let context = self.contexts.values.first(where: { $0.nativeID == nativeID }),
         !context.engine.isClosed
       else { return }
-      if active { context.window.makeKeyAndOrderFront(nil) } else { context.window.orderFront(nil) }
+      context.window.showForPage(givingKeyboard: active && context.mayTakeKeyboard)
     }
   }
 
@@ -1860,6 +1866,7 @@ final class NativeBrowserHost:
         [weak self, weak context] _ in
         MainActor.assumeIsolated {
           guard let self, let context else { return }
+          context.mayTakeKeyboard = true
           do { try self.workspace.focusWindow(context.id) } catch { self.report(error) }
         }
       })
@@ -2302,6 +2309,11 @@ final class NativeBrowserHost:
   func routeShortcut(_ event: NSEvent) -> Bool {
     guard let menu, NSApp.mainMenu === menu, NSApp.modalWindow == nil else { return false }
     if isAwaitingShortcutWindow, needsBrowserWindow(event, menu: menu) { skipLaunchAnimation() }
+    // macOS keeps the mouse-up of a drag, so the pane with the drag is selected a moment after the
+    // drop. A shortcut in between is already meant for that pane.
+    if let press = activeBrowserStore?.splitPanePress, isBrowserShortcut(event, menu: menu) {
+      press.finish()
+    }
     if let active = activeBrowser, routeTabSwitch(event, store: active.store, window: active.window)
     {
       bringFloatingOwnerForward()
@@ -2315,7 +2327,7 @@ final class NativeBrowserHost:
     if TabNumberShortcutRouting.route(event, store: store) { return true }
     return TabSwitching.isAllowed(in: store, window: window)
       && (NextTabShortcutRouting.route(event, store: store)
-        || PreviousTabShortcutRouting.route(event, store: store))
+        || ControlTabRouting.route(event, store: store))
   }
 
   /// The launch animation still hides every browser window, so no window can take a shortcut.
@@ -2324,13 +2336,21 @@ final class NativeBrowserHost:
     awaitingWorkspaceReveal && firstRunMarker == nil && keyWindow() == nil && isAppActive()
   }
 
-  private func needsBrowserWindow(_ event: NSEvent, menu: NSMenu) -> Bool {
-    if NextTabShortcutRouting.offset(for: event) != nil
-      || PreviousTabShortcutRouting.matches(event)
+  private func switchesTabs(_ event: NSEvent) -> Bool {
+    NextTabShortcutRouting.offset(for: event) != nil
+      || ControlTabRouting.matches(event)
       || TabNumberShortcutRouting.number(for: event) != nil
-    {
-      return true
-    }
+  }
+
+  /// Shaar's own commands act on the selected page. Copy and Paste act on the view that has the
+  /// keyboard, which is the pressed page already.
+  private func isBrowserShortcut(_ event: NSEvent, menu: NSMenu) -> Bool {
+    switchesTabs(event) || ShaarDevToolsShortcut.command(for: event) != nil
+      || ShortcutPageRouting.items(matching: event, in: menu).contains { $0.target === self }
+  }
+
+  private func needsBrowserWindow(_ event: NSEvent, menu: NSMenu) -> Bool {
+    if switchesTabs(event) { return true }
     // Close commands wait: nobody means to close a tab or window they cannot see yet.
     let closeCommands = [BrowserMenuCommand.closeTab, .closeWindow].map(\.rawValue)
     return ShortcutPageRouting.items(matching: event, in: menu).contains { item in

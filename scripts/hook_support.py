@@ -10,9 +10,11 @@ import shutil
 import subprocess
 import sys
 
-from ci_support import ISOLATED_FOCUS_TEST, LOCAL_PYTHON_TEST_JOBS, PARALLEL_SWIFT_TESTS
+from ci_support import (
+    ISOLATED_FOCUS_TEST, LOCAL_PYTHON_TEST_JOBS, PARALLEL_SWIFT_TESTS, SERIAL_RUN, SERIAL_TIMING_FILTER,
+)
 from git_content import detached_environment, git, object_id, push_base, push_updates, snapshot
-from hook_test_selection import APP, Selection, select_suites
+from hook_test_selection import APP, CORE, SWIFT_SUITES, Selection, select_suites
 from leak_check import message_errors, read_allowlist, staged_errors
 from sensitive_files import policy_errors
 
@@ -170,10 +172,15 @@ def unstaged_swift_inputs(root: Path) -> list[str]:
 
 def swift_test_commands(selection: Selection) -> list[list[str]]:
     main = ["swift", "test", *selection.swift_arguments]
-    if not selection.swift_full and APP not in selection.swift_suites:
+    suites = SWIFT_SUITES if selection.swift_full else selection.swift_suites
+    alone = [ISOLATED_FOCUS_TEST] if APP in suites else []
+    if APP in suites or CORE in suites:
+        alone.append(SERIAL_TIMING_FILTER)
+    if not alone:
         return [main]
-    return [[*main, "--skip", ISOLATED_FOCUS_TEST],
-            ["swift", "test", "--skip-build", "--filter", ISOLATED_FOCUS_TEST]]
+    return [[*main, *(argument for name in alone for argument in ("--skip", name))],
+            ["swift", "test", "--skip-build", SERIAL_RUN,
+             *(argument for name in alone for argument in ("--filter", name))]]
 
 
 def run_swift_tests(root: Path, selection: Selection) -> int:

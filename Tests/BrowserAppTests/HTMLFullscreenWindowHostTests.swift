@@ -20,7 +20,7 @@ struct HTMLFullscreenWindowHostTests {
     #expect(fixture.runtime.windows.count == 2)
     #expect(fixture.host.contexts.count == 1)
     #expect(fixture.host.workspace.workspace.windows.count == 1)
-    #expect(fixture.context.pageWindowPresence != nil)
+    #expect(fixture.context.pageWindows.isObserving)
     // Commands go to the browser window behind the page.
     #expect(fixture.key === fixture.pageWindow)
     #expect(fixture.host.activeContext === fixture.context)
@@ -38,7 +38,7 @@ struct HTMLFullscreenWindowHostTests {
     #expect(fixture.store.session.selectedPage?.tab.id == fixture.tab)
     #expect(fixture.host.contexts.count == 1)
     #expect(fixture.runtime.windows.count == 1)
-    #expect(fixture.context.pageWindowPresence == nil)
+    #expect(!fixture.context.pageWindows.isObserving)
   }
 
   @Test func addressCommandRunsOnceThePageIsBack() async throws {
@@ -97,6 +97,55 @@ struct HTMLFullscreenWindowHostTests {
     #expect(fixture.runtime.floated == [fixture.tab.uuidString])
   }
 
+  @Test(arguments: [BrowserMenuCommand.closeTab, .closeWindow, .fullScreen])
+  func miniWindowGetsItsPageBack(command: BrowserMenuCommand) async throws {
+    let fixture = try Fixture()
+    defer { fixture.cleanUp() }
+    let mini = try fixture.openMiniWindow()
+    let tab = try #require(mini.store.session.selectedPage?.tab.id)
+    #expect(!fixture.host.canPerform(command))
+    mini.store.receiveHTMLFullscreen(tab, active: true)
+    await mainQueueTurns()
+    let own = try #require(mini.htmlFullscreen.pageWindow as? OnScreenWindowDouble)
+    own.finishEntry()
+    await mainQueueTurns()
+    #expect(mini.store.htmlFullscreenPresented)
+    #expect(!mini.store.htmlFullscreenFillsWindow)
+    #expect(mini.store.pageWindowTabID == tab)
+    // The key window is the page's own one, and commands go to the Mini window behind it.
+    #expect(fixture.key === own)
+    #expect(fixture.host.activeMiniWindow === mini)
+    #expect(!fixture.host.canPerform(.reload))
+
+    #expect(fixture.host.canPerform(command))
+    fixture.host.perform(command)
+    #expect(!mini.store.isHTMLFullscreen)
+    await mainQueueTurns()
+    own.finishExit()
+    await mainQueueTurns()
+    #expect(mini.htmlFullscreen.pageWindow == nil)
+    #expect(mini.store.session.selectedPage?.tab.id == tab)
+    #expect(fixture.host.miniWindows.count == 1)
+    #expect(!mini.pageWindows.isObserving)
+    // Nothing of this touches the regular window.
+    #expect(fixture.context.htmlFullscreen.pageWindow == nil)
+  }
+
+  @Test func closingAMiniWindowClosesThePagesWindowToo() async throws {
+    let fixture = try Fixture()
+    defer { fixture.cleanUp() }
+    let mini = try fixture.openMiniWindow()
+    let tab = try #require(mini.store.session.selectedPage?.tab.id)
+    mini.store.receiveHTMLFullscreen(tab, active: true)
+    await mainQueueTurns()
+    try #require(mini.htmlFullscreen.pageWindow as? OnScreenWindowDouble).finishEntry()
+    #expect(fixture.runtime.windows.count == 3)
+    mini.window.close()
+    #expect(!mini.store.isHTMLFullscreen)
+    #expect(mini.htmlFullscreen.pageWindow == nil)
+    #expect(fixture.runtime.windows.count == 2)
+  }
+
   @Test func pageCommandsKeepTheFullscreen() async throws {
     let fixture = try Fixture()
     defer { fixture.cleanUp() }
@@ -140,12 +189,25 @@ private final class Fixture {
     // The clock stands still, so a slow machine cannot run into a limit of the controller.
     let start = ContinuousClock.now
     context.htmlFullscreen = HTMLFullscreenWindowController(
-      host: host.fullscreenHost(for: context), now: { start })
+      host: context.pageWindows.host, now: { start })
     context.htmlFullscreen.attach(to: context.window)
     context.store.bindHTMLFullscreen(context.htmlFullscreen)
     let window = try #require(context.window as? OnScreenWindowDouble)
     window.shown = true
     window.key = true
+  }
+
+  func openMiniWindow() throws -> MiniBrowserController {
+    host.perform(.newMiniWindow)
+    let mini = try #require(host.miniWindows.values.first)
+    mini.store.perform(.open(URL(string: "https://localhost:3000/mini")!))
+    let start = ContinuousClock.now
+    mini.presentFullscreen(
+      with: HTMLFullscreenWindowController(host: mini.pageWindows.host, now: { start }))
+    let window = try #require(mini.window as? OnScreenWindowDouble)
+    (context.window as? OnScreenWindowDouble)?.key = false
+    window.makeKeyAndOrderFront(nil)
+    return mini
   }
 
   func enterFullscreen() async throws {
@@ -189,7 +251,8 @@ private final class Fixture {
     // An open panel in a window that claims to be key would take the focus from other suites.
     store.dismissCommand()
     host.detach()
-    for window in runtime.windows.values {
+    // Also the closed ones: they still claim to be key, and may hold a text field.
+    for window in runtime.created {
       window.key = false
       window.shown = false
       window.contentView = nil
@@ -201,6 +264,8 @@ private final class Fixture {
 
 private final class PageWindowRuntime: ARCShaarRuntime, @unchecked Sendable {
   var windows: [String: OnScreenWindowDouble] = [:]
+  /// Every window of the test, also after the app has closed it.
+  private(set) var created: [OnScreenWindowDouble] = []
   private(set) var floated: [String] = []
   private var views: [String: NSView] = [:]
 
@@ -223,6 +288,7 @@ private final class PageWindowRuntime: ARCShaarRuntime, @unchecked Sendable {
       window.isReleasedWhenClosed = false
       window.key = false
       windows[windowID] = window
+      created.append(window)
     }
   }
 

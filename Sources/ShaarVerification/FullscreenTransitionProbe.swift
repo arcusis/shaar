@@ -191,7 +191,7 @@ final class FullscreenTransitionProbe {
     guard runtime.supportsSeparatePageWindow() else {
       throw Failure("This engine cannot show a page in another window.")
     }
-    var windows = host.fullscreenHost(for: context)
+    var windows = context.pageWindows.host
     let open = windows.openWindow
     windows.openWindow = { [weak self] in
       guard let self, let opened = open(),

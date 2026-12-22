@@ -21,15 +21,16 @@ Engine 56 (#3767) bridges Chromium's `WebContentsObserver::DidToggleFullscreenMo
 
 ## A window of its own
 
-With the hidden setting `separateFullscreenWindow` (off by default, read when a browser window opens) the page gets a fullscreen window of its own, and the browser window keeps its size, place and Space (#4094). It needs an engine with ABI 1.30, which decides whether a page is visible by the window that its view is in. An older engine keeps the presentation above. Only regular windows have it so far.
+With the hidden setting `separateFullscreenWindow` (off by default, read when a browser window opens) the page gets a fullscreen window of its own, and the browser window keeps its size, place and Space (#4094). It needs an engine with ABI 1.30, which decides whether a page is visible by the window that its view is in. An older engine keeps the presentation above. Regular and Mini windows have it.
 
 - `HTMLFullscreenPresenting` is the protocol of both ways. `HTMLFullscreenWindowController` moves the page and talks to macOS; `HTMLFullscreenWindowState` decides, without AppKit.
+- `FullscreenPageWindows` opens the window for one browser or Mini window and passes its reports to that window's engine.
 - The window comes from the engine (`createWindowID`), without a tab, so it is no browser window and is never saved. In a plain `NSWindow` the engine hides the page.
 - `ChromiumPageContainerView.lend` moves the page view. Until `returnPage`, no other container can mount it, so an update of the browser window cannot take it back. Do not activate a lent tab: the engine then puts its view into the browser window at once.
 - Entry: order the window in where the page is, move the page in the same turn, then start native fullscreen. The page is in a visible window at every moment.
 - Exit: the page stays in its window during the animation, then waits up to half a second until macOS draws the browser window. If the fullscreen Space is not in front, there is no animation, because it would pull the user back.
 - A browser window that is already fullscreen keeps the page, as before.
-- Close commands, the close button and the green button end the fullscreen and keep the tab. Page commands work in the fullscreen window. Every other command ends the fullscreen first and runs once the page is back. A sheet on the browser window also ends it.
+- Close commands, the close button and the green button end the fullscreen and keep the tab. Page commands work in the fullscreen window. Every other command ends the fullscreen first and runs once the page is back. A sheet on the browser window also ends it. A Mini window has no page commands, so only the close commands and Exit Full Screen work there.
 - `isHTMLFullscreen` means that the page is fullscreen. `htmlFullscreenFillsWindow` means that it covers the browser window, and only that hides the sidebar and toolbar. A placeholder with an exit button takes the page's place.
 - `WindowPresence` reads the window that shows the page.
 - Turning to the browser window is a return and not a departure. A page whose video would float comes back there and leaves fullscreen, and no floating video opens. A page without such a video stays in its window, and the browser window shows the placeholder. macOS reports a change of Space in parts, so the state waits up to one second while the place is unclear, and `WindowPresence` decides nothing until then. Turning to anything else is a departure, as for any window.

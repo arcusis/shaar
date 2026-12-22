@@ -43,6 +43,10 @@ final class BrowserEngine {
   let autoPictureInPicture: AutoPictureInPicture
   @ObservationIgnored var windowPresence = WindowPresence()
   @ObservationIgnored var windowPresenceRecheck: Task<Void, Never>?
+  @ObservationIgnored var spaceReturnRecheck: Task<Void, Never>?
+  @ObservationIgnored var frontWindowRecheck: Task<Void, Never>?
+  @ObservationIgnored var frontWindowRecheckGeneration: UInt64 = 0
+  @ObservationIgnored var windowReport: ((NSWindow?) -> WindowReport)?
   let pictureInPictureEnterGate = PictureInPictureEnterGate()
   let pictureInPictureControls = PictureInPictureControls()
   let savePromptPresenter = SavePromptPresenter()
@@ -319,6 +323,8 @@ final class BrowserEngine {
       self.isClosed = true
       self.suspensionTask?.cancel()
       self.windowPresenceRecheck?.cancel()
+      self.spaceReturnRecheck?.cancel()
+      self.cancelFrontWindowRecheck()
       self.memoryPressureSource?.cancel()
       self.memoryPressureSource = nil
       self.cancelDelayedRefreshes()

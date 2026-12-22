@@ -79,6 +79,40 @@ struct MiniBrowserTests {
     #expect(mini.engine.savePromptKinds == [.card, .address])
   }
 
+  @Test func miniWindowObservesPresenceUntilClosed() throws {
+    let runtime = MiniWindowCreationRuntime()
+    runtime.providesWindows = true
+    let events = BrowserRuntimeEvents(runtime: runtime)
+    let targetWindow = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 680, height: 520), styleMask: [.borderless],
+      backing: .buffered, defer: false)
+    targetWindow.isReleasedWhenClosed = false
+    defer {
+      targetWindow.close()
+      for window in runtime.windows.values { window.close() }
+    }
+
+    let mini = try MiniBrowserController(
+      events: events, target: BrowserStore(), targetWindow: targetWindow, url: nil,
+      presentsWindow: false)
+    var reports = 0
+    mini.engine.windowReport = { _ in
+      reports += 1
+      return WindowReport()
+    }
+
+    NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: mini.window)
+    NSWorkspace.shared.notificationCenter.post(
+      name: NSWorkspace.didActivateApplicationNotification, object: NSWorkspace.shared)
+    #expect(reports == 2)
+
+    events.windowClosed(mini.engine.windowID, quitting: false)
+    NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: mini.window)
+    NSWorkspace.shared.notificationCenter.post(
+      name: NSWorkspace.didActivateApplicationNotification, object: NSWorkspace.shared)
+    #expect(reports == 2, "observers stop delivering notifications after window close")
+  }
+
   @Test func miniFullscreenExitOnlyDismissesItsOwnTab() throws {
     let store = BrowserStore()
     store.perform(.open(URL(string: "https://mini.example")!))

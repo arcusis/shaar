@@ -1,4 +1,4 @@
-# Record of a page for AI agents
+# Script, console and network for AI agents
 
 `AgentPageRecord` holds what one page wrote to its console and what it asked the network for. The engine reports both as events, see [[Shaar_DevTools_Panel_Stream]].
 
@@ -8,4 +8,31 @@
 - A redirect is two requests. The second report that the engine gives for the request of a page is not listed again.
 - A new recording brings the messages that the console of the page still holds, with new numbers. The requests stay.
 
-Related: [[Shaar_DevTools_Panel_Stream]], [[Agent_Background_Pages]].
+## Recording
+
+`AgentPageRecorder` records one tab, from the first `console` or `network` command in it until five minutes after the last one. All agents share it. No other command starts it, because a page that runs the statement `debugger` stands still while it is recorded; sites that watch for developer tools do that. To see a page from its start, an agent asks once, reloads and asks again. The answer to `eval`, `console` and `network` is made in `AgentPageTools`.
+
+- For the message of an uncaught error a small script in the page keeps the errors until the app asks (`AgentPageErrorScript`). The page can see it as `__shaarPageErrorsV1`. Errors from before the recording only say "Uncaught".
+- The content of an answer comes from the recording. If the engine has none, which is so for the page itself, it comes from what the open page still holds for that address.
+- `AgentLongTexts` gives a text of more than 20,000 characters in parts and keeps the last 20 texts for the command `more`.
+
+## Limits
+
+- A script runs in the main page. The engine stops one that keeps the page busy for 15 seconds, and gives up on a promise after 35 seconds. Read in the engine source, not measured.
+- The statement `debugger` in a page stops it while it is recorded, see [[Shaar_DevTools_Panel_Stream]].
+
+## To try on real windows
+
+The unit tests use a stand-in for the engine. These need the real one:
+
+1. `eval` with a value, a promise, an error, `while(true){}` and a promise that never ends.
+2. `console` for messages from before the recording, an uncaught error, a rejected promise, and an error right after a page load. The texts of the errors must be there.
+3. `console --wait` ends when a click in the page writes a message.
+4. `network` for a page, a script, a redirect, a failed request and a socket, each listed once. The content of the page itself and of a script.
+5. Two agents in one tab and one in a tab in the background at the same time.
+6. A tab moves to another window between two commands. Nothing is lost for good.
+7. A page that runs `debugger`: `eval` and a click must work before the first `console`. After it the page is expected to stand still today. With the Developer Tools open it must always stop.
+8. Five minutes without `console` or `network`: `__shaarPageErrorsV1` is gone from the page.
+9. A private window gives nothing.
+
+Related: [[Shaar_DevTools_Panel_Stream]], [[Agent_Background_Pages]], [[AI_Control]].

@@ -10,19 +10,248 @@
   /// Runs scripts in a page and gives its console and its requests.
   @MainActor
   final class AgentPageTools: AgentPagePart {
+    /// How long a script may keep the page busy. The engine gives up after 15 seconds.
+    private static let scriptTime = 14_000
+    private static let longestWait = 60_000
+    private static let usualLimit = 100
+    private static let addressLength = 500
+
+    private let texts: AgentLongTexts
     private let engine: any AgentEngine
     private let runtime: ARCChromiumRuntime
+    private let idleTime: Duration
+    private var recorders: [String: AgentPageRecorder] = [:]
+    private var endings: [String: Task<Void, Never>] = [:]
+    private var stopping: [String: Task<Void, Never>] = [:]
+    /// Numbers go on from here when a tab is recorded again.
+    private var lastNumber = 0
 
-    init(engine: any AgentEngine, runtime: ARCChromiumRuntime, texts: AgentLongTexts) {
+    init(
+      engine: any AgentEngine, runtime: ARCChromiumRuntime, texts: AgentLongTexts,
+      idleTime: Duration = .seconds(300)
+    ) {
       self.engine = engine
       self.runtime = runtime
+      self.texts = texts
+      self.idleTime = idleTime
+      runtime.onDevToolsPanelEvent = { [weak self] tab, _, _, payload, _ in
+        self?.recorders[tab]?.receive(payload)
+      }
     }
 
-    /// Starts to note the console and the requests of a tab, if it does not yet.
-    func watch(_ target: AgentEngineTarget) async {}
-
     func answer(_ request: AgentRequest, in target: AgentEngineTarget) async throws -> JSONValue {
-      throw AgentError(.unsupported, "This is not built yet.")
+      switch request.method {
+      case .eval: return try await run(request.text("script") ?? "", in: target)
+      case .console: return try await console(request, in: target)
+      case .network:
+        if let id = request.text("request") {
+          return try await content(ofRequest: id, in: target)
+        }
+        return try await network(request, in: target)
+      default: throw AgentError(.unsupported, "This is not about a script, console or request.")
+      }
+    }
+
+    // MARK: Recording
+
+    /// Only `console` and `network` begin a recording: a page that runs the statement `debugger`
+    /// stands still during one.
+    private func recorder(for target: AgentEngineTarget) async throws -> AgentPageRecorder {
+      let tab = target.tabID
+      // Else the end of the old recording would also end the new one.
+      await stopping[tab]?.value
+      let recorder =
+        recorders[tab] ?? AgentPageRecorder(runtime: runtime, target: target, after: lastNumber)
+      // Before it starts, because what the page did already comes at once.
+      recorders[tab] = recorder
+      endLater(tab)
+      try await recorder.start(in: target)
+      return recorder
+    }
+
+    private func endLater(_ tab: String) {
+      endings[tab]?.cancel()
+      endings[tab] = Task { [weak self, idleTime] in
+        try? await Task.sleep(for: idleTime)
+        guard !Task.isCancelled else { return }
+        self?.end(tab)
+      }
+    }
+
+    private func end(_ tab: String) {
+      endings[tab] = nil
+      guard let recorder = recorders.removeValue(forKey: tab) else { return }
+      lastNumber = max(lastNumber, recorder.record.lastNumber)
+      stopping[tab] = Task {
+        await recorder.stop()
+        stopping[tab] = nil
+      }
+    }
+
+    // MARK: Script
+
+    private func run(_ script: String, in target: AgentEngineTarget) async throws -> JSONValue {
+      let reply = try await engine.call(
+        .script,
+        [
+          "expression": script, "returnByValue": true, "awaitPromise": true,
+          "timeout": Self.scriptTime,
+        ], in: target)
+      let result = reply["result"] as? [String: Any] ?? [:]
+      if let problem = reply["exceptionDetails"] as? [String: Any] {
+        let thrown = problem["exception"] as? [String: Any]
+        let text = thrown?["description"] ?? thrown?["value"] ?? problem["text"]
+        throw AgentError(.pageError, String("\(text ?? "The script failed.")".prefix(4_000)))
+      }
+      var answer: [String: JSONValue] = ["type": .string(result["type"] as? String ?? "undefined")]
+      // Such as NaN or a bigint.
+      if let special = result["unserializableValue"] as? String {
+        answer["value"] = .string(special)
+      } else if let value = result["value"] {
+        answer["value"] = try describe(value)
+      }
+      return .object(answer)
+    }
+
+    /// A long list or object comes as its JSON text, in parts.
+    private func describe(_ value: Any) throws -> JSONValue {
+      if let text = value as? String { return texts.shorten(text) }
+      let data = try JSONSerialization.data(
+        withJSONObject: value, options: [.fragmentsAllowed, .sortedKeys, .withoutEscapingSlashes])
+      let short = texts.shorten(String(decoding: data, as: UTF8.self))
+      guard short.stringValue != nil else { return short }
+      return try JSONDecoder().decode(JSONValue.self, from: data)
+    }
+
+    // MARK: Console
+
+    private func console(
+      _ request: AgentRequest, in target: AgentEngineTarget
+    ) async throws -> JSONValue {
+      let recorder = try await recorder(for: target)
+      await recorder.catchUp()
+      let wait = min(request.number("wait") ?? 0, Self.longestWait)
+      let after = request.number("after")
+      let words = request.text("contains")
+      let onlyProblems = request.isSet("errors")
+      let read = {
+        recorder.record.part(of: \.messages, after: after, limit: Self.limit(of: request)) {
+          (!onlyProblems || $0.isProblem)
+            && (words.map($0.text.localizedCaseInsensitiveContains) ?? true)
+        }
+      }
+      var part = read()
+      let deadline = ContinuousClock.now + .milliseconds(wait)
+      while part.rows.isEmpty, ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(50))
+        part = read()
+      }
+      return Self.describe(
+        part, as: "messages", isIncomplete: recorder.record.isIncomplete(after: after),
+        row: Self.describe)
+    }
+
+    // MARK: Network
+
+    private func network(
+      _ request: AgentRequest, in target: AgentEngineTarget
+    ) async throws -> JSONValue {
+      let recorder = try await recorder(for: target)
+      await recorder.catchUp()
+      let after = request.number("after")
+      let words = request.text("contains")
+      let part = recorder.record.part(
+        of: \.requests, after: after, limit: Self.limit(of: request)
+      ) { words.map($0.address.localizedCaseInsensitiveContains) ?? true }
+      return Self.describe(
+        part, as: "requests", isIncomplete: recorder.record.isIncomplete(after: after),
+        row: Self.describe)
+    }
+
+    private func content(
+      ofRequest id: String, in target: AgentEngineTarget
+    ) async throws -> JSONValue {
+      let recorder = try await recorder(for: target)
+      let requests = recorder.record.requests
+      guard let request = requests.first(where: { String($0.number) == id }) else {
+        throw AgentError(.invalidArgument, "There is no request \(id) in this tab.")
+      }
+      let content = try await content(of: request, from: recorder)
+      return [
+        "id": .string(id), "url": .string(request.address), "isBase64": .bool(content.isBase64),
+        "content": texts.shorten(content.text),
+      ]
+    }
+
+    private func content(
+      of request: AgentPageRecord.Request, from recorder: AgentPageRecorder
+    ) async throws -> AgentPageRecorder.Content {
+      if let content = try? await recorder.content(of: request) { return content }
+      // By its address the page only knows the newest one.
+      let newest = recorder.record.requests.last { $0.isFor(request.address) }
+      if request.method == "GET", newest?.number == request.number,
+        let content = try? await recorder.contentInPage(at: request.address)
+      {
+        return content
+      }
+      throw AgentError(
+        .pageError,
+        "There is no content. It is only kept for finished requests of the page that is open now, "
+          + "up to 1 MB.")
+    }
+
+    // MARK: Answers
+
+    private static func limit(of request: AgentRequest) -> Int {
+      max(1, request.number("limit") ?? usualLimit)
+    }
+
+    private static func describe<Row>(
+      _ part: AgentPageRecord.Part<Row>, as name: String, isIncomplete: Bool,
+      row: (Row) -> [String: JSONValue]
+    ) -> JSONValue {
+      var answer: [String: JSONValue] = [
+        name: .array(part.rows.map { .object(row($0)) }), "next": .int(Int64(part.next)),
+      ]
+      if part.leftOut > 0 { answer["leftOut"] = .int(Int64(part.leftOut)) }
+      if isIncomplete { answer["isIncomplete"] = true }
+      return .object(answer)
+    }
+
+    private static func describe(_ message: AgentPageRecord.Message) -> [String: JSONValue] {
+      var row: [String: JSONValue] = [
+        "number": .int(Int64(message.number)), "time": time(message.time),
+        "level": .string(message.level), "text": .string(message.text),
+      ]
+      if !message.stack.isEmpty {
+        row["stack"] = .array(message.stack.map { .string("\($0.function) \($0.source)") })
+      }
+      if message.isCut { row["isCut"] = true }
+      return row
+    }
+
+    private static func describe(_ request: AgentPageRecord.Request) -> [String: JSONValue] {
+      var row: [String: JSONValue] = [
+        "id": .string(String(request.number)), "time": time(request.start),
+        "method": .string(request.method), "url": .string(request.address),
+        "state": .string(request.state.rawValue),
+      ]
+      if request.address.count > addressLength {
+        row["url"] = .string(String(request.address.prefix(addressLength)))
+        row["isCut"] = true
+      }
+      row["status"] = request.status.map { .int(Int64($0)) }
+      row["type"] = request.type.map { .string($0) }
+      row["size"] = request.size.map { .int(Int64($0)) }
+      row["failure"] = request.failure.map { .string($0) }
+      row["milliseconds"] = request.end.map {
+        .int(Int64(($0.timeIntervalSince(request.start) * 1_000).rounded()))
+      }
+      return row
+    }
+
+    private static func time(_ date: Date) -> JSONValue {
+      .string(date.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
     }
   }
 #endif

@@ -136,14 +136,16 @@ extension AgentCommand {
       [tab, text("script", "One JavaScript expression.", isRequired: true)], bare: "script"),
     .init(
       .console, "console",
-      "Give what the page wrote to the console since the first command in this tab.",
+      "Give what the page wrote to the console. The first console or network command in a tab "
+        + "starts the recording. To see everything from the start, reload the page after it.",
       [
         tab, number("limit", "Only the last ones. Usually 100."), after,
         flag("errors", "Only errors and warnings."), text("contains", "Only lines with this text."),
         number("wait", "If there is nothing yet, wait for up to this many milliseconds."),
       ], onlyReads: true),
     .init(
-      .network, "network", "Give the requests of the page since the first command in this tab.",
+      .network, "network",
+      "Give the requests of the page since the first console or network command in this tab.",
       [
         tab, number("limit", "Only the last ones. Usually 100."),
         after, text("contains", "Only addresses with this part."),

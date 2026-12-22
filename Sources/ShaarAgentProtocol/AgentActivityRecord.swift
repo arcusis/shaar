@@ -28,6 +28,8 @@ public struct AgentActivityRecord: Codable, Equatable, Identifiable, Sendable {
   public let timestamp: Date
   public let agentID: String
   public let agentDisplayName: String
+  /// What was proven about the program when it acted. It says nothing about the program today.
+  public let trustTier: AgentTrustTier
   public let profileID: UUID?
   public let action: String
   public let originHost: String?
@@ -40,6 +42,7 @@ public struct AgentActivityRecord: Codable, Equatable, Identifiable, Sendable {
     timestamp: Date = Date(),
     agentID: String,
     agentDisplayName: String,
+    trustTier: AgentTrustTier,
     profileID: UUID? = nil,
     action: String,
     originHost: String? = nil,
@@ -51,12 +54,30 @@ public struct AgentActivityRecord: Codable, Equatable, Identifiable, Sendable {
     self.timestamp = timestamp
     self.agentID = agentID
     self.agentDisplayName = agentDisplayName
+    self.trustTier = trustTier
     self.profileID = profileID
     self.action = action
     self.originHost = originHost
     self.outcome = outcome
     self.errorCode = errorCode
     self.durationMs = durationMs
+  }
+
+  /// An entry without a trust, or with one that this version does not know, counts as unverified.
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    id = try values.decode(UUID.self, forKey: .id)
+    timestamp = try values.decode(Date.self, forKey: .timestamp)
+    agentID = try values.decode(String.self, forKey: .agentID)
+    agentDisplayName = try values.decode(String.self, forKey: .agentDisplayName)
+    trustTier =
+      (try? values.decode(AgentTrustTier.self, forKey: .trustTier)) ?? .adHocOrUnsigned
+    profileID = try values.decodeIfPresent(UUID.self, forKey: .profileID)
+    action = try values.decode(String.self, forKey: .action)
+    originHost = try values.decodeIfPresent(String.self, forKey: .originHost)
+    outcome = try values.decode(AgentActivityOutcome.self, forKey: .outcome)
+    errorCode = try values.decodeIfPresent(AgentErrorCode.self, forKey: .errorCode)
+    durationMs = try values.decodeIfPresent(Int.self, forKey: .durationMs)
   }
 
   /// Extracts ONLY `host[:port]` from an `http` or `https` URL string using a strict host

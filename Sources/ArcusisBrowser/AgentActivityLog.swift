@@ -93,7 +93,7 @@
       let isHidden = hidden.contains(record.errorCode)
       return AgentActivityRecord(
         id: record.id, timestamp: record.timestamp, agentID: record.agentID,
-        agentDisplayName: record.agentDisplayName,
+        agentDisplayName: record.agentDisplayName, trustTier: record.trustTier,
         profileID: isHidden ? nil : record.profileID, action: record.action,
         originHost: isHidden ? nil : record.originHost.flatMap(site),
         outcome: record.outcome, errorCode: isHidden ? .profileNotFound : record.errorCode,

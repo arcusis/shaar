@@ -2309,6 +2309,11 @@ final class NativeBrowserHost:
   func routeShortcut(_ event: NSEvent) -> Bool {
     guard let menu, NSApp.mainMenu === menu, NSApp.modalWindow == nil else { return false }
     if isAwaitingShortcutWindow, needsBrowserWindow(event, menu: menu) { skipLaunchAnimation() }
+    // macOS keeps the mouse-up of a drag, so the pane with the drag is selected a moment after the
+    // drop. A shortcut in between is already meant for that pane.
+    if let press = activeBrowserStore?.splitPanePress, isBrowserShortcut(event, menu: menu) {
+      press.finish()
+    }
     if let active = activeBrowser, routeTabSwitch(event, store: active.store, window: active.window)
     {
       bringFloatingOwnerForward()
@@ -2331,13 +2336,21 @@ final class NativeBrowserHost:
     awaitingWorkspaceReveal && firstRunMarker == nil && keyWindow() == nil && isAppActive()
   }
 
-  private func needsBrowserWindow(_ event: NSEvent, menu: NSMenu) -> Bool {
-    if NextTabShortcutRouting.offset(for: event) != nil
+  private func switchesTabs(_ event: NSEvent) -> Bool {
+    NextTabShortcutRouting.offset(for: event) != nil
       || ControlTabRouting.matches(event)
       || TabNumberShortcutRouting.number(for: event) != nil
-    {
-      return true
-    }
+  }
+
+  /// Shaar's own commands act on the selected page. Copy and Paste act on the view that has the
+  /// keyboard, which is the pressed page already.
+  private func isBrowserShortcut(_ event: NSEvent, menu: NSMenu) -> Bool {
+    switchesTabs(event) || ShaarDevToolsShortcut.command(for: event) != nil
+      || ShortcutPageRouting.items(matching: event, in: menu).contains { $0.target === self }
+  }
+
+  private func needsBrowserWindow(_ event: NSEvent, menu: NSMenu) -> Bool {
+    if switchesTabs(event) { return true }
     // Close commands wait: nobody means to close a tab or window they cannot see yet.
     let closeCommands = [BrowserMenuCommand.closeTab, .closeWindow].map(\.rawValue)
     return ShortcutPageRouting.items(matching: event, in: menu).contains { item in

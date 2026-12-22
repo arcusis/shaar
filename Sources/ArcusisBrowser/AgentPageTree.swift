@@ -20,16 +20,24 @@
     }
 
     struct Node: Sendable {
-      enum Kind: Equatable, Sendable { case element, text, document, shadowRoot, other }
+      enum Kind: Equatable, Sendable {
+        case element, text, document, shadowRoot, other
+        /// What a style sheet adds before or after the content of an element. Its text is only in
+        /// what the engine tells a screen reader.
+        case styleSheetPart
+      }
 
       let index: Int
       let parentIndex: Int?
       /// The number that the engine knows this node by.
       let backendNodeId: Int?
       let kind: Kind
-      /// In small letters, and empty if this is no element.
+      /// In small letters. A part of a style sheet has a name such as `::before`, and everything
+      /// else none.
       let tag: String
       let text: String
+      /// Whether the engine sent only the beginning of the text.
+      let isCut: Bool
       let attributes: [String: String]
       /// The document that this node belongs to.
       let documentIndex: Int
@@ -41,6 +49,8 @@
       let origin: String?
       fileprivate(set) var childIndices: [Int] = []
       fileprivate(set) var shadowRootIndices: [Int] = []
+      /// What a style sheet adds to it.
+      fileprivate(set) var styleSheetPartIndices: [Int] = []
       /// The page inside a frame.
       fileprivate(set) var contentIndex: Int?
 
@@ -84,6 +94,9 @@
     /// All frames that do not belong to the page itself.
     fileprivate(set) var foreignFrames: [Frame] = []
     /// Whether nothing is missing. A picture of a page is only safe if it is complete.
+    ///
+    /// Scripts and style sheets are often too long for the engine, and hardly any page shows them.
+    /// So a cut in one of them is only said at its text.
     fileprivate(set) var isComplete = true
 
     /// Reads the answer to `DOM.getDocument`. `nil` if there is no document in it.
@@ -94,6 +107,12 @@
       var builder = AgentPageTreeBuilder(tree: Self(empty: root), maxNodes: maxNodes)
       builder.read(root)
       self = builder.tree
+    }
+
+    /// Whether it is the text of a script or a style sheet.
+    func isCode(_ node: Node) -> Bool {
+      guard node.isText, let parent = node.parentIndex else { return false }
+      return ["script", "style"].contains(nodes[parent].tag)
     }
 
     private init(empty root: [String: Any]) {
@@ -115,6 +134,8 @@
     }
 
     private static let otherSiteTags: Set<String> = ["fencedframe", "portal", "object", "embed"]
+    /// The engine sends no more of a text, and then three dots.
+    private static let longestText = 10_000
 
     var tree: AgentPageTree
     let maxNodes: Int
@@ -137,15 +158,14 @@
           break
         }
         let node = add(raw, under: above)
-        // What is inside a template is not part of the page.
-        guard node.tag != "template" else { continue }
         var below = above
         below.parentIndex = node.index
         below.documentIndex = node.documentIndex
         below.scopeIndex = node.scopeIndex
+        let parts = styleSheetParts(of: raw, under: below)
         let inside =
-          children(of: raw, under: below) + shadowRoots(of: raw, under: below)
-          + content(of: node, raw, under: below)
+          parts.before + children(of: raw, under: below) + shadowRoots(of: raw, under: below)
+          + content(of: node, raw, under: below) + parts.after
         waiting.append(contentsOf: inside.reversed())
       }
       fillSlots()
@@ -164,10 +184,12 @@
     ) -> AgentPageTree.Node {
       let index = tree.nodes.count
       let kind = Self.kind(of: raw)
+      let text = raw["nodeValue"] as? String ?? ""
       let node = AgentPageTree.Node(
         index: index, parentIndex: above.parentIndex, backendNodeId: raw["backendNodeId"] as? Int,
-        kind: kind, tag: kind == .element ? Self.tag(of: raw) : "",
-        text: raw["nodeValue"] as? String ?? "", attributes: Self.attributes(of: raw),
+        kind: kind, tag: [.element, .styleSheetPart].contains(kind) ? Self.tag(of: raw) : "",
+        text: text, isCut: kind == .text && text.utf16.count >= Self.longestText,
+        attributes: Self.attributes(of: raw),
         documentIndex: kind == .document ? index : above.documentIndex,
         scopeIndex: kind == .document || kind == .shadowRoot ? index : above.scopeIndex,
         isInUserAgentShadow: above.isInUserAgentShadow, place: above.place, origin: above.origin)
@@ -176,6 +198,7 @@
         switch kind {
         case .shadowRoot: tree.nodes[parent].shadowRootIndices.append(index)
         case .document: tree.nodes[parent].contentIndex = index
+        case .styleSheetPart: tree.nodes[parent].styleSheetPartIndices.append(index)
         default: tree.nodes[parent].childIndices.append(index)
         }
       }
@@ -185,38 +208,43 @@
 
     private mutating func register(_ node: AgentPageTree.Node, _ raw: [String: Any]) {
       if let id = node.backendNodeId { tree.indexByBackendNodeId[id] = node.index }
-      // What a style sheet adds before or after an element is a part of it.
-      for part in Self.nodes(raw["pseudoElements"]).nodes {
-        if let id = part["backendNodeId"] as? Int { tree.indexByBackendNodeId[id] = node.index }
-      }
+      if node.isCut && !tree.isCode(node) { tree.isComplete = false }
+      if let attributes = raw["attributes"], !(attributes is [String]) { tree.isComplete = false }
       // The engine says it at the first element of a document, not at the document.
       if node.isElement, let parent = node.parentIndex, tree.nodes[parent].kind == .document {
         tree.documents[parent]?.frameId = raw["frameId"] as? String
       }
       if node.kind == .document {
-        let base = raw["baseURL"] as? String ?? ""
         tree.documents[node.index] = AgentPageTree.Document(
-          address: raw["documentURL"] as? String ?? "",
-          base: AgentPageOrigin.of(base) == nil ? nil : URL(string: base))
+          address: raw["documentURL"] as? String ?? "", base: Self.base(of: raw))
       }
       if node.tag == "slot", let shown = raw["distributedNodes"] as? [[String: Any]] {
         numbersInSlots[node.index] = shown.compactMap { $0["backendNodeId"] as? Int }
       }
       guard node.isElement, !node.isInUserAgentShadow else { return }
-      if let id = Self.trimmed(node.attributes["id"]) {
+      // To the engine a space is a part of the name.
+      if let id = node.attributes["id"], !id.isEmpty {
         if tree.elementsById[node.scopeIndex]?[id] == nil {
           tree.elementsById[node.scopeIndex, default: [:]][id] = node.index
         }
       }
-      if node.tag == "label", let target = Self.trimmed(node.attributes["for"]) {
+      if node.tag == "label", let target = node.attributes["for"], !target.isEmpty {
         tree.labelsByTarget[node.scopeIndex, default: [:]][target, default: []].append(node.index)
       }
-      let isInPicture = node.parentIndex.map { tree.nodes[$0].tag == "svg" } ?? false
-      if node.tag == "title", node.documentIndex == 0, !isInPicture, tree.title == nil {
+      if node.tag == "title", node.scopeIndex == 0, tree.title == nil, !isInPicture(node) {
         tree.title = Self.nodes(raw["children"]).nodes
           .filter { Self.kind(of: $0) == .text }
           .compactMap { $0["nodeValue"] as? String }.joined()
       }
+    }
+
+    /// The elements around a node, the nearest first.
+    private func surroundings(of node: AgentPageTree.Node) -> some Sequence<AgentPageTree.Node> {
+      sequence(first: node) { $0.parentIndex.map { tree.nodes[$0] } }.dropFirst()
+    }
+
+    private func isInPicture(_ node: AgentPageTree.Node) -> Bool {
+      surroundings(of: node).contains { $0.tag == "svg" }
     }
 
     private mutating func children(
@@ -228,6 +256,18 @@
         tree.isComplete = false
       }
       return children.map { ($0, surroundings) }
+    }
+
+    private mutating func styleSheetParts(
+      of raw: [String: Any], under surroundings: Surroundings
+    ) -> (before: [([String: Any], Surroundings)], after: [([String: Any], Surroundings)]) {
+      let (parts, areReadable) = Self.nodes(raw["pseudoElements"])
+      if !areReadable || parts.contains(where: { $0["pseudoType"] == nil }) {
+        tree.isComplete = false
+      }
+      let all = parts.map { ($0, surroundings) }
+      let isAfter = { (part: ([String: Any], Surroundings)) in Self.tag(of: part.0) == "::after" }
+      return (all.filter { !isAfter($0) }, all.filter(isAfter))
     }
 
     private mutating func shadowRoots(
@@ -249,9 +289,13 @@
       of element: AgentPageTree.Node, _ raw: [String: Any], under surroundings: Surroundings
     ) -> [([String: Any], Surroundings)] {
       let content = raw["contentDocument"] as? [String: Any]
-      guard !element.isInUserAgentShadow,
-        let (place, origin) = owner(of: element, content: content, under: surroundings)
-      else { return [] }
+      guard let (place, origin) = owner(of: element, content: content, under: surroundings) else {
+        return []
+      }
+      guard !element.isInUserAgentShadow else {
+        if !isPartOfAForeignFrame(element) { tree.isComplete = false }
+        return []
+      }
       if place != .page {
         tree.foreignFrames.append(.init(elementIndex: element.index, place: place))
       }
@@ -260,6 +304,13 @@
       below.place = place
       below.origin = origin
       return [(content, below)]
+    }
+
+    /// The engine builds some kinds of frames out of an element and a frame inside of it.
+    private func isPartOfAForeignFrame(_ element: AgentPageTree.Node) -> Bool {
+      surroundings(of: element).contains { outer in
+        tree.foreignFrames.contains { $0.elementIndex == outer.index }
+      }
     }
 
     /// `nil` if the element is no frame.
@@ -291,14 +342,24 @@
         let rights = sandbox.lowercased().split(whereSeparator: \.isWhitespace)
         guard rights.contains("allow-same-origin") else { return nil }
       }
-      if shown.lowercased() == "about:srcdoc" { return surroundings.origin }
-      guard shown.isEmpty || Self.isBlank(shown) else { return AgentPageOrigin.of(shown) }
-      // An empty frame belongs to the page around it, unless it is about to show another one.
-      guard !source.isEmpty, !Self.isBlank(source) else { return surroundings.origin }
-      let base = tree.documents[element.documentIndex]?.base
-      return URL(string: source, relativeTo: base).flatMap {
-        AgentPageOrigin.of($0.absoluteString)
+      let isBlank = shown.isEmpty || Self.isBlank(shown)
+      guard isBlank || shown.lowercased() == "about:srcdoc" else {
+        return AgentPageOrigin.of(shown)
       }
+      // It is about to show another page.
+      if isBlank && !source.isEmpty && !Self.isBlank(source) { return nil }
+      // It belongs to whoever filled it, and relative addresses in it start where they do there.
+      guard let base = Self.base(of: content),
+        base == tree.documents[element.documentIndex]?.base
+          || AgentPageOrigin.of(base.absoluteString) == surroundings.origin
+      else { return nil }
+      return surroundings.origin
+    }
+
+    /// `nil` if it is no address of a site.
+    private static func base(of document: [String: Any]) -> URL? {
+      let base = document["baseURL"] as? String ?? ""
+      return AgentPageOrigin.of(base) == nil ? nil : URL(string: base)
     }
 
     private static func isBlank(_ address: String) -> Bool {
@@ -314,16 +375,19 @@
 
     private static func kind(of raw: [String: Any]) -> AgentPageTree.Node.Kind {
       if raw["shadowRootType"] != nil { return .shadowRoot }
+      if raw["pseudoType"] != nil { return .styleSheetPart }
       return switch raw["nodeType"] as? Int {
       case 1: .element
-      case 3: .text
+      // The second one is a CDATA section, which an XHTML page shows like any other text.
+      case 3, 4: .text
       case 9: .document
       default: .other
       }
     }
 
     private static func tag(of raw: [String: Any]) -> String {
-      (raw["localName"] as? String ?? "").lowercased()
+      if let type = raw["pseudoType"] as? String { return "::" + type }
+      return (raw["localName"] as? String ?? "").lowercased()
     }
 
     /// A list of names and values, one after the other. The first of two equal names counts.
@@ -350,15 +414,15 @@
   enum AgentPageOrigin {
     /// Scheme, host and port of a web address. `nil` for all others, and for an address that two
     /// programs could understand differently: an odd character in the host arrives here as `%`.
+    /// A dot at the end of the host makes it another site, as in the engine.
     static func of(_ address: String) -> String? {
       guard let parts = URLComponents(string: address),
         let scheme = parts.scheme?.lowercased(),
         let defaultPort = ["http": 80, "https": 443][scheme],
         parts.user == nil, parts.password == nil,
-        var host = parts.encodedHost?.lowercased(), !host.contains("%")
+        let host = parts.encodedHost?.lowercased(), !host.contains("%"),
+        host.contains(where: { $0 != "." })
       else { return nil }
-      while host.hasSuffix(".") { host.removeLast() }
-      guard !host.isEmpty else { return nil }
       guard let port = parts.port, port != defaultPort else { return "\(scheme)://\(host)" }
       return "\(scheme)://\(host):\(port)"
     }

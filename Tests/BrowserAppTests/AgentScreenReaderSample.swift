@@ -24,8 +24,32 @@
         let nodes = tree.nodes.filter {
           $0.documentIndex == document && ($0.isElement || $0.isText)
         }
-        replies[document] = ["nodes": nodes.map(described)]
+        let parts = tree.nodes.filter {
+          $0.documentIndex == document && $0.kind == .styleSheetPart && !isHidden($0)
+        }
+        replies[document] = ["nodes": nodes.map(described) + parts.flatMap(describedPart)]
       }
+    }
+
+    /// The part itself says nothing. Its text and every line of it are nodes without a number.
+    private func describedPart(_ part: AgentPageTree.Node) -> [[String: Any]] {
+      let id = "\(part.index)"
+      let text: [String: Any] = ["value": written(by: part)]
+      return [
+        [
+          "nodeId": id, "backendDOMNodeId": part.backendNodeId ?? 0, "ignored": true,
+          "childIds": ["-" + id],
+        ],
+        [
+          "nodeId": "-" + id, "role": ["value": "StaticText"], "name": text,
+          "childIds": ["-0" + id],
+        ],
+        ["nodeId": "-0" + id, "role": ["value": "InlineTextBox"], "name": text],
+      ]
+    }
+
+    private func written(by part: AgentPageTree.Node) -> String {
+      part.parentIndex.flatMap { tree.nodes[$0].attributes[String(part.tag.dropFirst(2))] } ?? ""
     }
 
     private func described(_ node: AgentPageTree.Node) -> [String: Any] {
@@ -108,8 +132,10 @@
       if node.isText { return node.text }
       let inside = tree.slotted[index] ?? node.childIndices
       let roots = node.shadowRootIndices.flatMap { tree.nodes[$0].childIndices }
-      return (roots.isEmpty ? inside : roots).filter { !hides(tree.nodes[$0]) }
-        .map(text).filter { !$0.isEmpty }
+      let parts = node.styleSheetPartIndices.map { written(by: tree.nodes[$0]) }
+      return
+        (parts + (roots.isEmpty ? inside : roots).filter { !hides(tree.nodes[$0]) }.map(text))
+        .filter { !$0.isEmpty }
         .joined(separator: " ")
     }
   }

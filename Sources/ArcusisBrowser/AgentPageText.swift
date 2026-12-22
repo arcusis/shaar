@@ -9,8 +9,12 @@
   /// What an agent may read of a page.
   struct AgentPageText: Equatable, Sendable {
     static let withheld = "[withheld]"
+    /// Stands in front of every line of the page, so that none can look like one of Shaar.
+    static let sign = "| "
 
     fileprivate(set) var lines: [String] = []
+    /// The lines that Shaar put in place of a secret.
+    fileprivate var withheldLines: Set<Int> = []
     /// How many parts were left out because they hold a secret.
     fileprivate(set) var withheldCount = 0
     /// Whether the text was longer than wanted.
@@ -19,6 +23,11 @@
     fileprivate(set) var sites: Set<String> = []
     /// Whether a part comes from a frame that names no site.
     fileprivate(set) var hasUnknownSite = false
+
+    /// The lines as an agent gets them.
+    var signedLines: [String] {
+      lines.enumerated().map { withheldLines.contains($0) ? $1 : Self.sign + $1 }
+    }
   }
 
   extension AgentPage {
@@ -31,14 +40,15 @@
             && ($0.place == .page || $0.place == .otherSite && withOtherSites)
         })
       for part in blocks.joined() { note(tree.nodes[part.index], in: &result) }
-      let secrets = secretBlocks(blocks)
+      let secretFields = blocks.indices.filter { blocks[$0].contains { isSecret[$0.index] } }
+      result.withheldLines = secretBlocks(blocks).union(secretFields)
+      result.withheldCount = result.withheldLines.count
       result.lines = blocks.enumerated().map {
-        secrets.contains($0) ? AgentPageText.withheld : Self.line($1)
+        result.withheldLines.contains($0) ? AgentPageText.withheld : Self.line($1)
       }
-      result.withheldCount = result.lines.count { $0 == AgentPageText.withheld }
       var size = 0
       let end = result.lines.firstIndex { line in
-        size += line.utf8.count + 1
+        size += AgentPageText.sign.utf8.count + line.utf8.count + 1
         return size > maxBytes
       }
       if let end {
@@ -49,11 +59,14 @@
     }
 
     /// A name or a title as an agent may see it. A cut comes last, so that it cannot hide the half
-    /// of a secret from the check.
-    func sendable(_ text: String, maxBytes: Int = 512) -> String {
+    /// of a secret from the check. The marks around it are those of Shaar: a page can write none
+    /// inside of them.
+    func quoted(_ text: String, maxBytes: Int = 512) -> String {
       let text = Self.clean(text)
-      return isSecretText(text)
-        ? AgentPageText.withheld : AgentStringSanitizer.truncateUTF8(text, maxBytes: maxBytes)
+      guard !isSecretText(text) else { return AgentPageText.withheld }
+      guard !text.isEmpty else { return "" }
+      let short = AgentStringSanitizer.truncateUTF8(text, maxBytes: maxBytes)
+      return "\"\(short.replacing("\"", with: "'"))\""
     }
 
     // MARK: - Lines
@@ -79,8 +92,8 @@
           let isOutermost = isSecret[node.index] && !isSecret[node.parentIndex ?? node.index]
           if isOutermost { blocks.append([(node.index, AgentPageText.withheld)]) }
           if isOutermost || node.tag == "br" { lastBlock = nil }
-        } else if node.isText, !isSecret[node.index] {
-          let text = Self.clean(node.text)
+        } else if let written = writtenText(node), !isSecret[node.index] {
+          let text = Self.clean(written)
           guard !text.isEmpty else { continue }
           let block = surroundings(of: node).first { !Self.tagsWithinALine.contains($0.tag) }?.index
           if block != lastBlock { blocks.append([]) }
@@ -136,7 +149,7 @@
 
     private static let maxLinesOfAKey = 120
 
-    /// The number of a card with every group in a cell of its own.
+    /// The number of a card with every group in a cell of its own, or every digit.
     private func numbersInParts(_ lines: [String]) -> [Range<Int>] {
       let isGroup = lines.map { line in
         (1...8).contains(line.count) && line.allSatisfy(\.isNumber)
@@ -146,7 +159,10 @@
         func holdsANumber(_ range: ClosedRange<Int>) -> Bool {
           isSecretText(lines[range].joined(separator: " "))
         }
-        let ends = (start + 1..<min(start + 5, lines.count)).prefix { isGroup[$0] }
+        func isDigit(_ index: Int) -> Bool { isGroup[index] && lines[index].count == 1 }
+        let groups = (start + 1..<min(start + 5, lines.count)).prefix { isGroup[$0] }
+        let digits = (start..<min(start + 19, lines.count)).prefix(while: isDigit).dropFirst()
+        let ends = Array(groups) + digits
         guard let end = ends.first(where: { holdsANumber(start...$0) }) else { return nil }
         // A cell before the number is no part of it.
         return holdsANumber(start + 1...end) ? nil : start..<end + 1

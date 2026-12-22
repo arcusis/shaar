@@ -42,9 +42,19 @@
   extension AgentPage {
     /// The rules and the user have judged the element as it was. So nothing of it may be different
     /// when something is done with it.
-    func confirm(_ element: AgentPageElement) throws(AgentControlError) {
-      guard let now = self.element(element.backendNodeId) else {
+    ///
+    /// - Parameter isChangingEntry: Whether Shaar is typing into it. Many pages count the letters
+    ///   beside a field.
+    func confirm(
+      _ element: AgentPageElement, isChangingEntry: Bool = false
+    ) throws(AgentControlError) {
+      guard var now = self.element(element.backendNodeId) else {
         throw AgentControlError(.staleRef, "This element is gone. Take a new snapshot.")
+      }
+      if isChangingEntry {
+        now.entry = element.entry
+      } else if let entry = element.entry {
+        now.entry = self.entry(entry.backendNodeId, of: element.backendNodeId)
       }
       guard now == element else {
         throw AgentControlError(.targetMutated, "This element has changed. Take a new snapshot.")

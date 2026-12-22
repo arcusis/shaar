@@ -30,6 +30,16 @@
     private(set) var isSecret: [Bool]
     /// What such fields contain now. The engine repeats it in the names of what is around them.
     private(set) var secretValues: Set<String> = []
+    /// What a style sheet writes, by the index of the part.
+    private var styleSheetTexts: [Int: String] = [:]
+    /// Elements beside another one of the same kind.
+    private(set) var twins: Set<Int> = []
+    /// Elements in which something is shown that can be a name of what is beside it.
+    private(set) var namesSomething: Set<Int> = []
+    /// What stands for a row that cannot be clicked itself, by the index of the row.
+    private(set) var textsForRows: [Int: Int] = [:]
+    /// What the rules need to know about each form.
+    private(set) var formSummaries: [Int: AgentFormSummary] = [:]
 
     init(
       tree: AgentPageTree, accessibility: [Int: AgentAccessibilityTree],
@@ -42,23 +52,62 @@
       isSecret = Array(repeating: false, count: tree.nodes.count)
       // A node always comes after the one it is in.
       for node in tree.nodes {
+        if node.kind == .styleSheetPart { styleSheetTexts[node.index] = styleSheetText(node) }
         isShown.append(engineShows(node))
         isKeptFromScreenReaders.append(
           node.parentIndex.map { isKeptFromScreenReaders[$0] } ?? false
             || node.says("true", in: "aria-hidden") || node.attributes["inert"] != nil)
       }
+      twins = Self.twins(in: tree)
       for node in tree.nodes {
         let isInside = node.parentIndex.map { isSecret[$0] } ?? false
         isSecret[node.index] = isInside || holdsASecret(node)
         if isSecret[node.index] { noteValue(of: node) }
       }
+      namesSomething = findNames()
+      textsForRows = findTextsForRows()
+      formSummaries = forms.controls.mapValues { summary(of: $0.map { tree.nodes[$0] }) }
     }
 
-    /// Whether all of it is known, as a picture needs it.
-    var isComplete: Bool {
-      tree.isComplete
-        && tree.documents.keys.allSatisfy {
-          tree.nodes[$0].place != .page || accessibility[$0] != nil
+    private static func twins(in tree: AgentPageTree) -> Set<Int> {
+      struct Kind: Hashable {
+        let parent: Int?
+        let tag: String
+        let role: String?
+      }
+      let elements = tree.nodes.filter(\.isElement)
+      let groups = Dictionary(grouping: elements) {
+        Kind(parent: $0.parentIndex, tag: $0.tag, role: $0.role)
+      }
+      return Set(groups.values.filter { $0.count > 1 }.joined().map(\.index))
+    }
+
+    // MARK: - What is written
+
+    /// What a text or a part of a style sheet says. `nil` for everything else.
+    func writtenText(_ node: Node) -> String? {
+      node.isText ? node.text : styleSheetTexts[node.index]
+    }
+
+    /// `nil` for a mere sign, such as the one of a font with icons.
+    private func styleSheetText(_ part: Node) -> String? {
+      guard let id = part.backendNodeId, let engine = accessibility[part.documentIndex] else {
+        return nil
+      }
+      let below = engine.texts(below: id)
+      let texts = below.isEmpty ? engineNodes(part).map(\.name) : below
+      let text = texts.joined(separator: " ")
+      return text.contains { $0.isLetter || $0.isNumber } ? text : nil
+    }
+
+    /// Whether all of it is known, as a picture needs it. Frames of other sites are not looked at,
+    /// unless they are asked for.
+    func isComplete(withOtherSites: Bool = false) -> Bool {
+      tree.isComplete && !tree.nodes.contains { $0.isCut && isShown[$0.index] }
+        && tree.documents.keys.allSatisfy { index in
+          let place = tree.nodes[index].place
+          guard place == .page || place == .otherSite && withOtherSites else { return true }
+          return accessibility[index]?.isComplete ?? false
         }
     }
 
@@ -76,6 +125,8 @@
       case .document: return node.parentIndex.map { isShown[$0] } ?? true
       case .shadowRoot: return node.parentIndex.map { isShown[$0] } ?? false
       case .element, .text: return isShown[node.documentIndex] && !engineNodes(node).isEmpty
+      case .styleSheetPart:
+        return isShown[node.documentIndex] && styleSheetTexts[node.index] != nil
       case .other: return false
       }
     }
@@ -87,7 +138,7 @@
       // The page draws dots in place of the text.
       if (node.attributes["style"] ?? "").lowercased().contains("text-security") { return true }
       guard node.isField else { return false }
-      return AgentSensitiveActionClassifier.assessFieldForRedaction(facts(of: node.index))
+      return AgentSensitiveActionClassifier.assessFieldForRedaction(factsWithoutForm(of: node))
         .isSensitive
     }
 
@@ -108,6 +159,13 @@
     /// What the page shows inside a node. A shadow root replaces what is in its element, and a slot
     /// brings it back.
     func shownChildren(of node: Node) -> [Int] {
+      let parts = node.styleSheetPartIndices
+      guard !parts.isEmpty else { return shownContent(of: node) }
+      let isAfter = { (part: Int) in tree.nodes[part].tag == "::after" }
+      return parts.filter { !isAfter($0) } + shownContent(of: node) + parts.filter(isAfter)
+    }
+
+    private func shownContent(of node: Node) -> [Int] {
       let roots = node.shadowRootIndices.filter { !tree.nodes[$0].isInUserAgentShadow }
       if !roots.isEmpty { return roots.flatMap { tree.nodes[$0].childIndices } }
       if let slotted = tree.slotted[node.index], !slotted.isEmpty { return slotted }

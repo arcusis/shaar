@@ -212,7 +212,7 @@
         throw AgentControlPlaceError.socketCreationFailed(errno: EIO)
       }
       let hex = bytes.map { String(format: "%02x", $0) }.joined()
-      return prefix + String(hex.prefix(hexDigits))
+      return prefix + String(decoding: hex.utf8.prefix(hexDigits), as: UTF8.self)
     }
   }
 #endif

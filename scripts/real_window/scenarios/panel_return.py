@@ -1,0 +1,162 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""A click that only brings the window forward leaves its command panel open (#4097, #4101).
+
+The click lands on the title bar or on a text field of the page. That field would take the typing if
+the panel lost the keyboard. In 0.3.4 the typing stays in the panel after every return, but a click on
+the title bar of the window in use closes the panel.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+import contextlib
+import time
+
+from browser import Browser, BrowserError
+from desktop import center, same_frame, wait_until
+from evidence import Evidence
+from scenarios.panel_typing import FIRST, SEARCH, field_text, next_window, open_field, open_page, second_window, \
+    window_nodes
+from steps import Case, another_app_active, run_cases, with_new_profile
+
+
+Place = tuple[float, float]
+TYPED = "abc"
+# Leaves the title bar and the controls at the bottom of the first window in view.
+SMALL = {"x": 264, "y": 91, "width": 760, "height": 520}
+
+
+def page_field(case: Case) -> Place:
+    """Opens the page and puts the cursor in its field, so that lost typing would arrive there."""
+    open_page(case, FIRST)
+    place = center(case.browser.box(FIRST, "field"))
+    case.desktop.click(*place)
+    return place
+
+
+def title_bar(case: Case) -> Place:
+    """The empty part between the Reload button and the address."""
+    frames = {node.get("identifier"): node["frame"] for node in window_nodes(case, FIRST) if "frame" in node}
+    reload, address = frames["browser.chrome.reload"], frames["browser.chrome.address"]
+    return (reload["x"] + reload["width"] + address["x"]) / 2, center(reload)[1]
+
+
+def type_in_panel(case: Case) -> None:
+    open_field(case, FIRST, "l", SEARCH)
+    case.desktop.type(TYPED)
+    if not wait_until(lambda: field_text(case, FIRST, SEARCH) == TYPED, 3, 0.2):
+        raise BrowserError("The panel did not take the first letters")
+
+
+@contextlib.contextmanager
+def panel_behind_a_window(case: Case) -> Iterator[int]:
+    """The first window has an open panel, and a smaller second window is in front of it."""
+    with second_window(case) as (first, second):
+        case.desktop.place_window(case.browser.pid, case.browser.window()["frame"], SMALL)
+        if not wait_until(lambda: same_frame(case.browser.window()["frame"], SMALL), 5):
+            raise BrowserError("The second window did not become smaller")
+        next_window(case, first)
+        type_in_panel(case)
+        next_window(case, second)
+        yield first
+
+
+def typed_in_page(case: Case, since: float) -> str:
+    events = case.site.events(FIRST, "typed", since=since)
+    return events[-1]["data"]["value"] if events else ""
+
+
+def check_return(case: Case, first: int, place: Place) -> None:
+    """Comes back with one click, goes on typing, and records where the letters went."""
+    case.look("before-the-click")
+    clicked = time.monotonic()
+    case.desktop.click(*place)
+    if not wait_until(lambda: case.browser.window_is_front(first), 5):
+        raise BrowserError("The click did not bring the first window forward")
+    time.sleep(0.5)
+    case.look("after-the-click")
+    text = field_text(case, FIRST, SEARCH)
+    case.check("the panel is still open with its text", text == TYPED, text)
+    case.desktop.type("def")
+    wait_until(lambda: field_text(case, FIRST, SEARCH) == TYPED + "def", 3, 0.2)
+    letters = {"panel": field_text(case, FIRST, SEARCH), "page": typed_in_page(case, clicked)}
+    case.look("after-typing")
+    case.check("more typing goes into the panel", letters["panel"] == TYPED + "def", letters)
+    case.check("the page's field stays empty", not letters["page"], letters)
+
+
+def check_field_works(case: Case, place: Place) -> None:
+    case.desktop.key("escape")
+    if not wait_until(lambda: field_text(case, FIRST, SEARCH) is None, 4):
+        raise BrowserError("Escape did not close the panel")
+    clicked = time.monotonic()
+    case.desktop.click(*place)
+    case.desktop.type("z")
+    case.check("control: without the panel, typing goes into the page's field",
+               bool(case.site.wait(FIRST, "typed", since=clicked, timeout=3)))
+
+
+def by_the_title_bar(case: Case) -> None:
+    page_field(case)
+    place = title_bar(case)
+    with panel_behind_a_window(case) as first:
+        check_return(case, first, place)
+
+
+def by_the_page(case: Case) -> None:
+    place = page_field(case)
+    with panel_behind_a_window(case) as first:
+        check_return(case, first, place)
+        check_field_works(case, place)
+
+
+def from_another_app(case: Case) -> None:
+    """The second window was the one in use before the other app."""
+    place = page_field(case)
+    with panel_behind_a_window(case) as first, another_app_active(case, "corner"):
+        check_return(case, first, place)
+
+
+def from_another_app_with_one_window(case: Case) -> None:
+    """The window with the panel was in use, so it can get the keyboard before its click arrives."""
+    place = page_field(case)
+    type_in_panel(case)
+    with another_app_active(case, "corner"):
+        check_return(case, case.browser.window()["id"], place)
+    case.desktop.key("escape")
+
+
+def in_the_window_in_use(case: Case) -> None:
+    open_page(case, FIRST)
+    button = center(case.browser.box(FIRST, "press"))
+    place = title_bar(case)
+    type_in_panel(case)
+    case.desktop.click(*place)
+    time.sleep(1)
+    case.look("after-the-title-bar")
+    text = field_text(case, FIRST, SEARCH)
+    case.check("a click on the title bar leaves the panel open", text == TYPED, text)
+    if text is None:
+        type_in_panel(case)
+    clicked = time.monotonic()
+    case.desktop.click(*button)
+    pressed = bool(case.site.wait(FIRST, "pressed", since=clicked, timeout=3))
+    closed = bool(wait_until(lambda: field_text(case, FIRST, SEARCH) is None, 3))
+    case.look("after-the-page")
+    case.check("a click on the page closes the panel", closed)
+    case.check("the same click presses the button", pressed)
+    if not closed:
+        case.desktop.key("escape")
+
+
+def run(browser: Browser, evidence: Evidence) -> None:
+    cases = {
+        "panel after a return by the title bar": by_the_title_bar,
+        "panel after a return by the page": by_the_page,
+        "panel after another app, with two windows": from_another_app,
+        "panel after another app, with one window": from_another_app_with_one_window,
+        "panel in the window in use": in_the_window_in_use}
+    run_cases(browser, evidence, {name: with_new_profile(action) for name, action in cases.items()})

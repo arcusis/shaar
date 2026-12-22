@@ -22,11 +22,17 @@ final class LocationQuestion: NSObject {
   /// Before each repeated request. Two seconds in all.
   static let pauses: [Duration] = [.milliseconds(200), .milliseconds(600), .milliseconds(1200)]
 
+  /// What tells that the user goes elsewhere. Most shortcuts of macOS need a modifier key. A plain
+  /// key must not count: somebody who types right after the answer is waiting for the keyboard.
+  private static let leaving: [CGEventType] = [
+    .leftMouseDown, .rightMouseDown, .otherMouseDown, .flagsChanged,
+  ]
+
   private let notifications: NotificationCenter
   private let isAppActive: () -> Bool
   private let keyWindow: () -> NSWindow?
   private let returnTo: (NSWindow) -> Void
-  private let userInput: () -> [UInt32]
+  private let eventCount: (CGEventType) -> UInt32
   private let pause: (Duration) async throws -> Void
   private var place = Place.elsewhere
   private var isUndecided = false
@@ -46,14 +52,16 @@ final class LocationQuestion: NSObject {
       NSApp.activate()
       $0.makeKeyAndOrderFront(nil)
     },
-    userInput: @escaping () -> [UInt32] = LocationQuestion.pressesOnThisMac,
+    eventCount: @escaping (CGEventType) -> UInt32 = {
+      CGEventSource.counterForEventType(.combinedSessionState, eventType: $0)
+    },
     pause: @escaping (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
   ) {
     self.notifications = notifications
     self.isAppActive = isAppActive
     self.keyWindow = keyWindow
     self.returnTo = returnTo
-    self.userInput = userInput
+    self.eventCount = eventCount
     self.pause = pause
   }
 
@@ -122,22 +130,22 @@ final class LocationQuestion: NSObject {
     guard isAnswered, place == .questionFromShaar, !isAppActive() else { return }
     isAnswered = false
     guard let window, window.isVisible else { return }
-    let input = userInput()
+    let events = leavingEvents()
     returnTo(window)
     repeats = Task { [weak self, weak window, pause] in
       for duration in Self.pauses {
         do { try await pause(duration) } catch { return }
         guard !Task.isCancelled, let self, let window,
-          self.isStillWaiting(for: window, since: input)
+          self.isStillWaiting(for: window, since: events)
         else { return }
         self.returnTo(window)
       }
     }
   }
 
-  /// Whether Shaar is still behind the answered question and the user has done nothing since.
-  private func isStillWaiting(for window: NSWindow, since input: [UInt32]) -> Bool {
-    place == .questionFromShaar && !isAppActive() && userInput() == input
+  /// Whether Shaar is still behind the answered question and the user has not gone elsewhere.
+  private func isStillWaiting(for window: NSWindow, since events: [UInt32]) -> Bool {
+    place == .questionFromShaar && !isAppActive() && leavingEvents() == events
       && window.isVisible && window.isOnActiveSpace
   }
 
@@ -146,12 +154,8 @@ final class LocationQuestion: NSObject {
     repeats = nil
   }
 
-  /// How often a mouse button or a key was pressed, in any app. macOS tells no app which one.
-  private nonisolated static func pressesOnThisMac() -> [UInt32] {
-    [CGEventType.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown].map {
-      CGEventSource.counterForEventType(.combinedSessionState, eventType: $0)
-    }
-  }
+  /// How many there were in all apps. macOS tells no app more than the number.
+  private func leavingEvents() -> [UInt32] { Self.leaving.map(eventCount) }
 
   private static func kind(of app: NSRunningApplication) -> App {
     if app == .current { return .shaar }

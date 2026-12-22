@@ -134,7 +134,7 @@ struct LocationQuestionTests {
   }
 
   enum End: CaseIterable {
-    case shaarIsActive, anotherAppIsActive, press, windowClosed, anotherSpace, newQuestion, quit
+    case shaarIsActive, anotherAppIsActive, windowClosed, anotherSpace, newQuestion, quit
     /// Shaar was active in between, and the question came forward again.
     case shaarWasActive
   }
@@ -145,6 +145,29 @@ struct LocationQuestionTests {
     defer { mac.cleanUp() }
     await mac.answer { if $0 == pause { mac.happens(end) } }
     #expect(mac.returns.count == pause)
+  }
+
+  /// A click goes elsewhere, and most shortcuts of macOS need a modifier key.
+  @Test(
+    arguments: [
+      CGEventType.leftMouseDown, .rightMouseDown, .otherMouseDown, .flagsChanged,
+    ], [1, 2, 3])
+  func shaarAsksNoMoreAfter(event: CGEventType, pause: Int) async {
+    let mac = PretendMac()
+    defer { mac.cleanUp() }
+    await mac.answer { if $0 == pause { mac.events[event, default: 0] += 1 } }
+    #expect(mac.returns.count == pause)
+  }
+
+  /// Somebody who types right after the answer is waiting for the keyboard.
+  @Test func typingDoesNotEndTheRequests() async {
+    let mac = PretendMac()
+    defer { mac.cleanUp() }
+    await mac.answer { _ in
+      mac.events[.keyDown, default: 0] += 1
+      mac.events[.keyUp, default: 0] += 1
+    }
+    #expect(mac.returns.count == 4)
   }
 
   @Test func aDecisionFromEarlierIsNotAnAnswer() {
@@ -163,9 +186,9 @@ private final class PretendMac {
   private(set) var returns: [NSWindow] = []
   private(set) var question: LocationQuestion!
   private(set) var pauses: [Duration] = []
+  var events: [CGEventType: UInt32] = [:]
   private let notifications = NotificationCenter()
   private var isActive = true
-  private var presses: UInt32 = 7
   private var duringPause: (Int) -> Void = { _ in }
 
   init(status: CLAuthorizationStatus = .notDetermined) {
@@ -173,7 +196,7 @@ private final class PretendMac {
       notifications: notifications, isAppActive: { [unowned self] in isActive },
       keyWindow: { [unowned self] in isActive ? window : nil },
       returnTo: { [unowned self] in returns.append($0) },
-      userInput: { [unowned self] in [0, presses] },
+      eventCount: { [unowned self] in events[$0, default: 0] },
       pause: { [weak self] in
         guard let self else { return }
         pauses.append($0)
@@ -202,7 +225,6 @@ private final class PretendMac {
     switch end {
     case .shaarIsActive: isActive = true
     case .anotherAppIsActive: question.cameForward(.other)
-    case .press: presses += 1
     case .windowClosed: window.onScreen = false
     case .anotherSpace: window.onThisSpace = false
     case .newQuestion: question.statusChanged(.notDetermined)

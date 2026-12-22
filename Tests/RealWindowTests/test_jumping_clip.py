@@ -4,6 +4,7 @@
 
 """Leaving a video that keeps jumping (#4135), without an app. What is tested is how the page's reports are read."""
 
+import json
 from pathlib import Path
 import sys
 import tempfile
@@ -17,6 +18,7 @@ from browser import BrowserError
 from desktop import Desktop
 import evidence
 from scenarios import departures, jumping_clip
+from site_server import Site
 
 
 def report(ms, event, /, **data):
@@ -27,6 +29,8 @@ def jumps(start=-5, with_data=(), ms=2000):
     return [report(start, "jumping starts"), report(start + ms, "jumping ends", ms=ms, withData=list(with_data))]
 
 
+JUMPS = jumping_clip.STARTS, jumping_clip.ENDS
+JUMPS_AND_FLOATS = jumping_clip.STARTS, jumping_clip.FLOATS, jumping_clip.ENDS
 FLOATS = report(200, "enterpictureinpicture")
 ASKED = report(120, "user activation", active=True)
 
@@ -97,26 +101,58 @@ class JumpingClipTests(unittest.TestCase):
         with self.assertRaises(BrowserError):
             self.wait()
 
-    def stays(self, floats_alone=False, opens=True, ready=1):
-        """Runs the case in which the user stays, and gives the result of each check."""
+    def stays(self, *plays, opens=True, ready=1):
+        """Runs the case in which the user stays, after a departure in which the same page jumped and floated.
+
+        The real server keeps the reports. "plays" is what the page says until the key is pressed.
+        """
         self.evidence.checks.clear()
-        entered = {"event": "enterpictureinpicture"}
-        reports = {"asks for its floating video": [{"state": {"video": {"readyState": ready}}}],
-                   "enterpictureinpicture": [entered] if floats_alone else [], "floating video refused": []}
-        self.browser.site.events.side_effect = lambda _, event, since=0: reports[event]
-        self.browser.site.wait.side_effect = lambda _, event, **__: (
-            {"event": event} if event == jumping_clip.ENDS or opens else None)
+        site = self.browser.site = Site()
+        self.addCleanup(site.server_close)
+        self.addCleanup(site.shutdown)
+
+        def says(*events):
+            for event in events:
+                site.receive({"page": jumping_clip.JUMPING_CLIP.page, "event": event, "data": {},
+                              "state": {"video": {"readyState": ready}}})
+
+        says(*JUMPS_AND_FLOATS)
         self.browser.floating_windows.return_value = []
+        self.desktop.key.side_effect = lambda _: says("asks for its floating video", *[jumping_clip.FLOATS] * opens)
         case = jumping_clip.Case(self.browser, self.evidence, "the clip jumps and the user stays")
-        with mock.patch.object(departures.FullscreenCase, "start_video"), mock.patch.object(case, "look"):
+        with (mock.patch.object(departures.FullscreenCase, "start_video", lambda _: says(*plays)),
+              mock.patch.object(case, "look"), mock.patch.object(jumping_clip, "PATIENCE", 0.05),
+              mock.patch.object(jumping_clip, "OPENING_SECONDS", 0.05)):
             jumping_clip.jumps_while_the_user_stays(case)
         return [check.status == evidence.PASS for check in self.evidence.checks]
 
     def test_jumps_alone_open_nothing_and_the_page_can_open_the_video_during_them(self):
-        self.assertEqual(self.stays(), [True, True, True])
-        self.assertEqual(self.stays(floats_alone=True), [False, True, True])
-        self.assertEqual(self.stays(opens=False), [True, False])
-        self.assertEqual(self.stays(ready=4), [True, False, True])
+        self.assertEqual(self.stays(*JUMPS), [True, True, True])
+        self.assertEqual(self.stays(*JUMPS, opens=False), [True, False])
+        self.assertEqual(self.stays(*JUMPS, ready=4), [True, False, True])
+
+    def test_a_video_that_floats_during_the_jumps_is_named_with_its_time(self):
+        self.assertEqual(self.stays(*JUMPS_AND_FLOATS), [False, True, True])
+        self.assertRegex(self.evidence.checks[0].detail,
+                         r'"\d+ jumping starts", "\d+ enterpictureinpicture", "\d+ jumping ends"')
+
+    def test_the_jumps_of_an_earlier_case_do_not_count(self):
+        with self.assertRaises(BrowserError):
+            self.stays()
+        self.assertEqual(self.evidence.checks, [])
+
+    def test_only_the_departure_with_jumps_is_recorded_and_only_before_engine_71(self):
+        builds = json.loads((ROOT / "Tests/RealWindowTests/builds.json").read_text(encoding="utf-8"))
+        with mock.patch.object(jumping_clip, "run_cases") as cases:
+            jumping_clip.run(self.browser, self.evidence)
+        jumps, *controls = cases.call_args.args[2]
+        checks = ("leaving opens picture-in-picture", departures.STAYS_OPEN, departures.DRAWN)
+        for build, engine, wanted in (("baseline", 67, checks), ("candidate", 70, checks), ("candidate", 71, ())):
+            known, sometimes = evidence.expected_failures(builds[build], engine)
+            with self.subTest(build=build, engine=engine):
+                self.assertCountEqual([key for key in known if key.startswith(f"{jumps} / ")],
+                                      [f"{jumps} / {check} (round n)" for check in wanted])
+                self.assertFalse([key for key in [*known, *sometimes] if key.startswith(tuple(controls))])
 
     def test_it_leaves_four_times_with_jumps_and_twice_without(self):
         left = []

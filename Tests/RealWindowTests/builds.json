@@ -269,7 +269,10 @@
       "link on the first run / a link that starts Shaar for the first time is in front after setup": "#4031",
       "Clear History from a page / Shift-Command-Delete in a page opens Privacy & Security": "#4033",
       "Paste and Match Style in a page / Paste and Match Style in the Edit menu pastes the word without its style": "#4034",
-      "departure another Space that closes, as the clip starts again / the floating video is drawn on the screen (round n)": "#4111"
+      "departure another Space that closes, as the clip starts again / the floating video is drawn on the screen (round n)": "#4111",
+      "departure another app, while the clip jumps / leaving opens picture-in-picture (round n)": "#4135",
+      "departure another app, while the clip jumps / it stays open and keeps playing (round n)": "#4135",
+      "departure another app, while the clip jumps / the floating video is drawn on the screen (round n)": "#4135"
     },
     "intermittent_failures": {
       "Settings from a floating video of a private window / the window has the keyboard after the floating video closed": "#3986",
@@ -372,7 +375,10 @@
           "Shift-click on a link / what opens is a Shaar window or a Shaar tab": "#4113",
           "Shift-click on a link / Command-W closes it": "#4113",
           "Open Link in New Window / what opens is a Shaar window or a Shaar tab": "#4113",
-          "Open Link in New Window / Command-W closes it": "#4113"
+          "Open Link in New Window / Command-W closes it": "#4113",
+          "departure another app, while the clip jumps / leaving opens picture-in-picture (round n)": "#4135",
+          "departure another app, while the clip jumps / it stays open and keeps playing (round n)": "#4135",
+          "departure another app, while the clip jumps / the floating video is drawn on the screen (round n)": "#4135"
         },
         "intermittent_failures": {
           "departure video with Stage Manager / it stays open and keeps playing (round n)": "#4111",

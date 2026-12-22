@@ -47,14 +47,15 @@ MOST_WITH_DATA = 0.05  # The part of the time in which a clip that keeps jumping
 SECONDS_LEFT = 8  # Of the ten seconds of the clip, when the user leaves and nothing jumps.
 NO_DATA = "the clip has no data from leaving until the video floats"
 QUIET = "the clip does not jump in the first two seconds after leaving"
-STARTS, ENDS = "jumping starts", "jumping ends"
+STARTS, ENDS, FLOATS = "jumping starts", "jumping ends", "enterpictureinpicture"
+OPENING_SECONDS = 5  # In which a video has to open that the page asked for.
 
 
 def gap(reports: list[dict]) -> dict:
     """What the page reported about the time from the departure to the floating video, in ms after the departure."""
     start = next((item["ms"] for item in reversed(reports) if item["event"] == STARTS and item["ms"] <= 0), None)
     end = next((item["data"] for item in reports if item["event"] == ENDS and item["ms"] > 0), None)
-    floats, active = first_time(reports, "enterpictureinpicture"), first_time(reports, "user activation")
+    floats, active = first_time(reports, FLOATS), first_time(reports, "user activation")
     found = {"video floats": floats, "page became active": active, "request": request(floats, active)}
     if start is None or end is None:
         return {**found, "jumps from": start, "jumps until": None, "ms with data": None}
@@ -102,24 +103,28 @@ class QuietDeparture(TimedDeparture):
         self.wait_until_before_the_end(SECONDS_LEFT)
 
     def check_moment(self, label: str, reports: list[dict]) -> None:
-        jumps, floats = first_time(reports, "seeking"), first_time(reports, "enterpictureinpicture")
+        jumps, floats = first_time(reports, "seeking"), first_time(reports, FLOATS)
         self.left_in_time(f"{QUIET} ({label})", jumps is None or jumps > 2000,
                           {"clip jumps": jumps, "video floats": floats})
 
 
 def jumps_while_the_user_stays(case: Case) -> None:
-    browser, page = case.browser, JUMPING_CLIP.page
+    """The server still has the reports of the earlier departures from a page with the same name."""
+    browser, page, began = case.browser, JUMPING_CLIP.page, time.monotonic()
     view = FullscreenCase(browser, case.evidence, JUMPING_CLIP, case.name)
     browser.open(JUMPING_CLIP.path(browser), page)
     view.start_video()
-    if not browser.site.wait(page, ENDS, timeout=PATIENCE):
+    if not browser.site.wait(page, ENDS, since=began, timeout=PATIENCE):
         raise BrowserError("The clip did not start to jump")
+    reports, windows = browser.site.events(page, since=began), browser.floating_windows()
     case.check("nothing floats when the clip only jumps",
-               not browser.site.events(page, "enterpictureinpicture") and not browser.floating_windows(),
-               browser.floating_windows())
+               not windows and not any(item["event"] == FLOATS for item in reports),
+               {"ms after the start of the case": [f"{round((item['received'] - began) * 1000)} {item['event']}"
+                                                   for item in reports if item["event"] in (STARTS, ENDS, FLOATS)],
+                "windows": windows})
     pressed = time.monotonic()
     case.desktop.key("p")
-    opened = browser.site.wait(page, "enterpictureinpicture", since=pressed, timeout=5)
+    opened = browser.site.wait(page, FLOATS, since=pressed, timeout=OPENING_SECONDS)
     asked = browser.site.events(page, "asks for its floating video", since=pressed)
     case.check("the page itself can open the video while it has no data",
                opened and asked and asked[0]["state"]["video"]["readyState"] < HAVE_CURRENT_DATA,

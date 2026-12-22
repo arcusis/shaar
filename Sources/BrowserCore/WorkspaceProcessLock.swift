@@ -55,6 +55,8 @@ public final class WorkspaceProcessLock {
     let fd = descriptor
     guard fd >= 0 else { return }
     descriptor = -1
+    // Closing is not enough: a child process that is just being started still has a copy.
+    flock(fd, LOCK_UN)
     Darwin.close(fd)
   }
 

@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import BrowserCore
+import BrowserTestSupport
 import ChromiumBridge
 import Foundation
 import Network
@@ -18,8 +19,7 @@ func waitUntil(
   _ what: Comment, sourceLocation: SourceLocation = #_sourceLocation,
   _ condition: () -> Bool
 ) async throws {
-  for _ in 0..<1_000 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
-  try #require(condition(), what, sourceLocation: sourceLocation)
+  try #require(await eventually(condition), what, sourceLocation: sourceLocation)
 }
 
 /// One window with a selected tab that WebKit shows. No page is ever in a visible window.
@@ -58,6 +58,8 @@ final class WebKitTabFixture {
         isEnabled: choosesEngine, stores: Self.temporaryStores(), data: data,
         playback: playback))
     store.library.onLoad = nil
+    // A test decides itself when an answer is late. Other tests can hold up the main thread.
+    engine.longestArrivalWait = .seconds(60)
     for site in Self.webKitSites {
       store.preferences.choosePageEngine(.webKit, forSite: site, profileID: profileID)
     }
@@ -191,6 +193,12 @@ final class LoopbackFileServer: Sendable {
   @MainActor func url() async throws -> URL {
     try await waitUntil("The server starts") { listener.port?.rawValue ?? 0 != 0 }
     return try #require(URL(string: "http://127.0.0.1:\(listener.port!.rawValue)/file"))
+  }
+
+  /// Cannot load, because this server speaks no TLS.
+  @MainActor func secureURL() async throws -> URL {
+    let address = try await url().absoluteString.replacing("http:", with: "https:")
+    return try #require(URL(string: address))
   }
 
   var wasAskedToMove: Bool { moving.withLock { $0 != nil } }

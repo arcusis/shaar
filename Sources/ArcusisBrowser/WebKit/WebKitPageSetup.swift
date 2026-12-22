@@ -29,8 +29,9 @@ enum WebKitPageSetup {
     configuration.applicationNameForUserAgent = userAgentSuffix
     configuration.preferences.isElementFullscreenEnabled = true
     configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+    // With a fallback, WebKit reports no error when a secure page cannot be loaded.
     configuration.defaultWebpagePreferences.preferredHTTPSNavigationPolicy =
-      secureConnectionsOnly ? .userMediatedFallbackToHTTP : .keepAsRequested
+      secureConnectionsOnly ? .errorOnFailure : .keepAsRequested
     return configuration
   }
 }

@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import BrowserCore
+import BrowserTestSupport
 import ChromiumBridge
 import SwiftUI
 import Testing
@@ -191,7 +192,7 @@ private final class SplitWindow {
   ) async throws {
     // What Chromium and SwiftUI still have to do may also undo a good state.
     try await Task.sleep(for: .milliseconds(100))
-    for _ in 0..<200 where drawn != tabs { try await Task.sleep(for: .milliseconds(10)) }
+    _ = await eventually { drawn == tabs }
     #expect(drawn == tabs, sourceLocation: sourceLocation)
   }
 

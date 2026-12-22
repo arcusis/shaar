@@ -29,8 +29,12 @@ struct PageEngineChoiceTests {
     return (fixture, runtime)
   }
 
-  private func waitForWebKit(_ fixture: WebKitTabFixture) async throws -> WebKitPage {
-    try await waitUntil("WebKit has the tab") { isInWebKit(fixture) }
+  private func waitForWebKit(
+    _ fixture: WebKitTabFixture, sourceLocation: SourceLocation = #_sourceLocation
+  ) async throws -> WebKitPage {
+    try await waitUntil("WebKit has the tab", sourceLocation: sourceLocation) {
+      isInWebKit(fixture)
+    }
     return try #require(fixture.engine.webKitTabs.page(fixture.tab.id))
   }
 
@@ -348,9 +352,10 @@ struct PageEngineChoiceTests {
 
   @Test func aLateAnswerDoesNotMoveTheTab() async throws {
     let (fixture, runtime) = try await fixture()
-    runtime.answerDelay = PageArrival.longestWait + .milliseconds(100)
+    fixture.engine.longestArrivalWait = .milliseconds(20)
+    runtime.answerDelay = .milliseconds(50)
     runtime.report(fixture.tab.id, Self.player, commits: true)
-    try await Task.sleep(for: PageArrival.longestWait + .milliseconds(300))
+    try await Task.sleep(for: .milliseconds(150))
     #expect(runtime.questions.count == 1)
     #expect(runtime.closed.isEmpty)
   }

@@ -180,7 +180,7 @@ extension BrowserEngine {
     Task { [weak self] in
       let reply = await self?.runtime.evaluate(
         inTabID: id.uuidString, script: PageArrival.question(for: address))
-      guard let self, reply == "true", asked.duration(to: .now) < PageArrival.longestWait,
+      guard let self, reply == "true", asked.duration(to: .now) < longestArrivalWait,
         mayMoveByItself(id, profileID: profileID, documentID: documentID)
       else { return }
       tabEngines[id]?.visit.moves()

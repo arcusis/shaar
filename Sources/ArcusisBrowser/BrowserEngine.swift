@@ -67,6 +67,7 @@ final class BrowserEngine: PageKeyboard {
   let downloads: DownloadsModel
   @ObservationIgnored let webKitTabs: WebKitTabs
   @ObservationIgnored var tabEngines: [UUID: TabEngineState] = [:]
+  @ObservationIgnored var longestArrivalWait = PageArrival.longestWait
   var engineNotices: [UUID: PageEngineNotice] = [:]
   private(set) var pages: [UUID: PageState] = [:]
   private(set) var notice: String?

@@ -394,10 +394,14 @@ struct WebKitTabsTests {
     #expect(fixture.store.session.selectedPage?.tab.title == "Back")
   }
 
-  @Test func aPageThatCannotLoadSaysSoAndBackReturnsToThePageBefore() async throws {
+  @Test(arguments: [true, false])
+  func aPageThatCannotLoadSaysSoAndBackReturnsToThePageBefore(secureOnly: Bool) async throws {
     let fixture = try WebKitTabFixture()
+    fixture.store.preferences.setHttpsOnlyMode(secureOnly, for: fixture.profileID)
     let page = try await fixture.open()
-    let unreachable = try #require(URL(string: "https://127.0.0.1:1/film"))
+    // Not a port that WebKit itself blocks: on macOS 26 that ends in an empty page, not a failure.
+    let server = try LoopbackFileServer()
+    let unreachable = try await server.secureURL()
     #expect(fixture.engine.navigateCurrentPage(to: unreachable))
     try await waitUntil("The failure shows") {
       fixture.store.rendererFailures[fixture.tab.id] != nil
@@ -517,7 +521,7 @@ struct WebKitTabsTests {
     #expect(!configuration.preferences.javaScriptCanOpenWindowsAutomatically)
     #expect(
       configuration.defaultWebpagePreferences.preferredHTTPSNavigationPolicy
-        == .userMediatedFallbackToHTTP)
+        == .errorOnFailure)
     let open = WebKitPageSetup.configuration(store: .nonPersistent(), secureConnectionsOnly: false)
     #expect(open.defaultWebpagePreferences.preferredHTTPSNavigationPolicy == .keepAsRequested)
     let agent = try await page.view.evaluateJavaScript("navigator.userAgent") as? String

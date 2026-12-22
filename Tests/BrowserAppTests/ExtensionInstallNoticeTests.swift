@@ -72,6 +72,66 @@ private let failedNotice = "Couldn't start the installation. Try again."
     #expect(app.runtime.decisions.isEmpty)
   }
 
+  @Test func engineDeclineShowsTheNoticeInItsWindow() throws {
+    let app = try InstallApp()
+    app.runtime.onInstallDeclined?(nil, "other-window", true)
+    #expect(app.engine.notice == nil)
+    app.runtime.onInstallDeclined?(nil, "window", true)
+    #expect(app.engine.notice == failedNotice)
+  }
+
+  @Test func pageThatAsksWithoutAClickShowsNoNotice() throws {
+    let app = try InstallApp()
+    app.request()
+    #expect(app.store.sheet?.id == "install-request")
+    app.runtime.onInstallDeclined?("request", "window", false)
+    app.runtime.onInstallDeclined?(nil, "window", false)
+    #expect(app.engine.notice == nil)
+    #expect(app.store.sheet == nil)
+  }
+
+  @Test func engineTimeoutClosesTheOpenQuestionWithoutAnsweringIt() throws {
+    let app = try InstallApp()
+    app.request()
+    app.runtime.onInstallDeclined?("request", "window", true)
+    #expect(app.store.sheet == nil)
+    #expect(app.store.installationRequests.isEmpty)
+    #expect(app.engine.notice == failedNotice)
+    #expect(app.runtime.decisions.isEmpty)
+  }
+
+  @Test func engineTimeoutRemovesAQuestionBehindAnotherSheet() throws {
+    let app = try InstallApp()
+    app.store.spaceEditor = .create
+    app.request()
+    app.runtime.onInstallDeclined?("request", "window", true)
+    #expect(app.store.spaceEditor == .create)
+    #expect(!app.store.installWaitsBehindSheet)
+    #expect(app.runtime.decisions.isEmpty)
+  }
+
+  /// The user presses Allow, but the page has changed and the engine does not install.
+  @Test func engineRefusalAfterApprovalShowsTheNotice() throws {
+    let app = try InstallApp()
+    app.request()
+    app.store.resolveInstallation("request", accepted: true)
+    app.runtime.onInstallDeclined?("request", "window", true)
+    #expect(app.runtime.decisions == ["request": true])
+    #expect(app.store.sheet == nil)
+    #expect(app.engine.notice == failedNotice)
+  }
+
+  /// An engine before ABI minor 30 sends no decline, so an approval only answers the engine.
+  @Test func approvalWithoutADeclineShowsNoNotice() throws {
+    let app = try InstallApp()
+    app.request()
+    #expect(app.store.sheet?.id == "install-request")
+    app.store.resolveInstallation("request", accepted: true)
+    #expect(app.runtime.decisions == ["request": true])
+    #expect(app.store.sheet == nil)
+    #expect(app.engine.notice == nil)
+  }
+
   // MARK: Bridge
 
   @Test(arguments: [
@@ -109,6 +169,47 @@ private let failedNotice = "Couldn't start the installation. Try again."
     #expect(bridge.received == 1)
     #expect(bridge.runtime.submissions.isEmpty)
     #expect(bridge.notices.isEmpty)
+  }
+
+  @Test(arguments: [true, false])
+  func bridgeForwardsAnEngineDecline(userGesture: Bool) throws {
+    let bridge = try InstallBridge()
+    try bridge.sendDecline(["userGesture": userGesture])
+    #expect(bridge.declines == [Decline(requestID: nil, userGesture: userGesture)])
+    #expect(bridge.notices.isEmpty)
+    #expect(bridge.runtime.submissions.isEmpty)
+  }
+
+  /// Every kind of extension event that engines before ABI minor 30 send.
+  @Test(arguments: ["installRequested", "installCompleted", "installFailed"])
+  func bridgeReadsNoDeclineInEventsOfEarlierEngines(kind: String) throws {
+    let bridge = try InstallBridge()
+    try bridge.send(["kind": kind, "reason": "timedOut"])
+    #expect(bridge.declines.isEmpty)
+    #expect(bridge.runtime.submissions.isEmpty)
+    #expect(bridge.received == (kind == "installRequested" ? 1 : 0))
+  }
+
+  @Test func bridgeForgetsARequestTheEngineEnded() throws {
+    let bridge = try InstallBridge()
+    try bridge.send()
+    try bridge.sendDecline(["requestId": "request", "reason": "timedOut"])
+    #expect(bridge.declines == [Decline(requestID: "request", userGesture: true)])
+    // The same ID is a new question now, not a repeat of an open one.
+    try bridge.send()
+    #expect(bridge.received == 2)
+  }
+
+  @Test func bridgeIgnoresAnUnusableDecline() throws {
+    let bridge = try InstallBridge()
+    try bridge.sendDecline(["schemaVersion": 2])
+    try bridge.sendDecline(["userGesture": "yes"])
+    try bridge.sendDecline(["requestId": 7])
+    try bridge.sendDecline(tabID: "other-tab")
+    try bridge.sendDecline(windowID: "other-window")
+    #expect(bridge.declines.isEmpty)
+    try bridge.sendDecline()
+    #expect(bridge.declines.count == 1)
   }
 
   // MARK: Text
@@ -160,6 +261,11 @@ private final class DecisionRuntime: ARCShaarRuntime {
   }
 }
 
+private struct Decline: Equatable {
+  let requestID: String?
+  let userGesture: Bool
+}
+
 /// The real bridge with one known tab. Engine submissions are recorded instead of sent.
 @MainActor
 private final class InstallBridge {
@@ -167,6 +273,7 @@ private final class InstallBridge {
   let profileID = UUID().uuidString
   private(set) var notices: [String] = []
   private(set) var received = 0
+  private(set) var declines: [Decline] = []
 
   init() throws {
     let handle = NSValue(pointer: UnsafeMutableRawPointer(bitPattern: 0x101)!)
@@ -178,6 +285,9 @@ private final class InstallBridge {
     try set("_shaarInstallRequests", [:])
     runtime.onNotice = { [unowned self] in notices.append($0) }
     runtime.onInstallRequest = { [unowned self] _ in received += 1 }
+    runtime.onInstallDeclined = { [unowned self] requestID, _, userGesture in
+      declines.append(Decline(requestID: requestID, userGesture: userGesture))
+    }
   }
 
   func send(
@@ -189,6 +299,20 @@ private final class InstallBridge {
     ]
     var payload: [String: Any] = details.merging(changes) { $1 }
     payload["schemaVersion"] = 1
+    try deliver(payload, tabID: tabID, windowID: windowID)
+  }
+
+  func sendDecline(
+    _ changes: [String: Any] = [:], tabID: String = "tab", windowID: String = "window"
+  ) throws {
+    let details: [String: Any] = [
+      "kind": "installDeclined", "schemaVersion": 1, "reason": "pageNotAllowed",
+      "userGesture": true,
+    ]
+    try deliver(details.merging(changes) { $1 }, tabID: tabID, windowID: windowID)
+  }
+
+  private func deliver(_ payload: [String: Any], tabID: String, windowID: String) throws {
     let json = String(
       decoding: try JSONSerialization.data(withJSONObject: payload), as: UTF8.self)
     withBytes(json) { json in

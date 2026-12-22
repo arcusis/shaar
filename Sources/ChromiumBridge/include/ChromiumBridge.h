@@ -181,6 +181,10 @@ FOUNDATION_EXPORT BOOL ARCUnhandledFileDropForegroundFromPayload(
 /// A launch-wide notice retained for windows created after the engine reports it.
 @property(nonatomic, readonly, nullable) NSString *startupNotice;
 @property(copy, nullable) void (^onInstallRequest)(NSDictionary<NSString *, id> *request);
+/// The engine ended an install prompt on its own (ABI minor 30). `requestID` names a question
+/// the app may still be showing. `userGesture` is false when a page asked without a click.
+@property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onInstallDeclined)(
+    NSString *_Nullable requestID, NSString *windowID, BOOL userGesture);
 @property(copy, nullable) void (^onExtensionPopup)(NSDictionary<NSString *, id> *popup);
 @property(copy, nullable) void (^onExtensionPopupClosed)(NSString *popupID);
 @property(copy, nullable) void (^onExtensionPopupSize)(NSString *popupID, NSSize size);

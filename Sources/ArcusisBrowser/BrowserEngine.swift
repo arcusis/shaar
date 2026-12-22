@@ -724,6 +724,9 @@ final class BrowserEngine {
       }
     }
     callbacks.onInstallRequest = { [weak self] payload in self?.requestInstallation(payload) }
+    callbacks.onInstallWithdrawn = { [weak self] id in
+      self?.store?.resolveInstallation(id, accepted: false)
+    }
     callbacks.onExtensionPopup = { [weak self] payload in self?.receivedPopup(payload) }
     callbacks.onExtensionPopupClosed = { [weak self] id in
       guard let self, case .popup(let context) = self.extensionPanel, context.id == id else {

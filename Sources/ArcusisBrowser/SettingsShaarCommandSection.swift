@@ -164,6 +164,19 @@
     }
   }
 
+  struct SettingsAIAgentsWarning: View {
+    let text: String
+
+    var body: some View {
+      Label {
+        Text(text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      } icon: {
+        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+      }
+      .font(.caption)
+    }
+  }
+
   extension ShaarCommandInstaller {
     /// Whoever made a link chose its text. It must stay one line and cannot turn the direction.
     static func shown(_ path: String) -> String {

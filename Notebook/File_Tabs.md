@@ -1,6 +1,6 @@
 # File tabs
 
-File > Open File, Finder Open With and dropping a file on a window open the file as a `file:` tab and restore it after relaunch ([#3857](https://github.com/arcusis/shaar/issues/3857)). All three end in `BrowserStore.perform(.open(url))`, which calls `BrowserSession.open(_:fileBookmark:)`. File > Open File configures its `NSOpenPanel` through `NativeBrowserHost.configureOpenFilePanel` with localized `"Open File"` / `"Open"` copy instead of upload wording ([#3998](https://github.com/arcusis/shaar/issues/3998)).
+File > Open File, Finder Open With and dropping a file on a window open the file as a `file:` tab and restore it after relaunch ([#3857](https://github.com/arcusis/shaar/issues/3857)). All three end in `BrowserStore.perform(.open(url))`, which calls `BrowserSession.open(_:fileBookmark:)`. File > Open File configures its `NSOpenPanel` through `NativeBrowserHost.configureOpenFilePanel` with localized `"Open File"` / `"Open"` copy instead of upload wording ([#3998](https://github.com/arcusis/shaar/issues/3998)). `scripts/bundle-app.sh` registers `Web Page` (`public.html`, `public.xhtml`, `com.apple.web-internet-location`) and `PDF Document` (`com.adobe.pdf`) in `CFBundleDocumentTypes` with role `Viewer` and `LSHandlerRank` `Alternate`, so Finder Open With offers Shaar without taking over default document ownership ([#4060](https://github.com/arcusis/shaar/issues/4060)).
 
 ## What counts as a file URL
 
@@ -22,7 +22,7 @@ Private windows reject `file:` URLs at the bridge boundary (`ChromiumPrivateBrow
 
 ## Tests
 
-`FileTabSessionTests` (BrowserCore) covers validation, rejected schemes, the session file round trip, pins, closed tabs and transfer. `FileTabStoreTests` (BrowserApp) routes each entry point to an open tab, checks the private window, resolution, release and refresh.
+`FileTabSessionTests` (BrowserCore) covers validation, rejected schemes, the session file round trip, pins, closed tabs and transfer. `FileTabStoreTests` (BrowserApp) routes each entry point to an open tab, checks the private window, resolution, release and refresh. `test_bundle_app.py` (BundleScriptTests) checks the `CFBundleDocumentTypes` entries for web pages and PDF documents.
 
 Tab open/transfer failure notices in `BrowserEngine` are scoped to the failing tab ID (`setTabNotice`/`clearTabNotice`) so they clear when switching away, closing, or opening the tab while window-level notices persist (#3993). Mid-load normal reload only restarts pending navigations for web URLs and `about:blank`, falling back to `reloadTabID` for local `file:` tabs (#3993).
 

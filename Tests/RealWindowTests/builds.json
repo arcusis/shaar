@@ -113,6 +113,8 @@
       "relaunch with a temporary page / the temporary page opens and stays": "#4081",
       "dragging a temporary page to another window / the temporary page opens and stays": "#4081",
       "temporary page and sleeping tabs / the temporary page opens and stays": "#4081",
+      "a page with a leave handler moves / the page in front stays on screen": "#4174",
+      "page that Shaar refuses / the page in front is on screen after Shaar refused a tab": "#4174",
       "click beside Skip Setup / a click 5 points beside Skip Setup closes setup": "#4082",
       "click beside a color / a click 4 points beside a color selects it": "#4082",
       "Settings from a private window / the Settings menu item is on": "#4084",

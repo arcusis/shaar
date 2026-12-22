@@ -119,11 +119,13 @@ First match wins:
 | Accepted popup whose window is about to be shown, for at most 2 s | visible |
 | Displays asleep | covered |
 | macOS has not reported the window visible since it was last shown, for at most 2 s | visible |
-| macOS reports the window covered | covered |
+| macOS reports the window covered, or another Shaar window covers it | covered |
 | Everything else | visible |
 
 macOS reports a new window covered until it has drawn it. That is why its answer counts only after it has once been "visible". Showing the window again, or a fullscreen change, starts that wait again.
 
 The app moves page views between its containers. A view without a parent keeps its page as it was for 0.1 s. Selecting another tab, hiding the view, detaching it, or putting the tab to sleep takes effect at once. Every delayed step reads the state again when it runs. A selected Chrome Web Store page stays visible in a window that was never shown.
+
+macOS does not report a window covered by another one of the same size, because its rounded corners show through. `windows_tabs/shaar_window_cover.{h,mm}` adds that case: another opaque Shaar browser window in front that is as large or larger on every side covers a window after one second. The key or main window is never covered. Any move, resize, order, fade, close or fullscreen change of either window, and any change of Space, shows the page again at once. Panels, sheets, picture in picture and other windows never cover.
 
 Outside this rule: extension popups and other views that are not tabs, pages that Shaar has not presented yet, and picture in picture and capture, which Chromium adds on top.

@@ -30,6 +30,8 @@ static NSArray<NSWindow*>* g_ordered_windows = nil;
 - (BOOL)isVisible { return self.probeVisible; }
 - (BOOL)isMiniaturized { return self.probeMiniaturized; }
 - (NSWindowOcclusionState)occlusionState { return self.probeOcclusion; }
+- (BOOL)isKeyWindow { return self.probeKey; }
+- (BOOL)isOnActiveSpace { return !self.probeOnOtherSpace; }
 
 - (void)probeSetVisible:(BOOL)visible reported:(BOOL)reported {
   self.probeVisible = visible;

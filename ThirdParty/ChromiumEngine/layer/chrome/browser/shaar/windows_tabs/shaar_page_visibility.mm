@@ -9,6 +9,7 @@
 
 #include "base/functional/bind.h"
 #include "base/no_destructor.h"
+#include "chrome/browser/shaar/windows_tabs/shaar_window_cover.h"
 #include "content/public/browser/shaar_page_place.h"
 #include "content/public/browser/web_contents.h"
 #include "url/gurl.h"
@@ -57,9 +58,23 @@ WindowVisibility::WindowVisibility(NSWindow* window) : window_(window) {
   // The observers are removed in the destructor, before `this` goes away.
   auto refresh = ^(NSNotification*) { Refresh(); };
   observe(NSWindowDidChangeOcclusionStateNotification, window, refresh);
-  observe(NSWindowDidMiniaturizeNotification, window, refresh);
-  observe(NSWindowDidDeminiaturizeNotification, window, refresh);
-  observe(kPageHostWindowOrderedNotification, window, refresh);
+  for (NSNotificationName name in @[
+         NSWindowDidBecomeKeyNotification, NSWindowDidResignKeyNotification,
+         NSWindowDidBecomeMainNotification, NSWindowDidResignMainNotification
+       ]) {
+    observe(name, window, refresh);
+  }
+  auto changed = ^(NSNotification*) { OnWindowChanged(); };
+  for (NSNotificationName name in @[
+         NSWindowDidMiniaturizeNotification,
+         NSWindowDidDeminiaturizeNotification,
+         kPageHostWindowOrderedNotification, NSWindowWillMoveNotification,
+         NSWindowDidMoveNotification, NSWindowWillStartLiveResizeNotification,
+         NSWindowDidResizeNotification, NSWindowDidEndLiveResizeNotification,
+         NSWindowWillCloseNotification
+       ]) {
+    observe(name, window, changed);
+  }
   auto fullscreen_started = ^(NSNotification*) { FullscreenChangeStarted(); };
   auto fullscreen_ended = ^(NSNotification*) { FullscreenChangeEnded(); };
   observe(NSWindowWillEnterFullScreenNotification, window, fullscreen_started);
@@ -71,6 +86,12 @@ WindowVisibility::WindowVisibility(NSWindow* window) : window_(window) {
           ^(NSNotification*) { AppUnhidden(); });
 
   NSNotificationCenter* workspace = NSWorkspace.sharedWorkspace.notificationCenter;
+  [workspace_observers_
+      addObject:[workspace
+                    addObserverForName:NSWorkspaceActiveSpaceDidChangeNotification
+                                object:nil
+                                 queue:nil
+                            usingBlock:refresh]];
   auto observe_displays = [&](NSNotificationName name, bool asleep) {
     [workspace_observers_
         addObject:[workspace addObserverForName:name
@@ -91,7 +112,9 @@ WindowVisibility::~WindowVisibility() {
   for (id observer in workspace_observers_)
     [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:observer];
   Windows().erase((__bridge void*)window_);
+  UpdateCovers(nil);
   PageVisibility::ForgetWindow(this);
+  PageVisibility::UpdatePages();
 }
 
 // static
@@ -120,7 +143,9 @@ content::Visibility WindowVisibility::Decide(NSWindow* window, Stage stage) {
 
 content::Visibility WindowVisibility::Decide() const {
   const content::Visibility visibility = Decide(window_, stage_);
-  return displays_asleep_ && visibility == content::Visibility::VISIBLE
+  const bool covered =
+      displays_asleep_ || (covered_ && stage_ == Stage::kShown);
+  return covered && visibility == content::Visibility::VISIBLE
              ? content::Visibility::OCCLUDED
              : visibility;
 }
@@ -137,7 +162,14 @@ void WindowVisibility::ExpectToBeShown() {
 
 void WindowVisibility::Refresh() {
   ReadWindow();
-  PageVisibility::UpdatePagesIn(this);
+  UpdateCovers(nil);
+  PageVisibility::UpdatePages();
+}
+
+void WindowVisibility::OnWindowChanged() {
+  ReadWindow();
+  UpdateCovers(window_);
+  PageVisibility::UpdatePages();
 }
 
 void WindowVisibility::ReadWindow() {
@@ -168,6 +200,48 @@ void WindowVisibility::OnShownLimit() {
   fullscreen_change_ = false;
   SetStage(stage_ == Stage::kOpening ? Stage::kNotShown : Stage::kShown);
   Refresh();
+}
+
+// static
+void WindowVisibility::UpdateCovers(NSWindow* changed) {
+  for (const auto& [_, window] : Windows())
+    window->UpdateCover(changed);
+}
+
+void WindowVisibility::UpdateCover(NSWindow* changed) {
+  NSWindow* cover = FindCover();
+  if (!cover || changed == cover || changed == window_) {
+    cover_limit_.Stop();
+    covered_ = false;
+  }
+  if (cover && !covered_ && !cover_limit_.IsRunning()) {
+    cover_limit_.Start(FROM_HERE, kCoverLimit, this,
+                       &WindowVisibility::OnCoverLimit);
+  }
+}
+
+void WindowVisibility::OnCoverLimit() {
+  covered_ = FindCover() != nil;
+  PageVisibility::UpdatePages();
+}
+
+NSWindow* WindowVisibility::FindCover() const {
+  if (stage_ != Stage::kShown)
+    return nil;
+  NSArray<NSWindow*>* front_to_back = NSApp.orderedWindows;
+  std::vector<WindowFacts> facts;
+  for (NSWindow* window in front_to_back) {
+    facts.push_back(ReadWindowFacts(window));
+    if (WindowVisibility* host = For(window)) {
+      facts.back().hosts_pages = true;
+      facts.back().in_fullscreen_change = host->fullscreen_change_;
+    }
+    if (window == window_) {
+      const auto cover = FindCoveringWindow(facts, facts.size() - 1);
+      return cover ? front_to_back[*cover] : nil;
+    }
+  }
+  return nil;
 }
 
 void WindowVisibility::FullscreenChangeStarted() {
@@ -332,28 +406,27 @@ WindowVisibility* PageVisibility::WindowWithView() {
 }
 
 // static
-std::vector<base::WeakPtr<PageVisibility>> PageVisibility::PagesIn(
-    const WindowVisibility* window) {
+std::vector<base::WeakPtr<PageVisibility>> PageVisibility::PagesInWindows() {
   std::vector<base::WeakPtr<PageVisibility>> pages;
   for (PageVisibility* page : Pages()) {
-    if (page->window_.get() == window)
+    if (page->window_)
       pages.push_back(page->weak_factory_.GetWeakPtr());
   }
   return pages;
 }
 
 // static
-void PageVisibility::UpdatePagesIn(WindowVisibility* window) {
-  for (const auto& page : PagesIn(window)) {
-    if (page)
+void PageVisibility::UpdatePages() {
+  for (const auto& page : PagesInWindows()) {
+    if (page && page->window_)
       page->PlaceChanged();
   }
 }
 
 // static
 void PageVisibility::ForgetWindow(WindowVisibility* window) {
-  for (const auto& page : PagesIn(window)) {
-    if (!page)
+  for (const auto& page : PagesInWindows()) {
+    if (!page || page->window_.get() != window)
       continue;
     page->SetWindow(nullptr);
     page->SettlePlace();

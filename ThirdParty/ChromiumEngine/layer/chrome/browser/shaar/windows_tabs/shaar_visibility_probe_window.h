@@ -15,6 +15,8 @@
 @property(nonatomic) BOOL probeVisible;
 @property(nonatomic) BOOL probeMiniaturized;
 @property(nonatomic) NSWindowOcclusionState probeOcclusion;
+@property(nonatomic) BOOL probeKey;
+@property(nonatomic) BOOL probeOnOtherSpace;
 
 + (instancetype)probeWindow;
 // Changes the answers and tells observers, as AppKit does.

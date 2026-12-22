@@ -18,7 +18,8 @@
 
 namespace shaar::windows_tabs {
 
-// ShaarPageHostWindow posts this after it was ordered in or out.
+// ShaarPageHostWindow posts this after it was ordered in or out, or became
+// transparent or opaque.
 extern NSNotificationName const kPageHostWindowOrderedNotification;
 
 // Decides whether the pages shown in one host window can be seen.
@@ -30,6 +31,8 @@ extern NSNotificationName const kPageHostWindowOrderedNotification;
 class WindowVisibility {
  public:
   static constexpr base::TimeDelta kWindowShownLimit = base::Seconds(2);
+  // How long another Shaar window must cover this one before that counts.
+  static constexpr base::TimeDelta kCoverLimit = base::Seconds(1);
 
   explicit WindowVisibility(NSWindow* window);
   ~WindowVisibility();
@@ -66,6 +69,14 @@ class WindowVisibility {
   void ReadWindow();
   void SetStage(Stage stage);
   void OnShownLimit();
+  // This window was moved, resized, ordered or faded. That ends every cover it
+  // is part of.
+  void OnWindowChanged();
+  static void UpdateCovers(NSWindow* changed);
+  void UpdateCover(NSWindow* changed);
+  void OnCoverLimit();
+  // The window in front that covers this one now, if any.
+  NSWindow* FindCover() const;
   void FullscreenChangeStarted();
   void FullscreenChangeEnded();
   void AppUnhidden();
@@ -78,6 +89,8 @@ class WindowVisibility {
   // Spaces.
   bool fullscreen_change_ = false;
   base::OneShotTimer shown_limit_;
+  bool covered_ = false;
+  base::OneShotTimer cover_limit_;
   __strong NSMutableArray* observers_ = nil;
   __strong NSMutableArray* workspace_observers_ = nil;
   base::WeakPtrFactory<WindowVisibility> weak_factory_{this};
@@ -112,8 +125,9 @@ class PageVisibility final
   [[nodiscard]] base::ScopedClosureRunner Hold();
   void Update();
 
-  // The window has changed.
-  static void UpdatePagesIn(WindowVisibility* window);
+  // A window has changed. Updates the pages in all windows, because one window
+  // can cover another.
+  static void UpdatePages();
   // The window is going away.
   static void ForgetWindow(WindowVisibility* window);
 
@@ -121,8 +135,7 @@ class PageVisibility final
   friend class content::WebContentsUserData<PageVisibility>;
   explicit PageVisibility(content::WebContents* contents);
 
-  static std::vector<base::WeakPtr<PageVisibility>> PagesIn(
-      const WindowVisibility* window);
+  static std::vector<base::WeakPtr<PageVisibility>> PagesInWindows();
   NSView* view();
   // The host window that shows the page's view now, if any.
   WindowVisibility* WindowWithView();

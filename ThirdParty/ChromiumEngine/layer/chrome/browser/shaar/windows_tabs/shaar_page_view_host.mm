@@ -27,6 +27,21 @@
 - (void)orderWindow:(NSWindowOrderingMode)place relativeTo:(NSInteger)otherWin {
   if (place != NSWindowOut) _wasShown = YES;
   [super orderWindow:place relativeTo:otherWin];
+  [self postOrdered];
+}
+- (void)setAlphaValue:(CGFloat)alpha {
+  [super setAlphaValue:alpha];
+  [self postOrdered];
+}
+- (void)setOpaque:(BOOL)opaque {
+  [super setOpaque:opaque];
+  [self postOrdered];
+}
+- (void)setIgnoresMouseEvents:(BOOL)ignores {
+  [super setIgnoresMouseEvents:ignores];
+  [self postOrdered];
+}
+- (void)postOrdered {
   [NSNotificationCenter.defaultCenter
       postNotificationName:shaar::windows_tabs::kPageHostWindowOrderedNotification
                     object:self];

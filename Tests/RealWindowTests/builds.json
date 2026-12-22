@@ -347,7 +347,14 @@
       "Control-Tab after closing a tab / after the last used tab is closed, the one before it is next": "#4086",
       "departure to an app that goes fullscreen after 0 ms / returning closes it (round n)": "#4039",
       "departure to an app that goes fullscreen after 500 ms / returning closes it (round n)": "#4039",
-      "departure to an app that goes fullscreen, with Stage Manager / returning closes it (round n)": "#4039"
+      "departure to an app that goes fullscreen, with Stage Manager / returning closes it (round n)": "#4039",
+      "departure another app, as the clip starts again / leaving opens picture-in-picture (round n)": "#4135",
+      "departure another app, as the clip starts again / it stays open and keeps playing (round n)": "#4135",
+      "departure another app, as the clip starts again / the floating video is drawn on the screen (round n)": "#4135",
+      "departure another Space that closes, as the clip starts again / leaving opens picture-in-picture (round n)": "#4135",
+      "departure another Space that closes, as the clip starts again / it stays open and keeps playing (round n)": "#4135",
+      "departure another Space that closes, as the clip starts again / returning closes it (round n)": "#4039",
+      "departure to an app that goes fullscreen after 200 ms / returning closes it (round n)": "#4039"
     }
   },
   "candidate": {

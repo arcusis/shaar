@@ -102,6 +102,23 @@
   }
 
   extension NSView {
+    /// What VoiceOver would say, in its order. SwiftUI prepares it only if somebody listens.
+    fileprivate var spokenTexts: [String] {
+      let listens = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
+      NSApp.accessibilitySetValue(true, forAttribute: listens)
+      defer { NSApp.accessibilitySetValue(false, forAttribute: listens) }
+      return Self.spokenTexts(of: self)
+    }
+
+    private static func spokenTexts(of element: Any) -> [String] {
+      guard let element = element as? NSObject else { return [] }
+      func ask(_ name: String) -> Any? {
+        element.responds(to: Selector((name))) ? element.value(forKey: name) : nil
+      }
+      let own = ["accessibilityLabel", "accessibilityValue"].compactMap { ask($0) as? String }
+      return own + (ask("accessibilityChildren") as? [Any] ?? []).flatMap(spokenTexts)
+    }
+
     fileprivate var firstScrollView: NSScrollView? {
       self as? NSScrollView ?? subviews.lazy.compactMap(\.firstScrollView).first
     }
@@ -273,7 +290,7 @@
       #expect(question.decisions.isEmpty)
       #expect(!question.model.isReady)
       #expect(!question.model.canBeAllowed)
-      #expect(question.model.obstacle == .tooLong(4_999))
+      #expect(question.model.obstacle == .tooLong(5_000))
       let corner = NSSize(width: 100, height: 50)
       let other = shown()
       other.layOut()
@@ -595,6 +612,15 @@
           .fill, .send, target: AgentActionTarget(role: "textbox", label: "Message", text: "")),
       ]
       for request in more { #expect(height(request) > alone + 10, "\(request)") }
+    }
+
+    /// Nobody who listens hears where a frame begins.
+    @Test func whatIsForeignIsReadOutAsSuch() throws {
+      let question = shown(.action(Samples.action(target: .init(role: "button", label: "Wire it"))))
+      question.layOut()
+      let texts = try #require(question.window.contentView).spokenTexts
+      #expect(texts.contains("Not from Shaar: \u{2068}Wire it\u{2069}"), "\(texts)")
+      #expect(!texts.contains("Wire it"))
     }
 
     @Test func theSizeOfAFileKeepsItsOrder() {

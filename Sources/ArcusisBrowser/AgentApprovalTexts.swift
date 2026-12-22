@@ -291,7 +291,7 @@
           target.surroundings?.kind == .dialog ? "In the dialog" : "In the row",
           target.surroundings?.text
         ),
-        ("Name of the list", request.list?.listName),
+        ("Name of the list", request.listName),
         ("Key to press", target.key),
         ("Text to enter", target.text),
         ("Save as", request.savePath),
@@ -310,6 +310,13 @@
       }
     }
 
+    /// What Shaar has to say about the texts above.
+    func remarks(_ request: AgentSensitiveActionRequest) -> [String] {
+      [
+        longerText(request), untitledText(request), missingText(request), unseenText(request),
+      ].compactMap(\.self)
+    }
+
     /// Why there is no text to see although one would be entered.
     func missingText(_ request: AgentSensitiveActionRequest) -> String? {
       if request.hidesText {
@@ -320,6 +327,29 @@
       guard request.target.hasBlankText else { return nil }
       return ShellL10n.string(
         "The text is empty, or nothing of it can be seen.", language: language)
+    }
+
+    func longerText(_ request: AgentSensitiveActionRequest) -> String? {
+      guard let surroundings = request.target.surroundings, surroundings.isLonger else {
+        return nil
+      }
+      return surroundings.kind == .row
+        ? ShellL10n.string("This row is longer than what is shown here.", language: language)
+        : ShellL10n.string("This dialog is longer than what is shown here.", language: language)
+    }
+
+    func untitledText(_ request: AgentSensitiveActionRequest) -> String? {
+      guard request.target.surroundings?.isInUntitledArticle == true else { return nil }
+      return ShellL10n.string(
+        "The entry around it has no title. Look at the page to see which one it is.",
+        language: language)
+    }
+
+    /// What is typed although nobody sees it in the text above.
+    func unseenText(_ request: AgentSensitiveActionRequest) -> String? {
+      guard let count = request.target.entered?.unseen, count > 0 else { return nil }
+      return ShellL10n.plural(
+        "%d characters in this text can't be seen.", count: count, language: language)
     }
 
     func leadsTo(_ request: AgentSensitiveActionRequest) -> String {
@@ -352,7 +382,7 @@
         return ShellL10n.string("Applies once, and only to this.", language: language)
       }
       return ShellL10n.format(
-        "Applies to every list with this name on %@ until Shaar quits. Anything else still asks.",
+        "Applies to every list with this name on %@ until Shaar quits. Numbers in the name do not count. Anything else still asks.",
         AgentShownAddress(URL(string: list.site), isComplete: false).site ?? list.site,
         language: language)
     }

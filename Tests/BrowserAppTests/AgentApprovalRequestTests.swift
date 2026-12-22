@@ -196,7 +196,7 @@
       #expect(
         plain(english.scope(list))
           == "Applies to every list with this name on mail.example.test until Shaar quits. "
-          + "Anything else still asks.")
+          + "Numbers in the name do not count. Anything else still asks.")
       #expect(english.allow(.action(list)) == "Allow")
     }
 
@@ -283,7 +283,7 @@
       let target = AgentActionTarget(role: "textbox", text: long)
       #expect(Samples.action(.fill, .send, target: target).missing == 20_000)
       let named = AgentActionTarget(label: long, in: AgentTargetSurroundings(.row, "b" + long))
-      #expect(Samples.action(target: named).missing == 2 * (40_000 - 4_096) + 1)
+      #expect(Samples.action(target: named).missing == 40_000 - 4_096)
       let address = "https://other.example.test/" + long
       #expect(Samples.action(.open, .crossOriginNav, url: address).missing == 40_001 - 32_768)
       #expect(Samples.action(leadsTo: address).missing == 40_001 - 32_768)
@@ -304,6 +304,136 @@
         #expect(english.missingText(request) == "The text is empty, or nothing of it can be seen.")
       }
       #expect(english.missingText(Samples.action(.fill)) == nil)
+    }
+
+    /// They are typed all the same, so the question says how many there are.
+    @Test(arguments: [
+      ("plain text, שָׁלוֹם", 0), ("a\u{200B}b", 1), ("a\u{E0041}\u{E0042}", 2), ("a\u{2800}", 1),
+      ("a\u{202E}b\u{202C}", 2), ("שלום\u{200F}!", 1), ("👩\u{200D}💻", 1), ("می\u{200C}خواهم", 1),
+      ("a\u{0}\u{8}", 2), ("a" + String(repeating: "\u{301}", count: 5), 0),
+      ("one\ntwo\tthree\r\n", 0), ("\u{200B}", 1), ("x\u{200B}\ny\u{200B}", 2),
+    ])
+    func whatCannotBeSeenIsCounted(text: String, count: Int) {
+      let request = Samples.action(.fill, target: AgentActionTarget(text: text))
+      #expect(request.target.entered?.unseen == count)
+      let sentence = english.unseenText(request)
+      switch count {
+      case 0: #expect(sentence == nil)
+      case 1: #expect(sentence == "One character in this text can't be seen.")
+      default: #expect(sentence == "\(count) characters in this text can't be seen.")
+      }
+    }
+
+    /// Quotation marks change what a command or a formula does.
+    @Test(arguments: [
+      "rm \"a b\"", "a''b", "“x” ״x״ `x`", "  two  words ", "5′ 6″", "می\u{200C}خواهم",
+      "👩\u{200D}💻 ❤\u{FE0F}",
+      "a" + String(repeating: "\u{301}", count: 5), "a\u{A0}b",
+    ])
+    func aTextToEnterIsShownExactly(text: String) {
+      let request = Samples.action(.fill, target: AgentActionTarget(text: text))
+      #expect(request.target.text.map { Array($0.unicodeScalars) } == Array(text.unicodeScalars))
+      #expect(request.missing == 0)
+    }
+
+    @Test func aTabIsShownAsASign() {
+      #expect(AgentActionTarget(text: "\ta\t\tb").text == "⇥a⇥⇥b")
+    }
+
+    /// They look like nothing and can carry a whole message.
+    @Test func tagLettersCanOnlyBeRefused() {
+      func missing(_ text: String) -> Int {
+        Samples.action(.fill, target: AgentActionTarget(text: text)).missing
+      }
+      func tags(_ word: String) -> String {
+        String(
+          String.UnicodeScalarView(word.unicodeScalars.compactMap { .init(0xE0000 + $0.value) }))
+      }
+      let end = "\u{E007F}"
+      #expect(missing("Hi" + tags("code")) == 4)
+      #expect(missing("\u{1F3F4}" + tags("gbsct") + end) == 0)
+      #expect(missing("\u{1F3F4}" + tags("code") + end) == 5)
+      #expect(missing("\u{1F3F4}" + tags("gbsct") + end + tags("x")) > 0)
+      #expect(missing("Hi\u{200B}\u{202E}") == 0)
+    }
+
+    /// One letter with thousands of marks is still one letter for Swift.
+    @Test func marksCountForTheLengthToo() {
+      let text = "a" + String(repeating: "\u{301}", count: 20_000)
+      #expect(Samples.action(.fill, target: AgentActionTarget(text: text)).missing == 1)
+    }
+
+    /// The page chooses the name of a list.
+    @Test func theNameOfAListIsForeignText() throws {
+      func request(_ name: String) -> AgentSensitiveActionRequest {
+        let list = AgentListItems(site: "https://mail.example.test", kind: .row, listName: name)
+        return Samples.action(.click, .openListItem, list: list)
+      }
+      let long = request(String(repeating: "word ", count: 5_000))
+      #expect(long.missing == 24_999 - 4_096)
+      #expect(long.listName?.count == 4_097)
+      let piled = request("Inbox" + String(repeating: "\u{903}", count: 40))
+      #expect((piled.listName?.unicodeScalars.count ?? 99) < 10)
+      #expect(piled.missing == 0)
+      #expect(english.scope(request("Folder 1")).contains("Numbers in the name do not count."))
+      // Nobody can say yes to a name that cannot be seen.
+      #expect(!request("\u{3164}").coversAList)
+    }
+
+    /// Such a name could carry something to the other site, and the question does not show it.
+    @Test func aUserNameInAnAddressIsCounted() {
+      let address = "https://code-123456:pw@other.example.test/a"
+      #expect(Samples.action(leadsTo: address).missing == 13)
+      #expect(Samples.action(.open, .crossOriginNav, url: address).missing == 13)
+      #expect(Samples.action(leadsTo: "https://other.example.test/a@b").missing == 0)
+      #expect(Samples.action(url: address).missing == 0)
+    }
+
+    /// A yes covers the button and not the row, so a long row is no reason to refuse.
+    @Test func aRowThatIsTooLongIsNamedAsSuch() {
+      func request(_ kind: AgentTargetSurroundings.Kind, _ count: Int)
+        -> AgentSensitiveActionRequest
+      {
+        let text = String(repeating: "a", count: count)
+        return Samples.action(
+          target: AgentActionTarget(label: "Delete", in: AgentTargetSurroundings(kind, text)))
+      }
+      #expect(english.remarks(request(.row, 4_096)).isEmpty)
+      let row = request(.row, 4_097)
+      #expect(row.missing == 0)
+      #expect(row.target.surroundings?.text == String(repeating: "a", count: 4_096) + "…")
+      #expect(english.remarks(row) == ["This row is longer than what is shown here."])
+      #expect(
+        english.remarks(request(.dialog, 5_000))
+          == ["This dialog is longer than what is shown here."])
+    }
+
+    /// "report.pdf" alone does not say which mail it belongs to.
+    @Test func anArticleWithoutATitleIsNamedAsSuch() {
+      let sentence = "The entry around it has no title. Look at the page to see which one it is."
+      for text in ["report.pdf", "Delete", nil] {
+        let around = AgentTargetSurroundings(.row, text, isInUntitledArticle: true)
+        let request = Samples.action(target: AgentActionTarget(label: "Delete", in: around))
+        #expect(english.remarks(request) == [sentence])
+        #expect(request.missing == 0)
+      }
+      let named = AgentActionTarget(
+        label: "Delete", in: AgentTargetSurroundings(.row, "report.pdf"))
+      #expect(english.remarks(Samples.action(target: named)).isEmpty)
+      #expect(AgentTargetSurroundings(.row, nil) == nil)
+    }
+
+    /// A page draws them, so they are no less part of the text than the rest.
+    @Test func wordsInACommandForATerminalAreShown() {
+      let text = "Hello\u{1B}]0;pay 500\u{7} world\u{9B}31m"
+      let target = AgentActionTarget(label: text, text: text)
+      #expect(target.text == "Hello]0;pay 500 world31m" && target.label == target.text)
+      #expect(target.entered?.unseen == 3)
+    }
+
+    @Test func spacesOfATextStayAsTheyAre() {
+      #expect(AgentActionTarget(text: "  a   b\u{A0}c ").text == "  a   b\u{A0}c ")
+      #expect(AgentActionTarget(label: "  a   b\n c ").label == "a b c")
     }
 
     /// A password belongs on no screen.
@@ -465,6 +595,10 @@
         texts.profile(Samples.profile), texts.profileReach,
         texts.globalExtensions([nil])?.caption ?? "",
         texts.globalExtensions([nil])?.lines.first ?? "", texts.tab("x").caption,
+        texts.untitledText(
+          Samples.action(
+            target: .init(in: AgentTargetSurroundings(.row, nil, isInUntitledArticle: true))))
+          ?? "",
         texts.lookFirst, texts.readOut("x"), texts.title(Samples.action(url: "about:blank")),
         texts.file(AgentApprovalFileItem(path: "/x", byteSize: 1)).caption,
         texts.leadsTo(Samples.action(leadsTo: "https://other.example.test/")),
@@ -473,6 +607,14 @@
           Samples.action(.fill, .credentialOrPayment, target: AgentActionTarget(text: "x"))) ?? "",
         texts.missingText(Samples.action(.fill, target: AgentActionTarget(text: ""))) ?? "",
       ]
+      all += [AgentTargetSurroundings.Kind.row, .dialog].map {
+        let around = AgentTargetSurroundings($0, String(repeating: "x", count: 5_000))
+        return texts.longerText(Samples.action(target: AgentActionTarget(in: around))) ?? ""
+      }
+      all += (1...3).map {
+        let text = String(repeating: "\u{200B}", count: $0)
+        return texts.unseenText(Samples.action(.fill, target: AgentActionTarget(text: text))) ?? ""
+      }
       let obstacles: [AgentApprovalModel.Obstacle] = [
         .notInFront, .notInFullView, .endNotSeen, .pageNotSeen, .pageHidden, .tooLong(1),
         .tooLong(2), .tooLong(3), .covered(.app("x")), .covered(.shaar), .covered(.unknown),

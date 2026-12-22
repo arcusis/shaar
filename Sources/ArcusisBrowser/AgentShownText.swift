@@ -28,31 +28,28 @@
 
     /// `nil` if nothing visible is left. A text that is cut ends in "…".
     static func clean(_ raw: String?, limit: Int = 120) -> String? {
-      // A letter with its marks takes at most 12 bytes. The rest is room for the cut.
-      guard let text = readable(raw, maxBytes: (limit + 1) * 12) else { return nil }
+      guard let text = readable(raw) else { return nil }
       guard text.count > limit else { return text }
       return text.prefix(limit - 1).trimmingCharacters(in: .whitespaces) + "…"
     }
 
-    fileprivate static func readable(_ raw: String?, maxBytes: Int = .max) -> String? {
-      guard let raw else { return nil }
-      let label = AgentStringSanitizer.sanitizeLabel(raw, maxUTF8Bytes: maxBytes)
-      let text = visible(label).trimmingCharacters(in: .whitespaces)
-      return text.isEmpty ? nil : text
+    fileprivate static func readable(_ raw: String?) -> String? {
+      let words = raw.map { visible($0).split(separator: " ") } ?? []
+      return words.isEmpty ? nil : words.joined(separator: " ")
     }
 
+    /// What can be seen of a text. Nothing else is left out: a page shows the rest of a command for
+    /// a terminal like any other text.
+    ///
     /// Our own sentences put some names between quotation marks, so a foreign text has none. Marks
     /// that are piled up on one letter could cover the lines around it.
-    private static func visible(_ text: String) -> String {
+    private static func visible(_ raw: String) -> String {
       var result = String.UnicodeScalarView()
       var marks = marksPerLetter
-      for scalar in text.unicodeScalars where !hasNoShape(scalar) {
-        if isMark(scalar) {
-          guard marks < marksPerLetter else { continue }
-          marks += 1
-        } else {
-          marks = scalar == " " ? marksPerLetter : 0
-        }
+      for raw in raw.unicodeScalars {
+        let scalar = raw.properties.isWhitespace ? " " : raw
+        guard !hasNoShape(scalar), !isMark(scalar) || marks < marksPerLetter else { continue }
+        if isMark(scalar) { marks += 1 } else { marks = scalar == " " ? marksPerLetter : 0 }
         let shown = quotationMarks.contains(scalar) ? "'" : scalar
         if apostrophes.contains(shown), let last = result.last, apostrophes.contains(last) {
           continue
@@ -62,8 +59,11 @@
       return String(result)
     }
 
-    private static func hasNoShape(_ scalar: Unicode.Scalar) -> Bool {
-      if scalar == "\u{FFFC}" || scalar.properties.isDefaultIgnorableCodePoint { return true }
+    fileprivate static func hasNoShape(_ scalar: Unicode.Scalar) -> Bool {
+      if ["\u{2800}", "\u{FFFC}"].contains(scalar) || scalar.properties.isDefaultIgnorableCodePoint
+      {
+        return true
+      }
       switch scalar.properties.generalCategory {
       case .control, .format, .surrogate, .privateUse, .unassigned: return true
       default: return false
@@ -87,20 +87,69 @@
 
     /// `nil` if nothing visible is left.
     init?(_ raw: String?, limit: Int = 4_096) {
-      self.init(shown: AgentShownText.readable(raw), limit: limit)
-    }
-
-    /// A text that would be entered. Its line breaks are shown, because one can send a message.
-    init?(entered raw: String?, limit: Int = 20_000) {
-      let lines = raw?.split(omittingEmptySubsequences: false) { $0.isNewline }
-        .map { AgentShownText.readable(String($0)) ?? "" }
-      self.init(shown: lines?.joined(separator: "↵\n"), limit: limit)
-    }
-
-    private init?(shown: String?, limit: Int) {
-      guard let shown, !shown.isEmpty else { return nil }
+      guard let shown = AgentShownText.readable(raw) else { return nil }
       missing = max(0, shown.count - limit)
       text = missing == 0 ? shown : shown.prefix(limit) + "…"
+    }
+  }
+
+  /// A text that would be entered, exactly as it would be. It has a frame of its own, so its marks
+  /// can stay. Line breaks and tabs are shown as signs, because one can send a message.
+  struct AgentEnteredText: Equatable, Sendable {
+    private static let limit = 20_000
+    /// They change how the letters beside them look.
+    private static let joiners: Set<Unicode.Scalar> = [
+      "\u{200C}", "\u{200D}", "\u{FE0E}", "\u{FE0F}",
+    ]
+    /// England, Scotland and Wales. Only here "tag" letters belong to something that is drawn.
+    private static let flags: Set<Character> = [
+      "\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}",
+      "\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}",
+      "\u{1F3F4}\u{E0067}\u{E0062}\u{E0077}\u{E006C}\u{E0073}\u{E007F}",
+    ]
+
+    /// `nil` if nothing of it can be seen.
+    let text: String?
+    /// How much is not shown and could tell somebody else something. Then only a no is possible.
+    let missing: Int
+    /// How many characters would be entered without being seen. Emoji and some languages need
+    /// such characters, so they are no reason to refuse.
+    let unseen: Int
+
+    init(_ raw: String) {
+      var shown = String.UnicodeScalarView()
+      var (unseen, tags) = (0, 0)
+      for character in raw {
+        if let sign = Self.sign(for: character) {
+          shown += sign.unicodeScalars
+          continue
+        }
+        let isFlag = Self.flags.contains(character)
+        for scalar in character.unicodeScalars {
+          if AgentShownText.hasNoShape(scalar) {
+            unseen += 1
+            if Self.isTag(scalar), !isFlag { tags += 1 }
+            guard isFlag || Self.joiners.contains(scalar) else { continue }
+          }
+          shown.append(scalar)
+        }
+      }
+      let isBlank = shown.allSatisfy {
+        $0.properties.isWhitespace || AgentShownText.hasNoShape($0)
+      }
+      let rest = max(0, shown.count - Self.limit)
+      text = isBlank ? nil : String(shown.dropLast(rest)) + (rest > 0 ? "…" : "")
+      missing = rest + tags
+      self.unseen = unseen
+    }
+
+    private static func sign(for character: Character) -> String? {
+      if character.isNewline { return "↵\n" }
+      return character == "\t" ? "⇥" : nil
+    }
+
+    private static func isTag(_ scalar: Unicode.Scalar) -> Bool {
+      (0xE0000...0xE007F).contains(scalar.value)
     }
   }
 
@@ -127,7 +176,8 @@
     /// written as "xn--", because some of them look like ours. `nil` if there is no host.
     let site: String?
     let rest: String?
-    /// How many letters of an address that would be opened are not shown.
+    /// How many letters of an address that would be opened are not shown. A user name or a password
+    /// in it is one reason: it could carry something away.
     let missing: Int
 
     /// - Parameter isComplete: An address that would be opened is shown as a whole, because it can
@@ -146,7 +196,9 @@
         site == nil ? url?.absoluteString : Self.path(of: parts, withTheEnd: true),
         limit: AgentURLPolicy.maxURLLength)
       rest = whole?.text
-      missing = whole?.missing ?? 0
+      missing =
+        (whole?.missing ?? 0) + (parts?.percentEncodedUser?.count ?? 0)
+        + (parts?.percentEncodedPassword?.count ?? 0)
     }
 
     private static func site(of parts: URLComponents?, _ host: String) -> String {

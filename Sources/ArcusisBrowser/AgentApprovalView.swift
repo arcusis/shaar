@@ -269,7 +269,7 @@
         Text(texts.lookFirst).font(.callout).foregroundStyle(.secondary)
       }
       AgentForeignList(names: texts.content(request), texts: texts)
-      texts.missingText(request).map {
+      ForEach(texts.remarks(request), id: \.self) {
         Text($0).font(.callout).fixedSize(horizontal: false, vertical: true)
       }
       if !request.files.isEmpty {
@@ -406,7 +406,8 @@
       .padding(.horizontal, 8)
       .padding(.vertical, 5)
       .frame(maxWidth: .infinity, alignment: .leading)
-      .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 5))
+      .background(Color(nsColor: .textBackgroundColor))
+      .clipShape(RoundedRectangle(cornerRadius: 5))
       .overlay(
         RoundedRectangle(cornerRadius: 5).strokeBorder(Color(nsColor: .separatorColor))
       )

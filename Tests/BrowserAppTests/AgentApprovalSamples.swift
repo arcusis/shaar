@@ -181,6 +181,25 @@
       ),
       ("23-too-long", tooLong),
       (
+        "25-characters-without-a-shape",
+        .action(
+          action(
+            .fill, .send,
+            target: AgentActionTarget(
+              role: "textbox", label: "Message",
+              text: "say \"Hi\"\n\t\tsee  you \u{200B}at 10:00\u{202E}"))
+        )
+      ),
+      (
+        "26-article-without-a-title",
+        .action(
+          action(
+            .click, .delete,
+            target: AgentActionTarget(
+              role: "button", label: "Delete",
+              in: AgentTargetSurroundings(.row, "report.pdf, 2 MB", isInUntitledArticle: true))))
+      ),
+      (
         "8-files",
         .action(
           action(

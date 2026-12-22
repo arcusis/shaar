@@ -24,7 +24,13 @@ extension WebKitPage: WKNavigationDelegate {
       if concernsUser { delegate?.pageBlockedExternalLink(self) }
       return .cancel
     }
-    return action.shouldPerformDownload ? .download : .allow
+    if action.shouldPerformDownload { return .download }
+    if let address = action.request.url, action.targetFrame?.isMainFrame == true,
+      delegate?.page(self, handsOver: address) == true
+    {
+      return .cancel
+    }
+    return .allow
   }
 
   func webView(

@@ -56,14 +56,21 @@ public struct PageEngineRules: Equatable, Sendable {
   public var choices: PageEngineChoices
   /// Whether the built-in list counts. The user's own picks always do.
   public var usesList: Bool
+  /// Whether WebKit may open plain http addresses. Only Chromium has Shaar's question about them.
+  public var allowsPlainHTTP: Bool
 
-  public init(choices: PageEngineChoices = PageEngineChoices(), usesList: Bool = true) {
+  public init(
+    choices: PageEngineChoices = PageEngineChoices(), usesList: Bool = true,
+    allowsPlainHTTP: Bool = true
+  ) {
     self.choices = choices
     self.usesList = usesList
+    self.allowsPlainHTTP = allowsPlainHTTP
   }
 
   public func engine(for url: URL, navigation: PageNavigation = .openedByShaar) -> PageEngine {
-    switch navigation {
+    if !allowsPlainHTTP, url.scheme?.lowercased() == "http" { return .chromium }
+    return switch navigation {
     case .openedByShaar, .byPage(in: .chromium): siteEngine(for: url)
     // Sign-in passes through other sites and has to come back to the same cookies.
     case .byPage(in: .webKit): .webKit

@@ -20,8 +20,9 @@ Only the usual port counts as a player. The address's real host decides, never t
 `BrowserEngineChoice.swift` applies the rules in ordinary browser windows. Private windows stay in Chromium for now. The small window for links from other apps and account sign-in windows always use it: they create their `WebKitTabs` without `isEnabled`.
 
 - **Shaar opens the address.** A new, restored, reopened, duplicated or moved tab is given its engine when `reconcile()` opens its page. An address typed or chosen in an open tab can change the engine of that tab.
-- **A page goes there itself.** WebKit pages stay in WebKit. A Chromium page moves only as described below.
+- **A page goes there itself.** WebKit pages stay in WebKit, except for plain http. A Chromium page moves only as described below.
 - **Changing** keeps the tab with its place, folder, split and pin, and replaces its page. A Chromium page may first ask "Leave this page?"; if the user stays, nothing changes. WebKit has no such question in its public interface.
+- **Plain http** stays out of WebKit while the profile requires secure connections. Only Chromium shows Shaar's question about an insecure page; WebKit would end on an empty page. When a WebKit page links, redirects or opens a popup to a plain address, that tab goes to Chromium with the address, without what a form sent. It then stays there until Shaar opens an address in it, because Chromium may turn the address into https again.
 - **Back** crosses the change once: it opens the page before the change again. Anything older in the other engine is lost, and then Back is disabled.
 
 ### Links in Chromium

@@ -17,6 +17,8 @@ enum WebKitPageFailure: String {
 protocol WebKitPageDelegate: AnyObject {
   /// The address, title, loading state, history or capture state changed.
   func pageChanged(_ page: WebKitPage)
+  /// Whether another engine takes the tab to open this address. The page is closed then.
+  func page(_ page: WebKitPage, handsOver address: URL) -> Bool
   func pageCommittedDocument(_ page: WebKitPage)
   func page(_ page: WebKitPage, failed failure: WebKitPageFailure)
   func page(
@@ -74,6 +76,10 @@ final class WebKitPage: NSObject {
   /// The address of what the tab shows. It outlives the page's process.
   var address: URL { failedAddress ?? requested?.address ?? pageAddress }
   var title: String { failedAddress == nil ? view.title ?? "" : "" }
+  /// The web page that Back returns to when the tab leaves this one, whatever loads now.
+  var addressOnScreen: URL? {
+    view.backForwardList.currentItem.map(\.url).flatMap { NavigationInput.isWebURL($0) ? $0 : nil }
+  }
   var canGoBack: Bool { coversEarlierPage || view.canGoBack }
   var canGoForward: Bool { view.canGoForward }
   var isLoading: Bool { view.isLoading && stopped == nil }

@@ -39,7 +39,8 @@ extension BrowserPreferencesStore {
   func pageEngineRules(for profileID: UUID) -> PageEngineRules {
     PageEngineRules(
       choices: pageEngineChoices(for: profileID),
-      usesList: webKit.opensListedSites && !preservesExistingFile)
+      usesList: webKit.opensListedSites && !preservesExistingFile,
+      allowsPlainHTTP: !httpsOnlyModeEnabled(for: profileID))
   }
 
   func pageEngineChoices(for profileID: UUID) -> PageEngineChoices {

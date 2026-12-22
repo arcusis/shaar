@@ -46,7 +46,7 @@ final class WebKitTabs {
       pages[id] == nil,
       !engine.liveTabs.contains(id), NavigationInput.isWebURL(address)
     else { return false }
-    let secureOnly = engine.store?.preferences.httpsOnlyChoice(for: profileID) ?? true
+    let secureOnly = engine.store?.preferences.httpsOnlyModeEnabled(for: profileID) ?? true
     let configuration = WebKitPageSetup.configuration(
       store: stores.store(forProfile: profileID), secureConnectionsOnly: secureOnly)
     let page = WebKitPage(
@@ -120,6 +120,10 @@ extension WebKitTabs: WebKitPageDelegate {
   func pageCommittedDocument(_ page: WebKitPage) {
     refuseRequests(from: page.tabID)
     engine?.webKitPageCommitted(page)
+  }
+
+  func page(_ page: WebKitPage, handsOver address: URL) -> Bool {
+    engine?.takePlainLoad(of: address, from: page) ?? false
   }
 
   func page(_ page: WebKitPage, failed failure: WebKitPageFailure) {

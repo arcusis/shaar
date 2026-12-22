@@ -168,6 +168,25 @@ import Testing
     #expect(choices == PageEngineChoices())
   }
 
+  // MARK: Plain http
+
+  /// Only Chromium asks before it opens an insecure page.
+  @Test(arguments: [
+    PageNavigation.openedByShaar, .byPage(in: .chromium), .byPage(in: .webKit),
+    .formSubmission(in: .webKit), .popup(openerIn: .webKit),
+  ])
+  func plainAddressesNeedChromiumWhereSecureOnesAreRequired(_ way: PageNavigation) throws {
+    let choices = try choices([("https://video.example/", .webKit)])
+    let strict = PageEngineRules(choices: choices, allowsPlainHTTP: false)
+    for host in ["www.netflix.com", "video.example"] {
+      let plain = try #require(URL(string: "HTTP://\(host)/"))
+      let secure = try #require(URL(string: "https://\(host)/"))
+      #expect(strict.engine(for: plain, navigation: way) == .chromium)
+      #expect(strict.engine(for: secure, navigation: way) == .webKit)
+      #expect(PageEngineRules(choices: choices).engine(for: plain, navigation: way) == .webKit)
+    }
+  }
+
   // MARK: Navigation
 
   private let player = URL(string: "https://www.netflix.com/")!

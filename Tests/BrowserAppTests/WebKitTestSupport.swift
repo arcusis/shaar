@@ -8,6 +8,7 @@ import Foundation
 import Network
 import Testing
 import WebKit
+import os
 
 @testable import ArcusisBrowser
 
@@ -162,16 +163,19 @@ class WebKitTestRuntime: ARCChromiumRuntime {
 final class LoopbackFileServer: Sendable {
   static let body = Data(repeating: 0x61, count: 4_000_000)
   private let listener: NWListener
+  /// The request for `/moved`, which waits for `redirect()`.
+  private let moving = OSAllocatedUnfairLock<NWConnection?>(initialState: nil)
 
   init() throws {
     listener = try NWListener(using: .tcp, on: .any)
-    listener.newConnectionHandler = { connection in
+    listener.newConnectionHandler = { [moving] connection in
       connection.start(queue: .global())
       connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { data, _, _, _ in
         // A slow site: the connection stays open without an answer.
         let path = String(decoding: data ?? Data(), as: UTF8.self).split(separator: " ").dropFirst()
           .first
         guard path?.hasSuffix("/silent") != true else { return }
+        if path == "/moved" { return moving.withLock { $0 = connection } }
         Self.answer(String(decoding: data ?? Data(), as: UTF8.self), on: connection)
       }
     }
@@ -183,6 +187,14 @@ final class LoopbackFileServer: Sendable {
   @MainActor func url() async throws -> URL {
     try await waitUntil("The server starts") { listener.port?.rawValue ?? 0 != 0 }
     return try #require(URL(string: "http://127.0.0.1:\(listener.port!.rawValue)/file"))
+  }
+
+  var wasAskedToMove: Bool { moving.withLock { $0 != nil } }
+
+  /// Sends the request for `/moved` on to `/page`.
+  func redirect() {
+    let head = "HTTP/1.1 302 Found\r\nLocation: /page\r\nContent-Length: 0\r\n\r\n"
+    moving.withLock { $0 }?.send(content: Data(head.utf8), completion: .contentProcessed { _ in })
   }
 
   private static func answer(_ request: String, on connection: NWConnection) {

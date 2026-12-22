@@ -18,6 +18,9 @@ struct TabEngineState {
   var earlier: URL?
   /// Whether the Chromium page has a page of its own to go back to.
   var pageCanGoBack = false
+  /// A WebKit page led to a plain http address. Chromium may turn that into https, which must not
+  /// move the tab back, or two engines could send it back and forth.
+  var staysInChromium = false
   var move: Move?
   /// The question "Leave this page?" that Chromium asks before the move.
   var leaveDialogID: String?
@@ -82,7 +85,8 @@ extension BrowserEngine {
     // A page that is already closing cannot load anything, so it is replaced in any case.
     let isClosing = tabEngines[id]?.move != nil
     guard isClosing || engine == .webKit, liveTabs.contains(id) else {
-      tabEngines[id, default: .init()].visit.shaarOpensAddress()
+      tabEngines[id, default: .init()].staysInChromium = false
+      tabEngines[id]?.visit.shaarOpensAddress()
       return false
     }
     leaveChromium(id, address: address, earlier: earlier)
@@ -133,6 +137,19 @@ extension BrowserEngine {
     reconcile()
   }
 
+  /// Gives the tab to Chromium when its WebKit page leads to an address that only Chromium opens.
+  /// The address opens there like a typed one, without anything that a form sent.
+  func takePlainLoad(of address: URL, from page: WebKitPage) -> Bool {
+    let id = page.tabID
+    let rules = pageEngineRules(for: page.profileID)
+    guard webKitTabs.page(id) === page,
+      rules.engine(for: address, navigation: .byPage(in: .webKit)) == .chromium
+    else { return false }
+    moveToChromium(id, address: address, earlier: page.addressOnScreen ?? tabEngines[id]?.earlier)
+    tabEngines[id]?.staysInChromium = true
+    return true
+  }
+
   // MARK: Back
 
   func canGoBack(_ id: UUID, inPage: Bool) -> Bool { inPage || tabEngines[id]?.earlier != nil }
@@ -181,7 +198,8 @@ extension BrowserEngine {
   /// The facts of this moment. The page can change while it answers.
   private func mayMoveByItself(_ id: UUID, profileID: UUID, documentID: UUID?) -> Bool {
     guard !isClosed, !runtime.isQuitting, liveTabs.contains(id), let state = tabEngines[id],
-      state.move == nil, documentID != nil, pages[id]?.documentID == documentID,
+      state.move == nil, !state.staysInChromium, documentID != nil,
+      pages[id]?.documentID == documentID,
       store?.session.profileID(forTabID: id) == profileID,
       store?.session.page(forTabID: id)?.tab.url == state.visit.address
     else { return false }

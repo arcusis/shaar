@@ -182,6 +182,113 @@ struct PageEngineChoiceTests {
     }
   }
 
+  // MARK: Plain http
+
+  private static let plain = URL(string: "http://player.example/plain")!
+
+  @Test func aPlainAddressOpensInChromiumWhileSecureOnesAreRequired() async throws {
+    let (saved, savedRuntime) = try await fixture(at: Self.plain)
+    #expect(!isInWebKit(saved))
+    #expect(savedRuntime.opened == [saved.tab.id.uuidString])
+
+    let (fixture, runtime) = try await fixture()
+    #expect(fixture.engine.navigateCurrentPage(to: Self.plain))
+    #expect(runtime.navigated == [Self.plain.absoluteString])
+    #expect(runtime.closed.isEmpty)
+    #expect(fixture.engine.engineNotices.isEmpty)
+
+    fixture.store.preferences.setHttpsOnlyMode(false, for: fixture.profileID)
+    #expect(fixture.engine.navigateCurrentPage(to: Self.plain))
+    #expect(try await waitForWebKit(fixture).address == Self.plain)
+  }
+
+  @Test func aPlainAddressThatChromiumMakesSecureStillReachesWebKit() async throws {
+    let (fixture, runtime) = try await fixture()
+    #expect(fixture.engine.navigateCurrentPage(to: Self.plain))
+    runtime.report(fixture.tab.id, Self.player, commits: true)
+    #expect(try await waitForWebKit(fixture).address == Self.player)
+  }
+
+  /// Without this the tab would end on an empty page without an address.
+  @Test func aPlainLinkInWebKitMovesTheTabToChromium() async throws {
+    let (fixture, runtime) = try await fixture(at: Self.player)
+    let id = fixture.tab.id
+    let page = try await waitForWebKit(fixture)
+    try await fixture.show("<title>Player</title>", at: Self.player.absoluteString, in: page)
+    _ = try await page.view.evaluateJavaScript("location.href = '\(Self.plain)'; 0")
+    try await waitUntil("Chromium has the tab") { !isInWebKit(fixture) }
+    #expect(address(fixture) == Self.plain)
+    #expect(runtime.opened == [id.uuidString])
+    #expect(fixture.store.rendererFailures.isEmpty)
+    #expect(
+      fixture.store.session.selectedSpace.tabs.map(\.id) == [fixture.tab.id, fixture.other.id])
+
+    // Chromium found the page under https. The tab stays, or it could go back and forth for ever.
+    runtime.report(id, Self.player, commits: true)
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(runtime.questions.isEmpty)
+    #expect(fixture.engine.pages[id]?.canGoBack == true)
+    fixture.engine.goBack(id)
+    #expect(try await waitForWebKit(fixture).address == Self.player)
+  }
+
+  @Test func aTypedAddressEndsTheStayInChromium() async throws {
+    let (fixture, runtime) = try await fixture(at: Self.player)
+    let page = try await waitForWebKit(fixture)
+    #expect(fixture.engine.takePlainLoad(of: Self.plain, from: page))
+    #expect(fixture.engine.navigateCurrentPage(to: Self.ordinary))
+    runtime.report(fixture.tab.id, Self.ordinary, commits: true)
+    runtime.report(fixture.tab.id, Self.player, commits: true)
+    #expect(try await waitForWebKit(fixture).address == Self.player)
+  }
+
+  /// The setting changes while the first page still loads, because the test server has no
+  /// certificate for a secure one.
+  @Test func aRedirectToAPlainAddressMovesTheTabToChromium() async throws {
+    let server = try LoopbackFileServer()
+    let folder = try await server.url().deletingLastPathComponent()
+    let (fixture, runtime) = try await fixture()
+    fixture.store.preferences.setHttpsOnlyMode(false, for: fixture.profileID)
+    #expect(fixture.engine.navigateCurrentPage(to: folder.appending(path: "moved")))
+    try await waitUntil("The server has the request") { server.wasAskedToMove }
+    #expect(isInWebKit(fixture))
+    fixture.store.preferences.setHttpsOnlyMode(true, for: fixture.profileID)
+    server.redirect()
+    try await waitUntil("Chromium has the tab") { !isInWebKit(fixture) }
+    #expect(address(fixture) == folder.appending(path: "page"))
+    #expect(runtime.opened.last == fixture.tab.id.uuidString)
+    runtime.report(fixture.tab.id, folder.appending(path: "page"), commits: true)
+    #expect(fixture.engine.pages[fixture.tab.id]?.canGoBack == true)
+    fixture.engine.goBack(fixture.tab.id)
+    #expect(runtime.navigated == [Self.ordinary.absoluteString])
+  }
+
+  @Test func aPlainPopupOfAWebKitPageOpensInChromium() async throws {
+    let (fixture, runtime) = try await fixture(at: Self.player)
+    let page = try await waitForWebKit(fixture)
+    try await fixture.show("<title>Player</title>", at: Self.player.absoluteString, in: page)
+    _ = try await page.view.evaluateJavaScript("window.open('\(Self.plain)'); 0")
+    try await waitUntil("Chromium has the popup") { runtime.opened.count == 1 }
+    let popup = try #require(fixture.store.session.selectedPage?.tab)
+    #expect(popup.id != fixture.tab.id)
+    #expect(popup.url == Self.plain)
+    #expect(fixture.engine.webKitTabs.ids == [fixture.tab.id])
+  }
+
+  @Test func aPlainLinkStaysInWebKitWhenTheUserAllowsIt() async throws {
+    let server = try LoopbackFileServer()
+    let first = try await server.url().deletingLastPathComponent().appending(path: "page")
+    let (fixture, _) = try await fixture()
+    fixture.store.preferences.setHttpsOnlyMode(false, for: fixture.profileID)
+    #expect(fixture.engine.navigateCurrentPage(to: first))
+    let page = try await waitForWebKit(fixture)
+    try await waitUntil("The page shows") { page.addressOnScreen == first }
+    let second = first.appending(queryItems: [.init(name: "part", value: "2")])
+    _ = try await page.view.evaluateJavaScript("location.href = '\(second)'; 0")
+    try await waitUntil("The next page shows") { page.addressOnScreen == second }
+    #expect(fixture.engine.webKitTabs.page(fixture.tab.id) === page)
+  }
+
   // MARK: Links
 
   @Test func aLinkToAPlayerMovesTheTabAndBackReturns() async throws {

@@ -37,7 +37,7 @@ The workflow runs for a pull request that changes its own files, and by hand. A 
 gh workflow run real-window.yml -f scenarios=fullscreen,windows -f build=candidate -f candidate_run=<run id> -f runner=macos-26
 ```
 
-`CI required` does not wait for it. Run it with all scenarios and both builds before each release.
+`CI required` does not wait for it. A release needs a full run; see "Release gate".
 
 Some scenarios test what a newer engine brings. `NEEDS_ENGINE` in `select_runs.py` names that engine. A run of all scenarios leaves them out, and says so in a notice, until `ThirdParty/ChromiumEngine/pin.json` pins it. From then on they run without another change. A scenario that you name, or that a pull request changes alone, always runs. Before you pin the engine, run them against the last release and add what it fails to `builds.json`.
 
@@ -189,6 +189,19 @@ How often 0.3.4 failed in the first full run of the suite, to compare a later bu
 | #4039 | The same with Stage Manager on (`floating_video_cases`) | 1 of 37 |
 | #4093 | A pop-up counted as hidden while it was in front (`popup_blank_repeats`) | 21 of 100 |
 | #4093 | A pop-up stayed white (`popup_blank_repeats`) | 2 of 100 |
+
+## Release gate
+
+`release.sh --upload` needs `--real-window-run <run id>`. `scripts/real_window/release_gate.py` reads the run in two steps:
+
+- `check`, before the build. The run is a successful manual run on `production` with all scenarios and both builds, for the commit being released. The candidate's package is the one that Source checks built from that commit after the push to `production` (same SHA-256). No job and no check failed. Every check that the last release has, the candidate has too.
+- `compare`, after the build and before signing. The new bundle has the engine (the UUID that the linker sets), linker, SDK and system libraries of the tested one. `release.sh` builds its own bundle, so the released file itself is not the tested one.
+
+`verify` writes what the gate reads, `real-window-result.json`, into the artifact `verified-real-window-<run>-<attempt>`. It is kept for 30 days. The gate reads this file and not the green mark, because GitHub also accepts a skipped job.
+
+A check of the candidate that was not tested, or that is missing, stops the release unless `Tests/RealWindowTests/not_tested.json` names it with a reason, an issue, a responsible person and a last day (`until`). After that day the entry stops the release, and so does an entry that is no longer needed.
+
+To see the result without building: `bash scripts/release.sh --real-window-run <run id> --check-only`, in a checkout of the release commit.
 
 ## Evidence
 

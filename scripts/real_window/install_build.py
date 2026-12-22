@@ -31,9 +31,13 @@ def gh(*arguments: str) -> str:
     return subprocess.run(["gh", *arguments], check=True, capture_output=True, text=True).stdout
 
 
-def require_digest(file: Path, expected: str) -> None:
+def sha256(file: Path) -> str:
     with file.open("rb") as data:
-        actual = hashlib.file_digest(data, "sha256").hexdigest()
+        return hashlib.file_digest(data, "sha256").hexdigest()
+
+
+def require_digest(file: Path, expected: str) -> None:
+    actual = sha256(file)
     if actual != expected:
         raise SystemExit(f"{file.name} has SHA-256 {actual}, expected {expected}")
 
@@ -157,6 +161,7 @@ def main() -> None:
             meta = {"build": options.build, "source": source, "run": run, "headSha": sha, "headBranch": branch}
             if artifact_meta := read_artifact_metadata(package):
                 meta["metadata"] = artifact_meta
+        meta["sha256"] = sha256(package)
         installed = install(package, options.applications)
         write_install_meta(options.meta, meta)
         print(f"Installed {installed} from {source}")

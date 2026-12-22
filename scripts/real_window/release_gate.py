@@ -1,0 +1,186 @@
+#!/usr/bin/env python3
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""No release without a full real-window run of the same commit (#3974).
+
+release.sh calls this twice. `check` runs before the build. It reads the result file that the run's
+verify job wrote, not the green mark, because GitHub accepts a skipped job as well. `compare` runs
+before anything is signed and compares the bundle that was just built with the one that was tested.
+
+A check that was not tested, or that the last release has and the candidate has not, stops the
+release unless Tests/RealWindowTests/not_tested.json names it. So does an entry that is past its
+date or no longer needed.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from evidence import round_n
+from install_build import download_candidate, gh, sha256
+from toolchain import UNKNOWN, inspect_bundle
+
+
+ROOT = Path(__file__).resolve().parents[2]
+NOT_TESTED = ROOT / "Tests/RealWindowTests/not_tested.json"
+REAL_WINDOW = ".github/workflows/real-window.yml"
+SOURCE_CHECKS = ".github/workflows/source-checks.yml"
+FIELDS = ("reason", "issue", "person", "until")
+# What must be the same in the tested and in the released bundle. The signature and the Mac differ.
+COMPARED = ("minos", "sdk", "linker", "libs", "dt_xcode_build", "dt_sdk_build", "engine", "engine_uuid")
+
+
+def run_problems(name: str, run: dict, workflow: str, event: str, commit: str) -> list[str]:
+    """Whether GitHub describes the run as a successful one of this workflow on production, for this commit."""
+    expected = {"path": workflow, "event": event, "head_branch": "production", "head_sha": commit,
+                "status": "completed", "conclusion": "success"}
+    actual = {**run, "path": str(run.get("path", "")).split("@")[0]}
+    return [f"{name}: {key} is {actual.get(key)}, expected {wanted}"
+            for key, wanted in expected.items() if actual.get(key) != wanted]
+
+
+def result_problems(result: dict, run: dict, commit: str) -> list[str]:
+    """Whether the result file belongs to this run and commit, and every job and check was fine."""
+    candidate = result["builds"].get("candidate", {})
+    package = candidate.get("package", {})
+    expected = {"commit": (result["commit"], commit), "run": (result["run"], run["id"]),
+                "attempt": (result["attempt"], run["run_attempt"]), "all scenarios": (result["full_run"], True),
+                "test jobs": (result["test_jobs"], "success"),
+                "builds": (sorted(result["builds"]), ["baseline", "candidate"]),
+                "commit of the tested package": (package.get("headSha"), commit)}
+    found = [f"{name}: {actual}, expected {wanted}" for name, (actual, wanted) in expected.items() if actual != wanted]
+    if not package.get("sha256"):
+        found.append("the SHA-256 of the tested package is not recorded")
+    return found + [f"{name}: {problem}" for name, build in result["builds"].items() for problem in build["problems"]]
+
+
+def entry_problems(entry: dict, today: datetime.date) -> list[str]:
+    checks = entry.get("checks") or []
+    name = f"not_tested.json, {checks[0] if checks else 'an entry without checks'}"
+    if not checks or not all(entry.get(field) for field in FIELDS) or not re.fullmatch(r"#\d+", entry["issue"]):
+        return [f"{name}: needs checks, {', '.join(FIELDS)}"]
+    if datetime.date.fromisoformat(entry["until"]) < today:
+        return [f"{name}: allowed until {entry['until']} only; ask the {entry['person']} ({entry['issue']})"]
+    return []
+
+
+def coverage_problems(result: dict, allowed: list[dict], today: datetime.date) -> list[str]:
+    """Compares what the candidate run left out with the list of what it may leave out."""
+    left_out = {round_n(key): f"not tested ({reason[:200]})"
+                for key, reason in result["builds"]["candidate"]["not_tested"].items()}
+    left_out |= dict.fromkeys(result["missing_from_candidate"], "checked for the last release, not for the candidate")
+    listed = {check for entry in allowed for check in entry.get("checks") or []}
+    return [*(problem for entry in allowed for problem in entry_problems(entry, today)),
+            *(f"{key}: {why}" for key, why in left_out.items() if key not in listed),
+            *(f"not_tested.json, {key}: no longer needed, remove it" for key in sorted(listed - set(left_out)))]
+
+
+def differences(tested: dict, built: dict) -> list[str]:
+    """What differs between two bundles. A value that nobody knows is no proof, so it counts as well."""
+    return [f"{key}: tested {tested.get(key)}, built {built.get(key)}" for key in COMPARED
+            if tested.get(key) != built.get(key) or UNKNOWN in str(tested.get(key, UNKNOWN))]
+
+
+def workflow_run(repository: str, run: int) -> dict:
+    return json.loads(gh("api", f"repos/{repository}/actions/runs/{run}"))
+
+
+def download_result(repository: str, run: dict) -> dict:
+    name = f"verified-real-window-{run['id']}-{run['run_attempt']}"
+    with tempfile.TemporaryDirectory() as directory:
+        gh("run", "download", str(run["id"]), "-R", repository, "--name", name, "--dir", directory)
+        return json.loads((Path(directory) / "real-window-result.json").read_text(encoding="utf-8"))
+
+
+def package_problems(repository: str, package: dict, commit: str) -> list[str]:
+    """Whether the tested package is the one that Source checks built from this commit on production."""
+    source = package["run"]
+    found = run_problems(f"Source checks {source}", workflow_run(repository, source), SOURCE_CHECKS, "push", commit)
+    if found:
+        return found
+    with tempfile.TemporaryDirectory() as directory:
+        actual = sha256(download_candidate(repository, source, Path(directory)))
+    return [] if actual == package["sha256"] else [f"tested package {package['sha256']}, Source checks built {actual}"]
+
+
+def check(repository: str, commit: str, number: int, today: datetime.date) -> tuple[dict, list[str]]:
+    run = workflow_run(repository, number)
+    found = run_problems(f"real-window run {number}", run, REAL_WINDOW, "workflow_dispatch", commit)
+    if found:
+        return {}, found
+    result = download_result(repository, run)
+    found = result_problems(result, run, commit)
+    if found:
+        return result, found
+    allowed = json.loads(NOT_TESTED.read_text(encoding="utf-8"))
+    return result, [*coverage_problems(result, allowed, today),
+                    *package_problems(repository, result["builds"]["candidate"]["package"], commit)]
+
+
+def summary(result: dict) -> str:
+    candidate = result["builds"]["candidate"]
+    counts = ", ".join(f"{count} {status}" for status, count in candidate["counts"].items())
+    return (f"Real-window run {result['run']} allows the release of {result['commit']}: {counts}.\n"
+            f"Tested package: SHA-256 {candidate['package']['sha256']}")
+
+
+def report(problems: list[str], success: str) -> int:
+    if not problems:
+        print(success)
+        return 0
+    print("error: the real-window tests do not allow this release:", file=sys.stderr)
+    print(*(f"  - {problem}" for problem in problems), sep="\n", file=sys.stderr)
+    return 1
+
+
+def argument_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest="command", required=True)
+    before = commands.add_parser("check", help="whether a run allows the release of a commit")
+    before.add_argument("--repository", required=True)
+    before.add_argument("--commit", required=True)
+    before.add_argument("--run", type=int, required=True)
+    before.add_argument("--save", type=Path, help="keep the result file here for compare")
+    after = commands.add_parser("compare", help="whether a bundle was built like the tested one")
+    after.add_argument("--result", type=Path, required=True)
+    after.add_argument("--app", type=Path, required=True)
+    return parser
+
+
+def run_command(options: argparse.Namespace) -> int:
+    if options.command == "compare":
+        tested = json.loads(options.result.read_text(encoding="utf-8"))["builds"]["candidate"]["toolchain"]
+        return report(differences(tested, inspect_bundle(options.app)),
+                      "The bundle has the engine and the toolchain of the tested one.")
+    result, problems = check(options.repository, options.commit, options.run,
+                             datetime.datetime.now(datetime.timezone.utc).date())
+    if problems:
+        return report(problems, "")
+    if options.save:
+        options.save.parent.mkdir(parents=True, exist_ok=True)
+        options.save.write_text(json.dumps(result, indent=1) + "\n", encoding="utf-8")
+    return report([], summary(result))
+
+
+def main(arguments: list[str] | None = None) -> int:
+    options = argument_parser().parse_args(arguments)
+    try:
+        return run_command(options)
+    except subprocess.CalledProcessError as error:
+        return report([f"GitHub does not have it: {(error.stderr or str(error)).strip()}"], "")
+    except (KeyError, TypeError, ValueError, AttributeError, OSError) as error:
+        return report([f"the result cannot be read: {type(error).__name__}: {error}"], "")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

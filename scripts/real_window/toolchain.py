@@ -106,6 +106,12 @@ def parse_otool_libs(output: str) -> dict[str, str]:
     return result
 
 
+def parse_uuid(output: str) -> str:
+    """Parse `otool -l` output for LC_UUID. The linker sets it, and signing again does not change it."""
+    match = re.search(r"^\s*uuid ([0-9A-F-]{36})$", output, re.MULTILINE)
+    return match[1] if match else UNKNOWN
+
+
 def parse_codesign(output: str) -> str:
     """Parse `codesign -dvv` stderr output for signing authority or adhoc status."""
     for raw in output.splitlines():
@@ -192,6 +198,9 @@ def inspect_bundle(app: Path) -> dict:
     rc_sign, out_sign, err_sign = _run(["codesign", "-dvv", str(app)])
     signing = parse_codesign(err_sign or out_sign) if rc_sign == 0 else UNKNOWN
 
+    engine = app / "Contents/Frameworks/Chromium Framework.framework/Versions/Current/Chromium Framework"
+    rc_engine, out_engine, _ = _run(["otool", "-l", str(engine)])
+
     helpers = inspect_helper_plists(app)
     host = runner_os()
     return {
@@ -201,6 +210,7 @@ def inspect_bundle(app: Path) -> dict:
         "libs": libs,
         "dt_xcode_build": helpers["dt_xcode_build"],
         "dt_sdk_build": helpers["dt_sdk_build"],
+        "engine_uuid": parse_uuid(out_engine) if rc_engine == 0 else UNKNOWN,
         "signing": signing,
         "engine": engine_tag(app / "Contents/Resources/ChromiumEngine/pin.json"),
         "runner_macos": host["runner_macos"],

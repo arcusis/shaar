@@ -4,6 +4,7 @@
 
 import os
 import plistlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -53,14 +54,37 @@ class ReleaseScriptOptionTests(unittest.TestCase):
             ("--notes", notes, "--notarize", "--upload"),
             ("--notes", notes, "--notarize", "--upload", "--isolation-receipt"),
             ("--notes", notes, "--isolation-receipt", notes, "--isolation-receipt", notes),
-            ("--notes", notes, "--notarize", "--upload", "--isolation-receipt", notes,
+            ("--notes", notes, "--notarize", "--upload", "--isolation-receipt", notes),
+            ("--notes", notes, "--notarize", "--upload", "--isolation-receipt", notes, "--real-window-run", "7",
              "--allow-unsigned-update"),
+            ("--notes", notes, "--real-window-run"),
+            ("--notes", notes, "--real-window-run", "latest"),
+            ("--notes", notes, "--real-window-run", "7", "--real-window-run", "7"),
+            ("--check-only",),
+            ("--check-only", "--check-only", "--real-window-run", "7"),
+            ("--notes", notes, "--real-window-run", "7", "--check-only"),
         )
         for args in cases:
             with self.subTest(args=args):
                 result = self._run(*args)
                 self.assertEqual(result.returncode, 2, result.stderr)
                 self.assertNotIn("unexpected", result.stderr)
+
+    def test_help_names_every_option(self):
+        result = self._run("--help")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for option in re.findall(r"^    (--[a-z-]+)\)$", SCRIPT.read_text(), re.MULTILINE):
+            if option != "--help":
+                self.assertIn(f"\n  {option} ", result.stdout)
+
+    def test_check_only_asks_github_and_does_nothing_else(self):
+        result = self._run("--real-window-run", "7", "--check-only")
+
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("the real-window tests do not allow this release", result.stderr)
+        self.assertEqual(re.findall(r"unexpected \S+/(\w+)", result.stderr), ["gh"])
+        self.assertNotIn("Building", result.stdout)
 
     def test_missing_notes_file_fails_before_any_tool_runs(self):
         result = self._run("--notes", str(self.tools / "missing.html"))
@@ -134,6 +158,17 @@ class ReleaseScriptOptionTests(unittest.TestCase):
         self.assertIn(check, source)
         self.assertLess(source.index(check), source.index("echo '==> Building engine bundle"))
         self.assertIn('if $upload && [[ -z "$isolation_receipt" ]]; then', source)
+
+    def test_upload_needs_a_real_window_run_that_is_checked_before_building_and_signing(self):
+        source = SCRIPT.read_text()
+        checked = source.rindex("  check_real_window_run\n")
+        compared = source.index("release_gate.py compare")
+
+        self.assertIn('if $upload && [[ -z "$real_window_run" ]]; then', source)
+        self.assertLess(checked, source.index('rm -rf "$out"'))
+        self.assertLess(checked, source.index("echo '==> Building engine bundle"))
+        self.assertLess(source.index('mv build/Shaar.app "$app"'), compared)
+        self.assertLess(compared, source.index("echo '==> Signing nested code"))
 
     def test_nested_helpers_keep_only_their_upstream_entitlements(self):
         source = SIGNING.read_text()

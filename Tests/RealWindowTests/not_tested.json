@@ -1,0 +1,44 @@
+[
+  {
+    "reason": "The runner has no camera.",
+    "issue": "#3974",
+    "person": "maintainer",
+    "until": "2027-03-31",
+    "checks": [
+      "permission camera / the camera prompt",
+      "upgrade retention v0.3.4 to candidate / camera: permission stays granted after upgrade"
+    ]
+  },
+  {
+    "reason": "The runner has one display.",
+    "issue": "#3974",
+    "person": "maintainer",
+    "until": "2027-03-31",
+    "checks": ["two displays / multi-display automatic picture-in-picture"]
+  },
+  {
+    "reason": "macOS on the runner knows no position, so the page gets none after Allow.",
+    "issue": "#3974",
+    "person": "maintainer",
+    "until": "2027-03-31",
+    "checks": ["permission geolocation / Allow: the page can use it"]
+  },
+  {
+    "reason": "The runner has no com.apple.ncprefs.plist, where macOS keeps the path of the notification helper.",
+    "issue": "#3974",
+    "person": "maintainer",
+    "until": "2027-03-31",
+    "checks": ["upgrade retention v0.3.4 to candidate / notifications: ncprefs helper path refreshed after upgrade"]
+  },
+  {
+    "reason": "YouTube and Vimeo play no video for a hosted runner. Fullscreen is tested on other public sites and on test pages.",
+    "issue": "#3974",
+    "person": "maintainer",
+    "until": "2027-03-31",
+    "checks": [
+      "site YouTube / fullscreen",
+      "site YouTube embedded / fullscreen",
+      "site Vimeo page / fullscreen"
+    ]
+  }
+]

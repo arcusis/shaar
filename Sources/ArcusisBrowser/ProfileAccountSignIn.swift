@@ -181,7 +181,7 @@ final class ProfileAccountSignIn {
 
   /// Chromium asks before it attaches the popup tab. A disposable host keeps opener, cookies,
   /// MFA and postMessage intact without adding an unfinished profile to the saved catalog.
-  func requestedWindow(type: String) -> String? {
+  func requestedWindow(type: String, userGesture: Bool) -> String? {
     guard !finished, purpose == .signIn, ["normal", "popup"].contains(type) else { return nil }
     do {
       let popup = try SignInPopup(
@@ -189,13 +189,14 @@ final class ProfileAccountSignIn {
         cancel: { [weak self] in
           self?.cancel()
         })
+      popup.mayTakeKeyboard = userGesture
       let id = popup.engine.windowID
       popups[id] = popup
       popup.engine.onClosed = { [weak self] _ in self?.popups[id] = nil }
       DispatchQueue.main.async { [weak self, weak popup] in
         guard let self, let popup, self.popups[id] === popup else { return }
         popup.engine.reconcile()
-        if self.visible { popup.window.makeKeyAndOrderFront(nil) }
+        if self.visible { popup.window.showForPage(givingKeyboard: userGesture) }
       }
       return id
     } catch { return nil }
@@ -210,8 +211,8 @@ final class ProfileAccountSignIn {
   }
 
   func showWindow(_ id: String, active: Bool) {
-    guard visible, !finished, let window = popups[id]?.window else { return }
-    if active { window.makeKeyAndOrderFront(nil) } else { window.orderFront(nil) }
+    guard visible, !finished, let popup = popups[id] else { return }
+    popup.window.showForPage(givingKeyboard: active && popup.mayTakeKeyboard)
   }
 
   /// Abandons the flow, as the window's own Cancel button does.
@@ -255,6 +256,8 @@ private final class SignInPopup {
   let store: BrowserStore
   let engine: BrowserEngine
   let window: NSWindow
+  /// False when a page opened it without a user gesture.
+  var mayTakeKeyboard = true
 
   init(
     events: BrowserRuntimeEvents, profile: BrowserProfile,
@@ -370,9 +373,9 @@ private final class SignInWindowHostView: NSView {
       if !cover, let tabID, hasPage {
         overlayHosting.isHidden = true
         pageContainer.isHidden = false
+        pageContainer.offerKeyboard = { [weak engine] in engine?.takeFreeKeyboard(for: tabID) }
         if pageContainer.select(
-          engine.runtime.view(forTabID: tabID.uuidString), tabID: tabID, liveTabs: liveTabs),
-          window?.isKeyWindow == true
+          engine.runtime.view(forTabID: tabID.uuidString), tabID: tabID, liveTabs: liveTabs)
         {
           engine.focusPage(tabID)
         }

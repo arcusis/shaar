@@ -142,12 +142,7 @@ struct CommandPanel: View {
   }
 
   static func canFocus(store: BrowserStore) -> Bool {
-    store.commandIsOpen
-      && store.sheet == nil
-      && store.libraryDrawerSection == nil
-      && store.savePrompt == nil
-      && store.spacePendingDeletion == nil
-      && store.privatePage?.pendingHTTP == nil
+    store.keyboardHolder == .commandPanel
   }
 
   private var filterButtons: some View {

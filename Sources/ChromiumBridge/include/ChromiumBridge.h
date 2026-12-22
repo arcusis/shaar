@@ -11,6 +11,13 @@ FOUNDATION_EXPORT BOOL ARCReservedBrowserShortcut(NSString *key, NSEventModifier
 /// Zoom that fits a page needing `requiredWidth` CSS pixels into `viewportWidth` points, clamped to 67%.
 FOUNDATION_EXPORT double ARCWebStoreFitZoom(double viewportWidth, double requiredWidth);
 
+/// Errors of a clearing of the cache or site data that the engine did not report itself.
+FOUNDATION_EXPORT NSErrorDomain const ARCDataClearingErrorDomain;
+typedef NS_ERROR_ENUM(ARCDataClearingErrorDomain, ARCDataClearingErrorCode) {
+  /// The engine did not answer in time. The data may be cleared already or later.
+  ARCDataClearingErrorNotConfirmed = 1,
+};
+
 /// Fixed extension-management operations; the bridge builds each script from a constant template.
 typedef NS_ENUM(NSInteger, ARCExtensionManagementOperation) {
   ARCExtensionManagementOperationList,
@@ -181,6 +188,10 @@ FOUNDATION_EXPORT BOOL ARCUnhandledFileDropForegroundFromPayload(
 /// A launch-wide notice retained for windows created after the engine reports it.
 @property(nonatomic, readonly, nullable) NSString *startupNotice;
 @property(copy, nullable) void (^onInstallRequest)(NSDictionary<NSString *, id> *request);
+/// The engine ended an install prompt on its own (ABI minor 30). `requestID` names a question
+/// the app may still be showing. `userGesture` is false when a page asked without a click.
+@property(copy, nullable) void (NS_SWIFT_UI_ACTOR ^onInstallDeclined)(
+    NSString *_Nullable requestID, NSString *windowID, BOOL userGesture);
 @property(copy, nullable) void (^onExtensionPopup)(NSDictionary<NSString *, id> *popup);
 @property(copy, nullable) void (^onExtensionPopupClosed)(NSString *popupID);
 @property(copy, nullable) void (^onExtensionPopupSize)(NSString *popupID, NSSize size);
@@ -240,6 +251,12 @@ FOUNDATION_EXPORT BOOL ARCUnhandledFileDropForegroundFromPayload(
 - (void)applyBookmarkOperation:(NSDictionary *)operation profileID:(NSString *)profileID completion:(void (NS_SWIFT_UI_ACTOR ^)(NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
 - (void)historyForProfileID:(NSString *)profileID limit:(NSInteger)limit completion:(void (NS_SWIFT_UI_ACTOR ^)(NSArray<NSDictionary *> * _Nullable, NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
 - (void)deleteHistoryURL:(NSString *)url profileID:(NSString *)profileID completion:(void (NS_SWIFT_UI_ACTOR ^)(NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
+/// Whether the loaded engine can delete the whole history of a profile with one request.
+@property(nonatomic, readonly) BOOL clearsWholeHistory;
+/// Whether the loaded engine answers when it has cleared a profile's cache or site data.
+@property(nonatomic, readonly) BOOL answersDataClearing;
+/// Deletes every visit of the profile, also the ones that the history does not list. Needs `clearsWholeHistory`.
+- (void)clearHistoryForProfileID:(NSString *)profileID completion:(void (NS_SWIFT_UI_ACTOR ^)(NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
 - (void)importHistoryRows:(NSArray<NSDictionary<NSString *, id> *> *)rows source:(NSString *)source
   profileID:(NSString *)profileID completion:(void (NS_SWIFT_UI_ACTOR ^)(NSError * _Nullable))completion NS_SWIFT_UI_ACTOR;
 @property(copy, nullable) void (^onTabChanged)(NSString *tabID, NSString *url, NSString *title,

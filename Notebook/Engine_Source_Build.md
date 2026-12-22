@@ -1,6 +1,6 @@
 # Engine source build and patches
 
-Normal bundles, CI and releases fetch the prebuilt archive pinned in `ThirdParty/ChromiumEngine/pin.json`. Production pins `engine-157.0.8103.51-shaar.68`. `scripts/fetch-engine.sh` checks the archive SHA-256 and the extracted framework payload. `scripts/build-chromium-157-source.py` is the opt-in source-build runner; its output is not used by `fetch-engine.sh` or `bundle-app.sh`. Engine archives are published as GitHub releases tagged `engine-157.0.8103.51-shaar.<n>`; the recent ones link their source manifest and list the archive SHA-256.
+Normal bundles, CI and releases fetch the prebuilt archive pinned in `ThirdParty/ChromiumEngine/pin.json`. That file names the engine of production. `scripts/fetch-engine.sh` checks the archive SHA-256 and the extracted framework payload. `scripts/build-chromium-157-source.py` is the opt-in source-build runner; its output is not used by `fetch-engine.sh` or `bundle-app.sh`. Engine archives are published as GitHub releases tagged `engine-157.0.8103.51-shaar.<n>`; the recent ones link their source manifest and list the archive SHA-256.
 
 `ThirdParty/ChromiumEngine/source-build.json` pins Chromium 157.0.8103.51, ungoogled-chromium and ungoogled-chromium-macos source commits, `depot_tools`, the Siso and Git LFS toolchain, the Shaar layer tree digest, the ordered patch list and the required exports. The layer lives in `ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/` and the patches in `ThirdParty/ChromiumEngine/patches/`. See [[Engine_Shaar_Layer_Design]] for the layer design and [[Engine_ABI_Conventions]] for the C ABI.
 
@@ -34,6 +34,8 @@ Engines 63 to 69 ran the tests as follows:
 4. Ran the archive and link edges by hand, rebuilding their response files from `ninja -t compdb -x`.
 
 Result: 323 of 327 tests passed on engine 63, 325 of 329 on engine 64 and 328 of 332 on engine 65, 357 of 361 on engine 66, 365 of 369 on engine 67, 378 of 382 on engine 68 and 395 of 399 on engine 69. The 4 failures are keychain tests that expect the `Shaar Safe Storage` identity. Only the packed framework carries that name, because `rebrand-engine-framework.py` sets it; the raw test binary still reports `Chromium Safe Storage`.
+
+`shaar_history_unittests` and `shaar_site_data_unittests` can also be linked and run on their own: they use the test main of the layer tests. Through ninja they stop at the same WebUI test data, and they would link the framework first. Once the layer tests have been built, compile the changed objects with their own commands (`ninja -t commands -s <object>`) and link as in step 4. Most of the other small targets name no test main, so they probably do not link.
 
 ## Hardening notes
 

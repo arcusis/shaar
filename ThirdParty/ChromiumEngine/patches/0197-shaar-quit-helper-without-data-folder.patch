@@ -1,0 +1,28 @@
+diff --git a/chrome/common/chrome_paths_mac.mm b/chrome/common/chrome_paths_mac.mm
+index 6829c9c..2d01cb9 100644
+--- a/chrome/common/chrome_paths_mac.mm
++++ b/chrome/common/chrome_paths_mac.mm
+@@ -21,6 +21,9 @@
+ #include "chrome/common/chrome_constants.h"
+ #include "chrome/common/chrome_paths_internal.h"
+ 
++// Kept apart: the App Store series changes the lines above.
++#include "chrome/common/chrome_switches.h"
++
+ namespace {
+ 
+ char* ProductDirNameForBundle(NSBundle* chrome_bundle) {
+@@ -187,9 +190,10 @@
+ }
+ 
+ bool ProcessNeedsProfileDir(const std::string& process_type) {
+-  // For now we have no reason to forbid this on other macOS as we don't
+-  // have the roaming profile troubles there.
+-  return true;
++  // The code sign clone cleanup helper only deletes its own temporary folder.
++  // It is started at quit without --user-data-dir and outlives the browser, so
++  // it would create the default data folder, or crash if that is impossible.
++  return process_type != switches::kCodeSignCloneCleanupProcess;
+ }
+ 
+ }  // namespace chrome

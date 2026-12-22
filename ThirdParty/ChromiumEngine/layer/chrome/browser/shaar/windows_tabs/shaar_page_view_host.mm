@@ -3,6 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "chrome/browser/shaar/windows_tabs/shaar_page_view_host.h"
+
+#include "chrome/browser/shaar/windows_tabs/shaar_page_visibility.h"
 #include "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.h"
 
 #include <algorithm>
@@ -13,7 +15,6 @@
 
 #include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/web_contents.h"
-#include "url/gurl.h"
 
 @interface ShaarPageHostWindow : NSWindow
 @property(nonatomic, readonly) BOOL wasShown;
@@ -26,6 +27,24 @@
 - (void)orderWindow:(NSWindowOrderingMode)place relativeTo:(NSInteger)otherWin {
   if (place != NSWindowOut) _wasShown = YES;
   [super orderWindow:place relativeTo:otherWin];
+  [self postOrdered];
+}
+- (void)setAlphaValue:(CGFloat)alpha {
+  [super setAlphaValue:alpha];
+  [self postOrdered];
+}
+- (void)setOpaque:(BOOL)opaque {
+  [super setOpaque:opaque];
+  [self postOrdered];
+}
+- (void)setIgnoresMouseEvents:(BOOL)ignores {
+  [super setIgnoresMouseEvents:ignores];
+  [self postOrdered];
+}
+- (void)postOrdered {
+  [NSNotificationCenter.defaultCenter
+      postNotificationName:shaar::windows_tabs::kPageHostWindowOrderedNotification
+                    object:self];
 }
 @end
 
@@ -37,9 +56,9 @@ std::unordered_map<void*, PageViewHost*>& SelectedOwners() {
   return *owners;
 }
 
-bool IsChromeWebStoreOrigin(const GURL& url) {
-  return url.SchemeIs("https") && url.host() == "chromewebstore.google.com" &&
-         url.EffectiveIntPort() == 443;
+void DismissPage(content::WebContents* contents) {
+  if (PageVisibility* page = PageVisibility::Get(contents))
+    page->Dismiss();
 }
 }  // namespace
 
@@ -84,16 +103,7 @@ PageViewHost::PageViewHost(NSRect frame, NSWindow* window) {
   view_.postsFrameChangedNotifications = YES;
   frame_observer_ = [center addObserverForName:NSViewFrameDidChangeNotification
       object:view_ queue:nil usingBlock:^(NSNotification*) { LayoutPages(); }];
-  auto refresh = ^(NSNotification*) { RefreshVisibility(); };
-  occlusion_observer_ = [center
-      addObserverForName:NSWindowDidChangeOcclusionStateNotification
-                 object:window_ queue:nil usingBlock:refresh];
-  miniaturize_observer_ = [center
-      addObserverForName:NSWindowDidMiniaturizeNotification
-                 object:window_ queue:nil usingBlock:refresh];
-  deminiaturize_observer_ = [center
-      addObserverForName:NSWindowDidDeminiaturizeNotification
-                 object:window_ queue:nil usingBlock:refresh];
+  visibility_.emplace(window_);
 }
 
 bool PageViewHost::NeverShown() const {
@@ -104,12 +114,10 @@ bool PageViewHost::NeverShown() const {
 PageViewHost::~PageViewHost() {
   NSNotificationCenter* center = NSNotificationCenter.defaultCenter;
   [center removeObserver:frame_observer_];
-  [center removeObserver:occlusion_observer_];
-  [center removeObserver:miniaturize_observer_];
-  [center removeObserver:deminiaturize_observer_];
   SetSelectedWebContents(nullptr);
   if (selected_view_)
     Detach(selected_view_);
+  visibility_.reset();
   [window_ close];
 }
 
@@ -125,8 +133,10 @@ bool PageViewHost::Attach(NSView* tab_view) {
   void* identity = (__bridge void*)tab_view;
   auto prior = SelectedOwners().find(identity);
   if (prior != SelectedOwners().end() && prior->second != this)
-    prior->second->Detach(tab_view);
-  if (selected_view_)
+    prior->second->ReleaseSelectedView();
+  if (selected_view_ == tab_view)
+    ReleaseSelectedView();
+  else if (selected_view_)
     Detach(selected_view_);
   [tab_view removeFromSuperview];
   tab_view.frame = view_.bounds;
@@ -148,19 +158,31 @@ bool PageViewHost::Attach(NSView* tab_view) {
 bool PageViewHost::Detach(NSView* tab_view) {
   if (!tab_view || selected_view_ != tab_view)
     return false;
+  base::WeakPtr<content::WebContents> contents = selected_contents_;
+  ReleaseSelectedView();
+  DismissPage(contents.get());
+  return true;
+}
+
+void PageViewHost::ReleaseSelectedView() {
   [NSNotificationCenter.defaultCenter removeObserver:page_frame_observer_];
   page_frame_observer_ = nil;
-  [tab_view removeFromSuperview];
-  SelectedOwners().erase((__bridge void*)tab_view);
+  [selected_view_ removeFromSuperview];
+  SelectedOwners().erase((__bridge void*)selected_view_);
   selected_view_ = nil;
-  SetSelectedWebContents(nullptr);
-  return true;
+  SelectContents(nullptr);
 }
 
 void PageViewHost::SetSelectedWebContents(content::WebContents* contents) {
   content::WebContents* previous = selected_contents_.get();
-  if (previous && previous != contents)
-    previous->UpdateWebContentsVisibility(content::Visibility::HIDDEN);
+  if (previous != contents)
+    DismissPage(previous);
+  SelectContents(contents);
+  if (contents)
+    PageVisibility::Own(contents).Select(&*visibility_);
+}
+
+void PageViewHost::SelectContents(content::WebContents* contents) {
   selected_contents_ = contents ? contents->GetWeakPtr()
                                 : base::WeakPtr<content::WebContents>();
   Observe(contents);
@@ -169,31 +191,16 @@ void PageViewHost::SetSelectedWebContents(content::WebContents* contents) {
       ? DevToolsWindow::GetInTabWebContents(contents, &strategy) : nullptr;
   SetDevToolsContents(frontend);
   SetDevToolsPageBounds(strategy.bounds());
-  RefreshVisibility();
+}
+
+void PageViewHost::ExpectPopup(content::WebContents* contents) {
+  visibility_->ExpectToBeShown();
+  if (contents)
+    SetSelectedWebContents(contents);
 }
 
 void PageViewHost::RefreshVisibility() {
-  content::WebContents* contents = selected_contents_.get();
-  if (!contents)
-    return;
-  content::Visibility visibility = content::Visibility::HIDDEN;
-  if (window_.isVisible && !window_.isMiniaturized) {
-    visibility = (window_.occlusionState & NSWindowOcclusionStateVisible)
-                     ? content::Visibility::VISIBLE
-                     : content::Visibility::OCCLUDED;
-  } else if (!window_.isVisible && !window_.isMiniaturized &&
-             IsChromeWebStoreOrigin(contents->GetLastCommittedURL())) {
-    // The store commits its installable button state in requestAnimationFrame.
-    // Keep the selected store document rendering in a hidden host so the queued
-    // update can run without ordering the native window on screen.
-    visibility = content::Visibility::VISIBLE;
-  }
-  contents->UpdateWebContentsVisibility(visibility);
-  if (devtools_contents_) {
-    // The exception above applies to the store page, not its DevTools panel.
-    devtools_contents_->UpdateWebContentsVisibility(
-        window_.isVisible ? visibility : content::Visibility::HIDDEN);
-  }
+  visibility_->Refresh();
 }
 
 void PageViewHost::DidFinishNavigation(
@@ -210,11 +217,14 @@ void PageViewHost::Resize(NSSize size) {
 }
 
 void PageViewHost::SetDevToolsContents(content::WebContents* frontend) {
-  if (devtools_contents_ && devtools_contents_.get() != frontend)
-    devtools_contents_->UpdateWebContentsVisibility(content::Visibility::HIDDEN);
+  base::WeakPtr<content::WebContents> previous = devtools_contents_;
   devtools_contents_ = frontend ? frontend->GetWeakPtr() : base::WeakPtr<content::WebContents>();
+  if (frontend)
+    PageVisibility::Own(frontend);
   SetDevToolsView(frontend ? frontend->GetNativeView().GetNativeNSView() : nil);
-  RefreshVisibility();
+  // An undocked frontend belongs to Chromium's own window.
+  if (previous && previous.get() != frontend)
+    PageVisibility::GiveBack(previous.get());
 }
 
 void PageViewHost::SetDevToolsView(NSView* frontend) {

@@ -1,0 +1,228 @@
+# Real window tests
+
+The other engine and app checks run a verification bundle with hidden windows, and some simulate what macOS reports. These tests run the **shipping app** in a visible window on a GitHub-hosted macOS runner, with real mouse and keyboard events (#3974).
+
+## How a run works
+
+`.github/workflows/real-window.yml` selects builds and splits the scenarios into macOS shards per build so every job finishes well within its 90-minute limit and side effects stay isolated:
+
+- `core`: `fullscreen`, `fullscreen_trace`, `launch`, `windows`, `public_sites`
+- `prompts`: `dialogs`, `payments`, `notifications`, `permissions`, `screen_sharing` (`notifications` runs before `permissions`; `screen_sharing` runs last because it restarts `tccd`)
+- `state`: `session`, `profiles`, `private_windows`, `extensions`, `clear_history`, `clear_site_data`
+- `updates`: `update`, `update_window`, `upgrade_retention` (isolated because update cases swap the app bundle)
+- `files`: `upload`, `finder_drops`, `downloads`, `pdf_viewer`, `printing`, `save_and_open`, `certificate_and_media`, `sidebar_order` (`pdf_viewer` runs before `printing` so the one-time local-network prompt is checked there first)
+- `opening`: `finder_open_with`, `open_from_other_apps` (the second one makes Shaar the default browser, so it runs last)
+- `windows`: `file_tab_relaunch`, `signin_popups`, `multiple_windows`, `links_and_mini_windows`
+- `tabs`: `launch_shortcuts`, `tab_order`, `hidden_pages`
+- `panels`: `command_panel_clicks`, `panel_typing`, `panel_return`
+- `keyboard`: `popup_keyboard`, `location_answers`, `page_keyboard`
+- `temporary_pages`: one scenario, because it waits until other tabs go to sleep
+- `setup`: `setup_clicks`, `install_notice`
+- `private_commands`: `private_settings`, `private_output`
+- `engine`: `page_menu`, `bluetooth_question`, `new_window_links`
+- `floating_video`: `pip_return_cases`, `floating_video_cases`
+- `departures`, `fullscreen_rounds`, `own_fullscreen_window`, `space_that_closes`, `video_space_order`: one scenario each, because their rounds take most of the time limit
+- `loop_restart`: `jumping_clip`, `loop_restart`
+- `intermittent`: `intermittent_rounds` (20 rounds of quitting after a cancelled print, #4017, and 20 rounds of typing an address after a dialog, #4026)
+- `popup_blank_repeats`: one scenario with 100 popups
+
+Each shard installs the app into `/Applications`, then `scripts/real_window/run.py` runs its scenarios. Each scenario starts with a reset loopback server, a deleted profile and the first-run window. After the macOS jobs finish, an Ubuntu `verify` job (`scripts/real_window/verify_shards.py`) downloads all shard artifacts and checks merged completeness across every build.
+
+- `baseline` is the last release, from its published disk image.
+- `candidate` is the shipping bundle of a "Source checks" run (`ci-shipping-*` artifact, kept for seven days). `Tests/RealWindowTests/builds.json` names the run; `null` means the newest successful production run. It has an ad-hoc signature, so signing, notarization and Gatekeeper are not covered.
+
+The workflow runs for a pull request that changes its own files, and by hand. A pull request that changes only scenario files runs only those scenarios; a change to shared code runs all. A manual run chooses the scenarios, the build, the candidate run and the runner (`macos-26` by default, or `xcode-27`):
+
+```sh
+gh workflow run real-window.yml -f scenarios=fullscreen,windows -f build=candidate -f candidate_run=<run id> -f runner=macos-26
+```
+
+`CI required` does not wait for it. A release needs a run with `-f release=true`; see "Release gate".
+
+Some scenarios test what a newer engine brings. `NEEDS_ENGINE` in `select_runs.py` names that engine. A run of all scenarios leaves them out, and says so in a notice, until `ThirdParty/ChromiumEngine/pin.json` pins it. From then on they run without another change. A scenario that you name, or that a pull request changes alone, always runs, and a release run leaves out none. Before you pin the engine, run them against the last release and add what it fails to `builds.json`.
+
+A full run of both builds has 44 macOS jobs and needs about twelve hours of runner time. When all jobs start at once, it ends after about 45 minutes, with the candidate's `fullscreen_rounds`.
+
+The scripts take over the screen and delete the app's profile, so they refuse to run outside GitHub Actions.
+
+## What is real
+
+- `desktop.swift` posts `CGEvent`s at the HID level, so they take the same path as a mouse and keyboard.
+- Results come from outside the app: screenshots and their pixels, the window list (`CGWindowList`), the accessibility tree, and what the test page reports to a loopback server. The shipping app has no test hook.
+- Positions in a page are found by moving the mouse over it and comparing the screen position with the one the page reports. The window position that the browser tells the page is not trusted.
+- `appkit_trace.py` reads the AppKit notifications and the window state that the app receives, with `dtrace`. This works because the runners have System Integrity Protection switched off. It slows the app, so no check runs while it is on.
+
+When a website makes macOS ask for a permission, `desktop.dismiss_system_prompt()` answers Don't Allow. An open prompt takes the keyboard, and every later step would fail.
+
+On some cold starts the first click on Skip Setup does nothing. The helper repeats it once and keeps the app's thread stacks in `ignored-clicks.json`. `session/first-clicks.json` holds what macOS counted before and after each of these clicks. If macOS did not count both the press and the release, the hosted Mac lost the click, and it says nothing about Shaar. If it did and the window stayed open, "first-run setup closes on the first click that reaches the Mac" fails. Every scenario has this check. Half of the jobs click the empty desktop before Shaar starts (`clicks_desktop_first`), so that the click on Skip Setup is not the first one of the job. An app that does not quit fails its scenario and is then stopped, so the next scenario still runs.
+
+Command-W closes whatever has the keyboard. `browser.close_window(id)` first brings exactly that window forward, checks the window order and the keyboard, and presses nothing when either is wrong. Do not click a popup's title bar to focus it: most of it is the address field, which opens the address panel, and the app ignores Command-W while that panel is open.
+
+`popup_blank_repeats` starts each round with only the opener open, in front and visible. If it is not, the app starts again with a new profile and `popup-blank-summary.json` records why. A round that could not run is "not run": it fails the check that all rounds ran and is never counted as passed or blank. A popup page can lose its content and still show its background colour, so the check looks for a band that only the content draws.
+
+Reading the accessibility tree switches on Chromium's accessibility mode, as a screen reader does.
+
+## Add a scenario
+
+1. Add `scripts/real_window/scenarios/<name>.py` with `def run(browser: Browser, evidence: Evidence) -> None`. Register the scenario in `SHARDS` in `scripts/real_window/select_runs.py` (otherwise it falls into an `extra` shard) and update the shard test in `Tests/RealWindowTests/test_real_window.py`.
+2. Put test pages in `Tests/RealWindowTests/pages/` and include `/report.js`, which reports clicks, keys, focus, size and fullscreen.
+3. Use `browser.open`, `browser.click_page` and `browser.click_control` to act, and `check` of a `steps.Case` to record a result. Take a screenshot before, during and after.
+4. Add a control: the same steps in a case where the bug cannot happen. It shows that the check can pass.
+5. Use `not_tested` when the runner or a public site stops the test. It is never counted as a pass.
+
+## Which bugs the scenarios cover
+
+Each file starts with what 0.3.4 does in the same steps. The expected results come from the bug reports. Add them to `known_failures` only after a baseline run has shown them.
+
+| Scenario | Issues | Expected in 0.3.4 |
+| --- | --- | --- |
+| `finder_open_with`, `open_from_other_apps` | #4030, #3993, #4060, #4035 | An alert says that Shaar cannot open the file. Open With does not list Shaar for a PDF. Settings shows an error although Shaar became the default browser. |
+| `file_tab_relaunch` | #4030, #3993 | Tabs with local files cannot be opened, so they cannot return after a relaunch. |
+| `signin_popups` | #3949, #4063 | The sign-in window is as large as a browser window, and the first typing does not reach it. |
+| `multiple_windows` | #3994 | Nothing fails in 0.3.4. It guards the tabs, shortcuts and return of two windows. |
+| `links_and_mini_windows` | #4031, #4032 | A link that starts Shaar opens behind the browser window. The page of a closed Mini window keeps running. |
+| `launch_shortcuts` | #4083 | Shortcuts pressed during the launch animation do nothing. Opening its tabs can lose a typed address (#4026). |
+| `tab_order` | #4086 | Control-Tab follows the sidebar after some launches and the last used tab after others. It can also change while the app is open. |
+| `command_panel_clicks` | #4097, #4114 | The first click only closes the command panel. A press in the other Split View pane gives no click. Not known yet in 0.3.4: typing, selecting, dragging, a right-click and fullscreen in the other pane. |
+| `panel_typing` | #4101 | After a return to a window with an open field, typing goes nowhere. |
+| `panel_return` | #4097 | A click beside the open panel only closes it. After a return by a click, typing goes to the panel. Not known yet in 0.3.4: Escape right after the return, and moving the window by the space beside the address. |
+| `popup_keyboard` | #4063 | A popup that the user opened gets no typing until it is clicked. |
+| `location_answers` | #4025 | After Don't Allow in the macOS question about location, the keyboard is lost. |
+| `page_keyboard` | #4033, #4034, #3994 | Shift-Command-Delete does nothing while a page has the keyboard, and Paste and Match Style in the Edit menu is off. Its shortcut and Command-F work. |
+| `temporary_pages` | #4081 | The tab closes at once. |
+| `setup_clicks` | #4082, #4004 | A click a few points beside a button does nothing. One click on a control in the inactive window works. The green panel ends below the title bar. |
+| `install_notice` | #4085 | The open sheet and an ended request say nothing. |
+| `private_settings` | #4084 | Settings cannot be opened. |
+| `private_output` | #4098 | Print and Save Page As are off. |
+| `page_menu` | #4076 | The menu of a page lists View Page Source, and View Frame Source inside a frame. |
+| `bluetooth_question` | #3983 | macOS asks for Bluetooth while a page loads. |
+| `clear_history` | #4121 | Settings says that the history could not be cleared, and the Library still lists every page. The local file of the second case does not open (#4030). |
+| `clear_site_data` | #4122 | Without an open page, Settings says that the cache and the site data could not be cleared. What a new tab finds afterwards has not been measured yet. |
+| `new_window_links` | #4113 | A Shift-click on a link and Open Link in New Window show no window and no tab, but the page loads and keeps running. |
+| `departures`, `space_that_closes`, `pip_return_cases`, `floating_video_cases` | #4039 | After some returns the floating video stays open. This is rare. The video floats behind a sheet and when only Finder is active, and does not float for a mini window. |
+| `video_space_order` | #4111 | The floating video is never drawn on another app's fullscreen Space. When that Space exists before the video opens, the controls are missing too. |
+| `loop_restart` | #4135 | On another Space the floating video is never drawn (#4111). No video opened in 5 of 80 rounds. The candidate with engine 70 failed in 2 of 80. |
+| `jumping_clip` | #4135 | No video opens while the clip jumps, in 4 of 4 rounds. With engine 70 it is the same. With a test build of engine 71 the video opened in 4 of 4. |
+| `popup_blank_repeats` | #4093 | Some pop-ups count as hidden while they are in front, and a few stay white. |
+| `hidden_pages` | #4093 | Not measured yet. With engine 71 a page that nobody can see draws nothing, in all seven ways to lose sight of it. |
+| `fullscreen_rounds` | #3955 | Website fullscreen ends by itself within five seconds. |
+| `own_fullscreen_window` | #4094 | The page fills the browser window, and fullscreen ends by itself (#3955). There is no setting for a window of its own. |
+
+A floating window in the window list is no proof that the user sees the video. On another app's fullscreen Space the list can hold only Shaar's transparent controls, which have the frame of the video but no title. `Departure.check_drawn` therefore looks for the colour of the test clip in the picture of the screen, near the lower edge of that frame, where it is shaded least, and a little higher, because the Dock can cover the edge. `Departure.check_above_dock` then compares the video's lower edge with the visible screen area.
+
+Every round of a departure keeps `round n-macos.jsonl`, with the Spaces and all windows of the app on every Space, and `round n-order.json`, with the times in milliseconds after the departure: "Space exists", "Space in front", "video shown" and "video joined", which is when the video got the Space in front. "meaning" says in words why a video is or is not there. The Spaces come from functions of macOS that are not public, through `desktop.watch(everywhere=True)`. `space_order.py` reads them.
+
+`round n-page.json` has everything that the page reported from one second before the departure until the return, by the clock of the page. If a video is missing, look at three things there. `seeking`, `seeked` and `waiting` with `readyState` say whether the video had data. "user activation" says whether the browser asked: a request that is refused before it reaches the video leaves the page active for about five seconds. If the page never became active, the browser either did not ask, or Chromium took the request and turned it down before the page could notice. The page looks every 20 ms.
+
+When the active app ends, macOS chooses the next one. In all 691 returns recorded so far it chose Shaar, always before the page was visible again and at least 180 ms before the video closed. So this cannot show whether the closing video would activate Shaar. The Finder case of `pip_return_cases` therefore makes Finder the active app before the other app ends. `round n-return.json` says which app became active at what time. In the first run of these steps, the video of the candidate closed in all three rounds and Finder stayed active. In 0.3.4 the video stayed open in all three (#4039), so there the check counts as not tested.
+
+`loop_restart` leaves while a clip of ten seconds is about to start again, 20 times to another app and 20 times to another Space. It waits for the clip instead of moving its position, because that would be a jump of its own, and it does not press a key, because that would make the page active. "the clip starts again 50 to 400 ms after leaving" counts as not tested when the round missed the moment. In the first 80 rounds the clip came 0 to 76 ms sooner than planned, and once 69 ms later, so the plan starts at 130 ms. From "seeking" to "seeked" it took 6 ms in the middle and 45 ms at most. The detail of the check has the times of the new start, the first data, the floating video and the browser's request.
+
+A round without a floating video leaves one of two traces. If "page became active" lies between "clip starts again" and "clip has data again", at most 20 ms later, the engine refused the request because the clip had no data. This was so in 5 of the 7 rounds without a video. If the page never became active, nobody asked. That fits the second way in #4135: the app reads the state of the page every two seconds, and a reading in this moment says that there is no video. The records do not show when it reads, so this is not proven. A round in which the video opens rarely shows when the browser asked. So a run without a failure does not show that a request came in this moment.
+
+`jumping_clip` shows it. When its clip starts again, the page lets it jump every 4 ms for two seconds, and the user leaves for another app as soon as that begins. A jump takes longer than 4 ms, so the clip has no data from before the departure until long after the browser has asked. In the first run there was no moment with data in any of the 12 rounds. "the clip has no data from leaving until the video floats" compares the page's own record of every jump with the time of the floating video, and counts as not tested when there was data in more than 5% of that time. Its detail says whether the request was accepted, refused or not seen. Two controls must pass in every build: the same departure while nothing jumps, and a case in which the user stays. There, jumps alone must open nothing, and the page must be able to open its video itself in the middle of them. So the jumps are not the reason when a video opens or stays closed.
+
+The test server keeps what the pages report until the scenario ends. A new profile does not clear it. If an earlier case used a page with the same name, `site.events()` and `site.wait()` need `since`, or they find the reports of that case.
+
+`hidden_pages` asks the opposite of `popup_blank_repeats`: whether a page stops drawing when nobody can see it. The page counts its own pictures and reports them four times a second. Chromium asks a hidden page for none, so the count stands still for four seconds. One control page counts with a timer, goes on behind another tab and has to be noticed. The window to connect an account shows the provider's own page, which reports nothing, so the scenario counts the colours in its picture. If that page does not load, the check counts as not tested. Display sleep is not covered, because the screen of the hosted Mac has to stay on. In the first run with engine 71 a hidden page drew no picture in four seconds, and a visible one drew between 179 and 225.
+
+`video_space_order` changes the order of these events. The first run compared 0.3.4 with a candidate of 0.3.5:
+
+| The other app | Video shown | 0.3.4 | Candidate |
+| --- | --- | --- | --- |
+| goes fullscreen after 0 to 500 ms, also with Stage Manager | 304 to 1328 ms before its Space is in front | never drawn there (60 rounds) | always drawn there (60 rounds) |
+| is already fullscreen | from 68 ms before to 103 ms after its Space is in front | never drawn there (10 rounds) | never drawn there (10 rounds) |
+
+In 27 of the 60 rounds the Space already existed when the candidate showed the video, so it is not enough to know that the Space exists. What counts seems to be whether it is already in front. No round had a video that was shown between the two rows. "the order of Space and video is recorded" only says that the times are known; the other checks judge the video. When macOS gives no times, that check counts as not tested.
+
+`own_fullscreen_window` tests the hidden setting `separateFullscreenWindow` in regular and Mini windows. `browser.hidden_settings` writes such a setting into every new profile of the scenario. The scenario has two groups. "setting off" is the control: it must do what the app does without the setting. "own window" has the setting on, and first looks whether the page really has another window, because the app silently keeps the old way when its engine is too old. A build that does not contain the name of the setting counts as not tested.
+
+Both groups use the checks of `fullscreen` and `departures`. On top of them they check, on every way out, that the page keeps its document, gets the keys, and that no video floats even for a moment. With the setting on they also check that the browser window keeps its size behind the page, that the page is never told that it is hidden, and that its window is gone afterwards. These things differ on purpose from the way without the setting:
+
+- Command-W and Shift-Command-W end the fullscreen and keep the tab. The control shows that Command-W closes the tab otherwise.
+- A swipe to the browser window brings the page back there. Without the setting the video floats, which `departures` covers ("fullscreen to the desktop Space").
+- A page whose video cannot float stays fullscreen after that swipe, and the browser window shows a button to end it.
+
+Two cases do the same with and without the setting. In "Split View" the page has to return to its own pane, and the page in the other pane must not load again. With the setting on, that page must not even change its size, because the browser window keeps its layout. In "page that floats its video" the page calls `requestPictureInPicture` itself after a key. The engine then ends the fullscreen, and one video has to stay above the browser window until the page closes it. When the browser refuses the request, the case counts as not tested.
+
+Not covered are two displays, a page with docked developer tools, and a swipe on a real trackpad.
+
+`playback.py` measures sound and picture from the reports of the page, four times a second: by how much the video fell behind the clock within three seconds (at most 0.5 s), and how long nothing new was decoded (at most 1 s each for sound and picture). These limits are estimates; compare them with the values of the control in the first run. The runner has no speakers, so nobody hears whether the sound arrives.
+
+In "two quick swipes" the Mac may be too slow for the second swipe. The page is then back in the browser window, which is right too, and "the page stays fullscreen" counts as not tested. macOS has no public way to fake a trackpad, so a swipe is the keyboard shortcut for the next Space. The browser allows a second request for fullscreen only shortly after a click or a key. When it refuses one, that case counts as not tested.
+
+Command-Backtick changes windows in `panel_typing`. `panel_return` comes back with a click instead.
+
+Hosted Macs have Reduce Motion on, and the launch animation then ends after 2 seconds instead of 8.6. A lost key looks right after so short a wait. `reduce_motion.py` therefore switches the setting off for `launch_shortcuts`, checks that macOS reports it, and puts the old value back. It refuses to run outside GitHub Actions. One case keeps the setting on.
+
+A fix can make a button larger than what is drawn. `setup_clicks` therefore measures its near misses from the text or circle in a picture of the screen, because the accessibility frame grows with the button. Each check records the frame, what is drawn, and the click.
+
+The buttons and the text field of setup accept the click that activates their window by themselves, in 0.3.4 too. No case can therefore show that macOS swallows it. The cases in the inactive window guard this.
+
+A click on a floating video lands on Shaar's own controls above it, which leave the keyboard with the browser window. A floating document does take the keyboard. `tab_order` presses Control-Tab after a click on each. In 0.3.4 no floating document appears (#3947), so that case fails there.
+
+macOS asks for Bluetooth once per app, and `payments` refuses that question. `no macOS prompt on page load` in `permissions` runs later and opens no page that asks, so it cannot show #3983. `bluetooth_question` therefore makes macOS forget the answer before each case, on GitHub Actions only.
+
+In `command_panel_clicks`, the case with two panes makes the same clicks without the panel first. If the first click is lost there too, the panel is not the cause.
+
+`private_output` answers the questions of macOS before each key, and closes a panel that a case left open.
+
+`steps.py` holds `Case`, which names the checks and pictures of one case, and `run_cases`, which runs them one after the other so that a case that stops does not hide the next. `tabs.py` holds the steps that need to know which tab is on screen. `desktop.hold_control()` presses several keys while Control stays down.
+
+## Known failures
+
+`known_failures` in `builds.json` maps a check (`<case> / <check>`) to the issue that describes it. A listed check must fail: if it passes, degrades to `not tested`, or is never checked on a full run, the run fails. On sharded full runs, the `verify` job enforces this completeness across the merged shard results for each build. This keeps proof that a check can see its bug. Remove the entry when a build with the fix becomes the baseline.
+
+A run where every check is `not tested` (zero passes and zero failures) also fails.
+
+A bug that does not happen every time goes in `intermittent_failures`, where a pass is accepted too. `round n` in a name stands for any round, in `known_failures` for every round.
+
+The candidate is allowed to fail two things only:
+
+- A known limit that has its own issue and does not hold up a release goes in its `known_failures`, such as #4127. The run turns red when it starts to pass.
+- `before_engine` holds what a newer engine repairs, under the number of that engine. It counts only while the tested app has an older one. The app says which one it has in `Contents/Resources/ChromiumEngine/pin.json`. With the new engine, when the app does not say, or in a release run, the same failures are red. Remove the block once that engine is pinned.
+
+Every other bug keeps the run of the candidate red until it is gone.
+
+How often 0.3.4 failed in the first full run of the suite, to compare a later build with:
+
+| Issue | What happened | Rounds |
+| --- | --- | --- |
+| #4039 | The floating video stayed open after a return from another Space (`space_that_closes`) | 9 of 160 |
+| #4039 | The same with Stage Manager on (`floating_video_cases`) | 1 of 37 |
+| #4093 | A pop-up counted as hidden while it was in front (`popup_blank_repeats`) | 21 of 100 |
+| #4093 | A pop-up stayed white (`popup_blank_repeats`) | 2 of 100 |
+
+## Release gate
+
+`release.sh --upload` needs `--real-window-run <run id>`. `scripts/real_window/release_gate.py` reads the run in two steps:
+
+- `check`, before the build. The run is a successful manual run on `production`, started with `release`, for the commit being released. The candidate's package is the one that Source checks built from that commit after the push to `production` (same SHA-256). No job and no check failed. Every check that the last release has, the candidate has too.
+- `compare`, after the build and before signing. The new bundle has the engine (the UUID that the linker sets), linker, SDK and system libraries of the tested one. `release.sh` builds its own bundle, so the released file itself is not the tested one.
+
+A run with `release` tests every scenario and both builds, also the scenarios that wait for a newer engine. Nothing in `before_engine` is excused, whatever engine the app has, and the gate refuses an app whose engine is unknown. The candidate's own `known_failures` still count. `check` names each of them with its issue, and `release.sh` shows the list again before it creates the draft, so the person who publishes knows what stays broken.
+
+`verify` writes what the gate reads, `real-window-result.json`, into the artifact `verified-real-window-<run>-<attempt>`. It is kept for 30 days. The gate reads this file and not the green mark, because GitHub also accepts a skipped job.
+
+A check of the candidate that was not tested, or that is missing, stops the release unless `Tests/RealWindowTests/not_tested.json` names it with a reason, an issue, a responsible person and a last day (`until`). After that day the entry stops the release, and so does an entry that is no longer needed. Two kinds of checks are never missing, because chance decides whether they exist: those that only a failed case has, and the first click on Skip Setup, as long as one scenario of the candidate has it. A round of `loop_restart` that misses the new start of the clip says nothing about Shaar: up to two of 20 rounds in a case are allowed without an entry, and `check` names them. One exception for entries: a public site decides whether it plays a video for a hosted runner. An entry with `public_site`, the name of a site in `public_sites.py`, may be there without being needed. It can only name checks of that site. In return, fullscreen must have held on at least three different sites in the run (YouTube and Vimeo count once each), so a day without network does not pass. A failure on any site stops the release.
+
+To see the result without building: `bash scripts/release.sh --real-window-run <run id> --check-only`, in a checkout of the release commit.
+
+## Evidence
+
+Screenshots, window lists, page events and `results.md` are uploaded for 30 days. Every `results.md` and `GITHUB_STEP_SUMMARY` starts with a `### Build and toolchain` table (and the merged summary starts with a side-by-side `## Builds and toolchains` table). Scenarios and cases also run a sticky-modifier guard (`desktop.assert_no_modifiers`) at start and end so held modifier keys fail loudly instead of corrupting later checks. The artifacts are public: use test pages and public sites only. Raw memory dumps are removed before the upload; see [[Engine_Test_Strategy]].
+
+## Limits
+
+One 1024x768 display with a virtual GPU and a virtual audio input (so `getUserMedia({ audio: true })` returns a live track), without a camera or physical speakers. Several displays, a notch, real hardware and signed-in sites are not covered.
+
+Files, printing and media:
+
+- The runner has no printer. Printing is checked through Save as PDF in the system's panel, and through the text of the saved pages. The print test page uses Arial, because macOS turns the system font into shapes when it writes a PDF.
+- There are no physical speakers. Sound is checked by decoded bytes, a rising `currentTime` and the frequency of the decoded file, not by ear.
+- Each drop from Finder has two controls: the same drop in the default browser of the Mac, and a drop of an element inside the page.
+- `finder_drops` judges "the page and its typed text are kept" apart from "the file is shown in a new tab", because a page that was never asked to open a file also keeps its text.
+- While a tab is held, places to drop on appear at the top of the sidebar and push the list down. `sidebar_order` first measures that distance, and reports a drop that misses the edge of the row as not tested.
+- The first print makes macOS ask about the local network. The helper refuses the question and keeps a picture of it.
+
+Related: [[HTML5_Fullscreen_Video]], [[Engine_Test_Strategy]], [[CI_Pipeline]].

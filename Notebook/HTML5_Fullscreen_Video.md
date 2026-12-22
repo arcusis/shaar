@@ -29,6 +29,7 @@ When several displays share one macOS Space (`NSScreen.screensHaveSeparateSpaces
 - `HTMLFullscreenTests` covers chrome restore, selection changes during restore, split view and active-tab tracking.
 - `HTMLFullscreenTests` also repeats the window reports measured during a real transition: no picture-in-picture opens, however long the window stays covered after the transition, a later departure does open it, and the native exit after leaving a fullscreen video keeps it open.
 - `scripts/test-fullscreen.py` (runner `fullscreen`, see [[Engine_Test_Strategy]]) launches the hidden verification bundle twice against loopback pages. It runs in the engine shards when a fullscreen, picture-in-picture or shared engine path changes, and uploads its receipt.
+- The `fullscreen` and `public_sites` scenarios of [[Real_Window_Tests]] run the shipping app in a visible window, where macOS reports the real sequence. Hidden launches passed while visible ones still failed (#3955), so a change here needs a real-window run.
 
 ### The two launches
 

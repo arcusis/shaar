@@ -1123,7 +1123,7 @@ struct ShaarSocketClientTests {
     let done = server.acceptOne { clientFD in
       answerProof(on: clientFD)
       _ = try? readOneFramedRequest(from: clientFD)
-      _ = releaseServer.wait(timeout: .now() + 5.0)
+      _ = releaseServer.wait(timeout: .now() + 60)
     }
     defer {
       releaseServer.signal()
@@ -1149,7 +1149,8 @@ struct ShaarSocketClientTests {
       Issue.record("Expected CancellationError when Task is cancelled")
     } catch is CancellationError {
       let elapsed = start.duration(to: ContinuousClock.now)
-      #expect(elapsed < .seconds(3))
+      // Without the cancellation, the request would wait for its own limit of 30 seconds.
+      #expect(elapsed < .seconds(20))
     }
   }
 

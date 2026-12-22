@@ -127,8 +127,9 @@ class PrivateWindowTabsLayerTests(unittest.TestCase):
         self.assertIn("TabStripWillBeEmptyAfterDestroy(", destroyed)
 
         window_close = function_body(lifecycle, "shaar_error_code shaar_window_close(")
-        self.assertIn("model->CloseAllTabs();", window_close)
-        self.assertIn("native_window->Close();", window_close)
+        self.assertIn("CloseBrowser(browser);", window_close)
+        close = function_body(lifecycle, "void CloseBrowser(Browser* browser) {")
+        self.assertLess(close.index("model->CloseAllTabs();"), close.index("native_window->Close();"))
 
         tabs_cc = WINDOWS_TABS_CC.read_text(encoding="utf-8")
         begin_close = function_body(tabs_cc, "bool BrowserTabRegistryImpl::BeginWindowClose(")

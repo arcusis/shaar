@@ -1,0 +1,33 @@
+diff --git a/printing/backend/print_backend_cups_ipp.cc b/printing/backend/print_backend_cups_ipp.cc
+--- a/printing/backend/print_backend_cups_ipp.cc
++++ b/printing/backend/print_backend_cups_ipp.cc
+@@ -105,15 +105,22 @@
+ std::vector<std::string> PrintBackendCupsIpp::GetPrinterDriverInfo(
+     const std::string& printer_name) {
+   std::vector<std::string> result;
+-  std::unique_ptr<CupsPrinter> printer(
+-      cups_connection_->GetPrinter(printer_name));
+-  if (!printer)
++  // These details only describe a print job in crash reports. Take them from
++  // the printers set up on this computer: GetPrinter() searches the local
++  // network for a name it does not know, and macOS asks the user about that.
++  std::vector<std::unique_ptr<CupsPrinter>> printers;
++  if (!cups_connection_->GetDests(printers)) {
+     return result;
++  }
+ 
+-  DCHECK_EQ(printer_name, printer->GetName());
+-  result.emplace_back(printer->GetInfo());
+-  result.emplace_back(printer->GetMakeAndModel());
+-  result.emplace_back(cupsUserAgent());
++  for (const auto& printer : printers) {
++    if (printer->GetName() == printer_name) {
++      result.emplace_back(printer->GetInfo());
++      result.emplace_back(printer->GetMakeAndModel());
++      result.emplace_back(cupsUserAgent());
++      break;
++    }
++  }
+   return result;
+ }
+ 

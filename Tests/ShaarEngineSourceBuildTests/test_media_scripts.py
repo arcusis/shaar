@@ -22,6 +22,7 @@ class HTMLMediaElement {
   currentTime = 40;
   paused = false;
   ended = false;
+  seeking = false;
   muted = false;
   volume = 1;
   duration = 100;
@@ -153,6 +154,28 @@ class MediaScriptTests(unittest.TestCase):
           assert.equal(clip.currentTime, 30);
           assert.equal(song.currentTime, 40);
           assert.equal(await outcome(13), 1);
+          assert.equal(document.pictureInPictureElement, null);
+        """)
+
+    def test_looping_video_can_open_while_it_returns_to_the_start(self):
+        self.check("""
+          document.elements = [clip];
+          command(-1);
+          clip.readyState = 1;
+          clip.seeking = true;
+          const sample = command(-1);
+          assert.equal(sample.hasVideo, true);
+          assert.equal(sample.videoWidth, 640);
+          assert.equal(await outcome(12), 1);
+          assert.equal(document.pictureInPictureElement, clip);
+        """)
+
+    def test_video_without_a_first_picture_is_not_opened(self):
+        self.check("""
+          document.elements = [clip];
+          clip.readyState = 1;
+          assert.equal(command(-1).hasVideo, false);
+          assert.equal(command(12), 0);
           assert.equal(document.pictureInPictureElement, null);
         """)
 

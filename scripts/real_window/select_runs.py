@@ -44,7 +44,7 @@ SHARDS: tuple[tuple[str, tuple[str, ...]], ...] = (
                "save_and_open", "certificate_and_media", "sidebar_order")),
     ("opening", ("finder_open_with", "open_from_other_apps")),
     ("windows", ("file_tab_relaunch", "signin_popups", "multiple_windows", "links_and_mini_windows")),
-    ("tabs", ("launch_shortcuts", "tab_order")),
+    ("tabs", ("launch_shortcuts", "tab_order", "hidden_pages")),
     ("panels", ("command_panel_clicks", "panel_typing", "panel_return")),
     ("keyboard", ("popup_keyboard", "location_answers", "page_keyboard")),
     ("temporary_pages", ("temporary_pages",)),

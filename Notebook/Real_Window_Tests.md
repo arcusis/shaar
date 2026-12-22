@@ -13,7 +13,7 @@ The other engine and app checks run a verification bundle with hidden windows, a
 - `files`: `upload`, `finder_drops`, `downloads`, `pdf_viewer`, `printing`, `save_and_open`, `certificate_and_media`, `sidebar_order` (`pdf_viewer` runs before `printing` so the one-time local-network prompt is checked there first)
 - `opening`: `finder_open_with`, `open_from_other_apps` (the second one makes Shaar the default browser, so it runs last)
 - `windows`: `file_tab_relaunch`, `signin_popups`, `multiple_windows`, `links_and_mini_windows`
-- `tabs`: `launch_shortcuts`, `tab_order`
+- `tabs`: `launch_shortcuts`, `tab_order`, `hidden_pages`
 - `panels`: `command_panel_clicks`, `panel_typing`, `panel_return`
 - `keyboard`: `popup_keyboard`, `location_answers`, `page_keyboard`
 - `temporary_pages`: one scenario, because it waits until other tabs go to sleep
@@ -104,6 +104,7 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `loop_restart` | #4135 | On another Space the floating video is never drawn (#4111). No video opened in 5 of 80 rounds. The candidate with engine 70 failed in 2 of 80. |
 | `jumping_clip` | #4135 | No video opens while the clip jumps, in 4 of 4 rounds. With engine 70 it is the same. With a test build of engine 71 the video opened in 4 of 4. |
 | `popup_blank_repeats` | #4093 | Some pop-ups count as hidden while they are in front, and a few stay white. |
+| `hidden_pages` | #4093 | Not measured yet. |
 | `fullscreen_rounds` | #3955 | Website fullscreen ends by itself within five seconds. |
 | `own_fullscreen_window` | #4094 | The page fills the browser window, and fullscreen ends by itself (#3955). There is no setting for a window of its own. |
 
@@ -122,6 +123,8 @@ A round without a floating video leaves one of two traces. If "page became activ
 `jumping_clip` shows it. When its clip starts again, the page lets it jump every 4 ms for two seconds, and the user leaves for another app as soon as that begins. A jump takes longer than 4 ms, so the clip has no data from before the departure until long after the browser has asked. In the first run there was no moment with data in any of the 12 rounds. "the clip has no data from leaving until the video floats" compares the page's own record of every jump with the time of the floating video, and counts as not tested when there was data in more than 5% of that time. Its detail says whether the request was accepted, refused or not seen. Two controls must pass in every build: the same departure while nothing jumps, and a case in which the user stays. There, jumps alone must open nothing, and the page must be able to open its video itself in the middle of them. So the jumps are not the reason when a video opens or stays closed.
 
 The test server keeps what the pages report until the scenario ends. A new profile does not clear it. If an earlier case used a page with the same name, `site.events()` and `site.wait()` need `since`, or they find the reports of that case.
+
+`hidden_pages` asks the opposite of `popup_blank_repeats`: whether a page stops drawing when nobody can see it. The page counts its own pictures and reports them four times a second. Chromium asks a hidden page for none, so the count stands still for four seconds. One control page counts with a timer, goes on behind another tab and has to be noticed. The window to connect an account shows the provider's own page, which reports nothing, so the scenario counts the colours in its picture. If that page does not load, the check counts as not tested. Display sleep is not covered, because the screen of the hosted Mac has to stay on.
 
 `video_space_order` changes the order of these events. The first run compared 0.3.4 with a candidate of 0.3.5:
 

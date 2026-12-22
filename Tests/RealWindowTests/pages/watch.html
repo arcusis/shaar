@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<!-- Counts the pictures it draws. With draws=always it counts without drawing, also while nobody sees it. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Watch</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 0; height: 100vh; background: rgb(224, 96, 16); }
+  #mark { width: 24px; height: 24px; background: rgb(16, 96, 224); }
+</style>
+<div id="mark"></div>
+<script src="/report.js"></script>
+<script>
+  let pictures = 0;
+  const count = () => {
+    pictures++;
+    document.getElementById('mark').style.marginLeft = `${pictures % 300}px`;
+  };
+  const draw = () => { count(); requestAnimationFrame(draw); };
+  if (new URLSearchParams(location.search).get('draws') === 'always') setInterval(count, 50);
+  else requestAnimationFrame(draw);
+  setInterval(() => report('pictures', { pictures }), 250);
+</script>
+</html>

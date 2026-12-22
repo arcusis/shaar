@@ -5,6 +5,7 @@
 #if !SHAAR_APPSTORE
   import Foundation
   import ShaarAgentProtocol
+  import Synchronization
   import Testing
 
   @testable import ArcusisBrowser
@@ -76,10 +77,10 @@
       #expect(try AgentPageWait(for: .loaded, milliseconds: -5).timeout == .zero)
     }
 
-    @Test(.timeLimit(.minutes(1)))
-    func itLooksAgainUntilThePageIsReady() async throws {
+    @Test func itLooksAgainUntilThePageIsReady() async throws {
       var pages = [try AgentPage("<p>Please wait</p>"), nil, try AgentPage("<p>Ready</p>")]
       let took = try await AgentPageWait(for: .text("Ready")).run(
+        clock: SleepClock(),
         tab: { Self.loaded },
         read: {
           guard let page = pages.removeFirst() else {
@@ -87,13 +88,31 @@
           }
           return page
         })
-      #expect(pages.isEmpty && took >= AgentPageWait.pause * 2)
+      #expect(pages.isEmpty && took == AgentPageWait.pause * 2)
     }
 
-    @Test(.timeLimit(.minutes(1)))
-    func itWaitsForAPageThatHasNotArrivedYet() async throws {
+    @Test func itGivesUpWhenTheTimeIsOver() async throws {
+      let clock = SleepClock()
+      let start = clock.now
+      var looks = 0
+      let wait = try AgentPageWait(for: .loaded, milliseconds: 600)
+      let error = await #expect(throws: AgentControlError.self) {
+        _ = try await wait.run(
+          clock: clock,
+          tab: {
+            looks += 1
+            return AgentPageWait.Tab(address: Self.loaded.address, isLoading: true)
+          }, read: { try AgentPage("") })
+      }
+      #expect(error?.code == .timeout)
+      // At 0, 250, 500 and 600 milliseconds.
+      #expect(looks == 4 && start.duration(to: clock.now) == .milliseconds(600))
+    }
+
+    @Test func itWaitsForAPageThatHasNotArrivedYet() async throws {
       var hasArrived = false
       _ = try await AgentPageWait(for: .loaded).run(
+        clock: SleepClock(),
         tab: {
           defer { hasArrived = true }
           guard hasArrived else { throw AgentControlError(.busy, "The page has not arrived yet.") }
@@ -127,6 +146,19 @@
       for await _ in asked { break }
       task.cancel()
       await #expect(throws: CancellationError.self) { _ = try await task.value }
+    }
+  }
+
+  /// Its time passes only while somebody sleeps, so a busy computer changes nothing.
+  private final class SleepClock: Clock {
+    private let time = Mutex(ContinuousClock.now)
+
+    var now: ContinuousClock.Instant { time.withLock { $0 } }
+    var minimumResolution: Duration { .zero }
+
+    func sleep(until deadline: ContinuousClock.Instant, tolerance: Duration?) async throws {
+      try Task.checkCancellation()
+      time.withLock { $0 = max($0, deadline) }
     }
   }
 #endif

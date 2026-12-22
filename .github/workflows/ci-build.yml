@@ -47,6 +47,26 @@ jobs:
             build/ci/unit/metadata.json
           if-no-files-found: error
 
+  text:
+    name: Tests that read text
+    # The hosted Macs with macOS 27 cannot read the text of a picture. See Notebook/CI_Xcode.md.
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ci-setup
+        with:
+          mode: visual
+          xcode: image
+      - name: Build then run the tests that read text
+        run: .venv/bin/python scripts/ci-stage.py text
+      - uses: ./.github/actions/ci-evidence
+        if: always()
+        with:
+          stage: text
+
   base:
     name: Immutable base coverage tests
     runs-on: ${{ inputs.runner }}

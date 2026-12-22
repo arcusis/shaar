@@ -22,7 +22,7 @@ from typing import NamedTuple
 from ci_crash_reports import CrashReportCollector
 from ci_support import (
     ISOLATED_FOCUS_TEST, PARALLEL_SWIFT_TESTS, SERIAL_RUN, SERIAL_TIMING_FILTER, SERIAL_TIMING_TESTS,
-    STALLED_STATUS, Commands, ROOT, output_file,
+    STALLED_STATUS, TEXT_READING_FILTER, TEXT_READING_TESTS, Commands, ROOT, output_file,
 )
 from ci_engine import (
     BUNDLE_NAME, archive_bundle, engine_shards, restore_bundle, shard_modes, shard_runners,
@@ -158,7 +158,7 @@ class SwiftPass(NamedTuple):
 
 TEST_PASSES = (
     SwiftPass("tests", "suite-", ["--skip", ISOLATED_FOCUS_TEST, "--skip", SERIAL_TIMING_FILTER,
-                                 "--skip", BENCHMARK_FILTER],
+                                 "--skip", BENCHMARK_FILTER, "--skip", TEXT_READING_FILTER],
               environment=tuple(PARALLEL_SWIFT_TESTS.items())),
     SwiftPass("isolated-focus", "isolated-focus-", [SERIAL_RUN, "--filter", ISOLATED_FOCUS_TEST],
              (ISOLATED_FOCUS_TEST.split(".")[-1],)),
@@ -211,9 +211,10 @@ def preserve_test_reports(directory: Path, prefix: str) -> None:
 
 
 def require_exact_test_cases(directory: Path, names: tuple[str, ...]) -> None:
-    report = ET.parse(directory / "swift-swift-testing.xml")
-    cases = sorted(case.get("name") for case in report.iter("testcase"))
-    if cases != sorted(f"{name}()" for name in names):
+    reports = (directory / "swift-swift-testing.xml", directory / "xctest.xml")
+    cases = sorted(case.get("name").removesuffix("()") for report in reports if report.is_file()
+                   for case in ET.parse(report).iter("testcase") if case.find("skipped") is None)
+    if cases != sorted(names):
         raise RuntimeError(f"Swift tests did not run exactly once each: {', '.join(names)}")
 
 
@@ -493,6 +494,17 @@ def run_visuals(checks: Commands, shard: str) -> None:
         )
 
 
+def run_text_reading_tests(checks: Commands) -> None:
+    """The tests that the job on the newest macOS leaves out. Every one of them has to run here."""
+    options = ["--jobs", "2", "--force-resolved-versions"]
+    if build_swift_tests(checks, "text-build", options):
+        return
+    if not run_swift_tests(checks, "text", [
+            "swift", "test", "--skip-build", *options, "--filter", TEXT_READING_FILTER,
+            "--xunit-output", str(checks.directory / "swift.xml")]):
+        require_exact_test_cases(checks.directory, TEXT_READING_TESTS)
+
+
 def run_localization_captures(checks: Commands) -> None:
     require_hosted_mac()
     if build_swift_tests(checks, "localization-build", ["--jobs", "2", "--force-resolved-versions"]):
@@ -515,7 +527,7 @@ def run_sanitizer(checks: Commands, sanitizer: str) -> None:
     run_swift_tests(
         checks, sanitizer,
         ["swift", "test", "--jobs", "2", "--no-parallel", "--force-resolved-versions",
-         "--scratch-path", f"build/swiftpm/{sanitizer}", "--sanitize", sanitizer,
+         "--scratch-path", f"build/swiftpm/{sanitizer}", "--sanitize", sanitizer, "--skip", TEXT_READING_FILTER,
          "--xunit-output", str(checks.directory / "swift.xml")],
         env=environment,
     )
@@ -552,7 +564,7 @@ def exit_on_terminate(signum: int, _frame) -> None:
 def main() -> int:
     signal.signal(signal.SIGTERM, exit_on_terminate)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage", choices=("unit", "coverage-base", "coverage-compare", "abi-contract", "engine", "engine-build", "engine-shard", "basic-browsing", "visual", "localization", "localization-captures", "shipping", "sanitize", "dead-code"))
+    parser.add_argument("stage", choices=("unit", "coverage-base", "coverage-compare", "abi-contract", "engine", "engine-build", "engine-shard", "basic-browsing", "visual", "text", "localization", "localization-captures", "shipping", "sanitize", "dead-code"))
     parser.add_argument("--shard", choices=engine_shards(10), default="baseline-1")
     parser.add_argument("--visual-shard", choices=("all", *VISUAL_SHARDS), default="all")
     parser.add_argument("--mode", choices=("all", *ENGINE_MODES), default="all")
@@ -589,6 +601,8 @@ def main() -> int:
             run_basic_browsing(checks)
         elif options.stage == "visual":
             run_visuals(checks, options.visual_shard)
+        elif options.stage == "text":
+            run_text_reading_tests(checks)
         elif options.stage == "localization":
             run_localization_engine(checks)
         elif options.stage == "localization-captures":

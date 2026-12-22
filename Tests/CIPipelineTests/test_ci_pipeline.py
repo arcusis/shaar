@@ -1635,7 +1635,8 @@ class SwiftCoverageTests(unittest.TestCase):
     def test_unit_stage_runs_the_main_pass_in_parallel_and_timing_tests_alone(self):
         main, focus, timing = self.swift_test_commands()
         self.assertNotIn("--no-parallel", main)
-        for skipped in (STAGES.ISOLATED_FOCUS_TEST, STAGES.SERIAL_TIMING_FILTER, STAGES.BENCHMARK_FILTER):
+        for skipped in (STAGES.ISOLATED_FOCUS_TEST, STAGES.SERIAL_TIMING_FILTER, STAGES.BENCHMARK_FILTER,
+                        STAGES.TEXT_READING_FILTER):
             self.assertIn(skipped, main[main.index("--skip") :])
         self.assertEqual(focus[focus.index("--filter") + 1], STAGES.ISOLATED_FOCUS_TEST)
         self.assertEqual(timing[timing.index("--filter") + 1], STAGES.SERIAL_TIMING_FILTER)
@@ -1665,9 +1666,38 @@ class SwiftCoverageTests(unittest.TestCase):
                      "htmlBookmarkScannerHandlesLargeAdversarialUnclosedInput"):
             self.assertIn(name, STAGES.SERIAL_TIMING_TESTS)
 
-    def test_serial_timing_tests_exist_once_in_the_swift_sources(self):
+    def run_text_stage(self, *cases: tuple[str, str]) -> list[str]:
+        """Runs the stage with a report of these cases and their results. Returns its test command."""
+        with tempfile.TemporaryDirectory() as temporary:
+            checks = Mock(directory=Path(temporary))
+            for report in ("swift-swift-testing.xml", "xctest.xml"):
+                names = [(name, tag) for name, tag in cases if name.startswith("test") == (report == "xctest.xml")]
+                body = "".join(f'<testcase name="{name if name.startswith("test") else name + "()"}">{tag}</testcase>'
+                               for name, tag in names)
+                (Path(temporary) / report).write_text(f"<testsuite>{body}</testsuite>")
+            with (patch.object(STAGES, "build_swift_tests", return_value=0),
+                  patch.object(STAGES, "run_swift_tests", return_value=0) as run):
+                STAGES.run_text_reading_tests(checks)
+            return run.call_args.args[2]
+
+    def test_every_test_that_reads_text_has_to_run_in_its_own_job(self):
+        ran = [(name, "") for name in STAGES.TEXT_READING_TESTS]
+        command = self.run_text_stage(*ran)
+        self.assertEqual(command[command.index("--filter") + 1], STAGES.TEXT_READING_FILTER)
+        for incomplete in (ran[1:], [*ran[:-1], (ran[-1][0], "<skipped/>")], [*ran, ("another", "")]):
+            with self.assertRaisesRegex(RuntimeError, "did not run exactly once each"):
+                self.run_text_stage(*incomplete)
+
+    def test_the_job_for_text_blocks_a_merge_and_runs_on_macos_26(self):
+        """It is a job of "Build and tests". The picture shards are only advisory."""
+        build = (ROOT / ".github/workflows/ci-build.yml").read_text()
+        job = build[build.index("  text:\n"):build.index("  base:\n")]
+        self.assertIn("runs-on: macos-26\n", job)
+        self.assertIn("ci-stage.py text\n", job)
+
+    def test_tests_that_the_stages_name_exist_once_in_the_swift_sources(self):
         sources = "\n".join(path.read_text() for path in (ROOT / "Tests").rglob("*.swift"))
-        for name in STAGES.SERIAL_TIMING_TESTS:
+        for name in (*STAGES.SERIAL_TIMING_TESTS, *STAGES.TEXT_READING_TESTS):
             with self.subTest(test=name):
                 self.assertEqual(len(re.findall(rf"func {name}\(", sources)), 1)
 
@@ -1873,6 +1903,7 @@ class ProbeSoakTests(unittest.TestCase):
         self.assertIn("--no-parallel", command)
         self.assertLess(command.index("--jobs"), command.index("--no-parallel"))
         self.assertEqual(command[command.index("--sanitize") + 1], "thread")
+        self.assertEqual(command[command.index("--skip") + 1], STAGES.TEXT_READING_FILTER)
 
     def test_sanitizers_stay_loaded_in_the_child_process_of_a_test(self):
         with patch.object(STAGES, "run_swift_tests") as run:
@@ -2017,8 +2048,7 @@ class ProbeSoakTests(unittest.TestCase):
         self.assertLess(time.monotonic() - started, 30)
         self.assertEqual(stalled, [None])
         child = int(log.split()[0])
-        with self.assertRaises(ProcessLookupError):
-            os.kill(child, 0)
+        self.assertTrue(process_exits(child, seconds=10))
         self.assertIn("No output for 1 seconds; stopping hung.", log)
 
     def test_failed_stall_diagnostics_keep_the_log_and_the_stall_status(self):

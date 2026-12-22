@@ -4,6 +4,7 @@
 
 """The harness of the real-window tests: verdicts, the choice of scenarios, installing and reporting."""
 
+import ast
 import hashlib
 import json
 import os
@@ -32,6 +33,23 @@ import site_server
 import steps
 import toolchain
 import verify_shards
+
+
+class SourceTests(unittest.TestCase):
+    @staticmethod
+    def hidden_imports(source: str) -> set[str]:
+        """Imported names that a function also uses for a value of its own. A call to the import then fails."""
+        tree = ast.parse(source)
+        imported = {name.asname or name.name for node in tree.body if isinstance(node, (ast.Import, ast.ImportFrom))
+                    for name in node.names}
+        stored = {node.id for function in ast.walk(tree) if isinstance(function, ast.FunctionDef)
+                  for node in ast.walk(function) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)}
+        return imported & stored
+
+    def test_no_function_hides_an_import(self):
+        for path in sorted(SCRIPTS.rglob("*.py")):
+            with self.subTest(path=path.name):
+                self.assertEqual(self.hidden_imports(path.read_text()), set())
 
 
 class VerdictTests(unittest.TestCase):

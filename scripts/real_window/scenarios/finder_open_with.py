@@ -639,28 +639,28 @@ def finder_gui_open_with(case: OpenWithCase, file: str = "html_finder",
             return bool(names) and not all("fetching" in name.lower() or name in placeholders for name in names)
 
         submenu_items: list[dict] = []
-        titles: list[str] = []
+        listed: list[str] = []
         deadline = time.monotonic() + 6.0
         while True:
             time.sleep(0.5)
-            submenu_items, titles = submenu_entries()
-            if populated(titles) or time.monotonic() >= deadline:
+            submenu_items, listed = submenu_entries()
+            if populated(listed) or time.monotonic() >= deadline:
                 break
 
         # Screenshot only while Finder menu is open (avoid depth-40 AX walk during modal menu tracking).
         case.shoot("finder-open-with-menu")
-        case.save("finder-open-with-items.json", titles)
+        case.save("finder-open-with-items.json", listed)
 
-        if not populated(titles):
+        if not populated(listed):
             dismiss_finder_menus(case.browser)
             case.not_tested(
                 "Finder GUI Open With submenu opens Shaar",
-                f"Finder Open With submenu did not populate on the runner: {titles}",
+                f"Finder Open With submenu did not populate on the runner: {listed}",
             )
             return
 
         shaar_item = next((n for n in submenu_items if "shaar" in n["title"].lower() and "frame" in n), None)
-        if not case.check("Finder Open With submenu lists Shaar", bool(shaar_item), titles):
+        if not case.check("Finder Open With submenu lists Shaar", bool(shaar_item), listed):
             dismiss_finder_menus(case.browser)
             return
 

@@ -208,6 +208,7 @@ def from_a_floating_video(case: Case) -> None:
     case.check("Command-Comma opens Settings from the floating video", opened)
     if opened:
         close_settings(case.browser)
+    case.browser.give_keyboard_back()  # The first click on the page only takes the keyboard from the video.
     case.browser.click_page(PAGE, "video-pip")  # The floating video would keep the keyboard (#3986).
     close_private_window(case, window)
 

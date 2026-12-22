@@ -209,6 +209,40 @@ struct SidebarTabScrollTests {
     }
   }
 
+  /// Tab 1 is selected and out of view.
+  @Test(arguments: [false, true])
+  func theListStaysWhereItIsWhenAnotherSpaceWasInFront(reduceMotion: Bool) async throws {
+    let sidebar = try OffscreenSidebar(tabCount: 60, reduceMotion: reduceMotion)
+    defer { sidebar.close() }
+    await sidebar.waitForTheFirstReveal()
+    await sidebar.scroll(to: 600)
+    for _ in 1...2 {
+      for space in sidebar.store.session.spaces.reversed() {
+        sidebar.store.perform(.space(space.id))
+        await sidebar.wait(.milliseconds(800))
+      }
+      #expect(sidebar.offset == 600)
+    }
+  }
+
+  @Test(arguments: [0, 40])
+  func aTabChosenFromAnotherSpaceIsShown(index: Int) async throws {
+    let sidebar = try OffscreenSidebar(tabCount: 60, reduceMotion: true)
+    defer { sidebar.close() }
+    let store = sidebar.store
+    let (home, other) = (store.session.spaces[0].id, store.session.spaces[1].id)
+    let tab = sidebar.tabs[index]
+    await sidebar.waitForTheFirstReveal()
+    // Each time counts, also when the tab was the selected one before.
+    for _ in 1...2 {
+      await sidebar.scroll(to: index == 0 ? 600 : 0)
+      store.perform(.space(other))
+      await sidebar.wait(.milliseconds(50))
+      store.perform(.tab(space: home, tab: tab.id))
+      #expect(await eventually { sidebar.showsInFull(tab) })
+    }
+  }
+
   @Test(arguments: [0, 25])
   func aSelectedTabIsShownClearOfTheFades(pinnedCount: Int) async throws {
     let sidebar = try OffscreenSidebar(

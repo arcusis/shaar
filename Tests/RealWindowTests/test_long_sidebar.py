@@ -12,6 +12,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/real_window"))
+from browser import BrowserError
 from desktop import Desktop
 import evidence
 from scenarios import long_sidebar
@@ -115,6 +116,21 @@ class LongSidebarTests(unittest.TestCase):
         self.assertEqual([sum(tab["isPinned"] for tab in home["tabs"]), len(home["folders"])], [8, 2])
         self.assertEqual(sum("folderID" in tab for tab in home["tabs"]), 12)
         self.assertEqual([len(work["tabs"]), len(garden["tabs"]), garden["folders"]], [40, 40, []])
+
+    def test_the_list_must_keep_its_place_while_another_space_is_in_front(self):
+        for back_at, status in ((494, "pass"), (0, "fail")):
+            case = self.case()
+            other = {"children": [{"role": "AXScrollArea", "frame": frame(100, 300), "children": [
+                {"identifier": "sidebar-tab-select-w", "label": "Page work-1", "frame": frame(138)}]}]}
+            views = [tree(0), tree(494), tree(494), other, other, tree(back_at), tree(back_at)]
+            case.desktop.tree.side_effect = views
+            long_sidebar.check_place_after_swipes(case, [(-30, 0)], [(30, 0)])
+            self.assertEqual(self.statuses(case), [status])
+            self.assertEqual(case.desktop.trackpad.call_count, 2)
+
+    def test_a_swipe_that_stays_in_its_space_proves_nothing(self):
+        with self.assertRaisesRegex(BrowserError, "did not go to another Space"):
+            long_sidebar.check_place_after_swipes(self.case(), [(-30, 0)], [(30, 0)])
 
     def test_a_gesture_is_measured_by_a_row_that_both_pictures_show(self):
         before = long_sidebar.List(tree(0), 0)

@@ -93,17 +93,6 @@ struct BrowserSidebar: View {
       tabs: store.session.selectedSpace.tabs)
   }
 
-  private var activeSidebarSelectionKey: String {
-    let kind: String
-    switch store.session.selectedPage {
-    case .tab?: kind = "tab"
-    case .favorite?: kind = "favorite"
-    case nil: kind = "none"
-    }
-    return
-      "\(store.session.selectedSpaceID.uuidString):\(kind):\(activeSidebarPageID?.uuidString ?? "none")"
-  }
-
   init(
     store: BrowserStore, previewRecentDownloads: [BrowserDownload]? = nil,
     previewFolderDraft: SidebarFolderDraft? = nil, pagerState: SpacePagerState? = nil
@@ -274,7 +263,8 @@ struct BrowserSidebar: View {
     let unpinnedGroups = SidebarRowGroup.groups(
       itemSections.unpinned, in: .today, tabIndex: tabIndex)
     return SidebarTabScroll(
-      selectionKey: activeSidebarSelectionKey, selectedTabID: revealedTabID(in: space),
+      selectedTabID: revealedTabID(in: space),
+      arrival: store.tabArrival?.spaceID == space.id ? store.tabArrival : nil,
       groups: pinnedGroups + unpinnedGroups, reduceMotion: sidebarReduceMotion
     ) {
       VStack(alignment: .leading, spacing: 4) {
@@ -410,11 +400,9 @@ struct BrowserSidebar: View {
   }
 
   /// The tab a list shows when the selection changes. A Favorite is not in the list.
+  /// Each Space answers for itself, so that the list keeps its place while another one is in front.
   private func revealedTabID(in space: BrowserSpace) -> UUID? {
-    guard space.id == store.session.selectedSpaceID,
-      case .tab(let tab) = store.session.selectedPage
-    else { return nil }
-    return tab.id
+    space.selectedFavoriteID == nil ? space.selectedTabID : nil
   }
 
   private func rowGroups(

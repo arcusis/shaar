@@ -86,10 +86,8 @@ extension AgentSensitiveActionClassifier {
   private static let tagsThatOnlyOpen: Set<String> = ["summary", "select"]
   private static let rolesThatOnlyOpen: Set<String> = ["tab", "combobox"]
 
-  private static let rolesOfListItems: Set<String> = ["row", "option", "link", "listitem"]
-  private static let tagsOfListItems: Set<String> = ["tr", "li", "option", "a"]
-
-  /// A name with more words than this is a title, such as the sender and the subject of a mail.
+  /// A name with more words than this is a title, such as the sender and the subject of a mail. A
+  /// link has no such limit: its long name can hide that it shows only "Pay".
   private static let maxWordsOfACommand = 6
 
   static func isClosingSign(_ text: String?) -> Bool {
@@ -128,20 +126,22 @@ extension AgentSensitiveActionClassifier {
       || (onlyOpens(element) && !nameShowsAnEffect(element))
   }
 
-  /// A mail, a row, a choice or another item of a list, without any sign of an effect. The user is
-  /// asked once whether the agent may open the items of the lists on this site.
-  static func isItemOfAList(_ element: AgentElementDescriptor, currentOrigin: String?) -> Bool {
+  /// The list of a mail, a row, a choice or another item without any sign of an effect. The user is
+  /// asked once whether the agent may open the items of this list. `nil` for anything else, and
+  /// for the choices in a dialog.
+  static func listOfItem(
+    _ element: AgentElementDescriptor, currentOrigin: String?
+  ) -> AgentListItems? {
     guard !element.isMissingAFact, element.isInList == true, element.isInAlertDialog == false,
-      element.containsOtherControl == false, element.nameMatchesVisibleText == true,
+      element.isInDialog == false, element.containsOtherControl == false,
+      element.nameMatchesVisibleText == true,
       element.isDestructiveStyled == false, element.formAction == nil,
       !isInFormWithOtherFields(element), !identifiersNameAnEffect(element),
-      let site = siteURL(currentOrigin), !isSensitiveOtherThanMail(site)
-    else { return false }
-    let role = element.normalizedRole ?? ""
-    let isItem =
-      rolesOfListItems.contains(role)
-      || (role.isEmpty && tagsOfListItems.contains(element.normalizedTag))
-    return isItem && !normalizedControlText(element).isEmpty && !nameShowsAnEffect(element)
+      !normalizedControlText(element).isEmpty, !nameShowsAnEffect(element),
+      let kind = AgentListItems.Kind(element),
+      let currentOrigin, let site = siteURL(currentOrigin), !isSensitiveOtherThanMail(site)
+    else { return nil }
+    return AgentListItems(site: currentOrigin, kind: kind, listName: element.listName)
   }
 
   private static func siteURL(_ origin: String?) -> URL? {
@@ -174,9 +174,10 @@ extension AgentSensitiveActionClassifier {
   /// A command is short or starts with its verb. In a longer name such a word is part of a title.
   private static func nameShowsAnEffect(_ element: AgentElementDescriptor) -> Bool {
     let text = normalizedControlText(element)
+    let isLink = AgentListItems.Kind(element) == .link
     return text.split(separator: "\n").contains { line in
       let words = AgentEffectWords.words(in: String(line))
-      guard words.count <= maxWordsOfACommand else {
+      guard isLink || words.count <= maxWordsOfACommand else {
         return AgentEffectWords.containsVerb(words.prefix(1))
       }
       return AgentEffectWords.containsVerb(words) || hasEffectWord(in: String(line))

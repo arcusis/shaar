@@ -12,16 +12,16 @@ public struct AgentSessionKnowledge: Equatable, Sendable {
   public var readSites: Set<String>?
   /// Sites that need no question to be opened again.
   public var allowedSites: Set<String>
-  /// Sites on which the user allowed the agent to open the items of a list.
-  public var sitesWithAllowedLists: Set<String>
+  /// Lists whose items the user allowed the agent to open.
+  public var allowedLists: Set<AgentListItems>
 
   public init(
     readSites: Set<String>?, allowedSites: Set<String> = [],
-    sitesWithAllowedLists: Set<String> = []
+    allowedLists: Set<AgentListItems> = []
   ) {
     self.readSites = readSites.map(Self.normalized)
     self.allowedSites = Self.normalized(allowedSites)
-    self.sitesWithAllowedLists = Self.normalized(sitesWithAllowedLists)
+    self.allowedLists = allowedLists
   }
 
   public static let unknown = AgentSessionKnowledge(readSites: nil)
@@ -37,9 +37,13 @@ public struct AgentSessionKnowledge: Equatable, Sendable {
 
   /// `true` if the agent has read mail, a sensitive site, or an address on this Mac or in the
   /// local network.
-  var hasReadPrivateSites: Bool {
+  var hasReadPrivateSites: Bool { hasReadPrivateSites(besides: nil) }
+
+  /// The same, without counting one site. What was read there may go back there.
+  func hasReadPrivateSites(besides ownSite: String?) -> Bool {
     guard let readSites else { return true }
     return readSites.contains { site in
+      guard site != ownSite?.lowercased() else { return false }
       guard let url = URL(string: site) else { return true }
       return AgentURLPolicy.isSensitiveOrigin(url)
         || AgentURLPolicy.networkScope(for: url) != .publicInternet

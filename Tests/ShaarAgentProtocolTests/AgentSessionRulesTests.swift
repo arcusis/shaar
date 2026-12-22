@@ -106,13 +106,55 @@ import Testing
       .categories
   }
 
-  @Test(arguments: ["row", "option", "link"])
-  func oneAnswerOpensTheItemsOfTheListsOnASite(role: String) {
-    let mail = item("Dana, Lunch on Friday", role: role)
-    let allowed = Session(readSites: [Self.mail], sitesWithAllowedLists: [Self.mail])
+  private func allowing(
+    _ kind: AgentListItems.Kind, on site: String = mail, list: String? = nil
+  ) -> Session {
+    Session(
+      readSites: [site], allowedLists: [AgentListItems(site: site, kind: kind, listName: list)])
+  }
+
+  @Test(arguments: AgentListItems.Kind.allCases)
+  func oneAnswerOpensTheItemsOfOneKindOnASite(kind: AgentListItems.Kind) {
+    let mail = item("Dana, Lunch on Friday", role: kind.rawValue)
     #expect(categories(mail) == [.openListItem])
-    #expect(AgentRules.click(mail, on: Self.mail, session: allowed) == .harmless)
-    #expect(AgentRules.click(mail, on: AgentRules.site, session: allowed) == .asks)
+    #expect(AgentRules.click(mail, on: AgentRules.site, session: allowing(kind)) == .asks)
+    for allowedKind in AgentListItems.Kind.allCases {
+      let answer = AgentRules.click(mail, on: Self.mail, session: allowing(allowedKind))
+      #expect(answer == (allowedKind == kind ? .harmless : .asks))
+    }
+  }
+
+  @Test func theQuestionSaysWhatTheAnswerCovers() {
+    var mail = item("Dana, Lunch on Friday")
+    mail.listName = "Inbox, 24 unread"
+    let question = AgentSensitiveActionClassifier.assessClick(
+      mail, currentOrigin: Self.mail, session: .nothingRead)
+    #expect(
+      question.listItems == AgentListItems(site: Self.mail, kind: .row, listName: "Inbox unread"))
+    let delete = AgentSensitiveActionClassifier.assessClick(
+      item("Delete"), currentOrigin: Self.mail, session: .nothingRead)
+    #expect(delete.listItems == nil)
+  }
+
+  @Test func anAnswerForOneListDoesNotCoverAnother() {
+    var choice = item("Anyone with the link", role: "option")
+    choice.listName = "General access"
+    let mails = allowing(.option, list: "Inbox, 24 unread")
+    #expect(AgentRules.click(choice, on: Self.mail, session: mails) == .asks)
+    choice.listName = nil
+    #expect(AgentRules.click(choice, on: Self.mail, session: mails) == .asks)
+    #expect(AgentRules.click(choice, on: Self.mail, session: allowing(.option)) == .harmless)
+    choice.isInDialog = true
+    #expect(categories(choice) == [.unrecognizedControl])
+    #expect(AgentRules.click(choice, on: Self.mail, session: allowing(.option)) == .asks)
+  }
+
+  @Test func aListStaysTheSameWhenItsCountChanges() {
+    var mail = item("Dana, Lunch on Friday")
+    mail.listName = "Inbox, 23 unread"
+    #expect(
+      AgentRules.click(mail, on: Self.mail, session: allowing(.row, list: "Inbox, 24 unread"))
+        == .harmless)
   }
 
   @Test(arguments: [
@@ -120,9 +162,11 @@ import Testing
     "הסרה מהרשימה", "אישור גישה",
   ])
   func anItemWithTheNameOfACommandAsksEveryTime(name: String) {
-    let allowed = Session(readSites: [Self.mail], sitesWithAllowedLists: [Self.mail])
-    #expect(!categories(item(name, role: "link")).contains(.openListItem))
-    #expect(AgentRules.click(item(name, role: "link"), on: Self.mail, session: allowed) == .asks)
+    for kind in AgentListItems.Kind.allCases {
+      let command = item(name, role: kind.rawValue)
+      #expect(!categories(command).contains(.openListItem))
+      #expect(AgentRules.click(command, on: Self.mail, session: allowing(kind)) == .asks)
+    }
   }
 
   @Test func aTitleWithAWordForAnEffectIsStillAnItem() {
@@ -134,7 +178,8 @@ import Testing
     let facts: [(inout Element) -> Void] = [
       { $0.isInList = false }, { $0.containsOtherControl = true },
       { $0.nameMatchesVisibleText = false }, { $0.isDestructiveStyled = true },
-      { $0.isInAlertDialog = true }, { $0.hasNonSearchInputsInForm = true },
+      { $0.isInAlertDialog = true }, { $0.isInDialog = true },
+      { $0.hasNonSearchInputsInForm = true },
       { $0.id = "delete-row" }, { $0.role = "button" }, { $0.isInList = nil },
     ]
     for change in facts {
@@ -147,7 +192,7 @@ import Testing
 
   @Test func listsOfASensitiveSiteAskEveryTime() {
     let paypal = "https://www.paypal.com"
-    let allowed = Session(readSites: [paypal], sitesWithAllowedLists: [paypal])
-    #expect(AgentRules.click(item("Dana, 20 December"), on: paypal, session: allowed) == .asks)
+    let session = allowing(.row, on: paypal)
+    #expect(AgentRules.click(item("Dana, 20 December"), on: paypal, session: session) == .asks)
   }
 }

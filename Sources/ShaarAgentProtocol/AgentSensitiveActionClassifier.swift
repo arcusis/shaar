@@ -15,7 +15,7 @@ public enum SensitiveActionCategory: String, Codable, Equatable, Hashable, Senda
   case privilegedSideEffect
   /// The control has a name, but is not known to be harmless.
   case unrecognizedControl
-  /// An item of a list, such as a mail. The user can allow all of them for one site and session.
+  /// An item of a list, such as a mail. The user can allow all items of this list for the session.
   case openListItem
   /// A key that may do something on the page, without a known element that takes it.
   case pageShortcut
@@ -72,6 +72,8 @@ public struct AgentElementDescriptor: Codable, Equatable, Sendable {
   public var isInDialog: Bool?
   /// One of several items of the same kind in a list, a table or a list box.
   public var isInList: Bool?
+  /// The name of the list the element is in.
+  public var listName: String?
 
   public init(
     tagName: String = "",
@@ -107,7 +109,8 @@ public struct AgentElementDescriptor: Codable, Equatable, Sendable {
     nameMatchesVisibleText: Bool? = nil,
     containsOtherControl: Bool? = nil,
     isInDialog: Bool? = nil,
-    isInList: Bool? = nil
+    isInList: Bool? = nil,
+    listName: String? = nil
   ) {
     self.tagName = tagName
     self.role = role
@@ -143,6 +146,7 @@ public struct AgentElementDescriptor: Codable, Equatable, Sendable {
     self.containsOtherControl = containsOtherControl
     self.isInDialog = isInDialog
     self.isInList = isInList
+    self.listName = listName
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -154,6 +158,7 @@ public struct AgentElementDescriptor: Codable, Equatable, Sendable {
     case isContentEditable, tabIndex, owningFormVerified
     case hasAnyControlFormActionOrMethodOverride, formTextFieldCount
     case nameMatchesVisibleText, containsOtherControl, isInDialog, isInList
+    case listName
   }
 
   public init(from decoder: Decoder) throws {
@@ -201,6 +206,7 @@ public struct AgentElementDescriptor: Codable, Equatable, Sendable {
     containsOtherControl = try fact(.containsOtherControl)
     isInDialog = try fact(.isInDialog)
     isInList = try fact(.isInList)
+    listName = try text(.listName)
   }
 }
 
@@ -210,6 +216,8 @@ public struct SensitiveActionAssessment: Equatable, Sendable {
   public var matchedSignals: [String]
   public var requiresHardRefusal: Bool
   public var redactionKind: String?
+  /// What a yes covers if the question is about the items of a list, and `nil` for all others.
+  public var listItems: AgentListItems?
 
   public init(
     isSensitive: Bool,
@@ -607,12 +615,17 @@ public enum AgentSensitiveActionClassifier: Sendable {
           redactionKind: nil
         )
       }
-      return assessNavigation(
+      let assessment = assessNavigation(
         from: currentOrigin,
         to: targetURL,
         session: session,
         blockedLoopbackPorts: blockedLoopbackPorts
       )
+      // Even a short address can carry a code that was read in a mail.
+      guard !assessment.isSensitive,
+        session.hasReadPrivateSites(besides: originString(for: targetURL))
+      else { return assessment }
+      return question(.crossOriginNav, "address_made_up_after_private_reading")
     }
   }
 
@@ -776,8 +789,8 @@ public enum AgentSensitiveActionClassifier: Sendable {
     let primaryLabel = normalizedPrimaryLabel(element)
     let allText = normalizedControlText(element)
     // The name of a mail is a title: "please send me the photos" sends nothing.
-    let isItem = isItemOfAList(element, currentOrigin: currentOrigin)
-    let commandText = isItem ? "" : allText
+    let listItems = listOfItem(element, currentOrigin: currentOrigin)
+    let commandText = listItems == nil ? allText : ""
 
     // 1. Credential / payment field or form signals
     let fieldCheck = detectCredentialOrPaymentField(element)
@@ -980,9 +993,7 @@ public enum AgentSensitiveActionClassifier: Sendable {
       && !isKnownHarmlessClick(
         element, currentOrigin: currentOrigin, blockedLoopbackPorts: blockedLoopbackPorts)
     {
-      if isItem {
-        return listItemAssessment(currentOrigin: currentOrigin, session: session)
-      }
+      if let listItems { return listItemAssessment(listItems, session: session) }
       appendUnique(allText.isEmpty ? .unlabeledControl : .unrecognizedControl, to: &categories)
       signals.append("not_known_to_be_harmless")
     }
@@ -996,13 +1007,14 @@ public enum AgentSensitiveActionClassifier: Sendable {
     )
   }
 
-  /// One question opens all items of the lists on a site, for this session.
+  /// One question opens all items of one kind in a list, for this session.
   private static func listItemAssessment(
-    currentOrigin: String?, session: AgentSessionKnowledge
+    _ items: AgentListItems, session: AgentSessionKnowledge
   ) -> SensitiveActionAssessment {
-    guard let site = currentOrigin?.lowercased(), session.sitesWithAllowedLists.contains(site)
-    else { return question(.openListItem, "item_of_a_list") }
-    return .benign
+    guard !session.allowedLists.contains(items) else { return .benign }
+    var assessment = question(.openListItem, "item_of_a_list")
+    assessment.listItems = items
+    return assessment
   }
 
   public static func assessPress(
@@ -1281,7 +1293,8 @@ public enum AgentSensitiveActionClassifier: Sendable {
   }
 
   /// `isShownByPage` is `true` only for an address that the page itself contains and that is still
-  /// the same. The agent cannot write anything into such an address. It can only choose one.
+  /// the same. The agent can choose among such addresses. It can write into one only if the page
+  /// repeats something the agent sent to the same site before, such as the words of a search.
   public static func assessNavigation(
     from currentOrigin: String?,
     to targetURL: URL,

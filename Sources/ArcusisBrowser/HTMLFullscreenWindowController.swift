@@ -67,6 +67,9 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
   private weak var browserWindow: NSWindow?
   private var state = HTMLFullscreenWindowState()
   private var browserIsAnimating = false
+  /// The page moves back and the keyboard changes windows. macOS reports each step on its own, and
+  /// between them no window seems to show the page to the user.
+  private var isReturning = false
   private var presented: Presented?
   private var recheck: Task<Void, Never>?
   private var spaceObserver: NSObjectProtocol?
@@ -78,7 +81,7 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
   var onPlacementChanged: (() -> Void)?
   var onLeft: (() -> Void)?
   var transitioning: Bool {
-    if browserIsAnimating || state.isMoving { return true }
+    if browserIsAnimating || isReturning || state.isMoving { return true }
     return browserWindow.map { state.mayReturn(surroundings(of: $0)) } ?? false
   }
   let restoreFrame: NSRect? = nil
@@ -264,6 +267,7 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
   /// `closed` means that macOS or the engine is closing the window already.
   private func returnPage(closed: Bool = false) {
     guard let presented else { return }
+    isReturning = true
     self.presented = nil
     let window = presented.page.window
     let hadKeyboard = window.isKeyWindow
@@ -275,6 +279,7 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
       host.focusPage(presented.tabID)
     }
     if !closed { presented.page.close() }
+    isReturning = false
     onTransitionEnded?()
     let work = afterReturn
     afterReturn.removeAll()

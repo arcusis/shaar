@@ -12,6 +12,8 @@ final class OnScreenWindowDouble: NSWindow {
   var elsewhere = false
   var fullscreen = false
   var toggles = 0
+  /// Runs before this window becomes key. macOS takes the keyboard from the other window first.
+  var beforeKey: (() -> Void)?
   /// Grows with every window that becomes key, so a test can tell which was last.
   private(set) var keyOrder = 0
   private static var lastKeyOrder = 0
@@ -25,11 +27,17 @@ final class OnScreenWindowDouble: NSWindow {
   }
   override func order(_ place: NSWindow.OrderingMode, relativeTo otherWin: Int) {}
   override func makeKeyAndOrderFront(_ sender: Any?) {
+    beforeKey?()
     key = true
     Self.lastKeyOrder += 1
     keyOrder = Self.lastKeyOrder
   }
   override func toggleFullScreen(_ sender: Any?) { toggles += 1 }
+
+  func loseKeyboard() {
+    key = false
+    report(NSWindow.didResignKeyNotification)
+  }
 
   func report(_ names: Notification.Name...) {
     for name in names { NotificationCenter.default.post(name: name, object: self) }

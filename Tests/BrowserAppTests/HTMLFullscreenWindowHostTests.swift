@@ -80,6 +80,33 @@ struct HTMLFullscreenWindowHostTests {
     #expect(fixture.context.engine.windowPresence.isOnScreen)
   }
 
+  /// On the return the page's window loses the keyboard before the browser window has it. The page's
+  /// window is still in front then, as if the user had turned to it from the browser window.
+  @Test(arguments: WayOut.allCases)
+  func leavingFullscreenNeverFloatsTheVideo(way: WayOut) async throws {
+    let fixture = try Fixture()
+    defer { fixture.cleanUp() }
+    fixture.playVideo()
+    try await fixture.enterFullscreen()
+    let own = try #require(fixture.pageWindow)
+    let browser = try #require(fixture.context.window as? OnScreenWindowDouble)
+    var returns = 0
+    browser.beforeKey = {
+      returns += 1
+      own.loseKeyboard()
+    }
+    fixture.take(way)
+    try await fixture.finishExit()
+    #expect(returns == 1)
+    #expect(fixture.runtime.floated.isEmpty)
+    #expect(fixture.context.engine.windowPresence.isOnScreen)
+
+    // A real departure afterwards still floats the video.
+    browser.beforeKey = nil
+    browser.loseKeyboard()
+    #expect(fixture.runtime.floated == [fixture.tab.uuidString])
+  }
+
   @Test func swipeToAnotherAppFloatsTheVideoOnce() async throws {
     let fixture = try Fixture()
     defer { fixture.cleanUp() }
@@ -191,6 +218,10 @@ struct HTMLFullscreenWindowHostTests {
   }
 }
 
+enum WayOut: CaseIterable {
+  case page, escape, closeTab, closeWindow, fullScreen, greenButton
+}
+
 @MainActor
 private final class Fixture {
   let root = FileManager.default.temporaryDirectory.appending(path: "page-window-\(UUID())")
@@ -272,6 +303,18 @@ private final class Fixture {
     window.key = false
     window.drawn = false
     window.elsewhere = true
+  }
+
+  func take(_ way: WayOut) {
+    switch way {
+    case .page: store.receiveHTMLFullscreen(tab, active: false)
+    case .escape: store.exitHTMLFullscreen()
+    case .closeTab: host.perform(.closeTab)
+    case .closeWindow: host.perform(.closeWindow)
+    case .fullScreen: host.perform(.fullScreen)
+    // macOS starts the exit by itself.
+    case .greenButton: break
+    }
   }
 
   func finishExit() async throws {

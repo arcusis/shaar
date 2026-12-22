@@ -64,15 +64,20 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
   private let host: Host
   private let displaysShareSpace: () -> Bool
   private let now: () -> ContinuousClock.Instant
+  private let notifications: NotificationCenter
   private weak var browserWindow: NSWindow?
   private var state = HTMLFullscreenWindowState()
   private var browserIsAnimating = false
   /// The page moves back and the keyboard changes windows. macOS reports each step on its own, and
   /// between them no window seems to show the page to the user.
   private var isReturning = false
+  /// Of all windows of the app, the page's window had the keyboard last. It has none itself while
+  /// another app is in front.
+  private var pageWindowWasUsedLast = false
   private var presented: Presented?
   private var recheck: Task<Void, Never>?
   private var spaceObserver: NSObjectProtocol?
+  private var keyObserver: NSObjectProtocol?
   private var afterReturn: [() -> Void] = []
 
   var onDismiss: (() -> Void)?
@@ -94,11 +99,13 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
     displaysShareSpace: @escaping () -> Bool = {
       !NSScreen.screensHaveSeparateSpaces && NSScreen.screens.count > 1
     },
-    now: @escaping () -> ContinuousClock.Instant = { .now }
+    now: @escaping () -> ContinuousClock.Instant = { .now },
+    notifications: NotificationCenter = .default
   ) {
     self.host = host
     self.displaysShareSpace = displaysShareSpace
     self.now = now
+    self.notifications = notifications
   }
 
   func attach(to window: NSWindow) {
@@ -110,6 +117,15 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
     ) { [weak self] _ in
       MainActor.assumeIsolated { self?.scheduleUpdate() }
     }
+    keyObserver = notifications.addObserver(
+      forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main
+    ) { [weak self] notification in
+      let window = notification.object as? NSWindow
+      MainActor.assumeIsolated {
+        guard let self else { return }
+        self.pageWindowWasUsedLast = window != nil && window === self.pageWindow
+      }
+    }
   }
 
   func detach() {
@@ -118,6 +134,8 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
     recheck?.cancel()
     if let spaceObserver { NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver) }
     spaceObserver = nil
+    if let keyObserver { notifications.removeObserver(keyObserver) }
+    keyObserver = nil
     if browserWindow?.delegate === self { browserWindow?.delegate = nil }
     browserWindow = nil
     onDismiss = nil
@@ -223,6 +241,7 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
     let container = addContainer(to: pageWindow.content)
     // The window comes first, so that the page is in a visible window at every moment.
     window.makeKeyAndOrderFront(nil)
+    pageWindowWasUsedLast = true
     ChromiumPageContainerView.lend(page.view, tabID: page.tabID, to: container)
     host.focusPage(page.tabID)
     onPlacementChanged?()
@@ -274,16 +293,29 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
     window.delegate = nil
     ChromiumPageContainerView.returnPage(tabID: presented.tabID)
     onPlacementChanged?()
-    if let browserWindow, browserWindow.isVisible, hadKeyboard || browserWindow.isKeyWindow {
-      browserWindow.makeKeyAndOrderFront(nil)
-      host.focusPage(presented.tabID)
+    if let browserWindow, browserWindow.isVisible {
+      if hadKeyboard || browserWindow.isKeyWindow {
+        browserWindow.makeKeyAndOrderFront(nil)
+        host.focusPage(presented.tabID)
+      } else if pageWindowWasUsedLast {
+        inheritKeyboard(browserWindow)
+      }
     }
+    pageWindowWasUsedLast = false
     if !closed { presented.page.close() }
     isReturning = false
     onTransitionEnded?()
     let work = afterReturn
     afterReturn.removeAll()
     for action in work { action() }
+  }
+
+  /// Another app is in front. Without this, the floating video gets the keyboard once the page's
+  /// window closes, and shows its controls all the time. The browser window keeps its place, behind
+  /// the other app or on another Space.
+  private func inheritKeyboard(_ browserWindow: NSWindow) {
+    browserWindow.makeKey()
+    browserWindow.makeMain()
   }
 
   /// The browser window or the page's window goes away without an animation.

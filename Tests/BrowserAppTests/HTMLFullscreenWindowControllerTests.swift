@@ -21,6 +21,10 @@ struct HTMLFullscreenWindowControllerTests {
     let home = ChromiumPageContainerView(frame: NSRect(x: 200, y: 0, width: 700, height: 560))
     var opened = 0
     var closed = 0
+    /// Whether the browser window was next for the keyboard when the page's window closed.
+    var wasNextAtClose = false
+    /// Its own center, because windows of other tests become key too.
+    let notifications = NotificationCenter()
     var focused: [UUID] = []
     var sharesSpace = false
     /// Stands still, so a slow machine cannot run into a limit of the controller.
@@ -40,12 +44,14 @@ struct HTMLFullscreenWindowControllerTests {
           openWindow: { [unowned self] in
             self.opened += 1
             return .init(window: self.own, content: self.own.contentView!) {
-              [unowned self] in self.closed += 1
+              [unowned self] in
+              self.closed += 1
+              self.wasNextAtClose = self.browser.isNextKey && self.browser.isNextMain
             }
           },
           hint: { NSView() }, focusPage: { [unowned self] in self.focused.append($0) }),
         displaysShareSpace: { [unowned self] in self.sharesSpace },
-        now: { [unowned self] in self.time })
+        now: { [unowned self] in self.time }, notifications: notifications)
       controller.attach(to: browser)
       store.bindHTMLFullscreen(controller)
     }
@@ -66,6 +72,24 @@ struct HTMLFullscreenWindowControllerTests {
 
     func leave() async {
       store.receiveHTMLFullscreen(tab, active: false)
+      await turn()
+    }
+
+    /// The user swipes from the page to another app, or first uses another window of this one.
+    func goToAnotherApp(after window: NSWindow? = nil) async throws {
+      await enter()
+      own.finishEntry()
+      await turn()
+      try #require(store.htmlFullscreenPresented)
+      for used in [own, window].compactMap({ $0 }) {
+        notifications.post(name: NSWindow.didBecomeKeyNotification, object: used)
+      }
+      for window in [own, browser] {
+        window.key = false
+        window.drawn = false
+        window.elsewhere = true
+      }
+      own.report(NSWindow.didChangeOcclusionStateNotification)
       await turn()
     }
 
@@ -167,6 +191,30 @@ struct HTMLFullscreenWindowControllerTests {
     #expect(transitions == 2)
     #expect(!scene.store.isFullscreenTransitioning)
     #expect(scene.opened == 1)
+  }
+
+  /// The user swiped to another app. macOS would give the keyboard of the closed window to the
+  /// floating video, which then shows its controls all the time.
+  @Test func pageThatReturnsBehindAnotherAppLeavesTheKeyboardToItsBrowserWindow() async throws {
+    let scene = try Scene()
+    defer { scene.end() }
+    try await scene.goToAnotherApp()
+    let order = scene.browser.keyOrder
+    await scene.leave()
+    #expect(scene.closed == 1)
+    #expect(scene.wasNextAtClose)
+    // It must not come in front of the other app.
+    #expect(scene.browser.keyOrder == order)
+  }
+
+  @Test func anotherWindowThatWasUsedLastStaysNext() async throws {
+    let scene = try Scene()
+    defer { scene.end() }
+    try await scene.goToAnotherApp(after: NSWindow())
+    await scene.leave()
+    #expect(scene.closed == 1)
+    #expect(!scene.browser.isNextKey)
+    #expect(!scene.browser.isNextMain)
   }
 
   @Test func fullscreenThatMacOSIgnoresEndsAtTheLimit() async throws {

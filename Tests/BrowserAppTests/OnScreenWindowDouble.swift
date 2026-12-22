@@ -17,6 +17,9 @@ final class OnScreenWindowDouble: NSWindow {
   /// Grows with every window that becomes key, so a test can tell which was last.
   private(set) var keyOrder = 0
   private static var lastKeyOrder = 0
+  /// Chosen as the next key and main window without being ordered in front of anything.
+  private(set) var isNextKey = false
+  private(set) var isNextMain = false
   override var isVisible: Bool { shown }
   override var isKeyWindow: Bool { key }
   override var isOnActiveSpace: Bool { !elsewhere }
@@ -32,6 +35,8 @@ final class OnScreenWindowDouble: NSWindow {
     Self.lastKeyOrder += 1
     keyOrder = Self.lastKeyOrder
   }
+  override func makeKey() { isNextKey = true }
+  override func makeMain() { isNextMain = true }
   override func toggleFullScreen(_ sender: Any?) { toggles += 1 }
 
   func loseKeyboard() {

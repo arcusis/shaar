@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<!-- Cross-origin sign-in popup page (#3974). -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Sign-in Popup</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 20px; background: rgb(24, 136, 96); color: #fff; font: 16px system-ui; }
+  input, button { display: block; width: 260px; height: 36px; margin: 10px 0; font: 16px system-ui; }
+</style>
+<h1 id="heading">Sign in</h1>
+<form id="signin-form">
+  <input id="code" type="text" autocomplete="off" autofocus placeholder="One-time code">
+  <button id="submit" type="submit">Continue</button>
+</form>
+<script src="/report.js"></script>
+<script>
+  const params = new URLSearchParams(location.search);
+  const openerOrigin = params.get('openerOrigin') || '*';
+  const code = document.getElementById('code');
+
+  code.addEventListener('input', () => {
+    report('code-input', { value: code.value });
+  });
+
+  document.getElementById('signin-form').addEventListener('submit', event => {
+    event.preventDefault();
+    const hasOpener = window.opener !== null;
+    report('popup-submit', { value: code.value, hasOpener });
+    if (hasOpener) {
+      window.opener.postMessage({ type: 'signin-token', nonce: code.value }, openerOrigin);
+      report('posted-message', { nonce: code.value, targetOrigin: openerOrigin });
+      setTimeout(() => window.close(), 150);
+    }
+  });
+
+  addEventListener('load', () => {
+    code.focus();
+    report('popup-ready', {
+      hasOpener: window.opener !== null,
+      origin: location.origin,
+      activeId: document.activeElement && document.activeElement.id,
+      hasFocus: document.hasFocus(),
+      innerWidth,
+      innerHeight,
+      outerWidth,
+      outerHeight,
+    });
+  });
+</script>
+</html>

@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import BrowserTestSupport
 import Foundation
 import Testing
 
@@ -21,8 +22,7 @@ struct SnapshotSaveSchedulerTests {
         },
         completion: { _ in })
     }
-    try await Task.sleep(for: .milliseconds(500))
-    #expect(try String(contentsOf: url, encoding: .utf8) == "latest")
+    #expect(await eventually { (try? String(contentsOf: url, encoding: .utf8)) == "latest" })
 
     scheduler.schedule({ try Data("stale".utf8).write(to: url) }, completion: { _ in })
     try scheduler.writeNow { try Data("flushed".utf8).write(to: url) }
@@ -52,14 +52,6 @@ struct SnapshotSaveSchedulerTests {
     #expect(await eventually { FileManager.default.fileExists(atPath: url.path) })
     try scheduler.flush()
     #expect(try String(contentsOf: url, encoding: .utf8) == "once")
-  }
-
-  private func eventually(_ condition: () -> Bool) async -> Bool {
-    for _ in 0..<200 {
-      if condition() { return true }
-      try? await Task.sleep(for: .milliseconds(25))
-    }
-    return condition()
   }
 
   @Test func flushWritesAPendingDeferredSnapshotBeforeReturning() throws {

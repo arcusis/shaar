@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import BrowserCore
+import BrowserTestSupport
 import ChromiumBridge
 import Foundation
 import Testing
@@ -73,9 +74,7 @@ struct ChromiumNewTabInterstitialRecoveryTests {
     #expect(runtime.reentrantCloses == 0)
     #expect(runtime.closedTabs.isEmpty)
 
-    for _ in 0..<40 where store.session.page(forTabID: untrusted.id) != nil {
-      try await Task.sleep(for: .milliseconds(10))
-    }
+    #expect(await eventually { store.session.page(forTabID: untrusted.id) == nil })
 
     #expect(runtime.reentrantCloses == 0)
     #expect(runtime.closedTabs == [tabID])
@@ -108,9 +107,7 @@ struct ChromiumNewTabInterstitialRecoveryTests {
       tabID, "https://untrusted.example/", "Privacy error", false, false, false)
     runtime.onTabChanged?(tabID, "chrome://newtab/", "New Tab", false, false, false)
 
-    for _ in 0..<40 where store.session.page(forTabID: untrusted.id) != nil {
-      try await Task.sleep(for: .milliseconds(10))
-    }
+    #expect(await eventually { store.session.page(forTabID: untrusted.id) == nil })
 
     #expect(runtime.closedTabs == [tabID])
     #expect(store.session.selectedPage?.tab.id == earlier.id)
@@ -142,9 +139,7 @@ struct ChromiumNewTabInterstitialRecoveryTests {
       pageID.uuidString, "https://untrusted.example/", "Privacy error", false, false, false)
     runtime.onTabChanged?(pageID.uuidString, "chrome://newtab/", "New Tab", false, false, false)
 
-    for _ in 0..<40 where store.session.favoritePage(for: favoriteID) != nil {
-      try await Task.sleep(for: .milliseconds(10))
-    }
+    #expect(await eventually { store.session.favoritePage(for: favoriteID) == nil })
 
     #expect(runtime.closedTabs == [pageID.uuidString])
     #expect(store.session.favoritePage(for: favoriteID) == nil)
@@ -202,9 +197,7 @@ struct ChromiumNewTabInterstitialRecoveryTests {
       tabID, url: "chrome://new-tab-page/", title: "New Tab", loading: false, back: false,
       forward: false)
 
-    for _ in 0..<40 where runtime.navigatedURLs.isEmpty {
-      try await Task.sleep(for: .milliseconds(10))
-    }
+    #expect(await eventually { !runtime.navigatedURLs.isEmpty })
 
     #expect(runtime.navigatedURLs == ["about:blank"])
     #expect(!windowClosed)
@@ -381,9 +374,7 @@ struct ChromiumNewTabInterstitialRecoveryTests {
     #expect(store.websitePermissionRequests.isEmpty)
     #expect(engine.notice == nil)
 
-    for _ in 0..<40 where store.session.page(forTabID: tab.id) != nil {
-      try await Task.sleep(for: .milliseconds(10))
-    }
+    #expect(await eventually { store.session.page(forTabID: tab.id) == nil })
     #expect(runtime.closedTabs == [tab.id.uuidString])
   }
 
@@ -421,17 +412,13 @@ struct ChromiumNewTabInterstitialRecoveryTests {
 
     page.tabChanged(
       tabID, url: "chrome://newtab/", title: "New Tab", loading: false, back: false, forward: false)
-    for _ in 0..<40 where runtime.navigatedURLs.isEmpty {
-      try await Task.sleep(for: .milliseconds(10))
-    }
+    #expect(await eventually { !runtime.navigatedURLs.isEmpty })
     #expect(runtime.navigatedURLs == ["about:blank"])
 
     runtime.rejectNavigate = false
     page.tabChanged(
       tabID, url: "chrome://newtab/", title: "New Tab", loading: false, back: false, forward: false)
-    for _ in 0..<40 where runtime.navigatedURLs.count < 2 {
-      try await Task.sleep(for: .milliseconds(10))
-    }
+    #expect(await eventually { runtime.navigatedURLs.count >= 2 })
     #expect(runtime.navigatedURLs == ["about:blank", "about:blank"])
   }
 
@@ -456,17 +443,12 @@ struct ChromiumNewTabInterstitialRecoveryTests {
 
     page.tabChanged(
       tabID, url: "chrome://newtab/", title: "New Tab", loading: false, back: false, forward: false)
-    for _ in 0..<40 where runtime.navigatedURLs.isEmpty {
-      try await Task.sleep(for: .milliseconds(10))
-    }
+    #expect(await eventually { !runtime.navigatedURLs.isEmpty })
     #expect(runtime.navigatedURLs == ["about:blank"])
   }
 
   private func waitUntilReady(_ engine: BrowserEngine, tabID: UUID) async throws {
-    for _ in 0..<40 where !engine.liveTabs.contains(tabID) {
-      try await Task.sleep(for: .milliseconds(10))
-    }
-    #expect(engine.liveTabs.contains(tabID))
+    #expect(await eventually { engine.liveTabs.contains(tabID) })
   }
 }
 

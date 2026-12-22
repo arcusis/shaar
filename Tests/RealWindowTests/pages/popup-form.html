@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Popup form</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 24px; background: rgb(24, 136, 96); font: 16px system-ui; }
+  input { width: 260px; height: 36px; font: 16px system-ui; }
+</style>
+<form><input id="code" autocomplete="off" autofocus></form>
+<script src="/report.js"></script>
+<script>
+  const code = document.getElementById('code');
+  code.addEventListener('input', () => report('typed', { value: code.value }));
+  document.querySelector('form').addEventListener('submit', event => {
+    event.preventDefault();
+    window.close();
+  });
+</script>
+</html>

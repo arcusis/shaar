@@ -12,6 +12,7 @@
 - [[CI_Run_Time]]
 - [[CI_Parallel_Verification]]
 - [[Engine_Test_Strategy]]
+- [[Real_Window_Tests]]
 - [[Sparkle_Update_Simulation]]
 - [[Sparkle_Relaunch_Probe]]
 - [[Source_And_Native_Verification]]

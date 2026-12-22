@@ -179,6 +179,13 @@ sign_release_nested_code() {
   fi
 }
 
+# assert_replaces_release <app> <requirement> fails unless macOS takes the app for the published one.
+# macOS binds what a person allowed (screen, camera, microphone, keychain) to that requirement, so
+# an update that does not meet it loses all of it.
+assert_replaces_release() {
+  codesign --verify -R="$(cat "$2")" "$1"
+}
+
 # assert_release_signed <app> <team-id> fails unless every bundle and Mach-O file carries the
 # hardened runtime and the team's signature; "-" requires an ad hoc signature instead.
 # An ad hoc or foreign nested signature still passes --deep --strict, yet dyld library

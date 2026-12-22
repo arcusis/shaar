@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<!-- Opens pages that exist only in the browser's memory, each from a real click. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Temporary pages</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 24px; background: #dfe6ee; font: 16px system-ui; }
+  button { display: block; width: 220px; height: 36px; margin: 8px 0; }
+</style>
+<button id="html" type="button">Open a page</button>
+<button id="pdf" type="button">Open a PDF</button>
+<button id="blank" type="button">Open an empty tab first</button>
+<script src="/report.js"></script>
+<script>
+  document.title = 'Page ' + pageName;
+  // The base address lets the page load /report.js and report like every other test page.
+  const page = title => URL.createObjectURL(new Blob([
+    `<!DOCTYPE html><meta charset=utf-8><title>Page ${title}</title><base href="${location.origin}/">`,
+    `<link rel=icon href="data:,"><body style="background:rgb(40, 80, 200);font:24px system-ui">Made by a website`,
+    '<script src="/report.js"><\/script>',
+  ], { type: 'text/html' }));
+  const on = (id, action) => document.getElementById(id).addEventListener('click', action);
+  const pdf = fetch('/colours.pdf').then(answer => answer.arrayBuffer())
+    .then(bytes => URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })));
+
+  on('html', () => window.open(page('temporary')));
+  on('pdf', async () => window.open(await pdf));
+  on('blank', () => {
+    const opened = window.open('about:blank');
+    setTimeout(() => { opened.location = page('temporary-later'); }, 1500);
+  });
+</script>
+</html>

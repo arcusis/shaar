@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import BrowserTestSupport
 import ChromiumBridge
 import Foundation
 import Testing
@@ -121,8 +122,12 @@ struct FloatingPageWindowsTests {
     becomeKey(floating)
     floating.onScreen = !scenario.closes
     post(NSWindow.didResignKeyNotification, floating)
-    try await Task.sleep(for: .milliseconds(200))
-    #expect(receivers == (scenario.expected ? [first] : []))
+    if scenario.expected {
+      #expect(await eventually { receivers == [first] })
+    } else {
+      try await Task.sleep(for: .milliseconds(200))
+      #expect(receivers.isEmpty)
+    }
   }
 
   private func becomeKey(_ window: NSWindow) { post(NSWindow.didBecomeKeyNotification, window) }

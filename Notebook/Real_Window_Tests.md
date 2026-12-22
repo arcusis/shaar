@@ -97,7 +97,16 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 
 A floating window in the window list is no proof that the user sees the video. On another app's fullscreen Space the list can hold only Shaar's transparent controls, which have the frame of the video but no title. `Departure.check_drawn` therefore looks for the colour of the test clip in the picture of the screen, near the lower edge of that frame, where it is shaded least, and a little higher, because the Dock can cover the edge. `Departure.check_above_dock` then compares the video's lower edge with the visible screen area.
 
-`video_space_order` changes the order of two events: the other app's fullscreen Space comes into being, and the video opens. The other app goes fullscreen 0 to 500 ms after it came to the front, or before the departure. "the order of Space and video is recorded" only says that both times are known; the other checks judge the video. `round n-order.json` holds the times in milliseconds after the departure: "Space exists", "Space in front", "video exists" and "video shown", which is when macOS gave the window its first Spaces. It also lists the app's windows that are not on the screen. Compare "front Space" with "video Spaces" to see whether the video belongs to the Space that the user sees. The Spaces come from functions of macOS that are not public, through `desktop.watch(everywhere=True)`. When they give no answer, the check counts as not tested.
+Every round of a departure keeps `round n-macos.jsonl`, with the Spaces and all windows of the app on every Space, and `round n-order.json`, with the times in milliseconds after the departure: "Space exists", "Space in front", "video shown" and "video joined", which is when the video got the Space in front. "meaning" says in words why a video is or is not there. The Spaces come from functions of macOS that are not public, through `desktop.watch(everywhere=True)`. `space_order.py` reads them.
+
+`video_space_order` changes the order of these events. The first run compared 0.3.4 with a candidate of 0.3.5:
+
+| The other app | Video shown | 0.3.4 | Candidate |
+| --- | --- | --- | --- |
+| goes fullscreen after 0 to 500 ms, also with Stage Manager | 304 to 1328 ms before its Space is in front | never drawn there (60 rounds) | always drawn there (60 rounds) |
+| is already fullscreen | from 68 ms before to 103 ms after its Space is in front | never drawn there (10 rounds) | never drawn there (10 rounds) |
+
+In 27 of the 60 rounds the Space already existed when the candidate showed the video, so it is not enough to know that the Space exists. What counts seems to be whether it is already in front. No round had a video that was shown between the two rows. "the order of Space and video is recorded" only says that the times are known; the other checks judge the video. When macOS gives no times, that check counts as not tested.
 
 Command-Backtick changes windows in `panel_typing`. `panel_return` comes back with a click instead.
 

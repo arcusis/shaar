@@ -19,6 +19,7 @@ from browser import Browser, BrowserError
 from desktop import center, wait_until
 from evidence import FAIL, Check, Evidence
 from scenarios.fullscreen import FullscreenCase, Player, is_shaded_clip
+from space_order import off_screen, order, read_log
 from steps import Case, run_cases, with_new_profile
 
 
@@ -198,13 +199,27 @@ class Departure:
                         {"events": self.events(since), "floating": self.floating()})
         self.check_drawn(label, image)
 
+    def record(self, label: str, since: float) -> dict:
+        """Keeps what macOS did, so that a video that is missing explains itself."""
+        log = read_log(self.log.read_text(encoding="utf-8"))
+        times = order(log, time.time() - (time.monotonic() - since))  # The watcher has the time of day.
+        found = {**times, "page": self.events(since)}
+        self.view.save(f"{label}-order.json", {**found, "off screen": off_screen(log)})
+        return found
+
     def round(self, number: int, leave: Callable) -> None:
+        self.log = self.view.path(f"round {number}-macos.jsonl")
+        with self.browser.desktop.watch(self.browser.pid, self.log, everywhere=True):
+            self.leave_and_return(number, leave)
+
+    def leave_and_return(self, number: int, leave: Callable) -> None:
         label = f"round {number}"
         if self.fullscreen and not self.view.enter(label):
             raise BrowserError("The page did not stay fullscreen")
         started = time.monotonic()
         with leave(self.browser) as come_back:
             self.check_away(label, started)
+            self.record(label, started)
             self.check_above_dock(label)
             away = self.browser.keyboard_window()
             returned = time.monotonic()

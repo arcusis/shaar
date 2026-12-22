@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT / "scripts/real_window"))
 from desktop import Desktop
 import evidence
 from scenarios import departures, video_space_order
+import space_order
 
 LEFT = 1000.0
 DESKTOP, OTHER_APP = 1, 8
@@ -30,60 +31,79 @@ def spaces(at, front=DESKTOP, *fullscreen):
         for number in (DESKTOP, *fullscreen)]}
 
 
-def window(at, number, on_screen, members=None, title="", event="window changed"):
-    item = {"event": event, "time": LEFT + at / 1000, "id": number, "title": title, "layer": 3, "onScreen": on_screen}
+def window(at, number, on_screen, members=None, title="", alpha=1):
+    item = {"event": "window changed", "time": LEFT + at / 1000, "id": number, "title": title, "layer": 3,
+            "alpha": alpha, "onScreen": on_screen}
     return item if members is None else {**item, "spaces": members}
 
 
-def video(at, on_screen, members):
-    return window(at, VIDEO, on_screen, members, "Picture in Picture")
+def video(at, on_screen, members, alpha=1):
+    return window(at, VIDEO, on_screen, members, "Picture in Picture", alpha)
 
 
 class OrderTests(unittest.TestCase):
-    def test_a_video_before_the_space(self):
-        found = video_space_order.order([
-            spaces(-20), video(350, False, []), video(380, True, [DESKTOP]), spaces(700, DESKTOP, OTHER_APP),
-            spaces(1200, OTHER_APP, OTHER_APP), video(1210, True, [DESKTOP, OTHER_APP])], LEFT)
-        self.assertEqual(found, {
-            "Space exists": 700, "Space in front": 1200, "front Space": OTHER_APP, "video exists": 350,
-            "video shown": 380, "video on screen": [[350, False], [380, True]], "video Spaces": [DESKTOP, OTHER_APP]})
+    """The numbers are from rounds on a hosted Mac."""
 
-    def test_a_video_after_the_space(self):
-        found = video_space_order.order([
-            spaces(-20), spaces(300, DESKTOP, OTHER_APP), video(450, True, [DESKTOP]),
-            spaces(900, OTHER_APP, OTHER_APP), video(910, False, [DESKTOP])], LEFT)
+    def test_a_video_before_the_space(self):
+        found = space_order.order([
+            spaces(-20), video(355, False, []), video(477, True, [DESKTOP], 0), spaces(801, DESKTOP, OTHER_APP),
+            video(855, True, [DESKTOP, OTHER_APP]), spaces(1270, OTHER_APP, OTHER_APP)], LEFT)
+        self.assertEqual(found, {
+            "Space exists": 801, "Space in front": 1270, "front Space": OTHER_APP, "video exists": 355,
+            "video shown": 477, "video joined": 855, "video on screen": [[355, False], [477, True]],
+            "video Spaces": [DESKTOP, OTHER_APP], "meaning": "the video is on the Space in front"})
+
+    def test_the_window_of_the_round_before_counts_as_shown_when_it_fades_in(self):
+        found = space_order.order([
+            spaces(-20), video(-153, False, [DESKTOP]), spaces(392, DESKTOP, OTHER_APP),
+            video(411, False, [DESKTOP, OTHER_APP]), video(587, True, [DESKTOP, OTHER_APP], 0.6),
+            spaces(891, OTHER_APP, OTHER_APP)], LEFT)
+        self.assertEqual((found["video exists"], found["video joined"], found["video shown"]), (-153, 411, 587))
         self.assertLess(found["Space exists"], found["video shown"])
-        self.assertEqual(found["video on screen"], [[450, True], [910, False]])
-        self.assertNotIn(found["front Space"], found["video Spaces"])
+
+    def meaning(self, *log):
+        return space_order.order([spaces(-20, DESKTOP, OTHER_APP), *log], LEFT)["meaning"]
+
+    def test_a_missing_video_says_why(self):
+        in_front = spaces(637, OTHER_APP, OTHER_APP)
+        self.assertEqual(self.meaning(in_front, video(658, False, [DESKTOP], 0)),
+                         "the video was shown after the other Space came to the front")
+        self.assertEqual(self.meaning(video(400, True, [DESKTOP], 0), in_front, video(640, False, [DESKTOP])),
+                         "the video was shown before the other Space came to the front, and did not get that Space")
+        self.assertEqual(self.meaning(video(-150, False, [DESKTOP]), in_front), "the video's window was never shown")
+        self.assertEqual(self.meaning(video(400, True, [], 0)),
+                         "no other Space came to the front, and the video is not on this one")
+        self.assertEqual(space_order.order([video(400, True, [], 0)], LEFT)["meaning"],
+                         "macOS did not say which Spaces there are")
 
     def test_a_space_from_before_the_departure(self):
-        found = video_space_order.order([
+        found = space_order.order([
             spaces(-20, DESKTOP, OTHER_APP), spaces(600, OTHER_APP, OTHER_APP), video(650, False, [DESKTOP])], LEFT)
         self.assertEqual((found["Space exists"], found["Space in front"]), ("before", 600))
 
     def test_a_space_that_is_just_closing_is_not_taken_for_the_new_one(self):
-        found = video_space_order.order([spaces(-20, DESKTOP, 5), spaces(100), spaces(700, DESKTOP, OTHER_APP)], LEFT)
+        found = space_order.order([spaces(-20, DESKTOP, 5), spaces(100), spaces(700, DESKTOP, OTHER_APP)], LEFT)
         self.assertEqual(found["Space exists"], 700)
 
     def test_a_window_counts_from_its_start_even_if_its_title_comes_later(self):
-        found = video_space_order.order([
+        found = space_order.order([
             spaces(-20), window(300, VIDEO, False), window(310, VIDEO, True, [DESKTOP]), video(340, True, [DESKTOP]),
             window(320, CONTROLS, True, [DESKTOP])], LEFT)
         self.assertEqual((found["video exists"], found["video shown"]), (300, 310))
 
     def test_nothing_happened(self):
-        found = video_space_order.order([], LEFT)
+        found = space_order.order([], LEFT)
         self.assertEqual([found["Space exists"], found["video shown"], found["video Spaces"]], [None, None, []])
 
     def test_windows_that_are_not_on_the_screen(self):
         log = [window(0, BROWSER, True), window(5, 9, False), video(300, True, [DESKTOP]), video(900, False, [DESKTOP]),
                {"event": "window closed", "time": LEFT + 1, "id": 9}]
-        self.assertEqual([item["id"] for item in video_space_order.off_screen(log)], [VIDEO])
+        self.assertEqual([item["id"] for item in space_order.off_screen(log)], [VIDEO])
 
     def test_the_last_line_can_be_incomplete(self):
-        self.assertEqual(video_space_order.read_log('{"event": "a"}\n{"event": "b"}\n{"eve'),
+        self.assertEqual(space_order.read_log('{"event": "a"}\n{"event": "b"}\n{"eve'),
                          [{"event": "a"}, {"event": "b"}])
-        self.assertEqual(video_space_order.read_log(""), [])
+        self.assertEqual(space_order.read_log(""), [])
 
 
 class ScenarioTests(unittest.TestCase):
@@ -104,7 +124,7 @@ class ScenarioTests(unittest.TestCase):
             with leave(self.browser):
                 pass
 
-        with (mock.patch.object(video_space_order.RecordedDeparture, "round", leave_only),
+        with (mock.patch.object(video_space_order.OrderedDeparture, "round", leave_only),
               mock.patch.object(departures.FullscreenCase, "start_video"),
               mock.patch("subprocess.run"), mock.patch("time.sleep")):
             video_space_order.run(self.browser, self.evidence)
@@ -151,10 +171,9 @@ class ScenarioTests(unittest.TestCase):
 
         self.desktop.watch.side_effect = watch
         self.browser.site.events.return_value = []
-        departure = video_space_order.RecordedDeparture(self.browser, self.evidence, "x", departures.VIDEO, False)
-        with (mock.patch.object(departures.Departure, "check_away"),
-              mock.patch.object(departures.Departure, "round",
-                                lambda self, number, leave: self.check_away(f"round {number}", time.monotonic()))):
+        departure = video_space_order.OrderedDeparture(self.browser, self.evidence, "x", departures.VIDEO, False)
+        with mock.patch.object(departures.Departure, "leave_and_return",
+                               lambda self, number, leave: self.record(f"round {number}", time.monotonic())):
             departure.round(1, None)
         saved = json.loads(departure.view.path("round 1-order.json").read_text(encoding="utf-8"))
         return self.evidence.checks[-1], saved
@@ -162,7 +181,7 @@ class ScenarioTests(unittest.TestCase):
     def test_the_record_uses_the_time_of_the_departure(self):
         now = time.time()
         log = [{**item, "time": item["time"] - LEFT + now} for item in (
-            spaces(-20), video(400, False, [DESKTOP]), spaces(600, OTHER_APP, OTHER_APP))]
+            spaces(-20), video(400, False, [DESKTOP], 0), spaces(600, OTHER_APP, OTHER_APP))]
         check, saved = self.record(log)
         self.assertEqual((check.name, check.status), (f"{video_space_order.RECORDED} (round 1)", evidence.PASS))
         self.assertAlmostEqual(saved["Space exists"], 600, delta=300)

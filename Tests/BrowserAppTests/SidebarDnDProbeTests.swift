@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import BrowserTestSupport
 import SwiftUI
 import Testing
 import UniformTypeIdentifiers
@@ -59,8 +60,7 @@ struct SidebarDnDProbeTests {
     print("OFFSCREEN_FAVORITES_OPERATION: \(operation.rawValue)")
     #expect(!operation.isEmpty)
     if receiver.prepareForDragOperation(info) { _ = receiver.performDragOperation(info) }
-    try await Task.sleep(for: .milliseconds(150))
-    #expect(store.session.favoritePages.contains { $0.tab.id == id })
+    #expect(await eventually { store.session.favoritePages.contains { $0.tab.id == id } })
     #expect(!store.session.selectedSpace.tabs.contains { $0.id == id })
     #expect(!window.isVisible && !window.isKeyWindow)
     let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
@@ -86,6 +86,13 @@ struct SidebarDnDProbeTests {
     store.tabDrag = nil
     #expect(store.acceptSidebarDrop(transfer, into: space, pinned: true))
     #expect(store.session.selectedSpace.splits.isEmpty)
+  }
+}
+
+extension BrowserStore {
+  /// Whether a tab of the selected space is pinned, or nil if it is not there.
+  fileprivate func pins(_ tab: UUID) -> Bool? {
+    session.selectedSpace.tabs.first { $0.id == tab }?.isPinned
   }
 }
 
@@ -177,7 +184,8 @@ private final class OffscreenSidebarMount {
   func drop(
     _ item: SidebarTransfer, on receiver: NSView, hold: Duration = .zero,
     busyMainActor: Bool = false, point: CGPoint? = nil,
-    duringHover: (() throws -> Void)? = nil
+    showing: (() -> Bool)? = nil, duringHover: (() throws -> Void)? = nil,
+    until isDone: (() -> Bool)? = nil
   ) async throws
     -> Bool
   {
@@ -194,11 +202,17 @@ private final class OffscreenSidebarMount {
       _ = receiver.draggingUpdated(info)
       try await Task.sleep(for: hold)
     }
+    if let showing { #expect(await eventually(showing)) }
     try duringHover?()
     let accepted =
       !operation.isEmpty && receiver.prepareForDragOperation(info)
       && receiver.performDragOperation(info)
-    try await Task.sleep(for: .milliseconds(150))
+    if let isDone {
+      #expect(await eventually(isDone))
+    } else {
+      // A refused drop must change nothing.
+      try await Task.sleep(for: .milliseconds(150))
+    }
     receiver.draggingExited(info)
     #expect(!window.isVisible && !window.isKeyWindow)
     return accepted
@@ -264,23 +278,37 @@ extension SidebarDnDProbeTests {
     }
 
     // Today -> Favorites and Pinned -> Favorites use the native grid receiver.
-    #expect(try await mounted.drop(transfer(today[0]), on: favoriteReceiver()))
+    #expect(
+      try await mounted.drop(
+        transfer(today[0]), on: favoriteReceiver(), until: { store.profileFavorites.count == 3 }))
     try await mounted.settle()
-    #expect(try await mounted.drop(transfer(pinned[0]), on: favoriteReceiver()))
+    #expect(
+      try await mounted.drop(
+        transfer(pinned[0]), on: favoriteReceiver(), until: { store.profileFavorites.count == 4 }))
     try await mounted.settle()
 
     // Favorites -> Pinned and Favorites -> Today use the native section receivers.
     #expect(
-      try await mounted.drop(favoriteTransfer(favorites[0]), on: sectionReceiver(pinned: true)))
+      try await mounted.drop(
+        favoriteTransfer(favorites[0]), on: sectionReceiver(pinned: true),
+        until: { store.profileFavorites.count == 3 }))
     try await mounted.settle()
     #expect(
-      try await mounted.drop(favoriteTransfer(favorites[1]), on: sectionReceiver(pinned: false)))
+      try await mounted.drop(
+        favoriteTransfer(favorites[1]), on: sectionReceiver(pinned: false),
+        until: { store.profileFavorites.count == 2 }))
     try await mounted.settle()
 
     // Today -> Pinned and Pinned -> Today complete the remaining cross-zone directions.
-    #expect(try await mounted.drop(transfer(today[1]), on: sectionReceiver(pinned: true)))
+    #expect(
+      try await mounted.drop(
+        transfer(today[1]), on: sectionReceiver(pinned: true),
+        until: { store.pins(today[1]) == true }))
     try await mounted.settle()
-    #expect(try await mounted.drop(transfer(pinned[1]), on: sectionReceiver(pinned: false)))
+    #expect(
+      try await mounted.drop(
+        transfer(pinned[1]), on: sectionReceiver(pinned: false),
+        until: { store.pins(pinned[1]) == false }))
 
     #expect(
       store.profileFavorites.map(\.originalURL.host) == ["pinned-a.example", "today-a.example"])
@@ -310,9 +338,9 @@ extension SidebarDnDProbeTests {
     try await mounted.settle()
     let footer = try #require(
       mounted.receivers.last { abs($0.bounds.height - 32) < 1 && $0.bounds.width > 100 })
-    #expect(try await mounted.drop(transfer, on: footer))
+    #expect(
+      try await mounted.drop(transfer, on: footer, until: { store.pins(second) == false }))
     #expect(store.session.selectedSpace.splits.isEmpty)
-    #expect(store.session.selectedSpace.tabs.first { $0.id == second }?.isPinned == false)
   }
 
   @Test(arguments: [false, true], [false, true])
@@ -341,7 +369,8 @@ extension SidebarDnDProbeTests {
       sessionID: store.dragSessionID, sourceSpaceID: space, tabID: second)
     #expect(
       try await mounted.drop(
-        transfer, on: target, hold: .milliseconds(750), busyMainActor: busyMainActor))
+        transfer, on: target, hold: .milliseconds(750), busyMainActor: busyMainActor,
+        until: { !store.session.selectedSpace.folders.isEmpty }))
     let folder = try #require(store.session.selectedSpace.folders.first)
     #expect(store.session.selectedSpace.tabs.allSatisfy { $0.folderID == folder.id })
     #expect(store.session.selectedSpace.splits.isEmpty)
@@ -463,22 +492,35 @@ extension SidebarDnDProbeTests {
           abs($0.bounds.height - (pinned ? 8 : 32)) < 1 && $0.bounds.width > 100
         }
       }
-      #expect(try await zoneMount.drop(zoneTransfer(zoneToday[0]), on: favoriteTarget()))
-      try await zoneMount.settle()
-      #expect(try await zoneMount.drop(zoneTransfer(zonePinned[0]), on: favoriteTarget()))
+      #expect(
+        try await zoneMount.drop(
+          zoneTransfer(zoneToday[0]), on: favoriteTarget(),
+          until: { zoneStore.profileFavorites.count == 3 }))
       try await zoneMount.settle()
       #expect(
         try await zoneMount.drop(
-          zoneFavoriteTransfer(zoneFavorites[0]), on: sectionTarget(pinned: true)))
+          zoneTransfer(zonePinned[0]), on: favoriteTarget(),
+          until: { zoneStore.profileFavorites.count == 4 }))
       try await zoneMount.settle()
       #expect(
         try await zoneMount.drop(
-          zoneFavoriteTransfer(zoneFavorites[1]), on: sectionTarget(pinned: false)))
-      try await zoneMount.settle()
-      #expect(try await zoneMount.drop(zoneTransfer(zoneToday[1]), on: sectionTarget(pinned: true)))
+          zoneFavoriteTransfer(zoneFavorites[0]), on: sectionTarget(pinned: true),
+          until: { zoneStore.profileFavorites.count == 3 }))
       try await zoneMount.settle()
       #expect(
-        try await zoneMount.drop(zoneTransfer(zonePinned[1]), on: sectionTarget(pinned: false)))
+        try await zoneMount.drop(
+          zoneFavoriteTransfer(zoneFavorites[1]), on: sectionTarget(pinned: false),
+          until: { zoneStore.profileFavorites.count == 2 }))
+      try await zoneMount.settle()
+      #expect(
+        try await zoneMount.drop(
+          zoneTransfer(zoneToday[1]), on: sectionTarget(pinned: true),
+          until: { zoneStore.pins(zoneToday[1]) == true }))
+      try await zoneMount.settle()
+      #expect(
+        try await zoneMount.drop(
+          zoneTransfer(zonePinned[1]), on: sectionTarget(pinned: false),
+          until: { zoneStore.pins(zonePinned[1]) == false }))
       #expect(
         zoneStore.profileFavorites.map(\.originalURL.host) == [
           "pinned-a.example", "today-a.example",
@@ -594,19 +636,19 @@ extension SidebarDnDProbeTests {
       })
     let originalIDs = store.profileFavorites.map(\.id)
     let before = store.session
+    let withGap = [nil] + originalIDs.map(Optional.some)
     let accepted = try await mounted.drop(
       item, on: receiver, hold: .milliseconds(200), point: CGPoint(x: 1, y: 10),
+      showing: { mounted.measurements.grid.ids == withGap },
       duringHover: {
         #expect(store.session == before)
-        #expect(mounted.measurements.grid.ids == [nil] + originalIDs.map(Optional.some))
         #expect(FavoritesGridLayout.rows(for: mounted.measurements.grid.ids.count) == [3, 2])
         let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
           .appending(path: "build/Verification/sidebar-dnd")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         try mounted.capture("insertion-\(source).png", root: root)
-      })
+      }, until: { store.profileFavorites.count == 5 })
     #expect(accepted)
-    #expect(store.profileFavorites.count == 5)
     #expect(
       store.session.favoritePages.first { $0.favoriteID == store.profileFavorites.first?.id }?.tab
         .id == tab)
@@ -635,14 +677,14 @@ extension SidebarDnDProbeTests {
       mounted.receivers.last {
         $0.convert($0.bounds, to: mounted.host).minY < 10
       })
+    let withGap = [nil] + ids.dropLast().map(Optional.some)
+    let reordered = [ids.last!] + ids.dropLast()
     let accepted = try await mounted.drop(
       item, on: receiver, hold: .milliseconds(200),
       point: CGPoint(x: rtl ? receiver.bounds.maxX - 1 : 1, y: 10),
-      duringHover: {
-        #expect(mounted.measurements.grid.ids == [nil] + ids.dropLast().map(Optional.some))
-      })
+      showing: { mounted.measurements.grid.ids == withGap },
+      until: { store.profileFavorites.map(\.id) == reordered })
     #expect(accepted)
-    #expect(store.profileFavorites.map(\.id) == [ids.last!] + ids.dropLast())
     let tab = store.session.open(URL(string: "https://thirteenth.example")!)!
     let extra = SidebarTransfer.tab(
       sessionID: store.dragSessionID, sourceSpaceID: store.session.selectedSpaceID, tabID: tab)
@@ -655,10 +697,10 @@ extension SidebarDnDProbeTests {
     let before = store.session
     let refused = try await mounted.drop(
       extra, on: target, hold: .milliseconds(200),
+      showing: {
+        mounted.measurements.grid.refusal == "Favorites are full (12). Remove one to add another."
+      },
       duringHover: {
-        #expect(
-          mounted.measurements.grid.refusal
-            == "Favorites are full (12). Remove one to add another.")
         #expect(mounted.measurements.grid.ids.count == 12)
         #expect(!mounted.measurements.grid.ids.contains(nil))
         let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
@@ -706,9 +748,9 @@ extension SidebarDnDProbeTests {
       mounted.receivers.first {
         abs($0.bounds.height - (pinned ? 8 : 32)) < 1 && $0.bounds.width > 100
       })
-    #expect(try await mounted.drop(item, on: target))
+    #expect(
+      try await mounted.drop(item, on: target, until: { store.pins(pageID) == pinned }))
     #expect(store.profileFavorites.count == favoriteCount - 1)
-    #expect(store.session.selectedSpace.tabs.first { $0.id == pageID }?.isPinned == pinned)
     try store.session.validate()
   }
 }

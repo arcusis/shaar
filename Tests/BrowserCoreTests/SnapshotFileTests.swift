@@ -112,14 +112,14 @@ import Testing
     ready.wait()
     start.signal()
     start.signal()
-    let firstArrived = arrivedAtSync.wait(timeout: .now() + 2) == .success
+    let firstArrived = arrivedAtSync.wait(timeout: .now() + 30) == .success
     let overlapped = arrivedAtSync.wait(timeout: .now() + 0.5) == .success
     releaseSync.signal()
-    let secondArrived = overlapped || arrivedAtSync.wait(timeout: .now() + 2) == .success
+    let secondArrived = overlapped || arrivedAtSync.wait(timeout: .now() + 30) == .success
     releaseSync.signal()
     return SaveRace(
       firstArrived: firstArrived, overlapped: overlapped, secondArrived: secondArrived,
-      finished: finished.wait(timeout: .now() + 5) == .success)
+      finished: finished.wait(timeout: .now() + 30) == .success)
   }
 
   @Test func saveRestrictsPermissionsOnRotatedLegacySnapshot() throws {

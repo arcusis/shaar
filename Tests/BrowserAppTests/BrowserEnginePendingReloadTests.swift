@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import BrowserTestSupport
 import ChromiumBridge
 import Foundation
 import Testing
@@ -60,9 +61,7 @@ import Testing
     defer { engine.suspensionTask?.cancel() }
 
     engine.reconcile()
-    for _ in 0..<40 where engine.notice == nil {
-      try await Task.sleep(for: .milliseconds(10))
-    }
+    #expect(await eventually { engine.notice != nil })
     #expect(engine.notice == ShellL10n.string("This tab could not be opened. Try reloading it."))
 
     // Switching to another tab clears the tab-scoped notice.
@@ -92,10 +91,7 @@ import Testing
       windowID: "file-reload-window", store: store)
     defer { engine.suspensionTask?.cancel() }
     engine.reconcile()
-    for _ in 0..<40 where !engine.liveTabs.contains(tabID) {
-      try await Task.sleep(for: .milliseconds(10))
-    }
-    #expect(engine.liveTabs.contains(tabID))
+    #expect(await eventually { engine.liveTabs.contains(tabID) })
 
     // Simulate the file tab still loading when the user hits Reload.
     let client = try #require(

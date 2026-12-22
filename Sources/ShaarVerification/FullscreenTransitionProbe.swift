@@ -208,8 +208,11 @@ final class FullscreenTransitionProbe {
     report["afterTransition"] = held
     report["appFullscreen"] = store.isHTMLFullscreen
     report["windowFullscreen"] = window.isFullscreen
-    report["browserWindowUntouched"] =
-      browser.entries == entries && !browser.isFullscreen && place.window.frame == frame
+    report["browserWindowChanges"] = [
+      browser.entries == entries ? nil : "entries \(entries) to \(browser.entries)",
+      browser.isFullscreen ? "fullscreen" : nil,
+      place.window.frame == frame ? nil : "frame \(frame) to \(place.window.frame)",
+    ].compactMap(\.self)
 
     if held["fullscreen"] as? Bool == true {
       window.report(departure)
@@ -263,6 +266,9 @@ final class FullscreenTransitionProbe {
     guard let mini = host.miniWindows.values.first else {
       throw Failure("The host did not open a Mini window.")
     }
+    // As the browser does for a window that it shows. A hidden one opens with its title bar above a
+    // small screen, and macOS moves it down in the middle of the first case.
+    mini.window.center()
     return Place(mini)
   }
 

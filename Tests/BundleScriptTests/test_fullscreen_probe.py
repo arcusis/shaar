@@ -86,7 +86,7 @@ class SeparateWindowVerdictTests(unittest.TestCase):
         for item in value["cases"]:
             item["afterTransition"].update(document=7.5, visibility="visible")
             item.update(beforeEntry=dict(page), afterReturn=dict(page), pageIsBack=True,
-                        browserWindowUntouched=True)
+                        browserWindowChanges=[])
         before = {"fullscreen": True, "document": 7.5, "events": ["enter"]}
         after = {"fullscreen": False, "document": 7.5,
                  "visibility": "visible"}
@@ -108,11 +108,16 @@ class SeparateWindowVerdictTests(unittest.TestCase):
         self.assertEqual(self.failed(value), {"div/covered/pageKeepsItsDocument"})
 
     def test_hidden_page_lost_page_and_changed_browser_window_fail(self):
-        value = self.report(pageIsBack=False, browserWindowUntouched=False)
+        value = self.report(pageIsBack=False, browserWindowChanges=["fullscreen"])
         value["cases"][0]["afterTransition"]["visibility"] = "hidden"
         self.assertEqual(self.failed(value), {
             "div/covered/pageIsVisibleInItsWindow", "div/covered/pageReturns",
             "div/covered/browserWindowUntouched"})
+
+    def test_browser_window_that_nobody_looked_at_fails(self):
+        value = self.report()
+        del value["cases"][0]["browserWindowChanges"]
+        self.assertEqual(self.failed(value), {"div/covered/browserWindowUntouched"})
 
     def test_floating_video_after_turning_to_the_browser_window_fails(self):
         value = self.report()

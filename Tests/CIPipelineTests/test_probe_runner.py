@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location("probe_runner", ROOT / "scripts/probe_runner.py")
 PROBE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(PROBE)
+NO_APP = Path("/nonexistent/Stand In.app")
 
 
 class ProbeDirectoryTests(unittest.TestCase):
@@ -30,7 +31,7 @@ class ProbeDirectoryTests(unittest.TestCase):
 
         with patch.object(PROBE.shutil, "rmtree", side_effect=late_write), \
                 patch.object(PROBE.time, "sleep") as sleep:
-            with PROBE.probe_directory(prefix="test-probe-") as root:
+            with PROBE.probe_directory(prefix="test-probe-", app=NO_APP) as root:
                 self.assertTrue(root.is_dir())
         sleep.assert_called_once()
         self.assertFalse(root.exists())
@@ -42,7 +43,7 @@ class ProbeDirectoryTests(unittest.TestCase):
                     patch.object(PROBE.shutil, "rmtree", side_effect=OSError(code, "cleanup")), \
                     patch.object(PROBE.time, "sleep") as sleep, \
                     self.assertRaisesRegex(OSError, "cleanup"):
-                with PROBE.probe_directory(prefix="test-probe-"):
+                with PROBE.probe_directory(prefix="test-probe-", app=NO_APP):
                     pass
             self.assertEqual(sleep.called, code == errno.ENOTEMPTY)
 
@@ -52,7 +53,7 @@ class ProbeDirectoryTests(unittest.TestCase):
                 patch.object(PROBE.tempfile, "mkdtemp", return_value=temporary), \
                 patch.object(PROBE.shutil, "rmtree", side_effect=PermissionError("denied")), \
                 redirect_stderr(stderr), self.assertRaisesRegex(AssertionError, "probe failed"):
-            with PROBE.probe_directory(prefix="test-probe-"):
+            with PROBE.probe_directory(prefix="test-probe-", app=NO_APP):
                 raise AssertionError("probe failed")
         self.assertIn("denied", stderr.getvalue())
 

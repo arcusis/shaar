@@ -79,7 +79,7 @@ final class NativeBrowserContext {
   let contentView: NSView
   let htmlFullscreen = HTMLFullscreenPresentation()
   var observers: [NSObjectProtocol] = []
-  var workspaceObservers: [NSObjectProtocol] = []
+  var windowPresenceObservers: WindowPresenceObservers?
   var geometryTask: Task<Void, Never>?
 
   init(
@@ -118,6 +118,8 @@ final class NativeBrowserHost:
   private let runOpenFilePanel: (NSOpenPanel) -> NSApplication.ModalResponse
   private let deferReveal: (@escaping () -> Void) -> Void
   private let presentFirstRunSetup: (FirstRunSetupWindow) -> Void
+  private let isAppActive: () -> Bool
+  private let skipLaunchAnimation: () -> Void
   /// Save offers that browser and mini windows show; follows the Settings switch.
   private let savePromptKinds: SavePromptKindsProvider
   let preferences: BrowserPreferencesStore
@@ -174,7 +176,9 @@ final class NativeBrowserHost:
     deferReveal: @escaping (@escaping () -> Void) -> Void = {
       LaunchExperience.shared.deferReveal($0)
     },
-    presentFirstRunSetup: @escaping (FirstRunSetupWindow) -> Void = { $0.show() }
+    presentFirstRunSetup: @escaping (FirstRunSetupWindow) -> Void = { $0.show() },
+    isAppActive: @escaping () -> Bool = { NSApp.isActive },
+    skipLaunchAnimation: @escaping () -> Void = { LaunchExperience.shared.skip() }
   ) {
     self.events = events
     self.savePromptKinds = savePromptKinds
@@ -194,6 +198,8 @@ final class NativeBrowserHost:
     self.runOpenFilePanel = runOpenFilePanel
     self.deferReveal = deferReveal
     self.presentFirstRunSetup = presentFirstRunSetup
+    self.isAppActive = isAppActive
+    self.skipLaunchAnimation = skipLaunchAnimation
     super.init()
     floatingPages.owners = { [weak self] in self?.floatingPageOwners ?? [] }
     self.lastClosedWindowSnapshot = workspace.loadLastClosedWindow()
@@ -304,9 +310,12 @@ final class NativeBrowserHost:
     return miniWindows.values.first { !$0.engine.isClosed && $0.window === window }
   }
 
-  private var activeBrowserStore: BrowserStore? {
-    privateHost?.activeOwner?.store ?? activeContext?.store
+  private var activeBrowser: (store: BrowserStore, window: NSWindow)? {
+    privateHost?.activeOwner.map { ($0.store, $0.window) }
+      ?? activeContext.map { ($0.store, $0.window) }
   }
+
+  private var activeBrowserStore: BrowserStore? { activeBrowser?.store }
 
   private var copyURLTarget: (store: BrowserStore?, menusEnabled: Bool) {
     guard !events.runtime.isQuitting else { return (nil, false) }
@@ -408,6 +417,10 @@ final class NativeBrowserHost:
         self?.contexts.values.contains { context in
           context.engine.downloads.items(in: profileID).contains { $0.state == .downloading }
         } ?? false
+      },
+      showSettings: { [weak self] in
+        // No profile: Settings receives nothing from the private window.
+        self?.settingsController?.show(for: nil)
       },
       sourceProfileID: { [weak self] in
         self?.privateWindowSourceProfileID()
@@ -1848,25 +1861,10 @@ final class NativeBrowserHost:
         MainActor.assumeIsolated {
           guard let self, let context else { return }
           do { try self.workspace.focusWindow(context.id) } catch { self.report(error) }
-          context.engine.handOffPictureInPicture()
         }
       })
-    for name in [
-      NSWindow.didResignKeyNotification, NSWindow.didMiniaturizeNotification,
-      NSWindow.didDeminiaturizeNotification, NSWindow.didChangeOcclusionStateNotification,
-    ] {
-      context.observers.append(
-        center.addObserver(forName: name, object: context.window, queue: .main) {
-          [weak context] _ in
-          MainActor.assumeIsolated { context?.engine.handOffPictureInPicture() }
-        })
-    }
-    context.workspaceObservers.append(
-      NSWorkspace.shared.notificationCenter.addObserver(
-        forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
-      ) { [weak context] _ in
-        MainActor.assumeIsolated { context?.engine.handOffPictureInPicture() }
-      })
+    context.windowPresenceObservers = WindowPresenceObservers(
+      window: context.window, engine: context.engine)
     for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
       context.observers.append(
         center.addObserver(forName: name, object: context.window, queue: .main) {
@@ -1919,7 +1917,7 @@ final class NativeBrowserHost:
     saveGeometry(context)
     if !quitting {
       context.store.save()
-      let snapshot = workspace.workspace.window(id)
+      let snapshot = workspace.workspace.window(id)?.withoutBlobTabs()
       if Self.shouldRecordClosedWindow(
         snapshot, isPopup: wasEngineRequested || wasAuthoredPopup)
       {
@@ -2001,11 +1999,12 @@ final class NativeBrowserHost:
     context.geometryTask?.cancel()
     context.geometryTask = nil
     context.engine.windowPresenceRecheck?.cancel()
+    context.engine.spaceReturnRecheck?.cancel()
+    context.engine.cancelFrontWindowRecheck()
+    context.windowPresenceObservers?.stop()
+    context.windowPresenceObservers = nil
     for observer in context.observers { NotificationCenter.default.removeObserver(observer) }
     context.observers.removeAll()
-    let workspaceCenter = NSWorkspace.shared.notificationCenter
-    for observer in context.workspaceObservers { workspaceCenter.removeObserver(observer) }
-    context.workspaceObservers.removeAll()
   }
 
   /// Asks where to save the selected page, then has the engine save that same tab.
@@ -2295,24 +2294,48 @@ final class NativeBrowserHost:
       main.items.first(where: { $0.submenu?.identifier?.rawValue == "Help" })?.submenu
     NSApp.mainMenu = main
     shortcutMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-      guard let self, let menu = self.menu, NSApp.mainMenu === menu, NSApp.modalWindow == nil else {
-        return event
-      }
-      if let store = self.activeBrowserStore,
-        NextTabShortcutRouting.route(event, store: store)
-          || PreviousTabShortcutRouting.route(event, store: store)
-          || TabNumberShortcutRouting.route(event, store: store)
-      {
-        self.bringFloatingOwnerForward()
-        return nil
-      }
-      if self.performDeveloperToolsKey(event) {
-        return nil
-      }
-      guard
-        ShortcutPageRouting.route(event, menu: menu, responder: event.window?.firstResponder)
-      else { return event }
-      return nil
+      self?.routeShortcut(event) == true ? nil : event
+    }
+  }
+
+  /// Runs the shortcut and returns true when Shaar handles it.
+  func routeShortcut(_ event: NSEvent) -> Bool {
+    guard let menu, NSApp.mainMenu === menu, NSApp.modalWindow == nil else { return false }
+    if isAwaitingShortcutWindow, needsBrowserWindow(event, menu: menu) { skipLaunchAnimation() }
+    if let active = activeBrowser, routeTabSwitch(event, store: active.store, window: active.window)
+    {
+      bringFloatingOwnerForward()
+      return true
+    }
+    return performDeveloperToolsKey(event)
+      || ShortcutPageRouting.route(event, menu: menu, responder: event.window?.firstResponder)
+  }
+
+  private func routeTabSwitch(_ event: NSEvent, store: BrowserStore, window: NSWindow) -> Bool {
+    if TabNumberShortcutRouting.route(event, store: store) { return true }
+    return TabSwitching.isAllowed(in: store, window: window)
+      && (NextTabShortcutRouting.route(event, store: store)
+        || ControlTabRouting.route(event, store: store))
+  }
+
+  /// The launch animation still hides every browser window, so no window can take a shortcut.
+  /// First-run setup comes before the browser windows and is never skipped.
+  private var isAwaitingShortcutWindow: Bool {
+    awaitingWorkspaceReveal && firstRunMarker == nil && keyWindow() == nil && isAppActive()
+  }
+
+  private func needsBrowserWindow(_ event: NSEvent, menu: NSMenu) -> Bool {
+    if NextTabShortcutRouting.offset(for: event) != nil
+      || ControlTabRouting.matches(event)
+      || TabNumberShortcutRouting.number(for: event) != nil
+    {
+      return true
+    }
+    // Close commands wait: nobody means to close a tab or window they cannot see yet.
+    let closeCommands = [BrowserMenuCommand.closeTab, .closeWindow].map(\.rawValue)
+    return ShortcutPageRouting.items(matching: event, in: menu).contains { item in
+      item.target === self && !validateMenuItem(item)
+        && !closeCommands.contains(item.representedObject as? String ?? "")
     }
   }
 

@@ -24,6 +24,7 @@ PROBE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(PROBE)
 
 GIBIBYTE = 1024 ** 3
+EXECUTABLE = Path("/nonexistent/Stand In.app/Contents/MacOS/ShaarVerification")
 
 
 class ScriptSourceParser(HTMLParser):
@@ -65,12 +66,25 @@ class BrowsingQAReportTests(unittest.TestCase):
                 PROBE, "launch_scenario", side_effect=launch
             ):
                 rows = PROBE.run_suite(
-                    Path("/tmp/ShaarVerification"), ["dialogs"], "http://127.0.0.1:1234/",
-                    screenshot_dir=screenshots)
+                    EXECUTABLE, ["dialogs"], "http://127.0.0.1:1234/", screenshot_dir=screenshots)
 
             self.assertEqual(rows[0]["result"], "pass")
             self.assertEqual(
                 (screenshots / "browsing-dialogs.png").read_bytes(), b"hidden-flow-png")
+
+    def test_a_helper_that_stays_fails_its_scenario_and_the_others_still_run(self):
+        def launch(_executable, _root, _page_url, scenario):
+            return {"scenario": scenario, "result": "pass", "seconds": 0, "notes": ""}
+
+        with tempfile.TemporaryDirectory() as temporary, \
+                patch.object(PROBE, "prepare_root", return_value=Path(temporary)), \
+                patch.object(PROBE, "launch_scenario", side_effect=launch), \
+                patch.object(PROBE, "removal_error", side_effect=["Helpers still running", "", "Still there"]) as remove:
+            rows = PROBE.run_suite(EXECUTABLE, ["dialogs", "churn"], "http://127.0.0.1:1234/")
+            seed = PROBE.run_suite(EXECUTABLE, ["restore-seed"], "http://127.0.0.1:1234/")
+        self.assertEqual([(row["result"], row["notes"]) for row in rows + seed],
+                         [("fail", "Helpers still running"), ("pass", ""), ("fail", "Still there")])
+        remove.assert_called_with(Path(temporary), app=EXECUTABLE.parents[2])
 
     def test_main_rejects_colliding_report_paths_before_app_validation(self):
         with tempfile.TemporaryDirectory() as temporary:

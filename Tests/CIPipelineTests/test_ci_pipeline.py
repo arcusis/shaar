@@ -1488,6 +1488,16 @@ class SwiftCoverageTests(unittest.TestCase):
     def test_split_products_cover_every_package_test_target(self):
         targets = re.findall(r'\.testTarget\(\s*name:\s*"([^"]+)"', (ROOT / "Package.swift").read_text())
         self.assertCountEqual(STAGES.SPLIT_TEST_TARGETS, targets)
+        self.assertEqual(STAGES.manifest_test_targets(ROOT), tuple(targets))
+
+    def test_coverage_executables_accepts_base_manifest_subset_of_split_targets(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            products = Path(temporary)
+            executable = products / "BrowserCoreTests.xctest/Contents/MacOS/BrowserCoreTests"
+            executable.parent.mkdir(parents=True)
+            executable.touch()
+            found = STAGES.coverage_executables(products, split_targets=("BrowserCoreTests",))
+            self.assertEqual(found, [executable])
 
     def test_coverage_merges_every_profile_and_exports_each_product_once(self):
         for targets in (("ArcusisBrowserPackageTests",), STAGES.SPLIT_TEST_TARGETS):
@@ -1544,7 +1554,11 @@ class SwiftCoverageTests(unittest.TestCase):
         self.assertIn("--no-parallel", focus)
         self.assertIn("--no-parallel", timing)
         self.assertEqual(self.timing_environment["SPEEDUP_BENCHMARK"], "1")
-        self.assertEqual(self.other_environments, [None, None])
+        main_environment, focus_environment = self.other_environments
+        self.assertEqual({name: main_environment.get(name) for name in STAGES.PARALLEL_SWIFT_TESTS},
+                         STAGES.PARALLEL_SWIFT_TESTS)
+        self.assertNotIn("SPEEDUP_BENCHMARK", main_environment)
+        self.assertIsNone(focus_environment)
 
     def test_coverage_build_and_every_test_pass_use_atomic_profile_counters(self):
         commands = self.swift_test_commands()

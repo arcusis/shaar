@@ -299,7 +299,7 @@ def main() -> None:
     options = parser.parse_args()
     app = options.app.resolve()
     before = crash_names()
-    with probe_directory(prefix="shaar-extension-update-") as root:
+    with probe_directory(prefix="shaar-extension-update-", app=app) as root:
         (root / "home").mkdir()
         key = generate_key(root / "developer-key.pem")
         app_id = extension_id(key)

@@ -382,66 +382,70 @@ enum PasteAndMatchStyleBridge {
 
 @MainActor
 enum ShortcutPageRouting {
-  static func route(
-    _ event: NSEvent, menu: NSMenu, responder: NSResponder?,
-    hasModalWindow: Bool = NSApp.modalWindow != nil
-  ) -> Bool {
-    guard !hasModalWindow, event.type == .keyDown else { return false }
+  /// The menu items whose key equivalent the event matches, enabled or not.
+  static func items(matching event: NSEvent, in menu: NSMenu) -> [NSMenuItem] {
+    guard event.type == .keyDown else { return [] }
     let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
       .intersection([.command, .option, .control, .shift])
     // Typing (no command, control or option) always belongs to the focused field. AppKit's
     // Edit > Emoji & Symbols is fn-E; once fn is masked off it would match a plain E keystroke.
-    guard !flags.isDisjoint(with: [.command, .control, .option]) else { return false }
+    guard !flags.isDisjoint(with: [.command, .control, .option]) else { return [] }
     let baseKey = (event.charactersIgnoringModifiers ?? "").lowercased()
     let typedKey = (event.characters ?? "").lowercased()
     let candidateKeys = KeyboardLayoutKey.candidateKeys(for: event)
-    for section in menu.items.compactMap(\.submenu) {
-      for item in section.items {
-        var itemFlags = item.keyEquivalentModifierMask.intersection([
-          .command, .option, .control, .shift,
-        ])
-        if item.keyEquivalent != item.keyEquivalent.lowercased() { itemFlags.insert(.shift) }
-        let itemKey = KeyboardLayoutKey.canonicalKey(item.keyEquivalent.lowercased())
-        // Punctuation such as ? is produced by Shift-/ on many keyboards. AppKit stores the
-        // resulting symbol as the menu key equivalent, while this event's base key is /.
-        let shiftedSymbol = flags.contains(.shift) && itemKey != baseKey && itemKey == typedKey
-        if shiftedSymbol { itemFlags.insert(.shift) }
-        let command = item.representedObject as? String
-        let searchAlias =
-          command == BrowserMenuCommand.search.rawValue
-          && candidateKeys.contains("f") && flags == [.command, .option]
-        // Support both Cmd+= and Cmd+Shift+= (Cmd++) for Zoom In.
-        let zoomInAlias =
-          command == BrowserMenuCommand.zoomIn.rawValue
-          && (candidateKeys.contains("=") || typedKey == "+") && flags == [.command, .shift]
-        let keyMatches = candidateKeys.contains(itemKey) || shiftedSymbol
-        guard
-          !itemKey.isEmpty
-            && ((keyMatches && itemFlags == flags) || searchAlias || zoomInAlias)
-        else { continue }
-        // isEnabled dates from AppKit's last look at the menu (for example, while a modal panel
-        // such as NSPrintPanel is open, or while a picture-in-picture window has the keyboard and
-        // Chromium keeps events from AppKit's menus). Auto-enabled items must therefore consult
-        // NSMenuItemValidation or the focused responder chain live instead of trusting a stale
-        // item.isEnabled (#3986, #4017, #4034).
-        guard let action = item.action else { continue }
-        if let validator = item.target as? NSMenuItemValidation {
-          if !section.autoenablesItems && !item.isEnabled { continue }
-          guard validator.validateMenuItem(item) else { continue }
-        } else if item.target != nil {
-          guard item.isEnabled else { continue }
-        } else if !section.autoenablesItems && !item.isEnabled {
-          continue
-        }
-        if let target = item.target {
-          return NSApp.sendAction(action, to: target, from: item)
-        }
-        switch dispatchNilTargetAction(action, responder: responder, from: item) {
-        case .handled:
-          return true
-        case .rejected, .noTarget:
-          continue
-        }
+    return menu.items.compactMap(\.submenu).flatMap(\.items).filter { item in
+      var itemFlags = item.keyEquivalentModifierMask.intersection([
+        .command, .option, .control, .shift,
+      ])
+      if item.keyEquivalent != item.keyEquivalent.lowercased() { itemFlags.insert(.shift) }
+      let itemKey = KeyboardLayoutKey.canonicalKey(item.keyEquivalent.lowercased())
+      // Punctuation such as ? is produced by Shift-/ on many keyboards. AppKit stores the
+      // resulting symbol as the menu key equivalent, while this event's base key is /.
+      let shiftedSymbol = flags.contains(.shift) && itemKey != baseKey && itemKey == typedKey
+      if shiftedSymbol { itemFlags.insert(.shift) }
+      let command = item.representedObject as? String
+      let searchAlias =
+        command == BrowserMenuCommand.search.rawValue
+        && candidateKeys.contains("f") && flags == [.command, .option]
+      // Support both Cmd+= and Cmd+Shift+= (Cmd++) for Zoom In.
+      let zoomInAlias =
+        command == BrowserMenuCommand.zoomIn.rawValue
+        && (candidateKeys.contains("=") || typedKey == "+") && flags == [.command, .shift]
+      let keyMatches = candidateKeys.contains(itemKey) || shiftedSymbol
+      return !itemKey.isEmpty
+        && ((keyMatches && itemFlags == flags) || searchAlias || zoomInAlias)
+    }
+  }
+
+  static func route(
+    _ event: NSEvent, menu: NSMenu, responder: NSResponder?,
+    hasModalWindow: Bool = NSApp.modalWindow != nil
+  ) -> Bool {
+    guard !hasModalWindow else { return false }
+    for item in items(matching: event, in: menu) {
+      // isEnabled dates from AppKit's last look at the menu (for example, while a modal panel
+      // such as NSPrintPanel is open, or while a picture-in-picture window has the keyboard and
+      // Chromium keeps events from AppKit's menus). Auto-enabled items must therefore consult
+      // NSMenuItemValidation or the focused responder chain live instead of trusting a stale
+      // item.isEnabled (#3986, #4017, #4034).
+      guard let action = item.action else { continue }
+      let isDisabledByOwner = item.menu?.autoenablesItems == false && !item.isEnabled
+      if let validator = item.target as? NSMenuItemValidation {
+        if isDisabledByOwner { continue }
+        guard validator.validateMenuItem(item) else { continue }
+      } else if item.target != nil {
+        guard item.isEnabled else { continue }
+      } else if isDisabledByOwner {
+        continue
+      }
+      if let target = item.target {
+        return NSApp.sendAction(action, to: target, from: item)
+      }
+      switch dispatchNilTargetAction(action, responder: responder, from: item) {
+      case .handled:
+        return true
+      case .rejected, .noTarget:
+        continue
       }
     }
     return false
@@ -539,48 +543,57 @@ enum ShortcutPageRouting {
 
 @MainActor
 enum TabNumberShortcutRouting {
-  static func route(_ event: NSEvent, store: BrowserStore) -> Bool {
+  static func number(for event: NSEvent) -> Int? {
     guard event.type == .keyDown,
       event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command
-    else { return false }
+    else { return nil }
     let candidates =
       KeyboardLayoutKey.candidateKeys(for: event)
       + (KeyboardLayoutKey.ansiKeyMap[event.keyCode].map { [$0] } ?? [])
-    guard let number = candidates.compactMap(Int.init).first(where: { (1...9).contains($0) })
-    else { return false }
+    return candidates.compactMap(Int.init).first { (1...9).contains($0) }
+  }
+
+  static func route(_ event: NSEvent, store: BrowserStore) -> Bool {
+    guard let number = number(for: event) else { return false }
     return store.selectNumberedPage(number)
   }
 }
 
 @MainActor
 enum NextTabShortcutRouting {
-  static func route(_ event: NSEvent, store: BrowserStore) -> Bool {
-    guard event.type == .keyDown else { return false }
+  static func offset(for event: NSEvent) -> Int? {
+    guard event.type == .keyDown else { return nil }
     let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
-    let offset: Int
-    if event.keyCode == 48 && modifiers == .control {
-      offset = 1
-    } else if event.keyCode == 124 && modifiers == [.command, .option] {
-      offset = 1
+    if event.keyCode == 124 && modifiers == [.command, .option] {
+      return 1
     } else if event.keyCode == 123 && modifiers == [.command, .option] {
-      offset = -1
+      return -1
     } else if event.keyCode == 30 && modifiers == [.command, .shift] {
-      offset = 1
+      return 1
     } else if event.keyCode == 33 && modifiers == [.command, .shift] {
-      offset = -1
-    } else {
-      return false
+      return -1
     }
+    return nil
+  }
+
+  static func route(_ event: NSEvent, store: BrowserStore) -> Bool {
+    guard let offset = offset(for: event) else { return false }
     return store.selectAdjacentTab(by: offset)
   }
 }
 
+/// Control-Tab goes to the last used tab, Control-Shift-Tab to the one used longest ago. The
+/// host's shortcut monitor is the only caller, so the key means the same after every launch.
 @MainActor
-enum PreviousTabShortcutRouting {
+enum ControlTabRouting {
+  static func matches(_ event: NSEvent) -> Bool {
+    event.type == .keyDown && event.keyCode == 48 && event.modifierFlags.contains(.control)
+      && event.modifierFlags.isDisjoint(with: [.command, .option])
+  }
+
   static func route(_ event: NSEvent, store: BrowserStore) -> Bool {
-    guard event.type == .keyDown, event.keyCode == 48,
-      event.modifierFlags.intersection([.command, .option, .control, .shift]) == [.control, .shift]
-    else { return false }
-    return store.selectAdjacentTab(by: -1)
+    guard matches(event) else { return false }
+    store.tabSwitcher.advance(store: store, reverse: event.modifierFlags.contains(.shift))
+    return true
   }
 }

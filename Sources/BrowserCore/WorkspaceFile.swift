@@ -76,13 +76,14 @@ public struct WorkspaceFile: Sendable {
   }
 
   public func save(_ workspace: BrowserWorkspace) throws {
-    try snapshot.save(workspace)
-    recordRollingBackupIfNeeded(workspace, force: false)
+    let saved = workspace.withoutBlobTabs()
+    try snapshot.save(saved)
+    recordRollingBackupIfNeeded(saved, force: false)
   }
 
   /// Forces a rolling backup snapshot immediately (e.g. before removing a closed window).
   public func saveRollingBackupNow(_ workspace: BrowserWorkspace, now: Date = Date()) {
-    recordRollingBackupIfNeeded(workspace, force: true, now: now)
+    recordRollingBackupIfNeeded(workspace.withoutBlobTabs(), force: true, now: now)
   }
 
   /// Marks this session as running on disk. Returns `true` if a previous launch did not shut down

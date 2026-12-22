@@ -31,6 +31,13 @@ public struct WorkspaceWindow: Codable, Identifiable, Equatable, Sendable {
   public internal(set) var session: BrowserSession
   public internal(set) var pins: [WorkspacePinReference]
   public internal(set) var geometry: WorkspaceWindowGeometry? = nil
+
+  /// The window to keep for reopening. A blob page cannot be opened again.
+  public func withoutBlobTabs() -> WorkspaceWindow {
+    var saved = self
+    saved.session = session.withoutBlobTabs()
+    return saved
+  }
 }
 
 public struct WorkspaceWindowGeometry: Codable, Equatable, Sendable {
@@ -576,6 +583,12 @@ public struct BrowserWorkspace: Codable, Equatable, Sendable {
       throw WorkspaceError.unknownWindow
     }
     windows[index].geometry = geometry
+  }
+
+  func withoutBlobTabs() -> BrowserWorkspace {
+    var saved = self
+    saved.windows = windows.map { $0.withoutBlobTabs() }
+    return saved
   }
 
   /// Ordinary closure removes only that window. App quit should retain open-window records.

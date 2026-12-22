@@ -19,7 +19,6 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import signal
 import ssl
 import struct
@@ -33,7 +32,9 @@ import zlib
 
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-from probe_runner import DEFAULT_CRASHES_DIR, crash_names, receipt_output_path
+from probe_runner import (
+    DEFAULT_CRASHES_DIR, crash_names, receipt_output_path, remove_probe_directory,
+)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -991,7 +992,7 @@ def main():
         for server in (http, https):
             if server is not None:
                 server.shutdown()
-        shutil.rmtree(root, ignore_errors=True)
+        remove_probe_directory(root, app=options.app)
     watched = list(owned_pids)
     if probe_pid and probe_pid not in watched:
         watched.append(probe_pid)

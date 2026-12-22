@@ -111,6 +111,11 @@ public struct AgentFrameReader: Sendable {
     buffer.count
   }
 
+  /// Number of bytes the active frame still needs, or its header while the length is not known.
+  public var missingByteCount: Int {
+    AgentIPCFrame.headerLength + (activePayloadLength ?? 0) - buffer.count
+  }
+
   /// Clears all buffered data and resets the poisoned state.
   public mutating func reset() {
     buffer.removeAll(keepingCapacity: false)

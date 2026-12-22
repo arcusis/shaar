@@ -23,7 +23,7 @@ sys.path.insert(0, str(ROOT / "scripts/real_window"))
 import evidence
 from evidence import FAIL, KNOWN_FAILURE, NOT_TESTED, PASS, Check
 import release_gate as gate
-from scenarios import public_sites
+from scenarios import loop_restart, public_sites
 import verify_shards
 
 
@@ -200,6 +200,26 @@ class GateTests(unittest.TestCase):
         self.assert_stops(f"{DISPLAY}: checked for the last release, not for the candidate")
         self.allowed.append({**ENTRY, "checks": [DISPLAY]})
         self.assertEqual(self.run_gate()[0], 0)
+
+    def miss(self, case, *rounds):
+        check = f"{case} / {loop_restart.RESTARTS}"
+        self.candidate["not_tested"] |= {f"{check} (round {number})": "{}" for number in rounds}
+        return f"{check} (round n)"
+
+    def test_two_missed_rounds_of_a_case_are_named_and_allowed(self):
+        self.assertIn("rounds that missed the moment and say nothing: none", self.run_gate()[1])
+        first, second = self.miss("to an app", 3, 17), self.miss("to a Space", 1)
+        status, output = self.run_gate()
+        self.assertEqual(status, 0, output)
+        self.assertIn(f"say nothing: 2\n  - {second}: 1 of 20\n  - {first}: 2 of 20\n", output)
+
+    def test_three_missed_rounds_of_a_case_stop(self):
+        case = self.miss("to an app", 3, 4, 17)
+        self.assert_stops(f"{case}: 3 of 20 rounds missed the moment, expected at most 2")
+
+    def test_a_round_that_was_not_tested_for_another_reason_stops(self):
+        self.candidate["not_tested"]["to an app / the video floats (round 3)"] = "no window"
+        self.assert_stops("to an app / the video floats (round n): not tested (no window)")
 
     def test_an_entry_past_its_date_stops(self):
         self.allowed[0]["until"] = "2027-01-09"

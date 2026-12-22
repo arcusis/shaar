@@ -15,6 +15,9 @@ date or no longer needed. Only an entry for a public video site may be there wit
 because the site decides whether it plays a video for a hosted runner. In return, fullscreen must
 have held on at least PROVEN_SITES different sites. A failure on any site stops the release.
 
+A round of loop_restart that misses the new start of the clip says nothing about Shaar. Each case may have
+MISSED_ROUNDS of them, and `summary` names them.
+
 Only a run that was started with `release` counts. It runs every scenario, and nothing that waits for
 a newer engine is excused. `summary` names the known failures that stay in the release.
 """
@@ -22,6 +25,7 @@ a newer engine is excused. `summary` names the known failures that stay in the r
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import datetime
 import json
 from pathlib import Path
@@ -33,6 +37,7 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from evidence import round_n
 from install_build import download_candidate, gh, sha256
+from scenarios.loop_restart import RESTARTS, ROUNDS
 from toolchain import UNKNOWN, inspect_bundle, tested_engine
 
 
@@ -42,6 +47,7 @@ REAL_WINDOW = ".github/workflows/real-window.yml"
 SOURCE_CHECKS = ".github/workflows/source-checks.yml"
 FIELDS = ("reason", "issue", "person", "until")
 PROVEN_SITES = 3
+MISSED_ROUNDS = 2
 # What must be the same in the tested and in the released bundle. The signature and the Mac differ.
 COMPARED = ("minos", "sdk", "linker", "libs", "dt_xcode_build", "dt_sdk_build", "engine", "engine_uuid")
 
@@ -99,16 +105,29 @@ def proof_problems(sites: list[str]) -> list[str]:
             f"expected at least {PROVEN_SITES}"]
 
 
+def missed_rounds(result: dict) -> Counter[str]:
+    """How many rounds of each case left at the wrong moment."""
+    not_tested = result["builds"]["candidate"]["not_tested"]
+    return Counter(round_n(key) for key in not_tested if f" / {RESTARTS} (round " in key)
+
+
+def missed_rounds_problems(missed: Counter[str]) -> list[str]:
+    return [f"{key}: {count} of {ROUNDS} rounds missed the moment, expected at most {MISSED_ROUNDS}"
+            for key, count in missed.items() if count > MISSED_ROUNDS]
+
+
 def coverage_problems(result: dict, allowed: list[dict], today: datetime.date) -> list[str]:
     """Compares what the candidate run left out with the list of what it may leave out."""
     left_out = {round_n(key): f"not tested ({reason[:200]})"
                 for key, reason in result["builds"]["candidate"]["not_tested"].items()}
     left_out |= dict.fromkeys(result["missing_from_candidate"], "checked for the last release, not for the candidate")
+    missed = missed_rounds(result)
     listed = {check for entry in allowed for check in entry.get("checks") or []}
     needed = {check for entry in allowed if "public_site" not in entry for check in entry.get("checks") or []}
     return [*(problem for entry in allowed for problem in [*entry_problems(entry, today), *site_problems(entry)]),
             *proof_problems(result["builds"]["candidate"]["proven_sites"]),
-            *(f"{key}: {why}" for key, why in left_out.items() if key not in listed),
+            *missed_rounds_problems(missed),
+            *(f"{key}: {why}" for key, why in left_out.items() if key not in listed and key not in missed),
             *(f"not_tested.json, {key}: no longer needed, remove it" for key in sorted(needed - set(left_out)))]
 
 
@@ -158,9 +177,11 @@ def summary(result: dict) -> str:
     candidate = result["builds"]["candidate"]
     counts = ", ".join(f"{count} {status}" for status, count in candidate["counts"].items())
     stay = [f"  - {check} ({issue})" for check, issue in sorted(candidate["known_failures"].items())]
+    missed = [f"  - {check}: {count} of {ROUNDS}" for check, count in sorted(missed_rounds(result).items())]
     return "\n".join([f"Real-window run {result['run']} allows the release of {result['commit']}: {counts}.",
                       f"Tested package: SHA-256 {candidate['package']['sha256']}",
-                      f"Known failures that stay in this release: {len(stay) or 'none'}", *stay])
+                      f"Known failures that stay in this release: {len(stay) or 'none'}", *stay,
+                      f"Cases with rounds that missed the moment and say nothing: {len(missed) or 'none'}", *missed])
 
 
 def report(problems: list[str], success: str) -> int:

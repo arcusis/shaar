@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<!-- Asks while it loads whether the Mac has Bluetooth, or what passkeys it can use. Nothing is clicked. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Bluetooth</title>
+<link rel="icon" href="data:,">
+<style>body { margin: 24px; background: rgb(224, 96, 16); font: 24px system-ui; }</style>
+<h1>A page that only looks</h1>
+<script src="/report.js"></script>
+<script>
+  const questions = {
+    bluetooth: [() => navigator.bluetooth.getAvailability()],
+    passkeys: [
+      () => PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable(),
+      () => PublicKeyCredential.isConditionalMediationAvailable(),
+      () => PublicKeyCredential.getClientCapabilities(),
+    ],
+  }[new URLSearchParams(location.search).get('ask')];
+  Promise.allSettled(questions.map(question => question())).then(answers =>
+    report('answers', answers.map(({ status, value, reason }) => ({ status, value, reason: String(reason) }))));
+</script>
+</html>

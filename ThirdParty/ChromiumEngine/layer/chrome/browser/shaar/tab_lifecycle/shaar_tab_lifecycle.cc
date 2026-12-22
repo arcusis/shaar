@@ -19,6 +19,7 @@
 #include "chrome/browser/resource_coordinator/tab_lifecycle_unit.h"
 #include "chrome/browser/shaar/engine/shaar_engine_context.h"
 #include "chrome/browser/shaar/engine/shaar_event_bridge.h"
+#include "chrome/browser/shaar/windows_tabs/shaar_page_view_binding.h"
 #include "chrome/browser/ui/recently_audible_helper.h"
 #include "components/performance_manager/public/decorators/page_live_state_decorator.h"
 #include "components/performance_manager/public/graph/page_node.h"
@@ -56,8 +57,11 @@ const char* TabDiscardBlock(TabDiscardReason reason, TabSleepSignals signals) {
   return TabSleepBlock(signals);
 }
 
-bool NeedsTemporaryHideForWake(bool page_visible) {
-  return page_visible;
+void WakePage(content::WebContents* contents) {
+  // Chromium ends the freeze itself when it shows a page.
+  if (contents && !contents->WasDiscarded() &&
+      contents->GetVisibility() != content::Visibility::VISIBLE)
+    contents->SetPageFrozen(false);
 }
 
 }  // namespace shaar::tab_lifecycle
@@ -397,20 +401,6 @@ bool AlreadyDiscarded(content::WebContents* contents, LifecycleUnit* unit) {
          unit->GetTabState() == mojom::LifecycleUnitState::DISCARDED;
 }
 
-void Unfreeze(content::WebContents* contents) {
-  if (!contents || contents->WasDiscarded())
-    return;
-  // SetPageFrozen DCHECKs while the page is visible. Hide for that call,
-  // then show the page again so a selected tab stays visible.
-  const bool visible =
-      shaar::tab_lifecycle::NeedsTemporaryHideForWake(PageIsVisible(contents));
-  if (visible)
-    contents->WasHidden();
-  contents->SetPageFrozen(false);
-  if (visible)
-    contents->WasShown();
-}
-
 shaar_error_code DiscardTab(content::WebContents* contents,
                             mojom::LifecycleUnitDiscardReason reason,
                             LifecycleUnit* unit,
@@ -515,6 +505,8 @@ shaar_error_code HandleTabLifecycleOperation(
   shaar_error_code status = SHAAR_OK;
   mojom::LifecycleUnitDiscardReason discard_reason =
       mojom::LifecycleUnitDiscardReason::PROACTIVE;
+  if (is_discard || operation == SHAAR_OP_TAB_FREEZE)
+    shaar::windows_tabs::SettlePageVisibility(contents);
   if (is_discard) {
     const auto reason = ParseReason(*args);
     if (!reason)
@@ -527,7 +519,7 @@ shaar_error_code HandleTabLifecycleOperation(
   } else if (operation == SHAAR_OP_TAB_FREEZE) {
     status = FreezeTab(contents, unit, &message);
   } else if (operation == SHAAR_OP_TAB_WAKE) {
-    Unfreeze(contents);
+    shaar::tab_lifecycle::WakePage(contents);
     if (unit->GetTabState() == mojom::LifecycleUnitState::FROZEN) {
       unit->UpdateLifecycleState(
           performance_manager::mojom::LifecycleState::kRunning);

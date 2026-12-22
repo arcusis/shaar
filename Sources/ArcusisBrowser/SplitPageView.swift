@@ -11,6 +11,7 @@ struct SplitPageView<Pane: View, Header: View>: View {
   let split: BrowserSplit
   let focusedID: UUID?
   let onFocus: (UUID) -> Void
+  let onPress: (MouseReleaseWait) -> Void
   let onWeightsChange: ([Double], [Int]) -> Void
   @ViewBuilder let header: (UUID) -> Header
   @ViewBuilder let pane: (UUID) -> Pane
@@ -41,7 +42,9 @@ struct SplitPageView<Pane: View, Header: View>: View {
       pane(id)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
-    .background { SplitPaneFocusObserver(tabID: id, onFocus: { onFocus(id) }) }
+    .background {
+      SplitPaneFocusObserver(tabID: id, onFocus: { onFocus(id) }, onPress: onPress)
+    }
     .clipShape(RoundedRectangle(cornerRadius: 8))
     .overlay {
       RoundedRectangle(cornerRadius: 8)
@@ -284,7 +287,7 @@ struct BrowserSplitPageView: View {
   var body: some View {
     SplitPageView(
       split: split, focusedID: store.session.selectedSpace.selectedTabID,
-      onFocus: { store.focusVisibleSplitPane($0) },
+      onFocus: { store.focusVisibleSplitPane($0) }, onPress: { store.splitPanePress = $0 },
       onWeightsChange: { store.setSplitWeights($0, at: $1, splitID: split.id) }
     ) { id in
       SplitPaneToolbar(store: store, tabID: id, engine: engine)
@@ -313,7 +316,7 @@ struct PrivateSplitPageView: View {
   var body: some View {
     SplitPageView(
       split: split, focusedID: store.session.selectedSpace.selectedTabID,
-      onFocus: { store.focusVisibleSplitPane($0) },
+      onFocus: { store.focusVisibleSplitPane($0) }, onPress: { store.splitPanePress = $0 },
       onWeightsChange: { store.setSplitWeights($0, at: $1, splitID: split.id) }
     ) { id in
       SplitPaneToolbar(store: store, tabID: id, engine: nil)
@@ -337,6 +340,7 @@ extension BrowserStore {
 private struct SplitPaneFocusObserver: NSViewRepresentable {
   let tabID: UUID
   let onFocus: () -> Void
+  let onPress: (MouseReleaseWait) -> Void
 
   func makeNSView(context: Context) -> SplitPaneFocusView {
     let view = SplitPaneFocusView()
@@ -347,29 +351,48 @@ private struct SplitPaneFocusObserver: NSViewRepresentable {
   func updateNSView(_ view: SplitPaneFocusView, context: Context) {
     view.tabID = tabID
     view.onFocus = onFocus
+    view.onPress = onPress
   }
 }
 
 final class SplitPaneFocusView: NSView {
   var tabID: UUID?
   var onFocus: (() -> Void)?
+  var onPress: ((MouseReleaseWait) -> Void)?
+  let release = MouseReleaseWait()
   private var monitor: Any?
+
+  /// Selecting a pane moves its page out of the window and back. Chromium then cancels a press that
+  /// has not ended, and the page gets no click (#4114). So a press on the page selects its pane when
+  /// the button is up, still before Chromium can answer the click with a fullscreen request.
+  func focusAfterPress(on hit: NSView, ordinaryClick: Bool) {
+    guard ordinaryClick, pageContains(hit) else {
+      focusIfHit(hit, ordinaryClick: ordinaryClick)
+      return
+    }
+    onPress?(release)
+    release.run { [weak self] in self?.onFocus?() }
+  }
 
   func focusIfHit(_ hit: NSView, ordinaryClick: Bool) {
     if hit !== self && !hit.isDescendant(of: self) && !self.isDescendant(of: hit) {
-      // The embedded renderer is a sibling of the SwiftUI background. Select
-      // its pane before Chromium dispatches a fullscreen request from this click.
-      guard ordinaryClick, let tabID,
-        let container = ChromiumPageContainerView.latestLiveContainer(for: tabID),
-        let page = container.pageView, page.superview === container,
-        !page.isHiddenOrHasHiddenAncestor, hit === page || hit.isDescendant(of: page)
-      else { return }
+      guard ordinaryClick, pageContains(hit) else { return }
     }
     onFocus?()
   }
 
+  /// The embedded renderer is a sibling of the SwiftUI background.
+  private func pageContains(_ hit: NSView) -> Bool {
+    guard let tabID, let container = ChromiumPageContainerView.latestLiveContainer(for: tabID),
+      let page = container.pageView, page.superview === container,
+      !page.isHiddenOrHasHiddenAncestor
+    else { return false }
+    return hit === page || hit.isDescendant(of: page)
+  }
+
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
+    release.cancel()
     if let monitor {
       NSEvent.removeMonitor(monitor)
       self.monitor = nil
@@ -385,8 +408,7 @@ final class SplitPaneFocusView: NSView {
       guard window.attachedSheet == nil,
         let hit = window.contentView?.hitTest(event.locationInWindow)
       else { return event }
-      self.focusIfHit(
-        hit, ordinaryClick: event.type == .leftMouseDown && !event.modifierFlags.contains(.control))
+      self.focusAfterPress(on: hit, ordinaryClick: event.isOrdinaryPress)
       return event
     }
   }

@@ -1,0 +1,206 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import BrowserCore
+import SwiftUI
+
+/// Where the tab list stands, and when it may move on its own.
+/// Nothing here is observed: scrolling must not draw the sidebar again.
+@MainActor
+final class SidebarScrollTracker {
+  /// How long the list stays where the person scrolled it.
+  static let personHold: Duration = .milliseconds(600)
+  /// A new row gets its place a few turns of the run loop after the selection changed.
+  private static let layoutTime: Duration = .milliseconds(20)
+  /// Room kept between a revealed row and the edge of the list, as high as the fade.
+  static let edgeClearance: CGFloat = SidebarScrollFade.fadeHeight
+
+  private struct Reveal {
+    let tabID: UUID
+    let move: @MainActor (UnitPoint) -> Void
+    var isDue = false
+  }
+
+  /// Where the list stands, or where the last reveal takes it.
+  private(set) var offset: CGFloat = 0
+  private var isOnItsWay = false
+  private(set) var viewportHeight: CGFloat = 0
+  private var groups: [SidebarRowGroup] = []
+  private var groupTops: [String: CGFloat] = [:]
+  private var personIsScrolling = false
+  private var holdEnd: ContinuousClock.Instant?
+  private var reveal: Reveal?
+  private var revealTimer: Task<Void, Never>?
+
+  func scrollPhaseChanged(to phase: ScrollPhase) {
+    switch phase {
+    case .tracking, .interacting, .decelerating:
+      if !personIsScrolling { dropReveal() }
+      personIsScrolling = true
+      isOnItsWay = false
+      holdPosition()
+    case .idle:
+      if personIsScrolling { holdPosition() }
+      personIsScrolling = false
+      isOnItsWay = false
+    case .animating:
+      break
+    @unknown default:
+      break
+    }
+  }
+
+  /// A sideways swipe over the list can keep the end of the gesture from the list, so the hold
+  /// counts from the last movement and not from the end of the gesture.
+  func visibleAreaChanged(to visible: CGRect) {
+    if personIsScrolling, visible.minY != offset { holdPosition() }
+    // The reports lag behind a reveal, and an animated one passes other places first.
+    if visible.height != viewportHeight || abs(visible.minY - offset) < 1 { isOnItsWay = false }
+    if !isOnItsWay { offset = visible.minY }
+    viewportHeight = visible.height
+    revealIfPossible()
+  }
+
+  func groupsChanged(to groups: [SidebarRowGroup]) {
+    self.groups = groups
+    isOnItsWay = false
+  }
+
+  func groupMoved(_ id: String, to top: CGFloat?) {
+    groupTops[id] = top
+    revealIfPossible()
+  }
+
+  private func holdPosition() {
+    holdEnd = .now + Self.personHold
+  }
+
+  /// Calls `move` with the anchor that shows the tab, once its row has a place and the person has
+  /// not scrolled for a moment. A newer selection, or scrolling that starts in the meantime, drops
+  /// the call.
+  func scheduleReveal(of tabID: UUID, move: @escaping @MainActor (UnitPoint) -> Void) {
+    dropReveal()
+    reveal = Reveal(tabID: tabID, move: move)
+    revealTimer = Task { @MainActor [weak self] in
+      try? await Task.sleep(for: Self.layoutTime)
+      while let wait = self?.remainingHold, !Task.isCancelled {
+        try? await Task.sleep(for: wait)
+      }
+      guard !Task.isCancelled else { return }
+      self?.reveal?.isDue = true
+      self?.revealIfPossible()
+    }
+  }
+
+  func dropReveal() {
+    revealTimer?.cancel()
+    reveal = nil
+  }
+
+  private var remainingHold: Duration? {
+    guard let holdEnd, holdEnd > .now else { return nil }
+    return holdEnd - .now
+  }
+
+  private func revealIfPossible() {
+    guard let reveal, reveal.isDue else { return }
+    guard let group = groups.first(where: { $0.rowOffset(of: reveal.tabID) != nil }),
+      let rowOffset = group.rowOffset(of: reveal.tabID)
+    else {
+      // The tab has no row, for example in a closed folder.
+      self.reveal = nil
+      return
+    }
+    guard viewportHeight > 0, let top = groupTops[group.id] else { return }
+    self.reveal = nil
+    let rowTop = top + rowOffset
+    if let target = offsetRevealing(rowTop: rowTop) {
+      offset = target
+      isOnItsWay = true
+      reveal.move(anchor(rowTop: rowTop, height: group.itemHeight, offset: target))
+    }
+  }
+
+  /// The anchor that `ScrollViewProxy.scrollTo` needs to bring the list to the offset.
+  private func anchor(rowTop: CGFloat, height: CGFloat, offset: CGFloat) -> UnitPoint {
+    let room = max(1, viewportHeight - height)
+    return UnitPoint(x: 0, y: (rowTop - offset) / room)
+  }
+
+  /// The offset that shows the row in full, clear of the fades, with the smallest movement.
+  /// Nil when the row already is.
+  func offsetRevealing(rowTop: CGFloat) -> CGFloat? {
+    let highest = rowTop - Self.edgeClearance
+    let lowest = rowTop + SidebarRowGroup.rowHeight + Self.edgeClearance - viewportHeight
+    if offset > highest { return offset > 0 ? max(0, highest) : nil }
+    return offset < lowest ? min(lowest, highest) : nil
+  }
+}
+
+/// The scrolling part of the tab list. It shows the selected tab when the selection changes.
+struct SidebarTabScroll<Content: View>: View {
+  let selectionKey: String
+  let selectedTabID: UUID?
+  let groups: [SidebarRowGroup]
+  let reduceMotion: Bool
+  @ViewBuilder let content: Content
+  @State private var tracker = SidebarScrollTracker()
+
+  var body: some View {
+    ScrollViewReader { proxy in
+      ScrollView {
+        content
+          .coordinateSpace(name: SidebarRowGroupPlace.contentSpace)
+          .environment(\.sidebarScrollTracker, tracker)
+      }
+      .onScrollPhaseChange { _, phase in tracker.scrollPhaseChanged(to: phase) }
+      .onScrollGeometryChange(for: CGRect.self) {
+        CGRect(origin: $0.contentOffset, size: $0.containerSize)
+      } action: { _, visible in
+        tracker.visibleAreaChanged(to: visible)
+      }
+      .onChange(of: groups, initial: true) { _, groups in tracker.groupsChanged(to: groups) }
+      .onAppear { scheduleReveal(proxy) }
+      .onChange(of: selectionKey) { _, _ in scheduleReveal(proxy) }
+    }
+  }
+
+  private func scheduleReveal(_ proxy: ScrollViewProxy) {
+    guard let selectedTabID else { return tracker.dropReveal() }
+    // Without self: the tracker keeps this until the row has a place, and self keeps the tracker.
+    tracker.scheduleReveal(of: selectedTabID) { [reduceMotion] anchor in
+      withAnimation(reduceMotion ? nil : .easeOut(duration: 0.12)) {
+        proxy.scrollTo(PinnedSidebarItem.id(ofTab: selectedTabID), anchor: anchor)
+      }
+    }
+  }
+}
+
+extension EnvironmentValues {
+  @Entry var sidebarScrollTracker: SidebarScrollTracker?
+}
+
+/// Tells the tracker where a group starts in the list.
+private struct SidebarRowGroupPlace: ViewModifier {
+  static let contentSpace = "sidebarTabListContent"
+
+  let id: String
+  @Environment(\.sidebarScrollTracker) private var tracker
+
+  func body(content: Content) -> some View {
+    content
+      .onGeometryChange(for: CGFloat.self) {
+        $0.frame(in: .named(Self.contentSpace)).minY
+      } action: { top in
+        tracker?.groupMoved(id, to: top)
+      }
+      .onDisappear { tracker?.groupMoved(id, to: nil) }
+  }
+}
+
+extension View {
+  func sidebarRowGroupPlace(_ id: String) -> some View {
+    modifier(SidebarRowGroupPlace(id: id))
+  }
+}

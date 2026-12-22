@@ -7,8 +7,11 @@
 
 #import <AppKit/AppKit.h>
 
+#include <optional>
+
 #include "base/memory/weak_ptr.h"
 #include "chrome/browser/shaar/public/shaar_engine.h"
+#include "chrome/browser/shaar/windows_tabs/shaar_page_visibility.h"
 #include "content/public/browser/web_contents_observer.h"
 #include "ui/gfx/geometry/rect.h"
 
@@ -21,6 +24,7 @@ namespace shaar::windows_tabs {
 
 // UI-thread AppKit owner. Chromium owns the tab view; this class only borrows it
 // while selected. The window and its content view live until the ABI window closes.
+// Pages shown in the window get their visibility from PageVisibility only.
 class PageViewHost final : public content::WebContentsObserver {
  public:
   explicit PageViewHost(NSRect frame, NSWindow* window = nil);
@@ -38,6 +42,9 @@ class PageViewHost final : public content::WebContentsObserver {
   bool Focus(NSView* tab_view);
   void SetSelectedWebContents(content::WebContents* contents);
   void RefreshVisibility();
+  // The app has accepted a popup and shows this window next. `contents` may be
+  // null when Chromium creates the page later.
+  void ExpectPopup(content::WebContents* contents);
   void DidFinishNavigation(content::NavigationHandle* navigation_handle) override;
   void SetDevToolsView(NSView* frontend);
   void SetDevToolsContents(content::WebContents* frontend);
@@ -46,6 +53,10 @@ class PageViewHost final : public content::WebContentsObserver {
   void LayoutPages();
 
  private:
+  // Gives the selected view back without hiding its page.
+  void ReleaseSelectedView();
+  void SelectContents(content::WebContents* contents);
+
   __strong NSWindow* window_ = nil;
   __strong NSView* view_ = nil;
   __strong NSView* selected_view_ = nil;
@@ -56,9 +67,7 @@ class PageViewHost final : public content::WebContentsObserver {
   __strong id page_frame_observer_ = nil;
   bool laying_out_pages_ = false;
   base::WeakPtr<content::WebContents> selected_contents_;
-  __strong id occlusion_observer_ = nil;
-  __strong id miniaturize_observer_ = nil;
-  __strong id deminiaturize_observer_ = nil;
+  std::optional<WindowVisibility> visibility_;
 };
 
 }  // namespace shaar::windows_tabs

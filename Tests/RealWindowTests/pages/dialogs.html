@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<!-- Opens each JavaScript dialog from a real click, and asks before leaving once text is typed. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Dialogs</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 16px; background: #e8efe0; font: 16px system-ui; }
+  button, input { display: block; box-sizing: border-box; width: 240px; height: 36px; margin: 8px 0; }
+</style>
+<button id="alert" type="button">Alert</button>
+<button id="confirm" type="button">Confirm</button>
+<button id="prompt" type="button">Prompt</button>
+<input id="draft" aria-label="Draft" placeholder="Unsaved text">
+<p id="result">No answer yet</p>
+<script src="/report.js"></script>
+<script>
+  const ask = {
+    alert: () => alert('The alert text'),
+    confirm: () => confirm('The confirm question'),
+    prompt: () => prompt('The prompt question', 'suggested'),
+  };
+  for (const [name, open] of Object.entries(ask)) {
+    document.getElementById(name).addEventListener('click', () => {
+      report('asking', { name });
+      // The report must leave before the dialog stops the page.
+      setTimeout(() => {
+        const answer = open();
+        document.getElementById('result').textContent = `${name}: ${JSON.stringify(answer)}`;
+        report('answer', { name, answer: answer === undefined ? 'undefined' : answer });
+      }, 200);
+    });
+  }
+  const draft = document.getElementById('draft');
+  draft.addEventListener('input', () => report('draft', { value: draft.value }));
+  addEventListener('beforeunload', event => draft.value && event.preventDefault());
+</script>
+</html>

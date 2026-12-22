@@ -91,7 +91,7 @@ struct SidebarTabRow: View {
       closeButton
     }
     .padding(.horizontal, 8)
-    .frame(height: 34)
+    .frame(height: SidebarRowGroup.rowHeight)
     .background(
       rowBackground,
       in: RoundedRectangle(cornerRadius: 9, style: .continuous)

@@ -45,9 +45,11 @@
     }
 
     /// The other end of a connection.
-    final class OtherEnd {
+    final class OtherEnd: Sendable {
       let descriptor: Int32
-      private(set) var number = ""
+      private let connectionNumber = Mutex("")
+
+      var number: String { connectionNumber.withLock { $0 } }
 
       init(_ descriptor: Int32) {
         self.descriptor = descriptor
@@ -58,19 +60,29 @@
 
       deinit { Darwin.close(descriptor) }
 
-      func readGreeting() throws {
-        let greeting = try read(AgentGreeting.self)
+      func readGreeting() async throws {
+        let greeting = try await read(AgentGreeting.self)
         accept(try #require(greeting))
       }
 
-      func accept(_ greeting: AgentGreeting) { number = greeting.connectionNumber }
+      func accept(_ greeting: AgentGreeting) {
+        connectionNumber.withLock { $0 = greeting.connectionNumber }
+      }
 
       /// `nil` once Shaar has closed the connection.
-      func read<Message: Decodable>(_: Message.Type) throws -> Message? {
+      func read<Message: Decodable & Sendable>(_: Message.Type) async throws -> Message? {
+        try await onOwnThread { try self.readNow() }
+      }
+
+      private struct Silence: Error, CustomStringConvertible {
+        let description = "Shaar neither answered nor hung up"
+      }
+
+      private func readNow<Message: Decodable>() throws -> Message? {
         var reader = AgentFrameReader()
         while true {
           var item = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
-          try #require(poll(&item, 1, 10_000) > 0, "Shaar neither answered nor hung up")
+          guard poll(&item, 1, 60_000) > 0 else { throw Silence() }
           var buffer = [UInt8](repeating: 0, count: 64 * 1024)
           let count = Darwin.read(descriptor, &buffer, buffer.count)
           guard count > 0 else { return nil }
@@ -80,22 +92,30 @@
         }
       }
 
-      func send(_ request: AgentRPCRequest) throws {
-        try write(
+      func send(_ request: AgentRPCRequest) async throws {
+        try await write(
           AgentIPCFrame.encodeJSON(request.answering(AgentGreeting(connectionNumber: number))))
       }
 
-      func write(_ data: Data) {
-        var rest = data[...]
-        while !rest.isEmpty {
-          let count = rest.withUnsafeBytes { Darwin.write(descriptor, $0.baseAddress, $0.count) }
-          guard count > 0 else { return }
-          rest = rest.dropFirst(count)
+      func write(_ data: Data) async throws {
+        try await onOwnThread { [descriptor] in
+          var rest = data[...]
+          while !rest.isEmpty {
+            let count = rest.withUnsafeBytes { Darwin.write(descriptor, $0.baseAddress, $0.count) }
+            guard count > 0 else { return }
+            rest = rest.dropFirst(count)
+          }
         }
       }
 
-      func isClosed() throws -> Bool { try read(AgentRPCResponse.self) == nil }
+      func isClosed() async throws -> Bool { try await read(AgentRPCResponse.self) == nil }
     }
+
+    /// Nobody waits that long in a test. So a conversation ends only because of the limit that a
+    /// test sets itself, and a busy computer ends none.
+    static let endlessLimits = AgentConnection.Limits(
+      firstRequest: .seconds(600), nextRequest: .seconds(600), frame: .seconds(600),
+      write: .seconds(600))
 
     /// A running conversation. `requests` are those that were carried out.
     final class Conversation: Sendable {
@@ -103,12 +123,12 @@
       let connection: AgentConnection
       private let carriedOut = Mutex<[AgentMethod]>([])
       private let ended = DispatchSemaphore(value: 0)
-      nonisolated(unsafe) let other: OtherEnd
+      let other: OtherEnd
 
       var requests: [AgentMethod] { carriedOut.withLock { $0 } }
 
       init(
-        limits: AgentConnection.Limits = AgentConnection.Limits(),
+        limits: AgentConnection.Limits = AgentConnectionTests.endlessLimits,
         peer: VerifiedAgentPeer? = AgentConnectionTests.peer(),
         handler: @escaping AgentConnection.Handler = { _, request, _ in .success(id: request.id) }
       ) throws {
@@ -130,19 +150,19 @@
         }.start()
       }
 
-      func hasEnded() -> Bool { ended.wait(timeout: .now() + 10) == .success }
+      func hasEnded() async throws -> Bool { try await ended.arrives() }
     }
 
     private static let tabs = AgentRPCRequest(id: .int(1), method: .tabs)
 
     // MARK: - The number
 
-    @Test func aRequestWithTheNumberIsAnswered() throws {
+    @Test func aRequestWithTheNumberIsAnswered() async throws {
       let talk = try Conversation()
-      try talk.other.readGreeting()
+      try await talk.other.readGreeting()
       for id in 1...3 {
-        try talk.other.send(AgentRPCRequest(id: .int(Int64(id)), method: .tabs))
-        let answer = try #require(try talk.other.read(AgentRPCResponse.self))
+        try await talk.other.send(AgentRPCRequest(id: .int(Int64(id)), method: .tabs))
+        let answer = try #require(try await talk.other.read(AgentRPCResponse.self))
         #expect(answer.id == .int(Int64(id)))
         #expect(answer.ok)
       }
@@ -150,56 +170,57 @@
     }
 
     @Test(arguments: [nil, "", "another number"])
-    func withoutTheNumberOnlyThatIsSaid(number: String?) throws {
+    func withoutTheNumberOnlyThatIsSaid(number: String?) async throws {
       let talk = try Conversation()
-      try talk.other.readGreeting()
+      try await talk.other.readGreeting()
       let request = number.map { Self.tabs.answering(AgentGreeting(connectionNumber: $0)) }
-      talk.other.write(try AgentIPCFrame.encodeJSON(request ?? Self.tabs))
-      let answer = try #require(try talk.other.read(AgentRPCResponse.self))
+      try await talk.other.write(try AgentIPCFrame.encodeJSON(request ?? Self.tabs))
+      let answer = try #require(try await talk.other.read(AgentRPCResponse.self))
       #expect(answer.error?.code == .peerVerificationFailed)
-      #expect(try talk.other.isClosed())
+      #expect(try await talk.other.isClosed())
       #expect(talk.requests.isEmpty)
     }
 
-    @Test func everyConnectionHasAnotherNumber() throws {
-      let numbers = try (1...5).map { _ in
+    @Test func everyConnectionHasAnotherNumber() async throws {
+      var numbers: Set<String> = []
+      for _ in 1...5 {
         let talk = try Conversation()
-        try talk.other.readGreeting()
-        return talk.other.number
+        try await talk.other.readGreeting()
+        numbers.insert(talk.other.number)
       }
-      #expect(Set(numbers).count == 5)
+      #expect(numbers.count == 5)
       #expect(numbers.allSatisfy { $0.count >= 32 })
     }
 
-    @Test func anotherVersionIsTold() throws {
+    @Test func anotherVersionIsTold() async throws {
       let talk = try Conversation()
-      try talk.other.readGreeting()
-      try talk.other.send(AgentRPCRequest(schemaVersion: 99, id: .int(7), method: .tabs))
-      let answer = try #require(try talk.other.read(AgentRPCResponse.self))
+      try await talk.other.readGreeting()
+      try await talk.other.send(AgentRPCRequest(schemaVersion: 99, id: .int(7), method: .tabs))
+      let answer = try #require(try await talk.other.read(AgentRPCResponse.self))
       #expect(answer.id == .int(7))
       #expect(answer.error?.code == .protocolMismatch)
-      #expect(try talk.other.isClosed())
+      #expect(try await talk.other.isClosed())
       #expect(talk.requests.isEmpty)
     }
 
     // MARK: - The same caller
 
-    @Test func aRefusedCallerHearsNothing() throws {
+    @Test func aRefusedCallerHearsNothing() async throws {
       let talk = try Conversation(peer: nil)
-      #expect(try talk.other.read(AgentGreeting.self) == nil)
-      #expect(talk.hasEnded())
+      #expect(try await talk.other.read(AgentGreeting.self) == nil)
+      #expect(try await talk.hasEnded())
     }
 
-    @Test func aRequestOfAnotherCallerIsNotCarriedOut() throws {
+    @Test func aRequestOfAnotherCallerIsNotCarriedOut() async throws {
       let talk = try Conversation()
-      try talk.other.readGreeting()
+      try await talk.other.readGreeting()
       talk.caller.change()
-      try talk.other.send(Self.tabs)
-      #expect(try talk.other.isClosed())
+      try await talk.other.send(Self.tabs)
+      #expect(try await talk.other.isClosed())
       #expect(talk.requests.isEmpty)
     }
 
-    @Test func anotherCallerGetsNoAnswer() throws {
+    @Test func anotherCallerGetsNoAnswer() async throws {
       let isStill = Mutex<[Bool]>([])
       let changed = Mutex<Caller?>(nil)
       let talk = try Conversation { _, request, isStillTheSame in
@@ -209,9 +230,9 @@
         return .success(id: request.id)
       }
       changed.withLock { $0 = talk.caller }
-      try talk.other.readGreeting()
-      try talk.other.send(Self.tabs)
-      #expect(try talk.other.isClosed())
+      try await talk.other.readGreeting()
+      try await talk.other.send(Self.tabs)
+      #expect(try await talk.other.isClosed())
       #expect(isStill.withLock { $0 } == [true, false])
     }
 
@@ -221,14 +242,14 @@
         question.withLock { $0 = isStillTheSame }
         return .success(id: request.id)
       }
-      try talk.other.readGreeting()
-      try talk.other.send(Self.tabs)
-      _ = try talk.other.read(AgentRPCResponse.self)
+      try await talk.other.readGreeting()
+      try await talk.other.send(Self.tabs)
+      _ = try await talk.other.read(AgentRPCResponse.self)
       let isStillTheSame = try #require(question.withLock { $0 })
       #expect(isStillTheSame())
       talk.connection.hangUp()
       #expect(!isStillTheSame())
-      #expect(talk.hasEnded())
+      #expect(try await talk.hasEnded())
       #expect(!isStillTheSame())
     }
 
@@ -236,7 +257,7 @@
 
     /// `true`: the other end sends another request while the first one is carried out.
     @Test(arguments: [true, false])
-    func theWorkStopsWhenSomethingArrivesOrTheCallerIsGone(sends: Bool) throws {
+    func theWorkStopsWhenSomethingArrivesOrTheCallerIsGone(sends: Bool) async throws {
       let started = DispatchSemaphore(value: 0)
       let stopped = DispatchSemaphore(value: 0)
       let talk = try Conversation { _, request, _ in
@@ -245,17 +266,17 @@
         if Task.isCancelled { stopped.signal() }
         return .success(id: request.id)
       }
-      try talk.other.readGreeting()
-      try talk.other.send(Self.tabs)
-      #expect(started.wait(timeout: .now() + 10) == .success)
+      try await talk.other.readGreeting()
+      try await talk.other.send(Self.tabs)
+      #expect(try await started.arrives())
       if sends {
-        try talk.other.send(Self.tabs)
+        try await talk.other.send(Self.tabs)
       } else {
         shutdown(talk.other.descriptor, SHUT_RDWR)
       }
-      #expect(stopped.wait(timeout: .now() + 10) == .success)
-      #expect(talk.hasEnded())
-      #expect(try talk.other.isClosed())
+      #expect(try await stopped.arrives())
+      #expect(try await talk.hasEnded())
+      #expect(try await talk.other.isClosed())
       #expect(talk.requests == [.tabs])
     }
 
@@ -265,93 +286,96 @@
       Data([0, 0, 0, 0]), Data([0xFF, 0xFF, 0xFF, 0xFF]), Data([0, 0, 0, 2]) + Data("[]".utf8),
       Data([0, 0, 0, 80]) + Data(repeating: UInt8(ascii: "["), count: 80),
     ])
-    func whatIsNoRequestEndsTheConversation(bytes: Data) throws {
+    func whatIsNoRequestEndsTheConversation(bytes: Data) async throws {
       let talk = try Conversation()
-      try talk.other.readGreeting()
-      talk.other.write(bytes)
-      #expect(try talk.other.isClosed())
+      try await talk.other.readGreeting()
+      try await talk.other.write(bytes)
+      #expect(try await talk.other.isClosed())
       #expect(talk.requests.isEmpty)
     }
 
-    @Test func silenceEndsTheConversation() throws {
-      var limits = AgentConnection.Limits()
+    @Test func silenceEndsTheConversation() async throws {
+      var limits = Self.endlessLimits
       limits.firstRequest = .milliseconds(100)
       let silent = try Conversation(limits: limits)
-      try silent.other.readGreeting()
-      #expect(try silent.other.isClosed())
+      try await silent.other.readGreeting()
+      #expect(try await silent.other.isClosed())
 
-      limits = AgentConnection.Limits()
+      limits = Self.endlessLimits
       limits.frame = .milliseconds(100)
       let slow = try Conversation(limits: limits)
-      try slow.other.readGreeting()
-      slow.other.write(Data([0, 0, 0, 50, 1]))
-      #expect(try slow.other.isClosed())
+      try await slow.other.readGreeting()
+      try await slow.other.write(Data([0, 0, 0, 50, 1]))
+      #expect(try await slow.other.isClosed())
 
-      limits = AgentConnection.Limits()
+      limits = Self.endlessLimits
       limits.nextRequest = .milliseconds(100)
       let idle = try Conversation(limits: limits)
-      try idle.other.readGreeting()
-      try idle.other.send(Self.tabs)
-      #expect(try idle.other.read(AgentRPCResponse.self) != nil)
-      #expect(try idle.other.isClosed())
+      try await idle.other.readGreeting()
+      try await idle.other.send(Self.tabs)
+      #expect(try await idle.other.read(AgentRPCResponse.self) != nil)
+      #expect(try await idle.other.isClosed())
     }
 
-    @Test func whoDoesNotReadTheAnswerIsCutOff() throws {
-      var limits = AgentConnection.Limits()
+    @Test func whoDoesNotReadTheAnswerIsCutOff() async throws {
+      var limits = Self.endlessLimits
       limits.write = .milliseconds(100)
       let talk = try Conversation(limits: limits) { _, request, _ in
         .success(id: request.id, data: .string(String(repeating: "x", count: 4_000_000)))
       }
-      try talk.other.readGreeting()
-      try talk.other.send(Self.tabs)
-      #expect(talk.hasEnded())
+      try await talk.other.readGreeting()
+      try await talk.other.send(Self.tabs)
+      #expect(try await talk.hasEnded())
     }
 
-    @Test func whoReadsTheAnswerSlowlyIsCutOff() throws {
-      var limits = AgentConnection.Limits()
+    @Test func whoReadsTheAnswerSlowlyIsCutOff() async throws {
+      var limits = Self.endlessLimits
       limits.write = .milliseconds(200)
       let talk = try Conversation(limits: limits) { _, request, _ in
         .success(id: request.id, data: .string(String(repeating: "x", count: 4_000_000)))
       }
-      try talk.other.readGreeting()
-      try talk.other.send(Self.tabs)
-      var read = 0
-      var buffer = [UInt8](repeating: 0, count: 8 * 1024)
-      while true {
-        let count = Darwin.read(talk.other.descriptor, &buffer, buffer.count)
-        guard count > 0 else { break }
-        read += count
-        usleep(10_000)
+      try await talk.other.readGreeting()
+      try await talk.other.send(Self.tabs)
+      let read = try await onOwnThread { [other = talk.other] in
+        var (read, buffer) = (0, [UInt8](repeating: 0, count: 8 * 1024))
+        while true {
+          let count = Darwin.read(other.descriptor, &buffer, buffer.count)
+          guard count > 0 else { return read }
+          read += count
+          usleep(10_000)
+        }
       }
       #expect(read < 4_000_000)
-      #expect(talk.hasEnded())
+      #expect(try await talk.hasEnded())
     }
 
-    @Test func largeMessagesArriveWhole() throws {
+    @Test func largeMessagesArriveWhole() async throws {
       let text = String(repeating: "x", count: 4_000_000)
       let talk = try Conversation { _, request, _ in
         .success(id: request.id, data: request.params["value"])
       }
-      try talk.other.readGreeting()
-      try talk.other.send(
+      try await talk.other.readGreeting()
+      try await talk.other.send(
         AgentRPCRequest(id: .int(1), method: .fill, params: ["value": .string(text)]))
-      #expect(try talk.other.read(AgentRPCResponse.self)?.data == .string(text))
+      #expect(try await talk.other.read(AgentRPCResponse.self)?.data == .string(text))
     }
 
-    @Test func aFileSentAlongIsClosedAndEndsTheConversation() throws {
+    @Test func aFileSentAlongIsClosedAndEndsTheConversation() async throws {
       let talk = try Conversation()
-      try talk.other.readGreeting()
+      try await talk.other.readGreeting()
       var pipe: [Int32] = [-1, -1]
       try #require(Darwin.pipe(&pipe) == 0)
       defer { Darwin.close(pipe[0]) }
       try sendFile(pipe[1], over: talk.other.descriptor)
       Darwin.close(pipe[1])
-      #expect(talk.hasEnded())
+      #expect(try await talk.hasEnded())
       #expect(talk.requests.isEmpty)
       // Nobody holds the other end of the pipe any more.
-      var item = pollfd(fd: pipe[0], events: Int16(POLLIN), revents: 0)
-      #expect(poll(&item, 1, 5_000) == 1)
-      #expect(item.revents & Int16(POLLHUP) != 0)
+      let events = try await onOwnThread { [readEnd = pipe[0]] in
+        var item = pollfd(fd: readEnd, events: Int16(POLLIN), revents: 0)
+        return poll(&item, 1, 60_000) == 1 ? item.revents : 0
+      }
+      #expect(events & Int16(POLLHUP) != 0)
     }
 
     private func sendFile(_ file: Int32, over descriptor: Int32) throws {

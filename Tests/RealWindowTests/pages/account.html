@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<!-- Signs in with a form post. The server sets an HttpOnly cookie, and the page keeps the name in
+     its local storage. It shows and reports both. Green means signed in. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Account</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 24px; background: rgb(200, 200, 200); font: 20px system-ui; }
+  body.signed-in { background: rgb(40, 160, 80); }
+  input, button { height: 40px; width: 220px; margin: 8px 0; font: inherit; }
+</style>
+<h1 id="status">Asking the server</h1>
+<p id="storage"></p>
+<form id="form" action="/sign-in" method="post" autocomplete="off">
+  <input type="hidden" name="page" id="page">
+  <input name="user" id="user" aria-label="User name"><br>
+  <button id="sign-in" type="submit">Sign in</button>
+</form>
+<script src="/report.js"></script>
+<script>
+  const element = id => document.getElementById(id);
+  const stored = () => { try { return localStorage.getItem('user'); } catch (error) { return error.name; } };
+  element('page').value = pageName;
+  element('form').addEventListener('submit', () => {
+    try { localStorage.setItem('user', element('user').value); } catch { /* blocked storage is reported */ }
+  });
+  addEventListener('load', async () => {
+    const { user } = await (await fetch('/who', { cache: 'no-store' })).json();
+    element('status').textContent = user ? `Signed in as ${user}` : 'Signed out';
+    element('storage').textContent = `This page remembers: ${stored() ?? 'nobody'}`;
+    document.body.classList.toggle('signed-in', Boolean(user));
+    report('account', { user, stored: stored() });
+  });
+</script>
+</html>

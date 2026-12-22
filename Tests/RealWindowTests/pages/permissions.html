@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<!-- Asks for one permission per real click and reports what the page received. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Permissions</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 16px; background: #f0e6ee; font: 16px system-ui; }
+  button { display: block; width: 240px; height: 36px; margin: 8px 0; }
+</style>
+<button id="notifications" type="button">Notifications</button>
+<button id="geolocation" type="button">Location</button>
+<button id="microphone" type="button">Microphone</button>
+<button id="camera" type="button">Camera</button>
+<p id="result">No answer yet</p>
+<script src="/report.js"></script>
+<script>
+  const capture = async constraints => {
+    const stream = await navigator.mediaDevices.getUserMedia(constraints);
+    const [track] = stream.getTracks();
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    const live = { kind: track.kind, state: track.readyState, muted: track.muted };
+    track.stop();
+    return live;
+  };
+  const position = () => new Promise((resolve, reject) =>
+    // The position itself is never reported, only that there is one.
+    navigator.geolocation.getCurrentPosition(
+      found => resolve({ accuracy: found.coords.accuracy > 0 }), reject, { timeout: 15000 }));
+  const ask = {
+    notifications: async () => ({ permission: await Notification.requestPermission() }),
+    geolocation: position,
+    microphone: () => capture({ audio: true }),
+    camera: () => capture({ video: true }),
+  };
+  const state = async name => (await navigator.permissions.query({ name })).state;
+
+  for (const [name, request] of Object.entries(ask)) {
+    document.getElementById(name).addEventListener('click', async () => {
+      const before = await state(name);
+      let outcome;
+      try {
+        outcome = { value: await request() };
+      } catch (error) {
+        outcome = { error: error.name || `position error ${error.code}`, message: error.message };
+      }
+      const data = { name, before, after: await state(name), ...outcome };
+      document.getElementById('result').textContent = JSON.stringify(data);
+      report('outcome', data);
+    });
+  }
+  // The stored decision, also while a request waits for macOS.
+  setInterval(async () => {
+    const entries = await Promise.all(Object.keys(ask).map(async name => [name, await state(name)]));
+    report('permissions', Object.fromEntries(entries));
+  }, 500);
+</script>
+</html>

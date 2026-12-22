@@ -119,12 +119,7 @@ struct BrowserLibraryDrawer: View {
 
   private func closeAndFocusPage() {
     store.closeLibraryDrawer()
-    guard store.sheet == nil, !store.commandIsOpen, store.pageFind == nil,
-      let engine = store.engine,
-      engine.runtime.window(forID: engine.windowID)?.isKeyWindow == true,
-      let id = store.session.selectedPage?.tab.id
-    else { return }
-    engine.runtime.focusTabID(id.uuidString)
+    if let id = store.session.selectedPage?.tab.id { store.engine?.focusPage(id) }
   }
 
   private var spacesContent: some View {

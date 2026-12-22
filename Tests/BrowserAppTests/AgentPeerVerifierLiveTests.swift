@@ -16,7 +16,7 @@
       case acceptTimedOut
     }
 
-    @Test func verifyRejectsInvalidPipeClosedAndUnconnectedSocketDescriptors() throws {
+    @Test func verifyRejectsInvalidPipeUnusedAndUnconnectedSocketDescriptors() throws {
       let verifier = AgentPeerVerifier(channel: .stable)
 
       #expect(throws: AgentPeerVerificationError.invalidFileDescriptor) {
@@ -36,11 +36,9 @@
         _ = try verifier.verify(AgentCallerToken(ofConnection: pipeFDs[0]))
       }
 
-      let closedFD = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
-      #expect(closedFD >= 0)
-      Darwin.close(closedFD)
+      // Not the number of a socket that was just closed: another test can get that one at once.
       #expect(throws: AgentPeerVerificationError.peerTokenUnavailable(errno: EBADF)) {
-        _ = try verifier.verify(AgentCallerToken(ofConnection: closedFD))
+        _ = try verifier.verify(AgentCallerToken(ofConnection: Int32.max))
       }
 
       let baseDir = try makeShortTempDirectory()

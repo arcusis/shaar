@@ -17,6 +17,7 @@
 #include "base/files/file_path.h"
 #include "chrome/browser/shaar/engine/shaar_engine_context.h"
 #include "chrome/browser/shaar/engine/shaar_event_bridge.h"
+#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "content/public/browser/save_page_type.h"
 #include "third_party/blink/public/mojom/window_features/window_features.mojom-forward.h"
 #include "ui/base/window_open_disposition.h"
@@ -52,6 +53,11 @@ std::optional<RequestedWindowBounds> PopupBounds(
 // Document Picture-in-Picture is not a tab. Chromium's own floating window
 // takes it, for regular and private openers alike.
 bool IsTabDisposition(WindowOpenDisposition disposition);
+
+// The app keeps Chromium's tabbed and web app windows off the screen, so a page
+// in one is only seen through a Shaar window. Chromium's other windows, such as
+// an extension's sign-in popup and undocked developer tools, do appear.
+bool IsKeptOffScreen(BrowserWindowInterface::Type type);
 
 // Web addresses (http, https, http/https-origin blob:, about:blank, or initial
 // empty URL) may be adopted as private tabs; local file, data, and other
@@ -309,6 +315,8 @@ class BrowserTabRegistryImpl final : public shaar::BrowserTabRegistry {
   // Pointer identity only: safe after free.
   void RetireClosingBrowser(Browser*);
   bool BrowserHasBoundTabs(Browser*) const;
+  // True while any window shows, or is still closing, `browser`.
+  bool OwnsBrowser(Browser*) const;
   bool HasBoundTabForBrowser(Browser*, content::WebContents*) const;
   bool ShouldRetireBrowserOnTabDestroy(Browser*, bool tab_strip_empty) const;
   bool IsClosingBrowser(Browser*) const;

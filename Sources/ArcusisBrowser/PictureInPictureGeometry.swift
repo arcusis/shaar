@@ -11,6 +11,8 @@ enum PictureInPictureGeometry {
   static let tuckedWidth: CGFloat = 28
   /// Pointer distance from the window's border that resizes instead of moving.
   static let resizeBorder: CGFloat = 6
+  /// Distance from the edge of the visible screen area after the window was moved into it.
+  static let screenMargin: CGFloat = 12
 
   /// Window edges a resize drag moves.
   struct Edges: OptionSet, Hashable {
@@ -46,6 +48,16 @@ enum PictureInPictureGeometry {
     let x = edges.contains(.left) ? frame.maxX - width : frame.minX
     let y = edges.contains(.bottom) ? frame.maxY - height : frame.minY
     return CGRect(x: x, y: y, width: width, height: height)
+  }
+
+  /// The same frame if it lies within `screen`, otherwise the nearest place inside its margin.
+  static func moved(_ frame: CGRect, into screen: CGRect) -> CGRect {
+    guard !screen.contains(frame) else { return frame }
+    let area = screen.insetBy(dx: screenMargin, dy: screenMargin)
+    var moved = frame
+    moved.origin.x = max(area.minX, min(frame.minX, area.maxX - frame.width))
+    moved.origin.y = max(area.minY, min(frame.minY, area.maxY - frame.height))
+    return moved
   }
 
   /// The frame that leaves only a strip of the window at the nearer side of `screen`.

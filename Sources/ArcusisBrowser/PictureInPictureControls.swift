@@ -27,17 +27,23 @@ final class PictureInPictureControls {
   private(set) var untuckedFrame: CGRect?
   let view = PictureInPictureControlsView()
   var onCommand: ((UUID, Command) -> Void)?
-  private var observers: [NSObjectProtocol] = []
+  private var observers: [(center: NotificationCenter, token: NSObjectProtocol)] = []
   /// Waits for Chromium to show the window it reported.
   private var pendingAttachment: Task<Void, Never>?
   private var gesture: (frame: CGRect, edges: PictureInPictureGeometry.Edges)?
+  /// The window the user moved or resized. Chromium shows the same window again after closing it,
+  /// so its place stays the user's choice.
+  private weak var windowPlacedByUser: NSWindow?
+  private let workspaceCenter: NotificationCenter
   private let visibleFrameForWindow: (NSWindow) -> CGRect?
 
   init(
+    workspaceCenter: NotificationCenter = NSWorkspace.shared.notificationCenter,
     visibleFrameForWindow: @escaping (NSWindow) -> CGRect? = { window in
       (window.screen ?? NSScreen.main)?.visibleFrame
     }
   ) {
+    self.workspaceCenter = workspaceCenter
     self.visibleFrameForWindow = visibleFrameForWindow
     view.onControl = { [weak self] in self?.press($0) }
     view.onGesture = { [weak self] in self?.handle($0) }
@@ -82,6 +88,7 @@ final class PictureInPictureControls {
     update(video)
     window.addChildWindow(panel, ordered: .above)
     observe(window)
+    keepClearOfDock()
   }
 
   func detach(from tabID: UUID) {
@@ -91,7 +98,7 @@ final class PictureInPictureControls {
   func detach() {
     pendingAttachment?.cancel()
     pendingAttachment = nil
-    for observer in observers { NotificationCenter.default.removeObserver(observer) }
+    for observer in observers { observer.center.removeObserver(observer.token) }
     observers.removeAll()
     if let panel {
       videoWindow?.removeChildWindow(panel)
@@ -126,6 +133,7 @@ final class PictureInPictureControls {
     untuckedFrame = nil
     view.presentation.isTucked = false
     window.setFrame(frame, display: true)
+    keepClearOfDock()
   }
 
   func close() { send(.close) }
@@ -156,6 +164,7 @@ final class PictureInPictureControls {
       gesture = (window.frame, edges)
     case .changed(let delta):
       guard let gesture else { return }
+      windowPlacedByUser = window
       window.setFrame(frame(for: gesture, moved: delta, in: window), display: true)
     case .ended:
       gesture = nil
@@ -204,16 +213,39 @@ final class PictureInPictureControls {
   private func observe(_ window: NSWindow) {
     let center = NotificationCenter.default
     for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
-      observers.append(
-        center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
-          MainActor.assumeIsolated { self?.followVideoWindow() }
-        })
+      observe(name, of: window, in: center) { $0.followVideoWindow() }
     }
-    observers.append(
-      center.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) {
-        [weak self] _ in
-        MainActor.assumeIsolated { self?.detach() }
-      })
+    observe(NSWindow.willCloseNotification, of: window, in: center) { $0.detach() }
+    // The Space can change before macOS reports the new screen area, so both events count.
+    observe(NSWorkspace.activeSpaceDidChangeNotification, in: workspaceCenter) {
+      $0.keepClearOfDock()
+    }
+    observe(NSApplication.didChangeScreenParametersNotification, in: center) {
+      $0.keepClearOfDock()
+    }
+  }
+
+  private func observe(
+    _ name: Notification.Name, of object: NSWindow? = nil, in center: NotificationCenter,
+    perform action: @escaping @MainActor @Sendable (PictureInPictureControls) -> Void
+  ) {
+    let token = center.addObserver(forName: name, object: object, queue: .main) { [weak self] _ in
+      MainActor.assumeIsolated {
+        guard let self else { return }
+        action(self)
+      }
+    }
+    observers.append((center, token))
+  }
+
+  /// Chromium places the video by the screen area it knows at that moment. While Shaar leaves
+  /// fullscreen that is still the whole screen, and the Dock then comes up over the video.
+  private func keepClearOfDock() {
+    guard let window = videoWindow, window !== windowPlacedByUser, untuckedFrame == nil,
+      gesture == nil, let screen = visibleFrameForWindow(window)
+    else { return }
+    let frame = PictureInPictureGeometry.moved(window.frame, into: screen)
+    if frame != window.frame { window.setFrame(frame, display: true) }
   }
 
   private func followVideoWindow() {

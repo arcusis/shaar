@@ -104,7 +104,7 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `loop_restart` | #4135 | On another Space the floating video is never drawn (#4111). No video opened in 5 of 80 rounds. The candidate with engine 70 failed in 2 of 80. |
 | `jumping_clip` | #4135 | No video opens while the clip jumps, in 4 of 4 rounds. With engine 70 it is the same. With a test build of engine 71 the video opened in 4 of 4. |
 | `popup_blank_repeats` | #4093 | Some pop-ups count as hidden while they are in front, and a few stay white. |
-| `hidden_pages` | #4093 | Not measured yet. |
+| `hidden_pages` | #4093 | Not measured yet. With engine 71 a page that nobody can see draws nothing, in all seven ways to lose sight of it. |
 | `fullscreen_rounds` | #3955 | Website fullscreen ends by itself within five seconds. |
 | `own_fullscreen_window` | #4094 | The page fills the browser window, and fullscreen ends by itself (#3955). There is no setting for a window of its own. |
 
@@ -124,7 +124,7 @@ A round without a floating video leaves one of two traces. If "page became activ
 
 The test server keeps what the pages report until the scenario ends. A new profile does not clear it. If an earlier case used a page with the same name, `site.events()` and `site.wait()` need `since`, or they find the reports of that case.
 
-`hidden_pages` asks the opposite of `popup_blank_repeats`: whether a page stops drawing when nobody can see it. The page counts its own pictures and reports them four times a second. Chromium asks a hidden page for none, so the count stands still for four seconds. One control page counts with a timer, goes on behind another tab and has to be noticed. The window to connect an account shows the provider's own page, which reports nothing, so the scenario counts the colours in its picture. If that page does not load, the check counts as not tested. Display sleep is not covered, because the screen of the hosted Mac has to stay on.
+`hidden_pages` asks the opposite of `popup_blank_repeats`: whether a page stops drawing when nobody can see it. The page counts its own pictures and reports them four times a second. Chromium asks a hidden page for none, so the count stands still for four seconds. One control page counts with a timer, goes on behind another tab and has to be noticed. The window to connect an account shows the provider's own page, which reports nothing, so the scenario counts the colours in its picture. If that page does not load, the check counts as not tested. Display sleep is not covered, because the screen of the hosted Mac has to stay on. In the first run with engine 71 a hidden page drew no picture in four seconds, and a visible one drew between 179 and 225.
 
 `video_space_order` changes the order of these events. The first run compared 0.3.4 with a candidate of 0.3.5:
 

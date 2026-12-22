@@ -163,6 +163,25 @@ final class PrivatePageSession {
     _ = runtime.focusPrivateTabID(id.uuidString, windowID: windowID, contextID: contextID)
   }
 
+  /// Print and Save Page need the full engine. Lighter runtimes do not offer them.
+  var pageOutputRuntime: ARCShaarRuntime? { runtime as? ARCShaarRuntime }
+
+  func canPrint(_ id: UUID) -> Bool {
+    !isClosed && liveTabs.contains(id) && store?.session.selectedPage?.tab.id == id
+      && pageOutputRuntime?.supportsNativePrint() == true
+  }
+
+  func printPage(_ id: UUID) -> Bool {
+    pageOutputRuntime?.printPrivateTabID(
+      id.uuidString, windowID: windowID, contextID: contextID) == true
+  }
+
+  func savePage(_ id: UUID, to file: URL, format: SavePageFormat) -> Bool {
+    pageOutputRuntime?.savePage(
+      privateTabID: id.uuidString, windowID: windowID, contextID: contextID, to: file,
+      format: format.engineFormat) == true
+  }
+
   func navigate(_ id: UUID, to url: URL) -> Bool {
     guard liveTabs.contains(id), allow(url, for: id) else { return false }
     failure = nil
@@ -454,8 +473,8 @@ struct PrivateBrowserPage: NSViewRepresentable {
         return !session.isClosed && session.liveTabs.contains(tabID)
       },
       inspect: { [weak session] in _ = session?.openChromiumDeveloperTools(for: tabID) },
-      canPrint: { false },
-      printPage: {},
+      canPrint: { [weak session] in session?.canPrint(tabID) == true },
+      printPage: { [weak session] in _ = session?.printPage(tabID) },
       focusPage: { [weak session] in session?.focusPage(tabID) },
       pageContext: { [weak session] source in
         guard let session else { return nil }

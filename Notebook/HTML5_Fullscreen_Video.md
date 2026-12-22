@@ -30,7 +30,7 @@ With the hidden setting `separateFullscreenWindow` (off by default, read when a 
 - Entry: order the window in where the page is, move the page in the same turn, then start native fullscreen. The page is in a visible window at every moment.
 - Exit: the page stays in its window during the animation, then waits up to half a second until macOS draws the browser window. If the fullscreen Space is not in front, there is no animation, because it would pull the user back.
 - A browser window that is already fullscreen keeps the page, as before.
-- Close commands, the close button and the green button end the fullscreen and keep the tab. Page commands work in the fullscreen window. Every other command ends the fullscreen first and runs once the page is back. A sheet on the browser window also ends it. A Mini window has no page commands, so only the close commands and Exit Full Screen work there.
+- Close commands, the close button and the green button end the fullscreen and keep the tab. Page commands work in the fullscreen window. Every other command ends the fullscreen first and runs once the page is back. While it waits, a page that asks for fullscreen again is refused, so it can neither hold the command up nor cover what the command shows. A sheet on the browser window also ends it. A Mini window has no page commands, so only the close commands and Exit Full Screen work there.
 - `isHTMLFullscreen` means that the page is fullscreen. `htmlFullscreenFillsWindow` means that it covers the browser window, and only that hides the sidebar and toolbar. A placeholder with an exit button takes the page's place.
 - `WindowPresence` reads the window that shows the page.
 - Turning to the browser window is a return and not a departure. A page whose video would float comes back there and leaves fullscreen, and no floating video opens. A page without such a video stays in its window, and the browser window shows the placeholder. macOS reports a change of Space in parts, so the state waits up to one second while the place is unclear, and `WindowPresence` decides nothing until then. Turning to anything else is a departure, as for any window.
@@ -45,9 +45,9 @@ When several displays share one macOS Space (`NSScreen.screensHaveSeparateSpaces
 - `HTMLFullscreenWindowStateTests`, `HTMLFullscreenWindowControllerTests`, `HTMLFullscreenWindowHostTests` and `ChromiumPageLendingTests` cover the page's own window: decisions, windows and delegate calls, commands, and who owns the view.
 - `HTMLFullscreenTests` covers chrome restore, selection changes during restore, split view and active-tab tracking.
 - `HTMLFullscreenTests` also repeats the window reports measured during a real transition: no picture-in-picture opens, however long the window stays covered after the transition, a later departure does open it, and the native exit after leaving a fullscreen video keeps it open.
-- `scripts/test-fullscreen.py` (runner `fullscreen`, see [[Engine_Test_Strategy]]) launches the hidden verification bundle three times against loopback pages. It runs in the engine shards when a fullscreen, picture-in-picture or shared engine path changes, and uploads its receipt.
+- `scripts/test-fullscreen.py` (runner `fullscreen`, see [[Engine_Test_Strategy]]) launches the hidden verification bundle four times against loopback pages. It runs in the engine shards when a fullscreen, picture-in-picture or shared engine path changes, and uploads its receipt.
 
-### The three launches
+### The four launches
 
 `dom` runs `FullscreenProbe`: a nested player and video that each enter DOM fullscreen and exit through the site, a host exit while the page's exit method is blocked and elements are stacked, one browser entry and exit per session, and equal renderer and browser fullscreen state at every step. It confirms that no native transition, visible window or host frame change happens in the hidden window.
 
@@ -60,6 +60,8 @@ When several displays share one macOS Space (`NSScreen.screensHaveSeparateSpaces
 Against the code before `WindowPresence`, all six cases lose fullscreen, in three runs of three.
 
 `window` repeats `transition` with the page in its own window (#4094). While that window is fullscreen, the browser window is on another Space. Each case must also show that the page keeps its document, is visible in its window and returns, and that the browser window neither enters fullscreen nor changes its frame. Then each player turns to the browser window, which macOS draws 400 ms after the change of Space: the page comes back, keeps its document and opens no picture-in-picture. It needs an engine with ABI 1.30.
+
+`mini` is the same as `window`, from a Mini window.
 
 ### Before the separate window can be on by default
 

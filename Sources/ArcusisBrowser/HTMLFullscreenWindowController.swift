@@ -125,13 +125,20 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
   }
 
   func request(_ active: Bool) {
-    if active, let presented, host.page()?.tabID != presented.tabID {
-      // Another tab is in fullscreen now. Only one page can have the window, so both leave.
+    guard !active || mayEnter else {
       onDismiss?()
       return
     }
     state.request(active)
     scheduleUpdate()
+  }
+
+  private var mayEnter: Bool {
+    // The user's command waits for the page. A page that asks again must not hold it up.
+    guard afterReturn.isEmpty else { return false }
+    // Another tab can be in fullscreen now. Only one page can have the window, so both leave.
+    guard let presented else { return true }
+    return host.page()?.tabID == presented.tabID
   }
 
   /// Runs `work` once the page is back in the browser window.

@@ -5,7 +5,7 @@
 
 """Website fullscreen in the hidden verification bundle (#3955, #3961, #4094).
 
-Three launches:
+Four launches:
 
 - dom: a nested player and video enter and leave fullscreen through the page and the host.
 - transition: an unmuted playing video asks for fullscreen, and the window repeats the reports that
@@ -17,12 +17,14 @@ Three launches:
 - window: the same, with the page in a fullscreen window of its own. The page must also keep its
   document, be visible there, and return to a browser window that did not change. Turning to the
   browser window brings a playing page back without picture-in-picture.
+- mini: the same as window, from a Mini window.
 
 The window state and the native transition are simulated from one trace. Another display or Mac can
 report something else, so a fix is only proven by a real window.
 """
 
 import argparse
+from functools import partial
 import hashlib
 from http.server import ThreadingHTTPServer
 import json
@@ -270,9 +272,10 @@ def return_checks(case: dict) -> dict[str, bool]:
     }
 
 
-def separate_window_checks(report: dict) -> dict[str, bool]:
+def separate_window_checks(report: dict, mini: bool = False) -> dict[str, bool]:
     checks = transition_checks(report)
     checks["separateWindow"] = report.get("separateWindow") is True
+    checks["expectedKindOfWindow"] = report.get("miniWindow") is mini
     for case in report.get("cases", []):
         for name, passed in window_checks(case).items():
             checks[f"{case.get('player')}/{case.get('departure')}/{name}"] = passed
@@ -352,6 +355,8 @@ def main() -> None:
                      "--probe-url", f"{base}/account"], 190, dom_checks),
             ("transition", transition, 230, transition_checks),
             ("window", [*transition, "--probe-separate-window"], 230, separate_window_checks),
+            ("mini", [*transition, "--probe-mini-window"], 230,
+             partial(separate_window_checks, mini=True)),
         ):
             result = launch(app, framework_sha256, mode, timeout)
             checks = verdict(result["report"])

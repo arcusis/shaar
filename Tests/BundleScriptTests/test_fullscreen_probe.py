@@ -82,7 +82,7 @@ class FullscreenTransitionVerdictTests(unittest.TestCase):
 class SeparateWindowVerdictTests(unittest.TestCase):
     def report(self, **changes):
         page = {"document": 7.5, "fullscreen": False, "visibility": "visible"}
-        value = report(separateWindow=True)
+        value = report(separateWindow=True, miniWindow=False)
         for item in value["cases"]:
             item["afterTransition"].update(document=7.5, visibility="visible")
             item.update(beforeEntry=dict(page), afterReturn=dict(page), pageIsBack=True,
@@ -128,6 +128,13 @@ class SeparateWindowVerdictTests(unittest.TestCase):
         value = self.report()
         value["returns"].pop()
         self.assertEqual({name.split("/")[0] for name in self.failed(value)}, {"iframe"})
+
+    def test_run_with_the_other_kind_of_window_fails(self):
+        value = self.report()
+        checks = PROBE.separate_window_checks(value, mini=True)
+        self.assertEqual({name for name, ok in checks.items() if not ok}, {"expectedKindOfWindow"})
+        value["miniWindow"] = True
+        self.assertEqual(self.failed(value), {"expectedKindOfWindow"})
 
     def test_run_without_the_separate_window_fails(self):
         value = self.report()

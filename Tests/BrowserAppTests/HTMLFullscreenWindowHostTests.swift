@@ -146,6 +146,40 @@ struct HTMLFullscreenWindowHostTests {
     #expect(fixture.runtime.windows.count == 2)
   }
 
+  /// The page can ask again before the exit has begun, and at every step of it.
+  @Test func commandRunsOnceAlthoughThePageAsksAgainAtOnce() async throws {
+    let fixture = try Fixture()
+    defer { fixture.cleanUp() }
+    try await fixture.enterFullscreen()
+    let own = try #require(fixture.pageWindow)
+    let sidebar = fixture.store.sidebarIsVisible
+    func askAgain() async {
+      for _ in 0..<5 { fixture.store.receiveHTMLFullscreen(fixture.tab, active: true) }
+      await mainQueueTurns()
+    }
+
+    // Twice would show the sidebar as it was.
+    fixture.host.perform(.sidebar)
+    await askAgain()
+    #expect(!fixture.store.isHTMLFullscreen)
+    #expect(own.toggles == 2)
+    #expect(fixture.store.sidebarIsVisible == sidebar)
+    await askAgain()
+    own.finishExit()
+    await askAgain()
+    #expect(fixture.store.sidebarIsVisible != sidebar)
+
+    // The command is done, so the page may have a new window. That does not run it again.
+    fixture.store.exitHTMLFullscreen()
+    await mainQueueTurns()
+    fixture.pageWindow?.finishEntry()
+    await mainQueueTurns()
+    fixture.pageWindow?.finishExit()
+    await mainQueueTurns()
+    #expect(fixture.pageWindow == nil)
+    #expect(fixture.store.sidebarIsVisible != sidebar)
+  }
+
   @Test func pageCommandsKeepTheFullscreen() async throws {
     let fixture = try Fixture()
     defer { fixture.cleanUp() }

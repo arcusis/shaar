@@ -29,6 +29,27 @@ BOOL ARCIsPictureInPictureWindow(NSWindow *window) {
     && (window.collectionBehavior & NSWindowCollectionBehaviorCanJoinAllSpaces) != 0;
 }
 
+// Chromium's window classes have this method. It makes a window non-activating, as a panel can be.
+@interface NSWindow (ARCActivationIndependence)
+- (void)setActivationIndependence:(BOOL)independence;
+@end
+
+// macOS admits a window of a regular app to another app's fullscreen Space only when the window is
+// non-activating and auxiliary. It checks this when the collection behavior changes, so that has to
+// come second.
+void ARCShowVideoWindowOverFullscreenApps(NSWindow *window) {
+  if (![window respondsToSelector:@selector(setActivationIndependence:)]) return;
+  [window setActivationIndependence:YES];
+  // Chromium also keeps such a window on screen while the app is hidden. Shaar does not want that.
+  window.canHide = YES;
+  const NSWindowCollectionBehavior primary =
+      NSWindowCollectionBehaviorPrimary | NSWindowCollectionBehaviorFullScreenPrimary;
+  window.collectionBehavior =
+      (window.collectionBehavior & ~primary) | NSWindowCollectionBehaviorFullScreenAuxiliary;
+  // A window that opened while the other app was already fullscreen got its Space before this.
+  if (window.isVisible && !window.isOnActiveSpace) [window orderFrontRegardless];
+}
+
 static BOOL ARCIsPictureInPictureVideoWindow(NSWindow *window) {
   return window.isVisible && ARCIsPictureInPictureWindow(window);
 }

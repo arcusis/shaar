@@ -83,7 +83,7 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `links_and_mini_windows` | #4031, #4032 | A link that starts Shaar opens behind the browser window. The page of a closed Mini window keeps running. |
 | `launch_shortcuts` | #4083 | Shortcuts pressed during the launch animation do nothing. Opening its tabs can lose a typed address (#4026). |
 | `tab_order` | #4086 | Control-Tab follows the sidebar after some launches and the last used tab after others. It can also change while the app is open. |
-| `command_panel_clicks` | #4097, #4114 | The first click only closes the command panel. A press in the other Split View pane gives no click. Not known yet in 0.3.4: typing, selecting, dragging, a right-click and fullscreen in the other pane. |
+| `command_panel_clicks` | #4097, #4114 | The first click only closes the command panel. A press in the other Split View pane gives no click, and typing, selecting, dragging and fullscreen (#4127) do not work there. A right-click does. |
 | `panel_typing` | #4101 | After a return to a window with an open field, typing goes nowhere. |
 | `panel_return` | #4097 | A click beside the open panel only closes it. After a return by a click, typing goes to the panel. Not known yet in 0.3.4: Escape right after the return, and moving the window by the space beside the address. |
 | `popup_keyboard` | #4063 | A popup that the user opened gets no typing until it is clicked. |
@@ -165,7 +165,7 @@ macOS asks for Bluetooth once per app, and `payments` refuses that question. `no
 
 In `command_panel_clicks`, the case with two panes makes the same clicks without the panel first. If the first click is lost there too, the panel is not the cause.
 
-Three cases of the same file look at the second after a drop in the other pane. Shaar selects that pane by itself about 0.3 seconds after the drop, so a shortcut in between could act on the page the user just left (#4114). `desktop.drag_then_key()` presses Command-W or Command-L 0.1 seconds after the drop, and each round records the time. A round is `not tested` when the key came later than 0.2 seconds or when no drag started, as in 0.3.4. `desktop.drag_and_watch()` presses nothing and notes every 50 ms which pane is selected. The samples are in `*-samples.json`.
+Three cases of the same file look at the second after a drop in the other pane. Shaar selects that pane by itself a moment after the drop: the sidebar showed it after 0.36 to 0.42 seconds in 12 rounds. A shortcut in between could act on the page the user just left (#4114). A build without that repair failed all 12 rounds with a shortcut, and the build with it passed them all. `desktop.drag_then_key()` presses Command-W or Command-L 0.1 seconds after the drop, and each round records the time. A round is `not tested` when the key came later than 0.2 seconds or when no drag started, as in 0.3.4. `desktop.drag_and_watch()` presses nothing and notes every 50 ms which pane is selected. The samples are in `*-samples.json`.
 
 `private_output` answers the questions of macOS before each key, and closes a panel that a case left open.
 

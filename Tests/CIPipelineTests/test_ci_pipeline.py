@@ -2011,9 +2011,20 @@ class ProbeSoakTests(unittest.TestCase):
         self.assertLess(time.monotonic() - started, 30)
         self.assertEqual(stalled, [None])
         child = int(log.split()[0])
-        with self.assertRaises(ProcessLookupError):
-            os.kill(child, 0)
+        self.assertTrue(self.ends_soon(child), "the child still runs")
         self.assertIn("No output for 1 seconds; stopping hung.", log)
+
+    @staticmethod
+    def ends_soon(process_id: int, seconds: float = 20) -> bool:
+        """The parent was stopped too, so macOS clears its child away, on a busy Mac a moment later."""
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            try:
+                os.kill(process_id, 0)
+            except ProcessLookupError:
+                return True
+            time.sleep(0.05)
+        return False
 
     def test_failed_stall_diagnostics_keep_the_log_and_the_stall_status(self):
         from ci_support import Commands, STALLED_STATUS

@@ -26,9 +26,11 @@ from urllib.request import Request, urlopen
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "scripts/real_window"
 sys.path.insert(0, str(SCRIPTS))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import browser
 from desktop import Desktop, DesktopError
 import evidence
+from fake_desktop import fake_desktop
 import install_build
 import run as runner
 import select_runs
@@ -611,7 +613,7 @@ class ModifierGuardTests(unittest.TestCase):
     def test_run_cases_reports_stuck_modifiers_without_masking_case_failure(self):
         with tempfile.TemporaryDirectory() as directory:
             ev = evidence.Evidence(Path(directory))
-            desktop = mock.Mock(spec=Desktop)
+            desktop = fake_desktop()
             desktop.windows.return_value = []
             desktop.tree.return_value = {}
             app = mock.Mock(desktop=desktop, pid=7)
@@ -649,7 +651,7 @@ class ModifierGuardTests(unittest.TestCase):
     def test_run_scenario_reports_stuck_modifiers_at_start_and_end_without_masking_failure(self):
         with tempfile.TemporaryDirectory() as directory:
             ev = evidence.Evidence(Path(directory))
-            desktop = mock.Mock(spec=Desktop)
+            desktop = fake_desktop()
             desktop.tree.return_value = {}
             app = mock.Mock(desktop=desktop, pid=7, ignored_clicks=[])
             app.running.return_value = False

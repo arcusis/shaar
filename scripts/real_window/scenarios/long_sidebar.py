@@ -14,7 +14,10 @@ that need it can fail in 0.3.4 as well.
 from __future__ import annotations
 
 from collections.abc import Callable
+from itertools import groupby
 import json
+from operator import sub
+from pathlib import Path
 import time
 import uuid
 
@@ -23,7 +26,8 @@ from desktop import center, walk
 from evidence import Evidence
 from reduce_motion import reduce_motion
 from steps import Case, run_cases
-from tabs import ROW, click_tabs, close_with_mouse, comes_on_screen, in_order, open_tabs, quit_app
+from tabs import (ROW, check_on_screen, click_tabs, close_with_mouse, comes_on_screen, in_order, open_tabs,
+                  quit_app)
 
 
 NEW_TAB = "New tab"
@@ -31,6 +35,8 @@ WHEEL = 400  # Points for one turn of the wheel.
 MAXIMUM_TURNS = 60
 LAST_OF_MIXED = 27  # Folders stand under the loose tabs.
 FADE = 20  # The edge of the list that is faded while more tabs follow.
+ROW_HEIGHT, ROW_STEP = 34, 38
+DARK = 50  # The selected row differs that much from the empty list. A row under the pointer does not.
 
 
 def name_of(number: int) -> str:
@@ -232,6 +238,58 @@ def jump_and_turn(count: int, mixed: bool) -> Callable[[Case], None]:
     return action
 
 
+def selected_row(case: Case, image: Path, area: dict) -> tuple[float, float]:
+    """Top and bottom of the selected tab in the picture: the longest dark stretch beside the icons of the rows.
+
+    Letters are shorter and a row under the pointer is lighter. In the faded edge a part of the row can be missing.
+    """
+    colours = case.desktop.pixels(image, [(area["x"] + 7, area["y"] + step) for step in range(int(area["height"]))])
+    plain = max(colours, key=colours.count)
+    stretches, place = [], area["y"]
+    for dark, group in groupby(sum(map(abs, map(sub, colour, plain))) > DARK for colour in colours):
+        length = len(list(group))
+        stretches += [(length, place)] * dark
+        place += length
+    length, top = max(stretches, default=(0, 0))
+    if not ROW_HEIGHT / 2 <= length <= ROW_HEIGHT:
+        raise BrowserError("The picture shows no selected tab in the list")
+    return top, top + length
+
+
+def jump(case: Case, area: dict, key: str, number: int) -> float:
+    """Selects the first or the last tab with the keyboard. Returns where the picture shows the top of its row."""
+    case.desktop.move(*center(case.browser.window()["frame"]))
+    case.desktop.key(key, "cmd")
+    if not comes_on_screen(case, name_of(number)):
+        raise BrowserError(f"Command-{key} did not show Page {name_of(number)}")
+    time.sleep(1)
+    top, bottom = selected_row(case, case.shoot(f"jump-to-tab-{number}"), area)
+    return bottom - ROW_HEIGHT if number == 1 else top
+
+
+def click_after_jumps(case: Case) -> None:
+    """After such a jump a row once reported the place where it stood before (#4143).
+
+    The place of the click comes from the picture, and nothing reads the rows between the jump and the click.
+    """
+    count = 60
+    names = [name_of(number) for number in range(1, count + 1)]
+    start_with(case, count, 1)
+    area = look_at(case).frame
+    jump(case, area, "9", count)
+    ends = (("first", "1", 1, 2), ("last", "9", count, -2))
+    for end, key, number, rows_away in ends:
+        middle = jump(case, area, key, number) + ROW_HEIGHT / 2
+        case.desktop.click(area["x"] + area["width"] / 2, middle + rows_away * ROW_STEP)
+        check_on_screen(case, f"a click after a jump to the {end} tab shows the page of the clicked row",
+                        name_of(number + rows_away), names)
+    for end, key, number, _ in ends:
+        top = jump(case, area, key, number)
+        row = look_at(case).row(number)
+        case.check(f"VoiceOver finds the {end} tab where the picture shows it after a jump",
+                   row and abs(row["y"] - top) <= 2, {"picture": top, "VoiceOver": row})
+
+
 def many_tabs(count: int) -> Callable[[Case], None]:
     def action(case: Case) -> None:
         start_with(case, count, count - 20)
@@ -282,6 +340,7 @@ def run(browser: Browser, evidence: Evidence) -> None:
                 run_cases(browser, evidence, {
                     f"a jump down 200 tabs {words} Reduce Motion": jump_and_turn(200, mixed=False),
                     f"a jump down a mixed list {words} Reduce Motion": jump_and_turn(200, mixed=True),
+                    f"clicks after a jump {words} Reduce Motion": click_after_jumps,
                     f"trackpad {words} Reduce Motion": two_fingers,
                     f"30 tabs {words} Reduce Motion": many_tabs(30),
                     f"200 tabs {words} Reduce Motion": many_tabs(200)})

@@ -13,8 +13,10 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts/real_window"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from desktop import Desktop, DesktopError
 from evidence import FAIL, NOT_TESTED, PASS, Evidence
+from fake_desktop import fake_desktop
 from scenarios import command_panel_clicks as clicks
 from steps import Case
 
@@ -77,7 +79,7 @@ class AfterDropsTests(unittest.TestCase):
         site.events = lambda page, event, since: [
             {"received": at} for sender, kind, at in shaar.reports if (sender, kind) == (page, event) and at >= since]
         site.wait = lambda page, event, since, timeout: page in shaar.shown or None
-        desktop = mock.Mock(spec=Desktop, click=shaar.click, drag_then_key=shaar.drag_then_key)
+        desktop = fake_desktop(click=shaar.click, drag_then_key=shaar.drag_then_key)
         case = Case(mock.Mock(desktop=desktop, site=site), Evidence(self.directory), "after a drop")
         with (mock.patch.multiple(clicks, open_split_view=shaar.open_split_view, box_in_pane=shaar.box,
                                   pane_address=lambda _, page: page in shaar.shown, panel_is_open=lambda _: True,

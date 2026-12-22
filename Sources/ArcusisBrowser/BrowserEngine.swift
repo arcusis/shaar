@@ -43,6 +43,10 @@ final class BrowserEngine {
   let autoPictureInPicture: AutoPictureInPicture
   @ObservationIgnored var windowPresence = WindowPresence()
   @ObservationIgnored var windowPresenceRecheck: Task<Void, Never>?
+  @ObservationIgnored var spaceReturnRecheck: Task<Void, Never>?
+  @ObservationIgnored var frontWindowRecheck: Task<Void, Never>?
+  @ObservationIgnored var frontWindowRecheckGeneration: UInt64 = 0
+  @ObservationIgnored var windowReport: ((NSWindow?) -> WindowReport)?
   let pictureInPictureEnterGate = PictureInPictureEnterGate()
   let pictureInPictureControls = PictureInPictureControls()
   let savePromptPresenter = SavePromptPresenter()
@@ -319,6 +323,8 @@ final class BrowserEngine {
       self.isClosed = true
       self.suspensionTask?.cancel()
       self.windowPresenceRecheck?.cancel()
+      self.spaceReturnRecheck?.cancel()
+      self.cancelFrontWindowRecheck()
       self.memoryPressureSource?.cancel()
       self.memoryPressureSource = nil
       self.cancelDelayedRefreshes()
@@ -1084,9 +1090,7 @@ final class BrowserEngine {
     }
     liveTabs.insert(id)
     do {
-      try runtime.openTabID(
-        id.uuidString, profileID: profile.uuidString, windowID: windowID,
-        url: store.launchURL(for: tab).absoluteString)
+      try openNativeTab(id: id, profile: profile, url: store.launchURL(for: tab))
       clearTabNotice(for: id)
     } catch {
       events.router.forgetTab(id.uuidString, windowID: windowID)
@@ -1146,6 +1150,11 @@ final class BrowserEngine {
         return restarted
       }
       if mode == .newRenderer {
+        // A blob page would be gone once its document closes, so it is never restarted.
+        if let url = store?.session.page(forTabID: tab)?.tab.url, NavigationInput.isWebBlobURL(url)
+        {
+          return false
+        }
         // Engine reload only accepts normal and bypass-cache. Closing the
         // native document and opening this same tab releases the renderer
         // without dropping the session entry or its site data.
@@ -1408,6 +1417,20 @@ final class BrowserEngine {
     return partition.pinned + partition.unpinned + favorites
   }
 
+  /// Opens a tab in the native runtime, routing validated local files to `openFileTabID` and
+  /// everything else to `openTabID` with no fallback between the two.
+  private func openNativeTab(id: UUID, profile: UUID, url: URL) throws {
+    if NavigationInput.isLocalFileURL(url) {
+      try runtime.openFileTabID(
+        id.uuidString, profileID: profile.uuidString, windowID: windowID,
+        url: url.absoluteString)
+    } else {
+      try runtime.openTabID(
+        id.uuidString, profileID: profile.uuidString, windowID: windowID,
+        url: url.absoluteString)
+    }
+  }
+
   /// Binds and opens a tab in the native runtime. Returns `false` if the window was missing
   /// and recovery was triggered (caller should abort `reconcile()`).
   private func openAndBindTab(
@@ -1420,9 +1443,7 @@ final class BrowserEngine {
     }
     liveTabs.insert(tab.id)
     do {
-      try runtime.openTabID(
-        tab.id.uuidString, profileID: profileID.uuidString, windowID: windowID,
-        url: (store?.launchURL(for: tab) ?? tab.url).absoluteString)
+      try openNativeTab(id: tab.id, profile: profileID, url: store?.launchURL(for: tab) ?? tab.url)
       clearTabNotice(for: tab.id)
     } catch {
       if recoverMissingWindow() { return false }

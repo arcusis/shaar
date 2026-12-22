@@ -199,7 +199,8 @@ struct FloatingWindowCommandTests {
     fixture.keyWindow = fixture.floating
 
     #expect(fixture.host.activeContext == nil)
-    #expect(!fixture.host.canPerform(.settings))
+    #expect(fixture.host.canPerform(.settings))
+    #expect(!fixture.host.canPerform(.history))
     fixture.host.perform(.newTab)
     #expect(owner.store.commandIsOpen)
     #expect(!context.store.commandIsOpen)
@@ -223,6 +224,73 @@ struct FloatingWindowCommandTests {
     fixture.host.perform(.closeTab)
     #expect(fixture.floating.closeCount == 1)
     #expect(fixture.host.miniWindows.count == 1)
+  }
+}
+
+/// Settings opened while a private window has the keyboard (#4084).
+@Suite @MainActor
+struct PrivateWindowSettingsTests {
+  @Test func commandCommaOpensSettingsWithNothingFromThePrivateWindow() throws {
+    let fixture = try FloatingCommandFixture()
+    defer { fixture.cleanUp() }
+    let regular = try #require(fixture.host.contexts.values.first)
+    let owner = try fixture.openPrivateWindow()
+    let regularSession = regular.store.session
+    let privateSession = owner.store.session
+    let menu = NativeBrowserHost.makeMenu(target: fixture.host, channel: .developerID)
+
+    #expect(ShortcutPageRouting.route(try commandComma(), menu: menu, responder: nil))
+
+    let settings = try #require(fixture.host.settingsController)
+    let window = try #require(settings.window)
+    #expect(settings.selectedProfileID == nil)
+    let profileID = regularSession.selectedSpace.profileID
+    let siteAccess = settings.state.browserStoreForSiteAccess(
+      profileID: profileID, keyWindow: owner.window)
+    #expect(siteAccess !== owner.store)
+    #expect(owner.store.session == privateSession)
+    #expect(regular.store.session == regularSession)
+
+    settings.selectProfile(profileID)
+    fixture.host.perform(.settings)
+    #expect(settings.window === window)
+    #expect(settings.selectedProfileID == profileID)
+  }
+
+  @Test func launcherOfAPrivateWindowOpensSettings() throws {
+    let fixture = try FloatingCommandFixture()
+    defer { fixture.cleanUp() }
+    let owner = try fixture.openPrivateWindow()
+    let actions = try #require(owner.store.launcherActions)
+
+    #expect(actions.available().contains { $0.id == BrowserMenuCommand.settings.rawValue })
+    actions.run(BrowserMenuCommand.settings.rawValue)
+    #expect(fixture.host.settingsController?.window != nil)
+  }
+
+  @Test func aSheetOnThePrivateWindowBlocksSettings() throws {
+    let fixture = try FloatingCommandFixture()
+    defer { fixture.cleanUp() }
+    let owner = try fixture.openPrivateWindow()
+    let window = try #require(owner.window as? TestWindow)
+
+    owner.store.showRecentlyClosed()
+    #expect(!fixture.host.canPerform(.settings))
+    owner.store.sheet = nil
+    #expect(fixture.host.canPerform(.settings))
+
+    window.sheetForTest = NSWindow()
+    #expect(!fixture.host.canPerform(.settings))
+    fixture.host.perform(.settings)
+    #expect(fixture.host.settingsController?.window == nil)
+  }
+
+  private func commandComma() throws -> NSEvent {
+    try #require(
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: .command,
+        timestamp: 0, windowNumber: 0, context: nil, characters: ",",
+        charactersIgnoringModifiers: ",", isARepeat: false, keyCode: 43))
   }
 }
 
@@ -250,6 +318,16 @@ private final class FloatingCommandFixture {
       presentation: .hiddenProbe, usesPrimaryWindow: false,
       keyWindow: { [weak self] in self?.keyWindow })
     try host.restore()
+  }
+
+  /// A private window with one page, holding the keyboard.
+  func openPrivateWindow() throws -> PrivateBrowserHost.Owner {
+    host.perform(.newPrivateWindow)
+    let opened = host.privateWindowOwners.first
+    let owner = try #require(opened)
+    owner.store.perform(.open(URL(string: "https://private.example/page")!))
+    keyWindow = owner.window
+    return owner
   }
 
   func cleanUp() {
@@ -313,6 +391,7 @@ private class TestWindow: NSWindow {
   var onScreen = true
   var inThisSpace = true
   var closeCount = 0
+  var sheetForTest: NSWindow?
 
   init() {
     super.init(
@@ -323,6 +402,7 @@ private class TestWindow: NSWindow {
 
   override var isVisible: Bool { onScreen }
   override var isOnActiveSpace: Bool { inThisSpace }
+  override var attachedSheet: NSWindow? { sheetForTest }
   override func close() { closeCount += 1 }
 }
 

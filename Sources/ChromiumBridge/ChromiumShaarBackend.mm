@@ -327,6 +327,8 @@ NSInteger HistoryQueryVisitsPerURL(NSInteger limit) {
 static const uint32_t kShaarDeviceChooserABIMinor = 13;
 // The media consent reply accepts the chosen camera and microphone from ABI minor 21.
 static const uint32_t kShaarMediaDeviceChoiceABIMinor = 21;
+// Explicit local file tab open requires ABI minor 26 and shaar_tab_open_file.
+static const uint32_t kShaarTabOpenFileABIMinor = 26;
 // The permission decision reply accepts explicit "allow", "dismiss", and "block" from ABI minor 27.
 static const uint32_t kShaarPermissionDecisionABIMinor = 27;
 // SHAAR_OP_DEVICE_CHOOSER_DECISION from patch 0069. The layer header does not
@@ -380,6 +382,8 @@ struct Symbols {
   decltype(&shaar_window_host_resize) window_host_resize = nullptr;
   decltype(&shaar_window_native_window) window_native_window = nullptr;
   decltype(&shaar_tab_open) tab_open = nullptr;
+  // ABI 1.26 (`shaar_tab_open_file`); identical signature to `shaar_tab_open`, absent from older engines.
+  decltype(&shaar_tab_open) tab_open_file = nullptr;
   decltype(&shaar_tab_find) tab_find = nullptr;
   decltype(&shaar_tab_print) tab_print = nullptr;
   decltype(&shaar_tab_save_page) tab_save_page = nullptr;
@@ -410,6 +414,7 @@ struct Symbols {
     SHAAR_LOAD(window_host_resize, window_host_resize);
     SHAAR_LOAD(window_native_window, window_native_window);
     SHAAR_LOAD(tab_open, tab_open);
+    SHAAR_LOAD(tab_open_file, tab_open_file);
     SHAAR_LOAD(tab_print, tab_print);
     SHAAR_LOAD(tab_save_page, tab_save_page);
     SHAAR_LOAD(tab_close, tab_close);
@@ -438,6 +443,46 @@ NSDictionary<NSString *, id> *ARCWebsiteMediaDecisionPayload(
   if (ARCValidMediaDeviceID(audioDeviceID)) payload[@"audioDeviceID"] = audioDeviceID;
   if (ARCValidMediaDeviceID(videoDeviceID)) payload[@"videoDeviceID"] = videoDeviceID;
   return payload;
+}
+
+BOOL ARCIsAllowedLocalFileURL(NSString *url) {
+  if (![url isKindOfClass:NSString.class] || !url.length) return NO;
+  NSData *utf8 = [url dataUsingEncoding:NSUTF8StringEncoding];
+  if (!utf8 || !utf8.length || utf8.length > 2 * 1024 * 1024) return NO;
+  const unsigned char *bytes = static_cast<const unsigned char *>(utf8.bytes);
+  for (NSUInteger i = 0; i < utf8.length; ++i) {
+    if (bytes[i] <= 0x20 || bytes[i] == 0x7f) return NO;
+  }
+  NSString *rawLower = url.lowercaseString;
+  if (![rawLower hasPrefix:@"file://"]) return NO;
+  NSRange slashAfterHost = [rawLower rangeOfString:@"/"
+                                           options:0
+                                             range:NSMakeRange(7, rawLower.length - 7)];
+  if (slashAfterHost.location == NSNotFound) return NO;
+  NSString *rawPath = [rawLower substringFromIndex:slashAfterHost.location];
+  if (rawPath.length <= 1 || ![rawPath hasPrefix:@"/"] || [rawPath hasSuffix:@"/"]) return NO;
+  for (NSString *forbidden in @[@"%00", @"%2e", @"%2f", @"%5c", @"\\", @"?", @"#"]) {
+    if ([rawPath containsString:forbidden]) return NO;
+  }
+  for (NSString *segment in [rawPath componentsSeparatedByString:@"/"]) {
+    if ([segment isEqualToString:@"."] || [segment isEqualToString:@".."]) return NO;
+  }
+  NSURLComponents *components = [NSURLComponents componentsWithString:url];
+  if (!components || ![components.scheme.lowercaseString isEqualToString:@"file"]) return NO;
+  NSString *host = components.host.lowercaseString;
+  if (host.length && ![host isEqualToString:@"localhost"]) return NO;
+  if (components.user != nil || components.password != nil || components.port != nil ||
+      components.query != nil || components.fragment != nil) {
+    return NO;
+  }
+  NSString *decodedPath = components.path;
+  if (decodedPath.length <= 1 || ![decodedPath hasPrefix:@"/"] || [decodedPath hasSuffix:@"/"]) {
+    return NO;
+  }
+  for (NSString *segment in [decodedPath componentsSeparatedByString:@"/"]) {
+    if ([segment isEqualToString:@"."] || [segment isEqualToString:@".."]) return NO;
+  }
+  return components.URL != nil;
 }
 
 NSDictionary<NSString *, id> *ARCWebsitePermissionDecisionPayload(
@@ -1896,6 +1941,64 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
               error:(NSError **)error {
   return [self openTabID:tabID profileID:profileID windowID:_shaarPrimaryWindowID
                     url:url error:error];
+}
+
+- (BOOL)supportsOpenFileTab {
+  return _symbols.abi_minor != nullptr &&
+         _symbols.abi_minor() >= kShaarTabOpenFileABIMinor &&
+         _symbols.tab_open_file != nullptr;
+}
+
+- (BOOL)openFileTabID:(NSString *)tabID profileID:(NSString *)profileID windowID:(NSString *)windowID
+                  url:(NSString *)url error:(NSError **)error {
+  if ([self isPrivateIdentity:tabID] || [self isPrivateIdentity:profileID]) {
+    if (error) *error = ShaarError(@"Private identities cannot enter regular tab ownership.");
+    return NO;
+  }
+  if (!ARCIsAllowedLocalFileURL(url)) {
+    if (error) *error = ShaarStatusError(@"Shaar could not open the tab.", SHAAR_POLICY_BLOCKED);
+    return NO;
+  }
+  if (![self isWindowOpenID:windowID]) {
+    if (error) *error = ShaarStatusError(@"Shaar window is closed.", SHAAR_NOT_FOUND);
+    return NO;
+  }
+  shaar_window *window = (shaar_window *)_shaarWindows[windowID].pointerValue;
+  shaar_profile *profile = (shaar_profile *)_shaarProfiles[profileID].pointerValue;
+  if (!window || !profile || _shaarTabs[tabID]) {
+    if (error) *error = ShaarError(@"Shaar tab scope is unavailable.");
+    return NO;
+  }
+  if (![self supportsOpenFileTab]) {
+    if (error) {
+      *error = ShaarStatusError(@"Shaar could not open the tab.", SHAAR_UNSUPPORTED_CAPABILITY);
+    }
+    return NO;
+  }
+  shaar_scope scope = {};
+  scope.size = sizeof(scope);
+  scope.profile = profile;
+  shaar_tab *tab = nullptr;
+  shaar_error nativeError = EmptyError();
+  const shaar_error_code status = _symbols.tab_open_file(
+      scope, window, Bytes(tabID), Bytes(url), 0, &tab, &nativeError);
+  if (status != SHAAR_OK || !tab) {
+    if (_shaarTesting) {
+      fprintf(stderr, "Shaar tab_open_file failed: status=%d native=%d profile=%s window=%s\n",
+              (int)status, (int)nativeError.code, profileID.UTF8String,
+              windowID.UTF8String);
+    }
+    if (error) {
+      *error = ShaarStatusError(
+          @"Shaar could not open the tab.", status != SHAAR_OK ? status : SHAAR_CHROMIUM_ERROR);
+    }
+    return NO;
+  }
+  _shaarTabs[tabID] = [NSValue valueWithPointer:tab];
+  _shaarTabWindows[tabID] = windowID;
+  _shaarTabProfiles[tabID] = profileID;
+  if (self.onTabChanged) self.onTabChanged(tabID, url, @"", url.length > 0, NO, NO);
+  return YES;
 }
 
 - (NSView *)viewForTabID:(NSString *)tabID {

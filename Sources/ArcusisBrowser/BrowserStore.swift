@@ -755,11 +755,15 @@ final class BrowserStore {
     for tab in space.tabs where !tab.isPinned { closeTab(tab.id) }
   }
 
+  func canDuplicateTabURL(_ url: URL) -> Bool {
+    NavigationInput.isWebURL(url) || (!isPrivate && NavigationInput.isLocalFileURL(url))
+  }
+
   @discardableResult
   func duplicateTab(_ id: UUID, in spaceID: UUID) -> UUID? {
     guard let space = session.spaces.first(where: { $0.id == spaceID }),
       let tab = space.tabs.first(where: { $0.id == id }),
-      NavigationInput.isWebURL(tab.url)
+      canDuplicateTabURL(tab.url)
     else { return nil }
     if session.selectedSpaceID != spaceID {
       session.selectSpace(spaceID)
@@ -1284,9 +1288,10 @@ final class BrowserStore {
   func nativeTabOpened(_ tab: BrowserTab, profileID: UUID, openerID: UUID?, foreground: Bool)
     -> Bool
   {
-    guard NavigationInput.isWebURL(tab.url) || tab.url.absoluteString == "about:blank" else {
-      return false
-    }
+    guard
+      NavigationInput.isWebURL(tab.url) || NavigationInput.isWebBlobURL(tab.url)
+        || tab.url.absoluteString == "about:blank"
+    else { return false }
     let previousSpaceID = session.selectedSpaceID
     let mayForeground = foreground && session.selectedSpace.profileID == profileID
     let favoriteOpenerSpace: UUID? = openerID.flatMap { opener -> UUID? in

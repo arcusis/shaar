@@ -304,6 +304,23 @@ class BundleAppTests(unittest.TestCase):
             ["public.html", "public.xhtml", "com.apple.web-internet-location"],
         )
 
+    def test_bundle_registers_pdf_documents_as_an_alternate_handler(self):
+        result = self._run()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        plist = self._info_plist("build/Shaar Shell.app")
+        pdf_documents = [
+            entry
+            for entry in plist["CFBundleDocumentTypes"]
+            if "com.adobe.pdf" in entry.get("LSItemContentTypes", [])
+        ]
+        self.assertEqual(len(pdf_documents), 1)
+        pdf_document = pdf_documents[0]
+        self.assertEqual(pdf_document["CFBundleTypeName"], "PDF Document")
+        self.assertEqual(pdf_document["CFBundleTypeRole"], "Viewer")
+        self.assertEqual(pdf_document["LSHandlerRank"], "Alternate")
+        self.assertEqual(pdf_document["LSItemContentTypes"], ["com.adobe.pdf"])
+
     def test_every_bundle_embeds_sparkle_without_update_feed(self):
         for args, app_path in (((), "build/Shaar Shell.app"), (("--with-engine",), "build/Shaar.app")):
             with self.subTest(args=args):

@@ -69,10 +69,13 @@ struct WindowTextFieldFocusAnchor: NSViewRepresentable {
     private var selectAllIfMatching: (@MainActor () -> String?)?
     private var onFocused: (@MainActor () -> Void)?
     private var retryTask: Task<Void, Never>?
-    private var confirmTask: Task<Void, Never>?
+    /// The field's text when it took the keyboard. Nil once another view has the keyboard.
+    private var heldText: String?
+    private var restoreTask: Task<Void, Never>?
     private weak var anchorView: AnchorView?
     private weak var observedWindow: NSWindow?
     private var windowObservers: [NSObjectProtocol] = []
+    private var responderObservation: NSKeyValueObservation?
 
     isolated deinit {
       cancel()
@@ -97,8 +100,7 @@ struct WindowTextFieldFocusAnchor: NSViewRepresentable {
 
       guard handledFocusRequest != focusRequest else { return }
       if pendingFocusRequest != focusRequest {
-        confirmTask?.cancel()
-        confirmTask = nil
+        stopHoldingFocus()
         pendingFocusRequest = focusRequest
         scheduleFocusAttempt(from: view, attempt: 0)
       } else if retryTask == nil {
@@ -119,8 +121,7 @@ struct WindowTextFieldFocusAnchor: NSViewRepresentable {
     func cancel() {
       retryTask?.cancel()
       retryTask = nil
-      confirmTask?.cancel()
-      confirmTask = nil
+      stopHoldingFocus()
       detachWindowObservers()
       pendingFocusRequest = nil
       canFocus = nil
@@ -139,15 +140,15 @@ struct WindowTextFieldFocusAnchor: NSViewRepresentable {
         windowObservers.append(
           center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
-              guard let self,
-                let view = self.anchorView,
-                let request = self.pendingFocusRequest,
-                self.handledFocusRequest != request
-              else { return }
+              guard let self, let view = self.anchorView else { return }
               self.scheduleFocusAttempt(from: view, attempt: 0)
+              self.scheduleRestore()
             }
           }
         )
+      }
+      responderObservation = window.observe(\.firstResponder) { [weak self] _, _ in
+        MainActor.assumeIsolated { self?.scheduleRestore() }
       }
     }
 
@@ -156,6 +157,7 @@ struct WindowTextFieldFocusAnchor: NSViewRepresentable {
         NotificationCenter.default.removeObserver(observer)
       }
       windowObservers.removeAll()
+      responderObservation = nil
       observedWindow = nil
     }
 
@@ -167,8 +169,6 @@ struct WindowTextFieldFocusAnchor: NSViewRepresentable {
         return
       }
       retryTask?.cancel()
-      confirmTask?.cancel()
-      confirmTask = nil
       retryTask = Task { @MainActor [weak self, weak view] in
         if attempt == 0 {
           await Task.yield()
@@ -210,52 +210,60 @@ struct WindowTextFieldFocusAnchor: NSViewRepresentable {
         return
       }
 
-      if Self.isFocused(field, in: window) {
-        applySelectionIfNeeded(to: field)
-        handledFocusRequest = activeRequest
-        pendingFocusRequest = nil
-        onFocused?()
-        return
-      }
-
-      let accepted = window.makeFirstResponder(field)
-      guard accepted, Self.isFocused(field, in: window) else {
+      guard focus(field, in: window) else {
         scheduleFocusAttempt(from: view, attempt: attempt + 1)
         return
       }
       applySelectionIfNeeded(to: field)
       handledFocusRequest = activeRequest
       pendingFocusRequest = nil
+      heldText = field.stringValue
       onFocused?()
-      scheduleTeardownConfirmation(for: activeRequest, from: view, field: field)
     }
 
-    private func scheduleTeardownConfirmation(
-      for request: UUID, from view: AnchorView, field: NSTextField
-    ) {
-      confirmTask?.cancel()
-      confirmTask = Task { @MainActor [weak self, weak view, weak field] in
-        await Task.yield()
-        do { try await Task.sleep(for: Self.retryInterval) } catch { return }
-        guard !Task.isCancelled, let self, let view else { return }
-        self.confirmTask = nil
-        guard self.pendingFocusRequest == request || self.handledFocusRequest == request,
-          self.canFocus?() == true,
-          let window = view.window,
-          window.attachedSheet == nil,
-          NSApp?.modalWindow == nil
-        else { return }
-        if let field, Self.isFocused(field, in: window) { return }
-        // Only reclaim when AppKit reset first responder to the window during teardown.
-        // Never steal focus if another view claimed it intentionally.
-        guard window.firstResponder === window,
-          let reclaimed = Self.findField(
-            near: view, in: window, identifier: self.identifier, label: self.label)
-        else { return }
-        guard window.makeFirstResponder(reclaimed), Self.isFocused(reclaimed, in: window) else {
-          return
-        }
-        self.applySelectionIfNeeded(to: reclaimed)
+    private func focus(_ field: NSTextField, in window: NSWindow) -> Bool {
+      if Self.isFocused(field, in: window) { return true }
+      return window.makeFirstResponder(field) && Self.isFocused(field, in: window)
+    }
+
+    private func stopHoldingFocus() {
+      heldText = nil
+      restoreTask?.cancel()
+      restoreTask = nil
+    }
+
+    /// Waits for the current change to finish. The window is briefly its own first responder each
+    /// time the keyboard moves from one view to another.
+    private func scheduleRestore() {
+      guard heldText != nil, restoreTask == nil else { return }
+      restoreTask = Task { @MainActor [weak self] in
+        guard !Task.isCancelled, let self else { return }
+        self.restoreTask = nil
+        self.restoreFocusIfLost()
+      }
+    }
+
+    /// Takes the keyboard back when no view has it. SwiftUI text fields in all windows share one
+    /// field editor, so a field in another window takes it out of this one (#4101). Only the key
+    /// window may take it back; the others wait until they become key.
+    private func restoreFocusIfLost() {
+      guard let heldText, let view = anchorView, let window = view.window else { return }
+      let field = Self.findField(near: view, in: window, identifier: identifier, label: label)
+      guard window.firstResponder === window else {
+        // Another view has the keyboard, so leave it there from now on.
+        if field.map({ Self.isFocused($0, in: window) }) != true { stopHoldingFocus() }
+        return
+      }
+      guard window.isKeyWindow, canFocus?() == true, window.attachedSheet == nil,
+        NSApp?.modalWindow == nil,
+        let field, focus(field, in: window)
+      else { return }
+      if field.stringValue == heldText {
+        applySelectionIfNeeded(to: field)
+      } else {
+        // Focusing selects everything, and the next key would replace what was typed.
+        field.currentEditor()?.selectedRange = NSRange(
+          location: (field.stringValue as NSString).length, length: 0)
       }
     }
 

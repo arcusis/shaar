@@ -76,6 +76,9 @@ enum ShaarVerificationMain {
     if CommandLine.arguments.contains("--probe-save-page") {
       exit(SavePageProbe.run(arguments: CommandLine.arguments))
     }
+    if CommandLine.arguments.contains("--probe-local-file-tabs") {
+      exit(LocalFileTabProbe.run(arguments: CommandLine.arguments))
+    }
     if CommandLine.arguments.contains("--probe-server-log") {
       exit(ServerLogProbe.run(arguments: CommandLine.arguments))
     }

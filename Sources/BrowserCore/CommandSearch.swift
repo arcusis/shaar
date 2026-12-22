@@ -22,6 +22,17 @@ public enum NavigationInput {
     return url.path().count > 1 && !url.hasDirectoryPath
   }
 
+  /// A page a website made with `URL.createObjectURL`. It exists only inside the running engine, so
+  /// a tab can show it but nothing can open it again later.
+  public static func isWebBlobURL(_ url: URL) -> Bool {
+    guard url.scheme?.lowercased() == "blob",
+      // Foundation percent-encodes the brackets of an IPv6 host inside a blob address.
+      let inner = url.absoluteString.dropFirst("blob:".count).removingPercentEncoding,
+      let creator = URL(string: inner)
+    else { return false }
+    return isWebURL(creator)
+  }
+
   /// Only engine-requested Node inspector frontends may use Chromium's internal scheme.
   public static func isDevToolsFrontendURL(_ url: URL) -> Bool {
     guard url.scheme?.lowercased() == "devtools", url.host()?.lowercased() == "devtools",

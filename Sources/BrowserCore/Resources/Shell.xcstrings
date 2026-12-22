@@ -3415,6 +3415,12 @@
         "he": { "stringUnit": { "state": "translated", "value": "אי אפשר להעביר לשוניות מוצמדות בין חלונות." } }
       }
     },
+    "Temporary pages cannot move between windows.": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Temporary pages cannot move between windows." } },
+        "he": { "stringUnit": { "state": "translated", "value": "אי אפשר להעביר דפים זמניים בין חלונות." } }
+      }
+    },
     "Tabs cannot move to or from a private window.": {
       "localizations": {
         "en": { "stringUnit": { "state": "translated", "value": "Tabs cannot move to or from a private window." } },

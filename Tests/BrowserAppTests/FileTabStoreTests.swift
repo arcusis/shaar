@@ -221,4 +221,42 @@ struct FileTabStoreTests {
     #expect(access.launchURL(for: tab).resolvingSymlinksInPath() == file)
     access.release(keeping: [])
   }
+
+  @Test func duplicatingALocalFileTabPreservesItsBookmarkInRegularWindowsOnly() throws {
+    let (root, file) = try makeFile()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let recorder = BookmarkRecorder()
+    let regular = try store(recorder)
+    regular.perform(.open(file))
+    let original = try #require(openedTab(in: regular, url: file))
+
+    #expect(regular.canDuplicateTabURL(file))
+    let duplicateID = try #require(
+      regular.duplicateTab(original.id, in: regular.session.selectedSpaceID))
+    let duplicate = try #require(regular.session.page(forTabID: duplicateID)?.tab)
+    #expect(duplicate.id != original.id)
+    #expect(duplicate.url == file)
+    #expect(duplicate.fileBookmark == original.fileBookmark)
+
+    let privateStore = try store(recorder, isPrivate: true)
+    privateStore.perform(.open(file))
+    let privateTab = try #require(openedTab(in: privateStore, url: file))
+    #expect(!privateStore.canDuplicateTabURL(file))
+    #expect(
+      privateStore.duplicateTab(privateTab.id, in: privateStore.session.selectedSpaceID) == nil)
+  }
+
+  @Test func privateWindowExternalDropRejectsLocalFiles() throws {
+    let (root, file) = try makeFile()
+    defer { try? FileManager.default.removeItem(at: root) }
+    #expect(
+      !BrowserExternalDrop.typeIdentifiers(allowFiles: false).contains(UTType.fileURL.identifier))
+    #expect(BrowserExternalDrop.openableURL(from: file as NSURL, allowFiles: false) == nil)
+    #expect(BrowserExternalDrop.openableURL(from: file as NSURL, allowFiles: true) == file)
+    let web = try #require(URL(string: "https://example.test/page"))
+    #expect(BrowserExternalDrop.openableURL(from: web as NSURL, allowFiles: false) == web)
+    let provider = try #require(NSItemProvider(contentsOf: file))
+    #expect(!BrowserExternalDrop.canReceive([provider], allowFiles: false))
+    #expect(!BrowserExternalDrop.receive([provider], allowFiles: false) { _ in })
+  }
 }

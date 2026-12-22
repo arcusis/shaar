@@ -285,6 +285,7 @@
     "issue": "#4094",
     "person": "maintainer",
     "until": "2027-01-31",
+    "needed": "sometimes",
     "checks": ["own window, two quick swipes / the page stays fullscreen"]
   }
 ]

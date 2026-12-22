@@ -181,7 +181,7 @@ macOS asks for Bluetooth once per app, and `payments` refuses that question. `no
 
 In `command_panel_clicks`, the case with two panes makes the same clicks without the panel first. If the first click is lost there too, the panel is not the cause.
 
-Three cases of the same file look at the second after a drop in the other pane. Shaar selects that pane by itself a moment after the drop: the sidebar showed it after 0.36 to 0.42 seconds in 12 rounds. A shortcut in between could act on the page the user just left (#4114). A build without that repair failed all 12 rounds with a shortcut, and the build with it passed them all. `desktop.drag_then_key()` presses Command-W or Command-L 0.1 seconds after the drop, and each round records the time. A round is `not tested` when the key came later than 0.2 seconds or when no drag started, as in 0.3.4. `desktop.drag_and_watch()` presses nothing and notes every 50 ms which pane is selected. The samples are in `*-samples.json`.
+Three cases of the same file look at the second after a drop in the other pane. Shaar selects that pane by itself a moment after the drop: the sidebar showed it after 0.36 to 0.42 seconds in 12 rounds. A shortcut in between could act on the page the user just left (#4114). A build without that repair failed all 12 rounds with a shortcut, and the build with it passed them all. `desktop.drag_then_key()` presses Command-W or Command-L 0.1 seconds after the drop, and each round records the time. macOS does not start every drag (one of 18 in run 51088937024). Such a drag is repeated up to twice, and each round records how many were lost. A drag that started is never repeated. A round is `not tested` when the key came later than 0.2 seconds or when none of three drags started, as in 0.3.4. `desktop.drag_and_watch()` presses nothing and notes every 50 ms which pane is selected. The samples are in `*-samples.json`.
 
 `private_output` answers the questions of macOS before each key, and closes a panel that a case left open.
 
@@ -202,12 +202,13 @@ The candidate is allowed to fail two things only:
 
 Every other bug keeps the run of the candidate red until it is gone.
 
-How often 0.3.4 failed in the first full run of the suite, to compare a later build with:
+How often 0.3.4 failed in the first full run of the suite, or in the run that is named, to compare a later build with:
 
 | Issue | What happened | Rounds |
 | --- | --- | --- |
 | #4039 | The floating video stayed open after a return from another Space (`space_that_closes`) | 9 of 160 |
 | #4039 | The same with Stage Manager on (`floating_video_cases`) | 1 of 37 |
+| #4039 | The same when another app goes fullscreen after 300 ms (`video_space_order`, run 51088937024) | 1 of 10 |
 | #4093 | A pop-up counted as hidden while it was in front (`popup_blank_repeats`) | 21 of 100 |
 | #4093 | A pop-up stayed white (`popup_blank_repeats`) | 2 of 100 |
 
@@ -222,7 +223,7 @@ A run with `release` tests every scenario and both builds, also the scenarios th
 
 `verify` writes what the gate reads, `real-window-result.json`, into the artifact `verified-real-window-<run>-<attempt>`. It is kept for 30 days. The gate reads this file and not the green mark, because GitHub also accepts a skipped job.
 
-A check of the candidate that was not tested, or that is missing, stops the release unless `Tests/RealWindowTests/not_tested.json` names it with a reason, an issue, a responsible person and a last day (`until`). After that day the entry stops the release, and so does an entry that is no longer needed. Two kinds of checks are never missing, because chance decides whether they exist: those that only a failed case has, and the first click on Skip Setup, as long as one scenario of the candidate has it. A round of `loop_restart` that misses the new start of the clip says nothing about Shaar: up to two of 20 rounds in a case are allowed without an entry, and `check` names them. One exception for entries: a public site decides whether it plays a video for a hosted runner. An entry with `public_site`, the name of a site in `public_sites.py`, may be there without being needed. It can only name checks of that site. In return, fullscreen must have held on at least three different sites in the run (YouTube and Vimeo count once each), so a day without network does not pass. A failure on any site stops the release.
+A check of the candidate that was not tested, or that is missing, stops the release unless `Tests/RealWindowTests/not_tested.json` names it with a reason, an issue, a responsible person and a last day (`until`). After that day the entry stops the release, and so does an entry that is no longer needed. Two kinds of checks are never missing, because chance decides whether they exist: those that only a failed case has, and the first click on Skip Setup, as long as one scenario of the candidate has it. A round of `loop_restart` that misses the new start of the clip says nothing about Shaar: up to two of 20 rounds in a case are allowed without an entry, and `check` names them. One exception for entries: a public site decides whether it plays a video for a hosted runner. An entry with `public_site`, the name of a site in `public_sites.py`, may be there without being needed. It can only name checks of that site. In return, fullscreen must have held on at least three different sites in the run (YouTube and Vimeo count once each), so a day without network does not pass. A failure on any site stops the release. The other exception is `"needed": "sometimes"` for "the page stays fullscreen" of "two quick swipes": macOS decides in every run whether it takes the second swipe, and a repeat cannot tell a lost swipe from an app that put the page back in its window. The gate refuses this mark for every other check.
 
 To see the result without building: `bash scripts/release.sh --real-window-run <run id> --check-only`, in a checkout of the release commit.
 

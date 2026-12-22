@@ -11,9 +11,10 @@ before anything is signed and compares the bundle that was just built with the o
 
 A check that was not tested, or that the last release has and the candidate has not, stops the
 release unless Tests/RealWindowTests/not_tested.json names it. So does an entry that is past its
-date or no longer needed. Only an entry for a public video site may be there without being needed,
+date or no longer needed. An entry for a public video site may be there without being needed,
 because the site decides whether it plays a video for a hosted runner. In return, fullscreen must
 have held on at least PROVEN_SITES different sites. A failure on any site stops the release.
+The entry for NEEDED_SOMETIMES may be there without being needed too, and no other.
 
 A round of loop_restart that misses the new start of the clip says nothing about Shaar. Each case may have
 MISSED_ROUNDS of them, and `summary` names them.
@@ -48,6 +49,8 @@ SOURCE_CHECKS = ".github/workflows/source-checks.yml"
 FIELDS = ("reason", "issue", "person", "until")
 PROVEN_SITES = 3
 MISSED_ROUNDS = 2
+# macOS decides in every run whether it takes the second swipe. The mark "needed": "sometimes" is for this check only.
+NEEDED_SOMETIMES = "own window, two quick swipes / the page stays fullscreen"
 # What must be the same in the tested and in the released bundle. The signature and the Mac differ.
 COMPARED = ("minos", "sdk", "linker", "libs", "dt_xcode_build", "dt_sdk_build", "engine", "engine_uuid")
 
@@ -97,6 +100,14 @@ def site_problems(entry: dict) -> list[str]:
             for check in entry.get("checks") or [] if not check.startswith(f"site {entry['public_site']} / ")]
 
 
+def sometimes_problems(entry: dict) -> list[str]:
+    """Every other entry has to go as soon as its check was tested."""
+    if "needed" not in entry:
+        return []
+    return [f"not_tested.json, {check}: may not be marked as needed {entry['needed']}"
+            for check in entry.get("checks") or [] if (check, entry["needed"]) != (NEEDED_SOMETIMES, "sometimes")]
+
+
 def proof_problems(sites: list[str]) -> list[str]:
     """Without this, a day without network would pass as "not tested" on every site."""
     if len(set(sites)) >= PROVEN_SITES:
@@ -123,8 +134,10 @@ def coverage_problems(result: dict, allowed: list[dict], today: datetime.date) -
     left_out |= dict.fromkeys(result["missing_from_candidate"], "checked for the last release, not for the candidate")
     missed = missed_rounds(result)
     listed = {check for entry in allowed for check in entry.get("checks") or []}
-    needed = {check for entry in allowed if "public_site" not in entry for check in entry.get("checks") or []}
-    return [*(problem for entry in allowed for problem in [*entry_problems(entry, today), *site_problems(entry)]),
+    needed = {check for entry in allowed if not entry.keys() & {"public_site", "needed"}
+              for check in entry.get("checks") or []}
+    return [*(problem for entry in allowed
+              for problem in [*entry_problems(entry, today), *site_problems(entry), *sometimes_problems(entry)]),
             *proof_problems(result["builds"]["candidate"]["proven_sites"]),
             *missed_rounds_problems(missed),
             *(f"{key}: {why}" for key, why in left_out.items() if key not in listed and key not in missed),

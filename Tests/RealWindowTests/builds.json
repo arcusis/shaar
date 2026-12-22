@@ -383,6 +383,7 @@
       "departure another Space that closes, as the clip starts again / it stays open and keeps playing (round n)": "#4135",
       "departure another Space that closes, as the clip starts again / returning closes it (round n)": "#4039",
       "departure to an app that goes fullscreen after 200 ms / returning closes it (round n)": "#4039",
+      "departure to an app that goes fullscreen after 300 ms / returning closes it (round n)": "#4039",
       "departure another Space that closes / returning closes it (round n)": "#4039",
       "departure another Space that closes / leaving opens picture-in-picture (round n)": "#4039",
       "departure video with Stage Manager / leaving opens picture-in-picture (round n)": "#4135",

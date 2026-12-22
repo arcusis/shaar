@@ -83,11 +83,20 @@ BOOL ShaarHiddenBrowserCannotBecomeKeyOrMain(id self, SEL _cmd) {
   return NO;
 }
 
+void KeepShaarBehindOtherApps(Class hiddenBrowserClass) {
+  static ARCActivationGuard *guard = nil;
+  guard = [[ARCActivationGuard alloc] init];
+  [guard watchApplicationWithCenter:NSNotificationCenter.defaultCenter];
+  [guard guardWindowClass:hiddenBrowserClass];
+  [guard watchNotificationDelegateClass:NSClassFromString(@"AlertUNNotificationCenterDelegate")];
+}
+
 void InstallHiddenBrowserWindowSuppressionGuard(void) {
   Class hiddenBrowserClass = NSClassFromString(@"BrowserNativeWidgetWindow");
   if (!hiddenBrowserClass) return;
   static dispatch_once_t onceToken;
   dispatch_once(&onceToken, ^{
+    KeepShaarBehindOtherApps(hiddenBrowserClass);
     SEL orderSel = @selector(orderWindow:relativeTo:);
     Method orderMethod = class_getInstanceMethod(hiddenBrowserClass, orderSel);
     if (orderMethod) {

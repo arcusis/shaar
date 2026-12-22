@@ -104,28 +104,6 @@ struct BrowserSidebar: View {
       "\(store.session.selectedSpaceID.uuidString):\(kind):\(activeSidebarPageID?.uuidString ?? "none")"
   }
 
-  private func scheduleSelectedPageReveal(_ proxy: ScrollViewProxy, selectionKey: String) {
-    DispatchQueue.main.async {
-      DispatchQueue.main.async {
-        guard selectionKey == activeSidebarSelectionKey,
-          case .tab(let tab) = store.session.selectedPage
-        else { return }
-        let reveal = {
-          if store.session.selectedSpace.tabs.last(where: { !$0.isPinned })?.id == tab.id {
-            proxy.scrollTo(tab.id, anchor: .top)
-          } else {
-            proxy.scrollTo(tab.id)
-          }
-        }
-        if sidebarReduceMotion {
-          reveal()
-        } else {
-          withAnimation(.easeOut(duration: 0.12), reveal)
-        }
-      }
-    }
-  }
-
   init(
     store: BrowserStore, previewRecentDownloads: [BrowserDownload]? = nil,
     previewFolderDraft: SidebarFolderDraft? = nil, pagerState: SpacePagerState? = nil
@@ -218,11 +196,6 @@ struct BrowserSidebar: View {
       }
       SpacePager(store: store, state: pagerState, reduceMotion: sidebarReduceMotion) { space in
         tabList(space)
-          .id(
-            sidebarReduceMotion
-              ? SidebarLayoutIdentity.layout(sidebarLayoutKey) : .constant("tabs")
-          )
-          .transition(.opacity)
       }
       Spacer(minLength: 0)
       if let item = store.miniPlayerItem {
@@ -297,181 +270,183 @@ struct BrowserSidebar: View {
     let folderSiblingIndex = SidebarFolderSiblingIndex(folders: space.folders)
     let itemSections = space.sidebarItemSections()
     let pinnedItems = SidebarPinnedItems { itemSections.pinned }
-    return ScrollViewReader { tabScroll in
-      ScrollView {
-        LazyVStack(alignment: .leading, spacing: 4) {
-          HStack {
-            ShellL10n.text("Pinned").font(.system(size: 11, weight: .semibold))
-              .accessibilityAddTraits(Self.pinnedSectionHeadingTraits)
-              .foregroundStyle(.secondary)
-            Spacer()
-            Button {
-              beginFolderDraft(parentID: nil)
-            } label: {
-              Image(systemName: "folder.badge.plus").frame(width: 26, height: 26)
-            }
-            .help(ShellL10n.string("New Folder"))
-            .accessibilityLabel(ShellL10n.string("New Folder"))
-            .accessibilityIdentifier("sidebar-pinned-new-folder")
+    let pinnedGroups = SidebarRowGroup.groups(pinnedItems.items, in: .pinned, tabIndex: tabIndex)
+    let unpinnedGroups = SidebarRowGroup.groups(
+      itemSections.unpinned, in: .today, tabIndex: tabIndex)
+    return SidebarTabScroll(
+      selectionKey: activeSidebarSelectionKey, selectedTabID: revealedTabID(in: space),
+      groups: pinnedGroups + unpinnedGroups, reduceMotion: sidebarReduceMotion
+    ) {
+      VStack(alignment: .leading, spacing: 4) {
+        HStack {
+          ShellL10n.text("Pinned").font(.system(size: 11, weight: .semibold))
+            .accessibilityAddTraits(Self.pinnedSectionHeadingTraits)
+            .foregroundStyle(.secondary)
+          Spacer()
+          Button {
+            beginFolderDraft(parentID: nil)
+          } label: {
+            Image(systemName: "folder.badge.plus").frame(width: 26, height: 26)
           }
-          sectionDropTarget(
-            pinned: true,
-            height: pinnedItems.isEmpty ? 8 : 12,
-            hint: pinnedItems.isEmpty
-              ? ShellL10n.string("Drop to pin in this Space") : nil)
-          if let folderDraft, folderDraft.section == .pinned, folderDraft.parentID == nil,
+          .help(ShellL10n.string("New Folder"))
+          .accessibilityLabel(ShellL10n.string("New Folder"))
+          .accessibilityIdentifier("sidebar-pinned-new-folder")
+        }
+        sectionDropTarget(
+          pinned: true,
+          height: pinnedItems.isEmpty ? 8 : 12,
+          hint: pinnedItems.isEmpty
+            ? ShellL10n.string("Drop to pin in this Space") : nil)
+        if let folderDraft, folderDraft.section == .pinned, folderDraft.parentID == nil,
+          folderDraft.editingFolderID == nil
+        {
+          folderDraftRow(depth: 0)
+        }
+        rowGroups(pinnedGroups) { item in
+          sidebarItemRow(
+            item, tabIndex: tabIndex, folderRowIndex: folderRowIndex,
+            folderSiblingIndex: folderSiblingIndex)
+        }
+        VStack(alignment: .leading, spacing: 4) {
+          if !space.tabs.isEmpty || !space.folders.isEmpty {
+            HStack(spacing: 8) {
+              Rectangle().fill(Color.primary.opacity(0.12)).frame(height: 1)
+              Button(ShellL10n.string("Tidy")) { tidyTabs(in: space) }
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .disabled(tidyInProgress || !space.tabs.contains { !$0.isPinned })
+                .help(ShellL10n.string("Group today's tabs by topic"))
+              Button(ShellL10n.string("Clear")) {
+                clearSpaceID = space.id
+              }
+              .font(.system(size: 11, weight: .semibold))
+              .foregroundStyle(.secondary)
+              .disabled(!space.tabs.contains { !$0.isPinned })
+              .help(ShellL10n.string("Close today's tabs"))
+            }
+            .padding(.vertical, 6)
+          }
+          Button {
+            store.showCommand()
+          } label: {
+            HStack(spacing: 9) {
+              Image(systemName: "plus")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.secondary)
+              ShellL10n.text("New tab")
+                .font(.system(size: 13))
+                .foregroundStyle(.secondary)
+              Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .frame(minHeight: 32)
+            .contentShape(Rectangle())
+            .background(
+              newTabIsHovered ? Color.primary.opacity(0.07) : .clear,
+              in: RoundedRectangle(cornerRadius: 8)
+            )
+          }
+          .accessibilityLabel(ShellL10n.string("New tab"))
+          .onHover { newTabIsHovered = $0 }
+          .animation(sidebarReduceMotion ? nil : .easeOut(duration: 0.12), value: newTabIsHovered)
+          .contextMenu {
+            Button(ShellL10n.string("New Folder")) {
+              beginFolderDraft(parentID: nil, section: .today)
+            }
+            Button(ShellL10n.string("Reopen last closed tab")) { store.reopenLastClosedTab() }
+              .disabled(!store.canReopenClosedTab)
+            Button(ShellL10n.string("Recently closed…")) { store.showRecentlyClosed() }
+          }
+          sectionDropTarget(pinned: false)
+          if let folderDraft, folderDraft.section == .today, folderDraft.parentID == nil,
             folderDraft.editingFolderID == nil
           {
             folderDraftRow(depth: 0)
           }
-          ForEach(pinnedItems.items) { item in
-            switch item {
-            case .folder(let folder, let depth):
-              if folderDraft?.editingFolderID == folder.id {
-                folderDraftRow(depth: depth)
-              } else {
-                folderRow(
-                  folder, depth: depth, index: folderRowIndex, siblingIndex: folderSiblingIndex)
-              }
-              if let folderDraft, folderDraft.editingFolderID == nil,
-                folderDraft.parentID == folder.id
-              {
-                folderDraftRow(depth: depth + 1)
-              }
-            case .tab(let tab, let depth):
-              if tabIndex.isSplitRowLeader(tab.id) {
-                tabRow(tab, index: tabIndex)
-                  .padding(.leading, indentation(depth))
-                  .id(tab.id)
-                  .background {
-                    if tab.id == activeSidebarPageID {
-                      GeometryReader { geometry in
-                        Color.clear.preference(
-                          key: SidebarOrdinaryRevealFramesPreferenceKey.self,
-                          value: SidebarRevealFrames(
-                            selected: geometry.frame(in: .named("sidebarOrdinaryViewport")),
-                            selectedID: tab.id))
-                      }
-                    }
-                  }
-              }
-            }
+          rowGroups(unpinnedGroups) { item in
+            sidebarItemRow(
+              item, tabIndex: tabIndex, folderRowIndex: folderRowIndex,
+              folderSiblingIndex: folderSiblingIndex)
           }
-          LazyVStack(alignment: .leading, spacing: 4) {
-            if !space.tabs.isEmpty || !space.folders.isEmpty {
-              HStack(spacing: 8) {
-                Rectangle().fill(Color.primary.opacity(0.12)).frame(height: 1)
-                Button(ShellL10n.string("Tidy")) { tidyTabs(in: space) }
-                  .font(.system(size: 11, weight: .semibold))
-                  .foregroundStyle(.secondary)
-                  .disabled(tidyInProgress || !space.tabs.contains { !$0.isPinned })
-                  .help(ShellL10n.string("Group today's tabs by topic"))
-                Button(ShellL10n.string("Clear")) {
-                  clearSpaceID = space.id
-                }
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .disabled(!space.tabs.contains { !$0.isPinned })
-                .help(ShellL10n.string("Close today's tabs"))
-              }
-              .padding(.vertical, 6)
-            }
-            Button {
-              store.showCommand()
-            } label: {
-              HStack(spacing: 9) {
-                Image(systemName: "plus")
-                  .font(.system(size: 12, weight: .medium))
-                  .foregroundStyle(.secondary)
-                ShellL10n.text("New tab")
-                  .font(.system(size: 13))
-                  .foregroundStyle(.secondary)
-                Spacer(minLength: 0)
-              }
-              .frame(maxWidth: .infinity, alignment: .leading)
-              .padding(.horizontal, 10)
-              .padding(.vertical, 6)
-              .frame(minHeight: 32)
-              .contentShape(Rectangle())
-              .background(
-                newTabIsHovered ? Color.primary.opacity(0.07) : .clear,
-                in: RoundedRectangle(cornerRadius: 8)
-              )
-            }
-            .accessibilityLabel(ShellL10n.string("New tab"))
-            .onHover { newTabIsHovered = $0 }
-            .animation(sidebarReduceMotion ? nil : .easeOut(duration: 0.12), value: newTabIsHovered)
-            .contextMenu {
-              Button(ShellL10n.string("New Folder")) {
-                beginFolderDraft(parentID: nil, section: .today)
-              }
-              Button(ShellL10n.string("Reopen last closed tab")) { store.reopenLastClosedTab() }
-                .disabled(!store.canReopenClosedTab)
-              Button(ShellL10n.string("Recently closed…")) { store.showRecentlyClosed() }
-            }
-            sectionDropTarget(pinned: false)
-            if let folderDraft, folderDraft.section == .today, folderDraft.parentID == nil,
-              folderDraft.editingFolderID == nil
-            {
-              folderDraftRow(depth: 0)
-            }
-            ForEach(space.items(isPinned: false)) { item in
-              unpinnedItemRow(
-                item, tabIndex: tabIndex, folderRowIndex: folderRowIndex,
-                folderSiblingIndex: folderSiblingIndex)
-            }
-            sectionDropTarget(pinned: false, isFooter: true)
-          }
-          .accessibilityElement(children: .contain)
-          .accessibilityLabel(Self.currentTabsSectionLabel())
-          .accessibilityAddTraits(Self.currentTabsSectionHeadingTraits)
+          sectionDropTarget(pinned: false, isFooter: true)
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(Self.currentTabsSectionLabel())
+        .accessibilityAddTraits(Self.currentTabsSectionHeadingTraits)
       }
-      .contextMenu {
-        Button(ShellL10n.string("New Folder")) { beginFolderDraft(parentID: nil, section: .today) }
+    }
+    .contextMenu {
+      Button(ShellL10n.string("New Folder")) { beginFolderDraft(parentID: nil, section: .today) }
+    }
+    .confirmationDialog(
+      ShellL10n.string("Close today's tabs?"),
+      isPresented: Binding(
+        get: { clearSpaceID == space.id },
+        set: { if !$0 { clearSpaceID = nil } }
+      ), titleVisibility: .visible
+    ) {
+      Button(ShellL10n.string("Close Tabs"), role: .destructive) {
+        guard store.session.selectedSpaceID == space.id else { return }
+        store.clearTodayTabs(in: space.id)
+        clearSpaceID = nil
       }
-      .confirmationDialog(
-        ShellL10n.string("Close today's tabs?"),
-        isPresented: Binding(
-          get: { clearSpaceID == space.id },
-          set: { if !$0 { clearSpaceID = nil } }
-        ), titleVisibility: .visible
-      ) {
-        Button(ShellL10n.string("Close Tabs"), role: .destructive) {
-          guard store.session.selectedSpaceID == space.id else { return }
-          store.clearTodayTabs(in: space.id)
-          clearSpaceID = nil
-        }
-      } message: {
-        ShellL10n.text("Pinned tabs and favorites will be kept.")
-      }
-      .sidebarScrollFade(
-        showsFade: !sidebarReduceTransparency, reduceMotion: sidebarReduceMotion
-      )
-      .coordinateSpace(name: "sidebarOrdinaryViewport")
-      .background {
-        GeometryReader { geometry in
-          Color.clear.preference(
-            key: SidebarOrdinaryRevealFramesPreferenceKey.self,
-            value: SidebarRevealFrames(
-              viewport: CGRect(origin: .zero, size: geometry.size)))
-        }
-      }
-      .onAppear { scheduleSelectedPageReveal(tabScroll, selectionKey: activeSidebarSelectionKey) }
-      .onChange(of: activeSidebarSelectionKey) { _, selectionKey in
-        scheduleSelectedPageReveal(tabScroll, selectionKey: selectionKey)
+    } message: {
+      ShellL10n.text("Pinned tabs and favorites will be kept.")
+    }
+    .sidebarScrollFade(
+      showsFade: !sidebarReduceTransparency, reduceMotion: sidebarReduceMotion
+    )
+    .coordinateSpace(name: "sidebarOrdinaryViewport")
+    .background {
+      GeometryReader { geometry in
+        Color.clear.preference(
+          key: SidebarOrdinaryRevealFramesPreferenceKey.self,
+          value: SidebarRevealFrames(
+            viewport: CGRect(origin: .zero, size: geometry.size)))
       }
     }
   }
 
+  /// The tab a list shows when the selection changes. A Favorite is not in the list.
+  private func revealedTabID(in space: BrowserSpace) -> UUID? {
+    guard space.id == store.session.selectedSpaceID,
+      case .tab(let tab) = store.session.selectedPage
+    else { return nil }
+    return tab.id
+  }
+
+  private func rowGroups(
+    _ groups: [SidebarRowGroup], @ViewBuilder row: @escaping (PinnedSidebarItem) -> some View
+  ) -> some View {
+    ForEach(groups) { group in
+      Group {
+        if group.isRun {
+          // The gap belongs to the row: a lazy stack leaves out its own spacing when it jumps to
+          // rows it has not built yet.
+          LazyVStack(alignment: .leading, spacing: 0) {
+            ForEach(group.items) { item in
+              row(item).frame(height: SidebarRowGroup.rowPitch, alignment: .top)
+            }
+          }
+          .frame(height: group.runHeight, alignment: .top)
+        } else {
+          ForEach(group.items) { row($0) }
+        }
+      }
+      .sidebarRowGroupPlace(group.id)
+    }
+  }
+
   @ViewBuilder
-  private func unpinnedItemRow(
+  private func sidebarItemRow(
     _ item: PinnedSidebarItem, tabIndex: SidebarTabIndex,
     folderRowIndex: SidebarFolderRowIndex, folderSiblingIndex: SidebarFolderSiblingIndex
   ) -> some View {
     switch item {
     case .folder(let folder, let depth):
-      VStack(alignment: .leading, spacing: 0) {
+      VStack(alignment: .leading, spacing: folder.isPinned ? SidebarRowGroup.rowSpacing : 0) {
         if folderDraft?.editingFolderID == folder.id {
           folderDraftRow(depth: depth)
         } else {
@@ -484,9 +459,10 @@ struct BrowserSidebar: View {
           folderDraftRow(depth: depth + 1)
         }
       }
-    case .tab(let tab, _):
+    case .tab(let tab, let depth):
       if tabIndex.isSplitRowLeader(tab.id) {
-        tabRow(tab, index: tabIndex).id(tab.id)
+        tabRow(tab, index: tabIndex)
+          .padding(.leading, tab.isPinned ? indentation(depth) : 0)
           .background {
             if tab.id == activeSidebarPageID {
               GeometryReader { geometry in

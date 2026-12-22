@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Popup opener</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 24px; background: rgb(223, 230, 238); font: 16px system-ui; }
+  button, input { display: block; width: 260px; height: 36px; margin: 12px 0; font: 16px system-ui; }
+</style>
+<input id="field" autocomplete="off">
+<button id="open" type="button">Sign in</button>
+<script src="/report.js"></script>
+<script>
+  const field = document.getElementById('field');
+  field.addEventListener('input', () => report('typed', { value: field.value }));
+  document.getElementById('open').addEventListener('click', () => {
+    window.open('/popup-form.html?name=popup-form', '_blank', 'width=460,height=520');
+    // Letters that miss the popup show up here.
+    field.focus();
+  });
+</script>
+</html>

@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import BrowserTestSupport
 import ChromiumBridge
 import Testing
 
@@ -95,8 +96,7 @@ private final class PrivateInspectorRuntime: ARCChromiumRuntime {
     #expect(audit.busy)
 
     runtime.pendingAuditReplies[1](reply, nil)
-    try await Task.sleep(for: .milliseconds(10))
-    #expect(!audit.busy)
+    #expect(await eventually { !audit.busy })
     #expect(audit.report?.scope == "page")
     session.retireInspectors()
   }
@@ -164,12 +164,10 @@ private final class PrivateInspectorRuntime: ARCChromiumRuntime {
     model?.open()
     model?.close()
     model = nil
-    for _ in 0..<20 {
-      if released == nil && runtime.expressions.contains(where: { $0.contains(".stop()") }) {
-        break
-      }
-      try await Task.sleep(for: .milliseconds(5))
-    }
+    #expect(
+      await eventually {
+        released == nil && runtime.expressions.contains(where: { $0.contains(".stop()") })
+      })
     #expect(runtime.expressions.contains(where: { $0.contains(".stop()") }))
     #expect(released == nil)
   }

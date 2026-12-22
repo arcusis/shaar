@@ -16,6 +16,9 @@
 
   /// An open folder of the user that nobody else can open. It never follows a link.
   final class AgentPrivateFolder {
+    /// For a file that somebody else is just creating.
+    private static let (tries, patience) = (100, Duration.milliseconds(500))
+
     private let descriptor: Int32
 
     init(at url: URL) throws {
@@ -103,11 +106,24 @@
       if errno == ENOTEMPTY { throw AgentPrivateFolderError.folderInTheWay(name) }
     }
 
+    /// If two programs create the same file at the same moment, macOS tells one of them that there
+    /// is no such file. The next try finds it.
     private func create(_ name: String, _ flags: Int32, maxBytes: Int) throws -> FileHandle {
-      guard let file = try open(name, O_RDWR | O_CREAT | flags, maxBytes: maxBytes) else {
-        throw AgentPrivateFolderError.failed(errno: ENOENT)
+      let end = ContinuousClock.now + Self.patience
+      for _ in 0..<Self.tries {
+        if let file = try open(name, O_RDWR | O_CREAT | flags, maxBytes: maxBytes) { return file }
+        guard isStillThere, ContinuousClock.now < end else { break }
       }
-      return file
+      throw AgentPrivateFolderError.failed(errno: ENOENT)
+    }
+
+    /// Whether the open folder is the one at its place, and was neither deleted nor replaced.
+    private var isStillThere: Bool {
+      var place = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+      var (opened, now) = (stat(), stat())
+      return fcntl(descriptor, F_GETPATH, &place) == 0 && fstat(descriptor, &opened) == 0
+        && lstat(place, &now) == 0
+        && (opened.st_dev, opened.st_ino) == (now.st_dev, now.st_ino)
     }
 
     private func open(_ name: String, _ flags: Int32, maxBytes: Int) throws -> FileHandle? {

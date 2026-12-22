@@ -364,6 +364,7 @@ final class BrowserWorkspaceStore {
     }
 
     workspace = updated
+    destinationStore.engine?.takeOverUserMute(of: tabID, from: sourceStore.engine)
     sourceStore.applyManagedSession(sourceSession, notice: storageNotice)
     destinationStore.applyManagedSession(destinationSession, notice: storageNotice)
     destinationStore.setSidebarNotice(nil)

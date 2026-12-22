@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import BrowserCore
+import BrowserTestSupport
 import ChromiumBridge
 import Foundation
 import Testing
@@ -276,10 +277,7 @@ struct ProfileDeletionEngineTests {
     defer { engine.suspensionTask?.cancel() }
     store.library.onLoad = nil
     engine.reconcile()
-    for _ in 0..<40 where !engine.liveTabs.contains(workTab) {
-      try await Task.sleep(for: .milliseconds(25))
-    }
-    #expect(engine.liveTabs.contains(workTab))
+    #expect(await eventually { engine.liveTabs.contains(workTab) })
     #expect(runtime.liveTabIDs(forProfileID: workProfile.id) == [workTab.uuidString])
 
     let backend = ProfileDeletionCheckingBackend { id in
@@ -330,10 +328,7 @@ struct ProfileDeletionEngineTests {
     defer { engine.suspensionTask?.cancel() }
     store.library.onLoad = nil
     engine.reconcile()
-    for _ in 0..<40 where !engine.liveTabs.contains(workTab) {
-      try await Task.sleep(for: .milliseconds(25))
-    }
-    #expect(engine.liveTabs.contains(workTab))
+    #expect(await eventually { engine.liveTabs.contains(workTab) })
 
     let backend = ProfileDeletionCheckingBackend { _ in
       throw CocoaError(.fileWriteUnknown)

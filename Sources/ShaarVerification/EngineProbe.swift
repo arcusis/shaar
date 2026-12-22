@@ -609,21 +609,18 @@ final class EngineProbe {
     throw ProbeFailure("Native tab \(tabID) was not selected; native selection audit: \(selection)")
   }
 
-  private func waitForFirstPaint(_ tabID: String) async throws {
-    let token = UUID().uuidString
-    let schedule = try await evaluate(
-      tabID,
-      "(()=>{requestAnimationFrame(()=>{window.__arcusisProbePaint='\(token)'});return true})()")
-    guard schedule as? Bool == true else {
-      throw ProbeFailure("Selected tab did not schedule its next animation frame.")
-    }
-    let deadline = ContinuousClock.now.advanced(by: .seconds(5))
-    repeat {
-      let painted = try await evaluate(tabID, "window.__arcusisProbePaint === '\(token)'")
-      if painted as? Bool == true { return }
-      try await Task.sleep(for: .milliseconds(1))
-    } while ContinuousClock.now < deadline
-    throw ProbeFailure("Selected tab did not acknowledge its next animation frame.")
+  private var pageFrames: PageFrameProbe {
+    PageFrameProbe(renderer: runtime, evaluate: evaluate)
+  }
+
+  /// Seconds until the tab is displayed and has drawn, without the time the hold takes.
+  private func waitForDisplayAndPaint(_ tabID: String, _ check: String) async throws
+    -> TimeInterval
+  {
+    let start = ProcessInfo.processInfo.systemUptime
+    try await waitForDisplayedNativeTab(tabID, check)
+    let displayedSeconds = ProcessInfo.processInfo.systemUptime - start
+    return displayedSeconds + (try await pageFrames.waitForFrameWhileShown(tabID))
   }
 
   private func warmUpSameProfileSpaceSwitches(_ tabIDs: [String]) async throws {
@@ -654,11 +651,8 @@ final class EngineProbe {
       try expect(
         nativeSelection["selectedNativeTab"] as? Bool == true,
         "Space switch warm-up \(index + 1) selects the native tab")
-      let firstPaintStart = ProcessInfo.processInfo.systemUptime
-      try await waitForDisplayedNativeTab(
+      let firstPaintSeconds = try await waitForDisplayAndPaint(
         tabID, "Space switch warm-up \(index + 1) displays the selected native tab")
-      try await waitForFirstPaint(tabID)
-      let firstPaintSeconds = ProcessInfo.processInfo.systemUptime - firstPaintStart
       try switchMetrics.recordSpaceWarmup(
         iteration: index + 1,
         latencySeconds: nativeSelectionSeconds,
@@ -1110,6 +1104,9 @@ final class EngineProbe {
         })
       else { throw ProbeFailure("Native Alpha tab lost its owning Space.") }
       store.perform(.space(alphaSpace.id))
+      try await waitForDisplayedNativeTab(tabA, "\(phase) displays the selected native tab")
+      try await pageFrames.expectNoFrameWhileHidden(tabA)
+      checks.append("\(phase) selected page in a hidden window draws nothing")
       try await warmUpSameProfileSpaceSwitches([sharedA, tabA])
       for iteration in 0..<SwitchProbeMetrics.expectedSwitchCount {
         let isShared = iteration.isMultiple(of: 2)
@@ -1132,11 +1129,8 @@ final class EngineProbe {
         try expect(
           nativeSelection["selectedNativeTab"] as? Bool == true,
           "\(phase) Space switch \(iteration + 1) selects the native tab")
-        let firstPaintStart = ProcessInfo.processInfo.systemUptime
-        try await waitForDisplayedNativeTab(
+        let firstPaintSeconds = try await waitForDisplayAndPaint(
           tab, "\(phase) Space switch \(iteration + 1) displays the selected native tab")
-        try await waitForFirstPaint(tab)
-        let firstPaintSeconds = ProcessInfo.processInfo.systemUptime - firstPaintStart
         try switchMetrics.record(
           kind: .space, iteration: iteration + 1,
           latencySeconds: nativeSelectionSeconds,
@@ -1178,11 +1172,8 @@ final class EngineProbe {
         try expect(
           nativeSelection["selectedNativeTab"] as? Bool == true,
           "\(phase) Profile switch \(iteration + 1) selects the native tab")
-        let firstPaintStart = ProcessInfo.processInfo.systemUptime
-        try await waitForDisplayedNativeTab(
+        let firstPaintSeconds = try await waitForDisplayAndPaint(
           tab, "\(phase) Profile switch \(iteration + 1) displays the selected native tab")
-        try await waitForFirstPaint(tab)
-        let firstPaintSeconds = ProcessInfo.processInfo.systemUptime - firstPaintStart
         try switchMetrics.record(
           kind: .profile, iteration: iteration + 1,
           latencySeconds: nativeSelectionSeconds,

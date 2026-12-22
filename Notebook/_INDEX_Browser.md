@@ -60,6 +60,7 @@
 - [[Engine_MAS_Build]]
 - [[Engine_Ardia_Inventory]]
 - [[Engine_ABI_Conventions]]
+- [[Agent_Background_Pages]]
 - [[Engine_Shaar_Layer_Design]]
 - [[Engine_Module_lifecycle]]
 - [[Engine_Module_profiles]]

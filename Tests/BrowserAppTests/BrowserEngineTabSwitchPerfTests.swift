@@ -4,6 +4,7 @@
 
 import AppKit
 import BrowserCore
+import BrowserTestSupport
 import ChromiumBridge
 import Foundation
 import Observation
@@ -42,10 +43,8 @@ struct BrowserEngineTabSwitchPerfTests {
     store.library.onLoad = nil
 
     engine.reconcile()
-    for _ in 0..<100
-    where !engine.liveTabs.contains(tabA1.id) || !engine.liveTabs.contains(tabB1.id) {
-      try await Task.sleep(for: .milliseconds(10))
-    }
+    #expect(
+      await eventually { engine.liveTabs.contains(tabA1.id) && engine.liveTabs.contains(tabB1.id) })
     try await Task.sleep(for: .milliseconds(20))
 
     let initialProfileActivations = runtime.activatedProfiles.count

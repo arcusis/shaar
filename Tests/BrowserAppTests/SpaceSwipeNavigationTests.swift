@@ -262,6 +262,42 @@ struct SpaceSwipeNavigationTests {
     #expect(store.session.selectedSpaceID == initialSpaceID)
   }
 
+  /// The first point of a finger that starts slightly to the side.
+  @MainActor
+  @Test(arguments: [(1, 0), (2, -1), (-3, 1)] as [(CGFloat, CGFloat)])
+  func aSlantedStartLeavesAVerticalGestureToTheList(start: (CGFloat, CGFloat)) throws {
+    let store = BrowserStore()
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 240, height: 600),
+      styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    let sidebarView = SpaceSwipeMonitorView(frame: NSRect(x: 0, y: 0, width: 240, height: 600))
+    let pager = SpacePagerState()
+    pager.width = 240
+    sidebarView.store = store
+    sidebarView.pager = pager
+    window.contentView?.addSubview(sidebarView)
+    defer { sidebarView.detachFromWindow() }
+    let monitor = SpaceSwipeWindowMonitor.owner(for: window)
+
+    func isLeftToTheList(
+      _ phase: NSEvent.Phase, _ deltaX: CGFloat, _ deltaY: CGFloat, momentum: NSEvent.Phase = []
+    ) -> Bool {
+      let event = SyntheticScrollEvent(
+        targetWindow: window, location: NSPoint(x: 100, y: 300), phase: phase,
+        momentumPhase: momentum, hasPrecise: true, deltaX: deltaX, deltaY: deltaY, timestamp: 1)
+      return monitor.route(event) === event
+    }
+    #expect(isLeftToTheList(.began, 0, 0))
+    #expect(isLeftToTheList(.changed, start.0, start.1))
+    #expect(isLeftToTheList(.changed, 0, -30))
+    #expect(isLeftToTheList(.changed, 2, -30))
+    #expect(isLeftToTheList(.ended, 0, 0))
+    #expect(isLeftToTheList([], 0, -20, momentum: .began))
+    #expect(pager.offset == 0)
+  }
+
   @MainActor
   private func makeWindowEvent(for window: NSWindow) -> NSEvent? {
     NSEvent.mouseEvent(

@@ -48,7 +48,7 @@ struct BrowserWindow: View {
 
   private var chromePlacement: BrowserChromePlacement {
     BrowserChromeLayout.chromePlacement(
-      isHTMLFullscreen: store.isHTMLFullscreen, isWindowFullScreen: isFullScreen)
+      isHTMLFullscreen: store.htmlFullscreenFillsWindow, isWindowFullScreen: isFullScreen)
   }
 
   /// Extra room the titlebar row needs below the window's titlebar safe area.
@@ -66,16 +66,18 @@ struct BrowserWindow: View {
       SpaceChromeTint(space: store.session.selectedSpace).color(for: colorScheme)
       GeometryReader { geometry in
         let libraryIsOpen =
-          !store.isHTMLFullscreen && store.libraryDrawerSection != nil && store.canUseLibraryDrawer
+          !store.htmlFullscreenFillsWindow && store.libraryDrawerSection != nil
+          && store.canUseLibraryDrawer
         let leadingWidth: CGFloat =
-          store.isHTMLFullscreen
+          store.htmlFullscreenFillsWindow
           ? 0
           : (libraryIsOpen
             ? BrowserChromeLayout.libraryWidth(
               windowWidth: geometry.size.width, spaces: store.libraryDrawerSection == .spaces)
             : (store.sidebarIsVisible ? BrowserChromeLayout.sidebarWidth : 0))
         let extensionPopup: ExtensionPopupContext? = {
-          guard !store.isHTMLFullscreen, let engine = store.engine, engine.presentsNativePanels,
+          guard !store.htmlFullscreenFillsWindow, let engine = store.engine,
+            engine.presentsNativePanels,
             case .popup(let context) = engine.extensionPanel
           else { return nil }
           return context
@@ -108,7 +110,7 @@ struct BrowserWindow: View {
           }
           .frame(width: leadingWidth)
           page
-            .padding(store.isHTMLFullscreen ? 0 : BrowserChromeLayout.pageCardInset)
+            .padding(store.htmlFullscreenFillsWindow ? 0 : BrowserChromeLayout.pageCardInset)
             .frame(width: pageWidth)
             .offset(x: spaceReduceMotion ? 0 : spacePagerState.offset)
           if let extensionPopup, let engine = store.engine, extensionDrawerWidth > 0 {
@@ -133,7 +135,7 @@ struct BrowserWindow: View {
           value: extensionPopup?.id)
       }
       .padding(.top, titlebarRowOverflow)
-      if !store.isHTMLFullscreen {
+      if !store.htmlFullscreenFillsWindow {
         sidebarLayer
           .frame(
             minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity,
@@ -147,7 +149,7 @@ struct BrowserWindow: View {
       if store.commandIsOpen {
         Color.black.opacity(0.16)
           .ignoresSafeArea()
-          .onTapGesture { store.dismissCommand() }
+          .allowsHitTesting(false)
           .transition(.opacity)
       }
 
@@ -156,12 +158,12 @@ struct BrowserWindow: View {
     .overlay { TabSwitcherPanel(store: store) }
     .overlay { BrowserToastOverlay(message: store.toast, reduceMotion: spaceReduceMotion) }
     .overlay(alignment: .top) {
-      if let tab = store.htmlFullscreenTabID {
+      if store.htmlFullscreenFillsWindow, let tab = store.htmlFullscreenTabID {
         HTMLFullscreenHint(presented: store.htmlFullscreenPresented, exit: store.exitHTMLFullscreen)
           .id(tab)
       }
     }
-    .transaction(value: store.isHTMLFullscreen) {
+    .transaction(value: store.htmlFullscreenFillsWindow) {
       $0.animation = nil
       $0.disablesAnimations = true
     }
@@ -243,9 +245,9 @@ struct BrowserWindow: View {
       }
       if !isOpen && store.pageFind == nil {
         if let privatePage = store.privatePage, let id = store.session.selectedPage?.tab.id {
-          DispatchQueue.main.async { privatePage.focusPage(id) }
+          focusPageAfterCommand(id) { privatePage.focusPage(id) }
         } else if let engine = store.engine, let id = store.session.selectedPage?.tab.id {
-          DispatchQueue.main.async { engine.focusPage(id) }
+          focusPageAfterCommand(id) { engine.focusPage(id) }
         } else {
           pageIsFocused = true
         }
@@ -274,20 +276,20 @@ struct BrowserWindow: View {
   }
 
   private var page: some View {
-    let radius: CGFloat = store.isHTMLFullscreen ? 0 : BrowserChromeLayout.pageCardRadius
+    let radius: CGFloat = store.htmlFullscreenFillsWindow ? 0 : BrowserChromeLayout.pageCardRadius
     return VStack(spacing: 0) {
       if chromePlacement == .pageCard {
         BrowserChromeSurface(store: store, engine: store.engine)
         Divider().opacity(0.4)
       }
-      if !store.isHTMLFullscreen, let find = store.pageFind {
+      if !store.htmlFullscreenFillsWindow, let find = store.pageFind {
         PageFindBar(store: store, state: find)
         Divider().opacity(0.4)
       }
       ZStack {
         Color(nsColor: .textBackgroundColor)
         if let privatePage = store.privatePage, let id = store.session.selectedPage?.tab.id {
-          if !store.isHTMLFullscreen, let split = store.selectedSplit {
+          if !store.htmlFullscreenFillsWindow, let split = store.selectedSplit {
             PrivateSplitPageView(store: store, session: privatePage, split: split)
           } else {
             PrivateInspectorPage(session: privatePage, tabID: id)
@@ -304,7 +306,7 @@ struct BrowserWindow: View {
               .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
           }
         } else if let engine = store.engine, let id = store.session.selectedPage?.tab.id {
-          if !store.isHTMLFullscreen, let split = store.selectedSplit {
+          if !store.htmlFullscreenFillsWindow, let split = store.selectedSplit {
             BrowserSplitPageView(store: store, engine: engine, split: split)
           } else if let failure = store.rendererFailures[id] {
             FailedPageView(store: store, failure: failure)
@@ -405,7 +407,7 @@ struct BrowserWindow: View {
     )
     .overlay(
       RoundedRectangle(cornerRadius: radius)
-        .strokeBorder(.black.opacity(store.isHTMLFullscreen ? 0 : 0.07))
+        .strokeBorder(.black.opacity(store.htmlFullscreenFillsWindow ? 0 : 0.07))
         .allowsHitTesting(false)
     )
   }
@@ -491,6 +493,7 @@ struct BrowserWindow: View {
     let anchor = UnitPoint(
       x: centerX / max(size.width, 1), y: frame.midY / max(size.height, 1))
     return CommandPanel(store: store, resultsHeight: resultsHeight)
+      .background { CommandPanelClickMonitor(store: store) }
       .frame(width: frame.width)
       .fixedSize(horizontal: false, vertical: true)
       .position(x: centerX, y: frame.midY)
@@ -500,12 +503,21 @@ struct BrowserWindow: View {
       .transition(.scale(scale: 0.94, anchor: anchor).combined(with: .opacity))
   }
 
+  /// Gives the page the keyboard, unless the click that closed the panel went to the developer
+  /// tools docked beside it.
+  private func focusPageAfterCommand(_ id: UUID, focus: @escaping @MainActor () -> Void) {
+    DispatchQueue.main.async {
+      guard !ChromiumPageContainerView.dockedToolsHaveKeyboard(for: id) else { return }
+      focus()
+    }
+  }
+
   private func dismissLibraryDrawerAndFocusPage() {
     store.closeLibraryDrawer()
     if let privatePage = store.privatePage, let id = store.session.selectedPage?.tab.id {
       privatePage.focusPage(id)
     } else if let engine = store.engine, let id = store.session.selectedPage?.tab.id {
-      engine.runtime.focusTabID(id.uuidString)
+      engine.focusPage(id)
     } else {
       pageIsFocused = true
     }
@@ -618,6 +630,38 @@ struct HTMLFullscreenHint: View {
       do { try await Task.sleep(for: .seconds(4)) } catch { return }
       visible = false
     }
+  }
+}
+
+/// The hint for a page in its own window. The page leaves fullscreen before that window closes.
+struct PageWindowFullscreenHint: View {
+  let store: BrowserStore
+
+  var body: some View {
+    if let tab = store.htmlFullscreenTabID {
+      HTMLFullscreenHint(presented: store.htmlFullscreenPresented, exit: store.exitHTMLFullscreen)
+        .id(tab)
+        .shellLocalization()
+    }
+  }
+}
+
+/// Where the page of this window was before it went to its own fullscreen window.
+struct PageInFullscreenPlaceholder: View {
+  let exit: () -> Void
+
+  var body: some View {
+    VStack(spacing: 14) {
+      Image(systemName: "arrow.up.left.and.arrow.down.right")
+        .font(.system(size: 28, weight: .light))
+        .foregroundStyle(.secondary)
+        .accessibilityHidden(true)
+      ShellL10n.text("This page is in full screen")
+        .font(.title3)
+      Button(ShellL10n.string("Exit Full Screen"), action: exit)
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .background(Color(nsColor: .textBackgroundColor))
   }
 }
 

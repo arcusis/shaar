@@ -13,6 +13,8 @@
     /// What is saved could be changed by another program.
     case permissionsEndWithShaar
     case profileIsOff
+    /// The user said something else before this could be saved.
+    case takenBack
   }
 
   /// In which profiles AI control is on, what agents may do there, and which ones the user stopped.
@@ -25,12 +27,18 @@
       var untilQuit: [AgentApproval] = []
       /// Changes that count already, in the order in which the user made them.
       var unsaved: [AgentControlChange] = []
+      /// What the user allowed and what is not saved yet. A later no removes it here.
+      var waiting: [UUID: AgentControlChange] = [:]
       /// What this copy of Shaar wrote last, and what the user took away with it.
       var lastWrite: (entry: AgentControlEntry, changes: [AgentControlChange])?
+      /// Whether the last no was saved without the lock, so that another copy could have written
+      /// over it since.
+      var wasWithoutLock = false
       /// Whether this copy of Shaar left or found a mark that something was not saved.
       var hasMark = false
 
-      var hasUnsavedDecision: Bool { unsaved.contains(where: \.isDecision) }
+      /// Also `true` if nobody has looked yet whether it is really saved.
+      var hasUnsavedDecision: Bool { wasWithoutLock || unsaved.contains(where: \.isDecision) }
 
       func isOn(in profileID: UUID) -> Bool {
         turnedOn(in: profileID) != nil
@@ -47,6 +55,30 @@
         untilQuit.removeAll {
           new.turnedOn(in: $0.profileID) != old.turnedOn(in: $0.profileID)
         }
+      }
+
+      func hasHigher(than approval: AgentApproval) -> Bool {
+        (entry.approvals + untilQuit).contains {
+          $0.key == approval.key && !approval.level.satisfies($0.level)
+        }
+      }
+
+      /// The user says no now.
+      mutating func say(no: AgentControlChange) {
+        waiting = waiting.filter { !no.takesBack($0.value) }
+        takeAway(no)
+      }
+
+      /// The user says yes now. It counts only once it is saved. A lower permission is also a no:
+      /// the higher one ends at once.
+      mutating func say(yes: AgentControlChange) -> UUID {
+        if case .allow(let approval) = yes, hasHigher(than: approval) {
+          takeAway(.forget(approval.key))
+        }
+        waiting = waiting.filter { !yes.takesBack($0.value) }
+        let id = UUID()
+        waiting[id] = yes
+        return id
       }
 
       /// It counts at once, whatever becomes of saving it.
@@ -91,7 +123,7 @@
 
     /// Reads the entry again and saves what could not be saved before.
     func reload() {
-      turn.withLock { _ in try? save(nil) }
+      turn.withLock { _ in try? save() }
     }
 
     /// Replaces a damaged entry. Call this only if the user asked for it: the saved stops are lost
@@ -99,12 +131,21 @@
     func startAgain() throws {
       try turn.withLock { _ in
         do {
-          try save(nil)
+          try save()
         } catch AgentControlProblem.damaged {
           let lock = try vault.lock()
           defer { try? lock.close() }
-          try memory.withLock { try replaceDamagedEntry(in: &$0) }
+          try memory.withLock { try replaceEntryIfStillDamaged(in: &$0) }
         }
+      }
+    }
+
+    /// Another copy of Shaar could have started again before the lock was free.
+    private func replaceEntryIfStillDamaged(in memory: inout Memory) throws {
+      do {
+        _ = try finish(nil, in: &memory, mayWrite: true)
+      } catch AgentControlProblem.damaged {
+        try replaceDamagedEntry(in: &memory)
       }
     }
 
@@ -119,7 +160,7 @@
         throw problem
       }
       try? earlierPlace?.remove()
-      memory = Memory(entry: entry, hasMark: memory.hasMark)
+      memory = Memory(entry: entry, waiting: memory.waiting, hasMark: memory.hasMark)
       try removeMark(in: &memory)
     }
 
@@ -180,22 +221,22 @@
       guard !lasts || keepsPermissions else {
         throw AgentControlStoreError.permissionsEndWithShaar
       }
-      try turn.withLock { _ in try allowInTurn(approval, lasts: lasts) }
+      try inTurn(.allow(approval)) { try allowInTurn(approval, lasts: lasts, id: $0) }
     }
 
-    private func allowInTurn(_ approval: AgentApproval, lasts: Bool) throws {
-      let (turnedOn, isLower) = memory.withLock { memory in
-        let earlier = (memory.entry.approvals + memory.untilQuit).filter { $0.key == approval.key }
-        return (
-          memory.turnedOn(in: approval.profileID),
-          earlier.contains { !approval.level.satisfies($0.level) }
-        )
+    private func allowInTurn(_ approval: AgentApproval, lasts: Bool, id: UUID) throws {
+      let turnedOn = try memory.withLock { memory in
+        try Self.requireWaiting(id, in: memory)
+        guard let turnedOn = memory.turnedOn(in: approval.profileID) else {
+          throw AgentControlStoreError.profileIsOff
+        }
+        // Another copy of Shaar could have saved a higher permission meanwhile.
+        if !lasts || memory.hasHigher(than: approval) { memory.takeAway(.forget(approval.key)) }
+        return turnedOn
       }
-      guard let turnedOn else { throw AgentControlStoreError.profileIsOff }
-      // A lower permission is a no: the higher one ends even if the new one cannot be saved.
-      if isLower || !lasts { try save(.forget(approval.key)) }
-      if lasts { try save(.allow(approval)) }
+      try save(yes: lasts ? id : nil)
       try memory.withLock { memory in
+        try Self.requireWaiting(id, in: memory)
         // Somebody could have turned the profile off a moment ago, also in another copy of Shaar.
         guard memory.turnedOn(in: approval.profileID) == turnedOn else {
           throw AgentControlStoreError.profileIsOff
@@ -238,36 +279,66 @@
         memory.withLock { $0.takeAway(change) }
         // If this cannot be saved at once, the next change saves it. The program would otherwise
         // decide how long the user waits.
-        _ = turn.withLockIfAvailable { _ in try? save(change, patience: .zero) }
+        _ = turn.withLockIfAvailable { _ in try? save(patience: .zero) }
       }
       return !stops.isEmpty
     }
 
     // MARK: - Saving
 
-    /// A no counts at once. In its turn it is applied again, because a yes that the user gave
-    /// before it could have been saved meanwhile.
+    /// A no counts at once, a yes once it is saved.
     private func change(_ change: AgentControlChange) throws {
-      if change.onlyTakesAway { memory.withLock { $0.takeAway(change) } }
-      try turn.withLock { _ in try save(change) }
+      if change.onlyTakesAway {
+        memory.withLock { $0.say(no: change) }
+        try turn.withLock { _ in try save() }
+      } else {
+        try inTurn(change) { id in
+          try save(yes: id)
+          try memory.withLock { try Self.requireWaiting(id, in: $0) }
+        }
+      }
     }
 
-    /// Waits for other copies of Shaar. Call this only in turn.
-    private func save(
-      _ change: AgentControlChange?, patience: Duration = .milliseconds(500)
-    ) throws {
-      let isYes = change?.onlyTakesAway == false
+    private func inTurn(_ yes: AgentControlChange, _ body: (UUID) throws -> Void) throws {
+      let id = memory.withLock { $0.say(yes: yes) }
+      defer { memory.withLock { _ = $0.waiting.removeValue(forKey: id) } }
+      try turn.withLock { _ in try body(id) }
+    }
+
+    private static func requireWaiting(_ id: UUID, in memory: Memory) throws {
+      guard memory.waiting[id] != nil else { throw AgentControlStoreError.takenBack }
+    }
+
+    private func isWaiting(_ yes: UUID?) -> Bool {
+      memory.withLock { memory in yes.flatMap { memory.waiting[$0] } != nil }
+    }
+
+    /// Saves every no that is not saved yet, and one yes if the user did not take it back. Waits
+    /// for other copies of Shaar. Call this only in turn.
+    private func save(yes: UUID? = nil, patience: Duration = .milliseconds(500)) throws {
       // A no that was never saved comes before the next yes.
-      if isYes, memory.withLock(\.hasMark) { try save(nil) }
-      if let change, !isYes { memory.withLock { $0.takeAway(change) } }
+      if isWaiting(yes), memory.withLock({ $0.hasMark || $0.hasUnsavedDecision }) { try save() }
       do {
-        if try memory.withLock({ try finish(change, in: &$0, mayWrite: false) }) { return }
+        // Another copy that has the lock could still write over what was saved without it.
+        let isDone = try memory.withLock {
+          try !$0.wasWithoutLock && finish(yes, in: &$0, mayWrite: false)
+        }
+        if isDone { return }
         let lock = Result { () throws(AgentControlProblem) in try vault.lock(patience: patience) }
         defer { try? lock.get().close() }
-        // Another program could hold the lock so that a no is not saved. So a no does without it.
-        if isYes || !hasUnsavedChanges { _ = try lock.get() }
-        // Another copy of Shaar could have saved something before the lock was free.
-        _ = try memory.withLock { try finish(change, in: &$0, mayWrite: true) }
+        // Another program could hold the lock so that a no is not saved. So a no does without it,
+        // but only when the user says it, and not each time an agent asks.
+        let mayDoWithout = !isWaiting(yes) && hasUnsavedChanges && patience > .zero
+        if !mayDoWithout { _ = try lock.get() }
+        try memory.withLock { memory in
+          // Another copy of Shaar could have saved something before the lock was free.
+          _ = try finish(yes, in: &memory, mayWrite: true)
+          guard case .failure = lock else { return }
+          // The next look at the entry shows whether it is still there. Until then Settings says
+          // that it could not be saved, and everything is off if Shaar quits.
+          memory.wasWithoutLock = true
+          leaveMark(in: &memory)
+        }
       } catch {
         memory.withLock { leaveMark(in: &$0) }
         throw error
@@ -276,8 +347,9 @@
 
     /// `false` if something has to be written first.
     private func finish(
-      _ change: AgentControlChange?, in memory: inout Memory, mayWrite: Bool
+      _ yes: UUID?, in memory: inout Memory, mayWrite: Bool
     ) throws -> Bool {
+      let change = yes.flatMap { memory.waiting[$0] }
       var (saved, entry) = try next(after: change, in: &memory)
       if saved == nil ? !entry.isEmpty : entry != saved {
         guard mayWrite else { return false }
@@ -288,6 +360,7 @@
       }
       memory.accept(entry)
       memory.unsaved = []
+      memory.wasWithoutLock = false
       try? earlierPlace?.remove()
       if case .allow(let approval) = change {
         memory.untilQuit.removeAll { $0.key == approval.key }
@@ -316,13 +389,14 @@
 
     /// What is saved now, and what should be.
     private func next(
-      after change: AgentControlChange?, in memory: inout Memory
+      after yes: AgentControlChange?, in memory: inout Memory
     ) throws(AgentControlProblem) -> (saved: AgentControlEntry?, entry: AgentControlEntry) {
       do {
         let saved = try read(notOlderThan: memory.entry)
         // The same number with other content: another copy of Shaar wrote over what this one saved.
-        if let saved, let last = memory.lastWrite, saved.number == last.entry.number,
-          saved != last.entry
+        // Without the lock that can be true of a later number as well.
+        if let saved, let last = memory.lastWrite, saved != last.entry,
+          memory.wasWithoutLock || saved.number == last.entry.number
         {
           memory.unsaved = last.changes + memory.unsaved
           memory.lastWrite = nil
@@ -336,7 +410,7 @@
           memory.accept(entry)
         }
         memory.problem = nil
-        if let change, !change.onlyTakesAway { entry.apply(change) }
+        if let yes { entry.apply(yes) }
         return (saved, entry)
       } catch {
         memory.problem = error

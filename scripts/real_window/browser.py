@@ -1,0 +1,406 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""The shipping app, driven the way a person drives it."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+import contextlib
+import os
+from pathlib import Path
+import plistlib
+import shutil
+import signal
+import subprocess
+import time
+
+from desktop import Desktop, center, same_frame, wait_until, walk
+from site_server import Site
+
+
+TOOLTIP_LAYER = 103
+TEXT_ATTRIBUTES = ("title", "label", "value", "identifier")
+
+
+class BrowserError(RuntimeError):
+    """The app did not reach the state a scenario needs to start."""
+
+
+class AddressLost(BrowserError):
+    """The address panel is open, but the typed address is not in it."""
+
+
+class Browser:
+    def __init__(self, app: Path, desktop: Desktop, site: Site):
+        self.app, self.desktop, self.site = app, desktop, site
+        self.info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+        self.pid = 0
+        self.window_id: int | None = None  # The window to drive; None means the largest one.
+        self.hidden_settings: tuple[str, ...] = ()  # Settings without a switch in the app, on in every new profile.
+        self.ignored_clicks: list[dict] = []
+        self.setup_clicks: list[dict] = []  # The clicks on Skip Setup in this scenario.
+        self.counted_clicks: list[dict] = []  # Every first click on Skip Setup, from the start of the job.
+
+    # Life cycle
+
+    def pids(self) -> list[int]:
+        return list(self.desktop.call("pid", self.info["CFBundleIdentifier"]) or [])
+
+    def running(self) -> int:
+        return (self.pids() or [0])[0]
+
+    def data_directories(self) -> list[Path]:
+        library = Path.home() / "Library"
+        identifier = self.info["CFBundleIdentifier"]
+        return [library / "Application Support" / "Arcusis Browser", library / "Caches" / self.info["CFBundleName"],
+                library / "Caches" / identifier, library / "HTTPStorages" / identifier]
+
+    def reset_profile(self) -> None:
+        """Deletes the app's data. Only a disposable runner may do this."""
+        if os.environ.get("GITHUB_ACTIONS") != "true":
+            raise BrowserError("The profile is only reset on a GitHub Actions runner")
+        if self.running():
+            raise BrowserError("The app still runs")
+        self.window_id = None
+        for directory in self.data_directories():
+            shutil.rmtree(directory, ignore_errors=True)
+        subprocess.run(["defaults", "delete", self.info["CFBundleIdentifier"]], capture_output=True)
+        for name in self.hidden_settings:
+            subprocess.run(["defaults", "write", self.info["CFBundleIdentifier"], name, "-bool", "YES"], check=True)
+
+    def knows_setting(self, name: str) -> bool:
+        """Whether this build has the hidden setting. An older one ignores it without a word."""
+        return name.encode() in (self.app / "Contents/MacOS" / self.info["CFBundleExecutable"]).read_bytes()
+
+    def launch(self, start: Callable[[], object] | None = None) -> None:
+        """Starts the app as Finder does, or in the given way, and waits for its window."""
+        self.window_id = None
+        if start:
+            start()
+        else:
+            subprocess.run(["open", "-a", self.app], check=True)
+        self.pid = wait_until(self.running, 30)
+        if not self.pid or not wait_until(self.window, 60):
+            raise BrowserError("The app showed no window")
+        time.sleep(2)
+
+    def quit(self, require_frontmost: bool = True) -> bool:
+        if require_frontmost and self.desktop.session()["frontmostPID"] != self.pid:
+            return False
+        self.desktop.key("q", "cmd")
+        stopped = wait_until(lambda: not self.running(), 20)
+        return bool(stopped)
+
+    def start_clean(self) -> None:
+        """A new profile after a failed check, whatever state the app was left in.
+
+        A failed fullscreen can leave the app without the keyboard, so it no longer hears Command-Q.
+        """
+        if self.running():
+            self.bring_to_front()
+            if not self.quit():
+                self.stop()
+        self.reset_profile()
+        self.launch()
+        self.skip_first_run()
+
+    def stop(self) -> None:
+        """Ends an app that does not quit. Only its own processes, never by name."""
+        for pid in self.pids():
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
+        if not wait_until(lambda: not self.running(), 20):
+            raise BrowserError("The app could not be stopped, so the next scenario cannot start clean")
+
+    # Windows and controls
+
+    def windows(self) -> list[dict]:
+        return [item for item in self.desktop.windows(self.pid) if item["alpha"] > 0]
+
+    def all_windows(self) -> list[dict]:
+        """The app's windows on every Space, also those that are not on the screen."""
+        return [item for item in self.desktop.call("windows", "everywhere") if item["pid"] == self.pid]
+
+    def floating_windows(self) -> list[dict]:
+        """Windows above the ordinary ones, such as picture-in-picture. Tooltips do not count."""
+        return [item for item in self.windows() if item["layer"] not in (0, TOOLTIP_LAYER)]
+
+    def ordinary_windows(self) -> list[dict]:
+        """The app's windows without floating ones and tooltips, front to back."""
+        return [item for item in self.windows() if item["layer"] == 0]
+
+    def large_windows(self) -> list[dict]:
+        """The ordinary windows that can be a browser window, without alerts and small panels."""
+        return [item for item in self.ordinary_windows()
+                if item["frame"]["width"] > 200 and item["frame"]["height"] > 150]
+
+    def window(self) -> dict | None:
+        """The chosen window, or the app's largest ordinary one."""
+        ordinary = self.ordinary_windows()
+        if self.window_id:
+            return next((item for item in ordinary if item["id"] == self.window_id), None)
+        return max(ordinary, key=lambda item: item["frame"]["width"] * item["frame"]["height"], default=None)
+
+    def keyboard_window(self) -> dict | None:
+        """The app's window that has the keyboard, as macOS describes it."""
+        return self.desktop.call("keyboard-window", self.pid)
+
+    def keyboard_state(self) -> dict:
+        """Which app is active and which of this app's windows has the keyboard, as macOS sees it."""
+        return self.desktop.call("keyboard-state", self.pid)
+
+    def has_keyboard(self) -> bool:
+        """Whether the app is active and its browser window, not a floating one, has the keyboard."""
+        return self._window_has_keyboard(self.window())
+
+    def _window_has_keyboard(self, window: dict | None) -> bool:
+        focused = self.keyboard_window()
+        return bool(window and focused and "frame" in focused and same_frame(window["frame"], focused["frame"])
+                    and self.desktop.session()["frontmostPID"] == self.pid)
+
+    def window_is_front(self, window_id: int) -> bool:
+        """Whether exactly this window is the app's front one and has the keyboard."""
+        front = next(iter(self.ordinary_windows()), None)
+        return bool(front and front["id"] == window_id and self._window_has_keyboard(front))
+
+    def bring_window_forward(self, window_id: int) -> bool:
+        """Puts exactly this window in front with the keyboard. Clicks nothing: a click can miss a covered window."""
+        if self.window_is_front(window_id):
+            return True
+        window = next((item for item in self.ordinary_windows() if item["id"] == window_id), None)
+        if not window:
+            return False
+        self.bring_to_front()
+        self.desktop.raise_window(self.pid, window["frame"])
+        return bool(wait_until(lambda: self.window_is_front(window_id), 3))
+
+    def close_window(self, window_id: int) -> bool:
+        """Closes exactly this window with Command-W. Presses nothing unless it is in front."""
+        if not self.bring_window_forward(window_id):
+            return False
+        self.desktop.key("w", "cmd")
+        return bool(wait_until(lambda: all(item["id"] != window_id for item in self.windows()), 6))
+
+    @staticmethod
+    def _visible_nodes(node: dict):
+        if node.get("role") == "AXMenuBar":
+            return
+        yield node
+        for child in node.get("children", []):
+            yield from Browser._visible_nodes(child)
+
+    def element(self, text: str) -> dict | None:
+        """The first visible control outside the menu bar that carries exactly this text or identifier."""
+        for node in self._visible_nodes(self.desktop.tree(self.pid)):
+            frame = node.get("frame")
+            if frame and frame.get("width", 0) > 0 and frame.get("height", 0) > 0 \
+                    and text in (node.get(key) for key in TEXT_ATTRIBUTES):
+                return node
+        return None
+
+    def elements(self, identifier_prefix: str) -> list[dict]:
+        return [node for node in walk(self.desktop.tree(self.pid))
+                if node.get("identifier", "").startswith(identifier_prefix)]
+
+    def keyboard_path(self) -> list[str]:
+        """Which elements say that they have the keyboard, from the window inwards."""
+        focused = [node for node in walk(self.desktop.tree(self.pid)) if node.get("focused")]
+        return [" ".join(filter(None, (node.get("role"), node.get("identifier") or node.get("title"))))
+                for node in focused]
+
+    def control(self, text: str, timeout: float = 10) -> dict:
+        node = wait_until(lambda: self.element(text), timeout)
+        if not node:
+            raise BrowserError(f"No control named {text!r}")
+        return node
+
+    def click_control(self, text: str, timeout: float = 10) -> None:
+        self.desktop.click(*center(self.control(text, timeout)["frame"]))
+
+    def open_window(self, modifiers: str) -> None:
+        """Opens a window with Command-N plus these modifiers, and drives it from now on."""
+        before = {item["id"] for item in self.windows()}
+        self.desktop.key("n", modifiers)
+        opened = wait_until(lambda: [item for item in self.windows()
+                                     if item["id"] not in before and item["layer"] == 0], 10)
+        if not opened:
+            raise BrowserError(f"{modifiers} and N opened no window")
+        time.sleep(1)
+        self.window_id = opened[0]["id"]
+
+    def first_run_closes(self) -> bool:
+        place = center(self.control("Skip Setup")["frame"])
+        click = self.desktop.counted_click("Skip Setup", *place)
+        closed = bool(wait_until(lambda: not self.element("Skip Setup"), 10))
+        noted = {**click, "worked": closed, "received": closed or self.desktop.received(click)}
+        self.counted_clicks.append(noted)
+        self.setup_clicks.append(noted)
+        return closed
+
+    def click_empty_desktop(self) -> None:
+        """A click that no app needs, before the app starts for the first time."""
+        screen = self.desktop.screen()
+        place = screen["width"] / 4, screen["height"] / 2
+        self.counted_clicks.append(self.desktop.counted_click("desktop", *place))
+
+    def skip_first_run(self) -> None:
+        """Leaves first-run setup. A click that does nothing is kept in `ignored_clicks`, then repeated once.
+
+        On some cold starts the hosted Mac loses the first click. run.py judges it by what macOS counted.
+        """
+        if not self.first_run_closes():
+            self.ignored_clicks.append({"control": "Skip Setup", "buttonDown": self.desktop.button_down(),
+                                        "stacks": self.desktop.stacks(self.pid).splitlines()})
+            self.desktop.release()
+            time.sleep(1)
+            if self.element("Skip Setup") and not self.first_run_closes():
+                raise BrowserError("The first-run window did not close")
+        time.sleep(1)
+
+    # Pages
+
+    def enter_address(self, url: str, shortcut: str = "t", verify: bool = True) -> None:
+        """Opens a new tab (t) or replaces the current page (l) through the command panel."""
+        self.desktop.key(shortcut, "cmd")
+        if not wait_until(lambda: self.element("command-search"), 10):
+            raise BrowserError("The address field did not open")
+        self.type_address(url, verify)
+
+    def type_address(self, url: str, verify: bool = True) -> None:
+        """Types into the open command panel and presses Return."""
+        self.desktop.type(url)
+        if verify:
+            matched = wait_until(lambda: (self.element("command-search") or {}).get("value") == url, 2)
+            if not matched:
+                got = (self.element("command-search") or {}).get("value")
+                raise AddressLost(f"command-search has {got!r}, expected {url!r}. Keyboard: {self.keyboard_path()}")
+        else:
+            time.sleep(0.3)
+        self.desktop.key("return")
+
+    def open(self, path: str, page: str, shortcut: str = "t") -> dict:
+        """Opens a test page and waits until it reports."""
+        started = time.monotonic()
+        self.enter_address(self.site.origin + path, shortcut)
+        return self.loaded_state(page, started)
+
+    def open_after_lost_address(self, path: str, page: str) -> dict:
+        """What a person does when the open panel took no typing: clicks its field and types again."""
+        started = time.monotonic()
+        self.click_control("command-search")
+        self.desktop.key("a", "cmd")
+        self.type_address(self.site.origin + path)
+        return self.loaded_state(page, started)
+
+    def loaded_state(self, page: str, started: float) -> dict:
+        loaded = self.site.wait(page, "load", since=started, timeout=20)
+        if not loaded:
+            raise BrowserError(f"{page} did not load")
+        time.sleep(1)
+        return loaded["state"]
+
+    def origin(self, page: str, around: tuple[float, float]) -> tuple[float, float] | None:
+        """Where the page's top-left corner is on screen.
+
+        Found by moving the real mouse to two distinct points over the page and checking that both
+        yield the same screen-to-page offset, so a stale intermediate mousemove cannot mislead.
+        """
+        previous: tuple[float, float] | None = None
+        for step in range(5):
+            x, y = around[0] + 7 * step, around[1] + 5 * step
+            self.desktop.move(x, y)
+            settled = time.monotonic()
+            self.desktop.move(x + 1, y)
+            moved = self.site.wait(page, "mousemove", since=settled, timeout=0.6)
+            if not moved:
+                continue
+            time.sleep(0.1)
+            latest = self.site.events(page, "mousemove", since=settled)[-1]["data"]
+            candidate = (round(x + 1 - latest["x"], 1), round(y - latest["y"], 1))
+            if previous and max(abs(candidate[0] - previous[0]), abs(candidate[1] - previous[1])) <= 2:
+                return candidate
+            previous = candidate
+        return previous
+
+    def box(self, page: str, name: str, host: str | None = None) -> dict:
+        """An element's frame on screen. For an embedded page, host is the page around it."""
+        window = self.window()
+        if not window:
+            raise BrowserError("The app has no window")
+        frame = window["frame"]
+        origin = self.origin(page, center(frame))
+        if not origin and host:
+            origin = self.origin(page, center(self.box(host, "embed")))
+        if not origin:  # The middle can belong to an embedded page; the right edge does not.
+            origin = self.origin(page, (frame["x"] + frame["width"] - 60, center(frame)[1]))
+        state = self.site.state(page)
+        if not origin or not state or name not in state["boxes"]:
+            raise BrowserError(f"{page} does not show {name} under the mouse")
+        local = state["boxes"][name]
+        return {**local, "x": local["x"] + origin[0], "y": local["y"] + origin[1]}
+
+    def click_in(self, window: dict, page: str, name: str) -> None:
+        """A real click on the element in exactly this window, whichever one is larger."""
+        origin, state = self.origin(page, center(window["frame"])), self.site.state(page)
+        if not origin or not state:
+            raise BrowserError(f"{page} does not answer the mouse")
+        x, y = center(state["boxes"][name])
+        self.desktop.click(origin[0] + x, origin[1] + y)
+        time.sleep(0.3)
+
+    def bring_to_front(self) -> None:
+        """Makes the app active again when macOS gave that place to another one, such as Finder."""
+        if self.desktop.session()["frontmostPID"] == self.pid:
+            return
+        subprocess.run(["open", "-a", self.app], check=True)
+        wait_until(lambda: self.desktop.session()["frontmostPID"] == self.pid, 5)
+
+    def shown_address(self) -> str:
+        """The address in the toolbar."""
+        return next(iter(self.elements("browser.chrome.address")), {}).get("label", "")
+
+    def close_address_field(self) -> bool:
+        """Closes the command panel. The first Escape can clear its text only; a click beside it closes it too."""
+        for _ in range(2):
+            self.desktop.key("escape")
+            if wait_until(lambda: not self.element("command-search"), 2):
+                return True
+        self.give_keyboard_back()
+        return bool(wait_until(lambda: not self.element("command-search"), 2))
+
+    def address_field_opens(self) -> bool:
+        """Whether Command-L reaches the browser window. Closes the field again."""
+        if self.element("command-search") and not self.close_address_field():
+            raise BrowserError("The address field was already open and did not close")
+        self.desktop.key("l", "cmd")
+        opened = bool(wait_until(lambda: self.element("command-search"), 4))
+        if opened and not self.close_address_field():
+            raise BrowserError("The address field did not close")
+        return opened
+
+    def give_keyboard_back(self) -> None:
+        """Brings the browser window back after a case, whatever took the keyboard from it.
+
+        Only for cleaning up: check the keyboard first, or a lost keyboard goes unseen.
+        """
+        self.bring_to_front()
+        window = self.window()
+        if not window:
+            raise BrowserError("The app has no window")
+        frame = window["frame"]
+        self.desktop.click(frame["x"] + frame["width"] - 40, frame["y"] + frame["height"] / 2)
+        time.sleep(0.5)
+
+    def close_tab(self) -> None:
+        self.desktop.key("w", "cmd")
+        time.sleep(1)
+
+    def click_page(self, page: str, name: str, host: str | None = None) -> float:
+        """A real click on the element. Returns when it was made."""
+        position = center(self.box(page, name, host))
+        time.sleep(0.3)
+        started = time.monotonic()
+        self.desktop.click(*position)
+        return started

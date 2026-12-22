@@ -40,9 +40,11 @@ public enum PinnedSidebarItem: Identifiable, Equatable, Sendable {
   public var id: String {
     switch self {
     case .folder(let folder, _): "folder-\(folder.id)"
-    case .tab(let tab, _): "tab-\(tab.id)"
+    case .tab(let tab, _): Self.id(ofTab: tab.id)
     }
   }
+
+  public static func id(ofTab tabID: UUID) -> String { "tab-\(tabID)" }
 }
 
 public struct BrowserSidebarItemSections: Equatable, Sendable {

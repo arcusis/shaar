@@ -22,18 +22,28 @@ enum BrowserSettingsAppearance {
 @MainActor
 enum SettingsHistory {
   static func clear(runtime: ARCChromiumRuntime, profileID: UUID) async throws {
+    if runtime.clearsWholeHistory {
+      try await runtime.clearHistory(forProfileID: profileID.uuidString)
+    } else {
+      try await clearPageByPage(runtime: runtime, profileID: profileID)
+    }
+  }
+
+  /// An engine before 71 deletes web addresses only. If anything else remains, the history is not clear.
+  private static func clearPageByPage(runtime: ARCChromiumRuntime, profileID: UUID) async throws {
     var previous: Set<String>?
     while true {
       let rows = try await runtime.history(forProfileID: profileID.uuidString, limit: 500)
       guard !rows.isEmpty else { return }
-      let urls = try rows.map { row -> String in
-        guard let url = row["url"] as? String, !url.isEmpty else {
+      let addresses = try rows.map { row -> String in
+        guard let address = row["u"] as? String, !address.isEmpty else {
           throw CocoaError(.coderInvalidValue)
         }
-        return url
+        return address
       }
-      let batch = Set(urls)
-      guard batch != previous else { throw CocoaError(.fileWriteUnknown) }
+      let batch = Set(
+        addresses.filter { ["http", "https"].contains(URL(string: $0)?.scheme?.lowercased()) })
+      guard !batch.isEmpty, batch != previous else { throw CocoaError(.fileWriteUnknown) }
       previous = batch
       for url in batch {
         try await runtime.deleteHistoryURL(url, profileID: profileID.uuidString)

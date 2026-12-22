@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "base/functional/bind.h"
+#include "base/functional/callback_helpers.h"
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
 #include "base/memory/raw_ptr.h"
@@ -320,6 +321,44 @@ shaar_error_code Query(HistoryContext *registry, shaar_scope scope,
   return SHAAR_OK;
 }
 
+// Deletes every visit of the profile, also the ones that Query does not list,
+// such as pages that answered with a 404. Downloads have a table of their own
+// and stay.
+shaar_error_code DeleteAll(HistoryContext *registry, shaar_scope scope,
+                           ReplyContext request,
+                           shaar_error *immediate_error) {
+  if (!ResolveProfile(registry, scope, immediate_error))
+    return ErrorCodeOr(immediate_error, SHAAR_NOT_FOUND);
+  history::HistoryService *service =
+      ResolveHistory(registry, scope.profile, immediate_error);
+  if (!service)
+    return ErrorCodeOr(immediate_error, SHAAR_NOT_READY);
+  auto tracker = std::make_shared<base::CancelableTaskTracker>();
+  service->ExpireHistoryBetween(
+      /*restrict_urls=*/{}, /*restrict_app_id=*/std::nullopt, base::Time(),
+      base::Time::Max(), /*user_initiated=*/true, base::DoNothing(),
+      tracker.get());
+  // Queued directly behind the deletion, so no new visit can come between.
+  service->GetHistoryCount(
+      base::Time(), base::Time::Max(),
+      history::VisitQuery404sPolicy::kInclude404s,
+      base::BindOnce(
+          [](ReplyContext request,
+             std::shared_ptr<base::CancelableTaskTracker> tracker,
+             history::HistoryCountResult left) {
+        (void)tracker;
+        if (!left.success || left.count != 0) {
+          ReplyError(request, SHAAR_IO_ERROR,
+                     "history deletion could not be confirmed");
+          return;
+        }
+        Reply(request, SHAAR_OK,
+              base::DictValue().Set("schemaVersion", 1).Set("all", true));
+      }, request, tracker),
+      tracker.get());
+  return SHAAR_OK;
+}
+
 shaar_error_code Delete(HistoryContext *registry, shaar_scope scope,
                         shaar_bytes bytes, shaar_request_id request_id,
                         shaar_reply_fn reply, void *context,
@@ -330,9 +369,16 @@ shaar_error_code Delete(HistoryContext *registry, shaar_scope scope,
     return status;
   auto args = ParseArguments(bytes);
   if (!args || !HasVersionOne(*args) ||
-      !HasOnlyKeys(*args, {"schemaVersion", "urls"})) {
+      !HasOnlyKeys(*args, {"schemaVersion", "urls", "all"})) {
     return Fail(immediate_error, SHAAR_INVALID_ARGUMENT,
                 "invalid history delete schema");
+  }
+  if (args->Find("all")) {
+    if (args->FindBool("all") != true || args->Find("urls")) {
+      return Fail(immediate_error, SHAAR_INVALID_ARGUMENT,
+                  "invalid history delete schema");
+    }
+    return DeleteAll(registry, scope, request, immediate_error);
   }
   const base::ListValue *values = args->FindList("urls");
   if (!values || values->empty() || values->size() > kMaximumDeleteURLs) {
@@ -347,7 +393,8 @@ shaar_error_code Delete(HistoryContext *registry, shaar_scope scope,
                   "history URL must be a string");
     }
     GURL url(value.GetString());
-    if (!IsWebURL(url) || !seen.emplace(url.spec(), true).second) {
+    // Query returns every scheme, so everything it returns can be deleted.
+    if (!url.is_valid() || !seen.emplace(url.spec(), true).second) {
       return Fail(immediate_error, SHAAR_INVALID_ARGUMENT,
                   "invalid or duplicate history URL");
     }

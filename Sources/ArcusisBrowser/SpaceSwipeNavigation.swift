@@ -100,6 +100,8 @@ final class SpaceSwipeWindowMonitor {
   private var gestureActive = false
   private var consumeMomentum = false
   private var rejected = false
+  /// How far the fingers went before the gesture was taken for a swipe or left to the list.
+  private var undecidedTravel = CGSize.zero
   private var monitor: Any?
   private var closeObserver: NSObjectProtocol?
   private lazy var ownership = SpaceSwipeMonitorOwnership(
@@ -220,6 +222,7 @@ final class SpaceSwipeWindowMonitor {
       gestureActive = true
       consumeMomentum = false
       rejected = false
+      undecidedTravel = .zero
       pager.begin()
     }
     if !event.momentumPhase.isEmpty {
@@ -255,19 +258,25 @@ final class SpaceSwipeWindowMonitor {
       rejected = true
       return event
     }
+    var deltaX = event.scrollingDeltaX
     if !tracking {
-      guard abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY), event.scrollingDeltaX != 0
-      else {
-        if event.scrollingDeltaY != 0 { rejected = true }
+      undecidedTravel.width += event.scrollingDeltaX
+      undecidedTravel.height += event.scrollingDeltaY
+      switch SpaceSwipeNavigationDecision.direction(of: undecidedTravel) {
+      case nil: return event
+      case .vertical:
+        rejected = true
         return event
+      case .horizontal:
+        tracking = true
+        deltaX = undecidedTravel.width
       }
-      tracking = true
     }
     let index =
       store.session.spaces.firstIndex(where: { $0.id == store.session.selectedSpaceID }) ?? 0
     pager.move(
       delta: SpacePagerDecision.logicalDelta(
-        event.scrollingDeltaX, isRightToLeft: view.isRightToLeft),
+        deltaX, isRightToLeft: view.isRightToLeft),
       timestamp: event.timestamp, index: index,
       count: store.session.spaces.count)
     return nil
@@ -353,6 +362,15 @@ enum SpaceSwipeRoutingResult: Equatable {
 }
 
 enum SpaceSwipeNavigationDecision {
+  /// A finger rarely starts in a straight line, so the first point or two says nothing.
+  static let decidingTravel: CGFloat = 4
+
+  /// The way a gesture goes, or nil while it is too short to tell.
+  static func direction(of travel: CGSize) -> Axis? {
+    guard max(abs(travel.width), abs(travel.height)) >= decidingTravel else { return nil }
+    return abs(travel.width) > abs(travel.height) ? .horizontal : .vertical
+  }
+
   static func route(
     deltaX: CGFloat,
     deltaY: CGFloat,

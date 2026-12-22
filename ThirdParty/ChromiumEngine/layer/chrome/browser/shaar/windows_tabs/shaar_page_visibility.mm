@@ -1,0 +1,363 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#include "chrome/browser/shaar/windows_tabs/shaar_page_visibility.h"
+
+#include <unordered_map>
+#include <unordered_set>
+
+#include "base/functional/bind.h"
+#include "base/no_destructor.h"
+#include "content/public/browser/shaar_page_place.h"
+#include "content/public/browser/web_contents.h"
+#include "url/gurl.h"
+
+namespace shaar::windows_tabs {
+
+NSNotificationName const kPageHostWindowOrderedNotification =
+    @"ShaarPageHostWindowOrdered";
+
+namespace {
+
+std::unordered_map<void*, WindowVisibility*>& Windows() {
+  static base::NoDestructor<std::unordered_map<void*, WindowVisibility*>>
+      windows;
+  return *windows;
+}
+
+std::unordered_set<PageVisibility*>& Pages() {
+  static base::NoDestructor<std::unordered_set<PageVisibility*>> pages;
+  return *pages;
+}
+
+bool IsChromeWebStoreOrigin(const GURL& url) {
+  return url.SchemeIs("https") && url.host() == "chromewebstore.google.com" &&
+         url.EffectiveIntPort() == 443;
+}
+
+bool ReportedVisible(NSWindow* window) {
+  return window.occlusionState & NSWindowOcclusionStateVisible;
+}
+
+}  // namespace
+
+WindowVisibility::WindowVisibility(NSWindow* window) : window_(window) {
+  Windows()[(__bridge void*)window] = this;
+  observers_ = [NSMutableArray array];
+  workspace_observers_ = [NSMutableArray array];
+  NSNotificationCenter* center = NSNotificationCenter.defaultCenter;
+  auto observe = [&](NSNotificationName name, id object,
+                     void (^block)(NSNotification*)) {
+    [observers_ addObject:[center addObserverForName:name
+                                              object:object
+                                               queue:nil
+                                          usingBlock:block]];
+  };
+  // The observers are removed in the destructor, before `this` goes away.
+  auto refresh = ^(NSNotification*) { Refresh(); };
+  observe(NSWindowDidChangeOcclusionStateNotification, window, refresh);
+  observe(NSWindowDidMiniaturizeNotification, window, refresh);
+  observe(NSWindowDidDeminiaturizeNotification, window, refresh);
+  observe(kPageHostWindowOrderedNotification, window, refresh);
+  auto fullscreen_started = ^(NSNotification*) { FullscreenChangeStarted(); };
+  auto fullscreen_ended = ^(NSNotification*) { FullscreenChangeEnded(); };
+  observe(NSWindowWillEnterFullScreenNotification, window, fullscreen_started);
+  observe(NSWindowWillExitFullScreenNotification, window, fullscreen_started);
+  observe(NSWindowDidEnterFullScreenNotification, window, fullscreen_ended);
+  observe(NSWindowDidExitFullScreenNotification, window, fullscreen_ended);
+  observe(NSApplicationDidHideNotification, nil, refresh);
+  observe(NSApplicationDidUnhideNotification, nil,
+          ^(NSNotification*) { AppUnhidden(); });
+
+  NSNotificationCenter* workspace = NSWorkspace.sharedWorkspace.notificationCenter;
+  auto observe_displays = [&](NSNotificationName name, bool asleep) {
+    [workspace_observers_
+        addObject:[workspace addObserverForName:name
+                                         object:nil
+                                          queue:nil
+                                     usingBlock:^(NSNotification*) {
+                                       DisplaysAsleep(asleep);
+                                     }]];
+  };
+  observe_displays(NSWorkspaceScreensDidSleepNotification, true);
+  observe_displays(NSWorkspaceScreensDidWakeNotification, false);
+  ReadWindow();
+}
+
+WindowVisibility::~WindowVisibility() {
+  for (id observer in observers_)
+    [NSNotificationCenter.defaultCenter removeObserver:observer];
+  for (id observer in workspace_observers_)
+    [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:observer];
+  Windows().erase((__bridge void*)window_);
+  PageVisibility::ForgetWindow(this);
+}
+
+// static
+WindowVisibility* WindowVisibility::For(NSWindow* window) {
+  auto found = Windows().find((__bridge void*)window);
+  return found == Windows().end() ? nullptr : found->second;
+}
+
+// static
+content::Visibility WindowVisibility::DecideOnce(NSWindow* window) {
+  return Decide(window, Stage::kShown);
+}
+
+// static
+content::Visibility WindowVisibility::Decide(NSWindow* window, Stage stage) {
+  if (window.isMiniaturized)
+    return content::Visibility::HIDDEN;
+  if (!window.isVisible) {
+    return stage == Stage::kOpening ? content::Visibility::VISIBLE
+                                    : content::Visibility::HIDDEN;
+  }
+  if (ReportedVisible(window) || stage != Stage::kShown)
+    return content::Visibility::VISIBLE;
+  return content::Visibility::OCCLUDED;
+}
+
+content::Visibility WindowVisibility::Decide() const {
+  const content::Visibility visibility = Decide(window_, stage_);
+  return displays_asleep_ && visibility == content::Visibility::VISIBLE
+             ? content::Visibility::OCCLUDED
+             : visibility;
+}
+
+bool WindowVisibility::IsOrderedOut() const {
+  return !window_.isVisible && !window_.isMiniaturized;
+}
+
+void WindowVisibility::ExpectToBeShown() {
+  if (stage_ == Stage::kNotShown)
+    SetStage(Stage::kOpening);
+  Refresh();
+}
+
+void WindowVisibility::Refresh() {
+  ReadWindow();
+  PageVisibility::UpdatePagesIn(this);
+}
+
+void WindowVisibility::ReadWindow() {
+  if (window_.isMiniaturized || !window_.isVisible) {
+    fullscreen_change_ = false;
+    if (window_.isMiniaturized || stage_ != Stage::kOpening)
+      SetStage(Stage::kNotShown);
+    return;
+  }
+  if (stage_ == Stage::kNotShown || stage_ == Stage::kOpening)
+    SetStage(Stage::kAppearing);
+  if (ReportedVisible(window_) && !fullscreen_change_)
+    SetStage(Stage::kShown);
+}
+
+void WindowVisibility::SetStage(Stage stage) {
+  stage_ = stage;
+  if (stage == Stage::kOpening || stage == Stage::kAppearing) {
+    shown_limit_.Start(FROM_HERE, kWindowShownLimit, this,
+                       &WindowVisibility::OnShownLimit);
+  } else {
+    shown_limit_.Stop();
+  }
+}
+
+void WindowVisibility::OnShownLimit() {
+  // From here on the window counts as macOS reports it.
+  fullscreen_change_ = false;
+  SetStage(stage_ == Stage::kOpening ? Stage::kNotShown : Stage::kShown);
+  Refresh();
+}
+
+void WindowVisibility::FullscreenChangeStarted() {
+  fullscreen_change_ = true;
+  SetStage(Stage::kAppearing);
+  Refresh();
+}
+
+void WindowVisibility::FullscreenChangeEnded() {
+  fullscreen_change_ = false;
+  // macOS can report the window covered once more before it shows the window in
+  // its new place.
+  SetStage(Stage::kAppearing);
+  Refresh();
+}
+
+void WindowVisibility::AppUnhidden() {
+  if (stage_ == Stage::kShown)
+    SetStage(Stage::kAppearing);
+  Refresh();
+}
+
+void WindowVisibility::DisplaysAsleep(bool asleep) {
+  displays_asleep_ = asleep;
+  Refresh();
+}
+
+WEB_CONTENTS_USER_DATA_KEY_IMPL(PageVisibility);
+
+PageVisibility::PageVisibility(content::WebContents* contents)
+    : content::WebContentsUserData<PageVisibility>(*contents) {
+  Pages().insert(this);
+}
+
+PageVisibility::~PageVisibility() {
+  Pages().erase(this);
+}
+
+// static
+PageVisibility& PageVisibility::Own(content::WebContents* contents) {
+  if (PageVisibility* page = FromWebContents(contents))
+    return *page;
+  CreateForWebContents(contents);
+  PageVisibility* page = FromWebContents(contents);
+  content::SetPagePlaceChangedCallback(
+      contents, base::BindRepeating(&PageVisibility::PlaceChanged,
+                                    page->weak_factory_.GetWeakPtr()));
+  return *page;
+}
+
+// static
+PageVisibility* PageVisibility::Get(content::WebContents* contents) {
+  return contents ? FromWebContents(contents) : nullptr;
+}
+
+// static
+void PageVisibility::GiveBack(content::WebContents* contents) {
+  if (!Get(contents))
+    return;
+  contents->RemoveUserData(UserDataKey());
+  content::SetPagePlaceChangedCallback(contents, {});
+}
+
+void PageVisibility::Select(WindowVisibility* window) {
+  selected_ = true;
+  SetWindow(window);
+  PlaceChanged();
+}
+
+void PageVisibility::Dismiss() {
+  selected_ = false;
+  place_lost_.Stop();
+  SetWindow(nullptr);
+  Update();
+}
+
+void PageVisibility::PlaceChanged() {
+  if (WindowVisibility::For(view().window)) {
+    SettlePlace();
+    return;
+  }
+  const bool shown = window_ || GetWebContents().GetVisibility() !=
+                                    content::Visibility::HIDDEN;
+  if (shown && !AwaitsWindow() && !place_lost_.IsRunning()) {
+    place_lost_.Start(FROM_HERE, kPlaceLostLimit, this,
+                      &PageVisibility::SettlePlace);
+  }
+  Update();
+}
+
+void PageVisibility::SettlePlace() {
+  place_lost_.Stop();
+  WindowVisibility* window = WindowWithView();
+  if (window || !AwaitsWindow())
+    SetWindow(window);
+  Update();
+}
+
+bool PageVisibility::AwaitsWindow() const {
+  // The app attaches the page of a popup while it opens the window.
+  return selected_ && window_ && window_->IsOpening();
+}
+
+void PageVisibility::SetWindow(WindowVisibility* window) {
+  window_ = window ? window->weak_factory_.GetWeakPtr() : nullptr;
+}
+
+base::ScopedClosureRunner PageVisibility::Hold() {
+  ++holds_;
+  auto release = base::BindOnce(&PageVisibility::ReleaseHold,
+                                weak_factory_.GetWeakPtr());
+  Update();
+  return base::ScopedClosureRunner(std::move(release));
+}
+
+void PageVisibility::ReleaseHold() {
+  --holds_;
+  Update();
+}
+
+void PageVisibility::Update() {
+  // A page without a window that waits for a place keeps its visibility.
+  if (!holds_ && !window_ && place_lost_.IsRunning())
+    return;
+  // Observers may destroy the page or change its visibility again.
+  base::WeakPtr<PageVisibility> weak = weak_factory_.GetWeakPtr();
+  content::WebContents& contents = GetWebContents();
+  contents.UpdateWebContentsVisibility(Decide());
+  // Chromium does not hide a page that was never visible, because its window is
+  // usually about to be shown. Shaar has already taken that into account.
+  if (weak && Decide() == content::Visibility::HIDDEN &&
+      contents.GetVisibility() != content::Visibility::HIDDEN) {
+    contents.WasHidden();
+  }
+}
+
+content::Visibility PageVisibility::Decide() {
+  if (holds_)
+    return content::Visibility::VISIBLE;
+  if (!window_)
+    return content::Visibility::HIDDEN;
+  const content::Visibility visibility = window_->Decide();
+  // The store commits its installable button state in requestAnimationFrame.
+  // Keep the selected store document rendering in a hidden host so the queued
+  // update can run without ordering the native window on screen.
+  if (visibility == content::Visibility::HIDDEN && selected_ &&
+      window_->IsOrderedOut() &&
+      IsChromeWebStoreOrigin(GetWebContents().GetLastCommittedURL())) {
+    return content::Visibility::VISIBLE;
+  }
+  return visibility;
+}
+
+NSView* PageVisibility::view() {
+  return GetWebContents().GetNativeView().GetNativeNSView();
+}
+
+WindowVisibility* PageVisibility::WindowWithView() {
+  return view().isHiddenOrHasHiddenAncestor
+             ? nullptr
+             : WindowVisibility::For(view().window);
+}
+
+// static
+std::vector<base::WeakPtr<PageVisibility>> PageVisibility::PagesIn(
+    const WindowVisibility* window) {
+  std::vector<base::WeakPtr<PageVisibility>> pages;
+  for (PageVisibility* page : Pages()) {
+    if (page->window_.get() == window)
+      pages.push_back(page->weak_factory_.GetWeakPtr());
+  }
+  return pages;
+}
+
+// static
+void PageVisibility::UpdatePagesIn(WindowVisibility* window) {
+  for (const auto& page : PagesIn(window)) {
+    if (page)
+      page->PlaceChanged();
+  }
+}
+
+// static
+void PageVisibility::ForgetWindow(WindowVisibility* window) {
+  for (const auto& page : PagesIn(window)) {
+    if (!page)
+      continue;
+    page->SetWindow(nullptr);
+    page->SettlePlace();
+  }
+}
+
+}  // namespace shaar::windows_tabs

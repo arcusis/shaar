@@ -4,6 +4,8 @@
 
 #import "chrome/browser/shaar/windows_tabs/shaar_visibility_probe_window.h"
 
+#include "chrome/browser/shaar/windows_tabs/shaar_page_visibility.h"
+
 static NSArray<NSWindow*>* g_ordered_windows = nil;
 
 @interface ShaarOrderedWindowsProbe : NSObject
@@ -36,10 +38,12 @@ static NSArray<NSWindow*>* g_ordered_windows = nil;
 
 - (void)probeOrderInReportedVisible:(BOOL)visible {
   [self probeSetVisible:YES reported:visible];
+  [self probePost:shaar::windows_tabs::kPageHostWindowOrderedNotification];
 }
 
 - (void)probeOrderOut {
   [self probeSetVisible:NO reported:NO];
+  [self probePost:shaar::windows_tabs::kPageHostWindowOrderedNotification];
 }
 
 - (void)probeMinimize {

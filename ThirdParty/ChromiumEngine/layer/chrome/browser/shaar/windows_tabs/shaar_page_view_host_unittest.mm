@@ -147,6 +147,7 @@ TEST_F(ShaarTabVisibilityTest, HiddenStoreOriginRendersAndLeavingItHidesAgain) {
                 backing:NSBackingStoreBuffered
                   defer:YES];
   PageViewHost host(NSMakeRect(0, 0, 800, 600), window);
+  ASSERT_TRUE(host.Attach(web_contents()->GetNativeView().GetNativeNSView()));
   host.SetSelectedWebContents(web_contents());
   EXPECT_EQ(web_contents()->GetVisibility(), content::Visibility::HIDDEN);
 
@@ -193,6 +194,7 @@ TEST_F(ShaarTabVisibilityTest, HostTracksWindowOcclusionWithoutOrderingIt) {
                 backing:NSBackingStoreBuffered
                   defer:YES];
   PageViewHost host(NSMakeRect(0, 0, 800, 600), window);
+  ASSERT_TRUE(host.Attach(web_contents()->GetNativeView().GetNativeNSView()));
   host.SetSelectedWebContents(web_contents());
   EXPECT_EQ(web_contents()->GetVisibility(), content::Visibility::HIDDEN);
   VisibilityObserver observer(web_contents());

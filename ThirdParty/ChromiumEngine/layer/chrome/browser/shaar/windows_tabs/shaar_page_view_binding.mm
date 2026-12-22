@@ -21,6 +21,7 @@
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/shaar/engine/shaar_engine_context.h"
 #include "chrome/browser/shaar/windows_tabs/shaar_page_view_host.h"
+#include "chrome/browser/shaar/windows_tabs/shaar_page_visibility.h"
 #include "chrome/browser/shaar/windows_tabs/shaar_windows_tabs.h"
 #include "content/public/browser/browser_context.h"
 #include "content/public/browser/web_contents.h"
@@ -86,6 +87,8 @@ void DetachChromePresentation(Browser* browser, content::WebContents* contents,
   const NSRect frame = native_view.frame;
   contents_view->SetWebContents(nullptr);
   if (parent) {
+    // SetWebContents hid the view. It is shown again, so do not hide the page.
+    native_view.hidden = NO;
     [parent addSubview:native_view];
     native_view.frame = frame;
   }
@@ -189,6 +192,12 @@ extern "C" SHAAR_EXPORT void* shaar_tab_host_view(shaar_tab* tab) {
   shaar_engine* engine =
       shaar::windows_tabs::Registry().FindWindowOwner(window);
   NSView* view = FindTabView(engine, window, tab);
+  // The app places this view in one of its windows next.
+  if (view) {
+    shaar::windows_tabs::PageVisibility::Own(
+        shaar::windows_tabs::Registry().FindWebContents(engine, window, tab))
+        .PlaceChanged();
+  }
   return (__bridge void*)view;
 }
 

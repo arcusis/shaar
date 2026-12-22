@@ -57,6 +57,8 @@ source_set("engine") {
     "windows_tabs/shaar_page_view_binding.mm",
     "windows_tabs/shaar_page_view_host.h",
     "windows_tabs/shaar_page_view_host.mm",
+    "windows_tabs/shaar_page_visibility.h",
+    "windows_tabs/shaar_page_visibility.mm",
     # END Shaar windows-tabs module.
     # BEGIN Shaar navigation module.
     "navigation/shaar_local_file_url.h",
@@ -324,6 +326,7 @@ test("shaar_windows_tabs_unittests") {
     "windows_tabs/shaar_windows_tabs_handlers_unittest.cc",
     "windows_tabs/shaar_page_place_unittest.mm",
     "windows_tabs/shaar_page_view_host_unittest.mm",
+    "windows_tabs/shaar_page_visibility_unittest.mm",
     "windows_tabs/shaar_visibility_probe_window.h",
     "windows_tabs/shaar_visibility_probe_window.mm",
   ]
@@ -449,6 +452,7 @@ test("shaar_layer_unittests") {
     "windows_tabs/shaar_windows_tabs_handlers_unittest.cc",
     "windows_tabs/shaar_page_place_unittest.mm",
     "windows_tabs/shaar_page_view_host_unittest.mm",
+    "windows_tabs/shaar_page_visibility_unittest.mm",
     "windows_tabs/shaar_visibility_probe_window.h",
     "windows_tabs/shaar_visibility_probe_window.mm",
   ]

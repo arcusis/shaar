@@ -27,7 +27,6 @@ public struct CLIArgumentParser: Sendable {
     "shift", "control", "ctrl", "alt", "option",
   ]
   private static let commandModifiers: Set<String> = ["meta", "command", "cmd"]
-  private static let allowedModifiers: Set<String> = nonCommandModifiers.union(commandModifiers)
 
   private static func isC0OrC1Control(_ value: UInt32) -> Bool {
     value <= 0x1F || value == 0x7F || (0x80...0x9F).contains(value)
@@ -977,7 +976,6 @@ public struct CLIArgumentParser: Sendable {
 
     let modifiers = try parseModifiers(
       parsed.value(for: "--modifiers"),
-      allowCommandModifiers: false,
       commandModifierErrorMessage:
         "Command/Meta modifiers are not supported on 'click'; use 'shaar open' to open links in a new tab.",
       commandModifierHint: "Allowed modifiers: shift, control, ctrl, alt, option.")
@@ -1094,7 +1092,7 @@ public struct CLIArgumentParser: Sendable {
     let tabId = try requireNonEmptyValue(
       parsed.value(for: "--tab"), flag: "--tab", command: "press")
     let modifiers = try parseModifiers(
-      parsed.value(for: "--modifiers"), allowCommandModifiers: false)
+      parsed.value(for: "--modifiers"))
     let (ref, snapshotGen) = try parseOptionalRefAndGeneration(
       rawRef: parsed.value(for: "--ref"),
       rawGen: parsed.value(for: "--snapshot-gen"),
@@ -1683,7 +1681,6 @@ public struct CLIArgumentParser: Sendable {
 
   private func parseModifiers(
     _ raw: String?,
-    allowCommandModifiers: Bool = false,
     commandModifierErrorMessage: String =
       "Command/Meta modifier key events are not supported; click the target button instead.",
     commandModifierHint: String? =
@@ -1694,25 +1691,18 @@ public struct CLIArgumentParser: Sendable {
       $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
     guard !parts.isEmpty else { return [] }
-    let allowed = allowCommandModifiers ? Self.allowedModifiers : Self.nonCommandModifiers
-    let allowedHint =
-      allowCommandModifiers
-      ? "Allowed modifiers: shift, control, ctrl, alt, option, meta, command, cmd."
-      : "Allowed modifiers: shift, control, ctrl, alt, option."
     for part in parts {
-      if !allowCommandModifiers
-        && (Self.commandModifiers.contains(part) || Self.containsDisallowedCommandKey(part))
-      {
+      if Self.commandModifiers.contains(part) || Self.containsDisallowedCommandKey(part) {
         throw CLIArgumentError(
           code: .invalidArgument,
           message: commandModifierErrorMessage,
           hint: commandModifierHint)
       }
-      guard !part.isEmpty, allowed.contains(part) else {
+      guard Self.nonCommandModifiers.contains(part) else {
         throw CLIArgumentError(
           code: .invalidArgument,
           message: "Invalid modifier '\(part)'.",
-          hint: allowedHint)
+          hint: "Allowed modifiers: shift, control, ctrl, alt, option.")
       }
     }
     return parts

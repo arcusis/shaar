@@ -35,6 +35,34 @@
     func write(_ data: Data, replacingEntry: Bool) throws(AgentControlProblem)
   }
 
+  /// Where the release before this one kept what the user decided.
+  protocol AgentEarlierControlPlace: Sendable {
+    /// `nil` if there is no file.
+    func stops() throws(AgentControlProblem) -> [AgentUserStop]?
+    func remove() throws(AgentControlProblem)
+  }
+
+  /// Which place is used is fixed in the build. The app does not try one after the other: a release
+  /// that lacks the right to the Keychain by mistake would then follow a file that every program of
+  /// the user can write, and would not know the stops in the Keychain.
+  enum AgentControlPlaces {
+    /// Becomes true together with the provisioning profile of the releases. Without the right AI
+    /// control is off then.
+    static let usesProtectedKeychain = false
+
+    /// Of the file the Keychain only takes over the stops, once. After that nothing in the file
+    /// counts any more.
+    static func store(
+      folder: URL, channel: AgentReleaseChannel,
+      usesProtectedKeychain: Bool = Self.usesProtectedKeychain
+    ) -> AgentControlStore {
+      let file = AgentFileVault(folder: folder)
+      guard usesProtectedKeychain else { return AgentControlStore(vault: file, channel: channel) }
+      return AgentControlStore(
+        vault: AgentKeychainVault(folder: folder), channel: channel, earlierPlace: file)
+    }
+  }
+
   extension AgentControlVault {
     static var lockName: String { "control.lock" }
     static var markName: String { "control.unsaved" }

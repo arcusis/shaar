@@ -64,14 +64,19 @@
     }
 
     private let vault: any AgentControlVault
+    private let earlierPlace: (any AgentEarlierControlPlace)?
     private let ourTool: AgentPeerKey
     /// Held only for a moment, so that every question is answered at once.
     private let memory = Mutex(Memory())
     /// Changes come one after the other, also while one waits for another copy of Shaar.
     private let turn = Mutex(())
 
-    init(vault: any AgentControlVault, channel: AgentReleaseChannel) {
+    init(
+      vault: any AgentControlVault, channel: AgentReleaseChannel,
+      earlierPlace: (any AgentEarlierControlPlace)? = nil
+    ) {
       self.vault = vault
+      self.earlierPlace = earlierPlace
       ourTool = .pairedGrant(grantID: AgentPeerVerifier.cliBucketID(for: channel))
       if vault.hasMark {
         memory.withLock { ($0.hasMark, $0.unsaved) = (true, [.turnOffEverywhere]) }
@@ -106,14 +111,20 @@
     private func replaceDamagedEntry(in memory: inout Memory) throws {
       var entry = AgentControlEntry(onlyStopsOf: memory.entry)
       entry.countUp()
+      if earlierPlace != nil { entry.addStopsOfFile([]) }
       do {
-        try vault.write(entry.encoded(), replacingEntry: true)
+        try vault.write(entry.encoded(), replacingEntry: !isEmpty)
       } catch let problem as AgentControlProblem {
         memory.problem = problem
         throw problem
       }
+      try? earlierPlace?.remove()
       memory = Memory(entry: entry, hasMark: memory.hasMark)
       try removeMark(in: &memory)
+    }
+
+    private var isEmpty: Bool {
+      do { return try vault.read() == nil } catch { return false }
     }
 
     // MARK: - Profiles
@@ -271,11 +282,13 @@
       if saved == nil ? !entry.isEmpty : entry != saved {
         guard mayWrite else { return false }
         entry.countUp()
+        if earlierPlace != nil { entry.addStopsOfFile([]) }
         try vault.write(entry.encoded(), replacingEntry: saved != nil)
         memory.lastWrite = (entry, memory.unsaved)
       }
       memory.accept(entry)
       memory.unsaved = []
+      try? earlierPlace?.remove()
       if case .allow(let approval) = change {
         memory.untilQuit.removeAll { $0.key == approval.key }
       }
@@ -318,6 +331,10 @@
         var entry = saved ?? AgentControlEntry(onlyStopsOf: memory.entry)
         for change in memory.unsaved { entry.apply(change) }
         memory.accept(entry)
+        if !entry.knowsStopsOfFile, let stops = try earlierPlace?.stops() {
+          entry.addStopsOfFile(stops)
+          memory.accept(entry)
+        }
         memory.problem = nil
         if let change, !change.onlyTakesAway { entry.apply(change) }
         return (saved, entry)

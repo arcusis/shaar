@@ -69,6 +69,26 @@
       #expect(calls.state.withLock(\.queries.count) == 0)
     }
 
+    /// A release that lacks the right by mistake must not follow the file.
+    @Test func theBuildChoosesThePlaceAndNotTheRight() throws {
+      let folder = URL(fileURLWithPath: "/private/tmp/shaar-choice-\(UUID().uuidString.prefix(8))")
+      defer { try? FileManager.default.removeItem(at: folder) }
+      let profile = UUID()
+      func open(usesProtectedKeychain: Bool) -> AgentControlStore {
+        AgentControlPlaces.store(
+          folder: folder, channel: .stable, usesProtectedKeychain: usesProtectedKeychain)
+      }
+      try open(usesProtectedKeychain: false).turnOn(in: profile)
+      #expect(open(usesProtectedKeychain: false).isOn(in: profile))
+      let release = open(usesProtectedKeychain: true)
+      #expect(release.problem == .notAvailable)
+      #expect(!release.isOn(in: profile))
+      #expect(throws: AgentControlProblem.notAvailable) { try release.turnOn(in: profile) }
+      // Today's releases have no provisioning profile.
+      #expect(!AgentControlPlaces.usesProtectedKeychain)
+      #expect(!AgentControlPlaces.store(folder: folder, channel: .stable).keepsPermissions)
+    }
+
     @Test func onlyTheProtectedKeychainOfThisMacIsUsed() throws {
       let calls = Calls()
       let vault = calls.vault()

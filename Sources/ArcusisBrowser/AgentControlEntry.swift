@@ -70,6 +70,9 @@
     private(set) var profiles: [Profile] = []
     private(set) var approvals: [AgentApproval] = []
     private(set) var stops: [AgentUserStop] = []
+    /// Whether the stops of the plain file were added already. That file is never read again then,
+    /// because any program of the user could write a new one.
+    private(set) var knowsStopsOfFile = false
 
     struct Profile: Codable, Equatable, Sendable {
       let id: UUID
@@ -85,6 +88,14 @@
     init(onlyStopsOf entry: Self) {
       number = entry.number
       stops = entry.stops
+      knowsStopsOfFile = entry.knowsStopsOfFile
+    }
+
+    /// They stay as they are, beside the others. So a stop of the file can neither replace nor
+    /// change one that is here already.
+    mutating func addStopsOfFile(_ stops: [AgentUserStop]) {
+      self.stops += stops
+      knowsStopsOfFile = true
     }
 
     /// Reads all or nothing. What this Shaar does not know must not get lost with the next change.

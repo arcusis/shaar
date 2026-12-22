@@ -657,6 +657,8 @@ static const uint32_t kShaarAutomationABIMinor = 28;
 static const uint32_t kShaarUnhandledFileDropABIMinor = 29;
 // SHAAR_OP_HISTORY_DELETE takes "all" and local files from ABI minor 30.
 static const uint32_t kShaarHistoryClearABIMinor = 30;
+// Engines before ABI minor 30 clear the cache and site data without an answer.
+static const uint32_t kShaarDataClearingAnswerABIMinor = 30;
 static const NSUInteger kShaarMaxUnhandledFileDropURLs = 64;
 
 NSArray<NSString *> *ARCUnhandledFileDropURLsFromPayload(
@@ -2608,6 +2610,10 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
 
 - (BOOL)clearsWholeHistory {
   return _symbols.abi_minor != nullptr && _symbols.abi_minor() >= kShaarHistoryClearABIMinor;
+}
+
+- (BOOL)answersDataClearing {
+  return _symbols.abi_minor != nullptr && _symbols.abi_minor() >= kShaarDataClearingAnswerABIMinor;
 }
 
 - (void)clearHistoryForProfileID:(NSString *)profileID completion:(void (^)(NSError *))completion {

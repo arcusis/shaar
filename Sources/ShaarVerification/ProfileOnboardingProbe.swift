@@ -218,13 +218,13 @@ final class ProfileOnboardingProbe {
 
   /// Takes one visibility hold for `body` and releases it on every exit. `body` gets a call
   /// that shows the page again without taking another hold.
-  static func withRendererVisible(
+  static func withRendererVisible<Value>(
     _ renderer: any RendererVisibility, tabID: String,
-    body: (_ showAgain: @MainActor () -> Void) async throws -> Void
-  ) async rethrows {
+    body: (_ showAgain: @MainActor () -> Void) async throws -> Value
+  ) async rethrows -> Value {
     renderer.probeSetRendererMetricsVisible(true, forTabID: tabID)
     defer { renderer.probeSetRendererMetricsVisible(false, forTabID: tabID) }
-    try await body { renderer.probeShowRendererMetricsAgain(forTabID: tabID) }
+    return try await body { renderer.probeShowRendererMetricsAgain(forTabID: tabID) }
   }
 
   static func awaitFirstPaint(

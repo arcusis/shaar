@@ -11,13 +11,18 @@ struct InspectorPage: View {
   var autofocus = true
   var body: some View {
     InspectorPageLayout(
-      model: engine.store?.isHTMLFullscreen == true ? nil : engine.inspectors[tabID],
+      model: engine.store?.htmlFullscreenFillsWindow == true ? nil : engine.inspectors[tabID],
       page: {
         VStack(spacing: 0) {
           if let bridge = engine.developerModels[tabID]?.agentBridge, bridge.needsBanner {
             AgentBridgeBanner(model: bridge)
           }
           ChromiumPage(engine: engine, tabID: tabID, autofocus: autofocus)
+            .overlay {
+              if let store = engine.store, store.pageWindowTabID == tabID {
+                PageInFullscreenPlaceholder(exit: store.exitHTMLFullscreen)
+              }
+            }
         }
       }
     )

@@ -33,7 +33,7 @@ typealias SavePromptKindsProvider = @MainActor () -> Set<SavePromptRequest.Kind>
 
 /// Owns one window's live tabs independently of its selected SwiftUI space.
 @MainActor @Observable
-final class BrowserEngine {
+final class BrowserEngine: PageKeyboard {
   static let extensionInstallRefreshDelaysMilliseconds = [250, 750, 1_500, 3_000, 4_500]
   let runtime: ARCChromiumRuntime
   let events: BrowserRuntimeEvents
@@ -108,6 +108,9 @@ final class BrowserEngine {
   /// Restart Page closes the native document and opens the same tab again.
   /// Session selection stays, and the exiting renderer is not a page failure.
   @ObservationIgnored private var tabsRestartingRenderer: Set<UUID> = []
+  /// Tabs that the user muted in Shaar. The sound setting of a site and extensions mute a tab
+  /// inside Chromium and are not listed here.
+  @ObservationIgnored var tabsMutedByUser: Set<UUID> = []
   @ObservationIgnored private var reconciling = false
   @ObservationIgnored private var reconciliationGeneration: UInt64 = 0
   @ObservationIgnored private var receivingNativeSelection = false
@@ -217,19 +220,13 @@ final class BrowserEngine {
     persistedFaviconImages[id] = nil
   }
 
-  func focusPage(_ tabID: UUID) {
-    guard !isClosed, let store, !store.commandIsOpen, store.sheet == nil,
-      store.pageFind == nil, store.libraryDrawerSection == nil, store.savePrompt == nil,
-      store.session.selectedPage?.tab.id == tabID,
-      runtime.windowID(forTabID: tabID.uuidString) == windowID,
-      let view = runtime.view(forTabID: tabID.uuidString), let window = view.window,
-      window.isKeyWindow
-    else { return }
-    let responderView = window.firstResponder as? NSView
-    if responderView?.isDescendant(of: view) != true {
-      window.makeFirstResponder(view)
-    }
-    runtime.focusTabID(tabID.uuidString)
+  func pageView(for id: UUID) -> NSView? {
+    guard runtime.windowID(forTabID: id.uuidString) == windowID else { return nil }
+    return runtime.view(forTabID: id.uuidString)
+  }
+
+  func focusInEngine(_ id: UUID) {
+    runtime.focusTabID(id.uuidString)
   }
 
   func navigateCurrentPage(to url: URL) -> Bool {
@@ -724,6 +721,9 @@ final class BrowserEngine {
       }
     }
     callbacks.onInstallRequest = { [weak self] payload in self?.requestInstallation(payload) }
+    callbacks.onInstallWithdrawn = { [weak self] id in
+      self?.store?.resolveInstallation(id, accepted: false)
+    }
     callbacks.onExtensionPopup = { [weak self] payload in self?.receivedPopup(payload) }
     callbacks.onExtensionPopupClosed = { [weak self] id in
       guard let self, case .popup(let context) = self.extensionPanel, context.id == id else {
@@ -861,6 +861,9 @@ final class BrowserEngine {
           self.lastTabOrders[profile] = nil
           store.nativeRendererGone(id, profileID: profile, status: "native_tab_closed", exitCode: 0)
         }
+      }
+      if !self.tabsAwaitingReload.contains(id), self.store?.rendererFailures[id] == nil {
+        self.tabsMutedByUser.remove(id)
       }
       self.scheduleReloadRecreation(id)
     }
@@ -1020,6 +1023,7 @@ final class BrowserEngine {
       guard liveTabs.remove(id) != nil else { continue }
       store?.receiveHTMLFullscreen(id, active: false)
       tabsAwaitingProfileReassignment.insert(id)
+      forgetOverriddenMute(id)
       pages[id] = nil
       if let inspector = inspectors.removeValue(forKey: id), inspector.isOpen { inspector.close() }
       developerModels.removeValue(forKey: id)?.close()
@@ -1160,6 +1164,7 @@ final class BrowserEngine {
         // without dropping the session entry or its site data.
         if lastActivatedTabID == tab { lastActivatedTabID = nil }
         tabsClosingChromiumNewTab.remove(tab)
+        forgetOverriddenMute(tab)
         tabsRestartingRenderer.insert(tab)
         tabsAwaitingReload.insert(tab)
         runtime.closeTabID(tab.uuidString)
@@ -1295,6 +1300,7 @@ final class BrowserEngine {
       cancelDevelopmentProbe(tabID: removed)
       mediaAccess[removed] = nil
       forgetMedia(removed)
+      tabsMutedByUser.remove(removed)
       store.receiveHTMLFullscreen(removed, active: false)
       clearFavicon(removed)
     }
@@ -1418,7 +1424,8 @@ final class BrowserEngine {
   }
 
   /// Opens a tab in the native runtime, routing validated local files to `openFileTabID` and
-  /// everything else to `openTabID` with no fallback between the two.
+  /// everything else to `openTabID` with no fallback between the two. Every new native document
+  /// of a tab starts here, so the user's mute is set here too.
   private func openNativeTab(id: UUID, profile: UUID, url: URL) throws {
     if NavigationInput.isLocalFileURL(url) {
       try runtime.openFileTabID(
@@ -1429,6 +1436,7 @@ final class BrowserEngine {
         id.uuidString, profileID: profile.uuidString, windowID: windowID,
         url: url.absoluteString)
     }
+    restoreUserMute(id)
   }
 
   /// Binds and opens a tab in the native runtime. Returns `false` if the window was missing
@@ -1579,6 +1587,7 @@ final class BrowserEngine {
         let window = self.runtime.window(forID: self.windowID)
       else { return }
       _ = ChromiumPageContainerView.restoreSelectedPage(view, tabID: selected, in: window)
+      self.takeFreeKeyboard(for: selected)
     }
   }
 

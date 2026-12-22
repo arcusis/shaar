@@ -32,9 +32,15 @@ final class SimulatedFullscreenWindow {
     var hiddenByAnimation = false
     var movedByAnimation = false
     var fullscreen = false
+    /// AppKit's real answer was "visible" at least once, so the simulation leaked.
+    var wasOrderedIn = false
     var isDrawn: Bool { departure == nil && !hiddenByAnimation }
     var isOnActiveSpace: Bool { departure != .otherSpace && !movedByAnimation }
   }
+
+  /// Every simulated window, so one replaced toggle can serve all of them.
+  private static let simulated = NSMapTable<NSWindow, SimulatedFullscreenWindow>
+    .weakToWeakObjects()
 
   private let window: NSWindow
   private let state = State()
@@ -45,9 +51,11 @@ final class SimulatedFullscreenWindow {
   private(set) var entries = 0
   var arrival = SimulatedArrival.measured
   var isFullscreen: Bool { state.fullscreen }
+  var wasOrderedIn: Bool { state.wasOrderedIn }
 
   init(_ window: NSWindow) throws {
     self.window = window
+    Self.simulated.setObject(self, forKey: window)
     try overrideReports()
   }
 
@@ -116,11 +124,15 @@ final class SimulatedFullscreenWindow {
 
   // MARK: - Overrides
 
-  /// Replaces the answers of this window only. Every other window keeps its real ones. The
-  /// replacements stay for the life of the process, which belongs to one probe.
+  /// Replaces the answers of this window only. Every other window keeps its real ones, also one
+  /// that gets the address of this window after its end. The replacements stay for the life of the
+  /// process, which belongs to one probe.
   private func overrideReports() throws {
     let state = state
-    try override(#selector(getter: NSWindow.isVisible)) { state.onScreen || $0 }
+    try override(#selector(getter: NSWindow.isVisible)) {
+      if $0 { state.wasOrderedIn = true }
+      return state.onScreen || $0
+    }
     try override(#selector(getter: NSWindow.isKeyWindow)) { state.onScreen || $0 }
     try override(#selector(getter: NSWindow.isOnActiveSpace)) {
       state.onScreen ? state.isOnActiveSpace : $0
@@ -132,26 +144,34 @@ final class SimulatedFullscreenWindow {
     try override(#selector(getter: NSWindow.styleMask)) { (real: UInt) in
       state.fullscreen ? real | NSWindow.StyleMask.fullScreen.rawValue : real
     }
-    let toggle: @convention(block) (AnyObject, AnyObject?) -> Void = { [weak self] target, _ in
+    // No window of a probe may start a real transition, or come forward for real.
+    try replace(#selector(NSWindow.toggleFullScreen(_:))) { $0.toggleFullScreen() }
+    try replace(#selector(NSWindow.makeKeyAndOrderFront(_:))) {
+      $0.post(NSWindow.didBecomeKeyNotification)
+    }
+  }
+
+  private func replace(
+    _ selector: Selector, _ action: @escaping @MainActor (SimulatedFullscreenWindow) -> Void
+  ) throws {
+    let block: @convention(block) (AnyObject, AnyObject?) -> Void = { target, _ in
       MainActor.assumeIsolated {
-        // No window of a probe may start a real transition.
-        guard let self, target === self.window else { return }
-        self.toggleFullScreen()
+        guard let window = target as? NSWindow,
+          let simulated = Self.simulated.object(forKey: window)
+        else { return }
+        action(simulated)
       }
     }
-    method_setImplementation(
-      try Self.method(#selector(NSWindow.toggleFullScreen(_:))), imp_implementationWithBlock(toggle)
-    )
+    method_setImplementation(try Self.method(selector), imp_implementationWithBlock(block))
   }
 
   private func override(_ selector: Selector, _ report: @escaping (Bool) -> Bool) throws {
     typealias Getter = @convention(c) (AnyObject, Selector) -> Bool
     let method = try Self.method(selector)
     let original = unsafeBitCast(method_getImplementation(method), to: Getter.self)
-    let window = ObjectIdentifier(window)
-    let block: @convention(block) (AnyObject) -> Bool = { target in
+    let block: @convention(block) (AnyObject) -> Bool = { [weak window] target in
       let real = original(target, selector)
-      return ObjectIdentifier(target) == window ? report(real) : real
+      return target === window ? report(real) : real
     }
     method_setImplementation(method, imp_implementationWithBlock(block))
   }
@@ -160,10 +180,9 @@ final class SimulatedFullscreenWindow {
     typealias Getter = @convention(c) (AnyObject, Selector) -> UInt
     let method = try Self.method(selector)
     let original = unsafeBitCast(method_getImplementation(method), to: Getter.self)
-    let window = ObjectIdentifier(window)
-    let block: @convention(block) (AnyObject) -> UInt = { target in
+    let block: @convention(block) (AnyObject) -> UInt = { [weak window] target in
       let real = original(target, selector)
-      return ObjectIdentifier(target) == window ? report(real) : real
+      return target === window ? report(real) : real
     }
     method_setImplementation(method, imp_implementationWithBlock(block))
   }

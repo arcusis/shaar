@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<!-- A page without a drop handler, with a field whose text is lost when the page goes away. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Note</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 16px; background: rgb(250, 230, 150); font: 16px Arial, sans-serif; }
+  textarea { display: block; width: 360px; height: 60px; }
+  #empty { width: 360px; height: 160px; }
+</style>
+<textarea id="text" aria-label="Note text"></textarea>
+<div id="empty">No drop handler here</div>
+<script src="/report.js"></script>
+<script>
+  document.title = pageName;
+  setInterval(() => report('text', { value: document.getElementById('text').value }), 250);
+</script>
+</html>

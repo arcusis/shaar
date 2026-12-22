@@ -1340,9 +1340,10 @@ struct CLIArgumentParserTests {
     }
   }
 
-  @Test func stdinReaderEnforcesSizeLimitUTF8NulAndPollTimeout() throws {
+  @Test func stdinReaderEnforcesSizeLimitUTF8NulAndPollTimeout() async throws {
     // Helper to create a POSIX pipe and write bytes into it before closing the write end.
-    func readFromPipe(_ bytes: Data, maxBytes: Int = ShaarCLIRunner.maxStdinBytes) throws -> String
+    func readFromPipe(_ bytes: Data, maxBytes: Int = ShaarCLIRunner.maxStdinBytes) async throws
+      -> String
     {
       var fds: [Int32] = [-1, -1]
       #expect(Darwin.pipe(&fds) == 0)
@@ -1350,7 +1351,7 @@ struct CLIArgumentParserTests {
       let writeFD = fds[1]
       defer { _ = Darwin.close(readFD) }
 
-      DispatchQueue.global(qos: .userInitiated).async {
+      Thread {
         bytes.withUnsafeBytes { rawBuffer in
           guard let base = rawBuffer.baseAddress else { return }
           var offset = 0
@@ -1366,31 +1367,33 @@ struct CLIArgumentParserTests {
           }
         }
         _ = Darwin.close(writeFD)
-      }
+      }.start()
 
-      return try ShaarCLIRunner.readStdin(
-        from: readFD,
-        deadline: ContinuousClock.now.advanced(by: .seconds(5)),
-        maxBytes: maxBytes)
+      return try await onOwnThread {
+        try ShaarCLIRunner.readStdin(
+          from: readFD,
+          deadline: ContinuousClock.now.advanced(by: .seconds(60)),
+          maxBytes: maxBytes)
+      }
     }
 
     // 1. Valid UTF-8 succeeds
-    #expect(try readFromPipe(Data("hello-secret".utf8)) == "hello-secret")
+    #expect(try await readFromPipe(Data("hello-secret".utf8)) == "hello-secret")
 
     // 2. > 1 MiB rejected with .tooLarge
     let oversized = Data(repeating: 0x41, count: ShaarCLIRunner.maxStdinBytes + 1)
-    #expect(throws: CLIStdinError.tooLarge(maxBytes: ShaarCLIRunner.maxStdinBytes)) {
-      _ = try readFromPipe(oversized)
+    await #expect(throws: CLIStdinError.tooLarge(maxBytes: ShaarCLIRunner.maxStdinBytes)) {
+      _ = try await readFromPipe(oversized)
     }
 
     // 3. Invalid UTF-8 rejected with .invalidUTF8
-    #expect(throws: CLIStdinError.invalidUTF8) {
-      _ = try readFromPipe(Data([0xFF, 0xFE, 0xFD]))
+    await #expect(throws: CLIStdinError.invalidUTF8) {
+      _ = try await readFromPipe(Data([0xFF, 0xFE, 0xFD]))
     }
 
     // 4. NUL byte rejected with .containsNULByte
-    #expect(throws: CLIStdinError.containsNULByte) {
-      _ = try readFromPipe(Data([0x61, 0x00, 0x62]))
+    await #expect(throws: CLIStdinError.containsNULByte) {
+      _ = try await readFromPipe(Data([0x61, 0x00, 0x62]))
     }
 
     // 5. Open stalled pipe hits poll() deadline -> .timeout

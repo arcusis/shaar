@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<!-- A local login form whose cookie must survive an upgrade. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Sign in</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 24px; background: #eef2f7; font: 16px system-ui; }
+  input, button { display: block; width: 240px; height: 36px; margin: 8px 0; font: inherit; }
+</style>
+<h1>Local Sign In</h1>
+<form id="login-form" action="/sign-in" method="post">
+  <input id="username" name="username" type="text" autocomplete="username" aria-label="Username">
+  <input id="password" name="password" type="password" autocomplete="current-password" aria-label="Password">
+  <button id="submit" type="submit">Sign in</button>
+</form>
+<script src="/report.js"></script>
+<script>
+  addEventListener('load', async () => {
+    try {
+      const data = await (await fetch('/who-upgrade', { cache: 'no-store' })).json();
+      report('cookie', data);
+    } catch (error) {
+      report('cookie', { error: String(error) });
+    }
+  });
+</script>
+</html>

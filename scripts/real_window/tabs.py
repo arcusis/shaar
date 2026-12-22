@@ -1,0 +1,140 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""Steps that need to know which tab is on screen.
+
+The answer comes from the test pages: a page behind another tab reports that it is hidden.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+import time
+
+from browser import AddressLost, Browser, BrowserError
+from desktop import center, wait_until, walk
+from steps import Case
+
+
+ROW, CLOSE_BUTTON = "sidebar-tab-select-", "sidebar-tab-close-"
+
+
+def in_order(nodes: Iterable[dict]) -> list[dict]:
+    return sorted((node for node in nodes if "frame" in node), key=lambda node: node["frame"]["y"])
+
+
+def rows(browser: Browser) -> list[dict]:
+    """The sidebar's tab rows from top to bottom, of all windows."""
+    return in_order(browser.elements(ROW))
+
+
+def titles(browser: Browser) -> list[str]:
+    """What the rows say: the tab's title, address and pin state."""
+    return [node.get("label", "") for node in rows(browser)]
+
+
+def window_rows(window: dict) -> list[dict]:
+    """The tab rows of one window's element tree."""
+    return in_order(node for node in walk(window) if node.get("identifier", "").startswith(ROW))
+
+
+def window_titles(window: dict) -> list[str]:
+    return [node.get("label", "") for node in window_rows(window)]
+
+
+def window_of_tab(browser: Browser, text: str) -> dict:
+    """The element tree of the window with a tab that says this, or an empty one."""
+    return next((window for window in browser.desktop.tree(browser.pid).get("children", [])
+                 if any(text in title for title in window_titles(window))), {})
+
+
+def tab_count(browser: Browser) -> int:
+    return len(browser.elements(ROW))
+
+
+def open_page(case: Case, path: str, page: str, shortcut: str = "t") -> str:
+    """Opens a test page. When the typed address got lost, types it again and returns what was seen."""
+    try:
+        case.browser.open(path, page, shortcut)
+    except AddressLost as lost:
+        case.look("address-lost")
+        case.browser.open_after_lost_address(path, page)
+        return str(lost)
+    return ""
+
+
+def check_addresses(case: Case, seen: Iterable[str]) -> None:
+    """A lost address is a fault of the app (#4026). It fails a check, and the case goes on."""
+    lost = [text for text in seen if text]
+    case.check("the address panel takes every typed address", not lost, lost)
+
+
+def open_tabs(case: Case, names: Iterable[str]) -> None:
+    """Opens one titled page per name. The first one replaces the empty tab of a new window."""
+    check_addresses(case, [open_page(case, f"/titled.html?name={name}", name, "t" if number else "l")
+                           for number, name in enumerate(names)])
+
+
+def row(case: Case, name: str) -> dict:
+    """The sidebar row of the page with this name."""
+    found = wait_until(lambda: next((node for node in case.browser.elements(ROW)
+                                     if f"Page {name}" in node.get("label", "")), None), 8, 0.3)
+    if not found:
+        raise BrowserError(f"The sidebar has no tab named Page {name}")
+    return found
+
+
+def on_screen(case: Case, names: Iterable[str], timeout: float = 6) -> str | None:
+    """Which of these pages reports now that it is visible."""
+    started = time.monotonic()
+
+    def visible() -> str | None:
+        latest = {name: case.site.events(name, "state", since=started)[-1:] for name in names}
+        return next((name for name, events in latest.items() if events and not events[0]["state"]["hidden"]), None)
+
+    return wait_until(visible, timeout, 0.2)
+
+
+def comes_on_screen(case: Case, name: str, timeout: float = 8) -> bool:
+    return on_screen(case, [name], timeout) == name
+
+
+def check_on_screen(case: Case, check: str, expected: str, names: Iterable[str]) -> bool:
+    shown = comes_on_screen(case, expected)
+    return case.check(check, shown, {"expected": expected, "on screen": expected if shown else on_screen(case, names)})
+
+
+def check_stays(case: Case, check: str, expected: str, names: Iterable[str]) -> bool:
+    """A tab that must not change has no state to wait for, so this gives a wrong change time to show."""
+    time.sleep(1.5)
+    shown = on_screen(case, names)
+    return case.check(check, shown == expected, {"expected": expected, "on screen": shown})
+
+
+def click_tabs(case: Case, *names: str) -> None:
+    """Clicks the sidebar rows one after the other, and waits for each page."""
+    for name in names:
+        case.desktop.click(*center(row(case, name)["frame"]))
+        if not comes_on_screen(case, name, 15):
+            raise BrowserError(f"A click on its tab did not show Page {name}")
+        time.sleep(0.4)
+
+
+def close_with_mouse(case: Case, name: str) -> None:
+    """Closes a tab with the button that its row shows under the pointer."""
+    found = row(case, name)
+    case.desktop.move(*center(found["frame"]))
+    button = CLOSE_BUTTON + found["identifier"].removeprefix(ROW)
+    case.browser.click_control(button)
+    if not wait_until(lambda: not case.browser.element(found["identifier"]), 5):
+        raise BrowserError(f"The tab Page {name} did not close")
+
+
+def quit_app(case: Case) -> None:
+    """Quits with Command-Q, so that the open tabs are saved."""
+    case.browser.bring_to_front()
+    if case.browser.quit():
+        return
+    case.browser.stop()
+    raise BrowserError("The app did not quit with Command-Q")

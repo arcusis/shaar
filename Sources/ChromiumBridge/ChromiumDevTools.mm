@@ -156,7 +156,9 @@ NSDictionary<NSString *, NSNumber *> *ShaarDevToolsCommandIDs() {
       @"Accessibility.enable": @86,
       @"Accessibility.getFullAXTree": @87,
       @"DOM.focus": @88,
-      @"DOM.scrollIntoViewIfNeeded": @89
+      @"DOM.scrollIntoViewIfNeeded": @89,
+      @"Emulation.setFocusEmulationEnabled": @90,
+      @"DOM.getNodeForLocation": @91
     };
   });
   return commandIDs;

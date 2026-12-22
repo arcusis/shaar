@@ -17,6 +17,16 @@ A `window.open` popup that names a size opens with a page of exactly that size. 
 
 `scripts/test-popup-windows.py` proves this and [[Automatic_Picture_In_Picture]]'s document window on a real engine, in hidden windows. Popups from private windows still open as a tab, and account sign-in popups keep their own fixed size.
 
+## New-window links (#4113)
+
+Shift-click on a link and Open Link in New Window reach Chromium's navigator as `NEW_WINDOW`, not through tab adoption. Through engine 70 Chromium made a tabbed browser window of its own for them. The app keeps those off the screen (`InstallHiddenBrowserWindowSuppressionGuard`), so the page loaded and ran where nobody could see or close it.
+
+- Patch `0202-shaar-new-window-links.patch` marks that request `engine_requested`, so it takes the same way as `chrome.windows.create`: `CreateEngineRequestedBrowser` asks the app for a "normal" window, which has the usual size and comes to the front. Without a user gesture or without a window from the app nothing opens and no page is loaded.
+- These clicks give the page no `window.opener`, as in Chromium. `FindOpenerContents` therefore also asks the tab strip which tab the link was in, and the new window opens in that tab's Space.
+- The window closes with its last page, like every window the engine requests, and Reopen Last Closed Window does not offer it.
+
+Behind it, `LifecycleObserver::OnBrowserCreated` looks at every browser window Chromium makes. If it is of a kind the app keeps off the screen (tabbed or web app) and no Shaar window owns it, it is closed with its pages and one log line, without the address. It waits two tasks, because Chromium's asynchronous `CreateBrowserWindow` hands the window to its caller in a task posted after its creation. Popup windows, such as an extension's `chrome.identity` sign-in, undocked developer tools and floating documents do appear on screen and stay.
+
 ## Mini window routing
 
 External links from command-line tools, MCP servers and other apps open in a Mini window. `MiniLinkRouter` (#3766) picks the destination Space in this order and falls back to the last active Space when none applies or the match is ambiguous:
@@ -55,3 +65,13 @@ Picture-in-picture windows are Chromium's own and match no managed window, so ev
 The engine does not name the owner of a floating document, hence steps 2 and 3. If several windows could be the owner, there is none and page commands stay refused: a guess could open a private window's command in a regular profile.
 
 When a floating window closes while it has the keyboard, its owner gets it back, only if Shaar is the active app and the owner is visible in the current Space. See [[Keyboard_Commands]] for what each shortcut does.
+
+## Who has the keyboard (#4016, #4063)
+
+`BrowserStore.keyboardHolder` (`PageKeyboard.swift`) is the one rule: a sheet, the side panel, the command panel, the find field, then the page. The command panel, the find field and the page all read it. `PageKeyboard.focusPage` gives the page the keyboard after a panel closed or a tab was chosen. `takeFreeKeyboard` does so only when nothing else has it, and is asked by `ChromiumPageContainerView` when its window comes into use or the page enters it, and after a page is restored. No timers and no retries.
+
+- `makeFirstResponder` accepts the outer view of a page and returns true, but no key arrives there. `keyView` finds the inner view that takes keys.
+- AppKit passes the keyboard on to the next control, often one in the sidebar, when the page that has it is hidden. A tab chosen while its window is not in use therefore releases it, and the page takes it once the window comes into use.
+- A window opened without a user gesture comes to the front without the keyboard (`mayTakeKeyboard`).
+
+`LocationQuestion` (#4025) brings Shaar back after the macOS question about location. The question leaves Shaar active until the user clicks it; then `CoreLocationAgent` becomes the active app and stays so after the answer. `locationManagerDidChangeAuthorization` reports Allow and Don't Allow alike. It, Shaar's `didResignActive` and the workspace's `didActivateApplication` arrive within milliseconds in no fixed order, so each of them checks. Shaar returns once for an answer, to the window that had the keyboard, and only when the user came to the question from Shaar and went nowhere else. `NSApplication.activate` promises nothing: in one recorded run the window came to the front and the app stayed inactive. So Shaar asks up to three more times within two seconds. It stops when it is active, when another app comes forward, after any click or modifier key, when its window is closed or on another Space, and when macOS asks again. A plain key does not stop it: somebody who types right after the answer is waiting for the keyboard. The macOS question about the microphone needs none of this, because macOS makes Shaar active again itself.

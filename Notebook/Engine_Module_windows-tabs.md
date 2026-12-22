@@ -101,3 +101,33 @@ Highest risks are: the browser UI stack assumes Chrome-managed window/tab-strip 
 
 - `shaar_tab_print` in `ThirdParty/ChromiumEngine/layer/chrome/browser/shaar/windows_tabs/shaar_windows_tabs_lifecycle.cc` delegates to `printing::StartPrint(contents, /*print_preview_disabled=*/true, /*has_selection=*/false)` so Chromium selects the active PDF plugin frame rather than printing only the outer embedder main frame (#3995).
 - `ThirdParty/ChromiumEngine/patches/0189-shaar-request-print-preview-native-panel.patch` routes renderer-initiated `PrintViewManager::OnRequestPrintPreviewCallback` requests (such as the built-in PDF viewer toolbar Print button) through `PrintForSystemDialogNow` under `--shaar-embedder`, exits fullscreen before binding `PrintPreviewForWebNode`, guards re-entrancy, and resets `on_print_dialog_shown_callback_` in `PrintPreviewDone()` so repeat clicks work cleanly (#3996).
+
+## Page visibility
+
+One place decides whether a page is visible, covered or hidden: `windows_tabs/shaar_page_visibility.{h,mm}`. A page that draws nothing while it is in front was marked covered or hidden by somebody else, so do not add another writer (#4093).
+
+- `PageVisibility` belongs to one page and is its only writer. Shaar takes a page over when the app asks for its view, attaches it, activates it, or accepts it as a popup. Patch `0198-shaar-page-visibility-owner.patch` makes Chromium's page view, its occlusion checker and its one-second delay report the place of such a page instead of writing. A docked DevTools frontend is taken over while it is docked and given back when it is undocked.
+- `WindowVisibility` belongs to one host window and reads it again at every change. The page asks the window that shows its view now, which may be another one later.
+
+First match wins:
+
+| State | Page |
+| --- | --- |
+| A hold, such as a capture of a hidden page | visible |
+| Not selected and not shown in a pane, or its view is hidden | hidden |
+| Minimized, or not ordered in | hidden |
+| Accepted popup whose window is about to be shown, for at most 2 s | visible |
+| Displays asleep | covered |
+| macOS has not reported the window visible since it was last shown, for at most 2 s | visible |
+| macOS reports the window covered, or another Shaar window covers it | covered |
+| Everything else | visible |
+
+macOS reports a new window covered until it has drawn it. That is why its answer counts only after it has once been "visible". Showing the window again, or a fullscreen change, starts that wait again.
+
+The app moves page views between its containers. A view without a parent keeps its page as it was for 0.1 s. Selecting another tab, hiding the view, detaching it, or putting the tab to sleep takes effect at once. Every delayed step reads the state again when it runs. A selected Chrome Web Store page stays visible in a window that was never shown.
+
+macOS does not report a window covered by another one of the same size, because its rounded corners show through. `windows_tabs/shaar_window_cover.{h,mm}` adds that case: another opaque Shaar browser window in front that is as large or larger on every side covers a window after one second. The key or main window is never covered. Any move, resize, order, fade, close or fullscreen change of either window, and any change of Space, shows the page again at once. Panels, sheets, picture in picture and other windows never cover.
+
+Outside this rule: extension popups and other views that are not tabs, pages that Shaar has not presented yet, and picture in picture and capture, which Chromium adds on top.
+- A view gets mouse moves from a tracking area, and AppKit can stop sending them once the view has moved. Chromium renews the area when a view is shown again. The visibility rule no longer hides a page while it moves, so `0204-shaar-mouse-area-of-a-moved-view.patch` renews it at every new place too. Without it, the pane in use got no hover right after Split View opened (#4093).
+- Chromium's print helper looks up the printer only to describe it in crash reports. `cupsGetNamedDest` searches the local network for a name it does not know, such as the `" "` macOS uses while no printer is set up, and macOS then asks about the local network in the helper's name. `0203-shaar-printer-details-from-this-mac.patch` looks only at the printers set up on the Mac, so saving a PDF needs no network. Printing stays in the helper (#3997).

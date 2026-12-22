@@ -1057,6 +1057,13 @@ final class BrowserEngine: PageKeyboard {
     }
   }
 
+  /// The engine lets a page run its leave handlers first. Activating the tab now would put it in
+  /// front in the window that it leaves, in place of the page there.
+  private func isLeavingAnotherWindow(_ id: UUID) -> Bool {
+    guard let owner = runtime.windowID(forTabID: id.uuidString) else { return false }
+    return owner != windowID
+  }
+
   private func waitForTransferredTabRelease(_ id: UUID) {
     guard tabsAwaitingWindowTransfer.insert(id).inserted else { return }
     Task { @MainActor [weak self] in
@@ -1530,7 +1537,10 @@ final class BrowserEngine: PageKeyboard {
     }
     if let selected = session.selectedPage?.tab.id {
       let isLive = liveTabs.contains(selected)
-      if !isLive || lastActivatedTabID != selected {
+      if isLeavingAnotherWindow(selected) {
+        // Its release reconciles again. The page of this window's last tab stays until then.
+        lastActivatedTabID = nil
+      } else if !isLive || lastActivatedTabID != selected {
         wakeIfSleeping(selected)
         runtime.activateTabID(selected.uuidString)
         // Chromium can move the active WebContents to its own BrowserView while

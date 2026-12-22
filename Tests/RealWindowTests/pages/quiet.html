@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<!-- Like titled.html, but without a leave handler, so the engine ends its tab at once. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Page</title>
+<link rel="icon" href="data:,">
+<style>body { margin: 24px; background: rgb(224, 96, 16); font: 24px system-ui; }</style>
+<h1 id="heading"></h1>
+<script>
+  document.title = 'Page ' + new URLSearchParams(location.search).get('name');
+  document.getElementById('heading').textContent = document.title;
+  const listen = window.addEventListener.bind(window);
+  window.addEventListener = (name, ...rest) => name === 'pagehide' || listen(name, ...rest);
+</script>
+<script src="/report.js"></script>
+</html>

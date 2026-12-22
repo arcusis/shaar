@@ -23,7 +23,7 @@ from tabs import (check_on_screen, check_stays, click_tabs, close_with_mouse, co
 
 PAGES = ("harbour", "kestrel", "lantern", "meadow")
 OTHER_WINDOW = ("orchard", "pebble", "quarry")
-VIDEO = "floating-video"
+VIDEO, DOCUMENT = "floating-video", "floating-document"
 LAUNCHES = 10
 
 
@@ -99,9 +99,17 @@ def two_windows(case: Case) -> None:
         case.browser.bring_window_forward(first)
 
 
+def back_to(case: Case, page: str) -> None:
+    """Shows the page again after Control-Tab left it, and closes its tab."""
+    if not on_screen(case, [page], 1):
+        case.desktop.key("tab", "ctrl")
+    if comes_on_screen(case, page):
+        case.browser.close_tab()
+
+
 def floating_video(case: Case) -> None:
-    name = "with the floating video in use, the tab of its window changes"
-    click_tabs(case, "harbour")
+    """A click on the video is a click on Shaar's own controls, which leave the keyboard with the browser window."""
+    click_tabs(case, "harbour", "kestrel")
     case.browser.open(f"/windows.html?name={VIDEO}", VIDEO)
     playing = case.browser.click_page(VIDEO, "clip")
     if not case.site.wait(VIDEO, "playing", since=playing, timeout=8):
@@ -110,19 +118,35 @@ def floating_video(case: Case) -> None:
     floating = wait_until(case.browser.floating_windows, 8)
     if not floating:
         raise BrowserError("The video did not float")
-    case.desktop.click(*center(floating[0]["frame"]))
+    video = floating[0]["frame"]
+    case.desktop.click(video["x"] + video["width"] / 4, video["y"] + video["height"] * 0.85)  # Beside its buttons.
     time.sleep(0.5)
     case.look("floating")
+    case.save("keyboard.json", case.browser.keyboard_window())
+    case.desktop.key("tab", "ctrl")
+    check_on_screen(case, "with the floating video in use, the tab of its window changes", "kestrel", (*PAGES, VIDEO))
+    back_to(case, VIDEO)
+
+
+def floating_document(case: Case) -> None:
+    """Unlike a video, a floating document takes the keyboard from the browser window. 0.3.4 shows none (#3947)."""
+    click_tabs(case, "harbour", "kestrel")
+    case.browser.open(f"/windows.html?name={DOCUMENT}", DOCUMENT)
+    case.browser.click_page(DOCUMENT, "document-pip")
+    floating = wait_until(case.browser.floating_windows, 8)
+    if floating:
+        time.sleep(1)
+        case.desktop.click(*center(floating[0]["frame"]))
+        time.sleep(0.5)
+    case.look("floating")
     focused = case.browser.keyboard_window() or {}
-    if "frame" in focused and any(same_frame(focused["frame"], item["frame"]) for item in floating):
-        case.desktop.key("tab", "ctrl")
-        check_on_screen(case, name, "harbour", (*PAGES, VIDEO))
-    else:
-        case.not_tested(name, "the floating video did not get the keyboard")
-    if not on_screen(case, [VIDEO], 1):
-        case.desktop.key("tab", "ctrl")
-    if comes_on_screen(case, VIDEO):
-        case.browser.close_tab()
+    has_keyboard = bool(floating) and "frame" in focused and same_frame(focused["frame"], floating[0]["frame"])
+    case.check("a click gives the floating document the keyboard", has_keyboard, focused)
+    case.desktop.key("tab", "ctrl")
+    changed = comes_on_screen(case, "kestrel")
+    case.check("with the floating document in use, the tab of its window changes", has_keyboard and changed,
+               {"document has the keyboard": has_keyboard, "on screen": on_screen(case, (*PAGES, DOCUMENT))})
+    back_to(case, DOCUMENT)
 
 
 def closed_tab(case: Case) -> None:
@@ -140,4 +164,5 @@ def run(browser: Browser, evidence: Evidence) -> None:
         "Control-Tab while the panel is open": open_panel,
         "Control-Tab in two windows": two_windows,
         "Control-Tab with a floating video": floating_video,
-        "Control-Tab after closing a tab": closed_tab})
+        "Control-Tab after closing a tab": closed_tab,
+        "Control-Tab with a floating document": floating_document})

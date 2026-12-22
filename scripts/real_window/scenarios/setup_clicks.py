@@ -2,10 +2,11 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""The first click in the setup window, also while another app is active (#4082).
+"""The first click in the setup window, also while another app is active (#4082), and its green panel (#4004).
 
-In 0.3.4 a click a few points beside Skip Setup or a color does nothing. One click on Skip Setup in
-the inactive window, and dragging the window, work in 0.3.4 too.
+In 0.3.4 a click a few points beside Skip Setup or a color does nothing, and the green panel ends below
+the title bar. One click on a control in the inactive window, and dragging the window, work in 0.3.4 too:
+the controls accept the click that activates the window by themselves, and only the empty parts do not.
 The distances start at the drawn text or circle, which a picture of the screen shows. The frame of the
 button is no measure: a fix can make the button larger than what is drawn.
 """
@@ -13,6 +14,7 @@ button is no measure: a fix can make the button larger than what is drawn.
 from __future__ import annotations
 
 from pathlib import Path
+import subprocess
 import time
 
 from browser import Browser, BrowserError
@@ -29,17 +31,30 @@ SKIP_DISTANCES, COLOR_DISTANCES = (3, 5, 7), (1, 2, 3, 4)
 SKIP_REACH, TEXT_HEIGHT = 50, 14  # How far from its middle the text is looked for.
 COLOR_RADIUS, COLOR_REACH = 12, 19  # At 19 points from the middle of a circle there is only the page.
 DIFFERENT, BRIGHTER = 40, 8  # Steps of a color, out of 255.
+SPACE_NAME = "firstRun.spaceName"
+# Points of the green panel, from the corner of the window. They lie right of the window buttons.
+PANEL_COLUMNS, TITLE_BAR_ROWS, LOWER_ROWS = (90, 140, 190), (3, 10, 20, 30), (45, 60)
 
 
-def open_setup(case: Case) -> None:
+def open_setup(case: Case, appearance: str = "") -> None:
     """A fresh profile, so that setup opens."""
     if case.browser.running():
         case.browser.bring_to_front()
         if not case.browser.quit():
             case.browser.stop()
     case.browser.reset_profile()
+    if appearance:
+        subprocess.run(["defaults", "write", case.browser.info["CFBundleIdentifier"], "settingsAppearance",
+                        appearance], check=True)
     case.browser.launch()
     wait_for_control(case, SKIP)
+    time.sleep(1)
+
+
+def go_to_space_step(case: Case) -> None:
+    for title in (SECOND_STEP, "Make Shaar your default", SPACE_STEP):
+        press(case.browser, "Continue", "AXButton")
+        wait_for_control(case, title)
     time.sleep(1)
 
 
@@ -69,6 +84,47 @@ def continue_while_inactive(case: Case) -> None:
         moved_on = wait_until(lambda: case.browser.element(SECOND_STEP), 4)
         case.look("clicked")
         case.check("one click on Continue shows the next step while another app is active", bool(moved_on))
+
+
+def space_step_while_inactive(case: Case) -> None:
+    """The two other kinds of control in setup: a color and a text field."""
+    open_setup(case)
+    go_to_space_step(case)
+    colors = {name: wait_for_control(case, name)["frame"] for name in COLORS}
+    with another_app_active(case, "left-corner"):
+        case.desktop.click(*center(colors[COLORS[1]]))
+        selected = ringed_colors(case, colors, "color-clicked")
+        case.check("one click selects a color while another app is active", selected == [COLORS[1]], selected)
+    field = wait_for_control(case, SPACE_NAME)["frame"]
+    with another_app_active(case, "left-corner"):
+        case.desktop.click(*center(field))
+        case.desktop.key("a", "cmd")
+        case.desktop.type("Harbour")
+        time.sleep(0.5)
+        name = wait_for_control(case, SPACE_NAME).get("value")
+        case.look("name-typed")
+        case.check("one click in the name field takes the typing while another app is active", name == "Harbour", name)
+
+
+def is_green(color: list[int]) -> bool:
+    """The dark green of the panel. The background of a window is grey, so its channels are equal."""
+    red, green, _ = color
+    return red < 90 and green > red + 12
+
+
+def green_panel(case: Case) -> None:
+    for appearance in ("light", "dark"):
+        open_setup(case, appearance)
+        frame, image = setup_frame(case), case.shoot(appearance)
+        if not frame:
+            raise BrowserError("The setup window was not found")
+
+        def colors(rows: tuple[int, ...]) -> list[list[int]]:
+            return case.desktop.pixels(image, [(frame["x"] + x, frame["y"] + y) for y in rows for x in PANEL_COLUMNS])
+
+        lower, title_bar = colors(LOWER_ROWS), colors(TITLE_BAR_ROWS)
+        case.check(f"control: the panel is green below the title bar ({appearance})", all(map(is_green, lower)), lower)
+        case.check(f"the green panel reaches the top edge ({appearance})", all(map(is_green, title_bar)), title_bar)
 
 
 def drawn_edges(case: Case, image: Path, middle: tuple[float, float], reach: int, height: int) -> tuple[int, int]:
@@ -116,10 +172,7 @@ def ringed_colors(case: Case, colors: dict[str, dict], name: str) -> list[str]:
 
 def beside_color(case: Case) -> None:
     open_setup(case)
-    for title in (SECOND_STEP, "Make Shaar your default", SPACE_STEP):
-        press(case.browser, "Continue", "AXButton")
-        wait_for_control(case, title)
-    time.sleep(1)
+    go_to_space_step(case)
     colors, before = {name: wait_for_control(case, name)["frame"] for name in COLORS}, setup_frame(case)
     first, second = COLORS
     for distance in COLOR_DISTANCES:
@@ -155,6 +208,8 @@ def run(browser: Browser, evidence: Evidence) -> None:
     run_cases(browser, evidence, {
         "Skip Setup while another app is active": skip_while_inactive,
         "Continue while another app is active": continue_while_inactive,
+        "color and name while another app is active": space_step_while_inactive,
+        "green panel of setup": green_panel,
         "click beside Skip Setup": beside_skip,
         "click beside a color": beside_color,
         "dragging the setup window": drag_window})

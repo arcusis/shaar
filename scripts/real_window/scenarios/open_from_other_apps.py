@@ -7,6 +7,7 @@
 0.3.4 shows an alert that it cannot open the file, and no tab opens. Web links, the PDF that keeps
 its app, and the Dock icon with windows open work in 0.3.4 too: they guard what must stay.
 finder_open_with covers Open With itself, and save_and_open covers Open File.
+In 0.3.4 Settings says that Shaar could not become the default browser, although it did (#4035).
 """
 
 from __future__ import annotations
@@ -32,6 +33,7 @@ from tabs import quit_app, tab_count
 FOLDER = Path.home() / "Shaar files from other apps"
 DIFFICULT_NAME = "עמוד 100% ready #1.html"
 MINI_WINDOW = "Mini window"
+DEFAULT_ERROR = "Could not set the default browser."
 
 
 def write_page(name: str, file: str, text: str, colour: tuple[int, int, int] = LOCAL_COLOUR) -> Path:
@@ -111,17 +113,18 @@ def pdf_keeps_its_app(case: Case) -> None:
     case.browser.bring_to_front()
 
 
-def accept_default_browser(case: Case) -> None:
-    """Presses Use "Shaar" in the question of macOS."""
+def answer_default_browser(case: Case, start: str) -> bool:
+    """Presses the button that starts like this in the question of macOS: Use "Shaar", or Keep the other one."""
     def button() -> dict | None:
         owners = {item["pid"] for item in case.desktop.windows() if item["owner"] in PROMPT_OWNERS}
         return next((node for pid in owners for node in walk(case.desktop.tree(pid)) if node.get("role") == "AXButton"
-                     and "frame" in node and (node.get("title") or node.get("label") or "").startswith("Use")), None)
+                     and "frame" in node and (node.get("title") or node.get("label") or "").startswith(start)), None)
 
     found = wait_until(button, 10, 0.3)
     if found:
         case.look("default-browser-question")
         case.desktop.click(*center(found["frame"]))
+    return bool(found)
 
 
 def web_page_opens(case: Case, name: str, page: str, action: list[object] | Path) -> None:
@@ -136,12 +139,30 @@ def web_page_opens(case: Case, name: str, page: str, action: list[object] | Path
     case.check(name, bool(loaded) and case.desktop.session()["frontmostPID"] == case.browser.pid)
 
 
+def refuse_default(case: Case) -> None:
+    """The control for the message: after a refusal Settings has to say that it could not be set."""
+    open_settings(case.browser, "general")
+    case.browser.click_control("Make Default")
+    if not answer_default_browser(case, "Keep"):
+        raise BrowserError("macOS did not ask about the default browser")
+    said = bool(wait_until(lambda: case.browser.element(DEFAULT_ERROR), 5, 0.3))
+    case.look("refused")
+    case.check("control: Settings says that it could not be set after a refusal", said)
+    close_settings(case.browser)
+    quit_app(case)
+    case.browser.launch()
+
+
 def make_default(case: Case) -> bool:
     """Uses the button in Settings, then reads the state that Settings shows when it opens again."""
     open_settings(case.browser, "general")
     case.browser.click_control("Make Default")
-    accept_default_browser(case)
-    time.sleep(2)
+    answer_default_browser(case, "Use")
+    time.sleep(3)
+    said = case.browser.element(DEFAULT_ERROR)
+    case.look("made-default")
+    case.check("Settings shows no error after Shaar became the default browser",
+               bool(case.browser.element("Default")) and not said, said)
     dismiss_app_alerts(case.browser)
     case.browser.bring_to_front()
     close_settings(case.browser)
@@ -244,6 +265,7 @@ def run(browser: Browser, evidence: Evidence) -> None:
             "Open With a file whose name is difficult": difficult_name,
             "Open With while the window is minimized": minimized_window,
             "PDF without a choice of app": pdf_keeps_its_app,
+            "refusing Shaar as the default browser": refuse_default,
             "Shaar as the default browser": default_browser,
             "Dock icon": dock_icon,
             "Dock icon during first-run setup": dock_icon_during_setup})

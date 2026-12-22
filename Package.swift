@@ -24,6 +24,9 @@ var sparklePackages: [Package.Dependency] = [
   .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.1")
 ]
 var sparkleProducts: [Target.Dependency] = [.product(name: "Sparkle", package: "Sparkle")]
+// The part of the app that answers the tool. The App Store variant is built without it.
+var agentControlProducts: [Target.Dependency] = ["ShaarAgentProtocol"]
+var agentControlLinkerSettings: [LinkerSetting] = [.linkedLibrary("bsm")]
 // The command line tool for AI control. The App Store variant is built without it.
 var cliProducts: [Product] = [.executable(name: "shaar", targets: ["ShaarCLI"])]
 var cliTargets: [Target] = [
@@ -37,12 +40,14 @@ if appStoreDistribution {
   distributionSwiftSettings.append(.define("SHAAR_APPSTORE"))
   sparklePackages = []
   sparkleProducts = []
+  agentControlProducts = []
+  agentControlLinkerSettings = []
   cliProducts = []
   cliTargets = []
 }
 
 let appDependencies: [Target.Dependency] =
-  ["BrowserCore", "ChromiumBridge", "ShaarEngineABI"] + sparkleProducts
+  ["BrowserCore", "ChromiumBridge", "ShaarEngineABI"] + sparkleProducts + agentControlProducts
 
 let verificationBuild =
   ProcessInfo.processInfo.environment["SHAAR_PACKAGE_VERIFICATION_BUILD"] == "1"
@@ -94,7 +99,8 @@ let package = Package(
       name: "ArcusisBrowser",
       dependencies: appDependencies,
       resources: [.copy("Resources/InspectorAudit")],
-      swiftSettings: distributionSwiftSettings),
+      swiftSettings: distributionSwiftSettings,
+      linkerSettings: agentControlLinkerSettings),
     .executableTarget(
       name: "Shaar", dependencies: ["ArcusisBrowser"],
       linkerSettings: bundleFrameworksLinkerSettings),
@@ -117,7 +123,7 @@ let package = Package(
       dependencies: [
         "ArcusisBrowser", "BrowserCore", "BrowserTestSupport", "ChromiumBridge",
         "ChromiumBridgeVerification", "ShaarEngineABI", "ShaarEngineC",
-      ],
+      ] + agentControlProducts,
       resources: [.copy("Snapshots/InspectorAI")],
       swiftSettings: distributionSwiftSettings),
     .testTarget(

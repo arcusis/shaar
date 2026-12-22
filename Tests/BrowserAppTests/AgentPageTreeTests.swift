@@ -55,14 +55,44 @@
 
     @Test func theTitleIsNotOneOfAFrameOrAPicture() throws {
       let tree = try tree(
-        "<svg><title>Logo</title></svg><iframe src='/in'><title>Inside</title></iframe>")
+        """
+        <svg><title>Logo</title><g><title>Part</title></g></svg>
+        <div><shadow><title>Shadow</title></shadow></div>
+        <iframe src='/in'><title>Inside</title></iframe>
+        """)
       #expect(tree.title == nil)
     }
 
-    @Test func whatIsInsideATemplateIsNotPartOfThePage() throws {
-      let tree = try tree("<template><p>Hidden</p></template><p>Shown</p>")
-      #expect(tree.nodes.filter(\.isText).map(\.text) == ["Shown"])
+    /// The engine sends what a template holds apart from its children. A script can give it
+    /// children as well, and a style sheet can show them.
+    @Test func whatATemplateHoldsIsNotPartOfThePageButItsChildrenAre() throws {
+      func text(_ value: String) -> [String: Any] { ["nodeType": 3, "nodeValue": value] }
+      let template: [String: Any] = [
+        "nodeType": 1, "localName": "template", "childNodeCount": 1, "children": [text("Child")],
+        "templateContent": ["nodeType": 11, "childNodeCount": 1, "children": [text("Held")]],
+      ]
+      let tree = try #require(
+        AgentPageTree(reply: ["root": ["nodeType": 9, "children": [template]]]))
+      #expect(tree.nodes.filter(\.isText).map(\.text) == ["Child"])
       #expect(tree.isComplete)
+    }
+
+    @Test func aCDATASectionIsAText() throws {
+      let section: [String: Any] = ["nodeType": 4, "nodeValue": "Text"]
+      let comment: [String: Any] = ["nodeType": 8, "nodeValue": "Comment"]
+      let tree = try #require(
+        AgentPageTree(reply: ["root": ["nodeType": 9, "children": [section, comment]]]))
+      #expect(tree.nodes.filter(\.isText).map(\.text) == ["Text"])
+    }
+
+    /// Otherwise a page could give a field the label of another one.
+    @Test func aSpaceIsAPartOfAName() throws {
+      let tree = try tree(
+        "<p id=' a'>One</p><p id='a'>Two</p><p id=''/><label for='a '/><label for=''/>")
+      let names = try #require(tree.elementsById[0])
+      #expect(Set(names.keys) == [" a", "a"])
+      #expect(names["a"].map { tree.nodes[tree.nodes[$0].childIndices[0]].text } == "Two")
+      #expect(tree.labelsByTarget[0].map { Array($0.keys) } == ["a "])
     }
 
     /// The page could otherwise name one thing and mean another.
@@ -109,6 +139,9 @@
       "<iframe srcdoc='x' shows='about:srcdoc'>Text</iframe>",
       "<iframe src='/pay' sandbox='allow-scripts Allow-Same-Origin'>Text</iframe>",
       "<iframe><iframe src='https://shop.example/deep'>Text</iframe></iframe>",
+      "<iframe><iframe>Text</iframe></iframe>",
+      // The page has changed its own address since.
+      "<iframe filler='https://shop.example/list'>Text</iframe>",
     ])
     func aFrameOfTheSameSiteBelongsToThePage(body: String) throws {
       let body = body.replacing("src='/pay'", with: "src='/pay' shows='https://shop.example/pay'")
@@ -136,12 +169,47 @@
       "<iframe src='data:text/html,x'>Text</iframe>",
       "<iframe src='https://shop.example\\@bank.example/' shows='about:blank'>Text</iframe>",
       "<iframe src='https://shop.example@bank.example/'>Text</iframe>",
+      "<iframe src='https://shop.example./'>Text</iframe>",
+      // The engine reads all of them as an address of the other site.
+      "<iframe src='/\\bank.example/' shows='about:blank'>Text</iframe>",
+      "<iframe src='\\\\bank.example/' shows='about:blank'>Text</iframe>",
+      "<iframe src='/&#9;/bank.example/' shows='about:blank'>Text</iframe>",
+      "<iframe src='/&#10;/bank.example/' shows='about:blank'>Text</iframe>",
+      // Another site has put something into the empty frame.
+      "<iframe filler='https://user.shop.example/'>Text</iframe>",
+      "<iframe src='about:blank' filler='https://user.shop.example/'>Text</iframe>",
+      "<iframe srcdoc='x' shows='about:srcdoc' filler='https://user.shop.example/'>Text</iframe>",
+      "<iframe filler='data:text/html,x'>Text</iframe>",
     ])
     func aFrameOfAnotherSiteIsMarked(body: String) throws {
       let tree = try tree(body)
       #expect(texts(tree) == ["Text": .otherSite])
       #expect(tree.foreignFrames.map(\.place) == [.otherSite])
       #expect(tree.foreignFrames.map { tree.nodes[$0.elementIndex].tag } == ["iframe"])
+    }
+
+    /// Relative addresses of a page can start at another site. Those in an empty frame then do too.
+    @Test func anEmptyFrameStartsWhereThePageAroundItDoes() throws {
+      func place(ofFrameAt base: String) throws -> [AgentPageTree.Place] {
+        let sample = try AgentPageSample("<iframe filler='\(base)'>Text</iframe>", at: Self.site)
+        var page = try #require(sample.document["root"] as? [String: Any])
+        page["baseURL"] = "https://files.example/a/"
+        return try #require(AgentPageTree(reply: ["root": page])).foreignFrames.map(\.place)
+      }
+      #expect(try place(ofFrameAt: "https://files.example/a/").isEmpty)
+      #expect(try place(ofFrameAt: "https://files.example/b/") == [.otherSite])
+    }
+
+    /// Some frames consist of an element and a frame that the engine puts into it. Any other frame
+    /// of the engine is nothing we know.
+    @Test func aFrameMadeByTheEngineIsNotReadAndSaysSo() throws {
+      let inside = "<shadow kind='user-agent'><iframe src='/in'>Text</iframe></shadow>"
+      let known = try tree("<fencedframe src='https://ads.example/'>\(inside)</fencedframe>")
+      #expect(known.isComplete)
+      let unknown = try tree("<div>\(inside)</div>")
+      #expect(!unknown.isComplete)
+      for tree in [known, unknown] { #expect(texts(tree).isEmpty) }
+      #expect(known.foreignFrames.count == 1 && unknown.foreignFrames.isEmpty)
     }
 
     /// The site around it could otherwise lend its place in the page.
@@ -228,21 +296,35 @@
     // MARK: - Pages that are not complete
 
     @Test func whatAStyleSheetAddsBelongsToItsElement() throws {
-      let button: [String: Any] = [
-        "nodeType": 1, "localName": "button", "backendNodeId": 7,
-        "pseudoElements": [
-          ["nodeType": 1, "localName": "::before", "backendNodeId": 8] as [String: Any]
-        ],
+      let tree = try tree("<button after='B' before='A' marker='1'>Text</button>")
+      let button = try #require(tree.nodes.first { $0.tag == "button" })
+      let parts = button.styleSheetPartIndices.map { tree.nodes[$0] }
+      #expect(parts.map(\.tag) == ["::marker", "::before", "::after"])
+      #expect(parts.allSatisfy { $0.kind == .styleSheetPart && $0.parentIndex == button.index })
+      #expect(parts.map { tree.indexByBackendNodeId[$0.backendNodeId ?? 0] } == parts.map(\.index))
+      #expect(button.childIndices.map { tree.nodes[$0].text } == ["Text"])
+      #expect(parts[1].index < button.childIndices[0] && button.childIndices[0] < parts[2].index)
+      #expect(tree.isComplete)
+    }
+
+    @Test func theTextsOfAStyleSheetAreFoundOnce() throws {
+      func texts(_ nodes: [[String: Any]]) throws -> [String] {
+        try #require(AgentAccessibilityTree(reply: ["nodes": nodes])).texts(below: 8)
+      }
+      func node(_ id: String, _ name: String, inside: [String] = []) -> [String: Any] {
+        ["nodeId": id, "name": ["value": name], "childIds": inside]
+      }
+      let part: [String: Any] = [
+        "nodeId": "2", "backendDOMNodeId": 8, "ignored": true, "childIds": ["-3", "-5"],
       ]
-      let root: [String: Any] = [
-        "nodeType": 9, "documentURL": "https://site.example/", "backendNodeId": 1,
-        "children": [button],
-      ]
-      let tree = try #require(AgentPageTree(reply: ["root": root]))
-      let index = try #require(tree.indexByBackendNodeId[7])
-      #expect(tree.nodes[index].tag == "button")
-      #expect(tree.indexByBackendNodeId[8] == index)
-      #expect(tree.nodes.count == 2)
+      #expect(
+        try texts([part, node("-3", "One", inside: ["-4"]), node("-4", "One"), node("-5", "Two")])
+          == ["One", "Two"])
+      var hidden = node("-3", "One")
+      hidden["ignored"] = true
+      #expect(try texts([part, hidden, node("-5", "Two")]) == ["Two"])
+      // A list that goes around in a circle ends.
+      #expect(try texts([node("-3", "", inside: ["-4"]), node("-4", "", inside: ["-3"])]).isEmpty)
     }
 
     @Test func whatTheEngineLeavesOutIsNoticed() throws {
@@ -268,6 +350,26 @@
       #expect(try !isComplete(div))
       div["childNodeCount"] = nil
       #expect(try !isComplete(div))
+      for unreadable in ["attributes", "pseudoElements"] {
+        #expect(try !isComplete(["nodeType": 1, "localName": "div", unreadable: [1, 2]]))
+      }
+      let part: [String: Any] = ["nodeType": 1, "localName": "::before"]
+      #expect(try !isComplete(["nodeType": 1, "localName": "div", "pseudoElements": [part]]))
+    }
+
+    /// The engine sends 10,000 characters of a text and then three dots.
+    @Test func aTextThatTheEngineCutsIsNoticed() throws {
+      func tree(_ length: Int, in tag: String) throws -> AgentPageTree {
+        let text = String(repeating: "a", count: length) + "\u{2026}"
+        return try self.tree("<\(tag)>\(text)</\(tag)>")
+      }
+      #expect(try !tree(10_000, in: "p").isComplete)
+      #expect(try tree(9_000, in: "p").isComplete)
+      for tag in ["script", "style"] {
+        let tree = try tree(10_000, in: tag)
+        #expect(tree.isComplete)
+        #expect(tree.nodes.filter(\.isCut).map(tree.isCode) == [true])
+      }
     }
 
     @Test func aPageThatIsTooLargeIsCutAndSaysSo() throws {
@@ -298,11 +400,12 @@
       ("HTTPS://Shop.Example:443", "https://shop.example"),
       ("http://shop.example:80/", "http://shop.example"),
       ("http://shop.example:443/", "http://shop.example:443"),
-      ("https://shop.example./", "https://shop.example"),
+      ("https://shop.example./", "https://shop.example."),
       ("http://[::1]:8080/", "http://[::1]:8080"),
       ("https://user@shop.example/", nil), ("https://shop.example\\.bank.example/", nil),
       ("https://shop.example\t.bank.example/", nil), ("https://shop%2Eexample/", nil),
-      ("https:///a", nil), ("https://./", nil), ("file:///a", nil), ("about:blank", nil),
+      ("https:///a", nil), ("https://./", nil), ("https://../", nil),
+      ("file:///a", nil), ("about:blank", nil),
       ("data:text/html,x", nil), ("blob:https://shop.example/1", nil), ("", nil),
     ])
     func theSiteOfAnAddress(address: String, origin: String?) {
@@ -339,6 +442,16 @@
       #expect(tree.nodes(for: 9).isEmpty)
       #expect(tree.nodes[1].isIgnored && tree.nodes[1].name.isEmpty && !tree.nodes[1].isFocused)
       #expect(AgentAccessibilityTree(reply: [:]) == nil)
+    }
+
+    @Test func anAccessibilityTreeThatIsCutSaysSo() throws {
+      func isComplete(_ children: Any) throws -> Bool {
+        let nodes: [[String: Any]] = [["nodeId": "1", "childIds": children], ["nodeId": "2"]]
+        return try #require(AgentAccessibilityTree(reply: ["nodes": nodes])).isComplete
+      }
+      #expect(try isComplete(["2"]))
+      #expect(try !isComplete(["2", "3"]))
+      #expect(try !isComplete("unreadable"))
     }
   }
 #endif

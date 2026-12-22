@@ -148,6 +148,7 @@ final class BrowserStore {
     presentation.onDismiss = { [weak self] in self?.exitHTMLFullscreen() }
     presentation.onPresented = { [weak self] in self?.htmlFullscreenPresented = true }
     presentation.onPlacementChanged = { [weak self] in self?.updateFullscreenPlacement() }
+    presentation.onLeft = { [weak self] in self?.engine?.handOffPictureInPicture() }
     fullscreenPresentation = presentation
     presentation.onTransitionEnded = { [weak self] in
       self?.engine?.fullscreenTransitionEnded()

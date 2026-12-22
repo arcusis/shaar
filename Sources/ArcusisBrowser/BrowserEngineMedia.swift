@@ -102,10 +102,18 @@ extension BrowserEngine {
     guard let store else { return false }
     if !autoPictureInPicture.openPages.isEmpty { return true }
     if !capturing.isDisjoint(with: visibleLive) { return true }
-    return visibleLive.contains { id in
-      guard let session = store.media.sessions[id] else { return false }
-      return session.prefersPlaybackControls && session.hasVideo && session.pictureInPicture == nil
-    }
+    return visibleLive.contains { hasVideoToFloat($0, in: store) }
+  }
+
+  /// Leaving this page would open picture-in-picture by itself.
+  func wouldFloat(_ tabID: UUID) -> Bool {
+    guard let store, store.automaticPictureInPictureAllowed(forTab: tabID) else { return false }
+    return mediaAccess[tabID]?.isCapturing == true || hasVideoToFloat(tabID, in: store)
+  }
+
+  private func hasVideoToFloat(_ tabID: UUID, in store: BrowserStore) -> Bool {
+    guard let session = store.media.sessions[tabID] else { return false }
+    return session.prefersPlaybackControls && session.hasVideo && session.pictureInPicture == nil
   }
 
   /// Handles `NSWindow.didResignKeyNotification`, scheduling bounded short-step rechecks when a

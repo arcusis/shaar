@@ -52,6 +52,51 @@ struct HTMLFullscreenWindowHostTests {
     #expect(fixture.store.commandIsOpen)
   }
 
+  @Test func swipeToTheBrowserWindowNeverFloatsTheVideo() async throws {
+    let fixture = try Fixture()
+    defer { fixture.cleanUp() }
+    fixture.playVideo()
+    try await fixture.enterFullscreen()
+    let own = try #require(fixture.pageWindow)
+    let browser = try #require(fixture.context.window as? OnScreenWindowDouble)
+
+    // The Space changes first, and macOS draws the browser window later.
+    browser.drawn = false
+    fixture.leave(own)
+    fixture.context.engine.spaceOrActivationChanged()
+    await mainQueueTurns()
+    fixture.context.engine.handOffPictureInPicture()
+    #expect(fixture.runtime.floated.isEmpty)
+    #expect(fixture.store.isHTMLFullscreen)
+
+    browser.drawn = true
+    browser.makeKeyAndOrderFront(nil)
+    fixture.context.engine.handOffPictureInPicture()
+    browser.report(NSWindow.didBecomeKeyNotification)
+    await mainQueueTurns()
+    #expect(fixture.pageWindow == nil)
+    #expect(!fixture.store.isHTMLFullscreen)
+    #expect(fixture.runtime.floated.isEmpty)
+    #expect(fixture.context.engine.windowPresence.isOnScreen)
+  }
+
+  @Test func swipeToAnotherAppFloatsTheVideoOnce() async throws {
+    let fixture = try Fixture()
+    defer { fixture.cleanUp() }
+    fixture.playVideo()
+    try await fixture.enterFullscreen()
+    let own = try #require(fixture.pageWindow)
+    let browser = try #require(fixture.context.window as? OnScreenWindowDouble)
+    browser.elsewhere = true
+    browser.drawn = false
+    fixture.leave(own)
+    fixture.context.engine.spaceOrActivationChanged()
+    own.report(NSWindow.didChangeOcclusionStateNotification)
+    await mainQueueTurns()
+    fixture.context.engine.handOffPictureInPicture()
+    #expect(fixture.runtime.floated == [fixture.tab.uuidString])
+  }
+
   @Test func pageCommandsKeepTheFullscreen() async throws {
     let fixture = try Fixture()
     defer { fixture.cleanUp() }
@@ -107,9 +152,30 @@ private final class Fixture {
     store.receiveHTMLFullscreen(tab, active: true)
     await mainQueueTurns()
     let window = try #require(pageWindow)
+    (context.window as? OnScreenWindowDouble)?.key = false
     window.finishEntry()
     await mainQueueTurns()
     #expect(store.htmlFullscreenPresented)
+  }
+
+  func playVideo() {
+    context.engine.liveTabs.insert(tab)
+    context.engine.windowReport = { window in
+      guard let window else { return WindowReport(isOrderedIn: false) }
+      return WindowReport(
+        isKey: window.isKeyWindow, isDrawn: window.occlusionState.contains(.visible),
+        isOnActiveSpace: window.isOnActiveSpace)
+    }
+    store.media.update(
+      tab, state: MediaSessionState(playbackState: .playing, actions: [.pause], hasVideo: true))
+    context.engine.handOffPictureInPicture()
+  }
+
+  /// The Space of the page's window is not in front any more.
+  func leave(_ window: OnScreenWindowDouble) {
+    window.key = false
+    window.drawn = false
+    window.elsewhere = true
   }
 
   func finishExit() async throws {
@@ -135,6 +201,7 @@ private final class Fixture {
 
 private final class PageWindowRuntime: ARCShaarRuntime, @unchecked Sendable {
   var windows: [String: OnScreenWindowDouble] = [:]
+  private(set) var floated: [String] = []
   private var views: [String: NSView] = [:]
 
   /// The newest window that the app made key.
@@ -171,6 +238,13 @@ private final class PageWindowRuntime: ARCShaarRuntime, @unchecked Sendable {
 
   override func hostView(forWindowID windowID: String) -> NSView? {
     MainActor.assumeIsolated { windows[windowID]?.contentView }
+  }
+
+  override func enterPictureInPicture(
+    inTabID tabID: String, completion: @escaping (Bool) -> Void
+  ) {
+    floated.append(tabID)
+    completion(true)
   }
 
   override func view(forTabID tabID: String) -> NSView? {

@@ -13,6 +13,8 @@ protocol HTMLFullscreenPresenting: AnyObject {
   var onTransitionEnded: (() -> Void)? { get set }
   /// The page moved into or out of its own window, or fills the browser window or not.
   var onPlacementChanged: (() -> Void)? { get set }
+  /// The user left the page's own window, and the page does not come back for it.
+  var onLeft: (() -> Void)? { get set }
   var transitioning: Bool { get }
   /// The frame of the browser window without the fullscreen, if that changed it.
   var restoreFrame: NSRect? { get }
@@ -47,6 +49,8 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
     /// Shown on top of the page, at the top edge.
     var hint: () -> NSView?
     var focusPage: (UUID) -> Void
+    /// The page has a video that floats when the user leaves the page.
+    var wouldFloat: (UUID) -> Bool = { _ in false }
   }
 
   /// Hidden setting. Off until the separate window passes every test of the current way.
@@ -72,7 +76,11 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
   var onPresented: (() -> Void)?
   var onTransitionEnded: (() -> Void)?
   var onPlacementChanged: (() -> Void)?
-  var transitioning: Bool { browserIsAnimating || state.isMoving }
+  var onLeft: (() -> Void)?
+  var transitioning: Bool {
+    if browserIsAnimating || state.isMoving { return true }
+    return browserWindow.map { state.mayReturn(surroundings(of: $0)) } ?? false
+  }
   let restoreFrame: NSRect? = nil
   var fillsBrowserWindow: Bool { state.phase == .inBrowserWindow }
   var pageWindow: NSWindow? { presented?.page.window }
@@ -113,6 +121,7 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
     onPresented = nil
     onTransitionEnded = nil
     onPlacementChanged = nil
+    onLeft = nil
   }
 
   func request(_ active: Bool) {
@@ -144,8 +153,10 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
     let mayStart =
       browserWindow.isVisible && !browserWindow.isMiniaturized && browserWindow.isKeyWindow
     guard state.phase != .idle || mayStart else { return }
+    let hadLeft = state.phase == .left
     let action = state.next(surroundings(of: browserWindow), now: now())
     if let action { perform(action) }
+    if state.phase == .left && !hadLeft { onLeft?() }
     if state.takeDismissal() { onDismiss?() }
     if state.isRequested && state.isPresented { onPresented?() }
     // A page can ask again while its last window is on its way out.
@@ -159,7 +170,10 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
       browserIsAnimating: browserIsAnimating,
       browserIsOnActiveSpace: browserWindow.isOnActiveSpace,
       browserIsDrawn: browserWindow.occlusionState.contains(.visible),
+      browserIsKey: browserWindow.isKeyWindow,
       pageWindowIsOnActiveSpace: pageWindow?.isOnActiveSpace ?? true,
+      pageWindowIsDrawn: pageWindow?.occlusionState.contains(.visible) ?? true,
+      pageWouldFloat: pageWindowTabID.map(host.wouldFloat) ?? false,
       displaysShareSpace: displaysShareSpace())
   }
 
@@ -249,7 +263,7 @@ final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFull
     window.delegate = nil
     ChromiumPageContainerView.returnPage(tabID: presented.tabID)
     onPlacementChanged?()
-    if hadKeyboard, let browserWindow, browserWindow.isVisible {
+    if let browserWindow, browserWindow.isVisible, hadKeyboard || browserWindow.isKeyWindow {
       browserWindow.makeKeyAndOrderFront(nil)
       host.focusPage(presented.tabID)
     }

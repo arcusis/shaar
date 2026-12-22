@@ -32,6 +32,7 @@ With the hidden setting `separateFullscreenWindow` (off by default, read when a 
 - Close commands, the close button and the green button end the fullscreen and keep the tab. Page commands work in the fullscreen window. Every other command ends the fullscreen first and runs once the page is back. A sheet on the browser window also ends it.
 - `isHTMLFullscreen` means that the page is fullscreen. `htmlFullscreenFillsWindow` means that it covers the browser window, and only that hides the sidebar and toolbar. A placeholder with an exit button takes the page's place.
 - `WindowPresence` reads the window that shows the page.
+- Turning to the browser window is a return and not a departure. A page whose video would float comes back there and leaves fullscreen, and no floating video opens. A page without such a video stays in its window, and the browser window shows the placeholder. macOS reports a change of Space in parts, so the state waits up to one second while the place is unclear, and `WindowPresence` decides nothing until then. Turning to anything else is a departure, as for any window.
 
 ## Shared Space displays
 
@@ -58,6 +59,26 @@ When several displays share one macOS Space (`NSScreen.screensHaveSeparateSpaces
 Against the code before `WindowPresence`, all six cases lose fullscreen, in three runs of three.
 
 `window` repeats `transition` with the page in its own window (#4094). While that window is fullscreen, the browser window is on another Space. Each case must also show that the page keeps its document, is visible in its window and returns, and that the browser window neither enters fullscreen nor changes its frame. It needs an engine with ABI 1.30.
+
+### Before the separate window can be on by default
+
+Hidden windows prove the decisions, not what macOS does. `separateFullscreenWindow` stays off until these scenarios pass in real windows on a hosted Mac (#3974). Use a site player, a plain `video` element and a player in a cross-origin iframe where that makes a difference.
+
+1. Enter and leave with the site's button, Escape, the green button and Command-W. The tab stays, the browser window keeps its frame and Space, and the playback time never stands still.
+2. Enter and leave 50 times. No window is left over, and the page never reports that it is hidden.
+3. Swipe from the page to the browser window. No floating video window appears, not even for a moment, so record every window during the swipe. The page plays in the browser window and has the keyboard.
+4. Swipe there with a page without video. It stays fullscreen, and the placeholder and its button work.
+5. Swipe or switch to another app. The video floats once. Turning to the browser window closes it.
+6. Swipe away and back to the page before the Space settles. The page stays fullscreen and nothing floats.
+7. Type and use the arrow keys, Space and page shortcuts in the page's window, then in the browser window after the return.
+8. Use commands of the browser window (new tab, address, settings) and answer a question of a page while the page is fullscreen.
+9. Start from a browser window that is already fullscreen, a covered one and a minimized one.
+10. Use two displays, with separate Spaces and with a shared Space, and remove a display during playback.
+11. Use a page in a split and one with docked developer tools.
+12. Close the browser window and quit the app while the page is fullscreen. The next start restores the browser window only.
+13. Let the page or the engine open picture-in-picture by itself while the page is fullscreen.
+
+Every other kind of window repeats 1, 3, 5, 8 and 12 once it has the separate window.
 
 ### What is simulated
 

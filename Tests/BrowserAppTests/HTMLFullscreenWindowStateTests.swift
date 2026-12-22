@@ -167,6 +167,86 @@ struct HTMLFullscreenWindowStateTests {
     #expect(state.next(Surroundings(), now: start + State.animationLimit) == .returnPage)
   }
 
+  // MARK: - The user turns to another place
+
+  private static let atBrowserWindow = Surroundings(
+    pageWindowIsOnActiveSpace: false, pageWouldFloat: true)
+  private static let atOtherApp = Surroundings(
+    browserIsOnActiveSpace: false, browserIsDrawn: false, pageWindowIsOnActiveSpace: false,
+    pageWindowIsDrawn: false, pageWouldFloat: true)
+  /// macOS has changed the Space and does not draw the browser window yet.
+  private static let onTheWay = Surroundings(
+    browserIsDrawn: false, pageWindowIsOnActiveSpace: false, pageWouldFloat: true)
+
+  @Test func turningToTheBrowserWindowBringsThePageBack() {
+    var state = shownState()
+    // The floating video may ask before the state has seen the reports.
+    #expect(state.mayReturn(Self.onTheWay))
+    #expect(state.next(Self.onTheWay, now: start) == nil)
+    #expect(state.isMoving)
+    #expect(state.isPresented)
+    #expect(state.deadline == start + State.spaceLimit)
+    #expect(state.next(Self.atBrowserWindow, now: start) == .returnPage)
+    #expect(state.phase == .idle)
+    #expect(dismisses(&state))
+  }
+
+  @Test func turningToAnotherAppIsADeparture() {
+    var state = shownState()
+    #expect(!state.mayReturn(Self.atOtherApp))
+    #expect(state.next(Self.atOtherApp, now: start) == nil)
+    #expect(state.phase == .left)
+    #expect(!state.isMoving)
+    #expect(state.isPresented)
+    #expect(state.deadline == nil)
+    #expect(!dismisses(&state))
+  }
+
+  @Test func unclearPlaceBecomesADepartureAtTheLimit() {
+    var state = shownState()
+    _ = state.next(Self.onTheWay, now: start)
+    #expect(state.next(Self.onTheWay, now: start + .milliseconds(500)) == nil)
+    #expect(state.deadline == start + State.spaceLimit)
+    #expect(state.next(Self.onTheWay, now: start + State.spaceLimit) == nil)
+    #expect(state.phase == .left)
+    #expect(!state.mayReturn(Self.onTheWay))
+  }
+
+  @Test func turningBackToThePageKeepsItsFullscreen() {
+    for away in [Self.onTheWay, Self.atOtherApp] {
+      var state = shownState()
+      _ = state.next(away, now: start)
+      #expect(state.next(Surroundings(pageWouldFloat: true), now: start) == nil)
+      #expect(state.phase == .shown(native: true))
+      #expect(!dismisses(&state))
+    }
+  }
+
+  @Test func browserWindowAfterAnotherAppBringsThePageBack() {
+    var state = shownState()
+    _ = state.next(Self.atOtherApp, now: start)
+    #expect(state.mayReturn(Self.atBrowserWindow))
+    #expect(state.next(Self.atBrowserWindow, now: start) == .returnPage)
+  }
+
+  @Test func pageWithoutVideoStaysFullscreen() {
+    var state = shownState()
+    let place = Surroundings(pageWindowIsOnActiveSpace: false)
+    #expect(state.next(place, now: start) == nil)
+    #expect(state.phase == .left)
+    #expect(state.ownsPageWindow)
+    #expect(!dismisses(&state))
+    state.request(false)
+    #expect(state.next(place, now: start) == .returnPage)
+  }
+
+  @Test func exitWhileThePlaceIsUnclearNeedsNoAnimation() {
+    var state = shownState()
+    _ = state.next(Self.onTheWay, now: start)
+    state.request(false)
+    #expect(state.next(Self.onTheWay, now: start) == .returnPage)
+  }
+
   @Test func greenButtonEndsThePagesFullscreenOnce() {
     var state = shownState()
     state.pageWindowWillExit(now: start)

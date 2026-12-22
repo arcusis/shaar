@@ -1747,7 +1747,8 @@ final class NativeBrowserHost:
       hint: { [weak store = context.store] in
         store.map { NSHostingView(rootView: PageWindowFullscreenHint(store: $0)) }
       },
-      focusPage: { [weak engine = context.engine] in engine?.focusPage($0) })
+      focusPage: { [weak engine = context.engine] in engine?.focusPage($0) },
+      wouldFloat: { [weak engine = context.engine] in engine?.wouldFloat($0) ?? false })
   }
 
   /// An engine window without tabs, so it has no browser and nothing to save or restore.

@@ -73,8 +73,9 @@ final class HTMLFullscreenPresentation: NSObject, NSWindowDelegate, HTMLFullscre
   var onDismiss: (() -> Void)?
   var onPresented: (() -> Void)?
   var onTransitionEnded: (() -> Void)?
-  /// The page never leaves the browser window here, so this is never called.
+  /// The page never leaves the browser window here, so these two are never called.
   var onPlacementChanged: (() -> Void)?
+  var onLeft: (() -> Void)?
   let fillsBrowserWindow = true
   let pageWindow: NSWindow? = nil
   let pageWindowTabID: UUID? = nil
@@ -94,6 +95,7 @@ final class HTMLFullscreenPresentation: NSObject, NSWindowDelegate, HTMLFullscre
     onPresented = nil
     onTransitionEnded = nil
     onPlacementChanged = nil
+    onLeft = nil
   }
 
   func request(_ active: Bool) {

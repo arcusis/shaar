@@ -218,7 +218,6 @@ public enum AgentErrorCode: String, Codable, CaseIterable, Equatable, Sendable {
   }
 }
 
-/// Wire request envelope sent from a client to the browser host.
 /// The first message on a connection comes from Shaar. Every request brings the number back, so a
 /// request counts only if it was written for this connection.
 public struct AgentGreeting: Codable, Equatable, Sendable {
@@ -229,6 +228,7 @@ public struct AgentGreeting: Codable, Equatable, Sendable {
   }
 }
 
+/// Wire request envelope sent from a client to the browser host.
 public struct AgentRPCRequest: Codable, Equatable, Sendable {
   public let schemaVersion: Int
   public let id: JSONRPCID

@@ -398,7 +398,6 @@ struct BrowserSidebar: View {
     .sidebarScrollFade(
       showsFade: !sidebarReduceTransparency, reduceMotion: sidebarReduceMotion
     )
-    .coordinateSpace(name: "sidebarOrdinaryViewport")
     .background {
       GeometryReader { geometry in
         Color.clear.preference(
@@ -469,7 +468,7 @@ struct BrowserSidebar: View {
                 Color.clear.preference(
                   key: SidebarOrdinaryRevealFramesPreferenceKey.self,
                   value: SidebarRevealFrames(
-                    selected: geometry.frame(in: .named("sidebarOrdinaryViewport")),
+                    selected: geometry.frame(in: .named(SidebarRowGroupPlace.contentSpace)),
                     selectedID: tab.id))
               }
             }

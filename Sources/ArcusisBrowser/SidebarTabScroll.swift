@@ -182,7 +182,7 @@ extension EnvironmentValues {
 }
 
 /// Tells the tracker where a group starts in the list.
-private struct SidebarRowGroupPlace: ViewModifier {
+struct SidebarRowGroupPlace: ViewModifier {
   static let contentSpace = "sidebarTabListContent"
 
   let id: String

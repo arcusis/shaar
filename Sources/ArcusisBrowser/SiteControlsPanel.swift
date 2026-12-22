@@ -12,6 +12,9 @@ struct SiteControlsButton: View {
   @Bindable var engine: BrowserEngine
   let store: BrowserStore
   @State private var model: SiteControlsModel?
+  /// In the window, from its upper left corner.
+  @State private var frame = CGRect.zero
+  @State private var maxHeight = CGFloat.infinity
 
   private var extensionModel: ExtensionManagerModel {
     ExtensionManagerModel.shared(
@@ -28,6 +31,11 @@ struct SiteControlsButton: View {
     .help(ShellL10n.string("Show site controls for this page"))
     .accessibilityLabel(ShellL10n.string("Show site controls for this page"))
     .disabled(store.session.selectedPage == nil)
+    .onGeometryChange(for: CGRect.self) {
+      $0.frame(in: .global)
+    } action: {
+      frame = $0
+    }
     .popover(item: engine.presentsNativePanels ? $model : .constant(nil), arrowEdge: .top) {
       model in
       SiteControlsPanel(
@@ -50,7 +58,8 @@ struct SiteControlsButton: View {
           inspectElement: {
             self.model = nil
             engine.toggleInspector(for: model.target)
-          }))
+          }),
+        maxHeight: maxHeight)
     }
     .onChange(of: store.session.selectedPage?.tab.id) { model = nil }
     .onChange(of: store.session.selectedPage?.tab.url) { model = nil }
@@ -60,7 +69,19 @@ struct SiteControlsButton: View {
     guard store.sheet == nil, let target = engine.siteControlTarget else { return }
     engine.extensionPanel = nil
     store.dismissCommand()
+    maxHeight = roomOnScreen
     model = SiteControlsModel(target: target, backend: engine)
+  }
+
+  private var roomOnScreen: CGFloat {
+    guard let window = engine.runtime.window(forID: engine.windowID),
+      let content = window.contentView, let screen = window.screen
+    else { return .infinity }
+    let button = NSRect(
+      x: frame.minX, y: content.bounds.height - frame.maxY, width: frame.width,
+      height: frame.height)
+    return SiteControlsPanel.room(
+      beside: window.convertToScreen(button), on: screen.visibleFrame)
   }
 
   private func showCertificate(_ model: SiteControlsModel) {
@@ -111,12 +132,42 @@ struct SiteControlsPanel: View {
   let extensions: ExtensionManagerModel
   let profileName: String
   let actions: SiteControlsPanelActions
+  /// The panel is as high as its contents. What does not fit into this height scrolls.
+  var maxHeight = CGFloat.infinity
   @Environment(\.siteControlsRefreshesOnAppear) private var refreshesOnAppear
+
+  /// For the arrow of the popover and a little space to the edge of the screen.
+  private static let margin: CGFloat = 24
+
+  /// macOS opens the panel below the button, or above it if it does not fit there.
+  static func room(beside button: NSRect, on screen: NSRect) -> CGFloat {
+    max(button.minY - screen.minY, screen.maxY - button.maxY) - margin
+  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       header
       Divider()
+      ScrollView { sections }
+        .scrollBounceBehavior(.basedOnSize)
+      if let failure = model.failure {
+        Text(failure)
+          .font(.caption).foregroundStyle(.red)
+          .fixedSize(horizontal: false, vertical: true)
+          .padding([.horizontal, .bottom], 16)
+      }
+    }
+    .frame(width: 320)
+    .frame(maxHeight: maxHeight)
+    .fixedSize(horizontal: false, vertical: true)
+    .task {
+      guard refreshesOnAppear else { return }
+      await model.load()
+    }
+  }
+
+  private var sections: some View {
+    VStack(alignment: .leading, spacing: 0) {
       SiteExtensionsSection(model: extensions, actions: actions, tabID: model.target.tabID)
       if !model.permissions.isEmpty {
         Divider()
@@ -134,17 +185,6 @@ struct SiteControlsPanel: View {
       SiteActionsSection(
         model: model, close: actions.close, showDeveloperTools: actions.showDeveloperTools,
         inspectElement: actions.inspectElement)
-      if let failure = model.failure {
-        Text(failure)
-          .font(.caption).foregroundStyle(.red)
-          .fixedSize(horizontal: false, vertical: true)
-          .padding([.horizontal, .bottom], 16)
-      }
-    }
-    .frame(width: 320)
-    .task {
-      guard refreshesOnAppear else { return }
-      await model.load()
     }
   }
 

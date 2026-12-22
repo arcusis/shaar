@@ -10,9 +10,11 @@ import shutil
 import subprocess
 import sys
 
-from ci_support import LOCAL_PYTHON_TEST_JOBS
+from ci_support import (
+    ISOLATED_FOCUS_TEST, LOCAL_PYTHON_TEST_JOBS, PARALLEL_SWIFT_TESTS, SERIAL_RUN, SERIAL_TIMING_FILTER,
+)
 from git_content import detached_environment, git, object_id, push_base, push_updates, snapshot
-from hook_test_selection import Selection, select_suites
+from hook_test_selection import APP, CORE, SWIFT_SUITES, Selection, select_suites
 from leak_check import message_errors, read_allowlist, staged_errors
 from sensitive_files import policy_errors
 
@@ -168,6 +170,19 @@ def unstaged_swift_inputs(root: Path) -> list[str]:
     return [record[3:].decode() for record in changed if not record.endswith(b".py")]
 
 
+def swift_test_commands(selection: Selection) -> list[list[str]]:
+    main = ["swift", "test", *selection.swift_arguments]
+    suites = SWIFT_SUITES if selection.swift_full else selection.swift_suites
+    alone = [ISOLATED_FOCUS_TEST] if APP in suites else []
+    if APP in suites or CORE in suites:
+        alone.append(SERIAL_TIMING_FILTER)
+    if not alone:
+        return [main]
+    return [[*main, *(argument for name in alone for argument in ("--skip", name))],
+            ["swift", "test", "--skip-build", SERIAL_RUN,
+             *(argument for name in alone for argument in ("--filter", name))]]
+
+
 def run_swift_tests(root: Path, selection: Selection) -> int:
     """Swift builds are too slow to repeat in a snapshot, so the working tree builds and must match the index."""
     if not selection.runs_swift:
@@ -180,8 +195,12 @@ def run_swift_tests(root: Path, selection: Selection) -> int:
                          "change(s) beyond the commit. Stage or stash them first")
     # Git exports GIT_DIR and GIT_INDEX_FILE to hooks. SwiftPM's own git commands would inherit them and
     # check Sparkle out into this checkout's index, so the build runs without them.
-    return subprocess.run(["swift", "test", *selection.swift_arguments], cwd=root,
-                          env=detached_environment(root)).returncode
+    environment = {**detached_environment(root), **PARALLEL_SWIFT_TESTS}
+    for command in swift_test_commands(selection):
+        status = subprocess.run(command, cwd=root, env=environment).returncode
+        if status:
+            return status
+    return 0
 
 
 def check_staged(root: Path) -> int:

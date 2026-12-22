@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import BrowserCore
+import BrowserTestSupport
 import ChromiumBridge
 import XCTest
 
@@ -492,7 +493,7 @@ final class AutoPictureInPictureTests: XCTestCase {
       XCTAssertEqual(activations, 1)
       quiet.fulfill()
     }
-    wait(for: [quiet], timeout: 1)
+    wait(for: [quiet], timeout: 30)
   }
 
   func testSwitchWithoutAPlayingVideoDoesNotWait() {
@@ -511,20 +512,16 @@ final class AutoPictureInPictureTests: XCTestCase {
     XCTAssertEqual(activations, [])
   }
 
-  func testLostEnterReplyUsesTheFallbackOnce() {
+  func testLostEnterReplyUsesTheFallbackOnce() async {
     let gate = PictureInPictureEnterGate()
     var activations = 0
     gate.startSwitch()
     let started = gate.begin()
     XCTAssertTrue(gate.deferActivationIfRequested(timeout: 0.05) { activations += 1 })
-    let fired = expectation(description: "fallback activated")
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
-      XCTAssertEqual(activations, 1)
-      gate.end(generation: started)
-      XCTAssertEqual(activations, 1)
-      fired.fulfill()
-    }
-    wait(for: [fired], timeout: 1)
+    let fired = await eventually { activations > 0 }
+    XCTAssertTrue(fired)
+    gate.end(generation: started)
+    XCTAssertEqual(activations, 1)
   }
 
   func testTwoQuickSwitchesDropTheStaleActivation() {
@@ -547,7 +544,7 @@ final class AutoPictureInPictureTests: XCTestCase {
       XCTAssertEqual(activations, ["second"])
       quiet.fulfill()
     }
-    wait(for: [quiet], timeout: 1)
+    wait(for: [quiet], timeout: 30)
   }
 
   func testSiteSettingPersists() {

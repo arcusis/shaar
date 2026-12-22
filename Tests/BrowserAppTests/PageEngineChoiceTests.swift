@@ -1,0 +1,466 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import BrowserCore
+import ChromiumBridge
+import Foundation
+import Testing
+import WebKit
+
+@testable import ArcusisBrowser
+
+@Suite(.serialized) @MainActor
+struct PageEngineChoiceTests {
+  private static let player = URL(string: "https://player.example/watch")!
+  private static let ordinary = URL(string: "https://earlier.example/")!
+  private static let netflix = URL(string: "https://www.netflix.com/watch/1")!
+
+  private func fixture(
+    at address: URL = ordinary, isPinned: Bool = false, choosesEngine: Bool = true
+  ) async throws -> (WebKitTabFixture, ChromiumTabsRuntime) {
+    let runtime = ChromiumTabsRuntime()
+    let fixture = try WebKitTabFixture(
+      BrowserTab(url: address, title: "First", isPinned: isPinned), choosesEngine: choosesEngine,
+      runtime: runtime)
+    fixture.engine.reconcile()
+    try await waitUntil("The tab opens") { fixture.engine.shownTabs.contains(fixture.tab.id) }
+    return (fixture, runtime)
+  }
+
+  private func waitForWebKit(_ fixture: WebKitTabFixture) async throws -> WebKitPage {
+    try await waitUntil("WebKit has the tab") { isInWebKit(fixture) }
+    return try #require(fixture.engine.webKitTabs.page(fixture.tab.id))
+  }
+
+  private func isInWebKit(_ fixture: WebKitTabFixture) -> Bool {
+    fixture.engine.webKitTabs.page(fixture.tab.id) != nil
+  }
+
+  private func address(_ fixture: WebKitTabFixture) -> URL? {
+    fixture.store.session.page(forTabID: fixture.tab.id)?.tab.url
+  }
+
+  // MARK: Addresses that Shaar opens
+
+  @Test func aSavedTabOpensInTheEngineOfItsSite() async throws {
+    let (fixture, runtime) = try await fixture(at: Self.player)
+    #expect(isInWebKit(fixture))
+    #expect(runtime.opened.isEmpty)
+    fixture.store.perform(.tab(space: fixture.store.session.selectedSpaceID, tab: fixture.other.id))
+    try await waitUntil("The other tab opens") { !runtime.opened.isEmpty }
+    #expect(runtime.opened == [fixture.other.id.uuidString])
+  }
+
+  @Test func theListCountsOnlyWhileTheSwitchIsOn() async throws {
+    let (fixture, _) = try await fixture()
+    let profileID = fixture.profileID
+    #expect(fixture.engine.pageEngine(for: Self.netflix, profileID: profileID) == .webKit)
+    fixture.store.preferences.setOpensListedSitesInWebKit(false)
+    #expect(fixture.engine.pageEngine(for: Self.netflix, profileID: profileID) == .chromium)
+    #expect(fixture.engine.pageEngine(for: Self.player, profileID: profileID) == .webKit)
+  }
+
+  /// Sign-in windows and small link windows never choose.
+  @Test func aWindowThatDoesNotChooseKeepsChromium() async throws {
+    let (fixture, runtime) = try await fixture(at: Self.player, choosesEngine: false)
+    #expect(runtime.opened == [fixture.tab.id.uuidString])
+    #expect(fixture.engine.pageEngine(for: Self.netflix, profileID: fixture.profileID) == .chromium)
+    #expect(fixture.engine.navigateCurrentPage(to: Self.player))
+    #expect(runtime.navigated == [Self.player.absoluteString])
+  }
+
+  @Test func aTypedAddressChangesTheEngineAndKeepsTheTab() async throws {
+    let (fixture, runtime) = try await fixture(isPinned: true)
+    let before = try #require(fixture.store.session.page(forTabID: fixture.tab.id)?.tab)
+    #expect(fixture.engine.navigateCurrentPage(to: Self.player))
+    let page = try await waitForWebKit(fixture)
+    #expect(page.address == Self.player)
+    #expect(runtime.navigated.isEmpty)
+    #expect(!fixture.engine.liveTabs.contains(fixture.tab.id))
+    var after = try #require(fixture.store.session.page(forTabID: fixture.tab.id)?.tab)
+    #expect(after.url == Self.player)
+    #expect(
+      fixture.store.session.selectedSpace.tabs.map(\.id) == [fixture.tab.id, fixture.other.id])
+    #expect(fixture.store.session.selectedPage?.tab.id == fixture.tab.id)
+    #expect(fixture.store.session.closedTabs.isEmpty)
+    #expect(fixture.store.rendererFailures.isEmpty)
+    after.url = before.url
+    after.title = before.title
+    #expect(after == before)
+
+    #expect(fixture.engine.navigateCurrentPage(to: Self.ordinary))
+    #expect(!isInWebKit(fixture))
+    #expect(address(fixture) == Self.ordinary)
+    #expect(runtime.opened.last == fixture.tab.id.uuidString)
+    #expect(
+      fixture.store.session.selectedSpace.tabs.map(\.id) == [fixture.tab.id, fixture.other.id])
+  }
+
+  @Test func aSplitKeepsBothTabsWhenOneChangesItsEngine() async throws {
+    let (fixture, _) = try await fixture()
+    fixture.store.splitTabs(fixture.tab.id, fixture.other.id)
+    let split = try #require(fixture.store.selectedSplit)
+    #expect(fixture.engine.navigateCurrentPage(to: Self.player))
+    _ = try await waitForWebKit(fixture)
+    #expect(fixture.store.selectedSplit == split)
+    #expect(fixture.engine.shownTabs == [fixture.tab.id, fixture.other.id])
+  }
+
+  @Test func aPageThatAsksWhetherToLeaveMayStay() async throws {
+    let (fixture, runtime) = try await fixture()
+    runtime.asksBeforeClosing = true
+    #expect(fixture.engine.navigateCurrentPage(to: Self.player))
+    let dialog = runtime.askToLeave(fixture)
+    fixture.store.resolveJavaScriptDialog(dialog, accepted: false, input: nil)
+    #expect(!isInWebKit(fixture))
+    #expect(address(fixture) == Self.ordinary)
+    #expect(fixture.engine.liveTabs.contains(fixture.tab.id))
+
+    // The refused move is forgotten: the page goes on in place, and closing the tab closes it.
+    #expect(fixture.engine.navigateCurrentPage(to: Self.ordinary))
+    #expect(runtime.navigated == [Self.ordinary.absoluteString])
+    #expect(runtime.closed.count == 1)
+    runtime.asksBeforeClosing = false
+    fixture.store.closeTab(fixture.tab.id)
+    #expect(fixture.store.session.page(forTabID: fixture.tab.id) == nil)
+  }
+
+  @Test func aNewerAddressWinsWhileThePageCloses() async throws {
+    let (fixture, runtime) = try await fixture()
+    runtime.asksBeforeClosing = true
+    #expect(fixture.engine.navigateCurrentPage(to: Self.player))
+    #expect(fixture.engine.navigateCurrentPage(to: Self.ordinary))
+    #expect(runtime.navigated.isEmpty)
+    runtime.close(fixture.tab.id)
+    try await waitUntil("The tab opens again") { runtime.opened.count == 2 }
+    #expect(!isInWebKit(fixture))
+    #expect(fixture.store.session.page(forTabID: fixture.tab.id) != nil)
+  }
+
+  @Test func aTabFromAnotherWindowOpensInTheEngineOfItsSite() async throws {
+    let runtime = ChromiumTabsRuntime()
+    let fixture = try WebKitTabFixture(BrowserTab(url: Self.player), runtime: runtime)
+    runtime.owners[fixture.tab.id.uuidString] = "another window"
+    fixture.engine.reconcile()
+    try await Task.sleep(for: .milliseconds(120))
+    #expect(!isInWebKit(fixture))
+    runtime.owners[fixture.tab.id.uuidString] = nil
+    _ = try await waitForWebKit(fixture)
+    #expect(runtime.opened.isEmpty)
+  }
+
+  // MARK: Back
+
+  @Test func backReturnsAcrossTheChangeOnce() async throws {
+    let (fixture, runtime) = try await fixture()
+    #expect(fixture.engine.navigateCurrentPage(to: Self.player))
+    _ = try await waitForWebKit(fixture)
+    let id = fixture.tab.id
+    try await waitUntil("Back is offered") { fixture.engine.pages[id]?.canGoBack == true }
+    fixture.engine.goBack(id)
+    #expect(!isInWebKit(fixture))
+    #expect(address(fixture) == Self.ordinary)
+    runtime.report(id, Self.ordinary, back: false)
+    #expect(fixture.engine.pages[id]?.canGoBack == false)
+  }
+
+  @Test func backUsesThePagesOwnHistoryFirst() async throws {
+    let (fixture, runtime) = try await fixture(at: Self.player)
+    #expect(fixture.engine.navigateCurrentPage(to: Self.ordinary))
+    let id = fixture.tab.id
+    runtime.report(id, Self.ordinary, back: true)
+    fixture.engine.goBack(id)
+    #expect(runtime.wentBack == 1)
+    #expect(!isInWebKit(fixture))
+    runtime.report(id, Self.ordinary, back: false)
+    #expect(fixture.engine.pages[id]?.canGoBack == true)
+    fixture.engine.goBack(id)
+    #expect(try await waitForWebKit(fixture).address == Self.player)
+    try await waitUntil("Nothing is left to go back to") {
+      fixture.engine.pages[id]?.canGoBack == false
+    }
+  }
+
+  // MARK: Links
+
+  @Test func aLinkToAPlayerMovesTheTabAndBackReturns() async throws {
+    let (fixture, runtime) = try await fixture()
+    runtime.report(fixture.tab.id, Self.ordinary, commits: true)
+    runtime.report(fixture.tab.id, Self.player, back: true, commits: true)
+    let page = try await waitForWebKit(fixture)
+    #expect(page.address == Self.player)
+    #expect(runtime.questions == [PageArrival.question(for: Self.player)])
+    fixture.engine.goBack(fixture.tab.id)
+    #expect(address(fixture) == Self.ordinary)
+    #expect(!isInWebKit(fixture))
+  }
+
+  /// "false" is a popup, a reload, a history step, an error page or a certificate warning.
+  @Test(arguments: ["false", nil])
+  func aPageThatCannotTellHowItCameStaysInChromium(_ answer: String?) async throws {
+    let (fixture, runtime) = try await fixture()
+    runtime.answer = answer
+    runtime.report(fixture.tab.id, Self.player, commits: true)
+    try await waitUntil("The page is asked") { runtime.questions.count == 1 }
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(!isInWebKit(fixture))
+    #expect(runtime.closed.isEmpty)
+  }
+
+  @Test func aLateAnswerDoesNotMoveTheTab() async throws {
+    let (fixture, runtime) = try await fixture()
+    runtime.answerDelay = PageArrival.longestWait + .milliseconds(100)
+    runtime.report(fixture.tab.id, Self.player, commits: true)
+    try await Task.sleep(for: PageArrival.longestWait + .milliseconds(300))
+    #expect(runtime.questions.count == 1)
+    #expect(runtime.closed.isEmpty)
+  }
+
+  @Test func aPageThatMovedOnMeanwhileStaysInChromium() async throws {
+    let (fixture, runtime) = try await fixture()
+    runtime.answerDelay = .milliseconds(50)
+    runtime.report(fixture.tab.id, Self.player, commits: true)
+    runtime.report(fixture.tab.id, Self.ordinary, commits: true)
+    try await Task.sleep(for: .milliseconds(150))
+    #expect(runtime.closed.isEmpty)
+  }
+
+  @Test func aChoiceMadeMeanwhileCounts() async throws {
+    let (fixture, runtime) = try await fixture()
+    runtime.answerDelay = .milliseconds(50)
+    runtime.report(fixture.tab.id, Self.player, commits: true)
+    fixture.store.preferences.choosePageEngine(
+      .chromium, for: Self.player, profileID: fixture.profileID)
+    try await Task.sleep(for: .milliseconds(150))
+    #expect(runtime.closed.isEmpty)
+  }
+
+  @Test func aRefusedMoveIsNotTriedAgain() async throws {
+    let (fixture, runtime) = try await fixture()
+    runtime.asksBeforeClosing = true
+    runtime.report(fixture.tab.id, Self.player, commits: true)
+    try await waitUntil("The tab is asked to close") { runtime.closed.count == 1 }
+    let dialog = runtime.askToLeave(fixture)
+    fixture.store.resolveJavaScriptDialog(dialog, accepted: false, input: nil)
+    runtime.report(fixture.tab.id, URL(string: "https://localhost/")!, commits: true)
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(runtime.closed.count == 1)
+  }
+
+  @Test func aMoveInsideThePageAsksNothing() async throws {
+    let (fixture, runtime) = try await fixture()
+    runtime.report(fixture.tab.id, Self.ordinary, commits: true)
+    runtime.report(fixture.tab.id, Self.player, commits: true, sameDocument: true)
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(runtime.questions.isEmpty)
+  }
+
+  @Test func aNewTabRemembersWhatItsOpenerShowed() async throws {
+    let (fixture, runtime) = try await fixture()
+    let signIn = URL(string: "https://accounts.player.example/")!
+    runtime.report(fixture.tab.id, signIn, commits: true)
+    let popup = UUID()
+    runtime.openTab(popup, at: Self.player, from: fixture)
+    runtime.report(popup, Self.player, commits: true)
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(fixture.store.session.page(forTabID: popup) != nil)
+    #expect(runtime.questions.isEmpty)
+  }
+
+  /// The same question in a real page: true for a link, false after a reload, in a popup and for
+  /// another address.
+  @Test func theQuestionTellsALinkFromTheRest() async throws {
+    let server = try LoopbackFileServer()
+    let first = try await server.url().deletingLastPathComponent().appending(path: "page")
+    let view = WKWebView()
+    let popups = PopupKeeper()
+    view.uiDelegate = popups
+    defer { view.stopLoading() }
+    view.load(URLRequest(url: first))
+    try await waitUntil("The page loads") { !view.isLoading && view.url == first }
+    #expect(try await ask(view, about: first))
+    #expect(try await !ask(view, about: Self.player))
+    view.reload()
+    try await waitUntil("The reload ends") { !view.isLoading }
+    #expect(try await !ask(view, about: first))
+
+    _ = try await view.evaluateJavaScript("window.open('\(first)'); 0")
+    try await waitUntil("The popup loads") {
+      popups.opened?.url == first && popups.opened?.isLoading == false
+    }
+    #expect(try await !ask(try #require(popups.opened), about: first))
+  }
+
+  private func ask(_ view: WKWebView, about address: URL) async throws -> Bool {
+    try await view.evaluateJavaScript(PageArrival.question(for: address)) as? Bool == true
+  }
+
+  // MARK: Site controls
+
+  @Test(arguments: [SiteAction.clearCookiesAndReload, .clearSiteData])
+  func clearingASiteAlsoClearsItInWebKit(_ action: SiteAction) async throws {
+    let store = WKWebsiteDataStore.nonPersistent()
+    for host in ["earlier.example", "other.example"] {
+      let cookie = HTTPCookie(properties: [
+        .name: "session", .value: "1", .domain: host, .path: "/",
+        .expires: Date(timeIntervalSinceNow: 3_600),
+      ])
+      await store.httpCookieStore.setCookie(try #require(cookie))
+    }
+    var used: Set<UUID> = []
+    let runtime = ChromiumTabsRuntime()
+    let fixture = try WebKitTabFixture(
+      runtime: runtime,
+      data: WebKitProfileData(
+        savedStores: { Array(used) }, store: { _ in store }))
+    used = [fixture.profileID]
+    fixture.engine.reconcile()
+    try await waitUntil("The tab opens") { fixture.engine.siteControlTarget != nil }
+    let target = try #require(fixture.engine.siteControlTarget)
+    try await fixture.engine.perform(action, for: target)
+    #expect(await store.httpCookieStore.allCookies().map(\.domain) == ["other.example"])
+  }
+
+  // MARK: Notice
+
+  @Test func theNoticeAppearsOncePerService() async throws {
+    let (fixture, _) = try await fixture(at: Self.player)
+    let id = fixture.tab.id
+    #expect(fixture.engine.engineNotices[id]?.address == Self.player)
+    fixture.engine.announceEngineNotice(for: id)
+    #expect(fixture.engine.engineNotices[id]?.isAnnounced == true)
+    fixture.engine.dismissEngineNotice(for: id)
+    #expect(fixture.engine.engineNotices.isEmpty)
+    #expect(fixture.engine.navigateCurrentPage(to: Self.ordinary))
+    #expect(fixture.engine.navigateCurrentPage(to: Self.player))
+    _ = try await waitForWebKit(fixture)
+    #expect(fixture.engine.engineNotices.isEmpty)
+    #expect(fixture.engine.navigateCurrentPage(to: Self.ordinary))
+    #expect(fixture.engine.navigateCurrentPage(to: try #require(URL(string: "https://localhost/"))))
+    _ = try await waitForWebKit(fixture)
+    #expect(fixture.engine.engineNotices[id]?.address.host() == "localhost")
+  }
+
+  @Test func theNoticesButtonKeepsTheSiteInChromium() async throws {
+    let (fixture, runtime) = try await fixture(at: Self.player)
+    fixture.engine.useChromium(insteadOfWebKitIn: fixture.tab.id)
+    #expect(!isInWebKit(fixture))
+    #expect(address(fixture) == Self.player)
+    #expect(runtime.opened == [fixture.tab.id.uuidString])
+    #expect(fixture.engine.engineNotices.isEmpty)
+    #expect(fixture.engine.pageEngine(for: Self.player, profileID: fixture.profileID) == .chromium)
+  }
+}
+
+/// Chromium tabs that open, arrive at pages, answer questions and close, without an engine.
+private final class ChromiumTabsRuntime: WebKitTestRuntime, @unchecked Sendable {
+  nonisolated(unsafe) var owners: [String: String] = [:]
+  nonisolated(unsafe) var profiles: [String: String] = [:]
+  nonisolated(unsafe) var navigated: [String] = []
+  nonisolated(unsafe) var closed: [String] = []
+  nonisolated(unsafe) var questions: [String] = []
+  nonisolated(unsafe) var answer: String? = "true"
+  nonisolated(unsafe) var answerDelay: Duration = .zero
+  nonisolated(unsafe) var asksBeforeClosing = false
+  nonisolated(unsafe) var wentBack = 0
+
+  override func isWindowOpenID(_ windowID: String) -> Bool { true }
+  override func windowID(forTabID tabID: String) -> String? { owners[tabID] }
+  override func profileID(forTabID tabID: String) -> String? { profiles[tabID] }
+  override func goBack(inTabID tabID: String) { wentBack += 1 }
+  override func clearCookies(
+    forTabID tabID: String, profileID: String, completion: @escaping @MainActor (Error?) -> Void
+  ) {
+    MainActor.assumeIsolated { completion(nil) }
+  }
+  override func reloadTabID(_ tabID: String, profileID: String, mode: ARCPageReloadMode) -> Bool {
+    true
+  }
+  override func endDeveloperSession(forTabID tabID: String, profileID: String, windowID: String) {}
+  override func resolveJavaScriptDialogRequestID(
+    _ requestID: String, accepted: Bool, input: String?
+  ) {}
+
+  override func openTabID(_ tabID: String, profileID: String, windowID: String, url: String) throws
+  {
+    try super.openTabID(tabID, profileID: profileID, windowID: windowID, url: url)
+    owners[tabID] = windowID
+    profiles[tabID] = profileID
+  }
+
+  override func navigateTabID(
+    _ tabID: String, profileID: String, windowID: String, url: String
+  ) -> Bool {
+    navigated.append(url)
+    return true
+  }
+
+  override func closeTabID(_ tabID: String) {
+    closed.append(tabID)
+    if !asksBeforeClosing, let id = UUID(uuidString: tabID) { close(id) }
+  }
+
+  func close(_ id: UUID) {
+    let window = owners.removeValue(forKey: id.uuidString)
+    if let window { onTabClosed?(id.uuidString, window) }
+  }
+
+  override func evaluate(
+    inTabID tabID: String, script: String, completion: @escaping (String?) -> Void
+  ) {
+    questions.append(script)
+    let answer = answer
+    let seconds =
+      Double(answerDelay.components.attoseconds) / 1e18
+      + Double(answerDelay.components.seconds)
+    nonisolated(unsafe) let completion = completion
+    DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { completion(answer) }
+  }
+
+  @MainActor
+  func report(
+    _ id: UUID, _ address: URL, back: Bool = false, commits: Bool = false,
+    sameDocument: Bool = false
+  ) {
+    onTabChanged?(id.uuidString, address.absoluteString, "", false, back, false)
+    if commits { onDocumentCommitted?(id.uuidString, profiles[id.uuidString] ?? "", sameDocument) }
+  }
+
+  @MainActor
+  func openTab(_ id: UUID, at address: URL, from fixture: WebKitTabFixture) {
+    owners[id.uuidString] = fixture.engine.windowID
+    profiles[id.uuidString] = fixture.profileID.uuidString
+    onNewTab?(
+      id.uuidString, fixture.profileID.uuidString, address.absoluteString,
+      fixture.tab.id.uuidString, true)
+  }
+
+  /// Asks "Leave this page?" and returns the name of the question.
+  @MainActor
+  func askToLeave(_ fixture: WebKitTabFixture) -> String {
+    let id = UUID().uuidString
+    onJavaScriptDialogRequest?([
+      "id": id, "windowID": fixture.engine.windowID, "profileID": fixture.profileID.uuidString,
+      "tabID": fixture.tab.id.uuidString,
+      "pageURL": fixture.store.session.page(forTabID: fixture.tab.id)?.tab.url.absoluteString ?? "",
+      "origin": "https://earlier.example", "dialogType": JavaScriptDialogKind.beforeUnload.rawValue,
+      "message": "",
+      "defaultPrompt": "",
+    ])
+    return id
+  }
+}
+
+@MainActor
+private final class PopupKeeper: NSObject, WKUIDelegate {
+  var opened: WKWebView?
+
+  func webView(
+    _ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+    for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures
+  ) -> WKWebView? {
+    opened = WKWebView(frame: .zero, configuration: configuration)
+    return opened
+  }
+}

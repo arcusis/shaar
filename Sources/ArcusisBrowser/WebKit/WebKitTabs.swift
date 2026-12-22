@@ -14,8 +14,9 @@ final class WebKitTabs {
     let send: (Answer) -> Void
   }
 
-  /// Off until Shaar chooses the engine for tabs. No setting turns it on.
-  var isEnabled = false
+  /// On in ordinary browser windows only.
+  let isEnabled: Bool
+  let data: WebKitProfileData
   let stores: WebKitStores
   let downloads: WebKitDownloads
   weak var engine: BrowserEngine?
@@ -23,8 +24,13 @@ final class WebKitTabs {
   private var dialogs: [String: PendingReply<(accepted: Bool, text: String?)>] = [:]
   private var permissions: [String: PendingReply<Bool>] = [:]
 
-  init(stores: WebKitStores = WebKitStores()) {
+  init(
+    isEnabled: Bool = false, stores: WebKitStores = WebKitStores(),
+    data: WebKitProfileData = WebKitProfileData()
+  ) {
+    self.isEnabled = isEnabled
     self.stores = stores
+    self.data = data
     downloads = WebKitDownloads(stores: stores)
   }
 

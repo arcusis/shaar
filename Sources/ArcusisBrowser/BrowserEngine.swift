@@ -62,6 +62,8 @@ final class BrowserEngine {
   var developmentProbeTasks: [UUID: Task<Void, Never>] = [:]
   let downloads: DownloadsModel
   @ObservationIgnored let webKitTabs: WebKitTabs
+  @ObservationIgnored var tabEngines: [UUID: TabEngineState] = [:]
+  var engineNotices: [UUID: PageEngineNotice] = [:]
   private(set) var pages: [UUID: PageState] = [:]
   private(set) var notice: String?
   private var noticeTabID: UUID?
@@ -104,7 +106,7 @@ final class BrowserEngine {
   @ObservationIgnored private var tabsAwaitingReload: Set<UUID> = []
   /// Restart Page closes the native document and opens the same tab again.
   /// Session selection stays, and the exiting renderer is not a page failure.
-  @ObservationIgnored private var tabsRestartingRenderer: Set<UUID> = []
+  @ObservationIgnored var tabsRestartingRenderer: Set<UUID> = []
   @ObservationIgnored private var reconciling = false
   @ObservationIgnored private var reconciliationGeneration: UInt64 = 0
   @ObservationIgnored private var receivingNativeSelection = false
@@ -119,7 +121,7 @@ final class BrowserEngine {
   @ObservationIgnored private var lastSpaceID: UUID?
   @ObservationIgnored private var lastTabID: UUID?
   @ObservationIgnored private var lastActivatedProfileID: UUID?
-  @ObservationIgnored private var lastActivatedTabID: UUID?
+  @ObservationIgnored var lastActivatedTabID: UUID?
   @ObservationIgnored private var lastExtensionsProfileID: UUID?
   @ObservationIgnored private var lastTabOrders: [UUID: [NativeTabPlacement]] = [:]
   @ObservationIgnored let sleepingTabs = SleepingTabScheduler()
@@ -237,20 +239,18 @@ final class BrowserEngine {
   }
 
   func navigateCurrentPage(to url: URL) -> Bool {
-    if !isClosed, let page = webKitTabs.page(store?.session.selectedPage?.tab.id) {
-      page.load(url)
-      return true
-    }
-    guard !isClosed, let store, let page = store.session.selectedPage,
-      let profile = store.session.profileID(forTabID: page.tab.id),
-      liveTabs.contains(page.tab.id),
-      runtime.windowID(forTabID: page.tab.id.uuidString) == windowID
+    guard let id = store?.session.selectedPage?.tab.id else { return false }
+    return navigateOutsideChromium(id, to: url) || navigateInChromium(id, to: url)
+  }
+
+  func navigateInChromium(_ id: UUID, to url: URL) -> Bool {
+    guard !isClosed, let profile = store?.session.profileID(forTabID: id),
+      liveTabs.contains(id), runtime.windowID(forTabID: id.uuidString) == windowID
     else { return false }
     let navigated = runtime.navigateTabID(
-      page.tab.id.uuidString, profileID: profile.uuidString, windowID: windowID,
-      url: url.absoluteString)
+      id.uuidString, profileID: profile.uuidString, windowID: windowID, url: url.absoluteString)
     if navigated && !NavigationInput.isChromiumNewTabURL(url) {
-      tabsClosingChromiumNewTab.remove(page.tab.id)
+      tabsClosingChromiumNewTab.remove(id)
     }
     return navigated
   }
@@ -303,10 +303,7 @@ final class BrowserEngine {
       self?.stopPage(tab, profileID: profile) == true
     }
     store.onNavigatePage = { [weak self] tab, profile, url in
-      if let page = self?.webKitTabs.page(tab) {
-        page.load(url)
-        return true
-      }
+      if self?.navigateOutsideChromium(tab, to: url) == true { return true }
       guard let self, !self.isClosed, let store = self.store,
         self.liveTabs.contains(tab),
         self.runtime.windowID(forTabID: tab.uuidString) == self.windowID,
@@ -405,6 +402,7 @@ final class BrowserEngine {
       }
       self.tabsRestartingRenderer.remove(tab)
       self.store?.nativeDocumentCommitted(tab, profileID: profile)
+      if !sameDocument { self.chromiumPageArrived(tab, profileID: profile) }
       if let model = self.developerModels[tab] {
         model.update(target: model.target, committed: true)
       }
@@ -577,6 +575,7 @@ final class BrowserEngine {
     store.onJavaScriptDialogDecision = { [weak self] id, accepted, input in
       guard let self, !self.webKitTabs.answerDialog(id, accepted: accepted, text: input)
       else { return }
+      self.leaveDialogAnswered(id, accepted: accepted)
       self.events.resolveJavaScriptDialog(
         id, windowID: self.windowID, accepted: accepted, input: input)
     }
@@ -639,7 +638,9 @@ final class BrowserEngine {
       request.isUpdateRelaunch =
         request.kind == .beforeUnload && self.events.runtime.isQuitting
         && self.events.isUpdateRelaunchPending()
+      if request.kind == .beforeUnload { self.tabEngines[request.tabID]?.leaveDialogID = id }
       guard store.requestJavaScriptDialog(request) else {
+        self.leaveDialogAnswered(id, accepted: false)
         self.events.resolveJavaScriptDialog(
           id, windowID: self.windowID, accepted: false, input: nil)
         return
@@ -767,6 +768,7 @@ final class BrowserEngine {
     store.onCloseTab = { [weak self] id in
       guard let self else { return }
       self.clearTabNotice(for: id)
+      self.cancelMove(id)
       self.webKitTabs.close(id)
       if self.liveTabs.contains(id) {
         self.closesInFlight.insert(id)
@@ -794,8 +796,9 @@ final class BrowserEngine {
       if startedLoading && self.store?.pageFind?.tabID == id {
         self.store?.dismissPageFind()
       }
+      self.tabEngines[id, default: .init()].pageCanGoBack = back
       let nextPage = PageState(
-        loading: loading, canGoBack: back, canGoForward: forward,
+        loading: loading, canGoBack: self.canGoBack(id, inPage: back), canGoForward: forward,
         documentID: self.pages[id]?.documentID)
       if self.pages[id] != nextPage {
         self.pages[id] = nextPage
@@ -866,6 +869,10 @@ final class BrowserEngine {
         self.store?.dismissSavePrompt(prompt.id)
         self.savePromptPresenter.close()
       }
+      if self.openAfterChromiumClosed(id) {
+        self.tabsAwaitingReload.remove(id)
+        return
+      }
       // Restart Page keeps the session entry. A normal close still deletes an
       // unpinned tab and archives a pin.
       if !self.tabsRestartingRenderer.contains(id) {
@@ -906,6 +913,9 @@ final class BrowserEngine {
         return
       }
       self.liveTabs.insert(id)
+      if let opener = opener.flatMap(UUID.init(uuidString:)).flatMap({ self.tabEngines[$0] }) {
+        self.tabEngines[id, default: .init()].visit.opens(from: opener.visit)
+      }
       // nativeTabOpened saves, and that save reconciles. Doing it here calls
       // place-tabs while Chromium is still notifying the insertion.
       self.adoptingEngineTab = true
@@ -1032,6 +1042,7 @@ final class BrowserEngine {
   func discardReassignedTabs(_ ids: Set<UUID>) {
     for id in ids {
       webKitTabs.close(id)
+      tabEngines[id] = nil
       if lastActivatedTabID == id { lastActivatedTabID = nil }
       clearTabNotice(for: id)
       failedTabs.remove(id)
@@ -1103,6 +1114,7 @@ final class BrowserEngine {
       let profile = store.session.profileID(forTabID: id),
       loadedProfiles.contains(profile), !liveTabs.contains(id)
     else { return }
+    if openInWebKitIfNeeded(tab, profileID: profile) { return }
     guard events.router.bindTab(id.uuidString, windowID: windowID) else {
       failedTabs.insert(id)
       setTabNotice(ShellL10n.string("A saved tab already belongs to another window."), for: id)
@@ -1297,6 +1309,7 @@ final class BrowserEngine {
       clearTabNotice()
     }
     webKitTabs.closeAll(except: wantedTabs)
+    tabEngines = tabEngines.filter { wantedTabs.contains($0.key) }
     for removed in liveTabs.subtracting(wantedTabs) {
       // Ordinary tab close waits for Chromium's beforeunload decision. This path
       // handles confirmed space removal; profile files are deliberately retained.
@@ -1444,6 +1457,7 @@ final class BrowserEngine {
   private func openAndBindTab(
     _ tab: BrowserTab, profileID: UUID, duplicateWindowNotice: String
   ) -> Bool {
+    if openInWebKitIfNeeded(tab, profileID: profileID) { return true }
     guard events.router.bindTab(tab.id.uuidString, windowID: windowID) else {
       failedTabs.insert(tab.id)
       setTabNotice(duplicateWindowNotice, for: tab.id)
@@ -1716,7 +1730,7 @@ final class BrowserEngine {
     notice = message
   }
 
-  private func clearTabNotice(for tabID: UUID) {
+  func clearTabNotice(for tabID: UUID) {
     guard noticeTabID == tabID else { return }
     noticeTabID = nil
     notice = nil

@@ -69,6 +69,26 @@ public enum ProtectedVideoSites {
     return services.first { $0.plays(host: host, path: path) }
   }
 
+  /// The name a choice for this page is kept under: its service, or its own site.
+  public static func site(for url: URL) -> String? { service(for: url)?.site ?? host(of: url) }
+
+  /// The companies whose pages can take part in one sign-in with this page: its own, and every
+  /// one with a player of its service.
+  static func companies(for url: URL) -> Set<String> {
+    let hosts = (service(for: url)?.players.map(\.host) ?? []) + [host(of: url)].compactMap { $0 }
+    return Set(hosts.map(company(ofHost:)))
+  }
+
+  /// The end of a host that a company's pages share, such as `spotify.com` or `amazon.co.uk`.
+  /// An unusual ending gives too short a name, which only keeps more pages in Chromium.
+  private static func company(ofHost host: String) -> String {
+    let labels = host.split(separator: ".")
+    let endsInCountry =
+      labels.count > 2 && labels[labels.count - 1].count == 2
+      && ["co", "com", "org", "net"].contains(labels[labels.count - 2])
+    return labels.suffix(endsInCountry ? 3 : 2).joined(separator: ".")
+  }
+
   /// The page's site without a leading `www.`, or nil for an address that is not a web page.
   static func host(of url: URL) -> String? {
     guard let site = SiteSettingKey.site(for: url) else { return nil }

@@ -43,10 +43,10 @@ extension BrowserEngine {
   }
 
   func goBack(_ tabID: UUID) {
-    guard let page = webKitTabs.page(tabID) else {
-      runtime.goBack(inTabID: tabID.uuidString)
-      return
-    }
+    let page = webKitTabs.page(tabID)
+    let pageCanGoBack = page?.canGoBack ?? (tabEngines[tabID]?.pageCanGoBack == true)
+    if !pageCanGoBack, tabEngines[tabID]?.earlier != nil { return returnToEarlierPage(tabID) }
+    guard let page else { return runtime.goBack(inTabID: tabID.uuidString) }
     page.goBack()
   }
 
@@ -110,7 +110,8 @@ extension BrowserEngine {
     }
     setPage(
       PageState(
-        loading: loading, canGoBack: page.canGoBack, canGoForward: page.canGoForward,
+        loading: loading, canGoBack: canGoBack(id, inPage: page.canGoBack),
+        canGoForward: page.canGoForward,
         documentID: pages[id]?.documentID),
       for: id)
     setMediaAccess(
@@ -131,6 +132,7 @@ extension BrowserEngine {
   }
 
   func webKitPageClosed(_ id: UUID) {
+    dismissEngineNotice(for: id)
     setPage(nil, for: id)
     setMediaAccess(nil, for: id)
   }

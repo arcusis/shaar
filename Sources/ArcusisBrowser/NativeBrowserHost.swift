@@ -335,6 +335,27 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
     return store.copyURL(url, to: pasteboard)
   }
 
+  private func removeWebKitStore(ofDeletedProfile profileID: UUID) {
+    preferences.updateWebKit { $0.storesToRemove.insert(profileID) }
+    removeWebKitStoresLeftBehind(after: .zero)
+  }
+
+  /// WebKit lets go of a store a moment after its last page. What cannot be removed now is tried
+  /// again after the next start.
+  private func removeWebKitStoresLeftBehind(after delay: Duration) {
+    guard !preferences.webKit.storesToRemove.isEmpty else { return }
+    Task(priority: .utility) { [weak self] in
+      try? await Task.sleep(for: delay)
+      for _ in 0..<20 {
+        guard let self, !self.preferences.webKit.storesToRemove.isEmpty else { return }
+        await WebKitProfileData().removeDeletedStores(noting: self.preferences) { id in
+          self.workspace.workspace.catalog.profiles.contains { $0.id == id }
+        }
+        try? await Task.sleep(for: .milliseconds(250))
+      }
+    }
+  }
+
   static func routeBack(tabID: UUID?, canGoBack: Bool, goBack: (String) -> Void) -> Bool {
     guard canGoBack, let tabID else { return false }
     goBack(tabID.uuidString)
@@ -455,6 +476,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
         for context in Array(self.contexts.values) {
           context.engine.finishProfileDeletion(profileID, deleted: deleted)
         }
+        if deleted { self.removeWebKitStore(ofDeletedProfile: profileID) }
       })
     settingsController?.setOpenSpaceHandler { [weak self] in self?.openSpaceFromSettings($0) }
     settingsController?.setAccountHandlers(
@@ -470,6 +492,7 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       self?.restartForLanguageChange()
     }
     installMenus()
+    removeWebKitStoresLeftBehind(after: .seconds(20))
     if presentation == .visible {
       floatingPages.start()
       awaitingWorkspaceReveal = true
@@ -1554,7 +1577,8 @@ final class NativeBrowserHost: NSObject, NSMenuItemValidation, NSMenuDelegate {
       events: events, windowID: nativeID, store: store,
       presentsNativePanels: presentation == .visible,
       lazyPinnedTabs: true, savePromptKinds: savePromptKinds,
-      downloadDirectoryApplier: downloadDirectoryApplier)
+      downloadDirectoryApplier: downloadDirectoryApplier,
+      webKitTabs: WebKitTabs(isEnabled: true))
     let hosting = NSHostingView(rootView: BrowserWindow(store: store))
     window.title = ProductIdentity.name
     window.titleVisibility = .hidden

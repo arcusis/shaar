@@ -485,6 +485,7 @@ private struct BrowserSettingsRoot: View {
       clearHistory: state.runtime.map { runtime in
         { profileID in try await SettingsHistory.clear(runtime: runtime, profileID: profileID) }
       },
+      preferences: state.preferences,
       httpsOnlyModeEnabled: { state.preferences.httpsOnlyModeEnabled(for: $0) },
       onSetHttpsOnlyMode: { profileID, enabled in
         state.preferences.setHttpsOnlyMode(enabled, for: profileID)

@@ -1,6 +1,8 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "This page uses the macOS web engine, which can play protected video. Extensions do not work here, and you may need to sign in again.": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"This page uses the macOS web engine, which can play protected video. Extensions do not work here, and you may need to sign in again."}},"he":{"stringUnit":{"state":"translated","value":"הדף הזה פועל במנוע האינטרנט של macOS, שיכול להציג וידאו מוגן. הרחבות לא פועלות כאן, וייתכן שתידרש התחברות מחדש."}}}},
+    "Use Chromium for This Site": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Use Chromium for This Site"}},"he":{"stringUnit":{"state":"translated","value":"מעבר ל-Chromium באתר הזה"}}}},
     "Copy as Plain Text": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Copy as Plain Text"}},"he":{"stringUnit":{"state":"translated","value":"העתקה כטקסט פשוט"}}}},
     "Copy as Markdown": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Copy as Markdown"}},"he":{"stringUnit":{"state":"translated","value":"העתקה בפורמט Markdown"}}}},
     "Copy Quote with Source": {"localizations":{"en":{"stringUnit":{"state":"translated","value":"Copy Quote with Source"}},"he":{"stringUnit":{"state":"translated","value":"העתקת ציטוט עם מקור"}}}},

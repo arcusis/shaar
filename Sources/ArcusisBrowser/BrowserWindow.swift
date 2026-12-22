@@ -284,6 +284,15 @@ struct BrowserWindow: View {
         PageFindBar(store: store, state: find)
         Divider().opacity(0.4)
       }
+      if !store.isHTMLFullscreen, let engine = store.engine,
+        let id = store.session.selectedPage?.tab.id, engine.engineNotices[id] != nil
+      {
+        PageEngineNoticeBar(
+          onUseChromium: { engine.useChromium(insteadOfWebKitIn: id) },
+          onDismiss: { engine.dismissEngineNotice(for: id) }
+        )
+        .onAppear { engine.announceEngineNotice(for: id) }
+      }
       ZStack {
         Color(nsColor: .textBackgroundColor)
         if let privatePage = store.privatePage, let id = store.session.selectedPage?.tab.id {

@@ -25,14 +25,23 @@ func waitUntil(
 @MainActor
 final class WebKitTabFixture {
   let store: BrowserStore
-  let runtime = WebKitTestRuntime()
+  let runtime: WebKitTestRuntime
   let engine: BrowserEngine
   let profileID: UUID
-  let tab = BrowserTab(
-    url: URL(string: "https://earlier.example/")!, title: "Earlier page")
+  let tab: BrowserTab
   let other = BrowserTab(url: URL(string: "https://other.example/")!)
 
-  init() throws {
+  /// The sites that this fixture's profile opens in WebKit. The real list would load real pages.
+  static let webKitSites = ["player.example", "localhost", "127.0.0.1"]
+
+  init(
+    _ tab: BrowserTab = BrowserTab(
+      url: URL(string: "https://earlier.example/")!, title: "Earlier page"),
+    choosesEngine: Bool = true, runtime: WebKitTestRuntime = WebKitTestRuntime(),
+    data: WebKitProfileData = WebKitProfileData()
+  ) throws {
+    self.tab = tab
+    self.runtime = runtime
     let profile = BrowserProfile(name: "WebKit")
     let space = BrowserSpace(
       profileID: profile.id, name: "Test", symbol: "globe", tint: .ocean, tabs: [tab, other],
@@ -43,9 +52,12 @@ final class WebKitTabFixture {
     profileID = profile.id
     engine = try BrowserEngine(
       events: BrowserRuntimeEvents(runtime: runtime), store: store, lazyPinnedTabs: true,
-      webKitTabs: WebKitTabs(stores: Self.temporaryStores()))
+      webKitTabs: WebKitTabs(
+        isEnabled: choosesEngine, stores: Self.temporaryStores(), data: data))
     store.library.onLoad = nil
-    engine.webKitTabs.isEnabled = true
+    for site in Self.webKitSites {
+      store.preferences.choosePageEngine(.webKit, forSite: site, profileID: profileID)
+    }
   }
 
   /// One temporary store per profile, shared like the lasting one.
@@ -87,7 +99,7 @@ final class WebKitTabFixture {
   }
 }
 
-final class WebKitTestRuntime: ARCChromiumRuntime {
+class WebKitTestRuntime: ARCChromiumRuntime {
   nonisolated(unsafe) var opened: [String] = []
   nonisolated(unsafe) var activated: [String] = []
   nonisolated(unsafe) var clearedActiveTab = 0
@@ -160,6 +172,12 @@ final class LoopbackFileServer: Sendable {
     if request.hasPrefix("GET /empty") {
       let empty = Data("HTTP/1.1 204 No Content\r\n\r\n".utf8)
       connection.send(content: empty, completion: .contentProcessed { _ in })
+      return
+    }
+    if request.hasPrefix("GET /page") {
+      let page = Data(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\nPage".utf8)
+      connection.send(content: page, completion: .contentProcessed { _ in connection.cancel() })
       return
     }
     let start = request.lowercased().components(separatedBy: "range: bytes=").dropFirst().first

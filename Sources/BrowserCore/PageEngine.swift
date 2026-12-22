@@ -5,7 +5,7 @@
 import Foundation
 
 /// The engine that shows a page.
-public enum PageEngine: String, Sendable {
+public enum PageEngine: String, Codable, Sendable {
   case chromium, webKit
 }
 
@@ -22,10 +22,20 @@ public enum PageNavigation: Equatable, Sendable {
 }
 
 /// The engines the user picked for sites. A pick always wins over the built-in list.
-public struct PageEngineChoices: Equatable, Sendable {
+public struct PageEngineChoices: Codable, Equatable, Sendable {
   private var engines: [String: PageEngine] = [:]
 
   public init() {}
+
+  /// Every site with a pick, in the order a list shows them.
+  public var sites: [String] { engines.keys.sorted() }
+
+  public func engine(forSite site: String) -> PageEngine? { engines[site] }
+
+  /// Nil removes the pick.
+  public mutating func choose(_ engine: PageEngine?, forSite site: String) {
+    engines[site] = engine
+  }
 
   /// The engine picked for this page's service, or for its site.
   public func engine(for url: URL) -> PageEngine? {
@@ -36,8 +46,7 @@ public struct PageEngineChoices: Equatable, Sendable {
   /// Picks an engine for the page's service, or for its site when it is not a listed player.
   /// Nil returns to the built-in list. Addresses that are not web pages have no choice.
   public mutating func choose(_ engine: PageEngine?, for url: URL) {
-    let site = ProtectedVideoSites.service(for: url)?.site ?? ProtectedVideoSites.host(of: url)
-    guard let site else { return }
+    guard let site = ProtectedVideoSites.site(for: url) else { return }
     engines[site] = engine
   }
 }
@@ -45,9 +54,12 @@ public struct PageEngineChoices: Equatable, Sendable {
 /// Decides which engine shows an address.
 public struct PageEngineRules: Equatable, Sendable {
   public var choices: PageEngineChoices
+  /// Whether the built-in list counts. The user's own picks always do.
+  public var usesList: Bool
 
-  public init(choices: PageEngineChoices = PageEngineChoices()) {
+  public init(choices: PageEngineChoices = PageEngineChoices(), usesList: Bool = true) {
     self.choices = choices
+    self.usesList = usesList
   }
 
   public func engine(for url: URL, navigation: PageNavigation = .openedByShaar) -> PageEngine {
@@ -61,6 +73,6 @@ public struct PageEngineRules: Equatable, Sendable {
 
   private func siteEngine(for url: URL) -> PageEngine {
     if let choice = choices.engine(for: url) { return choice }
-    return ProtectedVideoSites.service(for: url) == nil ? .chromium : .webKit
+    return usesList && ProtectedVideoSites.service(for: url) != nil ? .webKit : .chromium
   }
 }

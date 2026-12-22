@@ -20,8 +20,7 @@ struct WebKitTabsTests {
   // MARK: The switch and the choice of view
 
   @Test func nothingOpensWhileTheSwitchIsOff() throws {
-    let fixture = try WebKitTabFixture()
-    fixture.engine.webKitTabs.isEnabled = false
+    let fixture = try WebKitTabFixture(choosesEngine: false)
     #expect(!WebKitTabs().isEnabled)
     #expect(
       !fixture.engine.webKitTabs.open(
@@ -42,9 +41,8 @@ struct WebKitTabsTests {
     let tab = BrowserTab(url: URL(string: "https://player.example/")!)
     let engine = try BrowserEngine(
       events: BrowserRuntimeEvents(runtime: WebKitTestRuntime()), store: store,
-      webKitTabs: WebKitTabs(stores: WebKitStores { _ in .nonPersistent() }))
+      webKitTabs: WebKitTabs(isEnabled: true, stores: WebKitStores { _ in .nonPersistent() }))
     defer { engine.suspensionTask?.cancel() }
-    engine.webKitTabs.isEnabled = true
     #expect(
       !engine.webKitTabs.open(
         tab.id, profileID: store.session.selectedSpace.profileID, address: tab.url))

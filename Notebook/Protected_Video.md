@@ -7,6 +7,7 @@ Large streaming services refuse a Chromium build without a paid certification, b
 `PageEngineRules` in `BrowserCore` decides, and has no side effects.
 
 - `ProtectedVideoSites` lists players by exact host, ignoring a leading `www.`, and by path where a player shares its host with a shop. A service's other hosts stay in Chromium. In particular, other sites sign people in through some of them, and those pages must finish in the engine where they started.
+- One switch in Settings, Privacy turns the list off for the whole app. It is on by default. While the saved preferences cannot be read, the list counts as off.
 - The user's choice for a site wins over the list. A choice made on a listed player covers every player of that service; any other choice covers one host.
 - A submitted form stays where it is, because what it sends cannot move.
 - A popup keeps the engine of the page that opened it, so the two pages stay connected.
@@ -14,13 +15,42 @@ Large streaming services refuse a Chromium build without a paid certification, b
 
 Only the usual port counts as a player. The address's real host decides, never the user name in front of it.
 
+## When a tab changes its engine
+
+`BrowserEngineChoice.swift` applies the rules in ordinary browser windows. Private windows, the small window for links from other apps and account sign-in windows always use Chromium: they create their `WebKitTabs` without `isEnabled`.
+
+- **Shaar opens the address.** A new, restored, reopened, duplicated or moved tab is given its engine when `reconcile()` opens its page. An address typed or chosen in an open tab can change the engine of that tab.
+- **A page goes there itself.** WebKit pages stay in WebKit. A Chromium page moves only as described below.
+- **Changing** keeps the tab with its place, folder, split and pin, and replaces its page. A Chromium page may first ask "Leave this page?"; if the user stays, nothing changes. WebKit has no such question in its public interface.
+- **Back** crosses the change once: it opens the page before the change again. Anything older in the other engine is lost, and then Back is disabled.
+
+### Links in Chromium
+
+The engine reports a page only after it has arrived, and does not say whether a form or a link brought it. So a page moves by itself only when all of this is true:
+
+- It is a listed player, or a site that the user chose for WebKit.
+- The tab, and the tab that opened it, showed no other page of the same company since Shaar last opened an address there. A sign-in may be under way in such a tab (`ChromiumVisit`).
+- The page answers within one second that it is this address, was opened by a link or redirect, and has no opener. An error page and a certificate warning show another address; a reload and a history step say so (`PageArrival`).
+- The tab, the page and the user's choice are still the same when the answer arrives.
+- It did not move already since Shaar last opened an address there. Two engines can therefore not send a tab back and forth.
+
+**What remains open:** a form on another company's site that sends straight to a player page looks like a link. Such a page moves to WebKit and opens there without what the form sent. This has not been checked for every listed service.
+
+An engine callback could close this. It would have to be asked at the start of a main-frame navigation and at each redirect, before anything is sent, and report the address, the method and whether a form started it, whether the user or a page started it, whether the page has an opener, and whether it is a reload or a history step. Without an answer the navigation has to stay in Chromium.
+
+### The notice
+
+The first page of a service that opens in WebKit in a profile shows a bar above the page (`PageEngineNoticeBar`). It never takes the keyboard. Its button keeps the site in Chromium from then on. Settings lists every site with a choice.
+
 ## The WebKit page
 
-`WebKitTabs` holds the WebKit pages of one window. Its switch, `isEnabled`, is off and nothing in the app opens a page yet. `ChromiumPage` asks `BrowserEngine.pageView(for:)` for the view, which picks it by tab.
+`WebKitTabs` holds the WebKit pages of one window. `ChromiumPage` asks `BrowserEngine.pageView(for:)` for the view, which picks it by tab.
 
 A WebKit tab is an ordinary tab in the session, but it is never in `BrowserEngine.liveTabs`. Whatever needs a live Chromium tab is therefore off for it without a check of its own: Inspector, developer tools, site controls, sleeping, automatic floating video and the media controls with mute. Extensions, printing and saving the page are disabled while it is selected. Find says only whether a match exists, because WebKit gives no count.
 
-- Each profile has one lasting `WKWebsiteDataStore`, identified by the profile. `WebKitStores.removeStore(forProfile:)` deletes it; deleting a profile does not call it yet. Private windows get a store in memory, and `open` refuses them until they are connected.
+- Each profile has one lasting `WKWebsiteDataStore`, identified by the profile. Private windows get a store in memory, and `open` refuses them until they are connected.
+- "Clear Site Data" and "Clear Cache" for a profile, and the same actions for one site, also clear WebKit's data of that kind. They cover all time, as they do in Chromium. WebKit ignores a request to remove only the cookies of one site's record, so those are deleted one by one.
+- Deleting a profile deletes its store. WebKit refuses while it still holds the store, so `WebKitProfileData` tries for a few seconds and then again after the next start. The store of a profile that exists is never touched.
 - WebKit reports the next page's address while the current page still shows. Another site's address reaches the window only when its page arrives, so a site cannot show its own content under that address. A popup starts as `about:blank` for the same reason.
 - WebKit requires an answer to every dialog and permission question. Questions that are open when a page navigates, fails or closes get a refusal.
 - Downloads use the profile's download folder, carry the `.part` extension until they finish, and are marked as coming from the web. They belong to the window that started them, so closing the window cancels them.

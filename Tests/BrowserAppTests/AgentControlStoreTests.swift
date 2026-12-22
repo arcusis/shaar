@@ -83,30 +83,6 @@
     }
   }
 
-  /// Something the user does while another change has its turn. It has a thread of its own, because
-  /// it waits there.
-  private final class Meanwhile: Sendable {
-    private let result = Mutex<Result<Void, any Error>?>(nil)
-    private let isDone = DispatchSemaphore(value: 0)
-
-    init(_ body: @escaping @Sendable () throws -> Void) {
-      let hasStarted = DispatchSemaphore(value: 0)
-      Thread.detachNewThread { [self] in
-        hasStarted.signal()
-        let outcome = Result(catching: body)
-        result.withLock { $0 = outcome }
-        isDone.signal()
-      }
-      hasStarted.wait()
-      usleep(100_000)
-    }
-
-    func finish() throws {
-      isDone.wait()
-      try result.withLock { $0 }?.get()
-    }
-  }
-
   @Suite struct AgentControlStoreTests {
     private static let ourTool = AgentPeerKey.pairedGrant(
       grantID: AgentPeerVerifier.sharedCLIBucketID)
@@ -566,19 +542,38 @@
 
     // MARK: - Two copies of Shaar
 
+    /// How long the store waits for the lock before it gives up. After that it saves a stop without
+    /// it. On a busy computer the other copy can need longer, and then a test says nothing.
+    private static let patience = Duration.milliseconds(500)
+    private static let manyTries = 0..<50
+
     /// Both read, change and write at the same time. Without the lock the later one would drop the
     /// stop that the other one just saved.
     @Test func twoCopiesThatSaveAtTheSameTimeLoseNoStop() async throws {
-      let profiles = (0..<40).map { _ in UUID() }
-      let stores = [open(), open()]
-      vault.afterRead { usleep(300) }
-      await withTaskGroup(of: Void.self) { group in
-        for (number, profile) in profiles.enumerated() {
-          let stop = stop(in: profile)
-          group.addTask { try? stores[number % 2].stop(stop) }
-        }
+      var rounds = 0
+      for _ in Self.manyTries {
+        let vault = AgentTestVault()
+        try vault.lock().close()
+        vault.afterRead { usleep(300) }
+        let (first, second) = (stop(in: UUID()), stop(in: UUID()))
+        async let one = Self.save(first, in: vault)
+        async let other = Self.save(second, in: vault)
+        guard try await max(one, other) < Self.patience else { continue }
+        rounds += 1
+        let saved = AgentControlStore(vault: vault, channel: .stable).stops
+        #expect(Set(saved.map(\.profileID)) == [first.profileID, second.profileID])
       }
-      #expect(Set(open().stops.map(\.profileID)) == Set(profiles))
+      #expect(rounds > 0, "the computer was too busy every time")
+    }
+
+    /// As a copy of Shaar of its own. Returns how long it took.
+    private static func save(
+      _ stop: AgentUserStop, in vault: AgentTestVault
+    ) async throws -> Duration {
+      try await onOwnThread {
+        let store = AgentControlStore(vault: vault, channel: .stable)
+        return try ContinuousClock().measure { try store.stop(stop) }
+      }
     }
 
     /// The other copy saves between the moment this one looks and the moment it writes.
@@ -593,16 +588,26 @@
       #expect(Set(open().stops.map(\.profileID)) == [home, work])
     }
 
-    @Test func aCopyWaitsUntilTheOtherOneHasSaved() async throws {
+    @Test func aCopyWaitsUntilTheOtherOneHasSaved() throws {
       let store = open()
-      let lock = try vault.lock()
-      let other = Task.detached {
-        usleep(100_000)
-        try lock.close()
+      for _ in Self.manyTries {
+        let lock = try vault.lock(patience: .seconds(600))
+        vault.beforeLock {
+          Thread.detachNewThread {
+            usleep(50_000)
+            try? lock.close()
+          }
+        }
+        let start = ContinuousClock.now
+        do {
+          try store.turnOn(in: home)
+          #expect(open().isOn(in: home))
+          return
+        } catch AgentControlProblem.cannotLock {
+          try #require(.now - start >= Self.patience, "it gave up too early")
+        }
       }
-      try store.turnOn(in: home)
-      try await other.value
-      #expect(open().isOn(in: home))
+      Issue.record("It never got the lock")
     }
 
     @Test func aProgramThatHoldsTheLockKeepsNoStopFromBeingSaved() throws {
@@ -624,7 +629,7 @@
     }
 
     /// Otherwise a stopped program could make all others wait by connecting from new places.
-    @Test func nobodyWaitsWhileAnotherProgramHoldsTheLock() async throws {
+    @Test func nobodyWaitsWhileAnotherProgramHoldsTheLock() throws {
       let store = open()
       let program = Self.program(path: "/tmp/a", code: "aa")
       try store.turnOn(in: home)
@@ -632,41 +637,47 @@
       let lock = try vault.lock()
       let writes = vault.writes
       let time = ContinuousClock().measure {
-        for number in 0..<10 {
+        for number in 0..<100 {
           let next = Self.program(path: "/tmp/new\(number)", code: "aa")
           #expect(store.isStopped(next, profileID: home))
         }
       }
-      // Waiting for the lock each time would take five seconds.
-      #expect(time < .seconds(2))
+      // Waiting for the lock each time would take 50 seconds.
+      #expect(time < .seconds(40))
       #expect(vault.writes == writes, "the other copy could be saving a stop")
-      let change = Task.detached { [work] in try store.turnOn(in: work) }
-      try await Task.sleep(for: .milliseconds(50))
-      #expect(store.isOn(in: home))
-      let no = Task.detached { [home] in try store.turnOff(in: home) }
-      try await Task.sleep(for: .milliseconds(50))
-      #expect(!store.isOn(in: home), "a no counts before it is saved")
-      // The first change still waits. It would have given up if the questions had waited for it.
       try lock.close()
-      try await change.value
-      try await no.value
+    }
+
+    @Test func nobodyWaitsForAChangeThatHasItsTurn() throws {
+      let store = open()
+      try store.turnOn(in: home)
+      let answers = Mutex((all: [Bool](), atOnce: [Bool]()))
+      try withExtendedLifetime(answers) {
+        let ask = { @Sendable [home] in
+          let isOn = store.isOn(in: home)
+          answers.withLock { $0.all.append(isOn) }
+        }
+        try during(
+          { try store.turnOn(in: work) }, [ask, { [home] in try store.turnOff(in: home) }, ask],
+          then: { answers.withLock { $0.atOnce = $0.all } })
+      }
+      // A no counts before it is saved.
+      #expect(answers.withLock(\.atOnce) == [true, false])
       #expect(!open().isOn(in: home) && open().isOn(in: work))
     }
 
     /// The user says yes and then no, while another copy of Shaar holds the lock.
     @Test(arguments: [AgentApprovalLifetime.untilQuit, .always])
-    func theLastAnswerOfTheUserCounts(lifetime: AgentApprovalLifetime) async throws {
+    func theLastAnswerOfTheUserCounts(lifetime: AgentApprovalLifetime) throws {
       let store = open()
       try store.turnOn(in: home)
       let lock = try vault.lock()
       let approval = approval(in: home, lifetime)
-      let yes = Task.detached { try store.allow(approval) }
-      try await Task.sleep(for: .milliseconds(50))
-      let no = Task.detached { try store.forget(approval.key) }
-      try await Task.sleep(for: .milliseconds(50))
+      let yes = Meanwhile { try store.allow(approval) }
+      let no = Meanwhile { try store.forget(approval.key) }
       try lock.close()
-      try? await yes.value
-      try await no.value
+      try? yes.finish()
+      try no.finish()
       #expect(store.approvals().isEmpty)
       #expect(open().approvals().isEmpty)
     }

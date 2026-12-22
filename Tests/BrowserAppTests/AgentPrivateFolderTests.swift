@@ -4,6 +4,7 @@
 
 #if !SHAAR_APPSTORE
   import Foundation
+  import Synchronization
   import Testing
 
   @testable import ArcusisBrowser
@@ -38,16 +39,21 @@
 
     /// Whoever waited for it would otherwise hold the lock of a file that is gone, and the next one
     /// that of a new file.
-    @Test func aFileThatWasDeletedMeanwhileLocksNobodyOut() async throws {
+    @Test func aFileThatWasDeletedMeanwhileLocksNobodyOut() throws {
       let first = try place.lock()
-      let second = Task.detached { [place] in try place.lock(.seconds(10)) }
-      // The second one has the file open now and waits.
-      try await Task.sleep(for: .milliseconds(100))
-      try FileManager.default.removeItem(at: place.file)
-      try first.close()
-      let lock = try await second.value
+      let lock = Mutex<FileHandle?>(nil)
+      try withExtendedLifetime(lock) {
+        let second = Meanwhile { [place] in
+          let file = try place.lock(.seconds(600))
+          lock.withLock { $0 = file }
+        }
+        // The second one has the file open now and waits.
+        try FileManager.default.removeItem(at: place.file)
+        try first.close()
+        try second.finish()
+      }
       #expect(throws: AgentPrivateFolderError.failed(errno: EWOULDBLOCK)) { try place.lock() }
-      try lock.close()
+      try lock.withLock { $0 }?.close()
     }
   }
 #endif

@@ -16,7 +16,7 @@
     let listener: Int32
     let socketPath: String
     private let folder: Int32
-    private let lock: Int32
+    let lock: Int32
     private let socketName: String
     private let socketFile: FileIdentity
     private let endpointFile: (url: URL, identity: FileIdentity)?
@@ -51,6 +51,7 @@
       try requireShort(socketPath)
       let lock = try acquireLockFile(in: folder)
       opened.append(lock)
+      defer { if !isReady { flock(lock, LOCK_UN) } }
       let (listener, device, number) = try bindAndPublishSocket(
         in: folder, canonicalDirPath: folderPath, finalName: name, backlog: backlog)
       opened.append(listener)
@@ -77,6 +78,8 @@
           at: endpointFile.url, expectedPID: getpid(), expectedSocketPath: socketPath,
           expectedDev: endpointFile.identity.device, expectedIno: endpointFile.identity.number)
       }
+      // Closing is not enough: a child process that is just being started still has a copy.
+      flock(lock, LOCK_UN)
       Darwin.close(lock)
       Darwin.close(folder)
     }

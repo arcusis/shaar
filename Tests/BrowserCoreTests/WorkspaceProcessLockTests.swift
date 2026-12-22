@@ -117,6 +117,31 @@ private func temporaryWorkspaceLockDirectory() -> URL {
   #expect(rejected)
 }
 
+/// A child process that is just being started has a copy of every open file for a moment.
+@Test func workspaceLockIsFreeAlthoughAChildStillHasACopy() throws {
+  let root = temporaryWorkspaceLockDirectory()
+  defer { try? FileManager.default.removeItem(at: root) }
+  let lock = try WorkspaceProcessLock(directory: root)
+  let copy = try copyOfOpenFile(at: root.appending(path: "workspace.lock"))
+  defer { close(copy) }
+  lock.release()
+  try WorkspaceProcessLock(directory: root).release()
+}
+
+private func copyOfOpenFile(at url: URL) throws -> Int32 {
+  var wanted = stat()
+  try #require(stat(url.path, &wanted) == 0)
+  let original = try #require(
+    (0..<getdtablesize()).first { descriptor in
+      var file = stat()
+      return fstat(descriptor, &file) == 0 && file.st_dev == wanted.st_dev
+        && file.st_ino == wanted.st_ino
+    })
+  let copy = fcntl(original, F_DUPFD_CLOEXEC, 0)
+  try #require(copy >= 0)
+  return copy
+}
+
 @Test func workspaceLockErrorsDescribeTheConflict() {
   #expect(WorkspaceLockError.inUse.errorDescription?.contains(ProductIdentity.name) == true)
   #expect(WorkspaceLockError.invalidFile.errorDescription == "The workspace lock file is invalid.")

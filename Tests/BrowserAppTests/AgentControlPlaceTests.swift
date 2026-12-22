@@ -82,6 +82,17 @@
       leave(try folder.open("s/ctl.sock"))
     }
 
+    /// A child process that is just being started has a copy of every open file for a moment.
+    @Test func thePlaceIsFreeAlthoughAChildStillHasACopy() throws {
+      let folder = try Folder()
+      let place = try folder.open("s/ctl.sock")
+      let copy = fcntl(place.lock, F_DUPFD_CLOEXEC, 0)
+      try #require(copy >= 0)
+      defer { Darwin.close(copy) }
+      leave(place)
+      leave(try folder.open("s/ctl.sock"))
+    }
+
     @Test func aFailedStartLeavesNothingBehind() throws {
       let folder = try Folder()
       try FileManager.default.createDirectory(

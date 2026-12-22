@@ -156,13 +156,16 @@ def record_return(departure: Departure, label: str, returned: float) -> dict:
     return found
 
 
-def check_not_activated(departure: Departure, label: str, finder_was_active: bool, found: dict) -> None:
+def check_not_activated(departure: Departure, label: str, finder_was_active: bool, closed: bool,
+                        found: dict) -> None:
     """The video closes once the page is visible again. If Shaar is only active before that, something else did it."""
     view, name = departure.view, f"closing picture-in-picture does not activate Shaar ({label})"
     shaar = departure.browser.info["CFBundleName"]
     activated = [item["ms"] for item in found["apps"] if (item["app"], item["event"]) == (shaar, "active")]
     visible = found["page visible"]
-    if not finder_was_active:
+    if not closed:
+        view.not_tested(name, "the video did not close")
+    elif not finder_was_active:
         view.not_tested(name, "Finder did not become the active app before the return")
     elif activated and (visible is None or max(activated) < visible):
         view.not_tested(name, f"Shaar was active before its page was visible again: {found}")
@@ -182,12 +185,12 @@ def return_to_finder(departure: Departure, label: str, other: subprocess.Popen, 
     departure.view.shoot(f"{label}-back")
     state = browser.site.state(VIDEO.page)
     found = record_return(departure, label, returned)
-    departure.view.check(
+    closed = departure.view.check(
         f"returning closes picture-in-picture ({label})",
         bool(closed and state and not state["pictureInPicture"] and not departure.floating()),
         {**found, "floating": departure.floating(), "keyboard": browser.keyboard_window()},
     )
-    check_not_activated(departure, label, finder_was_active, found)
+    check_not_activated(departure, label, finder_was_active, closed, found)
 
 
 def finder_desktop_only(browser: Browser, evidence: Evidence) -> None:

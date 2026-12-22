@@ -175,11 +175,11 @@ class PipReturnCasesTests(unittest.TestCase):
         return pip_return_cases.Departure(app, ev, "Finder", pip_return_cases.VIDEO, False), ev
 
     def test_shaar_must_not_become_active_once_its_page_is_visible_again(self):
-        def status(*activated, visible=100, finder_first=True, frontmost="Finder"):
+        def status(*activated, visible=100, finder_first=True, closed=True, frontmost="Finder"):
             departure, ev = self.finder_departure(frontmost)
             apps = [{"ms": 0, "app": "Finder", "event": "active"}, {"ms": 5, "app": "desktop", "event": "ended"},
                     *({"ms": ms, "app": "Shaar", "event": "active"} for ms in activated)]
-            pip_return_cases.check_not_activated(departure, "round 1", finder_first,
+            pip_return_cases.check_not_activated(departure, "round 1", finder_first, closed,
                                                  {"apps": apps, "page visible": visible})
             return ev.checks[0].status
 
@@ -190,6 +190,7 @@ class PipReturnCasesTests(unittest.TestCase):
         self.assertEqual(status(6), evidence.NOT_TESTED)
         self.assertEqual(status(6, visible=None), evidence.NOT_TESTED)
         self.assertEqual(status(finder_first=False), evidence.NOT_TESTED)
+        self.assertEqual(status(closed=False), evidence.NOT_TESTED)
 
     def test_finder_is_active_before_the_other_app_ends(self):
         departure, ev = self.finder_departure()
@@ -218,6 +219,17 @@ class PipReturnCasesTests(unittest.TestCase):
                          [("Finder", "active"), ("desktop", "ended")])
         self.assertAlmostEqual(found["apps"][0]["ms"], 5000, delta=500)
         self.assertAlmostEqual(found["page visible"], 7000, delta=500)
+
+    def test_a_video_that_stays_open_says_nothing_about_closing_it(self):
+        departure, ev = self.finder_departure()
+        departure.browser.site.state.return_value = {"pictureInPicture": True}
+        departure.browser.floating_windows.return_value = [{"frame": {}}]
+        departure.browser.keyboard_window.return_value = None
+        with mock.patch.object(pip_return_cases, "wait_until", lambda condition, _timeout: condition()), \
+                mock.patch.object(pip_return_cases, "record_return", return_value={"apps": [], "page visible": 100}), \
+                mock.patch.object(pip_return_cases.time, "sleep"), mock.patch.object(departure.view, "shoot"):
+            pip_return_cases.return_to_finder(departure, "round 1", mock.Mock(), 3)
+        self.assertEqual([check.status for check in ev.checks], [evidence.FAIL, evidence.NOT_TESTED])
 
     def test_mini_window_space_return_uses_place_video_page_name(self):
         with tempfile.TemporaryDirectory() as directory:

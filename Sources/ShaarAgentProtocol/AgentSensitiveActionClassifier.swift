@@ -15,6 +15,8 @@ public enum SensitiveActionCategory: String, Codable, Equatable, Hashable, Senda
   case privilegedSideEffect
   /// The control has a name, but is not known to be harmless.
   case unrecognizedControl
+  /// A key that may do something on the page, without a known element that takes it.
+  case pageShortcut
 }
 
 public enum AgentClassifierAction: String, Codable, Equatable, Sendable {
@@ -331,7 +333,7 @@ public enum AgentSensitiveActionClassifier: Sendable {
 
   private static let deleteCTARegex = compile(
     wordLeft
-      + #"(?:delete(?:\s+(?:permanently|account|all|forever))?|remove(?:\s+(?:permanently|all|account|item|member|user))?|permanently\s+(?:delete|remove)|erase|destroy|purge|wipe(?:\s+(?:all|data))?|empty\s+(?:trash|bin)|(?:move|send)\s+to\s+(?:trash|bin|recycle\s+bin)|discard(?:\s+(?:draft|changes|message|email|all))?|revoke(?:\s+(?:access|token|key))?|deactivate(?:\s+account)?|close\s+(?:my\s+|your\s+)?account|terminate(?:\s+account)?|cancel\s+(?:my\s+|your\s+)?(?:subscription|membership|plan)|reset\s+all|factory\s+reset|unpublish|מחקו?(?:\s+(?:לצמיתות|הכל|חשבון|טיוטה))?|למחוק|מחיקה|מחיקת|הסר(?:\s+לצמיתות)?|הסירו(?:\s+לצמיתות)?|להסיר(?:\s+לצמיתות)?|הסרה|בטל\s+(?:מנוי|טיוטה)|לבטל\s+מנוי|ביטול\s+מנוי|רוקן\s+אשפה|ריקון\s+אשפה|העבירו?\s+לאשפה|העבר\s+לאשפה|השלך\s+לאשפה|אפס\s+הכל|איפוס\s+הכל|סגור\s+חשבון|השבת\s+חשבון|בטל\s+גישה|שלול\s+גישה)"#
+      + #"(?:delete(?:\s+(?:permanently|account|all|forever))?|remove(?:\s+(?:permanently|all|account|item|member|user))?|permanently\s+(?:delete|remove)|erase|destroy|purge|wipe(?:\s+(?:all|data))?|empty\s+(?:trash|bin)|(?:move|send)\s+to\s+(?:trash|bin|recycle\s+bin)|discard(?:\s+(?:draft|changes|message|email|all))?|revoke(?:\s+(?:access|token|key))?|deactivate(?:\s+account)?|close\s+(?:my\s+|your\s+)?account|terminate(?:\s+account)?|cancel\s+(?:my\s+|your\s+)?(?:order|booking|reservation|appointment|transfer|payment|subscription|membership|plan)|reset\s+all|factory\s+reset|unpublish|מחקו?(?:\s+(?:לצמיתות|הכל|חשבון|טיוטה))?|למחוק|מחיקה|מחיקת|הסר(?:\s+לצמיתות)?|הסירו(?:\s+לצמיתות)?|להסיר(?:\s+לצמיתות)?|הסרה|בטל\s+(?:מנוי|טיוטה)|לבטל\s+מנוי|ביטול\s+מנוי|רוקן\s+אשפה|ריקון\s+אשפה|העבירו?\s+לאשפה|העבר\s+לאשפה|השלך\s+לאשפה|אפס\s+הכל|איפוס\s+הכל|סגור\s+חשבון|השבת\s+חשבון|בטל\s+גישה|שלול\s+גישה)"#
       + wordRight
   )
 
@@ -1225,7 +1227,7 @@ public enum AgentSensitiveActionClassifier: Sendable {
     if (isEnter || isSpace) && element == nil {
       return SensitiveActionAssessment(
         isSensitive: true,
-        categories: [.unlabeledControl],
+        categories: [.pageShortcut],
         matchedSignals: ["press_submit_without_target_element"],
         requiresHardRefusal: false,
         redactionKind: nil
@@ -1375,13 +1377,13 @@ public enum AgentSensitiveActionClassifier: Sendable {
       return .benign
     }
     guard let element, isTextEntryControl(element) else {
-      return question(.unrecognizedControl, "page_shortcut_key")
+      return question(.pageShortcut, "page_shortcut_key")
     }
     if element.isMissingAFact { return question(.unlabeledControl, "missing_fact") }
     let isEditing =
       modifiers.isDisjoint(with: controlModifierTokens)
       && ((tokens.count == 1 && key.count == 1) || editingKeys.contains(key))
-    return isEditing ? .benign : question(.unrecognizedControl, "page_shortcut_key")
+    return isEditing ? .benign : question(.pageShortcut, "page_shortcut_key")
   }
 
   private static func changesWithArrowKeys(_ element: AgentElementDescriptor) -> Bool {

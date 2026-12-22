@@ -317,7 +317,7 @@ struct AgentSensitiveActionClassifierTests {
     #expect(AgentSensitiveActionClassifier.assessClick(unverifiedSearchSubmit).isSensitive)
 
     // Without a form that proves the search, the word alone is not enough. It is still no "send".
-    for unprovenLabel in ["Search", "Filter", "חיפוש", "סנן"] {
+    for unprovenLabel in ["Search", "חיפוש"] {
       let button = AgentElementDescriptor(
         tagName: "button", accessibleName: unprovenLabel, owningFormVerified: false
       ).withAllFacts
@@ -362,7 +362,7 @@ struct AgentSensitiveActionClassifierTests {
     for harmless in ["Close", "Dismiss", "Not now", "סגור"] {
       #expect(!assessButton(harmless).isSensitive, "Expected no question for '\(harmless)'")
     }
-    // "Cancel" can also cancel an order, so it is not on the list, but it is no "delete" either.
+    // Outside a dialog, "Cancel" can cancel an order. It asks, but not as "delete".
     for cancel in ["Cancel", "ביטול"] {
       #expect(assessButton(cancel).categories == [.unrecognizedControl])
     }
@@ -387,8 +387,9 @@ struct AgentSensitiveActionClassifierTests {
       owningFormVerified: false
     ).withAllFacts
     #expect(
-      AgentSensitiveActionClassifier.assessClick(cancelInDialog).categories
-        == [.unrecognizedControl])
+      !AgentSensitiveActionClassifier.assessClick(
+        cancelInDialog, currentOrigin: "https://mailbox.example.test"
+      ).isSensitive)
 
     // Unlabeled icon-only buttons, including zero-width / Braille Blank spoofed aria-labels.
     for fakeLabel in ["", "   ", "\u{200B}", "\u{2800}", "\u{FEFF}\u{034F}"] {
@@ -980,8 +981,8 @@ struct AgentSensitiveActionClassifierTests {
       #expect(res.categories.contains(.privilegedSideEffect))
     }
 
-    // Plain Hebrew filter buttons ask, but not as a mail-forwarding rule.
-    for plainFilter in ["מסנן", "מסנן תוצאות"] {
+    // Longer labels about filters ask, but not as a mail-forwarding rule.
+    for plainFilter in ["מסנן תוצאות", "Filter mail"] {
       let btn = AgentElementDescriptor(
         tagName: "button", accessibleName: plainFilter, owningFormVerified: false
       ).withAllFacts

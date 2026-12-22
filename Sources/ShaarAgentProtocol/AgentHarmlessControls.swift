@@ -53,10 +53,14 @@ extension AgentSensitiveActionClassifier {
       + #"|(?:(?:פתח|פתיחת|הצג)\s+)?(?:ה?תפריט)(?:\s+ראשי)?|(?:עוד\s+)?אפשרויות(?:\s+נוספות)?"#
       // Sort.
       + #"|sort(?:\s+by(?:[\s:]+[\p{L}\p{N}:,-]+){0,5})?|(?:מיין|מיון|למיין)(?:\s+לפי(?:[\s:]+[\p{L}\p{N}:,-]+){0,5})?"#
+      // Open the filters of a list.
+      + #"|filters?|סנן|סינון|מסנן|מסננים"#
       // Play and pause.
       + #"|(?:play|pause)(?:\s+(?:video|audio|trailer|song|music|episode))?|נגן|לנגן|ניגון|השהה|השהיה"#
       + ")$"
   )
+
+  private static let cancelLabelRegex = compile("^(?:cancel|ביטול|בטל)$")
 
   /// Signs people draw instead of the word "close".
   private static let closingSigns: Set<String> = ["×", "✕", "✖", "✗", "✘", "⨯", "⨉", "❌", "❎"]
@@ -80,18 +84,26 @@ extension AgentSensitiveActionClassifier {
       site.host != nil
     else { return false }
     if isTextEntryControl(element) { return true }
-    guard element.isInAlertDialog == false else { return false }
     guard !hasEffectWordInIdentifiers(element) else { return false }
+    let isSensitiveSite =
+      AgentURLPolicy.isSensitiveOrigin(site) && !AgentURLPolicy.isWebmailOrigin(site)
+    if element.isInAlertDialog == true {
+      return !isSensitiveSite && closesADialog(element)
+    }
     if isPlainLink(element) { return true }
     let isClosing = everyLabel(of: element, matches: closingLabelRegex)
-    if AgentURLPolicy.isSensitiveOrigin(site) && !AgentURLPolicy.isWebmailOrigin(site) {
-      return isClosing
-    }
+    if isSensitiveSite { return isClosing }
     return isClosing || everyLabel(of: element, matches: harmlessLabelRegex)
       || rolesThatOnlyOpen.contains(element.normalizedRole ?? "")
       || tagsThatOnlyOpen.contains(element.normalizedTag)
       || isStrictBenignSearchContext(
         element, currentOrigin: currentOrigin, blockedLoopbackPorts: blockedLoopbackPorts)
+  }
+
+  /// "Cancel" closes a dialog. Elsewhere it can cancel an order.
+  private static func closesADialog(_ element: AgentElementDescriptor) -> Bool {
+    element.href == nil && ["button", "input"].contains(element.normalizedTag)
+      && everyLabel(of: element, matches: cancelLabelRegex)
   }
 
   /// A link that only opens an address. The address rules judge it.

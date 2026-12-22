@@ -68,7 +68,8 @@ import Testing
     "Next", "Next page", "Back", "Previous", "Page 3", "Close", "×", "✕\u{FE0E}", "Dismiss",
     "Not now", "Show more", "Show less", "Read more", "Load more comments", "Menu", "Open menu",
     "More options", "Expand", "Collapse", "Sort", "Sort by: price, low to high", "Play", "Pause",
-    "Play video", "הבא", "הדף הבא", "העבר לדף הבא", "הקודם", "חזרה", "סגור", "לא עכשיו", "הצג עוד",
+    "Play video", "Filter", "Filters", "סינון", "מסנן", "הבא", "הדף הבא", "העבר לדף הבא", "הקודם",
+    "חזרה", "סגור", "לא עכשיו", "הצג עוד",
     "טען עוד", "תפריט", "פתח תפריט", "הרחב", "מיון לפי מחיר", "נגן", "השהה",
   ])
   func aHarmlessButtonNeedsNoQuestion(label: String) {
@@ -106,7 +107,7 @@ import Testing
     "Yes, I'm sure", "Confirm", "Allow", "Accept", "Merge pull request", "Transfer ownership",
     "Make public", "Turn off two-factor", "Book now", "Withdraw", "Start free trial", "Check-out",
     "DeleteAccount", "PayNow", "Unsubscribe", "Cancel order", "Trash", "Clear history", "Share",
-    "Cancel", "Done", "Continue", "Zorble",
+    "Cancel", "Done", "OK", "Search", "Filter and pay", "Continue", "Zorble",
   ])
   func anyOtherEnglishButtonAsks(label: String) {
     #expect(AgentRules.click(AgentRules.button(label)) == .asks)
@@ -118,6 +119,34 @@ import Testing
   ])
   func anyOtherHebrewButtonAsks(label: String) {
     #expect(AgentRules.click(AgentRules.button(label)) == .asks)
+  }
+
+  /// Elsewhere "Cancel" can cancel an order.
+  @Test(arguments: ["Cancel", "ביטול"])
+  func cancelNeedsNoQuestionOnlyAsTheWholeLabelOfAButtonInADialog(label: String) {
+    func inDialog(_ label: String, _ change: (inout Element) -> Void = { _ in }) -> Element {
+      var button = AgentRules.button(label)
+      button.isInAlertDialog = true
+      change(&button)
+      return button
+    }
+    #expect(AgentRules.click(inDialog(label)) == .harmless)
+    #expect(AgentRules.click(AgentRules.button(label)) == .asks)
+    #expect(AgentRules.click(inDialog(label + " 5")) == .asks)
+    #expect(AgentRules.click(inDialog("Next")) == .asks)
+    #expect(AgentRules.click(inDialog(label) { $0.isInAlertDialog = nil }) == .asks)
+    #expect(AgentRules.click(inDialog(label) { $0.isContentEditable = nil }) == .asks)
+    #expect(AgentRules.click(inDialog(label) { $0.isDestructiveStyled = true }) == .asks)
+    #expect(AgentRules.click(inDialog(label) { $0.id = "cancel-order" }) == .asks)
+    #expect(AgentRules.click(inDialog(label) { $0.label = "Pay" }) == .asks)
+    #expect(AgentRules.click(inDialog(label) { $0.inputType = "submit" }) == .asks)
+    #expect(
+      AgentRules.click(
+        inDialog(label) {
+          $0.tagName = "a"
+          $0.href = "/x"
+        }) == .asks)
+    #expect(AgentRules.click(inDialog(label), on: "https://www.paypal.com") == .asks)
   }
 
   @Test func otherThingsThatActLikeAButtonAsk() {
@@ -199,6 +228,13 @@ import Testing
     #expect(AgentRules.press(key, on: row) == .asks)
     #expect(AgentRules.press(key, on: nil) == .asks)
     #expect(AgentRules.press(key, on: AgentRules.textField("City")) == .harmless)
+  }
+
+  @Test func aQuestionAboutAKeyIsNotCalledAClick() {
+    for key in ["#", "Delete", "Enter", "Space"] {
+      let result = AgentRules.Classifier.assessPress(key: key, element: nil)
+      #expect(result.categories == [.pageShortcut])
+    }
   }
 
   @Test func anAccessKeyOfThePageAsks() {

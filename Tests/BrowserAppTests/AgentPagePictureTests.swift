@@ -24,7 +24,7 @@
     /// The texts and tags of what a picture of this page must not show.
     private func covered(_ body: String) throws -> [String] {
       let page = try AgentPage(body)
-      return try #require(page.placesToCover).sorted().compactMap {
+      return try #require(page.placesToCover).keys.sorted().compactMap {
         page.tree.indexByBackendNodeId[$0].map { page.tree.nodes[$0] }
       }.map { $0.isText ? $0.text : $0.tag }
     }
@@ -111,6 +111,25 @@
       // Two pixels for one unit of the page, and one more around it.
       #expect(try Self.greyArea(picture.png) == CGRect(x: 19, y: 9, width: 42, height: 22))
       #expect(engine.commands.last != .picture)
+    }
+
+    /// The page can draw the part outside of its element, or give the element no box at all.
+    @Test func whatAStyleSheetWritesIsCoveredWhereItIsDrawn() async throws {
+      let body = "<p aria-label='Card' before='\(Self.card)'/>"
+      let page = try AgentPageSample(body, at: Self.site).page()
+      let part = try #require(page.tree.nodes.first { $0.kind == .styleSheetPart }?.backendNodeId)
+      #expect(await code(try engine(body)) == .sensitiveFieldRefused)
+      let empty = CGRect(x: 5, y: 5, width: 0, height: 10)
+      #expect(await code(try engine(body, boxes: ["Card": empty])) == .sensitiveFieldRefused)
+      let alone = try engine(body)
+      alone.boxes[part] = Self.box
+      let covered = CGRect(x: 19, y: 9, width: 42, height: 22)
+      #expect(try await Self.greyArea(take(alone).png) == covered)
+      let both = try engine(body, boxes: ["Card": Self.box])
+      both.boxes[part] = CGRect(x: 60, y: 5, width: 20, height: 10)
+      let picture = try await take(both)
+      #expect(picture.coveredCount == 1)
+      #expect(try Self.greyArea(picture.png) == CGRect(x: 19, y: 9, width: 142, height: 22))
     }
 
     @Test func aPictureWithoutSecretsStaysAsItIs() async throws {

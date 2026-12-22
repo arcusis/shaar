@@ -57,7 +57,13 @@
         now.entry = self.entry(entry.backendNodeId, of: element.backendNodeId)
       }
       guard now == element else {
-        throw AgentControlError(.targetMutated, "This element has changed. Take a new snapshot.")
+        let isOnlyBesideIt = now.entry != element.entry
+        now.entry = element.entry
+        throw AgentControlError(
+          .targetMutated,
+          isOnlyBesideIt && now == element
+            ? "The row or dialog around this element has changed. Take a new snapshot."
+            : "This element has changed. Take a new snapshot.")
       }
     }
   }

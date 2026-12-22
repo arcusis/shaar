@@ -182,6 +182,18 @@
       #expect(try Self.asks("<a href='\(start)&amp;action=delete'>Zorble</a>", "Zorble"))
     }
 
+    /// A page can give one `id` to thousands of labels, and put one label around thousands of
+    /// fields.
+    @Test func theFirstLabelsOfAFieldCount() throws {
+      let labels = (1...9).map { "<label for='f'>L\($0)</label>" }.joined()
+      let named = try Self.facts(labels + "<input id='f' aria-label='Field'/>", "Field").label
+      #expect(named == "Field L1 L2 L3 L4 L5 L6 L7 L8")
+      let page = try AgentPage(
+        "<label>Town" + String(repeating: "<input/>", count: 50) + "</label>")
+      let fields = page.tree.nodes.filter { $0.tag == "input" }
+      #expect(fields.map { page.facts(of: $0.index).label } == Array(repeating: "Town", count: 50))
+    }
+
     // MARK: - Around the element
 
     @Test func onlyAQuestionOfThePageCountsAsAlertDialog() throws {
@@ -203,6 +215,7 @@
       ("<div role='grid'><div role='row' tabindex='0'>Zorble</div></div>", true),
       ("<div role='row'>Zorble</div><div role='row'>B</div>", true),
       ("<div role='row'>Zorble</div>", false),
+      ("<div><a href='/x'>Zorble</a><b>Text</b></div>", false),
       ("<div role='row'>Zorble</div><div role='tab'>B</div>", false),
       ("<ul role='toolbar'><li role='row'>Zorble</li></ul>", false),
     ])
@@ -337,6 +350,21 @@
       )
       let two = try facts("<form>\(Self.field)<input type='search'/></form>")
       #expect(two.hasNonSearchInputsInForm == true)
+    }
+
+    @Test func aSearchWithAnotherKindOfFieldIsMore() throws {
+      let form = "<form role='search'><input type='number' aria-label='Price'/></form>"
+      #expect(try Self.facts(form, "Price").hasNonSearchInputsInForm == true)
+      let town = "<form role='search'><input aria-label='Town'/></form>"
+      #expect(try Self.facts(town, "Town").hasNonSearchInputsInForm == false)
+    }
+
+    @Test func theFirstButtonOfAFormSendsIt() throws {
+      let form = """
+        <form action='/s'>\(Self.field)<button>Go</button>
+        <button formaction='//b.example'>Other</button></form>
+        """
+      #expect(try Self.facts(form, "Search").formAction == Self.site + "/s")
     }
 
     @Test func theFormOfAnIncompletePageIsNotCertain() throws {

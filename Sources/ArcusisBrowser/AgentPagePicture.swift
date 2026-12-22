@@ -18,20 +18,24 @@
 
   extension AgentPage {
     /// The numbers of everything that a picture must not show: secrets, and frames that do not
-    /// belong to the page. `nil` if the engine gave one of them no number.
-    var placesToCover: Set<Int>? {
+    /// belong to the page. With each of them the parts of it that a style sheet writes, because the
+    /// page can draw those elsewhere. `nil` if the engine gave one of them no number.
+    var placesToCover: [Int: Set<Int>]? {
       let frames = Set(tree.foreignFrames.map(\.elementIndex))
       let texts = secretTexts
-      var places: Set<Int> = []
+      var places: [Int: Set<Int>] = [:]
       for node in tree.nodes where node.place == .page && !node.isInUserAgentShadow {
-        // The engine does not always say where such a part is.
-        let covered = node.kind == .styleSheetPart ? elementAround(node) : node
         guard
           frames.contains(node.index) || texts.contains(node.index) || isSecret[node.index]
             || showsASecretValue(node)
         else { continue }
-        guard let id = covered.backendNodeId else { return nil }
-        places.insert(id)
+        guard let id = node.backendNodeId else { return nil }
+        if node.kind == .styleSheetPart {
+          guard let element = elementAround(node).backendNodeId else { return nil }
+          places[element, default: []].insert(id)
+        } else {
+          places[id, default: []] = places[id] ?? []
+        }
       }
       return places
     }
@@ -70,7 +74,7 @@
         throw AgentControlError(.staleRef, "The page moved during the picture. Try again.")
       }
       let data = reply["data"] as? String
-      let (places, view) = (Array(before.covers.values), before.view)
+      let (places, view) = (before.covers.values.flatMap { $0 }, before.view)
       let covered = await AgentPageWork.run {
         data.flatMap { Data(base64Encoded: $0) }
           .flatMap { AgentPictureCover.cover(places, of: view, in: $0) }
@@ -84,13 +88,18 @@
     private func layout(of page: AgentPage) async throws -> AgentPageLayout {
       let known = await AgentPageWork.run { page.isComplete() ? page.placesToCover : nil }
       guard let document = page.tree.rootDocumentId, let places = known,
-        places.count <= AgentPageLayout.maxCovers, let view = try await box(of: document)
-      else {
-        throw AgentControlError(
-          .sensitiveFieldRefused, "Shaar cannot tell which parts of this page have to be covered.")
+        places.reduce(0, { $0 + 1 + $1.value.count }) <= AgentPageLayout.maxCovers,
+        let view = try await box(of: document)
+      else { throw Self.unknownPlace }
+      var covers: [Int: [CGRect]] = [:]
+      for (element, parts) in places {
+        var boxes = [try await box(of: element)]
+        for part in parts { boxes.append(try await box(of: part)) }
+        let drawn = boxes.compactMap { $0 }
+        // What a style sheet writes was read out, so it is drawn somewhere.
+        guard parts.isEmpty || !drawn.isEmpty else { throw Self.unknownPlace }
+        if !drawn.isEmpty { covers[element] = drawn }
       }
-      var covers: [Int: CGRect] = [:]
-      for place in places { covers[place] = try await box(of: place) }
       if !covers.isEmpty, try await self.view().scale != 1 {
         throw AgentControlError(
           .sensitiveFieldRefused,
@@ -98,6 +107,9 @@
       }
       return AgentPageLayout(document: document, view: view, covers: covers)
     }
+
+    private static let unknownPlace = AgentControlError(
+      .sensitiveFieldRefused, "Shaar cannot tell which parts of this page have to be covered.")
 
     /// What of the page is on the screen.
     struct View: Equatable {
@@ -141,13 +153,16 @@
     let document: Int
     /// The visible part. It is the box of the document itself, which no style sheet can change.
     let view: CGRect
-    let covers: [Int: CGRect]
+    /// For every place, all boxes that it is drawn in.
+    let covers: [Int: [CGRect]]
 
     /// Whether everything that has to be covered later was covered already.
     func isStillTrue(_ later: AgentPageLayout) -> Bool {
       document == later.document && view == later.view
-        && later.covers.allSatisfy { number, box in
-          covers[number]?.insetBy(dx: -1, dy: -1).contains(box) ?? false
+        && later.covers.allSatisfy { number, boxes in
+          boxes.allSatisfy { box in
+            covers[number]?.contains { $0.insetBy(dx: -1, dy: -1).contains(box) } ?? false
+          }
         }
     }
 

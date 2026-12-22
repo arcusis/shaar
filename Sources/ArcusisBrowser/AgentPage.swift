@@ -32,10 +32,14 @@
     private(set) var secretValues: Set<String> = []
     /// What a style sheet writes, by the index of the part.
     private var styleSheetTexts: [Int: String] = [:]
+    /// What is written in each `label`, by its index. One can stand around thousands of fields.
+    private(set) var labelTexts: [Int: String] = [:]
     /// Elements beside another one of the same kind.
     private(set) var twins: Set<Int> = []
     /// Elements in which something is shown that can be a name of what is beside it.
     private(set) var namesSomething: Set<Int> = []
+    /// For every node, everything that names something in it.
+    private(set) var contents: [AgentPageContent] = []
     /// What stands for a row that cannot be clicked itself, by the index of the row.
     private(set) var textsForRows: [Int: Int] = [:]
     /// What the rules need to know about each form.
@@ -58,6 +62,9 @@
           node.parentIndex.map { isKeptFromScreenReaders[$0] } ?? false
             || node.says("true", in: "aria-hidden") || node.attributes["inert"] != nil)
       }
+      for node in tree.nodes where node.tag == "label" {
+        labelTexts[node.index] = text(in: node).text
+      }
       twins = Self.twins(in: tree)
       for node in tree.nodes {
         let isInside = node.parentIndex.map { isSecret[$0] } ?? false
@@ -65,6 +72,7 @@
         if isSecret[node.index] { noteValue(of: node) }
       }
       namesSomething = findNames()
+      contents = findContents()
       textsForRows = findTextsForRows()
       formSummaries = forms.controls.mapValues { summary(of: $0.map { tree.nodes[$0] }) }
     }

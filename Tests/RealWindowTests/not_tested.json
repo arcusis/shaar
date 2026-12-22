@@ -279,14 +279,5 @@
       "Open File / a failed-tab notice clears when switching to another tab",
       "Open File with a Hebrew name / a failed-tab notice clears when closing the failed tab"
     ]
-  },
-  {
-    "reason": "When the other app ends, Shaar is the active app at the first look, also in 0.3.4. Nobody can tell whether macOS or the closing video did it. The check has never passed on a runner.",
-    "issue": "#3974",
-    "person": "maintainer",
-    "until": "2027-03-31",
-    "checks": [
-      "departure Finder desktop active / closing picture-in-picture does not activate Shaar (round n)"
-    ]
   }
 ]

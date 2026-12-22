@@ -501,7 +501,7 @@ struct PageEngineChoiceTests {
 }
 
 /// Chromium tabs that open, arrive at pages, answer questions and close, without an engine.
-private final class ChromiumTabsRuntime: WebKitTestRuntime, @unchecked Sendable {
+class ChromiumTabsRuntime: WebKitTestRuntime, @unchecked Sendable {
   nonisolated(unsafe) var owners: [String: String] = [:]
   nonisolated(unsafe) var profiles: [String: String] = [:]
   nonisolated(unsafe) var views: [String: NSView] = [:]

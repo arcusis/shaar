@@ -424,16 +424,12 @@ final class ChromiumPageContainerView: NSView {
       }
     }
     guard let page else {
-      for view in retainedPages.values where view.superview === self {
-        view.isHidden = true
-      }
+      putAside(retainedPages)
       pageView = nil
       return false
     }
     let changed = pageView !== page || page.superview !== self
-    for view in retainedPages.values where view.superview === self {
-      view.isHidden = view !== page
-    }
+    putAside(retainedPages.filter { $0.value !== page })
     if let previous = retainedPages.updateValue(page, forKey: tabID), previous !== page,
       previous.superview === self
     {
@@ -444,6 +440,17 @@ final class ChromiumPageContainerView: NSView {
     page.isHidden = false
     layoutSubtreeIfNeeded()
     return changed
+  }
+
+  /// Hides the pages that this container no longer shows. While the panes of a split change places,
+  /// it can hold a page that another pane shows by now, and that pane gets the page back.
+  private func putAside(_ pages: [UUID: NSView]) {
+    for (tabID, page) in pages where page.superview === self {
+      page.isHidden = true
+      if let current = Self.latestLiveContainer(for: tabID), current !== self {
+        current.attach(page)
+      }
+    }
   }
 
   func dismantle() {

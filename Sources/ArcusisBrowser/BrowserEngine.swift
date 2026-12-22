@@ -126,6 +126,8 @@ final class BrowserEngine {
   @ObservationIgnored private var lastTabID: UUID?
   @ObservationIgnored private var lastActivatedProfileID: UUID?
   @ObservationIgnored var lastActivatedTabID: UUID?
+  /// The page that Shaar asked Chromium for last, until Chromium answers.
+  @ObservationIgnored private var tabAwaitingActivation: UUID?
   @ObservationIgnored private var lastExtensionsProfileID: UUID?
   @ObservationIgnored private var lastTabOrders: [UUID: [NativeTabPlacement]] = [:]
   @ObservationIgnored let sleepingTabs = SleepingTabScheduler()
@@ -1509,8 +1511,13 @@ final class BrowserEngine {
     else { return }
     // Reconciliation requests activation, whose acknowledgment comes back here.
     // An already-selected tab must not start another reconcile/activate cycle.
-    if store?.session.selectedPage?.tab.id == id {
-      restoreSelectedPageAfterActivation(id)
+    // The answer for the page beside a selected WebKit page must not select it either.
+    let isAnswer = tabAwaitingActivation == id
+    if isAnswer { tabAwaitingActivation = nil }
+    if store?.session.selectedPage?.tab.id == id
+      || isAnswer && chromiumPageToShow == id
+    {
+      restorePagesAfterActivation(of: id)
       return
     }
     receivingNativeSelection = true
@@ -1567,17 +1574,19 @@ final class BrowserEngine {
       runtime.activateProfileID(profileID.uuidString, windowID: windowID)
       lastActivatedProfileID = profileLoaded ? profileID : nil
     }
-    if let selected = session.selectedPage?.tab.id, webKitTabs.page(selected) == nil {
-      let isLive = liveTabs.contains(selected)
-      if !isLive || lastActivatedTabID != selected {
-        wakeIfSleeping(selected)
-        runtime.activateTabID(selected.uuidString)
+    if let shown = chromiumPageToShow {
+      let isLive = liveTabs.contains(shown)
+      if !isLive || lastActivatedTabID != shown {
+        tabAwaitingActivation = shown
+        wakeIfSleeping(shown)
+        runtime.activateTabID(shown.uuidString)
         // Chromium can move the active WebContents to its own BrowserView while
         // processing native activation. Restore the page after that queued call.
-        restoreSelectedPageAfterActivation(selected)
-        lastActivatedTabID = isLive ? selected : nil
+        restorePagesAfterActivation(of: shown)
+        lastActivatedTabID = isLive ? shown : nil
       }
     } else if lastActivatedTabID != nil || profileChanged {
+      tabAwaitingActivation = nil
       runtime.clearActiveTab(inWindowID: windowID)
       lastActivatedTabID = nil
     }
@@ -1617,15 +1626,30 @@ final class BrowserEngine {
     }
   }
 
-  private func restoreSelectedPageAfterActivation(_ selected: UUID) {
+  /// The page that Chromium has to show: the selected one, or one beside a selected WebKit page.
+  /// When a tab closes, Chromium shows the next one in its own window, and that page draws nothing
+  /// in this window until Shaar asks for it.
+  private var chromiumPageToShow: UUID? {
+    guard let store, let selected = store.session.selectedPage?.tab.id else { return nil }
+    guard webKitTabs.page(selected) != nil else { return selected }
+    let beside = store.visiblePageIDs.intersection(liveTabs)
+    if let shown = lastActivatedTabID, beside.contains(shown) { return shown }
+    return store.selectedSplit?.tabIDs.first(where: beside.contains)
+  }
+
+  /// Asking for a page takes the one before it out of the window, so every page of a split goes
+  /// back to its place.
+  private func restorePagesAfterActivation(of shown: UUID) {
     DispatchQueue.main.async { [weak self] in
-      guard let self, !self.isClosed,
-        self.store?.session.selectedPage?.tab.id == selected,
-        self.runtime.windowID(forTabID: selected.uuidString) == self.windowID,
-        let view = self.runtime.view(forTabID: selected.uuidString),
-        let window = self.runtime.window(forID: self.windowID)
+      guard let self, !self.isClosed, self.chromiumPageToShow == shown, let store = self.store
       else { return }
-      _ = ChromiumPageContainerView.restoreSelectedPage(view, tabID: selected, in: window)
+      for id in store.visiblePageIDs.intersection(self.liveTabs) {
+        guard self.runtime.windowID(forTabID: id.uuidString) == self.windowID,
+          let view = self.runtime.view(forTabID: id.uuidString),
+          let window = self.runtime.window(forID: self.windowID)
+        else { continue }
+        _ = ChromiumPageContainerView.restoreSelectedPage(view, tabID: id, in: window)
+      }
     }
   }
 

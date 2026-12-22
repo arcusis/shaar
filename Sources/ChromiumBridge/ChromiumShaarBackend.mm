@@ -1032,6 +1032,9 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
     case SHAAR_EVENT_EXTENSION:
       if ([kind isEqualToString:@"installRequested"])
         [self receiveExtensionInstallEvent:event payload:payload profileID:profileID tabID:tabID];
+      else if ([kind isEqualToString:@"installDeclined"])
+        [self receiveExtensionInstallDeclined:payload profileID:profileID tabID:tabID
+                                     windowID:String(event->window_id)];
       else
         [self shaarSharedExtensionInstallEvent:kind payload:payload profileID:profileID];
       break;
@@ -2894,6 +2897,23 @@ BOOL ARCBundleIsAdHocSigned(NSBundle *bundle) {
   request[@"tabID"] = tabID;
   request[@"windowID"] = windowID;
   self.onInstallRequest(request);
+}
+
+/// The engine ended a prompt before the app was asked, or before the user answered.
+- (void)receiveExtensionInstallDeclined:(NSDictionary *)payload profileID:(NSString *)profileID
+                                  tabID:(NSString *)tabID windowID:(NSString *)windowID {
+  NSString *reason = payload[@"reason"];
+  NSNumber *userGesture = payload[@"userGesture"];
+  NSString *requestID = payload[@"requestId"];
+  if (![payload[@"schemaVersion"] isEqual:@1] || ![reason isKindOfClass:NSString.class] ||
+      ![userGesture isKindOfClass:NSNumber.class] ||
+      (requestID && ![requestID isKindOfClass:NSString.class]) || !_shaarTabs[tabID] ||
+      ![profileID isEqualToString:_shaarTabProfiles[tabID]] ||
+      ![windowID isEqualToString:_shaarTabWindows[tabID]]) return;
+  os_log_error(ShaarRequestLog(), "Extension install declined by the engine: %{public}@", reason);
+  if (requestID) [_shaarInstallRequests removeObjectForKey:requestID];
+  if (self.onInstallDeclined)
+    self.onInstallDeclined(requestID, windowID, userGesture.boolValue);
 }
 
 /// The engine finds a declined request by ID and profile, so no tab is needed.

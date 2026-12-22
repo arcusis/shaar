@@ -530,6 +530,78 @@ TEST_P(PageVisibilityTest, BothPanesOfASplitFollowTheWindow) {
   EXPECT_EQ(visibility(), Visibility::VISIBLE);
 }
 
+// The app shows every pane in a container of its own. It fills a new container
+// before the container is in the window.
+TEST_P(PageVisibilityTest, OpeningASplitKeepsTheSelectedPageVisible) {
+  std::unique_ptr<content::WebContents> beside = CreateTestWebContents();
+  PageViewHost host(kFrame, window_);
+  ShowOnScreen(host, window_, beside.get());
+  Show(host, web_contents());
+  EXPECT_EQ(beside->GetVisibility(), Visibility::HIDDEN);
+  Changes changes(web_contents());
+
+  for (content::WebContents* contents : {web_contents(), beside.get()}) {
+    NSView* container = [[NSView alloc] initWithFrame:kFrame];
+    [ViewOf(contents) removeFromSuperview];
+    [container addSubview:ViewOf(contents)];
+    [host.view() addSubview:container];
+  }
+  Wait(base::Seconds(5));
+  EXPECT_EQ(visibility(), Visibility::VISIBLE);
+  EXPECT_EQ(beside->GetVisibility(), Visibility::VISIBLE);
+  EXPECT_THAT(changes.seen, IsEmpty());
+}
+
+// Selecting a pane takes the other page's view out of the window for a moment.
+TEST_P(PageVisibilityTest, BothPanesStayVisibleWhenTheOtherOneIsSelected) {
+  std::unique_ptr<content::WebContents> beside = CreateTestWebContents();
+  PageViewHost host(kFrame, window_);
+  ShowOnScreen(host, window_, web_contents());
+  NSView* left = [[NSView alloc] initWithFrame:kFrame];
+  NSView* right = [[NSView alloc] initWithFrame:kFrame];
+  [host.view() addSubview:left];
+  [host.view() addSubview:right];
+  PageVisibility::Own(beside.get());
+  auto place_both = [&] {
+    [left addSubview:ViewOf(web_contents())];
+    [right addSubview:ViewOf(beside.get())];
+  };
+  place_both();
+
+  for (content::WebContents* selected :
+       {beside.get(), web_contents(), beside.get()}) {
+    Show(host, selected);
+    EXPECT_NE(visibility(), beside->GetVisibility());
+    place_both();
+    Wait(base::Seconds(5));
+    EXPECT_EQ(visibility(), Visibility::VISIBLE);
+    EXPECT_EQ(beside->GetVisibility(), Visibility::VISIBLE);
+  }
+}
+
+// A page can fill the screen in a window of its own and then return.
+TEST_P(PageVisibilityTest, PaneIsVisibleAgainAfterItsOwnFullscreenWindow) {
+  std::unique_ptr<content::WebContents> beside = CreateTestWebContents();
+  PageViewHost host(kFrame, window_);
+  ShowOnScreen(host, window_, web_contents());
+  PageVisibility::Own(beside.get());
+  [host.view() addSubview:ViewOf(beside.get())];
+  ShaarVisibilityProbeWindow* fullscreen =
+      [ShaarVisibilityProbeWindow probeWindow];
+  PageViewHost fullscreen_host(kFrame, fullscreen);
+  [fullscreen probeOrderInReportedVisible:YES];
+
+  [fullscreen_host.view() addSubview:ViewOf(web_contents())];
+  EXPECT_EQ(visibility(), Visibility::VISIBLE);
+  EXPECT_EQ(beside->GetVisibility(), Visibility::VISIBLE);
+
+  [host.view() addSubview:ViewOf(web_contents())];
+  [fullscreen probeOrderOut];
+  Wait(base::Seconds(5));
+  EXPECT_EQ(visibility(), Visibility::VISIBLE);
+  EXPECT_EQ(beside->GetVisibility(), Visibility::VISIBLE);
+}
+
 TEST_P(PageVisibilityTest, ClosedPaneHidesWithoutAnotherEvent) {
   std::unique_ptr<content::WebContents> pane = CreateTestWebContents();
   PageViewHost host(kFrame, window_);

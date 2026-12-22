@@ -112,6 +112,7 @@ final class MediaPermissionProbe {
       try await runtime.resetSitePermissions(forOrigin: originB, profileID: b.profileID.uuidString)
       engine.events.notifySiteSettingsChanged(
         profileID: b.profileID.uuidString, origin: originB, kind: nil)
+      try await reload(tabB)
       try await start(tabB)
       let afterReset = try await waitForRequest(tabB)
       try expect(
@@ -139,6 +140,7 @@ final class MediaPermissionProbe {
 
       try await engine.setPermission(.camera, allowed: false, for: targetB)
       try await engine.setPermission(.microphone, allowed: false, for: targetB)
+      try await reload(tabB)
       try await start(tabB)
       let blocked = try await waitForResultWithoutPrompt(tabB)
       try expect(
@@ -256,10 +258,19 @@ final class MediaPermissionProbe {
     throw MediaProbeFailure("Native media request did not arrive.")
   }
 
+  /// Loads the page again, as a person does after a change of the site's settings. After a no, an
+  /// engine may refuse further requests until the person clicks in the page or loads it again.
+  private func reload(_ tab: UUID) async throws {
+    _ = await evaluate(tab, "(()=>{window.arcusisBeforeReload=true;return {};})()")
+    runtime.reloadTabID(tab.uuidString)
+    try await waitForFixture(tab)
+  }
+
   private func waitForFixture(_ tab: UUID) async throws {
+    let loaded = "document.documentElement.dataset.arcusisFixture==='v1'"
     for _ in 0..<80 {
-      if await evaluate(tab, "({ready:document.documentElement.dataset.arcusisFixture==='v1'})")?[
-        "ready"] as? Bool == true
+      if await evaluate(tab, "({ready:\(loaded)&&!window.arcusisBeforeReload})")?["ready"] as? Bool
+        == true
       {
         return
       }

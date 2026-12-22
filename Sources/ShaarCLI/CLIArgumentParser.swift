@@ -9,7 +9,6 @@ import ShaarAgentProtocol
 public struct CLIArgumentParser: Sendable {
   /// Sanity upper bounds for positive integer and string CLI flags.
   public static let maxSnapshotBytesLimit: Int = AgentProtocolConstants.maxFrameBytes
-  public static let maxWindowDimensionLimit: Int = 16_384
   public static let maxScrollAmountLimit: Int = 100_000
   public static let maxDownloadsListLimit: Int = 1_000
   /// Maximum UTF-8 byte length accepted for `fill` values (1 MiB, matching protocol
@@ -100,40 +99,34 @@ public struct CLIArgumentParser: Sendable {
       tabs [--window <id>] [--agent-owned]
           List tabs in a profile (requires --profile)
       windows [list]
-      windows create [--url <url>] [--width <px>] [--height <px>]
+      windows create [--url <url>]
       windows focus --window <id>
-      windows close --window <id> [--force]
+      windows close --window <id>
           Inspect or control windows (requires --profile)
-      open <url> [--tab <id> | --new-window | --window <id>] [--space <id>] [--background]
-           [--wait-until <none|commit|domcontentloaded|load|networkidle>]
-          Open a URL in a tab or window (requires --profile)
-      snapshot --tab <id> [--max-bytes <n>] [--interactive-only] [--include-iframes]
+      open <url> [--tab <id> | --new-tab]
+          Open a URL in a tab (requires --profile)
+      snapshot --tab <id> [--max-bytes <n>] [--include-iframes]
           Capture an accessibility snapshot of a tab (requires --profile)
-      click <ref> --tab <id> --snapshot-gen <gen> [--button <left|right|middle>] [--double]
-            [--modifiers <shift,control,ctrl,alt,option>]
+      click <ref> --tab <id> --snapshot-gen <gen>
           Click an element reference (requires --profile)
-      fill <ref> [<value> | --value-stdin | --clear-only] --tab <id> --snapshot-gen <gen>
-           [--append]
+      fill <ref> [<value> | --value-stdin] --tab <id> --snapshot-gen <gen>
           Fill an input (requires --profile; sensitive inputs like passwords are refused;
           --value-stdin reads raw stdin preserving trailing newlines, prefer printf '%s')
       press <key> --tab <id> [--modifiers <shift,control,ctrl,alt,option>]
             [--ref <ref> --snapshot-gen <gen>]
           Press a keyboard key (requires --profile; Command/Meta chords are not supported)
-      scroll <up|down|left|right|top|bottom|@ref> --tab <id> [--amount <px>]
-             [--snapshot-gen <gen>]
+      scroll <up|down|left|right|@ref> --tab <id> [--amount <px>] [--snapshot-gen <gen>]
           Scroll a direction or to an @ref (--snapshot-gen required for @ref; requires --profile)
-      wait --tab <id> [--selector <css>] [--text <text>] [--url <pattern>]
-           [--load-state <commit|domcontentloaded|load|networkidle>]
-           [--state <attached|detached|visible|hidden>]
-          Wait for at least one condition (requires --profile)
+      wait --tab <id>
+           (--selector <css> | --text <text> | --url <pattern> | --load-state complete)
+          Wait for one condition, at most 2 minutes (requires --profile)
       upload <ref> <path...> --tab <id> --snapshot-gen <gen>
           Attach local files to a file input (requires --profile)
-      screenshot --tab <id> [--out <path>] [--full-page] [--ref <ref> --snapshot-gen <gen>]
-                 [--format <png|jpeg>] [--quality <1-100>] [--inline]
-          Capture a tab or element screenshot (--quality is JPEG-only; requires --profile)
-      download --list [--tab <id>] [--limit <n>]
-      download --id <id>
-      download --wait --tab <id> [--save-as <path>]
+      screenshot --tab <id> [--out <path>] [--full-page]
+          Capture a screenshot of a tab (requires --profile)
+      download --list [--limit <n>]
+      download --id <id> [--save-as <path>]
+      download --wait [--save-as <path>]
           List, inspect, or wait for downloads (requires --profile)
       close --tab <id> [--force]
           Close a tab (requires --profile)
@@ -176,69 +169,55 @@ public struct CLIArgumentParser: Sendable {
       return """
         Usage:
           shaar windows [list] --profile <selector>
-          shaar windows create --profile <selector> [--url <url>] [--width <px>] [--height <px>]
+          shaar windows create --profile <selector> [--url <url>]
           shaar windows focus --profile <selector> --window <id>
-          shaar windows close --profile <selector> --window <id> [--force]
+          shaar windows close --profile <selector> --window <id>
 
         Inspect or control browser windows in the selected profile.
 
         Flags:
           --url <url>                 Initial URL for 'windows create'
-          --width <px>                Window width in pixels for 'windows create'
-          --height <px>               Window height in pixels for 'windows create'
           --window <id>               Target window ID (required for 'focus' and 'close')
-          --force                     Force close without prompt for 'windows close'
         """
     case "open":
       return """
-        Usage: shaar open <url> --profile <selector> [--tab <id> | --new-window | --window <id>]
-               [--space <id>] [--background]
-               [--wait-until <none|commit|domcontentloaded|load|networkidle>]
+        Usage: shaar open <url> --profile <selector> [--tab <id> | --new-tab]
 
         Open or navigate to a URL in the selected profile.
 
         Flags:
-          --tab <id>                  Navigate an existing tab (mutually exclusive with --new-window, --window)
-          --new-window                Open in a new window (mutually exclusive with --tab, --window)
-          --window <id>               Open in a specific window (mutually exclusive with --tab, --new-window)
-          --space <id>                Target workspace/space ID
-          --background                Open without activating the tab or window
-          --wait-until <state>        Wait for load state: none, commit, domcontentloaded, load, networkidle
+          --tab <id>                  Navigate an existing tab (not together with --new-tab)
+          --new-tab                   Open in a new tab
         """
     case "snapshot":
       return """
         Usage: shaar snapshot --profile <selector> --tab <id> [--max-bytes <n>]
-               [--interactive-only] [--include-iframes]
+               [--include-iframes]
 
         Capture an accessibility snapshot and element references for a tab.
 
         Flags:
           --tab <id>                  Target tab ID (required)
           --max-bytes <n>             Maximum snapshot payload size in bytes
-          --interactive-only          Include only interactive elements
-          --include-iframes           Include accessible content from iframes
+          --include-iframes           Also read frames in the page. Frames of other sites are read as
+                                      well, and those sites count as read
         """
     case "click":
       return """
         Usage: shaar click <ref> --profile <selector> --tab <id> --snapshot-gen <gen>
-               [--button <left|right|middle>] [--double]
-               [--modifiers <shift,control,ctrl,alt,option>]
 
         Click a verified element reference from a snapshot.
 
         Flags:
           --tab <id>                  Target tab ID (required)
           --snapshot-gen <gen>        Snapshot generation for <ref> (required)
-          --button <button>           Mouse button: left, right, middle
-          --double                    Perform a double-click
-          --modifiers <list>          Comma-separated modifiers: shift, control, ctrl, alt, option
         """
     case "fill":
       return """
-        Usage: shaar fill <ref> [<value> | --value-stdin | --clear-only] --profile <selector>
-               --tab <id> --snapshot-gen <gen> [--append]
+        Usage: shaar fill <ref> [<value> | --value-stdin] --profile <selector>
+               --tab <id> --snapshot-gen <gen>
 
-        Fill text into an editable element reference.
+        Replace the text of an editable element reference. The value '' empties the field.
         Sensitive inputs (such as passwords or payment fields) are refused by Shaar.
         A value on the command line can be seen by other programs while the command runs. Use
         --value-stdin for a text that nobody else should see.
@@ -248,8 +227,6 @@ public struct CLIArgumentParser: Sendable {
           --snapshot-gen <gen>        Snapshot generation for <ref> (required)
           --value-stdin               Read value from raw stdin (optional '-' placeholder); preserves
                                       trailing newlines, so prefer printf '%s' over echo
-          --clear-only                Clear the field without inserting text (mutually exclusive with --append)
-          --append                    Append to existing field value instead of replacing
         """
     case "press":
       return """
@@ -266,7 +243,7 @@ public struct CLIArgumentParser: Sendable {
         """
     case "scroll":
       return """
-        Usage: shaar scroll <up|down|left|right|top|bottom|@ref> --profile <selector> --tab <id>
+        Usage: shaar scroll <up|down|left|right|@ref> --profile <selector> --tab <id>
                [--amount <px>] [--snapshot-gen <gen>]
 
         Scroll by direction or bring an @ref element into view.
@@ -278,19 +255,17 @@ public struct CLIArgumentParser: Sendable {
         """
     case "wait":
       return """
-        Usage: shaar wait --profile <selector> --tab <id> [--selector <css>] [--text <text>]
-               [--url <pattern>] [--load-state <commit|domcontentloaded|load|networkidle>]
-               [--state <attached|detached|visible|hidden>]
+        Usage: shaar wait --profile <selector> --tab <id>
+               (--selector <css> | --text <text> | --url <pattern> | --load-state complete)
 
-        Wait for at least one condition (--selector, --text, --url, or --load-state).
+        Wait for exactly one condition. --timeout may be at most 2 minutes.
 
         Flags:
           --tab <id>                  Target tab ID (required)
           --selector <css>            CSS selector to wait for
           --text <text>               Page text substring to wait for
           --url <pattern>             URL pattern to wait for
-          --load-state <state>        Load state: commit, domcontentloaded, load, networkidle
-          --state <element-state>     Element state: attached, detached, visible, hidden
+          --load-state complete       Wait until the page is loaded
         """
     case "upload":
       return """
@@ -307,37 +282,29 @@ public struct CLIArgumentParser: Sendable {
     case "screenshot":
       return """
         Usage: shaar screenshot --profile <selector> --tab <id> [--out <path>] [--full-page]
-               [--ref <ref> --snapshot-gen <gen>] [--format <png|jpeg>] [--quality <1-100>]
-               [--inline]
 
-        Capture a screenshot of a tab or specific element reference.
+        Capture a screenshot of a tab as PNG. Without --out the image is in the JSON, as base64.
 
         Flags:
           --tab <id>                  Target tab ID (required)
           --out <path>                Write image locally to a new private file (mode 0600)
           --full-page                 Capture the full scrollable page
-          --ref <ref>                 Capture a specific element (requires --snapshot-gen)
-          --snapshot-gen <gen>        Snapshot generation for --ref (requires --ref)
-          --format <png|jpeg>         Image format: png or jpeg
-          --quality <1-100>           JPEG quality (1-100; not valid with --format png)
-          --inline                    Keep base64 image data in stdout JSON
         """
     case "download":
       return """
         Usage:
-          shaar download --profile <selector> --list [--tab <id>] [--limit <n>]
-          shaar download --profile <selector> --id <id>
-          shaar download --profile <selector> --wait --tab <id> [--save-as <path>]
+          shaar download --profile <selector> --list [--limit <n>]
+          shaar download --profile <selector> --id <id> [--save-as <path>]
+          shaar download --profile <selector> --wait [--save-as <path>]
 
         List, inspect, or wait for browser downloads (choose exactly one mode).
 
         Flags:
           --list                      List downloads in the selected profile
           --id <id>                   Inspect a specific download ID
-          --wait                      Wait for a download to finish (requires --tab)
-          --tab <id>                  Filter for --list, or target tab (required for --wait)
+          --wait                      Wait for a download to finish, at most 2 minutes
           --limit <n>                 Maximum items returned by --list
-          --save-as <path>            Destination file path for --wait
+          --save-as <path>            Save the file to a new path, for --id and --wait
         """
     case "close":
       return """
@@ -586,61 +553,40 @@ public struct CLIArgumentParser: Sendable {
       switch action {
       case .list:
         method = .windowsList
-      case .create(let url, let width, let height):
+      case .create(let url):
         method = .windowsCreate
         if let url { params["url"] = .string(url) }
-        if let width { params["width"] = .int(Int64(width)) }
-        if let height { params["height"] = .int(Int64(height)) }
       case .focus(let windowId):
         method = .windowsFocus
         params["windowId"] = .string(windowId)
-      case .close(let windowId, let force):
+      case .close(let windowId):
         method = .windowsClose
         params["windowId"] = .string(windowId)
-        if force { params["force"] = .bool(true) }
       }
 
-    case .open(
-      let url, let tabId, let newWindow, let windowId, let spaceId, let background, let waitUntil):
+    case .open(let url, let tabId, let newTab):
       method = .open
       params["url"] = .string(url)
       if let tabId { params["tabId"] = .string(tabId) }
-      if newWindow { params["newWindow"] = .bool(true) }
-      if let windowId { params["windowId"] = .string(windowId) }
-      if let spaceId { params["spaceId"] = .string(spaceId) }
-      if background { params["background"] = .bool(true) }
-      if let waitUntil { params["waitUntil"] = .string(waitUntil.rawValue) }
-      if let timeout = invocation.global.timeout {
-        params["timeoutMs"] = .int(CLIDurationParser.milliseconds(of: timeout))
-      }
+      if newTab { params["newTab"] = .bool(true) }
 
-    case .snapshot(let tabId, let maxBytes, let interactiveOnly, let includeIframes):
+    case .snapshot(let tabId, let maxBytes, let includeIframes):
       method = .snapshot
       params["tabId"] = .string(tabId)
       if let maxBytes { params["maxBytes"] = .int(Int64(maxBytes)) }
-      if interactiveOnly { params["interactiveOnly"] = .bool(true) }
       if includeIframes { params["includeIframes"] = .bool(true) }
 
-    case .click(let ref, let tabId, let snapshotGen, let button, let doubleClick, let modifiers):
+    case .click(let ref, let tabId, let snapshotGen):
       method = .click
       params["ref"] = .string(ref)
       params["tabId"] = .string(tabId)
       params["snapshotGen"] = .string(snapshotGen)
-      if let button { params["button"] = .string(button.rawValue) }
-      if doubleClick { params["doubleClick"] = .bool(true) }
-      if !modifiers.isEmpty {
-        params["modifiers"] = .array(modifiers.map(JSONValue.string))
-      }
-      if let timeout = invocation.global.timeout {
-        params["timeoutMs"] = .int(CLIDurationParser.milliseconds(of: timeout))
-      }
 
-    case .fill(let ref, let tabId, let snapshotGen, let valueSource, let append):
+    case .fill(let ref, let tabId, let snapshotGen, let valueSource):
       method = .fill
       params["ref"] = .string(ref)
       params["tabId"] = .string(tabId)
       params["snapshotGen"] = .string(snapshotGen)
-      if append { params["append"] = .bool(true) }
       switch valueSource {
       case .inline(let value):
         try Self.validateFillValue(value)
@@ -653,9 +599,6 @@ public struct CLIArgumentParser: Sendable {
         }
         try Self.validateFillValue(stdinValue)
         params["value"] = .string(stdinValue)
-      case .clearOnly:
-        params["clearOnly"] = .bool(true)
-        params["value"] = .string("")
       }
 
     case .press(let key, let tabId, let modifiers, let ref, let snapshotGen):
@@ -680,29 +623,16 @@ public struct CLIArgumentParser: Sendable {
       }
       if let amountPx { params["amountPx"] = .int(Int64(amountPx)) }
 
-    case .wait(let tabId, let selector, let text, let url, let loadState, let state, let timeout):
+    case .wait(let tabId, let condition, let timeout):
       method = .wait
       params["tabId"] = .string(tabId)
-      if let selector = try Self.validateWaitArgument(
-        selector, flag: "--selector", maxUTF8Bytes: Self.maxWaitSelectorUTF8Bytes)
-      {
-        params["selector"] = .string(selector)
+      switch condition {
+      case .selector(let selector): params["selector"] = .string(selector)
+      case .text(let text): params["text"] = .string(text)
+      case .url(let url): params["url"] = .string(url)
+      case .pageLoaded: params["loadState"] = .string("complete")
       }
-      if let text = try Self.validateWaitArgument(
-        text, flag: "--text", maxUTF8Bytes: Self.maxWaitTextUTF8Bytes)
-      {
-        params["text"] = .string(text)
-      }
-      if let url = try Self.validateWaitArgument(
-        url, flag: "--url", maxUTF8Bytes: Self.maxWaitURLUTF8Bytes)
-      {
-        params["url"] = .string(url)
-      }
-      if let loadState { params["loadState"] = .string(loadState.rawValue) }
-      if let state { params["state"] = .string(state.rawValue) }
-      if let effectiveTimeout = timeout ?? invocation.global.timeout {
-        params["timeoutMs"] = .int(CLIDurationParser.milliseconds(of: effectiveTimeout))
-      }
+      params["timeoutMs"] = try waitingTime(timeout ?? invocation.global.timeout)
 
     case .upload(let ref, let tabId, let snapshotGen, let canonicalPaths):
       method = .upload
@@ -711,48 +641,25 @@ public struct CLIArgumentParser: Sendable {
       params["snapshotGen"] = .string(snapshotGen)
       params["paths"] = .array(canonicalPaths.map(JSONValue.string))
 
-    case .screenshot(
-      let tabId, let outPath, let fullPage, let ref, let snapshotGen, let format, let quality,
-      let inline):
-      // Single-writer ownership: CLI writes `--out` locally from returned base64; never send
-      // `outPath` to the browser host, and always request `inline: true` when `--out` is set
-      // so the host returns base64 image bytes for local materialization.
+    case .screenshot(let tabId, _, let fullPage):
+      // The tool itself writes the file for `--out`. The path is never sent to Shaar.
       method = .screenshot
       params["tabId"] = .string(tabId)
       if fullPage { params["fullPage"] = .bool(true) }
-      if let ref { params["ref"] = .string(ref) }
-      if let snapshotGen { params["snapshotGen"] = .string(snapshotGen) }
-      if let format { params["format"] = .string(format.rawValue) }
-      if let quality { params["quality"] = .int(Int64(quality)) }
-      if inline || outPath != nil { params["inline"] = .bool(true) }
 
     case .download(let action):
       switch action {
-      case .list(let tabId, let limit):
+      case .list(let limit):
         method = .downloadsList
-        if let tabId { params["tabId"] = .string(tabId) }
         if let limit { params["limit"] = .int(Int64(limit)) }
-      case .get(let downloadId):
+      case .get(let downloadId, let saveAs):
         method = .downloadGet
         params["downloadId"] = .string(downloadId)
-      case .wait(let tabId, let saveAs):
+        params["saveAs"] = saveAs.map { .string(fullPath($0)) }
+      case .wait(let saveAs):
         method = .downloadWait
-        params["tabId"] = .string(tabId)
-        if let saveAs {
-          let absoluteSaveAs: String
-          if saveAs.hasPrefix("/") {
-            absoluteSaveAs = saveAs
-          } else {
-            let cwd = FileManager.default.currentDirectoryPath
-            absoluteSaveAs =
-              ((cwd as NSString).appendingPathComponent(saveAs) as NSString)
-              .standardizingPath
-          }
-          params["saveAs"] = .string(absoluteSaveAs)
-        }
-        if let timeout = invocation.global.timeout {
-          params["timeoutMs"] = .int(CLIDurationParser.milliseconds(of: timeout))
-        }
+        params["saveAs"] = saveAs.map { .string(fullPath($0)) }
+        params["timeoutMs"] = try waitingTime(invocation.global.timeout)
       }
 
     case .close(let tabId, let force):
@@ -783,6 +690,23 @@ public struct CLIArgumentParser: Sendable {
       profileSelector: profileSelector,
       params: params,
       clientHint: clientHint)
+  }
+
+  private static func fullPath(_ path: String) -> String {
+    guard !path.hasPrefix("/") else { return path }
+    let folder = FileManager.default.currentDirectoryPath as NSString
+    return (folder.appendingPathComponent(path) as NSString).standardizingPath
+  }
+
+  private static func waitingTime(_ time: Duration?) throws -> JSONValue? {
+    guard let time else { return nil }
+    let milliseconds = CLIDurationParser.milliseconds(of: time)
+    guard milliseconds <= AgentMethod.longestWaitMilliseconds else {
+      throw CLIArgumentError(
+        code: .invalidArgument, message: "Shaar waits at most 2 minutes.",
+        hint: "Pass --timeout 2m or less.")
+    }
+    return .int(milliseconds)
   }
 
   // MARK: - Subcommand Parsers
@@ -825,8 +749,8 @@ public struct CLIArgumentParser: Sendable {
   ) throws -> CLICommand {
     let parsed = try scanTokens(
       args,
-      boolFlags: ["--force"],
-      valueFlags: ["--url", "--window", "--width", "--height"],
+      boolFlags: [],
+      valueFlags: ["--url", "--window"],
       global: &global,
       initialEndOfOptions: endOfOptions)
     if parsed.positionals.count > 1 {
@@ -838,33 +762,24 @@ public struct CLIArgumentParser: Sendable {
     let actionName = parsed.positionals.first ?? "list"
     switch actionName {
     case "list":
-      try rejectUnusedFlags(
-        parsed, disallowed: ["--url", "--window", "--width", "--height", "--force"],
-        context: "windows list")
+      try rejectUnusedFlags(parsed, disallowed: ["--url", "--window"], context: "windows list")
       return .windows(.list)
 
     case "create":
-      try rejectUnusedFlags(parsed, disallowed: ["--window", "--force"], context: "windows create")
-      let url = try nonEmptyOptional(parsed.value(for: "--url"), flag: "--url")
-      let width = try parsePositiveInt(
-        parsed.value(for: "--width"), flag: "--width", maxValue: Self.maxWindowDimensionLimit)
-      let height = try parsePositiveInt(
-        parsed.value(for: "--height"), flag: "--height", maxValue: Self.maxWindowDimensionLimit)
-      return .windows(.create(url: url, width: width, height: height))
+      try rejectUnusedFlags(parsed, disallowed: ["--window"], context: "windows create")
+      return .windows(.create(url: try nonEmptyOptional(parsed.value(for: "--url"), flag: "--url")))
 
     case "focus":
-      try rejectUnusedFlags(
-        parsed, disallowed: ["--url", "--width", "--height", "--force"], context: "windows focus")
+      try rejectUnusedFlags(parsed, disallowed: ["--url"], context: "windows focus")
       let windowId = try requireNonEmptyValue(
         parsed.value(for: "--window"), flag: "--window", command: "windows focus")
       return .windows(.focus(windowId: windowId))
 
     case "close":
-      try rejectUnusedFlags(
-        parsed, disallowed: ["--url", "--width", "--height"], context: "windows close")
+      try rejectUnusedFlags(parsed, disallowed: ["--url"], context: "windows close")
       let windowId = try requireNonEmptyValue(
         parsed.value(for: "--window"), flag: "--window", command: "windows close")
-      return .windows(.close(windowId: windowId, force: parsed.hasFlag("--force")))
+      return .windows(.close(windowId: windowId))
 
     default:
       throw CLIArgumentError(
@@ -879,8 +794,8 @@ public struct CLIArgumentParser: Sendable {
   ) throws -> CLICommand {
     let parsed = try scanTokens(
       args,
-      boolFlags: ["--new-window", "--background"],
-      valueFlags: ["--tab", "--window", "--space", "--wait-until"],
+      boolFlags: ["--new-tab"],
+      valueFlags: ["--tab"],
       global: &global,
       initialEndOfOptions: endOfOptions)
     guard parsed.positionals.count == 1 else {
@@ -897,45 +812,13 @@ public struct CLIArgumentParser: Sendable {
     }
 
     let tabId = try nonEmptyOptional(parsed.value(for: "--tab"), flag: "--tab")
-    let newWindow = parsed.hasFlag("--new-window")
-    let windowId = try nonEmptyOptional(parsed.value(for: "--window"), flag: "--window")
-    if tabId != nil && newWindow {
+    let newTab = parsed.hasFlag("--new-tab")
+    if tabId != nil && newTab {
       throw CLIArgumentError(
         code: .invalidArgument,
-        message: "Flags --tab and --new-window are mutually exclusive.")
+        message: "Flags --tab and --new-tab are mutually exclusive.")
     }
-    if newWindow && windowId != nil {
-      throw CLIArgumentError(
-        code: .invalidArgument,
-        message: "Flags --new-window and --window are mutually exclusive.")
-    }
-    if tabId != nil && windowId != nil {
-      throw CLIArgumentError(
-        code: .invalidArgument,
-        message: "Flags --tab and --window are mutually exclusive.")
-    }
-
-    let waitUntil: CLILoadState?
-    if let rawWait = parsed.value(for: "--wait-until") {
-      guard let state = CLILoadState(rawValue: rawWait.lowercased()) else {
-        throw CLIArgumentError(
-          code: .invalidArgument,
-          message: "Invalid --wait-until value '\(rawWait)'.",
-          hint: "Allowed values: none, commit, domcontentloaded, load, networkidle.")
-      }
-      waitUntil = state
-    } else {
-      waitUntil = nil
-    }
-
-    return .open(
-      url: url,
-      tabId: tabId,
-      newWindow: newWindow,
-      windowId: windowId,
-      spaceId: try nonEmptyOptional(parsed.value(for: "--space"), flag: "--space"),
-      background: parsed.hasFlag("--background"),
-      waitUntil: waitUntil)
+    return .open(url: url, tabId: tabId, newTab: newTab)
   }
 
   private func parseSnapshot(
@@ -943,7 +826,7 @@ public struct CLIArgumentParser: Sendable {
   ) throws -> CLICommand {
     let parsed = try scanTokens(
       args,
-      boolFlags: ["--interactive-only", "--include-iframes"],
+      boolFlags: ["--include-iframes"],
       valueFlags: ["--tab", "--max-bytes"],
       global: &global,
       initialEndOfOptions: endOfOptions)
@@ -957,7 +840,6 @@ public struct CLIArgumentParser: Sendable {
     return .snapshot(
       tabId: tabId,
       maxBytes: maxBytes,
-      interactiveOnly: parsed.hasFlag("--interactive-only"),
       includeIframes: parsed.hasFlag("--include-iframes"))
   }
 
@@ -966,8 +848,8 @@ public struct CLIArgumentParser: Sendable {
   ) throws -> CLICommand {
     let parsed = try scanTokens(
       args,
-      boolFlags: ["--double"],
-      valueFlags: ["--tab", "--snapshot-gen", "--button", "--modifiers"],
+      boolFlags: [],
+      valueFlags: ["--tab", "--snapshot-gen"],
       global: &global,
       initialEndOfOptions: endOfOptions)
     guard parsed.positionals.count == 1 else {
@@ -984,31 +866,7 @@ public struct CLIArgumentParser: Sendable {
     let snapshotGen = try requireNonEmptyValue(
       parsed.value(for: "--snapshot-gen"), flag: "--snapshot-gen", command: "click")
 
-    let button: CLIClickButton?
-    if let rawButton = parsed.value(for: "--button") {
-      guard let parsedButton = CLIClickButton(rawValue: rawButton.lowercased()) else {
-        throw CLIArgumentError(
-          code: .invalidArgument,
-          message: "Invalid --button value '\(rawButton)'.",
-          hint: "Allowed values: left, right, middle.")
-      }
-      button = parsedButton
-    } else {
-      button = nil
-    }
-
-    let modifiers = try parseModifiers(
-      parsed.value(for: "--modifiers"),
-      commandModifierErrorMessage:
-        "Command/Meta modifiers are not supported on 'click'; use 'shaar open' to open links in a new tab.",
-      commandModifierHint: "Allowed modifiers: shift, control, ctrl, alt, option.")
-    return .click(
-      ref: ref,
-      tabId: tabId,
-      snapshotGen: snapshotGen,
-      button: button,
-      doubleClick: parsed.hasFlag("--double"),
-      modifiers: modifiers)
+    return .click(ref: ref, tabId: tabId, snapshotGen: snapshotGen)
   }
 
   private func parseFill(
@@ -1016,7 +874,7 @@ public struct CLIArgumentParser: Sendable {
   ) throws -> CLICommand {
     let parsed = try scanTokens(
       args,
-      boolFlags: ["--value-stdin", "--append", "--clear-only"],
+      boolFlags: ["--value-stdin"],
       valueFlags: ["--tab", "--snapshot-gen"],
       global: &global,
       initialEndOfOptions: endOfOptions,
@@ -1046,25 +904,10 @@ public struct CLIArgumentParser: Sendable {
       parsed.value(for: "--snapshot-gen"), flag: "--snapshot-gen", command: "fill")
 
     let useStdin = parsed.hasFlag("--value-stdin")
-    let clearOnly = parsed.hasFlag("--clear-only")
-    let append = parsed.hasFlag("--append")
     let positionalValue: String? = parsed.positionals.count == 2 ? parsed.positionals[1] : nil
 
-    if clearOnly && append {
-      throw CLIArgumentError(
-        code: .invalidArgument,
-        message: "Flags --clear-only and --append are mutually exclusive.")
-    }
-
     let valueSource: CLIFillValueSource
-    if clearOnly {
-      if useStdin || positionalValue != nil {
-        throw CLIArgumentError(
-          code: .invalidArgument,
-          message: "Flag --clear-only cannot be combined with a value or --value-stdin.")
-      }
-      valueSource = .clearOnly
-    } else if useStdin {
+    if useStdin {
       if let positionalValue, positionalValue != "-" {
         throw CLIArgumentError(
           code: .invalidArgument,
@@ -1078,9 +921,9 @@ public struct CLIArgumentParser: Sendable {
     } else {
       throw CLIArgumentError(
         code: .invalidArgument,
-        message: "Command 'fill' requires a value, --value-stdin, or --clear-only.",
+        message: "Command 'fill' requires a value or --value-stdin.",
         hint:
-          "Pass an inline value, --clear-only, or pipe raw stdin via --value-stdin (preserves trailing newlines, so prefer printf '%s'; sensitive fields like passwords are refused)."
+          "Pass an inline value ('' empties the field), or pipe raw stdin via --value-stdin (preserves trailing newlines, so prefer printf '%s'; sensitive fields like passwords are refused)."
       )
     }
 
@@ -1088,8 +931,7 @@ public struct CLIArgumentParser: Sendable {
       ref: ref,
       tabId: tabId,
       snapshotGen: snapshotGen,
-      valueSource: valueSource,
-      append: append)
+      valueSource: valueSource)
   }
 
   private func parsePress(
@@ -1181,7 +1023,7 @@ public struct CLIArgumentParser: Sendable {
       throw CLIArgumentError(
         code: .invalidArgument,
         message: "Invalid scroll target '\(rawTarget)'.",
-        hint: "Expected up, down, left, right, top, bottom, or an @ref.")
+        hint: "Expected up, down, left, right, or an @ref.")
     }
 
     return .scroll(target: target, tabId: tabId, amountPx: amountPx)
@@ -1193,67 +1035,42 @@ public struct CLIArgumentParser: Sendable {
     let parsed = try scanTokens(
       args,
       boolFlags: [],
-      valueFlags: ["--tab", "--selector", "--text", "--url", "--load-state", "--state"],
+      valueFlags: ["--tab", "--selector", "--text", "--url", "--load-state"],
       global: &global,
       initialEndOfOptions: endOfOptions)
     try ensureNoExtraPositionals(parsed.positionals, command: "wait")
 
     let tabId = try requireNonEmptyValue(
       parsed.value(for: "--tab"), flag: "--tab", command: "wait")
-    let selector = try Self.validateWaitArgument(
-      try nonEmptyOptional(parsed.value(for: "--selector"), flag: "--selector"),
-      flag: "--selector",
-      maxUTF8Bytes: Self.maxWaitSelectorUTF8Bytes)
-    let text = try Self.validateWaitArgument(
-      try nonEmptyOptional(parsed.value(for: "--text"), flag: "--text"),
-      flag: "--text",
-      maxUTF8Bytes: Self.maxWaitTextUTF8Bytes)
-    let url = try Self.validateWaitArgument(
-      try nonEmptyOptional(parsed.value(for: "--url"), flag: "--url"),
-      flag: "--url",
-      maxUTF8Bytes: Self.maxWaitURLUTF8Bytes)
+    return .wait(
+      tabId: tabId, condition: try waitCondition(in: parsed), timeout: try global.currentTimeout())
+  }
 
-    let loadState: CLILoadState?
-    if let rawLoadState = parsed.value(for: "--load-state") {
-      guard let state = CLILoadState(rawValue: rawLoadState.lowercased()), state != .none else {
-        throw CLIArgumentError(
-          code: .invalidArgument,
-          message: "Invalid --load-state value '\(rawLoadState)'.",
-          hint: "Allowed values: commit, domcontentloaded, load, networkidle.")
+  private func waitCondition(in parsed: ScannedTokens) throws -> CLIWaitCondition {
+    let texts: [(flag: String, limit: Int, condition: (String) -> CLIWaitCondition)] = [
+      ("--selector", Self.maxWaitSelectorUTF8Bytes, { .selector($0) }),
+      ("--text", Self.maxWaitTextUTF8Bytes, { .text($0) }),
+      ("--url", Self.maxWaitURLUTF8Bytes, { .url($0) }),
+    ]
+    var conditions = try texts.compactMap { flag, limit, condition in
+      try nonEmptyOptional(parsed.value(for: flag), flag: flag).map {
+        condition(try Self.validatedWaitArgument($0, flag: flag, maxUTF8Bytes: limit))
       }
-      loadState = state
-    } else {
-      loadState = nil
     }
-
-    let elementState: CLIWaitElementState?
-    if let rawState = parsed.value(for: "--state") {
-      guard let state = CLIWaitElementState(rawValue: rawState.lowercased()) else {
+    if let state = parsed.value(for: "--load-state") {
+      guard state == "complete" else {
         throw CLIArgumentError(
-          code: .invalidArgument,
-          message: "Invalid --state value '\(rawState)'.",
-          hint: "Allowed values: attached, detached, visible, hidden.")
+          code: .invalidArgument, message: "Flag --load-state only knows 'complete'.")
       }
-      elementState = state
-    } else {
-      elementState = nil
+      conditions.append(.pageLoaded)
     }
-
-    guard selector != nil || text != nil || url != nil || loadState != nil else {
+    guard conditions.count == 1, let condition = conditions.first else {
       throw CLIArgumentError(
         code: .invalidArgument,
-        message: "Command 'wait' requires at least one condition.",
-        hint: "Pass --selector, --text, --url, or --load-state.")
+        message: "Command 'wait' requires exactly one condition.",
+        hint: "Pass --selector, --text, --url, or --load-state complete.")
     }
-
-    return .wait(
-      tabId: tabId,
-      selector: selector,
-      text: text,
-      url: url,
-      loadState: loadState,
-      state: elementState,
-      timeout: try global.currentTimeout())
+    return condition
   }
 
   private func parseUpload(
@@ -1314,8 +1131,8 @@ public struct CLIArgumentParser: Sendable {
   ) throws -> CLICommand {
     let parsed = try scanTokens(
       args,
-      boolFlags: ["--full-page", "--inline"],
-      valueFlags: ["--tab", "--out", "--ref", "--snapshot-gen", "--format", "--quality"],
+      boolFlags: ["--full-page"],
+      valueFlags: ["--tab", "--out"],
       global: &global,
       initialEndOfOptions: endOfOptions)
     try ensureNoExtraPositionals(parsed.positionals, command: "screenshot")
@@ -1328,55 +1145,8 @@ public struct CLIArgumentParser: Sendable {
         code: .invalidArgument, message: "Flag --out must not contain NUL bytes.")
     }
 
-    let (ref, snapshotGen) = try parseOptionalRefAndGeneration(
-      rawRef: parsed.value(for: "--ref"),
-      rawGen: parsed.value(for: "--snapshot-gen"),
-      command: "screenshot")
-
-    let format: CLIScreenshotFormat?
-    if let rawFormat = parsed.value(for: "--format") {
-      guard let parsedFormat = CLIScreenshotFormat(rawValue: rawFormat.lowercased()) else {
-        throw CLIArgumentError(
-          code: .invalidArgument,
-          message: "Invalid --format value '\(rawFormat)'.",
-          hint: "Allowed values: png, jpeg.")
-      }
-      format = parsedFormat
-    } else {
-      format = nil
-    }
-
-    let quality: Int?
-    if let rawQuality = parsed.value(for: "--quality") {
-      guard isASCIIUnsignedInteger(rawQuality),
-        let parsedQuality = Int(rawQuality),
-        (1...100).contains(parsedQuality)
-      else {
-        throw CLIArgumentError(
-          code: .invalidArgument,
-          message: "Flag --quality must be an integer between 1 and 100.")
-      }
-      quality = parsedQuality
-    } else {
-      quality = nil
-    }
-
-    if quality != nil && format == .png {
-      throw CLIArgumentError(
-        code: .invalidArgument,
-        message: "Flag --quality is not valid when --format is png.",
-        hint: "Use '--format jpeg' with '--quality <1-100>', or omit '--quality' for PNG output.")
-    }
-
     return .screenshot(
-      tabId: tabId,
-      outPath: outPath,
-      fullPage: parsed.hasFlag("--full-page"),
-      ref: ref,
-      snapshotGen: snapshotGen,
-      format: format,
-      quality: quality,
-      inline: parsed.hasFlag("--inline"))
+      tabId: tabId, outPath: outPath, fullPage: parsed.hasFlag("--full-page"))
   }
 
   private func parseDownload(
@@ -1385,7 +1155,7 @@ public struct CLIArgumentParser: Sendable {
     let parsed = try scanTokens(
       args,
       boolFlags: ["--list", "--wait"],
-      valueFlags: ["--tab", "--id", "--save-as", "--limit"],
+      valueFlags: ["--id", "--save-as", "--limit"],
       global: &global,
       initialEndOfOptions: endOfOptions)
     try ensureNoExtraPositionals(parsed.positionals, command: "download")
@@ -1399,10 +1169,9 @@ public struct CLIArgumentParser: Sendable {
       throw CLIArgumentError(
         code: .invalidArgument,
         message: "Command 'download' requires exactly one mode: --list, --id <id>, or --wait.",
-        hint: "Use --list [--tab <id>], --id <id>, or --tab <id> --wait [--save-as <path>].")
+        hint: "Use --list, --id <id> [--save-as <path>], or --wait [--save-as <path>].")
     }
 
-    let tabId = try nonEmptyOptional(parsed.value(for: "--tab"), flag: "--tab")
     let saveAs = try nonEmptyOptional(parsed.value(for: "--save-as"), flag: "--save-as")
     if let saveAs, saveAs.utf8.contains(0) {
       throw CLIArgumentError(
@@ -1412,35 +1181,14 @@ public struct CLIArgumentParser: Sendable {
       parsed.value(for: "--limit"), flag: "--limit", maxValue: Self.maxDownloadsListLimit)
 
     if isList {
-      if saveAs != nil {
-        throw CLIArgumentError(
-          code: .invalidArgument,
-          message: "Flag --save-as is only valid with --wait.")
-      }
-      return .download(.list(tabId: tabId, limit: limit))
+      try rejectUnusedFlags(parsed, disallowed: ["--save-as"], context: "download --list")
+      return .download(.list(limit: limit))
     }
-
+    try rejectUnusedFlags(parsed, disallowed: ["--limit"], context: "download")
     if let downloadId {
-      if tabId != nil || saveAs != nil || limit != nil {
-        throw CLIArgumentError(
-          code: .invalidArgument,
-          message: "Flag --id cannot be combined with --tab, --save-as, or --limit.")
-      }
-      return .download(.get(downloadId: downloadId))
+      return .download(.get(downloadId: downloadId, saveAs: saveAs))
     }
-
-    if limit != nil {
-      throw CLIArgumentError(
-        code: .invalidArgument,
-        message: "Flag --limit is only valid with --list.")
-    }
-    guard let waitTabId = tabId else {
-      throw CLIArgumentError(
-        code: .invalidArgument,
-        message: "Flag --wait requires --tab <id>.",
-        hint: Self.missingFlagHint(for: "--tab"))
-    }
-    return .download(.wait(tabId: waitTabId, saveAs: saveAs))
+    return .download(.wait(saveAs: saveAs))
   }
 
   private func parseClose(
@@ -1625,12 +1373,9 @@ public struct CLIArgumentParser: Sendable {
     }
   }
 
-  private static func validateWaitArgument(
-    _ value: String?,
-    flag: String,
-    maxUTF8Bytes: Int
-  ) throws -> String? {
-    guard let value else { return nil }
+  private static func validatedWaitArgument(
+    _ value: String, flag: String, maxUTF8Bytes: Int
+  ) throws -> String {
     guard value.utf8.count <= maxUTF8Bytes else {
       throw CLIArgumentError(
         code: .invalidArgument,
@@ -1722,13 +1467,7 @@ public struct CLIArgumentParser: Sendable {
     return true
   }
 
-  private func parseModifiers(
-    _ raw: String?,
-    commandModifierErrorMessage: String =
-      "Command/Meta modifier key events are not supported; click the target button instead.",
-    commandModifierHint: String? =
-      "Use 'shaar click' on the target control (such as the Send button)."
-  ) throws -> [String] {
+  private func parseModifiers(_ raw: String?) throws -> [String] {
     guard let raw else { return [] }
     let parts = raw.split(separator: ",", omittingEmptySubsequences: false).map {
       $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -1738,8 +1477,9 @@ public struct CLIArgumentParser: Sendable {
       if Self.commandModifiers.contains(part) || Self.containsDisallowedCommandKey(part) {
         throw CLIArgumentError(
           code: .invalidArgument,
-          message: commandModifierErrorMessage,
-          hint: commandModifierHint)
+          message:
+            "Command/Meta modifier key events are not supported; click the target button instead.",
+          hint: "Use 'shaar click' on the target control (such as the Send button).")
       }
       guard Self.nonCommandModifiers.contains(part) else {
         throw CLIArgumentError(

@@ -36,21 +36,12 @@ public struct CLIGlobalOptions: Equatable, Sendable {
   }
 }
 
-/// Mouse button accepted by `shaar click`.
-public enum CLIClickButton: String, CaseIterable, Equatable, Sendable {
-  case left
-  case right
-  case middle
-}
-
 /// Scroll directions accepted by `shaar scroll`.
 public enum CLIScrollDirection: String, CaseIterable, Equatable, Sendable {
   case up
   case down
   case left
   case right
-  case top
-  case bottom
 }
 
 /// Target passed to `shaar scroll`: either a named direction or an element ref with snapshot gen.
@@ -59,49 +50,33 @@ public enum CLIScrollTarget: Equatable, Sendable {
   case ref(String, snapshotGen: String)
 }
 
-/// Image format accepted by `shaar screenshot`.
-public enum CLIScreenshotFormat: String, CaseIterable, Equatable, Sendable {
-  case png
-  case jpeg
-}
-
-/// Load states accepted by `shaar open --wait-until` and `shaar wait --load-state`.
-public enum CLILoadState: String, CaseIterable, Equatable, Sendable {
-  case none
-  case commit
-  case domcontentloaded
-  case load
-  case networkidle
-}
-
-/// Element visibility states accepted by `shaar wait --state`.
-public enum CLIWaitElementState: String, CaseIterable, Equatable, Sendable {
-  case attached
-  case detached
-  case visible
-  case hidden
-}
-
 /// Sub-actions for `shaar windows`.
 public enum CLIWindowsAction: Equatable, Sendable {
   case list
-  case create(url: String?, width: Int?, height: Int?)
+  case create(url: String?)
   case focus(windowId: String)
-  case close(windowId: String, force: Bool)
+  case close(windowId: String)
 }
 
 /// Source of the text value supplied to `shaar fill`.
 public enum CLIFillValueSource: Equatable, Sendable {
   case inline(String)
   case stdin
-  case clearOnly
 }
 
 /// Sub-actions for `shaar download`.
 public enum CLIDownloadAction: Equatable, Sendable {
-  case list(tabId: String?, limit: Int?)
-  case get(downloadId: String)
-  case wait(tabId: String, saveAs: String?)
+  case list(limit: Int?)
+  case get(downloadId: String, saveAs: String?)
+  case wait(saveAs: String?)
+}
+
+/// What `shaar wait` waits for. Shaar looks at one condition at a time.
+public enum CLIWaitCondition: Equatable, Sendable {
+  case selector(String)
+  case text(String)
+  case url(String)
+  case pageLoaded
 }
 
 /// Parsed CLI subcommand and its validated arguments.
@@ -112,35 +87,14 @@ public enum CLICommand: Equatable, Sendable {
   case profiles
   case tabs(windowId: String?, agentOwnedOnly: Bool)
   case windows(CLIWindowsAction)
-  case open(
-    url: String,
-    tabId: String?,
-    newWindow: Bool,
-    windowId: String?,
-    spaceId: String?,
-    background: Bool,
-    waitUntil: CLILoadState?
-  )
-  case snapshot(
-    tabId: String,
-    maxBytes: Int?,
-    interactiveOnly: Bool,
-    includeIframes: Bool
-  )
-  case click(
-    ref: String,
-    tabId: String,
-    snapshotGen: String,
-    button: CLIClickButton?,
-    doubleClick: Bool,
-    modifiers: [String]
-  )
+  case open(url: String, tabId: String?, newTab: Bool)
+  case snapshot(tabId: String, maxBytes: Int?, includeIframes: Bool)
+  case click(ref: String, tabId: String, snapshotGen: String)
   case fill(
     ref: String,
     tabId: String,
     snapshotGen: String,
-    valueSource: CLIFillValueSource,
-    append: Bool
+    valueSource: CLIFillValueSource
   )
   case press(
     key: String,
@@ -154,31 +108,14 @@ public enum CLICommand: Equatable, Sendable {
     tabId: String,
     amountPx: Int?
   )
-  case wait(
-    tabId: String,
-    selector: String?,
-    text: String?,
-    url: String?,
-    loadState: CLILoadState?,
-    state: CLIWaitElementState?,
-    timeout: Duration?
-  )
+  case wait(tabId: String, condition: CLIWaitCondition, timeout: Duration?)
   case upload(
     ref: String,
     tabId: String,
     snapshotGen: String,
     canonicalPaths: [String]
   )
-  case screenshot(
-    tabId: String,
-    outPath: String?,
-    fullPage: Bool,
-    ref: String?,
-    snapshotGen: String?,
-    format: CLIScreenshotFormat?,
-    quality: Int?,
-    inline: Bool
-  )
+  case screenshot(tabId: String, outPath: String?, fullPage: Bool)
   case download(CLIDownloadAction)
   case close(tabId: String, force: Bool)
 

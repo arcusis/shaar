@@ -102,16 +102,11 @@ struct CLIArgumentParserTests {
 
     let created = try parser.parse([
       "windows", "create", "--profile", "work", "--url", "https://example.com",
-      "--width", "1280", "--height", "800",
     ])
-    #expect(
-      created.command
-        == .windows(.create(url: "https://example.com", width: 1280, height: 800)))
+    #expect(created.command == .windows(.create(url: "https://example.com")))
     let createReq = try CLIArgumentParser.buildRPCRequest(from: created)
     #expect(createReq.method == .windowsCreate)
-    #expect(createReq.params["url"] == .string("https://example.com"))
-    #expect(createReq.params["width"] == .int(1280))
-    #expect(createReq.params["height"] == .int(800))
+    #expect(createReq.params == ["url": .string("https://example.com")])
 
     let focused = try parser.parse(["windows", "focus", "--profile", "work", "--window", "w-9"])
     #expect(focused.command == .windows(.focus(windowId: "w-9")))
@@ -119,56 +114,27 @@ struct CLIArgumentParserTests {
     #expect(focusReq.method == .windowsFocus)
     #expect(focusReq.params["windowId"] == .string("w-9"))
 
-    let closed = try parser.parse([
-      "windows", "close", "--profile", "work", "--window", "w-9", "--force",
-    ])
-    #expect(closed.command == .windows(.close(windowId: "w-9", force: true)))
+    let closed = try parser.parse(["windows", "close", "--profile", "work", "--window", "w-9"])
+    #expect(closed.command == .windows(.close(windowId: "w-9")))
     let closeReq = try CLIArgumentParser.buildRPCRequest(from: closed)
     #expect(closeReq.method == .windowsClose)
-    #expect(closeReq.params["windowId"] == .string("w-9"))
-    #expect(closeReq.params["force"] == .bool(true))
+    #expect(closeReq.params == ["windowId": .string("w-9")])
   }
 
-  @Test func openCommandMapsFlagsAndRejectsConflictingTabAndNewWindow() throws {
+  @Test func openCommandMapsFlagsAndRejectsConflictingTabAndNewTab() throws {
     let parser = makeParser()
     let parsed = try parser.parse([
-      "--timeout", "10s", "open", "https://example.com/forms",
-      "--profile", "work", "--new-window", "--space", "sp-1", "--background",
-      "--wait-until", "domcontentloaded",
+      "--timeout", "10s", "open", "https://example.com/forms", "--profile", "work", "--new-tab",
     ])
-    #expect(
-      parsed.command
-        == .open(
-          url: "https://example.com/forms",
-          tabId: nil,
-          newWindow: true,
-          windowId: nil,
-          spaceId: "sp-1",
-          background: true,
-          waitUntil: .domcontentloaded))
-
+    #expect(parsed.command == .open(url: "https://example.com/forms", tabId: nil, newTab: true))
     let request = try CLIArgumentParser.buildRPCRequest(from: parsed)
     #expect(request.method == .open)
-    #expect(request.params["url"] == .string("https://example.com/forms"))
-    #expect(request.params["newWindow"] == .bool(true))
-    #expect(request.params["spaceId"] == .string("sp-1"))
-    #expect(request.params["background"] == .bool(true))
-    #expect(request.params["waitUntil"] == .string("domcontentloaded"))
-    #expect(request.params["timeoutMs"] == .int(10_000))
+    #expect(
+      request.params == ["url": .string("https://example.com/forms"), "newTab": .bool(true)])
 
     #expect(throws: CLIArgumentError.self) {
       _ = try parser.parse([
-        "open", "https://example.com", "--profile", "work", "--tab", "t1", "--new-window",
-      ])
-    }
-    #expect(throws: CLIArgumentError.self) {
-      _ = try parser.parse([
-        "open", "https://example.com", "--profile", "work", "--new-window", "--window", "w1",
-      ])
-    }
-    #expect(throws: CLIArgumentError.self) {
-      _ = try parser.parse([
-        "open", "https://example.com", "--profile", "work", "--tab", "t1", "--window", "w1",
+        "open", "https://example.com", "--profile", "work", "--tab", "t1", "--new-tab",
       ])
     }
   }
@@ -176,75 +142,126 @@ struct CLIArgumentParserTests {
   @Test func snapshotCommandMapsAllOptions() throws {
     let parser = makeParser()
     let parsed = try parser.parse([
-      "snapshot", "--profile", "work", "--tab", "tab-1",
-      "--max-bytes", "65536", "--interactive-only", "--include-iframes",
+      "snapshot", "--profile", "work", "--tab", "tab-1", "--max-bytes", "65536",
+      "--include-iframes",
     ])
     #expect(
-      parsed.command
-        == .snapshot(
-          tabId: "tab-1", maxBytes: 65536, interactiveOnly: true, includeIframes: true))
+      parsed.command == .snapshot(tabId: "tab-1", maxBytes: 65536, includeIframes: true))
     let request = try CLIArgumentParser.buildRPCRequest(from: parsed)
     #expect(request.method == .snapshot)
-    #expect(request.params["tabId"] == .string("tab-1"))
-    #expect(request.params["maxBytes"] == .int(65536))
-    #expect(request.params["interactiveOnly"] == .bool(true))
-    #expect(request.params["includeIframes"] == .bool(true))
+    #expect(
+      request.params == [
+        "tabId": .string("tab-1"), "maxBytes": .int(65536), "includeIframes": .bool(true),
+      ])
   }
 
-  @Test func clickCommandMapsRefButtonDoubleAndModifiers() throws {
-    let parser = makeParser()
-    let parsed = try parser.parse([
+  @Test func clickCommandMapsRefAndGeneration() throws {
+    let parsed = try makeParser().parse([
       "click", "@e14", "--profile", "work", "--tab", "tab-1", "--snapshot-gen", "d3-12",
-      "--button", "right", "--double", "--modifiers", "shift,alt",
     ])
-    #expect(
-      parsed.command
-        == .click(
-          ref: "@e14",
-          tabId: "tab-1",
-          snapshotGen: "d3-12",
-          button: .right,
-          doubleClick: true,
-          modifiers: ["shift", "alt"]))
+    #expect(parsed.command == .click(ref: "@e14", tabId: "tab-1", snapshotGen: "d3-12"))
     let request = try CLIArgumentParser.buildRPCRequest(from: parsed)
     #expect(request.method == .click)
-    #expect(request.params["ref"] == .string("@e14"))
-    #expect(request.params["snapshotGen"] == .string("d3-12"))
-    #expect(request.params["button"] == .string("right"))
-    #expect(request.params["doubleClick"] == .bool(true))
-    #expect(request.params["modifiers"] == .array([.string("shift"), .string("alt")]))
+    #expect(
+      request.params == [
+        "ref": .string("@e14"), "tabId": .string("tab-1"), "snapshotGen": .string("d3-12"),
+      ])
+  }
 
-    // Command/Meta modifiers are consistently rejected on click as well.
-    for mod in ["meta", "command", "cmd", "shift,meta"] {
-      do {
-        _ = try parser.parse([
-          "click", "@e14", "--profile", "work", "--tab", "tab-1", "--snapshot-gen", "d3-12",
-          "--modifiers", mod,
-        ])
-        Issue.record("Expected Command/Meta rejection on click for \(mod)")
-      } catch let error as CLIArgumentError {
-        #expect(error.code == .invalidArgument)
-        #expect(error.hint?.contains("meta") == false)
+  /// An option that does nothing would look to an agent like one that worked.
+  @Test func everyMethodOffersExactlyTheOptionsShaarReads() throws {
+    let ref = ["@e1", "--snapshot-gen", "g1", "--tab", "t1"]
+    let commands: [AgentMethod: [[String]]] = [
+      .status: [["status"]],
+      .profiles: [["profiles"]],
+      .tabs: [["tabs", "--window", "w1", "--agent-owned"]],
+      .windowsList: [["windows", "list"]],
+      .windowsCreate: [["windows", "create", "--url", "https://example.com"]],
+      .windowsFocus: [["windows", "focus", "--window", "w1"]],
+      .windowsClose: [["windows", "close", "--window", "w1"]],
+      .open: [
+        ["open", "https://example.com", "--tab", "t1"],
+        ["open", "https://example.com", "--new-tab"],
+      ],
+      .snapshot: [["snapshot", "--tab", "t1", "--max-bytes", "9", "--include-iframes"]],
+      .click: [["click"] + ref],
+      .fill: [["fill"] + ref + ["text"]],
+      .press: [
+        ["press", "Enter", "--ref", "@e1", "--snapshot-gen", "g1", "--tab", "t1"]
+          + ["--modifiers", "shift"]
+      ],
+      .scroll: [["scroll"] + ref, ["scroll", "down", "--tab", "t1", "--amount", "9"]],
+      .wait: [
+        ["wait", "--tab", "t1", "--selector", "a"], ["wait", "--tab", "t1", "--text", "a"],
+        ["wait", "--tab", "t1", "--url", "a"],
+        ["wait", "--tab", "t1", "--load-state", "complete", "--timeout", "2m"],
+      ],
+      .upload: [["upload"] + ref + ["a.txt"]],
+      .screenshot: [["screenshot", "--tab", "t1", "--full-page", "--out", "a.png"]],
+      .downloadsList: [["download", "--list", "--limit", "9"]],
+      .downloadGet: [["download", "--id", "d1", "--save-as", "a.txt"]],
+      .downloadWait: [["download", "--wait", "--save-as", "a.txt", "--timeout", "2m"]],
+      .closeTab: [["close", "--tab", "t1", "--force"]],
+    ]
+    for method in AgentMethod.allCases {
+      var sent: Set<String> = []
+      for command in try #require(commands[method]) {
+        let parsed = try makeParser().parse(command + ["--profile", "work"])
+        let request = try CLIArgumentParser.buildRPCRequest(from: parsed)
+        #expect(request.method == method)
+        sent.formUnion(request.params.keys)
       }
+      #expect(sent == method.options, "\(method)")
     }
   }
 
-  @Test func fillCommandSupportsInlineValueStdinAndClearOnly() throws {
+  @Test(arguments: [
+    ["windows", "create", "--width", "9"], ["windows", "close", "--window", "w1", "--force"],
+    ["open", "https://example.com", "--new-window"],
+    ["open", "https://example.com", "--background"],
+    ["snapshot", "--tab", "t1", "--interactive-only"],
+    ["click", "@e1", "--tab", "t1", "--snapshot-gen", "g1", "--double"],
+    ["click", "@e1", "--tab", "t1", "--snapshot-gen", "g1", "--modifiers", "shift"],
+    ["fill", "@e1", "a", "--tab", "t1", "--snapshot-gen", "g1", "--append"],
+    ["scroll", "top", "--tab", "t1"], ["wait", "--tab", "t1", "--load-state", "networkidle"],
+    ["wait", "--tab", "t1", "--selector", "a", "--state", "hidden"],
+    ["wait", "--tab", "t1", "--selector", "a", "--text", "b"],
+    ["screenshot", "--tab", "t1", "--format", "jpeg"], ["download", "--wait", "--tab", "t1"],
+    ["download", "--list", "--save-as", "a.txt"], ["download", "--wait", "--limit", "9"],
+  ])
+  func whatShaarDoesNotDoIsAnError(command: [String]) {
+    let error = #expect(throws: CLIArgumentError.self) {
+      try makeParser().parse(command + ["--profile", "work"])
+    }
+    #expect(error?.exitCode == .usageError)
+  }
+
+  @Test(arguments: [["wait", "--tab", "t1", "--text", "a"], ["download", "--wait"]])
+  func aLongerTimeThanShaarWaitsIsAnError(command: [String]) throws {
+    let parser = makeParser()
+    let longest = try parser.parse(command + ["--profile", "work", "--timeout", "120s"])
+    let request = try CLIArgumentParser.buildRPCRequest(from: longest)
+    #expect(request.params["timeoutMs"] == .int(120_000))
+    let longer = try parser.parse(command + ["--profile", "work", "--timeout", "121s"])
+    #expect(throws: CLIArgumentError.self) {
+      try CLIArgumentParser.buildRPCRequest(from: longer)
+    }
+  }
+
+  @Test func fillCommandSupportsInlineValueAndStdin() throws {
     let parser = makeParser()
 
     let inline = try parser.parse([
       "fill", "@e10", "hello world", "--profile", "work", "--tab", "t1",
-      "--snapshot-gen", "g1", "--append",
+      "--snapshot-gen", "g1",
     ])
     #expect(
       inline.command
         == .fill(
-          ref: "@e10", tabId: "t1", snapshotGen: "g1", valueSource: .inline("hello world"),
-          append: true))
+          ref: "@e10", tabId: "t1", snapshotGen: "g1", valueSource: .inline("hello world")))
     let inlineReq = try CLIArgumentParser.buildRPCRequest(from: inline)
     #expect(inlineReq.method == .fill)
     #expect(inlineReq.params["value"] == .string("hello world"))
-    #expect(inlineReq.params["append"] == .bool(true))
 
     // --value-stdin with omitted value argument
     let stdinOmitted = try parser.parse([
@@ -252,7 +269,7 @@ struct CLIArgumentParserTests {
     ])
     #expect(
       stdinOmitted.command
-        == .fill(ref: "@e10", tabId: "t1", snapshotGen: "g1", valueSource: .stdin, append: false))
+        == .fill(ref: "@e10", tabId: "t1", snapshotGen: "g1", valueSource: .stdin))
     let stdinReq = try CLIArgumentParser.buildRPCRequest(
       from: stdinOmitted, stdinValue: "secret-from-pipe")
     #expect(stdinReq.params["value"] == .string("secret-from-pipe"))
@@ -264,19 +281,14 @@ struct CLIArgumentParserTests {
     ])
     #expect(
       stdinDash.command
-        == .fill(ref: "@e10", tabId: "t1", snapshotGen: "g1", valueSource: .stdin, append: false))
+        == .fill(ref: "@e10", tabId: "t1", snapshotGen: "g1", valueSource: .stdin))
 
-    // --clear-only
-    let clearOnly = try parser.parse([
-      "fill", "@e10", "--clear-only", "--profile", "work", "--tab", "t1", "--snapshot-gen", "g1",
+    // An empty value empties the field
+    let empty = try parser.parse([
+      "fill", "@e10", "", "--profile", "work", "--tab", "t1", "--snapshot-gen", "g1",
     ])
     #expect(
-      clearOnly.command
-        == .fill(
-          ref: "@e10", tabId: "t1", snapshotGen: "g1", valueSource: .clearOnly, append: false))
-    let clearReq = try CLIArgumentParser.buildRPCRequest(from: clearOnly)
-    #expect(clearReq.params["clearOnly"] == .bool(true))
-    #expect(clearReq.params["value"] == .string(""))
+      try CLIArgumentParser.buildRPCRequest(from: empty).params["value"] == .string(""))
 
     // Conflicting inline value + --value-stdin rejected with exit 2
     do {
@@ -289,7 +301,7 @@ struct CLIArgumentParserTests {
       #expect(error.exitCode == .usageError)
     }
 
-    // Missing value, --value-stdin, and --clear-only rejected with exit 2
+    // Missing value and --value-stdin rejected with exit 2
     do {
       _ = try parser.parse([
         "fill", "@e10", "--profile", "work", "--tab", "t1", "--snapshot-gen", "g1",
@@ -497,22 +509,23 @@ struct CLIArgumentParserTests {
     }
   }
 
-  @Test func waitCommandRequiresAtLeastOneConditionAndMapsTimeout() throws {
+  @Test func waitCommandTakesOneConditionAndATime() throws {
     let parser = makeParser()
-    let parsed = try parser.parse([
-      "wait", "--profile", "work", "--tab", "t1",
-      "--selector", "#done", "--text", "Complete", "--url", "https://example.com/*",
-      "--load-state", "load", "--state", "visible", "--timeout", "1500ms",
-    ])
-    let request = try CLIArgumentParser.buildRPCRequest(from: parsed)
-    #expect(request.method == .wait)
-    #expect(request.params["selector"] == .string("#done"))
-    #expect(request.params["text"] == .string("Complete"))
-    #expect(request.params["url"] == .string("https://example.com/*"))
-    #expect(request.params["loadState"] == .string("load"))
-    #expect(request.params["state"] == .string("visible"))
-    #expect(request.params["timeoutMs"] == .int(1500))
-
+    let cases: [(flag: String, value: String, option: String)] = [
+      ("--selector", "#done", "selector"), ("--text", "Complete", "text"),
+      ("--url", "https://example.com/*", "url"), ("--load-state", "complete", "loadState"),
+    ]
+    for (flag, value, option) in cases {
+      let parsed = try parser.parse([
+        "wait", "--profile", "work", "--tab", "t1", flag, value, "--timeout", "1500ms",
+      ])
+      let request = try CLIArgumentParser.buildRPCRequest(from: parsed)
+      #expect(request.method == .wait)
+      #expect(
+        request.params == [
+          "tabId": .string("t1"), option: .string(value), "timeoutMs": .int(1500),
+        ])
+    }
     #expect(throws: CLIArgumentError.self) {
       _ = try parser.parse(["wait", "--profile", "work", "--tab", "t1"])
     }
@@ -754,30 +767,12 @@ struct CLIArgumentParserTests {
     let parser = makeParser()
     let parsed = try parser.parse([
       "screenshot", "--profile", "work", "--tab", "t1",
-      "--out", "/tmp/shot.jpg", "--full-page", "--ref", "@e5", "--snapshot-gen", "g3",
-      "--format", "jpeg", "--quality", "85", "--inline",
+      "--out", "/tmp/shot.png", "--full-page",
     ])
     let request = try CLIArgumentParser.buildRPCRequest(from: parsed)
     #expect(request.method == .screenshot)
-    // Single-writer ownership: CLI writes `--out` locally and NEVER sends `outPath` to server.
-    #expect(request.params["outPath"] == nil)
-    #expect(request.params["fullPage"] == .bool(true))
-    #expect(request.params["ref"] == .string("@e5"))
-    #expect(request.params["snapshotGen"] == .string("g3"))
-    #expect(request.params["format"] == .string("jpeg"))
-    #expect(request.params["quality"] == .int(85))
-    #expect(request.params["inline"] == .bool(true))
-
-    // --quality is rejected when --format png is specified
-    do {
-      _ = try parser.parse([
-        "screenshot", "--profile", "work", "--tab", "t1", "--format", "png", "--quality", "80",
-      ])
-      Issue.record("Expected rejection for --format png --quality 80")
-    } catch let error as CLIArgumentError {
-      #expect(error.code == .invalidArgument)
-      #expect(error.exitCode == .usageError)
-    }
+    // The tool writes `--out` itself and never sends the path.
+    #expect(request.params == ["tabId": .string("t1"), "fullPage": .bool(true)])
 
     // Real filesystem symlink refusal test (both live symlink and dangling symlink)
     let tempDir = FileManager.default.temporaryDirectory
@@ -833,7 +828,7 @@ struct CLIArgumentParserTests {
     let errDict = try #require(errorJSON["error"] as? [String: Any])
     #expect(errDict["code"] as? String == AgentErrorCode.fileAccessRefused.rawValue)
 
-    // Legitimate new output path writes private 0600 file from `untrusted` base64 and strips it when !inline
+    // Legitimate new output path writes private 0600 file from `untrusted` base64 and strips it
     let newOutPath = tempDir.appendingPathComponent("clean-shot.png").path
     let expectedCanonicalOut = try SafeFileWriter.canonicalizeNewOutputPath(newOutPath)
     let expectedBytes = Data([0x89, 0x50, 0x4E, 0x47])
@@ -843,7 +838,6 @@ struct CLIArgumentParserTests {
       clientFactory: { _ in
         FakeRPCClient { request, _ in
           #expect(request.params["outPath"] == nil)
-          #expect(request.params["inline"] == .bool(true))
           return .success(
             id: request.id,
             data: .object(["format": .string("png")]),
@@ -1003,14 +997,14 @@ struct CLIArgumentParserTests {
       stderrWriter: { _ in })
 
     let saveAsRestrictedExit = await downloadRunner.run(arguments: [
-      "download", "--profile", "work", "--tab", "t1", "--wait", "--save-as", "/etc/evil.csv",
+      "download", "--profile", "work", "--wait", "--save-as", "/etc/evil.csv",
     ])
     #expect(saveAsRestrictedExit == .policyRefused)
     #expect(saveAsRestrictedExit.rawValue == 6)
     #expect(!downloadServerCalled.withLock { $0 })
 
     let saveAsSymlinkExit = await downloadRunner.run(arguments: [
-      "download", "--profile", "work", "--tab", "t1", "--wait", "--save-as", danglingSymlink.path,
+      "download", "--profile", "work", "--wait", "--save-as", danglingSymlink.path,
     ])
     #expect(saveAsSymlinkExit == .policyRefused)
     #expect(saveAsSymlinkExit.rawValue == 6)
@@ -1021,11 +1015,10 @@ struct CLIArgumentParserTests {
     let parser = makeParser()
 
     let listParsed = try parser.parse([
-      "download", "--profile", "work", "--list", "--tab", "t1", "--limit", "5",
+      "download", "--profile", "work", "--list", "--limit", "5",
     ])
     let listReq = try CLIArgumentParser.buildRPCRequest(from: listParsed)
     #expect(listReq.method == .downloadsList)
-    #expect(listReq.params["tabId"] == .string("t1"))
     #expect(listReq.params["limit"] == .int(5))
 
     let getParsed = try parser.parse(["download", "--profile", "work", "--id", "dl-42"])
@@ -1034,19 +1027,15 @@ struct CLIArgumentParserTests {
     #expect(getReq.params["downloadId"] == .string("dl-42"))
 
     let waitParsed = try parser.parse([
-      "download", "--profile", "work", "--tab", "t1", "--wait", "--save-as", "/tmp/report.csv",
+      "download", "--profile", "work", "--wait", "--save-as", "/tmp/report.csv",
     ])
     let waitReq = try CLIArgumentParser.buildRPCRequest(from: waitParsed)
     #expect(waitReq.method == .downloadWait)
-    #expect(waitReq.params["tabId"] == .string("t1"))
     #expect(waitReq.params["saveAs"] == .string("/tmp/report.csv"))
 
     // Conflicting modes rejected
     #expect(throws: CLIArgumentError.self) {
       _ = try parser.parse(["download", "--profile", "work", "--list", "--id", "dl-1"])
-    }
-    #expect(throws: CLIArgumentError.self) {
-      _ = try parser.parse(["download", "--profile", "work", "--wait"])
     }
   }
 
@@ -1073,7 +1062,7 @@ struct CLIArgumentParserTests {
       ["fill", "@e1", "abc", "--tab", "t1", "--snapshot-gen", "g1"],
       ["press", "Enter", "--tab", "t1"],
       ["scroll", "down", "--tab", "t1"],
-      ["wait", "--tab", "t1", "--load-state", "load"],
+      ["wait", "--tab", "t1", "--load-state", "complete"],
       ["upload", "@e1", "file.txt", "--tab", "t1", "--snapshot-gen", "g1"],
       ["screenshot", "--tab", "t1"],
       ["download", "--list"],
@@ -1242,15 +1231,13 @@ struct CLIArgumentParserTests {
       [
         "screenshot", "--profile", "a", "--tab", "t1", "--out", "/tmp/a.png", "--out", "/tmp/b.png",
       ],
-      ["screenshot", "--profile", "a", "--tab", "t1", "--format", "png", "--format", "jpeg"],
-      ["screenshot", "--profile", "a", "--tab", "t1", "--quality", "80", "--quality", "90"],
       [
         "click", "@e1", "--profile", "a", "--tab", "t1", "--snapshot-gen", "g1", "--snapshot-gen",
         "g2",
       ],
       ["download", "--profile", "a", "--id", "d1", "--id", "d2"],
       [
-        "download", "--profile", "a", "--tab", "t1", "--wait", "--save-as", "/tmp/a", "--save-as",
+        "download", "--profile", "a", "--wait", "--save-as", "/tmp/a", "--save-as",
         "/tmp/b",
       ],
     ]
@@ -1269,7 +1256,7 @@ struct CLIArgumentParserTests {
       ["tabs", "--profile", "--window"],
       ["tabs", "--profile", "-h"],
       ["tabs", "--profile", "--"],
-      ["snapshot", "--profile", "work", "--tab", "--interactive-only"],
+      ["snapshot", "--profile", "work", "--tab", "--include-iframes"],
       ["screenshot", "--profile", "work", "--tab", "t1", "--out", "--full-page"],
       ["wait", "--profile", "work", "--tab", "t1", "--selector", "--"],
     ]
@@ -1300,9 +1287,7 @@ struct CLIArgumentParserTests {
     #expect(literalDashWait.global.profileSelector == "-dash-profile")
     #expect(
       literalDashWait.command
-        == .wait(
-          tabId: "t1", selector: nil, text: "-h", url: nil, loadState: nil, state: nil,
-          timeout: nil))
+        == .wait(tabId: "t1", condition: .text("-h"), timeout: nil))
 
     // `--` before subcommand propagates endOfOptions = true so `-h` is NOT treated as help
     do {
@@ -1319,7 +1304,7 @@ struct CLIArgumentParserTests {
     #expect(
       dashFill.command
         == .fill(
-          ref: "@e1", tabId: "t1", snapshotGen: "g1", valueSource: .inline("-h"), append: false))
+          ref: "@e1", tabId: "t1", snapshotGen: "g1", valueSource: .inline("-h")))
 
     // Explicit empty/whitespace --profile and NUL bytes rejected with exit 2
     for badArgs in [
@@ -1341,8 +1326,6 @@ struct CLIArgumentParserTests {
     // Sanity upper bounds on positive integer flags
     for overLimitArgs in [
       ["snapshot", "--profile", "work", "--tab", "t1", "--max-bytes", "999999999"],
-      ["windows", "create", "--profile", "work", "--width", "99999"],
-      ["windows", "create", "--profile", "work", "--height", "99999"],
       ["scroll", "down", "--profile", "work", "--tab", "t1", "--amount", "999999"],
       ["download", "--profile", "work", "--list", "--limit", "50000"],
     ] {
@@ -1437,7 +1420,7 @@ struct CLIArgumentParserTests {
       stderrWriter: { _ in })
 
     _ = await runner.run(arguments: [
-      "--timeout", "3s", "wait", "--profile", "work", "--tab", "t1", "--load-state", "load",
+      "--timeout", "3s", "wait", "--profile", "work", "--tab", "t1", "--load-state", "complete",
     ])
     _ = await runner.run(arguments: [
       "--timeout", "4s", "open", "https://example.com", "--profile", "work",
@@ -1446,7 +1429,7 @@ struct CLIArgumentParserTests {
       "--timeout", "4s", "click", "@e1", "--profile", "work", "--tab", "t1", "--snapshot-gen", "g1",
     ])
     _ = await runner.run(arguments: [
-      "--timeout", "5s", "download", "--profile", "work", "--tab", "t1", "--wait",
+      "--timeout", "5s", "download", "--profile", "work", "--wait",
     ])
     _ = await runner.run(arguments: ["--timeout", "3s", "status"])
     // Interactive profile-scoped commands without --timeout allow >= 125s for 120s approval prompts
@@ -1576,7 +1559,7 @@ struct CLIArgumentParserTests {
     let absTarget = tempDir.appendingPathComponent("report.csv").path
     let expectedCanonicalSaveAs = try SafeFileWriter.canonicalizeNewOutputPath(absTarget)
     let relExit = await relRunner.run(arguments: [
-      "download", "--profile", "work", "--tab", "t1", "--wait", "--save-as", absTarget,
+      "download", "--profile", "work", "--wait", "--save-as", absTarget,
     ])
     #expect(relExit == .ok)
     #expect(capturedSaveAs.withLock { $0 } == expectedCanonicalSaveAs)
@@ -1599,7 +1582,7 @@ struct CLIArgumentParserTests {
       stderrWriter: { _ in },
       downloadFileWriter: { data, _ in writtenBytes.withLock { $0 = data } })
     let okDownloadExit = await untrustedRunner.run(arguments: [
-      "download", "--profile", "work", "--tab", "t1", "--wait", "--save-as",
+      "download", "--profile", "work", "--wait", "--save-as",
       tempDir.appendingPathComponent("untrusted.bin").path,
     ])
     #expect(okDownloadExit == .ok)
@@ -1620,7 +1603,7 @@ struct CLIArgumentParserTests {
       stderrWriter: { _ in },
       downloadFileWriter: { _, _ in Issue.record("Writer must not run on malformed base64") })
     let badDownloadExit = await malformedRunner.run(arguments: [
-      "download", "--profile", "work", "--tab", "t1", "--wait", "--save-as",
+      "download", "--profile", "work", "--wait", "--save-as",
       tempDir.appendingPathComponent("malformed.bin").path,
     ])
     #expect(badDownloadExit == .internalError)
@@ -1656,7 +1639,7 @@ struct CLIArgumentParserTests {
       stdoutWriter: { data in untrustedStdout.withLock { $0.append(data) } },
       stderrWriter: { _ in })
     let untrustedExit = await untrustedRunner.run(arguments: [
-      "download", "--profile", "work", "--tab", "t1", "--wait", "--save-as", untrustedOut,
+      "download", "--profile", "work", "--wait", "--save-as", untrustedOut,
     ])
     #expect(untrustedExit == .ok)
     #expect(try Data(contentsOf: URL(fileURLWithPath: untrustedOut)) == csvBytes)
@@ -1682,7 +1665,7 @@ struct CLIArgumentParserTests {
       stdoutWriter: { data in dataStdout.withLock { $0.append(data) } },
       stderrWriter: { _ in })
     let dataExit = await dataRunner.run(arguments: [
-      "download", "--profile", "work", "--tab", "t1", "--wait", "--save-as", dataOut,
+      "download", "--profile", "work", "--wait", "--save-as", dataOut,
     ])
     #expect(dataExit == .ok)
     #expect(try Data(contentsOf: URL(fileURLWithPath: dataOut)) == txtBytes)
@@ -1703,7 +1686,7 @@ struct CLIArgumentParserTests {
       stdoutWriter: { data in badUntrustedStdout.withLock { $0.append(data) } },
       stderrWriter: { _ in })
     let badUntrustedExit = await badUntrustedRunner.run(arguments: [
-      "download", "--profile", "work", "--tab", "t1", "--wait", "--save-as", badUntrustedOut,
+      "download", "--profile", "work", "--wait", "--save-as", badUntrustedOut,
     ])
     #expect(badUntrustedExit == .internalError)
     #expect(!FileManager.default.fileExists(atPath: badUntrustedOut))
@@ -1725,7 +1708,7 @@ struct CLIArgumentParserTests {
       stdoutWriter: { _ in },
       stderrWriter: { _ in })
     let badDataExit = await badDataRunner.run(arguments: [
-      "download", "--profile", "work", "--tab", "t1", "--wait", "--save-as", badDataOut,
+      "download", "--profile", "work", "--wait", "--save-as", badDataOut,
     ])
     #expect(badDataExit == .internalError)
     #expect(!FileManager.default.fileExists(atPath: badDataOut))
@@ -1754,7 +1737,7 @@ struct CLIArgumentParserTests {
       String(data: screenshotHelpOut.withLock { $0 }, encoding: .utf8))
     #expect(screenshotHelpText.contains("--profile"))
     #expect(screenshotHelpText.contains("--out"))
-    #expect(screenshotHelpText.contains("--quality"))
+    #expect(screenshotHelpText.contains("--full-page"))
 
     let fillHelpOut = CaptureBox<Data>(Data())
     let fillHelpRunner = ShaarCLIRunner(
@@ -1829,7 +1812,6 @@ struct CLIArgumentParserTests {
       ["click", "@e1", "--profile", "work", "--tab", "t1"],
       ["scroll", "@e1", "--profile", "work", "--tab", "t1"],
       ["press", "Enter", "--profile", "work", "--tab", "t1", "--ref", "@e1"],
-      ["download", "--profile", "work", "--wait"],
     ] {
       do {
         _ = try cleanParser.parse(missingFlagArgs)
@@ -1888,8 +1870,7 @@ struct CLIArgumentParserTests {
     let manualInline = CLIParsedInvocation(
       global: CLIGlobalOptions(profileSelector: "work"),
       command: .fill(
-        ref: "@e10", tabId: "t1", snapshotGen: "g1", valueSource: .inline(overASCII),
-        append: false))
+        ref: "@e10", tabId: "t1", snapshotGen: "g1", valueSource: .inline(overASCII)))
     #expect(throws: CLIArgumentError.self) {
       _ = try CLIArgumentParser.buildRPCRequest(from: manualInline)
     }
@@ -1897,7 +1878,7 @@ struct CLIArgumentParserTests {
     let manualStdin = CLIParsedInvocation(
       global: CLIGlobalOptions(profileSelector: "work"),
       command: .fill(
-        ref: "@e10", tabId: "t1", snapshotGen: "g1", valueSource: .stdin, append: false))
+        ref: "@e10", tabId: "t1", snapshotGen: "g1", valueSource: .stdin))
     #expect(throws: CLIArgumentError.self) {
       _ = try CLIArgumentParser.buildRPCRequest(from: manualStdin, stdinValue: overASCII)
     }
@@ -1920,28 +1901,19 @@ struct CLIArgumentParserTests {
   @Test func waitRejectsControlCharsBiDiOverridesAndOversizedArguments() throws {
     let parser = makeParser()
 
-    // Valid selectors, Unicode text (including Hebrew/Arabic/CJK), and URL patterns remain accepted.
-    let validParsed = try parser.parse([
-      "wait", "--profile", "work", "--tab", "t1",
-      "--selector", "div.card > button[data-testid='submit']:not([disabled])",
-      "--text", "שלום مرحبا 完了 Complete",
-      "--url", "https://example.com/search?q=hello%20world&page=2#results",
-    ])
-    let validRequest = try CLIArgumentParser.buildRPCRequest(from: validParsed)
-    #expect(validRequest.method == .wait)
-
-    // Exact boundary lengths accepted.
-    let maxSelector = String(repeating: "a", count: CLIArgumentParser.maxWaitSelectorUTF8Bytes)
-    let maxText = String(repeating: "b", count: CLIArgumentParser.maxWaitTextUTF8Bytes)
-    let maxURL =
-      "https://example.com/"
-      + String(
-        repeating: "c", count: CLIArgumentParser.maxWaitURLUTF8Bytes - 20)
-    #expect(maxURL.utf8.count == CLIArgumentParser.maxWaitURLUTF8Bytes)
-    _ = try parser.parse([
-      "wait", "--profile", "work", "--tab", "t1",
-      "--selector", maxSelector, "--text", maxText, "--url", maxURL,
-    ])
+    // Ordinary selectors, texts in any language and addresses are accepted, up to the limit.
+    let maxURL = "https://example.com/" + String(repeating: "c", count: 100_000)
+    let accepted: [(flag: String, value: String)] = [
+      ("--selector", "div.card > button[data-testid='submit']:not([disabled])"),
+      ("--text", "שלום مرحبا 完了 Complete"),
+      ("--url", "https://example.com/search?q=hello%20world&page=2#results"),
+      ("--selector", String(repeating: "a", count: CLIArgumentParser.maxWaitSelectorUTF8Bytes)),
+      ("--text", String(repeating: "b", count: CLIArgumentParser.maxWaitTextUTF8Bytes)),
+      ("--url", String(maxURL.prefix(CLIArgumentParser.maxWaitURLUTF8Bytes))),
+    ]
+    for (flag, value) in accepted {
+      _ = try parser.parse(["wait", "--profile", "work", "--tab", "t1", flag, value])
+    }
 
     // Oversized selector, text, and url rejected.
     let oversizedCases: [[String]] = [
@@ -2007,16 +1979,6 @@ struct CLIArgumentParserTests {
         }
       }
     }
-
-    // Defense-in-depth: buildRPCRequest rejects control/BiDi/oversized wait fields directly.
-    let manualBadWait = CLIParsedInvocation(
-      global: CLIGlobalOptions(profileSelector: "work"),
-      command: .wait(
-        tabId: "t1", selector: "#done\u{202E}", text: nil, url: nil, loadState: nil, state: nil,
-        timeout: nil))
-    #expect(throws: CLIArgumentError.self) {
-      _ = try CLIArgumentParser.buildRPCRequest(from: manualBadWait)
-    }
   }
 
   @Test func commandModifierCheckStripsZeroWidthAndAppliesNFKC() throws {
@@ -2069,36 +2031,6 @@ struct CLIArgumentParserTests {
         #expect(error.code == .invalidArgument)
         #expect(error.exitCode == .usageError)
         #expect(error.message.contains("Command/Meta modifier key events are not supported"))
-      }
-    }
-
-    // Zero-width and NFKC obfuscation in --modifiers on click
-    let bypassedClickInvocations: [[String]] = [
-      [
-        "click", "@e1", "--profile", "work", "--tab", "t1", "--snapshot-gen", "g1",
-        "--modifiers", "c\u{00AD}md",
-      ],
-      [
-        "click", "@e1", "--profile", "work", "--tab", "t1", "--snapshot-gen", "g1",
-        "--modifiers", "Ｍｅｔａ",
-      ],
-      [
-        "click", "@e1", "--profile", "work", "--tab", "t1", "--snapshot-gen", "g1",
-        "--modifiers", "shift\u{FF0C}cmd",
-      ],
-      [
-        "click", "@e1", "--profile", "work", "--tab", "t1", "--snapshot-gen", "g1",
-        "--modifiers", "ＣｔｒｌＯｒＭｅｔａ",
-      ],
-    ]
-    for args in bypassedClickInvocations {
-      do {
-        _ = try parser.parse(args)
-        Issue.record("Expected click Command/Meta rejection for \(args)")
-      } catch let error as CLIArgumentError {
-        #expect(error.code == .invalidArgument)
-        #expect(error.exitCode == .usageError)
-        #expect(error.message.contains("Command/Meta modifiers are not supported on 'click'"))
       }
     }
 

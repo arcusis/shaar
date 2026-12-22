@@ -168,7 +168,7 @@ struct CLIOutputAndFileSafetyTests {
     let answer = AgentRPCResponse.success(
       id: .int(1), data: .object(["dataBase64": .string(content.base64EncodedString())]))
     let result = await Self.run(
-      ["download", "--wait", "--tab", "t1", "--save-as", path, "--profile", "Sample"],
+      ["download", "--wait", "--save-as", path, "--profile", "Sample"],
       answer: answer)
 
     #expect(result.code == .ok)

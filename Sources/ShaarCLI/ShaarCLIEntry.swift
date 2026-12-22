@@ -200,7 +200,7 @@ public struct ShaarCLIRunner: Sendable {
     }
 
     var stdinValue: String?
-    if case .fill(_, _, _, .stdin, _) = invocation.command {
+    if case .fill(_, _, _, .stdin) = invocation.command {
       let stdinDeadline = ContinuousClock.now.advanced(
         by: invocation.global.timeout ?? ShaarSocketClient.defaultTimeout)
       do {
@@ -501,7 +501,7 @@ public struct ShaarCLIRunner: Sendable {
       }
 
     switch invocation.command {
-    case .wait(_, _, _, _, _, _, let waitTimeout):
+    case .wait(_, _, let waitTimeout):
       let base = waitTimeout ?? invocation.global.timeout ?? defaultBase
       return base + serverWaitTransportMargin
     case .open, .click, .download(.wait):
@@ -514,9 +514,9 @@ public struct ShaarCLIRunner: Sendable {
 
   private func targetOutputPath(for command: CLICommand) -> String? {
     switch command {
-    case .screenshot(_, let outPath, _, _, _, _, _, _):
+    case .screenshot(_, let outPath, _):
       return outPath
-    case .download(.wait(_, let saveAs)):
+    case .download(.get(_, let saveAs)), .download(.wait(let saveAs)):
       return saveAs
     default:
       return nil
@@ -528,24 +528,17 @@ public struct ShaarCLIRunner: Sendable {
     with canonicalPath: String
   ) -> CLIParsedInvocation {
     switch invocation.command {
-    case .screenshot(
-      let tabId, .some, let fullPage, let ref, let snapshotGen, let format, let quality,
-      let inline):
+    case .screenshot(let tabId, .some, let fullPage):
       return CLIParsedInvocation(
         global: invocation.global,
-        command: .screenshot(
-          tabId: tabId,
-          outPath: canonicalPath,
-          fullPage: fullPage,
-          ref: ref,
-          snapshotGen: snapshotGen,
-          format: format,
-          quality: quality,
-          inline: inline))
-    case .download(.wait(let tabId, .some)):
+        command: .screenshot(tabId: tabId, outPath: canonicalPath, fullPage: fullPage))
+    case .download(.get(let downloadId, .some)):
       return CLIParsedInvocation(
         global: invocation.global,
-        command: .download(.wait(tabId: tabId, saveAs: canonicalPath)))
+        command: .download(.get(downloadId: downloadId, saveAs: canonicalPath)))
+    case .download(.wait(.some)):
+      return CLIParsedInvocation(
+        global: invocation.global, command: .download(.wait(saveAs: canonicalPath)))
     default:
       return invocation
     }
@@ -565,7 +558,7 @@ public struct ShaarCLIRunner: Sendable {
     resolvedOutputPath: String?
   ) throws -> AgentRPCResponse {
     guard response.ok,
-      case .screenshot(_, let rawOutPath?, _, _, _, _, _, let inline) = command
+      case .screenshot(_, let rawOutPath?, _) = command
     else {
       return response
     }
@@ -581,7 +574,7 @@ public struct ShaarCLIRunner: Sendable {
 
     // Inspect both `response.untrusted` and `response.data` for the screenshot base64 payload,
     // failing closed on invalid values in either envelope (no fallthrough) and stripping all
-    // matching keys across both envelopes when `--inline` is not requested.
+    // matching keys across both envelopes.
     var decodedImage: Data?
 
     if case .object(let untrustedDict) = untrustedValue {
@@ -611,16 +604,14 @@ public struct ShaarCLIRunner: Sendable {
       throw CLIScreenshotMaterializationError.missingOrInvalidBase64
     }
 
-    if !inline {
-      if case .object(var untrustedDict) = untrustedValue {
-        for key in Self.screenshotBase64Keys {
-          untrustedDict.removeValue(forKey: key)
-        }
-        untrustedValue = untrustedDict.isEmpty ? nil : .object(untrustedDict)
-      }
+    if case .object(var untrustedDict) = untrustedValue {
       for key in Self.screenshotBase64Keys {
-        dataDict.removeValue(forKey: key)
+        untrustedDict.removeValue(forKey: key)
       }
+      untrustedValue = untrustedDict.isEmpty ? nil : .object(untrustedDict)
+    }
+    for key in Self.screenshotBase64Keys {
+      dataDict.removeValue(forKey: key)
     }
 
     try fileWriter(imageBytes, outPath)
@@ -774,7 +765,7 @@ public struct ShaarCLIRunner: Sendable {
     resolvedOutputPath: String?
   ) throws -> AgentRPCResponse {
     guard response.ok,
-      case .download(.wait(_, let rawSaveAs?)) = command
+      let rawSaveAs = targetOutputPath(for: command), case .download = command
     else {
       return response
     }

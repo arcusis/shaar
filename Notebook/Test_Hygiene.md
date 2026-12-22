@@ -5,7 +5,7 @@ Part of [#3854](https://github.com/arcusis/shaar/issues/3854). Tests that cannot
 Unit stage (`scripts/ci-stage.py`, `test_commands`) runs three Swift passes, each with its own report prefix and coverage profile, merged afterwards:
 
 - `tests` runs Swift Testing in parallel (XCTest stays sequential) and skips the isolated focus test, the serial timing tests and every test whose name contains `Benchmark`.
-- `isolated-focus` runs the SwiftUI first-responder test in its own process.
+- `isolated-focus` runs the SwiftUI first-responder test in its own process, and the commit hook does the same. All windows of a process share one text field editor, and `WindowTextFieldFocusAnchor` takes the keyboard back only in the key window. The window in this test is never key, so next to `TextFieldFocusHandoffTests` it failed every time, with 40 turns of waiting and with 400 ([#4115](https://github.com/arcusis/shaar/issues/4115)).
 - `serial-timing` runs `SERIAL_TIMING_TESTS` alone. They compare two wall-clock timings, so other tests must not share the machine. The pass sets `SPEEDUP_BENCHMARK=1`, so the ratio assertions run only there (`BrowserTestEnvironment.assertsSpeedupRatios`). Each pass with an expected case list fails if it did not run exactly those cases once. A new timing-ratio test belongs in that tuple.
 
 Benchmarks only print timings. Run them with `swift test --filter Benchmark`; add `SPEEDUP_BENCHMARK=1` to assert their speedup ratios; every wall-clock ratio assertion sits behind that flag. The sanitizer stage still runs `--no-parallel`.

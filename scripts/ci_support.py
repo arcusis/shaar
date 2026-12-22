@@ -23,6 +23,9 @@ STALLED_STATUS = 124
 STALL_DRAIN_SECONDS = 10
 # Local Python test runs (fast gates and hooks) run test directories in parallel; the CI job stays serial.
 LOCAL_PYTHON_TEST_JOBS = ("--jobs", "4")
+# This test runs in its own process. All windows of a process share one text field editor, so another
+# focus test takes the keyboard from its window, and a window that is never key cannot take it back.
+ISOLATED_FOCUS_TEST = "BrowserWindowSidebarTests.openingPaneCommandMakesSearchFieldFirstResponderOffscreen"
 
 
 SWIFT_SOURCE_ROOTS = ("Sources", "Tests/TestSupport")

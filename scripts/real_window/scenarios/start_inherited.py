@@ -187,7 +187,7 @@ CASES: dict[str, Callable[[Case], None]] = {
     "start with open after quitting": with_new_profile(opened_again),
     "start from a shell with a pipe and a file": with_new_profile(from_a_shell),
     "start with sockets": with_new_profile(with_sockets),
-    "control: a program that keeps its sockets": control,
+    "program that keeps its sockets": control,
 }
 
 

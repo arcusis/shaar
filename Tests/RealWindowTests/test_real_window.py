@@ -34,12 +34,39 @@ from scenarios import (clear_history, clear_site_data, departures, dialogs, loca
                        space_that_closes, upgrade_retention)
 
 
+def case_names(tree):
+    """The texts that a scenario builds its case names from: keys of a dictionary, and what a Case is made with."""
+    for node in ast.walk(tree):
+        named = []
+        if isinstance(node, ast.Dict):
+            named = [key for key in node.keys if key]
+        elif isinstance(node, ast.DictComp):
+            named = [node.key]
+        elif isinstance(node, ast.Call) and getattr(node.func, "id", "").endswith("Case"):
+            named = node.args
+        for part in (part for item in named for part in ast.walk(item)):
+            if isinstance(part, ast.Constant) and isinstance(part.value, str):
+                yield part.value
+
+
 class ScenarioListTests(unittest.TestCase):
     def test_every_scenario_file_has_a_run_function(self):
         for name in runner.available_scenarios():
             with self.subTest(scenario=name):
                 text = (runner.SCENARIOS / f"{name}.py").read_text(encoding="utf-8")
                 self.assertIn("def run(browser: Browser, evidence: Evidence) -> None:", text)
+
+    def test_no_case_has_a_name_that_an_artifact_path_refuses(self):
+        """Every case has a folder of its own, and one such name keeps all pictures of its job from being uploaded."""
+        refused = set('":<>|*?\r\n')
+        checked = 0
+        for name in runner.available_scenarios():
+            tree = ast.parse((runner.SCENARIOS / f"{name}.py").read_text(encoding="utf-8"))
+            for text in case_names(tree):
+                checked += 1
+                with self.subTest(scenario=name, case=text):
+                    self.assertFalse(refused & set(text))
+        self.assertGreater(checked, 200)
 
     def test_full_run_splits_into_ordered_shards(self):
         available = set(runner.available_scenarios())

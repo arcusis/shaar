@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<!-- Three printed pages, each with words that appear nowhere else. The font is a plain TrueType
+     font: macOS turns the system font into shapes in every PDF that it redraws, and loses the text. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Harbour print test</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 16px; background: #dfe6ee; font: 16px Arial, sans-serif; }
+  section { break-after: page; }
+  section:last-of-type { break-after: auto; }
+  @media print { #controls { display: none; } }
+  @media screen { .paper { color: #567; } }
+</style>
+<div id="controls"><button id="print" type="button">Button that prints</button></div>
+<section><h1>First sheet: lighthouse</h1><p>The kestrel waits by the harbour wall.</p></section>
+<section><h1>Second sheet: breakwater</h1><p>Ten ropes and a lantern.</p></section>
+<section><h1>Third sheet: driftwood</h1><p>The last line of the page is a cormorant.</p></section>
+<script src="/report.js"></script>
+<script>
+  document.getElementById('print').addEventListener('click', () => {
+    print();
+    report('print-returned');
+  });
+  for (const type of ['beforeprint', 'afterprint']) addEventListener(type, () => report(type));
+</script>
+</html>

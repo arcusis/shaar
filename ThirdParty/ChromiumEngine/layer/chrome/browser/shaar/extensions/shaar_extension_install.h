@@ -43,7 +43,8 @@ UnpackedFolderStatus InspectUnpackedFolder(const base::FilePath& path,
 // Prompt types the app can show. Anything else is declined.
 std::optional<std::string_view> InstallPromptEventType(int prompt_type);
 
-// Why the engine ended an install prompt without an answer from the app.
+// Why the engine ended an install without an answer from the app, or against
+// it. The last four come after the person accepted.
 enum class InstallDecline {
   kNoCallback,
   kEngineNotReady,
@@ -54,6 +55,10 @@ enum class InstallDecline {
   kSerializationFailed,
   kEventNotDelivered,
   kTimedOut,
+  kPageChanged,
+  kDeveloperModeOff,
+  kFolderChanged,
+  kLoadFailed,
 };
 
 // The fixed text used in the log and in the `installDeclined` event.
@@ -72,6 +77,14 @@ struct InstallPromptFacts {
 std::optional<InstallDecline> CheckInstallPrompt(
     const InstallPromptFacts& facts);
 
+// Why an accepted folder cannot be loaded, or nullopt. `resolved` receives the
+// real directory. The manifest must still be the one the person was asked about.
+std::optional<InstallDecline> CheckAcceptedFolder(
+    bool developer_mode,
+    const base::FilePath& path,
+    std::string_view manifest_sha256,
+    base::FilePath* resolved);
+
 struct DeclinedInstall {
   // Without a tab no window owns the request, so it is only logged.
   std::optional<windows_tabs::SelectedRegularTab> tab;
@@ -81,7 +94,7 @@ struct DeclinedInstall {
   bool user_gesture = false;
 };
 
-// Every install prompt the engine ends on its own goes through here: it logs
+// Every install the engine ends on its own goes through here: it logs
 // the reason, cancels the request in Chromium and tells the app.
 void DeclineInstall(InstallDecline reason,
                     DeclinedInstall declined,

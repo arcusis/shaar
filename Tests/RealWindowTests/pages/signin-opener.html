@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<!-- Opener page for cross-origin sign-in popup tests (#3974). -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Sign-in Opener</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 20px; background: rgb(223, 230, 238); font: 16px system-ui; }
+  button, input { display: block; width: 260px; height: 36px; margin: 10px 0; font: 16px system-ui; }
+</style>
+<h1 id="title">Sign-in opener</h1>
+<input id="opener-field" type="text" autocomplete="off" placeholder="Opener input">
+<button id="open-signin" type="button">Sign in popup</button>
+<button id="open-noopener" type="button">Noopener popup</button>
+<p id="status">Waiting</p>
+<script src="/report.js"></script>
+<script>
+  const params = new URLSearchParams(location.search);
+  const popupOrigin = params.get('popupOrigin') || location.origin;
+  const openerField = document.getElementById('opener-field');
+  const status = document.getElementById('status');
+
+  openerField.addEventListener('input', () => {
+    report('field-input', { value: openerField.value });
+  });
+  openerField.addEventListener('focus', () => {
+    report('field-focus', { value: openerField.value });
+  });
+
+  window.addEventListener('focus', () => {
+    openerField.focus({ preventScroll: true });
+    report('window-focus', { activeId: document.activeElement && document.activeElement.id });
+  });
+
+  window.addEventListener('message', event => {
+    status.textContent = JSON.stringify({ origin: event.origin, data: event.data });
+    openerField.focus({ preventScroll: true });
+    report('postmessage', {
+      origin: event.origin,
+      data: event.data,
+      hasSource: Boolean(event.source),
+    });
+  });
+
+  document.getElementById('open-signin').addEventListener('click', () => {
+    const target = popupOrigin + '/signin-popup.html?name=signin-popup&openerOrigin='
+      + encodeURIComponent(location.origin);
+    const win = window.open(target, 'shaar_signin', 'width=460,height=520,left=180,top=120');
+    report('popup-opened', { opened: Boolean(win), popupOrigin });
+  });
+
+  document.getElementById('open-noopener').addEventListener('click', () => {
+    const target = popupOrigin + '/signin-popup.html?name=noopener-popup&openerOrigin='
+      + encodeURIComponent(location.origin);
+    const win = window.open(target, '_blank', 'width=460,height=520,noopener');
+    report('noopener-opened', { opened: Boolean(win), popupOrigin });
+  });
+</script>
+</html>

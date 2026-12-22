@@ -87,6 +87,7 @@ class BundleAppTests(unittest.TestCase):
         self.binary_dir = self.root / "swift-bin"
         self.binary_dir.mkdir()
         (self.binary_dir / "ArcusisBrowser").write_text("stub binary")
+        (self.binary_dir / "shaar").write_text("stub cli")
         (self.binary_dir / "ShaarVerification").write_text(
             "stub ShaarVerification EngineProbe --engine-probe ShaarBrowsingEdgeProbe --browsing-edge-probe"
         )
@@ -153,6 +154,10 @@ class BundleAppTests(unittest.TestCase):
         self._tool(
             "codesign",
             "if [[ $# -eq 5 && $1 == --force && $2 == --timestamp=none && $3 == --sign && $4 == - ]] || "
+            "[[ $# -eq 7 && $1 == --force && $2 == --timestamp=none && $3 == --sign && $4 == - && "
+            "$5 == --identifier && ( $6 == com.arcusis.browser.cli || "
+            "$6 == com.arcusis.browser.engine-preview.cli || "
+            "$6 == com.arcusis.browser.verification.cli ) ]] || "
             "[[ $# -eq 4 && $1 == --verify && $2 == --deep && $3 == --strict ]]; then\n"
             "  printf 'codesign %s\\n' \"$*\" >> \"$BUNDLE_TEST_LOG\"\n"
             "else printf 'unexpected codesign arguments\\n' >&2; exit 97; fi\n",
@@ -196,6 +201,10 @@ class BundleAppTests(unittest.TestCase):
             capture_output=True,
             text=True,
         )
+
+    def _bundle_the_tool(self):
+        config = self.root / "scripts" / "release-config.sh"
+        config.write_text(re.sub(r"SHAAR_BUNDLE_TOOL=\w+", "SHAAR_BUNDLE_TOOL=true", config.read_text()))
 
     def _log(self):
         return self.log.read_text() if self.log.exists() else ""
@@ -348,6 +357,7 @@ class BundleAppTests(unittest.TestCase):
         return dict(self.env, SHAAR_DISTRIBUTION="appstore")
 
     def test_app_store_bundle_has_no_sparkle_and_no_update_keys(self):
+        self._bundle_the_tool()
         for args, app_path in (
             ((), "build/Shaar Shell App Store.app"),
             (("--with-engine",), "build/Shaar App Store.app"),
@@ -370,6 +380,116 @@ class BundleAppTests(unittest.TestCase):
                 self.assertNotIn("sparkle", "".join(
                     line for line in self._log().splitlines(keepends=True)
                     if line.startswith("ditto")).lower())
+                self.assertFalse((app / "Contents/MacOS/shaar").exists())
+                self.assertNotIn("--product shaar", self._log())
+                self.log.unlink(missing_ok=True)
+
+    def test_developer_id_bundles_stage_strip_and_sign_shaar_cli_before_app(self):
+        self._bundle_the_tool()
+        cases = (
+            ((), "build/Shaar Shell.app", "com.arcusis.browser.cli"),
+            (("--with-engine",), "build/Shaar.app", "com.arcusis.browser.cli"),
+            (
+                ("--with-engine", "--preview-shaar-engine"),
+                "build/Shaar Engine Preview.app",
+                "com.arcusis.browser.engine-preview.cli",
+            ),
+        )
+        for args, app_path, cli_id in cases:
+            with self.subTest(args=args):
+                self.log.unlink(missing_ok=True)
+                result = self._run(*args)
+
+                self.assertEqual(result.returncode, 0, result.stderr)
+                cli = self.root / app_path / "Contents/MacOS/shaar"
+                self.assertTrue(cli.is_file())
+                self.assertEqual(cli.read_text(), "stub cli")
+                log = self._log()
+                self.assertIn("--product shaar\n", log)
+                strip_cli = (
+                    f"install_name_tool -delete_rpath {self.binary_dir}/PackageFrameworks "
+                    f"{app_path}/Contents/MacOS/shaar\n"
+                )
+                sign_cli = (
+                    "codesign --force --timestamp=none --sign - "
+                    f"--identifier {cli_id} {app_path}/Contents/MacOS/shaar\n"
+                )
+                sign_app = f"codesign --force --timestamp=none --sign - {app_path}\n"
+                verify_app = f"codesign --verify --deep --strict {app_path}\n"
+                self.assertIn(strip_cli, log)
+                self.assertIn(sign_cli, log)
+                self.assertIn(sign_app, log)
+                self.assertLess(log.index(strip_cli), log.index(sign_cli))
+                self.assertLess(log.index(sign_cli), log.index(sign_app))
+                self.assertLess(log.index(sign_app), log.index(verify_app))
+
+    def test_the_tool_stays_out_and_the_environment_cannot_add_it(self):
+        config = self.root / "scripts" / "release-config.sh"
+        config.write_text(re.sub(r"SHAAR_BUNDLE_TOOL=\w+", "SHAAR_BUNDLE_TOOL=false", config.read_text()))
+        result = self._run("--with-engine", env=dict(self.env, SHAAR_BUNDLE_TOOL="true"))
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.root / "build/Shaar.app/Contents/MacOS/shaar").exists())
+        self.assertNotIn("shaar\n", self._log())
+
+    def test_strip_package_rpath_skips_install_name_tool_when_rpath_is_absent(self):
+        self._bundle_the_tool()
+        self._tool("otool", "printf '         path @executable_path/../Frameworks (offset 12)\\n'\n")
+        result = self._run("--with-engine")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        log = self._log()
+        self.assertNotIn("install_name_tool", log)
+        sign_cli = (
+            "codesign --force --timestamp=none --sign - "
+            "--identifier com.arcusis.browser.cli build/Shaar.app/Contents/MacOS/shaar\n"
+        )
+        sign_app = "codesign --force --timestamp=none --sign - build/Shaar.app\n"
+        self.assertIn(sign_cli, log)
+        self.assertLess(log.index(sign_cli), log.index(sign_app))
+
+    def test_app_store_cli_guard_rejects_dangling_symlink_and_case_variant(self):
+        source = SCRIPT.read_text()
+        start = source.index('if $app_store && { [[ -e "$app/Contents/MacOS/shaar"')
+        end = source.index("if $bundle_cli; then\n  # Sign sibling")
+        guard = source[start:end]
+
+        app = self.root / "Guarded.app"
+        macos = app / "Contents/MacOS"
+        macos.mkdir(parents=True)
+        (macos / "ArcusisBrowser").write_text("stub binary")
+
+        clean = subprocess.run(
+            ["bash", "-c", "set -euo pipefail\napp_store=true\napp=$1\n" + guard, "cli-guard", str(app)],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(clean.returncode, 0, clean.stderr)
+
+        for name, make in (
+            ("shaar", lambda path: path.symlink_to(self.root / "missing-target")),
+            ("Shaar", lambda path: path.write_text("stub cli")),
+        ):
+            with self.subTest(name=name):
+                planted = macos / name
+                make(planted)
+                try:
+                    rejected = subprocess.run(
+                        ["bash", "-c", "set -euo pipefail\napp_store=true\napp=$1\n" + guard, "cli-guard", str(app)],
+                        capture_output=True, text=True,
+                    )
+                    self.assertNotEqual(rejected.returncode, 0)
+                    self.assertIn("must not contain the shaar CLI", rejected.stderr)
+                finally:
+                    planted.unlink()
+
+    def test_shipping_bundle_rejects_cli_with_verification_code(self):
+        self._bundle_the_tool()
+        (self.binary_dir / "shaar").write_text("stub cli --engine-probe")
+        result = self._run("--with-engine")
+
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("Verification code found", result.stderr)
+        self.assertNotIn("codesign", self._log())
 
     def test_app_store_build_is_isolated_and_keeps_the_lockfile(self):
         result = self._run("--with-engine", env=self._app_store_environment())
@@ -700,6 +820,7 @@ class BundleAppTests(unittest.TestCase):
         self.assertNotIn("codesign", self._log())
 
     def test_verification_builds_separate_testable_harness_bundle(self):
+        self._bundle_the_tool()
         result = self._run("--with-engine", "--verification")
 
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -722,10 +843,44 @@ class BundleAppTests(unittest.TestCase):
         self.assertNotEqual(plist["CFBundleIdentifier"], config.bundle_identifier)
         self.assertTrue((self.root / "build/Shaar Verification.app/Contents/MacOS/ShaarVerification").is_file())
         self.assertFalse((self.root / "build/Shaar Verification.app/Contents/MacOS/ArcusisBrowser").exists())
+        self.assertTrue((self.root / "build/Shaar Verification.app/Contents/MacOS/shaar").is_file())
+        self.assertEqual(
+            (self.root / "build/Shaar Verification.app/Contents/MacOS/shaar").read_text(),
+            "stub cli",
+        )
+        log = self._log()
+        self.assertIn(
+            "swift build --manifest-cache none --scratch-path build/swiftpm/verification -c release "
+            "--product shaar\n",
+            log,
+        )
+        self.assertIn(
+            "SHAAR_PACKAGE_VERIFICATION_BUILD=0 swift_build --product shaar",
+            SCRIPT.read_text(),
+        )
+        sign_cli = (
+            "codesign --force --timestamp=none --sign - "
+            "--identifier com.arcusis.browser.verification.cli "
+            "build/Shaar Verification.app/Contents/MacOS/shaar\n"
+        )
+        sign_app = "codesign --force --timestamp=none --sign - build/Shaar Verification.app\n"
+        self.assertIn(sign_cli, log)
+        self.assertIn(sign_app, log)
+        self.assertLess(log.index(sign_cli), log.index(sign_app))
         self.assertTrue(
             (self.root / "build/Shaar Verification.app/Contents/Frameworks/Chromium Framework.framework").is_dir()
         )
         self.assertFalse((self.root / "build/Shaar.app").exists())
+
+    def test_app_store_verification_bundle_still_excludes_shaar_cli(self):
+        self._bundle_the_tool()
+        result = self._run("--with-engine", "--verification", env=self._app_store_environment())
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        app = self.root / "build/Shaar Verification App Store.app"
+        self.assertTrue((app / "Contents/MacOS/ShaarVerification").is_file())
+        self.assertFalse((app / "Contents/MacOS/shaar").exists())
+        self.assertNotIn("--product shaar", self._log())
 
     def test_shaar_test_engine_is_verification_only_and_selected_explicitly(self):
         environment = {**self.env, "SHAAR_TEST_SHAAR_ENGINE": "1"}

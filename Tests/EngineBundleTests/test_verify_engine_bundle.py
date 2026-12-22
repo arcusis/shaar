@@ -115,6 +115,7 @@ class EngineBundleVerifierTests(unittest.TestCase):
             "CFBundleIdentifier": verifier.APP_ID, "CFBundleExecutable": verifier.APP_EXECUTABLE,
         }))
         (contents / "MacOS/ArcusisBrowser").write_bytes(b"fixture executable")
+        (contents / "MacOS" / verifier.CLI_EXECUTABLE).write_bytes(b"fixture cli")
         self.helper_map = {}
         for name in verifier.STANDALONE_HELPERS:
             (self.helpers / name).write_bytes(b"standalone helper")
@@ -236,6 +237,8 @@ class EngineBundleVerifierTests(unittest.TestCase):
             identifier = verifier.APP_ID
         elif path == self.framework:
             identifier = verifier.FRAMEWORK_ID
+        elif path == self.app / "Contents/MacOS" / verifier.CLI_EXECUTABLE:
+            identifier = verifier.CLI_ID
         else:
             identifier = self.helper_map.get(path.name, path.name)
         digest = hashlib.sha1(path.name.encode()).hexdigest()
@@ -558,7 +561,7 @@ class EngineBundleVerifierTests(unittest.TestCase):
         self.assertTrue(first["bundleIdentityVerified"])
         self.assertTrue(first["payloadMatch"])
         self.assertEqual(first["signatureKind"], "adhoc")
-        self.assertEqual(len(first["signatureIdentitiesSha256"]), 13)
+        self.assertEqual(len(first["signatureIdentitiesSha256"]), 14)
         self.assertFalse(first["sourceProvenanceVerified"])
         self.assertFalse(first["notarizationVerified"])
         self.assertFalse(first["releaseReady"])
@@ -678,7 +681,9 @@ class EngineBundleVerifierTests(unittest.TestCase):
                 return 0, b""
             path = Path(argv[-1])
             expected = (verifier.APP_ID if path == self.app else
-                        verifier.FRAMEWORK_ID if path == self.framework else self.helper_map.get(path.name, path.name))
+                        verifier.FRAMEWORK_ID if path == self.framework else
+                        verifier.CLI_ID if path == self.app / "Contents/MacOS" / verifier.CLI_EXECUTABLE else
+                        self.helper_map.get(path.name, path.name))
             details = valid.replace(b"Identifier=com.arcusis.browser", f"Identifier={expected}".encode())
             return 0, details + f'\ndesignated => identifier "{expected}"\n'.encode()
         with patch.object(verifier, "_bounded_run", side_effect=result):
@@ -689,6 +694,46 @@ class EngineBundleVerifierTests(unittest.TestCase):
         with patch.object(verifier, "_bounded_run", side_effect=lambda argv:
                           (0, b"" if "--verify" in argv else invalid)):
             self.assertEqual(verifier.verify(self.repo, self.app, self.archive)["reason"], "signature_data_unrecognized")
+
+    def test_bundled_cli_requires_exact_identifier_uniform_signer_and_regular_file(self):
+        cli = self.app / "Contents/MacOS" / verifier.CLI_EXECUTABLE
+
+        passed = self.verify()
+        self.assertEqual(passed["verification"], "passed", passed)
+        self.assertEqual(len(passed["signatureIdentitiesSha256"]), 14)
+        self.assertIn(f"{verifier.CLI_ID}:{verifier.CLI_EXECUTABLE}", passed["signatureIdentitiesSha256"])
+
+        def wrong_id(argv):
+            if "--verify" not in argv and Path(argv[-1]) == cli:
+                digest = hashlib.sha1(b"shaar").hexdigest()
+                return 0, f"Identifier=shaar-deadbeef\nSignature=adhoc\nTeamIdentifier=not set\nCDHash={digest}\n".encode()
+            return self._codesign_result(argv)
+
+        with patch.object(verifier, "_bounded_run", side_effect=wrong_id):
+            self.assertEqual(verifier.verify(self.repo, self.app, self.archive)["reason"], "signature_identifier_mismatch")
+
+        def foreign_signer(argv):
+            if "--verify" not in argv and Path(argv[-1]) == cli:
+                return 0, (
+                    f"Identifier={verifier.CLI_ID}\nTeamIdentifier=ABCDE12345\n"
+                    "Authority=Developer ID Application: Example Corp (ABCDE12345)\n"
+                    "Authority=Developer ID Certification Authority\nAuthority=Apple Root CA\n"
+                    "CDHash=" + "b" * 40 + "\n"
+                ).encode()
+            return self._codesign_result(argv)
+
+        with patch.object(verifier, "_bounded_run", side_effect=foreign_signer):
+            self.assertEqual(verifier.verify(self.repo, self.app, self.archive)["reason"], "signature_identity_mismatch")
+
+        cli.unlink()
+        cli.symlink_to("ArcusisBrowser")
+        self.assertEqual(self.verify()["reason"], "input_not_supported")
+
+    def test_an_app_without_the_tool_passes(self):
+        (self.app / "Contents/MacOS" / verifier.CLI_EXECUTABLE).unlink()
+        passed = self.verify()
+        self.assertEqual(passed["verification"], "passed", passed)
+        self.assertEqual(len(passed["signatureIdentitiesSha256"]), 13)
 
     def test_report_is_private_atomic_and_replaces_stale_pass(self):
         report = self.root / "report.json"

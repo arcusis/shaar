@@ -59,6 +59,10 @@ final class BrowserStore {
   var permissionFrameOrigins: [UUID: URL] = [:]
   var privatePage: PrivatePageSession?
   var splitTabRecency: [UUID] = []
+  /// The last press on a Split View pane, which may still wait to select it. A new one replaces it.
+  @ObservationIgnored weak var splitPanePress: MouseReleaseWait? {
+    didSet { if oldValue !== splitPanePress { oldValue?.cancel() } }
+  }
   var pendingSplitPlacement: SplitPlacement?
   var sidebarDrag: SidebarTransfer?
   var tabDrag: TabDrag?

@@ -118,11 +118,12 @@ public enum CLICommand: Equatable, Sendable {
   case screenshot(tabId: String, outPath: String?, fullPage: Bool)
   case download(CLIDownloadAction)
   case close(tabId: String, force: Bool)
+  case mcp(readOnly: Bool)
 
   /// Whether this subcommand operates on a specific browser profile and requires `--profile`.
   public var requiresProfile: Bool {
     switch self {
-    case .help, .version, .status, .profiles:
+    case .help, .version, .status, .profiles, .mcp:
       return false
     case .tabs, .windows, .open, .snapshot, .click, .fill, .press, .scroll, .wait, .upload,
       .screenshot, .download, .close:

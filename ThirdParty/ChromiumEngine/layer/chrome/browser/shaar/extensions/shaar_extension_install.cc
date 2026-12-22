@@ -223,19 +223,25 @@ void AcceptDialog(PendingInstall pending) {
           result));
 }
 
-void DeclinePending(std::string request_id, InstallDecline reason) {
-  auto found = Pending().find(request_id);
-  if (found == Pending().end())
-    return;
-  PendingInstall pending = std::move(found->second);
-  Pending().erase(found);
+DeclinedInstall DeclinedRequest(std::string request_id,
+                                const PendingInstall& pending) {
   DeclinedInstall declined;
   declined.tab = windows_tabs::SelectedRegularTab{
       pending.engine,    pending.window, pending.tab, pending.profile_id,
       pending.window_id, pending.tab_id};
   declined.request_id = std::move(request_id);
   declined.user_gesture = pending.user_gesture;
-  DeclineInstall(reason, std::move(declined), std::move(pending.done));
+  return declined;
+}
+
+void DeclinePending(std::string request_id, InstallDecline reason) {
+  auto found = Pending().find(request_id);
+  if (found == Pending().end())
+    return;
+  PendingInstall pending = std::move(found->second);
+  Pending().erase(found);
+  DeclineInstall(reason, DeclinedRequest(std::move(request_id), pending),
+                 std::move(pending.done));
 }
 
 void AddPending(const std::string& request_id, PendingInstall pending) {
@@ -410,17 +416,28 @@ bool DeveloperModeEnabled(Profile* profile) {
   return prefs->GetBoolean(prefs::kExtensionsUIDeveloperMode);
 }
 
-void StartUnpackedLoad(Profile* profile, const base::FilePath& path) {
+// Chromium's error text is dropped: it can contain the path of the folder.
+void OnUnpackedLoaded(DeclinedInstall request,
+                      scoped_refptr<extensions::UnpackedInstaller>,
+                      const extensions::Extension* extension,
+                      const base::FilePath&,
+                      const std::u16string&) {
+  if (!extension)
+    DeclineInstall(InstallDecline::kLoadFailed, std::move(request), {});
+}
+
+void StartUnpackedLoad(Profile* profile,
+                       const base::FilePath& path,
+                       DeclinedInstall request) {
   scoped_refptr<extensions::UnpackedInstaller> installer =
       extensions::UnpackedInstaller::Create(profile);
-  if (!installer)
+  if (!installer) {
+    DeclineInstall(InstallDecline::kLoadFailed, std::move(request), {});
     return;
+  }
   installer->set_be_noisy_on_failure(false);
   installer->set_completion_callback(
-      base::BindOnce([](scoped_refptr<extensions::UnpackedInstaller>,
-                        const extensions::Extension*, const base::FilePath&,
-                        const std::u16string&) {},
-                     installer));
+      base::BindOnce(&OnUnpackedLoaded, std::move(request), installer));
   installer->Load(path);
 }
 
@@ -492,6 +509,14 @@ std::string_view InstallDeclineReason(InstallDecline reason) {
       return "eventNotDelivered";
     case InstallDecline::kTimedOut:
       return "timedOut";
+    case InstallDecline::kPageChanged:
+      return "pageChanged";
+    case InstallDecline::kDeveloperModeOff:
+      return "developerModeOff";
+    case InstallDecline::kFolderChanged:
+      return "folderChanged";
+    case InstallDecline::kLoadFailed:
+      return "loadFailed";
   }
 }
 
@@ -509,6 +534,22 @@ std::optional<InstallDecline> CheckInstallPrompt(
     return InstallDecline::kPageNotAllowed;
   if (facts.pending_count >= kMaxPendingInstalls)
     return InstallDecline::kTooManyPending;
+  return std::nullopt;
+}
+
+std::optional<InstallDecline> CheckAcceptedFolder(
+    bool developer_mode,
+    const base::FilePath& path,
+    std::string_view manifest_sha256,
+    base::FilePath* resolved) {
+  if (!developer_mode)
+    return InstallDecline::kDeveloperModeOff;
+  if (InspectUnpackedFolder(path, resolved) != UnpackedFolderStatus::kOk)
+    return InstallDecline::kFolderChanged;
+  const auto manifest = ReadManifest(resolved->AppendASCII("manifest.json"));
+  if (!manifest ||
+      crypto::SHA256HashString(manifest->contents) != manifest_sha256)
+    return InstallDecline::kFolderChanged;
   return std::nullopt;
 }
 
@@ -820,9 +861,28 @@ shaar_error_code ResolveInstallDecision(ShaarEngineContext* context,
   const bool same_tab = (!window || pending.window == window) &&
                         (!tab || pending.tab == tab) &&
                         profile_id == pending.profile_id;
-  const bool current = same_tab && RequestStillCurrent(context, pending);
-  if (!accepted || !current) {
+  if (!accepted) {
     Decline(std::move(pending.done));
+    Reply(reply, reply_context, abi_request, SHAAR_OK,
+          "{\"schemaVersion\":1,\"installed\":false}");
+    return SHAAR_OK;
+  }
+  DeclinedInstall request =
+      DeclinedRequest(std::string(request_id), pending);
+  // The person has just accepted, whoever started the request.
+  request.user_gesture = true;
+  base::FilePath unpacked;
+  std::optional<InstallDecline> problem;
+  if (!same_tab || !RequestStillCurrent(context, pending)) {
+    problem = InstallDecline::kPageChanged;
+  } else if (pending.kind == PendingInstall::Kind::kUnpacked) {
+    problem =
+        CheckAcceptedFolder(DeveloperModeEnabled(profile),
+                            pending.unpacked_path, pending.manifest_sha256,
+                            &unpacked);
+  }
+  if (problem) {
+    DeclineInstall(*problem, std::move(request), std::move(pending.done));
     Reply(reply, reply_context, abi_request, SHAAR_OK,
           "{\"schemaVersion\":1,\"installed\":false}");
     return SHAAR_OK;
@@ -833,24 +893,7 @@ shaar_error_code ResolveInstallDecision(ShaarEngineContext* context,
           "{\"schemaVersion\":1,\"installed\":true}");
     return SHAAR_OK;
   }
-  base::FilePath unpacked;
-  if (!DeveloperModeEnabled(profile) ||
-      InspectUnpackedFolder(pending.unpacked_path, &unpacked) !=
-          UnpackedFolderStatus::kOk) {
-    Reply(reply, reply_context, abi_request, SHAAR_OK,
-          "{\"schemaVersion\":1,\"installed\":false}");
-    return SHAAR_OK;
-  }
-  const auto accepted_manifest =
-      ReadManifest(unpacked.AppendASCII("manifest.json"));
-  if (!accepted_manifest ||
-      crypto::SHA256HashString(accepted_manifest->contents) !=
-          pending.manifest_sha256) {
-    Reply(reply, reply_context, abi_request, SHAAR_OK,
-          "{\"schemaVersion\":1,\"installed\":false}");
-    return SHAAR_OK;
-  }
-  StartUnpackedLoad(profile, unpacked);
+  StartUnpackedLoad(profile, unpacked, std::move(request));
   Reply(reply, reply_context, abi_request, SHAAR_OK,
         "{\"schemaVersion\":1,\"installed\":true}");
   return SHAAR_OK;

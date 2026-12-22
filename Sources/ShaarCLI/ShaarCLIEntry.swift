@@ -93,14 +93,15 @@ public struct ShaarCLIRunner: Sendable {
   }
 
   private let environment: [String: String]
-  private let clientFactory: ClientFactory
+  let clientFactory: ClientFactory
   private let timedStdinReader: TimedStdinReader
-  private let stdoutWriter: StdoutWriter
-  private let stderrWriter: StderrWriter
-  private let pathCanonicalizer: PathCanonicalizer
+  let stdoutWriter: StdoutWriter
+  let stderrWriter: StderrWriter
+  let pathCanonicalizer: PathCanonicalizer
   private let fileWriter: FileWriter
-  private let downloadFileWriter: FileWriter
+  let downloadFileWriter: FileWriter
   private let filePathValidator: FilePathValidator?
+  private let mcpInput: Int32
 
   public init(
     environment: [String: String] = ProcessInfo.processInfo.environment,
@@ -119,7 +120,8 @@ public struct ShaarCLIRunner: Sendable {
     downloadFileWriter: @escaping FileWriter = { data, path in
       try SafeFileWriter.writeNewFile(data, to: path, applyQuarantine: true)
     },
-    filePathValidator: FilePathValidator? = nil
+    filePathValidator: FilePathValidator? = nil,
+    mcpInput: Int32 = STDIN_FILENO
   ) {
     self.environment = environment
     self.clientFactory = clientFactory
@@ -136,6 +138,7 @@ public struct ShaarCLIRunner: Sendable {
     self.fileWriter = fileWriter
     self.downloadFileWriter = downloadFileWriter
     self.filePathValidator = filePathValidator
+    self.mcpInput = mcpInput
   }
 
   /// Parses arguments, executes the requested command, writes JSON to stdout, and returns an exit code.
@@ -194,6 +197,11 @@ public struct ShaarCLIRunner: Sendable {
           AgentRPCError(code: .internalError, message: "Failed to encode version response."),
           pretty: pretty)
       }
+
+    case .mcp(let readOnly):
+      let exitCode = await serveMCP(
+        options: invocation.global, readOnly: readOnly, input: mcpInput)
+      return RunResult(output: Data(), exitCode: exitCode)
 
     default:
       break
@@ -686,7 +694,7 @@ public struct ShaarCLIRunner: Sendable {
   /// `response.untrusted` or `response.data` into `saveAs` with `downloadFileWriter`.
   /// Fails closed with `CLIDownloadMaterializationError.invalidBase64` on malformed or non-string
   /// base64 values in either envelope.
-  private static func materializeDownloadOutput(
+  static func materializeDownloadOutput(
     response: AgentRPCResponse,
     saveAs: String,
     downloadFileWriter: FileWriter

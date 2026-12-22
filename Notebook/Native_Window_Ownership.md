@@ -17,6 +17,16 @@ A `window.open` popup that names a size opens with a page of exactly that size. 
 
 `scripts/test-popup-windows.py` proves this and [[Automatic_Picture_In_Picture]]'s document window on a real engine, in hidden windows. Popups from private windows still open as a tab, and account sign-in popups keep their own fixed size.
 
+## New-window links (#4113)
+
+Shift-click on a link and Open Link in New Window reach Chromium's navigator as `NEW_WINDOW`, not through tab adoption. Through engine 70 Chromium made a tabbed browser window of its own for them. The app keeps those off the screen (`InstallHiddenBrowserWindowSuppressionGuard`), so the page loaded and ran where nobody could see or close it.
+
+- Patch `0202-shaar-new-window-links.patch` marks that request `engine_requested`, so it takes the same way as `chrome.windows.create`: `CreateEngineRequestedBrowser` asks the app for a "normal" window, which has the usual size and comes to the front. Without a user gesture or without a window from the app nothing opens and no page is loaded.
+- These clicks give the page no `window.opener`, as in Chromium. `FindOpenerContents` therefore also asks the tab strip which tab the link was in, and the new window opens in that tab's Space.
+- The window closes with its last page, like every window the engine requests, and Reopen Last Closed Window does not offer it.
+
+Behind it, `LifecycleObserver::OnBrowserCreated` looks at every browser window Chromium makes. If it is of a kind the app keeps off the screen (tabbed or web app) and no Shaar window owns it, it is closed with its pages and one log line, without the address. It waits two tasks, because Chromium's asynchronous `CreateBrowserWindow` hands the window to its caller in a task posted after its creation. Popup windows, such as an extension's `chrome.identity` sign-in, undocked developer tools and floating documents do appear on screen and stay.
+
 ## Mini window routing
 
 External links from command-line tools, MCP servers and other apps open in a Mini window. `MiniLinkRouter` (#3766) picks the destination Space in this order and falls back to the last active Space when none applies or the match is ambiguous:

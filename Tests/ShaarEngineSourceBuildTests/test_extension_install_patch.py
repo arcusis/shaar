@@ -32,6 +32,10 @@ DECLINE_REASONS = {
     "kSerializationFailed": "serializationFailed",
     "kEventNotDelivered": "eventNotDelivered",
     "kTimedOut": "timedOut",
+    "kPageChanged": "pageChanged",
+    "kDeveloperModeOff": "developerModeOff",
+    "kFolderChanged": "folderChanged",
+    "kLoadFailed": "loadFailed",
 }
 
 
@@ -71,6 +75,21 @@ class ExtensionInstallPatchTests(unittest.TestCase):
         self.assertEqual(prompt.count("return;"), 2)
         timeout = function_body(source, "void AddPending(")
         self.assertIn("&DeclinePending, request_id, InstallDecline::kTimedOut", timeout)
+
+    def test_no_accepted_install_ends_silently(self):
+        source = (LAYER / INSTALL_FILES[1]).read_text()
+        decision = function_body(source, "shaar_error_code ResolveInstallDecision(")
+        refused, accepted = decision.split("request.user_gesture = true;")
+        self.assertEqual(refused.count("Decline(std::move(pending.done))"), 1)
+        self.assertNotRegex(accepted, r"\bDecline\(")
+        self.assertEqual(accepted.count('\\"installed\\":false'), 1)
+        self.assertIn("DeclineInstall(*problem", accepted)
+        self.assertIn("StartUnpackedLoad(profile, unpacked, std::move(request))", accepted)
+        load = function_body(source, "void StartUnpackedLoad(")
+        self.assertIn("DeclineInstall(InstallDecline::kLoadFailed", load)
+        self.assertIn("&OnUnpackedLoaded, std::move(request)", load)
+        loaded = function_body(source, "void OnUnpackedLoaded(")
+        self.assertIn("DeclineInstall(InstallDecline::kLoadFailed", loaded)
 
     def test_decline_event_and_log_carry_no_page_or_extension_details(self):
         source = (LAYER / INSTALL_FILES[1]).read_text()

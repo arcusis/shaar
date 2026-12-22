@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<!-- Sends every chosen or dropped file to the server as it is. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Upload</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 16px; background: #dfe6ee; font: 16px system-ui; }
+  input { display: block; width: 360px; height: 40px; }
+  #card { width: 120px; height: 40px; margin: 8px 0; background: rgb(200, 50, 180); }
+  #drop { width: 360px; height: 160px; background: rgb(224, 96, 16); }
+</style>
+<input id="single" type="file">
+<input id="several" type="file" multiple>
+<div id="drop">Drop files here</div>
+<div id="card" draggable="true">Card to drag</div>
+<ul id="sent"></ul>
+<script src="/report.js"></script>
+<script>
+  const drop = document.getElementById('drop');
+  const send = async (batch, files) => {
+    for (const file of files) {
+      await fetch('/upload?' + new URLSearchParams({ batch, name: file.name }), { method: 'POST', body: file });
+      document.getElementById('sent').append(Object.assign(document.createElement('li'), {
+        textContent: `${batch}: ${file.name}, ${file.size} bytes`,
+      }));
+    }
+    report('sent', { batch, names: [...files].map(file => file.name) });
+  };
+  document.getElementById('card').addEventListener('dragstart', event =>
+    event.dataTransfer.setData('text/plain', 'card'));
+  for (const id of ['single', 'several']) {
+    const input = document.getElementById(id);
+    input.addEventListener('change', () => send(id, input.files));
+    input.addEventListener('cancel', () => report('chooser-cancelled', { id }));
+  }
+  drop.addEventListener('dragover', event => {
+    event.preventDefault();
+    report('dragover', { types: [...event.dataTransfer.types] });
+  });
+  drop.addEventListener('dragleave', () => report('dragleave'));
+  drop.addEventListener('drop', event => {
+    event.preventDefault();
+    report('drop', { trusted: event.isTrusted, files: event.dataTransfer.files.length });
+    if (!event.dataTransfer.files.length) return;
+    send(new URLSearchParams(location.search).get('batch'), event.dataTransfer.files);
+  });
+</script>
+</html>

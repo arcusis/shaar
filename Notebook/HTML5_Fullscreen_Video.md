@@ -48,6 +48,7 @@ When several displays share one macOS Space (`NSScreen.screensHaveSeparateSpaces
 - `HTMLFullscreenTests` covers chrome restore, selection changes during restore, split view and active-tab tracking.
 - `HTMLFullscreenTests` also repeats the window reports measured during a real transition: no picture-in-picture opens, however long the window stays covered after the transition, a later departure does open it, and the native exit after leaving a fullscreen video keeps it open.
 - `scripts/test-fullscreen.py` (runner `fullscreen`, see [[Engine_Test_Strategy]]) launches the hidden verification bundle four times against loopback pages. It runs in the engine shards when a fullscreen, picture-in-picture or shared engine path changes, and uploads its receipt.
+- The `fullscreen` and `public_sites` scenarios of [[Real_Window_Tests]] run the shipping app in a visible window, where macOS reports the real sequence. Hidden launches passed while visible ones still failed (#3955), so a change here needs a real-window run.
 
 ### The four launches
 
@@ -67,7 +68,7 @@ Against the code before `WindowPresence`, all six cases lose fullscreen, in thre
 
 ### Before the separate window can be on by default
 
-Hidden windows prove the decisions, not what macOS does. `separateFullscreenWindow` stays off until these scenarios pass in real windows on a hosted Mac (#3974). Use a site player, a plain `video` element and a player in a cross-origin iframe where that makes a difference.
+Hidden windows prove the decisions, not what macOS does. `separateFullscreenWindow` stays off until these scenarios pass in real windows on a hosted Mac (#3974). The scenario `own_fullscreen_window` of [[Real_Window_Tests]] covers 1 to 5 and 13, one key of 7, Command-L and Command-T of 8, the fullscreen browser window of 9, the split of 11 and quitting in 12. These passed with a test build of engine 71. Still open are 6 (macOS did not take two quick swipes), 10 and the rest of 7, 8, 9, 11 and 12, and also a real trackpad and a real streaming site. Use a site player, a plain `video` element and a player in a cross-origin iframe where that makes a difference.
 
 1. Enter and leave with the site's button, Escape, the green button and Command-W. The tab stays, the browser window keeps its frame and Space, and the playback time never stands still.
 2. Enter and leave 50 times. No window is left over, and the page never reports that it is hidden.

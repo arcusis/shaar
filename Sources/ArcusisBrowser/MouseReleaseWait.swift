@@ -43,7 +43,7 @@ final class MouseReleaseWait {
     fallback = nil
   }
 
-  private func finish() {
+  func finish() {
     let action = action
     cancel()
     action?()

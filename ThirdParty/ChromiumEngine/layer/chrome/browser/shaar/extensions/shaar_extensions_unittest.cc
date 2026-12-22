@@ -21,6 +21,7 @@
 #include "chrome/browser/shaar/engine/shaar_engine_context.h"
 #include "chrome/browser/shaar/engine/shaar_event_bridge.h"
 #include "content/public/test/browser_task_environment.h"
+#include "crypto/sha2.h"
 #include "extensions/browser/extension_install_prompt_client.h"
 #include "extensions/browser/install_prompt_data.h"
 #include "extensions/common/extension.h"
@@ -489,6 +490,28 @@ TEST(ShaarExtensionsModuleTest, UnpackedFolderRejectsSymlink) {
             shaar::extensions_host::UnpackedFolderStatus::kInvalid);
 }
 
+TEST(ShaarExtensionsModuleTest, AcceptedFolderMustStillBeTheSame) {
+  using shaar::extensions_host::CheckAcceptedFolder;
+  using shaar::extensions_host::InstallDecline;
+  base::ScopedTempDir temp;
+  ASSERT_TRUE(temp.CreateUniqueTempDir());
+  const base::FilePath manifest = temp.GetPath().Append("manifest.json");
+  ASSERT_TRUE(base::WriteFile(manifest, ManifestV3()));
+  const std::string accepted = crypto::SHA256HashString(ManifestV3());
+  base::FilePath resolved;
+  EXPECT_EQ(CheckAcceptedFolder(true, temp.GetPath(), accepted, &resolved),
+            std::nullopt);
+  EXPECT_EQ(resolved, base::MakeAbsoluteFilePath(temp.GetPath()));
+  EXPECT_EQ(CheckAcceptedFolder(false, temp.GetPath(), accepted, &resolved),
+            InstallDecline::kDeveloperModeOff);
+  ASSERT_TRUE(base::AppendToFile(manifest, " "));
+  EXPECT_EQ(CheckAcceptedFolder(true, temp.GetPath(), accepted, &resolved),
+            InstallDecline::kFolderChanged);
+  ASSERT_TRUE(base::DeleteFile(manifest));
+  EXPECT_EQ(CheckAcceptedFolder(true, temp.GetPath(), accepted, &resolved),
+            InstallDecline::kFolderChanged);
+}
+
 TEST(ShaarExtensionsModuleTest, SiteAccessSchemaStopsBeforeProfileLookup) {
   ManageFixture fixture;
   EXPECT_EQ(
@@ -638,8 +661,24 @@ class ShaarInstallDeclineTest : public testing::Test {
     DeclineInstall(reason, std::move(declined), Done());
   }
 
+  static void OnReply(void* context, const shaar_result* result) {
+    static_cast<ShaarInstallDeclineTest*>(context)->replies_.emplace_back(
+        result->payload_json.data, result->payload_json.size);
+  }
+
+  // Answers "request-a", whose page no longer exists.
+  void Answer(bool accepted) {
+    shaar_error error = {.size = sizeof(shaar_error)};
+    EXPECT_EQ(shaar::extensions_host::ResolveInstallDecision(
+                  nullptr, engine_, nullptr, nullptr, nullptr, "profile-a",
+                  "request-a", accepted, &ShaarInstallDeclineTest::OnReply,
+                  this, 1, &error),
+              SHAAR_OK);
+  }
+
   content::BrowserTaskEnvironment task_environment_{
       base::test::TaskEnvironment::TimeSource::MOCK_TIME};
+  std::vector<std::string> replies_;
   shaar_engine* engine_ = nullptr;
   std::vector<SeenEvent> events_;
   std::vector<PromptClient::Result> results_;
@@ -657,6 +696,10 @@ TEST_F(ShaarInstallDeclineTest, EveryReasonCancelsThePromptAndReachesTheApp) {
       {InstallDecline::kSerializationFailed, "serializationFailed"},
       {InstallDecline::kEventNotDelivered, "eventNotDelivered"},
       {InstallDecline::kTimedOut, "timedOut"},
+      {InstallDecline::kPageChanged, "pageChanged"},
+      {InstallDecline::kDeveloperModeOff, "developerModeOff"},
+      {InstallDecline::kFolderChanged, "folderChanged"},
+      {InstallDecline::kLoadFailed, "loadFailed"},
   };
   for (const auto& [reason, text] : reasons) {
     SCOPED_TRACE(text);
@@ -704,6 +747,34 @@ TEST_F(ShaarInstallDeclineTest, UnansweredRequestTimesOutWithItsRequestID) {
   EXPECT_EQ(*reason, "timedOut");
   EXPECT_EQ(*request_id, "request-a");
   EXPECT_EQ(events_[0].payload.FindBool("userGesture"), true);
+}
+
+TEST_F(ShaarInstallDeclineTest, AcceptedRequestWhosePageIsGoneReachesTheApp) {
+  shaar::extensions_host::AddPendingInstallForTesting("request-a", Tab(), false,
+                                                      Done());
+  Answer(true);
+  task_environment_.RunUntilIdle();
+  EXPECT_EQ(results_, std::vector<PromptClient::Result>{
+                          PromptClient::Result::USER_CANCELED});
+  EXPECT_EQ(replies_, std::vector<std::string>{
+                          R"({"schemaVersion":1,"installed":false})"});
+  ASSERT_EQ(events_.size(), 1u);
+  EXPECT_EQ(events_[0].payload, base::DictValue()
+                                    .Set("schemaVersion", 1)
+                                    .Set("kind", "installDeclined")
+                                    .Set("reason", "pageChanged")
+                                    .Set("userGesture", true)
+                                    .Set("requestId", "request-a"));
+}
+
+TEST_F(ShaarInstallDeclineTest, RequestThePersonRefusedSendsNoEvent) {
+  shaar::extensions_host::AddPendingInstallForTesting("request-a", Tab(), true,
+                                                      Done());
+  Answer(false);
+  task_environment_.RunUntilIdle();
+  EXPECT_EQ(results_.size(), 1u);
+  EXPECT_EQ(replies_.size(), 1u);
+  EXPECT_TRUE(events_.empty());
 }
 
 TEST_F(ShaarInstallDeclineTest, DeclineInsideAnotherEventIsStillDelivered) {

@@ -231,6 +231,7 @@ source_set("engine") {
     "//chrome/browser/custom_handlers",
     "//components/custom_handlers",
     "//components/permissions",
+    "//components/tabs:public",
     # END permissions
     "//components/download/content/public",
     "//components/download/public/common:public",
@@ -359,15 +360,30 @@ test("shaar_bookmarks_unittests") {
 }
 
 test("shaar_history_unittests") {
-  sources = [ "history/shaar_history_unittest.cc" ]
+  sources = [ "history/shaar_history_unittest.cc", "testing/shaar_test_main.cc" ]
   deps = [ ":engine", "//base/test:test_support",
-           "//components/history/core/browser", "//testing/gtest" ]
+           "//chrome/test/base:testing_browser_process_impl",
+           "//chrome/test/base:testing_profile_impl",
+           "//components/history/core/browser",
+           "//content/test:test_support", "//testing/gmock",
+           "//testing/gtest" ]
 }
 
 # BEGIN site_data
 test("shaar_site_data_unittests") {
-  sources = [ "site_data/shaar_site_data_unittest.cc" ]
-  deps = [ ":engine", "//chrome/test:test_support", "//testing/gtest" ]
+  sources = [
+    "site_data/shaar_site_data_unittest.cc",
+    "testing/shaar_test_main.cc",
+  ]
+  deps = [
+    ":engine",
+    "//base/test:test_support",
+    "//chrome/test/base:testing_browser_process_impl",
+    "//chrome/test/base:testing_profile_impl",
+    "//content/test:test_support",
+    "//testing/gmock",
+    "//testing/gtest",
+  ]
 }
 # END site_data
 # BEGIN extensions
@@ -448,6 +464,7 @@ test("shaar_layer_unittests") {
     "permissions/shaar_bluetooth_permission_unittest.mm",
     "permissions/shaar_permission_prompt_unittest.cc",
     "permissions/shaar_protocol_handler_registry_unittest.cc",
+    "printing/shaar_printer_details_unittest.cc",
     "private_sessions/shaar_private_sessions_unittest.cc",
     "profiles/shaar_profiles_unittest.cc",
     "quit_probe/shaar_quit_probe_unittest.cc",
@@ -500,6 +517,8 @@ test("shaar_layer_unittests") {
     "//crypto",
     "//device/bluetooth",
     "//mojo/core/embedder",
+    "//printing/backend",
+    "//printing/backend:test_support",
     "//testing/gmock",
     "//testing/gtest",
   ]

@@ -130,6 +130,8 @@ public struct CLIArgumentParser: Sendable {
           List, inspect, or wait for downloads (requires --profile)
       close --tab <id> [--force]
           Close a tab (requires --profile)
+      mcp [--read-only]
+          Serve an AI program that speaks the Model Context Protocol (MCP)
     """
 
   /// Returns subcommand-specific usage text for `shaar <command> --help`, or global `usageText`
@@ -314,7 +316,21 @@ public struct CLIArgumentParser: Sendable {
 
         Flags:
           --tab <id>                  Target tab ID (required)
-          --force                     Force close without unload prompt
+          --force                     Ask the user to close a tab that is not from an agent
+        """
+    case "mcp":
+      return """
+        Usage: shaar mcp [--profile <selector>] [--read-only]
+
+        Serve an AI program that speaks the Model Context Protocol (MCP), over standard input and
+        output, until it closes standard input. The program starts this command itself.
+
+        Flags:
+          --profile <selector>        The only profile the program may use. Without it, the program
+                                      names one in every call (env: SHAAR_PROFILE)
+          --read-only                 Offer only tools that change nothing
+
+        Global flags: --socket, --channel, --verbose
         """
     default:
       return usageText
@@ -444,6 +460,9 @@ public struct CLIArgumentParser: Sendable {
       case "close":
         command = try parseClose(
           remaining, global: &globalBuilder, endOfOptions: sawEndOfOptionsBeforeCommand)
+      case "mcp":
+        command = try parseMCP(
+          remaining, global: &globalBuilder, endOfOptions: sawEndOfOptionsBeforeCommand)
       default:
         throw CLIArgumentError(
           code: .invalidArgument,
@@ -519,7 +538,7 @@ public struct CLIArgumentParser: Sendable {
     return CLIParsedInvocation(global: global.buildLenient(), command: .version)
   }
 
-  /// Maps a parsed CLI invocation (excluding `.help` and `.version`) to an `AgentRPCRequest`.
+  /// Maps a parsed CLI invocation (excluding `.help`, `.version` and `.mcp`) to an `AgentRPCRequest`.
   public static func buildRPCRequest(
     from invocation: CLIParsedInvocation,
     id: JSONRPCID = .int(1),
@@ -533,7 +552,7 @@ public struct CLIArgumentParser: Sendable {
 
     let method: AgentMethod
     switch invocation.command {
-    case .help, .version:
+    case .help, .version, .mcp:
       throw CLIArgumentError(
         code: .invalidArgument,
         message: "Local CLI mode does not map to a single RPC request.")
@@ -1206,6 +1225,21 @@ public struct CLIArgumentParser: Sendable {
     return .close(tabId: tabId, force: parsed.hasFlag("--force"))
   }
 
+  private func parseMCP(
+    _ args: [String], global: inout GlobalOptionBuilder, endOfOptions: Bool
+  ) throws -> CLICommand {
+    let parsed = try scanTokens(
+      args, boolFlags: ["--read-only"], valueFlags: [], global: &global,
+      initialEndOfOptions: endOfOptions)
+    try ensureNoExtraPositionals(parsed.positionals, command: "mcp")
+    guard !global.pretty, !global.noPrompt, !global.isTimeoutGiven else {
+      throw CLIArgumentError(
+        code: .invalidArgument,
+        message: "'shaar mcp' has no --pretty, --no-prompt or --timeout.")
+    }
+    return .mcp(readOnly: parsed.hasFlag("--read-only"))
+  }
+
   // MARK: - Token Scanner & Validation Helpers
 
   private struct ScannedTokens {
@@ -1531,6 +1565,8 @@ public struct CLIArgumentParser: Sendable {
     var noPrompt: Bool = false
     var verbose: Bool = false
     private var explicitValueFlags: Set<String> = []
+
+    var isTimeoutGiven: Bool { explicitValueFlags.contains("--timeout") }
 
     init(environment: [String: String]) {
       if let envProfile = environment["SHAAR_PROFILE"], !envProfile.isEmpty {

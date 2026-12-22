@@ -199,18 +199,6 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
   public static let denialCooldownSchedule: [TimeInterval] = [15, 60, 300]
   public static let abandonmentCooldownSchedule: [TimeInterval] = [5, 15, 60, 300]
 
-  /// Returns the default grant lifetime for `trustTier`: `.always` exclusively for verified team
-  /// apps, `.untilQuit` for Apple platform binaries, CLI wrappers, interpreters/shells, terminal
-  /// apps, and ad-hoc/unsigned binaries.
-  public static func defaultLifetime(for trustTier: AgentTrustTier) -> AgentApprovalLifetime {
-    switch trustTier {
-    case .verifiedTeamApp:
-      return .always
-    case .applePlatformBinary, .cliWrapper, .interpreterOrShell, .terminalApp, .adHocOrUnsigned:
-      return .untilQuit
-    }
-  }
-
   /// What the user has allowed a program in one profile until Shaar quits.
   private struct SessionAllowances: Equatable, Sendable {
     var sites: Set<String> = []
@@ -300,15 +288,7 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
       return nil
     }
     let key = PeerProfileKey(peerKey: peerKey, profileID: profileID)
-    let fallback: AgentApprovalLifetime =
-      (peerKey.isVerifiedCodeIdentity
-        && canPersistAlways(
-          peerKey: peerKey,
-          trustTier: grantTrustTiers[key],
-          explicitlyEligible: alwaysEligiblePeers.contains(key)
-        )) ? .always : .untilQuit
-    let lifetime = grantLifetimes[key] ?? fallback
-    return AgentApprovalGrant(level: level, lifetime: lifetime)
+    return AgentApprovalGrant(level: level, lifetime: grantLifetimes[key] ?? .untilQuit)
   }
 
   /// Returns the recorded lifetime for `(peerKey, profileID)` if present.
@@ -1018,7 +998,7 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
 
       if entry.isInitialApproval {
         let grantedLevel = requestedLevel ?? AgentPermissionLevel.defaultForNewAgent
-        let desiredLifetime = requestedLifetime ?? Self.defaultLifetime(for: entry.trustTier)
+        let desiredLifetime = requestedLifetime ?? .untilQuit
         let allowAlways = canPersistAlways(
           peerKey: confirmation.peerKey,
           trustTier: entry.trustTier,
@@ -1221,7 +1201,7 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
     if let lifetime {
       grantLifetimes[key] = lifetime
     } else if grantLifetimes[key] == nil {
-      grantLifetimes[key] = (peerKey.isVerifiedCodeIdentity && allowAlways) ? .always : .untilQuit
+      grantLifetimes[key] = .untilQuit
     }
     advanceGeneration()
     return true

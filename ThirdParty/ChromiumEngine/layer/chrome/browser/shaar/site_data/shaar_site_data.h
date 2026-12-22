@@ -11,6 +11,8 @@
 #include "chrome/browser/shaar/engine/shaar_engine_context.h"
 #include "chrome/browser/shaar/engine/shaar_module_registry.h"
 
+class GURL;
+
 namespace shaar {
 struct SiteDataModuleHandlers {
   ShaarModuleRegistry::Handler submit = nullptr;
@@ -23,6 +25,12 @@ shaar_error_code HandleSiteDataOperation(
     void*, shaar_error*);
 extern "C" void shaar_site_data_register(ShaarModuleRegistry* registry);
 bool IsValidSiteDataOriginForTesting(std::string_view origin);
+// The clearing of SHAAR_OP_SITE_COOKIES_CLEAR without its checks of the selected
+// tab, which need a browser window.
+shaar_error_code ClearSiteCookiesForTesting(
+    Profile* profile, const GURL& origin, shaar_engine* engine,
+    std::string profile_id, shaar_reply_fn reply, void* context,
+    shaar_request_id request_id, shaar_error* error);
 std::string SiteSecurityLevelForTesting(std::string_view url,
                                         bool certificate_error);
 

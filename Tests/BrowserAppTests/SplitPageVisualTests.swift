@@ -169,7 +169,7 @@ final class SplitPageVisualTests: XCTestCase {
     let ids = [UUID(), UUID()]
     let view = SplitPageView(
       split: BrowserSplit(tabIDs: ids), focusedID: ids[0], onFocus: { _ in },
-      onWeightsChange: { _, _ in }, header: { _ in Text("Pane header") },
+      onPress: { _ in }, onWeightsChange: { _, _ in }, header: { _ in Text("Pane header") },
       pane: { _ in Text("Pane content") })
     let host = NSHostingView(rootView: view.frame(width: 500, height: 300))
     host.frame = NSRect(x: 0, y: 0, width: 500, height: 300)
@@ -194,7 +194,7 @@ final class SplitPageVisualTests: XCTestCase {
     ]
     let panes = SplitPageView(
       split: split, focusedID: store.session.selectedSpace.selectedTabID,
-      onFocus: { _ in }, onWeightsChange: { _, _ in },
+      onFocus: { _ in }, onPress: { _ in }, onWeightsChange: { _, _ in },
       header: { id in SplitPaneToolbar(store: store, tabID: id) },
       pane: { id in
         let index = ids.firstIndex(of: id) ?? 0

@@ -298,8 +298,10 @@ struct PageEngineChoiceTests {
 
   // MARK: Site controls
 
-  @Test(arguments: [SiteAction.clearCookiesAndReload, .clearSiteData])
-  func clearingASiteAlsoClearsItInWebKit(_ action: SiteAction) async throws {
+  @Test(arguments: [SiteAction.clearCookiesAndReload, .clearSiteData], [false, true])
+  func clearingASiteAlsoClearsItInWebKit(
+    _ action: SiteAction, chromiumFails: Bool
+  ) async throws {
     let store = WKWebsiteDataStore.nonPersistent()
     for host in ["earlier.example", "other.example"] {
       let cookie = HTTPCookie(properties: [
@@ -318,7 +320,14 @@ struct PageEngineChoiceTests {
     fixture.engine.reconcile()
     try await waitUntil("The tab opens") { fixture.engine.siteControlTarget != nil }
     let target = try #require(fixture.engine.siteControlTarget)
-    try await fixture.engine.perform(action, for: target)
+    runtime.clearFailure = chromiumFails ? CocoaError(.fileWriteUnknown) : nil
+    if chromiumFails {
+      await #expect(throws: CocoaError.self) {
+        try await fixture.engine.perform(action, for: target)
+      }
+    } else {
+      try await fixture.engine.perform(action, for: target)
+    }
     #expect(await store.httpCookieStore.allCookies().map(\.domain) == ["other.example"])
   }
 
@@ -368,11 +377,12 @@ private final class ChromiumTabsRuntime: WebKitTestRuntime, @unchecked Sendable 
   override func isWindowOpenID(_ windowID: String) -> Bool { true }
   override func windowID(forTabID tabID: String) -> String? { owners[tabID] }
   override func profileID(forTabID tabID: String) -> String? { profiles[tabID] }
+  nonisolated(unsafe) var clearFailure: Error?
   override func goBack(inTabID tabID: String) { wentBack += 1 }
   override func clearCookies(
     forTabID tabID: String, profileID: String, completion: @escaping @MainActor (Error?) -> Void
   ) {
-    MainActor.assumeIsolated { completion(nil) }
+    MainActor.assumeIsolated { completion(clearFailure) }
   }
   override func reloadTabID(_ tabID: String, profileID: String, mode: ARCPageReloadMode) -> Bool {
     true

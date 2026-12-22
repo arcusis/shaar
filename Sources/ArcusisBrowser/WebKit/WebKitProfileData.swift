@@ -46,6 +46,25 @@ struct WebKitProfileData {
     await store.removeData(ofTypes: kind.types, for: records)
   }
 
+  /// Clears WebKit's data also when Chromium fails to clear its own, and then reports that error.
+  func clear(
+    _ kind: WebKitDataKind, of profileID: UUID, site: String? = nil,
+    inChromium: () async throws -> Void
+  ) async throws {
+    let failure = await Self.failure(of: inChromium)
+    await clear(kind, of: profileID, site: site)
+    if let failure { throw failure }
+  }
+
+  private static func failure(of work: () async throws -> Void) async -> (any Error)? {
+    do {
+      try await work()
+      return nil
+    } catch {
+      return error
+    }
+  }
+
   private func clearCookies(sentTo host: String, in store: WKWebsiteDataStore) async {
     let cookies = store.httpCookieStore
     for cookie in await cookies.allCookies() {

@@ -14,6 +14,20 @@ struct WebKitPreferences: Codable, Equatable {
   /// Deleted profiles whose WebKit data could not be removed yet.
   var storesToRemove: Set<UUID> = []
 
+  init() {}
+
+  /// A document from another version may lack a field, and must not make the whole file unreadable.
+  init(from decoder: Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    opensListedSites = try values.decodeIfPresent(Bool.self, forKey: .opensListedSites) ?? true
+    choices =
+      try values.decodeIfPresent([UUID: PageEngineChoices].self, forKey: .choices) ?? [:]
+    seenNotices =
+      try values.decodeIfPresent([UUID: Set<String>].self, forKey: .seenNotices) ?? [:]
+    storesToRemove =
+      try values.decodeIfPresent(Set<UUID>.self, forKey: .storesToRemove) ?? []
+  }
+
   mutating func removeProfile(_ profileID: UUID) {
     choices[profileID] = nil
     seenNotices[profileID] = nil

@@ -76,26 +76,32 @@ extension BrowserEngine: SiteControlBackend {
     case .reload: try reload(target, .normal)
     case .hardReload: try reload(target, .bypassingCache)
     case .clearCacheAndReload:
-      try await runtime.clearCache(forProfileID: profile)
-      await webKitTabs.data.clear(.cache, of: target.profileID)
+      try await webKitTabs.data.clear(.cache, of: target.profileID) {
+        try await runtime.clearCache(forProfileID: profile)
+      }
       try reload(target, .bypassingCache)
     case .clearCookiesAndReload:
-      try await runtime.clearCookies(forTabID: target.tabID.uuidString, profileID: profile)
-      await clearWebKitData(.cookies, for: target)
+      try await clearSite(.cookies, for: target) {
+        try await runtime.clearCookies(forTabID: target.tabID.uuidString, profileID: profile)
+      }
       try reload(target, .normal)
     case .clearSiteData:
       let origin = try storageOrigin(of: target)
-      try await runtime.clearCookies(forTabID: target.tabID.uuidString, profileID: profile)
-      try await clearPageStorage(target, origin: origin)
-      await clearWebKitData(.siteData, for: target)
+      try await clearSite(.siteData, for: target) {
+        try await runtime.clearCookies(forTabID: target.tabID.uuidString, profileID: profile)
+        try await clearPageStorage(target, origin: origin)
+      }
     case .restartPage: try reload(target, .newRenderer)
     }
   }
 
   /// A site can also have data from pages that WebKit showed.
-  private func clearWebKitData(_ kind: WebKitDataKind, for target: SiteControlTarget) async {
-    guard let host = target.url.host(percentEncoded: false) else { return }
-    await webKitTabs.data.clear(kind, of: target.profileID, site: host)
+  private func clearSite(
+    _ kind: WebKitDataKind, for target: SiteControlTarget, inChromium: () async throws -> Void
+  ) async throws {
+    guard let host = target.url.host(percentEncoded: false) else { return try await inChromium() }
+    try await webKitTabs.data.clear(
+      kind, of: target.profileID, site: host, inChromium: inChromium)
   }
 
   /// Private windows choose devices in the consent prompt only, so Site Controls offers none.

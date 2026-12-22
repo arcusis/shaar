@@ -84,6 +84,25 @@ struct WebKitDataTests {
     #expect(await cookies().isEmpty)
   }
 
+  @Test func anErrorInChromiumIsReportedAfterWebKitIsCleared() async throws {
+    let runtime = ClearingRuntime()
+    runtime.failure = CocoaError(.fileWriteUnknown)
+    var cleared: [UUID] = []
+    let data = WebKitProfileData(
+      savedStores: { [profileID] },
+      store: {
+        cleared.append($0)
+        return store
+      })
+    let backend = EngineProfileSettings(
+      runtime: runtime, httpsOnlyMode: { _ in true }, webKitData: data)
+    try await addCookies("player.example")
+    await #expect(throws: CocoaError.self) { try await backend.clearSiteData(profileID) }
+    #expect(await cookies().isEmpty)
+    await #expect(throws: CocoaError.self) { try await backend.clearCache(profileID) }
+    #expect(cleared == [profileID, profileID])
+  }
+
   // MARK: Deleted profiles
 
   @Test func aStoreThatCannotBeRemovedIsTriedAgain() async {
@@ -150,6 +169,28 @@ struct WebKitDataTests {
     #expect(third.webKit.storesToRemove == [other])
   }
 
+  /// Written before the other fields existed. The rest of the file has to stay readable too.
+  @Test func anOlderDocumentKeepsWhatItHas() throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let file = directory.appending(path: "preferences.json")
+    let first = BrowserPreferencesStore(fileURL: file)
+    first.setHttpsOnlyMode(false, for: profileID)
+    first.setOpensListedSitesInWebKit(false)
+    var document = try #require(
+      try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+    for older in [["opensListedSites": false], [:]] {
+      document["webKit"] = older
+      try JSONSerialization.data(withJSONObject: document).write(to: file)
+      let second = BrowserPreferencesStore(fileURL: file)
+      #expect(!second.httpsOnlyModeEnabled(for: profileID))
+      #expect(second.webKit.opensListedSites == older.isEmpty)
+      #expect(second.webKit.choices.isEmpty && second.webKit.seenNotices.isEmpty)
+      #expect(second.webKit.storesToRemove.isEmpty)
+    }
+  }
+
   /// The saved switch may be off, so nothing moves while it cannot be read.
   @Test func unreadablePreferencesMoveNothing() throws {
     let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -192,15 +233,17 @@ struct WebKitDataTests {
 }
 
 private final class ClearingRuntime: ARCChromiumRuntime, @unchecked Sendable {
+  nonisolated(unsafe) var failure: Error?
+
   override func clearProfileSiteData(
     forProfileID profileID: String, completion: @escaping @MainActor (Error?) -> Void
   ) {
-    MainActor.assumeIsolated { completion(nil) }
+    MainActor.assumeIsolated { completion(failure) }
   }
 
   override func clearCache(
     forProfileID profileID: String, completion: @escaping @MainActor (Error?) -> Void
   ) {
-    MainActor.assumeIsolated { completion(nil) }
+    MainActor.assumeIsolated { completion(failure) }
   }
 }

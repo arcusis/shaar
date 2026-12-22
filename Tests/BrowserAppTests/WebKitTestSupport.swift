@@ -91,10 +91,13 @@ final class WebKitTabFixture {
   func show(_ html: String, at address: String, in page: WebKitPage) async throws {
     let url = try #require(URL(string: address))
     let document = engine.pages[page.tabID]?.documentID
+    let title = html.firstMatch(of: /<title>(.*?)<\/title>/).map { String($0.1) } ?? ""
     page.view.loadSimulatedRequest(URLRequest(url: url), responseHTML: html)
     try await waitUntil("The page loads") {
       let state = engine.pages[page.tabID]
+      // WebKit reports the title a moment after the end of the load.
       return state?.documentID != document && state?.loading == false && page.address == url
+        && page.title == title
     }
   }
 }

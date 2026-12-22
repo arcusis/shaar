@@ -10,6 +10,17 @@ import WebKit
 
 @testable import ArcusisBrowser
 
+/// A suite of its own, because WebKitDataTests makes a store for every test. Without the fix this ends
+/// the process, but only when nothing used WebKit before, so run it alone to see that.
+@MainActor
+struct WebKitFirstUseTests {
+  @Test func clearingWorksBeforeAnyWebKitPageWasOpen() async {
+    let unused = UUID()
+    await WebKitProfileData().clear(.cache, of: unused)
+    #expect(await !WebKitProfileData().savedStores().contains(unused))
+  }
+}
+
 @Suite(.serialized) @MainActor
 struct WebKitDataTests {
   private let profileID = UUID()

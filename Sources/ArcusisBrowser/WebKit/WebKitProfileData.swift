@@ -27,9 +27,16 @@ enum WebKitDataKind: CaseIterable {
 /// store, and nothing here creates one for it.
 @MainActor
 struct WebKitProfileData {
-  var savedStores: () async -> [UUID] = { await WKWebsiteDataStore.allDataStoreIdentifiers }
+  var savedStores: () async -> [UUID] = Self.storesOnDisk
   var store: (UUID) -> WKWebsiteDataStore = { WKWebsiteDataStore(forIdentifier: $0) }
   var removeStore: (UUID) async throws -> Void = WebKitStores.removeStore(forProfile:)
+
+  /// WebKit crashes when this is its first question in the process. Making a store starts it, and a
+  /// temporary one leaves nothing on disk.
+  private static func storesOnDisk() async -> [UUID] {
+    _ = WKWebsiteDataStore.nonPersistent()
+    return await WKWebsiteDataStore.allDataStoreIdentifiers
+  }
 
   /// Clears everything of this kind, or only what belongs to one site.
   func clear(_ kind: WebKitDataKind, of profileID: UUID, site: String? = nil) async {

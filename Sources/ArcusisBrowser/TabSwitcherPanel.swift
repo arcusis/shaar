@@ -91,27 +91,21 @@ final class TabSwitcherController {
   }
 
   private func availableTabIDs(store: BrowserStore) -> [UUID] {
-    let space = store.session.selectedSpace
-    let favoriteIDs = Set(store.session.favorites(for: space.profileID).map(\.id))
-    var available =
-      space.tabs.map(\.id)
-      + store.session.favoritePages.filter {
-        favoriteIDs.contains($0.favoriteID)
-      }.map(\.tab.id)
-    if let selected = store.session.selectedPage?.tab.id, !available.contains(selected) {
-      available.insert(selected, at: 0)
+    let available = store.selectedSpacePageIDs
+    guard let selected = store.session.selectedPage?.tab.id, !available.contains(selected) else {
+      return available
     }
-    return available
+    return [selected] + available
   }
 }
 
 struct TabSwitcherPanel: View {
   let store: BrowserStore
-  @State private var controller = TabSwitcherController()
+  private var controller: TabSwitcherController { store.tabSwitcher }
 
   var body: some View {
     ZStack {
-      TabSwitcherMonitor(store: store, controller: controller)
+      TabSwitcherMonitor(store: store)
         .frame(width: 0, height: 0)
       if !controller.choices.isEmpty {
         VStack(alignment: .leading, spacing: 3) {
@@ -155,18 +149,15 @@ struct TabSwitcherPanel: View {
 
 private struct TabSwitcherMonitor: NSViewRepresentable {
   let store: BrowserStore
-  let controller: TabSwitcherController
 
   func makeNSView(context: Context) -> TabSwitcherMonitorView {
     let view = TabSwitcherMonitorView()
     view.store = store
-    view.controller = controller
     return view
   }
 
   func updateNSView(_ view: TabSwitcherMonitorView, context: Context) {
     view.store = store
-    view.controller = controller
   }
 
   static func dismantleNSView(_ view: TabSwitcherMonitorView, coordinator: ()) {
@@ -183,10 +174,11 @@ enum TabSwitching {
   }
 }
 
+/// Finishes the switch that Control-Tab started: releasing Control selects the tab, Escape cancels.
+/// The keyboard may still be in a floating window or an extension popup of this window.
 @MainActor
-private final class TabSwitcherMonitorView: NSView {
+final class TabSwitcherMonitorView: NSView {
   weak var store: BrowserStore?
-  var controller: TabSwitcherController?
   private var monitor: Any?
   private var resignObserver: NSObjectProtocol?
 
@@ -202,7 +194,7 @@ private final class TabSwitcherMonitorView: NSView {
     resignObserver = NotificationCenter.default.addObserver(
       forName: NSWindow.didResignKeyNotification, object: window, queue: .main
     ) { [weak self] _ in
-      MainActor.assumeIsolated { self?.controller?.cancel() }
+      MainActor.assumeIsolated { self?.store?.tabSwitcher.cancel() }
     }
     monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) {
       [weak self] event in
@@ -215,30 +207,20 @@ private final class TabSwitcherMonitorView: NSView {
     monitor = nil
     if let resignObserver { NotificationCenter.default.removeObserver(resignObserver) }
     resignObserver = nil
-    controller?.cancel()
+    store?.tabSwitcher.cancel()
   }
-  private func route(_ event: NSEvent) -> NSEvent? {
-    guard let window, window.isKeyWindow, let store, let controller else { return event }
-    if !controller.choices.isEmpty {
-      if !TabSwitching.isAllowed(in: store, window: window) {
-        controller.cancel()
-        return event
-      }
-      if event.type == .flagsChanged && !event.modifierFlags.contains(.control) {
-        controller.commit(store: store)
-        return event
-      }
-      if event.type == .keyDown && event.keyCode == 53 {
-        controller.cancel()
-        return nil
-      }
+  func route(_ event: NSEvent) -> NSEvent? {
+    guard let window, let store, !store.tabSwitcher.choices.isEmpty else {
+      return event
     }
-    guard event.type == .keyDown, event.keyCode == 48,
-      event.modifierFlags.contains(.control),
-      event.modifierFlags.intersection([.command, .option]).isEmpty,
-      TabSwitching.isAllowed(in: store, window: window)
-    else { return event }
-    controller.advance(store: store, reverse: event.modifierFlags.contains(.shift))
-    return nil
+    if !TabSwitching.isAllowed(in: store, window: window) {
+      store.tabSwitcher.cancel()
+    } else if event.type == .flagsChanged && !event.modifierFlags.contains(.control) {
+      store.tabSwitcher.commit(store: store)
+    } else if event.type == .keyDown && event.keyCode == 53 {
+      store.tabSwitcher.cancel()
+      return nil
+    }
+    return event
   }
 }

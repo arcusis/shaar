@@ -1,0 +1,344 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import AppKit
+
+/// Shows the page of a browser window in fullscreen when the page asks for it.
+@MainActor
+protocol HTMLFullscreenPresenting: AnyObject {
+  /// The user ended the fullscreen; the page has to leave it too.
+  var onDismiss: (() -> Void)? { get set }
+  var onPresented: (() -> Void)? { get set }
+  var onTransitionEnded: (() -> Void)? { get set }
+  /// The page moved into or out of its own window, or fills the browser window or not.
+  var onPlacementChanged: (() -> Void)? { get set }
+  var transitioning: Bool { get }
+  /// The frame of the browser window without the fullscreen, if that changed it.
+  var restoreFrame: NSRect? { get }
+  /// A page in fullscreen covers the browser window itself.
+  var fillsBrowserWindow: Bool { get }
+  /// The page's own window and its tab, while it has one.
+  var pageWindow: NSWindow? { get }
+  var pageWindowTabID: UUID? { get }
+
+  func attach(to window: NSWindow)
+  func detach()
+  func request(_ active: Bool)
+}
+
+/// Gives a page in fullscreen a window of its own and leaves the browser window as it was (#4094).
+/// `HTMLFullscreenWindowState` decides; this class moves the page and talks to macOS.
+@MainActor
+final class HTMLFullscreenWindowController: NSObject, NSWindowDelegate, HTMLFullscreenPresenting {
+  /// A window that the engine knows. It decides whether the pages in it are visible, so a plain
+  /// NSWindow would hide the page.
+  struct PageWindow {
+    let window: NSWindow
+    let content: NSView
+    let close: () -> Void
+  }
+
+  /// What the browser window provides.
+  struct Host {
+    /// The page that asked for fullscreen.
+    var page: () -> (view: NSView, tabID: UUID)?
+    var openWindow: () -> PageWindow?
+    /// Shown on top of the page, at the top edge.
+    var hint: () -> NSView?
+    var focusPage: (UUID) -> Void
+  }
+
+  /// Hidden setting. Off until the separate window passes every test of the current way.
+  static let settingKey = "separateFullscreenWindow"
+
+  private struct Presented {
+    let page: PageWindow
+    let tabID: UUID
+  }
+
+  private let host: Host
+  private let displaysShareSpace: () -> Bool
+  private let now: () -> ContinuousClock.Instant
+  private weak var browserWindow: NSWindow?
+  private var state = HTMLFullscreenWindowState()
+  private var browserIsAnimating = false
+  private var presented: Presented?
+  private var recheck: Task<Void, Never>?
+  private var spaceObserver: NSObjectProtocol?
+  private var afterReturn: [() -> Void] = []
+
+  var onDismiss: (() -> Void)?
+  var onPresented: (() -> Void)?
+  var onTransitionEnded: (() -> Void)?
+  var onPlacementChanged: (() -> Void)?
+  var transitioning: Bool { browserIsAnimating || state.isMoving }
+  let restoreFrame: NSRect? = nil
+  var fillsBrowserWindow: Bool { state.phase == .inBrowserWindow }
+  var pageWindow: NSWindow? { presented?.page.window }
+  var pageWindowTabID: UUID? { presented?.tabID }
+
+  init(
+    host: Host,
+    displaysShareSpace: @escaping () -> Bool = {
+      !NSScreen.screensHaveSeparateSpaces && NSScreen.screens.count > 1
+    },
+    now: @escaping () -> ContinuousClock.Instant = { .now }
+  ) {
+    self.host = host
+    self.displaysShareSpace = displaysShareSpace
+    self.now = now
+  }
+
+  func attach(to window: NSWindow) {
+    guard window.delegate == nil else { return }
+    browserWindow = window
+    window.delegate = self
+    spaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+      forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated { self?.scheduleUpdate() }
+    }
+  }
+
+  func detach() {
+    afterReturn.removeAll()
+    if let action = state.endNow() { perform(action) }
+    recheck?.cancel()
+    if let spaceObserver { NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver) }
+    spaceObserver = nil
+    if browserWindow?.delegate === self { browserWindow?.delegate = nil }
+    browserWindow = nil
+    onDismiss = nil
+    onPresented = nil
+    onTransitionEnded = nil
+    onPlacementChanged = nil
+  }
+
+  func request(_ active: Bool) {
+    if active, let presented, host.page()?.tabID != presented.tabID {
+      // Another tab is in fullscreen now. Only one page can have the window, so both leave.
+      onDismiss?()
+      return
+    }
+    state.request(active)
+    scheduleUpdate()
+  }
+
+  /// Runs `work` once the page is back in the browser window.
+  func whenPageIsBack(_ work: @escaping () -> Void) {
+    guard presented != nil else { return work() }
+    afterReturn.append(work)
+  }
+
+  // MARK: - Updates
+
+  private func scheduleUpdate() {
+    // Unwind the renderer callback or AppKit notification before moving views.
+    DispatchQueue.main.async { [weak self] in self?.update() }
+  }
+
+  private func update() {
+    guard let browserWindow else { return }
+    // As with any new window, only the window that the user works in may take the screen.
+    let mayStart =
+      browserWindow.isVisible && !browserWindow.isMiniaturized && browserWindow.isKeyWindow
+    guard state.phase != .idle || mayStart else { return }
+    let action = state.next(surroundings(of: browserWindow), now: now())
+    if let action { perform(action) }
+    if state.takeDismissal() { onDismiss?() }
+    if state.isRequested && state.isPresented { onPresented?() }
+    // A page can ask again while its last window is on its way out.
+    if action == .returnPage && state.isRequested { scheduleUpdate() }
+    scheduleRecheck()
+  }
+
+  private func surroundings(of browserWindow: NSWindow) -> HTMLFullscreenWindowState.Surroundings {
+    .init(
+      browserIsFullscreen: browserWindow.styleMask.contains(.fullScreen),
+      browserIsAnimating: browserIsAnimating,
+      browserIsOnActiveSpace: browserWindow.isOnActiveSpace,
+      browserIsDrawn: browserWindow.occlusionState.contains(.visible),
+      pageWindowIsOnActiveSpace: pageWindow?.isOnActiveSpace ?? true,
+      displaysShareSpace: displaysShareSpace())
+  }
+
+  /// macOS can ignore a request or report nothing, so every wait has a limit.
+  private func scheduleRecheck() {
+    recheck?.cancel()
+    guard let deadline = state.deadline else { return }
+    let wait = deadline - now()
+    recheck = Task { [weak self] in
+      do { try await Task.sleep(for: wait) } catch { return }
+      self?.update()
+    }
+  }
+
+  private func perform(_ action: HTMLFullscreenWindowState.Action) {
+    switch action {
+    case .fillBrowserWindow, .restoreBrowserWindow: onPlacementChanged?()
+    case .openPageWindow(let native): openPageWindow(native: native)
+    case .leaveNativeFullscreen: pageWindow?.toggleFullScreen(nil)
+    case .returnPage: returnPage()
+    }
+  }
+
+  // MARK: - The page's window
+
+  private func openPageWindow(native: Bool) {
+    guard let browserWindow, let page = host.page(), let pageWindow = host.openWindow() else {
+      _ = state.endNow()
+      return
+    }
+    presented = Presented(page: pageWindow, tabID: page.tabID)
+    let window = pageWindow.window
+    configure(window, title: browserWindow.title)
+    window.setFrame(
+      native ? Self.screenFrame(of: page.view) ?? browserWindow.frame : Self.display(browserWindow),
+      display: false)
+    let container = addContainer(to: pageWindow.content)
+    // The window comes first, so that the page is in a visible window at every moment.
+    window.makeKeyAndOrderFront(nil)
+    ChromiumPageContainerView.lend(page.view, tabID: page.tabID, to: container)
+    host.focusPage(page.tabID)
+    onPlacementChanged?()
+    if native { window.toggleFullScreen(nil) } else { onTransitionEnded?() }
+  }
+
+  private func configure(_ window: NSWindow, title: String) {
+    window.delegate = self
+    window.title = title
+    window.titleVisibility = .hidden
+    window.titlebarAppearsTransparent = true
+    window.styleMask.insert(.fullSizeContentView)
+    window.backgroundColor = .black
+    window.animationBehavior = .none
+    window.tabbingMode = .disallowed
+    window.isRestorable = false
+  }
+
+  private func addContainer(to content: NSView) -> ChromiumPageContainerView {
+    let container = ChromiumPageContainerView(frame: content.bounds)
+    container.autoresizingMask = [.width, .height]
+    content.addSubview(container)
+    if let hint = host.hint() {
+      hint.translatesAutoresizingMaskIntoConstraints = false
+      content.addSubview(hint)
+      NSLayoutConstraint.activate([
+        hint.topAnchor.constraint(equalTo: content.topAnchor),
+        hint.centerXAnchor.constraint(equalTo: content.centerXAnchor),
+      ])
+    }
+    return container
+  }
+
+  private static func screenFrame(of view: NSView) -> NSRect? {
+    view.window.map { $0.convertToScreen(view.convert(view.bounds, to: nil)) }
+  }
+
+  private static func display(_ window: NSWindow) -> NSRect {
+    window.screen?.visibleFrame ?? window.frame
+  }
+
+  /// `closed` means that macOS or the engine is closing the window already.
+  private func returnPage(closed: Bool = false) {
+    guard let presented else { return }
+    self.presented = nil
+    let window = presented.page.window
+    let hadKeyboard = window.isKeyWindow
+    window.delegate = nil
+    ChromiumPageContainerView.returnPage(tabID: presented.tabID)
+    onPlacementChanged?()
+    if hadKeyboard, let browserWindow, browserWindow.isVisible {
+      browserWindow.makeKeyAndOrderFront(nil)
+      host.focusPage(presented.tabID)
+    }
+    if !closed { presented.page.close() }
+    onTransitionEnded?()
+    let work = afterReturn
+    afterReturn.removeAll()
+    for action in work { action() }
+  }
+
+  /// The browser window or the page's window goes away without an animation.
+  private func endNow(pageWindowIsClosing: Bool = false) {
+    let action = state.endNow()
+    if action == .returnPage {
+      returnPage(closed: pageWindowIsClosing)
+    } else if let action {
+      perform(action)
+    }
+    if state.takeDismissal() { onDismiss?() }
+  }
+
+  // MARK: - NSWindowDelegate, for the browser window and the page's window
+
+  private func isPageWindow(_ notification: Notification) -> Bool {
+    pageWindow != nil && notification.object as? NSWindow === pageWindow
+  }
+
+  /// Command-W, Shift-Command-W and the close button end the fullscreen, not the tab.
+  func windowShouldClose(_ sender: NSWindow) -> Bool {
+    guard sender === pageWindow else { return true }
+    onDismiss?()
+    return false
+  }
+
+  func windowWillClose(_ notification: Notification) {
+    endNow(pageWindowIsClosing: isPageWindow(notification))
+  }
+
+  func windowDidBecomeKey(_ notification: Notification) { scheduleUpdate() }
+  func windowDidChangeOcclusionState(_ notification: Notification) { scheduleUpdate() }
+
+  /// A question of the browser window needs the user, and the page would cover it.
+  func windowWillBeginSheet(_ notification: Notification) {
+    if !isPageWindow(notification), presented != nil { onDismiss?() }
+  }
+
+  func windowWillEnterFullScreen(_ notification: Notification) {
+    if !isPageWindow(notification) { browserIsAnimating = true }
+  }
+
+  func windowDidEnterFullScreen(_ notification: Notification) {
+    if isPageWindow(notification) {
+      state.pageWindowEntered()
+      pageWindowTabID.map(host.focusPage)
+    }
+    animationEnded(notification)
+  }
+
+  func windowDidFailToEnterFullScreen(_ window: NSWindow) {
+    if window === pageWindow { state.pageWindowFailedToEnter(now: now()) }
+    animationEnded(in: window)
+  }
+
+  func windowWillExitFullScreen(_ notification: Notification) {
+    if isPageWindow(notification) {
+      state.pageWindowWillExit(now: now())
+    } else {
+      browserIsAnimating = true
+      state.browserWindowWillExit()
+    }
+    if state.takeDismissal() { onDismiss?() }
+  }
+
+  func windowDidExitFullScreen(_ notification: Notification) {
+    if isPageWindow(notification) { state.pageWindowExited(now: now()) }
+    animationEnded(notification)
+  }
+
+  /// The window is still fullscreen. The limit of the exit closes it without the animation.
+  func windowDidFailToExitFullScreen(_ window: NSWindow) { animationEnded(in: window) }
+
+  private func animationEnded(_ notification: Notification) {
+    animationEnded(in: notification.object as? NSWindow)
+  }
+
+  private func animationEnded(in window: NSWindow?) {
+    if window === browserWindow { browserIsAnimating = false }
+    scheduleUpdate()
+    // The return ends the exit of the page's window, because the page still has to move.
+    if !transitioning { onTransitionEnded?() }
+  }
+}

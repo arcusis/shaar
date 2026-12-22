@@ -53,7 +53,7 @@ extension BrowserEngine {
     let visibleLive = store.visiblePageIDs.intersection(liveTabs)
     let capturing = Set(mediaAccess.compactMap { $0.value.isCapturing ? $0.key : nil })
     let checkFrontWindow = needsFrontWindowCheck(visibleLive: visibleLive, capturing: capturing)
-    let window = runtime.window(forID: windowID)
+    let window = pageWindow
     let report =
       windowReport?(window) ?? WindowReport(window, checkFrontWindow: checkFrontWindow)
     windowPresence.update(report, isTransitioning: store.isFullscreenTransitioning)
@@ -72,6 +72,11 @@ extension BrowserEngine {
       sessions: store.media.sessions, capturingPages: capturing,
       allowed: { store.automaticPictureInPictureAllowed(forTab: $0) })
     return canContinueRecheck
+  }
+
+  /// The window that shows the selected page: its own one in fullscreen, or the browser window.
+  private var pageWindow: NSWindow? {
+    store?.fullscreenPageWindow ?? runtime.window(forID: windowID)
   }
 
   func cancelFrontWindowRecheck() {
@@ -141,7 +146,7 @@ extension BrowserEngine {
     spaceReturnRecheck?.cancel()
     spaceReturnRecheck = nil
     guard !isClosed, !windowPresence.isOnScreen, !autoPictureInPicture.openPages.isEmpty,
-      let window = runtime.window(forID: windowID), window.isVisible, !window.isMiniaturized
+      let window = pageWindow, window.isVisible, !window.isMiniaturized
     else { return }
     spaceReturnRecheck = Task { [weak self] in
       do { try await Task.sleep(for: WindowPresence.spaceReturnRecheckDelay) } catch { return }

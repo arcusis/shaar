@@ -1,0 +1,183 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import AppKit
+import BrowserCore
+import ChromiumBridge
+import Foundation
+import Testing
+
+@testable import ArcusisBrowser
+
+/// What the browser host does while a page is in its own fullscreen window (#4094).
+@Suite @MainActor
+struct HTMLFullscreenWindowHostTests {
+  @Test func pageGetsAnEngineWindowThatIsNotABrowserWindow() async throws {
+    let fixture = try Fixture()
+    defer { fixture.cleanUp() }
+    try await fixture.enterFullscreen()
+    #expect(fixture.runtime.windows.count == 2)
+    #expect(fixture.host.contexts.count == 1)
+    #expect(fixture.host.workspace.workspace.windows.count == 1)
+    #expect(fixture.context.pageWindowPresence != nil)
+    // Commands go to the browser window behind the page.
+    #expect(fixture.key === fixture.pageWindow)
+    #expect(fixture.host.activeContext === fixture.context)
+  }
+
+  @Test(arguments: [BrowserMenuCommand.closeTab, .closeWindow])
+  func closeCommandsEndTheFullscreenOnly(command: BrowserMenuCommand) async throws {
+    let fixture = try Fixture()
+    defer { fixture.cleanUp() }
+    try await fixture.enterFullscreen()
+    fixture.host.perform(command)
+    #expect(!fixture.store.isHTMLFullscreen)
+    #expect(fixture.store.session.selectedPage?.tab.id == fixture.tab)
+    try await fixture.finishExit()
+    #expect(fixture.store.session.selectedPage?.tab.id == fixture.tab)
+    #expect(fixture.host.contexts.count == 1)
+    #expect(fixture.runtime.windows.count == 1)
+    #expect(fixture.context.pageWindowPresence == nil)
+  }
+
+  @Test func addressCommandRunsOnceThePageIsBack() async throws {
+    let fixture = try Fixture()
+    defer { fixture.cleanUp() }
+    try await fixture.enterFullscreen()
+    fixture.host.perform(.newTab)
+    #expect(!fixture.store.isHTMLFullscreen)
+    #expect(!fixture.store.commandIsOpen)
+    try await fixture.finishExit()
+    #expect(fixture.store.commandIsOpen)
+  }
+
+  @Test func pageCommandsKeepTheFullscreen() async throws {
+    let fixture = try Fixture()
+    defer { fixture.cleanUp() }
+    try await fixture.enterFullscreen()
+    fixture.host.perform(.reload)
+    #expect(fixture.store.isHTMLFullscreen)
+    fixture.host.perform(.fullScreen)
+    #expect(!fixture.store.isHTMLFullscreen)
+  }
+}
+
+@MainActor
+private final class Fixture {
+  let root = FileManager.default.temporaryDirectory.appending(path: "page-window-\(UUID())")
+  let runtime = PageWindowRuntime()
+  let host: NativeBrowserHost
+  let context: NativeBrowserContext
+  let tab: UUID
+  var store: BrowserStore { context.store }
+  var pageWindow: OnScreenWindowDouble? {
+    context.htmlFullscreen.pageWindow as? OnScreenWindowDouble
+  }
+  var key: NSWindow? { runtime.keyWindow }
+
+  init() throws {
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    var session = BrowserSession.fresh()
+    _ = session.open(URL(string: "https://localhost:3000/page")!)
+    let file = WorkspaceFile(
+      url: root.appending(path: "workspace.json"),
+      legacySessionURL: root.appending(path: "session.json"))
+    host = NativeBrowserHost(
+      events: BrowserRuntimeEvents(runtime: runtime),
+      workspace: try BrowserWorkspaceStore(file: file, initialSession: session),
+      presentation: .hiddenProbe, usesPrimaryWindow: false,
+      keyWindow: { [runtime] in runtime.keyWindow })
+    try host.restore()
+    context = try #require(host.contexts.values.first)
+    tab = try #require(context.store.session.selectedPage?.tab.id)
+    // The hidden presentation does not bind fullscreen by itself.
+    // The clock stands still, so a slow machine cannot run into a limit of the controller.
+    let start = ContinuousClock.now
+    context.htmlFullscreen = HTMLFullscreenWindowController(
+      host: host.fullscreenHost(for: context), now: { start })
+    context.htmlFullscreen.attach(to: context.window)
+    context.store.bindHTMLFullscreen(context.htmlFullscreen)
+    let window = try #require(context.window as? OnScreenWindowDouble)
+    window.shown = true
+    window.key = true
+  }
+
+  func enterFullscreen() async throws {
+    store.receiveHTMLFullscreen(tab, active: true)
+    await mainQueueTurns()
+    let window = try #require(pageWindow)
+    window.finishEntry()
+    await mainQueueTurns()
+    #expect(store.htmlFullscreenPresented)
+  }
+
+  func finishExit() async throws {
+    await mainQueueTurns()
+    try #require(pageWindow).finishExit()
+    await mainQueueTurns()
+    #expect(pageWindow == nil)
+  }
+
+  func cleanUp() {
+    // An open panel in a window that claims to be key would take the focus from other suites.
+    store.dismissCommand()
+    host.detach()
+    for window in runtime.windows.values {
+      window.key = false
+      window.shown = false
+      window.contentView = nil
+      window.close()
+    }
+    try? FileManager.default.removeItem(at: root)
+  }
+}
+
+private final class PageWindowRuntime: ARCShaarRuntime, @unchecked Sendable {
+  var windows: [String: OnScreenWindowDouble] = [:]
+  private var views: [String: NSView] = [:]
+
+  /// The newest window that the app made key.
+  @MainActor var keyWindow: NSWindow? {
+    windows.values.filter(\.key).max { $0.keyOrder < $1.keyOrder }
+  }
+
+  override func loadProfileID(_ profileID: String, completion: @escaping (Error?) -> Void) {
+    completion(nil)
+  }
+
+  override func isWindowOpenID(_ windowID: String) -> Bool { windows[windowID] != nil }
+
+  override func createWindowID(_ windowID: String) throws {
+    MainActor.assumeIsolated {
+      let window = OnScreenWindowDouble(
+        contentRect: NSRect(x: 0, y: 0, width: 1000, height: 720),
+        styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: true)
+      window.isReleasedWhenClosed = false
+      window.key = false
+      windows[windowID] = window
+    }
+  }
+
+  override func closeWindowID(_ windowID: String) -> Bool {
+    MainActor.assumeIsolated {
+      guard let window = windows.removeValue(forKey: windowID) else { return false }
+      window.close()
+      return true
+    }
+  }
+
+  override func window(forID windowID: String) -> NSWindow? { windows[windowID] }
+
+  override func hostView(forWindowID windowID: String) -> NSView? {
+    MainActor.assumeIsolated { windows[windowID]?.contentView }
+  }
+
+  override func view(forTabID tabID: String) -> NSView? {
+    MainActor.assumeIsolated {
+      let view = views[tabID] ?? NSView()
+      views[tabID] = view
+      return view
+    }
+  }
+}

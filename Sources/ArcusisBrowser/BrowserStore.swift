@@ -133,18 +133,31 @@ final class BrowserStore {
   private(set) var htmlFullscreenTabID: UUID?
   private(set) var htmlFullscreenPresented = false
   var isHTMLFullscreen: Bool { htmlFullscreenTabID != nil }
-  @ObservationIgnored private weak var fullscreenPresentation: HTMLFullscreenPresentation?
+  /// The page in fullscreen covers this window, so its sidebar and toolbar are hidden.
+  private(set) var htmlFullscreenFillsWindow = false
+  /// The tab whose page is in a fullscreen window of its own.
+  private(set) var pageWindowTabID: UUID?
+  @ObservationIgnored private weak var fullscreenPresentation: (any HTMLFullscreenPresenting)?
+  /// The window that shows the page while it is not in this one.
+  var fullscreenPageWindow: NSWindow? { fullscreenPresentation?.pageWindow }
   /// macOS is animating this window into or out of native fullscreen.
   var isFullscreenTransitioning: Bool { fullscreenPresentation?.transitioning ?? false }
 
-  func bindHTMLFullscreen(_ presentation: HTMLFullscreenPresentation) {
+  func bindHTMLFullscreen(_ presentation: any HTMLFullscreenPresenting) {
     onHTMLFullscreenChanged = { [weak presentation] in presentation?.request($0) }
     presentation.onDismiss = { [weak self] in self?.exitHTMLFullscreen() }
     presentation.onPresented = { [weak self] in self?.htmlFullscreenPresented = true }
+    presentation.onPlacementChanged = { [weak self] in self?.updateFullscreenPlacement() }
     fullscreenPresentation = presentation
     presentation.onTransitionEnded = { [weak self] in
       self?.engine?.fullscreenTransitionEnded()
     }
+  }
+
+  private func updateFullscreenPlacement() {
+    htmlFullscreenFillsWindow =
+      isHTMLFullscreen && fullscreenPresentation?.fillsBrowserWindow != false
+    pageWindowTabID = fullscreenPresentation?.pageWindowTabID
   }
 
   func receiveHTMLFullscreen(_ id: UUID, active: Bool) {
@@ -163,6 +176,7 @@ final class BrowserStore {
     guard current != htmlFullscreenTabID else { return }
     htmlFullscreenTabID = current
     htmlFullscreenPresented = false
+    updateFullscreenPlacement()
     onHTMLFullscreenChanged?(current != nil)
   }
 

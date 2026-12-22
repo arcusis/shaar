@@ -77,7 +77,10 @@ final class NativeBrowserContext {
   let engine: BrowserEngine
   let hosting: NSHostingView<BrowserWindow>
   let contentView: NSView
-  let htmlFullscreen = HTMLFullscreenPresentation()
+  var htmlFullscreen: any HTMLFullscreenPresenting = HTMLFullscreenPresentation()
+  /// Observes the page's own fullscreen window, while it has one.
+  var pageWindowObservers: [NSObjectProtocol] = []
+  var pageWindowPresence: WindowPresenceObservers?
   var observers: [NSObjectProtocol] = []
   var windowPresenceObservers: WindowPresenceObservers?
   var geometryTask: Task<Void, Never>?
@@ -93,6 +96,13 @@ final class NativeBrowserContext {
     self.engine = engine
     self.hosting = hosting
     self.contentView = contentView
+  }
+
+  func stopObservingPageWindow() {
+    pageWindowPresence?.stop()
+    pageWindowPresence = nil
+    for observer in pageWindowObservers { NotificationCenter.default.removeObserver(observer) }
+    pageWindowObservers.removeAll()
   }
 }
 
@@ -239,9 +249,13 @@ final class NativeBrowserHost:
     }
   }
 
-  /// The window that browser commands act on: the key window, or the owner of a key
-  /// picture-in-picture window.
-  private var commandWindow: NSWindow? { floatingPages.commandWindow(for: keyWindow()) }
+  /// The window that browser commands act on: the key window, or the browser window behind a key
+  /// picture-in-picture window or a page's own fullscreen window.
+  private var commandWindow: NSWindow? {
+    guard let window = floatingPages.commandWindow(for: keyWindow()) else { return nil }
+    let owner = contexts.values.first { $0.htmlFullscreen.pageWindow === window }
+    return owner?.window ?? window
+  }
 
   private var floatingPageOwners: [FloatingPageWindows.Owner] {
     func owner(_ window: NSWindow, _ store: BrowserStore, _ engine: BrowserEngine?)
@@ -746,6 +760,7 @@ final class NativeBrowserHost:
     }
     if performAppCommand(command) { return }
     bringFloatingOwnerForward()
+    if let context = activeContext, leavePageFullscreen(for: command, in: context) { return }
     if command == .fullScreen, let mini = activeMiniWindow {
       MiniBrowserWindow.fullscreenExit(
         in: mini.store, hasAttachedSheet: mini.window.attachedSheet != nil)?()
@@ -773,6 +788,32 @@ final class NativeBrowserHost:
     }
     guard let context = activeContext else { return }
     perform(command, in: context)
+  }
+
+  /// Commands for the page itself. They work while it is in its own fullscreen window.
+  private static let fullscreenPageCommands: Set<BrowserMenuCommand> = [
+    .back, .forward, .reload, .hardReload, .stopLoading, .zoomIn, .zoomOut, .actualSize,
+    .fullScreen,
+  ]
+
+  /// Returns true when the command has to end a page's fullscreen, alone or before it runs (#4094).
+  private func leavePageFullscreen(
+    for command: BrowserMenuCommand, in context: NativeBrowserContext
+  ) -> Bool {
+    guard let fullscreen = context.htmlFullscreen as? HTMLFullscreenWindowController,
+      context.store.isHTMLFullscreen || fullscreen.pageWindow != nil
+    else { return false }
+    if command == .closeTab || command == .closeWindow {
+      context.store.exitHTMLFullscreen()
+      return true
+    }
+    // The browser window is behind the fullscreen one, so what a command shows there stays unseen.
+    guard fullscreen.pageWindow != nil, !Self.fullscreenPageCommands.contains(command) else {
+      return false
+    }
+    context.store.exitHTMLFullscreen()
+    fullscreen.whenPageIsBack { [weak self] in self?.perform(command) }
+    return true
   }
 
   /// Runs app-wide commands; returns false for commands that belong to a window.
@@ -1676,11 +1717,72 @@ final class NativeBrowserHost:
       }
     }
     if presentation == .visible {
+      if separatesFullscreenWindow {
+        context.htmlFullscreen = HTMLFullscreenWindowController(host: fullscreenHost(for: context))
+      }
       context.htmlFullscreen.attach(to: window)
       store.bindHTMLFullscreen(context.htmlFullscreen)
     }
     observe(context)
     if reconcile { engine.reconcile() }
+  }
+
+  private var separatesFullscreenWindow: Bool {
+    UserDefaults.standard.bool(forKey: HTMLFullscreenWindowController.settingKey)
+      && (events.runtime as? ARCShaarRuntime)?.supportsSeparatePageWindow() == true
+  }
+
+  func fullscreenHost(for context: NativeBrowserContext) -> HTMLFullscreenWindowController.Host {
+    .init(
+      page: { [weak context] in
+        guard let context, let tab = context.store.htmlFullscreenTabID,
+          let view = context.engine.runtime.view(forTabID: tab.uuidString)
+        else { return nil }
+        return (view, tab)
+      },
+      openWindow: { [weak self, weak context] in
+        guard let self, let context else { return nil }
+        return self.openPageWindow(for: context)
+      },
+      hint: { [weak store = context.store] in
+        store.map { NSHostingView(rootView: PageWindowFullscreenHint(store: $0)) }
+      },
+      focusPage: { [weak engine = context.engine] in engine?.focusPage($0) })
+  }
+
+  /// An engine window without tabs, so it has no browser and nothing to save or restore.
+  private func openPageWindow(
+    for context: NativeBrowserContext
+  ) -> HTMLFullscreenWindowController.PageWindow? {
+    let runtime = events.runtime
+    let id = "fullscreen-\(UUID().uuidString)"
+    do { try runtime.createWindowID(id) } catch { return nil }
+    guard let window = runtime.window(forID: id), let content = runtime.hostView(forWindowID: id)
+    else {
+      _ = runtime.closeWindowID(id)
+      return nil
+    }
+    context.pageWindowPresence = WindowPresenceObservers(window: window, engine: context.engine)
+    let center = NotificationCenter.default
+    context.pageWindowObservers = [
+      center.addObserver(
+        forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main
+      ) { [weak self, weak context] _ in
+        MainActor.assumeIsolated {
+          guard let self, let context else { return }
+          do { try self.workspace.focusWindow(context.id) } catch { self.report(error) }
+        }
+      },
+      center.addObserver(
+        forName: NSWindow.willCloseNotification, object: window, queue: .main
+      ) { [weak context] _ in
+        MainActor.assumeIsolated { context?.stopObservingPageWindow() }
+      },
+    ]
+    return .init(window: window, content: content) { [weak window] in
+      // The engine refuses while it is quitting, and then closes the window itself.
+      if !runtime.closeWindowID(id) { window?.orderOut(nil) }
+    }
   }
 
   private func popupFrame(
@@ -1994,6 +2096,7 @@ final class NativeBrowserHost:
     context.engine.cancelFrontWindowRecheck()
     context.windowPresenceObservers?.stop()
     context.windowPresenceObservers = nil
+    context.stopObservingPageWindow()
     for observer in context.observers { NotificationCenter.default.removeObserver(observer) }
     context.observers.removeAll()
   }

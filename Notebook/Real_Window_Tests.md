@@ -17,7 +17,7 @@ The other engine and app checks run a verification bundle with hidden windows, a
 - `panels`: `command_panel_clicks`, `panel_typing`, `panel_return`
 - `keyboard`: `popup_keyboard`, `location_answers`, `page_keyboard`
 - `temporary_pages`: one scenario, because it waits until other tabs go to sleep
-- `setup`: `setup_clicks`, `install_notice`
+- `setup`: `setup_clicks`, `install_notice`, `start_inherited`
 - `private_commands`: `private_settings`, `private_output`
 - `engine`: `page_menu`, `bluetooth_question`, `new_window_links`
 - `floating_video`: `pip_return_cases`, `floating_video_cases`
@@ -96,6 +96,7 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `private_output` | #4098 | Print and Save Page As are off. |
 | `page_menu` | #4076 | The menu of a page lists View Page Source, and View Frame Source inside a frame. |
 | `bluetooth_question` | #3983 | macOS asks for Bluetooth while a page loads. |
+| `start_inherited` | #3999 | Every way to start works, but the app keeps the sockets that it inherited from the program that started it. |
 | `clear_history` | #4121 | Settings says that the history could not be cleared, and the Library still lists every page. The local file of the second case does not open (#4030). |
 | `clear_site_data` | #4122 | Without an open page, Settings says that the cache and the site data could not be cleared. What a new tab finds afterwards has not been measured yet. |
 | `new_window_links` | #4113 | A Shift-click on a link and Open Link in New Window show no window and no tab, but the page loads and keeps running. |

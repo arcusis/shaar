@@ -1,0 +1,39 @@
+diff --git a/ui/base/cocoa/base_view.mm b/ui/base/cocoa/base_view.mm
+--- a/ui/base/cocoa/base_view.mm
++++ b/ui/base/cocoa/base_view.mm
+@@ -58,6 +58,15 @@
+   }
+ }
+ 
++// AppKit then looks again whether the cursor is inside the view, and sends
++// mouseEntered: and mouseMoved: if it is.
++- (void)renewTracking {
++  if (_trackingArea.get()) {
++    [self disableTracking];
++    [self enableTracking];
++  }
++}
++
+ - (void)handleLeftMouseUp:(NSEvent*)theEvent {
+   DCHECK_EQ(theEvent.type, NSEventTypeLeftMouseUp);
+   _dragging = NO;
+@@ -174,9 +183,16 @@
+   // Re-create the tracking area when unhiding so AppKit re-evaluates cursor
+   // containment and sends mouseEntered:/mouseMoved: if the cursor is inside
+   // the unhidden view (balancing the synthesized mouseExited: in -viewDidHide).
+-  if (_trackingArea.get()) {
+-    [self disableTracking];
+-    [self enableTracking];
++  [self renewTracking];
++}
++
++- (void)viewDidMoveToWindow {
++  [super viewDidMoveToWindow];
++  // An embedder can move a view to another place without hiding it. AppKit may
++  // then send no mouse moves for the tracking area from the old place. A hidden
++  // view gets a new area when it is shown.
++  if (self.window && !self.hiddenOrHasHiddenAncestor) {
++    [self renewTracking];
+   }
+ }
+ 

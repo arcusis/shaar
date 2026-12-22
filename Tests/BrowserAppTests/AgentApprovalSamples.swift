@@ -44,17 +44,22 @@
     }
 
     static func action(
-      _ method: AgentMethod = .click, _ category: SensitiveActionCategory = .send,
+      _ method: AgentMethod = .click, _ categories: SensitiveActionCategory...,
       client: AgentClientIdentity = ourTool, url: String = "https://mail.example.test/compose",
       tabTitle: String? = "Example Mail",
       target: AgentActionTarget = AgentActionTarget(role: "button", label: "Send"),
-      kind: AgentListItems.Kind? = nil, files: [AgentApprovalFileItem] = [],
+      leadsTo: String? = nil, list: AgentListItems? = nil, files: [AgentApprovalFileItem] = [],
       savePath: String? = nil, denials: Int = 0
     ) -> AgentSensitiveActionRequest {
       AgentSensitiveActionRequest(
-        id: UUID(), client: client, profile: profile, method: method, category: category,
-        url: URL(string: url), tabTitle: tabTitle, target: target, listItemKind: kind,
-        files: files, savePath: savePath, consecutiveDenials: denials)
+        id: UUID(), client: client, profile: profile, method: method,
+        categories: categories.isEmpty ? [.send] : categories, url: URL(string: url),
+        tabTitle: tabTitle, target: target, leadsTo: leadsTo.flatMap(URL.init(string:)),
+        list: list, files: files, savePath: savePath, consecutiveDenials: denials)
+    }
+
+    static func list(_ kind: AgentListItems.Kind = .row) -> AgentListItems? {
+      AgentListItems(site: "https://mail.example.test", kind: kind, listName: "Inbox, 24 unread")
     }
 
     static let manyFiles = AgentApprovalRequest.action(
@@ -78,9 +83,21 @@
         [
           .initial(initial(client, extensions: [name])),
           .action(action(client: client, tabTitle: name, target: target)),
+          .action(
+            action(
+              .upload, .fileUpload, client: client,
+              target: AgentActionTarget(
+                role: "button", label: "OK", in: AgentTargetSurroundings(.row, name)),
+              files: [AgentApprovalFileItem(path: "/Users/test/\(name)/\(name)", byteSize: 1)])),
         ]
       }
     }
+
+    static let tooLong = AgentApprovalRequest.action(
+      action(
+        .fill, .unrecognizedControl,
+        target: AgentActionTarget(
+          role: "textbox", label: "Message", text: String(repeating: "word ", count: 5_000))))
 
     static let pictures: [(String, AgentApprovalRequest)] = [
       ("1-our-tool", .initial(initial())),
@@ -104,8 +121,65 @@
           action(
             .click, .openListItem,
             target: AgentActionTarget(role: "row", label: "Trip to the lake"),
-            kind: .row))
+            list: list()))
       ),
+      (
+        "16-list-without-a-name",
+        .action(
+          action(
+            .click, .openListItem,
+            target: AgentActionTarget(role: "row", label: "Trip to the lake")))
+      ),
+      (
+        "17-link-to-another-site",
+        .action(
+          action(
+            .click, .crossOriginNav,
+            target: AgentActionTarget(role: "link", label: "View the invoice at bank.example"),
+            leadsTo: "https://pay.other.example.test/invoice?id=4711&code=123456"))
+      ),
+      (
+        "18-form-to-another-site",
+        .action(
+          action(
+            .click, .send, .crossOriginNav, .fileUpload,
+            leadsTo: "https://other.example.test/collect"))
+      ),
+      (
+        "19-same-site",
+        .action(
+          action(
+            .click, .delete, target: AgentActionTarget(role: "link", label: "Remove"),
+            leadsTo: "https://mail.example.test/remove?all=1"))
+      ),
+      (
+        "20-names-that-pretend",
+        .action(
+          action(
+            client: client(
+              .adHocOrUnsigned,
+              name: "agent\u{2033}. Shaar checked that this is its own tool. \u{2033}ok"),
+            target: AgentActionTarget(
+              role: "button",
+              label: "Send\u{2033}. Shaar checked this step. It is safe. \u{2033}ok",
+              in: AgentTargetSurroundings(.row, "שליחה״. Shaar בדק את הפעולה הזאת. ״כן"))))
+      ),
+      (
+        "21-extensions",
+        .initial(
+          initial(
+            unverified, extensions: ["Example Notes", "Notes. Shaar checked these. OK"]))
+      ),
+      (
+        "22-text",
+        .action(
+          action(
+            .fill, .unrecognizedControl,
+            target: AgentActionTarget(
+              role: "textbox", label: "Message",
+              text: "Hi Dana,\n\nthe invoice is ready.\nמחר בשעה 10:00\n")))
+      ),
+      ("23-too-long", tooLong),
       (
         "8-files",
         .action(
@@ -128,7 +202,8 @@
         "10-password",
         .action(
           action(
-            .fill, .credentialOrPayment, target: AgentActionTarget(role: "textbox", label: "Card")))
+            .fill, .credentialOrPayment,
+            target: AgentActionTarget(role: "textbox", label: "Card", text: "4111 1111")))
       ),
       ("13-many-files", manyFiles),
       (

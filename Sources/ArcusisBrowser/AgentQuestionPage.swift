@@ -11,12 +11,15 @@
   /// The window of the question shows no picture of the page: a page can draw anything, also a false
   /// window of Shaar, and it can change right after the picture. The user looks at the page itself.
   @MainActor struct AgentQuestionPage {
-    /// Whether the tab is selected and its window can be seen.
+    /// Whether a click would meet the element now: its tab is selected, its window can be seen, and
+    /// the element is in sight and not covered. That the page can be seen is not enough, because the
+    /// element can be far below.
     let isOnScreen: () -> Bool
     /// Whether the page and the element are still the ones the question is about.
     let isUnchanged: () -> Bool
-    /// Selects the tab, brings its window to the front without the keyboard and scrolls to the
-    /// element. Called only for a click of the user on "Show Page".
+    /// Selects the tab, brings its window to the front without the keyboard, scrolls to the element
+    /// and marks it for a moment, so that the user knows which one is meant. Called only for a click
+    /// of the user on "Show Page".
     let show: () -> Void
     /// The window with the page.
     let window: () -> NSWindow?

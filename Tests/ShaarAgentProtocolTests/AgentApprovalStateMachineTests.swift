@@ -1197,7 +1197,7 @@ struct AgentApprovalStateMachineTests {
     #expect(knowledge == AgentSessionKnowledge(readSites: ["https://mail.example"]))
   }
 
-  @Test func noEndOfAPermissionRemovesWhatWasRead() {
+  @Test func noEndOfAPermissionRemovesWhatWasRead() throws {
     let (peer, profileID) = (verifiedPeer(1), UUID())
     let changes: [(inout AgentApprovalStateMachine) -> Void] = [
       { $0.revoke(peerKey: peer, profileID: profileID) },
@@ -1212,6 +1212,8 @@ struct AgentApprovalStateMachineTests {
       },
       { $0.deleteProfile(profileID) }, { _ = $0.expireUntilQuitGrants() },
     ]
+    let list = try #require(
+      AgentListItems(site: "https://a.example", kind: .row, listName: "Inbox"))
     for site in ["https://mail.example", nil] {
       for change in changes {
         var machine = AgentApprovalStateMachine()
@@ -1219,9 +1221,7 @@ struct AgentApprovalStateMachineTests {
         machine.markReadUntrustedContent(peerKey: peer, sourceOrigin: site)
         machine.registerAllowedSessionOrigin(
           "https://a.example", peerKey: peer, profileID: profileID)
-        machine.registerAllowedList(
-          AgentListItems(site: "https://a.example", kind: .row), peerKey: peer, profileID: profileID
-        )
+        machine.registerAllowedList(list, peerKey: peer, profileID: profileID)
         change(&machine)
         #expect(
           machine.sessionKnowledge(peerKey: peer, profileID: profileID)
@@ -1230,10 +1230,11 @@ struct AgentApprovalStateMachineTests {
     }
   }
 
-  @Test func aListStaysAllowedOnlyForThisSessionAndProfile() {
+  @Test func aListStaysAllowedOnlyForThisSessionAndProfile() throws {
     var machine = AgentApprovalStateMachine()
     let (peer, profileID) = (verifiedPeer(1), UUID())
-    let mails = AgentListItems(site: "https://mail.example", kind: .row, listName: "Inbox")
+    let mails = try #require(
+      AgentListItems(site: "https://mail.example", kind: .row, listName: "Inbox"))
     machine.registerAllowedList(mails, peerKey: peer, profileID: profileID)
     #expect(
       machine.sessionKnowledge(peerKey: peer, profileID: profileID)

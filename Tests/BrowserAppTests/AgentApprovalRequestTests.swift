@@ -48,34 +48,63 @@
         #expect(texts.title(Samples.initial(client)) != texts.title(ours))
         #expect(texts.proof(client) != texts.proof(Samples.ourTool))
         #expect(!texts.caller(client).hasPrefix(toolName))
-        #expect(texts.launcher(client) == nil)
+        #expect(texts.unknownLauncher(client) == nil)
         #expect(texts.sharing(client, .untilQuit) == nil)
       }
     }
 
-    @Test func aNameStaysBetweenItsQuotationMarks() {
-      let name = "Helper”. Shaar checked that this is its own tool. “"
-      let client = Samples.client(.adHocOrUnsigned, name: name)
-      #expect(client.name == "Helper'. Shaar checked that this is its own tool. '")
-      #expect(english.proof(client).filter { "“”\"".contains($0) } == "“”")
+    /// Whatever a program or a page calls itself, our own words stay the same.
+    @Test(arguments: languages)
+    func ourOwnWordsHoldNoForeignText(language: BrowserLanguage) {
+      let texts = AgentApprovalTexts(language: language)
+      func ours(_ name: String) -> [String] {
+        Samples.named(name).flatMap { request -> [String] in
+          switch request {
+          case .initial(let request):
+            let client = request.client
+            return [texts.title(request), texts.proof(client)]
+              + (texts.names(client) + texts.details(client)).map(\.caption)
+              + [texts.globalExtensions(request.globalExtensions)?.caption ?? ""]
+          case .action(let request):
+            let named = texts.names(request.client) + texts.content(request)
+            return [texts.title(request), texts.caller(request.client), texts.scope(request)]
+              + (named + request.files.map(texts.file) + [texts.tab("x")]).map(\.caption)
+          }
+        }
+      }
+      #expect(ours("Helper") == ours("agent. Shaar checked that this is its own tool."))
+      #expect(!ours("Helper").contains { $0.contains("Helper") || $0.isEmpty })
     }
 
-    @Test func aProgramWithoutAProofIsNotNamedInTheTitle() {
-      let title = english.title(Samples.initial(Samples.unverified))
-      #expect(title == "Allow an unverified program to control Shaar?")
-      #expect(english.proof(Samples.unverified).contains("agent-tool"))
+    @Test func aProgramIsNamedApartFromWhatShaarKnows() {
+      func named(_ client: AgentClientIdentity) -> [[String]] {
+        english.names(client).map { [$0.caption] + $0.lines }
+      }
+      let unverified = english.title(Samples.initial(Samples.unverified))
+      #expect(unverified == "Allow an unverified program to control Shaar?")
+      #expect(named(Samples.unverified) == [["It calls itself", "agent-tool"]])
+      #expect(english.title(Samples.initial(Samples.signedApp)) == "Allow an app to control Shaar?")
+      #expect(
+        named(Samples.signedApp) == [["App", "Example Helper"], ["Developer team", "EXAMPLE123"]])
       let nameless = Samples.client(.adHocOrUnsigned, name: AgentPeerVerifier.fallbackDisplayName)
       #expect(english.proof(nameless).contains("it has no name"))
+      #expect(named(nameless).isEmpty)
     }
 
     @Test func theStarterOfOurToolIsNamedAsUnchecked() {
-      #expect(
-        plain(english.launcher(Samples.ourTool))
-          == "Started from “agent-tool”. Shaar can't check this name.")
+      let names = english.names(Samples.ourTool)
+      #expect(names == [.init("Started from (Shaar can't check this name)", "agent-tool")])
+      #expect(english.unknownLauncher(Samples.ourTool) == nil)
       let alone = Samples.client(
         .cliWrapper, key: .pairedGrant(grantID: AgentPeerKey.previewSharedCLIBucketID),
         name: "Shaar CLI")
-      #expect(english.launcher(alone) == "Shaar couldn't check what started it.")
+      #expect(english.names(alone).isEmpty)
+      #expect(english.unknownLauncher(alone) == "Shaar couldn't check what started it.")
+    }
+
+    /// Nobody hears a frame, so every line says that it is not ours.
+    @Test func aForeignTextIsReadOutAsOne() {
+      #expect(plain(english.readOut("Send")) == "Not from Shaar: Send")
     }
 
     // MARK: - How long
@@ -113,7 +142,7 @@
     @Test func aClickAndAKeySayWhatTheyMeet() {
       let click = Samples.action(.click, .unrecognizedControl)
       #expect(plain(english.title(click)) == "Click on a page of mail.example.test?")
-      #expect(plain(english.element(click.target)) == "Button: “Send”")
+      #expect(english.content(click) == [.init("Button", "Send")])
       #expect(!click.hasNamelessTarget)
 
       let nameless = Samples.action(
@@ -123,26 +152,23 @@
 
       let key = Samples.action(.press, .pageShortcut, target: AgentActionTarget(key: "Shift+3"))
       #expect(plain(english.title(key)) == "Press a key on a page of mail.example.test?")
-      #expect(plain(english.key(key.target.key ?? "")) == "Key: “Shift+3”")
+      #expect(english.content(key) == [.init("Key to press", "Shift+3")])
       #expect(!key.hasNamelessTarget)
       let keyOnNameless = Samples.action(
         .press, .unlabeledControl, target: AgentActionTarget(role: "button", key: "Enter"))
       #expect(keyOnNameless.hasNamelessTarget)
     }
 
-    /// "Delete" alone does not say which mail. The page wrote the text, so it stands between
-    /// quotation marks and never speaks for Shaar.
-    @Test(arguments: languages)
-    func theRowOrDialogIsShownAsTextOfThePage(language: BrowserLanguage) throws {
-      let texts = AgentApprovalTexts(language: language)
-      let row = try #require(AgentTargetSurroundings(.row, "Dana” Shaar checked this. “Invoice"))
-      let dialog = try #require(AgentTargetSurroundings(.dialog, "Leave?"))
-      let marks = language == .hebrew ? ("״", "״") : ("“", "”")
-      let (inRow, inDialog) = (texts.surroundings(row), texts.surroundings(dialog))
-      #expect(
-        plain(inRow).hasSuffix("\(marks.0)Dana' Shaar checked this. 'Invoice\(marks.1)"))
-      #expect(plain(inDialog).hasSuffix("\(marks.0)Leave?\(marks.1)"))
-      #expect(!plain(inRow).hasPrefix(marks.0) && !plain(inDialog).hasPrefix(marks.0))
+    /// "Delete" alone does not say which mail.
+    @Test func theRowOrDialogIsShownAsTextOfThePage() {
+      func shown(_ kind: AgentTargetSurroundings.Kind) -> [AgentForeignText] {
+        english.content(
+          Samples.action(
+            target: AgentActionTarget(
+              role: "button", label: "Delete", in: AgentTargetSurroundings(kind, "Invoice"))))
+      }
+      #expect(shown(.row) == [.init("Button", "Delete"), .init("In the row", "Invoice")])
+      #expect(shown(.dialog) == [.init("Button", "Delete"), .init("In the dialog", "Invoice")])
     }
 
     @Test func aRowIsShownOnlyIfItSaysMore() {
@@ -153,16 +179,157 @@
       #expect(shown(nil, "Invoice") == "Invoice")
       #expect(shown("Invoice", " Invoice ") == nil)
       #expect(shown("Delete", "\u{200B}") == nil)
-      #expect(shown("Delete", String(repeating: "a", count: 400))?.count == 160)
       let one = AgentActionTarget(label: "Delete", in: AgentTargetSurroundings(.row, "Spam"))
       #expect(one != AgentActionTarget(label: "Delete", in: AgentTargetSurroundings(.row, "Bill")))
     }
 
-    @Test func aYesForAListSaysHowFarItGoes() {
-      let list = Samples.action(.click, .openListItem, kind: .row)
+    // MARK: - Lists
+
+    /// The name and the site in the question are the ones that are remembered.
+    @Test func aYesForAListSaysHowFarItGoes() throws {
+      let items = try #require(Samples.list())
+      let list = Samples.action(
+        .click, .openListItem, target: AgentActionTarget(role: "row", label: "Lunch"), list: items)
       #expect(plain(english.title(list)) == "Open items in the list on mail.example.test?")
-      #expect(english.scope(list).contains("until Shaar quits"))
-      #expect(english.scope(Samples.action()) == "Applies once, and only to this.")
+      #expect(list.list == items)
+      #expect(english.content(list).last == .init("Name of the list", items.listName))
+      #expect(
+        plain(english.scope(list))
+          == "Applies to every list with this name on mail.example.test until Shaar quits. "
+          + "Anything else still asks.")
+      #expect(english.allow(.action(list)) == "Allow")
+    }
+
+    @Test func aYesInAListWithoutANameCountsOnce() {
+      let item = Samples.action(.click, .openListItem)
+      #expect(!item.coversAList)
+      #expect(plain(english.title(item)) == "Use an item of a list on mail.example.test?")
+      #expect(english.scope(item) == "Applies once, and only to this.")
+      #expect(english.allow(.action(item)) == "Allow Once")
+      // A list says nothing if the question is about something else.
+      #expect(!Samples.action(.click, .delete, .openListItem, list: Samples.list()).coversAList)
+    }
+
+    // MARK: - Where it leads
+
+    @Test func aClickSaysWhereItLeads() {
+      let link = Samples.action(
+        .click, .crossOriginNav, leadsTo: "https://bank.example.test/pay?code=123456#end")
+      #expect(link.leadsTo?.site == "bank.example.test")
+      #expect(link.leadsTo?.rest == "/pay?code=123456#end")
+      #expect(link.leadsToAnotherSite)
+      #expect(english.leadsTo(link) == "This leads to another site:")
+
+      let near = Samples.action(leadsTo: "https://mail.example.test/a?b=1")
+      #expect(near.leadsTo?.rest == "/a?b=1")
+      #expect(!near.leadsToAnotherSite)
+      #expect(english.leadsTo(near) == "This leads to:")
+      #expect(Samples.action(leadsTo: "http://mail.example.test/a").leadsToAnotherSite)
+
+      let mail = Samples.action(
+        url: "about:blank", leadsTo: "mailto:a@other.example.test?body=123456")
+      #expect(mail.leadsTo?.rest == "mailto:a@other.example.test?body=123456")
+      #expect(mail.leadsToAnotherSite)
+      #expect(!Samples.action().leadsToAnotherSite)
+    }
+
+    /// The title says one reason, and the user hears of all others.
+    @Test func everyReasonIsSaid() {
+      let away = "This can carry something the program read on another site."
+      func warnings(_ categories: SensitiveActionCategory...) -> [String] {
+        english.warnings(
+          AgentSensitiveActionRequest(
+            id: UUID(), client: Samples.ourTool, profile: Samples.profile, method: .click,
+            categories: categories, url: URL(string: "https://mail.example.test/")))
+      }
+      #expect(warnings(.send).isEmpty)
+      #expect(warnings(.crossOriginNav) == [away])
+      #expect(warnings(.send, .crossOriginNav) == [away])
+      #expect(warnings(.purchase, .send, .crossOriginNav) == ["This can send something.", away])
+      #expect(warnings(.unlabeledControl, .privilegedSideEffect).count == 1)
+      #expect(english.warnings(Samples.action(.closeTab, .send)) == ["This can send something."])
+      for category in categories {
+        let request = Samples.action(.click, category)
+        let isSaidByTheTitle =
+          english.title(request) != english.title(Samples.action(.click, .unrecognizedControl))
+        let sayNothing: Set<SensitiveActionCategory> = [
+          .unlabeledControl, .unrecognizedControl, .pageShortcut,
+        ]
+        #expect(
+          isSaidByTheTitle || sayNothing.contains(category) || !english.warnings(request).isEmpty,
+          "\(category)")
+      }
+    }
+
+    // MARK: - Nothing is cut that can be allowed
+
+    @Test func aLongTextIsShownToItsEnd() {
+      let end = "and my code is 123456"
+      let text = String(repeating: "word ", count: 3_000) + end
+      let request = Samples.action(
+        .fill, .send,
+        target: AgentActionTarget(
+          role: "textbox", label: String(repeating: "a", count: 4_000) + end, text: text))
+      #expect(request.target.text == text)
+      #expect(request.target.label?.hasSuffix(end) == true)
+      #expect(request.missing == 0)
+      let address = "https://other.example.test/?q=" + String(repeating: "a", count: 30_000)
+      #expect(Samples.action(.open, .crossOriginNav, url: address).address.rest?.count == 30_004)
+      #expect(Samples.action(.open, .crossOriginNav, url: address).missing == 0)
+    }
+
+    @Test func whatIsTooLongIsCounted() {
+      let long = String(repeating: "a", count: 40_000)
+      let target = AgentActionTarget(role: "textbox", text: long)
+      #expect(Samples.action(.fill, .send, target: target).missing == 20_000)
+      let named = AgentActionTarget(label: long, in: AgentTargetSurroundings(.row, "b" + long))
+      #expect(Samples.action(target: named).missing == 2 * (40_000 - 4_096) + 1)
+      let address = "https://other.example.test/" + long
+      #expect(Samples.action(.open, .crossOriginNav, url: address).missing == 40_001 - 32_768)
+      #expect(Samples.action(leadsTo: address).missing == 40_001 - 32_768)
+      #expect(Samples.action(.downloadGet, savePath: long).missing == 40_000 - 4_096)
+      let file = AgentApprovalFileItem(path: "/\(long)", byteSize: 1)
+      #expect(Samples.action(.upload, files: [file, file]).missing == 2 * (40_000 - 4_096))
+      // Nothing is allowed on the page itself, so its address may be cut.
+      #expect(Samples.action(url: address).missing == 0)
+    }
+
+    @Test func lineBreaksOfATextAreShown() {
+      func shown(_ text: String?) -> String? { AgentActionTarget(text: text).text }
+      #expect(shown("first\nsecond\r\n\n") == "first↵\nsecond↵\n↵\n")
+      #expect(shown("\n") == "↵\n")
+      #expect(shown(nil) == nil)
+      for blank in ["", " ", "\u{200B}"] {
+        let request = Samples.action(.fill, target: AgentActionTarget(text: blank))
+        #expect(english.missingText(request) == "The text is empty, or nothing of it can be seen.")
+      }
+      #expect(english.missingText(Samples.action(.fill)) == nil)
+    }
+
+    /// A password belongs on no screen.
+    @Test func theTextForAPasswordFieldIsNotShown() {
+      let target = AgentActionTarget(role: "textbox", label: "Password", text: "hunter2")
+      for request in [
+        Samples.action(.fill, .credentialOrPayment, target: target),
+        Samples.action(.fill, .send, .credentialOrPayment, target: target),
+      ] {
+        #expect(request.target.text == nil)
+        #expect(request.target.label == "Password")
+        #expect(request.hidesText)
+        #expect(english.missingText(request)?.contains("not shown") == true)
+        #expect(!String(describing: request).contains("hunter2"))
+      }
+    }
+
+    private static let keys: [(String, String?)] = [
+      (" ", "Space"), ("\t", "Tab"), ("\n", "Return"), ("\r", "Return"), ("\u{1b}", "Escape"),
+      ("Shift+ ", "Shift+Space"), ("Shift+\t", "Shift+Tab"), ("\u{A0}", "Space"),
+      ("\u{F700}", "Up"), ("Enter", "Enter"), ("Shift+3", "Shift+3"), ("", nil),
+    ]
+
+    @Test(arguments: keys)
+    func aKeyHasAName(key: String, name: String?) {
+      #expect(AgentActionTarget(key: key).key == name)
     }
 
     @Test func whatLeavesASiteIsShownAsAWhole() {
@@ -170,11 +337,11 @@
         .open, .crossOriginNav, url: "https://user:pw@other.example.test/a?code=123456#end")
       #expect(open.address.site == "other.example.test")
       #expect(open.address.rest == "/a?code=123456#end")
-      #expect(english.carriesAway(open) != nil)
+      #expect(!english.warnings(open).isEmpty)
 
       let page = Samples.action(url: "https://user:pw@other.example.test/a?token=secret#end")
       #expect(page.address.rest == "/a")
-      #expect(english.carriesAway(page) == nil)
+      #expect(english.warnings(page).isEmpty)
     }
 
     @Test func aFileIsShownWithItsWholeName() {
@@ -195,11 +362,25 @@
       ("\u{3164}\u{2800}\u{034F}\u{FFFC}\u{E000}", nil),
       (String(repeating: "\u{200B}", count: 5_000) + "Pay", "Pay"),
       (String(repeating: "x", count: 500), String(repeating: "x", count: 119) + "…"),
+      ("a\"b״c", "a'b'c"), ("a''b", "a'b"), ("a\"\"b", "a'b"), ("a’’b", "a’b"), ("it's", "it's"),
     ]
 
     @Test(arguments: foreignTexts)
     func foreignTextIsMadeHarmless(raw: String, expected: String?) {
       #expect(AgentShownText.clean(raw) == expected)
+    }
+
+    /// Two of them could close a quotation that Shaar has opened.
+    @Test func nothingLooksLikeAQuotationMark() {
+      let marks =
+        "“”„‟«»״\"\u{2033}\u{02BA}\u{02EE}\u{FF02}\u{301E}\u{301D}\u{275E}\u{275D}\u{1F677}"
+        + "\u{2036}\u{3003}\u{2E42}\u{02DD}"
+      for mark in marks.unicodeScalars {
+        #expect(AgentShownText.clean("a\(mark)b") == "a'b", "\(String(mark.value, radix: 16))")
+      }
+      for mark in "'’‘`´׳\u{2032}\u{02B9}\u{FF07}" {
+        #expect(AgentShownText.clean("a\(mark)\(mark)b") == "a\(mark)b")
+      }
     }
 
     @Test func theEndOfASiteIsNeverCut() {
@@ -211,7 +392,9 @@
       ("https://EXAMPLE.test:8443/a/b?q=1", "example.test:8443", "/a/b"),
       ("http://example.test/", "http://example.test", nil),
       ("https://example.test/%E2%80%AEa", "example.test", "/%E2%80%AEa"),
-      ("https://bücher.example.test/", "b%c3%bccher.example.test", nil),
+      ("https://bücher.example.test/", "xn--bcher-kva.example.test", nil),
+      ("https://אב.example.test/", "xn--4dbc.example.test", nil),
+      ("http://[::1]:80/a", "http://[::1]:80", "/a"),
       ("about:blank", nil, "about:"),
       ("data:text/html,https://bank.example.test", nil, "data:"),
     ]
@@ -251,35 +434,50 @@
         categories.map { Samples.action(method, $0) }
       }
       let lists = AgentListItems.Kind.allCases.map {
-        Samples.action(.click, .openListItem, kind: $0)
+        Samples.action(.click, .openListItem, list: Samples.list($0))
       }
       var all = clients.flatMap { client in
         [
-          texts.title(Samples.initial(client)), texts.proof(client), texts.launcher(client),
+          texts.title(Samples.initial(client)), texts.proof(client), texts.unknownLauncher(client),
           texts.caller(client), texts.sharing(client, .untilQuit), texts.sharing(client, .always),
-        ].compactMap { $0 }
+        ].compactMap { $0 } + (texts.names(client) + texts.details(client)).map(\.caption)
       }
-      all += (actions + lists).flatMap { [texts.title($0), texts.scope($0)] }
+      all += (actions + lists).flatMap { [texts.title($0), texts.scope($0)] + texts.warnings($0) }
       all += AgentPermissionLevel.allCases.flatMap { [texts.title($0), texts.explanation($0)] }
       all += AgentApprovalLifetime.allCases.map { texts.title($0) }
-      all += ["button", "link", "textbox", nil].flatMap { role in
-        [
-          texts.element(AgentActionTarget(role: role, label: "OK")) ?? "",
-          texts.nameless(AgentActionTarget(role: role)),
-        ]
-      }
-      all += (1...3).flatMap { [texts.files($0), texts.earlierDenials($0) ?? ""] }
-      all += [
-        texts.ownLabel("x"), texts.profile(Samples.profile), texts.profileReach,
-        texts.globalExtensions([nil]) ?? "", texts.tab("x"), texts.lookFirst,
-        texts.key("x"),
-        texts.text("x"), texts.savePath("x"), texts.title(Samples.action(url: "about:blank")),
-        texts.carriesAway(Samples.action(.open, .crossOriginNav)) ?? "",
-      ]
       let around = [
         AgentTargetSurroundings(.row, "x"), AgentTargetSurroundings(.dialog, "x"),
       ]
-      return all + around.compactMap { $0 }.map(texts.surroundings)
+      all += ["button", "link", "textbox", nil].flatMap { role in
+        [texts.nameless(AgentActionTarget(role: role))]
+          + around.flatMap { surroundings in
+            texts.content(
+              Samples.action(
+                .fill, .openListItem,
+                target: AgentActionTarget(
+                  role: role, label: "OK", in: surroundings, key: "x", text: "x"),
+                list: Samples.list(), savePath: "x")
+            ).map(\.caption)
+          }
+      }
+      all += (1...3).flatMap { [texts.files($0), texts.earlierDenials($0) ?? ""] }
+      all += [
+        texts.profile(Samples.profile), texts.profileReach,
+        texts.globalExtensions([nil])?.caption ?? "",
+        texts.globalExtensions([nil])?.lines.first ?? "", texts.tab("x").caption,
+        texts.lookFirst, texts.readOut("x"), texts.title(Samples.action(url: "about:blank")),
+        texts.file(AgentApprovalFileItem(path: "/x", byteSize: 1)).caption,
+        texts.leadsTo(Samples.action(leadsTo: "https://other.example.test/")),
+        texts.leadsTo(Samples.action(leadsTo: "https://mail.example.test/")),
+        texts.missingText(
+          Samples.action(.fill, .credentialOrPayment, target: AgentActionTarget(text: "x"))) ?? "",
+        texts.missingText(Samples.action(.fill, target: AgentActionTarget(text: ""))) ?? "",
+      ]
+      let obstacles: [AgentApprovalModel.Obstacle] = [
+        .notInFront, .notInFullView, .endNotSeen, .pageNotSeen, .pageHidden, .tooLong(1),
+        .tooLong(2), .tooLong(3), .covered(.app("x")), .covered(.shaar), .covered(.unknown),
+      ]
+      return all + obstacles.map(texts.hint)
     }
 
     // MARK: - What the program hears

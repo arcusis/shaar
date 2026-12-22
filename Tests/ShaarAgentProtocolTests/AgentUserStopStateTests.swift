@@ -166,9 +166,10 @@ struct AgentUserStopStateTests {
       (
         "registerAllowedList", false,
         {
-          $0.machine.registerAllowedList(
-            AgentListItems(site: "https://a.example", kind: .row), peerKey: $0.peer,
-            profileID: $0.profileID)
+          guard
+            let list = AgentListItems(site: "https://a.example", kind: .row, listName: "Inbox")
+          else { return }
+          $0.machine.registerAllowedList(list, peerKey: $0.peer, profileID: $0.profileID)
         }
       ),
       (

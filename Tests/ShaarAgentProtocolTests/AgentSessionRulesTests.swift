@@ -95,8 +95,12 @@ import Testing
 
   // MARK: - Lists
 
-  private func item(_ name: String, role: String = "row") -> Element {
-    Element(tagName: "div", role: role, accessibleName: name, isInList: true).withAllFacts
+  private func item(
+    _ name: String, role: String = "row", in list: String? = "Inbox"
+  ) -> Element {
+    var item = Element(tagName: "div", role: role, accessibleName: name, isInList: true)
+    item.listName = list
+    return item.withAllFacts
   }
 
   private func categories(
@@ -107,14 +111,14 @@ import Testing
   }
 
   private func allowing(
-    _ kind: AgentListItems.Kind, on site: String = mail, list: String? = nil
+    _ kind: AgentListItems.Kind, on site: String = mail, list: String = "Inbox"
   ) -> Session {
-    Session(
-      readSites: [site], allowedLists: [AgentListItems(site: site, kind: kind, listName: list)])
+    let items = AgentListItems(site: site, kind: kind, listName: list)
+    return Session(readSites: [site], allowedLists: Set([items].compactMap(\.self)))
   }
 
   @Test(arguments: AgentListItems.Kind.allCases)
-  func oneAnswerOpensTheItemsOfOneKindOnASite(kind: AgentListItems.Kind) {
+  func oneAnswerOpensTheItemsOfOneKindInAList(kind: AgentListItems.Kind) {
     let mail = item("Dana, Lunch on Friday", role: kind.rawValue)
     #expect(categories(mail) == [.openListItem])
     #expect(AgentRules.click(mail, on: AgentRules.site, session: allowing(kind)) == .asks)
@@ -136,17 +140,29 @@ import Testing
     #expect(delete.listItems == nil)
   }
 
+  /// A yes for a list that nobody can name would open every such list of the site.
+  @Test(arguments: [nil, "", " 24 ", "—"])
+  func anItemOfAListWithoutANameAsksEveryTime(name: String?) {
+    for kind in AgentListItems.Kind.allCases {
+      #expect(AgentListItems(site: Self.mail, kind: kind, listName: name) == nil)
+      let mail = item("Dana, Lunch on Friday", role: kind.rawValue, in: name)
+      let question = AgentSensitiveActionClassifier.assessClick(
+        mail, currentOrigin: Self.mail, session: allowing(kind))
+      #expect(question.categories == [.openListItem])
+      #expect(question.listItems == nil)
+    }
+  }
+
   @Test func anAnswerForOneListDoesNotCoverAnother() {
     var choice = item("Anyone with the link", role: "option")
     choice.listName = "General access"
     let mails = allowing(.option, list: "Inbox, 24 unread")
     #expect(AgentRules.click(choice, on: Self.mail, session: mails) == .asks)
-    choice.listName = nil
-    #expect(AgentRules.click(choice, on: Self.mail, session: mails) == .asks)
-    #expect(AgentRules.click(choice, on: Self.mail, session: allowing(.option)) == .harmless)
+    let choices = allowing(.option, list: "General access")
+    #expect(AgentRules.click(choice, on: Self.mail, session: choices) == .harmless)
     choice.isInDialog = true
     #expect(categories(choice) == [.unrecognizedControl])
-    #expect(AgentRules.click(choice, on: Self.mail, session: allowing(.option)) == .asks)
+    #expect(AgentRules.click(choice, on: Self.mail, session: choices) == .asks)
   }
 
   @Test func aListStaysTheSameWhenItsCountChanges() {

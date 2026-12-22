@@ -216,7 +216,8 @@ public struct SensitiveActionAssessment: Equatable, Sendable {
   public var matchedSignals: [String]
   public var requiresHardRefusal: Bool
   public var redactionKind: String?
-  /// What a yes covers if the question is about the items of a list, and `nil` for all others.
+  /// What a yes covers if the question is about the items of a list with a name. Without it, a yes
+  /// counts once.
   public var listItems: AgentListItems?
 
   public init(
@@ -789,8 +790,8 @@ public enum AgentSensitiveActionClassifier: Sendable {
     let primaryLabel = normalizedPrimaryLabel(element)
     let allText = normalizedControlText(element)
     // The name of a mail is a title: "please send me the photos" sends nothing.
-    let listItems = listOfItem(element, currentOrigin: currentOrigin)
-    let commandText = listItems == nil ? allText : ""
+    let itemKind = kindOfItem(element, currentOrigin: currentOrigin)
+    let commandText = itemKind == nil ? allText : ""
 
     // 1. Credential / payment field or form signals
     let fieldCheck = detectCredentialOrPaymentField(element)
@@ -993,7 +994,11 @@ public enum AgentSensitiveActionClassifier: Sendable {
       && !isKnownHarmlessClick(
         element, currentOrigin: currentOrigin, blockedLoopbackPorts: blockedLoopbackPorts)
     {
-      if let listItems { return listItemAssessment(listItems, session: session) }
+      if let itemKind, let currentOrigin {
+        let items = AgentListItems(
+          site: currentOrigin, kind: itemKind, listName: element.listName)
+        return listItemAssessment(items, session: session)
+      }
       appendUnique(allText.isEmpty ? .unlabeledControl : .unrecognizedControl, to: &categories)
       signals.append("not_known_to_be_harmless")
     }
@@ -1007,11 +1012,12 @@ public enum AgentSensitiveActionClassifier: Sendable {
     )
   }
 
-  /// One question opens all items of one kind in a list, for this session.
+  /// One question opens all items of one kind in a list, for this session. In a list without a name
+  /// every item needs its own.
   private static func listItemAssessment(
-    _ items: AgentListItems, session: AgentSessionKnowledge
+    _ items: AgentListItems?, session: AgentSessionKnowledge
   ) -> SensitiveActionAssessment {
-    guard !session.allowedLists.contains(items) else { return .benign }
+    if let items, session.allowedLists.contains(items) { return .benign }
     var assessment = question(.openListItem, "item_of_a_list")
     assessment.listItems = items
     return assessment

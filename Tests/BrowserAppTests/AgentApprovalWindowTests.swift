@@ -26,6 +26,7 @@
     let notifications = NotificationCenter()
     var isActive = true
     var isInFront = true
+    var cover: AgentQuestionCover?
     var screen = NSRect(x: 0, y: 0, width: 1_440, height: 900)
     private(set) var calls = 0
     private(set) var appearances = 0
@@ -57,6 +58,7 @@
         mark: { [weak self] in self?.marks.append($0) },
         present: { [unowned self] _ in appearances += 1 },
         isInFront: { [unowned self] _ in isInFront },
+        cover: { [unowned self] _ in cover },
         screen: { [unowned self] _ in screen })
     }
 
@@ -65,12 +67,22 @@
       model.refresh()
     }
 
-    func key(_ characters: String, code: UInt16, modifiers: NSEvent.ModifierFlags = []) -> Bool {
+    /// - Parameter plain: The letter without modifiers, if the keyboard has another one there.
+    func key(
+      _ characters: String, plain: String? = nil, code: UInt16,
+      modifiers: NSEvent.ModifierFlags = []
+    ) -> Bool {
       let event = NSEvent.keyEvent(
         with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
         windowNumber: window.windowNumber, context: nil, characters: characters,
-        charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)!
+        charactersIgnoringModifiers: plain ?? characters, isARepeat: false, keyCode: code)!
       return window.performKeyEquivalent(with: event)
+    }
+
+    func picture() throws -> NSBitmapImageRep {
+      let file = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).png")
+      defer { try? FileManager.default.removeItem(at: file) }
+      return try VisualCapture.render(#require(window.contentView), to: file)
     }
 
     /// Lets SwiftUI put the buttons in place.
@@ -107,6 +119,12 @@
       guard let first = glyphs.last, first.count <= 3 else { return false }
       let ink = line.filter { y in first.contains { isInk($0, y) } }
       return ink.count <= 3 && ink[0] > line.lowerBound + line.count / 2
+    }
+
+    fileprivate func ink(inLowerRightCorner size: NSSize) -> [Bool] {
+      (pixelsHigh - Int(size.height)..<pixelsHigh).flatMap { y in
+        (pixelsWide - Int(size.width)..<pixelsWide).map { isInk($0, y) }
+      }
     }
 
     /// Black and grey text on a light ground. Symbols have a colour.
@@ -200,6 +218,87 @@
       #expect(question.model.isReady)
     }
 
+    @Test(arguments: [AgentQuestionCover.app("Example"), .shaar, .unknown])
+    func allowNeedsAQuestionWithNothingOverIt(cover: AgentQuestionCover) async throws {
+      let question = shown()
+      question.pass()
+      question.cover = cover
+      question.controller.allow()
+      #expect(question.decisions.isEmpty, "what counts is the moment of the click")
+      #expect(question.model.obstacle == .covered(cover))
+      question.pass()
+      question.controller.allow()
+      #expect(question.decisions.isEmpty)
+      question.cover = nil
+      question.controller.update()
+      question.controller.allow()
+      #expect(question.decisions.isEmpty, "the time to read starts again")
+      question.pass()
+      question.controller.allow()
+      #expect(question.decisions == [.allowedOnce])
+    }
+
+    /// Nobody says when a window appears over the question.
+    @Test func aWindowThatComesLaterIsNoticed() async throws {
+      let question = AgentTestQuestion(.initial(Samples.initial()), page: nil)
+      question.controller.show()
+      question.pass()
+      // The timer that makes "Allow" ready looks as well. This is about later.
+      try await Task.sleep(for: AgentApprovalModel.readingTime * 2)
+      question.cover = .app(nil)
+      for _ in 0..<500 where question.model.isReady {
+        try await Task.sleep(for: .milliseconds(20))
+      }
+      #expect(!question.model.isReady)
+    }
+
+    @Test func allowNeverGetsReadyWithoutAnotherLook() async throws {
+      let model = AgentApprovalModel(request: .action(Samples.action()))
+      model.lookAgain = { [unowned model] in model.update(.covered(.app(nil))) }
+      model.update(nil)
+      for _ in 0..<500 where model.obstacle == nil {
+        #expect(!model.isReady)
+        try await Task.sleep(for: .milliseconds(20))
+      }
+      #expect(model.obstacle == .covered(.app(nil)))
+      #expect(!model.isReady)
+    }
+
+    @Test func whatIsNotShownAsAWholeCanOnlyBeRefused() throws {
+      let question = shown(Samples.tooLong)
+      question.layOut()
+      try question.scroll(toEnd: true)
+      question.pass()
+      question.controller.allow()
+      #expect(question.decisions.isEmpty)
+      #expect(!question.model.isReady)
+      #expect(!question.model.canBeAllowed)
+      #expect(question.model.obstacle == .tooLong(4_999))
+      let corner = NSSize(width: 100, height: 50)
+      let other = shown()
+      other.layOut()
+      #expect(
+        try question.picture().ink(inLowerRightCorner: corner)
+          != other.picture().ink(inLowerRightCorner: corner), "there is no button for a yes")
+      question.model.deny()
+      #expect(question.decisions == [.denied])
+    }
+
+    @Test func allowLooksReadyOnlyWhenItIs() throws {
+      func button(isReady: Bool) throws -> [Bool] {
+        let question = shown()
+        question.window.appearance = NSAppearance(named: .aqua)
+        if isReady { question.pass() }
+        question.layOut()
+        question.layOut()
+        #expect(question.model.isReady == isReady)
+        return try question.picture().ink(inLowerRightCorner: NSSize(width: 100, height: 50))
+      }
+      let (early, ready) = (try button(isReady: false), try button(isReady: true))
+      #expect(ready.contains(true))
+      #expect(early != ready)
+    }
+
     @Test func returnNeverSaysYesAndEscapeSaysNo() {
       for request in [.action(Samples.action()), AgentApprovalRequest.initial(Samples.initial())] {
         let question = shown(request)
@@ -246,6 +345,8 @@
         { $0.model.deny() },
         { #expect(!$0.controller.windowShouldClose($0.window)) },
         { #expect($0.key("w", code: 13, modifiers: .command)) },
+        { #expect($0.key("w", code: 13, modifiers: [.command, .capsLock])) },
+        { #expect($0.key("w", plain: "'", code: 13, modifiers: .command)) },
       ]
       for leave in ways {
         let question = shown()
@@ -253,6 +354,27 @@
         leave(question)
         #expect(question.decisions == [.denied])
       }
+    }
+
+    /// Somebody who types does not notice at once that the keys go to a question.
+    @Test func aKeyInTheFirstMomentIsNoNo() {
+      let question = shown()
+      question.layOut()
+      func press() {
+        #expect(question.key("\u{1b}", code: 53))
+        #expect(question.key("w", code: 13, modifiers: .command))
+      }
+      press()
+      question.pass(AgentApprovalModel.readingTime - .milliseconds(1))
+      press()
+      #expect(question.decisions.isEmpty)
+      question.pass(.milliseconds(1))
+      question.controller.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification))
+      press()
+      #expect(question.decisions.isEmpty, "the question took the keyboard again")
+      question.pass()
+      press()
+      #expect(question.decisions == [.denied])
     }
 
     @Test func aWithdrawnQuestionIsNoAnswer() {
@@ -367,7 +489,11 @@
       question.layOut()
       #expect(question.screen.contains(question.window.frame))
       #expect(
-        abs(question.window.frame.height - AgentApprovalWindowController.maxHeight) < 1)
+        abs(
+          question.window.frame.height
+            - min(
+              AgentApprovalWindowController.maxHeight,
+              height - 2 * AgentApprovalWindowController.margin)) < 1)
     }
 
     @Test func allowNeedsTheEndOfALongQuestion() throws {
@@ -399,16 +525,16 @@
     /// A Hebrew sentence that is laid out from left to right has its full stop at the right end.
     @Test func hebrewIsWrittenFromRightToLeft() throws {
       let named = ["agent-tool", "agent כלי", "כלי agent", "עוזר"].flatMap(Samples.named)
-      let file = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).png")
-      defer { try? FileManager.default.removeItem(at: file) }
       // A question that scrolls ends in a line that is cut, and half a line has no baseline.
-      for request in Samples.pictures.map(\.1) + named where request != Samples.manyFiles {
+      for request in Samples.pictures.map(\.1) + named {
         let question = AgentTestQuestion(request, language: .hebrew)
         question.window.appearance = NSAppearance(named: .aqua)
         question.controller.show()
         question.layOut()
-        let content = try #require(question.window.contentView)
-        let picture = try VisualCapture.render(content, to: file)
+        guard question.window.frame.height < AgentApprovalWindowController.maxHeight else {
+          continue
+        }
+        let picture = try question.picture()
         #expect(picture.linesThatStartWithAFullStop == 0, "\(request)")
         question.model.deny()
       }
@@ -435,25 +561,46 @@
       let scroll = try #require(content.firstScrollView)
       #expect(abs(scroll.contentSize.height - (scroll.documentView?.frame.height ?? 0)) < 1)
       #expect(question.window.frame.height > 200)
-      #expect(question.window.frame.height < 480)
+      #expect(question.window.frame.height < 520)
+    }
+
+    private func height(_ request: AgentSensitiveActionRequest) -> CGFloat {
+      let question = shown(.action(request))
+      question.layOut()
+      return question.window.frame.height
     }
 
     /// "Delete" alone does not say which mail.
     @Test func theRowOfAButtonIsShown() {
       func height(in surroundings: AgentTargetSurroundings?) -> CGFloat {
         let target = AgentActionTarget(role: "button", label: "Delete", in: surroundings)
-        let question = shown(.action(Samples.action(.click, .delete, target: target)))
-        question.layOut()
-        return question.window.frame.height
+        return self.height(Samples.action(.click, .delete, target: target))
       }
       let alone = height(in: nil)
       #expect(height(in: AgentTargetSurroundings(.row, "Invoice")) > alone + 10)
       #expect(height(in: AgentTargetSurroundings(.dialog, "Invoice")) > alone + 10)
     }
 
+    @Test func everythingElseAStepCarriesIsShownToo() {
+      let target = AgentActionTarget(role: "textbox", label: "Message")
+      let alone = height(Samples.action(.fill, .send, target: target))
+      let more = [
+        Samples.action(.fill, .send, .crossOriginNav, target: target),
+        Samples.action(.fill, .send, target: target, leadsTo: "https://other.example.test/"),
+        Samples.action(.fill, .send, target: target, leadsTo: "https://mail.example.test/a"),
+        Samples.action(
+          .fill, .send,
+          target: AgentActionTarget(role: "textbox", label: "Message", text: "Hello")),
+        Samples.action(
+          .fill, .send, target: AgentActionTarget(role: "textbox", label: "Message", text: "")),
+      ]
+      for request in more { #expect(height(request) > alone + 10, "\(request)") }
+    }
+
     @Test func theSizeOfAFileKeepsItsOrder() {
       let file = AgentApprovalFileItem(path: "/Users/test/report.pdf", byteSize: 42_500)
-      #expect(AgentApprovalTexts(language: .hebrew).size(file) == "\u{2068}42 kB\u{2069}")
+      let caption = AgentApprovalTexts(language: .hebrew).file(file).caption
+      #expect(caption.contains("\u{2068}42 kB\u{2069}"))
     }
 
     // MARK: - Pictures
@@ -467,13 +614,17 @@
         isOnScreen: false, frame: NSRect(x: 0, y: 0, width: 1_440, height: 900))
       whole.window.isInFullScreen = true
       let pages = ["11-show-page": AgentTestPage(isOnScreen: false), "12-full-screen": whole]
-      let waiting = pages.keys.sorted().map { ($0, AgentApprovalRequest.action(Samples.action())) }
+      let covers = ["24-covered": AgentQuestionCover.app("Example Notes")]
+      let waiting = (pages.keys.sorted() + covers.keys).map {
+        ($0, AgentApprovalRequest.action(Samples.action()))
+      }
       for (name, request) in Samples.pictures + waiting {
         for language in [BrowserLanguage.english, .hebrew] {
           for (look, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             let page = pages[name] ?? AgentTestPage(isOnScreen: true)
             let question = AgentTestQuestion(request, page: page, language: language)
             question.window.appearance = NSAppearance(named: appearance)
+            question.cover = covers[name]
             question.controller.show()
             if page === whole { question.controller.showPage() }
             question.pass()

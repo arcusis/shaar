@@ -15,7 +15,9 @@
     let peer: VerifiedAgentPeer
 
     var isOurTool: Bool { peer.isEligibleForAlwaysApproval }
-    var isSignedApp: Bool { !isOurTool && peer.trustTier == .verifiedTeamApp }
+    var isSignedApp: Bool {
+      !isOurTool && peer.trustTier == .verifiedTeamApp && name != nil && teamID != nil
+    }
 
     /// `nil` if the system knows no name for it.
     var name: String? {
@@ -81,12 +83,16 @@
     let name: String
     let folder: String
     let byteSize: Int64
+    fileprivate let missing: Int
 
     init(path: String, byteSize: Int64) {
       let url = URL(fileURLWithPath: path)
-      name = AgentShownText.clean(url.lastPathComponent, limit: 1_024) ?? "–"
-      folder = AgentShownText.clean(url.deletingLastPathComponent().path, limit: 1_024) ?? "–"
+      let name = AgentWholeText(url.lastPathComponent)
+      let folder = AgentWholeText(url.deletingLastPathComponent().path)
+      self.name = name?.text ?? "–"
+      self.folder = folder?.text ?? "–"
       self.byteSize = max(0, byteSize)
+      missing = (name?.missing ?? 0) + (folder?.missing ?? 0)
     }
   }
 
@@ -96,12 +102,14 @@
 
     let kind: Kind
     let text: String
+    fileprivate let missing: Int
 
     /// `nil` if there is no text to show.
     init?(_ kind: Kind, _ text: String?) {
-      guard let text = AgentShownText.clean(text, limit: 160) else { return nil }
+      guard let whole = AgentWholeText(text) else { return nil }
       self.kind = kind
-      self.text = text
+      self.text = whole.text
+      missing = whole.missing
     }
   }
 
@@ -113,21 +121,38 @@
     let surroundings: AgentTargetSurroundings?
     /// The key that would be pressed, with its modifiers.
     let key: String?
-    /// The text that would be entered.
-    let text: String?
+    /// The text that would be entered, as a whole.
+    fileprivate(set) var text: String?
+    /// Whether there is a text, but nothing of it can be seen.
+    fileprivate(set) var hasBlankText: Bool
+    private var missingOfText: Int
+    private let missingOfNames: Int
 
     init(
       role: String? = nil, label: String? = nil, in surroundings: AgentTargetSurroundings? = nil,
       key: String? = nil, text: String? = nil
     ) {
       self.role = role
-      self.label = AgentShownText.clean(label, limit: 160)
-      self.surroundings = surroundings?.text == self.label ? nil : surroundings
-      self.key = AgentShownText.clean(key)
-      self.text = AgentShownText.clean(text, limit: 2_000)
+      let label = AgentWholeText(label)
+      let entered = AgentWholeText(entered: text)
+      self.label = label?.text
+      self.surroundings = surroundings?.text == label?.text ? nil : surroundings
+      self.key = AgentShownKey.name(key)
+      self.text = entered?.text
+      hasBlankText = text != nil && entered == nil
+      missingOfText = entered?.missing ?? 0
+      missingOfNames = (label?.missing ?? 0) + (self.surroundings?.missing ?? 0)
     }
 
     var isEmpty: Bool { self == AgentActionTarget() }
+    fileprivate var missing: Int { missingOfText + missingOfNames }
+
+    /// A password belongs on no screen, not even in a question.
+    fileprivate func withoutText() -> AgentActionTarget {
+      var target = self
+      (target.text, target.hasBlankText, target.missingOfText) = (nil, false, 0)
+      return target
+    }
   }
 
   /// "May it do this?", asked for one action.
@@ -136,27 +161,35 @@
     let client: AgentClientIdentity
     let profile: AgentApprovalProfileSummary
     let method: AgentMethod
-    let category: SensitiveActionCategory
+    /// Every reason of the rules, the most important one first.
+    let categories: [SensitiveActionCategory]
     let address: AgentShownAddress
     /// What the page calls itself. Nobody proved it, unlike the site.
     let tabTitle: String?
     let target: AgentActionTarget
-    /// What a yes covers if the question is about the items of a list.
-    let listItemKind: AgentListItems.Kind?
+    /// Whether there is a text that is not shown, because it may be a password.
+    let hidesText: Bool
+    /// Where a click or a key leads, as a whole. Its words come from the page and may lie.
+    let leadsTo: AgentShownAddress?
+    /// What a yes covers and what is remembered. Without it, a yes counts once.
+    let list: AgentListItems?
     let files: [AgentApprovalFileItem]
     let savePath: String?
     let consecutiveDenials: Int
+    /// How much of what a yes would cover is not shown. Then only a no is possible.
+    let missing: Int
 
     init(
       id: UUID,
       client: AgentClientIdentity,
       profile: AgentApprovalProfileSummary,
       method: AgentMethod,
-      category: SensitiveActionCategory,
+      categories: [SensitiveActionCategory],
       url: URL?,
       tabTitle: String? = nil,
       target: AgentActionTarget = AgentActionTarget(),
-      listItemKind: AgentListItems.Kind? = nil,
+      leadsTo: URL? = nil,
+      list: AgentListItems? = nil,
       files: [AgentApprovalFileItem] = [],
       savePath: String? = nil,
       consecutiveDenials: Int = 0
@@ -165,19 +198,31 @@
       self.client = client
       self.profile = profile
       self.method = method
-      self.category = category
+      self.categories = categories
       address = AgentShownAddress(url, isComplete: method.opensAnAddress)
       self.tabTitle = AgentShownText.clean(tabTitle, limit: 80)
-      self.target = target
-      self.listItemKind = listItemKind
+      let isForAPassword = categories.contains(.credentialOrPayment)
+      hidesText = isForAPassword && target.text != nil
+      self.target = isForAPassword ? target.withoutText() : target
+      self.leadsTo = leadsTo.map { AgentShownAddress($0, isComplete: true) }
+      self.list = categories.first == .openListItem ? list : nil
       self.files = files
-      self.savePath = AgentShownText.clean(savePath, limit: 1_024)
+      let savePath = AgentWholeText(savePath)
+      self.savePath = savePath?.text
       self.consecutiveDenials = consecutiveDenials
+      missing =
+        self.target.missing + address.missing + (self.leadsTo?.missing ?? 0)
+        + (savePath?.missing ?? 0) + files.map(\.missing).reduce(0, +)
     }
+
+    var category: SensitiveActionCategory { categories.first ?? .unrecognizedControl }
 
     /// Whoever types a password or a card number should be able to do it alone.
     var allowsTakeOver: Bool { category == .credentialOrPayment }
-    var coversAList: Bool { category == .openListItem }
+    var coversAList: Bool { list != nil }
+    var leadsToAnotherSite: Bool {
+      leadsTo.map { $0.site != address.site || $0.site == nil } ?? false
+    }
 
     /// Whether this is about something on a page that has no name.
     var hasNamelessTarget: Bool {
@@ -207,6 +252,12 @@
       case .initial(let request): request.consecutiveDenials
       case .action(let request): request.consecutiveDenials
       }
+    }
+
+    /// How much of what a yes would cover is not shown.
+    var missing: Int {
+      guard case .action(let request) = self else { return 0 }
+      return request.missing
     }
   }
 

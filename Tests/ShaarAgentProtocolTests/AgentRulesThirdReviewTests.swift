@@ -13,14 +13,20 @@ import Testing
   private static let mail = "https://mail.google.com"
   private static let other = "https://other.example"
   private static let rowsAllowed = Session(
-    readSites: [mail], allowedLists: [AgentListItems(site: mail, kind: .row)])
+    readSites: [mail], allowedLists: lists(.row))
   private static let linksAllowed = Session(
-    readSites: [mail], allowedLists: [AgentListItems(site: mail, kind: .link)])
+    readSites: [mail], allowedLists: lists(.link))
+
+  private static func lists(_ kind: AgentListItems.Kind) -> Set<AgentListItems> {
+    Set([AgentListItems(site: mail, kind: kind, listName: "Inbox")].compactMap(\.self))
+  }
 
   private func item(
     _ name: String, tag: String = "div", role: String?, href: String? = nil
   ) -> Element {
-    Element(tagName: tag, role: role, accessibleName: name, href: href, isInList: true).withAllFacts
+    var item = Element(tagName: tag, role: role, accessibleName: name, href: href, isInList: true)
+    item.listName = "Inbox"
+    return item.withAllFacts
   }
 
   // MARK: - Addresses the agent makes up

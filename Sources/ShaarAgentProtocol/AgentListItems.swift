@@ -13,16 +13,18 @@ public struct AgentListItems: Hashable, Sendable {
 
   public let site: String
   public let kind: Kind
-  /// The name the page gives the list, or `nil` if it has none. A number in it is left out, because
-  /// "Inbox, 24 unread" stays the same list when a mail was read.
-  public let listName: String?
+  /// The name the page gives the list. A number in it is left out, because "Inbox, 24 unread" stays
+  /// the same list when a mail was read.
+  public let listName: String
 
-  public init(site: String, kind: Kind, listName: String? = nil) {
-    self.site = site.lowercased()
-    self.kind = kind
+  /// `nil` for a list without a name. A yes for it would count for every such list of the site.
+  public init?(site: String, kind: Kind, listName: String?) {
     let words = AgentSensitiveActionClassifier.normalizeForMatching(listName ?? "")
       .split { !$0.isLetter }
-    self.listName = words.isEmpty ? nil : words.joined(separator: " ")
+    guard !words.isEmpty else { return nil }
+    self.site = site.lowercased()
+    self.kind = kind
+    self.listName = words.joined(separator: " ")
   }
 }
 

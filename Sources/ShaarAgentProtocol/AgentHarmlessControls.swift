@@ -126,12 +126,11 @@ extension AgentSensitiveActionClassifier {
       || (onlyOpens(element) && !nameShowsAnEffect(element))
   }
 
-  /// The list of a mail, a row, a choice or another item without any sign of an effect. The user is
-  /// asked once whether the agent may open the items of this list. `nil` for anything else, and
-  /// for the choices in a dialog.
-  static func listOfItem(
+  /// A mail, a row, a choice or another item of a list without any sign of an effect. `nil` for
+  /// anything else, and for the choices in a dialog.
+  static func kindOfItem(
     _ element: AgentElementDescriptor, currentOrigin: String?
-  ) -> AgentListItems? {
+  ) -> AgentListItems.Kind? {
     guard !element.isMissingAFact, element.isInList == true, element.isInAlertDialog == false,
       element.isInDialog == false, element.containsOtherControl == false,
       element.nameMatchesVisibleText == true,
@@ -139,9 +138,9 @@ extension AgentSensitiveActionClassifier {
       !isInFormWithOtherFields(element), !identifiersNameAnEffect(element),
       !normalizedControlText(element).isEmpty, !nameShowsAnEffect(element),
       let kind = AgentListItems.Kind(element),
-      let currentOrigin, let site = siteURL(currentOrigin), !isSensitiveOtherThanMail(site)
+      let site = siteURL(currentOrigin), !isSensitiveOtherThanMail(site)
     else { return nil }
-    return AgentListItems(site: currentOrigin, kind: kind, listName: element.listName)
+    return kind
   }
 
   private static func siteURL(_ origin: String?) -> URL? {

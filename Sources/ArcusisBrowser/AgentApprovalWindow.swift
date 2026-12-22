@@ -14,6 +14,7 @@
     var mark: (Int) -> Void
     var present: (NSWindow) -> Void
     var isInFront: (NSWindow) -> Bool
+    var cover: (NSWindow) -> AgentQuestionCover?
     /// The part of the screen that windows can use: the screen of the window, or the one with the
     /// keyboard for a window that is not on a screen yet.
     var screen: (NSWindow) -> NSRect?
@@ -31,6 +32,7 @@
         NSApplication.shared.isActive && window.isKeyWindow
           && window.occlusionState.contains(.visible)
       },
+      cover: { AgentQuestionCover.over($0) },
       screen: { ($0.isVisible ? $0.screen : NSScreen.main)?.visibleFrame })
   }
 
@@ -52,15 +54,35 @@
   /// Command-W is a no. It must not reach the menu, which would close a tab.
   final class AgentApprovalPanel: NSWindow {
     var onClose: () -> Void = {}
+    /// Whether the question took the keyboard just now, maybe while somebody was typing.
+    var isNew: () -> Bool = { false }
+
+    override func sendEvent(_ event: NSEvent) {
+      if event.type == .keyDown, isMeantForSomethingElse(event) { return }
+      super.sendEvent(event)
+    }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-      let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-      guard modifiers == .command, event.charactersIgnoringModifiers?.lowercased() == "w" else {
-        return super.performKeyEquivalent(with: event)
-      }
+      if isMeantForSomethingElse(event) { return true }
+      guard event.closesAWindow else { return super.performKeyEquivalent(with: event) }
       onClose()
       return true
     }
+
+    private func isMeantForSomethingElse(_ event: NSEvent) -> Bool {
+      (event.closesAWindow || event.cancels) && isNew()
+    }
+  }
+
+  extension NSEvent {
+    /// Caps Lock changes nothing. With a Hebrew keyboard only `characters` has the letter.
+    private func isCommand(_ letter: String) -> Bool {
+      modifierFlags.intersection([.command, .control, .option, .shift]) == .command
+        && [characters, charactersIgnoringModifiers].contains { $0?.lowercased() == letter }
+    }
+
+    fileprivate var closesAWindow: Bool { isCommand("w") }
+    fileprivate var cancels: Bool { charactersIgnoringModifiers == "\u{1B}" || isCommand(".") }
   }
 
   /// Shows one question in a window of its own, and closes it with the answer.
@@ -68,16 +90,18 @@
   final class AgentApprovalWindowController: NSObject, NSWindowDelegate {
     static let width: CGFloat = 480
     /// A longer question scrolls.
-    static let maxHeight: CGFloat = 640
+    static let maxHeight: CGFloat = 720
     static let margin: CGFloat = 16
 
     let model: AgentApprovalModel
     let window: NSWindow
     private let page: AgentQuestionPage?
     private let app: AgentQuestionApp
+    private let now: @Sendable () -> ContinuousClock.Instant
     private let notifications: NotificationCenter
     private var observers: [NSObjectProtocol] = []
     private var isPresented = false
+    private var hasKeyboardSince: ContinuousClock.Instant?
     private var isEndInSight = false
     private var wasEndSeen = false
     private var wasPageSeen = false
@@ -102,13 +126,16 @@
       window = panel
       self.page = page
       self.app = app
+      self.now = now
       self.notifications = notifications
       super.init()
       model.onDecision = { [weak self] decision in
         self?.close()
         onDecision(decision)
       }
+      model.lookAgain = { [weak self] in self?.update() }
       panel.onClose = { [model] in model.deny() }
+      panel.isNew = { [weak self] in self?.hasJustTakenTheKeyboard ?? false }
       setUp(texts)
     }
 
@@ -148,7 +175,7 @@
       observe(NSApplication.didBecomeActiveNotification) { $0.present() }
       observe(NSApplication.didChangeScreenParametersNotification) { $0.returnToScreen() }
       AgentWaitingQuestions.add(self, app.mark)
-      if page != nil { watch = watchPage() }
+      watch = watchScreen()
       app.isActive() ? present() : app.requestAttention()
     }
 
@@ -166,8 +193,13 @@
       guard model.decision == nil, !isPresented else { return }
       isPresented = true
       place()
+      hasKeyboardSince = now()
       app.present(window)
       update()
+    }
+
+    private var hasJustTakenTheKeyboard: Bool {
+      hasKeyboardSince.map { now() < $0 + AgentApprovalModel.readingTime } ?? false
     }
 
     private func close() {
@@ -225,6 +257,7 @@
       guard let screen = app.screen(window), screen.contains(window.frame) else {
         return .notInFullView
       }
+      if let cover = app.cover(window) { return .covered(cover) }
       return isEndSeen ? pageObstacle : .endNotSeen
     }
 
@@ -244,8 +277,8 @@
       page.window()?.frame.intersects(window.frame) == true
     }
 
-    /// The page does not say when it appears or changes.
-    private func watchPage() -> Task<Void, Never> {
+    /// Nobody says when the page appears or changes, or when something lies over the question.
+    private func watchScreen() -> Task<Void, Never> {
       Task { [weak self] in
         while !Task.isCancelled {
           try? await Task.sleep(for: .milliseconds(200))
@@ -292,7 +325,10 @@
       model.readAgain()
     }
 
-    func windowDidBecomeKey(_ notification: Notification) { update() }
+    func windowDidBecomeKey(_ notification: Notification) {
+      hasKeyboardSince = now()
+      update()
+    }
     func windowDidResignKey(_ notification: Notification) { update() }
     func windowDidChangeOcclusionState(_ notification: Notification) { update() }
     func windowDidMove(_ notification: Notification) { readAgain() }

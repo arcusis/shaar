@@ -15,8 +15,11 @@
   final class AgentApprovalModel {
     /// Why the user cannot have read the question.
     enum Obstacle: Equatable {
+      /// A yes would cover more than what can be shown, by so many letters.
+      case tooLong(Int)
       case notInFront
       case notInFullView
+      case covered(AgentQuestionCover)
       case endNotSeen
       case pageNotSeen
       /// "Show Page" could not place the question beside the page. The user has to do it.
@@ -29,7 +32,7 @@
     let request: AgentApprovalRequest
     var level = AgentPermissionLevel.defaultForNewAgent
     var lifetime = AgentApprovalLifetime.untilQuit
-    private(set) var obstacle: Obstacle? = .notInFront
+    private(set) var obstacle: Obstacle?
     /// For the button. `allow()` looks at the clock itself.
     private(set) var isReady = false
     private(set) var decision: AgentApprovalDecision?
@@ -40,6 +43,8 @@
     @ObservationIgnored private var readyTask: Task<Void, Never>?
     @ObservationIgnored private var expiryTask: Task<Void, Never>?
     @ObservationIgnored var onDecision: ((AgentApprovalDecision) -> Void)?
+    /// Called right before "Allow" gets ready. Something may lie over the question by now.
+    @ObservationIgnored var lookAgain: () -> Void = {}
 
     init(
       request: AgentApprovalRequest,
@@ -47,7 +52,15 @@
     ) {
       self.request = request
       self.now = now
+      obstacle = Self.length(of: request) ?? .notInFront
     }
+
+    private static func length(of request: AgentApprovalRequest) -> Obstacle? {
+      request.missing > 0 ? .tooLong(request.missing) : nil
+    }
+
+    /// Whether a yes is possible at all.
+    var canBeAllowed: Bool { request.missing == 0 }
 
     /// The time to answer runs from the first call.
     func start() {
@@ -62,6 +75,7 @@
     /// Says what keeps the user from reading. The time to read starts when nothing does any more.
     func update(_ obstacle: Obstacle?) {
       guard decision == nil else { return }
+      let obstacle = Self.length(of: request) ?? obstacle
       let wasReading = self.obstacle == nil && readyAt != nil
       self.obstacle = obstacle
       if obstacle != nil {
@@ -105,6 +119,7 @@
       Task { [weak self] in
         try? await Task.sleep(until: instant, clock: .continuous)
         guard !Task.isCancelled else { return }
+        self?.lookAgain()
         self?.refresh()
       }
     }

@@ -17,6 +17,8 @@
     let onHeightChange: (CGFloat) -> Void
     let onEndInSight: (Bool) -> Void
 
+    private static let margin: CGFloat = 20
+
     @State private var questionHeight: CGFloat = 0
     @State private var buttonsHeight: CGFloat = 0
 
@@ -25,12 +27,14 @@
         ScrollView {
           question
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(20)
+            .padding(Self.margin)
             .onGeometryChange(for: CGFloat.self, of: \.size.height) { questionHeight = $0 }
         }
         .scrollBounceBehavior(.basedOnSize)
         .onScrollGeometryChange(for: Bool.self) { scroll in
-          scroll.contentSize.height > 0 && scroll.visibleRect.maxY >= scroll.contentSize.height - 1
+          // Below the last line is only the margin.
+          scroll.contentSize.height > 0
+            && scroll.visibleRect.maxY >= scroll.contentSize.height - Self.margin
         } action: { _, isInSight in
           onEndInSight(isInSight)
         }
@@ -68,19 +72,30 @@
 
     private var buttons: some View {
       HStack(spacing: 8) {
-        Text(texts.hint(model.obstacle))
-          .font(.caption)
-          .foregroundStyle(.secondary)
+        hint
           .frame(maxWidth: .infinity, alignment: .leading)
           .opacity(model.isReady ? 0 : 1)
           .accessibilityHidden(model.isReady)
         Button(texts.dontAllow, role: .cancel, action: model.deny)
           .keyboardShortcut(.cancelAction)
         // Never the default button: Return must not say yes.
-        Button(texts.allow(model.request), action: onAllow)
-          .disabled(!model.isReady)
+        if model.canBeAllowed {
+          Button(texts.allow(model.request), action: onAllow)
+            .disabled(!model.isReady)
+        }
       }
       .controlSize(.large)
+    }
+
+    private var hint: some View {
+      VStack(alignment: .leading, spacing: 4) {
+        Text(texts.hint(model.obstacle))
+          .font(.caption)
+          .foregroundStyle(.secondary)
+        if case .covered(.app(let name?)) = model.obstacle {
+          AgentForeignLines(lines: [name], texts: texts).font(.caption)
+        }
+      }
     }
   }
 
@@ -98,9 +113,10 @@
       AgentQuestionTitle(text: texts.title(request), symbol: symbol, color: color)
       VStack(alignment: .leading, spacing: 4) {
         Text(texts.proof(client))
-        texts.launcher(client).map { Text($0) }
+        texts.unknownLauncher(client).map { Text($0) }
       }
       .fixedSize(horizontal: false, vertical: true)
+      AgentForeignList(names: texts.names(client), texts: texts)
       AgentCard {
         AgentProfileLine(profile: request.profile, texts: texts)
         Text(texts.profileReach)
@@ -109,7 +125,9 @@
           .fixedSize(horizontal: false, vertical: true)
       }
       if let extensions = texts.globalExtensions(request.globalExtensions) {
-        AgentNote(text: extensions, symbol: "puzzlepiece.extension.fill")
+        AgentNote(text: extensions.caption, symbol: "puzzlepiece.extension.fill") {
+          AgentForeignLines(lines: extensions.lines, texts: texts)
+        }
       }
       levels
       lifetimes
@@ -165,17 +183,9 @@
     }
 
     private var details: some View {
-      VStack(alignment: .leading, spacing: 4) {
-        client.ownLabel.map { Text(texts.ownLabel($0)) }
-        ForEach([client.signingID, client.programPath].compactMap { $0 }, id: \.self) {
-          AgentCodeText(text: $0)
-        }
-      }
-      .font(.caption)
-      .foregroundStyle(.secondary)
-      .fixedSize(horizontal: false, vertical: true)
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .padding(.top, 4)
+      AgentForeignList(names: texts.details(client), texts: texts)
+        .font(.caption)
+        .padding(.top, 4)
     }
   }
 
@@ -189,15 +199,17 @@
 
     var body: some View {
       AgentQuestionTitle(text: texts.title(request), symbol: symbol, color: .orange)
-      VStack(alignment: .leading, spacing: 6) {
+      VStack(alignment: .leading, spacing: 8) {
         Text(texts.caller(request.client))
           .fixedSize(horizontal: false, vertical: true)
+        AgentForeignList(names: texts.names(request.client), texts: texts)
         AgentProfileLine(profile: request.profile, texts: texts)
       }
       AgentCard { place }
       if hasContent { AgentCard { content } }
-      if let warning = texts.carriesAway(request) {
-        AgentNote(text: warning, symbol: "arrow.up.forward.square")
+      if let address = request.leadsTo { leads(to: address) }
+      ForEach(texts.warnings(request), id: \.self) {
+        AgentNote(text: $0, symbol: "exclamationmark.triangle.fill")
       }
       Text(texts.scope(request))
         .font(.callout)
@@ -221,14 +233,9 @@
     }
 
     @ViewBuilder private var place: some View {
-      if let site = request.address.site {
-        AgentCodeText(text: site).font(.headline)
-      }
-      if let rest = request.address.rest {
-        AgentCodeText(text: rest).font(.callout.monospaced()).foregroundStyle(.secondary)
-      }
+      AgentAddressText(address: request.address)
       if let title = request.tabTitle {
-        Text(texts.tab(title)).font(.callout).foregroundStyle(.secondary)
+        AgentForeignList(names: [texts.tab(title)], texts: texts)
       }
       if request.needsPage || request.allowsTakeOver {
         HStack(spacing: 8) {
@@ -238,9 +245,22 @@
       }
     }
 
+    @ViewBuilder private func leads(to address: AgentShownAddress) -> some View {
+      if request.leadsToAnotherSite {
+        AgentNote(text: texts.leadsTo(request), symbol: "arrow.up.forward.square") {
+          AgentAddressText(address: address)
+        }
+      } else {
+        AgentCard {
+          Text(texts.leadsTo(request)).font(.callout)
+          AgentAddressText(address: address)
+        }
+      }
+    }
+
     private var hasContent: Bool {
       !request.target.isEmpty || request.hasNamelessTarget || !request.files.isEmpty
-        || request.savePath != nil
+        || request.savePath != nil || request.hidesText
     }
 
     @ViewBuilder private var content: some View {
@@ -248,30 +268,13 @@
         Text(texts.nameless(request.target)).fontWeight(.semibold)
         Text(texts.lookFirst).font(.callout).foregroundStyle(.secondary)
       }
-      Group {
-        texts.element(request.target).map { Text($0).fontWeight(.semibold) }
-        request.target.surroundings.map { Text(texts.surroundings($0)) }
-        request.target.key.map { Text(texts.key($0)) }
-        request.target.text.map { Text(texts.text($0)) }
-        request.savePath.map { Text(texts.savePath($0)) }
-        if !request.files.isEmpty { files }
+      AgentForeignList(names: texts.content(request), texts: texts)
+      texts.missingText(request).map {
+        Text($0).font(.callout).fixedSize(horizontal: false, vertical: true)
       }
-      .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private var files: some View {
-      VStack(alignment: .leading, spacing: 8) {
+      if !request.files.isEmpty {
         Text(texts.files(request.files.count)).fontWeight(.semibold)
-        ForEach(Array(request.files.enumerated()), id: \.offset) { _, file in
-          VStack(alignment: .leading, spacing: 1) {
-            HStack(alignment: .firstTextBaseline) {
-              AgentCodeText(text: file.name)
-              Text(texts.size(file))
-                .foregroundStyle(.secondary)
-            }
-            AgentCodeText(text: file.folder).font(.caption).foregroundStyle(.secondary)
-          }
-        }
+        AgentForeignList(names: request.files.map(texts.file), texts: texts)
       }
     }
   }
@@ -330,13 +333,17 @@
     }
   }
 
-  private struct AgentNote: View {
+  private struct AgentNote<Content: View>: View {
     let text: String
     let symbol: String
+    @ViewBuilder let content: Content
 
     var body: some View {
       Label {
-        Text(text).font(.callout).fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 6) {
+          Text(text).font(.callout).fixedSize(horizontal: false, vertical: true)
+          content
+        }
       } icon: {
         Image(systemName: symbol).foregroundStyle(.orange).accessibilityHidden(true)
       }
@@ -346,15 +353,63 @@
     }
   }
 
-  /// A path, an address or an identifier. It reads from left to right in every language.
-  private struct AgentCodeText: View {
-    let text: String
+  extension AgentNote where Content == EmptyView {
+    init(text: String, symbol: String) {
+      self.init(text: text, symbol: symbol) { EmptyView() }
+    }
+  }
+
+  /// The site, and below it the rest. It reads from left to right in every language.
+  private struct AgentAddressText: View {
+    let address: AgentShownAddress
 
     var body: some View {
-      Text(text)
-        .textSelection(.enabled)
-        .fixedSize(horizontal: false, vertical: true)
-        .environment(\.layoutDirection, .leftToRight)
+      Group {
+        address.site.map { Text($0).font(.headline) }
+        address.rest.map {
+          Text($0).font(.callout.monospaced()).foregroundStyle(.secondary)
+        }
+      }
+      .textSelection(.enabled)
+      .fixedSize(horizontal: false, vertical: true)
+      .environment(\.layoutDirection, .leftToRight)
+    }
+  }
+
+  private struct AgentForeignList: View {
+    let names: [AgentForeignText]
+    let texts: AgentApprovalTexts
+
+    var body: some View {
+      ForEach(Array(names.enumerated()), id: \.offset) { _, name in
+        VStack(alignment: .leading, spacing: 2) {
+          Text(name.caption).font(.caption).foregroundStyle(.secondary)
+          AgentForeignLines(lines: name.lines, texts: texts)
+        }
+      }
+    }
+  }
+
+  /// What Shaar did not write, in a frame that no text can leave.
+  private struct AgentForeignLines: View {
+    let lines: [String]
+    let texts: AgentApprovalTexts
+
+    var body: some View {
+      VStack(alignment: .leading, spacing: 2) {
+        ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+          Text(line).accessibilityLabel(texts.readOut(line))
+        }
+      }
+      .fixedSize(horizontal: false, vertical: true)
+      .writingDirection(strategy: .contentBased)
+      .padding(.horizontal, 8)
+      .padding(.vertical, 5)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 5))
+      .overlay(
+        RoundedRectangle(cornerRadius: 5).strokeBorder(Color(nsColor: .separatorColor))
+      )
     }
   }
 #endif

@@ -63,3 +63,5 @@ When a floating window closes while it has the keyboard, its owner gets it back,
 - `makeFirstResponder` accepts the outer view of a page and returns true, but no key arrives there. `keyView` finds the inner view that takes keys.
 - AppKit passes the keyboard on to the next control, often one in the sidebar, when the page that has it is hidden. A tab chosen while its window is not in use therefore releases it, and the page takes it once the window comes into use.
 - A window opened without a user gesture comes to the front without the keyboard (`mayTakeKeyboard`).
+
+`LocationQuestion` (#4025) brings Shaar back after the macOS question about location. The question leaves Shaar active until the user clicks it; then `CoreLocationAgent` becomes the active app and stays so after the answer. `locationManagerDidChangeAuthorization` reports Allow and Don't Allow alike. It, Shaar's `didResignActive` and the workspace's `didActivateApplication` arrive within milliseconds in no fixed order, so each of them checks. Shaar returns once, to the window that had the keyboard, and only when the user came to the question from Shaar and went nowhere else.

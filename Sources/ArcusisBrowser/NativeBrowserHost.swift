@@ -116,6 +116,7 @@ final class NativeBrowserHost:
   private let usesPrimaryWindow: Bool
   private let keyWindow: () -> NSWindow?
   private let floatingPages = FloatingPageWindows()
+  private let locationQuestion = LocationQuestion()
   private let screens: () -> [NSRect]
   private let runOpenFilePanel: (NSOpenPanel) -> NSApplication.ModalResponse
   private let deferReveal: (@escaping () -> Void) -> Void
@@ -492,6 +493,7 @@ final class NativeBrowserHost:
     installMenus()
     if presentation == .visible {
       floatingPages.start()
+      locationQuestion.start()
       awaitingWorkspaceReveal = true
       let showBrowserWindows = { [weak self] in
         guard let self, !self.events.runtime.isQuitting, !self.events.router.isQuitting else {
@@ -1216,6 +1218,7 @@ final class NativeBrowserHost:
     if let shortcutMonitor { NSEvent.removeMonitor(shortcutMonitor) }
     shortcutMonitor = nil
     floatingPages.stop()
+    locationQuestion.stop()
     privateHost?.detach()
     privateHost = nil
     profileOnboarding?.model.cancel()

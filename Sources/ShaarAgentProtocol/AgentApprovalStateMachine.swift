@@ -252,8 +252,7 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
   private var abandonmentStates: [AgentCooldownBucket: PeerAbandonmentState]
   private var pausedSharedBuckets: Set<SharedBucketProfileKey>
   private var pendingEntries: [PendingEntry]
-  private var taintedSessions: Set<PeerProfileKey>
-  private var allowedSessionOriginsBySession: [PeerProfileKey: Set<String>]
+  private var sessionKnowledge: [PeerProfileKey: AgentSessionKnowledge]
 
   public init(initialGeneration: UInt64 = 0) {
     self.generation = initialGeneration
@@ -269,8 +268,7 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
     self.abandonmentStates = [:]
     self.pausedSharedBuckets = []
     self.pendingEntries = []
-    self.taintedSessions = []
-    self.allowedSessionOriginsBySession = [:]
+    self.sessionKnowledge = [:]
   }
 
   // MARK: - Queries
@@ -381,17 +379,21 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
       .map(\.confirmation)
   }
 
-  /// Marks `(peerKey, profileID)` as having read untrusted web/email content during this session.
-  /// Untrusted `sourceOrigin` is intentionally NOT added to `allowedSessionOriginsBySession` so
-  /// tainted cross-origin navigations back to an untrusted origin still trigger taint checks;
-  /// callers must explicitly call `registerAllowedSessionOrigin` for approved navigation targets.
+  /// Remembers that the agent has read something of a site in this session. Without a site nobody
+  /// can tell any more what was read, and the rules ask accordingly.
+  ///
+  /// A site that was read may not be opened again without a question for that reason alone. That
+  /// takes `registerAllowedSessionOrigin`.
   public mutating func markReadUntrustedContent(
     peerKey: AgentPeerKey,
     profileID: UUID,
-    sourceOrigin _: String? = nil
+    sourceOrigin: String? = nil
   ) {
     let key = PeerProfileKey(peerKey: peerKey, profileID: profileID)
-    taintedSessions.insert(key)
+    let site = sourceOrigin.flatMap(Self.normalizedSite)
+    var knowledge = sessionKnowledge[key] ?? .nothingRead
+    knowledge.readSites = site.flatMap { knowledge.readSites?.union([$0]) }
+    sessionKnowledge[key] = knowledge
   }
 
   /// Registers an origin explicitly opened or approved for `(peerKey, profileID)` in this session.
@@ -400,18 +402,30 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
     peerKey: AgentPeerKey,
     profileID: UUID
   ) {
-    let normalized = origin.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    guard !normalized.isEmpty else { return }
+    guard let site = Self.normalizedSite(origin) else { return }
     let key = PeerProfileKey(peerKey: peerKey, profileID: profileID)
-    allowedSessionOriginsBySession[key, default: []].insert(normalized)
+    sessionKnowledge[key, default: .nothingRead].allowedSites.insert(site)
   }
 
-  public func hasReadUntrustedContent(peerKey: AgentPeerKey, profileID: UUID) -> Bool {
-    taintedSessions.contains(PeerProfileKey(peerKey: peerKey, profileID: profileID))
+  /// Remembers that the user allowed the agent to open the items of the lists on a site.
+  public mutating func registerAllowedLists(
+    on origin: String,
+    peerKey: AgentPeerKey,
+    profileID: UUID
+  ) {
+    guard let site = Self.normalizedSite(origin) else { return }
+    let key = PeerProfileKey(peerKey: peerKey, profileID: profileID)
+    sessionKnowledge[key, default: .nothingRead].sitesWithAllowedLists.insert(site)
   }
 
-  public func allowedSessionOrigins(peerKey: AgentPeerKey, profileID: UUID) -> Set<String> {
-    allowedSessionOriginsBySession[PeerProfileKey(peerKey: peerKey, profileID: profileID)] ?? []
+  /// What the rules for sensitive actions need to know about this session.
+  public func sessionKnowledge(peerKey: AgentPeerKey, profileID: UUID) -> AgentSessionKnowledge {
+    sessionKnowledge[PeerProfileKey(peerKey: peerKey, profileID: profileID)] ?? .nothingRead
+  }
+
+  private static func normalizedSite(_ origin: String) -> String? {
+    let site = origin.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    return site.isEmpty ? nil : site
   }
 
   public func authorize(
@@ -1142,8 +1156,7 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
     alwaysEligiblePeers.remove(key)
     peerBuckets.removeValue(forKey: key)
     peerAssociatedBuckets.removeValue(forKey: key)
-    taintedSessions.remove(key)
-    allowedSessionOriginsBySession.removeValue(forKey: key)
+    sessionKnowledge.removeValue(forKey: key)
     replaceState(of: key, with: .revoked)
     advanceGeneration()
   }
@@ -1258,8 +1271,7 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
       peerBuckets.removeValue(forKey: key)
       peerAssociatedBuckets.removeValue(forKey: key)
       prePauseGrants.removeValue(forKey: key)
-      taintedSessions.remove(key)
-      allowedSessionOriginsBySession.removeValue(forKey: key)
+      sessionKnowledge.removeValue(forKey: key)
       pendingEntries.removeAll {
         $0.confirmation.peerKey == key.peerKey && $0.confirmation.profileID == key.profileID
       }
@@ -1275,10 +1287,7 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
   public mutating func disableProfile(_ profileID: UUID) {
     disabledProfiles.insert(profileID)
     pendingEntries.removeAll { $0.confirmation.profileID == profileID }
-    taintedSessions = taintedSessions.filter { $0.profileID != profileID }
-    allowedSessionOriginsBySession = allowedSessionOriginsBySession.filter {
-      $0.key.profileID != profileID
-    }
+    sessionKnowledge = sessionKnowledge.filter { $0.key.profileID != profileID }
     // Preserve active denial/abandonment cooldowns, peer bucket mappings, paused shared buckets,
     // `.revoked`, a stop by the user, and `.paused(reason: .consecutiveDenials, ...)` across
     // disable/enable toggles so toggling a profile cannot reset them. Every grant ends, except one
@@ -1327,10 +1336,7 @@ public struct AgentApprovalStateMachine: Equatable, Sendable {
       }
       return true
     }
-    taintedSessions = taintedSessions.filter { $0.profileID != profileID }
-    allowedSessionOriginsBySession = allowedSessionOriginsBySession.filter {
-      $0.key.profileID != profileID
-    }
+    sessionKnowledge = sessionKnowledge.filter { $0.key.profileID != profileID }
     advanceGeneration()
   }
 

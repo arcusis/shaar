@@ -164,6 +164,13 @@ struct AgentUserStopStateTests {
         { $0.machine.markReadUntrustedContent(peerKey: $0.peer, profileID: $0.profileID) }
       ),
       (
+        "registerAllowedLists", false,
+        {
+          $0.machine.registerAllowedLists(
+            on: "https://a.example", peerKey: $0.peer, profileID: $0.profileID)
+        }
+      ),
+      (
         "registerAllowedSessionOrigin", false,
         {
           $0.machine.registerAllowedSessionOrigin(

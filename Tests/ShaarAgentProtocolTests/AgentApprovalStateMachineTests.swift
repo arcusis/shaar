@@ -1125,21 +1125,23 @@ struct AgentApprovalStateMachineTests {
     // Session taint helpers track untrusted content reads without auto-whitelisting the untrusted
     // source origin as an allowed cross-origin navigation target.
     machine.enableProfile(profileID)
-    #expect(!machine.hasReadUntrustedContent(peerKey: peer, profileID: profileID))
+    #expect(machine.sessionKnowledge(peerKey: peer, profileID: profileID) == .nothingRead)
     machine.markReadUntrustedContent(
       peerKey: peer, profileID: profileID, sourceOrigin: "https://mailbox.example.test")
-    #expect(machine.hasReadUntrustedContent(peerKey: peer, profileID: profileID))
-    #expect(machine.allowedSessionOrigins(peerKey: peer, profileID: profileID).isEmpty)
+    #expect(
+      machine.sessionKnowledge(peerKey: peer, profileID: profileID)
+        == AgentSessionKnowledge(readSites: ["https://mailbox.example.test"]))
     machine.registerAllowedSessionOrigin(
       "https://mailbox.example.test", peerKey: peer, profileID: profileID)
     #expect(
-      machine.allowedSessionOrigins(peerKey: peer, profileID: profileID)
-        == ["https://mailbox.example.test"])
+      machine.sessionKnowledge(peerKey: peer, profileID: profileID)
+        == AgentSessionKnowledge(
+          readSites: ["https://mailbox.example.test"],
+          allowedSites: ["https://mailbox.example.test"]))
 
     // [F5c] disableProfile clears session taint & allowed origins for that profile.
     machine.disableProfile(profileID)
-    #expect(!machine.hasReadUntrustedContent(peerKey: peer, profileID: profileID))
-    #expect(machine.allowedSessionOrigins(peerKey: peer, profileID: profileID).isEmpty)
+    #expect(machine.sessionKnowledge(peerKey: peer, profileID: profileID) == .nothingRead)
 
     // [F5c] expireUntilQuitGrants clears pending confirmations, taint, and allowed origins for
     // expired .untilQuit grants.
@@ -1164,8 +1166,40 @@ struct AgentApprovalStateMachineTests {
     #expect(machine.pendingConfirmations(at: baseTime).count == 1)
     #expect(machine.expireUntilQuitGrants() == 1)
     #expect(machine.pendingConfirmations(at: baseTime).isEmpty)
-    #expect(!machine.hasReadUntrustedContent(peerKey: cliPeer, profileID: profileID))
-    #expect(machine.allowedSessionOrigins(peerKey: cliPeer, profileID: profileID).isEmpty)
+    #expect(machine.sessionKnowledge(peerKey: cliPeer, profileID: profileID) == .nothingRead)
+  }
+
+  @Test func aSessionRemembersEverySiteThatWasReadUntilOneIsUnknown() {
+    var machine = AgentApprovalStateMachine()
+    let (peer, other, profileID) = (verifiedPeer(1), verifiedPeer(2), UUID())
+    func read(_ site: String?) {
+      machine.markReadUntrustedContent(peerKey: peer, profileID: profileID, sourceOrigin: site)
+    }
+    var knowledge: AgentSessionKnowledge {
+      machine.sessionKnowledge(peerKey: peer, profileID: profileID)
+    }
+    read("https://a.example")
+    read(" HTTPS://B.example ")
+    #expect(knowledge.readSites == ["https://a.example", "https://b.example"])
+    read(nil)
+    #expect(knowledge.readSites == nil)
+    read("https://a.example")
+    #expect(knowledge.readSites == nil)
+    #expect(machine.sessionKnowledge(peerKey: other, profileID: profileID) == .nothingRead)
+    #expect(machine.sessionKnowledge(peerKey: peer, profileID: UUID()) == .nothingRead)
+  }
+
+  @Test func theListsOfASiteStayAllowedOnlyForThisSession() {
+    var machine = AgentApprovalStateMachine()
+    let (peer, profileID) = (verifiedPeer(1), UUID())
+    machine.registerAllowedLists(
+      on: "https://Mail.example", peerKey: peer, profileID: profileID)
+    let knowledge = machine.sessionKnowledge(peerKey: peer, profileID: profileID)
+    #expect(knowledge.sitesWithAllowedLists == ["https://mail.example"])
+    #expect(knowledge.allowedSites.isEmpty)
+    #expect(knowledge.readSites == [])
+    machine.revoke(peerKey: peer, profileID: profileID)
+    #expect(machine.sessionKnowledge(peerKey: peer, profileID: profileID) == .nothingRead)
   }
 
   @Test func refusesAlwaysLifetimeForNonVerifiedAndApplePlatformBinaryTiers() {
@@ -1775,8 +1809,9 @@ struct AgentApprovalStateMachineTests {
     let taintPeer = verifiedPeer(77)
     taintMachine.markReadUntrustedContent(
       peerKey: taintPeer, profileID: profileID, sourceOrigin: "https://untrusted.example.test")
-    #expect(taintMachine.hasReadUntrustedContent(peerKey: taintPeer, profileID: profileID))
-    #expect(taintMachine.allowedSessionOrigins(peerKey: taintPeer, profileID: profileID).isEmpty)
+    #expect(
+      taintMachine.sessionKnowledge(peerKey: taintPeer, profileID: profileID)
+        == AgentSessionKnowledge(readSites: ["https://untrusted.example.test"]))
 
     // 6. Repeated disconnect/cancel and expiration popup spam is rate-limited with escalating cooldown.
     var spamMachine = AgentApprovalStateMachine()

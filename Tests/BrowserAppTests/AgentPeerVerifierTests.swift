@@ -681,7 +681,7 @@
       let verifier = AgentPeerVerifier()
 
       #expect(throws: AgentPeerVerificationError.invalidFileDescriptor) {
-        _ = try verifier.verify(fileDescriptor: -1)
+        _ = try verifier.verify(AgentCallerToken(ofConnection: -1))
       }
 
       var pipeFDs: [Int32] = [-1, -1]
@@ -692,7 +692,7 @@
       }
 
       do {
-        _ = try verifier.verify(fileDescriptor: pipeFDs[0])
+        _ = try verifier.verify(AgentCallerToken(ofConnection: pipeFDs[0]))
         Issue.record("Expected LOCAL_PEERTOKEN verification to fail closed on a pipe FD")
       } catch let error as AgentPeerVerificationError {
         if case .peerTokenUnavailable = error {

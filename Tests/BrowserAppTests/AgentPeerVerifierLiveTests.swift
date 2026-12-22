@@ -20,10 +20,10 @@
       let verifier = AgentPeerVerifier(channel: .stable)
 
       #expect(throws: AgentPeerVerificationError.invalidFileDescriptor) {
-        _ = try verifier.verify(fileDescriptor: -1)
+        _ = try verifier.verify(AgentCallerToken(ofConnection: -1))
       }
       #expect(throws: AgentPeerVerificationError.invalidFileDescriptor) {
-        _ = try verifier.verify(fileDescriptor: Int32.min)
+        _ = try verifier.verify(AgentCallerToken(ofConnection: Int32.min))
       }
 
       var pipeFDs: [Int32] = [-1, -1]
@@ -33,14 +33,14 @@
         if pipeFDs[1] >= 0 { Darwin.close(pipeFDs[1]) }
       }
       #expect(throws: AgentPeerVerificationError.peerTokenUnavailable(errno: ENOTSOCK)) {
-        _ = try verifier.verify(fileDescriptor: pipeFDs[0])
+        _ = try verifier.verify(AgentCallerToken(ofConnection: pipeFDs[0]))
       }
 
       let closedFD = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
       #expect(closedFD >= 0)
       Darwin.close(closedFD)
       #expect(throws: AgentPeerVerificationError.peerTokenUnavailable(errno: EBADF)) {
-        _ = try verifier.verify(fileDescriptor: closedFD)
+        _ = try verifier.verify(AgentCallerToken(ofConnection: closedFD))
       }
 
       let baseDir = try makeShortTempDirectory()
@@ -50,7 +50,7 @@
       defer { Darwin.close(listenFD) }
 
       do {
-        _ = try verifier.verify(fileDescriptor: listenFD)
+        _ = try verifier.verify(AgentCallerToken(ofConnection: listenFD))
         Issue.record("Expected unconnected listening socket FD to fail LOCAL_PEERTOKEN lookup")
       } catch let error as AgentPeerVerificationError {
         if case .peerTokenUnavailable(let code) = error {
@@ -58,6 +58,43 @@
         } else {
           Issue.record("Unexpected AgentPeerVerificationError: \(error)")
         }
+      }
+    }
+
+    /// The last number changes when a process becomes another program or its number is used again.
+    @Test func theNameOfACallerIsComparedAsAWhole() {
+      var token = audit_token_t()
+      token.val.5 = 42
+      token.val.7 = 1
+      let first = AgentCallerToken(token)
+      #expect(first == AgentCallerToken(token))
+      token.val.7 = 2
+      #expect(first != AgentCallerToken(token))
+    }
+
+    /// The name of this process with one number changed.
+    @Test func anotherUserAndANameThatIsNoLongerTrueAreRefused() throws {
+      var pair: [Int32] = [-1, -1]
+      try #require(socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0)
+      defer { for descriptor in pair { Darwin.close(descriptor) } }
+      let own = try AgentCallerToken(ofConnection: pair[0]).auditToken
+      let verifier = AgentPeerVerifier(channel: .stable)
+
+      for user in [\audit_token_t.val.1, \audit_token_t.val.3] {
+        var token = own
+        token[keyPath: user] += 1
+        let error = #expect(throws: AgentPeerVerificationError.self) {
+          try verifier.verify(AgentCallerToken(token))
+        }
+        guard case .uidMismatch = error else {
+          Issue.record("Refused for another reason: \(String(describing: error))")
+          continue
+        }
+      }
+      var old = own
+      old.val.7 += 1
+      #expect(throws: AgentPeerVerificationError.self) {
+        try verifier.verify(AgentCallerToken(old))
       }
     }
 
@@ -79,13 +116,15 @@
       let stableVerifier = AgentPeerVerifier(channel: .stable)
       let peer: VerifiedAgentPeer
       do {
-        peer = try stableVerifier.verify(fileDescriptor: acceptedFD)
+        peer = try stableVerifier.verify(AgentCallerToken(ofConnection: acceptedFD))
       } catch AgentPeerVerificationError.peerDebugged {
         // Under a debugger (such as lldb), the kernel marks this process P_TRACED and the
         // verifier intentionally fails closed with `.peerDebugged`.
         return
       }
 
+      let caller = try AgentCallerToken(ofConnection: acceptedFD)
+      #expect(try AgentCallerToken(ofConnection: acceptedFD) == caller)
       let expectedTeamID = AgentPeerVerifier.currentProcessTeamID()
       #expect(peer.pid == Darwin.getpid())
       #expect(peer.pidVersion != 0)
@@ -119,7 +158,7 @@
         // Re-verifying with a second verifier must mint a distinct ephemeral grant and never
         // grant persistent or shared-bucket approval.
         let previewVerifier = AgentPeerVerifier(channel: .preview)
-        let secondPeer = try previewVerifier.verify(fileDescriptor: acceptedFD)
+        let secondPeer = try previewVerifier.verify(AgentCallerToken(ofConnection: acceptedFD))
         #expect(secondPeer.trustTier == .adHocOrUnsigned)
         #expect(secondPeer.peerKey != peer.peerKey)
         #expect(!secondPeer.isEligibleForAlwaysApproval)
@@ -131,7 +170,7 @@
       let parentDir = URL(fileURLWithPath: executablePath).deletingLastPathComponent().path
       let parentVerifier = AgentPeerVerifier(
         expectedCLITeamID: nil, channel: .stable, ownBundlePath: parentDir)
-      let parentPeer = try parentVerifier.verify(fileDescriptor: acceptedFD)
+      let parentPeer = try parentVerifier.verify(AgentCallerToken(ofConnection: acceptedFD))
       #expect(parentPeer.pid == Darwin.getpid())
       #expect(parentPeer.launcherDisplayName == nil)
       #expect(parentPeer.displayName != "Shaar CLI")
@@ -143,7 +182,8 @@
       let fakeAppBundlePath = baseDir.appendingPathComponent("OtherHost.app").path
       let unrelatedAppVerifier = AgentPeerVerifier(
         expectedCLITeamID: nil, channel: .stable, ownBundlePath: fakeAppBundlePath)
-      let unrelatedAppPeer = try unrelatedAppVerifier.verify(fileDescriptor: acceptedFD)
+      let unrelatedAppPeer = try unrelatedAppVerifier.verify(
+        AgentCallerToken(ofConnection: acceptedFD))
       #expect(unrelatedAppPeer.launcherDisplayName == nil)
       #expect(unrelatedAppPeer.displayName != "Shaar CLI")
       if expectedTeamID == nil {

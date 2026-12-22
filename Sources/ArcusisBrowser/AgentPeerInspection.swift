@@ -81,21 +81,18 @@
     }
 
     static func inspectCodeSignature(
-      token: audit_token_t,
-      pid: pid_t,
-      pidVersion: Int32,
-      expectedEUID: uid_t,
-      expectedRUID: uid_t,
-      executablePath: String?,
-      ownBundlePath: String?
+      of caller: AgentCallerToken, ownBundlePath: String?
     ) throws -> AgentPeerCodeSignatureSnapshot {
+      let token = caller.auditToken
+      let pid = audit_token_to_pid(token)
+      let pidVersion = audit_token_to_pidversion(token)
+      let executablePath = Self.executablePath(for: token)
       // Reject actively traced/debugged processes (including unsigned ones) via kernel flags.
       if isProcessTraced(pid: pid) {
         throw AgentPeerVerificationError.peerDebugged
       }
 
-      let tokenData = withUnsafeBytes(of: token) { Data($0) }
-      let attributes: [CFString: Any] = [kSecGuestAttributeAudit: tokenData]
+      let attributes: [CFString: Any] = [kSecGuestAttributeAudit: caller.bytes]
 
       var guestCode: SecCode?
       let guestStatus = SecCodeCopyGuestWithAttributes(
@@ -130,8 +127,7 @@
         let launcherName =
           isCLIWrapperCandidate(
             signingID: nil, executablePath: executablePath, ownBundlePath: ownBundlePath)
-          ? resolveLauncherDisplayName(
-            startingAt: pid, expectedEUID: expectedEUID, expectedRUID: expectedRUID)
+          ? resolveLauncherDisplayName(startingAt: pid)
           : nil
         return AgentPeerCodeSignatureSnapshot(
           pid: pid,
@@ -225,8 +221,7 @@
       let launcherDisplayName =
         isCLIWrapperCandidate(
           signingID: signingID, executablePath: executablePath, ownBundlePath: ownBundlePath)
-        ? resolveLauncherDisplayName(
-          startingAt: pid, expectedEUID: expectedEUID, expectedRUID: expectedRUID)
+        ? resolveLauncherDisplayName(startingAt: pid)
         : nil
 
       return AgentPeerCodeSignatureSnapshot(
@@ -323,10 +318,9 @@
     /// Walks process ancestry purely for informational launcher display context on `.cliWrapper`.
     /// This value is NEVER used as an authorization primitive or peer identity key.
     static func resolveLauncherDisplayName(
-      startingAt childPID: pid_t,
-      expectedEUID: uid_t,
-      expectedRUID: uid_t
+      startingAt childPID: pid_t
     ) -> String? {
+      let (expectedEUID, expectedRUID) = (geteuid(), getuid())
       guard var childInfo = readBSDInfo(pid: childPID),
         childInfo.pbi_uid == expectedEUID,
         childInfo.pbi_ruid == expectedRUID

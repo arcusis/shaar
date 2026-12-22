@@ -3,8 +3,43 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #if !SHAAR_APPSTORE
+  import Darwin
+  import Darwin.bsm.libbsm
   import Foundation
   import ShaarAgentProtocol
+
+  /// The process at the other end of a connection, as the system names it now.
+  ///
+  /// It is compared as a whole. It also holds a number that changes when a process becomes another
+  /// program or its process number is used again.
+  public struct AgentCallerToken: Equatable, Sendable {
+    let bytes: Data
+
+    init(_ token: audit_token_t) {
+      bytes = withUnsafeBytes(of: token) { Data($0) }
+    }
+
+    /// Several processes can hold the other end. The system names the one that used it last, so
+    /// this has to be read again before a request is carried out and before it is answered.
+    public init(ofConnection fileDescriptor: Int32) throws {
+      guard fileDescriptor >= 0 else { throw AgentPeerVerificationError.invalidFileDescriptor }
+      var token = audit_token_t()
+      let expectedLength = MemoryLayout<audit_token_t>.size
+      var length = socklen_t(expectedLength)
+      guard getsockopt(fileDescriptor, SOL_LOCAL, LOCAL_PEERTOKEN, &token, &length) == 0 else {
+        throw AgentPeerVerificationError.peerTokenUnavailable(errno: errno)
+      }
+      guard Int(length) == expectedLength else {
+        throw AgentPeerVerificationError.peerTokenSizeMismatch(
+          expected: expectedLength, actual: Int(length))
+      }
+      self.init(token)
+    }
+
+    var auditToken: audit_token_t {
+      bytes.withUnsafeBytes { $0.loadUnaligned(as: audit_token_t.self) }
+    }
+  }
 
   /// Cooldown and denial-backoff bucket for a verified peer.
   ///
@@ -152,8 +187,8 @@
     case peerDebugged
   }
 
-  /// Injectable peer verification boundary so socket server tests can mock peers deterministically.
+  /// Says who a caller is. Tests replace it.
   public protocol PeerVerifierProtocol: Sendable {
-    func verify(fileDescriptor: Int32) throws -> VerifiedAgentPeer
+    func verify(_ caller: AgentCallerToken) throws -> VerifiedAgentPeer
   }
 #endif

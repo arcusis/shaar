@@ -76,6 +76,16 @@
     }
   }
 
+  extension AgentPeerCodeSignatureSnapshot {
+    /// The signature leads to Apple, names a team and is unchanged, and nothing else can get into
+    /// the program.
+    fileprivate var isProvenAndClosed: Bool {
+      isSigned && isSignatureValid && isDynamicValid && !isDebugged && !isAdHoc && !isLinkerSigned
+        && hasHardenedRuntime && hasAppleGenericAnchor && dangerousEntitlements.isEmpty
+        && teamID?.isEmpty == false
+    }
+  }
+
   /// Authenticates local Unix socket peers strictly via `LOCAL_PEERTOKEN`, BSM audit tokens,
   /// `proc_pidpath_audittoken`, and offline `Security.framework` code-signing verification.
   public struct AgentPeerVerifier: PeerVerifierProtocol, Sendable {
@@ -274,67 +284,24 @@
       return false
     }
 
-    /// Verifies a connected Unix socket descriptor. Fails closed on any missing or invalid
-    /// audit token, UID mismatch, tampered code signature, invalid dynamic status, or debugger.
-    public func verify(fileDescriptor: Int32) throws -> VerifiedAgentPeer {
-      guard fileDescriptor >= 0 else {
-        throw AgentPeerVerificationError.invalidFileDescriptor
-      }
-
-      // Retrieve the kernel-minted audit token strictly via LOCAL_PEERTOKEN.
-      // Never fall back to LOCAL_PEERPID or LOCAL_PEERCRED.
-      var token = audit_token_t()
-      let expectedLength = MemoryLayout<audit_token_t>.size
-      var tokenLength = socklen_t(expectedLength)
-      let (optResult, optErrno): (Int32, Int32) = withUnsafeMutablePointer(to: &token) { pointer in
-        let rc = getsockopt(fileDescriptor, SOL_LOCAL, LOCAL_PEERTOKEN, pointer, &tokenLength)
-        return (rc, errno)
-      }
-      guard optResult == 0 else {
-        throw AgentPeerVerificationError.peerTokenUnavailable(errno: optErrno)
-      }
-      guard Int(tokenLength) == expectedLength else {
-        throw AgentPeerVerificationError.peerTokenSizeMismatch(
-          expected: expectedLength, actual: Int(tokenLength))
-      }
-
-      let euid = audit_token_to_euid(token)
-      let ruid = audit_token_to_ruid(token)
-      let pid = audit_token_to_pid(token)
-      let pidVersion = audit_token_to_pidversion(token)
-
-      let expectedEUID = geteuid()
-      let expectedRUID = getuid()
-      guard euid == expectedEUID && ruid == expectedRUID else {
+    /// Refuses another user, a changed signature and a program under a debugger. Whatever cannot
+    /// be read counts as refused.
+    public func verify(_ caller: AgentCallerToken) throws -> VerifiedAgentPeer {
+      let token = caller.auditToken
+      let (euid, ruid) = (audit_token_to_euid(token), audit_token_to_ruid(token))
+      guard euid == geteuid(), ruid == getuid() else {
         throw AgentPeerVerificationError.uidMismatch(
-          expectedEUID: expectedEUID,
-          actualEUID: euid,
-          expectedRUID: expectedRUID,
-          actualRUID: ruid
-        )
+          expectedEUID: geteuid(), actualEUID: euid, expectedRUID: getuid(), actualRUID: ruid)
       }
-      guard pid > 0 else {
-        throw AgentPeerVerificationError.invalidPID(pid)
-      }
-
-      let executablePath = Self.executablePath(for: token)
-      let snapshot = try Self.inspectCodeSignature(
-        token: token,
-        pid: pid,
-        pidVersion: pidVersion,
-        expectedEUID: expectedEUID,
-        expectedRUID: expectedRUID,
-        executablePath: executablePath,
-        ownBundlePath: ownBundlePath
-      )
-      return classify(snapshot)
+      let pid = audit_token_to_pid(token)
+      guard pid > 0 else { throw AgentPeerVerificationError.invalidPID(pid) }
+      return classify(try Self.inspectCodeSignature(of: caller, ownBundlePath: ownBundlePath))
     }
 
     /// Instance classification using this verifier's configured `expectedCLITeamID`, `channel`,
     /// `ownBundlePath`, and per-host-launch `adHocDevSiblingKey`.
     public func classify(
-      _ snapshot: AgentPeerCodeSignatureSnapshot,
-      reportedHint: String? = nil
+      _ snapshot: AgentPeerCodeSignatureSnapshot
     ) -> VerifiedAgentPeer {
       Self.classify(
         snapshot,
@@ -342,256 +309,83 @@
         channel: channel,
         ownBundlePath: ownBundlePath,
         adHocDevSiblingKey: adHocDevSiblingKey,
-        reportedHint: reportedHint,
         allowAdHocDevSibling: allowAdHocDevSibling
       )
     }
 
-    /// Pure classification logic mapping a verified signature snapshot to a `VerifiedAgentPeer`.
+    /// Says what kind of caller a checked program is, and what it may keep.
     ///
-    /// Authorization identities (`peerKey`) are strictly isolated across trust tiers:
-    /// - `.verifiedTeamApp` receives `.verifiedCode(teamID:signingID:requirementHashHex:)`
-    /// - Authenticated Shaar CLI wrappers matching this host's `channel` and `expectedCLITeamID`
-    ///   receive their channel's dedicated shared CLI bucket
-    /// - Local ad-hoc dev sibling `<ownBundle>/Contents/MacOS/shaar` (when `expectedCLITeamID == nil`)
-    ///   receives `.cliWrapper` with a non-shared ephemeral `.pairedGrant(grantID: UUID())`
-    /// - Foreign-team impostors, cross-channel CLI binaries, and arbitrary path lookalikes NEVER
-    ///   receive `.cliWrapper`, `"Shaar CLI"`, or `.verifiedTeamApp`; impostors claiming Shaar's
-    ///   CLI signing ID fall directly to `.adHocOrUnsigned`
-    /// - Every other unverified peer (`.applePlatformBinary`, `.interpreterOrShell`,
-    ///   `.terminalApp`, `.adHocOrUnsigned`) receives a unique ephemeral `.pairedGrant(grantID: UUID())`
-    ///   so approving one peer or tier NEVER silently grants ambient access to unrelated local processes.
-    ///
-    /// All non-verified tiers share `rateLimitBucket = .localUnverifiedBucket` so spawning new
-    /// short-lived processes cannot bypass per-profile denial backoff or auto-pause limits.
+    /// Only an app with a proven team, the hardened runtime and none of the entitlements that let
+    /// others in gets a lasting name. Our own tool has one shared name for each release channel.
+    /// Every other caller gets a new name for each connection, so a permission for one program is
+    /// never a permission for another. All of them share one limit for refused questions, so
+    /// starting a new program does not reset it.
     public static func classify(
       _ snapshot: AgentPeerCodeSignatureSnapshot,
       expectedCLITeamID: String? = nil,
       channel: AgentReleaseChannel = .stable,
       ownBundlePath: String? = nil,
       adHocDevSiblingKey: UUID? = nil,
-      reportedHint: String? = nil,
       allowAdHocDevSibling: Bool = true
     ) -> VerifiedAgentPeer {
-      let sanitizedHint = sanitizeOptionalHint(reportedHint)
-      let sanitizedLauncher = sanitizeOptionalDisplayName(snapshot.launcherDisplayName)
-      let sanitizedBundleName = sanitizeOptionalDisplayName(snapshot.bundleDisplayName)
-      let rawBasename = snapshot.executablePath.map {
-        URL(fileURLWithPath: $0).lastPathComponent
-      }
-      let sanitizedBasename = sanitizeOptionalDisplayName(
+      let bundleName = sanitizeOptionalDisplayName(snapshot.bundleDisplayName)
+      let ownName = sanitizeOptionalDisplayName(
         snapshot.executablePath.map(programName(forExecutablePath:)))
+      let signingName = sanitizeOptionalDisplayName(snapshot.signingID)
 
-      // 1. Shaar's own `shaar` CLI wrapper: never eligible for persistent code-identity trust.
-      // Only cryptographically authenticated Shaar CLI binaries pinned to this host's `channel`
-      // and `expectedCLITeamID` enter the dedicated shared CLI bucket. For local unsigned/ad-hoc
-      // dev builds (`expectedCLITeamID == nil`), only the exact sibling `<ownBundle>/Contents/MacOS/shaar`
-      // is labeled `"Shaar CLI"` (with an ephemeral, non-shared key). Foreign-team impostors or
-      // cross-channel binaries claiming Shaar's CLI signing ID fall directly to `.adHocOrUnsigned`
-      // (never `.cliWrapper` and never `.verifiedTeamApp`).
-      let claimsAnyCLISigningID =
-        snapshot.signingID.map { cliWrapperSigningIDs.contains($0) } ?? false
-      let expectedSigningID = expectedCLISigningID(for: channel)
-      let claimsChannelCLISigningID = snapshot.signingID == expectedSigningID
-      let hasExpectedTeam = expectedCLITeamID.map { !$0.isEmpty } ?? false
-      let teamMatchesExpected = hasExpectedTeam && snapshot.teamID == expectedCLITeamID
-
-      let isAuthenticatedCLI =
-        claimsChannelCLISigningID
-        && snapshot.isSigned
-        && snapshot.isSignatureValid
-        && snapshot.isDynamicValid
-        && !snapshot.isDebugged
-        && !snapshot.isAdHoc
-        && !snapshot.isLinkerSigned
-        && snapshot.hasHardenedRuntime
-        && snapshot.hasAppleGenericAnchor
-        && snapshot.dangerousEntitlements.isEmpty
-        && (snapshot.teamID.map { !$0.isEmpty } ?? false)
-        && teamMatchesExpected
-
-      if isAuthenticatedCLI {
-        return VerifiedAgentPeer(
-          peerKey: .pairedGrant(grantID: cliBucketID(for: channel)),
-          trustTier: .cliWrapper,
-          rateLimitBucket: .localUnverifiedBucket,
-          displayName: "Shaar CLI",
-          signingID: snapshot.signingID,
-          teamID: snapshot.teamID,
-          cdHashHex: snapshot.cdHashHex,
-          executablePath: snapshot.executablePath,
-          pid: snapshot.pid,
+      func caller(
+        _ tier: AgentTrustTier, key: AgentPeerKey = .pairedGrant(grantID: UUID()), name: String?
+      ) -> VerifiedAgentPeer {
+        VerifiedAgentPeer(
+          peerKey: key, trustTier: tier, displayName: name ?? fallbackDisplayName,
+          signingID: snapshot.signingID, teamID: snapshot.teamID, cdHashHex: snapshot.cdHashHex,
+          executablePath: snapshot.executablePath, pid: snapshot.pid,
           pidVersion: snapshot.pidVersion,
-          reportedHint: sanitizedHint,
-          launcherDisplayName: sanitizedLauncher
-        )
+          launcherDisplayName: sanitizeOptionalDisplayName(snapshot.launcherDisplayName))
       }
 
-      let isLocalAdHocDevSibling =
-        allowAdHocDevSibling
-        && !hasExpectedTeam
-        && !snapshot.isDebugged
-        && (!snapshot.isSigned || snapshot.isAdHoc || snapshot.teamID == nil)
-        && isLocalDevSiblingCLI(
-          executablePath: snapshot.executablePath, ownBundlePath: ownBundlePath)
-
-      if isLocalAdHocDevSibling {
-        let ephemeralKey: UUID
-        if let adHocDevSiblingKey, !sharedCLIBucketIDs.contains(adHocDevSiblingKey) {
-          ephemeralKey = adHocDevSiblingKey
-        } else {
-          ephemeralKey = UUID()
-        }
-        return VerifiedAgentPeer(
-          peerKey: .pairedGrant(grantID: ephemeralKey),
-          trustTier: .cliWrapper,
-          rateLimitBucket: .localUnverifiedBucket,
-          displayName: "Shaar CLI",
-          signingID: snapshot.signingID,
-          teamID: snapshot.teamID,
-          cdHashHex: snapshot.cdHashHex,
-          executablePath: snapshot.executablePath,
-          pid: snapshot.pid,
-          pidVersion: snapshot.pidVersion,
-          reportedHint: sanitizedHint,
-          launcherDisplayName: sanitizedLauncher
-        )
-      }
-
-      if claimsAnyCLISigningID {
-        return VerifiedAgentPeer(
-          peerKey: .pairedGrant(grantID: UUID()),
-          trustTier: .adHocOrUnsigned,
-          rateLimitBucket: .localUnverifiedBucket,
-          displayName: sanitizedBasename ?? fallbackDisplayName,
-          signingID: snapshot.signingID,
-          teamID: snapshot.teamID,
-          cdHashHex: snapshot.cdHashHex,
-          executablePath: snapshot.executablePath,
-          pid: snapshot.pid,
-          pidVersion: snapshot.pidVersion,
-          reportedHint: sanitizedHint,
-          launcherDisplayName: sanitizedLauncher
-        )
-      }
-
-      // 2. Shells, interpreters, and script runtimes: isolated ephemeral key + shared cooldown.
-      if isInterpreterOrShell(
-        signingID: snapshot.signingID, executableBasename: rawBasename)
+      let expectedTeam = expectedCLITeamID.flatMap { $0.isEmpty ? nil : $0 }
+      if let expectedTeam, snapshot.teamID == expectedTeam, snapshot.isProvenAndClosed,
+        snapshot.signingID == expectedCLISigningID(for: channel)
       {
-        return VerifiedAgentPeer(
-          peerKey: .pairedGrant(grantID: UUID()),
-          trustTier: .interpreterOrShell,
-          rateLimitBucket: .localUnverifiedBucket,
-          displayName: sanitizedBasename ?? fallbackDisplayName,
-          signingID: snapshot.signingID,
-          teamID: snapshot.teamID,
-          cdHashHex: snapshot.cdHashHex,
-          executablePath: snapshot.executablePath,
-          pid: snapshot.pid,
-          pidVersion: snapshot.pidVersion,
-          reportedHint: sanitizedHint,
-          launcherDisplayName: sanitizedLauncher
-        )
+        return caller(
+          .cliWrapper, key: .pairedGrant(grantID: cliBucketID(for: channel)), name: "Shaar CLI")
       }
-
-      // 3. Terminal emulators: isolated ephemeral key + shared cooldown because arbitrary scripts
-      // run inside them.
+      // The tool beside an app that was built locally and has no team.
+      if allowAdHocDevSibling, expectedTeam == nil, !snapshot.isDebugged,
+        !snapshot.isSigned || snapshot.isAdHoc || snapshot.teamID == nil,
+        isLocalDevSiblingCLI(executablePath: snapshot.executablePath, ownBundlePath: ownBundlePath)
+      {
+        let key = adHocDevSiblingKey.flatMap { sharedCLIBucketIDs.contains($0) ? nil : $0 }
+        return caller(.cliWrapper, key: .pairedGrant(grantID: key ?? UUID()), name: "Shaar CLI")
+      }
+      // A program that only borrows the name of our tool.
+      if let signingID = snapshot.signingID, cliWrapperSigningIDs.contains(signingID) {
+        return caller(.adHocOrUnsigned, name: ownName)
+      }
+      // Whatever runs any script stands for no program of its own, also when it is signed.
+      let fileName = snapshot.executablePath.map { URL(fileURLWithPath: $0).lastPathComponent }
+      if isInterpreterOrShell(signingID: snapshot.signingID, executableBasename: fileName) {
+        return caller(.interpreterOrShell, name: ownName)
+      }
       if isTerminalApp(signingID: snapshot.signingID) {
-        return VerifiedAgentPeer(
-          peerKey: .pairedGrant(grantID: UUID()),
-          trustTier: .terminalApp,
-          rateLimitBucket: .localUnverifiedBucket,
-          displayName: sanitizedBundleName ?? sanitizedBasename ?? fallbackDisplayName,
-          signingID: snapshot.signingID,
-          teamID: snapshot.teamID,
-          cdHashHex: snapshot.cdHashHex,
-          executablePath: snapshot.executablePath,
-          pid: snapshot.pid,
-          pidVersion: snapshot.pidVersion,
-          reportedHint: sanitizedHint,
-          launcherDisplayName: sanitizedLauncher
-        )
+        return caller(.terminalApp, name: bundleName ?? ownName)
       }
-
-      // 4. Apple platform binaries: isolated ephemeral key + shared cooldown; never treated as
-      // third-party verified desktop apps.
       if snapshot.isApplePlatformBinary {
-        return VerifiedAgentPeer(
-          peerKey: .pairedGrant(grantID: UUID()),
-          trustTier: .applePlatformBinary,
-          rateLimitBucket: .localUnverifiedBucket,
-          displayName: sanitizedBundleName ?? sanitizedBasename ?? fallbackDisplayName,
-          signingID: snapshot.signingID,
-          teamID: snapshot.teamID,
-          cdHashHex: snapshot.cdHashHex,
-          executablePath: snapshot.executablePath,
-          pid: snapshot.pid,
-          pidVersion: snapshot.pidVersion,
-          reportedHint: sanitizedHint,
-          launcherDisplayName: sanitizedLauncher
-        )
+        return caller(.applePlatformBinary, name: bundleName ?? ownName)
       }
-
-      // 5. Hardened, non-ad-hoc, non-linker-signed, Apple-anchored team-signed desktop `.app`
-      // bundles (`CFBundlePackageType == "APPL"` and `.app/Contents/MacOS/` executable path)
-      // without dangerous entitlements.
-      if snapshot.isSigned,
-        snapshot.isSignatureValid,
-        snapshot.isDynamicValid,
-        !snapshot.isDebugged,
-        !snapshot.isAdHoc,
-        !snapshot.isLinkerSigned,
-        snapshot.hasHardenedRuntime,
-        snapshot.hasAppleGenericAnchor,
-        snapshot.dangerousEntitlements.isEmpty,
-        snapshot.bundlePackageType == "APPL",
+      if snapshot.isProvenAndClosed, snapshot.bundlePackageType == "APPL",
         isAppBundleExecutablePath(snapshot.executablePath),
-        let teamID = snapshot.teamID, !teamID.isEmpty,
-        let signingID = snapshot.signingID, !signingID.isEmpty,
-        let requirementHashHex = snapshot.requirementHashHex, !requirementHashHex.isEmpty
+        let teamID = snapshot.teamID, let signingID = snapshot.signingID, !signingID.isEmpty,
+        let requirement = snapshot.requirementHashHex, !requirement.isEmpty
       {
-        let verifiedKey = AgentPeerKey.verifiedCode(
-          teamID: teamID,
-          signingID: signingID,
-          requirementHashHex: requirementHashHex
-        )
-        let display =
-          sanitizedBundleName ?? sanitizedBasename ?? sanitizeOptionalDisplayName(signingID)
-          ?? fallbackDisplayName
-        return VerifiedAgentPeer(
-          peerKey: verifiedKey,
-          trustTier: .verifiedTeamApp,
-          rateLimitBucket: .verifiedCode(
-            teamID: teamID, signingID: signingID, requirementHashHex: requirementHashHex),
-          displayName: display,
-          signingID: signingID,
-          teamID: teamID,
-          cdHashHex: snapshot.cdHashHex,
-          executablePath: snapshot.executablePath,
-          pid: snapshot.pid,
-          pidVersion: snapshot.pidVersion,
-          reportedHint: sanitizedHint,
-          launcherDisplayName: sanitizedLauncher
-        )
+        return caller(
+          .verifiedTeamApp,
+          key: .verifiedCode(
+            teamID: teamID, signingID: signingID, requirementHashHex: requirement),
+          name: bundleName ?? ownName ?? signingName)
       }
-
-      // 6. Ad-hoc, linker-signed, unsigned, non-bundle, non-hardened, or dangerously entitled
-      // binaries: isolated ephemeral key + shared unverified cooldown bucket.
-      return VerifiedAgentPeer(
-        peerKey: .pairedGrant(grantID: UUID()),
-        trustTier: .adHocOrUnsigned,
-        rateLimitBucket: .localUnverifiedBucket,
-        displayName: sanitizedBasename ?? fallbackDisplayName,
-        signingID: snapshot.signingID,
-        teamID: snapshot.teamID,
-        cdHashHex: snapshot.cdHashHex,
-        executablePath: snapshot.executablePath,
-        pid: snapshot.pid,
-        pidVersion: snapshot.pidVersion,
-        reportedHint: sanitizedHint,
-        launcherDisplayName: sanitizedLauncher
-      )
+      return caller(.adHocOrUnsigned, name: ownName)
     }
 
     /// The file name of a program, or the nearest named folder when the file is only a version

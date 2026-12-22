@@ -28,4 +28,13 @@ Rules for tests in the parallel pass: never block the main actor on work that ne
 
 Every Swift test run in CI stops after five minutes without output (`SWIFT_TEST_STALL_SECONDS`; a healthy hosted run is silent for about a minute at most). Before stopping, it samples the threads of each test process into `swift-test-stall-<pid>.txt` in the stage's evidence, so a new deadlock fails in minutes with its stacks instead of at the job timeout. A failed sample is logged as a warning and the run still ends with status 124. The watched command leads its own process group, so `ci-stage.py` stops that group when it is interrupted or gets SIGTERM.
 
+## Waiting for the main actor
+
+Swift Testing starts every test at once by default. About 1900 of the 2800 tests need the main actor, so they stood in one queue, and a test that suspends goes back to its end. In runs 50940020374 and 50941935446 most of them ended only after 50 to 60 seconds, and tests with a one-minute limit failed although they need milliseconds ([#4115](https://github.com/arcusis/shaar/issues/4115)).
+
+- `PARALLEL_SWIFT_TESTS` in `scripts/ci_support.py` sets how many test cases run at the same time, for the `tests` pass and the commit hook. A test case waits for a place first; its `.timeLimit` starts when it has one. Swift Testing reads the value from `SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH`, which exists in Swift 6.3 and 6.4. The name says experimental: if a new toolchain drops it, all tests start at once again and this problem returns.
+- The times printed per test still include the wait for a place, because Swift Testing reports a test as started before it has one.
+- Do not repeat a durable save in a loop in a `@MainActor` test. Each `DurableFileWriter.replace` with a backup flushes to the disk three times; one test with 600 saves held the main actor for 8 to 10 seconds. Write the starting file directly and save once.
+- Wait for the event, not for a number of turns or a time. `TextFieldFocusHandoffTests` looks again each time the first responder of its window changes.
+
 Related: [[CI_Pipeline]], [[CI_Run_Time]], [[Test_Coverage]], [[Coverage_Determinism]].

@@ -328,6 +328,15 @@ class SwiftTestRunnerTests(RepositoryCase):
         self.assertFalse({"GIT_DIR", "GIT_INDEX_FILE", "GIT_PREFIX"} & set(environment))
         self.assertEqual(environment["PATH"], hook_environment["PATH"])
 
+    def test_swift_tests_wait_for_a_place_like_the_unit_stage(self):
+        with patch.object(hook_support.shutil, "which", return_value="/usr/bin/swift"), \
+                patch.object(hook_support, "unstaged_swift_inputs", return_value=[]), \
+                patch.object(hook_support, "detached_environment", return_value={"PATH": "/usr/bin"}), \
+                patch.object(hook_support.subprocess, "run", return_value=Mock(returncode=0)) as run:
+            hook_support.run_swift_tests(self.root, hook_test_selection.Selection(swift_full=True))
+        for call in run.call_args_list:
+            self.assertEqual(call.kwargs["env"], {"PATH": "/usr/bin", **hook_support.PARALLEL_SWIFT_TESTS})
+
     def test_shared_swift_change_runs_the_whole_swift_suite(self):
         with patch.object(hook_support.shutil, "which", return_value="/usr/bin/swift"), \
                 patch.object(hook_support, "unstaged_swift_inputs", return_value=[]), \

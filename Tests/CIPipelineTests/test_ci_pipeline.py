@@ -1572,6 +1572,11 @@ class SwiftCoverageTests(unittest.TestCase):
         self.assertIn("-instrprof-atomic-counter-update-all", STAGES.ATOMIC_COVERAGE_COUNTERS)
         self.assertIn("-fprofile-update=atomic", STAGES.ATOMIC_COVERAGE_COUNTERS)
 
+    def test_tests_with_a_time_limit_of_their_own_run_alone(self):
+        for name in ("workspaceFavoritePageValidationScalesWithSpaces", "workspaceSpaceDefinitionValidationScalesWithSpaces",
+                     "htmlBookmarkScannerHandlesLargeAdversarialUnclosedInput"):
+            self.assertIn(name, STAGES.SERIAL_TIMING_TESTS)
+
     def test_serial_timing_tests_exist_once_in_the_swift_sources(self):
         sources = "\n".join(path.read_text() for path in (ROOT / "Tests").rglob("*.swift"))
         for name in STAGES.SERIAL_TIMING_TESTS:

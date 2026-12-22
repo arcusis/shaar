@@ -130,8 +130,7 @@ def check_page_place(steps: Steps, name: str, expected_title: str | None = None,
     browser = steps.browser
     in_place, frames = page_is_in_place(browser, private=True, expected_title=expected_title)
     steps.shoot("page-place")
-    if not steps.check(f"{name}: the page leaves the sidebar and toolbar visible", in_place, frames):
-        steps.save(f"{name}-recovery.json", put_page_in_place(steps))
+    steps.check(f"{name}: the page leaves the sidebar and toolbar visible", in_place, frames)
     if expected_url or expected_title:
         window = target_window(browser, private=True)
         parts = [node for node in walk(window) if "frame" in node] if window else []
@@ -147,6 +146,8 @@ def check_page_place(steps: Steps, name: str, expected_title: str | None = None,
             steps.check(f"{name}: sidebar lists the tab",
                         any(expected_title in label for label in tab_labels),
                         {"expected": expected_title, "tabs": tab_labels})
+    if not in_place:  # Last, because it can end on another tab, with another address.
+        steps.save(f"{name}-recovery.json", put_page_in_place(steps))
 
 
 def private_account(steps: Steps, page: str) -> dict | None:

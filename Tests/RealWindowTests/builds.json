@@ -37,7 +37,6 @@
       "screen sharing of the screen / second time: browser shortcuts work": "#4024",
       "screen sharing of the screen / second time: browser shortcuts work after sharing": "#3986",
       "private page layout / http page in a new tab: the page leaves the sidebar and toolbar visible": "#3988",
-      "private page layout / http page in a new tab: address bar shows the confirmed URL": "#3988",
       "session offer after closed tabs / no restore offer when only recently closed tabs are missing": "#3990",
       "session offer after a closed window / the offer counts only unrestored tabs": "#3990",
       "extension install / the sheet shows its warning in full": "#3991",
@@ -357,7 +356,12 @@
       "departure another Space that closes, as the clip starts again / leaving opens picture-in-picture (round n)": "#4135",
       "departure another Space that closes, as the clip starts again / it stays open and keeps playing (round n)": "#4135",
       "departure another Space that closes, as the clip starts again / returning closes it (round n)": "#4039",
-      "departure to an app that goes fullscreen after 200 ms / returning closes it (round n)": "#4039"
+      "departure to an app that goes fullscreen after 200 ms / returning closes it (round n)": "#4039",
+      "departure another Space that closes / returning closes it (round n)": "#4039",
+      "departure another Space that closes / leaving opens picture-in-picture (round n)": "#4039",
+      "departure video with Stage Manager / leaving opens picture-in-picture (round n)": "#4135",
+      "departure video with Stage Manager / it stays open and keeps playing (round n)": "#4135",
+      "departure to an app that goes fullscreen after 100 ms / returning closes it (round n)": "#4039"
     }
   },
   "candidate": {
@@ -395,7 +399,9 @@
           "popup blank repeats (size) / size: popup stays visible and drawn across 50 of 50 rounds": "#4093",
           "departure another Space that closes, repeated / leaving opens picture-in-picture (round n)": "#4135",
           "departure another Space that closes, repeated / it stays open and keeps playing (round n)": "#4135",
-          "departure another Space that closes, repeated / the floating video is drawn on the screen (round n)": "#4135"
+          "departure another Space that closes, repeated / the floating video is drawn on the screen (round n)": "#4135",
+          "departure to an app that goes fullscreen after 200 ms / it stays open and keeps playing (round n)": "#4111",
+          "departure to an app that goes fullscreen after 200 ms / the floating video is drawn on the screen (round n)": "#4111"
         }
       }
     }

@@ -223,7 +223,10 @@ final class MediaSessionProbe {
     store.perform(.tab(space: space, tab: media))
     store.setAutomaticPictureInPicture(true, for: mediaURL, profileID: home.profileID)
     _ = try await waitForSession(media) { $0.isPlaying }
-    try await checkSkipControls(media)
+    // Chromium holds back the video of a hidden page. A user has this tab on screen.
+    try await ProfileOnboardingProbe.withRendererVisible(runtime, tabID: media.uuidString) { _ in
+      try await checkSkipControls(media)
+    }
   }
 
   /// Shaar's controls over Chromium's window, on the canvas stream, which is live.

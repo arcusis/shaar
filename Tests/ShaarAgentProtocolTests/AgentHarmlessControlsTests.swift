@@ -121,20 +121,23 @@ import Testing
     #expect(AgentRules.click(AgentRules.button(label)) == .asks)
   }
 
-  /// Elsewhere "Cancel" can cancel an order.
-  @Test(arguments: ["Cancel", "ביטול"])
-  func cancelNeedsNoQuestionOnlyAsTheWholeLabelOfAButtonInADialog(label: String) {
-    func inDialog(_ label: String, _ change: (inout Element) -> Void = { _ in }) -> Element {
-      var button = AgentRules.button(label)
-      button.isInAlertDialog = true
-      change(&button)
-      return button
-    }
+  private func inDialog(
+    _ label: String, isQuestion: Bool = true, _ change: (inout Element) -> Void = { _ in }
+  ) -> Element {
+    var button = AgentRules.button(label)
+    button.isInAlertDialog = isQuestion
+    button.isInDialog = true
+    change(&button)
+    return button
+  }
+
+  @Test(arguments: ["Cancel", "ביטול", "Close", "סגור", "×"])
+  func closingAQuestionNeedsNoQuestionOnlyAsTheWholeLabelOfAButton(label: String) {
     #expect(AgentRules.click(inDialog(label)) == .harmless)
-    #expect(AgentRules.click(AgentRules.button(label)) == .asks)
     #expect(AgentRules.click(inDialog(label + " 5")) == .asks)
-    #expect(AgentRules.click(inDialog("Next")) == .asks)
+    #expect(AgentRules.click(inDialog(label + " account")) == .asks)
     #expect(AgentRules.click(inDialog(label) { $0.isInAlertDialog = nil }) == .asks)
+    #expect(AgentRules.click(inDialog(label) { $0.isInDialog = nil }) == .asks)
     #expect(AgentRules.click(inDialog(label) { $0.isContentEditable = nil }) == .asks)
     #expect(AgentRules.click(inDialog(label) { $0.isDestructiveStyled = true }) == .asks)
     #expect(AgentRules.click(inDialog(label) { $0.id = "cancel-order" }) == .asks)
@@ -147,6 +150,79 @@ import Testing
           $0.href = "/x"
         }) == .asks)
     #expect(AgentRules.click(inDialog(label), on: "https://www.paypal.com") == .asks)
+  }
+
+  /// Elsewhere "Cancel" can cancel an order.
+  @Test(arguments: ["Cancel", "ביטול"])
+  func cancelNeedsNoQuestionInAnyDialogButOneOutside(label: String) {
+    #expect(AgentRules.click(inDialog(label, isQuestion: false)) == .harmless)
+    #expect(AgentRules.click(AgentRules.button(label)) == .asks)
+  }
+
+  @Test func otherHarmlessLabelsStayFreeInAnOrdinaryDialogOnly() {
+    #expect(AgentRules.click(inDialog("Next", isQuestion: false)) == .harmless)
+    #expect(AgentRules.click(inDialog("Next")) == .asks)
+  }
+
+  @Test(arguments: [
+    "Today", "Older posts", "Newer", "Mute", "Unmute (m)", "Full screen", "Exit fullscreen (Esc)",
+    "Play (k)", "...more", "Next ›", "« Previous", "Read more…", "Sort by: Price, low to high",
+    "Sort by newest first", "Hide all", "היום", "מסך מלא", "השתק", "מיון לפי מחיר: מהנמוך לגבוה",
+  ])
+  func moreLabelsOfPlainReadingNeedNoQuestion(label: String) {
+    #expect(AgentRules.click(AgentRules.button(label)) == .harmless)
+  }
+
+  @Test(arguments: [
+    "Today only: buy", "Newer version: install", "Full screen and agree", "Sort by price, then pay",
+    "Sort by name (delete the rest)", "Close all tabs", "סגור הכל", "מיון לפי שם ומחיקה",
+  ])
+  func aHarmlessStartOfALabelDoesNotCount(label: String) {
+    #expect(AgentRules.click(AgentRules.button(label)) == .asks)
+  }
+
+  @Test func aNameThatHidesTheVisibleTextOrAnotherControlAsks() {
+    for change: (inout Element) -> Void in [
+      { $0.nameMatchesVisibleText = false }, { $0.containsOtherControl = true },
+    ] {
+      var button = AgentRules.button("Next")
+      change(&button)
+      #expect(AgentRules.click(button) == .asks)
+    }
+    var card = AgentRules.link("Kettle", to: "/p/kettle")
+    card.nameMatchesVisibleText = false
+    #expect(AgentRules.click(card) == .harmless)
+    card.containsOtherControl = true
+    #expect(AgentRules.click(card) == .asks)
+  }
+
+  /// A form is sent by its send button, not by a click into one of its fields.
+  @Test func onlySendingAFormThatChangesSomethingAsks() {
+    func inPostForm(_ element: Element) -> Element {
+      var element = element
+      element.formMethod = "post"
+      element.formAction = "/save"
+      element.owningFormVerified = true
+      return element
+    }
+    #expect(AgentRules.click(inPostForm(AgentRules.textField("City"))) == .harmless)
+    #expect(AgentRules.click(inPostForm(AgentRules.button("Show more"))) == .harmless)
+    var send = inPostForm(AgentRules.button("Show more"))
+    send.inputType = "submit"
+    #expect(AgentRules.click(send) == .asks)
+  }
+
+  @Test func aLinkToAPlaceOnThePageIsFreeUnlessItIsNamedLikeACommand() {
+    #expect(AgentRules.click(AgentRules.link("Part 2", to: "#part-2")) == .harmless)
+    #expect(AgentRules.click(AgentRules.link("Removing files", to: "#delete")) == .harmless)
+    #expect(AgentRules.click(AgentRules.link("Delete account", to: "#x")) == .asks)
+    #expect(AgentRules.click(AgentRules.link("Withdraw", to: "#withdraw")) == .asks)
+  }
+
+  @Test(arguments: ["Orders", "Transactions", "Reviews", "Shipping", "Description", "הזמנות"])
+  func aTabWithAnOrdinaryNameNeedsNoQuestion(label: String) {
+    let tab = Element(tagName: "button", role: "tab", inputType: "button", accessibleName: label)
+    #expect(AgentRules.click(tab.withAllFacts) == .harmless)
   }
 
   @Test func otherThingsThatActLikeAButtonAsk() {

@@ -15,7 +15,8 @@ import Testing
   @Test(arguments: [
     "CVV2", "CVC2", "Card no.", "Card #", "CC number", "MM/YY", "PIN", "Enter your PIN",
     "Password1", "Enter the 6-digit code", "Code we sent you", "TIN", "Expiry date", "Exp. date",
-    "Card holder",
+    "Card holder", "Wallet phrase", "BIP-39 words", "Unlock pattern", "Memorable word",
+    "שם הנעורים של האם",
     "Backup code", "Recovery code", "Authenticator code", "Two-factor code", "Access key",
     "קוד גיבוי", "הסיסמה",
     "הקלידו את הסיסמה", "סיסמת כניסה", "מספר הכרטיס", "מס' כרטיס", "ת.ז.", "ת.ז", "ת\"ז",

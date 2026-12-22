@@ -46,29 +46,39 @@ enum AgentRules {
     ).withAllFacts
   }
 
-  static func click(_ element: AgentElementDescriptor, on site: String = site) -> AgentRuleAnswer {
-    answer(Classifier.assessClick(element, currentOrigin: site))
+  static func click(
+    _ element: AgentElementDescriptor, on site: String = site,
+    session: AgentSessionKnowledge = .nothingRead
+  ) -> AgentRuleAnswer {
+    answer(Classifier.assessClick(element, currentOrigin: site, session: session))
   }
 
-  static func fill(_ element: AgentElementDescriptor, with value: String = "x") -> AgentRuleAnswer {
-    answer(Classifier.assessFill(element, value: value, currentOrigin: site))
+  static func fill(
+    _ element: AgentElementDescriptor, with value: String = "x",
+    session: AgentSessionKnowledge = .nothingRead
+  ) -> AgentRuleAnswer {
+    answer(Classifier.assessFill(element, value: value, currentOrigin: site, session: session))
   }
 
   static func press(
-    _ key: String, _ modifiers: Set<String> = [], on element: AgentElementDescriptor?
+    _ key: String, _ modifiers: Set<String> = [], on element: AgentElementDescriptor?,
+    session: AgentSessionKnowledge = .nothingRead
   ) -> AgentRuleAnswer {
     answer(
       Classifier.assessPress(
-        key: key, modifiers: modifiers, element: element, currentOrigin: "https://mail.google.com"))
+        key: key, modifiers: modifiers, element: element, currentOrigin: "https://mail.google.com",
+        session: session))
   }
 
+  /// `afterReading` means that the agent has read `AgentRules.site`.
   static func open(
     _ address: String, from site: String? = nil, afterReading: Bool = false
   ) throws -> AgentRuleAnswer {
     let url = try #require(URL(string: address))
+    let session = AgentSessionKnowledge(readSites: afterReading ? [self.site] : [])
     return answer(
       Classifier.assessNavigation(
-        from: site, to: url, hasReadUntrustedContent: afterReading, blockedLoopbackPorts: [9222]))
+        from: site, to: url, session: session, blockedLoopbackPorts: [9222]))
   }
 }
 extension AgentElementDescriptor {
@@ -81,11 +91,12 @@ extension AgentElementDescriptor {
       \.hasMultilineComposer, \.isInAlertDialog, \.isDestructiveStyled,
       \.isCrossOriginSensitiveFrame, \.isSameOriginSearchForm, \.hasNonSearchInputsInForm,
       \.hasHiddenInputsInForm, \.isContentEditable, \.owningFormVerified,
-      \.hasAnyControlFormActionOrMethodOverride,
+      \.hasAnyControlFormActionOrMethodOverride, \.containsOtherControl, \.isInDialog, \.isInList,
     ]
     for fact in yesNoFacts where element[keyPath: fact] == nil {
       element[keyPath: fact] = false
     }
+    element.nameMatchesVisibleText = element.nameMatchesVisibleText ?? true
     element.adjacentSingleCharNumericCount = element.adjacentSingleCharNumericCount ?? 0
     return element
   }

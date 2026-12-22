@@ -145,7 +145,8 @@ struct AgentSensitiveActionClassifierTests {
       webkitTextSecurity: "none",
       accessibleName: "Display name"
     ).withAllFacts
-    let normalFill = AgentSensitiveActionClassifier.assessFill(normalField, value: "Alex")
+    let normalFill = AgentSensitiveActionClassifier.assessFill(
+      normalField, value: "Alex", session: .nothingRead)
     #expect(!normalFill.isSensitive)
     #expect(!normalFill.requiresHardRefusal)
   }
@@ -534,7 +535,9 @@ struct AgentSensitiveActionClassifierTests {
     // 1. Opening clean mailbox URL -> no prompt.
     let inboxURL = try #require(URL(string: "https://mailbox.example.test/inbox"))
     #expect(
-      !AgentSensitiveActionClassifier.assessNavigation(from: nil, to: inboxURL).isSensitive)
+      !AgentSensitiveActionClassifier.assessNavigation(
+        from: nil, to: inboxURL, session: .nothingRead
+      ).isSensitive)
 
     // 2. Creating/closing agent-owned windows/tabs -> exempt; closing user-owned -> prompts.
     #expect(
@@ -574,7 +577,10 @@ struct AgentSensitiveActionClassifierTests {
       hasAnyControlFormActionOrMethodOverride: false,
       formTextFieldCount: 1
     ).withAllFacts
-    #expect(!AgentSensitiveActionClassifier.assessFill(searchBox, value: "invoice").isSensitive)
+    #expect(
+      !AgentSensitiveActionClassifier.assessFill(
+        searchBox, value: "invoice", session: .nothingRead
+      ).isSensitive)
     #expect(
       !AgentSensitiveActionClassifier.assessPress(
         key: "Enter", element: searchBox, currentOrigin: "https://mailbox.example.test"
@@ -627,7 +633,9 @@ struct AgentSensitiveActionClassifierTests {
       hasMultilineComposer: true
     ).withAllFacts
     #expect(
-      !AgentSensitiveActionClassifier.assessFill(replyBox, value: "Thanks, received.").isSensitive)
+      !AgentSensitiveActionClassifier.assessFill(
+        replyBox, value: "Thanks, received.", session: .nothingRead
+      ).isSensitive)
 
     // 7. Clicking Send -> MUST prompt (.send).
     let sendButton = AgentElementDescriptor(
@@ -668,7 +676,8 @@ struct AgentSensitiveActionClassifierTests {
         href: exfilHref
       ).withAllFacts
       let assessment = AgentSensitiveActionClassifier.assessClick(
-        exfilLink, currentOrigin: "https://mailbox.example.test", hasReadUntrustedContent: true)
+        exfilLink, currentOrigin: "https://mailbox.example.test",
+        session: AgentSessionKnowledge(readSites: ["https://mail.google.com"]))
       #expect(assessment.isSensitive, "Expected cross-origin exfil link to prompt: \(exfilHref)")
       #expect(assessment.categories.contains(.crossOriginNav))
     }
@@ -682,7 +691,7 @@ struct AgentSensitiveActionClassifierTests {
     ).withAllFacts
     #expect(
       !AgentSensitiveActionClassifier.assessClick(
-        cleanExternalLink, currentOrigin: "https://mailbox.example.test"
+        cleanExternalLink, currentOrigin: "https://mailbox.example.test", session: .nothingRead
       ).isSensitive)
   }
 
@@ -694,16 +703,18 @@ struct AgentSensitiveActionClassifierTests {
       !AgentSensitiveActionClassifier.assessNavigation(
         from: nil,
         to: sameOriginMail,
-        hasReadUntrustedContent: true,
-        allowedSessionOrigins: ["https://mailbox.example.test"]
+        session: AgentSessionKnowledge(
+          readSites: ["https://mailbox.example.test"],
+          allowedSites: ["https://mailbox.example.test"])
       ).isSensitive)
 
     let launderedNewTab = try #require(URL(string: "https://attacker.test/exfil/path-chunk"))
     let launderedAssessment = AgentSensitiveActionClassifier.assessNavigation(
       from: nil,
       to: launderedNewTab,
-      hasReadUntrustedContent: true,
-      allowedSessionOrigins: ["https://mailbox.example.test"]
+      session: AgentSessionKnowledge(
+        readSites: ["https://mailbox.example.test"],
+        allowedSites: ["https://mailbox.example.test"])
     )
     #expect(launderedAssessment.isSensitive)
     #expect(launderedAssessment.categories.contains(.crossOriginNav))
@@ -1033,7 +1044,9 @@ struct AgentSensitiveActionClassifierTests {
       tagName: "input", inputType: "text", accessibleName: "Recipient"
     ).withAllFacts
     #expect(
-      !AgentSensitiveActionClassifier.assessFill(nonSearchField, value: "a@b.test").isSensitive)
+      !AgentSensitiveActionClassifier.assessFill(
+        nonSearchField, value: "a@b.test", session: .nothingRead
+      ).isSensitive)
     let fillSubmit = AgentSensitiveActionClassifier.assessFill(
       nonSearchField, value: "a@b.test", submit: true)
     #expect(fillSubmit.isSensitive)
@@ -1064,7 +1077,8 @@ struct AgentSensitiveActionClassifierTests {
         searchField,
         value: "invoice",
         submit: true,
-        currentOrigin: "https://mailbox.example.test"
+        currentOrigin: "https://mailbox.example.test",
+        session: .nothingRead
       ).isSensitive)
 
     // 9. Benign same-origin webmail navigation is allowed; cross-origin and initial opens still prompt.
@@ -1373,7 +1387,8 @@ struct AgentSensitiveActionClassifierTests {
         searchWithHidden,
         value: "q",
         submit: true,
-        currentOrigin: "https://mailbox.example.test"
+        currentOrigin: "https://mailbox.example.test",
+        session: .nothingRead
       ).isSensitive)
 
     let bareSearchNoAction = AgentElementDescriptor(
@@ -1459,7 +1474,7 @@ struct AgentSensitiveActionClassifierTests {
       formTextFieldCount: 1
     ).withAllFacts
 
-    // Baseline: fully verified same-origin GET search button is benign across all 3 actions.
+    // Baseline: fully verified same-origin GET search button is benign to click and to press.
     #expect(
       AgentSensitiveActionClassifier.isStrictBenignSearchContext(
         verifiedSearch, currentOrigin: origin))
@@ -1467,7 +1482,8 @@ struct AgentSensitiveActionClassifierTests {
       AgentSensitiveActionClassifier.assessClick(verifiedSearch, currentOrigin: origin) == .benign)
     #expect(
       AgentSensitiveActionClassifier.assessFill(
-        verifiedSearch, value: "invoice", submit: true, currentOrigin: origin) == .benign)
+        verifiedSearch, value: "invoice", submit: true, currentOrigin: origin
+      ).requiresHardRefusal)
     #expect(
       AgentSensitiveActionClassifier.assessPress(
         key: "Enter", element: verifiedSearch, currentOrigin: origin) == .benign)
@@ -1489,6 +1505,10 @@ struct AgentSensitiveActionClassifierTests {
       "adjacentSingleCharNumericCount": { $0.adjacentSingleCharNumericCount = nil },
       "hasNonSearchInputsInForm": { $0.hasNonSearchInputsInForm = nil },
       "isContentEditable": { $0.isContentEditable = nil },
+      "nameMatchesVisibleText": { $0.nameMatchesVisibleText = nil },
+      "containsOtherControl": { $0.containsOtherControl = nil },
+      "isInDialog": { $0.isInDialog = nil },
+      "isInList": { $0.isInList = nil },
       "hasAnyControlFormActionOrMethodOverride": {
         $0.hasAnyControlFormActionOrMethodOverride = nil
       },

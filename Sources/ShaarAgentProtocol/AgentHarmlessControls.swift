@@ -11,7 +11,8 @@ extension AgentElementDescriptor {
     \.hasMultilineComposer, \.isInAlertDialog, \.isDestructiveStyled,
     \.isCrossOriginSensitiveFrame, \.isSameOriginSearchForm, \.hasNonSearchInputsInForm,
     \.hasHiddenInputsInForm, \.isContentEditable, \.owningFormVerified,
-    \.hasAnyControlFormActionOrMethodOverride,
+    \.hasAnyControlFormActionOrMethodOverride, \.nameMatchesVisibleText, \.containsOtherControl,
+    \.isInDialog, \.isInList,
   ]
 
   var isMissingAFact: Bool {
@@ -29,12 +30,18 @@ extension AgentElementDescriptor {
 extension AgentSensitiveActionClassifier {
   private static let closingLabelRegex = compile(
     "^(?:"
-      + #"(?:close|dismiss|hide|collapse|minimi[sz]e)(?:\s+(?:this|the))?(?:\s+(?:menu|dialog|window|panel|sidebar|popup|banner|message|notification|preview|details|all))?"#
+      + #"(?:close|dismiss|hide|collapse|minimi[sz]e)(?:\s+(?:this|the))?(?:\s+(?:menu|dialog|window|panel|sidebar|popup|banner|message|notification|preview|details))?|(?:hide|collapse|minimi[sz]e)\s+all"#
       + #"|not\s+now|maybe\s+later|no\s+thanks"#
-      + #"|(?:סגור|סגרי|סגירה|לסגור|סגירת|הסתר|הסתירי|הסתרה|כווץ|כיווץ|צמצם)(?:\s+(?:תפריט|חלון|חלונית|הודעה|פרטים|הכל))?"#
+      + #"|(?:סגור|סגרי|סגירה|לסגור|סגירת|הסתר|הסתירי|הסתרה|כווץ|כיווץ|צמצם)(?:\s+(?:תפריט|חלון|חלונית|הודעה|פרטים))?|(?:הסתר|הסתרה|כווץ|כיווץ|צמצם)\s+הכל"#
       + #"|לא\s+עכשיו|אחר\s+כך|לא,?\s+תודה"#
       + ")$"
   )
+
+  private static let sortWords =
+    #"a|added|alphabetical|alphabetically|and|artist|asc|ascending|author|best|created|date|default|desc|descending|discount|distance|downloads|duration|featured|first|height|high|higher|highest|last|latest|length|likes|low|lower|lowest|match|matches|modified|most|name|nearest|new|newest|old|oldest|order|popular|popularity|price|rated|rating|ratings|recent|recently|recommended|relevance|relevant|review|reviews|sales|sellers|selling|size|status|time|title|to|top|trending|type|updated|viewed|views|year|z"#
+
+  private static let hebrewSortWords =
+    #"א|אורך|ביותר|ביקורות|גבוה|גודל|דירוג|הכי|ועד|חדש|חדשים|יורד|ישן|ישנים|כותרת|לגבוה|לנמוך|מהגבוה|מהחדש|מהישן|מהנמוך|מומלץ|מומלצים|מחיר|מכירות|מרחק|נמוך|נמכרים|סוג|סטטוס|עד|עולה|פופולרי|פופולריים|פופולריות|רלוונטיות|שם|שנה|ת|תאריך"#
 
   private static let harmlessLabelRegex = compile(
     "^(?:"
@@ -51,22 +58,39 @@ extension AgentSensitiveActionClassifier {
       // Open a menu.
       + #"|(?:(?:open|show|toggle|main|navigation|site)\s+)?(?:menu|navigation|sidebar)|(?:more\s+)?options|more\s+actions"#
       + #"|(?:(?:פתח|פתיחת|הצג)\s+)?(?:ה?תפריט)(?:\s+ראשי)?|(?:עוד\s+)?אפשרויות(?:\s+נוספות)?"#
-      // Sort.
-      + #"|sort(?:\s+by(?:[\s:]+[\p{L}\p{N}:,-]+){0,5})?|(?:מיין|מיון|למיין)(?:\s+לפי(?:[\s:]+[\p{L}\p{N}:,-]+){0,5})?"#
+      // Move in time or in a list of posts.
+      + #"|today|this\s+(?:day|week|month|year)|(?:older|newer|earlier|later)(?:\s+(?:posts|messages|comments|entries|results|items))?|היום|(?:השבוע|החודש)(?:\s+הזה)?"#
+      // Sort, with words for the order and nothing else.
+      + #"|sort(?:ed)?(?:\s+by)?(?:[\s:,/()&-]+(?:"# + sortWords + #"))*[\s)]*"#
+      + #"|(?:מיין|מיון|למיין|סדר)(?:\s+לפי)?(?:[\s:,/()&-]+(?:"# + hebrewSortWords + #"))*[\s)]*"#
       // Open the filters of a list.
       + #"|filters?|סנן|סינון|מסנן|מסננים"#
       // Play and pause.
       + #"|(?:play|pause)(?:\s+(?:video|audio|trailer|song|music|episode))?|נגן|לנגן|ניגון|השהה|השהיה"#
+      + #"|(?:un)?mute|השתק|השתקה|בטל\s+השתקה"#
+      + #"|(?:(?:enter|exit|toggle|open|leave)\s+)?full[\s-]*screen(?:\s+mode)?|(?:(?:יציאה\s+מ|עבור\s+ל)?מסך\s+מלא)"#
       + ")$"
   )
 
-  private static let cancelLabelRegex = compile("^(?:cancel|ביטול|בטל)$")
+  /// "Next" without a word for what comes next can be a step of a payment.
+  private static let nextStepRegex = compile(
+    #"^(?:(?:go\s+to\s+)?(?:the\s+)?next|(?:(?:ל|ה)?שלב\s+)?הבאה?)$"#)
 
-  /// Signs people draw instead of the word "close".
-  private static let closingSigns: Set<String> = ["×", "✕", "✖", "✗", "✘", "⨯", "⨉", "❌", "❎"]
+  /// What closes a dialog. "Cancel" can cancel an order elsewhere.
+  private static let dialogClosingLabelRegex = compile(
+    #"^(?:cancel|close|dismiss|ביטול|בטל|סגור|סגרי|סגירה|לסגור)$"#)
+
+  /// Signs people draw instead of the word "close". A heavy cross can also mean "no".
+  private static let closingSigns: Set<String> = ["×", "✕", "✖", "⨯", "⨉"]
 
   private static let tagsThatOnlyOpen: Set<String> = ["summary", "select"]
   private static let rolesThatOnlyOpen: Set<String> = ["tab", "combobox"]
+
+  private static let rolesOfListItems: Set<String> = ["row", "option", "link", "listitem"]
+  private static let tagsOfListItems: Set<String> = ["tr", "li", "option", "a"]
+
+  /// A name with more words than this is a title, such as the sender and the subject of a mail.
+  private static let maxWordsOfACommand = 6
 
   static func isClosingSign(_ text: String?) -> Bool {
     guard let text else { return false }
@@ -80,30 +104,95 @@ extension AgentSensitiveActionClassifier {
   static func isKnownHarmlessClick(
     _ element: AgentElementDescriptor, currentOrigin: String?, blockedLoopbackPorts: Set<Int>
   ) -> Bool {
-    guard !element.isMissingAFact, let site = currentOrigin.flatMap({ URL(string: $0) }),
-      site.host != nil
+    guard !element.isMissingAFact, element.containsOtherControl == false,
+      let site = siteURL(currentOrigin)
     else { return false }
     if isTextEntryControl(element) { return true }
-    guard !hasEffectWordInIdentifiers(element) else { return false }
-    let isSensitiveSite =
-      AgentURLPolicy.isSensitiveOrigin(site) && !AgentURLPolicy.isWebmailOrigin(site)
-    if element.isInAlertDialog == true {
-      return !isSensitiveSite && closesADialog(element)
+    let isInQuestion = element.isInAlertDialog == true
+    if isPlainLink(element) && !isInQuestion { return !hasEffectWordInIdentifiers(element) }
+    if isStrictBenignSearchContext(
+      element, currentOrigin: currentOrigin, blockedLoopbackPorts: blockedLoopbackPorts)
+    {
+      return true
     }
-    if isPlainLink(element) { return true }
-    let isClosing = everyLabel(of: element, matches: closingLabelRegex)
-    if isSensitiveSite { return isClosing }
-    return isClosing || everyLabel(of: element, matches: harmlessLabelRegex)
-      || rolesThatOnlyOpen.contains(element.normalizedRole ?? "")
-      || tagsThatOnlyOpen.contains(element.normalizedTag)
-      || isStrictBenignSearchContext(
-        element, currentOrigin: currentOrigin, blockedLoopbackPorts: blockedLoopbackPorts)
+    guard element.nameMatchesVisibleText == true, !identifiersNameAnEffect(element) else {
+      return false
+    }
+    let isSensitiveSite = isSensitiveOtherThanMail(site)
+    if isInQuestion { return !isSensitiveSite && closesADialog(element) }
+    if everyLabel(of: element, matches: closingLabelRegex) { return true }
+    guard !isSensitiveSite else { return false }
+    if element.isInDialog == true && closesADialog(element) { return true }
+    if everyLabel(of: element, matches: nextStepRegex) { return !isInFormWithOtherFields(element) }
+    return everyLabel(of: element, matches: harmlessLabelRegex)
+      || (onlyOpens(element) && !nameShowsAnEffect(element))
   }
 
-  /// "Cancel" closes a dialog. Elsewhere it can cancel an order.
+  /// A mail, a row, a choice or another item of a list, without any sign of an effect. The user is
+  /// asked once whether the agent may open the items of the lists on this site.
+  static func isItemOfAList(_ element: AgentElementDescriptor, currentOrigin: String?) -> Bool {
+    guard !element.isMissingAFact, element.isInList == true, element.isInAlertDialog == false,
+      element.containsOtherControl == false, element.nameMatchesVisibleText == true,
+      element.isDestructiveStyled == false, element.formAction == nil,
+      !isInFormWithOtherFields(element), !identifiersNameAnEffect(element),
+      let site = siteURL(currentOrigin), !isSensitiveOtherThanMail(site)
+    else { return false }
+    let role = element.normalizedRole ?? ""
+    let isItem =
+      rolesOfListItems.contains(role)
+      || (role.isEmpty && tagsOfListItems.contains(element.normalizedTag))
+    return isItem && !normalizedControlText(element).isEmpty && !nameShowsAnEffect(element)
+  }
+
+  private static func siteURL(_ origin: String?) -> URL? {
+    origin.flatMap { URL(string: $0) }.flatMap { $0.host == nil ? nil : $0 }
+  }
+
+  private static func isSensitiveOtherThanMail(_ site: URL) -> Bool {
+    AgentURLPolicy.isSensitiveOrigin(site) && !AgentURLPolicy.isWebmailOrigin(site)
+  }
+
   private static func closesADialog(_ element: AgentElementDescriptor) -> Bool {
     element.href == nil && ["button", "input"].contains(element.normalizedTag)
-      && everyLabel(of: element, matches: cancelLabelRegex)
+      && everyLabel(of: element, matches: dialogClosingLabelRegex)
+  }
+
+  private static func isInFormWithOtherFields(_ element: AgentElementDescriptor) -> Bool {
+    element.hasNonSearchInputsInForm != false || element.hasCredentialFieldInForm != false
+      || (element.formTextFieldCount ?? 0) > 0
+  }
+
+  /// A tab, a list to choose from or a line that opens a text. An `input` is none of these,
+  /// whatever its role says.
+  private static func onlyOpens(_ element: AgentElementDescriptor) -> Bool {
+    let role = element.normalizedRole ?? ""
+    guard element.normalizedTag != "input" else { return false }
+    return rolesThatOnlyOpen.contains(role)
+      || (role.isEmpty && tagsThatOnlyOpen.contains(element.normalizedTag))
+  }
+
+  /// A command is short or starts with its verb. In a longer name such a word is part of a title.
+  private static func nameShowsAnEffect(_ element: AgentElementDescriptor) -> Bool {
+    let text = normalizedControlText(element)
+    return text.split(separator: "\n").contains { line in
+      let words = AgentEffectWords.words(in: String(line))
+      guard words.count <= maxWordsOfACommand else {
+        return AgentEffectWords.containsVerb(words.prefix(1))
+      }
+      return AgentEffectWords.containsVerb(words) || hasEffectWord(in: String(line))
+        || matches(alertDialogAffirmativeRegex, in: String(line))
+    }
+  }
+
+  /// An identifier such as `withdraw` or `confirmBtn` says more than the label "Next". `close` and
+  /// `cancel` alone only repeat what the label says.
+  private static func identifiersNameAnEffect(_ element: AgentElementDescriptor) -> Bool {
+    if hasEffectWordInIdentifiers(element) { return true }
+    return identifierText(element).split(separator: "\n").contains { line in
+      let words = AgentEffectWords.words(in: String(line))
+        .filter { !["cancel", "close"].contains($0) }
+      return AgentEffectWords.containsVerb(words) || AgentEffectWords.isEffect(words.joined())
+    }
   }
 
   /// A link that only opens an address. The address rules judge it.
@@ -111,15 +200,24 @@ extension AgentSensitiveActionClassifier {
     guard ["a", "area"].contains(element.normalizedTag),
       ["", "link"].contains(element.normalizedRole ?? ""), let href = element.href
     else { return false }
-    return !isScriptOrEmptyHref(href)
+    // `<a href="#withdraw">Withdraw</a>` runs a script, `#part-2` is a place on the page.
+    let isNamedLikeACommand =
+      href.contains("#") && AgentEffectWords.isEffect(normalizedControlText(element))
+    return !isScriptOrEmptyHref(href) && !isNamedLikeACommand
   }
 
-  /// `true` for a link without an address of its own, as many pages use for menus and buttons.
+  /// `true` for a link without an address of its own, as many pages use for menus and buttons. The
+  /// browser reports `href="#"` as the full address of the page with an empty end.
   static func isScriptOrEmptyHref(_ href: String) -> Bool {
     let address = href.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    return address.isEmpty || address == "#" || address == "#!"
-      || address.hasPrefix("javascript:")
+    guard !address.isEmpty, !address.hasPrefix("javascript:") else { return true }
+    guard let hash = address.firstIndex(of: "#") else { return false }
+    return fragmentsWithoutAPlace.contains(String(address[address.index(after: hash)...]))
   }
+
+  private static let fragmentsWithoutAPlace: Set<String> = [
+    "", "!", "0", "void", "null", "none", "undefined",
+  ]
 
   private static func everyLabel(
     of element: AgentElementDescriptor, matches regex: NSRegularExpression
@@ -128,8 +226,18 @@ extension AgentSensitiveActionClassifier {
       .filter { !normalizeForMatching($0).isEmpty }
     return !labels.isEmpty
       && labels.allSatisfy { label in
-        let isSign = regex === closingLabelRegex && isClosingSign(label)
-        return isSign || Self.matches(regex, in: normalizeForMatching(label))
+        let isSign =
+          (regex === closingLabelRegex || regex === dialogClosingLabelRegex) && isClosingSign(label)
+        return isSign || Self.matches(regex, in: withoutDecoration(normalizeForMatching(label)))
       }
   }
+
+  /// "Play (k)" is "Play", and "Next ›" and "...more" are "Next" and "more".
+  private static func withoutDecoration(_ label: String) -> String {
+    let withoutKey = label.replacing(
+      /\s*\((?:(?:shift|alt|option)\s*\+\s*)?(?:[a-z]|esc|space)\)$/, with: "")
+    return withoutKey.trimmingCharacters(in: decorations)
+  }
+
+  private static let decorations = CharacterSet(charactersIn: " .…›»‹«→←↑↓▶▸▾▼▲")
 }

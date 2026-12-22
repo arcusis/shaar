@@ -8,6 +8,7 @@
 
 #include "chrome/browser/shaar/windows_tabs/shaar_page_view_host.h"
 #include "chrome/browser/shaar/windows_tabs/shaar_page_view_binding.h"
+#import "chrome/browser/shaar/windows_tabs/shaar_visibility_probe_window.h"
 #include "chrome/browser/shaar/public/shaar_engine.h"
 #include "content/browser/renderer_host/render_widget_host_impl.h"
 #include "content/public/browser/render_widget_host.h"
@@ -31,18 +32,6 @@
   self.acceptedResponder = responder;
   return !self.rejectFirstResponder;
 }
-@end
-
-@interface ShaarVisibilityProbeWindow : NSWindow
-@property(nonatomic) BOOL probeVisible;
-@property(nonatomic) BOOL probeMiniaturized;
-@property(nonatomic) NSWindowOcclusionState probeOcclusion;
-@end
-
-@implementation ShaarVisibilityProbeWindow
-- (BOOL)isVisible { return self.probeVisible; }
-- (BOOL)isMiniaturized { return self.probeMiniaturized; }
-- (NSWindowOcclusionState)occlusionState { return self.probeOcclusion; }
 @end
 
 namespace shaar::windows_tabs {
@@ -158,6 +147,7 @@ TEST_F(ShaarTabVisibilityTest, HiddenStoreOriginRendersAndLeavingItHidesAgain) {
                 backing:NSBackingStoreBuffered
                   defer:YES];
   PageViewHost host(NSMakeRect(0, 0, 800, 600), window);
+  ASSERT_TRUE(host.Attach(web_contents()->GetNativeView().GetNativeNSView()));
   host.SetSelectedWebContents(web_contents());
   EXPECT_EQ(web_contents()->GetVisibility(), content::Visibility::HIDDEN);
 
@@ -204,6 +194,7 @@ TEST_F(ShaarTabVisibilityTest, HostTracksWindowOcclusionWithoutOrderingIt) {
                 backing:NSBackingStoreBuffered
                   defer:YES];
   PageViewHost host(NSMakeRect(0, 0, 800, 600), window);
+  ASSERT_TRUE(host.Attach(web_contents()->GetNativeView().GetNativeNSView()));
   host.SetSelectedWebContents(web_contents());
   EXPECT_EQ(web_contents()->GetVisibility(), content::Visibility::HIDDEN);
   VisibilityObserver observer(web_contents());

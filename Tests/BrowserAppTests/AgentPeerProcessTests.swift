@@ -57,19 +57,22 @@
 
       deinit { try? FileManager.default.removeItem(at: folder) }
 
-      func build(_ name: String) throws -> URL {
+      func build(_ name: String) async throws -> URL {
         let program = folder.appending(path: name)
         try FileManager.default.createDirectory(
           at: program.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try run(
+        try await run(
           "/usr/bin/clang", folder.appending(path: "program.c").path, "-o", program.path)
         return program
       }
 
-      func run(_ tool: String, _ arguments: String...) throws {
-        let process = try Process.run(URL(fileURLWithPath: tool), arguments: arguments)
-        process.waitUntilExit()
-        try #require(process.terminationStatus == 0, "\(tool) failed")
+      func run(_ tool: String, _ arguments: String...) async throws {
+        let status = try await onOwnThread {
+          let process = try Process.run(URL(fileURLWithPath: tool), arguments: arguments)
+          process.waitUntilExit()
+          return process.terminationStatus
+        }
+        try #require(status == 0, "\(tool) failed")
       }
     }
 
@@ -78,7 +81,7 @@
       let pid: pid_t
       private let input = Pipe()
 
-      init(_ program: URL, _ arguments: String...) throws {
+      init(_ program: URL, _ arguments: String...) async throws {
         let (process, output) = (Process(), Pipe())
         process.executableURL = program
         process.arguments = arguments
@@ -86,7 +89,8 @@
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
         try process.run()
-        let line = String(decoding: output.fileHandleForReading.availableData, as: UTF8.self)
+        let said = try await onOwnThread { output.fileHandleForReading.availableData }
+        let line = String(decoding: said, as: UTF8.self)
         pid = try #require(pid_t(line.trimmingCharacters(in: .newlines)))
       }
 
@@ -135,24 +139,24 @@
 
     /// A debugger can change what the program does, and it can have done so before it let go.
     @Test(arguments: ["debugged", "once debugged"])
-    func aProgramWithADebuggerIsRefused(mode: String) throws {
-      let program = try workshop.build("tool")
-      let plain = try Running(program)
+    func aProgramWithADebuggerIsRefused(mode: String) async throws {
+      let program = try await workshop.build("tool")
+      let plain = try await Running(program)
       #expect(try plain.look(verifier.verify).trustTier == .adHocOrUnsigned)
-      let running = try Running(program, mode)
+      let running = try await Running(program, mode)
       #expect(throws: AgentPeerVerificationError.peerDebugged) {
         try running.look(verifier.verify)
       }
     }
 
     /// Otherwise a program could show the signature of another one.
-    @Test func aProgramWhoseFileWasExchangedIsRefused() throws {
-      let program = try workshop.build("tool")
-      let running = try Running(program)
+    @Test func aProgramWhoseFileWasExchangedIsRefused() async throws {
+      let program = try await workshop.build("tool")
+      let running = try await Running(program)
       #expect(throws: Never.self) { try running.look(verifier.verify) }
 
-      let other = try workshop.build("other")
-      try workshop.run("/usr/bin/codesign", "--force", "--sign", "-", other.path)
+      let other = try await workshop.build("other")
+      try await workshop.run("/usr/bin/codesign", "--force", "--sign", "-", other.path)
       try #require(rename(other.path, program.path) == 0)
       let error = #expect(throws: AgentPeerVerificationError.self) {
         try running.look(verifier.verify)
@@ -178,8 +182,8 @@
       #expect(!peer.isEligibleForAlwaysApproval)
     }
 
-    @Test func rightsThatLetOtherCodeInAreSeen() throws {
-      let program = try workshop.build("tool")
+    @Test func rightsThatLetOtherCodeInAreSeen() async throws {
+      let program = try await workshop.build("tool")
       let rights = workshop.folder.appending(path: "rights.plist")
       let (open, closed) = (
         "com.apple.security.cs.disable-library-validation",
@@ -188,9 +192,9 @@
       try PropertyListSerialization.data(
         fromPropertyList: [open: true, closed: false], format: .xml, options: 0
       ).write(to: rights)
-      try workshop.run(
+      try await workshop.run(
         "/usr/bin/codesign", "--force", "--sign", "-", "--entitlements", rights.path, program.path)
-      let running = try Running(program)
+      let running = try await Running(program)
       let facts = try running.look {
         try AgentPeerVerifier.inspectCodeSignature(of: $0, ownBundlePath: nil)
       }
@@ -209,31 +213,31 @@
     // MARK: - Our own tool
 
     /// Only the one file in the app that was built here counts.
-    @Test func theToolInALocalAppIsKnownByItsPlace() throws {
+    @Test func theToolInALocalAppIsKnownByItsPlace() async throws {
       let app = workshop.folder.appending(path: "Shaar.app").path
-      func peer(_ name: String) throws -> VerifiedAgentPeer {
-        let facts = try Running(workshop.build(name), "child").look {
+      func peer(_ name: String) async throws -> VerifiedAgentPeer {
+        let facts = try await Running(workshop.build(name), "child").look {
           try AgentPeerVerifier.inspectCodeSignature(of: $0, ownBundlePath: app)
         }
         return AgentPeerVerifier.classify(facts, ownBundlePath: app, allowAdHocDevSibling: true)
       }
-      let tool = try peer("Shaar.app/Contents/MacOS/shaar")
+      let tool = try await peer("Shaar.app/Contents/MacOS/shaar")
       #expect(tool.trustTier == .cliWrapper)
       #expect(tool.launcherDisplayName == "shaar", "it was started by a program of this name")
       #expect(!tool.isSharedCLIBucket)
       #expect(!tool.isEligibleForAlwaysApproval)
 
-      let copy = try peer("Other.app/Contents/MacOS/shaar")
+      let copy = try await peer("Other.app/Contents/MacOS/shaar")
       #expect(copy.trustTier == .adHocOrUnsigned)
       #expect(copy.launcherDisplayName == nil)
     }
 
-    @Test func theStarterIsNamedAndNotTheShellBetween() throws {
-      let program = try workshop.build("Notes")
-      let child = try Running(program, "child")
+    @Test func theStarterIsNamedAndNotTheShellBetween() async throws {
+      let program = try await workshop.build("Notes")
+      let child = try await Running(program, "child")
       #expect(try starter(of: child) == "Notes")
 
-      let behindAShell = try Running(
+      let behindAShell = try await Running(
         URL(fileURLWithPath: "/bin/sh"), "-c", "\"$0\"; true", program.path)
       let ownPath = try #require(AgentPeerVerifier.executablePath(forPID: getpid()))
       #expect(
@@ -246,8 +250,8 @@
       }
     }
 
-    @Test func nobodyIsNamedIfTheStarterIsGoneOrTheProgramIsOfAnotherUser() throws {
-      let orphan = try Running(workshop.build("Notes"), "orphan")
+    @Test func nobodyIsNamedIfTheStarterIsGoneOrTheProgramIsOfAnotherUser() async throws {
+      let orphan = try await Running(workshop.build("Notes"), "orphan")
       #expect(try starter(of: orphan) == nil)
       #expect(AgentPeerVerifier.resolveLauncherDisplayName(startingAt: 1) == nil)
     }

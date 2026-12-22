@@ -226,7 +226,7 @@ private func errorCode(_ answer: JSONValue) -> String? {
     let pipe = Pipe()
     let long = String(repeating: "a", count: 200_000)
     let text = "first\n" + long + "\n\n" + String(repeating: "b", count: 100_000) + "\nlast"
-    let writing = Task.detached {
+    async let writing: Void = onOwnThread {
       pipe.fileHandleForWriting.write(Data(text.utf8))
       try pipe.fileHandleForWriting.close()
     }
@@ -236,7 +236,7 @@ private func errorCode(_ answer: JSONValue) -> String? {
     #expect(await reader.next() == .tooLong)
     #expect(await reader.next() == .complete(Data(repeating: 0x62, count: 100_000)))
     #expect(await reader.next() == nil)
-    try await writing.value
+    try await writing
   }
 
   @Test func aLineThatArrivesInPiecesIsOneLine() async throws {

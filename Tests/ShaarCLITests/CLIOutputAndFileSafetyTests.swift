@@ -124,7 +124,7 @@ struct CLIOutputAndFileSafetyTests {
     }
   }
 
-  @Test func aSlowReaderGetsTheWholeOutput() throws {
+  @Test func aSlowReaderGetsTheWholeOutput() async throws {
     var ends: [Int32] = [0, 0]
     try #require(Darwin.pipe(&ends) == 0)
     let (readEnd, writeEnd) = (ends[0], ends[1])
@@ -138,9 +138,9 @@ struct CLIOutputAndFileSafetyTests {
       received.add((try? reader.readToEnd()) ?? Data())
       done.signal()
     }.start()
-    try ShaarCLIRunner.writeAll(sent, to: writeEnd)
+    try await onOwnThread { try ShaarCLIRunner.writeAll(sent, to: writeEnd) }
     Darwin.close(writeEnd)
-    #expect(done.wait(timeout: .now() + 10) == .success)
+    #expect(try await done.arrives())
     #expect(received.text.utf8.count == sent.count)
   }
 
@@ -192,7 +192,7 @@ struct CLIOutputAndFileSafetyTests {
 
   /// Another program swaps a folder for a link to a hidden one, again and again, while the tool reads
   /// and writes in a folder below it.
-  @Test func aFolderThatIsSwappedAllTheTimeNeverOpensTheHiddenOne() throws {
+  @Test func aFolderThatIsSwappedAllTheTimeNeverOpensTheHiddenOne() async throws {
     let base = try Self.newFolder()
     defer { try? FileManager.default.removeItem(atPath: base) }
     let files = FileManager.default
@@ -217,7 +217,7 @@ struct CLIOutputAndFileSafetyTests {
       }
       try? SafeFileWriter.writeNewFile(Data("x".utf8), to: "\(base)/shared/sub/new-\(round).txt")
     }
-    swapper.stop()
+    try await swapper.stop()
 
     #expect(accepted > 0)
     #expect(hiddenPaths == 0)
@@ -225,7 +225,7 @@ struct CLIOutputAndFileSafetyTests {
   }
 
   /// Another program creates the same file at the same moment. Its file is never written to.
-  @Test func aFileThatAppearsMeanwhileIsNeverOverwritten() throws {
+  @Test func aFileThatAppearsMeanwhileIsNeverOverwritten() async throws {
     let folder = try Self.newFolder()
     defer { try? FileManager.default.removeItem(atPath: folder) }
     let path = "\(folder)/a.txt"
@@ -246,7 +246,7 @@ struct CLIOutputAndFileSafetyTests {
       }
       Darwin.unlink(path)
     }
-    other.stop()
+    try await other.stop()
     #expect(saved > 0)
     #expect(mixed == 0)
   }
@@ -283,8 +283,8 @@ private final class Repeater: Sendable {
     }.start()
   }
 
-  func stop() {
+  func stop() async throws {
     isStopped.withLock { $0 = true }
-    ended.wait()
+    #expect(try await ended.arrives())
   }
 }

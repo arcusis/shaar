@@ -13,13 +13,6 @@ import Testing
 
 @testable import ShaarCLI
 
-private func waitSemaphore(
-  _ semaphore: DispatchSemaphore,
-  seconds: Double = 2.0
-) -> DispatchTimeoutResult {
-  semaphore.wait(timeout: .now() + seconds)
-}
-
 private struct StubCodeSignatureInspector: CodeSignatureInspector {
   let result: Result<VerifiedPeerCodeSignature, ShaarSocketClientError>
 
@@ -119,7 +112,8 @@ private final class LocalTestUnixServer: Sendable {
     self.queue = DispatchQueue(label: "com.arcusis.shaar.cli.test-server.\(token)")
   }
 
-  /// Accepts one connection on a background queue and invokes `handler` with the client fd.
+  /// Accepts one connection on a background queue, greets like Shaar and invokes `handler` with the
+  /// client fd.
   func acceptOne(_ handler: @escaping @Sendable (Int32) -> Void) -> DispatchSemaphore {
     let done = DispatchSemaphore(value: 0)
     let fd = listenFD
@@ -128,6 +122,8 @@ private final class LocalTestUnixServer: Sendable {
       let clientFD = Darwin.accept(fd, nil, nil)
       guard clientFD >= 0 else { return }
       defer { _ = Darwin.close(clientFD) }
+      signal(SIGPIPE, SIG_IGN)
+      if let frame = try? AgentIPCFrame.encodeJSON(greeting) { writeExact(frame, to: clientFD) }
       handler(clientFD)
     }
     return done
@@ -158,10 +154,14 @@ private func writeExact(_ data: Data, to fd: Int32) {
   }
 }
 
+private let greeting = AgentGreeting(connectionNumber: "the number of this connection")
+
+/// Does not answer a request without the number of the greeting.
 private func answerNextRequest(
   on fd: Int32, _ answer: (AgentRPCRequest) -> AgentRPCResponse
 ) {
   guard let request = try? readOneFramedRequest(from: fd),
+    request.connectionNumber == greeting.connectionNumber,
     let frame = try? AgentIPCFrame.encodeJSON(answer(request))
   else { return }
   writeExact(frame, to: fd)
@@ -246,6 +246,8 @@ private final class Impostor {
     alarm 20;
     select(undef, undef, undef, 0.01) until -e "$folder/checked";
     accept(my $client, $server) or die;
+    my $greeting = qq({"connectionNumber":"1"});
+    syswrite($client, pack("N", length $greeting) . $greeting);
     open(my $log, ">", "$folder/read"); $log->autoflush(1);
     while (sysread($client, my $header, 4) == 4) {
       sysread($client, my $request, unpack("N", $header)) or die;
@@ -256,7 +258,7 @@ private final class Impostor {
     }
     """#
 
-  init(becoming program: String) throws {
+  init(becoming program: String) async throws {
     folder = "/private/tmp/shaar-cli-i-\(UInt32.random(in: 100_000...999_999))"
     socketPath = "\(folder)/s"
     checkedFile = "\(folder)/checked"
@@ -269,7 +271,7 @@ private final class Impostor {
     let limit = ContinuousClock.now.advanced(by: .seconds(10))
     while Self.program(of: process.processIdentifier) != program {
       guard ContinuousClock.now < limit else { throw ShaarSocketClientError.timeout }
-      usleep(10_000)
+      try await Task.sleep(for: .milliseconds(10))
     }
   }
 
@@ -344,7 +346,7 @@ struct ShaarSocketClientTests {
       #expect(error.exitCode.rawValue == 7)
     }
 
-    #expect(waitSemaphore(done) == .success)
+    #expect(try await done.arrives())
     #expect(bytesReceivedByRogueServer.value == 0)
   }
 
@@ -399,7 +401,7 @@ struct ShaarSocketClientTests {
       }
     }
 
-    #expect(waitSemaphore(done) == .success)
+    #expect(try await done.arrives())
     #expect(bytesReceived.value == 0)
   }
 
@@ -795,7 +797,7 @@ struct ShaarSocketClientTests {
       profileSelector: "work",
       params: ["agentOwnedOnly": .bool(true)])
     let response = try await client.send(request, timeout: .seconds(5))
-    #expect(waitSemaphore(done) == .success)
+    #expect(try await done.arrives())
 
     #expect(response.ok)
     #expect(response.id == .string("req-42"))
@@ -827,7 +829,7 @@ struct ShaarSocketClientTests {
       #expect(error.exitCode.rawValue == 7)
     }
 
-    #expect(waitSemaphore(done) == .success)
+    #expect(try await done.arrives())
   }
 
   @Test func unresponsiveServerHonorsTimeoutWithExit5() async throws {
@@ -835,14 +837,13 @@ struct ShaarSocketClientTests {
     defer { server.stop() }
 
     let releaseServer = DispatchSemaphore(value: 0)
-    let done = server.acceptOne { clientFD in
+    _ = server.acceptOne { clientFD in
       answerProof(on: clientFD)
       _ = try? readOneFramedRequest(from: clientFD)
-      _ = releaseServer.wait(timeout: .now() + 5.0)
+      _ = releaseServer.wait(timeout: .now() + 60)
     }
     defer {
       releaseServer.signal()
-      _ = waitSemaphore(done)
     }
 
     let client = ShaarSocketClient(
@@ -886,7 +887,7 @@ struct ShaarSocketClientTests {
       #expect(error.exitCode == .unavailable)
     }
 
-    #expect(waitSemaphore(done) == .success)
+    #expect(try await done.arrives())
   }
 
   @Test func socketPathPermissionsOwnershipAndSymlinkParentChecksRejectUnsafeTargets() async throws
@@ -1111,14 +1112,13 @@ struct ShaarSocketClientTests {
     defer { server.stop() }
 
     let releaseServer = DispatchSemaphore(value: 0)
-    let done = server.acceptOne { clientFD in
+    _ = server.acceptOne { clientFD in
       answerProof(on: clientFD)
       _ = try? readOneFramedRequest(from: clientFD)
       _ = releaseServer.wait(timeout: .now() + 60)
     }
     defer {
       releaseServer.signal()
-      _ = waitSemaphore(done)
     }
 
     let client = ShaarSocketClient(
@@ -1171,7 +1171,7 @@ struct ShaarSocketClientTests {
   /// A program takes the place of Shaar, starts a child that keeps the connection and then becomes
   /// the genuine program. The check sees the genuine program; the child reads and answers.
   @Test func aProgramThatBorrowsAGenuineIdentityIsFoundOut() async throws {
-    let impostor = try Impostor(becoming: "/bin/sleep")
+    let impostor = try await Impostor(becoming: "/bin/sleep")
     defer { impostor.stop() }
     let verifier = SleepVerifier(checked: impostor.checkedFile)
     let client = ShaarSocketClient(
@@ -1209,7 +1209,7 @@ struct ShaarSocketClientTests {
         endpoint: SocketEndpointConfiguration(explicitSocketPath: server.socketPath),
         peerVerifier: AlwaysAllowPeerVerifier())
       _ = try? await client.send(AgentRPCRequest(id: .int(1), method: .tabs), timeout: .seconds(5))
-      #expect(waitSemaphore(done) == .success)
+      #expect(try await done.arrives())
     }
     let seen = questions.withLock { $0 }
     #expect(seen.count == 2 && seen[0] != seen[1] && !seen.contains(.int(1)))
@@ -1233,7 +1233,7 @@ struct ShaarSocketClientTests {
     await #expect(throws: ShaarSocketClientError.self) {
       try await client.send(AgentRPCRequest(id: .int(1), method: .tabs), timeout: .seconds(5))
     }
-    #expect(waitSemaphore(done) == .success)
+    #expect(try await done.arrives())
     #expect(requests.value == 0)
   }
 
@@ -1254,7 +1254,7 @@ struct ShaarSocketClientTests {
     let response = try await client.send(
       AgentRPCRequest(id: .int(7), method: .tabs), timeout: .seconds(5))
 
-    #expect(waitSemaphore(done) == .success)
+    #expect(try await done.arrives())
     #expect(response.id == .int(7))
     #expect(response.error?.code == .busy)
     #expect(requests.value == 0)
@@ -1308,7 +1308,7 @@ struct ShaarSocketClientTests {
       #expect(error.agentErrorCode == .serverVerificationFailed)
       #expect(error.exitCode == .unavailable)
     }
-    #expect(waitSemaphore(doneA) == .success)
+    #expect(try await doneA.arrives())
     #expect(caseABytes.value == 0)
 
     // Case B: Ad-hoc bundled CLI accepts exact sibling ArcusisBrowser and completes RPC.
@@ -1332,7 +1332,7 @@ struct ShaarSocketClientTests {
       peerVerifier: verifierB)
     let response = try await clientB.send(
       AgentRPCRequest(id: .int(2), method: .status), timeout: .seconds(5))
-    #expect(waitSemaphore(doneB) == .success)
+    #expect(try await doneB.arrives())
     #expect(response.ok)
   }
 }

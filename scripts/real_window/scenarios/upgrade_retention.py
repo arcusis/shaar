@@ -288,39 +288,56 @@ def verify_notification_delivery_after_upgrade(case: PromptCase) -> None:
     case.site.wait("upgrade-notify", "note-show", since=started, timeout=2)
 
 
-def verify_screen_recording_after_upgrade(case: PromptCase, signatures: dict[str, str]) -> None:
-    """Verifies screen sharing still lists and captures the screen on candidate without re-prompting."""
-    cross_sig = is_cross_signature_adhoc(signatures.get("v034", ""), signatures.get("candidate", ""))
+def share_screen(case: PromptCase, build: str) -> tuple[str | None, dict | None] | None:
+    """Shares the whole screen once and answers macOS. Returns its question and what the page received.
+
+    None when the picker lists no screen.
+    """
+    page = f"{build}-share"
     # Keep only one tab open so "Screen: Main Display" is not pushed below the picker sheet's scroll viewport.
     for _ in range(12):
         if tab_count(case.browser) <= 1:
             break
         case.browser.close_tab()
         time.sleep(0.2)
-    case.open(f"{case.site.origin}/sharing.html?name=upgrade-share", "upgrade-share")
-    case.click_page("upgrade-share", "share")
-    sheet = case.expect_sheet("candidate-share-picker", PICKER)
-    screens = [item for item in texts(sheet) if item.startswith("Screen: ")]
-    case.check("screen recording: picker still lists Screen after upgrade", bool(screens), texts(sheet))
-    if not screens:
+    case.open(f"{case.site.origin}/sharing.html?name={page}", page)
+    case.click_page(page, "share")
+    sheet = case.expect_sheet(f"{build}-share-picker", PICKER)
+    screen = next((item for item in texts(sheet) if item.startswith("Screen: ")), None)
+    if not screen:
         case.press("Cancel")
+        return None
+    started = case.press(screen)
+    question = allow_system_prompt(case, f"{build}-screen-macos", timeout=8)
+    shared = case.site.wait(page, "shared", since=started, timeout=8)
+    case.shoot(f"{build}-screen-shared")
+    if shared:
+        case.click_page(page, "stop")
+    elif case.wait_sheet(PICKER, 1):
+        case.press("Cancel")
+    return question, shared and shared["data"]
+
+
+def is_live(result: tuple[str | None, dict | None] | None) -> bool:
+    return bool(result and result[1] and result[1].get("state") == "live")
+
+
+def verify_screen_recording_after_upgrade(case: PromptCase, shared_before: bool, signatures: dict[str, str]) -> None:
+    """Verifies screen sharing still lists and captures the screen on candidate without re-prompting."""
+    cross_sig = is_cross_signature_adhoc(signatures.get("v034", ""), signatures.get("candidate", ""))
+    result = share_screen(case, "candidate")
+    if not case.check("screen recording: picker still lists Screen after upgrade", result is not None):
         return
-    started = case.press(screens[0])
-    macos_prompt = allow_system_prompt(case, "candidate-screen-macos", timeout=4)
-    shared = case.site.wait("upgrade-share", "shared", since=started, timeout=8)
-    case.shoot("candidate-screen-shared")
-    if macos_prompt is not None and cross_sig:
+    macos_prompt, received = result
+    if not shared_before:
+        case.not_tested("screen recording: macOS does not re-prompt after upgrade",
+                        {"the screen was not shared on v0.3.4": macos_prompt})
+    elif macos_prompt is not None and cross_sig:
         case.not_tested("screen recording: macOS does not re-prompt after upgrade",
                         f"{CROSS_SIG_REASON} (observed: {macos_prompt})")
     else:
         case.check("screen recording: macOS does not re-prompt after upgrade", macos_prompt is None, macos_prompt)
-    case.check("screen recording: page receives a live monitor stream after upgrade",
-               bool(shared and shared["data"].get("state") == "live"),
-               shared and shared["data"])
-    if shared:
-        case.click_page("upgrade-share", "stop")
-    elif case.wait_sheet(PICKER, 1):
-        case.press("Cancel")
+    case.check("screen recording: page receives a live monitor stream after upgrade", is_live(result), received)
 
 
 def verify_ncprefs_after_upgrade(case: PromptCase, ncprefs: dict[str, object]) -> None:
@@ -411,6 +428,10 @@ def run(browser: Browser, evidence: Evidence) -> None:
             case.save("keychain-v034.json", inspect_keychain_storage())
             cookie_stored, password_saved = sign_in_on_v034(case)
             close_alerts(case)
+            shared_before = False
+            if not screen_problem:  # macOS asks at the first sharing of the screen, with or without an upgrade.
+                result = share_screen(case, "v034")
+                shared_before = case.check("setup on v0.3.4: the screen is shared", is_live(result), result)
 
             swap_to_candidate(browser)
             candidate_signing = toolchain.inspect_bundle(browser.app).get("signing", "unknown")
@@ -430,7 +451,7 @@ def run(browser: Browser, evidence: Evidence) -> None:
             case.save("ncprefs-candidate.json", ncprefs_after)
             verify_ncprefs_after_upgrade(case, ncprefs_after)
             if not screen_problem:
-                verify_screen_recording_after_upgrade(case, signatures)
+                verify_screen_recording_after_upgrade(case, shared_before, signatures)
             save_system_state(case, "candidate")
     finally:
         browser.site.RequestHandlerClass = Handler

@@ -404,6 +404,19 @@ class ScenarioHelperTests(unittest.TestCase):
             "Developer ID Application: Arcusis LTD (F9Z784RA6D)",
             "Developer ID Application: Arcusis LTD (F9Z784RA6D)"))
 
+    def screen_question(self, shared_before):
+        """The verdict when macOS asks about the screen after the upgrade."""
+        with tempfile.TemporaryDirectory() as directory:
+            noted = evidence.Evidence(Path(directory))
+            case = dialogs.PromptCase(mock.MagicMock(), noted, "upgrade")
+            with mock.patch.object(upgrade_retention, "share_screen", return_value=("May it?", {"state": "live"})):
+                upgrade_retention.verify_screen_recording_after_upgrade(case, shared_before, {})
+        return next(item.status for item in noted.checks if "re-prompt" in item.name)
+
+    def test_the_first_question_about_the_screen_is_not_blamed_on_the_upgrade(self):
+        self.assertEqual(self.screen_question(shared_before=False), "not tested")
+        self.assertEqual(self.screen_question(shared_before=True), "fail")
+
     def test_dismiss_http_prompt_cancels_only_when_open(self):
         fake = object()
         state = {"open": False, "pressed": []}

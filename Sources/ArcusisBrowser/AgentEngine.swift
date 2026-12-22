@@ -19,6 +19,7 @@
     case enableAccessibilityTree = "Accessibility.enable"
     case accessibilityTree = "Accessibility.getFullAXTree"
     case picture = "Page.captureScreenshot"
+    case viewOfPage = "Page.getLayoutMetrics"
     case mouse = "Input.dispatchMouseEvent"
     case key = "Input.dispatchKeyEvent"
     case insertText = "Input.insertText"

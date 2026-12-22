@@ -16,6 +16,10 @@
     var page: AgentPageSample
     var afterCommand: (AgentEngineCommand, AgentPageEngineSample) -> Void = { _, _ in }
     var failure: (AgentEngineCommand, [String: Any]) -> (any Error)? = { _, _ in nil }
+    /// Where something is drawn, by its number. Everything else is not drawn.
+    var boxes: [Int: CGRect] = [:]
+    var png = Data()
+    var zoom: Double? = 1
     private(set) var commands: [AgentEngineCommand] = []
     private(set) var frames: [String?] = []
 
@@ -38,6 +42,21 @@
         }
         let index = try #require(document).key
         return try #require(AgentScreenReaderSample(tree).replies[index])
+      case .boxOfElement:
+        guard let box = (params["backendNodeId"] as? Int).flatMap({ boxes[$0] }) else {
+          throw Self.failure("Could not compute box model.")
+        }
+        let corners = [
+          box.minX, box.minY, box.maxX, box.minY, box.maxX, box.maxY, box.minX, box.maxY,
+        ]
+        return ["model": ["border": corners.map { NSNumber(value: Double($0)) }]]
+      case .viewOfPage:
+        guard let zoom else { return [:] }
+        let view = [
+          "clientWidth": 100, "clientHeight": 50, "pageX": 0, "pageY": 0, "scale": zoom,
+        ]
+        return ["cssVisualViewport": view.mapValues { NSNumber(value: $0) }]
+      case .picture: return ["data": png.base64EncodedString()]
       default: return [:]
       }
     }

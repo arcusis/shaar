@@ -19,7 +19,8 @@
         Set(AgentEngineCommand.allCases.map(\.rawValue)) == [
           "DOM.enable", "DOM.getDocument", "DOM.getBoxModel", "DOM.describeNode", "DOM.focus",
           "DOM.scrollIntoViewIfNeeded", "DOM.setFileInputFiles", "Accessibility.enable",
-          "Accessibility.getFullAXTree", "Page.captureScreenshot", "Input.dispatchMouseEvent",
+          "Accessibility.getFullAXTree", "Page.captureScreenshot", "Page.getLayoutMetrics",
+          "Input.dispatchMouseEvent",
           "Input.dispatchKeyEvent", "Input.insertText",
         ])
     }

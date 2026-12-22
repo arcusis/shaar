@@ -260,8 +260,65 @@
       #expect(try isInDialog("<dialog>Team<ul><li>\(button)</li></ul></dialog>") == false)
     }
 
+    /// A long mail is protected as a short one is, although the button is in a small row of its own.
+    @Test(arguments: [
+      "<ul><li><button>Reply</button></li><li><button>Delete</button></li></ul><p>LONG</p>",
+      "<ul><li><button>Reply</button><button>Delete</button></li></ul><p>LONG</p>",
+      "<ul><li><button>Delete</button><i>Shift+3</i></li></ul><p>LONG</p>",
+      "<p>LONG</p><ul><li><i>report.pdf</i><button>Delete</button></li></ul>",
+      "<p>LONG</p><div role='dialog'><i>More</i><button>Delete</button></div>",
+      "<p>LONG</p><table><tr><td>Size</td><td><button>Delete</button></td></tr></table>",
+    ])
+    func aLongArticleIsKnownByItsHeadings(content: String) throws {
+      let long = String(repeating: "word ", count: 1_000)
+      let titles = [
+        "<h2>NAME</h2>", "<div role='heading'>NAME</div>", "<h5><img alt='NAME'/></h5>",
+        "<h1>Mail</h1><h2>NAME</h2>",
+      ]
+      for title in titles {
+        func page(_ name: String) throws -> AgentPage {
+          try AgentPage(
+            "<article>\(title)\(content)</article>"
+              .replacing("LONG", with: long).replacing("NAME", with: name))
+        }
+        let first = try page("Spam offer")
+        let button = try #require(first.elements().last)
+        let beside = try #require(first.textBeside(button))
+        #expect(beside.text.contains(title.contains("Mail") ? "Mail" : "Spam offer"))
+        #expect(!beside.isInUntitledArticle)
+        try first.confirm(button)
+        let error = #expect(throws: AgentControlError.self) {
+          try page("Invoice from Dana").confirm(button)
+        }
+        #expect(error?.code == .targetMutated, "\(title)")
+      }
+    }
+
+    @Test func aLongArticleCanHaveALabelOrNoTitle() throws {
+      func page(_ label: String, _ title: String = "") throws -> AgentPage {
+        let long = String(repeating: "word ", count: 1_000)
+        return try AgentPage(
+          "<article \(label)>\(title)\(long)<ul><li>New <button>Delete</button></li></ul></article>"
+        )
+      }
+      let labelled = try page("aria-label='Rent'")
+      let button = try #require(labelled.elements().first)
+      #expect(labelled.textBeside(button)?.text == "New, Rent")
+      #expect(throws: AgentControlError.self) { try page("aria-label='Bill'").confirm(button) }
+      let untitled = try page("")
+      let other = try #require(untitled.elements().first)
+      #expect(untitled.textBeside(other)?.text == "New")
+      #expect(untitled.textBeside(other)?.isInUntitledArticle == true)
+      let hidden = try page("", "<h2 unseen=''>Rent</h2>")
+      let last = try #require(hidden.elements().first)
+      #expect(hidden.textBeside(last)?.isInUntitledArticle == true)
+      #expect(throws: AgentControlError.self) {
+        try page("", "<h2 unseen=''>Bill</h2>").confirm(last)
+      }
+    }
+
     /// Otherwise a clock anywhere on the page would stop every click in it.
-    @Test func anArticleAroundTheWholePageIsNoRow() throws {
+    @Test func whatIsWrittenInALongArticleMayChange() throws {
       func page(_ time: String) throws -> AgentPage {
         let long = String(repeating: "word ", count: 1_000)
         return try AgentPage(

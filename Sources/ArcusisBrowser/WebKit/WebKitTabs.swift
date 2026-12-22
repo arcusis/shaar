@@ -62,7 +62,7 @@ final class WebKitTabs {
     guard let page = pages.removeValue(forKey: id) else { return false }
     refuseRequests(from: id)
     page.close()
-    engine?.webKitPageClosed(id)
+    engine?.webKitPageClosed(page)
     return true
   }
 

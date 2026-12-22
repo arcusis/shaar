@@ -46,6 +46,7 @@ final class WebKitPage: NSObject {
   let view: WKWebView
   weak var delegate: WebKitPageDelegate?
   var findQuery: String?
+  var visits = WebKitVisitLog()
   private var observations: [NSKeyValueObservation] = []
   /// The address of the page on screen, or of the first one while it loads.
   private var pageAddress: URL
@@ -76,6 +77,8 @@ final class WebKitPage: NSObject {
   var canGoBack: Bool { coversEarlierPage || view.canGoBack }
   var canGoForward: Bool { view.canGoForward }
   var isLoading: Bool { view.isLoading && stopped == nil }
+  /// Whether the page on screen is the one the tab names, and nothing else loads.
+  var isSettled: Bool { !view.isLoading && requested == nil && failedAddress == nil }
   private var coversEarlierPage: Bool { failedAddress != nil && view.url != nil }
 
   func load(_ url: URL) {

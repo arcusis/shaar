@@ -121,17 +121,49 @@ extension BrowserEngine {
       for: id)
     store?.nativePageLoading(id, loading: loading)
     store?.nativeTabChanged(id, url: page.address, title: page.title)
+    // WebKit gives apps no site icon. The tab keeps an icon that Chromium loaded for this site.
     noteDocumentFavicon(nil, for: id, host: page.address.host(), loading: loading)
+    noteVisit(of: page)
+  }
+
+  private func noteVisit(of page: WebKitPage) {
+    page.visits.titleChanged(page.title)
+    guard page.isSettled else { return }
+    addToHistory(page.visits.settled(at: page.address), of: page)
+    if let untitled = page.visits.waiting { addSoon(untitled, of: page) }
+  }
+
+  /// Some pages never get a title.
+  private func addSoon(_ visit: WebKitVisit, of page: WebKitPage) {
+    Task { [weak self, weak page] in
+      try? await Task.sleep(for: .seconds(1))
+      guard let self, let page, page.visits.waiting == visit else { return }
+      addToHistory(page.visits.takeWaiting(), of: page)
+    }
+  }
+
+  /// Chromium keeps the history of both engines. Its import takes a visit with the time it had,
+  /// and then Library and the address suggestions read the history again. The import needs one of
+  /// its known sources, and the source does not show anywhere.
+  private func addToHistory(_ visit: WebKitVisit?, of page: WebKitPage) {
+    guard let visit else { return }
+    runtime.importHistoryRows(
+      [visit.historyRow], source: BrowserImportSource.safari.rawValue,
+      profileID: page.profileID.uuidString
+    ) { _ in }
   }
 
   func webKitPageCommitted(_ page: WebKitPage) {
+    addToHistory(page.visits.arrived(at: page.address), of: page)
     guard var state = pages[page.tabID] else { return }
     state.documentID = UUID()
     setPage(state, for: page.tabID)
     store?.nativeDocumentCommitted(page.tabID, profileID: page.profileID)
   }
 
-  func webKitPageClosed(_ id: UUID) {
+  func webKitPageClosed(_ page: WebKitPage) {
+    let id = page.tabID
+    addToHistory(page.visits.takeWaiting(), of: page)
     dismissEngineNotice(for: id)
     setPage(nil, for: id)
     setMediaAccess(nil, for: id)

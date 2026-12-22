@@ -108,6 +108,20 @@ class WebKitTestRuntime: ARCChromiumRuntime {
   nonisolated(unsafe) var clearedActiveTab = 0
   nonisolated(unsafe) var savedSettings: [(kind: String, value: String, origin: String)] = []
   nonisolated(unsafe) var downloadsFolder: URL?
+  nonisolated(unsafe) var visits: [(row: [String: Any], profileID: String)] = []
+
+  var visitedAddresses: [String] { visits.compactMap { $0.row["u"] as? String } }
+
+  override func importHistoryRows(
+    _ rows: [[String: Any]], source: String, profileID: String,
+    completion: @escaping @MainActor (Error?) -> Void
+  ) {
+    visits += rows.map { ($0, profileID) }
+    MainActor.assumeIsolated {
+      onLibraryChanged?(profileID, "history")
+      completion(nil)
+    }
+  }
 
   override func loadProfileID(_ profileID: String, completion: @escaping (Error?) -> Void) {
     completion(nil)

@@ -17,7 +17,7 @@ Only the usual port counts as a player. The address's real host decides, never t
 
 ## When a tab changes its engine
 
-`BrowserEngineChoice.swift` applies the rules in ordinary browser windows. Private windows, the small window for links from other apps and account sign-in windows always use Chromium: they create their `WebKitTabs` without `isEnabled`.
+`BrowserEngineChoice.swift` applies the rules in ordinary browser windows. Private windows stay in Chromium for now. The small window for links from other apps and account sign-in windows always use it: they create their `WebKitTabs` without `isEnabled`.
 
 - **Shaar opens the address.** A new, restored, reopened, duplicated or moved tab is given its engine when `reconcile()` opens its page. An address typed or chosen in an open tab can change the engine of that tab.
 - **A page goes there itself.** WebKit pages stay in WebKit. A Chromium page moves only as described below.
@@ -54,6 +54,8 @@ A WebKit tab is an ordinary tab in the session, but it is never in `BrowserEngin
 - WebKit reports the next page's address while the current page still shows. Another site's address reaches the window only when its page arrives, so a site cannot show its own content under that address. A popup starts as `about:blank` for the same reason.
 - WebKit requires an answer to every dialog and permission question. Questions that are open when a page navigates, fails or closes get a refusal.
 - Downloads use the profile's download folder, carry the `.part` extension until they finish, and are marked as coming from the web. They belong to the window that started them, so closing the window cancels them.
+- Chromium keeps the history of both engines. `WebKitVisitLog` gives each new document one visit with the time it arrived, and saves it once the page has loaded and its title is known. WebKit reports the title just after the end of the load, so a page without one is saved a second later. A reload adds nothing, and a move inside the page (`pushState`) adds nothing either, so the parts of a service that never load a new document are missing from History.
+- WebKit has no public interface for a page's icon or for muting a page. Loading the icon separately would mean decoding a file from the web outside the page's process, so the tab shows the icon that Chromium loaded for the site before, or the placeholder.
 - A page that cannot be loaded and a page whose process ended use the same recovery view, with different words.
 
 Related: [[Media_Playback]], [[Browser_Architecture]], [[Download_Library]], [[Find_In_Page]].

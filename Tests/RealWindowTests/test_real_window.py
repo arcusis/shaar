@@ -360,6 +360,15 @@ class ScenarioHelperTests(unittest.TestCase):
         footer = {"role": "AXStaticText", "value": "0 recent pages"}
         self.assertEqual(self.library_text({"role": "AXSheet", "children": [footer]}), "0 recent pages")
 
+    def test_the_rows_of_the_library_are_buttons_and_count(self):
+        """As 0.3.4 describes them, run 50996576707."""
+        rows = [{"role": "AXButton", "label": label} for label in (
+            "Page heron, http://127.0.0.1/titled.html?name=heron",
+            "Remove Page heron at http://127.0.0.1/titled.html?name=heron from history")]
+        footer = {"role": "AXStaticText", "value": "1 recent pages"}
+        said = self.library_text({"role": "AXSheet", "children": [{"role": "AXGroup", "children": rows}, footer]})
+        self.assertEqual(clear_history.lists(said, ["Page heron", "Page ibis"]), ["Page heron"])
+
     def test_a_count_that_ends_in_zero_is_not_an_empty_library(self):
         self.assertFalse(clear_history.is_empty("Page heron 10 recent pages", []))
         self.assertFalse(clear_history.is_empty("Page heron 0 recent pages", ["Page heron"]))

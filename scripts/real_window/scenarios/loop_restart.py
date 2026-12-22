@@ -4,9 +4,10 @@
 
 """Leaving a looping video at the moment when it starts again.
 
-A video that starts again has no picture data for a few hundredths of a second (#4135). By the code of 0.3.4 the
-browser asks once for the floating video and is refused in that moment, so none opens. With a clip of a minute
-that is rare. Here each round leaves shortly before a clip of ten seconds ends, a little earlier than the last.
+A video that starts again has no picture data for a moment (#4135): mostly 2 to 10 ms, and up to 45 ms on a hosted
+Mac. The browser asks once for the floating video. If it asks in that moment it is refused, and none opens. With
+a clip of a minute that is rare. Here each round leaves shortly before a clip of ten seconds ends, a little
+earlier than the last.
 """
 
 from __future__ import annotations
@@ -27,7 +28,8 @@ from steps import Case, run_cases, with_new_profile
 ROUNDS = 20
 SHORT_CLIP = Player("loop-restart", options="short-clip")
 EARLIEST, LATEST = 50, 400  # Milliseconds from the departure to the new start of the clip.
-MARGIN = 25  # The Mac does not wake up at the exact millisecond.
+# When the clip should start again in the first and in the last round. It came 0 to 76 ms sooner than planned.
+PLANNED = 130, 395
 SOONEST, AHEAD = 0.3, 1.5  # Seconds before the departure in which the clip's position is read.
 PATIENCE = 40
 RESTARTS = f"the clip starts again {EARLIEST} to {LATEST} ms after leaving"
@@ -35,7 +37,7 @@ RESTARTS = f"the clip starts again {EARLIEST} to {LATEST} ms after leaving"
 
 def planned(number: int) -> float:
     """Seconds from the departure to the end of the clip. The rounds spread them evenly."""
-    first, last = EARLIEST + MARGIN, LATEST - MARGIN
+    first, last = PLANNED
     return (first + (last - first) * (number - 1) / (ROUNDS - 1)) / 1000
 
 

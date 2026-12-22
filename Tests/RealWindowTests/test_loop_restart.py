@@ -64,8 +64,8 @@ class LoopRestartTests(unittest.TestCase):
 
     def test_the_rounds_spread_the_new_start_over_the_whole_time(self):
         planned = [loop_restart.planned(number) for number in range(1, loop_restart.ROUNDS + 1)]
-        self.assertAlmostEqual(planned[0], 0.075)
-        self.assertAlmostEqual(planned[-1], 0.375)
+        self.assertAlmostEqual(planned[0], 0.130)
+        self.assertAlmostEqual(planned[-1], 0.395)
         self.assertEqual(planned, sorted(set(planned)))
 
     def test_it_leaves_shortly_before_the_clip_ends(self):
@@ -140,7 +140,7 @@ class LoopRestartTests(unittest.TestCase):
     def test_the_record_of_the_candidate_names_checks_that_exist(self):
         builds = json.loads((ROOT / "Tests/RealWindowTests/builds.json").read_text(encoding="utf-8"))
         listed = [key for key, issue in builds["candidate"]["before_engine"]["71"]["intermittent_failures"].items()
-                  if issue == "#4135"]
+                  if issue == "#4135" and "as the clip starts again" in key]
         with mock.patch.object(loop_restart, "run_cases") as cases:
             loop_restart.run(self.browser, self.evidence)
         checks = ("leaving opens picture-in-picture", departures.STAYS_OPEN, departures.DRAWN)

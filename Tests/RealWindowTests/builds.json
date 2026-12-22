@@ -268,7 +268,8 @@
       "link that starts Shaar / a link that starts Shaar opens in front of the browser window": "#4031",
       "link on the first run / a link that starts Shaar for the first time is in front after setup": "#4031",
       "Clear History from a page / Shift-Command-Delete in a page opens Privacy & Security": "#4033",
-      "Paste and Match Style in a page / Paste and Match Style in the Edit menu pastes the word without its style": "#4034"
+      "Paste and Match Style in a page / Paste and Match Style in the Edit menu pastes the word without its style": "#4034",
+      "departure another Space that closes, as the clip starts again / the floating video is drawn on the screen (round n)": "#4111"
     },
     "intermittent_failures": {
       "Settings from a floating video of a private window / the window has the keyboard after the floating video closed": "#3986",
@@ -336,7 +337,17 @@
       "departure video with Stage Manager / returning closes it (round n)": "#4039",
       "popup blank repeats (position_over_opener) / position_over_opener: popup stays visible and drawn across 25 of 25 rounds": "#4093",
       "popup blank repeats (position_beside_opener) / position_beside_opener: popup stays visible and drawn across 25 of 25 rounds": "#4093",
-      "popup blank repeats (size) / size: popup stays visible and drawn across 50 of 50 rounds": "#4093"
+      "popup blank repeats (size) / size: popup stays visible and drawn across 50 of 50 rounds": "#4093",
+      "rounds cross-origin iframe / Command-L opens the address field afterwards": "#3955",
+      "Settings from a floating video of a private window / the case runs to its end": "#3986",
+      "Control-Tab in two windows / the second window goes to its own last used tab": "#4086",
+      "Control-Tab in two windows / the first window goes to its own last used tab": "#4086",
+      "Control-Tab in two windows / the second window keeps its tab meanwhile": "#4086",
+      "Control-Tab with a floating video / with the floating video in use, the tab of its window changes": "#4086",
+      "Control-Tab after closing a tab / after the last used tab is closed, the one before it is next": "#4086",
+      "departure to an app that goes fullscreen after 0 ms / returning closes it (round n)": "#4039",
+      "departure to an app that goes fullscreen after 500 ms / returning closes it (round n)": "#4039",
+      "departure to an app that goes fullscreen, with Stage Manager / returning closes it (round n)": "#4039"
     }
   },
   "candidate": {
@@ -368,7 +379,10 @@
           "PDF printing / no question from macOS names Shaar Helper": "#3997",
           "popup blank repeats (position_over_opener) / position_over_opener: popup stays visible and drawn across 25 of 25 rounds": "#4093",
           "popup blank repeats (position_beside_opener) / position_beside_opener: popup stays visible and drawn across 25 of 25 rounds": "#4093",
-          "popup blank repeats (size) / size: popup stays visible and drawn across 50 of 50 rounds": "#4093"
+          "popup blank repeats (size) / size: popup stays visible and drawn across 50 of 50 rounds": "#4093",
+          "departure another Space that closes, repeated / leaving opens picture-in-picture (round n)": "#4135",
+          "departure another Space that closes, repeated / it stays open and keeps playing (round n)": "#4135",
+          "departure another Space that closes, repeated / the floating video is drawn on the screen (round n)": "#4135"
         }
       }
     }

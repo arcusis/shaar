@@ -81,7 +81,7 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `multiple_windows` | #3994 | Nothing fails in 0.3.4. It guards the tabs, shortcuts and return of two windows. |
 | `links_and_mini_windows` | #4031, #4032 | A link that starts Shaar opens behind the browser window. The page of a closed Mini window keeps running. |
 | `launch_shortcuts` | #4083 | Shortcuts pressed during the launch animation do nothing. Opening its tabs can lose a typed address (#4026). |
-| `tab_order` | #4086 | Control-Tab follows the sidebar after some launches and the last used tab after others. |
+| `tab_order` | #4086 | Control-Tab follows the sidebar after some launches and the last used tab after others. It can also change while the app is open. |
 | `command_panel_clicks` | #4097, #4114 | The first click only closes the command panel. A press in the other Split View pane gives no click. Not known yet in 0.3.4: typing, selecting, dragging, a right-click and fullscreen in the other pane. |
 | `panel_typing` | #4101 | After a return to a window with an open field, typing goes nowhere. |
 | `panel_return` | #4097 | A click beside the open panel only closes it. After a return by a click, typing goes to the panel. Not known yet in 0.3.4: Escape right after the return, and moving the window by the space beside the address. |
@@ -100,7 +100,7 @@ Each file starts with what 0.3.4 does in the same steps. The expected results co
 | `new_window_links` | #4113 | A Shift-click on a link and Open Link in New Window show no window and no tab, but the page loads and keeps running. |
 | `departures`, `space_that_closes`, `pip_return_cases`, `floating_video_cases` | #4039 | After some returns the floating video stays open. This is rare. The video floats behind a sheet and when only Finder is active, and does not float for a mini window. |
 | `video_space_order` | #4111 | The floating video is never drawn on another app's fullscreen Space. When that Space exists before the video opens, the controls are missing too. |
-| `loop_restart` | #4135 | Not measured yet. By its code, no video floats when the user leaves while a looping video starts again. |
+| `loop_restart` | #4135 | On another Space the floating video is never drawn (#4111). The refused request was not seen in 40 rounds. The candidate has the same code and failed in 1 of 40. |
 | `popup_blank_repeats` | #4093 | Some pop-ups count as hidden while they are in front, and a few stay white. |
 | `fullscreen_rounds` | #3955 | Website fullscreen ends by itself within five seconds. |
 | `own_fullscreen_window` | #4094 | The page fills the browser window, and fullscreen ends by itself (#3955). There is no setting for a window of its own. |
@@ -111,7 +111,7 @@ Every round of a departure keeps `round n-macos.jsonl`, with the Spaces and all 
 
 `round n-page.json` has everything that the page reported from one second before the departure until the return, by the clock of the page. If a video is missing, look at three things there. `seeking`, `seeked` and `waiting` with `readyState` say whether the video had data. "user activation" says whether the browser asked: a request that is refused before it reaches the video leaves the page active for about five seconds. If the page never became active, the browser either did not ask, or Chromium took the request and turned it down before the page could notice. The page looks every 20 ms.
 
-`loop_restart` leaves while a clip of ten seconds is about to start again, 20 times to another app and 20 times to another Space. It waits for the clip instead of moving its position, because that would be a jump of its own, and it does not press a key, because that would make the page active. "the clip starts again 50 to 400 ms after leaving" counts as not tested when the round missed the moment. Its detail has the times of the new start, the first data, the floating video and the browser's request.
+`loop_restart` leaves while a clip of ten seconds is about to start again, 20 times to another app and 20 times to another Space. It waits for the clip instead of moving its position, because that would be a jump of its own, and it does not press a key, because that would make the page active. "the clip starts again 50 to 400 ms after leaving" counts as not tested when the round missed the moment. In the first 80 rounds the clip came 0 to 76 ms sooner than planned, and once 69 ms later, so the plan starts at 130 ms. From "seeking" to "seeked" it took 6 ms in the middle and 45 ms at most. The detail of the check has the times of the new start, the first data, the floating video and the browser's request.
 
 `video_space_order` changes the order of these events. The first run compared 0.3.4 with a candidate of 0.3.5:
 

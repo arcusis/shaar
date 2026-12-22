@@ -18,7 +18,7 @@ import shutil
 import time
 
 from browser import Browser, BrowserError
-from desktop import static_text, wait_until
+from desktop import static_text, wait_until, walk
 from evidence import Evidence
 from scenarios.file_tab_relaunch import open_file
 from scenarios.finder_open_with import LocalFileCase, make_html, wait_for_colour
@@ -36,9 +36,14 @@ EMPTY = re.compile(r"\b0 recent pages")
 
 
 def library(case: Case) -> str:
-    """What the Library sheet says. The sidebar behind it shows titles too, and does not count."""
+    """What the Library sheet says, with its rows, which are buttons. The sidebar behind it shows titles too, and
+    does not count.
+    """
     sheet = next((node for node in app_nodes(case) if node.get("role") == "AXSheet"), None)
-    return static_text(sheet) if sheet else ""
+    if not sheet:
+        return ""
+    buttons = (node.get("label") or "" for node in walk(sheet) if node.get("role") == "AXButton")
+    return " ".join(text for text in (static_text(sheet), *buttons) if text)
 
 
 def lists(text: str, titles: list[str]) -> list[str]:

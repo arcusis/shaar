@@ -81,6 +81,8 @@ final class NativeBrowserContext {
   var observers: [NSObjectProtocol] = []
   var windowPresenceObservers: WindowPresenceObservers?
   var geometryTask: Task<Void, Never>?
+  /// False for a window that a page opened without a user gesture, until the user goes there.
+  var mayTakeKeyboard = true
 
   init(
     id: UUID, nativeID: String, window: NSWindow, store: BrowserStore, engine: BrowserEngine,
@@ -1702,7 +1704,7 @@ final class NativeBrowserHost:
     if let requestedProfileID = UUID(uuidString: profile),
       let flow = accountSignIns.values.first(where: { $0.profileID == requestedProfileID })
     {
-      return flow.requestedWindow(type: type)
+      return flow.requestedWindow(type: type, userGesture: userGesture)
     }
     guard started, !events.runtime.isQuitting, ["normal", "popup", "app"].contains(type),
       let profileID = UUID(uuidString: profile),
@@ -1727,6 +1729,7 @@ final class NativeBrowserHost:
       // to this empty host only after the synchronous factory returns.
       try attach(id, source: source?.window.frame, reconcile: false, popupBounds: bounds)
       let context = contexts[id]!
+      context.mayTakeKeyboard = userGesture
       engineRequestedWindows.insert(context.nativeID)
       authoredPopupWindows.insert(context.nativeID)
       DispatchQueue.main.async { [weak self, weak context] in
@@ -1737,7 +1740,7 @@ final class NativeBrowserHost:
         }
         context.engine.reconcile()
         if self.presentation == .visible {
-          context.window.makeKeyAndOrderFront(nil)
+          context.window.showForPage(givingKeyboard: context.mayTakeKeyboard)
         }
       }
       return context.nativeID
@@ -1789,7 +1792,7 @@ final class NativeBrowserHost:
         let context = self.contexts.values.first(where: { $0.nativeID == nativeID }),
         !context.engine.isClosed
       else { return }
-      if active { context.window.makeKeyAndOrderFront(nil) } else { context.window.orderFront(nil) }
+      context.window.showForPage(givingKeyboard: active && context.mayTakeKeyboard)
     }
   }
 
@@ -1851,6 +1854,7 @@ final class NativeBrowserHost:
         [weak self, weak context] _ in
         MainActor.assumeIsolated {
           guard let self, let context else { return }
+          context.mayTakeKeyboard = true
           do { try self.workspace.focusWindow(context.id) } catch { self.report(error) }
         }
       })

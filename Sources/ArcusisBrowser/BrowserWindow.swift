@@ -505,7 +505,7 @@ struct BrowserWindow: View {
     if let privatePage = store.privatePage, let id = store.session.selectedPage?.tab.id {
       privatePage.focusPage(id)
     } else if let engine = store.engine, let id = store.session.selectedPage?.tab.id {
-      engine.runtime.focusTabID(id.uuidString)
+      engine.focusPage(id)
     } else {
       pageIsFocused = true
     }

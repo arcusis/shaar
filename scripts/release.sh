@@ -182,6 +182,7 @@ $widevine && bundle_flags+=(--with-widevine-cdm)
 bash scripts/bundle-app.sh "${bundle_flags[@]}"
 # Move rather than copy so no ad hoc build with a live update feed stays behind.
 mv build/Shaar.app "$app"
+check_bundled_tool "$app" "$SHAAR_BUNDLE_TOOL"
 if /usr/bin/grep -q '<key>ShaarUseMockKeychain</key>' "$app/Contents/Info.plist"; then
   echo 'error: release app Info.plist must not contain ShaarUseMockKeychain.' >&2
   exit 1

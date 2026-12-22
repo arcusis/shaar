@@ -15,6 +15,8 @@ SHAAR_BUNDLE_VERSION=0.3.4
 # Strictly increasing build number. Sparkle orders updates by this value.
 SHAAR_BUILD_VERSION=11
 SHAAR_MINIMUM_SYSTEM_VERSION=26.0
+# Whether the app contains the command line tool "shaar". It stays out until the app answers it.
+SHAAR_BUNDLE_TOOL=false
 
 # GitHub Releases in this repository hold the DMG, the Sparkle ZIP and appcast.xml. The Release
 # workflow deploys the validated appcast.xml to this repository's GitHub Pages at the feed URL.
